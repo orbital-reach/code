@@ -1,0 +1,119 @@
+<?xml version="1.0"?>
+<robot name="arm" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ==================== Adjustable dimensions ==================== -->
+  <!-- Edit these as the real arm's spec firms up. Everything below     -->
+  <!-- derives from these values, so link lengths propagate cleanly.    -->
+  <xacro:property name="base_height"   value="0.05"/>
+  <xacro:property name="base_radius"   value="0.08"/>
+
+  <xacro:property name="link1_length"  value="0.10"/>  <!-- shoulder pan riser -->
+  <xacro:property name="link2_length"  value="0.25"/>  <!-- upper arm -->
+  <xacro:property name="link3_length"  value="0.22"/>  <!-- forearm -->
+  <xacro:property name="link4_length"  value="0.06"/>  <!-- wrist roll -->
+  <xacro:property name="link5_length"  value="0.06"/>  <!-- wrist pitch -->
+  <xacro:property name="link6_length"  value="0.05"/>  <!-- wrist yaw / mount -->
+
+  <xacro:property name="link_radius"   value="0.025"/>
+
+  <xacro:property name="joint_effort"  value="20.0"/>
+  <xacro:property name="joint_velocity" value="2.0"/>
+
+  <!-- ==================== Reusable macros ==================== -->
+  <xacro:macro name="box_inertial" params="mass x y z">
+    <inertial>
+      <mass value="${mass}"/>
+      <inertia
+        ixx="${mass*(y*y+z*z)/12.0}" ixy="0.0" ixz="0.0"
+        iyy="${mass*(x*x+z*z)/12.0}" iyz="0.0"
+        izz="${mass*(x*x+y*y)/12.0}"/>
+    </inertial>
+  </xacro:macro>
+
+  <xacro:macro name="arm_link" params="name length radius:=${link_radius} mass:=0.3">
+    <link name="${name}">
+      <visual>
+        <origin xyz="0 0 ${length/2}" rpy="0 0 0"/>
+        <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
+        <material name="link_gray"><color rgba="0.6 0.6 0.65 1.0"/></material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 ${length/2}" rpy="0 0 0"/>
+        <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
+      </collision>
+      <xacro:box_inertial mass="${mass}" x="${radius*2}" y="${radius*2}" z="${length}"/>
+    </link>
+  </xacro:macro>
+
+  <xacro:macro name="revolute_joint" params="name parent child xyz axis lower upper">
+    <joint name="${name}" type="revolute">
+      <parent link="${parent}"/>
+      <child link="${child}"/>
+      <origin xyz="${xyz}" rpy="0 0 0"/>
+      <axis xyz="${axis}"/>
+      <limit lower="${lower}" upper="${upper}" effort="${joint_effort}" velocity="${joint_velocity}"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- ==================== Base ==================== -->
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 ${base_height/2}" rpy="0 0 0"/>
+      <geometry><cylinder radius="${base_radius}" length="${base_height}"/></geometry>
+      <material name="base_dark"><color rgba="0.2 0.2 0.22 1.0"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${base_height/2}" rpy="0 0 0"/>
+      <geometry><cylinder radius="${base_radius}" length="${base_height}"/></geometry>
+    </collision>
+    <xacro:box_inertial mass="1.0" x="${base_radius*2}" y="${base_radius*2}" z="${base_height}"/>
+  </link>
+
+  <!-- ==================== Chain: 6 revolute joints ==================== -->
+  <!-- joint1: shoulder pan (yaw about base) -->
+  <xacro:arm_link name="link1" length="${link1_length}"/>
+  <xacro:revolute_joint name="joint1" parent="base_link" child="link1"
+    xyz="0 0 ${base_height}" axis="0 0 1" lower="-3.14" upper="3.14"/>
+
+  <!-- joint2: shoulder lift (pitch) -->
+  <xacro:arm_link name="link2" length="${link2_length}"/>
+  <xacro:revolute_joint name="joint2" parent="link1" child="link2"
+    xyz="0 0 ${link1_length}" axis="0 1 0" lower="-1.57" upper="1.57"/>
+
+  <!-- joint3: elbow (pitch) -->
+  <xacro:arm_link name="link3" length="${link3_length}"/>
+  <xacro:revolute_joint name="joint3" parent="link2" child="link3"
+    xyz="0 0 ${link2_length}" axis="0 1 0" lower="-2.5" upper="2.5"/>
+
+  <!-- joint4: wrist roll -->
+  <xacro:arm_link name="link4" length="${link4_length}"/>
+  <xacro:revolute_joint name="joint4" parent="link3" child="link4"
+    xyz="0 0 ${link3_length}" axis="0 0 1" lower="-3.14" upper="3.14"/>
+
+  <!-- joint5: wrist pitch -->
+  <xacro:arm_link name="link5" length="${link5_length}"/>
+  <xacro:revolute_joint name="joint5" parent="link4" child="link5"
+    xyz="0 0 ${link4_length}" axis="0 1 0" lower="-1.57" upper="1.57"/>
+
+  <!-- joint6: wrist yaw -->
+  <xacro:arm_link name="link6" length="${link6_length}"/>
+  <xacro:revolute_joint name="joint6" parent="link5" child="link6"
+    xyz="0 0 ${link5_length}" axis="0 0 1" lower="-3.14" upper="3.14"/>
+
+  <!-- ==================== End-effector mount ==================== -->
+  <!-- Fixed frame for whatever gripper gets chosen later. Keeping it -->
+  <!-- as its own link/joint means attaching a real end-effector is    -->
+  <!-- an addition here, not a change to the arm chain above.          -->
+  <link name="ee_mount">
+    <visual>
+      <geometry><box size="0.02 0.02 0.02"/></geometry>
+      <material name="ee_marker"><color rgba="0.9 0.3 0.2 1.0"/></material>
+    </visual>
+  </link>
+  <joint name="ee_mount_joint" type="fixed">
+    <parent link="link6"/>
+    <child link="ee_mount"/>
+    <origin xyz="0 0 ${link6_length}" rpy="0 0 0"/>
+  </joint>
+
+</robot>

@@ -1,0 +1,20 @@
+<launch>
+
+  <!-- Path to the xacro file -->
+  <let name="urdf_path" value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
+
+  <!-- Convert xacro -> URDF and publish as the robot_description parameter -->
+  <node pkg="robot_state_publisher" exec="robot_state_publisher" name="robot_state_publisher">
+    <param name="robot_description" value="$(command 'xacro $(var urdf_path)')"/>
+  </node>
+
+  <!-- GUI sliders to manually drive each joint (stand-in for real feedback for now) -->
+  <node pkg="joint_state_publisher_gui" exec="joint_state_publisher_gui" name="joint_state_publisher_gui"/>
+
+  <!-- Visualization. Once you've set Fixed Frame -> base_link and added a
+       RobotModel display, save the config via File > Save Config As into
+       arm_description/rviz/view_arm.rviz, then add:
+       args="-d $(find-pkg-share arm_description)/rviz/view_arm.rviz" -->
+  <node pkg="rviz2" exec="rviz2" name="rviz2" args="-d $(find-pkg-share arm_description)/rviz/view_arm.rviz" />
+
+</launch>
