@@ -31,6 +31,7 @@
   <node pkg="controller_manager" exec="spawner" name="arm_trajectory_controller_spawner"
         args="arm_trajectory_controller"/>
 
-  <node pkg="rviz2" exec="rviz2" name="rviz2"/>
+  <node pkg="rviz2" exec="rviz2" name="rviz2"
+      args="-d $(find-pkg-share arm_description)/rviz/view_arm.rviz" />
 
 </launch>
