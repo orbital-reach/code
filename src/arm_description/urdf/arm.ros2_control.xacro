@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Swappable hardware interface. plugin_name decides what actually
+       backs these joints: mock_components/GenericSystem for now (fake
+       feedback, no physics/hardware needed), gz_ros2_control/GazeboSimSystem
+       later for simulation, and eventually your real hardware plugin from
+       the arm_hardware package. Nothing else in this file changes when
+       that swap happens. -->
+  <xacro:macro name="arm_joint_interface" params="joint_name">
+    <joint name="${joint_name}">
+      <command_interface name="position"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="arm_ros2_control" params="name plugin_name">
+    <ros2_control name="${name}" type="system">
+      <hardware>
+        <plugin>${plugin_name}</plugin>
+      </hardware>
+
+      <xacro:arm_joint_interface joint_name="joint1"/>
+      <xacro:arm_joint_interface joint_name="joint2"/>
+      <xacro:arm_joint_interface joint_name="joint3"/>
+      <xacro:arm_joint_interface joint_name="joint4"/>
+      <xacro:arm_joint_interface joint_name="joint5"/>
+      <xacro:arm_joint_interface joint_name="joint6"/>
+    </ros2_control>
+  </xacro:macro>
+
+</robot>

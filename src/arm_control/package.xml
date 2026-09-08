@@ -15,4 +15,7 @@
   <export>
     <build_type>ament_cmake</build_type>
   </export>
+  <exec_depend>controller_manager</exec_depend>
+  <exec_depend>joint_state_broadcaster</exec_depend>
+  <exec_depend>joint_trajectory_controller</exec_depend>
 </package>

@@ -1,0 +1,36 @@
+<launch>
+
+  <!-- Which hardware plugin to build the URDF against. Override this arg
+       to switch to Gazebo or real hardware later without touching
+       anything else in this file. -->
+  <arg name="hardware_plugin" default="mock_components/GenericSystem"/>
+
+  <let name="urdf_path" value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
+  <let name="robot_description"
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin)')"/>
+  <let name="controllers_yaml" value="$(find-pkg-share arm_control)/config/arm_controllers.yaml"/>
+
+  <!-- Publishes TF from joint states -->
+  <node pkg="robot_state_publisher" exec="robot_state_publisher" name="robot_state_publisher">
+    <param name="robot_description" value="$(var robot_description)"/>
+  </node>
+
+  <!-- controller_manager: the ros2_control core. Loads the URDF's
+       <ros2_control> block (mock hardware for now) and the controllers
+       defined in arm_controllers.yaml. -->
+  <node pkg="controller_manager" exec="ros2_control_node" name="controller_manager">
+    <param name="robot_description" value="$(var robot_description)"/>
+    <param from="$(var controllers_yaml)"/>
+  </node>
+
+  <!-- Spawners: each blocks until controller_manager is up, then loads
+       and activates the named controller. -->
+  <node pkg="controller_manager" exec="spawner" name="joint_state_broadcaster_spawner"
+        args="joint_state_broadcaster"/>
+
+  <node pkg="controller_manager" exec="spawner" name="arm_trajectory_controller_spawner"
+        args="arm_trajectory_controller"/>
+
+  <node pkg="rviz2" exec="rviz2" name="rviz2"/>
+
+</launch>

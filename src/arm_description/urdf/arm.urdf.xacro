@@ -1,6 +1,13 @@
 <?xml version="1.0"?>
 <robot name="arm" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
+  <!-- Which hardware backs the joints. Default: mock (fake feedback, no
+       physics needed). Override at launch time: gz_ros2_control/GazeboSimSystem
+       for sim, or your real plugin later - this line is the only thing
+       that changes between those modes. -->
+  <xacro:arg name="hardware_plugin" default="mock_components/GenericSystem"/>
+  <xacro:include filename="$(find arm_description)/urdf/arm.ros2_control.xacro"/>
+
   <!-- ==================== Adjustable dimensions ==================== -->
   <!-- Edit these as the real arm's spec firms up. Everything below     -->
   <!-- derives from these values, so link lengths propagate cleanly.    -->
@@ -115,5 +122,8 @@
     <child link="ee_mount"/>
     <origin xyz="0 0 ${link6_length}" rpy="0 0 0"/>
   </joint>
+
+  <!-- ==================== ros2_control ==================== -->
+  <xacro:arm_ros2_control name="ArmSystem" plugin_name="$(arg hardware_plugin)"/>
 
 </robot>
