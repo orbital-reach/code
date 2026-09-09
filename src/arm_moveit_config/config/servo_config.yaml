@@ -1,0 +1,35 @@
+servo_node:
+  ros__parameters:
+    moveit_servo:
+      # ---- Input ----
+      command_in_type: "speed_units"   # twist values are m/s and rad/s
+      cartesian_command_in_topic: "/servo_node/delta_twist_cmds"
+      robot_link_command_frame: "ee_mount"   # commands interpreted in EE frame
+
+      # ---- Planning scene / kinematics ----
+      move_group_name: "arm_group"
+      planning_frame: "base_link"
+      ee_frame_name: "ee_mount"
+
+      # ---- Output: feeds straight into your existing controller ----
+      command_out_type: "trajectory_msgs/JointTrajectory"
+      command_out_topic: "/arm_trajectory_controller/joint_trajectory"
+      publish_joint_positions: true
+      publish_joint_velocities: false
+      publish_joint_accelerations: false
+
+      # ---- Rates ----
+      publish_period: 0.02        # 50 Hz, matches controller_manager update_rate
+      low_pass_filter_coeff: 2.0
+
+      # ---- Safety ----
+      # Halts output if input twist commands stop arriving - keyboard node
+      # publishing continuous zero-twists (rather than nothing) when idle
+      # keeps this from ever tripping unexpectedly.
+      incoming_command_timeout: 0.5
+      num_outgoing_halt_msgs_to_publish: 4
+
+      # Scale down commands near joint limits/singularities rather than
+      # slamming into them - useful default even on mock hardware, keeps
+      # behavior consistent once this points at Gazebo/real hardware.
+      joint_limit_margin: 0.1

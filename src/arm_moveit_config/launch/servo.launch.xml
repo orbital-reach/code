@@ -1,0 +1,29 @@
+<launch>
+
+  <!-- Same hardware_plugin arg as control.launch.xml, so this launch
+       stays consistent whether you're on mock, Gazebo, or real hw. -->
+  <arg name="hardware_plugin" default="mock_components/GenericSystem"/>
+
+  <let name="urdf_path" value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
+  <let name="srdf_path" value="$(find-pkg-share arm_moveit_config)/config/arm.srdf"/>
+  <let name="robot_description"
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin)')"/>
+  <let name="robot_description_semantic" value="$(command 'cat $(var srdf_path)')"/>
+
+  <!-- Pulls in robot_state_publisher, controller_manager, spawners,
+       and rviz2 - unchanged from before. -->
+  <include file="$(find-pkg-share arm_bringup)/launch/control.launch.xml">
+    <arg name="hardware_plugin" value="$(var hardware_plugin)"/>
+  </include>
+
+  <!-- MoveIt Servo: consumes /servo_node/delta_twist_cmds (from
+       mode_manager), outputs joint trajectories to arm_trajectory_controller. -->
+  <node pkg="moveit_servo" exec="servo_node" name="servo_node">
+    <param name="robot_description" value="$(var robot_description)" type="str"/>
+    <param name="robot_description_semantic" value="$(var robot_description_semantic)" type="str"/>
+    <param from="$(find-pkg-share arm_moveit_config)/config/servo_config.yaml"/>
+    <param from="$(find-pkg-share arm_moveit_config)/config/kinematics.yaml"/>
+    <param from="$(find-pkg-share arm_moveit_config)/config/joint_limits.yaml"/>
+  </node>
+
+</launch>
