@@ -17,7 +17,9 @@ sudo apt install -y \
   ros-jazzy-moveit \
   ros-jazzy-moveit-servo \
   ros-jazzy-ros-gz \
-  ros-jazzy-gz-ros2-control
+  ros-jazzy-gz-ros2-control \
+  python3-pynput \
+  python3-pygame
 
 sudo rosdep init 2>/dev/null || true
 rosdep update
