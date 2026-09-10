@@ -32,12 +32,16 @@
 
   <include file="$(find-pkg-share arm_gazebo)/launch/sim.launch.xml">
     <arg name="hold_joints" value="false"/>
-    <!-- joint_state_broadcaster ONLY. It claims state interfaces but no
-         command interfaces, so the joints stay unclaimed and (with
-         hold_joints:=false) uncommanded, while /joint_states still publishes
-         so you can actually watch the arm fall. Spawning nothing at all
-         leaves you with no telemetry. -->
-    <arg name="controllers" value="joint_state_broadcaster"/>
+    <arg name="spawn_controllers" value="false"/>
     <arg name="rviz" value="true"/>
   </include>
+
+  <!-- joint_state_broadcaster ONLY, spawned here rather than by sim.launch.xml.
+       It claims state interfaces but no command interfaces, so the joints stay
+       unclaimed and (with hold_joints:=false) uncommanded, while /joint_states
+       still publishes so you can actually watch the arm fall. Spawning nothing
+       at all leaves you with no telemetry, which is what the first version of
+       this file did. -->
+  <node pkg="controller_manager" exec="spawner" name="jsb_spawner"
+        output="screen" args="joint_state_broadcaster"/>
 </launch>

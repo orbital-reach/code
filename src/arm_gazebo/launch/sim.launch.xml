@@ -22,11 +22,10 @@
   <arg name="effort_scale" default="1.0"
        description="Multiplies every joint effort limit. Use 0.2 to test
                     whether gz-physics honours effort limits at all."/>
-  <arg name="controllers" default="joint_state_broadcaster arm_trajectory_controller"
-       description="Controllers to spawn, in order. Set to just
-                    'joint_state_broadcaster' to leave the joints unclaimed
-                    while still publishing state - that is what the gravity
-                    drop test needs. Empty spawns nothing."/>
+  <arg name="spawn_controllers" default="true"
+       description="Spawn the normal operating set. gravity_drop.launch.xml
+                    sets this false and spawns only joint_state_broadcaster,
+                    so the joints stay unclaimed but state still publishes."/>
   <arg name="rviz" default="true"/>
   <arg name="enclosure_config"
        default="$(find-pkg-share arm_gazebo)/config/enclosure.yaml"/>
@@ -82,7 +81,7 @@
           second one gives you two nodes named /controller_manager and
           spawners that non-deterministically talk to the wrong one.
           Spawners wait forever by default, which is what we want. -->
-  <group>
+  <group if="$(var spawn_controllers)">
     <!-- ONE spawner for both controllers, not one each. Two spawner processes
          hammer /controller_manager/list_controllers concurrently, and under
          Gazebo the controller manager is busy enough that one of them starves
@@ -90,10 +89,16 @@
          /controller_manager/list_controllers in 10.0"), sometimes never
          recovering. A single spawner loads them in the order given, which also
          guarantees joint_state_broadcaster comes up before the trajectory
-         controller. -->
+         controller.
+
+         The controller list must be LITERAL here, not $(var ...): a
+         substitution is passed through as a single argv entry, and the spawner
+         derives its node name from the first one, giving
+         "spawner_joint_state_broadcaster arm_trajectory_controller" - an
+         invalid node name. -->
     <node pkg="controller_manager" exec="spawner" name="controller_spawner"
           output="screen"
-          args="$(var controllers)"/>
+          args="joint_state_broadcaster arm_trajectory_controller"/>
   </group>
 
   <!-- 6. RViz is the viewport. -->

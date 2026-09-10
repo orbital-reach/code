@@ -182,6 +182,33 @@ Physics is identical either way.
 - **Contact sensors on `<static>` links** are wired into the world but not yet
   confirmed to report. If they do not, drop `<static>` and weld the enclosure to
   the world with a fixed joint instead.
-- **Teleop under physics** (`sim_teleop.launch.xml`) has not been driven yet.
-  Watch for `holding: no reachable step ...` - that is arm lag exceeding
-  `MAX_JOINT_STEP` (0.04 rad), not a real singularity.
+(Teleop under physics is no longer open - see below.)
+
+## 7. Teleop under physics: verified
+
+Driven by publishing `/joy` directly (`sim_teleop.launch.xml keyboard:=false`),
+holding +X against the enclosure wall:
+
+```
+start EE: (0.3219, 0.0000, 0.1915)
+  t =  5 s   EE x = 0.4158
+  t = 10 s   EE x = 0.4500
+  t = 15 s   EE x = 0.4500
+  t = 20 s   EE x = 0.4500
+```
+
+The arm stops at **exactly** `ee_bounds_max[0] = 0.45`, which is
+`interior_max (0.50) - ee_margin (0.05)`, and holds there under continuous
+input with no drift in y or z. `_candidate_target` clamps the target rather
+than the solution, so there is no wind-up: releasing the key and jogging back
+resumes immediately.
+
+**Zero `holding: no reachable step ...` warnings** over the whole run. That
+message would mean arm lag exceeded `MAX_JOINT_STEP` (0.04 rad) and would be
+misreported as a kinematic singularity; `position_proportional_gain: 0.5`
+keeps lag well under it. If you lower the gain, expect this warning.
+
+Note the apparent speed: 0.094 m of travel in 5 wall-seconds looks like
+0.019 m/s against a configured 0.10 m/s. That is correct - `linear_scale` is
+metres per SIMULATED second, and this machine runs the sim well below real
+time. Check the RTF before concluding teleop is slow.

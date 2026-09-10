@@ -5,6 +5,9 @@
        differences that matter are all about real dynamics: the arm now lags
        its commands, and simulated time is not wall time. -->
 
+  <arg name="keyboard" default="true"
+       description="Start the pygame keyboard node. Set false to drive /joy
+                    from elsewhere - a script, a real joystick, or a test."/>
   <arg name="closed_loop" default="true"
        description="Re-seed IK from measured /joint_states every tick.
                     Defaults TRUE here, unlike the mock bringup. Against mock,
@@ -60,7 +63,9 @@
        if the sim stalls. Safe because cartesian_teleop ignores the Joy header
        stamp and timestamps arrival with its own clock, so the 0.5 s staleness
        check stays self-consistent across the boundary. -->
-  <node pkg="arm_teleop" exec="keyboard_teleop" name="keyboard_teleop"
-        output="screen"/>
+  <group if="$(var keyboard)">
+    <node pkg="arm_teleop" exec="keyboard_teleop" name="keyboard_teleop"
+          output="screen"/>
+  </group>
 
 </launch>
