@@ -7,8 +7,29 @@
        that changes between those modes. -->
   <xacro:arg name="hardware_plugin" default="mock_components/GenericSystem"/>
   <xacro:arg name="initial_positions_file"
-             default="$(find arm_moveit_config)/config/initial_positions.yaml"/>
+             default="$(find arm_description)/config/initial_positions.yaml"/>
+
+  <!-- Gazebo-only knobs. Ignored entirely unless hardware_plugin selects
+       Gazebo (see use_gz below), so the mock and real-hardware URDFs never
+       contain a <gazebo> element at all. -->
+  <!-- Deliberately has no default. Pointing it at arm_moveit_config would
+       make the description depend on the MoveIt config, which is backwards
+       (the moveit config already depends on this package) and colcon rejects
+       the resulting cycle. Whoever launches the sim owns this path -
+       see arm_gazebo/launch/sim.launch.xml. -->
+  <xacro:arg name="controllers_file" default=""/>
+  <xacro:arg name="position_proportional_gain" default="0.5"/>
+  <xacro:arg name="hold_joints" default="true"/>
+
+  <!-- Single source of truth for "are we simulating". Derived from
+       hardware_plugin rather than being its own arg, so the two cannot
+       disagree: passing the Gazebo plugin is the whole switch. -->
+  <xacro:property name="hw_plugin" value="$(arg hardware_plugin)"/>
+  <xacro:property name="use_gz"
+                  value="${hw_plugin == 'gz_ros2_control/GazeboSimSystem'}"/>
+
   <xacro:include filename="$(find arm_description)/urdf/arm.ros2_control.xacro"/>
+  <xacro:include filename="$(find arm_description)/urdf/arm.gazebo.xacro"/>
 
   <!-- ==================== Adjustable dimensions ==================== -->
   <!-- Edit these as the real arm's spec firms up. Everything below     -->
@@ -25,10 +46,66 @@
 
   <xacro:property name="link_radius"   value="0.025"/>
 
-  <xacro:property name="joint_effort"  value="20.0"/>
   <xacro:property name="joint_velocity" value="2.0"/>
 
+  <!-- Per-joint effort ceilings, N.m, sized against the STATIC GRAVITY LOAD
+       at full horizontal extension. Measured from this URDF's own masses and
+       (corrected) centres of mass:
+
+         joint2  6.36 N.m     joint3  3.05 N.m     joint5  0.34 N.m
+
+       These leave roughly 1.25x margin at the shoulder and elbow. That
+       margin is the point: a single 20 N.m limit across all six joints (what
+       this file used to say) is 3.1x the worst case, so under Gazebo the arm
+       holds every pose rigidly and gravity becomes arithmetically invisible.
+       At these values the arm carries itself but saturates under a modest
+       payload, which is what makes the simulation answer "are my servos big
+       enough?" rather than "does Gazebo have gravity turned on?".
+
+       Note for the physical build: 6.36 N.m is ~65 kg.cm, so a typical
+       20 kg.cm hobby servo CANNOT hold this arm extended.
+
+       effort_scale multiplies all six, for droop and saturation experiments
+       without editing this file. It is also how you answer the open question
+       of whether gz-physics actually pushes <effort> into DART's joint force
+       limit: run with effort_scale:=0.2 and see whether the arm sags. -->
+  <xacro:arg name="effort_scale" default="1.0"/>
+  <xacro:property name="es" value="${float('$(arg effort_scale)')}"/>
+  <xacro:property name="joint_effort_table"
+    value="${dict(joint1=3.0, joint2=8.0, joint3=4.0,
+                  joint4=1.5, joint5=1.0, joint6=1.0)}"/>
+
   <!-- ==================== Reusable macros ==================== -->
+  <!-- Inertia for a solid cylinder about its own centre of mass, with the
+       origin placed at the cylinder's mid-length.
+
+       Both halves of that matter, and the version this replaced got both
+       wrong. It emitted <mass> and <inertia> with NO <origin>, which the URDF
+       spec defaults to identity - putting every link's centre of mass at its
+       PROXIMAL JOINT while the visual and collision cylinders sat correctly at
+       z = length/2. Invisible in RViz and under mock hardware; wrong the
+       instant there is physics. It understated joint2's gravity load by 14.8%
+       (5.42 N.m against the true 6.36) and, worse, applied each inertia
+       tensor about the wrong point, which is what governs behaviour in
+       motion rather than at rest.
+
+       It also used a box approximation (x=y=2r) for what are cylinders,
+       which overstates izz by 33%: 0.667*m*r^2 against a cylinder's
+       0.5*m*r^2. -->
+  <xacro:macro name="cylinder_inertial" params="mass radius length">
+    <inertial>
+      <origin xyz="0 0 ${length/2}" rpy="0 0 0"/>
+      <mass value="${mass}"/>
+      <inertia
+        ixx="${mass*(3*radius*radius + length*length)/12.0}" ixy="0.0" ixz="0.0"
+        iyy="${mass*(3*radius*radius + length*length)/12.0}" iyz="0.0"
+        izz="${mass*radius*radius/2.0}"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- Box inertia about the link origin. Only ee_mount uses this, and its
+       visual sits at the link origin too, so no <origin> offset is wanted
+       here - unlike the cylinders above. -->
   <xacro:macro name="box_inertial" params="mass x y z">
     <inertial>
       <mass value="${mass}"/>
@@ -50,17 +127,25 @@
         <origin xyz="0 0 ${length/2}" rpy="0 0 0"/>
         <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
       </collision>
-      <xacro:box_inertial mass="${mass}" x="${radius*2}" y="${radius*2}" z="${length}"/>
+      <xacro:cylinder_inertial mass="${mass}" radius="${radius}" length="${length}"/>
     </link>
   </xacro:macro>
 
+  <!-- <dynamics> was previously absent, which left DART's joints
+       frictionless: the free-fall drop test rings for tens of seconds and the
+       position servo twitches. A geared servo has substantial backdrive
+       friction. sdformat maps these onto <axis><dynamics> and dartsim honours
+       both. Ignored by mock hardware, so the mock path is unaffected. -->
   <xacro:macro name="revolute_joint" params="name parent child xyz axis lower upper">
     <joint name="${name}" type="revolute">
       <parent link="${parent}"/>
       <child link="${child}"/>
       <origin xyz="${xyz}" rpy="0 0 0"/>
       <axis xyz="${axis}"/>
-      <limit lower="${lower}" upper="${upper}" effort="${joint_effort}" velocity="${joint_velocity}"/>
+      <limit lower="${lower}" upper="${upper}"
+             effort="${joint_effort_table[name] * es}"
+             velocity="${joint_velocity}"/>
+      <dynamics damping="0.05" friction="0.02"/>
     </joint>
   </xacro:macro>
 
@@ -75,7 +160,7 @@
       <origin xyz="0 0 ${base_height/2}" rpy="0 0 0"/>
       <geometry><cylinder radius="${base_radius}" length="${base_height}"/></geometry>
     </collision>
-    <xacro:box_inertial mass="1.0" x="${base_radius*2}" y="${base_radius*2}" z="${base_height}"/>
+    <xacro:cylinder_inertial mass="1.0" radius="${base_radius}" length="${base_height}"/>
   </link>
 
   <!-- ==================== Chain: 6 revolute joints ==================== -->
@@ -120,11 +205,22 @@
   <!-- Fixed frame for whatever gripper gets chosen later. Keeping it -->
   <!-- as its own link/joint means attaching a real end-effector is    -->
   <!-- an addition here, not a change to the arm chain above.          -->
+  <!--                                                                 -->
+  <!-- <inertial> is MANDATORY, not decorative: sdformat drops links with -->
+  <!-- zero or absent mass AND the joints attached to them, so a          -->
+  <!-- visual-only ee_mount silently vanishes from the SDF. <collision>   -->
+  <!-- matters because link6's cylinder ends exactly at this link's       -->
+  <!-- origin, so without it the outermost 2 cm of the arm - the part     -->
+  <!-- most likely to hit the enclosure - is invisible to contact physics.-->
   <link name="ee_mount">
     <visual>
       <geometry><box size="0.02 0.02 0.02"/></geometry>
       <material name="ee_marker"><color rgba="0.9 0.3 0.2 1.0"/></material>
     </visual>
+    <collision>
+      <geometry><box size="0.02 0.02 0.02"/></geometry>
+    </collision>
+    <xacro:box_inertial mass="0.05" x="0.02" y="0.02" z="0.02"/>
   </link>
   <joint name="ee_mount_joint" type="fixed">
     <parent link="link6"/>
@@ -135,5 +231,16 @@
   <!-- ==================== ros2_control ==================== -->
   <xacro:arm_ros2_control name="ArmSystem" plugin_name="$(arg hardware_plugin)"
     initial_positions_file="$(arg initial_positions_file)"/>
+
+  <!-- ==================== Gazebo ==================== -->
+  <!-- Only instantiated when hardware_plugin selects Gazebo. Everything
+       sim-specific - the system plugin, the weld to the world, the
+       fixed-joint preservation - lives in arm.gazebo.xacro. -->
+  <xacro:if value="${use_gz}">
+    <xacro:arm_gazebo_system
+      controllers_file="$(arg controllers_file)"
+      position_proportional_gain="$(arg position_proportional_gain)"
+      hold_joints="$(arg hold_joints)"/>
+  </xacro:if>
 
 </robot>

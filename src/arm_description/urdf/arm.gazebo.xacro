@@ -1,0 +1,99 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Everything Gazebo-only lives in this macro. arm.urdf.xacro includes
+       this file unconditionally but only INSTANTIATES the macro when
+       hardware_plugin selects Gazebo, so a mock or real-hardware URDF comes
+       out with no <gazebo> element and no extra links at all. -->
+  <xacro:macro name="arm_gazebo_system"
+               params="controllers_file position_proportional_gain hold_joints">
+
+    <gazebo>
+      <plugin filename="gz_ros2_control-system"
+              name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+        <!-- Absolute path: $(find) is resolved by xacro, not by Gazebo.
+             The launcher passes the SAME controllers YAML the mock bringup
+             and MoveIt use - the sim deliberately does not get its own copy,
+             so the two stacks cannot drift apart.
+
+             Emitted only when non-empty. If it is empty the plugin fails with
+             "Gazebo ros2 control found an empty parameters file", which is
+             the intended loud failure: a sim URDF built without a controllers
+             file is not usable. -->
+        <xacro:if value="${controllers_file != ''}">
+          <parameters>${controllers_file}</parameters>
+        </xacro:if>
+        <controller_manager_name>controller_manager</controller_manager_name>
+
+        <!-- The position command interface is NOT a physics position servo.
+             gz_ros2_control's write() turns position error into a VELOCITY
+             setpoint:
+                 target_vel = gain * (cmd - pos) * update_rate
+             which DART applies as a SERVO actuator, capped by the joint's
+             effort limit. The loop is x[k+1] = x[k] + gain*(cmd - x[k]),
+             stable below 2.0 and non-oscillatory below 1.0.
+
+             The 0.1 default gives a 0.1 s time constant - about 10 mm of lag
+             at a 0.1 m/s jog. That matters: cartesian_teleop rejects any IK
+             step over MAX_JOINT_STEP (0.04 rad), and 10 mm of lag over a
+             ~0.3 m moment arm is 0.047 rad, so every bisection level gets
+             rejected and teleop stutters while logging a misleading
+             "local kinematic singularity" warning. 0.5 gives 0.02 s and
+             ~0.02 rad, comfortably under. -->
+        <position_proportional_gain>${position_proportional_gain}</position_proportional_gain>
+
+        <!-- true (default): unclaimed actuated joints get a zero-velocity
+             command, so the arm holds itself up even with NO controller
+             loaded. Set false for the free-fall drop test - see
+             arm_gazebo/launch/gravity_drop.launch.xml. Note the underlying
+             JointVelocityCmd is a persistent ECS component, so this is
+             sticky: restart the sim when switching between the two. -->
+        <hold_joints>${hold_joints}</hold_joints>
+      </plugin>
+    </gazebo>
+
+    <!-- The arm's links must not collide with each other. gz-sim already
+         skips joint-connected pairs, but these are coaxial cylinders whose
+         ends meet at every joint, so the remaining pairs would jam the wrist
+         against the forearm. Does not affect arm-vs-enclosure contact: those
+         are separate models, so they still collide normally. -->
+    <gazebo>
+      <self_collide>false</self_collide>
+    </gazebo>
+
+    <!-- Weld the base to the world. WITHOUT THIS THE ARM IS A FREE-FLOATING
+         BODY and topples the first time joint2 moves - it does not fall
+         through the floor, it tips over, which reads as a physics bug rather
+         than a missing constraint. sdformat maps a link literally named
+         "world" onto the world frame and drops the link itself.
+
+         Sim-only on purpose: adding it to the mock URDF would collide with
+         arm.srdf's world2baseJoint virtual joint. MoveIt logs a benign
+         "Skipping virtual joint 'world2baseJoint' because its child frame
+         'base_link' does not match the URDF frame 'world'" when running
+         against this branch. -->
+    <link name="world"/>
+    <joint name="world_to_base" type="fixed">
+      <parent link="world"/>
+      <child link="base_link"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <!-- Keep ee_mount as a real SDF link instead of letting sdformat lump it
+         into link6. Lumping is on by default (ParserConfig's
+         URDFPreserveFixedJoint defaults to false and gz-sim never overrides
+         it), which would re-pose ee_mount's visual into link6 under a
+         mangled _fixed_joint_lump__ name and delete the frame.
+
+         robot_state_publisher parses the URDF directly so ROS-side TF and
+         cartesian_teleop's tip_link:=ee_mount work either way - but contact
+         reports and any future gripper attachment should name the same frame
+         ROS does. Costs one DART weld constraint, and makes gz_ros2_control
+         log a harmless "Fixed joint ['ee_mount_joint'] ... is skipped". -->
+    <gazebo reference="ee_mount_joint">
+      <preserveFixedJoint>true</preserveFixedJoint>
+    </gazebo>
+
+  </xacro:macro>
+
+</robot>

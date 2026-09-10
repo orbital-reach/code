@@ -14,6 +14,19 @@
         <param name="initial_value">${initial_position}</param>
       </state_interface>
       <state_interface name="velocity"/>
+      <!-- Gazebo backs this with DART's transmitted joint wrench, so
+           /joint_states carries live holding torque and gravity load becomes
+           a number you can echo rather than something you squint at. Mock
+           hardware reports 0.0 for a state interface with no matching command
+           interface, which is harmless.
+
+           Deliberately NOT added to arm_trajectory_controller's
+           state_interfaces in ros2_controllers.yaml: JTC validates that
+           combination against its command interface and rejects
+           position-command + effort-state. joint_state_broadcaster claims
+           every available state interface regardless, which is what
+           publishes it. -->
+      <state_interface name="effort"/>
     </joint>
   </xacro:macro>
 
