@@ -36,9 +36,10 @@
             name="gz::sim::systems::Contact"/>
 
     <!-- DELIBERATELY ABSENT: gz-sim-sensors-system.
-         It initialises Ogre2, and this machine has no /dev/dri, so GL falls
-         back to llvmpipe - the documented gz-sim black-screen/crash path
-         under WSLg. Nothing here needs rendering: gz_server is a headless
+         It initialises Ogre2, and GL resolves to llvmpipe on this machine
+         (driver selection, not absent hardware - see docs/gazebo-physics.md
+         section 5) - the documented gz-sim black-screen/crash path under
+         WSLg. Nothing here needs rendering: gz_server is a headless
          server, RViz is the viewport, and contact sensors are handled by
          gz-sim-contact-system above, not by the sensors system. Adding a
          camera or lidar later means solving the rendering problem first. -->

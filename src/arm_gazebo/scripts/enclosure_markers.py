@@ -2,10 +2,15 @@
 """
 Publish the enclosure as RViz markers.
 
-The Gazebo GUI probably will not render on this machine (no /dev/dri means GL
-falls back to llvmpipe, which is the documented Ogre2 failure path), so RViz is
-the viewport and this node is what makes the enclosure visible in it. RViz uses
-Ogre 1.x via rviz_ogre_vendor and handles translucency fine.
+The Gazebo GUI probably will not render on this machine - GL resolves to
+llvmpipe (measured: libLLVM is mapped into rviz2, libd3d12 is not), and Ogre2
+on llvmpipe is the documented failure path. So RViz is the viewport and this
+node is what makes the enclosure visible in it. RViz uses Ogre 1.x via
+rviz_ogre_vendor and handles translucency fine.
+
+Note this is about driver SELECTION, not missing hardware: WSLg's GPU path is
+/dev/dxg (present here) rather than /dev/dri (absent, and irrelevant). See
+docs/gazebo-physics.md section 5.
 
 Geometry comes from the same enclosure.yaml that generates the Gazebo walls, so
 what you see here is what the arm will actually hit. wall_boxes() below mirrors

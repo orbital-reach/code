@@ -124,6 +124,57 @@ Two gotchas:
 
 ## 4. Traps that cost real time
 
+**Orphaned nodes poison the clock.** The worst one so far, and the one that
+looks least like what it is. Symptoms: the RViz robot model **blinks between OK
+and Error**, **jumps between poses** instead of moving, and the whole stack
+feels laggy. It looks like a TF bug, a URDF bug, or a teleop bug. It is none of
+those - it is leftover processes.
+
+`ros2 launch` does not reliably reap its tree. Kill the launcher and the
+grandchildren can be reparented to init and survive. A surviving
+`ros_gz_bridge` is not idle: gz-transport discovery is by topic name and is
+**not scoped to a launch**, so it re-attaches to the *next* `gzserver` and
+republishes gz `/clock` into ROS `/clock` alongside the new bridge. Do this a
+few times and you have ten publishers on `/clock`, each with its own scheduling
+jitter, so ROS time steps backwards constantly. Measured on one such session:
+
+```
+$ ros2 topic info /clock
+Publisher count: 10          <-- must be 1
+$ ros2 node list | sort | uniq -c
+     10 /gz_clock_bridge     <-- 9 orphans, up to 81 min old
+      3 /enclosure_markers
+```
+
+RViz reacts to every backward step by resetting itself and clearing its TF
+buffer, which empties every transform and drops RobotModel to Error until the
+next `/tf` arrives:
+
+```
+436,858  "Detected jump back in time"  in 871 s  ==  ~500 log lines/s
+218,439  "[rviz2]: Resetting RViz."              ==  ~250 resets/s
+218,453  "[tf2_buffer]: Clearing TF buffer."
+```
+
+Those were the *only* WARN/ERROR lines in a 49 MB `launch.log`. The orphans also
+cost ~430% CPU between them and forced `gzserver` to fan a 1 kHz clock out to
+ten subscribers: **clearing them took RTF from ~0.25 back to ~0.95.**
+
+Diagnosis is one command, and it is worth reaching for early:
+
+```bash
+ros2 topic info /clock                  # Publisher count MUST be 1
+ros2 node list | sort | uniq -d         # MUST be empty
+grep -c 'jump back in time' ~/.ros/log/latest/launch.log   # MUST NOT climb
+```
+
+The fix is `scripts/run_sim.sh`, which runs the launch in its own process group
+and reaps the group on exit, and refuses to start when publishers are already
+on the graph. Use it instead of bare `ros2 launch` for anything backgrounded.
+`scripts/kill_sim.sh` clears an existing mess. Note that the `ros2` daemon
+caches the node graph and will report dead nodes for a while after they die -
+`kill_sim.sh` restarts it so the checks above tell the truth immediately.
+
 **A stale `ros2_control_node`.** A leftover mock-hardware bringup owns
 `/controller_manager`, and the spawners silently talk to *it* instead of the one
 inside Gazebo. Symptom: `Controller already loaded, skipping load_controller`
@@ -161,9 +212,47 @@ looks fine and hides the discrepancy.
 
 ## 5. Rendering on this machine
 
-`/dev/dxg` exists and `nvidia-smi` sees an RTX 3050 Ti, but **`/dev/dri` does
-not exist**, so GL falls back to llvmpipe. Ogre2 on llvmpipe is the documented
-gz-sim black-screen/crash path under WSLg.
+**RViz really is software-rendering, but not for the reason first recorded
+here.** The earlier version of this section said GL falls back to llvmpipe
+*because* `/dev/dri` does not exist. The conclusion is right; the reasoning is
+not, and it matters, because it made GPU acceleration look impossible when it
+is merely untested.
+
+What is actually true here:
+
+| | |
+|---|---|
+| `/dev/dri` | absent - but WSLg does not use it |
+| `/dev/dxg` | **present** - this is WSLg's GPU path |
+| `/usr/lib/wsl/lib/libd3d12.so` | **present** (and `/usr/lib/wsl/lib` is on the ld path) |
+| `/usr/lib/x86_64-linux-gnu/dri/d3d12_dri.so` | **present** (Mesa 25.2.8) |
+| What RViz loaded | **llvmpipe** |
+
+Measured against the running process rather than inferred:
+
+```bash
+grep -c libLLVM  /proc/$(pgrep -x rviz2)/maps   # > 0  -> llvmpipe
+grep -c libd3d12 /proc/$(pgrep -x rviz2)/maps   # 0    -> GPU path unused
+```
+
+Every piece needed for Mesa's d3d12 Gallium driver is installed and simply is
+not being selected. **Forcing it was tried, and it does not work here:**
+
+| attempt | result |
+|---|---|
+| `GALLIUM_DRIVER=d3d12 rviz2` | **segfaults** on startup |
+| `MESA_LOADER_DRIVER_OVERRIDE=d3d12 rviz2` | starts, reports `OpenGl version: 4.5`, but `libd3d12` is **not** mapped and `libLLVM` still is - the override is silently ignored and it is still llvmpipe |
+
+So RViz stays on llvmpipe, at roughly 150-160% of a core, and neither variable
+belongs in `run_sim.sh`. That is a real cost but a survivable one; if it ever
+needs solving, the lead is the Mesa/WSLg d3d12 GLX path, not the ROS side.
+
+Note how the second attempt fails: it *looks* like it worked. It starts, it
+renders, it prints a plausible GL version. Only `/proc/<pid>/maps` shows it
+silently fell back. **Do not record "it works" here without that evidence.**
+
+Ogre2 on llvmpipe remains the documented gz-sim black-screen/crash path under
+WSLg, which is why the world omits the sensors system regardless.
 
 The stack is therefore headless by construction:
 - `<gz_server>` is a server-only node and never creates a render window.
@@ -210,5 +299,14 @@ keeps lag well under it. If you lower the gain, expect this warning.
 
 Note the apparent speed: 0.094 m of travel in 5 wall-seconds looks like
 0.019 m/s against a configured 0.10 m/s. That is correct - `linear_scale` is
-metres per SIMULATED second, and this machine runs the sim well below real
-time. Check the RTF before concluding teleop is slow.
+metres per SIMULATED second. Check the RTF before concluding teleop is slow.
+
+**That run was measured with the orphan clock storm of section 4 in progress**,
+which is why it showed RTF ~0.25. Cleaned up, the same machine holds **RTF
+~0.95**, so the discrepancy above should now be far smaller. Re-measure rather
+than trusting either number:
+
+```bash
+# sim-seconds elapsed per wall-second
+ros2 topic echo /clock | ...   # compare first and last stamp over a known window
+```

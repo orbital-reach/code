@@ -18,6 +18,14 @@
                     against an enclosure wall the target keeps advancing,
                     which is exactly the wind-up cartesian_teleop's
                     clamp-the-target design exists to prevent."/>
+  <arg name="rviz" default="true"
+       description="Start RViz. Default true because gzserver is a
+                    server-only binary with no GUI of its own - RViz is the
+                    only viewport this stack has, so &quot;headless&quot; here
+                    means headless GAZEBO, not a headless stack. Set false for
+                    scripted or CI runs, where it is pure overhead: RViz
+                    software-rasterises on this machine and is the single most
+                    expensive process in the graph after gzserver."/>
   <arg name="position_proportional_gain" default="0.5"/>
   <arg name="effort_scale" default="1.0"/>
   <arg name="enclosure_config"
@@ -26,6 +34,7 @@
        default="$(find-pkg-share arm_moveit_config)/config/ros2_controllers.yaml"/>
 
   <include file="$(find-pkg-share arm_gazebo)/launch/sim.launch.xml">
+    <arg name="rviz" value="$(var rviz)"/>
     <arg name="enclosure_config" value="$(var enclosure_config)"/>
     <arg name="position_proportional_gain" value="$(var position_proportional_gain)"/>
     <arg name="effort_scale" value="$(var effort_scale)"/>
@@ -58,8 +67,11 @@
   </node>
 
   <!-- Input device stays on WALL time on purpose. Its pygame polling runs on
-       a 20 Hz ROS timer; under sim time at RTF 0.3 that becomes 6 Hz of real
-       keyboard sampling and you drop keystrokes. It should also keep working
+       a 20 Hz ROS timer, so under sim time it samples at 20*RTF Hz and you
+       drop keystrokes whenever the sim runs slow. (This machine holds RTF
+       ~0.95 when the graph is clean, but ~0.25 with orphaned /clock bridges
+       running - see docs/gazebo-physics.md section 4 - and the point of wall
+       time is that this node keeps working either way.) It should also keep working
        if the sim stalls. Safe because cartesian_teleop ignores the Joy header
        stamp and timestamps arrival with its own clock, so the 0.5 s staleness
        check stays self-consistent across the boundary. -->

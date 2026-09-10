@@ -7,10 +7,15 @@
        plugin backs the joints.
 
        HEADLESS BY CONSTRUCTION: <gz_server> is a server-only node and never
-       opens a render window. That matters here because this machine has no
-       /dev/dri, so GL falls back to llvmpipe and Gazebo's Ogre2 GUI would
-       black-screen or crash. RViz is the viewport instead - it uses Ogre 1.x
-       via rviz_ogre_vendor and works fine. Physics is identical either way. -->
+       opens a render window. That matters here because GL resolves to llvmpipe
+       on this machine (a driver-selection problem, not absent hardware - see
+       docs/gazebo-physics.md section 5), and Gazebo's Ogre2 GUI on llvmpipe
+       black-screens or crashes.
+
+       "Headless" here means headless GAZEBO, not a headless stack: RViz is the
+       viewport, it uses Ogre 1.x via rviz_ogre_vendor, and it works fine. That
+       is why the rviz arg below defaults to true. Physics is identical either
+       way. -->
 
   <arg name="hardware_plugin" default="gz_ros2_control/GazeboSimSystem"/>
   <arg name="hold_joints" default="true"
@@ -107,10 +112,18 @@
           args="-d $(find-pkg-share arm_description)/rviz/view_arm.rviz">
       <param name="use_sim_time" value="true"/>
     </node>
+    <!-- Deliberately WALL time, unlike every other node here. This one has no
+         timer, no subscription, and never stamps a marker (they go out with
+         stamp 0, i.e. "use the latest transform", and frame_locked lets RViz
+         re-resolve base_link every frame), so simulated time buys it nothing.
+         It is not free, though: use_sim_time makes rclpy subscribe to /clock,
+         and gz publishes that at ~1 kHz, which is ~1000 Python callbacks per
+         second. Measured at 74% of a core for a node that publishes once at
+         construction and then only spin()s. -->
     <node pkg="arm_gazebo" exec="enclosure_markers.py"
           name="enclosure_markers" output="screen">
       <param from="$(var enclosure_config)"/>
-      <param name="use_sim_time" value="true"/>
+      <param name="use_sim_time" value="false"/>
     </node>
   </group>
 
