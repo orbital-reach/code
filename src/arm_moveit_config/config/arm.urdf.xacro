@@ -1,14 +1,9 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="arm">
-    <xacro:arg name="initial_positions_file" default="initial_positions.yaml" />
-
-    <!-- Import arm urdf file -->
+    <!-- ros2_control (hardware interfaces + initial joint positions) is
+         defined once, in arm_description/urdf/arm.urdf.xacro, which this
+         include pulls in. Do not add a second <ros2_control> block here -
+         a duplicate FakeSystem block previously shadowed it and produced
+         two <ros2_control> elements for the same six joints. -->
     <xacro:include filename="$(find arm_description)/urdf/arm.urdf.xacro" />
-
-    <!-- Import control_xacro -->
-    <xacro:include filename="arm.ros2_control.xacro" />
-
-
-    <xacro:arm_ros2_control name="FakeSystem" initial_positions_file="$(arg initial_positions_file)"/>
-
 </robot>

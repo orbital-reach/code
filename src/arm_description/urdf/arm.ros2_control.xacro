@@ -7,26 +7,36 @@
        later for simulation, and eventually your real hardware plugin from
        the arm_hardware package. Nothing else in this file changes when
        that swap happens. -->
-  <xacro:macro name="arm_joint_interface" params="joint_name">
+  <xacro:macro name="arm_joint_interface" params="joint_name initial_position">
     <joint name="${joint_name}">
       <command_interface name="position"/>
-      <state_interface name="position"/>
+      <state_interface name="position">
+        <param name="initial_value">${initial_position}</param>
+      </state_interface>
       <state_interface name="velocity"/>
     </joint>
   </xacro:macro>
 
-  <xacro:macro name="arm_ros2_control" params="name plugin_name">
+  <!-- initial_positions_file seeds mock hardware's starting joint angles.
+       It matters more than it looks: the all-zeros pose puts joint1, joint4
+       and joint6 on the same physical Z axis, which is a rank-2 Jacobian
+       singularity that MoveIt Servo refuses to jog out of. See the "ready"
+       group_state in arm.srdf, which mirrors these values. -->
+  <xacro:macro name="arm_ros2_control" params="name plugin_name initial_positions_file">
+    <xacro:property name="initial_positions"
+                    value="${xacro.load_yaml(initial_positions_file)['initial_positions']}"/>
+
     <ros2_control name="${name}" type="system">
       <hardware>
         <plugin>${plugin_name}</plugin>
       </hardware>
 
-      <xacro:arm_joint_interface joint_name="joint1"/>
-      <xacro:arm_joint_interface joint_name="joint2"/>
-      <xacro:arm_joint_interface joint_name="joint3"/>
-      <xacro:arm_joint_interface joint_name="joint4"/>
-      <xacro:arm_joint_interface joint_name="joint5"/>
-      <xacro:arm_joint_interface joint_name="joint6"/>
+      <xacro:arm_joint_interface joint_name="joint1" initial_position="${initial_positions['joint1']}"/>
+      <xacro:arm_joint_interface joint_name="joint2" initial_position="${initial_positions['joint2']}"/>
+      <xacro:arm_joint_interface joint_name="joint3" initial_position="${initial_positions['joint3']}"/>
+      <xacro:arm_joint_interface joint_name="joint4" initial_position="${initial_positions['joint4']}"/>
+      <xacro:arm_joint_interface joint_name="joint5" initial_position="${initial_positions['joint5']}"/>
+      <xacro:arm_joint_interface joint_name="joint6" initial_position="${initial_positions['joint6']}"/>
     </ros2_control>
   </xacro:macro>
 

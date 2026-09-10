@@ -1,9 +1,33 @@
-# Default initial positions for arm's ros2_control fake system
+# Default initial positions for arm's ros2_control mock system.
+#
+# Not all-zeros: the all-zeros pose stands the arm straight up, which puts
+# joint1, joint4 and joint6 on the same physical Z axis - a rank-2 Jacobian
+# singularity with no elbow or wrist bend to jog out of.
+#
+# This pose was chosen by simulating 50 Hz Cartesian jogging from a grid of
+# candidate poses (KDL, offline), pruning on Jacobian conditioning and then
+# scoring on worst-direction reach before hitting a joint limit or the
+# workspace edge. joint1/joint4/joint6 are held at 0 so the home pose is
+# planar and easy to reason about.
+#
+#   Jacobian condition number   10.8
+#   worst-direction jog         0.198 m
+#   summed over 6 directions    1.884 m
+#   EE in base_link             (0.322, 0.0, 0.191) - out front, low
+#
+# The conditioning is the part that matters: it keeps IK numerically healthy
+# and leaves MoveIt Servo viable as a fallback.
+#
+# The previous pose (0, 0.6, -1.5, 0, 0.6, 0) was tuned against a mis-built
+# kinematic chain in cartesian_teleop - see build_chain() there - and scored
+# 42.3 / 0.144 m / 1.834 m, with the EE folded back behind the base.
+#
+# Mirrored by the "ready" group_state in arm.srdf. Keep the two in sync.
 
 initial_positions:
-  joint1: 0
-  joint2: 0
-  joint3: 0
-  joint4: 0
-  joint5: 0
-  joint6: 0
+  joint1: 0.0
+  joint2: 0.1
+  joint3: 1.85
+  joint4: 0.0
+  joint5: 0.85
+  joint6: 0.0

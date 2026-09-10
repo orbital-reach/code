@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Publishes sensor_msgs/Joy from keyboard state via a small pygame window,
-standing in for a real joystick during development. Keep the window
+"""
+Publish sensor_msgs/Joy from keyboard state via a small pygame window.
+
+Stands in for a real joystick during development. Keep the window
 focused while testing - unlike a global hook, this only sees keys typed
 into it, which is what makes it work reliably under WSLg (see README.md
 for why the original pynput/global-hook approach didn't).
@@ -10,10 +12,10 @@ button index - every input device (this one, and later a real joystick/
 wheel) must agree on that same layout so nothing downstream needs to
 know which device produced the message.
 """
+import pygame
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Joy
-import pygame
 
 # pygame key constant -> our semantic key char
 KEY_TO_CHAR = {

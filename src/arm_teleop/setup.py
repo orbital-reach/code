@@ -21,7 +21,8 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'keyboard_teleop = arm_teleop.keyboard_teleop:main'
+            'keyboard_teleop = arm_teleop.keyboard_teleop:main',
+            'cartesian_teleop = arm_teleop.cartesian_teleop:main',
         ],
     },
 )

@@ -26,9 +26,12 @@
   <exec_depend>joint_state_publisher_gui</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>xacro</exec_depend>
-  <!-- The next 2 packages are required for the gazebo simulation.
-       We don't include them by default to prevent installing gazebo and all its dependencies. -->
-  <!-- <exec_depend>joint_trajectory_controller</exec_depend> -->
+  <!-- joint_trajectory_controller backs arm_trajectory_controller in
+       ros2_controllers.yaml - required, not gazebo-only, so it's a real
+       dependency rather than commented out. -->
+  <exec_depend>joint_trajectory_controller</exec_depend>
+  <!-- Required only for the gazebo simulation; not included by default to
+       avoid pulling in gazebo and all its dependencies. -->
   <!-- <exec_depend>gazebo_ros_control</exec_depend> -->
   <exec_depend>arm_description</exec_depend>
   <exec_depend>controller_manager</exec_depend>

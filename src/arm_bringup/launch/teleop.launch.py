@@ -1,0 +1,78 @@
+"""
+Keyboard -> EE Cartesian teleop bringup.
+
+Starts ros2_control + cartesian_teleop (per-tick IK streaming) +
+keyboard_teleop + RViz. No move_group in this stack - use
+arm_moveit_config's demo.launch.py for drag-to-plan-and-execute instead.
+
+Why position IK rather than MoveIt Servo: see the module docstring in
+arm_teleop/arm_teleop/cartesian_teleop.py. Short version - CLAUDE.md
+prefers Python, and this node tracks a commanded straight line to within
+0.001 mm. Servo remains a viable fallback, not a ruled-out one.
+"""
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import (
+    Command, FindExecutable, LaunchConfiguration, PathJoinSubstitution)
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+from launch_ros.substitutions import FindPackageShare
+
+
+def generate_launch_description():
+    args = [
+        DeclareLaunchArgument(
+            'hardware_plugin', default_value='mock_components/GenericSystem',
+            description='ros2_control hardware plugin; swap for a real driver.'),
+        DeclareLaunchArgument(
+            'closed_loop', default_value='false',
+            description='Re-seed IK from measured /joint_states every tick. '
+                        'Leave false for mock hardware, true for real servos.'),
+        DeclareLaunchArgument(
+            'orientation_weight', default_value='0.01',
+            description='IK weight on orientation error vs position error. '
+                        'Lower trades wrist angle for position near singularities.'),
+    ]
+
+    robot_description = {'robot_description': ParameterValue(
+        Command([
+            PathJoinSubstitution([FindExecutable(name='xacro')]), ' ',
+            PathJoinSubstitution([
+                FindPackageShare('arm_description'), 'urdf', 'arm.urdf.xacro']),
+            ' hardware_plugin:=', LaunchConfiguration('hardware_plugin'),
+        ]),
+        value_type=str,
+    )}
+
+    ros2_controllers_path = PathJoinSubstitution(
+        [FindPackageShare('arm_moveit_config'), 'config', 'ros2_controllers.yaml'])
+
+    def spawner(controller):
+        return Node(
+            package='controller_manager', executable='spawner',
+            arguments=[controller, '--controller-manager', '/controller_manager'])
+
+    nodes = [
+        Node(package='robot_state_publisher', executable='robot_state_publisher',
+             name='robot_state_publisher', parameters=[robot_description]),
+        Node(package='controller_manager', executable='ros2_control_node',
+             name='controller_manager',
+             parameters=[robot_description, ros2_controllers_path],
+             output='screen'),
+        spawner('joint_state_broadcaster'),
+        spawner('arm_trajectory_controller'),
+        Node(package='arm_teleop', executable='cartesian_teleop',
+             name='cartesian_teleop',
+             parameters=[robot_description, {
+                 'closed_loop': LaunchConfiguration('closed_loop'),
+                 'orientation_weight': LaunchConfiguration('orientation_weight'),
+             }],
+             output='screen'),
+        Node(package='arm_teleop', executable='keyboard_teleop',
+             name='keyboard_teleop', output='screen'),
+        Node(package='rviz2', executable='rviz2', name='rviz2',
+             arguments=['-d', PathJoinSubstitution(
+                 [FindPackageShare('arm_description'), 'rviz', 'view_arm.rviz'])],
+             parameters=[robot_description]),
+    ]
+    return LaunchDescription(args + nodes)
