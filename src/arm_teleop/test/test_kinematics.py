@@ -118,7 +118,7 @@ def kdl_fk(chain, q):
 
 def build(urdf_xml):
     robot = URDF.from_xml_string(urdf_xml)
-    chain, names, limits = build_chain(robot, 'base_link', 'ee_mount')
+    chain, names, limits, _ = build_chain(robot, 'base_link', 'ee_mount')
     return robot, chain, names, limits
 
 
@@ -195,3 +195,116 @@ def test_ik_lands_on_a_pose_fk_reproduces(arm):
     assert ik.CartToJnt(ja, kdl.Frame(kdl.Vector(*p_goal)), out) >= 0
     _, p_solved = kdl_fk(chain, [out[i] for i in range(6)])
     assert np.linalg.norm(p_solved - p_goal) < 1e-3
+
+
+# ---- the joint5 wall, and the relaxation ladder that gets past it ----------
+#
+# Symptom these guard: jogging stops dead in some poses and not others, with
+# nothing in the way. Cause: a translate command holds EE orientation fixed,
+# EE pitch here is exactly joint2+joint3+joint5, so reaching anywhere drags
+# joint5 to its stop. See ORIENTATION_RELAXATION in cartesian_teleop.py.
+
+HOME = [0.0, 0.1, 1.85, 0.0, 0.85, 0.0]
+ARM_LIMITS = [(-3.14, 3.14), (-1.57, 1.57), (-2.5, 2.5),
+              (-3.14, 3.14), (-1.57, 1.57), (-3.14, 3.14)]
+
+
+def test_ee_pitch_is_the_sum_of_the_three_pitch_joints(arm):
+    """
+    joint2, joint3 and joint5 all turn about y, so EE pitch is their sum.
+
+    This identity is the whole reason jogging walls up: holding orientation
+    fixed pins joint5 = EE_pitch - (joint2 + joint3), and reaching anywhere
+    moves joint2 + joint3, so joint5 gets spent. If a future URDF breaks the
+    identity (a non-planar wrist, say), the reasoning in cartesian_teleop's
+    ORIENTATION_RELAXATION comment no longer describes the arm.
+    """
+    _, chain, _, _ = arm
+    rng = np.random.default_rng(4)
+    for q2, q3, q5 in rng.uniform(-1.4, 1.4, (50, 3)):
+        R, _ = kdl_fk(chain, [0.0, q2, q3, 0.0, q5, 0.0])
+        # Pure y-rotation: recover the angle from the matrix, unwrapped.
+        assert abs(np.arctan2(R[0, 2], R[0, 0]) - np.arctan2(
+            np.sin(q2 + q3 + q5), np.cos(q2 + q3 + q5))) < 1e-9
+
+
+def _jog(chain, weights, axes, ticks=1500, relax=()):
+    """
+    Replay cartesian_teleop's tick loop offline and report EE displacement.
+
+    Deliberately mirrors _tick rather than importing it: the node needs a
+    live rclpy context, and what is under test is the kinematic outcome.
+    """
+    solvers = [kdl.ChainIkSolverPos_LMA(chain, np.array([1., 1., 1., w, w, w]))
+               for w in (weights,) + relax]
+    lo = np.array([a for a, _ in ARM_LIMITS])
+    hi = np.array([b for _, b in ARM_LIMITS])
+    dt, q = 1.0 / 50.0, np.array(HOME, dtype=float)
+
+    def fk(qq):
+        f = kdl.Frame()
+        kdl.ChainFkSolverPos_recursive(chain).JntToCart(
+            _jnt(qq), f)
+        return f
+
+    target = fk(q)
+    start = np.array([fk(q).p[i] for i in range(3)])
+    axis = int(np.argmax(np.abs(axes)))
+    for _ in range(ticks):
+        got = None
+        for rung, solver in enumerate(solvers):
+            for attempt in range(8):
+                cand = kdl.Frame(target)
+                cand.p = cand.p + kdl.Vector(
+                    *[axes[i] * 0.10 * dt * 0.5 ** attempt for i in range(3)])
+                out = kdl.JntArray(6)
+                if solver.CartToJnt(_jnt(q), cand, out) < 0:
+                    continue
+                qn = np.array([out[i] for i in range(6)])
+                if np.abs(np.maximum(lo - qn, 0) + np.minimum(hi - qn, 0)).max() > 2e-3:
+                    continue
+                qn = np.clip(qn, lo, hi)
+                if np.abs(qn - q).max() > 0.04:
+                    continue
+                if rung and kdl.Rotation(
+                        fk(qn).M.Inverse() * cand.M).GetRot().Norm() > 0.35:
+                    continue
+                got = (qn, cand if rung == 0 else kdl.Frame(fk(qn).M, cand.p))
+                break
+            if got:
+                break
+        if got is None:
+            break
+        q, target = got
+    end = np.array([fk(q).p[i] for i in range(3)])
+    return (end - start)[axis] * np.sign(axes[axis]), np.linalg.norm(
+        np.delete(end - start, axis))
+
+
+def _jnt(q):
+    a = kdl.JntArray(len(q))
+    for i, v in enumerate(q):
+        a[i] = float(v)
+    return a
+
+
+def test_holding_orientation_exactly_walls_up_on_joint5(arm):
+    """Exact-orientation jogging stops well short of the arm's reach."""
+    _, chain, _, _ = arm
+    up, _ = _jog(chain, 0.01, [0.0, 0.0, 1.0])
+    assert up < 0.25, f'+z reached {up:.3f} m; the joint5 wall should stop it near 0.20'
+
+
+def test_relaxation_ladder_gets_past_the_wall_without_leaving_the_line(arm):
+    """
+    The fix: give up wrist angle at the wall, keep tracking the commanded line.
+
+    Measured 0.198 m -> 0.512 m on +z. The off-axis assertion is the half that
+    matters most - sliding along the limit instead would buy similar reach
+    while drifting hundreds of mm off the commanded direction.
+    """
+    _, chain, _, _ = arm
+    relax = (1e-3, 1e-4, 1e-6, 1e-9)
+    up, drift = _jog(chain, 0.01, [0.0, 0.0, 1.0], relax=relax)
+    assert up > 0.45, f'+z only reached {up:.3f} m; the ladder is not engaging'
+    assert drift < 0.005, f'EE drifted {drift * 1000:.0f} mm off the commanded line'

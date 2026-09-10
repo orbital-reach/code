@@ -1,0 +1,36 @@
+# myCobot 280 kinematic chain.
+#
+# Transcribed verbatim from mycobot_280_description/config/mycobot_280/
+# default_kinematics.yaml in https://github.com/tylerjw/mycobot (BSD-3-Clause).
+# Only the kinematics were taken from that package - see
+# urdf/mycobot_280/mycobot_280_macro.xacro for why nothing else was.
+#
+# Convention: EVERY joint axis is the joint frame's own +z. All of the arm's
+# geometry lives in the origin rpy, DH-style. Do not "simplify" this by
+# rotating axes instead - the numbers below are only correct together.
+#
+# Verified by walking the chain independently (see
+# test/test_mycobot_kinematics.py):
+#
+#   joint2 || joint3 || joint4   - the parallel pitch triple, all -y at zero
+#   joint1 || joint5             - SINGULAR at the all-zero pose
+#   ee_mount at zero pose        - (0.1206, -0.0646, 0.4111)
+#
+# The -0.0646 y offset at joint4 is real: this arm is NOT left/right
+# symmetric, unlike the test arm it replaces.
+kinematics:
+  joint1: {x:  0.0,     y:  0.0,      z:  0.13156, roll:  0.0,    pitch:  0.0,    yaw:  0.0}
+  joint2: {x:  0.0,     y:  0.0,      z:  0.0,     roll:  0.0,    pitch:  1.5708, yaw: -1.5708}
+  joint3: {x: -0.1104,  y:  0.0,      z:  0.0,     roll:  0.0,    pitch:  0.0,    yaw:  0.0}
+  joint4: {x: -0.096,   y:  0.0,      z:  0.06462, roll:  0.0,    pitch:  0.0,    yaw: -1.5708}
+  joint5: {x:  0.0,     y: -0.07318,  z:  0.0,     roll:  1.5708, pitch: -1.5708, yaw:  0.0}
+  joint6: {x:  0.0,     y:  0.0456,   z:  0.0,     roll: -1.5708, pitch:  0.0,    yaw:  0.0}
+
+  # Fixed tool frame. This is ROS-Industrial 'tool0' in the upstream package;
+  # renamed to ee_mount so the SRDF, cartesian_teleop's tip_link default and
+  # every launch file keep working across both robot models.
+  #
+  # UNVERIFIED: 75 mm is a long way past link6, whose mesh is only 13.7 mm
+  # thick, so this probably includes a tool/gripper plate rather than being
+  # the bare flange. Measure it on the real arm before trusting reach numbers.
+  ee_mount: {x: 0.0, y: 0.0, z: 0.075}

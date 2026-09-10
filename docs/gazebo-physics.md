@@ -292,10 +292,23 @@ input with no drift in y or z. `_candidate_target` clamps the target rather
 than the solution, so there is no wind-up: releasing the key and jogging back
 resumes immediately.
 
-**Zero `holding: no reachable step ...` warnings** over the whole run. That
-message would mean arm lag exceeded `MAX_JOINT_STEP` (0.04 rad) and would be
-misreported as a kinematic singularity; `position_proportional_gain: 0.5`
-keeps lag well under it. If you lower the gain, expect this warning.
+**Zero `holding: no reachable step ...` warnings** over the whole run.
+
+*Superseded — the reasoning here was right about the symptom and wrong about
+the cause.* This used to read "lowering the gain will produce this warning,
+because arm lag exceeds `MAX_JOINT_STEP`". That was true, and it was a bug in
+`cartesian_teleop`, not a property of the plant: the per-tick step ceiling was
+measured against the MEASURED joint state under `closed_loop`, so plant lag
+counted against the command's own velocity budget. The ceiling is now measured
+against `q_cmd` (see `_ik_seed`), and the ceiling itself is derived per joint
+from the URDF rather than being a flat 0.04 rad.
+
+Re-verified after that change on a deliberately slow plant —
+`position_proportional_gain: 0.125`, an 80 ms time constant chosen to model the
+myCobot 280 — with `closed_loop:=true`: a 6 s +x jog tracked the commanded line
+with y and z unchanged to 4 decimal places, clamped exactly on the bound, and
+logged **zero** warnings of any kind. Lowering the gain no longer produces this
+warning, which is why a slow plant is now the sim default.
 
 Note the apparent speed: 0.094 m of travel in 5 wall-seconds looks like
 0.019 m/s against a configured 0.10 m/s. That is correct - `linear_scale` is

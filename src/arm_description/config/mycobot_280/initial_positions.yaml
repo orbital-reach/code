@@ -1,0 +1,37 @@
+# myCobot 280 home pose.
+#
+# WHY NOT ALL ZEROS - which is what the upstream mycobot_280_description
+# ships. At the all-zero pose joint1 and joint5 are parallel (both world +z),
+# which is a rank-deficient Jacobian: measured condition number 1.8e12, i.e.
+# numerically singular. IK cannot jog out of it and MoveIt Servo would refuse
+# it outright. The test arm had the same trap at its own zero pose - see the
+# note in arm.ros2_control.xacro.
+#
+# HOW THIS WAS CHOSEN. 400k random in-limit poses, scored by the condition
+# number of the 6x6 geometric Jacobian, keeping only poses that
+#   - hold joint1 at 0 (it only rotates the whole arm, so it cannot change
+#     conditioning - pinning it keeps the arm pointing forward)
+#   - put the EE forward (x > 0.10) and 0.15-0.32 m up
+#   - sit 0.13-0.23 m out, comfortably inside the 280 mm envelope
+#   - keep EVERY joint at least 0.7 rad clear of its stop
+# Best result, rounded to 2 dp:
+#
+#   condition number 27.6, EE at (0.2098, -0.0767, 0.1595), nearest stop
+#   0.86 rad away.
+#
+# WORTH KNOWING: ~27 is the best this arm does, against ~9.9 for the test arm
+# it replaces. That is geometry, not a bad search - the offset wrist costs
+# conditioning. It matters because cartesian_teleop's docstring notes MoveIt
+# Servo's default singularity threshold is 30; on this arm that leaves very
+# little headroom, so Servo would need its thresholds raised before it was a
+# viable fallback here.
+#
+# The -0.0767 y is not an error: joint4 carries a -0.06462 m offset, so this
+# arm is not left/right symmetric.
+initial_positions:
+  joint1:  0.00
+  joint2:  0.11
+  joint3: -2.02
+  joint4:  1.00
+  joint5: -0.10
+  joint6: -0.10

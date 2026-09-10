@@ -15,6 +15,7 @@ know which device produced the message.
 import pygame
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Joy
 
 # pygame key constant -> our semantic key char
@@ -27,6 +28,7 @@ KEY_TO_CHAR = {
     pygame.K_j: 'j', pygame.K_l: 'l',
     pygame.K_1: '1', pygame.K_2: '2', pygame.K_0: '0',
     pygame.K_3: '3', pygame.K_4: '4', pygame.K_5: '5',
+    pygame.K_SPACE: ' ',
 }
 
 # key char -> (axis_index, direction). Two keys share an axis, each
@@ -48,12 +50,13 @@ BUTTON_KEYS = {
     '3': 3,  # mode_toggle (manual/assisted, future)
     '4': 4,  # next_step (assisted mode, future)
     '5': 5,  # grasp (assisted mode, future)
+    ' ': 6,  # halt - latching stop/resume, consumed by cartesian_teleop
 }
 
 NUM_AXES = 6
-NUM_BUTTONS = 6
+NUM_BUTTONS = 7
 TICK_RATE_HZ = 20.0
-WINDOW_SIZE = (440, 260)
+WINDOW_SIZE = (440, 285)   # one row taller than the 6-line help it started with
 
 HELP_LINES = [
     'arm_teleop keyboard input - keep this window focused',
@@ -61,6 +64,7 @@ HELP_LINES = [
     'w/s fwd-back   a/d left-right   q/e up-down',
     'u/o roll   i/k pitch   j/l yaw',
     '1/2/0 lock horiz/vert/free   3/4/5 mode/step/grasp',
+    'SPACE = halt / resume',
     'Esc or close window to quit',
 ]
 
@@ -68,7 +72,11 @@ HELP_LINES = [
 class KeyboardJoyNode(Node):
     def __init__(self):
         super().__init__('keyboard_joy_node')
-        self.publisher = self.create_publisher(Joy, 'joy', 10)
+        # Best-effort to match cartesian_teleop's subscription: for teleop the
+        # newest sample is the only one worth having, and reliable QoS would
+        # redeliver a dropped command late rather than dropping it.
+        self.publisher = self.create_publisher(Joy, 'joy',
+                                               qos_profile_sensor_data)
 
         self.pressed_keys = set()
         self.button_edge = set()

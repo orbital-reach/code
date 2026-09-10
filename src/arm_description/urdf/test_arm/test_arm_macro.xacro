@@ -1,0 +1,193 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ==================================================================
+       The original test arm: a straight +Z stack of cylinders, ~0.79 m
+       tall, 2.85 kg. This was NEVER the target hardware - it existed to
+       develop the control stack against. The project is now building
+       toward a myCobot 280 (see mycobot_280/mycobot_280_macro.xacro).
+
+       It is kept, and kept working, for two reasons: every number in
+       docs/teleop-jog-limits.md and docs/gazebo-physics.md was measured
+       against THIS geometry, and test/test_kinematics.py asserts against
+       it. Select it with robot_model:=test_arm.
+       ================================================================== -->
+  <xacro:macro name="test_arm_chain" params="effort_scale:=1.0">
+
+  <!-- ==================== Adjustable dimensions ==================== -->
+  <!-- Edit these as the real arm's spec firms up. Everything below     -->
+  <!-- derives from these values, so link lengths propagate cleanly.    -->
+  <xacro:property name="base_height"   value="0.05"/>
+  <xacro:property name="base_radius"   value="0.08"/>
+
+  <xacro:property name="link1_length"  value="0.10"/>  <!-- shoulder pan riser -->
+  <xacro:property name="link2_length"  value="0.25"/>  <!-- upper arm -->
+  <xacro:property name="link3_length"  value="0.22"/>  <!-- forearm -->
+  <xacro:property name="link4_length"  value="0.06"/>  <!-- wrist roll -->
+  <xacro:property name="link5_length"  value="0.06"/>  <!-- wrist pitch -->
+  <xacro:property name="link6_length"  value="0.05"/>  <!-- wrist yaw / mount -->
+
+  <xacro:property name="link_radius"   value="0.025"/>
+
+  <xacro:property name="joint_velocity" value="2.0"/>
+
+  <!-- Per-joint effort ceilings, N.m, sized against the STATIC GRAVITY LOAD
+       at full horizontal extension. Measured from this URDF's own masses and
+       centres of mass:
+
+         joint2  6.36 N.m     joint3  3.05 N.m     joint5  0.34 N.m
+
+       Note for the physical build: 6.36 N.m is ~65 kg.cm, so a typical
+       20 kg.cm hobby servo CANNOT hold this arm extended. That is the number
+       these limits exist to record.
+
+       WHAT THESE DO NOT DO: they do not make the arm sag in Gazebo. Measured
+       directly - running with effort_scale:=0.2 puts joint2's limit at
+       1.6 N.m, and the joint still delivered 3.1159 N.m and held the ready
+       pose exactly. gz-physics does not push the SDF <effort> limit into
+       DART's joint force limit for velocity-commanded (SERVO) joints, which
+       is what the position command interface produces. Do not expect
+       saturation behaviour from these values in simulation, and do not tune
+       them hoping to see droop.
+
+       Gravity IS observable, by two routes that were verified to work:
+         - the effort state interface reports the torque each joint actually
+           carries, and it agrees with an independent analytic calculation to
+           four decimal places (joint2 3.1159, joint3 2.7733, joint5 0.1314
+           N.m at the ready pose). That answers "are my servos big enough?"
+           quantitatively - you compare the number to the datasheet yourself.
+         - arm_gazebo/launch/gravity_drop.launch.xml, which lets the joints go
+           slack and drops the arm.
+
+       These limits still matter for the real hardware plugin, which will
+       enforce them, and effort_scale remains the way to re-test the Gazebo
+       behaviour above if a future gz version starts honouring them. -->
+  <xacro:property name="es" value="${float(effort_scale)}"/>
+  <xacro:property name="joint_effort_table"
+    value="${dict(joint1=3.0, joint2=8.0, joint3=4.0,
+                  joint4=1.5, joint5=1.0, joint6=1.0)}"/>
+
+  <xacro:macro name="arm_link" params="name length radius:=${link_radius} mass:=0.3">
+    <link name="${name}">
+      <visual>
+        <origin xyz="0 0 ${length/2}" rpy="0 0 0"/>
+        <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
+        <material name="link_gray"><color rgba="0.6 0.6 0.65 1.0"/></material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 ${length/2}" rpy="0 0 0"/>
+        <geometry><cylinder radius="${radius}" length="${length}"/></geometry>
+      </collision>
+      <xacro:cylinder_inertial mass="${mass}" radius="${radius}" length="${length}"/>
+    </link>
+  </xacro:macro>
+
+  <!-- <dynamics> was previously absent, which left DART's joints
+       frictionless: the free-fall drop test rings for tens of seconds and the
+       position servo twitches. A geared servo has substantial backdrive
+       friction. sdformat maps these onto <axis><dynamics> and dartsim honours
+       both. Ignored by mock hardware, so the mock path is unaffected. -->
+  <xacro:macro name="revolute_joint" params="name parent child xyz axis lower upper">
+    <joint name="${name}" type="revolute">
+      <parent link="${parent}"/>
+      <child link="${child}"/>
+      <origin xyz="${xyz}" rpy="0 0 0"/>
+      <axis xyz="${axis}"/>
+      <limit lower="${lower}" upper="${upper}"
+             effort="${joint_effort_table[name] * es}"
+             velocity="${joint_velocity}"/>
+      <dynamics damping="0.05" friction="0.02"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- ==================== Base ==================== -->
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 ${base_height/2}" rpy="0 0 0"/>
+      <geometry><cylinder radius="${base_radius}" length="${base_height}"/></geometry>
+      <material name="base_dark"><color rgba="0.2 0.2 0.22 1.0"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${base_height/2}" rpy="0 0 0"/>
+      <geometry><cylinder radius="${base_radius}" length="${base_height}"/></geometry>
+    </collision>
+    <xacro:cylinder_inertial mass="1.0" radius="${base_radius}" length="${base_height}"/>
+  </link>
+
+  <!-- ==================== Chain: 6 revolute joints ==================== -->
+  <!-- joint1: shoulder pan (yaw about base) -->
+  <xacro:arm_link name="link1" length="${link1_length}"/>
+  <xacro:revolute_joint name="joint1" parent="base_link" child="link1"
+    xyz="0 0 ${base_height}" axis="0 0 1" lower="-3.14" upper="3.14"/>
+
+  <!-- joint2: shoulder lift (pitch). +/-1.57 (the MSA default), which is
+       also about what a hobby servo actually gives you.
+       These were briefly widened to +/-2.6 to buy teleop workspace, which
+       was chasing a bug in cartesian_teleop's kinematic chain rather than a
+       real limit. Keeping them narrow is still right, but the numbers that
+       argued it were wrong: that note claimed the summed six-direction jog
+       range was 1.786 m at both +/-1.57 and +/-2.6. Re-measured against the
+       current stack it is 2.597 m at +/-1.57, and widening BOTH joint2 and
+       joint5 to +/-2.6 gives 2.797 m - a real but small 8% gain, not zero.
+       The reason it is small is cartesian_teleop's orientation-relaxation
+       ladder: it trades wrist angle for reach, which is a cheaper way to
+       buy workspace than joint range the real servos may not have. Widen
+       these only if the chosen hardware actually offers the travel. -->
+  <xacro:arm_link name="link2" length="${link2_length}"/>
+  <xacro:revolute_joint name="joint2" parent="link1" child="link2"
+    xyz="0 0 ${link1_length}" axis="0 1 0" lower="-1.57" upper="1.57"/>
+
+  <!-- joint3: elbow (pitch) -->
+  <xacro:arm_link name="link3" length="${link3_length}"/>
+  <xacro:revolute_joint name="joint3" parent="link2" child="link3"
+    xyz="0 0 ${link2_length}" axis="0 1 0" lower="-2.5" upper="2.5"/>
+
+  <!-- joint4: wrist roll -->
+  <xacro:arm_link name="link4" length="${link4_length}"/>
+  <xacro:revolute_joint name="joint4" parent="link3" child="link4"
+    xyz="0 0 ${link3_length}" axis="0 0 1" lower="-3.14" upper="3.14"/>
+
+  <!-- joint5: wrist pitch. +/-1.57, same reasoning as joint2 above.
+       Worth knowing: this is the joint that limits Cartesian jogging most.
+       EE pitch is exactly joint2 + joint3 + joint5, so holding orientation
+       fixed while translating spends joint5's range and pins it here - it
+       was the wall in 9 of 12 jog directions before cartesian_teleop
+       learned to relax orientation. See ORIENTATION_RELAXATION there. -->
+  <xacro:arm_link name="link5" length="${link5_length}"/>
+  <xacro:revolute_joint name="joint5" parent="link4" child="link5"
+    xyz="0 0 ${link4_length}" axis="0 1 0" lower="-1.57" upper="1.57"/>
+
+  <!-- joint6: wrist yaw -->
+  <xacro:arm_link name="link6" length="${link6_length}"/>
+  <xacro:revolute_joint name="joint6" parent="link5" child="link6"
+    xyz="0 0 ${link5_length}" axis="0 0 1" lower="-3.14" upper="3.14"/>
+
+  <!-- ==================== End-effector mount ==================== -->
+  <!-- Fixed frame for whatever gripper gets chosen later. Keeping it -->
+  <!-- as its own link/joint means attaching a real end-effector is    -->
+  <!-- an addition here, not a change to the arm chain above.          -->
+  <!--                                                                 -->
+  <!-- <inertial> is MANDATORY, not decorative: sdformat drops links with -->
+  <!-- zero or absent mass AND the joints attached to them, so a          -->
+  <!-- visual-only ee_mount silently vanishes from the SDF. <collision>   -->
+  <!-- matters because link6's cylinder ends exactly at this link's       -->
+  <!-- origin, so without it the outermost 2 cm of the arm - the part     -->
+  <!-- most likely to hit the enclosure - is invisible to contact physics.-->
+  <link name="ee_mount">
+    <visual>
+      <geometry><box size="0.02 0.02 0.02"/></geometry>
+      <material name="ee_marker"><color rgba="0.9 0.3 0.2 1.0"/></material>
+    </visual>
+    <collision>
+      <geometry><box size="0.02 0.02 0.02"/></geometry>
+    </collision>
+    <xacro:box_inertial mass="0.05" x="0.02" y="0.02" z="0.02"/>
+  </link>
+  <joint name="ee_mount_joint" type="fixed">
+    <parent link="link6"/>
+    <child link="ee_mount"/>
+    <origin xyz="0 0 ${link6_length}" rpy="0 0 0"/>
+  </joint>
+
+  </xacro:macro>
+</robot>

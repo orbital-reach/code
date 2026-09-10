@@ -1,0 +1,256 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ==================================================================
+       Elephant Robotics myCobot 280 - 6R desktop arm, 280 mm working
+       radius, 250 g payload, ~850 g.
+
+       WHY THIS IS HAND-WRITTEN rather than a dependency on an upstream
+       description package. The best available one is mycobot_280_description
+       in https://github.com/tylerjw/mycobot (BSD-3-Clause). Its KINEMATICS
+       and MESHES are good and are reused here (see config/mycobot_280/
+       kinematics.yaml and meshes/mycobot_280/). Nothing else in it survived
+       inspection:
+
+         - No <inertial> on ANY link. Its own cylinder_inertial macro is
+           defined and never called, and the masses read out of
+           physical_parameters.yaml are discarded. In Gazebo that is fatal,
+           not cosmetic: sdformat drops massless links AND their joints.
+         - Those masses are UR5 leftovers - link2 at 9.69 kg, 19.2 kg total,
+           on an arm that weighs 850 g.
+         - It does not process: read_model_data reads
+           config_physical_parameters['offsets'], a key its own YAML lacks.
+         - joint_limits.yaml gives every joint +/-179.9 deg (the real spec is
+           +/-165 for J1-J5, +/-179 for J6) and max_velocity: 0.
+         - Its ros2_control <xacro:if> and <xacro:unless> branches on
+           use_fake_hardware emit the IDENTICAL plugin, so there is no mock
+           path at all.
+         - Its velocity state interface is commented out on all six joints,
+           which alone would stop our JTC activating - ros2_controllers.yaml
+           requires state_interfaces: [position, velocity].
+         - Collision geometry is the full ~14 MB of visual DAEs.
+
+       Writing the chain here instead means it flows through this package's
+       existing arm.ros2_control.xacro and arm.gazebo.xacro untouched, and
+       the hardware_plugin swap keeps working exactly as before.
+       ================================================================== -->
+  <xacro:macro name="mycobot_280_chain" params="kinematics_file effort_scale:=1.0">
+
+    <xacro:property name="k"
+      value="${xacro.load_yaml(kinematics_file)['kinematics']}"/>
+    <xacro:property name="mesh_dir"
+      value="package://arm_description/meshes/mycobot_280"/>
+
+    <!-- Position limits: +/-165 deg for J1-J5, +/-179 deg for J6, from the
+         vendor spec sheet. NOT the +/-179.9 that upstream's joint_limits.yaml
+         claims for all six. -->
+    <xacro:property name="lim_165" value="2.87979"/>
+    <xacro:property name="lim_179" value="3.12414"/>
+
+    <!-- ESTIMATED, not measured. Elephant Robotics does not publish a joint
+         velocity limit, and upstream's YAML says 0, which is unusable. 1.0
+         rad/s is deliberately conservative - the arm is geared and slow, and
+         cartesian_teleop derives its per-tick step ceiling from this number,
+         so guessing high here would let teleop command steps the servos
+         cannot follow. Replace with a measured value once the arm is on the
+         bench: jog one joint through a known angle and time it. -->
+    <xacro:property name="joint_velocity" value="1.0"/>
+
+    <!-- ESTIMATED effort ceilings, N.m. Derived - not invented - from the
+         masses below, as the worst-case STATIC GRAVITY torque over 200k
+         random in-limit poses carrying the rated 250 g payload:
+
+           joint1 0.000   joint2 1.667   joint3 0.967
+           joint4 0.473   joint5 0.361   joint6 0.000
+
+         set here with roughly 20-50% headroom. joint1 and joint6 come out at
+         exactly zero because their axes are parallel to gravity and to the
+         modelled payload's own centre of mass respectively; joint6's figure
+         will NOT stay zero once a real gripper hangs off-axis.
+
+         1.667 N.m is ~17 kg.cm, which is a plausible class for this arm's
+         servos - a useful sanity check that the mass budget is not wild.
+
+         These do not make the arm sag in Gazebo. gz-physics does not enforce
+         SDF <effort> for the velocity-commanded joints a position command
+         interface produces - measured, see docs/gazebo-physics.md. They exist
+         to record intent and to constrain the real hardware plugin. -->
+    <xacro:property name="effort_table"
+      value="${dict(joint1=1.5, joint2=2.0, joint3=1.5,
+                    joint4=1.0, joint5=0.8, joint6=0.5)}"/>
+
+    <!-- Every myCobot joint turns about its own frame's +z; all the geometry
+         is in the origin rpy. See kinematics.yaml. -->
+    <xacro:macro name="mc_joint" params="name parent child xyz rpy lower upper effort">
+      <joint name="${name}" type="revolute">
+        <parent link="${parent}"/>
+        <child link="${child}"/>
+        <origin xyz="${xyz}" rpy="${rpy}"/>
+        <axis xyz="0 0 1"/>
+        <limit lower="${lower}" upper="${upper}"
+               effort="${effort}" velocity="${joint_velocity}"/>
+        <!-- Same reasoning as the test arm: without <dynamics> DART's joints
+             are frictionless, the drop test rings for tens of seconds and the
+             position servo twitches. A geared servo has real backdrive
+             friction. Ignored by mock hardware. -->
+        <dynamics damping="0.05" friction="0.02"/>
+      </joint>
+    </xacro:macro>
+
+    <!-- Collision geometry is PRIMITIVES, not the visual meshes. The DAEs are
+         ~14 MB of triangles and would be ruinous for DART, and this project
+         only asks three things of collision: self-collision, enclosure
+         contact, and the ground in gravity_drop. Each box below spans that
+         link's own kinematic extent (its child joint's origin, from
+         kinematics.yaml) with a 48 mm cross-section - the width measured off
+         the meshes themselves, which are consistently 0.048 m across for
+         link2..link6 and 0.090 x 0.097 for the base. Conservative, cheap, and
+         every number traceable. -->
+
+    <link name="base_link">
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 -1.5708"/>
+        <geometry><mesh filename="${mesh_dir}/base.dae"/></geometry>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0.066" rpy="0 0 0"/>
+        <geometry><box size="0.090 0.097 0.132"/></geometry>
+      </collision>
+      <xacro:box_inertial_at mass="0.25" x="0.090" y="0.097" z="0.132" xyz="0 0 0.066"/>
+    </link>
+
+    <!-- link1 is the shoulder yoke. joint2's origin is (0,0,0) in this
+         link's frame - the pan and lift axes intersect - so it has no
+         kinematic extent; the 88 mm below is the mesh's. -->
+    <link name="link1">
+      <visual>
+        <origin xyz="0 0 -0.06096" rpy="0 0 -1.5708"/>
+        <geometry><mesh filename="${mesh_dir}/link1.dae"/></geometry>
+      </visual>
+      <collision>
+        <origin xyz="0 0 -0.018" rpy="0 0 0"/>
+        <geometry><box size="0.062 0.062 0.088"/></geometry>
+      </collision>
+      <xacro:box_inertial_at mass="0.13" x="0.062" y="0.062" z="0.088" xyz="0 0 -0.018"/>
+    </link>
+
+    <link name="link2">
+      <visual>
+        <origin xyz="0 0 0.03256" rpy="0 -1.5708 0"/>
+        <geometry><mesh filename="${mesh_dir}/link2.dae"/></geometry>
+      </visual>
+      <collision>
+        <origin xyz="-0.055 0 0" rpy="0 0 0"/>
+        <geometry><box size="0.126 0.048 0.048"/></geometry>
+      </collision>
+      <xacro:box_inertial_at mass="0.14" x="0.126" y="0.048" z="0.048" xyz="-0.055 0 0"/>
+    </link>
+
+    <link name="link3">
+      <visual>
+        <origin xyz="0 0 0.03056" rpy="0 -1.5708 0"/>
+        <geometry><mesh filename="${mesh_dir}/link3.dae"/></geometry>
+      </visual>
+      <collision>
+        <origin xyz="-0.048 0 0.032" rpy="0 0 0"/>
+        <geometry><box size="0.112 0.048 0.081"/></geometry>
+      </collision>
+      <xacro:box_inertial_at mass="0.11" x="0.112" y="0.048" z="0.081" xyz="-0.048 0 0.032"/>
+    </link>
+
+    <link name="link4">
+      <visual>
+        <origin xyz="0 0 -0.03356" rpy="-1.5708 0 0"/>
+        <geometry><mesh filename="${mesh_dir}/link4.dae"/></geometry>
+      </visual>
+      <collision>
+        <origin xyz="0 -0.037 0" rpy="0 0 0"/>
+        <geometry><box size="0.048 0.089 0.048"/></geometry>
+      </collision>
+      <xacro:box_inertial_at mass="0.09" x="0.048" y="0.089" z="0.048" xyz="0 -0.037 0"/>
+    </link>
+
+    <link name="link5">
+      <visual>
+        <origin xyz="0 0 -0.038" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_dir}/link5.dae"/></geometry>
+      </visual>
+      <collision>
+        <origin xyz="0 0.023 0" rpy="0 0 0"/>
+        <geometry><box size="0.048 0.062 0.048"/></geometry>
+      </collision>
+      <xacro:box_inertial_at mass="0.07" x="0.048" y="0.062" z="0.048" xyz="0 0.023 0"/>
+    </link>
+
+    <!-- link6's mesh is only 13.7 mm thick, while ee_mount sits 75 mm out.
+         The collision box covers the flange only and deliberately does NOT
+         span that gap - see the ee_mount note in kinematics.yaml. -->
+    <link name="link6">
+      <visual>
+        <origin xyz="0 0 -0.012" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_dir}/link6.dae"/></geometry>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0.015" rpy="0 0 0"/>
+        <geometry><box size="0.048 0.048 0.030"/></geometry>
+      </collision>
+      <xacro:box_inertial_at mass="0.04" x="0.048" y="0.048" z="0.030" xyz="0 0 0.015"/>
+    </link>
+
+    <xacro:mc_joint name="joint1" parent="base_link" child="link1"
+      xyz="${k['joint1']['x']} ${k['joint1']['y']} ${k['joint1']['z']}"
+      rpy="${k['joint1']['roll']} ${k['joint1']['pitch']} ${k['joint1']['yaw']}"
+      lower="${-lim_165}" upper="${lim_165}"
+      effort="${effort_table['joint1'] * effort_scale}"/>
+    <xacro:mc_joint name="joint2" parent="link1" child="link2"
+      xyz="${k['joint2']['x']} ${k['joint2']['y']} ${k['joint2']['z']}"
+      rpy="${k['joint2']['roll']} ${k['joint2']['pitch']} ${k['joint2']['yaw']}"
+      lower="${-lim_165}" upper="${lim_165}"
+      effort="${effort_table['joint2'] * effort_scale}"/>
+    <xacro:mc_joint name="joint3" parent="link2" child="link3"
+      xyz="${k['joint3']['x']} ${k['joint3']['y']} ${k['joint3']['z']}"
+      rpy="${k['joint3']['roll']} ${k['joint3']['pitch']} ${k['joint3']['yaw']}"
+      lower="${-lim_165}" upper="${lim_165}"
+      effort="${effort_table['joint3'] * effort_scale}"/>
+    <xacro:mc_joint name="joint4" parent="link3" child="link4"
+      xyz="${k['joint4']['x']} ${k['joint4']['y']} ${k['joint4']['z']}"
+      rpy="${k['joint4']['roll']} ${k['joint4']['pitch']} ${k['joint4']['yaw']}"
+      lower="${-lim_165}" upper="${lim_165}"
+      effort="${effort_table['joint4'] * effort_scale}"/>
+    <xacro:mc_joint name="joint5" parent="link4" child="link5"
+      xyz="${k['joint5']['x']} ${k['joint5']['y']} ${k['joint5']['z']}"
+      rpy="${k['joint5']['roll']} ${k['joint5']['pitch']} ${k['joint5']['yaw']}"
+      lower="${-lim_165}" upper="${lim_165}"
+      effort="${effort_table['joint5'] * effort_scale}"/>
+    <xacro:mc_joint name="joint6" parent="link5" child="link6"
+      xyz="${k['joint6']['x']} ${k['joint6']['y']} ${k['joint6']['z']}"
+      rpy="${k['joint6']['roll']} ${k['joint6']['pitch']} ${k['joint6']['yaw']}"
+      lower="${-lim_179}" upper="${lim_179}"
+      effort="${effort_table['joint6'] * effort_scale}"/>
+
+    <!-- Tool frame. Named ee_mount rather than the upstream ROS-Industrial
+         'tool0' so the SRDF, cartesian_teleop's tip_link default and every
+         launch file work unchanged across both robot models.
+
+         <inertial> is MANDATORY here, not decorative: sdformat drops links
+         with zero or absent mass AND the joints attached to them, so a
+         visual-only ee_mount silently vanishes from the SDF. -->
+    <link name="ee_mount">
+      <visual>
+        <geometry><box size="0.02 0.02 0.02"/></geometry>
+        <material name="ee_marker"><color rgba="0.9 0.3 0.2 1.0"/></material>
+      </visual>
+      <collision>
+        <geometry><box size="0.02 0.02 0.02"/></geometry>
+      </collision>
+      <xacro:box_inertial mass="0.02" x="0.02" y="0.02" z="0.02"/>
+    </link>
+    <joint name="ee_mount_joint" type="fixed">
+      <parent link="link6"/>
+      <child link="ee_mount"/>
+      <origin xyz="${k['ee_mount']['x']} ${k['ee_mount']['y']} ${k['ee_mount']['z']}"
+              rpy="0 0 0"/>
+    </joint>
+
+  </xacro:macro>
+</robot>

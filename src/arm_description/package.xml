@@ -12,13 +12,19 @@
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
 
-  <export>
-    <build_type>ament_cmake</build_type>
-  </export>
   <exec_depend>xacro</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>joint_state_publisher_gui</exec_depend>
   <exec_depend>rviz2</exec_depend>
-  <!-- Provides the gz_ros2_control-system plugin that arm.gazebo.xacro names. -->
-  <exec_depend>gz_ros2_control</exec_depend>
+
+  <!-- Deliberately NO gz_ros2_control dependency. arm.gazebo.xacro only
+       NAMES that plugin as a string, and only when hardware_plugin selects
+       Gazebo; whoever does that is arm_gazebo, which declares the dependency
+       itself. Declaring it here too would drag all of Gazebo onto the robot's
+       compute just to publish a URDF - which matters now that the target is a
+       Raspberry Pi rather than this workstation. -->
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
 </package>

@@ -11,17 +11,33 @@
 # rotate the spawn pose those two diverge and the Gazebo walls silently stop
 # matching the teleop bounds.
 #
-# SIZING: the arm's horizontal reach is ~0.65 m (joint2 sits at z=0.15, and
-# 0.25+0.22+0.06+0.06+0.05 of link plus 0.01 of ee_mount reaches past it) and
-# its vertical reach is ~0.80 m. The interior below is deliberately SMALLER
-# than both, so the arm can actually touch every wall and the ceiling. An
-# enclosure the arm cannot reach would not test anything.
+# SIZING: the interior is deliberately SMALLER than the arm can reach, so the
+# arm can actually touch every wall and the ceiling. An enclosure the arm
+# cannot reach would not test anything - and that is exactly what these
+# numbers became when the description switched to the myCobot 280.
+#
+# Measured from the myCobot description over 200k random in-limit poses:
+#
+#   max radius from the base axis   0.3567 m
+#   x  -0.3517 .. +0.3545
+#   y  -0.3505 .. +0.3524
+#   z  -0.2109 .. +0.4781
+#
+# Two things worth knowing. The vendor quotes a 280 mm "working radius" but
+# the arm is kinematically good for 357 mm, so 280 mm is a practical envelope
+# rather than a hard limit - do not size safety margins off the spec sheet.
+# And the arm can reach 0.21 m BELOW its own base plane, which on a desk means
+# into the desk; the z floor below is not decorative.
+#
+# The previous +/-0.50 x 0.75 box was sized for the old test arm (~0.65 m
+# horizontal, ~0.80 m vertical). Against this arm every wall sat outside the
+# reachable set, so both the contact sensors and the teleop bounds were inert.
 # ======================================================================
 enclosure:
   ros__parameters:
     frame: base_link
-    interior_min: [-0.50, -0.50, 0.00]
-    interior_max: [ 0.50,  0.50, 0.75]
+    interior_min: [-0.30, -0.30, 0.00]
+    interior_max: [ 0.30,  0.30, 0.45]
 
     # 0.02 rather than something thinner: at a 1 ms physics step a fast-moving
     # link can tunnel through a very thin static box, and thin boxes also make
@@ -47,5 +63,5 @@ enclosure:
 # a trap. Do not hand-edit one without the other.
 cartesian_teleop:
   ros__parameters:
-    ee_bounds_min: [-0.45, -0.45, 0.05]
-    ee_bounds_max: [ 0.45,  0.45, 0.70]
+    ee_bounds_min: [-0.25, -0.25, 0.05]
+    ee_bounds_max: [ 0.25,  0.25, 0.40]

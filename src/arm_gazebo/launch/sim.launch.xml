@@ -20,10 +20,13 @@
   <arg name="hardware_plugin" default="gz_ros2_control/GazeboSimSystem"/>
   <arg name="hold_joints" default="true"
        description="false lets the joints go slack - see gravity_drop.launch.xml"/>
-  <arg name="position_proportional_gain" default="0.5"
-       description="gz position servo gain. 0.1 (the plugin default) gives a
-                    0.1 s time constant, enough lag to trip cartesian_teleop's
-                    MAX_JOINT_STEP check and stutter."/>
+  <arg name="position_proportional_gain" default="0.125"
+       description="gz position servo gain. Sets the plant's first-order time
+                    constant: T = 1 / (gain * controller update_rate), so
+                    0.125 at 100 Hz is 80 ms - a deliberate model of the
+                    myCobot 280, whose ATOM firmware alone costs ~20 ms per
+                    round trip before the servo has moved. Pass 0.5 (T=20 ms)
+                    for the old, unrealistically quick plant."/>
   <arg name="effort_scale" default="1.0"
        description="Multiplies every joint effort limit. Use 0.2 to test
                     whether gz-physics honours effort limits at all."/>

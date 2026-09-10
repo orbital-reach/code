@@ -7,34 +7,39 @@ default_acceleration_scaling_factor: 0.1
 
 # Specific joint properties can be changed with the keys [max_position, min_position, max_velocity, max_acceleration]
 # Joint limits can be turned off with [has_velocity_limits, has_acceleration_limits]
+# max_velocity tracks the URDF's <limit velocity=...>, which the myCobot
+# description sets to 1.0 rad/s for every joint (the test arm used 2.0).
+# cartesian_teleop derives its per-tick step ceiling from the URDF directly,
+# so these values only steer MoveIt - but letting them disagree would mean
+# planned trajectories the teleop path would refuse to execute.
 joint_limits:
   joint1:
     has_velocity_limits: true
-    max_velocity: 2.0
+    max_velocity: 1.0
     has_acceleration_limits: true
     max_acceleration: 1.0
   joint2:
     has_velocity_limits: true
-    max_velocity: 2.0
+    max_velocity: 1.0
     has_acceleration_limits: true
     max_acceleration: 1.0
   joint3:
     has_velocity_limits: true
-    max_velocity: 2.0
+    max_velocity: 1.0
     has_acceleration_limits: true
     max_acceleration: 1.0
   joint4:
     has_velocity_limits: true
-    max_velocity: 2.0
+    max_velocity: 1.0
     has_acceleration_limits: true
     max_acceleration: 1.0
   joint5:
     has_velocity_limits: true
-    max_velocity: 2.0
+    max_velocity: 1.0
     has_acceleration_limits: true
     max_acceleration: 1.0
   joint6:
     has_velocity_limits: true
-    max_velocity: 2.0
+    max_velocity: 1.0
     has_acceleration_limits: true
     max_acceleration: 1.0

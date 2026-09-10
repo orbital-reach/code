@@ -22,4 +22,14 @@
   <exec_depend>urdfdom_py</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-pygame</exec_depend>
+
+  <!-- test_mycobot_kinematics.py asserts against the REAL description that
+       arm_description ships, not a copy of it, so it needs that package
+       installed and xacro to expand it. Test-only: nothing at runtime here
+       reads the description off disk - cartesian_teleop is handed it as a
+       parameter. -->
+  <test_depend>arm_description</test_depend>
+  <test_depend>xacro</test_depend>
+  <test_depend>python3-yaml</test_depend>
+  <test_depend>ament_index_python</test_depend>
 </package>

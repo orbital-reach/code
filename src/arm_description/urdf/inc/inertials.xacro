@@ -1,0 +1,66 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Inertia macros shared by every robot model. Moved here out of
+       arm.urdf.xacro when a second model was added; the reasoning below is
+       unchanged and still load-bearing. -->
+
+  <!-- Inertia for a solid cylinder about its own centre of mass, with the
+       origin placed at the cylinder's mid-length.
+
+       Both halves of that matter, and the version this replaced got both
+       wrong. It emitted <mass> and <inertia> with NO <origin>, which the URDF
+       spec defaults to identity - putting every link's centre of mass at its
+       PROXIMAL JOINT while the visual and collision cylinders sat correctly at
+       z = length/2. Invisible in RViz and under mock hardware; wrong the
+       instant there is physics. It understated joint2's gravity load by 14.8%
+       (5.42 N.m against the true 6.36) and, worse, applied each inertia
+       tensor about the wrong point, which is what governs behaviour in
+       motion rather than at rest.
+
+       It also used a box approximation (x=y=2r) for what are cylinders,
+       which overstates izz by 33%: 0.667*m*r^2 against a cylinder's
+       0.5*m*r^2. -->
+  <xacro:macro name="cylinder_inertial" params="mass radius length">
+    <inertial>
+      <origin xyz="0 0 ${length/2}" rpy="0 0 0"/>
+      <mass value="${mass}"/>
+      <inertia
+        ixx="${mass*(3*radius*radius + length*length)/12.0}" ixy="0.0" ixz="0.0"
+        iyy="${mass*(3*radius*radius + length*length)/12.0}" iyz="0.0"
+        izz="${mass*radius*radius/2.0}"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- Box inertia about the link origin. Only ee_mount uses this, and its
+       visual sits at the link origin too, so no <origin> offset is wanted
+       here - unlike the cylinders above. -->
+  <xacro:macro name="box_inertial" params="mass x y z">
+    <inertial>
+      <mass value="${mass}"/>
+      <inertia
+        ixx="${mass*(y*y+z*z)/12.0}" ixy="0.0" ixz="0.0"
+        iyy="${mass*(x*x+z*z)/12.0}" iyz="0.0"
+        izz="${mass*(x*x+y*y)/12.0}"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- Box inertia about an ARBITRARY centre of mass. The myCobot's links run
+       along x and y as often as z, so the two macros above - which both bake
+       in an assumption about where the mass sits - do not fit them. Pass the
+       COM explicitly instead.
+
+       Same trap as cylinder_inertial guards against: leaving <origin> off
+       silently parks the COM at the proximal joint. -->
+  <xacro:macro name="box_inertial_at" params="mass x y z xyz">
+    <inertial>
+      <origin xyz="${xyz}" rpy="0 0 0"/>
+      <mass value="${mass}"/>
+      <inertia
+        ixx="${mass*(y*y+z*z)/12.0}" ixy="0.0" ixz="0.0"
+        iyy="${mass*(x*x+z*z)/12.0}" iyz="0.0"
+        izz="${mass*(x*x+y*y)/12.0}"/>
+    </inertial>
+  </xacro:macro>
+
+</robot>
