@@ -5,7 +5,10 @@
 
   <!-- Convert xacro -> URDF and publish as the robot_description parameter -->
   <node pkg="robot_state_publisher" exec="robot_state_publisher" name="robot_state_publisher">
-    <param name="robot_description" value="$(command 'xacro $(var urdf_path)')"/>
+    <!-- type="str" is required, not cosmetic: without it XML launch runs the
+         value through yaml.safe_load, and any ": " inside a URDF comment makes
+         that fail with "mapping values are not allowed here". -->
+    <param name="robot_description" type="str" value="$(command 'xacro $(var urdf_path)')"/>
   </node>
 
   <!-- GUI sliders to manually drive each joint (stand-in for real feedback for now) -->
