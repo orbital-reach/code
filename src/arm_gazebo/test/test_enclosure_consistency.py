@@ -1,0 +1,110 @@
+"""
+enclosure.yaml states the teleop bounds twice: once as the interior box the
+Gazebo walls are built from, and once as the explicit ee_bounds_* lists
+cartesian_teleop takes as parameters. XML launch cannot do arithmetic, so the
+second form has to be written out longhand.
+
+This test is what makes that duplication safe: it fails the build if the two
+drift apart, which is the failure that would otherwise show up as an arm that
+stops somewhere other than where the wall is.
+"""
+import pathlib
+
+import yaml
+
+CONFIG = pathlib.Path(__file__).parent.parent / 'config' / 'enclosure.yaml'
+
+
+def test_ee_bounds_match_interior_minus_margin():
+    cfg = yaml.safe_load(CONFIG.read_text())
+    enc = cfg['enclosure']['ros__parameters']
+    params = cfg['cartesian_teleop']['ros__parameters']
+
+    margin = enc['ee_margin']
+    expected_min = [v + margin for v in enc['interior_min']]
+    expected_max = [v - margin for v in enc['interior_max']]
+
+    for axis, (got, want) in enumerate(zip(params['ee_bounds_min'], expected_min)):
+        assert abs(got - want) < 1e-9, (
+            f'ee_bounds_min[{axis}] is {got}, but interior_min[{axis}] + '
+            f'ee_margin is {want}')
+    for axis, (got, want) in enumerate(zip(params['ee_bounds_max'], expected_max)):
+        assert abs(got - want) < 1e-9, (
+            f'ee_bounds_max[{axis}] is {got}, but interior_max[{axis}] - '
+            f'ee_margin is {want}')
+
+
+def test_margin_does_not_invert_the_box():
+    """A margin wider than half the box would put min above max."""
+    cfg = yaml.safe_load(CONFIG.read_text())
+    params = cfg['cartesian_teleop']['ros__parameters']
+    for axis, (lo, hi) in enumerate(
+            zip(params['ee_bounds_min'], params['ee_bounds_max'])):
+        assert lo < hi, f'ee_margin has collapsed axis {axis}: {lo} !< {hi}'
+
+
+def _load_wall_boxes():
+    """Import wall_boxes() from the marker script, which is not a package."""
+    import importlib.util
+    path = pathlib.Path(__file__).parent.parent / 'scripts' / 'enclosure_markers.py'
+    spec = importlib.util.spec_from_file_location('enclosure_markers', path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.wall_boxes
+
+
+def test_rviz_markers_match_the_gazebo_walls():
+    """
+    The wall geometry is implemented twice - once as a xacro macro that becomes
+    Gazebo collision boxes, once in Python that becomes RViz markers. If they
+    disagree, RViz shows the enclosure somewhere other than where the arm
+    actually hits it, which is a genuinely confusing failure to debug.
+
+    This generates the real world SDF and compares it against the Python.
+    """
+    import re
+    import xacro
+
+    wall_boxes = _load_wall_boxes()
+    cfg = yaml.safe_load(CONFIG.read_text())
+    enc = cfg['enclosure']['ros__parameters']
+
+    world_xacro = (pathlib.Path(__file__).parent.parent
+                   / 'worlds' / 'arm_world.sdf.xacro')
+    doc = xacro.process_file(str(world_xacro),
+                             mappings={'enclosure_config': str(CONFIG)})
+    sdf = doc.toxml()
+
+    expected = {name: (size, center) for name, size, center
+                in wall_boxes(enc['interior_min'], enc['interior_max'],
+                              enc['wall_thickness'], enc['include_ceiling'])}
+
+    found = {}
+    for name in expected:
+        block = re.search(r'<link name="%s">(.*?)</link>' % name, sdf, re.S)
+        assert block, f'{name} missing from the generated world SDF'
+        pose = [float(v) for v in
+                re.search(r'<pose>([^<]*)</pose>', block.group(1)).group(1).split()]
+        size = [float(v) for v in
+                re.search(r'<size>([^<]*)</size>', block.group(1)).group(1).split()]
+        found[name] = (size, pose[:3])
+
+    for name, (want_size, want_center) in expected.items():
+        got_size, got_center = found[name]
+        for axis in range(3):
+            assert abs(got_size[axis] - want_size[axis]) < 1e-9, (
+                f'{name} size[{axis}]: SDF says {got_size[axis]}, '
+                f'wall_boxes() says {want_size[axis]}')
+            assert abs(got_center[axis] - want_center[axis]) < 1e-9, (
+                f'{name} center[{axis}]: SDF says {got_center[axis]}, '
+                f'wall_boxes() says {want_center[axis]}')
+
+
+def test_walls_enclose_the_teleop_bounds():
+    """The soft limit must sit inside the hard one, on every axis."""
+    cfg = yaml.safe_load(CONFIG.read_text())
+    enc = cfg['enclosure']['ros__parameters']
+    params = cfg['cartesian_teleop']['ros__parameters']
+    for axis in range(3):
+        assert params['ee_bounds_min'][axis] >= enc['interior_min'][axis]
+        assert params['ee_bounds_max'][axis] <= enc['interior_max'][axis]

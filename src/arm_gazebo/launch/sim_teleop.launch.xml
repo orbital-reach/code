@@ -1,0 +1,66 @@
+<launch>
+  <!-- Keyboard -> EE Cartesian teleop, against Gazebo physics.
+
+       The mock equivalent is arm_bringup/launch/teleop.launch.py. The
+       differences that matter are all about real dynamics: the arm now lags
+       its commands, and simulated time is not wall time. -->
+
+  <arg name="closed_loop" default="true"
+       description="Re-seed IK from measured /joint_states every tick.
+                    Defaults TRUE here, unlike the mock bringup. Against mock,
+                    q_meas == q_cmd exactly so re-seeding only adds noise.
+                    Under Gazebo the arm genuinely lags (servo time constant,
+                    torque saturation, gravity sag), so open-loop chaining lets
+                    the target run away from reality - and when the EE stalls
+                    against an enclosure wall the target keeps advancing,
+                    which is exactly the wind-up cartesian_teleop's
+                    clamp-the-target design exists to prevent."/>
+  <arg name="position_proportional_gain" default="0.5"/>
+  <arg name="effort_scale" default="1.0"/>
+  <arg name="enclosure_config"
+       default="$(find-pkg-share arm_gazebo)/config/enclosure.yaml"/>
+  <arg name="controllers_file"
+       default="$(find-pkg-share arm_moveit_config)/config/ros2_controllers.yaml"/>
+
+  <include file="$(find-pkg-share arm_gazebo)/launch/sim.launch.xml">
+    <arg name="enclosure_config" value="$(var enclosure_config)"/>
+    <arg name="position_proportional_gain" value="$(var position_proportional_gain)"/>
+    <arg name="effort_scale" value="$(var effort_scale)"/>
+    <arg name="controllers_file" value="$(var controllers_file)"/>
+  </include>
+
+  <let name="urdf_path"
+       value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
+  <let name="robot_description"
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=gz_ros2_control/GazeboSimSystem controllers_file:=$(var controllers_file) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale)')"/>
+
+  <node pkg="arm_teleop" exec="cartesian_teleop" name="cartesian_teleop"
+        output="screen">
+    <!-- Workspace box from the same YAML that generates the Gazebo walls, so
+         the soft limit and the hard one cannot drift apart. This is what the
+         ee_bounds_min/max parameters were built for; their +-10 m defaults
+         exist only so they never bind. -->
+    <param from="$(var enclosure_config)"/>
+    <param name="robot_description" type="str" value="$(var robot_description)"/>
+    <param name="closed_loop" value="$(var closed_loop)"/>
+    <!-- MUST be true. cartesian_teleop's 50 Hz control loop is a ROS-time
+         timer (rclpy's create_timer uses the node's own ROSClock), so under
+         sim time it simply never fires until /clock publishes - the node
+         starts, logs its banner, and then does nothing at all, with no error.
+         Leaving it on WALL time is worse than it sounds too: if the sim runs
+         below real time the node emits 50 commands per wall second into a
+         slower world, so the commanded EE target outruns the joint velocity
+         limits and the arm keeps moving after you release the key. -->
+    <param name="use_sim_time" value="true"/>
+  </node>
+
+  <!-- Input device stays on WALL time on purpose. Its pygame polling runs on
+       a 20 Hz ROS timer; under sim time at RTF 0.3 that becomes 6 Hz of real
+       keyboard sampling and you drop keystrokes. It should also keep working
+       if the sim stalls. Safe because cartesian_teleop ignores the Joy header
+       stamp and timestamps arrival with its own clock, so the 0.5 s staleness
+       check stays self-consistent across the boundary. -->
+  <node pkg="arm_teleop" exec="keyboard_teleop" name="keyboard_teleop"
+        output="screen"/>
+
+</launch>

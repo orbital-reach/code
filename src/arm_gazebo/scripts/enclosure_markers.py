@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""
+Publish the enclosure as RViz markers.
+
+The Gazebo GUI probably will not render on this machine (no /dev/dri means GL
+falls back to llvmpipe, which is the documented Ogre2 failure path), so RViz is
+the viewport and this node is what makes the enclosure visible in it. RViz uses
+Ogre 1.x via rviz_ogre_vendor and handles translucency fine.
+
+Geometry comes from the same enclosure.yaml that generates the Gazebo walls, so
+what you see here is what the arm will actually hit. wall_boxes() below mirrors
+the `wall` macro in worlds/arm_world.sdf.xacro; test_enclosure_consistency
+parses the generated SDF and asserts the two agree.
+"""
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from visualization_msgs.msg import Marker, MarkerArray
+
+
+def wall_boxes(interior_min, interior_max, thickness, include_ceiling):
+    """
+    Wall slabs as (name, size_xyz, center_xyz).
+
+    Each slab sits OUTSIDE the interior box, so the interior face lands exactly
+    on the interior bound: a wall of thickness t centred at hi + t/2 has its
+    inner face at hi. The side walls are widened by 2t on their spanning axes
+    so the corners close rather than leaving gaps.
+
+    Mirrors the `wall` macro in worlds/arm_world.sdf.xacro. No floor: the
+    world's ground_plane serves, and a floor slab would sit exactly where
+    base_link's cylinder is.
+    """
+    lo, hi, t = interior_min, interior_max, thickness
+    w, d, h = hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]
+    cx, cy, cz = ((lo[0] + hi[0]) / 2.0,
+                  (lo[1] + hi[1]) / 2.0,
+                  (lo[2] + hi[2]) / 2.0)
+
+    boxes = [
+        ('wall_xp', (t, d + 2 * t, h), (hi[0] + t / 2, cy, cz)),
+        ('wall_xn', (t, d + 2 * t, h), (lo[0] - t / 2, cy, cz)),
+        ('wall_yp', (w + 2 * t, t, h), (cx, hi[1] + t / 2, cz)),
+        ('wall_yn', (w + 2 * t, t, h), (cx, lo[1] - t / 2, cz)),
+    ]
+    if include_ceiling:
+        boxes.append(
+            ('wall_zp', (w + 2 * t, d + 2 * t, t), (cx, cy, hi[2] + t / 2)))
+    return boxes
+
+
+class EnclosureMarkers(Node):
+    def __init__(self):
+        super().__init__('enclosure')
+
+        self.declare_parameter('frame', 'base_link')
+        self.declare_parameter('interior_min', [-0.5, -0.5, 0.0])
+        self.declare_parameter('interior_max', [0.5, 0.5, 0.75])
+        self.declare_parameter('wall_thickness', 0.02)
+        self.declare_parameter('include_ceiling', True)
+        self.declare_parameter('visual_rgba', [0.3, 0.6, 0.9, 0.25])
+
+        p = self.get_parameter
+        self.frame = p('frame').value
+        rgba = p('visual_rgba').value
+        boxes = wall_boxes(
+            list(p('interior_min').value),
+            list(p('interior_max').value),
+            float(p('wall_thickness').value),
+            bool(p('include_ceiling').value),
+        )
+
+        # Transient-local so RViz sees the markers whenever it connects, not
+        # only if it happened to be listening at startup. Under Gazebo the
+        # startup order is much less predictable than it is against mock.
+        qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.pub = self.create_publisher(MarkerArray, '/enclosure_markers', qos)
+
+        self.msg = self._build(boxes, rgba)
+        self.pub.publish(self.msg)
+        self.get_logger().info(
+            f'published {len(self.msg.markers)} enclosure markers in '
+            f"'{self.frame}' on /enclosure_markers. Interior "
+            f'{p("interior_min").value} to {p("interior_max").value}.')
+
+    def _build(self, boxes, rgba):
+        arr = MarkerArray()
+        for i, (name, size, center) in enumerate(boxes):
+            m = Marker()
+            m.header.frame_id = self.frame
+            m.ns = 'enclosure'
+            m.id = i
+            m.type = Marker.CUBE
+            m.action = Marker.ADD
+            m.pose.position.x, m.pose.position.y, m.pose.position.z = center
+            m.pose.orientation.w = 1.0
+            m.scale.x, m.scale.y, m.scale.z = size
+            m.color.r, m.color.g, m.color.b, m.color.a = [float(v) for v in rgba]
+            m.frame_locked = True
+            m.text = name
+            arr.markers.append(m)
+        return arr
+
+
+def main():
+    rclpy.init()
+    node = EnclosureMarkers()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

@@ -15,14 +15,18 @@
 
   <!-- Publishes TF from joint states -->
   <node pkg="robot_state_publisher" exec="robot_state_publisher" name="robot_state_publisher">
-    <param name="robot_description" value="$(var robot_description)"/>
+    <!-- type="str" stops XML launch from YAML-parsing the URDF; a ": " in
+         any comment otherwise fails the launch. -->
+    <param name="robot_description" type="str" value="$(var robot_description)"/>
   </node>
 
   <!-- controller_manager: the ros2_control core. Loads the URDF's
        <ros2_control> block (mock hardware for now) and the controllers
        defined in arm_controllers.yaml. -->
   <node pkg="controller_manager" exec="ros2_control_node" name="controller_manager">
-    <param name="robot_description" value="$(var robot_description)"/>
+    <!-- type="str" stops XML launch from YAML-parsing the URDF; a ": " in
+         any comment otherwise fails the launch. -->
+    <param name="robot_description" type="str" value="$(var robot_description)"/>
     <param from="$(var controllers_yaml)"/>
   </node>
 

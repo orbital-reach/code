@@ -1,0 +1,29 @@
+<launch>
+  <!-- Free-fall drop test: the FIRST thing to run against a new sim.
+
+       With hold_joints:=false and no controller claiming the joints, the
+       plugin writes no command component at all, DART leaves the joints in
+       FORCE mode with zero applied force, and the arm falls from its ready
+       pose under gravity alone.
+
+       This is unconditional - it does not depend on effort limits, servo
+       gains, or the position command path. If the arm does NOT move here,
+       gravity or physics is broken and nothing else is worth debugging yet.
+       If it explodes, oscillates forever, or sinks through the floor, the
+       masses and inertias are wrong.
+
+       Expect it to settle within a few seconds: the joints carry
+       damping=0.05 friction=0.02. With the frictionless joints this URDF used
+       to have, it would ring for a very long time and look broken.
+
+       RESTART THE SIM before switching back to normal operation.
+       JointVelocityCmd is a persistent ECS component: once created it stays,
+       and DART keeps the joint in SERVO mode, so toggling hold_joints at
+       runtime does not do what you would expect. -->
+
+  <include file="$(find-pkg-share arm_gazebo)/launch/sim.launch.xml">
+    <arg name="hold_joints" value="false"/>
+    <arg name="spawn_controllers" value="false"/>
+    <arg name="rviz" value="true"/>
+  </include>
+</launch>

@@ -1,0 +1,51 @@
+# ======================================================================
+# SINGLE SOURCE OF TRUTH for the enclosure the arm must not hit.
+#
+# Consumed by:
+#   1. arm_gazebo/worlds/arm_world.sdf.xacro        -> gz collision + visual
+#   2. arm_teleop/cartesian_teleop (ee_bounds_*)    -> clamps the IK target
+#   3. arm_gazebo/scripts/enclosure_markers.py      -> RViz MarkerArray
+#
+# FRAME: base_link. The arm is welded to the world at identity and spawned at
+# the origin, so base_link and the world frame coincide. If you ever move or
+# rotate the spawn pose those two diverge and the Gazebo walls silently stop
+# matching the teleop bounds.
+#
+# SIZING: the arm's horizontal reach is ~0.65 m (joint2 sits at z=0.15, and
+# 0.25+0.22+0.06+0.06+0.05 of link plus 0.01 of ee_mount reaches past it) and
+# its vertical reach is ~0.80 m. The interior below is deliberately SMALLER
+# than both, so the arm can actually touch every wall and the ceiling. An
+# enclosure the arm cannot reach would not test anything.
+# ======================================================================
+enclosure:
+  ros__parameters:
+    frame: base_link
+    interior_min: [-0.50, -0.50, 0.00]
+    interior_max: [ 0.50,  0.50, 0.75]
+
+    # 0.02 rather than something thinner: at a 1 ms physics step a fast-moving
+    # link can tunnel through a very thin static box, and thin boxes also make
+  # the contact solver jittery.
+    wall_thickness: 0.02
+
+    include_ceiling: true
+
+    # How far short of a wall the teleop EE target stops. This is the soft
+    # limit; the wall collision behind it is the hard one.
+    ee_margin: 0.05
+
+    # Alpha here is what makes it translucent. The world xacro also emits
+    # <transparency>, because Gazebo honours the two at different points.
+    visual_rgba: [0.30, 0.60, 0.90, 0.25]
+
+# ---- DERIVED from the block above: interior_min + ee_margin and
+# ---- interior_max - ee_margin, elementwise.
+#
+# Written out longhand rather than computed because XML launch cannot do
+# arithmetic and cartesian_teleop takes plain lists. test_enclosure_consistency
+# asserts these two blocks agree, so the duplication is checkable rather than
+# a trap. Do not hand-edit one without the other.
+cartesian_teleop:
+  ros__parameters:
+    ee_bounds_min: [-0.45, -0.45, 0.05]
+    ee_bounds_max: [ 0.45,  0.45, 0.70]

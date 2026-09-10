@@ -44,4 +44,12 @@
     <disable_collisions link1="link4" link2="link6" reason="Never"/>
     <disable_collisions link1="link5" link2="link6" reason="Adjacent"/>
     <disable_collisions link1="link6" link2="ee_mount" reason="Adjacent"/>
+    <!-- ee_mount gained <collision> geometry so that the arm's tip is visible
+         to contact physics in Gazebo (it is the part most likely to reach the
+         enclosure). MoveIt previously ignored this link because it had no
+         collision geometry; now it checks it, so it needs the same disabled
+         pairs link6 has. link4/link5 stay checked, mirroring link6, because
+         the wrist genuinely can fold back onto the forearm. -->
+    <disable_collisions link1="link2" link2="ee_mount" reason="Never"/>
+    <disable_collisions link1="link3" link2="ee_mount" reason="Never"/>
 </robot>

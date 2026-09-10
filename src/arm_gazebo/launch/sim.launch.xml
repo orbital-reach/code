@@ -1,0 +1,103 @@
+<launch>
+  <!-- Gazebo Sim bringup for the arm.
+
+       Runs the SAME ros2_control stack as the mock and real-hardware paths -
+       joint_state_broadcaster + arm_trajectory_controller, from the same
+       ros2_controllers.yaml. The only thing that changes is which hardware
+       plugin backs the joints.
+
+       HEADLESS BY CONSTRUCTION: <gz_server> is a server-only node and never
+       opens a render window. That matters here because this machine has no
+       /dev/dri, so GL falls back to llvmpipe and Gazebo's Ogre2 GUI would
+       black-screen or crash. RViz is the viewport instead - it uses Ogre 1.x
+       via rviz_ogre_vendor and works fine. Physics is identical either way. -->
+
+  <arg name="hardware_plugin" default="gz_ros2_control/GazeboSimSystem"/>
+  <arg name="hold_joints" default="true"
+       description="false lets the joints go slack - see gravity_drop.launch.xml"/>
+  <arg name="position_proportional_gain" default="0.5"
+       description="gz position servo gain. 0.1 (the plugin default) gives a
+                    0.1 s time constant, enough lag to trip cartesian_teleop's
+                    MAX_JOINT_STEP check and stutter."/>
+  <arg name="effort_scale" default="1.0"
+       description="Multiplies every joint effort limit. Use 0.2 to test
+                    whether gz-physics honours effort limits at all."/>
+  <arg name="spawn_controllers" default="true"/>
+  <arg name="rviz" default="true"/>
+  <arg name="enclosure_config"
+       default="$(find-pkg-share arm_gazebo)/config/enclosure.yaml"/>
+  <!-- Pre-expanded at build time from arm_world.sdf.xacro + enclosure.yaml.
+       Change the enclosure by editing config/enclosure.yaml and rebuilding;
+       point this at another .sdf to use a different world entirely. -->
+  <arg name="world"
+       default="$(find-pkg-share arm_gazebo)/worlds/arm_world.sdf"/>
+  <arg name="controllers_file"
+       default="$(find-pkg-share arm_moveit_config)/config/ros2_controllers.yaml"/>
+
+  <let name="urdf_path"
+       value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
+  <let name="robot_description"
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) controllers_file:=$(var controllers_file) hold_joints:=$(var hold_joints) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale)')"/>
+
+  <!-- 1. Gazebo server. Starts unpaused, so /clock advances immediately. -->
+  <gz_server world_sdf_file="$(var world)" verbosity_level="3"/>
+
+  <!-- 2. /clock bridge. Everything below with use_sim_time:=true has a timer
+          that will NEVER FIRE until this publishes - rclpy's create_timer
+          uses the node's ROSClock. A missing /clock does not error, it just
+          makes nodes sit silently doing nothing. -->
+  <ros_gz_bridge bridge_name="gz_clock_bridge">
+    <topic ros_topic_name="/clock" gz_topic_name="/clock"
+           ros_type_name="rosgraph_msgs/msg/Clock"
+           gz_type_name="gz.msgs.Clock"
+           direction="GZ_TO_ROS" lazy="False"/>
+  </ros_gz_bridge>
+
+  <!-- 3. robot_state_publisher. This is what unblocks the controller_manager
+          that gz_ros2_control hosts INSIDE the Gazebo process: it subscribes
+          /robot_description (transient-local) and logs
+          "Waiting RM to load and initialize hardware..." every 2 s until this
+          node publishes. -->
+  <node pkg="robot_state_publisher" exec="robot_state_publisher"
+        name="robot_state_publisher" output="screen">
+    <!-- type="str" is required, not cosmetic: without it XML launch runs the
+         value through yaml.safe_load, and any ": " inside a URDF comment makes
+         that fail with "mapping values are not allowed here". -->
+    <param name="robot_description" type="str" value="$(var robot_description)"/>
+    <param name="use_sim_time" value="true"/>
+  </node>
+
+  <!-- 4. Spawn from the same latched topic rsp just published, so Gazebo and
+          ROS cannot disagree about the model. -->
+  <node pkg="ros_gz_sim" exec="create" name="spawn_arm" output="screen"
+        args="-topic /robot_description -name arm"/>
+
+  <!-- 5. Controllers.
+          NOTE: no ros2_control_node here, unlike arm_bringup's launch files.
+          The controller_manager lives inside the Gazebo process. Starting a
+          second one gives you two nodes named /controller_manager and
+          spawners that non-deterministically talk to the wrong one.
+          Spawners wait forever by default, which is what we want. -->
+  <group if="$(var spawn_controllers)">
+    <node pkg="controller_manager" exec="spawner"
+          name="joint_state_broadcaster_spawner" output="screen"
+          args="joint_state_broadcaster"/>
+    <node pkg="controller_manager" exec="spawner"
+          name="arm_trajectory_controller_spawner" output="screen"
+          args="arm_trajectory_controller"/>
+  </group>
+
+  <!-- 6. RViz is the viewport. -->
+  <group if="$(var rviz)">
+    <node pkg="rviz2" exec="rviz2" name="rviz2"
+          args="-d $(find-pkg-share arm_description)/rviz/view_arm.rviz">
+      <param name="use_sim_time" value="true"/>
+    </node>
+    <node pkg="arm_gazebo" exec="enclosure_markers.py"
+          name="enclosure_markers" output="screen">
+      <param from="$(var enclosure_config)"/>
+      <param name="use_sim_time" value="true"/>
+    </node>
+  </group>
+
+</launch>
