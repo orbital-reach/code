@@ -1,4 +1,6 @@
 """
+Guard the deliberate duplication inside enclosure.yaml.
+
 enclosure.yaml states the teleop bounds twice: once as the interior box the
 Gazebo walls are built from, and once as the explicit ee_bounds_* lists
 cartesian_teleop takes as parameters. XML launch cannot do arithmetic, so the
@@ -55,6 +57,8 @@ def _load_wall_boxes():
 
 def test_rviz_markers_match_the_gazebo_walls():
     """
+    Check the RViz markers land where the Gazebo walls do.
+
     The wall geometry is implemented twice - once as a xacro macro that becomes
     Gazebo collision boxes, once in Python that becomes RViz markers. If they
     disagree, RViz shows the enclosure somewhere other than where the arm

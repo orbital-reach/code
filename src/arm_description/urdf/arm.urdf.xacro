@@ -50,25 +50,35 @@
 
   <!-- Per-joint effort ceilings, N.m, sized against the STATIC GRAVITY LOAD
        at full horizontal extension. Measured from this URDF's own masses and
-       (corrected) centres of mass:
+       centres of mass:
 
          joint2  6.36 N.m     joint3  3.05 N.m     joint5  0.34 N.m
 
-       These leave roughly 1.25x margin at the shoulder and elbow. That
-       margin is the point: a single 20 N.m limit across all six joints (what
-       this file used to say) is 3.1x the worst case, so under Gazebo the arm
-       holds every pose rigidly and gravity becomes arithmetically invisible.
-       At these values the arm carries itself but saturates under a modest
-       payload, which is what makes the simulation answer "are my servos big
-       enough?" rather than "does Gazebo have gravity turned on?".
-
        Note for the physical build: 6.36 N.m is ~65 kg.cm, so a typical
-       20 kg.cm hobby servo CANNOT hold this arm extended.
+       20 kg.cm hobby servo CANNOT hold this arm extended. That is the number
+       these limits exist to record.
 
-       effort_scale multiplies all six, for droop and saturation experiments
-       without editing this file. It is also how you answer the open question
-       of whether gz-physics actually pushes <effort> into DART's joint force
-       limit: run with effort_scale:=0.2 and see whether the arm sags. -->
+       WHAT THESE DO NOT DO: they do not make the arm sag in Gazebo. Measured
+       directly - running with effort_scale:=0.2 puts joint2's limit at
+       1.6 N.m, and the joint still delivered 3.1159 N.m and held the ready
+       pose exactly. gz-physics does not push the SDF <effort> limit into
+       DART's joint force limit for velocity-commanded (SERVO) joints, which
+       is what the position command interface produces. Do not expect
+       saturation behaviour from these values in simulation, and do not tune
+       them hoping to see droop.
+
+       Gravity IS observable, by two routes that were verified to work:
+         - the effort state interface reports the torque each joint actually
+           carries, and it agrees with an independent analytic calculation to
+           four decimal places (joint2 3.1159, joint3 2.7733, joint5 0.1314
+           N.m at the ready pose). That answers "are my servos big enough?"
+           quantitatively - you compare the number to the datasheet yourself.
+         - arm_gazebo/launch/gravity_drop.launch.xml, which lets the joints go
+           slack and drops the arm.
+
+       These limits still matter for the real hardware plugin, which will
+       enforce them, and effort_scale remains the way to re-test the Gazebo
+       behaviour above if a future gz version starts honouring them. -->
   <xacro:arg name="effort_scale" default="1.0"/>
   <xacro:property name="es" value="${float('$(arg effort_scale)')}"/>
   <xacro:property name="joint_effort_table"

@@ -22,7 +22,11 @@
   <arg name="effort_scale" default="1.0"
        description="Multiplies every joint effort limit. Use 0.2 to test
                     whether gz-physics honours effort limits at all."/>
-  <arg name="spawn_controllers" default="true"/>
+  <arg name="controllers" default="joint_state_broadcaster arm_trajectory_controller"
+       description="Controllers to spawn, in order. Set to just
+                    'joint_state_broadcaster' to leave the joints unclaimed
+                    while still publishing state - that is what the gravity
+                    drop test needs. Empty spawns nothing."/>
   <arg name="rviz" default="true"/>
   <arg name="enclosure_config"
        default="$(find-pkg-share arm_gazebo)/config/enclosure.yaml"/>
@@ -78,13 +82,18 @@
           second one gives you two nodes named /controller_manager and
           spawners that non-deterministically talk to the wrong one.
           Spawners wait forever by default, which is what we want. -->
-  <group if="$(var spawn_controllers)">
-    <node pkg="controller_manager" exec="spawner"
-          name="joint_state_broadcaster_spawner" output="screen"
-          args="joint_state_broadcaster"/>
-    <node pkg="controller_manager" exec="spawner"
-          name="arm_trajectory_controller_spawner" output="screen"
-          args="arm_trajectory_controller"/>
+  <group>
+    <!-- ONE spawner for both controllers, not one each. Two spawner processes
+         hammer /controller_manager/list_controllers concurrently, and under
+         Gazebo the controller manager is busy enough that one of them starves
+         and retries ("Failed getting a result from calling
+         /controller_manager/list_controllers in 10.0"), sometimes never
+         recovering. A single spawner loads them in the order given, which also
+         guarantees joint_state_broadcaster comes up before the trajectory
+         controller. -->
+    <node pkg="controller_manager" exec="spawner" name="controller_spawner"
+          output="screen"
+          args="$(var controllers)"/>
   </group>
 
   <!-- 6. RViz is the viewport. -->

@@ -12,9 +12,18 @@
        If it explodes, oscillates forever, or sinks through the floor, the
        masses and inertias are wrong.
 
-       Expect it to settle within a few seconds: the joints carry
-       damping=0.05 friction=0.02. With the frictionless joints this URDF used
-       to have, it would ring for a very long time and look broken.
+       VERIFIED: from the ready pose (joint2=0.100, joint3=1.850,
+       joint5=0.850) the arm falls to (0.4523, 2.2606, 0.4536) and comes to
+       rest with max|velocity| = 0.00000. It settles rather than ringing
+       because the joints carry damping=0.05 friction=0.02; with the
+       frictionless joints this URDF used to have it would oscillate for a
+       very long time and look broken.
+
+       This is also the ONLY route to visible sag. Effort limits do not
+       produce it: gz-physics ignores the SDF <effort> limit for
+       velocity-commanded joints, so the arm holds any pose it is asked to
+       regardless of how low you set them. See the effort table comment in
+       arm_description/urdf/arm.urdf.xacro.
 
        RESTART THE SIM before switching back to normal operation.
        JointVelocityCmd is a persistent ECS component: once created it stays,
@@ -23,7 +32,12 @@
 
   <include file="$(find-pkg-share arm_gazebo)/launch/sim.launch.xml">
     <arg name="hold_joints" value="false"/>
-    <arg name="spawn_controllers" value="false"/>
+    <!-- joint_state_broadcaster ONLY. It claims state interfaces but no
+         command interfaces, so the joints stay unclaimed and (with
+         hold_joints:=false) uncommanded, while /joint_states still publishes
+         so you can actually watch the arm fall. Spawning nothing at all
+         leaves you with no telemetry. -->
+    <arg name="controllers" value="joint_state_broadcaster"/>
     <arg name="rviz" value="true"/>
   </include>
 </launch>
