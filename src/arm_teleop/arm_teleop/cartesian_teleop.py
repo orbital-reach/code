@@ -50,13 +50,54 @@ a trajectory controller that interpolates cleanly. Set closed_loop:=true
 to re-seed the IK from measured joint state every tick instead; that is
 what you want once real servos lag behind their commands, and it avoids
 the failure mode of treating your own last command as ground truth.
+
+THREE MODES, ONE NODE
+---------------------
+
+    CARTESIAN    EE jogging through the IK ladder above. The default.
+    JOINT_EDIT   one joint at a time, no IK. The way out of a tangle.
+    HOME         take the arm back to the pose it started in, planning a
+                 way round the enclosure when the straight line hits it.
+
+Every mode keeps every link inside the enclosure (body_bounds, LinkHull),
+not just the end effector - see _body_ok.
+
+JOINT_EDIT exists because of the wall described above. The arm can be
+driven into poses it cannot be driven out of, and _tick_cartesian()'s own
+failure message says so - "this arm has a single IK branch, so it cannot
+unwind itself". Joint space has no such problem: there is no IK, so there
+is nothing to fail, and every joint can always move. Turning one joint
+leaves every other joint's angle relative to its own parent link exactly
+unchanged - that is not a feature this code implements, it is what joint
+space IS, and it is the whole reason this mode untangles things.
+
+Why all three live in one node rather than three: this node is the only
+writer of q_cmd and the only publisher on the trajectory topic. That makes
+a mode switch a local state change. Split across nodes, whichever node is
+idle holds a q_cmd that went stale the moment another node wrote, and
+every handover has to re-seed from /joint_states before it may command
+anything - the same bug, spread over a topic boundary where it is harder
+to see. Input modularity is not what pays for that: the input devices
+(keyboard_teleop, joint_edit_markers) stay dumb and swappable either way.
+
+The load-bearing detail is _reseed_target(). A Cartesian target is a POSE,
+and it goes stale the instant a joint moves underneath it. Returning to
+CARTESIAN without re-seeding snaps the arm back to whatever it was aiming
+at before the edit, undoing the untangle.
 """
+from collections import deque
+import random
+import time
+
+from control_msgs.msg import JointJog
 import numpy as np
 import PyKDL as kdl
 import rclpy
+from rclpy.exceptions import ParameterUninitializedException
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from sensor_msgs.msg import JointState, Joy
+from std_msgs.msg import String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from urdf_parser_py.urdf import URDF
 
@@ -65,6 +106,50 @@ from urdf_parser_py.urdf import URDF
 AXIS_LINEAR = (0, 1, 2)   # x, y, z
 AXIS_ANGULAR = (3, 4, 5)  # roll, pitch, yaw
 NUM_AXES = 6
+
+# In JOINT_EDIT the same stick that means "forward" in Cartesian mode drives
+# the selected joint instead. Reusing axis 0 rather than claiming a seventh
+# keeps the /joy contract at six axes, which is what a real two-stick pad
+# has: a mode changes what the sticks MEAN, not how many there are.
+AXIS_JOINT_JOG = 0
+
+MODE_CARTESIAN = 'CARTESIAN'
+MODE_JOINT_EDIT = 'JOINT_EDIT'
+MODE_HOME = 'HOME'
+
+# rad - a ring-drag goal or HOME waypoint closer than this is treated as
+# reached. Without it, q_cmd + (goal - q_cmd) lands within an ulp of the
+# goal rather than on it, and the goal would never be retired - every tick
+# would publish a one-ulp "move", exactly the duplicate stream
+# _tick_cartesian refuses to send.
+GOAL_REACHED = 1e-9
+
+# m - slack in the "never further outside the enclosure" comparison. A move
+# that leaves the worst link corner exactly as far out as before - sliding
+# along a wall, or turning a joint that does not touch the offending link -
+# must count as NOT further out. The old EE-only guard compared with a strict
+# `<`, and an operator whose EE had reached the boundary found every such
+# move refused: 26 s of "0 mm outside the workspace box" in one test run.
+BODY_TOLERANCE = 1e-6
+
+# HOME path planning - see plan_joint_path().
+#
+# rad between collision checks along a planned segment. At the myCobot's
+# 0.36 m reach, 0.02 rad moves a link at most ~7 mm, well inside
+# body_margin's 20 mm, so a wall cannot hide between two checks. It is also
+# a little over one tick's worth of motion at the step ceiling, so execution
+# is checked about as finely as it moves.
+PLAN_RESOLUTION = 0.02
+PLAN_STEP = 0.3             # rad, max joint change per RRT extension
+PLAN_MAX_ITERS = 3000       # RRT iterations before HOME gives up
+PLAN_CHECKS_PER_YIELD = 8   # collision checks between yields, ~1 ms
+# s of CPU the planner may use per control tick. Planning runs a slice at a
+# time inside the 50 Hz loop rather than blocking it: a multi-second stall
+# would starve the /joint_states callback and trip the stale-feedback guard.
+# Measured on 60 blocked poses: median 0.6 s of planning, worst 2.4 s (with
+# a slower collision check than the one shipped), so at half of each tick
+# the arm typically starts home within about a second.
+PLAN_BUDGET_S = 0.010
 
 TICK_RATE_HZ = 50.0
 
@@ -80,19 +165,46 @@ JOY_STALE_TIMEOUT = 0.2
 # that the arm is somewhere unexpected when it comes back.
 JOINT_STATE_TIMEOUT = 0.5
 
-# rad - how far the plant may fall behind the command before we stop adding
-# to it. Sized well above normal tracking lag (a myCobot 280 at full jog
-# speed sits around 0.02-0.05 rad behind, most of it the ~20 ms firmware
-# round-trip) and well below anything that reads as "the arm is not doing
-# what it was told". Only consulted when closed_loop is on, since open-loop
-# has no measurement to compare against.
+# rad - how far the plant may fall behind the command before we give up on
+# the command and adopt the measured pose instead (see _yield_if_diverged).
+# Sized well above normal tracking lag (a myCobot 280 at full jog speed sits
+# around 0.02-0.05 rad behind, most of it the ~20 ms firmware round-trip) and
+# well below anything that reads as "the arm is not doing what it was told".
+# Only consulted when closed_loop is on, since open-loop has no measurement
+# to compare against.
 MAX_COMMAND_DIVERGENCE = 0.35
+
+# A joint counts as STALLED - blocked, rather than merely behind - once it
+# has moved less than STALL_MOTION rad over the last STALL_WINDOW s. Only a
+# stalled arm is let go of (see _yield_if_diverged). Letting go of one that
+# is still moving is how a runaway gets chased: the command is reset to
+# where the arm is, the arm coasts on past it, the gap trips again, and the
+# command follows the arm wherever it goes - measured, 1.2 -> 2.28 rad on
+# joint3 with no input at all. 0.01 rad in 0.25 s is 0.04 rad/s, far below
+# any deliberate motion and far above sensor noise.
+STALL_WINDOW = 0.25
+STALL_MOTION = 0.01
 
 # /joy button index that halts the arm. Latching: press once to stop, again
 # to resume. A hold-to-run deadman is the safer pattern for a real pendant,
 # but on a keyboard it would mean holding a key for every second of every
 # jog, and an operator who tapes that key down is worse than no deadman.
 BUTTON_HALT = 6
+
+# The rest of the /joy button contract this node consumes. Indices 0-5 stay
+# reserved for the orientation-lock and assisted-mode work described in
+# CLAUDE.md - button 3 in particular is mode_toggle for the eventual
+# manual/assisted split, which is a different axis of "mode" from these
+# three and must not be conflated with them. New buttons therefore append
+# past halt rather than reusing anything.
+#
+# Appending is safe for older devices because every read goes through
+# _pressed(), which treats a short buttons array as all-zero. A joystick
+# driver that only ever sends 7 buttons keeps working untouched.
+BUTTON_JOINT_EDIT = 7   # TAB - toggle CARTESIAN <-> JOINT_EDIT
+BUTTON_JOINT_PREV = 8   # [   - select the previous joint
+BUTTON_JOINT_NEXT = 9   # ]   - select the next joint
+BUTTON_GO_HOME = 10     # h   - ramp back to the startup pose
 
 # Per-tick joint step ceiling, rad. DERIVED per joint from the URDF's own
 # <limit velocity=...> (step = velocity / TICK_RATE_HZ), not hardcoded.
@@ -107,6 +219,36 @@ BUTTON_HALT = 6
 # converging onto a different IK branch (an elbow flip), which shows up as a
 # large discontinuous step.
 DEFAULT_JOINT_VELOCITY = 2.0   # rad/s, only for a joint whose URDF omits one
+
+# Fraction of the URDF velocity limit the command may use. NOT 1.0 - this is
+# behind most of the first user test's "the arm moves on its own and gets
+# stuck" reports. All measured on the Gazebo myCobot:
+#
+#   - The limit caps the PLANT too: asked for 3.3 rad/s, a joint does 1.000.
+#     A command moving AT the cap leaves the arm no way to catch up, so the
+#     lag only grows (0.15 rad climbing past 0.35 over one 5 s move) until
+#     it trips MAX_COMMAND_DIVERGENCE with nothing blocking the arm at all.
+#
+#   - Worse: once the lag passes ~0.08 rad, gz_ros2_control's servo asks
+#     for more than the cap (gain x lag x rate = 0.125 x 0.08 x 100 = 1.0
+#     rad/s), and a joint pinned at its cap with gravity helping IGNORES
+#     its position command. Seen with the trajectory controller holding a
+#     steady 1.2 rad reference: joint3 ran on at exactly 1.00 rad/s to past
+#     2.0, a full radian of motion nobody commanded, before swinging back.
+#     All-or-nothing: overshoot 0.000 at 0.058 rad of lag, 1.079 at 0.108.
+#
+# Lag is about speed x 0.11 s with the one-tick horizon in _publish, so
+# staying under 0.08 rad needs under ~0.7 of the limit. 0.6 leaves margin:
+# ~0.066 rad. On real hardware the numbers differ but the rule does not -
+# never command so fast that the servo's own tracking saturates.
+JOINT_SPEED_HEADROOM = 0.6
+
+
+def joint_step_ceilings(velocities):
+    """Per-tick joint step ceiling, rad, from the URDF velocity limits."""
+    return [JOINT_SPEED_HEADROOM * (v if v else DEFAULT_JOINT_VELOCITY)
+            / TICK_RATE_HZ for v in velocities]
+
 
 # When the full per-tick step doesn't fit under the step ceiling, retry at
 # half the Cartesian delta, then a quarter, etc., accepting the largest one
@@ -172,13 +314,20 @@ ORIENTATION_RELAXATION = (1e-3, 1e-4, 1e-6, 1e-9)
 MAX_ORIENTATION_SLIP = 0.35  # rad, ~20 deg
 
 
-def build_chain(robot, base_link, tip_link):
+def chain_joints(robot, base_link, tip_link):
     """
-    KDL chain from base_link to tip_link, plus per-joint limits.
+    List the URDF joints from base_link to tip_link, in base -> tip order.
 
     Walks tip -> base through the URDF's child->joint map, which is
     unambiguous (a link has exactly one parent joint) unlike walking
     downward from the base.
+
+    Split out of build_chain() because joint_edit_markers needs each
+    joint's parent link, origin and axis to place its rings, and MUST take
+    them from the same walk the kinematics come from. Two independent walks
+    that disagreed about ordering would point the rings at the wrong joints,
+    and would do it silently - the rings would still drag, the arm would
+    still move, just not the joint under the cursor.
     """
     link_to_joint = {j.child: j for j in robot.joints}
     joints, link = [], tip_link
@@ -191,12 +340,303 @@ def build_chain(robot, base_link, tip_link):
         joints.append(joint)
         link = joint.parent
     joints.reverse()
+    return joints
+
+
+def joint_origin_and_axis(j):
+    """
+    (kdl.Frame of a URDF joint's <origin>, its axis rotated into the parent).
+
+    Shared so that anything drawing a joint - an RViz rotation ring, say -
+    spins about exactly the axis the kinematics turn about. The axis
+    rotation is not cosmetic; see the long comment in build_chain().
+    """
+    xyz = j.origin.xyz if j.origin and j.origin.xyz else [0.0, 0.0, 0.0]
+    rpy = j.origin.rpy if j.origin and j.origin.rpy else [0.0, 0.0, 0.0]
+    frame = kdl.Frame(kdl.Rotation.RPY(*rpy), kdl.Vector(*xyz))
+    axis = frame.M * kdl.Vector(*(j.axis if j.axis else [0.0, 0.0, 1.0]))
+    return frame, axis
+
+
+def clamp_joint_step(q, deltas, limits, max_step):
+    """
+    Add deltas to q, capped at max_step[i] and clamped into limits[i].
+
+    This is the whole of what JOINT_EDIT and HOME do, which is why it is a
+    module-level pure function rather than a method: it should be testable
+    without standing up a node, the way build_chain() is.
+
+    It CLAMPS at a joint stop where the IK path REJECTS, and the difference
+    is deliberate. A rejected IK solve can be usefully retried at a smaller
+    step, so rejecting costs nothing there. Here there is nothing to retry:
+    an operator holding a joint against its stop wants that joint to travel
+    as far as it can and park there, not to have the whole step refused
+    because one joint ran out of room.
+    """
+    out = []
+    for qi, d, (lo, hi), step in zip(q, deltas, limits, max_step):
+        d = min(max(d, -step), step)
+        out.append(min(max(qi + d, lo), hi))
+    return out
+
+
+def step_toward(q, target, max_step):
+    """
+    One tick along the STRAIGHT joint-space line from q to target.
+
+    Unlike clamp_joint_step, which caps each joint independently - so a
+    joint with little to do finishes early and the path bends - this scales
+    the whole move so that every joint arrives together. HOME follows
+    planned segments that were collision-checked as straight lines, so it
+    has to actually travel them as straight lines. Lands exactly on target
+    once it is within one step.
+    """
+    d = [t - v for t, v in zip(target, q)]
+    scale = min([1.0] + [s / abs(di) for di, s in zip(d, max_step)
+                         if abs(di) > s])
+    if scale >= 1.0:
+        return [float(t) for t in target]   # q + (t - q) is not always t
+    return [v + di * scale for v, di in zip(q, d)]
+
+
+def _segment_is_valid(a, b, valid):
+    """
+    Check the straight segment a->b every PLAN_RESOLUTION rad. Generator.
+
+    Yields None every few checks so the caller can spread the work over
+    control ticks; returns the verdict. Use as `ok = yield from ...`.
+    """
+    d = np.subtract(b, a)
+    n = max(1, int(np.ceil(np.max(np.abs(d)) / PLAN_RESOLUTION)))
+    for k in range(1, n + 1):
+        if not valid(np.add(a, d * (k / n))):
+            return False
+        if k % PLAN_CHECKS_PER_YIELD == 0:
+            yield None
+    return True
+
+
+def _steer(a, b, step):
+    """Move from a toward b by at most `step` rad on any joint."""
+    d = np.subtract(b, a)
+    length = np.max(np.abs(d))
+    return np.array(b, dtype=float) if length <= step else a + d * (step / length)
+
+
+def plan_joint_path(start, goal, limits, valid, rng):
+    """
+    Waypoints from start to goal with every point on the way `valid`.
+
+    A generator, so it can run a slice at a time between control ticks:
+    it yields None while working and RETURNS the path - a list of joint
+    vectors ending at goal, not including start - or None if it gave up
+    after PLAN_MAX_ITERS. Drive it with next() and read the result off
+    StopIteration.value.
+
+    Tries the straight line first, which is all most HOME requests need.
+    Otherwise RRT-Connect (two trees, one from each end, grown toward
+    random samples and toward each other), then a greedy shortcut pass
+    that keeps only the waypoints the straight line cannot skip.
+
+    Why a planner at all. On the myCobot inside the enclosure, 38% of
+    random in-bounds poses have a straight joint-space line home that goes
+    through a wall - mostly the CEILING: a joint3 that has to swing back
+    past vertical takes the tip to 0.478 m, and the ceiling is at 0.45 m.
+    Getting past means ducking the wrist first, i.e. moving AWAY from home
+    for a while, which no step-toward-home rule can do. Measured on 60 such
+    poses: the best greedy rule got 22 home; this got all 60. After
+    shortcutting, the median path is 3 waypoints and 1.02x the length of
+    the straight line, so it reads as a deliberate move rather than a
+    random walk. `rng` is seeded by the caller, so the same pose always
+    plans the same way.
+    """
+    start = np.array(start, dtype=float)
+    goal = np.array(goal, dtype=float)
+    if (yield from _segment_is_valid(start, goal, valid)):
+        return [goal]
+
+    lows = np.array([lo for lo, _ in limits])
+    span = np.array([hi for _, hi in limits]) - lows
+    trees = [[start], [goal]]
+    parents = [[-1], [-1]]
+    grow = 0
+    path = None
+    for _ in range(PLAN_MAX_ITERS):
+        yield None
+        a_nodes, a_par = trees[grow], parents[grow]
+        b_nodes, b_par = trees[1 - grow], parents[1 - grow]
+        sample = lows + span * np.array([rng.random() for _ in lows])
+
+        i = int(np.argmin(np.max(np.abs(np.array(a_nodes) - sample), axis=1)))
+        q_new = _steer(a_nodes[i], sample, PLAN_STEP)
+        if (yield from _segment_is_valid(a_nodes[i], q_new, valid)):
+            a_nodes.append(q_new)
+            a_par.append(i)
+            # Connect: march the other tree at q_new until blocked or there.
+            j = int(np.argmin(np.max(np.abs(np.array(b_nodes) - q_new), axis=1)))
+            while True:
+                q_next = _steer(b_nodes[j], q_new, PLAN_STEP)
+                if not (yield from _segment_is_valid(b_nodes[j], q_next, valid)):
+                    break
+                b_nodes.append(q_next)
+                b_par.append(j)
+                j = len(b_nodes) - 1
+                if np.max(np.abs(q_next - q_new)) < 1e-12:
+                    path = (_walk_back(a_nodes, a_par, len(a_nodes) - 1)[::-1]
+                            + _walk_back(b_nodes, b_par, j)[1:])
+                    if grow == 1:
+                        path.reverse()
+                    break
+            if path is not None:
+                break
+        grow = 1 - grow
+    if path is None:
+        return None
+
+    # Greedy shortcut: from each kept waypoint, jump to the furthest one the
+    # straight line can reach.
+    kept, i = [], 0
+    while i < len(path) - 1:
+        j = len(path) - 1
+        while j > i + 1 and not (yield from _segment_is_valid(
+                path[i], path[j], valid)):
+            j -= 1
+        kept.append(path[j])
+        i = j
+    return kept
+
+
+def _walk_back(nodes, parents, i):
+    """Nodes from index i back up to the root of its tree."""
+    out = []
+    while i != -1:
+        out.append(nodes[i])
+        i = parents[i]
+    return out
+
+
+def clamp_not_further_out(p, current, lo, hi):
+    """
+    Clip point p into [lo, hi], except never pull it in past `current`.
+
+    An ordinary clamp assumes the point starts inside. The Cartesian target
+    no longer always does: JOINT_EDIT, HOME and _yield_if_diverged can each
+    leave the EE outside the soft EE box (they guard the arm BODY against
+    the real walls, which sit ee_margin further out). A plain clip would then
+    teleport the target back inside on the first key press - a jump the
+    per-tick step ceiling rejects at every bisection level, so the arm
+    would refuse to move at all. Widening the box to include `current`
+    means it can move along or back in, never further out.
+    """
+    lo = np.minimum(lo, current)
+    hi = np.maximum(hi, current)
+    return np.clip(p, lo, hi)
+
+
+class LinkHull:
+    """
+    Corners of every chain link's collision geometry, packed for one FK check.
+
+    Boxes give their 8 corners; cylinders and spheres their bounding box's
+    8. A mesh is skipped, since there is no cheap exact hull for one, and
+    listed in `skipped` so the gap is not silent. Both shipped models use
+    primitives.
+
+    Corners are enough because what they are tested against is a box. The
+    enclosure interior is convex, so if all 8 corners of a link's box are
+    inside it, every point of that box is.
+
+    Segment order comes from chain_joints(), the same walk build_chain()
+    uses, so the corners of the link a segment moves go through that
+    segment's FK frame.
+    """
+
+    def __init__(self, robot, base_link, tip_link):
+        links = {link.name: link for link in robot.links}
+        self.names = []        # link name, per segment that has geometry
+        self.segments = []     # its FK segment number (1-based)
+        self.skipped = []      # (link name, geometry type) not checked
+        corners, owner = [], []
+        for seg, j in enumerate(chain_joints(robot, base_link, tip_link)):
+            mine = []
+            for c in links[j.child].collisions:
+                g = c.geometry
+                if hasattr(g, 'size'):                     # box
+                    half = [s / 2.0 for s in g.size]
+                elif hasattr(g, 'length'):                 # cylinder, axis z
+                    half = [g.radius, g.radius, g.length / 2.0]
+                elif hasattr(g, 'radius'):                 # sphere
+                    half = [g.radius] * 3
+                else:
+                    self.skipped.append((j.child, type(g).__name__))
+                    continue
+                xyz = c.origin.xyz if c.origin and c.origin.xyz else [0.0] * 3
+                rpy = c.origin.rpy if c.origin and c.origin.rpy else [0.0] * 3
+                origin = kdl.Frame(kdl.Rotation.RPY(*rpy), kdl.Vector(*xyz))
+                for sx in (-1, 1):
+                    for sy in (-1, 1):
+                        for sz in (-1, 1):
+                            p = origin * kdl.Vector(sx * half[0], sy * half[1],
+                                                    sz * half[2])
+                            mine.append((p[0], p[1], p[2]))
+            if mine:
+                owner += [len(self.names)] * len(mine)
+                corners += mine
+                self.names.append(j.child)
+                self.segments.append(seg + 1)
+        self.corners = np.array(corners, dtype=float).reshape(-1, 3)
+        self.owner = np.array(owner, dtype=int)
+        self._frame = kdl.Frame()
+
+    def violation(self, fk_solver, q_jnt, lo, hi):
+        """
+        Worst corner outside the box [lo, hi]: (metres, link, axis, side).
+
+        (0.0, None, None, None) when every corner is inside. `side` is -1
+        for the low face (the floor, on z) and +1 for the high one.
+
+        Vectorised - one FK per link, then every corner at once - because
+        this runs inside the Cartesian IK ladder and thousands of times per
+        HOME plan. 2.6x faster than a per-corner loop, measured.
+        """
+        if not self.names:
+            return 0.0, None, None, None
+        f = self._frame
+        rot = np.empty((len(self.names), 3, 3))
+        pos = np.empty((len(self.names), 3))
+        for k, seg in enumerate(self.segments):
+            fk_solver.JntToCart(q_jnt, f, seg)
+            m = f.M
+            rot[k] = ((m[0, 0], m[0, 1], m[0, 2]),
+                      (m[1, 0], m[1, 1], m[1, 2]),
+                      (m[2, 0], m[2, 1], m[2, 2]))
+            pos[k] = (f.p[0], f.p[1], f.p[2])
+        pts = (np.einsum('nij,nj->ni', rot[self.owner], self.corners)
+               + pos[self.owner])
+        over = np.concatenate((lo - pts, pts - hi), axis=1)   # (n, 6)
+        flat = int(np.argmax(over))
+        corner, col = divmod(flat, 6)
+        metres = float(over[corner, col])
+        if metres <= 0.0:
+            return 0.0, None, None, None
+        return (metres, self.names[self.owner[corner]], col % 3,
+                -1 if col < 3 else 1)
+
+
+def surface_name(axis, side):
+    """Name the enclosure face an (axis, side) from LinkHull.violation is."""
+    if axis == 2:
+        return 'the floor' if side < 0 else 'the ceiling'
+    return f"the {'+' if side > 0 else '-'}{'xy'[axis]} wall"
+
+
+def build_chain(robot, base_link, tip_link):
+    """KDL chain from base_link to tip_link, plus per-joint limits."""
+    joints = chain_joints(robot, base_link, tip_link)
 
     chain = kdl.Chain()
     for j in joints:
-        xyz = j.origin.xyz if j.origin and j.origin.xyz else [0.0, 0.0, 0.0]
-        rpy = j.origin.rpy if j.origin and j.origin.rpy else [0.0, 0.0, 0.0]
-        frame = kdl.Frame(kdl.Rotation.RPY(*rpy), kdl.Vector(*xyz))
+        frame, axis = joint_origin_and_axis(j)
         # The joint origin MUST go into the kdl.Joint, not just the segment
         # frame, and the axis MUST be rotated into the parent frame.
         #
@@ -217,11 +657,9 @@ def build_chain(robot, base_link, tip_link):
         # mirrors kdl_parser's toKdl() exactly; there is no kdl_parser_py on
         # Jazzy to delegate to. See test/test_kinematics.py.
         if j.type in ('revolute', 'continuous'):
-            kj = kdl.Joint(j.name, frame.p, frame.M * kdl.Vector(*j.axis),
-                           kdl.Joint.RotAxis)
+            kj = kdl.Joint(j.name, frame.p, axis, kdl.Joint.RotAxis)
         elif j.type == 'prismatic':
-            kj = kdl.Joint(j.name, frame.p, frame.M * kdl.Vector(*j.axis),
-                           kdl.Joint.TransAxis)
+            kj = kdl.Joint(j.name, frame.p, axis, kdl.Joint.TransAxis)
         else:
             kj = kdl.Joint(j.name, kdl.Joint.Fixed)
         chain.addSegment(kdl.Segment(j.name, kj, frame))
@@ -265,6 +703,44 @@ class CartesianTeleop(Node):
         # never bind; set them to something real before driving hardware.
         self.declare_parameter('ee_bounds_min', [-10.0, -10.0, -10.0])
         self.declare_parameter('ee_bounds_max', [10.0, 10.0, 10.0])
+        # Box, in base_link, that every link's COLLISION geometry must stay
+        # inside - the real walls, less a small margin. ee_bounds only ever
+        # guarded one point, and the arm body went where that point could
+        # not: an FK sweep of the myCobot found 6.9% of poses with the EE
+        # inside ee_bounds had link3/4/5 below z = 0, in the floor. In Gazebo
+        # that is a real collision, and the contact shoves the weak joints
+        # round - which is what "the arm moves on its own" was. Enforced in
+        # every mode. Same never-binding defaults as ee_bounds.
+        self.declare_parameter('body_bounds_min', [-10.0, -10.0, -10.0])
+        self.declare_parameter('body_bounds_max', [10.0, 10.0, 10.0])
+        # rad/s at full axis deflection in JOINT_EDIT. Slower than a joint
+        # can go on purpose: this mode exists for careful untangling, not
+        # for covering ground. It is capped again by max_step below, so it
+        # can never command past the velocity the URDF permits however it
+        # is set.
+        self.declare_parameter('joint_jog_scale', 0.5)
+        # Target pose for HOME, in this chain's joint order. Empty means
+        # "wherever the arm was when this node seeded", which is right for
+        # whichever model is loaded without anyone having to wire it up:
+        # the URDF seeds each joint's initial_value from that model's own
+        # initial_positions.yaml, so the startup pose IS the home pose.
+        #
+        # The caveat is restart. Restart this node while the arm is tangled
+        # and it will happily adopt the tangle as home. Set the parameter
+        # explicitly if that is a real risk for how you run it.
+        #
+        # Declared by TYPE rather than with a [] default, which would be a
+        # launch-time trap: rclpy infers an empty list as BYTE_ARRAY, so the
+        # override documented above would be rejected as a type mismatch the
+        # first time anyone actually used it. Unset reads back as None.
+        self.declare_parameter('home_positions',
+                               rclpy.Parameter.Type.DOUBLE_ARRAY)
+        # Whether JOINT_EDIT and HOME honour body_bounds. On by default. The
+        # guard already allows any move that does not go further out, so it
+        # cannot trap an arm that starts outside; this is for when the guard
+        # itself is wrong (a collision shape that does not match the robot).
+        # CARTESIAN always enforces it.
+        self.declare_parameter('enforce_body_bounds_in_joint_edit', True)
 
         urdf_xml = self.get_parameter('robot_description').value
         if not urdf_xml:
@@ -280,13 +756,37 @@ class CartesianTeleop(Node):
         w = float(self.get_parameter('orientation_weight').value)
         self.ee_min = np.array(self.get_parameter('ee_bounds_min').value, dtype=float)
         self.ee_max = np.array(self.get_parameter('ee_bounds_max').value, dtype=float)
+        self.body_min = np.array(self.get_parameter('body_bounds_min').value,
+                                 dtype=float)
+        self.body_max = np.array(self.get_parameter('body_bounds_max').value,
+                                 dtype=float)
+        self.joint_jog_scale = float(self.get_parameter('joint_jog_scale').value)
+        self.enforce_body_in_joint_edit = bool(
+            self.get_parameter('enforce_body_bounds_in_joint_edit').value)
+        try:
+            home = self.get_parameter('home_positions').value
+        except ParameterUninitializedException:
+            # Declared by type and never given a value: the documented
+            # "empty means the startup pose" case, filled in by the first
+            # /joint_states rather than here.
+            home = None
+        self.home_q = [float(v) for v in (home or [])]
 
         robot = URDF.from_xml_string(urdf_xml)
         (self.chain, self.joint_names, self.limits,
          velocities) = build_chain(robot, base, tip)
         self.n = self.chain.getNrOfJoints()
-        self.max_step = [(v if v else DEFAULT_JOINT_VELOCITY) / TICK_RATE_HZ
-                         for v in velocities]
+        self.max_step = joint_step_ceilings(velocities)
+        self.hull = LinkHull(robot, base, tip)
+        for link, kind in self.hull.skipped:
+            self.get_logger().warn(
+                f'{link}: {kind} collision geometry is not checked against '
+                'body_bounds - only boxes, cylinders and spheres are')
+        if self.home_q and len(self.home_q) != self.n:
+            raise RuntimeError(
+                f'home_positions has {len(self.home_q)} entries but this '
+                f'chain has {self.n} joints {self.joint_names} - it is '
+                'indexed in chain order, base to tip')
 
         # PyKDL holds these by reference without owning them: a solver passed
         # as a temporary into another solver's constructor gets garbage
@@ -303,8 +803,10 @@ class CartesianTeleop(Node):
             for r in (w,) + ORIENTATION_RELAXATION]
         self.ik_solver = self.ik_solvers[0]   # the exact rung
 
-        # Latest measured joint state, for closed_loop seeding.
+        # Latest measured joint state, for closed_loop seeding, and a short
+        # history of it for telling a stalled arm from a moving one.
         self.q_meas = None
+        self.q_hist = deque()
 
         self.target = None      # kdl.Frame - the commanded EE pose
         self.q_cmd = None       # last commanded joint solution, and the IK seed
@@ -312,7 +814,15 @@ class CartesianTeleop(Node):
         self.last_joy_time = None
         self.last_js_time = None
         self.halted = False
-        self.prev_halt_button = 0
+        self.prev_buttons = []
+
+        self.mode = MODE_CARTESIAN
+        self.selected = 0            # index into joint_names, for AXIS_JOINT_JOG
+        self.jog_goal = {}           # joint index -> absolute target, rad
+        self.home_planner = None     # plan_joint_path generator, while planning
+        self.home_path = None        # waypoints still to reach, once planned
+        self.home_valid = None       # the predicate the path was planned with
+        self.home_plan_ticks = 0
 
         self.traj_pub = self.create_publisher(
             JointTrajectory, '/arm_trajectory_controller/joint_trajectory', 10)
@@ -324,6 +834,27 @@ class CartesianTeleop(Node):
                                  qos_profile_sensor_data)
         self.create_subscription(JointState, '/joint_states',
                                  self._on_joint_states, qos_profile_sensor_data)
+        # Ring drags from joint_edit_markers. Sensor-data QoS for the same
+        # reason as /joy: the newest displacement is the only one worth
+        # having, and a retransmitted stale one is worse than a dropped one.
+        self.create_subscription(JointJog, '/joint_jog', self._on_joint_jog,
+                                 qos_profile_sensor_data)
+        # A selection REQUEST from the marker node. This node is the
+        # authority on what is selected and publishes the answer below;
+        # keeping request and state on separate topics is what stops the
+        # two ends from fighting over it.
+        self.create_subscription(String, '/arm_teleop/select_joint',
+                                 self._on_select_joint, 10)
+
+        # Mode and selection are state, not events: transient-local so RViz,
+        # the marker node, or a shell that starts late still learns what is
+        # going on without waiting for the next change.
+        latched = QoSProfile(depth=1,
+                             durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.mode_pub = self.create_publisher(String, '/arm_teleop/mode',
+                                              latched)
+        self.selected_pub = self.create_publisher(
+            String, '/arm_teleop/selected_joint', latched)
 
         self.dt = 1.0 / TICK_RATE_HZ
         self.create_timer(self.dt, self._tick)
@@ -336,6 +867,7 @@ class CartesianTeleop(Node):
             f'(+{len(ORIENTATION_RELAXATION)} relaxation rungs), '
             f'seeding={"closed-loop" if self.closed_loop else "open-loop"}. '
             'Waiting for /joint_states to seed the target pose.')
+        self._publish_state()
 
     # ---- helpers ----------------------------------------------------------
 
@@ -357,13 +889,146 @@ class CartesianTeleop(Node):
         self.axes = axes[:NUM_AXES]
         self.last_joy_time = self.get_clock().now()
 
-        halt = msg.buttons[BUTTON_HALT] if len(msg.buttons) > BUTTON_HALT else 0
-        if halt and not self.prev_halt_button:
+        if self._pressed(msg, BUTTON_HALT):
             self.halted = not self.halted
+            # A drag pending at the moment of a halt must not resume the
+            # instant the halt is released.
+            self.jog_goal.clear()
             self.get_logger().warn(
                 'HALTED - press again to resume' if self.halted
                 else 'resuming')
-        self.prev_halt_button = halt
+        if self._pressed(msg, BUTTON_JOINT_EDIT):
+            self._set_mode(MODE_CARTESIAN if self.mode == MODE_JOINT_EDIT
+                           else MODE_JOINT_EDIT)
+        if self._pressed(msg, BUTTON_GO_HOME):
+            # A second press cancels rather than restarting, so the same key
+            # that sends the arm home also stops it going there.
+            self._set_mode(MODE_CARTESIAN if self.mode == MODE_HOME
+                           else MODE_HOME)
+        if self._pressed(msg, BUTTON_JOINT_PREV):
+            self._select((self.selected - 1) % self.n)
+        if self._pressed(msg, BUTTON_JOINT_NEXT):
+            self._select((self.selected + 1) % self.n)
+
+        self.prev_buttons = list(msg.buttons)
+
+    def _pressed(self, msg, index):
+        """
+        Rising edge on one button, tolerating a device with fewer of them.
+
+        The out-of-range default of 0 is what makes appending to the button
+        contract backward-compatible: a driver that only sends the original
+        seven reports "not pressed" for everything past halt, forever, which
+        is exactly right.
+        """
+        now = msg.buttons[index] if len(msg.buttons) > index else 0
+        was = (self.prev_buttons[index]
+               if len(self.prev_buttons) > index else 0)
+        return bool(now and not was)
+
+    def _on_joint_jog(self, msg: JointJog):
+        """
+        Ring drags from RViz, turned into absolute per-joint goals.
+
+        A displacement is read as relative to the joint's MEASURED position
+        at arrival - "move it this far from where it is" - and converted to
+        an absolute goal right here, once. _tick_joint_edit then walks q_cmd
+        toward that goal and retires it on arrival.
+
+        The obvious alternative - add the displacement to q_cmd every tick
+        it stays fresh - is wrong, and was measured wrong: it treats a
+        position error as a rate, so a single 0.35 rad drag was re-applied
+        on every 50 Hz tick until the sender noticed the arm had arrived,
+        and landed at 0.56. A goal cannot be double-counted: re-sending the
+        same drag re-derives the same goal.
+
+        Measured rather than commanded position is the anchor because it is
+        what the sender computed the displacement against - the marker node
+        only ever sees /joint_states - so the two cancel and the goal lands
+        on the angle the operator dropped the ring at. (To within one
+        /joint_states sample of motion if the joint is moving when the last
+        drag event is sent - ~0.01 rad at full speed. Nobody aims a hand drag
+        that finely, and the ring gives no visual reference to see it by.)
+
+        A goal is NOT subject to the /joy staleness rule. Staleness exists
+        so a dead input cannot latch a RATE and run the arm away; a goal is
+        a finite, limit-clamped angle and cannot run anywhere. Requiring it
+        to stay fresh is what forced the marker node to re-send at 30 Hz
+        until the joint arrived - and a joint the enclosure guard would not
+        let arrive never did, so the re-sending never stopped and the stale
+        goal blocked every other input. See _tick_joint_edit for when a goal
+        is dropped instead.
+
+        Only accepted IN JOINT_EDIT. The ring is only drawn in that mode, so
+        a drag arriving in any other is a message that was already in
+        flight when the mode changed. This used to switch the mode INTO
+        joint edit instead, and so dragged the operator straight back in
+        97 ms after they pressed TAB to leave.
+        """
+        if self.q_cmd is None or self.mode != MODE_JOINT_EDIT:
+            return
+        anchor = self.q_meas if self.q_meas is not None else self.q_cmd
+        for name, d in zip(msg.joint_names, msg.displacements):
+            if name not in self.joint_names:
+                self.get_logger().warn(
+                    f"ignoring /joint_jog for '{name}': not in this chain "
+                    f'{self.joint_names}', throttle_duration_sec=5.0)
+                continue
+            i = self.joint_names.index(name)
+            lo, hi = self.limits[i]
+            self.jog_goal[i] = min(max(anchor[i] + float(d), lo), hi)
+
+    def _on_select_joint(self, msg: String):
+        """Handle a joint clicked in RViz. Advisory - this node decides."""
+        if msg.data not in self.joint_names:
+            self.get_logger().warn(
+                f"ignoring selection of '{msg.data}': not in this chain "
+                f'{self.joint_names}')
+            return
+        self._select(self.joint_names.index(msg.data))
+
+    def _select(self, index):
+        """Point the jog axis and the RViz ring at one joint."""
+        if index != self.selected:
+            # A drag belongs to the ring it was made on, which just moved.
+            self.jog_goal.clear()
+        self.selected = index
+        if self.mode != MODE_JOINT_EDIT:
+            self._set_mode(MODE_JOINT_EDIT)   # publishes state itself
+        else:
+            self._publish_state()
+        self.get_logger().info(f'editing {self.joint_names[index]}')
+
+    def _publish_state(self):
+        """Announce mode and selection. Latched, so late joiners get them."""
+        self.mode_pub.publish(String(data=self.mode))
+        self.selected_pub.publish(String(data=self.joint_names[self.selected]))
+
+    def _set_mode(self, mode):
+        if mode == self.mode:
+            return
+        previous, self.mode = self.mode, mode
+
+        if mode == MODE_CARTESIAN:
+            # THE load-bearing line of this feature. self.target is a POSE,
+            # and it went stale the moment a joint moved underneath it.
+            # Resume without re-seeding and the first jog key snaps the arm
+            # back to whatever it was aiming at before the edit - undoing
+            # precisely the untangle the edit existed to perform.
+            self._reseed_target()
+        elif previous == MODE_CARTESIAN and self.closed_loop and self.q_meas:
+            # Start editing from where the arm actually IS rather than where
+            # it was last told to be. Under closed_loop those differ by real
+            # tracking lag, and an untangle wants the real pose - the
+            # operator is looking at the robot, not at q_cmd.
+            self.q_cmd = list(self.q_meas)
+
+        # A pending drag belongs to the mode it was made in.
+        self.jog_goal.clear()
+        # Likewise a HOME plan: it was made from the pose HOME started in.
+        self.home_planner = self.home_path = self.home_valid = None
+        self._publish_state()
+        self.get_logger().info(f'mode: {previous} -> {mode}')
 
     def _on_joint_states(self, msg):
         """Record measured state, and seed the target pose from the first one."""
@@ -373,16 +1038,37 @@ class CartesianTeleop(Node):
             return  # not all our joints in this message yet
         self.q_meas = q
         self.last_js_time = self.get_clock().now()
+        self.q_hist.append((self.last_js_time, q))
+        while ((self.last_js_time - self.q_hist[0][0]).nanoseconds
+               > 2e9 * STALL_WINDOW):
+            self.q_hist.popleft()
         if self.q_cmd is not None:
             return
         self.q_cmd = q
-        self.target = self._fk(q)
+        self._reseed_target()
+        if not self.home_q:
+            self.home_q = list(q)
+            self.get_logger().info(
+                'home pose = the pose the arm started in, '
+                f'{[round(v, 3) for v in self.home_q]} (set home_positions '
+                'to override). This comes from the URDF initial_value, '
+                "i.e. from this model's own initial_positions.yaml.")
         p = self.target.p
         self.get_logger().info(
             f'seeded from /joint_states: EE at '
             f'({p[0]:.3f}, {p[1]:.3f}, {p[2]:.3f}). Ready to jog. '
             f'(this should agree with the ee_mount frame in RViz - if it '
             f'does not, the kinematic chain is wrong)')
+
+    def _reseed_target(self):
+        """
+        Aim the Cartesian target at where the arm is currently commanded.
+
+        Called at startup and on every return to CARTESIAN. See _set_mode
+        for why skipping it on that second path is the bug that eats the
+        whole feature.
+        """
+        self.target = self._fk(self.q_cmd)
 
     def _ik_seed(self):
         """
@@ -418,29 +1104,88 @@ class CartesianTeleop(Node):
             'sent while that is true.', throttle_duration_sec=2.0)
         return True
 
-    def _plant_has_diverged(self):
-        """Stop adding to a command the arm is visibly not following."""
+    def _yield_if_diverged(self):
+        """
+        Handle a command the arm is not keeping up with. True skips the tick.
+
+        Once the measured pose is more than MAX_COMMAND_DIVERGENCE off the
+        command, stop adding to the command. Then, if the arm has STALLED
+        (_joint_is_stalled), something is stopping it - an obstacle, a dead
+        servo, a contact pinning it - so adopt the MEASURED pose as the
+        command, publish it once, and carry on from there. If it is still
+        moving, it is behind or coasting, and the only thing to do is wait:
+        the gap closes on its own, or the arm stops and this lets go.
+
+        This used to hold unconditionally: stop adding to q_cmd and wait for
+        the arm to catch up. Against an obstacle it never does, so the hold
+        was permanent - every mode was blocked, because this guard runs
+        before any of them, and no key could clear it. One test run logged
+        50 s of "holding" while the operator clicked joint after joint, each
+        click registering and none of them able to move anything. It was
+        also the less safe choice: the controller kept driving the servo
+        toward a command 0.35 rad into whatever was blocking it, at full
+        effort, for as long as the hold lasted. Commanding where the arm IS
+        asks the servo for nothing.
+
+        Pushing into the obstacle again just repeats this: the command leads
+        until the gap trips and the arm stalls, then lets go again. Bounded,
+        and never latched.
+        """
         if not self.closed_loop or self.q_meas is None:
             return False
-        gap = max(abs(a - b) for a, b in zip(self.q_cmd, self.q_meas))
-        if gap <= MAX_COMMAND_DIVERGENCE:
+        gaps = [abs(a - b) for a, b in zip(self.q_cmd, self.q_meas)]
+        worst = max(range(self.n), key=lambda i: gaps[i])
+        if gaps[worst] <= MAX_COMMAND_DIVERGENCE:
             return False
-        self.get_logger().error(
-            f'commanded and measured joints differ by {gap:.2f} rad - '
-            'holding. The arm is not following; check for a stalled servo, a '
-            'collision, or a saturated bus.', throttle_duration_sec=2.0)
+        if not self._joint_is_stalled(worst):
+            self.get_logger().warn(
+                f'{self.joint_names[worst]} is {gaps[worst]:.2f} rad behind '
+                'its command and still moving - waiting for it to catch up.',
+                throttle_duration_sec=1.0)
+            return True
+        self.get_logger().warn(
+            f'the arm is not following ({self.joint_names[worst]} is '
+            f'{gaps[worst]:.2f} rad off the command) - something is blocking '
+            'it. Command reset to where the arm actually is; jog away from '
+            'whatever it hit.', throttle_duration_sec=1.0)
+        self.q_cmd = list(self.q_meas)
+        self._reseed_target()
+        self.jog_goal.clear()
+        if self.mode == MODE_HOME:
+            self._set_mode(MODE_CARTESIAN)
+        self._publish(self.q_cmd)
         return True
+
+    def _joint_is_stalled(self, i):
+        """
+        Report whether joint i moved under STALL_MOTION in the STALL_WINDOW.
+
+        False until there is a full window of history to judge by, so a
+        freshly started node never mistakes "no data yet" for "not moving".
+        """
+        if not self.q_hist:
+            return False
+        now = self.q_hist[-1][0]
+        if (now - self.q_hist[0][0]).nanoseconds < 1e9 * STALL_WINDOW:
+            return False
+        recent = [q[i] for t, q in self.q_hist
+                  if (now - t).nanoseconds <= 1e9 * STALL_WINDOW]
+        return max(recent) - min(recent) < STALL_MOTION
 
     # ---- control loop -----------------------------------------------------
 
     def _tick(self):
+        """Guard, then hand the tick to whichever mode is active."""
         if self.q_cmd is None:
             return
 
-        # Both watchdogs stop us ADDING to the command; they deliberately do
-        # not publish anything. The trajectory controller holds its last point
-        # on its own, which is the right thing for a position-controlled arm.
-        if self._feedback_is_stale() or self._plant_has_diverged():
+        # A controller that stopped reporting gets a hard hold: nothing is
+        # published, and the trajectory controller keeps its last point on
+        # its own. There is no measurement to re-sync to, so holding is all
+        # that can be done. A plant that reports fine but is not FOLLOWING
+        # is the opposite case - there is a measurement, and the fix is to
+        # adopt it. Both guard every mode.
+        if self._feedback_is_stale() or self._yield_if_diverged():
             return
 
         axes = self.axes
@@ -448,6 +1193,215 @@ class CartesianTeleop(Node):
         if self.halted or (joy_age is not None and joy_age > JOY_STALE_TIMEOUT):
             axes = [0.0] * NUM_AXES
 
+        # Halt has to stop every mode, not only the axis-driven ones. HOME
+        # ramps from a computed delta and would otherwise keep driving the
+        # arm straight through a halt, which is the single thing that button
+        # exists to prevent.
+        if self.halted:
+            return
+
+        if self.mode == MODE_JOINT_EDIT:
+            self._tick_joint_edit(axes)
+        elif self.mode == MODE_HOME:
+            self._tick_home()
+        else:
+            self._tick_cartesian(axes)
+
+    # ---- JOINT_EDIT and HOME ----------------------------------------------
+
+    def _tick_joint_edit(self, axes):
+        """
+        Jog one joint directly. No IK, so this cannot fail to move.
+
+        Every other joint keeps its angle relative to its own parent link
+        bit-for-bit - not because anything here arranges that, but because
+        that is what a joint angle MEANS. Changing q[k] swings the whole
+        distal chain rigidly and leaves every other entry of q untouched.
+        That is the property that untangles a pose the Cartesian loop cannot
+        get out of, and test_joint_edit.py asserts it directly.
+        """
+        deltas = [0.0] * self.n
+
+        # Keyboard, driving whichever joint is selected. Reaching for the
+        # key is the operator taking that joint over, so it cancels any drag
+        # still in progress on it rather than being summed with one.
+        if axes[AXIS_JOINT_JOG]:
+            self.jog_goal.pop(self.selected, None)
+            deltas[self.selected] += (
+                axes[AXIS_JOINT_JOG] * self.joint_jog_scale * self.dt)
+
+        # Ring drags from RViz. The remaining distance is re-derived against
+        # q_cmd EVERY tick, so it shrinks as the command advances and reaches
+        # zero at the goal - see _on_joint_jog for why this is a goal and not
+        # a repeated delta, and why it does not go stale.
+        for i, goal in list(self.jog_goal.items()):
+            if abs(goal - self.q_cmd[i]) <= GOAL_REACHED:
+                del self.jog_goal[i]
+            else:
+                deltas[i] += goal - self.q_cmd[i]
+
+        if not any(deltas):
+            # Same rule as the Cartesian tick: nothing commanded, so publish
+            # nothing. The trajectory controller holds its last point, and
+            # streaming duplicates at it only fights that.
+            return
+
+        q_new = clamp_joint_step(self.q_cmd, deltas, self.limits,
+                                 self.max_step)
+        if q_new == self.q_cmd:
+            # Every commanded joint is already parked against its stop in
+            # the direction asked for. Not an error - just nothing to send.
+            # A goal that cannot move is finished, not pending.
+            self.jog_goal.clear()
+            return
+
+        ok, why = self._body_ok(q_new, self.q_cmd,
+                                enforce=self.enforce_body_in_joint_edit)
+        if not ok:
+            if self.jog_goal:
+                # Drop the drag rather than keep pressing it. A goal the
+                # guard will not let the joint reach would otherwise sit
+                # here forever, and since the keyboard's delta is summed
+                # with it, it would block the keys too - which is the
+                # "freaks out and gets stuck" the first test run hit.
+                self.jog_goal.clear()
+                self.get_logger().warn(
+                    f'stopped the drag: {why}. Drag the other way to back '
+                    'off.')
+            else:
+                self.get_logger().warn(
+                    f'holding: {why}. Jog the other way (w/s) to back off.',
+                    throttle_duration_sec=1.0)
+            return
+        self._accept(q_new)
+
+    def _tick_home(self):
+        """
+        Take the arm home along a path that stays inside the enclosure.
+
+        Plans first (plan_joint_path, a slice per tick, publishing nothing
+        meanwhile), then walks the waypoints with step_toward at the URDF
+        velocity ceiling. Still the same tick-by-tick publish path as
+        joint edit rather than a trajectory handed to the controller, so it
+        stays interruptible on any tick: h again, SPACE, or TAB all stop it.
+        """
+        if self.home_path is None:
+            if not self._advance_home_plan():
+                return
+        while self.home_path and max(
+                abs(w - q) for w, q in zip(self.home_path[0], self.q_cmd)
+        ) <= GOAL_REACHED:
+            self.home_path.pop(0)
+        if not self.home_path:
+            self.get_logger().info('reached the home pose')
+            self._set_mode(MODE_CARTESIAN)
+            return
+
+        q_new = step_toward(self.q_cmd, self.home_path[0], self.max_step)
+        # Belt and braces: the path was checked every PLAN_RESOLUTION, and
+        # this is the check between those samples, against the same rule
+        # the plan was made with.
+        if not self.home_valid(q_new):
+            _, why = self._body_ok(q_new, self.q_cmd)
+            self.get_logger().warn(
+                f'HOME stopped: {why}. Jog clear by hand, then press h '
+                'again.')
+            self._set_mode(MODE_CARTESIAN)
+            return
+        self._accept(q_new)
+
+    def _advance_home_plan(self):
+        """
+        Run the HOME planner for up to PLAN_BUDGET_S. True once it is done.
+
+        On success leaves the waypoints in home_path. On failure logs why
+        and hands control back to CARTESIAN.
+        """
+        if self.home_planner is None:
+            if self.enforce_body_in_joint_edit:
+                # Plan with the same "never further out" rule as everywhere
+                # else, anchored on where HOME started: an arm that begins
+                # 3 mm through the floor may stay 3 mm through it on the way
+                # out, but never go deeper.
+                start_over = self._body_violation(self.q_cmd)[0]
+
+                def valid(q):
+                    return (self._body_violation(q)[0]
+                            <= start_over + BODY_TOLERANCE)
+            else:
+                def valid(q):
+                    return True
+            self.home_valid = valid
+            self.home_planner = plan_joint_path(
+                self.q_cmd, self.home_q, self.limits, valid, random.Random(0))
+            self.home_plan_ticks = 0
+
+        deadline = time.monotonic() + PLAN_BUDGET_S
+        try:
+            while time.monotonic() < deadline:
+                next(self.home_planner)
+            # Say something if it is visibly taking a while, rather than
+            # leaving the operator wondering why h did nothing. Checking
+            # the straight line alone can take a few ticks, so not before.
+            self.home_plan_ticks += 1
+            if self.home_plan_ticks == int(0.5 * TICK_RATE_HZ):
+                self.get_logger().info(
+                    'the straight line home would hit the enclosure - '
+                    'planning a way round (press h again to cancel)...')
+            return False
+        except StopIteration as done:
+            path = done.value
+        self.home_planner = None
+
+        if path is None:
+            self.get_logger().warn(
+                'HOME found no way back from here that stays inside the '
+                'enclosure. Jog clear by hand (TAB for joint edit), then '
+                'press h again.')
+            self._set_mode(MODE_CARTESIAN)
+            return False
+        self.home_path = [list(p) for p in path]
+        if len(path) > 1:
+            self.get_logger().info(
+                f'going home by a detour of {len(path) - 1} intermediate '
+                'pose(s) - the straight line would hit the enclosure')
+        return True
+
+    def _body_violation(self, q):
+        """(metres, link, axis, side) of the worst link corner outside body_bounds."""
+        return self.hull.violation(self.fk_solver, self._to_jnt(q),
+                                   self.body_min, self.body_max)
+
+    def _body_ok(self, q_new, q_ref, enforce=True):
+        """
+        Keep every link inside the enclosure: (True, None) or (False, why).
+
+        Rejects a step that puts any link's collision box outside
+        body_bounds AND further outside than q_ref leaves it. The second
+        clause is load-bearing: an arm that is already outside - shoved
+        there by a contact, or started there - must still be allowed every
+        move that does not make it worse, or the guard would trap the arm
+        outside the box it exists to keep it inside. "Further" is compared
+        with BODY_TOLERANCE of slack, so a move that slides along a wall,
+        or turns a joint that does not touch the offending link, is allowed.
+
+        This replaced a guard on the EE point alone, which let link3/4/5
+        into the floor with the EE comfortably inside its own box.
+        """
+        if not enforce:
+            return True, None
+        over, link, axis, side = self._body_violation(q_new)
+        if over <= 0.0:
+            return True, None
+        if over <= self._body_violation(q_ref)[0] + BODY_TOLERANCE:
+            return True, None
+        verb = 'into' if axis == 2 and side < 0 else 'through'
+        return False, (f'{link} would go {over * 1000:.0f} mm {verb} '
+                       f'{surface_name(axis, side)}')
+
+    # ---- CARTESIAN --------------------------------------------------------
+
+    def _tick_cartesian(self, axes):
         if not any(axes):
             # Nothing commanded. Don't republish - the trajectory controller
             # holds its last point on its own, and streaming duplicate points
@@ -518,7 +1472,8 @@ class CartesianTeleop(Node):
         self.get_logger().warn(
             f'holding: {blocked}. Rotate the end effector (u/o, i/k, j/l) to '
             'free it - this arm has a single IK branch, so it cannot unwind '
-            'itself.',
+            'itself. If that is not enough, TAB into JOINT_EDIT and move the '
+            'blocking joint directly, or press h to go home.',
             throttle_duration_sec=1.0)
 
     def _accept(self, q_new):
@@ -542,7 +1497,11 @@ class CartesianTeleop(Node):
         # leaning on a key can't walk the target somewhere the arm shouldn't
         # go. Clamping the target (not the solution) means the arm stops at
         # the wall and resumes the moment you jog back, with no wind-up.
-        p = np.clip([cand.p[0], cand.p[1], cand.p[2]], self.ee_min, self.ee_max)
+        # "Not further out" rather than a plain clip: see the function.
+        cur = self.target.p
+        p = clamp_not_further_out([cand.p[0], cand.p[1], cand.p[2]],
+                                  [cur[0], cur[1], cur[2]],
+                                  self.ee_min, self.ee_max)
         cand.p = kdl.Vector(*p)
         ang = [axes[i] * self.angular_scale * self.dt * scale for i in AXIS_ANGULAR]
         if any(ang):
@@ -576,6 +1535,13 @@ class CartesianTeleop(Node):
             if abs(q[i] - step_ref[i]) > self.max_step[i]:
                 return None, (f'{self.joint_names[i]} would exceed its '
                               f'velocity limit this tick')
+        # Checked here, inside the ladder, so a step that would put a link
+        # in the floor is retried smaller and at looser orientation like any
+        # other rejection, and the operator is told which link and which
+        # surface when nothing fits.
+        ok, why = self._body_ok(q, step_ref)
+        if not ok:
+            return None, why
         return q, None
 
     def _publish(self, q):
@@ -583,9 +1549,16 @@ class CartesianTeleop(Node):
         msg.joint_names = self.joint_names
         pt = JointTrajectoryPoint()
         pt.positions = [float(v) for v in q]
-        # Two ticks out, so the controller interpolates toward the point
-        # rather than stepping to it.
-        horizon = 2.0 * self.dt
+        # ONE tick out: the controller (100 Hz) still interpolates toward the
+        # point rather than stepping to it, and arrives just as the next one
+        # lands. This used to be two ticks, and that doubled the tracking
+        # lag, because every new point is interpolated from the arm's
+        # MEASURED position, so with a two-tick horizon each point is only
+        # half-reached before the next restarts from behind. Measured at
+        # 0.5 rad/s: 0.108 rad of lag at two ticks, 0.058 at one. It matters
+        # far more than it sounds - see JOINT_SPEED_HEADROOM for what lag
+        # past ~0.08 rad does to the Gazebo arm.
+        horizon = self.dt
         pt.time_from_start.sec = int(horizon)
         pt.time_from_start.nanosec = int((horizon % 1.0) * 1e9)
         msg.points = [pt]

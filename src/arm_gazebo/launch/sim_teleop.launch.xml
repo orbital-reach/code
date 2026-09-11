@@ -18,6 +18,14 @@
                     against an enclosure wall the target keeps advancing,
                     which is exactly the wind-up cartesian_teleop's
                     clamp-the-target design exists to prevent."/>
+  <arg name="joint_markers" default="true"
+       description="Start joint_edit_markers, the clickable column of joint
+                    names and the drag ring RViz shows for JOINT_EDIT mode. Needs an
+                    InteractiveMarkers display on /joint_edit_markers to be
+                    visible. Turning this off costs the mouse, not the mode:
+                    TAB, [ / ] and w/s still drive joint edit from the
+                    keyboard, because cartesian_teleop owns the mode either
+                    way."/>
   <arg name="rviz" default="true"
        description="Start RViz. Default true because gzserver is a
                     server-only binary with no GUI of its own - RViz is the
@@ -69,6 +77,19 @@
          limits and the arm keeps moving after you release the key. -->
     <param name="use_sim_time" value="true"/>
   </node>
+
+  <!-- The RViz half of JOINT_EDIT. Also a WALL-time input device, for the
+       same reasons as the keyboard below, plus one of its own: it is driven
+       by RViz mouse events, which arrive on wall time no matter what the sim
+       clock is doing. cartesian_teleop stamps /joint_jog on arrival and
+       ignores the header, so the staleness check stays self-consistent
+       across the boundary exactly as it does for /joy. -->
+  <group if="$(var joint_markers)">
+    <node pkg="arm_teleop" exec="joint_edit_markers" name="joint_edit_markers"
+          output="screen">
+      <param name="robot_description" type="str" value="$(var robot_description)"/>
+    </node>
+  </group>
 
   <!-- Input device stays on WALL time on purpose. Its pygame polling runs on
        a 20 Hz ROS timer, so under sim time it samples at 20*RTF Hz and you

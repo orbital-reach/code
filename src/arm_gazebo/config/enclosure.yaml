@@ -50,12 +50,30 @@ enclosure:
     # limit; the wall collision behind it is the hard one.
     ee_margin: 0.05
 
+    # How far short of a wall (or the floor) every link's collision box
+    # must stay. Thinner than ee_margin because it is measured from the
+    # links' actual extent rather than from one point in the middle of the
+    # tool flange. Needed because ee_margin guards nothing but that point:
+    # with the EE inside its box, the myCobot's elbow and wrist can still
+    # fold down through z = 0 - 6.9% of such poses do - and in Gazebo that
+    # is a collision with the ground plane, which shoves the arm.
+    #
+    # This bounds the COMMAND, not the arm, so it has to cover the gap
+    # between them. 10 mm was tried first and the arm reached the floor -
+    # but that turned out to be the velocity-saturation runaway described
+    # at JOINT_SPEED_HEADROOM in cartesian_teleop.py, not ordinary
+    # tracking. With that fixed the measured arm stays exactly on the
+    # bound (0.0 mm past it, driven into the floor, ceiling and HOME
+    # detours). 20 mm is kept as headroom for a real arm, whose tracking
+    # error has not been measured yet.
+    body_margin: 0.02
+
     # Alpha here is what makes it translucent. The world xacro also emits
     # <transparency>, because Gazebo honours the two at different points.
     visual_rgba: [0.30, 0.60, 0.90, 0.25]
 
 # ---- DERIVED from the block above: interior_min + ee_margin and
-# ---- interior_max - ee_margin, elementwise.
+# ---- interior_max - ee_margin, elementwise; likewise body_margin.
 #
 # Written out longhand rather than computed because XML launch cannot do
 # arithmetic and cartesian_teleop takes plain lists. test_enclosure_consistency
@@ -65,3 +83,5 @@ cartesian_teleop:
   ros__parameters:
     ee_bounds_min: [-0.25, -0.25, 0.05]
     ee_bounds_max: [ 0.25,  0.25, 0.40]
+    body_bounds_min: [-0.28, -0.28, 0.02]
+    body_bounds_max: [ 0.28,  0.28, 0.43]

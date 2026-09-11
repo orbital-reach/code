@@ -12,6 +12,7 @@ number appears, the command that produced it is given.
 | Can I read gravity load per joint? | **Yes** - `/joint_states` effort, exact to 4 dp |
 | Will the arm sag if I undersize the servos? | **No.** gz ignores `<effort>` here |
 | Can I watch it fall? | Yes - `gravity_drop.launch.xml` |
+| Can I stream position commands at full speed? | **No.** Past ~0.08 rad of lag a joint runs on past its command - see section 4 |
 | Does the Gazebo GUI work on this machine? | Almost certainly not; use RViz |
 
 ## 1. `position` command interfaces are velocity commands underneath
@@ -203,6 +204,28 @@ controller names - it also guarantees ordering.
 `<inertial>` *and the joint attaching it*. `ee_mount` needed mass before it
 could exist in the SDF at all, and `<collision>` before the arm's tip could
 touch anything.
+
+**A joint at its velocity cap stops obeying position commands.** This is
+what "the arm moves on its own" turned out to be in the first joint-edit user
+test. Section 1's velocity setpoint is `gain x error x rate`, and the joint is
+clamped at its URDF `<limit velocity>` (asked for 3.3 rad/s, the myCobot does
+1.000). Once the error passes `v_limit / (gain x rate)` (0.08 rad at 0.125 and
+100 Hz), the setpoint exceeds the cap. A joint pinned there with gravity
+helping it then **ignores a stopped command**. Measured with the trajectory
+controller's own `controller_state` reference and output both holding 1.2 rad:
+joint3 ran on at exactly 1.00 rad/s to past 2.0 before swinging back. It is
+all-or-nothing. Streaming joint3 through vertical with the wrist folded gave
+overshoot 0.000 rad at 0.058 rad of lag and 1.079 rad at 0.108.
+
+The lag comes mostly from how the command is streamed, not from the plant. Every
+new trajectory point is interpolated from the *measured* state, so the
+horizon sets the lag. At 0.8 rad/s: 0.090 rad with a 20 ms horizon, 0.178 at
+40 ms, 0.322 at 100 ms. `cartesian_teleop` therefore streams one-tick-out
+points and caps joint speed at 60% of the URDF limit (`JOINT_SPEED_HEADROOM`),
+which puts the lag at an estimated ~0.066 rad (0.058 measured at 0.5 rad/s). Anything else that streams positions into
+this sim must keep `speed x ~0.11 s` under 0.08 rad too, or it will see the
+same runaways. This does not contradict section 2: the arm still holds itself
+up at rest. What fails is braking from the velocity cap.
 
 **Fixed joints get lumped by default.** Without
 `<preserveFixedJoint>true</preserveFixedJoint>`, `ee_mount` is merged into

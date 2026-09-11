@@ -37,7 +37,7 @@ except ImportError as exc:                                  # pragma: no cover
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / 'src' / 'arm_teleop'))
 from arm_teleop.cartesian_teleop import (                   # noqa: E402
-    BISECT_ATTEMPTS, DEFAULT_JOINT_VELOCITY, LIMIT_CLAMP_TOL,
+    BISECT_ATTEMPTS, joint_step_ceilings, LIMIT_CLAMP_TOL,
     MAX_ORIENTATION_SLIP, ORIENTATION_RELAXATION, TICK_RATE_HZ, build_chain)
 
 DIRECTIONS = [('+x', [1, 0, 0]), ('-x', [-1, 0, 0]),
@@ -128,8 +128,7 @@ def main():
 
     lo = np.array([a for a, _ in limits])
     hi = np.array([b for _, b in limits])
-    step = np.array([(v if v else DEFAULT_JOINT_VELOCITY) / TICK_RATE_HZ
-                     for v in vels])
+    step = np.array(joint_step_ceilings(vels))
     relax = () if args.no_relax else ORIENTATION_RELAXATION
 
     print(f'model      {args.model}')

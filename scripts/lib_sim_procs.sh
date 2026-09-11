@@ -13,11 +13,14 @@
 # duplicate publishers on /clock or /tf, which is the failure this guards
 # against (see docs/gazebo-physics.md, "Orphaned nodes poison the clock").
 SIM_PUBLISHER_EXES='(ros_gz_bridge/bridge_node|ros_gz_sim/gzserver|robot_state_publisher/robot_state_publisher|tf2_ros/static_transform_publisher)$'
-SIM_PUBLISHER_PY='(enclosure_markers[.]py|arm_teleop/cartesian_teleop|ros2 launch arm_gazebo)'
+# joint_edit_markers is here, not just in SIM_ALL: it publishes /joint_jog,
+# and an orphan still holding a pending ring drag would push that joint in
+# the NEXT sim the moment its cartesian_teleop came up.
+SIM_PUBLISHER_PY='(enclosure_markers[.]py|arm_teleop/(cartesian_teleop|joint_edit_markers)|ros2 launch arm_gazebo)'
 
 # Everything a sim run starts, viewers included.
 SIM_ALL_EXES='(ros_gz_bridge/bridge_node|ros_gz_sim/gzserver|robot_state_publisher/robot_state_publisher|tf2_ros/static_transform_publisher|rviz2/rviz2)$'
-SIM_ALL_PY='(enclosure_markers[.]py|arm_teleop/(cartesian|keyboard)_teleop|ros2 launch arm_gazebo)'
+SIM_ALL_PY='(enclosure_markers[.]py|arm_teleop/((cartesian|keyboard)_teleop|joint_edit_markers)|ros2 launch arm_gazebo)'
 
 # sim_find_procs <exe_regex> <python_regex> -> PIDs, one per line.
 # Skips this shell and its parent so a script never matches itself.

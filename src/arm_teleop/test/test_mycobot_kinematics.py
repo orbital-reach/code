@@ -13,9 +13,14 @@ chain in numpy) before the description was written, not read back out of it.
 """
 import importlib.util
 import pathlib
+import random
 
 from ament_index_python.packages import get_package_share_directory
-from arm_teleop.cartesian_teleop import build_chain
+from arm_teleop.cartesian_teleop import (build_chain, chain_joints,
+                                         joint_origin_and_axis, LinkHull,
+                                         plan_joint_path, step_toward,
+                                         surface_name)
+from arm_teleop.joint_edit_markers import ring_orientation, turn_about_axis
 import numpy as np
 import PyKDL as kdl
 import pytest
@@ -46,6 +51,22 @@ def description():
     robot = URDF.from_xml_string(doc.toxml())
     chain, names, limits, _ = build_chain(robot, 'base_link', 'ee_mount')
     return robot, chain, names, limits
+
+
+def test_chain_joints_agrees_with_build_chain(description):
+    """
+    Check the rings and the kinematics agree on joint names and order.
+
+    joint_edit_markers places a ring per joint from chain_joints(), while
+    the solver indexes q from build_chain(). They share a walk today, and
+    this is what stops them being split apart later: if the orders ever
+    diverged, the rings would still drag and the arm would still move - it
+    would just move a joint other than the one under the cursor, with
+    nothing raising anywhere.
+    """
+    robot, _, names, _ = description
+    assert [j.name for j in chain_joints(robot, 'base_link', 'ee_mount')
+            if j.type != 'fixed'] == names
 
 
 def _axes_in_base(chain, q):
@@ -187,3 +208,139 @@ def test_home_pose_is_usable(description):
     assert cond < 40.0, f'home pose conditioning is {cond:.1f}'
     for name, v, (lo, hi) in zip(names, q, limits):
         assert min(v - lo, hi - v) > 0.5, f'{name} starts {v} - too near a stop'
+
+
+# ---- body-in-enclosure guard ----------------------------------------------
+#
+# These mirror arm_gazebo/config/enclosure.yaml's body_bounds (interior less
+# body_margin). Written out rather than read from arm_gazebo so this package's
+# tests do not depend on that one; arm_gazebo's test_enclosure_consistency
+# keeps the YAML itself honest.
+BODY_MIN = np.array([-0.28, -0.28, 0.02])
+BODY_MAX = np.array([0.28, 0.28, 0.43])
+EE_MIN = np.array([-0.25, -0.25, 0.05])     # ee_bounds, likewise
+EE_MAX = np.array([0.25, 0.25, 0.40])
+HOME = [0.0, 0.11, -2.02, 1.0, -0.1, -0.1]
+
+
+def _jnt(q):
+    a = kdl.JntArray(len(q))
+    for i, v in enumerate(q):
+        a[i] = v
+    return a
+
+
+@pytest.fixture(scope='module')
+def body(description):
+    robot, chain, _, limits = description
+    fk = kdl.ChainFkSolverPos_recursive(chain)
+    hull = LinkHull(robot, 'base_link', 'ee_mount')
+
+    def violation(q):
+        return hull.violation(fk, _jnt(q), BODY_MIN, BODY_MAX)
+    return hull, fk, violation, limits
+
+
+def test_every_link_has_collision_geometry_the_guard_can_read(body):
+    """A link the guard silently skips is a link that can hit the floor."""
+    hull, _, _, _ = body
+    assert hull.names == ['link1', 'link2', 'link3', 'link4', 'link5',
+                          'link6', 'ee_mount']
+    assert not hull.skipped
+
+
+def test_home_is_inside_the_enclosure(body):
+    """The home pose has to pass its own guard, or HOME could never end."""
+    _, _, violation, _ = body
+    assert violation(HOME)[0] == 0.0
+
+
+def test_a_link_in_the_floor_is_caught_with_the_ee_inside_its_box(body):
+    """
+    The reason the body guard exists.
+
+    In this pose the EE is inside ee_bounds - so the old EE-only guard, and
+    the Cartesian target clamp, both call it fine - while link5 is below
+    the floor. In Gazebo that is a collision with the ground plane, and the
+    contact shoves the arm's weak joints around: "the arm moves on its own".
+    """
+    _, fk, violation, _ = body
+    q = [0.0, -1.39, -2.62, 0.6, -0.1, -0.1]
+    ee = kdl.Frame()
+    fk.JntToCart(_jnt(q), ee)
+    p = np.array([ee.p[0], ee.p[1], ee.p[2]])
+    assert np.all(p >= EE_MIN) and np.all(p <= EE_MAX), 'EE left its box'
+
+    metres, link, axis, side = violation(q)
+    assert metres > 0.01
+    assert (link, surface_name(axis, side)) == ('link5', 'the floor')
+
+
+def test_home_plans_round_the_ceiling_from_a_flipped_elbow(body):
+    """
+    A real tangle whose straight line home goes through the ceiling.
+
+    joint3 on the wrong side of vertical has to swing back through
+    straight-up, and the straight joint-space line there would put ee_mount
+    46 mm past the ceiling bound. Reachable by joint edit alone (joint4 to
+    -2.8, joint3 to 1.2, joint4 to 0.0), which is how the live check gets
+    there. Checks the motion the node will EXECUTE - step_toward at the
+    real velocity ceiling, every tick - not just the waypoints.
+    """
+    _, _, violation, limits = body
+    start = [0.0, 0.11, 1.2, 0.0, -0.1, -0.1]
+    assert violation(start)[0] == 0.0
+
+    def valid(q):
+        return violation(q)[0] <= 1e-6
+
+    straight = [[s + (h - s) * k / 200 for s, h in zip(start, HOME)]
+                for k in range(201)]
+    assert not all(valid(q) for q in straight), \
+        'the straight line is clear - this no longer tests the planner'
+
+    gen = plan_joint_path(start, HOME, limits, valid, random.Random(0))
+    try:
+        while True:
+            next(gen)
+    except StopIteration as done:
+        path = done.value
+    assert path is not None, 'no way home found'
+
+    q, max_step = list(start), [1.0 / 50.0] * 6
+    for waypoint in path:
+        while q != [float(v) for v in waypoint]:
+            q = step_toward(q, list(waypoint), max_step)
+            assert valid(q), f'executed path leaves the enclosure at {q}'
+    assert q == HOME
+
+
+def test_every_ring_turns_about_its_own_joint(description):
+    """
+    Each RViz drag ring must spin about the joint it drives, on every joint.
+
+    RViz composes the marker pose (the joint origin, rotation included) with
+    the control orientation, so the two have to be checked TOGETHER - the
+    quaternion alone was tested and correct, and the joint2, joint5 and
+    joint6 rings still came out 90 deg off, because their origins rotate the
+    axis and it was being rotated twice. A drag on them read as zero. This
+    composes them exactly as RViz does, on the real description, and then
+    reads a drag about the ring RViz would draw back through the same
+    arithmetic the marker node uses.
+    """
+    robot = description[0]
+    for j in chain_joints(robot, 'base_link', 'ee_mount'):
+        if j.type == 'fixed':
+            continue
+        frame, axis = joint_origin_and_axis(j)
+        control = kdl.Rotation.Quaternion(*ring_orientation(frame, axis))
+        drawn = frame.M * (control * kdl.Vector(1, 0, 0))
+        want = kdl.Vector(axis[0], axis[1], axis[2])
+        want.Normalize()
+        assert (drawn - want).Norm() < 1e-9, f'{j.name} ring is off its axis'
+
+        for angle in (0.4, -0.7):
+            dragged = kdl.Frame(kdl.Rotation.Rot(drawn, angle) * frame.M,
+                                frame.p)
+            got = turn_about_axis(frame, dragged, axis)
+            assert abs(got - angle) < 1e-9, f'{j.name}: dragged {angle}, read {got}'

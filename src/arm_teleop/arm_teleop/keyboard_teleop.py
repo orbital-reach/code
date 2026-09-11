@@ -12,6 +12,8 @@ button index - every input device (this one, and later a real joystick/
 wheel) must agree on that same layout so nothing downstream needs to
 know which device produced the message.
 """
+import time
+
 import pygame
 import rclpy
 from rclpy.node import Node
@@ -29,6 +31,9 @@ KEY_TO_CHAR = {
     pygame.K_1: '1', pygame.K_2: '2', pygame.K_0: '0',
     pygame.K_3: '3', pygame.K_4: '4', pygame.K_5: '5',
     pygame.K_SPACE: ' ',
+    pygame.K_TAB: 'tab',
+    pygame.K_LEFTBRACKET: '[', pygame.K_RIGHTBRACKET: ']',
+    pygame.K_h: 'h',
 }
 
 # key char -> (axis_index, direction). Two keys share an axis, each
@@ -42,31 +47,76 @@ AXIS_KEYS = {
     'j': (5, 1.0), 'l': (5, -1.0),   # angular_z: yaw
 }
 
-# key char -> button index. Edge-triggered: high for one publish cycle per press.
+# key char -> button index. Momentary: high for BUTTON_HOLD_PUBLISHES
+# publishes per press, and consumers act on the rising edge.
 BUTTON_KEYS = {
-    '1': 0,  # orientation_lock_horizontal
-    '2': 1,  # orientation_lock_vertical
-    '0': 2,  # orientation_lock_free (clear any lock)
-    '3': 3,  # mode_toggle (manual/assisted, future)
-    '4': 4,  # next_step (assisted mode, future)
-    '5': 5,  # grasp (assisted mode, future)
-    ' ': 6,  # halt - latching stop/resume, consumed by cartesian_teleop
+    '1': 0,   # orientation_lock_horizontal
+    '2': 1,   # orientation_lock_vertical
+    '0': 2,   # orientation_lock_free (clear any lock)
+    '3': 3,   # mode_toggle (manual/assisted, future)
+    '4': 4,   # next_step (assisted mode, future)
+    '5': 5,   # grasp (assisted mode, future)
+    ' ': 6,   # halt - latching stop/resume, consumed by cartesian_teleop
+    'tab': 7,  # joint_edit_toggle - consumed by cartesian_teleop
+    '[': 8,   # joint_prev  (JOINT_EDIT)
+    ']': 9,   # joint_next  (JOINT_EDIT)
+    'h': 10,  # go_home
 }
 
 NUM_AXES = 6
-NUM_BUTTONS = 7
+NUM_BUTTONS = 11
 TICK_RATE_HZ = 20.0
-WINDOW_SIZE = (440, 285)   # one row taller than the 6-line help it started with
 
+# Publishes a button stays high per key press, 150 ms at 20 Hz. /joy is
+# best-effort, so a press that was high for ONE message was lost outright
+# whenever that one message was dropped - one of the reasons TAB seemed not
+# to work in the first user test. cartesian_teleop acts on the rising edge
+# only, so three highs in a row are still exactly one press.
+BUTTON_HOLD_PUBLISHES = 3
+
+# This node stays deliberately ignorant of what a mode IS - it reports key
+# presses against the /joy contract and nothing more, which is what lets a
+# joystick replace it without anything downstream noticing. So the help
+# below describes what each key SENDS, not what the arm will do with it;
+# which joint is selected and which mode is live are shown in RViz and in
+# cartesian_teleop's log, by the node that actually decides them.
+#
+# No slashes between key names. "1/2/0" was read as a key list that
+# included "/", and pressing "/" then appeared to do nothing.
 HELP_LINES = [
     'arm_teleop keyboard input - keep this window focused',
     '',
-    'w/s fwd-back   a/d left-right   q/e up-down',
-    'u/o roll   i/k pitch   j/l yaw',
-    '1/2/0 lock horiz/vert/free   3/4/5 mode/step/grasp',
-    'SPACE = halt / resume',
-    'Esc or close window to quit',
+    'w s  forward, back     a d  left, right     q e  up, down',
+    'u o  roll     i k  pitch     j l  yaw',
+    'TAB  joint edit on, off     [ ]  previous, next joint',
+    'in joint edit, w s turn the selected joint',
+    'h  go home     SPACE  halt, resume     Esc  quit',
+    '1 2 0 3 4 5  reserved for later modes - no effect yet',
 ]
+
+# What the window says a button key did, shown under "held" for a moment
+# after each press. Buttons are momentary, so they never appear as held;
+# without this, a key with no visible effect - a reserved one especially -
+# looked exactly like a key that had not been received at all.
+BUTTON_LABELS = {
+    '1': 'orientation lock, horizontal (not wired up yet)',
+    '2': 'orientation lock, vertical (not wired up yet)',
+    '0': 'orientation lock off (not wired up yet)',
+    '3': 'manual / assisted mode (not wired up yet)',
+    '4': 'next step (not wired up yet)',
+    '5': 'grasp (not wired up yet)',
+    ' ': 'halt / resume',
+    'tab': 'joint edit on / off',
+    '[': 'previous joint',
+    ']': 'next joint',
+    'h': 'go home',
+}
+LAST_KEY_SHOW_S = 2.0
+
+LINE_HEIGHT = 24
+# Wide enough for the longest help line, tall enough for the help plus the
+# "held" and "last key" lines. test_keyboard_contract checks the text fits.
+WINDOW_SIZE = (500, 10 + LINE_HEIGHT * (len(HELP_LINES) + 3))
 
 
 class KeyboardJoyNode(Node):
@@ -79,7 +129,9 @@ class KeyboardJoyNode(Node):
                                                qos_profile_sensor_data)
 
         self.pressed_keys = set()
-        self.button_edge = set()
+        self.button_hold = {}      # key char -> publishes it has left high
+        self.focused = True
+        self.last_key = None       # (what to say about it, monotonic time)
 
         pygame.init()
         self.screen = pygame.display.set_mode(WINDOW_SIZE)
@@ -105,11 +157,28 @@ class KeyboardJoyNode(Node):
                 if ch in AXIS_KEYS:
                     self.pressed_keys.add(ch)
                 elif ch in BUTTON_KEYS:
-                    self.button_edge.add(ch)
+                    self.button_hold[ch] = BUTTON_HOLD_PUBLISHES
+                    name = 'SPACE' if ch == ' ' else ch.upper()
+                    self.last_key = (f'{name}: {BUTTON_LABELS[ch]}',
+                                     time.monotonic())
+                else:
+                    self.last_key = (
+                        f"'{pygame.key.name(event.key)}' is not a control key",
+                        time.monotonic())
             elif event.type == pygame.KEYUP:
                 ch = KEY_TO_CHAR.get(event.key)
                 if ch in AXIS_KEYS:
                     self.pressed_keys.discard(ch)
+
+        # Keys only reach this window while it has keyboard focus, and
+        # clicking a joint name in RViz takes focus away. Say so on screen -
+        # in the first user test keys were silently going to RViz. And drop
+        # held keys: a key released while another window had focus sends
+        # its KEYUP there, so without this it would read as held forever
+        # and jog the arm on its own.
+        self.focused = pygame.key.get_focused()
+        if not self.focused:
+            self.pressed_keys.clear()
 
         self._draw()
         self._publish()
@@ -120,13 +189,31 @@ class KeyboardJoyNode(Node):
         for line in HELP_LINES:
             surf = self.font.render(line, True, (225, 225, 225))
             self.screen.blit(surf, (10, y))
-            y += 24
+            y += LINE_HEIGHT
 
-        held = ' '.join(sorted(self.pressed_keys)) or '(none)'
-        held_surf = self.font.render(f'held: {held}', True, (120, 220, 140))
-        self.screen.blit(held_surf, (10, y + 10))
+        if self.focused:
+            held = ' '.join(sorted(self.pressed_keys)) or '(none)'
+            status = self.font.render(f'held: {held}', True, (120, 220, 140))
+        else:
+            status = self.font.render(
+                'NOT FOCUSED - click this window to type', True,
+                (255, 90, 90))
+        self.screen.blit(status, (10, y + 10))
+
+        text = self.last_key_text()
+        if text:
+            self.screen.blit(self.font.render(f'last key: {text}', True,
+                                              (230, 200, 120)),
+                             (10, y + 10 + LINE_HEIGHT))
 
         pygame.display.flip()
+
+    def last_key_text(self):
+        """Describe the most recent non-movement key, for a short while."""
+        if self.last_key and (time.monotonic() - self.last_key[1]
+                              < LAST_KEY_SHOW_S):
+            return self.last_key[0]
+        return None
 
     def _publish(self):
         axes = [0.0] * NUM_AXES
@@ -135,9 +222,11 @@ class KeyboardJoyNode(Node):
             axes[idx] = val  # opposing keys both held: last one wins, fine for now
 
         buttons = [0] * NUM_BUTTONS
-        for ch in self.button_edge:
+        for ch in list(self.button_hold):
             buttons[BUTTON_KEYS[ch]] = 1
-        self.button_edge.clear()
+            self.button_hold[ch] -= 1
+            if self.button_hold[ch] <= 0:
+                del self.button_hold[ch]
 
         msg = Joy()
         msg.header.stamp = self.get_clock().now().to_msg()

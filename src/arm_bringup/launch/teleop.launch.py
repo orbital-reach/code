@@ -2,8 +2,8 @@
 Keyboard -> EE Cartesian teleop bringup.
 
 Starts ros2_control + cartesian_teleop (per-tick IK streaming) +
-keyboard_teleop + RViz. No move_group in this stack - use
-arm_moveit_config's demo.launch.py for drag-to-plan-and-execute instead.
+keyboard_teleop + joint_edit_markers + RViz. No move_group in this stack -
+use arm_moveit_config's demo.launch.py for drag-to-plan-and-execute instead.
 
 Why position IK rather than MoveIt Servo: see the module docstring in
 arm_teleop/arm_teleop/cartesian_teleop.py. Short version - CLAUDE.md
@@ -12,6 +12,7 @@ prefers Python, and this node tracks a commanded straight line to within
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
 from launch.substitutions import (
     Command, FindExecutable, LaunchConfiguration, PathJoinSubstitution)
 from launch_ros.actions import Node
@@ -32,6 +33,11 @@ def generate_launch_description():
             'orientation_weight', default_value='0.01',
             description='IK weight on orientation error vs position error. '
                         'Lower trades wrist angle for position near singularities.'),
+        DeclareLaunchArgument(
+            'joint_markers', default_value='true',
+            description='Publish the clickable column of joint names and '
+                        'the drag ring for RViz. Pure overhead in scripted '
+                        'runs with no RViz attached.'),
     ]
 
     robot_description = {'robot_description': ParameterValue(
@@ -70,6 +76,14 @@ def generate_launch_description():
              output='screen'),
         Node(package='arm_teleop', executable='keyboard_teleop',
              name='keyboard_teleop', output='screen'),
+        # The RViz half of JOINT_EDIT: click a joint's name to select it,
+        # drag the ring that appears on the joint to move it. Just another input device publishing /joint_jog -
+        # cartesian_teleop owns the mode and the joint limits either way, so
+        # dropping this node only costs the mouse, not the mode.
+        Node(package='arm_teleop', executable='joint_edit_markers',
+             name='joint_edit_markers', parameters=[robot_description],
+             condition=IfCondition(LaunchConfiguration('joint_markers')),
+             output='screen'),
         Node(package='rviz2', executable='rviz2', name='rviz2',
              arguments=['-d', PathJoinSubstitution(
                  [FindPackageShare('arm_description'), 'rviz', 'view_arm.rviz'])],

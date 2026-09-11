@@ -36,13 +36,34 @@ def test_ee_bounds_match_interior_minus_margin():
             f'ee_margin is {want}')
 
 
+def test_body_bounds_match_interior_minus_body_margin():
+    """Same derivation as ee_bounds, for the box every link must stay in."""
+    cfg = yaml.safe_load(CONFIG.read_text())
+    enc = cfg['enclosure']['ros__parameters']
+    params = cfg['cartesian_teleop']['ros__parameters']
+
+    margin = enc['body_margin']
+    for axis in range(3):
+        want_lo = enc['interior_min'][axis] + margin
+        want_hi = enc['interior_max'][axis] - margin
+        assert abs(params['body_bounds_min'][axis] - want_lo) < 1e-9, (
+            f"body_bounds_min[{axis}] is {params['body_bounds_min'][axis]}, "
+            f'but interior_min[{axis}] + body_margin is {want_lo}')
+        assert abs(params['body_bounds_max'][axis] - want_hi) < 1e-9, (
+            f"body_bounds_max[{axis}] is {params['body_bounds_max'][axis]}, "
+            f'but interior_max[{axis}] - body_margin is {want_hi}')
+
+
 def test_margin_does_not_invert_the_box():
     """A margin wider than half the box would put min above max."""
     cfg = yaml.safe_load(CONFIG.read_text())
     params = cfg['cartesian_teleop']['ros__parameters']
-    for axis, (lo, hi) in enumerate(
-            zip(params['ee_bounds_min'], params['ee_bounds_max'])):
-        assert lo < hi, f'ee_margin has collapsed axis {axis}: {lo} !< {hi}'
+    for prefix in ('ee', 'body'):
+        for axis, (lo, hi) in enumerate(
+                zip(params[f'{prefix}_bounds_min'],
+                    params[f'{prefix}_bounds_max'])):
+            assert lo < hi, (f'{prefix}_margin has collapsed axis {axis}: '
+                             f'{lo} !< {hi}')
 
 
 def _load_wall_boxes():
@@ -110,5 +131,6 @@ def test_walls_enclose_the_teleop_bounds():
     enc = cfg['enclosure']['ros__parameters']
     params = cfg['cartesian_teleop']['ros__parameters']
     for axis in range(3):
-        assert params['ee_bounds_min'][axis] >= enc['interior_min'][axis]
-        assert params['ee_bounds_max'][axis] <= enc['interior_max'][axis]
+        for prefix in ('ee', 'body'):
+            assert params[f'{prefix}_bounds_min'][axis] >= enc['interior_min'][axis]
+            assert params[f'{prefix}_bounds_max'][axis] <= enc['interior_max'][axis]
