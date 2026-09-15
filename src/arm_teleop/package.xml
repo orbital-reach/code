@@ -26,6 +26,12 @@
   <exec_depend>control_msgs</exec_depend>
   <exec_depend>interactive_markers</exec_depend>
   <exec_depend>visualization_msgs</exec_depend>
+  <!-- HEAD mode broadcasts its control frame on TF so RViz can draw it as
+       an ordinary Axes display, and anchors the triad markers in it - one
+       moving frame instead of markers rebuilt every tick. geometry_msgs is
+       the TransformStamped that carries it. -->
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>python_orocos_kdl_vendor</exec_depend>
   <exec_depend>urdfdom_py</exec_depend>
   <exec_depend>python3-numpy</exec_depend>

@@ -8,6 +8,13 @@
        sim.launch.xml does this inline and hands the result to gz_server as a
        string, so there is no generated file to keep in sync. -->
   <xacro:arg name="enclosure_config" default=""/>
+  <!-- Whether to build the enclosure at all. These walls are real collision
+       geometry, so the teleop guard being switched off at runtime does NOT
+       let the arm through them - it only stops the SOFT limit binding first,
+       and the arm then drives into a solid wall instead. An operator who
+       wants the arm's full reach needs the walls gone from the world, which
+       is what this is for. See sim.launch.xml's `enclosure` argument. -->
+  <xacro:arg name="walls" default="true"/>
   <xacro:property name="enc"
     value="${xacro.load_yaml('$(arg enclosure_config)')['enclosure']['ros__parameters']}"/>
   <xacro:property name="lo" value="${enc['interior_min']}"/>
@@ -100,6 +107,7 @@
          SEPARATE MODEL from the arm, the arm's <self_collide>false</self_collide>
          does not suppress arm-versus-wall contacts - those still happen, which
          is the entire point. -->
+    <xacro:if value="$(arg walls)">
     <model name="enclosure">
       <static>true</static>
       <xacro:property name="w"  value="${hi[0]-lo[0]}"/>
@@ -126,6 +134,7 @@
            would sit exactly where base_link's cylinder is. They are different
            models, so nothing would suppress that overlap. -->
     </model>
+    </xacro:if>
 
   </world>
 </sdf>

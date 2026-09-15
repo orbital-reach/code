@@ -18,6 +18,17 @@
                     against an enclosure wall the target keeps advancing,
                     which is exactly the wind-up cartesian_teleop's
                     clamp-the-target design exists to prevent."/>
+  <arg name="enclosure" default="true"
+       description="Build the enclosure walls in the world, and enforce the
+                    matching soft limits. false gives the arm its full reach:
+                    the walls are real collision geometry, so pressing b at
+                    runtime alone cannot get the arm past them."/>
+  <arg name="default_mode" default="CARTESIAN"
+       description="Mode cartesian_teleop starts in: CARTESIAN (translation
+                    along fixed base axes) or HEAD (translation along the
+                    axes of the control frame the tool is looking down, plus
+                    the aim controls). Either way m toggles between them at
+                    runtime; this only picks which one you land in."/>
   <arg name="joint_markers" default="true"
        description="Start joint_edit_markers, the clickable column of joint
                     names and the drag ring RViz shows for JOINT_EDIT mode. Needs an
@@ -46,6 +57,7 @@
        default="$(find-pkg-share arm_moveit_config)/config/ros2_controllers.yaml"/>
 
   <include file="$(find-pkg-share arm_gazebo)/launch/sim.launch.xml">
+    <arg name="enclosure" value="$(var enclosure)"/>
     <arg name="rviz" value="$(var rviz)"/>
     <arg name="enclosure_config" value="$(var enclosure_config)"/>
     <arg name="position_proportional_gain" value="$(var position_proportional_gain)"/>
@@ -67,6 +79,8 @@
     <param from="$(var enclosure_config)"/>
     <param name="robot_description" type="str" value="$(var robot_description)"/>
     <param name="closed_loop" value="$(var closed_loop)"/>
+    <param name="default_mode" value="$(var default_mode)"/>
+    <param name="enforce_enclosure" value="$(var enclosure)"/>
     <!-- MUST be true. cartesian_teleop's 50 Hz control loop is a ROS-time
          timer (rclpy's create_timer uses the node's own ROSClock), so under
          sim time it simply never fires until /clock publishes - the node

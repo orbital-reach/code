@@ -36,8 +36,22 @@ add_custom_command(
   DEPENDS ${WORLD_XACRO} ${ENCLOSURE_YAML}
   COMMENT "Expanding arm_world.sdf.xacro -> arm_world.sdf"
   VERBATIM)
-add_custom_target(arm_world ALL DEPENDS ${WORLD_SDF})
-install(FILES ${WORLD_SDF} DESTINATION share/${PROJECT_NAME}/worlds)
+# The same world with no enclosure. The walls are real collision geometry, so
+# switching the teleop guard off at runtime cannot get the arm past them -
+# reaching further needs a world that does not contain them. Built here rather
+# than expanded at launch for the same reason the walled one is: XML launch
+# cannot pass an SDF document as a parameter value.
+set(WORLD_OPEN_SDF ${CMAKE_CURRENT_BINARY_DIR}/arm_world_open.sdf)
+add_custom_command(
+  OUTPUT ${WORLD_OPEN_SDF}
+  COMMAND xacro ${WORLD_XACRO} enclosure_config:=${ENCLOSURE_YAML} walls:=false
+          -o ${WORLD_OPEN_SDF}
+  DEPENDS ${WORLD_XACRO} ${ENCLOSURE_YAML}
+  COMMENT "Expanding arm_world.sdf.xacro -> arm_world_open.sdf (no walls)"
+  VERBATIM)
+add_custom_target(arm_world ALL DEPENDS ${WORLD_SDF} ${WORLD_OPEN_SDF})
+install(FILES ${WORLD_SDF} ${WORLD_OPEN_SDF}
+        DESTINATION share/${PROJECT_NAME}/worlds)
 
 install(DIRECTORY worlds launch config DESTINATION share/${PROJECT_NAME})
 

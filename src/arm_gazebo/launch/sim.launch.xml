@@ -42,6 +42,14 @@
        point this at another .sdf to use a different world entirely. -->
   <arg name="world"
        default="$(find-pkg-share arm_gazebo)/worlds/arm_world.sdf"/>
+  <!-- Whether the enclosure exists AT ALL, walls and markers together.
+       Distinct from cartesian_teleop's runtime `b` toggle, which only stops
+       the SOFT limit binding: these walls are real collision geometry, so
+       with them present the arm still runs into them however the guard is
+       set. Use enclosure:=false for the arm's full reach. -->
+  <arg name="enclosure" default="true"/>
+  <arg name="world_open"
+       default="$(find-pkg-share arm_gazebo)/worlds/arm_world_open.sdf"/>
   <arg name="controllers_file"
        default="$(find-pkg-share arm_moveit_config)/config/ros2_controllers.yaml"/>
 
@@ -51,7 +59,12 @@
        value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) controllers_file:=$(var controllers_file) hold_joints:=$(var hold_joints) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale)')"/>
 
   <!-- 1. Gazebo server. Starts unpaused, so /clock advances immediately. -->
-  <gz_server world_sdf_file="$(var world)" verbosity_level="3"/>
+  <group if="$(var enclosure)">
+    <gz_server world_sdf_file="$(var world)" verbosity_level="3"/>
+  </group>
+  <group unless="$(var enclosure)">
+    <gz_server world_sdf_file="$(var world_open)" verbosity_level="3"/>
+  </group>
 
   <!-- 2. /clock bridge. Everything below with use_sim_time:=true has a timer
           that will NEVER FIRE until this publishes - rclpy's create_timer
@@ -124,7 +137,11 @@
          second. Measured at 74% of a core for a node that publishes once at
          construction and then only spin()s. -->
     <node pkg="arm_gazebo" exec="enclosure_markers.py"
-          name="enclosure_markers" output="screen">
+          name="enclosure" output="screen" if="$(var enclosure)">
+      <!-- MUST match the node's rclpy name ('enclosure') and the top-level
+           key in enclosure.yaml, or the params file silently fails to match
+           and the node falls back to its declare_parameter defaults - the
+           stale test_arm-sized box - with no error. -->
       <param from="$(var enclosure_config)"/>
       <param name="use_sim_time" value="false"/>
     </node>

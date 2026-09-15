@@ -134,3 +134,27 @@ def test_walls_enclose_the_teleop_bounds():
         for prefix in ('ee', 'body'):
             assert params[f'{prefix}_bounds_min'][axis] >= enc['interior_min'][axis]
             assert params[f'{prefix}_bounds_max'][axis] <= enc['interior_max'][axis]
+
+
+def test_the_shipped_rviz_config_actually_shows_the_enclosure():
+    """
+    The walls exist, the limits bite - and the operator must be able to see it.
+
+    The teleop bounds above are enforced invisibly: the arm simply stops,
+    5 cm short of a wall nobody drew. That was reported as "strange limits
+    to the arm's motion", and the reason was that view_arm.rviz had no
+    display for /enclosure_markers at all. Adding one by hand in RViz does
+    not survive, either - RViz saves to the config it LOADED, which is the
+    copy under install/, and the next colcon build regenerates that from
+    source. So the display has to live in the source config, and this is
+    what stops it quietly going missing again.
+    """
+    rviz = pathlib.Path(__file__).resolve().parents[2] / 'arm_description' \
+        / 'rviz' / 'view_arm.rviz'
+    assert rviz.is_file(), rviz
+    displays = yaml.safe_load(rviz.read_text())['Visualization Manager']['Displays']
+    topics = {d.get('Name'): (d.get('Topic') or {}).get('Value')
+              for d in displays if isinstance(d.get('Topic'), dict)}
+    assert '/enclosure_markers' in topics.values(), (
+        'view_arm.rviz has no display subscribed to /enclosure_markers, so '
+        f'the enclosure is invisible. Displays with topics: {topics}')

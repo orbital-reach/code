@@ -20,6 +20,7 @@ parses the generated SDF and asserts the two agree.
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
+from std_msgs.msg import Bool
 from visualization_msgs.msg import Marker, MarkerArray
 
 
@@ -82,11 +83,39 @@ class EnclosureMarkers(Node):
         self.pub = self.create_publisher(MarkerArray, '/enclosure_markers', qos)
 
         self.msg = self._build(boxes, rgba)
+        # The same walls, greyed out and barely there, for when the teleop
+        # guard is switched off. Drawing nothing at all was the other
+        # option and is worse: the operator then cannot tell "bounds off"
+        # from "the marker node died".
+        faded = list(rgba[:3]) + [min(rgba[3], 1.0) * 0.15]
+        self.msg_off = self._build(boxes, faded)
+
+        self.enforced = True
         self.pub.publish(self.msg)
+
+        # cartesian_teleop owns whether the bounds are enforced; this node
+        # only draws what it is told, the same way joint_edit_markers reads
+        # the live mode rather than tracking it. Latched, so the current
+        # state arrives even if that node started first.
+        self.create_subscription(
+            Bool, '/arm_teleop/enclosure', self._on_enclosure,
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.get_logger().info(
             f'published {len(self.msg.markers)} enclosure markers in '
             f"'{self.frame}' on /enclosure_markers. Interior "
             f'{p("interior_min").value} to {p("interior_max").value}.')
+
+    def _on_enclosure(self, msg):
+        """Draw the walls solid when they are enforced, ghosted when not."""
+        if msg.data == self.enforced:
+            return
+        self.enforced = msg.data
+        self.pub.publish(self.msg if self.enforced else self.msg_off)
+        self.get_logger().info(
+            'enclosure bounds are enforced - walls drawn solid'
+            if self.enforced else
+            'enclosure bounds are OFF - walls ghosted. They are still solid '
+            'in Gazebo; only the teleop guard is off.')
 
     def _build(self, boxes, rgba):
         arr = MarkerArray()

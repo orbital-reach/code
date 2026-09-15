@@ -76,3 +76,4 @@ Likely ROS 2 components/packages will be separated by responsibility; exact pack
 
   ## Other
   - Let me know if there way you need me interact with gui test stuff...
+  - Sometimes comments lie. Beware.

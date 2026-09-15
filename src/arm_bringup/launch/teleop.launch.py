@@ -38,6 +38,11 @@ def generate_launch_description():
             description='Publish the clickable column of joint names and '
                         'the drag ring for RViz. Pure overhead in scripted '
                         'runs with no RViz attached.'),
+        DeclareLaunchArgument(
+            'default_mode', default_value='CARTESIAN',
+            description='Mode to start in: CARTESIAN (translate along fixed '
+                        'base axes) or HEAD (translate along the control '
+                        'frame the tool looks down). m toggles either way.'),
     ]
 
     robot_description = {'robot_description': ParameterValue(
@@ -72,14 +77,16 @@ def generate_launch_description():
              parameters=[robot_description, {
                  'closed_loop': LaunchConfiguration('closed_loop'),
                  'orientation_weight': LaunchConfiguration('orientation_weight'),
+                 'default_mode': LaunchConfiguration('default_mode'),
              }],
              output='screen'),
         Node(package='arm_teleop', executable='keyboard_teleop',
              name='keyboard_teleop', output='screen'),
         # The RViz half of JOINT_EDIT: click a joint's name to select it,
-        # drag the ring that appears on the joint to move it. Just another input device publishing /joint_jog -
-        # cartesian_teleop owns the mode and the joint limits either way, so
-        # dropping this node only costs the mouse, not the mode.
+        # drag the ring that appears on the joint to move it. Just another
+        # input device publishing /joint_jog - cartesian_teleop owns the mode
+        # and the joint limits either way, so dropping this node only costs
+        # the mouse, not the mode.
         Node(package='arm_teleop', executable='joint_edit_markers',
              name='joint_edit_markers', parameters=[robot_description],
              condition=IfCondition(LaunchConfiguration('joint_markers')),

@@ -51,13 +51,23 @@ to re-seed the IK from measured joint state every tick instead; that is
 what you want once real servos lag behind their commands, and it avoids
 the failure mode of treating your own last command as ground truth.
 
-THREE MODES, ONE NODE
----------------------
+FOUR MODES, ONE NODE
+--------------------
 
     CARTESIAN    EE jogging through the IK ladder above. The default.
     JOINT_EDIT   one joint at a time, no IK. The way out of a tangle.
     HOME         take the arm back to the pose it started in, planning a
                  way round the enclosure when the straight line hits it.
+    HEAD         the same EE jogging, but along the axes of a frame carried
+                 by where the tool is LOOKING rather than the fixed base
+                 axes, plus direct controls for aiming that look. See
+                 control_frame.py, and _tick_head below.
+
+CARTESIAN and HEAD differ only in which basis a key means. CARTESIAN's is
+base_link and never moves; HEAD's swivels with the tool, so "forward" means
+forward from where the gripper is pointing. Both run the identical IK
+ladder underneath, because the wall the ladder exists for is a property of
+the arm, not of the basis anyone commands it in.
 
 Every mode keeps every link inside the enclosure (body_bounds, LinkHull),
 not just the end effector - see _body_ok.
@@ -89,7 +99,9 @@ from collections import deque
 import random
 import time
 
+from arm_teleop import control_frame as cf
 from control_msgs.msg import JointJog
+from geometry_msgs.msg import TransformStamped
 import numpy as np
 import PyKDL as kdl
 import rclpy
@@ -97,25 +109,79 @@ from rclpy.exceptions import ParameterUninitializedException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from sensor_msgs.msg import JointState, Joy
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
+from tf2_ros import TransformBroadcaster
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from urdf_parser_py.urdf import URDF
+from visualization_msgs.msg import MarkerArray
 
 # /joy axis indices - see the contract table in arm_teleop_README.md.
 # Every input device in this package agrees on this layout.
 AXIS_LINEAR = (0, 1, 2)   # x, y, z
 AXIS_ANGULAR = (3, 4, 5)  # roll, pitch, yaw
-NUM_AXES = 6
 
 # In JOINT_EDIT the same stick that means "forward" in Cartesian mode drives
-# the selected joint instead. Reusing axis 0 rather than claiming a seventh
-# keeps the /joy contract at six axes, which is what a real two-stick pad
-# has: a mode changes what the sticks MEAN, not how many there are.
+# the selected joint instead. Reusing axis 0 rather than claiming another
+# one is the rule wherever a mode can manage it: a mode changes what the
+# sticks MEAN, not how many there are.
 AXIS_JOINT_JOG = 0
+
+# HEAD mode is where that rule runs out, and it is worth being honest about
+# why rather than quietly overloading something. HEAD needs three
+# translations, three orientation controls AND three aim controls live at
+# the same time - nine, because aiming the head is a separate act from
+# moving it, and an operator lining a grasp up wants both hands on the
+# controls at once. Nothing legitimate is left to overload, so these three
+# are APPENDED, exactly as buttons 7-10 were: every read is bounds-checked
+# (see _on_joy's padding and _pressed), so a six-axis device keeps working
+# untouched and simply never asks the head to turn.
+#
+# A real two-stick pad has eight (two sticks, two triggers, a hat), so one
+# of these pairs will land on a shift layer when a physical controller
+# arrives. Better to record that now than to discover it at integration.
+AXIS_HEAD_TURN = 6    # the base swivel - a pure azimuth turn of the heading
+AXIS_HEAD_NOD = 7     # the wrist pitch - the only reliably horizontal axis
+AXIS_HEAD_SWING = 8   # the wrist yaw - turns the head 1:1, plane varies
+NUM_AXES = 9
+
+# What axes 3-5 mean in HEAD mode. Translation keeps axes 0-2 (reinterpreted
+# into the control frame), but the orientation trio is re-cut: the request
+# is explicit that the end effector should not ROLL, it should ROTATE, and
+# on this arm those are different things. Rolling about the control frame's
+# forward axis is what the last joint already does mechanically - it spins
+# about the heading, moving the EE 0.0 mm - so axis 3 drives that joint
+# directly instead of asking IK for a roll it would have to solve for.
+AXIS_HEAD_SPIN = 3    # gripper spin, straight onto the last joint
+AXIS_HEAD_TILT = 4    # about the control frame's LEFT axis
+AXIS_HEAD_YAW = 5     # about the control frame's UP axis
 
 MODE_CARTESIAN = 'CARTESIAN'
 MODE_JOINT_EDIT = 'JOINT_EDIT'
 MODE_HOME = 'HOME'
+MODE_HEAD = 'HEAD'
+
+# Heading-lock states, and the target heading ELEVATION each asks for. These
+# are CLAUDE.md's GROUND_PARALLEL and GROUND_PERP presets, finally wired up.
+#
+# Not to be confused with the gravity lock, which is a different thing
+# wearing a similar word: the gravity lock changes only how the translation
+# keys are INTERPRETED (see control_frame.control_basis), while a heading
+# lock constrains the arm's actual commanded orientation. One is a lens, the
+# other is a constraint, and conflating them in the UI would be cruel.
+HEADING_LOCK_NONE = 'none'
+HEADING_LOCK_HORIZONTAL = 'ground-parallel'
+HEADING_LOCK_DOWN = 'ground-facing'
+HEADING_LOCK_ELEVATION = {
+    HEADING_LOCK_HORIZONTAL: cf.LOCK_HORIZONTAL,
+    HEADING_LOCK_DOWN: cf.LOCK_DOWN,
+}
+
+# rad - how close the heading must be to its lock before the lock counts as
+# reached and stops commanding. Without it the slew would publish a
+# vanishingly small "move" every tick forever, which is exactly the
+# duplicate stream _tick_cartesian refuses to send.
+LOCK_SETTLED = 1e-6
+
 
 # rad - a ring-drag goal or HOME waypoint closer than this is treated as
 # reached. Without it, q_cmd + (goal - q_cmd) lands within an ulp of the
@@ -131,6 +197,28 @@ GOAL_REACHED = 1e-9
 # `<`, and an operator whose EE had reached the boundary found every such
 # move refused: 26 s of "0 mm outside the workspace box" in one test run.
 BODY_TOLERANCE = 1e-6
+
+# m - how far outside body_bounds a link may simply BE without the guard
+# minding. The "not further out" rule above is not enough on its own, and
+# this is the second half of the same lesson.
+#
+# That rule compares to within BODY_TOLERANCE, a micron. A pure ROTATION
+# with a link resting on a bound - turning the base, nodding the head -
+# sweeps that link's worst corner along an arc, and an arc leaves a flat
+# wall by microns immediately. So the move is refused, in roughly half of
+# all directions, on a violation far too small to see or to matter.
+#
+# Measured on the myCobot after driving the EE out to its y bound: the turn
+# control published on 20 ticks out of 300 and the nod on 3 out of 300, each
+# rejected with "link5 would go 0 mm through the +y wall". Nothing was
+# visibly blocking anything, which is exactly how it was reported.
+#
+# 1 mm is safe because body_bounds is already inset from the real wall by
+# body_margin, 20 mm in the shipped enclosure - so this spends 5% of a
+# margin that exists for exactly this kind of slack. It cannot be used to
+# creep out, either: past this skin the "never further out" rule applies
+# again, so the total excursion stays bounded by the skin plus one tick.
+BODY_SKIN = 1e-3
 
 # HOME path planning - see plan_joint_path().
 #
@@ -191,20 +279,28 @@ STALL_MOTION = 0.01
 # jog, and an operator who tapes that key down is worse than no deadman.
 BUTTON_HALT = 6
 
-# The rest of the /joy button contract this node consumes. Indices 0-5 stay
-# reserved for the orientation-lock and assisted-mode work described in
-# CLAUDE.md - button 3 in particular is mode_toggle for the eventual
-# manual/assisted split, which is a different axis of "mode" from these
-# three and must not be conflated with them. New buttons therefore append
-# past halt rather than reusing anything.
+# The rest of the /joy button contract this node consumes. Indices 0-2 were
+# reserved for the orientation-lock work described in CLAUDE.md and are now
+# claimed by it - they are the heading locks, and they kept their original
+# indices and keys exactly as reserved. Indices 3-5 stay reserved for the
+# assisted-mode work; button 3 in particular is mode_toggle for the eventual
+# manual/assisted split, which is a different axis of "mode" from these and
+# must not be conflated with them. New buttons therefore append past halt
+# rather than reusing anything.
 #
 # Appending is safe for older devices because every read goes through
 # _pressed(), which treats a short buttons array as all-zero. A joystick
 # driver that only ever sends 7 buttons keeps working untouched.
+BUTTON_LOCK_HORIZONTAL = 0   # 1 - heading lock, parallel to the ground
+BUTTON_LOCK_DOWN = 1         # 2 - heading lock, facing the ground
+BUTTON_LOCK_FREE = 2         # 0 - release the heading lock
 BUTTON_JOINT_EDIT = 7   # TAB - toggle CARTESIAN <-> JOINT_EDIT
 BUTTON_JOINT_PREV = 8   # [   - select the previous joint
 BUTTON_JOINT_NEXT = 9   # ]   - select the next joint
 BUTTON_GO_HOME = 10     # h   - ramp back to the startup pose
+BUTTON_HEAD_MODE = 11   # m   - toggle CARTESIAN <-> HEAD
+BUTTON_GRAVITY_LOCK = 12  # g - level the control frame against gravity
+BUTTON_ENCLOSURE = 13     # b - enforce the enclosure bounds, or don't
 
 # Per-tick joint step ceiling, rad. DERIVED per joint from the URDF's own
 # <limit velocity=...> (step = velocity / TICK_RATE_HZ), not hardcoded.
@@ -679,8 +775,12 @@ def build_chain(robot, base_link, tip_link):
 
 
 class CartesianTeleop(Node):
-    def __init__(self):
-        super().__init__('cartesian_teleop')
+    def __init__(self, **kwargs):
+        # kwargs go straight to rclpy's Node, which is what lets a test
+        # hand in parameter_overrides (a robot_description above all) and
+        # drive THIS class rather than a reimplementation of its tick loop.
+        # test_head_mode.py does exactly that.
+        super().__init__('cartesian_teleop', **kwargs)
 
         self.declare_parameter('robot_description', '')
         self.declare_parameter('base_link', 'base_link')
@@ -741,6 +841,30 @@ class CartesianTeleop(Node):
         # itself is wrong (a collision shape that does not match the robot).
         # CARTESIAN always enforces it.
         self.declare_parameter('enforce_body_bounds_in_joint_edit', True)
+        # rad/s at full deflection for HEAD mode's aim controls. Same
+        # reasoning as joint_jog_scale, and capped by max_step the same way:
+        # aiming is a deliberate act, not a way to cover ground.
+        self.declare_parameter('head_jog_scale', 0.5)
+        # Which joints HEAD mode's aim axes drive, in the order
+        # [turn, nod, swing, spin]. A PARAMETER rather than four constants
+        # because the role a joint plays is a property of the robot, not of
+        # the index. On the myCobot 280 the defaults below are measured:
+        # joint1 is a pure azimuth turn, joint4's axis is horizontal at every
+        # pose (the nod), joint5 is always perpendicular to the heading (the
+        # swing), joint6 is a pure spin about the heading. The test arm's
+        # parallel triple is joint2/3/5 instead, so its nod is NOT joint4 -
+        # hardcoding these would aim the wrong joints there, silently, and
+        # the arm would still move, just not the way the label says.
+        self.declare_parameter('head_aim_joints',
+                               ['joint1', 'joint4', 'joint5', 'joint6'])
+        # Mode to start in. CARTESIAN unless a launch says otherwise, so
+        # nothing about the existing stack changes by adding HEAD.
+        self.declare_parameter('default_mode', MODE_CARTESIAN)
+        # Whether the workspace bounds bind at startup. Set false alongside a
+        # world that has no enclosure in it - leaving the soft limit on there
+        # would stop the arm at walls that do not exist. Toggled at runtime
+        # with the enclosure button either way.
+        self.declare_parameter('enforce_enclosure', True)
 
         urdf_xml = self.get_parameter('robot_description').value
         if not urdf_xml:
@@ -748,7 +872,7 @@ class CartesianTeleop(Node):
                 "the 'robot_description' parameter is empty - launch this node "
                 'with the URDF, as arm_bringup/launch/teleop.launch.py does')
 
-        base = self.get_parameter('base_link').value
+        base = self.base_link = self.get_parameter('base_link').value
         tip = self.get_parameter('tip_link').value
         self.linear_scale = self.get_parameter('linear_scale').value
         self.angular_scale = self.get_parameter('angular_scale').value
@@ -761,6 +885,7 @@ class CartesianTeleop(Node):
         self.body_max = np.array(self.get_parameter('body_bounds_max').value,
                                  dtype=float)
         self.joint_jog_scale = float(self.get_parameter('joint_jog_scale').value)
+        self.head_jog_scale = float(self.get_parameter('head_jog_scale').value)
         self.enforce_body_in_joint_edit = bool(
             self.get_parameter('enforce_body_bounds_in_joint_edit').value)
         try:
@@ -787,6 +912,46 @@ class CartesianTeleop(Node):
                 f'home_positions has {len(self.home_q)} entries but this '
                 f'chain has {self.n} joints {self.joint_names} - it is '
                 'indexed in chain order, base to tip')
+
+        # HEAD mode's aim axes, resolved from joint NAMES to chain indices
+        # now rather than at every tick. Raising here is the point: an aim
+        # control pointed at a joint this chain does not have would
+        # otherwise be a key that silently does nothing.
+        aim_names = list(self.get_parameter('head_aim_joints').value)
+        aim_axes = (AXIS_HEAD_TURN, AXIS_HEAD_NOD,
+                    AXIS_HEAD_SWING, AXIS_HEAD_SPIN)
+        if len(aim_names) != len(aim_axes):
+            raise RuntimeError(
+                f'head_aim_joints needs {len(aim_axes)} names in the order '
+                f'[turn, nod, swing, spin], got {aim_names}')
+        missing = [n for n in aim_names if n not in self.joint_names]
+        if missing:
+            raise RuntimeError(
+                f'head_aim_joints names {missing}, which this chain does '
+                f'not have - it has {self.joint_names}')
+        self.head_aim = {axis: self.joint_names.index(name)
+                         for axis, name in zip(aim_axes, aim_names)}
+
+        # Joint groups a heading lock may use to aim, tried narrowest first.
+        # The wrist pair on its own is enough from 389 of 400 sampled poses,
+        # so the arm almost never swings its shoulder to take a lock; the
+        # wider rungs are there for the handful where the wrist cannot reach.
+        # Built from chain indices rather than names so it follows whatever
+        # head_aim_joints says, and widened toward the BASE because that is
+        # the direction more elevation authority lies in.
+        nod_i = self.head_aim[AXIS_HEAD_NOD]
+        swing_i = self.head_aim[AXIS_HEAD_SWING]
+        wrist = [nod_i, swing_i]
+        self.lock_aim_ladder = [tuple(wrist)]
+        for extra in range(nod_i - 1, 0, -1):
+            wrist = wrist + [extra]
+            self.lock_aim_ladder.append(tuple(wrist))
+        # The two aim axes a heading lock has to switch off: both change the
+        # heading's ELEVATION, which is the one thing a lock is holding, and
+        # they do it with no IK in the loop to put it back. Turn and spin
+        # stay live under a lock because neither touches elevation - that is
+        # measured on the myCobot, not assumed.
+        self.head_aim_tilts = (AXIS_HEAD_NOD, AXIS_HEAD_SWING)
 
         # PyKDL holds these by reference without owning them: a solver passed
         # as a temporary into another solver's constructor gets garbage
@@ -816,7 +981,28 @@ class CartesianTeleop(Node):
         self.halted = False
         self.prev_buttons = []
 
+        # HEAD mode state. frame_yaw is the azimuth the control frame falls
+        # back on when the heading is too close to vertical to have one of
+        # its own - see control_frame.sync_yaw, which advances it every tick.
+        self.frame_yaw = 0.0
+        self.levelled = False                  # gravity lock, off by default
+        self.heading_lock = HEADING_LOCK_NONE
+        self.basis = kdl.Rotation()            # this tick's control frame
+        self.frame_origin = kdl.Vector()
+        self.frame_label = None                # last label put on the wire
+        # Joint vector a freshly taken heading lock is walking to, or None.
+        # See _set_heading_lock and _tick_lock_acquire.
+        self.lock_goal = None
+        # Whether the enclosure is enforced at all. See _set_enclosure.
+        self.enclosure_on = bool(
+            self.get_parameter('enforce_enclosure').value)
+
         self.mode = MODE_CARTESIAN
+        # Which of the two DRIVING modes to come back to. JOINT_EDIT and HOME
+        # are somewhere you go and return from - an untangle, a trip home -
+        # and they used to dump you in CARTESIAN however you got there, so
+        # pressing h in HEAD mode silently changed which axes your keys meant.
+        self.base_mode = MODE_CARTESIAN
         self.selected = 0            # index into joint_names, for AXIS_JOINT_JOG
         self.jog_goal = {}           # joint index -> absolute target, rad
         self.home_planner = None     # plan_joint_path generator, while planning
@@ -855,6 +1041,18 @@ class CartesianTeleop(Node):
                                               latched)
         self.selected_pub = self.create_publisher(
             String, '/arm_teleop/selected_joint', latched)
+        # The control-frame triad. Latched for the same reason: it is state,
+        # and RViz is routinely started after this node. Only republished
+        # when the LABEL changes - the arrows are constant geometry anchored
+        # in a TF frame, so the broadcast below is what makes them move.
+        self.frame_marker_pub = self.create_publisher(
+            MarkerArray, '/arm_teleop/control_frame', latched)
+        # Whether the workspace bounds are being enforced. Latched state,
+        # like mode and selection, so the wall display picks it up whenever
+        # it connects rather than only if it was listening at the toggle.
+        self.enclosure_pub = self.create_publisher(
+            Bool, '/arm_teleop/enclosure', latched)
+        self.tf_broadcaster = TransformBroadcaster(self)
 
         self.dt = 1.0 / TICK_RATE_HZ
         self.create_timer(self.dt, self._tick)
@@ -867,6 +1065,23 @@ class CartesianTeleop(Node):
             f'(+{len(ORIENTATION_RELAXATION)} relaxation rungs), '
             f'seeding={"closed-loop" if self.closed_loop else "open-loop"}. '
             'Waiting for /joint_states to seed the target pose.')
+
+        # Set directly rather than through _set_mode: there is no q_cmd to
+        # re-seed a target from yet, and the first /joint_states does that
+        # for whichever mode we are in.
+        wanted = self.get_parameter('default_mode').value
+        if wanted not in (MODE_CARTESIAN, MODE_HEAD):
+            raise RuntimeError(
+                f"default_mode must be '{MODE_CARTESIAN}' or '{MODE_HEAD}', "
+                f"not '{wanted}' - JOINT_EDIT and HOME are transient modes "
+                'reached by a button, not places to start')
+        self.enclosure_pub.publish(Bool(data=self.enclosure_on))
+        self.mode = self.base_mode = wanted
+        if self.mode == MODE_HEAD:
+            self.get_logger().info(
+                'starting in HEAD mode: the translation keys move the end '
+                'effector along the axes of the control frame drawn in RViz, '
+                'not along the base axes.')
         self._publish_state()
 
     # ---- helpers ----------------------------------------------------------
@@ -898,17 +1113,30 @@ class CartesianTeleop(Node):
                 'HALTED - press again to resume' if self.halted
                 else 'resuming')
         if self._pressed(msg, BUTTON_JOINT_EDIT):
-            self._set_mode(MODE_CARTESIAN if self.mode == MODE_JOINT_EDIT
+            self._set_mode(self.base_mode if self.mode == MODE_JOINT_EDIT
                            else MODE_JOINT_EDIT)
         if self._pressed(msg, BUTTON_GO_HOME):
             # A second press cancels rather than restarting, so the same key
             # that sends the arm home also stops it going there.
-            self._set_mode(MODE_CARTESIAN if self.mode == MODE_HOME
+            self._set_mode(self.base_mode if self.mode == MODE_HOME
                            else MODE_HOME)
         if self._pressed(msg, BUTTON_JOINT_PREV):
             self._select((self.selected - 1) % self.n)
         if self._pressed(msg, BUTTON_JOINT_NEXT):
             self._select((self.selected + 1) % self.n)
+        if self._pressed(msg, BUTTON_HEAD_MODE):
+            self._set_mode(MODE_CARTESIAN if self.mode == MODE_HEAD
+                           else MODE_HEAD)
+        if self._pressed(msg, BUTTON_GRAVITY_LOCK):
+            self._set_gravity_lock(not self.levelled)
+        if self._pressed(msg, BUTTON_ENCLOSURE):
+            self._set_enclosure(not self.enclosure_on)
+        if self._pressed(msg, BUTTON_LOCK_HORIZONTAL):
+            self._set_heading_lock(HEADING_LOCK_HORIZONTAL)
+        if self._pressed(msg, BUTTON_LOCK_DOWN):
+            self._set_heading_lock(HEADING_LOCK_DOWN)
+        if self._pressed(msg, BUTTON_LOCK_FREE):
+            self._set_heading_lock(HEADING_LOCK_NONE)
 
         self.prev_buttons = list(msg.buttons)
 
@@ -1008,15 +1236,23 @@ class CartesianTeleop(Node):
         if mode == self.mode:
             return
         previous, self.mode = self.mode, mode
+        if mode in (MODE_CARTESIAN, MODE_HEAD):
+            self.base_mode = mode
 
-        if mode == MODE_CARTESIAN:
+        if mode in (MODE_CARTESIAN, MODE_HEAD):
             # THE load-bearing line of this feature. self.target is a POSE,
             # and it went stale the moment a joint moved underneath it.
             # Resume without re-seeding and the first jog key snaps the arm
             # back to whatever it was aiming at before the edit - undoing
             # precisely the untangle the edit existed to perform.
+            #
+            # HEAD needs it for a second reason on top of that one: its whole
+            # basis is derived from where the tool points, so arriving with a
+            # stale target would aim the translation keys somewhere the head
+            # is not looking.
             self._reseed_target()
-        elif previous == MODE_CARTESIAN and self.closed_loop and self.q_meas:
+        elif previous in (MODE_CARTESIAN, MODE_HEAD) and self.closed_loop \
+                and self.q_meas:
             # Start editing from where the arm actually IS rather than where
             # it was last told to be. Under closed_loop those differ by real
             # tracking lag, and an untangle wants the real pose - the
@@ -1027,8 +1263,173 @@ class CartesianTeleop(Node):
         self.jog_goal.clear()
         # Likewise a HOME plan: it was made from the pose HOME started in.
         self.home_planner = self.home_path = self.home_valid = None
+        # And a half-finished lock acquisition, which was solved from the
+        # pose it was requested in.
+        self.lock_goal = None
         self._publish_state()
         self.get_logger().info(f'mode: {previous} -> {mode}')
+
+    # ---- HEAD mode state --------------------------------------------------
+
+    def _set_gravity_lock(self, levelled):
+        """Level the control frame against gravity, or let it tilt again."""
+        self.levelled = bool(levelled)
+        self.get_logger().info(
+            'gravity lock ON: forward is the heading flattened to horizontal, '
+            'and up and down are true world up and down.' if self.levelled
+            else 'gravity lock OFF: forward is exactly where the head is '
+                 'looking, tilt included.')
+
+    def _set_enclosure(self, enforced):
+        """
+        Turn the enclosure bounds on or off for every mode at once.
+
+        Both boxes go together, which is what the operator asked for: the
+        EE box is what actually caps reach, but leaving the body box on
+        would still hold every link 20 mm off the floor and inside the wall
+        planes, so half a release is not the "extend the arm fully" this
+        exists for.
+
+        Loud on the way off and quiet on the way back, because the dangerous
+        direction is only one of them. Note what this does NOT do: in Gazebo
+        the walls are real geometry, so turning the soft limit off lets the
+        arm drive into them and be shoved around by the contact - which is
+        the failure this guard was added for in the first place.
+        """
+        self.enclosure_on = bool(enforced)
+        # Tell the display. Walls that stay drawn after the guard is off are
+        # worse than no walls: the arm then stops somewhere near them for an
+        # unrelated reason - running out of reach, usually - and it reads as
+        # the toggle simply not working, which is exactly how it was
+        # reported.
+        self.enclosure_pub.publish(Bool(data=self.enclosure_on))
+        if self.enclosure_on:
+            self.get_logger().info(
+                'enclosure ON - the arm is held inside the workspace box '
+                'again. It may already be outside it, in which case every '
+                'move that does not make things worse is still allowed.')
+        else:
+            self.get_logger().warn(
+                'enclosure OFF - nothing is stopping the arm leaving the '
+                'workspace box or putting a link in the floor. In the sim '
+                'the walls are still solid and will shove it. Press b again '
+                'to put the guard back.')
+
+    def _set_heading_lock(self, lock):
+        """
+        Hold the heading at a fixed elevation, or release it.
+
+        Worth being plain about the price, which is measured and on file in
+        arm_teleop_README.md: a heading lock is for a PREDICTABLE gripper
+        attitude, not for reach. Pinning the heading costs roughly a quarter
+        of the summed jog range, because it spends the wrist travel the
+        relaxation ladder would otherwise have had to trade away at a wall.
+        """
+        if lock == self.heading_lock:
+            return
+        self.heading_lock = lock
+        self.lock_goal = None
+        if lock == HEADING_LOCK_NONE:
+            self.get_logger().info('heading lock released')
+            return
+        if self.mode != MODE_HEAD:
+            self.get_logger().warn(
+                f'heading locks only apply in HEAD mode - press m first. '
+                f'Remembering {lock} for when you do.')
+            return
+
+        # Solve for the aim joints that reach this elevation, ONCE, here.
+        # _tick_lock_acquire then walks to them. See aim_joints_for_lock for
+        # why this is a joint-space move rather than an IK slew.
+        goal = cf.aim_joints_for_lock(
+            lambda q: cf.elevation(cf.heading(self._fk(q))),
+            self.q_cmd, self.limits, HEADING_LOCK_ELEVATION[lock],
+            self.lock_aim_ladder)
+        if goal is None:
+            self.get_logger().warn(
+                f'no nod/swing combination reaches a {lock} heading from '
+                'this pose - the aim joints would hit their stops first. '
+                'Move the arm and try again.')
+            self.heading_lock = HEADING_LOCK_NONE
+            return
+        self.lock_goal = goal
+        nod, swing = self.head_aim[AXIS_HEAD_NOD], self.head_aim[AXIS_HEAD_SWING]
+        self.get_logger().info(
+            f'heading lock: {lock}. Taking it by turning '
+            f'{self.joint_names[nod]} {goal[nod] - self.q_cmd[nod]:+.2f} and '
+            f'{self.joint_names[swing]} {goal[swing] - self.q_cmd[swing]:+.2f} '
+            'rad; hands off until it arrives.')
+
+    def _heading_lock_elevation(self):
+        """Target heading elevation, rad, or None when nothing is locked."""
+        return HEADING_LOCK_ELEVATION.get(self.heading_lock)
+
+    def _lock_error(self):
+        """How far, rad, the commanded heading still is from its lock."""
+        target = self._heading_lock_elevation()
+        if target is None:
+            return 0.0
+        return abs(cf.elevation(cf.heading(self.target)) - target)
+
+    def _lock_is_pending(self):
+        """Whether the held lock still has slewing left to do."""
+        return (self._heading_lock_elevation() is not None
+                and self._lock_error() > LOCK_SETTLED)
+
+    def _update_control_frame(self):
+        """
+        Rebuild this tick's control frame and put it on TF and in RViz.
+
+        Built from FK(q_cmd) - the pose the arm is COMMANDED to - rather
+        than from self.target or from q_meas, for one reason each. Not
+        q_meas, because under closed_loop that trails the command by real
+        tracking lag and the drawn frame would shiver. Not self.target,
+        because that is only meaningful in the pose-integrating modes and
+        goes stale in JOINT_EDIT and HOME, while this frame is drawn in
+        every mode so the operator can see where "forward" points before
+        switching into HEAD. FK(q_cmd) is valid everywhere and differs from
+        self.target only by LMA's own convergence residual, which is
+        measured elsewhere in this file at well under a micrometre.
+
+        Computed ONCE per tick and cached on self, which also matters: the
+        bisection ladder in _tick_head calls _candidate_target_head several
+        times per tick, and a basis that moved between attempts would change
+        the direction of travel while it was deciding how far to go.
+        """
+        tip = self._fk(self.q_cmd)
+        self.frame_yaw = cf.sync_yaw(self.frame_yaw, cf.heading(tip))
+        self.basis = cf.control_basis(tip, self.frame_yaw, self.levelled)
+        self.frame_origin = tip.p
+
+        transform = TransformStamped()
+        transform.header.stamp = self.get_clock().now().to_msg()
+        transform.header.frame_id = self.base_link
+        transform.child_frame_id = cf.CONTROL_FRAME_ID
+        transform.transform.translation.x = self.frame_origin[0]
+        transform.transform.translation.y = self.frame_origin[1]
+        transform.transform.translation.z = self.frame_origin[2]
+        (transform.transform.rotation.x, transform.transform.rotation.y,
+         transform.transform.rotation.z,
+         transform.transform.rotation.w) = self.basis.GetQuaternion()
+        self.tf_broadcaster.sendTransform(transform)
+
+        label = self._control_frame_label()
+        if label != self.frame_label:
+            self.frame_label = label
+            self.frame_marker_pub.publish(
+                cf.frame_markers(cf.CONTROL_FRAME_ID, 'control_frame', label))
+
+    def _control_frame_label(self):
+        """One line of RViz text saying what the triad currently means."""
+        bits = [self.mode, 'levelled' if self.levelled else 'head-tilt']
+        if self.heading_lock != HEADING_LOCK_NONE:
+            bits.append(f'lock: {self.heading_lock}')
+        if not self.enclosure_on:
+            # Worth saying on screen rather than only in the log: an
+            # enclosure that is drawn but not enforced is exactly the
+            # "what you see and what the arm does disagree" trap.
+            bits.append('ENCLOSURE OFF')
+        return '   '.join(bits)
 
     def _on_joint_states(self, msg):
         """Record measured state, and seed the target pose from the first one."""
@@ -1152,7 +1553,7 @@ class CartesianTeleop(Node):
         self._reseed_target()
         self.jog_goal.clear()
         if self.mode == MODE_HOME:
-            self._set_mode(MODE_CARTESIAN)
+            self._set_mode(self.base_mode)
         self._publish(self.q_cmd)
         return True
 
@@ -1179,6 +1580,12 @@ class CartesianTeleop(Node):
         if self.q_cmd is None:
             return
 
+        # Before the guards, not after: the control frame is a VIEW of where
+        # the arm is pointing, and it stays truthful while the arm is halted,
+        # stale or held. Hiding it exactly when something has gone wrong
+        # would take away the one display that says which way "forward" is.
+        self._update_control_frame()
+
         # A controller that stopped reporting gets a hard hold: nothing is
         # published, and the trajectory controller keeps its last point on
         # its own. There is no measurement to re-sync to, so holding is all
@@ -1204,6 +1611,8 @@ class CartesianTeleop(Node):
             self._tick_joint_edit(axes)
         elif self.mode == MODE_HOME:
             self._tick_home()
+        elif self.mode == MODE_HEAD:
+            self._tick_head(axes)
         else:
             self._tick_cartesian(axes)
 
@@ -1294,7 +1703,7 @@ class CartesianTeleop(Node):
             self.home_path.pop(0)
         if not self.home_path:
             self.get_logger().info('reached the home pose')
-            self._set_mode(MODE_CARTESIAN)
+            self._set_mode(self.base_mode)
             return
 
         q_new = step_toward(self.q_cmd, self.home_path[0], self.max_step)
@@ -1306,7 +1715,7 @@ class CartesianTeleop(Node):
             self.get_logger().warn(
                 f'HOME stopped: {why}. Jog clear by hand, then press h '
                 'again.')
-            self._set_mode(MODE_CARTESIAN)
+            self._set_mode(self.base_mode)
             return
         self._accept(q_new)
 
@@ -1358,7 +1767,7 @@ class CartesianTeleop(Node):
                 'HOME found no way back from here that stays inside the '
                 'enclosure. Jog clear by hand (TAB for joint edit), then '
                 'press h again.')
-            self._set_mode(MODE_CARTESIAN)
+            self._set_mode(self.base_mode)
             return False
         self.home_path = [list(p) for p in path]
         if len(path) > 1:
@@ -1388,43 +1797,74 @@ class CartesianTeleop(Node):
         This replaced a guard on the EE point alone, which let link3/4/5
         into the floor with the EE comfortably inside its own box.
         """
-        if not enforce:
+        if not enforce or not self.enclosure_on:
             return True, None
         over, link, axis, side = self._body_violation(q_new)
-        if over <= 0.0:
+        if over <= BODY_SKIN:
             return True, None
         if over <= self._body_violation(q_ref)[0] + BODY_TOLERANCE:
             return True, None
         verb = 'into' if axis == 2 and side < 0 else 'through'
-        return False, (f'{link} would go {over * 1000:.0f} mm {verb} '
+        # Two decimals, not zero. "would go 0 mm through the +y wall" was
+        # the literal message an operator got while the keys did nothing,
+        # and it is worse than no message: it says the guard fired AND that
+        # nothing is in the way. Anything this rounds to 0.00 is now inside
+        # BODY_SKIN and never reaches here.
+        return False, (f'{link} would go {over * 1000:.2f} mm {verb} '
                        f'{surface_name(axis, side)}')
 
     # ---- CARTESIAN --------------------------------------------------------
 
     def _tick_cartesian(self, axes):
-        if not any(axes):
-            # Nothing commanded. Don't republish - the trajectory controller
-            # holds its last point on its own, and streaming duplicate points
-            # at it only fights that.
+        # Nothing commanded. Don't republish - the trajectory controller
+        # holds its last point on its own, and streaming duplicate points
+        # at it only fights that.
+        #
+        # Only axes 0-5 count. This used to be a bare any(axes), which was
+        # the same test back when the contract had exactly six; once HEAD
+        # mode appended the aim axes, an arrow key pressed in CARTESIAN
+        # would have passed that test and driven a whole zero-delta solve
+        # through the ladder, publishing exactly the duplicate point the
+        # paragraph above exists to avoid.
+        if not any(axes[i] for i in AXIS_LINEAR + AXIS_ANGULAR):
             return
 
-        # Two nested ladders, tried in order, first success wins.
-        #
-        # Outer: how hard to hold orientation. Rung 0 is exact and is what
-        # normal jogging always uses. The looser rungs only run once the
-        # exact pose is unreachable at every step size - the parallel-pitch
-        # wall described at ORIENTATION_RELAXATION - and trade wrist angle to
-        # keep the EE moving along the commanded line.
-        #
-        # Inner: step size. Try the full commanded step, then progressively
-        # smaller fractions, accepting the largest one IK can reach within
-        # the per-joint step ceiling, so the arm slows into an awkward pose
-        # rather than stopping at it.
+        self._run_ik_ladder(
+            lambda scale: self._candidate_target(axes, scale),
+            'Rotate the end effector (u/o, i/k, j/l) to free it - this arm '
+            'has a single IK branch, so it cannot unwind itself. If that is '
+            'not enough, TAB into JOINT_EDIT and move the blocking joint '
+            'directly, or press h to go home.')
+
+    def _run_ik_ladder(self, make_candidate, stuck_advice):
+        """
+        Solve one tick of EE motion, giving ground as needed. True if it moved.
+
+        `make_candidate(scale)` builds the target pose for a fraction of the
+        commanded step; CARTESIAN and HEAD differ ONLY in that callback -
+        which basis the operator's keys were expressed in - because the wall
+        this ladder exists to climb over belongs to the arm, not to the
+        basis. Sharing it means a fix to the ladder reaches both modes,
+        which is the whole reason it is not copied.
+
+        Two nested ladders, tried in order, first success wins.
+
+        Outer: how hard to hold orientation. Rung 0 is exact and is what
+        normal jogging always uses. The looser rungs only run once the
+        exact pose is unreachable at every step size - the parallel-pitch
+        wall described at ORIENTATION_RELAXATION - and trade wrist angle to
+        keep the EE moving along the commanded line.
+
+        Inner: step size. Try the full commanded step, then progressively
+        smaller fractions, accepting the largest one IK can reach within
+        the per-joint step ceiling, so the arm slows into an awkward pose
+        rather than stopping at it.
+        """
         seed = self._ik_seed()
         blocked = 'no reachable step in the commanded direction'
         for rung, solver in enumerate(self.ik_solvers):
             for attempt in range(BISECT_ATTEMPTS):
-                cand = self._candidate_target(axes, 0.5 ** attempt)
+                cand = make_candidate(0.5 ** attempt)
                 q_new, why = self._solve(cand, seed, solver, self.q_cmd)
                 if q_new is None:
                     blocked = why
@@ -1441,7 +1881,7 @@ class CartesianTeleop(Node):
                     # Measured over a 3 s roll: 0.0002 mm of EE translation.
                     self.target = cand
                     self._accept(q_new)
-                    return
+                    return True
 
                 # A relaxed rung deliberately misses the commanded
                 # orientation. Refuse a big jump - that reads as the wrist
@@ -1464,17 +1904,212 @@ class CartesianTeleop(Node):
                     f'giving up wrist angle to keep moving ({np.degrees(slip):.1f} '
                     f'deg this tick): {blocked}',
                     throttle_duration_sec=2.0)
-                return
+                return True
 
         # Nothing worked at any orientation weight or step size. Rate-limited
         # so a key held against a real limit doesn't spam the log, but often
         # enough that "why did it stop" is answerable by watching it.
         self.get_logger().warn(
-            f'holding: {blocked}. Rotate the end effector (u/o, i/k, j/l) to '
-            'free it - this arm has a single IK branch, so it cannot unwind '
-            'itself. If that is not enough, TAB into JOINT_EDIT and move the '
-            'blocking joint directly, or press h to go home.',
+            f'holding: {blocked}.{self._reach_hint(blocked)} {stuck_advice}',
             throttle_duration_sec=1.0)
+        return False
+
+    def _reach_hint(self, blocked):
+        """
+        Name the arm's own reach when that is what actually stopped it.
+
+        At the edge of the workspace a millimetre of end-effector motion
+        costs an unbounded amount of joint motion, so the honest low-level
+        reasons are "IK did not converge" and "<joint> would exceed its
+        velocity limit". Both are true and neither is useful: read literally
+        they suggest a solver tuning problem or a speed setting, when the
+        arm has simply run out of arm.
+
+        This matters most right after the enclosure is switched off, which
+        is when an operator is deliberately pushing outward: the arm stops a
+        few centimetres further on for a completely different reason, and
+        with the walls still drawn nearby it reads as the toggle not having
+        worked at all.
+        """
+        if 'converge' not in blocked and 'velocity limit' not in blocked:
+            return ''
+        reach = self.target.p.Norm()
+        note = (f' The tool is {reach * 1000:.0f} mm from the base axis, '
+                'which may simply be as far as this arm goes.')
+        if not self.enclosure_on:
+            note += ' (The enclosure guard is OFF, so this is not a wall.)'
+        return note
+
+    # ---- HEAD -------------------------------------------------------------
+
+    def _tick_head(self, axes):
+        """
+        Jog the EE along the axes of the frame the tool is looking down.
+
+        Two halves, and the aim half wins the tick when both are asked for.
+
+        AIMING (arrows and , .) is a direct joint jog with no IK at all,
+        which is not a shortcut - it is the requirement. Holding the EE
+        orientation is precisely what the operator is asking to STOP doing
+        when they reach for these keys: the head is supposed to turn, and
+        links 5 and 6 are supposed to turn with it. Run them through IK and
+        the solver would dutifully counter-rotate the wrist to preserve the
+        orientation the aim was trying to change.
+
+        MOVING (w/a/s/d/q/e and the tilt/yaw pair) is the ordinary IK
+        ladder, with the deltas rotated into the control frame first.
+
+        WHY AIMING PRE-EMPTS MOVING RATHER THAN MIXING WITH IT. A joint jog
+        and an IK solve would both be writing q_cmd in the same tick, and
+        the per-tick step ceiling is measured per joint against q_cmd - so
+        a joint carrying both an aim delta and an IK delta could exceed the
+        velocity limit without either half noticing. Splitting the budget
+        between them is doable; it is not worth doing before anyone has
+        complained. The visible consequence is that holding w while tapping
+        an arrow key stutters the translation, and the fix if that grates is
+        a shared step budget, not dropping the guard.
+        """
+        # ACQUIRING a lock owns the tick outright - it is a short automatic
+        # move, like a small HOME, and mixing operator input into it would
+        # only fight it.
+        if self.lock_goal is not None:
+            self._tick_lock_acquire()
+            return
+
+        locked = self.heading_lock != HEADING_LOCK_NONE
+
+        # Reaching for the NOD or the SWING under a lock is the operator
+        # saying, in the plainest way available, that they want the head
+        # pointed somewhere else - and elevation is the one thing the lock is
+        # holding. Honour the intent and drop the lock rather than refusing
+        # or reinterpreting the key.
+        #
+        # Both previous attempts at this were wrong in instructive ways.
+        # Refusing them outright read, correctly, as the controls being
+        # missing. Quietly routing the swing into the IK yaw instead kept
+        # elevation but made , and . duplicate j and l - which is not a
+        # swivel at all. These are DIRECT joint jogs, like the turn, and the
+        # end effector is allowed to move when you use them.
+        if locked and (axes[AXIS_HEAD_NOD] or axes[AXIS_HEAD_SWING]):
+            self.get_logger().info(
+                'aiming the head released the heading lock - press 1 or 2 to '
+                'take it again once the head is where you want it.')
+            self._set_heading_lock(HEADING_LOCK_NONE)
+            locked = False
+
+        aim = {joint: axes[axis]
+               for axis, joint in self.head_aim.items() if axes[axis]}
+
+        if aim:
+            self._tick_head_aim(aim)
+            return
+
+        # Same "publish nothing when nothing is commanded" rule as every
+        # other mode, with one addition: a heading lock that has drifted off
+        # its elevation IS a command, even with no key held.
+        moving = (any(axes[i] for i in AXIS_LINEAR)
+                  or axes[AXIS_HEAD_TILT] or axes[AXIS_HEAD_YAW]
+                  )
+        if not moving and not self._lock_is_pending():
+            return
+
+        self._run_ik_ladder(
+            lambda scale: self._candidate_target_head(axes, scale),
+            'Aim the head somewhere else (arrow keys, or , and .) to free '
+            'it - those jog joints directly and cannot fail the way an IK '
+            'solve can. If that is not enough, TAB into JOINT_EDIT or press '
+            'h to go home.')
+
+    def _tick_lock_acquire(self):
+        """
+        Walk the aim joints to the pose that satisfies a freshly taken lock.
+
+        Joint space, at the aim jog speed, using the same step_toward the
+        HOME walk uses - so it is bounded by the URDF velocity ceiling and
+        interruptible on any tick by halt or a mode change. The target came
+        from control_frame.aim_joints_for_lock at the moment the button was
+        pressed; see that function for why acquisition is a joint move and
+        not an IK one.
+        """
+        if max(abs(a - b) for a, b in zip(self.lock_goal, self.q_cmd)) \
+                <= GOAL_REACHED:
+            self.lock_goal = None
+            self._reseed_target()
+            self.get_logger().info(
+                f'{self.heading_lock} heading lock acquired - it will hold '
+                'while you drive. Swing turns the head, nod releases it.')
+            return
+
+        q_new = step_toward(self.q_cmd, self.lock_goal, self.max_step)
+        ok, why = self._body_ok(q_new, self.q_cmd)
+        if not ok:
+            self.get_logger().warn(
+                f'stopped taking the heading lock: {why}. Move the arm '
+                'somewhere with more room and press the lock again.')
+            self.lock_goal = None
+            self._set_heading_lock(HEADING_LOCK_NONE)
+            return
+        self._accept(q_new)
+        self._reseed_target()
+
+    def _tick_head_aim(self, aim):
+        """Turn the head by jogging its joints. No IK, so it cannot refuse."""
+        deltas = [0.0] * self.n
+        for joint, value in aim.items():
+            deltas[joint] = value * self.head_jog_scale * self.dt
+
+        q_new = clamp_joint_step(self.q_cmd, deltas, self.limits,
+                                 self.max_step)
+        if q_new == self.q_cmd:
+            return          # every aim joint already against its stop
+        ok, why = self._body_ok(q_new, self.q_cmd)
+        if not ok:
+            self.get_logger().warn(
+                f'holding: {why}. Aim the other way to back off.',
+                throttle_duration_sec=1.0)
+            return
+        self._accept(q_new)
+        # The head moved, so the Cartesian target went stale underneath it -
+        # exactly the _set_mode hazard, one tick wide. Skipping this would
+        # make the next translation key snap the EE back to the pose it was
+        # aiming at before the head turned, undoing the aim.
+        self._reseed_target()
+
+    def _candidate_target_head(self, axes, scale=1.0):
+        """
+        Integrate one tick of input into a new target pose, in the head frame.
+
+        The only difference from _candidate_target: translation is rotated
+        through self.basis first, so a key means a direction relative to
+        where the tool is LOOKING rather than a fixed base axis, and the
+        tilt/yaw pair turn about that frame's own left and up rather than
+        about base y and z.
+
+        The lock slew rides the same `scale` as everything else on purpose.
+        It is a commanded rotation like any other, so when the ladder
+        bisects its way down to a step the arm can actually reach, the lock
+        has to come down with it - otherwise every bisection level would
+        carry the same stubborn lock delta and they would all fail together.
+        """
+        cand = kdl.Frame(self.target)
+        lin = kdl.Vector(*[axes[i] * self.linear_scale * self.dt * scale
+                           for i in AXIS_LINEAR])
+        cand.p = self._clamp_target_position(cand.p + self.basis * lin)
+
+        step = self.angular_scale * self.dt * scale
+        tilt = axes[AXIS_HEAD_TILT] * step
+        yaw = axes[AXIS_HEAD_YAW] * step
+        # Pre-multiplied, like _candidate_target's RPY, because these axes
+        # are expressed in base_link - self.basis' columns already are.
+        if tilt:
+            cand.M = kdl.Rotation.Rot(self.basis.UnitY(), tilt) * cand.M
+        if yaw:
+            cand.M = kdl.Rotation.Rot(self.basis.UnitZ(), yaw) * cand.M
+
+        lock = self._heading_lock_elevation()
+        if lock is not None:
+            cand.M = cf.slew_toward_lock(cand.M, lock, self.frame_yaw, step)
+        return cand
 
     def _accept(self, q_new):
         """Commit a solved step: it becomes the next seed and goes on the wire."""
@@ -1493,20 +2128,32 @@ class CartesianTeleop(Node):
         cand = kdl.Frame(self.target)
         lin = [axes[i] * self.linear_scale * self.dt * scale for i in AXIS_LINEAR]
         cand.p = cand.p + kdl.Vector(*lin)
-        # Clamp into the workspace box before IK ever sees it, so an operator
-        # leaning on a key can't walk the target somewhere the arm shouldn't
-        # go. Clamping the target (not the solution) means the arm stops at
-        # the wall and resumes the moment you jog back, with no wind-up.
-        # "Not further out" rather than a plain clip: see the function.
-        cur = self.target.p
-        p = clamp_not_further_out([cand.p[0], cand.p[1], cand.p[2]],
-                                  [cur[0], cur[1], cur[2]],
-                                  self.ee_min, self.ee_max)
-        cand.p = kdl.Vector(*p)
+        cand.p = self._clamp_target_position(cand.p)
         ang = [axes[i] * self.angular_scale * self.dt * scale for i in AXIS_ANGULAR]
         if any(ang):
             cand.M = kdl.Rotation.RPY(*ang) * cand.M
         return cand
+
+    def _clamp_target_position(self, point):
+        """
+        Hold a candidate target position inside the workspace box.
+
+        Clamp into the box before IK ever sees it, so an operator leaning on
+        a key can't walk the target somewhere the arm shouldn't go. Clamping
+        the target (not the solution) means the arm stops at the wall and
+        resumes the moment you jog back, with no wind-up. "Not further out"
+        rather than a plain clip: see clamp_not_further_out.
+
+        Shared verbatim by _candidate_target and _candidate_target_head -
+        the box is a property of the enclosure, and which basis a key was
+        expressed in has nothing to do with where the walls are.
+        """
+        if not self.enclosure_on:
+            return kdl.Vector(point[0], point[1], point[2])
+        cur = self.target.p
+        return kdl.Vector(*clamp_not_further_out(
+            [point[0], point[1], point[2]], [cur[0], cur[1], cur[2]],
+            self.ee_min, self.ee_max))
 
     def _solve(self, target, seed, solver, step_ref):
         """

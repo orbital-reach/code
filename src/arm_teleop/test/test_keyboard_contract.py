@@ -63,14 +63,20 @@ def keyboard():
     rclpy.shutdown()
 
 
-def test_each_joint_edit_key_sends_the_button_cartesian_teleop_reads(keyboard):
+def test_each_button_key_sends_the_button_cartesian_teleop_reads(keyboard):
     from arm_teleop.keyboard_teleop import BUTTON_HOLD_PUBLISHES
     pygame, node, press, _, _ = keyboard
     for key, index in ((pygame.K_TAB, ct.BUTTON_JOINT_EDIT),
                        (pygame.K_LEFTBRACKET, ct.BUTTON_JOINT_PREV),
                        (pygame.K_RIGHTBRACKET, ct.BUTTON_JOINT_NEXT),
                        (pygame.K_h, ct.BUTTON_GO_HOME),
-                       (pygame.K_SPACE, ct.BUTTON_HALT)):
+                       (pygame.K_SPACE, ct.BUTTON_HALT),
+                       (pygame.K_m, ct.BUTTON_HEAD_MODE),
+                       (pygame.K_g, ct.BUTTON_GRAVITY_LOCK),
+                       (pygame.K_1, ct.BUTTON_LOCK_HORIZONTAL),
+                       (pygame.K_2, ct.BUTTON_LOCK_DOWN),
+                       (pygame.K_0, ct.BUTTON_LOCK_FREE),
+                       (pygame.K_b, ct.BUTTON_ENCLOSURE)):
         buttons = list(press(key).buttons)
         assert buttons[index] == 1, pygame.key.name(key)
         assert sum(buttons) == 1, pygame.key.name(key)
@@ -125,21 +131,52 @@ def test_the_button_array_is_long_enough_for_every_consumed_index(keyboard):
     """A short array reads as "not pressed" downstream - silently."""
     pygame, _, press, _, _ = keyboard
     consumed = (ct.BUTTON_HALT, ct.BUTTON_JOINT_EDIT, ct.BUTTON_JOINT_PREV,
-                ct.BUTTON_JOINT_NEXT, ct.BUTTON_GO_HOME)
+                ct.BUTTON_JOINT_NEXT, ct.BUTTON_GO_HOME, ct.BUTTON_HEAD_MODE,
+                ct.BUTTON_GRAVITY_LOCK, ct.BUTTON_LOCK_HORIZONTAL,
+                ct.BUTTON_LOCK_DOWN, ct.BUTTON_LOCK_FREE,
+                ct.BUTTON_ENCLOSURE)
     assert len(press(pygame.K_TAB).buttons) > max(consumed)
 
 
-def test_number_keys_send_their_reserved_buttons(keyboard):
-    """
-    1 2 0 3 4 5 are wired to buttons 0-5 even though nothing consumes them.
+def test_the_axis_array_is_long_enough_for_every_consumed_index(keyboard):
+    """Same trap as the buttons: a short array is silently all-zero."""
+    pygame, _, press, _, _ = keyboard
+    consumed = ct.AXIS_LINEAR + ct.AXIS_ANGULAR + (
+        ct.AXIS_HEAD_TURN, ct.AXIS_HEAD_NOD, ct.AXIS_HEAD_SWING,
+        ct.AXIS_HEAD_SPIN, ct.AXIS_HEAD_TILT, ct.AXIS_HEAD_YAW)
+    assert len(press(pygame.K_w).axes) > max(consumed)
 
-    They are reserved for the orientation-lock and assisted-mode work, so a
-    future consumer must find them already on the wire in this order.
+
+def test_each_aim_key_drives_the_axis_head_mode_reads(keyboard):
+    """
+    The arrows and , . reach the aim axes, held while down.
+
+    These are axes, not buttons, because aiming is a continuous act - a
+    momentary press would turn the head by one tick's worth and stop.
+    """
+    pygame, _, press, release, _ = keyboard
+    for key, axis, sign in ((pygame.K_LEFT, ct.AXIS_HEAD_TURN, 1.0),
+                            (pygame.K_RIGHT, ct.AXIS_HEAD_TURN, -1.0),
+                            (pygame.K_UP, ct.AXIS_HEAD_NOD, 1.0),
+                            (pygame.K_DOWN, ct.AXIS_HEAD_NOD, -1.0),
+                            (pygame.K_COMMA, ct.AXIS_HEAD_SWING, 1.0),
+                            (pygame.K_PERIOD, ct.AXIS_HEAD_SWING, -1.0)):
+        assert press(key, hold=True).axes[axis] == sign, pygame.key.name(key)
+        assert release(key).axes[axis] == 0.0, pygame.key.name(key)
+
+
+def test_the_assisted_mode_keys_are_still_reserved(keyboard):
+    """
+    3 4 5 stay wired to buttons 3-5 even though nothing consumes them.
+
+    Buttons 0-2 were reserved the same way and are now the heading locks,
+    on exactly the indices and keys they were reserved on - which is the
+    point of reserving them. 3-5 are the assisted-mode work still to come,
+    and a future consumer must find them already on the wire in this order.
     """
     from arm_teleop.keyboard_teleop import BUTTON_HOLD_PUBLISHES
     pygame, node, press, _, _ = keyboard
-    for key, index in ((pygame.K_1, 0), (pygame.K_2, 1), (pygame.K_0, 2),
-                       (pygame.K_3, 3), (pygame.K_4, 4), (pygame.K_5, 5)):
+    for key, index in ((pygame.K_3, 3), (pygame.K_4, 4), (pygame.K_5, 5)):
         buttons = list(press(key).buttons)
         assert buttons[index] == 1 and sum(buttons) == 1, pygame.key.name(key)
         for _ in range(BUTTON_HOLD_PUBLISHES):
@@ -156,10 +193,12 @@ def test_every_key_press_is_acknowledged_on_screen(keyboard):
     rather than being silently ignored.
     """
     pygame, node, press, _, _ = keyboard
-    press(pygame.K_1)
+    press(pygame.K_3)
     assert 'not wired up yet' in node.last_key_text()
     press(pygame.K_TAB)
     assert 'joint edit' in node.last_key_text()
+    press(pygame.K_m)
+    assert 'head mode' in node.last_key_text()
     press(pygame.K_SLASH)
     assert 'not a control key' in node.last_key_text()
 

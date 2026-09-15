@@ -1,0 +1,790 @@
+"""
+HEAD mode, driven through the real node against the real description.
+
+Unlike test_kinematics.py's offline _jog harness, which deliberately
+reimplements the tick loop to check a kinematic claim, these stand up an
+actual CartesianTeleop, feed it actual Joy and JointState messages and read
+the JointTrajectory it publishes. The mode is mostly DISPATCH and state -
+which basis a key is rotated into, which controls a lock switches off, when
+the target is re-seeded - and a reimplementation would check the
+reimplementation rather than the node.
+
+The plant is modelled as perfect: every tick the measured state is the last
+commanded state. That is what open-loop seeding already assumes, and it
+keeps these tests about the control law rather than about tracking lag.
+"""
+import math
+import pathlib
+
+from ament_index_python.packages import get_package_share_directory
+from arm_teleop import control_frame as cf
+from arm_teleop.cartesian_teleop import (
+    AXIS_HEAD_NOD, AXIS_HEAD_SPIN, AXIS_HEAD_SWING, AXIS_HEAD_TILT,
+    AXIS_HEAD_TURN, AXIS_HEAD_YAW, BODY_SKIN, BUTTON_ENCLOSURE, BUTTON_GO_HOME,
+    BUTTON_GRAVITY_LOCK, BUTTON_HEAD_MODE, BUTTON_JOINT_EDIT,
+    BUTTON_LOCK_DOWN, BUTTON_LOCK_FREE, BUTTON_LOCK_HORIZONTAL,
+    CartesianTeleop, MODE_CARTESIAN, MODE_HEAD, MODE_HOME, MODE_JOINT_EDIT,
+    NUM_AXES,
+)
+import numpy as np
+import PyKDL as kdl
+import pytest
+import rclpy
+from rclpy.parameter import Parameter
+from sensor_msgs.msg import JointState, Joy
+import xacro
+
+NUM_BUTTONS = 14
+
+# The myCobot's startup pose, from arm_description's initial_positions.yaml,
+# and the heading it puts the tool on: 52 deg below horizontal, pointing
+# forward and down. Every "forward is not base +x" claim here needs that
+# heading to be tilted, so it is asserted rather than assumed.
+HOME = [0.0, 0.11, -2.02, 1.00, -0.10, -0.10]
+HOME_HEADING = (0.6107, -0.0998, -0.7856)
+
+
+@pytest.fixture(scope='module')
+def urdf():
+    share = pathlib.Path(get_package_share_directory('arm_description'))
+    doc = xacro.process_file(str(share / 'urdf' / 'arm.urdf.xacro'),
+                             mappings={'robot_model': 'mycobot_280'})
+    return doc.toxml()
+
+
+class Arm:
+    """A live CartesianTeleop with a perfect plant bolted to it."""
+
+    def __init__(self, node):
+        self.node = node
+        self.sent = []
+        node.traj_pub.publish = self.sent.append
+
+    def joy(self, axes=None, buttons=()):
+        msg = Joy()
+        msg.header.stamp = self.node.get_clock().now().to_msg()
+        msg.axes = [0.0] * NUM_AXES
+        for index, value in (axes or {}).items():
+            msg.axes[index] = value
+        msg.buttons = [0] * NUM_BUTTONS
+        for index in buttons:
+            msg.buttons[index] = 1
+        self.node._on_joy(msg)
+
+    def press(self, *buttons):
+        """One rising edge per button, then back to nothing held."""
+        self.joy(buttons=buttons)
+        self.joy()
+
+    def feedback(self, q):
+        msg = JointState()
+        msg.name = list(self.node.joint_names)
+        msg.position = [float(v) for v in q]
+        self.node._on_joint_states(msg)
+
+    def run(self, ticks=1, axes=None):
+        """
+        Hold `axes` (an index -> value dict) for `ticks` ticks of the loop.
+
+        Joy is re-sent every tick because the node drops input older than
+        JOY_STALE_TIMEOUT, and joint state because it holds outright
+        without fresh feedback. Both guards run ahead of every mode, so a
+        test that skipped them would be testing the guards.
+        """
+        for _ in range(ticks):
+            self.joy(axes=axes)
+            self.feedback(self.node.q_cmd)
+            self.node._tick()
+
+    def settle(self, limit=2000):
+        """
+        Tick until the heading lock stops slewing, and say how long it took.
+
+        Sized by the outcome rather than by a tick count because the slew
+        rate is not a constant anyone can predict: the ladder bisects the
+        commanded step down to whatever the per-joint velocity ceiling
+        actually allows at this pose, so a lock covers its ground at
+        roughly half the nominal angular_scale here and a quarter of it
+        elsewhere. Asserting a tick count would be asserting the arm's
+        Jacobian.
+        """
+        for tick in range(limit):
+            if not self.node._lock_is_pending():
+                return tick
+            self.run(1)
+        raise AssertionError(
+            f'heading lock still slewing after {limit} ticks '
+            f'(elevation {self.elevation_deg():.2f} deg)')
+
+    # -- readings ---------------------------------------------------------
+
+    def tool(self):
+        return self.node._fk(self.node.q_cmd)
+
+    def position(self):
+        p = self.tool().p
+        return np.array([p[0], p[1], p[2]])
+
+    def heading(self):
+        h = cf.heading(self.tool())
+        return np.array([h[0], h[1], h[2]])
+
+    def elevation_deg(self):
+        return math.degrees(cf.elevation(cf.heading(self.tool())))
+
+
+@pytest.fixture
+def arm(urdf):
+    rclpy.init()
+    node = CartesianTeleop(parameter_overrides=[
+        Parameter('robot_description', Parameter.Type.STRING, urdf),
+    ])
+    live = Arm(node)
+    live.feedback(HOME)          # seeds q_cmd and the target pose
+    yield live
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+def direction(before, after):
+    """Return a displacement's unit vector, or None if nothing moved."""
+    delta = after - before
+    length = np.linalg.norm(delta)
+    return None if length < 1e-9 else delta / length
+
+
+# ---- the premise --------------------------------------------------------
+
+def test_the_home_pose_actually_looks_down_and_forward(arm):
+    """
+    Everything below distinguishes two directions 52 deg apart.
+
+    If home were level, "forward is the heading" and "forward is base +x"
+    would agree and the interesting tests would pass for the wrong reason.
+    """
+    assert arm.heading() == pytest.approx(np.array(HOME_HEADING), abs=1e-3)
+    assert arm.elevation_deg() == pytest.approx(-51.8, abs=0.2)
+
+
+# ---- translation in the control frame -----------------------------------
+
+def test_forward_moves_along_the_heading_not_along_base_x(arm):
+    """The whole point of the mode, stated as the one test that shows it."""
+    arm.press(BUTTON_HEAD_MODE)
+    assert arm.node.mode == MODE_HEAD
+
+    heading, start = arm.heading(), arm.position()
+    arm.run(30, {0: 1.0})
+    went = direction(start, arm.position())
+
+    assert went is not None, 'forward did not move the arm at all'
+    assert float(np.dot(went, heading)) > 0.999
+    # ... which is emphatically not base +x, 52 deg away.
+    assert float(np.dot(went, [1.0, 0.0, 0.0])) < 0.65
+    assert went[2] < -0.7, 'forward should lose height at this pose'
+
+
+def test_left_and_up_use_the_frames_own_axes(arm):
+    arm.press(BUTTON_HEAD_MODE)
+    basis = cf.control_basis(arm.tool(), arm.node.frame_yaw, levelled=False)
+    left = np.array([basis.UnitY()[i] for i in range(3)])
+    up = np.array([basis.UnitZ()[i] for i in range(3)])
+
+    start = arm.position()
+    arm.run(20, {1: 1.0})
+    assert float(np.dot(direction(start, arm.position()), left)) > 0.999
+
+    start = arm.position()
+    arm.run(20, {2: 1.0})
+    assert float(np.dot(direction(start, arm.position()), up)) > 0.999
+
+
+def test_gravity_lock_keeps_forward_level(arm):
+    """
+    With the frame levelled, forward is horizontal however the head tilts.
+
+    The head is still looking 52 deg down here - the gravity lock changes
+    how the keys are READ, not where the tool points. Getting those two
+    confused is the single likeliest way to misread this mode.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    arm.press(BUTTON_GRAVITY_LOCK)
+    assert arm.node.levelled
+
+    before_elevation = arm.elevation_deg()
+    start = arm.position()
+    arm.run(30, {0: 1.0})
+    went = direction(start, arm.position())
+
+    assert abs(went[2]) < 1e-3, 'levelled forward changed height'
+    assert cf.azimuth(kdl.Vector(*went)) == pytest.approx(
+        cf.azimuth(kdl.Vector(*arm.heading())), abs=1e-3)
+    # The tool did not re-aim itself; only the lens changed.
+    assert arm.elevation_deg() == pytest.approx(before_elevation, abs=0.2)
+
+
+def test_up_is_world_up_once_the_frame_is_levelled(arm):
+    arm.press(BUTTON_HEAD_MODE)
+    arm.press(BUTTON_GRAVITY_LOCK)
+    start = arm.position()
+    arm.run(20, {2: 1.0})
+    went = direction(start, arm.position())
+    assert went == pytest.approx(np.array([0.0, 0.0, 1.0]), abs=1e-3)
+
+
+# ---- aiming the head ----------------------------------------------------
+
+def test_the_gripper_spin_does_not_move_the_end_effector(arm):
+    """
+    Measured on the chain: the last joint spins about the heading, 0.0 mm.
+
+    This is the "rotate, not roll" control. It is wired straight onto that
+    joint rather than asked of IK precisely because the arm can do it for
+    free, and this is the assertion that says so.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    before_q = list(arm.node.q_cmd)
+    start, heading = arm.position(), arm.heading()
+
+    arm.run(25, {AXIS_HEAD_SPIN: 1.0})
+
+    assert np.linalg.norm(arm.position() - start) < 1e-9
+    assert arm.heading() == pytest.approx(heading, abs=1e-9)
+    # It did something: the last joint, and only the last joint, turned.
+    moved = [i for i, (a, b) in enumerate(zip(before_q, arm.node.q_cmd))
+             if abs(a - b) > 1e-9]
+    assert moved == [5]
+
+
+def test_turning_the_head_swings_it_without_tipping_it(arm):
+    """The base swivel is a pure azimuth turn - measured, and relied on."""
+    arm.press(BUTTON_HEAD_MODE)
+    before = arm.elevation_deg()
+    azimuth_before = cf.azimuth(kdl.Vector(*arm.heading()))
+
+    arm.run(25, {AXIS_HEAD_TURN: 1.0})
+
+    assert arm.elevation_deg() == pytest.approx(before, abs=1e-6)
+    assert cf.azimuth(kdl.Vector(*arm.heading())) > azimuth_before
+
+
+def test_nodding_the_head_tips_it(arm):
+    """The wrist pitch is the nod: its axis is horizontal at every pose."""
+    arm.press(BUTTON_HEAD_MODE)
+    before = arm.elevation_deg()
+    arm.run(25, {AXIS_HEAD_NOD: 1.0})
+    assert arm.elevation_deg() > before + 5.0
+
+
+def test_swinging_the_head_turns_it_one_for_one(arm):
+    """
+    The swing turns the head by exactly the angle it is jogged.
+
+    The wrist yaw's axis is always perpendicular to the heading, so the
+    ratio is 1:1 at every pose - whatever plane the swing lands in.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    before = arm.heading()
+    ticks = 25
+    arm.run(ticks, {AXIS_HEAD_SWING: 1.0})
+
+    turned = math.acos(float(np.clip(np.dot(before, arm.heading()), -1, 1)))
+    jogged = arm.node.head_jog_scale * arm.node.dt * ticks
+    assert turned == pytest.approx(jogged, rel=1e-6)
+
+
+def test_aiming_carries_the_gripper_round_with_it(arm):
+    """
+    Aiming must NOT hold the EE orientation - that is the requirement.
+
+    Run through IK with orientation held, the solver would counter-rotate
+    the wrist to preserve the very attitude the aim was trying to change,
+    and the head would appear not to turn at all. These are direct joint
+    jogs for exactly that reason.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    before = arm.tool().M
+    arm.run(25, {AXIS_HEAD_TURN: 1.0})
+    slip = kdl.Rotation(before.Inverse() * arm.tool().M).GetRot().Norm()
+    assert slip > 0.1, 'the head turned but the gripper did not follow'
+
+
+def test_aiming_reseeds_the_target_so_the_next_jog_does_not_snap_back(arm):
+    """
+    The target is a POSE and the head just moved out from under it.
+
+    Without the re-seed the first translation key after an aim would drive
+    the EE back toward the pose it was aiming at before the head turned.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    arm.run(25, {AXIS_HEAD_TURN: 1.0})
+
+    aimed = arm.position()
+    heading = arm.heading()
+    arm.run(10, {0: 1.0})
+    went = direction(aimed, arm.position())
+    assert float(np.dot(went, heading)) > 0.999
+
+
+# ---- the heading locks --------------------------------------------------
+
+def test_the_ground_facing_lock_drives_the_head_down_and_holds_it(arm):
+    arm.press(BUTTON_HEAD_MODE)
+    arm.press(BUTTON_LOCK_DOWN)
+
+    arm.settle()                       # no keys held - the lock slews alone
+    assert arm.elevation_deg() == pytest.approx(-90.0, abs=0.5)
+
+    # And it stays there while the arm is driven around.
+    arm.run(20, {0: 1.0})
+    assert arm.elevation_deg() == pytest.approx(-90.0, abs=0.5)
+
+
+def test_the_ground_parallel_lock_levels_the_head(arm):
+    """
+    Engaged from somewhere it can be reached, the level lock arrives.
+
+    The head is nodded most of the way up first - with the aim control,
+    which is a direct joint jog and so cannot fail - and the lock then has
+    a short slew to finish. That is also the realistic operator flow:
+    aim roughly, then ask for the preset.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    arm.run(170, {AXIS_HEAD_NOD: 1.0})
+    assert arm.elevation_deg() > -15.0, 'the nod did not get near level'
+
+    arm.press(BUTTON_LOCK_HORIZONTAL)
+    arm.settle()
+    assert arm.elevation_deg() == pytest.approx(0.0, abs=0.5)
+
+
+def test_a_lock_is_acquired_by_moving_the_aim_joints_not_by_ik(arm):
+    """
+    The acquisition is a joint move, and a SHORT one.
+
+    Asking IK to rotate the tool while holding the EE position exactly is
+    what the first version did, and on this arm it does not work: holding
+    position pins joint4 against its +2.88 stop and the ground-parallel
+    lock stalls about 14 deg short of level, forever. Driving the two aim
+    joints has no IK to fail.
+
+    The travel is asserted as well as the arrival, because "reaches the
+    lock" is easy to satisfy badly. Ordering the search on accuracy before
+    travel picks whichever grid cell landed a hair closer and swings the
+    arm 2.23 rad to gain a fraction of a degree; ordering it the other way
+    round gets there in 0.90.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    before = list(arm.node.q_cmd)
+    arm.press(BUTTON_LOCK_HORIZONTAL)
+
+    assert arm.node.lock_goal is not None, 'no acquisition was planned'
+    for _ in range(2000):
+        if arm.node.lock_goal is None:
+            break
+        arm.run(1)
+    else:
+        raise AssertionError('the acquisition never finished')
+
+    # Measured HERE, the moment the acquisition ends. After this the IK
+    # maintenance slew trims the last fraction of a degree, and that pass
+    # legitimately touches other joints - so reading the travel after
+    # settle() would be reading the wrong thing.
+    moved = [round(a - b, 3) for a, b in zip(arm.node.q_cmd, before)]
+    nod = arm.node.head_aim[AXIS_HEAD_NOD]
+    swing = arm.node.head_aim[AXIS_HEAD_SWING]
+    assert max(abs(v) for v in moved) < 1.2, f'acquisition swung too far: {moved}'
+    assert all(abs(v) < 1e-9 for i, v in enumerate(moved)
+               if i not in (nod, swing)), moved
+
+    arm.settle()
+    assert arm.elevation_deg() == pytest.approx(0.0, abs=0.6)
+
+
+def test_a_lock_that_no_aim_can_reach_is_refused_rather_than_taken(arm):
+    """A lock nobody can reach must not latch as if taken."""
+    arm.press(BUTTON_HEAD_MODE)
+    # An elevation no heading can have - asin never exceeds 90 deg - so
+    # every rung of the ladder must fail and the solver return None rather
+    # than handing back its best effort.
+    goal = cf.aim_joints_for_lock(
+        lambda q: cf.elevation(cf.heading(arm.node._fk(q))),
+        arm.node.q_cmd, arm.node.limits, math.radians(200.0),
+        arm.node.lock_aim_ladder)
+    assert goal is None
+
+
+def test_a_settled_lock_stops_publishing(arm):
+    """
+    A pinned lock is not a standing command.
+
+    The slew keeps the tick alive while it has work to do; once it arrives,
+    the mode has to fall back to publishing nothing, or it would stream
+    duplicate points at a trajectory controller that is already holding.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    arm.press(BUTTON_LOCK_DOWN)
+    arm.settle()
+
+    before = len(arm.sent)
+    arm.run(20)
+    assert len(arm.sent) == before
+
+
+def test_the_swivel_is_direct_joint_control_not_a_yaw(arm):
+    """
+    , and . jog the wrist yaw itself, and must NOT duplicate j and l.
+
+    This control has now been wrong twice. Refusing it under a lock made it
+    look absent; routing it into the IK yaw instead kept elevation but made
+    it do exactly what j and l already do, which is not a swivel at all.
+    It is a direct joint jog like the turn, and the end effector is allowed
+    to move when you use it.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    swing_joint = arm.node.head_aim[AXIS_HEAD_SWING]
+
+    before = list(arm.node.q_cmd)
+    arm.run(25, {AXIS_HEAD_SWING: 1.0})
+    moved = [i for i, (a, b) in enumerate(zip(before, arm.node.q_cmd))
+             if abs(a - b) > 1e-9]
+    assert moved == [swing_joint], (
+        f'the swivel should turn only the wrist yaw, it moved {moved}')
+
+    # The IK yaw is a different thing: it holds EE position and turns the
+    # tool. If the two ever coincide again, this catches it.
+    before = arm.position()
+    arm.run(25, {AXIS_HEAD_YAW: 1.0})
+    assert np.linalg.norm(arm.position() - before) < 1e-3, \
+        'the IK yaw should hold EE position'
+
+    before = arm.position()
+    arm.run(25, {AXIS_HEAD_SWING: 1.0})
+    assert np.linalg.norm(arm.position() - before) > 1e-3, \
+        'the swivel should be allowed to move the end effector'
+
+
+def test_aiming_the_head_under_a_lock_releases_it(arm):
+    """
+    Nod or swivel means "point the head somewhere else". Honour it.
+
+    Refusing the keys was the first design, and it made both controls look
+    like they did not exist - which is exactly how it was reported.
+    """
+    for axis in (AXIS_HEAD_NOD, AXIS_HEAD_SWING):
+        arm.node.heading_lock = 'none'
+        arm.node.lock_goal = None
+        if arm.node.mode != MODE_HEAD:
+            arm.press(BUTTON_HEAD_MODE)
+        arm.press(BUTTON_LOCK_DOWN)
+        arm.settle()
+        assert arm.node.heading_lock != 'none'
+
+        arm.run(20, {axis: 1.0})
+        assert arm.node.heading_lock == 'none', \
+            f'axis {axis} did not release the lock'
+
+
+def test_turn_and_spin_still_work_while_the_heading_is_locked(arm):
+    """Neither touches elevation, so neither has to be switched off."""
+    arm.press(BUTTON_HEAD_MODE)
+    arm.press(BUTTON_LOCK_DOWN)
+    arm.settle()
+
+    turn_before = arm.node.q_cmd[0]
+    spin_before = arm.node.q_cmd[5]
+    arm.run(20, {AXIS_HEAD_TURN: 1.0})
+    arm.run(20, {AXIS_HEAD_SPIN: 1.0})
+
+    assert arm.node.q_cmd[0] > turn_before
+    assert arm.node.q_cmd[5] > spin_before
+    assert arm.elevation_deg() == pytest.approx(-90.0, abs=0.5)
+
+
+def test_releasing_the_lock_gives_the_aim_controls_back(arm):
+    arm.press(BUTTON_HEAD_MODE)
+    arm.press(BUTTON_LOCK_DOWN)
+    arm.settle()
+    arm.press(BUTTON_LOCK_FREE)
+
+    before = arm.elevation_deg()
+    arm.run(25, {AXIS_HEAD_NOD: 1.0})
+    assert arm.elevation_deg() > before + 5.0
+
+
+def test_tilt_turns_about_the_frames_left_axis(arm):
+    arm.press(BUTTON_HEAD_MODE)
+    before = arm.elevation_deg()
+    arm.run(25, {AXIS_HEAD_TILT: -1.0})
+    assert arm.elevation_deg() > before + 5.0
+
+
+def test_yaw_turns_about_the_frames_up_axis(arm):
+    """
+    Yaw swings the heading in azimuth and leaves its elevation alone.
+
+    This is the IK-driven counterpart to the turn control: same visible
+    effect on the heading, but it holds the EE position while doing it
+    instead of swinging the whole arm round the base.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    elevation = arm.elevation_deg()
+    azimuth = cf.azimuth(kdl.Vector(*arm.heading()))
+    start = arm.position()
+
+    arm.run(25, {AXIS_HEAD_YAW: 1.0})
+
+    assert cf.azimuth(kdl.Vector(*arm.heading())) > azimuth + 0.05
+    assert arm.elevation_deg() == pytest.approx(elevation, abs=1.0)
+    assert np.linalg.norm(arm.position() - start) < 1e-3
+
+
+# ---- CARTESIAN is untouched ---------------------------------------------
+
+def test_cartesian_still_translates_along_the_base_axes(arm):
+    """The regression that matters: the old mode did not change."""
+    assert arm.node.mode == MODE_CARTESIAN
+    start = arm.position()
+    arm.run(30, {0: 1.0})
+    went = direction(start, arm.position())
+    assert went == pytest.approx(np.array([1.0, 0.0, 0.0]), abs=1e-4)
+
+
+def test_an_aim_key_in_cartesian_mode_publishes_nothing(arm):
+    """
+    Appending axes must not make CARTESIAN publish on keys it ignores.
+
+    The emptiness test there used to be a bare any(axes), which was the
+    same thing back when the contract had exactly six. With nine, an arrow
+    key would have driven a zero-delta solve through the whole ladder and
+    published a duplicate point at a controller that was already holding.
+    """
+    before = len(arm.sent)
+    arm.run(20, {AXIS_HEAD_TURN: 1.0, AXIS_HEAD_NOD: 1.0})
+    assert len(arm.sent) == before
+
+
+def test_the_mode_button_toggles_back_and_forth(arm):
+    arm.press(BUTTON_HEAD_MODE)
+    assert arm.node.mode == MODE_HEAD
+    arm.press(BUTTON_HEAD_MODE)
+    assert arm.node.mode == MODE_CARTESIAN
+
+
+def test_returning_to_cartesian_reseeds_the_target(arm):
+    """
+    A pose target goes stale the moment a joint moves underneath it.
+
+    HEAD's aim controls move joints without IK, so the hazard _set_mode
+    was written for applies to the HEAD -> CARTESIAN handover too.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    arm.run(25, {AXIS_HEAD_TURN: 1.0})
+    arm.press(BUTTON_HEAD_MODE)
+
+    reached = arm.tool()
+    assert arm.node.target.p == reached.p
+    start = arm.position()
+    arm.run(10, {0: 1.0})
+    assert direction(start, arm.position()) == pytest.approx(
+        np.array([1.0, 0.0, 0.0]), abs=1e-4)
+
+
+# ---- going somewhere and coming back ------------------------------------
+
+def test_home_comes_back_to_head_mode_when_it_started_there(arm):
+    """
+    JOINT_EDIT and HOME are round trips, not one-way doors.
+
+    Both used to hard-code a return to CARTESIAN however you got there, so
+    pressing h in HEAD mode silently changed what every translation key
+    meant - the arm came home and then drove along base axes. Reported as
+    "the home function does not work well in head mode".
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    arm.run(40, {AXIS_HEAD_TURN: 1.0})       # get away from home first
+    arm.press(BUTTON_GO_HOME)
+    assert arm.node.mode == MODE_HOME
+
+    for _ in range(4000):
+        if arm.node.mode != MODE_HOME:
+            break
+        arm.run(1)
+    assert arm.node.mode == MODE_HEAD, 'HOME dumped the operator in CARTESIAN'
+
+
+def test_joint_edit_comes_back_to_head_mode_when_it_started_there(arm):
+    arm.press(BUTTON_HEAD_MODE)
+    arm.press(BUTTON_JOINT_EDIT)
+    assert arm.node.mode == MODE_JOINT_EDIT
+    arm.press(BUTTON_JOINT_EDIT)
+    assert arm.node.mode == MODE_HEAD
+
+
+def test_joint_edit_still_comes_back_to_cartesian_from_cartesian(arm):
+    """
+    The old round trip is unchanged.
+
+    base_mode only remembers where you were; it never prefers HEAD.
+    """
+    assert arm.node.mode == MODE_CARTESIAN
+    arm.press(BUTTON_JOINT_EDIT)
+    arm.press(BUTTON_JOINT_EDIT)
+    assert arm.node.mode == MODE_CARTESIAN
+
+
+# ---- the enclosure toggle -----------------------------------------------
+
+def test_the_enclosure_toggle_frees_the_arm_and_puts_the_guard_back(arm):
+    """
+    Pressing b releases both boxes at once, for full reach.
+
+    Freeing only the EE box would still hold every link off the floor and
+    inside the wall planes, so half a release is not the thing that was
+    asked for. The guard has to come back on the second press, though - the
+    dangerous direction is only one of them.
+    """
+    node = arm.node
+    # A box far too small for the arm, so both guards certainly bite.
+    node.ee_min = node.body_min = np.array([-0.05, -0.05, 0.10])
+    node.ee_max = node.body_max = np.array([0.05, 0.05, 0.20])
+    node._reseed_target()
+
+    assert node.enclosure_on
+    assert node._clamp_target_position(kdl.Vector(5.0, 0.0, 0.15))[0] < 1.0
+
+    arm.press(BUTTON_ENCLOSURE)
+    assert not node.enclosure_on
+    assert node._clamp_target_position(
+        kdl.Vector(5.0, 0.0, 0.15))[0] == pytest.approx(5.0)
+    assert node._body_ok([2.0] * node.n, node.q_cmd) == (True, None)
+    assert 'ENCLOSURE OFF' in node._control_frame_label()
+
+    arm.press(BUTTON_ENCLOSURE)
+    assert node.enclosure_on
+    assert 'ENCLOSURE OFF' not in node._control_frame_label()
+
+
+# ---- the vertical-heading frame stability --------------------------------
+
+def test_every_direction_works_with_the_head_facing_the_ground(arm):
+    """
+    Translating in the plane perpendicular to a vertical heading.
+
+    This is the pick-and-place motion - gripper pointing down, driven around
+    above the table - and it was broken twice over by the same root cause in
+    two different guises. Near vertical the control frame's up was built by
+    projecting world up, which divides out an almost-zero horizontal
+    component of the heading; the direction that came back was set by the
+    0.04 deg of scatter in each solve, so left and up rotated every tick and
+    holding a key walked the tool round a tiny circle. Net travel over 30
+    ticks was 2.4 mm out of a commanded 60.
+
+    Then the first fix chose its sign from the projected vector's own z
+    component, which goes as sin(t)cos(t) in the tilt away from vertical and
+    is therefore zero-plus-noise at the pole: the frame inverted on
+    alternate ticks instead, for a net 0.01 mm.
+
+    So this asserts the two things that actually matter and were each
+    violated once: real distance covered, and the direction covered being
+    the one that was asked for.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    arm.press(BUTTON_LOCK_DOWN)
+    arm.settle()
+    assert arm.elevation_deg() == pytest.approx(-90.0, abs=1.0)
+
+    settled = list(arm.node.q_cmd)
+    for axis, sign in ((0, 1.0), (0, -1.0), (1, 1.0),
+                       (1, -1.0), (2, 1.0), (2, -1.0)):
+        arm.node.q_cmd = list(settled)
+        arm.node._reseed_target()
+        arm.node._update_control_frame()
+        basis = arm.node.basis
+        column = (basis.UnitX(), basis.UnitY(), basis.UnitZ())[axis]
+        want = np.array([column[i] for i in range(3)]) * sign
+
+        start = arm.position()
+        arm.run(30, {axis: sign})
+        went = arm.position() - start
+        travelled = np.linalg.norm(went)
+
+        assert travelled > 0.015, (
+            f'axis {axis} sign {sign:+.0f} moved only {travelled * 1000:.1f} mm '
+            'of a commanded 60 - the control frame is spinning again')
+        assert float(np.dot(went / travelled, want)) > 0.99, (
+            f'axis {axis} sign {sign:+.0f} moved {travelled * 1000:.1f} mm but '
+            'not along the axis that was asked for')
+
+
+def test_the_frame_does_not_flip_or_spin_at_a_vertical_heading(arm):
+    """The basis must be steady tick to tick when the head points down."""
+    arm.press(BUTTON_HEAD_MODE)
+    arm.press(BUTTON_LOCK_DOWN)
+    arm.settle()
+
+    seen = []
+    for _ in range(12):
+        arm.run(1, {1: 1.0})
+        seen.append(np.array([arm.node.basis.UnitY()[i] for i in range(3)]))
+    for later in seen[1:]:
+        assert float(np.dot(seen[0], later)) > 0.99, (
+            'the frame flipped or spun between ticks: '
+            f'{seen[0]} then {later}')
+
+
+# ---- the enclosure skin --------------------------------------------------
+
+def test_a_rotation_at_a_wall_is_not_refused_over_microns(arm):
+    """
+    Turning and nodding must still work with a link resting on a bound.
+
+    The "never further out" rule compares to within a micron, and a pure
+    rotation sweeps a link's worst corner along an arc - which leaves a flat
+    wall by microns immediately. So roughly half of all aim directions were
+    refused on a violation far too small to see, and the message said
+    "would go 0 mm through the +y wall": the guard firing AND announcing
+    that nothing was in the way.
+
+    Measured before the fix, after driving the EE out to its y bound: the
+    turn published on 20 ticks out of 300 and the nod on 3 out of 300.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    arm.run(300, {1: 1.0})          # drive out to the +y bound
+
+    working = 0
+    for axis in (AXIS_HEAD_TURN, AXIS_HEAD_NOD, AXIS_HEAD_SWING):
+        for sign in (1.0, -1.0):
+            before = list(arm.node.q_cmd)
+            arm.run(60, {axis: sign})
+            if max(abs(a - b) for a, b in
+                   zip(before, arm.node.q_cmd)) > 1e-6:
+                working += 1
+    assert working >= 4, (
+        f'only {working} of 6 aim directions move with a link on a bound')
+
+
+def test_the_skin_does_not_let_the_arm_creep_out(arm):
+    """
+    A tolerance that lets rotation work must not become a leak.
+
+    Below the skin the arm moves freely; above it the "never further out"
+    rule applies again, so the excursion is bounded however long a key is
+    leaned on.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    arm.run(600, {1: 1.0})               # long past where it stops advancing
+    over = arm.node._body_violation(arm.node.q_cmd)[0]
+    assert over <= BODY_SKIN + 1e-4, (
+        f'arm crept {over * 1000:.2f} mm outside body_bounds')
+
+
+def test_a_real_violation_is_reported_with_a_readable_number(arm):
+    """Never "0 mm" again - anything that rounds to 0.00 is inside the skin."""
+    node = arm.node
+    node.body_min = np.array([-0.05, -0.05, 0.10])
+    node.body_max = np.array([0.05, 0.05, 0.20])
+    ok, why = node._body_ok(node.q_cmd, node.q_cmd)
+    if not ok:
+        number = why.split(' mm')[0].split()[-1]
+        assert float(number) > 0.0, f'reported a zero-sized violation: {why!r}'

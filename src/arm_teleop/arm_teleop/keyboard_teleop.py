@@ -34,6 +34,13 @@ KEY_TO_CHAR = {
     pygame.K_TAB: 'tab',
     pygame.K_LEFTBRACKET: '[', pygame.K_RIGHTBRACKET: ']',
     pygame.K_h: 'h',
+    # HEAD mode. The arrows go on aiming the head because that is the one
+    # thing in this mode that reads as "look around", and , . sit under the
+    # right hand next to j k l where the other orientation keys already are.
+    pygame.K_LEFT: 'left', pygame.K_RIGHT: 'right',
+    pygame.K_UP: 'up', pygame.K_DOWN: 'down',
+    pygame.K_COMMA: ',', pygame.K_PERIOD: '.',
+    pygame.K_m: 'm', pygame.K_g: 'g', pygame.K_b: 'b',
 }
 
 # key char -> (axis_index, direction). Two keys share an axis, each
@@ -42,17 +49,24 @@ AXIS_KEYS = {
     'w': (0, 1.0), 's': (0, -1.0),   # linear_x: forward / back
     'a': (1, 1.0), 'd': (1, -1.0),   # linear_y: left / right
     'q': (2, 1.0), 'e': (2, -1.0),   # linear_z: up / down
-    'u': (3, 1.0), 'o': (3, -1.0),   # angular_x: roll
-    'i': (4, 1.0), 'k': (4, -1.0),   # angular_y: pitch
-    'j': (5, 1.0), 'l': (5, -1.0),   # angular_z: yaw
+    'u': (3, 1.0), 'o': (3, -1.0),   # angular_x: roll  (HEAD: gripper spin)
+    'i': (4, 1.0), 'k': (4, -1.0),   # angular_y: pitch (HEAD: tilt)
+    'j': (5, 1.0), 'l': (5, -1.0),   # angular_z: yaw   (HEAD: yaw)
+    # HEAD mode's aim axes. Appended past the original six rather than
+    # overloading anything, because HEAD needs aiming and moving live at the
+    # same time - see the AXIS_HEAD_* block in cartesian_teleop.py. A
+    # consumer that only knows six axes never sees these.
+    'left': (6, 1.0), 'right': (6, -1.0),   # head turn  (the base swivel)
+    'up': (7, 1.0), 'down': (7, -1.0),      # head nod   (the wrist pitch)
+    ',': (8, 1.0), '.': (8, -1.0),          # head swing (the wrist yaw)
 }
 
 # key char -> button index. Momentary: high for BUTTON_HOLD_PUBLISHES
 # publishes per press, and consumers act on the rising edge.
 BUTTON_KEYS = {
-    '1': 0,   # orientation_lock_horizontal
-    '2': 1,   # orientation_lock_vertical
-    '0': 2,   # orientation_lock_free (clear any lock)
+    '1': 0,   # heading_lock_horizontal - parallel to the ground  (HEAD)
+    '2': 1,   # heading_lock_down       - facing the ground       (HEAD)
+    '0': 2,   # heading_lock_free       - release it              (HEAD)
     '3': 3,   # mode_toggle (manual/assisted, future)
     '4': 4,   # next_step (assisted mode, future)
     '5': 5,   # grasp (assisted mode, future)
@@ -61,10 +75,13 @@ BUTTON_KEYS = {
     '[': 8,   # joint_prev  (JOINT_EDIT)
     ']': 9,   # joint_next  (JOINT_EDIT)
     'h': 10,  # go_home
+    'm': 11,  # head_mode_toggle - CARTESIAN <-> HEAD
+    'g': 12,  # gravity_lock - level the control frame            (HEAD)
+    'b': 13,  # enclosure - enforce the workspace bounds, or don't
 }
 
-NUM_AXES = 6
-NUM_BUTTONS = 11
+NUM_AXES = 9
+NUM_BUTTONS = 14
 TICK_RATE_HZ = 20.0
 
 # Publishes a button stays high per key press, 150 ms at 20 Hz. /joy is
@@ -91,7 +108,16 @@ HELP_LINES = [
     'TAB  joint edit on, off     [ ]  previous, next joint',
     'in joint edit, w s turn the selected joint',
     'h  go home     SPACE  halt, resume     Esc  quit',
-    '1 2 0 3 4 5  reserved for later modes - no effect yet',
+    '',
+    'm  HEAD MODE on, off - then w s a d q e move where it looks',
+    'LEFT RIGHT  turn the head (base swivel)',
+    'UP DOWN     nod the head up, down (wrist pitch)',
+    ',  .        swing the head sideways (wrist yaw)',
+    'u o  spin the gripper (head mode)     i k  tilt   j l  yaw',
+    'g  gravity lock: keep forward level',
+    '1  lock heading flat    2  lock facing ground    0  unlock',
+    'b  enclosure limits on, off (off = full reach, no guard)',
+    '3 4 5  reserved for later modes - no effect yet',
 ]
 
 # What the window says a button key did, shown under "held" for a moment
@@ -99,9 +125,9 @@ HELP_LINES = [
 # without this, a key with no visible effect - a reserved one especially -
 # looked exactly like a key that had not been received at all.
 BUTTON_LABELS = {
-    '1': 'orientation lock, horizontal (not wired up yet)',
-    '2': 'orientation lock, vertical (not wired up yet)',
-    '0': 'orientation lock off (not wired up yet)',
+    '1': 'heading lock: parallel to the ground',
+    '2': 'heading lock: facing the ground',
+    '0': 'heading lock off',
     '3': 'manual / assisted mode (not wired up yet)',
     '4': 'next step (not wired up yet)',
     '5': 'grasp (not wired up yet)',
@@ -110,6 +136,9 @@ BUTTON_LABELS = {
     '[': 'previous joint',
     ']': 'next joint',
     'h': 'go home',
+    'm': 'head mode on / off',
+    'g': 'gravity lock (level the control frame)',
+    'b': 'enclosure limits on / off',
 }
 LAST_KEY_SHOW_S = 2.0
 

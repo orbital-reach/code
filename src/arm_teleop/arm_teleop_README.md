@@ -11,24 +11,29 @@ publishes `sensor_msgs/Joy` on `/joy` using this fixed layout, regardless
 of the physical device behind it. Nothing downstream of this topic knows
 or cares which device produced a given message.
 
-**axes[6]** (float, roughly -1.0 to 1.0):
+**axes[9]** (float, roughly -1.0 to 1.0). The second column is what the
+axis means in `CARTESIAN`; the third is what the same axis means in `HEAD`,
+where the basis swivels with the tool:
 
-| index | meaning      |
-|-------|--------------|
-| 0     | linear_x  (forward + / back -)  |
-| 1     | linear_y  (left + / right -)    |
-| 2     | linear_z  (up + / down -)       |
-| 3     | angular_x (roll)                |
-| 4     | angular_y (pitch)               |
-| 5     | angular_z (yaw)                 |
+| index | CARTESIAN | HEAD | keyboard |
+|-------|-----------|------|----------|
+| 0     | linear_x  (forward + / back -) | translate along control **forward** | `w` `s` |
+| 1     | linear_y  (left + / right -)   | translate along control **left**    | `a` `d` |
+| 2     | linear_z  (up + / down -)      | translate along control **up**      | `q` `e` |
+| 3     | angular_x (roll)               | **gripper spin** (direct joint jog) | `u` `o` |
+| 4     | angular_y (pitch)              | **tilt** about the frame's left     | `i` `k` |
+| 5     | angular_z (yaw)                | **yaw** about the frame's up        | `j` `l` |
+| 6     | *(unused)* | **turn** the head - direct jog on the base swivel | `←` `→` |
+| 7     | *(unused)* | **nod** the head - direct jog on the wrist pitch  | `↑` `↓` |
+| 8     | *(unused)* | **swing** the head - direct jog on the wrist yaw  | `,` `.` |
 
-**buttons[11]** (int, edge-triggered: 1 for one publish cycle per press):
+**buttons[14]** (int, edge-triggered: 1 for one publish cycle per press):
 
 | index | meaning                          | keyboard |
 |-------|-----------------------------------|----------|
-| 0     | orientation_lock_horizontal       | `1`      |
-| 1     | orientation_lock_vertical         | `2`      |
-| 2     | orientation_lock_free (clear lock)| `0`      |
+| 0     | heading_lock_horizontal (parallel to the ground) | `1` |
+| 1     | heading_lock_down (facing the ground)            | `2` |
+| 2     | heading_lock_free (release it)    | `0`      |
 | 3     | mode_toggle (manual/assisted)     | `3`      |
 | 4     | next_step (assisted mode)         | `4`      |
 | 5     | grasp (assisted mode)             | `5`      |
@@ -37,6 +42,9 @@ or cares which device produced a given message.
 | 8     | joint_prev (select previous joint)| `[`      |
 | 9     | joint_next (select next joint)    | `]`      |
 | 10    | go_home (press again to cancel)   | `h`      |
+| 11    | head_mode_toggle (CARTESIAN <-> HEAD) | `m`  |
+| 12    | gravity_lock (level the control frame) | `g` |
+| 13    | enclosure (workspace limits on/off) | `b` |
 
 Halt latches: press once to stop, again to resume. It stops **every** mode,
 HOME included. It is not a hold-to-run deadman - that is the safer pattern
@@ -44,43 +52,235 @@ for a real pendant, but on a keyboard it would mean holding a key through
 every second of every jog, and an operator who tapes that key down is worse
 than no deadman at all.
 
-Buttons 0-5 aren't consumed by `cartesian_teleop` yet - they're reserved
-for the orientation-lock and assisted-mode work described in `CLAUDE.md`
-at the workspace root. Button 3 in particular is the future manual/assisted
-switch, a different kind of "mode" from JOINT_EDIT, which is why joint edit
-got a new index instead of reusing it.
+Buttons 0-2 were reserved for the orientation-lock work described in
+`CLAUDE.md` and are now claimed by it, on exactly the indices and keys they
+were reserved on - which is the point of reserving them. Buttons 3-5 stay
+reserved for the assisted-mode work. Button 3 in particular is the future
+manual/assisted switch, a different kind of "mode" from JOINT_EDIT and
+HEAD, which is why both of those got new indices instead of reusing it.
 
-Buttons 7-10 were **appended**, and that is backward-compatible: every read
+Buttons 7-13 were **appended**, and that is backward-compatible: every read
 is bounds-checked, so a device that only sends the original seven reports
 "not pressed" for the rest. A new driver may send as few buttons as it
 likes. It must not reorder them.
 
 In JOINT_EDIT, **axis 0** (`w`/`s`) jogs the selected joint instead of
-moving the end effector forward and back. A mode changes what the sticks
-*mean*, not how many there are, so the contract stays at six axes.
+moving the end effector forward and back. Reusing an axis rather than
+claiming a new one is the rule wherever a mode can manage it: a mode
+changes what the sticks *mean*, not how many there are.
+
+**HEAD is where that rule ran out, and axes 6-8 were appended.** It is
+worth being straight about why rather than pretending otherwise. HEAD needs
+three translations, three orientation controls *and* three aim controls
+live simultaneously, because aiming the head is a separate act from moving
+it and an operator lining up a grasp wants both under their hands at once.
+Nothing legitimate was left to overload. Axes append under the same
+bounds-checked rule as buttons, so a six-axis device keeps working
+untouched and simply never asks the head to turn.
+
+A real two-stick gamepad has eight axes (two sticks, two triggers, a hat),
+so one of these pairs will have to land on a shift layer when a physical
+controller arrives. Recorded here now rather than discovered at
+integration.
 
 Both `/joy` and `/joint_states` are published and subscribed **best-effort**
 with a shallow queue. Reliable QoS is wrong for teleop: over a lossy link it
 retransmits, so a dropped command arrives late rather than not at all, and
 the arm acts on stale input. For both topics only the newest sample matters.
 
-One measured caution for that work: `GROUND_PARALLEL` / `GROUND_PERP` are
-worth having for *ergonomics* (a predictable gripper attitude), but they
-do not buy reach. Pinning EE pitch to a preset only moves the joint5 wall
-described below - measured summed jog range 1.966 m for a ground-parallel
-pin and 1.624 m for ground-perpendicular, against 2.597 m for the shipping
-behaviour. What buys reach is *relaxing* an orientation axis, not pinning
-it to a different value.
+## Modes: CARTESIAN, HEAD, JOINT_EDIT, HOME
 
-## Modes: CARTESIAN, JOINT_EDIT, HOME
-
-`cartesian_teleop` runs one of three modes at a time:
+`cartesian_teleop` runs one of four modes at a time:
 
 | mode | what drives the arm | IK? |
 |---|---|---|
-| `CARTESIAN` | axes 0-5 move the end effector (the default) | yes |
+| `CARTESIAN` | axes 0-5 move the end effector along **fixed base axes** (the default) | yes |
+| `HEAD` | axes 0-5 move it along the axes of a frame that **swivels with the tool**, and axes 6-8 aim that tool | translation yes, aiming **no** |
 | `JOINT_EDIT` | one selected joint at a time, from `w`/`s` or an RViz ring | **no** |
-| `HOME` | the arm goes back to the home pose by a path that stays inside the enclosure, then returns to `CARTESIAN` | no |
+| `HOME` | the arm goes back to the home pose by a path that stays inside the enclosure, then returns to whichever driving mode you came from | no |
+
+## HEAD mode
+
+Press `m`. In `CARTESIAN`, `w` means "+x in the world" however the gripper
+is pointing. In `HEAD`, link6 is treated as a head: the direction it looks
+defines a **control frame**, and `w` means forward *from where the tool is
+pointing*. At the myCobot's home pose the tool looks 52 deg below
+horizontal, so those two are 52 deg apart and the difference is obvious.
+
+The frame is drawn in RViz as a three-arrow triad at the end effector -
+red forward, green left, blue up - with a text label saying which mode is
+live and what is locked. It is published in **every** mode, not just HEAD,
+so you can see where "forward" points before switching.
+
+### Aiming is not IK, on purpose
+
+The arrow keys and `,`/`.` jog the base swivel, the wrist pitch and the
+wrist yaw **directly**, with no IK in the loop. That is the requirement,
+not a shortcut: holding the EE orientation is precisely what the operator
+is asking to stop doing when they reach for these keys. Run through IK
+with orientation held, the solver would dutifully counter-rotate the wrist
+to preserve the very attitude the aim was trying to change, and the head
+would appear not to turn at all.
+
+Measured on the myCobot 280 over 4000 random in-limit poses, which is how
+these three joints were chosen:
+
+| joint | role | measurement |
+|---|---|---|
+| `joint1` | **turn** | pure azimuth; heading elevation never changes |
+| `joint4` | **nod** | its axis is horizontal at every pose, `max abs(axis . worldZ) = 3.7e-06` |
+| `joint5` | **swing** | always perpendicular to the heading, so it turns the head 1:1 - but *which way* depends on the pose (sideways at home) |
+| `joint6` | **gripper spin** | pure spin about the heading, `max abs(axis x heading) = 0.0`, and the EE moves **0.0 mm** |
+
+`joint5` is a neck joint, but it is the "shake", not the "nod". `joint4` is
+the nod. And because `joint6` spins about the heading for free, the "rotate
+the gripper, don't roll it" control is wired straight onto that joint
+rather than asked of IK.
+
+Aiming **pre-empts** translation within a tick: a joint jog and an IK solve
+would both be writing `q_cmd`, and the per-joint step ceiling is measured
+against `q_cmd`, so a joint carrying both could exceed its velocity limit
+without either half noticing. The visible consequence is that holding `w`
+while tapping an arrow key stutters the translation. If that grates, the
+fix is a shared step budget, not dropping the guard.
+
+### Gravity lock (`g`) is not a heading lock
+
+Two different things wear the word "lock" and conflating them is the
+likeliest way to misread this mode:
+
+- **gravity lock** (`g`) changes only how the translation keys are *read*.
+  Off (the default), forward is exactly where the head looks, tilt
+  included, so forward loses height when the head is looking down. On,
+  forward is that heading flattened to horizontal and up/down is true world
+  up/down. **The tool does not move when you press it** - only the lens.
+- **heading lock** (`1` / `2`, released with `0`) constrains the arm's
+  actual commanded orientation: `1` holds the heading parallel to the
+  ground, `2` holds it facing the ground.
+
+### Taking a lock is a joint move, not an IK solve
+
+Pressing `1` or `2` solves once for the **nod and swing angles** that put
+the heading at that elevation, then walks the two joints there - hands off
+for a second or so - and holds it with IK from then on. The EE moves while
+it does (92 mm for ground-facing from the home pose, 165 mm for level);
+that is the cost of re-aiming a head that is attached to an arm.
+
+That acquisition is deliberately not an IK problem, and the first version
+getting it wrong is instructive. Asking IK to rotate the tool while holding
+the EE position **exactly** pins the parallel-pitch joint: the
+ground-parallel lock at the home pose walked `joint4` into its +2.88 stop
+and stalled ~14 deg short of level, with the ladder bisecting to a step so
+small the arm would have taken minutes to arrive. Driving the aim joints has
+no IK to fail. Measured, both locks now come out under 0.9 rad on either
+joint and arrive in 1-2 s.
+
+One joint is not enough, either: the nod's axis is not perpendicular to the
+heading in general, so it sweeps a small circle. From the home pose that
+circle bottoms out at **-84 deg**, and a nod-only acquisition of the
+ground-facing lock runs to the joint stop without ever reaching -90.
+
+`aim_joints_for_lock` is **Newton on elevation with a minimum-norm step**,
+over an escalating ladder of joint groups. The first implementation searched
+a grid instead and was bad at both of its jobs: 423 ms per press - twenty
+control ticks, inside the `/joy` callback - and it still found no solution
+for the level lock from 38 of 60 sampled poses, which is exactly the
+"sometimes I have to move the arm first" that got reported. That was never a
+reachability limit: Newton solves 400 of 400 of the same poses with the same
+two joints, in 1.3 ms.
+
+Minimum-norm is what keeps the move small without searching for the smallest
+one - the step spreads across the allowed joints in proportion to how much
+each actually changes elevation, so the wrist does nearly all the work. The
+ladder widens toward the base only when the wrist genuinely cannot get
+there, which over 400 poses was 11 times out of 400.
+
+### While a lock is held
+
+- **Nod or swivel releases the lock.** Both mean "point the head somewhere
+  else", and elevation is the one thing a lock holds, so the intent is
+  honoured rather than refused or reinterpreted. Press `1` or `2` again once
+  the head is where you want it.
+- **Turn, tilt, yaw and gripper spin** all stay live.
+
+Both of the other designs tried here were wrong in instructive ways.
+Refusing nod and swivel outright made both controls look like they did not
+exist - which is exactly how they were reported. Quietly routing the swivel
+into the IK yaw instead kept elevation, but made `,` and `.` do precisely
+what `j` and `l` already do, which is not a swivel at all. **The aim
+controls are direct joint jogs and the end effector is allowed to move when
+you use them** - that is the whole difference between them and the IK
+orientation keys.
+
+### Turning the enclosure off (`b`)
+
+`b` releases the workspace limits entirely - both the end-effector box and
+the whole-body limits - so the arm has its full reach. Measured on the
+myCobot in the shipped ±0.3 m enclosure: horizontal reach goes from 288 mm
+to 330 mm. Press `b` again to put the guard back, and the RViz label says
+`ENCLOSURE OFF` the whole time it is off.
+
+Both boxes go together on purpose. The EE box is what actually caps reach,
+but leaving the body box on would still hold every link 20 mm off the floor
+and inside the wall planes, so half a release is not the "extend the arm
+fully" this exists for.
+
+The walls in RViz **ghost out** while the guard is off, so "bounds off" is
+visible rather than something you have to remember. That matters more than
+it sounds: with the walls still drawn solid, the arm stops a few centimetres
+further out for a completely unrelated reason - it has run out of reach -
+and it reads as the toggle not having worked.
+
+**`b` alone does NOT give you the arm's full reach in the sim.** The Gazebo
+walls are real collision geometry with contact sensors. `b` switches off the
+*soft* limit, which stops the teleop guard binding first - and the arm then
+drives into a solid wall instead, a few centimetres further out. Unchecking
+the marker display in RViz does even less: that only hides the drawing.
+
+For the full reach, launch without the enclosure at all:
+
+```bash
+scripts/run_sim.sh enclosure:=false
+```
+
+That selects a world built with no walls (`arm_world_open.sdf`, generated
+next to the walled one at build time), skips the wall markers, and starts
+the teleop guard off to match. `b` still toggles the soft limit at runtime
+within whichever world you launched.
+
+### What stops the arm when it is not a wall
+
+Two of the low-level rejection messages are true but misleading on their
+own, and both mean "the end of the workspace":
+
+- `IK did not converge (near-singular pose)`
+- `<joint> would exceed its velocity limit this tick`
+
+At the edge of reach a millimetre of tool motion costs an unbounded amount
+of joint motion, so these are what running out of arm looks like from
+inside the solver. The message now appends how far the tool is from the
+base axis, and says explicitly when the enclosure guard is off, so the two
+causes cannot be confused.
+
+There is also a gap worth knowing about between what is drawn and what
+binds: the enclosure markers show the **interior** (the shipped one is
++/-0.30 m), while `body_bounds` is +/-0.28 and `ee_bounds` +/-0.25. Those
+insets are `body_margin` and `ee_margin` in `enclosure.yaml`. So the arm
+always stops 20-50 mm short of the wall you can see, by design.
+
+### One measured caution
+
+**Locks cost reach, and are for ergonomics rather than workspace.** Pinning
+EE pitch to a preset only moves the wall described below - measured summed
+jog range 1.966 m for a ground-parallel pin and 1.624 m for
+ground-perpendicular, against 2.597 m for unpinned. What buys reach is
+*relaxing* an orientation axis, not pinning it to a different value.
+
+### Going somewhere and coming back
+
+`TAB` into JOINT_EDIT or `h` to go HOME from HEAD mode, and you come back to
+**HEAD**. Both used to hard-code a return to CARTESIAN however you got
+there, so the arm came home and then silently drove along base axes.
 
 **JOINT_EDIT is the way out of a tangle.** Cartesian jogging can drive the arm
 into a pose it cannot drive itself back out of (see "Why jogging stops"
