@@ -63,4 +63,19 @@
     </inertial>
   </xacro:macro>
 
+  <!-- An axis-aligned box given by two corners, lo and hi ([x, y, z] lists),
+       which is how the grippers' YAMLs record mesh bounds. corner_box is the
+       <origin> and <geometry> for a <visual> or <collision>; its inertial
+       twin puts a uniform box's mass in the same place. -->
+  <xacro:macro name="corner_box" params="lo hi">
+    <origin xyz="${(lo[0] + hi[0]) / 2.0} ${(lo[1] + hi[1]) / 2.0} ${(lo[2] + hi[2]) / 2.0}" rpy="0 0 0"/>
+    <geometry><box size="${hi[0] - lo[0]} ${hi[1] - lo[1]} ${hi[2] - lo[2]}"/></geometry>
+  </xacro:macro>
+
+  <xacro:macro name="corner_box_inertial" params="mass lo hi">
+    <xacro:box_inertial_at mass="${mass}"
+      x="${hi[0] - lo[0]}" y="${hi[1] - lo[1]}" z="${hi[2] - lo[2]}"
+      xyz="${(lo[0] + hi[0]) / 2.0} ${(lo[1] + hi[1]) / 2.0} ${(lo[2] + hi[2]) / 2.0}"/>
+  </xacro:macro>
+
 </robot>

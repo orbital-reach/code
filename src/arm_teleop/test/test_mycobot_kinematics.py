@@ -46,8 +46,12 @@ ZERO_POSE_TOOL = np.array([0.1206, -0.0646, 0.4111])
 @pytest.fixture(scope='module')
 def description():
     share = pathlib.Path(get_package_share_directory('arm_description'))
+    # The BARE arm. This file pins down the arm itself; the gripper has its
+    # own, test_flexible_gripper.py, which also checks that fitting it leaves
+    # everything here unchanged.
     doc = xacro.process_file(str(share / 'urdf' / 'arm.urdf.xacro'),
-                             mappings={'robot_model': 'mycobot_280'})
+                             mappings={'robot_model': 'mycobot_280',
+                                       'end_effector': 'none'})
     robot = URDF.from_xml_string(doc.toxml())
     chain, names, limits, _ = build_chain(robot, 'base_link', 'ee_mount')
     return robot, chain, names, limits
@@ -99,7 +103,9 @@ def test_every_link_has_mass(description):
     reaches Gazebo. This is the test that stops that regressing back in.
     """
     robot, _, _, _ = description
-    assert len(robot.links) == 8, [link.name for link in robot.links]
+    # base_link, link1-6, ee_mount, and tcp - the tool point every
+    # end_effector variant provides.
+    assert len(robot.links) == 9, [link.name for link in robot.links]
     for link in robot.links:
         assert link.inertial is not None, f'{link.name} has no <inertial>'
         assert link.inertial.mass > 0.0, f'{link.name} has zero mass'
@@ -220,7 +226,15 @@ BODY_MIN = np.array([-0.28, -0.28, 0.02])
 BODY_MAX = np.array([0.28, 0.28, 0.43])
 EE_MIN = np.array([-0.25, -0.25, 0.05])     # ee_bounds, likewise
 EE_MAX = np.array([0.25, 0.25, 0.40])
-HOME = [0.0, 0.11, -2.02, 1.0, -0.1, -0.1]
+# The shipped home, read rather than copied so the two cannot drift.
+HOME = [yaml.safe_load(
+    (pathlib.Path(get_package_share_directory('arm_description'))
+     / 'config' / 'mycobot_280' / 'initial_positions.yaml').read_text()
+)['initial_positions'][f'joint{i}'] for i in range(1, 7)]
+# What home was before the gripper moved it. The planner test below was built
+# around a tangle whose straight line back to THIS pose crosses the ceiling;
+# it tests the planner, not the shipped home, so it keeps its own goal.
+READY_BEFORE_GRIPPER = [0.0, 0.11, -2.02, 1.0, -0.1, -0.1]
 
 
 def _jnt(q):
@@ -294,12 +308,13 @@ def test_home_plans_round_the_ceiling_from_a_flipped_elbow(body):
     def valid(q):
         return violation(q)[0] <= 1e-6
 
-    straight = [[s + (h - s) * k / 200 for s, h in zip(start, HOME)]
+    goal = READY_BEFORE_GRIPPER
+    straight = [[s + (h - s) * k / 200 for s, h in zip(start, goal)]
                 for k in range(201)]
     assert not all(valid(q) for q in straight), \
         'the straight line is clear - this no longer tests the planner'
 
-    gen = plan_joint_path(start, HOME, limits, valid, random.Random(0))
+    gen = plan_joint_path(start, goal, limits, valid, random.Random(0))
     try:
         while True:
             next(gen)
@@ -312,7 +327,7 @@ def test_home_plans_round_the_ceiling_from_a_flipped_elbow(body):
         while q != [float(v) for v in waypoint]:
             q = step_toward(q, list(waypoint), max_step)
             assert valid(q), f'executed path leaves the enclosure at {q}'
-    assert q == HOME
+    assert q == goal
 
 
 def test_every_ring_turns_about_its_own_joint(description):

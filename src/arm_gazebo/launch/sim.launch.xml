@@ -52,11 +52,15 @@
        default="$(find-pkg-share arm_gazebo)/worlds/arm_world_open.sdf"/>
   <arg name="controllers_file"
        default="$(find-pkg-share arm_moveit_config)/config/ros2_controllers.yaml"/>
+  <arg name="end_effector" default="adaptive_gripper"
+       description="What is bolted to link6: adaptive_gripper or
+                    flexible_gripper (the Elephant Robotics grippers of those
+                    names) or none (the bare arm)."/>
 
   <let name="urdf_path"
        value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
-       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) controllers_file:=$(var controllers_file) hold_joints:=$(var hold_joints) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale)')"/>
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) controllers_file:=$(var controllers_file) hold_joints:=$(var hold_joints) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale) end_effector:=$(var end_effector)')"/>
 
   <!-- 1. Gazebo server. Starts unpaused, so /clock advances immediately. -->
   <group if="$(var enclosure)">
@@ -116,9 +120,16 @@
          substitution is passed through as a single argv entry, and the spawner
          derives its node name from the first one, giving
          "spawner_joint_state_broadcaster arm_trajectory_controller" - an
-         invalid node name. -->
+         invalid node name.
+
+         Which is also why the gripper gets a second, alternative spawner
+         line rather than a second spawner process: it keeps the list
+         literal AND keeps it to one spawner. Exactly one of the two runs. -->
     <node pkg="controller_manager" exec="spawner" name="controller_spawner"
-          output="screen"
+          output="screen" unless="$(equals $(var end_effector) none)"
+          args="joint_state_broadcaster arm_trajectory_controller gripper_controller"/>
+    <node pkg="controller_manager" exec="spawner" name="controller_spawner"
+          output="screen" if="$(equals $(var end_effector) none)"
           args="joint_state_broadcaster arm_trajectory_controller"/>
   </group>
 

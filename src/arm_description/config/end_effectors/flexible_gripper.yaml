@@ -1,0 +1,101 @@
+# Elephant Robotics myCobot Flexible Gripper (SKU 4010700060) - the one with
+# the white D-shaped housing and two cyan fin-ray fingers with red rubber pads.
+#
+# SINGLE SOURCE OF TRUTH for the gripper's description. The xacro macro, the
+# ros2_control block and the tests read these numbers.
+#
+# WHERE THE GEOMETRY COMES FROM. Elephant's own STEP file (Downloads page,
+# "Accessory 3D Models - myCobot Series", Flexible gripper):
+#   https://download.elephantrobotics.com/Product_3d_files/myCobot%20280%20%E9%85%8D%E4%BB%B6/%E6%9F%94%E6%80%A7%E5%A4%B9%E7%88%AA/%E6%9F%94%E6%80%A7%E5%A4%B9%E7%88%AA_230708.STEP
+# converted by scripts/flexible_gripper_from_step.py into the meshes in
+# meshes/flexible_gripper/. That file is a SIMPLIFIED export - housing, fins
+# and linkage fused into one solid, frozen OPEN - so the script splits it and
+# works out the closed pose. See meshes/flexible_gripper/SOURCE.md for every
+# judgement call, and re-run the script rather than hand-editing the boxes.
+#
+# Labels:
+#   CAD        measured off Elephant's STEP by the script
+#   MEASURED   measured off something else, cited
+#   PUBLISHED  Elephant's product parameter sheet
+#   ESTIMATED  a judgement call. Check it on the real gripper.
+#
+# FRAMES. gripper_base: origin at the centre of the 7-hole LEGO pin pattern on
+# the housing's flat bottom face (the face that meets the arm), +z toward the
+# fingertips (link6's +z), +x across the jaws, +y through the thickness (the
+# rectangular boss on the housing is on -y). Each jaw's frame sits at its
+# pivot with the same orientation; its mesh and boxes are stored CLOSED.
+#
+# Control, for the future hardware plugin: pymycobot
+#   set_gripper_value(0-100, speed, gripper_type=4)   100 = open, 0 = closed
+#   get_gripper_value(4)
+flexible_gripper:
+  mass: 0.105              # PUBLISHED "Weight 105g"
+
+  # MEASURED: the arm's link6.dae spans z 0..13.7 mm and link6's visual
+  # origin is z -12 mm, so the flange face is 1.7 mm out along link6 +z. The
+  # gripper's bottom face sits on it - the LEGO pins go INTO both parts, with
+  # no gap visible in Elephant's installation photo.
+  mount_offset: 0.0017
+
+  housing_mass: 0.074      # ESTIMATED share of the 105 g (servo + gears)
+  # CAD, gripper_base frame. Two boxes: the body and the rectangular boss.
+  housing_box_min: [-0.02900, -0.01403, -0.00002]
+  housing_box_max: [0.02900, 0.01505, 0.06216]
+  boss_box_min: [-0.02714, -0.03585, 0.01873]
+  boss_box_max: [0.01275, -0.01406, 0.04083]
+
+  finger_mass: 0.015       # ESTIMATED, each
+
+  # Each jaw, in its own frame at its pivot, stored CLOSED.
+  #   pivot     CAD fit - the joint origin in gripper_base. The real drive is a
+  #             four-bar linkage; a URDF joint is one rotation, so this is the
+  #             single pivot that stands the gripping face vertical on the
+  #             centreline with the fin base on its bracket. It lands near the
+  #             middle of the housing top, where the gear pair is.
+  #   box       collision: the fin plus its bracket. The guard can only read
+  #             primitives, and the test checks this box contains the mesh.
+  #   bracket   visual only - the white bracket plate under the fin. The STEP
+  #             fuses it into the linkage, so it is a box of ESTIMATED height.
+  #   pad       visual only - the red rubber pad along the gripping face.
+  # The two jaws differ by about a millimetre. That is the CAD, not noise from
+  # the fit; they are kept as drawn rather than forced symmetric.
+  left:                    # the +x jaw, driven by gripper_joint
+    pivot: [0.00310, 0.00000, 0.03357]
+    box_min: [-0.00310, -0.00885, 0.02843]
+    box_max: [0.02149, 0.01395, 0.10631]
+    bracket_min: [-0.00310, -0.00885, 0.02843]
+    bracket_max: [0.02149, 0.01395, 0.03641]
+    pad_min: [-0.00310, -0.00685, 0.04141]
+    pad_max: [0.00290, 0.01195, 0.10631]
+  right:                   # the -x jaw, gripper_mirror_joint (mimic)
+    pivot: [-0.00350, 0.00000, 0.03265]
+    box_min: [-0.02088, -0.00835, 0.02935]
+    box_max: [0.00356, 0.01445, 0.10713]
+    bracket_min: [-0.02088, -0.00835, 0.02935]
+    bracket_max: [0.00356, 0.01445, 0.03737]
+    pad_min: [-0.00244, -0.00635, 0.04237]
+    pad_max: [0.00356, 0.01245, 0.10713]
+
+  # CAD: each fin's gripping face leans exactly 45 deg in the STEP's open
+  # pose, and stands vertical closed. Joint 0 = closed, this = open.
+  open_angle: 0.78540
+
+  # rad. The jaws START this far inside open_angle, never on it - see the
+  # same key in adaptive_gripper.yaml for the Gazebo freeze that was measured
+  # when a gripper starts exactly on its limit. Mirrors
+  # cartesian_teleop.JOINT_LIMIT_MARGIN.
+  start_margin: 0.005
+
+  # ESTIMATED: the grasp point, halfway up the closed pads (fin base at
+  # z 0.070, tips at 0.140), on the centreline, mid-thickness of the fins.
+  # A fin-ray finger wraps an object along its length, so there is no single
+  # contact point; halfway is where an operator would aim. This is the IK tip.
+  tcp: [0.00000, 0.00260, 0.10500]
+
+  # ESTIMATED. Elephant publishes neither. 0.8 rad/s crosses the 0.785 rad
+  # stroke in about a second; cartesian_teleop's JOINT_SPEED_HEADROOM applies
+  # to the gripper too, so it is commanded at 60% of this. Effort is recorded
+  # intent only - gz does not enforce <effort> on position-commanded joints
+  # (docs/gazebo-physics.md section 2).
+  velocity: 0.8
+  effort: 0.3

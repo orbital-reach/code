@@ -27,6 +27,7 @@ Joy messages it would have published.
 import os
 
 from arm_teleop import cartesian_teleop as ct
+from arm_teleop import gripper_teleop as gt
 import pytest
 
 
@@ -76,7 +77,8 @@ def test_each_button_key_sends_the_button_cartesian_teleop_reads(keyboard):
                        (pygame.K_1, ct.BUTTON_LOCK_HORIZONTAL),
                        (pygame.K_2, ct.BUTTON_LOCK_DOWN),
                        (pygame.K_0, ct.BUTTON_LOCK_FREE),
-                       (pygame.K_b, ct.BUTTON_ENCLOSURE)):
+                       (pygame.K_b, ct.BUTTON_ENCLOSURE),
+                       (pygame.K_f, gt.BUTTON_GRIPPER_TOGGLE)):
         buttons = list(press(key).buttons)
         assert buttons[index] == 1, pygame.key.name(key)
         assert sum(buttons) == 1, pygame.key.name(key)
@@ -134,7 +136,7 @@ def test_the_button_array_is_long_enough_for_every_consumed_index(keyboard):
                 ct.BUTTON_JOINT_NEXT, ct.BUTTON_GO_HOME, ct.BUTTON_HEAD_MODE,
                 ct.BUTTON_GRAVITY_LOCK, ct.BUTTON_LOCK_HORIZONTAL,
                 ct.BUTTON_LOCK_DOWN, ct.BUTTON_LOCK_FREE,
-                ct.BUTTON_ENCLOSURE)
+                ct.BUTTON_ENCLOSURE, gt.BUTTON_GRIPPER_TOGGLE)
     assert len(press(pygame.K_TAB).buttons) > max(consumed)
 
 
@@ -143,8 +145,32 @@ def test_the_axis_array_is_long_enough_for_every_consumed_index(keyboard):
     pygame, _, press, _, _ = keyboard
     consumed = ct.AXIS_LINEAR + ct.AXIS_ANGULAR + (
         ct.AXIS_HEAD_TURN, ct.AXIS_HEAD_NOD, ct.AXIS_HEAD_SWING,
-        ct.AXIS_HEAD_SPIN, ct.AXIS_HEAD_TILT, ct.AXIS_HEAD_YAW)
+        ct.AXIS_HEAD_SPIN, ct.AXIS_HEAD_TILT, ct.AXIS_HEAD_YAW,
+        gt.AXIS_GRIPPER)
     assert len(press(pygame.K_w).axes) > max(consumed)
+
+
+def test_the_gripper_indices_are_not_claimed_by_the_arm(keyboard):
+    """
+    gripper_teleop and cartesian_teleop read the same /joy message.
+
+    They are two consumers of one contract, so a gripper index that the arm
+    also reads would make one key do two things at once - with no error in
+    either node, because each is right about its own half.
+    """
+    arm_buttons = {v for k, v in vars(ct).items() if k.startswith('BUTTON_')}
+    assert gt.BUTTON_GRIPPER_TOGGLE not in arm_buttons
+    assert gt.AXIS_GRIPPER >= ct.NUM_AXES, 'cartesian_teleop reads this axis'
+    # ... and not the assisted-mode reservation either.
+    assert gt.BUTTON_GRIPPER_TOGGLE not in (3, 4, 5)
+
+
+def test_r_and_v_hold_the_gripper_axis(keyboard):
+    """An axis, held while down - opening by one tick's worth would be useless."""
+    pygame, _, press, release, _ = keyboard
+    for key, sign in ((pygame.K_r, 1.0), (pygame.K_v, -1.0)):
+        assert press(key, hold=True).axes[gt.AXIS_GRIPPER] == sign, pygame.key.name(key)
+        assert release(key).axes[gt.AXIS_GRIPPER] == 0.0, pygame.key.name(key)
 
 
 def test_each_aim_key_drives_the_axis_head_mode_reads(keyboard):
@@ -199,6 +225,8 @@ def test_every_key_press_is_acknowledged_on_screen(keyboard):
     assert 'joint edit' in node.last_key_text()
     press(pygame.K_m)
     assert 'head mode' in node.last_key_text()
+    press(pygame.K_f)
+    assert 'gripper' in node.last_key_text()
     press(pygame.K_SLASH)
     assert 'not a control key' in node.last_key_text()
 

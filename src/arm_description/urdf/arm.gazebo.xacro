@@ -6,7 +6,8 @@
        hardware_plugin selects Gazebo, so a mock or real-hardware URDF comes
        out with no <gazebo> element and no extra links at all. -->
   <xacro:macro name="arm_gazebo_system"
-               params="controllers_file position_proportional_gain hold_joints">
+               params="controllers_file position_proportional_gain hold_joints
+                       end_effector:=none">
 
     <gazebo>
       <plugin filename="gz_ros2_control-system"
@@ -103,6 +104,17 @@
     <gazebo reference="ee_mount_joint">
       <preserveFixedJoint>true</preserveFixedJoint>
     </gazebo>
+
+    <!-- Same reasoning for the gripper. It mounts on link6, and lumped into
+         it the jaws' contacts would report as link6 - the one link a "the
+         fingers hit the floor" report most needs to NOT be. tcp_joint is
+         left to lump: tcp has no geometry and nothing in Gazebo refers to
+         it, so it becomes an SDF frame, which is all it is. -->
+    <xacro:if value="${end_effector != 'none'}">
+      <gazebo reference="gripper_mount_joint">
+        <preserveFixedJoint>true</preserveFixedJoint>
+      </gazebo>
+    </xacro:if>
 
   </xacro:macro>
 

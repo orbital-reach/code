@@ -35,7 +35,12 @@
        and joint6 on the same physical Z axis, which is a rank-2 Jacobian
        singularity that MoveIt Servo refuses to jog out of. See the "ready"
        group_state in arm.srdf, which mirrors these values. -->
-  <xacro:macro name="arm_ros2_control" params="name plugin_name initial_positions_file">
+  <!-- end_effector: what arm.urdf.xacro fitted to link6. A gripper's joints
+       come from its own macro file, which knows its mimics and where it
+       starts (open). They live with the gripper, not in
+       initial_positions.yaml, which belongs to the robot MODEL. -->
+  <xacro:macro name="arm_ros2_control"
+               params="name plugin_name initial_positions_file end_effector:=none">
     <xacro:property name="initial_positions"
                     value="${xacro.load_yaml(initial_positions_file)['initial_positions']}"/>
 
@@ -50,6 +55,13 @@
       <xacro:arm_joint_interface joint_name="joint4" initial_position="${initial_positions['joint4']}"/>
       <xacro:arm_joint_interface joint_name="joint5" initial_position="${initial_positions['joint5']}"/>
       <xacro:arm_joint_interface joint_name="joint6" initial_position="${initial_positions['joint6']}"/>
+
+      <xacro:if value="${end_effector == 'adaptive_gripper'}">
+        <xacro:adaptive_gripper_ros2_control_joints/>
+      </xacro:if>
+      <xacro:if value="${end_effector == 'flexible_gripper'}">
+        <xacro:flexible_gripper_ros2_control_joints/>
+      </xacro:if>
     </ros2_control>
   </xacro:macro>
 

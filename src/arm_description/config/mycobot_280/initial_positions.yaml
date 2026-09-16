@@ -7,31 +7,62 @@
 # it outright. The test arm had the same trap at its own zero pose - see the
 # note in arm.ros2_control.xacro.
 #
-# HOW THIS WAS CHOSEN. 400k random in-limit poses, scored by the condition
-# number of the 6x6 geometric Jacobian, keeping only poses that
+# HOW THIS WAS CHOSEN - re-picked 2026-09-15 for the flexible gripper
+# (config/end_effectors/). 1M random in-limit
+# poses, scored by the condition number of the 6x6 geometric Jacobian AT THE
+# TCP, the point cartesian_teleop now jogs, keeping only poses that
 #   - hold joint1 at 0 (it only rotates the whole arm, so it cannot change
 #     conditioning - pinning it keeps the arm pointing forward)
-#   - put the EE forward (x > 0.10) and 0.15-0.32 m up
-#   - sit 0.13-0.23 m out, comfortably inside the 280 mm envelope
-#   - keep EVERY joint at least 0.7 rad clear of its stop
-# Best result, rounded to 2 dp:
+#   - keep joints 2-6 at least 0.7 rad clear of their stops, with joint3 on
+#     the same (negative) elbow branch as the previous home
+#   - look forward and down, 35-65 deg below horizontal - ready to grasp
+#   - put the tcp forward (x > 0.10), at least 0.10 m up, 20 mm inside
+#     ee_bounds
+#   - keep every link inside body_bounds by 10 mm, the gripper's jaws swept
+#     through their WHOLE stroke included - and the bare arm's links too, so
+#     one home serves end_effector:=none as well
+# The best candidates scored 31.6-36. This one was picked over the 31.6 for
+# margin rather than conditioning: 20 mm clear of every bound, the most
+# clearance from every stop of any top candidate, the tcp high off the floor,
+# and joint6 near where it was, so the jaws open the way they did.
 #
-#   condition number 27.6, EE at (0.2098, -0.0767, 0.1595), nearest stop
-#   0.86 rad away.
+# MEASURED AGAINST WHAT IS SHIPPED NOW (2026-09-15, all three end effectors):
 #
-# WORTH KNOWING: ~27 is the best this arm does, against ~9.9 for the test arm
-# it replaces. That is geometry, not a bad search - the offset wrist costs
-# conditioning. It matters because cartesian_teleop's docstring notes MoveIt
-# Servo's default singularity threshold is 30; on this arm that leaves very
-# little headroom, so Servo would need its thresholds raised before it was a
-# viable fallback here.
+#   end effector       cond at tcp   tcp position            clearance
+#   adaptive_gripper      34.9       (0.168, -0.075, 0.199)   49.6 mm
+#   flexible_gripper      34.9       (0.172, -0.077, 0.205)   49.6 mm
+#   none                  34.7       (0.157, -0.074, 0.233)   49.6 mm
 #
-# The -0.0767 y is not an error: joint4 carries a -0.06462 m offset, so this
+# heading 55.9 deg below horizontal, nearest joint stop 1.55 rad away. The
+# clearance is to body_bounds with each gripper's linkage swept through its
+# whole stroke, and what binds it is link1 near the floor - the ARM, not any
+# gripper. test_adaptive_gripper and test_flexible_gripper hold whatever is
+# written here to that check.
+#
+# WHY IT MOVED, and why that reason is gone. The previous home,
+# (0, 0.11, -2.02, 1.00, -0.10, -0.10), was picked for the bare arm
+# (condition 27.6 at ee_mount). It was abandoned because the flexible
+# gripper, then modelled as boxes 187 mm long, put a jaw 24 mm outside
+# body_bounds there - and HOME validates its own destination with the jaws
+# swept, so it could never have finished. Both grippers are now built from
+# Elephant's CAD and reach only ~109 mm past link6, and the OLD home is
+# measured to be inside body_bounds again with either of them. This home is
+# kept because it is the verified, shipped one and holds more clearance, not
+# because the old one is still illegal.
+#
+# WORTH KNOWING: ~27 at ee_mount was the best the bare arm does, against ~9.9
+# for the test arm it replaced - the offset wrist costs conditioning. A long
+# tool costs a little more on top. It matters because cartesian_teleop's
+# docstring notes MoveIt Servo's default singularity threshold is 30, which
+# this home now exceeds, so Servo would need its thresholds raised before it
+# was a viable fallback here.
+#
+# The negative y is not an error: joint4 carries a -0.06462 m offset, so this
 # arm is not left/right symmetric.
 initial_positions:
   joint1:  0.00
-  joint2:  0.11
-  joint3: -2.02
-  joint4:  1.00
-  joint5: -0.10
-  joint6: -0.10
+  joint2:  0.43
+  joint3: -1.33
+  joint4: -0.08
+  joint5: -0.08
+  joint6:  0.10

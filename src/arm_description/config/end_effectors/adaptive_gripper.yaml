@@ -1,0 +1,153 @@
+# Elephant Robotics myCobot 280 Adaptive Gripper (myCobot_gripperAg_white) - the
+# white two-finger parallel gripper on a gear + parallelogram linkage.
+#
+# SINGLE SOURCE OF TRUTH for the gripper's description. The xacro macro, the
+# ros2_control block and the tests read these numbers.
+#
+# WHERE THE GEOMETRY COMES FROM. Elephant's own ROS 2 description,
+#   github.com/elephantrobotics/mycobot_ros2 @ d42ff61a78122c79246623391540d75738b03b23
+#   mycobot_description/urdf/adaptive_gripper/
+# converted by scripts/adaptive_gripper_from_urdf.py into the meshes in
+# meshes/adaptive_gripper/. Only its meshes and its joint tree are used - see
+# meshes/adaptive_gripper/SOURCE.md for what is wrong with the rest - and the
+# CAD numbers below are that script's output: re-run it rather than
+# hand-editing them.
+#
+# Labels:
+#   CAD        measured off Elephant's meshes and joint tree by the script
+#   MEASURED   measured off something else, cited
+#   PUBLISHED  Elephant's product parameter sheet
+#   ESTIMATED  a judgement call. Check it on the real gripper.
+#
+# FRAMES. gripper_base: origin at the centre of the 7-hole LEGO pin pattern on
+# the housing's flat mounting face (the face that meets the arm), +z toward the
+# fingertips (link6's +z), +x across the jaws, y through the thickness - the
+# same convention as the flexible gripper. The gripper is NOT centred on its
+# pins: the housing bulges ~10 mm toward -y and the fingers sit ~10 mm toward
+# +y. That is Elephant's CAD, not an error here. Each linkage link's frame sits
+# at its pivot with gripper_base's orientation; its mesh is stored at q = 0.
+#
+# Control, for the future hardware plugin - pymycobot, as Elephant's own
+# mycobot_280/slider_control_adaptive_gripper.py drives it:
+#   set_gripper_value(round(100 * (q - closed) / (open - closed)), speed, gripper_type=1)
+# 0 = closed, 100 = open, linear in gripper_joint. (The flexible gripper is
+# gripper_type=4.)
+adaptive_gripper:
+  # PUBLISHED: 110 g on the myCobot 280 M5 accessory page, 100 g on the
+  # general accessory sheet. The heavier is used. The link masses below plus
+  # tcp's 1 g token add up to it.
+  mass: 0.110
+
+  # MEASURED, as for the flexible gripper: link6.dae spans z 0..13.7 mm and
+  # link6's visual origin is z -12 mm, so the flange face is 1.7 mm out along
+  # link6 +z. CAD agrees independently: Elephant's on-arm URDF mounts this
+  # gripper 34 mm out from their flange frame, which puts the mounting face
+  # 1.68 mm past it.
+  mount_offset: 0.0017
+  # rad about link6 z. 0 is Elephant's own orientation. The LEGO pins also let
+  # it go on turned half a turn - set pi for that.
+  mount_yaw: 0.0
+
+  # rad, gripper_joint. CAD: Elephant's on-arm URDF and their driver both use
+  # this range (their standalone URDF says -0.70). closed must be the LOWER
+  # limit and open the UPPER, the order gripper_teleop relies on.
+  closed: -0.74            # CAD: pads 3.57 mm apart
+  open: 0.15               # CAD: pads 43.45 mm apart. PUBLISHED clamp range
+                           #      20-45 mm - measure the minimum on arrival
+
+  # rad. The gripper STARTS this far inside `open`, never on it. MEASURED
+  # 2026-09-15 in Gazebo: started exactly on the upper limit, the jaws ignored
+  # the first close entirely - the controller reference sat at -0.735 while
+  # /joint_states held +0.1500 - until some other joint moved, and then they
+  # snapped shut. Same freeze as docs note for the lower limit. Mirrors
+  # cartesian_teleop.JOINT_LIMIT_MARGIN, where every other "never sit on a
+  # limit" number comes from.
+  start_margin: 0.005
+
+  # ESTIMATED. Elephant publishes neither ("fast closing"). 1.0 rad/s crosses
+  # the 0.89 rad stroke in 0.9 s; cartesian_teleop's JOINT_SPEED_HEADROOM
+  # applies to the gripper too, so it is commanded at 60% of this. Effort is
+  # recorded intent only - gz does not enforce <effort> on position-commanded
+  # joints (docs/gazebo-physics.md section 2).
+  velocity: 1.0
+  effort: 0.3
+
+  # rad. A mimic joint's limits are its multiplier times [closed, open],
+  # widened by this each side, so no mimic ever sits ON a limit of its own:
+  # in Gazebo a joint servoed exactly onto its limit can freeze there.
+  # Elephant's own mimic limits are unusable - they stop the fingers at 0.5
+  # rad when the linkage needs 0.74.
+  mimic_limit_margin: 0.01
+
+  axis: [0.0, -1.0, 0.0]   # CAD: every joint turns about gripper_base -y
+
+  base:
+    mass: 0.079            # ESTIMATED: housing, servo and gears
+    box_min: [-0.02900, -0.03585, 0.00000]   # CAD
+    box_max: [0.02900, 0.01505, 0.06223]
+
+  # The linkage. multiplier is of gripper_joint, as in Elephant's <mimic>s;
+  # the driven joint's is 1.0 and it has no <mimic>. Every mimic follows
+  # gripper_joint DIRECTLY, even the fingers: ros2_control does not chain
+  # mimics. A finger rides on its crank and turns back by the same angle,
+  # which is what keeps it parallel to itself.
+  #   origin    CAD - the joint origin, in the parent link's frame
+  #   box       CAD - collision, the mesh's bounds in the link's own frame
+  #   mass      ESTIMATED
+  links:
+    left_crank:
+      joint: gripper_joint
+      parent: gripper_base
+      origin: [-0.01200, 0.00185, 0.03732]
+      multiplier: 1.0
+      mass: 0.004
+      box_min: [-0.03219, -0.00180, -0.01423]
+      box_max: [0.01284, 0.00320, 0.01930]
+    left_rocker:
+      joint: gripper_left_rocker_joint
+      parent: gripper_base
+      origin: [-0.00500, 0.00185, 0.05932]
+      multiplier: 1.0
+      mass: 0.004
+      box_min: [-0.03244, -0.00180, -0.00467]
+      box_max: [0.00348, 0.01820, 0.01962]
+    left_finger:
+      joint: gripper_left_finger_joint
+      parent: gripper_left_crank
+      origin: [-0.02700, 0.00000, 0.01600]
+      multiplier: -1.0
+      mass: 0.007
+      box_min: [-0.00568, -0.00213, -0.00498]
+      box_max: [0.01876, 0.01853, 0.05322]
+    right_crank:
+      joint: gripper_right_crank_joint
+      parent: gripper_base
+      origin: [0.01200, 0.00185, 0.03732]
+      multiplier: -1.0
+      mass: 0.004
+      box_min: [-0.01400, -0.00180, -0.01426]
+      box_max: [0.03097, 0.00320, 0.01967]
+    right_rocker:
+      joint: gripper_right_rocker_joint
+      parent: gripper_base
+      origin: [0.00500, 0.00185, 0.05932]
+      multiplier: -1.0
+      mass: 0.004
+      box_min: [-0.00449, -0.00180, -0.00468]
+      box_max: [0.03123, 0.01820, 0.02000]
+    right_finger:
+      joint: gripper_right_finger_joint
+      parent: gripper_right_crank
+      origin: [0.02700, 0.00000, 0.01600]
+      multiplier: 1.0
+      mass: 0.007
+      box_min: [-0.01997, -0.00213, -0.00460]
+      box_max: [0.00446, 0.01853, 0.05359]
+
+  # CAD + ESTIMATED: the grasp point, the centre of the closed pads (pads
+  # span z 0.0945..0.1205, y 0.0001..0.0200). Parallel pads slide 18 mm back
+  # toward the housing as they open, so an object is held somewhere between
+  # here and there; the closed centre is where an operator would aim. This is
+  # the IK tip. It is 10 mm off the joint6 axis, as on the real gripper, so
+  # spinning joint6 swings it round a 10 mm circle.
+  tcp: [-0.00061, 0.01005, 0.10751]

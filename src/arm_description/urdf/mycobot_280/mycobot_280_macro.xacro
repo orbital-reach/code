@@ -65,8 +65,33 @@
 
          set here with roughly 20-50% headroom. joint1 and joint6 come out at
          exactly zero because their axes are parallel to gravity and to the
-         modelled payload's own centre of mass respectively; joint6's figure
-         will NOT stay zero once a real gripper hangs off-axis.
+         modelled payload's own centre of mass respectively.
+
+         RE-DERIVED 2026-09-15 WITH EACH GRIPPER FITTED, the same method,
+         which reproduced the bare-arm table above to within 0.002 N.m
+         (sampling noise - the max over random poses). Each gripper's own mass
+         is in its links; the payload is a point mass at its tcp, ~109 mm past
+         link6 (34 mm past ee_mount, where the 250 g case above was modelled).
+         Worse of jaws open and closed:
+
+                                       joint2  joint3  joint4  joint5  joint6
+           adaptive, nothing held       1.175   0.626   0.265   0.162   0.006
+           adaptive + 140 g at tcp      1.680   0.980   0.488   0.374   0.008
+           adaptive + 150 g at tcp      1.717   1.007   0.505   0.389   0.009
+           flexible + 100 g at tcp      1.521   0.870   0.419   0.315   0.004
+           flexible + 145 g at tcp      1.685   0.985   0.492   0.382   0.005
+
+         140 g (adaptive) and 145 g (flexible) are what the arm's 250 g rating
+         leaves once that gripper is on; 150 g and 100 g are the grippers' own
+         published grip ratings. The ceilings are UNCHANGED: the binding joint
+         is joint2, which keeps 16% headroom at either gripper's realistic
+         load and 14% at the adaptive gripper's full 150 g rating - worth
+         knowing before lifting anything heavy on the real arm.
+
+         joint6 is no longer exactly zero with the adaptive gripper: its mass
+         sits ~10 mm off the joint6 axis, so it loads that joint a little
+         whatever it holds. Tiny against a 0.5 N.m ceiling, but the reason
+         the bare-arm zero was never a law.
 
          1.667 N.m is ~17 kg.cm, which is a plausible class for this arm's
          servos - a useful sanity check that the mass budget is not wild.

@@ -11,7 +11,7 @@ publishes `sensor_msgs/Joy` on `/joy` using this fixed layout, regardless
 of the physical device behind it. Nothing downstream of this topic knows
 or cares which device produced a given message.
 
-**axes[9]** (float, roughly -1.0 to 1.0). The second column is what the
+**axes[10]** (float, roughly -1.0 to 1.0). The second column is what the
 axis means in `CARTESIAN`; the third is what the same axis means in `HEAD`,
 where the basis swivels with the tool:
 
@@ -26,8 +26,9 @@ where the basis swivels with the tool:
 | 6     | *(unused)* | **turn** the head - direct jog on the base swivel | `←` `→` |
 | 7     | *(unused)* | **nod** the head - direct jog on the wrist pitch  | `↑` `↓` |
 | 8     | *(unused)* | **swing** the head - direct jog on the wrist yaw  | `,` `.` |
+| 9     | **gripper** - open (+) / close (-) while held, every mode (`gripper_teleop`) | same | `r` `v` |
 
-**buttons[14]** (int, edge-triggered: 1 for one publish cycle per press):
+**buttons[15]** (int, edge-triggered: 1 for one publish cycle per press):
 
 | index | meaning                          | keyboard |
 |-------|-----------------------------------|----------|
@@ -45,6 +46,7 @@ where the basis swivels with the tool:
 | 11    | head_mode_toggle (CARTESIAN <-> HEAD) | `m`  |
 | 12    | gravity_lock (level the control frame) | `g` |
 | 13    | enclosure (workspace limits on/off) | `b` |
+| 14    | **gripper_toggle** (open fully / close fully; `gripper_teleop`) | `f` |
 
 Halt latches: press once to stop, again to resume. It stops **every** mode,
 HOME included. It is not a hold-to-run deadman - that is the safer pattern
@@ -59,10 +61,17 @@ reserved for the assisted-mode work. Button 3 in particular is the future
 manual/assisted switch, a different kind of "mode" from JOINT_EDIT and
 HEAD, which is why both of those got new indices instead of reusing it.
 
-Buttons 7-13 were **appended**, and that is backward-compatible: every read
+Buttons 7-14 were **appended**, and that is backward-compatible: every read
 is bounds-checked, so a device that only sends the original seven reports
 "not pressed" for the rest. A new driver may send as few buttons as it
 likes. It must not reorder them.
+
+Button 14 and axis 9 are the gripper's, and are read by a **different node**,
+`gripper_teleop`, from the same `/joy` message - see "The gripper" below.
+Two consumers of one contract is why `test_keyboard_contract.py` checks that
+no index is claimed by both. The gripper did not take button 5 ("grasp"):
+that stays reserved for the assisted-mode sequencer's grasp *step*, the same
+reasoning that kept JOINT_EDIT and HEAD off button 3.
 
 In JOINT_EDIT, **axis 0** (`w`/`s`) jogs the selected joint instead of
 moving the end effector forward and back. Reusing an axis rather than
@@ -79,9 +88,10 @@ bounds-checked rule as buttons, so a six-axis device keeps working
 untouched and simply never asks the head to turn.
 
 A real two-stick gamepad has eight axes (two sticks, two triggers, a hat),
-so one of these pairs will have to land on a shift layer when a physical
-controller arrives. Recorded here now rather than discovered at
-integration.
+and the contract now has ten, so at least two pairs will have to land on a
+shift layer when a physical controller arrives. The gripper hold (axis 9) is
+the natural fit for the triggers, which is why it is an axis at all.
+Recorded here now rather than discovered at integration.
 
 Both `/joy` and `/joint_states` are published and subscribed **best-effort**
 with a shallow queue. Reliable QoS is wrong for teleop: over a lossy link it
@@ -104,8 +114,11 @@ the arm acts on stale input. For both topics only the newest sample matters.
 Press `m`. In `CARTESIAN`, `w` means "+x in the world" however the gripper
 is pointing. In `HEAD`, link6 is treated as a head: the direction it looks
 defines a **control frame**, and `w` means forward *from where the tool is
-pointing*. At the myCobot's home pose the tool looks 52 deg below
-horizontal, so those two are 52 deg apart and the difference is obvious.
+pointing*. At the myCobot's home pose the tool looks 56 deg below
+horizontal, so those two are 56 deg apart and the difference is obvious.
+(It was 52 deg before the gripper moved home. Several measurements in this
+section were taken from that earlier pose, with the tip at `ee_mount`, and
+say so.)
 
 The frame is drawn in RViz as a three-arrow triad at the end effector -
 red forward, green left, blue up - with a text label saying which mode is
@@ -130,7 +143,7 @@ these three joints were chosen:
 | `joint1` | **turn** | pure azimuth; heading elevation never changes |
 | `joint4` | **nod** | its axis is horizontal at every pose, `max abs(axis . worldZ) = 3.7e-06` |
 | `joint5` | **swing** | always perpendicular to the heading, so it turns the head 1:1 - but *which way* depends on the pose (sideways at home) |
-| `joint6` | **gripper spin** | pure spin about the heading, `max abs(axis x heading) = 0.0`, and the EE moves **0.0 mm** |
+| `joint6` | **gripper spin** | pure spin about the heading, `max abs(axis x heading) = 0.0`, and `ee_mount` moves **0.0 mm** (the `tcp` is a different matter - see "The gripper") |
 
 `joint5` is a neck joint, but it is the "shake", not the "nod". `joint4` is
 the nod. And because `joint6` spins about the heading for free, the "rotate
@@ -163,8 +176,10 @@ likeliest way to misread this mode:
 Pressing `1` or `2` solves once for the **nod and swing angles** that put
 the heading at that elevation, then walks the two joints there - hands off
 for a second or so - and holds it with IK from then on. The EE moves while
-it does (92 mm for ground-facing from the home pose, 165 mm for level);
-that is the cost of re-aiming a head that is attached to an arm.
+it does (92 mm for ground-facing, 165 mm for level, measured at `ee_mount`
+from the pre-gripper home; the `tcp` sits ~34 mm further out, so expect
+a little more); that is the cost of re-aiming a head that is attached to an
+arm.
 
 That acquisition is deliberately not an IK problem, and the first version
 getting it wrong is instructive. Asking IK to rotate the tool while holding
@@ -176,8 +191,8 @@ no IK to fail. Measured, both locks now come out under 0.9 rad on either
 joint and arrive in 1-2 s.
 
 One joint is not enough, either: the nod's axis is not perpendicular to the
-heading in general, so it sweeps a small circle. From the home pose that
-circle bottoms out at **-84 deg**, and a nod-only acquisition of the
+heading in general, so it sweeps a small circle. From the pre-gripper home
+pose that circle bottoms out at **-84 deg**, and a nod-only acquisition of the
 ground-facing lock runs to the joint stop without ever reaching -90.
 
 `aim_joints_for_lock` is **Newton on elevation with a minimum-norm step**,
@@ -319,6 +334,12 @@ Joint edit still enforces the per-joint velocity ceiling, the joint limits
 (the joint clamps at its stop instead of refusing to move), halt, and both
 watchdogs.
 
+"At its stop" means 5 mrad short of the URDF limit (`JOINT_LIMIT_MARGIN`),
+in every mode. Commanded exactly onto its limit, a joint in Gazebo can
+freeze there: `joint6` driven to its +3.124 stop would not come back off it
+with `s` or with HOME, and the log blamed "something blocking it". Any other
+joint moving frees it, which is also the way out on an older build.
+
 **Every mode keeps the whole arm inside the enclosure**, not just the end
 effector. Each link's collision box is checked against `body_bounds` (the
 enclosure interior less `body_margin`), and a step that would take any link
@@ -356,6 +377,8 @@ which joint is selected.
 | `/arm_teleop/select_joint` | `std_msgs/String` | `joint_edit_markers` | a click on a joint's name (a request) |
 | `/arm_teleop/mode` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative |
 | `/arm_teleop/selected_joint` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative |
+| `/arm_teleop/halted` | `std_msgs/Bool` | `cartesian_teleop` | latched, authoritative; `gripper_teleop` obeys it |
+| `/gripper_controller/joint_trajectory` | `trajectory_msgs/JointTrajectory` | `gripper_teleop` | one point, one tick out, as for the arm |
 
 `/joint_jog` uses the standard `control_msgs/JointJog` on purpose, since it
 is what MoveIt Servo's joint-jog input consumes. `cartesian_teleop` converts
@@ -371,6 +394,71 @@ keyboard indefinitely. Mode and selection are `std_msgs/String` only
 because `arm_teleop` is an `ament_python` package and cannot generate
 message types. A real message belongs in an interface package once the
 manual/assisted modes arrive.
+
+## The gripper
+
+Three end effectors, chosen with `end_effector:=`:
+
+| value | what | opens to |
+|---|---|---|
+| `adaptive_gripper` | **the default.** Elephant Robotics' myCobot 280 Adaptive Gripper: two parallel fingers on a gear-coupled pair of parallelograms | 3.6 - 43.5 mm between the pads |
+| `flexible_gripper` | Elephant Robotics' myCobot Flexible Gripper: two fin-ray fingers | pads together - 132 mm across the tips |
+| `none` | the bare arm, exactly as it was | - |
+
+Both grippers are built from **Elephant's own CAD**, and every number, where
+it came from, and what to measure when the real one arrives are in
+`arm_description/config/end_effectors/<name>.yaml`, with the mesh provenance
+and the vendor defects that were fixed in
+`arm_description/meshes/<name>/SOURCE.md`. Either way the keys, the
+controller and the node below are the same - the gripper's one driven joint
+is `gripper_joint` whichever is fitted.
+
+| key | sends | does |
+|---|---|---|
+| `f` | button 14, `gripper_toggle` | open fully, or close fully. Pressed while the jaws are moving, it reverses them |
+| `r` / `v`, held | axis 9, `gripper` +/- | open / close gradually for as long as the key is down; on an analog trigger the speed follows the pull. Overrides a toggle in progress |
+
+- **One command DOF**, like the real gripper. `gripper_joint` is commanded
+  through `gripper_controller`; every other gripper joint is a URDF
+  `<mimic>` that the hardware layer drives - one on the flexible gripper
+  (the other jaw), five on the adaptive one (its cranks, rockers and
+  fingers). Closed and open are 5 mrad inside the joint's lower and upper
+  limits - never on them, for the reason under JOINT_EDIT below; closed
+  exactly on its limit, the flexible jaw froze shut in Gazebo. That range
+  maps linearly onto pymycobot's `set_gripper_value(0-100, speed,
+  gripper_type=N)` with 0 = closed, `N` = 1 for the adaptive gripper and 4
+  for the flexible one; the log reports "% open" on that scale.
+- **Its own node, `gripper_teleop`.** `cartesian_teleop` keeps its modes in
+  one process because it is the only writer of the arm's command; the
+  gripper has its own joint and controller, so none of that applies, and the
+  arm node stays gripper-agnostic. The gripper still follows the arm node's
+  rules: halt (`/arm_teleop/halted`) stops it and cancels a toggle; stale
+  `/joy` stops a hold but lets a toggle finish, the same rule HOME follows;
+  stale `/joint_states` holds; commands move at 60% of the URDF velocity.
+- **The point you jog moved.** Cartesian and HEAD jogging now move and
+  rotate the `tcp`, between the fingertip pads, ~109 mm past `link6` (34 mm
+  past `ee_mount`) with either gripper, so `u o i k j l` turn the gripper
+  about what it is holding rather than about the wrist. `ee_bounds` binds on
+  the `tcp` too. `tip_link:=ee_mount` at launch gives back the old
+  wrist-flange pivot.
+- **The adaptive gripper's `tcp` is ~10 mm off the `joint6` axis**, because
+  the real gripper is: its body hangs to one side of the flange and its
+  fingers to the other. So "gripper spin" swings the grasp point round a
+  ~10 mm circle instead of turning it in place. That is the hardware, not a
+  modelling slip; the flexible gripper is nearly centred (2.6 mm).
+- **The enclosure guard sees the gripper**, every link of it, across the
+  whole stroke - not at whatever angle it happens to be - so opening the
+  gripper beside a wall can never be what puts a finger through it. It
+  follows the `<mimic>`s too: the adaptive gripper's fingers are checked
+  where its linkage can actually put them, not at every tilt their own
+  joint limits would allow.
+- **Home was moved** for the flexible gripper's first, box-shaped model and
+  is no longer forced by either gripper - see `initial_positions.yaml`,
+  which records the clearance measured with each of the three.
+- **Not yet: holding things in Gazebo.** gz does not enforce `<effort>` on a
+  position-commanded joint (`docs/gazebo-physics.md` section 2), so closing
+  on a rigid object pushes with unbounded force. The jaws open and close
+  and collide; grasping a simulated object is follow-up work.
 
 ## Why keyboard mapping is hardcoded, not YAML
 
@@ -390,8 +478,8 @@ then - not preemptively.
   WSLg, hence the pygame window instead.) Press Esc or close the window
   to stop. The window lists held movement keys and, for two seconds after
   any other key, what that key sent. Keys that aren't controls say so, and
-  the reserved `1 2 0 3 4 5` say "not wired up yet", so nothing you press
-  goes silently unacknowledged.
+  the reserved `3 4 5` say "not wired up yet", so nothing you press goes
+  silently unacknowledged.
 - **`cartesian_teleop`** - subscribes `/joy`, integrates axes[0:6] into a
   target end-effector pose (translation in the fixed `base_link` frame,
   so a key means the same physical direction regardless of wrist
@@ -408,13 +496,14 @@ then - not preemptively.
   a viable fallback). Also owns JOINT_EDIT and HOME (see "Modes" above);
   all three live in this one node because it is the only writer of the
   commanded joint vector, which makes a mode switch a local state change
-  instead of a handover between nodes. Orientation-lock and assisted-mode
-  buttons (indices 0-5 above) are not yet consumed.
+  instead of a handover between nodes. The assisted-mode buttons (indices
+  3-5 above) are not yet consumed.
 
   Parameters:
 
   | name | default | meaning |
   |------|---------|---------|
+  | `tip_link` | `ee_mount` | the link jogging moves and rotates. Every launch file sets it to `tcp` (between the fingertips with the gripper, on `ee_mount` without); the node's own default is kept for callers that pass nothing |
   | `linear_scale` | `0.10` | m/s at full axis deflection |
   | `angular_scale` | `0.5` | rad/s at full axis deflection |
   | `closed_loop` | `false` | re-seed IK from measured `/joint_states` every tick instead of chaining our own commands, and enable the command-vs-measurement divergence watchdog. Leave `false` for mock hardware; set `true` for real servos, which lag behind what they were told. Note this seeds the IK **only** — the per-tick step ceiling is always measured against the last command, never against the measurement, or plant lag would eat the command's own velocity budget |
@@ -450,6 +539,14 @@ then - not preemptively.
   `base_link`) is where the bottom of the column stands, and
   `selector_spacing` (default `0.035` m) is the gap between names. Move the
   column if a different arm or enclosure puts something in the way.
+
+- **`gripper_teleop`** - turns `/joy` button 14 and axis 9 into
+  `gripper_joint` commands on `/gripper_controller/joint_trajectory`. Reads
+  the joint's range and speed from `robot_description`; refuses to start
+  with a clear message if there is no gripper, or if pointed at a mimic
+  joint. Only launched when `end_effector` is not `none`. See "The gripper"
+  above. Parameters: `joint` (default `gripper_joint`) and
+  `trajectory_topic`.
 
 ## Kinematics
 

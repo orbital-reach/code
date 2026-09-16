@@ -20,11 +20,11 @@ from ament_index_python.packages import get_package_share_directory
 from arm_teleop import control_frame as cf
 from arm_teleop.cartesian_teleop import (
     AXIS_HEAD_NOD, AXIS_HEAD_SPIN, AXIS_HEAD_SWING, AXIS_HEAD_TILT,
-    AXIS_HEAD_TURN, AXIS_HEAD_YAW, BODY_SKIN, BUTTON_ENCLOSURE, BUTTON_GO_HOME,
-    BUTTON_GRAVITY_LOCK, BUTTON_HEAD_MODE, BUTTON_JOINT_EDIT,
-    BUTTON_LOCK_DOWN, BUTTON_LOCK_FREE, BUTTON_LOCK_HORIZONTAL,
-    CartesianTeleop, MODE_CARTESIAN, MODE_HEAD, MODE_HOME, MODE_JOINT_EDIT,
-    NUM_AXES,
+    AXIS_HEAD_TURN, AXIS_HEAD_YAW, BODY_SKIN, build_chain, BUTTON_ENCLOSURE,
+    BUTTON_GO_HOME, BUTTON_GRAVITY_LOCK, BUTTON_HEAD_MODE, BUTTON_JOINT_EDIT,
+    BUTTON_JOINT_NEXT, BUTTON_LOCK_DOWN, BUTTON_LOCK_FREE,
+    BUTTON_LOCK_HORIZONTAL, CartesianTeleop, JOINT_LIMIT_MARGIN,
+    MODE_CARTESIAN, MODE_HEAD, MODE_HOME, MODE_JOINT_EDIT, NUM_AXES,
 )
 import numpy as np
 import PyKDL as kdl
@@ -32,14 +32,17 @@ import pytest
 import rclpy
 from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState, Joy
+from urdf_parser_py.urdf import URDF
 import xacro
 
 NUM_BUTTONS = 14
 
-# The myCobot's startup pose, from arm_description's initial_positions.yaml,
-# and the heading it puts the tool on: 52 deg below horizontal, pointing
-# forward and down. Every "forward is not base +x" claim here needs that
-# heading to be tilted, so it is asserted rather than assumed.
+# The pose the bare myCobot started in until the flexible gripper moved home
+# (see initial_positions.yaml), and the heading it puts the tool on: 52 deg
+# below horizontal, pointing forward and down. Kept as this file's seed
+# because every measurement below was taken from it, and it is still a valid
+# pose for the bare arm these tests run. Every "forward is not base +x" claim
+# here needs that heading to be tilted, so it is asserted rather than assumed.
 HOME = [0.0, 0.11, -2.02, 1.00, -0.10, -0.10]
 HOME_HEADING = (0.6107, -0.0998, -0.7856)
 
@@ -47,8 +50,11 @@ HOME_HEADING = (0.6107, -0.0998, -0.7856)
 @pytest.fixture(scope='module')
 def urdf():
     share = pathlib.Path(get_package_share_directory('arm_description'))
+    # The bare arm, tip at ee_mount - HEAD mode's mechanics, measured on the
+    # arm they were designed on. The gripper changes the tip, not the mode.
     doc = xacro.process_file(str(share / 'urdf' / 'arm.urdf.xacro'),
-                             mappings={'robot_model': 'mycobot_280'})
+                             mappings={'robot_model': 'mycobot_280',
+                                       'end_effector': 'none'})
     return doc.toxml()
 
 
@@ -164,6 +170,25 @@ def test_the_home_pose_actually_looks_down_and_forward(arm):
     """
     assert arm.heading() == pytest.approx(np.array(HOME_HEADING), abs=1e-3)
     assert arm.elevation_deg() == pytest.approx(-51.8, abs=0.2)
+
+
+def test_jogging_a_joint_into_its_stop_ends_just_short_of_it(arm, urdf):
+    """
+    A joint commanded exactly onto its URDF limit froze there in Gazebo.
+
+    joint6, driven to its +3.12414 stop in JOINT_EDIT, would not come back
+    off it - not with s, not with HOME. So the node narrows every limit by
+    JOINT_LIMIT_MARGIN, and jogging into a stop has to end that far short.
+    """
+    _, _, urdf_limits, _ = build_chain(URDF.from_xml_string(urdf), 'base_link', 'ee_mount')
+    arm.press(BUTTON_JOINT_EDIT)
+    for _ in range(5):
+        arm.press(BUTTON_JOINT_NEXT)
+    assert arm.node.joint_names[arm.node.selected] == 'joint6'
+    arm.run(500, {0: 1.0})
+    hi = urdf_limits[5][1]
+    assert arm.node.q_cmd[5] == pytest.approx(hi - JOINT_LIMIT_MARGIN, abs=1e-9)
+    assert max(m.points[0].positions[5] for m in arm.sent) < hi - JOINT_LIMIT_MARGIN / 2
 
 
 # ---- translation in the control frame -----------------------------------

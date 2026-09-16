@@ -4,10 +4,13 @@
        to switch to Gazebo or real hardware later without touching
        anything else in this file. -->
   <arg name="hardware_plugin" default="mock_components/GenericSystem"/>
+  <!-- adaptive_gripper, flexible_gripper or none. See
+       arm_description/urdf/arm.urdf.xacro. -->
+  <arg name="end_effector" default="adaptive_gripper"/>
 
   <let name="urdf_path" value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
-       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin)')"/>
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector)')"/>
   <!-- Single source of truth for controller config, shared with the teleop
        bringup (arm_bringup/launch/teleop.launch.py) so the two stacks cannot
        drift out of sync again. -->
@@ -37,6 +40,9 @@
 
   <node pkg="controller_manager" exec="spawner" name="arm_trajectory_controller_spawner"
         args="arm_trajectory_controller"/>
+
+  <node pkg="controller_manager" exec="spawner" name="gripper_controller_spawner"
+        args="gripper_controller" unless="$(equals $(var end_effector) none)"/>
 
   <node pkg="rviz2" exec="rviz2" name="rviz2"
       args="-d $(find-pkg-share arm_description)/rviz/view_arm.rviz" />

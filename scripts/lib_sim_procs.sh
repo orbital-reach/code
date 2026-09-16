@@ -15,12 +15,13 @@
 SIM_PUBLISHER_EXES='(ros_gz_bridge/bridge_node|ros_gz_sim/gzserver|robot_state_publisher/robot_state_publisher|tf2_ros/static_transform_publisher)$'
 # joint_edit_markers is here, not just in SIM_ALL: it publishes /joint_jog,
 # and an orphan still holding a pending ring drag would push that joint in
-# the NEXT sim the moment its cartesian_teleop came up.
-SIM_PUBLISHER_PY='(enclosure_markers[.]py|arm_teleop/(cartesian_teleop|joint_edit_markers)|ros2 launch arm_gazebo)'
+# the NEXT sim the moment its cartesian_teleop came up. gripper_teleop is here
+# for the same reason: an orphan would drive the next sim's gripper.
+SIM_PUBLISHER_PY='(enclosure_markers[.]py|arm_teleop/(cartesian_teleop|gripper_teleop|joint_edit_markers)|ros2 launch arm_gazebo)'
 
 # Everything a sim run starts, viewers included.
 SIM_ALL_EXES='(ros_gz_bridge/bridge_node|ros_gz_sim/gzserver|robot_state_publisher/robot_state_publisher|tf2_ros/static_transform_publisher|rviz2/rviz2)$'
-SIM_ALL_PY='(enclosure_markers[.]py|arm_teleop/((cartesian|keyboard)_teleop|joint_edit_markers)|ros2 launch arm_gazebo)'
+SIM_ALL_PY='(enclosure_markers[.]py|arm_teleop/((cartesian|keyboard|gripper)_teleop|joint_edit_markers)|ros2 launch arm_gazebo)'
 
 # sim_find_procs <exe_regex> <python_regex> -> PIDs, one per line.
 # Skips this shell and its parent so a script never matches itself.

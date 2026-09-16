@@ -12,9 +12,10 @@ prefers Python, and this node tracks a commanded straight line to within
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
-from launch.conditions import IfCondition
+from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import (
-    Command, FindExecutable, LaunchConfiguration, PathJoinSubstitution)
+    Command, EqualsSubstitution, FindExecutable, LaunchConfiguration,
+    PathJoinSubstitution)
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
@@ -43,6 +44,15 @@ def generate_launch_description():
             description='Mode to start in: CARTESIAN (translate along fixed '
                         'base axes) or HEAD (translate along the control '
                         'frame the tool looks down). m toggles either way.'),
+        DeclareLaunchArgument(
+            'end_effector', default_value='adaptive_gripper',
+            description='What is bolted to link6: adaptive_gripper, '
+                        'flexible_gripper or none.'),
+        DeclareLaunchArgument(
+            'tip_link', default_value='tcp',
+            description='The point Cartesian jogging moves and rotates '
+                        'about. tcp is between the fingertips with the '
+                        'gripper fitted, on ee_mount without.'),
     ]
 
     robot_description = {'robot_description': ParameterValue(
@@ -51,17 +61,21 @@ def generate_launch_description():
             PathJoinSubstitution([
                 FindPackageShare('arm_description'), 'urdf', 'arm.urdf.xacro']),
             ' hardware_plugin:=', LaunchConfiguration('hardware_plugin'),
+            ' end_effector:=', LaunchConfiguration('end_effector'),
         ]),
         value_type=str,
     )}
+    has_gripper = UnlessCondition(
+        EqualsSubstitution(LaunchConfiguration('end_effector'), 'none'))
 
     ros2_controllers_path = PathJoinSubstitution(
         [FindPackageShare('arm_moveit_config'), 'config', 'ros2_controllers.yaml'])
 
-    def spawner(controller):
+    def spawner(controller, condition=None):
         return Node(
             package='controller_manager', executable='spawner',
-            arguments=[controller, '--controller-manager', '/controller_manager'])
+            arguments=[controller, '--controller-manager', '/controller_manager'],
+            condition=condition)
 
     nodes = [
         Node(package='robot_state_publisher', executable='robot_state_publisher',
@@ -72,14 +86,19 @@ def generate_launch_description():
              output='screen'),
         spawner('joint_state_broadcaster'),
         spawner('arm_trajectory_controller'),
+        spawner('gripper_controller', has_gripper),
         Node(package='arm_teleop', executable='cartesian_teleop',
              name='cartesian_teleop',
              parameters=[robot_description, {
                  'closed_loop': LaunchConfiguration('closed_loop'),
                  'orientation_weight': LaunchConfiguration('orientation_weight'),
                  'default_mode': LaunchConfiguration('default_mode'),
+                 'tip_link': LaunchConfiguration('tip_link'),
              }],
              output='screen'),
+        Node(package='arm_teleop', executable='gripper_teleop',
+             name='gripper_teleop', parameters=[robot_description],
+             condition=has_gripper, output='screen'),
         Node(package='arm_teleop', executable='keyboard_teleop',
              name='keyboard_teleop', output='screen'),
         # The RViz half of JOINT_EDIT: click a joint's name to select it,
@@ -88,7 +107,9 @@ def generate_launch_description():
         # and the joint limits either way, so dropping this node only costs
         # the mouse, not the mode.
         Node(package='arm_teleop', executable='joint_edit_markers',
-             name='joint_edit_markers', parameters=[robot_description],
+             name='joint_edit_markers',
+             parameters=[robot_description,
+                         {'tip_link': LaunchConfiguration('tip_link')}],
              condition=IfCondition(LaunchConfiguration('joint_markers')),
              output='screen'),
         Node(package='rviz2', executable='rviz2', name='rviz2',

@@ -24,11 +24,11 @@
          written here; MoveIt is not on the teleop path, so the default wins. -->
     <group_state name="ready" group="arm">
         <joint name="joint1" value="0"/>
-        <joint name="joint2" value="0.11"/>
-        <joint name="joint3" value="-2.02"/>
-        <joint name="joint4" value="1.00"/>
-        <joint name="joint5" value="-0.10"/>
-        <joint name="joint6" value="-0.10"/>
+        <joint name="joint2" value="0.43"/>
+        <joint name="joint3" value="-1.33"/>
+        <joint name="joint4" value="-0.08"/>
+        <joint name="joint5" value="-0.08"/>
+        <joint name="joint6" value="0.10"/>
     </group_state>
     <!--VIRTUAL JOINT: Purpose: this element defines a virtual joint between a robot link and an external frame of reference (considered fixed with respect to the robot)-->
     <virtual_joint name="world2baseJoint" type="fixed" parent_frame="world" child_link="base_link"/>
@@ -58,4 +58,60 @@
          the wrist genuinely can fold back onto the forearm. -->
     <disable_collisions link1="link2" link2="ee_mount" reason="Never"/>
     <disable_collisions link1="link3" link2="ee_mount" reason="Never"/>
+    <!-- The flexible gripper (end_effector:=flexible_gripper).
+         Without these the MoveIt demo starts in self-collision: ee_mount's
+         cube sits inside the gripper housing, and the jaws touch each other
+         when closed. link4/link5 stay checked against it, as for link6 and
+         ee_mount. With end_effector:=none these links do not exist and MoveIt
+         only warns about the unknown names. -->
+    <disable_collisions link1="link6" link2="gripper_base" reason="Adjacent"/>
+    <disable_collisions link1="ee_mount" link2="gripper_base" reason="Default"/>
+    <disable_collisions link1="gripper_base" link2="gripper_finger_left" reason="Adjacent"/>
+    <disable_collisions link1="gripper_base" link2="gripper_finger_right" reason="Adjacent"/>
+    <disable_collisions link1="gripper_finger_left" link2="gripper_finger_right" reason="Default"/>
+    <disable_collisions link1="link6" link2="gripper_finger_left" reason="Never"/>
+    <disable_collisions link1="link6" link2="gripper_finger_right" reason="Never"/>
+    <disable_collisions link1="ee_mount" link2="gripper_finger_left" reason="Never"/>
+    <disable_collisions link1="ee_mount" link2="gripper_finger_right" reason="Never"/>
+    <disable_collisions link1="link2" link2="gripper_base" reason="Never"/>
+    <disable_collisions link1="link3" link2="gripper_base" reason="Never"/>
+    <!-- The adaptive gripper (end_effector:=adaptive_gripper, the default).
+         gripper_base's pairs above serve it too. Every pair inside the
+         gripper is disabled: it is one mechanism, and its parts overlap by
+         design - the two cranks are gear sectors meshing on the centreline,
+         each finger rides on its crank beside its rocker, and the closed
+         pads are 3.6 mm apart. ee_mount's cube sits among the linkage. -->
+    <disable_collisions link1="gripper_base" link2="gripper_left_crank" reason="Adjacent"/>
+    <disable_collisions link1="gripper_base" link2="gripper_left_rocker" reason="Adjacent"/>
+    <disable_collisions link1="gripper_base" link2="gripper_right_crank" reason="Adjacent"/>
+    <disable_collisions link1="gripper_base" link2="gripper_right_rocker" reason="Adjacent"/>
+    <disable_collisions link1="gripper_base" link2="gripper_left_finger" reason="Default"/>
+    <disable_collisions link1="gripper_base" link2="gripper_right_finger" reason="Default"/>
+    <disable_collisions link1="gripper_left_crank" link2="gripper_left_finger" reason="Adjacent"/>
+    <disable_collisions link1="gripper_right_crank" link2="gripper_right_finger" reason="Adjacent"/>
+    <disable_collisions link1="gripper_left_crank" link2="gripper_left_rocker" reason="Default"/>
+    <disable_collisions link1="gripper_left_crank" link2="gripper_right_crank" reason="Default"/>
+    <disable_collisions link1="gripper_left_crank" link2="gripper_right_rocker" reason="Default"/>
+    <disable_collisions link1="gripper_left_crank" link2="gripper_right_finger" reason="Default"/>
+    <disable_collisions link1="gripper_left_rocker" link2="gripper_left_finger" reason="Default"/>
+    <disable_collisions link1="gripper_left_rocker" link2="gripper_right_crank" reason="Default"/>
+    <disable_collisions link1="gripper_left_rocker" link2="gripper_right_rocker" reason="Default"/>
+    <disable_collisions link1="gripper_left_rocker" link2="gripper_right_finger" reason="Default"/>
+    <disable_collisions link1="gripper_left_finger" link2="gripper_right_crank" reason="Default"/>
+    <disable_collisions link1="gripper_left_finger" link2="gripper_right_rocker" reason="Default"/>
+    <disable_collisions link1="gripper_left_finger" link2="gripper_right_finger" reason="Default"/>
+    <disable_collisions link1="gripper_right_crank" link2="gripper_right_rocker" reason="Default"/>
+    <disable_collisions link1="gripper_right_rocker" link2="gripper_right_finger" reason="Default"/>
+    <disable_collisions link1="link6" link2="gripper_left_crank" reason="Never"/>
+    <disable_collisions link1="link6" link2="gripper_left_rocker" reason="Never"/>
+    <disable_collisions link1="link6" link2="gripper_left_finger" reason="Never"/>
+    <disable_collisions link1="link6" link2="gripper_right_crank" reason="Never"/>
+    <disable_collisions link1="link6" link2="gripper_right_rocker" reason="Never"/>
+    <disable_collisions link1="link6" link2="gripper_right_finger" reason="Never"/>
+    <disable_collisions link1="ee_mount" link2="gripper_left_crank" reason="Never"/>
+    <disable_collisions link1="ee_mount" link2="gripper_left_rocker" reason="Never"/>
+    <disable_collisions link1="ee_mount" link2="gripper_left_finger" reason="Never"/>
+    <disable_collisions link1="ee_mount" link2="gripper_right_crank" reason="Never"/>
+    <disable_collisions link1="ee_mount" link2="gripper_right_rocker" reason="Never"/>
+    <disable_collisions link1="ee_mount" link2="gripper_right_finger" reason="Never"/>
 </robot>

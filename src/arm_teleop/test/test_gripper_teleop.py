@@ -1,0 +1,321 @@
+"""
+gripper_teleop, driven through the real node against the real description.
+
+Same approach as test_head_mode: stand up an actual GripperTeleop, feed it
+actual Joy, JointState and Bool messages, and read the JointTrajectory it
+publishes. The plant is perfect - measured position is the last command -
+so these are about the control law: which way a press sends the jaws, how
+fast, and what stops them.
+"""
+import pathlib
+
+from ament_index_python.packages import get_package_share_directory
+from arm_teleop.cartesian_teleop import (JOINT_LIMIT_MARGIN, JOINT_SPEED_HEADROOM,
+                                         TICK_RATE_HZ)
+from arm_teleop.gripper_teleop import (AXIS_GRIPPER, BUTTON_GRIPPER_TOGGLE,
+                                       gripper_joint_limits, GripperTeleop)
+import pytest
+import rclpy
+from rclpy.duration import Duration
+from rclpy.parameter import Parameter
+from sensor_msgs.msg import JointState, Joy
+from std_msgs.msg import Bool
+from urdf_parser_py.urdf import URDF
+import xacro
+import yaml
+
+SHARE = pathlib.Path(get_package_share_directory('arm_description'))
+
+# Every test runs against each gripper: the node must not care which is fitted.
+# The value is a joint that mimics gripper_joint, which the node must refuse.
+GRIPPERS = {
+    'adaptive_gripper': 'gripper_right_finger_joint',
+    'flexible_gripper': 'gripper_mirror_joint',
+}
+
+
+def _expand(end_effector):
+    return xacro.process_file(str(SHARE / 'urdf' / 'arm.urdf.xacro'),
+                              mappings={'robot_model': 'mycobot_280',
+                                        'end_effector': end_effector}).toxml()
+
+
+@pytest.fixture(scope='module', params=sorted(GRIPPERS))
+def end_effector(request):
+    return request.param
+
+
+@pytest.fixture(scope='module')
+def urdf(end_effector):
+    return _expand(end_effector)
+
+
+class Gripper:
+    """A live GripperTeleop with a perfect plant bolted to it."""
+
+    def __init__(self, node):
+        self.node = node
+        self.sent = []
+        node.traj_pub.publish = self.sent.append
+
+    def joy(self, axis=0.0, buttons=(), n_axes=10, n_buttons=15):
+        msg = Joy()
+        msg.axes = [0.0] * n_axes
+        if n_axes > AXIS_GRIPPER:
+            msg.axes[AXIS_GRIPPER] = axis
+        msg.buttons = [0] * n_buttons
+        for index in buttons:
+            msg.buttons[index] = 1
+        self.node._on_joy(msg)
+
+    def press(self):
+        self.joy(buttons=(BUTTON_GRIPPER_TOGGLE,))
+        self.joy()
+
+    def feedback(self, position):
+        msg = JointState()
+        msg.name = ['gripper_joint', 'gripper_mirror_joint']
+        msg.position = [float(position), -float(position)]
+        self.node._on_joint_states(msg)
+
+    def tick(self):
+        self.feedback(self.node.g_cmd)
+        self.node._tick()
+
+    def run(self, ticks, axis=0.0):
+        """Hold `axis` for `ticks` ticks, re-sending Joy so it stays fresh."""
+        for _ in range(ticks):
+            self.joy(axis=axis)
+            self.tick()
+
+    def settle(self, limit=500):
+        """Tick until a toggle has arrived; return the positions published."""
+        start = len(self.sent)
+        for _ in range(limit):
+            if self.node.goal is None:
+                return [m.points[0].positions[0] for m in self.sent[start:]]
+            self.run(1)
+        raise AssertionError(f'toggle still travelling after {limit} ticks')
+
+    def positions(self):
+        return [m.points[0].positions[0] for m in self.sent]
+
+
+@pytest.fixture
+def gripper(urdf):
+    rclpy.init()
+    node = GripperTeleop(parameter_overrides=[
+        Parameter('robot_description', Parameter.Type.STRING, urdf),
+    ])
+    live = Gripper(node)
+    live.feedback(node.upper)        # starts open, as ros2_control does
+    yield live
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+def _age(node, stamp_attr, seconds):
+    setattr(node, stamp_attr, node.get_clock().now() - Duration(seconds=seconds))
+
+
+# ---- where the numbers come from -----------------------------------------
+
+def test_limits_and_speed_come_from_the_description(gripper, end_effector):
+    """Closed and open sit just inside the URDF limits; speed is the URDF's."""
+    node = gripper.node
+    cfg = yaml.safe_load(
+        (SHARE / 'config' / 'end_effectors' / f'{end_effector}.yaml').read_text()
+    )[end_effector]
+    if end_effector == 'adaptive_gripper':
+        assert (node.lower, node.upper) == (cfg['closed'], cfg['open'])
+    else:
+        assert (node.lower, node.upper) == (0.0, cfg['open_angle'])
+    assert node.closed == pytest.approx(node.lower + JOINT_LIMIT_MARGIN)
+    assert node.open == pytest.approx(node.upper - JOINT_LIMIT_MARGIN)
+    assert node.max_step == pytest.approx(
+        JOINT_SPEED_HEADROOM * cfg['velocity'] / TICK_RATE_HZ)
+    assert node.percent_open(node.open) == pytest.approx(100.0)
+    assert node.percent_open(node.closed) == pytest.approx(0.0)
+
+
+def test_no_command_ever_lands_on_a_joint_limit(gripper):
+    """
+    In Gazebo a jaw servoed exactly onto its limit sticks there.
+
+    Measured: settled on the lower limit, the jaw ignored every later
+    command until another joint in the arm moved. 0.001 rad inside, it
+    reopened every time. So nothing this node publishes may equal a limit -
+    not the toggle, not the hold, not from any direction.
+    """
+    node = gripper.node
+    ticks = int((node.upper - node.lower) / node.max_step) + 20
+    gripper.press()
+    gripper.settle()
+    gripper.run(ticks, axis=-1.0)
+    gripper.press()
+    gripper.settle()
+    gripper.run(ticks, axis=1.0)
+    went = gripper.positions()
+    assert went, 'nothing was published'
+    assert min(went) >= node.lower + JOINT_LIMIT_MARGIN - 1e-12
+    assert max(went) <= node.upper - JOINT_LIMIT_MARGIN + 1e-12
+
+
+def test_holding_open_from_the_startup_angle_does_not_close_them(gripper):
+    """They start at the URDF's open angle, past `open` - r there must do nothing."""
+    gripper.run(20, axis=1.0)
+    assert gripper.sent == []
+
+
+def test_a_mimic_joint_or_no_gripper_is_refused(urdf, end_effector):
+    """Pointed at the wrong joint, the node must fail loudly, not idle."""
+    robot = URDF.from_xml_string(urdf)
+    with pytest.raises(RuntimeError, match='mimics'):
+        gripper_joint_limits(robot, GRIPPERS[end_effector])
+    with pytest.raises(RuntimeError, match='no joint'):
+        gripper_joint_limits(URDF.from_xml_string(_expand('none')), 'gripper_joint')
+
+
+# ---- the toggle -----------------------------------------------------------
+
+def test_nothing_is_published_while_idle(gripper):
+    gripper.run(30)
+    assert gripper.sent == []
+
+
+def test_a_press_closes_an_open_gripper_at_the_speed_limit(gripper):
+    node = gripper.node
+    gripper.press()
+    went = gripper.settle()
+    assert went[-1] == node.closed
+    steps = [a - b for a, b in zip([node.upper] + went, went)]
+    assert all(0.0 < s <= node.max_step + 1e-12 for s in steps), 'not monotone at the ceiling'
+    ticks = len(went)
+    assert ticks == pytest.approx((node.upper - node.closed) / node.max_step, abs=1.0)
+
+
+def test_a_second_press_opens_it_again(gripper):
+    node = gripper.node
+    gripper.press()
+    gripper.settle()
+    gripper.press()
+    assert gripper.settle()[-1] == node.open
+
+
+def test_a_press_mid_stroke_reverses_the_jaws(gripper):
+    """Judged by where they are heading, not where they are."""
+    node = gripper.node
+    gripper.press()                  # closing
+    gripper.run(5)
+    turned_at = node.g_cmd
+    assert node.lower < turned_at < node.upper
+    gripper.press()                  # past half-open still, but heading shut
+    went = gripper.settle()
+    assert went[-1] == node.open
+    assert min(went) >= turned_at - 1e-12, 'it kept closing after the press'
+
+
+def test_a_toggle_starts_from_where_the_jaws_are(gripper):
+    """A gripper stopped short by an object must not jump on the next press."""
+    node = gripper.node
+    blocked = node.lower + 0.4 * (node.upper - node.lower)   # the object held it here
+    gripper.feedback(blocked)
+    gripper.press()
+    gripper.run(1)
+    assert gripper.positions()[0] == pytest.approx(blocked + node.max_step)
+
+
+# ---- the hold axis --------------------------------------------------------
+
+def test_holding_closes_gradually_and_stops_at_the_limit(gripper):
+    node = gripper.node
+    ticks = int((node.upper - node.lower) / node.max_step) + 10
+    gripper.run(ticks, axis=-1.0)
+    went = gripper.positions()
+    assert went[-1] == node.closed
+    assert len(went) < ticks, 'kept publishing against the limit'
+    gripper.run(10, axis=-1.0)
+    assert len(gripper.positions()) == len(went)
+
+
+def test_the_hold_speed_follows_the_deflection(gripper):
+    """A half-pulled trigger closes at half speed."""
+    node = gripper.node
+    gripper.run(3, axis=-0.5)
+    went = gripper.positions()
+    assert node.upper - went[0] == pytest.approx(0.5 * node.max_step)
+
+
+def test_letting_go_stops_the_jaws_where_they_are(gripper):
+    gripper.run(5, axis=-1.0)
+    count, where = len(gripper.sent), gripper.node.g_cmd
+    gripper.run(20)
+    assert len(gripper.sent) == count
+    assert gripper.node.g_cmd == where
+
+
+def test_the_hold_overrides_a_toggle_in_flight(gripper):
+    node = gripper.node
+    gripper.press()                  # closing
+    gripper.run(5)
+    low = node.g_cmd
+    gripper.run(3, axis=1.0)         # open, by hand - short of `open`
+    assert node.goal is None
+    assert node.g_cmd > low
+    gripper.run(10)
+    assert node.g_cmd == pytest.approx(low + 3 * node.max_step)
+
+
+# ---- what stops it --------------------------------------------------------
+
+def test_halt_stops_the_jaws_and_cancels_the_toggle(gripper):
+    """Cancelled, not paused: releasing halt must not set them moving again."""
+    node = gripper.node
+    gripper.press()
+    gripper.run(3)
+    node._on_halted(Bool(data=True))
+    count = len(gripper.sent)
+    gripper.run(10)
+    gripper.press()
+    gripper.run(10, axis=-1.0)
+    assert len(gripper.sent) == count, 'moved while halted'
+    node._on_halted(Bool(data=False))
+    gripper.run(10)
+    assert len(gripper.sent) == count, 'the halted toggle resumed'
+
+
+def test_stale_joy_stops_the_hold(gripper):
+    """A dead input must not latch a rate."""
+    node = gripper.node
+    gripper.joy(axis=-1.0)
+    _age(node, 'last_joy_time', 1.0)
+    for _ in range(10):
+        gripper.tick()
+    assert gripper.sent == []
+
+
+def test_stale_joy_lets_a_toggle_finish(gripper):
+    """A toggle is a goal, like HOME: finite, limit-clamped, cannot run away."""
+    node = gripper.node
+    gripper.press()
+    _age(node, 'last_joy_time', 1.0)
+    for _ in range(200):
+        gripper.tick()
+    assert node.g_cmd == node.closed
+
+
+def test_stale_joint_states_hold(gripper):
+    """No measurement, no command - the controller keeps its last point."""
+    node = gripper.node
+    gripper.press()
+    _age(node, 'last_js_time', 1.0)
+    node._tick()
+    assert gripper.sent == []
+
+
+def test_a_device_with_fewer_axes_and_buttons_does_nothing(gripper):
+    """The contract is append-only: an old six-axis, seven-button pad sends neither."""
+    for _ in range(5):
+        gripper.joy(n_axes=6, n_buttons=7)
+        gripper.tick()
+    assert gripper.sent == []

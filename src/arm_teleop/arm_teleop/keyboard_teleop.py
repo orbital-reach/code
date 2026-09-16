@@ -41,6 +41,9 @@ KEY_TO_CHAR = {
     pygame.K_UP: 'up', pygame.K_DOWN: 'down',
     pygame.K_COMMA: ',', pygame.K_PERIOD: '.',
     pygame.K_m: 'm', pygame.K_g: 'g', pygame.K_b: 'b',
+    # The gripper. One column under the WASD hand: r opens, f toggles,
+    # v closes - so it can be worked without letting go of the arm keys.
+    pygame.K_r: 'r', pygame.K_f: 'f', pygame.K_v: 'v',
 }
 
 # key char -> (axis_index, direction). Two keys share an axis, each
@@ -59,6 +62,10 @@ AXIS_KEYS = {
     'left': (6, 1.0), 'right': (6, -1.0),   # head turn  (the base swivel)
     'up': (7, 1.0), 'down': (7, -1.0),      # head nod   (the wrist pitch)
     ',': (8, 1.0), '.': (8, -1.0),          # head swing (the wrist yaw)
+    # The gripper hold, consumed by gripper_teleop. An axis rather than two
+    # buttons because buttons on this contract are momentary pulses, and
+    # this has to keep moving for as long as the key is down.
+    'r': (9, 1.0), 'v': (9, -1.0),          # gripper: open / close gradually
 }
 
 # key char -> button index. Momentary: high for BUTTON_HOLD_PUBLISHES
@@ -78,10 +85,11 @@ BUTTON_KEYS = {
     'm': 11,  # head_mode_toggle - CARTESIAN <-> HEAD
     'g': 12,  # gravity_lock - level the control frame            (HEAD)
     'b': 13,  # enclosure - enforce the workspace bounds, or don't
+    'f': 14,  # gripper_toggle - open fully / close fully (gripper_teleop)
 }
 
-NUM_AXES = 9
-NUM_BUTTONS = 14
+NUM_AXES = 10
+NUM_BUTTONS = 15
 TICK_RATE_HZ = 20.0
 
 # Publishes a button stays high per key press, 150 ms at 20 Hz. /joy is
@@ -108,6 +116,7 @@ HELP_LINES = [
     'TAB  joint edit on, off     [ ]  previous, next joint',
     'in joint edit, w s turn the selected joint',
     'h  go home     SPACE  halt, resume     Esc  quit',
+    'f  gripper open, close     r v  open, close slowly',
     '',
     'm  HEAD MODE on, off - then w s a d q e move where it looks',
     'LEFT RIGHT  turn the head (base swivel)',
@@ -139,6 +148,7 @@ BUTTON_LABELS = {
     'm': 'head mode on / off',
     'g': 'gravity lock (level the control frame)',
     'b': 'enclosure limits on / off',
+    'f': 'gripper open / close',
 }
 LAST_KEY_SHOW_S = 2.0
 

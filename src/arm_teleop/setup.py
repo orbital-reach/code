@@ -24,6 +24,7 @@ setup(
             'keyboard_teleop = arm_teleop.keyboard_teleop:main',
             'cartesian_teleop = arm_teleop.cartesian_teleop:main',
             'joint_edit_markers = arm_teleop.joint_edit_markers:main',
+            'gripper_teleop = arm_teleop.gripper_teleop:main',
         ],
     },
 )

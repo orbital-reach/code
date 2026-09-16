@@ -13,6 +13,24 @@
                        it. -->
   <xacro:arg name="robot_model" default="mycobot_280"/>
 
+  <!-- What is bolted to link6.
+
+         adaptive_gripper - Elephant Robotics myCobot 280 Adaptive Gripper,
+                            the one being bought. Two parallel fingers. See
+                            config/end_effectors/adaptive_gripper.yaml.
+         flexible_gripper - Elephant Robotics myCobot Flexible Gripper, two
+                            fin-ray fingers. See
+                            config/end_effectors/flexible_gripper.yaml.
+         none             - the bare arm, exactly as it was before the
+                            grippers existed.
+
+       Every choice has a `tcp` link, the point the tool works at: between
+       the fingertips with a gripper, on ee_mount without. Launch files point
+       cartesian_teleop's tip_link at tcp, so the same launch works for all.
+       Both grippers command one joint, gripper_joint, so gripper_teleop and
+       gripper_controller do not care which is fitted. -->
+  <xacro:arg name="end_effector" default="adaptive_gripper"/>
+
   <!-- Which hardware backs the joints. Default: mock (fake feedback, no
        physics needed). Override at launch time: gz_ros2_control/GazeboSimSystem
        for sim, or your real plugin later - this line is the only thing
@@ -48,6 +66,7 @@
                   value="${hw_plugin == 'gz_ros2_control/GazeboSimSystem'}"/>
 
   <xacro:property name="model" value="$(arg robot_model)"/>
+  <xacro:property name="ee" value="$(arg end_effector)"/>
   <xacro:property name="cfg" value="$(find arm_description)/config"/>
 
   <!-- Resolve initial_positions_file. Done as a property rather than an arg
@@ -62,6 +81,12 @@
   <xacro:include filename="$(find arm_description)/urdf/inc/inertials.xacro"/>
   <xacro:include filename="$(find arm_description)/urdf/arm.ros2_control.xacro"/>
   <xacro:include filename="$(find arm_description)/urdf/arm.gazebo.xacro"/>
+  <!-- Included whatever end_effector says: they only DEFINE macros and each
+       gripper's derived properties. One is instantiated below. -->
+  <xacro:include
+    filename="$(find arm_description)/urdf/end_effectors/adaptive_gripper_macro.xacro"/>
+  <xacro:include
+    filename="$(find arm_description)/urdf/end_effectors/flexible_gripper_macro.xacro"/>
 
   <!-- ==================== Robot geometry ==================== -->
   <xacro:if value="${model == 'mycobot_280'}">
@@ -89,10 +114,43 @@
     <link name="${robot_model_must_be_either_mycobot_280_or_test_arm}"/>
   </xacro:unless>
 
+  <!-- ==================== End effector ==================== -->
+  <!-- Both models end in link6 -> ee_mount, so a gripper mounts the same way
+       on either. It hangs off link6, NOT ee_mount: ee_mount's 75 mm is
+       unverified, while link6's flange face is measured (1.7 mm out). -->
+  <xacro:if value="${ee == 'adaptive_gripper'}">
+    <xacro:adaptive_gripper parent="link6"/>
+  </xacro:if>
+
+  <xacro:if value="${ee == 'flexible_gripper'}">
+    <xacro:flexible_gripper parent="link6"/>
+  </xacro:if>
+
+  <xacro:if value="${ee == 'none'}">
+    <!-- The bare arm's tool point is ee_mount itself. -->
+    <link name="tcp">
+      <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
+    </link>
+    <joint name="tcp_joint" type="fixed">
+      <parent link="ee_mount"/>
+      <child link="tcp"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+  </xacro:if>
+
+  <!-- Same abort-with-a-message trick as robot_model's, for the same reason:
+       a typo would otherwise silently build a robot with no tcp. -->
+  <xacro:unless value="${ee in ('adaptive_gripper', 'flexible_gripper', 'none')}">
+    <link name="${end_effector_must_be_adaptive_gripper_flexible_gripper_or_none}"/>
+  </xacro:unless>
+
   <!-- ==================== ros2_control ==================== -->
-  <!-- Shared by both models: they use the same joint1..joint6 names. -->
+  <!-- Shared by both models: they use the same joint1..joint6 names. The
+       gripper rides in the SAME system because the real one does: it hangs
+       off the arm's own serial link, so one hardware plugin will drive both. -->
   <xacro:arm_ros2_control name="ArmSystem" plugin_name="$(arg hardware_plugin)"
-    initial_positions_file="${ipf}"/>
+    initial_positions_file="${ipf}"
+    end_effector="${ee}"/>
 
   <!-- ==================== Gazebo ==================== -->
   <!-- Only instantiated when hardware_plugin selects Gazebo. Everything
@@ -102,7 +160,8 @@
     <xacro:arm_gazebo_system
       controllers_file="$(arg controllers_file)"
       position_proportional_gain="$(arg position_proportional_gain)"
-      hold_joints="$(arg hold_joints)"/>
+      hold_joints="$(arg hold_joints)"
+      end_effector="${ee}"/>
   </xacro:if>
 
 </robot>

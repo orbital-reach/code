@@ -55,6 +55,17 @@
        default="$(find-pkg-share arm_gazebo)/config/enclosure.yaml"/>
   <arg name="controllers_file"
        default="$(find-pkg-share arm_moveit_config)/config/ros2_controllers.yaml"/>
+  <arg name="end_effector" default="adaptive_gripper"
+       description="What is bolted to link6: adaptive_gripper,
+                    flexible_gripper or none. With none there is no gripper
+                    controller and no gripper_teleop, and f / r / v do
+                    nothing."/>
+  <arg name="tip_link" default="tcp"
+       description="The point Cartesian jogging moves and rotates about.
+                    tcp is between the fingertips with the gripper fitted
+                    (on ee_mount without), so turning the tool pivots about
+                    what it is holding. Pass ee_mount for the old wrist-flange
+                    behaviour."/>
 
   <include file="$(find-pkg-share arm_gazebo)/launch/sim.launch.xml">
     <arg name="enclosure" value="$(var enclosure)"/>
@@ -63,12 +74,17 @@
     <arg name="position_proportional_gain" value="$(var position_proportional_gain)"/>
     <arg name="effort_scale" value="$(var effort_scale)"/>
     <arg name="controllers_file" value="$(var controllers_file)"/>
+    <arg name="end_effector" value="$(var end_effector)"/>
   </include>
 
+  <!-- A SECOND expansion of the description, for the teleop nodes. It must
+       get every arg the one inside sim.launch.xml gets that changes geometry
+       - end_effector above all - or the IK and the guard reason about a
+       different robot from the one Gazebo is simulating. -->
   <let name="urdf_path"
        value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
-       value="$(command 'xacro $(var urdf_path) hardware_plugin:=gz_ros2_control/GazeboSimSystem controllers_file:=$(var controllers_file) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale)')"/>
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=gz_ros2_control/GazeboSimSystem controllers_file:=$(var controllers_file) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale) end_effector:=$(var end_effector)')"/>
 
   <node pkg="arm_teleop" exec="cartesian_teleop" name="cartesian_teleop"
         output="screen">
@@ -80,6 +96,7 @@
     <param name="robot_description" type="str" value="$(var robot_description)"/>
     <param name="closed_loop" value="$(var closed_loop)"/>
     <param name="default_mode" value="$(var default_mode)"/>
+    <param name="tip_link" value="$(var tip_link)"/>
     <param name="enforce_enclosure" value="$(var enclosure)"/>
     <!-- MUST be true. cartesian_teleop's 50 Hz control loop is a ROS-time
          timer (rclpy's create_timer uses the node's own ROSClock), so under
@@ -102,8 +119,20 @@
     <node pkg="arm_teleop" exec="joint_edit_markers" name="joint_edit_markers"
           output="screen">
       <param name="robot_description" type="str" value="$(var robot_description)"/>
+      <param name="tip_link" value="$(var tip_link)"/>
     </node>
   </group>
+
+  <!-- The gripper's /joy consumer. Sim time for the same reason as
+       cartesian_teleop: its control loop is a ROS-time timer, and on wall
+       time it would outrun a slow sim. Only with a gripper fitted - there
+       is no gripper_joint to read limits from otherwise, and it says so
+       loudly rather than idling. -->
+  <node pkg="arm_teleop" exec="gripper_teleop" name="gripper_teleop"
+        output="screen" unless="$(equals $(var end_effector) none)">
+    <param name="robot_description" type="str" value="$(var robot_description)"/>
+    <param name="use_sim_time" value="true"/>
+  </node>
 
   <!-- Input device stays on WALL time on purpose. Its pygame polling runs on
        a 20 Hz ROS timer, so under sim time it samples at 20*RTF Hz and you

@@ -1,0 +1,140 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ==================================================================
+       Elephant Robotics myCobot 280 Adaptive Gripper: a servo housing and
+       two parallel fingers on a gear-coupled pair of parallelograms.
+
+       VISUALS are Elephant's own meshes (meshes/adaptive_gripper, converted
+       by scripts/adaptive_gripper_from_urdf.py from their mycobot_ros2
+       description). COLLISION is one box per link, because
+       cartesian_teleop's LinkHull can only guard primitives; the test
+       checks each box contains its mesh. All numbers live in
+       config/end_effectors/adaptive_gripper.yaml, which says where each one
+       came from.
+
+       ONE command DOF, like the real thing: gripper_joint turns the left
+       crank, and the other five joints follow it through URDF <mimic>s,
+       matching pymycobot's single 0-100 gripper value.
+
+       EXPECTED RED LINES IN THE SIM LOG, and harmless - one per mimic:
+       "[Err] [Physics.cc] Attempting to create a mimic constraint ... the
+       chosen physics engine does not support mimic constraints". DART has
+       none; gz_ros2_control commands each mimic joint itself. See the same
+       note in flexible_gripper_macro.xacro.
+       ================================================================== -->
+
+  <xacro:property name="ag"
+    value="${xacro.load_yaml('$(find arm_description)/config/end_effectors/adaptive_gripper.yaml')['adaptive_gripper']}"/>
+  <xacro:property name="ag_mesh_dir" value="package://arm_description/meshes/adaptive_gripper"/>
+
+  <!-- One link of the linkage and the joint that carries it. -->
+  <xacro:macro name="adaptive_gripper_link" params="key">
+    <xacro:property name="l" value="${ag['links'][key]}"/>
+    <xacro:property name="m" value="${l['multiplier']}"/>
+    <link name="gripper_${key}">
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${ag_mesh_dir}/${key}.stl"/></geometry>
+        <material name="gripper_white"><color rgba="0.95 0.95 0.94 1.0"/></material>
+      </visual>
+      <collision>
+        <xacro:corner_box lo="${l['box_min']}" hi="${l['box_max']}"/>
+      </collision>
+      <xacro:corner_box_inertial mass="${l['mass']}" lo="${l['box_min']}" hi="${l['box_max']}"/>
+    </link>
+    <!-- Positive gripper_joint opens. -->
+    <joint name="${l['joint']}" type="revolute">
+      <parent link="${l['parent']}"/>
+      <child link="gripper_${key}"/>
+      <origin xyz="${l['origin'][0]} ${l['origin'][1]} ${l['origin'][2]}" rpy="0 0 0"/>
+      <axis xyz="${ag['axis'][0]} ${ag['axis'][1]} ${ag['axis'][2]}"/>
+      <xacro:if value="${l['joint'] == 'gripper_joint'}">
+        <limit lower="${ag['closed']}" upper="${ag['open']}"
+               effort="${ag['effort']}" velocity="${ag['velocity']}"/>
+      </xacro:if>
+      <!-- A follower's range is the driven range times its multiplier,
+           widened so it never reaches a limit of its own. Its velocity limit
+           scales the same way, so Gazebo can let it keep up. -->
+      <xacro:unless value="${l['joint'] == 'gripper_joint'}">
+        <limit lower="${min(m * ag['closed'], m * ag['open']) - ag['mimic_limit_margin']}"
+               upper="${max(m * ag['closed'], m * ag['open']) + ag['mimic_limit_margin']}"
+               effort="${ag['effort']}" velocity="${(m if m > 0 else -m) * ag['velocity']}"/>
+        <mimic joint="gripper_joint" multiplier="${m}" offset="0.0"/>
+      </xacro:unless>
+      <dynamics damping="0.01" friction="0.005"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="adaptive_gripper" params="parent">
+
+    <link name="gripper_base">
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${ag_mesh_dir}/base.stl"/></geometry>
+        <material name="gripper_white"><color rgba="0.95 0.95 0.94 1.0"/></material>
+      </visual>
+      <collision>
+        <xacro:corner_box lo="${ag['base']['box_min']}" hi="${ag['base']['box_max']}"/>
+      </collision>
+      <xacro:corner_box_inertial mass="${ag['base']['mass']}"
+        lo="${ag['base']['box_min']}" hi="${ag['base']['box_max']}"/>
+    </link>
+    <joint name="gripper_mount_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="gripper_base"/>
+      <origin xyz="0 0 ${ag['mount_offset']}" rpy="0 0 ${ag['mount_yaw']}"/>
+    </joint>
+
+    <xacro:adaptive_gripper_link key="left_crank"/>
+    <xacro:adaptive_gripper_link key="left_rocker"/>
+    <xacro:adaptive_gripper_link key="left_finger"/>
+    <xacro:adaptive_gripper_link key="right_crank"/>
+    <xacro:adaptive_gripper_link key="right_rocker"/>
+    <xacro:adaptive_gripper_link key="right_finger"/>
+
+    <!-- The grasp point, the centre of the closed pads. cartesian_teleop's IK
+         tip when the gripper is fitted. Token mass for the same sdformat
+         reason ee_mount has one. -->
+    <link name="tcp">
+      <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
+    </link>
+    <joint name="tcp_joint" type="fixed">
+      <parent link="gripper_base"/>
+      <child link="tcp"/>
+      <origin xyz="${ag['tcp'][0]} ${ag['tcp'][1]} ${ag['tcp'][2]}" rpy="0 0 0"/>
+    </joint>
+
+  </xacro:macro>
+
+  <!-- The gripper's joints in the arm's ros2_control system. gripper_joint is
+       the one commanded DOF, claimed by gripper_controller, starting open.
+       The five followers are listed so their state reaches /joint_states
+       (and RViz draws them), with NO command interface: hardware_interface
+       reads the URDF <mimic> and refuses a mimic joint that has one. -->
+  <!-- Just inside `open`, never on it: a joint that starts exactly on its
+       limit can freeze there in Gazebo, and this one was measured doing it -
+       the first close did nothing until another joint moved. See
+       start_margin in the YAML. -->
+  <xacro:property name="ag_start" value="${ag['open'] - ag['start_margin']}"/>
+
+  <xacro:macro name="adaptive_gripper_follower_state" params="key">
+    <xacro:property name="l" value="${ag['links'][key]}"/>
+    <joint name="${l['joint']}">
+      <state_interface name="position">
+        <param name="initial_value">${l['multiplier'] * ag_start}</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="adaptive_gripper_ros2_control_joints">
+    <xacro:arm_joint_interface joint_name="gripper_joint" initial_position="${ag_start}"/>
+    <xacro:adaptive_gripper_follower_state key="left_rocker"/>
+    <xacro:adaptive_gripper_follower_state key="left_finger"/>
+    <xacro:adaptive_gripper_follower_state key="right_crank"/>
+    <xacro:adaptive_gripper_follower_state key="right_rocker"/>
+    <xacro:adaptive_gripper_follower_state key="right_finger"/>
+  </xacro:macro>
+
+</robot>

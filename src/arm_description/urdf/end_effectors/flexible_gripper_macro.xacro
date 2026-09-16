@@ -1,0 +1,145 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ==================================================================
+       Elephant Robotics myCobot Flexible Gripper: a D-shaped servo housing
+       and two fin-ray fingers on a gear + linkage drive.
+
+       VISUALS are Elephant's own CAD (meshes/flexible_gripper, converted by
+       scripts/flexible_gripper_from_step.py). COLLISION is boxes, because
+       cartesian_teleop's LinkHull can only guard primitives; the test checks
+       each box contains its mesh. All numbers live in
+       config/end_effectors/flexible_gripper.yaml, which says where each one
+       came from.
+
+       ONE command DOF, like the real thing: gripper_joint is the +x jaw and
+       gripper_mirror_joint follows it through a URDF <mimic>, matching
+       pymycobot's single 0-100 gripper value.
+       ================================================================== -->
+
+  <xacro:property name="fg"
+    value="${xacro.load_yaml('$(find arm_description)/config/end_effectors/flexible_gripper.yaml')['flexible_gripper']}"/>
+  <xacro:property name="fg_open_angle" value="${fg['open_angle']}"/>
+  <xacro:property name="fg_mesh_dir" value="package://arm_description/meshes/flexible_gripper"/>
+
+  <xacro:macro name="flexible_gripper_jaw" params="name key">
+    <xacro:property name="j" value="${fg[key]}"/>
+    <link name="${name}">
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${fg_mesh_dir}/finger_${key}.stl"/></geometry>
+        <material name="gripper_cyan"><color rgba="0.30 0.76 0.82 1.0"/></material>
+      </visual>
+      <visual>
+        <xacro:corner_box lo="${j['pad_min']}" hi="${j['pad_max']}"/>
+        <material name="gripper_red"><color rgba="0.85 0.12 0.16 1.0"/></material>
+      </visual>
+      <visual>
+        <xacro:corner_box lo="${j['bracket_min']}" hi="${j['bracket_max']}"/>
+        <material name="gripper_white"><color rgba="0.95 0.95 0.94 1.0"/></material>
+      </visual>
+      <collision>
+        <xacro:corner_box lo="${j['box_min']}" hi="${j['box_max']}"/>
+      </collision>
+      <xacro:corner_box_inertial mass="${fg['finger_mass']}" lo="${j['box_min']}" hi="${j['box_max']}"/>
+    </link>
+  </xacro:macro>
+
+  <xacro:macro name="flexible_gripper" params="parent">
+
+    <link name="gripper_base">
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${fg_mesh_dir}/gripper_base.stl"/></geometry>
+        <material name="gripper_white"><color rgba="0.95 0.95 0.94 1.0"/></material>
+      </visual>
+      <collision>
+        <xacro:corner_box lo="${fg['housing_box_min']}" hi="${fg['housing_box_max']}"/>
+      </collision>
+      <collision>
+        <xacro:corner_box lo="${fg['boss_box_min']}" hi="${fg['boss_box_max']}"/>
+      </collision>
+      <xacro:corner_box_inertial mass="${fg['housing_mass']}"
+        lo="${fg['housing_box_min']}" hi="${fg['housing_box_max']}"/>
+    </link>
+    <joint name="gripper_mount_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="gripper_base"/>
+      <origin xyz="0 0 ${fg['mount_offset']}" rpy="0 0 0"/>
+    </joint>
+
+    <xacro:flexible_gripper_jaw name="gripper_finger_left" key="left"/>
+    <xacro:flexible_gripper_jaw name="gripper_finger_right" key="right"/>
+
+    <!-- Positive gripper_joint swings the +x jaw's tip toward +x: open.
+         Rotation about +y takes +z toward +x. -->
+    <joint name="gripper_joint" type="revolute">
+      <parent link="gripper_base"/>
+      <child link="gripper_finger_left"/>
+      <origin xyz="${fg['left']['pivot'][0]} ${fg['left']['pivot'][1]} ${fg['left']['pivot'][2]}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="0.0" upper="${fg_open_angle}"
+             effort="${fg['effort']}" velocity="${fg['velocity']}"/>
+      <dynamics damping="0.01" friction="0.005"/>
+    </joint>
+    <!-- Same axis, opposite sign, so the -x jaw swings toward -x. A mimic
+         joint gets NO command interface in ros2_control - the hardware layer
+         (mock GenericSystem and gz_ros2_control both) drives it from
+         gripper_joint.
+
+         EXPECTED RED LINE IN THE SIM LOG, and harmless: gz-sim also sees this
+         <mimic> in the SDF and logs "[Err] [Physics.cc] Attempting to create
+         a mimic constraint ... the chosen physics engine does not support
+         mimic constraints". DART has no mimic constraint, but nothing needs
+         one: gz_ros2_control logs "'gripper_mirror_joint' is mimicking joint
+         'gripper_joint'" and commands this jaw itself. Measured live: the two
+         jaws stay within 0.0035 rad of mirror images through a full stroke.
+         Removing the <mimic> to silence the error would stop ros2_control
+         recognising the joint as a mimic, and the jaw would hang loose. -->
+    <joint name="gripper_mirror_joint" type="revolute">
+      <parent link="gripper_base"/>
+      <child link="gripper_finger_right"/>
+      <origin xyz="${fg['right']['pivot'][0]} ${fg['right']['pivot'][1]} ${fg['right']['pivot'][2]}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="${-fg_open_angle}" upper="0.0"
+             effort="${fg['effort']}" velocity="${fg['velocity']}"/>
+      <dynamics damping="0.01" friction="0.005"/>
+      <mimic joint="gripper_joint" multiplier="-1.0" offset="0.0"/>
+    </joint>
+
+    <!-- The grasp point, halfway up the closed pads. cartesian_teleop's IK tip
+         when the gripper is fitted, so rotating the tool pivots about what it
+         is holding rather than about the wrist. Token mass for the same
+         sdformat reason ee_mount has one. -->
+    <link name="tcp">
+      <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
+    </link>
+    <joint name="tcp_joint" type="fixed">
+      <parent link="gripper_base"/>
+      <child link="tcp"/>
+      <origin xyz="${fg['tcp'][0]} ${fg['tcp'][1]} ${fg['tcp'][2]}" rpy="0 0 0"/>
+    </joint>
+
+  </xacro:macro>
+
+  <!-- The gripper's joints in the arm's ros2_control system. gripper_joint is
+       the one commanded DOF, claimed by gripper_controller, starting open.
+       The other jaw is listed so its state reaches /joint_states (and so
+       RViz draws it), but with NO command interface: hardware_interface
+       reads the URDF <mimic> and refuses an active mimic joint that has one.
+       The hardware drives it from gripper_joint. -->
+  <xacro:macro name="flexible_gripper_ros2_control_joints">
+    <!-- Just inside the open angle, never on it - see start_margin in the
+         YAML, and the freeze it was measured causing on the adaptive
+         gripper. -->
+    <xacro:arm_joint_interface joint_name="gripper_joint"
+                               initial_position="${fg_open_angle - fg['start_margin']}"/>
+    <joint name="gripper_mirror_joint">
+      <state_interface name="position">
+        <param name="initial_value">${-(fg_open_angle - fg['start_margin'])}</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+
+</robot>

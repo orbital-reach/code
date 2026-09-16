@@ -220,6 +220,14 @@ BODY_TOLERANCE = 1e-6
 # again, so the total excursion stays bounded by the skin plus one tick.
 BODY_SKIN = 1e-3
 
+# m - how far the arc between two sampled poses of a swept joint may bulge
+# past the samples. LinkHull checks joints that hang OFF the chain (the
+# gripper's jaws) at several angles across their range, and a corner travels
+# an ARC between two of those angles, which straight-line sampling cuts
+# short. Half of BODY_SKIN, so this slack and that one together stay inside
+# the millimetre the guard already tolerates.
+SWEEP_SAG = BODY_SKIN / 2.0
+
 # HOME path planning - see plan_joint_path().
 #
 # rad between collision checks along a planned segment. At the myCobot's
@@ -301,6 +309,9 @@ BUTTON_GO_HOME = 10     # h   - ramp back to the startup pose
 BUTTON_HEAD_MODE = 11   # m   - toggle CARTESIAN <-> HEAD
 BUTTON_GRAVITY_LOCK = 12  # g - level the control frame against gravity
 BUTTON_ENCLOSURE = 13     # b - enforce the enclosure bounds, or don't
+# 14 (gripper_toggle) and axis 9 (the gripper hold) are taken too, by
+# gripper_teleop rather than this node. Noted here so nobody hands them to
+# anything else - see BUTTON_GRIPPER_TOGGLE there.
 
 # Per-tick joint step ceiling, rad. DERIVED per joint from the URDF's own
 # <limit velocity=...> (step = velocity / TICK_RATE_HZ), not hardcoded.
@@ -365,6 +376,21 @@ BISECT_ATTEMPTS = 8  # scales tried: 1, 1/2, 1/4, ..., down to 1/128
 # (a 0.0156 mm step) by 9.75e-5 rad. The arm stopped ~0.02 deg short of the
 # real limit. Accept an overshoot smaller than this and clamp it away.
 LIMIT_CLAMP_TOL = 2e-3
+
+# rad - how far short of its URDF limit any joint is ever COMMANDED. Not
+# cosmetic. Measured in Gazebo (DART 6.13 behind gz_ros2_control's position
+# interface): a joint servoed exactly ONTO its limit can freeze there.
+# joint6, driven to +3.12414 in JOINT_EDIT, would not come back off it - s
+# did nothing, the divergence guard reported "something is blocking it", and
+# HOME could not move it either. The gripper's jaw did the same on its lower
+# limit ("f closes it but it will not open again"), ignoring every later
+# command with no torque on it, until some OTHER joint moved and freed it.
+# Commanded 0.001 rad inside the limit instead, it came away every time.
+# Applied once, where the node narrows self.limits, so JOINT_EDIT, HOME,
+# ring drags, heading locks and the IK all inherit it; gripper_teleop uses the
+# same constant. 5 mrad costs no reach anyone could use, and on real servos it
+# keeps them off their end stops as well.
+JOINT_LIMIT_MARGIN = 0.005
 
 # Orientation-relaxation ladder: extra IK weights tried, in order, only after
 # the exact solve has failed at every bisection level.
@@ -631,11 +657,11 @@ def clamp_not_further_out(p, current, lo, hi):
 
 class LinkHull:
     """
-    Corners of every chain link's collision geometry, packed for one FK check.
+    Corners of every moving link's collision geometry, packed for one FK check.
 
     Boxes give their 8 corners; cylinders and spheres their bounding box's
     8. A mesh is skipped, since there is no cheap exact hull for one, and
-    listed in `skipped` so the gap is not silent. Both shipped models use
+    listed in `skipped` so the gap is not silent. Every shipped link uses
     primitives.
 
     Corners are enough because what they are tested against is a box. The
@@ -645,44 +671,231 @@ class LinkHull:
     Segment order comes from chain_joints(), the same walk build_chain()
     uses, so the corners of the link a segment moves go through that
     segment's FK frame.
+
+    Links that hang OFF the chain count too, attached to the segment they
+    hang from. Without that a gripper is invisible to the guard: the IK
+    chain runs base -> tcp and the jaws are not on it, so they could be
+    driven through the floor while every checked link sat comfortably
+    inside. An off-chain FIXED joint simply rides along. An off-chain MOVING
+    joint - a jaw - is not driven by this node and could be anywhere in its
+    range, so it is checked across ALL of it, at enough angles that the path
+    between two samples bulges less than SWEEP_SAG. An open gripper beside a
+    wall is then already accounted for, whatever the gripper node does next.
+
+    A URDF <mimic> joint is swept WITH the joint it mimics, not on its own.
+    The adaptive gripper's fingers ride on cranks and counter-rotate to stay
+    parallel. Swept independently, each finger would also be checked at every
+    tilt its own limits allow - poses the linkage can never reach, making the
+    guard looser than the real gripper by centimetres. So each driving joint's
+    range is sampled once, and every joint it drives is placed at
+    multiplier * q + offset of that same sample.
     """
 
     def __init__(self, robot, base_link, tip_link):
-        links = {link.name: link for link in robot.links}
-        self.names = []        # link name, per segment that has geometry
-        self.segments = []     # its FK segment number (1-based)
+        self._links = {link.name: link for link in robot.links}
+        self._joints = {j.name: j for j in robot.joints}
+        chain = chain_joints(robot, base_link, tip_link)
+        self._on_chain = {j.name for j in chain}
+        self._hanging = {}     # link name -> the off-chain joints below it
+        for j in robot.joints:
+            if j.name not in self._on_chain:
+                self._hanging.setdefault(j.parent, []).append(j)
+        self._local = {}       # link name -> its corners in its own frame
+        self._driver = {}      # off-chain moving joint -> (driver, multiplier, offset)
+        self._values = {}      # driving joint -> the values it is checked at
+        self._plan_sweeps()
+
+        self.names = []        # link name, per group of corners
+        self.segments = []     # the FK segment (1-based) that moves it
         self.skipped = []      # (link name, geometry type) not checked
-        corners, owner = [], []
-        for seg, j in enumerate(chain_joints(robot, base_link, tip_link)):
-            mine = []
-            for c in links[j.child].collisions:
-                g = c.geometry
-                if hasattr(g, 'size'):                     # box
-                    half = [s / 2.0 for s in g.size]
-                elif hasattr(g, 'length'):                 # cylinder, axis z
-                    half = [g.radius, g.radius, g.length / 2.0]
-                elif hasattr(g, 'radius'):                 # sphere
-                    half = [g.radius] * 3
-                else:
-                    self.skipped.append((j.child, type(g).__name__))
-                    continue
-                xyz = c.origin.xyz if c.origin and c.origin.xyz else [0.0] * 3
-                rpy = c.origin.rpy if c.origin and c.origin.rpy else [0.0] * 3
-                origin = kdl.Frame(kdl.Rotation.RPY(*rpy), kdl.Vector(*xyz))
-                for sx in (-1, 1):
-                    for sy in (-1, 1):
-                        for sz in (-1, 1):
-                            p = origin * kdl.Vector(sx * half[0], sy * half[1],
-                                                    sz * half[2])
-                            mine.append((p[0], p[1], p[2]))
-            if mine:
-                owner += [len(self.names)] * len(mine)
-                corners += mine
-                self.names.append(j.child)
-                self.segments.append(seg + 1)
-        self.corners = np.array(corners, dtype=float).reshape(-1, 3)
-        self.owner = np.array(owner, dtype=int)
+        self._corner_list, self._owner_list = [], []
+        for seg, j in enumerate(chain, start=1):
+            self._add(j.child, [kdl.Frame()], seg)
+            self._add_hanging(j.child, [(kdl.Frame(), {})], seg)
+
+        self.corners = np.array(self._corner_list, dtype=float).reshape(-1, 3)
+        self.owner = np.array(self._owner_list, dtype=int)
+        # One FK per SEGMENT rather than per group: the gripper puts four
+        # groups (housing, both jaws, ee_mount) on the one segment.
+        self._fk_segments = sorted(set(self.segments))
+        group_fk = np.array([self._fk_segments.index(s) for s in self.segments],
+                            dtype=int)
+        self._corner_fk = group_fk[self.owner] if len(self.owner) else self.owner
         self._frame = kdl.Frame()
+
+    def _local_corners(self, link_name):
+        """Return a link's collision corners in its own frame, cached per link."""
+        if link_name in self._local:
+            return self._local[link_name]
+        mine = []
+        for c in self._links[link_name].collisions:
+            g = c.geometry
+            if hasattr(g, 'size'):                     # box
+                half = [s / 2.0 for s in g.size]
+            elif hasattr(g, 'length'):                 # cylinder, axis z
+                half = [g.radius, g.radius, g.length / 2.0]
+            elif hasattr(g, 'radius'):                 # sphere
+                half = [g.radius] * 3
+            else:
+                self.skipped.append((link_name, type(g).__name__))
+                continue
+            xyz = c.origin.xyz if c.origin and c.origin.xyz else [0.0] * 3
+            rpy = c.origin.rpy if c.origin and c.origin.rpy else [0.0] * 3
+            origin = kdl.Frame(kdl.Rotation.RPY(*rpy), kdl.Vector(*xyz))
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    for sz in (-1, 1):
+                        mine.append(origin * kdl.Vector(sx * half[0], sy * half[1],
+                                                        sz * half[2]))
+        self._local[link_name] = mine
+        return mine
+
+    def _add(self, link_name, frames, seg):
+        """Record a link's corners at every pose in `frames` (segment frame)."""
+        local = self._local_corners(link_name)
+        if not local:
+            return
+        group = len(self.names)
+        for frame in frames:
+            for corner in local:
+                p = frame * corner
+                self._corner_list.append((p[0], p[1], p[2]))
+                self._owner_list.append(group)
+        self.names.append(link_name)
+        self.segments.append(seg)
+
+    def _add_hanging(self, link_name, samples, seg):
+        """
+        Recurse into the off-chain joints below a link.
+
+        `samples` are (pose of link_name in the segment frame, {driving joint:
+        value}) pairs. A joint whose driver already has a value in a sample
+        takes its pose from that value - which is what keeps a mimic on the
+        same sample as the joint it follows.
+        """
+        for j in self._hanging.get(link_name, []):
+            below = [(frame * pose, values)
+                     for frame, fixed in samples
+                     for pose, values in self._child_poses(j, fixed)]
+            self._add(j.child, [frame for frame, _ in below], seg)
+            self._add_hanging(j.child, below, seg)
+
+    def _child_poses(self, j, fixed):
+        """(child pose in the parent's frame, values so far) for each value j takes."""
+        origin, _ = joint_origin_and_axis(j)
+        if j.name not in self._driver:
+            return [(origin, fixed)]
+        driver, multiplier, offset = self._driver[j.name]
+        if driver in fixed:
+            choices = [(fixed[driver], fixed)]
+        else:
+            choices = [(v, {**fixed, driver: v}) for v in self._values[driver]]
+        axis = kdl.Vector(*(j.axis if j.axis else [0.0, 0.0, 1.0]))
+        axis.Normalize()
+        poses = []
+        for v, values in choices:
+            q = multiplier * v + offset
+            motion = (kdl.Frame(axis * q) if j.type == 'prismatic'
+                      else kdl.Frame(kdl.Rotation.Rot(axis, q)))
+            poses.append((origin * motion, values))
+        return poses
+
+    def _resolve_driver(self, j):
+        """
+        (driving joint, multiplier, offset), with j = multiplier * driver + offset.
+
+        A mimic of a mimic is followed to the end. A mimic of an ON-chain
+        joint - one the IK sets - drives itself: its value is unknown here, so
+        it is swept over its own range like any other joint.
+        """
+        name, multiplier, offset = j.name, 1.0, 0.0
+        seen = set()
+        while True:
+            mimic = self._joints[name].mimic
+            if (mimic is None or mimic.joint not in self._joints
+                    or mimic.joint in self._on_chain or name in seen):
+                return name, multiplier, offset
+            seen.add(name)
+            m = 1.0 if mimic.multiplier is None else mimic.multiplier
+            o = 0.0 if mimic.offset is None else mimic.offset
+            multiplier, offset = multiplier * m, multiplier * o + offset
+            name = mimic.joint
+
+    def _range(self, name):
+        j = self._joints[name]
+        if j.type == 'continuous' or not j.limit:
+            return -np.pi, np.pi
+        return j.limit.lower, j.limit.upper
+
+    def _coupling(self, link_name, driver):
+        """(largest sum of |multiplier|, most joints) `driver` moves on a path below a link."""
+        speed, depth = 0.0, 0
+        for j in self._hanging.get(link_name, []):
+            s, d = self._coupling(j.child, driver)
+            if self._driver.get(j.name, (None,))[0] == driver:
+                s, d = s + abs(self._driver[j.name][1]), d + 1
+            speed, depth = max(speed, s), max(depth, d)
+        return speed, depth
+
+    def _plan_sweeps(self):
+        """
+        Choose the values each driving joint is checked at.
+
+        Enough of them that no corner's path bulges more than SWEEP_SAG past
+        the chord between two samples. A corner at radius r turned through
+        `step` rad bulges r(1 - cos(step/2)) - exact for one joint turning at
+        rate |multiplier|, with r * multiplier^2 standing in for r. Where a
+        driver turns SEVERAL joints on one path (a crank and the finger riding
+        on it), a corner's acceleration is bounded by 2 * r * (sum of
+        |multiplier|)^2, with r the reach from the topmost of them: every
+        lower joint sits within r of it, and every corner within r of that.
+        Loose, but the adaptive gripper still needs only about a dozen samples.
+
+        Corners of prismatic joints move in straight lines, so the two ends of
+        the range bound them. A driver moving both kinds would trace a path
+        neither rule bounds, so it is refused rather than guessed at.
+        """
+        moving = [j for joints in self._hanging.values() for j in joints
+                  if j.type in ('revolute', 'continuous', 'prismatic')]
+        for j in moving:
+            self._driver[j.name] = self._resolve_driver(j)
+        parent_joint = {j.child: j for j in self._joints.values()}
+        counts, kinds = {}, {}
+        for j in moving:
+            driver, multiplier, _ = self._driver[j.name]
+            kinds.setdefault(driver, set()).add(j.type == 'prismatic')
+            up = parent_joint.get(j.parent)
+            while up is not None and up.name not in self._on_chain:
+                if self._driver.get(up.name, (None,))[0] == driver:
+                    break           # not the top of this driver's run
+                up = parent_joint.get(up.parent)
+            else:
+                lo, hi = self._range(driver)
+                speed, depth = self._coupling(j.child, driver)
+                speed, depth = speed + abs(multiplier), depth + 1
+                reach = self._reach(j.child) * speed ** 2 * (1.0 if depth == 1 else 2.0)
+                step = (2.0 * np.arccos(1.0 - SWEEP_SAG / reach)
+                        if reach > SWEEP_SAG else hi - lo)
+                count = max(2, int(np.ceil((hi - lo) / step)) + 1)
+                counts[driver] = max(counts.get(driver, 2), count)
+        for driver, prismatic in kinds.items():
+            if prismatic == {True, False}:
+                raise RuntimeError(
+                    f"'{driver}' drives both prismatic and revolute joints; LinkHull "
+                    'cannot bound the path such a linkage traces')
+            lo, hi = self._range(driver)
+            count = 2 if prismatic == {True} else counts[driver]
+            self._values[driver] = [lo + (hi - lo) * k / (count - 1) for k in range(count)]
+
+    def _reach(self, link_name):
+        """Bound how far a link's subtree reaches from its own origin, from above."""
+        best = max((c.Norm() for c in self._local_corners(link_name)), default=0.0)
+        for j in self._hanging.get(link_name, []):
+            origin, _ = joint_origin_and_axis(j)
+            travel = (max(abs(j.limit.lower), abs(j.limit.upper))
+                      if j.type == 'prismatic' and j.limit else 0.0)
+            best = max(best, origin.p.Norm() + travel + self._reach(j.child))
+        return best
 
     def violation(self, fk_solver, q_jnt, lo, hi):
         """
@@ -691,24 +904,24 @@ class LinkHull:
         (0.0, None, None, None) when every corner is inside. `side` is -1
         for the low face (the floor, on z) and +1 for the high one.
 
-        Vectorised - one FK per link, then every corner at once - because
+        Vectorised - one FK per segment, then every corner at once - because
         this runs inside the Cartesian IK ladder and thousands of times per
         HOME plan. 2.6x faster than a per-corner loop, measured.
         """
         if not self.names:
             return 0.0, None, None, None
         f = self._frame
-        rot = np.empty((len(self.names), 3, 3))
-        pos = np.empty((len(self.names), 3))
-        for k, seg in enumerate(self.segments):
+        rot = np.empty((len(self._fk_segments), 3, 3))
+        pos = np.empty((len(self._fk_segments), 3))
+        for k, seg in enumerate(self._fk_segments):
             fk_solver.JntToCart(q_jnt, f, seg)
             m = f.M
             rot[k] = ((m[0, 0], m[0, 1], m[0, 2]),
                       (m[1, 0], m[1, 1], m[1, 2]),
                       (m[2, 0], m[2, 1], m[2, 2]))
             pos[k] = (f.p[0], f.p[1], f.p[2])
-        pts = (np.einsum('nij,nj->ni', rot[self.owner], self.corners)
-               + pos[self.owner])
+        pts = (np.einsum('nij,nj->ni', rot[self._corner_fk], self.corners)
+               + pos[self._corner_fk])
         over = np.concatenate((lo - pts, pts - hi), axis=1)   # (n, 6)
         flat = int(np.argmax(over))
         corner, col = divmod(flat, 6)
@@ -873,7 +1086,7 @@ class CartesianTeleop(Node):
                 'with the URDF, as arm_bringup/launch/teleop.launch.py does')
 
         base = self.base_link = self.get_parameter('base_link').value
-        tip = self.get_parameter('tip_link').value
+        tip = self.tip_link = self.get_parameter('tip_link').value
         self.linear_scale = self.get_parameter('linear_scale').value
         self.angular_scale = self.get_parameter('angular_scale').value
         self.closed_loop = self.get_parameter('closed_loop').value
@@ -898,8 +1111,12 @@ class CartesianTeleop(Node):
         self.home_q = [float(v) for v in (home or [])]
 
         robot = URDF.from_xml_string(urdf_xml)
-        (self.chain, self.joint_names, self.limits,
+        (self.chain, self.joint_names, urdf_limits,
          velocities) = build_chain(robot, base, tip)
+        # Never command a joint onto its URDF stop - see JOINT_LIMIT_MARGIN.
+        # Narrowed once, here, so every mode inherits it.
+        self.limits = [(lo + JOINT_LIMIT_MARGIN, hi - JOINT_LIMIT_MARGIN)
+                       for lo, hi in urdf_limits]
         self.n = self.chain.getNrOfJoints()
         self.max_step = joint_step_ceilings(velocities)
         self.hull = LinkHull(robot, base, tip)
@@ -1052,6 +1269,12 @@ class CartesianTeleop(Node):
         # it connects rather than only if it was listening at the toggle.
         self.enclosure_pub = self.create_publisher(
             Bool, '/arm_teleop/enclosure', latched)
+        # Whether halt is latched on. gripper_teleop obeys it: halt has to
+        # stop EVERYTHING, and this node is the one authority on it. A second
+        # node keeping its own toggle off the same button would fall out of
+        # step the first time either of them missed a best-effort press.
+        self.halted_pub = self.create_publisher(
+            Bool, '/arm_teleop/halted', latched)
         self.tf_broadcaster = TransformBroadcaster(self)
 
         self.dt = 1.0 / TICK_RATE_HZ
@@ -1076,6 +1299,7 @@ class CartesianTeleop(Node):
                 f"not '{wanted}' - JOINT_EDIT and HOME are transient modes "
                 'reached by a button, not places to start')
         self.enclosure_pub.publish(Bool(data=self.enclosure_on))
+        self.halted_pub.publish(Bool(data=self.halted))
         self.mode = self.base_mode = wanted
         if self.mode == MODE_HEAD:
             self.get_logger().info(
@@ -1106,6 +1330,7 @@ class CartesianTeleop(Node):
 
         if self._pressed(msg, BUTTON_HALT):
             self.halted = not self.halted
+            self.halted_pub.publish(Bool(data=self.halted))
             # A drag pending at the moment of a halt must not resume the
             # instant the halt is released.
             self.jog_goal.clear()
@@ -1458,7 +1683,7 @@ class CartesianTeleop(Node):
         self.get_logger().info(
             f'seeded from /joint_states: EE at '
             f'({p[0]:.3f}, {p[1]:.3f}, {p[2]:.3f}). Ready to jog. '
-            f'(this should agree with the ee_mount frame in RViz - if it '
+            f'(this should agree with the {self.tip_link} frame in RViz - if it '
             f'does not, the kinematic chain is wrong)')
 
     def _reseed_target(self):
