@@ -20,6 +20,27 @@
   <exec_depend>arm_moveit_config</exec_depend>
   <exec_depend>arm_teleop</exec_depend>
 
+  <!-- The camera layer (launch/camera.launch.xml). It owns the single
+       question of where wrist-camera images come from, which is why these
+       live here and not in arm_gazebo or arm_description.
+
+       ros_gz_bridge  the simulated source. Yes, that puts a Gazebo dependency
+                      in the bringup package - deliberately, because the
+                      alternative was a launch-file cycle: the chooser would
+                      include arm_gazebo's bridge while arm_gazebo's
+                      sim.launch.xml includes the chooser, and colcon rejects
+                      the circular exec_depend that comes with it. One file
+                      owns the choice; arm_gazebo depends on this package and
+                      not the other way round.
+       v4l2_camera    the real Arducam, only needed for source:=usb.
+       rqt_image_view only needed for image_view:=true.
+
+       NOT added to arm_description, which stays free of sim and vendor deps
+       because it has to run on the Pi. -->
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>v4l2_camera</exec_depend>
+  <exec_depend>rqt_image_view</exec_depend>
+
   <export>
     <build_type>ament_cmake</build_type>
   </export>

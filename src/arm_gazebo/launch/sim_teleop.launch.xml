@@ -60,6 +60,21 @@
                     flexible_gripper or none. With none there is no gripper
                     controller and no gripper_teleop, and f / r / v do
                     nothing."/>
+  <arg name="camera_mount" default="arducam_wrist"
+       description="What sits between link6 and the end effector:
+                    arducam_wrist (a bracket carrying a wrist camera) or none.
+                    Fitting it pushes the tcp 6 mm further out - see
+                    arm_description/config/camera_mounts/arducam_wrist.yaml."/>
+  <arg name="camera" default="true"
+       description="Bridge the wrist camera into ROS. Watch it in the RViz
+                    Image panel."/>
+  <arg name="image_view" default="false"
+       description="Also open a standalone rqt window on the feed."/>
+  <arg name="objects" default="true"
+       description="Spawn the graspable blocks on the enclosure floor."/>
+  <arg name="gpu_render" default="false"
+       description="Render the camera on the GPU rather than in software.
+                    See sim.launch.xml for why this is off by default."/>
   <arg name="tip_link" default="tcp"
        description="The point Cartesian jogging moves and rotates about.
                     tcp is between the fingertips with the gripper fitted
@@ -75,6 +90,11 @@
     <arg name="effort_scale" value="$(var effort_scale)"/>
     <arg name="controllers_file" value="$(var controllers_file)"/>
     <arg name="end_effector" value="$(var end_effector)"/>
+    <arg name="camera_mount" value="$(var camera_mount)"/>
+    <arg name="camera" value="$(var camera)"/>
+    <arg name="image_view" value="$(var image_view)"/>
+    <arg name="gpu_render" value="$(var gpu_render)"/>
+    <arg name="objects" value="$(var objects)"/>
   </include>
 
   <!-- A SECOND expansion of the description, for the teleop nodes. It must
@@ -84,7 +104,7 @@
   <let name="urdf_path"
        value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
-       value="$(command 'xacro $(var urdf_path) hardware_plugin:=gz_ros2_control/GazeboSimSystem controllers_file:=$(var controllers_file) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale) end_effector:=$(var end_effector)')"/>
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=gz_ros2_control/GazeboSimSystem controllers_file:=$(var controllers_file) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount)')"/>
 
   <node pkg="arm_teleop" exec="cartesian_teleop" name="cartesian_teleop"
         output="screen">

@@ -1,0 +1,125 @@
+<?xml version="1.0"?>
+<sdf version="1.10" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Graspable objects for the enclosure floor, generated from
+       config/scene_objects.yaml at build time. See that file for what the
+       objects are, where they are, and why.
+
+       ONE ROOT MODEL, NESTED MODELS INSIDE. ros_gz_sim's `create` spawns
+       exactly one root model per call (it reads sdf::Root::Model()), so a
+       file of several top-level models would silently spawn only the first.
+       Nesting keeps it one spawn and one launch line however many objects the
+       YAML lists.
+
+       Nested models with no joint to the parent are independent free bodies.
+       MEASURED 2026-09-16 rather than assumed: a nested box spawned 30 mm in
+       the air fell and came to rest at exactly its half-height, z = 0.035. -->
+  <xacro:arg name="scene_config" default=""/>
+  <xacro:property name="scene"
+    value="${xacro.load_yaml('$(arg scene_config)')['scene_objects']}"/>
+  <xacro:property name="mass" value="${scene['mass']}"/>
+  <xacro:property name="mu" value="${scene['friction']}"/>
+
+  <!-- 0.5 mm of air under each object. Starting exactly on the plane means
+       starting in contact with it, and the solver's first step then pushes the
+       object up; the drop from 0.5 mm is too small to see. -->
+  <xacro:property name="lift" value="0.0005"/>
+
+  <xacro:macro name="scene_material" params="rgba">
+    <material>
+      <ambient>${rgba[0]} ${rgba[1]} ${rgba[2]} ${rgba[3]}</ambient>
+      <diffuse>${rgba[0]} ${rgba[1]} ${rgba[2]} ${rgba[3]}</diffuse>
+      <specular>0.1 0.1 0.1 1</specular>
+    </material>
+  </xacro:macro>
+
+  <xacro:macro name="scene_surface">
+    <surface>
+      <friction>
+        <ode><mu>${mu}</mu><mu2>${mu}</mu2></ode>
+      </friction>
+    </surface>
+  </xacro:macro>
+
+  <!-- Recursion is how xacro loops: one object per call, then the rest. -->
+  <xacro:macro name="scene_object_list" params="items">
+    <xacro:if value="${items}">
+      <xacro:property name="o" value="${items[0]}"/>
+
+      <xacro:if value="${o['shape'] == 'box'}">
+        <xacro:property name="sx" value="${o['size'][0]}"/>
+        <xacro:property name="sy" value="${o['size'][1]}"/>
+        <xacro:property name="sz" value="${o['size'][2]}"/>
+        <model name="${o['name']}">
+          <pose>${o['xy'][0]} ${o['xy'][1]} ${sz / 2.0 + lift} 0 0 ${o['yaw']}</pose>
+          <link name="body">
+            <inertial>
+              <mass>${mass}</mass>
+              <inertia>
+                <ixx>${mass * (sy*sy + sz*sz) / 12.0}</ixx>
+                <iyy>${mass * (sx*sx + sz*sz) / 12.0}</iyy>
+                <izz>${mass * (sx*sx + sy*sy) / 12.0}</izz>
+                <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+              </inertia>
+            </inertial>
+            <collision name="collision">
+              <geometry><box><size>${sx} ${sy} ${sz}</size></box></geometry>
+              <xacro:scene_surface/>
+            </collision>
+            <visual name="visual">
+              <geometry><box><size>${sx} ${sy} ${sz}</size></box></geometry>
+              <xacro:scene_material rgba="${o['rgba']}"/>
+            </visual>
+          </link>
+        </model>
+      </xacro:if>
+
+      <xacro:if value="${o['shape'] == 'cylinder'}">
+        <xacro:property name="r" value="${o['radius']}"/>
+        <xacro:property name="h" value="${o['length']}"/>
+        <model name="${o['name']}">
+          <pose>${o['xy'][0]} ${o['xy'][1]} ${h / 2.0 + lift} 0 0 ${o['yaw']}</pose>
+          <link name="body">
+            <inertial>
+              <mass>${mass}</mass>
+              <inertia>
+                <ixx>${mass * (3*r*r + h*h) / 12.0}</ixx>
+                <iyy>${mass * (3*r*r + h*h) / 12.0}</iyy>
+                <izz>${mass * r*r / 2.0}</izz>
+                <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+              </inertia>
+            </inertial>
+            <collision name="collision">
+              <geometry><cylinder><radius>${r}</radius><length>${h}</length></cylinder></geometry>
+              <xacro:scene_surface/>
+            </collision>
+            <visual name="visual">
+              <geometry><cylinder><radius>${r}</radius><length>${h}</length></cylinder></geometry>
+              <xacro:scene_material rgba="${o['rgba']}"/>
+            </visual>
+          </link>
+        </model>
+      </xacro:if>
+
+      <!-- Same abort-with-a-message trick arm.urdf.xacro uses: an unknown
+           shape would otherwise just vanish from the scene. -->
+      <xacro:unless value="${o['shape'] in ('box', 'cylinder')}">
+        <model name="${scene_object_shape_must_be_box_or_cylinder}"/>
+      </xacro:unless>
+
+      <xacro:scene_object_list items="${items[1:]}"/>
+    </xacro:if>
+  </xacro:macro>
+
+  <model name="scene_objects">
+    <xacro:scene_object_list items="${scene['objects']}"/>
+
+    <plugin filename="gz-sim-pose-publisher-system"
+            name="gz::sim::systems::PosePublisher">
+      <publish_link_pose>false</publish_link_pose>
+      <publish_nested_model_pose>true</publish_nested_model_pose>
+      <use_pose_vector_msg>true</use_pose_vector_msg>
+      <update_frequency>${scene['pose_rate']}</update_frequency>
+    </plugin>
+  </model>
+</sdf>

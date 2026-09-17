@@ -379,6 +379,14 @@ which joint is selected.
 | `/arm_teleop/selected_joint` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative |
 | `/arm_teleop/halted` | `std_msgs/Bool` | `cartesian_teleop` | latched, authoritative; `gripper_teleop` obeys it |
 | `/gripper_controller/joint_trajectory` | `trajectory_msgs/JointTrajectory` | `gripper_teleop` | one point, one tick out, as for the arm |
+| `/wrist_camera/image_raw` | `sensor_msgs/Image` | the camera layer | nothing in `arm_teleop` reads it; watch it in RViz's WristCamera panel. See `docs/wrist-camera.md` |
+| `/wrist_camera/camera_info` | `sensor_msgs/CameraInfo` | the camera layer | stamped `camera_optical_frame`, same in sim and on hardware |
+
+The two `/wrist_camera` topics are listed for orientation only - no teleop
+node publishes or subscribes to them. They come from whichever source
+`arm_bringup/launch/camera.launch.xml` was given (the Gazebo sensor, or a real
+Arducam), and the names are identical either way so nothing downstream can
+tell which.
 
 `/joint_jog` uses the standard `control_msgs/JointJog` on purpose, since it
 is what MoveIt Servo's joint-jog input consumes. `cartesian_teleop` converts

@@ -1,0 +1,163 @@
+# Wrist camera mount - a bracket that sandwiches between link6's flange and
+# whatever end effector is fitted, carrying an Arducam USB (UVC) board camera
+# that looks along the tool axis at the grasp point.
+#
+# SINGLE SOURCE OF TRUTH for the mount's description. The xacro macro, the
+# Gazebo <sensor> block in arm.gazebo.xacro and the tests all read these
+# numbers. Nothing here is duplicated anywhere else - if you find the same
+# number written twice, one of them is wrong.
+#
+# Labels, the same scheme the gripper YAMLs use:
+#   MEASURED   measured off something else in this repo, cited
+#   PUBLISHED  a vendor parameter sheet
+#   ESTIMATED  a judgement call. Check it against the real part.
+#   DERIVED    computed in the macro from the numbers above it
+#
+# NOTHING HERE IS CAD. Unlike the grippers, this bracket does not exist yet -
+# there is no vendor mesh to measure and no part in hand. Every dimension is a
+# design intent for a part still to be made, which is why the geometry is
+# boxes rather than an invented STL. Treat the whole file as ESTIMATED until
+# the bracket is printed, then re-measure it. plate_thickness is the one that
+# moves the robot: see below.
+#
+# FRAMES.
+#   camera_mount_base - origin ON link6's flange face, +z along link6 +z
+#                       (toward the tool). The plate spans z 0..plate_thickness
+#                       in this frame.
+#   tool_flange       - link6's flange frame SHIFTED OUT by plate_thickness
+#                       and TURNED by mount_yaw, exactly as camera_mount_base
+#                       is, so the two agree about which way is which.
+#                       It stands in for link6 as the end effector's parent,
+#                       which is what lets each gripper keep its own measured
+#                       mount_offset (1.7 mm, the flange face) unchanged. See
+#                       the macro's header for why this and not a plate-top
+#                       frame.
+#   camera_link       - the camera board. +x is the OPTICAL AXIS and +z is
+#                       image-up, the SDF/Gazebo camera convention.
+#   camera_optical_frame - REP-103 optical frame: +z forward, +x right,
+#                       +y down. This is the frame image messages are stamped
+#                       with; camera_link is the one the sensor is mounted on.
+arducam_wrist:
+
+  # MEASURED, and the same number both grippers use: link6.dae spans z
+  # 0..13.7 mm and link6's visual origin is z -12 mm, so the flange face is
+  # 1.7 mm out along link6 +z. The bracket's bottom face sits on it.
+  flange_offset: 0.0017
+
+  # ESTIMATED, and THE NUMBER THAT MATTERS MOST IN THIS FILE: it pushes the
+  # end effector - and therefore the tcp, and therefore every Cartesian
+  # target - this far further out. 6 mm is what a printed adapter needs to
+  # carry the myCobot's LEGO-pin pattern on both faces with any stiffness.
+  #
+  # Set it to 0.0 and the mount becomes a pure branch: the camera still hangs
+  # off link6 but the end effector sits exactly where it does with no mount
+  # fitted. That is not a hack, it is the honest model of a bracket that
+  # clamps alongside rather than in between - and it is what test_camera_mount
+  # uses to prove the mount changes nothing it should not.
+  plate_thickness: 0.006
+
+  # rad about link6 +z. Turns the WHOLE assembly - bracket, camera AND the end
+  # effector on top of it - so every other number in this file, which is in
+  # camera_mount_base, is unaffected by it.
+  #
+  # pi, and it is a correction, not a preference. The camera sits on
+  # camera_mount_base's +y (see camera_xyz for why that side). With this at 0,
+  # MEASURED 2026-09-16 at the arm's start pose (initial_positions.yaml):
+  # world-up is link6 -y, so +y is the UNDERSIDE of the wrist. The camera was
+  # hanging below the tool and the picture came out upside down (image-up .
+  # world-up = -0.79). The brief was a camera on TOP of the arm.
+  #
+  # Moving just the camera to the top does not work: the adaptive gripper's
+  # housing is on that side and would fill the view. Turning the assembly
+  # half a turn does, and the gripper's LEGO pin pattern allows it (the
+  # gripper YAML says as much about its own mount_yaw) - so the real adapter
+  # plate carries its top pin pattern rotated 180 deg from its bottom one.
+  #
+  # Invisible to teleop: cartesian_teleop and control_frame only ever read the
+  # tool's +z, which a turn about +z does not change. The tcp does move - the
+  # adaptive gripper's is 10 mm off the joint6 axis, so it swings to the other
+  # side - and test_camera_mount pins exactly that.
+  mount_yaw: 3.141592653589793
+
+  # The sandwich plate. ESTIMATED: 46 mm square, just inside link6's 48 mm
+  # flange so it does not overhang. Corners are [x, y, z] in camera_mount_base.
+  plate_box_min: [-0.023, -0.023, 0.000]
+  plate_box_max: [0.023, 0.023, 0.006]
+
+  # The riser that carries the camera out past the fingers. ESTIMATED.
+  # It reaches toward +y - see camera_xyz for why that side.
+  riser_box_min: [-0.010, 0.018, 0.000]
+  riser_box_max: [0.010, 0.055, 0.010]
+
+  # ESTIMATED: printed PLA plate plus riser. Weigh the real one.
+  bracket_mass: 0.020
+
+  # ---------------------------------------------------------------- camera
+
+  # Arducam USB (UVC) board camera, the B0196 / IMX219-class module.
+  # PUBLISHED: 38 x 38 mm board with mounting holes, M12 lens.
+  #
+  # ESTIMATED placement, in camera_mount_base. +y ON PURPOSE, and it is not
+  # arbitrary: the adaptive gripper's housing bulges to -y (its base box runs
+  # to y = -35.9 mm) while its fingers and tcp sit near y = +10 mm. Mounting
+  # at -y would put the housing between the lens and the work.
+  #
+  # +y of the MOUNT, which is not +y of link6 - mount_yaw turns the lot. Which
+  # side that makes "on top" depends on the arm's pose; mount_yaw is what
+  # puts it on top at the start pose.
+  #
+  # 55 mm out, not the 45 mm first used. At 45 mm the 38 mm board cleared the
+  # fingers (+18.5 mm) by only 7.5 mm, and sat so close in that the gripper's
+  # own linkage filled the picture. 55 mm clears them by 17.5 mm.
+  camera_xyz: [0.0, 0.055, 0.008]
+
+  # The point the lens is aimed at, in camera_mount_base. The macro DERIVES
+  # the tilt from this and camera_xyz rather than storing an angle, so moving
+  # the camera cannot leave it aimed at stale air.
+  #
+  # 300 mm out along the adaptive gripper's tcp line (the tcp is 10 mm off the
+  # joint6 axis), which puts the middle of the picture where the tool is
+  # HEADING and the grasp point in the lower third, jaws along the bottom.
+  #
+  # NOT aimed at the grasp point itself, and that was tried first. Aiming at
+  # the tcp (113 mm out) tilted the lens 18 deg across the gripper, and once
+  # Gazebo could actually render the gripper's meshes the picture was mostly
+  # gripper: its linkage and housing covered ~57% of the frame, measured by
+  # projecting every gripper collision box and confirmed against a rendered
+  # frame. At 300 mm the tilt is 8.8 deg, the gripper covers at most ~28%, all
+  # of it in the bottom half, and the jaws are still in view to line up a
+  # grasp with. test_camera_mount pins both halves of that.
+  aim_point: [0.0, 0.010, 0.300]
+
+  # ESTIMATED: board plus lens barrel, in camera_link (+x = optical axis).
+  # Two boxes, not one, so the collision hull is not a 38 mm cube of mostly
+  # air - the lens is the only part that sticks out.
+  board_box_min: [-0.006, -0.019, -0.019]
+  board_box_max: [0.000, 0.019, 0.019]
+  lens_box_min: [0.000, -0.008, -0.008]
+  lens_box_max: [0.014, 0.008, 0.008]
+
+  # ESTIMATED: the bare UVC board modules are 10-20 g with an M12 lens.
+  camera_mass: 0.015
+
+  # ---------------------------------------------------------------- sensor
+  # Gazebo's <sensor> only. The real camera's settings live in
+  # arm_bringup/launch/camera.launch.xml - these two are deliberately NOT
+  # shared, because they are answering different questions (what can this
+  # machine render vs what can that cable carry).
+  sensor:
+    # PUBLISHED-ish: 62.2 deg horizontal for the IMX219's standard lens, in
+    # radians. The fisheye variants are ~160 deg - change this if you buy one,
+    # it is the single number that decides how much of the scene you see.
+    hfov: 1.0856
+
+    # DELIBERATELY SMALL. Gazebo renders this on the CPU (llvmpipe) unless
+    # gpu_render is on - see docs/wrist-camera.md - and the sim's real-time
+    # factor is worth more than a sharp picture. 4:3 to match the sensor's
+    # native aspect, so sim framing matches the real camera set to 640x480.
+    width: 320
+    height: 240
+    update_rate: 10.0
+
+    near: 0.02      # ESTIMATED: closer than the jaws can hold anything
+    far: 5.0        # ESTIMATED: past the far wall of the enclosure

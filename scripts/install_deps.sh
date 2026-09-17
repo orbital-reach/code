@@ -18,6 +18,9 @@ sudo apt install -y \
   ros-jazzy-moveit-servo \
   ros-jazzy-ros-gz \
   ros-jazzy-gz-ros2-control \
+  ros-jazzy-v4l2-camera \
+  ros-jazzy-camera-info-manager \
+  ros-jazzy-rqt-image-view \
   python3-pynput \
   python3-pygame
 

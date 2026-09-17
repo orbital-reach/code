@@ -26,5 +26,26 @@
 
   <export>
     <build_type>ament_cmake</build_type>
+    <!-- Lets Gazebo find this package's meshes. WITHOUT IT GAZEBO RENDERS NO
+         MESH AT ALL - and nothing looked wrong for months, because physics
+         uses box collisions, gz_server is headless, and RViz resolves
+         package:// URIs itself.
+
+         sdformat rewrites package://arm_description/meshes/... to
+         model://arm_description/meshes/..., which gz resolves against
+         GZ_SIM_RESOURCE_PATH. ros_gz_sim's <gz_server> builds that path from
+         exactly this export: ${prefix} is this package's share directory, so
+         ${prefix}/.. is the directory CONTAINING arm_description/, which is
+         what a model:// URI needs.
+
+         Measured 2026-09-16: before this, GZ_SIM_RESOURCE_PATH was only
+         /opt/ros/jazzy/share, and gzserver logged "Unable to find file
+         [model://arm_description/meshes/...]" for every arm link and every
+         gripper part. The wrist camera was the first thing to ever look, and
+         saw nothing but primitive boxes.
+
+         A declarative export, not a dependency: this package still pulls in
+         nothing from Gazebo, which matters because it has to run on the Pi. -->
+    <gazebo_ros gazebo_model_path="${prefix}/.."/>
   </export>
 </package>

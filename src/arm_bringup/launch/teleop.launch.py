@@ -49,6 +49,14 @@ def generate_launch_description():
             description='What is bolted to link6: adaptive_gripper, '
                         'flexible_gripper or none.'),
         DeclareLaunchArgument(
+            'camera_mount', default_value='arducam_wrist',
+            description='What sits between link6 and the end effector: '
+                        'arducam_wrist (a bracket carrying a wrist camera) '
+                        'or none. Mock hardware renders no images, but the '
+                        'mount is still built so this is the same robot the '
+                        'sim and the real arm use - bracket, 6 mm of extra '
+                        'reach and all.'),
+        DeclareLaunchArgument(
             'tip_link', default_value='tcp',
             description='The point Cartesian jogging moves and rotates '
                         'about. tcp is between the fingertips with the '
@@ -62,6 +70,7 @@ def generate_launch_description():
                 FindPackageShare('arm_description'), 'urdf', 'arm.urdf.xacro']),
             ' hardware_plugin:=', LaunchConfiguration('hardware_plugin'),
             ' end_effector:=', LaunchConfiguration('end_effector'),
+            ' camera_mount:=', LaunchConfiguration('camera_mount'),
         ]),
         value_type=str,
     )}

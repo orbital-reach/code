@@ -233,6 +233,24 @@ up at rest. What fails is braking from the velocity cap.
 Gazebo - though `robot_state_publisher` still publishes it, so ROS-side TF
 looks fine and hides the discrepancy.
 
+**Gazebo loaded no mesh at all, and nothing looked wrong.** Found 2026-09-16 when
+the wrist camera became the first thing ever to look at Gazebo's own picture:
+every arm link and gripper part logged `Unable to find file
+[model://arm_description/meshes/...]` at startup, and had since the meshes
+existed. Invisible for the same reason the lumping trap above is: physics uses
+the box collisions, `gz_server` is headless, and RViz resolves `package://`
+itself, so the arm moved correctly and looked right everywhere anyone was
+looking. Cause and one-line fix (a `gazebo_ros` export in
+`arm_description/package.xml`) are in `docs/wrist-camera.md` section 3b. **The
+check:** `grep -c "Unable to find file"` on the sim log must be 0.
+
+**Controller activation can lose a race with the renderer.** With a camera
+fitted, the sensors system builds the render scene on Gazebo's update loop at
+startup, the same loop the in-process controller_manager switches controllers
+on. Activation measured 4.85 s against the spawner's 5.00 s default, and
+failed 1 launch in 3 - an arm that looks fine and ignores every key. The
+spawners now wait 30 s; see `docs/wrist-camera.md` section 3c.
+
 ## 5. Rendering on this machine
 
 **RViz really is software-rendering, but not for the reason first recorded
@@ -274,14 +292,24 @@ Note how the second attempt fails: it *looks* like it worked. It starts, it
 renders, it prints a plausible GL version. Only `/proc/<pid>/maps` shows it
 silently fell back. **Do not record "it works" here without that evidence.**
 
-Ogre2 on llvmpipe remains the documented gz-sim black-screen/crash path under
-WSLg, which is why the world omits the sensors system regardless.
+**Superseded in part, 2026-09-15: the world now loads the sensors system.** The
+wrist camera needed it, and the driver question was reopened - see
+`docs/wrist-camera.md` section 3 for the measurement. Short version: forcing
+d3d12 through an **EGL surfaceless** context does work and reaches the discrete
+GPU at GL 4.6. That does not contradict the RViz result above, which is a
+**GLX** path; both are true. So the override is scoped to the `gz_server`
+process alone, inside a `<group>` in `sim.launch.xml`, behind
+`gpu_render:=true`, and **off by default** precisely because of the segfault
+recorded above. It still must not go in `run_sim.sh`.
 
-The stack is therefore headless by construction:
+Ogre2 on llvmpipe remains the documented gz-sim black-screen/crash path under
+WSLg, which is why the camera is deliberately small (320x240 at 10 Hz) - the
+software path has to stay usable.
+
+The stack is otherwise headless by construction:
 - `<gz_server>` is a server-only node and never creates a render window.
-- `arm_world.sdf.xacro` deliberately omits `gz-sim-sensors-system`, which would
-  initialise Ogre2. Adding a camera or lidar later means solving rendering
-  first.
+- `arm_world.sdf.xacro` loads `gz-sim-sensors-system` (it did not until the
+  camera existed; the comment there records why that changed).
 - RViz is the viewport. It uses Ogre 1.x via `rviz_ogre_vendor` and works.
 
 Physics is identical either way.

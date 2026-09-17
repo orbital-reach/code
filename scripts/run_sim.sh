@@ -50,6 +50,13 @@ source /opt/ros/jazzy/setup.bash
 source "$WS_ROOT/install/setup.bash"
 set -u
 
+# NOTE ON GPU RENDERING. The wrist camera makes Gazebo render, and rendering
+# here defaults to software. It is tempting to export GALLIUM_DRIVER=d3d12
+# from this script - do not. docs/gazebo-physics.md section 5 measured that
+# it SEGFAULTS rviz2, and everything this script launches shares its
+# environment. The override is scoped to the Gazebo server alone, inside
+# sim.launch.xml, behind gpu_render:=true. See docs/wrist-camera.md.
+
 # ---- preflight: refuse to add to an existing mess -------------------------
 # Only publishers are blocking. A stray viewer (rviz2) publishes nothing and is
 # no reason to refuse a launch; kill_sim.sh still reaps it.

@@ -7,7 +7,7 @@
        out with no <gazebo> element and no extra links at all. -->
   <xacro:macro name="arm_gazebo_system"
                params="controllers_file position_proportional_gain hold_joints
-                       end_effector:=none">
+                       end_effector:=none camera_mount:=none">
 
     <gazebo>
       <plugin filename="gz_ros2_control-system"
@@ -113,6 +113,95 @@
     <xacro:if value="${end_effector != 'none'}">
       <gazebo reference="gripper_mount_joint">
         <preserveFixedJoint>true</preserveFixedJoint>
+      </gazebo>
+    </xacro:if>
+
+    <!-- ==================== Wrist camera ====================
+         Same lumping reasoning again, and here it is not a nicety but the
+         difference between a camera and no camera. sdformat lumps fixed
+         joints by default, which DELETES the child link and folds its visual
+         into the parent under a mangled name. A lumped camera_link means the
+         <gazebo reference="camera_link"> below names a link that no longer
+         exists, and the sensor is silently never created: no error, no topic,
+         no picture. Preserve the joint and the link survives to carry it.
+
+         camera_mount_joint is preserved for the ordinary reason - the bracket
+         has collision geometry, and a contact reported against "link6" when
+         the camera clips a wall is the least useful thing it could say.
+
+         tool_flange_joint is deliberately LEFT to lump, like tcp_joint: it
+         has no geometry and nothing in Gazebo refers to it, so it becomes an
+         SDF frame, which is all it ever was. -->
+    <xacro:if value="${camera_mount != 'none'}">
+      <gazebo reference="camera_mount_joint">
+        <preserveFixedJoint>true</preserveFixedJoint>
+      </gazebo>
+      <gazebo reference="camera_joint">
+        <preserveFixedJoint>true</preserveFixedJoint>
+      </gazebo>
+
+      <!-- The camera itself. Numbers come from the same YAML the links do.
+           gz renders along the sensor link's +x with +z up, which is exactly
+           how camera_link is built, so the sensor needs no pose of its own -
+           an <pose> here would be a second place for the aim to be wrong.
+
+           BOTH topic names are set EXPLICITLY. gz derives an info topic from
+           the image topic when you leave it out, and the rule it uses is not
+           obvious enough to rely on; naming both means the bridge, the URDF
+           and the docs cannot drift.
+
+           <optical_frame_id> is what stamps the messages. They must carry
+           the REP-103 optical frame and not camera_link: anything that
+           projects a pixel into 3D needs the optical one, and getting it
+           wrong is a silent 90-degree error rather than a crash.
+
+           MEASURED 2026-09-16, because the docs are ambiguous about it: this
+           ONE element sets the frame_id on BOTH the image and the camera_info,
+           even though sdformat 1.11 documents it only as "the frame id to be
+           used in the camera_info message header". Both topics were echoed
+           with it as the only frame setting and both came back
+           camera_optical_frame.
+
+           An earlier version of this block also set <gz_frame_id>, on the
+           theory that the image read its frame from the generic gz-sensors
+           element and only camera_info read this one. That theory was wrong,
+           and it was not free: gz_frame_id is not in sdformat's schema, so
+           every startup logged "XML Element[gz_frame_id] ... not defined in
+           SDF". One element, no warning, same result. -->
+      <gazebo reference="camera_link">
+        <sensor name="wrist_camera" type="camera">
+          <topic>wrist_camera/image_raw</topic>
+          <update_rate>${cw['sensor']['update_rate']}</update_rate>
+          <!-- 0, NOT 1, and it is a performance decision worth knowing
+               about: gz renders this camera only while something is
+               subscribed to it. With always_on set, llvmpipe would be
+               rendering 10 frames a second into nowhere for the whole session
+               and the sim's real-time factor would pay for it even with the
+               Image panel closed.
+
+               The consequence, and the first thing to check when the feed is
+               blank: the ROS topic is always advertised (the bridge is lazy,
+               see arm_bringup/launch/camera.launch.xml) but no frames
+               flow until a subscriber exists. "ros2 topic hz" counts as one;
+               so does the RViz Image display. No subscriber, no pictures, and
+               nothing anywhere says so. -->
+          <always_on>0</always_on>
+          <visualize>false</visualize>
+          <camera>
+            <camera_info_topic>wrist_camera/camera_info</camera_info_topic>
+            <optical_frame_id>camera_optical_frame</optical_frame_id>
+            <horizontal_fov>${cw['sensor']['hfov']}</horizontal_fov>
+            <image>
+              <width>${cw['sensor']['width']}</width>
+              <height>${cw['sensor']['height']}</height>
+              <format>R8G8B8</format>
+            </image>
+            <clip>
+              <near>${cw['sensor']['near']}</near>
+              <far>${cw['sensor']['far']}</far>
+            </clip>
+          </camera>
+        </sensor>
       </gazebo>
     </xacro:if>
 

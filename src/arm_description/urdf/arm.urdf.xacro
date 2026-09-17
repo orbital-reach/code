@@ -31,6 +31,25 @@
        gripper_controller do not care which is fitted. -->
   <xacro:arg name="end_effector" default="adaptive_gripper"/>
 
+  <!-- What sits BETWEEN link6 and the end effector.
+
+         arducam_wrist - a bracket carrying an Arducam USB camera that looks
+                         along the tool axis at the grasp point. See
+                         config/camera_mounts/arducam_wrist.yaml.
+         none          - nothing between them, exactly as before this existed.
+
+       Fitting a mount reparents the end effector from link6 onto tool_flange
+       and pushes the tcp out by the bracket's thickness. That is real - a
+       bracket has thickness - and is the only thing it changes about the arm.
+
+       DEFAULTS TO none, unlike end_effector, and on purpose: MoveIt builds
+       its description through MoveItConfigsBuilder with no xacro mappings at
+       all, so whatever is defaulted here silently becomes MoveIt's robot.
+       The launch files default it to arducam_wrist instead, which is the same
+       split hardware_plugin already uses - the description stays conservative
+       and the launcher chooses. -->
+  <xacro:arg name="camera_mount" default="none"/>
+
   <!-- Which hardware backs the joints. Default: mock (fake feedback, no
        physics needed). Override at launch time: gz_ros2_control/GazeboSimSystem
        for sim, or your real plugin later - this line is the only thing
@@ -67,6 +86,7 @@
 
   <xacro:property name="model" value="$(arg robot_model)"/>
   <xacro:property name="ee" value="$(arg end_effector)"/>
+  <xacro:property name="cam_mount" value="$(arg camera_mount)"/>
   <xacro:property name="cfg" value="$(find arm_description)/config"/>
 
   <!-- Resolve initial_positions_file. Done as a property rather than an arg
@@ -87,6 +107,9 @@
     filename="$(find arm_description)/urdf/end_effectors/adaptive_gripper_macro.xacro"/>
   <xacro:include
     filename="$(find arm_description)/urdf/end_effectors/flexible_gripper_macro.xacro"/>
+  <!-- Same deal: defines a macro and its derived properties, nothing more. -->
+  <xacro:include
+    filename="$(find arm_description)/urdf/camera_mounts/arducam_wrist_macro.xacro"/>
 
   <!-- ==================== Robot geometry ==================== -->
   <xacro:if value="${model == 'mycobot_280'}">
@@ -94,7 +117,8 @@
       filename="$(find arm_description)/urdf/mycobot_280/mycobot_280_macro.xacro"/>
     <xacro:mycobot_280_chain
       kinematics_file="${cfg}/mycobot_280/kinematics.yaml"
-      effort_scale="$(arg effort_scale)"/>
+      effort_scale="$(arg effort_scale)"
+      ee_marker="${ee == 'none'}"/>
   </xacro:if>
 
   <xacro:if value="${model == 'test_arm'}">
@@ -114,16 +138,40 @@
     <link name="${robot_model_must_be_either_mycobot_280_or_test_arm}"/>
   </xacro:unless>
 
+  <!-- ==================== Camera mount ==================== -->
+  <!-- Goes on before the end effector, because the end effector mounts on top
+       of it. Hangs off link6 for the same reason a gripper does: link6's
+       flange face is measured, ee_mount's 75 mm is not. -->
+  <xacro:if value="${cam_mount == 'arducam_wrist'}">
+    <xacro:arducam_wrist parent="link6"/>
+  </xacro:if>
+
+  <!-- Same abort-with-a-message trick as robot_model's and end_effector's: a
+       typo would otherwise build a robot with no camera and no complaint,
+       which looks exactly like a broken bridge or a dead sensor and costs an
+       afternoon to tell apart. -->
+  <xacro:unless value="${cam_mount in ('arducam_wrist', 'none')}">
+    <link name="${camera_mount_must_be_arducam_wrist_or_none}"/>
+  </xacro:unless>
+
   <!-- ==================== End effector ==================== -->
   <!-- Both models end in link6 -> ee_mount, so a gripper mounts the same way
        on either. It hangs off link6, NOT ee_mount: ee_mount's 75 mm is
-       unverified, while link6's flange face is measured (1.7 mm out). -->
+       unverified, while link6's flange face is measured (1.7 mm out).
+
+       Unless a camera mount is fitted, in which case the gripper goes on top
+       of THAT - tool_flange, which is link6's flange frame shifted out by the
+       bracket's thickness. Deliberately a frame that behaves like link6, so
+       each gripper's own measured 1.7 mm mount_offset stays correct and no
+       gripper YAML needs to know a mount exists. -->
+  <xacro:property name="ee_parent"
+                  value="${'tool_flange' if cam_mount != 'none' else 'link6'}"/>
   <xacro:if value="${ee == 'adaptive_gripper'}">
-    <xacro:adaptive_gripper parent="link6"/>
+    <xacro:adaptive_gripper parent="${ee_parent}"/>
   </xacro:if>
 
   <xacro:if value="${ee == 'flexible_gripper'}">
-    <xacro:flexible_gripper parent="link6"/>
+    <xacro:flexible_gripper parent="${ee_parent}"/>
   </xacro:if>
 
   <xacro:if value="${ee == 'none'}">
@@ -161,7 +209,8 @@
       controllers_file="$(arg controllers_file)"
       position_proportional_gain="$(arg position_proportional_gain)"
       hold_joints="$(arg hold_joints)"
-      end_effector="${ee}"/>
+      end_effector="${ee}"
+      camera_mount="${cam_mount}"/>
   </xacro:if>
 
 </robot>

@@ -42,6 +42,8 @@
        still publishes so you can actually watch the arm fall. Spawning nothing
        at all leaves you with no telemetry, which is what the first version of
        this file did. -->
+  <!-- Timeouts raised for the same startup race as sim.launch.xml's
+       spawner - see the comment there. -->
   <node pkg="controller_manager" exec="spawner" name="jsb_spawner"
-        output="screen" args="joint_state_broadcaster"/>
+        output="screen" args="joint_state_broadcaster --switch-timeout 30 --service-call-timeout 40"/>
 </launch>

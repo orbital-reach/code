@@ -1,0 +1,170 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ==================================================================
+       Wrist camera mount: a bracket that sandwiches between link6's flange
+       and the end effector, with an Arducam USB (UVC) board camera on a
+       riser looking along the tool axis at the grasp point.
+
+       All numbers live in config/camera_mounts/arducam_wrist.yaml, which
+       says where each one came from. GEOMETRY IS BOXES, not meshes, and
+       deliberately: this bracket does not exist yet, so there is no CAD to
+       convert - an invented STL would be fake precision. Boxes are also what
+       cartesian_teleop's LinkHull can actually guard; it silently drops mesh
+       collisions.
+
+       WHY tool_flange IS WHERE IT IS. The end effector reparents from link6
+       onto tool_flange when this mount is fitted. tool_flange is link6's
+       flange frame PUSHED OUT BY plate_thickness - it is not the plate's top
+       face, even though the plate's top face is where the gripper physically
+       lands.
+
+       The difference is 1.7 mm and it matters. Each gripper macro adds its
+       own measured mount_offset (1.7 mm, link6's flange face) to whatever
+       parent it is handed. Defining tool_flange as a shifted link6 means that
+       number stays true and untouched: gripper_base ends up at
+       flange_offset + plate_thickness from link6, which IS the plate's top
+       face. Had tool_flange been the plate's top face instead, every gripper
+       would float 1.7 mm off it and each gripper's YAML would have needed a
+       second, mount-dependent offset. One frame definition here, or a new
+       number in every end effector forever.
+
+       Consequence worth stating plainly: fitting this mount moves the tcp
+       plate_thickness further out. That is real - a bracket has thickness -
+       and test_camera_mount pins it. plate_thickness: 0.0 turns the mount
+       into a pure branch that moves nothing.
+
+       Both joints off link6 also carry mount_yaw, which turns the whole
+       assembly - bracket, camera and end effector together - about the tool
+       axis. That is what puts the camera on TOP of the wrist at the arm's
+       start pose rather than underneath it; the YAML has the measurement.
+
+       CAMERA FRAME CONVENTION. camera_link has +x along the optical axis and
+       +z image-up, which is what SDF/Gazebo expect of a camera link.
+       camera_optical_frame is the REP-103 frame (+z forward, +x right, +y
+       down) that image messages are stamped with. Both exist because the two
+       conventions disagree and pretending otherwise puts every future
+       projection 90 degrees out.
+       ================================================================== -->
+
+  <xacro:property name="cw"
+    value="${xacro.load_yaml('$(find arm_description)/config/camera_mounts/arducam_wrist.yaml')['arducam_wrist']}"/>
+
+  <!-- DERIVED, not stored: the angle the lens is tilted off the tool axis so
+       that it points at aim_point. Computed from camera_xyz and aim_point so
+       that moving the camera cannot leave a stale angle behind aiming at
+       where the grasp point used to be. Both offsets are in the yz plane
+       (camera_xyz x is 0), so one angle about +x is the whole story.
+
+       0.1529 rad = 8.76 deg for the shipped numbers. -->
+  <xacro:property name="cw_toe"
+    value="${atan2(cw['camera_xyz'][1] - cw['aim_point'][1],
+                   cw['aim_point'][2] - cw['camera_xyz'][2])}"/>
+
+  <!-- The orientation that puts +x on the line to aim_point and +z image-up.
+       Roll is zero and the other two fall out of the derivation:
+         R = Rz(-pi/2) . Ry(toe - pi/2)  maps  +x -> (0, -sin toe, cos toe).
+       Framing this produces, verified in test_camera_mount and against a
+       rendered frame: the middle of the picture is where the tool is heading,
+       the grasp point sits in the lower third with the jaws opening
+       left-to-right across it, and the gripper's housing stays along the
+       bottom edge - the view you get looking down past your own hands. -->
+  <xacro:property name="cw_rpy" value="0 ${cw_toe - pi/2} ${-pi/2}"/>
+
+  <xacro:macro name="arducam_wrist" params="parent">
+
+    <!-- The bracket: sandwich plate plus the riser that carries the camera
+         out past the fingers. Two collision boxes, one inertial - URDF
+         allows only one <inertial> per link.
+
+         APPROXIMATION, stated because it is one: the whole 20 g is put at the
+         plate's box, ignoring that the riser's share sits ~31 mm out in +y.
+         That mis-places the modelled centre of mass by ~9 mm, worth about
+         0.002 N.m at joint2 against a 2.0 N.m ceiling. Below the noise in the
+         effort table's own sampling; not worth a second link to fix. -->
+    <link name="camera_mount_base">
+      <visual>
+        <xacro:corner_box lo="${cw['plate_box_min']}" hi="${cw['plate_box_max']}"/>
+        <material name="camera_mount_grey"><color rgba="0.25 0.25 0.28 1.0"/></material>
+      </visual>
+      <visual>
+        <xacro:corner_box lo="${cw['riser_box_min']}" hi="${cw['riser_box_max']}"/>
+        <material name="camera_mount_grey"><color rgba="0.25 0.25 0.28 1.0"/></material>
+      </visual>
+      <collision>
+        <xacro:corner_box lo="${cw['plate_box_min']}" hi="${cw['plate_box_max']}"/>
+      </collision>
+      <collision>
+        <xacro:corner_box lo="${cw['riser_box_min']}" hi="${cw['riser_box_max']}"/>
+      </collision>
+      <xacro:corner_box_inertial mass="${cw['bracket_mass']}"
+        lo="${cw['plate_box_min']}" hi="${cw['plate_box_max']}"/>
+    </link>
+    <joint name="camera_mount_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="camera_mount_base"/>
+      <origin xyz="0 0 ${cw['flange_offset']}" rpy="0 0 ${cw['mount_yaw']}"/>
+    </joint>
+
+    <!-- What the end effector bolts to. See the header for why this is
+         link6's frame shifted out, and not the plate's top face. Token mass
+         for the same sdformat reason ee_mount and every tcp has one: links
+         with no mass are dropped, AND so are the joints attached to them. -->
+    <link name="tool_flange">
+      <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
+    </link>
+    <joint name="tool_flange_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="tool_flange"/>
+      <!-- Same mount_yaw as camera_mount_joint, and it must stay the same:
+           the camera is aimed at where the gripper's tcp is IN THE MOUNT'S
+           FRAME, so turning one without the other points the lens at empty
+           air. -->
+      <origin xyz="0 0 ${cw['plate_thickness']}" rpy="0 0 ${cw['mount_yaw']}"/>
+    </joint>
+
+    <!-- The camera board. Board and lens are separate collision boxes so the
+         hull is not a 38 mm cube of mostly air - only the lens sticks out.
+         Inertia goes on the board, which is where nearly all the mass is. -->
+    <link name="camera_link">
+      <visual>
+        <xacro:corner_box lo="${cw['board_box_min']}" hi="${cw['board_box_max']}"/>
+        <material name="camera_board"><color rgba="0.10 0.35 0.15 1.0"/></material>
+      </visual>
+      <visual>
+        <xacro:corner_box lo="${cw['lens_box_min']}" hi="${cw['lens_box_max']}"/>
+        <material name="camera_lens"><color rgba="0.05 0.05 0.05 1.0"/></material>
+      </visual>
+      <collision>
+        <xacro:corner_box lo="${cw['board_box_min']}" hi="${cw['board_box_max']}"/>
+      </collision>
+      <collision>
+        <xacro:corner_box lo="${cw['lens_box_min']}" hi="${cw['lens_box_max']}"/>
+      </collision>
+      <xacro:corner_box_inertial mass="${cw['camera_mass']}"
+        lo="${cw['board_box_min']}" hi="${cw['board_box_max']}"/>
+    </link>
+    <joint name="camera_joint" type="fixed">
+      <parent link="camera_mount_base"/>
+      <child link="camera_link"/>
+      <origin xyz="${cw['camera_xyz'][0]} ${cw['camera_xyz'][1]} ${cw['camera_xyz'][2]}"
+              rpy="${cw_rpy}"/>
+    </joint>
+
+    <!-- REP-103 optical frame: +z forward, +x right, +y down. The fixed
+         -pi/2, 0, -pi/2 is the standard rotation off a +x-forward camera
+         link; it is not a fudge factor and should not be "tuned". Image and
+         camera_info messages are stamped with THIS frame, not camera_link -
+         see the <gz_frame_id> in arm.gazebo.xacro. -->
+    <link name="camera_optical_frame">
+      <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
+    </link>
+    <joint name="camera_optical_joint" type="fixed">
+      <parent link="camera_link"/>
+      <child link="camera_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+  </xacro:macro>
+
+</robot>

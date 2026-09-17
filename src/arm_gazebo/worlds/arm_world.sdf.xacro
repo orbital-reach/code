@@ -42,14 +42,38 @@
     <plugin filename="gz-sim-contact-system"
             name="gz::sim::systems::Contact"/>
 
-    <!-- DELIBERATELY ABSENT: gz-sim-sensors-system.
-         It initialises Ogre2, and GL resolves to llvmpipe on this machine
-         (driver selection, not absent hardware - see docs/gazebo-physics.md
-         section 5) - the documented gz-sim black-screen/crash path under
-         WSLg. Nothing here needs rendering: gz_server is a headless
-         server, RViz is the viewport, and contact sensors are handled by
-         gz-sim-contact-system above, not by the sensors system. Adding a
-         camera or lidar later means solving the rendering problem first. -->
+    <!-- Renders camera sensors. This was DELIBERATELY ABSENT until the wrist
+         camera needed it, and the comment that used to sit here said adding a
+         camera "means solving the rendering problem first". That was true
+         when it was written and is still true by default - what changed is
+         that the problem has an answer.
+
+         The old reasoning: this plugin initialises Ogre2, and GL resolves to
+         llvmpipe on this machine, which is the documented gz-sim
+         black-screen/crash path under WSLg.
+
+         MEASURED 2026-09-15, which is what moved it. GL is software ONLY
+         because of driver selection - /dev/dxg is present and d3d12_dri.so is
+         installed; what fails is GLX/DRI3, not GPU access:
+
+           default                              llvmpipe            GL 4.5
+           GALLIUM_DRIVER=d3d12                 AMD Radeon          GL 4.2
+           + MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA
+                                                RTX 3050 Ti         GL 4.6
+
+         sim.launch.xml sets both for the SERVER PROCESS ONLY, behind
+         gpu_render:=true, and off by default: d3d12 is measured to segfault
+         rviz2 here (docs/gazebo-physics.md section 5), so it must not be
+         exported process-wide. See docs/wrist-camera.md.
+
+         The camera is small (320x240 at 10 Hz) so that llvmpipe remains a
+         working fallback rather than a slideshow if that ever regresses - the
+         sim's real-time factor is worth more than a sharp picture.
+
+         Contact sensors are still handled by gz-sim-contact-system above;
+         they never needed rendering and do not go through this. -->
+    <plugin filename="gz-sim-sensors-system"
+            name="gz::sim::systems::Sensors"/>
 
     <light type="directional" name="sun">
       <cast_shadows>false</cast_shadows>

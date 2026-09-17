@@ -34,7 +34,7 @@
        existing arm.ros2_control.xacro and arm.gazebo.xacro untouched, and
        the hardware_plugin swap keeps working exactly as before.
        ================================================================== -->
-  <xacro:macro name="mycobot_280_chain" params="kinematics_file effort_scale:=1.0">
+  <xacro:macro name="mycobot_280_chain" params="kinematics_file effort_scale:=1.0 ee_marker:=true">
 
     <xacro:property name="k"
       value="${xacro.load_yaml(kinematics_file)['kinematics']}"/>
@@ -87,6 +87,32 @@
          is joint2, which keeps 16% headroom at either gripper's realistic
          load and 14% at the adaptive gripper's full 150 g rating - worth
          knowing before lifting anything heavy on the real arm.
+
+         RE-DERIVED AGAIN 2026-09-16 WITH THE WRIST CAMERA FITTED
+         (camera_mount:=arducam_wrist), 40k random poses, same method. The
+         bracket and camera add ~35 g permanently at the wrist:
+
+                                       joint2  joint3  joint4  joint5  joint6
+           adaptive + camera, nothing   1.279   0.693   0.297   0.184   0.002
+           adaptive + camera + 140 g    1.787   1.060   0.533   0.405   0.015
+           flexible + camera + 145 g    1.794   1.067   0.539   0.415   0.012
+
+         The ceilings are STILL unchanged and every joint still fits, but the
+         camera is not free: joint2's headroom at a realistic load falls from
+         about 16% to about 11%. That is the number to look at before hanging
+         anything else off the end - a second sensor, a longer bracket, or a
+         heavier gripper would start to eat into it in earnest.
+
+         The bare-arm and no-mount rows above were reproduced to within
+         0.005 N.m by the same script that produced these, which is what makes
+         the two tables comparable rather than two different measurements.
+
+         RE-CHECKED the same day after the mount was turned half a turn
+         (mount_yaw) and the camera moved 10 mm further out, 20k poses with
+         test_camera_mount's own helper: every entry within 0.008 N.m of the
+         table above - sampling noise. Expected, since joint6 is sampled over
+         its full range, which already covers a half-turn of everything past
+         it. The table stands.
 
          joint6 is no longer exactly zero with the adaptive gripper: its mass
          sits ~10 mm off the joint6 axis, so it loads that joint a little
@@ -261,10 +287,26 @@
          with zero or absent mass AND the joints attached to them, so a
          visual-only ee_mount silently vanishes from the SDF. -->
     <link name="ee_mount">
-      <visual>
-        <geometry><box size="0.02 0.02 0.02"/></geometry>
-        <material name="ee_marker"><color rgba="0.9 0.3 0.2 1.0"/></material>
-      </visual>
+      <!-- The orange marker cube. Drawn only when ee_marker is true, which
+           arm.urdf.xacro sets when NO end effector is fitted - then ee_mount
+           genuinely is the tool point and marking it is useful.
+
+           With a gripper on it is not: the tool point is tcp, and this cube
+           floats in among the gripper's linkage marking an unverified 75 mm.
+           Harmless while only RViz drew it. The wrist camera made it matter:
+           Gazebo renders visuals, the cube sits on the camera's line of sight,
+           and MEASURED 2026-09-16 it covered ~12% of the picture - for a
+           while it was the ONLY thing in the picture (see the gazebo_ros
+           export in package.xml for why).
+
+           Collision and inertial stay regardless: the enclosure guard's hull
+           names ee_mount, and sdformat drops a massless link. -->
+      <xacro:if value="${ee_marker}">
+        <visual>
+          <geometry><box size="0.02 0.02 0.02"/></geometry>
+          <material name="ee_marker"><color rgba="0.9 0.3 0.2 1.0"/></material>
+        </visual>
+      </xacro:if>
       <collision>
         <geometry><box size="0.02 0.02 0.02"/></geometry>
       </collision>

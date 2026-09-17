@@ -56,18 +56,61 @@
        description="What is bolted to link6: adaptive_gripper or
                     flexible_gripper (the Elephant Robotics grippers of those
                     names) or none (the bare arm)."/>
+  <arg name="camera_mount" default="arducam_wrist"
+       description="What sits between link6 and the end effector:
+                    arducam_wrist (a bracket carrying a wrist camera) or none.
+                    Defaults ON here while arm.urdf.xacro defaults it to none -
+                    the description stays conservative because MoveIt takes its
+                    defaults verbatim, and the launcher chooses."/>
+  <arg name="camera" default="true"
+       description="Bridge the wrist camera's images into ROS. Ignored when
+                    camera_mount is none, since there is no sensor to bridge."/>
+  <arg name="image_view" default="false"
+       description="Also open a standalone rqt window on the feed. The RViz
+                    Image panel is the normal way to watch it."/>
+  <arg name="objects" default="true"
+       description="Spawn the graspable blocks on the enclosure floor, from
+                    config/scene_objects.yaml."/>
+  <arg name="gpu_render" default="false"
+       description="Point Gazebo's renderer at the GPU via Mesa's d3d12
+                    driver instead of software llvmpipe. Scoped to the server
+                    process, so it cannot reach RViz - which is measured to
+                    segfault under it. Off by default: untested on gzserver."/>
 
   <let name="urdf_path"
        value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
-       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) controllers_file:=$(var controllers_file) hold_joints:=$(var hold_joints) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale) end_effector:=$(var end_effector)')"/>
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) controllers_file:=$(var controllers_file) hold_joints:=$(var hold_joints) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount)')"/>
 
   <!-- 1. Gazebo server. Starts unpaused, so /clock advances immediately. -->
-  <group if="$(var enclosure)">
-    <gz_server world_sdf_file="$(var world)" verbosity_level="3"/>
-  </group>
-  <group unless="$(var enclosure)">
-    <gz_server world_sdf_file="$(var world_open)" verbosity_level="3"/>
+  <!-- The env below is SCOPED TO THIS GROUP, which is the whole point: a
+       <group> restores the environment on the way out, so the Gazebo server
+       gets the override and RViz - started further down, outside this group -
+       does not. That separation is not fussiness. docs/gazebo-physics.md
+       section 5 measured GALLIUM_DRIVER=d3d12 SEGFAULTING rviz2 on this
+       machine, so exporting it process-wide (from run_sim.sh, say) would
+       trade a software-rendered camera for no viewport at all.
+
+       DEFAULTS OFF for the same reason. Forcing d3d12 is known to break one
+       GLX application here, and with DISPLAY set gzserver is another one;
+       whether Ogre2 survives it is untested. What IS measured (2026-09-15,
+       EGL surfaceless) is that the driver itself works and reaches the
+       discrete GPU at GL 4.6, against llvmpipe's software 4.5 - so the knob
+       is worth having and worth trying, just not worth defaulting to before
+       anyone has watched it come up.
+
+       The camera is small enough (320x240 at 10 Hz) that llvmpipe is a
+       working default rather than a placeholder. -->
+  <group>
+    <set_env name="GALLIUM_DRIVER" value="d3d12" if="$(var gpu_render)"/>
+    <set_env name="MESA_D3D12_DEFAULT_ADAPTER_NAME" value="NVIDIA"
+             if="$(var gpu_render)"/>
+    <group if="$(var enclosure)">
+      <gz_server world_sdf_file="$(var world)" verbosity_level="3"/>
+    </group>
+    <group unless="$(var enclosure)">
+      <gz_server world_sdf_file="$(var world_open)" verbosity_level="3"/>
+    </group>
   </group>
 
   <!-- 2. /clock bridge. Everything below with use_sim_time:=true has a timer
@@ -100,6 +143,28 @@
   <node pkg="ros_gz_sim" exec="create" name="spawn_arm" output="screen"
         args="-topic /robot_description -name arm"/>
 
+  <!-- 4b. Things on the floor to look at and reach for. One root model with
+       the objects nested inside, because create spawns exactly one root model
+       per call - see models/scene_objects.sdf.xacro. -->
+  <group if="$(var objects)">
+    <node pkg="ros_gz_sim" exec="create" name="spawn_scene_objects"
+          output="screen"
+          args="-file $(find-pkg-share arm_gazebo)/models/scene_objects.sdf -name scene_objects"/>
+
+    <!-- Where the objects are, live, for the RViz markers. Poses come from
+         a PosePublisher on the scene_objects model; see
+         scripts/scene_object_markers.py for why they have to be composed
+         rather than read. Lazy: with RViz off nothing subscribes and nothing
+         is copied. -->
+    <ros_gz_bridge bridge_name="gz_scene_objects_bridge">
+      <topic ros_topic_name="/scene_objects/poses"
+             gz_topic_name="/model/scene_objects/pose"
+             ros_type_name="tf2_msgs/msg/TFMessage"
+             gz_type_name="gz.msgs.Pose_V"
+             direction="GZ_TO_ROS" lazy="True"/>
+    </ros_gz_bridge>
+  </group>
+
   <!-- 5. Controllers.
           NOTE: no ros2_control_node here, unlike arm_bringup's launch files.
           The controller_manager lives inside the Gazebo process. Starting a
@@ -124,13 +189,37 @@
 
          Which is also why the gripper gets a second, alternative spawner
          line rather than a second spawner process: it keeps the list
-         literal AND keeps it to one spawner. Exactly one of the two runs. -->
+         literal AND keeps it to one spawner. Exactly one of the two runs.
+
+         THE TIMEOUTS ARE NOT DECORATION. The controller_manager lives inside
+         the Gazebo process and switches controllers from Gazebo's update
+         loop, so anything that stalls that loop stalls activation. The wrist
+         camera's sensors system initialises Ogre2 and builds the render scene
+         - every arm and gripper mesh - on that loop at startup, and it can
+         land exactly when joint_state_broadcaster is activating. MEASURED
+         2026-09-16: with the spawner's 5 s default the switch timed out in 1
+         of 3 launches ("Switch controller timed out after 5 seconds!"),
+         leaving no controllers at all - the arm loads, looks fine in RViz,
+         and ignores every key.
+
+         Why it was intermittent rather than constant: in the launches that
+         worked, activating joint_state_broadcaster took 4.84-4.85 s, every
+         time. That is 0.15 s inside a 5.00 s limit, so any extra load on the
+         machine tipped it over. 30 s is not a guess at a worst case; it is
+         the measured stall with room for a slow day. 3 of 3 launches came up
+         with all controllers active after the change.
+
+         Both numbers, because they are different clocks: the switch timeout
+         travels INSIDE the request and is how long the controller_manager
+         waits; the service-call timeout (default 10 s) is how long the
+         spawner waits for the reply. Raise only the first and the spawner
+         hangs up before the controller_manager answers. -->
     <node pkg="controller_manager" exec="spawner" name="controller_spawner"
           output="screen" unless="$(equals $(var end_effector) none)"
-          args="joint_state_broadcaster arm_trajectory_controller gripper_controller"/>
+          args="joint_state_broadcaster arm_trajectory_controller gripper_controller --switch-timeout 30 --service-call-timeout 40"/>
     <node pkg="controller_manager" exec="spawner" name="controller_spawner"
           output="screen" if="$(equals $(var end_effector) none)"
-          args="joint_state_broadcaster arm_trajectory_controller"/>
+          args="joint_state_broadcaster arm_trajectory_controller --switch-timeout 30 --service-call-timeout 40"/>
   </group>
 
   <!-- 6. RViz is the viewport. -->
@@ -156,6 +245,30 @@
       <param from="$(var enclosure_config)"/>
       <param name="use_sim_time" value="false"/>
     </node>
+    <!-- The scene objects, drawn where Gazebo has them. Wall time for the
+         same /clock-cost reason as the enclosure node above: nothing here
+         needs simulated time. -->
+    <node pkg="arm_gazebo" exec="scene_object_markers.py"
+          name="scene_object_markers" output="screen" if="$(var objects)">
+      <param name="scene_config"
+             value="$(find-pkg-share arm_gazebo)/config/scene_objects.yaml"/>
+      <param name="use_sim_time" value="false"/>
+    </node>
   </group>
 
+  <!-- 7. The wrist camera's images. Nothing renders and nothing is copied
+       until something subscribes - see arm_bringup/launch/camera.launch.xml. Kept out of
+       the rviz group deliberately: the feed is useful headless too (a
+       recording, a vision node), and it should not depend on a viewer. -->
+  <!-- Nested, not one element with both if and unless: launch rejects an
+       element carrying the two at once ("if and unless conditions can't be
+       used simultaneously"). -->
+  <group unless="$(equals $(var camera_mount) none)">
+    <group if="$(var camera)">
+      <include file="$(find-pkg-share arm_bringup)/launch/camera.launch.xml">
+        <arg name="source" value="sim"/>
+        <arg name="image_view" value="$(var image_view)"/>
+      </include>
+    </group>
+  </group>
 </launch>

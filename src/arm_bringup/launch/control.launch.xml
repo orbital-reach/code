@@ -7,10 +7,14 @@
   <!-- adaptive_gripper, flexible_gripper or none. See
        arm_description/urdf/arm.urdf.xacro. -->
   <arg name="end_effector" default="adaptive_gripper"/>
+  <!-- Mock hardware has no camera - there is nothing rendering images. The
+       mount is still built so the robot here is the same robot the sim and
+       the real arm use, bracket, 6 mm of extra reach and all. -->
+  <arg name="camera_mount" default="arducam_wrist"/>
 
   <let name="urdf_path" value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
-       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector)')"/>
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount)')"/>
   <!-- Single source of truth for controller config, shared with the teleop
        bringup (arm_bringup/launch/teleop.launch.py) so the two stacks cannot
        drift out of sync again. -->

@@ -1,0 +1,91 @@
+# ======================================================================
+# Things on the floor of the enclosure for the arm to look at and reach for.
+#
+# SINGLE SOURCE OF TRUTH. Consumed by:
+#   1. arm_gazebo/models/scene_objects.sdf.xacro  -> expanded at BUILD time
+#      into share/arm_gazebo/models/scene_objects.sdf
+#   2. arm_gazebo/launch/sim.launch.xml           -> spawns that file when
+#      objects:=true (the default)
+#   3. arm_gazebo/scripts/scene_object_markers.py -> draws them in RViz, in
+#      the pose Gazebo reports, not the start pose written here
+#   4. arm_gazebo/test/test_scene_objects.py      -> checks every object can
+#      actually be reached and gripped, and that the markers match the models
+#
+# Editing this needs `colcon build --packages-select arm_gazebo`, like
+# enclosure.yaml, and for the same reason: XML launch cannot hand an SDF
+# document to Gazebo as a parameter value.
+#
+# FRAME: base_link, which is the world frame (see enclosure.yaml). Positions
+# are the object's footprint centre on the floor; the height it sits at is
+# derived, so nothing starts buried in or hovering over the ground.
+#
+# WHY THESE AND NOT A PRETTIER SCENE. Every object is chosen to be GRIPPABLE,
+# not decorative, which pins three numbers:
+#
+#   width   20..45 mm across the jaws: the adaptive gripper's PUBLISHED clamp
+#           range. 30 mm sits in the middle of it.
+#   height  at least 65 mm. The teleop bounds stop the tcp 50 mm above the
+#           floor (ee_bounds_min z), and the pads span about +/-13 mm around
+#           the tcp, so a short block could be seen but never picked up.
+#   place   centre inside the teleop x/y bounds (+/-0.25 m), or the tcp can
+#           never get over it.
+#
+# test_scene_objects.py checks all three.
+#
+# WHERE THEY ARE, and why. MEASURED 2026-09-16 by projecting the wrist
+# camera's image at the arm's start pose onto the floor: at the height of a
+# 70 mm object's top, the part of the picture that is both in view and inside
+# the reachable box is x 0.21..0.25, y -0.23..+0.06, below the middle of the
+# frame. The jaws sit in the middle of that band, so one object goes on each
+# side of them. The third is deliberately OUT of view at start, off to the
+# left, so there is something to go and find.
+#
+# PHYSICS. They are dynamic, not static: they are here to be pushed, knocked
+# over and (eventually) picked up. Two consequences worth knowing:
+#   - the enclosure guard in cartesian_teleop knows about the walls, not about
+#     these, so the arm will happily shove them;
+#   - Gazebo does not enforce <effort> on a position-commanded gripper
+#     (docs/gazebo-physics.md section 2), so actually HOLDING one is still an
+#     open problem - closing the jaws on it is not.
+#
+# IN RVIZ as the SceneObjects marker display, following Gazebo live - knock
+# one over and its marker falls over too. Shapes and colours from here, poses
+# from Gazebo. Changing an object's shape or colour needs the rebuild above
+# AND a sim restart; the marker node reads this file once, at startup.
+# ======================================================================
+scene_objects:
+
+  # ESTIMATED, like a light plastic or wooden toy block. Heavy enough to stand
+  # up to a brush from a finger, light enough that it never stalls a joint.
+  mass: 0.03
+
+  # Friction coefficient for every object. 1.0 is grippy, so a block tips
+  # rather than skating across the floor when the arm nudges it.
+  friction: 1.0
+
+  # Hz. How often Gazebo publishes where the objects are, which is what the
+  # RViz markers follow.
+  pose_rate: 20
+
+  objects:
+    - name: red_block
+      shape: box
+      size: [0.030, 0.030, 0.070]
+      xy: [0.23, -0.17]
+      yaw: 0.0
+      rgba: [0.85, 0.12, 0.12, 1.0]
+
+    - name: blue_cylinder
+      shape: cylinder
+      radius: 0.015
+      length: 0.080
+      xy: [0.23, 0.02]
+      yaw: 0.0
+      rgba: [0.15, 0.35, 0.90, 1.0]
+
+    - name: green_block
+      shape: box
+      size: [0.030, 0.030, 0.070]
+      xy: [0.12, 0.20]
+      yaw: 0.6
+      rgba: [0.15, 0.70, 0.25, 1.0]

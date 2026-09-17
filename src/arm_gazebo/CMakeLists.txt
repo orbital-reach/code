@@ -17,6 +17,8 @@ if(BUILD_TESTING)
   # interior box the Gazebo walls are generated from.
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(test_enclosure_consistency test/test_enclosure_consistency.py)
+  # Every object in scene_objects.yaml can be reached and gripped.
+  ament_add_pytest_test(test_scene_objects test/test_scene_objects.py)
 endif()
 
 # Expand the world at BUILD time rather than in the launch file.
@@ -53,10 +55,26 @@ add_custom_target(arm_world ALL DEPENDS ${WORLD_SDF} ${WORLD_OPEN_SDF})
 install(FILES ${WORLD_SDF} ${WORLD_OPEN_SDF}
         DESTINATION share/${PROJECT_NAME}/worlds)
 
+# The graspable objects on the enclosure floor. A separate model file rather
+# than more of the world, so sim.launch.xml can spawn them or not
+# (objects:=false) without doubling the number of prebuilt worlds.
+set(SCENE_XACRO ${CMAKE_CURRENT_SOURCE_DIR}/models/scene_objects.sdf.xacro)
+set(SCENE_YAML ${CMAKE_CURRENT_SOURCE_DIR}/config/scene_objects.yaml)
+set(SCENE_SDF ${CMAKE_CURRENT_BINARY_DIR}/scene_objects.sdf)
+add_custom_command(
+  OUTPUT ${SCENE_SDF}
+  COMMAND xacro ${SCENE_XACRO} scene_config:=${SCENE_YAML} -o ${SCENE_SDF}
+  DEPENDS ${SCENE_XACRO} ${SCENE_YAML}
+  COMMENT "Expanding scene_objects.sdf.xacro -> scene_objects.sdf"
+  VERBATIM)
+add_custom_target(scene_objects ALL DEPENDS ${SCENE_SDF})
+install(FILES ${SCENE_SDF} DESTINATION share/${PROJECT_NAME}/models)
+
 install(DIRECTORY worlds launch config DESTINATION share/${PROJECT_NAME})
 
 install(PROGRAMS
   scripts/enclosure_markers.py
+  scripts/scene_object_markers.py
   DESTINATION lib/${PROJECT_NAME})
 
 ament_package()

@@ -1,0 +1,97 @@
+<launch>
+  <!-- WHERE CAMERA IMAGES COME FROM. One file owns that question, and it is
+       the only file that knows the answer.
+
+       Everything downstream - the RViz Image panel, rqt, any future vision
+       node - subscribes to /wrist_camera/image_raw and /wrist_camera/camera_info
+       and cannot tell which source produced them. Moving from the simulated
+       arm to the real one is source:=usb and nothing else: no remapping, no
+       edits, no second copy of a pipeline.
+
+       That is the same seam the rest of the stack already uses. hardware_plugin
+       swaps the joints between mock, Gazebo and (eventually) real servos
+       without the control stack noticing; this swaps the camera.
+
+         sim   the Gazebo sensor, bridged into ROS below. The
+               robot must have been built with camera_mount:=arducam_wrist or
+               there is no sensor to bridge.
+         usb   the real Arducam on a UVC video device.
+         none  no camera at all.
+
+       FRAMES MATCH ON PURPOSE. camera_frame_id below is camera_optical_frame,
+       the same REP-103 frame the Gazebo sensor stamps its messages with. If
+       these two ever disagree, code calibrated in sim will be silently wrong
+       on hardware in a way that looks like a bad extrinsic. -->
+  <arg name="source" default="sim"/>
+  <arg name="image_topic" default="/wrist_camera/image_raw"/>
+  <arg name="info_topic" default="/wrist_camera/camera_info"/>
+
+  <!-- Opens a standalone rqt window on the feed. The RViz Image display is
+       the normal way to watch this - it is already on screen during teleop -
+       so this defaults off. Use it when you want the view detached, bigger,
+       or on a second monitor. -->
+  <arg name="image_view" default="false"/>
+
+  <!-- Hardware-only knobs, ignored unless source:=usb.
+       video_device: the Arducam enumerates as a standard UVC device. If it is
+         not video0, "v4l2-ctl" with its list-devices flag says which it is - and note that
+         a laptop's built-in webcam usually takes video0 first.
+       image_size: 4:3 to match the simulated camera's framing. The IMX219
+         module's native aspect is 4:3; its 1080p mode is a 16:9 crop with a
+         different field of view, so picking 1920x1080 here would quietly stop
+         sim and hardware agreeing about what is in frame.
+       camera_info_url: intrinsics from a real calibration. Empty until
+         someone runs camera_calibration against the actual lens, at which
+         point v4l2_camera warns once and publishes a plausible guess. The
+         simulated camera_info is exact by construction, so this is the one
+         place sim flatters reality. -->
+  <arg name="video_device" default="/dev/video0"/>
+  <arg name="image_size" default="[640, 480]"/>
+  <arg name="camera_info_url" default=""/>
+
+  <!-- SIM: bring the Gazebo sensor's topics across to ROS.
+
+       A SECOND bridge, separate from sim.launch.xml's clock bridge, on
+       purpose. That one is unconditional and load-bearing - a missing /clock
+       silently stops every sim-time timer in the stack - and it should not
+       gain conditional siblings that can take it down with them.
+
+       LAZY, both topics. The bridge advertises the ROS topics immediately but
+       does not subscribe on the Gazebo side until a ROS subscriber turns up,
+       and the sensor itself is always_on 0, so an unwatched camera costs
+       nothing at all. Gazebo renders on the CPU here unless gpu_render is on, so
+       "nothing" is worth real real-time factor.
+
+       Names match the URDF's topic and camera_info_topic exactly, and are
+       written out on both sides rather than derived - see the sensor block in
+       arm_description/urdf/arm.gazebo.xacro for why nothing here is
+       implicit. -->
+  <group if="$(equals $(var source) sim)">
+    <ros_gz_bridge bridge_name="gz_camera_bridge">
+      <topic ros_topic_name="$(var image_topic)" gz_topic_name="$(var image_topic)"
+             ros_type_name="sensor_msgs/msg/Image"
+             gz_type_name="gz.msgs.Image"
+             direction="GZ_TO_ROS" lazy="True"/>
+      <topic ros_topic_name="$(var info_topic)" gz_topic_name="$(var info_topic)"
+             ros_type_name="sensor_msgs/msg/CameraInfo"
+             gz_type_name="gz.msgs.CameraInfo"
+             direction="GZ_TO_ROS" lazy="True"/>
+    </ros_gz_bridge>
+  </group>
+
+  <!-- HARDWARE: the real Arducam. -->
+  <group if="$(equals $(var source) usb)">
+    <!-- The namespace is what puts the node's image_raw and camera_info onto
+         the shared topic names, so it matches the sim source exactly. -->
+    <node pkg="v4l2_camera" exec="v4l2_camera_node"
+          name="wrist_camera" namespace="wrist_camera" output="screen">
+      <param name="video_device" value="$(var video_device)"/>
+      <param name="image_size" value="$(var image_size)"/>
+      <param name="camera_frame_id" value="camera_optical_frame"/>
+      <param name="camera_info_url" value="$(var camera_info_url)"/>
+    </node>
+  </group>
+
+  <node pkg="rqt_image_view" exec="rqt_image_view" name="wrist_camera_view"
+        args="$(var image_topic)" if="$(var image_view)"/>
+</launch>

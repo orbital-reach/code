@@ -6,6 +6,10 @@
        for the gripper: joint_state_publisher_gui drives its mimic joints
        from it. -->
   <arg name="end_effector" default="adaptive_gripper"/>
+  <!-- Mock hardware has no camera - there is nothing rendering images. The
+       mount is still built so the robot here is the same robot the sim and
+       the real arm use, bracket, 6 mm of extra reach and all. -->
+  <arg name="camera_mount" default="arducam_wrist"/>
 
   <!-- Convert xacro -> URDF and publish as the robot_description parameter -->
   <node pkg="robot_state_publisher" exec="robot_state_publisher" name="robot_state_publisher">
@@ -13,7 +17,7 @@
          value through yaml.safe_load, and any ": " inside a URDF comment makes
          that fail with "mapping values are not allowed here". -->
     <param name="robot_description" type="str"
-           value="$(command 'xacro $(var urdf_path) end_effector:=$(var end_effector)')"/>
+           value="$(command 'xacro $(var urdf_path) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount)')"/>
   </node>
 
   <!-- GUI sliders to manually drive each joint (stand-in for real feedback for now) -->
