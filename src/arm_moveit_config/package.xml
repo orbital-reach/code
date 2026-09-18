@@ -18,6 +18,17 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <!-- NOTE, 2026-09-17: config/ros2_controllers.yaml moved OUT of this package
+       to arm_bringup/config/. It was the only file here that anything at
+       runtime used, and depending on this package to reach it pulled all of
+       MoveIt (~1.1 GB installed) onto the Raspberry Pi.
+
+       Consequence: the stock Setup-Assistant launch files below - demo.launch.py
+       and spawn_controllers.launch.py - expect that YAML at the MSA location
+       and will fail until it is put back or they are pointed at arm_bringup.
+       Nothing in this project uses them today; cartesian_teleop does its own
+       KDL IK and move_group is never started. If MoveIt or MoveIt Servo is
+       ever wired in for real, start here. -->
   <exec_depend>moveit_ros_move_group</exec_depend>
   <exec_depend>moveit_kinematics</exec_depend>
   <exec_depend>moveit_planners</exec_depend>

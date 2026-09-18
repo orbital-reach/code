@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>arm_station</name>
+  <version>0.0.0</version>
+  <description>Operator station GUI: camera views, mission interface and student-readable status.</description>
+  <maintainer email="bdavis382@gatech.edu">bcdav</maintainer>
+  <license>TODO: License declaration</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>diagnostic_msgs</exec_depend>
+
+  <!-- PyQt5, not PySide6: rviz2 links Qt5 and the arm view reparents its window,
+       and PySide6 is not in the Ubuntu 24.04 archive at all. docs/station-decisions.md D-002. -->
+  <exec_depend>python3-pyqt5</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

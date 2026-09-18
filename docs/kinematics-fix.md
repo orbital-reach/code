@@ -1,5 +1,7 @@
 # Fixing Cartesian teleop: the URDF→KDL chain bug
 
+> STATUS: EMPIRICAL — a bug that was diagnosed, fixed and verified, September 2026.
+
 *September 2026. Reference notes for the bug that made straight-line jogging
 and rotate-in-place fail.*
 
@@ -112,7 +114,7 @@ is `(0.64, 0, 0.15)`; the buggy chain gives `(0.74, 0, 0.05)`.
 If jogging misbehaves, check this first:
 
 ```bash
-ros2 launch arm_bringup teleop.launch.py
+ros2 launch arm_bringup robot.launch.xml
 # compare the node's startup log line against RViz's ee_mount frame:
 #   "seeded from /joint_states: EE at (x, y, z)"
 ros2 run tf2_ros tf2_echo base_link ee_mount

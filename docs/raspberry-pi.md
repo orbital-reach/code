@@ -1,5 +1,9 @@
 # Running on the Raspberry Pi
 
+> STATUS: MIXED — sections 1-6 are EMPIRICAL (the Pi stack was built and run against
+> mock hardware, September 2026). Section 7 states plainly what is *not* measured, and
+> section 8 is FORWARD-LOOKING INTENT: none of the three hardware links exist yet.
+
 The arm stack has two homes now: the WSL2 development machine, where the Gazebo
 simulation lives, and a **Raspberry Pi 4B**, which is the robot's own compute.
 This is the reference for the second one.
@@ -39,17 +43,59 @@ teleop and the safety guard all work on this hardware before anything can move.
 
 ## 2. First-time setup
 
-On a freshly flashed Ubuntu 24.04 (64-bit) Pi:
+### 2a. Flashing the card
+
+Raspberry Pi Imager, then: Device **Raspberry Pi 4**, OS *Other general-purpose
+OS → Ubuntu →* **Ubuntu Desktop 24.04.x LTS (64-bit)**.
+
+Two of those words are load-bearing and neither is a preference:
+
+- **24.04.** `bootstrap.sh` checks the release codename and aborts on anything
+  else. ROS 2 Jazzy has no packages for other Ubuntu releases, so a newer image
+  is not "more up to date", it is unusable. Do not work around that check.
+- **Desktop**, not Server. Three things here need a real desktop session: RViz,
+  `keyboard_teleop`'s pygame window (section 3 — it cannot take key events over
+  a plain SSH connection), and the operator station GUI. Server would mean
+  installing a desktop environment afterwards anyway.
+
+Sizing, which is not checked by anything and is yours to get right:
+
+| | |
+|---|---|
+| RAM | 4 GB works; **8 GB is the comfortable number** once GNOME, the ROS stack, RViz and the station GUI are all resident. On a 2 GB Pi 4, use Server plus a lightweight desktop instead. |
+| Card | 32 GB minimum, 64 GB comfortable. Ubuntu Desktop alone is ~10 GB before ROS. |
+| Long term | For a trailer exhibit that children power-cycle, a **USB 3.0 SSD is far more reliable than any SD card** — SD corruption is the classic Pi kiosk failure. Starting on SD and migrating later is fine. |
+
+First boot runs Ubuntu's own setup wizard (user, locale, network). Then bring
+the image up to date before anything else, because a freshly downloaded image is
+usually months old:
 
 ```bash
-git clone <this repo> ~/arm_ws        # GT enterprise GitHub - needs a PAT
+sudo apt update && sudo apt full-upgrade -y && sudo reboot
+```
+
+### 2b. Then, on the booted Pi
+
+```bash
+sudo apt install -y git               # bootstrap.sh installs git too, but you
+                                      # need it to clone bootstrap.sh first
+git clone https://github.gatech.edu/bdavis382/mr_roboto-capstone-fall26.git ~/arm_ws
 cd ~/arm_ws
 scripts/bootstrap.sh                  # auto-detects the 'pi' profile on aarch64
 ```
 
+The clone is GT enterprise GitHub and needs a personal access token as the
+password — an account password will not work.
+
 `bootstrap.sh` adds the ROS 2 apt repository (a fresh Pi has no
 `ros-jazzy-*` packages available at all), installs ROS, resolves this
-workspace's dependencies with rosdep, and builds. It is safe to re-run.
+workspace's dependencies with rosdep, and builds. It is safe to re-run. Budget
+30–60 minutes on a Pi 4, most of it the upgrade above and the ROS install.
+
+**Whatever you clone must actually contain `scripts/bootstrap.sh`.** It is the
+only thing that can configure a bare Pi, and a branch that predates it leaves
+you with `install_deps.sh`, which assumes the ROS apt repository already exists
+and fails on its first line. Check before you flash, not after.
 
 Then, in `~/.bashrc`:
 

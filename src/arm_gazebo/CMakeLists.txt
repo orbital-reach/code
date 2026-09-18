@@ -30,7 +30,14 @@ endif()
 # a real artifact you can open and validate with `gz sdf -k`.
 find_package(xacro REQUIRED)
 set(WORLD_XACRO ${CMAKE_CURRENT_SOURCE_DIR}/worlds/arm_world.sdf.xacro)
-set(ENCLOSURE_YAML ${CMAKE_CURRENT_SOURCE_DIR}/config/enclosure.yaml)
+# enclosure.yaml moved to arm_description: it describes a physical box the
+# real arm also stands in, and the teleop guard needs it on hardware where
+# this package is not installed at all. Resolved through the ament index so
+# this does not depend on the source layout.
+find_package(arm_description REQUIRED)
+# arm_description_DIR is <prefix>/share/arm_description/cmake, so ../config
+# is the installed config dir.
+set(ENCLOSURE_YAML ${arm_description_DIR}/../config/enclosure.yaml)
 set(WORLD_SDF ${CMAKE_CURRENT_BINARY_DIR}/arm_world.sdf)
 add_custom_command(
   OUTPUT ${WORLD_SDF}
@@ -72,8 +79,10 @@ install(FILES ${SCENE_SDF} DESTINATION share/${PROJECT_NAME}/models)
 
 install(DIRECTORY worlds launch config DESTINATION share/${PROJECT_NAME})
 
+# enclosure_markers moved to arm_teleop (it has no Gazebo dependency and the
+# real arm wants its walls drawn too). scene_object_markers stays: it needs the
+# gz pose bridge and has no hardware analogue.
 install(PROGRAMS
-  scripts/enclosure_markers.py
   scripts/scene_object_markers.py
   DESTINATION lib/${PROJECT_NAME})
 

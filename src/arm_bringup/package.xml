@@ -3,7 +3,10 @@
 <package format="3">
   <name>arm_bringup</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>Bringup for the arm against mock or real hardware: the
+    ros2_control stack, the teleop layer and the camera source chooser. This is
+    the half of the system that runs on the robot's own compute, with no
+    simulator anywhere in its dependencies.</description>
   <maintainer email="bdavis382@gatech.edu">bcdav</maintainer>
   <license>TODO: License declaration</license>
 
@@ -17,8 +20,12 @@
   <exec_depend>controller_manager</exec_depend>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>xacro</exec_depend>
-  <exec_depend>arm_moveit_config</exec_depend>
   <exec_depend>arm_teleop</exec_depend>
+  <!-- No arm_moveit_config dependency on purpose. ros2_controllers.yaml used
+       to live there, so every runtime path dragged the whole MoveIt stack
+       (~1.1 GB installed) onto the robot for one YAML file. That file is now
+       config/ros2_controllers.yaml in this package. MoveIt is not used at
+       runtime at all - cartesian_teleop does its own KDL IK. -->
 
   <!-- The camera layer (launch/camera.launch.xml). It owns the single
        question of where wrist-camera images come from, which is why these

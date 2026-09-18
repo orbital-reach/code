@@ -525,7 +525,7 @@ then - not preemptively.
   `closed_loop` and `orientation_weight` are exposed as launch arguments:
 
   ```bash
-  ros2 launch arm_bringup teleop.launch.py closed_loop:=true orientation_weight:=0.001
+  ros2 launch arm_bringup robot.launch.xml closed_loop:=true orientation_weight:=0.001
   ```
 
 - **`joint_edit_markers`** - the RViz half of JOINT_EDIT. It publishes a

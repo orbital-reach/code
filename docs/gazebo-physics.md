@@ -1,5 +1,8 @@
 # Gazebo physics: what is real and what is not
 
+> STATUS: EMPIRICAL — measured on the WSL2 dev machine, September 2026. Numbers
+> here do not transfer to the Pi; take new ones there.
+
 Notes from standing up `gz sim` (Harmonic) behind `gz_ros2_control`. Everything
 here was measured on this workspace, not taken from documentation. Where a
 number appears, the command that produced it is given.

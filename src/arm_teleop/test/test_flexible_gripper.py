@@ -41,7 +41,7 @@ JAWS = (('gripper_joint', 'gripper_finger_left', 'finger_left.stl'),
 CAD_OPEN_TIP_X = (0.0761, -0.0768)
 CAD_OPEN_TIP_Z = 0.1109
 
-# Mirrors arm_gazebo/config/enclosure.yaml, as test_mycobot_kinematics does.
+# Mirrors arm_description/config/enclosure.yaml, as test_mycobot_kinematics does.
 BODY_MIN = np.array([-0.28, -0.28, 0.02])
 BODY_MAX = np.array([0.28, 0.28, 0.43])
 EE_MIN = np.array([-0.25, -0.25, 0.05])

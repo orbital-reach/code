@@ -1,5 +1,7 @@
 # The wrist camera
 
+> STATUS: EMPIRICAL — measured on the WSL2 dev machine, September 2026.
+
 A USB camera on a bracket between `link6`'s flange and the end effector,
 looking along the tool axis at whatever the gripper is pointed at. It rides
 the wrist, not the claw, so the view does not swing when the jaws move.

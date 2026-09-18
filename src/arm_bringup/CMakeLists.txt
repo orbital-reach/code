@@ -23,6 +23,9 @@ if(BUILD_TESTING)
   ament_lint_auto_find_test_dependencies()
 endif()
 
-install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+# config/ holds ros2_controllers.yaml, the single source of truth for the
+# controller set. It lived in arm_moveit_config, which meant every runtime
+# path depended on that package - and so on all of MoveIt - for one file.
+install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
 
 ament_package()

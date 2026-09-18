@@ -11,14 +11,20 @@
        mount is still built so the robot here is the same robot the sim and
        the real arm use, bracket, 6 mm of extra reach and all. -->
   <arg name="camera_mount" default="arducam_wrist"/>
+  <!-- RViz is the only viewport this stack has, so it defaults on - but it is
+       also the most expensive process in the graph, and on the Raspberry Pi it
+       is the difference between a responsive stack and a sluggish one. Set
+       false for scripted runs, for SSH sessions, and whenever you only want
+       the controllers up. -->
+  <arg name="rviz" default="true"/>
 
   <let name="urdf_path" value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
        value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount)')"/>
   <!-- Single source of truth for controller config, shared with the teleop
-       bringup (arm_bringup/launch/teleop.launch.py) so the two stacks cannot
-       drift out of sync again. -->
-  <let name="controllers_yaml" value="$(find-pkg-share arm_moveit_config)/config/ros2_controllers.yaml"/>
+       bringup (robot.launch.xml, which includes this file) and with the Gazebo
+       stack, so none of them can drift out of sync again. -->
+  <let name="controllers_yaml" value="$(find-pkg-share arm_bringup)/config/ros2_controllers.yaml"/>
 
   <!-- Publishes TF from joint states -->
   <node pkg="robot_state_publisher" exec="robot_state_publisher" name="robot_state_publisher">
@@ -38,17 +44,34 @@
   </node>
 
   <!-- Spawners: each blocks until controller_manager is up, then loads
-       and activates the named controller. -->
+       and activates the named controller.
+
+       The two timeouts are not decoration. sim.launch.xml needed them because
+       activating joint_state_broadcaster measured 4.84-4.85 s against the
+       spawner's 5.00 s default, and roughly one launch in three tipped over
+       into "no controllers, an arm that looks fine in RViz and ignores every
+       key". That measurement was taken on the dev machine; a Raspberry Pi 4B
+       is slower, so this path gets the same headroom. They are two different
+       clocks, hence both. See docs/wrist-camera.md section 3c.
+
+       Written out literally on every line rather than hoisted into a <let>.
+       A <let> substitutes as ONE argv token, so the spawner reads the whole
+       flag string as a second controller NAME and dies with "The 'type' param
+       was not defined for ..." - after correctly activating the real
+       controller, which makes it look like a harmless warning rather than a
+       dead spawner. (An XML comment also cannot contain a double hyphen, so
+       the flags cannot be quoted here even to explain themselves.) -->
   <node pkg="controller_manager" exec="spawner" name="joint_state_broadcaster_spawner"
-        args="joint_state_broadcaster"/>
+        args="joint_state_broadcaster --switch-timeout 30 --service-call-timeout 40"/>
 
   <node pkg="controller_manager" exec="spawner" name="arm_trajectory_controller_spawner"
-        args="arm_trajectory_controller"/>
+        args="arm_trajectory_controller --switch-timeout 30 --service-call-timeout 40"/>
 
   <node pkg="controller_manager" exec="spawner" name="gripper_controller_spawner"
-        args="gripper_controller" unless="$(equals $(var end_effector) none)"/>
+        args="gripper_controller --switch-timeout 30 --service-call-timeout 40"
+        unless="$(equals $(var end_effector) none)"/>
 
-  <node pkg="rviz2" exec="rviz2" name="rviz2"
+  <node pkg="rviz2" exec="rviz2" name="rviz2" if="$(var rviz)"
       args="-d $(find-pkg-share arm_description)/rviz/view_arm.rviz" />
 
 </launch>

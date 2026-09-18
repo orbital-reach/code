@@ -57,7 +57,7 @@ CAD_MULTIPLIERS = {
     'gripper_right_finger_joint': 1.0,
 }
 
-# Mirrors arm_gazebo/config/enclosure.yaml, as test_mycobot_kinematics does.
+# Mirrors arm_description/config/enclosure.yaml, as test_mycobot_kinematics does.
 BODY_MIN = np.array([-0.28, -0.28, 0.02])
 BODY_MAX = np.array([0.28, 0.28, 0.43])
 EE_MIN = np.array([-0.25, -0.25, 0.05])

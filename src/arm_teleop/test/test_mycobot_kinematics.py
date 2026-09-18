@@ -218,7 +218,7 @@ def test_home_pose_is_usable(description):
 
 # ---- body-in-enclosure guard ----------------------------------------------
 #
-# These mirror arm_gazebo/config/enclosure.yaml's body_bounds (interior less
+# These mirror arm_description/config/enclosure.yaml's body_bounds (interior less
 # body_margin). Written out rather than read from arm_gazebo so this package's
 # tests do not depend on that one; arm_gazebo's test_enclosure_consistency
 # keeps the YAML itself honest.

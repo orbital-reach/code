@@ -77,3 +77,49 @@ Likely ROS 2 components/packages will be separated by responsibility; exact pack
   ## Other
   - Let me know if there way you need me interact with gui test stuff...
   - Sometimes comments lie. Beware.
+
+## Deployment: two target hosts
+As of 2026-09-17 this workspace runs in two places, and which launch file you
+want depends on which:
+
+| Host | Backend | Entry point |
+|---|---|---|
+| WSL2 dev machine | Gazebo physics | `scripts/run_sim.sh` → `arm_gazebo/launch/sim_teleop.launch.xml` |
+| Raspberry Pi 4B | mock, later the real arm | `scripts/run_robot.sh` → `arm_bringup/launch/robot.launch.xml` |
+
+`scripts/kill_sim.sh` reaps either. `scripts/bootstrap.sh` sets up either from
+a fresh clone and picks its profile from the architecture.
+
+The two stacks share the URDF, the controllers, the teleop nodes and the
+enclosure bounds. They differ only in the `hardware_plugin` xacro arg, which is
+the single seam the real arm driver will eventually plug into.
+
+Keep simulator-only things in `arm_gazebo` and everything else out of it — the
+Pi does not install Gazebo's runtime. See `docs/raspberry-pi.md`.
+
+## Operator station (the student GUI)
+Started 2026-09-17. A native PyQt5 desktop app in `src/arm_station` — two windows
+(cameras; ops + missions) for elementary students to fly the arm through missions.
+Not a web app: no browser, no server, no HTML.
+
+**Read these before working on it, in this order:**
+1. `docs/station-roadmap.md` — the only file that says what is next
+2. `docs/station-contracts.md` — the frozen seams; read before writing any node
+3. `docs/station-decisions.md` — what was chosen, what was rejected, and what
+   evidence would overturn it
+
+Invariants (the full list and its reasoning are in `station-contracts.md`):
+- Nothing the station writes goes under `install/` — `colcon build` wipes it, and
+  that has already destroyed RViz configs here once.
+- Never encode structure inside a `std_msgs/String`. Wanting to is the signal to
+  create an `arm_interfaces` package, not to reach for JSON.
+- The GUI must run under `QT_QPA_PLATFORM=offscreen`. GUI verification under WSLg
+  is expensive, so nearly everything has to be provable headless.
+- `/joy` is the only way anything drives the arm. Keyboard, on-screen panel and
+  Arduino are peers; no input source gets a private channel.
+- The GUI never touches hardware — no GPIO, no sound device, no serial port. It
+  publishes a topic and a separate node owns the device.
+
+**Every doc in `docs/` carries a STATUS banner** saying whether it is EMPIRICAL
+(measured) or FORWARD-LOOKING INTENT (decided but unverified). Keep it accurate when
+you add one — it is how a later session knows what it can trust.

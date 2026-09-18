@@ -1,3 +1,15 @@
+# Controller set for the arm - the single source of truth, shared by every
+# bringup path: Gazebo (arm_gazebo/launch/sim*.launch.xml), mock and real
+# hardware (arm_bringup/launch/control.launch.xml, robot.launch.xml).
+#
+# Lives here rather than in arm_moveit_config because this is the only file of
+# that package anything actually loads, and depending on it for one YAML
+# dragged the whole MoveIt stack onto the robot's compute. See the note in
+# arm_moveit_config/package.xml.
+#
+# Under Gazebo the controller_manager runs INSIDE the gz server process and is
+# handed this file by the gz_ros2_control plugin; off Gazebo a real
+# ros2_control_node loads it. Same file, same controllers, either way.
 # This config file is used by ros2_control
 controller_manager:
   ros__parameters:

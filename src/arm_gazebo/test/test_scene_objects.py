@@ -22,9 +22,13 @@ import xacro
 import yaml
 
 PKG = pathlib.Path(__file__).resolve().parents[1]
+SRC = PKG.parent
 SCENE = yaml.safe_load((PKG / 'config' / 'scene_objects.yaml').read_text())[
     'scene_objects']
-ENCLOSURE = yaml.safe_load((PKG / 'config' / 'enclosure.yaml').read_text())
+# enclosure.yaml lives in arm_description - it describes a physical box the
+# real arm stands in too, not just a simulated one.
+ENCLOSURE = yaml.safe_load(
+    (SRC / 'arm_description' / 'config' / 'enclosure.yaml').read_text())
 INTERIOR_MIN = ENCLOSURE['enclosure']['ros__parameters']['interior_min']
 INTERIOR_MAX = ENCLOSURE['enclosure']['ros__parameters']['interior_max']
 EE_MIN = ENCLOSURE['cartesian_teleop']['ros__parameters']['ee_bounds_min']

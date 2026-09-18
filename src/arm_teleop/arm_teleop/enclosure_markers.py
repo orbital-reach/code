@@ -2,20 +2,23 @@
 """
 Publish the enclosure as RViz markers.
 
-The Gazebo GUI probably will not render on this machine - GL resolves to
-llvmpipe (measured: libLLVM is mapped into rviz2, libd3d12 is not), and Ogre2
-on llvmpipe is the documented failure path. So RViz is the viewport and this
-node is what makes the enclosure visible in it. RViz uses Ogre 1.x via
-rviz_ogre_vendor and handles translucency fine.
+RViz is the viewport for the enclosure on both target hosts, and for different
+reasons on each. On the WSL2 dev box the Gazebo GUI does not render usefully
+(GL resolves to llvmpipe and Ogre2 on llvmpipe is the documented failure path -
+see docs/gazebo-physics.md section 5). On the Raspberry Pi there is no Gazebo
+at all, so there is no other thing that could draw the walls. Either way this
+node is what makes them visible, and RViz handles the translucency fine via
+Ogre 1.x.
 
-Note this is about driver SELECTION, not missing hardware: WSLg's GPU path is
-/dev/dxg (present here) rather than /dev/dri (absent, and irrelevant). See
-docs/gazebo-physics.md section 5.
+Nothing here is Gazebo-specific - it is rclpy, a Bool subscription and a
+MarkerArray - which is why it lives in arm_teleop rather than arm_gazebo: the
+real arm wants its walls drawn just as much as the simulated one does.
 
 Geometry comes from the same enclosure.yaml that generates the Gazebo walls, so
 what you see here is what the arm will actually hit. wall_boxes() below mirrors
-the `wall` macro in worlds/arm_world.sdf.xacro; test_enclosure_consistency
-parses the generated SDF and asserts the two agree.
+the `wall` macro in arm_gazebo/worlds/arm_world.sdf.xacro;
+arm_gazebo/test/test_enclosure_consistency parses the generated SDF and asserts
+the two agree.
 """
 import rclpy
 from rclpy.node import Node
@@ -114,8 +117,9 @@ class EnclosureMarkers(Node):
         self.get_logger().info(
             'enclosure bounds are enforced - walls drawn solid'
             if self.enforced else
-            'enclosure bounds are OFF - walls ghosted. They are still solid '
-            'in Gazebo; only the teleop guard is off.')
+            'enclosure bounds are OFF - walls ghosted. Under Gazebo they are '
+            'still solid and the arm cannot pass them; on hardware nothing '
+            'stops it now but you.')
 
     def _build(self, boxes, rgba):
         arr = MarkerArray()

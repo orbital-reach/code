@@ -36,7 +36,7 @@
                     so the joints stay unclaimed but state still publishes."/>
   <arg name="rviz" default="true"/>
   <arg name="enclosure_config"
-       default="$(find-pkg-share arm_gazebo)/config/enclosure.yaml"/>
+       default="$(find-pkg-share arm_description)/config/enclosure.yaml"/>
   <!-- Pre-expanded at build time from arm_world.sdf.xacro + enclosure.yaml.
        Change the enclosure by editing config/enclosure.yaml and rebuilding;
        point this at another .sdf to use a different world entirely. -->
@@ -51,7 +51,7 @@
   <arg name="world_open"
        default="$(find-pkg-share arm_gazebo)/worlds/arm_world_open.sdf"/>
   <arg name="controllers_file"
-       default="$(find-pkg-share arm_moveit_config)/config/ros2_controllers.yaml"/>
+       default="$(find-pkg-share arm_bringup)/config/ros2_controllers.yaml"/>
   <arg name="end_effector" default="adaptive_gripper"
        description="What is bolted to link6: adaptive_gripper or
                     flexible_gripper (the Elephant Robotics grippers of those
@@ -236,7 +236,7 @@
          and gz publishes that at ~1 kHz, which is ~1000 Python callbacks per
          second. Measured at 74% of a core for a node that publishes once at
          construction and then only spin()s. -->
-    <node pkg="arm_gazebo" exec="enclosure_markers.py"
+    <node pkg="arm_teleop" exec="enclosure_markers"
           name="enclosure" output="screen" if="$(var enclosure)">
       <!-- MUST match the node's rclpy name ('enclosure') and the top-level
            key in enclosure.yaml, or the params file silently fails to match

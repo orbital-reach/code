@@ -11,9 +11,11 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <build_depend>xacro</build_depend>
+  <!-- Build-time, not just exec: CMakeLists find_package()s this to locate the
+       installed enclosure.yaml that the world is generated from. -->
+  <build_depend>arm_description</build_depend>
 
   <exec_depend>arm_description</exec_depend>
-  <exec_depend>arm_moveit_config</exec_depend>
   <exec_depend>arm_teleop</exec_depend>
   <!-- sim.launch.xml includes arm_bringup/launch/camera.launch.xml, which
        owns both camera sources. One direction only - arm_bringup must never
@@ -41,6 +43,7 @@
   <test_depend>ament_lint_common</test_depend>
   <test_depend>python3-pytest</test_depend>
   <test_depend>python3-yaml</test_depend>
+  <test_depend>xacro</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

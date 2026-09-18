@@ -1083,7 +1083,7 @@ class CartesianTeleop(Node):
         if not urdf_xml:
             raise RuntimeError(
                 "the 'robot_description' parameter is empty - launch this node "
-                'with the URDF, as arm_bringup/launch/teleop.launch.py does')
+                'with the URDF, as arm_bringup/launch/robot.launch.xml does')
 
         base = self.base_link = self.get_parameter('base_link').value
         tip = self.tip_link = self.get_parameter('tip_link').value

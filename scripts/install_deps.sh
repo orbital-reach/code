@@ -1,30 +1,12 @@
 #!/usr/bin/env bash
-set -e
-
+#
+# Superseded by bootstrap.sh, kept so old habits and old notes still work.
+#
+# The previous contents of this file could not set up a fresh machine: it went
+# straight to "apt install ros-jazzy-*" without adding the ROS 2 apt
+# repository, which fails on a newly flashed Raspberry Pi. bootstrap.sh does
+# that first, picks a dev-or-robot profile, and is safe to re-run.
+set -eu
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WS_ROOT="$(dirname "$SCRIPT_DIR")"
-
-sudo apt update
-sudo apt install -y \
-  python3-colcon-common-extensions \
-  python3-rosdep \
-  vcstool \
-  ros-jazzy-ros2-control \
-  ros-jazzy-ros2-controllers \
-  ros-jazzy-xacro \
-  ros-jazzy-joint-state-publisher \
-  ros-jazzy-joint-state-publisher-gui \
-  ros-jazzy-moveit \
-  ros-jazzy-moveit-servo \
-  ros-jazzy-ros-gz \
-  ros-jazzy-gz-ros2-control \
-  ros-jazzy-v4l2-camera \
-  ros-jazzy-camera-info-manager \
-  ros-jazzy-rqt-image-view \
-  python3-pynput \
-  python3-pygame
-
-sudo rosdep init 2>/dev/null || true
-rosdep update
-
-rosdep install --from-paths "$WS_ROOT/src" --ignore-src -y
+echo "install_deps.sh is now bootstrap.sh - running it." >&2
+exec "$SCRIPT_DIR/bootstrap.sh" "$@"

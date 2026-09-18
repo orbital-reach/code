@@ -1,5 +1,7 @@
 # Why Cartesian jogging "hits a wall", and what was done about it
 
+> STATUS: EMPIRICAL — measured on the WSL2 dev machine, September 2026.
+
 *September 2026. Companion to `kinematics-fix.md` — that one was a bug in the
 kinematic chain; this one is real geometry plus a control loop that handled it
 badly.*

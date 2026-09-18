@@ -1,7 +1,7 @@
 <launch>
   <!-- Keyboard -> EE Cartesian teleop, against Gazebo physics.
 
-       The mock equivalent is arm_bringup/launch/teleop.launch.py. The
+       The mock/real-hardware equivalent is arm_bringup/launch/robot.launch.xml. The
        differences that matter are all about real dynamics: the arm now lags
        its commands, and simulated time is not wall time. -->
 
@@ -52,9 +52,9 @@
                     arm_description/urdf/arm.gazebo.xacro."/>
   <arg name="effort_scale" default="1.0"/>
   <arg name="enclosure_config"
-       default="$(find-pkg-share arm_gazebo)/config/enclosure.yaml"/>
+       default="$(find-pkg-share arm_description)/config/enclosure.yaml"/>
   <arg name="controllers_file"
-       default="$(find-pkg-share arm_moveit_config)/config/ros2_controllers.yaml"/>
+       default="$(find-pkg-share arm_bringup)/config/ros2_controllers.yaml"/>
   <arg name="end_effector" default="adaptive_gripper"
        description="What is bolted to link6: adaptive_gripper,
                     flexible_gripper or none. With none there is no gripper

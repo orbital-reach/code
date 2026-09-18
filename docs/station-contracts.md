@@ -1,0 +1,161 @@
+# Operator station — contracts
+
+> STATUS: FORWARD-LOOKING INTENT — nothing here is measured. Topic names and
+> schemas below are decisions, not observations. Once something is built and
+> verified, the verification belongs in an EMPIRICAL doc, not here.
+
+*Started September 2026.*
+
+**Read this before writing any station node.** It is the frozen list of seams. If you
+change anything in it, update the test named beside it in the same commit, or the two
+drift and the next session believes the wrong one.
+
+## The short version
+
+| | |
+|---|---|
+| Input to the arm | `/joy` — the only input contract, already exists |
+| Station health out | `/station/diagnostics`, `/station/ready` |
+| Arm mode in | `/arm_teleop/set_*` — absolute, alongside the existing toggles |
+| Cameras | `/cameras/<id>/image_raw`, `/cameras/<id>/camera_info` |
+| Teacher content | `$ARM_STATION_DATA`, **never** under `install/` or `src/` |
+
+---
+
+## 1. Invariants
+
+These are the rules that keep the station from rotting. Each is cheap to state and
+expensive to rediscover.
+
+1. **Nothing the station writes lives under `install/`.** `colcon build` wipes it.
+   This has already destroyed RViz display configs in this repo once. Teacher-authored
+   missions must survive a rebuild.
+2. **Never encode structure inside a `std_msgs/String`.** No JSON-in-String, no
+   comma-splitting. The moment structure is wanted, that is the signal to create an
+   `arm_interfaces` package — see decision D-003. This rule is what makes that
+   decision falsifiable rather than permanent.
+3. **The GUI must run under `QT_QPA_PLATFORM=offscreen`.** That is a design
+   constraint on widget code, not just a test policy, because GUI verification under
+   WSLg is expensive and rationed.
+4. **`/joy` is the only way anything drives the arm.** Keyboard, on-screen panel and
+   Arduino are peers. No input source gets a private channel.
+5. **The GUI never touches hardware.** No GPIO, no sound device, no serial port. It
+   publishes a topic and a separate node owns the device.
+
+## 2. Existing contracts the station consumes
+
+These already exist and are **not** ours to change. Source of truth is
+`src/arm_teleop/arm_teleop_README.md`.
+
+| Topic | Type | QoS | Notes |
+|---|---|---|---|
+| `/joy` | `sensor_msgs/Joy` | best-effort, depth 5 | 10 axes, 15 buttons, 20 Hz. Buttons edge-triggered — a publisher must hold one high for ≥1 cycle (keyboard holds 3) |
+| `/joint_states` | `sensor_msgs/JointState` | best-effort | 100 Hz on the mock stack |
+| `/arm_teleop/mode` | `std_msgs/String` | **transient-local**, depth 1 | `CARTESIAN` / `HEAD` / `JOINT_EDIT` / `HOME` |
+| `/arm_teleop/halted` | `std_msgs/Bool` | transient-local, depth 1 | latching stop |
+| `/arm_teleop/enclosure` | `std_msgs/Bool` | transient-local, depth 1 | workspace guard on/off |
+| `/arm_teleop/selected_joint` | `std_msgs/String` | transient-local, depth 1 | JOINT_EDIT selection |
+
+Reserved `/joy` indices worth knowing: **button 3** = manual/assisted toggle,
+**button 4** = next_step, **button 5** = grasp. These were reserved for the
+assisted-mode work long before this project, and the mission step-advance is
+intended to land on button 4 as reserved.
+
+## 3. New contracts the station publishes
+
+| Topic | Type | QoS | Owner |
+|---|---|---|---|
+| `/station/diagnostics` | `diagnostic_msgs/DiagnosticArray` | reliable, depth 10 | `supervisor` |
+| `/station/ready` | `std_msgs/Bool` | transient-local, depth 1 | `supervisor` |
+| `/station/mission_event` | `std_msgs/String` | reliable, depth 10 | the GUI |
+| `/station/attention` | `std_msgs/Bool` | transient-local, depth 1 | the GUI |
+
+`DiagnosticStatus` field usage, which is the whole reason no custom message is needed:
+
+- `name` — subsystem: `arm`, `controllers`, `input`, `cameras/<id>`
+- `level` — `OK` / `WARN` / `ERROR` / `STALE`
+- `message` — **a stable code** from `health/codes.py`, e.g. `ARM_NOT_RESPONDING`
+- `values[]` — `KeyValue` detail: `age_s`, `controller_state`, `device`
+
+The code in `message` is the seam. Kid-facing text is **never** transmitted — it is
+looked up locally from `resources/student_logs.yaml`, so wording can change without
+touching a node, and the printed mission manual stays in sync via `manual_page`.
+
+## 4. New contracts the station consumes
+
+To be added to `cartesian_teleop.py` in P3 (`set_*`) and P1 (`blocked`). All call the
+same private setters the existing `/joy` handler already calls, so toggles keep
+working unchanged.
+
+| Topic | Type | Meaning |
+|---|---|---|
+| `/arm_teleop/set_mode` | `std_msgs/String` | absolute mode set; invalid values ignored with a warning |
+| `/arm_teleop/set_heading_lock` | `std_msgs/String` | `none` / `ground-parallel` / `ground-facing` |
+| `/arm_teleop/set_gravity_lock` | `std_msgs/Bool` | |
+| `/arm_teleop/set_enclosure` | `std_msgs/Bool` | |
+| `/arm_teleop/set_halted` | `std_msgs/Bool` | |
+| `/arm_teleop/blocked` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local; true when the enclosure guard refuses a move |
+
+All are idempotent and safe to re-send. The existing latched state topics are the
+confirmation channel — the GUI never assumes a set took effect, it waits to see it.
+
+## 5. Camera contract
+
+Every camera, in every source mode, publishes the same shape. Downstream cannot tell
+which source produced it — the same trick `camera.launch.xml` already uses for the
+wrist camera.
+
+```
+/cameras/<id>/image_raw          sensor_msgs/Image
+/cameras/<id>/image_raw/compressed
+/cameras/<id>/camera_info        sensor_msgs/CameraInfo
+frame_id:  <id>_optical_frame
+```
+
+`<id>` is a logical name (`overhead`, `side_left`, `wrist`), declared in
+`arm_description/config/cameras/cameras.yaml` along with its per-camera `source`
+(`sim` / `usb` / `net`) and, for USB, its **`/dev/v4l/by-path/` port path**.
+
+Bind cameras by port path, not `/dev/videoN` and not USB serial — the numbering is
+not stable across boots and Arducams frequently share a serial number. Physical hub
+port = logical camera name.
+
+**Liveness is judged from `camera_info` age, not image age.** Same publisher, same
+rate, ~200 bytes, and no JPEG decode cost on the Pi.
+
+## 6. Where files live
+
+| What | Where | Why |
+|---|---|---|
+| Teacher-authored missions | `${ARM_STATION_DATA:-$HOME/.local/share/arm_station}/missions/<id>/` | survives `colcon build`; one dir per mission so edit/delete are atomic and a corrupt mission cannot take out the list; copyable to another trailer on a USB stick |
+| Deleted missions | `$ARM_STATION_DATA/trash/` | children plus a delete button |
+| Seed missions | `src/arm_station/arm_station/missions_seed/` | **copied out** on first run, never read in place |
+| Window layout prefs | `~/.config/arm_station/station.toml` | per-machine, not per-checkout |
+| The rviz config the arm view loads | `src/arm_description/rviz/view_arm.rviz` | **src, never install** — see invariant 1 |
+
+Mission schema, `schema_version: 1`:
+
+```json
+{"schema_version": 1, "id": "satellite_panel", "name": "...", "difficulty": 3,
+ "visible": true, "created": "...", "modified": "...",
+ "briefing": {"image": "images/briefing.png", "text": "..."},
+ "steps": [{"images": ["images/steps/01_a.jpg"], "text": "..."}],
+ "complete": {"image": "images/complete.png"}}
+```
+
+Image paths are relative to the mission directory. A mission whose `schema_version`
+is higher than this build knows loads **read-only and flagged**, never crashing.
+
+## 7. Tests that hold these contracts up
+
+Following `src/arm_gazebo/test/test_enclosure_consistency.py`, which already asserts
+on the contents of config files rather than trusting them.
+
+| Test | Asserts |
+|---|---|
+| `test_student_logs.py` | every code in `health/codes.py` has catalog text, and vice versa |
+| `test_joy_contract.py` (extends `test_keyboard_contract.py`) | `joy_contract.yaml` matches the constants in `keyboard_teleop.py`, `cartesian_teleop.py` and `gripper_teleop.py` |
+| `test_control_schemes.py` | every `semantic` in every scheme exists in `joy_contract.yaml` |
+| `test_missions.py` | seed missions validate at the current `schema_version` |
+| `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays |
+| `test_station_launcher.py` | the `.desktop` `Exec` path exists |

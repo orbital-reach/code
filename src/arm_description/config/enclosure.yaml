@@ -4,7 +4,13 @@
 # Consumed by:
 #   1. arm_gazebo/worlds/arm_world.sdf.xacro        -> gz collision + visual
 #   2. arm_teleop/cartesian_teleop (ee_bounds_*)    -> clamps the IK target
-#   3. arm_gazebo/scripts/enclosure_markers.py      -> RViz MarkerArray
+#   3. arm_teleop/enclosure_markers                 -> RViz MarkerArray
+#
+# It lives in arm_description, not arm_gazebo, because 2 and 3 are not about
+# simulation: the enclosure is a physical box the real arm stands in, and the
+# teleop guard has to clamp against it on hardware too. While this file lived
+# in arm_gazebo only sim_teleop.launch.xml passed it, so every non-sim launch
+# fell back to cartesian_teleop's +/-10 m defaults and the guard was inert.
 #
 # FRAME: base_link. The arm is welded to the world at identity and spawned at
 # the origin, so base_link and the world frame coincide. If you ever move or

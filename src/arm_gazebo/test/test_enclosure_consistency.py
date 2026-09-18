@@ -14,7 +14,13 @@ import pathlib
 
 import yaml
 
-CONFIG = pathlib.Path(__file__).parent.parent / 'config' / 'enclosure.yaml'
+# enclosure.yaml lives in arm_description: it describes the physical box the
+# arm stands in, which is as true on the bench as it is in Gazebo. This test
+# stays here because it is the only place allowed to reach into all three
+# packages at once - arm_gazebo may depend on arm_description and arm_teleop,
+# never the reverse.
+SRC = pathlib.Path(__file__).resolve().parents[2]
+CONFIG = SRC / 'arm_description' / 'config' / 'enclosure.yaml'
 
 
 def test_ee_bounds_match_interior_minus_margin():
@@ -67,9 +73,16 @@ def test_margin_does_not_invert_the_box():
 
 
 def _load_wall_boxes():
-    """Import wall_boxes() from the marker script, which is not a package."""
+    """
+    Import wall_boxes() from the marker node.
+
+    By file path rather than `from arm_teleop.enclosure_markers import ...`:
+    that would make this test require arm_teleop to be built and on sys.path
+    before arm_gazebo can be tested, and the point of the file-path import is
+    that it reads the source you are editing either way.
+    """
     import importlib.util
-    path = pathlib.Path(__file__).parent.parent / 'scripts' / 'enclosure_markers.py'
+    path = SRC / 'arm_teleop' / 'arm_teleop' / 'enclosure_markers.py'
     spec = importlib.util.spec_from_file_location('enclosure_markers', path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -95,7 +108,7 @@ def test_rviz_markers_match_the_gazebo_walls():
     enc = cfg['enclosure']['ros__parameters']
 
     world_xacro = (pathlib.Path(__file__).parent.parent
-                   / 'worlds' / 'arm_world.sdf.xacro')
+                   / 'worlds' / 'arm_world.sdf.xacro')  # still ours
     doc = xacro.process_file(str(world_xacro),
                              mappings={'enclosure_config': str(CONFIG)})
     sdf = doc.toxml()
@@ -149,8 +162,7 @@ def test_the_shipped_rviz_config_actually_shows_the_enclosure():
     source. So the display has to live in the source config, and this is
     what stops it quietly going missing again.
     """
-    rviz = pathlib.Path(__file__).resolve().parents[2] / 'arm_description' \
-        / 'rviz' / 'view_arm.rviz'
+    rviz = SRC / 'arm_description' / 'rviz' / 'view_arm.rviz'
     assert rviz.is_file(), rviz
     displays = yaml.safe_load(rviz.read_text())['Visualization Manager']['Displays']
     topics = {d.get('Name'): (d.get('Topic') or {}).get('Value')

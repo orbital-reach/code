@@ -429,7 +429,7 @@ def frame_markers(frame_id, ns, label):
     label and nothing else about the pose: republish it when the text
     changes, and let TF carry the turning.
 
-    Same conventions as arm_gazebo's enclosure_markers.py - one namespace,
+    Same conventions as arm_teleop's enclosure_markers - one namespace,
     integer ids, frame_locked, and a zero stamp meaning "use the latest
     transform" rather than a stamp that can fall outside the TF buffer.
     """
