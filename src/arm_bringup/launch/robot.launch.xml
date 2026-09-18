@@ -1,0 +1,184 @@
+<launch>
+  <!-- Keyboard -> EE Cartesian teleop, against mock or REAL hardware.
+       This is the bringup that runs on the robot's own compute.
+
+       It is the mirror of arm_gazebo/launch/sim_teleop.launch.xml, and the
+       two are deliberately the same shape:
+
+         sim_teleop.launch.xml  ->  sim.launch.xml       (Gazebo backend)
+         robot.launch.xml       ->  control.launch.xml   (mock / real backend)
+
+       Arg names match sim_teleop.launch.xml wherever the same knob exists, so
+       moving between the two costs no relearning. What is NOT here is
+       everything that only a simulator can provide: no world, no scene
+       objects, no gz bridges, no simulated camera, and no use_sim_time
+       anywhere - see the note on that below, it is load-bearing.
+
+       Swapping mock hardware for the real arm is hardware_plugin and nothing
+       else. See docs/raspberry-pi.md. -->
+
+  <arg name="hardware_plugin" default="mock_components/GenericSystem"
+       description="ros2_control hardware plugin. mock_components/GenericSystem
+                    echoes commands straight back as state, which is exactly
+                    what you want to prove the stack runs before any hardware
+                    is attached. The real driver replaces this one string."/>
+  <arg name="keyboard" default="true"
+       description="Start the pygame keyboard node. Set false to drive /joy
+                    from elsewhere - a script, a real joystick, or the Arduino
+                    control panel."/>
+  <arg name="closed_loop" default="false"
+       description="Re-seed IK from measured /joint_states every tick.
+                    Defaults FALSE because against mock hardware q_meas ==
+                    q_cmd exactly, so re-seeding only adds noise. Set TRUE for
+                    real servos, which genuinely lag their commands - the same
+                    reason sim_teleop defaults it true under Gazebo physics."/>
+  <arg name="orientation_weight" default="0.01"
+       description="IK weight on orientation error vs position error. Lower
+                    trades wrist angle for position near singularities."/>
+  <arg name="enclosure" default="true"
+       description="Enforce the workspace bounds from enclosure_config, and
+                    draw the walls in RViz.
+
+                    UNLIKE the sim, there is no collision geometry behind this
+                    on hardware. In Gazebo the walls are real and pressing b at
+                    runtime still cannot drive the arm through them; here this
+                    guard is the ONLY thing between the arm and whatever is
+                    actually around it."/>
+  <arg name="enclosure_config"
+       default="$(find-pkg-share arm_description)/config/enclosure.yaml"
+       description="Workspace box and the derived teleop bounds. Same file the
+                    Gazebo walls are generated from, so the arm stops in the
+                    same place on both."/>
+  <arg name="default_mode" default="CARTESIAN"
+       description="Mode cartesian_teleop starts in: CARTESIAN (translation
+                    along fixed base axes) or HEAD (translation along the axes
+                    of the control frame the tool looks down). m toggles either
+                    way at runtime."/>
+  <arg name="joint_markers" default="true"
+       description="Start joint_edit_markers, the clickable column of joint
+                    names and the drag ring for JOINT_EDIT mode. Turning this
+                    off costs the mouse, not the mode - TAB, [ / ] and w/s
+                    still drive joint edit from the keyboard."/>
+  <arg name="rviz" default="true"
+       description="Start RViz. Worth turning off over SSH, in scripted runs,
+                    and any time the Pi feels sluggish - it is the most
+                    expensive process in this graph by a wide margin."/>
+  <arg name="controllers_file"
+       default="$(find-pkg-share arm_bringup)/config/ros2_controllers.yaml"/>
+  <arg name="end_effector" default="adaptive_gripper"
+       description="What is bolted to link6: adaptive_gripper,
+                    flexible_gripper or none. With none there is no gripper
+                    controller and no gripper_teleop, and f / r / v do
+                    nothing."/>
+  <arg name="camera_mount" default="arducam_wrist"
+       description="What sits between link6 and the end effector:
+                    arducam_wrist (a bracket carrying a wrist camera) or none.
+                    Built even when no camera is streaming, because it is real
+                    geometry: it pushes the tcp 6 mm further out, and the IK
+                    must know that whether or not anything is watching."/>
+  <arg name="camera" default="none"
+       description="Where wrist-camera images come from: usb (a UVC camera on
+                    this machine) or none. NOT sim - that branch needs a
+                    running Gazebo and belongs to the sim launch files.
+
+                    Defaults none because on the target hardware the cameras
+                    hang off the Jetson, not the Pi, and arrive over the
+                    network; that will become a third source in
+                    camera.launch.xml, which is the one file that owns this
+                    question."/>
+  <arg name="image_view" default="false"
+       description="Also open a standalone rqt window on the feed."/>
+  <arg name="tip_link" default="tcp"
+       description="The point Cartesian jogging moves and rotates about. tcp
+                    is between the fingertips with the gripper fitted (on
+                    ee_mount without), so turning the tool pivots about what
+                    it is holding."/>
+
+  <!-- The ros2_control half: robot_state_publisher, controller_manager and
+       the spawners. RViz lives in there too, so it is started once. -->
+  <include file="$(find-pkg-share arm_bringup)/launch/control.launch.xml">
+    <arg name="hardware_plugin" value="$(var hardware_plugin)"/>
+    <arg name="end_effector" value="$(var end_effector)"/>
+    <arg name="camera_mount" value="$(var camera_mount)"/>
+    <arg name="rviz" value="$(var rviz)"/>
+  </include>
+
+  <!-- A SECOND expansion of the description, for the teleop nodes, because XML
+       launch cannot share a <let> across an include. It must get every arg the
+       one inside control.launch.xml gets that changes geometry - end_effector
+       and camera_mount above all - or the IK and the guard reason about a
+       different robot from the one the controllers are driving. Exactly the
+       same hazard sim_teleop.launch.xml carries; keep the two arg lists in
+       step by hand. -->
+  <let name="urdf_path"
+       value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
+  <let name="robot_description"
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount)')"/>
+
+  <!-- NOTHING in this file sets use_sim_time, and that is the point. Every
+       node here runs on wall time because there is no /clock publisher
+       anywhere in this stack. cartesian_teleop's 50 Hz control loop is a
+       ROS-time timer (rclpy's create_timer uses the node's own ROSClock), so
+       if use_sim_time were ever true here the node would start, log its
+       banner, and then do nothing at all, with no error. The false default is
+       what makes this work - do not "tidy up" by setting it explicitly to
+       match the sim launch files. -->
+  <node pkg="arm_teleop" exec="cartesian_teleop" name="cartesian_teleop"
+        output="screen">
+    <!-- The workspace guard. While enclosure.yaml lived in arm_gazebo this
+         param block did not exist on the non-sim path at all, so the bounds
+         fell back to their +-10 m defaults and the guard was silently inert -
+         fine against mock, not fine with a real arm on the end of it. -->
+    <param from="$(var enclosure_config)"/>
+    <param name="robot_description" type="str" value="$(var robot_description)"/>
+    <param name="closed_loop" value="$(var closed_loop)"/>
+    <param name="orientation_weight" value="$(var orientation_weight)"/>
+    <param name="default_mode" value="$(var default_mode)"/>
+    <param name="tip_link" value="$(var tip_link)"/>
+    <param name="enforce_enclosure" value="$(var enclosure)"/>
+  </node>
+
+  <!-- The walls, drawn. Same node and same YAML as under Gazebo. Without this
+       the guard above stops the arm 5 cm short of a wall nobody drew, which
+       was once reported as "strange limits to the arm's motion". -->
+  <node pkg="arm_teleop" exec="enclosure_markers" name="enclosure"
+        output="screen" if="$(var enclosure)">
+    <!-- The node name MUST stay 'enclosure' to match the top-level key in
+         enclosure.yaml, or the params file silently fails to match and the
+         node falls back to its declare_parameter defaults - a stale,
+         test_arm-sized box - with no error. -->
+    <param from="$(var enclosure_config)"/>
+  </node>
+
+  <!-- The RViz half of JOINT_EDIT: click a joint's name to select it, drag
+       the ring that appears. Just another input device publishing /joint_jog -
+       cartesian_teleop owns the mode and the joint limits either way. -->
+  <node pkg="arm_teleop" exec="joint_edit_markers" name="joint_edit_markers"
+        output="screen" if="$(var joint_markers)">
+    <param name="robot_description" type="str" value="$(var robot_description)"/>
+    <param name="tip_link" value="$(var tip_link)"/>
+  </node>
+
+  <!-- The gripper's /joy consumer. Only with a gripper fitted - there is no
+       gripper_joint to read limits from otherwise, and it says so loudly
+       rather than idling. -->
+  <node pkg="arm_teleop" exec="gripper_teleop" name="gripper_teleop"
+        output="screen" unless="$(equals $(var end_effector) none)">
+    <param name="robot_description" type="str" value="$(var robot_description)"/>
+  </node>
+
+  <!-- The input device. Opens a pygame window, so it needs a desktop session:
+       this works on the Pi with a monitor attached and does NOT work over a
+       plain SSH connection. Drive /joy from elsewhere in that case
+       (keyboard:=false). -->
+  <node pkg="arm_teleop" exec="keyboard_teleop" name="keyboard_teleop"
+        output="screen" if="$(var keyboard)"/>
+
+  <!-- Camera source. usb or none here; the sim branch needs Gazebo running
+       and is reached through the sim launch files instead. -->
+  <include file="$(find-pkg-share arm_bringup)/launch/camera.launch.xml">
+    <arg name="source" value="$(var camera)"/>
+    <arg name="image_view" value="$(var image_view)"/>
+  </include>
+
+</launch>
