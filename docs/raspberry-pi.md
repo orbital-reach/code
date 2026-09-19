@@ -165,6 +165,13 @@ If you do want RViz on the dev machine watching the Pi's stack, that is what
 sharing a domain id is for — set both to the same value and run
 `run_robot.sh rviz:=false` on the Pi.
 
+That is a **debugging convenience, not the deployment.** The finished exhibit
+runs its GUI and RViz on the Pi itself (`station-decisions.md` D-011). Expect it
+to need more than a shared domain id from WSL2, too: WSL2's default NAT
+networking does not pass the multicast DDS uses for discovery, so the dev box
+will likely need WSL's mirrored networking mode or a unicast peer list. Not yet
+measured.
+
 ## 6. The safety guard, which is now the only guard
 
 `cartesian_teleop` clamps its IK target to the box in

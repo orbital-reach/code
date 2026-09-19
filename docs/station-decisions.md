@@ -214,3 +214,33 @@ trusting a return value.
 
 **Would be overturned by:** needing a hard success/failure answer for a mode change,
 e.g. a mode that can legitimately refuse.
+
+---
+
+### D-011 · The station runs on the control Pi, not the dev machine
+*2026-09-19*
+
+The GUI, the embedded RViz and the control stack all run on the control Pi — the
+machine whose monitors the students actually look at. The WSL2 dev box is where
+the station is developed and tested against the simulator, and nothing more.
+
+Written down because it was misread: a separate session concluded the plan was
+"GUI on the WSL machine, only control on the Pi". Nothing in the design said
+that, but nothing stated the opposite either — `CLAUDE.md` described the GUI
+without naming its host, and every mention of WSLg in these docs is about
+*testing*. Advice to "run `rviz:=false` on the Pi and use RViz on the dev box"
+after the first Pi freeze pushed the same wrong way.
+
+The exhibit has to be self-contained. It lives in a trailer with children at
+the controls; it cannot depend on a developer's laptop being present, powered
+and on the same network. WSL2 could not host it cleanly anyway — its default NAT
+networking blocks the DDS discovery traffic the GUI would need to reach the Pi.
+
+**Rejected:** GUI on a dev laptop with a headless Pi. Lighter on the Pi, and
+it is what the WSL-based test setup superficially resembles, but it makes the
+exhibit two machines where one must be a laptop someone brings.
+
+**Would be overturned by:** the Pi 4 being unable to carry the GUI, RViz and the
+control stack together. Even then the escalation path stays on the trailer: a
+Pi 5 or a Jetson, or splitting the GUI onto a **second** Pi on the trailer's
+network — never onto the development machine.

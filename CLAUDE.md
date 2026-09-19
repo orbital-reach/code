@@ -102,6 +102,13 @@ Started 2026-09-17. A native PyQt5 desktop app in `src/arm_station` — two wind
 (cameras; ops + missions) for elementary students to fly the arm through missions.
 Not a web app: no browser, no server, no HTML.
 
+**It runs on the control Pi, not the dev machine.** The finished exhibit is
+self-contained: the GUI, RViz and the control stack all run on the Pi 4 (later
+perhaps a Pi 5, a Jetson, or split across two Pis on the trailer's network).
+WSL2 is only where the station is *developed and tested* against the simulator.
+If the Pi struggles, the answer is a faster board or a second board, never
+moving the GUI or RViz onto the dev laptop — see D-011 in `station-decisions.md`.
+
 **Read these before working on it, in this order:**
 1. `docs/station-roadmap.md` — the only file that says what is next
 2. `docs/station-contracts.md` — the frozen seams; read before writing any node
