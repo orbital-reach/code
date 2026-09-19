@@ -125,7 +125,12 @@ bridge, STANDBY appears within a second.
 ## P5 — Deployment + hardware seams · `NOT STARTED`
 
 - [ ] `scripts/station_env.sh` + Fast-DDS unicast peers for the two-machine link
-- [ ] `.desktop` launcher + `scripts/run_station.sh`
+- [ ] `.desktop` launcher + `scripts/run_station.sh`. **A desktop icon does not
+  read `~/.bashrc`**, so `run_station.sh` must source `/opt/ros/jazzy/setup.bash`
+  and the workspace itself. This exact bug class shipped once already:
+  `bootstrap.sh` ran rosdep before sourcing ROS, which the dev box's `.bashrc`
+  hid until the first real Pi (fixed 2026-09-19). Test launchers under
+  `env -i HOME="$HOME" PATH=/usr/bin:/bin`, not from a normal terminal.
 - [ ] `joy_source:=keyboard|arduino|gui|none`
 - [ ] `arm_teleop/arduino_teleop.py` with a fake-serial test
 - [ ] `/station/mission_event` and `/station/attention` stubs

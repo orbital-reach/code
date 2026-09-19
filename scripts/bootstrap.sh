@@ -141,6 +141,14 @@ sudo apt-get install -y \
 # through arm_teleop's package.xml below, like every other runtime dependency.
 
 # ---- 4. resolve this workspace's own dependencies --------------------------
+# rosdep resolves ROS package names (ament_cmake, xacro, ...) through ROS_DISTRO,
+# which only setup.bash sets. A dev box sources it from ~/.bashrc, which hid this;
+# on a fresh Pi every ROS key failed to resolve. It must be sourced before rosdep.
+set +u
+# shellcheck disable=SC1090
+source "/opt/ros/$ROS_DISTRO_NAME/setup.bash"
+set -u
+
 say "Resolving workspace dependencies with rosdep"
 if [ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]; then
   sudo rosdep init
@@ -152,21 +160,18 @@ rosdep update
 # Skipping keys is therefore the lever that saves the disk, not the dependency
 # edits in the package.xml files (those make the graph honest, which is a
 # different and also worthwhile thing).
-SKIP_KEYS=""
+# warehouse_ros_mongo is skipped under EVERY profile: it is not released for
+# Jazzy at all, and only arm_moveit_config's unused Setup Assistant output asks for it.
+SKIP_KEYS="warehouse_ros_mongo"
 if [ "$WITH_SIM" -eq 0 ]; then
-  SKIP_KEYS="ros_gz_sim ros_gz_bridge ros_gz_interfaces gz_ros2_control \
+  SKIP_KEYS="$SKIP_KEYS ros_gz_sim ros_gz_bridge ros_gz_interfaces gz_ros2_control \
 moveit moveit_ros_move_group moveit_kinematics moveit_planners \
 moveit_simple_controller_manager moveit_configs_utils moveit_ros_visualization \
-moveit_ros_warehouse moveit_setup_assistant warehouse_ros_mongo"
+moveit_ros_warehouse moveit_setup_assistant"
   echo "    skipping the Gazebo and MoveIt runtime (~2.6 GB). Use --with-sim to include it."
 fi
 
-# shellcheck disable=SC2086
-if [ -n "$SKIP_KEYS" ]; then
-  rosdep install --from-paths "$WS_ROOT/src" --ignore-src -y --skip-keys "$SKIP_KEYS"
-else
-  rosdep install --from-paths "$WS_ROOT/src" --ignore-src -y
-fi
+rosdep install --from-paths "$WS_ROOT/src" --ignore-src -y --skip-keys "$SKIP_KEYS"
 
 # ---- 5. build --------------------------------------------------------------
 if [ "$DO_BUILD" -eq 1 ]; then
@@ -175,10 +180,6 @@ if [ "$DO_BUILD" -eq 1 ]; then
   # sources take effect without a rebuild. This workspace compiles no C++ at
   # all, so a build is xacro expansion and file installs; it is quick even on
   # a Pi.
-  set +u
-  # shellcheck disable=SC1090
-  source "/opt/ros/$ROS_DISTRO_NAME/setup.bash"
-  set -u
   ( cd "$WS_ROOT" && colcon build --symlink-install )
 else
   say "Skipping the build (--no-build)"
