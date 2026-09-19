@@ -31,20 +31,22 @@
        question of where wrist-camera images come from, which is why these
        live here and not in arm_gazebo or arm_description.
 
-       ros_gz_bridge  the simulated source. Yes, that puts a Gazebo dependency
-                      in the bringup package - deliberately, because the
-                      alternative was a launch-file cycle: the chooser would
-                      include arm_gazebo's bridge while arm_gazebo's
-                      sim.launch.xml includes the chooser, and colcon rejects
-                      the circular exec_depend that comes with it. One file
-                      owns the choice; arm_gazebo depends on this package and
-                      not the other way round.
        v4l2_camera    the real Arducam, only needed for source:=usb.
        rqt_image_view only needed for image_view:=true.
 
-       NOT added to arm_description, which stays free of sim and vendor deps
-       because it has to run on the Pi. -->
-  <exec_depend>ros_gz_bridge</exec_depend>
+       NO ros_gz_bridge here, and no arm_gazebo either. This package once
+       declared ros_gz_bridge and spelled the <ros_gz_bridge> tag out in
+       camera.launch.xml, on the theory that the alternative was a launch-file
+       cycle. It was not: the cycle would come from the exec_depend, and
+       find-pkg-share does not need one. What that theory cost was the Pi -
+       the tag is a frontend extension, so the file would not parse at all
+       without the Gazebo runtime that bootstrap.sh deliberately skips there,
+       and robot.launch.xml could not start. The sim branch is now an
+       <include> of arm_gazebo/launch/camera_bridge.launch.xml, undeclared and
+       reachable only from arm_gazebo itself.
+
+       NOT added to arm_description either, which stays free of sim and vendor
+       deps because it has to run on the Pi. -->
   <exec_depend>v4l2_camera</exec_depend>
   <exec_depend>rqt_image_view</exec_depend>
 

@@ -1,0 +1,53 @@
+<launch>
+  <!-- The SIMULATED wrist camera, bridged from Gazebo into ROS.
+
+       This lives in arm_gazebo and not next to the rest of the camera chooser
+       in arm_bringup/launch/camera.launch.xml because the <ros_gz_bridge> tag
+       is not an ordinary action: it is a launch frontend extension that the
+       ros_gz_bridge package registers. An XML launch file containing that tag
+       cannot be PARSED at all on a machine where ros_gz_bridge is absent, and
+       a <group if="..."> does not save you - group children are parsed eagerly,
+       condition or no condition. The Pi skips the whole Gazebo runtime by
+       design (see scripts/bootstrap.sh), so keeping this tag anywhere on the
+       robot's launch path made robot.launch.xml unloadable there:
+
+         RuntimeError: Unrecognized entity of the type: ros_gz_bridge
+
+       An <include> is the one construct that IS lazy - its file is not
+       resolved or parsed until the action is executed, which a false condition
+       prevents - so the chooser reaches this file through one.
+
+       A SECOND bridge, separate from sim.launch.xml's clock bridge, on
+       purpose. That one is unconditional and load-bearing - a missing /clock
+       silently stops every sim-time timer in the stack - and it should not
+       gain conditional siblings that can take it down with them.
+
+       LAZY, both topics. The bridge advertises the ROS topics immediately but
+       does not subscribe on the Gazebo side until a ROS subscriber turns up,
+       and the sensor itself is always_on 0, so an unwatched camera costs
+       nothing at all. Gazebo renders on the CPU here unless gpu_render is on,
+       so "nothing" is worth real real-time factor.
+
+       Names match the URDF's topic and camera_info_topic exactly, and are
+       written out on both sides rather than derived - see the sensor block in
+       arm_description/urdf/arm.gazebo.xacro for why nothing here is
+       implicit.
+
+       FRAMES: the Gazebo sensor stamps camera_optical_frame, which is also
+       what the usb branch of the chooser configures. If those two ever
+       disagree, code calibrated in sim is silently wrong on hardware in a way
+       that looks like a bad extrinsic. -->
+  <arg name="image_topic" default="/wrist_camera/image_raw"/>
+  <arg name="info_topic" default="/wrist_camera/camera_info"/>
+
+  <ros_gz_bridge bridge_name="gz_camera_bridge">
+    <topic ros_topic_name="$(var image_topic)" gz_topic_name="$(var image_topic)"
+           ros_type_name="sensor_msgs/msg/Image"
+           gz_type_name="gz.msgs.Image"
+           direction="GZ_TO_ROS" lazy="True"/>
+    <topic ros_topic_name="$(var info_topic)" gz_topic_name="$(var info_topic)"
+           ros_type_name="sensor_msgs/msg/CameraInfo"
+           gz_type_name="gz.msgs.CameraInfo"
+           direction="GZ_TO_ROS" lazy="True"/>
+  </ros_gz_bridge>
+</launch>

@@ -12,9 +12,10 @@
        swaps the joints between mock, Gazebo and (eventually) real servos
        without the control stack noticing; this swaps the camera.
 
-         sim   the Gazebo sensor, bridged into ROS below. The
-               robot must have been built with camera_mount:=arducam_wrist or
-               there is no sensor to bridge.
+         sim   the Gazebo sensor, bridged into ROS by arm_gazebo's
+               camera_bridge.launch.xml, included below. The robot must have
+               been built with camera_mount:=arducam_wrist or there is no
+               sensor to bridge.
          usb   the real Arducam on a UVC video device.
          none  no camera at all.
 
@@ -49,35 +50,36 @@
   <arg name="image_size" default="[640, 480]"/>
   <arg name="camera_info_url" default=""/>
 
-  <!-- SIM: bring the Gazebo sensor's topics across to ROS.
+  <!-- SIM: the Gazebo bridge, which lives in arm_gazebo and is reached
+       through an <include> rather than written out here.
 
-       A SECOND bridge, separate from sim.launch.xml's clock bridge, on
-       purpose. That one is unconditional and load-bearing - a missing /clock
-       silently stops every sim-time timer in the stack - and it should not
-       gain conditional siblings that can take it down with them.
+       THIS INDIRECTION IS LOAD-BEARING, not tidiness. <ros_gz_bridge> is a
+       launch frontend extension registered by the ros_gz_bridge package, not
+       an ordinary action, so a file containing that tag fails to PARSE on any
+       machine without that package - and the Pi skips the entire Gazebo
+       runtime by design. Wrapping it in <group if="..."> does not help:
+       group children are parsed eagerly, so robot.launch.xml died with
 
-       LAZY, both topics. The bridge advertises the ROS topics immediately but
-       does not subscribe on the Gazebo side until a ROS subscriber turns up,
-       and the sensor itself is always_on 0, so an unwatched camera costs
-       nothing at all. Gazebo renders on the CPU here unless gpu_render is on, so
-       "nothing" is worth real real-time factor.
+         RuntimeError: Unrecognized entity of the type: ros_gz_bridge
 
-       Names match the URDF's topic and camera_info_topic exactly, and are
-       written out on both sides rather than derived - see the sensor block in
-       arm_description/urdf/arm.gazebo.xacro for why nothing here is
-       implicit. -->
-  <group if="$(equals $(var source) sim)">
-    <ros_gz_bridge bridge_name="gz_camera_bridge">
-      <topic ros_topic_name="$(var image_topic)" gz_topic_name="$(var image_topic)"
-             ros_type_name="sensor_msgs/msg/Image"
-             gz_type_name="gz.msgs.Image"
-             direction="GZ_TO_ROS" lazy="True"/>
-      <topic ros_topic_name="$(var info_topic)" gz_topic_name="$(var info_topic)"
-             ros_type_name="sensor_msgs/msg/CameraInfo"
-             gz_type_name="gz.msgs.CameraInfo"
-             direction="GZ_TO_ROS" lazy="True"/>
-    </ros_gz_bridge>
-  </group>
+       even with source:=none. An <include> is the one lazy construct - its
+       file is not resolved or parsed until the action executes, which a false
+       condition prevents - so this file stays parseable everywhere while
+       still owning the choice.
+
+       The condition goes on the <include> itself, NOT on a <group> around it,
+       for exactly the same reason.
+
+       No exec_depend on arm_gazebo backs this, on purpose: that edge would
+       close a cycle (arm_gazebo already exec_depends on this package) and
+       colcon rejects it. find-pkg-share needs no declared dependency, and the
+       only way to reach this branch is from arm_gazebo's own sim.launch.xml,
+       where the package is present by definition. -->
+  <include file="$(find-pkg-share arm_gazebo)/launch/camera_bridge.launch.xml"
+           if="$(equals $(var source) sim)">
+    <arg name="image_topic" value="$(var image_topic)"/>
+    <arg name="info_topic" value="$(var info_topic)"/>
+  </include>
 
   <!-- HARDWARE: the real Arducam. -->
   <group if="$(equals $(var source) usb)">
