@@ -114,14 +114,18 @@ moving the GUI or RViz onto the dev laptop — see D-011 in `station-decisions.m
 2. `docs/station-contracts.md` — the frozen seams; read before writing any node
 3. `docs/station-decisions.md` — what was chosen, what was rejected, and what
    evidence would overturn it
+4. `docs/station-gui-testing.md` — EMPIRICAL: how to actually see and test the
+   GUI on this Pi, and the traps that have already cost a session time
 
 Invariants (the full list and its reasoning are in `station-contracts.md`):
 - Nothing the station writes goes under `install/` — `colcon build` wipes it, and
   that has already destroyed RViz configs here once.
 - Never encode structure inside a `std_msgs/String`. Wanting to is the signal to
   create an `arm_interfaces` package, not to reach for JSON.
-- The GUI must run under `QT_QPA_PLATFORM=offscreen`. GUI verification under WSLg
-  is expensive, so nearly everything has to be provable headless.
+- The GUI must run under `QT_QPA_PLATFORM=offscreen`. The Pi is normally driven
+  over SSH with no display at all, and verification under WSLg is expensive, so
+  nearly everything has to be provable headless. `QWidget.grab()` renders a real
+  widget to a PNG with no display — see `station-gui-testing.md`.
 - `/joy` is the only way anything drives the arm. Keyboard, on-screen panel and
   Arduino are peers; no input source gets a private channel.
 - The GUI never touches hardware — no GPIO, no sound device, no serial port. It

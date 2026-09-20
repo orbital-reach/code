@@ -244,3 +244,83 @@ exhibit two machines where one must be a laptop someone brings.
 control stack together. Even then the escalation path stays on the trailer: a
 Pi 5 or a Jetson, or splitting the GUI onto a **second** Pi on the trailer's
 network — never onto the development machine.
+
+---
+
+### D-012 · The RViz embed is deferred; the arm view stays a placeholder
+*2026-09-19*
+
+`EmbeddedRvizView` is **out of P1**. The `ARM VIEW` panel keeps its placeholder, and
+D-004's approach is not abandoned — it is parked until the evidence below is
+collected. Nothing else in P1 depends on it, so P1 proceeds without it.
+
+**What prompted it (reported, not measured):** the operator reports `rviz2` on the
+Pi 4 struggling to load visually. No frame rate was captured, so this is a report,
+not the ~10 fps measurement D-004 names as its overturning evidence.
+
+**What *was* measured here (2026-09-19, this Pi):**
+
+- The Pi runs a full **GNOME Wayland** session — `/run/user/1000/wayland-0`, with
+  `gnome-shell` resident. Pi 4 Model B Rev 1.5, 3.7 GiB RAM, **~1.2–1.3 GiB
+  available with the desktop merely idle**.
+- From an SSH shell, Qt connects over `QT_QPA_PLATFORM=wayland`. X11 does **not**:
+  `DISPLAY=:0` hangs until killed and `DISPLAY=:1` dumps core.
+- `python-xlib`, which D-004's window-finding step requires, is **not installed**.
+
+**Why this is more than a performance worry.** D-004 plans to find `rviz2`'s window
+by PID and reparent it with `QWindow.fromWinId` + `createWindowContainer`. That is an
+X11 operation. Under a Wayland session there is no cross-process window reparenting
+at all — a client cannot adopt another client's surface. So the embed only works if
+**both** the station and `rviz2` run under XWayland (`QT_QPA_PLATFORM=xcb`), which
+means the whole GUI gives up native Wayland, or the Pi's session is switched to Xorg.
+D-004 already anticipated the shape of this — it falls back to `FallbackArmView` when
+the platform is not xcb — but it did not anticipate that non-xcb would be the Pi's
+*default*.
+
+**Rejected:** forcing the whole station to `xcb` now to keep the embed. That trades a
+working GUI path for an unmeasured one, to buy a panel that is cosmetic until the
+mission and health work lands.
+
+**Would be overturned by:** a Pi 4 measurement of `rviz2` under XWayland showing it
+usable, *or* the escalation D-011 already sanctions — a Pi 5, a Jetson, or a second
+Pi on the trailer's network. Per D-011 the escalation path stays on the trailer; the
+arm view never moves to a developer's laptop. If the embed stays unworkable, D-004's
+own rejected alternative — a lightweight custom 3D view reading the URDF and
+`/joint_states` — becomes the likely answer.
+
+
+---
+
+### D-013 · A refused move is an `arm` finding, not a subsystem of its own
+*2026-09-19*
+
+`/arm_teleop/blocked` reaches a child as `ARM_AT_WALL`, a **WARN** in the existing
+`arm` subsystem. It ranks below `ARM_STOPPED` and above `ARM_READY`, so the order
+is dead node, then lost feedback, then halt, then wall.
+
+**Why WARN.** The collapsed strip shows `LogModel.worst()`, the most severe current
+finding. An OK code only surfaces when everything else is OK too, and then
+controllers win the tie. So a child leaning on a wall would never see an OK-level
+wall line, and that child is the person it is for.
+
+**Why `arm`.** A wall latched before a halt, or by a teleop node that has since died,
+is stale. `_assess_arm`'s existing precedence already says that, so no new ordering
+rules were needed. A separate subsystem would also add a fourth line to every boot,
+with its own OK wording, and grow the subsystem list in `station-contracts.md` §3.
+
+**Cost accepted.** Transition-only rendering means each wall contact adds two history
+lines: ARM AT THE INVISIBLE WALL, then ARM ONLINE once the arm backs off. "ARM ONLINE"
+after a wall reads a little oddly. Separately, the supervisor samples at 2 Hz, so a
+contact shorter than about half a second may never reach the strip. A contact that
+brief stopped nothing a child would notice.
+
+**Rejected:**
+- A `workspace` subsystem, for the reasons above.
+- Level OK, which never surfaces.
+- Making `blocked` true only while the key is held. It would flicker with the
+  child's hand, and the 2 Hz supervisor would miss most of it.
+
+**Would be overturned by:** watching children use it and finding the alternating
+lines noisy or confusing. The fix then is either a separate subsystem with a quieter
+OK line, or a log model that suppresses a same-subsystem return-to-OK line within a
+few seconds of the warning.

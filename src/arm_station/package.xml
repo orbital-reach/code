@@ -10,6 +10,12 @@
   <exec_depend>rclpy</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>diagnostic_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <!-- The supervisor judges readiness from list_controllers rather than
+       from processes being alive. docs/station-contracts.md section 3. -->
+  <exec_depend>controller_manager_msgs</exec_depend>
+  <!-- student_logs.yaml, the kid-facing text catalog. -->
+  <exec_depend>python3-yaml</exec_depend>
 
   <!-- PyQt5, not PySide6: rviz2 links Qt5 and the arm view reparents its window,
        and PySide6 is not in the Ubuntu 24.04 archive at all. docs/station-decisions.md D-002. -->

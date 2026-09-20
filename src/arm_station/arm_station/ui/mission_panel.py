@@ -1,0 +1,252 @@
+"""The MISSION panel: choosing a mission, then flying it.
+
+Four pages in a stack - select, briefing, step, complete - and the rules for
+moving between them. `MissionView` owns the first; this file owns the rest and
+the navigation.
+
+**Advancing a step is a method, not a button handler.** `next_step()` and
+`previous_step()` are public and take no arguments, because the contract
+reserves `/joy` button 4 for exactly this (station-contracts.md section 2) and
+assisted mode will eventually drive the same flow from the joystick. A child
+using the touchscreen and a child using the controller have to end up in the
+same place, so there is one implementation and the buttons are just one caller.
+
+The three signals - `mission_started`, `step_changed`, `mission_completed` -
+exist for the same reason. `/station/mission_event` is a P5 stub, and when it
+lands it subscribes here rather than reaching inside the widgets.
+
+Nothing here is modal, and no page can dead-end: every page has a way back,
+including the completion page, or a child who finishes a mission is stuck
+looking at a picture.
+"""
+
+from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
+                             QStackedWidget, QVBoxLayout, QWidget)
+
+from arm_station.ui.mission_view import MissionView
+from arm_station.ui.pictures import PictureLabel
+
+PAGE_SELECT = 0
+PAGE_BRIEFING = 1
+PAGE_STEP = 2
+PAGE_COMPLETE = 3
+
+PANEL_TITLE = 'MISSION'
+COMPLETE_HEADLINE = 'MISSION ACCOMPLISHED'
+COMPLETE_TITLE = 'WELL DONE'
+
+START_TEXT = 'START MISSION'
+NEXT_TEXT = 'NEXT'
+FINISH_TEXT = 'FINISH'
+BACK_TEXT = 'BACK'
+DONE_TEXT = 'CHOOSE ANOTHER MISSION'
+
+NO_PICTURE_TEXT = ''
+
+
+def step_counter(index: int, total: int) -> str:
+    """`STEP 2 OF 4`, one-based, because nobody counts steps from zero."""
+    return f'STEP {index + 1} OF {total}'
+
+
+class _FlowPage(QWidget):
+    """Picture on top, words under it, buttons along the bottom.
+
+    The same shape for all three flying pages. Sharing it is not only about
+    repetition - it is what makes the pictures the same size from one page to
+    the next, so the panel does not jump as a child steps through a mission.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self.picture = PictureLabel(NO_PICTURE_TEXT)
+
+        self.heading = QLabel()
+        self.heading.setObjectName('missionHeading')
+        self.heading.setAlignment(Qt.AlignCenter)
+
+        self.body = QLabel()
+        self.body.setObjectName('missionBody')
+        self.body.setWordWrap(True)
+        self.body.setAlignment(Qt.AlignCenter)
+
+        self.buttons = QHBoxLayout()
+        self.buttons.setContentsMargins(0, 0, 0, 0)
+        self.buttons.setSpacing(8)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        layout.addWidget(self.picture, 1)
+        layout.addWidget(self.heading)
+        layout.addWidget(self.body)
+        layout.addLayout(self.buttons)
+
+    def add_button(self, text: str, name: str = 'missionButton') -> QPushButton:
+        button = QPushButton(text)
+        button.setObjectName(name)
+        self.buttons.addWidget(button)
+        return button
+
+
+class MissionPanel(QFrame):
+    """The whole MISSION panel: the select list plus the flow through one."""
+
+    mission_started = pyqtSignal(object)
+    step_changed = pyqtSignal(int)
+    mission_completed = pyqtSignal(object)
+
+    def __init__(self, store=None, parent=None):
+        super().__init__(parent)
+        self.setObjectName('panel')
+
+        self._store = store
+        self._mission = None
+        self._step = 0
+
+        self.title_label = QLabel(PANEL_TITLE)
+        self.title_label.setObjectName('panelTitle')
+
+        self.select_view = MissionView(store)
+        self.select_view.mission_chosen.connect(self.start_mission)
+
+        self.briefing_page = _FlowPage()
+        self.briefing_back = self.briefing_page.add_button(BACK_TEXT, 'missionBackButton')
+        self.briefing_back.clicked.connect(self.back_to_select)
+        self.start_button = self.briefing_page.add_button(START_TEXT, 'missionGoButton')
+        self.start_button.clicked.connect(self.next_step)
+
+        self.step_page = _FlowPage()
+        self.step_back = self.step_page.add_button(BACK_TEXT, 'missionBackButton')
+        self.step_back.clicked.connect(self.previous_step)
+        self.next_button = self.step_page.add_button(NEXT_TEXT, 'missionGoButton')
+        self.next_button.clicked.connect(self.next_step)
+
+        self.complete_page = _FlowPage()
+        self.done_button = self.complete_page.add_button(DONE_TEXT, 'missionGoButton')
+        self.done_button.clicked.connect(self.back_to_select)
+
+        self.stack = QStackedWidget()
+        for page in (self.select_view, self.briefing_page,
+                     self.step_page, self.complete_page):
+            self.stack.addWidget(page)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 4, 8, 8)
+        layout.setSpacing(6)
+        layout.addWidget(self.title_label)
+        layout.addWidget(self.stack, 1)
+
+    # --- where we are -----------------------------------------------------
+
+    @property
+    def page(self) -> int:
+        return self.stack.currentIndex()
+
+    @property
+    def mission(self):
+        """The mission being flown, or None on the select page."""
+        return self._mission
+
+    @property
+    def step_index(self) -> int:
+        """Which step is showing. Meaningless unless page is PAGE_STEP."""
+        return self._step
+
+    # --- navigation -------------------------------------------------------
+
+    def start_mission(self, mission) -> None:
+        """Show `mission`'s briefing. The only way in."""
+        self._mission = mission
+        self._step = 0
+        self.title_label.setText(mission.name.upper())
+        self._render_briefing()
+        self.stack.setCurrentIndex(PAGE_BRIEFING)
+        self.mission_started.emit(mission)
+
+    def next_step(self) -> None:
+        """Briefing -> step 1 -> ... -> complete. Safe to call on any page.
+
+        Doing nothing on the select and complete pages matters: this is what
+        `/joy` button 4 will call, and a child leaning on the controller while
+        choosing a mission must not fall into one.
+        """
+        if self._mission is None or self.page in (PAGE_SELECT, PAGE_COMPLETE):
+            return
+        if self.page == PAGE_BRIEFING:
+            self._show_step(0)
+            return
+        if self._step + 1 < len(self._mission.steps):
+            self._show_step(self._step + 1)
+        else:
+            self._complete()
+
+    def previous_step(self) -> None:
+        """Step N -> step N-1, and step 1 -> the briefing."""
+        if self._mission is None or self.page != PAGE_STEP:
+            return
+        if self._step == 0:
+            self.stack.setCurrentIndex(PAGE_BRIEFING)
+        else:
+            self._show_step(self._step - 1)
+
+    def back_to_select(self) -> None:
+        """Leave the mission. Reloads, so an edit made elsewhere shows up."""
+        self._mission = None
+        self._step = 0
+        self.title_label.setText(PANEL_TITLE)
+        self.select_view.reload()
+        self.stack.setCurrentIndex(PAGE_SELECT)
+
+    # --- drawing ----------------------------------------------------------
+
+    def _image_path(self, relative):
+        """Absolute path of one of this mission's pictures, or None.
+
+        None whenever anything is missing rather than raising: a mission that
+        arrived on a USB stick without its pictures still has to be flyable,
+        and PictureLabel already draws nothing gracefully.
+        """
+        if self._store is None or self._mission is None or not relative:
+            return None
+        return self._store.image_file(self._mission, relative)
+
+    def _render_briefing(self) -> None:
+        self.briefing_page.picture.set_path(
+            self._image_path(self._mission.briefing_image))
+        self.briefing_page.heading.setText(self._mission.name)
+        self.briefing_page.body.setText(self._mission.briefing_text)
+
+    def _show_step(self, index: int) -> None:
+        step = self._mission.steps[index]
+        self._step = index
+        self.step_page.picture.set_path(
+            self._image_path(step.images[0] if step.images else None))
+        self.step_page.heading.setText(
+            step_counter(index, len(self._mission.steps)))
+        self.step_page.body.setText(step.text)
+        # The last step says FINISH, so nobody is surprised by the end.
+        last = index + 1 >= len(self._mission.steps)
+        self.next_button.setText(FINISH_TEXT if last else NEXT_TEXT)
+        self.stack.setCurrentIndex(PAGE_STEP)
+        self.step_changed.emit(index)
+
+    def _complete(self) -> None:
+        self.complete_page.picture.set_path(
+            self._image_path(self._mission.complete_image))
+        self.complete_page.heading.setText(COMPLETE_HEADLINE)
+        self.complete_page.body.setText(self._mission.name)
+        self.title_label.setText(COMPLETE_TITLE)
+        self.stack.setCurrentIndex(PAGE_COMPLETE)
+        self.mission_completed.emit(self._mission)
+
+    # --- passthrough ------------------------------------------------------
+
+    def reload(self) -> None:
+        self.select_view.reload()
+
+    def set_store(self, store) -> None:
+        self._store = store
+        self.select_view.set_store(store)

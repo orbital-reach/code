@@ -1,0 +1,69 @@
+"""What the mission list shows, and in what order."""
+
+from arm_station.missions.model import Mission, Step
+from arm_station.missions.search import (SORT_EASIEST, SORT_HARDEST, SORT_NAME,
+                                         SORT_NEWEST, SORTS, matches, select)
+
+
+def mission(mid, name, difficulty=1, visible=True, created='2026-09-01T00:00:00+00:00',
+            briefing='', steps=('Do it.',)):
+    return Mission(id=mid, name=name, difficulty=difficulty, visible=visible,
+                   created=created, briefing_text=briefing,
+                   steps=tuple(Step(text=t) for t in steps))
+
+
+SAT = mission('sat', 'Satellite Panel Pickup', 3, created='2026-09-03T00:00:00+00:00',
+              briefing='Grab the red block.')
+WALL = mission('wall', 'The Invisible Wall', 2, created='2026-09-02T00:00:00+00:00',
+               steps=('Drive forward until the arm stops.',))
+FLIGHT = mission('flight', 'First Flight', 1, created='2026-09-01T00:00:00+00:00')
+SECRET = mission('secret', 'Secret Test', 2, visible=False)
+ALL = [SAT, WALL, FLIGHT, SECRET]
+
+
+def ids(missions):
+    return [m.id for m in missions]
+
+
+def test_the_default_sort_is_by_name():
+    assert SORTS[0] == SORT_NAME
+    assert ids(select(ALL)) == ['flight', 'sat', 'wall']
+
+
+def test_hidden_missions_stay_hidden_unless_asked_for():
+    assert 'secret' not in ids(select(ALL))
+    assert 'secret' in ids(select(ALL, include_hidden=True))
+
+
+def test_easiest_and_hardest_first():
+    assert ids(select(ALL, sort=SORT_EASIEST)) == ['flight', 'wall', 'sat']
+    assert ids(select(ALL, sort=SORT_HARDEST)) == ['sat', 'wall', 'flight']
+
+
+def test_newest_first():
+    assert ids(select(ALL, sort=SORT_NEWEST)) == ['sat', 'wall', 'flight']
+
+
+def test_ties_fall_back_to_name_so_the_list_never_reshuffles():
+    a = mission('a', 'Alpha', 2, created='2026-09-05T00:00:00+00:00')
+    b = mission('b', 'Bravo', 2, created='2026-09-05T00:00:00+00:00')
+    for sort in SORTS:
+        assert ids(select([b, a], sort=sort)) == ['a', 'b'], sort
+
+
+def test_search_is_every_word_any_order_any_case():
+    assert matches(WALL, 'WALL invisible')
+    assert not matches(WALL, 'wall satellite')
+
+
+def test_search_matches_part_of_a_word():
+    assert matches(SAT, 'sat')
+
+
+def test_search_looks_in_the_briefing_and_the_steps():
+    assert matches(SAT, 'red block')
+    assert matches(WALL, 'arm stops')
+
+
+def test_an_empty_search_matches_everything():
+    assert ids(select(ALL, query='   ')) == ids(select(ALL))

@@ -1,0 +1,84 @@
+# Student-facing wording for every code in health/codes.py.
+#
+# This file is the ONLY place kid-readable text lives. Nodes publish a stable
+# code; the GUI looks the words up here. That is what lets a teacher reword a
+# message without touching a node, and it is why no kid-facing string is ever
+# put on the wire. See station-contracts.md section 3.
+#
+# Keys per entry:
+#   title        the line in the MISSION LOG strip. Short, shouted, no jargon.
+#   detail       what the help button shows. Says what to DO, not what broke.
+#   manual_page  the page in the printed mission manual that covers this.
+#
+# manual_page numbers are PROVISIONAL - the printed manual does not exist yet.
+# They are here so the seam is real from the start rather than retrofitted.
+# test_student_logs.py checks these keys exist for every code, so a code can
+# never ship without words behind it.
+
+CONTROLLERS_READY:
+  title: "ALL SYSTEMS GO"
+  detail: >-
+    The robot arm is awake and ready for your commands. Time to fly.
+  manual_page: 1
+
+WAITING_FOR_CONTROLLERS:
+  title: "WAKING UP THE ARM"
+  detail: >-
+    The arm is still starting up. This takes a few seconds. Sit tight and
+    watch for ALL SYSTEMS GO.
+  manual_page: 2
+
+CONTROLLER_NOT_ACTIVE:
+  title: "THE ARM DID NOT WAKE UP"
+  detail: >-
+    Part of the arm did not start properly. Ask a grown-up to restart the
+    station for you.
+  manual_page: 2
+
+ARM_READY:
+  title: "ARM ONLINE"
+  detail: >-
+    The arm is listening and reporting where it is. Everything looks good.
+  manual_page: 1
+
+ARM_NOT_RESPONDING:
+  title: "THE ARM IS NOT RESPONDING"
+  detail: >-
+    The arm has stopped listening to your controls. It is not your fault and
+    nothing is broken. Ask a grown-up to restart the station.
+  manual_page: 3
+
+ARM_FEEDBACK_LOST:
+  title: "LOST TRACK OF THE ARM"
+  detail: >-
+    The station cannot tell where the arm is right now, so it will not move
+    it. Ask a grown-up to check the arm's cable.
+  manual_page: 3
+
+ARM_STOPPED:
+  title: "EMERGENCY STOP IS ON"
+  detail: >-
+    Someone pressed the stop button, so the arm is holding still on purpose.
+    Press the stop button again to let it move.
+  manual_page: 4
+
+ARM_AT_WALL:
+  title: "ARM AT THE INVISIBLE WALL"
+  detail: >-
+    The arm is as far as it is allowed to go that way. An invisible box
+    keeps it from bumping into anything. Steer it back the other way and it
+    will move again.
+  manual_page: 4
+
+CONTROLS_READY:
+  title: "CONTROLS CONNECTED"
+  detail: >-
+    Your joystick and buttons are talking to the arm.
+  manual_page: 1
+
+CONTROLS_DISCONNECTED:
+  title: "CONTROLS UNPLUGGED"
+  detail: >-
+    The station cannot find your controls. Check that the control panel cable
+    is plugged in all the way.
+  manual_page: 5

@@ -11,8 +11,30 @@ import sys
 from PyQt5.QtWidgets import QApplication
 
 from arm_station.config import ARM_VIEW_SIDES, LAYOUTS, load_config
+from arm_station.missions.store import MissionStore, data_root
 from arm_station.ui.shell import ShellController
 from arm_station.ui.theme import load_stylesheet
+
+
+def open_mission_store():
+    """The mission library, or None if this machine cannot give us one.
+
+    Seeding happens here rather than in a widget: it is a once-per-install
+    side effect on disk, and the panel that shows the result should stay
+    something a test can hand a tmp_path to.
+
+    Returning None rather than raising is the same call `config.load_config`
+    makes. A station that refuses to start because its data directory is
+    unwritable is worse than one that starts and says the mission folder
+    could not be opened - the arm still flies, and a grown-up can fix it.
+    """
+    try:
+        store = MissionStore(data_root())
+        store.ensure_seeded()
+        return store
+    except (OSError, ValueError) as error:
+        print(f'station: missions unavailable ({error})', file=sys.stderr)
+        return None
 
 
 def _parse_args(argv):
@@ -40,7 +62,8 @@ def main(argv=None) -> int:
     app.setStyleSheet(load_stylesheet())
 
     shell = ShellController(layout=config['layout'],
-                            arm_view_side=config['arm_view_side'])
+                            arm_view_side=config['arm_view_side'],
+                            mission_store=open_mission_store())
     shell.show_all()
 
     bridge = None
@@ -48,6 +71,7 @@ def main(argv=None) -> int:
         from arm_station.ros.bridge import StationBridge
         bridge = StationBridge()
         bridge.ready_changed.connect(shell.set_ready)
+        bridge.diagnostics_received.connect(shell.apply_findings)
         bridge.start()
 
     try:

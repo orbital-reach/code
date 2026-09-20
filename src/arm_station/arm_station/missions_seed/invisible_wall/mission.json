@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "id": "invisible_wall",
+  "name": "The Invisible Wall",
+  "difficulty": 2,
+  "visible": true,
+  "created": "2026-09-19T00:00:00+00:00",
+  "modified": "2026-09-19T00:00:00+00:00",
+  "briefing": {
+    "image": "images/briefing.png",
+    "text": "The arm lives inside an invisible box that keeps it from bumping into anything. Your job is to find the walls of that box."
+  },
+  "steps": [
+    {
+      "images": [],
+      "text": "Drive FORWARD (W) and keep going until the arm stops by itself. Look at the MISSION LOG: it should say ARM AT THE INVISIBLE WALL."
+    },
+    {
+      "images": [],
+      "text": "Steer BACK (S) a little. The arm moves again and the warning goes away. You found your first wall!"
+    },
+    {
+      "images": [],
+      "text": "Now find the floor. Drive DOWN (E) until the arm stops above the table. That is the bottom of the box."
+    },
+    {
+      "images": [],
+      "text": "Press HOME (H) to bring the arm back to the middle of its box."
+    }
+  ],
+  "complete": {
+    "image": "images/complete.png"
+  }
+}

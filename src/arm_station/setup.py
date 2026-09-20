@@ -1,6 +1,33 @@
+from pathlib import Path
+
 from setuptools import find_packages, setup
 
 package_name = 'arm_station'
+
+HERE = Path(__file__).parent
+
+
+def package_files(*folders):
+    """Every shipped file under `folders`, relative to the package directory.
+
+    Walked rather than spelled out as globs, because a glob only matches the
+    depth it was written for. That exact omission shipped once: package_data
+    named `resources/` but not `missions_seed/`, so an installed station found
+    no seed directory, copied out no missions, and every child got an empty
+    mission list. Tests did not catch it - they run from the source tree,
+    where the seeds are present whether or not the install would have them.
+    `test_packaging.py` now holds this up.
+    """
+    root = HERE / package_name
+    paths = []
+    for folder in folders:
+        paths += [str(path.relative_to(root))
+                  for path in sorted((root / folder).rglob('*'))
+                  if path.is_file()
+                  and '__pycache__' not in path.parts
+                  and not path.name.startswith('.')]
+    return paths
+
 
 setup(
     name=package_name,
@@ -12,7 +39,7 @@ setup(
         ('share/' + package_name, ['package.xml']),
     ],
     package_data={
-        package_name: ['resources/theme/*.qss'],
+        package_name: package_files('resources', 'missions_seed'),
     },
     include_package_data=True,
     install_requires=['setuptools'],
@@ -25,6 +52,7 @@ setup(
     entry_points={
         'console_scripts': [
             'station = arm_station.station_app:main',
+            'station_supervisor = arm_station.health.supervisor:main',
         ],
     },
 )

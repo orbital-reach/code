@@ -20,9 +20,9 @@ from ament_index_python.packages import get_package_share_directory
 from arm_teleop import control_frame as cf
 from arm_teleop.cartesian_teleop import (
     AXIS_HEAD_NOD, AXIS_HEAD_SPIN, AXIS_HEAD_SWING, AXIS_HEAD_TILT,
-    AXIS_HEAD_TURN, AXIS_HEAD_YAW, BODY_SKIN, build_chain, BUTTON_ENCLOSURE,
-    BUTTON_GO_HOME, BUTTON_GRAVITY_LOCK, BUTTON_HEAD_MODE, BUTTON_JOINT_EDIT,
-    BUTTON_JOINT_NEXT, BUTTON_LOCK_DOWN, BUTTON_LOCK_FREE,
+    AXIS_HEAD_TURN, AXIS_HEAD_YAW, AXIS_JOINT_JOG, BODY_SKIN, build_chain,
+    BUTTON_ENCLOSURE, BUTTON_GO_HOME, BUTTON_GRAVITY_LOCK, BUTTON_HEAD_MODE,
+    BUTTON_JOINT_EDIT, BUTTON_JOINT_NEXT, BUTTON_LOCK_DOWN, BUTTON_LOCK_FREE,
     BUTTON_LOCK_HORIZONTAL, CartesianTeleop, JOINT_LIMIT_MARGIN,
     MODE_CARTESIAN, MODE_HEAD, MODE_HOME, MODE_JOINT_EDIT, NUM_AXES,
 )
@@ -31,9 +31,11 @@ import PyKDL as kdl
 import pytest
 import rclpy
 from rclpy.parameter import Parameter
+from rclpy.qos import DurabilityPolicy
 from sensor_msgs.msg import JointState, Joy
 from urdf_parser_py.urdf import URDF
 import xacro
+import yaml
 
 NUM_BUTTONS = 14
 
@@ -813,3 +815,123 @@ def test_a_real_violation_is_reported_with_a_readable_number(arm):
     if not ok:
         number = why.split(' mm')[0].split()[-1]
         assert float(number) > 0.0, f'reported a zero-sized violation: {why!r}'
+
+
+# ---- /arm_teleop/blocked -------------------------------------------------
+
+@pytest.fixture
+def enclosed(urdf):
+    """
+    Stand the arm up inside the SHIPPED enclosure, keeping every blocked publish.
+
+    The `arm` fixture runs on the node's never-binding +/-10 m defaults,
+    which is right for the control law and useless for a wall. These are
+    the bounds robot.launch.xml loads, read from the file rather than
+    copied, so a change to the enclosure cannot leave these tests passing
+    against walls that no longer exist.
+    """
+    share = pathlib.Path(get_package_share_directory('arm_description'))
+    bounds = yaml.safe_load((share / 'config' / 'enclosure.yaml').read_text())[
+        'cartesian_teleop']['ros__parameters']
+    rclpy.init()
+    node = CartesianTeleop(parameter_overrides=[
+        Parameter('robot_description', Parameter.Type.STRING, urdf),
+        *[Parameter(name, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in value])
+          for name, value in bounds.items()],
+    ])
+    live = Arm(node)
+    live.blocked_sent = []
+    node.blocked_pub.publish = lambda msg: live.blocked_sent.append(msg.data)
+    live.feedback(HOME)
+    yield live
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+def test_blocked_is_latched_state_and_starts_false(enclosed):
+    """A station started after the arm must still learn the answer."""
+    node = enclosed.node
+    assert node.blocked is False
+    assert (node.blocked_pub.qos_profile.durability
+            == DurabilityPolicy.TRANSIENT_LOCAL)
+
+
+def test_leaning_into_the_floor_blocks_until_the_arm_backs_off(enclosed):
+    """
+    The case a child actually hits, and the one no rejection ever reports.
+
+    Leaning on a key clamps the target ONTO the wall and IK then solves it
+    cleanly, so the only trace the wall stopped anything is the clamp. Once
+    blocked it stays blocked with the key released - the arm is still
+    sitting where the wall stopped it - and one publish covers the whole
+    lean, not one per tick.
+    """
+    enclosed.run(250, {2: -1.0})
+    assert enclosed.position()[2] == pytest.approx(0.05, abs=1e-3)
+    assert enclosed.blocked_sent == [True]
+
+    enclosed.run(10)
+    assert enclosed.blocked_sent == [True]
+
+    enclosed.run(3, {2: 1.0})
+    assert enclosed.blocked_sent == [True, False]
+
+
+def test_a_link_on_the_body_bound_blocks_even_with_the_tool_clear(enclosed):
+    """
+    The body guard counts, not just the EE box.
+
+    The body box is raised here so a link reaches it with the tool still
+    35 mm above its own floor - the EE clamp cannot be what fired. Every
+    attempt the ladder makes is then refused by the body guard, and that
+    has to read as the wall, not as the arm giving up for its own reasons.
+    """
+    node = enclosed.node
+    node.body_min = np.array([node.body_min[0], node.body_min[1], 0.10])
+    for _ in range(200):
+        enclosed.run(1, {2: -1.0})
+        if node.blocked:
+            break
+    assert enclosed.blocked_sent == [True]
+    assert enclosed.position()[2] > node.ee_min[2] + 0.02
+
+
+def test_running_out_of_reach_is_not_the_wall(enclosed):
+    """
+    The arm's own limits must not be blamed on the enclosure.
+
+    Pushed along +y from HOME the myCobot runs out of arm about 30 mm short
+    of the wall. The ladder slows it to a crawl there, and a child would
+    see it stop, but telling them it hit the invisible wall would be
+    telling them something false.
+    """
+    enclosed.run(330, {1: 1.0})
+    assert enclosed.position()[1] < enclosed.node.ee_max[1] - 0.02
+    assert enclosed.blocked_sent == []
+
+
+def test_switching_the_enclosure_off_clears_blocked(enclosed):
+    """With nothing guarding, nothing can be refusing."""
+    enclosed.run(250, {2: -1.0})
+    assert enclosed.node.blocked
+    enclosed.press(BUTTON_ENCLOSURE)
+    assert enclosed.blocked_sent == [True, False]
+
+
+def test_a_joint_edit_the_guard_refuses_is_blocked_too(enclosed):
+    """
+    JOINT_EDIT jogs joints directly, but the same walls stop it.
+
+    Taken to the floor, backed a few millimetres off, then jogging joint 2
+    swings the wrist back down into it.
+    """
+    enclosed.run(250, {2: -1.0})
+    enclosed.run(3, {2: 1.0})
+    assert enclosed.blocked_sent == [True, False]
+
+    enclosed.press(BUTTON_JOINT_EDIT)
+    enclosed.press(BUTTON_JOINT_NEXT)
+    enclosed.press(BUTTON_JOINT_NEXT)
+    assert enclosed.node.selected == 2
+    enclosed.run(200, {AXIS_JOINT_JOG: 1.0})
+    assert enclosed.blocked_sent == [True, False, True]

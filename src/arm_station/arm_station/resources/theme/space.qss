@@ -67,3 +67,197 @@ QLabel#panelPlaceholder {
     font-size: 14px;
     background-color: transparent;
 }
+
+/* ---- Panel header buttons ---------------------------------------------- */
+
+QPushButton#panelButton, QPushButton#panelHelpButton {
+    background-color: transparent;
+    color: $muted;
+    border: 1px solid $border;
+    border-radius: 4px;
+    min-width: 26px;
+    max-width: 26px;
+    min-height: 22px;
+    max-height: 22px;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+QPushButton#panelButton:hover, QPushButton#panelHelpButton:hover {
+    color: $accent;
+    border-color: $accent_dim;
+    background-color: $panel_light;
+}
+
+/* ---- Mission log ------------------------------------------------------- */
+
+/* Colour is driven by a "level" property set in ui/log_strip.py, not by the
+   widget picking a colour. A level with no rule here simply reads as $text,
+   which is a dull line rather than a crash. */
+
+QLabel#logMessage {
+    font-size: 17px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    background-color: transparent;
+    padding: 2px 0;
+}
+
+QLabel#logMessage[level="OK"]    { color: $ok; }
+QLabel#logMessage[level="WARN"]  { color: $warn; }
+QLabel#logMessage[level="ERROR"] { color: $danger; }
+QLabel#logMessage[level="STALE"] { color: $muted; }
+
+QLabel#logHelp {
+    color: $text;
+    font-size: 14px;
+    background-color: $panel_light;
+    border-left: 3px solid $accent_dim;
+    border-radius: 3px;
+    padding: 6px 8px;
+}
+
+QListWidget#logHistory {
+    background-color: $bg_deep;
+    color: $muted;
+    border: 1px solid $border;
+    border-radius: 4px;
+    font-size: 13px;
+}
+
+QListWidget#logHistory::item {
+    padding: 3px 6px;
+    border-bottom: 1px solid $panel;
+}
+
+/* --- MISSION panel (P2) ------------------------------------------------ */
+
+QLineEdit#missionSearch {
+    background-color: $bg_deep;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 4px;
+    padding: 5px 8px;
+    font-size: 14px;
+}
+
+QLineEdit#missionSearch:focus {
+    border: 1px solid $accent;
+}
+
+QComboBox#missionSort {
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 4px;
+    padding: 5px 8px;
+    font-size: 13px;
+}
+
+QComboBox#missionSort QAbstractItemView {
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $border;
+    selection-background-color: $accent_dim;
+}
+
+QCheckBox#missionHidden {
+    color: $muted;
+    font-size: 13px;
+    spacing: 5px;
+}
+
+/* Qt draws no indicator of its own once a QCheckBox is styled, and an
+   unstyled one is dark-on-dark here anyway. A teacher has to be able to see
+   whether hidden missions are showing, so the box is drawn explicitly. */
+QCheckBox#missionHidden::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid $border;
+    border-radius: 3px;
+    background-color: $bg_deep;
+}
+
+QCheckBox#missionHidden::indicator:checked {
+    border: 1px solid $accent;
+    background-color: $accent;
+}
+
+QCheckBox#missionHidden::indicator:hover {
+    border: 1px solid $accent;
+}
+
+QListWidget#missionList {
+    background-color: $bg_deep;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 4px;
+    /* Big rows: these are picked by seven-year-olds, sometimes on a touch
+       screen, so a row is a comfortable target rather than a dense list. */
+    font-size: 16px;
+}
+
+QListWidget#missionList::item {
+    padding: 10px 8px;
+    border-bottom: 1px solid $panel;
+}
+
+QListWidget#missionList::item:selected {
+    background-color: $accent_dim;
+    color: $text;
+}
+
+QLabel#missionStatus {
+    color: $muted;
+    font-size: 13px;
+    padding: 4px 0;
+}
+
+/* --- MISSION flow pages (P2) ------------------------------------------- */
+
+QLabel#missionHeading {
+    color: $accent;
+    font-size: 18px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    padding: 2px 0;
+}
+
+QLabel#missionBody {
+    color: $text;
+    /* Larger than anything else in the station: this is the text a child
+       actually has to read to know what to do. */
+    font-size: 17px;
+    padding: 2px 6px;
+}
+
+QPushButton#missionGoButton, QPushButton#missionBackButton {
+    font-size: 15px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    border-radius: 5px;
+    padding: 10px 18px;
+}
+
+QPushButton#missionGoButton {
+    background-color: $accent_dim;
+    color: $text;
+    border: 1px solid $accent;
+}
+
+QPushButton#missionGoButton:hover  { background-color: $accent; color: $bg_deep; }
+QPushButton#missionGoButton:pressed { background-color: $accent_dim; }
+
+QPushButton#missionBackButton {
+    background-color: $panel_light;
+    color: $muted;
+    border: 1px solid $border;
+}
+
+QPushButton#missionBackButton:hover { color: $text; border: 1px solid $accent_dim; }
+
+QLabel#missionPicture {
+    background-color: $bg_deep;
+    border: 1px solid $border;
+    border-radius: 4px;
+}

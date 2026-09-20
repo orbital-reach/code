@@ -16,6 +16,33 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool
 
+from arm_station.health import codes
+from arm_station.health.assessment import Finding
+
+DIAGNOSTIC_LEVELS = {0: codes.OK, 1: codes.WARN, 2: codes.ERROR, 3: codes.STALE}
+
+
+def _level_name(raw) -> str:
+    """DiagnosticStatus.level is a byte, which rclpy hands over as bytes."""
+    if isinstance(raw, (bytes, bytearray)):
+        raw = raw[0] if raw else 0
+    return DIAGNOSTIC_LEVELS.get(int(raw), codes.STALE)
+
+
+def findings_from_diagnostics(msg) -> list:
+    """Translate at the boundary, so nothing in ui/ imports a message type.
+
+    The same reason rclpy stops here: the widgets are easier to test, and
+    easier to reason about, when the only thing crossing this line is a plain
+    frozen dataclass.
+    """
+    return [Finding(subsystem=status.name,
+                    level=_level_name(status.level),
+                    code=status.message,
+                    values={kv.key: kv.value for kv in status.values})
+            for status in msg.status]
+
+
 LATCHED = QoSProfile(
     depth=1,
     durability=DurabilityPolicy.TRANSIENT_LOCAL,
@@ -61,7 +88,7 @@ class StationBridge(QObject):
         self.ready_changed.emit(bool(msg.data))
 
     def _on_diagnostics(self, msg) -> None:
-        self.diagnostics_received.emit(msg)
+        self.diagnostics_received.emit(findings_from_diagnostics(msg))
 
     def stop(self) -> None:
         if self._executor is not None:

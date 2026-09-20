@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "id": "first_flight",
+  "name": "First Flight",
+  "difficulty": 1,
+  "visible": true,
+  "created": "2026-09-19T00:00:00+00:00",
+  "modified": "2026-09-19T00:00:00+00:00",
+  "briefing": {
+    "image": "images/briefing.png",
+    "text": "Welcome, pilot! Before any real mission you need to learn how the arm flies. You will move it forward, side to side and up and down, then bring it safely home."
+  },
+  "steps": [
+    {
+      "images": [
+        "images/steps/forward.png"
+      ],
+      "text": "Push FORWARD (keyboard: W) and watch the arm reach away from you. Pull BACK (S) to bring it closer."
+    },
+    {
+      "images": [
+        "images/steps/left_right.png"
+      ],
+      "text": "Now steer LEFT (A) and RIGHT (D). The arm swings across its space."
+    },
+    {
+      "images": [
+        "images/steps/up_down.png"
+      ],
+      "text": "Lift the arm UP (Q), then bring it DOWN (E). Go slowly near the floor."
+    },
+    {
+      "images": [
+        "images/steps/home.png"
+      ],
+      "text": "Press HOME (H). The arm finds its own way back to where it started."
+    }
+  ],
+  "complete": {
+    "image": "images/complete.png"
+  }
+}

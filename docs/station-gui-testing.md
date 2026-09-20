@@ -1,0 +1,232 @@
+# Verifying the station GUI on the Pi
+
+> STATUS: EMPIRICAL — everything below was measured on this Raspberry Pi 4B on
+> 2026-09-19, in the sessions that built `health/`, the log strip and
+> `/arm_teleop/blocked`. Contrast with `station-roadmap.md`,
+> `station-contracts.md` and `station-decisions.md`, which are FORWARD-LOOKING
+> INTENT.
+
+**Read this before trying to look at the GUI.** The station now runs on the Pi
+(D-011), and the Pi is normally driven over SSH with no display in the shell.
+Every earlier doc assumed WSLg. This one records what actually works here.
+
+## The short version
+
+| | |
+|---|---|
+| Does the shell have a display? | **No.** `DISPLAY` is empty, `XDG_SESSION_TYPE=tty` |
+| Is there a desktop running? | **Yes** — a full GNOME **Wayland** session on seat0 |
+| X11 from an SSH shell | **Broken.** `DISPLAY=:0` hangs until killed; `DISPLAY=:1` dumps core |
+| Wayland from an SSH shell | **Works, but only with a monitor plugged in** — see §2 |
+| Screenshotting your own widgets | `QWidget.grab()`, works offscreen *and* on Wayland |
+| Full-screen capture | Needs `gnome-screenshot` (**not installed**; `sudo` needs a password here) |
+
+## 1. Default: render offscreen and look at the PNG
+
+This needs no display at all and is how nearly everything should be checked.
+`grab()` rasterizes the real widget through the real stylesheet.
+
+```python
+import os
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+from PyQt5.QtWidgets import QApplication
+from arm_station.ui.shell import ShellController
+from arm_station.ui.theme import load_stylesheet
+
+app = QApplication([]); app.setStyleSheet(load_stylesheet())
+shell = ShellController(layout='two_window'); shell.set_ready(True); shell.show_all()
+app.processEvents()
+shell.windows[1].grab().save('/tmp/ops.png')
+```
+
+`This plugin does not support propagateSizeHints()` on stderr is normal under
+the offscreen platform. It is noise, not a failure.
+
+## 2. Putting a real window on the Pi's screen
+
+The operator has a monitor on the Pi. From an SSH shell, these three variables
+reach it — no VS Code on the Pi, no X forwarding, no VNC:
+
+```bash
+export XDG_RUNTIME_DIR=/run/user/1000
+export WAYLAND_DISPLAY=wayland-0
+export QT_QPA_PLATFORM=wayland
+ros2 run arm_station station --no-ros
+```
+
+Verified: the two station windows appeared on the physical screen and the
+operator confirmed them. `grab()` still works in this mode, so you can show
+something *and* capture it in one run.
+
+**This needs a monitor physically attached, and silently does not when there
+is none** (measured 2026-09-20, with the Pi's peripherals unplugged). GNOME
+keeps running headless and `/run/user/1000/wayland-0` still exists, so every
+check short of looking at the screen passes. Qt connects, then says:
+
+```
+qt.qpa.wayland: Creating a fake screen in order for Qt not to crash
+```
+
+That one line is the whole warning. The app then runs normally against a
+**0x0** screen and paints nowhere. Confirm the output rather than trusting the
+socket:
+
+```bash
+cat /sys/class/drm/card*-HDMI-A-*/status      # 'connected' or 'disconnected'
+```
+
+With no monitor, §1 is the only option — and it loses nothing, because
+`grab()` rasterizes the real widget through the real stylesheet either way.
+
+**Do not install VS Code on the Pi to "see better".** An agent session already
+executes on the Pi; the editor is irrelevant to what it can reach, and a local
+IDE would cost memory the Pi does not have spare (see §5).
+
+## 3. End-to-end against the real stack
+
+**Four layers, and the splash stays up until all four are running.** The chain
+is `controller_manager` -> `station_supervisor` -> `/station/ready` -> the GUI.
+Starting only `station` gives you the last link with nothing feeding it, which
+looks exactly like a hang. Bring them up in this order — verified end to end on
+this Pi 2026-09-20, with the GUI on a real monitor:
+
+```bash
+source /opt/ros/jazzy/setup.bash && source install/setup.bash
+
+# 1. the control stack (mock hardware)
+scripts/run_robot.sh rviz:=false keyboard:=false     # rviz off: see D-012
+
+# 2. readiness, judged from controller state
+ros2 run arm_station station_supervisor &
+
+# 3. a /joy heartbeat, or the strip reads CONTROLS UNPLUGGED forever
+ros2 topic pub -r 20 /joy sensor_msgs/msg/Joy \
+  "{axes: [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0], \
+    buttons: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}" \
+  --qos-reliability best_effort &
+
+# 4. the GUI itself (drop the three exports to run it offscreen instead)
+export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 \
+       QT_QPA_PLATFORM=wayland
+ros2 run arm_station station
+```
+
+That produced `CONTROLLERS_READY` / `ARM_READY` / `CONTROLS_READY`, all OK, and
+a strip reading **ALL SYSTEMS GO**. Confirm the GUI really connected rather
+than guessing from the screen:
+
+```bash
+ros2 topic info /station/ready --verbose | grep -E "Publisher|Subscription"
+#   Publisher count: 1      the supervisor
+#   Subscription count: 1   the GUI. Zero here means it never matched.
+```
+
+**Tearing it down takes more than `kill_sim.sh`.** Neither the supervisor nor
+the GUI is in `SIM_ALL_PY`, so both survive it:
+
+```bash
+scripts/kill_sim.sh
+pkill -f "station_""supervisor"; pkill -f "topic pub -r 20 /joy"
+P="arm_""station"; pkill -f "lib/$P/station"
+```
+
+**Background jobs started from a tool call can die with their shell.** A
+`nohup ... &` readiness publisher was gone by the next command here, which
+looked like the GUI ignoring the topic. `setsid nohup ... < /dev/null &`
+survives; check with `pgrep` before concluding anything about the subscriber.
+
+`keyboard:=false` means nothing publishes `/joy` unless step 3 does, so without
+it the strip correctly reads **CONTROLS UNPLUGGED**. That is not a bug in what
+you are testing.
+
+Reading a latched topic from the command line needs the matching QoS or you
+will see nothing and conclude the publisher is broken:
+
+```bash
+ros2 topic echo --once --qos-durability transient_local \
+                --qos-reliability reliable /station/ready
+```
+
+## 4. Traps that have already cost time here
+
+**`station` on its own sits on the splash forever.** It is not hung. The
+readiness chain is `controller_manager` -> `station_supervisor` ->
+`/station/ready` -> the GUI, and running only `station` is the last link with
+nothing feeding it. `--no-ros` does the same thing for the same reason. To
+look at the interface without the stack, publish readiness by hand from a
+second shell:
+
+```bash
+ros2 topic pub /station/ready std_msgs/msg/Bool "{data: true}" \
+    --qos-durability transient_local --qos-reliability reliable
+```
+
+**Those QoS flags are load-bearing**, not tidiness. `bridge.py` subscribes
+transient-local/reliable, so a default-QoS publisher never connects and the
+splash stays up exactly as if nothing had been sent. Verified 2026-09-20 by
+driving `StationBridge` itself: `ready_changed` fired and `showing_splash`
+went false. Note the publisher must stay alive - `-1`/`--once` races
+discovery, and a subscriber that starts later needs a live transient-local
+publisher to get the latched value.
+
+
+**`pkill -f <pattern>` kills the shell running it.** An agent's tool wrapper
+puts the whole command — including heredoc bodies — in its own command line,
+so `pkill -f cartesian_teleop` matches *itself* and the session dies with exit
+144. Even `[c]artesian_teleop` does not help if the plain word appears anywhere
+else in the command. Split the literal:
+
+```bash
+P="carte""sian_teleop"; pkill -f "$P"
+```
+
+**`isVisible()` does not mean "switched on".** It is false whenever *any*
+ancestor is unshown, so it is false for every widget built before its window is
+shown. Using it as state made the log strip quietly stop refreshing its help
+text. Use `isHidden()` for "did someone open this"; keep `isVisible()` for "is
+this really on screen", and then show the widget first.
+
+**A dead service leaves its future pending forever.** rclpy never resolves and
+never raises on a request whose server died. Code that returns early while a
+call is in flight will believe its last good answer for the rest of the
+session — this made the supervisor report `CONTROLLERS_READY` over a stack that
+was gone. Always time out an in-flight call. See
+`test_supervisor.py::test_an_unanswered_call_stops_being_believed`.
+
+**`ros2 topic echo --field status` printed nothing** for a `DiagnosticArray`
+while a plain `echo` worked fine. Suspect the command before the node.
+
+**`kill $!` after `ros2 run ... &` leaves the node running.** `$!` is the `ros2`
+CLI wrapper, not the node. The node is its child, and when the wrapper dies it
+is re-parented to init and carries on. Measured 2026-09-19: `station_supervisor`
+survived its wrapper's kill with PPID 1. `scripts/kill_sim.sh` does not reap it
+either, because it is not in `SIM_ALL_PY`. Find it by its own PID, splitting
+the literal for the reason above: `pgrep -f "station_""supervisor"`.
+
+**`ros2 topic echo --once` can take longer than 5 s just to start.** With the
+stack coming up (load average near 4), a `timeout 5` echo of `/station/ready`
+came back empty four times running while the supervisor's own log already said
+`Stack READY`. An empty echo under load says nothing about the publisher. Give
+it 15 s, or poll the node's log.
+
+**Keep `/joy` flowing in any scripted demo of an `arm` warning.** With
+`keyboard:=false` and nothing publishing, the input subsystem is `STALE`, which
+outranks `WARN` in `LogModel.worst()`. The collapsed strip then reads CONTROLS
+UNPLUGGED however hard the arm is leaning on a wall. Publish zeros between
+pushes, as `keyboard_teleop` does.
+
+## 5. What the Pi actually has
+
+```
+Raspberry Pi 4 Model B Rev 1.5, 4 cores, 3.7 GiB RAM
+GNOME idle:  ~2.5 GiB used, ~1.2 GiB available before anything else starts
+```
+
+That idle cost is a large part of why `rviz2` struggles here, and it bears on
+D-011's open question about the Pi 4 carrying GUI + RViz + control stack
+together. **Do not judge the Pi 4's ceiling from what it does under full
+GNOME** — a lighter session would likely free a gigabyte. Nothing has measured
+that yet, which is why it is a note here and not a decision.
+
+`python3-pyqt5` is installed. `python-xlib` is **not** — D-004's rviz
+window-finding step would need it.

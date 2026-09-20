@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "id": "satellite_panel",
+  "name": "Satellite Panel Pickup",
+  "difficulty": 3,
+  "visible": true,
+  "created": "2026-09-19T00:00:00+00:00",
+  "modified": "2026-09-19T00:00:00+00:00",
+  "briefing": {
+    "image": "images/briefing.png",
+    "text": "A spare panel for the satellite is floating in the workshop: the RED block. Grab it with the gripper and carry it over to the BLUE cylinder, where the engineers are waiting."
+  },
+  "steps": [
+    {
+      "images": [],
+      "text": "Open the gripper (keyboard: R). Hold the key until the fingers are wide apart."
+    },
+    {
+      "images": [],
+      "text": "Fly the arm until the gripper is right above the red block."
+    },
+    {
+      "images": [],
+      "text": "Lower the arm (E) slowly until the red block is between the fingers."
+    },
+    {
+      "images": [],
+      "text": "Close the gripper (V) to grab the block, then lift it UP (Q)."
+    },
+    {
+      "images": [
+        "images/steps/carry.png"
+      ],
+      "text": "Carry the block over to the blue cylinder and lower it next to it."
+    },
+    {
+      "images": [],
+      "text": "Open the gripper (R) to let go. Then press HOME (H)."
+    }
+  ],
+  "complete": {
+    "image": "images/complete.png"
+  }
+}

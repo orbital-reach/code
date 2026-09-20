@@ -8,6 +8,9 @@ what lets the same widgets serve both the two-monitor and one-monitor layouts.
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QFrame, QLabel, QSplitter, QVBoxLayout, QWidget
 
+from arm_station.ui.log_strip import LogStrip
+from arm_station.ui.mission_panel import MissionPanel
+
 
 def placeholder_panel(title: str, note: str) -> QFrame:
     frame = QFrame()
@@ -46,15 +49,19 @@ class CamerasView(QWidget):
 
 class OpsView(QWidget):
 
-    def __init__(self, arm_view_side='left', parent=None):
+    def __init__(self, arm_view_side='left', mission_store=None, parent=None):
         super().__init__(parent)
         self.setObjectName('opsView')
         self.arm_view_side = arm_view_side
 
-        self.arm_panel = placeholder_panel('ARM VIEW', 'Embedded RViz arrives in P1.')
-        self.mission_panel = placeholder_panel('MISSION', 'Mission interface arrives in P2.')
-        self.log_panel = placeholder_panel('MISSION LOG', 'Student logs arrive in P1.')
-        self.log_panel.setMaximumHeight(140)
+        # Stays a placeholder until D-012 is revisited: the RViz embed was
+        # pulled out of P1 because the Pi's Wayland session cannot reparent it.
+        self.arm_panel = placeholder_panel('ARM VIEW', 'Arm view is parked - see D-012.')
+        # P2. Takes the store rather than opening one itself, so a test can
+        # hand it a tmp_path and station_app can decide what happens when the
+        # real data directory is unusable.
+        self.mission_panel = MissionPanel(mission_store)
+        self.log_panel = LogStrip()
 
         self.split = QSplitter(Qt.Horizontal)
         if arm_view_side == 'left':
@@ -70,3 +77,6 @@ class OpsView(QWidget):
         layout.setSpacing(10)
         layout.addWidget(self.split, 1)
         layout.addWidget(self.log_panel)
+
+    def apply_findings(self, findings) -> None:
+        self.log_panel.apply_findings(findings)

@@ -1,0 +1,151 @@
+"""What the observations mean. No ROS, no Qt, no clock, no I/O.
+
+Everything that decides a level or a code lives here, as one pure function over
+a frozen snapshot. supervisor.py does nothing but gather that snapshot and
+publish the result. The split exists so every rule below is testable without
+spinning a node, which is the only way this stays honest on a headless Pi.
+
+The deliberate asymmetry worth knowing: **readiness follows the controllers and
+nothing else.** A quiet joystick or a pressed stop button is reported in the
+log strip, but it must never pull the splash back over a child's mission. See
+`is_ready`.
+"""
+
+from dataclasses import dataclass, field
+
+from arm_station.health import codes
+
+# joint_state_broadcaster and arm_trajectory_controller are in every bringup
+# path. gripper_controller is NOT required: it is spawned only when a gripper
+# is fitted (end_effector != none), so requiring it would leave a gripperless
+# arm permanently on the splash. ros2_controllers.yaml says as much.
+DEFAULT_REQUIRED_CONTROLLERS = ('joint_state_broadcaster', 'arm_trajectory_controller')
+
+# /joint_states runs at 100 Hz on the mock stack, /joy at 20 Hz from
+# keyboard_teleop (which publishes every tick whether or not a key is down, so
+# silence really does mean the publisher is gone). Both thresholds are many
+# periods wide so ordinary jitter never trips them.
+JOINT_STATES_TIMEOUT_S = 1.0
+JOY_TIMEOUT_S = 2.0
+
+
+@dataclass(frozen=True)
+class Observation:
+    """One snapshot of the world. `None` means "not known yet", not "zero"."""
+
+    controller_states: dict | None = None
+    """name -> state string from list_controllers; None if unreachable."""
+
+    joint_states_age_s: float | None = None
+    joy_age_s: float | None = None
+    """Seconds since the last message; None if one has never arrived."""
+
+    teleop_publishers: int = 0
+    """Publishers on /arm_teleop/mode. cartesian_teleop latches it, so this
+    drops to zero when that node dies - a graph fact, not a process check."""
+
+    halted: bool = False
+
+    blocked: bool = False
+    """Latched /arm_teleop/blocked: the enclosure refused the last move
+    asked for. It stays true after the key is let go, until a move gets
+    through - cartesian_teleop's _set_blocked says exactly what counts."""
+
+    required_controllers: tuple = DEFAULT_REQUIRED_CONTROLLERS
+    joint_states_timeout_s: float = JOINT_STATES_TIMEOUT_S
+    joy_timeout_s: float = JOY_TIMEOUT_S
+
+
+@dataclass(frozen=True)
+class Finding:
+    subsystem: str
+    level: str
+    code: str
+    values: dict = field(default_factory=dict)
+
+
+def _assess_controllers(obs: Observation) -> Finding:
+    if obs.controller_states is None:
+        return Finding(codes.SUBSYSTEM_CONTROLLERS, codes.WARN,
+                       codes.WAITING_FOR_CONTROLLERS,
+                       {'controller_manager': 'unreachable'})
+
+    missing = [name for name in obs.required_controllers
+               if obs.controller_states.get(name) != 'active']
+    if not missing:
+        return Finding(codes.SUBSYSTEM_CONTROLLERS, codes.OK,
+                       codes.CONTROLLERS_READY,
+                       {'active': ','.join(obs.required_controllers)})
+
+    # Not yet loaded is startup; loaded but not active is a real failure. The
+    # spawners take seconds, and calling that an error would paint every boot
+    # red for the first few seconds.
+    unloaded = [name for name in missing if name not in obs.controller_states]
+    if len(unloaded) == len(missing):
+        return Finding(codes.SUBSYSTEM_CONTROLLERS, codes.WARN,
+                       codes.WAITING_FOR_CONTROLLERS,
+                       {'waiting_for': ','.join(unloaded)})
+
+    inactive = {name: obs.controller_states.get(name, 'unloaded') for name in missing}
+    return Finding(codes.SUBSYSTEM_CONTROLLERS, codes.ERROR,
+                   codes.CONTROLLER_NOT_ACTIVE,
+                   {'controller_state': ','.join(f'{k}={v}' for k, v in inactive.items())})
+
+
+def _assess_arm(obs: Observation) -> Finding:
+    # Ordered by what a child can act on. A dead teleop node outranks a stale
+    # halt latch, because with the node gone the stop button cannot clear it.
+    if obs.teleop_publishers == 0:
+        return Finding(codes.SUBSYSTEM_ARM, codes.ERROR, codes.ARM_NOT_RESPONDING,
+                       {'teleop_publishers': '0'})
+
+    if obs.joint_states_age_s is None:
+        return Finding(codes.SUBSYSTEM_ARM, codes.STALE, codes.ARM_FEEDBACK_LOST,
+                       {'age_s': 'never'})
+    if obs.joint_states_age_s > obs.joint_states_timeout_s:
+        return Finding(codes.SUBSYSTEM_ARM, codes.ERROR, codes.ARM_FEEDBACK_LOST,
+                       {'age_s': f'{obs.joint_states_age_s:.2f}'})
+
+    if obs.halted:
+        return Finding(codes.SUBSYSTEM_ARM, codes.WARN, codes.ARM_STOPPED, {})
+
+    # Below halt: nothing moves while halted, so a wall latched before the
+    # halt is old news, and "press stop again" is what the child needs first.
+    # WARN rather than OK so it surfaces as the strip's one collapsed line -
+    # the guard is working, but the child pushing into it needs to know why
+    # the arm stopped.
+    if obs.blocked:
+        return Finding(codes.SUBSYSTEM_ARM, codes.WARN, codes.ARM_AT_WALL, {})
+
+    return Finding(codes.SUBSYSTEM_ARM, codes.OK, codes.ARM_READY,
+                   {'age_s': f'{obs.joint_states_age_s:.2f}'})
+
+
+def _assess_input(obs: Observation) -> Finding:
+    if obs.joy_age_s is None:
+        return Finding(codes.SUBSYSTEM_INPUT, codes.STALE,
+                       codes.CONTROLS_DISCONNECTED, {'age_s': 'never'})
+    if obs.joy_age_s > obs.joy_timeout_s:
+        return Finding(codes.SUBSYSTEM_INPUT, codes.WARN,
+                       codes.CONTROLS_DISCONNECTED,
+                       {'age_s': f'{obs.joy_age_s:.2f}'})
+    return Finding(codes.SUBSYSTEM_INPUT, codes.OK, codes.CONTROLS_READY,
+                   {'age_s': f'{obs.joy_age_s:.2f}'})
+
+
+def assess(obs: Observation) -> list[Finding]:
+    """One finding per subsystem, always, in a stable order."""
+    return [_assess_controllers(obs), _assess_arm(obs), _assess_input(obs)]
+
+
+def is_ready(findings) -> bool:
+    """Readiness is the controllers subsystem being OK - nothing else.
+
+    Widening this is a mistake that looks like a fix. If the arm subsystem
+    counted, a child who triggered the stop button would watch the whole
+    interface vanish behind the splash; if input counted, so would unplugging
+    a joystick. Those belong in the log strip. The splash means "the stack
+    is not up yet", and only the controllers can answer that.
+    """
+    return any(f.subsystem == codes.SUBSYSTEM_CONTROLLERS and f.level == codes.OK
+               for f in findings)

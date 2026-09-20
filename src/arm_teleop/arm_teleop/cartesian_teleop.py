@@ -220,6 +220,15 @@ BODY_TOLERANCE = 1e-6
 # again, so the total excursion stays bounded by the skin plus one tick.
 BODY_SKIN = 1e-3
 
+# m - how far the EE box clamp has to move a candidate target before that
+# counts as the enclosure refusing the move, for /arm_teleop/blocked. Not
+# zero, because a HEAD-mode step is rotated through the control frame and can
+# pick up a floating-point-sized component into a wall (~1e-16 m) while
+# sliding along it. Far below anything an operator can command: the smallest
+# step the ladder ever tries is linear_scale * dt / 128, about 16 um at the
+# default 0.10 m/s.
+CLAMP_TOLERANCE = 1e-9
+
 # m - how far the arc between two sampled poses of a swept joint may bulge
 # past the samples. LinkHull checks joints that hang OFF the chain (the
 # gripper's jaws) at several angles across their range, and a corner travels
@@ -1213,6 +1222,11 @@ class CartesianTeleop(Node):
         # Whether the enclosure is enforced at all. See _set_enclosure.
         self.enclosure_on = bool(
             self.get_parameter('enforce_enclosure').value)
+        # Whether the enclosure refused the last move that was asked for,
+        # and whether it touched the attempt being tried right now. See
+        # _set_blocked for exactly what counts.
+        self.blocked = False
+        self.guard_fired = False
 
         self.mode = MODE_CARTESIAN
         # Which of the two DRIVING modes to come back to. JOINT_EDIT and HOME
@@ -1275,6 +1289,12 @@ class CartesianTeleop(Node):
         # step the first time either of them missed a best-effort press.
         self.halted_pub = self.create_publisher(
             Bool, '/arm_teleop/halted', latched)
+        # Whether the enclosure guard refused the last move. Latched state
+        # for the operator station, whose log strip is the only place a
+        # child can learn the arm stopped at an invisible wall rather than
+        # broke. The guard's reasons otherwise go only to this node's log.
+        self.blocked_pub = self.create_publisher(
+            Bool, '/arm_teleop/blocked', latched)
         self.tf_broadcaster = TransformBroadcaster(self)
 
         self.dt = 1.0 / TICK_RATE_HZ
@@ -1300,6 +1320,7 @@ class CartesianTeleop(Node):
                 'reached by a button, not places to start')
         self.enclosure_pub.publish(Bool(data=self.enclosure_on))
         self.halted_pub.publish(Bool(data=self.halted))
+        self.blocked_pub.publish(Bool(data=self.blocked))
         self.mode = self.base_mode = wanted
         if self.mode == MODE_HEAD:
             self.get_logger().info(
@@ -1534,11 +1555,40 @@ class CartesianTeleop(Node):
                 'again. It may already be outside it, in which case every '
                 'move that does not make things worse is still allowed.')
         else:
+            # Nothing is guarding any more, so nothing can be refusing.
+            self._set_blocked(False)
             self.get_logger().warn(
                 'enclosure OFF - nothing is stopping the arm leaving the '
                 'workspace box or putting a link in the floor. In the sim '
                 'the walls are still solid and will shove it. Press b again '
                 'to put the guard back.')
+
+    def _set_blocked(self, blocked):
+        """
+        Record whether the enclosure refused the move just asked for.
+
+        Called on ticks that COMMANDED something and never on idle ones:
+        letting go of the key leaves the arm where the wall stopped it, so
+        the answer stays true until a move gets through or the enclosure is
+        switched off. A move the arm refuses
+        for a reason of its own - a joint stop, running out of reach - sets
+        it false, because the wall is not what stopped it.
+
+        "Refused" includes a move the EE box clamp cut short. That is the
+        common case: leaning on a key toward a wall puts the target ON the
+        wall and IK then succeeds at it, so no rejection ever happens. A
+        larger step the body guard turned away is NOT a refusal if a
+        smaller one got through - that is the arm slowing into the wall,
+        and it is still moving.
+
+        Published only on change. It is latched state, and at the tick
+        rate a republish every tick would just be noise to filter.
+        """
+        blocked = bool(blocked)
+        if blocked == self.blocked:
+            return
+        self.blocked = blocked
+        self.blocked_pub.publish(Bool(data=blocked))
 
     def _set_heading_lock(self, lock):
         """
@@ -1887,10 +1937,12 @@ class CartesianTeleop(Node):
             # the direction asked for. Not an error - just nothing to send.
             # A goal that cannot move is finished, not pending.
             self.jog_goal.clear()
+            self._set_blocked(False)
             return
 
         ok, why = self._body_ok(q_new, self.q_cmd,
                                 enforce=self.enforce_body_in_joint_edit)
+        self._set_blocked(not ok)
         if not ok:
             if self.jog_goal:
                 # Drop the drag rather than keep pressing it. A goal the
@@ -1940,8 +1992,10 @@ class CartesianTeleop(Node):
             self.get_logger().warn(
                 f'HOME stopped: {why}. Jog clear by hand, then press h '
                 'again.')
+            self._set_blocked(True)
             self._set_mode(self.base_mode)
             return
+        self._set_blocked(False)
         self._accept(q_new)
 
     def _advance_home_plan(self):
@@ -1992,6 +2046,9 @@ class CartesianTeleop(Node):
                 'HOME found no way back from here that stays inside the '
                 'enclosure. Jog clear by hand (TAB for joint edit), then '
                 'press h again.')
+            # Always the enclosure's doing: with the body guard off the
+            # predicate accepts everything and the straight line is taken.
+            self._set_blocked(True)
             self._set_mode(self.base_mode)
             return False
         self.home_path = [list(p) for p in path]
@@ -2021,6 +2078,9 @@ class CartesianTeleop(Node):
 
         This replaced a guard on the EE point alone, which let link3/4/5
         into the floor with the EE comfortably inside its own box.
+
+        A refusal also sets guard_fired, which the IK ladder reads to tell
+        a wall from every other reason a solve fails. See _set_blocked.
         """
         if not enforce or not self.enclosure_on:
             return True, None
@@ -2029,6 +2089,7 @@ class CartesianTeleop(Node):
             return True, None
         if over <= self._body_violation(q_ref)[0] + BODY_TOLERANCE:
             return True, None
+        self.guard_fired = True
         verb = 'into' if axis == 2 and side < 0 else 'through'
         # Two decimals, not zero. "would go 0 mm through the +y wall" was
         # the literal message an operator got while the keys did nothing,
@@ -2087,10 +2148,17 @@ class CartesianTeleop(Node):
         """
         seed = self._ik_seed()
         blocked = 'no reachable step in the commanded direction'
+        # Whether the enclosure clamped or refused ANY attempt. Only read if
+        # every attempt fails; an attempt that succeeds answers for itself.
+        walled = False
         for rung, solver in enumerate(self.ik_solvers):
             for attempt in range(BISECT_ATTEMPTS):
+                # Raised by the EE clamp inside make_candidate, or by the
+                # body guard inside _solve, for this attempt alone.
+                self.guard_fired = False
                 cand = make_candidate(0.5 ** attempt)
                 q_new, why = self._solve(cand, seed, solver, self.q_cmd)
+                walled = walled or self.guard_fired
                 if q_new is None:
                     blocked = why
                     continue
@@ -2106,6 +2174,9 @@ class CartesianTeleop(Node):
                     # Measured over a 3 s roll: 0.0002 mm of EE translation.
                     self.target = cand
                     self._accept(q_new)
+                    # It solved, so the body guard passed it: guard_fired
+                    # here can only mean the clamp stopped it at a wall.
+                    self._set_blocked(self.guard_fired)
                     return True
 
                 # A relaxed rung deliberately misses the commanded
@@ -2125,6 +2196,7 @@ class CartesianTeleop(Node):
                 # ordinary mid-workspace jog. Resyncing holds that to 0.6 deg.
                 self.target = kdl.Frame(reached.M, cand.p)
                 self._accept(q_new)
+                self._set_blocked(self.guard_fired)
                 self.get_logger().info(
                     f'giving up wrist angle to keep moving ({np.degrees(slip):.1f} '
                     f'deg this tick): {blocked}',
@@ -2134,6 +2206,7 @@ class CartesianTeleop(Node):
         # Nothing worked at any orientation weight or step size. Rate-limited
         # so a key held against a real limit doesn't spam the log, but often
         # enough that "why did it stop" is answerable by watching it.
+        self._set_blocked(walled)
         self.get_logger().warn(
             f'holding: {blocked}.{self._reach_hint(blocked)} {stuck_advice}',
             throttle_duration_sec=1.0)
@@ -2267,6 +2340,7 @@ class CartesianTeleop(Node):
 
         q_new = step_toward(self.q_cmd, self.lock_goal, self.max_step)
         ok, why = self._body_ok(q_new, self.q_cmd)
+        self._set_blocked(not ok)
         if not ok:
             self.get_logger().warn(
                 f'stopped taking the heading lock: {why}. Move the arm '
@@ -2286,8 +2360,10 @@ class CartesianTeleop(Node):
         q_new = clamp_joint_step(self.q_cmd, deltas, self.limits,
                                  self.max_step)
         if q_new == self.q_cmd:
+            self._set_blocked(False)
             return          # every aim joint already against its stop
         ok, why = self._body_ok(q_new, self.q_cmd)
+        self._set_blocked(not ok)
         if not ok:
             self.get_logger().warn(
                 f'holding: {why}. Aim the other way to back off.',
@@ -2372,13 +2448,20 @@ class CartesianTeleop(Node):
         Shared verbatim by _candidate_target and _candidate_target_head -
         the box is a property of the enclosure, and which basis a key was
         expressed in has nothing to do with where the walls are.
+
+        Sets guard_fired when it actually moves the point, since a clamped
+        target solves cleanly and would otherwise leave no trace that the
+        wall stopped the arm. See _set_blocked.
         """
         if not self.enclosure_on:
             return kdl.Vector(point[0], point[1], point[2])
         cur = self.target.p
-        return kdl.Vector(*clamp_not_further_out(
-            [point[0], point[1], point[2]], [cur[0], cur[1], cur[2]],
-            self.ee_min, self.ee_max))
+        wanted = [point[0], point[1], point[2]]
+        held = clamp_not_further_out(wanted, [cur[0], cur[1], cur[2]],
+                                     self.ee_min, self.ee_max)
+        if max(abs(h - w) for h, w in zip(held, wanted)) > CLAMP_TOLERANCE:
+            self.guard_fired = True
+        return kdl.Vector(*held)
 
     def _solve(self, target, seed, solver, step_ref):
         """

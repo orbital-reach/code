@@ -1,8 +1,9 @@
 # Running on the Raspberry Pi
 
-> STATUS: MIXED — sections 1-6 are EMPIRICAL (the Pi stack was built and run against
-> mock hardware, September 2026). Section 7 states plainly what is *not* measured, and
-> section 8 is FORWARD-LOOKING INTENT: none of the three hardware links exist yet.
+> STATUS: MIXED — sections 1-6 and 9 are EMPIRICAL (the Pi stack was built and run
+> against mock hardware, September 2026; section 9 was measured 2026-09-20). Section 7
+> states plainly what is *not* measured, and section 8 is FORWARD-LOOKING INTENT: none
+> of the three hardware links exist yet.
 
 The arm stack has two homes now: the WSL2 development machine, where the Gazebo
 simulation lives, and a **Raspberry Pi 4B**, which is the robot's own compute.
@@ -219,6 +220,9 @@ What is **not** measured and should not be assumed:
   if controllers still fail to come up, raise those two numbers — they are two
   different clocks and both matter.
 
+Before blaming the CPU for anything here, rule out the power supply — a browning-out
+Pi throttles and resets under exactly the loads you would be measuring. See section 9.
+
 **The measurement logs in `docs/gazebo-physics.md` section 5 and `docs/wrist-camera.md`
 section 3 are about the WSL2 machine specifically** — llvmpipe, `/dev/dxg`, the d3d12
 driver, the RTX 3050 Ti. None of it transfers to the Pi. Do not port those
@@ -249,3 +253,65 @@ stream becomes a third branch **in that file** — not a second pipeline.
 `keyboard_teleop`. `cartesian_teleop` ignores the `Joy` header stamp and
 timestamps arrival with its own clock, so a new input source needs no downstream
 change at all. Run with `keyboard:=false` once the panel exists.
+
+---
+
+## 9. Power: the brownout that looks like a crash
+
+> Measured on this Pi 4B, 2026-09-20.
+
+The Pi reset four times in twenty-five minutes during a build-and-test session.
+It was **not** an OOM kill, a kernel panic or a clean reboot: every boot ended
+mid-log on
+
+```
+kernel: hwmon hwmon1: Undervoltage detected!
+```
+
+with no shutdown sequence. That is the 5V rail sagging until the SoC
+brown-out-resets.
+
+**How to tell this apart from a software crash.** Undervoltage is a kernel
+message, so it survives in the journal of the boot that died:
+
+```bash
+journalctl --list-boots                       # unexpected resets show as short boots
+journalctl -b -1 -n 20                        # ends mid-sentence? not a clean reboot
+journalctl -b -1 | grep -c "Undervoltage"     # the smoking gun
+journalctl -b -1 | grep -iE "oom-kill|panic"  # rule out the alternatives
+```
+
+`vcgencmd get_throttled` is the usual advice and **does not work on this
+machine** — `/dev/vcio` is missing. The `hwmon` journal lines carry the same
+signal and need no device node.
+
+**What caused it here.** Zero undervoltage events appear in any boot from
+2026-09-08 to 2026-09-20 01:43. A USB keyboard declaring `bMaxPower 500mA`
+plus a mouse were plugged in at 01:43:10; the first undervoltage event in the
+machine's retained history is at **01:44:33**, 83 seconds later. Unplugging
+them stopped the resets.
+
+**Load is the trigger, not the cause.** With the peripherals attached the rail
+complained constantly but survived 16 hours idle. The resets all landed inside
+a window of `colcon build` and a 390-test `colcon test` run — sustained
+four-core load raises SoC draw and pushes an already-marginal rail past the
+brown-out threshold. So:
+
+- Undervoltage warnings at idle mean the margin is already gone.
+- Resets only under compile/test load mean the *margin*, not the supply, is
+  what changed.
+- A Pi that reboots "only when I build" is a power problem, not a toolchain one.
+
+**Check, in this order:** whether a USB hub's own power brick is actually
+plugged in (a hub can declare itself self-powered while running off the Pi);
+then the Pi's supply, which must be a 3 A+ USB-C unit — phone chargers and thin
+cables are the usual culprits, and cable voltage drop is as common as the
+supply itself.
+
+**Why this matters beyond the dev loop.** D-011 has the finished exhibit
+running the GUI, RViz and the control stack together on this board. That is a
+heavier sustained load than the test run that was resetting it. Bringing the
+full stack up here took the one-minute load average to **6.49 on four cores**.
+Power headroom is therefore part of the D-011 escalation question, alongside
+RAM and GPU — a board that cannot hold its rail under load will not be fixed by
+a lighter desktop session.

@@ -94,7 +94,26 @@ working unchanged.
 | `/arm_teleop/set_gravity_lock` | `std_msgs/Bool` | |
 | `/arm_teleop/set_enclosure` | `std_msgs/Bool` | |
 | `/arm_teleop/set_halted` | `std_msgs/Bool` | |
-| `/arm_teleop/blocked` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local; true when the enclosure guard refuses a move |
+| `/arm_teleop/blocked` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local; true when the enclosure guard refuses a move — see below |
+
+`/arm_teleop/blocked` is **state, not an event**: it answers "did the enclosure
+stop the last move that was asked for?" and is published only when that answer
+changes. What counts, as implemented in `cartesian_teleop._set_blocked`:
+
+- **True** when every attempt at a commanded move was refused by the enclosure,
+  *or* the EE box clamp cut the move short. The clamp is the common case. Leaning
+  on a key toward a wall puts the target *on* the wall, IK solves it cleanly, and
+  nothing is ever rejected.
+- **False** when a move gets through unclamped, when the arm stops for a reason
+  of its own (a joint stop, running out of reach), or when the enclosure is
+  switched off.
+- **Unchanged** on ticks that command nothing. Letting go of the key leaves the
+  arm where the wall stopped it, so the answer stays true.
+- A large step the body guard refused does **not** count if a smaller one got
+  through. That is the arm slowing into a wall, and it is still moving.
+
+The supervisor reports it as `ARM_AT_WALL` (WARN) in the `arm` subsystem, below
+`ARM_STOPPED`. See D-013.
 
 All are idempotent and safe to re-send. The existing latched state topics are the
 confirmation channel — the GUI never assumes a set took effect, it waits to see it.
@@ -154,8 +173,10 @@ on the contents of config files rather than trusting them.
 | Test | Asserts |
 |---|---|
 | `test_student_logs.py` | every code in `health/codes.py` has catalog text, and vice versa |
+| `arm_teleop/test/test_head_mode.py`, the `/arm_teleop/blocked` section | the section 4 meaning of `blocked`, against the shipped `enclosure.yaml` |
 | `test_joy_contract.py` (extends `test_keyboard_contract.py`) | `joy_contract.yaml` matches the constants in `keyboard_teleop.py`, `cartesian_teleop.py` and `gripper_teleop.py` |
 | `test_control_schemes.py` | every `semantic` in every scheme exists in `joy_contract.yaml` |
 | `test_missions.py` | seed missions validate at the current `schema_version` |
+| `test_packaging.py` | every file under `resources/` and `missions_seed/` is named in `setup.py`'s `package_data`, so `colcon build` actually installs it |
 | `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays |
 | `test_station_launcher.py` | the `.desktop` `Exec` path exists |
