@@ -1,0 +1,113 @@
+# The default on-screen control panel.
+#
+# Every `semantic` here is a name from arm_teleop/config/joy_contract.yaml.
+# Nothing in this file knows an axis or button INDEX - that is the contract's
+# job, and test_control_schemes.py asserts every name below exists in it.
+# A typo'd semantic would otherwise draw a control that looks perfect and
+# sends nothing at all.
+#
+# The panel relayouts per mode because the arm reuses axis indices across
+# modes on purpose: axes 3-5 are roll/pitch/yaw in CARTESIAN and spin/tilt/yaw
+# in HEAD, and axis 0 drives the selected joint in JOINT_EDIT. Writing that as
+# widget code would be three branches nobody can see the shape of.
+#
+# Wording is for a seven-year-old, not for an engineer. "Invisible walls",
+# not "enclosure bounds".
+
+version: 1
+name: Default panel
+
+# Drawn in every mode, in the same place, so STOP never moves. Buttons only:
+# an axis means different things per mode, so an always-on stick would be
+# lying in at least one of them - check_against refuses it.
+always:
+  - kind: switch
+    semantic: halt
+    label: STOP
+    lit_by: halted
+    danger: true
+
+  - kind: switch
+    semantic: enclosure
+    label: Invisible walls
+    lit_by: enclosure
+
+  - kind: button
+    semantic: go_home
+    label: Go home
+
+modes:
+  # --- flying the tip around ---------------------------------------------
+  CARTESIAN:
+    - kind: joystick
+      label: Move
+      semantics: [linear_y, linear_x]      # left/right, forward/back
+    - kind: slider
+      label: Up and down
+      semantic: linear_z
+    - kind: joystick
+      label: Turn the hand
+      semantics: [angular_yaw, angular_pitch]
+    - kind: slider
+      label: Roll
+      semantic: angular_roll
+    - kind: slider
+      label: Open and close
+      semantic: gripper
+    - kind: choice
+      label: Keep the hand
+      semantics: [heading_lock_horizontal, heading_lock_down, heading_lock_free]
+    - kind: button
+      semantic: head_mode
+      label: Look mode
+    - kind: button
+      semantic: joint_edit
+      label: One joint
+
+  # --- pointing the head, with aim controls live at the same time --------
+  HEAD:
+    - kind: joystick
+      label: Move
+      semantics: [linear_y, linear_x]
+    - kind: slider
+      label: Up and down
+      semantic: linear_z
+    - kind: joystick
+      label: Aim
+      semantics: [head_turn, head_nod]
+    - kind: slider
+      label: Swing
+      semantic: head_swing
+    - kind: joystick
+      label: Tilt and turn
+      semantics: [head_yaw, head_tilt]
+    - kind: slider
+      label: Spin
+      semantic: head_spin
+    - kind: slider
+      label: Open and close
+      semantic: gripper
+    - kind: switch
+      semantic: gravity_lock
+      label: Stay upright
+    - kind: button
+      semantic: head_mode
+      label: Fly mode
+
+  # --- untangling one joint at a time ------------------------------------
+  JOINT_EDIT:
+    - kind: slider
+      label: Move this joint
+      semantic: joint_jog
+    - kind: button
+      semantic: joint_prev
+      label: Joint before
+    - kind: button
+      semantic: joint_next
+      label: Next joint
+    - kind: slider
+      label: Open and close
+      semantic: gripper
+    - kind: button
+      semantic: joint_edit
+      label: Done

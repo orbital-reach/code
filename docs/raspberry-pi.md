@@ -285,11 +285,23 @@ journalctl -b -1 | grep -iE "oom-kill|panic"  # rule out the alternatives
 machine** — `/dev/vcio` is missing. The `hwmon` journal lines carry the same
 signal and need no device node.
 
-**What caused it here.** Zero undervoltage events appear in any boot from
+**What set it off here.** Zero undervoltage events appear in any boot from
 2026-09-08 to 2026-09-20 01:43. A USB keyboard declaring `bMaxPower 500mA`
 plus a mouse were plugged in at 01:43:10; the first undervoltage event in the
-machine's retained history is at **01:44:33**, 83 seconds later. Unplugging
-them stopped the resets.
+machine's retained history is at **01:44:33**, 83 seconds later.
+
+**Unplugging them did NOT fix it, and that is the important part.** Later the
+same day, with the keyboard gone and a monitor attached instead, the Pi
+brownout-reset twice more (20:27 and 20:38) and undervoltage warnings kept
+appearing at idle — 8 or 9 per boot with almost nothing running. Counts per
+boot that afternoon: 11, then **260** during a session running the control
+stack, the GUI and a test suite together, then 8, then 9.
+
+So the peripherals were the trigger that exposed the problem, not the whole of
+it. The supply has no margin left on this machine in its current
+configuration, and an HDMI monitor plus the GUI is already enough to sit on
+the edge of it. **Treat a fix as replacing the supply and cable, not as
+unplugging accessories.**
 
 **Load is the trigger, not the cause.** With the peripherals attached the rail
 complained constantly but survived 16 hours idle. The resets all landed inside
@@ -301,6 +313,17 @@ brown-out threshold. So:
 - Resets only under compile/test load mean the *margin*, not the supply, is
   what changed.
 - A Pi that reboots "only when I build" is a power problem, not a toolchain one.
+- Once warnings appear at idle, the load threshold that resets it keeps
+  dropping. On 2026-09-20 the first resets needed a full `colcon` build; by the
+  end of the day a test suite alongside the GUI was enough.
+
+**What it costs in practice.** With the control stack, the GUI and a test suite
+running together the one-minute load average reached **16.6 on four cores**,
+and the `arm_teleop` suite took **5m07s against its usual ~2m**. The stack
+alone idles at roughly 230% CPU — `cartesian_teleop` ~63%, `gripper_teleop`
+~47%, `joint_edit_markers` ~39%, `ros2_control_node` ~39%. Shut it down before
+running tests; it is the largest load that is trivially removable, and nothing
+in the test suites needs it.
 
 **Check, in this order:** whether a USB hub's own power brick is actually
 plugged in (a hub can declare itself self-powered while running off the Pi);

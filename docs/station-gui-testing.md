@@ -193,6 +193,29 @@ session — this made the supervisor report `CONTROLLERS_READY` over a stack tha
 was gone. Always time out an in-flight call. See
 `test_supervisor.py::test_an_unanswered_call_stops_being_believed`.
 
+**The GUI ignores SIGTERM.** A plain `kill` on `station` returns success and
+leaves it running: Qt's event loop installs no SIGTERM handler, so `app.exec_()`
+carries on. Restarting after a rebuild then leaves **two** stations on the
+monitor, two `station_gui` nodes, and two sets of windows for the operator to
+sort out. Use `kill -9`, and check afterwards:
+
+```bash
+P="arm_""station"; pgrep -f "lib/$P/station$" | while read pid; do
+  echo "$pid $(ps -o lstart= -p $pid)"; done
+```
+
+`scripts/kill_sim.sh` does not cover it either — the GUI is not in
+`SIM_ALL_PY`. This is the same family as the `kill $!` trap below, and it bites
+every time the station is rebuilt and relaunched.
+
+**A `kill -9`'d node leaves a ghost subscriber behind.** After force-killing the
+GUI and starting a new one, `ros2 topic info /station/ready --verbose` reported
+**Subscription count: 2** with only one process and one `station_gui` node
+alive. SIGKILL gives DDS no chance to unregister its endpoints, so the dead
+one lingers until its lease expires — about fifteen seconds here, after which
+the count returned to 1. Do not go hunting for a duplicate node on the
+strength of that number; check `pgrep` and `ros2 node list` first, and wait.
+
 **`ros2 topic echo --field status` printed nothing** for a `DiagnosticArray`
 while a plain `echo` worked fine. Suspect the command before the node.
 

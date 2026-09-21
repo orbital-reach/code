@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The exhibit's launcher icon: a friendly robot arm holding a star.
+
+     Drawn rather than borrowed from an icon theme so it reads as THIS
+     machine at a glance. It is what a child looks for on the trailer's
+     screen, so it is cartoony on purpose: thick rounded strokes, high
+     contrast, no thin detail that disappears at 48px.
+
+     Colours are the station's own palette (ui/theme.py): deep space
+     background, cyan accent, the same gold star the mission-complete
+     picture uses. The scene is drawn inside a 64x64 viewBox so it scales
+     cleanly from 256px down to the 24px menu size. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
+
+  <rect x="1" y="1" width="62" height="62" rx="13" fill="#0a0f1c" stroke="#1e2d45" stroke-width="2"/>
+
+  <!-- A few stars, because the whole station is space-themed. -->
+  <g fill="#8296b0">
+    <circle cx="12" cy="11" r="1"/>
+    <circle cx="52" cy="14" r="1.2"/>
+    <circle cx="46" cy="7" r="0.8"/>
+    <circle cx="9" cy="22" r="0.8"/>
+  </g>
+
+  <!-- The arm. One thick rounded polyline so the joints read as one object
+       at small sizes rather than as separate sticks. -->
+  <g fill="none" stroke="#38bdf8" stroke-width="5.5"
+     stroke-linecap="round" stroke-linejoin="round">
+    <path d="M18 48 L18 34 L31 24 L43 29"/>
+  </g>
+
+  <!-- Joints, drawn over the limb so the pivots are obvious. -->
+  <g fill="#0e7490" stroke="#7dd3fc" stroke-width="2">
+    <circle cx="18" cy="34" r="3.6"/>
+    <circle cx="31" cy="24" r="3.2"/>
+  </g>
+
+  <!-- The base: wide and heavy so the arm looks planted, not floating. -->
+  <rect x="9" y="46" width="18" height="8" rx="3" fill="#152238" stroke="#38bdf8" stroke-width="2.5"/>
+  <rect x="13" y="43" width="10" height="5" rx="2" fill="#0e7490"/>
+
+  <!-- The gripper: two jaws, open, about to take the star. -->
+  <g stroke="#7dd3fc" stroke-width="4" stroke-linecap="round" fill="none">
+    <path d="M43 29 L49 25"/>
+    <path d="M43 29 L48 34"/>
+  </g>
+
+  <!-- What it is reaching for. The same gold as MISSION ACCOMPLISHED. -->
+  <path d="M54 30 l1.9 3.9 4.3 0.6 -3.1 3 0.7 4.3 -3.8 -2 -3.8 2 0.7 -4.3 -3.1 -3 4.3 -0.6 z"
+        fill="#fbbf24" stroke="#f59e0b" stroke-width="1"/>
+</svg>

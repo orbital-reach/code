@@ -139,6 +139,13 @@ sudo apt-get install -y \
 # nothing imports it - keyboard_teleop moved to a pygame window years ago and
 # says so in its own module docstring. python3-pygame IS needed and comes in
 # through arm_teleop's package.xml below, like every other runtime dependency.
+#
+# The same goes for the operator station's GUI: python3-pyqt5 is an
+# <exec_depend> in arm_station/package.xml, so step 4's rosdep line installs
+# it, and `rosdep keys --from-paths src --ignore-src` lists it. Do NOT add it
+# to the apt line above - a dependency written in two places is one that will
+# eventually disagree with itself, and package.xml is the half that also
+# makes the dependency graph honest. Verified 2026-09-20.
 
 # ---- 4. resolve this workspace's own dependencies --------------------------
 # rosdep resolves ROS package names (ament_cmake, xacro, ...) through ROS_DISTRO,

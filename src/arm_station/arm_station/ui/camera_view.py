@@ -1,0 +1,447 @@
+"""The cameras window: a main grid, a thumbnail strip, and STANDBY.
+
+Layout is one idea: **every camera has a tile, and tiles move between the grid
+and the strip.** The grid is what an operator is watching; the strip is
+everything else, drawn small and slowly. Dragging a thumbnail into the grid
+swaps the two, which is the whole interaction.
+
+**Dragging calls `swap()`, which is also a plain method.** Qt drag-and-drop is
+the one interaction a headless test cannot drive, so the rearranging logic
+lives behind a method and the drop handler is one caller - the same rule
+`MissionPanel.next_step` and the control widgets already follow. Without that
+the most fiddly part of this window would be the least tested.
+
+**STANDBY comes from `camera_info` age, not from images** (contracts section
+5). Same publisher, same rate, ~200 bytes, no JPEG decode - which matters
+because this window may be watching four feeds at once on a Pi that is already
+short of headroom. A feed whose pictures stall while its info keeps arriving is
+a rendering problem, not a dead camera, so it says WAITING rather than STANDBY:
+it is coming back on its own, and telling a child otherwise would be wrong.
+
+**Thumbnails are deliberately slow.** They repaint at `THUMBNAIL_HZ`, not at
+whatever rate frames arrive. Four live feeds scaled and blitted every frame is
+the most expensive thing this station does, and the strip is peripheral vision -
+nobody is judging a grasp from a 112-pixel thumbnail.
+"""
+
+from PyQt5.QtCore import QMimeData, QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QDrag, QImage, QPixmap
+from PyQt5.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout,
+                             QLabel, QPushButton, QSizePolicy, QVBoxLayout,
+                             QWidget)
+
+STANDBY_TEXT = 'STANDBY'
+WAITING_TEXT = 'WAITING'
+NO_CAMERAS_TEXT = 'No cameras are set up on this station.'
+
+# How many tiles the main grid holds. Four is what fits legibly on the
+# cameras monitor; the rest live in the strip.
+GRID_SLOTS = 4
+GRID_COLUMNS = 2
+
+# Qt's own "no maximum", spelled out because QWIDGETSIZE_MAX is not exposed
+# through PyQt5's Python API. Same constant ui/expandable.py names.
+UNLIMITED = 16777215
+
+THUMBNAIL_SIZE = QSize(160, 90)
+# Peripheral vision, not a viewfinder. See the module docstring.
+THUMBNAIL_HZ = 2
+
+# What a dragged tile carries. A private type rather than text/plain so a
+# stray drag from a text editor cannot rearrange the camera window.
+TILE_MIME = 'application/x-arm-station-camera'
+
+ENLARGE_GLYPH = '\u2922'      # diagonal arrows: grow
+RESTORE_GLYPH = '\u21f2'
+
+
+class CameraTile(QFrame):
+    """One camera: its picture, or why there is no picture.
+
+    Holds the last frame as a QImage and scales it on paint rather than
+    keeping a pre-scaled pixmap, so a tile that moves between the strip and
+    the grid does not have to go back to the source for a bigger copy.
+    """
+
+    clicked = pyqtSignal(str)
+    enlarge_toggled = pyqtSignal(str)
+    # (dragged camera id, the camera it was dropped on)
+    dropped_on = pyqtSignal(str, str)
+
+    def __init__(self, camera, parent=None):
+        super().__init__(parent)
+        self.setObjectName('cameraTile')
+        self.camera = camera
+        self._image = None
+        self._state = STANDBY_TEXT
+        self._press_at = None
+        # Both ends of a drag: every tile can be picked up and every tile can
+        # be dropped onto, which is what makes "swap" the only operation.
+        self.setAcceptDrops(True)
+
+        self.picture = QLabel()
+        self.picture.setObjectName('cameraPicture')
+        self.picture.setAlignment(Qt.AlignCenter)
+        self.picture.setMinimumSize(QSize(120, 68))
+        self.picture.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+        self.caption = QLabel(camera.label)
+        self.caption.setObjectName('cameraCaption')
+        self.caption.setAlignment(Qt.AlignCenter)
+
+        self.enlarge_button = QPushButton(ENLARGE_GLYPH)
+        self.enlarge_button.setObjectName('cameraEnlarge')
+        self.enlarge_button.setFlat(True)
+        self.enlarge_button.setFixedSize(26, 22)
+        self.enlarge_button.setToolTip('Make this one big')
+        self.enlarge_button.clicked.connect(
+            lambda: self.enlarge_toggled.emit(self.camera_id))
+
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0, 0, 0, 0)
+        footer.setSpacing(2)
+        footer.addWidget(self.caption, 1)
+        footer.addWidget(self.enlarge_button)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(2)
+        layout.addWidget(self.picture, 1)
+        layout.addLayout(footer)
+        self._render()
+
+    def set_enlarged(self, enlarged: bool) -> None:
+        """Only changes the button. The panel owns where the tile actually is."""
+        self.enlarge_button.setText(RESTORE_GLYPH if enlarged else ENLARGE_GLYPH)
+        self.enlarge_button.setToolTip(
+            'Show all the cameras' if enlarged else 'Make this one big')
+
+    # --- what it is showing ----------------------------------------------
+
+    @property
+    def camera_id(self) -> str:
+        return self.camera.id
+
+    @property
+    def state(self) -> str:
+        """STANDBY, WAITING, or '' when a picture is showing."""
+        return self._state
+
+    @property
+    def has_picture(self) -> bool:
+        return self._image is not None and not self._image.isNull()
+
+    def set_frame(self, image) -> None:
+        """A new picture arrived. Clears whatever overlay was up."""
+        self._image = image if image is not None and not image.isNull() else None
+        self._state = '' if self._image is not None else STANDBY_TEXT
+        self._render()
+
+    def set_standby(self) -> None:
+        """The feed is gone. The last frame is dropped rather than frozen.
+
+        Leaving the last picture up under a STANDBY label would be worse than
+        showing nothing: a still image of the arm somewhere it no longer is
+        reads as the arm having stopped there.
+        """
+        self._image = None
+        self._state = STANDBY_TEXT
+        self._render()
+
+    def set_waiting(self) -> None:
+        """Info is arriving, pictures are not. Keeps the last frame."""
+        self._state = WAITING_TEXT
+        self._render()
+
+    def resizeEvent(self, event):                                # noqa: N802
+        super().resizeEvent(event)
+        self._render()
+
+    def mousePressEvent(self, event):                            # noqa: N802
+        self._press_at = event.pos()
+
+    def mouseMoveEvent(self, event):                             # noqa: N802
+        """Start a drag once the pointer has actually travelled.
+
+        Qt's startDragDistance is what separates a drag from a click. Without
+        it a tap with a slightly unsteady finger - which is most taps, on a
+        touchscreen, by a child - would begin a drag and the tap would never
+        arrive.
+        """
+        if self._press_at is None:
+            return
+        moved = (event.pos() - self._press_at).manhattanLength()
+        if moved < QApplication.startDragDistance():
+            return
+        self._press_at = None
+        self._start_drag()
+
+    def mouseReleaseEvent(self, event):                          # noqa: N802
+        if self._press_at is not None:
+            self._press_at = None
+            self.clicked.emit(self.camera_id)
+
+    def _start_drag(self) -> None:
+        payload = QMimeData()
+        payload.setData(TILE_MIME, self.camera_id.encode('utf-8'))
+        drag = QDrag(self)
+        drag.setMimeData(payload)
+        # Drag the picture itself, so it is obvious what is being moved.
+        preview = self.grab().scaled(THUMBNAIL_SIZE, Qt.KeepAspectRatio,
+                                     Qt.SmoothTransformation)
+        drag.setPixmap(preview)
+        drag.exec_(Qt.MoveAction)
+
+    def dragEnterEvent(self, event):                             # noqa: N802
+        if event.mimeData().hasFormat(TILE_MIME):
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event):                              # noqa: N802
+        if event.mimeData().hasFormat(TILE_MIME):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):                                  # noqa: N802
+        """One caller of `swap`. The logic lives on the panel, not here."""
+        if not event.mimeData().hasFormat(TILE_MIME):
+            return
+        dragged = bytes(event.mimeData().data(TILE_MIME)).decode('utf-8')
+        event.acceptProposedAction()
+        self.dropped_on.emit(dragged, self.camera_id)
+
+    def _render(self) -> None:
+        if self._image is None:
+            self.picture.setPixmap(QPixmap())
+            self.picture.setText(self._state or STANDBY_TEXT)
+            self.picture.setProperty('state', self._state or STANDBY_TEXT)
+        else:
+            scaled = QPixmap.fromImage(self._image).scaled(
+                self.picture.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            self.picture.setText('')
+            self.picture.setPixmap(scaled)
+            self.picture.setProperty('state', self._state)
+        # Qt does not restyle on a property change by itself.
+        self.picture.style().unpolish(self.picture)
+        self.picture.style().polish(self.picture)
+        self.caption.setText(
+            self.camera.label if not self._state
+            else f'{self.camera.label}  -  {self._state}')
+
+
+class CamerasPanel(QWidget):
+    """Every camera: four in the grid, the rest in the strip below."""
+
+    layout_changed = pyqtSignal()
+
+    def __init__(self, cameras=(), parent=None):
+        super().__init__(parent)
+        self.setObjectName('camerasPanel')
+
+        self._tiles = {}
+        # Camera ids, in order. The first GRID_SLOTS are in the grid.
+        self._order = [camera.id for camera in cameras]
+
+        # Which camera is filling the grid on its own, or None for four-up.
+        self._enlarged = None
+
+        for camera in cameras:
+            tile = CameraTile(camera)
+            tile.clicked.connect(self._on_tile_clicked)
+            tile.enlarge_toggled.connect(self.toggle_enlarged)
+            tile.dropped_on.connect(self._on_dropped)
+            self._tiles[camera.id] = tile
+
+        self.grid_frame = QFrame()
+        self.grid_frame.setObjectName('panel')
+        self.grid = QGridLayout(self.grid_frame)
+        self.grid.setContentsMargins(6, 6, 6, 6)
+        self.grid.setSpacing(8)
+
+        self.strip_frame = QFrame()
+        self.strip_frame.setObjectName('panel')
+        self.strip = QHBoxLayout(self.strip_frame)
+        self.strip.setContentsMargins(6, 6, 6, 6)
+        self.strip.setSpacing(8)
+        self.strip_frame.setMaximumHeight(150)
+
+        self.status_label = QLabel(NO_CAMERAS_TEXT)
+        self.status_label.setObjectName('missionStatus')
+        self.status_label.setAlignment(Qt.AlignCenter)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(10)
+        layout.addWidget(self.grid_frame, 1)
+        layout.addWidget(self.strip_frame)
+        layout.addWidget(self.status_label)
+
+        self._relayout()
+
+    # --- where each camera is --------------------------------------------
+
+    @property
+    def tiles(self) -> dict:
+        return dict(self._tiles)
+
+    @property
+    def order(self) -> list:
+        return list(self._order)
+
+    def grid_ids(self) -> list:
+        """What is in the main area: four, or one when a camera is enlarged."""
+        if self._enlarged is not None:
+            return [self._enlarged]
+        return self._order[:GRID_SLOTS]
+
+    def strip_ids(self) -> list:
+        if self._enlarged is not None:
+            return [c for c in self._order if c != self._enlarged]
+        return self._order[GRID_SLOTS:]
+
+    def tile(self, camera_id):
+        return self._tiles.get(camera_id)
+
+    # --- rearranging, which drag-and-drop is one caller of ---------------
+
+    def swap(self, first: str, second: str) -> bool:
+        """Exchange two cameras' places. False if either is unknown.
+
+        The one operation this window's whole interaction reduces to:
+        dragging a thumbnail onto a grid tile is a swap, and so is clicking a
+        thumbnail (which swaps it with the first grid slot).
+        """
+        if first == second:
+            return False
+        if first not in self._order or second not in self._order:
+            return False
+        i, j = self._order.index(first), self._order.index(second)
+        self._order[i], self._order[j] = self._order[j], self._order[i]
+        self._relayout()
+        self.layout_changed.emit()
+        return True
+
+    def promote(self, camera_id: str) -> bool:
+        """Bring a camera into the main grid's first slot."""
+        if camera_id not in self._order:
+            return False
+        if camera_id == self._order[0]:
+            return False
+        return self.swap(camera_id, self._order[0])
+
+    def _on_tile_clicked(self, camera_id: str) -> None:
+        """A tap on a thumbnail is the touchscreen form of dragging it up."""
+        if camera_id in self.strip_ids():
+            self.promote(camera_id)
+
+    def _on_dropped(self, dragged: str, target: str) -> None:
+        """A tile was dropped on another one. Dragging IS swapping."""
+        self.swap(dragged, target)
+
+    # --- one camera filling the window -----------------------------------
+
+    @property
+    def enlarged(self):
+        """The camera filling the grid alone, or None when showing four-up."""
+        return self._enlarged
+
+    def set_enlarged(self, camera_id) -> bool:
+        """Show one camera big, or pass None to go back to four-up.
+
+        The tile does not move in `_order`: enlarging is a view state, not a
+        rearrangement, so restoring puts everything back exactly where it was
+        rather than where a swap would have left it.
+        """
+        if camera_id is not None and camera_id not in self._tiles:
+            return False
+        if camera_id == self._enlarged:
+            return False
+        self._enlarged = camera_id
+        self._relayout()
+        self.layout_changed.emit()
+        return True
+
+    def toggle_enlarged(self, camera_id: str) -> bool:
+        return self.set_enlarged(None if camera_id == self._enlarged else camera_id)
+
+    # --- feeding it ------------------------------------------------------
+
+    def set_frame(self, camera_id: str, image) -> None:
+        tile = self._tiles.get(camera_id)
+        if tile is not None:
+            tile.set_frame(image)
+
+    def apply_liveness(self, liveness) -> None:
+        """Put every tile into the state its camera's info age implies."""
+        for camera_id, tile in self._tiles.items():
+            if not liveness.is_live(camera_id):
+                tile.set_standby()
+            elif liveness.is_stalled(camera_id):
+                tile.set_waiting()
+
+    # --- drawing ---------------------------------------------------------
+
+    def _take_out(self, layout) -> None:
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.setParent(None)
+
+    def _relayout(self) -> None:
+        self._take_out(self.grid)
+        self._take_out(self.strip)
+        for tile in self._tiles.values():
+            tile.setMaximumWidth(UNLIMITED)
+            tile.set_enlarged(tile.camera_id == self._enlarged)
+
+        if self._enlarged is not None:
+            # One camera, the whole grid. Everything else goes to the strip,
+            # including the three it was sharing the grid with - so nothing
+            # disappears, it just gets small.
+            big = self._tiles[self._enlarged]
+            big.setMinimumSize(QSize(320, 200))
+            self.grid.addWidget(big, 0, 0, 1, GRID_COLUMNS)
+            big.show()
+            small = [c for c in self._order if c != self._enlarged]
+        else:
+            for position, camera_id in enumerate(self.grid_ids()):
+                tile = self._tiles[camera_id]
+                tile.setMinimumSize(QSize(200, 140))
+                self.grid.addWidget(tile, position // GRID_COLUMNS,
+                                    position % GRID_COLUMNS)
+                tile.show()
+            small = self.strip_ids()
+
+        for camera_id in small:
+            tile = self._tiles[camera_id]
+            tile.setMinimumSize(THUMBNAIL_SIZE)
+            tile.setMaximumWidth(THUMBNAIL_SIZE.width() + 40)
+            self.strip.addWidget(tile)
+            tile.show()
+        self.strip.addStretch(1)
+
+        self.strip_frame.setVisible(bool(small))
+        self.status_label.setVisible(not self._tiles)
+
+
+def frame_from_ros(msg):
+    """A `sensor_msgs/Image` as a QImage, or None if the encoding is unknown.
+
+    Kept here rather than in `ros/bridge.py` only because it is about pixels;
+    the bridge still owns every rclpy call. Returning None rather than raising
+    is deliberate - an unexpected encoding should show STANDBY, not take the
+    window down.
+    """
+    formats = {
+        'rgb8': QImage.Format_RGB888,
+        'bgr8': QImage.Format_RGB888,
+        'mono8': QImage.Format_Grayscale8,
+    }
+    fmt = formats.get(msg.encoding)
+    if fmt is None:
+        return None
+    image = QImage(bytes(msg.data), msg.width, msg.height, msg.step, fmt)
+    if msg.encoding == 'bgr8':
+        image = image.rgbSwapped()
+    # QImage does not own the buffer it was handed; copy before the message
+    # goes out of scope or the picture becomes whatever reuses that memory.
+    return image.copy()

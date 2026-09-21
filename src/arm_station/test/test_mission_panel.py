@@ -11,8 +11,9 @@ import pytest
 from arm_station.missions import model
 from arm_station.missions.store import MissionStore
 from arm_station.ui.mission_panel import (PAGE_BRIEFING, PAGE_COMPLETE,
-                                          PAGE_SELECT, PAGE_STEP, FINISH_TEXT,
-                                          NEXT_TEXT, MissionPanel, step_counter)
+                                          PAGE_EDIT, PAGE_SELECT, PAGE_STEP,
+                                          FINISH_TEXT, NEXT_TEXT, MissionPanel,
+                                          step_counter)
 
 
 def draft(mission_id='alpha', name='Alpha Run', steps=('one', 'two', 'three')):
@@ -198,3 +199,71 @@ def test_no_store_at_all_still_builds(qapp):
     assert panel.page == PAGE_SELECT
     panel.next_step()
     assert panel.page == PAGE_SELECT
+
+
+# --- the editor page -------------------------------------------------------
+
+def test_options_new_opens_a_blank_editor(panel):
+    panel.select_view.new_action.trigger()
+    assert panel.page == PAGE_EDIT
+    assert panel.editor.is_new
+    assert panel.title_label.text() == 'NEW MISSION'
+
+
+def test_options_edit_opens_the_selected_mission(panel):
+    panel.select_view.select_row(0)
+    panel.select_view.edit_action.trigger()
+    assert panel.page == PAGE_EDIT
+    assert panel.editor.name_edit.text() == 'Alpha Run'
+
+
+def test_edit_does_nothing_with_nothing_selected(panel):
+    panel.select_view.list_widget.setCurrentRow(-1)
+    panel.select_view.edit_action.trigger()
+    assert panel.page == PAGE_SELECT
+
+
+def test_cancelling_the_editor_goes_back_to_the_list(panel):
+    panel.select_view.new_action.trigger()
+    panel.editor.cancel_button.click()
+    assert panel.page == PAGE_SELECT
+    assert panel.title_label.text() == 'MISSION'
+
+
+def test_saving_returns_to_the_list_with_the_new_mission_picked(panel):
+    panel.select_view.new_action.trigger()
+    panel.editor.name_edit.setText('Brand New')
+    panel.editor.briefing_edit.setPlainText('a briefing')
+    panel.editor.step_rows[0].text_edit.setPlainText('do the thing')
+    assert panel.editor.save() is True
+
+    assert panel.page == PAGE_SELECT
+    assert 'brand_new' in [m.id for m in panel.select_view.missions_shown]
+    assert panel.select_view.selected_mission.id == 'brand_new'
+
+
+def test_a_mission_authored_here_can_then_be_flown(panel):
+    """The P2 demo, end to end inside the panel."""
+    panel.select_view.new_action.trigger()
+    panel.editor.name_edit.setText('Flyable')
+    panel.editor.step_rows[0].text_edit.setPlainText('step one')
+    panel.editor.add_step().text_edit.setPlainText('step two')
+    panel.editor.save()
+
+    flyable = [m for m in panel.select_view.missions_shown if m.id == 'flyable'][0]
+    panel.start_mission(flyable)
+    panel.next_step()
+    assert panel.step_page.heading.text() == 'STEP 1 OF 2'
+    panel.next_step()
+    panel.next_step()
+    assert panel.page == PAGE_COMPLETE
+
+
+def test_the_controller_cannot_push_a_teacher_out_of_the_editor(panel):
+    """next_step is /joy button 4. Someone leaning on it must not navigate."""
+    panel.select_view.select_row(0)
+    panel.select_view.edit_action.trigger()
+    panel.next_step()
+    panel.next_step()
+    panel.previous_step()
+    assert panel.page == PAGE_EDIT

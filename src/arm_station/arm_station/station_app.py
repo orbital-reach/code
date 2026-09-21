@@ -8,12 +8,27 @@
 import argparse
 import sys
 
+from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QApplication
 
 from arm_station.config import ARM_VIEW_SIDES, LAYOUTS, load_config
+from arm_station.cameras import registry as camera_registry
+from arm_station.control import scheme as control_scheme
+from arm_station.control.contract import ContractError, JoyContract
 from arm_station.missions.store import MissionStore, data_root
 from arm_station.ui.shell import ShellController
 from arm_station.ui.theme import load_stylesheet
+
+
+# The rate the on-screen panel sends /joy at. 20 Hz is what the contract
+# names and what keyboard_teleop already uses; going slower would make a
+# button press easier to miss, and faster buys nothing the arm can act on.
+JOY_RATE_HZ = 20
+
+# How often the cameras window re-judges which feeds are alive. Cheap - it
+# compares timestamps - but it has to be faster than STALE_AFTER_S or a dead
+# feed would sit there looking fine for up to a second longer than it is.
+CAMERA_CHECK_HZ = 4
 
 
 def open_mission_store():
@@ -47,6 +62,36 @@ def _parse_args(argv):
     return args
 
 
+def open_control_scheme():
+    """The joy contract and the panel layout, or (None, None).
+
+    Same soft-failure rule as the mission store: a station that will not
+    start because arm_teleop is not installed is worse than one that starts
+    and says the control panel could not be set up. The arm is still flyable
+    from the keyboard, and the missions still run.
+    """
+    try:
+        contract = JoyContract.load()
+        return contract, control_scheme.load(contract=contract)
+    except (ContractError, control_scheme.SchemeError) as error:
+        print(f'station: control panel unavailable ({error})', file=sys.stderr)
+        return None, None
+
+
+def open_cameras():
+    """The declared camera list, or () if this machine cannot say.
+
+    Soft like the other two: a station with no camera list still flies the
+    arm and still runs missions. The cameras window then says so rather than
+    refusing to open.
+    """
+    try:
+        return camera_registry.load()
+    except camera_registry.RegistryError as error:
+        print(f'station: cameras unavailable ({error})', file=sys.stderr)
+        return ()
+
+
 def main(argv=None) -> int:
     args = _parse_args(list(sys.argv[1:] if argv is None else argv))
 
@@ -61,22 +106,64 @@ def main(argv=None) -> int:
     app.setApplicationName('Arm Station')
     app.setStyleSheet(load_stylesheet())
 
+    contract, scheme = open_control_scheme()
+    cameras = open_cameras()
     shell = ShellController(layout=config['layout'],
                             arm_view_side=config['arm_view_side'],
-                            mission_store=open_mission_store())
+                            mission_store=open_mission_store(),
+                            contract=contract, scheme=scheme,
+                            cameras=cameras)
     shell.show_all()
 
     bridge = None
+    joy_timer = None
+    timers = []
     if not args.no_ros:
         from arm_station.ros.bridge import StationBridge
-        bridge = StationBridge()
+        bridge = StationBridge(cameras=cameras)
         bridge.ready_changed.connect(shell.set_ready)
         bridge.diagnostics_received.connect(shell.apply_findings)
+
+        panel = shell.ops_view.control_panel
+        # The arm reports; the panel is drawn from what it reports. Picking a
+        # mode only ASKS - see control_panel's docstring for why.
+        bridge.mode_changed.connect(panel.set_mode)
+        bridge.halted_changed.connect(
+            lambda on: panel.set_state('halted', on))
+        bridge.enclosure_changed.connect(
+            lambda on: panel.set_state('enclosure', on))
+        panel.mode_requested.connect(bridge.request_mode)
+        panel.joy_ready.connect(bridge.publish_joy)
+
         bridge.start()
+
+        # A Qt timer rather than a ROS one: it fires on the main thread, so
+        # the panel's widget state is read from the thread that owns it. A
+        # ROS timer would read Qt widgets from the executor thread.
+        joy_timer = QTimer()
+        joy_timer.timeout.connect(panel.tick)
+        joy_timer.start(int(1000 / JOY_RATE_HZ))
+
+        # Liveness is judged from camera_info age, so it has to be re-checked
+        # on a timer rather than only when something arrives - a feed that
+        # stops sending generates no event to react to.
+        liveness = camera_registry.Liveness(cameras)
+        bridge.camera_info.connect(liveness.saw_info)
+        bridge.camera_frame.connect(
+            lambda cid, image: (liveness.saw_image(cid),
+                                shell.cameras_view.set_frame(cid, image)))
+        camera_timer = QTimer()
+        camera_timer.timeout.connect(
+            lambda: shell.cameras_view.apply_liveness(liveness))
+        camera_timer.start(int(1000 / CAMERA_CHECK_HZ))
+        timers.append(camera_timer)
 
     try:
         return app.exec_()
     finally:
+        for timer in [joy_timer, *timers]:
+            if timer is not None:
+                timer.stop()
         if bridge is not None:
             bridge.stop()
 

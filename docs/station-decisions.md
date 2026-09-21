@@ -324,3 +324,51 @@ brief stopped nothing a child would notice.
 lines noisy or confusing. The fix then is either a separate subsystem with a quieter
 OK line, or a log model that suppresses a same-subsystem return-to-OK line within a
 few seconds of the warning.
+
+
+---
+
+### D-014 · Delete is immediate and undoable, not confirmed
+*2026-09-20*
+
+The MISSION panel deletes a mission the moment it is asked to, shows
+`Deleted "<name>".` with an **UNDO** button, and never puts a confirmation
+dialog in front of anyone. `MissionStore.delete` is a rename into `trash/`, and
+`MissionStore.restore` is its inverse.
+
+**Why not a confirmation box.** The station has no modal dialogs anywhere, for
+two reasons already recorded against the log strip's help: a box to dismiss in
+front of a seven-year-old mid-session is worse UX than an inline answer, and a
+modal is the one part of a widget a headless test cannot drive — which matters
+here, because nearly everything about this station has to be provable with no
+display. A confirmation is also the weakest possible safeguard: it is clicked
+through by habit, and it protects nothing once it has been.
+
+**Why this is safe on a screen children use.** Nothing is destroyed. Contracts
+section 6 already put deleted missions in `trash/` for exactly this reason —
+"children plus a delete button" is its stated rationale — so the worst outcome
+is a mission a grown-up moves back with a file manager, and the common outcome
+is one the child puts back themselves with UNDO.
+
+**Where the write actions live.** On the select screen, per the roadmap's own
+"options + sort dropdowns; search; visibility checkboxes" line, rather than
+behind a teacher-only gate. Visibility is a tick box on each row because it is
+fully reversible; delete is behind an `Options` menu because it is the one
+action with a consequence worth a second's friction.
+
+**Cost accepted.** The undo is one deep, and it is lost when the panel is
+rebuilt — a child who deletes two missions can only put the second back by
+hand. A deeper stack is a bigger idea than this panel needs, and the trash
+makes it recoverable either way.
+
+**Rejected:**
+- A confirmation dialog, for the reasons above.
+- Hiding delete behind the P2 hamburger menu. It would leave the select screen
+  read-only, and a teacher setting up on a trailer would be hunting through
+  menus for the action they use most.
+- A timed undo that disappears after a few seconds. On the Pi, a child reading
+  at seven years old would lose it before finishing the sentence.
+
+**Would be overturned by:** watching children delete missions they wanted and
+not noticing UNDO. The fix then is a teacher gate on the `Options` menu, not a
+confirmation box.

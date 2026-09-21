@@ -229,6 +229,32 @@ class MissionStore:
         os.rename(source, target)
         return target
 
+    def restore(self, trash_path) -> model.Mission:
+        """Put a mission back from trash/. Returns it, loaded.
+
+        The other half of `delete`. A delete a child can undo is worth more
+        than a confirmation box a child will click through anyway, and the
+        station has no modal dialogs by design - so the GUI deletes at once
+        and offers UNDO, which is this.
+
+        Refuses if a mission of that id exists again, rather than silently
+        replacing it: between the delete and the undo a teacher may have made
+        a new mission with the same name.
+        """
+        source = Path(trash_path)
+        if not (source / MISSION_FILE).is_file():
+            raise model.MissionError([f'{source.name} is not a mission in the trash'])
+        mission_id = source.name.rsplit('-', 1)[0]
+        if not model.ID_PATTERN.match(mission_id):
+            raise model.MissionError([f'cannot tell which mission {source.name} was'])
+        final = self.mission_dir(mission_id)
+        if final.exists():
+            raise model.MissionError(
+                [f'a mission called {mission_id!r} exists again, so this one '
+                 f'cannot go back'])
+        os.rename(source, final)
+        return self.load(mission_id)
+
     def ensure_seeded(self) -> list[str]:
         """Copy out every seed mission this data directory has never had.
 

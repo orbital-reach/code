@@ -1,8 +1,8 @@
 """The MISSION panel: choosing a mission, then flying it.
 
-Four pages in a stack - select, briefing, step, complete - and the rules for
-moving between them. `MissionView` owns the first; this file owns the rest and
-the navigation.
+Five pages in a stack - select, briefing, step, complete, edit - and the rules
+for moving between them. `MissionView` owns the first and `MissionEditor` the
+last; this file owns the three in the middle and all the navigation.
 
 **Advancing a step is a method, not a button handler.** `next_step()` and
 `previous_step()` are public and take no arguments, because the contract
@@ -17,13 +17,19 @@ lands it subscribes here rather than reaching inside the widgets.
 
 Nothing here is modal, and no page can dead-end: every page has a way back,
 including the completion page, or a child who finishes a mission is stuck
-looking at a picture.
+looking at a picture. The one dialog in the station is the editor's file
+picker, and it is injected rather than imported - see `mission_editor`.
+
+Opening the editor clears the mission being flown, which is what makes
+`next_step()` safely inert on the edit page: a teacher typing a step's text
+cannot be pushed into a briefing by someone leaning on the controller.
 """
 
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
                              QStackedWidget, QVBoxLayout, QWidget)
 
+from arm_station.ui.mission_editor import MissionEditor
 from arm_station.ui.mission_view import MissionView
 from arm_station.ui.pictures import PictureLabel
 
@@ -31,6 +37,7 @@ PAGE_SELECT = 0
 PAGE_BRIEFING = 1
 PAGE_STEP = 2
 PAGE_COMPLETE = 3
+PAGE_EDIT = 4
 
 PANEL_TITLE = 'MISSION'
 COMPLETE_HEADLINE = 'MISSION ACCOMPLISHED'
@@ -111,6 +118,12 @@ class MissionPanel(QFrame):
 
         self.select_view = MissionView(store)
         self.select_view.mission_chosen.connect(self.start_mission)
+        self.select_view.new_requested.connect(self.create_mission)
+        self.select_view.edit_requested.connect(self.edit_mission)
+
+        self.editor = MissionEditor(store)
+        self.editor.saved.connect(self._on_saved)
+        self.editor.cancelled.connect(self.back_to_select)
 
         self.briefing_page = _FlowPage()
         self.briefing_back = self.briefing_page.add_button(BACK_TEXT, 'missionBackButton')
@@ -130,7 +143,7 @@ class MissionPanel(QFrame):
 
         self.stack = QStackedWidget()
         for page in (self.select_view, self.briefing_page,
-                     self.step_page, self.complete_page):
+                     self.step_page, self.complete_page, self.editor):
             self.stack.addWidget(page)
 
         layout = QVBoxLayout(self)
@@ -200,6 +213,28 @@ class MissionPanel(QFrame):
         self.select_view.reload()
         self.stack.setCurrentIndex(PAGE_SELECT)
 
+    # --- authoring --------------------------------------------------------
+
+    def create_mission(self) -> None:
+        self._open_editor(None)
+
+    def edit_mission(self, mission) -> None:
+        self._open_editor(mission)
+
+    def _open_editor(self, mission) -> None:
+        self._mission = None
+        self.editor.load(mission)
+        self.title_label.setText(self.editor.title)
+        self.stack.setCurrentIndex(PAGE_EDIT)
+
+    def _on_saved(self, mission) -> None:
+        """Back to the list, with the saved mission picked out in it."""
+        self.back_to_select()
+        for row, shown in enumerate(self.select_view.missions_shown):
+            if shown.id == mission.id:
+                self.select_view.select_row(row)
+                return
+
     # --- drawing ----------------------------------------------------------
 
     def _image_path(self, relative):
@@ -250,3 +285,4 @@ class MissionPanel(QFrame):
     def set_store(self, store) -> None:
         self._store = store
         self.select_view.set_store(store)
+        self.editor._store = store

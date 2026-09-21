@@ -1,0 +1,63 @@
+# Every camera the station knows about, and where its pictures come from.
+#
+# SINGLE SOURCE OF TRUTH for the camera list. The station's camera window,
+# the launch files and the consistency tests all read this; nothing
+# re-derives it. `arm_station/test/test_camera_registry.py` asserts the
+# station's view of it, and each camera's topics follow
+# docs/station-contracts.md section 5 exactly:
+#
+#     /cameras/<id>/image_raw              sensor_msgs/Image
+#     /cameras/<id>/image_raw/compressed
+#     /cameras/<id>/camera_info            sensor_msgs/CameraInfo
+#     frame_id: <id>_optical_frame
+#
+# Downstream cannot tell which `source` produced a frame. That is the same
+# seam `hardware_plugin` gives the joints and `source:=usb` already gives the
+# wrist camera - moving a camera from simulation to hardware is a word in
+# this file, not a second pipeline.
+#
+# LIVENESS IS JUDGED FROM camera_info, NOT FROM IMAGES. Same publisher, same
+# rate, ~200 bytes, and no JPEG decode cost on the Pi. A camera whose images
+# stall but whose info keeps arriving is a camera with a rendering problem,
+# not a dead one, and the station should say different things about those.
+#
+# BIND USB CAMERAS BY PORT PATH, NEVER BY /dev/videoN. The numbering is not
+# stable across boots, and Arducams frequently share a USB serial number, so
+# serial is no better. The physical hub port IS the logical camera: move the
+# plug, move the name. `v4l2-ctl --list-devices` and
+# `ls -l /dev/v4l/by-path/` together tell you which path is which.
+
+version: 1
+
+cameras:
+
+  # The existing wrist camera. Its geometry, sensor settings and the whole
+  # argument for where it points live in
+  # config/camera_mounts/arducam_wrist.yaml and docs/wrist-camera.md.
+  #
+  # MIGRATION PENDING: it currently publishes /wrist_camera/* because
+  # arm_bringup/launch/camera.launch.xml predates this file. Until that
+  # launch becomes a wrapper (P4), the station will show it as STANDBY -
+  # which is the honest answer, and exactly what the overlay is for.
+  - id: wrist
+    label: Wrist
+    source: sim
+    # Only read when source is usb. Empty until the bracket is printed and
+    # the camera is plugged into a known port.
+    port_path: ''
+    description: Looks along the tool axis at whatever the gripper points at.
+
+  # Static cameras watching the enclosure. Sim-only for now; each becomes a
+  # real USB camera on the trailer by filling in port_path and flipping
+  # source to usb. Nothing downstream changes when that happens.
+  - id: overhead
+    label: Overhead
+    source: sim
+    port_path: ''
+    description: Looks straight down at the whole work area.
+
+  - id: side_left
+    label: Side view
+    source: sim
+    port_path: ''
+    description: Watches from the left so height is easy to judge.

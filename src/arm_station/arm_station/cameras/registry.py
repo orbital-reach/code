@@ -1,0 +1,219 @@
+"""The camera list, and how live each one is.
+
+No Qt and no rclpy. Reads `arm_description/config/cameras/cameras.yaml` -
+which is the single source of truth for what cameras exist - and turns it
+into `Camera` records with the topic names contracts section 5 specifies.
+Nothing here or in `ui/` ever spells a topic out by hand.
+
+This is the fourth thing the station reads out of another package's share
+directory, after the joy contract. Same rule applies, and it is why
+`test_camera_registry.py` asserts on the file rather than trusting it:
+a config left out of an install is simply absent, the source tree keeps
+working, and only a real run on the Pi fails.
+
+**Liveness comes from `camera_info`, not from images.** Same publisher, same
+rate, ~200 bytes, and no JPEG decode cost on the Pi - which matters because
+the station may be watching four of these at once on a board that is already
+short of headroom. A camera whose images stall while its info keeps arriving
+is a rendering problem, not a dead camera, and `Liveness` keeps those apart
+so the window can say different things about them.
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+REGISTRY_PACKAGE = 'arm_description'
+REGISTRY_RELATIVE = Path('config') / 'cameras' / 'cameras.yaml'
+
+SOURCE_SIM = 'sim'
+SOURCE_USB = 'usb'
+SOURCE_NET = 'net'
+SOURCES = (SOURCE_SIM, SOURCE_USB, SOURCE_NET)
+
+# Ids become topic names and frame ids, so they have to be plain.
+ID_CHARS = set('abcdefghijklmnopqrstuvwxyz0123456789_')
+
+# How long without a camera_info before a camera is called stale. Generous on
+# purpose: the sim renders at 10 Hz, and a Pi under load misses frames without
+# anything being wrong. STANDBY has to mean "this feed is gone", not "the Pi
+# was busy" - a child cannot tell those apart, so the station must.
+STALE_AFTER_S = 1.5
+
+# Where USB cameras are bound from. Never /dev/videoN: the numbering is not
+# stable across boots and Arducams share serial numbers.
+PORT_PATH_PREFIX = '/dev/v4l/by-path/'
+
+
+class RegistryError(RuntimeError):
+    """cameras.yaml is missing, unreadable, or says something impossible."""
+
+
+@dataclass(frozen=True)
+class Camera:
+    """One camera, and the topics it publishes on."""
+
+    id: str
+    label: str
+    source: str = SOURCE_SIM
+    port_path: str = ''
+    description: str = ''
+
+    @property
+    def namespace(self) -> str:
+        return f'/cameras/{self.id}'
+
+    @property
+    def image_topic(self) -> str:
+        return f'{self.namespace}/image_raw'
+
+    @property
+    def compressed_topic(self) -> str:
+        return f'{self.namespace}/image_raw/compressed'
+
+    @property
+    def info_topic(self) -> str:
+        return f'{self.namespace}/camera_info'
+
+    @property
+    def frame_id(self) -> str:
+        return f'{self.id}_optical_frame'
+
+    @property
+    def device(self) -> str:
+        """The full by-path device, or '' when this is not a USB camera."""
+        if self.source != SOURCE_USB or not self.port_path:
+            return ''
+        if self.port_path.startswith('/'):
+            return self.port_path
+        return PORT_PATH_PREFIX + self.port_path
+
+
+def registry_path(share_dir=None) -> Path:
+    """Locate `cameras.yaml`, preferring an explicit share directory."""
+    if share_dir is not None:
+        return Path(share_dir) / REGISTRY_RELATIVE
+    try:
+        from ament_index_python.packages import get_package_share_directory
+        share = get_package_share_directory(REGISTRY_PACKAGE)
+    except Exception as error:                        # noqa: BLE001
+        raise RegistryError(
+            f'cannot find the {REGISTRY_PACKAGE} package: {error}') from error
+    return Path(share) / REGISTRY_RELATIVE
+
+
+def from_dict(data) -> tuple:
+    """Parse the registry. Raises RegistryError listing every problem."""
+    if not isinstance(data, dict):
+        raise RegistryError('cameras.yaml is not a mapping')
+
+    problems = []
+    entries = data.get('cameras')
+    if not isinstance(entries, list) or not entries:
+        raise RegistryError('cameras.yaml lists no cameras')
+
+    cameras, seen = [], set()
+    for number, raw in enumerate(entries, start=1):
+        where = f'camera {number}'
+        if not isinstance(raw, dict):
+            problems.append(f'{where}: not a mapping')
+            continue
+
+        camera_id = raw.get('id')
+        if (not isinstance(camera_id, str) or not camera_id
+                or set(camera_id) - ID_CHARS):
+            problems.append(
+                f'{where}: id {camera_id!r} must be lower_case_with_underscores')
+            continue
+        if camera_id in seen:
+            problems.append(f'{where}: id {camera_id!r} is used twice')
+            continue
+        seen.add(camera_id)
+
+        source = raw.get('source', SOURCE_SIM)
+        if source not in SOURCES:
+            problems.append(f'{camera_id}: unknown source {source!r}')
+
+        port_path = raw.get('port_path', '') or ''
+        if source == SOURCE_USB and not port_path:
+            problems.append(
+                f'{camera_id}: a usb camera needs a port_path - bind by '
+                f'{PORT_PATH_PREFIX}, never /dev/videoN')
+        if port_path and '/dev/video' in port_path:
+            problems.append(
+                f'{camera_id}: port_path {port_path!r} is a device number, '
+                f'which is not stable across boots')
+
+        cameras.append(Camera(
+            id=camera_id,
+            label=str(raw.get('label') or camera_id.replace('_', ' ').title()),
+            source=source,
+            port_path=str(port_path),
+            description=str(raw.get('description', '')),
+        ))
+
+    if problems:
+        raise RegistryError('; '.join(problems))
+    return tuple(cameras)
+
+
+def load(share_dir=None) -> tuple:
+    """Every camera the robot declares, in the order the file lists them."""
+    path = registry_path(share_dir)
+    try:
+        data = yaml.safe_load(path.read_text(encoding='utf-8'))
+    except FileNotFoundError as error:
+        raise RegistryError(
+            f'{path} is missing. arm_description must be built and '
+            f'installed.') from error
+    except (OSError, yaml.YAMLError) as error:
+        raise RegistryError(f'{path} cannot be read: {error}') from error
+    return from_dict(data)
+
+
+class Liveness:
+    """Which cameras are currently publishing, judged from `camera_info`.
+
+    Deliberately clock-injected rather than reading the wall clock itself, so
+    a test can step time instead of sleeping through `STALE_AFTER_S`.
+    """
+
+    def __init__(self, cameras, clock=None, stale_after=STALE_AFTER_S):
+        import time
+        self._clock = clock or time.monotonic
+        self._stale_after = float(stale_after)
+        self._last_info = {}
+        self._last_image = {}
+        self._ids = tuple(camera.id for camera in cameras)
+
+    def saw_info(self, camera_id: str) -> None:
+        self._last_info[camera_id] = self._clock()
+
+    def saw_image(self, camera_id: str) -> None:
+        self._last_image[camera_id] = self._clock()
+
+    def age(self, camera_id: str):
+        """Seconds since this camera's last `camera_info`, or None if never."""
+        stamp = self._last_info.get(camera_id)
+        return None if stamp is None else self._clock() - stamp
+
+    def is_live(self, camera_id: str) -> bool:
+        age = self.age(camera_id)
+        return age is not None and age <= self._stale_after
+
+    def is_stalled(self, camera_id: str) -> bool:
+        """Info is arriving but pictures are not - a rendering problem.
+
+        Worth keeping separate from dead: the feed is coming back on its own,
+        and telling a child STANDBY for it would be wrong.
+        """
+        if not self.is_live(camera_id):
+            return False
+        stamp = self._last_image.get(camera_id)
+        if stamp is None:
+            return True
+        return (self._clock() - stamp) > self._stale_after
+
+    def live_ids(self) -> list:
+        return [camera_id for camera_id in self._ids if self.is_live(camera_id)]

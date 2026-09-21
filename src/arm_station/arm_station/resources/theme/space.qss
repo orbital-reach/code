@@ -261,3 +261,271 @@ QLabel#missionPicture {
     border: 1px solid $border;
     border-radius: 4px;
 }
+
+/* --- MISSION list tick boxes, options menu, undo strip (P2) ------------ */
+
+/* Same trap as QCheckBox#missionHidden: a styled QListWidget draws no check
+   indicator of its own, so a row's tick box vanishes silently. */
+QListWidget#missionList::indicator {
+    width: 15px;
+    height: 15px;
+    border: 1px solid $border;
+    border-radius: 3px;
+    background-color: $panel;
+}
+
+QListWidget#missionList::indicator:checked {
+    border: 1px solid $accent;
+    background-color: $accent;
+}
+
+QListWidget#missionList::indicator:disabled {
+    border: 1px solid $panel;
+    background-color: $panel;
+}
+
+QPushButton#missionOptions {
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 4px;
+    padding: 5px 10px;
+    font-size: 13px;
+}
+
+QPushButton#missionOptions:hover { border: 1px solid $accent_dim; }
+QPushButton#missionOptions::menu-indicator { width: 0px; }
+
+QMenu {
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $border;
+    padding: 4px;
+}
+
+QMenu::item { padding: 7px 18px; border-radius: 3px; }
+QMenu::item:selected { background-color: $accent_dim; }
+QMenu::item:disabled { color: $muted; }
+
+QWidget#missionUndoStrip {
+    background-color: $panel_light;
+    border: 1px solid $accent_dim;
+    border-radius: 4px;
+}
+
+QLabel#missionUndoText { color: $text; font-size: 13px; }
+
+QPushButton#missionUndo {
+    background-color: $accent_dim;
+    color: $text;
+    border: 1px solid $accent;
+    border-radius: 3px;
+    padding: 4px 14px;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+QPushButton#missionUndo:hover { background-color: $accent; color: $bg_deep; }
+
+/* --- MISSION editor (P2) ----------------------------------------------- */
+
+QScrollArea#editorScroll { background-color: transparent; border: none; }
+QScrollArea#editorScroll > QWidget > QWidget { background-color: transparent; }
+
+QLabel#editorCaption {
+    color: $accent;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 1px;
+}
+
+QLineEdit#editorName, QPlainTextEdit#editorText, QComboBox#editorDifficulty {
+    background-color: $bg_deep;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 15px;
+}
+
+QLineEdit#editorName:focus, QPlainTextEdit#editorText:focus { border: 1px solid $accent; }
+
+QComboBox#editorDifficulty QAbstractItemView {
+    background-color: $panel_light;
+    color: $text;
+    selection-background-color: $accent_dim;
+}
+
+QWidget#editorStep {
+    background-color: $panel_light;
+    border: 1px solid $border;
+    border-radius: 4px;
+}
+
+QLabel#editorStepHeading {
+    color: $accent;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 1px;
+}
+
+QPushButton#editorPictureButton, QPushButton#editorAddStep {
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 4px;
+    padding: 6px 12px;
+    font-size: 13px;
+}
+
+QPushButton#editorPictureButton:hover, QPushButton#editorAddStep:hover {
+    border: 1px solid $accent;
+}
+
+QPushButton#editorClearButton {
+    background-color: transparent;
+    color: $muted;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-size: 13px;
+}
+
+QPushButton#editorClearButton:hover { color: $danger; border: 1px solid $danger; }
+
+QLabel#editorPictureName { color: $muted; font-size: 12px; }
+
+QLabel#editorProblems {
+    color: $danger;
+    font-size: 13px;
+    background-color: $panel_light;
+    border-left: 3px solid $danger;
+    border-radius: 3px;
+    padding: 6px 8px;
+}
+
+/* --- CONTROLS panel (P3) ----------------------------------------------- */
+
+QScrollArea#controlScroll { background-color: transparent; border: none; }
+QScrollArea#controlScroll > QWidget > QWidget { background-color: transparent; }
+
+QLabel#controlCaption {
+    color: $muted;
+    font-size: 12px;
+    letter-spacing: 1px;
+}
+
+QLabel#choiceCaption {
+    color: $accent;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 1px;
+}
+
+QComboBox#modeBox {
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $accent_dim;
+    border-radius: 4px;
+    padding: 5px 10px;
+    font-size: 13px;
+}
+
+QComboBox#modeBox QAbstractItemView {
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $border;
+    selection-background-color: $accent_dim;
+}
+
+QPushButton#virtualButton, QPushButton#virtualSwitch {
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 5px;
+    padding: 8px 10px;
+    font-size: 14px;
+}
+
+QPushButton#virtualButton:hover, QPushButton#virtualSwitch:hover {
+    border: 1px solid $accent;
+}
+
+QPushButton#virtualButton:pressed { background-color: $accent_dim; }
+
+/* Lit means THE ARM SAYS SO - never the click. See controls.py. */
+QPushButton#virtualSwitch[lit="true"] {
+    background-color: $accent_dim;
+    color: $text;
+    border: 1px solid $accent;
+    font-weight: bold;
+}
+
+/* STOP. It has to be findable by a child who is not reading. */
+QPushButton#virtualSwitch[danger="true"] {
+    color: $danger;
+    border: 1px solid $danger;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+QPushButton#virtualSwitch[danger="true"][lit="true"] {
+    background-color: $danger;
+    color: $bg_deep;
+    border: 1px solid $danger;
+}
+
+/* --- Cameras window (P4) ----------------------------------------------- */
+
+QWidget#camerasPanel { background-color: $bg; }
+
+QFrame#cameraTile {
+    background-color: $panel;
+    border: 1px solid $border;
+    border-radius: 4px;
+}
+
+QLabel#cameraPicture {
+    background-color: $bg_deep;
+    border-radius: 3px;
+    color: $muted;
+    font-size: 15px;
+    font-weight: bold;
+    letter-spacing: 3px;
+}
+
+/* STANDBY means the feed is gone. It should read as absence, not alarm -
+   a red screen in front of a child suggests something broke. */
+QLabel#cameraPicture[state="STANDBY"] {
+    color: $muted;
+    border: 1px solid $border;
+}
+
+/* WAITING means info is still arriving: it is coming back on its own. */
+QLabel#cameraPicture[state="WAITING"] {
+    color: $warn;
+    border: 1px solid $warn;
+}
+
+QLabel#cameraCaption {
+    color: $accent;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    padding: 2px 0;
+}
+
+QPushButton#cameraEnlarge {
+    background-color: transparent;
+    color: $muted;
+    border: none;
+    font-size: 13px;
+    padding: 0;
+}
+
+QPushButton#cameraEnlarge:hover { color: $accent; }
+
+/* The tile a dragged camera is about to land on. */
+QFrame#cameraTile:focus, QFrame#cameraTile[dropTarget="true"] {
+    border: 1px solid $accent;
+}

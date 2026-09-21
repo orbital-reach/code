@@ -9,6 +9,7 @@ stays usable when the library is empty, broken or missing entirely.
 from dataclasses import replace
 
 import pytest
+from PyQt5.QtCore import Qt
 
 from arm_station.missions import model, search
 from arm_station.missions.store import MissionStore
@@ -196,3 +197,107 @@ def test_the_shell_passes_the_store_down(library, qapp):
     from arm_station.ui.shell import ShellController
     shell = ShellController(mission_store=library)
     assert shell.ops_view.mission_panel.select_view.missions_shown != []
+
+
+# --- changing the library: visibility --------------------------------------
+
+def test_unticking_a_row_hides_that_mission(library, qapp):
+    view = MissionView(library)
+    view.list_widget.item(0).setCheckState(Qt.Unchecked)
+    assert library.load('alpha').visible is False
+    assert 'alpha' not in [m.id for m in view.missions_shown]
+
+
+def test_ticking_a_hidden_mission_shows_it_again(library, qapp):
+    view = MissionView(library)
+    view.hidden_box.setChecked(True)
+    row = [m.id for m in view.missions_shown].index('charlie')
+    view.list_widget.item(row).setCheckState(Qt.Checked)
+    assert library.load('charlie').visible is True
+
+
+def test_redrawing_the_list_writes_nothing(library, qapp):
+    """setCheckState fires itemChanged exactly as a click does."""
+    view = MissionView(library)
+    before = {m.id: library.load(m.id).modified for m in view.missions_shown}
+    view.search_box.setText('a')
+    view.search_box.setText('')
+    view.sort_box.setCurrentIndex(1)
+    view.reload()
+    after = {mid: library.load(mid).modified for mid in before}
+    assert after == before, 'a redraw rewrote missions to disk'
+
+
+def test_a_read_only_mission_cannot_be_ticked(library, qapp):
+    view = MissionView(library)
+    view._missions = tuple(replace(m, read_only=True) for m in view._missions)
+    view.refresh()
+    assert not (view.list_widget.item(0).flags() & Qt.ItemIsUserCheckable)
+
+
+# --- changing the library: delete and undo ---------------------------------
+
+def test_deleting_the_selected_mission_removes_it_from_the_list(library, qapp):
+    view = MissionView(library)
+    view.select_row(0)
+    view.delete_selected()
+    assert 'alpha' not in [m.id for m in view.missions_shown]
+    assert not library.mission_dir('alpha').exists()
+
+
+def test_a_delete_offers_undo_and_the_undo_works(library, qapp):
+    view = MissionView(library)
+    view.select_row(0)
+    view.delete_selected()
+    assert view.undo_offered
+    assert 'Alpha Run' in view.undo_label.text()
+
+    view.undo_delete()
+    assert 'alpha' in [m.id for m in view.missions_shown]
+    assert library.load('alpha').name == 'Alpha Run'
+    assert not view.undo_offered
+
+
+def test_a_deleted_mission_goes_to_the_trash_not_away(library, qapp):
+    view = MissionView(library)
+    view.select_row(0)
+    view.delete_selected()
+    trashed = list(library.trash_dir.iterdir())
+    assert len(trashed) == 1 and (trashed[0] / 'mission.json').is_file()
+
+
+def test_delete_does_nothing_with_nothing_selected(library, qapp):
+    view = MissionView(library)
+    view.list_widget.setCurrentRow(-1)
+    view.delete_selected()
+    assert len(view.missions_shown) == 2
+
+
+def test_the_delete_action_is_disabled_until_something_is_picked(library, qapp):
+    view = MissionView(library)
+    view.list_widget.setCurrentRow(-1)
+    assert not view.delete_action.isEnabled()
+    view.select_row(0)
+    assert view.delete_action.isEnabled()
+
+
+def test_an_undo_blocked_by_a_new_mission_says_so_instead_of_crashing(library, qapp):
+    view = MissionView(library)
+    view.select_row(0)
+    view.delete_selected()
+    library.save(draft('alpha', name='A replacement'), new=True)
+    view.undo_delete()
+    assert not view.undo_offered
+    assert 'exists again' in view.undo_label.text()
+    assert library.load('alpha').name == 'A replacement'
+
+
+def test_changing_the_library_is_announced(library, qapp):
+    view = MissionView(library)
+    seen = []
+    view.library_changed.connect(lambda: seen.append(True))
+    view.select_row(0)
+    view.delete_selected()
+    view.undo_delete()
+    view.list_widget.item(0).setCheckState(Qt.Unchecked)
+    assert len(seen) == 3

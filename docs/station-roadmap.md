@@ -19,7 +19,7 @@ node.
 | Where it lives | `src/arm_station` (ament_python), plus small additions to `arm_teleop` and `arm_bringup` |
 | Where it runs | **The control Pi** (Pi 4 now; Pi 5 / Jetson / a second Pi possible). WSL2 is the development host only — D-011 |
 | Toolkit | PyQt5 (Qt5, apt) — see decision D-002 |
-| Current phase | **P2 — Mission interface**, in progress: the Qt-free data layer is done, no mission UI yet (P0 done 2026-09-17, P1 done 2026-09-19) |
+| Current phase | **P4** cameras (station half done) and **P5** deployment (launcher done), both in progress. P0 2026-09-17, P1 2026-09-19, P3 2026-09-20; P2 is demo-complete with only its hamburger menu outstanding |
 
 ## The rule for this file
 
@@ -209,10 +209,13 @@ cost far more time than checking.
 
 ## P2 — Mission interface · `IN PROGRESS`
 
-The Qt-free half is done and tested, and **the MISSION panel is now real** — a child
-can pick a mission from the library and fly it to MISSION ACCOMPLISHED. What is left
-is the authoring half: nothing in the GUI yet *writes* a mission, so the edit, hide
-and delete paths in `MissionStore` are still reachable only from Python.
+The MISSION panel is real from end to end: a grown-up can author a mission with
+pictures, and a child can pick it out of the library and fly it to MISSION
+ACCOMPLISHED.
+
+**P2's demo now passes**, and it is a test rather than a script somebody has to
+remember to run — `test_p2_demo.py`. Only the hamburger menu is outstanding, and
+nothing in the demo needs it.
 
 The data layer was built before any widget on purpose: every filtering and ordering
 rule is a one-line test that needs no display, which is the only way this stays
@@ -224,10 +227,14 @@ provable over SSH.
 - [x] Wire a `MissionStore` into `OpsView.mission_panel`
 - [x] Mission select screen: list, search, sort dropdown, show-hidden checkbox
 - [x] Briefing → steps → complete flow, with every way back
-- [ ] Per-mission options menu (edit / hide / delete) — the other half of the
-      "options dropdown" line; the panel reads the library but never writes it
-- [ ] Mission creation/edit page with image upload
-- [ ] Hamburger menu
+- [x] Per-mission visibility tick boxes, and delete-with-undo behind `Options` (D-014)
+- [x] Mission creation/edit page with image upload
+- [ ] Hamburger menu — **deferred, not forgotten.** It is one checklist line with
+      no contents ever specified, and the thing most likely to go in it is the
+      shutdown button, which is still an open question below (stack only or
+      `poweroff`? what stops a child pressing it?). Building it now would mean
+      inventing a spec and settling that question by accident. P2's demo does not
+      need it.
 
 **Demo when done:** author a mission through the file picker, hide it, search it, run
 it to MISSION ACCOMPLISHED, restart the app, it is still there.
@@ -294,6 +301,58 @@ page has its own way back, or a child who finishes is stuck looking at a picture
 `mission_started` / `step_changed` / `mission_completed` exist so that the P5
 `/station/mission_event` stub subscribes to the panel rather than reaching inside it.
 
+**Evidence — the write path, run on the Pi 2026-09-20:**
+
+```bash
+colcon test --packages-select arm_station && colcon test-result --verbose
+#   -> 260 tests, 0 errors, 0 failures, 0 skipped   (was 245)
+```
+
+Rendered offscreen: `The Invisible Wall` unticked and correctly showing as hidden,
+`Deleted "First Flight".` with a working **UNDO**, and the mission back in the list
+afterwards. `MissionStore.restore` is new, and refuses to put a mission back over a
+new one that has taken its id.
+
+**A Qt trap that would have written to disk on every keystroke.** Setting a list
+item's check state emits `itemChanged` exactly as a click does, so filling the list
+in `refresh()` fired the visibility handler once per row — every redraw would have
+rewritten every mission to disk, and a search that filtered a hidden mission out
+would have silently unhidden it. Fixed with a `_populating` guard, pinned by
+`test_redrawing_the_list_writes_nothing`, which compares every mission's `modified`
+stamp across a retype, a re-sort and a reload.
+
+**Evidence — the editor, and P2's own demo, run on the Pi 2026-09-20:**
+
+```bash
+colcon test --packages-select arm_station && colcon test-result --verbose
+#   -> 296 tests, 0 errors, 0 failures, 0 skipped   (was 260)
+
+python3 -m pytest test/test_p2_demo.py -q      # the demo above, executable
+#   -> 2 passed
+```
+
+`test_p2_demo.py` runs the line this phase is judged by — author through the file
+picker, hide it, search it, fly it to MISSION ACCOMPLISHED, restart, still there —
+through the real widgets, the real store and the shipped seed missions.
+
+**The file picker is injected, not imported.** `MissionEditor.pick_file` is a plain
+callable defaulting to `QFileDialog.getOpenFileName`; tests hand in a function
+returning a path. A modal is the one thing a headless test cannot drive, and this is
+the only modal in the station — keeping it behind a seam is what lets the whole
+authoring path be proved with no display.
+
+**Pictures are shrunk when chosen, not when saved.** `import_picture` puts a bounded
+copy in the editor's scratch directory the moment a file is picked, so a twelve-
+megapixel phone photo is never held whole and a mission folder stays small enough to
+carry on a USB stick. Nothing reaches the mission directory until Save, which is one
+atomic swap.
+
+**A trap the demo itself caught, which is the argument for writing it.** The first
+run asserted that searching `gripper` returned exactly the authored mission. It
+returned two — the shipped `satellite_panel` says "gripper" as well. The search was
+right and the assertion was wrong. Worth remembering when writing any test against
+the seed missions: they are real content with real words in them, not fixtures.
+
 **A theme trap.** Qt draws **no indicator at all** for a `QCheckBox` once the widget
 has any stylesheet rule, so `Show hidden` rendered as bare text with no box. Nothing
 failed and no warning appeared — it is only visible in a screenshot. Any styled
@@ -324,42 +383,368 @@ runs against the source tree, where data files are present whether or not the in
 would carry them. Anything that resolves a path relative to `__file__` needs a test
 that asserts on what `setup.py` ships, not on what the repo happens to contain.
 
-## P3 — Control panel + mode control · `NOT STARTED`
+## P3 — Control panel + mode control · `DONE 2026-09-20`
 
-- [ ] `/arm_teleop/set_*` absolute-set topics on `cartesian_teleop`
-- [ ] `config/joy_contract.yaml` in `arm_teleop` + contract test extended
-- [ ] Virtual joysticks / buttons / lit switches driven by a scheme YAML
-- [ ] Mode dropdown that relayouts the panel
+- [x] `/arm_teleop/set_*` absolute-set topics on `cartesian_teleop`
+- [x] `config/joy_contract.yaml` in `arm_teleop` + contract test extended
+- [x] The scheme layer: `control/contract.py`, `control/scheme.py`,
+      `resources/schemes/default.yaml` — all Qt-free
+- [x] Virtual joystick / slider / button / switch widgets drawn from a scheme
+- [x] `/joy` published by the station at 20 Hz, plus the arm's latched state in
+- [x] Mode dropdown that relayouts the panel
 
 **Demo when done:** `scripts/run_sim.sh keyboard:=false`, then drive the arm entirely
 from the on-screen panel.
 
-## P4 — Cameras window · `NOT STARTED`
+**Evidence — run on the Pi 2026-09-20, in `src/arm_teleop`:**
 
-- [ ] `cameras.yaml`; `cameras.launch.py`; `camera.launch.xml` becomes a wrapper
+```bash
+python3 -m pytest test/ -q
+#   -> 277 passed, 1 skipped in 62s   (was 231 before P3; includes flake8+pep257)
+#      test_set_topics.py        28
+#      test_joy_contract.py      43
+#      test_config_installed.py   3
+```
+
+That 62s is worth recording next to `docs/raspberry-pi.md` section 9: the same
+suite took **5m07s** earlier the same day with the control stack and the GUI
+running alongside it. Shut the stack down before testing.
+
+**Why absolute sets rather than more toggles.** A button only knows "the other way".
+An on-screen switch knows which way it wants to be, and it is drawn from the latched
+state topics — so the moment either end misses an edge, a toggle leaves the switch
+sitting permanently opposite the arm. The panel says what it wants; the latched
+topic is still the confirmation, and the GUI never assumes a set took effect.
+
+**Every set reaches the same private setter its button does.** That was already true
+for mode, heading lock, gravity lock and the enclosure. It was **not** true for halt,
+which was an inline toggle inside `_on_joy` — so adding `/arm_teleop/set_halted`
+meant extracting `_set_halted` first. `test_halt_button_and_topic_agree` is what
+stops that regressing into two owners of one piece of state.
+
+**Idempotence is a requirement, not a nicety**, because a panel is free to re-send
+what it believes. Re-sending a value republishes nothing and re-logs nothing —
+and, in the halt case, must not keep cancelling a drag that survived the first
+halt. `test_an_idempotent_halt_does_not_drop_a_drag` pins that specific side
+effect, which the extraction could easily have introduced.
+
+**P3's demo passes, against a live arm.** It cannot be a unit test the way P2's
+could - it needs an arm to drive - so it is a script:
+
+```bash
+scripts/run_robot.sh rviz:=false keyboard:=false &
+python3 scripts/demo_control_panel.py
+#   OK  panel learned the arm is in CARTESIAN from the latched topic
+#   OK  11 controls drawn for CARTESIAN
+#   OK  on-screen stick moved the arm: max joint delta 0.5176 rad
+#   OK  releasing stopped it: 0.00000 rad of drift over 1.5 s
+#   OK  STOP pressed -> /arm_teleop/halted came back -> the switch lit
+#   OK  pressed again -> halt released, switch dark
+#   OK  picking HEAD did not relayout yet - the panel waits for the arm
+#   OK  arm confirmed HEAD -> panel relayouted to 12 controls
+```
+
+`keyboard:=false` is load-bearing in that command: with `keyboard_teleop` also
+publishing `/joy` it would prove nothing about the panel.
+
+```bash
+colcon test --packages-select arm_station && colcon test-result --verbose
+#   -> 371 tests, 0 errors, 0 failures, 0 skipped   (was 296 at the end of P2)
+```
+
+**The panel's layout is data, and the data layer came first** — the same order
+that worked for missions, and for the same reason: every rule is then a one-line
+test that needs no display.
+
+- `control/contract.py` reads `joy_contract.yaml` and answers "which index is
+  this semantic, in this mode". Nothing else in `arm_station` knows an index.
+- `control/scheme.py` reads a scheme — which controls appear, in which mode,
+  driving which semantic — and validates it against the contract.
+- `resources/schemes/default.yaml` is the shipped panel: 11 controls in
+  CARTESIAN, 12 in HEAD, 8 in JOINT_EDIT, plus STOP, the walls switch and Go
+  home drawn in every mode.
+
+**`JoyFrame` is where the one real subtlety lives: axes are levels, buttons are
+edges.** A held stick must be re-sent every tick or `cartesian_teleop` drops it
+as stale; a press must go high for one cycle and then back down, or it reads as
+a hold. So `axes()` can be read repeatedly and `take_buttons()` reports the
+presses since the last call and forgets them. Getting that backwards gives an
+arm that stops while a child is still pushing, or a toggle that latches on —
+both of which read as the arm being broken. `test_joy_frame.py` pins both
+directions, including that taking the buttons does not centre a stick.
+
+**What the scheme check buys.** A typo'd semantic is the quietest bug available
+here: the control draws perfectly, a child presses it, nothing happens.
+`test_control_schemes.py` asserts every name in every shipped scheme exists in
+the contract — and catches an axis used in the wrong mode (`head_turn` in
+CARTESIAN), a reserved button being claimed, and an always-on control trying to
+drive an axis, which cannot work because an axis means different things per mode.
+
+**Three rules the panel enforces, all of them about safety rather than looks.**
+
+*A released stick centres.* A control that held its last value would leave a
+child's hand off the screen and the arm still moving. `release()` is called by
+every mouse-up, leave, hide and mode change, and the demo measures it: 0.00000
+rad of drift over 1.5 s after letting go.
+
+*A switch is lit by the arm, never by the click.* Pressing STOP sends an edge
+and nothing else; the button lights when `/arm_teleop/halted` comes back saying
+so. Contracts section 4 already said the latched topics are the confirmation
+channel. A switch that lit itself optimistically would show "walls on" over an
+arm whose guard was off — a lie about a safety feature, which is worse than no
+light at all.
+
+*The panel follows the arm's mode, not the dropdown.* Picking a mode publishes
+`/arm_teleop/set_mode` and waits. Relayouting on the click would put HEAD
+labels over an arm still flying CARTESIAN, with every stick doing something
+other than what it says.
+
+**A layout bug only a screenshot could catch.** Sticks and sliders have fixed
+sizes; buttons stretch. Putting both in one `QGridLayout` drew the sticks
+clipped and let a full-width choice row overlap them — every test passed, and
+the panel was unusable. Fixed by laying the axis controls out in their own row
+above the button grid, and by giving the scroll area a minimum height so it
+scrolls instead of squeezing. **Anything with a fixed-size custom-painted
+widget needs a rendered PNG in the loop; `QWidget.grab()` is cheap and the
+headless suite cannot see geometry.**
+
+**A near-miss worth recording.** That test file first located the contract with
+`parents[3]` instead of `parents[2]`, so its fixture called `pytest.skip` and
+**8 of its 21 tests silently stood down** — including the load-bearing one. Same
+shape as the tautological seed test from P2: a check that quietly evaluates to
+nothing. Replaced the skip with a plain assertion, because the two packages live
+in one repo and a missing contract is a failure, not a reason to stand down.
+
+**The packaging bug from P2 nearly shipped again, in the other direction.**
+`joy_contract.yaml` was not in `arm_teleop`'s `setup.py` `data_files`, so
+`colcon build` installed nothing and `install/arm_teleop/share/arm_teleop/config/`
+was empty — while every test passed, because they read the source tree. This one
+would have been worse than the seed-mission version: **arm_station reads this file
+out of arm_teleop's share directory**, so a package with a green test suite would
+have broken a different package at runtime on the Pi. Fixed by globbing `config/`
+rather than listing it, and `test_config_installed.py` now asserts every
+`config/*.yaml` reaches `share/`.
+
+Worth generalising: **anything one package reads from another package's `share/`
+needs a test that asserts on `setup.py`, not on the repo.** Two of these in two
+phases is a pattern, not bad luck.
+
+**The contract is now a file, not three files and a README table.**
+`arm_teleop/config/joy_contract.yaml` says what every axis and button index means,
+and `test_joy_contract.py` (43 tests) asserts it against the constants the nodes
+actually use, in both directions. This existed as prose while every `/joy`
+publisher was Python in one package; it stops being enough when the station draws
+an on-screen panel in a *different* package, because a panel that hardcoded
+"button 6 is halt" would be a fourth copy of the contract, drifting silently.
+
+The YAML carries meaning per mode, because axis indices are deliberately reused:
+axis 0 is forward/back in CARTESIAN and drives the selected joint in JOINT_EDIT —
+"a mode changes what the sticks MEAN, not how many there are". That reuse is
+exactly why the remaining P3 item is a mode dropdown that *relayouts* the panel
+rather than one fixed panel.
+
+It records indices and meaning, **not** bindings. Which key or widget produces a
+semantic is a control *scheme*, one per device, and schemes refer to the semantics
+named here. Keyboard bindings stay in `keyboard_teleop.py`, where
+`test_keyboard_contract.py` already holds them against these indices by driving
+the real node.
+
+Buttons 3-5 are listed as `reserved: true` — spoken for by assisted mode long
+before the station existed — so nothing claims them and a panel can grey them out
+rather than pretend they are free.
+
+**Unknown values are ignored with a warning, never raised.** These topics are
+reachable by anything on the network, and a typo in a shell must not take down the
+node holding the arm up.
+
+## P4 — Cameras window · `IN PROGRESS`
+
+**The station half is done; the simulator half cannot be built here.** Gazebo does
+not run on the Pi (`CLAUDE.md`), so the world, the xacro and the launch wiring are
+WSL2 work. They are listed separately below rather than left implicit, because a
+checklist that mixes "done" with "unverifiable from this machine" is how a phase
+gets called finished when it is not.
+
+Station side, all provable headless and done:
+
+- [x] `arm_description/config/cameras/cameras.yaml` — the camera registry
+- [x] `cameras/registry.py` — `Camera` records, contract topic names, and
+      `Liveness` judged from `camera_info` age
+- [x] Camera feeds and `camera_info` subscribed in `ros/bridge.py`, converted to
+      `QImage` at the boundary
+- [x] 4-up grid, thumbnail strip, swap / promote, STANDBY and WAITING overlays
+- [x] Real mouse drag-and-drop between the grid and the strip
+- [x] Enlarge one camera to fill the window, and restore
+
+Simulator side, **not started, and not verifiable on the Pi**:
+
 - [ ] `arducam_wrist_macro.xacro` gains a `name` param so it can be instantiated N times
 - [ ] 2–3 static cameras in the sim world
-- [ ] `VideoSource` ABC + ROS implementation
-- [ ] 4-up grid, laggy thumbnail strip, drag-and-drop swap, STANDBY overlay
+- [ ] `cameras.launch.py`; `camera.launch.xml` becomes a wrapper
 
 **Demo when done:** sim with three cameras; drag one into the main pane, kill its
-bridge, STANDBY appears within a second.
+bridge, STANDBY appears within a second. **The second half of that demo already
+passes** — `test_camera_view.py::test_a_feed_that_dies_falls_back_to_standby`
+steps a clock past `STALE_AFTER_S` and asserts the overlay. What is missing is a
+sim with three cameras to point it at.
 
-## P5 — Deployment + hardware seams · `NOT STARTED`
+**Evidence, run on the Pi 2026-09-20:**
+
+```bash
+colcon test --packages-select arm_station && colcon test-result --verbose
+#   -> 425 tests, 0 errors, 0 failures, 0 skipped   (was 371 at the end of P3)
+#      test_camera_registry.py  26
+#      test_camera_view.py      24
+#      test_bridge.py            4 more, real ROS round trips for frames and info
+```
+
+Rendered offscreen against the shipped registry: `overhead` and `side_left` showing
+frames, `wrist` showing **STANDBY** — which is correct, and is the migration being
+visible rather than hidden. `camera.launch.xml` still publishes `/wrist_camera/*`,
+not the contract's `/cameras/wrist/*`, and the overlay is exactly what should
+happen to a camera that is declared but not publishing.
+
+**Liveness is judged from `camera_info`, never from images**, per contracts section
+5: same publisher, same rate, ~200 bytes, no JPEG decode. That matters here more
+than anywhere else, because this window may be watching four feeds at once on a
+board that is already short of headroom.
+
+It also buys a distinction worth having. A feed whose pictures stall while its info
+keeps arriving is a **rendering** problem, not a dead camera, so it says WAITING and
+**keeps its last frame**. A feed whose info has stopped says STANDBY and **drops**
+it — a frozen picture of the arm somewhere it no longer is reads as the arm having
+stopped there, which is worse than showing nothing.
+
+**Drag-and-drop is now real, and it is still one caller of `swap()`.** Until
+2026-09-20 only tap-to-promote existed; the `swap()`/`promote()` machinery was
+written and tested but nothing dragged. `CameraTile` is now both a drag source
+and a drop target, and `dropEvent` does exactly one thing: emit
+`dropped_on(dragged, target)`, which the panel turns into a `swap`. Every rule
+about what rearranging *means* stays in the tested method.
+
+**A drag must not eat a tap.** The press is only remembered, not acted on; a
+drag starts once the pointer has travelled `QApplication.startDragDistance()`,
+and a release before that is a click. Without that threshold every slightly
+unsteady tap — which is most taps, by a child, on a touchscreen — would begin a
+drag and the tap would never arrive. `test_a_press_and_release_without_moving_is_a_click`
+pins it.
+
+**The drag carries a private mime type**, `application/x-arm-station-camera`,
+not `text/plain`. A file dragged from a browser onto the camera window must not
+rearrange it, and `test_a_drop_of_something_else_is_ignored` asserts that.
+
+**Enlarging is a view state, not a rearrangement.** `set_enlarged` does not
+touch `_order`, so restoring puts every camera back exactly where it was rather
+than where a swap would have left it — and the other cameras go to the strip
+rather than disappearing, so nothing a child was watching vanishes. Swapping
+still works while enlarged.
+
+**Dragging calls `swap()`, which is also a plain method.** Qt drag-and-drop is the
+one interaction a headless test cannot drive, so the rearranging lives behind
+`swap()` and `promote()` and the drop handler is one caller — the same rule
+`next_step()` and the control widgets already follow. Without it the fiddliest part
+of this window would be the least tested; with it, tapping a thumbnail (the
+touchscreen gesture) and dragging one are the same code path.
+
+**A liveness timer, not only an event.** A feed that stops sending generates nothing
+to react to, so `station_app` re-judges on a timer at `CAMERA_CHECK_HZ`, faster than
+`STALE_AFTER_S`. Anything whose failure mode is *absence* needs a clock, not a
+callback — the same shape as the supervisor's pending-future bug in P1.
+
+**A fourth cross-package read, and the error message earned its keep.** The registry
+lives in `arm_description`'s share directory. The first run failed with
+`cameras.yaml is missing. arm_description must be built and installed.` — which said
+exactly what to do, because P3's packaging bugs had already taught this repo to
+write that message. A `colcon build --packages-select arm_description` fixed it;
+that package installs `config/` wholesale in CMake, so no new install rule was
+needed.
+
+## P5 — Deployment + hardware seams · `IN PROGRESS`
 
 - [ ] `scripts/station_env.sh` + Fast-DDS unicast peers for the two-machine link
-- [ ] `.desktop` launcher + `scripts/run_station.sh`. **A desktop icon does not
-  read `~/.bashrc`**, so `run_station.sh` must source `/opt/ros/jazzy/setup.bash`
-  and the workspace itself. This exact bug class shipped once already:
-  `bootstrap.sh` ran rosdep before sourcing ROS, which the dev box's `.bashrc`
-  hid until the first real Pi (fixed 2026-09-19). Test launchers under
-  `env -i HOME="$HOME" PATH=/usr/bin:/bin`, not from a normal terminal.
+- [x] `.desktop` launcher + `scripts/run_station.sh` — **and it is tested under
+  `env -i`**, which is the only way this can be proved. See below.
 - [ ] `joy_source:=keyboard|arduino|gui|none`
 - [ ] `arm_teleop/arduino_teleop.py` with a fake-serial test
 - [ ] `/station/mission_event` and `/station/attention` stubs
-- [ ] `python3-pyqt5` added to `bootstrap.sh`
+- [x] `python3-pyqt5` reaches a fresh machine — **already true, by the better
+  mechanism.** See below.
 
 **Demo when done:** click the icon on the Pi desktop and the whole stack comes up.
+
+**Evidence — the launcher, run on the Pi 2026-09-20:**
+
+```bash
+env -i HOME="$HOME" PATH=/usr/bin:/bin bash scripts/run_station.sh --check
+#   ok: ROS jazzy and the workspace both sourced
+#       ros2        : /opt/ros/jazzy/bin/ros2
+#       arm_station : /home/orbitalreach/arm_ws/install/arm_station
+#       display     : none        (a warning, not a failure - see below)
+
+python3 -m pytest test/test_station_launcher.py -q      # in src/arm_station
+#   -> 16 passed
+```
+
+**`--check` exists so the launcher can be tested at all.** It does everything the
+real run does — sources ROS, sources the overlay, confirms `ros2` and
+`arm_station` are reachable — and then starts nothing. Without it the only way to
+test the environment setup would be to bring the whole exhibit up.
+
+**`env -i` is the point, not a detail.** Run from a developer's terminal this
+script will always appear to work, because the shell has already sourced
+everything for it. That is exactly how the bug class shipped here before:
+`bootstrap.sh` ran rosdep before sourcing ROS, and the dev box's `~/.bashrc` hid
+it until the first real Pi. A launcher test that inherits the tester's
+environment is testing the tester's environment.
+
+**A missing display is a warning, not an error.** Over SSH there is none, and
+`--check` has to stay usable there. The script also refuses to *guess* — forcing
+`WAYLAND_DISPLAY=wayland-0` would break a machine running X11, and
+`docs/station-gui-testing.md` section 2 already documents the right incantation.
+
+**Teardown accounts for the traps this repo has already recorded.** The GUI
+ignores SIGTERM, so `cleanup` uses `kill -9`; `kill_sim.sh` does not reap the
+supervisor or the station, so the trap handles both itself.
+
+**`--install-launcher` places the icon twice**, and the second one is the one
+that matters. The menu entry in `~/.local/share/applications/` is what a search
+finds; the copy on `~/Desktop` is what is simply *there* when the trailer is
+opened and nobody wants to go hunting.
+
+**The icon is drawn, not borrowed from a theme** — `scripts/arm-station.svg`,
+a cartoony robot arm reaching for the same gold star the mission-complete
+picture uses. It reads as *this* machine at a glance, which matters on a screen
+a child is looking at. Thick rounded strokes and high contrast on purpose:
+nothing thin enough to disappear at the 24px menu size.
+
+`Icon=` is an absolute path rather than a theme name. A custom icon that is not
+in the icon theme cache silently falls back to a generic one, and the cache is
+not guaranteed to have been refreshed the first time the launcher is clicked.
+
+**GNOME will not run a desktop launcher it does not trust.** It shows
+"Untrusted application launcher" and does nothing when clicked, with no error
+anywhere — and being executable is not enough. The file needs the
+`metadata::trusted` flag, which only `gio` can set. That step is easy to miss
+and looks exactly like a broken script rather than a permissions rule, so the
+installer does it and says which of the two happened. A machine with no
+`~/Desktop` (a headless Pi) gets the menu entry and no complaint.
+
+**`Terminal=true` in the `.desktop` is deliberate.** An exhibit that fails in
+front of children needs to say why to whoever is standing there; an icon that
+flickers and does nothing is worse than a window with an error in it.
+
+**`python3-pyqt5` needed no change, and that is the finding.** It is already an
+`<exec_depend>` in `arm_station/package.xml`, and step 4's rosdep line installs
+every such key on a fresh machine — confirmed with `rosdep keys --from-paths src
+--ignore-src`, which lists `python3-pyqt5` among its 18 keys, and with
+`rosdep resolve` for the station's ROS deps (`controller_manager_msgs` →
+`ros-jazzy-controller-manager-msgs`, and so on). Adding it to bootstrap's
+explicit apt line would have been a second copy of a dependency, which
+`bootstrap.sh` already argues against for `python3-pygame`. A note now sits
+beside that argument so the next reader does not "fix" this.
+
+(Those ROS keys are absent from `rosdep keys` output on this machine only
+because rosdep omits keys it can already satisfy locally.)
 
 ---
 

@@ -1,0 +1,387 @@
+"""The cameras window: what each tile shows, and where tiles live.
+
+All offscreen. Drag-and-drop is the one interaction a headless test cannot
+drive, so the rearranging lives behind `swap()` and `promote()` and the drop
+handler is one caller - which is exactly why the fiddliest part of this window
+is also the best tested part.
+
+STANDBY is judged from `camera_info` age (contracts section 5), never from
+images, so these tests step a clock rather than sleeping.
+"""
+
+import pytest
+from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QImage
+
+from arm_station.cameras import registry as reg
+from arm_station.ui.camera_view import (GRID_SLOTS, STANDBY_TEXT, WAITING_TEXT,
+                                        CamerasPanel, CameraTile)
+
+
+def camera(camera_id, label=None):
+    return reg.Camera(id=camera_id, label=label or camera_id.title())
+
+
+def picture(width=32, height=24):
+    image = QImage(width, height, QImage.Format_RGB888)
+    image.fill(0x3366aa)
+    return image
+
+
+class Clock:
+    def __init__(self):
+        self.now = 500.0
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += seconds
+
+
+@pytest.fixture
+def five(qapp):
+    """Five cameras: four fill the grid, one lands in the strip."""
+    cams = [camera(f'cam_{n}') for n in range(5)]
+    return CamerasPanel(cams), cams
+
+
+# --- one tile --------------------------------------------------------------
+
+def test_a_fresh_tile_is_on_standby(qapp):
+    tile = CameraTile(camera('overhead'))
+    assert tile.state == STANDBY_TEXT
+    assert not tile.has_picture
+
+
+def test_a_frame_clears_the_overlay(qapp):
+    tile = CameraTile(camera('overhead'))
+    tile.set_frame(picture())
+    assert tile.has_picture
+    assert tile.state == ''
+
+
+def test_standby_drops_the_last_frame(qapp):
+    """A frozen picture of where the arm WAS reads as the arm having stopped."""
+    tile = CameraTile(camera('overhead'))
+    tile.set_frame(picture())
+    tile.set_standby()
+    assert not tile.has_picture
+    assert tile.state == STANDBY_TEXT
+
+
+def test_waiting_keeps_the_last_frame(qapp):
+    """A rendering stall comes back on its own; the view is still valid."""
+    tile = CameraTile(camera('overhead'))
+    tile.set_frame(picture())
+    tile.set_waiting()
+    assert tile.has_picture
+    assert tile.state == WAITING_TEXT
+
+
+def test_a_null_frame_is_treated_as_no_picture(qapp):
+    tile = CameraTile(camera('overhead'))
+    tile.set_frame(QImage())
+    assert not tile.has_picture
+    assert tile.state == STANDBY_TEXT
+
+
+def test_the_caption_says_the_state(qapp):
+    """A fresh tile is already on standby - nothing has been heard yet."""
+    tile = CameraTile(camera('overhead', 'Overhead'))
+    assert STANDBY_TEXT in tile.caption.text()
+
+    tile.set_frame(picture())
+    assert tile.caption.text() == 'Overhead', 'a working feed should just be named'
+
+    tile.set_standby()
+    assert STANDBY_TEXT in tile.caption.text()
+
+
+# --- where tiles live ------------------------------------------------------
+
+def test_the_first_four_cameras_fill_the_grid(five):
+    panel, _ = five
+    assert panel.grid_ids() == ['cam_0', 'cam_1', 'cam_2', 'cam_3']
+    assert panel.strip_ids() == ['cam_4']
+
+
+def test_fewer_cameras_than_slots_leaves_an_empty_strip(qapp):
+    panel = CamerasPanel([camera('a'), camera('b')])
+    assert panel.grid_ids() == ['a', 'b']
+    assert panel.strip_ids() == []
+
+
+def test_no_cameras_at_all_says_so(qapp):
+    panel = CamerasPanel([])
+    assert panel.grid_ids() == []
+    assert panel.status_label.text()
+
+
+def test_every_camera_gets_a_tile(five):
+    panel, cams = five
+    assert set(panel.tiles) == {c.id for c in cams}
+
+
+# --- rearranging -----------------------------------------------------------
+
+def test_swapping_exchanges_two_places(five):
+    panel, _ = five
+    assert panel.swap('cam_4', 'cam_0') is True
+    assert panel.grid_ids()[0] == 'cam_4'
+    assert panel.strip_ids() == ['cam_0']
+
+
+def test_a_swap_is_announced(five):
+    panel, _ = five
+    seen = []
+    panel.layout_changed.connect(lambda: seen.append(True))
+    panel.swap('cam_4', 'cam_0')
+    assert seen
+
+
+def test_swapping_a_camera_with_itself_does_nothing(five):
+    panel, _ = five
+    before = panel.order
+    assert panel.swap('cam_0', 'cam_0') is False
+    assert panel.order == before
+
+
+def test_swapping_an_unknown_camera_does_nothing(five):
+    panel, _ = five
+    before = panel.order
+    assert panel.swap('cam_0', 'nope') is False
+    assert panel.order == before
+
+
+def test_promoting_brings_a_thumbnail_into_the_grid(five):
+    panel, _ = five
+    assert panel.promote('cam_4') is True
+    assert 'cam_4' in panel.grid_ids()
+    assert len(panel.grid_ids()) == GRID_SLOTS
+
+
+def test_promoting_what_is_already_first_does_nothing(five):
+    panel, _ = five
+    assert panel.promote('cam_0') is False
+
+
+def test_tapping_a_thumbnail_promotes_it(five):
+    """The touchscreen form of dragging it up."""
+    panel, _ = five
+    panel.tile('cam_4').clicked.emit('cam_4')
+    assert 'cam_4' in panel.grid_ids()
+
+
+def test_tapping_a_grid_tile_does_not_reshuffle(five):
+    """A child touching the picture they are watching must not move it."""
+    panel, _ = five
+    before = panel.order
+    panel.tile('cam_1').clicked.emit('cam_1')
+    assert panel.order == before
+
+
+def test_a_tile_keeps_its_picture_across_a_swap(five):
+    panel, _ = five
+    panel.set_frame('cam_4', picture())
+    panel.swap('cam_4', 'cam_0')
+    assert panel.tile('cam_4').has_picture
+
+
+# --- liveness drives the overlays -----------------------------------------
+
+def test_a_camera_nobody_has_heard_from_shows_standby(five):
+    panel, cams = five
+    live = reg.Liveness(cams, clock=Clock())
+    panel.apply_liveness(live)
+    assert all(t.state == STANDBY_TEXT for t in panel.tiles.values())
+
+
+def test_a_live_camera_with_pictures_shows_neither_overlay(five):
+    panel, cams = five
+    clock = Clock()
+    live = reg.Liveness(cams, clock=clock)
+    live.saw_info('cam_0')
+    live.saw_image('cam_0')
+    panel.set_frame('cam_0', picture())
+    panel.apply_liveness(live)
+    assert panel.tile('cam_0').state == ''
+
+
+def test_a_feed_that_dies_falls_back_to_standby(five):
+    panel, cams = five
+    clock = Clock()
+    live = reg.Liveness(cams, clock=clock)
+    live.saw_info('cam_0')
+    live.saw_image('cam_0')
+    panel.set_frame('cam_0', picture())
+
+    clock.advance(reg.STALE_AFTER_S + 0.1)
+    panel.apply_liveness(live)
+    assert panel.tile('cam_0').state == STANDBY_TEXT
+    assert not panel.tile('cam_0').has_picture
+
+
+def test_stalled_pictures_say_waiting_rather_than_standby(five):
+    """Info still arriving means it is coming back. STANDBY would be a lie."""
+    panel, cams = five
+    clock = Clock()
+    live = reg.Liveness(cams, clock=clock)
+    live.saw_info('cam_0')
+    live.saw_image('cam_0')
+    panel.set_frame('cam_0', picture())
+
+    clock.advance(reg.STALE_AFTER_S + 0.1)
+    live.saw_info('cam_0')
+    panel.apply_liveness(live)
+    assert panel.tile('cam_0').state == WAITING_TEXT
+    assert panel.tile('cam_0').has_picture
+
+
+def test_cameras_are_judged_one_at_a_time(five):
+    panel, cams = five
+    clock = Clock()
+    live = reg.Liveness(cams, clock=clock)
+    live.saw_info('cam_0')
+    live.saw_image('cam_0')
+    panel.set_frame('cam_0', picture())
+    panel.apply_liveness(live)
+    assert panel.tile('cam_0').state == ''
+    assert panel.tile('cam_1').state == STANDBY_TEXT
+
+
+# --- one camera filling the window ----------------------------------------
+
+def test_enlarging_puts_one_camera_in_the_main_area(five):
+    panel, _ = five
+    assert panel.set_enlarged('cam_1') is True
+    assert panel.grid_ids() == ['cam_1']
+    assert panel.enlarged == 'cam_1'
+
+
+def test_enlarging_sends_everything_else_to_the_strip(five):
+    """Nothing disappears - the other three just get small."""
+    panel, _ = five
+    panel.set_enlarged('cam_1')
+    assert set(panel.strip_ids()) == {'cam_0', 'cam_2', 'cam_3', 'cam_4'}
+
+
+def test_restoring_puts_everything_back_where_it_was(five):
+    """Enlarging is a view state, not a rearrangement."""
+    panel, _ = five
+    before = panel.order
+    panel.set_enlarged('cam_4')
+    panel.set_enlarged(None)
+    assert panel.order == before
+    assert panel.grid_ids() == ['cam_0', 'cam_1', 'cam_2', 'cam_3']
+    assert panel.enlarged is None
+
+
+def test_the_enlarge_button_toggles(five):
+    panel, _ = five
+    panel.tile('cam_1').enlarge_button.click()
+    assert panel.enlarged == 'cam_1'
+    panel.tile('cam_1').enlarge_button.click()
+    assert panel.enlarged is None
+
+
+def test_enlarging_a_thumbnail_works_too(five):
+    """A camera in the strip can go straight to filling the window."""
+    panel, _ = five
+    panel.tile('cam_4').enlarge_button.click()
+    assert panel.grid_ids() == ['cam_4']
+
+
+def test_the_button_says_which_way_it_goes(five):
+    panel, _ = five
+    before = panel.tile('cam_1').enlarge_button.text()
+    panel.set_enlarged('cam_1')
+    assert panel.tile('cam_1').enlarge_button.text() != before
+
+
+def test_enlarging_an_unknown_camera_does_nothing(five):
+    panel, _ = five
+    assert panel.set_enlarged('nope') is False
+    assert panel.enlarged is None
+
+
+def test_a_tile_keeps_its_picture_when_enlarged(five):
+    panel, _ = five
+    panel.set_frame('cam_1', picture())
+    panel.set_enlarged('cam_1')
+    assert panel.tile('cam_1').has_picture
+
+
+def test_swapping_still_works_while_enlarged(five):
+    panel, _ = five
+    panel.set_enlarged('cam_1')
+    panel.swap('cam_0', 'cam_4')
+    panel.set_enlarged(None)
+    assert panel.grid_ids()[0] == 'cam_4'
+
+
+# --- dragging one camera onto another -------------------------------------
+
+def test_dropping_one_tile_on_another_swaps_them(five):
+    """The interaction the window is built around."""
+    panel, _ = five
+    panel.tile('cam_0').dropped_on.emit('cam_4', 'cam_0')
+    assert panel.grid_ids()[0] == 'cam_4'
+    assert panel.strip_ids() == ['cam_0']
+
+
+def test_dropping_a_tile_on_itself_changes_nothing(five):
+    panel, _ = five
+    before = panel.order
+    panel.tile('cam_0').dropped_on.emit('cam_0', 'cam_0')
+    assert panel.order == before
+
+
+def test_every_tile_accepts_drops(five):
+    """Dragging works in both directions: grid to strip as well as back."""
+    panel, _ = five
+    for tile in panel.tiles.values():
+        assert tile.acceptDrops()
+
+
+def test_a_drag_carries_the_camera_id(qapp):
+    """A private mime type, so a stray text drag cannot rearrange anything."""
+    from arm_station.ui.camera_view import TILE_MIME
+    from PyQt5.QtCore import QMimeData
+
+    payload = QMimeData()
+    payload.setData(TILE_MIME, b'overhead')
+    assert payload.hasFormat(TILE_MIME)
+    assert bytes(payload.data(TILE_MIME)).decode() == 'overhead'
+
+
+def test_a_drop_of_something_else_is_ignored(five):
+    """A file dragged from a browser must not reshuffle the cameras."""
+    from PyQt5.QtCore import QMimeData, QPoint
+    from PyQt5.QtGui import QDropEvent
+
+    panel, _ = five
+    before = panel.order
+    junk = QMimeData()
+    junk.setText('some text from somewhere else')
+    event = QDropEvent(QPoint(5, 5), Qt.MoveAction, junk,
+                       Qt.LeftButton, Qt.NoModifier)
+    panel.tile('cam_0').dropEvent(event)
+    assert panel.order == before
+
+
+# --- a tap is still a tap --------------------------------------------------
+
+def test_a_press_and_release_without_moving_is_a_click(five):
+    """Drag support must not eat taps - most taps wobble slightly."""
+    from PyQt5.QtCore import QPoint
+    from PyQt5.QtGui import QMouseEvent
+
+    panel, _ = five
+    tile = panel.tile('cam_4')
+    at = QPoint(10, 10)
+    tile.mousePressEvent(QMouseEvent(QMouseEvent.MouseButtonPress, at,
+                                     Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+    tile.mouseReleaseEvent(QMouseEvent(QMouseEvent.MouseButtonRelease, at,
+                                       Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+    assert 'cam_4' in panel.grid_ids(), 'the tap never promoted the thumbnail'

@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+#
+# Bring the whole operator station up: control stack, supervisor, GUI.
+#
+# This is what the desktop icon runs, and that is the reason it exists rather
+# than a line of documentation telling someone to run three commands.
+#
+# A DESKTOP ICON DOES NOT READ ~/.bashrc. Nothing is sourced for it: no
+# ROS_DISTRO, no AMENT_PREFIX_PATH, no workspace overlay. Every one of those
+# has to be established here, by this file, from absolute paths. That bug
+# class has already shipped in this repo once - bootstrap.sh ran rosdep before
+# sourcing ROS, and the dev box's ~/.bashrc hid it until the first real Pi
+# (fixed 2026-09-19).
+#
+# So: TEST THIS UNDER A STRIPPED ENVIRONMENT, never from your own terminal,
+# where your shell has already done the work for it:
+#
+#     env -i HOME="$HOME" PATH=/usr/bin:/bin scripts/run_station.sh --check
+#
+# `--check` does everything except start anything, which is what makes that
+# testable at all. test_station_launcher.py runs exactly that command.
+#
+# Usage:
+#   scripts/run_station.sh                    # the whole exhibit
+#   scripts/run_station.sh --check            # verify the environment, start nothing
+#   scripts/run_station.sh --no-stack         # GUI only, against a stack already up
+#   scripts/run_station.sh --install-launcher # icon on the desktop AND in the menu
+set -eu
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WS_ROOT="$(dirname "$SCRIPT_DIR")"
+ROS_DISTRO_SETUP="${ROS_DISTRO_SETUP:-/opt/ros/jazzy/setup.bash}"
+DESKTOP_TEMPLATE="$SCRIPT_DIR/arm-station.desktop.in"
+DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+DESKTOP_FILE="$DESKTOP_DIR/arm-station.desktop"
+
+CHECK_ONLY=0
+WITH_STACK=1
+INSTALL_LAUNCHER=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --check) CHECK_ONLY=1; shift ;;
+    --no-stack) WITH_STACK=0; shift ;;
+    --install-launcher) INSTALL_LAUNCHER=1; shift ;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    *) echo "error: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+
+die() { echo "error: $*" >&2; exit 1; }
+
+# ---- install the desktop entry, then stop ----------------------------------
+# Done before the ROS checks on purpose: putting the icon in the menu is
+# useful on a machine where the workspace is not built yet.
+if [ "$INSTALL_LAUNCHER" -eq 1 ]; then
+  [ -f "$DESKTOP_TEMPLATE" ] || die "$DESKTOP_TEMPLATE is missing."
+  mkdir -p "$DESKTOP_DIR"
+  # The Exec path has to be absolute: a .desktop file has no working
+  # directory, and a relative path silently does nothing when clicked.
+  sed "s|@WS_ROOT@|$WS_ROOT|g" "$DESKTOP_TEMPLATE" > "$DESKTOP_FILE"
+  chmod +x "$DESKTOP_FILE"
+  command -v update-desktop-database >/dev/null 2>&1 \
+    && update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
+  echo "installed $DESKTOP_FILE"
+  echo "  -> $WS_ROOT/scripts/run_station.sh"
+
+  # And an icon on the desktop itself, which is what an operator actually
+  # looks for. The menu entry above is what a search finds; this is what is
+  # there when the trailer is opened and nobody wants to go hunting.
+  #
+  # GNOME refuses to run a desktop launcher it does not trust - it shows
+  # "Untrusted application launcher" and does nothing when clicked, with no
+  # error anywhere. Being executable is not enough; the file needs the
+  # metadata::trusted flag, which only gio can set. This is the step that is
+  # easy to miss and looks like a broken script rather than a permissions
+  # rule.
+  DESKTOP_HOME="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
+  if [ -d "$DESKTOP_HOME" ]; then
+    ICON="$DESKTOP_HOME/arm-station.desktop"
+    cp "$DESKTOP_FILE" "$ICON"
+    chmod +x "$ICON"
+    if command -v gio >/dev/null 2>&1; then
+      gio set "$ICON" metadata::trusted true 2>/dev/null \
+        && echo "installed $ICON (trusted)" \
+        || echo "installed $ICON (could not mark trusted - right-click it and choose Allow Launching)"
+    else
+      echo "installed $ICON"
+      echo "  note: gio is not available, so it is not marked trusted."
+      echo "        Right-click it and choose Allow Launching."
+    fi
+  else
+    echo "  (no desktop folder at $DESKTOP_HOME - menu entry only)"
+  fi
+  exit 0
+fi
+
+# ---- the environment a desktop icon does not give us -----------------------
+[ -f "$ROS_DISTRO_SETUP" ] || die "$ROS_DISTRO_SETUP not found. Is ROS 2 installed?
+       Run $SCRIPT_DIR/bootstrap.sh first."
+[ -f "$WS_ROOT/install/setup.bash" ] || die "$WS_ROOT/install is missing - run 'colcon build' first."
+
+# ROS's generated setup scripts read unset variables, so -u must be off.
+set +u
+# shellcheck disable=SC1090
+source "$ROS_DISTRO_SETUP"
+# shellcheck disable=SC1091
+source "$WS_ROOT/install/setup.bash"
+set -u
+
+command -v ros2 >/dev/null 2>&1 || die "ros2 is not on PATH even after sourcing. The install tree may be broken."
+
+# The station is a Qt app and needs somewhere to draw. A desktop session
+# provides this; an SSH shell does not, which is the usual reason this fails.
+# Checked rather than forced: guessing wayland-0 on a machine running X11
+# would break a working setup. docs/station-gui-testing.md section 2.
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ]; then
+  echo "warning: neither WAYLAND_DISPLAY nor DISPLAY is set - the GUI has nowhere" >&2
+  echo "         to draw. From an SSH shell see docs/station-gui-testing.md sec 2." >&2
+fi
+
+if [ "$CHECK_ONLY" -eq 1 ]; then
+  echo "ok: ROS $(printf '%s' "${ROS_DISTRO:-unknown}") and the workspace both sourced"
+  echo "    ros2            : $(command -v ros2)"
+  echo "    arm_station     : $(ros2 pkg prefix arm_station 2>/dev/null || echo MISSING)"
+  echo "    display         : ${WAYLAND_DISPLAY:-${DISPLAY:-none}}"
+  exit 0
+fi
+
+# ---- bring it up -----------------------------------------------------------
+PIDS=()
+
+cleanup() {
+  # The GUI ignores SIGTERM: Qt installs no handler, so app.exec_() carries
+  # on and a plain kill leaves a second station on the screen next time.
+  # docs/station-gui-testing.md section 4.
+  for pid in "${PIDS[@]:-}"; do
+    [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null || true
+  done
+  "$SCRIPT_DIR/kill_sim.sh" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT INT TERM
+
+if [ "$WITH_STACK" -eq 1 ]; then
+  echo "starting the control stack..."
+  # rviz off: D-012 parks the embed, and the Pi has better uses for the
+  # frames. keyboard off: the on-screen panel is the operator's input, and a
+  # second /joy publisher would fight it.
+  setsid "$SCRIPT_DIR/run_robot.sh" rviz:=false keyboard:=false \
+    > "${TMPDIR:-/tmp}/arm_station_stack.log" 2>&1 < /dev/null &
+  sleep 20
+fi
+
+echo "starting the supervisor..."
+ros2 run arm_station station_supervisor \
+  > "${TMPDIR:-/tmp}/arm_station_supervisor.log" 2>&1 < /dev/null &
+PIDS+=($!)
+
+echo "starting the station..."
+# Foreground: when the operator closes the window, the trap above tears the
+# rest down. That is the whole point of running it last.
+ros2 run arm_station station

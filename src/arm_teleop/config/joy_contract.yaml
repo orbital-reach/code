@@ -1,0 +1,178 @@
+# The /joy contract, in one machine-readable place.
+#
+# WHAT THIS IS FOR. Until now the contract lived in three Python files and a
+# README table: keyboard_teleop decides which index a key sends,
+# cartesian_teleop and gripper_teleop decide what each index does, and
+# arm_teleop_README.md describes it in prose. That was fine while every
+# publisher of /joy was Python in this package. It stops being fine when the
+# operator station draws an on-screen control panel, because a panel that
+# hardcoded "button 6 is halt" would be a fourth copy of the contract, in a
+# different package, drifting silently.
+#
+# So this file is the source of truth for INDICES AND MEANING, and
+# test_joy_contract.py asserts it matches the constants the nodes actually
+# use. Anything building a control surface reads this; nothing re-derives it.
+#
+# WHAT THIS IS NOT. It does not say which key, stick or on-screen widget
+# produces a semantic - that is a control SCHEME, one per input device, and a
+# scheme refers to the semantics named here. Keyboard bindings stay in
+# keyboard_teleop.py, where test_keyboard_contract.py already holds them
+# against these indices by driving the real node.
+#
+# A NOTE ON MODES. Axis indices are reused across modes on purpose: "a mode
+# changes what the sticks MEAN, not how many there are"
+# (cartesian_teleop.py). Axis 0 is forward/back in CARTESIAN, and drives the
+# selected joint in JOINT_EDIT. That reuse is why `modes` below is a mapping
+# rather than a single semantic, and it is the reason P3 wants a mode
+# dropdown that relayouts the panel rather than one fixed panel.
+
+version: 1
+
+# Padded by every reader, so a device with fewer axes or buttons keeps
+# working and simply never asks for the ones it lacks. See _on_joy's padding
+# and _pressed's out-of-range default.
+num_axes: 10
+num_buttons: 15
+
+# --- axes ------------------------------------------------------------------
+# `modes` maps a mode name to the semantic that index carries in that mode.
+# A mode absent from the mapping means the axis does nothing there.
+axes:
+  - index: 0
+    label: Forward / back
+    modes:
+      CARTESIAN: linear_x
+      HEAD: linear_x
+      JOINT_EDIT: joint_jog
+
+  - index: 1
+    label: Left / right
+    modes:
+      CARTESIAN: linear_y
+      HEAD: linear_y
+
+  - index: 2
+    label: Up / down
+    modes:
+      CARTESIAN: linear_z
+      HEAD: linear_z
+
+  # In HEAD the orientation trio is re-cut: the request was that the end
+  # effector should not ROLL but ROTATE, and on this arm those differ.
+  - index: 3
+    label: Roll / spin
+    modes:
+      CARTESIAN: angular_roll
+      HEAD: head_spin
+
+  - index: 4
+    label: Pitch / tilt
+    modes:
+      CARTESIAN: angular_pitch
+      HEAD: head_tilt
+
+  - index: 5
+    label: Yaw
+    modes:
+      CARTESIAN: angular_yaw
+      HEAD: head_yaw
+
+  # Appended rather than overloaded: HEAD needs three translations, three
+  # orientation controls and three aim controls live at once, and nothing
+  # legitimate was left to reuse. A six-axis device never sends these.
+  - index: 6
+    label: Aim turn
+    modes:
+      HEAD: head_turn
+
+  - index: 7
+    label: Aim nod
+    modes:
+      HEAD: head_nod
+
+  - index: 8
+    label: Aim swing
+    modes:
+      HEAD: head_swing
+
+  # Owned by gripper_teleop, not cartesian_teleop.
+  - index: 9
+    label: Open / close gripper
+    owner: gripper_teleop
+    modes:
+      CARTESIAN: gripper
+      HEAD: gripper
+      JOINT_EDIT: gripper
+
+# --- buttons ---------------------------------------------------------------
+# All edge-triggered: a publisher must hold one high for at least one cycle.
+# keyboard_teleop holds for three.
+buttons:
+  - index: 0
+    semantic: heading_lock_horizontal
+    label: Keep level
+
+  - index: 1
+    semantic: heading_lock_down
+    label: Point down
+
+  - index: 2
+    semantic: heading_lock_free
+    label: Free aim
+
+  # Buttons 3-5 were reserved for assisted mode long before the station
+  # existed (arm_teleop_README.md), and the mission step-advance is intended
+  # to land on button 4 as reserved. They are listed so that nothing else
+  # claims them, and so a panel can grey them out rather than omit them.
+  - index: 3
+    semantic: assisted_toggle
+    label: Manual / assisted
+    reserved: true
+
+  - index: 4
+    semantic: next_step
+    label: Next step
+    reserved: true
+
+  - index: 5
+    semantic: grasp
+    label: Grasp
+    reserved: true
+
+  - index: 6
+    semantic: halt
+    label: STOP
+    latching: true
+
+  - index: 7
+    semantic: joint_edit
+    label: Edit one joint
+
+  - index: 8
+    semantic: joint_prev
+    label: Previous joint
+
+  - index: 9
+    semantic: joint_next
+    label: Next joint
+
+  - index: 10
+    semantic: go_home
+    label: Go home
+
+  - index: 11
+    semantic: head_mode
+    label: Head mode
+
+  - index: 12
+    semantic: gravity_lock
+    label: Keep upright
+
+  - index: 13
+    semantic: enclosure
+    label: Invisible walls
+
+  - index: 14
+    semantic: gripper_toggle
+    label: Open / close
+    owner: gripper_teleop

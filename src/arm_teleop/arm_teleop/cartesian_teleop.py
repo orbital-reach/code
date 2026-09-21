@@ -1263,6 +1263,30 @@ class CartesianTeleop(Node):
         self.create_subscription(String, '/arm_teleop/select_joint',
                                  self._on_select_joint, 10)
 
+        # Absolute SET topics, for the operator station's control panel
+        # (docs/station-contracts.md section 4). These sit alongside the
+        # /joy toggles rather than replacing them: an on-screen switch knows
+        # which way it wants to be, whereas a button only knows "the other
+        # way", and the two disagree the moment either misses an edge.
+        #
+        # Reliable and queued, unlike /joy: these are individual decisions,
+        # not a stream where only the newest sample matters, and dropping
+        # "halt on" is not something to be relaxed about.
+        #
+        # Every one of them calls the same private setter the button handler
+        # calls, so the toggles keep working unchanged and there is only one
+        # place per piece of state where anything actually happens.
+        self.create_subscription(String, '/arm_teleop/set_mode',
+                                 self._on_set_mode, 10)
+        self.create_subscription(String, '/arm_teleop/set_heading_lock',
+                                 self._on_set_heading_lock, 10)
+        self.create_subscription(Bool, '/arm_teleop/set_gravity_lock',
+                                 self._on_set_gravity_lock, 10)
+        self.create_subscription(Bool, '/arm_teleop/set_enclosure',
+                                 self._on_set_enclosure, 10)
+        self.create_subscription(Bool, '/arm_teleop/set_halted',
+                                 self._on_set_halted, 10)
+
         # Mode and selection are state, not events: transient-local so RViz,
         # the marker node, or a shell that starts late still learns what is
         # going on without waiting for the next change.
@@ -1350,14 +1374,7 @@ class CartesianTeleop(Node):
         self.last_joy_time = self.get_clock().now()
 
         if self._pressed(msg, BUTTON_HALT):
-            self.halted = not self.halted
-            self.halted_pub.publish(Bool(data=self.halted))
-            # A drag pending at the moment of a halt must not resume the
-            # instant the halt is released.
-            self.jog_goal.clear()
-            self.get_logger().warn(
-                'HALTED - press again to resume' if self.halted
-                else 'resuming')
+            self._set_halted(not self.halted)
         if self._pressed(msg, BUTTON_JOINT_EDIT):
             self._set_mode(self.base_mode if self.mode == MODE_JOINT_EDIT
                            else MODE_JOINT_EDIT)
@@ -1478,6 +1495,48 @@ class CartesianTeleop(Node):
         self.mode_pub.publish(String(data=self.mode))
         self.selected_pub.publish(String(data=self.joint_names[self.selected]))
 
+    # ---- absolute set topics ---------------------------------------------
+
+    def _on_set_mode(self, msg):
+        """
+        Set the mode outright. An unknown value is ignored with a warning.
+
+        Ignoring rather than raising is deliberate: this topic is reachable
+        by anything on the network, and a typo in a shell must not take down
+        the node that is holding the arm up.
+        """
+        wanted = msg.data.strip().upper()
+        if wanted not in (MODE_CARTESIAN, MODE_HEAD, MODE_JOINT_EDIT, MODE_HOME):
+            self.get_logger().warn(
+                f'set_mode: ignoring unknown mode {msg.data!r}. Known modes '
+                f'are {MODE_CARTESIAN}, {MODE_HEAD}, {MODE_JOINT_EDIT} and '
+                f'{MODE_HOME}.')
+            return
+        self._set_mode(wanted)
+
+    def _on_set_heading_lock(self, msg):
+        """Set the heading lock outright. Unknown values ignored with a warning."""
+        wanted = msg.data.strip().lower()
+        if wanted not in (HEADING_LOCK_NONE, HEADING_LOCK_HORIZONTAL,
+                          HEADING_LOCK_DOWN):
+            self.get_logger().warn(
+                f'set_heading_lock: ignoring unknown lock {msg.data!r}. Known '
+                f'locks are {HEADING_LOCK_NONE!r}, '
+                f'{HEADING_LOCK_HORIZONTAL!r} and {HEADING_LOCK_DOWN!r}.')
+            return
+        self._set_heading_lock(wanted)
+
+    def _on_set_gravity_lock(self, msg):
+        self._set_gravity_lock(bool(msg.data))
+
+    def _on_set_enclosure(self, msg):
+        if bool(msg.data) == self.enclosure_on:
+            return          # idempotent: no relog, no republish
+        self._set_enclosure(bool(msg.data))
+
+    def _on_set_halted(self, msg):
+        self._set_halted(bool(msg.data))
+
     def _set_mode(self, mode):
         if mode == self.mode:
             return
@@ -1525,6 +1584,28 @@ class CartesianTeleop(Node):
             'and up and down are true world up and down.' if self.levelled
             else 'gravity lock OFF: forward is exactly where the head is '
                  'looking, tilt included.')
+
+    def _set_halted(self, halted):
+        """
+        Latch the halt on or off.
+
+        The button and /arm_teleop/set_halted both arrive here, so the two
+        can never disagree about the state.
+
+        Idempotent: re-sending the value it already has republishes nothing
+        and clears no drag, which is what makes the absolute-set topic safe
+        for a GUI to send on a timer.
+        """
+        halted = bool(halted)
+        if halted == self.halted:
+            return
+        self.halted = halted
+        self.halted_pub.publish(Bool(data=self.halted))
+        # A drag pending at the moment of a halt must not resume the
+        # instant the halt is released.
+        self.jog_goal.clear()
+        self.get_logger().warn(
+            'HALTED - press again to resume' if self.halted else 'resuming')
 
     def _set_enclosure(self, enforced):
         """

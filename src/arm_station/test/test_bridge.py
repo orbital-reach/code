@@ -48,3 +48,238 @@ def test_ready_message_arrives_as_a_qt_signal(qapp, ros_context):
 
 def test_stop_is_safe_before_start(qapp, ros_context):
     StationBridge(node_name='never_started').stop()
+
+
+def _pump(qapp, node, predicate, send=None, timeout=10.0):
+    """Spin ROS and Qt together until `predicate` holds, or give up."""
+    deadline = time.time() + timeout
+    while time.time() < deadline and not predicate():
+        if send is not None:
+            send()
+        rclpy.spin_once(node, timeout_sec=0.05)
+        qapp.processEvents()
+    return predicate()
+
+
+# --- P3: the control panel's two directions -------------------------------
+
+def test_the_panel_reaches_the_arm_on_joy(qapp, ros_context):
+    """Invariant 4: the panel is a /joy publisher like any other."""
+    from sensor_msgs.msg import Joy
+    from rclpy.qos import qos_profile_sensor_data
+
+    received = []
+    bridge = StationBridge(node_name='station_gui_joy_test')
+    bridge.start()
+
+    listener = Node('joy_listener_test')
+    listener.create_subscription(Joy, '/joy', received.append,
+                                 qos_profile_sensor_data)
+
+    axes = [0.0] * 10
+    axes[0] = 0.5
+    buttons = [0] * 15
+    buttons[6] = 1
+    arrived = _pump(qapp, listener, lambda: bool(received),
+                    send=lambda: bridge.publish_joy(axes, buttons))
+
+    listener.destroy_node()
+    bridge.stop()
+
+    assert arrived, 'no /joy message left the station within 10 s'
+    assert received[0].axes[0] == pytest.approx(0.5)
+    assert received[0].buttons[6] == 1
+
+
+def test_a_joy_message_is_stamped(qapp, ros_context):
+    """An unstamped Joy reads as time zero, which is always stale."""
+    from sensor_msgs.msg import Joy
+    from rclpy.qos import qos_profile_sensor_data
+
+    received = []
+    bridge = StationBridge(node_name='station_gui_stamp_test')
+    bridge.start()
+    listener = Node('joy_stamp_listener_test')
+    listener.create_subscription(Joy, '/joy', received.append,
+                                 qos_profile_sensor_data)
+
+    _pump(qapp, listener, lambda: bool(received),
+          send=lambda: bridge.publish_joy([0.0] * 10, [0] * 15))
+
+    listener.destroy_node()
+    bridge.stop()
+
+    assert received, 'nothing arrived'
+    stamp = received[0].header.stamp
+    assert stamp.sec or stamp.nanosec, 'the message went out unstamped'
+
+
+def test_the_arms_mode_arrives_as_a_qt_signal(qapp, ros_context):
+    """The panel is drawn from this, never from what the dropdown asked for."""
+    from std_msgs.msg import String
+
+    received = []
+    bridge = StationBridge(node_name='station_gui_mode_test')
+    bridge.mode_changed.connect(received.append)
+    bridge.start()
+
+    publisher_node = Node('mode_test_publisher')
+    publisher = publisher_node.create_publisher(
+        String, '/arm_teleop/mode', LATCHED)
+
+    arrived = _pump(qapp, publisher_node, lambda: bool(received),
+                    send=lambda: publisher.publish(String(data='HEAD')))
+
+    publisher_node.destroy_node()
+    bridge.stop()
+
+    assert arrived, 'no mode signal reached the Qt thread within 10 s'
+    assert received[0] == 'HEAD'
+
+
+def test_asking_for_a_mode_publishes_set_mode(qapp, ros_context):
+    from std_msgs.msg import String
+
+    received = []
+    bridge = StationBridge(node_name='station_gui_setmode_test')
+    bridge.start()
+
+    listener = Node('set_mode_listener_test')
+    listener.create_subscription(String, '/arm_teleop/set_mode',
+                                 received.append, 10)
+
+    arrived = _pump(qapp, listener, lambda: bool(received),
+                    send=lambda: bridge.request_mode('JOINT_EDIT'))
+
+    listener.destroy_node()
+    bridge.stop()
+
+    assert arrived, 'set_mode never left the station'
+    assert received[0].data == 'JOINT_EDIT'
+
+
+def test_the_latched_state_topics_arrive(qapp, ros_context):
+    """halted and enclosure light the switches, and only they do."""
+    halted, enclosure = [], []
+    bridge = StationBridge(node_name='station_gui_state_test')
+    bridge.halted_changed.connect(halted.append)
+    bridge.enclosure_changed.connect(enclosure.append)
+    bridge.start()
+
+    publisher_node = Node('state_test_publisher')
+    halt_pub = publisher_node.create_publisher(
+        Bool, '/arm_teleop/halted', LATCHED)
+    wall_pub = publisher_node.create_publisher(
+        Bool, '/arm_teleop/enclosure', LATCHED)
+
+    def send():
+        halt_pub.publish(Bool(data=True))
+        wall_pub.publish(Bool(data=False))
+
+    arrived = _pump(qapp, publisher_node,
+                    lambda: bool(halted) and bool(enclosure), send=send)
+
+    publisher_node.destroy_node()
+    bridge.stop()
+
+    assert arrived, 'the latched state topics never reached the Qt thread'
+    assert halted[0] is True
+    assert enclosure[0] is False
+
+
+def test_publishing_before_start_is_safe(qapp, ros_context):
+    """station_app --no-ros never starts the bridge, but the timer may tick."""
+    bridge = StationBridge(node_name='never_started_joy')
+    bridge.publish_joy([0.0] * 10, [0] * 15)
+    bridge.request_mode('CARTESIAN')
+
+
+# --- P4: camera feeds ------------------------------------------------------
+
+def _rgb8_message(width=4, height=3, fill=200):
+    from sensor_msgs.msg import Image
+    msg = Image()
+    msg.width, msg.height = width, height
+    msg.encoding = 'rgb8'
+    msg.step = width * 3
+    msg.data = bytes([fill]) * (msg.step * height)
+    return msg
+
+
+def test_a_camera_frame_arrives_as_a_qimage(qapp, ros_context):
+    """Converted at the boundary: nothing in ui/ imports a message type."""
+    from sensor_msgs.msg import Image
+    from rclpy.qos import qos_profile_sensor_data
+
+    from arm_station.cameras.registry import Camera
+
+    camera = Camera(id='overhead', label='Overhead')
+    received = []
+    bridge = StationBridge(node_name='station_gui_cam_test', cameras=[camera])
+    bridge.camera_frame.connect(lambda cid, img: received.append((cid, img)))
+    bridge.start()
+
+    publisher_node = Node('camera_test_publisher')
+    publisher = publisher_node.create_publisher(
+        Image, camera.image_topic, qos_profile_sensor_data)
+
+    arrived = _pump(qapp, publisher_node, lambda: bool(received),
+                    send=lambda: publisher.publish(_rgb8_message()))
+
+    publisher_node.destroy_node()
+    bridge.stop()
+
+    assert arrived, 'no camera frame reached the Qt thread within 10 s'
+    camera_id, image = received[0]
+    assert camera_id == 'overhead'
+    assert image.width() == 4 and image.height() == 3
+
+
+def test_camera_info_is_what_reports_liveness(qapp, ros_context):
+    """Contracts section 5: liveness from info, never from images."""
+    from sensor_msgs.msg import CameraInfo
+    from rclpy.qos import qos_profile_sensor_data
+
+    from arm_station.cameras.registry import Camera
+
+    camera = Camera(id='overhead', label='Overhead')
+    seen = []
+    bridge = StationBridge(node_name='station_gui_info_test', cameras=[camera])
+    bridge.camera_info.connect(seen.append)
+    bridge.start()
+
+    publisher_node = Node('camera_info_test_publisher')
+    publisher = publisher_node.create_publisher(
+        CameraInfo, camera.info_topic, qos_profile_sensor_data)
+
+    arrived = _pump(qapp, publisher_node, lambda: bool(seen),
+                    send=lambda: publisher.publish(CameraInfo()))
+
+    publisher_node.destroy_node()
+    bridge.stop()
+
+    assert arrived, 'no camera_info reached the Qt thread'
+    assert seen[0] == 'overhead'
+
+
+def test_an_encoding_we_cannot_draw_emits_nothing(qapp):
+    """A tile then ages out to STANDBY, which is the honest answer."""
+    from arm_station.ui.camera_view import frame_from_ros
+
+    msg = _rgb8_message()
+    msg.encoding = 'bayer_rggb8'
+    assert frame_from_ros(msg) is None
+
+
+def test_a_bgr_frame_is_not_shown_with_swapped_colours(qapp):
+    from arm_station.ui.camera_view import frame_from_ros
+
+    msg = _rgb8_message()
+    msg.encoding = 'bgr8'
+    # One pure-red pixel, written in BGR byte order.
+    msg.width = msg.height = 1
+    msg.step = 3
+    msg.data = bytes([0, 0, 255])
+    image = frame_from_ros(msg)
+    assert image is not None
+    assert image.pixelColor(0, 0).red() == 255, 'blue and red came out swapped'

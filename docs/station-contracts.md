@@ -83,9 +83,10 @@ touching a node, and the printed mission manual stays in sync via `manual_page`.
 
 ## 4. New contracts the station consumes
 
-To be added to `cartesian_teleop.py` in P3 (`set_*`) and P1 (`blocked`). All call the
-same private setters the existing `/joy` handler already calls, so toggles keep
-working unchanged.
+All implemented in `cartesian_teleop.py` — `blocked` in P1, the `set_*` topics in P3
+(2026-09-20). Every one calls the same private setter the existing `/joy` handler
+calls, so the toggles keep working unchanged and no piece of state has two owners.
+Held up by `arm_teleop/test/test_set_topics.py`.
 
 | Topic | Type | Meaning |
 |---|---|---|
@@ -174,9 +175,16 @@ on the contents of config files rather than trusting them.
 |---|---|
 | `test_student_logs.py` | every code in `health/codes.py` has catalog text, and vice versa |
 | `arm_teleop/test/test_head_mode.py`, the `/arm_teleop/blocked` section | the section 4 meaning of `blocked`, against the shipped `enclosure.yaml` |
-| `test_joy_contract.py` (extends `test_keyboard_contract.py`) | `joy_contract.yaml` matches the constants in `keyboard_teleop.py`, `cartesian_teleop.py` and `gripper_teleop.py` |
-| `test_control_schemes.py` | every `semantic` in every scheme exists in `joy_contract.yaml` |
+| `test_config_installed.py` | every `arm_teleop/config/*.yaml` reaches `share/` on install — arm_station reads `joy_contract.yaml` from there |
+| `test_joy_contract.py` | `joy_contract.yaml` matches the constants in `cartesian_teleop.py` and `gripper_teleop.py`, in both directions, including the reserved buttons 3-5. `test_keyboard_contract.py` still holds `keyboard_teleop.py` against them by driving the real node |
+| `test_control_schemes.py` | every `semantic` in every scheme exists in `joy_contract.yaml`, is an axis in the mode that uses it, and is not one of the reserved buttons |
+| `test_control_panel.py` | a released stick centres, a switch is lit only by the arm, and the panel relayouts on `/arm_teleop/mode` rather than on the dropdown |
+| `test_joy_frame.py` | axes are levels and buttons are edges: a held stick re-reports, a press reports exactly once |
 | `test_missions.py` | seed missions validate at the current `schema_version` |
+| `test_set_topics.py` | every `set_*` topic reaches the same private setter its `/joy` button does, and is idempotent |
+| `test_p2_demo.py` | the roadmap's P2 demo, executable: author through the picker, hide, search, fly to MISSION ACCOMPLISHED, restart, still there |
 | `test_packaging.py` | every file under `resources/` and `missions_seed/` is named in `setup.py`'s `package_data`, so `colcon build` actually installs it |
-| `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays |
-| `test_station_launcher.py` | the `.desktop` `Exec` path exists |
+| `test_camera_registry.py` | `cameras.yaml` parses, every camera gets contract topics regardless of source, no camera binds `/dev/videoN`, and liveness comes from `camera_info` age |
+| `test_camera_view.py` | STANDBY drops the last frame, WAITING keeps it, `swap`/`promote`/drag move tiles between grid and strip, enlarging does not reorder them, and a tap is not swallowed by the drag threshold |
+| `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays — **not written**, needs the simulator half |
+| `test_station_launcher.py` | the `.desktop` `Exec` path exists, and `run_station.sh --check` builds its own ROS environment under `env -i` — a desktop icon reads no `~/.bashrc` |

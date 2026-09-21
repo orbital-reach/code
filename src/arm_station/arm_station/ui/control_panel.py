@@ -1,0 +1,384 @@
+"""The CONTROLS panel: the on-screen surface that drives the arm.
+
+It builds its widgets from a scheme (`control/scheme.py`), turns what they
+report into a `/joy` payload (`control/contract.py`), and relayouts itself when
+the arm changes mode. It knows no axis or button indices of its own - those
+come from `arm_teleop/config/joy_contract.yaml`, which that package's tests
+hold against its constants.
+
+**Mode comes from the arm, not from the dropdown.** Picking a mode publishes
+`/arm_teleop/set_mode` and then *waits*: the panel relayouts when
+`/arm_teleop/mode` comes back saying the arm agrees. Contracts section 4 is
+explicit that the latched state topics are the confirmation channel and the
+GUI never assumes a set took effect. A panel that relayouted on the click
+would show HEAD controls over an arm still flying CARTESIAN - every stick
+doing something other than its label - which is worse than a dropdown that
+takes a moment to move.
+
+**Everything centres when it is not being touched.** Relayouting, losing the
+window, or switching mode all release every stick. A child's hand leaves the
+screen and the arm stops; anything else is the worst failure this panel has.
+
+**Collapsing releases the sticks too**, and that is not a nicety. A panel that
+folded away with an axis still held would leave the arm moving with the
+controls off the screen and nothing to let go of. `set_collapsed` goes through
+`release_all` for exactly that reason, and `test_collapsing_releases_the_sticks`
+pins it.
+"""
+
+from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout,
+                             QLabel, QPushButton, QScrollArea, QSizePolicy,
+                             QVBoxLayout, QWidget)
+
+from arm_station.control import scheme as sch
+from arm_station.control.contract import JoyFrame
+from arm_station.ui import controls as ctl
+from arm_station.ui.expandable import UNLIMITED_HEIGHT
+
+PANEL_TITLE = 'CONTROLS'
+
+COLLAPSE_GLYPH = '\u25bc'      # down triangle: "fold this away"
+EXPAND_GLYPH = '\u25b2'
+COLLAPSED_HEIGHT = 44
+NO_SCHEME_TEXT = 'The control panel could not be set up.'
+WAITING_TEXT = 'Waiting for the arm...'
+
+# Child-facing names for the arm's modes. The arm's own words are shouted
+# constants; these go under a seven-year-old's finger.
+MODE_LABELS = {
+    'CARTESIAN': 'Fly the hand',
+    'HEAD': 'Point the head',
+    'JOINT_EDIT': 'One joint',
+    'HOME': 'Going home',
+}
+
+# How many buttons sit side by side before wrapping.
+COLUMNS = 3
+
+
+def _captioned(widget, label: str) -> QWidget:
+    """A stick or slider with its words under it.
+
+    Sticks and sliders are drawn shapes with no text of their own, and an
+    unlabelled one is a guess. Buttons carry their own label, so only the
+    axis controls go through here.
+    """
+    holder = QWidget()
+    layout = QVBoxLayout(holder)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(3)
+    layout.addWidget(widget, 0, Qt.AlignHCenter)
+    caption = QLabel(label)
+    caption.setObjectName('controlCaption')
+    caption.setAlignment(Qt.AlignHCenter)
+    caption.setWordWrap(True)
+    layout.addWidget(caption)
+    return holder
+
+
+class ControlPanel(QFrame):
+    """Virtual controls, laid out from a scheme, per mode."""
+
+    # One assembled /joy payload is ready to send.
+    joy_ready = pyqtSignal(list, list)
+    # The operator asked for a mode. The panel does NOT change until the arm
+    # confirms on /arm_teleop/mode.
+    mode_requested = pyqtSignal(str)
+    collapsed_changed = pyqtSignal(bool)
+
+    def __init__(self, contract=None, scheme=None, parent=None):
+        super().__init__(parent)
+        self.setObjectName('panel')
+
+        self._contract = contract
+        self._scheme = scheme
+        self._frame = JoyFrame(contract) if contract is not None else None
+        self._mode = None
+        self._widgets = []
+        # semantic -> the widgets lit from a latched state topic.
+        self._switches = {}
+        self._choices = []
+
+        self.title_label = QLabel(PANEL_TITLE)
+        self.title_label.setObjectName('panelTitle')
+
+        self.mode_box = QComboBox()
+        self.mode_box.setObjectName('modeBox')
+        self.mode_box.activated.connect(self._on_mode_picked)
+
+        # Same glyphs and the same meaning as the log strip's expander, so
+        # the two folding things in the Ops window behave alike. This panel
+        # does not inherit ExpandablePanel because that one hides a DETAIL
+        # widget under a summary; here the whole body folds and there is no
+        # summary to leave behind.
+        self.collapse_button = QPushButton(COLLAPSE_GLYPH)
+        self.collapse_button.setObjectName('panelButton')
+        self.collapse_button.setFlat(True)
+        self.collapse_button.setToolTip('Hide the controls')
+        self.collapse_button.clicked.connect(self.toggle_collapsed)
+
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(6)
+        header.addWidget(self.title_label)
+        header.addStretch(1)
+        header.addWidget(self.mode_box)
+        header.addWidget(self.collapse_button)
+
+        self.status_label = QLabel(WAITING_TEXT)
+        self.status_label.setObjectName('missionStatus')
+        self.status_label.setAlignment(Qt.AlignCenter)
+        self.status_label.setWordWrap(True)
+
+        # Sticks and sliders have FIXED sizes; buttons stretch. Putting both
+        # in one grid made the sticks collide with the full-width rows and
+        # get clipped, so they are laid out separately: a row of axis
+        # controls above a grid of everything else.
+        self.axes_row = QHBoxLayout()
+        self.axes_row.setContentsMargins(0, 0, 0, 0)
+        self.axes_row.setSpacing(12)
+
+        self.grid = QGridLayout()
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(8)
+
+        body = QWidget()
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(2, 2, 2, 2)
+        body_layout.setSpacing(10)
+        body_layout.addLayout(self.axes_row)
+        body_layout.addLayout(self.grid)
+        body_layout.addStretch(1)
+
+        # The panel shares a window with the mission and the log strip, so it
+        # cannot assume it got the height it wants. Scrolling is what stops a
+        # control being silently unreachable on a smaller screen.
+        self.scroll = QScrollArea()
+        self.scroll.setObjectName('controlScroll')
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setWidget(body)
+        self.scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        # Without this the scroll area squeezes the axis row instead of
+        # scrolling, and the sticks are drawn with their tops cut off - which
+        # a headless test cannot see, only a screenshot can.
+        self.scroll.setMinimumHeight(200)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 4, 8, 8)
+        layout.setSpacing(6)
+        layout.addLayout(header)
+        layout.addWidget(self.scroll, 1)
+        layout.addWidget(self.status_label)
+
+        self._collapsed = False
+        self._fill_mode_box()
+        self._render()
+
+    # --- folding away -----------------------------------------------------
+
+    @property
+    def collapsed(self) -> bool:
+        return self._collapsed
+
+    def set_collapsed(self, collapsed: bool) -> None:
+        """Fold the controls away, or bring them back.
+
+        Releases every stick on the way down. A panel that folded with an
+        axis still held would leave the arm moving with nothing on screen to
+        let go of.
+        """
+        collapsed = bool(collapsed)
+        if collapsed == self._collapsed:
+            return
+        self._collapsed = collapsed
+        if collapsed:
+            self.release_all()
+        self.scroll.setVisible(not collapsed)
+        self.mode_box.setVisible(not collapsed)
+        self.status_label.setVisible(
+            not collapsed and bool(self.status_label.text()) and not self.ready)
+        self.setMaximumHeight(COLLAPSED_HEIGHT if collapsed else UNLIMITED_HEIGHT)
+        self.collapse_button.setText(
+            EXPAND_GLYPH if collapsed else COLLAPSE_GLYPH)
+        self.collapse_button.setToolTip(
+            'Show the controls' if collapsed else 'Hide the controls')
+        self.collapsed_changed.emit(collapsed)
+
+    def toggle_collapsed(self) -> None:
+        self.set_collapsed(not self._collapsed)
+
+    # --- setup ------------------------------------------------------------
+
+    def set_scheme(self, contract, scheme) -> None:
+        self._contract = contract
+        self._scheme = scheme
+        self._frame = JoyFrame(contract)
+        self._fill_mode_box()
+        self._render()
+
+    def _fill_mode_box(self) -> None:
+        self.mode_box.blockSignals(True)
+        self.mode_box.clear()
+        for mode in (self._scheme.modes if self._scheme else {}):
+            self.mode_box.addItem(MODE_LABELS.get(mode, mode), mode)
+        self.mode_box.blockSignals(False)
+        self.mode_box.setEnabled(self.mode_box.count() > 0)
+
+    @property
+    def ready(self) -> bool:
+        return self._scheme is not None and self._contract is not None
+
+    @property
+    def mode(self):
+        """The mode the ARM says it is in, which is what is drawn."""
+        return self._mode
+
+    @property
+    def widgets(self) -> list:
+        return list(self._widgets)
+
+    # --- the arm talking to us -------------------------------------------
+
+    def set_mode(self, mode: str) -> None:
+        """The arm reported its mode. This is the only thing that relayouts."""
+        if mode == self._mode:
+            return
+        self._mode = mode
+        self._render()
+        index = self.mode_box.findData(mode)
+        if index >= 0:
+            self.mode_box.blockSignals(True)
+            self.mode_box.setCurrentIndex(index)
+            self.mode_box.blockSignals(False)
+
+    def set_state(self, semantic: str, on: bool) -> None:
+        """Light a switch from a latched state topic. Never from a click."""
+        for widget in self._switches.get(semantic, ()):
+            widget.set_lit(on)
+
+    def set_choice(self, semantic) -> None:
+        """Light one of a choice row, from the arm's reported state."""
+        for row in self._choices:
+            row.set_chosen(semantic)
+
+    # --- the operator talking to the arm ----------------------------------
+
+    def _on_mode_picked(self, index: int) -> None:
+        mode = self.mode_box.itemData(index)
+        if mode is None:
+            return
+        # Put the dropdown back where the arm is. It moves when the arm does,
+        # not when the operator picks - see this module's docstring.
+        current = self.mode_box.findData(self._mode)
+        if current >= 0:
+            self.mode_box.blockSignals(True)
+            self.mode_box.setCurrentIndex(current)
+            self.mode_box.blockSignals(False)
+        self.release_all()
+        self.mode_requested.emit(mode)
+
+    def _on_axis_pair(self, widget, x: float, y: float) -> None:
+        first, second = widget.semantics
+        self._frame.set_axis(first, x, self._mode)
+        self._frame.set_axis(second, y, self._mode)
+
+    def _on_axis(self, widget, value: float) -> None:
+        self._frame.set_axis(widget.semantic_name, value, self._mode)
+
+    def _on_fired(self, semantic: str) -> None:
+        if self._frame is not None:
+            self._frame.press(semantic)
+
+    # --- sending ----------------------------------------------------------
+
+    def tick(self) -> None:
+        """Assemble and emit one `/joy` payload. Called at the send rate.
+
+        Emitted every tick even when nothing is held, because
+        `cartesian_teleop` drops input older than its stale timeout: a panel
+        that went quiet when centred would read as controls unplugged, and
+        `station_supervisor` would say so in the log strip.
+        """
+        if self._frame is None:
+            return
+        self.joy_ready.emit(self._frame.axes(), self._frame.take_buttons())
+
+    def release_all(self) -> None:
+        """Centre every stick. Relayout, mode change, hide, lost focus."""
+        for widget in self._widgets:
+            if hasattr(widget, 'release'):
+                widget.release()
+        if self._frame is not None:
+            self._frame.clear_axes()
+
+    def hideEvent(self, event):                                  # noqa: N802
+        self.release_all()
+        super().hideEvent(event)
+
+    # --- drawing ----------------------------------------------------------
+
+    def _clear_grid(self) -> None:
+        self.release_all()
+        self._widgets = []
+        self._switches = {}
+        self._choices = []
+        for layout in (self.axes_row, self.grid):
+            while layout.count():
+                item = layout.takeAt(0)
+                widget = item.widget()
+                if widget is not None:
+                    widget.setParent(None)
+                    widget.deleteLater()
+
+    def _render(self) -> None:
+        self._clear_grid()
+
+        if not self.ready:
+            self.status_label.setText(NO_SCHEME_TEXT)
+            self.status_label.setVisible(True)
+            return
+        if self._mode is None:
+            self.status_label.setText(WAITING_TEXT)
+            self.status_label.setVisible(True)
+            return
+
+        self.status_label.setVisible(False)
+        row = column = 0
+        for control in self._scheme.controls_for(self._mode):
+            widget = ctl.build(control, self._contract)
+            if widget is None:
+                continue
+            self._connect(widget, control)
+            self._widgets.append(widget)
+
+            if control.kind in sch.AXIS_KINDS:
+                self.axes_row.addWidget(_captioned(widget, control.label))
+                continue
+
+            span = COLUMNS if control.kind == sch.KIND_CHOICE else 1
+            if span == COLUMNS and column != 0:
+                row, column = row + 1, 0
+            self.grid.addWidget(widget, row, column, 1, span)
+            column += span
+            if column >= COLUMNS:
+                row, column = row + 1, 0
+
+        self.axes_row.addStretch(1)
+
+    def _connect(self, widget, control) -> None:
+        if control.kind == sch.KIND_JOYSTICK:
+            widget.moved.connect(
+                lambda x, y, w=widget: self._on_axis_pair(w, x, y))
+        elif control.kind == sch.KIND_SLIDER:
+            widget.semantic_name = control.semantic
+            widget.moved.connect(
+                lambda value, w=widget: self._on_axis(w, value))
+        elif control.kind == sch.KIND_CHOICE:
+            widget.fired.connect(self._on_fired)
+            self._choices.append(widget)
+        else:
+            widget.fired.connect(self._on_fired)
+            if control.kind == sch.KIND_SWITCH:
+                key = control.lit_by or control.semantic
+                self._switches.setdefault(key, []).append(widget)

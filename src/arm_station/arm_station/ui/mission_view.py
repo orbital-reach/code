@@ -24,10 +24,12 @@ Two rules that are about seven-year-olds rather than about Qt:
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox,
                              QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                             QListWidgetItem, QVBoxLayout, QWidget)
+                             QListWidgetItem, QMenu, QPushButton, QVBoxLayout,
+                             QWidget)
 
 from arm_station.missions import search
-from arm_station.missions.model import MAX_DIFFICULTY, MIN_DIFFICULTY
+from arm_station.missions.model import (MAX_DIFFICULTY, MIN_DIFFICULTY,
+                                        MissionError)
 
 # In the order the dropdown lists them, which is search.SORTS' order so the
 # two cannot drift. The words are the child-facing ones, not the constants.
@@ -48,6 +50,15 @@ SEARCH_PLACEHOLDER = 'Search missions...'
 HIDDEN_LABEL = 'Hidden'
 HIDDEN_MARK = '(hidden)'
 
+OPTIONS_TEXT = 'Options'
+NEW_TEXT = 'Make a new mission'
+EDIT_TEXT = 'Change this mission'
+DELETE_TEXT = 'Delete this mission'
+UNDO_TEXT = 'UNDO'
+DELETED_TEMPLATE = 'Deleted \u201c{name}\u201d.'
+DELETE_FAILED_TEMPLATE = 'Could not delete \u201c{name}\u201d.'
+UNDO_FAILED_TEXT = 'It could not be put back - a mission with that name exists again.'
+
 
 def difficulty_stars(difficulty: int) -> str:
     """Difficulty as stars, always five wide so the column stays straight."""
@@ -60,7 +71,8 @@ def mission_line(mission) -> str:
 
     Hidden missions are only ever in the list when someone asked to see them,
     but they still say so - a teacher who has just hidden one needs to be able
-    to tell it worked.
+    to tell it worked. The tick box on the row says the same thing; the words
+    are here because a tick box alone is not obvious to everyone.
     """
     line = f'{difficulty_stars(mission.difficulty)}   {mission.name}'
     return line if mission.visible else f'{line}   {HIDDEN_MARK}'
@@ -75,6 +87,9 @@ class MissionView(QWidget):
     """
 
     mission_chosen = pyqtSignal(object)
+    library_changed = pyqtSignal()
+    new_requested = pyqtSignal()
+    edit_requested = pyqtSignal(object)
 
     def __init__(self, store=None, parent=None):
         super().__init__(parent)
@@ -83,6 +98,14 @@ class MissionView(QWidget):
         self._missions = ()
         self._problems = ()
         self._shown = []
+        # True while refresh() is filling the list. Setting an item's check
+        # state emits itemChanged exactly as a click does, and without this
+        # every redraw would write every mission's visibility back to disk.
+        self._populating = False
+        # (trash path, name) of the last delete, for UNDO. One deep: a second
+        # delete replaces it, because an undo stack a child can walk backwards
+        # through is a bigger idea than this panel needs.
+        self._last_deleted = None
 
         self.search_box = QLineEdit()
         self.search_box.setObjectName('missionSearch')
@@ -103,9 +126,22 @@ class MissionView(QWidget):
         controls = QHBoxLayout()
         controls.setContentsMargins(0, 0, 0, 0)
         controls.setSpacing(6)
+        self.options_button = QPushButton(OPTIONS_TEXT)
+        self.options_button.setObjectName('missionOptions')
+        self.options_menu = QMenu(self.options_button)
+        self.new_action = self.options_menu.addAction(NEW_TEXT)
+        self.new_action.triggered.connect(self.new_requested.emit)
+        self.edit_action = self.options_menu.addAction(EDIT_TEXT)
+        self.edit_action.triggered.connect(self._request_edit)
+        self.options_menu.addSeparator()
+        self.delete_action = self.options_menu.addAction(DELETE_TEXT)
+        self.delete_action.triggered.connect(self.delete_selected)
+        self.options_button.setMenu(self.options_menu)
+
         controls.addWidget(self.search_box, 1)
         controls.addWidget(self.sort_box)
         controls.addWidget(self.hidden_box)
+        controls.addWidget(self.options_button)
 
         self.list_widget = QListWidget()
         self.list_widget.setObjectName('missionList')
@@ -114,6 +150,23 @@ class MissionView(QWidget):
         # and Qt still delivers itemActivated for Return, so the keyboard works.
         self.list_widget.itemClicked.connect(self._on_item_chosen)
         self.list_widget.itemActivated.connect(self._on_item_chosen)
+        self.list_widget.itemChanged.connect(self._on_item_checked)
+        self.list_widget.currentRowChanged.connect(self._update_options)
+
+        self.undo_label = QLabel()
+        self.undo_label.setObjectName('missionUndoText')
+        self.undo_button = QPushButton(UNDO_TEXT)
+        self.undo_button.setObjectName('missionUndo')
+        self.undo_button.clicked.connect(self.undo_delete)
+
+        self.undo_strip = QWidget()
+        self.undo_strip.setObjectName('missionUndoStrip')
+        undo_layout = QHBoxLayout(self.undo_strip)
+        undo_layout.setContentsMargins(8, 4, 8, 4)
+        undo_layout.setSpacing(8)
+        undo_layout.addWidget(self.undo_label, 1)
+        undo_layout.addWidget(self.undo_button)
+        self.undo_strip.setVisible(False)
 
         self.status_label = QLabel()
         self.status_label.setObjectName('missionStatus')
@@ -125,6 +178,7 @@ class MissionView(QWidget):
         layout.setSpacing(6)
         layout.addLayout(controls)
         layout.addWidget(self.list_widget, 1)
+        layout.addWidget(self.undo_strip)
         layout.addWidget(self.status_label)
 
         self.reload()
@@ -160,15 +214,26 @@ class MissionView(QWidget):
                                     sort=self.sort_box.currentData(),
                                     include_hidden=self.hidden_box.isChecked())
 
-        self.list_widget.clear()
-        for mission in self._shown:
-            item = QListWidgetItem(mission_line(mission))
-            item.setData(Qt.UserRole, mission.id)
-            if mission.read_only:
-                item.setToolTip('Made by a newer station, so it cannot be edited here.')
-            self.list_widget.addItem(item)
+        self._populating = True
+        try:
+            self.list_widget.clear()
+            for mission in self._shown:
+                item = QListWidgetItem(mission_line(mission))
+                item.setData(Qt.UserRole, mission.id)
+                item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+                item.setCheckState(Qt.Checked if mission.visible else Qt.Unchecked)
+                if mission.read_only:
+                    item.setToolTip(
+                        'Made by a newer station, so it cannot be changed here.')
+                    item.setFlags(item.flags() & ~Qt.ItemIsUserCheckable)
+                else:
+                    item.setToolTip('Untick to hide this mission from the list.')
+                self.list_widget.addItem(item)
+        finally:
+            self._populating = False
 
         self._restore_selection(previous)
+        self._update_options()
         self._render_status()
 
     def _restore_selection(self, previous) -> None:
@@ -197,6 +262,105 @@ class MissionView(QWidget):
                          f'could not be read.')
         self.status_label.setText('  '.join(parts))
         self.status_label.setVisible(bool(parts))
+
+    # --- changing the library ---------------------------------------------
+
+    def _mission_by_id(self, mission_id):
+        for mission in self._shown:
+            if mission.id == mission_id:
+                return mission
+        return None
+
+    def _on_item_checked(self, item) -> None:
+        """A row's tick box changed: hide or show that mission.
+
+        Ignored while refresh() is filling the list - see `_populating`.
+        Hiding is not destructive and needs no undo: the Hidden filter brings
+        it straight back.
+        """
+        if self._populating or self._store is None:
+            return
+        mission = self._mission_by_id(item.data(Qt.UserRole))
+        wanted = item.checkState() == Qt.Checked
+        if mission is None or mission.visible == wanted:
+            return
+        try:
+            self._store.set_visible(mission.id, wanted)
+        except (OSError, MissionError):
+            pass                       # reload below puts the tick box back
+        self.reload()
+        self.library_changed.emit()
+
+    def delete_selected(self) -> None:
+        """Move the selected mission to the trash, and offer UNDO.
+
+        No confirmation box. The station has no modal dialogs (a thing to
+        dismiss in front of a child is worse UX, and a modal is the one part
+        of this widget a headless test could not drive), and a delete that can
+        be undone is worth more than a confirmation clicked through by habit.
+        `MissionStore.delete` is a rename into trash/, so nothing is destroyed.
+        """
+        mission = self.selected_mission
+        if mission is None or self._store is None:
+            return
+        try:
+            trashed = self._store.delete(mission.id)
+        except (OSError, MissionError):
+            self._show_undo(None, DELETE_FAILED_TEMPLATE.format(name=mission.name))
+            return
+        self._last_deleted = (trashed, mission.name)
+        self.reload()
+        self._show_undo(self._last_deleted,
+                        DELETED_TEMPLATE.format(name=mission.name))
+        self.library_changed.emit()
+
+    def undo_delete(self) -> None:
+        """Put the last deleted mission back where it was."""
+        if self._last_deleted is None or self._store is None:
+            return
+        trashed, name = self._last_deleted
+        try:
+            self._store.restore(trashed)
+        except (OSError, MissionError):
+            self._show_undo(None, UNDO_FAILED_TEXT)
+            return
+        self._last_deleted = None
+        self.reload()
+        self._hide_undo()
+        self.library_changed.emit()
+
+    def _show_undo(self, undoable, text: str) -> None:
+        self.undo_label.setText(text)
+        self.undo_button.setVisible(undoable is not None)
+        self.undo_strip.setVisible(True)
+
+    def _hide_undo(self) -> None:
+        self.undo_strip.setVisible(False)
+
+    @property
+    def undo_offered(self) -> bool:
+        """Whether an UNDO a user could press is on screen."""
+        return not self.undo_strip.isHidden() and not self.undo_button.isHidden()
+
+    def _request_edit(self) -> None:
+        mission = self.selected_mission
+        if mission is not None:
+            self.edit_requested.emit(mission)
+
+    def _update_options(self) -> None:
+        """Edit and delete only mean something with a mission picked.
+
+        A read-only mission - one written by a newer station - can still be
+        opened in the editor, which refuses to save it and says why. That is
+        more use than a greyed-out menu item that explains nothing.
+        """
+        mission = self.selected_mission
+        has_store = self._store is not None
+        self.new_action.setEnabled(has_store)
+        self.edit_action.setEnabled(mission is not None and has_store)
+        self.delete_action.setEnabled(
+            mission is not None and has_store
+            and not getattr(mission, 'read_only', False))
 
     # --- selection --------------------------------------------------------
 

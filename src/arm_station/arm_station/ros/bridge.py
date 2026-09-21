@@ -13,8 +13,10 @@ from diagnostic_msgs.msg import DiagnosticArray
 from PyQt5.QtCore import QObject, pyqtSignal
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from std_msgs.msg import Bool
+from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
+                       qos_profile_sensor_data)
+from sensor_msgs.msg import CameraInfo, Image, Joy
+from std_msgs.msg import Bool, String
 
 from arm_station.health import codes
 from arm_station.health.assessment import Finding
@@ -49,15 +51,35 @@ LATCHED = QoSProfile(
     reliability=ReliabilityPolicy.RELIABLE,
 )
 
+# The station is a /joy publisher like any other - invariant 4: keyboard,
+# on-screen panel and Arduino are peers, and no input source gets a private
+# channel. Sensor-data QoS to match what cartesian_teleop subscribes with;
+# reliable would retransmit a stale stick, which is worse than dropping it.
+JOY_QOS = qos_profile_sensor_data
+
+# Camera feeds, same reasoning: the newest frame is the only one worth
+# having, and a retransmitted stale one costs a decode for nothing.
+CAMERA_QOS = qos_profile_sensor_data
+
 
 class StationBridge(QObject):
 
     ready_changed = pyqtSignal(bool)
     diagnostics_received = pyqtSignal(object)
+    # The arm's own reports, which are what the control panel is drawn from.
+    # Never what the panel asked for - see control_panel's docstring.
+    mode_changed = pyqtSignal(str)
+    halted_changed = pyqtSignal(bool)
+    enclosure_changed = pyqtSignal(bool)
+    # (camera id, QImage) and (camera id,). Liveness is judged from the
+    # second, never the first - contracts section 5.
+    camera_frame = pyqtSignal(str, object)
+    camera_info = pyqtSignal(str)
 
-    def __init__(self, node_name: str = 'station_gui'):
+    def __init__(self, node_name: str = 'station_gui', cameras=()):
         super().__init__()
         self._node_name = node_name
+        self._cameras = tuple(cameras)
         self._node = None
         self._executor = None
         self._thread = None
@@ -72,6 +94,34 @@ class StationBridge(QObject):
         self._node.create_subscription(Bool, '/station/ready', self._on_ready, LATCHED)
         self._node.create_subscription(
             DiagnosticArray, '/station/diagnostics', self._on_diagnostics, 10)
+
+        # The arm's latched state. All three are transient-local, so the panel
+        # learns where the arm already is the moment it connects rather than
+        # waiting for the next change - which matters because the station is
+        # routinely started after the stack.
+        self._node.create_subscription(
+            String, '/arm_teleop/mode', self._on_mode, LATCHED)
+        self._node.create_subscription(
+            Bool, '/arm_teleop/halted', self._on_halted, LATCHED)
+        self._node.create_subscription(
+            Bool, '/arm_teleop/enclosure', self._on_enclosure, LATCHED)
+
+        for camera in self._cameras:
+            # Bound per camera rather than parsed out of the topic name at
+            # callback time: the id is known here, and doing it later would
+            # put topic-name parsing in the hot path of every frame.
+            self._node.create_subscription(
+                Image, camera.image_topic,
+                lambda msg, cid=camera.id: self._on_camera_frame(cid, msg),
+                CAMERA_QOS)
+            self._node.create_subscription(
+                CameraInfo, camera.info_topic,
+                lambda msg, cid=camera.id: self.camera_info.emit(cid),
+                CAMERA_QOS)
+
+        self._joy_pub = self._node.create_publisher(Joy, '/joy', JOY_QOS)
+        self._set_mode_pub = self._node.create_publisher(
+            String, '/arm_teleop/set_mode', 10)
 
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self._node)
@@ -89,6 +139,50 @@ class StationBridge(QObject):
 
     def _on_diagnostics(self, msg) -> None:
         self.diagnostics_received.emit(findings_from_diagnostics(msg))
+
+    def _on_camera_frame(self, camera_id: str, msg) -> None:
+        """Convert at the boundary, so nothing in ui/ imports a message type.
+
+        An encoding this build cannot draw emits nothing at all rather than a
+        null image: the tile then goes to STANDBY on its own when the info
+        ages out, which is the honest answer for a feed we cannot show.
+        """
+        from arm_station.ui.camera_view import frame_from_ros
+        image = frame_from_ros(msg)
+        if image is not None:
+            self.camera_frame.emit(camera_id, image)
+
+    def _on_mode(self, msg) -> None:
+        self.mode_changed.emit(str(msg.data))
+
+    def _on_halted(self, msg) -> None:
+        self.halted_changed.emit(bool(msg.data))
+
+    def _on_enclosure(self, msg) -> None:
+        self.enclosure_changed.emit(bool(msg.data))
+
+    # --- the panel talking to the arm --------------------------------------
+
+    def publish_joy(self, axes, buttons) -> None:
+        """Send one /joy frame. Called at the panel's send rate.
+
+        Stamped, because cartesian_teleop drops input older than its stale
+        timeout and an unstamped message would be read as time zero - which
+        is always stale, so the arm would ignore the panel entirely.
+        """
+        if self._node is None:
+            return
+        msg = Joy()
+        msg.header.stamp = self._node.get_clock().now().to_msg()
+        msg.axes = [float(v) for v in axes]
+        msg.buttons = [int(v) for v in buttons]
+        self._joy_pub.publish(msg)
+
+    def request_mode(self, mode: str) -> None:
+        """Ask the arm for a mode. It answers on /arm_teleop/mode, or not."""
+        if self._node is None:
+            return
+        self._set_mode_pub.publish(String(data=str(mode)))
 
     def stop(self) -> None:
         if self._executor is not None:

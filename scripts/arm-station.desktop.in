@@ -1,0 +1,28 @@
+[Desktop Entry]
+# The exhibit's launcher. @WS_ROOT@ is substituted with this workspace's
+# absolute path by `scripts/run_station.sh --install-launcher`, because a
+# .desktop file has no working directory and a relative Exec silently does
+# nothing when clicked.
+#
+# Terminal=true on purpose: if the stack fails to come up, a window with the
+# reason in it is worth far more than an icon that flickers and does nothing.
+# An exhibit that breaks in front of children needs to be diagnosable by
+# whoever is standing there.
+Type=Application
+Version=1.0
+Name=Arm Station
+GenericName=Robot arm operator station
+Comment=Fly the robot arm through missions
+Exec=@WS_ROOT@/scripts/run_station.sh
+Path=@WS_ROOT@
+# An absolute path, not a theme name: a custom icon that is not in the
+# icon theme cache silently falls back to a generic one, and the cache
+# is not guaranteed to have been refreshed when this is first clicked.
+Icon=@WS_ROOT@/scripts/arm-station.svg
+Terminal=true
+# One main category only: Education and Science are both registered
+# main categories, and listing two makes the app appear twice in the
+# menu (desktop-file-validate warns about exactly this).
+Categories=Education;
+Keywords=robot;arm;mission;
+StartupNotify=false

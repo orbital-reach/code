@@ -38,11 +38,13 @@ class StationWindow(QMainWindow):
 class ShellController:
 
     def __init__(self, layout: str = 'two_window', arm_view_side: str = 'left',
-                 mission_store=None):
+                 mission_store=None, contract=None, scheme=None,
+                 cameras=()):
         self.layout = layout
-        self.cameras_view = CamerasView()
+        self.cameras_view = CamerasView(cameras)
         self.ops_view = OpsView(arm_view_side=arm_view_side,
-                                mission_store=mission_store)
+                                mission_store=mission_store,
+                                contract=contract, scheme=scheme)
         self.windows = self._build(layout)
 
     def _build(self, layout: str) -> list[StationWindow]:

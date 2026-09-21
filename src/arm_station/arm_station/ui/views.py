@@ -8,6 +8,8 @@ what lets the same widgets serve both the two-monitor and one-monitor layouts.
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QFrame, QLabel, QSplitter, QVBoxLayout, QWidget
 
+from arm_station.ui.camera_view import CamerasPanel
+from arm_station.ui.control_panel import ControlPanel
 from arm_station.ui.log_strip import LogStrip
 from arm_station.ui.mission_panel import MissionPanel
 
@@ -32,24 +34,31 @@ def placeholder_panel(title: str, note: str) -> QFrame:
 
 class CamerasView(QWidget):
 
-    def __init__(self, parent=None):
+    def __init__(self, cameras=(), parent=None):
         super().__init__(parent)
         self.setObjectName('camerasView')
 
-        self.main_grid = placeholder_panel('CAMERA VIEWS', 'Four-up grid arrives in P4.')
-        self.thumbnail_strip = placeholder_panel('STANDBY FEEDS', 'Thumbnail strip arrives in P4.')
-        self.thumbnail_strip.setMaximumHeight(140)
+        # P4. The panel owns both the grid and the strip, because a tile
+        # moves between them and splitting that across two widgets would put
+        # the ownership question in the window.
+        self.panel = CamerasPanel(cameras)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(10)
-        layout.addWidget(self.main_grid, 1)
-        layout.addWidget(self.thumbnail_strip)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.panel, 1)
+
+    def set_frame(self, camera_id, image) -> None:
+        self.panel.set_frame(camera_id, image)
+
+    def apply_liveness(self, liveness) -> None:
+        self.panel.apply_liveness(liveness)
 
 
 class OpsView(QWidget):
 
-    def __init__(self, arm_view_side='left', mission_store=None, parent=None):
+    def __init__(self, arm_view_side='left', mission_store=None,
+                 contract=None, scheme=None, parent=None):
         super().__init__(parent)
         self.setObjectName('opsView')
         self.arm_view_side = arm_view_side
@@ -61,6 +70,10 @@ class OpsView(QWidget):
         # hand it a tmp_path and station_app can decide what happens when the
         # real data directory is unusable.
         self.mission_panel = MissionPanel(mission_store)
+        # P3. Added as its own row rather than taking the ARM VIEW slot: that
+        # panel is parked by D-012, not abandoned, and the embed is meant to
+        # come back into it.
+        self.control_panel = ControlPanel(contract, scheme)
         self.log_panel = LogStrip()
 
         self.split = QSplitter(Qt.Horizontal)
@@ -72,10 +85,18 @@ class OpsView(QWidget):
             self.split.addWidget(self.arm_panel)
         self.split.setSizes([500, 500])
 
+        # A splitter rather than fixed heights so an operator can decide how
+        # much of the screen the controls get. The views are the same widgets
+        # in either window layout, so this cannot be a window-level choice.
+        self.rows = QSplitter(Qt.Vertical)
+        self.rows.addWidget(self.split)
+        self.rows.addWidget(self.control_panel)
+        self.rows.setSizes([330, 350])
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(10)
-        layout.addWidget(self.split, 1)
+        layout.addWidget(self.rows, 1)
         layout.addWidget(self.log_panel)
 
     def apply_findings(self, findings) -> None:

@@ -260,3 +260,45 @@ def test_seeds_are_copies_not_links(tmp_path):
     store.ensure_seeded()
     store.save(replace(store.load('alpha'), name='Edited'))
     assert json.loads((seeds / 'alpha' / MISSION_FILE).read_text())['name'] == 'Seed'
+
+
+# --- restoring from the trash --------------------------------------------------
+
+def test_a_deleted_mission_can_be_put_back(store):
+    store.save(draft('alpha', name='Alpha'), new=True)
+    trashed = store.delete('alpha')
+    assert not store.mission_dir('alpha').exists()
+
+    restored = store.restore(trashed)
+    assert restored.id == 'alpha'
+    assert restored.name == 'Alpha'
+    assert store.load('alpha').name == 'Alpha'
+    assert not trashed.exists()
+
+
+def test_restoring_keeps_the_pictures(store, tmp_path):
+    source = tmp_path / 'pic.png'
+    source.write_bytes(b'not really a png, but a file')
+    store.save(replace(draft('alpha'), briefing_image='images/pic.png'),
+               {'images/pic.png': source}, new=True)
+    trashed = store.delete('alpha')
+    store.restore(trashed)
+    assert (store.mission_dir('alpha') / 'images' / 'pic.png').is_file()
+
+
+def test_a_mission_cannot_be_restored_over_a_new_one_with_its_id(store):
+    store.save(draft('alpha', name='The first one'), new=True)
+    trashed = store.delete('alpha')
+    store.save(draft('alpha', name='A different one'), new=True)
+
+    with pytest.raises(model.MissionError):
+        store.restore(trashed)
+    assert store.load('alpha').name == 'A different one'
+    assert (trashed / MISSION_FILE).is_file(), 'the trashed copy must survive'
+
+
+def test_restoring_something_that_is_not_a_mission_is_refused(store, tmp_path):
+    junk = tmp_path / 'junk-20260101T000000'
+    junk.mkdir()
+    with pytest.raises(model.MissionError):
+        store.restore(junk)
