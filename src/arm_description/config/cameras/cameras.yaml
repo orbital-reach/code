@@ -57,7 +57,30 @@ cameras:
     description: Looks straight down at the whole work area.
 
   - id: side_left
-    label: Side view
+    label: Left side
     source: sim
     port_path: ''
     description: Watches from the left so height is easy to judge.
+
+  - id: side_right
+    label: Right side
+    source: sim
+    port_path: ''
+    description: The other side, so a grasp can be lined up from both.
+
+  - id: front
+    label: Front
+    source: sim
+    port_path: ''
+    description: Straight on at the work area, level with the table.
+
+  # Six cameras on purpose, against four grid slots. Two always live in the
+  # thumbnail strip, which is what makes dragging one INTO the grid a thing a
+  # person can actually do - with three cameras the strip is empty and the
+  # interaction cannot be reached at all. Sizing the registry so the feature
+  # is reachable is part of the feature.
+  - id: wide
+    label: Wide shot
+    source: sim
+    port_path: ''
+    description: The whole trailer, for finding where everything is.

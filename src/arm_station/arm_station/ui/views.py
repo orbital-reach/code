@@ -8,7 +8,8 @@ what lets the same widgets serve both the two-monitor and one-monitor layouts.
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QFrame, QLabel, QSplitter, QVBoxLayout, QWidget
 
-from arm_station.ui.camera_view import CamerasPanel
+from arm_station.ui.arm_view import ArmViewDrawer
+from arm_station.ui.camera_view import DEFAULT_GRID_SLOTS, CamerasPanel
 from arm_station.ui.control_panel import ControlPanel
 from arm_station.ui.log_strip import LogStrip
 from arm_station.ui.mission_panel import MissionPanel
@@ -34,14 +35,15 @@ def placeholder_panel(title: str, note: str) -> QFrame:
 
 class CamerasView(QWidget):
 
-    def __init__(self, cameras=(), parent=None):
+    def __init__(self, cameras=(), grid_slots=None, parent=None):
         super().__init__(parent)
         self.setObjectName('camerasView')
 
         # P4. The panel owns both the grid and the strip, because a tile
         # moves between them and splitting that across two widgets would put
         # the ownership question in the window.
-        self.panel = CamerasPanel(cameras)
+        self.panel = CamerasPanel(
+            cameras, grid_slots if grid_slots is not None else DEFAULT_GRID_SLOTS)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -65,7 +67,10 @@ class OpsView(QWidget):
 
         # Stays a placeholder until D-012 is revisited: the RViz embed was
         # pulled out of P1 because the Pi's Wayland session cannot reparent it.
-        self.arm_panel = placeholder_panel('ARM VIEW', 'Arm view is parked - see D-012.')
+        # The DRAWER is real either way - what it holds is D-012's problem,
+        # which is the point of it being a drawer around a widget.
+        self.arm_body = placeholder_panel('', 'Arm view is parked - see D-012.')
+        self.arm_panel = ArmViewDrawer(self.arm_body, side=arm_view_side)
         # P2. Takes the store rather than opening one itself, so a test can
         # hand it a tmp_path and station_app can decide what happens when the
         # real data directory is unusable.
@@ -84,6 +89,11 @@ class OpsView(QWidget):
             self.split.addWidget(self.mission_panel)
             self.split.addWidget(self.arm_panel)
         self.split.setSizes([500, 500])
+        # A retracted drawer must not be dragged back open by the splitter,
+        # and must not be stretched when the window grows.
+        self.split.setCollapsible(0, False)
+        self.split.setCollapsible(1, False)
+        self.arm_panel.retracted_changed.connect(self._on_arm_view_retracted)
 
         # A splitter rather than fixed heights so an operator can decide how
         # much of the screen the controls get. The views are the same widgets
@@ -98,6 +108,25 @@ class OpsView(QWidget):
         layout.setSpacing(10)
         layout.addWidget(self.rows, 1)
         layout.addWidget(self.log_panel)
+
+    def _on_arm_view_retracted(self, retracted: bool) -> None:
+        """Give the freed width to the mission panel, and take it back.
+
+        A splitter keeps its old sizes when a child shrinks, which would
+        leave a blank column where the arm view used to be. Restoring puts
+        the panels back at even width rather than at whatever the operator
+        last dragged them to - remembering that is a preference, and
+        preferences live in config.py, not here.
+        """
+        arm_at = 0 if self.arm_view_side == 'left' else 1
+        total = sum(self.split.sizes()) or 1000
+        if retracted:
+            sizes = [0, 0]
+            sizes[arm_at] = self.arm_panel.width()
+            sizes[1 - arm_at] = max(total - self.arm_panel.width(), 1)
+        else:
+            sizes = [total // 2, total // 2]
+        self.split.setSizes(sizes)
 
     def apply_findings(self, findings) -> None:
         self.log_panel.apply_findings(findings)

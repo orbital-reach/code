@@ -185,6 +185,7 @@ on the contents of config files rather than trusting them.
 | `test_p2_demo.py` | the roadmap's P2 demo, executable: author through the picker, hide, search, fly to MISSION ACCOMPLISHED, restart, still there |
 | `test_packaging.py` | every file under `resources/` and `missions_seed/` is named in `setup.py`'s `package_data`, so `colcon build` actually installs it |
 | `test_camera_registry.py` | `cameras.yaml` parses, every camera gets contract topics regardless of source, no camera binds `/dev/videoN`, and liveness comes from `camera_info` age |
+| `test_arm_view.py` | the ARM VIEW drawer retracts to a tab, keeps its handle on its own side, hides rather than rebuilds its body, and hands the freed width to the mission panel |
 | `test_camera_view.py` | STANDBY drops the last frame, WAITING keeps it, `swap`/`promote`/drag move tiles between grid and strip, enlarging does not reorder them, and a tap is not swallowed by the drag threshold |
 | `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays — **not written**, needs the simulator half |
 | `test_station_launcher.py` | the `.desktop` `Exec` path exists, and `run_station.sh --check` builds its own ROS environment under `env -i` — a desktop icon reads no `~/.bashrc` |

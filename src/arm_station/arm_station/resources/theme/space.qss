@@ -529,3 +529,19 @@ QPushButton#cameraEnlarge:hover { color: $accent; }
 QFrame#cameraTile:focus, QFrame#cameraTile[dropTarget="true"] {
     border: 1px solid $accent;
 }
+
+QScrollArea#missionPageScroll { background-color: transparent; border: none; }
+QScrollArea#missionPageScroll > QWidget > QWidget { background-color: transparent; }
+
+/* --- ARM VIEW drawer --------------------------------------------------- */
+
+QPushButton#drawerTab {
+    background-color: $panel_light;
+    color: $accent;
+    border: none;
+    border-left: 1px solid $border;
+    font-size: 11px;
+    padding: 0;
+}
+
+QPushButton#drawerTab:hover { background-color: $accent_dim; color: $text; }

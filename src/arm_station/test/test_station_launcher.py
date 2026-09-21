@@ -219,3 +219,51 @@ def test_the_desktop_icon_and_the_menu_entry_are_the_same_file(tmp_path):
     menu = (home / '.local' / 'share' / 'applications' / 'arm-station.desktop')
     icon = home / 'Desktop' / 'arm-station.desktop'
     assert menu.read_text(encoding='utf-8') == icon.read_text(encoding='utf-8')
+
+
+# --- the icon, checked with the renderer that actually draws it -----------
+
+ICON = SCRIPTS / 'arm-station.svg'
+
+
+def test_the_icon_ships():
+    assert ICON.is_file()
+
+
+def test_the_template_points_at_the_drawn_icon(template):
+    icon_line = re.search(r'^Icon=(.+)$', template, re.M).group(1)
+    assert '@WS_ROOT@' in icon_line, 'a theme name can silently fall back to a generic icon'
+    assert Path(icon_line.replace('@WS_ROOT@', str(WS_ROOT))).is_file()
+
+
+def test_gdk_pixbuf_can_actually_draw_the_icon():
+    """THE icon test. GNOME draws icons with gdk-pixbuf, not with Qt.
+
+    This shipped broken once: the SVG had a long rationale comment above the
+    `<svg>` tag, which pushed the tag past gdk-pixbuf's format-SNIFFING
+    window. The file was well-formed XML, librsvg was installed, and QtSvg
+    rendered it perfectly - while the desktop showed a blank page icon and
+    said only "Couldn't recognize the image file format".
+
+    So this asserts with gdk-pixbuf specifically. Checking with Qt is what
+    hid the bug in the first place.
+    """
+    gi = pytest.importorskip('gi')
+    gi.require_version('GdkPixbuf', '2.0')
+    from gi.repository import GdkPixbuf
+
+    for size in (256, 48, 24):
+        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_size(str(ICON), size, size)
+        assert pixbuf.get_width() == size, f'{size}px failed'
+
+
+def test_the_svg_tag_is_near_the_top_of_the_file():
+    """The root cause, asserted directly so the reason survives.
+
+    A comment block above `<svg>` is the easy way to reintroduce this, and
+    the symptom (a blank page icon) points nowhere near the cause.
+    """
+    head = ICON.read_bytes()[:256]
+    assert b'<svg' in head, (
+        '<svg must appear in the first 256 bytes - gdk-pixbuf sniffs the '
+        'file header to choose a loader')

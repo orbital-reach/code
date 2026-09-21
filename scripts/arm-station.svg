@@ -1,5 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The exhibit's launcher icon: a friendly robot arm holding a star.
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
+  <!-- WHY THE RATIONALE IS INSIDE THE <svg> TAG AND NOT ABOVE IT.
+
+       gdk-pixbuf picks a loader by SNIFFING the first bytes of the file, so
+       `<svg` has to appear near the top. A long comment before it pushes the
+       tag out of that window and the whole file is rejected with
+       "Couldn't recognize the image file format" - no loader matches, even
+       though librsvg is installed and the XML is perfectly well formed.
+
+       That failure is invisible from Qt: QtSvg is a different renderer with
+       its own parser, and it drew this file happily while GNOME showed a
+       blank page icon. Anything meant for the DESKTOP has to be checked with
+       gdk-pixbuf, which is what actually draws it.
+  -->
+  <!-- The exhibit's launcher icon: a friendly robot arm holding a star.
 
      Drawn rather than borrowed from an icon theme so it reads as THIS
      machine at a glance. It is what a child looks for on the trailer's
@@ -10,7 +24,6 @@
      background, cyan accent, the same gold star the mission-complete
      picture uses. The scene is drawn inside a 64x64 viewBox so it scales
      cleanly from 256px down to the 24px menu size. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
 
   <rect x="1" y="1" width="62" height="62" rx="13" fill="#0a0f1c" stroke="#1e2d45" stroke-width="2"/>
 

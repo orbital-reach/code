@@ -267,3 +267,63 @@ def test_the_controller_cannot_push_a_teacher_out_of_the_editor(panel):
     panel.next_step()
     panel.previous_step()
     assert panel.page == PAGE_EDIT
+
+
+# --- the whole page scrolls, the buttons do not ---------------------------
+
+def long_mission(store, steps=('short step',)):
+    words = ' '.join(['A teacher wrote a great deal here.'] * 20)
+    return store.save(model.Mission(
+        id='wordy', name='Wordy', briefing_text=words,
+        steps=tuple(model.Step(text=words) for _ in steps)), new=True)
+
+
+def test_a_long_briefing_makes_the_page_scroll(store, qapp):
+    """A widget that is never shown has no geometry, so this one is shown.
+
+    Scroll range is a layout outcome, not a property readable off an
+    unrealised widget - maximum() stays 0 until Qt has actually laid the page
+    out. Offscreen still counts as shown, which is what keeps this testable
+    with no display.
+    """
+    panel = MissionPanel(store)
+    long_mission(store)
+    panel.select_view.reload()
+    wordy = [m for m in panel.select_view.missions_shown if m.id == "wordy"][0]
+    panel.start_mission(wordy)
+
+    panel.resize(420, 340)
+    panel.show()
+    qapp.processEvents()
+
+    assert panel.briefing_page.scrolls, "a very long briefing did not scroll"
+
+
+def test_a_short_briefing_does_not_scroll(panel, qapp):
+    """The other direction: most missions are short and must not get a bar."""
+    panel.start_mission(panel.select_view.missions_shown[0])
+    panel.resize(420, 760)
+    panel.show()
+    qapp.processEvents()
+    assert not panel.briefing_page.scrolls
+
+
+def test_the_picture_is_inside_the_scrolling_part(panel):
+    """The ask: the picture scrolls up and away, it is not a fixed header."""
+    page = panel.briefing_page
+    assert page.scroll.widget().isAncestorOf(page.picture)
+
+
+def test_the_buttons_are_outside_the_scrolling_part(panel):
+    """A child must never have to scroll to find NEXT."""
+    page = panel.step_page
+    assert not page.scroll.widget().isAncestorOf(panel.next_button)
+    assert not page.scroll.widget().isAncestorOf(panel.step_back)
+
+
+def test_each_page_starts_at_the_top(panel):
+    """Arriving at step 3 where step 2 was left would hide its picture."""
+    fly_to_steps(panel)
+    panel.step_page.scroll.verticalScrollBar().setValue(50)
+    panel.next_step()
+    assert panel.step_page.scroll_position == 0

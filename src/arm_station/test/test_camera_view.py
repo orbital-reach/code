@@ -385,3 +385,103 @@ def test_a_press_and_release_without_moving_is_a_click(five):
     tile.mouseReleaseEvent(QMouseEvent(QMouseEvent.MouseButtonRelease, at,
                                        Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
     assert 'cam_4' in panel.grid_ids(), 'the tap never promoted the thumbnail'
+
+
+# --- how many cameras at once ---------------------------------------------
+
+@pytest.fixture
+def six(qapp):
+    cams = [camera(f'cam_{n}') for n in range(6)]
+    return CamerasPanel(cams), cams
+
+
+def test_four_at_once_by_default(six):
+    panel, _ = six
+    assert panel.grid_slots == 4
+    assert len(panel.grid_ids()) == 4
+
+
+@pytest.mark.parametrize('slots', [2, 4, 6])
+def test_the_count_can_be_changed(six, slots):
+    panel, _ = six
+    panel.set_grid_slots(slots)
+    assert panel.grid_slots == slots
+    assert len(panel.grid_ids()) == slots
+
+
+def test_showing_fewer_pushes_the_rest_to_the_strip(six):
+    panel, _ = six
+    panel.set_grid_slots(2)
+    assert panel.grid_ids() == ['cam_0', 'cam_1']
+    assert panel.strip_ids() == ['cam_2', 'cam_3', 'cam_4', 'cam_5']
+
+
+def test_showing_more_pulls_them_back(six):
+    panel, _ = six
+    panel.set_grid_slots(6)
+    assert panel.strip_ids() == []
+
+
+def test_changing_the_count_does_not_reorder_anything(six):
+    """Nobody should have to re-arrange cameras to change how many show."""
+    panel, _ = six
+    before = panel.order
+    panel.set_grid_slots(2)
+    panel.set_grid_slots(6)
+    panel.set_grid_slots(4)
+    assert panel.order == before
+
+
+def test_the_dropdown_changes_the_count(six):
+    panel, _ = six
+    index = panel.count_box.findData(6)
+    panel.count_box.setCurrentIndex(index)
+    panel.set_grid_slots(panel.count_box.itemData(index))
+    assert panel.grid_slots == 6
+
+
+def test_the_dropdown_follows_a_programmatic_change(six):
+    panel, _ = six
+    panel.set_grid_slots(2)
+    assert panel.count_box.currentData() == 2
+
+
+def test_every_offered_count_is_a_layout_that_exists(six):
+    from arm_station.ui.camera_view import GRID_LAYOUTS
+    panel, _ = six
+    offered = {panel.count_box.itemData(i) for i in range(panel.count_box.count())}
+    assert offered == set(GRID_LAYOUTS)
+
+
+def test_an_unknown_count_is_refused(six):
+    panel, _ = six
+    assert panel.set_grid_slots(5) is False
+    assert panel.grid_slots == 4
+
+
+def test_setting_the_count_it_already_has_does_nothing(six):
+    panel, _ = six
+    assert panel.set_grid_slots(4) is False
+
+
+def test_tiles_keep_their_pictures_across_a_count_change(six):
+    panel, _ = six
+    panel.set_frame('cam_5', picture())
+    panel.set_grid_slots(6)
+    assert panel.tile('cam_5').has_picture
+
+
+def test_swapping_still_works_at_any_count(six):
+    panel, _ = six
+    panel.set_grid_slots(2)
+    panel.swap('cam_5', 'cam_0')
+    assert panel.grid_ids()[0] == 'cam_5'
+
+
+def test_enlarging_survives_a_count_change(six):
+    panel, _ = six
+    panel.set_enlarged('cam_3')
+    panel.set_grid_slots(6)
+    assert panel.grid_ids() == ['cam_3'], 'the enlarged camera was lost'
+    panel.set_enlarged(None)
+    assert len(panel.grid_ids()) == 6

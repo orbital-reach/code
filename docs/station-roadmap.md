@@ -91,6 +91,25 @@ because the Pi is normally driven over SSH.
 **Deferred out of P1:** `EmbeddedRvizView` + `FallbackArmView`. The `ARM VIEW` panel
 keeps its placeholder until D-012 is revisited. Nothing else in P1 depends on it.
 
+**The panel is now a DRAWER, though, and that part is done (2026-09-20).**
+`ui/arm_view.py` retracts it against whichever edge `arm_view_side` puts it on,
+leaving a tab to pull it back out, and gives the freed width to the mission
+panel. The arm view is the one panel whose usefulness changes minute to minute -
+half the screen while lining a grasp up, none while reading instructions.
+
+It folds **sideways**, which is why it is not the control panel's collapse: the
+controls own a row and give their height back vertically, while the arm view
+shares a row and has to give its width to its neighbour. The tab deliberately
+stays on the edge the panel came from - an operator who retracted it on the left
+looks for it on the left - so the drawer hides its body rather than being
+removed from the splitter and put back.
+
+**Nothing in the drawer knows what is inside it.** The body is whatever widget
+it was handed: D-012's placeholder today, the RViz embed or D-004's custom
+`/joint_states` view later. `set_body` swaps it without touching the drawer,
+which is the whole reason it is a drawer around a widget rather than a drawer
+that draws an arm.
+
 **Demo when done:** `scripts/run_sim.sh`, then the splash drops exactly when
 controllers go active; `pkill -f cartesian_teleop` makes "THE ARM IS NOT RESPONDING"
 appear in the strip; the help button explains it.
@@ -352,6 +371,14 @@ run asserted that searching `gripper` returned exactly the authored mission. It
 returned two — the shipped `satellite_panel` says "gripper" as well. The search was
 right and the assertion was wrong. Worth remembering when writing any test against
 the seed missions: they are real content with real words in them, not fixtures.
+
+**A mission's words scroll when there are too many of them.** Nothing caps how
+much a teacher may write in a briefing or a step, and a plain `QLabel` would
+either clip - losing the end of the instructions with no sign it was ever
+there - or push the picture and the NEXT button off the page. `_FlowPage` now
+sizes its text to fit up to `BODY_MAX_HEIGHT` and scrolls past that, so a
+one-line step still leaves no dead space above the buttons and a long briefing
+still leaves the picture and the buttons where a child expects them.
 
 **A theme trap.** Qt draws **no indicator at all** for a `QCheckBox` once the widget
 has any stylesheet rule, so `Show hidden` rendered as bare text with no box. Nothing
@@ -615,6 +642,16 @@ keeps arriving is a **rendering** problem, not a dead camera, so it says WAITING
 it — a frozen picture of the arm somewhere it no longer is reads as the arm having
 stopped there, which is worse than showing nothing.
 
+**The registry declares six cameras against four grid slots, on purpose.** With
+three, every camera fitted in the grid, the thumbnail strip was empty, and
+dragging one INTO the grid could not be reached at all - the feature existed and
+was untestable by hand. Two cameras always living in the strip is what makes the
+interaction available. Sizing the registry so a feature is reachable is part of
+building the feature.
+
+(All six are declared but none publish yet, so they show STANDBY until P4's
+simulator half lands. That is the overlay doing its job.)
+
 **Drag-and-drop is now real, and it is still one caller of `swap()`.** Until
 2026-09-20 only tap-to-promote existed; the `swap()`/`promote()` machinery was
 written and tested but nothing dragged. `CameraTile` is now both a drag source
@@ -710,6 +747,23 @@ supervisor or the station, so the trap handles both itself.
 that matters. The menu entry in `~/.local/share/applications/` is what a search
 finds; the copy on `~/Desktop` is what is simply *there* when the trailer is
 opened and nobody wants to go hunting.
+
+**The icon shipped broken once, and the lesson is about which renderer.** The
+first version put its rationale in a comment ABOVE the `<svg>` tag. GNOME drew
+a blank page icon and said only "Couldn't recognize the image file format" -
+while the XML was well formed, librsvg was installed, `svg` was in
+gdk-pixbuf's format list, and **QtSvg rendered it perfectly**.
+
+The cause: gdk-pixbuf picks a loader by SNIFFING the first bytes of a file, and
+a 650-byte comment pushed `<svg` out of that window. The fix was moving the
+comment inside the tag.
+
+The general rule, which is the part worth keeping: **check desktop assets with
+the renderer the desktop uses.** Verifying the SVG with Qt is exactly what hid
+this - Qt has its own parser and does not care where the tag sits.
+`test_gdk_pixbuf_can_actually_draw_the_icon` now asserts with gdk-pixbuf, and
+`test_the_svg_tag_is_near_the_top_of_the_file` asserts the root cause directly,
+because a blank page icon points nowhere near it.
 
 **The icon is drawn, not borrowed from a theme** — `scripts/arm-station.svg`,
 a cartoony robot arm reaching for the same gold star the mission-complete

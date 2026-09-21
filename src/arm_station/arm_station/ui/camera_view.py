@@ -26,18 +26,30 @@ nobody is judging a grasp from a 112-pixel thumbnail.
 
 from PyQt5.QtCore import QMimeData, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QDrag, QImage, QPixmap
-from PyQt5.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout,
-                             QLabel, QPushButton, QSizePolicy, QVBoxLayout,
-                             QWidget)
+from PyQt5.QtWidgets import (QApplication, QComboBox, QFrame, QGridLayout,
+                             QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+                             QVBoxLayout, QWidget)
 
 STANDBY_TEXT = 'STANDBY'
 WAITING_TEXT = 'WAITING'
 NO_CAMERAS_TEXT = 'No cameras are set up on this station.'
+COUNT_LABEL = 'CAMERAS AT ONCE'
 
-# How many tiles the main grid holds. Four is what fits legibly on the
-# cameras monitor; the rest live in the strip.
-GRID_SLOTS = 4
-GRID_COLUMNS = 2
+# How many tiles the main grid holds, and how they are arranged. Four is the
+# default because it is what fits legibly on the cameras monitor, but which
+# number is right depends on what is being done: two while watching a grasp
+# closely, six while looking for where something has got to. The rest live in
+# the thumbnail strip either way.
+#
+# Columns chosen so each layout stays roughly landscape, matching the shape
+# of a camera frame - six in two columns would be three tall thin cells.
+GRID_LAYOUTS = {2: 2, 4: 2, 6: 3}
+GRID_CHOICES = tuple(sorted(GRID_LAYOUTS))
+DEFAULT_GRID_SLOTS = 4
+
+# Kept as module constants because other modules and tests refer to them.
+GRID_SLOTS = DEFAULT_GRID_SLOTS
+GRID_COLUMNS = GRID_LAYOUTS[DEFAULT_GRID_SLOTS]
 
 # Qt's own "no maximum", spelled out because QWIDGETSIZE_MAX is not exposed
 # through PyQt5's Python API. Same constant ui/expandable.py names.
@@ -232,10 +244,12 @@ class CamerasPanel(QWidget):
 
     layout_changed = pyqtSignal()
 
-    def __init__(self, cameras=(), parent=None):
+    def __init__(self, cameras=(), grid_slots=DEFAULT_GRID_SLOTS, parent=None):
         super().__init__(parent)
         self.setObjectName('camerasPanel')
 
+        self._grid_slots = (grid_slots if grid_slots in GRID_LAYOUTS
+                            else DEFAULT_GRID_SLOTS)
         self._tiles = {}
         # Camera ids, in order. The first GRID_SLOTS are in the grid.
         self._order = [camera.id for camera in cameras]
@@ -267,9 +281,27 @@ class CamerasPanel(QWidget):
         self.status_label.setObjectName('missionStatus')
         self.status_label.setAlignment(Qt.AlignCenter)
 
+        self.count_label = QLabel(COUNT_LABEL)
+        self.count_label.setObjectName('controlCaption')
+        self.count_box = QComboBox()
+        self.count_box.setObjectName('modeBox')
+        for choice in GRID_CHOICES:
+            self.count_box.addItem(str(choice), choice)
+        self.count_box.setCurrentIndex(GRID_CHOICES.index(self._grid_slots))
+        self.count_box.activated.connect(
+            lambda i: self.set_grid_slots(self.count_box.itemData(i)))
+
+        header = QHBoxLayout()
+        header.setContentsMargins(2, 0, 2, 0)
+        header.setSpacing(6)
+        header.addStretch(1)
+        header.addWidget(self.count_label)
+        header.addWidget(self.count_box)
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(10)
+        layout.setSpacing(8)
+        layout.addLayout(header)
         layout.addWidget(self.grid_frame, 1)
         layout.addWidget(self.strip_frame)
         layout.addWidget(self.status_label)
@@ -286,16 +318,40 @@ class CamerasPanel(QWidget):
     def order(self) -> list:
         return list(self._order)
 
+    @property
+    def grid_slots(self) -> int:
+        """How many cameras the main area shows at once."""
+        return self._grid_slots
+
+    def set_grid_slots(self, slots: int) -> bool:
+        """Show 2, 4 or 6 at a time. Everything else goes to the strip.
+
+        Which cameras are in the grid follows from the order, so showing
+        fewer pushes the last ones down to the strip and showing more pulls
+        them back - nobody has to re-arrange anything to change the count.
+        """
+        if slots not in GRID_LAYOUTS or slots == self._grid_slots:
+            return False
+        self._grid_slots = slots
+        index = GRID_CHOICES.index(slots)
+        if self.count_box.currentIndex() != index:
+            self.count_box.blockSignals(True)
+            self.count_box.setCurrentIndex(index)
+            self.count_box.blockSignals(False)
+        self._relayout()
+        self.layout_changed.emit()
+        return True
+
     def grid_ids(self) -> list:
-        """What is in the main area: four, or one when a camera is enlarged."""
+        """What is in the main area: `grid_slots`, or one when enlarged."""
         if self._enlarged is not None:
             return [self._enlarged]
-        return self._order[:GRID_SLOTS]
+        return self._order[:self._grid_slots]
 
     def strip_ids(self) -> list:
         if self._enlarged is not None:
             return [c for c in self._order if c != self._enlarged]
-        return self._order[GRID_SLOTS:]
+        return self._order[self._grid_slots:]
 
     def tile(self, camera_id):
         return self._tiles.get(camera_id)
@@ -399,15 +455,16 @@ class CamerasPanel(QWidget):
             # disappears, it just gets small.
             big = self._tiles[self._enlarged]
             big.setMinimumSize(QSize(320, 200))
-            self.grid.addWidget(big, 0, 0, 1, GRID_COLUMNS)
+            self.grid.addWidget(big, 0, 0, 1, GRID_LAYOUTS[self._grid_slots])
             big.show()
             small = [c for c in self._order if c != self._enlarged]
         else:
+            columns = GRID_LAYOUTS[self._grid_slots]
             for position, camera_id in enumerate(self.grid_ids()):
                 tile = self._tiles[camera_id]
                 tile.setMinimumSize(QSize(200, 140))
-                self.grid.addWidget(tile, position // GRID_COLUMNS,
-                                    position % GRID_COLUMNS)
+                self.grid.addWidget(tile, position // columns,
+                                    position % columns)
                 tile.show()
             small = self.strip_ids()
 

@@ -27,7 +27,8 @@ cannot be pushed into a briefing by someone leaning on the controller.
 
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
-                             QStackedWidget, QVBoxLayout, QWidget)
+                             QScrollArea, QSizePolicy, QStackedWidget,
+                             QVBoxLayout, QWidget)
 
 from arm_station.ui.mission_editor import MissionEditor
 from arm_station.ui.mission_view import MissionView
@@ -51,6 +52,12 @@ DONE_TEXT = 'CHOOSE ANOTHER MISSION'
 
 NO_PICTURE_TEXT = ''
 
+# How tall a mission's picture is drawn inside the scrolling page. It needs a
+# definite height or it would either collapse to nothing or stretch to fill
+# whatever is left - and it is the thing that scrolls away first, so it has to
+# be a real size rather than "whatever is spare".
+PICTURE_HEIGHT = 260
+
 
 def step_counter(index: int, total: int) -> str:
     """`STEP 2 OF 4`, one-based, because nobody counts steps from zero."""
@@ -58,26 +65,57 @@ def step_counter(index: int, total: int) -> str:
 
 
 class _FlowPage(QWidget):
-    """Picture on top, words under it, buttons along the bottom.
+    """A scrolling page of picture and words, with the buttons pinned below.
 
-    The same shape for all three flying pages. Sharing it is not only about
-    repetition - it is what makes the pictures the same size from one page to
-    the next, so the panel does not jump as a child steps through a mission.
+    **The whole page scrolls, not just the text.** A long briefing pushes the
+    picture up and out of view, which is what reading it should do - the
+    picture is context for the first sentence, not a header that has to stay.
+
+    **The buttons do not scroll.** They sit outside the scroll area, always in
+    the same place. A child who has read to the bottom must not then have to
+    find NEXT, and a child who has not read at all must still be able to press
+    it. Those are different people and the buttons have to work for both.
+
+    The same shape serves all three flying pages, which is also what keeps the
+    picture the same size from one step to the next so the panel does not jump
+    as a child steps through a mission.
     """
 
     def __init__(self, parent=None):
         super().__init__(parent)
 
         self.picture = PictureLabel(NO_PICTURE_TEXT)
+        self.picture.setMinimumHeight(PICTURE_HEIGHT)
+        self.picture.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
         self.heading = QLabel()
         self.heading.setObjectName('missionHeading')
         self.heading.setAlignment(Qt.AlignCenter)
+        self.heading.setWordWrap(True)
 
         self.body = QLabel()
         self.body.setObjectName('missionBody')
         self.body.setWordWrap(True)
         self.body.setAlignment(Qt.AlignCenter)
+        # Top-aligned inside its own space: text that centred vertically
+        # would drift as a step's wording got longer or shorter.
+        self.body.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+
+        self.page = QWidget()
+        page_layout = QVBoxLayout(self.page)
+        page_layout.setContentsMargins(2, 2, 2, 2)
+        page_layout.setSpacing(8)
+        page_layout.addWidget(self.picture)
+        page_layout.addWidget(self.heading)
+        page_layout.addWidget(self.body)
+        page_layout.addStretch(1)
+
+        self.scroll = QScrollArea()
+        self.scroll.setObjectName('missionPageScroll')
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setWidget(self.page)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
         self.buttons = QHBoxLayout()
         self.buttons.setContentsMargins(0, 0, 0, 0)
@@ -86,10 +124,28 @@ class _FlowPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
-        layout.addWidget(self.picture, 1)
-        layout.addWidget(self.heading)
-        layout.addWidget(self.body)
+        layout.addWidget(self.scroll, 1)
         layout.addLayout(self.buttons)
+
+    def set_body(self, text: str) -> None:
+        """Show `text`, and put the page back at the top.
+
+        Scrolling to the top matters on every page change: arriving at step 3
+        already scrolled to where step 2 was left would hide the picture the
+        new step just supplied.
+        """
+        self.body.setText(text)
+        self.scroll.verticalScrollBar().setValue(0)
+
+    @property
+    def scrolls(self) -> bool:
+        """Whether this page is taller than the space it has."""
+        bar = self.scroll.verticalScrollBar()
+        return bar.maximum() > bar.minimum()
+
+    @property
+    def scroll_position(self) -> int:
+        return self.scroll.verticalScrollBar().value()
 
     def add_button(self, text: str, name: str = 'missionButton') -> QPushButton:
         button = QPushButton(text)
@@ -252,7 +308,7 @@ class MissionPanel(QFrame):
         self.briefing_page.picture.set_path(
             self._image_path(self._mission.briefing_image))
         self.briefing_page.heading.setText(self._mission.name)
-        self.briefing_page.body.setText(self._mission.briefing_text)
+        self.briefing_page.set_body(self._mission.briefing_text)
 
     def _show_step(self, index: int) -> None:
         step = self._mission.steps[index]
@@ -261,7 +317,7 @@ class MissionPanel(QFrame):
             self._image_path(step.images[0] if step.images else None))
         self.step_page.heading.setText(
             step_counter(index, len(self._mission.steps)))
-        self.step_page.body.setText(step.text)
+        self.step_page.set_body(step.text)
         # The last step says FINISH, so nobody is surprised by the end.
         last = index + 1 >= len(self._mission.steps)
         self.next_button.setText(FINISH_TEXT if last else NEXT_TEXT)
@@ -272,7 +328,7 @@ class MissionPanel(QFrame):
         self.complete_page.picture.set_path(
             self._image_path(self._mission.complete_image))
         self.complete_page.heading.setText(COMPLETE_HEADLINE)
-        self.complete_page.body.setText(self._mission.name)
+        self.complete_page.set_body(self._mission.name)
         self.title_label.setText(COMPLETE_TITLE)
         self.stack.setCurrentIndex(PAGE_COMPLETE)
         self.mission_completed.emit(self._mission)
