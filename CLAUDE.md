@@ -85,7 +85,14 @@ want depends on which:
 | Host | Backend | Entry point |
 |---|---|---|
 | WSL2 dev machine | Gazebo physics | `scripts/run_sim.sh` → `arm_gazebo/launch/sim_teleop.launch.xml` |
-| Raspberry Pi 4B | mock, later the real arm | `scripts/run_robot.sh` → `arm_bringup/launch/robot.launch.xml` |
+| Station host (x86) | mock, later the real arm | `scripts/run_robot.sh` → `arm_bringup/launch/robot.launch.xml` |
+| Raspberry Pi 4B | *camera capture only* | see `docs/camera-pipeline.md` |
+
+**Changed 2026-09-22.** The station host was a Pi 4B until RViz froze it; it is
+now an x86 mini-desktop in the trailer (D-015) and the Pi is reassigned to
+camera capture (D-016). `bootstrap.sh` auto-detects x86_64 and picks the `dev`
+profile, so nothing about the setup path changes. `docs/raspberry-pi.md` is
+still correct for building and running the stack on a Pi.
 
 `scripts/kill_sim.sh` reaps either. `scripts/bootstrap.sh` sets up either from
 a fresh clone and picks its profile from the architecture.
@@ -102,12 +109,13 @@ Started 2026-09-17. A native PyQt5 desktop app in `src/arm_station` — two wind
 (cameras; ops + missions) for elementary students to fly the arm through missions.
 Not a web app: no browser, no server, no HTML.
 
-**It runs on the control Pi, not the dev machine.** The finished exhibit is
-self-contained: the GUI, RViz and the control stack all run on the Pi 4 (later
-perhaps a Pi 5, a Jetson, or split across two Pis on the trailer's network).
-WSL2 is only where the station is *developed and tested* against the simulator.
-If the Pi struggles, the answer is a faster board or a second board, never
-moving the GUI or RViz onto the dev laptop — see D-011 in `station-decisions.md`.
+**It runs on the station host in the trailer, not the dev machine.** The finished
+exhibit is self-contained: the GUI, RViz and the control stack all run on one
+machine there. WSL2 is only where the station is *developed and tested* against
+the simulator. If that host struggles, the answer is better hardware in the
+trailer, never moving the GUI or RViz onto the dev laptop — see D-011 in
+`station-decisions.md`. The host itself changed on 2026-09-22 from a Pi 4B to an
+x86 mini-desktop (D-015); D-011's rule is unchanged, it is the box that moved.
 
 **Read these before working on it, in this order:**
 1. `docs/station-roadmap.md` — the only file that says what is next

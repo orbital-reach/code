@@ -1,13 +1,22 @@
 # Running on the Raspberry Pi
 
-> STATUS: MIXED — sections 1-6 and 9 are EMPIRICAL (the Pi stack was built and run
-> against mock hardware, September 2026; section 9 was measured 2026-09-20). Section 7
-> states plainly what is *not* measured, and section 8 is FORWARD-LOOKING INTENT: none
-> of the three hardware links exist yet.
+> STATUS: MIXED — sections 2-6 and 9 are EMPIRICAL (the Pi stack was built and run
+> against mock hardware, September 2026; section 9 was measured 2026-09-20) and remain
+> correct for a Pi. Section 1 was REVISED 2026-09-22 when the station host changed
+> (D-015/D-016). Section 7 records one expectation that was **falsified**, and states
+> plainly what is still unmeasured. Section 8 is FORWARD-LOOKING INTENT: none of the
+> hardware links exist yet.
 
 The arm stack has two homes now: the WSL2 development machine, where the Gazebo
 simulation lives, and a **Raspberry Pi 4B**, which is the robot's own compute.
 This is the reference for the second one.
+
+> **Superseded in part, 2026-09-22.** The Pi 4B is no longer the station host.
+> RViz froze it (section 7), and D-015 moved the GUI, RViz and the control stack
+> to an x86 mini-desktop in the trailer; D-016 reassigned this Pi to camera
+> capture. Sections 2-6 and 9 still describe how to build and run the stack on a Pi and
+> are still correct for that board — they are simply no longer describing the
+> machine the students look at. `docs/camera-pipeline.md` covers its new job.
 
 The short version: `git clone`, `scripts/bootstrap.sh`, `scripts/run_robot.sh`.
 Everything below is why, and what to do when that is not enough.
@@ -16,31 +25,41 @@ Everything below is why, and what to do when that is not enough.
 
 ## 1. What runs where
 
+**Revised 2026-09-22.** The Pi 4B used to be the box in the middle of this
+picture. It is now the camera box, and an x86 mini-desktop is the station.
+
 ```
-  ┌─────────────────────┐   Ethernet   ┌──────────────────┐   internal   ┌────────┐
-  │ Raspberry Pi 4B     │◄────────────►│ myCobot's Jetson │◄────────────►│ joint  │
-  │ Ubuntu 24.04, Jazzy │              │ vendor OS, NO ROS│    serial    │ boards │
-  │                     │              │                  │              └────────┘
-  │ • ros2_control      │              │ • angle relay    │
-  │ • cartesian_teleop  │              │ • camera capture │◄── Arducams on a USB hub
-  │ • RViz              │              └──────────────────┘
-  │ • the custom GUI    │
-  └──────────┬──────────┘
+   5x Arducam UVC          ┌──────────────────────┐
+   ──► powered USB hub ───►│ Raspberry Pi 4B      │──┐
+                           │ MJPEG pass-through   │  │ Ethernet
+                           └──────────────────────┘  │
+                                                     ▼
+  ┌──────────────────────┐   Ethernet   ┌──────────────────┐  internal  ┌────────┐
+  │ OptiPlex 5060 SFF    │◄────────────►│ myCobot's Jetson │◄──────────►│ joint  │
+  │ Ubuntu 24.04, Jazzy  │              │ vendor OS, NO ROS│   serial   │ boards │
+  │ • ros2_control       │              │ • angle relay    │            └────────┘
+  │ • cartesian_teleop   │              └──────────────────┘
+  │ • RViz + the GUI     │
+  └──────────┬───────────┘
              │ USB serial
       ┌──────┴───────┐
       │ Arduino      │◄── physical control panel: buttons, switches
       └──────────────┘
 ```
 
-The Pi is the only machine in this picture running ROS 2. That is deliberate:
-the myCobot's onboard computer ships a different Ubuntu and a different ROS,
-and the way to avoid that question entirely is not to put ROS on it. It relays joint
-angles and nothing else.
+Two machines here run ROS 2 — the station and the camera Pi. The myCobot's
+onboard computer deliberately does not: it ships a different Ubuntu and a
+different ROS, and the way to avoid that question entirely is not to put ROS on
+it. It relays joint angles and nothing else. That rule is about *that* board
+specifically; the camera Pi runs Ubuntu 24.04 and hosts Jazzy natively.
 
-**None of the three links above exist yet.** Today the Pi runs the same stack
-against `mock_components/GenericSystem`, which echoes commands back as state.
-That is the point of stage one: prove the build, the control loop, the IK, the
-teleop and the safety guard all work on this hardware before anything can move.
+**Note the Arduino moved with the station.** The control panel plugs into
+whichever machine runs `cartesian_teleop`, and that is now the OptiPlex.
+
+**None of these links exist yet.** Today the stack runs against
+`mock_components/GenericSystem`, which echoes commands back as state. That is the
+point of stage one: prove the build, the control loop, the IK, the teleop and the
+safety guard all work before anything can move.
 
 ## 2. First-time setup
 
@@ -208,11 +227,18 @@ What is measured, on the **dev machine**, and should travel:
 
 What is **not** measured and should not be assumed:
 
-- **RViz performance on the Pi.** The Pi 4B has a real GL driver (Mesa/V3D)
-  rather than WSLg's llvmpipe software path, so it *may* do better than the
-  dev machine per-clock. That is an expectation, not a measurement — nobody has
-  run it yet. The mycobot meshes are 14 MB of `.dae`; if RViz is slow, lower its
-  quality settings or run `rviz:=false` before blaming the CPU.
+- ~~**RViz performance on the Pi.**~~ **FALSIFIED 2026-09-22.** This section used
+  to expect that the Pi 4B's real GL driver (Mesa/V3D) might beat WSLg's llvmpipe
+  software path per-clock. The first real attempt froze the 4 GB Pi 4 and ran
+  slowly. That triggered D-015 in `station-decisions.md`: the station host is now
+  an x86 mini-desktop and this Pi is reassigned to camera capture — see
+  `docs/camera-pipeline.md`.
+
+  **The lesson outlives the hardware.** A performance expectation written here as
+  "it *may* do better" was read downstream as though it were a finding. If it is
+  not measured, write that it is not measured and do not reason from it. The
+  remaining unmeasured item below deserves the same suspicion, and so does every
+  performance claim in D-015.
 - Controller activation timing. On the dev machine `joint_state_broadcaster`
   took 4.84–4.85 s against the spawner's 5.00 s default, and roughly one launch
   in three failed. `control.launch.xml` now passes `switch-timeout 30` and

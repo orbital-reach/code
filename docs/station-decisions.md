@@ -372,3 +372,114 @@ makes it recoverable either way.
 **Would be overturned by:** watching children delete missions they wanted and
 not noticing UNDO. The fix then is a teacher gate on the `Options` menu, not a
 confirmation box.
+
+---
+
+### D-015 · The station host is an x86 mini-desktop, not the Pi 4
+*2026-09-22*
+
+The GUI, the embedded RViz and the control stack move to a Dell OptiPlex 5060 SFF
+(i5-8500, 16 GB, 512 GB SSD) bolted into the trailer. The Pi 4 is reassigned to
+camera capture — D-016.
+
+**This is D-011's escalation clause firing, not a reversal of it.** D-011 said the
+station stays on the trailer and named "a Pi 5 or a Jetson, or a second Pi" as the
+escalation path. An x86 SFF is that same answer with a box that entry did not list.
+The rule D-011 actually protects — never move the GUI onto the development machine
+— is unchanged and still binding.
+
+**What triggered it:** RViz on the 4 GB Pi 4 froze and ran slowly on the first real
+attempt (2026-09-22, user-reported). That is precisely the condition D-011 named as
+its own overturn.
+
+**Why this box:**
+
+- Nothing in the stack is Pi-specific. A grep over `src/` and `scripts/` finds no
+  GPIO use anywhere; the three hardware seams are Ethernet, USB serial and a camera
+  source, all of which an x86 desktop does identically.
+- `bootstrap.sh` auto-detects from `uname -m` and picks the `dev` profile on x86_64,
+  which is the *more* complete one. No new profile is needed.
+- amd64 means the robot host and the dev host install identical packages, ending the
+  arm64 availability question.
+- 16 GB against the Pi's 4 GB is the actual fix for what was hit. `raspberry-pi.md`
+  section 2a already called 4 GB tight and 8 GB "the comfortable number".
+- An SSD instead of an SD card, which section 2a already calls the classic Pi kiosk
+  failure for a machine children power-cycle.
+
+**Two findings from D-012 (2026-09-19), which were written independently and
+land on the same side.** They were not available when the reasoning above was
+formed, and they strengthen it:
+
+- That Pi measures **~1.2–1.3 GiB available with the GNOME desktop merely idle**,
+  out of 3.7 GiB. That is the memory squeeze this entry blames, measured rather
+  than assumed.
+- The Pi's session is **GNOME Wayland**, and D-012 found that D-004's RViz embed
+  cannot work there — `QWindow.fromWinId` reparenting is an X11 operation and
+  Wayland has no cross-process window adoption. On the Pi that leaves switching
+  the whole session to Xorg or forcing XWayland. **On an x86 desktop the session
+  type is simply a choice at install time**, so this move also removes the
+  blocker D-012 parked the arm view behind. D-012's deferral should be revisited
+  once the station runs on the new host.
+
+**The GPU question is the opposite of what it looks like.** The OptiPlex has no
+discrete GPU — but the dev machine's RTX 3050 Ti is *already unused*. Measured in
+`gazebo-physics.md` section 5: RViz loads llvmpipe and never maps `libd3d12`. This
+session re-confirmed there is no `/dev/dri` under WSLg at all, only `/dev/dxg`. The
+UHD 630 reaches OpenGL 4.6 through Mesa `iris` on bare metal, well above ogre2's 3.3
+floor. So the swap trades a GPU that *cannot be reached* for one that can, and moves
+rendering off the CPU that llvmpipe was eating at 150–160% of a core.
+
+**Rejected:** a Pi 5, or an 8 GB Pi 4. Cheaper and lower-power, and 8 GB would
+probably fix the freeze on its own — but neither runs Gazebo usefully (VideoCore VII
+still does not reach desktop GL 3.3), and the x86 box removes the arm64 question
+entirely. Power draw and physical size were both raised and the user confirmed
+neither constrains the trailer.
+
+**Not measured — and this file has been wrong in exactly this way before.** Every
+performance claim above is calculation and general knowledge, not measurement.
+`raspberry-pi.md` section 7 previously expected RViz to do *better* on the Pi than
+under WSLg, and the first real attempt falsified it. Treat "the OptiPlex will carry
+GUI + RViz + control + five camera streams" with the same suspicion until somebody
+runs it.
+
+**Would be overturned by:** the combined load not fitting. The escalation is then a
+low-profile PCIe card in the same chassis — the SFF has the slot — not another host.
+
+---
+
+### D-016 · Cameras hang off a separate board, passing MJPEG through untouched
+*2026-09-22*
+
+Five Arducam UVC modules → powered USB 3.0 hub → the freed-up Pi 4 → Ethernet → the
+station. The Pi 4 **must not decode or re-encode**; it forwards the camera's own
+JPEG frames.
+
+**Why a separate board at all.** The sketch in `raspberry-pi.md` section 1 hung the
+Arducams off the myCobot's own Jetson. That couples a hot, bursty video workload to
+the board relaying joint angles, whose budget is roughly 25 Hz at ~40 ms. Video is
+the workload that does not matter if it stutters; the command path is not. Splitting
+them is free here, because the Pi 4 is already owned and is no longer the station
+host (D-015).
+
+**Pass-through is the load-bearing constraint, and the current code violates it.**
+`camera.launch.xml` runs `v4l2_camera`, which publishes raw `sensor_msgs/Image`;
+`compressed_image_transport` then re-encodes it to JPEG for the `/compressed` topic.
+Decode plus re-encode, per camera, per frame. Five streams of that will not run on a
+4-core ARM board. `ros-jazzy-usb-cam` (0.8.1, in apt) is the candidate to evaluate
+for an MJPEG passthrough mode; `ros-jazzy-gscam` (2.0.2) is the fallback.
+
+**ROS on the capture Pi is fine.** The "no ROS on it" rule in `raspberry-pi.md`
+section 1 is about the *myCobot's Jetson* — vendor OS, different Ubuntu, risky to
+reflash. A Pi 4 on Ubuntu 24.04 runs Jazzy natively, so it can publish
+`CompressedImage` on the D-005 / contract topics directly rather than needing an RTP
+receiver bridge on the far end.
+
+**Rejected:** PoE IP cameras (H.264 on-chip and one cable for power and data, but
+200–500 ms of buffering is hostile to teleop); USB-over-IP extenders (they tunnel
+raw USB, so uncompressed stays uncompressed on the wire, and UVC isochronous
+transfers tunnel badly); an Intel N100 mini-PC (strictly better than the Pi 4 for
+this job, but costs money where the Pi 4 is already paid for).
+
+**Would be overturned by:** both `usb_cam` and `gscam` turning out to lack MJPEG
+passthrough. That would push this to a GStreamer RTP pipeline outside ROS and cost
+the `/cameras/<id>/` contract shape — a real trade, not a free one.

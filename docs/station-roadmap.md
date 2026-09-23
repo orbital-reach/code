@@ -17,7 +17,7 @@ node.
 |---|---|
 | What is being built | A space-themed operator station for elementary students to drive the arm through "missions" |
 | Where it lives | `src/arm_station` (ament_python), plus small additions to `arm_teleop` and `arm_bringup` |
-| Where it runs | **The control Pi** (Pi 4 now; Pi 5 / Jetson / a second Pi possible). WSL2 is the development host only — D-011 |
+| Where it runs | **The station host, in the trailer** — an x86 mini-desktop (OptiPlex 5060 SFF) as of D-015; was the Pi 4 until RViz froze it. WSL2 is the development host only — D-011 |
 | Toolkit | PyQt5 (Qt5, apt) — see decision D-002 |
 | Current phase | **P4** cameras (station half done) and **P5** deployment (launcher done), both in progress. P0 2026-09-17, P1 2026-09-19, P3 2026-09-20; P2 is demo-complete with only its hamburger menu outstanding |
 
