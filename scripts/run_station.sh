@@ -110,6 +110,17 @@ set -u
 
 command -v ros2 >/dev/null 2>&1 || die "ros2 is not on PATH even after sourcing. The install tree may be broken."
 
+# The ROS graph this machine is on. It is per machine, and every terminal
+# needs the same answer, so it comes from the one file both read -
+# station_env.sh says why, and what a desktop icon did without it.
+# shellcheck source=station_env.sh
+source "$SCRIPT_DIR/station_env.sh"
+if [ -z "${ROS_DOMAIN_ID:-}" ]; then
+  echo "warning: no ROS_DOMAIN_ID, so the station joins domain 0 - the default" >&2
+  echo "         every other ROS machine on this network shares. Set one in" >&2
+  echo "         $ARM_STATION_ROS_ENV (see scripts/station_env.sh)." >&2
+fi
+
 # The station is a Qt app and needs somewhere to draw. A desktop session
 # provides this; an SSH shell does not, which is the usual reason this fails.
 # Checked rather than forced: guessing wayland-0 on a machine running X11
@@ -124,6 +135,8 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "    ros2            : $(command -v ros2)"
   echo "    arm_station     : $(ros2 pkg prefix arm_station 2>/dev/null || echo MISSING)"
   echo "    display         : ${WAYLAND_DISPLAY:-${DISPLAY:-none}}"
+  echo "    ros domain      : ${ROS_DOMAIN_ID:-unset, so 0}"
+  echo "    ros.env         : $ARM_STATION_ROS_ENV$([ -f "$ARM_STATION_ROS_ENV" ] || echo ' (missing)')"
   exit 0
 fi
 

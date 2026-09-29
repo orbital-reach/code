@@ -122,8 +122,15 @@ Then, in `~/.bashrc`:
 ```bash
 source /opt/ros/jazzy/setup.bash
 source ~/arm_ws/install/setup.bash
-export ROS_DOMAIN_ID=42     # see section 5 - this one matters on a shared LAN
+source ~/arm_ws/scripts/station_env.sh   # see section 5 - matters on a shared LAN
 ```
+
+with this machine's domain in `~/.config/arm_station/ros.env`, as the line
+`ROS_DOMAIN_ID=42`. It used to be an `export` in `~/.bashrc`, which a desktop
+icon never reads, and on the station host that put the icon's station on
+domain 0 while every terminal was on 16 (2026-09-28, x86 station host; the
+file and the script are host-independent, but this revision was not re-run
+on a Pi).
 
 ### Updating after that
 
@@ -179,7 +186,9 @@ ROS 2 discovers peers by multicast, and **every host on the LAN using the same
 `ROS_DOMAIN_ID` joins the same graph**. Leave both machines on the default and
 the Pi will discover the dev box's nodes: two `robot_state_publisher`s on `/tf`,
 two controller managers, an RViz that blinks between poses. Set a different
-`ROS_DOMAIN_ID` on each machine (0–101) unless you *want* them joined.
+`ROS_DOMAIN_ID` on each machine (0–101) unless you *want* them joined, in that
+machine's `~/.config/arm_station/ros.env` (section 2 above, and
+`scripts/station_env.sh` for why it is not in `~/.bashrc`).
 
 If you do want RViz on the dev machine watching the Pi's stack, that is what
 sharing a domain id is for — set both to the same value and run

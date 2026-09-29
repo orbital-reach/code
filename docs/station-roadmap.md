@@ -698,7 +698,13 @@ needed.
 
 ## P5 — Deployment + hardware seams · `IN PROGRESS`
 
-- [ ] `scripts/station_env.sh` + Fast-DDS unicast peers for the two-machine link
+- [x] `scripts/station_env.sh`, the domain half: every machine's `ROS_DOMAIN_ID`
+  lives in `~/.config/arm_station/ros.env`, read by the launcher and `~/.bashrc`
+  alike. Before it, the icon's station ran on domain 0 while terminals were on 16
+  (2026-09-28). `test_station_launcher.py::test_the_icon_gets_this_machines_domain`.
+- [ ] Fast-DDS unicast peers for the two-machine link — belongs in the same
+  `ros.env`/`station_env.sh`. The camera Pi needs the station's domain in its own
+  `ros.env` to join its graph.
 - [x] `.desktop` launcher + `scripts/run_station.sh` — **and it is tested under
   `env -i`**, which is the only way this can be proved. See below.
 - [ ] `joy_source:=keyboard|arduino|gui|none`
@@ -767,7 +773,7 @@ bridge test fails on the old code with "still running 10 s after SIGTERM".
 
 ```bash
 python3 -m pytest test/test_station_launcher.py -q      # in src/arm_station
-#   -> 26 passed    (not from VS Code's terminal - station-gui-testing.md sec 4)
+#   -> 31 passed    (not from VS Code's terminal - station-gui-testing.md sec 4)
 python3 -m pytest test/test_station_signals.py -q      # needs ROS sourced
 #   -> 5 passed
 ```

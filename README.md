@@ -18,13 +18,25 @@ cd ~/arm_ws
 scripts/bootstrap.sh          # ROS 2, dependencies, build. Safe to re-run.
 ```
 
-Then add to `~/.bashrc`:
+Then give this machine its ROS domain, once. Pick 0-101, different on each
+machine unless you want their graphs joined (docs/raspberry-pi.md section 5):
+
+```bash
+mkdir -p ~/.config/arm_station
+echo 'ROS_DOMAIN_ID=42' > ~/.config/arm_station/ros.env
+```
+
+and add to `~/.bashrc`:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
 source ~/arm_ws/install/setup.bash
-export ROS_DOMAIN_ID=42       # different on each machine - see docs/raspberry-pi.md
+source ~/arm_ws/scripts/station_env.sh   # the domain, from ros.env above
 ```
+
+The domain lives in that file, not in `~/.bashrc`, because the station's
+desktop icon never reads `~/.bashrc`. `run_station.sh` reads the same file, so
+the icon and every terminal are on the same graph.
 
 ### Running it
 

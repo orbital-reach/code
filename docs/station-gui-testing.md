@@ -264,6 +264,19 @@ env -u GDK_PIXBUF_MODULE_FILE -u GDK_PIXBUF_MODULEDIR -u GTK_PATH \
     -u GTK_IM_MODULE_FILE python3 -m pytest test/ -q
 ```
 
+**A terminal could not see a station started from the icon.** The icon reads
+no `~/.bashrc`, which is where `ROS_DOMAIN_ID` was, so its stack ran on domain 0
+while `ros2 topic list` in a terminal looked at 16 and found nothing, not even
+`/tf` (2026-09-28: the stack's `/proc/<pid>/environ` had no `ROS_DOMAIN_ID` at
+all). The domain now lives in `~/.config/arm_station/ros.env`, which
+`run_station.sh` and `~/.bashrc` both read through `scripts/station_env.sh`, and
+`run_station.sh --check` prints the one in effect. When a graph looks empty,
+compare domains before suspecting anything else:
+
+```bash
+tr '\0' '\n' < /proc/<pid of any node>/environ | grep ROS_DOMAIN_ID; echo "$ROS_DOMAIN_ID"
+```
+
 **`ros2 topic echo --once` can take longer than 5 s just to start.** With the
 stack coming up (load average near 4), a `timeout 5` echo of `/station/ready`
 came back empty four times running while the supervisor's own log already said

@@ -196,17 +196,24 @@ fi
 say "Done"
 cat <<EOF
 
-Add these to ~/.bashrc if they are not there already:
-
-    source /opt/ros/$ROS_DISTRO_NAME/setup.bash
-    source $WS_ROOT/install/setup.bash
+Give this machine its ROS domain, once:
 
     # Keep this machine's ROS graph to itself. Every host on the LAN running
     # ROS 2 with the same domain id joins the SAME graph by default, so the
     # Pi and the dev box would otherwise discover each other's nodes and end
     # up with two robot_state_publishers on /tf. Pick a number 0-101 and use
     # a DIFFERENT one on each machine unless you deliberately want them joined.
-    export ROS_DOMAIN_ID=42
+    mkdir -p ~/.config/arm_station
+    echo 'ROS_DOMAIN_ID=42' > ~/.config/arm_station/ros.env
+
+Then add these to ~/.bashrc if they are not there already:
+
+    source /opt/ros/$ROS_DISTRO_NAME/setup.bash
+    source $WS_ROOT/install/setup.bash
+    source $WS_ROOT/scripts/station_env.sh   # the domain, from ros.env
+
+(Not an export in ~/.bashrc: the station's desktop icon never reads that file,
+and run_station.sh takes the domain from ros.env instead.)
 
 Then:
 

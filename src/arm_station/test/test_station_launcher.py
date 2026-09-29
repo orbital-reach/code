@@ -177,6 +177,83 @@ def test_help_works_with_nothing_sourced():
     assert 'run_station.sh' in done.stdout
 
 
+# --- the ROS graph the icon joins ------------------------------------------
+#
+# The domain id lived only in ~/.bashrc, which the icon never reads, so the
+# icon's station came up on domain 0 while every terminal on the machine was
+# on another graph. Both now read ~/.config/arm_station/ros.env, through
+# scripts/station_env.sh.
+
+STATION_ENV = SCRIPTS / 'station_env.sh'
+
+
+def bare_env_with_home(tmp_path, ros_env=None, **extra):
+    """BARE_ENV with HOME in tmp_path, holding this ros.env if one is given."""
+    home = tmp_path / 'home'
+    config = home / '.config' / 'arm_station'
+    config.mkdir(parents=True)
+    if ros_env is not None:
+        (config / 'ros.env').write_text(ros_env, encoding='utf-8')
+    return dict(BARE_ENV, HOME=str(home), **extra)
+
+
+def check_with(env):
+    return subprocess.run(['bash', str(LAUNCHER), '--check'], env=env,
+                          capture_output=True, text=True, timeout=120)
+
+
+def sourced(env, then):
+    """Source station_env.sh the way ~/.bashrc does, then run `then`."""
+    return subprocess.run(['bash', '-c', f'set -eu; . "{STATION_ENV}"; {then}'],
+                          env=env, capture_output=True, text=True, timeout=30)
+
+
+def test_the_icon_gets_this_machines_domain(tmp_path):
+    """THE domain test, under env -i: the icon's environment."""
+    done = check_with(bare_env_with_home(tmp_path, 'ROS_DOMAIN_ID=73\n'))
+    assert done.returncode == 0, done.stderr
+    assert re.search(r'^\s*ros domain\s*: 73$', done.stdout, re.M), done.stdout
+    assert 'ROS_DOMAIN_ID' not in done.stderr
+
+
+def test_a_domain_already_in_the_environment_wins(tmp_path):
+    """So `ROS_DOMAIN_ID=42 scripts/run_station.sh` means what it says."""
+    env = bare_env_with_home(tmp_path, 'ROS_DOMAIN_ID=73\n', ROS_DOMAIN_ID='5')
+    done = check_with(env)
+    assert re.search(r'^\s*ros domain\s*: 5$', done.stdout, re.M), done.stdout
+
+
+def test_no_domain_is_a_warning_not_a_failure(tmp_path):
+    """A fresh machine has no ros.env. Say so loudly, and still start."""
+    done = check_with(bare_env_with_home(tmp_path))
+    assert done.returncode == 0, done.stderr
+    assert 'no ROS_DOMAIN_ID' in done.stderr
+    assert '(missing)' in done.stdout
+
+
+def test_sourcing_it_is_silent_and_exports(tmp_path):
+    """~/.bashrc sources this, so it must be silent and must export.
+
+    And survive set -eu, which a careful caller may well have on.
+    """
+    env = bare_env_with_home(tmp_path, 'ROS_DOMAIN_ID=73\n')
+    done = sourced(env, """bash -c 'echo "$ROS_DOMAIN_ID"'""")
+    assert done.returncode == 0, done.stderr
+    assert (done.stdout, done.stderr) == ('73\n', '')
+
+
+def test_only_well_formed_lines_become_variables(tmp_path):
+    """The file is read, never sourced, so no line of it can run."""
+    env = bare_env_with_home(tmp_path, (
+        '# which graph\n\nROS_DOMAIN_ID=73\n'
+        'echo pwned\n1BAD=x\nBAD KEY=x\nLAST=no final newline'))
+    lines = sourced(env, 'env').stdout.splitlines()
+    assert 'ROS_DOMAIN_ID=73' in lines
+    assert 'LAST=no final newline' in lines
+    assert 'pwned' not in lines
+    assert not [line for line in lines if line.startswith(('1BAD=', 'BAD KEY='))]
+
+
 # --- the icon an operator actually clicks ---------------------------------
 
 def test_installing_also_puts_an_icon_on_the_desktop(tmp_path):

@@ -104,6 +104,11 @@ the single seam the real arm driver will eventually plug into.
 Keep simulator-only things in `arm_gazebo` and everything else out of it — the
 Pi does not install Gazebo's runtime. See `docs/raspberry-pi.md`.
 
+Each machine's ROS domain lives in `~/.config/arm_station/ros.env`, read through
+`scripts/station_env.sh` by both `run_station.sh` and `~/.bashrc`. Never set it
+only in `~/.bashrc`: the desktop icon does not read it, and that once put the
+station on domain 0 while every terminal was on another graph (2026-09-28).
+
 ## Operator station (the student GUI)
 Started 2026-09-17. A native PyQt5 desktop app in `src/arm_station` — two windows
 (cameras; ops + missions) for elementary students to fly the arm through missions.
