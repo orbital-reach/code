@@ -679,11 +679,35 @@ from source text every time. Same family as P2's tautological seed test and P3's
 `parents[3]` skip — **a check that quietly evaluates to nothing, or to the wrong
 thing, is holding nothing up.**
 
-**Not yet measured: MJPEG end to end.** D-017 settles the driver and the code is
-written and tested, but `ros-jazzy-usb-cam` was not installed on the Pi at the time of
-writing. Raw is a scaffold: it costs 6x the bandwidth for a third of the frame rate,
-and the Pi **browned out** under the colour conversion it requires
-(`docs/camera-pipeline.md` section 10).
+**MJPEG end to end is now measured too (2026-09-29), and raw was a scaffold.**
+`gscam` over `v4l2src ! image/jpeg ! jpegparse` carries each camera's own JPEG
+untouched; the station decodes it (D-017). Against the raw run above: **~16 Mbps per
+camera at 1600x1200 and ~17 fps, against ~74 Mbps at 640x480 and 9.26 fps** — 4.6x
+less bandwidth for 1.8x the frame rate at 6.25x the pixels, at 20-21% of one Pi core
+per camera. Five cameras project to ~80 Mbps. `docs/camera-pipeline.md` section 11.
+
+`usb_cam` was tried first and abandoned: it advertised the right mode, published the
+right type at a healthy rate, and emitted structurally valid JPEGs that decoded to
+~95% solid green. **Check a picture, not a rate** — section 4 of
+`docs/camera-pi-runbook.md` has the elimination order that found it.
+
+**The launch file itself is verified on the capture Pi (2026-09-29)**, which is what
+closes this half rather than a scratch script:
+
+```bash
+ros2 launch arm_bringup camera.launch.xml source:=usb
+#   -> 2 gscam nodes, 0 v4l2 nodes, /dev/video0 and /dev/video2
+#      all four contract topics exact, no camera/ sub-namespace leaking
+#      18.3 fps; both tiles live in the GUI, the other four STANDBY
+#      killing one node -> that tile STANDBY, the other keeps running
+```
+
+That last line is P4's demo — `test_a_feed_that_dies_falls_back_to_standby` — running
+against real hardware over a real network. It also proved the one thing
+`test_camera_launch.py` cannot: that the remappings survive a launch `Node` action.
+gscam publishes under a `camera/` sub-namespace of its own, and **only a full-name
+remap moves the compressed topic**; remapping the base moves `camera_info` and leaves
+the pictures where they were.
 
 **Demo when done:** sim with three cameras; drag one into the main pane, kill its
 bridge, STANDBY appears within a second. **The second half of that demo already

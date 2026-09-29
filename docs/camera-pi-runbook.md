@@ -1,11 +1,9 @@
 # The camera Pi: running it, and proving it works
 
-> STATUS: MIXED. Everything in sections 2–5 was run on 2026-09-29, from the
-> OptiPlex over SSH, and is EMPIRICAL — **except** that the cameras were started
-> with hand-written `ros2 run` commands carrying the parameters
-> `cameras.launch.py` produces, not by the launch file itself. **Section 1 is the
-> open task: nobody has yet run `camera.launch.xml source:=usb` on this board.**
-> Section 6 is FORWARD-LOOKING INTENT.
+> STATUS: EMPIRICAL for sections 1–5 — all run on this board on 2026-09-29, from
+> the OptiPlex over SSH. **Section 1's task is now DONE**: the launch file itself
+> brings both cameras up on the contract topics and the station draws them.
+> Section 6 is what remains unmeasured.
 
 *Written 2026-09-29, as a handover.*
 
@@ -15,25 +13,48 @@ in `docs/station-decisions.md` are the reasoning. **This file is what to type.**
 
 ---
 
-## 1. The open task
-
-Everything below has been proved with `ros2 run`, one node per camera, with
-parameters typed out by hand. What has **not** been run is the launch file that is
-supposed to generate exactly those parameters:
+## 1. Bringing the cameras up
 
 ```bash
 ros2 launch arm_bringup camera.launch.xml source:=usb
 ```
 
-That should start **one `gscam_node` per `source: usb` camera in `cameras.yaml`** —
-today `overhead` and `side_left` — and put them on the contract topics. If it does,
-P4's hardware half is closed end to end through committed code rather than through a
-scratch script.
+That starts **one `gscam_node` per `source: usb` camera in `cameras.yaml`** — today
+`overhead` and `side_left` — on the contract topics.
 
-**What to check, in order.** Each step rules out a different thing, cheapest first:
+**Verified on this board 2026-09-29**, which closes P4's hardware half through
+committed code rather than a scratch script:
+
+```
+gscam nodes:  2
+v4l2 nodes:   0
+[cameras.overhead.overhead]  gstreamer config: v4l2src device=/dev/video0 ... ! jpegparse
+[cameras.side_left.side_left] gstreamer config: v4l2src device=/dev/video2 ... ! jpegparse
+both: "Started stream."
+```
+
+Note `/dev/video0` and `/dev/video2` — the launch file resolved each camera's
+by-path binding to the right node and skipped the metadata ones (section 5). Then,
+from the station:
+
+```
+/cameras/overhead/image_raw/compressed     18.3 fps
+/cameras/overhead/camera_info
+/cameras/side_left/image_raw/compressed
+/cameras/side_left/camera_info
+```
+
+All four exact, **no `camera/` sub-namespace leaking through** — so the remappings
+survive a launch `Node` action, which was the one thing `test_camera_launch.py`
+could not prove. The station drew both live, the other four tiles read STANDBY, and
+killing one `gscam_node` dropped that tile to STANDBY within `STALE_AFTER_S` while
+the other kept running.
+
+**The checks are still worth running in this order** after any change, because each
+rules out a different thing, cheapest first:
 
 ```bash
-# a. does the file even resolve and parse?
+# a. does the file resolve and parse at all?
 ros2 launch arm_bringup camera.launch.xml --show-args
 
 # b. does source:=none still parse HERE, with no ros_gz_bridge installed?
@@ -46,11 +67,16 @@ ros2 launch arm_bringup camera.launch.xml source:=usb
 
 Then verify with section 3. **Do not stop at `ros2 topic hz`** — see section 4.
 
-If it fails, the likely spots are the `<include>` of `cameras.launch.py` from
-`camera.launch.xml`, and whether the remappings in `camera_remappings()` survive
-being passed through a launch `Node` action rather than `-r` on a command line.
-`src/arm_bringup/test/test_camera_launch.py` (45 tests) already pins what the
-functions *return*; what is unproven is the launch machinery around them.
+**Resolution and frame rate are launch arguments**, and the defaults are the
+conservative 640x480:
+
+```bash
+ros2 launch arm_bringup camera.launch.xml source:=usb \
+    image_width:=1600 image_height:=1200 framerate:=30.0
+```
+
+Stay on 4:3 — 1600x1200 and 800x600 are, 1280x720 is not. `camera-pipeline.md`
+section 7 explains why a 16:9 mode silently changes the field of view.
 
 ## 2. Starting and stopping
 
@@ -193,7 +219,6 @@ were built. `sudo apt-get update` first, always.
 
 ## 6. Not yet done
 
-- **Section 1's task** — the launch file itself.
 - **Three and five cameras.** Everything measured so far is two. Section 5a's
   isochronous-reservation failure has not been reproduced *or* ruled out above two,
   and `uvcvideo quirks=128` is still at its default.
