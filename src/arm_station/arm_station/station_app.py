@@ -6,6 +6,7 @@
 """
 
 import argparse
+import signal
 import sys
 
 from PyQt5.QtCore import QTimer
@@ -29,6 +30,16 @@ JOY_RATE_HZ = 20
 # compares timestamps - but it has to be faster than STALE_AFTER_S or a dead
 # feed would sit there looking fine for up to a second longer than it is.
 CAMERA_CHECK_HZ = 4
+
+# The signals that end a session: Ctrl+C, kill and kill_sim.sh, and the
+# launcher's terminal window closing. Each one quits the event loop, so the
+# bridge is stopped in order rather than the window outliving its ROS link.
+QUIT_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+# Python runs a signal handler only between bytecodes on the main thread, and
+# Qt's event loop is C++, so a handler can wait until some Python code next
+# runs. This timer makes sure some does, at least this often.
+SIGNAL_CHECK_MS = 200
 
 
 def open_mission_store():
@@ -92,6 +103,21 @@ def open_cameras():
         return ()
 
 
+def quit_on_signals(app) -> QTimer:
+    """Make every QUIT_SIGNALS signal quit `app`. Keep the returned timer.
+
+    The quit goes through a zero-length timer rather than straight to
+    app.quit(): quit() does nothing to an event loop that is not running
+    yet, so a Ctrl+C during startup would otherwise be lost.
+    """
+    for sig in QUIT_SIGNALS:
+        signal.signal(sig, lambda *_: QTimer.singleShot(0, app.quit))
+    wake = QTimer()
+    wake.timeout.connect(lambda: None)
+    wake.start(SIGNAL_CHECK_MS)
+    return wake
+
+
 def main(argv=None) -> int:
     args = _parse_args(list(sys.argv[1:] if argv is None else argv))
 
@@ -105,6 +131,7 @@ def main(argv=None) -> int:
     app = QApplication([sys.argv[0]])
     app.setApplicationName('Arm Station')
     app.setStyleSheet(load_stylesheet())
+    signal_timer = quit_on_signals(app)
 
     contract, scheme = open_control_scheme()
     cameras = open_cameras()
@@ -117,7 +144,7 @@ def main(argv=None) -> int:
 
     bridge = None
     joy_timer = None
-    timers = []
+    timers = [signal_timer]
     if not args.no_ros:
         from arm_station.ros.bridge import StationBridge
         bridge = StationBridge(cameras=cameras)

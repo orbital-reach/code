@@ -15,6 +15,7 @@ from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
                        qos_profile_sensor_data)
+from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import CameraInfo, Image, Joy
 from std_msgs.msg import Bool, String
 
@@ -87,7 +88,11 @@ class StationBridge(QObject):
 
     def start(self) -> None:
         if not rclpy.ok():
-            rclpy.init()
+            # No signal handlers from rclpy. Its defaults catch SIGINT and
+            # SIGTERM and only shut ROS down, which left the window up with a
+            # dead bridge after a Ctrl+C. station_app owns those signals: they
+            # quit the event loop, and stop() below takes ROS down in order.
+            rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
             self._owns_context = True
 
         self._node = Node(self._node_name)

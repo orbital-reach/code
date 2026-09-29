@@ -760,9 +760,16 @@ Terminal closes it. Before the fix, 50 ms between the two SIGHUPs left
 - the GUI crashing;
 - `kill_sim.sh` run by hand.
 
+Later the same day the GUI stopped ignoring Ctrl+C, and a Ctrl+C alone now ends
+the whole session: nothing was left 15 s later, with the window still open and
+the launcher exiting 0. `test_station_signals.py` covers the GUI's half; its
+bridge test fails on the old code with "still running 10 s after SIGTERM".
+
 ```bash
 python3 -m pytest test/test_station_launcher.py -q      # in src/arm_station
 #   -> 26 passed    (not from VS Code's terminal - station-gui-testing.md sec 4)
+python3 -m pytest test/test_station_signals.py -q      # needs ROS sourced
+#   -> 5 passed
 ```
 
 **`--install-launcher` places the icon twice**, and the second one is the one

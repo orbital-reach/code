@@ -124,7 +124,7 @@ ros2 topic info /station/ready --verbose | grep -E "Publisher|Subscription"
 
 **Tearing it down: `kill_sim.sh`, plus the `/joy` you started.** Since
 2026-09-28 the supervisor and the GUI are in `SIM_ALL_PY`, so `kill_sim.sh`
-takes both (the GUI only at its SIGKILL, 5 s in — see "The GUI ignores SIGTERM"
+takes both, and both go at its SIGTERM (see "The GUI used to ignore SIGTERM"
 below). The heartbeat from step 3 is yours to stop:
 
 ```bash
@@ -195,23 +195,26 @@ session — this made the supervisor report `CONTROLLERS_READY` over a stack tha
 was gone. Always time out an in-flight call. See
 `test_supervisor.py::test_an_unanswered_call_stops_being_believed`.
 
-**The GUI ignores SIGTERM.** A plain `kill` on `station` returns success and
-leaves it running. Not because nothing handles SIGTERM: `rclpy.init()`, in the
-bridge, installs handlers for SIGINT and SIGTERM, and they shut ROS down but
-leave Qt's `app.exec_()` running. `SigCgt` in `/proc/<pid>/status` shows both
-caught, in the GUI and in the supervisor alike (2026-09-28). So Ctrl+C in the
-launcher's terminal ends the supervisor and leaves the GUI on screen with a dead
-bridge. Restarting after a rebuild then leaves **two** stations on the
-monitor, two `station_gui` nodes, and two sets of windows for the operator to
-sort out. Use `kill -9`, and check afterwards:
+**The GUI used to ignore SIGTERM, and Ctrl+C.** A plain `kill` on `station`
+returned success and left it running, and restarting after a rebuild then left
+**two** stations on the monitor. The cause was not that nothing handled
+SIGTERM: `rclpy.init()`, in the bridge, installs handlers for SIGINT and
+SIGTERM that shut ROS down and leave Qt's `app.exec_()` running. `SigCgt` in
+`/proc/<pid>/status` showed both caught (2026-09-28), and Ctrl+C in the
+launcher's terminal ended the supervisor and left the GUI on screen with a dead
+bridge. Since the same day, SIGINT, SIGTERM and SIGHUP all quit it cleanly:
+`station_app` installs handlers that quit the event loop, and the bridge tells
+`rclpy.init()` to install none. See `test_station_signals.py`, whose bridge
+test fails on the old code with exactly the symptom above. If a station still
+outlives a `kill`, check for duplicates:
 
 ```bash
 P="arm_""station"; pgrep -f "lib/$P/station$" | while read pid; do
   echo "$pid $(ps -o lstart= -p $pid)"; done
 ```
 
-`scripts/kill_sim.sh` covers it since 2026-09-28: SIGTERM first, then SIGKILL
-for whatever is still there 5 s later.
+`scripts/kill_sim.sh` covers it too: SIGTERM first, then SIGKILL for whatever
+is still there 5 s later.
 
 **A `kill -9`'d node leaves a ghost subscriber behind.** After force-killing the
 GUI and starting a new one, `ros2 topic info /station/ready --verbose` reported
