@@ -1,12 +1,10 @@
 # The camera Pi: running it, and proving it works
 
-> STATUS: MIXED. **Sections 1–5 are EMPIRICAL** — all run on this board on
-> 2026-09-29, from the OptiPlex over SSH — and section 1's task is DONE: the
-> launch file itself brings both cameras up on the contract topics and the
-> station draws them. **Section 0 is FORWARD-LOOKING INTENT**: the autostart
-> service is written and unit-tested but has not been installed on the board or
-> survived a reboot. The failure modes it is built around *are* measured, and
-> say so where they appear. Section 6 is what remains unmeasured.
+> STATUS: EMPIRICAL for sections 0–5 — all run on this board on 2026-09-29,
+> from the OptiPlex over SSH. **Section 0's autostart is DONE and verified by a
+> cold boot**: the Pi was rebooted with nothing typed on it and came up with
+> both cameras publishing at 18.24 fps, `NRestarts=0`. Section 1 remains the
+> way to run it by hand. Section 6 is what remains unmeasured.
 
 *Written 2026-09-29, as a handover.*
 
@@ -18,9 +16,18 @@ in `docs/station-decisions.md` are the reasoning. **This file is what to type.**
 
 ## 0. Cold start: the cameras come up by themselves
 
-> **NOT YET VERIFIED ON THE BOARD.** Written 2026-09-29 alongside the code. `arm-cameras.service` has not been installed or survived a reboot yet — until it has, this section is intent and section 1 is what actually happened.
+> **VERIFIED BY A COLD BOOT, 2026-09-29.** The Pi was rebooted with nothing typed on it; `arm-cameras.service` started at boot, waited for the wired address and the devices, and both cameras published at 18.24 fps with `NRestarts=0` and no watchdog complaints. It took two tries to get there — the first boot is the permission trap in section 5, which is worth reading before trusting this one.
 
 Turn the setup on and the feed appears. Nothing is typed on the Pi.
+
+**Two things had to be true on the board first, and neither is in this repo** — do them once, then this works (both are in section 5):
+
+```bash
+sudo usermod -aG video orbitalreach            # or the cameras belong to the login screen
+sudo systemctl set-default multi-user.target   # no desktop: frees the cameras and the power headroom
+```
+
+Dropping the desktop did more than free the devices. Before: `gnome-shell` at 62% CPU, `ibus` at 54%, and one or two `Undervoltage detected!` events per boot with the board hard-crashing minutes after each SSH login. After: top process is `gscam` at 15%, and **zero undervoltage events**.
 
 That is `arm-cameras.service`, a systemd unit running `scripts/run_cameras.sh`. Install it **once**, on the Pi:
 
