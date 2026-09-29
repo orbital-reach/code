@@ -33,7 +33,7 @@
        arm_description/urdf/arm.gazebo.xacro for why nothing here is
        implicit.
 
-       FRAMES: the Gazebo sensor stamps camera_optical_frame, which is also
+       FRAMES: the Gazebo sensor stamps wrist_optical_frame, which is also
        what the usb branch of the chooser configures. If those two ever
        disagree, code calibrated in sim is silently wrong on hardware in a way
        that looks like a bad extrinsic. -->

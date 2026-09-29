@@ -297,6 +297,24 @@ def test_the_wrist_camera_publishes_the_contract_topics():
             == 'cameras/wrist/camera_info')
 
 
+def test_the_wrist_camera_stamps_the_contract_frame():
+    """
+    The wrist camera's frame follows its id, like every other camera's.
+
+    It stamped `camera_optical_frame` until 2026-09-29, where contracts
+    section 5 says `<id>_optical_frame` - so it was the one camera whose
+    frame could not be derived from its id, and the one whose camera_info
+    disagreed with what registry.Camera.frame_id said would arrive. Nothing
+    consumed frame_id at the time, which is exactly why it could sit there.
+    """
+    robot = build(hardware_plugin=GZ_PLUGIN, camera_mount='arducam_wrist')
+    wrist = sensors(robot)['wrist_camera']
+    assert (wrist.find('camera').find('optical_frame_id').text
+            == 'wrist_optical_frame')
+    assert 'wrist_optical_frame' in link_names(robot)
+    assert 'camera_optical_frame' not in link_names(robot)
+
+
 def test_the_wrist_bridge_carries_the_contract_topics():
     """
     The bridge's defaults are the wrist camera's topics.

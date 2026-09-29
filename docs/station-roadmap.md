@@ -603,10 +603,9 @@ the contract topics, and `arm-cameras.service` on the capture Pi gives two real 
 over Ethernet — the same six tiles either way, and the station cannot tell which
 produced them.
 
-**One inconsistency is carried forward on purpose**, written up under the simulator
-half: the wrist camera still stamps `camera_optical_frame` rather than
-`wrist_optical_frame`. Nothing consumes `frame_id` today, and fixing it means
-reconciling two link-naming schemes rather than doing a rename.
+**Every camera now follows contracts section 5 completely**, topic and frame. The
+wrist camera was the last exception and was brought in on 2026-09-29 — see the
+simulator half.
 
 **The original framing here was wrong and is worth saying so.** This said the
 remaining work was "WSL2 work" because Gazebo does not run on the Pi — which quietly
@@ -657,16 +656,28 @@ The wrist's lower and more variable rate is four cameras rendering on the CPU at
 — `gpu_render` is off by default, and `always_on` is 0 precisely so unwatched cameras
 cost nothing. Worth remembering before reading anything into a sim frame rate.
 
-**One deviation from contracts section 5 survives, deliberately.** The wrist camera
-stamps `camera_optical_frame`, not `wrist_optical_frame` as `<id>_optical_frame`
-requires, so `registry.Camera.frame_id` disagrees with what actually arrives. Nothing
-consumes `frame_id` today, so nothing is broken — but it is a real inconsistency and
-the only camera with it. Renaming reaches `arm.gazebo.xacro`, the wrist macro's
-`${prefix}camera_link` scheme, `view_arm.rviz`, `arducam_wrist.yaml` and ~15
-assertions in `test_camera_mount.py`, and the macro's own `prefix` convention would
-give `wrist_camera_optical_frame` rather than the contract's `wrist_optical_frame` —
-so the two naming schemes have to be reconciled first. **That is its own task, not a
-rename.**
+**The frames were reconciled too, 2026-09-29.** The wrist camera stamped
+`camera_optical_frame` where `<id>_optical_frame` requires `wrist_optical_frame`, so
+`registry.Camera.frame_id` disagreed with what actually arrived. Nothing consumed
+`frame_id`, which is exactly why it could sit there unnoticed.
+
+Fixing it was a choice between two naming schemes, not a rename. The wrist macro's
+`prefix` parameter (added days earlier so the mount could be instantiated more than
+once) built `${prefix}camera_link`, which at `prefix="wrist_"` gives
+`wrist_camera_optical_frame` — close to the contract but not it.
+
+**The contract won, and `prefix` became `id`.** Both macros now name everything
+`${id}_camera_link` / `${id}_optical_frame`, so there is one naming rule for every
+camera in the robot. The reasoning: contracts section 5 is a frozen seam and
+`registry.py` already derived frames that way, five of six cameras already followed
+it, and `wrist_camera_optical_frame` beside `front_optical_frame` would break anything
+computing a frame from an id. A convention added for reuse can bend; a contract other
+code is written against should not.
+
+Reached `arm.gazebo.xacro`, `arducam_wrist_macro.xacro`, `camera.launch.xml`,
+`arducam_wrist.yaml`, `docs/wrist-camera.md` and 12 assertions in
+`test_camera_mount.py`. `test_the_wrist_camera_stamps_the_contract_frame` pins it,
+including that the old name is *gone* rather than merely joined.
 
 **Static cameras done 2026-09-29.** `arducam_static_macro.xacro` places one camera
 per `source: sim` entry in `cameras.yaml` other than the wrist — today `side_right`,

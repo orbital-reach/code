@@ -123,8 +123,8 @@ def test_camera_mount_none_is_the_robot_that_was_there_before(bare):
     both of those are being changed underneath their owners.
     """
     names = {link.name for link in bare.links}
-    assert 'camera_link' not in names
-    assert 'camera_mount_base' not in names
+    assert 'wrist_camera_link' not in names
+    assert 'wrist_camera_mount_base' not in names
     assert 'tool_flange' not in names
     # The gripper still hangs directly off link6.
     mount = next(j for j in bare.joints if j.name == 'gripper_mount_joint')
@@ -134,8 +134,8 @@ def test_camera_mount_none_is_the_robot_that_was_there_before(bare):
 def test_fitting_the_mount_adds_exactly_four_links(bare, mounted):
     before = {link.name for link in bare.links}
     after = {link.name for link in mounted.links}
-    assert after - before == {'camera_mount_base', 'tool_flange',
-                              'camera_link', 'camera_optical_frame'}
+    assert after - before == {'wrist_camera_mount_base', 'tool_flange',
+                              'wrist_camera_link', 'wrist_optical_frame'}
 
 
 def test_the_gripper_reparents_onto_the_tool_flange(mounted):
@@ -191,7 +191,7 @@ def test_the_offsets_are_the_yaml_numbers_and_nothing_else(mounted, cfg):
     assert list(flange.origin.rpy) == [0, 0, yaw]
 
     # The SAME yaw on both, or the lens is aimed at where the gripper is not.
-    base = joints['camera_mount_joint']
+    base = joints['wrist_camera_mount_joint']
     assert base.parent == 'link6'
     assert list(base.origin.xyz) == [0, 0, cfg['flange_offset']]
     assert list(base.origin.rpy) == [0, 0, yaw]
@@ -224,8 +224,8 @@ def test_the_lens_points_at_the_aim_point(mounted, cfg):
     aim_point is in camera_mount_base; the check is done in the world, so it
     also catches a mount_yaw that turned the camera but not the aim.
     """
-    cam = _frame(mounted, 'camera_link')
-    base = _frame(mounted, 'camera_mount_base')
+    cam = _frame(mounted, 'wrist_camera_link')
+    base = _frame(mounted, 'wrist_camera_mount_base')
     aim = _p(base * kdl.Frame(kdl.Vector(*cfg['aim_point'])))
     to_aim = aim - _p(cam)
 
@@ -244,7 +244,7 @@ def test_the_grasp_point_is_in_view_in_the_lower_third(mounted, cfg):
     (161, 188). The middle of the picture is where the tool is heading.
     """
     width, height = cfg['sensor']['width'], cfg['sensor']['height']
-    u, v, depth = _pixel(cfg, _frame(mounted, 'camera_link'),
+    u, v, depth = _pixel(cfg, _frame(mounted, 'wrist_camera_link'),
                          _p(_frame(mounted, 'tcp')))
 
     assert depth > cfg['sensor']['near'], 'the grasp point is clipped away'
@@ -269,7 +269,7 @@ def test_the_gripper_stays_out_of_the_top_half_of_the_picture(mounted, cfg):
         (SHARE / 'config' / 'end_effectors' / 'adaptive_gripper.yaml')
         .read_text())['adaptive_gripper']['open']
     pose = _link_poses(mounted, START, extra={'gripper_joint': jaws})
-    cam = pose['camera_link']
+    cam = pose['wrist_camera_link']
 
     offenders = []
     for link in mounted.links:
@@ -299,7 +299,7 @@ def test_the_camera_is_on_top_and_the_picture_is_upright_at_the_start_pose(
     cannot point straight up; it only has to not point down.
     """
     pose = _link_poses(mounted, START)
-    cam, tcp = pose['camera_link'], pose['tcp']
+    cam, tcp = pose['wrist_camera_link'], pose['tcp']
     axis = _R(pose['link6'])[:, 2]
     offset = _p(cam) - _p(tcp)
     beside = offset - (offset @ axis) * axis        # off the tool axis only
@@ -319,14 +319,14 @@ def test_the_optical_frame_is_rep_103(mounted):
     pixel-to-3D projection by 90 degrees, which surfaces much later as a bad
     extrinsic that nobody can find.
     """
-    link = _R(_frame(mounted, 'camera_link'))
-    opt = _R(_frame(mounted, 'camera_optical_frame'))
+    link = _R(_frame(mounted, 'wrist_camera_link'))
+    opt = _R(_frame(mounted, 'wrist_optical_frame'))
 
     assert np.allclose(opt[:, 2], link[:, 0], atol=1e-12)   # optical z = fwd
     assert np.allclose(opt[:, 0], -link[:, 1], atol=1e-12)  # optical x = right
     assert np.allclose(opt[:, 1], -link[:, 2], atol=1e-12)  # optical y = down
-    assert np.allclose(_p(_frame(mounted, 'camera_optical_frame')),
-                       _p(_frame(mounted, 'camera_link')), atol=1e-12)
+    assert np.allclose(_p(_frame(mounted, 'wrist_optical_frame')),
+                       _p(_frame(mounted, 'wrist_camera_link')), atol=1e-12)
 
 
 def test_the_camera_does_not_occupy_the_same_space_as_the_gripper(cfg):
@@ -355,8 +355,8 @@ def test_the_guard_can_see_the_new_links(bare, mounted):
     """
     hull = LinkHull(mounted, 'base_link', 'tcp')
     assert not hull.skipped
-    assert 'camera_mount_base' in hull.names
-    assert 'camera_link' in hull.names
+    assert 'wrist_camera_mount_base' in hull.names
+    assert 'wrist_camera_link' in hull.names
     assert set(LinkHull(bare, 'base_link', 'tcp').names) < set(hull.names)
 
 
@@ -484,16 +484,16 @@ def test_the_arm_still_lifts_its_rated_payload_with_the_camera_on(mounted):
 
 def _expand_macro(instances):
     """
-    Expand the bracket macro on its own, once per (prefix, with_flange) pair.
+    Expand the bracket macro on its own, once per (id, with_flange) pair.
 
     Standalone rather than through arm.urdf.xacro because that file mounts
     exactly one camera, and the thing under test is what happens when the
-    macro is used twice - which is the whole reason it gained a prefix.
+    macro is used twice - which is the whole reason it takes an id.
     """
     body = '\n'.join(
-        f'<xacro:arducam_wrist parent="link6" prefix="{prefix}"'
+        f'<xacro:arducam_wrist parent="link6" id="{camera_id}"'
         f' with_flange="{str(flange).lower()}"/>'
-        for prefix, flange in instances)
+        for camera_id, flange in instances)
     doc = (
         '<?xml version="1.0"?>\n'
         '<robot name="t" xmlns:xacro="http://www.ros.org/wiki/xacro">\n'
@@ -518,31 +518,35 @@ def _names(xml):
             [joint.get('name') for joint in root.findall('joint')])
 
 
-def test_the_default_prefix_changes_no_link_name():
+def test_the_default_id_names_every_frame_after_the_camera():
     """
-    The empty default has to be a true no-op.
+    The default id is `wrist`, and every name is derived from it.
 
-    `${prefix}camera_link` must expand to exactly `camera_link`, or every
-    assertion in this file, arm.gazebo.xacro's `<gazebo reference=...>` blocks
-    and arm.urdf.xacro's reparenting all move at once.
+    That is what makes docs/station-contracts.md section 5's
+    `<id>_optical_frame` true of this camera as well as the enclosure ones.
+    It was `prefix`, defaulting to empty, until 2026-09-29 - which left the
+    wrist as the only camera whose frame could not be derived from its id,
+    and so the only one whose camera_info disagreed with registry.py.
     """
-    links, joints = _names(_expand_macro([('', True)]))
-    assert 'camera_link' in links
-    assert 'camera_optical_frame' in links
-    assert 'camera_mount_base' in links
+    links, joints = _names(_expand_macro([('wrist', True)]))
+    assert 'wrist_camera_link' in links
+    assert 'wrist_optical_frame' in links
+    assert 'wrist_camera_mount_base' in links
     assert 'tool_flange' in links
-    assert 'camera_joint' in joints
-    assert not any(name.startswith('_') for name in links + joints)
+    assert 'wrist_camera_joint' in joints
+    # The old unprefixed names are gone, not merely joined.
+    assert 'camera_link' not in links
+    assert 'camera_optical_frame' not in links
 
 
 def test_a_second_instance_collides_on_nothing():
     """The point of the parameter: two brackets on one robot."""
-    links, joints = _names(_expand_macro([('', True), ('overhead_', False)]))
+    links, joints = _names(_expand_macro([('wrist', True), ('overhead', False)]))
     assert len(links) == len(set(links)), 'duplicate link name'
     assert len(joints) == len(set(joints)), 'duplicate joint name'
     assert 'overhead_camera_link' in links
-    assert 'overhead_camera_optical_frame' in links
-    assert 'camera_link' in links
+    assert 'overhead_optical_frame' in links
+    assert 'wrist_camera_link' in links
 
 
 def test_a_second_instance_adds_no_second_tool_flange():
@@ -553,13 +557,13 @@ def test_a_second_instance_adds_no_second_tool_flange():
     literal string, and a second one would be a second thing claiming to be
     where the end effector bolts on.
     """
-    links, _ = _names(_expand_macro([('', True), ('overhead_', False)]))
+    links, _ = _names(_expand_macro([('wrist', True), ('overhead', False)]))
     assert links.count('tool_flange') == 1
     assert 'overhead_tool_flange' not in links
 
 
 def test_a_camera_only_instance_has_no_flange_at_all():
-    links, joints = _names(_expand_macro([('side_', False)]))
+    links, joints = _names(_expand_macro([('side', False)]))
     assert 'tool_flange' not in links
     assert 'tool_flange_joint' not in joints
     assert 'side_camera_link' in links

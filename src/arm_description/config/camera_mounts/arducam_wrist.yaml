@@ -32,9 +32,9 @@
 #                       mount_offset (1.7 mm, the flange face) unchanged. See
 #                       the macro's header for why this and not a plate-top
 #                       frame.
-#   camera_link       - the camera board. +x is the OPTICAL AXIS and +z is
+#   wrist_camera_link - the camera board. +x is the OPTICAL AXIS and +z is
 #                       image-up, the SDF/Gazebo camera convention.
-#   camera_optical_frame - REP-103 optical frame: +z forward, +x right,
+#   wrist_optical_frame - REP-103 optical frame: +z forward, +x right,
 #                       +y down. This is the frame image messages are stamped
 #                       with; camera_link is the one the sensor is mounted on.
 arducam_wrist:

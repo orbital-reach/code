@@ -19,10 +19,14 @@
          usb   the real Arducam on a UVC video device.
          none  no camera at all.
 
-       FRAMES MATCH ON PURPOSE. camera_frame_id below is camera_optical_frame,
-       the same REP-103 frame the Gazebo sensor stamps its messages with. If
-       these two ever disagree, code calibrated in sim will be silently wrong
-       on hardware in a way that looks like a bad extrinsic. -->
+       FRAMES MATCH ON PURPOSE, and are DERIVED rather than written down twice.
+       Both branches stamp `<id>_optical_frame`: cameras.launch.py builds
+       camera_frame_id from the camera's id, and the Gazebo sensor's
+       optical_frame_id comes from the same id through the mount macro. If
+       these two ever disagree, code calibrated in sim is silently wrong on
+       hardware in a way that looks like a bad extrinsic - which is why the
+       wrist camera's frame was renamed to wrist_optical_frame on 2026-09-29
+       rather than left as the one camera whose frame did not follow its id. -->
   <arg name="source" default="sim"/>
   <arg name="image_topic" default="/cameras/wrist/image_raw"/>
   <arg name="info_topic" default="/cameras/wrist/camera_info"/>

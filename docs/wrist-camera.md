@@ -35,7 +35,7 @@ produced them. This is the same seam `hardware_plugin` already provides for the
 joints, applied to the camera.
 
 **The frames match on purpose.** `v4l2_camera` is configured with
-`camera_frame_id: camera_optical_frame`, the same REP-103 frame the Gazebo
+`camera_frame_id: wrist_optical_frame`, the same REP-103 frame the Gazebo
 sensor stamps its messages with. If those ever disagree, anything calibrated in
 simulation is silently wrong on hardware in a way that reads as a bad
 extrinsic.
@@ -52,7 +52,7 @@ link6
  |     `-- camera_mount_base           the bracket: plate + riser
  |           `-- camera_joint
  |                 `-- camera_link             +x = optical axis, +z = image up
- |                       `-- camera_optical_frame   REP-103: +z fwd, +x right, +y down
+ |                       `-- wrist_optical_frame    REP-103: +z fwd, +x right, +y down
  `-- tool_flange_joint  (z = plate_thickness = 6 mm)
        `-- tool_flange  -> the end effector mounts here
 ```
@@ -265,7 +265,7 @@ topic hz` counts as a subscriber; so does the RViz Image panel.
 header", which reads as though the image gets its frame from somewhere else.
 Measured 2026-09-16: with `<optical_frame_id>` as the only frame setting, both
 `/wrist_camera/image_raw` and `/wrist_camera/camera_info` come back stamped
-`camera_optical_frame`.
+`wrist_optical_frame`.
 
 This was got wrong first. An earlier version also set `<gz_frame_id>`, on the
 theory that the image read the generic gz-sensors element and only camera_info
