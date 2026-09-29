@@ -2,7 +2,8 @@
 
 > STATUS: EMPIRICAL — everything below was measured on this Raspberry Pi 4B on
 > 2026-09-19, in the sessions that built `health/`, the log strip and
-> `/arm_teleop/blocked`. Contrast with `station-roadmap.md`,
+> `/arm_teleop/blocked`, except entries dated 2026-09-28, which were measured
+> on the x86 station host that replaced it (D-015). Contrast with `station-roadmap.md`,
 > `station-contracts.md` and `station-decisions.md`, which are FORWARD-LOOKING
 > INTENT.
 
@@ -121,13 +122,14 @@ ros2 topic info /station/ready --verbose | grep -E "Publisher|Subscription"
 #   Subscription count: 1   the GUI. Zero here means it never matched.
 ```
 
-**Tearing it down takes more than `kill_sim.sh`.** Neither the supervisor nor
-the GUI is in `SIM_ALL_PY`, so both survive it:
+**Tearing it down: `kill_sim.sh`, plus the `/joy` you started.** Since
+2026-09-28 the supervisor and the GUI are in `SIM_ALL_PY`, so `kill_sim.sh`
+takes both (the GUI only at its SIGKILL, 5 s in — see "The GUI ignores SIGTERM"
+below). The heartbeat from step 3 is yours to stop:
 
 ```bash
 scripts/kill_sim.sh
-pkill -f "station_""supervisor"; pkill -f "topic pub -r 20 /joy"
-P="arm_""station"; pkill -f "lib/$P/station"
+pkill -f "topic pub -r 20 /joy"
 ```
 
 **Background jobs started from a tool call can die with their shell.** A
@@ -194,8 +196,12 @@ was gone. Always time out an in-flight call. See
 `test_supervisor.py::test_an_unanswered_call_stops_being_believed`.
 
 **The GUI ignores SIGTERM.** A plain `kill` on `station` returns success and
-leaves it running: Qt's event loop installs no SIGTERM handler, so `app.exec_()`
-carries on. Restarting after a rebuild then leaves **two** stations on the
+leaves it running. Not because nothing handles SIGTERM: `rclpy.init()`, in the
+bridge, installs handlers for SIGINT and SIGTERM, and they shut ROS down but
+leave Qt's `app.exec_()` running. `SigCgt` in `/proc/<pid>/status` shows both
+caught, in the GUI and in the supervisor alike (2026-09-28). So Ctrl+C in the
+launcher's terminal ends the supervisor and leaves the GUI on screen with a dead
+bridge. Restarting after a rebuild then leaves **two** stations on the
 monitor, two `station_gui` nodes, and two sets of windows for the operator to
 sort out. Use `kill -9`, and check afterwards:
 
@@ -204,9 +210,8 @@ P="arm_""station"; pgrep -f "lib/$P/station$" | while read pid; do
   echo "$pid $(ps -o lstart= -p $pid)"; done
 ```
 
-`scripts/kill_sim.sh` does not cover it either — the GUI is not in
-`SIM_ALL_PY`. This is the same family as the `kill $!` trap below, and it bites
-every time the station is rebuilt and relaunched.
+`scripts/kill_sim.sh` covers it since 2026-09-28: SIGTERM first, then SIGKILL
+for whatever is still there 5 s later.
 
 **A `kill -9`'d node leaves a ghost subscriber behind.** After force-killing the
 GUI and starting a new one, `ros2 topic info /station/ready --verbose` reported
@@ -222,9 +227,39 @@ while a plain `echo` worked fine. Suspect the command before the node.
 **`kill $!` after `ros2 run ... &` leaves the node running.** `$!` is the `ros2`
 CLI wrapper, not the node. The node is its child, and when the wrapper dies it
 is re-parented to init and carries on. Measured 2026-09-19: `station_supervisor`
-survived its wrapper's kill with PPID 1. `scripts/kill_sim.sh` does not reap it
-either, because it is not in `SIM_ALL_PY`. Find it by its own PID, splitting
-the literal for the reason above: `pgrep -f "station_""supervisor"`.
+survived its wrapper's kill with PPID 1. `run_station.sh` did exactly that until
+2026-09-28, which is how one session's supervisor was still running in the next.
+It is in `SIM_ALL_PY` now, so `scripts/kill_sim.sh` reaps it by name and the
+launcher keeps no PIDs at all. To find it yourself, split the literal for the
+reason above: `pgrep -f "station_""supervisor"`.
+
+**Closing the launcher's terminal window sends two SIGHUPs, not one.** GNOME
+Terminal signals the script's process group; then the tty hangs up, and the
+kernel signals the session leader (the script) again. `run_station.sh`'s
+cleanup used to die to the second one partway through, and its exit as session
+leader SIGHUPed `kill_sim.sh` before it had sent anything. The stack, in its own
+`setsid` session where the terminal never reaches it, ran on with no launcher,
+GUI or supervisor. Measured 2026-09-28 by running the real script under a pty
+and closing it the way VTE does: 50 ms between the two SIGHUPs left the stack
+running, 150 ms did not. The cleanup now holds INT/TERM/HUP off with a no-op
+handler until it is done. That is not `trap ''`: an ignored signal is inherited,
+and the ros2 daemon `kill_sim.sh` restarts would ignore SIGTERM from then on.
+`test_station_launcher.py::test_closing_the_terminal_window_still_reaps`.
+
+**Tests run from VS Code's terminal crash in gdk-pixbuf.** VS Code here is a
+snap, and it exports `GDK_PIXBUF_MODULE_FILE`, `GTK_PATH`, `GIO_MODULE_DIR`,
+`LOCPATH` and more into every process it starts. The host's Python then loads
+the snap's pixbuf loader and dies with `symbol lookup error:
+/snap/core20/.../libpthread.so.0`, exit 127 and no traceback, in
+`test_gdk_pixbuf_can_actually_draw_the_icon`. It also takes the rest of the
+pytest run with it (2026-09-28). Run tests from a normal terminal, or strip the
+variables first:
+
+```bash
+env -u GDK_PIXBUF_MODULE_FILE -u GDK_PIXBUF_MODULEDIR -u GTK_PATH \
+    -u GTK_EXE_PREFIX -u GIO_MODULE_DIR -u LOCPATH -u GSETTINGS_SCHEMA_DIR \
+    -u GTK_IM_MODULE_FILE python3 -m pytest test/ -q
+```
 
 **`ros2 topic echo --once` can take longer than 5 s just to start.** With the
 stack coming up (load average near 4), a `timeout 5` echo of `/station/ready`

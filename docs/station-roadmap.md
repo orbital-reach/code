@@ -739,9 +739,31 @@ environment is testing the tester's environment.
 `WAYLAND_DISPLAY=wayland-0` would break a machine running X11, and
 `docs/station-gui-testing.md` section 2 already documents the right incantation.
 
-**Teardown accounts for the traps this repo has already recorded.** The GUI
-ignores SIGTERM, so `cleanup` uses `kill -9`; `kill_sim.sh` does not reap the
-supervisor or the station, so the trap handles both itself.
+**Teardown is `kill_sim.sh`, and it has to survive the window closing.** This
+paragraph used to say the trap reaped the supervisor and the GUI itself. It did
+not. Its `kill -9 $!` hit the `ros2 run` wrapper, so the supervisor outlived
+every session, and the GUI was never in its list at all. Closing the terminal
+window could also kill the cleanup partway through, and on the station host
+that left a whole stack running (2026-09-28). Now `kill_sim.sh` reaps the
+station's processes by name, and `cleanup` traps HUP and holds signals off
+until the reaping is done. `docs/station-gui-testing.md` section 4 has the
+mechanism.
+
+**Evidence — teardown, on the station host 2026-09-28.** The real
+`run_station.sh` was run under a pty, headless, and closed the way GNOME
+Terminal closes it. Before the fix, 50 ms between the two SIGHUPs left
+`ros2 launch`, `robot_state_publisher`, `ros2_control_node` and
+`cartesian_teleop` running. After it, nothing survived:
+
+- the window closed 0, 10 or 50 ms apart after a Ctrl+C;
+- the window closed 50 or 150 ms apart without one;
+- the GUI crashing;
+- `kill_sim.sh` run by hand.
+
+```bash
+python3 -m pytest test/test_station_launcher.py -q      # in src/arm_station
+#   -> 26 passed    (not from VS Code's terminal - station-gui-testing.md sec 4)
+```
 
 **`--install-launcher` places the icon twice**, and the second one is the one
 that matters. The menu entry in `~/.local/share/applications/` is what a search

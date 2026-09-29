@@ -19,9 +19,12 @@ a test can get.
 
 import os
 from pathlib import Path
+import pty
 import re
 import shutil
+import signal
 import subprocess
+import time
 
 import pytest
 
@@ -267,3 +270,120 @@ def test_the_svg_tag_is_near_the_top_of_the_file():
     assert b'<svg' in head, (
         '<svg must appear in the first 256 bytes - gdk-pixbuf sniffs the '
         'file header to choose a loader')
+
+
+# --- teardown: nothing outlives the session --------------------------------
+#
+# The launcher's whole teardown is kill_sim.sh, run from a trap. Both halves
+# have failed on the station host: the reaper did not know the station's own
+# processes, and closing the terminal window could kill the trap partway
+# through, leaving the stack running with nobody left to stop it.
+
+LIB_SIM_PROCS = SCRIPTS / 'lib_sim_procs.sh'
+
+# Stands in for kill_sim.sh, slow enough to be caught mid-run. The real one
+# needs ~0.1 s just to reach its first kill, then allows 5 s more.
+SLOW_REAPER = '#!/usr/bin/env bash\nsleep 1\ntouch "$(dirname "$0")/reaped"\n'
+
+# Stands in for the GUI, which rclpy makes deaf to SIGINT and SIGTERM. SIGHUP
+# still kills it.
+GUI_STAND_IN = ("python3 -c 'import signal, time; "
+                'signal.signal(signal.SIGINT, signal.SIG_IGN); '
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)'")
+
+
+def reaper_matches():
+    """The PIDs kill_sim.sh would reap right now. Lists them; kills nothing."""
+    done = subprocess.run(
+        ['bash', '-c', f'source "{LIB_SIM_PROCS}"; '
+                       'sim_find_procs "$SIM_ALL_EXES" "$SIM_ALL_PY"'],
+        capture_output=True, text=True, check=True)
+    return {int(pid) for pid in done.stdout.split()}
+
+
+def reaps_when_its_terminal_closes(launcher_text, workdir, gap=0.05):
+    """Close a pty on the launcher's own cleanup(), as GNOME Terminal would.
+
+    Runs run_station.sh's cleanup() and trap under a pty, closes the pty the
+    way a terminal window closes, and says whether the reaper finished. VTE's
+    terminate_child() sends SIGHUP to the process group; then the pty master
+    closes and the kernel sends the session leader a second SIGHUP.
+    """
+    cleanup = re.search(r'^cleanup\(\) \{$.*?^\}$', launcher_text, re.M | re.S)
+    trap = re.search(r'^trap cleanup .*$', launcher_text, re.M)
+    assert cleanup and trap, 'run_station.sh has lost its cleanup() or its trap'
+
+    reaper = workdir / 'kill_sim.sh'
+    reaper.write_text(SLOW_REAPER)
+    reaper.chmod(0o755)
+    session = workdir / 'session.sh'
+    session.write_text('\n'.join([
+        '#!/usr/bin/env bash', 'set -eu', f'SCRIPT_DIR="{workdir}"',
+        cleanup.group(0), trap.group(0), GUI_STAND_IN, '']))
+    session.chmod(0o755)
+
+    # `setsid --ctty` makes the pty the new session's controlling terminal, as
+    # a terminal emulator does, without a Python-level fork: pytest is
+    # multi-threaded by now, and pty.fork() there can deadlock the child.
+    master, slave = pty.openpty()
+    session_leader = subprocess.Popen(['setsid', '--ctty', str(session)],
+                                      stdin=slave, stdout=slave, stderr=slave)
+    os.close(slave)
+    pid = session_leader.pid
+    try:
+        time.sleep(1.0)                  # up, and waiting on the "GUI"
+        os.killpg(pid, signal.SIGHUP)    # the window's close button...
+        time.sleep(gap)
+        os.close(master)                 # ...and the tty going with it
+        master = None
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if (workdir / 'reaped').exists():
+                return True
+            time.sleep(0.1)
+        return False
+    finally:
+        if master is not None:
+            os.close(master)
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        session_leader.wait()
+
+
+@pytest.mark.parametrize('executable', ['station', 'station_supervisor'])
+def test_the_reaper_knows_the_stations_own_processes(tmp_path, executable):
+    """kill_sim.sh has to find these by name, because a PID will not do.
+
+    `ros2 run` starts each node as a CHILD of the PID the launcher holds, and
+    the node outlives that wrapper's kill. That is how a station_supervisor
+    from one session was still running in the next.
+    """
+    # Laid out like the real install, so its argv looks like the real node's.
+    node_path = (tmp_path / 'install' / 'arm_station' / 'lib' / 'arm_station'
+                 / executable)
+    node_path.parent.mkdir(parents=True)
+    node_path.write_text('import time\ntime.sleep(60)\n')
+
+    node = subprocess.Popen(['python3', str(node_path)])
+    try:
+        assert node.pid in reaper_matches()
+    finally:
+        node.kill()
+        node.wait()
+
+
+def test_closing_the_terminal_window_still_reaps(tmp_path):
+    """THE teardown test. Closing the window is how a session usually ends.
+
+    It sends two SIGHUPs. When the second landed while kill_sim.sh was
+    starting, it killed the launcher's shell, whose exit as session leader
+    took kill_sim.sh down too, and the stack ran on with nothing left to stop
+    it. Seen on the station host 2026-09-28, and reproduced against the real
+    script: 50 ms between the two SIGHUPs left the stack running.
+    """
+    launcher = LAUNCHER.read_text(encoding='utf-8')
+    assert reaps_when_its_terminal_closes(launcher, tmp_path), (
+        'the reaper was killed before it finished - cleanup() must hold off '
+        'INT/TERM/HUP until kill_sim.sh is done')

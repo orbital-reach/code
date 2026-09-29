@@ -128,18 +128,32 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
 fi
 
 # ---- bring it up -----------------------------------------------------------
-PIDS=()
-
+# Teardown is kill_sim.sh, which finds the station's processes by name along
+# with the stack's. Nothing here keeps PIDs: `ros2 run` starts each node as its
+# CHILD, so `$!` is only the wrapper, and killing that leaves the node running
+# with PPID 1 (docs/station-gui-testing.md section 4).
 cleanup() {
-  # The GUI ignores SIGTERM: Qt installs no handler, so app.exec_() carries
-  # on and a plain kill leaves a second station on the screen next time.
-  # docs/station-gui-testing.md section 4.
-  for pid in "${PIDS[@]:-}"; do
-    [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null || true
-  done
+  local rc=$?
+  # Once only: every trap below lands here, and EXIT would run it again.
+  trap - EXIT
+  # Deaf to further signals until the reaping is done. Closing the terminal
+  # window - the usual way a session ends - sends TWO SIGHUPs: GNOME Terminal
+  # signals this process group, then the tty hangs up and the kernel signals
+  # this shell again. When the second landed while kill_sim.sh was starting,
+  # it killed this shell, whose exit as session leader SIGHUPed kill_sim.sh
+  # before it had sent a thing, and the stack - in its own session, so the
+  # terminal never reaches it - ran on with nothing left to stop it.
+  # Reproduced 2026-09-28, after it had left a stack running on the station
+  # host.
+  #
+  # A no-op handler, NOT `trap '' ...`: an ignored signal is inherited by every
+  # child, and the ros2 daemon kill_sim.sh restarts would then shrug off
+  # SIGTERM at logout.
+  trap : INT TERM HUP
   "$SCRIPT_DIR/kill_sim.sh" >/dev/null 2>&1 || true
+  exit "$rc"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT INT TERM HUP
 
 if [ "$WITH_STACK" -eq 1 ]; then
   echo "starting the control stack..."
@@ -154,7 +168,6 @@ fi
 echo "starting the supervisor..."
 ros2 run arm_station station_supervisor \
   > "${TMPDIR:-/tmp}/arm_station_supervisor.log" 2>&1 < /dev/null &
-PIDS+=($!)
 
 echo "starting the station..."
 # Foreground: when the operator closes the window, the trap above tears the
