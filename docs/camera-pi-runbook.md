@@ -316,6 +316,31 @@ ps -o pcpu= -p "$(pgrep -f '[g]scam_node' | paste -sd,)"   # CPU, by pid
 Reading that 0 as "nothing is running" is how you conclude a launch failed when it
 did not.
 
+**And `pgrep -fc` can return a phantom 1 the same way `pkill -f` kills its own shell.**
+`-f` matches the whole command line, and the shell running the pipeline has the pattern
+in *its* command line, so it counts itself:
+
+```bash
+ssh pi 'pgrep -fc gscam'          # 1, with NOTHING running - the ssh shell matched itself
+ssh pi 'G="gsc""am"; pgrep -fc "$G"'   # 0, correct: the literal never appears
+```
+
+This is nastier than the truncation trap above, because a false **1** reads as success.
+It cost a wrong conclusion on 2026-09-29: "1 gscam survived" when the real answer was
+zero and every camera was dead. `pgrep` never matches itself, but it happily matches
+the shell that invoked it. Split the string or bracket it, exactly as for `pkill`.
+
+**`timeout N <cmd> | tail` prints nothing**, which reads as "the command produced no
+output" rather than "the output was thrown away":
+
+```bash
+timeout 12 ros2 topic hz /cameras/overhead/image_raw | tail -3   # SILENT, always
+timeout 12 ros2 topic hz /cameras/overhead/image_raw | head -2   # works
+```
+
+`tail` cannot print until the stream ends, and `timeout` ends it with a signal, so the
+buffer dies with it. Any command you intend to cut short must be piped to `head`.
+
 **Background launches die with their shell** unless detached:
 `setsid nohup <cmd> > /tmp/x.log 2>&1 < /dev/null &`. Check with `pgrep` before
 concluding anything.

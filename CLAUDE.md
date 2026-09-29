@@ -117,6 +117,41 @@ is the only search that works when you do not already know the cause. This rule
 caught itself: the first version of the `pgrep` warning in
 `docs/camera-pi-runbook.md` was wrapped, and a symptom-grep missed it.
 
+## When you rename something, the comments are the trap
+
+**This repo explains itself at length, and that prose quotes code.** So a rename
+touches two kinds of text that look identical to a search and behave completely
+differently: the thing that runs, and the paragraph describing it.
+
+That is not a style complaint — it nearly shipped a broken robot on 2026-09-29.
+`arm.gazebo.xacro` explains the fixed-joint lumping problem by quoting the very
+element it is about:
+
+```
+A lumped camera_link means the <gazebo reference="camera_link"> below names a link that no longer exists, and the sensor is silently never created: no error, no topic, no picture.
+```
+
+The real `<gazebo reference="camera_link">` is **50 lines below that sentence**. A
+replace-the-first-occurrence pass edits the comment and leaves the code untouched —
+and the failure it produces is the exact one the comment is warning about: no error,
+no topic, no picture. An assertion caught it before the file was written.
+
+Three rules, cheapest first:
+
+- **Count before you replace, and count after.** If a name appears 6 times and your
+  edit changed 4, find out which 2 and why. A rename that silently does less than you
+  asked is the whole failure mode.
+- **Replace every occurrence, or make the target unique.** `replace(old, new)` beats
+  `replace(old, new, 1)` unless you have a specific reason — and when the occurrences
+  genuinely differ, do the PROSE ones first, because prose usually comes before the
+  code it describes.
+- **Assert the end state, not the edit.** `assert 'reference="camera_' not in text`
+  after the fact catches what a per-edit assertion cannot.
+
+Then grep the whole tree for the old name before committing. In this repo a rename
+reaches `.xacro`, `.xml`, `.rviz`, `.yaml`, `.py` tests and `docs/*.md`, and the
+config and docs are where it will be missed.
+
 ## Deployment: two target hosts
 As of 2026-09-17 this workspace runs in two places, and which launch file you
 want depends on which:

@@ -17,9 +17,21 @@ WHAT IT WATCHES: `camera_info`, not images. Same publisher, same rate, ~200
 bytes, and no JPEG decode - the reasoning is in cameras.yaml and
 docs/station-contracts.md section 5, and this is the same signal the station
 GUI judges liveness with, so the watchdog and the tile can never disagree
-about which camera is up. A gscam whose stream failed advertises NO topics at
-all (measured the same day), so `camera_info` arriving really does mean frames
-are flowing rather than merely that a node is alive.
+about which camera is up.
+
+IT COUNTS MESSAGES, NOT TOPICS, and that distinction is load-bearing. An
+earlier version of this comment claimed a failed gscam advertises no topics at
+all. That was measured once and is WRONG: on 2026-09-29 both cameras failed on
+a permission error and `ros2 topic list` showed
+
+    /cameras/overhead/camera_info
+    /cameras/overhead/image_raw/compressed
+
+the whole time, while nothing was ever published on either. gscam creates its
+publishers before it opens the device, so the node advertises and then fails.
+**A topic in `ros2 topic list` proves a publisher exists, never that it has
+sent anything** - which is why this subscribes and waits rather than asking
+the graph what exists.
 
 THE RESTART POLICY, and why it is asymmetric:
 
