@@ -215,3 +215,71 @@ def test_cameras_are_judged_independently(liveness):
     live, _ = liveness
     live.saw_info('overhead')
     assert live.live_ids() == ['overhead']
+
+
+# --- transport: which topic actually carries the pictures ------------------
+
+def test_a_camera_is_raw_unless_it_says_otherwise():
+    """The default has to be the old behaviour, or every existing entry moves."""
+    assert one().transport == reg.TRANSPORT_RAW
+    assert one().subscribe_topic == one().image_topic
+
+
+def test_a_compressed_camera_is_read_from_the_compressed_topic():
+    cam = reg.Camera(id='overhead', label='O',
+                     transport=reg.TRANSPORT_COMPRESSED)
+    assert cam.subscribe_topic == cam.compressed_topic
+    assert cam.subscribe_topic == '/cameras/overhead/image_raw/compressed'
+
+
+def test_both_image_topics_still_follow_the_contract():
+    """Transport picks which one is read; it does not rename either."""
+    cam = reg.Camera(id='wide', label='W', transport=reg.TRANSPORT_COMPRESSED)
+    assert cam.image_topic == '/cameras/wide/image_raw'
+    assert cam.compressed_topic == '/cameras/wide/image_raw/compressed'
+    assert cam.info_topic == '/cameras/wide/camera_info'
+
+
+def test_an_unknown_transport_is_refused():
+    with pytest.raises(reg.RegistryError) as caught:
+        reg.from_dict({'cameras': [{'id': 'a', 'label': 'A',
+                                    'transport': 'magic'}]})
+    assert 'transport' in str(caught.value)
+
+
+def test_a_sim_camera_cannot_be_compressed():
+    """
+    Gazebo has no compressed camera, so this can never produce a picture.
+
+    Failing at parse beats failing in front of children: the symptom would
+    otherwise be a tile reading WAITING forever, which says the feed is
+    coming back on its own.
+    """
+    with pytest.raises(reg.RegistryError) as caught:
+        reg.from_dict({'cameras': [{'id': 'a', 'label': 'A',
+                                    'source': 'sim',
+                                    'transport': 'compressed'}]})
+    assert 'sim camera cannot be' in str(caught.value)
+
+
+def test_a_usb_camera_may_be_compressed():
+    cameras = reg.from_dict({'cameras': [
+        {'id': 'a', 'label': 'A', 'source': 'usb',
+         'port_path': 'usb-0:1.1.1:1.0-video-index0',
+         'transport': 'compressed'}]})
+    assert cameras[0].transport == reg.TRANSPORT_COMPRESSED
+    assert cameras[0].subscribe_topic.endswith('/compressed')
+
+
+def test_a_net_camera_may_be_compressed():
+    """Transport is orthogonal to source - a networked camera is not usb."""
+    cameras = reg.from_dict({'cameras': [
+        {'id': 'a', 'label': 'A', 'source': 'net',
+         'transport': 'compressed'}]})
+    assert cameras[0].transport == reg.TRANSPORT_COMPRESSED
+    assert cameras[0].device == ''
+
+
+def test_the_shipped_registry_declares_a_transport_we_understand(cameras):
+    for camera in cameras:
+        assert camera.transport in reg.TRANSPORTS

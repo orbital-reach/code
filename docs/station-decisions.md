@@ -483,3 +483,72 @@ this job, but costs money where the Pi 4 is already paid for).
 **Would be overturned by:** both `usb_cam` and `gscam` turning out to lack MJPEG
 passthrough. That would push this to a GStreamer RTP pipeline outside ROS and cost
 the `/cameras/<id>/` contract shape — a real trade, not a free one.
+
+---
+
+### D-017 · The station decodes JPEG, and the wire format is a per-camera field
+*2026-09-28*
+
+Each camera in `cameras.yaml` declares a **`transport`**: `raw` or `compressed`. It
+says which topic actually carries that camera's pictures, and one field drives both
+ends — `arm_bringup/launch/cameras.launch.py` picks the driver from it, and
+`arm_station`'s bridge picks the subscription and the converter from it. The station
+decodes the JPEG, in `ui/camera_view.py:frame_from_compressed` via
+`QImage.loadFromData`.
+
+**This closes D-005's deferral**, which said in as many words: *"Would be overturned
+by: an actual measurement. Decide this in P4 with numbers, not before."* The numbers
+are `docs/camera-pipeline.md` sections 6a and 10 — MJPEG at ~12.5 Mbps and 27.3 fps
+per camera against raw at ~74 Mbps and 9.26 fps.
+
+**It does not do what D-005 rejected.** That entry rejected *"committing to ROS
+`image_transport` compressed everywhere"*. This commits to it **nowhere by default**:
+`transport` is per camera and defaults to `raw`, so the Gazebo-bridged wrist camera
+stays raw on the same day the enclosure cameras arrive as JPEG. D-005 was right that
+"everywhere" was the wrong shape; it was the *scope* that was wrong, not the mechanism.
+
+**Why per camera rather than one setting.** A fleet is mixed in practice, and this one
+is explicitly expected to change — the modules in hand are not necessarily the modules
+that ship. A camera that only does MJPEG and one that only does YUYV have to be able
+to sit in the same registry, and a future networked camera is `source: net` with
+`transport: compressed`, which is why the two fields are orthogonal rather than one
+enum.
+
+**Why declared rather than sniffed.** Subscribing to both topics and taking whichever
+arrives would double every subscription, and — worse — make a black tile
+undiagnosable. "The registry says compressed and nothing publishes there" is an
+answer. "The station is quietly listening to both" is not.
+
+**Why the decode lands on the station.** D-016 requires the capture Pi to forward the
+camera's own JPEG untouched; decoding there is precisely what that rule forbids, and
+on that board it is a *power* problem before a throughput one — it browned out three
+times under per-frame pixel work (camera-pipeline.md 6a and 10). The OptiPlex has the
+headroom the Pi does not. **D-016 itself needs no amendment**: the Pi still does not
+decode, and where the decode happens on the far side of the Ethernet is something
+D-016 never specified.
+
+**The driver follows from this, and was settled from the binaries.** `usb_cam` 0.8.1
+`pixel_format: raw_mjpeg` publishes `sensor_msgs/CompressedImage` with no decode;
+`v4l2_camera` 0.7.3 cannot publish JPEG at all. So D-016's own overturn condition —
+*"both `usb_cam` and `gscam` turning out to lack MJPEG passthrough"* — **does not
+fire**, and `gscam` was never needed. `usb_cam` is available on arm64.
+
+**The failure this prevents, which is why it is a decision and not a refactor.** With
+a raw subscription against a compressed-only publisher, `camera_info` still arrives —
+so `is_live` stays true, `is_stalled` returns true, and **every tile reads WAITING
+forever**. WAITING means "coming back on its own". It would have been the worst
+available outcome: a permanent lie, about a feed that never returns, in front of
+children. `test_a_raw_camera_does_not_listen_on_the_compressed_topic` pins it.
+
+**Rejected:** a global raw/compressed switch (forces cameras that have no reason to
+agree into agreeing); auto-detection (see above); decoding on the Pi and publishing
+raw over the wire (D-016, and measured to crash the board); `gscam` with a GStreamer
+RTP pipeline outside ROS, which would have cost the `/cameras/<id>/` contract shape —
+a real trade, and one that is now unnecessary.
+
+**Would be overturned by:** the OptiPlex failing to keep up with five simultaneous
+JPEG decodes. The first lever then is not moving the decode back to the Pi but
+decoding only what is on screen — the bridge currently decodes every frame of every
+camera whether its tile is a full pane or a 112-pixel thumbnail, and `THUMBNAIL_HZ`
+throttles *painting*, not decoding. That seam has deliberately not been built, because
+nothing has measured a need for it.

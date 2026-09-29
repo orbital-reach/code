@@ -126,15 +126,35 @@ which source produced it — the same trick `camera.launch.xml` already uses for
 wrist camera.
 
 ```
-/cameras/<id>/image_raw          sensor_msgs/Image
-/cameras/<id>/image_raw/compressed
-/cameras/<id>/camera_info        sensor_msgs/CameraInfo
+/cameras/<id>/image_raw          sensor_msgs/Image           \  exactly ONE
+/cameras/<id>/image_raw/compressed  sensor_msgs/CompressedImage /  of these two
+/cameras/<id>/camera_info        sensor_msgs/CameraInfo      always
 frame_id:  <id>_optical_frame
 ```
 
+**`camera_info` is always published. Exactly ONE of the two image topics is
+guaranteed, and the camera's `transport` says which** (`raw` | `compressed`, D-017).
+This listed both as though both always exist, which was never true of any real
+driver: `v4l2_camera` publishes raw and cannot produce JPEG at all, `usb_cam` in
+`raw_mjpeg` publishes compressed and no raw topic. The other topic appears only if
+something republishes it.
+
+Getting this wrong is silent, which is why it is spelled out: `camera_info` keeps
+arriving either way, so a station subscribed to the wrong topic shows **WAITING**
+forever — "coming back on its own" — rather than STANDBY.
+
 `<id>` is a logical name (`overhead`, `side_left`, `wrist`), declared in
 `arm_description/config/cameras/cameras.yaml` along with its per-camera `source`
-(`sim` / `usb` / `net`) and, for USB, its **`/dev/v4l/by-path/` port path**.
+(`sim` / `usb` / `net`), its **`transport`** (`raw` / `compressed`) and, for USB, its
+**`/dev/v4l/by-path/` port path**.
+
+`source` and `transport` are **orthogonal**: a networked camera may be compressed, a
+USB one may be raw. The one combination refused at parse is `sim` + `compressed` —
+the Gazebo bridge only ever publishes raw images, so it could never produce a picture.
+
+One field, two readers: `arm_bringup/launch/cameras.launch.py` picks the driver from
+`transport`, and the station picks its subscription from the same field, so producer
+and consumer cannot drift apart. That is the argument `joy_contract.yaml` already won.
 
 Bind cameras by port path, not `/dev/videoN` and not USB serial — the numbering is
 not stable across boots and Arducams frequently share a serial number. Physical hub
@@ -184,7 +204,8 @@ on the contents of config files rather than trusting them.
 | `test_set_topics.py` | every `set_*` topic reaches the same private setter its `/joy` button does, and is idempotent |
 | `test_p2_demo.py` | the roadmap's P2 demo, executable: author through the picker, hide, search, fly to MISSION ACCOMPLISHED, restart, still there |
 | `test_packaging.py` | every file under `resources/` and `missions_seed/` is named in `setup.py`'s `package_data`, so `colcon build` actually installs it |
-| `test_camera_registry.py` | `cameras.yaml` parses, every camera gets contract topics regardless of source, no camera binds `/dev/videoN`, and liveness comes from `camera_info` age |
+| `test_camera_registry.py` | `cameras.yaml` parses, every camera gets contract topics regardless of source, no camera binds `/dev/videoN`, liveness comes from `camera_info` age, and `transport` picks the topic the station reads |
+| `arm_bringup/test/test_camera_launch.py` | `cameras.launch.py` starts one node per `usb` camera and no two share a name; each `video_device` equals what the registry's own parser computes for the same entry; `transport` picks the driver |
 | `test_arm_view.py` | the ARM VIEW drawer retracts to a tab, keeps its handle on its own side, hides rather than rebuilds its body, and hands the freed width to the mission panel |
 | `test_camera_view.py` | STANDBY drops the last frame, WAITING keeps it, `swap`/`promote`/drag move tiles between grid and strip, enlarging does not reorder them, and a tap is not swallowed by the drag threshold |
 | `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays — **not written**, needs the simulator half |

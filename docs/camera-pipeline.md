@@ -6,11 +6,15 @@
 > case: nothing above two cameras has been tested, and the isochronous-reservation
 > failure in section 5a has *not* been reproduced or ruled out at five. Section 7
 > is now partly EMPIRICAL (see 6a). Section 8's current budget is **wrong** and is
-> corrected in 6a. Other EMPIRICAL items: the apt package versions in section 4,
-> the `net.core.rmem_max` reading in section 5, and the fact that `v4l2_camera` is
-> not currently installed on the dev machine. Section 9 (the wired link and the DDS
-> profile) is EMPIRICAL: measured between the OptiPlex and the camera Pi on
-> 2026-09-28 with a synthetic ~1 MB/s ROS topic, no cameras involved.
+> corrected in 6a. Section 4 is EMPIRICAL as of 2026-09-28 — the driver question is
+> settled and its old claim about `compressed_image_transport` is corrected there.
+> Section 5b is EMPIRICAL and now names its hosts; 5a's `quirks=128` note has a
+> correction. Section 9 (the wired link and the DDS profile) is EMPIRICAL: measured
+> between the OptiPlex and the camera Pi on 2026-09-28 with a synthetic ~1 MB/s ROS
+> topic, no cameras involved. **Section 10 is EMPIRICAL and is the first measurement
+> of the whole path** — cameras to hub to Pi to Ethernet to the station's GUI — but
+> over the RAW transport, not the MJPEG pass-through this document is built around.
+> Section 5c (recovery) remains untested.
 
 *Written 2026-09-22, from the design discussion that produced D-015 and D-016.*
 
@@ -69,15 +73,48 @@ volume — see section 5.
 
 ## 4. What publishes it
 
+**Settled 2026-09-28 — `usb_cam`, and the question in this table is answered.**
+
 | Package | apt version | Role |
 |---|---|---|
-| `ros-jazzy-usb-cam` | 0.8.1 | **evaluate first** — check `pixel_format` for an MJPEG passthrough mode |
-| `ros-jazzy-gscam` | 2.0.2 | fallback, GStreamer route |
-| `ros-jazzy-v4l2-camera` | 0.7.3 | **what the stack uses today — this is the one that decodes** |
+| `ros-jazzy-usb-cam` | 0.8.1 | **the pass-through driver.** `pixel_format: raw_mjpeg` publishes `sensor_msgs/CompressedImage` with no decode |
+| `ros-jazzy-gscam` | 2.0.2 | fallback, GStreamer route. Not needed; never evaluated |
+| `ros-jazzy-v4l2-camera` | 0.7.3 | **cannot publish JPEG at all.** The raw half only |
 
-`compressed_image_transport` is already installed, so the `/compressed` half of the
-camera contract in `station-contracts.md` section 5 is available without new
-dependencies.
+`usb_cam` is on **arm64** as well as amd64 (checked 2026-09-28), which is what
+D-015's "both hosts are amd64" argument stopped covering once D-016 put the Pi back
+on the critical path. It is not light — it pulls `ffmpeg`, `libavcodec`,
+`libavformat`, `libswscale`, OpenCV and `cv_bridge`.
+
+The evidence, read out of the shipped binaries rather than from documentation:
+
+- `libusb_cam_node.so` carries both `raw_mjpeg` and `mjpeg2rgb` as distinct
+  `pixel_format` values, and `usb_cam_node.hpp` declares
+  `rclcpp::Publisher<sensor_msgs::msg::CompressedImage>::SharedPtr
+  m_compressed_image_publisher` with a `/compressed` topic suffix. **Picking
+  `mjpeg2rgb` by mistake would look like it worked** and would decode on the Pi,
+  which is the one thing section 2 forbids.
+- `libv4l2_camera.so` offers only `rgb8`, `mono8`, `yuv422_yuy2`, `yuv422` as
+  `output_encoding`, with no `jpeg`/`MJPG`/`compressed` string anywhere and an input
+  table of `YUYV`/`UYVY`/`GREY`. It also has **no frame-rate parameter at all** — its
+  whole parameter set is `video_device`, `pixel_format`, `output_encoding`,
+  `image_size`, `camera_frame_id`, `camera_info_url` — so `image_size` is the only
+  bandwidth lever on that branch. `usb_cam` does have `framerate`.
+- The two drivers do **not** share parameter names: `usb_cam` says `frame_id` and
+  `image_width`/`image_height` where `v4l2_camera` says `camera_frame_id` and a single
+  `image_size` pair.
+
+**Correction, 2026-09-28: `compressed_image_transport` is NOT installed** on either
+the station host or the camera Pi. Only `ros-jazzy-image-transport` (5.1.8) core is
+present, and no `package.xml` declared the plugin package, so nothing would have
+installed it. This file previously claimed the opposite; that reading was taken on
+the **WSL2 dev machine** and was never true of the two hosts that matter.
+
+The claim is now moot rather than fixed: `usb_cam` depends on
+`ros-jazzy-image-transport-plugins`, so declaring the driver brings the JPEG codec
+with it. **The general lesson is the one worth keeping — say which host a reading
+came from.** The same omission made the `net.core.rmem_max` figure in section 5b
+wrong for both real machines.
 
 **This file is the transport budget, not the camera list.** The list lives in
 `arm_description/config/cameras/cameras.yaml`, which is the single source of truth
@@ -87,10 +124,16 @@ USB cameras by **port path** (`ls -l /dev/v4l/by-path/`), and judge liveness fro
 `camera_info` age rather than image age — a camera whose images stall but whose info
 keeps arriving has a rendering problem, not a dead cable.
 
-Note that `cameras.launch.py` (D-009, roadmap P4) does not exist yet — `camera.launch.xml`
-is still the only camera launch file, and it is still the single-wrist-camera,
-`v4l2_camera`-decoding shape described above. Five cameras need P4 finished *and* the
-pass-through question in section 2 answered; they are separate pieces of work.
+**`cameras.launch.py` now exists** (D-009, 2026-09-28). It reads `cameras.yaml` in an
+`OpaqueFunction` and starts one driver node per `source: usb` camera, on the contract
+topics; `camera.launch.xml` is a thin wrapper around it. The old file could only ever
+start **one** camera — its node was `name="wrist_camera" namespace="wrist_camera"`,
+both literal, so a second include collided on node names.
+
+Which driver each camera gets is its **`transport`** field in `cameras.yaml`
+(`raw` | `compressed`), per camera and orthogonal to `source` — see D-017. Its
+`video_device` argument is gone: it defaulted to `/dev/video0`, the binding this file
+and the registry both refuse.
 
 ROS runs on the capture Pi. The "no ROS on it" rule in `raspberry-pi.md` section 1
 constrains the *myCobot's Jetson*, not this board.
@@ -106,6 +149,14 @@ fail to stream together with:
 VIDIOC_STREAMON: No space left on device
 ```
 
+**`quirks=128` only helps COMPRESSED formats, which is easy to misread as a general
+fix.** It is `UVC_QUIRK_FIX_BANDWIDTH`, and all it does is make the driver compute a
+realistic reservation for a format whose compressed output is far smaller than its
+declared maximum. **YUYV's declared maximum IS its actual size**, so this does nothing
+for uncompressed capture. If two YUYV streams will not co-exist, that is a finding
+about raw capture rather than a bug to work around — and one more argument for
+section 2.
+
 The standard fix tells the driver to compute realistic bandwidth for compressed
 formats:
 
@@ -120,12 +171,19 @@ more drastic. Note the Pi 4's two USB 3.0 ports are on the **same** VL805 contro
 so "spread them across ports" is not a mitigation here the way it would be on the
 OptiPlex.
 
-**b. DDS drops frames long before the network does.** Measured on the dev machine,
-2026-09-22:
+**b. DDS drops frames long before the network does.** Per host, and the host matters —
+an earlier version of this section gave one number without saying whose it was:
 
-```
-net.core.rmem_max = 212992        # 208 KB, the Linux default
-```
+| Host | `net.core.rmem_max` | Read |
+|---|---|---|
+| WSL2 dev machine | `212992` (208 KB, the Linux default) | 2026-09-22 |
+| OptiPlex (station) | `4194304` (4 MB) | 2026-09-28 |
+| **Camera Pi** | **`212992`** (the default) | 2026-09-28 |
+
+**Both ends need raising, and the capture Pi is still untouched.** Tuning only the
+receiver is the obvious half-fix. It has not bitten yet — a 0.92 MB raw frame moved
+over the wire at 9.26 fps through a 208 KB buffer with no visible loss (section 10) —
+but that is one camera's worth of headroom, not five.
 
 A 720p JPEG is roughly 100–200 KB. Five of those streaming through DDS will overflow
 that socket buffer and drop samples, on **both** hosts. It presents as stuttering
@@ -409,3 +467,80 @@ cable, before the whitelist or anything else gets a say.
   (`ssh-copy-id`, 2026-09-28). The Pi has three addresses (cable, Wi-Fi,
   Tailscale), and `known_hosts` stores each one separately, so a key accepted
   for one still gives "Host key verification failed" on another.
+
+## 10. The first end-to-end run — 2026-09-28 (EMPIRICAL)
+
+*Two Arducam 8MP modules on the powered hub on the camera Pi, published as ROS
+topics, drawn by the operator station on the OptiPlex over the wired link of
+section 9. This is the first time any camera picture has crossed the whole path.*
+
+Driver was **`v4l2_camera`, YUYV → `rgb8`, 640x480** — deliberately the raw path, not
+the pass-through one section 2 requires. Raw lands on the encoding the station could
+already draw, so the wire was proved with no new station code. It is a scaffold, and
+the numbers below are the argument for replacing it.
+
+| Measured at the station | Value |
+|---|---|
+| Frame rate | **9.26 fps** — YUYV's 10 fps ceiling at this resolution (section 6a) |
+| Message size | **0.92 MB** (640 × 480 × 3, uncompressed) |
+| Bandwidth | **~9.18 MB/s ≈ 74 Mbps per camera** |
+| `camera_info` rate | 9.2 Hz, tracking the images |
+| Two cameras vs one | no change to either camera's rate — as on the USB side |
+
+**Against section 6a's MJPEG figures, raw costs 6x the bandwidth for a third of the
+frame rate at a sixth of the resolution:**
+
+| | raw `rgb8` 640x480 | MJPEG 1600x1200 |
+|---|---|---|
+| per camera | ~74 Mbps | ~12.5 Mbps |
+| frame rate | 9.26 fps | 27.3 fps |
+| five cameras | ~370 Mbps | ~63 Mbps |
+
+### What the station did with it
+
+Both cameras rendered live in the camera window; the four undeclared cameras showed
+**STANDBY**, which is the overlay being right rather than the feed being wrong.
+Killing one driver node dropped that tile to STANDBY within `STALE_AFTER_S` while the
+other kept running — **P4's demo, against real hardware over a real network**, rather
+than against a stepped clock.
+
+Worth noting the station needed **no change at all** to accept cameras arriving over
+the network: nothing outside the registry's own validation reads a camera's `source`,
+so it was already correct for a producer on another machine.
+
+### The Pi crashed, and it was power — the third occurrence
+
+After roughly twenty minutes of two cameras converting YUYV → `rgb8`, the Pi hard-
+crashed. The last line of the previous boot:
+
+```
+Sep 28 23:30:37 orbitalreach kernel: hwmon hwmon1: Undervoltage detected!
+```
+
+That is section 6a's failure a third time, and this time under **`v4l2_camera`'s
+colour conversion** rather than OpenCV's MJPEG decode — so the cause is sustained
+per-frame pixel work on the Pi, not any one library.
+
+Two things sharpen 6a's account:
+
+- **The Pi logs an undervoltage at every boot**, before anything is running. The
+  supply is marginal at idle, and streaming only finishes the job. Check with
+  `journalctl -b -k | grep -i undervoltage`, not `vcgencmd`, which does not work on
+  this image.
+- **A backlit Razer mouse was on the Pi's own USB ports** (`1-1.4`) throughout —
+  6a's recorded cause was a backlit keyboard in the same place. The cameras are
+  correctly isolated on the self-powered hub and are not the load that matters here.
+  Idle temperature was also **58.9 °C**, above 6a's 49–52 °C.
+
+A short two-camera run afterwards added **no** new undervoltage event, which fits: it
+is sustained load on a marginal rail, not a spike.
+
+**This makes pass-through a stability requirement, not a bandwidth optimisation.**
+Section 2 argued it on throughput and 6a added power; this is the third independent
+line of evidence, and the first one measured on the full path.
+
+### Still unmeasured
+
+MJPEG end to end (the driver is chosen and the code is written — D-017 — but
+`ros-jazzy-usb-cam` was not yet installed on the Pi); three and five cameras;
+`rmem_max` raised on either host; and section 5c's recovery procedures.

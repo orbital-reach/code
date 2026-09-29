@@ -283,3 +283,99 @@ def test_a_bgr_frame_is_not_shown_with_swapped_colours(qapp):
     image = frame_from_ros(msg)
     assert image is not None
     assert image.pixelColor(0, 0).red() == 255, 'blue and red came out swapped'
+
+
+# --- MJPEG: the compressed path (D-016) ------------------------------------
+
+def _jpeg_message(width=24, height=18):
+    """A real JPEG in a real CompressedImage, encoded in-process."""
+    from PyQt5.QtCore import QBuffer, QByteArray
+    from PyQt5.QtGui import QImage
+    from sensor_msgs.msg import CompressedImage
+
+    source = QImage(width, height, QImage.Format_RGB888)
+    source.fill(0x3366cc)
+    store = QByteArray()
+    buffer = QBuffer(store)
+    buffer.open(QBuffer.WriteOnly)
+    assert source.save(buffer, 'JPEG'), 'this Qt cannot write JPEG'
+    buffer.close()
+
+    msg = CompressedImage()
+    msg.format = 'jpeg'
+    msg.data = bytes(store)
+    return msg
+
+
+def test_a_compressed_frame_arrives_as_a_qimage(qapp, ros_context):
+    """
+    The whole MJPEG path, end to end, with no camera attached.
+
+    usb_cam in raw_mjpeg publishes CompressedImage and no raw topic at all,
+    so this is the only subscription that would ever see a picture from the
+    capture Pi.
+    """
+    from rclpy.qos import qos_profile_sensor_data
+    from sensor_msgs.msg import CompressedImage
+
+    from arm_station.cameras.registry import Camera, TRANSPORT_COMPRESSED
+
+    camera = Camera(id='overhead', label='Overhead',
+                    transport=TRANSPORT_COMPRESSED)
+    received = []
+    bridge = StationBridge(node_name='station_gui_jpeg_test', cameras=[camera])
+    bridge.camera_frame.connect(lambda cid, img: received.append((cid, img)))
+    bridge.start()
+
+    publisher_node = Node('jpeg_test_publisher')
+    publisher = publisher_node.create_publisher(
+        CompressedImage, camera.compressed_topic, qos_profile_sensor_data)
+
+    arrived = _pump(qapp, publisher_node, lambda: bool(received),
+                    send=lambda: publisher.publish(_jpeg_message()))
+
+    publisher_node.destroy_node()
+    bridge.stop()
+
+    assert arrived, 'no compressed frame reached the Qt thread within 10 s'
+    camera_id, image = received[0]
+    assert camera_id == 'overhead'
+    assert (image.width(), image.height()) == (24, 18)
+
+
+def test_a_raw_camera_does_not_listen_on_the_compressed_topic(qapp,
+                                                              ros_context):
+    """
+    The regression that would read as WAITING forever.
+
+    If the station subscribed raw while the Pi published only compressed,
+    camera_info would still arrive, so is_live stays true, is_stalled returns
+    true, and every tile says WAITING - "coming back on its own" - about a
+    feed that never will. Transport has to actually pick the topic.
+    """
+    from rclpy.qos import qos_profile_sensor_data
+    from sensor_msgs.msg import CompressedImage
+
+    from arm_station.cameras.registry import Camera
+
+    camera = Camera(id='overhead', label='Overhead')      # default: raw
+    assert camera.subscribe_topic == camera.image_topic
+
+    received = []
+    bridge = StationBridge(node_name='station_gui_mismatch_test',
+                           cameras=[camera])
+    bridge.camera_frame.connect(lambda cid, img: received.append((cid, img)))
+    bridge.start()
+
+    publisher_node = Node('mismatch_test_publisher')
+    publisher = publisher_node.create_publisher(
+        CompressedImage, camera.compressed_topic, qos_profile_sensor_data)
+
+    _pump(qapp, publisher_node, lambda: bool(received),
+          send=lambda: publisher.publish(_jpeg_message()), timeout=2.0)
+
+    publisher_node.destroy_node()
+    bridge.stop()
+
+    assert not received, ('a raw-transport camera took pictures off the '
+                          'compressed topic')

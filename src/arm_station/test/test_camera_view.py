@@ -485,3 +485,91 @@ def test_enlarging_survives_a_count_change(six):
     assert panel.grid_ids() == ['cam_3'], 'the enlarged camera was lost'
     panel.set_enlarged(None)
     assert len(panel.grid_ids()) == 6
+
+
+# --- MJPEG: the station decodes, the capture board does not (D-016) --------
+
+def _jpeg_bytes(width=32, height=24, fmt='JPEG'):
+    """
+    Encode a real picture in-process, with no file and no cv2.
+
+    Building the bytes here rather than shipping a fixture keeps this test
+    honest about what Qt can actually decode on the machine running it.
+    """
+    from PyQt5.QtCore import QBuffer, QByteArray
+
+    source = picture(width, height)
+    store = QByteArray()
+    buffer = QBuffer(store)
+    buffer.open(QBuffer.WriteOnly)
+    assert source.save(buffer, fmt), f'this Qt cannot WRITE {fmt}'
+    buffer.close()
+    return bytes(store)
+
+
+class _Compressed:
+    """Enough of sensor_msgs/CompressedImage for the converter."""
+
+    def __init__(self, data, fmt='jpeg'):
+        self.data = data
+        self.format = fmt
+
+
+def test_this_qt_can_decode_jpeg():
+    """
+    Assert the image-format plugin exists, not just that our code is right.
+
+    A Qt built without the jpeg plugin would show six cameras stuck on
+    STANDBY with nothing in the logs pointing at Qt. That is an expensive
+    way to discover a missing package, so it fails here instead.
+    """
+    from PyQt5.QtGui import QImageReader
+
+    assert b'jpeg' in QImageReader.supportedImageFormats()
+
+
+def test_a_jpeg_frame_decodes():
+    from arm_station.ui.camera_view import frame_from_compressed
+
+    image = frame_from_compressed(_Compressed(_jpeg_bytes(32, 24)))
+
+    assert image is not None
+    assert (image.width(), image.height()) == (32, 24)
+
+
+def test_a_png_frame_decodes_too():
+    """
+    Sniff the payload rather than trusting msg.format.
+
+    image_transport's compressed plugin can be configured to send PNG, and a
+    format string that disagrees with the bytes is exactly the case where
+    believing the label produces a blank tile.
+    """
+    from arm_station.ui.camera_view import frame_from_compressed
+
+    image = frame_from_compressed(_Compressed(_jpeg_bytes(16, 16, 'PNG'),
+                                              fmt='jpeg'))
+
+    assert image is not None
+    assert (image.width(), image.height()) == (16, 16)
+
+
+def test_garbage_bytes_are_not_a_picture():
+    """
+    A truncated JPEG costs one frame, never the window.
+
+    Dropped UDP fragments make this routine on a loaded link, so it has to
+    return None rather than raise - same contract as frame_from_ros.
+    """
+    from arm_station.ui.camera_view import frame_from_compressed
+
+    assert frame_from_compressed(_Compressed(b'\xff\xd8not a jpeg')) is None
+    assert frame_from_compressed(_Compressed(b'')) is None
+
+
+def test_a_half_sent_jpeg_is_not_a_picture():
+    from arm_station.ui.camera_view import frame_from_compressed
+
+    whole = _jpeg_bytes(64, 48)
+    assert frame_from_compressed(_Compressed(whole)) is not None
+    assert frame_from_compressed(_Compressed(whole[:len(whole) // 3])) is None
