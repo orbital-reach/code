@@ -331,3 +331,63 @@ def test_the_registry_transport_reaches_the_launch_file(tmp_path):
     started = cams_launch.usb_cameras(str(bad))
     assert started[0]['transport'] == 'compressed'
     assert cams_launch.camera_driver(started[0])[0] == 'usb_cam'
+
+
+# --- by-path resolution: usb_cam cannot follow these symlinks --------------
+
+def test_an_unresolvable_device_is_passed_through_unchanged():
+    """
+    A missing device must not become something else.
+
+    realpath leaves a path that does not exist alone, so the driver fails with
+    a clear "no such device" instead of quietly opening another camera.
+    """
+    camera = {'id': 'a', 'device': '/dev/v4l/by-path/not-a-real-camera',
+              'transport': 'raw'}
+    assert cams_launch.device_for(camera) == \
+        '/dev/v4l/by-path/not-a-real-camera'
+
+
+def test_a_by_path_symlink_is_resolved(tmp_path):
+    """
+    Follow a relative by-path symlink to the real device node.
+
+    usb_cam prefixes /dev/ to the symlink's RELATIVE target instead of
+    resolving it, so it opens `/dev/../../video0` and fails. v4l2_camera does
+    resolve them, which is why this only appeared when the driver changed.
+    """
+    node = tmp_path / 'video0'
+    node.write_text('')
+    link_dir = tmp_path / 'by-path'
+    link_dir.mkdir()
+    link = link_dir / 'platform-usb-0:1.1.1:1.0-video-index0'
+    link.symlink_to('../video0')            # relative, as the real ones are
+
+    assert cams_launch.device_for({'id': 'a', 'device': str(link)}) == str(node)
+
+
+def test_both_drivers_are_given_the_resolved_node(tmp_path):
+    """Whichever driver runs, it is handed something it can actually open."""
+    node = tmp_path / 'video2'
+    node.write_text('')
+    link = tmp_path / 'by-path-entry'
+    link.symlink_to('video2')
+
+    cam_raw = {'id': 'a', 'device': str(link), 'transport': 'raw'}
+    cam_jpeg = {'id': 'a', 'device': str(link), 'transport': 'compressed'}
+
+    assert cams_launch.raw_params(cam_raw, OPTIONS)['video_device'] == str(node)
+    assert cams_launch.compressed_params(cam_jpeg, OPTIONS)['video_device'] \
+        == str(node)
+
+
+def test_the_registry_entry_still_binds_by_port_path(spawned):
+    """
+    Resolution is a launch-time detail; the declared binding is unchanged.
+
+    If this ever starts holding a /dev/videoN, the stable binding has been
+    lost and a reboot can silently swap two cameras.
+    """
+    for started in spawned:
+        assert started['device'].startswith(reg.PORT_PATH_PREFIX)
+        assert '/dev/video' not in started['device']

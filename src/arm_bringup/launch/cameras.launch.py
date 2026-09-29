@@ -116,7 +116,7 @@ def raw_params(camera, options):
     times the frame rate - see docs/camera-pipeline.md section 6a.
     """
     return {
-        'video_device': camera['device'],
+        'video_device': device_for(camera),
         'output_encoding': options['output_encoding'],
         'pixel_format': options['pixel_format'],
         'image_size': [options['image_width'], options['image_height']],
@@ -160,7 +160,7 @@ def compressed_params(camera, options):
     calibration, and these modules all report SerialNumber SN0001 already.
     """
     return {
-        'video_device': camera['device'],
+        'video_device': device_for(camera),
         'pixel_format': options['compressed_pixel_format'],
         'image_width': options['image_width'],
         'image_height': options['image_height'],
@@ -197,6 +197,38 @@ def camera_driver(camera):
     if camera.get('transport') == TRANSPORT_COMPRESSED:
         return 'usb_cam', 'usb_cam_node_exe'
     return 'v4l2_camera', 'v4l2_camera_node'
+
+
+def device_for(camera):
+    """
+    Resolve a camera's by-path binding to the device node a driver can open.
+
+    THE PORT PATH STAYS THE SOURCE OF TRUTH - this only resolves it, at launch,
+    for drivers that cannot. cameras.yaml still binds by hub port, which is the
+    rule that matters: /dev/videoN is not stable across boots, and these
+    Arducams all report SerialNumber SN0001 so /dev/v4l/by-id/ holds an entry
+    for only one of them.
+
+    WHY IT IS NEEDED: usb_cam does not follow these symlinks. /dev/v4l/by-path/
+    entries point at a RELATIVE target (`../../video0`), and usb_cam prefixes
+    /dev/ to it rather than resolving it, so it tries to open
+    `/dev/../../video0` - which is `/video0` - and reports:
+
+        Device specified is not available or is not a vaild V4L2 device
+
+    v4l2_camera resolves them correctly, which is exactly why this went
+    unnoticed until the driver changed. Resolving for BOTH drivers on purpose:
+    a difference that exists only on one branch is a trap for whoever touches
+    the other one next.
+
+    Resolving at launch is safe because the driver holds the fd afterwards -
+    renumbering later cannot move a camera that is already open, and a camera
+    that is unplugged needs its node restarted regardless. On a machine where
+    the device is absent, realpath returns the path unchanged and the driver
+    fails with a clear "no such device" rather than silently opening another
+    camera.
+    """
+    return os.path.realpath(camera['device'])
 
 
 def camera_namespace(camera_id):
