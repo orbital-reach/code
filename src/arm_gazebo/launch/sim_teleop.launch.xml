@@ -68,6 +68,11 @@
   <arg name="camera" default="true"
        description="Bridge the wrist camera into ROS. Watch it in the RViz
                     Image panel."/>
+  <arg name="sim_cameras" default="enclosure"
+       description="Static cameras watching the enclosure: enclosure (one per
+                    `source: sim` entry in cameras.yaml other than the wrist)
+                    or none. These are what the station's camera window shows
+                    against the simulator."/>
   <arg name="image_view" default="false"
        description="Also open a standalone rqt window on the feed."/>
   <arg name="objects" default="true"
@@ -92,6 +97,7 @@
     <arg name="end_effector" value="$(var end_effector)"/>
     <arg name="camera_mount" value="$(var camera_mount)"/>
     <arg name="camera" value="$(var camera)"/>
+    <arg name="sim_cameras" value="$(var sim_cameras)"/>
     <arg name="image_view" value="$(var image_view)"/>
     <arg name="gpu_render" value="$(var gpu_render)"/>
     <arg name="objects" value="$(var objects)"/>
@@ -104,7 +110,7 @@
   <let name="urdf_path"
        value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
-       value="$(command 'xacro $(var urdf_path) hardware_plugin:=gz_ros2_control/GazeboSimSystem controllers_file:=$(var controllers_file) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount)')"/>
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=gz_ros2_control/GazeboSimSystem controllers_file:=$(var controllers_file) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount) sim_cameras:=$(var sim_cameras)')"/>
 
   <node pkg="arm_teleop" exec="cartesian_teleop" name="cartesian_teleop"
         output="screen">

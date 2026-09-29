@@ -65,6 +65,12 @@
   <arg name="camera" default="true"
        description="Bridge the wrist camera's images into ROS. Ignored when
                     camera_mount is none, since there is no sensor to bridge."/>
+  <arg name="sim_cameras" default="enclosure"
+       description="Static cameras watching the enclosure: enclosure (one per
+                    `source: sim` entry in cameras.yaml other than the wrist)
+                    or none. Defaults ON here while arm.urdf.xacro defaults it
+                    to none, the same split as camera_mount and for the same
+                    reason - MoveIt takes the description's defaults verbatim."/>
   <arg name="image_view" default="false"
        description="Also open a standalone rqt window on the feed. The RViz
                     Image panel is the normal way to watch it."/>
@@ -80,7 +86,7 @@
   <let name="urdf_path"
        value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
-       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) controllers_file:=$(var controllers_file) hold_joints:=$(var hold_joints) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount)')"/>
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) controllers_file:=$(var controllers_file) hold_joints:=$(var hold_joints) position_proportional_gain:=$(var position_proportional_gain) effort_scale:=$(var effort_scale) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount) sim_cameras:=$(var sim_cameras)')"/>
 
   <!-- 1. Gazebo server. Starts unpaused, so /clock advances immediately. -->
   <!-- The env below is SCOPED TO THIS GROUP, which is the whole point: a
@@ -270,5 +276,35 @@
         <arg name="image_view" value="$(var image_view)"/>
       </include>
     </group>
+  </group>
+
+  <!-- 8. The enclosure cameras' images, one bridge per camera.
+
+       Written out rather than iterated because XML launch cannot iterate, and
+       because the alternative - a Python launch - would have to give up the
+       lazy="True" on each topic, which is what keeps an unwatched camera from
+       costing real-time factor. Three explicit includes is the cheaper trade
+       at this size. cameras.yaml remains the source of truth for WHICH
+       cameras exist; test_sim_cameras.py fails if this list and that file
+       disagree, so adding one here is a test failure away from being noticed.
+
+       Each include needs its own bridge_name: two nodes with the same name
+       both start, and the graph then has two of them. -->
+  <group if="$(equals $(var sim_cameras) enclosure)">
+    <include file="$(find-pkg-share arm_gazebo)/launch/camera_bridge.launch.xml">
+      <arg name="bridge_name" value="gz_camera_bridge_side_right"/>
+      <arg name="image_topic" value="/cameras/side_right/image_raw"/>
+      <arg name="info_topic" value="/cameras/side_right/camera_info"/>
+    </include>
+    <include file="$(find-pkg-share arm_gazebo)/launch/camera_bridge.launch.xml">
+      <arg name="bridge_name" value="gz_camera_bridge_front"/>
+      <arg name="image_topic" value="/cameras/front/image_raw"/>
+      <arg name="info_topic" value="/cameras/front/camera_info"/>
+    </include>
+    <include file="$(find-pkg-share arm_gazebo)/launch/camera_bridge.launch.xml">
+      <arg name="bridge_name" value="gz_camera_bridge_wide"/>
+      <arg name="image_topic" value="/cameras/wide/image_raw"/>
+      <arg name="info_topic" value="/cameras/wide/camera_info"/>
+    </include>
   </group>
 </launch>

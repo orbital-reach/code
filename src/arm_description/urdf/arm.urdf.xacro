@@ -50,6 +50,28 @@
        and the launcher chooses. -->
   <xacro:arg name="camera_mount" default="none"/>
 
+  <!-- Static cameras watching the enclosure, for simulation.
+
+         enclosure - one camera per `source: sim` entry in
+                     config/cameras/cameras.yaml, other than the wrist (which
+                     is camera_mount's job, above). Today: side_right, front,
+                     wide.
+         none      - no enclosure cameras at all.
+
+       WHICH CAMERAS IS NOT DECIDED HERE. cameras.yaml is the single source of
+       truth for the camera list; this file only says where the sim ones are
+       bolted and which way they look, because a pose is not something the
+       station has any use for. test_sim_cameras.py holds the two together, so
+       a camera added to the registry as `sim` and not placed here is a failing
+       test rather than a tile that silently never lights up.
+
+       DEFAULTS TO none for the same reason camera_mount does: MoveIt builds
+       this description with no xacro mappings at all, so anything defaulted
+       here silently becomes MoveIt's robot. Five extra links with camera
+       sensors on them is not what MoveIt should be planning around. The sim
+       launch turns it on. -->
+  <xacro:arg name="sim_cameras" default="none"/>
+
   <!-- Which hardware backs the joints. Default: mock (fake feedback, no
        physics needed). Override at launch time: gz_ros2_control/GazeboSimSystem
        for sim, or your real plugin later - this line is the only thing
@@ -87,6 +109,7 @@
   <xacro:property name="model" value="$(arg robot_model)"/>
   <xacro:property name="ee" value="$(arg end_effector)"/>
   <xacro:property name="cam_mount" value="$(arg camera_mount)"/>
+  <xacro:property name="sim_cams" value="$(arg sim_cameras)"/>
   <xacro:property name="cfg" value="$(find arm_description)/config"/>
 
   <!-- Resolve initial_positions_file. Done as a property rather than an arg
@@ -110,6 +133,9 @@
   <!-- Same deal: defines a macro and its derived properties, nothing more. -->
   <xacro:include
     filename="$(find arm_description)/urdf/camera_mounts/arducam_wrist_macro.xacro"/>
+  <!-- Defines arducam_static and nothing else; instantiated below. -->
+  <xacro:include
+    filename="$(find arm_description)/urdf/camera_mounts/arducam_static_macro.xacro"/>
 
   <!-- ==================== Robot geometry ==================== -->
   <xacro:if value="${model == 'mycobot_280'}">
@@ -152,6 +178,51 @@
        afternoon to tell apart. -->
   <xacro:unless value="${cam_mount in ('arducam_wrist', 'none')}">
     <link name="${camera_mount_must_be_arducam_wrist_or_none}"/>
+  </xacro:unless>
+
+  <!-- ==================== Enclosure cameras (sim) ==================== -->
+  <!-- POSES ARE IN base_link, and the numbers come from config/enclosure.yaml:
+       the interior is x,y in [-0.30, 0.30] and z in [0.00, 0.45], with 0.02
+       walls. Each camera sits 0.02 inside its wall - at +/-0.28 - so it is
+       inside the box it is watching rather than buried in the wall.
+
+       AIM IS THE LINK'S OWN ORIENTATION. gz renders along +x with +z up, so
+       the rpy here is where the camera looks and the sensor carries no pose
+       of its own. Yaw pi/2 looks along +y, pi along -x, and a positive pitch
+       tilts the view down.
+
+       These are not calibrated to anything - there is no physical enclosure
+       camera yet, and when there is, its real pose will be measured rather
+       than taken from here. They are chosen so the three views differ enough
+       to be worth having: a side elevation, a low straight-on, and a high
+       corner that sees the whole box. -->
+  <xacro:if value="${sim_cams == 'enclosure'}">
+    <!-- Right wall, looking across the box (+y). Height judged from the side,
+         which is what the registry says this one is for. -->
+    <xacro:arducam_static id="side_right" parent="base_link"
+                          xyz="0 -0.28 0.25" rpy="0 0 ${pi/2}"/>
+    <!-- Front wall, looking back along -x, low: "level with the table". -->
+    <xacro:arducam_static id="front" parent="base_link"
+                          xyz="0.28 0 0.12" rpy="0 0 ${pi}"/>
+    <!-- High back-right corner, aimed down the diagonal at the opposite
+         corner, with a wider lens: this is the "where is everything" view, so
+         it trades detail for coverage. -->
+    <xacro:arducam_static id="wide" parent="base_link"
+                          xyz="-0.28 -0.28 0.42" rpy="0 ${pi/9} ${pi/4}"
+                          hfov="1.5" width="400" height="300"/>
+  </xacro:if>
+
+  <!-- Same abort-with-a-message trick as the others. -->
+  <xacro:unless value="${sim_cams in ('enclosure', 'none')}">
+    <link name="${sim_cameras_must_be_enclosure_or_none}"/>
+  </xacro:unless>
+
+  <!-- These are Gazebo sensors and nothing else. Outside the sim they would
+       add links and inertia to the robot and render nothing, which is a
+       confusing thing to hand MoveIt or a real arm - so say so loudly rather
+       than building it quietly. -->
+  <xacro:unless value="${use_gz or sim_cams == 'none'}">
+    <link name="${sim_cameras_needs_hardware_plugin_gz_ros2_control_GazeboSimSystem}"/>
   </xacro:unless>
 
   <!-- ==================== End effector ==================== -->

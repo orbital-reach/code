@@ -39,8 +39,14 @@
        that looks like a bad extrinsic. -->
   <arg name="image_topic" default="/wrist_camera/image_raw"/>
   <arg name="info_topic" default="/wrist_camera/camera_info"/>
+  <!-- One bridge process per camera, so this file is included once per
+       camera and each include needs its own node name. Two nodes sharing a
+       name is not an error at launch - they both come up, and then the ROS
+       graph has two /gz_camera_bridge and tooling picks whichever it saw
+       last. Defaulted so the wrist camera's existing include is unchanged. -->
+  <arg name="bridge_name" default="gz_camera_bridge"/>
 
-  <ros_gz_bridge bridge_name="gz_camera_bridge">
+  <ros_gz_bridge bridge_name="$(var bridge_name)">
     <topic ros_topic_name="$(var image_topic)" gz_topic_name="$(var image_topic)"
            ros_type_name="sensor_msgs/msg/Image"
            gz_type_name="gz.msgs.Image"

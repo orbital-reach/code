@@ -19,6 +19,11 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_enclosure_consistency test/test_enclosure_consistency.py)
   # Every object in scene_objects.yaml can be reached and gripped.
   ament_add_pytest_test(test_scene_objects test/test_scene_objects.py)
+
+  # The enclosure cameras only work if cameras.yaml, arm.urdf.xacro and
+  # sim.launch.xml all agree about them, and all three failures look like a
+  # tile stuck on STANDBY. This holds them together.
+  ament_add_pytest_test(test_sim_cameras test/test_sim_cameras.py)
 endif()
 
 # Expand the world at BUILD time rather than in the launch file.

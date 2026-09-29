@@ -624,12 +624,36 @@ out not to need the simulator at all**:
 - [x] The whole path: cameras → hub → Pi → Ethernet → station GUI
 - [x] `transport` per camera, and the station decodes JPEG (D-017)
 
-Simulator side, **not started — but it IS verifiable here, contrary to what this
-line used to say**:
+Simulator side, **one item left**:
 
-- [ ] `arducam_wrist_macro.xacro` gains a `prefix` param so it can be instantiated N times
-- [ ] 2–3 static cameras in the sim world
+- [x] `arducam_wrist_macro.xacro` gains a `prefix` param so it can be instantiated N times
+- [x] 2–3 static cameras in the sim world
 - [ ] `/wrist_camera/*` migrates to `/cameras/wrist/*`
+
+**Static cameras done 2026-09-29.** `arducam_static_macro.xacro` places one camera
+per `source: sim` entry in `cameras.yaml` other than the wrist — today `side_right`,
+`front` and `wide` — and `sim.launch.xml` bridges each out of Gazebo. Measured on the
+OptiPlex with `ros2 launch arm_gazebo sim.launch.xml rviz:=false`:
+
+```
+/cameras/side_right/image_raw   9.99 Hz   320x240 rgb8   168 distinct byte values
+/cameras/front/image_raw       10.74 Hz   320x240 rgb8   190 distinct byte values
+/cameras/wide/image_raw        10.13 Hz   400x300 rgb8   222 distinct byte values
+```
+
+All six topics exact, each `camera_info` stamping `<id>_optical_frame`. The distinct
+byte counts are there because "publishing" and "showing a picture" are different
+claims and a blank feed satisfies the first — these are real renders, not grey frames.
+
+Guarded by `arm_gazebo/test/test_sim_cameras.py` (14 tests), which holds `cameras.yaml`,
+`arm.urdf.xacro` and `sim.launch.xml` against each other in both directions. A camera
+missing from any one of the three shows as a tile stuck on STANDBY, and the three
+failures are indistinguishable from the GUI.
+
+**`sim_cameras` defaults to `none` in the description and `enclosure` in the sim
+launch** — the same split `camera_mount` uses, because MoveIt builds the description
+with no xacro mappings and should not plan around camera links that exist only in
+simulation.
 
 This was marked "not verifiable from either real host" on the reasoning that Gazebo
 does not run on the Pi. True of the Pi, and it stopped being true of the station when
