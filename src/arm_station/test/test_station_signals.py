@@ -28,6 +28,25 @@ PKG_ROOT = Path(__file__).resolve().parents[1]
 # be a second input fighting the real panel.
 ISOLATED_ROS = {'ROS_DOMAIN_ID': '97', 'ROS_AUTOMATIC_DISCOVERY_RANGE': 'LOCALHOST'}
 
+# Environment this test must UNSET rather than set. A domain of its own is not
+# isolation on its own: on the station host ~/.bashrc sources station_env.sh,
+# which exports a Fast DDS profile whose interfaceWhiteList names the wired
+# address (192.168.0.220). A whitelist that does not include loopback filters
+# LOCALHOST discovery out entirely, so the station comes up fine and `ros2 node
+# list` simply never sees it - and this file fails as
+# "station_gui never appeared on the graph", 60 s at a time, pointing at the
+# GUI rather than at the shell that ran pytest. Measured 2026-09-29: with the
+# profile inherited, 2 failures in 62 s; with it dropped, 5 passed in 3.7 s.
+BANNED_ROS = ('FASTRTPS_DEFAULT_PROFILES_FILE',)
+
+
+def isolated_env(**extra):
+    """os.environ, put on a private graph this machine can actually see."""
+    env = dict(os.environ, **extra, **ISOLATED_ROS)
+    for name in BANNED_ROS:
+        env.pop(name, None)
+    return env
+
 HANDLERS_UP_S = 60    # generous: a Pi under load starts slowly
 BRIDGE_UP_S = 60
 QUIT_WITHIN_S = 10    # bridge.stop() alone may take 2 s to join its thread
@@ -46,9 +65,9 @@ def caught_signals(pid) -> set:
 
 def start_station(tmp_path, *args):
     """The station as a subprocess, with its output in tmp_path/station.log."""
-    env = dict(os.environ, QT_QPA_PLATFORM='offscreen',
-               ARM_STATION_DATA=str(tmp_path / 'data'),
-               XDG_CONFIG_HOME=str(tmp_path / 'config'), **ISOLATED_ROS)
+    env = isolated_env(QT_QPA_PLATFORM='offscreen',
+                       ARM_STATION_DATA=str(tmp_path / 'data'),
+                       XDG_CONFIG_HOME=str(tmp_path / 'config'))
     with open(tmp_path / 'station.log', 'wb') as log:
         return subprocess.Popen(
             [sys.executable, '-m', 'arm_station.station_app', *args],
@@ -83,7 +102,7 @@ def quits_on(station, sig) -> int:
 
 def wait_for_node(station, name):
     """Block until `name` is on the isolated graph, i.e. the bridge is up."""
-    env = dict(os.environ, **ISOLATED_ROS)
+    env = isolated_env()
     deadline = time.monotonic() + BRIDGE_UP_S
     while time.monotonic() < deadline:
         done = subprocess.run(['ros2', 'node', 'list', '--no-daemon'],

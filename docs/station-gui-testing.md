@@ -172,6 +172,23 @@ discovery, and a subscriber that starts later needs a live transient-local
 publisher to get the latched value.
 
 
+**A Fast DDS profile in your shell makes localhost tests fail.** The symptom, and it names the wrong thing:
+
+```
+Failed: station_gui never appeared on the graph
+```
+
+On the station host `~/.bashrc` sources `station_env.sh`, which exports `FASTRTPS_DEFAULT_PROFILES_FILE` pointing at a profile whose `interfaceWhiteList` names the wired address `192.168.0.220`. **A whitelist that does not include loopback filters localhost discovery out entirely.** So a test that puts itself on a private domain with `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` starts its station perfectly, and then `ros2 node list` never sees it - because the two cannot discover each other over an interface neither is using. The station is fine; the shell that ran pytest is the problem.
+
+Measured 2026-09-29 in `test_station_signals.py`: profile inherited, 2 failures in 62 s; profile dropped, 5 passed in 3.7 s. Fixed there by `isolated_env()`, which unsets the variable rather than merely setting a domain - **a private domain is not isolation if the transport is pinned to an interface the test does not use.** Any new test that starts a node in a subprocess needs the same treatment.
+
+Check it before believing a discovery failure:
+
+```bash
+echo "$FASTRTPS_DEFAULT_PROFILES_FILE"      # empty is what a localhost test wants
+```
+
+
 **`pkill -f <pattern>` kills the shell running it.** An agent's tool wrapper
 puts the whole command — including heredoc bodies — in its own command line,
 so `pkill -f cartesian_teleop` matches *itself* and the session dies with exit
