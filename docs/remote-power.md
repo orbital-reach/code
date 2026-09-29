@@ -4,7 +4,9 @@
 > EMPIRICAL**, measured on the camera Pi on 2026-09-29. **The GPIO3 wake works on
 > this board.** Section 11 (the ESP32, flashed and answering on the network) is
 > also EMPIRICAL, and so is **stage 2: the ESP32 has woken a halted Pi over
-> Wi-Fi.** Stages 3–4 are FORWARD-LOOKING INTENT, and J2 has not been touched.
+> Wi-Fi.** **Stage 3 (J2) is ON HOLD** by decision, and stage 4 with it; J2 has
+> not been touched. The Pi's built-in watchdog is noted as the cheaper option
+> and is **deliberately not enabled** (section 12). Lessons are in section 13.
 >
 > **Corrected later on 2026-09-29.** The first version described J2 as "two
 > 2-pin headers" and ruled out `GLOBAL_EN`. Both were wrong, and it missed that
@@ -343,9 +345,21 @@ re-proves `arm-cameras.service` end to end.
 > followed by `Voltage normalised` 4 s later, at about the time the cameras
 > start. The 16:42 boot read `throttled=0x0`. This is not the ESP32, whose
 > relay contacts have no electrical path to the Pi's supply. It is section 8's
-> margin, still there with the desktop gone.
+> margin, still there with the desktop gone. The user's hypothesis, **not
+> tested**: an SSH login from the dev machine too soon after boot, which is the
+> same pattern as the original crashes. Set aside for now by the user's choice.
 
 **Stage 3 — ESP32 reset.**
+
+> **ON HOLD, 2026-09-29, by decision.** Everything planned is already covered
+> without J2 (section 12): `sudo reboot` over SSH restarts the Pi, and
+> `shutdown -h now` plus `scripts/pi_wake.sh` turns it off and on. J2 only
+> matters when the Pi hangs so badly that SSH cannot get in, and there is not
+> yet enough evidence of that to justify soldering. Reopen when a hang happens
+> and needs a trip to the trailer, **and** the watchdog in section 12 either
+> would not have caught it or has been enabled and did not. The design below
+> stays valid for when that happens. Nothing has been soldered.
+
 Only after stage 2 is reliable. First decide between `RUN` and `GLOBAL_EN`
 (section 4.3). If J2 turns out to be bare holes, soldering a header into it is
 the first irreversible step in this plan; everything before it is jumper wires.
@@ -361,7 +375,8 @@ running Pi, while a stray pulse on `GLOBAL_EN` cuts its power. See open
 question 9.
 
 **Stage 4 — the automatic ping watchdog.**
-Last, and only if stages 2 and 3 have been stable for a while. An automatic
+On hold with stage 3, which it needs. Last, and only if stages 2 and 3 have
+been stable for a while. An automatic
 reset that misfires is worse than no automatic reset, because it can interrupt
 a healthy board mid-write.
 
@@ -506,3 +521,89 @@ coil draws about 70 mA.
   meantime. GPIO26 is not a strapping pin, so those reboots should not click the
   relay. **Unverified:** listen for a click when the brick is first plugged in.
   A click there would be a spurious wake, harmless to a running Pi.
+
+**Verified 2026-09-29:** moved from the OptiPlex's USB port to a wall brick,
+and `scripts/pi_wake.sh` still worked. No click at plug-in was reported, but
+nobody was specifically listening for one.
+
+## 12. Do we need a power-cycle line at all? (decided 2026-09-29)
+
+The question: couldn't the Pi just be shut down over SSH and brought back with
+the relay? **For anything planned, yes.** A power cycle is only for the case
+where SSH itself is gone:
+
+| Situation | What recovers it | Needs J2? |
+|---|---|---|
+| Restart the Pi | `ssh … sudo reboot` | No, not even the relay |
+| Off overnight, back later | `ssh … sudo shutdown -h now`, later `scripts/pi_wake.sh` | No, this is stage 2 |
+| Brown-out that resets the board | It reboots by itself (seen 3× on 2026-09-29) | No |
+| **Hung**: kernel frozen, network dead, SD I/O stuck | SSH cannot connect, and GPIO3 does nothing because the Pi never halted | **Yes**, or a trip to the trailer |
+
+Only the last row needs J2, and the evidence for it is thin. The Pi needed a
+hand at the power switch once on 2026-09-29, while it was still running the
+GNOME desktop.
+
+### The cheaper option, kept in mind and **not** enabled
+
+The BCM2711 has a hardware watchdog timer. When systemd is told to use it, the
+system must check in every few seconds; a board that freezes stops checking in,
+and the SoC resets itself. It needs no ESP32, no wiring and no soldering. It
+would be a drop-in file on the Pi plus a reboot:
+
+```
+# /etc/systemd/system.conf.d/watchdog.conf   (NOT installed)
+[Manager]
+RuntimeWatchdogSec=15
+```
+
+- **Catches:** a frozen kernel, or a system that has stopped responding.
+- **Misses:** a kernel that is alive with the network dead (systemd keeps
+  checking in, and SSH still fails), and a brown-out that leaves the PMIC
+  itself wedged. Only J2 covers those.
+- **Not checked on this board.** Whether `/dev/watchdog` exists under Ubuntu
+  here, and what systemd's `RuntimeWatchdogUSec` is today. The check was
+  blocked by a tooling outage and left for when this is picked up. Look before
+  assuming.
+
+**Decision (user, 2026-09-29):** do not enable it yet, keep it in mind, and put
+J2 on hold. The order to reach for when a hang does happen: **watchdog first,
+J2 second.**
+
+## 13. Lessons from building this (2026-09-29)
+
+- **Say which header before anyone touches a pin.** "Pins 5 and 6" (40-pin
+  header, the wake) and "J2" (a separate 3-hole footprint, the reset) were easy
+  to mix up. The operator stopped to ask before touching anything, and that was
+  right. Section 4.1's table now says which pair and warns about the live 5 V
+  on pin 4.
+- **The first plan's hardware facts were from memory, and one was wrong.** J2
+  was described as two 2-pin headers, and `GLOBAL_EN` was ruled out. A web
+  check before any wire went near the board caught both, plus the 5 V on
+  `GLOBAL_EN`. Look up anything the operator will physically act on; do not
+  recall it.
+- **"One pin that does everything" was GPIO3, and it does less than that.** It
+  wakes a Pi that halted cleanly, and nothing else. With the `gpio-shutdown`
+  overlay (4.2) it would also shut one down. It never recovers a hang.
+- **Passwords never go through the chat.** Chat transcripts are saved as plain
+  text on disk (`~/.claude/projects/…/*.jsonl`); this session searched them. The
+  `arm-wireless` password went straight from `read -rs` into the gitignored
+  `secrets.yaml`, and the generated keys were written without being printed.
+  Before each commit, check that nothing named `secrets.yaml` is staged.
+- **Back up the stock flash before the first write.** The WROOM-32 turned out to
+  run Espressif's AT firmware, which is not worth keeping, but that was only
+  known after reading it. The backup took two minutes.
+- **The OptiPlex had no `pip` and no `venv`.** This is what trying showed:
+  ```
+  The virtual environment was not created successfully because ensurepip is not available.  On Debian/Ubuntu systems, you need to install the python3-venv package using the following command.
+  ```
+  Fix: `sudo apt install python3-venv`.
+- **ROS's `PYTHONPATH` leaks into any venv** in a shell that has sourced ROS.
+  pip then complains about ROS packages it did not install:
+  ```
+  launch-ros 0.26.12 requires setuptools, which is not installed.
+  ```
+  It is noise, but run ESP tools with `env -u PYTHONPATH` so ROS's packages
+  stay out of it.
+- The remaining traps (the `dialout` group needing a new login or `sg`,
+  esptool's false crystal warning, and HTTP 411 on a bodiless POST) are in
+  section 11, each with the text it showed.
