@@ -1,0 +1,68 @@
+# Remote wake for the camera Pi. The plan and the reasoning: docs/remote-power.md.
+#
+# Stage 2: one relay, one endpoint, one function. The relay module's contacts
+# sit across the Pi's 40-pin header pin 5 (GPIO3) and pin 6 (GND): common -> pin 5,
+# NO -> pin 6. A pulse wakes a halted Pi and does nothing to a running one.
+#
+# Build and flash from the OptiPlex (tools live outside the repo):
+#   V=~/.local/share/esp-tools/venv
+#   env -u PYTHONPATH $V/bin/esphome run firmware/remote_power/remote-power.yaml
+# Secrets are in secrets.yaml beside this file, which git ignores.
+
+esphome:
+  name: remote-power
+  friendly_name: Remote Power
+
+esp32:
+  board: esp32dev          # WROOM-32, ESP32-D0WD-V3, 40 MHz crystal, 4 MB flash
+
+logger:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # If it cannot join arm-wireless it raises its own AP, so it can be reached
+  # and re-configured without a USB cable.
+  ap:
+    ssid: remote-power-fallback
+    password: !secret fallback_ap_password
+
+captive_portal:
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+# The endpoint. There is deliberately no `api:` block: with no Home Assistant
+# to connect to it, api's reboot_timeout would restart the board every 15 min.
+web_server:
+  port: 80
+  version: 3
+  auth:
+    type: digest         # curl --digest; basic would send the password reversibly
+    username: admin
+    password: !secret web_password
+
+output:
+  # Relay module S input. GPIO26 is not a strapping pin, so it stays quiet
+  # while the ESP32 boots or is reset by its USB serial port opening.
+  - platform: gpio
+    id: wake_relay
+    pin: GPIO26
+
+script:
+  # mode: single, so a double-click cannot stretch or overlap the pulse.
+  - id: wake_pulse
+    mode: single
+    then:
+      - output.turn_on: wake_relay
+      - delay: 150ms
+      - output.turn_off: wake_relay
+
+button:
+  - platform: template
+    name: Wake Pi
+    id: wake_pi
+    icon: mdi:power
+    on_press:
+      - script.execute: wake_pulse

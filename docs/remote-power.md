@@ -2,8 +2,10 @@
 
 > STATUS: MIXED. **Section 2 and the stage 1 result in section 7 are
 > EMPIRICAL**, measured on the camera Pi on 2026-09-29. **The GPIO3 wake works on
-> this board.** Everything else from section 4 onward is FORWARD-LOOKING INTENT:
-> no ESP32 has been wired to anything, and J2 has not been touched.
+> this board.** Section 11 (the ESP32, flashed and answering on the network) is
+> also EMPIRICAL. **Stage 2 is half done**: the endpoint works, but the relay has
+> not yet woken a halted Pi. Everything else is FORWARD-LOOKING INTENT, and J2
+> has not been touched.
 >
 > **Corrected later on 2026-09-29.** The first version described J2 as "two
 > 2-pin headers" and ruled out `GLOBAL_EN`. Both were wrong, and it missed that
@@ -324,6 +326,13 @@ One GPIO, one endpoint, one function. Verify: halt the Pi from the OptiPlex,
 call the endpoint, and confirm the cameras come back on their own — which also
 re-proves `arm-cameras.service` end to end.
 
+> **In progress, 2026-09-29.** Built with the relay module (section 6.1) and
+> ESPHome (section 11). `scripts/pi_wake.sh` is the endpoint call. Verified so
+> far: the endpoint accepts only the right password, and two pulses sent to the
+> *running* Pi left it untouched (same `uptime -s`, cameras still `active`).
+> **Not yet verified:** that the relay clicks audibly, and the real test — halt,
+> `scripts/pi_wake.sh`, cameras back.
+
 **Stage 3 — ESP32 reset.**
 Only after stage 2 is reliable. First decide between `RUN` and `GLOBAL_EN`
 (section 4.3). If J2 turns out to be bare holes, soldering a header into it is
@@ -393,27 +402,6 @@ still a problem to solve.**
    path unable to hurt a running board. The parts on hand build exactly one
    line (section 6.1), so this decides what to buy.
 
-## 11. The ESP32 on hand (observed 2026-09-29)
-
-Plugged into the OptiPlex by USB and seen from there. The board has **not** been
-identified or flashed yet.
-
-- **USB:** Silicon Labs CP2102 bridge (`10c4:ea60`), at
-  `/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0`
-  → `/dev/ttyUSB0`, owned `root:dialout`. The OptiPlex account is not in
-  `dialout`, so opening it fails with `[Errno 13] could not open port /dev/ttyUSB0: [Errno 13] Permission denied: '/dev/ttyUSB0'`.
-  Fix: `sudo usermod -aG dialout orbitalreach`, then log out and back in.
-- **Radio:** it is broadcasting an **open** AP, `ESP_B199A5` (BSSID
-  `88:57:21:B1:99:A5`, an Espressif OUI), from whatever firmware it shipped
-  with.
-- **The network it will join:** the Archer's 2.4 GHz radio is on as
-  `arm-wireless` (BSSID `50:91:E3:41:B3:C7`, channel 7, WPA2). Before this,
-  both Archer radios had been off (`docs/camera-pipeline.md` section 9). Keep
-  its password in the firmware's secrets file, **never committed**.
-- **Tooling:** no `esptool`, `esphome` or `arduino-cli` on the OptiPlex yet;
-  `pyserial` 3.5 is present. Before the first flash, back up the stock image
-  with `esptool read_flash`.
-
 ## 10. What would overturn this
 
 - **The stage 1 jumper test fails** → the wake path does not exist on this
@@ -422,3 +410,63 @@ identified or flashed yet.
   delivery, and a reset line is treating a symptom.
 - **The Pi stops needing manual intervention at all** → then none of this is
   worth building. That is the outcome to hope for.
+
+## 11. The ESP32 on hand (measured 2026-09-29)
+
+**Board:** a WROOM-32 module, `ESP32-D0WD-V3` rev 3.1, 4 MB flash, MAC
+`88:57:21:b1:99:a4`, on a dev board with a CP2102 USB bridge (`10c4:ea60`,
+`/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0`).
+It shipped with Espressif's **AT firmware 2.4.0**, which is why it broadcast an
+open AP named `ESP_B199A5`.
+
+**Stock image backed up** before the first flash, outside the repo:
+`~/.local/share/esp-tools/backup/esp32-wroom32-889a4-stock-AT2.4.0-2026-09-29.bin`
+(full 4 MB). Restore with `esptool --port /dev/ttyUSB0 write-flash 0 <that file>`.
+
+**Now running ESPHome** (2026.9.1), config in
+`firmware/remote_power/remote-power.yaml`. It joins `arm-wireless`, got
+**192.168.0.180** from DHCP, and answers as **`remote-power.local`** over mDNS
+from the OptiPlex. One button, `Wake Pi`, pulses GPIO26 (relay `S`) for 150 ms.
+The web server uses digest auth. Measured from the OptiPlex: no password → 401,
+wrong password → 401, right password → 200. `scripts/pi_wake.sh` wraps that call.
+
+**Relay wired to the ESP32:** `+` → 5V, `-` → GND, `S` → GPIO26. The relay
+module has a 5 V coil.
+
+**Secrets:** `firmware/remote_power/secrets.yaml`, mode 600, gitignored
+(`firmware/**/secrets.yaml`). It holds the `arm-wireless` password (typed in by
+the user with `read -s`, never shown in a chat) plus generated `ota_password`,
+`web_password` and `fallback_ap_password`. **Lose this file and the only way
+back in is USB.** If it cannot join `arm-wireless`, the board raises its own AP,
+`remote-power-fallback`.
+
+**Tooling on the OptiPlex:** a venv at `~/.local/share/esp-tools/venv`
+(`esptool` 5.3.1, `esphome` 2026.9.1). It needed `sudo apt install
+python3-venv` first, because the OptiPlex had no `pip` and no `venv`. Run the
+tools with `env -u PYTHONPATH`, or ROS's Python path leaks into the venv.
+
+Traps met on the way, each with the text it showed:
+
+- **Serial port permission.** The OptiPlex account was not in `dialout`:
+  ```
+  serial.serialutil.SerialException: [Errno 13] could not open port /dev/ttyUSB0: [Errno 13] Permission denied: '/dev/ttyUSB0'
+  ```
+  `sudo usermod -aG dialout orbitalreach` fixes new logins only. A session
+  already running (VS Code included) keeps its old groups, so wrap commands in
+  `sg dialout -c "…"` until the next login.
+- **esptool's crystal warning is a false alarm on this board:**
+  ```
+  Warning: Detected crystal freq 15.32 MHz is quite different to normalized freq 26 MHz. Unsupported crystal in use?
+  ```
+  The ROM banner (`ets Jul 29 2019 12:21:46`) is readable at 115200 baud, which
+  only happens with a 40 MHz crystal, and ESPHome's `esp32dev` default of 40 MHz
+  then worked. To check a board, reset it and read the serial port at 115200.
+  The first read can land mid-stream and look like garbage, so read from the
+  reset onwards.
+- **A POST with no body is refused before the password is checked:** HTTP
+  `411` (Length Required) from `curl -X POST`. Use `curl -d ''`.
+- **`api:` is deliberately absent** from the config. With no Home Assistant to
+  connect, its `reboot_timeout` would restart the board every 15 minutes.
+
+The Archer's 2.4 GHz channel moved from 7 to 4 between scans. That is
+auto-channel, and harmless.
