@@ -10,7 +10,9 @@
 
 This is the operational half. `docs/camera-pipeline.md` is the measurement and the
 budget; `docs/station-contracts.md` section 5 is the topic contract; D-016 and D-017
-in `docs/station-decisions.md` are the reasoning. **This file is what to type.**
+in `docs/station-decisions.md` are the reasoning. `docs/remote-power.md` is the
+plan for waking and resetting this board remotely, which is not built yet.
+**This file is what to type.**
 
 ---
 
