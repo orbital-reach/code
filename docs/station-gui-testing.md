@@ -211,11 +211,31 @@ else in the command. Split the literal:
 P="carte""sian_teleop"; pkill -f "$P"
 ```
 
+For a process whose own name is short, `-x` sidesteps the whole problem. It
+matches the process *name* exactly, not the command line, so the tool's shell
+can never match: `pgrep -x rviz2`, `pkill -x rviz2` (used throughout
+2026-09-29 without incident). It only works up to 15 characters. Longer names
+are truncated and `-x` silently matches nothing: `docs/camera-pi-runbook.md`
+section 5.
+
 **`isVisible()` does not mean "switched on".** It is false whenever *any*
 ancestor is unshown, so it is false for every widget built before its window is
 shown. Using it as state made the log strip quietly stop refreshing its help
 text. Use `isHidden()` for "did someone open this"; keep `isVisible()` for "is
 this really on screen", and then show the widget first.
+
+**A widget that has never been shown gets no resize events.** `resize()` on it
+changes its size, but Qt holds the `resizeEvent` until the widget is first
+shown. So a headless test of "the embedded window follows the panel" saw no
+resize call at all (2026-09-29):
+
+```
+E       assert ([])
+```
+
+`show()` the widget first. Offscreen, that costs nothing. The real station is
+unaffected, because by the time RViz is adopted the Ops window has been on
+screen for a while.
 
 **A dead service leaves its future pending forever.** rclpy never resolves and
 never raises on a request whose server died. Code that returns early while a
@@ -378,6 +398,15 @@ an old recipe; `station_app.choose_platform` never overrides an explicit choice.
 Unset it. With `DISPLAY` set, the station picks xcb itself. It is also what
 every test sees, correctly, because the suite runs `offscreen`.
 
+**Do not assume Qt 5 falls back to X11 on GNOME.** Upstream Qt 5 ignores
+`XDG_SESSION_TYPE=wayland` on GNOME, and this session's first plan rested on
+that. Ubuntu's Qt 5.15 with `qtwayland5` installed does not: it picked
+`wayland`. Ask Qt rather than remembering:
+
+```bash
+python3 -c "from PyQt5.QtWidgets import QApplication; print(QApplication([]).platformName())"
+```
+
 **You cannot screenshot the embed from inside Qt.** `QWidget.grab()` paints Qt's
 widgets only, so RViz's window, which belongs to another process, comes out
 empty. `QScreen.grabWindow(winId)` returned an **all-black** PNG, labels
@@ -413,6 +442,82 @@ adopting that moves Mutter's decorations into the panel. Match on `WM_CLASS
 then shows up under a *new* Mutter frame id: Mutter's unmanage step puts it
 back on the root, and it gets managed again. Withdraw it first
 (`XWithdrawWindow`). Mutter let go in 0.01-0.03 s in every run.
+
+**RViz sits at the top-left corner, covers the panel title, and is the wrong
+size.** That was `QWindow.fromWinId` + `QWidget.createWindowContainer`, D-004's
+original plan. It put RViz at x=0 on one run and x=11 on the next, sized it
+642x364 inside an 878x653 container, and a resize did not follow. Calling
+`winId()` on the container afterwards made it worse. Reparenting into a
+native `QWidget` with `XReparentWindow` and resizing it on `resizeEvent` with
+`XMoveResizeWindow` put it exactly in the panel every time. D-018 has why.
+
+**When you cannot see pixels, check the X tree.** Before any screenshot
+worked, `xwininfo` answered every question about where RViz was:
+
+```bash
+xwininfo -tree -id <rviz window> | grep "Parent window id"   # the station's window, or a mutter frame?
+xwininfo -root -tree | grep -i rviz                          # where is it, and how big?
+```
+
+The first spike's failure showed up this way before any picture did: the host
+window reported `0 children.`, and RViz's parent turned out to be a *new*
+Mutter frame id. Mutter had taken the window back.
+
+**The ARM VIEW shows the arm but no walls and no scene objects.** No error
+anywhere. Under Gazebo, `enclosure_markers` and `scene_object_markers` lived
+inside `sim.launch.xml`'s `<group if="$(var rviz)">`, so `rviz:=false`, the
+setting the station is normally run beside, silently stopped the only
+publishers of `/enclosure_markers` and `/scene_objects/markers`. They have been
+outside the group since 2026-09-29, as they always were in
+`robot.launch.xml`. Check that the topics have publishers before suspecting
+the RViz config:
+
+```bash
+ros2 topic info /enclosure_markers     # Publisher count: 0 means the launch, not RViz
+```
+
+### Lessons from the arm-view build (2026-09-29)
+
+The traps are recorded above. These are about how the work itself went.
+
+**Spike the risky part in throwaway scripts before touching the package.** The
+embed took four spikes (scratch Python, not the station), and between them they
+turned up five failures that are all **silent**: the window reclaimed by
+Mutter, the frame adopted instead of the client, the window destroyed with its
+host, the wrong geometry, and the black grab. Each would otherwise have been a
+bug in the station, found one debugging session at a time. D-004 had already
+said the embed was "the riskiest unknown and should fail early". It was right,
+and it still took until the host had changed for anyone to do it.
+
+**Give every spike its own graph.** The spikes ran on `ROS_DOMAIN_ID=77` with
+`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, so nothing they started could join
+the station's domain 16, which the capture Pi shares. `run_sim.sh` does not read
+`ros.env`: from a terminal it inherits domain 16 from `~/.bashrc`, and under
+`env -i` it falls to domain 0. Neither is where an experiment belongs. Run
+`scripts/kill_sim.sh` between rounds, too: a spike that exits leaves RViz
+running with no window (see the adoption trap above), and the next round's
+search then finds nothing, which looks like a new bug.
+
+**A viewer can be an input device.** `view_arm.rviz` looks like pure display
+config, but its InteractiveMarkers display is the drag ring that publishes
+`/joint_jog` to `cartesian_teleop`. Embedding it would have given children a
+second way to drive the arm, against invariant 4, with nothing on screen to show
+it. Before embedding any existing tool, list what it can publish, not only what
+it shows: find it with `ros2 node list` while it runs, then `ros2 node info` it.
+Do not guess the name: a bare `rviz2` logs as both `rviz` and `rviz2`.
+`test_station_rviz.py` now holds the station's config to that.
+
+**Count, do not recall, anything written as evidence.** The first draft of the
+roadmap's evidence block said `test_rviz_view.py: 22` from memory. `pytest
+--collect-only` said 19. It was caught because it was checked, and the evidence
+rule at the top of the roadmap exists for exactly this.
+
+**A parked decision's recorded reason may not be the operator's reason.** D-012
+parked the embed because the Pi's Wayland session cannot reparent windows. The
+user remembered it as the WSL machine having trouble displaying it. Reasoning
+only from the file, this session recommended against RViz, and the user wanted
+RViz. Before arguing from a deferral's written rationale, ask the person why
+they parked it: their reason is the one that decides whether it still holds.
 
 ### Lessons from the teardown hunt (2026-09-28)
 
