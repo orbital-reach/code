@@ -515,6 +515,24 @@ QLabel#cameraCaption {
     padding: 2px 0;
 }
 
+/* Restart the camera Pi. Quiet on purpose: it is a grown-up's button that
+   happens to live on the children's window, and it asks before doing
+   anything (camera_view.RESTART_CONFIRM). */
+QPushButton#cameraRestart {
+    background-color: $panel_light;
+    color: $muted;
+    border: 1px solid $border;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1px;
+}
+
+QPushButton#cameraRestart:hover { color: $text; border: 1px solid $accent_dim; }
+/* Still legible when it cannot be pressed: RESTARTING... is the message. */
+QPushButton#cameraRestart:disabled { background-color: transparent; color: $muted; }
+
 QPushButton#cameraEnlarge {
     background-color: transparent;
     color: $muted;

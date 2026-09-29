@@ -27,8 +27,10 @@ nobody is judging a grasp from a 112-pixel thumbnail.
 from PyQt5.QtCore import QMimeData, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QDrag, QImage, QPixmap
 from PyQt5.QtWidgets import (QApplication, QComboBox, QFrame, QGridLayout,
-                             QHBoxLayout, QLabel, QPushButton, QSizePolicy,
-                             QVBoxLayout, QWidget)
+                             QHBoxLayout, QLabel, QMessageBox, QPushButton,
+                             QSizePolicy, QVBoxLayout, QWidget)
+
+from arm_station.power import sequence as power
 
 STANDBY_TEXT = 'STANDBY'
 WAITING_TEXT = 'WAITING'
@@ -62,6 +64,31 @@ THUMBNAIL_HZ = 2
 # What a dragged tile carries. A private type rather than text/plain so a
 # stray drag from a text editor cannot rearrange the camera window.
 TILE_MIME = 'application/x-arm-station-camera'
+
+# The camera Pi's power, as camera_pi_power reports it. The button only ever
+# ASKS: what it says, and whether it can be pressed, follow the node's report,
+# never the click - the same rule the control panel's mode box follows. With
+# no report at all the node is not running, and the button says so by being
+# unpressable.
+RESTART_TEXT = 'RESTART CAMERAS'
+TURN_ON_TEXT = 'TURN CAMERAS ON'
+RESTARTING_TEXT = 'RESTARTING...'
+RESTART_CONFIRM = ('Restart the camera computer?\n\n'
+                   'Every camera goes dark for about two minutes, '
+                   'then comes back on its own.')
+RESTART_UNAVAILABLE = 'Camera power control is not running.'
+POWER_STATUS = {
+    power.UNKNOWN: '',
+    power.UP: '',
+    power.OFF: 'The camera computer is off.',
+    power.CHECKING: 'Getting ready to restart...',
+    power.STOPPING: 'Camera computer shutting down...',
+    power.WAKING: 'Turning the camera computer on...',
+    power.BOOTING: 'Camera computer starting up. This takes about a minute.',
+    power.FAILED_NO_WAKER: 'Could not restart: the power switch is not answering.',
+    power.FAILED_SHUTDOWN: 'Could not restart: the camera computer would not shut down.',
+    power.FAILED_BOOT: 'The camera computer did not come back on. Ask a grown-up.',
+}
 
 ENLARGE_GLYPH = '\u2922'      # diagonal arrows: grow
 RESTORE_GLYPH = '\u21f2'
@@ -243,10 +270,14 @@ class CamerasPanel(QWidget):
     """Every camera: four in the grid, the rest in the strip below."""
 
     layout_changed = pyqtSignal()
+    # Asks camera_pi_power to restart the camera Pi. Only asks - see
+    # set_camera_pi_power.
+    restart_requested = pyqtSignal()
 
     def __init__(self, cameras=(), grid_slots=DEFAULT_GRID_SLOTS, parent=None):
         super().__init__(parent)
         self.setObjectName('camerasPanel')
+        self._power = None
 
         self._grid_slots = (grid_slots if grid_slots in GRID_LAYOUTS
                             else DEFAULT_GRID_SLOTS)
@@ -291,9 +322,17 @@ class CamerasPanel(QWidget):
         self.count_box.activated.connect(
             lambda i: self.set_grid_slots(self.count_box.itemData(i)))
 
+        self.restart_button = QPushButton(RESTART_TEXT)
+        self.restart_button.setObjectName('cameraRestart')
+        self.restart_button.clicked.connect(self._on_restart_clicked)
+        self.power_label = QLabel('')
+        self.power_label.setObjectName('controlCaption')
+
         header = QHBoxLayout()
         header.setContentsMargins(2, 0, 2, 0)
         header.setSpacing(6)
+        header.addWidget(self.restart_button)
+        header.addWidget(self.power_label)
         header.addStretch(1)
         header.addWidget(self.count_label)
         header.addWidget(self.count_box)
@@ -307,6 +346,53 @@ class CamerasPanel(QWidget):
         layout.addWidget(self.status_label)
 
         self._relayout()
+        self.set_camera_pi_power(None)
+
+    # --- the camera Pi's power -------------------------------------------
+
+    @property
+    def camera_pi_power(self):
+        """The last state camera_pi_power reported, or None if it never has."""
+        return self._power
+
+    def set_camera_pi_power(self, state) -> None:
+        """Draw the button and status line from what the node reports."""
+        self._power = state
+        busy = state in power.BUSY
+        self.restart_button.setText(
+            RESTARTING_TEXT if busy
+            else TURN_ON_TEXT if state == power.OFF
+            else RESTART_TEXT)
+        self.restart_button.setEnabled(self.can_restart())
+        self.restart_button.setToolTip(
+            RESTART_UNAVAILABLE if state is None else '')
+        self.power_label.setText(POWER_STATUS.get(state, ''))
+
+    def can_restart(self) -> bool:
+        """Pressable once the node has said the Pi is up, off, or failed."""
+        return (self._power is not None and self._power != power.UNKNOWN
+                and self._power not in power.BUSY)
+
+    def request_restart(self) -> bool:
+        """Ask for a restart, with no questions. False if it cannot be asked.
+
+        The button's click handler is one caller, after a confirmation that a
+        headless test cannot answer - the same split as swap() and dragging.
+        """
+        if not self.can_restart():
+            return False
+        self.restart_requested.emit()
+        return True
+
+    def _confirm_restart(self) -> bool:
+        answer = QMessageBox.question(self, 'Restart cameras', RESTART_CONFIRM,
+                                      QMessageBox.Yes | QMessageBox.No,
+                                      QMessageBox.No)
+        return answer == QMessageBox.Yes
+
+    def _on_restart_clicked(self) -> None:
+        if self.can_restart() and self._confirm_restart():
+            self.request_restart()
 
     # --- where each camera is --------------------------------------------
 

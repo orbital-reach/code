@@ -7,6 +7,8 @@
 > Wi-Fi.** **Stage 3 (J2) is ON HOLD** by decision, and stage 4 with it; J2 has
 > not been touched. The Pi's built-in watchdog is noted as the cheaper option
 > and is **deliberately not enabled** (section 12). Lessons are in section 13.
+> **Section 14: the station's RESTART CAMERAS button** is built; its read-only
+> half is verified on the hardware, the full restart waits on a sudoers line.
 >
 > **Corrected later on 2026-09-29.** The first version described J2 as "two
 > 2-pin headers" and ruled out `GLOBAL_EN`. Both were wrong, and it missed that
@@ -664,3 +666,85 @@ J2 second.**
 - The remaining traps (the `dialout` group needing a new login or `sg`,
   esptool's false crystal warning, and HTTP 411 on a bodiless POST) are in
   section 11, each with the text it showed.
+
+## 14. RESTART CAMERAS, from the station (built 2026-09-29)
+
+> **Status:** code built and tested against fakes (`test_camera_pi_power.py`).
+> Against the real hardware, the read-only half is verified: the node reports
+> `UP`, the ESP32 check succeeds with the right password and fails with a wrong
+> one (HTTP 401), and a refused shutdown is caught as a refusal with the Pi left
+> running. **A full restart from the button has not been run yet**, because it
+> needs the sudoers line below, which only the user can install.
+
+The cameras window has a **RESTART CAMERAS** button (top left). It asks before
+doing anything. Then `camera_pi_power`, a node started by `run_station.sh` beside
+the supervisor, does what section 12 described by hand:
+
+1. **Checks the ESP32 first**, with a read-only `GET /button/Wake%20Pi`, which
+   answers 200 without pressing. If the ESP32 cannot be reached, nothing is shut
+   down. Otherwise a restart would leave the Pi off with nothing able to turn it
+   back on.
+2. `ssh orbitalreach@192.168.0.246 sudo -n /usr/sbin/shutdown -h now`, then waits
+   for ping to stop, and then waits 15 s more, because ping goes quiet before
+   the Pi has actually halted.
+3. Presses the wake relay, and waits up to 150 s for ping. If that fails, it
+   presses once more, which is harmless on a running Pi.
+
+A Pi that is already off skips step 2, and the button then reads **TURN CAMERAS
+ON**. The reasoning, and every timeout, is in
+`src/arm_station/arm_station/power/sequence.py`. The topics are
+`/station/camera_pi/restart` (`std_msgs/Empty`, **never latched**, because a
+latched request would restart the Pi every time the node restarts) and
+`/station/camera_pi/power` (`std_msgs/String`, latched, one code from
+`sequence.py`). The node's log is in `$TMPDIR/arm_station_camera_pi_power.log`.
+
+### One-time setup on the Pi: let the SSH key shut it down
+
+The OptiPlex already logs in to the Pi with a key, but `sudo` there wants a
+password. Without the rule below, a restart ends at step 2 with
+**FAILED_SHUTDOWN** and the node logs:
+
+```
+orbitalreach@192.168.0.246 refused the shutdown: sudo: a password is required - see docs/remote-power.md section 14
+```
+
+On the Pi, allow **exactly that one command** and nothing else. The rule is
+checked with `visudo` before it is installed, because a broken file in
+`/etc/sudoers.d/` breaks `sudo` altogether:
+
+```bash
+echo 'orbitalreach ALL=(root) NOPASSWD: /usr/sbin/shutdown -h now' > /tmp/arm-camera-power
+sudo visudo -cf /tmp/arm-camera-power && sudo install -m 0440 -o root -g root /tmp/arm-camera-power /etc/sudoers.d/arm-camera-power
+sudo -n -l /usr/sbin/shutdown -h now      # prints the command if allowed; runs nothing
+```
+
+The file name must not contain a `.`, because sudo skips such files in
+`sudoers.d`. `SHUTDOWN_COMMAND` in `camera_pi_power.py` must match this line
+word for word. Change one, change both.
+
+### What a restart does not touch: the cameras' own power
+
+**The cameras stay powered while the Pi is off.** Measured 2026-09-29: the
+camera hub (Genesys `05e3:0610`, and the VIA `2109:3431` above it) reports
+`bmAttributes 0xe0`, which means self-powered, and it runs from its own brick
+(`camera-pipeline.md` section 8). So a Pi restart:
+
+- **fixes** anything the Pi got wrong: a hung capture service, a stuck
+  driver, the network.
+- **does not reset a camera** that has wedged itself, because its power never
+  drops.
+
+Whether the hub can switch its ports off from software (`uhubctl`) is **not
+known**. The descriptor that says so needs root to read, and `uhubctl` is not
+installed on the Pi.
+
+**Decision (2026-09-29):** leave it. There is no evidence of a camera wedging
+itself yet. If one does, work down `camera-pipeline.md` section 7c: first
+unbind and rebind the camera's driver, in software; then try `uhubctl`; then
+use the hub's own switches, by hand. The remote version of that last step
+would be a second relay on the hub's DC input. That is a new build and is not
+planned.
+
+**Closing the station mid-restart can leave the Pi off.** Teardown kills
+`camera_pi_power` wherever it is. If that happens between steps 2 and 3,
+`scripts/pi_wake.sh` wakes it, and the node logs `stopped mid-restart`.

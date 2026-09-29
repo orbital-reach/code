@@ -39,6 +39,9 @@ class CamerasView(QWidget):
     def apply_liveness(self, liveness) -> None:
         self.panel.apply_liveness(liveness)
 
+    def set_camera_pi_power(self, state) -> None:
+        self.panel.set_camera_pi_power(state)
+
 
 class OpsView(QWidget):
 

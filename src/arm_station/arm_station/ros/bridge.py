@@ -17,7 +17,7 @@ from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
                        qos_profile_sensor_data)
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image, Joy
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Empty, String
 
 from arm_station.cameras import registry as camera_registry
 from arm_station.health import codes
@@ -77,6 +77,8 @@ class StationBridge(QObject):
     # second, never the first - contracts section 5.
     camera_frame = pyqtSignal(str, object)
     camera_info = pyqtSignal(str)
+    # A code from power/sequence.py, as camera_pi_power reports it.
+    camera_pi_power_changed = pyqtSignal(str)
 
     def __init__(self, node_name: str = 'station_gui', cameras=()):
         super().__init__()
@@ -137,7 +139,18 @@ class StationBridge(QObject):
                 lambda msg, cid=camera.id: self.camera_info.emit(cid),
                 CAMERA_QOS)
 
+        # Latched, so a station started after the node still learns the
+        # Pi's state straight away rather than showing an unpressable button.
+        self._node.create_subscription(
+            String, '/station/camera_pi/power',
+            lambda msg: self.camera_pi_power_changed.emit(str(msg.data)), LATCHED)
+
         self._joy_pub = self._node.create_publisher(Joy, '/joy', JOY_QOS)
+        # Volatile, never latched: a latched request would be replayed to a
+        # restarted camera_pi_power, which would then restart the Pi.
+        self._restart_pub = self._node.create_publisher(
+            Empty, '/station/camera_pi/restart',
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
         self._set_mode_pub = self._node.create_publisher(
             String, '/arm_teleop/set_mode', 10)
 
@@ -217,6 +230,13 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._set_mode_pub.publish(String(data=str(mode)))
+
+    def request_camera_pi_restart(self) -> None:
+        """Ask camera_pi_power to restart the camera Pi. It answers on
+        /station/camera_pi/power, or not."""
+        if self._node is None:
+            return
+        self._restart_pub.publish(Empty())
 
     # --- what kind of graph this is ------------------------------------------
 

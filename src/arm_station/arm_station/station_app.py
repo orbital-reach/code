@@ -205,6 +205,12 @@ def main(argv=None) -> int:
         bridge.camera_frame.connect(
             lambda cid, image: (liveness.saw_image(cid),
                                 shell.cameras_view.set_frame(cid, image)))
+        # The restart button asks; camera_pi_power answers with a state, and
+        # the button is drawn from that answer alone.
+        bridge.camera_pi_power_changed.connect(shell.cameras_view.set_camera_pi_power)
+        shell.cameras_view.panel.restart_requested.connect(
+            bridge.request_camera_pi_restart)
+
         camera_timer = QTimer()
         camera_timer.timeout.connect(
             lambda: shell.cameras_view.apply_liveness(liveness))

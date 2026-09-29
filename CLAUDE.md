@@ -161,7 +161,7 @@ want depends on which:
 | WSL2 dev machine | Gazebo physics | `scripts/run_sim.sh` → `arm_gazebo/launch/sim_teleop.launch.xml` |
 | Station host (x86) | mock, later the real arm | `scripts/run_robot.sh` → `arm_bringup/launch/robot.launch.xml` |
 | Raspberry Pi 4B | *camera capture only* | `docs/camera-pi-runbook.md` — what to type; `docs/camera-pipeline.md` — why |
-| ESP32 (`remote-power.local`) | *wakes the camera Pi*; ESPHome, on its own USB brick | `scripts/pi_wake.sh`; `docs/remote-power.md` |
+| ESP32 (`remote-power.local`) | *wakes the camera Pi*; ESPHome, on its own USB brick | `scripts/pi_wake.sh`, and the station's RESTART CAMERAS button via `camera_pi_power`; `docs/remote-power.md` s11, s14 |
 
 **Changed 2026-09-22.** The station host was a Pi 4B until RViz froze it; it is
 now an x86 mini-desktop in the trailer (D-015) and the Pi is reassigned to

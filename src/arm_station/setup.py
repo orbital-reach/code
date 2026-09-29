@@ -53,6 +53,7 @@ setup(
         'console_scripts': [
             'station = arm_station.station_app:main',
             'station_supervisor = arm_station.health.supervisor:main',
+            'camera_pi_power = arm_station.power.camera_pi_power:main',
         ],
     },
 )
