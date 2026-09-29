@@ -646,9 +646,35 @@ its `image_raw` took the node from ~20 % to ~27 % CPU and would have put **576 M
 (3.84 MB/frame of `yuv422`) on the wire. A topic that only exists when someone asks for
 it is still a topic someone can ask for.
 
+### A 22-minute soak, and no brown-out
+
+Both cameras at 1600x1200 through the committed launch file, logging health every
+30 s, 2026-09-29 01:03-01:25:
+
+| | |
+|---|---|
+| CPU | **~40.7 %** of one core for BOTH cameras, flat |
+| Temperature | 52.6-57.0 C |
+| Memory available | flat, ~1790 MB |
+| **Undervoltage events** | **none** beyond the one this board logs at every boot |
+
+The run ended because the Pi was **cleanly powered off** (`Reached target
+poweroff.target`), not because anything failed.
+
+**That is past the mark where the raw path died.** Section 10's brown-out came after
+roughly twenty minutes of `v4l2_camera`'s YUYV->rgb8 conversion. This is the same
+board, the same two cameras, six times the pixels, and no undervoltage at all.
+
+**It is not a controlled comparison and should not be quoted as one** — different
+sessions, hours apart, ambient temperature not held, and the backlit mouse implicated
+in section 10 may or may not have still been plugged in. What it is: the best
+evidence available that pass-through removes the load that was browning the board
+out, and a reason to run the same soak for hours rather than minutes before trusting
+it. The 30 s health log is `/tmp/soak.csv`, which `/tmp` clears on reboot - write it
+somewhere that survives if a longer run matters.
+
 ### Still unmeasured
 
 Three and five cameras; `rmem_max` raised on either host — the Pi is still at the
 208 KB default and 0.12 MB frames now fit it far better than 0.92 MB ones did; section
-5c's recovery procedures; and whether the Pi stays up over hours rather than minutes,
-which is the question section 10's brown-out actually raised.
+5c's recovery procedures; and **hours** rather than the 22 minutes above.
