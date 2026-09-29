@@ -254,6 +254,68 @@ def test_only_well_formed_lines_become_variables(tmp_path):
     assert not [line for line in lines if line.startswith(('1BAD=', 'BAD KEY='))]
 
 
+
+# --- the DDS profile that keeps ROS on the wired link ---------------------
+#
+# A whitelist naming an address the machine does not have kills even local
+# discovery, so station_env.sh applies ARM_DDS_PROFILE only while every
+# address in it is up. See its header, and docs/camera-pipeline.md.
+
+def dds_profile(path, *addresses):
+    listed = ''.join(f'<address>{a}</address>' for a in addresses)
+    path.write_text(f'<dds><interfaceWhiteList>{listed}</interfaceWhiteList></dds>',
+                    encoding='utf-8')
+    return path
+
+
+def an_address_this_machine_has():
+    done = subprocess.run(['hostname', '-I'], capture_output=True, text=True)
+    ipv4 = [a for a in done.stdout.split() if '.' in a]
+    if not ipv4:
+        pytest.skip('this machine has no non-loopback IPv4 address')
+    return ipv4[0]
+
+
+def profile_after_sourcing(env):
+    done = sourced(env, 'echo "${FASTRTPS_DEFAULT_PROFILES_FILE:-none}"')
+    assert done.returncode == 0, done.stderr
+    assert done.stderr == ''
+    return done.stdout.strip()
+
+
+def test_the_profile_applies_while_its_address_is_up(tmp_path):
+    profile = dds_profile(tmp_path / 'fastdds.xml', an_address_this_machine_has())
+    env = bare_env_with_home(tmp_path, f'ARM_DDS_PROFILE={profile}\n')
+    assert profile_after_sourcing(env) == str(profile)
+
+
+def test_no_address_no_profile(tmp_path):
+    """Cable out: ROS must still work locally, so the profile is left off."""
+    profile = dds_profile(tmp_path / 'fastdds.xml', '192.0.2.1')
+    env = bare_env_with_home(tmp_path, f'ARM_DDS_PROFILE={profile}\n')
+    assert profile_after_sourcing(env) == 'none'
+
+
+def test_every_address_must_be_up(tmp_path):
+    profile = dds_profile(tmp_path / 'fastdds.xml',
+                          an_address_this_machine_has(), '192.0.2.1')
+    env = bare_env_with_home(tmp_path, f'ARM_DDS_PROFILE={profile}\n')
+    assert profile_after_sourcing(env) == 'none'
+
+
+def test_a_profile_already_in_the_environment_wins(tmp_path):
+    profile = dds_profile(tmp_path / 'fastdds.xml', an_address_this_machine_has())
+    env = bare_env_with_home(tmp_path, f'ARM_DDS_PROFILE={profile}\n',
+                             FASTRTPS_DEFAULT_PROFILES_FILE='/elsewhere.xml')
+    assert profile_after_sourcing(env) == '/elsewhere.xml'
+
+
+def test_the_profile_path_may_start_with_a_tilde(tmp_path):
+    env = bare_env_with_home(tmp_path, 'ARM_DDS_PROFILE=~/.config/arm_station/fastdds.xml\n')
+    profile = dds_profile(Path(env['HOME']) / '.config' / 'arm_station' / 'fastdds.xml',
+                          an_address_this_machine_has())
+    assert profile_after_sourcing(env) == str(profile)
+
 # --- the icon an operator actually clicks ---------------------------------
 
 def test_installing_also_puts_an_icon_on_the_desktop(tmp_path):

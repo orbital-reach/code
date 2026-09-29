@@ -137,6 +137,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "    display         : ${WAYLAND_DISPLAY:-${DISPLAY:-none}}"
   echo "    ros domain      : ${ROS_DOMAIN_ID:-unset, so 0}"
   echo "    ros.env         : $ARM_STATION_ROS_ENV$([ -f "$ARM_STATION_ROS_ENV" ] || echo ' (missing)')"
+  echo "    dds profile     : ${FASTRTPS_DEFAULT_PROFILES_FILE:-none$([ -n "${ARM_DDS_PROFILE:-}" ] && echo ' (ARM_DDS_PROFILE set, but its address is not up)')}"
   exit 0
 fi
 

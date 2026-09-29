@@ -8,7 +8,9 @@
 > is now partly EMPIRICAL (see 6a). Section 8's current budget is **wrong** and is
 > corrected in 6a. Other EMPIRICAL items: the apt package versions in section 4,
 > the `net.core.rmem_max` reading in section 5, and the fact that `v4l2_camera` is
-> not currently installed on the dev machine.
+> not currently installed on the dev machine. Section 9 (the wired link and the DDS
+> profile) is EMPIRICAL: measured between the OptiPlex and the camera Pi on
+> 2026-09-28 with a synthetic ~1 MB/s ROS topic, no cameras involved.
 
 *Written 2026-09-22, from the design discussion that produced D-015 and D-016.*
 
@@ -320,3 +322,90 @@ keyboard on the Pi was enough to help sag its 5 V rail (6a).
 The hub adds no bandwidth. Everything still funnels through one port on the Pi 4's
 VL805, so there is no performance reason to buy a better hub — only a reliability
 one.
+
+## 9. The wired link, and keeping DDS on it
+
+*Measured 2026-09-28 on the OptiPlex and the camera Pi, no cameras attached.*
+
+**The dev network.** Both machines are on two networks at once: the home Wi-Fi
+(192.168.1.0/24) for internet and SSH, and an unmanaged TP-Link Archer
+(192.168.0.0/24, nothing in its WAN port, factory DHCP) for ROS. Three things go
+wrong on a machine connected like that. Two of them happen without any error:
+
+- **A default route to a switch with no internet.** The Archer's DHCP hands out
+  itself as gateway. On both machines it lost to Wi-Fi only because
+  NetworkManager's connectivity check failed on the wired link and added 20000 to
+  its metric (20100 vs 600). Before that check has run after a boot, the wired
+  route (100) wins and internet traffic goes nowhere. Fixed on both machines with
+  `nmcli con mod "Wired connection 1" ipv4.never-default yes ipv4.ignore-auto-dns yes`.
+- **The Archer as a DNS server.** Harmless as measured: it answers `REFUSED`, and
+  systemd-resolved falls through to the Wi-Fi router. `ignore-auto-dns` above
+  removes it anyway.
+- **DDS uses both networks.** Fast DDS binds every interface. With the Pi
+  publishing ~1 MB/s to the OptiPlex, about a third of the received bytes came in
+  over Wi-Fi (5177 KiB cable, 2456 KiB Wi-Fi in one window). Five camera streams
+  would do the same to the home Wi-Fi.
+
+**The fix, and the trap inside it.** `~/.config/arm_station/fastdds.xml` on each
+machine is a Fast DDS profile whose `interfaceWhiteList` names that machine's
+wired address. With it, the same test measured 2966 KiB on the cable and 6-8 KiB
+on Wi-Fi, which is background noise. But if the named address is not present
+when a node starts (cable out, switch off, started before DHCP answered), Fast
+DDS logs `All whitelist interfaces were filtered out` and even two nodes on the
+**same machine** stop seeing each other. That would stop the station and the
+whole arm stack. Adding `127.0.0.1` to the whitelist, adding an SHM transport, or
+adding loopback initial peers did not bring local discovery back (Fast DDS
+2.14.6).
+
+So the profile is conditional. `ros.env` names it as `ARM_DDS_PROFILE`, and
+`scripts/station_env.sh` turns it into `FASTRTPS_DEFAULT_PROFILES_FILE` only if
+every address it lists is on the machine at that moment. Without the cable, ROS
+behaves as it did before: it works, but may use Wi-Fi or Tailscale. `run_station.sh --check`
+prints which case applies. Not yet measured: pulling the cable while nodes are
+already running with the profile.
+
+The whitelisted addresses have to stay fixed, which means DHCP reservations on
+the Archer (OptiPlex `54:bf:64:7e:ef:88` -> 192.168.0.220, Pi `d8:3a:dd:40:01:08`
+-> 192.168.0.246). If an address changes, the profile silently stops applying and
+traffic can go over Wi-Fi again, until `fastdds.xml` is updated.
+
+**Tailscale.** Both machines also run Tailscale (`tailscale0`, 100.x). As
+measured it does not interfere: neither accepts subnet routes, uses an exit
+node, or advertises routes, so Tailscale's routing table (52, which `ip rule`
+checks before `main`) holds only tailnet addresses and 192.168.0.x still goes
+out the cable. Tailscale between the two machines chose the cable for its direct
+path (`tailscale ping` answered via 192.168.0.246 in 1 ms), and
+`ssh orbitalreach@100.77.155.20` is the way into the Pi that doesn't depend on
+either local address. The trap to avoid: `tailscale up --accept-routes` on
+either machine while any tailnet node advertises 192.168.0.0/24, which is a
+common home subnet. Table 52 would then take the Archer's subnet away from the
+cable, before the whitelist or anything else gets a say.
+
+**Setting the Archer up, and what cost time (2026-09-28).**
+
+- **There is no wizard until you open its page.** Out of the box the Archer runs
+  on factory defaults (DHCP on, 192.168.0.1, both Wi-Fi radios broadcasting
+  `TP-Link_B3C8`). The setup only appears in a browser at `http://192.168.0.1`.
+- **After you create the admin password, it sends you to `tplinkwifi.net`, and that
+  fails.** That name only points at the router when you use the router as your
+  DNS server, and `ignore-auto-dns` stops that. The lookup goes to public DNS and
+  lands on TP-Link's website, which says "you aren't connected to your TP-Link
+  network". The password was saved: go back to `http://192.168.0.1`.
+- **Smart Connect is irrelevant.** It only merges the two bands' settings. Untick
+  "Enable Wireless Radio" for 2.4 GHz and 5 GHz. The wired ports keep working.
+  Confirm from a machine with Wi-Fi: `nmcli dev wifi list --rescan yes` should
+  show nothing with BSSID `50:91:E3:41:B3:*`. The first rescan after saving still
+  showed the 2.4 GHz network.
+- **The address reservations can only be checked in the router.** Renewing a
+  lease proves nothing: a client asks for its previous address and gets it
+  whether or not it is reserved. Read the reservation list and compare the MACs
+  character by character.
+- **`nmcli con mod` over SSH needs sudo** (`Insufficient privileges`): polkit
+  allows a desktop user to change connections locally, not from an SSH session.
+  Apply the change with `sudo nmcli dev reapply eth0`, not `con up`: `con up`
+  restarts the link, and that drops the SSH session if it is running over that
+  cable.
+- **SSH from the OptiPlex to the Pi** uses a key, not a password
+  (`ssh-copy-id`, 2026-09-28). The Pi has three addresses (cable, Wi-Fi,
+  Tailscale), and `known_hosts` stores each one separately, so a key accepted
+  for one still gives "Host key verification failed" on another.

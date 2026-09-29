@@ -132,6 +132,20 @@ domain 0 while every terminal was on 16 (2026-09-28, x86 station host; the
 file and the script are host-independent, but this revision was not re-run
 on a Pi).
 
+**Re-run on the camera Pi, 2026-09-28.** Two things turned up:
+
+- **Adding `ros.env` was not enough.** The Pi's `~/.bashrc` still ended with
+  `export ROS_DOMAIN_ID=42`, *after* the `station_env.sh` line. A value already
+  in the environment wins over `ros.env` by design, and a later `export` beats
+  both, so the new file was silently ignored. Delete the old `export`; don't just
+  add the file. Check with `bash -ic 'echo $ROS_DOMAIN_ID'`.
+- **The camera Pi's domain is the station's, not its own.** The 42 above keeps a
+  Pi *running its own stack* off the dev machine's graph (section 5). A Pi that
+  only captures cameras for the station has to be on the station's graph, or its
+  images never arrive. It is 16, the same as the OptiPlex. The Pi and the OptiPlex
+  also share a switch, and DDS is kept on that cable by a second `ros.env`
+  line, `ARM_DDS_PROFILE`; see `camera-pipeline.md` section 9.
+
 ### Updating after that
 
 ```bash
