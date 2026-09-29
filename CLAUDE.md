@@ -151,3 +151,41 @@ Invariants (the full list and its reasoning are in `station-contracts.md`):
 **Every doc in `docs/` carries a STATUS banner** saying whether it is EMPIRICAL
 (measured) or FORWARD-LOOKING INTENT (decided but unverified). Keep it accurate when
 you add one — it is how a later session knows what it can trust.
+
+## Git across the two machines
+
+**The workspace is checked out on three machines and edited on more than one of
+them.** That is the whole reason this section exists — it has already produced one
+set of divergent branches (2026-09-29).
+
+**One repo writes, the rest read.**
+
+- **Commit on the machine you are working on. Do not `scp`, `rsync` or otherwise
+  copy source files into another machine's `~/arm_ws`.** Doing that leaves a dirty
+  working tree on a box nobody is watching. The next person to look at that machine
+  sees real-looking work, commits it there, and now the same change exists as two
+  different commits with two different hashes.
+- **Other machines get code by `git pull`, never by file copy.** If a change has to
+  reach the Pi before it is ready to push, put the file somewhere outside the repo
+  and say so out loud, so nothing there ever looks committable.
+
+**For an assistant working here: you may commit. You may not push.** Pushing is the
+user's, because they are the one who knows what is on the other machines. An
+assistant that pushes turns "I have a local commit" into "two machines disagree
+about history", which is expensive to unpick and easy to avoid.
+
+**If they have already diverged**, check which side is a superset before reaching
+for anything clever — that is the common case here, because the divergence is
+usually the *same* work committed twice:
+
+```bash
+git fetch origin
+git diff --stat origin/main HEAD      # what local has that origin does not
+git diff --stat HEAD origin/main      # what origin has that local does not
+```
+
+If the second is empty, local is a strict superset and nothing can be lost:
+`git tag -f pre-reconcile-backup HEAD` for a safety net, then
+`git reset --soft origin/main` keeps every file while dropping the duplicate
+commit, and one `git commit` records only the genuine difference. Tag first — the
+reset rewrites local history, and the tag is what makes it reversible.

@@ -1,9 +1,16 @@
 # Operator station — roadmap
 
-> STATUS: FORWARD-LOOKING INTENT — nothing here is measured. Contrast with
-> `docs/gazebo-physics.md`, `docs/wrist-camera.md`, `docs/teleop-jog-limits.md`,
-> `docs/kinematics-fix.md` and `docs/raspberry-pi.md`, which are marked EMPIRICAL
-> and record things that were actually run.
+> STATUS: MIXED, and the split runs down the middle of every phase. **Unticked
+> checklist items are FORWARD-LOOKING INTENT. Every "Evidence" block is EMPIRICAL** —
+> it records a command that was actually run, with its output, on a named machine and
+> date, because this file's own rule (below) is that nothing may be ticked without
+> one.
+>
+> The banner previously read "nothing here is measured", which stopped being true at
+> P0 and was simply never updated. Contrast still holds with `docs/gazebo-physics.md`,
+> `docs/wrist-camera.md`, `docs/teleop-jog-limits.md`, `docs/kinematics-fix.md`,
+> `docs/raspberry-pi.md` and `docs/camera-pipeline.md`, which are measurement
+> documents rather than plans carrying evidence.
 
 *Started September 2026.*
 
@@ -19,7 +26,7 @@ node.
 | Where it lives | `src/arm_station` (ament_python), plus small additions to `arm_teleop` and `arm_bringup` |
 | Where it runs | **The station host, in the trailer** — an x86 mini-desktop (OptiPlex 5060 SFF) as of D-015; was the Pi 4 until RViz froze it. WSL2 is the development host only — D-011 |
 | Toolkit | PyQt5 (Qt5, apt) — see decision D-002 |
-| Current phase | **P4** cameras (station half done) and **P5** deployment (launcher done), both in progress. P0 2026-09-17, P1 2026-09-19, P3 2026-09-20; P2 is demo-complete with only its hamburger menu outstanding |
+| Current phase | **P4** cameras — station and hardware halves done 2026-09-28 (real video from the capture Pi reaches the GUI), simulator half open — and **P5** deployment, launcher and the two-machine DDS link done. P0 2026-09-17, P1 2026-09-19, P3 2026-09-20; P2 is demo-complete with only its hamburger menu outstanding |
 
 ## The rule for this file
 
@@ -586,11 +593,17 @@ node holding the arm up.
 
 ## P4 — Cameras window · `IN PROGRESS`
 
-**The station half is done; the simulator half cannot be built here.** Gazebo does
-not run on the Pi (`CLAUDE.md`), so the world, the xacro and the launch wiring are
-WSL2 work. They are listed separately below rather than left implicit, because a
-checklist that mixes "done" with "unverifiable from this machine" is how a phase
-gets called finished when it is not.
+**Station half done, hardware half done, simulator half still open.** The three are
+listed separately below rather than left implicit, because a checklist that mixes
+"done" with "unverifiable from this machine" is how a phase gets called finished when
+it is not.
+
+**The original framing here was wrong and is worth saying so.** This said the
+remaining work was "WSL2 work" because Gazebo does not run on the Pi — which quietly
+assumed the only way to get more than one camera was to simulate them. Two real
+cameras on the capture Pi settled the same questions on 2026-09-28, with no Gazebo
+involved. The simulator half is still genuinely WSL2 work, but it was never the thing
+blocking P4.
 
 Station side, all provable headless and done:
 
@@ -603,11 +616,74 @@ Station side, all provable headless and done:
 - [x] Real mouse drag-and-drop between the grid and the strip
 - [x] Enlarge one camera to fill the window, and restore
 
-Simulator side, **not started, and not verifiable on the Pi**:
+Hardware side, done 2026-09-28 — **this is the half that was missing, and it turned
+out not to need the simulator at all**:
 
-- [ ] `arducam_wrist_macro.xacro` gains a `name` param so it can be instantiated N times
+- [x] `cameras.launch.py` (D-009); `camera.launch.xml` becomes a wrapper
+- [x] Two real cameras on the capture Pi, publishing the contract topics
+- [x] The whole path: cameras → hub → Pi → Ethernet → station GUI
+- [x] `transport` per camera, and the station decodes JPEG (D-017)
+
+Simulator side, **not started, and not verifiable from either real host**:
+
+- [ ] `arducam_wrist_macro.xacro` gains a `prefix` param so it can be instantiated N times
 - [ ] 2–3 static cameras in the sim world
-- [ ] `cameras.launch.py`; `camera.launch.xml` becomes a wrapper
+- [ ] `/wrist_camera/*` migrates to `/cameras/wrist/*`
+
+**Evidence — the first end-to-end run, 2026-09-28:**
+
+```bash
+# on the camera Pi
+ros2 launch arm_bringup camera.launch.xml source:=usb    # two nodes, one command
+# on the OptiPlex
+ros2 topic hz /cameras/overhead/image_raw
+#   -> 9.26 fps, 0.92 MB/frame, ~74 Mbps per camera (640x480 rgb8)
+```
+
+Both cameras rendered live in the camera window with the other four showing STANDBY,
+captured offscreen with `QWidget.grab()`. **Killing one driver node dropped that tile
+to STANDBY within `STALE_AFTER_S` while the other kept running** — which is P4's demo
+(`test_a_feed_that_dies_falls_back_to_standby`) executing against real hardware over a
+real network instead of a stepped clock.
+
+```bash
+colcon test --packages-select arm_bringup && colcon test-result
+#   -> 39 tests, 0 errors, 0 failures   (the package had no tests before, only lint)
+#      test_camera_launch.py  26
+colcon test --packages-select arm_station
+#   -> 544 tests, 0 errors, 0 failures   (was 425 at the end of P4's station half)
+```
+
+`test_camera_launch.py` is **the first test in this repo to assert on any launch
+file's camera content**, and it holds `cameras.launch.py`'s own YAML parser against
+`arm_station`'s registry in both directions — the `test_joy_contract.py` shape. The
+launch file parses `cameras.yaml` itself rather than importing the registry, because
+that import would make `arm_bringup` depend on `arm_station` and so on
+`python3-pyqt5`: Qt on the capture Pi to read a YAML file.
+
+**The station needed no change to accept cameras from another machine.** Nothing
+outside the registry's own validation reads a camera's `source`, so it was already
+right for a producer on a different host. Worth knowing before anyone plans that work.
+
+**Two traps this cost, both the same shape as earlier phases.**
+
+`camera.launch.xml` could only ever start **one** camera — its node was
+`name="wrist_camera" namespace="wrist_camera"`, both literal, so a second include
+collided on node names. That is what D-009 exists for, and
+`test_no_two_nodes_share_a_name` now pins it.
+
+And the new test file briefly passed against a **stale** compile of the launch file:
+`importlib.util.spec_from_file_location` + `exec_module` consults `__pycache__`, and
+rewriting the source inside one mtime tick got the old bytecode back. It now compiles
+from source text every time. Same family as P2's tautological seed test and P3's
+`parents[3]` skip — **a check that quietly evaluates to nothing, or to the wrong
+thing, is holding nothing up.**
+
+**Not yet measured: MJPEG end to end.** D-017 settles the driver and the code is
+written and tested, but `ros-jazzy-usb-cam` was not installed on the Pi at the time of
+writing. Raw is a scaffold: it costs 6x the bandwidth for a third of the frame rate,
+and the Pi **browned out** under the colour conversion it requires
+(`docs/camera-pipeline.md` section 10).
 
 **Demo when done:** sim with three cameras; drag one into the main pane, kill its
 bridge, STANDBY appears within a second. **The second half of that demo already
@@ -702,9 +778,21 @@ needed.
   lives in `~/.config/arm_station/ros.env`, read by the launcher and `~/.bashrc`
   alike. Before it, the icon's station ran on domain 0 while terminals were on 16
   (2026-09-28). `test_station_launcher.py::test_the_icon_gets_this_machines_domain`.
-- [ ] Fast-DDS unicast peers for the two-machine link — belongs in the same
-  `ros.env`/`station_env.sh`. The camera Pi needs the station's domain in its own
-  `ros.env` to join its graph.
+- [x] Fast-DDS unicast peers for the two-machine link — **done 2026-09-28**, in the
+  same `ros.env`/`station_env.sh`, and the link is measured: `camera-pipeline.md`
+  section 9. Without the profile about a third of the Pi's bytes arrived over Wi-Fi,
+  because Fast DDS binds every interface and both machines are dual-homed.
+
+  **It is applied conditionally, and that is the load-bearing part.** A whitelist
+  naming an address the machine does not currently have does not fall back — Fast DDS
+  logs `All whitelist interfaces were filtered out` and even two nodes on the *same*
+  machine stop seeing each other, which would take the whole station down over an
+  unplugged cable. So `station_env.sh` sets `FASTRTPS_DEFAULT_PROFILES_FILE` only when
+  every `<address>` in the profile is present.
+
+  The camera Pi is on the same `ROS_DOMAIN_ID` (16) as the station — note this is the
+  *opposite* of `bootstrap.sh`'s advice to give each machine a different one, which is
+  about isolation rather than about two hosts that must share a graph.
 - [x] `.desktop` launcher + `scripts/run_station.sh` — **and it is tested under
   `env -i`**, which is the only way this can be proved. See below.
 - [ ] `joy_source:=keyboard|arduino|gui|none`
