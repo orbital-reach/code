@@ -204,3 +204,29 @@ def test_the_unit_never_gives_up_restarting():
     would mean an exhibit which stays dark until a person happens to notice.
     """
     assert 'StartLimitIntervalSec=0' in RUN_CAMERAS.read_text(encoding='utf-8')
+
+
+def test_the_unit_grants_the_video_group():
+    """
+    The service must not depend on who is sitting at the screen.
+
+    /dev/video* is root:video 0660 and on a desktop install nobody is in the
+    video group - access comes from an ACL systemd-logind grants to the active
+    local seat, which at a login prompt is the user `gdm`. A service starting
+    at boot is then denied, and gscam reports only that it could not
+    initialize its stream. Measured on the Pi 2026-09-29.
+    """
+    assert 'SupplementaryGroups=video' in RUN_CAMERAS.read_text(encoding='utf-8')
+
+
+def test_run_cameras_checks_the_devices_are_openable_not_merely_present():
+    """
+    Present and openable are different, and gscam's error does not say which.
+
+    The same path works by hand from a logged-in session and fails from a
+    service, so the check has to be for readability rather than existence.
+    """
+    text = RUN_CAMERAS.read_text(encoding='utf-8')
+    assert '-r "$device"' in text
+    assert '-w "$device"' in text
+    assert 'usermod -aG video' in text

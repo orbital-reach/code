@@ -236,6 +236,37 @@ mode correctly. `docs/camera-pipeline.md` section 4 carries the full account.
 
 ## 5. Traps on this specific board
 
+**The cameras belong to whoever is sitting at the screen.** Measured 2026-09-29, and it is the reason the first autostarted boot produced nothing:
+
+```
+Failed to open /dev/v4l/by-path/platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.1:1.0-video-index0: Permission denied
+```
+
+which gscam reports only as:
+
+```
+[FATAL] [cameras.overhead.overhead]: Failed to initialize gscam stream!
+```
+
+`/dev/video*` is `root:video` mode `0660`, and **the `video` group on this board is empty** — `orbitalreach` is not in it. Access comes instead from an ACL that `systemd-logind` grants to whoever holds the active local seat:
+
+```bash
+getfacl -p /dev/video0 | grep '^user:'     # user:gdm:rw-   <- the LOGIN SCREEN owns the cameras
+loginctl list-sessions                     # which session holds seat0
+```
+
+So the same command works by hand while you are logged in at the Pi's desktop and fails from a service at boot, when the greeter `gdm` holds seat0. **That is why it worked at 10:18 and failed at 10:58 with nothing changed.** It also makes "it works when I SSH in" actively misleading: an SSH session inherits the ACL your *desktop* login earned.
+
+Two fixes, and do both:
+
+```bash
+sudo usermod -aG video orbitalreach      # persistent, seat-independent; needs a re-login
+sudo systemctl set-default multi-user.target   # no desktop, so no greeter to hold the devices
+```
+
+The unit also sets `SupplementaryGroups=video`, so the service is covered even where the group membership is not. `run_cameras.sh` now checks the devices are *openable* rather than merely present, and says this instead of letting gscam report a stream error.
+
+
 **Power, and it has crashed the board three times.** This Pi logs
 `hwmon hwmon1: Undervoltage detected!` at **every boot**, before anything runs, so the
 supply is marginal at idle. Sustained per-frame pixel work finishes the job: it hard

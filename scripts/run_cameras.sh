@@ -92,6 +92,14 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 User=$(id -un)
+# WITHOUT THIS THE CAMERAS ARE PERMISSION DENIED AT BOOT. /dev/video* is
+# root:video 0660, and on a desktop install nobody is in the video group -
+# access comes from an ACL that systemd-logind grants to whoever holds the
+# active local seat. At a GDM login prompt that is the user `gdm`, so a service
+# starting at boot is locked out, and gscam reports only "Failed to initialize
+# gscam stream!". Naming the group here makes access a property of the service
+# rather than of who happens to be sitting at the screen.
+SupplementaryGroups=video
 ExecStart=$SCRIPT_DIR/run_cameras.sh
 # Restart=always, not on-failure: gscam exits 0 in cases where it has still
 # stopped producing frames, and the watchdog's own clean stop is an exit 1
@@ -190,7 +198,19 @@ wait_for_devices() {
     for device in $devices; do
       [ -e "$device" ] || missing="$missing $device"
     done
-    [ -z "$missing" ] && { say "all cameras present: $(echo "$devices" | tr '\n' ' ')"; return 0; }
+    if [ -z "$missing" ]; then
+      say "all cameras present: $(echo "$devices" | tr '\n' ' ')"
+      # Present is not the same as openable, and the difference is invisible
+      # in gscam's error. /dev/video* is root:video 0660 and access on a
+      # desktop install comes from a logind ACL for the active seat, so a
+      # service at a login prompt is denied while the same path works by hand
+      # from a logged-in session. Say which it is, here, once.
+      for device in $devices; do
+        [ -r "$device" ] && [ -w "$device" ] && continue
+        die "cannot open $device: Permission denied. /dev/video* is root:video 0660 and $(id -un) is not in the video group, so access depends on a logind ACL for whoever holds the local seat. Fix it for good with: sudo usermod -aG video $(id -un)"
+      done
+      return 0
+    fi
     [ "$(date +%s)" -ge "$deadline" ] && \
       die "camera device missing after ${WAIT_DEVICES_S}s:$missing - is the powered hub switched on? Exiting so the supervisor retries; gscam would sit there publishing nothing."
     sleep 2
