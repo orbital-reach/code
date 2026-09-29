@@ -6,31 +6,14 @@ what lets the same widgets serve both the two-monitor and one-monitor layouts.
 """
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QFrame, QLabel, QSplitter, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QSplitter, QVBoxLayout, QWidget
 
 from arm_station.ui.arm_view import ArmViewDrawer
 from arm_station.ui.camera_view import DEFAULT_GRID_SLOTS, CamerasPanel
 from arm_station.ui.control_panel import ControlPanel
 from arm_station.ui.log_strip import LogStrip
 from arm_station.ui.mission_panel import MissionPanel
-
-
-def placeholder_panel(title: str, note: str) -> QFrame:
-    frame = QFrame()
-    frame.setObjectName('panel')
-
-    heading = QLabel(title)
-    heading.setObjectName('panelTitle')
-
-    body = QLabel(note)
-    body.setObjectName('panelPlaceholder')
-    body.setAlignment(Qt.AlignCenter)
-
-    layout = QVBoxLayout(frame)
-    layout.setContentsMargins(8, 4, 8, 8)
-    layout.addWidget(heading)
-    layout.addWidget(body, 1)
-    return frame
+from arm_station.ui.rviz_view import EmbeddedRvizView
 
 
 class CamerasView(QWidget):
@@ -60,24 +43,23 @@ class CamerasView(QWidget):
 class OpsView(QWidget):
 
     def __init__(self, arm_view_side='left', mission_store=None,
-                 contract=None, scheme=None, parent=None):
+                 contract=None, scheme=None, arm_body=None, parent=None):
         super().__init__(parent)
         self.setObjectName('opsView')
         self.arm_view_side = arm_view_side
 
-        # Stays a placeholder until D-012 is revisited: the RViz embed was
-        # pulled out of P1 because the Pi's Wayland session cannot reparent it.
-        # The DRAWER is real either way - what it holds is D-012's problem,
-        # which is the point of it being a drawer around a widget.
-        self.arm_body = placeholder_panel('', 'Arm view is parked - see D-012.')
+        # The real rviz2, adopted into the panel (D-018). It starts nothing
+        # until station_app calls start() on the first ready, and under a
+        # non-X11 platform - every test - it only says it needs X11.
+        # Injectable so a test can hand the drawer something lighter.
+        self.arm_body = arm_body if arm_body is not None else EmbeddedRvizView()
         self.arm_panel = ArmViewDrawer(self.arm_body, side=arm_view_side)
         # P2. Takes the store rather than opening one itself, so a test can
         # hand it a tmp_path and station_app can decide what happens when the
         # real data directory is unusable.
         self.mission_panel = MissionPanel(mission_store)
-        # P3. Added as its own row rather than taking the ARM VIEW slot: that
-        # panel is parked by D-012, not abandoned, and the embed is meant to
-        # come back into it.
+        # P3. Added as its own row rather than taking the ARM VIEW slot,
+        # which is where the RViz embed lives (D-018).
         self.control_panel = ControlPanel(contract, scheme)
         self.log_panel = LogStrip()
 

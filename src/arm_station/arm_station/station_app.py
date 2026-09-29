@@ -6,6 +6,7 @@
 """
 
 import argparse
+import os
 import signal
 import sys
 
@@ -40,6 +41,23 @@ QUIT_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 # Qt's event loop is C++, so a handler can wait until some Python code next
 # runs. This timer makes sure some does, at least this often.
 SIGNAL_CHECK_MS = 200
+
+
+def choose_platform(environ) -> None:
+    """Run on X11 whenever there is an X display, unless told otherwise.
+
+    The ARM VIEW adopts rviz2's window, and only X11 can do that - Wayland has
+    no cross-process window adoption (D-012, D-018). On GNOME's Wayland session
+    Qt 5 here picks `wayland` on its own (measured 2026-09-29), so without this
+    the embed would say it needs X11 on the very machine it was built for.
+
+    An explicit QT_QPA_PLATFORM always wins: the test suite's `offscreen`, or a
+    `wayland` someone chose on purpose. With no DISPLAY - an SSH shell reaching
+    the monitor through WAYLAND_DISPLAY alone (station-gui-testing.md s2) -
+    forcing xcb would stop the GUI starting at all, so nothing is forced.
+    """
+    if not environ.get('QT_QPA_PLATFORM') and environ.get('DISPLAY'):
+        environ['QT_QPA_PLATFORM'] = 'xcb'
 
 
 def open_mission_store():
@@ -127,6 +145,7 @@ def main(argv=None) -> int:
     if args.arm_view_side:
         config['arm_view_side'] = args.arm_view_side
 
+    choose_platform(os.environ)
     # Only the program name: ros2 run appends --ros-args, which Qt would reject.
     app = QApplication([sys.argv[0]])
     app.setApplicationName('Arm Station')
@@ -149,6 +168,13 @@ def main(argv=None) -> int:
         from arm_station.ros.bridge import StationBridge
         bridge = StationBridge(cameras=cameras)
         bridge.ready_changed.connect(shell.set_ready)
+        # RViz starts on the first ready, not before: by then the description
+        # is published and, on the simulator, /clock is up to be seen. Later
+        # readies change nothing - start() is a no-op while it runs.
+        arm_view = shell.ops_view.arm_body
+        bridge.ready_changed.connect(
+            lambda ready: ready and arm_view.start(
+                sim_time=bridge.clock_published()))
         bridge.diagnostics_received.connect(shell.apply_findings)
 
         panel = shell.ops_view.control_panel
@@ -191,6 +217,7 @@ def main(argv=None) -> int:
         for timer in [joy_timer, *timers]:
             if timer is not None:
                 timer.stop()
+        shell.ops_view.arm_body.shutdown()
         if bridge is not None:
             bridge.stop()
 

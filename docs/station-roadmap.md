@@ -26,7 +26,7 @@ node.
 | Where it lives | `src/arm_station` (ament_python), plus small additions to `arm_teleop` and `arm_bringup` |
 | Where it runs | **The station host, in the trailer** — an x86 mini-desktop (OptiPlex 5060 SFF) as of D-015; was the Pi 4 until RViz froze it. WSL2 is the development host only — D-011 |
 | Toolkit | PyQt5 (Qt5, apt) — see decision D-002 |
-| Current phase | **P4** cameras DONE 2026-09-29 — all three halves: real video from the capture Pi reaches the GUI, and four sim cameras publish the contract topics — and **P5** deployment, launcher and the two-machine DDS link done. P0 2026-09-17, P1 2026-09-19, P3 2026-09-20; P2 is demo-complete with only its hamburger menu outstanding |
+| Current phase | **P4** cameras DONE 2026-09-29 — all three halves: real video from the capture Pi reaches the GUI, and four sim cameras publish the contract topics — and **P5** deployment, launcher and the two-machine DDS link done. P0 2026-09-17, P1 2026-09-19, P3 2026-09-20; P2 is demo-complete with only its hamburger menu outstanding. The ARM VIEW is live RViz since 2026-09-29 (D-018) |
 
 ## The rule for this file
 
@@ -97,6 +97,9 @@ because the Pi is normally driven over SSH.
 
 **Deferred out of P1:** `EmbeddedRvizView` + `FallbackArmView`. The `ARM VIEW` panel
 keeps its placeholder until D-012 is revisited. Nothing else in P1 depends on it.
+**Revisited 2026-09-29 and DONE — D-018.** The embed is in; see "The arm view is
+back" below. `FallbackArmView` became the embed's own message page rather than a
+second widget.
 
 **The panel is now a DRAWER, though, and that part is done (2026-09-20).**
 `ui/arm_view.py` retracts it against whichever edge `arm_view_side` puts it on,
@@ -112,10 +115,68 @@ looks for it on the left - so the drawer hides its body rather than being
 removed from the splitter and put back.
 
 **Nothing in the drawer knows what is inside it.** The body is whatever widget
-it was handed: D-012's placeholder today, the RViz embed or D-004's custom
-`/joint_states` view later. `set_body` swaps it without touching the drawer,
+it was handed: D-012's placeholder at first, the RViz embed since D-018, or
+D-004's custom `/joint_states` view if that is ever wanted instead. `set_body` swaps it without touching the drawer,
 which is the whole reason it is a drawer around a widget rather than a drawer
 that draws an arm.
+
+### The arm view is back · `DONE 2026-09-29` (D-018)
+
+The ARM VIEW panel is the real `rviz2`, rendering inside the station on the
+OptiPlex. `ui/rviz_view.py` starts it on the first `/station/ready`, finds its
+window by a per-station title, and adopts it through `ui/x11.py` (ctypes on
+libX11 - no new packages). It shows `station_arm.rviz`: the developer view minus
+the joint-edit rings, which drive the arm without `/joy`.
+
+- [x] The station runs on X11 whenever there is an X display (`choose_platform`)
+- [x] RViz started `--fullscreen` (no menus, toolbar or docks), `use_sim_time`
+  from whether `/clock` has a publisher
+- [x] Withdraw, then reparent, then resize with the panel
+- [x] RViz dies -> "Restarting it..." -> re-adopted 5 s later
+- [x] The station dies, even by SIGKILL -> RViz dies with it (PR_SET_PDEATHSIG)
+- [x] `station_arm.rviz` held to invariant 4 by `test_station_rviz.py`
+- [x] Walls and scene objects drawn with `rviz:=false` in the sim (they were in
+  `sim.launch.xml`'s rviz group, so the station's RViz had none)
+
+**Evidence (2026-09-29, the OptiPlex, GNOME Wayland session, domain 77 localhost):**
+
+```bash
+colcon test --packages-select arm_station   # via pytest under env -i
+#   -> 567 passed   (test_rviz_view.py: 19, test_station_rviz.py: 4)
+# test_station_rviz.py pointed at view_arm.rviz instead: 2 failed - the drive
+# and the tool checks catch the developer config, as they must.
+
+scripts/run_sim.sh rviz:=false keyboard:=false
+ros2 run arm_station station_supervisor
+ros2 run arm_station station                 # QT_QPA_PLATFORM unset
+#   the station came up as an X client (WM_CLASS "station"), so choose_platform
+#   picked xcb on its own
+#   rviz2 -d .../station_arm.rviz --fullscreen -t arm-station-arm-view-12509
+#         --ros-args -p use_sim_time:=true    <- /clock seen, so sim time
+#   xwininfo: RViz's parent is the station's window, 590x295 in the drawer
+#   xwd of the Ops window: myCobot, walls, scene objects in ARM VIEW beside the
+#   mission list; strip reads ALL SYSTEMS GO
+#   /joy axis 0 for 5 s: joint2 0.43 -> -0.09, joint3 -1.33 -> -0.94, and the
+#   next xwd showed the arm in its new pose
+#   kill -9 rviz2      -> new rviz2 PID, re-adopted into "Arm Station"
+#   kill -9 station    -> rviz2 gone (PDEATHSIG)
+#   kill -TERM station -> station and rviz2 both gone
+```
+
+**Not measured yet:** the combined load D-015 worries about. This run had
+Gazebo, four sim cameras (unwatched), the station and its RViz on one box and
+nothing felt slow, but nobody took a frame rate or a CPU figure. RViz reported
+31 fps in the first spike, alone. Also untested: the drawer's retract actually
+unmapping RViz (it should - a hidden Qt widget unmaps its X window, and RViz's
+is a child of it - but nobody clicked it).
+
+**The desktop icon works (2026-09-29, user-reported on the OptiPlex's
+monitor): "what I saw looked great".** That is `run_station.sh` from the
+session's own environment - the mock stack via `run_robot.sh`, so RViz ran with
+`use_sim_time:=false`, the path the real arm will take and the one the evidence
+above did not cover. The station had been closed before anything could be
+inspected, so this is an operator's report, not a measurement: no PIDs, window
+tree or environment were captured.
 
 **Demo when done:** `scripts/run_sim.sh`, then the splash drops exactly when
 controllers go active; `pkill -f cartesian_teleop` makes "THE ARM IS NOT RESPONDING"

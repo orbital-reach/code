@@ -171,7 +171,7 @@ rate, ~200 bytes, and no JPEG decode cost on the Pi.
 | Deleted missions | `$ARM_STATION_DATA/trash/` | children plus a delete button |
 | Seed missions | `src/arm_station/arm_station/missions_seed/` | **copied out** on first run, never read in place |
 | Window layout prefs | `~/.config/arm_station/station.toml` | per-machine, not per-checkout |
-| The rviz config the arm view loads | `src/arm_description/rviz/view_arm.rviz` | **src, never install** — see invariant 1 |
+| The rviz config the arm view loads | `src/arm_description/rviz/station_arm.rviz`, reached through the install tree's symlink | **src, never install** — see invariant 1. Not `view_arm.rviz`: that one's joint-edit rings drive the arm without `/joy` (invariant 4, D-018) |
 
 Mission schema, `schema_version: 1`:
 
@@ -207,6 +207,8 @@ on the contents of config files rather than trusting them.
 | `test_camera_registry.py` | `cameras.yaml` parses, every camera gets contract topics regardless of source, no camera binds `/dev/videoN`, liveness comes from `camera_info` age, and `transport` picks the topic the station reads |
 | `arm_bringup/test/test_camera_launch.py` | `cameras.launch.py` starts one node per `usb` camera and no two share a name; each `video_device` equals what the registry's own parser computes for the same entry; `transport` picks the driver |
 | `test_arm_view.py` | the ARM VIEW drawer retracts to a tab, keeps its handle on its own side, hides rather than rebuilds its body, and hands the freed width to the mission panel |
+| `test_rviz_view.py` | the arm view's RViz starts `--fullscreen` on the station config with the right `use_sim_time`, only on X11; its window is matched by class as well as title and withdrawn before it is adopted; a dead RViz is restarted; an X display means the station asks for xcb unless a platform was chosen |
+| `test_station_rviz.py` | `station_arm.rviz` has no display or tool that can drive the arm (invariant 4), and otherwise shows exactly what `view_arm.rviz` shows, from the same viewpoint |
 | `test_camera_view.py` | STANDBY drops the last frame, WAITING keeps it, `swap`/`promote`/drag move tiles between grid and strip, enlarging does not reorder them, and a tap is not swallowed by the drag threshold |
 | `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays — **not written**, needs the simulator half |
 | `test_station_launcher.py` | the `.desktop` `Exec` path exists, and `run_station.sh --check` builds its own ROS environment under `env -i` — a desktop icon reads no `~/.bashrc` |

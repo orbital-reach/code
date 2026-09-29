@@ -171,7 +171,8 @@ trap cleanup EXIT INT TERM HUP
 
 if [ "$WITH_STACK" -eq 1 ]; then
   echo "starting the control stack..."
-  # rviz off: D-012 parks the embed, and the Pi has better uses for the
+  # rviz off: the station starts its own RViz for the ARM VIEW (D-018), on a
+  # config without the joint-edit rings, and a second one would only cost
   # frames. keyboard off: the on-screen panel is the operator's input, and a
   # second /joy publisher would fight it.
   setsid "$SCRIPT_DIR/run_robot.sh" rviz:=false keyboard:=false \

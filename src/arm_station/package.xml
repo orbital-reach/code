@@ -20,6 +20,10 @@
   <!-- PyQt5, not PySide6: rviz2 links Qt5 and the arm view reparents its window,
        and PySide6 is not in the Ubuntu 24.04 archive at all. docs/station-decisions.md D-002. -->
   <exec_depend>python3-pyqt5</exec_depend>
+  <!-- The ARM VIEW runs rviz2 on arm_description's station_arm.rviz and
+       adopts its window through libX11. D-018. -->
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>arm_description</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

@@ -1,0 +1,206 @@
+# The station's arm view: what a child sees in the ARM VIEW panel. D-018.
+#
+# Derived from view_arm.rviz, minus three things, and test_station_rviz.py
+# holds each one:
+#   - the JointEdit interactive markers. Dragging a ring publishes /joint_jog
+#     straight to cartesian_teleop, a second way to drive the arm, and in the
+#     station /joy is the only one (station-contracts.md invariant 4).
+#   - the tools that publish (initial pose, goal, clicked point). RViz is
+#     started --fullscreen so they have no buttons, but they keep their
+#     keyboard shortcuts.
+#   - the WristCamera image. The cameras window already shows it, and a hidden
+#     Image display still subscribes and decodes every frame.
+# Everything else should match view_arm.rviz; change them together.
+Panels: []
+Visualization Manager:
+  Class: ''
+  Displays:
+  - Alpha: 0.5
+    Cell Size: 1
+    Class: rviz_default_plugins/Grid
+    Color: 160; 160; 164
+    Enabled: true
+    Line Style:
+      Line Width: 0.029999999329447746
+      Value: Lines
+    Name: Grid
+    Normal Cell Count: 0
+    Offset:
+      X: 0
+      Y: 0
+      Z: 0
+    Plane: XY
+    Plane Cell Count: 10
+    Reference Frame: <Fixed Frame>
+    Value: true
+  - Class: rviz_default_plugins/Axes
+    Enabled: true
+    Length: 0.3
+    Name: BaseAxes
+    Radius: 0.02
+    Reference Frame: base_link
+    Show Trail: false
+    Value: true
+  - Class: rviz_default_plugins/Axes
+    Enabled: true
+    Length: 0.15
+    Name: EEAxes
+    Radius: 0.012
+    Reference Frame: ee_mount
+    Show Trail: false
+    Value: true
+  - Alpha: 1
+    Class: rviz_default_plugins/RobotModel
+    Collision Enabled: false
+    Description File: ''
+    Description Source: Topic
+    Description Topic:
+      Depth: 5
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /robot_description
+    Enabled: true
+    Links:
+      All Links Enabled: true
+      Expand Joint Details: false
+      Expand Link Details: false
+      Expand Tree: false
+      Link Tree Style: Links in Alphabetic Order
+      base_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      ee_mount:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      link1:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      link2:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      link3:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      link4:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      link5:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      link6:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+    Mass Properties:
+      Inertia: false
+      Mass: false
+    Name: RobotModel
+    TF Prefix: ''
+    Update Interval: 0
+    Value: true
+    Visual Enabled: true
+  - Class: rviz_default_plugins/MarkerArray
+    Enabled: true
+    Name: ControlFrame
+    Namespaces:
+      control_frame: true
+    Topic:
+      Depth: 1
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /arm_teleop/control_frame
+    Value: true
+  - Class: rviz_default_plugins/MarkerArray
+    Enabled: true
+    Name: Enclosure
+    Namespaces:
+      enclosure: true
+    Topic:
+      Depth: 1
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /enclosure_markers
+    Value: true
+  - Class: rviz_default_plugins/MarkerArray
+    Enabled: true
+    Name: SceneObjects
+    Namespaces:
+      scene_objects: true
+    Topic:
+      Depth: 1
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /scene_objects/markers
+    Value: true
+  - Class: rviz_default_plugins/Axes
+    Enabled: false
+    Length: 0.1
+    Name: ControlFrameAxes
+    Radius: 0.008
+    Reference Frame: control_frame
+    Show Trail: false
+    Value: false
+  Enabled: true
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: base_link
+    Frame Rate: 30
+  Name: root
+  Tools:
+  - Class: rviz_default_plugins/Interact
+    Hide Inactive Objects: true
+  - Class: rviz_default_plugins/MoveCamera
+  - Class: rviz_default_plugins/FocusCamera
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 0.95
+      Enable Stereo Rendering:
+        Stereo Eye Separation: 0.05999999865889549
+        Stereo Focal Distance: 1
+        Swap Stereo Eyes: false
+        Value: false
+      Focal Point:
+        X: 0.03
+        Y: 0
+        Z: 0.18
+      Focal Shape Fixed Size: true
+      Focal Shape Size: 0.05000000074505806
+      Invert Z Axis: false
+      Name: Current View
+      Near Clip Distance: 0.009999999776482582
+      Pitch: 0.785398006439209
+      Target Frame: <Fixed Frame>
+      Value: Orbit (rviz)
+      Yaw: 0.785398006439209
+    Saved: null
+Window Geometry:
+  Height: 846
+  Hide Left Dock: true
+  Hide Right Dock: true
+  Width: 1200
+  X: 28
+  Y: 28

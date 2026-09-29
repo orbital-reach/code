@@ -2,7 +2,7 @@
 
 > STATUS: EMPIRICAL — everything below was measured on this Raspberry Pi 4B on
 > 2026-09-19, in the sessions that built `health/`, the log strip and
-> `/arm_teleop/blocked`, except entries dated 2026-09-28, which were measured
+> `/arm_teleop/blocked`, except entries dated 2026-09-28 or later, which were measured
 > on the x86 station host that replaced it (D-015). Contrast with `station-roadmap.md`,
 > `station-contracts.md` and `station-decisions.md`, which are FORWARD-LOOKING
 > INTENT.
@@ -55,6 +55,12 @@ export QT_QPA_PLATFORM=wayland
 ros2 run arm_station station --no-ros
 ```
 
+**Wayland means no ARM VIEW** (2026-09-29, D-018). The arm view adopts RViz's
+window, which only X11 can do, so under `wayland` it says "The arm view needs
+X11" and starts nothing. That is fine for this recipe, since X11 from an SSH
+shell was broken on the Pi anyway. On the OptiPlex use section 3's X11
+variables instead.
+
 Verified: the two station windows appeared on the physical screen and the
 operator confirmed them. `grab()` still works in this mode, so you can show
 something *and* capture it in one run.
@@ -106,11 +112,17 @@ ros2 topic pub -r 20 /joy sensor_msgs/msg/Joy \
     buttons: [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}" \
   --qos-reliability best_effort &
 
-# 4. the GUI itself (drop the three exports to run it offscreen instead)
-export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 \
-       QT_QPA_PLATFORM=wayland
+# 4. the GUI itself (drop the exports to run it offscreen instead). X11, not
+#    Wayland: the ARM VIEW adopts RViz's window and only X11 can (D-018). With
+#    DISPLAY set and no QT_QPA_PLATFORM, the station picks xcb itself.
+export XDG_RUNTIME_DIR=/run/user/1000 DISPLAY=:0 \
+       XAUTHORITY="$(systemctl --user show-environment | sed -n 's/^XAUTHORITY=//p')"
 ros2 run arm_station station
 ```
+
+Step 1 can be `scripts/run_sim.sh rviz:=false keyboard:=false` instead: the
+station starts its own RViz either way, and since 2026-09-29 the sim draws its
+walls and scene objects without its own RViz running.
 
 That produced `CONTROLLERS_READY` / `ARM_READY` / `CONTROLS_READY`, all OK, and
 a strip reading **ALL SYSTEMS GO**. Confirm the GUI really connected rather
@@ -301,9 +313,14 @@ more variable:
 ```bash
 setsid nohup env -i HOME="$HOME" USER="$USER" PATH=/usr/local/bin:/usr/bin:/bin \
   XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 \
-  XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland \
+  XDG_SESSION_TYPE=wayland DISPLAY=:0 \
+  XAUTHORITY="$(systemctl --user show-environment | sed -n 's/^XAUTHORITY=//p')" \
   bash scripts/run_station.sh > /tmp/station.log 2>&1 < /dev/null &
 ```
+
+(Until 2026-09-29 this set `QT_QPA_PLATFORM=wayland`. That now turns the ARM
+VIEW off, and `XAUTHORITY` is the variable `env -i` drops that X11 cannot
+do without. Both are covered in the traps below.)
 
 That brought the whole stack up on a real monitor with live camera feeds from the
 capture Pi, `/station/ready` true and the GUI's subscription count 1.
@@ -332,6 +349,70 @@ it 15 s, or poll the node's log.
 outranks `WARN` in `LogModel.worst()`. The collapsed strip then reads CONTROLS
 UNPLUGGED however hard the arm is leaning on a wall. Publish zeros between
 pushes, as `keyboard_teleop` does.
+
+### The ARM VIEW's traps (2026-09-29, the OptiPlex)
+
+The arm view is RViz's window adopted into the station through X11 (D-018).
+Each of these cost a round trip while it was built.
+
+**`env -i` drops `XAUTHORITY`, and X11 then refuses you.** RViz under a
+stripped environment died at once with:
+
+```
+Authorization required, but no authorization protocol specified
+```
+
+```
+qt.qpa.xcb: could not connect to display :0
+```
+
+On GNOME's Wayland session XWayland's cookie lives in
+`/run/user/1000/.mutter-Xwaylandauth.<random>`, a new name every login. So read
+it from the session rather than hardcoding it:
+`systemctl --user show-environment | sed -n 's/^XAUTHORITY=//p'`. A desktop icon
+gets it from the session and never hits this.
+
+**The panel says "The arm view needs X11."** The station is on a non-X11 Qt
+platform. Usually that is `QT_QPA_PLATFORM=wayland` left over in the shell or in
+an old recipe; `station_app.choose_platform` never overrides an explicit choice.
+Unset it. With `DISPLAY` set, the station picks xcb itself. It is also what
+every test sees, correctly, because the suite runs `offscreen`.
+
+**You cannot screenshot the embed from inside Qt.** `QWidget.grab()` paints Qt's
+widgets only, so RViz's window, which belongs to another process, comes out
+empty. `QScreen.grabWindow(winId)` returned an **all-black** PNG, labels
+included, because it reads the root window and the root of rootless XWayland
+is black. Use `xwd -silent -id <window> -out f.xwd`, which reads the window
+itself. PIL cannot open the result:
+
+```
+PIL.UnidentifiedImageError: cannot identify image file 'f.xwd'
+```
+
+Decode it by hand: a 100-byte big-endian header of 25 `uint32`
+(`[0]` header size, `[4]` width, `[5]` height, `[7]` byte order, `[11]` bits per
+pixel, `[12]` bytes per line, `[19]` colour count), then `ncolors * 12` bytes,
+then rows. Here it was **24 bits per pixel, 3 bytes**, little-endian BGR. A
+decoder that assumes 4 bytes gives diagonal colour fringes and a black band
+down the right quarter, which looks like a rendering bug and is not one.
+
+**A window moved inside ours is destroyed along with ours.** Adopt an RViz, let
+the adopting process exit, and the `rviz2` process keeps running with **no
+window**. Nothing can find it again, and it will not draw again. Qt does not
+hand a foreign window back when it quits, and X destroys children with their
+parent. This is why the station starts its own RViz (with
+`PR_SET_PDEATHSIG`) rather than adopting one: if a spike leaves an orphan,
+`pgrep -x rviz2` finds it and `kill_sim.sh` reaps it.
+
+**Mutter's frame window has the client's title.** Searching the X tree for
+RViz's title finds the frame first (`WM_CLASS "mutter-x11-frames"`), and
+adopting that moves Mutter's decorations into the panel. Match on `WM_CLASS
+"rviz2"` too; `ui/x11.py` does.
+
+**Reparent a managed window and Mutter takes it back.** The window moves, and
+then shows up under a *new* Mutter frame id: Mutter's unmanage step puts it
+back on the root, and it gets managed again. Withdraw it first
+(`XWithdrawWindow`). Mutter let go in 0.01-0.03 s in every run.
 
 ### Lessons from the teardown hunt (2026-09-28)
 
@@ -392,4 +473,5 @@ GNOME** — a lighter session would likely free a gigabyte. Nothing has measured
 that yet, which is why it is a note here and not a decision.
 
 `python3-pyqt5` is installed. `python-xlib` is **not** — D-004's rviz
-window-finding step would need it.
+window-finding step would have needed it. D-018 does without it, through
+ctypes on libX11 (`ui/x11.py`), and neither is installed on the OptiPlex.

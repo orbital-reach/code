@@ -86,7 +86,8 @@ JSON-in-a-String or comma-splitting looks attractive, create the package instead
 ---
 
 ### D-004 · The arm view embeds the real `rviz2`
-*2026-09-17*
+*2026-09-17* · **Built 2026-09-29 as D-018**, which changes how the window is
+adopted and which config is shown. Read D-018 for what actually ships.
 
 Spawn `rviz2` with the existing `view_arm.rviz`, find its window by PID via
 python-xlib, and reparent it into a Qt panel with `QWindow.fromWinId` +
@@ -248,7 +249,7 @@ network — never onto the development machine.
 ---
 
 ### D-012 · The RViz embed is deferred; the arm view stays a placeholder
-*2026-09-19*
+*2026-09-19* · **Lifted 2026-09-29 by D-018** — the embed is built, on the OptiPlex.
 
 `EmbeddedRvizView` is **out of P1**. The `ARM VIEW` panel keeps its placeholder, and
 D-004's approach is not abandoned — it is parked until the evidence below is
@@ -581,3 +582,59 @@ decoding only what is on screen — the bridge currently decodes every frame of 
 camera whether its tile is a full pane or a 112-pixel thumbnail, and `THUMBNAIL_HZ`
 throttles *painting*, not decoding. That seam has deliberately not been built, because
 nothing has measured a need for it.
+
+---
+
+### D-018 · The arm view is the real RViz again, started by the station
+*2026-09-29*
+
+D-012 is lifted and D-004's embed is built, on the OptiPlex. The user asked for
+RViz specifically, over the custom views, having parked it only because the
+first host could not display it. Two parts of D-004 changed on contact:
+
+- **Adoption goes through ctypes on libX11, not `QWindow.fromWinId` +
+  `createWindowContainer`.** The Qt route was tried first, and it placed RViz at
+  x=0 on one run and x=11 on the next, and never at the container's size.
+  Reparenting and resizing by hand into a native `QWidget` put it exactly in the
+  panel and kept it there through resizes. No python-xlib either: it is not
+  installed, and six Xlib calls do not justify a package.
+- **The station starts RViz on its own config, `station_arm.rviz`, with
+  `--fullscreen`.** `view_arm.rviz` carries the joint-edit rings, which publish
+  `/joint_jog` straight to `cartesian_teleop`, and in the station `/joy` is the
+  only way anything drives the arm (invariant 4). `--fullscreen` is the one
+  rviz2 switch that hides the menus, toolbar and docks. Inside our window
+  nothing about it is fullscreen, since the station sets the size.
+
+**D-012's blocker, measured on this host.** The OptiPlex also runs GNOME
+Wayland, and PyQt5 here picks the `wayland` platform on its own, so Ubuntu's Qt
+does not fall back to X11 on GNOME. The station therefore asks for `xcb`
+whenever there is an X display and nobody chose otherwise (`choose_platform`).
+D-012 rejected exactly that, because it traded a working path for an
+unmeasured one. It is measured now: the whole station, cameras and control
+panel included, ran end to end under xcb with RViz inside it (roadmap P1,
+"The arm view is back").
+
+**Why the station owns the process, rather than adopting a launch file's RViz.**
+The first spike adopted the launch file's RViz, and that is how it was found
+that **a window moved inside ours is destroyed with ours**. The RViz process ran
+on with no window, and nothing could find it again. Owning it means one RViz per
+station, found by a title with the station's PID in it (`-t`), and gone when the
+station goes: `PR_SET_PDEATHSIG` covers even a SIGKILL. The cost is that the
+station has to work out `use_sim_time` itself. It asks whether `/clock` has a
+publisher, and asks only once the stack is ready, when the sim's clock bridge
+is certain to be up.
+
+**Rejected:** the custom software-drawn view and the OpenGL view (D-004's own
+alternative), which were offered and declined in favour of RViz's fidelity. Also
+rejected: adopting the launch file's RViz (above), and hiding RViz's chrome in
+the `.rviz` file (docks can be hidden there, but the menu bar and toolbar
+cannot).
+
+**Would be overturned by:**
+- The combined load not fitting on the OptiPlex. Nothing has measured Gazebo,
+  five camera streams, the GUI and this RViz together. The first lever is
+  pausing RViz while its drawer is retracted, not dropping the embed.
+- A GNOME/Mutter update breaking withdraw-then-reparent. The fallback is D-004's
+  custom view behind the same drawer, and `set_body` exists for exactly that.
+- The trailer's session becoming pure Wayland with no XWayland. Then there is
+  no X11 at all, and the embed says so rather than failing.

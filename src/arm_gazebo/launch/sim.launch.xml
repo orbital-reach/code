@@ -234,6 +234,13 @@
           args="-d $(find-pkg-share arm_description)/rviz/view_arm.rviz">
       <param name="use_sim_time" value="true"/>
     </node>
+  </group>
+
+  <!-- The walls and the scene objects, drawn. OUTSIDE the rviz group, as in
+       arm_bringup/launch/robot.launch.xml: this RViz is not the only viewer.
+       The operator station starts its own (D-018) and is normally run beside
+       rviz:=false, which used to leave its arm view with no walls. -->
+  <group>
     <!-- Deliberately WALL time, unlike every other node here. This one has no
          timer, no subscription, and never stamps a marker (they go out with
          stamp 0, i.e. "use the latest transform", and frame_locked lets RViz

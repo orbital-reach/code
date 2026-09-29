@@ -18,9 +18,9 @@ the drawer hides its body and keeps the tab, rather than being removed from the
 splitter and put back.
 
 **Nothing here knows what is inside it.** The body is whatever widget it was
-handed, which today is the D-012 placeholder and later is the RViz embed or the
-custom `/joint_states` view D-004 names as its fallback. That is the whole
-reason this is a drawer around a widget rather than a drawer that draws an arm.
+handed - the RViz embed since D-018, and D-004's custom `/joint_states` view if
+that is ever needed instead. That is the whole reason this is a drawer around a
+widget rather than a drawer that draws an arm.
 """
 
 from PyQt5.QtCore import Qt, pyqtSignal
@@ -112,7 +112,7 @@ class ArmViewDrawer(QFrame):
         self.set_retracted(not self._retracted)
 
     def set_body(self, body) -> None:
-        """Swap what is inside. For when the RViz embed replaces D-012's box."""
+        """Swap what is inside, without touching the drawer around it."""
         layout = self.content.layout()
         layout.replaceWidget(self.body, body)
         self.body.setParent(None)

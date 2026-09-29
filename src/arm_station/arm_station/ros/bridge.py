@@ -218,6 +218,21 @@ class StationBridge(QObject):
             return
         self._set_mode_pub.publish(String(data=str(mode)))
 
+    # --- what kind of graph this is ------------------------------------------
+
+    def clock_published(self) -> bool:
+        """True when something publishes /clock - that is, a simulator.
+
+        The arm view's RViz needs use_sim_time on the simulator and must not
+        have it on the real arm, and the launch files that know which is which
+        do not start it. Asked once the stack reports ready, because by then
+        the sim's /clock bridge is certainly up: readiness waits for the
+        controllers, and those are loaded by gzserver itself.
+        """
+        if self._node is None:
+            return False
+        return self._node.count_publishers('/clock') > 0
+
     def stop(self) -> None:
         if self._executor is not None:
             self._executor.shutdown()
