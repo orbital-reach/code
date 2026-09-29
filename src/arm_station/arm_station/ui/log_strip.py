@@ -1,8 +1,14 @@
 """The MISSION LOG strip along the bottom of the Ops window.
 
-Collapsed it shows one line: what is wrong right now, or that all is well.
-Expanded it shows the history of everything that has changed. The help button
-explains the current line in words that tell a child what to DO.
+Collapsed it shows what is wrong right now, or that all is well, and under
+that the newest thing that happened. Expanded it shows the history of
+everything that has changed, each line with the time it happened. The help
+button explains the current line in words that tell a child what to DO.
+
+Two kinds of line reach the history: changes in the supervisor's diagnostics
+(`apply_findings`), and events the station sees for itself - cameras coming
+and going, the camera computer restarting, mission steps (`note`). See
+health/log_model.py.
 
 Help is inline rather than a dialog. A modal box in front of a seven-year-old
 mid-mission is a thing to dismiss before they can carry on, and it would also
@@ -13,7 +19,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QLabel, QListWidget, QVBoxLayout, QWidget
 
 from arm_station.health import codes
-from arm_station.health.log_model import LogModel
+from arm_station.health.log_model import LogModel, clock_text
 from arm_station.ui.expandable import ExpandablePanel
 
 IDLE_TEXT = 'Waiting for the arm...'
@@ -23,10 +29,11 @@ HELP_GLYPH = '?'
 
 class LogStrip(ExpandablePanel):
 
-    def __init__(self, catalog=None, parent=None):
+    def __init__(self, catalog=None, clock=None, parent=None):
         super().__init__('MISSION LOG', collapsed_height=140, parent=parent)
 
-        self.model = LogModel(catalog)
+        self.model = (LogModel(catalog) if clock is None
+                      else LogModel(catalog, clock=clock))
         self._current_entry = None
 
         self.help_button = self.add_header_button(HELP_GLYPH, 'panelHelpButton')
@@ -38,6 +45,12 @@ class LogStrip(ExpandablePanel):
         self.message_label.setWordWrap(True)
         self._set_level(codes.OK)
 
+        # The newest line in the history, so that what is going on is
+        # visible without expanding - a camera dropping out or a mission step
+        # changing, not only what the supervisor thinks of the arm.
+        self.latest_label = QLabel('')
+        self.latest_label.setObjectName('logLatest')
+
         self.help_label = QLabel()
         self.help_label.setObjectName('logHelp')
         self.help_label.setWordWrap(True)
@@ -48,6 +61,7 @@ class LogStrip(ExpandablePanel):
         summary_layout.setContentsMargins(0, 0, 0, 0)
         summary_layout.setSpacing(4)
         summary_layout.addWidget(self.message_label)
+        summary_layout.addWidget(self.latest_label)
         summary_layout.addWidget(self.help_label)
         self.set_summary_widget(summary)
 
@@ -61,13 +75,7 @@ class LogStrip(ExpandablePanel):
 
     def apply_findings(self, findings) -> None:
         """Fold in one diagnostics message and render the result."""
-        for entry in self.model.update(findings):
-            # Newest first: the thing that just happened is the thing a child
-            # is looking for, and it is then never below the fold.
-            self.history.insertItem(0, entry.title)
-
-        while self.history.count() > len(self.model.entries):
-            self.history.takeItem(self.history.count() - 1)
+        self._add_to_history(self.model.update(findings))
 
         worst = self.model.worst()
         if worst is None:
@@ -78,6 +86,32 @@ class LogStrip(ExpandablePanel):
         self._set_level(worst.level)
         if self.help_visible:
             self._render_help()
+
+    def note(self, subsystem: str, code: str, level: str = codes.OK,
+             **values) -> None:
+        """Log something the station saw happen. History only."""
+        self._add_to_history([self.model.note(subsystem, code, level, **values)])
+
+    def note_power(self, state: str) -> None:
+        """Log a camera Pi power state, if it is one worth a line."""
+        entry = self.model.note_power(state)
+        if entry is not None:
+            self._add_to_history([entry])
+
+    @staticmethod
+    def line_for(entry) -> str:
+        """One history row: `2:05 PM   STEP 2 OF 5`."""
+        return f'{clock_text(entry.at)}   {entry.title}'
+
+    def _add_to_history(self, entries) -> None:
+        for entry in entries:
+            # Newest first: the thing that just happened is the thing a child
+            # is looking for, and it is then never below the fold.
+            self.history.insertItem(0, self.line_for(entry))
+        while self.history.count() > len(self.model.entries):
+            self.history.takeItem(self.history.count() - 1)
+        if self.model.entries:
+            self.latest_label.setText(self.line_for(self.model.entries[-1]))
 
     # --- help -------------------------------------------------------------
 

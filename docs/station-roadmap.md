@@ -962,6 +962,17 @@ needed.
   about isolation rather than about two hosts that must share a graph.
 - [x] `.desktop` launcher + `scripts/run_station.sh` — **and it is tested under
   `env -i`**, which is the only way this can be proved. See below.
+- [x] **RESTART CAMERAS** on the cameras window, carried out by the
+  `camera_pi_power` node that `run_station.sh` starts (2026-09-29).
+  `test_camera_pi_power.py`. The read-only half is verified on the hardware; **a full
+  restart from the button has not been run yet**, because it needs a sudoers line on
+  the Pi first. `remote-power.md` section 14 has the line and the reasons.
+- [x] **The MISSION LOG says when, and says what is going on** (2026-09-29). Every
+  row carries a wall-clock time (`2:05 PM`), the newest row shows under the summary
+  while the log is collapsed, and the station logs its own events alongside the
+  supervisor's: cameras coming on and going off, the camera computer restarting, and
+  a mission's start, each step and its end. The words are in `student_logs.yaml`
+  like every other line. `test_log_events.py`, `test_log_strip.py`.
 - [ ] `joy_source:=keyboard|arduino|gui|none`
 - [ ] `arm_teleop/arduino_teleop.py` with a fake-serial test
 - [ ] `/station/mission_event` and `/station/attention` stubs

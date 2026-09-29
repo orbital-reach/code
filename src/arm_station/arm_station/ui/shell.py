@@ -9,6 +9,7 @@ a second implementation.
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QMainWindow, QSplitter, QStackedWidget, QWidget
 
+from arm_station.health import codes
 from arm_station.ui.splash import SplashScreen
 from arm_station.ui.views import CamerasView, OpsView
 
@@ -47,6 +48,12 @@ class ShellController:
                                 contract=contract, scheme=scheme)
         self.windows = self._build(layout)
 
+        # The two windows meet here, so this is where one's events reach the
+        # other's log: a camera going dark is on the cameras window, and the
+        # MISSION LOG that says so is on the ops window.
+        self._log = self.ops_view.log_panel
+        self.cameras_view.panel.camera_live_changed.connect(self._log_camera)
+
     def _build(self, layout: str) -> list[StationWindow]:
         if layout == 'single_window':
             split = QSplitter(Qt.Horizontal)
@@ -66,6 +73,21 @@ class ShellController:
 
     def apply_findings(self, findings) -> None:
         self.ops_view.apply_findings(findings)
+
+    def set_camera_pi_power(self, state: str) -> None:
+        """camera_pi_power's report: to the RESTART button, and the log."""
+        if state == self.cameras_view.panel.camera_pi_power:
+            return
+        self.cameras_view.set_camera_pi_power(state)
+        self._log.note_power(state)
+
+    def _log_camera(self, camera_id: str, live: bool) -> None:
+        tile = self.cameras_view.panel.tile(camera_id)
+        label = tile.camera.label if tile is not None else camera_id
+        self._log.note(codes.SUBSYSTEM_CAMERAS,
+                       codes.CAMERA_ON if live else codes.CAMERA_OFF,
+                       codes.OK if live else codes.WARN,
+                       camera=label.upper())
 
     def show_all(self) -> None:
         for window in self.windows:

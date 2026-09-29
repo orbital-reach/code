@@ -5,6 +5,8 @@ is invariant 3 in station-contracts.md and the reason the help panel is inline
 rather than a modal dialog.
 """
 
+import time
+
 import pytest
 
 from arm_station.health import codes
@@ -118,7 +120,23 @@ def test_the_history_grows_only_when_something_changes(strip):
 def test_the_newest_line_is_first(strip):
     strip.apply_findings(HEALTHY)
     strip.apply_findings(ARM_DEAD)
-    assert strip.history.item(0).text() == 'THE ARM IS NOT RESPONDING'
+    assert strip.history.item(0).text().endswith('   THE ARM IS NOT RESPONDING')
+
+
+def test_every_line_says_when_it_happened(qapp):
+    at = time.mktime((2026, 9, 29, 14, 5, 30, 0, 0, -1))
+    strip = LogStrip(catalog=CATALOG, clock=lambda: at)
+    strip.apply_findings(ARM_DEAD)
+    rows = {strip.history.item(i).text() for i in range(strip.history.count())}
+    assert '2:05 PM   THE ARM IS NOT RESPONDING' in rows
+    assert all(row.startswith('2:05 PM   ') for row in rows)
+
+
+def test_the_newest_line_shows_while_collapsed(strip):
+    assert not strip.expanded
+    strip.apply_findings(HEALTHY)
+    strip.apply_findings(ARM_DEAD)
+    assert strip.latest_label.text().endswith('THE ARM IS NOT RESPONDING')
 
 
 # --- help ----------------------------------------------------------------

@@ -82,3 +82,74 @@ CONTROLS_DISCONNECTED:
     The station cannot find your controls. Check that the control panel cable
     is plugged in all the way.
   manual_page: 5
+
+# --- Station events --------------------------------------------------------
+# Logged by the station itself when it sees something happen (health/codes.py,
+# "station events"). They only ever add a line to the history. {camera},
+# {mission}, {step} and {steps} are filled in when the line is written.
+
+CAMERA_ON:
+  title: "{camera} CAMERA ON"
+  detail: >-
+    This camera is sending pictures. Look for it in the cameras window.
+  manual_page: 4
+
+CAMERA_OFF:
+  title: "{camera} CAMERA OFF"
+  detail: >-
+    This camera stopped sending pictures. It often comes back by itself. If
+    it does not, ask a grown-up.
+  manual_page: 4
+
+CAMERA_COMPUTER_ON:
+  title: "CAMERA COMPUTER ON"
+  detail: >-
+    The little computer that runs the cameras is awake. The pictures should
+    appear in a moment.
+  manual_page: 4
+
+CAMERA_COMPUTER_OFF:
+  title: "CAMERA COMPUTER OFF"
+  detail: >-
+    The little computer that runs the cameras is turned off, so there are no
+    pictures. A grown-up can press TURN CAMERAS ON.
+  manual_page: 4
+
+CAMERA_COMPUTER_RESTARTING:
+  title: "RESTARTING THE CAMERAS"
+  detail: >-
+    The cameras are being switched off and on again. They will be dark for
+    about two minutes, then come back by themselves.
+  manual_page: 4
+
+CAMERA_COMPUTER_STARTING:
+  title: "CAMERAS STARTING UP"
+  detail: >-
+    The camera computer is waking up. The pictures come back in about a
+    minute.
+  manual_page: 4
+
+CAMERA_RESTART_FAILED:
+  title: "CAMERA RESTART DID NOT WORK"
+  detail: >-
+    The cameras could not be restarted. Ask a grown-up to check the camera
+    computer.
+  manual_page: 4
+
+MISSION_STARTED:
+  title: "MISSION: {mission}"
+  detail: >-
+    A new mission has begun. Read the briefing, then press NEXT.
+  manual_page: 5
+
+MISSION_STEP:
+  title: "STEP {step} OF {steps}"
+  detail: >-
+    You are on this step of the mission. Press NEXT when it is done.
+  manual_page: 5
+
+MISSION_COMPLETE:
+  title: "MISSION ACCOMPLISHED"
+  detail: >-
+    Every step is done. Great flying!
+  manual_page: 5

@@ -273,11 +273,17 @@ class CamerasPanel(QWidget):
     # Asks camera_pi_power to restart the camera Pi. Only asks - see
     # set_camera_pi_power.
     restart_requested = pyqtSignal()
+    # (camera id, live) when a camera starts or stops sending, judged from
+    # camera_info like STANDBY is. A camera never seen is not announced as
+    # off: on a station with six declared and two plugged in, that would be
+    # four lines of noise at every start.
+    camera_live_changed = pyqtSignal(str, bool)
 
     def __init__(self, cameras=(), grid_slots=DEFAULT_GRID_SLOTS, parent=None):
         super().__init__(parent)
         self.setObjectName('camerasPanel')
         self._power = None
+        self._live = {}
 
         self._grid_slots = (grid_slots if grid_slots in GRID_LAYOUTS
                             else DEFAULT_GRID_SLOTS)
@@ -514,10 +520,15 @@ class CamerasPanel(QWidget):
     def apply_liveness(self, liveness) -> None:
         """Put every tile into the state its camera's info age implies."""
         for camera_id, tile in self._tiles.items():
-            if not liveness.is_live(camera_id):
+            live = liveness.is_live(camera_id)
+            if not live:
                 tile.set_standby()
             elif liveness.is_stalled(camera_id):
                 tile.set_waiting()
+            was = self._live.get(camera_id)
+            self._live[camera_id] = live
+            if live != was and (live or was is not None):
+                self.camera_live_changed.emit(camera_id, live)
 
     # --- drawing ---------------------------------------------------------
 

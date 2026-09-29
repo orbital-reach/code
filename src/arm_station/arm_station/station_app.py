@@ -207,7 +207,7 @@ def main(argv=None) -> int:
                                 shell.cameras_view.set_frame(cid, image)))
         # The restart button asks; camera_pi_power answers with a state, and
         # the button is drawn from that answer alone.
-        bridge.camera_pi_power_changed.connect(shell.cameras_view.set_camera_pi_power)
+        bridge.camera_pi_power_changed.connect(shell.set_camera_pi_power)
         shell.cameras_view.panel.restart_requested.connect(
             bridge.request_camera_pi_restart)
 

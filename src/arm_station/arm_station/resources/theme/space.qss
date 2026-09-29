@@ -117,6 +117,11 @@ QLabel#logHelp {
     padding: 6px 8px;
 }
 
+QLabel#logLatest {
+    color: $muted;
+    font-size: 12px;
+}
+
 QListWidget#logHistory {
     background-color: $bg_deep;
     color: $muted;

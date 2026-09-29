@@ -8,6 +8,8 @@ what lets the same widgets serve both the two-monitor and one-monitor layouts.
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QSplitter, QVBoxLayout, QWidget
 
+from arm_station.health import codes
+from arm_station.health.log_model import short_name
 from arm_station.ui.arm_view import ArmViewDrawer
 from arm_station.ui.camera_view import DEFAULT_GRID_SLOTS, CamerasPanel
 from arm_station.ui.control_panel import ControlPanel
@@ -65,6 +67,16 @@ class OpsView(QWidget):
         # which is where the RViz embed lives (D-018).
         self.control_panel = ControlPanel(contract, scheme)
         self.log_panel = LogStrip()
+        # Where a mission is, in the log, so the history reads as a story:
+        # which mission, which step, and when it was finished.
+        self.mission_panel.mission_started.connect(
+            lambda mission: self.log_panel.note(
+                codes.SUBSYSTEM_MISSION, codes.MISSION_STARTED,
+                mission=short_name(mission.name)))
+        self.mission_panel.step_changed.connect(self._log_step)
+        self.mission_panel.mission_completed.connect(
+            lambda _mission: self.log_panel.note(
+                codes.SUBSYSTEM_MISSION, codes.MISSION_COMPLETE))
 
         self.split = QSplitter(Qt.Horizontal)
         if arm_view_side == 'left':
@@ -112,6 +124,13 @@ class OpsView(QWidget):
         else:
             sizes = [total // 2, total // 2]
         self.split.setSizes(sizes)
+
+    def _log_step(self, index: int) -> None:
+        mission = self.mission_panel.mission
+        if mission is None:
+            return
+        self.log_panel.note(codes.SUBSYSTEM_MISSION, codes.MISSION_STEP,
+                            step=index + 1, steps=len(mission.steps))
 
     def apply_findings(self, findings) -> None:
         self.log_panel.apply_findings(findings)
