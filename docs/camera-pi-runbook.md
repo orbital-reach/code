@@ -1,0 +1,207 @@
+# The camera Pi: running it, and proving it works
+
+> STATUS: MIXED. Everything in sections 2–5 was run on 2026-09-29, from the
+> OptiPlex over SSH, and is EMPIRICAL — **except** that the cameras were started
+> with hand-written `ros2 run` commands carrying the parameters
+> `cameras.launch.py` produces, not by the launch file itself. **Section 1 is the
+> open task: nobody has yet run `camera.launch.xml source:=usb` on this board.**
+> Section 6 is FORWARD-LOOKING INTENT.
+
+*Written 2026-09-29, as a handover.*
+
+This is the operational half. `docs/camera-pipeline.md` is the measurement and the
+budget; `docs/station-contracts.md` section 5 is the topic contract; D-016 and D-017
+in `docs/station-decisions.md` are the reasoning. **This file is what to type.**
+
+---
+
+## 1. The open task
+
+Everything below has been proved with `ros2 run`, one node per camera, with
+parameters typed out by hand. What has **not** been run is the launch file that is
+supposed to generate exactly those parameters:
+
+```bash
+ros2 launch arm_bringup camera.launch.xml source:=usb
+```
+
+That should start **one `gscam_node` per `source: usb` camera in `cameras.yaml`** —
+today `overhead` and `side_left` — and put them on the contract topics. If it does,
+P4's hardware half is closed end to end through committed code rather than through a
+scratch script.
+
+**What to check, in order.** Each step rules out a different thing, cheapest first:
+
+```bash
+# a. does the file even resolve and parse?
+ros2 launch arm_bringup camera.launch.xml --show-args
+
+# b. does source:=none still parse HERE, with no ros_gz_bridge installed?
+#    (this board deliberately has no Gazebo runtime - that is the point of the test)
+ros2 launch arm_bringup camera.launch.xml source:=none
+
+# c. the real thing
+ros2 launch arm_bringup camera.launch.xml source:=usb
+```
+
+Then verify with section 3. **Do not stop at `ros2 topic hz`** — see section 4.
+
+If it fails, the likely spots are the `<include>` of `cameras.launch.py` from
+`camera.launch.xml`, and whether the remappings in `camera_remappings()` survive
+being passed through a launch `Node` action rather than `-r` on a command line.
+`src/arm_bringup/test/test_camera_launch.py` (45 tests) already pins what the
+functions *return*; what is unproven is the launch machinery around them.
+
+## 2. Starting and stopping
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/arm_ws/install/setup.bash
+source ~/arm_ws/scripts/station_env.sh     # ROS_DOMAIN_ID + the Fast DDS profile
+```
+
+**All three, every time.** `station_env.sh` is what puts this board on domain 16 and
+pins DDS to the wired link; without it the cameras publish into a graph the station
+cannot see, or over Wi-Fi. `docs/camera-pipeline.md` section 9 has the reasoning.
+
+Stopping: `pkill` needs care on this board — see section 5.
+
+## 3. Proving it works
+
+Four checks. The first three can all pass while the cameras are broken.
+
+```bash
+# 1. the contract topics exist, and NOT under a camera/ sub-namespace
+ros2 topic list | grep '^/cameras'
+#   /cameras/overhead/camera_info
+#   /cameras/overhead/image_raw/compressed
+
+# 2. the right message type
+ros2 topic type /cameras/overhead/image_raw/compressed
+#   sensor_msgs/msg/CompressedImage
+
+# 3. frames are flowing
+ros2 topic hz /cameras/overhead/image_raw/compressed     # ~17 fps at 1600x1200
+ros2 topic bw /cameras/overhead/image_raw/compressed     # ~0.12 MB/msg, ~2 MB/s
+
+# 4. THE ONE THAT MATTERS - look at a picture
+```
+
+For 4, the cheapest honest check with no display and no ROS subscriber:
+
+```bash
+gst-launch-1.0 -q v4l2src device=/dev/video0 num-buffers=4 \
+  ! image/jpeg,width=1600,height=1200,framerate=30/1 \
+  ! jpegparse ! multifilesink location=/tmp/probe%02d.jpg
+python3 -c "
+from PIL import Image; import collections
+im = Image.open('/tmp/probe02.jpg'); im.load()
+c = collections.Counter(im.convert('RGB').getdata())
+top, n = c.most_common(1)[0]
+print('distinct', len(c), '| most common', top, f'{100*n/(im.size[0]*im.size[1]):.1f}%')"
+#   healthy: ~21000 distinct colours, most common well under 5%
+#   broken:  one colour covering 90%+
+```
+
+To check what is actually on the ROS topic rather than the device, subscribe to the
+compressed topic, write `msg.data` to a file and run the same two lines on it.
+
+## 4. Check a picture, not a rate
+
+**The most expensive lesson of 2026-09-29.** `usb_cam` 0.8.1 was the first driver
+tried. It advertised the right mode (`pixel_format: raw_mjpeg`), published the right
+message type on the right topic at a healthy ~20 fps and ~2 MB/s, and emitted JPEGs
+that were *structurally valid* — correct markers, correct dimensions, terminated by
+`EOI`. They decoded to **~95 % solid green.**
+
+`ros2 topic hz` and `ros2 topic bw` were perfectly healthy the entire time.
+
+Four suspects were eliminated before the driver was blamed, and the order is worth
+copying because each step is a minute's work:
+
+| Suspect | Test | Result |
+|---|---|---|
+| The decoder | Decode one frame with **two** decoders (PIL and Qt) | Both said green |
+| The camera | `v4l2-ctl` capture, same mode | Real image, 21 064 colours |
+| Bus contention | Run a **single** camera | Still green |
+| Resolution | 1600x1200, 1280x720, 640x480 | ~95 % green at each |
+
+`gscam` over `v4l2src ! image/jpeg ! jpegparse` reads the same camera and the same
+mode correctly. `docs/camera-pipeline.md` section 4 carries the full account.
+
+## 5. Traps on this specific board
+
+**Power, and it has crashed the board three times.** This Pi logs
+`hwmon hwmon1: Undervoltage detected!` at **every boot**, before anything runs, so the
+supply is marginal at idle. Sustained per-frame pixel work finishes the job: it hard
+crashed under OpenCV MJPEG decode (twice) and under `v4l2_camera`'s YUYV→rgb8
+conversion (once). Pass-through is therefore a **stability** requirement here, not
+only a bandwidth one.
+
+```bash
+journalctl -b -k | grep -i undervoltage        # vcgencmd does NOT work on this image
+cat /sys/class/hwmon/hwmon1/in0_lcrit_alarm    # 0 = healthy
+```
+
+Keep other USB loads off the Pi's own ports — a backlit keyboard and later a backlit
+mouse were each implicated. The cameras themselves are on the self-powered hub and
+are not the load that matters.
+
+**`pkill -f <pattern>` kills the shell running it.** Already documented in
+`docs/station-gui-testing.md` section 4, which splits the string to avoid it. A
+bracket also works and is shorter: `pkill -f "[u]sb_cam_node_exe"`. This bit twice in
+one session, both times looking like a hung command rather than a suicide.
+
+**Process names are truncated to 15 characters**, so `pgrep -x`, `pgrep -c` and
+`ps -C` all silently match nothing for `v4l2_camera_node`, `usb_cam_node_exe` and
+`gscam_node` alike:
+
+```bash
+pgrep -xc v4l2_camera_node        # 0, always - and no error
+pgrep -fc "[v]4l2_camera_node"    # correct
+ps -o pcpu= -p "$(pgrep -f '[g]scam_node' | paste -sd,)"   # CPU, by pid
+```
+
+Reading that 0 as "nothing is running" is how you conclude a launch failed when it
+did not.
+
+**Background launches die with their shell** unless detached:
+`setsid nohup <cmd> > /tmp/x.log 2>&1 < /dev/null &`. Check with `pgrep` before
+concluding anything.
+
+**`/dev/v4l/by-path/` entries are RELATIVE symlinks** (`../../video0`). `v4l2_camera`
+resolves them; `usb_cam` did not, and tried to open `/dev/../../video0`.
+`cameras.launch.py`'s `device_for()` resolves at launch for every driver. Bind by port
+path regardless — these modules **all report `SerialNumber: SN0001`**, so
+`/dev/v4l/by-id/` holds an entry for only one of them and the other is silently
+absent.
+
+**Each camera claims two video nodes** (capture at `index0`, metadata at `index1`), so
+two cameras enumerate `video0`+`video1` and `video2`+`video3`. The pair to open is
+`video0` and `video2`. Check `.../index0` in `by-path`, never count `/dev/video*`.
+
+**This `v4l2-ctl` build has no `--stream-to-pattern`.** Use `--stream-to=file` and
+split on the `FFD8` start-of-image marker.
+
+**`curl` to `https://packages.ros.org` fails** with a certificate-name mismatch on
+this board's Wi-Fi, though `apt` is fine because it uses plain HTTP. Unresolved;
+suspect interception on that network. It will bite anything doing HTTPS from here.
+
+**apt lists go stale and the failure names the wrong thing.** Installing `gscam`
+failed to fetch `libpciaccess-dev`, an *Ubuntu* package superseded since the lists
+were built. `sudo apt-get update` first, always.
+
+## 6. Not yet done
+
+- **Section 1's task** — the launch file itself.
+- **Three and five cameras.** Everything measured so far is two. Section 5a's
+  isochronous-reservation failure has not been reproduced *or* ruled out above two,
+  and `uvcvideo quirks=128` is still at its default.
+- **`net.core.rmem_max` is still 212992 here**, the Linux default.
+  `docs/camera-pipeline.md` section 5b wants 8–16 MB on **both** hosts. 0.12 MB
+  compressed frames fit it far better than 0.92 MB raw ones did, so this has not bitten
+  — but it is untuned.
+- **Long runs.** Everything has been minutes. The brown-out in section 10 happened
+  after roughly twenty, which is the question that actually matters for an exhibit.
+- **Recovery** (`camera-pipeline.md` section 5c) — unbind/rebind and power-cycling a
+  wedged camera are still untested.
