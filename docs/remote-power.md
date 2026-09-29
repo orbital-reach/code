@@ -3,9 +3,8 @@
 > STATUS: MIXED. **Section 2 and the stage 1 result in section 7 are
 > EMPIRICAL**, measured on the camera Pi on 2026-09-29. **The GPIO3 wake works on
 > this board.** Section 11 (the ESP32, flashed and answering on the network) is
-> also EMPIRICAL. **Stage 2 is half done**: the endpoint works, but the relay has
-> not yet woken a halted Pi. Everything else is FORWARD-LOOKING INTENT, and J2
-> has not been touched.
+> also EMPIRICAL, and so is **stage 2: the ESP32 has woken a halted Pi over
+> Wi-Fi.** Stages 3–4 are FORWARD-LOOKING INTENT, and J2 has not been touched.
 >
 > **Corrected later on 2026-09-29.** The first version described J2 as "two
 > 2-pin headers" and ruled out `GLOBAL_EN`. Both were wrong, and it missed that
@@ -326,12 +325,25 @@ One GPIO, one endpoint, one function. Verify: halt the Pi from the OptiPlex,
 call the endpoint, and confirm the cameras come back on their own — which also
 re-proves `arm-cameras.service` end to end.
 
-> **In progress, 2026-09-29.** Built with the relay module (section 6.1) and
-> ESPHome (section 11). `scripts/pi_wake.sh` is the endpoint call. Verified so
-> far: the endpoint accepts only the right password, and two pulses sent to the
-> *running* Pi left it untouched (same `uptime -s`, cameras still `active`).
-> **Not yet verified:** that the relay clicks audibly, and the real test — halt,
-> `scripts/pi_wake.sh`, cameras back.
+> **PASSED, 2026-09-29.** Built with the relay module (section 6.1) and
+> ESPHome (section 11); `scripts/pi_wake.sh` is the endpoint call. The endpoint
+> accepts only the right password. Two pulses sent to the *running* Pi left it
+> untouched (same `uptime -s`, cameras still `active`). Then the real test: the
+> Pi was halted, woken by `scripts/pi_wake.sh`, and the station showed the feeds.
+> From the OptiPlex: the previous boot's journal ends in a clean
+> `systemd-shutdown` at 17:41:35, the new boot started 17:43:07, and
+> `arm-cameras.service` came up `active` with `NRestarts=0`. The ESP32 was still
+> powered from the OptiPlex's USB port at the time.
+>
+> **Same boot, a power warning:** `throttled=0x50000` (under-voltage and
+> throttling *have occurred*), from one event:
+> ```
+> [   63.010575] orbitalreach kernel: hwmon hwmon1: Undervoltage detected!
+> ```
+> followed by `Voltage normalised` 4 s later, at about the time the cameras
+> start. The 16:42 boot read `throttled=0x0`. This is not the ESP32, whose
+> relay contacts have no electrical path to the Pi's supply. It is section 8's
+> margin, still there with the desktop gone.
 
 **Stage 3 — ESP32 reset.**
 Only after stage 2 is reliable. First decide between `RUN` and `GLOBAL_EN`
@@ -391,7 +403,8 @@ still a problem to solve.**
 6. **Where does the ESP32 get power, and what happens when *it* dies?** It
    becomes part of the trailer's critical path the moment anyone relies on it.
    Not from the Pi's 5 V pins: that adds load to the supply section 8 is worried
-   about.
+   about. **Partly answered 2026-09-29:** its own USB wall brick. See section 11,
+   "Running it from a USB brick".
 7. **`RUN` or `GLOBAL_EN` for the reset line?** `GLOBAL_EN` power-cycles
    everything the PMIC feeds and is the stronger recovery. `RUN` only resets the
    SoC, and it is 3.3 V, so it is gentler to interface. Section 4.3.
@@ -470,3 +483,26 @@ Traps met on the way, each with the text it showed:
 
 The Archer's 2.4 GHz channel moved from 7 to 4 between scans. That is
 auto-channel, and harmless.
+
+### Running it from a USB brick
+
+The firmware needs nothing from the OptiPlex. It boots, joins `arm-wireless`,
+and serves the endpoint on its own, and firmware updates go over Wi-Fi
+(`esphome run … --device remote-power.local`, using the OTA password). USB is
+only needed if `secrets.yaml` is lost. So any **5 V USB wall brick of 1 A or
+more** is enough: the ESP32 peaks at a few hundred mA on Wi-Fi, and the relay
+coil draws about 70 mA.
+
+- **A wall brick, not a battery pack.** Many power banks switch themselves off
+  when the draw is low, and the ESP32 idles low.
+- **Not a Pi USB port.** It would add load to the supply section 8 is worried
+  about, and a later J2 power cycle would reset the ESP32 along with the Pi,
+  which defeats stage 4.
+- **The relay coil is fed from the dev board's 5 V pin**, which is USB power
+  after the board's input diode, so a brick feeds it the same way the OptiPlex
+  did.
+- **If `arm-wireless` is down** (the Archer off), ESPHome reboots the ESP32
+  after 15 minutes without Wi-Fi, and raises `remote-power-fallback` in the
+  meantime. GPIO26 is not a strapping pin, so those reboots should not click the
+  relay. **Unverified:** listen for a click when the brick is first plugged in.
+  A click there would be a spurious wake, harmless to a running Pi.
