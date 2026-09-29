@@ -1,10 +1,9 @@
 # Remote wake and reset for the camera Pi, with an ESP32
 
-> STATUS: MIXED, and mostly a PLAN. **Section 2 is EMPIRICAL** — those readings
-> were taken off the camera Pi on 2026-09-29. Everything from section 4 onward
-> is FORWARD-LOOKING INTENT: no ESP32 has been wired to anything, and the
-> jumper-wire test in stage 1 has **not** been run. Do not treat the wake as
-> working until that stage passes.
+> STATUS: MIXED. **Section 2 and the stage 1 result in section 7 are
+> EMPIRICAL**, measured on the camera Pi on 2026-09-29. **The GPIO3 wake works on
+> this board.** Everything else from section 4 onward is FORWARD-LOOKING INTENT:
+> no ESP32 has been wired to anything, and J2 has not been touched.
 >
 > **Corrected later on 2026-09-29.** The first version described J2 as "two
 > 2-pin headers" and ruled out `GLOBAL_EN`. Both were wrong, and it missed that
@@ -246,6 +245,45 @@ whenever something opens its USB serial port. On the Pi's wake pin, a glitch
 is only a spurious wake. On J2 it is a spurious power cycle. Use GPIO 25, 26,
 27, 32 or 33.
 
+### 6.1 Parts on hand (2026-09-29)
+
+**A 1-channel hobby relay module.** Its signal side is `S` / `+` / `-`. Its
+contact side is three screw terminals: NO, NC and, between them, the common.
+The contacts are rated 10 A / 28 VDC.
+- **Its contacts are an ideal isolator.** They are a dry switch with no
+  electrical connection to the ESP32 at all, so they can sit across pin 5–6 or
+  across `GLOBAL_EN`–GND despite the 5 V. Wire **common → the Pi signal pin,
+  NO → Pi GND**, never NC. NC would hold the line low whenever the relay is
+  unpowered.
+- **Check the coil voltage** printed on the relay cube. `SRD-05VDC-…` is common
+  and means 5 V, fed to `+` from the ESP32 board's 5 V/VIN pin. Whether a
+  3.3 V ESP32 signal drives `S` reliably depends on the module (most `S/+/-`
+  modules have their own driver transistor and do). Test it before trusting it.
+- **Known weakness:** a 10 A relay is made for switching real current. Switching
+  the Pi's ~1 mA pull-up is "dry circuit" duty, and power-relay contacts are not
+  guaranteed to make reliable contact there. It usually works, but the failure
+  mode is an occasional wake that does not happen. It also clicks, and a floating
+  `S` at ESP32 boot can click it, so use a boot-quiet pin.
+
+**One S8050 (NPN) and one S8550 (PNP)**, small TO-92 transistors.
+- **The S8050 is the right part** for an open-collector pull-down:
+  collector → Pi pin, emitter → Pi GND *and* ESP32 GND, base ← ESP32 pin through
+  about **1–4.7 kΩ**, plus about **10 kΩ base → emitter** so it stays off while the
+  ESP32 boots. Its collector rating (~25 V) handles `GLOBAL_EN`'s 5 V. It is
+  silent and has no contact-wear or dry-circuit issue, but the grounds are
+  shared (not isolated).
+- **The S8550 is not useful here.** It is a PNP high-side switch, and every line
+  in this plan needs pulling *low*.
+- **The resistors are not on hand yet.** Never drive the base straight from an
+  ESP32 pin.
+- **TO-92 leg order varies by maker** (E-B-C is common for S8050, but not
+  universal). Confirm it with the part's datasheet or a meter's diode test
+  before wiring.
+
+**With only these parts, only one line can be built** (one relay, one useful
+transistor). Two lines need a second relay or a second S8050, e.g. the relay
+on one and the S8050 on the other.
+
 ## 7. Staged plan
 
 Each stage is a gate: it proves one thing, and its failure is unambiguous.
@@ -272,6 +310,15 @@ cameras came back with nothing typed: `arm-cameras.service` active, both feeds
 publishing. **If it does not boot, stop** and re-read the EEPROM settings in
 section 2 before building anything.
 
+> **PASSED, 2026-09-29.** Halted by hand, pins 5 and 6 jumpered, board booted,
+> and the station showed both camera feeds with nothing typed on the Pi. From
+> the OptiPlex: the previous boot's journal ends in a clean `systemd-shutdown`
+> (`Syncing filesystems and block devices.` at 16:40:51), the board was back up
+> about two minutes later, `arm-cameras.service` is `active` with `NRestarts=0`,
+> and `throttled=0x0`. Stage 0 was skipped. The Pi has no RTC, so early-boot
+> timestamps such as `ActiveEnterTimestamp` read *before* the halt time until
+> NTP corrects the clock. Compare against `uptime -s`, not the journal.
+
 **Stage 2 — ESP32 wake only.**
 One GPIO, one endpoint, one function. Verify: halt the Pi from the OptiPlex,
 call the endpoint, and confirm the cameras come back on their own — which also
@@ -281,9 +328,16 @@ re-proves `arm-cameras.service` end to end.
 Only after stage 2 is reliable. First decide between `RUN` and `GLOBAL_EN`
 (section 4.3). If J2 turns out to be bare holes, soldering a header into it is
 the first irreversible step in this plan; everything before it is jumper wires.
-A jumper test works here too: short `RUN` or `GLOBAL_EN` to J2's middle pin
-on a running Pi and watch it reboot. That is a hard reset, so do it only with
-nothing writing to the SD card.
+**Jumper-test J2 on a *halted* Pi first.** Run `shutdown -h now`, then short
+`GLOBAL_EN` (square pad) to J2's middle pin. It should boot exactly as stage 1
+did. Everything is already synced, so this proves the J2 layout at no risk.
+Only after that, if wanted: the same short on a *running* Pi should reboot it.
+That is a hard reset, so do it only with nothing writing to the SD card.
+
+**If `GLOBAL_EN` passes both tests, it alone covers wake *and* reset**, so one
+line could replace two. The trade: a stray pulse on GPIO3 does nothing to a
+running Pi, while a stray pulse on `GLOBAL_EN` cuts its power. See open
+question 9.
 
 **Stage 4 — the automatic ping watchdog.**
 Last, and only if stages 2 and 3 have been stable for a while. An automatic
@@ -334,6 +388,10 @@ still a problem to solve.**
    SoC, and it is 3.3 V, so it is gentler to interface. Section 4.3.
 8. **Adopt `gpio-shutdown`?** It gives a clean shutdown with no SSH, at the cost
    of turning the wake pin into a toggle. Section 4.2.
+9. **One line or two?** `GLOBAL_EN` alone may do wake and reset (stage 3). Two
+   lines (GPIO3 for the routine wake, J2 only for recovery) keep the everyday
+   path unable to hurt a running board. The parts on hand build exactly one
+   line (section 6.1), so this decides what to buy.
 
 ## 11. The ESP32 on hand (observed 2026-09-29)
 
