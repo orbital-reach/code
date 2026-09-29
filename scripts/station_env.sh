@@ -26,6 +26,23 @@
 # cannot change that one - set it before sourcing ROS if you need to. They
 # leave ROS_DOMAIN_ID alone.
 #
+# One more key is read here rather than passed through as-is:
+#
+#     # Keep ROS on the wired link while it is up (docs/camera-pipeline.md).
+#     ARM_DDS_PROFILE=~/.config/arm_station/fastdds.xml
+#
+# A Fast DDS profile whose interfaceWhiteList names this machine's wired
+# address. It becomes FASTRTPS_DEFAULT_PROFILES_FILE only if every <address>
+# in it is on this machine right now. A machine on both Wi-Fi and the station
+# switch otherwise sends DDS traffic over both (measured 2026-09-28: a third
+# of the Pi's bytes came in over Wi-Fi). But a whitelist naming an address
+# that is not there - cable out, switch off, or started before DHCP answered -
+# does not fall back: Fast DDS logs "All whitelist interfaces were filtered
+# out" and even two nodes on the same machine stop seeing each other. So no
+# address, no profile, and ROS uses every interface as it did before. Checked
+# once, when this is sourced: a node that is already running keeps what it
+# started with.
+#
 # Safe to source from an interactive shell: no output, no exit, no set -e/-u.
 
 ARM_STATION_ROS_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/ros.env"
@@ -45,4 +62,23 @@ if [ -f "$ARM_STATION_ROS_ENV" ]; then
     fi
   done < "$ARM_STATION_ROS_ENV"
   unset _arm_line _arm_key
+fi
+
+if [ -z "${FASTRTPS_DEFAULT_PROFILES_FILE+set}" ] && [ -n "${ARM_DDS_PROFILE:-}" ]; then
+  _arm_profile="${ARM_DDS_PROFILE/#\~\//$HOME/}"
+  if [ -f "$_arm_profile" ]; then
+    _arm_have=" $(hostname -I 2>/dev/null || true) "
+    _arm_ok=
+    for _arm_addr in $(sed -n 's:.*<address>\([^<]*\)</address>.*:\1:p' "$_arm_profile"); do
+      case "$_arm_have" in
+        *" $_arm_addr "*) _arm_ok=${_arm_ok:-yes} ;;
+        *) _arm_ok=no ;;
+      esac
+    done
+    if [ "$_arm_ok" = yes ]; then
+      export FASTRTPS_DEFAULT_PROFILES_FILE="$_arm_profile"
+    fi
+    unset _arm_have _arm_ok _arm_addr
+  fi
+  unset _arm_profile
 fi

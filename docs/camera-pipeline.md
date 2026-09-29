@@ -1,11 +1,14 @@
 # The multi-camera pipeline
 
-> STATUS: FORWARD-LOOKING INTENT, with three exceptions. **No camera hardware has
-> been connected to anything yet.** Every bandwidth figure below is arithmetic, not
-> measurement. The only EMPIRICAL items are the apt package versions in section 4,
+> STATUS: MIXED. **Two cameras are now connected and measured (2026-09-28) — see
+> section 6a, which is EMPIRICAL and supersedes the arithmetic in section 3 for the
+> two-camera case.** Sections 1-5 remain FORWARD-LOOKING INTENT for the five-camera
+> case: nothing above two cameras has been tested, and the isochronous-reservation
+> failure in section 5a has *not* been reproduced or ruled out at five. Section 7
+> is now partly EMPIRICAL (see 6a). Section 8's current budget is **wrong** and is
+> corrected in 6a. Other EMPIRICAL items: the apt package versions in section 4,
 > the `net.core.rmem_max` reading in section 5, and the fact that `v4l2_camera` is
-> not currently installed on the dev machine. Section 6 is the plan for turning the
-> rest of this into measurement.
+> not currently installed on the dev machine.
 
 *Written 2026-09-22, from the design discussion that produced D-015 and D-016.*
 
@@ -170,6 +173,109 @@ cannot carry its raw output. Believe it.
 
 **Record the results in this file and change the STATUS banner** when you do.
 
+> Note a bug in the command block above: `/dev/video1` is **not** the second camera.
+> Each of these Arducams claims two video nodes (capture at `index0`, metadata at
+> `index1`), so a two-camera Pi enumerates `video0`+`video1` for the first and
+> `video2`+`video3` for the second. The pair to stream is `video0` and `video2`.
+> Check `.../index0` in `/dev/v4l/by-path/` rather than counting `/dev/video*`.
+
+## 6a. Results — 2026-09-28 (EMPIRICAL)
+
+Two Arducam 8 MP UVC modules on a self-powered Genesys Logic hub, Pi 4B, Ubuntu
+24.04, kernel 6.8.0-1064-raspi. Both enumerate at 480M as predicted. Measured with
+MJPEG delivered **undecoded** (`CAP_PROP_CONVERT_RGB=0`), i.e. the pass-through
+shape section 2 requires — not the `v4l2_camera` decode path.
+
+All runs: 150-300 frames, exposure pinned manual (see "auto-exposure" below).
+
+| Mode | per camera, both streaming | drops | worst gap |
+|---|---|---|---|
+| 1600x1200 (4:3) | 27.3 fps, ~50 KB, **~10-12.5 Mbps** | 0 | 41 ms |
+| 1920x1080 (16:9 crop) | 30.1 fps, ~46 KB, ~11 Mbps | 0 | 36 ms |
+| 1280x720 (16:9 crop) | 27.3 fps, ~22 KB, ~5 Mbps | 0 | 40 ms |
+| 800x600 (4:3) | 27.4 fps, ~14 KB, ~3 Mbps | 0 | 40 ms |
+
+**Two cameras cost nothing over one.** Single-camera baseline at 720p was also
+27.3 fps; adding the second changed neither frame rate nor drop count. Bus
+contention does not appear at two.
+
+**Section 3's 44 Mbps/camera estimate is roughly 4x too pessimistic.** These
+modules rate-control to a near-constant frame size: under max gain and max
+brightness (amplified sensor noise, deliberately incompressible) 1600x1200 gave
+avg 55 KB / **peak 57 KB** — a distribution so tight that per-camera bitrate is
+bounded and scene-independent. Budget **~12.5 Mbps per camera at 1600x1200**,
+so five ≈ 63 Mbps, not 220. Bandwidth is not the constraint it was feared to be.
+
+**`VIDIOC_STREAMON: No space left on device` (section 5a) did not occur** at two
+cameras, with `uvcvideo` quirks left at the default (`/sys/module/uvcvideo/
+parameters/quirks` = `4294967295`, i.e. unset). No `quirks=128` needed *so far*.
+This is the finding least safe to extrapolate: isochronous reservation scales with
+camera count, and two is a weak test of it. Section 5a stands as written for five.
+
+### What actually bit, which was none of section 5's three
+
+**Power.** The Pi hard-crashed twice mid-test (22:35:01, 22:36:45), the second
+leaving `hwmon hwmon1: Undervoltage detected!` in the journal — the Pi's own PMIC
+on its 5 V input rail, not the hub's. Recovered by unplugging a backlit USB
+keyboard from the Pi's own ports. Two contributors, both avoidable:
+
+- **Section 8's current figure is wrong.** These modules declare
+  `bMaxPower = 500 mA` each, not the assumed 150-350 mA. Five declare **2.5 A**,
+  which a 5 V/3 A brick does *not* cover with margin. Size the hub supply from
+  500 mA/camera. (The hub is genuinely self-powered — `bmAttributes 0xe0` — so
+  this load lands on its brick, not the Pi.)
+- **Do not put other USB loads on the Pi itself.** Keyboard and mouse were on the
+  Pi's own ports while the cameras were on the hub. That plus CPU load was enough
+  to sag the rail. Check `/sys/class/hwmon/hwmon1/in0_lcrit_alarm` (0 = healthy);
+  `vcgencmd` does not work on this Ubuntu image (no `/dev/vcio`).
+
+The crash happened while decoding MJPEG in OpenCV — the exact anti-pattern
+section 2 forbids. The no-decode runs above never tripped it, temperature stayed
+49-52 °C. This is a second, independent argument for pass-through: it is a
+*power* requirement on a Pi, not only a throughput one.
+
+### Confirmed traps
+
+- **Both cameras report `SerialNumber: SN0001`.** `/dev/v4l/by-id/` therefore
+  contains **one** entry pair, for whichever enumerated last — the other camera is
+  silently absent. Binding by-id yields one camera and an enumeration race.
+  Section 5's "bind by port path" rule is confirmed and is not optional:
+  ```
+  /dev/v4l/by-path/platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.1:1.0-video-index0
+  /dev/v4l/by-path/platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.2:1.0-video-index0
+  ```
+- **The section 6 "useful tell" fired exactly as described.** MJPEG offers 30 fps
+  at every resolution; YUYV caps at **10 fps** at 720p/800x600/640x480 and is not
+  offered at all above 720p. The bus cannot carry raw output. MJPEG is mandatory.
+- **Autofocus (section 7) is present but defaults off** — `Focus, Automatic
+  Continuous` reads 0, `Focus, Absolute` 1. The per-boot disable is not needed on
+  these units as shipped, but the control exists, so something could turn it on.
+
+### Auto-exposure is a frame-rate trap
+
+`Exposure, Dynamic Framerate` (`0x009a0903`) reads **1** on these modules although
+its own default is 0. It lets the sensor halve frame rate to lengthen exposure, so
+in a dim room a camera silently runs slow and looks like bus contention. First
+720p measurement was **18.3 fps** for this reason alone; pinning exposure took the
+same camera to 27.4 fps with no other change. Per boot, per camera:
+
+```
+Auto Exposure                0x009a0901 = 1   # manual
+Exposure Time, Absolute      0x009a0902 = 157 # 100us units; tune to the enclosure
+Exposure, Dynamic Framerate  0x009a0903 = 0   # do not trade fps for exposure
+```
+
+The exhibit's enclosure needs enough light that a fixed exposure is viable; this
+is a lighting requirement, not only a software setting. Note nothing here hits a
+full 30 fps at 4:3 — 27.3 fps appears to be this sensor's real ceiling in those
+modes, and 1920x1080 is the only mode that reached 30.1.
+
+### Still unmeasured
+
+Three, five cameras; DDS/`rmem_max` behaviour (section 5b) — untested, no ROS node
+was involved in any of the above; Ethernet transport to the station; and the
+recovery procedures in section 5c.
+
 ## 7. Module selection notes
 
 The modules under consideration are Arducam 8 MP **IMX219** USB 2.0 UVC, metal case.
@@ -195,10 +301,21 @@ The modules under consideration are Arducam 8 MP **IMX219** USB 2.0 UVC, metal c
 
 ## 8. Hub notes
 
-Powered USB 3.0, with a genuinely external supply. A 5 V/3 A brick covers five
-cameras (~2 A at 150–350 mA each) with margin — **provided nothing else is plugged
-in**. A "smart charging port" advertising 2.4 A shares that same 3 A budget; using it
-puts the hub over. Leave it empty.
+Powered USB 3.0, with a genuinely external supply.
+
+> **CORRECTED 2026-09-28 (EMPIRICAL, see 6a).** The current figure below is wrong.
+> The actual modules declare `bMaxPower = 500 mA` each, not 150–350 mA. Five declare
+> **2.5 A**, so a 5 V/3 A brick has almost no margin rather than comfortable margin.
+> Size the supply at 500 mA/camera — for five that means a 4 A+ brick, or splitting
+> the cameras across two powered hubs. Undervoltage here crashes the Pi outright; it
+> did twice on 2026-09-28.
+
+~~A 5 V/3 A brick covers five cameras (~2 A at 150–350 mA each) with margin~~ —
+**provided nothing else is plugged in**. A "smart charging port" advertising 2.4 A
+shares that same 3 A budget; using it puts the hub over. Leave it empty.
+
+Keep other USB loads off the *Pi's own* ports too, not just the hub's. A backlit
+keyboard on the Pi was enough to help sag its 5 V rail (6a).
 
 The hub adds no bandwidth. Everything still funnels through one port on the Pi 4's
 VL805, so there is no performance reason to buy a better hub — only a reliability
