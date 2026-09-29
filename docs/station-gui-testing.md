@@ -289,6 +289,51 @@ outranks `WARN` in `LogModel.worst()`. The collapsed strip then reads CONTROLS
 UNPLUGGED however hard the arm is leaning on a wall. Publish zeros between
 pushes, as `keyboard_teleop` does.
 
+### Lessons from the teardown hunt (2026-09-28)
+
+The fixes are recorded above. These are about how the hunt itself went wrong,
+because each of these mistakes is easy to make again.
+
+**Test a teardown by closing a pty the way a terminal does, with a gap.**
+Neither a plain `kill -HUP` nor closing the pty straight after signalling it
+reproduced the orphaned stack. Close together, the two SIGHUPs merge into one.
+It took `os.killpg(pid, SIGHUP)`, then 50 ms, then closing the master. Use
+`test_station_launcher.py::reaps_when_its_terminal_closes` as the harness. For
+the whole stack, make the same moves against the real `run_station.sh`,
+headless (`QT_QPA_PLATFORM=offscreen`) and on a domain of its own.
+
+**A signal experiment needs a control case, and the PID it thinks it has.** In
+an agent's tool shell, job control is on. So `setsid cmd &` forks, and `$!` is a
+parent that has already exited: every signal sent to it went nowhere. The first
+"result" here was that the launcher's cleanup never runs on SIGHUP, and it was
+false. A control case that had to pass (a normal exit runs the cleanup) exposed
+it. Put `set +m` before `setsid ... &`, or find the process by its argv. The
+`pkill -f` trap above also produces phantom matches: a check reported
+`run_station.sh` still running, and the match was the tool's own command line.
+
+**Run a new regression test against the bug before trusting it.** The first
+bridge-signal test passed even with rclpy's default handlers put back. The app
+installs its own handlers before `rclpy.init()`, and rclpy's defaults did not
+stop them running. It became a real test only once it waited for the node
+rather than for the handlers, and was seen to fail on the original code with
+the original symptom. The terminal-close test got the same check: it fails
+every run on the old launcher and passes every run on the new one.
+
+**Ask `/proc` before trusting the code, or this doc.** This doc once blamed the
+GUI's survival of SIGTERM on Qt installing no handler. It was wrong, and
+`SigCgt` settled it in seconds:
+
+```bash
+grep -E '^Sig(Cgt|Ign)' /proc/<pid>/status   # bit N-1 set = signal N caught/ignored
+```
+
+Run a script, too, rather than only reading it.
+`ros_environment/environment/1.ros_discovery.sh` reads as if sourcing ROS forces
+`ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` over any value already set. Sourced
+for real, a set value survives (LOCALHOST stays LOCALHOST), and SUBNET only
+fills in when the variable is unset. That matches the `set-if-unset` in the
+`.dsv` beside it, not the `.sh`.
+
 ## 5. What the Pi actually has
 
 ```
