@@ -264,3 +264,25 @@ If the second is empty, local is a strict superset and nothing can be lost:
 `git reset --soft origin/main` keeps every file while dropping the duplicate
 commit, and one `git commit` records only the genuine difference. Tag first — the
 reset rewrites local history, and the tag is what makes it reversible.
+
+**If neither side is a superset**, the two machines did *different* work, and
+the reset above would throw one side away. Merge instead:
+`git tag -f pre-merge-backup HEAD`, then `git merge origin/main`. Where both
+sides edited the same doc, **resolve toward what is true of the hardware**, not
+toward whichever side is newer. Mark the other side's overtaken lines
+**Superseded** rather than deleting them, and check afterwards with
+`git diff pre-merge-backup` that every removed line was removed on purpose.
+This happened on 2026-09-29 (`23d5b7a`): a parallel session had written "GPIO25
+wake, GPIO26 reset" into `docs/remote-power.md` before the hardware was built
+with GPIO26 as the wake.
+
+**An assistant here cannot fetch.** Its shell has no GitHub credentials:
+
+```
+fatal: could not read Username for 'https://github.gatech.edu': terminal prompts disabled
+```
+
+So `git status` in a fresh session is only as current as the last time *you*
+synced. Before an assistant starts on a doc another machine might also be
+editing, sync first, or it will build on a stale copy and produce exactly this
+kind of divergence.
