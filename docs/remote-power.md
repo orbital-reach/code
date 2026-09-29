@@ -5,6 +5,12 @@
 > is FORWARD-LOOKING INTENT: no ESP32 has been wired to anything, and the
 > jumper-wire test in stage 1 has **not** been run. Do not treat the wake as
 > working until that stage passes.
+>
+> **Corrected later on 2026-09-29.** The first version described J2 as "two
+> 2-pin headers" and ruled out `GLOBAL_EN`. Both were wrong, and it missed that
+> `GLOBAL_EN` sits at **5 V**. Section 4.3's J2 facts come from Raspberry Pi
+> forum posts, some quoting a Raspberry Pi engineer. **They are sourced, not
+> measured on this board.**
 
 *Written 2026-09-29, to be picked up later. Nothing here is urgent, and nothing
 here should be built before the power supply question in section 8 is settled.*
@@ -21,8 +27,12 @@ Two separate needs, which need different mechanisms and are easy to conflate:
 
 | Need | State the Pi is in | Mechanism |
 |---|---|---|
-| **Wake** | cleanly halted, PSU still on | GPIO3 (pin 5) → GND |
-| **Reset** | hung, crashed, or browned out | `RUN` pads → GND |
+| **Wake** | cleanly halted, PSU still on | 40-pin header: GPIO3 (pin 5) → GND (pin 6) |
+| **Reset** | hung, crashed, or browned out | J2: `GLOBAL_EN` or `RUN` → J2's middle GND pin |
+
+**These are two different places on the board.** Pins 5 and 6 are on the
+40-pin GPIO header. J2 is a separate 3-hole footprint. The stage 1 test uses
+only the 40-pin header.
 
 **A wake will not recover a hung board**, because nothing is running to be
 woken. That distinction is the single most important thing on this page.
@@ -58,6 +68,21 @@ anything else.**
 
 Board: Raspberry Pi 4 Model B Rev 1.5.
 
+Also read on 2026-09-29, over SSH from the OptiPlex:
+
+- **I²C1 is enabled.** `/boot/firmware/config.txt` line 11 is
+  `dtparam=i2c_arm=on`, and `/dev/i2c-1` exists. That muxes GPIO3 as I²C1 SCL
+  **while the Pi is running**. It does not affect the wake: in halt, the
+  bootloader owns GPIO3. It does matter for the `gpio-shutdown` option in
+  section 4.2 and for open question 5.
+- **No GPIO tools are installed.** `gpiod` (1.6.3) is available from apt but not
+  installed.
+- **`/dev/gpiochip0` is `root:dialout`**, and `orbitalreach` is not in `dialout`
+  on the Pi. Reading GPIO without sudo needs `sudo usermod -aG dialout orbitalreach`.
+- **Power at the time looked healthy:** up 2 h after dropping the desktop,
+  `vcgencmd get_throttled` = `throttled=0x0`, and no `Undervoltage` lines in this
+  boot's kernel log. Whether the supply itself was replaced is not recorded.
+
 ## 3. Why not the alternatives
 
 Recorded so this is not re-litigated later.
@@ -80,7 +105,7 @@ Recorded so this is not re-litigated later.
 
 ## 4. The mechanism
 
-### Wake, from a clean halt
+### 4.1 Wake, from a clean halt
 
 ```bash
 sudo shutdown -h now
@@ -89,19 +114,71 @@ sudo shutdown -h now
 Then short **GPIO3 (physical pin 5)** to **GND (physical pin 6)** briefly —
 about 100 ms. The firmware boots the board.
 
-Pins 5 and 6 are adjacent on the 40-pin header, which is what makes the
-jumper-wire test in stage 1 trivial.
+**Finding them.** Pin 1 is at the end of the header *furthest from the
+USB/Ethernet ports*, and its solder pad on the underside is square. Odd pins
+(1, 3, 5 …) are the inner row and even pins (2, 4, 6 …) are the row along the
+board edge. So pins 5 and 6 are **the third pair from the pin-1 end, directly
+across from each other**, not side by side in one row.
 
-### Reset, from a hang
+| | inner row | edge row |
+|---|---|---|
+| pair 1 | 1 — 3V3 | 2 — **5 V** |
+| pair 2 | 3 — GPIO2 | 4 — **5 V** |
+| pair 3 | **5 — GPIO3** | **6 — GND** |
 
-The Pi 4B carries two unpopulated 2-pin headers. **Check the silkscreen on the
-actual board before soldering** — they do different things and one of them is
-not what you want:
+**Pin 4 is 5 V, and it is still live while the Pi is halted.** It sits next to
+pin 6 along the edge row and diagonally from pin 5. A slip from 4 to 6 shorts
+the power supply, and 5 V into GPIO3 can damage the SoC. Do not bridge the
+pins with a screwdriver or tweezers. Push a female-to-female jumper onto
+**pin 6 first**, then touch its other end to **pin 5**.
 
-- **`RUN`** — a momentary short to GND resets the SoC. This is the reset button
-  the board never shipped with, and it is the one to use.
-- **`GLOBAL_EN`** — shorting this disables the PMIC. That is a hard off, not a
-  reset. **Not this one.**
+A short on pins 5 and 6 while the Pi is *running* is harmless as the board is
+configured today. GPIO3 is idle I²C1 SCL with a pull-up, and there is no
+`gpio-shutdown` overlay (see 4.2).
+
+### 4.2 Optional: the same pin as a clean *shutdown* button
+
+Adding `dtoverlay=gpio-shutdown` to `config.txt` (its default pin is GPIO3)
+makes a low pulse on pin 5 **while running** trigger a clean shutdown. One wire
+would then do both clean shutdown and wake, with no SSH needed to halt.
+
+The catch: **the pin becomes a toggle.** A "wake" pulse sent to a board that is
+already up would shut it down. So the ESP32 would have to ping first, and a
+misfire costs a shutdown. Without the overlay, a stray pulse on a running Pi
+does nothing. It also conflicts with `dtparam=i2c_arm=on`, which currently
+claims GPIO3 (section 2). **Not decided. Leave it off until stage 2 works.**
+
+### 4.3 Reset, from a hang: the J2 header
+
+J2 is **one 3-pin footprint**, not two 2-pin headers:
+
+| J2 pin | Signal | Idles at | Short to GND, then release |
+|---|---|---|---|
+| 1 (square pad) | `GLOBAL_EN` | **5 V**, 100 kΩ pull-up | PMIC turns off, every rail dies; on release the rails come back up and the board boots — a full power cycle |
+| 2 (middle) | GND | — | — |
+| 3 | `RUN` | 3.3 V, 10 kΩ pull-up | SoC held in reset; on release it boots from scratch |
+
+A Raspberry Pi engineer is quoted saying a momentary `GLOBAL_EN` short
+restarts a Pi 4 **whether halted or running**. The first version of this page
+called it "a hard off, not a reset — not this one". That was wrong. It is the
+stronger of the two recoveries, because it also power-cycles the PMIC and
+everything it feeds rather than only the SoC. `RUN` is the gentler one.
+**Which one the ESP32 drives is undecided.**
+
+Two hazards that the original plan missed:
+
+- **`GLOBAL_EN` sits at 5 V.** Never wire it straight to an ESP32 pin, which
+  takes 3.3 V at most. It needs a transistor or optocoupler (section 6).
+- **Both pull-ups are weak** (under 1 mA available). Noise on a long wire can pull
+  either one low and reset the board. A fan wired to these pins is a known way
+  to cause random resets. Keep the leads short and away from motors.
+
+**Look at this board before soldering.** Check that the silkscreen matches the
+table above, and whether J2 has pins fitted or only bare holes.
+
+Sources: [RPi forums: What is the J2 header for on the Model 4B?](https://forums.raspberrypi.com/viewtopic.php?t=243488),
+[Zynthian: The Pi4 J2 header](https://discourse.zynthian.org/t/the-pi4-j2-header/4684),
+[RPi forums: Reset button Pi4](https://forums.raspberrypi.com/viewtopic.php?t=243530).
 
 A reset on a hung board still interrupts whatever the filesystem was doing, so
 it carries some of the same risk as pulling power. It is a recovery path, not a
@@ -116,9 +193,10 @@ The OptiPlex reaches the ESP32 on `192.168.0.x` over plain HTTP.
 Three jobs, in increasing order of ambition:
 
 1. **Wake on request** — an HTTP endpoint that pulses GPIO3.
-2. **Reset on request** — a second endpoint that pulses `RUN`.
+2. **Reset on request** — a second endpoint that pulses J2 (`RUN` or
+   `GLOBAL_EN`, section 4.3).
 3. **Reset on its own** — ping the Pi, and if it stops answering for some
-   generous interval, pulse `RUN`.
+   generous interval, pulse that same J2 line.
 
 Job 3 is the interesting one, and it is **the layer the software watchdog
 cannot reach.** `scripts/camera_watchdog.py` catches a camera that stops
@@ -136,8 +214,9 @@ because this is exhibit infrastructure nobody will remember the details of.
 
 ## 6. Wiring
 
-Both the ESP32 and the Pi header are 3.3 V, so they can be connected directly —
-but the drive style matters:
+GPIO3 and `RUN` are 3.3 V, so an ESP32 pin could in principle connect to them
+directly. **`GLOBAL_EN` is 5 V and cannot** (section 4.3). Whichever lines are
+used, the drive style matters:
 
 **Drive open-drain. Never push-pull.**
 
@@ -150,20 +229,47 @@ avoid when the Pi is meant to be off.
 
 Tie the grounds together.
 
-**Preferred: an optocoupler or a small N-channel MOSFET on each line.** That
-keeps the two boards sharing only ground, costs about a dollar, and makes the
-open-drain behaviour a property of the circuit rather than of firmware that
-could be reflashed wrong. Given the ESP32 will be on its own supply, this is
-worth doing.
+**Required, not just preferred: an optocoupler (e.g. PC817) or a small N-channel
+MOSFET (e.g. 2N7000) on each line.** The drain or collector goes to the Pi pin
+and the source or emitter to Pi GND, so the transistor can only ever pull the
+pin low. That makes open-drain a property of the circuit rather than of firmware
+that could be flashed wrong, and it is the only safe way to reach `GLOBAL_EN`'s
+5 V. An optocoupler also means the two boards share no ground at all. About a
+dollar a line.
+
+**Put a pull-down (about 10 kΩ) on each MOSFET gate**, so the Pi line stays
+released while the ESP32 is booting, resetting or unplugged.
+
+**Pick ESP32 pins that stay quiet at boot.** GPIO 0, 1, 2, 3, 5, 12 and 15 are
+strapping or UART pins, and some toggle during reset. The ESP32 also resets
+whenever something opens its USB serial port. On the Pi's wake pin, a glitch
+is only a spurious wake. On J2 it is a spurious power cycle. Use GPIO 25, 26,
+27, 32 or 33.
 
 ## 7. Staged plan
 
 Each stage is a gate: it proves one thing, and its failure is unambiguous.
 
+**Stage 0 — find the right pin while it is harmless. Optional, cheap.**
+On the Pi: `sudo apt install gpiod`. Then, with the Pi **running**:
+
+```bash
+sudo gpiomon --falling-edge gpiochip0 3     # gpiod 1.6 syntax; Ctrl-C to stop
+```
+
+Touch pin 5 to pin 6 as in section 4.1. Each touch should print a
+`FALLING EDGE` line. This proves the wire is on GPIO3 before the one test where
+it matters. It also lets stage 2's ESP32 pulses be watched later without
+halting anything. Expected side effect: requesting the line takes GPIO3 away
+from I²C1 until the next reboot. Nothing uses I²C1 today. *Not yet run.*
+
 **Stage 1 — the jumper test. No electronics.**
-Halt the Pi, then touch pins 5 and 6 together with a wire. If it boots, the
-whole mechanism is proven for the cost of a piece of wire, and the rest is
-construction. **If it does not boot, stop** and re-read the EEPROM settings in
+Run `sudo shutdown -h now` on the Pi. Wait until the green activity LED has
+stopped flashing; the red power LED stays on. Then touch pin 5 to pin 6 as in
+section 4.1. If it boots, the whole mechanism is proven for the cost of a piece
+of wire, and the rest is construction. Confirm from the OptiPlex that the
+cameras came back with nothing typed: `arm-cameras.service` active, both feeds
+publishing. **If it does not boot, stop** and re-read the EEPROM settings in
 section 2 before building anything.
 
 **Stage 2 — ESP32 wake only.**
@@ -172,8 +278,12 @@ call the endpoint, and confirm the cameras come back on their own — which also
 re-proves `arm-cameras.service` end to end.
 
 **Stage 3 — ESP32 reset.**
-Only after stage 2 is reliable. Soldering to the `RUN` pads is the first
-irreversible step in this plan; everything before it is jumper wires.
+Only after stage 2 is reliable. First decide between `RUN` and `GLOBAL_EN`
+(section 4.3). If J2 turns out to be bare holes, soldering a header into it is
+the first irreversible step in this plan; everything before it is jumper wires.
+A jumper test works here too: short `RUN` or `GLOBAL_EN` to J2's middle pin
+on a running Pi and watch it reboot. That is a hard reset, so do it only with
+nothing writing to the SD card.
 
 **Stage 4 — the automatic ping watchdog.**
 Last, and only if stages 2 and 3 have been stable for a while. An automatic
@@ -210,11 +320,41 @@ still a problem to solve.**
 4. **Does anything else want the ESP32?** It has plenty of pins. Resisting
    scope creep here is probably right: a board that only does power is a board
    that can be reasoned about when everything else is broken.
-5. **Is GPIO3 needed for anything else?** It is also **I²C1 SCL**. Nothing uses
-   I²C on this Pi today, but an I²C sensor later would collide, and the symptom
-   would be confusing in both directions.
+5. **Is GPIO3 needed for anything else?** It is also **I²C1 SCL**, and I²C1
+   *is enabled* (`dtparam=i2c_arm=on`, section 2) even though nothing on it is
+   used. An I²C sensor added later would collide, and the symptom would be
+   confusing in both directions. Commenting that line out makes GPIO3 plainly
+   ours. It is also needed if 4.2's `gpio-shutdown` is adopted.
 6. **Where does the ESP32 get power, and what happens when *it* dies?** It
    becomes part of the trailer's critical path the moment anyone relies on it.
+   Not from the Pi's 5 V pins: that adds load to the supply section 8 is worried
+   about.
+7. **`RUN` or `GLOBAL_EN` for the reset line?** `GLOBAL_EN` power-cycles
+   everything the PMIC feeds and is the stronger recovery. `RUN` only resets the
+   SoC, and it is 3.3 V, so it is gentler to interface. Section 4.3.
+8. **Adopt `gpio-shutdown`?** It gives a clean shutdown with no SSH, at the cost
+   of turning the wake pin into a toggle. Section 4.2.
+
+## 11. The ESP32 on hand (observed 2026-09-29)
+
+Plugged into the OptiPlex by USB and seen from there. The board has **not** been
+identified or flashed yet.
+
+- **USB:** Silicon Labs CP2102 bridge (`10c4:ea60`), at
+  `/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0`
+  → `/dev/ttyUSB0`, owned `root:dialout`. The OptiPlex account is not in
+  `dialout`, so opening it fails with `[Errno 13] could not open port /dev/ttyUSB0: [Errno 13] Permission denied: '/dev/ttyUSB0'`.
+  Fix: `sudo usermod -aG dialout orbitalreach`, then log out and back in.
+- **Radio:** it is broadcasting an **open** AP, `ESP_B199A5` (BSSID
+  `88:57:21:B1:99:A5`, an Espressif OUI), from whatever firmware it shipped
+  with.
+- **The network it will join:** the Archer's 2.4 GHz radio is on as
+  `arm-wireless` (BSSID `50:91:E3:41:B3:C7`, channel 7, WPA2). Before this,
+  both Archer radios had been off (`docs/camera-pipeline.md` section 9). Keep
+  its password in the firmware's secrets file, **never committed**.
+- **Tooling:** no `esptool`, `esphome` or `arduino-cli` on the OptiPlex yet;
+  `pyserial` 3.5 is present. Before the first flash, back up the stock image
+  with `esptool read_flash`.
 
 ## 10. What would overturn this
 
