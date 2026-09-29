@@ -62,22 +62,30 @@
   <exec_depend>rqt_image_view</exec_depend>
   <exec_depend>v4l-utils</exec_depend>
 
-  <!-- usb_cam: the MJPEG pass-through driver, for cameras.yaml entries with
-       transport: compressed. It is the only one of the three that can hand
-       the camera's own JPEG out untouched (pixel_format raw_mjpeg ->
-       sensor_msgs/CompressedImage), which is what D-016 requires of the
-       capture board. v4l2_camera cannot publish JPEG at all - its
-       output_encoding accepts only rgb8/mono8/yuv422 variants.
+  <!-- gscam: the MJPEG pass-through driver, for cameras.yaml entries with
+       transport: compressed. It carries the camera's own JPEG out untouched
+       over a v4l2src ! image/jpeg ! jpegparse pipeline with
+       image_encoding: jpeg, which is what D-016 requires of the capture
+       board. v4l2_camera cannot publish JPEG at all - its output_encoding
+       accepts only rgb8/mono8/yuv422 variants.
 
-       IT IS NOT LIGHT, and that is deliberate rather than overlooked: it
-       pulls ffmpeg, libavcodec/libavformat/libswscale, OpenCV and cv_bridge.
-       Declared anyway, for the same reason v4l2_camera is - a driver a
-       launch file can start has to be installable by rosdep, or the capture
-       Pi comes up with a launch file that cannot run. If that weight ever
-       needs to come off a board, the lever is bootstrap.sh's SKIP_KEYS, not
-       deleting this line, because a skipped key still leaves the graph
-       honest. Available on arm64, checked 2026-09-28. -->
-  <exec_depend>usb_cam</exec_depend>
+       NOT usb_cam, which was tried first and abandoned. Its raw_mjpeg mode
+       is a genuine pass-through mode on paper and produced frames that
+       decode to ~95% solid green on these modules, while its decoding mode
+       aborted outright. docs/camera-pipeline.md section 4 has the evidence
+       and the elimination table.
+
+       The GStreamer RUNTIME is already present on the Pi, so this is much
+       lighter than usb_cam was - but note gscam's own package.xml declares
+       libgstreamer1.0-dev and libgstreamer-plugins-base1.0-dev, so rosdep
+       installs development headers as well. Declared anyway, for the same
+       reason v4l2_camera is: a driver a launch file can start has to be
+       installable by rosdep, or the capture Pi comes up with a launch file
+       that cannot run. If that weight ever needs to come off a board, the
+       lever is bootstrap.sh's SKIP_KEYS, not deleting this line, because a
+       skipped key still leaves the graph honest. On arm64, checked
+       2026-09-29. -->
+  <exec_depend>gscam</exec_depend>
 
   <!-- cameras.launch.py parses cameras.yaml itself; see its docstring for why
        it does not import arm_station's parser. -->

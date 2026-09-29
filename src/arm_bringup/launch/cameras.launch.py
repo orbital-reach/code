@@ -136,38 +136,58 @@ def raw_params(camera, options):
     }
 
 
+def gst_pipeline(camera, options):
+    """
+    Build the GStreamer pipeline that carries one camera's native MJPEG.
+
+    NO DECODE AND NO ENCODE ANYWHERE IN IT, which is the whole point: v4l2src
+    hands over the camera's own JPEG, the caps filter pins the mode so the
+    driver cannot quietly negotiate something else, and jpegparse only frames
+    it. That is D-016's pass-through rule expressed as a pipeline.
+
+    Do NOT add `jpegenc` here. gscam's shipped examples/v4ljpeg.launch.xml
+    does `video/x-raw ! jpegenc`, which captures UNCOMPRESSED video and
+    compresses it on the capture board - the opposite of what this is for,
+    and the thing that browns the Pi out.
+
+    The caps are explicit rather than left to negotiation because these
+    modules offer YUYV at the same resolutions and only 10 fps there
+    (camera-pipeline.md 6a); without `image/jpeg` the pipeline can come up
+    raw and slow while looking like it worked.
+    """
+    return (f'v4l2src device={device_for(camera)} do-timestamp=true'
+            f' ! image/jpeg,width={options["image_width"]}'
+            f',height={options["image_height"]}'
+            f',framerate={int(options["framerate"])}/1'
+            f' ! jpegparse')
+
+
 def compressed_params(camera, options):
     """
-    Build usb_cam's parameters, for a compressed-transport camera.
+    Build gscam's parameters, for a compressed-transport camera.
 
-    THIS IS D-016's PASS-THROUGH. pixel_format raw_mjpeg hands the camera's
-    own JPEG straight out as sensor_msgs/CompressedImage with no decode on
-    the capture board, which is the rule the whole camera architecture rests
-    on: a decode-and-re-encode pipeline will not carry five streams on four
-    ARM cores, and on this Pi it is a POWER problem before a throughput one -
-    the board browned out twice under OpenCV MJPEG decode (section 6a) and
-    once more under v4l2_camera's YUYV->rgb8 conversion.
+    THIS IS D-016's PASS-THROUGH, and gscam is the second driver tried.
+    usb_cam has a raw_mjpeg mode that looked right and produced frames which
+    decode to ~95% solid green on these modules, with its decoding mode
+    aborting outright; camera-pipeline.md section 4 has the elimination
+    table. GStreamer reads the same camera and the same mode correctly.
 
-    Note the parameter names differ from v4l2_camera's on purpose; they are
-    usb_cam's. `frame_id`, not `camera_frame_id`. Separate `image_width` and
-    `image_height`, not an `image_size` pair. And usb_cam HAS a framerate
-    parameter, which v4l2_camera does not - so this is the only branch where
-    frame rate is a bandwidth lever rather than whatever the driver settles
-    on.
+    `image_encoding: jpeg` is what makes gscam publish CompressedImage and
+    nothing else - it emits no raw image topic at all in this mode, so there
+    is no second topic that could quietly put a decode back on the Pi.
 
-    camera_name is what usb_cam uses to look up a calibration file, so it is
-    the camera's id: two cameras sharing one name would share one
-    calibration, and these modules all report SerialNumber SN0001 already.
+    camera_name is the camera's id because it is what gscam uses to look up a
+    calibration file. Two cameras sharing a name would share one calibration,
+    which is a live risk here: these modules all report SerialNumber SN0001.
     """
     return {
-        'video_device': device_for(camera),
-        'pixel_format': options['compressed_pixel_format'],
-        'image_width': options['image_width'],
-        'image_height': options['image_height'],
-        'framerate': float(options['framerate']),
-        'frame_id': f'{camera["id"]}_optical_frame',
+        'gscam_config': gst_pipeline(camera, options),
+        'image_encoding': 'jpeg',
         'camera_name': camera['id'],
         'camera_info_url': options['camera_info_url'],
+        'frame_id': f'{camera["id"]}_optical_frame',
+        'sync_sink': True,
+        'use_gst_timestamps': True,
     }
 
 
@@ -195,7 +215,7 @@ def camera_driver(camera):
     cameras themselves can be swapped later without touching code here.
     """
     if camera.get('transport') == TRANSPORT_COMPRESSED:
-        return 'usb_cam', 'usb_cam_node_exe'
+        return 'gscam', 'gscam_node'
     return 'v4l2_camera', 'v4l2_camera_node'
 
 
@@ -236,6 +256,29 @@ def camera_namespace(camera_id):
     return f'/cameras/{camera_id}'
 
 
+def camera_remappings(camera):
+    """
+    Return the remappings that put a driver on the contract topic names.
+
+    gscam publishes under a `camera/` sub-namespace of its own -
+    `<ns>/camera/image_raw/compressed` and `<ns>/camera/camera_info` - which
+    is not what docs/station-contracts.md section 5 says, so it is remapped
+    rather than the contract being bent around one driver.
+
+    THE COMPRESSED TOPIC MUST BE REMAPPED BY ITS FULL NAME. Remapping the
+    base `camera/image_raw` moves camera_info but NOT the compressed topic,
+    because image_transport's plugin builds its own name from the resolved
+    base and the remap never reaches it. Measured 2026-09-29: remapping the
+    base alone left `/cameras/overhead/camera/image_raw/compressed` in place.
+
+    v4l2_camera already publishes on the right names and needs none of this.
+    """
+    if camera.get('transport') != TRANSPORT_COMPRESSED:
+        return []
+    return [('camera/image_raw/compressed', 'image_raw/compressed'),
+            ('camera/camera_info', 'camera_info')]
+
+
 def camera_node(camera, options):
     """
     Build the driver node for one camera.
@@ -267,6 +310,7 @@ def camera_node(camera, options):
         namespace=camera_namespace(camera['id']),
         output='screen',
         parameters=[camera_params(camera, options)],
+        remappings=camera_remappings(camera),
     )
 
 
@@ -280,7 +324,6 @@ def _spawn(context, *_args, **_kwargs):
         'image_width': int(value('image_width')),
         'image_height': int(value('image_height')),
         'camera_info_url': value('camera_info_url'),
-        'compressed_pixel_format': value('compressed_pixel_format'),
         'framerate': float(value('framerate')),
         'auto_exposure': int(value('auto_exposure')),
         'exposure_time_absolute': int(value('exposure_time_absolute')),
@@ -312,11 +355,9 @@ def generate_launch_description():
         # calibration belongs in arm_description/config, never under install/,
         # which colcon build wipes.
         DeclareLaunchArgument('camera_info_url', default_value=''),
-        # usb_cam's pass-through mode. NOT mjpeg2rgb, which decodes on the
-        # capture board - the one thing D-016 forbids.
-        DeclareLaunchArgument('compressed_pixel_format',
-                              default_value='raw_mjpeg'),
-        # Only usb_cam honours this; v4l2_camera has no frame-rate parameter.
+        # Only the compressed branch honours this - v4l2_camera has no
+        # frame-rate parameter at all, so on the raw branch image_width and
+        # image_height are the only bandwidth levers.
         DeclareLaunchArgument('framerate', default_value='30.0'),
         DeclareLaunchArgument('auto_exposure', default_value='3'),
         DeclareLaunchArgument('exposure_time_absolute', default_value='157'),

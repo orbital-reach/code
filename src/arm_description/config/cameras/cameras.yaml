@@ -64,12 +64,14 @@ cameras:
     label: Overhead
     source: usb
     port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.1:1.0-video-index0'
+    transport: compressed
     description: Looks straight down at the whole work area.
 
   - id: side_left
     label: Left side
     source: usb
     port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.2:1.0-video-index0'
+    transport: compressed
     description: Watches from the left so height is easy to judge.
 
   - id: side_right

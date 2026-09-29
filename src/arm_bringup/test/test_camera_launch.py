@@ -64,7 +64,7 @@ cams_launch = _load_launch()
 OPTIONS = {
     'output_encoding': 'rgb8', 'pixel_format': 'YUYV',
     'image_width': 640, 'image_height': 480, 'camera_info_url': '',
-    'compressed_pixel_format': 'raw_mjpeg', 'framerate': 30.0,
+    'framerate': 30.0,
     'auto_exposure': 3, 'exposure_time_absolute': 157,
     'exposure_dynamic_framerate': False,
 }
@@ -162,12 +162,21 @@ def test_no_camera_binds_a_device_number(spawned):
 
 
 def test_namespace_and_frame_id_match_the_contract(declared, spawned):
+    """
+    Every started camera lands on its contract namespace and optical frame.
+
+    The two drivers spell the frame parameter differently - v4l2_camera says
+    camera_frame_id, gscam says frame_id - so this reads whichever the
+    camera's transport produces rather than assuming one of them.
+    """
+    key = {cams_launch.TRANSPORT_COMPRESSED: 'frame_id'}
     by_id = {c.id: c for c in declared}
     for started in spawned:
         camera = by_id[started['id']]
         params = cams_launch.camera_params(started, OPTIONS)
         assert cams_launch.camera_namespace(camera.id) == camera.namespace
-        assert params['camera_frame_id'] == camera.frame_id
+        assert params[key.get(started.get('transport'), 'camera_frame_id')] \
+            == camera.frame_id
 
 
 # --- the parameters that decide whether a picture can be drawn ---------
@@ -259,15 +268,15 @@ def test_a_raw_camera_gets_v4l2_camera():
                                                 'v4l2_camera_node')
 
 
-def test_a_compressed_camera_gets_usb_cam():
+def test_a_compressed_camera_gets_gscam():
     """
-    v4l2_camera cannot publish JPEG at all, so compressed needs usb_cam.
+    gscam, not usb_cam, and not v4l2_camera.
 
-    Its output_encoding accepts only rgb8/mono8/yuv422 variants and there is
-    no MJPG string anywhere in its library.
+    v4l2_camera cannot publish JPEG at all. usb_cam has a raw_mjpeg mode that
+    looked right and produced ~95% green frames on these modules - see
+    docs/camera-pipeline.md section 4.
     """
-    assert cams_launch.camera_driver(compressed()) == ('usb_cam',
-                                                       'usb_cam_node_exe')
+    assert cams_launch.camera_driver(compressed()) == ('gscam', 'gscam_node')
 
 
 def test_a_camera_with_no_transport_is_raw():
@@ -276,50 +285,86 @@ def test_a_camera_with_no_transport_is_raw():
         ('v4l2_camera', 'v4l2_camera_node')
 
 
-def test_compressed_means_pass_through_not_decode():
+def test_the_pipeline_neither_decodes_nor_encodes():
     """
-    raw_mjpeg forwards the camera's JPEG; mjpeg2rgb would decode it.
+    D-016's rule, as an assertion on the pipeline string.
 
-    Decoding on the capture board is the one thing D-016 forbids, and on
-    this Pi it browned the board out three times. Picking the wrong one of
-    these two very similar names would look like it worked.
+    jpegenc would capture uncompressed video and compress it on the capture
+    board - which is what gscam's own shipped example does, and the thing
+    that browns this Pi out. jpegdec would decode it there.
     """
-    params = cams_launch.compressed_params(compressed(), OPTIONS)
-    assert params['pixel_format'] == 'raw_mjpeg'
-    assert 'rgb' not in params['pixel_format']
+    pipeline = cams_launch.gst_pipeline(compressed(), OPTIONS)
+    for forbidden in ('jpegenc', 'jpegdec', 'videoconvert', 'video/x-raw',
+                      'avdec', 'decodebin'):
+        assert forbidden not in pipeline, f'{forbidden} decodes or encodes'
+    assert 'v4l2src' in pipeline and 'jpegparse' in pipeline
 
 
-def test_compressed_uses_usb_cams_own_parameter_names():
-    """usb_cam says frame_id and image_width; v4l2_camera says neither."""
-    params = cams_launch.compressed_params(compressed('overhead'), OPTIONS)
-    assert params['frame_id'] == 'overhead_optical_frame'
-    assert 'camera_frame_id' not in params
-    assert params['image_width'] == 640 and params['image_height'] == 480
-    assert 'image_size' not in params
+def test_the_pipeline_pins_the_capture_mode():
+    """
+    Caps are explicit so the driver cannot negotiate something else.
+
+    These modules offer YUYV at the same resolutions and only 10 fps there,
+    so without image/jpeg the pipeline can come up raw and slow while looking
+    like it worked.
+    """
+    pipeline = cams_launch.gst_pipeline(compressed(), OPTIONS)
+    assert 'image/jpeg' in pipeline
+    assert 'width=640' in pipeline and 'height=480' in pipeline
+    assert 'framerate=30/1' in pipeline
+
+
+def test_the_pipeline_opens_the_resolved_device(tmp_path):
+    node = tmp_path / 'video4'
+    node.write_text('')
+    link = tmp_path / 'by-path-entry'
+    link.symlink_to('video4')
+    pipeline = cams_launch.gst_pipeline(
+        {'id': 'a', 'device': str(link), 'transport': 'compressed'}, OPTIONS)
+    assert f'device={node}' in pipeline
+
+
+def test_compressed_publishes_only_jpeg():
+    """
+    image_encoding jpeg is what stops gscam emitting a raw topic as well.
+
+    A second, raw topic is not free: anything that subscribed to it would put
+    a decode back on the capture board without saying so.
+    """
+    assert cams_launch.compressed_params(compressed(), OPTIONS)[
+        'image_encoding'] == 'jpeg'
 
 
 def test_every_compressed_camera_calibrates_under_its_own_name():
     """
-    camera_name is how usb_cam finds a calibration file.
+    camera_name is how gscam finds a calibration file.
 
-    Two cameras sharing one name would share one calibration, which is a
-    live risk here: these modules all report SerialNumber SN0001.
+    Two cameras sharing one name would share one calibration, which is a live
+    risk here: these modules all report SerialNumber SN0001.
     """
     params = cams_launch.compressed_params(compressed('side_left'), OPTIONS)
     assert params['camera_name'] == 'side_left'
+    assert params['frame_id'] == 'side_left_optical_frame'
 
 
-def test_compressed_can_cap_the_frame_rate():
-    """usb_cam has a framerate parameter; v4l2_camera has none at all."""
-    params = cams_launch.compressed_params(compressed(), OPTIONS)
-    assert params['framerate'] == 30.0
-    assert 'framerate' not in cams_launch.raw_params(raw(), OPTIONS)
+def test_the_compressed_topic_is_remapped_by_its_full_name():
+    """
+    The remap that only works one way.
+
+    gscam publishes under a `camera/` sub-namespace. Remapping the base
+    `camera/image_raw` moves camera_info but NOT the compressed topic, because
+    image_transport's plugin builds its own name from the resolved base and
+    the remap never reaches it - measured 2026-09-29.
+    """
+    remaps = dict(cams_launch.camera_remappings(compressed()))
+    assert remaps['camera/image_raw/compressed'] == 'image_raw/compressed'
+    assert remaps['camera/camera_info'] == 'camera_info'
+    assert 'camera/image_raw' not in remaps
 
 
-def test_both_drivers_are_told_the_same_device():
-    """Whichever driver runs, the by-path binding is the same string."""
-    assert cams_launch.raw_params(raw(), OPTIONS)['video_device'] == \
-        cams_launch.compressed_params(compressed(), OPTIONS)['video_device']
+def test_a_raw_camera_needs_no_remapping():
+    """v4l2_camera already publishes on the contract names."""
+    assert cams_launch.camera_remappings(raw()) == []
 
 
 def test_the_registry_transport_reaches_the_launch_file(tmp_path):
@@ -330,7 +375,7 @@ def test_the_registry_transport_reaches_the_launch_file(tmp_path):
                    '    description: d\n')
     started = cams_launch.usb_cameras(str(bad))
     assert started[0]['transport'] == 'compressed'
-    assert cams_launch.camera_driver(started[0])[0] == 'usb_cam'
+    assert cams_launch.camera_driver(started[0])[0] == 'gscam'
 
 
 # --- by-path resolution: usb_cam cannot follow these symlinks --------------
@@ -367,7 +412,13 @@ def test_a_by_path_symlink_is_resolved(tmp_path):
 
 
 def test_both_drivers_are_given_the_resolved_node(tmp_path):
-    """Whichever driver runs, it is handed something it can actually open."""
+    """
+    Whichever driver runs, it is handed something it can actually open.
+
+    They carry it differently - v4l2_camera takes a video_device parameter,
+    gscam takes a GStreamer pipeline with the device inside it - so this
+    checks the resolved node reaches both, not that they look alike.
+    """
     node = tmp_path / 'video2'
     node.write_text('')
     link = tmp_path / 'by-path-entry'
@@ -377,8 +428,8 @@ def test_both_drivers_are_given_the_resolved_node(tmp_path):
     cam_jpeg = {'id': 'a', 'device': str(link), 'transport': 'compressed'}
 
     assert cams_launch.raw_params(cam_raw, OPTIONS)['video_device'] == str(node)
-    assert cams_launch.compressed_params(cam_jpeg, OPTIONS)['video_device'] \
-        == str(node)
+    assert f'device={node}' in \
+        cams_launch.compressed_params(cam_jpeg, OPTIONS)['gscam_config']
 
 
 def test_the_registry_entry_still_binds_by_port_path(spawned):

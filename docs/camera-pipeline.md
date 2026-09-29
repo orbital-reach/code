@@ -11,10 +11,11 @@
 > Section 5b is EMPIRICAL and now names its hosts; 5a's `quirks=128` note has a
 > correction. Section 9 (the wired link and the DDS profile) is EMPIRICAL: measured
 > between the OptiPlex and the camera Pi on 2026-09-28 with a synthetic ~1 MB/s ROS
-> topic, no cameras involved. **Section 10 is EMPIRICAL and is the first measurement
-> of the whole path** — cameras to hub to Pi to Ethernet to the station's GUI — but
-> over the RAW transport, not the MJPEG pass-through this document is built around.
-> Section 5c (recovery) remains untested.
+> topic, no cameras involved. **Sections 10 and 11 are EMPIRICAL and measure the whole
+> path** — cameras to hub to Pi to Ethernet to the station's GUI. Section 10 does it
+> over the RAW transport (a scaffold); **section 11 does it over the MJPEG
+> pass-through this document is built around, and supersedes it.** Section 5c
+> (recovery) remains untested, as does anything above two cameras.
 
 *Written 2026-09-22, from the design discussion that produced D-015 and D-016.*
 
@@ -591,3 +592,63 @@ line of evidence, and the first one measured on the full path.
 MJPEG end to end (the driver is chosen and the code is written — D-017 — but
 `ros-jazzy-usb-cam` was not yet installed on the Pi); three and five cameras;
 `rmem_max` raised on either host; and section 5c's recovery procedures.
+
+## 11. MJPEG pass-through, end to end — 2026-09-29 (EMPIRICAL)
+
+*Both cameras through `gscam` on the capture Pi, drawn by the station on the OptiPlex
+over the wired link. This is section 2's rule actually running, and it supersedes
+section 10's raw scaffold.*
+
+```
+gscam_config: v4l2src device=/dev/video0 do-timestamp=true
+              ! image/jpeg,width=1600,height=1200,framerate=30/1 ! jpegparse
+image_encoding: jpeg
+```
+
+| Measured at the station | MJPEG (gscam) | raw (v4l2_camera, section 10) |
+|---|---|---|
+| Resolution | **1600x1200** | 640x480 |
+| Frame rate | **~17 fps** | 9.26 fps |
+| Message size | **0.12 MB** | 0.92 MB |
+| Bandwidth per camera | **~16 Mbps** | ~74 Mbps |
+| Pi CPU per camera | **20–21 %** of one core | not measured |
+| Message type | `CompressedImage` | `Image` |
+
+**4.6x less bandwidth, 1.8x the frame rate, 6.25x the pixels.** Five cameras project to
+roughly 80 Mbps, comfortably inside both the 480 Mbps USB 2.0 domain and GigE — against
+~370 Mbps for the raw shape, which section 3 already called out.
+
+The station renders it with no new bandwidth on its side and no change to liveness:
+`camera_info` still carries that, exactly as contracts section 5 intended, so changing
+the image transport touched none of the health path.
+
+### gscam publishes under its own sub-namespace, and only one remap works
+
+gscam publishes `<ns>/camera/image_raw/compressed` and `<ns>/camera/camera_info` — a
+`camera/` level the contract does not have. Remapping fixes it, but **the compressed
+topic has to be remapped by its FULL name**:
+
+```
+-r camera/image_raw/compressed:=image_raw/compressed     # works
+-r camera/camera_info:=camera_info                       # works
+-r camera/image_raw:=image_raw                           # does NOT move the compressed topic
+```
+
+Remapping the base moves `camera_info` and leaves
+`/cameras/overhead/camera/image_raw/compressed` exactly where it was, because
+`image_transport`'s plugin builds its own topic name from the resolved base and the
+remap never reaches it. Measured, not assumed.
+
+**In `image_encoding: jpeg` gscam publishes no raw image topic at all**, which is worth
+having: with `usb_cam` there was a second, raw topic that anything could subscribe to
+and silently move a decode back onto the Pi. Measured on that driver: subscribing to
+its `image_raw` took the node from ~20 % to ~27 % CPU and would have put **576 Mbps**
+(3.84 MB/frame of `yuv422`) on the wire. A topic that only exists when someone asks for
+it is still a topic someone can ask for.
+
+### Still unmeasured
+
+Three and five cameras; `rmem_max` raised on either host — the Pi is still at the
+208 KB default and 0.12 MB frames now fit it far better than 0.92 MB ones did; section
+5c's recovery procedures; and whether the Pi stays up over hours rather than minutes,
+which is the question section 10's brown-out actually raised.
