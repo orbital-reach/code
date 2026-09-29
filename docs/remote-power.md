@@ -58,9 +58,12 @@ What those two settings mean, because they are easy to set to a combination
 that silently disables all of this:
 
 - `POWER_OFF_ON_HALT=0` — a halt leaves the PMIC alive rather than powering the
-  board down fully. That residual power is what listens for the wake. Set it to
-  `1` and the board really does turn off, and nothing on the GPIO header can
-  bring it back.
+  board down fully. That residual power is what listens for the wake. According
+  to the bootloader docs (not tested here), setting it to `1` only takes effect
+  **together with `WAKE_ON_GPIO=0`**. Then the board really does turn off, and
+  only `GLOBAL_EN` can bring it back. With **both** set to `1`, the docs say the
+  first boot after power is applied waits for a button press. On a trailer that
+  is switched on at the mains, that looks like "the Pi is dead".
 - `WAKE_ON_GPIO=1` — the firmware watches GPIO3 while halted. Set it to `0` and
   the halt still leaves power on, but nothing is listening.
 
@@ -76,7 +79,7 @@ Also read on 2026-09-29, over SSH from the OptiPlex:
   `dtparam=i2c_arm=on`, and `/dev/i2c-1` exists. That muxes GPIO3 as I²C1 SCL
   **while the Pi is running**. It does not affect the wake: in halt, the
   bootloader owns GPIO3. It does matter for the `gpio-shutdown` option in
-  section 4.2 and for open question 5.
+  section 4.2 and for open question 5 (9a).
 - **No GPIO tools are installed.** `gpiod` (1.6.3) is available from apt but not
   installed.
 - **`/dev/gpiochip0` is `root:dialout`**, and `orbitalreach` is not in `dialout`
@@ -152,13 +155,15 @@ claims GPIO3 (section 2). **Not decided. Leave it off until stage 2 works.**
 
 ### 4.3 Reset, from a hang: the J2 header
 
-J2 is **one 3-pin footprint**, not two 2-pin headers:
+J2 is **one 3-pin footprint**, not two 2-pin headers. It sits below the
+Raspberry Pi logo, and it is not on the 40-pin header or in the header image.
+Pin details and sources: `docs/pinouts/README.md`.
 
 | J2 pin | Signal | Idles at | Short to GND, then release |
 |---|---|---|---|
 | 1 (square pad) | `GLOBAL_EN` | **5 V**, 100 kΩ pull-up | PMIC turns off, every rail dies; on release the rails come back up and the board boots — a full power cycle |
 | 2 (middle) | GND | — | — |
-| 3 | `RUN` | 3.3 V, 10 kΩ pull-up | SoC held in reset; on release it boots from scratch |
+| 3 | `RUN` | 3.3 V, 10 kΩ pull-up | SoC held in reset; on release it boots from scratch. On the Pi 4 this net is really the PMIC's power-good output (PG2), not a dedicated reset input |
 
 A Raspberry Pi engineer is quoted saying a momentary `GLOBAL_EN` short
 restarts a Pi 4 **whether halted or running**. The first version of this page
@@ -191,6 +196,33 @@ routine one: everything normal should go through `shutdown -h now` and a wake.
 The ESP32 joins the **Archer's Wi-Fi**, which has no WAN. That is fine and is
 the whole reason this design works here: **nothing in the path needs internet.**
 The OptiPlex reaches the ESP32 on `192.168.0.x` over plain HTTP.
+
+The Archer is a complete LAN without a WAN. Its DHCP, its Wi-Fi and the bridge
+between its wired and wireless ports all run locally, so the OptiPlex on the
+cable and the ESP32 on Wi-Fi are on the same subnet.
+
+> **Done 2026-09-29:** the Archer's 2.4 GHz radio is back on as `arm-wireless`
+> (WPA2, 5 GHz still off), and the ESP32 is on it (section 11).
+
+Four things to keep right on that network:
+
+- **Use the 2.4 GHz band.** The ESP32 has no 5 GHz radio. If Smart Connect
+  merges the bands under one SSID, the ESP32 can usually still join, because it
+  simply only sees the 2.4 GHz side.
+- **Use WPA2, or WPA2/WPA3 mixed. Do not use WPA3-only**, because not every
+  ESP32 firmware build supports it.
+- **Do not use the guest network.** Guest networks isolate clients from the
+  LAN, so the OptiPlex could not reach the ESP32. Check the router's "AP
+  isolation" setting for the same reason.
+- **Add a DHCP reservation**, as the OptiPlex (`.220`) and the Pi (`.246`)
+  already have (`docs/camera-pipeline.md` section 9). **Still to do** for the
+  ESP32: `88:57:21:b1:99:a4` → `192.168.0.180`. `scripts/pi_wake.sh` uses the
+  mDNS name, so this is a fallback.
+
+Without internet the ESP32 has no NTP, so its log timestamps are
+time-since-boot only. Nothing else in this plan depends on NTP. From off-site:
+Tailscale into the OptiPlex, then run `scripts/pi_wake.sh`. The ESP32 itself is
+not on the tailnet.
 
 Three jobs, in increasing order of ambition:
 
@@ -246,7 +278,7 @@ released while the ESP32 is booting, resetting or unplugged.
 strapping or UART pins, and some toggle during reset. The ESP32 also resets
 whenever something opens its USB serial port. On the Pi's wake pin, a glitch
 is only a spurious wake. On J2 it is a spurious power cycle. Use GPIO 25, 26,
-27, 32 or 33.
+27, 32 or 33. The full per-pin table is in `docs/pinouts/README.md`.
 
 ### 6.1 Parts on hand (2026-09-29)
 
@@ -372,7 +404,7 @@ That is a hard reset, so do it only with nothing writing to the SD card.
 **If `GLOBAL_EN` passes both tests, it alone covers wake *and* reset**, so one
 line could replace two. The trade: a stray pulse on GPIO3 does nothing to a
 running Pi, while a stray pulse on `GLOBAL_EN` cuts its power. See open
-question 9.
+question 9 in 9a.
 
 **Stage 4 — the automatic ping watchdog.**
 On hold with stage 3, which it needs. Last, and only if stages 2 and 3 have
@@ -396,7 +428,27 @@ first, it would mostly be a remote way to reboot something that should not need
 rebooting. **Replace the PSU, run the board for a while, and see whether there is
 still a problem to solve.**
 
-## 9. Open questions, for the discussion this belongs to
+## 9. Decisions (2026-09-29)
+
+> Written by a parallel session **before** stage 2 was built, after the user
+> delegated the choices ("go with what you think is best"), and merged in
+> afterwards. Rows marked **Superseded** were overtaken by what was actually
+> built or decided later that day. The reasoning is in 9a.
+
+| Question | Decision |
+|---|---|
+| 1, 2: who resets, and how to avoid fighting a shutdown | A human first (stages 2–3). Automatic reset comes only at stage 4. To make it safe, **the Pi announces its own shutdown**: a systemd unit whose `ExecStop` calls an ESP32 "expect silence" endpoint, ordered `After=network-online.target` so that it runs while the network is still up. This catches every deliberate shutdown, including ones not started from the OptiPlex. A hung or browned-out board never sends it. The flag clears the next time the Pi answers a ping. Automatic resets **back off and stop after 3 attempts**, so a dead SD card does not cause a reset loop. **Stages 3–4 are on hold (section 12)**, so none of this is built. |
+| 3: the health signal | Ping only. The ESP32 knows nothing about ROS. |
+| 4: other uses for the ESP32 | None. It handles power only. |
+| 5: GPIO3 vs. I²C | Accepted. If an I²C sensor is ever needed, use I²C on another bus overlay (for example `i2c-gpio`), not I²C1. |
+| 6: ESP32 power | **Its own USB supply.** Powering it from the Pi's 5 V pin would add load to the rail that is already browning out. **Built:** a wall brick, verified (section 11). |
+| 7: `RUN` or `GLOBAL_EN` | **GPIO3 for wake, `GLOBAL_EN` for reset.** Two lines, so the wake stays harmless. `GLOBAL_EN` because a power-cycle recovers more than an SoC reset. The reset line is on hold. |
+| Isolation (section 6) | **One optocoupler per line (e.g. PC817).** The phototransistor goes line → Pi GND, and the ESP32 drives the LED through a resistor, so the boards share no ground. **Superseded for the wake line:** it was built with the relay module (section 6.1), which isolates just as completely. For the reset line, still preferred; no PC817 is on hand, and the S8050 in 6.1 is the fallback (shared ground). |
+| Firmware (section 5) | **ESPHome**, config in this repo. **Built:** `firmware/remote_power/remote-power.yaml`. |
+| Network | **The Archer's 2.4 GHz radio, with a new SSID**: WPA2-PSK (AES), visible, 5 GHz off, no guest network. The OptiPlex and the Pi **never join it**. They already have `192.168.0.x` on the cable, and a second address on the same subnet over Wi-Fi would let traffic take the slow path. A wired-Ethernet ESP32 (e.g. WT32-ETH01) is the fallback if a radio in the trailer is ever unwanted. **Done:** `arm-wireless`. |
+| ESP32 pins | ~~GPIO25 → wake, GPIO26 → reset.~~ **Superseded: as built, GPIO26 → wake (relay `S`).** The reset line, when built, goes on GPIO25 or GPIO27. Both are quiet at boot. **Do not follow the original row**: it would put the reset line on the pin that is now the wake. |
+
+## 9a. Open questions, and the reasoning behind section 9
 
 1. **Who decides to reset?** A human calling an endpoint, or the ESP32 on its
    own? Stage 4 assumes the latter is wanted; it may not be.
@@ -428,7 +480,12 @@ still a problem to solve.**
 9. **One line or two?** `GLOBAL_EN` alone may do wake and reset (stage 3). Two
    lines (GPIO3 for the routine wake, J2 only for recovery) keep the everyday
    path unable to hurt a running board. The parts on hand build exactly one
-   line (section 6.1), so this decides what to buy.
+   line (section 6.1), so this decides what to buy. Section 9 decided two
+   lines: pulsing GPIO3 on a running Pi does nothing, so the "wake" endpoint is
+   safe to press at any time, and a reset line never is.
+10. **Never use `dtoverlay=gpio-poweroff` as a "halted on purpose" signal to the
+    ESP32.** The overlay README says it "disables the ability to trigger a boot
+    by driving GPIO3 low", so it would silently break the wake this plan depends on.
 
 ## 10. What would overturn this
 
