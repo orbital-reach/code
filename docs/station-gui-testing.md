@@ -264,6 +264,33 @@ env -u GDK_PIXBUF_MODULE_FILE -u GDK_PIXBUF_MODULEDIR -u GTK_PATH \
     -u GTK_IM_MODULE_FILE python3 -m pytest test/ -q
 ```
 
+**It kills the STATION too, not only that test (2026-09-29).** Starting
+`scripts/run_station.sh` from a VS Code-derived shell gets the control stack and
+the supervisor up and then:
+
+```
+QSocketNotifier: Can only be used with threads started with QThread
+/usr/bin/python3: symbol lookup error: /snap/core20/.../libpthread.so.0:
+        undefined symbol: __libc_pthread_init, version GLIBC_PRIVATE
+[ros2run]: Process exited with failure 127
+```
+
+Which reads as the GUI being broken rather than the shell being poisoned — the
+first two layers came up fine. **For launching, use `env -i` rather than
+unsetting**, because that is effectively what the desktop icon gets and what
+`--check` is tested against; a blocklist only holds until the snap exports one
+more variable:
+
+```bash
+setsid nohup env -i HOME="$HOME" USER="$USER" PATH=/usr/local/bin:/usr/bin:/bin \
+  XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 \
+  XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland \
+  bash scripts/run_station.sh > /tmp/station.log 2>&1 < /dev/null &
+```
+
+That brought the whole stack up on a real monitor with live camera feeds from the
+capture Pi, `/station/ready` true and the GUI's subscription count 1.
+
 **A terminal could not see a station started from the icon.** The icon reads
 no `~/.bashrc`, which is where `ROS_DOMAIN_ID` was, so its stack ran on domain 0
 while `ros2 topic list` in a terminal looked at 16 and found nothing, not even

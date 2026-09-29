@@ -78,6 +78,45 @@ Likely ROS 2 components/packages will be separated by responsibility; exact pack
   - Let me know if there way you need me interact with gui test stuff...
   - Sometimes comments lie. Beware.
 
+## When something breaks, SEARCH BEFORE DIAGNOSING
+
+This repo writes its failures down. Before working out why a command failed,
+**grep for the error string you actually saw**:
+
+```bash
+grep -rn "<distinctive words from the error>" docs/ CLAUDE.md
+```
+
+The traps live in `docs/station-gui-testing.md` section 4, `docs/camera-pi-runbook.md`
+section 5, and the "Evidence"/"trap" paragraphs throughout `docs/station-roadmap.md`.
+
+**This is written here because it has already failed.** On 2026-09-29 a session
+re-derived three traps that were sitting in these files, in one sitting:
+
+| Trap | Where it already was | Times re-hit |
+|---|---|---|
+| `pkill -f` kills its own shell | `station-gui-testing.md` s4 | 3 |
+| VS Code's snap env breaks Python | `station-gui-testing.md` s4, and memory | 2 |
+| Process names truncate at 15 chars | `camera-pi-runbook.md` s5 | 2 |
+
+The `pkill` one is the instructive failure. That session **did** grep for it,
+found it, wrote "already documented, I will reference rather than repeat" — and
+never read it. Two rules follow:
+
+- **Grep by SYMPTOM, not by topic.** `symbol lookup error` and
+  `__libc_pthread_init` were both already in `docs/`. Searching for "snap" or
+  "gdk" required already knowing the answer; searching for the text on screen
+  did not.
+- **If a doc is worth citing as "already covers this", it is worth reading.**
+  Confirming a trap exists is not learning what it says.
+
+**When you WRITE one of these up, paste the error on ONE line**, however long, and
+in a fenced block. `grep` is line-based, so an error string wrapped to fit the
+margin cannot be found by the person searching for the text on their screen — which
+is the only search that works when you do not already know the cause. This rule
+caught itself: the first version of the `pgrep` warning in
+`docs/camera-pi-runbook.md` was wrapped, and a symptom-grep missed it.
+
 ## Deployment: two target hosts
 As of 2026-09-17 this workspace runs in two places, and which launch file you
 want depends on which:

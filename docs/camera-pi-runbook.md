@@ -180,7 +180,13 @@ one session, both times looking like a hung command rather than a suicide.
 
 **Process names are truncated to 15 characters**, so `pgrep -x`, `pgrep -c` and
 `ps -C` all silently match nothing for `v4l2_camera_node`, `usb_cam_node_exe` and
-`gscam_node` alike:
+`gscam_node` alike. `pgrep` sometimes says so and sometimes does not:
+
+```
+pgrep: pattern that searches for process name longer than 15 characters will result in zero matches
+```
+
+`ps -C` gives no warning at all, just an empty result:
 
 ```bash
 pgrep -xc v4l2_camera_node        # 0, always - and no error

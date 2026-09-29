@@ -127,6 +127,11 @@
       <origin xyz="0 0 ${cw['flange_offset']}" rpy="0 0 ${cw['mount_yaw']}"/>
     </joint>
 
+    <!-- The comment below is INSIDE this conditional deliberately. xacro drops
+         a comment that sits immediately BEFORE an <xacro:if>, so leaving it
+         outside changed the generated URDF by four lines of comment and
+         nothing else - which is enough to fail a byte-identical diff and send
+         you looking for a geometry change that is not there. -->
     <xacro:if value="${with_flange}">
     <!-- What the end effector bolts to. See the header for why this is
          link6's frame shifted out, and not the plate's top face. Token mass
