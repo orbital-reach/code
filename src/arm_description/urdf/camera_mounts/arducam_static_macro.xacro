@@ -1,0 +1,114 @@
+<?xml version="1.0"?>
+<!-- A static camera watching the work area, for simulation.
+
+     SEPARATE FROM arducam_wrist ON PURPOSE, rather than instantiating that
+     macro N times. The wrist mount is a sandwich plate, a riser reaching past
+     the fingers, a toe-in angle derived from the gripper's grasp point, and a
+     tool flange. An enclosure camera bolted to a wall wants none of that -
+     instantiating arducam_wrist five times would give five brackets aimed at a
+     gripper that four of them cannot see.
+
+     What the two DO share is the piece that must never be tuned: the REP-103
+     optical frame rotation. It is written out identically in both, and
+     test_sim_cameras.py asserts the two agree.
+
+     Topics follow docs/station-contracts.md section 5 exactly:
+         cameras/<id>/image_raw      cameras/<id>/camera_info
+     with frame_id <id>_optical_frame. Note the wrist camera does NOT yet -
+     it still publishes /wrist_camera/* and stamps camera_optical_frame. That
+     migration is the remaining P4 item; new cameras start on the contract
+     rather than joining it later. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- id      becomes every name: link, joint, sensor, topic, frame. It must
+               match an id in arm_description/config/cameras/cameras.yaml or
+               the station will not be listening for it.
+       parent  the frame it is bolted to. base_link for enclosure cameras:
+               the enclosure is fixed relative to the arm's base, and
+               enclosure.yaml already expresses its bounds in that frame.
+       xyz/rpy where it sits and where it looks, in `parent`. gz renders along
+               the link's +x with +z up, exactly as the wrist camera is built,
+               so the aim is the link's own orientation and the sensor needs
+               no pose of its own. -->
+  <xacro:macro name="arducam_static"
+               params="id parent xyz rpy
+                       width:=320 height:=240 hfov:=1.0856
+                       update_rate:=10 near:=0.02 far:=8.0">
+
+    <!-- A token body. It is not a model of the real module: nothing collides
+         with a camera on a wall, and giving it collision geometry would put
+         an invisible box inside the enclosure for the arm to bump into. Mass
+         is the sdformat minimum - links with no mass are dropped, AND so are
+         the joints attached to them. -->
+    <link name="${id}_camera_link">
+      <visual>
+        <geometry><box size="0.025 0.025 0.012"/></geometry>
+        <material name="camera_board"><color rgba="0.10 0.35 0.15 1.0"/></material>
+      </visual>
+      <xacro:box_inertial mass="0.001" x="0.025" y="0.025" z="0.012"/>
+    </link>
+    <joint name="${id}_camera_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${id}_camera_link"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+
+    <!-- REP-103 optical frame: +z forward, +x right, +y down. The fixed
+         -pi/2, 0, -pi/2 is the standard rotation off a +x-forward camera
+         link; it is not a fudge factor and should not be "tuned". It is the
+         same rotation arducam_wrist_macro.xacro uses, deliberately. -->
+    <link name="${id}_optical_frame">
+      <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
+    </link>
+    <joint name="${id}_optical_joint" type="fixed">
+      <parent link="${id}_camera_link"/>
+      <child link="${id}_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <!-- Without this the fixed joint is lumped away and there is no
+         ${id}_camera_link in the SDF for the sensor to attach to. -->
+    <gazebo reference="${id}_camera_joint">
+      <preserveFixedJoint>true</preserveFixedJoint>
+    </gazebo>
+
+    <gazebo reference="${id}_camera_link">
+      <sensor name="${id}" type="camera">
+        <!-- BOTH topic names explicitly. gz derives an info topic from the
+             image topic when you leave it out, by a rule not obvious enough
+             to rely on; naming both means the bridge, the URDF and the
+             contract cannot drift. -->
+        <topic>cameras/${id}/image_raw</topic>
+        <update_rate>${update_rate}</update_rate>
+        <!-- 0, not 1: gz renders this camera only while something subscribes.
+             Five enclosure cameras rendering into nowhere would cost the
+             sim's real-time factor for the whole session. The consequence,
+             and the first thing to check when a feed is blank: the topic is
+             advertised but no frames flow until a subscriber exists, and
+             nothing anywhere says so. -->
+        <always_on>0</always_on>
+        <visualize>false</visualize>
+        <camera>
+          <camera_info_topic>cameras/${id}/camera_info</camera_info_topic>
+          <!-- Stamps BOTH the image and the camera_info - measured, see the
+               long note in arm.gazebo.xacro. It must be the optical frame:
+               anything projecting a pixel into 3D needs it, and getting it
+               wrong is a silent 90-degree error rather than a crash. -->
+          <optical_frame_id>${id}_optical_frame</optical_frame_id>
+          <horizontal_fov>${hfov}</horizontal_fov>
+          <image>
+            <width>${width}</width>
+            <height>${height}</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>${near}</near>
+            <far>${far}</far>
+          </clip>
+        </camera>
+      </sensor>
+    </gazebo>
+
+  </xacro:macro>
+
+</robot>
