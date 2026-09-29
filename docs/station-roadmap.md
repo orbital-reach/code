@@ -624,11 +624,20 @@ out not to need the simulator at all**:
 - [x] The whole path: cameras → hub → Pi → Ethernet → station GUI
 - [x] `transport` per camera, and the station decodes JPEG (D-017)
 
-Simulator side, **not started, and not verifiable from either real host**:
+Simulator side, **not started — but it IS verifiable here, contrary to what this
+line used to say**:
 
 - [ ] `arducam_wrist_macro.xacro` gains a `prefix` param so it can be instantiated N times
 - [ ] 2–3 static cameras in the sim world
 - [ ] `/wrist_camera/*` migrates to `/cameras/wrist/*`
+
+This was marked "not verifiable from either real host" on the reasoning that Gazebo
+does not run on the Pi. True of the Pi, and it stopped being true of the station when
+D-015 moved it to x86 — the claim simply was not revisited. **Measured 2026-09-29:**
+Gazebo Sim 8.15.0 runs on the OptiPlex, `/dev/dri/card1` exists, Mesa reports OpenGL
+4.6 on the UHD 630, and `scripts/run_sim.sh rviz:=false keyboard:=false` published
+`/wrist_camera/image_raw` at 10.01 Hz with real pixels. So this work needs no WSL2
+machine and can be done wherever the rest is.
 
 **Evidence — the first end-to-end run, 2026-09-28:**
 

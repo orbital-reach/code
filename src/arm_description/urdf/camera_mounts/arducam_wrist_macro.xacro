@@ -71,7 +71,28 @@
        bottom edge - the view you get looking down past your own hands. -->
   <xacro:property name="cw_rpy" value="0 ${cw_toe - pi/2} ${-pi/2}"/>
 
-  <xacro:macro name="arducam_wrist" params="parent">
+  <!-- prefix / with_flange exist so this macro can be instantiated MORE THAN
+       ONCE. Every link and joint below used to be a literal name, so a second
+       instance collided on all of them and more than one camera was simply
+       not expressible.
+
+       prefix DEFAULTS TO EMPTY, and that is the point: `${prefix}camera_link`
+       expands to exactly `camera_link`, so the single-camera expansion is
+       byte-identical to what it was. Nothing in test_camera_mount.py, in
+       arm.gazebo.xacro's `<gazebo reference="camera_link">` blocks, or in
+       arm.urdf.xacro's reparenting has to change. A second instance is
+       `prefix="overhead_"`.
+
+       The separator lives in the VALUE, not here - `${prefix}camera_link`
+       rather than `${prefix}_camera_link` - because that is what lets the
+       empty default be a true no-op without conditional string-building.
+
+       TOOL_FLANGE IS DELIBERATELY NOT PREFIXED, and is gated instead. It is
+       not the camera's frame: it is the ARM's tool seam, there is exactly one
+       of it, and arm.urdf.xacro builds the gripper's parent from the literal
+       string 'tool_flange'. A second camera must not bolt on a second flange,
+       so it passes with_flange="false". -->
+  <xacro:macro name="arducam_wrist" params="parent prefix:='' with_flange:=true">
 
     <!-- The bracket: sandwich plate plus the riser that carries the camera
          out past the fingers. Two collision boxes, one inertial - URDF
@@ -82,7 +103,7 @@
          That mis-places the modelled centre of mass by ~9 mm, worth about
          0.002 N.m at joint2 against a 2.0 N.m ceiling. Below the noise in the
          effort table's own sampling; not worth a second link to fix. -->
-    <link name="camera_mount_base">
+    <link name="${prefix}camera_mount_base">
       <visual>
         <xacro:corner_box lo="${cw['plate_box_min']}" hi="${cw['plate_box_max']}"/>
         <material name="camera_mount_grey"><color rgba="0.25 0.25 0.28 1.0"/></material>
@@ -100,12 +121,13 @@
       <xacro:corner_box_inertial mass="${cw['bracket_mass']}"
         lo="${cw['plate_box_min']}" hi="${cw['plate_box_max']}"/>
     </link>
-    <joint name="camera_mount_joint" type="fixed">
+    <joint name="${prefix}camera_mount_joint" type="fixed">
       <parent link="${parent}"/>
-      <child link="camera_mount_base"/>
+      <child link="${prefix}camera_mount_base"/>
       <origin xyz="0 0 ${cw['flange_offset']}" rpy="0 0 ${cw['mount_yaw']}"/>
     </joint>
 
+    <xacro:if value="${with_flange}">
     <!-- What the end effector bolts to. See the header for why this is
          link6's frame shifted out, and not the plate's top face. Token mass
          for the same sdformat reason ee_mount and every tcp has one: links
@@ -122,11 +144,12 @@
            air. -->
       <origin xyz="0 0 ${cw['plate_thickness']}" rpy="0 0 ${cw['mount_yaw']}"/>
     </joint>
+    </xacro:if>
 
     <!-- The camera board. Board and lens are separate collision boxes so the
          hull is not a 38 mm cube of mostly air - only the lens sticks out.
          Inertia goes on the board, which is where nearly all the mass is. -->
-    <link name="camera_link">
+    <link name="${prefix}camera_link">
       <visual>
         <xacro:corner_box lo="${cw['board_box_min']}" hi="${cw['board_box_max']}"/>
         <material name="camera_board"><color rgba="0.10 0.35 0.15 1.0"/></material>
@@ -144,9 +167,9 @@
       <xacro:corner_box_inertial mass="${cw['camera_mass']}"
         lo="${cw['board_box_min']}" hi="${cw['board_box_max']}"/>
     </link>
-    <joint name="camera_joint" type="fixed">
-      <parent link="camera_mount_base"/>
-      <child link="camera_link"/>
+    <joint name="${prefix}camera_joint" type="fixed">
+      <parent link="${prefix}camera_mount_base"/>
+      <child link="${prefix}camera_link"/>
       <origin xyz="${cw['camera_xyz'][0]} ${cw['camera_xyz'][1]} ${cw['camera_xyz'][2]}"
               rpy="${cw_rpy}"/>
     </joint>
@@ -156,12 +179,12 @@
          link; it is not a fudge factor and should not be "tuned". Image and
          camera_info messages are stamped with THIS frame, not camera_link -
          see the <gz_frame_id> in arm.gazebo.xacro. -->
-    <link name="camera_optical_frame">
+    <link name="${prefix}camera_optical_frame">
       <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
     </link>
-    <joint name="camera_optical_joint" type="fixed">
-      <parent link="camera_link"/>
-      <child link="camera_optical_frame"/>
+    <joint name="${prefix}camera_optical_joint" type="fixed">
+      <parent link="${prefix}camera_link"/>
+      <child link="${prefix}camera_optical_frame"/>
       <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
     </joint>
 

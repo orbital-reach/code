@@ -435,12 +435,28 @@ still does not reach desktop GL 3.3), and the x86 box removes the arm64 question
 entirely. Power draw and physical size were both raised and the user confirmed
 neither constrains the trailer.
 
-**Not measured — and this file has been wrong in exactly this way before.** Every
-performance claim above is calculation and general knowledge, not measurement.
+**The GPU half is now MEASURED, 2026-09-29, and it holds.** On this box:
+
+```
+/dev/dri/card1, /dev/dri/renderD128          (WSLg has only /dev/dxg)
+OpenGL renderer: Mesa Intel(R) UHD Graphics 630 (CFL GT2)
+OpenGL core profile version: 4.6
+```
+
+4.6 against ogre2's 3.3 floor, through a device node that actually exists. And it is
+not just capability: **Gazebo Sim 8.15.0 runs here and its camera sensor renders** —
+`scripts/run_sim.sh rviz:=false keyboard:=false` brought up `gzserver` and published
+`/wrist_camera/image_raw` at 10.01 Hz, matching the 10 Hz the sensor is configured
+for, with real pixels rather than a black frame. So the swap did trade a GPU that
+could not be reached for one that can.
+
+**The rest is still not measured, and this file has been wrong in exactly this way
+before.** The remaining performance claims are calculation and general knowledge.
 `raspberry-pi.md` section 7 previously expected RViz to do *better* on the Pi than
 under WSLg, and the first real attempt falsified it. Treat "the OptiPlex will carry
-GUI + RViz + control + five camera streams" with the same suspicion until somebody
-runs it.
+GUI + RViz + control + five camera streams **at once**" with the same suspicion until
+somebody runs it — each piece has now been seen working alone, which is not the same
+claim.
 
 **Would be overturned by:** the combined load not fitting. The escalation is then a
 low-profile PCIe card in the same chassis — the SFF has the slot — not another host.

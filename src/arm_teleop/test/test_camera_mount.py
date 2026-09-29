@@ -25,7 +25,10 @@ check the things that stay true whatever the bracket turns out to measure:
   - the arm can still lift its rated payload with the camera's mass on the
     wrist.
 """
+import os
 import pathlib
+import tempfile
+import xml.etree.ElementTree as ET
 
 from ament_index_python.packages import get_package_share_directory
 from arm_teleop.cartesian_teleop import build_chain, LinkHull
@@ -475,3 +478,88 @@ def test_the_arm_still_lifts_its_rated_payload_with_the_camera_on(mounted):
         assert worst[joint] < ceiling, (
             '%s needs %.3f N.m of a %.3f N.m ceiling' %
             (joint, worst[joint], ceiling))
+
+
+# --- instantiating the mount more than once --------------------------------
+
+def _expand_macro(instances):
+    """
+    Expand the bracket macro on its own, once per (prefix, with_flange) pair.
+
+    Standalone rather than through arm.urdf.xacro because that file mounts
+    exactly one camera, and the thing under test is what happens when the
+    macro is used twice - which is the whole reason it gained a prefix.
+    """
+    body = '\n'.join(
+        f'<xacro:arducam_wrist parent="link6" prefix="{prefix}"'
+        f' with_flange="{str(flange).lower()}"/>'
+        for prefix, flange in instances)
+    doc = (
+        '<?xml version="1.0"?>\n'
+        '<robot name="t" xmlns:xacro="http://www.ros.org/wiki/xacro">\n'
+        '  <link name="link6"/>\n'
+        '  <xacro:include filename="$(find arm_description)/urdf/inc/'
+        'inertials.xacro"/>\n'
+        '  <xacro:include filename="$(find arm_description)/urdf/'
+        'camera_mounts/arducam_wrist_macro.xacro"/>\n'
+        f'{body}\n</robot>\n')
+    with tempfile.NamedTemporaryFile('w', suffix='.xacro', delete=False) as handle:
+        handle.write(doc)
+        path = handle.name
+    try:
+        return xacro.process_file(path).toxml()
+    finally:
+        os.unlink(path)
+
+
+def _names(xml):
+    root = ET.fromstring(xml)
+    return ([link.get('name') for link in root.findall('link')],
+            [joint.get('name') for joint in root.findall('joint')])
+
+
+def test_the_default_prefix_changes_no_link_name():
+    """
+    The empty default has to be a true no-op.
+
+    `${prefix}camera_link` must expand to exactly `camera_link`, or every
+    assertion in this file, arm.gazebo.xacro's `<gazebo reference=...>` blocks
+    and arm.urdf.xacro's reparenting all move at once.
+    """
+    links, joints = _names(_expand_macro([('', True)]))
+    assert 'camera_link' in links
+    assert 'camera_optical_frame' in links
+    assert 'camera_mount_base' in links
+    assert 'tool_flange' in links
+    assert 'camera_joint' in joints
+    assert not any(name.startswith('_') for name in links + joints)
+
+
+def test_a_second_instance_collides_on_nothing():
+    """The point of the parameter: two brackets on one robot."""
+    links, joints = _names(_expand_macro([('', True), ('overhead_', False)]))
+    assert len(links) == len(set(links)), 'duplicate link name'
+    assert len(joints) == len(set(joints)), 'duplicate joint name'
+    assert 'overhead_camera_link' in links
+    assert 'overhead_camera_optical_frame' in links
+    assert 'camera_link' in links
+
+
+def test_a_second_instance_adds_no_second_tool_flange():
+    """
+    tool_flange is the ARM's tool seam, not the camera's.
+
+    There is exactly one, arm.urdf.xacro builds the gripper's parent from that
+    literal string, and a second one would be a second thing claiming to be
+    where the end effector bolts on.
+    """
+    links, _ = _names(_expand_macro([('', True), ('overhead_', False)]))
+    assert links.count('tool_flange') == 1
+    assert 'overhead_tool_flange' not in links
+
+
+def test_a_camera_only_instance_has_no_flange_at_all():
+    links, joints = _names(_expand_macro([('side_', False)]))
+    assert 'tool_flange' not in links
+    assert 'tool_flange_joint' not in joints
+    assert 'side_camera_link' in links
