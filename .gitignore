@@ -55,3 +55,7 @@ install/
 log/
 __pycache__/
 *.pyc
+
+# ESPHome secrets (Wi-Fi password, API/OTA keys) - never committed. See docs/remote-power.md
+firmware/**/secrets.yaml
+firmware/**/.esphome/
