@@ -37,8 +37,8 @@
        what the usb branch of the chooser configures. If those two ever
        disagree, code calibrated in sim is silently wrong on hardware in a way
        that looks like a bad extrinsic. -->
-  <arg name="image_topic" default="/wrist_camera/image_raw"/>
-  <arg name="info_topic" default="/wrist_camera/camera_info"/>
+  <arg name="image_topic" default="/cameras/wrist/image_raw"/>
+  <arg name="info_topic" default="/cameras/wrist/camera_info"/>
   <!-- One bridge process per camera, so this file is included once per
        camera and each include needs its own node name. Two nodes sharing a
        name is not an error at launch - they both come up, and then the ROS

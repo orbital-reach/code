@@ -26,7 +26,7 @@ node.
 | Where it lives | `src/arm_station` (ament_python), plus small additions to `arm_teleop` and `arm_bringup` |
 | Where it runs | **The station host, in the trailer** — an x86 mini-desktop (OptiPlex 5060 SFF) as of D-015; was the Pi 4 until RViz froze it. WSL2 is the development host only — D-011 |
 | Toolkit | PyQt5 (Qt5, apt) — see decision D-002 |
-| Current phase | **P4** cameras — station and hardware halves done 2026-09-28 (real video from the capture Pi reaches the GUI), simulator half open — and **P5** deployment, launcher and the two-machine DDS link done. P0 2026-09-17, P1 2026-09-19, P3 2026-09-20; P2 is demo-complete with only its hamburger menu outstanding |
+| Current phase | **P4** cameras DONE 2026-09-29 — all three halves: real video from the capture Pi reaches the GUI, and four sim cameras publish the contract topics — and **P5** deployment, launcher and the two-machine DDS link done. P0 2026-09-17, P1 2026-09-19, P3 2026-09-20; P2 is demo-complete with only its hamburger menu outstanding |
 
 ## The rule for this file
 
@@ -591,12 +591,22 @@ rather than pretend they are free.
 reachable by anything on the network, and a typo in a shell must not take down the
 node holding the arm up.
 
-## P4 — Cameras window · `IN PROGRESS`
+## P4 — Cameras window · `DONE` 2026-09-29
 
-**Station half done, hardware half done, simulator half still open.** The three are
-listed separately below rather than left implicit, because a checklist that mixes
-"done" with "unverifiable from this machine" is how a phase gets called finished when
-it is not.
+**All three halves done: station, hardware, simulator.** They are listed separately
+below rather than left implicit, because a checklist that mixes "done" with
+"unverifiable from this machine" is how a phase gets called finished when it is not.
+
+Each half cites its own evidence below. The shortest demo of the whole thing:
+`ros2 launch arm_gazebo sim.launch.xml rviz:=false` gives four live sim cameras on
+the contract topics, and `arm-cameras.service` on the capture Pi gives two real ones
+over Ethernet — the same six tiles either way, and the station cannot tell which
+produced them.
+
+**One inconsistency is carried forward on purpose**, written up under the simulator
+half: the wrist camera still stamps `camera_optical_frame` rather than
+`wrist_optical_frame`. Nothing consumes `frame_id` today, and fixing it means
+reconciling two link-naming schemes rather than doing a rename.
 
 **The original framing here was wrong and is worth saying so.** This said the
 remaining work was "WSL2 work" because Gazebo does not run on the Pi — which quietly
@@ -624,11 +634,39 @@ out not to need the simulator at all**:
 - [x] The whole path: cameras → hub → Pi → Ethernet → station GUI
 - [x] `transport` per camera, and the station decodes JPEG (D-017)
 
-Simulator side, **one item left**:
+Simulator side, **done**:
 
 - [x] `arducam_wrist_macro.xacro` gains a `prefix` param so it can be instantiated N times
 - [x] 2–3 static cameras in the sim world
-- [ ] `/wrist_camera/*` migrates to `/cameras/wrist/*`
+- [x] `/wrist_camera/*` migrates to `/cameras/wrist/*`
+
+**Wrist migration done 2026-09-29.** The Gazebo sensor, the bridge defaults, the
+chooser's arg defaults and the RViz panel all name `/cameras/wrist/*`; nothing in any
+launch file or RViz config still names `/wrist_camera/*`, which
+`test_no_launch_file_still_names_the_old_wrist_topics` pins. All four sim cameras
+measured together on the OptiPlex:
+
+```
+/cameras/wrist/image_raw        6.65 Hz   320x240 rgb8   180 distinct byte values
+/cameras/side_right/image_raw   9.99 Hz   320x240 rgb8   168 distinct byte values
+/cameras/front/image_raw       10.74 Hz   320x240 rgb8   190 distinct byte values
+/cameras/wide/image_raw        10.13 Hz   400x300 rgb8   222 distinct byte values
+```
+
+The wrist's lower and more variable rate is four cameras rendering on the CPU at once
+— `gpu_render` is off by default, and `always_on` is 0 precisely so unwatched cameras
+cost nothing. Worth remembering before reading anything into a sim frame rate.
+
+**One deviation from contracts section 5 survives, deliberately.** The wrist camera
+stamps `camera_optical_frame`, not `wrist_optical_frame` as `<id>_optical_frame`
+requires, so `registry.Camera.frame_id` disagrees with what actually arrives. Nothing
+consumes `frame_id` today, so nothing is broken — but it is a real inconsistency and
+the only camera with it. Renaming reaches `arm.gazebo.xacro`, the wrist macro's
+`${prefix}camera_link` scheme, `view_arm.rviz`, `arducam_wrist.yaml` and ~15
+assertions in `test_camera_mount.py`, and the macro's own `prefix` convention would
+give `wrist_camera_optical_frame` rather than the contract's `wrist_optical_frame` —
+so the two naming schemes have to be reconciled first. **That is its own task, not a
+rename.**
 
 **Static cameras done 2026-09-29.** `arducam_static_macro.xacro` places one camera
 per `source: sim` entry in `cameras.yaml` other than the wrist — today `side_right`,

@@ -3,7 +3,7 @@
        the only file that knows the answer.
 
        Everything downstream - the RViz Image panel, rqt, any future vision
-       node - subscribes to /wrist_camera/image_raw and /wrist_camera/camera_info
+       node - subscribes to /cameras/wrist/image_raw and /cameras/wrist/camera_info
        and cannot tell which source produced them. Moving from the simulated
        arm to the real one is source:=usb and nothing else: no remapping, no
        edits, no second copy of a pipeline.
@@ -24,8 +24,8 @@
        these two ever disagree, code calibrated in sim will be silently wrong
        on hardware in a way that looks like a bad extrinsic. -->
   <arg name="source" default="sim"/>
-  <arg name="image_topic" default="/wrist_camera/image_raw"/>
-  <arg name="info_topic" default="/wrist_camera/camera_info"/>
+  <arg name="image_topic" default="/cameras/wrist/image_raw"/>
+  <arg name="info_topic" default="/cameras/wrist/camera_info"/>
 
   <!-- Opens a standalone rqt window on the feed. The RViz Image display is
        the normal way to watch this - it is already on screen during teleop -
@@ -104,12 +104,12 @@
        The include is lazy, exactly like the sim branch below it, so the
        condition goes on the <include> itself.
 
-       NOTE the topics moved. This branch now publishes the contract names
-       /cameras/<id>/image_raw and /cameras/<id>/camera_info, which is what
-       arm_station subscribes to - not /wrist_camera/*. image_topic and
-       info_topic below still describe the SIM branch and rqt. Until the wrist
-       camera itself migrates, source:=usb and source:=sim publish different
-       topic names, which is why cameras.yaml still lists wrist as sim. -->
+       Both branches publish the contract names /cameras/<id>/image_raw and
+       /cameras/<id>/camera_info, which is what arm_station subscribes to.
+       They did not always: this branch moved first and the wrist camera
+       followed on 2026-09-29, so for a while source:=usb and source:=sim
+       published different topic names for the same picture. They no longer
+       do, and that is what makes `source` a real seam rather than a label. -->
   <include file="$(find-pkg-share arm_bringup)/launch/cameras.launch.py"
            if="$(equals $(var source) usb)">
     <arg name="image_width" value="$(var image_width)"/>

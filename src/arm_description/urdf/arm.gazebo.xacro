@@ -170,7 +170,7 @@
            SDF". One element, no warning, same result. -->
       <gazebo reference="camera_link">
         <sensor name="wrist_camera" type="camera">
-          <topic>wrist_camera/image_raw</topic>
+          <topic>cameras/wrist/image_raw</topic>
           <update_rate>${cw['sensor']['update_rate']}</update_rate>
           <!-- 0, NOT 1, and it is a performance decision worth knowing
                about: gz renders this camera only while something is
@@ -188,7 +188,7 @@
           <always_on>0</always_on>
           <visualize>false</visualize>
           <camera>
-            <camera_info_topic>wrist_camera/camera_info</camera_info_topic>
+            <camera_info_topic>cameras/wrist/camera_info</camera_info_topic>
             <optical_frame_id>camera_optical_frame</optical_frame_id>
             <horizontal_fov>${cw['sensor']['hfov']}</horizontal_fov>
             <image>

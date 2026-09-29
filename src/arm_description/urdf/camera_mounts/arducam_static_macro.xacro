@@ -14,10 +14,11 @@
 
      Topics follow docs/station-contracts.md section 5 exactly:
          cameras/<id>/image_raw      cameras/<id>/camera_info
-     with frame_id <id>_optical_frame. Note the wrist camera does NOT yet -
-     it still publishes /wrist_camera/* and stamps camera_optical_frame. That
-     migration is the remaining P4 item; new cameras start on the contract
-     rather than joining it later. -->
+     with frame_id <id>_optical_frame. The wrist camera publishes the same
+     topic shape as of 2026-09-29, though it still stamps
+     camera_optical_frame rather than wrist_optical_frame - its link names
+     predate this contract and renaming them reaches into MoveIt, RViz and
+     the teleop tests. See docs/station-roadmap.md. -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <!-- id      becomes every name: link, joint, sensor, topic, frame. It must

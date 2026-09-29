@@ -35,16 +35,19 @@ cameras:
   # argument for where it points live in
   # config/camera_mounts/arducam_wrist.yaml and docs/wrist-camera.md.
   #
-  # MIGRATION PENDING: it currently publishes /wrist_camera/* because
-  # arm_bringup/launch/camera.launch.xml predates this file. Until that
-  # launch becomes a wrapper (P4), the station will show it as STANDBY -
-  # which is the honest answer, and exactly what the overlay is for.
+  # It is a sim camera because the bracket has not been printed yet, not
+  # because of anything about the wrist: flip source to usb and fill in
+  # port_path the day it is, and nothing downstream changes.
   - id: wrist
     label: Wrist
     source: sim
     # Only read when source is usb. Empty until the bracket is printed and
     # the camera is plugged into a known port.
     port_path: ''
+    # Migrated 2026-09-29: it publishes /cameras/wrist/* like every other
+    # camera. It used to be /wrist_camera/*, which predated this file, and
+    # while that lasted the station showed it as STANDBY however well the
+    # sim was running.
     description: Looks along the tool axis at whatever the gripper points at.
 
   # Static cameras watching the enclosure. Sim-only for now; each becomes a

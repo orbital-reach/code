@@ -277,3 +277,52 @@ def test_a_typo_is_refused():
     """
     with pytest.raises(Exception):
         build(hardware_plugin=GZ_PLUGIN, sim_cameras='enclosur')
+
+
+# --- the wrist camera, which migrated late ----------------------------------
+
+def test_the_wrist_camera_publishes_the_contract_topics():
+    """
+    The wrist camera is on /cameras/wrist/*, like every other camera.
+
+    It published /wrist_camera/* until 2026-09-29, because its launch file
+    predated cameras.yaml. While that lasted the station showed its tile as
+    STANDBY however well the sim was running - the registry was listening on
+    the contract name and nothing was ever going to arrive there.
+    """
+    robot = build(hardware_plugin=GZ_PLUGIN, camera_mount='arducam_wrist')
+    wrist = sensors(robot)['wrist_camera']
+    assert wrist.find('topic').text == 'cameras/wrist/image_raw'
+    assert (wrist.find('camera').find('camera_info_topic').text
+            == 'cameras/wrist/camera_info')
+
+
+def test_the_wrist_bridge_carries_the_contract_topics():
+    """
+    The bridge's defaults are the wrist camera's topics.
+
+    camera_bridge.launch.xml is included with no topic arguments for the
+    wrist, so its defaults ARE the wrist camera's names - and they have to
+    match the URDF exactly or frames are rendered and never reach ROS.
+    """
+    bridge = (SRC / 'arm_gazebo' / 'launch' / 'camera_bridge.launch.xml').read_text(
+        encoding='utf-8')
+    assert 'default="/cameras/wrist/image_raw"' in bridge
+    assert 'default="/cameras/wrist/camera_info"' in bridge
+
+
+def test_no_launch_file_still_names_the_old_wrist_topics():
+    """
+    Nothing anywhere subscribes to /wrist_camera/* any more.
+
+    A leftover subscriber is the expensive kind of miss: it keeps working, on
+    a topic nobody publishes, and shows an empty panel rather than an error.
+    """
+    stale = []
+    for path in sorted(SRC.glob('*/launch/*.xml')):
+        if '/wrist_camera/' in path.read_text(encoding='utf-8'):
+            stale.append(path.name)
+    rviz = SRC / 'arm_description' / 'rviz' / 'view_arm.rviz'
+    if '/wrist_camera/' in rviz.read_text(encoding='utf-8'):
+        stale.append(rviz.name)
+    assert not stale, f'still naming the old wrist topics: {stale}'
