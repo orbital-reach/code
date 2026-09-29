@@ -1,6 +1,6 @@
 # The camera Pi: running it, and proving it works
 
-> STATUS: EMPIRICAL for sections 1–5 — all run on this board on 2026-09-29, from
+> STATUS: EMPIRICAL for sections 0–5 — all run on this board on 2026-09-29, from
 > the OptiPlex over SSH. **Section 1's task is now DONE**: the launch file itself
 > brings both cameras up on the contract topics and the station draws them.
 > Section 6 is what remains unmeasured.
@@ -12,6 +12,36 @@ budget; `docs/station-contracts.md` section 5 is the topic contract; D-016 and D
 in `docs/station-decisions.md` are the reasoning. **This file is what to type.**
 
 ---
+
+## 0. Cold start: nothing on the Pi runs by itself
+
+**Symptom: the station GUI opens and every tile reads STANDBY, no camera feed, nothing wrong anywhere.** That is this section. It happened on 2026-09-29 after a full power-on of the whole setup.
+
+**The station's desktop icon starts the GUI on the OptiPlex. It does not start anything on the Pi.** There is no systemd unit, no autostart, no `.desktop` entry on the camera board — section 1 is a thing a person types, over SSH, every time the Pi boots. A station with no publisher is *correctly* showing STANDBY: that is the overlay doing its job, not a fault.
+
+Power-on order, and what each step actually needs:
+
+| Order | Why |
+|---|---|
+| Router / switch | The Pi and the OptiPlex get their `192.168.0.x` leases from it. First, always. |
+| OptiPlex | Nothing on it depends on the Pi. |
+| Pi | Needs the switch up to get an address. |
+| USB hub (cameras) | **May be last.** See below. |
+| `ros2 launch` on the Pi | Must be **after** the hub, and is the step people forget. |
+| Station GUI | Any time. It tolerates publishers appearing and vanishing. |
+
+**Powering the hub after the Pi has booted is fine.** `/dev/v4l/by-path/` entries are created on plug, not at boot, and they are the same strings either way — verified 2026-09-29 with the Pi up 3 minutes before the hub was switched on. What is *not* fine is launching before the hub, because then `gscam` opens a device that does not exist yet.
+
+Before blaming the network, check in this order — each is one command and rules out a different layer:
+
+```bash
+ping -c2 192.168.0.246                       # on the OptiPlex: is the Pi reachable at all?
+ssh orbitalreach@192.168.0.246 'ls /dev/v4l/by-path/'   # did the cameras enumerate?
+ssh orbitalreach@192.168.0.246 'pgrep -afc gscam'       # is ANYTHING publishing? 0 means section 1 was never run
+ros2 topic list | grep cameras               # on the OptiPlex: does it cross the link?
+```
+
+An empty `ros2 topic list` (just `/parameter_events` and `/rosout`) together with `pgrep -afc gscam` returning 0 is the ordinary case: nobody started the cameras. A `pgrep` count of 2 with an empty topic list is the *interesting* case, and means the link or the DDS profile — `docs/camera-pipeline.md` section 9.
 
 ## 1. Bringing the cameras up
 
