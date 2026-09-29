@@ -527,11 +527,24 @@ headroom the Pi does not. **D-016 itself needs no amendment**: the Pi still does
 decode, and where the decode happens on the far side of the Ethernet is something
 D-016 never specified.
 
-**The driver follows from this, and was settled from the binaries.** `usb_cam` 0.8.1
-`pixel_format: raw_mjpeg` publishes `sensor_msgs/CompressedImage` with no decode;
-`v4l2_camera` 0.7.3 cannot publish JPEG at all. So D-016's own overturn condition —
-*"both `usb_cam` and `gscam` turning out to lack MJPEG passthrough"* — **does not
-fire**, and `gscam` was never needed. `usb_cam` is available on arm64.
+**The driver is `gscam`, and getting there cost a false start worth recording.**
+`v4l2_camera` 0.7.3 cannot publish JPEG at all, so it is only ever the raw half.
+`usb_cam` 0.8.1 looked like the answer — `pixel_format: raw_mjpeg` is a real
+pass-through mode and its header declares a `CompressedImage` publisher — but on
+these Arducam modules it emits structurally valid JPEGs that decode to **~95% solid
+green**, and its decoding mode aborts outright. The camera, the JPEG decoder, bus
+contention and resolution were each ruled out first;
+`docs/camera-pipeline.md` section 4 has the table. GStreamer reads the same camera
+and the same mode correctly, so `gscam` over
+`v4l2src ! image/jpeg ! jpegparse` with `image_encoding: jpeg` is the route — still
+no decode and no encode, so still D-016's shape.
+
+D-016's overturn condition was *"both `usb_cam` and `gscam` turning out to lack MJPEG
+passthrough"*. It **does not fire**: `gscam` has it and works. But the condition was
+written about a capability, and the thing that actually went wrong was a driver that
+*had* the capability and produced garbage — which no amount of reading the package
+list would have caught. **Check a picture, not a rate:** `ros2 topic hz` and
+`ros2 topic bw` were healthy the whole time `usb_cam` was emitting green.
 
 **The failure this prevents, which is why it is a decision and not a refactor.** With
 a raw subscription against a compressed-only publisher, `camera_info` still arrives —

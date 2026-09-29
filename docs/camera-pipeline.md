@@ -77,16 +77,63 @@ volume — see section 5.
 
 | Package | apt version | Role |
 |---|---|---|
-| `ros-jazzy-usb-cam` | 0.8.1 | **the pass-through driver.** `pixel_format: raw_mjpeg` publishes `sensor_msgs/CompressedImage` with no decode |
-| `ros-jazzy-gscam` | 2.0.2 | fallback, GStreamer route. Not needed; never evaluated |
+| `ros-jazzy-gscam` | 2.0.2 | **the pass-through driver.** `image_encoding: jpeg` over a `v4l2src ! image/jpeg ! jpegparse` pipeline |
+| `ros-jazzy-usb-cam` | 0.8.1 | **has the mode and does not work on these modules.** See below |
 | `ros-jazzy-v4l2-camera` | 0.7.3 | **cannot publish JPEG at all.** The raw half only |
 
-`usb_cam` is on **arm64** as well as amd64 (checked 2026-09-28), which is what
-D-015's "both hosts are amd64" argument stopped covering once D-016 put the Pi back
-on the critical path. It is not light — it pulls `ffmpeg`, `libavcodec`,
-`libavformat`, `libswscale`, OpenCV and `cv_bridge`.
+**`usb_cam` was chosen first and had to be abandoned — measured 2026-09-29.** It is
+the obvious candidate: `pixel_format: raw_mjpeg` is a genuine pass-through mode, its
+header declares a `CompressedImage` publisher, and it is on arm64. It simply does not
+work with these Arducam modules:
 
-The evidence, read out of the shipped binaries rather than from documentation:
+- **`raw_mjpeg`** publishes JPEGs that are *structurally valid* — `SOI APP0 DQT DQT
+  SOF0 DHT DHT DHT DHT SOS`, terminated by `EOI` — and that decode to **~95% solid
+  green**, with a thin strip of real data at the top. Frames come out at ~115 KB where
+  `v4l2-ctl` and GStreamer both produce ~89.5 KB from the same mode.
+- **`mjpeg2rgb`** aborts outright: `terminate called after throwing an instance of
+  'char*'`.
+
+Four things were ruled out before blaming the driver, and the order is worth copying
+because each one is cheap:
+
+| Suspect | Test | Result |
+|---|---|---|
+| The decoder | Decode one frame with **both** PIL and Qt | Identical green — the bytes really are green |
+| The camera | `v4l2-ctl` capture, same 1600x1200 MJPG mode | Real image, 21 064 distinct colours |
+| Bus contention | Run a **single** camera | Still green |
+| Resolution | 1600x1200, 1280x720, 640x480 | ~95% green at every one |
+
+**GStreamer handles the same camera and mode correctly**, which is what settles it:
+
+```bash
+gst-launch-1.0 -e v4l2src device=/dev/video0 num-buffers=12 \
+  ! image/jpeg,width=1600,height=1200,framerate=30/1 \
+  ! jpegparse ! multifilesink location=/tmp/gst%02d.jpg
+#   -> ~89.5 KB frames, 21 221 distinct colours, most common colour 1.7% of pixels
+```
+
+No decode and no encode anywhere in that pipeline, so it is still the section 2 shape.
+`gstreamer1.0-plugins-good` (which supplies `v4l2src` and `jpegparse`) is already
+present on the Pi, so `gscam` adds only the ROS wrapper. Its shipped
+`examples/v4ljpeg.launch.xml` is the template, with one change: that example builds
+JPEG with `jpegenc` from raw video, and the point here is to take the camera's
+**native** `image/jpeg` instead.
+
+**The lesson worth keeping is about how the failure looked.** A driver advertising the
+right mode, publishing the right message type at the right rate, with structurally
+valid JPEGs, is indistinguishable from a working one until somebody looks at the
+pixels. `ros2 topic hz` and `ros2 topic bw` were both perfectly healthy throughout.
+**Check a picture, not a rate.**
+
+Both are on **arm64** as well as amd64 (checked 2026-09-28), which is what D-015's
+"both hosts are amd64" argument stopped covering once D-016 put the Pi back on the
+critical path. `usb_cam` is not light — it pulls `ffmpeg`, `libavcodec`,
+`libavformat`, `libswscale`, OpenCV and `cv_bridge`. `gscam` is, since GStreamer is
+already installed.
+
+Evidence read out of the shipped binaries rather than from documentation — which is
+worth doing before an install, and is how the `raw_mjpeg` mode was found in the first
+place:
 
 - `libusb_cam_node.so` carries both `raw_mjpeg` and `mjpeg2rgb` as distinct
   `pixel_format` values, and `usb_cam_node.hpp` declares
