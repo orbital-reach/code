@@ -32,6 +32,26 @@ SOURCE_USB = 'usb'
 SOURCE_NET = 'net'
 SOURCES = (SOURCE_SIM, SOURCE_USB, SOURCE_NET)
 
+# Which topic actually carries this camera's pictures.
+#
+# PER CAMERA, AND ORTHOGONAL TO source, because a fleet is mixed in practice:
+# the wrist camera is bridged out of Gazebo as a raw Image on the same day the
+# enclosure cameras arrive from the capture Pi as JPEG, and those two have no
+# reason to agree. It is also the field that lets the cameras themselves be
+# swapped later without touching code - a module that only does MJPEG and one
+# that only does YUYV can sit in the same registry.
+#
+# DECLARED, NOT SNIFFED. Subscribing to both and taking whichever arrives
+# would double every subscription and, worse, make a black tile
+# undiagnosable: "the registry says compressed and nothing publishes there"
+# is an answer, "the station is quietly listening to both" is not.
+#
+# The same field picks the driver's capture mode in arm_bringup's
+# cameras.launch.py, so producer and consumer cannot disagree about it.
+TRANSPORT_RAW = 'raw'
+TRANSPORT_COMPRESSED = 'compressed'
+TRANSPORTS = (TRANSPORT_RAW, TRANSPORT_COMPRESSED)
+
 # Ids become topic names and frame ids, so they have to be plain.
 ID_CHARS = set('abcdefghijklmnopqrstuvwxyz0123456789_')
 
@@ -58,6 +78,7 @@ class Camera:
     label: str
     source: str = SOURCE_SIM
     port_path: str = ''
+    transport: str = TRANSPORT_RAW
     description: str = ''
 
     @property
@@ -75,6 +96,22 @@ class Camera:
     @property
     def info_topic(self) -> str:
         return f'{self.namespace}/camera_info'
+
+    @property
+    def subscribe_topic(self) -> str:
+        """
+        Return the topic the station actually takes pictures from.
+
+        Contract section 5 names both image topics, but only one of them is
+        guaranteed for any given camera: v4l2_camera publishes raw and no
+        compressed at all, usb_cam in raw_mjpeg publishes compressed and no
+        raw. Subscribing to the wrong one is silent - camera_info still
+        arrives, so the tile reads WAITING forever rather than STANDBY, which
+        says "coming back on its own" about a feed that never will.
+        """
+        if self.transport == TRANSPORT_COMPRESSED:
+            return self.compressed_topic
+        return self.image_topic
 
     @property
     def frame_id(self) -> str:
@@ -135,6 +172,20 @@ def from_dict(data) -> tuple:
         if source not in SOURCES:
             problems.append(f'{camera_id}: unknown source {source!r}')
 
+        transport = raw.get('transport', TRANSPORT_RAW)
+        if transport not in TRANSPORTS:
+            problems.append(
+                f'{camera_id}: unknown transport {transport!r} - '
+                f'one of {", ".join(TRANSPORTS)}')
+        elif source == SOURCE_SIM and transport == TRANSPORT_COMPRESSED:
+            # Gazebo's camera sensor emits gz.msgs.Image and the bridge turns
+            # it into sensor_msgs/Image. There is no compressed Gazebo camera,
+            # so this combination can never produce a picture. Failing at
+            # parse beats failing at 3 a.m. in front of children.
+            problems.append(
+                f'{camera_id}: a sim camera cannot be {transport!r} - '
+                'the Gazebo bridge only ever publishes raw images')
+
         port_path = raw.get('port_path', '') or ''
         if source == SOURCE_USB and not port_path:
             problems.append(
@@ -150,6 +201,7 @@ def from_dict(data) -> tuple:
             label=str(raw.get('label') or camera_id.replace('_', ' ').title()),
             source=source,
             port_path=str(port_path),
+            transport=str(transport),
             description=str(raw.get('description', '')),
         ))
 

@@ -50,16 +50,26 @@ cameras:
   # Static cameras watching the enclosure. Sim-only for now; each becomes a
   # real USB camera on the trailer by filling in port_path and flipping
   # source to usb. Nothing downstream changes when that happens.
+  # overhead and side_left are REAL, bound to the two Arducam 8MP modules on
+  # the powered hub on the camera Pi (2026-09-28). The port paths are the Pi's,
+  # not the station's: a by-path string names a bus topology, so the same camera
+  # has a different one on each machine, and these are only meaningful on the
+  # board that opens the device. Re-read them with
+  # `ls -l /dev/v4l/by-path/` on the Pi if a camera moves hub port.
+  #
+  # by-id is NOT an alternative: both modules report SerialNumber SN0001, so
+  # /dev/v4l/by-id/ holds one entry pair for whichever enumerated last and the
+  # other camera is silently absent. See docs/camera-pipeline.md section 6a.
   - id: overhead
     label: Overhead
-    source: sim
-    port_path: ''
+    source: usb
+    port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.1:1.0-video-index0'
     description: Looks straight down at the whole work area.
 
   - id: side_left
     label: Left side
-    source: sim
-    port_path: ''
+    source: usb
+    port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.2:1.0-video-index0'
     description: Watches from the left so height is easy to judge.
 
   - id: side_right

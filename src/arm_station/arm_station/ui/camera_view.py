@@ -502,3 +502,43 @@ def frame_from_ros(msg):
     # QImage does not own the buffer it was handed; copy before the message
     # goes out of scope or the picture becomes whatever reuses that memory.
     return image.copy()
+
+
+def frame_from_compressed(msg):
+    """
+    Decode a `sensor_msgs/CompressedImage` to a QImage, or None.
+
+    Same contract as frame_from_ros - returns None rather than raising, so a
+    frame this build cannot draw shows STANDBY instead of taking the window
+    down. Bad bytes are routine here in a way they are not for raw: a JPEG
+    truncated by a dropped UDP fragment is a normal event on a loaded link,
+    and must cost one frame, not the exhibit.
+
+    THE DECODE HAPPENS ON THE STATION, ON PURPOSE. D-016 requires the capture
+    Pi to forward the camera's own JPEG untouched - decoding there is what
+    the pass-through rule forbids, and on that board it is a power problem
+    before it is a throughput one. The OptiPlex has the headroom the Pi does
+    not, so the cost lands here.
+
+    Qt's JPEG support is an image-format plugin, independent of the platform
+    plugin, so this works under QT_QPA_PLATFORM=offscreen. It is not
+    guaranteed present in every Qt build, which is why there is a test
+    asserting QImageReader can read jpeg at all - without it a stripped Qt
+    would look like six dead cameras.
+
+    This runs on the executor thread rather than the Qt main thread, because
+    the bridge converts at its boundary. That is where the decode belongs:
+    the GUI stays responsive while four feeds are being unpacked.
+    """
+    data = bytes(msg.data)
+    if not data:
+        return None
+    image = QImage()
+    # loadFromData sniffs the format, so this handles jpeg and png alike and
+    # does not care what msg.format claims - a header that disagrees with the
+    # payload is exactly the case where trusting the label would be wrong.
+    if not image.loadFromData(data):
+        return None
+    if image.isNull():
+        return None
+    return image

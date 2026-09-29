@@ -33,21 +33,32 @@
        or on a second monitor. -->
   <arg name="image_view" default="false"/>
 
-  <!-- Hardware-only knobs, ignored unless source:=usb.
-       video_device: the Arducam enumerates as a standard UVC device. If it is
-         not video0, "v4l2-ctl" with its list-devices flag says which it is - and note that
-         a laptop's built-in webcam usually takes video0 first.
-       image_size: 4:3 to match the simulated camera's framing. The IMX219
-         module's native aspect is 4:3; its 1080p mode is a 16:9 crop with a
-         different field of view, so picking 1920x1080 here would quietly stop
-         sim and hardware agreeing about what is in frame.
+  <!-- Hardware-only knobs, ignored unless source:=usb. They are forwarded
+       to cameras.launch.py, which applies them to EVERY usb camera.
+
+       THERE IS NO video_device ARG ANY MORE. It used to default to
+       /dev/video0, which is the binding cameras.yaml and arm_station's
+       registry both refuse: /dev/videoN is not stable across boots, and
+       these Arducams all report SerialNumber SN0001 so by-id holds only one
+       of them (docs/camera-pipeline.md section 6a). Each camera's device now
+       comes from its own port_path in cameras.yaml, which is also the only
+       way two cameras can have different ones.
+
+       image_width/image_height: 4:3 to match the simulated camera's framing.
+         The IMX219 module's native aspect is 4:3; its 1080p mode is a 16:9
+         crop with a different field of view, so picking 1920x1080 here would
+         quietly stop sim and hardware agreeing about what is in frame. Two
+         integers rather than the old "[640, 480]" string because the driver
+         wants an integer array and a launch substitution is always text.
        camera_info_url: intrinsics from a real calibration. Empty until
          someone runs camera_calibration against the actual lens, at which
          point v4l2_camera warns once and publishes a plausible guess. The
          simulated camera_info is exact by construction, so this is the one
          place sim flatters reality. -->
-  <arg name="video_device" default="/dev/video0"/>
-  <arg name="image_size" default="[640, 480]"/>
+  <arg name="image_width" default="640"/>
+  <arg name="image_height" default="480"/>
+  <arg name="pixel_format" default="YUYV"/>
+  <arg name="output_encoding" default="rgb8"/>
   <arg name="camera_info_url" default=""/>
 
   <!-- SIM: the Gazebo bridge, which lives in arm_gazebo and is reached
@@ -81,18 +92,32 @@
     <arg name="info_topic" value="$(var info_topic)"/>
   </include>
 
-  <!-- HARDWARE: the real Arducam. -->
-  <group if="$(equals $(var source) usb)">
-    <!-- The namespace is what puts the node's image_raw and camera_info onto
-         the shared topic names, so it matches the sim source exactly. -->
-    <node pkg="v4l2_camera" exec="v4l2_camera_node"
-          name="wrist_camera" namespace="wrist_camera" output="screen">
-      <param name="video_device" value="$(var video_device)"/>
-      <param name="image_size" value="$(var image_size)"/>
-      <param name="camera_frame_id" value="camera_optical_frame"/>
-      <param name="camera_info_url" value="$(var camera_info_url)"/>
-    </node>
-  </group>
+  <!-- HARDWARE: every real camera cameras.yaml declares with source: usb.
+
+       THIS USED TO BE ONE HARDCODED NODE, name and namespace both the literal
+       "wrist_camera", so including this file twice collided on node names and
+       two cameras were simply not expressible. That is what forced D-009:
+       XML launch has no iteration construct, so it cannot spawn N nodes from
+       a config file, and cameras.launch.py is the one sanctioned exception to
+       this repo's XML preference.
+
+       The include is lazy, exactly like the sim branch below it, so the
+       condition goes on the <include> itself.
+
+       NOTE the topics moved. This branch now publishes the contract names
+       /cameras/<id>/image_raw and /cameras/<id>/camera_info, which is what
+       arm_station subscribes to - not /wrist_camera/*. image_topic and
+       info_topic below still describe the SIM branch and rqt. Until the wrist
+       camera itself migrates, source:=usb and source:=sim publish different
+       topic names, which is why cameras.yaml still lists wrist as sim. -->
+  <include file="$(find-pkg-share arm_bringup)/launch/cameras.launch.py"
+           if="$(equals $(var source) usb)">
+    <arg name="image_width" value="$(var image_width)"/>
+    <arg name="image_height" value="$(var image_height)"/>
+    <arg name="pixel_format" value="$(var pixel_format)"/>
+    <arg name="output_encoding" value="$(var output_encoding)"/>
+    <arg name="camera_info_url" value="$(var camera_info_url)"/>
+  </include>
 
   <node pkg="rqt_image_view" exec="rqt_image_view" name="wrist_camera_view"
         args="$(var image_topic)" if="$(var image_view)"/>

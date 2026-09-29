@@ -16,9 +16,10 @@ from rclpy.node import Node
 from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
                        qos_profile_sensor_data)
 from rclpy.signals import SignalHandlerOptions
-from sensor_msgs.msg import CameraInfo, Image, Joy
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image, Joy
 from std_msgs.msg import Bool, String
 
+from arm_station.cameras import registry as camera_registry
 from arm_station.health import codes
 from arm_station.health.assessment import Finding
 
@@ -81,6 +82,9 @@ class StationBridge(QObject):
         super().__init__()
         self._node_name = node_name
         self._cameras = tuple(cameras)
+        # Cameras already complained about, so a feed we cannot draw says so
+        # once instead of once per frame at 30 Hz.
+        self._undrawable = set()
         self._node = None
         self._executor = None
         self._thread = None
@@ -115,9 +119,18 @@ class StationBridge(QObject):
             # Bound per camera rather than parsed out of the topic name at
             # callback time: the id is known here, and doing it later would
             # put topic-name parsing in the hot path of every frame.
+            #
+            # The message type follows the camera's declared transport, not a
+            # global setting, because a fleet is mixed: a Gazebo-bridged raw
+            # camera and an MJPEG one from the capture Pi coexist, and the
+            # cameras themselves are expected to change. registry.Camera
+            # owns which topic that means.
+            compressed = camera.transport == camera_registry.TRANSPORT_COMPRESSED
             self._node.create_subscription(
-                Image, camera.image_topic,
-                lambda msg, cid=camera.id: self._on_camera_frame(cid, msg),
+                CompressedImage if compressed else Image,
+                camera.subscribe_topic,
+                lambda msg, cid=camera.id, comp=compressed:
+                    self._on_camera_frame(cid, msg, comp),
                 CAMERA_QOS)
             self._node.create_subscription(
                 CameraInfo, camera.info_topic,
@@ -145,17 +158,33 @@ class StationBridge(QObject):
     def _on_diagnostics(self, msg) -> None:
         self.diagnostics_received.emit(findings_from_diagnostics(msg))
 
-    def _on_camera_frame(self, camera_id: str, msg) -> None:
+    def _on_camera_frame(self, camera_id: str, msg, compressed=False) -> None:
         """Convert at the boundary, so nothing in ui/ imports a message type.
 
-        An encoding this build cannot draw emits nothing at all rather than a
+        A frame this build cannot draw emits nothing at all rather than a
         null image: the tile then goes to STANDBY on its own when the info
         ages out, which is the honest answer for a feed we cannot show.
+
+        It says WHICH frame it could not draw, once per camera. Silence here
+        was the worst part of the old behaviour - a tile that never shows a
+        picture looks identical whether the encoding is wrong, the JPEG is
+        truncated or the cable is out. rclpy's own once=True is per call
+        site, so with six cameras only the first would ever speak; this keeps
+        its own set.
         """
-        from arm_station.ui.camera_view import frame_from_ros
-        image = frame_from_ros(msg)
+        from arm_station.ui.camera_view import (frame_from_compressed,
+                                                frame_from_ros)
+        image = (frame_from_compressed(msg) if compressed
+                 else frame_from_ros(msg))
         if image is not None:
             self.camera_frame.emit(camera_id, image)
+            return
+        if camera_id not in self._undrawable:
+            self._undrawable.add(camera_id)
+            what = (f'compressed format {getattr(msg, "format", "?")!r}'
+                    if compressed else f'encoding {getattr(msg, "encoding", "?")!r}')
+            self._node.get_logger().warn(
+                f'{camera_id}: cannot draw {what}; this camera will stay blank')
 
     def _on_mode(self, msg) -> None:
         self.mode_changed.emit(str(msg.data))

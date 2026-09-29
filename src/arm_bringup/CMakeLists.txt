@@ -21,6 +21,13 @@ if(BUILD_TESTING)
   # a copyright and license is added to all source files
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
+
+  # cameras.launch.py parses cameras.yaml rather than importing arm_station's
+  # registry (Qt on the capture Pi to read a YAML file). This holds the two
+  # parsers against each other, and is the first test in this repo to assert
+  # on any launch file's camera content at all.
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_camera_launch test/test_camera_launch.py)
 endif()
 
 # config/ holds ros2_controllers.yaml, the single source of truth for the

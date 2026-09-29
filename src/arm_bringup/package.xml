@@ -46,9 +46,46 @@
        reachable only from arm_gazebo itself.
 
        NOT added to arm_description either, which stays free of sim and vendor
-       deps because it has to run on the Pi. -->
+       deps because it has to run on the Pi.
+
+       v4l-utils      NOT a driver: it is v4l2-ctl, which is the only
+                      supported way to find which /dev/v4l/by-path/ entry is
+                      which camera, and so the only way to fill in a camera's
+                      port_path in cameras.yaml. Both that file's header and
+                      camera.launch.xml's comments have told the reader to run
+                      it since before anything installed it - it was declared
+                      nowhere until 2026-09-28. It goes here rather than on
+                      bootstrap.sh's explicit apt line for the reason that
+                      script gives itself: a dependency written in two places
+                      is one that will eventually disagree with itself. -->
   <exec_depend>v4l2_camera</exec_depend>
   <exec_depend>rqt_image_view</exec_depend>
+  <exec_depend>v4l-utils</exec_depend>
+
+  <!-- usb_cam: the MJPEG pass-through driver, for cameras.yaml entries with
+       transport: compressed. It is the only one of the three that can hand
+       the camera's own JPEG out untouched (pixel_format raw_mjpeg ->
+       sensor_msgs/CompressedImage), which is what D-016 requires of the
+       capture board. v4l2_camera cannot publish JPEG at all - its
+       output_encoding accepts only rgb8/mono8/yuv422 variants.
+
+       IT IS NOT LIGHT, and that is deliberate rather than overlooked: it
+       pulls ffmpeg, libavcodec/libavformat/libswscale, OpenCV and cv_bridge.
+       Declared anyway, for the same reason v4l2_camera is - a driver a
+       launch file can start has to be installable by rosdep, or the capture
+       Pi comes up with a launch file that cannot run. If that weight ever
+       needs to come off a board, the lever is bootstrap.sh's SKIP_KEYS, not
+       deleting this line, because a skipped key still leaves the graph
+       honest. Available on arm64, checked 2026-09-28. -->
+  <exec_depend>usb_cam</exec_depend>
+
+  <!-- cameras.launch.py parses cameras.yaml itself; see its docstring for why
+       it does not import arm_station's parser. -->
+  <exec_depend>python3-yaml</exec_depend>
+
+  <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>python3-yaml</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
