@@ -1,9 +1,12 @@
 # The camera Pi: running it, and proving it works
 
-> STATUS: EMPIRICAL for sections 0–5 — all run on this board on 2026-09-29, from
-> the OptiPlex over SSH. **Section 1's task is now DONE**: the launch file itself
-> brings both cameras up on the contract topics and the station draws them.
-> Section 6 is what remains unmeasured.
+> STATUS: MIXED. **Sections 1–5 are EMPIRICAL** — all run on this board on
+> 2026-09-29, from the OptiPlex over SSH — and section 1's task is DONE: the
+> launch file itself brings both cameras up on the contract topics and the
+> station draws them. **Section 0 is FORWARD-LOOKING INTENT**: the autostart
+> service is written and unit-tested but has not been installed on the board or
+> survived a reboot. The failure modes it is built around *are* measured, and
+> say so where they appear. Section 6 is what remains unmeasured.
 
 *Written 2026-09-29, as a handover.*
 
@@ -13,35 +16,81 @@ in `docs/station-decisions.md` are the reasoning. **This file is what to type.**
 
 ---
 
-## 0. Cold start: nothing on the Pi runs by itself
+## 0. Cold start: the cameras come up by themselves
 
-**Symptom: the station GUI opens and every tile reads STANDBY, no camera feed, nothing wrong anywhere.** That is this section. It happened on 2026-09-29 after a full power-on of the whole setup.
+> **NOT YET VERIFIED ON THE BOARD.** Written 2026-09-29 alongside the code. `arm-cameras.service` has not been installed or survived a reboot yet — until it has, this section is intent and section 1 is what actually happened.
 
-**The station's desktop icon starts the GUI on the OptiPlex. It does not start anything on the Pi.** There is no systemd unit, no autostart, no `.desktop` entry on the camera board — section 1 is a thing a person types, over SSH, every time the Pi boots. A station with no publisher is *correctly* showing STANDBY: that is the overlay doing its job, not a fault.
+Turn the setup on and the feed appears. Nothing is typed on the Pi.
 
-Power-on order, and what each step actually needs:
+That is `arm-cameras.service`, a systemd unit running `scripts/run_cameras.sh`. Install it **once**, on the Pi:
+
+```bash
+cd ~/arm_ws && git pull && colcon build --symlink-install --packages-select arm_bringup
+scripts/run_cameras.sh --install-service      # asks for sudo; enables and starts it
+```
+
+From then on it starts at boot, and restarts if it stops.
+
+### Power-on order
 
 | Order | Why |
 |---|---|
-| Router / switch | The Pi and the OptiPlex get their `192.168.0.x` leases from it. First, always. |
+| Router / switch | Both machines get their `192.168.0.x` leases from it. First, always. |
 | OptiPlex | Nothing on it depends on the Pi. |
 | Pi | Needs the switch up to get an address. |
-| USB hub (cameras) | **May be last.** See below. |
-| `ros2 launch` on the Pi | Must be **after** the hub, and is the step people forget. |
+| USB hub (cameras) | Any time — the service waits for the cameras, and keeps retrying until they appear. |
 | Station GUI | Any time. It tolerates publishers appearing and vanishing. |
 
-**Powering the hub after the Pi has booted is fine.** `/dev/v4l/by-path/` entries are created on plug, not at boot, and they are the same strings either way — verified 2026-09-29 with the Pi up 3 minutes before the hub was switched on. What is *not* fine is launching before the hub, because then `gscam` opens a device that does not exist yet.
+**The hub may be switched on before or after the Pi.** `/dev/v4l/by-path/` entries are created on plug and are the same strings either way (verified 2026-09-29 with the Pi up 3 minutes before the hub). `run_cameras.sh` waits up to 30 s for every device `cameras.yaml` names, then exits so systemd tries again 5 s later — so a hub switched on ten minutes late just means the feed starts ten minutes late.
 
-Before blaming the network, check in this order — each is one command and rules out a different layer:
+### What the service does that `ros2 launch` alone cannot
+
+Three things have to be true before the launch can work, none are true at boot, and each fails quietly. The header of `scripts/run_cameras.sh` has the full argument; in short:
+
+1. **It waits for the wired address before sourcing `station_env.sh`.** That file applies the Fast DDS profile only if the address is up *at the moment it is sourced*, and a node keeps whatever it started with. Lose that race at boot and the cameras publish over Wi-Fi too — an error nowhere, just a third of the video going the slow way.
+2. **It waits for the camera devices**, because a Pi that boots before its hub has none.
+3. **It establishes everything from absolute paths**, because a systemd service reads no `~/.bashrc` — the same trap `run_station.sh` documents for the desktop icon.
+
+### How you find out when it fails
+
+**The station GUI is the alarm.** A camera that is not publishing shows STANDBY on its tile, within 1.5 s, whether the cause is a dead node, a pulled cable or a down link. That is the same signal whether the Pi was started by hand or by systemd, so autostart costs nothing here.
+
+What autostart *does* cost is the driver error scrolling past on your terminal. It is in the journal instead:
 
 ```bash
-ping -c2 192.168.0.246                       # on the OptiPlex: is the Pi reachable at all?
-ssh orbitalreach@192.168.0.246 'ls /dev/v4l/by-path/'   # did the cameras enumerate?
-ssh orbitalreach@192.168.0.246 'pgrep -afc gscam'       # is ANYTHING publishing? 0 means section 1 was never run
-ros2 topic list | grep cameras               # on the OptiPlex: does it cross the link?
+ssh orbitalreach@192.168.0.246 'systemctl status arm-cameras'
+ssh orbitalreach@192.168.0.246 'journalctl -u arm-cameras -n 50 --no-pager'
 ```
 
-An empty `ros2 topic list` (just `/parameter_events` and `/rosout`) together with `pgrep -afc gscam` returning 0 is the ordinary case: nobody started the cameras. A `pgrep` count of 2 with an empty topic list is the *interesting* case, and means the link or the DDS profile — `docs/camera-pipeline.md` section 9.
+**`systemctl status` alone is not enough, and this is the important part.** `gscam` does **not** exit when its camera is missing: it logs `[FATAL] Failed to initialize gscam stream!` and then runs forever publishing nothing, and `ros2 launch` does not exit when one of its nodes dies either (both measured on this board, 2026-09-29). A supervisor watching processes would call that healthy while the screen is black. So the unit also runs `scripts/camera_watchdog.py`, which watches for `camera_info` — the same signal the GUI judges liveness with, so the two can never disagree.
+
+The watchdog treats two failures differently, on purpose:
+
+- **A camera that was publishing and stops** → it exits, and systemd restarts the stack. That is a USB reset or a yanked cable, and a restart usually fixes it.
+- **A camera that never publishes at all** → it logs the failure every 60 s and keeps running. A restart does not fix a camera that never worked, and exiting would take the *working* cameras down every few seconds. One dead tile beats every tile flickering.
+
+So a tile stuck on STANDBY while the others are live means **check the journal** — the watchdog has decided not to thrash on your behalf, and has written down why.
+
+### Triage, cheapest first
+
+```bash
+ping -c2 192.168.0.246                                      # is the Pi reachable at all?
+ssh orbitalreach@192.168.0.246 'systemctl is-active arm-cameras'   # is the service up?
+ssh orbitalreach@192.168.0.246 'ls /dev/v4l/by-path/'       # did the cameras enumerate?
+ros2 topic list | grep cameras                              # does it cross the link?
+```
+
+An empty `ros2 topic list` (just `/parameter_events` and `/rosout`) with the service **active** means the link or the DDS profile — `docs/camera-pipeline.md` section 9. With the service **inactive or failed**, the journal says which of the three preconditions was missing.
+
+### Running it by hand while the service is installed
+
+**Stop the service first.** Two sets of drivers cannot open the same `/dev/video*`, and the second one fails with a busy device that reads like a hardware fault:
+
+```bash
+sudo systemctl stop arm-cameras
+ros2 launch arm_bringup camera.launch.xml source:=usb     # section 1
+sudo systemctl start arm-cameras
+```
 
 ## 1. Bringing the cameras up
 

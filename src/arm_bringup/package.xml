@@ -91,7 +91,18 @@
        it does not import arm_station's parser. -->
   <exec_depend>python3-yaml</exec_depend>
 
+  <!-- scripts/camera_watchdog.py, which the arm-cameras systemd unit runs
+       beside the launch: it subscribes to each camera's camera_info and exits
+       when one that WAS publishing stops. gscam does not exit when its camera
+       fails, so without this the service looks healthy while the screen is
+       black (docs/camera-pi-runbook.md section 0). -->
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+
   <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>rclpy</test_depend>
+  <test_depend>sensor_msgs</test_depend>
   <test_depend>python3-pytest</test_depend>
   <test_depend>python3-yaml</test_depend>
 

@@ -28,6 +28,12 @@ if(BUILD_TESTING)
   # on any launch file's camera content at all.
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(test_camera_launch test/test_camera_launch.py)
+
+  # The cameras autostart on the Pi, so nobody is watching the terminal when
+  # one fails - and gscam does not exit when its camera is missing. This pins
+  # the watchdog's asymmetric restart policy and holds its camera list against
+  # cameras.launch.py's.
+  ament_add_pytest_test(test_camera_service test/test_camera_service.py)
 endif()
 
 # config/ holds ros2_controllers.yaml, the single source of truth for the
