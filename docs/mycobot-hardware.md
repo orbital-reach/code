@@ -869,6 +869,84 @@ ssh er@192.168.0.184 '/usr/bin/python3 - --serial /dev/ttyTHS1 latency' < script
 python3 scripts/mycobot_probe.py latency        # reads $MYCOBOT_HOST
 ```
 
+### The arm knows where it is at power-on
+
+*EMPIRICAL, with one gap named below. 2026-09-30.*
+
+**No homing sweep, and no need to park it anywhere particular first.** On the
+very first connection, before anything had been commanded, `get_angles()`
+returned:
+
+```
+[-15.64, -1.49, -1.05, 1.14, 0.96, -72.33]
+```
+
+**J6 read −72.33°.** An incremental encoder zeroes at power-up and would have
+reported `0.00`; reading an arbitrary non-zero angle means the servos know
+their absolute shaft position. That is also why nothing in this workspace homes
+the arm and why the first `get_angles()` ever issued returned a usable pose.
+
+**The gap:** this does not separate "absolute encoder" from "value retained in
+RAM since the last power-up", because it is not known whether the arm was
+power-cycled between Elephant's factory work and that first read. The test that
+settles it: read the angles, hand-pose a joint a long way with the servos
+released, power-cycle, read again. If the new pose comes back, it is absolute.
+
+**What does matter at power-on regardless.** The servos energise and hold
+*wherever they are*, so a raised arm comes back up still raised. The habit
+worth having is therefore not homing but **parking it folded and compact before
+powering down** — a compact pose cannot be resting against anything, and the
+first commanded move out of it is less likely to swing into something.
+
+`initial_positions.yaml` ships `[0.00, 0.43, -1.33, -0.08, -0.08, 0.10]` rad as
+a home pose. On hardware that is a *convention for the model*, not a place the
+arm returns to by itself.
+
+### First commanded motion, and four bugs in measuring it
+
+*2026-09-30. Joint 6 by +10°, then joint 1 by +25° swept three times, both at
+speed 20 of 100, bare flange.*
+
+**The arm did exactly what it was told.** Six legs of motion on J1 plus one on
+J6, `get_error_information()` returned 0 after every single leg, zero bad
+reads, and it finished at −15.64° where it started. The command path works end
+to end.
+
+**Two real measurements came out of it:**
+
+- **Steady-state error is 0.68–0.97°, and it always undershoots.** Same sign,
+  same magnitude, both directions, every leg. This is the first real number for
+  the tracking error that `enclosure.yaml` reserves `body_margin: 0.02` — 20 mm
+  — against, with the note that it "has not been measured yet".
+- **Command-to-first-motion is 0.55–1.16 s** at speed 20. Startlingly long, and
+  not yet explained — it may be the servo's own acceleration ramp, or the
+  vendor's sequential queue (`get_fresh_mode()` is 0). Worth isolating before
+  teleop, because half a second of dead time is felt by an operator.
+
+**But the velocity figures from that run are worthless, and the fault was mine
+in four places.** Recorded because each one is a trap in writing this kind of
+measurement:
+
+| Bug | Symptom | Cause |
+|---|---|---|
+| tolerance tighter than the hardware | every leg ran the full 15 s timeout | `0.5°` arrival band against a measured 0.68–0.97° undershoot, so it never arrived |
+| stationary tail in the statistics | `p95 rate 0.0 deg/s` beside `peak 27.8` | ~1400 samples per leg, of which under 60 were during motion; the percentile is over the wait |
+| a max that one bad frame owns | `peak 845.1 deg/s = 14.750 rad/s` | one garbled angle over a small `dt`. Nothing here moves at 845 °/s |
+| wrong origin in the report | `start -> final -8.26 -> 8.61` on a leg that began at −15.64 | the first *sample* was passed as the start; it lands 0.6 s into the motion, so two identical legs reported different starts |
+
+Fixed: arrival band `1.5°` **plus** a stillness test, since an undershooting
+arm never satisfies a target test; rates computed over the moving window only,
+reported as median / p90 / max rather than a bare peak; samples above
+`RATE_SANITY = 200 °/s` dropped **and counted**, so a drop is visible; and the
+commanded pre-move angle passed through as the origin. Five regression tests,
+one per bug plus the tolerance-versus-hardware relationship.
+
+**The most that can be said about velocity so far:** plausible peaks clustered
+at 22–39 °/s (0.39–0.68 rad/s) **at speed 20 of 100**. That is *not* a figure
+for the URDF, and extrapolating it to speed 100 would be the same
+arithmetic-for-measurement mistake section 7 is about. `joint_velocity` stays
+marked ESTIMATED until a corrected run produces a speed→rad/s table.
+
 ### Still to measure
 
 Everything that needs the arm to **move** — plan section 5. Nothing above

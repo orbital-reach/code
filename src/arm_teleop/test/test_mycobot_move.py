@@ -289,3 +289,115 @@ def test_the_led_is_sent_when_enabled(move):
     arm = FakeArm()
     move.led(arm, Args(), (0, 255, 0))
     assert arm.colors == [(0, 255, 0)]
+
+
+# ---------------------------------------------------------------------------
+# Regressions for the four bugs in the first real run (2026-09-30). Every one
+# of them corrupted the velocity measurement while the arm itself was fine.
+# ---------------------------------------------------------------------------
+
+def test_the_arrive_tolerance_exceeds_this_arms_steady_state_error(move):
+    """
+    Require the tolerance to be reachable by the actual hardware.
+
+    MEASURED: this arm parks 0.68-0.97 deg short of target, same sign, both
+    directions, every leg. The first run used 0.5 deg, which it can never
+    reach, so every leg ran the full timeout and the samples were nine parts
+    stationary tail - which is what buried the p95 rate at 0.0 deg/s.
+    """
+    assert move.ARRIVE_TOLERANCE > 1.0, \
+        'tolerance is inside the measured 0.68-0.97 deg undershoot'
+
+
+def test_report_uses_the_commanded_start_not_the_first_sample(move, capsys):
+    """
+    Require the origin to be the pre-command angle.
+
+    The first sample lands well into the motion - 0.55-1.16 s of it, measured.
+    Passing it as the origin made the first run print "start -> final
+    -8.26 -> 8.61" for a leg that actually began at -15.64, and made two
+    identical legs report different starts.
+    """
+    true_start = -15.64
+    samples = [(0.6, -8.26), (0.7, -2.0), (0.8, 4.0), (0.9, 8.61), (1.0, 8.61)]
+    move.report(samples, true_start, 9.36)
+    out = capsys.readouterr().out
+    assert '-15.64' in out, 'report did not use the commanded start'
+    assert '-8.26 ->' not in out, 'report used the first sample as the origin'
+
+
+def test_rates_ignore_the_stationary_tail(move, capsys):
+    """
+    Require the rate statistics to cover the motion, not the wait after it.
+
+    A tail of identical samples must not drag the percentiles to zero. This is
+    the bug that made every leg report "p95 rate 0.0 deg/s" next to a non-zero
+    peak.
+    """
+    samples = [(i * 0.05, -15.64 + i * 2.0) for i in range(13)]    # moving
+    samples += [(0.65 + i * 0.05, 8.36) for i in range(1, 200)]    # parked
+    move.report(samples, -15.64, 9.36)
+    out = capsys.readouterr().out
+    # parse the number rather than grepping: "40.0 deg/s" contains the
+    # substring "0.0 deg/s", which is how the first version of this test
+    # failed against correct output.
+    seen = {}
+    for line in out.splitlines():
+        for key in ('median rate', 'p90 rate'):
+            if key in line:
+                seen[key] = float(line.split()[2])
+    assert seen, 'no rate lines were printed at all'
+    for key, value in seen.items():
+        assert value > 1.0, '%s collapsed to %.1f deg/s by the tail' % (key, value)
+    # the synthetic motion is 2.0 deg per 0.05 s
+    assert seen['median rate'] == pytest.approx(40.0, abs=1.0)
+
+
+def test_a_physically_impossible_sample_is_dropped_and_counted(move, capsys):
+    """
+    Require one garbled frame not to define the maximum.
+
+    The first run reported "peak rate 845.1 deg/s = 14.750 rad/s" on a joint
+    whose other legs peaked near 30 deg/s. Nothing here moves at 845 deg/s, so
+    that was a bad frame over a small dt. It must be dropped, and the drop must
+    be visible rather than silent.
+    """
+    samples = [(i * 0.05, -15.64 + i * 2.0) for i in range(13)]
+    samples.insert(6, (0.3001, 900.0))         # one absurd frame
+    move.report(samples, -15.64, 9.36)
+    out = capsys.readouterr().out
+    assert 'dropped' in out, 'the garbled sample was not reported as dropped'
+    for line in out.splitlines():
+        if 'max rate' in line:
+            assert float(line.split()[2]) < move.RATE_SANITY, line
+
+
+def test_watch_stops_when_the_joint_stops_not_only_on_target(move):
+    """
+    Require settling to end the sample loop.
+
+    An arm that undershoots never satisfies a target test, so without a
+    stillness test every leg burns the whole timeout - 15 s x 6 legs on the
+    first run, for a motion lasting under a second.
+    """
+    class Undershoots(FakeArm):
+        """An arm that stops 0.9 deg short, like this one does."""
+
+        def send_angles(self, command, speed):
+            """Land 0.9 deg short of the commanded angle."""
+            self.sent.append((list(command), speed))
+            self.angles = list(command)
+            self.angles[0] -= 0.9
+
+    arm = Undershoots()
+    args = Args()
+    args.joint = 1
+    arm.send_angles([9.36] + POSE[1:], args.speed)
+
+    t0 = __import__('time').perf_counter()
+    samples = move.watch(arm, 1, 9.36, args)
+    elapsed = __import__('time').perf_counter() - t0
+
+    assert samples
+    assert elapsed < move.SETTLE_TIMEOUT - 1.0, \
+        'watch ran to the timeout on a settled joint (%.1f s)' % elapsed

@@ -66,7 +66,24 @@ import time
 MAX_DEGREES = 30.0        # per command, whatever is asked for
 MAX_SPEED = 50            # pymycobot speed is 0-100, units undocumented
 LIMIT_MARGIN = 5.0        # degrees to stay clear of the firmware's own stops
-SETTLE_TIMEOUT = 15.0     # give up waiting for the move to finish
+SETTLE_TIMEOUT = 8.0      # give up waiting for the move to finish
+
+# MEASURED 2026-09-30, and the first run got all three of these wrong.
+#
+# ARRIVE_TOLERANCE was 0.5 deg, which this arm never reaches: it parks
+# 0.68-0.97 deg short of target, same sign, every leg, both directions. So
+# every leg ran the full timeout instead of stopping when done, and the
+# samples were nine parts stationary tail to one part motion - which is why
+# the p95 rate came out as 0.0 deg/s on a joint that had visibly moved.
+ARRIVE_TOLERANCE = 1.5    # degrees; must exceed the arm's steady-state error
+STILL_FOR = 0.35          # seconds of no change that also counts as arrived
+STILL_BAND = 0.15         # degrees; movement smaller than this is noise
+
+# A single garbled frame divided by a small dt produced "845.1 deg/s =
+# 14.750 rad/s" on one leg. Nothing on this arm moves at 845 deg/s, so a rate
+# above this is a bad sample and is dropped - and counted, so the drop is
+# visible rather than silent.
+RATE_SANITY = 200.0       # deg/s
 
 
 def connect(args):
@@ -139,6 +156,9 @@ def plan(angles, lo, hi, args):
     return start, target
 
 
+SPEED_USED = [None]       # set by main, printed by report for context
+
+
 def led(mc, args, colour):
     """
     Signal on the arm itself. Never fails the run.
@@ -155,11 +175,18 @@ def led(mc, args, colour):
         pass
 
 
-def watch(mc, joint, start, target, args):
-    """Sample the joint as fast as the link allows, and report what it did."""
+def watch(mc, joint, target, args):
+    """
+    Sample the joint as fast as the link allows until it has arrived.
+
+    "Arrived" is either within ARRIVE_TOLERANCE of target, or not having moved
+    by more than STILL_BAND for STILL_FOR seconds. The second condition is the
+    one that matters: this arm undershoots by up to 1 degree and would
+    otherwise never satisfy the first, which is exactly what happened on the
+    first run.
+    """
     samples = []
     t0 = time.perf_counter()
-    tol = 0.5
     while time.perf_counter() - t0 < SETTLE_TIMEOUT:
         try:
             a = mc.get_angles()
@@ -169,39 +196,74 @@ def watch(mc, joint, start, target, args):
             continue
         now = time.perf_counter() - t0
         samples.append((now, a[joint - 1]))
-        if abs(a[joint - 1] - target) <= tol and now > 0.3:
+
+        if abs(a[joint - 1] - target) <= ARRIVE_TOLERANCE and now > 0.2:
+            break
+
+        recent = [v for s, v in samples if s >= now - STILL_FOR]
+        if now > 0.5 and len(recent) > 3 and max(recent) - min(recent) < STILL_BAND:
             break
     return samples
 
 
 def report(samples, start, target):
-    """Turn the samples into the numbers the URDF is still guessing at."""
+    """
+    Turn the samples into the numbers the URDF is still guessing at.
+
+    `start` must be the joint angle BEFORE the command, not the first sample -
+    the first sample lands well into the motion, and passing it here is what
+    made the first run print "start -> final -8.26 -> 8.61" for a leg that
+    began at -15.64.
+    """
     if len(samples) < 3:
         print('  too few samples (%d) to say anything' % len(samples))
         return
-    moved = [(t, v) for t, v in samples if abs(v - start) > 0.5]
     print('  samples            %d over %.2f s' % (len(samples), samples[-1][0]))
     print('  start -> final     %.2f -> %.2f deg (target %.2f)'
-          % (samples[0][1], samples[-1][1], target))
-    print('  residual error     %.2f deg' % (samples[-1][1] - target))
+          % (start, samples[-1][1], target))
+    print('  residual error     %+.2f deg' % (samples[-1][1] - target))
+
+    moved = [(s, v) for s, v in samples if abs(v - start) > STILL_BAND]
     if not moved:
         print('  THE JOINT DID NOT MOVE. The command path is the suspect; the '
               'read path demonstrably works.')
         return
     print('  first motion seen  %.3f s after the command' % moved[0][0])
 
-    rates = []
+    # Rates, over the MOVING window only. Including the stationary tail is
+    # what buried the p95 at 0.0 deg/s on the first run.
+    rates, dropped = [], 0
     for i in range(1, len(samples)):
         dt = samples[i][0] - samples[i - 1][0]
-        if dt > 0:
-            rates.append(abs(samples[i][1] - samples[i - 1][1]) / dt)
-    rates.sort()
-    if rates:
-        p95 = rates[min(len(rates) - 1, int(len(rates) * 0.95))]
-        print('  peak rate          %.1f deg/s  = %.3f rad/s' % (rates[-1], rates[-1] * 0.017453))
-        print('  p95 rate           %.1f deg/s  = %.3f rad/s' % (p95, p95 * 0.017453))
-        print('  (the URDF guesses joint_velocity = 1.0 rad/s = 57.3 deg/s, '
-              'marked ESTIMATED)')
+        if dt <= 0:
+            continue
+        r = abs(samples[i][1] - samples[i - 1][1]) / dt
+        if r > RATE_SANITY:
+            dropped += 1                   # one garbled frame, not a servo
+            continue
+        if r > STILL_BAND / dt or abs(samples[i][1] - start) > STILL_BAND:
+            rates.append(r)
+    moving = [r for r in rates if r > 1.0]
+    if not moving:
+        print('  no sustained motion in the samples - the move may have '
+              'finished inside one round trip')
+        return
+
+    moving.sort()
+    med = moving[len(moving) // 2]
+    p90 = moving[min(len(moving) - 1, int(len(moving) * 0.90))]
+    print('  motion window      %.2f s, %d of %d samples'
+          % (moved[-1][0] - moved[0][0], len(moving), len(samples)))
+    print('  median rate        %.1f deg/s  = %.3f rad/s' % (med, med * 0.017453))
+    print('  p90 rate           %.1f deg/s  = %.3f rad/s' % (p90, p90 * 0.017453))
+    print('  max rate           %.1f deg/s  = %.3f rad/s'
+          % (moving[-1], moving[-1] * 0.017453))
+    if dropped:
+        print('  dropped            %d sample(s) above %.0f deg/s as garbled'
+              % (dropped, RATE_SANITY))
+    print('  (the URDF guesses joint_velocity = 1.0 rad/s = 57.3 deg/s, '
+          'marked ESTIMATED. This was at speed %s of 100 - do NOT extrapolate '
+          'to 100 without measuring it.)' % SPEED_USED[0])
 
 
 def main(argv=None):
@@ -231,6 +293,7 @@ def main(argv=None):
     args = p.parse_args(argv)
 
     speed = min(args.speed, MAX_SPEED)
+    SPEED_USED[0] = speed
     if speed != args.speed:
         print('CLAMPED speed %d -> %d (MAX_SPEED)' % (args.speed, speed))
 
@@ -271,8 +334,9 @@ def main(argv=None):
             command[args.joint - 1] = leg_target
             mc.send_angles(command, speed)
 
-            other = start if where == 'out' else target
-            legs.append((where, watch(mc, args.joint, other, leg_target, args)))
+            leg_start = start if where == 'out' else target
+            legs.append((where, leg_start,
+                         watch(mc, args.joint, leg_target, args)))
             err = mc.get_error_information()
             if err not in (0, None):
                 led(mc, args, (255, 0, 0))
@@ -282,10 +346,9 @@ def main(argv=None):
                 time.sleep(args.pause)
 
     led(mc, args, (0, 0, 255))
-    for where, samples in legs:
+    for where, leg_start, samples in legs:
         print('\n== what it did: %s ==' % where)
-        report(samples, samples[0][1] if samples else start,
-               target if where == 'out' else start)
+        report(samples, leg_start, target if where == 'out' else start)
 
     err = mc.get_error_information()
     print('\n  error after all    %r%s'
