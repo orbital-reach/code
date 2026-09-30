@@ -365,6 +365,7 @@ def latency(mc, angles, lo, hi, args):
     home = angles[joint - 1]
     amp = args.degrees if abs(args.degrees) <= MAX_DEGREES else MAX_DEGREES
     deads, rates, corrections, sends, cleans, misses = [], [], [], [], [], 0
+    overlaps = []
     print('== latency: %d reps, joint %d, +/-%.1f deg at speed %d =='
           % (args.reps, joint, abs(amp), SPEED_USED[0]))
     print('  back-correction assumes %.1f deg/s (--rate-degps)' % args.rate_degps)
@@ -430,6 +431,15 @@ def latency(mc, angles, lo, hi, args):
         # only reps that carry real information - see the note in the report.
         if moved == moved and moved < FIRST_MOVE_BAND:
             cleans.append(t_flag)
+        elif corrected < 0.0:
+            # IMPOSSIBLE, and it means something specific. MEASURED in fresh
+            # mode 0: two reps showed 18.19 deg travelled within 0.51 s, which
+            # needs >= 36 deg/s where the ramp says 21 at this speed. The
+            # travel was not all caused by THIS command - the sequential queue
+            # let the previous move still be running when the next was sent,
+            # so `base` was read mid-motion. That is the unbounded-backlog
+            # hazard, observed. It does not occur in fresh mode 1.
+            overlaps.append((i, moved, t_flag, corrected))
         print('  %3d   %7.3f s   %7.3f s   %7.1f Hz   %6.2f deg   %7.3f s'
               % (i, t_send, t_flag, poll_hz, moved, corrected))
         _s, _st = watch(mc, joint, target, args)   # let it finish before the next
@@ -478,10 +488,15 @@ def latency(mc, angles, lo, hi, args):
     if n_conf:
         print('\n  The other %d needed the back-correction, and for those the'
               % n_conf)
-        print('  correction is about as large as the result - a 5%% error in')
+        print('  correction is about as large as the result - a 5% error in')
         print('  --rate-degps moves them by tens of ms. They are CONSISTENT')
         print('  with a small dead time, not independent evidence for one.')
-        stats_of(corrections, 'back-corrected, all')
+        usable = [c for c in corrections if c >= 0.0]
+        stats_of(usable, 'back-corrected, usable')
+        if len(usable) < len(corrections):
+            print('  %d of %d corrections came out NEGATIVE and are excluded '
+                  '- see below.' % (len(corrections) - len(usable),
+                                    len(corrections)))
 
     print('\n  An operator notices tens of milliseconds, so %.0f ms is %s.'
           % (1000 * t_clean,
@@ -492,6 +507,18 @@ def latency(mc, angles, lo, hi, args):
               'since a' % (1000 * t_send))
         print('  bridge can send without waiting. %.0f ms is the arm.'
               % (1000 * max(0.0, t_clean - t_send)))
+    if overlaps:
+        print('\n  COMMAND OVERLAP DETECTED on %d rep(s):' % len(overlaps))
+        for i, moved, tf, corr in overlaps:
+            print('    rep %2d  %.2f deg travelled in <=%.3f s -> >=%.1f '
+                  'deg/s implied' % (i, moved, tf, moved / tf))
+        print('  That is faster than this joint goes at this speed, so the')
+        print('  travel was not all caused by THIS command: the previous move')
+        print('  was still running when the next was sent. In a SEQUENTIAL')
+        print('  queue (fresh mode 0) that is the unbounded-backlog hazard,')
+        print('  observed directly. Refresh mode replaces the queued command')
+        print('  instead, and no overlap was seen there.')
+
     if n_conf:
         print('\n  UNEXPLAINED: poll responsiveness is ~20x bimodal. '
               'is_moving()')

@@ -1243,21 +1243,59 @@ arm within one run. No pattern by direction or rep index. This is the same
 read-collapse seen during motion (2.6–11 Hz) and it is now the main open
 question about this link.
 
-### A methodological error worth recording: two variables at once
+### The control ran: refresh mode genuinely improves read responsiveness
 
-**Fresh mode's contribution is unproven, because I changed the tool and the
-setting in the same step.** The previous run polled `get_angles()` with fresh
-mode 0 and got 0 of 12 clean reps; this run polls `is_moving()` with fresh mode
-1 and got 6 of 12. The improvement is real and large — but it could be the
-cheaper poll (2 ms vs 9 ms), the fresh mode, or both.
+**Two variables were changed at once** — the previous pair of runs swapped both
+the poll method (`get_angles()` → `is_moving()`) and the fresh mode, so neither
+could be credited. The control fixed that by holding the tool constant:
 
-The control is one command: the same tool **without** `--fresh-mode`. Until
-that is run, "refresh mode fixed the reads" is a hypothesis, not a finding.
+| Fresh mode | Reps catching onset cleanly |
+|---|---|
+| **1** (refresh) | **6 of 12** |
+| **0** (sequential, factory) | **1 of 12** |
 
-Separately, refresh mode is wanted regardless: `get_fresh_mode()` is 0 by
-default, and a 50 Hz teleop stream into a sequential queue builds an unbounded
-backlog. The latency question and the queue question are not the same question,
-and conflating them is what produced this error.
+Fisher exact, one-sided: **p = 0.034**. Same tool both times, so refresh mode
+is the variable. **Hypothesis confirmed** — though on 12 reps per arm, so treat
+it as established in direction and loose in magnitude.
+
+### The queue's backlog hazard, observed directly
+
+Two reps in fresh mode 0 corrected to **−0.358 s**, which cannot exist. The
+diagnosis is in the arithmetic: both showed **18.19° travelled within 0.51 s**,
+implying **≥36 °/s** where the ramp puts this joint at 21 °/s at this speed.
+
+So the travel was not all caused by the command being timed. **The previous
+move was still executing when the next was sent**, so `base` was read
+mid-motion. That is the unbounded-backlog hazard the sequential queue was
+suspected of, seen directly — and **no overlap occurred in fresh mode 1**,
+where the latest command replaces the queued one.
+
+This settles the design question independently of latency: **the bridge must
+set `set_fresh_mode(1)` at connect time.** A 50 Hz teleop stream into a
+sequential queue would overlap commands continuously, and the arm would fall
+further behind the operator with no bound.
+
+The tool now detects this rather than averaging it in: a negative corrected
+dead time is excluded from the statistics, and the overlap is reported with its
+implied rate so the reasoning is visible. The previous run printed
+`min -0.358` inside a summary as though it were data.
+
+### Pooled result: dead time 19–78 ms, median 44 ms
+
+Seven clean reps across both runs — `0.019, 0.031, 0.040, 0.044, 0.050, 0.070,
+0.078` s. `send_angles()` accounts for 4–8 ms, so **the arm contributes roughly
+13–72 ms** and the rest is ours.
+
+**That is fine for teleop.** For scale, a 60 fps display has 17 ms per frame, so
+this is two to four frames of lag — perceptible if looked for, not something
+that fights the operator.
+
+**The feedback path, not the command path, is the risk.** Dead time is fine;
+what is not understood is why `is_moving()` answers in 15–40 ms sometimes and
+takes 300–550 ms other times, intermittently, within one run. With
+`closed_loop:=true` that means the controller periodically works from positions
+up to half a second stale. Refresh mode improves the odds substantially but
+does not eliminate it — 6 of 12 is not 12 of 12.
 
 ### Still to measure
 

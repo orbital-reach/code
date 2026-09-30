@@ -813,3 +813,79 @@ def test_the_clean_and_corrected_populations_from_the_arm_are_consistent(move):
     spread = lambda xs: (max(xs) - min(xs)) / (sum(xs) / len(xs))   # noqa: E731
     assert spread(corrected) > spread(clean), \
         'if the corrected reps were the tighter set, prefer them instead'
+
+
+def test_a_negative_corrected_dead_time_is_not_reported_as_valid(move):
+    """
+    Reject the impossible rather than averaging it in.
+
+    MEASURED in fresh mode 0: two reps corrected to -0.358 s, and the run
+    printed "min -0.358" inside the summary as though it were data. A negative
+    dead time cannot exist.
+    """
+    import inspect
+    src = inspect.getsource(move.latency)
+    assert 'overlaps' in src
+    assert 'c >= 0.0' in src, 'negative corrections must be filtered out'
+    assert 'NEGATIVE' in src, 'and the exclusion must be visible'
+
+
+def test_overlap_is_diagnosed_not_just_discarded(move):
+    """
+    Require the impossible value to be explained.
+
+    18.19 deg inside 0.51 s implies >=36 deg/s where the ramp says 21 at this
+    speed, so the travel was not all caused by the command being timed - the
+    sequential queue let the previous move still be running. That is the
+    unbounded-backlog hazard, observed, and it is worth more than a discard.
+    """
+    import inspect
+    src = inspect.getsource(move.latency)
+    assert 'COMMAND OVERLAP' in src
+    assert 'backlog' in src
+    assert 'deg/s implied' in src, 'the report should show the arithmetic'
+
+
+def test_the_output_has_no_doubled_percent_signs(move):
+    """
+    Guard a formatting slip that reached the user's terminal.
+
+    The run printed "a 5%% error in --rate-degps" because %% was written
+    inside a plain print() rather than a %-format string, so nothing collapsed
+    it.
+    """
+    src = pathlib.Path(MOVE).read_text()
+    for line in src.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith(('print(', "'", '"')):
+            continue
+        if '%%' in stripped and '% (' not in line and '% ' not in line.split('%%')[-1]:
+            raise AssertionError('literal %%%% will reach the terminal: %s' % stripped)
+
+
+def test_fresh_mode_1_measurably_improved_clean_detection(move):
+    """
+    Record the control result, with the poll method held constant.
+
+    fresh mode 1: 6 of 12 reps caught onset cleanly.
+    fresh mode 0: 1 of 12.
+
+    Fisher exact one-sided p = 0.034. The tool was identical across both runs,
+    so refresh mode is the variable - which the previous pair of runs could not
+    establish, because the poll method changed at the same time.
+    """
+    from math import comb
+
+    def fisher(a, b, c, d):
+        """One-sided Fisher exact probability."""
+        n = a + b + c + d
+        tot = 0.0
+        for aa in range(0, min(a + b, a + c) + 1):
+            bb, cc, dd = a + b - aa, a + c - aa, n - (a + b) - (a + c) + aa
+            if bb < 0 or cc < 0 or dd < 0:
+                continue
+            if aa >= a:
+                tot += comb(a + b, aa) * comb(c + d, cc) / comb(n, a + c)
+        return tot
+
+    assert fisher(6, 6, 1, 11) < 0.05
