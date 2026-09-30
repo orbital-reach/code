@@ -383,7 +383,13 @@ change, which is convenient given that section 1 forbids one.
 
 ### Who touched it last
 
-`~/.bash_history` ends in Elephant's own factory QA work on 2026-06-17: building
+`~/.bash_history` ends in Elephant's own factory QA work. **Do not trust the
+date on it.** Both this machine and the OptiPlex report their clocks as
+`2024-06-17`, the Jetson has no internet and so no NTP, and the home directory
+holds files stamped Sep 2024 through Jun 2025 — i.e. in that clock's future. So
+file mtimes here order events but do not date them, and every `2026-09-30` in
+this document comes from the working session rather than from either machine.
+What the history shows is: building
 a test tool with `pyinstaller`, cloning
 `http://192.168.1.10/testtool/mycobot_280_testtool.git` from an internal
 Elephant server, and installing from Tsinghua's PyPI mirror. `~/mycobottesttool`
