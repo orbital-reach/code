@@ -1079,6 +1079,73 @@ it, deliberately, so the table cannot become a back door to speed 100.
 2–4 differ enough to need per-joint velocities rather than one shared figure.
 J1 is unloaded by gravity; J2 lifts the whole arm and may well be slower.
 
+### The speed table came out impossible, and why
+
+*`--speeds 10 20 30 50` on joint 1, 2026-09-30. **The result is discarded.***
+
+```
+  speed   dead time   rate deg/s   rate rad/s
+     10      0.718 s         17.5        0.306
+     20      0.848 s         57.3        1.000
+     30      0.572 s         47.2        0.823
+     50      0.291 s         32.9        0.574
+```
+
+**Rate rises then falls as speed rises**, and the speed-20 row (57.3 °/s)
+disagrees with the previous run's speed-20 result (21.1 °/s) by 2.7×. A faster
+command cannot produce a slower arm, so the measurement is wrong, not the arm.
+
+**The tell was in the travel column, not the times.** Commanded 30°, the legs
+travelled 29.17, 29.04, 29.17, **28.60**, 29.17, 29.12, 29.17, 29.12. One leg
+stopped 1.40° short in 1.28 s where the same motion took 1.68–1.74 s elsewhere
+— so it did not finish, it *stopped being watched*.
+
+The cause: the stillness test could fire while the joint was still moving,
+because reads 100–400 ms apart can return the same value twice running. Three
+fixes:
+
+- **Stillness only counts as arrival if the joint is also near its target**
+  (`ARRIVE_NEAR = 2.5°`). Stillness far from target means stale reads, not
+  arrival.
+- **A leg that ends more than `MAX_SHORTFALL = 1.2°` short is excluded from the
+  fit.** That threshold is **absolute, not fractional**, and that distinction
+  matters: legs that arrived fell 0.77–1.05° short *regardless of amplitude*,
+  while legs that stopped early fell 1.40–1.49° short. As fractions those
+  overlap — 9.23/10 = 0.923 is a good 10° leg while 28.60/30 = 0.953 is a bad
+  30° one — so **no fractional threshold can separate them.** A test asserts
+  this against all fourteen real legs, and asserts that no fraction would have
+  worked.
+- **The motion's end is now taken from the data** — the last sample that was
+  still away from the final value — rather than from when the script noticed it
+  had stopped. Detection latency is up to one moving read, 100–400 ms, which is
+  a large fraction of a one-second motion.
+
+**So the only velocity figure that survives is the first ramp's**: joint 1 at
+speed 20, **0.37–0.40 rad/s**. The table has to be re-run.
+
+### Do the joints reach the commanded angles? Yes, ~0.9° short, always
+
+**Consistent across every leg and every amplitude measured:**
+
+| Commanded | Travelled | Short by |
+|---|---|---|
+| 10° | 9.23, 9.04, 8.95, 9.05 | 0.77–1.05° |
+| 20° | 19.15, 19.04, 19.12 | 0.85–0.96° |
+| 30° | 29.17, 29.04, 29.12 | 0.83–0.96° |
+
+**A fixed offset, not a scale error.** The shortfall does not grow with
+amplitude, so the joint is not mis-calibrated and there is no gain error — it
+simply stops shy, which is what a servo deadband or position tolerance looks
+like. That is good news for the kinematics: `deg2rad(get_angles())` can be
+trusted as a position, and the error is a constant to be budgeted rather than a
+correction to be applied.
+
+Budget it where tracking error already has a home: `enclosure.yaml` keeps
+`body_margin: 0.02` (20 mm) against an unmeasured tracking error. ~0.9° at
+joint 1 is about 4 mm of arc at a 250 mm reach, so 20 mm still covers it — with
+the caveat that the Cartesian error compounds across six joints and only J1 and
+J6 have been moved so far.
+
 ### Still to measure
 
 Everything that needs the arm to **move** — plan section 5. Nothing above

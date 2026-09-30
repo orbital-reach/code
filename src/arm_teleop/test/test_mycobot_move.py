@@ -37,6 +37,8 @@ def move():
 class Args:
     """The argparse namespace, with the script's own defaults."""
 
+    latency = False
+    reps = 3
     speeds = None
     ramp = None
     joint = 6
@@ -594,3 +596,110 @@ def test_speed_table_caps_every_speed_it_is_given(move):
     import inspect
     src = inspect.getsource(move.speed_table)
     assert 'min(int(s), MAX_SPEED)' in src
+
+
+# ---------------------------------------------------------------------------
+# The speed table (2026-09-30) came out non-monotonic - 17.5, 57.3, 47.2,
+# 32.9 deg/s as speed ROSE - which is impossible. The cause was legs
+# terminating before the joint arrived, and these guard the fix.
+# ---------------------------------------------------------------------------
+
+def test_stillness_alone_does_not_count_as_arrival(move):
+    """
+    Require the joint to be NEAR its target before stillness ends the wait.
+
+    Reads 100-400 ms apart can return the same value twice running while the
+    joint is still moving, which let one 30 deg leg stop 1.40 deg short in
+    1.28 s where the same motion took 1.68-1.74 s elsewhere.
+    """
+    import inspect
+    src = inspect.getsource(move.watch)
+    assert 'ARRIVE_NEAR' in src
+    assert 'still and near' in src, \
+        'stillness must be conjoined with being near the target'
+    assert move.ARRIVE_NEAR > 1.06, \
+        'must exceed the measured 0.8-1.06 deg undershoot or nothing arrives'
+
+
+def test_a_leg_that_stops_short_is_excluded_from_the_fit(move):
+    """Require a short leg to be dropped, not fitted as though it arrived."""
+    import inspect
+    src = inspect.getsource(move.ramp)
+    assert 'MAX_SHORTFALL' in src
+    assert 'stopped' in src and 'short' in src
+    assert 0.0 < move.MAX_SHORTFALL < 2.0
+
+
+def test_the_motion_end_comes_from_the_data_not_from_noticing(move):
+    """
+    Require the timing to use the last moving sample.
+
+    Detection latency is up to one read - 100-400 ms while moving - and
+    including it in every leg is a large fraction of a one second motion.
+    Deriving the end from the samples removes it entirely.
+    """
+    import inspect
+    src = inspect.getsource(move.ramp)
+    assert 't_end' in src
+    assert 'reversed(samples)' in src
+    assert 'pairs.append((travel, t_end))' in src, \
+        'the fit must use the derived end, not the wall clock'
+
+
+def test_the_threshold_separates_the_real_arrived_and_short_legs(move):
+    """
+    Check the guard against every leg measured on 2026-09-30.
+
+    Legs that arrived fell 0.77-1.06 deg short whatever the amplitude; legs
+    that stopped early fell 1.40-1.49 deg short. The threshold has to split
+    those, and it has to be ABSOLUTE to do it - the undershoot is a fixed
+    offset, so 9.23/10 = 0.923 is a GOOD 10 deg leg while 28.60/30 = 0.953 is
+    a BAD 30 deg one, and no fraction can reject the second while keeping the
+    first.
+    """
+    arrived = [(10, 9.23), (10, 9.04), (10, 8.95), (10, 9.05),
+               (20, 19.15), (20, 19.04), (20, 19.12),
+               (30, 29.17), (30, 29.04), (30, 29.12)]
+    short = [(30, 28.60), (20, 18.51), (20, 18.60), (10, 8.51)]
+
+    for cmd, travel in arrived:
+        assert cmd - travel <= move.MAX_SHORTFALL, \
+            'a leg that arrived (%d deg, %.2f) would be rejected' % (cmd, travel)
+    for cmd, travel in short:
+        assert cmd - travel > move.MAX_SHORTFALL, \
+            'a leg that stopped short (%d deg, %.2f) would be accepted' % (cmd, travel)
+
+    # and demonstrate that no fractional threshold could have done this
+    worst_arrived_frac = min(t / c for c, t in arrived)
+    best_short_frac = max(t / c for c, t in short)
+    assert worst_arrived_frac < best_short_frac, \
+        'a fractional threshold would have worked after all; simplify this'
+
+
+def test_latency_mode_exists_and_explains_why_it_can_be_trusted(move):
+    """
+    Require the dead-time measurement, and its reasoning, to be present.
+
+    It works despite the slow moving reads because of an asymmetry: the arm is
+    IDLE until motion starts, so reads run at full rate and dead time resolves
+    to about one idle read.
+    """
+    import inspect
+    src = inspect.getsource(move.latency)
+    assert 'FIRST_MOVE_BAND' in src
+    assert 'idle' in src.lower()
+    assert move.FIRST_MOVE_BAND > 0.0
+
+
+def test_changing_fresh_mode_is_not_something_this_script_does_yet(move):
+    """
+    Keep set_fresh_mode out until it is explicitly asked for.
+
+    It changes a setting ON THE ARM, which is the category the user asked to
+    be consulted about. The latency report names it as the next test rather
+    than performing it.
+    """
+    src = pathlib.Path(MOVE).read_text()
+    assert '.set_fresh_mode(' not in src, \
+        'set_fresh_mode alters arm configuration; it needs explicit consent'
+    assert 'fresh-mode' in src, 'but the report should still name it'

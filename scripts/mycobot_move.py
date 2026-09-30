@@ -84,6 +84,7 @@ STILL_BAND = 0.15         # degrees; movement smaller than this is noise
 # above this is a bad sample and is dropped - and counted, so the drop is
 # visible rather than silent.
 RATE_SANITY = 200.0       # deg/s
+FIRST_MOVE_BAND = 0.30    # degrees of change that counts as "it started"
 
 # A 25 deg move lasting ~1.3 s sampled at 2.6-11 Hz yields 3-15 points, and
 # differentiating that produced 180.6 deg/s and a 60.0 deg/s "median" from two
@@ -98,6 +99,23 @@ MIN_SAMPLES_FOR_RATE = 25
 # +/-0.11 to 0.14 s against +/-0.03 for the 20 and 30 deg points. Points with
 # fewer than this many samples are reported but EXCLUDED from the fit.
 MIN_RAMP_SAMPLES = 4
+
+# MEASURED: the stillness test fired while the joint was still moving, because
+# reads 100-400 ms apart can return the same value twice running. That let legs
+# terminate early - one 30 deg leg stopped 1.40 deg short in 1.28 s where the
+# same motion elsewhere took 1.68-1.74 s - and produced a speed table whose
+# rate went 17.5 -> 57.3 -> 47.2 -> 32.9 deg/s as speed rose. So stillness only
+# counts as ARRIVAL if the joint is actually near its target; otherwise keep
+# waiting. And a leg that still ends short is excluded rather than fitted.
+ARRIVE_NEAR = 2.5        # degrees; stillness further out than this is not arrival
+
+# ABSOLUTE, not fractional, because the undershoot is a FIXED offset. MEASURED
+# across every leg today: legs that arrived fell 0.77-1.06 deg short regardless
+# of amplitude; legs that stopped early fell 1.40-1.49 deg short. 1.2 deg
+# separates them. A fractional threshold cannot: 9.23/10 = 0.923 is a good
+# 10 deg leg while 28.60/30 = 0.953 is a bad 30 deg one, so any fraction that
+# rejects the second also rejects the first.
+MAX_SHORTFALL = 1.2      # degrees short of commanded before a leg is unusable
 
 
 def connect(args):
@@ -226,7 +244,9 @@ def watch(mc, joint, target, args):
             break
 
         recent = [v for s, v in samples if s >= now - STILL_FOR]
-        if now > 0.5 and len(recent) > 3 and max(recent) - min(recent) < STILL_BAND:
+        still = (len(recent) > 3 and max(recent) - min(recent) < STILL_BAND)
+        near = abs(a[joint - 1] - target) <= ARRIVE_NEAR
+        if now > 0.5 and still and near:
             break
     return samples, stats
 
@@ -320,6 +340,95 @@ def fit_line(xs, ys):
     return my - b * mx, b
 
 
+def latency(mc, angles, lo, hi, args):
+    """
+    Measure command-to-first-motion precisely, which is the teleop number.
+
+    This one CAN be measured well despite the slow reads during motion,
+    because of an asymmetry: before the joint starts moving the arm is idle, so
+    reads run at their full ~100 Hz. Dead time is therefore resolved to about
+    one idle read - roughly 10 ms - where the total settle time is only
+    resolved to one MOVING read, 100-400 ms.
+
+    It is the number that decides how teleop feels. An operator notices tens of
+    milliseconds; the ramp fits suggested something between 0.29 and 0.85 s,
+    which if real would make joystick control unusable. Those fits are not
+    trustworthy, hence this.
+    """
+    joint = args.joint
+    home = angles[joint - 1]
+    amp = args.degrees if abs(args.degrees) <= MAX_DEGREES else MAX_DEGREES
+    deads, rates, misses = [], [], 0
+    print('== latency: %d reps, joint %d, +/-%.1f deg at speed %d =='
+          % (args.reps, joint, abs(amp), SPEED_USED[0]))
+    print('  rep   dead time   idle read rate   first move')
+    for i in range(args.reps):
+        target = home + (amp if i % 2 == 0 else 0.0)
+        if not (lo + LIMIT_MARGIN <= target <= hi - LIMIT_MARGIN):
+            print('  target outside the limit margin; stopping')
+            break
+        try:
+            here = mc.get_angles()
+            base = here[joint - 1]
+        except Exception:                          # noqa: BLE001
+            misses += 1
+            continue
+
+        command = list(angles)
+        command[joint - 1] = target
+        led(mc, args, (0, 255, 0))
+        t0 = time.perf_counter()
+        mc.send_angles(command, SPEED_USED[0])
+
+        dead, n_idle, first = None, 0, None
+        while time.perf_counter() - t0 < SETTLE_TIMEOUT:
+            try:
+                a = mc.get_angles()
+            except Exception:                      # noqa: BLE001
+                continue
+            if not a or len(a) != 6:
+                continue
+            now = time.perf_counter() - t0
+            if abs(a[joint - 1] - base) > FIRST_MOVE_BAND:
+                dead, first = now, a[joint - 1]
+                break
+            n_idle += 1
+        led(mc, args, (0, 0, 0))
+        if dead is None:
+            misses += 1
+            print('  %3d   no motion detected within %.0f s' % (i, SETTLE_TIMEOUT))
+            continue
+        idle_hz = n_idle / dead if dead > 0 and n_idle else float('nan')
+        deads.append(dead)
+        rates.append(idle_hz)
+        print('  %3d   %8.3f s   %8.1f Hz      %+.2f deg'
+              % (i, dead, idle_hz, first - base))
+        _s, _st = watch(mc, joint, target, args)   # let it finish before the next
+        time.sleep(args.pause)
+
+    print('\n== dead time, command to first motion ==')
+    if not deads:
+        print('  nothing measured (%d misses)' % misses)
+        return
+    deads.sort()
+    q = lambda f: deads[min(len(deads) - 1, int(len(deads) * f))]   # noqa: E731
+    print('  reps               %d measured, %d missed' % (len(deads), misses))
+    print('  p50 / p90 / max    %.3f / %.3f / %.3f s' % (q(.5), q(.9), deads[-1]))
+    print('  min                %.3f s' % deads[0])
+    good = [r for r in rates if r == r]
+    if good:
+        print('  idle read rate     %.1f Hz median - this is why dead time '
+              'resolves well' % sorted(good)[len(good) // 2])
+    print('\n  For teleop: an operator notices tens of milliseconds. %.0f ms'
+          % (1000 * q(.5)))
+    print('  of dead time per command is %s.'
+          % ('fine' if q(.5) < 0.06 else
+             'noticeable' if q(.5) < 0.15 else 'a serious problem'))
+    print('  get_fresh_mode() is 0 here - a SEQUENTIAL queue. If that is the')
+    print('  cause, --fresh-mode 1 should cut this sharply. That CHANGES A')
+    print('  SETTING ON THE ARM, so it is opt-in and off by default.')
+
+
 def speed_table(mc, angles, lo, hi, args):
     """
     Run the ramp at several speeds, and print the table the URDF needs.
@@ -391,17 +500,30 @@ def ramp(mc, angles, lo, hi, speed, args):
             if not samples:
                 print('  %5.1f deg %-5s  no samples' % (amp, where))
                 continue
-            travel = abs(samples[-1][1] - (home if where == 'out' else target))
-            usable = len(samples) >= MIN_RAMP_SAMPLES
-            if usable:
-                pairs.append((travel, elapsed))
-            print('  %5.1f deg %-5s  %5.2f s   travel %5.2f deg   '
-                  '%3d samples (%4.1f Hz)   %d retried%s'
-                  % (amp, where, elapsed, travel, len(samples),
-                     len(samples) / elapsed,
-                     stats['raised'] + stats['malformed'],
-                     '' if usable else '   EXCLUDED: < %d reads, so the '
-                     'settle time is quantised' % MIN_RAMP_SAMPLES))
+            leg_from = home if where == 'out' else target
+            travel = abs(samples[-1][1] - leg_from)
+
+            # Take the motion's END from the DATA - the last sample that was
+            # still away from the final value - rather than from when we
+            # happened to notice it had stopped. That removes the detection
+            # latency, which is up to one read, from every timing.
+            final = samples[-1][1]
+            t_end = next((s for s, v in reversed(samples)
+                          if abs(v - final) > STILL_BAND), samples[-1][0])
+
+            why = ''
+            if len(samples) < MIN_RAMP_SAMPLES:
+                why = 'EXCLUDED: < %d reads, settle time quantised' \
+                    % MIN_RAMP_SAMPLES
+            elif abs(amp) - travel > MAX_SHORTFALL:
+                why = 'EXCLUDED: stopped %.2f deg short (> %.1f), so it did ' \
+                    'not arrive' % (abs(amp) - travel, MAX_SHORTFALL)
+            if not why:
+                pairs.append((travel, t_end))
+            print('  %5.1f deg %-5s  %5.2f s (motion ended %5.2f s)   '
+                  'travel %5.2f deg   %3d samples (%4.1f Hz)%s'
+                  % (amp, where, elapsed, t_end, travel, len(samples),
+                     len(samples) / elapsed, '   ' + why if why else ''))
             err = mc.get_error_information()
             if err not in (0, None):
                 led(mc, args, (255, 0, 0))
@@ -467,6 +589,13 @@ def main(argv=None):
                         'of sweeping one, e.g. --ramp 10 20 30. Amplitudes '
                         'below ~20 deg are quantised by the read interval and '
                         'get excluded from the fit')
+    p.add_argument('--latency', action='store_true',
+                   help='measure command-to-first-motion, the number that '
+                        'decides how teleop feels. Resolves to ~10 ms because '
+                        'reads are fast while the arm is still idle')
+    p.add_argument('--reps', type=int, default=12,
+                   help='latency: how many commands to time (default '
+                        '%(default)s)')
     p.add_argument('--speeds', type=int, nargs='+', metavar='S',
                    help='repeat --ramp at each of these speeds and print the '
                         'table the URDF needs, e.g. --speeds 10 20 30 50. '
@@ -506,6 +635,12 @@ def main(argv=None):
         time.sleep(0.5)
         led(mc, args, (0, 0, 0))
         time.sleep(0.5)
+
+    if args.latency:
+        latency(mc, angles, lo, hi, args)
+        led(mc, args, (0, 0, 255))
+        print('\n  Atom is BLUE - finished, holding position.')
+        return 0
 
     if args.speeds:
         if not args.ramp:
