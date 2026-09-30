@@ -641,6 +641,60 @@ is noise, not the fault:
 Read the station's own logs after the user has
 used a feature. They record what was actually done, which no test did.
 
+**One clean run is an anecdote, when the failure is intermittent.** The first
+stop measured after the fix took 0.5 s, which would have closed the question.
+Four more took 0.5, 6.2, 0.5 and 0.5 s: gzserver hangs on exit only some of
+the time. Repeat any timing whose failure depends on a race, at least five
+times, before writing it down as the answer.
+
+**A process group can look alive with nothing in it but a zombie.**
+`os.killpg(pgid, 0)` succeeds while the group's leader is exited but not yet
+reaped, so "is anything left?" says yes after everything has died. It showed
+up as `group gone after 15.0s, alive=True`, even though the group had been
+SIGKILLed at 10 s; `ps` found nothing once the script holding the zombie had
+exited. The parent has to `poll()` the leader. `SimTwin.reap` now keeps tracking a group
+after SIGKILL until that poll has happened.
+
+**Kill a spike by the process group you started it in, not by a pattern.**
+`ps ... | awk '/pattern/ && !/awk/'` worked, but it only avoided matching
+this shell because the shell's own command line happened to contain "awk".
+It is the `pkill -f` trap in another form. When a spike starts under
+`setsid`, its PID is its process-group ID, so record it at start (have the
+spike write `os.getpgid(0)` to a file) and `kill -INT -- -<pgid>` that.
+
+**When the user's app dies at the same moment as your kill, prove whose it
+was.** On 2026-09-30 the desktop icon's station exited at 12:33:33, the same
+second a spike was torn down. Three checks settled it without guessing:
+- `date -d @<epoch>` on the last line of each `/tmp/arm_station_*.log`, to
+  get the exact second
+- the kill's pattern rerun with `print` in place of `kill`, to see what it
+  can match
+- `journalctl --user --since ... --until ...`: the icon's terminal is a
+  `vte-spawn-*.scope`, and it ends when the station exits
+
+Only the timing was damning, and the match could not have reached the
+station. Say that to the user as it is: likely theirs, not proven.
+
+**A shortened line on your screen is not a shortened error.** Twice this
+session a line was pasted into these docs as it appeared, truncated:
+- pytest's `short test summary info` cuts `ERROR` lines to the terminal's
+  width
+- one of these commands was piped through `cut -c1-110`, and the doc then
+  said the log itself had cut the line short
+
+Before pasting, get the line from the file with nothing in the pipe that can
+shorten it, and check its length with `wc -c`. The one-line rule at the top
+of `CLAUDE.md` only helps if the line is whole.
+
+**When the choice is visual, render the options.** "Raise the overhead
+camera" had a hidden constraint: 2 cm of room under the ceiling. The choice
+was 2 cm inside, or above a ceiling it would have to see through. The twin
+made that a four-picture comparison (0.42, 0.44, 0.55, 0.65 m) in a few
+minutes, and the pictures showed what no description would have: 2 cm changes
+nothing, and the translucent ceiling hardly shows. This is the same lesson as
+"ask what the operator will see", with the answer rendered rather than
+described.
+
 **Counted, not recalled: again.** The roadmap first said `test_twin_process.py`
 had 18 tests. `pytest --collect-only` said 16.
 
@@ -822,6 +876,79 @@ rcl's `-p` parser gives up on the XML. To run a node that needs
 `robot_description` outside a launch file, write it to a params file,
 `{node_name: {ros__parameters: {robot_description: <xml>}}}`, and pass
 `--params-file`. A launch file's `<param>` already does exactly that.
+
+### Lessons from the controls session (2026-09-30)
+
+This session added the joint buttons, the joint colouring, the camera-relative
+HEAD controls and the per-mode triad. The fixes are recorded in
+`station-roadmap.md`. These are about how the checking went wrong, because each
+mistake is easy to repeat.
+
+**A request that seems ignored: read the node's log before you retry it.** A
+mode request from the real `StationBridge` "did nothing", so it was retried ten
+times. The node had died on the first one:
+
+```
+TypeError: 'NoneType' object is not iterable
+```
+
+That was `_set_mode` -> `_reseed_target` -> `_fk(self.q_cmd)` before the first
+`/joint_states`. Retrying a request to a dead node looks exactly like a slow
+discovery. `grep -E "Traceback|process has died" <launch log>` takes a second,
+and it would have found the bug ten minutes earlier.
+
+**Send every request to a node that has not been seeded yet.** Every
+`set_*` test ran against an arm that had already had joint states, so none of
+them could see the startup window. The station opens that window by drawing its
+panel on the latched `/arm_teleop/mode`, which exists before any joint state.
+`test_set_topics.py` now sends every set topic and every `/joy` button to an
+unseeded node. Do the same for any new request topic.
+
+**When a report contradicts a test, read the test.** Left and right were
+reported backwards on the sticks, and
+`test_a_stick_sends_on_the_axes_its_scheme_names` asserted the backwards sign.
+The suite was green because it pinned the bug. A test that restates what the
+code does holds nothing up. `test_the_convention_is_the_keyboards` reads the
+keyboard's real key map instead.
+
+**Check a deliberate break actually happened before trusting its result.** A
+bash loop that swapped a line through nested quoting silently swapped nothing.
+The tests stayed green, which read as "the lock test does not catch this".
+Rerun with the swap confirmed (`grep -c` the new text first), the test failed
+exactly as it should. It is the same rule as `CLAUDE.md`'s rename section:
+count before and after, or a check that did nothing looks like a check that
+passed.
+
+**Do not judge "nothing changed" by eye.** Three triad sizes gave screenshots
+that looked identical, and that was reported as fact before it was measured.
+What settled it was publishing an unmistakable marker on the same topic: a
+0.5 m triad labelled `TEST LABEL`. It appeared at once, so RViz was drawing the
+topic, and the fault had to be in which code was publishing. That led to "Your
+shell and the icon can import different copies" above. To prove a display is
+showing *your* data, send it something you could not mistake for anything else.
+
+**Measure motion against an independent source, not the node's own maths.**
+The camera-relative checks read the camera's axes from TF, which
+`robot_state_publisher` broadcasts, and the unit tests solve a separate KDL
+chain out to `wrist_optical_frame`. Comparing the node's `move_basis` with the
+node's `move_basis` would have agreed whatever the signs were.
+
+**Keep live motion checks off the walls.** The first camera-relative run drove
+the arm into the enclosure, and the next push inherited the leftover motion, so
+"up" measured as "right". The launch log said so:
+
+```
+holding: wrist_camera_link would go 1.00 mm through the -y wall
+```
+
+Use short pushes, let each one settle, pair every direction with its opposite,
+and `grep -c holding` the log before believing a direction.
+
+**`KeyboardInterrupt` tracebacks after `user interrupted with ctrl-c (SIGINT)`
+were our own teardown.** `os.killpg(..., SIGINT)` on a `ros2 launch` group
+signals every node twice. That is the cause "Lessons from the simulation views"
+above already names. Check the tracebacks come after that launch line before
+reading anything into them.
 
 ## 5. What the Pi actually has
 

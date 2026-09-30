@@ -16,7 +16,7 @@ badly.*
 > | | test_arm | myCobot 280 |
 > |---|---|---|
 > | parallel pitch triple | joint2 + joint3 + **joint5** | joint2 + joint3 + **joint4** |
-> | that joint's range | ±1.57 rad | **±2.88 rad** |
+> | that joint's range | ±1.57 rad | **±2.62 rad** (was ±2.88 until 2026-09-30) |
 > | summed jog, exact orientation | 1.883 m | 1.262 m |
 > | summed jog, relaxation ladder on | 2.597 m | 1.829 m |
 > | off-axis drift | < 0.8 mm | **< 0.01 mm** |
@@ -24,12 +24,25 @@ badly.*
 > Two differences worth internalising. **The wall is joint4, not joint5** — the
 > myCobot's wrist is arranged differently, verified by
 > `test_the_parallel_triple_is_joints_2_3_4` in
-> `arm_teleop/test/test_mycobot_kinematics.py`. And with ±165° of travel per
-> joint instead of ±90°, the myCobot usually runs out of **reach** before it
-> runs out of joint range — no joint is against its stop when motion ends in
-> any of the six linear directions from home. The ladder still earns its keep
-> (+45%), but "9 of 12 directions wall up on one joint" is a statement about
-> the test arm only.
+> `arm_teleop/test/test_mycobot_kinematics.py`. And with 140-165° of travel
+> per joint instead of ±90°, the myCobot usually runs out of **reach** before
+> it runs out of joint range. The ladder still earns its keep (+45%), but "9 of
+> 12 directions wall up on one joint" is a statement about the test arm only.
+>
+> **Revised 2026-09-30, twice over.** The myCobot's joint limits are no longer
+> a symmetric ±165°: they were read off the arm's own firmware and are now
+> per-joint, with J2 at ±140°, J3/J4 at ±150° and J5 asymmetric at -155/+160°
+> (`docs/mycobot-hardware.md` section 6). Measured either side of that change
+> with `scripts/measure_jog_limits.py`, the summed six-direction range went
+> **1.904 m → 1.894 m**: five directions bit-identical, and only `-z` moved,
+> 0.4133 m → 0.4043 m. So the sentence above needs one correction — **`-z` now
+> *does* end against a stop, on joint2**, which is the joint the firmware cuts
+> hardest.
+>
+> Separately, **the 1.829 m in the table below is stale.** At `HEAD` before the
+> limit change the same script measured 1.904 m, so the baseline had already
+> moved ~75 mm for reasons unrelated to this work. Re-run the script rather
+> than trusting the table; that is what it is for.
 >
 > **Do not re-derive these by hand.** Run
 > `python3 scripts/measure_jog_limits.py [--model ...] [--no-relax]`, which

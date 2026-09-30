@@ -286,3 +286,22 @@ So `git status` in a fresh session is only as current as the last time *you*
 synced. Before an assistant starts on a doc another machine might also be
 editing, sync first, or it will build on a stale copy and produce exactly this
 kind of divergence.
+
+**Two sessions can share one checkout, and neither is told.** On 2026-09-30 a
+session found ~15 files it had never touched modified mid-task. A second Claude
+session on the same machine was building camera groups in the same
+`~/arm_ws`, including in `bridge.py` and `station_app.py`, which both were
+editing. Nothing broke, because it was caught early. Two rules:
+
+- **Run `git status` (or `git diff --stat`) before each commit and before
+  editing a shared file, not only at the start.** Changes you did not make
+  mean someone else is working here. `ListAgents` shows the other sessions;
+  message them the files and sections you own.
+- **Never commit a mixed working tree whole.** Stage only your own hunks, and
+  leave the other session's unstaged, or its half-finished work goes out
+  under your message. When hunks interleave in one file, ask the user how to
+  split the commit rather than guessing.
+
+A symlink-installed package makes this worse: a saved edit is live at once for
+every session and for the desktop icon. `docs/station-gui-testing.md` section
+4 has the case where that stopped the station from starting.

@@ -1,0 +1,639 @@
+# The myCobot 280 Jetson Nano
+
+> STATUS: MIXED — sections 2, 3 and 6 are EMPIRICAL (2026-09-30: measured from
+> the OptiPlex, read off the Jetson over SSH, and read back off the arm's own
+> firmware). Section 5 is mixed — the vendor's code has been read, the arm's
+> behaviour has not. Section 1 is a **rule**, not a measurement, and applies
+> from now on. Section 4 is FORWARD-LOOKING INTENT: **nothing has been installed
+> on the arm's computer, and the arm has not been commanded to move.**
+
+The real arm, and the one machine in this project we did not build. Everything
+before it — the URDF, the controllers, `cartesian_teleop`, the station GUI — was
+proved against `mock_components/GenericSystem`, which echoes commands back as
+state. This file is where that stops being true.
+
+The plan this follows is `~/.claude/plans/soon-i-plan-on-drifting-parnas.md`.
+Read section 1 below before touching the arm's computer.
+
+---
+
+## 1. The reversibility rule
+
+**Treat the Jetson as appliance firmware, not as a host we administer.** It runs
+a vendor microSD image carrying an NVIDIA L4T kernel and Elephant's own demo
+applications. We did not build it, we cannot re-download it quickly, and a
+mistake on it is not a `git revert`.
+
+### Elephant publish images, which lowers the stakes — but not to zero
+
+*Checked 2026-09-30. Record the links here because **the Jetson has no
+internet**; anything it needs has to be fetched on the OptiPlex first.*
+
+`docs.elephantrobotics.com/docs/mycobot_280_jn_en/3-FunctionsAndApplications/5.BasicFunction/5.4-TFcard/tfcard.html`
+offers three, hosted by Elephant on Aliyun OSS:
+
+| Image | File | Note on the page |
+|---|---|---|
+| Ubuntu 18.04 | `myCobot_280_Jetsonnano_V221101-shrink.zip` | sha256 `2f1e40c1480b077bcc83abd3b79ac175f25d21e9cc344a014636167ee2eb087c` |
+| Ubuntu 20.04 | `myCobot_280_ubuntu_V20250326_20.04JN_aarch64.zip` | "for machines purchased **before** October 9, 2024" |
+| Ubuntu 20.04 | `myCobot_280_ubuntu_V20241108_20.04JN_aarch64.tar.gz` | "burn this image system for machines purchased **after** 2024/10/09" |
+
+**Three traps in that table.**
+
+- **Elephant's own guidance is contradictory.** The `V20250326` file has the
+  *later* version date but is labelled for the *older* machines. Do not
+  reason it out; ask them which one this arm takes, quoting order 12 / serial 1.
+- **There is an older doc set that offers only the 18.04 image**, at the nearly
+  identical URL `.../mycobot-280-JN-en/...` (hyphens, not underscores). This
+  arm runs **20.04.6 with L4T R32.6.1**, so flashing the 18.04 image is not a
+  restore, it is a downgrade to a different OS.
+- **Which one matches this arm is inferred, not known.** Its home directory's
+  original files are dated 2024-09-26, `colcon_ws` 2024-10-15 and `pymycobot`
+  2024-10-21, which points at the `V20241108` build. That is an inference from
+  mtimes, not a version string, and nothing on the box states its image
+  version.
+
+**So a re-download is a real safety net for the OS, and no safety net at all
+for this arm's particular contents.** A stock image does not contain:
+
+- **`~/mycobottesttool`** — Elephant's own test tool for this arm, cloned from
+  their **internal** server `http://192.168.1.10/testtool/mycobot_280_testtool.git`.
+  We cannot reach that host and never will. This is the one genuinely
+  irreplaceable thing on the card.
+- `pymycobot` **4.0.4b5**, a beta that is not a PyPI release, plus its wheel.
+- `~/.bash_history` and the factory test report (the report is already copied
+  out; see section 3).
+
+**Recommended, and cheaper than a full image:** copy the irreplaceable
+directories off instead of imaging 59 GB. It is a read on the Jetson and a
+write only to the OptiPlex.
+
+```bash
+# On the OptiPlex. Read-only as far as the Jetson is concerned.
+ssh er@192.168.0.184 'tar czf - mycobottesttool pymycobot pymycobot-*.whl .bash_history' \
+  > ~/mycobot-jn-irreplaceable-$(date +%F).tar.gz
+```
+
+Take the full card image as well if reflashing would cost more time than the
+`dd` does — before section 4 installs anything, not before section 3, which
+writes nothing.
+
+### The full card image, if you want the byte-exact undo
+
+59 GB card, 35 GB used, so budget accordingly. This is the only undo that
+covers mistakes nobody thought of.
+
+```bash
+# On the OptiPlex, card out of the Jetson, in a USB reader.
+# Identify it FIRST. Be certain it is the card and not a system disk.
+lsblk -o NAME,SIZE,MODEL,TRAN
+sudo dd if=/dev/sdX of=~/mycobot-jn-baseline-$(date +%F).img bs=4M status=progress conv=fsync
+sudo fdisk -l ~/mycobot-jn-baseline-$(date +%F).img   # prove it is a real image
+sha256sum ~/mycobot-jn-baseline-$(date +%F).img
+```
+
+Store it **outside the repo** — it is tens of GB and `colcon build` has no
+business near it. Record its path and hash here when it exists:
+
+| Baseline image | Taken | sha256 |
+|---|---|---|
+| *(not yet taken)* | — | — |
+
+### The undo table
+
+**Nothing goes onto the Jetson until its undo is a row here, written before the
+change is made.** A change with no row is a change we cannot promise to reverse.
+
+| # | Change | Made | Undo |
+|---|---|---|---|
+| 1 | our SSH public key appended to the Jetson's `~/.ssh/authorized_keys` | **2026-09-30** — `ssh-copy-id er@192.168.0.184` from the OptiPlex | delete the line ending `orbitalreach@orbitalreach-OptiPlex-5060` from `~/.ssh/authorized_keys` on the Jetson |
+| 2 | new directory `~/mycobot-relay/` holding the relay and its README | *pending* | `rm -rf ~/mycobot-relay` |
+| 3 | `/etc/systemd/system/mycobot-relay.service` | *pending* | `sudo systemctl disable --now mycobot-relay; sudo rm /etc/systemd/system/mycobot-relay.service; sudo systemctl daemon-reload` |
+| 4 | while the relay runs it holds `/dev/ttyTHS1` open, so the vendor's own desktop demos can no longer reach the arm | *pending* | `sudo systemctl stop mycobot-relay` — this is a consequence, not a fault |
+| — | *(not a change)* our key in the **OptiPlex's** `~/.ssh/known_hosts` | 2026-09-30 | `ssh-keygen -R 192.168.0.184` — local to the OptiPlex, nothing on the arm |
+| 5 | DHCP reservation for the arm's MAC | *pending* | **not on the Jetson at all** — router-side, delete it at `http://192.168.0.1` |
+
+Row 4 is the one that surprises people: it is not a file we can delete, it is
+the relay doing its job. Two things cannot own one serial port.
+
+**Everything we add lives in one directory**, `~/mycobot-relay/`, owned by the
+login user. Then "undo the whole experiment" is one `rm -rf` and one `systemctl`
+line, with nothing to hunt for.
+
+### Forbidden without a separate conversation
+
+These are the changes whose undo is "reflash". None of them are needed to run a
+serial relay.
+
+- **`apt upgrade`, or `apt install` of anything.** A JetPack image's kernel,
+  bootloader and CUDA stack are version-pinned by NVIDIA; upgrading them through
+  plain apt is a well-known way to end up with a board that no longer boots or
+  no longer has a working GPU stack. `pymycobot` and `pyserial` are already on
+  the image, so there is nothing to install.
+- **`pip install`, and especially `pip install -U pymycobot`.** Elephant's own
+  demos import that package. Changing its version changes the API underneath
+  them, and the vendor image is the only place that combination is known to
+  work.
+- **Editing a vendor file in place.** Copy it into `~/mycobot-relay/`, edit the
+  copy, run the copy. The two edits the relay needs (section 4) are done that
+  way; the original stays wherever the image put it.
+- **Anything under netplan, NetworkManager or `/etc/network`.** SSH over the one
+  Ethernet link is the *only* way into this board — no serial console is wired
+  up, and the VNC desktop needs the same network to be reachable. A network
+  mistake here is not "revert the file", it is "find a keyboard and a monitor
+  for a Jetson". This is why section 2 deliberately declines to apply the
+  `ipv4.never-default` fix that `camera-pipeline.md` section 9 applied to the
+  other two hosts.
+- **Reflashing, or any write under `/boot`.**
+
+**Read-only is not a change.** `lsb_release`, `ls`, `ip`, `groups`, `df` and an
+`import` need no row in the table and no permission beyond logging in.
+
+---
+
+## 2. The network segment
+
+*Measured 2026-09-30 from the OptiPlex, arm plugged into the Archer and powered.
+No login to the Jetson; everything here is from the outside.*
+
+**The arm needs no network configuration.** The plan expected an unmanaged
+switch with no DHCP and proposed inventing a static `192.168.50.x` scheme. That
+premise was wrong. The segment is the TP-Link Archer that
+`camera-pipeline.md` section 9 documents — `192.168.0.0/24`, nothing in its WAN
+port, factory DHCP at `192.168.0.1` — and the Jetson took a lease the moment it
+was plugged in.
+
+| Host | Address | MAC | Runs ROS 2? |
+|---|---|---|---|
+| OptiPlex 5060 (station) | `192.168.0.220` | `54:bf:64:7e:ef:88` | yes — domain 16 |
+| Camera Pi 4B | `192.168.0.246` | `d8:3a:dd:40:01:08` | yes — domain 16 |
+| **myCobot's Jetson** | **`192.168.0.184`** | **`3c:6d:66:a9:cf:5d`** | **no** — TCP 9000 only |
+
+Domain 16 is from `~/.config/arm_station/ros.env`, not a guess.
+
+### How the arm was identified, given that a DHCP lease carries no label
+
+Four independent signals, none of which needed a login:
+
+- It **appeared in ARP only when the arm was plugged in**. Before that the
+  segment held exactly three hosts.
+- SSH answers `OpenSSH_8.2p1 Ubuntu-4ubuntu0.13`, which is **Ubuntu 20.04
+  focal** — so this is the 2023-refresh image, not the 18.04 one. That settles
+  the revision question before logging in, and it is why the vendor login to try
+  is `er` rather than `jetson`.
+- **VNC is listening on 5900**, and is closed on both other hosts. The vendor
+  image ships a VNC desktop; nothing else here does.
+- Ping is **0.85–1.13 ms**, so it is on the cable and not routed.
+
+For contrast, the camera Pi answers `OpenSSH_9.6p1 Ubuntu-3ubuntu13.19` (24.04)
+and the OptiPlex runs no sshd at all. Reverse DNS and mDNS both returned
+nothing, so the banner and the ARP timing are the evidence.
+
+### What was measured
+
+```
+ping -c3 192.168.0.184        -> 0% loss, 0.852/0.991/1.131 ms min/avg/max
+nc -vz 192.168.0.184 22       -> Connection to 192.168.0.184 22 port [tcp/ssh] succeeded!
+nc -vz 192.168.0.184 5900     -> Connection to 192.168.0.184 5900 port [tcp/*] succeeded!
+nc -vz 192.168.0.184 9000     -> nc: connect to 192.168.0.184 port 9000 (tcp) failed: Connection refused
+nc -vz 192.168.0.184 80/443/3389/8080 -> all refused
+```
+
+**Port 9000 refused is the correct state**, not a fault: the vendor's
+`Server_280.py` relay is neither deployed nor running. That is section 4's job.
+Its host key is now in the OptiPlex's `~/.ssh/known_hosts`, and password auth is
+offered (`Permission denied (publickey,password)`), so a login is possible but
+has not been attempted.
+
+### Four things to get right
+
+- **One change is needed, and it is on the router, not the arm.** Add a DHCP
+  reservation `3c:6d:66:a9:cf:5d -> 192.168.0.184` at `http://192.168.0.1`,
+  matching the two reservations section 9 of `camera-pipeline.md` already keeps.
+  Without it, `MYCOBOT_HOST` rots at the next lease. Being router-side it
+  touches nothing on the Jetson — row 5 of the undo table.
+- **Do not add the Jetson to `fastdds.xml`.** That profile's
+  `interfaceWhiteList` names *this machine's own* wired address, to stop DDS
+  spraying camera traffic across Wi-Fi. It is not a peer list. TCP 9000 is not
+  DDS traffic and the Jetson is not a ROS node, so the profile has nothing to
+  say about it. Editing it is how local discovery gets broken outright — that
+  trap is measured in `camera-pipeline.md` section 9.
+- **The Jetson now has a default route to a router with no WAN, so it probably
+  has no internet.** Same trap section 9 documents for the other two hosts,
+  where it was fixed with `nmcli con mod ... ipv4.never-default yes`. **Do not
+  apply that fix here** — section 1 forbids touching this board's network
+  config. Treat no-internet as a design constraint instead: everything the
+  Jetson needs arrives by `scp` from the OptiPlex. That is the same conclusion
+  section 1 reaches by banning `apt` and `pip` there, so the constraint costs
+  nothing. Confirm with `ip route` at first login, and check whether a Wi-Fi
+  interface is also up — the Nano in this arm usually carries an AC8265.
+- **`ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` still means any ROS machine on this
+  switch joins domain 16 and can drive the arm.** The hazard `station_env.sh`
+  was written about, now with a real arm on the far end. Nothing in the bench
+  stage needs ROS to reach the arm, which is one more reason to keep the relay
+  as the only crossing.
+
+### Where the address is configured
+
+In the per-machine file, never in the repo — the same file that holds the domain
+id:
+
+```bash
+# ~/.config/arm_station/ros.env
+MYCOBOT_HOST=192.168.0.184
+MYCOBOT_PORT=9000
+```
+
+`scripts/station_env.sh` already exports any well-formed `KEY=value` from that
+file and lets the environment win, so this needs **no code change**. Do it
+*after* the DHCP reservation, so the value written is the one that persists.
+
+---
+
+## 3. What the arm's computer actually has
+
+*Read off the Jetson over SSH on 2026-09-30. Every command in this section is a
+read: `lsb_release`, `ls`, `ip`, `grep`, `sed`, `nmcli ... show`, `ss`, `df` and
+one `import`. Nothing was written, installed or started. Per section 1 this needs
+no row in the undo table.*
+
+Access was set up by the user running `ssh-copy-id er@192.168.0.184` on the
+OptiPlex once — undo-table row 1, now **done**. The login is `er`, the host calls
+itself `nano`.
+
+### The box
+
+| | |
+|---|---|
+| OS | Ubuntu **20.04.6** LTS focal — the 2023-refresh image, as the SSH banner predicted |
+| Kernel | `4.9.253-tegra`, L4T **R32.6.1** (JetPack 4.6), built 2021-07-26 |
+| Arch | `aarch64` |
+| Card | 59 GB usable, **35 GB used, 22 GB free** — so a full `dd` baseline image is ~59 GB |
+| Python | **3.8.10** — *not* 3.6, which this plan had assumed |
+| `pymycobot` | **4.0.4b5**, a *beta*, user-installed in `~/.local/lib/python3.8/site-packages` from `~/pymycobot-4.0.4b5-py3-none-any.whl` |
+| `pyserial` | 3.4, from system `dist-packages` |
+| ROS | `/opt/ros/galactic` and `/opt/ros/noetic` both present, plus `~/colcon_ws/src/mycobot_ros2` and `~/catkin_ws/src/mycobot_ros` |
+| Docker | installed, `docker0` down |
+
+**Python 3.8, not 3.6, which relaxes a constraint.** Anything we put in
+`~/mycobot-relay/` can use f-strings, `dataclasses` and the walrus operator. It
+still cannot use anything 3.9+ — no `dict |` merge, no `list[int]` annotations
+without `from __future__ import annotations`.
+
+**But `python3` is a pyenv shim, and that is a trap for the service file.**
+`~/.bashrc:123-125` runs `eval "$(pyenv init -)"`, so in a login shell
+`which python3` gives `/home/er/.pyenv/shims/python3`, while a non-interactive
+SSH command gets `/usr/bin/python3`. Both are 3.8.10 today, so nothing breaks
+*now*. A systemd unit gets neither — it has no `.bashrc` — so
+`mycobot-relay.service` must name an **absolute interpreter**, `/usr/bin/python3`,
+and never rely on `python3` from `PATH`. If anyone later sets a pyenv global
+version, a unit written the lazy way would silently change interpreter.
+
+### The serial port
+
+```
+crwxrwxrwx 1 root tty     238, 1 /dev/ttyTHS1
+crw-rw---- 1 root dialout 238, 2 /dev/ttyTHS2
+```
+
+- **No `/dev/ttyUSB*`, no `/dev/ttyACM*`, no `/dev/ttyAMA*`.** This settles the
+  question the plan flagged as a stop-and-re-plan: there is **no** external
+  USB-serial path to the servo bus on this revision, so the OptiPlex genuinely
+  cannot talk to the arm directly and a relay on the Jetson is required.
+- **`/dev/ttyTHS1` is mode 0777.** `er` is *not* in `dialout` — its groups are
+  `er adm tty uucp cdrom sudo audio dip video plugdev i2c lpadmin gdm lightdm
+  nopasswdlogin sambashare weston-launch gpio jtop` — but the port is world
+  read/write, so it can open it anyway. Do not "fix" the group membership; the
+  permissions already work and changing them is a change with no benefit.
+- The vendor's own nodes confirm the parameters: `/dev/ttyTHS1` at **1000000**
+  baud, in `mycobot_280jn/listen_real.py:14-15`, `follow_display.py:13-14`,
+  `simple_gui.py:10` and `slider_control.py:20`.
+- **Nothing is holding the port.** No mycobot/elephant/robot systemd units exist
+  at all (`systemctl list-units` returns "0 loaded units listed"), and nothing
+  listens on 9000. Undo-table row 4 — the relay taking the port from the vendor
+  demos — is therefore a future conflict with *manually started* demos, not with
+  a service.
+
+### What is listening, and the second way in
+
+```
+0.0.0.0:22     sshd
+0.0.0.0:5900   x11vnc (pid 7981)
+0.0.0.0:111    rpcbind
+127.0.0.1:631  cups        127.0.0.1:2947  gpsd        127.0.0.1:43737
+10.42.0.1:53   dnsmasq
+```
+
+**Nothing on 9000**, as expected before section 4.
+
+**The arm broadcasts its own Wi-Fi access point.** `wlan0` is not a client —
+it is a NetworkManager AP:
+
+| | |
+|---|---|
+| SSID | `ElephantRobotics_AP_53d7` |
+| Mode | `ap`, `ipv4.method: shared` → `10.42.0.1/24` with dnsmasq handing out leases |
+| Security | **`wpa-psk`** — so it is not an open network. `psk-flags: 0` means the passphrase is stored in the connection file and readable with sudo. |
+| Clients | none attached at the time of measurement |
+
+So there are **two** network paths onto the arm's computer, not one: the Archer
+cable, and this AP. That matters twice over. It is a second route to the
+unauthenticated port 9000 once the relay runs, and it is a second route to a
+login on a box where **`er` has passwordless sudo** (`sudo -n true` succeeds).
+Turning the AP off would be a change under section 1's netplan/NetworkManager
+ban, so **do not**: it is also plausibly how the arm is meant to be reached when
+there is no switch, and killing it could strand us. Record it, keep the segment
+WAN-less, and revisit if the exhibit ever goes somewhere public.
+
+### The network, from the inside
+
+```
+eth0   192.168.0.184/24         default via 192.168.0.1 dev eth0 metric 20100
+wlan0  10.42.0.1/24 (its own AP)
+INTERNET: NO          (ping 8.8.8.8 -> unreachable)
+```
+
+**No internet, exactly as section 2 predicted** — and NetworkManager has
+*already* demoted the Archer's default route to metric 20100, the same +20000
+connectivity-check penalty `camera-pipeline.md` section 9 measured on the other
+two hosts. So the route problem is self-correcting here and needs no `nmcli`
+change, which is convenient given that section 1 forbids one.
+
+### Who touched it last
+
+`~/.bash_history` ends in Elephant's own factory QA work on 2026-06-17: building
+a test tool with `pyinstaller`, cloning
+`http://192.168.1.10/testtool/mycobot_280_testtool.git` from an internal
+Elephant server, and installing from Tsinghua's PyPI mirror. `~/mycobottesttool`
+is that tool. **Nothing of ours is on this box**, which is worth knowing: the
+undo table exists to preserve the *vendor's* state, not our own earlier work.
+
+### The factory test report, and why it is worth reading
+
+`~/myCobot 280 for Jetson Nano_12_1_2025-04-17.xlsx`, root-owned, is Elephant's
+出厂测试报告 — factory test report. Product `myCobot 280`, spec `Jetson Nano`,
+production order 12, **serial number 1**, inspector `QC1`, dated 2025-04-17.
+
+**Seventeen of its twenty test rows say 未测试 — "not tested".** Every functional
+one:
+
+| Marked 合格 (pass) | Marked 未测试 (not tested) |
+|---|---|
+| appearance check | DC power, product connection, servo parameter query, return-to-zero, **joint test**, atom IO, atom colour, atom button, **gripper**, motor voltage, version query, suction pump, current, burn-in/ageing, basicIO, network, USB |
+| packaging and accessories | |
+| structure ("no foreign objects inside") | |
+
+The verdict row 结果判定 has **neither** 合格 nor 不合格 ticked, and the
+inspector signature line is blank.
+
+Most likely this is unfilled paperwork rather than twenty skipped tests — but
+the cells do not say "blank", they say *not tested*, which is an assertion. Two
+things follow, and neither is alarmist:
+
+- **Do not treat the arm as known-good out of the box.** A dead servo or a
+  non-responsive Atom is consistent with this sheet. That raises the value of
+  section 5's `set_color` and `get_angles` probe, which is precisely a
+  DC-power/connection/servo-query test done ourselves, at zero mechanical risk.
+- **It is a reasonable thing to raise with Elephant**, quoting order 12, serial
+  1, QC1, 2025-04-17 — while the arm is new. Their answer costs nothing and
+  might be "here is the real report".
+
+A copy is outside the repo; the original on the Jetson is untouched.
+
+---
+
+## 4. The relay
+
+*FORWARD-LOOKING INTENT for the deployment, but the vendor's file has now been
+**read** on the box, so what it does is EMPIRICAL. See plan section 2b.*
+
+On the 280 JN the Jetson reaches the basic board over an internal UART,
+`/dev/ttyTHS1` at 1000000 baud, and section 3 confirmed there is no external USB
+path. So something on the Jetson has to hold the port, and the vendor's answer is
+a TCP relay.
+
+**It is already on the box** — `~/pymycobot/demo/Server_280.py`, from a git clone
+of `elephantrobotics/pymycobot` dated 2024-10-21. Nothing needs downloading,
+which matters because the Jetson has no internet. Read it there rather than
+re-vendoring it from GitHub.
+
+What it actually does, read from that copy:
+
+| | |
+|---|---|
+| Transport | `self.s.bind((host, port))`, `self.s.listen(1)` — **one client at a time** |
+| Port | 9000, hard-coded in `__main__` |
+| Serial | `serial.Serial(serial_num, baud, timeout=0.1)` at line 89 |
+| Framing | raw byte relay; a `has_return` opcode table decides which commands expect a reply |
+
+**Three edits, not the two the plan listed:**
+
+1. The serial default is **`/dev/ttyAMA0`** — the Raspberry Pi device — in three
+   places: the docstring at line 28, the `__init__` default at line 67, and the
+   live call at **line 203**. Only line 203 changes behaviour, but a rename that
+   leaves the other two is exactly the trap `CLAUDE.md` warns about. It must
+   become `/dev/ttyTHS1`.
+2. It derives its bind address from **`wlan0`** via a `SIOCGIFADDR` ioctl
+   (`0x8915`) at lines 198-200 — which on this arm would bind it to the Wi-Fi
+   AP's `10.42.0.1` and make it unreachable from the switch. Must become
+   `0.0.0.0`.
+3. **It is the *Pi* server, not a Jetson one**, and `import RPi.GPIO as GPIO` at
+   line 12 is the tell. There is no JN-specific server in the repo; nothing under
+   `demo/` even mentions `ttyTHS1` except `drag_trial_teaching.py`.
+
+That third point looked fatal and is not. **`import RPi.GPIO` succeeds on this
+box** — Jetson.GPIO provides the shim — though it prints:
+
+```
+WARNING: Carrier board is not from a Jetson Developer Kit. WARNNIG: Jetson.GPIO library has not been verified with this carrier board, WARNING: and in fact is unlikely to work correctly.
+```
+
+(The `WARNNIG` typo is the vendor library's own; grep for it as written.) GPIO is
+only touched inside one command branch of the relay's dispatch (lines 114-127),
+which handles a GPIO passthrough opcode our stack will never send. So the warning
+is noise on stderr and the relay works — but **do not send GPIO commands to this
+arm**, because the library itself says it is unlikely to work on this carrier
+board.
+
+**The read timeout is 0.1 s, not the 0.5 s this plan assumed.** That is better
+than feared: one lost frame costs roughly 2-3 commands at 25-30 Hz rather than a
+dozen, and it sits well clear of `cartesian_teleop`'s
+`JOINT_STATE_TIMEOUT = 0.5`. Measure it rather than trusting either number.
+
+**Port 9000 is unauthenticated.** Anything that can reach the Jetson — over the
+switch *or* over its Wi-Fi AP — can drive the arm by opening a socket. That is
+the vendor's design, not fixable without replacing the relay, and it is a reason
+the segment has no WAN.
+
+---
+
+## 5. Joint conventions
+
+*MIXED. The vendor's *code* has been read on this machine, which is evidence
+about intent. The arm's *behaviour* has not been observed, which is the only
+thing that settles it. Plan section 4 is the procedure.*
+
+**The hypothesis:** `q_urdf[i] == deg2rad(get_angles()[i])` for each joint — no
+sign flip, no offset.
+
+**What the vendor's own code for this exact model does**, from
+`~/colcon_ws/src/mycobot_ros2/mycobot_280/mycobot_280jn/mycobot_280jn/listen_real.py`
+on this Jetson:
+
+```python
+radians_list = [ res[0] * (math.pi / 180), ... res[5] * (math.pi / 180) ]
+```
+
+Six elements, degrees to radians, **no negations and no offsets**. So the
+hypothesis is not a guess about what the firmware might do, it is what Elephant
+themselves do with the same numbers on the same hardware. It is still not
+verified: their URDF uses different joint names and a different link
+decomposition, and ours was re-derived from `github.com/tylerjw/mycobot`. Two
+chains that agree on the *numbers* can still disagree on which physical joint
+each number belongs to.
+
+**Their joint names, for reference when comparing** — note they are offset by
+one from the obvious reading, and there are six of them:
+
+```
+joint2_to_joint1  joint3_to_joint2  joint4_to_joint3
+joint5_to_joint4  joint6_to_joint5  joint6output_to_joint6
+```
+
+### Two things in that file worth copying
+
+**`get_angles()` can return garbage, and the vendor guards against it.** Their
+loop contains:
+
+```python
+if res[0] == res[1] == res[2] == 0.0:
+    continue
+```
+
+An all-zeros read is treated as a bad frame and skipped, not published. Our
+bridge needs the same guard — an all-zeros `/joint_states` on a real arm would
+be read as "fully extended at the home pose" and, with `closed_loop:=true`,
+could produce a large commanded correction from a frame that meant nothing.
+Write the guard before the arm ever moves, not after.
+
+**They poll at 30 Hz** (`rate = self.create_rate(30)`). That is supporting
+evidence for the "roughly 25 Hz" guess in `raspberry-pi.md` section 8, and a
+sanity ceiling for plan section 6's `rate` measurement — but it is the vendor's
+chosen poll rate, not a measured plant limit, so it settles nothing.
+
+---
+
+## 6. Proof of life, and the joint limits
+
+*EMPIRICAL — 2026-09-30, arm powered, over SSH to the Jetson using the
+`pymycobot` already installed there, straight down `/dev/ttyTHS1`. **No relay
+and no installation was needed for any of this.** Nothing called `send_angles`,
+`send_radians` or `send_coords`; the only command that wrote anything was
+`set_color`, which changes an LED.*
+
+### The arm answers, and it is healthy
+
+| Call | Result |
+|---|---|
+| `is_power_on()` | `1` |
+| `is_controller_connected()` | `1` |
+| `is_all_servo_enable()` | `1` |
+| `get_error_information()` | `0` — no error |
+| `get_system_version()` | `7.3` |
+| `get_basic_version()` | `-1` — a failed or unsupported read, see below |
+| `get_fresh_mode()` | **`0`** — sequential queue, *not* refresh mode |
+| `get_servo_voltages()` | `[12.2, 12.3, 12.2, 7.3, 7.0, 7.6]` V |
+| `get_angles()` | `[-15.64, -1.49, -1.05, 1.14, 0.96, -72.33]` deg, stable across five reads |
+| `set_color(0, 255, 0)` | accepted; the Atom turns green |
+
+**This is four of the factory report's blank rows, done ourselves.** DC power,
+product connection, servo parameter query and motor voltage all pass. The joint
+test and return-to-zero rows stay blank until something moves, which is plan
+section 5.
+
+**The voltages split into two groups**, `[12.2, 12.3, 12.2]` for J1-J3 and
+`[7.3, 7.0, 7.6]` for J4-J6. That is the 280's two servo sizes, not a fault —
+the large base joints and the small wrist joints run different rails. Both
+groups are tight, which is what a healthy arm looks like. Re-read them if a
+joint ever misbehaves.
+
+**`get_fresh_mode()` is 0.** Sequential-queue mode is the default, and it is the
+wrong one for teleop: `cartesian_teleop` publishes at 50 Hz, and a sequential
+queue would build an unbounded backlog so the arm falls further behind the
+operator forever. `set_fresh_mode(1)` — always execute the latest command — must
+be sent at connect time by whatever ends up owning the socket. Do not rely on
+the default.
+
+**`get_basic_version()` returning `-1` is unexplained** and worth one look
+later. `get_system_version()` answers 7.3, so the link is fine; `-1` is what
+pymycobot returns for a reply it could not parse. It is not blocking anything
+and may be a quirk of the 4.0.4b5 beta on the Jetson.
+
+### The joint limits were wrong in our URDF
+
+**The headline finding.** `get_joint_min_angle` / `get_joint_max_angle` read
+off the firmware, against what `mycobot_280_macro.xacro` claimed "from the
+vendor spec sheet":
+
+| Joint | Firmware | URDF before | Verdict |
+|---|---|---|---|
+| J1 | −168 / +168 | ±165 | URDF tighter — fine |
+| J2 | **−140 / +140** | ±165 | **URDF was 25° too loose** |
+| J3 | **−150 / +150** | ±165 | **URDF was 15° too loose** |
+| J4 | **−150 / +150** | ±165 | **URDF was 15° too loose** |
+| J5 | **−155 / +160** | ±165 | **too loose, and firmware is ASYMMETRIC** |
+| J6 | −180 / +180 | ±179 | URDF tighter — fine |
+
+So the vendor's spec sheet disagrees with the vendor's own firmware on four of
+six joints, and the firmware is the one that rejects commands — with error
+codes 1-6, the "joint limit exceeded" range. A URDF looser than the firmware
+buys no travel at all; it just lets teleop issue commands that bounce. This
+also matters for `enforce_command_limits` (section 1 of the plan): that clamp
+is *against the URDF's* `<limit>`, so it is worthless wherever the URDF is the
+looser of the two.
+
+**Fixed 2026-09-30.** `mycobot_280_macro.xacro` now carries a per-joint
+`lim_table` holding the **tighter of firmware and spec on each side**, so J1
+stays at 165° and J6 at 179° while J2/J3/J4/J5 come in to the firmware's
+values. `test_joint_limits_match_the_firmware` pins the numbers and
+`test_no_joint_limit_is_looser_than_the_firmware` pins the *invariant*
+independently — and that second test earned itself immediately by catching
+J5's upper limit rounded 3e-6 rad the wrong way. **Round a limit inward,
+always.**
+
+**What it cost, measured rather than assumed.**
+`scripts/measure_jog_limits.py` run either side of the change:
+
+| | summed six-direction jog | `-z` travel | `-z` limited by |
+|---|---|---|---|
+| before | 1.904 m | 0.4133 m | nothing — ran out of reach |
+| after | **1.894 m** | **0.4043 m** | **joint2** |
+
+Five of the six directions are bit-identical. The whole cost is **9 mm on
+`-z`**, and in exchange `-z` is now honest about walling on joint2 — the joint
+the firmware cuts hardest. 370 tests in `arm_teleop` pass.
+
+### Still to measure
+
+Everything that needs the arm to move, i.e. plan section 5: round-trip latency,
+sustainable command rate, the per-joint rad/s at each `speed` value, and
+tracking error. Until then these remain guesses, each marked as one in its
+source:
+
+| Number | Where it is guessed | Guess |
+|---|---|---|
+| joint velocity limit | `mycobot_280_macro.xacro`, `joint_velocity` | 1.0 rad/s, "ESTIMATED, not measured" |
+| `ee_mount` z-offset | `config/mycobot_280/kinematics.yaml:33-35` | 75 mm, flagged UNVERIFIED |
+| round trip / rate | `raspberry-pi.md` section 8 | "roughly 25 Hz with a ~40 ms round trip" |
+
+The vendor's own `listen_real.py` polls at 30 Hz (section 5), which is
+supporting evidence for the last row and nothing more.
+
+The numbers this will replace, each currently a guess with its guess marked in
+the source:
+
+| Number | Where it is guessed | Guess |
+|---|---|---|
+| joint velocity limit | `mycobot_280_macro.xacro:50-57` | 1.0 rad/s, "ESTIMATED, not measured" |
+| `ee_mount` z-offset | `config/mycobot_280/kinematics.yaml:33-35` | 75 mm, flagged UNVERIFIED |
+| round trip / rate | `raspberry-pi.md` section 8 | "roughly 25 Hz with a ~40 ms round trip" |

@@ -37,8 +37,20 @@ _tk = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_tk)
 reference_fk, kdl_fk = _tk.reference_fk, _tk.kdl_fk
 
-LIM_165 = 2.87979      # J1-J5, vendor spec
-LIM_179 = 3.12414      # J6
+# Per-joint position limits, the tighter of the arm's own firmware (read with
+# get_joint_min_angle / get_joint_max_angle, 2026-09-30) and the vendor spec
+# sheet. J2/J3/J4/J5 are firmware-limited and J5 is ASYMMETRIC; the spec sheet's
+# symmetric +/-165 for J1-J5 was up to 25 deg too generous. See
+# docs/mycobot-hardware.md section 6 and the lim_table comment in
+# mycobot_280_macro.xacro.
+JOINT_LIMITS = {
+    'joint1': (-2.87979,  2.87979),   # 165 deg, spec (firmware allows 168)
+    'joint2': (-2.44346,  2.44346),   # 140 deg, firmware
+    'joint3': (-2.61799,  2.61799),   # 150 deg, firmware
+    'joint4': (-2.61799,  2.61799),   # 150 deg, firmware
+    'joint5': (-2.70526,  2.79252),   # -155/+160 deg, firmware, asymmetric
+    'joint6': (-3.12414,  3.12414),   # 179 deg, spec (firmware allows 180)
+}
 # ee_mount at the all-zero pose, from walking the kinematics.yaml chain by hand.
 ZERO_POSE_TOOL = np.array([0.1206, -0.0646, 0.4111])
 
@@ -136,18 +148,46 @@ def test_zero_pose_tool_position(description):
     np.testing.assert_allclose(p, ZERO_POSE_TOOL, atol=1e-4)
 
 
-def test_joint_limits_are_the_vendor_spec(description):
+def test_joint_limits_match_the_firmware(description):
     """
-    +/-165 deg for J1-J5 and +/-179 for J6.
+    Per-joint, and J5 is asymmetric. See JOINT_LIMITS above.
 
-    Upstream's joint_limits.yaml claims +/-179.9 for all six, which is wrong
-    and would let teleop drive the servos into their stops.
+    This test used to assert a symmetric +/-165 for J1-J5 "from the vendor spec
+    sheet". Reading the arm's own firmware on 2026-09-30 showed the spec sheet
+    was wrong about four of the six: J2 is +/-140, J3 and J4 are +/-150, and J5
+    is -155/+160. A URDF looser than the firmware does not gain travel, it just
+    lets teleop issue commands the firmware rejects with error codes 1-6.
+
+    Upstream's joint_limits.yaml claims +/-179.9 for all six, which is wronger
+    still and would drive the servos into their stops.
     """
     _, _, names, limits = description
     assert names == [f'joint{i}' for i in range(1, 7)]
-    for name, (lo, hi) in zip(names[:5], limits[:5]):
-        assert (lo, hi) == pytest.approx((-LIM_165, LIM_165), abs=1e-5), name
-    assert limits[5] == pytest.approx((-LIM_179, LIM_179), abs=1e-5)
+    for name, (lo, hi) in zip(names, limits):
+        assert (lo, hi) == pytest.approx(JOINT_LIMITS[name], abs=1e-5), name
+
+
+def test_no_joint_limit_is_looser_than_the_firmware(description):
+    """
+    The invariant behind JOINT_LIMITS, stated independently of its values.
+
+    A URDF limit wider than the firmware's on either side is the failure this
+    whole table exists to prevent, so assert it directly rather than trusting
+    that the numbers above were transcribed correctly.
+    """
+    firmware_deg = {          # measured 2026-09-30, degrees
+        'joint1': (-168.0, 168.0),
+        'joint2': (-140.0, 140.0),
+        'joint3': (-150.0, 150.0),
+        'joint4': (-150.0, 150.0),
+        'joint5': (-155.0, 160.0),
+        'joint6': (-180.0, 180.0),
+    }
+    _, _, names, limits = description
+    for name, (lo, hi) in zip(names, limits):
+        f_lo, f_hi = (np.deg2rad(v) for v in firmware_deg[name])
+        assert lo >= f_lo - 1e-6, f'{name} lower {lo} is below firmware {f_lo}'
+        assert hi <= f_hi + 1e-6, f'{name} upper {hi} is above firmware {f_hi}'
 
 
 def test_the_parallel_triple_is_joints_2_3_4(description):

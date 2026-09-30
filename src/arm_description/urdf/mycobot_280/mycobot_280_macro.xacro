@@ -21,7 +21,7 @@
          - It does not process: read_model_data reads
            config_physical_parameters['offsets'], a key its own YAML lacks.
          - joint_limits.yaml gives every joint +/-179.9 deg (the real spec is
-           +/-165 for J1-J5, +/-179 for J6) and max_velocity: 0.
+           per-joint, see lim_table below) and max_velocity: 0.
          - Its ros2_control <xacro:if> and <xacro:unless> branches on
            use_fake_hardware emit the IDENTICAL plugin, so there is no mock
            path at all.
@@ -41,11 +41,56 @@
     <xacro:property name="mesh_dir"
       value="package://arm_description/meshes/mycobot_280"/>
 
-    <!-- Position limits: +/-165 deg for J1-J5, +/-179 deg for J6, from the
-         vendor spec sheet. NOT the +/-179.9 that upstream's joint_limits.yaml
-         claims for all six. -->
-    <xacro:property name="lim_165" value="2.87979"/>
-    <xacro:property name="lim_179" value="3.12414"/>
+    <!-- Position limits, per joint, MEASURED off the arm's own firmware
+         2026-09-30 and reconciled against the vendor spec sheet. The rule is
+         the TIGHTER of the two on each side, because each is authoritative
+         about a different failure:
+
+           - the firmware REJECTS an out-of-range command and raises error
+             codes 1-6, so a URDF looser than the firmware lets teleop issue
+             commands that simply bounce;
+           - the spec sheet is what Elephant claim the mechanism can take, so
+             a URDF looser than the spec spends the mechanical margin.
+
+         Read back over the relay with pymycobot's get_joint_min_angle /
+         get_joint_max_angle (docs/mycobot-hardware.md section 6):
+
+           joint  firmware        spec sheet   -> used
+           J1     -168 .. +168    +/-165          +/-165   spec is tighter
+           J2     -140 .. +140    +/-165          +/-140   FIRMWARE is tighter
+           J3     -150 .. +150    +/-165          +/-150   FIRMWARE is tighter
+           J4     -150 .. +150    +/-165          +/-150   FIRMWARE is tighter
+           J5     -155 .. +160    +/-165        -155/+160  FIRMWARE, ASYMMETRIC
+           J6     -180 .. +180    +/-179          +/-179   spec is tighter
+
+         So the spec sheet was wrong about four joints and about J5's symmetry,
+         and a symmetric +/-165 for J1-J5 - which is what this file said until
+         2026-09-30, sourced "from the vendor spec sheet" - was up to 25 deg
+         too generous on J2. Upstream's joint_limits.yaml, at +/-179.9 for all
+         six, is wronger still.
+
+         NOT the same thing as a soft limit: these are the stops. The cost in
+         Cartesian reach was MEASURED rather than assumed, by running
+         scripts/measure_jog_limits.py either side of this change, and it is
+         almost nothing: 1.904 m -> 1.894 m summed over the six linear
+         directions from home. Five of the six are bit-identical; only -z
+         moved, 0.4133 m -> 0.4043 m, and it now walls on joint2, which is the
+         joint the firmware cuts hardest (140 vs 165 deg). So the tighter
+         limits buy correctness for 9 mm on one direction.
+
+         ROUND INWARD, always. 160 deg is 2.7925268 rad; writing 2.79253 puts
+         the URDF 3e-6 rad OUTSIDE the firmware, which is physically nothing
+         and logically the exact bug this table exists to prevent. It is
+         2.79252. test_no_joint_limit_is_looser_than_the_firmware in
+         arm_teleop/test/test_mycobot_kinematics.py asserts the invariant
+         independently of these numbers, and it caught this on the first run. -->
+    <xacro:property name="lim_table"
+      value="${dict(joint1=[-2.87979,  2.87979],
+                    joint2=[-2.44346,  2.44346],
+                    joint3=[-2.61799,  2.61799],
+                    joint4=[-2.61799,  2.61799],
+                    joint5=[-2.70526,  2.79252],
+                    joint6=[-3.12414,  3.12414])}"/>
 
     <!-- ESTIMATED, not measured. Elephant Robotics does not publish a joint
          velocity limit, and upstream's YAML says 0, which is unusable. 1.0
@@ -251,32 +296,32 @@
     <xacro:mc_joint name="joint1" parent="base_link" child="link1"
       xyz="${k['joint1']['x']} ${k['joint1']['y']} ${k['joint1']['z']}"
       rpy="${k['joint1']['roll']} ${k['joint1']['pitch']} ${k['joint1']['yaw']}"
-      lower="${-lim_165}" upper="${lim_165}"
+      lower="${lim_table['joint1'][0]}" upper="${lim_table['joint1'][1]}"
       effort="${effort_table['joint1'] * effort_scale}"/>
     <xacro:mc_joint name="joint2" parent="link1" child="link2"
       xyz="${k['joint2']['x']} ${k['joint2']['y']} ${k['joint2']['z']}"
       rpy="${k['joint2']['roll']} ${k['joint2']['pitch']} ${k['joint2']['yaw']}"
-      lower="${-lim_165}" upper="${lim_165}"
+      lower="${lim_table['joint2'][0]}" upper="${lim_table['joint2'][1]}"
       effort="${effort_table['joint2'] * effort_scale}"/>
     <xacro:mc_joint name="joint3" parent="link2" child="link3"
       xyz="${k['joint3']['x']} ${k['joint3']['y']} ${k['joint3']['z']}"
       rpy="${k['joint3']['roll']} ${k['joint3']['pitch']} ${k['joint3']['yaw']}"
-      lower="${-lim_165}" upper="${lim_165}"
+      lower="${lim_table['joint3'][0]}" upper="${lim_table['joint3'][1]}"
       effort="${effort_table['joint3'] * effort_scale}"/>
     <xacro:mc_joint name="joint4" parent="link3" child="link4"
       xyz="${k['joint4']['x']} ${k['joint4']['y']} ${k['joint4']['z']}"
       rpy="${k['joint4']['roll']} ${k['joint4']['pitch']} ${k['joint4']['yaw']}"
-      lower="${-lim_165}" upper="${lim_165}"
+      lower="${lim_table['joint4'][0]}" upper="${lim_table['joint4'][1]}"
       effort="${effort_table['joint4'] * effort_scale}"/>
     <xacro:mc_joint name="joint5" parent="link4" child="link5"
       xyz="${k['joint5']['x']} ${k['joint5']['y']} ${k['joint5']['z']}"
       rpy="${k['joint5']['roll']} ${k['joint5']['pitch']} ${k['joint5']['yaw']}"
-      lower="${-lim_165}" upper="${lim_165}"
+      lower="${lim_table['joint5'][0]}" upper="${lim_table['joint5'][1]}"
       effort="${effort_table['joint5'] * effort_scale}"/>
     <xacro:mc_joint name="joint6" parent="link5" child="link6"
       xyz="${k['joint6']['x']} ${k['joint6']['y']} ${k['joint6']['z']}"
       rpy="${k['joint6']['roll']} ${k['joint6']['pitch']} ${k['joint6']['yaw']}"
-      lower="${-lim_179}" upper="${lim_179}"
+      lower="${lim_table['joint6'][0]}" upper="${lim_table['joint6'][1]}"
       effort="${effort_table['joint6'] * effort_scale}"/>
 
     <!-- Tool frame. Named ee_mount rather than the upstream ROS-Industrial
