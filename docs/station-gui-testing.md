@@ -950,6 +950,67 @@ signals every node twice. That is the cause "Lessons from the simulation views"
 above already names. Check the tracebacks come after that launch line before
 reading anything into them.
 
+### The linters disagree with each other, and where you run pytest decides who wins (2026-09-30)
+
+Adding one script and one test file to `arm_teleop` cost four rounds of
+chasing lint, for two reasons that are both about the harness rather than the
+code.
+
+**Running pytest from the workspace root makes the ament linters fail no
+matter what you wrote.** `test_pep257.py` calls `main(argv=['.', 'test'])` and
+`test_flake8.py` calls `main_with_errors(argv=[])`, both relative to the
+current directory. From `~/arm_ws` that walks `build/`, `install/` and every
+package at once:
+
+```
+E       AssertionError: Found 485 code style errors / warnings:
+./build/arm_station/build/lib/arm_station/cameras/registry.py:93:5: A003 class attribute "id" is shadowing a python builtin
+```
+
+661 pep257 errors and 485 flake8 errors, almost all of them in `build/`, which
+is gitignored and not yours. **Proven pre-existing** by moving the new files
+out and re-running: `rc = 1` either way. So a root-run `pytest src/` is fine
+for the real tests and worthless for the two linter tests. Run them the way
+`colcon test` does, from the package directory:
+
+```bash
+cd src/arm_teleop && python3 -m pytest test/ -q     # 380 passed
+```
+
+That is also why the count moves: from the root you get ~1248 tests across
+every package, from `arm_teleop` you get 380.
+
+**`flake8`'s docstring plugin and `ament_pep257` want opposite styles, and
+`ament_pep257` is the one that gates.** Running `python3 -m flake8` by hand
+gives:
+
+```
+D205 1 blank line required between summary line and description
+```
+
+which pushes you towards `"""Summary on the first line.` — and then
+`ament_pep257` rejects exactly that:
+
+```
+./src/arm_teleop/test/test_mycobot_probe.py:1 at module level: D213: Multi-line docstring summary should start at the second line
+```
+
+D212 and D213 are mutually exclusive by construction, and this repo's
+convention is **D213**: a multi-line docstring opens with `"""` alone and the
+summary starts on the next line. A *single*-line docstring still goes on one
+line, so both styles appear in the same file and a regex that "fixes" them all
+breaks half of them — that happened here too.
+
+Check against the tool that gates, not against a hand-rolled flake8:
+
+```bash
+python3 -c "from ament_pep257.main import main; print(main(argv=['path/to/file.py']))"
+```
+
+`rc = 0` and `No problems found` is the answer. Note `scripts/` is outside
+every package, so nothing gates it — `demo_control_panel.py` and
+`twin_description.py` both trip D213 today and always have.
+
 ## 5. What the Pi actually has
 
 ```
