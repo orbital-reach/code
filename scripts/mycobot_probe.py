@@ -61,6 +61,11 @@ def connect(args):
     now, because rosdep has no key for it.
     """
     if args.serial:
+        if not os.path.exists(args.serial):
+            sys.exit(
+                'No %s on this machine.\n'
+                "Run this on the arm's Jetson, or drop --serial to use the "
+                'relay at $MYCOBOT_HOST.' % args.serial)
         from pymycobot import MyCobot280
         mc = MyCobot280(args.serial, args.baud)
     else:
@@ -74,7 +79,23 @@ def connect(args):
                 'section 2.'
             )
         from pymycobot import MyCobot280Socket
-        mc = MyCobot280Socket(host, port)
+        try:
+            mc = MyCobot280Socket(host, port)
+        except ConnectionRefusedError:
+            sys.exit(
+                'Nothing is listening on %s:%d.\n'
+                'The relay is almost certainly not running. Start it, in '
+                'another terminal:\n'
+                "    ssh er@%s '/usr/bin/python3 -' < scripts/jetson_relay.py\n"
+                'It writes nothing to the arm and Ctrl-C stops it. See '
+                'docs/mycobot-hardware.md section 4.' % (host, port, host))
+        except OSError as exc:
+            sys.exit(
+                'Cannot reach %s:%d - %s.\n'
+                'Check the cable and `ping %s` first. The address comes from '
+                'MYCOBOT_HOST in ~/.config/arm_station/ros.env, and it depends '
+                'on a DHCP reservation that can only be verified in the '
+                'router.' % (host, port, exc, host))
     time.sleep(args.settle)
     return mc
 

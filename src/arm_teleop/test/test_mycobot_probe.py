@@ -261,3 +261,55 @@ def test_missing_host_is_a_clear_error_not_a_traceback(probe, monkeypatch):
         probe.connect(args)
     assert 'MYCOBOT_HOST' in str(exc.value)
     assert 'ros.env' in str(exc.value)
+
+
+def test_a_refused_connection_is_a_message_not_a_traceback(probe, monkeypatch):
+    """
+    Point at the relay when nothing is listening.
+
+    The probe is the first thing anyone runs, and the most likely first
+    experience is the relay not being up. Before this it dumped a
+    ConnectionRefusedError traceback from inside pymycobot, which says nothing
+    about what to do.
+    """
+    monkeypatch.setenv('MYCOBOT_HOST', '192.0.2.1')       # RFC 5737, unroutable
+    monkeypatch.setenv('MYCOBOT_PORT', '9')
+
+    class Args:
+        """Minimal namespace for connect()."""
+
+        serial = baud = host = port = None
+        settle = 0.0
+
+    def refuse(*a, **kw):
+        """Stand in for a closed port."""
+        raise ConnectionRefusedError(111, 'Connection refused')
+
+    import sys as _sys
+    import types
+    fake = types.ModuleType('pymycobot')
+    fake.MyCobot280Socket = refuse
+    fake.MyCobot280 = refuse
+    monkeypatch.setitem(_sys.modules, 'pymycobot', fake)
+
+    with pytest.raises(SystemExit) as exc:
+        probe.connect(Args())
+    msg = str(exc.value)
+    assert 'not running' in msg or 'Nothing is listening' in msg
+    assert 'jetson_relay.py' in msg, 'it should name the fix'
+    assert 'Traceback' not in msg
+
+
+def test_a_missing_serial_device_is_also_explained(probe):
+    """Say where to run it, rather than failing inside pyserial."""
+    class Args:
+        """Minimal namespace with a device that cannot exist."""
+
+        serial = '/nonexistent/ttyTHS1'
+        baud = 1000000
+        host = port = None
+        settle = 0.0
+
+    with pytest.raises(SystemExit) as exc:
+        probe.connect(Args())
+    assert 'MYCOBOT_HOST' in str(exc.value)
