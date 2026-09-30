@@ -54,7 +54,8 @@ READ_ONLY_CALLS = (
 
 
 def connect(args):
-    """Open the arm, over serial or over the relay.
+    """
+    Open the arm, over serial or over the relay.
 
     pymycobot is imported lazily so this module can be imported for testing on
     a host where it is not installed - which is every host but the Jetson right
