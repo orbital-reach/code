@@ -90,6 +90,15 @@ RATE_SANITY = 200.0       # deg/s
 # samples. Below this count the differences are not reported at all.
 MIN_SAMPLES_FOR_RATE = 25
 
+# A ramp point is only as good as the number of reads inside it. MEASURED: a
+# 5 deg and a 10 deg move BOTH took ~0.60 s at speed 20, which cannot be true
+# of t = t_dead + theta/omega - doubling the amplitude cost nothing. With reads
+# 200-400 ms apart, a 0.6 s move is resolved to plus or minus one read, so both
+# points were really "whenever the second read landed". Their residuals were
+# +/-0.11 to 0.14 s against +/-0.03 for the 20 and 30 deg points. Points with
+# fewer than this many samples are reported but EXCLUDED from the fit.
+MIN_RAMP_SAMPLES = 4
+
 
 def connect(args):
     """Open the arm over serial on the Jetson, or over the relay."""
@@ -311,6 +320,40 @@ def fit_line(xs, ys):
     return my - b * mx, b
 
 
+def speed_table(mc, angles, lo, hi, args):
+    """
+    Run the ramp at several speeds, and print the table the URDF needs.
+
+    The point is to stop extrapolating. `joint_velocity` in the URDF is what
+    cartesian_teleop derives its per-tick step ceiling from, so it has to match
+    the rate the arm ACHIEVES at the speed teleop actually sends. Measuring one
+    speed and scaling to another is the mistake this project keeps making; a
+    table means never having to.
+    """
+    rows = []
+    for s in args.speeds:
+        s = min(int(s), MAX_SPEED)
+        print('\n######## speed %d of 100 ########' % s)
+        SPEED_USED[0] = s
+        result = ramp(mc, angles, lo, hi, s, args)
+        if result:
+            rows.append((s,) + result)
+
+    print('\n======== speed table, joint %d ========' % args.joint)
+    if not rows:
+        print('  no usable fits')
+        return
+    print('  speed   dead time   rate deg/s   rate rad/s')
+    for s, dead, omega in rows:
+        print('  %5d   %8.3f s   %10.1f   %10.3f' % (s, dead, omega,
+                                                     omega * 0.017453))
+    print('\n  The URDF guesses joint_velocity = 1.0 rad/s and marks it')
+    print('  ESTIMATED. Set it from the row matching the speed teleop will')
+    print('  send, and send only a speed that appears in this table. Guessing')
+    print('  HIGH lets teleop command steps the servos cannot follow, which')
+    print('  is what the xacro comment warns about.')
+
+
 def ramp(mc, angles, lo, hi, speed, args):
     """
     Measure velocity by timing several amplitudes, and split out dead time.
@@ -349,12 +392,16 @@ def ramp(mc, angles, lo, hi, speed, args):
                 print('  %5.1f deg %-5s  no samples' % (amp, where))
                 continue
             travel = abs(samples[-1][1] - (home if where == 'out' else target))
-            pairs.append((travel, elapsed))
+            usable = len(samples) >= MIN_RAMP_SAMPLES
+            if usable:
+                pairs.append((travel, elapsed))
             print('  %5.1f deg %-5s  %5.2f s   travel %5.2f deg   '
-                  '%3d samples (%4.1f Hz)   %d retried'
+                  '%3d samples (%4.1f Hz)   %d retried%s'
                   % (amp, where, elapsed, travel, len(samples),
                      len(samples) / elapsed,
-                     stats['raised'] + stats['malformed']))
+                     stats['raised'] + stats['malformed'],
+                     '' if usable else '   EXCLUDED: < %d reads, so the '
+                     'settle time is quantised' % MIN_RAMP_SAMPLES))
             err = mc.get_error_information()
             if err not in (0, None):
                 led(mc, args, (255, 0, 0))
@@ -363,28 +410,36 @@ def ramp(mc, angles, lo, hi, speed, args):
 
     print('\n== the fit ==')
     if len(pairs) < 2:
-        print('  need at least two amplitudes to separate dead time from rate')
-        return
+        print('  need at least two usable amplitudes to separate dead time '
+              'from rate; try larger --ramp values, since small ones are '
+              'quantised by the read interval')
+        return None
     thetas = [p[0] for p in pairs]
     times = [p[1] for p in pairs]
     t_dead, inv_omega = fit_line(thetas, times)
-    print('  points             %d' % len(pairs))
+    print('  points             %d usable' % len(pairs))
     print('  dead time          %.3f s   (fixed overhead per command)' % t_dead)
     if inv_omega <= 0:
         print('  slope is not positive - the amplitudes did not separate. '
               'Try a wider --ramp.')
-        return
+        return None
     omega = 1.0 / inv_omega
+    resid = [tt - (t_dead + inv_omega * x) for x, tt in zip(thetas, times)]
+    print('  max residual       %.3f s   (one read is %.0f-%.0f ms here)'
+          % (max(abs(r) for r in resid), 1000.0 * min(times) / 8,
+             1000.0 * max(times) / 3))
     print('  steady rate        %.1f deg/s  = %.3f rad/s   at speed %d of 100'
           % (omega, omega * 0.017453, speed))
     print('  model              t = %.3f + theta / %.1f   seconds, degrees'
           % (t_dead, omega))
     print('\n  The URDF guesses joint_velocity = 1.0 rad/s = 57.3 deg/s and '
           'marks it')
-    print('  ESTIMATED. This is ONE joint at ONE speed - build a speed table '
-          'before')
-    print('  replacing that number, and remember cartesian_teleop derives its')
-    print('  per-tick step ceiling from it.')
+    print('  ESTIMATED. This is ONE joint at ONE speed - use --speeds to '
+          'build a')
+    print('  table before replacing that number, and remember '
+          'cartesian_teleop')
+    print('  derives its per-tick step ceiling from it.')
+    return t_dead, omega
 
 
 def main(argv=None):
@@ -409,8 +464,13 @@ def main(argv=None):
                    help="do not signal on the arm's Atom LED")
     p.add_argument('--ramp', type=float, nargs='+', metavar='DEG',
                    help='measure velocity by TIMING these amplitudes instead '
-                        'of sweeping one, e.g. --ramp 5 10 20 30. Robust to '
-                        'the slow reads seen during motion')
+                        'of sweeping one, e.g. --ramp 10 20 30. Amplitudes '
+                        'below ~20 deg are quantised by the read interval and '
+                        'get excluded from the fit')
+    p.add_argument('--speeds', type=int, nargs='+', metavar='S',
+                   help='repeat --ramp at each of these speeds and print the '
+                        'table the URDF needs, e.g. --speeds 10 20 30 50. '
+                        'Each is capped at %d' % MAX_SPEED)
     p.add_argument('--device', default='/dev/ttyTHS1')
     p.add_argument('--baud', type=int, default=1000000)
     p.add_argument('--host', help='talk to the relay instead of serial')
@@ -446,6 +506,15 @@ def main(argv=None):
         time.sleep(0.5)
         led(mc, args, (0, 0, 0))
         time.sleep(0.5)
+
+    if args.speeds:
+        if not args.ramp:
+            args.ramp = [10.0, 20.0, 30.0]
+        speed_table(mc, angles, lo, hi, args)
+        led(mc, args, (0, 0, 255))
+        print('\n  Atom is BLUE - finished, holding position, servos never '
+              'released.')
+        return 0
 
     if args.ramp:
         ramp(mc, angles, lo, hi, speed, args)

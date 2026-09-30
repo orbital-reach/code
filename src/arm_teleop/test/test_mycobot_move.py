@@ -37,6 +37,7 @@ def move():
 class Args:
     """The argparse namespace, with the script's own defaults."""
 
+    speeds = None
     ramp = None
     joint = 6
     degrees = 10.0
@@ -522,3 +523,74 @@ def test_watch_counts_failures_instead_of_swallowing_them(move):
     samples, stats = move.watch(arm, 1, 9.36, args)
     assert stats['raised'] > 0
     assert stats['attempts'] > len(samples)
+
+
+def test_ramp_returns_its_fit_so_the_speed_table_can_use_it(move):
+    """Require ramp() to hand back (dead time, rate), not just print them."""
+    import inspect
+    src = inspect.getsource(move.ramp)
+    assert 'return t_dead, omega' in src
+    assert src.count('return None') >= 2, \
+        'the two unusable cases must return None, not fall through'
+
+
+def test_a_read_quantised_ramp_point_is_excluded_from_the_fit(move):
+    """
+    Require sparse ramp points to be dropped, with the reason stated.
+
+    MEASURED at speed 20: a 5 deg and a 10 deg move BOTH took ~0.60 s, which
+    t = t_dead + theta/omega cannot produce - doubling the amplitude cost
+    nothing. With reads 200-400 ms apart, a 0.6 s move is "whenever the second
+    read landed". Their residuals were +/-0.11-0.14 s against +/-0.03 for the
+    20 and 30 deg points.
+    """
+    import inspect
+    src = inspect.getsource(move.ramp)
+    assert 'MIN_RAMP_SAMPLES' in src
+    assert 'EXCLUDED' in src
+    assert move.MIN_RAMP_SAMPLES >= 3
+
+
+def test_the_fit_is_better_without_the_quantised_points(move):
+    """
+    Show why the exclusion matters, on the real numbers from the arm.
+
+    This is the actual measurement, kept as a test so the reasoning does not
+    have to be taken on trust.
+    """
+    real = [(4.13, 0.63), (4.03, 0.60), (8.61, 0.59), (9.03, 0.62),
+            (19.15, 1.33), (19.12, 1.21), (29.17, 1.74), (29.03, 1.68)]
+    th = [x for x, _ in real]
+    ts = [t for _, t in real]
+
+    a_all, b_all = move.fit_line(th, ts)
+    worst_all = max(abs(t - (a_all + b_all * x)) for x, t in real)
+
+    big = real[4:]
+    a_big, b_big = move.fit_line([x for x, _ in big], [t for _, t in big])
+    worst_big = max(abs(t - (a_big + b_big * x)) for x, t in big)
+
+    # MEASURED on these points: worst residual 0.143 s over all eight against
+    # 0.060 s over the big four, a 2.4x improvement. Asserted at 2.0x so the
+    # test states what the data shows rather than a rounder invented figure.
+    assert worst_big < worst_all / 2.0, \
+        'dropping the quantised points should tighten the fit'
+    # the two fits agree on the RATE to 7.5 percent, which is the useful part;
+    # they disagree more on dead time (0.324 s vs 0.424 s), which is why the
+    # dead time is reported as a range in docs/mycobot-hardware.md
+    assert 1.0 / b_big == pytest.approx(1.0 / b_all, rel=0.10)
+    assert a_big > a_all, 'dropping the quantised points raises the dead time'
+    # and the rate is nowhere near the URDF's guess of 57.3 deg/s
+    assert 1.0 / b_all < 30.0
+
+
+def test_speed_table_caps_every_speed_it_is_given(move):
+    """
+    Require MAX_SPEED to hold even in the table mode.
+
+    The table exists so nobody extrapolates; it must not become a way to ask
+    for speed 100 by the back door.
+    """
+    import inspect
+    src = inspect.getsource(move.speed_table)
+    assert 'min(int(s), MAX_SPEED)' in src
