@@ -98,6 +98,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | `pkill -f` kills its own shell | `station-gui-testing.md` s4 | 3 |
 | VS Code's snap env breaks Python | `station-gui-testing.md` s4, and memory | 2 |
 | Process names truncate at 15 chars | `camera-pi-runbook.md` s5 | 2 |
+| An expectation written where a finding belongs | `raspberry-pi.md` s7 — which is an **essay** on it | 3 |
 
 The `pkill` one is the instructive failure. That session **did** grep for it,
 found it, wrote "already documented, I will reference rather than repeat" — and
@@ -151,6 +152,47 @@ Three rules, cheapest first:
 Then grep the whole tree for the old name before committing. In this repo a rename
 reaches `.xacro`, `.xml`, `.rviz`, `.yaml`, `.py` tests and `docs/*.md`, and the
 config and docs are where it will be missed.
+
+## A number you calculated is not a number you measured
+
+**This repo has an essay about this already** — `docs/raspberry-pi.md` section
+7, on why an unmeasured expectation must never be written down as a finding.
+It has now been re-hit twice more, both on 2026-09-30, both during the first
+myCobot bring-up:
+
+| Written as fact | Measured | What the guess cost |
+|---|---|---|
+| "The plant is roughly 25 Hz with a ~40 ms round trip" (`raspberry-pi.md` s8) | 102.6 Hz, 8.8–10.7 ms | the conclusion drawn from it inverted; D-016 cites it too |
+| "ping is ~1 ms, so end-to-end should be 10–12 ms and 80–90 Hz" | 17.2 ms, 55.6 Hz | hid a hard 50 Hz ceiling on the teleop path |
+
+**The second one is the lesson, because the arithmetic was right.** Ping really
+is ~1 ms. The model was incomplete — the relay's own single-threaded
+`recv` → serial → `sendall` cycle was not in it. A sound calculation over an
+incomplete model reads exactly like a correct answer until somebody measures.
+And measuring paid: 55.6 Hz against `cartesian_teleop`'s 50 Hz, on a relay that
+accepts one client, is a design constraint that does not exist at the guessed
+80–90 Hz.
+
+Three rules, and the third is the one that was actually broken here:
+
+- **Mark it or measure it.** If a number is going into prose, it carries either
+  a unit and a date, or the word ESTIMATED. The `joint_velocity` comment in
+  `mycobot_280_macro.xacro` is the model: it says outright that it is a guess,
+  says what would replace it, and says what depends on it.
+- **A guess that feeds a decision is due for measurement before the decision,
+  not after.** Both numbers above had been used to justify something by the
+  time they were checked.
+- **Never claim what a program does to a machine without asking the machine.**
+  `scripts/jetson_relay.py` was documented, committed and described to the user
+  as writing nothing to the robot. It was appending to `~/server.log` the whole
+  time, through a `RotatingFileHandler` three levels down inside the vendor's
+  `get_logger`. Reading the code missed it; `ls -l /proc/<pid>/fd` found it in
+  one command. The cheap checks are that, plus `stat -c '%s %i %y'` on the
+  suspect file **before** the first run as well as after — the first attempt
+  here took the baseline after traffic had already flowed, which made it
+  worthless.
+
+`docs/mycobot-hardware.md` section 7 has the full write-up.
 
 ## Deployment: two target hosts
 As of 2026-09-17 this workspace runs in two places, and which launch file you

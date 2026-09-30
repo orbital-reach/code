@@ -1,11 +1,15 @@
 # The myCobot 280 Jetson Nano
 
-> STATUS: MIXED — sections 2, 3 and 6 are EMPIRICAL (2026-09-30: measured from
-> the OptiPlex, read off the Jetson over SSH, and read back off the arm's own
-> firmware). Section 5 is mixed — the vendor's code has been read, the arm's
-> behaviour has not. Section 1 is a **rule**, not a measurement, and applies
-> from now on. Section 4 is FORWARD-LOOKING INTENT: **nothing has been installed
-> on the arm's computer, and the arm has not been commanded to move.**
+> STATUS: MIXED — sections 2, 3, 4 and 6 are EMPIRICAL (2026-09-30: measured
+> from the OptiPlex, read off the Jetson over SSH, read back off the arm's own
+> firmware, and measured end to end with the relay held up in the foreground).
+> Section 5 is mixed — the vendor's code has been read, the arm's behaviour has
+> not. Section 1 is a **rule**, not a measurement, and applies from now on.
+> Section 7 is the lessons, including one claim in this file that was **false**
+> until it was measured.
+>
+> **The arm has never been commanded to move**, and nothing is installed on its
+> computer. The whole write path is unmeasured.
 
 The real arm, and the one machine in this project we did not build. Everything
 before it — the URDF, the controllers, `cartesian_teleop`, the station GUI — was
@@ -888,3 +892,134 @@ The `ee_mount` measurement is the cheap one and needs no software at all — a
 caliper from the `link6` flange face. Worth doing while the flange is bare,
 because fitting a gripper pushes `tcp` 107 mm further out and moves every reach
 number with it.
+
+---
+
+## 7. Lessons from the first bring-up
+
+*2026-09-30. Written because four of them are repeats of things this repo had
+already written down, and one of them is a claim in this very file that turned
+out to be false.*
+
+### Asserting what a program does to a machine is not knowing it
+
+**Sections 1 and 4 of this file both said that running the vendor relay writes
+nothing to the Jetson. It wrote.** Elephant's `get_logger` builds a
+`RotatingFileHandler("server.log", ...)` on a relative path, opened inside
+`MycobotServer.__init__`, and the claim survived being written into a doc, a
+commit message, and a promise to the user before anyone checked.
+
+Reading the code did not catch it — the handler is three levels below anything
+the relay's own docstring mentions. What caught it was looking at the machine:
+
+```bash
+ls -l /proc/<pid>/fd        # 3 -> /home/er/server.log, open write-only
+```
+
+**So verify a claim about a machine's state against the machine.** The three
+cheap checks, each of which would have caught this:
+
+| Check | Answers |
+|---|---|
+| `ls -l /proc/<pid>/fd` | what the process actually has open, right now |
+| `stat -c '%s %i %y'` before and after | did this file change — size, **inode**, mtime |
+| `find ~ -newermt ...` | did anything else appear |
+
+Capture the baseline **before** the first run, not after. The first attempt
+here measured `server.log` only once traffic had already flowed, which made the
+size meaningless and left "how much did we add" unanswerable.
+
+### Arithmetic keeps losing to measurement, and this is the third time
+
+`docs/raspberry-pi.md` section 7 already contains an essay on not recording an
+expectation where a finding belongs. It happened twice more in one session:
+
+| Guess | Reality | Cost |
+|---|---|---|
+| "roughly 25 Hz with a ~40 ms round trip" (`raspberry-pi.md` §8) | 102.6 Hz, 8.8–10.7 ms | the conclusion drawn from it inverted |
+| "ping is ~1 ms, so end-to-end should be 10–12 ms and 80–90 Hz" | 17.2 ms, 55.6 Hz | hid the 50 Hz ceiling problem entirely |
+
+The second is the instructive one, because the arithmetic was *correct* — ping
+really is ~1 ms — and still produced the wrong answer, because the relay's own
+single-threaded `recv` → serial → `sendall` cycle was not in the model. A sound
+calculation over an incomplete model is indistinguishable from a wrong one until
+someone measures.
+
+**And the measurement paid for itself.** 55.6 Hz sustained against
+`cartesian_teleop`'s 50 Hz, on a relay that takes one client, is a design
+constraint on the bridge. At the guessed 80–90 Hz it would not have existed.
+
+### Record the hypothesis you falsified
+
+Nagle's algorithm was the obvious explanation for the relay's doubled latency —
+Elephant set no `TCP_NODELAY`, which classically costs 10–40 ms. It is **not**
+the cause: 19.28 ms without against 19.65 ms with, inside the noise.
+
+That is worth a paragraph precisely because it is a dead end. The next person
+to look at 17 ms will reach for `TCP_NODELAY` first, exactly as this session
+did, and an unrecorded dead end gets walked twice.
+
+### Assert the invariant, not just the values
+
+The URDF's joint limits were replaced with a per-joint table read off the
+firmware. Two tests went in: one pinning the numbers, and one pinning the
+*property* — that no limit is looser than the firmware's on either side,
+stated independently of the table.
+
+**The second test failed on its first run** and caught a real mistake: J5's
+upper limit had been rounded to `2.79253` where 160° is `2.7925268`, putting
+the URDF 3e-6 rad *outside* the firmware. Physically nothing; logically the
+exact bug the table exists to prevent. The value-pinning test could not have
+caught it, because it was asserting the same wrong number.
+
+Round a limit **inward**, always.
+
+### When two sources from one vendor disagree, ask the machine
+
+`mycobot_280_macro.xacro` carried ±165° for J1–J5 "from the vendor spec sheet".
+The arm's own firmware reports ±140° for J2, ±150° for J3 and J4, and an
+asymmetric −155/+160° for J5 — so the spec sheet was wrong about four of six
+joints and about J5's symmetry. The firmware is the one that rejects commands,
+with error codes 1–6.
+
+Related, and unresolved: the factory test report on this arm (section 3) marks
+**seventeen of twenty tests 未测试, "not tested"**, with the verdict row
+unticked and the signature line blank. Paperwork, most likely. But it is an
+assertion, not an absence, and it is worth asking Elephant about while the arm
+is new.
+
+### Exhaust read-only before proposing a write
+
+Everything in sections 2, 3, 5 and 6 of this file — the network, the OS, the
+serial device, the Python version, the conventions, the joint limits, the
+latency, the sustainable rate, the servo voltages, the error state — came from
+reads plus one foreground process. The plan expected to need a deployed relay
+and a systemd unit to learn any of it.
+
+The single write to the Jetson in all of it is one line in
+`~/.ssh/authorized_keys`.
+
+### A plan written before the hardware keeps its shape after it
+
+The plan called for vendoring a patched copy of the relay into `scripts/jetson/`
+plus a systemd unit and a README, because it was written from reading the file
+on GitHub. Then the file turned out to be **already on the arm**, and its two
+bad defaults turned out to live only in its `__main__` block — so no copy and
+no edit were needed at all.
+
+**That discovery did not shrink the plan.** It was noted as a detail and the
+three-file design carried on until the user asked, directly, "are you
+suggesting more than a passthrough?" It was.
+
+So: when a discovery makes a step cheaper, **re-derive the step** rather than
+annotating it. And a scope question from the person who owns the hardware is
+usually load-bearing, not a request for reassurance.
+
+### Two clocks, both wrong
+
+The Jetson and the OptiPlex both report `2024-06-17`, and the Jetson has no
+internet and so no NTP. Its home directory holds files stamped Sep 2024 through
+Jun 2025 — its own clock's future. **mtimes there order events; they do not date
+them**, and a finding in section 3 was briefly written as "the vendor's last QA
+work was on 2026-06-17" on that basis. Every date in this file comes from the
+working session, not from either machine.

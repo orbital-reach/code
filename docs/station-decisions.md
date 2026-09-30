@@ -724,3 +724,81 @@ needs a clean shutdown.
   those first.
 - A real camera landing in one of these places. That camera gets its own
   registry entry in `group: cameras`, and the view stays.
+
+---
+
+### D-020 · The arm driver is a topic-based plugin with its own bridge process, not an in-loop C++ interface
+*2026-09-30*
+
+`hardware_plugin` becomes
+`joint_state_topic_hardware_interface/JointStateTopicSystem`
+(`ros-jazzy-joint-state-topic-hardware-interface`, 1.1.0 in apt), and a Python
+node owns the socket to the arm and the rad↔deg conversion. **Not** a
+hand-written `hardware_interface::SystemInterface` in C++.
+
+**This was left open on purpose and decided on measurement.** The plan for the
+bring-up refused to choose, and named the number that would choose: if the
+round trip were tens of milliseconds the topic hop would be noise and the
+Python bridge would win on effort; if it were sub-5 ms and comfortably above
+100 Hz, an in-loop interface would start to earn its cost.
+
+**The measurement, end to end through the vendor relay** (`docs/mycobot-hardware.md`
+section 6): `get_angles()` **17.2 ms p50, 21.5 ms p95, 55.6 Hz sustained, 0
+failures in 200**. Serial-only on the Jetson it is 8.8–10.7 ms and 102.6 Hz.
+
+**What decides it is the control period, not the topic hop.** The controllers
+run at `update_rate: 100`, a 10 ms period. A 17 ms blocking round trip is
+nearly two periods, and the p95 is more than two. An in-loop `SystemInterface`
+would have to either overrun the control period on every cycle or go
+asynchronous inside itself — at which point it has bought nothing over a
+separate bridge process and has cost this workspace its first compiled C++,
+which `docs/raspberry-pi.md` section 7 currently records it as not having.
+
+**A constraint that came with the same measurement, and shapes the bridge.**
+The vendor relay accepts **one client** (`listen(1)`) and sustains ~55 Hz,
+while `cartesian_teleop` publishes at 50 Hz. A bridge that reads state *and*
+writes commands at 50 Hz each needs 100 Hz of round trips on that single
+connection — nearly double the ceiling. **The state reads must be decimated**
+(25–30 Hz state against 50 Hz commands), or both paths run near 25 Hz. This is
+invisible in the serial-only numbers, where 102 Hz made 50 + 50 look
+comfortable.
+
+**Three traps in the chosen plugin**, none visible until servos move: its
+command message is **ragged** (12 names against 7 positions once the gripper's
+mimic joints are in), so a naive `zip(name, position)` is silently wrong; it has
+**no `on_activate`**, so NaN commands stream for the whole activation window
+unless the position *command* interface also carries an `initial_value`; and a
+state message of the wrong length throws `std::out_of_range` **inside
+`controller_manager`'s read**, taking down the stack rather than the bridge.
+Each wants a headless test before any of it drives a servo.
+
+**Note for D-016.** That decision's reasoning cites the Jetson's budget as
+"roughly 25 Hz at ~40 ms". That number was a guess and is now falsified — the
+serial link is 102 Hz at ~9 ms. D-016's *conclusion* is unaffected and in fact
+strengthened: the relay saturates at 55 Hz and takes one client, so putting
+five camera streams on the same board would be worse than D-016 feared, not
+better.
+
+**Rejected:** a C++ `SystemInterface` in a new `arm_hardware` package (the name
+`arm.ros2_control.xacro:7-9` already reserves) — canonical and in-loop, but
+17 ms does not fit in 10 ms and CLAUDE.md prefers Python. Also rejected:
+`topic_based_ros2_control`, which is **superseded** and has no apt candidate at
+all on this box any more.
+
+**Still unmeasured, and this decision does not depend on it:** the entire
+**write** path. Every number above is a getter; nothing has been commanded to
+move. `send_angles` may cost more than a read, since the arm has to act on it.
+If it does, that tightens the decimation question in paragraph four — it does
+not revive the in-loop option, which 17 ms of reads already rules out.
+
+**Would be overturned by:**
+- The relay being replaced by something much faster. A threaded or asyncio
+  relay of our own, or a direct serial path, could plausibly reach the
+  serial-only 9 ms — still not under a 10 ms period, so this would have to get
+  *much* better than that, not merely better.
+- `update_rate` dropping far below 100. At 25 Hz (40 ms) a 17 ms blocking read
+  fits, and the in-loop interface becomes arguable again. Lowering the
+  controller rate to suit the driver is the wrong way round, though.
+- The ragged-message or `on_activate` traps proving unworkable in practice.
+  Then the fallback is a C++ interface that is *itself* asynchronous, not a
+  blocking one — the measurement rules out blocking either way.
