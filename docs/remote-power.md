@@ -425,10 +425,10 @@ removed the desktop and the undervoltage events went to **zero** on the next
 boot — but that removed the *trigger*, not the *margin*. A supply that browns out
 under load is still a supply that browns out under load.
 
-**Borne out the same evening:** it hard-crashed again within seconds of SSH logins,
-with no desktop, and less often with the cameras switched off at the hub. The
-evidence and a suspect (the login's PipeWire/WirePlumber session probing the
-cameras) are in `docs/camera-pi-runbook.md` section 5.
+**Borne out the same evening:** with no desktop, it hard-crashed again as VS Code
+Remote-SSH started its server on the Pi, and less often with the cameras
+switched off at the hub. Plain SSH logins did not crash it. Evidence in
+`docs/camera-pi-runbook.md` section 5.
 
 Remote wake is most valuable when the board is reliable once it is up. Built
 first, it would mostly be a remote way to reboot something that should not need
@@ -780,17 +780,14 @@ To check the sudoers line from the OptiPlex without shutting anything down:
 ssh -o BatchMode=yes orbitalreach@192.168.0.246 'sudo -n -l /usr/sbin/shutdown -h now; ls /etc/sudoers.d/'
 ```
 
-### The restart logs in, and logins have crashed this Pi
+### The SSH-login crashes do not involve the button
 
-On 2026-09-29, two hard crashes followed SSH logins within seconds
-(`camera-pi-runbook.md` section 5). The restart's step 2 is an SSH login too.
-It runs one command rather than a shell, but it still opens a session. If a
-login ever crashes the Pi rather than halting it, ping still stops, and the
-sequence carries on regardless. **Unverified guess:** it would then look like
-a success, because the Pi was booted again by about 23:28, less than 2 minutes
-after the 23:26 crash. Nothing records whether it restarted on its own or
-someone woke it. Either way it is a crash and not a
-clean shutdown, so fix the login crash before relying on the button.
+On 2026-09-29 the Pi hard-crashed twice as VS Code Remote-SSH connected to it
+(`camera-pi-runbook.md` section 5). The restart's step 2 logs in the way that
+has never crashed it: one command, a key, over the wired switch. The same kind
+of login ran at least seven times that evening without a crash. So the button
+is not at risk from this, but the supply behind it is still marginal
+(section 8).
 
 ### Lessons from building it (2026-09-29)
 

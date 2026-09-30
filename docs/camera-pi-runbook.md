@@ -296,52 +296,69 @@ Keep other USB loads off the Pi's own ports — a backlit keyboard and later a b
 mouse were each implicated. ~~The cameras themselves are on the self-powered hub and
 are not the load that matters.~~ **Doubtful since 2026-09-29, below.**
 
-**It still crashes on SSH login, and less with the cameras switched off at the hub**
-(2026-09-29, the user's observation; not yet a controlled test). That is after the
-desktop was removed, so the fix above did not end it. The journal agrees on the
-timing. Two of that evening's three boots end within seconds of a login, with no
-shutdown lines, i.e. a hard crash:
+**It still crashes when VS Code connects over SSH, and less with the cameras
+switched off at the hub** (2026-09-29). That is after the desktop was removed, so
+the fix above did not end it. The user noticed that it crashes when *they* SSH in
+and never when the assistant does. The logs say why:
+
+| | the user's logins | the assistant's logins |
+|---|---|---|
+| Client | **VS Code Remote-SSH**, which starts `~/.vscode-server` (Node.js, its extension host, file watchers) | plain `ssh host 'one command'` |
+| Path | Tailscale (`100.79.209.103`), so over the Pi's Wi-Fi | the wired switch (`192.168.0.220`) |
+| Auth | password | key |
+| Crashed | 2 of the 3 in the journal | none of 7 that evening |
+
+Each VS Code connection leaves a folder named by its start time in
+`~/.vscode-server/data/logs/`. Set against the end of each boot's journal:
 
 ```
-boot -3: sshd Accepted password for orbitalreach at 22:12:37; journal ends 22:12:37
-boot -1: sshd Accepted password for orbitalreach at 23:26:44; journal ends 23:26:47, on: wireplumber[1878]: <WpPortalPermissionStorePlugin:0xaaaab5484790> Failed to call Lookup: GDBus.Error:org.freedesktop.portal.Error.NotFound: No entry for camera
+VS Code 20260929T221243 / T221246 -> journal of boot -3 ends 22:12:37 (sshd Accepted password for orbitalreach from 100.79.209.103) -> crashed
+VS Code 20260929T232650 -> journal of boot -1 ends 23:26:47 -> crashed
+VS Code 20260929T232827 / T232829 -> survived, still up
 ```
 
-(Boot -2 ended at 22:14:13 with no login; cause unknown.) Every boot still logs
-`hwmon hwmon1: Undervoltage detected!`.
+(Boot -2 ended at 22:14:13 with no login in its journal, but its last lines
+record a clock jump, and VS Code log folders exist for 22:14:59 and 22:15:02.
+Possibly a third case; the clock is too unreliable there to say.) Every
+boot still logs `hwmon hwmon1: Undervoltage detected!`.
 
-**Suspect, unverified: the login's own user session.** An SSH login starts
-`user@1000.service`, and with it `pipewire` and `wireplumber`, which are
-`systemctl --user` *enabled* on this image. WirePlumber then probes every V4L2
-camera, the last thing boot -1 logged. That fits both halves of the observation:
-the load arrives at login, and fewer cameras means less of it.
+**So the trigger is VS Code starting its server, on a supply with no margin.**
+It starts several Node.js processes at once, a burst on every core, plus a
+burst of Wi-Fi traffic. Cameras on the Pi's bus add to it, and one survival out
+of three is what a marginal supply looks like. This is a strong correlation,
+not yet a controlled test.
+
+**Trap: the last journal line is not when it crashed.** On a hard crash the
+journal loses whatever it had not yet written to disk. Both crashed boots stop
+*before* VS Code's own start time. Read on its own, boot -1's last line pointed
+at WirePlumber:
+
+```
+wireplumber[1878]: <WpPortalPermissionStorePlugin:0xaaaab5484790> Failed to call Lookup: GDBus.Error:org.freedesktop.portal.Error.NotFound: No entry for camera
+```
+
+~~Suspect: the login's PipeWire/WirePlumber session probing the cameras; fix by
+masking them.~~ **Superseded the same evening.** Boot -3 crashed before the user
+session had even started, and the assistant's logins never crashed. Timestamps
+from outside the journal (here, VS Code's log folders) are what placed the
+crash.
 
 **Possible fixes, cheapest first. None has been tried; the user has asked for them
 to be held (2026-09-29), so do not run them until asked.**
 
-1. **Stop the login from starting PipeWire and WirePlumber.** This headless Pi
-   has no use for audio or screen sharing, and the capture service does not use
-   either (it opens `/dev/v4l/by-path/...` itself). Run this as `orbitalreach`,
-   ideally with the cameras switched off at the hub, since it needs a login:
-
-   ```bash
-   systemctl --user mask --now wireplumber pipewire pipewire-pulse
-   systemctl --user unmask wireplumber pipewire pipewire-pulse     # to undo
-   ```
-
-   Then turn the cameras back on and log in a few times. **If the crashes stop,
-   this was the trigger.** Section 8 of `docs/remote-power.md` still applies,
-   because the margin is still thin.
+1. **Use a plain terminal for the Pi, not VS Code Remote-SSH:**
+   `ssh orbitalreach@192.168.0.246` from the OptiPlex. Edit code on the OptiPlex,
+   commit, and `git pull` on the Pi, which the git rules in `CLAUDE.md` want
+   anyway. If plain terminal logins never crash, that confirms it.
 2. **Replace the power supply** (`docs/remote-power.md` section 8). This is the
-   answer if logins still crash with (1) done. It is worth doing anyway: the
-   undervoltage warning at every boot is the supply, not the software.
-3. **Workaround in the meantime:** switch the cameras off at the hub before
-   logging in by hand. If the suspect is right, turning them back on while the
-   session is still running may set off the same probe, because WirePlumber
-   watches for new cameras. Safer: log out first. Not yet observed either way.
+   real fix. The undervoltage warning at every boot is the supply, and VS Code
+   is only the load that finds its limit first.
+3. **If VS Code on the Pi is needed before then:** switch the cameras off at the
+   hub first, as already observed to help. Opening only a terminal in VS Code
+   still starts the whole server, so it does not help.
 
-**The station's RESTART CAMERAS button logs in too.** It runs one command rather
-than a shell, but that still opens a session, so this crash affects it as well
+**The station's RESTART CAMERAS button is not affected:** its login is the same
+kind as the assistant's, one command over the wire with a key
 (`docs/remote-power.md` section 14).
 
 **`pkill -f <pattern>` kills the shell running it.** Already documented in

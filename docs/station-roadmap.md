@@ -974,10 +974,10 @@ needed.
 - [ ] **Keep a failed restart's message on screen until the next press** (offered,
   not decided). Today it is gone after 30 s, which read as "the button does
   nothing".
-- [ ] **The camera Pi crashes on SSH login** (`camera-pi-runbook.md` section 5).
-  Its test, masking PipeWire and WirePlumber, is written down and **held by the
-  user: do not run it until asked.** It needs fixing before the button can be
-  trusted, because a restart logs in too.
+- [ ] **The camera Pi crashes when VS Code Remote-SSH connects** (`camera-pi-runbook.md`
+  section 5); plain SSH, including the button's, does not. The fixes (a plain
+  terminal, then a new supply) are written down and **held by the user: do not act
+  on them until asked.**
 - [x] **The MISSION LOG says when, and says what is going on** (2026-09-29). Every
   row carries a wall-clock time (`2:05 PM`), the newest row shows under the summary
   while the log is collapsed, and the station logs its own events alongside the
