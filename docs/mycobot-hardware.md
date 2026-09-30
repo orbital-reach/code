@@ -179,7 +179,7 @@ change is made.** A change with no row is a change we cannot promise to reverse.
 | ~~3~~ | ~~`/etc/systemd/system/mycobot-relay.service`~~ | **WITHDRAWN 2026-09-30** | nothing to undo — out of scope; section 4 |
 | 4 | while the relay runs it holds `/dev/ttyTHS1`, so the vendor's own desktop demos cannot reach the arm | only while running | **Ctrl-C.** A foreground process started over SSH, not a service |
 | — | *(not a change)* our key in the **OptiPlex's** `~/.ssh/known_hosts` | 2026-09-30 | `ssh-keygen -R 192.168.0.184` — local to the OptiPlex, nothing on the arm |
-| 5 | DHCP reservation for the arm's MAC | *pending* | **not on the Jetson at all** — router-side, delete it at `http://192.168.0.1` |
+| 5 | DHCP reservation `3c:6d:66:a9:cf:5d` -> `192.168.0.184` on the Archer | **2026-09-30**, by the user | **not on the Jetson at all** — router-side, delete the entry at `http://192.168.0.1` |
 | 6 | Elephant's relay appends to `~/server.log` — **this happened before it was noticed**, on 2026-09-30 | happened, then suppressed | the file is Elephant's own, created by their earlier runs, capped at 10 MB with one backup. Nothing to undo; `jetson_relay.py --vendor-log console` (the default) now stops it entirely. See section 4 |
 
 Row 4 is the one that surprises people: it is not a file we can delete, it is
@@ -320,7 +320,7 @@ has not been attempted.
 ### Where the address is configured
 
 In the per-machine file, never in the repo — the same file that holds the domain
-id:
+id. **Done 2026-09-30**, after the reservation:
 
 ```bash
 # ~/.config/arm_station/ros.env
@@ -329,8 +329,20 @@ MYCOBOT_PORT=9000
 ```
 
 `scripts/station_env.sh` already exports any well-formed `KEY=value` from that
-file and lets the environment win, so this needs **no code change**. Do it
-*after* the DHCP reservation, so the value written is the one that persists.
+file and lets the environment win, so this needed **no code change** — verified
+three ways: sourcing the script exports both values; presetting
+`MYCOBOT_HOST=10.0.0.1` overrides the file, as documented; and
+`scripts/mycobot_probe.py` with no `--host` now reaches the arm's address
+rather than complaining that none is set.
+
+The original file is backed up at `~/.config/arm_station/ros.env.bak-before-mycobot`.
+
+**The reservation itself is believed correct but is NOT verifiable from either
+machine.** `camera-pipeline.md` section 9 records why: renewing a lease proves
+nothing, because a client asks for its previous address and gets it whether or
+not it is reserved. It can only be read back inside the router, comparing MACs
+character by character. So if the arm ever answers somewhere other than
+`.184`, check the router's list *before* editing anything here.
 
 ---
 
