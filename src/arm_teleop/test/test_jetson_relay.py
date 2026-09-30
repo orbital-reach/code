@@ -110,6 +110,39 @@ def test_it_does_not_edit_or_import_a_patched_copy(source):
         assert value in source, value
 
 
+def test_the_vendor_log_file_handler_is_suppressed_by_default(source, tree):
+    """
+    Guard the fix for the one thing that DID write to the arm.
+
+    Elephant's get_logger installs a RotatingFileHandler on the relative path
+    "server.log", opened inside MycobotServer.__init__. Starting their relay
+    therefore appended to /home/er/server.log - measured, after this file had
+    already claimed it wrote nothing. The launcher now replaces that handler
+    class before their module is imported.
+
+    Verified on the arm: with suppression, a 200-command run left server.log
+    byte-identical - same size, same inode, same mtime - and the process held
+    no fd on it, only /dev/ttyTHS1.
+    """
+    assert 'RotatingFileHandler' in source, \
+        'nothing is neutralising the vendor file handler any more'
+    assert "default='console'" in source, \
+        "--vendor-log must default to suppressing the file, not to 'file'"
+
+    # The suppression has to happen before their module is imported, because
+    # their constructor opens the file and never returns.
+    quiet = source.index('quiet_vendor_log(args.vendor_log)')
+    imported = source.index('from Server_280 import MycobotServer')
+    assert quiet < imported, \
+        'the log handler is patched after the vendor module is imported'
+
+
+def test_writing_the_vendor_log_is_opt_in_and_says_so(source):
+    """Require --vendor-log file to announce that it writes to the arm."""
+    assert "'file'" in source
+    assert 'WILL' in source and 'server.log' in source
+
+
 def test_it_is_python_38_clean(tree):
     """
     The Jetson has Python 3.8.10, so 3.9+ syntax would fail at import.

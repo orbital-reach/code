@@ -37,6 +37,24 @@ The constructor BLOCKS. It binds, listens, opens the serial port and then
 calls self.connect(), an infinite accept loop. There is no run() to call and
 it never returns.
 
+THE ONE THING THAT DOES WRITE, AND HOW IT IS STOPPED
+----------------------------------------------------
+Elephant's `get_logger` installs a rotating FILE handler on a RELATIVE path:
+
+    save = logging.handlers.RotatingFileHandler("server.log", maxBytes=10485760, backupCount=1)
+
+It is opened when `MycobotServer.__init__` runs, so simply starting their
+relay appends to `server.log` in the process's working directory - on this arm,
+`/home/er/server.log`, which their own earlier runs already created. It then
+gets two records per command, each formatting every byte as hex.
+
+**That was measured, not assumed, and it falsified an earlier claim in this
+file that running the relay writes nothing.** It does. So `--vendor-log`
+defaults to `console`, which replaces that handler with a no-op before their
+code can construct it - in OUR file, not theirs. Pass `--vendor-log file` to
+get their original behaviour back, and `--vendor-log none` to drop the console
+handler too, which removes the per-command hex formatting as well.
+
 WHAT THIS DOES NOT DO
 ---------------------
 It does not set fresh mode, home the arm, enable servos or send any motion
@@ -51,6 +69,8 @@ without replacing the relay. It is a reason the segment has no WAN.
 Python 3.8 on the Jetson, so nothing newer than that here.
 """
 import argparse
+import logging
+import logging.handlers
 import os
 import socket
 import sys
@@ -133,6 +153,31 @@ def allow_rebind():
     socket.socket = Reusable
 
 
+def quiet_vendor_log(mode):
+    """
+    Stop Elephant's relay writing server.log, and optionally its console spam.
+
+    Their get_logger() builds a RotatingFileHandler on the relative path
+    "server.log" and a StreamHandler, then logs two records per command with
+    every byte formatted as hex. The file handler opens the file during
+    MycobotServer.__init__, so there is no window in which to reach in and
+    remove it afterwards - the constructor never returns. Patching the handler
+    classes before their module is imported is the only point of control that
+    does not involve editing their file.
+    """
+    class _NullFile(logging.NullHandler):
+        """A RotatingFileHandler that opens nothing and writes nothing."""
+
+        def __init__(self, *a, **kw):
+            """Swallow the filename and rotation arguments."""
+            logging.NullHandler.__init__(self)
+
+    if mode in ('console', 'none'):
+        logging.handlers.RotatingFileHandler = _NullFile
+    if mode == 'none':
+        logging.StreamHandler = _NullFile
+
+
 def main(argv=None):
     """Point Elephant's passthrough at this arm's real device and address."""
     p = argparse.ArgumentParser(
@@ -148,6 +193,12 @@ def main(argv=None):
                    help='where Server_280.py lives (default %(default)s)')
     p.add_argument('--no-reuseaddr', action='store_true',
                    help='do not set SO_REUSEADDR; see allow_rebind()')
+    p.add_argument('--vendor-log', choices=('console', 'file', 'none'),
+                   default='console',
+                   help='console: no server.log, keep their stdout (default). '
+                        'file: their original behaviour, WRITES server.log. '
+                        'none: neither, which also drops the per-command hex '
+                        'formatting')
     args = p.parse_args(argv)
 
     preflight(args)
@@ -155,12 +206,19 @@ def main(argv=None):
     if not args.no_reuseaddr:
         allow_rebind()
 
+    quiet_vendor_log(args.vendor_log)
+
     sys.path.insert(0, args.vendor_dir)
     from Server_280 import MycobotServer          # noqa: E402 - path first
 
     print('relay: %s @ %d  ->  %s:%d' % (args.device, args.baud,
                                          args.bind, args.port))
-    print('relay: nothing has been written to this machine. Ctrl-C restores it.')
+    if args.vendor_log == 'file':
+        print('relay: --vendor-log file - their RotatingFileHandler WILL '
+              'append to ./server.log on this machine.')
+    else:
+        print('relay: nothing is written to this machine (their server.log '
+              'handler is suppressed). Ctrl-C restores it.')
     print('relay: port %d is UNAUTHENTICATED - anything on this network can '
           'drive the arm.' % args.port)
     sys.stdout.flush()

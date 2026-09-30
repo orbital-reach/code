@@ -117,15 +117,23 @@ change is made.** A change with no row is a change we cannot promise to reverse.
 | 4 | while the relay runs it holds `/dev/ttyTHS1`, so the vendor's own desktop demos cannot reach the arm | only while running | **Ctrl-C.** A foreground process started over SSH, not a service |
 | — | *(not a change)* our key in the **OptiPlex's** `~/.ssh/known_hosts` | 2026-09-30 | `ssh-keygen -R 192.168.0.184` — local to the OptiPlex, nothing on the arm |
 | 5 | DHCP reservation for the arm's MAC | *pending* | **not on the Jetson at all** — router-side, delete it at `http://192.168.0.1` |
+| 6 | Elephant's relay appends to `~/server.log` — **this happened before it was noticed**, on 2026-09-30 | happened, then suppressed | the file is Elephant's own, created by their earlier runs, capped at 10 MB with one backup. Nothing to undo; `jetson_relay.py --vendor-log console` (the default) now stops it entirely. See section 4 |
 
 Row 4 is the one that surprises people: it is not a file we can delete, it is
 the relay doing its job. Two things cannot own one serial port. It lasts
 exactly as long as someone holds an SSH session open.
 
-**Nothing is added at all, as it turns out.** Rows 2 and 3 were withdrawn on
-2026-09-30 once it became clear the relay needs no file on the arm — section 4
-has the reasoning. The running total of what exists on this Jetson because of
-us is therefore **one line in `~/.ssh/authorized_keys`**.
+**Nothing is added, but that took a correction to become true.** Rows 2 and 3
+were withdrawn on 2026-09-30 once it became clear the relay needs no file on
+the arm — section 4. But running the relay *did* write, via a rotating log
+handler buried in Elephant's own `get_logger`, and this file claimed otherwise
+until it was measured. See row 6 and section 4.
+
+The running total of what exists on this Jetson because of us is **one line in
+`~/.ssh/authorized_keys`**, verified rather than asserted: after a 200-command
+run through the relay, `~/server.log` was byte-identical — same size, same
+inode, same mtime — and the relay process held exactly one file descriptor,
+`/dev/ttyTHS1`.
 
 **Prefer a change that is not on the arm.** Where there is a choice, put it on
 the router or the station host: a DHCP reservation rather than a static address
@@ -537,6 +545,51 @@ the arm by opening a socket — over the switch, *or* over the
 Elephant's design and is not fixable without replacing the relay. It is a
 reason the segment has no WAN.
 
+### The relay writes a log file, and this document said it did not
+
+**A claim in this file was false and the measurement caught it.** Section 1 and
+an earlier draft of this section both said that running the relay writes
+nothing to the Jetson. It does. Elephant's `get_logger` contains:
+
+```python
+save = logging.handlers.RotatingFileHandler("server.log", maxBytes=10485760, backupCount=1)
+```
+
+A **relative** path, opened when `MycobotServer.__init__` runs. The relay's
+working directory is the login home, so starting it appends to
+`/home/er/server.log` — a file their own earlier runs had already created
+(365,139 bytes, and no `server.log.1`, so it has never rotated). It then gets
+two records per command, each formatting every byte as hex.
+
+This was found by looking at `/proc/<pid>/fd` while the relay was up, which
+showed `3 -> /home/er/server.log` open write-only. It was not found by reading
+the code first — the handler is three levels down from anything the relay's
+own docstring mentions.
+
+**How it is stopped.** The constructor opens the file and never returns, so
+there is no window in which to remove the handler afterwards. The only point of
+control that does not involve editing Elephant's file is to replace the handler
+*class* before their module is imported, which is what
+`jetson_relay.py --vendor-log` does:
+
+| `--vendor-log` | Behaviour | `get_angles()` p50 |
+|---|---|---|
+| `file` | Elephant's original. **Writes `server.log`.** | 19.74 ms |
+| `console` | **default** — no file, their stdout kept | **17.17 ms** |
+| `none` | neither; drops the per-command hex formatting too | 16.71 ms |
+
+So the file handler cost **2.6 ms per round trip** and the console handler a
+further 0.5 ms. `console` is the default because it takes almost all of the
+win while leaving the relay's output visible, which is worth more than half a
+millisecond when something goes wrong.
+
+**Verified, not assumed.** With the default, a 200-command latency run left
+`~/server.log` byte-identical — same size, same inode, same mtime — and
+`/proc/<pid>/fd` held only `/dev/ttyTHS1`.
+`test_the_vendor_log_file_handler_is_suppressed_by_default` guards it, including
+that the patch happens *before* the vendor import, since afterwards is too
+late.
+
 ---
 
 ## 5. Joint conventions
@@ -721,10 +774,11 @@ Four things follow.
   `is_moving()` and `get_error_information()` come back in 2-3 ms, so a
   continuous error poll — which section 6 of the plan wants anyway — is nearly
   free and should not be traded away to save bandwidth.
-- **9 ms of blocking serial does not fit in a 10 ms control period.** The
-  controllers' `update_rate` is 100, p95 is already 12 ms and the max is 30 ms.
-  This is the fact that decides the driver architecture, and it is in plan
-  section 7.
+- **9 ms of blocking serial does not fit in a 10 ms control period**, and
+  through the relay it is **17 ms**, which is nearly two periods. The
+  controllers' `update_rate` is 100. This is the fact that decides the driver
+  architecture, and it is in plan section 7 — measuring the relay turned a
+  close call into a settled one.
 - **Zero all-zero frames in 300 reads.** The vendor's
   `if res[0] == res[1] == res[2] == 0.0: continue` guard (section 5) is still
   worth copying — it costs one line and guards a mode we have not provoked —
@@ -744,11 +798,56 @@ it. Quote the range, not either single figure. It strengthens the architecture
 conclusion below rather than weakening it: a call whose median is sometimes
 *above* the period definitively cannot block inside it.
 
-**What these numbers are not.** They exclude the TCP relay, which does not
-exist yet; ping is ~1 ms, so end-to-end should land near 10-12 ms and 80-90 Hz,
-but that is arithmetic. And they are all **reads** — the write path,
-`send_angles`, is completely unmeasured because nothing has been commanded to
-move.
+### End to end, through the relay — measured 2026-09-30
+
+*The relay was held up in the foreground over SSH for a few minutes and then
+stopped. Client is `scripts/mycobot_probe.py` on the OptiPlex via a venv at
+`~/.venvs/mycobot` (pymycobot 4.0.7).*
+
+**The prediction above was wrong, and by a lot.** It said "ping is ~1 ms, so
+end-to-end should land near 10-12 ms and 80-90 Hz, but that is arithmetic."
+The arithmetic was the mistake — the second time on this task that adding
+numbers up beat measuring them, and the second time it lost:
+
+| | serial only, on the Jetson | through the relay, from the OptiPlex |
+|---|---|---|
+| `get_angles()` p50 | 8.8 – 10.7 ms | **17.2 ms** (19.7 with the vendor log on) |
+| p95 | 12.0 ms | 21.5 ms |
+| max | 30.7 ms | 25.8 ms |
+| sustained | 102.6 Hz | **55.6 Hz** |
+| paced 50 Hz | achieved, 0 late | achieved, 0 late |
+| failures | 0 / 200 | **0 / 200** |
+
+The relay costs **roughly +7 ms and halves the rate**, not the +1 ms that
+adding the ping suggested. Round-trip ping is genuinely ~1 ms; the rest is the
+relay's own single-threaded `recv` → serial write → serial read → `sendall`
+cycle on a Jetson Nano, plus 2.6 ms of log writing that is now suppressed.
+
+**Nagle's algorithm was the obvious suspect and it is not the cause.** Elephant
+set no `TCP_NODELAY`, so a classic 10-40 ms coalescing delay was the
+hypothesis. Tested by patching the client socket: p50 19.28 ms without,
+19.65 ms with — a 2% difference, inside the noise. **Hypothesis falsified**;
+recorded because a plausible wrong answer left unrecorded gets re-derived.
+
+### The 50 Hz problem this creates
+
+`cartesian_teleop` runs at **50 Hz**. The relay sustains **55.6 Hz**, and it
+accepts **one client at a time** (`listen(1)`). So:
+
+- reading `/joint_states` at 50 Hz uses **90% of the whole link**, with nothing
+  else on it;
+- a bridge that both reads state and writes commands at 50 Hz needs **100 Hz of
+  round trips on one connection** — nearly double the ceiling.
+
+That is a design constraint on the bridge, not a tuning detail. Either the
+state reads get decimated (25-30 Hz state against 50 Hz commands), or both run
+near 25 Hz. It cannot be discovered from the serial-only numbers, where 102 Hz
+made 50 + 50 look comfortable.
+
+**What these numbers are still not.** They are all **reads**. The write path,
+`send_angles`, is completely unmeasured, because nothing has been commanded to
+move — and a write may well cost more than a read, since the arm has to act on
+it.
 
 **Re-run them rather than citing them.**
 
