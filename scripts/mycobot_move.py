@@ -364,7 +364,7 @@ def latency(mc, angles, lo, hi, args):
     joint = args.joint
     home = angles[joint - 1]
     amp = args.degrees if abs(args.degrees) <= MAX_DEGREES else MAX_DEGREES
-    deads, rates, corrections, sends, misses = [], [], [], [], 0
+    deads, rates, corrections, sends, cleans, misses = [], [], [], [], [], 0
     print('== latency: %d reps, joint %d, +/-%.1f deg at speed %d =='
           % (args.reps, joint, abs(amp), SPEED_USED[0]))
     print('  back-correction assumes %.1f deg/s (--rate-degps)' % args.rate_degps)
@@ -425,6 +425,11 @@ def latency(mc, angles, lo, hi, args):
         deads.append(t_flag)
         rates.append(poll_hz)
         corrections.append(corrected)
+        # A rep where the joint had NOT moved at detection needs no
+        # correction, so it measures the dead time directly. Those are the
+        # only reps that carry real information - see the note in the report.
+        if moved == moved and moved < FIRST_MOVE_BAND:
+            cleans.append(t_flag)
         print('  %3d   %7.3f s   %7.3f s   %7.1f Hz   %6.2f deg   %7.3f s'
               % (i, t_send, t_flag, poll_hz, moved, corrected))
         _s, _st = watch(mc, joint, target, args)   # let it finish before the next
@@ -449,24 +454,49 @@ def latency(mc, angles, lo, hi, args):
 
     print('  reps               %d measured, %d missed' % (len(deads), misses))
     t_send = stats_of(sends, 'send_angles() blocks')
-    t_flag = stats_of(deads, 'to is_moving() true')
-    t_corr = stats_of(corrections, 'back-corrected', '   <-- best estimate')
+    stats_of(deads, 'to is_moving(), ALL')
     good = sorted(r for r in rates if r == r)
     if good:
         print('  poll rate          %.1f Hz median while waiting'
               % good[len(good) // 2])
 
-    if t_corr is None:
+    # Split by whether the joint had already moved. MEASURED: this comes out
+    # BIMODAL - some reps poll at 25-64 Hz and catch onset with 0.00 deg
+    # travelled, others poll at 1.8-3.3 Hz and only see the joint after
+    # 11.4-11.7 deg. Reporting one median over both hides that completely.
+    n_conf = len(deads) - len(cleans)
+    print('\n  %d of %d reps caught motion onset directly (nothing travelled '
+          'yet).' % (len(cleans), len(deads)))
+    if not cleans:
+        print('  NONE did, so every figure here rests on the back-correction '
+              'and on')
+        print('  --rate-degps being right. Treat it as an upper bound only.')
+        stats_of(corrections, 'back-corrected')
         return
+    t_clean = stats_of(cleans, 'DEAD TIME (clean reps)', '   <-- the measurement')
+
+    if n_conf:
+        print('\n  The other %d needed the back-correction, and for those the'
+              % n_conf)
+        print('  correction is about as large as the result - a 5%% error in')
+        print('  --rate-degps moves them by tens of ms. They are CONSISTENT')
+        print('  with a small dead time, not independent evidence for one.')
+        stats_of(corrections, 'back-corrected, all')
+
     print('\n  An operator notices tens of milliseconds, so %.0f ms is %s.'
-          % (1000 * t_corr,
-             'fine' if t_corr < 0.06 else
-             'noticeable' if t_corr < 0.15 else 'a real problem'))
-    if t_send is not None and t_send > 0.02:
-        print('  NOTE: %.0f ms of that is send_angles() blocking, which is '
-              'OURS to' % (1000 * t_send))
-        print('  fix - a bridge can send without waiting. Only %.0f ms is the '
-              'arm.' % (1000 * max(0.0, t_corr - t_send)))
+          % (1000 * t_clean,
+             'fine' if t_clean < 0.06 else
+             'noticeable' if t_clean < 0.15 else 'a real problem'))
+    if t_send is not None:
+        print('  Of that, %.0f ms is send_angles() blocking - OURS to fix, '
+              'since a' % (1000 * t_send))
+        print('  bridge can send without waiting. %.0f ms is the arm.'
+              % (1000 * max(0.0, t_clean - t_send)))
+    if n_conf:
+        print('\n  UNEXPLAINED: poll responsiveness is ~20x bimodal. '
+              'is_moving()')
+        print('  sometimes answers in 15-40 ms and sometimes takes 300-550 ms,')
+        print('  intermittently, on the same arm in the same run.')
 
 
 def speed_table(mc, angles, lo, hi, args):

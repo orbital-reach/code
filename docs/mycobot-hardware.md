@@ -1209,6 +1209,56 @@ value. This is the only arm *setting* anything here changes; it is a runtime
 value, not a file, so it earns no row in section 1's undo table beyond this
 paragraph.
 
+### Teleop latency, measured properly: **31–78 ms, median 50 ms**
+
+*`--latency --degrees 20 --reps 12 --fresh-mode 1` on joint 1, 2026-09-30.*
+
+**`send_angles()` blocks 4–8 ms.** That is the first solid number here and it
+is good news: the send is not a bottleneck, so a bridge can command at 50 Hz
+and beyond with negligible cost. It also retires the suspicion that the send
+was hiding inside every earlier "dead time" figure — it was, but it is tiny.
+
+**The result is bimodal, and that matters more than the median.** Twelve reps
+split cleanly in two:
+
+| | Reps | Poll rate | Travelled at detection | Time to `is_moving()` |
+|---|---|---|---|---|
+| **clean** | 6 | **25–64 Hz** | **0.00°** | **31–78 ms, median 50** |
+| confounded | 6 | 1.8–3.3 Hz | 11.42–11.68° | 553–608 ms |
+
+The six clean reps caught motion onset with nothing yet travelled, so they
+**measure the dead time directly** — no correction, no assumed rate. That is
+the number: **31–78 ms, median 50 ms**, which is *fine* for teleop.
+
+**The other six carry almost no information**, and this is worth being precise
+about rather than counting them as agreement. Their correction is about as
+large as their result — rep 0 is `0.561 − 11.68/21.0 = 0.004 s` — so a 5% error
+in the assumed rate moves each by ~26 ms, which is the whole answer. They are
+*consistent with* a small dead time; they are not independent evidence for one.
+The tool now reports the two groups apart and headlines only the clean ones.
+
+**Unexplained: poll responsiveness is ~20× bimodal.** `is_moving()` sometimes
+answers in 15–40 ms and sometimes takes 300–550 ms, intermittently, on the same
+arm within one run. No pattern by direction or rep index. This is the same
+read-collapse seen during motion (2.6–11 Hz) and it is now the main open
+question about this link.
+
+### A methodological error worth recording: two variables at once
+
+**Fresh mode's contribution is unproven, because I changed the tool and the
+setting in the same step.** The previous run polled `get_angles()` with fresh
+mode 0 and got 0 of 12 clean reps; this run polls `is_moving()` with fresh mode
+1 and got 6 of 12. The improvement is real and large — but it could be the
+cheaper poll (2 ms vs 9 ms), the fresh mode, or both.
+
+The control is one command: the same tool **without** `--fresh-mode`. Until
+that is run, "refresh mode fixed the reads" is a hypothesis, not a finding.
+
+Separately, refresh mode is wanted regardless: `get_fresh_mode()` is 0 by
+default, and a 50 Hz teleop stream into a sequential queue builds an unbounded
+backlog. The latency question and the queue question are not the same question,
+and conflating them is what produced this error.
+
 ### Still to measure
 
 Everything that needs the arm to **move** — plan section 5. Nothing above

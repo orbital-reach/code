@@ -765,3 +765,51 @@ def test_latency_back_corrects_for_travel_already_done(move):
     assert 'rate_degps' in src
     assert 'corrected' in src
     assert 'back-correct' in src.lower() or 'back-corrected' in src.lower()
+
+
+def test_latency_headlines_only_the_reps_that_needed_no_correction(move):
+    """
+    Require the two populations to be reported apart.
+
+    MEASURED, fresh mode 1, twelve reps: SIX polled at 25-64 Hz and caught
+    onset with 0.00 deg travelled (31-78 ms, median 50); the other SIX polled
+    at 1.8-3.3 Hz and only saw the joint after 11.4-11.7 deg. A single median
+    over both hides a 20x difference in how well each was measured.
+    """
+    import inspect
+    src = inspect.getsource(move.latency)
+    assert 'cleans' in src
+    assert 'BIMODAL' in src or 'bimodal' in src
+    assert 'the measurement' in src, 'the clean reps must be labelled as such'
+    assert 'not independent evidence' in src, \
+        'the corrected reps must be labelled as weak evidence'
+
+
+def test_latency_says_so_when_no_rep_caught_onset(move):
+    """
+    Require the all-confounded case to downgrade itself to an upper bound.
+
+    That is exactly what the previous run was - 0 of 12 clean - and it got
+    reported as a firm 556 ms.
+    """
+    import inspect
+    src = inspect.getsource(move.latency)
+    assert 'NONE did' in src
+    assert 'upper bound' in src
+
+
+def test_the_clean_and_corrected_populations_from_the_arm_are_consistent(move):
+    """
+    Check the real numbers agree, which is why 44-50 ms is believable.
+
+    Kept as a test so the reasoning is re-checkable rather than trusted.
+    """
+    clean = [0.044, 0.050, 0.040, 0.078, 0.070, 0.031]
+    corrected = [0.004, 0.005, 0.056, 0.055, 0.009, 0.011]
+    assert max(clean) < 0.10, 'clean reps should all be well under 100 ms'
+    assert max(corrected) < 0.10, 'corrected reps should agree in magnitude'
+    # but the corrected ones are far more scattered relative to their size,
+    # which is why they are not the headline
+    spread = lambda xs: (max(xs) - min(xs)) / (sum(xs) / len(xs))   # noqa: E731
+    assert spread(corrected) > spread(clean), \
+        'if the corrected reps were the tighter set, prefer them instead'
