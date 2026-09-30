@@ -663,11 +663,35 @@ Four things follow.
   worth copying — it costs one line and guards a mode we have not provoked —
   but it is not a common failure on a healthy link.
 
+**Reproduced, and the spread matters.** The table above came from an ad-hoc
+script; `scripts/mycobot_probe.py latency` now does the same thing and was run
+again on the same arm minutes later:
+
+```
+get_angles()  n=60   p50 10.73  p95 16.09  p99 32.04  max 32.04 ms  bad 0
+```
+
+So `get_angles()` p50 sits somewhere around **8.8-10.7 ms** across runs, which
+**straddles the 10 ms control period** rather than sitting comfortably under
+it. Quote the range, not either single figure. It strengthens the architecture
+conclusion below rather than weakening it: a call whose median is sometimes
+*above* the period definitively cannot block inside it.
+
 **What these numbers are not.** They exclude the TCP relay, which does not
 exist yet; ping is ~1 ms, so end-to-end should land near 10-12 ms and 80-90 Hz,
 but that is arithmetic. And they are all **reads** — the write path,
 `send_angles`, is completely unmeasured because nothing has been commanded to
 move.
+
+**Re-run them rather than citing them.**
+
+```bash
+# on the arm's Jetson, over its internal serial
+ssh er@192.168.0.184 '/usr/bin/python3 - --serial /dev/ttyTHS1 latency' < scripts/mycobot_probe.py
+
+# from the station host, once the relay of section 4 exists
+python3 scripts/mycobot_probe.py latency        # reads $MYCOBOT_HOST
+```
 
 ### Still to measure
 
