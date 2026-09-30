@@ -945,7 +945,77 @@ one per bug plus the tolerance-versus-hardware relationship.
 at 22–39 °/s (0.39–0.68 rad/s) **at speed 20 of 100**. That is *not* a figure
 for the URDF, and extrapolating it to speed 100 would be the same
 arithmetic-for-measurement mistake section 7 is about. `joint_velocity` stays
-marked ESTIMATED until a corrected run produces a speed→rad/s table.
+marked ESTIMATED.
+
+### Reads collapse to 2.6–11 Hz while the arm is moving
+
+**The most consequential number found so far, and the third run is what
+exposed it.** With the arrival bug fixed, each leg stopped sampling on time —
+and the sample counts fell off a cliff:
+
+| Leg | Samples | Window | Implied read rate |
+|---|---|---|---|
+| out | 12 | 1.39 s | 8.6 Hz — 116 ms apart |
+| back | 2 | — | — |
+| out | 15 | 1.37 s | 10.9 Hz — 91 ms |
+| back | 7 | 1.35 s | 5.2 Hz — 193 ms |
+| out | 3 | 1.11 s | **2.7 Hz — 370 ms** |
+| back | 3 | 1.17 s | **2.6 Hz — 390 ms** |
+
+**Against 102.6 Hz measured on the same link with the arm stationary.** That is
+a 9–40× collapse, and it invalidates the framing of every rate number taken
+before it: the 102.6 Hz serial figure and the 55.6 Hz relay figure were both
+measured with a **stationary** arm, which is the one condition under which the
+number does not matter.
+
+**This threatens D-020's reasoning and has to be resolved before the bridge is
+built.** That decision's "50 Hz problem" paragraph argues the relay sustains
+~55 Hz against `cartesian_teleop`'s 50 Hz, so state reads must be decimated. If
+the true figure while moving is under 11 Hz, decimation is not a tuning choice
+— **closed-loop teleop at 50 Hz is not possible at all**, and `closed_loop:=true`
+would be feeding the controller state that is up to 400 ms stale. D-020's
+*conclusion* (asynchronous bridge, no in-loop C++) only gets stronger; its
+sizing is wrong.
+
+**Two candidate causes, not yet separated:**
+
+- **The sequential command queue.** `get_fresh_mode()` is 0, so the basic board
+  is executing a queued motion and may be deprioritising or delaying replies.
+  If so, `set_fresh_mode(1)` may fix it, and that is cheap to test.
+- **Retries being swallowed.** The sampling loop caught every failed read with
+  a bare `continue` and counted nothing, so "116 ms between samples" might be
+  one slow reply or twelve fast failures. **This was an instrumentation gap,
+  now closed** — `watch()` counts attempts, exceptions and malformed replies,
+  and `report()` prints them with a marker when any are non-zero.
+
+Until it is separated, treat "the link does 100 Hz" as **true only of an idle
+arm**.
+
+### Velocity cannot be measured by differentiating these samples
+
+A 25° move lasting ~1.3 s sampled at 2.6–11 Hz gives **3 to 15 points**. The
+third run's output shows exactly what differentiating that produces:
+`max rate 180.6 °/s` from timing jitter, and a `median rate 60.0 °/s` computed
+from two samples.
+
+So the approach was wrong, not just the constants. `scripts/mycobot_move.py`
+now:
+
+- always prints **travel ÷ total time**, which needs only the first and last
+  sample and is therefore immune to sample density. It is a **lower bound**,
+  since it includes dead time and the acceleration ramp.
+- **refuses to differentiate** fewer than `MIN_SAMPLES_FOR_RATE = 25` samples,
+  and points at `--ramp` instead.
+- offers **`--ramp 5 10 20 30`**, which times several amplitudes and fits
+  `t = t_dead + θ/ω` by least squares. Two unknowns, two or more timing pairs,
+  **no differentiation at all** — so the sparse reads stop mattering. It
+  separates the 0.5–0.6 s dead time from the steady rate as a side effect,
+  which is the other open question. The fit was validated against synthetic
+  data first: it recovers a known 0.55 s / 28 °/s exactly, and to within ~4%
+  with ±80 ms of noise on every point, which is the granularity one read
+  actually buys.
+
+### Still to measure
 
 ### Still to measure
 

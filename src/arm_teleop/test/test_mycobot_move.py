@@ -37,6 +37,7 @@ def move():
 class Args:
     """The argparse namespace, with the script's own defaults."""
 
+    ramp = None
     joint = 6
     degrees = 10.0
     speed = 20
@@ -218,8 +219,8 @@ def test_it_converts_the_measured_rate_into_the_urdfs_units(move, capsys):
     joint_velocity is 1.0 rad/s and marked ESTIMATED; this is the measurement
     meant to replace it, so it has to be comparable without arithmetic.
     """
-    samples = [(i * 0.1, -72.33 + i * 2.0) for i in range(6)]
-    move.report(samples, -72.33, -62.33)
+    samples = [(i * 0.02, -72.33 + i * 0.4) for i in range(30)]
+    move.report(samples, -72.33, -60.33)
     out = capsys.readouterr().out
     assert 'rad/s' in out and 'deg/s' in out
     assert '1.0 rad/s' in out          # the guess, quoted for comparison
@@ -362,9 +363,9 @@ def test_a_physically_impossible_sample_is_dropped_and_counted(move, capsys):
     that was a bad frame over a small dt. It must be dropped, and the drop must
     be visible rather than silent.
     """
-    samples = [(i * 0.05, -15.64 + i * 2.0) for i in range(13)]
-    samples.insert(6, (0.3001, 900.0))         # one absurd frame
-    move.report(samples, -15.64, 9.36)
+    samples = [(i * 0.02, -15.64 + i * 0.8) for i in range(30)]
+    samples.insert(15, (0.3001, 900.0))        # one absurd frame
+    move.report(samples, -15.64, 8.36)
     out = capsys.readouterr().out
     assert 'dropped' in out, 'the garbled sample was not reported as dropped'
     for line in out.splitlines():
@@ -395,9 +396,129 @@ def test_watch_stops_when_the_joint_stops_not_only_on_target(move):
     arm.send_angles([9.36] + POSE[1:], args.speed)
 
     t0 = __import__('time').perf_counter()
-    samples = move.watch(arm, 1, 9.36, args)
+    samples, _stats = move.watch(arm, 1, 9.36, args)
     elapsed = __import__('time').perf_counter() - t0
 
     assert samples
     assert elapsed < move.SETTLE_TIMEOUT - 1.0, \
         'watch ran to the timeout on a settled joint (%.1f s)' % elapsed
+
+
+# ---------------------------------------------------------------------------
+# The third run (2026-09-30) found that reads collapse to 2.6-11 Hz while the
+# arm is MOVING, against ~100 Hz stationary. Differentiating a handful of
+# sparse points is not a velocity measurement, so the numbers below come from
+# timing instead.
+# ---------------------------------------------------------------------------
+
+def test_the_fit_recovers_a_known_dead_time_and_rate(move):
+    """
+    Require the two-parameter fit to be right before it is trusted on the arm.
+
+    If every command takes t = t_dead + theta/omega, then several amplitudes
+    separate the fixed overhead from the steady rate using only two timestamps
+    per move - no differentiation, so sample density does not matter.
+    """
+    dead, omega = 0.55, 28.0
+    thetas = [5.0, 10.0, 20.0, 30.0, 5.0, 10.0, 20.0, 30.0]
+    times = [dead + x / omega for x in thetas]
+    a, b = move.fit_line(thetas, times)
+    assert a == pytest.approx(dead, abs=1e-6)
+    assert 1.0 / b == pytest.approx(omega, abs=1e-6)
+
+
+def test_the_fit_survives_the_sampling_granularity_it_will_actually_see(move):
+    """
+    Tolerate the 80-390 ms read spacing measured during motion.
+
+    Settle time can only be resolved to about one read, so the fit has to be
+    usable with that much noise on every point.
+    """
+    import random
+    random.seed(7)
+    dead, omega = 0.55, 28.0
+    thetas = [5.0, 10.0, 20.0, 30.0, 5.0, 10.0, 20.0, 30.0]
+    times = [dead + x / omega + random.uniform(-0.08, 0.08) for x in thetas]
+    a, b = move.fit_line(thetas, times)
+    assert a == pytest.approx(dead, abs=0.15)
+    assert 1.0 / b == pytest.approx(omega, rel=0.15)
+
+
+def test_a_degenerate_fit_does_not_divide_by_zero(move):
+    """One amplitude repeated has no slope to find; say so, do not crash."""
+    a, b = move.fit_line([10.0, 10.0, 10.0], [0.9, 0.95, 1.0])
+    assert b == 0.0
+    assert a == pytest.approx(0.95, abs=0.01)
+
+
+def test_report_refuses_to_differentiate_sparse_samples(move, capsys):
+    """
+    Require the sparse case to decline rather than invent a number.
+
+    The third run printed "median rate 60.0 deg/s" from two samples and
+    "max rate 180.6 deg/s" from sampling jitter. Below MIN_SAMPLES_FOR_RATE
+    the differences are not reported at all.
+    """
+    samples = [(0.6, -14.85), (0.9, -2.0), (1.2, 9.22)]
+    move.report(samples, -14.85, 10.15)
+    out = capsys.readouterr().out
+    assert 'NOT differentiating' in out
+    assert '--ramp' in out, 'the sparse case should point at the robust tool'
+    assert 'median rate' not in out
+
+
+def test_report_always_gives_the_timing_lower_bound(move, capsys):
+    """
+    Require travel-over-time, which needs only the first and last sample.
+
+    It is a lower bound because it includes dead time and the ramp, and it is
+    the one velocity figure here that does not depend on sample density.
+    """
+    samples = [(0.6, -14.85), (0.9, -2.0), (1.2, 9.22)]
+    move.report(samples, -14.85, 10.15)
+    out = capsys.readouterr().out
+    assert 'travel / total' in out
+    assert 'LOWER BOUND' in out
+
+
+def test_report_surfaces_the_read_rate_and_the_retries(move, capsys):
+    """
+    Require the read rate to be visible per leg.
+
+    ~100 Hz stationary against 2.6-11 Hz moving is the most consequential
+    number found so far, and the second run hid it by swallowing failed reads
+    with a bare continue.
+    """
+    samples = [(i * 0.1, -14.85 + i) for i in range(12)]
+    move.report(samples, -14.85, 10.15,
+                {'attempts': 40, 'raised': 20, 'malformed': 8})
+    out = capsys.readouterr().out
+    assert 'read rate here' in out
+    assert 'read attempts' in out
+    assert 'RETRIES' in out, 'failed reads should be called out, not buried'
+
+
+def test_watch_counts_failures_instead_of_swallowing_them(move):
+    """Require watch to report what it retried, not just what succeeded."""
+    class Flaky(FakeArm):
+        """An arm that raises on every other read."""
+
+        def __init__(self):
+            """Start with a call counter."""
+            FakeArm.__init__(self)
+            self.n = 0
+
+        def get_angles(self):
+            """Raise on odd calls, answer on even ones."""
+            self.n += 1
+            if self.n % 2:
+                raise OSError('[Errno 5] Input/output error')
+            return list(self.angles)
+
+    arm = Flaky()
+    args = Args()
+    args.joint = 1
+    arm.angles[0] = 9.36
+    samples, stats = move.watch(arm, 1, 9.36, args)
+    assert stats['raised'] > 0
+    assert stats['attempts'] > len(samples)

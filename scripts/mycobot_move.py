@@ -85,6 +85,11 @@ STILL_BAND = 0.15         # degrees; movement smaller than this is noise
 # visible rather than silent.
 RATE_SANITY = 200.0       # deg/s
 
+# A 25 deg move lasting ~1.3 s sampled at 2.6-11 Hz yields 3-15 points, and
+# differentiating that produced 180.6 deg/s and a 60.0 deg/s "median" from two
+# samples. Below this count the differences are not reported at all.
+MIN_SAMPLES_FOR_RATE = 25
+
 
 def connect(args):
     """Open the arm over serial on the Jetson, or over the relay."""
@@ -177,22 +182,33 @@ def led(mc, args, colour):
 
 def watch(mc, joint, target, args):
     """
-    Sample the joint as fast as the link allows until it has arrived.
+    Sample the joint until it arrives, counting what went wrong on the way.
 
-    "Arrived" is either within ARRIVE_TOLERANCE of target, or not having moved
-    by more than STILL_BAND for STILL_FOR seconds. The second condition is the
-    one that matters: this arm undershoots by up to 1 degree and would
-    otherwise never satisfy the first, which is exactly what happened on the
-    first run.
+    Returns (samples, stats). The stats matter as much as the samples: on the
+    second run this loop silently swallowed every failed read with a bare
+    `continue`, so 12 samples spread over 1.39 s looked like a slow arm when it
+    might equally have been a retrying one. MEASURED: reads run at ~100 Hz
+    with the arm stationary and 2.6-11 Hz while it is MOVING, which is the
+    single most consequential number found so far - see
+    docs/mycobot-hardware.md section 6.
+
+    "Arrived" is within ARRIVE_TOLERANCE of target, or not having moved by more
+    than STILL_BAND for STILL_FOR seconds. The second condition is the load
+    bearing one: this arm undershoots by up to 1.06 deg and never satisfies the
+    first.
     """
     samples = []
+    stats = {'attempts': 0, 'raised': 0, 'malformed': 0}
     t0 = time.perf_counter()
     while time.perf_counter() - t0 < SETTLE_TIMEOUT:
+        stats['attempts'] += 1
         try:
             a = mc.get_angles()
         except Exception:                          # noqa: BLE001 - keep sampling
+            stats['raised'] += 1
             continue
         if not a or len(a) != 6:
+            stats['malformed'] += 1
             continue
         now = time.perf_counter() - t0
         samples.append((now, a[joint - 1]))
@@ -203,10 +219,10 @@ def watch(mc, joint, target, args):
         recent = [v for s, v in samples if s >= now - STILL_FOR]
         if now > 0.5 and len(recent) > 3 and max(recent) - min(recent) < STILL_BAND:
             break
-    return samples
+    return samples, stats
 
 
-def report(samples, start, target):
+def report(samples, start, target, stats=None):
     """
     Turn the samples into the numbers the URDF is still guessing at.
 
@@ -228,10 +244,34 @@ def report(samples, start, target):
         print('  THE JOINT DID NOT MOVE. The command path is the suspect; the '
               'read path demonstrably works.')
         return
-    print('  first motion seen  %.3f s after the command' % moved[0][0])
+    print('  first motion seen  %.3f s after the command  (resolved only to '
+          'one read - see the read rate below)' % moved[0][0])
 
-    # Rates, over the MOVING window only. Including the stationary tail is
-    # what buried the p95 at 0.0 deg/s on the first run.
+    # The AVERAGE rate over the whole command, from two timestamps. This is
+    # the only velocity number here that does not depend on sample density,
+    # and it is a LOWER BOUND on the peak because it includes dead time and
+    # the acceleration ramp.
+    travel = abs(samples[-1][1] - start)
+    span = samples[-1][0]
+    print('  travel / total     %.2f deg in %.2f s  = %.1f deg/s  = %.3f rad/s'
+          % (travel, span, travel / span, travel / span * 0.017453))
+    print('                     ^ LOWER BOUND: includes dead time and ramp')
+
+    print('  read rate here     %.1f Hz over %d samples (%.0f ms apart)'
+          % (len(samples) / span, len(samples), 1000.0 * span / len(samples)))
+    if stats:
+        bad = stats['raised'] + stats['malformed']
+        print('  read attempts      %d, of which %d raised and %d malformed%s'
+              % (stats['attempts'], stats['raised'], stats['malformed'],
+                 '' if not bad else '   <-- the slow sampling is RETRIES'))
+
+    if len(samples) < MIN_SAMPLES_FOR_RATE:
+        print('  NOT differentiating %d samples - too sparse to be meaningful.'
+              % len(samples))
+        print('  Use --ramp to get velocity from timing instead of from '
+              'differences.')
+        return
+
     rates, dropped = [], 0
     for i in range(1, len(samples)):
         dt = samples[i][0] - samples[i - 1][0]
@@ -241,29 +281,110 @@ def report(samples, start, target):
         if r > RATE_SANITY:
             dropped += 1                   # one garbled frame, not a servo
             continue
-        if r > STILL_BAND / dt or abs(samples[i][1] - start) > STILL_BAND:
-            rates.append(r)
-    moving = [r for r in rates if r > 1.0]
-    if not moving:
-        print('  no sustained motion in the samples - the move may have '
-              'finished inside one round trip')
-        return
-
-    moving.sort()
-    med = moving[len(moving) // 2]
-    p90 = moving[min(len(moving) - 1, int(len(moving) * 0.90))]
-    print('  motion window      %.2f s, %d of %d samples'
-          % (moved[-1][0] - moved[0][0], len(moving), len(samples)))
-    print('  median rate        %.1f deg/s  = %.3f rad/s' % (med, med * 0.017453))
-    print('  p90 rate           %.1f deg/s  = %.3f rad/s' % (p90, p90 * 0.017453))
-    print('  max rate           %.1f deg/s  = %.3f rad/s'
-          % (moving[-1], moving[-1] * 0.017453))
+        rates.append(r)
+    moving = sorted(r for r in rates if r > 1.0)
+    if moving:
+        med = moving[len(moving) // 2]
+        print('  median rate        %.1f deg/s  = %.3f rad/s   (%d differences)'
+              % (med, med * 0.017453, len(moving)))
     if dropped:
         print('  dropped            %d sample(s) above %.0f deg/s as garbled'
               % (dropped, RATE_SANITY))
-    print('  (the URDF guesses joint_velocity = 1.0 rad/s = 57.3 deg/s, '
-          'marked ESTIMATED. This was at speed %s of 100 - do NOT extrapolate '
-          'to 100 without measuring it.)' % SPEED_USED[0])
+    print('  (URDF guesses joint_velocity = 1.0 rad/s. This was speed %s of '
+          '100 - do NOT extrapolate.)' % SPEED_USED[0])
+
+
+def fit_line(xs, ys):
+    """
+    Least squares y = a + b*x, by hand. Returns (a, b).
+
+    No numpy: this runs on the arm's Jetson under whatever Python the vendor
+    image has, and the fit is two sums.
+    """
+    n = float(len(xs))
+    mx = sum(xs) / n
+    my = sum(ys) / n
+    denom = sum((x - mx) ** 2 for x in xs)
+    if denom == 0:
+        return my, 0.0
+    b = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / denom
+    return my - b * mx, b
+
+
+def ramp(mc, angles, lo, hi, speed, args):
+    """
+    Measure velocity by timing several amplitudes, and split out dead time.
+
+    Differentiating positions does not work here: reads run at 2.6-11 Hz while
+    the arm moves, so a one second move yields a handful of points and the
+    differences are dominated by sampling jitter. Total settle time needs only
+    two timestamps.
+
+    Commanding several amplitudes separates the two unknowns. If each move
+    takes t = t_dead + theta / omega, then two or more (theta, t) pairs give
+    both the fixed overhead - which MEASURED at 0.5-0.6 s is large enough to
+    matter to an operator - and the steady rate, without ever differentiating
+    a position.
+    """
+    joint = args.joint
+    home = angles[joint - 1]
+    pairs = []
+    print('== ramp: timing %s amplitudes at speed %d =='
+          % (args.ramp, speed))
+    for amp in args.ramp:
+        target = home + amp
+        if not (lo + LIMIT_MARGIN <= target <= hi - LIMIT_MARGIN):
+            print('  %5.1f deg  SKIPPED - outside the firmware limit margin' % amp)
+            continue
+        for leg_target, where in ((target, 'out'), (home, 'back')):
+            led(mc, args, (0, 255, 0))
+            t0 = time.perf_counter()
+            command = list(angles)
+            command[joint - 1] = leg_target
+            mc.send_angles(command, speed)
+            samples, stats = watch(mc, joint, leg_target, args)
+            elapsed = time.perf_counter() - t0
+            led(mc, args, (0, 0, 0))
+            if not samples:
+                print('  %5.1f deg %-5s  no samples' % (amp, where))
+                continue
+            travel = abs(samples[-1][1] - (home if where == 'out' else target))
+            pairs.append((travel, elapsed))
+            print('  %5.1f deg %-5s  %5.2f s   travel %5.2f deg   '
+                  '%3d samples (%4.1f Hz)   %d retried'
+                  % (amp, where, elapsed, travel, len(samples),
+                     len(samples) / elapsed,
+                     stats['raised'] + stats['malformed']))
+            err = mc.get_error_information()
+            if err not in (0, None):
+                led(mc, args, (255, 0, 0))
+                sys.exit('\nSTOPPING: error code %r during the ramp.' % err)
+            time.sleep(args.pause)
+
+    print('\n== the fit ==')
+    if len(pairs) < 2:
+        print('  need at least two amplitudes to separate dead time from rate')
+        return
+    thetas = [p[0] for p in pairs]
+    times = [p[1] for p in pairs]
+    t_dead, inv_omega = fit_line(thetas, times)
+    print('  points             %d' % len(pairs))
+    print('  dead time          %.3f s   (fixed overhead per command)' % t_dead)
+    if inv_omega <= 0:
+        print('  slope is not positive - the amplitudes did not separate. '
+              'Try a wider --ramp.')
+        return
+    omega = 1.0 / inv_omega
+    print('  steady rate        %.1f deg/s  = %.3f rad/s   at speed %d of 100'
+          % (omega, omega * 0.017453, speed))
+    print('  model              t = %.3f + theta / %.1f   seconds, degrees'
+          % (t_dead, omega))
+    print('\n  The URDF guesses joint_velocity = 1.0 rad/s = 57.3 deg/s and '
+          'marks it')
+    print('  ESTIMATED. This is ONE joint at ONE speed - build a speed table '
+          'before')
+    print('  replacing that number, and remember cartesian_teleop derives its')
+    print('  per-tick step ceiling from it.')
 
 
 def main(argv=None):
@@ -286,6 +407,10 @@ def main(argv=None):
                    help='seconds to hold between legs (default %(default)s)')
     p.add_argument('--no-led', action='store_true',
                    help="do not signal on the arm's Atom LED")
+    p.add_argument('--ramp', type=float, nargs='+', metavar='DEG',
+                   help='measure velocity by TIMING these amplitudes instead '
+                        'of sweeping one, e.g. --ramp 5 10 20 30. Robust to '
+                        'the slow reads seen during motion')
     p.add_argument('--device', default='/dev/ttyTHS1')
     p.add_argument('--baud', type=int, default=1000000)
     p.add_argument('--host', help='talk to the relay instead of serial')
@@ -322,6 +447,13 @@ def main(argv=None):
         led(mc, args, (0, 0, 0))
         time.sleep(0.5)
 
+    if args.ramp:
+        ramp(mc, angles, lo, hi, speed, args)
+        led(mc, args, (0, 0, 255))
+        print('\n  Atom is BLUE - finished, holding position, servos never '
+              'released.')
+        return 0
+
     legs = []
     for n in range(args.sweep):
         for leg_target, where in ((target, 'out'), (start, 'back')):
@@ -334,9 +466,18 @@ def main(argv=None):
             command[args.joint - 1] = leg_target
             mc.send_angles(command, speed)
 
-            leg_start = start if where == 'out' else target
-            legs.append((where, leg_start,
-                         watch(mc, args.joint, leg_target, args)))
+            # Read where the joint ACTUALLY is, rather than assuming it is at
+            # the angle last commanded. It undershoots by up to 1.06 deg, and
+            # assuming otherwise made "first motion seen" read 0.017 s on the
+            # return legs - the undershoot being mistaken for movement.
+            try:
+                here = mc.get_angles()
+                leg_start = here[args.joint - 1] if here and len(here) == 6 \
+                    else (start if where == 'out' else target)
+            except Exception:                      # noqa: BLE001
+                leg_start = start if where == 'out' else target
+            samples, stats = watch(mc, args.joint, leg_target, args)
+            legs.append((where, leg_start, samples, stats))
             err = mc.get_error_information()
             if err not in (0, None):
                 led(mc, args, (255, 0, 0))
@@ -346,9 +487,9 @@ def main(argv=None):
                 time.sleep(args.pause)
 
     led(mc, args, (0, 0, 255))
-    for where, leg_start, samples in legs:
+    for where, leg_start, samples, stats in legs:
         print('\n== what it did: %s ==' % where)
-        report(samples, leg_start, target if where == 'out' else start)
+        report(samples, leg_start, target if where == 'out' else start, stats)
 
     err = mc.get_error_information()
     print('\n  error after all    %r%s'
