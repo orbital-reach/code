@@ -1015,7 +1015,69 @@ now:
   with ±80 ms of noise on every point, which is the granularity one read
   actually buys.
 
-### Still to measure
+### Joint 1 at speed 20: 0.37-0.40 rad/s, and 0.32-0.42 s of dead time
+
+*EMPIRICAL — `mycobot_move.py --joint 1 --ramp 5 10 20 30`, 2026-09-30, bare
+flange. Eight legs, error code 0 throughout, timing only — nothing
+differentiated.*
+
+```
+   5.0 deg out     0.63 s   travel  4.13 deg    2 samples ( 3.2 Hz)   0 retried
+   5.0 deg back    0.60 s   travel  4.03 deg    2 samples ( 3.3 Hz)   0 retried
+  10.0 deg out     0.59 s   travel  8.61 deg    3 samples ( 5.1 Hz)   0 retried
+  10.0 deg back    0.62 s   travel  9.03 deg    1 samples ( 1.6 Hz)   0 retried
+  20.0 deg out     1.33 s   travel 19.15 deg    8 samples ( 6.0 Hz)   0 retried
+  20.0 deg back    1.21 s   travel 19.12 deg    4 samples ( 3.3 Hz)   0 retried
+  30.0 deg out     1.74 s   travel 29.17 deg    7 samples ( 4.0 Hz)   0 retried
+  30.0 deg back    1.68 s   travel 29.03 deg    6 samples ( 3.6 Hz)   0 retried
+```
+
+| Fit | Dead time | Rate | Worst residual |
+|---|---|---|---|
+| all eight points | 0.324 s | 21.1 °/s = **0.367 rad/s** | 0.143 s |
+| the four ≥20° only | 0.424 s | 22.6 °/s = **0.395 rad/s** | **0.060 s** |
+
+**The rate is well constrained; the dead time is not.** The two fits agree on
+rate to 7.5% but differ by 30% on dead time. So: **0.37–0.40 rad/s at speed
+20**, with **0.32–0.42 s** of fixed overhead.
+
+**Why the small amplitudes had to be thrown out.** A 5° move and a 10° move
+*both* took ~0.60 s. That cannot happen under `t = t_dead + θ/ω` — doubling the
+amplitude cost nothing. With reads 200–400 ms apart, a 0.6 s move is resolved
+to ±one read, so both points were really "whenever the second read landed".
+Their residuals are ±0.11–0.14 s against ±0.03 for the large ones. The script
+now excludes any ramp point with fewer than `MIN_RAMP_SAMPLES = 4` reads and
+prints why. **Use amplitudes of 20° and up.**
+
+**One candidate cause eliminated: `0 retried` on all eight legs.** The slow
+reads during motion are genuinely slow *replies*, not failures being retried.
+That leaves the sequential command queue (`get_fresh_mode()` is 0) as the
+remaining suspect, and `set_fresh_mode(1)` as the cheap test.
+
+### What this means for the URDF, and the rule that follows
+
+`joint_velocity` in `mycobot_280_macro.xacro` is **1.0 rad/s**, marked
+ESTIMATED, and its comment warns that "guessing high here would let teleop
+command steps the servos cannot follow".
+
+**Measured at speed 20, the arm does 0.37–0.40 rad/s — the guess is 2.5–2.7×
+too generous.** That is the exact failure the comment predicted, now evidenced
+rather than feared.
+
+**It is still not the number to write down**, because `joint_velocity` is a
+*maximum* and 20 is not the maximum speed. But the fix is not to extrapolate to
+speed 100 — that is the mistake section 7 is about. The fix is a rule:
+
+> **Teleop sends only a speed that has been measured, and the URDF's
+> `joint_velocity` is that speed's measured rate.**
+
+Then no extrapolation is ever needed and the two numbers cannot drift apart.
+`mycobot_move.py --speeds 10 20 30 50` builds the table; `MAX_SPEED = 50` caps
+it, deliberately, so the table cannot become a back door to speed 100.
+
+**Still open before the limit changes:** the table itself, and whether joints
+2–4 differ enough to need per-joint velocities rather than one shared figure.
+J1 is unloaded by gravity; J2 lifts the whole arm and may well be slower.
 
 ### Still to measure
 
