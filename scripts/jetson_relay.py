@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""
+Start Elephant's own TCP passthrough on the arm's Jetson, writing nothing.
+
+This file lives in THIS repository and is never copied onto the robot. It is
+piped in over SSH, runs in memory, and is gone the moment the SSH session
+ends:
+
+    ssh er@$MYCOBOT_HOST '/usr/bin/python3 -' < scripts/jetson_relay.py
+
+Ctrl-C, and the Jetson is byte-identical to five seconds earlier. Nothing is
+created, nothing is edited, nothing is enabled, and the vendor's own desktop
+demos can reach the arm again immediately. That is the whole point of running
+it this way - see section 1 of docs/mycobot-hardware.md, which is the rule
+this file exists to obey.
+
+WHY NO EDIT TO THE VENDOR'S FILE IS NEEDED
+------------------------------------------
+`~/pymycobot/demo/Server_280.py` ships on the arm's image and is the
+passthrough: it accepts one TCP client and copies bytes to and from the servo
+bus. Two of its defaults are wrong for this machine - it opens `/dev/ttyAMA0`,
+which is a Raspberry Pi's serial device and does not exist here, and it
+derives its bind address from `wlan0`, which on this arm is a Wi-Fi access
+point, so it would be unreachable from the Ethernet switch.
+
+Both of those live ONLY inside its `if __name__ == "__main__":` block, which
+does not run on import. The class itself takes every value as an argument:
+
+    def __init__(self, host, port, serial_num="/dev/ttyAMA0", baud=1000000)
+
+and the module is inert on import - ten imports, a docstring, one constant,
+one function, the class, and the guard. So we import their code and construct
+it with the right arguments. Their protocol handling is used verbatim, which
+is the point: a failure then indicates our wiring, not our framing.
+
+The constructor BLOCKS. It binds, listens, opens the serial port and then
+calls self.connect(), an infinite accept loop. There is no run() to call and
+it never returns.
+
+WHAT THIS DOES NOT DO
+---------------------
+It does not set fresh mode, home the arm, enable servos or send any motion
+command. It is a byte pipe; every decision of that kind belongs to whatever
+connects to it. Nothing in this file can move the arm.
+
+PORT 9000 IS UNAUTHENTICATED. Anything that can reach this Jetson can drive
+the arm by opening a socket - over the switch, or over the `ElephantRobotics_AP`
+Wi-Fi the arm broadcasts. That is Elephant's design and cannot be fixed
+without replacing the relay. It is a reason the segment has no WAN.
+
+Python 3.8 on the Jetson, so nothing newer than that here.
+"""
+import argparse
+import os
+import socket
+import sys
+
+VENDOR_DIR = '/home/er/pymycobot/demo'
+SERIAL_DEV = '/dev/ttyTHS1'
+BAUD = 1000000
+PORT = 9000
+
+
+def preflight(args):
+    """
+    Fail with an explanation rather than a traceback.
+
+    Each of these has a specific cause worth naming, because the operator is
+    at a bench with an arm and not reading Python.
+    """
+    if not os.path.exists(args.device):
+        sys.exit(
+            'No %s on this machine.\n'
+            "Is this actually the arm's Jetson? On the 280 JN the servo bus "
+            'is an internal UART and this is the only path to it; there is no '
+            '/dev/ttyUSB*.' % args.device)
+
+    if not os.access(args.device, os.R_OK | os.W_OK):
+        sys.exit(
+            'Cannot read/write %s.\n'
+            'On this arm it is mode 0777 so this should not happen. Check '
+            '`ls -l %s` before changing any group membership.'
+            % (args.device, args.device))
+
+    server = os.path.join(args.vendor_dir, 'Server_280.py')
+    if not os.path.exists(server):
+        sys.exit(
+            "Elephant's passthrough is not at %s.\n"
+            'It ships on the vendor image. If it has moved, pass '
+            '--vendor-dir.' % server)
+
+    # Catch the common case early, with the message that explains it.
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        probe.settimeout(0.5)
+        if probe.connect_ex(('127.0.0.1', args.port)) == 0:
+            sys.exit(
+                'Something is already serving port %d on this machine.\n'
+                'Only one relay can hold the serial port. Find it with '
+                '`ss -tlnp | grep %d` before starting another.'
+                % (args.port, args.port))
+    finally:
+        probe.close()
+
+
+def allow_rebind():
+    """
+    Set SO_REUSEADDR on the socket the vendor's class is about to make.
+
+    Their __init__ binds before we can touch the socket, and they do not set
+    the option, so a relay stopped with Ctrl-C leaves the port in TIME_WAIT
+    and the next start dies with:
+
+    OSError: [Errno 98] Address already in use
+
+    That matters because characterising the arm means starting and stopping
+    this many times. Patching socket.socket is done HERE, in our file, rather
+    than by editing theirs.
+    """
+    real = socket.socket
+
+    class Reusable(real):
+        """A socket that permits rebinding a port still in TIME_WAIT."""
+
+        def __init__(self, *a, **kw):
+            """Create the socket, then set SO_REUSEADDR before any bind."""
+            real.__init__(self, *a, **kw)
+            try:
+                self.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            except OSError:
+                pass
+
+    socket.socket = Reusable
+
+
+def main(argv=None):
+    """Point Elephant's passthrough at this arm's real device and address."""
+    p = argparse.ArgumentParser(
+        description='Run the vendor TCP passthrough on the myCobot 280 JN.')
+    p.add_argument('--device', default=SERIAL_DEV,
+                   help='servo bus device (default %(default)s)')
+    p.add_argument('--baud', type=int, default=BAUD)
+    p.add_argument('--bind', default='0.0.0.0',
+                   help='address to listen on; the vendor default of wlan0 '
+                        "would bind this arm's Wi-Fi AP (default %(default)s)")
+    p.add_argument('--port', type=int, default=PORT)
+    p.add_argument('--vendor-dir', default=VENDOR_DIR,
+                   help='where Server_280.py lives (default %(default)s)')
+    p.add_argument('--no-reuseaddr', action='store_true',
+                   help='do not set SO_REUSEADDR; see allow_rebind()')
+    args = p.parse_args(argv)
+
+    preflight(args)
+
+    if not args.no_reuseaddr:
+        allow_rebind()
+
+    sys.path.insert(0, args.vendor_dir)
+    from Server_280 import MycobotServer          # noqa: E402 - path first
+
+    print('relay: %s @ %d  ->  %s:%d' % (args.device, args.baud,
+                                         args.bind, args.port))
+    print('relay: nothing has been written to this machine. Ctrl-C restores it.')
+    print('relay: port %d is UNAUTHENTICATED - anything on this network can '
+          'drive the arm.' % args.port)
+    sys.stdout.flush()
+
+    try:
+        # Blocks forever: binds, listens, opens serial, then accepts.
+        MycobotServer(args.bind, args.port, args.device, args.baud)
+    except KeyboardInterrupt:
+        print('\nrelay: stopped. The vendor demos can reach the arm again.')
+        return 0
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -112,18 +112,26 @@ change is made.** A change with no row is a change we cannot promise to reverse.
 | # | Change | Made | Undo |
 |---|---|---|---|
 | 1 | our SSH public key appended to the Jetson's `~/.ssh/authorized_keys` | **2026-09-30** — `ssh-copy-id er@192.168.0.184` from the OptiPlex | delete the line ending `orbitalreach@orbitalreach-OptiPlex-5060` from `~/.ssh/authorized_keys` on the Jetson |
-| 2 | new directory `~/mycobot-relay/` holding the relay and its README | *pending* | `rm -rf ~/mycobot-relay` |
-| 3 | `/etc/systemd/system/mycobot-relay.service` | *pending* | `sudo systemctl disable --now mycobot-relay; sudo rm /etc/systemd/system/mycobot-relay.service; sudo systemctl daemon-reload` |
-| 4 | while the relay runs it holds `/dev/ttyTHS1` open, so the vendor's own desktop demos can no longer reach the arm | *pending* | `sudo systemctl stop mycobot-relay` — this is a consequence, not a fault |
+| ~~2~~ | ~~new directory `~/mycobot-relay/` holding the relay~~ | **WITHDRAWN 2026-09-30** | nothing to undo — no file is written; section 4 |
+| ~~3~~ | ~~`/etc/systemd/system/mycobot-relay.service`~~ | **WITHDRAWN 2026-09-30** | nothing to undo — out of scope; section 4 |
+| 4 | while the relay runs it holds `/dev/ttyTHS1`, so the vendor's own desktop demos cannot reach the arm | only while running | **Ctrl-C.** A foreground process started over SSH, not a service |
 | — | *(not a change)* our key in the **OptiPlex's** `~/.ssh/known_hosts` | 2026-09-30 | `ssh-keygen -R 192.168.0.184` — local to the OptiPlex, nothing on the arm |
 | 5 | DHCP reservation for the arm's MAC | *pending* | **not on the Jetson at all** — router-side, delete it at `http://192.168.0.1` |
 
 Row 4 is the one that surprises people: it is not a file we can delete, it is
-the relay doing its job. Two things cannot own one serial port.
+the relay doing its job. Two things cannot own one serial port. It lasts
+exactly as long as someone holds an SSH session open.
 
-**Everything we add lives in one directory**, `~/mycobot-relay/`, owned by the
-login user. Then "undo the whole experiment" is one `rm -rf` and one `systemctl`
-line, with nothing to hunt for.
+**Nothing is added at all, as it turns out.** Rows 2 and 3 were withdrawn on
+2026-09-30 once it became clear the relay needs no file on the arm — section 4
+has the reasoning. The running total of what exists on this Jetson because of
+us is therefore **one line in `~/.ssh/authorized_keys`**.
+
+**Prefer a change that is not on the arm.** Where there is a choice, put it on
+the router or the station host: a DHCP reservation rather than a static address
+configured on the Jetson; a script in our git piped in over SSH rather than a
+file copied onto the card. The arm may go home in somebody's bag; our
+repository will not.
 
 ### Forbidden without a separate conversation
 
@@ -139,9 +147,9 @@ serial relay.
   demos import that package. Changing its version changes the API underneath
   them, and the vendor image is the only place that combination is known to
   work.
-- **Editing a vendor file in place.** Copy it into `~/mycobot-relay/`, edit the
-  copy, run the copy. The two edits the relay needs (section 4) are done that
-  way; the original stays wherever the image put it.
+- **Editing a vendor file in place.** As it turns out the relay needs no edit
+  and no copy either — section 4 — but the rule stands for anything else:
+  read it, work out what it wants, and pass that in from outside.
 - **Anything under netplan, NetworkManager or `/etc/network`.** SSH over the one
   Ethernet link is the *only* way into this board — no serial console is wired
   up, and the VNC desktop needs the same network to be reachable. A network
@@ -281,18 +289,19 @@ itself `nano`.
 | Docker | installed, `docker0` down |
 
 **Python 3.8, not 3.6, which relaxes a constraint.** Anything we put in
-`~/mycobot-relay/` can use f-strings, `dataclasses` and the walrus operator. It
-still cannot use anything 3.9+ — no `dict |` merge, no `list[int]` annotations
-without `from __future__ import annotations`.
+we **pipe into** this machine can use f-strings, `dataclasses` and the walrus
+operator. It still cannot use anything 3.9+ — no `dict |` merge, no `list[int]`
+annotations without `from __future__ import annotations`. That constraint
+applies to `scripts/jetson_relay.py`, which runs here while living in our repo.
 
-**But `python3` is a pyenv shim, and that is a trap for the service file.**
+**But `python3` is a pyenv shim, which is why we always name the interpreter.**
 `~/.bashrc:123-125` runs `eval "$(pyenv init -)"`, so in a login shell
 `which python3` gives `/home/er/.pyenv/shims/python3`, while a non-interactive
 SSH command gets `/usr/bin/python3`. Both are 3.8.10 today, so nothing breaks
-*now*. A systemd unit gets neither — it has no `.bashrc` — so
-`mycobot-relay.service` must name an **absolute interpreter**, `/usr/bin/python3`,
-and never rely on `python3` from `PATH`. If anyone later sets a pyenv global
-version, a unit written the lazy way would silently change interpreter.
+*now*. But if anyone later sets a pyenv global version, anything invoking a
+bare `python3` would silently change interpreter. So every command we send
+names it absolutely — `ssh er@... '/usr/bin/python3 -'` — and nothing here
+relies on `PATH`.
 
 ### The serial port
 
@@ -409,66 +418,124 @@ A copy is outside the repo; the original on the Jetson is untouched.
 
 ## 4. The relay
 
-*FORWARD-LOOKING INTENT for the deployment, but the vendor's file has now been
-**read** on the box, so what it does is EMPIRICAL. See plan section 2b.*
+*STATUS: the vendor's file has been **read** on the box, so what it does is
+EMPIRICAL. Running it is FORWARD-LOOKING — as of this writing it has not been
+started, and **nothing has been written to the Jetson**.*
 
 On the 280 JN the Jetson reaches the basic board over an internal UART,
-`/dev/ttyTHS1` at 1000000 baud, and section 3 confirmed there is no external USB
-path. So something on the Jetson has to hold the port, and the vendor's answer is
-a TCP relay.
+`/dev/ttyTHS1` at 1000000 baud, and section 3 confirmed there is no external
+USB path. So something on the Jetson has to hold that port and offer it over
+the network. That something is the "passthrough", and the word is worth being
+precise about:
 
-**It is already on the box** — `~/pymycobot/demo/Server_280.py`, from a git clone
-of `elephantrobotics/pymycobot` dated 2024-10-21. Nothing needs downloading,
-which matters because the Jetson has no internet. Read it there rather than
-re-vendoring it from GitHub.
+**A passthrough is not a mode the Jetson has.** It is not a setting to enable.
+It is a *program* that listens on a TCP port and copies bytes to and from the
+serial port. Elephant supplies that program — `~/pymycobot/demo/Server_280.py`,
+already on the vendor image, from a git clone dated 2024-10-21. "Use the Jetson
+as a passthrough" therefore means "run that program", and the whole job is
+running it with the right arguments.
 
-What it actually does, read from that copy:
+### Why no edit to the vendor's file is needed
+
+Two of its defaults are wrong for this machine:
+
+- it opens **`/dev/ttyAMA0`**, a Raspberry Pi's serial device, which does not
+  exist here;
+- it derives its bind address from **`wlan0`** via a `SIOCGIFADDR` ioctl, and
+  on this arm `wlan0` is the Wi-Fi access point at `10.42.0.1` — so it would
+  bind somewhere unreachable from the switch.
+
+**Both live only inside its `if __name__ == "__main__":` block**, which does not
+run on import. The class takes every value as an argument:
+
+```python
+class MycobotServer(object):
+    def __init__(self, host, port, serial_num="/dev/ttyAMA0", baud=1000000)
+```
+
+and the module is inert on import — checked statement by statement: ten
+imports, a docstring, one constant, one function, the class, and the guard.
+Nothing acts.
+
+So Elephant already built it to be pointed wherever you like. The right move is
+to import their code and construct it with the right arguments, which uses
+their protocol handling **verbatim** — the point being that a failure then
+indicates our wiring rather than our framing.
+
+**This corrects an earlier plan.** The plan for this work was written before the
+arm arrived, from reading the file on GitHub, and called for vendoring a patched
+copy into `scripts/jetson/` plus a systemd unit and a README, all deployed onto
+the arm. Finding the file already on the box should have shrunk that plan;
+instead it kept its shape until the question "are you suggesting more than a
+passthrough?" was put directly. It was.
+
+### How it is started
+
+`scripts/jetson_relay.py` **lives in this repository and is never copied onto
+the robot.** It is piped in over SSH, runs in memory, and is gone when the
+session ends:
+
+```bash
+ssh er@192.168.0.184 '/usr/bin/python3 -' < scripts/jetson_relay.py
+```
+
+Ctrl-C and the Jetson is byte-identical to five seconds earlier — nothing
+created, nothing edited, nothing enabled, and the vendor's desktop demos can
+reach the arm again at once.
+
+It refuses with an explanation rather than a traceback if `/dev/ttyTHS1` is
+absent, if it is not readable, if `Server_280.py` has moved, or if something
+already holds port 9000. Run on any other machine it says so and exits, which
+is how it behaves on the OptiPlex.
+
+**The systemd unit is out of scope.** It was the only part of this that would
+persist across reboots and the only part that would change the arm's behaviour
+unattended — holding the serial port so Elephant's own demos could not reach
+it. Nothing in the bench stage needs it. If the finished exhibit does, that is
+a separate decision taken with the arm in a trailer, not with a robot that may
+go home in a bag.
+
+### What the vendor's relay does, read from their code
 
 | | |
 |---|---|
-| Transport | `self.s.bind((host, port))`, `self.s.listen(1)` — **one client at a time** |
-| Port | 9000, hard-coded in `__main__` |
-| Serial | `serial.Serial(serial_num, baud, timeout=0.1)` at line 89 |
+| Transport | `bind`, then `listen(1)` — **one client at a time** |
+| Blocking | `__init__` ends in `self.connect()`, an infinite accept loop. There is no `run()` and it never returns |
+| Serial | `serial.Serial(dev, baud, timeout=0.1)` — a **0.1 s** read timeout, not the 0.5 s an earlier draft assumed |
 | Framing | raw byte relay; a `has_return` opcode table decides which commands expect a reply |
+| GPIO | `import RPi.GPIO as GPIO` at module top, reached only when `command[3] == 170` |
 
-**Three edits, not the two the plan listed:**
+Three things in there to know about.
 
-1. The serial default is **`/dev/ttyAMA0`** — the Raspberry Pi device — in three
-   places: the docstring at line 28, the `__init__` default at line 67, and the
-   live call at **line 203**. Only line 203 changes behaviour, but a rename that
-   leaves the other two is exactly the trap `CLAUDE.md` warns about. It must
-   become `/dev/ttyTHS1`.
-2. It derives its bind address from **`wlan0`** via a `SIOCGIFADDR` ioctl
-   (`0x8915`) at lines 198-200 — which on this arm would bind it to the Wi-Fi
-   AP's `10.42.0.1` and make it unreachable from the switch. Must become
-   `0.0.0.0`.
-3. **It is the *Pi* server, not a Jetson one**, and `import RPi.GPIO as GPIO` at
-   line 12 is the tell. There is no JN-specific server in the repo; nothing under
-   `demo/` even mentions `ttyTHS1` except `drag_trial_teaching.py`.
-
-That third point looked fatal and is not. **`import RPi.GPIO` succeeds on this
-box** — Jetson.GPIO provides the shim — though it prints:
+**The `RPi.GPIO` import works, with noise.** Jetson.GPIO provides the shim and
+prints, on one line so a symptom-grep finds it:
 
 ```
 WARNING: Carrier board is not from a Jetson Developer Kit. WARNNIG: Jetson.GPIO library has not been verified with this carrier board, WARNING: and in fact is unlikely to work correctly.
 ```
 
-(The `WARNNIG` typo is the vendor library's own; grep for it as written.) GPIO is
-only touched inside one command branch of the relay's dispatch (lines 114-127),
-which handles a GPIO passthrough opcode our stack will never send. So the warning
-is noise on stderr and the relay works — but **do not send GPIO commands to this
-arm**, because the library itself says it is unlikely to work on this carrier
-board.
+(`WARNNIG` is the vendor library's own typo.) GPIO is only touched on opcode
+170, which our stack never sends, so this is stderr noise — but **do not send
+GPIO commands to this arm**, because the library itself says it is unlikely to
+work on this carrier board.
 
-**The read timeout is 0.1 s, not the 0.5 s this plan assumed.** That is better
-than feared: one lost frame costs roughly 2-3 commands at 25-30 Hz rather than a
-dozen, and it sits well clear of `cartesian_teleop`'s
-`JOINT_STATE_TIMEOUT = 0.5`. Measure it rather than trusting either number.
+**There is no `SO_REUSEADDR`.** A relay stopped with Ctrl-C leaves port 9000 in
+`TIME_WAIT`, and the next start dies with:
 
-**Port 9000 is unauthenticated.** Anything that can reach the Jetson — over the
-switch *or* over its Wi-Fi AP — can drive the arm by opening a socket. That is
-the vendor's design, not fixable without replacing the relay, and it is a reason
-the segment has no WAN.
+```
+OSError: [Errno 98] Address already in use
+```
+
+Characterising the arm means starting and stopping many times, so
+`jetson_relay.py` sets the option on the socket their class is about to create
+— in **our** file, rather than by editing theirs. `--no-reuseaddr` turns that
+off.
+
+**Port 9000 is unauthenticated.** Anything that can reach this Jetson can drive
+the arm by opening a socket — over the switch, *or* over the
+`ElephantRobotics_AP_53d7` Wi-Fi the arm broadcasts (section 3). That is
+Elephant's design and is not fixable without replacing the relay. It is a
+reason the segment has no WAN.
 
 ---
 
