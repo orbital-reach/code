@@ -289,8 +289,32 @@ string and nothing downstream changes. Two decisions already made: stream
 `cartesian_teleop`'s KDL IK stays authoritative and the arm's own firmware
 solver is an unverifiable black box. And set `closed_loop:=true` for real
 servos, which genuinely lag their commands, unlike mock where `q_meas == q_cmd`
-exactly. The plant is roughly 25 Hz with a ~40 ms round trip, so the network hop
-to the Jetson is small next to what is already in the budget.
+exactly.
+
+**FALSIFIED 2026-09-30.** This paragraph used to end: *"The plant is roughly
+25 Hz with a ~40 ms round trip, so the network hop to the Jetson is small next
+to what is already in the budget."* Both halves of that were wrong, and section
+7 of this file is an essay about exactly this mistake — an expectation written
+where a finding belongs. Measured on the arm, over the Jetson's internal serial
+link at 1000000 baud (`docs/mycobot-hardware.md` section 6):
+
+| | guessed here | measured |
+|---|---|---|
+| `get_angles()` round trip | ~40 ms | **8.8 ms p50, 12.0 ms p95, 30.7 ms max** |
+| sustainable read rate | ~25 Hz | **102.6 Hz**, 514 reads in 5.01 s, zero failures |
+| holding a paced 50 Hz | assumed impossible | **50.1 Hz achieved, zero late ticks, zero bad reads** |
+
+So the plant is roughly **four times faster** than this doc claimed, and the
+conclusion drawn from the guess inverts: the network hop is *not* small next to
+the serial budget, it is comparable to it (~1 ms of ping against ~9 ms of
+serial). It still does not matter, but for the opposite reason — there is
+budget to spare at the 100 Hz `update_rate` the controllers already run at.
+
+The one number that does matter is **9 ms of blocking serial inside a 10 ms
+control period**. That, not the network, is what shapes the driver: device I/O
+has to be asynchronous to the `controller_manager` read/write cycle, which
+argues for a topic-based plugin with its own bridge process over an in-loop
+`SystemInterface`. See section 7 of `docs/mycobot-hardware.md`.
 
 **The camera.** `arm_bringup/launch/camera.launch.xml` owns the single question
 of where images come from, and everything downstream subscribes to

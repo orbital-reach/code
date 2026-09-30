@@ -95,9 +95,14 @@ sha256sum ~/mycobot-jn-baseline-$(date +%F).img
 Store it **outside the repo** — it is tens of GB and `colcon build` has no
 business near it. Record its path and hash here when it exists:
 
-| Baseline image | Taken | sha256 |
-|---|---|---|
-| *(not yet taken)* | — | — |
+| Baseline | Taken | Size | sha256 |
+|---|---|---|---|
+| full card image | *(not taken — see above; the OS is downloadable, so this was judged not worth 59 GB)* | — | — |
+| `~/mycobot-jn-irreplaceable-2026-09-30.tar.gz` on the OptiPlex | **2026-09-30** | 416 MB, 870 entries | `e8355a0f51d5894915e77390b842f61522ac1d636087ae2c3a6d063d7012f47d` |
+
+That archive holds `mycobottesttool`, `pymycobot`, the 4.0.4b5 wheel and
+`.bash_history` — verified listable with `tar tzf`. It covers what a
+re-downloaded image cannot.
 
 ### The undo table
 
@@ -517,9 +522,9 @@ could produce a large commanded correction from a frame that meant nothing.
 Write the guard before the arm ever moves, not after.
 
 **They poll at 30 Hz** (`rate = self.create_rate(30)`). That is supporting
-evidence for the "roughly 25 Hz" guess in `raspberry-pi.md` section 8, and a
-sanity ceiling for plan section 6's `rate` measurement — but it is the vendor's
-chosen poll rate, not a measured plant limit, so it settles nothing.
+evidence for the "roughly 25 Hz" guess in `raspberry-pi.md` section 8 — which
+section 6 has since **measured at 102.6 Hz and falsified**. So their 30 Hz was a
+conservative choice, not a hint at a limit.
 
 ---
 
@@ -613,27 +618,77 @@ Five of the six directions are bit-identical. The whole cost is **9 mm on
 `-z`**, and in exchange `-z` is now honest about walling on joint2 — the joint
 the firmware cuts hardest. 370 tests in `arm_teleop` pass.
 
+### Round-trip latency and sustainable rate
+
+*Measured 2026-09-30 on the Jetson, straight down `/dev/ttyTHS1` at 1000000
+baud. **No TCP relay in the path** — these are the serial numbers alone, and
+every call is a getter.*
+
+| Call | p50 | p95 | p99 | max | failures |
+|---|---|---|---|---|---|
+| `get_angles()` | **8.84 ms** | 12.03 | 18.05 | 30.73 | 0 / 200 |
+| `get_coords()` | 9.04 | 12.97 | 15.83 | 15.83 | 0 / 100 |
+| `is_all_servo_enable()` | 9.69 | 12.74 | 17.81 | 17.81 | 0 / 50 |
+| `get_error_information()` | **2.95** | 3.68 | 4.13 | 4.13 | 0 / 100 |
+| `is_moving()` | **2.06** | 3.11 | 3.83 | 3.83 | 0 / 100 |
+
+```
+sustained get_angles():  514 reads in 5.01 s  ->  102.6 Hz, 0 bad (0.0%)
+paced 25 Hz -> 25.2 Hz achieved, 0/75  ticks late, 0 bad reads
+paced 30 Hz -> 30.1 Hz achieved, 0/90  ticks late, 0 bad reads
+paced 50 Hz -> 50.1 Hz achieved, 0/150 ticks late, 0 bad reads
+all-zero frames: 0 out of 300 reads
+```
+
+**This falsifies the repo's standing assumption.**
+`docs/raspberry-pi.md` section 8 said *"roughly 25 Hz with a ~40 ms round
+trip"*. The link is about **four times faster** than that on both axes, and
+that doc has been corrected with the guess quoted, per its own section 7 rule.
+
+Four things follow.
+
+- **`/joint_states` at 50 Hz from real hardware is comfortable**, not
+  aspirational. `cartesian_teleop` runs at 50 Hz and the controllers at 100 Hz;
+  the link holds a paced 50 Hz with zero late ticks.
+- **The two cheap calls are a third the cost of the expensive ones.**
+  `is_moving()` and `get_error_information()` come back in 2-3 ms, so a
+  continuous error poll — which section 6 of the plan wants anyway — is nearly
+  free and should not be traded away to save bandwidth.
+- **9 ms of blocking serial does not fit in a 10 ms control period.** The
+  controllers' `update_rate` is 100, p95 is already 12 ms and the max is 30 ms.
+  This is the fact that decides the driver architecture, and it is in plan
+  section 7.
+- **Zero all-zero frames in 300 reads.** The vendor's
+  `if res[0] == res[1] == res[2] == 0.0: continue` guard (section 5) is still
+  worth copying — it costs one line and guards a mode we have not provoked —
+  but it is not a common failure on a healthy link.
+
+**What these numbers are not.** They exclude the TCP relay, which does not
+exist yet; ping is ~1 ms, so end-to-end should land near 10-12 ms and 80-90 Hz,
+but that is arithmetic. And they are all **reads** — the write path,
+`send_angles`, is completely unmeasured because nothing has been commanded to
+move.
+
 ### Still to measure
 
-Everything that needs the arm to move, i.e. plan section 5: round-trip latency,
-sustainable command rate, the per-joint rad/s at each `speed` value, and
-tracking error. Until then these remain guesses, each marked as one in its
-source:
+Everything that needs the arm to **move** — plan section 5. Nothing above
+commanded motion, so the whole write path is untouched: the per-joint rad/s at
+each `speed` value, the `send_angles` round trip, tracking error and settle
+time.
 
-| Number | Where it is guessed | Guess |
-|---|---|---|
-| joint velocity limit | `mycobot_280_macro.xacro`, `joint_velocity` | 1.0 rad/s, "ESTIMATED, not measured" |
-| `ee_mount` z-offset | `config/mycobot_280/kinematics.yaml:33-35` | 75 mm, flagged UNVERIFIED |
-| round trip / rate | `raspberry-pi.md` section 8 | "roughly 25 Hz with a ~40 ms round trip" |
+Three guesses remain, each marked as a guess in its own source:
 
-The vendor's own `listen_real.py` polls at 30 Hz (section 5), which is
-supporting evidence for the last row and nothing more.
+| Number | Where it is guessed | Guess | Needs |
+|---|---|---|---|
+| joint velocity limit | `mycobot_280_macro.xacro`, `joint_velocity` | 1.0 rad/s, "ESTIMATED, not measured" | motion |
+| `ee_mount` z-offset | `config/mycobot_280/kinematics.yaml:33-35` | 75 mm, flagged UNVERIFIED | calipers |
+| relay round trip | — | serial is 8.8 ms; +~1 ms ping is arithmetic, not measurement | the relay to exist |
 
-The numbers this will replace, each currently a guess with its guess marked in
-the source:
+The velocity limit is the expensive one: `cartesian_teleop` derives its
+per-tick step ceiling from it, so it propagates into every jog number via
+`scripts/measure_jog_limits.py`.
 
-| Number | Where it is guessed | Guess |
-|---|---|---|
-| joint velocity limit | `mycobot_280_macro.xacro:50-57` | 1.0 rad/s, "ESTIMATED, not measured" |
-| `ee_mount` z-offset | `config/mycobot_280/kinematics.yaml:33-35` | 75 mm, flagged UNVERIFIED |
-| round trip / rate | `raspberry-pi.md` section 8 | "roughly 25 Hz with a ~40 ms round trip" |
+The `ee_mount` measurement is the cheap one and needs no software at all — a
+caliper from the `link6` flange face. Worth doing while the flange is bare,
+because fitting a gripper pushes `tcp` 107 mm further out and moves every reach
+number with it.
