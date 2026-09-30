@@ -23,9 +23,7 @@ under - this says so and never starts RViz. `station_app` picks xcb whenever
 there is an X display, so the exhibit gets the real thing.
 """
 
-import ctypes
 import os
-import signal
 import subprocess
 import time
 from pathlib import Path
@@ -33,6 +31,8 @@ from pathlib import Path
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QGuiApplication
 from PyQt5.QtWidgets import QLabel, QStackedWidget, QWidget
+
+from arm_station.children import die_with_parent
 
 CONFIG_PACKAGE = 'arm_description'
 CONFIG_RELATIVE = Path('rviz') / 'station_arm.rviz'
@@ -63,13 +63,6 @@ MESSAGES = {
     FAILED: 'The arm view could not start.',
 }
 
-_PR_SET_PDEATHSIG = 1
-# Loaded here, not in the child: between fork and exec only async-signal-safe
-# work is safe, and the bridge's executor thread exists, so a dlopen there
-# could deadlock on a lock that thread held at the fork.
-_libc = ctypes.CDLL(None, use_errno=True)
-
-
 def config_path(share_dir=None) -> Path:
     if share_dir is None:
         from ament_index_python.packages import get_package_share_directory
@@ -93,17 +86,12 @@ def rviz_command(config, sim_time: bool, title: str) -> list[str]:
             '--ros-args', '-p', f'use_sim_time:={"true" if sim_time else "false"}']
 
 
-def _die_with_parent():
-    """Runs in the child between fork and exec, so: one syscall, nothing else."""
-    _libc.prctl(_PR_SET_PDEATHSIG, signal.SIGTERM)
-
-
 def spawn_rviz(command, env):
     log = open(LOG_PATH, 'ab')
     try:
         return subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
                                 stdout=log, stderr=subprocess.STDOUT,
-                                preexec_fn=_die_with_parent)
+                                preexec_fn=die_with_parent)
     finally:
         log.close()
 

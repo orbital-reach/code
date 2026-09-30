@@ -54,7 +54,10 @@ These already exist and are **not** ours to change. Source of truth is
 | `/arm_teleop/mode` | `std_msgs/String` | **transient-local**, depth 1 | `CARTESIAN` / `HEAD` / `JOINT_EDIT` / `HOME` |
 | `/arm_teleop/halted` | `std_msgs/Bool` | transient-local, depth 1 | latching stop |
 | `/arm_teleop/enclosure` | `std_msgs/Bool` | transient-local, depth 1 | workspace guard on/off |
-| `/arm_teleop/selected_joint` | `std_msgs/String` | transient-local, depth 1 | JOINT_EDIT selection |
+| `/arm_teleop/selected_joint` | `std_msgs/String` | transient-local, depth 1 | JOINT_EDIT selection. Lights the "Pick a joint" buttons |
+| `/arm_teleop/heading_lock` | `std_msgs/String` | transient-local, depth 1 | `none` / `ground-parallel` / `ground-facing`, the words `set_heading_lock` takes. Lights the "Keep the head" row. Added 2026-09-30; before it the row could never light |
+| `/robot_description` | `std_msgs/String` | transient-local, depth 1 | the URDF, latched by `robot_state_publisher`. The station walks `base_link` -> `tcp` for the joint buttons (`control/joints.py`) |
+| `/arm_teleop/joint_highlight` | `visualization_msgs/MarkerArray` | transient-local, depth 1 | `joint_highlight`'s coloring, drawn in the ARM VIEW. Markers only, so invariant 4 allows it there |
 
 Reserved `/joy` indices worth knowing: **button 3** = manual/assisted toggle,
 **button 4** = next_step, **button 5** = grasp. These were reserved for the
@@ -104,6 +107,7 @@ Held up by `arm_teleop/test/test_set_topics.py`.
 | `/arm_teleop/set_gravity_lock` | `std_msgs/Bool` | |
 | `/arm_teleop/set_enclosure` | `std_msgs/Bool` | |
 | `/arm_teleop/set_halted` | `std_msgs/Bool` | |
+| `/arm_teleop/select_joint` | `std_msgs/String` | a joint name, a **request**. Existed before the station for `joint_edit_markers`; the "Pick a joint" buttons use it too. Also switches the arm into JOINT_EDIT. Unknown names are ignored with a warning. Answered on `/arm_teleop/selected_joint` |
 | `/arm_teleop/blocked` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local; true when the enclosure guard refuses a move — see below |
 
 `/arm_teleop/blocked` is **state, not an event**: it answers "did the enclosure
@@ -157,6 +161,16 @@ forever — "coming back on its own" — rather than STANDBY.
 (`sim` / `usb` / `net`), its **`transport`** (`raw` / `compressed`) and, for USB, its
 **`/dev/v4l/by-path/` port path**.
 
+Each camera also has a **`group`**: `cameras` (the default, the exhibit's own
+cameras, real or stand-in) or `simulation` (views that exist only inside Gazebo,
+D-019). A `simulation` camera must be `source: sim`, and it gets its own `sim_`
+id rather than sharing a real camera's. The sim and the camera Pi share a ROS
+domain, so a shared id would put two cameras' frames on one topic. The group
+changes nothing about the topics; the station uses it to choose which feeds to
+subscribe to. The `simulation` views come from a full sim when one runs, and
+otherwise from the station's twin (D-019). Either way the topics are the same,
+and the twin publishes nothing else: in particular no `/clock`.
+
 `source` and `transport` are **orthogonal**: a networked camera may be compressed, a
 USB one may be raw. The one combination refused at parse is `sim` + `compressed` —
 the Gazebo bridge only ever publishes raw images, so it could never produce a picture.
@@ -208,6 +222,8 @@ on the contents of config files rather than trusting them.
 | `test_joy_contract.py` | `joy_contract.yaml` matches the constants in `cartesian_teleop.py` and `gripper_teleop.py`, in both directions, including the reserved buttons 3-5. `test_keyboard_contract.py` still holds `keyboard_teleop.py` against them by driving the real node |
 | `test_control_schemes.py` | every `semantic` in every scheme exists in `joy_contract.yaml`, is an axis in the mode that uses it, and is not one of the reserved buttons |
 | `test_control_panel.py` | a released stick centres, a switch is lit only by the arm, and the panel relayouts on `/arm_teleop/mode` rather than on the dropdown |
+| `test_joint_picker.py` | the joint buttons list exactly `cartesian_teleop`'s chain joints on the real URDF, `TIP_LINK` matches both launch files, the palette reads the same as `joint_highlight`'s, a press only asks, and the arm's `selected_joint` lights the button |
+| `arm_teleop/test/test_joint_highlight.py` | outside JOINT_EDIT only a DELETEALL; every link is tinted by the chain joint that moves it; the selected joint's ring goes around its real axis |
 | `test_joy_frame.py` | axes are levels and buttons are edges: a held stick re-reports, a press reports exactly once |
 | `test_missions.py` | seed missions validate at the current `schema_version` |
 | `test_set_topics.py` | every `set_*` topic reaches the same private setter its `/joy` button does, and is idempotent |

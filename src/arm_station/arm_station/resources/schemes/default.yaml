@@ -54,9 +54,6 @@ modes:
     - kind: slider
       label: Open and close
       semantic: gripper
-    - kind: choice
-      label: Keep the hand
-      semantics: [heading_lock_horizontal, heading_lock_down, heading_lock_free]
     - kind: button
       semantic: head_mode
       label: Look mode
@@ -66,12 +63,16 @@ modes:
 
   # --- pointing the head, with aim controls live at the same time --------
   HEAD:
+    # Up and down on the stick, forward and back on the slider - the other
+    # way round from CARTESIAN, at the user's request (2026-09-30). Aiming
+    # the head, the stick reads as the picture plane: left/right and
+    # up/down, with forward/back (toward what the head looks at) apart.
     - kind: joystick
       label: Move
-      semantics: [linear_y, linear_x]
+      semantics: [linear_y, linear_z]      # left/right, up/down
     - kind: slider
-      label: Up and down
-      semantic: linear_z
+      label: Forward and back
+      semantic: linear_x
     - kind: joystick
       label: Aim
       semantics: [head_turn, head_nod]
@@ -87,6 +88,12 @@ modes:
     - kind: slider
       label: Open and close
       semantic: gripper
+    # Moved here from CARTESIAN (2026-09-30): the arm applies a heading lock
+    # only in HEAD, so in CARTESIAN these buttons did nothing a child could
+    # see. "Point down" is the one that aims the head at the ground.
+    - kind: choice
+      label: Keep the head
+      semantics: [heading_lock_horizontal, heading_lock_down, heading_lock_free]
     - kind: switch
       semantic: gravity_lock
       label: Stay upright
@@ -99,12 +106,12 @@ modes:
     - kind: slider
       label: Move this joint
       semantic: joint_jog
-    - kind: button
-      semantic: joint_prev
-      label: Joint before
-    - kind: button
-      semantic: joint_next
-      label: Next joint
+    # One colored button per joint, matched to the arm's colors in the ARM
+    # VIEW. Replaced "Joint before" / "Next joint", which made a child press
+    # through every joint to reach one and showed nothing about which was
+    # chosen. The keyboard's [ and ] still step through them.
+    - kind: joint_picker
+      label: Pick a joint
     - kind: slider
       label: Open and close
       semantic: gripper

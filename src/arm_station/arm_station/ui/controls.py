@@ -26,6 +26,8 @@ from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QPainter, QPen
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
+from arm_station.control.joints import color_for
+
 # Below this, a stick reads as centred. Fingers and trackpads are noisy, and
 # cartesian_teleop's own deadzone is separate - this one only stops the panel
 # sending a stream of 0.001s that look like input.
@@ -309,6 +311,131 @@ class ChoiceRow(ControlMixin, QWidget):
             self.fired.emit(semantic)
 
 
+# Text on a filled joint button. Every palette color is light enough that
+# near-black reads better on it than white does.
+JOINT_TEXT_ON_COLOR = '#05070f'
+JOINT_WAITING_TEXT = 'Waiting for the arm...'
+
+
+def _mix(color: str, other: str, amount: float) -> str:
+    """`color` pulled `amount` of the way toward `other`, as '#rrggbb'."""
+    a, b = QColor(color), QColor(other)
+    return QColor(round(a.red() + (b.red() - a.red()) * amount),
+                  round(a.green() + (b.green() - a.green()) * amount),
+                  round(a.blue() + (b.blue() - a.blue()) * amount)).name()
+
+
+class JointPicker(ControlMixin, QWidget):
+    """One button per joint of the arm, lit by the arm's own selection.
+
+    Emits `picked(joint_name)`. Like a switch, pressing only ASKS: the button
+    lights when `/arm_teleop/selected_joint` comes back naming that joint,
+    so the one lit here is always the one the slider will actually move -
+    whether it was chosen here, with the keyboard's [ and ], or in RViz.
+
+    With a palette each button is filled with its joint's color, the same
+    color `joint_highlight` tints that joint's links in the ARM VIEW. The
+    selected one is full color with a white rim; the rest are darkened,
+    which is also how the arm draws them. Without a palette the buttons fall
+    back to the theme's plain switch look - still usable, just not matched.
+
+    Joints come from the arm, not from the scheme, so until the description
+    arrives there is nothing to press and the row says so.
+    """
+
+    picked = pyqtSignal(str)
+
+    def __init__(self, control, parent=None):
+        super().__init__(control, parent)
+        self.setObjectName('jointPicker')
+        self._names = []
+        self._palette = None
+        self._selected = None
+        self.buttons = {}
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        if control.label:
+            caption = QLabel(control.label)
+            caption.setObjectName('choiceCaption')
+            layout.addWidget(caption)
+        self.waiting_label = QLabel(JOINT_WAITING_TEXT)
+        self.waiting_label.setObjectName('choiceCaption')
+        layout.addWidget(self.waiting_label, 1)
+        self._row = layout
+
+    @property
+    def joints(self) -> list:
+        return list(self._names)
+
+    @property
+    def selected(self):
+        return self._selected
+
+    def set_joints(self, names, palette=None) -> None:
+        """Rebuild the buttons for `names`, base joint first."""
+        names, palette = list(names), (list(palette) if palette else None)
+        if names == self._names and palette == self._palette:
+            return
+        for button in self.buttons.values():
+            self._row.removeWidget(button)
+            button.setParent(None)
+            button.deleteLater()
+        self.buttons = {}
+        self._names, self._palette = names, palette
+
+        self.waiting_label.setVisible(not names)
+        for index, name in enumerate(names):
+            # A number, not the URDF name: "joint3" means nothing to a child,
+            # and the color is what they will match. The name is still one
+            # hover away for a grown-up.
+            button = QPushButton(str(index + 1))
+            button.setObjectName('virtualSwitch')
+            button.setToolTip(name)
+            button.setMinimumHeight(40)
+            button.clicked.connect(lambda _=False, n=name: self.picked.emit(n))
+            self._row.addWidget(button, 1)
+            self.buttons[name] = button
+        self._restyle()
+
+    def set_selected(self, name) -> None:
+        """Light the joint the arm says is selected, or none."""
+        self._selected = name
+        self._restyle()
+
+    def color_of(self, name):
+        """The color a joint's button is filled with, or None."""
+        if not self._palette or name not in self._names:
+            return None
+        return color_for(self._names.index(name), self._palette)
+
+    def press(self, name: str) -> None:
+        """Pick a joint without a mouse. Only one this row actually shows."""
+        if name in self.buttons:
+            self.picked.emit(name)
+
+    def _restyle(self) -> None:
+        for name, button in self.buttons.items():
+            lit = name == self._selected
+            button.setProperty('lit', lit)
+            color = self.color_of(name)
+            if color is None:
+                button.setStyleSheet('')
+            elif lit:
+                button.setStyleSheet(
+                    f'background-color: {color}; color: {JOINT_TEXT_ON_COLOR};'
+                    ' border: 3px solid #ffffff; font-weight: bold;'
+                    ' font-size: 16px;')
+            else:
+                button.setStyleSheet(
+                    f'background-color: {_mix(color, "#05070f", 0.55)};'
+                    f' color: {color}; border: 2px solid {color};'
+                    ' font-size: 16px;')
+            button.style().unpolish(button)
+            button.style().polish(button)
+
+
 def build(control, contract=None, parent=None):
     """The widget for one scheme control. Unknown kinds return None."""
     from arm_station.control import scheme as sch
@@ -323,4 +450,6 @@ def build(control, contract=None, parent=None):
         return VirtualSwitch(control, parent)
     if control.kind == sch.KIND_CHOICE:
         return ChoiceRow(control, contract, parent)
+    if control.kind == sch.KIND_JOINT_PICKER:
+        return JointPicker(control, parent)
     return None

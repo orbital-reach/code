@@ -1,0 +1,28 @@
+# Which color each joint is, in JOINT_EDIT.
+#
+# Two readers, and the whole point is that they agree:
+#   - arm_teleop/joint_highlight.py tints the arm's links in RViz, and
+#   - arm_station's control panel colors its "Pick a joint" buttons,
+# so a child can match the orange button to the orange part of the arm.
+# arm_station/test/test_joint_picker.py holds the two parsers against each
+# other and against this file.
+#
+# Colors are assigned by POSITION IN THE CHAIN, base first, not by joint
+# name - the first movable joint above base_link is colors[0], the next is
+# colors[1], and so on, wrapping if the arm has more joints than colors. That
+# keeps this file arm-agnostic: a 5-DOF or 7-DOF arm needs no edit.
+#
+# Rainbow order from the base up, which a seven-year-old can read without
+# being told. No red: red is STOP on this station, and a red joint button
+# beside the STOP button would be a lie about what it does.
+
+version: 1
+
+colors:
+  - '#F97316'   # orange
+  - '#FACC15'   # yellow
+  - '#22C55E'   # green
+  - '#22D3EE'   # cyan
+  - '#3B82F6'   # blue
+  - '#C084FC'   # purple
+  - '#F472B6'   # pink

@@ -14,7 +14,8 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QImage
 
 from arm_station.cameras import registry as reg
-from arm_station.ui.camera_view import (GRID_SLOTS, STANDBY_TEXT, WAITING_TEXT,
+from arm_station.ui.camera_view import (GRID_SLOTS, STANDBY_TEXT,
+                                        STARTING_SIMULATION_TEXT, WAITING_TEXT,
                                         CamerasPanel, CameraTile)
 
 
@@ -573,3 +574,170 @@ def test_a_half_sent_jpeg_is_not_a_picture():
     whole = _jpeg_bytes(64, 48)
     assert frame_from_compressed(_Compressed(whole)) is not None
     assert frame_from_compressed(_Compressed(whole[:len(whole) // 3])) is None
+
+
+# --- CAMERAS / SIMULATION --------------------------------------------------
+
+def sim_camera(camera_id):
+    return reg.Camera(id=camera_id, label=camera_id.title(),
+                      group=reg.GROUP_SIMULATION)
+
+
+@pytest.fixture
+def both(qapp):
+    """Five exhibit cameras and six simulation views."""
+    real = [camera(f'cam_{n}') for n in range(5)]
+    sims = [sim_camera(f'sim_{n}') for n in range(6)]
+    return CamerasPanel(real + sims), real, sims
+
+
+def ids(cams):
+    return [c.id for c in cams]
+
+
+def test_it_opens_on_the_exhibits_cameras(both):
+    panel, real, _ = both
+    assert panel.group == reg.GROUP_CAMERAS
+    assert panel.grid_ids() + panel.strip_ids() == ids(real)
+
+
+def test_no_switch_until_the_station_says_the_views_can_be_shown(both):
+    """Where no Gazebo can run - the camera Pi, a station without arm_gazebo -
+    the switch would lead to six STANDBY tiles."""
+    panel, _, _ = both
+    assert not any(b.isVisibleTo(panel) for b in panel.group_buttons.values())
+    assert panel.set_group(reg.GROUP_SIMULATION) is False
+    assert panel.group == reg.GROUP_CAMERAS
+    assert panel.group_buttons[reg.GROUP_CAMERAS].isChecked(), \
+        'a refused switch must not leave the other button lit'
+
+
+def test_a_running_simulator_offers_the_switch(both):
+    panel, _, _ = both
+    panel.set_simulation_available(True)
+    assert all(b.isVisibleTo(panel) for b in panel.group_buttons.values())
+
+
+def test_the_switch_shows_only_the_simulation_views(both):
+    panel, _, sims = both
+    changed = []
+    panel.group_changed.connect(changed.append)
+    panel.set_simulation_available(True)
+    assert panel.set_group(reg.GROUP_SIMULATION)
+    assert changed == [reg.GROUP_SIMULATION]
+    assert panel.grid_ids() + panel.strip_ids() == ids(sims)
+    assert panel.group_buttons[reg.GROUP_SIMULATION].isChecked()
+
+
+def test_clicking_the_switch_is_set_group(both):
+    panel, _, _ = both
+    panel.set_simulation_available(True)
+    panel.group_buttons[reg.GROUP_SIMULATION].click()
+    assert panel.group == reg.GROUP_SIMULATION
+    panel.group_buttons[reg.GROUP_CAMERAS].click()
+    assert panel.group == reg.GROUP_CAMERAS
+
+
+def test_only_the_shown_sides_tiles_are_on_screen(both):
+    panel, real, sims = both
+    panel.show()
+    panel.set_simulation_available(True)
+    panel.set_group(reg.GROUP_SIMULATION)
+    assert all(panel.tile(c.id).isVisible() for c in sims)
+    assert not any(panel.tile(c.id).isVisible() for c in real)
+    panel.hide()
+
+
+def test_a_swap_never_crosses_the_switch(both):
+    panel, real, sims = both
+    panel.set_simulation_available(True)
+    panel.set_group(reg.GROUP_SIMULATION)
+    assert panel.swap(sims[0].id, real[0].id) is False
+    assert panel.promote(real[4].id) is False
+
+
+def test_each_side_keeps_its_own_arrangement(both):
+    """Flip over and back and every tile is where it was left."""
+    panel, real, sims = both
+    panel.set_simulation_available(True)
+    panel.swap(real[0].id, real[4].id)
+    arranged = panel.order
+    panel.set_group(reg.GROUP_SIMULATION)
+    panel.swap(sims[0].id, sims[5].id)
+    sim_arranged = panel.order
+    panel.set_group(reg.GROUP_CAMERAS)
+    assert panel.order == arranged
+    panel.set_group(reg.GROUP_SIMULATION)
+    assert panel.order == sim_arranged
+
+
+def test_switching_sides_lets_go_of_an_enlarged_camera(both):
+    panel, real, sims = both
+    panel.set_simulation_available(True)
+    panel.set_enlarged(real[0].id)
+    panel.set_group(reg.GROUP_SIMULATION)
+    assert panel.enlarged is None
+    assert panel.set_enlarged(real[1].id) is False, 'not on this side'
+    assert panel.set_enlarged(sims[1].id)
+
+
+def test_losing_the_simulator_puts_the_cameras_back(both):
+    panel, real, _ = both
+    changed = []
+    panel.group_changed.connect(changed.append)
+    panel.set_simulation_available(True)
+    panel.set_group(reg.GROUP_SIMULATION)
+    panel.set_simulation_available(False)
+    assert panel.group == reg.GROUP_CAMERAS
+    assert changed[-1] == reg.GROUP_CAMERAS, \
+        'the bridge must hear it, or it keeps Gazebo rendering the views'
+    assert panel.grid_ids() + panel.strip_ids() == ids(real)
+    assert not any(b.isVisibleTo(panel) for b in panel.group_buttons.values())
+
+
+def test_no_simulation_views_no_switch(qapp):
+    panel = CamerasPanel([camera('overhead')])
+    panel.set_simulation_available(True)
+    assert not any(b.isVisibleTo(panel) for b in panel.group_buttons.values())
+
+
+def test_simulation_views_are_not_announced(both):
+    """Their feeds follow the switch, so they come and go every flip."""
+    panel, real, sims = both
+    clock = Clock()
+    liveness = reg.Liveness(real + sims, clock=clock)
+    announced = []
+    panel.camera_live_changed.connect(lambda cid, live: announced.append(cid))
+    liveness.saw_info(sims[0].id)
+    liveness.saw_info(real[0].id)
+    panel.apply_liveness(liveness)
+    assert announced == [real[0].id]
+
+
+def test_a_simulation_view_still_shows_standby(both):
+    panel, _, sims = both
+    liveness = reg.Liveness(sims, clock=Clock())
+    panel.set_frame(sims[0].id, picture())
+    panel.apply_liveness(liveness)
+    assert panel.tile(sims[0].id).state == STANDBY_TEXT
+
+
+def test_the_simulation_side_says_it_is_starting(both):
+    """The twin takes seconds to come up; six bare STANDBYs read as broken."""
+    panel, real, sims = both
+    clock = Clock()
+    liveness = reg.Liveness(real + sims, clock=clock)
+    panel.set_simulation_available(True)
+    panel.set_group(reg.GROUP_SIMULATION)
+    panel.apply_liveness(liveness)
+    assert panel.status_label.isVisibleTo(panel)
+    assert panel.status_label.text() == STARTING_SIMULATION_TEXT
+    liveness.saw_info(sims[2].id)
+    panel.apply_liveness(liveness)
+    assert not panel.status_label.isVisibleTo(panel)
+
+
+def test_the_cameras_side_never_says_it_is_starting(both):
+    panel, real, _ = both
+    panel.apply_liveness(reg.Liveness(real, clock=Clock()))
+    assert not panel.status_label.isVisibleTo(panel)

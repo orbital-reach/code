@@ -283,3 +283,48 @@ def test_a_net_camera_may_be_compressed():
 def test_the_shipped_registry_declares_a_transport_we_understand(cameras):
     for camera in cameras:
         assert camera.transport in reg.TRANSPORTS
+
+
+# --- the two sides of the cameras window's switch --------------------------
+
+def test_a_camera_is_one_of_the_exhibits_unless_it_says_otherwise():
+    cameras = reg.from_dict({'cameras': [{'id': 'a', 'label': 'A'}]})
+    assert cameras[0].group == reg.GROUP_CAMERAS
+
+
+def test_an_unknown_group_is_refused():
+    with pytest.raises(reg.RegistryError) as caught:
+        reg.from_dict({'cameras': [{'id': 'a', 'label': 'A', 'group': 'sims'}]})
+    assert 'group' in str(caught.value)
+
+
+@pytest.mark.parametrize('source', [reg.SOURCE_USB, reg.SOURCE_NET])
+def test_a_simulation_view_cannot_be_hardware(source):
+    """It would vanish from the window whenever no simulator was running."""
+    with pytest.raises(reg.RegistryError) as caught:
+        reg.from_dict({'cameras': [{
+            'id': 'a', 'label': 'A', 'source': source, 'group': 'simulation',
+            'port_path': 'usb-0:1.1.1:1.0-video-index0'}]})
+    assert 'must be source sim' in str(caught.value)
+
+
+def test_the_shipped_simulation_views_are_the_ones_asked_for(cameras):
+    """Four top corners, straight down, and the arm's own camera."""
+    views = {c.id for c in cameras if c.group == reg.GROUP_SIMULATION}
+    assert views == {'sim_front_left', 'sim_front_right', 'sim_back_left',
+                     'sim_back_right', 'sim_overhead', 'sim_wrist'}
+
+
+def test_every_simulation_view_says_so_in_its_topic(cameras):
+    """The sim shares a ROS domain with the camera Pi, so `ros2 topic list`
+    shows both fleets at once. /cameras/sim_* is how a person reading it
+    tells the views that exist nowhere but Gazebo from real cameras."""
+    for camera in cameras:
+        if camera.group == reg.GROUP_SIMULATION:
+            assert camera.id.startswith('sim_'), camera.id
+
+
+def test_both_sides_of_the_switch_have_cameras(cameras):
+    """With an empty side the switch would lead to nothing."""
+    groups = {c.group for c in cameras}
+    assert groups == set(reg.GROUPS)

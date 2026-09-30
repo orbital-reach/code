@@ -638,3 +638,89 @@ cannot).
   custom view behind the same drawer, and `set_body` exists for exactly that.
 - The trailer's session becoming pure Wayland with no XWayland. Then there is
   no X11 at all, and the embed says so rather than failing.
+
+---
+
+### D-019 · Simulation views are their own cameras, behind a switch, from a twin
+*2026-09-30*
+
+The user asked for the cameras window to be able to show simulated views of the
+arm: one camera in each top corner of the enclosure, one straight above the arm
+looking down, and the camera on the arm. They want a switch in the GUI, working
+from the desktop icon with nothing typed in a terminal.
+
+**Superseded the same day:** the first version offered the switch only while a
+Gazebo sim was already running (the user had picked "only with Gazebo" when
+asked). On the desktop icon's stack, the mock arm with no Gazebo, the switch
+therefore never appeared. The user's clarification was that the switch itself
+should turn the views on. So the station now starts its own Gazebo for them.
+
+- **Six new registry entries, `group: simulation`, each with its own `sim_` id.**
+  They are not a second `source` for `overhead` or `wrist`. The OptiPlex shares a
+  ROS domain with the camera Pi, so one topic would carry two cameras' frames.
+  `sim_wrist` is a second sensor on `wrist_camera_link` rather than `wrist`
+  itself, because `wrist` turns into a real USB camera once its bracket is
+  printed. Contracts section 5 is unchanged: every view publishes
+  `/cameras/<id>/*` like any other camera.
+- **The views come from a twin when no simulator is running.** The twin
+  (`arm_gazebo/launch/twin.launch.xml`) is a private Gazebo with the enclosure
+  and a copy of the arm. `twin_follower.py` copies `/joint_states` into it, so
+  it mirrors the mock arm today and the real one later. The station starts it
+  when the switch goes to SIMULATION and stops it when the switch comes back.
+  If a full sim is running (`/clock` has a publisher), its cameras are used
+  and no twin starts.
+- **The twin is a mirror, not a simulator.** Its arm has no collisions: at
+  zero it stands through the ceiling, and with collisions it jammed there and
+  no joint reached its target. It has no ros2_control (that would be a
+  second controller_manager on the graph), no gravity, a 10 ms step, and its
+  own Gazebo partition. **It bridges no `/clock`**, because a `/clock` is how
+  the station and its RViz decide they are on a simulator (D-018).
+  `test_twin.py` holds all of that.
+- **The switch is offered wherever Gazebo is installed**, meaning wherever
+  `arm_gazebo`'s twin launch file exists. It is hidden on a machine without
+  Gazebo, where it would lead to six STANDBY tiles. Each side keeps its own
+  arrangement, a swap never crosses sides, and the SIMULATION side says
+  "Starting the simulation..." until its first view arrives.
+- **A group's feeds are subscribed only while it is on screen**, and the twin
+  runs only while SIMULATION is shown. Measured on the OptiPlex on
+  2026-09-30:
+  - The full sim's `gzserver` used 109% of a core with the views unwatched,
+    136% with all six watched, and 109% again after.
+  - The twin used 26% of a core and 450 MB with nothing watched, and 120%
+    with all six watched.
+  - The first picture arrives about 4.3 s after the click.
+- **Simulation views do not write to the MISSION LOG.** Their feeds start and
+  stop with the switch, so logging them would add six lines every time someone
+  flipped it.
+
+**Rejected:**
+- Offering the switch only with a running sim. That was the first version,
+  and it is not what the user wanted (above).
+- Switching the whole stack from mock to Gazebo, which would make the switch
+  change which arm the controls drive.
+- An RViz per view, which would be six more embedded windows, and tiles
+  expect frames rather than windows.
+- Setting link poses in Gazebo directly. UserCommands moves models, not the
+  links inside one.
+- Subscribing to everything and only hiding tiles. Gazebo would render six
+  views nobody can see.
+
+**The overhead view is above the ceiling, not under it** (0.55 m, raised at the
+user's request). Inside, the upright arm filled its picture. It sees through
+the ceiling because the enclosure's walls are translucent, so making them
+opaque would blind it. `test_sim_cameras.py` fails if either changes alone.
+
+**Stopping the twin is SIGINT to its launch, then SIGKILL to the whole group
+6 s later.** With views being watched, gzserver sometimes hangs on exit
+(measured: 15 s ignoring SIGINT and SIGTERM). The twin holds nothing that
+needs a clean shutdown.
+
+**Would be overturned by:**
+- The twin's cost mattering on the trailer's box. Then the first lever is
+  fewer views at once or a lower camera rate, not dropping the twin.
+- The twin's copy and the real arm disagreeing visibly. The twin follows
+  `/joint_states` with no physics, so any difference is in the description
+  (end effector, camera mount) or in the driver's reported joints. Check
+  those first.
+- A real camera landing in one of these places. That camera gets its own
+  registry entry in `group: cameras`, and the view stays.

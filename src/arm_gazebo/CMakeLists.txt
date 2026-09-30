@@ -63,8 +63,20 @@ add_custom_command(
   DEPENDS ${WORLD_XACRO} ${ENCLOSURE_YAML}
   COMMENT "Expanding arm_world.sdf.xacro -> arm_world_open.sdf (no walls)"
   VERBATIM)
-add_custom_target(arm_world ALL DEPENDS ${WORLD_SDF} ${WORLD_OPEN_SDF})
-install(FILES ${WORLD_SDF} ${WORLD_OPEN_SDF}
+# The twin's world: the walled one without gravity or contact reports, and
+# with a 10 ms step. Derived from the file above rather than from the xacro, so
+# the twin's walls are the sim's walls by construction. scripts/twin_description.py
+# says why each change; twin.launch.xml uses it.
+set(WORLD_TWIN_SDF ${CMAKE_CURRENT_BINARY_DIR}/arm_world_twin.sdf)
+set(TWIN_TOOL ${CMAKE_CURRENT_SOURCE_DIR}/scripts/twin_description.py)
+add_custom_command(
+  OUTPUT ${WORLD_TWIN_SDF}
+  COMMAND python3 ${TWIN_TOOL} world --from ${WORLD_SDF} -o ${WORLD_TWIN_SDF}
+  DEPENDS ${WORLD_SDF} ${TWIN_TOOL}
+  COMMENT "Deriving arm_world_twin.sdf from arm_world.sdf"
+  VERBATIM)
+add_custom_target(arm_world ALL DEPENDS ${WORLD_SDF} ${WORLD_OPEN_SDF} ${WORLD_TWIN_SDF})
+install(FILES ${WORLD_SDF} ${WORLD_OPEN_SDF} ${WORLD_TWIN_SDF}
         DESTINATION share/${PROJECT_NAME}/worlds)
 
 # The graspable objects on the enclosure floor. A separate model file rather
@@ -89,6 +101,8 @@ install(DIRECTORY worlds launch config DESTINATION share/${PROJECT_NAME})
 # gz pose bridge and has no hardware analogue.
 install(PROGRAMS
   scripts/scene_object_markers.py
+  scripts/twin_description.py
+  scripts/twin_follower.py
   DESTINATION lib/${PROJECT_NAME})
 
 ament_package()

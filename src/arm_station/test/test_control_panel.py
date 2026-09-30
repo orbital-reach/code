@@ -95,7 +95,9 @@ def test_a_stick_sends_on_the_axes_its_scheme_names(panel):
     stick.set_value(1.0, -1.0)
     axes, _ = sent(panel)
     # The default scheme's first CARTESIAN stick is [linear_y, linear_x].
-    assert axes[1] == 1.0
+    # Right is -1 on linear_y, as the keyboard's `d` is. This asserted +1
+    # until 2026-09-30, which pinned the reversed left/right in place.
+    assert axes[1] == -1.0
     assert axes[0] == -1.0
 
 
@@ -202,8 +204,9 @@ def test_the_walls_switch_is_lit_by_its_own_topic(panel):
 
 
 def test_a_choice_row_lights_what_the_arm_reports(panel):
+    panel.set_mode('HEAD')
     rows = widgets_of(panel, sch.KIND_CHOICE)
-    assert rows, 'the default CARTESIAN panel has no heading-lock row'
+    assert rows, 'the default HEAD panel has no heading-lock row'
     panel.set_choice('heading_lock_down')
     assert rows[0].chosen == 'heading_lock_down'
     panel.set_choice('heading_lock_free')
@@ -211,10 +214,62 @@ def test_a_choice_row_lights_what_the_arm_reports(panel):
 
 
 def test_a_choice_row_sends_the_one_that_was_pressed(panel):
+    panel.set_mode('HEAD')
     row = widgets_of(panel, sch.KIND_CHOICE)[0]
     row.press('heading_lock_down')
     _, buttons = sent(panel)
     assert buttons[1] == 1
+
+
+def test_the_lock_buttons_are_where_the_arm_applies_them(scheme):
+    """cartesian_teleop applies a heading lock in HEAD only. In CARTESIAN the
+    row did nothing a child could see, and HEAD had no way to point down."""
+    def locks(mode):
+        return {s for c in scheme.controls_for(mode) for s in c.semantics
+                if s.startswith('heading_lock_')}
+    assert locks('HEAD') == {'heading_lock_horizontal', 'heading_lock_down',
+                             'heading_lock_free'}
+    assert not locks('CARTESIAN')
+
+
+def test_the_arms_heading_lock_lights_its_button(panel):
+    panel.set_mode('HEAD')
+    row = widgets_of(panel, sch.KIND_CHOICE)[0]
+    panel.set_heading_lock('ground-facing')
+    assert row.chosen == 'heading_lock_down'
+    panel.set_heading_lock('ground-parallel')
+    assert row.chosen == 'heading_lock_horizontal'
+    panel.set_heading_lock('none')
+    assert row.chosen == 'heading_lock_free'
+    panel.set_heading_lock('sideways')
+    assert row.chosen is None
+
+
+def test_pressing_a_lock_does_not_light_it(panel):
+    panel.set_mode('HEAD')
+    row = widgets_of(panel, sch.KIND_CHOICE)[0]
+    row.press('heading_lock_down')
+    assert row.chosen is None
+
+
+def test_a_relayout_keeps_the_lit_lock(panel):
+    panel.set_mode('HEAD')
+    panel.set_heading_lock('ground-facing')
+    panel.set_mode('CARTESIAN')
+    panel.set_mode('HEAD')
+    assert widgets_of(panel, sch.KIND_CHOICE)[0].chosen == 'heading_lock_down'
+
+
+def test_the_lock_words_are_the_arms_and_the_contracts(contract):
+    """Both sides of HEADING_LOCK_SEMANTICS, held against their sources."""
+    from arm_teleop import cartesian_teleop as ct
+    from arm_station.ui.control_panel import HEADING_LOCK_SEMANTICS
+    assert set(HEADING_LOCK_SEMANTICS) == {
+        ct.HEADING_LOCK_NONE, ct.HEADING_LOCK_HORIZONTAL, ct.HEADING_LOCK_DOWN}
+    for semantic in HEADING_LOCK_SEMANTICS.values():
+        assert contract.button_index(semantic) is not None, semantic
+    assert (contract.button_index(HEADING_LOCK_SEMANTICS[ct.HEADING_LOCK_DOWN])
+            == ct.BUTTON_LOCK_DOWN)
 
 
 # --- the mode dropdown -----------------------------------------------------
@@ -262,6 +317,65 @@ def test_a_joystick_reads_up_as_positive(contract, scheme, qapp):
     stick.mousePressEvent(type('E', (), {'pos': lambda self: QPoint(
         stick.width() // 2, 4)})())
     assert stick.value[1] > 0
+
+
+def _push(panel, stick, x, y):
+    stick.set_value(x, y)
+    axes, _ = sent(panel)
+    stick.release()
+    return axes
+
+
+@pytest.mark.parametrize('mode', ['CARTESIAN', 'HEAD'])
+def test_every_stick_sends_left_and_up_as_positive(panel, contract, mode):
+    """/joy's convention: a stick pushed LEFT or UP reads +1.
+
+    Every stick sent right as +1 until 2026-09-30, so left and right drove
+    the arm backwards on Move and Aim (and, unreported, on the other two
+    sticks). Up was always right, which is what made it look like a problem
+    with two controls rather than with the panel.
+    """
+    panel.set_mode(mode)
+    sticks = widgets_of(panel, sch.KIND_JOYSTICK)
+    assert sticks
+    for stick in sticks:
+        across, along = (contract.axis_index(s, mode) for s in stick.semantics)
+        right = _push(panel, stick, 1.0, 0.0)
+        assert right[across] < 0, f'{stick.control.label}: right sent +'
+        up = _push(panel, stick, 0.0, 1.0)
+        assert up[along] > 0, f'{stick.control.label}: up sent -'
+
+
+def test_in_head_mode_the_move_stick_does_up_and_down(panel, contract):
+    """HEAD swaps CARTESIAN's layout: stick up/down is height, the slider is
+    forward/back. Left/right stays on the stick (user request, 2026-09-30)."""
+    panel.set_mode('HEAD')
+    (move,) = [w for w in widgets_of(panel, sch.KIND_JOYSTICK)
+               if w.control.label == 'Move']
+    up = _push(panel, move, 0.0, 1.0)
+    assert up[contract.axis_index('linear_z', 'HEAD')] > 0
+    assert up[contract.axis_index('linear_x', 'HEAD')] == 0
+    right = _push(panel, move, 1.0, 0.0)
+    assert right[contract.axis_index('linear_y', 'HEAD')] < 0
+
+    (slider,) = [w for w in widgets_of(panel, sch.KIND_SLIDER)
+                 if w.control.semantic == 'linear_x']
+    slider.set_value(1.0)
+    axes, _ = sent(panel)
+    slider.release()
+    assert axes[contract.axis_index('linear_x', 'HEAD')] > 0
+    assert axes[contract.axis_index('linear_z', 'HEAD')] == 0
+    assert not [w for w in widgets_of(panel, sch.KIND_SLIDER)
+                if w.control.semantic == 'linear_z']
+
+
+def test_the_convention_is_the_keyboards():
+    """The keyboard is the other /joy source; the panel must agree with it."""
+    from arm_teleop.keyboard_teleop import AXIS_KEYS
+    for key in ('a', 'left', 'j', 'w', 'up'):
+        assert AXIS_KEYS[key][1] > 0, key
+    for key in ('d', 'right', 'l', 's', 'down'):
+        assert AXIS_KEYS[key][1] < 0, key
 
 
 # --- folding the panel away ------------------------------------------------

@@ -52,6 +52,22 @@ TRANSPORT_RAW = 'raw'
 TRANSPORT_COMPRESSED = 'compressed'
 TRANSPORTS = (TRANSPORT_RAW, TRANSPORT_COMPRESSED)
 
+# Which side of the cameras window's switch a camera is on.
+#
+# `cameras` is the exhibit's own cameras - real ones, and the sim stand-ins for
+# real ones that are not mounted yet. `simulation` is views that only exist
+# inside Gazebo and never will anywhere else: the enclosure's top corners, a
+# camera straight above the arm, a second copy of the wrist camera. They are
+# for looking at the simulated arm, not for standing in for hardware.
+#
+# A SEPARATE ID PER VIEW, never a second source for an existing id. The sim
+# runs on the OptiPlex, which shares its ROS domain with the camera Pi, so a
+# sim view published as /cameras/overhead/* would interleave its frames with
+# the real overhead camera's on the one topic.
+GROUP_CAMERAS = 'cameras'
+GROUP_SIMULATION = 'simulation'
+GROUPS = (GROUP_CAMERAS, GROUP_SIMULATION)
+
 # Ids become topic names and frame ids, so they have to be plain.
 ID_CHARS = set('abcdefghijklmnopqrstuvwxyz0123456789_')
 
@@ -80,6 +96,7 @@ class Camera:
     port_path: str = ''
     transport: str = TRANSPORT_RAW
     description: str = ''
+    group: str = GROUP_CAMERAS
 
     @property
     def namespace(self) -> str:
@@ -186,6 +203,17 @@ def from_dict(data) -> tuple:
                 f'{camera_id}: a sim camera cannot be {transport!r} - '
                 'the Gazebo bridge only ever publishes raw images')
 
+        group = raw.get('group', GROUP_CAMERAS)
+        if group not in GROUPS:
+            problems.append(
+                f'{camera_id}: unknown group {group!r} - one of {", ".join(GROUPS)}')
+        elif group == GROUP_SIMULATION and source != SOURCE_SIM:
+            # A simulation view is somewhere no camera is mounted. Pointing
+            # one at hardware is a camera in the wrong group, and it would
+            # vanish from the window whenever no simulator is running.
+            problems.append(
+                f'{camera_id}: a {group!r} camera must be source sim, not {source!r}')
+
         port_path = raw.get('port_path', '') or ''
         if source == SOURCE_USB and not port_path:
             problems.append(
@@ -203,6 +231,7 @@ def from_dict(data) -> tuple:
             port_path=str(port_path),
             transport=str(transport),
             description=str(raw.get('description', '')),
+            group=str(group),
         ))
 
     if problems:

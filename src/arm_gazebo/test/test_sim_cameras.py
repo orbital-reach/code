@@ -48,7 +48,15 @@ GZ_PLUGIN = 'gz_ros2_control/GazeboSimSystem'
 # link6 and has its own macro and its own geometry. It is excluded here rather
 # than in cameras.yaml because the registry is about what the STATION shows,
 # and the station does not care what a camera is bolted to.
-NOT_AN_ENCLOSURE_CAMERA = ('wrist',)
+#
+# sim_wrist is the same kind of thing: a simulation view that rides on the
+# wrist camera's link, so it has its own tests at the bottom of this file.
+NOT_AN_ENCLOSURE_CAMERA = ('wrist', 'sim_wrist')
+
+# The one camera outside the box on purpose: sim_overhead looks down through
+# the translucent ceiling, from high enough to see all of it. Its own test is
+# test_the_overhead_view_looks_through_a_ceiling_it_can_see_through.
+LOOKS_THROUGH_THE_CEILING = ('sim_overhead',)
 
 # Plain assertions, never pytest.skip - a wrong parents[N] that skipped would
 # stand the whole file down silently, which has happened in this repo before.
@@ -230,6 +238,8 @@ def test_every_camera_is_inside_the_enclosure(sim_robot, expected_ids):
 
     joints = {joint.get('name'): joint for joint in sim_robot.iter('joint')}
     for camera_id in expected_ids:
+        if camera_id in LOOKS_THROUGH_THE_CEILING:
+            continue
         joint = joints[f'{camera_id}_camera_joint']
         assert joint.find('parent').get('link') == 'base_link'
         xyz = [float(value)
@@ -344,3 +354,121 @@ def test_no_launch_file_still_names_the_old_wrist_topics():
     if '/wrist_camera/' in rviz.read_text(encoding='utf-8'):
         stale.append(rviz.name)
     assert not stale, f'still naming the old wrist topics: {stale}'
+
+
+# --- the simulation views (cameras.yaml `group: simulation`) ----------------
+
+def _axis(rpy):
+    """Where a camera link's +x points, in its parent - gz renders along it."""
+    import math
+    roll, pitch, yaw = rpy
+    return (math.cos(yaw) * math.cos(pitch),
+            math.sin(yaw) * math.cos(pitch),
+            -math.sin(pitch))
+
+
+@pytest.mark.parametrize('camera_id', ['sim_front_left', 'sim_front_right',
+                                       'sim_back_left', 'sim_back_right',
+                                       'sim_overhead'])
+def test_each_simulation_view_is_aimed_at_the_arm(sim_robot, camera_id):
+    """
+    Each view's line of sight passes over the arm's base.
+
+    A sign slip in a yaw is a camera staring into its own corner, which
+    renders perfectly well and shows two walls - so the aim is checked by
+    where it lands, not by the angles themselves. Followed down to 0.10 m
+    above the base, the height the corners are aimed at.
+    """
+    joints = {joint.get('name'): joint for joint in sim_robot.iter('joint')}
+    origin = joints[f'{camera_id}_camera_joint'].find('origin')
+    x, y, z = (float(v) for v in origin.get('xyz').split())
+    dx, dy, dz = _axis([float(v) for v in origin.get('rpy').split()])
+    assert dz < 0, f'{camera_id} looks up'
+    travel = (z - 0.10) / -dz
+    landing = (x + dx * travel, y + dy * travel)
+    assert abs(landing[0]) < 0.02 and abs(landing[1]) < 0.02, (
+        f'{camera_id} is aimed at {landing}, not the arm at (0, 0)')
+
+
+def test_the_corner_views_are_in_the_four_top_corners(sim_robot):
+    joints = {joint.get('name'): joint for joint in sim_robot.iter('joint')}
+    corners = set()
+    for camera_id in ('sim_front_left', 'sim_front_right',
+                      'sim_back_left', 'sim_back_right'):
+        xyz = [float(v) for v in joints[f'{camera_id}_camera_joint']
+               .find('origin').get('xyz').split()]
+        corners.add((xyz[0] > 0, xyz[1] > 0))
+        assert xyz[2] >= 0.40, f'{camera_id} is not up by the ceiling'
+    assert len(corners) == 4, 'two corner views share a corner'
+
+
+def test_front_left_is_front_and_left(sim_robot):
+    """Front is +x (where `front` stands) and left is +y (REP-103)."""
+    joints = {joint.get('name'): joint for joint in sim_robot.iter('joint')}
+    x, y, _ = (float(v) for v in joints['sim_front_left_camera_joint']
+               .find('origin').get('xyz').split())
+    assert x > 0 and y > 0
+
+
+@pytest.fixture(scope='module')
+def robot_with_wrist():
+    return build(hardware_plugin=GZ_PLUGIN, sim_cameras='enclosure',
+                 camera_mount='arducam_wrist')
+
+
+def test_the_sim_wrist_view_rides_with_the_wrist_camera(robot_with_wrist):
+    """Same place, same lens - it is the wrist camera's view, in the sim."""
+    joints = {joint.get('name'): joint for joint in robot_with_wrist.iter('joint')}
+    joint = joints['sim_wrist_camera_joint']
+    assert joint.find('parent').get('link') == 'wrist_camera_link'
+    assert joint.find('origin').get('xyz') == '0 0 0'
+    assert joint.find('origin').get('rpy') == '0 0 0'
+
+    built = sensors(robot_with_wrist)
+    ours, theirs = built['sim_wrist'].find('camera'), built['wrist_camera'].find('camera')
+    for path in ('horizontal_fov', 'image/width', 'image/height', 'clip/near'):
+        assert float(ours.find(path).text) == float(theirs.find(path).text), path
+
+
+def test_the_sim_wrist_view_follows_the_contract(robot_with_wrist):
+    sensor = sensors(robot_with_wrist)['sim_wrist']
+    assert sensor.find('topic').text == 'cameras/sim_wrist/image_raw'
+    assert (sensor.find('camera').find('optical_frame_id').text
+            == 'sim_wrist_optical_frame')
+    assert sensor.find('always_on').text == '0'
+
+
+def test_no_wrist_camera_no_sim_wrist_view():
+    """Nothing to ride on - and a dangling parent would fail the build."""
+    robot = build(hardware_plugin=GZ_PLUGIN, sim_cameras='enclosure')
+    assert 'sim_wrist' not in sensors(robot)
+    assert 'sim_front_left' in sensors(robot)
+
+
+def test_the_sim_wrist_view_is_bridged():
+    launch = SIM_LAUNCH.read_text(encoding='utf-8')
+    assert '/cameras/sim_wrist/image_raw' in launch
+    assert '/cameras/sim_wrist/camera_info' in launch
+
+
+def test_the_overhead_view_looks_through_a_ceiling_it_can_see_through(sim_robot):
+    """
+    Above the ceiling, over the base, and the ceiling translucent.
+
+    It was inside at 0.42 m, where the upright arm filled the picture. Above
+    the ceiling it sees the whole box - but only while the ceiling can be
+    seen through. An opaque ceiling would turn this view into a blue slab
+    with no error anywhere, so the alpha is part of what is asserted.
+    """
+    enclosure = yaml.safe_load(ENCLOSURE.read_text(
+        encoding='utf-8'))['enclosure']['ros__parameters']
+    joints = {joint.get('name'): joint for joint in sim_robot.iter('joint')}
+    joint = joints['sim_overhead_camera_joint']
+    assert joint.find('parent').get('link') == 'base_link'
+    x, y, z = (float(v) for v in joint.find('origin').get('xyz').split())
+    ceiling_top = enclosure['interior_max'][2] + enclosure['wall_thickness']
+    assert z > ceiling_top, 'inside, the upright arm fills the picture'
+    assert abs(x) < 1e-9 and abs(y) < 1e-9, 'not straight over the base'
+    assert enclosure['include_ceiling']
+    assert enclosure['visual_rgba'][3] < 0.5, (
+        'the ceiling is not see-through enough to look down through')

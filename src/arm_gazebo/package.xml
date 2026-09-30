@@ -35,6 +35,10 @@
   <exec_depend>xacro</exec_depend>
 
   <exec_depend>rclpy</exec_depend>
+  <!-- twin_follower.py talks to the twin over Gazebo transport directly, from
+       Python. Both vendor packages ship the Python bindings. -->
+  <exec_depend>gz_transport_vendor</exec_depend>
+  <exec_depend>gz_msgs_vendor</exec_depend>
   <exec_depend>visualization_msgs</exec_depend>
   <exec_depend>tf2_msgs</exec_depend>
   <exec_depend>python3-yaml</exec_depend>

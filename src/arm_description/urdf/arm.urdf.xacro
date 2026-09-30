@@ -210,6 +210,60 @@
     <xacro:arducam_static id="wide" parent="base_link"
                           xyz="-0.28 -0.28 0.42" rpy="0 ${pi/9} ${pi/4}"
                           hfov="1.5" width="400" height="300"/>
+
+    <!-- The SIMULATION views: cameras.yaml's `group: simulation`, which the
+         cameras window shows on the other side of its switch. Gazebo-only
+         for good, not stand-ins - see the registry.
+
+         Each top corner, 0.03 under the ceiling, pitched down at a point
+         0.10 above the base (0.32 below the camera, 0.28 * sqrt 2 across),
+         which puts the arm in the middle of the frame rather than the floor.
+         Front is +x and left is +y, as `front` and `side_right` above
+         already have it. sim_back_right shares its corner with `wide`; the
+         two are never both on screen, and aim differently. -->
+    <xacro:property name="corner_pitch" value="${atan2(0.42 - 0.10, 0.28 * sqrt(2))}"/>
+    <xacro:arducam_static id="sim_front_left" parent="base_link"
+                          xyz="0.28 0.28 0.42" rpy="0 ${corner_pitch} ${-3*pi/4}"
+                          hfov="1.5"/>
+    <xacro:arducam_static id="sim_front_right" parent="base_link"
+                          xyz="0.28 -0.28 0.42" rpy="0 ${corner_pitch} ${3*pi/4}"
+                          hfov="1.5"/>
+    <xacro:arducam_static id="sim_back_left" parent="base_link"
+                          xyz="-0.28 0.28 0.42" rpy="0 ${corner_pitch} ${-pi/4}"
+                          hfov="1.5"/>
+    <xacro:arducam_static id="sim_back_right" parent="base_link"
+                          xyz="-0.28 -0.28 0.42" rpy="0 ${corner_pitch} ${pi/4}"
+                          hfov="1.5"/>
+    <!-- Straight down, from ABOVE the ceiling. It was at 0.42, inside, and in
+         the arm's upright home pose the top links nearly reached it and filled
+         the picture; the highest it can go inside (0.44) looked the same. At
+         0.55 it sees the whole box and the arm at a useful size (compared at
+         0.42, 0.44, 0.55 and 0.65 on 2026-09-30, and the user asked for it
+         raised). It looks through the ceiling, which works only because the
+         enclosure's walls are translucent (enclosure.yaml visual_rgba, alpha
+         0.25) - make them opaque and this view is a blue slab.
+         test_sim_cameras.py holds both halves of that.
+
+         A pitch of pi/2 turns the link's +x to -z, and leaves the image's top
+         edge facing +x, so the front of the enclosure is at the top of the
+         picture. -->
+    <xacro:arducam_static id="sim_overhead" parent="base_link"
+                          xyz="0 0 0.55" rpy="0 ${pi/2} 0" hfov="1.5"/>
+    <!-- A second sensor exactly where the wrist camera is, riding on its
+         link. Only when that link exists: with camera_mount:=none there is no
+         wrist camera to sit on, and the Arm camera tile says STANDBY. The
+         lens comes from the wrist camera's own config, so the two views
+         cannot drift apart. -->
+    <xacro:if value="${cam_mount == 'arducam_wrist'}">
+      <xacro:arducam_static id="sim_wrist" parent="wrist_camera_link"
+                            xyz="0 0 0" rpy="0 0 0"
+                            hfov="${cw['sensor']['hfov']}"
+                            width="${cw['sensor']['width']}"
+                            height="${cw['sensor']['height']}"
+                            update_rate="${cw['sensor']['update_rate']}"
+                            near="${cw['sensor']['near']}"
+                            far="${cw['sensor']['far']}"/>
+    </xacro:if>
   </xacro:if>
 
   <!-- Same abort-with-a-message trick as the others. -->

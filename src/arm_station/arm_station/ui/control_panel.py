@@ -53,6 +53,16 @@ MODE_LABELS = {
     'HOME': 'Going home',
 }
 
+# The arm's heading lock, as /arm_teleop/heading_lock reports it, against the
+# choice-row button that should be lit for it. The keys are cartesian_teleop's
+# HEADING_LOCK_* words and the values are joy_contract semantics;
+# test_control_panel.py holds both sides against their sources.
+HEADING_LOCK_SEMANTICS = {
+    'none': 'heading_lock_free',
+    'ground-parallel': 'heading_lock_horizontal',
+    'ground-facing': 'heading_lock_down',
+}
+
 # How many buttons sit side by side before wrapping.
 COLUMNS = 3
 
@@ -85,6 +95,9 @@ class ControlPanel(QFrame):
     # The operator asked for a mode. The panel does NOT change until the arm
     # confirms on /arm_teleop/mode.
     mode_requested = pyqtSignal(str)
+    # The operator picked a joint. Like a mode, the panel does not light it
+    # until the arm confirms on /arm_teleop/selected_joint.
+    joint_requested = pyqtSignal(str)
     collapsed_changed = pyqtSignal(bool)
 
     def __init__(self, contract=None, scheme=None, parent=None):
@@ -99,6 +112,15 @@ class ControlPanel(QFrame):
         # semantic -> the widgets lit from a latched state topic.
         self._switches = {}
         self._choices = []
+        self._pickers = []
+        # The lit choice, kept for the same reason as the joints below: a
+        # relayout rebuilds the row, and the new one must come up lit.
+        self._chosen = None
+        # What the arm last said, kept here because a relayout throws the
+        # picker away and the next one has to be drawn from it at once.
+        self._joints = []
+        self._joint_palette = None
+        self._selected_joint = None
 
         self.title_label = QLabel(PANEL_TITLE)
         self.title_label.setObjectName('panelTitle')
@@ -259,8 +281,31 @@ class ControlPanel(QFrame):
 
     def set_choice(self, semantic) -> None:
         """Light one of a choice row, from the arm's reported state."""
+        self._chosen = semantic
         for row in self._choices:
             row.set_chosen(semantic)
+
+    def set_heading_lock(self, lock: str) -> None:
+        """The arm reported its heading lock. Unknown words light nothing."""
+        self.set_choice(HEADING_LOCK_SEMANTICS.get(lock))
+
+    def set_joint_palette(self, palette) -> None:
+        """Colors for the joint buttons, from `joints.load_palette`."""
+        self._joint_palette = list(palette) if palette else None
+        for picker in self._pickers:
+            picker.set_joints(self._joints, self._joint_palette)
+
+    def set_joints(self, names) -> None:
+        """The arm's joints, base first, from `/robot_description`."""
+        self._joints = list(names)
+        for picker in self._pickers:
+            picker.set_joints(self._joints, self._joint_palette)
+
+    def set_selected_joint(self, name: str) -> None:
+        """The arm reported its selected joint. Never set from a click."""
+        self._selected_joint = name
+        for picker in self._pickers:
+            picker.set_selected(name)
 
     # --- the operator talking to the arm ----------------------------------
 
@@ -279,12 +324,28 @@ class ControlPanel(QFrame):
         self.mode_requested.emit(mode)
 
     def _on_axis_pair(self, widget, x: float, y: float) -> None:
+        """Send a stick's position on /joy, in /joy's convention.
+
+        The widget reports in screen terms, right = +x, because that is
+        what its knob is drawn from. /joy is the other way round: a gamepad
+        stick pushed LEFT reads +1, and the keyboard follows suit (`a` and
+        the left arrow send +1, `d` and the right arrow -1). The panel sent
+        the widget's x unchanged until 2026-09-30, so every stick's left
+        and right drove the arm opposite to the keyboard - reported on Move
+        and Aim. Up is +1 on both, which is why only left/right was wrong.
+        """
         first, second = widget.semantics
-        self._frame.set_axis(first, x, self._mode)
+        self._frame.set_axis(first, -x, self._mode)
         self._frame.set_axis(second, y, self._mode)
 
     def _on_axis(self, widget, value: float) -> None:
         self._frame.set_axis(widget.semantic_name, value, self._mode)
+
+    def _on_joint_picked(self, name: str) -> None:
+        # Centre the sticks first: a jog held while the selection moves would
+        # carry straight on into the NEW joint, which nobody asked for.
+        self.release_all()
+        self.joint_requested.emit(name)
 
     def _on_fired(self, semantic: str) -> None:
         if self._frame is not None:
@@ -323,6 +384,7 @@ class ControlPanel(QFrame):
         self._widgets = []
         self._switches = {}
         self._choices = []
+        self._pickers = []
         for layout in (self.axes_row, self.grid):
             while layout.count():
                 item = layout.takeAt(0)
@@ -356,7 +418,7 @@ class ControlPanel(QFrame):
                 self.axes_row.addWidget(_captioned(widget, control.label))
                 continue
 
-            span = COLUMNS if control.kind == sch.KIND_CHOICE else 1
+            span = COLUMNS if control.kind in sch.FULL_ROW_KINDS else 1
             if span == COLUMNS and column != 0:
                 row, column = row + 1, 0
             self.grid.addWidget(widget, row, column, 1, span)
@@ -376,7 +438,13 @@ class ControlPanel(QFrame):
                 lambda value, w=widget: self._on_axis(w, value))
         elif control.kind == sch.KIND_CHOICE:
             widget.fired.connect(self._on_fired)
+            widget.set_chosen(self._chosen)
             self._choices.append(widget)
+        elif control.kind == sch.KIND_JOINT_PICKER:
+            widget.picked.connect(self._on_joint_picked)
+            widget.set_joints(self._joints, self._joint_palette)
+            widget.set_selected(self._selected_joint)
+            self._pickers.append(widget)
         else:
             widget.fired.connect(self._on_fired)
             if control.kind == sch.KIND_SWITCH:

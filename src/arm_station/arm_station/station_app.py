@@ -15,6 +15,8 @@ from PyQt5.QtWidgets import QApplication
 
 from arm_station.config import ARM_VIEW_SIDES, LAYOUTS, load_config
 from arm_station.cameras import registry as camera_registry
+from arm_station.cameras.twin import SimTwin, SimulationViews, twin_available
+from arm_station.control import joints as arm_joints
 from arm_station.control import scheme as control_scheme
 from arm_station.control.contract import ContractError, JoyContract
 from arm_station.missions.store import MissionStore, data_root
@@ -107,6 +109,19 @@ def open_control_scheme():
         return None, None
 
 
+def open_joint_palette():
+    """The joint colors, or None - the buttons then draw uncolored.
+
+    Soft for the same reason as the rest: a missing palette costs the color
+    matching, not the ability to pick a joint.
+    """
+    try:
+        return arm_joints.load_palette()
+    except arm_joints.JointsError as error:
+        print(f'station: joint colors unavailable ({error})', file=sys.stderr)
+        return None
+
+
 def open_cameras():
     """The declared camera list, or () if this machine cannot say.
 
@@ -162,6 +177,7 @@ def main(argv=None) -> int:
     shell.show_all()
 
     bridge = None
+    twin = None
     joy_timer = None
     timers = [signal_timer]
     if not args.no_ros:
@@ -185,7 +201,14 @@ def main(argv=None) -> int:
             lambda on: panel.set_state('halted', on))
         bridge.enclosure_changed.connect(
             lambda on: panel.set_state('enclosure', on))
+        bridge.heading_lock_changed.connect(panel.set_heading_lock)
         panel.mode_requested.connect(bridge.request_mode)
+        # Joint buttons: drawn from the description, lit by the arm's own
+        # selection, and a press only asks - same shape as the mode.
+        panel.set_joint_palette(open_joint_palette())
+        bridge.joints_changed.connect(panel.set_joints)
+        bridge.selected_joint_changed.connect(panel.set_selected_joint)
+        panel.joint_requested.connect(bridge.request_joint)
         panel.joy_ready.connect(bridge.publish_joy)
 
         bridge.start()
@@ -205,6 +228,26 @@ def main(argv=None) -> int:
         bridge.camera_frame.connect(
             lambda cid, image: (liveness.saw_image(cid),
                                 shell.cameras_view.set_frame(cid, image)))
+        # The simulation views (D-019). Offered wherever Gazebo is installed;
+        # shown from a running simulator if there is one, and otherwise from
+        # a twin the station starts on the flip and stops on the flip back -
+        # cameras/twin.py. Subscribed only while shown, so neither Gazebo
+        # renders for nobody.
+        cameras_panel = shell.cameras_view.panel
+        has_twin = twin_available()
+        twin = SimTwin()
+        sim_views = SimulationViews(
+            twin,
+            watch=lambda shown: bridge.watch_group(
+                camera_registry.GROUP_SIMULATION, shown),
+            sim_running=bridge.clock_published)
+        cameras_panel.set_simulation_available(has_twin)
+        bridge.ready_changed.connect(
+            lambda ready: ready and cameras_panel.set_simulation_available(
+                has_twin or bridge.clock_published()))
+        cameras_panel.group_changed.connect(
+            lambda group: sim_views.show(
+                group == camera_registry.GROUP_SIMULATION))
         # The restart button asks; camera_pi_power answers with a state, and
         # the button is drawn from that answer alone.
         bridge.camera_pi_power_changed.connect(shell.set_camera_pi_power)
@@ -213,7 +256,8 @@ def main(argv=None) -> int:
 
         camera_timer = QTimer()
         camera_timer.timeout.connect(
-            lambda: shell.cameras_view.apply_liveness(liveness))
+            lambda: (shell.cameras_view.apply_liveness(liveness),
+                     sim_views.tick()))
         camera_timer.start(int(1000 / CAMERA_CHECK_HZ))
         timers.append(camera_timer)
 
@@ -224,6 +268,8 @@ def main(argv=None) -> int:
             if timer is not None:
                 timer.stop()
         shell.ops_view.arm_body.shutdown()
+        if twin is not None:
+            twin.shutdown()
         if bridge is not None:
             bridge.stop()
 

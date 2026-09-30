@@ -149,6 +149,21 @@
     </node>
   </group>
 
+  <!-- JOINT_EDIT, colored: each link tinted by the joint that moves it,
+       and a sphere and ring on the selected joint. Markers only - it drives
+       nothing, which is why the station's RViz may show it when it may not
+       show joint_edit_markers. Not behind joint_markers:=false, because the
+       station's "Pick a joint" buttons are matched to these colors whether
+       or not anyone has the RViz mouse controls. -->
+  <node pkg="arm_teleop" exec="joint_highlight" name="joint_highlight"
+        output="screen">
+    <!-- Wall time is fine: it keeps no clock of its own, and its markers are
+         stamped zero and frame_locked, so RViz uses the latest TF whatever
+         time it is on. -->
+    <param name="robot_description" type="str" value="$(var robot_description)"/>
+    <param name="tip_link" value="$(var tip_link)"/>
+  </node>
+
   <!-- The gripper's /joy consumer. Sim time for the same reason as
        cartesian_teleop: its control loop is a ROS-time timer, and on wall
        time it would outrun a slow sim. Only with a gripper fitted - there

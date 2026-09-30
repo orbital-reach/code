@@ -20,6 +20,7 @@ from sensor_msgs.msg import CameraInfo, CompressedImage, Image, Joy
 from std_msgs.msg import Bool, Empty, String
 
 from arm_station.cameras import registry as camera_registry
+from arm_station.control import joints as arm_joints
 from arm_station.health import codes
 from arm_station.health.assessment import Finding
 
@@ -73,6 +74,12 @@ class StationBridge(QObject):
     mode_changed = pyqtSignal(str)
     halted_changed = pyqtSignal(bool)
     enclosure_changed = pyqtSignal(bool)
+    # The arm's joints in chain order, from /robot_description, and which
+    # one JOINT_EDIT is driving, from /arm_teleop/selected_joint.
+    joints_changed = pyqtSignal(list)
+    selected_joint_changed = pyqtSignal(str)
+    # 'none', 'ground-parallel' or 'ground-facing', from the arm.
+    heading_lock_changed = pyqtSignal(str)
     # (camera id, QImage) and (camera id,). Liveness is judged from the
     # second, never the first - contracts section 5.
     camera_frame = pyqtSignal(str, object)
@@ -84,6 +91,12 @@ class StationBridge(QObject):
         super().__init__()
         self._node_name = node_name
         self._cameras = tuple(cameras)
+        # Which registry groups have their feeds subscribed, and the
+        # subscriptions each camera holds while its group is. Only the
+        # exhibit's own cameras to begin with: the simulation views are
+        # subscribed when the cameras window shows them - see watch_group.
+        self._watched = {camera_registry.GROUP_CAMERAS}
+        self._camera_subs = {}
         # Cameras already complained about, so a feed we cannot draw says so
         # once instead of once per frame at 30 Hz.
         self._undrawable = set()
@@ -116,28 +129,20 @@ class StationBridge(QObject):
             Bool, '/arm_teleop/halted', self._on_halted, LATCHED)
         self._node.create_subscription(
             Bool, '/arm_teleop/enclosure', self._on_enclosure, LATCHED)
+        self._node.create_subscription(
+            String, '/arm_teleop/selected_joint',
+            lambda msg: self.selected_joint_changed.emit(str(msg.data)),
+            LATCHED)
+        self._node.create_subscription(
+            String, '/arm_teleop/heading_lock',
+            lambda msg: self.heading_lock_changed.emit(str(msg.data)),
+            LATCHED)
+        # robot_state_publisher latches it, which is also where RViz gets
+        # the arm from - so the buttons and the ARM VIEW describe one robot.
+        self._node.create_subscription(
+            String, '/robot_description', self._on_description, LATCHED)
 
-        for camera in self._cameras:
-            # Bound per camera rather than parsed out of the topic name at
-            # callback time: the id is known here, and doing it later would
-            # put topic-name parsing in the hot path of every frame.
-            #
-            # The message type follows the camera's declared transport, not a
-            # global setting, because a fleet is mixed: a Gazebo-bridged raw
-            # camera and an MJPEG one from the capture Pi coexist, and the
-            # cameras themselves are expected to change. registry.Camera
-            # owns which topic that means.
-            compressed = camera.transport == camera_registry.TRANSPORT_COMPRESSED
-            self._node.create_subscription(
-                CompressedImage if compressed else Image,
-                camera.subscribe_topic,
-                lambda msg, cid=camera.id, comp=compressed:
-                    self._on_camera_frame(cid, msg, comp),
-                CAMERA_QOS)
-            self._node.create_subscription(
-                CameraInfo, camera.info_topic,
-                lambda msg, cid=camera.id: self.camera_info.emit(cid),
-                CAMERA_QOS)
+        self._subscribe_watched_cameras()
 
         # Latched, so a station started after the node still learns the
         # Pi's state straight away rather than showing an unpressable button.
@@ -153,11 +158,70 @@ class StationBridge(QObject):
             QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
         self._set_mode_pub = self._node.create_publisher(
             String, '/arm_teleop/set_mode', 10)
+        # A REQUEST: cartesian_teleop owns the selection and answers on
+        # /arm_teleop/selected_joint. The same topic joint_edit_markers'
+        # RViz column asks on.
+        self._select_joint_pub = self._node.create_publisher(
+            String, '/arm_teleop/select_joint', 10)
 
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self._node)
         self._thread = threading.Thread(target=self._spin, name='station_ros', daemon=True)
         self._thread.start()
+
+    # --- camera feeds ---------------------------------------------------------
+
+    def watch_group(self, group: str, watched: bool) -> None:
+        """Subscribe to a camera group's feeds, or drop them.
+
+        Unsubscribing is what makes an unshown group free. Every Gazebo camera
+        is always_on 0 behind a lazy bridge, so a sensor renders only while
+        something subscribes - and the image AND camera_info subscriptions
+        each count. Hidden tiles that stayed subscribed would keep Gazebo
+        rendering six views nobody can see.
+
+        Safe from the Qt thread: rclpy wakes the executor when a subscription
+        is created or destroyed, and defers a destroy until the executor is
+        done with it.
+        """
+        if watched:
+            self._watched.add(group)
+        else:
+            self._watched.discard(group)
+        if self._node is not None:
+            self._subscribe_watched_cameras()
+
+    def _subscribe_watched_cameras(self) -> None:
+        for camera in self._cameras:
+            wanted = camera.group in self._watched
+            if wanted and camera.id not in self._camera_subs:
+                self._camera_subs[camera.id] = self._subscribe_camera(camera)
+            elif not wanted and camera.id in self._camera_subs:
+                for sub in self._camera_subs.pop(camera.id):
+                    self._node.destroy_subscription(sub)
+
+    def _subscribe_camera(self, camera) -> tuple:
+        # Bound per camera rather than parsed out of the topic name at
+        # callback time: the id is known here, and doing it later would
+        # put topic-name parsing in the hot path of every frame.
+        #
+        # The message type follows the camera's declared transport, not a
+        # global setting, because a fleet is mixed: a Gazebo-bridged raw
+        # camera and an MJPEG one from the capture Pi coexist, and the
+        # cameras themselves are expected to change. registry.Camera
+        # owns which topic that means.
+        compressed = camera.transport == camera_registry.TRANSPORT_COMPRESSED
+        image = self._node.create_subscription(
+            CompressedImage if compressed else Image,
+            camera.subscribe_topic,
+            lambda msg, cid=camera.id, comp=compressed:
+                self._on_camera_frame(cid, msg, comp),
+            CAMERA_QOS)
+        info = self._node.create_subscription(
+            CameraInfo, camera.info_topic,
+            lambda msg, cid=camera.id: self.camera_info.emit(cid),
+            CAMERA_QOS)
+        return image, info
 
     def _spin(self) -> None:
         try:
@@ -208,6 +272,20 @@ class StationBridge(QObject):
     def _on_enclosure(self, msg) -> None:
         self.enclosure_changed.emit(bool(msg.data))
 
+    def _on_description(self, msg) -> None:
+        """Turn the URDF into joint names here, so ui/ never sees XML.
+
+        A description this build cannot walk says so once in the log and
+        leaves the buttons waiting, rather than drawing a guess.
+        """
+        try:
+            names = arm_joints.arm_joints(str(msg.data))
+        except arm_joints.JointsError as error:
+            self._node.get_logger().warn(
+                f'no joint buttons: {error}', once=True)
+            return
+        self.joints_changed.emit(names)
+
     # --- the panel talking to the arm --------------------------------------
 
     def publish_joy(self, axes, buttons) -> None:
@@ -230,6 +308,12 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._set_mode_pub.publish(String(data=str(mode)))
+
+    def request_joint(self, name: str) -> None:
+        """Ask the arm to select a joint. It answers on selected_joint, or not."""
+        if self._node is None:
+            return
+        self._select_joint_pub.publish(String(data=str(name)))
 
     def request_camera_pi_restart(self) -> None:
         """Ask camera_pi_power to restart the camera Pi. It answers on

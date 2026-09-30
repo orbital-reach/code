@@ -1,0 +1,95 @@
+<launch>
+  <!-- The twin: a private, render-only Gazebo holding a copy of the arm, so
+       the station's SIMULATION views work on the exhibit, where nothing else
+       renders a camera (D-019). The station starts this when its switch goes
+       to SIMULATION and stops it when the switch comes back; nobody is meant
+       to run it by hand, though nothing stops you.
+
+       What it is, and why it has no collisions, gravity or ros2_control:
+       scripts/twin_description.py. How it follows the arm:
+       scripts/twin_follower.py.
+
+       WHAT IT PUTS ON THE ROS GRAPH: the six simulation views' topics, and
+       nothing else. In particular NO /clock bridge. Gazebo's clock here is
+       the twin's own, and a /clock publisher is how the station and its
+       RViz decide they are looking at a simulator (D-018) - one from the
+       twin would put the arm view on sim time with the real arm.
+       test_twin.py holds that.
+
+       ITS OWN GAZEBO PARTITION, so it neither sees nor is seen by a full
+       simulation on the same machine. The station passes one with its PID
+       in it. -->
+  <arg name="end_effector" default="adaptive_gripper"
+       description="Must match the arm being mirrored. Same default as
+                    arm_bringup/launch/robot.launch.xml."/>
+  <arg name="camera_mount" default="arducam_wrist"
+       description="Must match the arm being mirrored. Same default as
+                    arm_bringup/launch/robot.launch.xml."/>
+  <arg name="partition" default="arm_station_twin"
+       description="GZ_PARTITION for this twin."/>
+
+  <let name="tool" value="$(find-pkg-prefix arm_gazebo)/lib/arm_gazebo/twin_description.py"/>
+  <let name="twin_urdf"
+       value="$(command '$(var tool) urdf --end-effector $(var end_effector) --camera-mount $(var camera_mount)')"/>
+
+  <set_env name="GZ_PARTITION" value="$(var partition)"/>
+
+  <!-- A file built by CMake, not a string: XML launch cannot pass an SDF
+       document as a parameter value. -->
+  <gz_server world_sdf_file="$(find-pkg-share arm_gazebo)/worlds/arm_world_twin.sdf"
+             verbosity_level="1"/>
+
+  <!-- type="str" for the same reason as sim.launch.xml's robot_state_publisher:
+       without it the URDF goes through yaml.safe_load, and a ": " in any of
+       its comments fails the parse. -->
+  <node pkg="ros_gz_sim" exec="create" name="twin_spawn" output="log"
+        args="-world arm_world -name arm -param robot_description">
+    <param name="robot_description" type="str" value="$(var twin_urdf)"/>
+  </node>
+
+  <node pkg="arm_gazebo" exec="twin_follower.py" name="twin_follower" output="log">
+    <param name="robot_description" type="str" value="$(var twin_urdf)"/>
+  </node>
+
+  <!-- One bridge process for all six views, not one each as sim.launch.xml
+       has: this starts on a click, so the fewer processes it waits on the
+       better. LAZY, so a view renders only while the station subscribes. -->
+  <ros_gz_bridge bridge_name="twin_camera_bridge">
+    <topic ros_topic_name="/cameras/sim_front_left/image_raw" gz_topic_name="/cameras/sim_front_left/image_raw"
+           ros_type_name="sensor_msgs/msg/Image" gz_type_name="gz.msgs.Image"
+           direction="GZ_TO_ROS" lazy="True"/>
+    <topic ros_topic_name="/cameras/sim_front_left/camera_info" gz_topic_name="/cameras/sim_front_left/camera_info"
+           ros_type_name="sensor_msgs/msg/CameraInfo" gz_type_name="gz.msgs.CameraInfo"
+           direction="GZ_TO_ROS" lazy="True"/>
+    <topic ros_topic_name="/cameras/sim_front_right/image_raw" gz_topic_name="/cameras/sim_front_right/image_raw"
+           ros_type_name="sensor_msgs/msg/Image" gz_type_name="gz.msgs.Image"
+           direction="GZ_TO_ROS" lazy="True"/>
+    <topic ros_topic_name="/cameras/sim_front_right/camera_info" gz_topic_name="/cameras/sim_front_right/camera_info"
+           ros_type_name="sensor_msgs/msg/CameraInfo" gz_type_name="gz.msgs.CameraInfo"
+           direction="GZ_TO_ROS" lazy="True"/>
+    <topic ros_topic_name="/cameras/sim_back_left/image_raw" gz_topic_name="/cameras/sim_back_left/image_raw"
+           ros_type_name="sensor_msgs/msg/Image" gz_type_name="gz.msgs.Image"
+           direction="GZ_TO_ROS" lazy="True"/>
+    <topic ros_topic_name="/cameras/sim_back_left/camera_info" gz_topic_name="/cameras/sim_back_left/camera_info"
+           ros_type_name="sensor_msgs/msg/CameraInfo" gz_type_name="gz.msgs.CameraInfo"
+           direction="GZ_TO_ROS" lazy="True"/>
+    <topic ros_topic_name="/cameras/sim_back_right/image_raw" gz_topic_name="/cameras/sim_back_right/image_raw"
+           ros_type_name="sensor_msgs/msg/Image" gz_type_name="gz.msgs.Image"
+           direction="GZ_TO_ROS" lazy="True"/>
+    <topic ros_topic_name="/cameras/sim_back_right/camera_info" gz_topic_name="/cameras/sim_back_right/camera_info"
+           ros_type_name="sensor_msgs/msg/CameraInfo" gz_type_name="gz.msgs.CameraInfo"
+           direction="GZ_TO_ROS" lazy="True"/>
+    <topic ros_topic_name="/cameras/sim_overhead/image_raw" gz_topic_name="/cameras/sim_overhead/image_raw"
+           ros_type_name="sensor_msgs/msg/Image" gz_type_name="gz.msgs.Image"
+           direction="GZ_TO_ROS" lazy="True"/>
+    <topic ros_topic_name="/cameras/sim_overhead/camera_info" gz_topic_name="/cameras/sim_overhead/camera_info"
+           ros_type_name="sensor_msgs/msg/CameraInfo" gz_type_name="gz.msgs.CameraInfo"
+           direction="GZ_TO_ROS" lazy="True"/>
+    <topic ros_topic_name="/cameras/sim_wrist/image_raw" gz_topic_name="/cameras/sim_wrist/image_raw"
+           ros_type_name="sensor_msgs/msg/Image" gz_type_name="gz.msgs.Image"
+           direction="GZ_TO_ROS" lazy="True"/>
+    <topic ros_topic_name="/cameras/sim_wrist/camera_info" gz_topic_name="/cameras/sim_wrist/camera_info"
+           ros_type_name="sensor_msgs/msg/CameraInfo" gz_type_name="gz.msgs.CameraInfo"
+           direction="GZ_TO_ROS" lazy="True"/>
+  </ros_gz_bridge>
+</launch>

@@ -38,6 +38,7 @@ setup(
             'joint_edit_markers = arm_teleop.joint_edit_markers:main',
             'gripper_teleop = arm_teleop.gripper_teleop:main',
             'enclosure_markers = arm_teleop.enclosure_markers:main',
+            'joint_highlight = arm_teleop.joint_highlight:main',
         ],
     },
 )

@@ -1,0 +1,180 @@
+"""The twin: the render-only Gazebo behind the station's SIMULATION views.
+
+What it must never do is as important as what it does. It must not put a
+/clock on the ROS graph (the station and its RViz would think the real arm is
+a simulator), must not start a second controller_manager, and must not be able
+to jam in its own ceiling - which is what happened while its arm still had
+collisions. Each of those is held here, without starting Gazebo.
+"""
+import importlib.util
+import pathlib
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+import pytest
+import xacro
+import yaml
+
+PKG = pathlib.Path(__file__).resolve().parents[1]
+SRC = PKG.parent
+SCRIPTS = PKG / 'scripts'
+LAUNCH = PKG / 'launch' / 'twin.launch.xml'
+CMAKE = PKG / 'CMakeLists.txt'
+URDF = SRC / 'arm_description' / 'urdf' / 'arm.urdf.xacro'
+WORLD_XACRO = PKG / 'worlds' / 'arm_world.sdf.xacro'
+ENCLOSURE = SRC / 'arm_description' / 'config' / 'enclosure.yaml'
+REGISTRY = SRC / 'arm_description' / 'config' / 'cameras' / 'cameras.yaml'
+
+for path in (SCRIPTS / 'twin_description.py', SCRIPTS / 'twin_follower.py',
+             LAUNCH, CMAKE, URDF, WORLD_XACRO, REGISTRY):
+    assert path.is_file(), f'not found: {path}'
+
+# twin_follower imports twin_description as a sibling, the way it runs once
+# installed into lib/arm_gazebo.
+sys.path.insert(0, str(SCRIPTS))
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f'{name}.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+twin = _load('twin_description')
+follower = _load('twin_follower')
+
+
+def sim_urdf(**mappings):
+    base = {'hardware_plugin': 'gz_ros2_control/GazeboSimSystem',
+            'end_effector': 'adaptive_gripper', 'camera_mount': 'arducam_wrist',
+            'sim_cameras': 'enclosure'}
+    base.update(mappings)
+    return xacro.process_file(str(URDF), mappings=base).toxml()
+
+
+@pytest.fixture(scope='module')
+def robot():
+    return ET.fromstring(twin.twin_urdf(sim_urdf()))
+
+
+@pytest.fixture(scope='module')
+def world():
+    doc = xacro.process_file(str(WORLD_XACRO),
+                             mappings={'enclosure_config': str(ENCLOSURE)})
+    return twin.twin_world(doc.toxml())
+
+
+@pytest.fixture(scope='module')
+def simulation_views():
+    data = yaml.safe_load(REGISTRY.read_text(encoding='utf-8'))
+    return [c['id'] for c in data['cameras'] if c.get('group') == 'simulation']
+
+
+# --- the twin's robot ---------------------------------------------------------
+
+def test_the_arm_has_nothing_to_collide_with(robot):
+    """At zero this arm stands through the ceiling; with collisions it stuck
+    there and no joint reached its target (measured 2026-09-30)."""
+    assert not list(robot.iter('collision'))
+
+
+def test_there_is_no_second_controller_manager(robot):
+    assert not robot.findall('ros2_control')
+    for plugin in robot.iter('plugin'):
+        assert 'gz_ros2_control' not in (plugin.get('filename') or '')
+
+
+def test_every_moving_joint_has_a_controller_on_the_followers_topic(robot):
+    joints = twin.movable_joints(robot)
+    assert len(joints) >= 7, 'six arm joints and a gripper, at least'
+    controlled = {}
+    for plugin in robot.iter('plugin'):
+        if plugin.get('filename') == twin.CONTROLLER:
+            controlled[plugin.find('joint_name').text] = plugin.find('topic').text
+            assert plugin.find('use_velocity_commands').text == 'true'
+    assert controlled == {j: twin.command_topic(j) for j in joints}
+
+
+def test_the_twin_carries_every_simulation_view(robot, simulation_views):
+    sensors = {s.get('name') for s in robot.iter('sensor')}
+    missing = set(simulation_views) - sensors
+    assert not missing, f'the twin cannot show {missing}'
+
+
+# --- the twin's world ---------------------------------------------------------
+
+def test_the_world_has_no_gravity_and_a_coarse_step(world):
+    assert '<gravity>0 0 0</gravity>' in world
+    assert f'<max_step_size>{twin.TWIN_STEP_S}</max_step_size>' in world
+    # Elements, not text: the world's own comments name the contact system.
+    root = ET.fromstring(world)
+    plugins = {p.get('filename') for p in root.iter('plugin')}
+    assert 'gz-sim-contact-system' not in plugins
+    # Still the same enclosure: its walls, and the system that renders.
+    assert 'gz-sim-sensors-system' in plugins
+    assert any(m.get('name') == 'enclosure' for m in root.iter('model'))
+
+
+def test_a_world_that_changed_shape_is_refused():
+    with pytest.raises(ValueError):
+        twin.twin_world('<sdf><world name="w"></world></sdf>')
+
+
+def test_cmake_builds_and_installs_the_twin_world_and_scripts():
+    text = CMAKE.read_text(encoding='utf-8')
+    assert 'arm_world_twin.sdf' in text
+    assert 'scripts/twin_description.py' in text
+    assert 'scripts/twin_follower.py' in text
+
+
+# --- what the twin puts on the ROS graph ----------------------------------------
+
+def _bridged(text):
+    return re.findall(r'ros_topic_name="([^"]+)"', text)
+
+
+def test_the_twin_never_bridges_a_clock():
+    """A /clock from the twin would put the arm view on sim time with the
+    real arm - /clock is how the station decides it is on a simulator."""
+    text = LAUNCH.read_text(encoding='utf-8')
+    assert '/clock' not in _bridged(text)
+    assert 'gz.msgs.Clock' not in text
+
+
+def test_the_twin_bridges_only_simulation_views(simulation_views):
+    topics = _bridged(LAUNCH.read_text(encoding='utf-8'))
+    assert topics, 'no bridged topics found - has the launch file changed?'
+    expected = {f'/cameras/{c}/{t}' for c in simulation_views
+                for t in ('image_raw', 'camera_info')}
+    assert set(topics) == expected
+
+
+def test_the_twin_bridges_lazily():
+    text = LAUNCH.read_text(encoding='utf-8')
+    assert text.count('lazy="True"') == len(_bridged(text))
+
+
+def test_the_twin_has_a_partition_of_its_own():
+    text = LAUNCH.read_text(encoding='utf-8')
+    assert '<set_env name="GZ_PARTITION"' in text
+
+
+# --- the follower -------------------------------------------------------------
+
+def test_a_mimic_joint_follows_its_leader(robot):
+    mimic_of = twin.mimics(robot)
+    assert mimic_of, 'the gripper linkage should be mimic joints'
+    joints = twin.movable_joints(robot)
+    follower_joint, (leader, multiplier, offset) = next(iter(mimic_of.items()))
+    out = follower.targets({leader: 0.4}, joints, mimic_of)
+    assert out[leader] == 0.4
+    assert out[follower_joint] == pytest.approx(multiplier * 0.4 + offset)
+
+
+def test_a_joint_nobody_reported_is_left_where_it_is(robot):
+    """Better held than snapped to zero - zero is through the ceiling."""
+    out = follower.targets({'joint1': 0.5}, twin.movable_joints(robot),
+                           twin.mimics(robot))
+    assert out == {'joint1': 0.5}

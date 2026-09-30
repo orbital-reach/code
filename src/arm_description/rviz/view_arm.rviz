@@ -175,6 +175,20 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /scene_objects/markers
       Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: JointHighlight
+      Namespaces:
+        links: true
+        selected_ring: true
+        selected_sphere: true
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /arm_teleop/joint_highlight
+      Value: true
     - Class: rviz_default_plugins/Axes
       Enabled: false
       Length: 0.1

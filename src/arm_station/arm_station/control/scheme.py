@@ -34,10 +34,19 @@ KIND_SLIDER = 'slider'         # one axis, self-centring
 KIND_BUTTON = 'button'         # one button, momentary
 KIND_SWITCH = 'switch'         # one button, drawn lit from latched state
 KIND_CHOICE = 'choice'         # several buttons, one at a time
+# One button per joint of the arm, drawn from /robot_description. It carries
+# NO /joy semantic: /joy only has "previous" and "next", and a picker that
+# faked a direct choice by pressing "next" N times would race the arm's own
+# answer. It asks on /arm_teleop/select_joint instead - a request topic like
+# the set_* ones, which selects rather than drives - and is lit from
+# /arm_teleop/selected_joint, like a switch.
+KIND_JOINT_PICKER = 'joint_picker'
 
 AXIS_KINDS = (KIND_JOYSTICK, KIND_SLIDER)
 BUTTON_KINDS = (KIND_BUTTON, KIND_SWITCH, KIND_CHOICE)
-KINDS = AXIS_KINDS + BUTTON_KINDS
+# Kinds that fill a whole row of the button grid.
+FULL_ROW_KINDS = (KIND_CHOICE, KIND_JOINT_PICKER)
+KINDS = AXIS_KINDS + BUTTON_KINDS + (KIND_JOINT_PICKER,)
 
 # How many semantics each kind takes. None means "one or more".
 ARITY = {
@@ -46,6 +55,7 @@ ARITY = {
     KIND_BUTTON: 1,
     KIND_SWITCH: 1,
     KIND_CHOICE: None,
+    KIND_JOINT_PICKER: 0,
 }
 
 
@@ -111,7 +121,12 @@ def _parse_control(raw, where, problems):
         return None
 
     # `semantic` for the single-semantic kinds, `semantics` for a choice.
-    if 'semantics' in raw:
+    if ARITY[kind] == 0:
+        if 'semantic' in raw or 'semantics' in raw:
+            problems.append(f'{where}: a {kind} sends no /joy semantic')
+            return None
+        semantics = []
+    elif 'semantics' in raw:
         semantics = raw['semantics']
         if not isinstance(semantics, list) or not semantics:
             problems.append(f'{where}: semantics must be a non-empty list')

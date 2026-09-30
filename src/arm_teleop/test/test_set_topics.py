@@ -21,7 +21,7 @@ import pathlib
 from ament_index_python.packages import get_package_share_directory
 from arm_teleop.cartesian_teleop import (
     BUTTON_ENCLOSURE, BUTTON_GRAVITY_LOCK, BUTTON_HALT, BUTTON_HEAD_MODE,
-    CartesianTeleop, HEADING_LOCK_DOWN, HEADING_LOCK_HORIZONTAL,
+    BUTTON_LOCK_HORIZONTAL, CartesianTeleop, HEADING_LOCK_DOWN, HEADING_LOCK_HORIZONTAL,
     HEADING_LOCK_NONE, MODE_CARTESIAN, MODE_HEAD, MODE_HOME, MODE_JOINT_EDIT,
     NUM_AXES,
 )
@@ -54,10 +54,12 @@ class Arm:
         self.modes = []
         self.enclosure = []
         self.halted = []
+        self.locks = []
         node.traj_pub.publish = self.sent.append
         node.mode_pub.publish = lambda msg: self.modes.append(msg.data)
         node.enclosure_pub.publish = lambda msg: self.enclosure.append(msg.data)
         node.halted_pub.publish = lambda msg: self.halted.append(msg.data)
+        node.heading_lock_pub.publish = lambda msg: self.locks.append(msg.data)
 
     # -- input -------------------------------------------------------------
 
@@ -180,6 +182,54 @@ def test_heading_lock_is_case_and_space_insensitive(arm):
     assert arm.node.heading_lock == HEADING_LOCK_HORIZONTAL
 
 
+# The station lights its lock buttons from /arm_teleop/heading_lock, so every
+# change has to be published - including the two the arm makes on its own.
+
+def test_setting_a_heading_lock_publishes_it(arm):
+    arm.set_mode(MODE_HEAD)
+    arm.set_heading_lock(HEADING_LOCK_HORIZONTAL)
+    assert arm.node.heading_lock == HEADING_LOCK_HORIZONTAL
+    assert arm.locks[-1] == HEADING_LOCK_HORIZONTAL
+    arm.set_heading_lock(HEADING_LOCK_NONE)
+    assert arm.locks[-1] == HEADING_LOCK_NONE
+
+
+def test_the_button_publishes_the_lock_too(arm):
+    arm.set_mode(MODE_HEAD)
+    arm.press(BUTTON_LOCK_HORIZONTAL)
+    assert arm.locks[-1] == HEADING_LOCK_HORIZONTAL
+
+
+def test_re_sending_a_heading_lock_publishes_nothing(arm):
+    arm.set_mode(MODE_HEAD)
+    arm.set_heading_lock(HEADING_LOCK_HORIZONTAL)
+    before = len(arm.locks)
+    arm.set_heading_lock(HEADING_LOCK_HORIZONTAL)
+    assert len(arm.locks) == before, 'an idempotent set republished'
+
+
+def test_a_lock_the_pose_cannot_reach_is_reported_released(arm, monkeypatch):
+    from arm_teleop import cartesian_teleop as ct
+    arm.set_mode(MODE_HEAD)
+    monkeypatch.setattr(ct.cf, 'aim_joints_for_lock', lambda *a, **k: None)
+    arm.set_heading_lock(HEADING_LOCK_DOWN)
+    assert arm.node.heading_lock == HEADING_LOCK_NONE
+    assert arm.locks[-1] == HEADING_LOCK_NONE, 'a button would stay lit'
+
+
+def test_aiming_the_head_reports_the_lock_released(arm):
+    from arm_teleop.cartesian_teleop import AXIS_HEAD_NOD
+    arm.set_mode(MODE_HEAD)
+    arm.set_heading_lock(HEADING_LOCK_HORIZONTAL)
+    assert arm.node.heading_lock == HEADING_LOCK_HORIZONTAL
+    arm.node.lock_goal = None           # the lock has been taken
+    axes = [0.0] * NUM_AXES
+    axes[AXIS_HEAD_NOD] = 0.5
+    arm.node._tick_head(axes)
+    assert arm.node.heading_lock == HEADING_LOCK_NONE
+    assert arm.locks[-1] == HEADING_LOCK_NONE, 'a button would stay lit'
+
+
 # --- gravity lock ----------------------------------------------------------
 
 def test_gravity_lock_can_be_set_both_ways(arm):
@@ -275,3 +325,57 @@ def test_an_idempotent_halt_does_not_drop_a_drag(arm):
     arm.node.jog_goal['wrist'] = 1.0
     arm.set_halted(True)
     assert arm.node.jog_goal, 'an idempotent set had a side effect'
+
+
+# --- before the first /joint_states ----------------------------------------
+#
+# The station draws its panel as soon as /arm_teleop/mode arrives, and that is
+# latched at startup, before any joint state exists. Switching into HEAD or
+# CARTESIAN in that window ran FK on q_cmd=None and killed the node, taking
+# the arm with it (found 2026-09-30, from the station's own mode request).
+# These topics are reachable by anything on the network and must never do that.
+
+@pytest.fixture
+def unseeded(urdf):
+    rclpy.init()
+    node = CartesianTeleop(parameter_overrides=[
+        Parameter('robot_description', Parameter.Type.STRING, urdf),
+    ])
+    live = Arm(node)            # no feedback: q_cmd is still None
+    assert node.q_cmd is None
+    yield live
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+@pytest.mark.parametrize('request_', [
+    ('set_mode', MODE_HEAD), ('set_mode', MODE_JOINT_EDIT), ('set_mode', MODE_HOME),
+    ('set_heading_lock', HEADING_LOCK_DOWN), ('set_gravity_lock', True),
+    ('set_enclosure', False), ('set_halted', True),
+], ids=lambda r: f'{r[0]}:{r[1]}')
+def test_a_request_before_the_first_joint_state_is_survived(unseeded, request_):
+    name, value = request_
+    getattr(unseeded, name)(value)
+    unseeded.node._tick()
+
+
+@pytest.mark.parametrize('button', range(NUM_BUTTONS))
+def test_a_button_before_the_first_joint_state_is_survived(unseeded, button):
+    unseeded.press(button)
+    unseeded.node._tick()
+
+
+def test_the_first_joint_state_still_seeds_a_mode_chosen_early(unseeded):
+    unseeded.set_mode(MODE_HEAD)
+    assert unseeded.node.mode == MODE_HEAD
+    unseeded.feedback(HOME)
+    assert unseeded.node.q_cmd is not None
+    assert unseeded.node.target is not None
+
+
+def test_a_lock_asked_for_before_the_arm_reports_is_refused(unseeded):
+    """Remembering it would light "Point down" over a head that is not."""
+    unseeded.set_mode(MODE_HEAD)
+    unseeded.set_heading_lock(HEADING_LOCK_DOWN)
+    assert unseeded.node.heading_lock == HEADING_LOCK_NONE
+    assert HEADING_LOCK_DOWN not in unseeded.locks

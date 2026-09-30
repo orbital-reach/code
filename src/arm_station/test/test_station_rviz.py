@@ -68,3 +68,24 @@ def test_the_station_view_shows_everything_else(station, developer):
 def test_the_station_view_looks_from_the_same_place(station, developer):
     assert station['Global Options'] == developer['Global Options']
     assert station['Views']['Current'] == developer['Views']['Current']
+
+
+def test_the_station_view_shows_no_debugging_axes(station):
+    """BaseAxes and EEAxes were for developers. In front of a child they are
+    three more coloured bars that mean nothing (user request, 2026-09-30).
+    Disabled, not deleted, so the drift check above still pairs the two
+    configs display for display; the developer view keeps them."""
+    for display in station['Displays']:
+        if display['Class'] == 'rviz_default_plugins/Axes':
+            assert display['Enabled'] is False, display['Name']
+
+
+def test_the_station_view_keeps_the_control_directions(station):
+    (triad,) = [d for d in station['Displays'] if d['Name'] == 'ControlFrame']
+    assert triad['Enabled'] is True
+    assert triad['Topic']['Value'] == '/arm_teleop/control_frame'
+
+
+def test_the_developer_view_still_has_its_axes(developer):
+    names = {d['Name'] for d in developer['Displays'] if d.get('Enabled')}
+    assert {'BaseAxes', 'EEAxes'} <= names

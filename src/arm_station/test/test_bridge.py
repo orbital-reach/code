@@ -262,6 +262,62 @@ def test_camera_info_is_what_reports_liveness(qapp, ros_context):
     assert seen[0] == 'overhead'
 
 
+def test_a_simulation_view_is_subscribed_only_while_watched(qapp, ros_context):
+    """An unshown group must hold no subscription at all.
+
+    Gazebo's cameras are always_on 0 behind lazy bridges, so a subscriber is
+    the only thing that makes one render. Counted from a second node, which
+    sees the graph the way the bridge's lazy side does.
+    """
+    from arm_station.cameras.registry import GROUP_SIMULATION, Camera
+
+    real = Camera(id='watch_test_real', label='Real')
+    sim = Camera(id='watch_test_sim', label='Sim', group=GROUP_SIMULATION)
+    bridge = StationBridge(node_name='station_gui_watch_test',
+                           cameras=[real, sim])
+    bridge.start()
+    observer = Node('camera_watch_observer')
+
+    def subscribers(camera):
+        return (observer.count_subscribers(camera.image_topic),
+                observer.count_subscribers(camera.info_topic))
+
+    try:
+        assert _pump(qapp, observer, lambda: subscribers(real) == (1, 1)), \
+            'the exhibit cameras were never subscribed'
+        assert subscribers(sim) == (0, 0), \
+            'a simulation view was subscribed before anything showed it'
+
+        bridge.watch_group(GROUP_SIMULATION, True)
+        assert _pump(qapp, observer, lambda: subscribers(sim) == (1, 1)), \
+            f'showing the simulation views did not subscribe them: {subscribers(sim)}'
+
+        bridge.watch_group(GROUP_SIMULATION, False)
+        assert _pump(qapp, observer, lambda: subscribers(sim) == (0, 0)), \
+            f'hiding the simulation views left subscriptions: {subscribers(sim)}'
+        assert subscribers(real) == (1, 1), 'the switch took the real cameras with it'
+    finally:
+        observer.destroy_node()
+        bridge.stop()
+
+
+def test_watching_before_start_is_remembered(qapp, ros_context):
+    """station_app may flip the switch before the bridge's node exists."""
+    from arm_station.cameras.registry import GROUP_SIMULATION, Camera
+
+    sim = Camera(id='watch_early_sim', label='Sim', group=GROUP_SIMULATION)
+    bridge = StationBridge(node_name='station_gui_watch_early', cameras=[sim])
+    bridge.watch_group(GROUP_SIMULATION, True)
+    bridge.start()
+    observer = Node('camera_watch_early_observer')
+    try:
+        assert _pump(qapp, observer,
+                     lambda: observer.count_subscribers(sim.info_topic) == 1)
+    finally:
+        observer.destroy_node()
+        bridge.stop()
+
+
 def test_an_encoding_we_cannot_draw_emits_nothing(qapp):
     """A tile then ages out to STANDBY, which is the honest answer."""
     from arm_station.ui.camera_view import frame_from_ros

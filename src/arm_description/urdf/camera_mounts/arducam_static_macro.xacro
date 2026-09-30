@@ -14,11 +14,9 @@
 
      Topics follow docs/station-contracts.md section 5 exactly:
          cameras/<id>/image_raw      cameras/<id>/camera_info
-     with frame_id <id>_optical_frame. The wrist camera publishes the same
-     topic shape as of 2026-09-29, though it still stamps
-     camera_optical_frame rather than wrist_optical_frame - its link names
-     predate this contract and renaming them reaches into MoveIt, RViz and
-     the teleop tests. See docs/station-roadmap.md. -->
+     with frame_id <id>_optical_frame. The wrist camera follows the same
+     contract as of 2026-09-29 - topics and wrist_optical_frame alike, which
+     test_sim_cameras.py holds. -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <!-- id      becomes every name: link, joint, sensor, topic, frame. It must
@@ -27,6 +25,7 @@
        parent  the frame it is bolted to. base_link for enclosure cameras:
                the enclosure is fixed relative to the arm's base, and
                enclosure.yaml already expresses its bounds in that frame.
+               wrist_camera_link for sim_wrist, which rides on the arm.
        xyz/rpy where it sits and where it looks, in `parent`. gz renders along
                the link's +x with +z up, exactly as the wrist camera is built,
                so the aim is the link's own orientation and the sensor needs

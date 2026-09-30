@@ -5,8 +5,10 @@
        that feeds cartesian_teleop's ee_bounds and the RViz markers. Build it
        with:
          xacro arm_world.sdf.xacro enclosure_config:=/abs/path/enclosure.yaml
-       sim.launch.xml does this inline and hands the result to gz_server as a
-       string, so there is no generated file to keep in sync. -->
+       CMakeLists.txt does this at build time and installs the result, because
+       XML launch cannot pass an SDF document to gz_server as a parameter. It
+       builds three: arm_world.sdf, arm_world_open.sdf (no walls) and
+       arm_world_twin.sdf (the station's twin, scripts/twin_description.py). -->
   <xacro:arg name="enclosure_config" default=""/>
   <!-- Whether to build the enclosure at all. These walls are real collision
        geometry, so the teleop guard being switched off at runtime does NOT

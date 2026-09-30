@@ -43,6 +43,18 @@ Both are right-handed (forward, left, up) - x-forward, y-left, z-up, the
 same body-frame convention as REP-103, so the TF this gets broadcast on
 reads correctly in RViz with no axis remapping.
 
+A THIRD: THE CAMERA (2026-09-30)
+--------------------------------
+HEAD's translation keys - and its tilt and yaw, unless a heading lock is
+on - no longer use either variant when a wrist camera is fitted and the
+gravity lock is off. They use camera_basis, which follows the
+camera's picture and so DOES roll when joint6 spins - the opposite of the
+guarantee above, on purpose, because the camera rolls too, and controls
+that stayed put no longer matched what the operator was looking at. The
+guarantee above still holds for control_basis, which HEAD's tilt and yaw
+use while a heading lock is on: the lock owns the elevation, and yaw about
+a rolled camera's up would tip the head off it.
+
 THE VERTICAL SINGULARITY IS REAL AND IS HANDLED HERE
 ----------------------------------------------------
 Point the head straight down - which is exactly what the GROUND_PERP
@@ -124,19 +136,23 @@ LOCK_ACQUIRE_TOL = math.radians(0.5)
 GRADIENT_STEP = 1e-5
 FLAT_SPOT_NUDGE = 0.05
 
-# Triad appearance. Forward is longest and most saturated because it is the
-# one an operator actually has to read at a glance; left and up are there to
-# disambiguate it, not to be measured. Colours follow the RViz axis
-# convention (x red, y green, z blue) so the arrows and an Axes display on
-# the same frame agree with each other.
+# Triad appearance. Colours follow the RViz axis convention (x red, y green,
+# z blue) so the arrows and an Axes display on the same frame agree.
+#
+# Enlarged and made opaque on 2026-09-30, when the station's arm view dropped
+# its debugging Axes and this became the one thing there saying which way
+# the controls go. Forward used to be twice the length of the others,
+# because it was the one to read at a glance; since HEAD's moves follow the
+# camera, the Move stick is left/right and up/down and forward is only the
+# slider, so the side arrows are nearly as long now.
 FORWARD_COLOR = (0.95, 0.25, 0.25, 1.0)
-LEFT_COLOR = (0.30, 0.85, 0.40, 0.85)
-UP_COLOR = (0.30, 0.55, 0.95, 0.85)
-FORWARD_LENGTH = 0.12            # m
-SIDE_LENGTH = 0.06               # m
-SHAFT_DIAMETER = 0.006           # m
-HEAD_DIAMETER = 0.014            # m
-LABEL_HEIGHT = 0.05              # m above the frame origin
+LEFT_COLOR = (0.30, 0.85, 0.40, 1.0)
+UP_COLOR = (0.30, 0.55, 0.95, 1.0)
+FORWARD_LENGTH = 0.30            # m
+SIDE_LENGTH = 0.25               # m
+SHAFT_DIAMETER = 0.02            # m
+HEAD_DIAMETER = 0.045            # m
+LABEL_HEIGHT = 0.29              # m above the frame origin: clear of the up arrow
 LABEL_SIZE = 0.022               # m of text height
 
 
@@ -258,6 +274,28 @@ def control_basis(tip_frame, yaw, levelled):
     left = up * forward          # cross product; see REP-103 x-fwd y-left z-up
     left.Normalize()
     return kdl.Rotation(forward, left, up)
+
+
+def camera_basis(tip_frame, tip_to_camera):
+    """
+    Build the MOVE frame from the wrist camera: columns (forward, left, up).
+
+    forward is the camera's line of sight, left is left in its picture and
+    up is up in its picture, so a push on the Move stick goes the way it
+    looks on the cameras window. `tip_to_camera` is the fixed rotation from
+    the tip frame to the camera's optical frame (REP-103 optical: +z looks,
+    +x is image right, +y is image DOWN), taken from the URDF once.
+
+    This is deliberately the opposite choice from control_basis, which reads
+    only the heading so that spinning joint6 cannot roll it. The camera
+    rolls with joint6, so a frame that did not roll with it disagreed with
+    the picture the moment the head was spun (user request, 2026-09-30).
+    It is also never singular: it comes from a rotation, not a projection,
+    so pointing straight down needs no held azimuth.
+    """
+    cam = tip_frame.M * tip_to_camera
+    x, y, z = cam.UnitX(), cam.UnitY(), cam.UnitZ()
+    return kdl.Rotation(z, -x, -y)
 
 
 def aim_joints_for_lock(elevation_of, q, limits, lock, ladder,
@@ -417,6 +455,13 @@ def _arrow(frame_id, ns, marker_id, direction, length, rgba):
     (marker.color.r, marker.color.g,
      marker.color.b, marker.color.a) = rgba
     return marker
+
+
+def clear_markers():
+    """Build a MarkerArray that removes the triad and its label."""
+    marker = Marker()
+    marker.action = Marker.DELETEALL
+    return MarkerArray(markers=[marker])
 
 
 def frame_markers(frame_id, ns, label):

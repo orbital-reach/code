@@ -489,6 +489,33 @@ def joint_origin_and_axis(j):
     return frame, axis
 
 
+def fixed_rotation(robot, base_link, tip_link, other_link):
+    """
+    (kdl.Rotation from tip_link's frame to other_link's, or None, and why).
+
+    Only defined when the two are rigidly attached - the same movable joints
+    lie on both paths from the base, so the paths part after the last one
+    and differ only by fixed joints. The wrist camera and the tcp are such a
+    pair: both hang off link6. Worked out at zero joint angles, which is
+    exact for such a pair, because a movable joint's angle rotates both
+    paths alike.
+    """
+    if other_link not in {link.name for link in robot.links}:
+        return None, f"there is no link '{other_link}' in this description"
+    paths = {}
+    for link in (tip_link, other_link):
+        joints = chain_joints(robot, base_link, link)
+        frame = kdl.Frame()
+        for j in joints:
+            frame = frame * joint_origin_and_axis(j)[0]
+        movable = [j.name for j in joints if j.type != 'fixed']
+        paths[link] = (frame, movable)
+    if paths[tip_link][1] != paths[other_link][1]:
+        return None, (f"'{other_link}' is not rigidly attached to "
+                      f"'{tip_link}' - a joint moves one and not the other")
+    return (paths[tip_link][0].M.Inverse() * paths[other_link][0].M), None
+
+
 def clamp_joint_step(q, deltas, limits, max_step):
     """
     Add deltas to q, capped at max_step[i] and clamped into limits[i].
@@ -1007,6 +1034,11 @@ class CartesianTeleop(Node):
         self.declare_parameter('robot_description', '')
         self.declare_parameter('base_link', 'base_link')
         self.declare_parameter('tip_link', 'ee_mount')
+        # HEAD's Move controls follow this camera's picture: stick right is
+        # right in its image. Empty, or a link the description lacks (no
+        # camera mount), falls back to the heading-only frame. Stay upright
+        # (the gravity lock) overrides it with true world up either way.
+        self.declare_parameter('camera_frame', 'wrist_optical_frame')
         self.declare_parameter('linear_scale', 0.10)    # m/s at full deflection
         self.declare_parameter('angular_scale', 0.5)    # rad/s at full deflection
         # Re-seed IK from measured joint state every tick instead of chaining
@@ -1129,6 +1161,16 @@ class CartesianTeleop(Node):
         self.n = self.chain.getNrOfJoints()
         self.max_step = joint_step_ceilings(velocities)
         self.hull = LinkHull(robot, base, tip)
+        camera = self.get_parameter('camera_frame').value
+        self.tip_to_camera, why = (fixed_rotation(robot, base, tip, camera)
+                                   if camera else (None, 'camera_frame is empty'))
+        if self.tip_to_camera is None:
+            self.get_logger().info(
+                f'HEAD moves follow the heading, not a camera: {why}')
+        else:
+            self.get_logger().info(
+                f'HEAD moves follow the {camera} picture: right on the stick '
+                'is right in that image')
         for link, kind in self.hull.skipped:
             self.get_logger().warn(
                 f'{link}: {kind} collision geometry is not checked against '
@@ -1214,6 +1256,10 @@ class CartesianTeleop(Node):
         self.levelled = False                  # gravity lock, off by default
         self.heading_lock = HEADING_LOCK_NONE
         self.basis = kdl.Rotation()            # this tick's control frame
+        # The frame HEAD translation uses: the camera's picture, or `basis`
+        # when levelled or when there is no camera. Tilt and turn use it too,
+        # except under a heading lock - see _candidate_target_head.
+        self.move_basis = kdl.Rotation()
         self.frame_origin = kdl.Vector()
         self.frame_label = None                # last label put on the wire
         # Joint vector a freshly taken heading lock is walking to, or None.
@@ -1319,6 +1365,14 @@ class CartesianTeleop(Node):
         # broke. The guard's reasons otherwise go only to this node's log.
         self.blocked_pub = self.create_publisher(
             Bool, '/arm_teleop/blocked', latched)
+        # The heading lock in force: 'none', 'ground-parallel' or
+        # 'ground-facing', the same words /arm_teleop/set_heading_lock takes.
+        # Latched state, so the station can light its lock buttons from the
+        # arm rather than from a click. That matters more here than for any
+        # other switch, because the lock also releases ITSELF - reaching for
+        # the aim controls drops it, and so does a pose that cannot reach it.
+        self.heading_lock_pub = self.create_publisher(
+            String, '/arm_teleop/heading_lock', latched)
         self.tf_broadcaster = TransformBroadcaster(self)
 
         self.dt = 1.0 / TICK_RATE_HZ
@@ -1345,6 +1399,7 @@ class CartesianTeleop(Node):
         self.enclosure_pub.publish(Bool(data=self.enclosure_on))
         self.halted_pub.publish(Bool(data=self.halted))
         self.blocked_pub.publish(Bool(data=self.blocked))
+        self._publish_heading_lock()
         self.mode = self.base_mode = wanted
         if self.mode == MODE_HEAD:
             self.get_logger().info(
@@ -1683,8 +1738,18 @@ class CartesianTeleop(Node):
         """
         if lock == self.heading_lock:
             return
+        if lock != HEADING_LOCK_NONE and self.mode == MODE_HEAD \
+                and self.q_cmd is None:
+            # Refused rather than remembered: nothing can be solved without
+            # a pose, and a remembered lock would light "Point down" on the
+            # station over a head that is not pointing down.
+            self.get_logger().warn(
+                f'no /joint_states yet - ignoring the {lock} heading lock. '
+                'Ask again once the arm has reported where it is.')
+            return
         self.heading_lock = lock
         self.lock_goal = None
+        self._publish_heading_lock()
         if lock == HEADING_LOCK_NONE:
             self.get_logger().info('heading lock released')
             return
@@ -1707,6 +1772,7 @@ class CartesianTeleop(Node):
                 'this pose - the aim joints would hit their stops first. '
                 'Move the arm and try again.')
             self.heading_lock = HEADING_LOCK_NONE
+            self._publish_heading_lock()
             return
         self.lock_goal = goal
         nod, swing = self.head_aim[AXIS_HEAD_NOD], self.head_aim[AXIS_HEAD_SWING]
@@ -1715,6 +1781,10 @@ class CartesianTeleop(Node):
             f'{self.joint_names[nod]} {goal[nod] - self.q_cmd[nod]:+.2f} and '
             f'{self.joint_names[swing]} {goal[swing] - self.q_cmd[swing]:+.2f} '
             'rad; hands off until it arrives.')
+
+    def _publish_heading_lock(self):
+        """Announce the lock in force. Latched, so late joiners get it."""
+        self.heading_lock_pub.publish(String(data=self.heading_lock))
 
     def _heading_lock_elevation(self):
         """Target heading elevation, rad, or None when nothing is locked."""
@@ -1741,9 +1811,8 @@ class CartesianTeleop(Node):
         q_meas, because under closed_loop that trails the command by real
         tracking lag and the drawn frame would shiver. Not self.target,
         because that is only meaningful in the pose-integrating modes and
-        goes stale in JOINT_EDIT and HOME, while this frame is drawn in
-        every mode so the operator can see where "forward" points before
-        switching into HEAD. FK(q_cmd) is valid everywhere and differs from
+        goes stale in JOINT_EDIT and HOME, while this frame is computed in
+        every mode. FK(q_cmd) is valid everywhere and differs from
         self.target only by LMA's own convergence residual, which is
         measured elsewhere in this file at well under a micrometre.
 
@@ -1755,6 +1824,9 @@ class CartesianTeleop(Node):
         tip = self._fk(self.q_cmd)
         self.frame_yaw = cf.sync_yaw(self.frame_yaw, cf.heading(tip))
         self.basis = cf.control_basis(tip, self.frame_yaw, self.levelled)
+        self.move_basis = (
+            self.basis if self.levelled or self.tip_to_camera is None
+            else cf.camera_basis(tip, self.tip_to_camera))
         self.frame_origin = tip.p
 
         transform = TransformStamped()
@@ -1766,18 +1838,44 @@ class CartesianTeleop(Node):
         transform.transform.translation.z = self.frame_origin[2]
         (transform.transform.rotation.x, transform.transform.rotation.y,
          transform.transform.rotation.z,
-         transform.transform.rotation.w) = self.basis.GetQuaternion()
+         transform.transform.rotation.w) = self._triad_rotation().GetQuaternion()
         self.tf_broadcaster.sendTransform(transform)
 
         label = self._control_frame_label()
         if label != self.frame_label:
+            # The label leads with the mode, so this also runs on every mode
+            # change - which is what swaps the triad in and out.
             self.frame_label = label
-            self.frame_marker_pub.publish(
-                cf.frame_markers(cf.CONTROL_FRAME_ID, 'control_frame', label))
+            if self.mode in (MODE_JOINT_EDIT, MODE_HOME):
+                self.frame_marker_pub.publish(cf.clear_markers())
+            else:
+                self.frame_marker_pub.publish(cf.frame_markers(
+                    cf.CONTROL_FRAME_ID, 'control_frame', label))
+
+    def _triad_rotation(self):
+        """
+        Where the triad's arrows point: where THIS mode's move controls go.
+
+        The arrows are labelled forward, left and up, so they have to be
+        the directions a push on the Move controls actually takes. That is
+        base_link's own axes in CARTESIAN, which translates in the fixed
+        base frame, and move_basis in HEAD. Until 2026-09-30 the HEAD frame
+        was drawn in every mode "so you could see where forward points
+        before switching", which on the station told a child flying in
+        CARTESIAN that the stick went somewhere it did not. JOINT_EDIT and
+        HOME have no Move controls, so there the triad is cleared - the TF
+        is still broadcast, just with nothing drawn on it.
+        """
+        if self.mode == MODE_CARTESIAN:
+            return kdl.Rotation()
+        return self.move_basis
 
     def _control_frame_label(self):
         """One line of RViz text saying what the triad currently means."""
-        bits = [self.mode, 'levelled' if self.levelled else 'head-tilt']
+        bits = [self.mode, 'world' if self.mode == MODE_CARTESIAN
+                else 'levelled' if self.levelled
+                else 'camera' if self.tip_to_camera is not None
+                else 'head-tilt']
         if self.heading_lock != HEADING_LOCK_NONE:
             bits.append(f'lock: {self.heading_lock}')
         if not self.enclosure_on:
@@ -1824,7 +1922,16 @@ class CartesianTeleop(Node):
         Called at startup and on every return to CARTESIAN. See _set_mode
         for why skipping it on that second path is the bug that eats the
         whole feature.
+
+        A no-op until the first /joint_states, which calls this itself.
+        Before then there is no commanded pose to aim at, and FK on None
+        raised - so a mode switch that arrived in that window (the station
+        draws its panel on /arm_teleop/mode, which is latched before any
+        joint state exists; also the m key) killed the node outright, and
+        the arm with it (2026-09-30).
         """
+        if self.q_cmd is None:
+            return
         self.target = self._fk(self.q_cmd)
 
     def _ik_seed(self):
@@ -2462,10 +2569,12 @@ class CartesianTeleop(Node):
         Integrate one tick of input into a new target pose, in the head frame.
 
         The only difference from _candidate_target: translation is rotated
-        through self.basis first, so a key means a direction relative to
-        where the tool is LOOKING rather than a fixed base axis, and the
-        tilt/yaw pair turn about that frame's own left and up rather than
-        about base y and z.
+        through self.move_basis first, so a key means a direction in the
+        wrist camera's picture (or relative to where the tool is LOOKING,
+        with no camera or with Stay upright on) rather than a fixed base
+        axis. The tilt/yaw pair turn about the same frame's left and up
+        (the triad's green and blue arrows) rather than about base y and z -
+        except under a heading lock, where they keep self.basis; see below.
 
         The lock slew rides the same `scale` as everything else on purpose.
         It is a commanded rotation like any other, so when the ladder
@@ -2476,19 +2585,27 @@ class CartesianTeleop(Node):
         cand = kdl.Frame(self.target)
         lin = kdl.Vector(*[axes[i] * self.linear_scale * self.dt * scale
                            for i in AXIS_LINEAR])
-        cand.p = self._clamp_target_position(cand.p + self.basis * lin)
+        # Moves follow the camera's picture (move_basis).
+        cand.p = self._clamp_target_position(cand.p + self.move_basis * lin)
 
         step = self.angular_scale * self.dt * scale
         tilt = axes[AXIS_HEAD_TILT] * step
         yaw = axes[AXIS_HEAD_YAW] * step
-        # Pre-multiplied, like _candidate_target's RPY, because these axes
-        # are expressed in base_link - self.basis' columns already are.
-        if tilt:
-            cand.M = kdl.Rotation.Rot(self.basis.UnitY(), tilt) * cand.M
-        if yaw:
-            cand.M = kdl.Rotation.Rot(self.basis.UnitZ(), yaw) * cand.M
-
         lock = self._heading_lock_elevation()
+        # Tilt and turn about the move frame too, so they pitch and pan the
+        # camera in its own picture (user request, 2026-09-30) - but NOT
+        # under a heading lock. There the lock owns the elevation, and
+        # "turn" about a rolled camera's up would tip the head off it and
+        # fight the lock every tick; turning about self.basis' up, which
+        # stays in the vertical plane, just swings it round under the lock.
+        turn_basis = self.basis if lock is not None else self.move_basis
+        # Pre-multiplied, like _candidate_target's RPY, because these axes
+        # are expressed in base_link - both bases' columns already are.
+        if tilt:
+            cand.M = kdl.Rotation.Rot(turn_basis.UnitY(), tilt) * cand.M
+        if yaw:
+            cand.M = kdl.Rotation.Rot(turn_basis.UnitZ(), yaw) * cand.M
+
         if lock is not None:
             cand.M = cf.slew_toward_lock(cand.M, lock, self.frame_yaw, step)
         return cand

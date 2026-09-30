@@ -539,6 +539,172 @@ only from the file, this session recommended against RViz, and the user wanted
 RViz. Before arguing from a deferral's written rationale, ask the person why
 they parked it: their reason is the one that decides whether it still holds.
 
+### Lessons from the simulation views (2026-09-30)
+
+**pytest from the workspace root tests the INSTALLED copy, not your edit.** The
+workspace is built without `--symlink-install`, so `install/arm_station/.../site-packages/arm_station`
+is a copy, and after `source install/setup.bash` it comes first on the path.
+Run from `~/arm_ws`, pytest imports that copy. Run from inside
+`src/arm_station`, it imports the source tree. So the same command tests
+different code depending on where it is run, and nothing says which. The
+symptom that showed it: **a negative control that should have failed passed**.
+Breaking `bridge.py` on purpose changed nothing, because the tests never loaded
+`bridge.py` from `src/`. The reverse is worse: a green run after an edit
+proves nothing until `colcon build` has copied the edit over. Check before
+trusting either result:
+
+```bash
+python3 -c "import arm_station; print(arm_station.__file__)"   # install/... or src/...?
+```
+
+To test the source tree from the root, put it first:
+`PYTHONPATH=$PWD/src/arm_station:$PYTHONPATH`. Otherwise rebuild before every
+run. Tests that read files by path, such as `test_sim_cameras.py` and
+`test_station_rviz.py`, always see the source tree whichever way they are run.
+
+**A Gazebo camera can be checked without a screen.** Subscribe from a
+throwaway rclpy script and save the `rgb8` message with
+`PIL.Image.frombytes('RGB', (width, height), bytes(data))`. It is quicker than
+`xwd` (above), works headless, and shows exactly what the station would get,
+`frame_id` included.
+
+**Measure the claim a design rests on.** The switch only subscribes to the
+side on screen because the Gazebo cameras render only while subscribed. That
+was a comment in the xacro until it was measured: `gzserver` used 109% of a
+core with the views unwatched, 136% with six subscribed, and 109% again
+afterwards. The measurement is utime plus stime from `/proc/<pid>/stat`, read
+twice 10 s apart, divided by `getconf CLK_TCK`. `top` averages over its own
+interval and is harder to line up with a subscriber you started.
+
+**A Gazebo arm driven by JointPositionControllers stops short of every
+target: check where it spawned.** The twin's joints start at zero, and at zero
+this arm stands straight up through the 0.45 m ceiling. With collisions on, it
+spawned wedged there. Commanded to a pose, every joint moved a little in some
+direction and none arrived, which looks like bad gains or a broken topic. The
+topics were fine (`gz topic -l` listed all twelve). Removing the arm's
+collisions made every joint land exactly, within a second. Anything spawned
+without `initial_positions` starts at zero, so check that pose against the
+walls first.
+
+**XML launch cannot pass an SDF world to `gz_server` as a string.** It goes
+through yaml.safe_load and the whole launch aborts:
+
+```
+[ERROR] [launch]: Caught exception in launch (see debug for traceback): Unable to parse the value of parameter world_sdf_string as yaml. If the parameter is meant to be a string, try wrapping it in launch_ros.parameter_descriptions.ParameterValue(value, value_type=str)
+```
+
+`arm_gazebo/CMakeLists.txt` already said so, which is why every world here is
+a file built at build time; the twin's is too (`arm_world_twin.sdf`).
+`arm_world.sdf.xacro`'s header claimed the opposite and has been corrected.
+A URDF is different: `<param ... type="str">` works for it, as for
+`robot_state_publisher`.
+
+**`pkill -f` killed its own shell again** (2026-09-30), the fourth time,
+while tearing down a spike: `pkill -f "twin_spike.launch"` matched the Bash
+tool's own command line, and the command died with exit code 144. The trap is
+above; kill by PID from `ps -eo pid,comm`, or by process group.
+
+**The real `main()` can be clicked headless.** Replace `QApplication.exec_`
+with a function that starts a QTimer and then calls the real one. The timer
+finds the widget through `app.topLevelWidgets()`, clicks the real button, and
+saves `window().grab()` to a PNG. That drove `station_app.main()` against a
+live mock stack, through the same wiring the desktop icon uses, which no unit
+test reaches. `exec_` is static, so call the saved original with no
+arguments; passing the app gives:
+
+```
+TypeError: exec_(): too many arguments
+```
+
+**Measure the case the user will hit, not the easy one.** "The twin is gone
+within a second of one SIGINT" was measured with nothing watching its
+cameras. The user's first real flips were with six views watched, and the
+twin's log (`/tmp/arm_station_twin.log`) showed three problems:
+- `gzserver` ignoring SIGINT for 5 s
+- the follower dying with a KeyboardInterrupt traceback in its cleanup
+- the bridge segfaulting
+
+Two causes:
+- **Signalling the whole group gave every child SIGINT twice**, once from
+  the station and once from the launch. Signal the launch alone.
+- **gzserver hangs on exit while cameras are rendering, some of the time.**
+  It hung in 2 of 5 watched stops, once for 15 s through SIGINT and SIGTERM.
+  The station now SIGKILLs the group 6 s after asking.
+
+The bridge's -11 on exit happens on every stop, watched or not. That line
+is noise, not the fault:
+
+```
+[ERROR] [bridge_node-4]: process has died [pid 63959, exit code -11, cmd '/opt/ros/jazzy/lib/ros_gz_bridge/bridge_node --ros-args --log-level info --ros-args -r __node:=twin_camera_bridge -r __ns:=/ --params-file /tmp/launch_params_28vb9lwc'].
+```
+
+Read the station's own logs after the user has
+used a feature. They record what was actually done, which no test did.
+
+**Counted, not recalled: again.** The roadmap first said `test_twin_process.py`
+had 18 tests. `pytest --collect-only` said 16.
+
+**Stuck on the loading screen? Read the stack's log before anything else.**
+The splash stays up until `station_supervisor` sees `joint_state_broadcaster`
+and `arm_trajectory_controller` active. So a stack that never started looks
+exactly like a slow one, and the GUI itself is fine. The desktop icon's logs
+are in `/tmp` (or `$TMPDIR`):
+
+```bash
+cat /tmp/arm_station_stack.log            # did the launch abort? (it did, 2026-09-30)
+tail /tmp/arm_station_supervisor.log      # "Stack NOT ready - splash held" and never READY
+```
+
+That took two commands on 2026-09-30. The cause was the new-node trap
+further down this section.
+
+**Two sessions can be editing this working tree at once.** On 2026-09-30 a
+second Claude session was adding the joint picker in the same `~/arm_ws`
+while this one built the simulation views. The first sign was `git status`
+listing nine files this session had never opened. Three things follow:
+
+- Run `git status` before committing, and again before building. A file you
+  did not touch is someone else's work in progress, not noise.
+- `colcon build --packages-select arm_station` installs everything in
+  `src/arm_station`, the other session's half-finished edits included, and
+  the desktop icon then runs it. Say so before building a shared package.
+- Commit only your own hunks (`git add -p`), and never the other side's
+  files. Both sessions editing `bridge.py` and `station_app.py` is normal;
+  sweeping the other's lines into your commit is the mistake.
+
+A message from the other session is how this was sorted out. Neither side
+reverted or rebuilt the other's work without asking.
+
+**Two test files with one name, in two packages, break a combined pytest run.**
+Neither package's tests have an `__init__.py`, so pytest imports both as the
+top-level module `test_twin`, and collection stops before a single test runs:
+
+```
+E   _pytest.pathlib.ImportPathMismatchError: ('test_twin', '/home/orbitalreach/arm_ws/src/arm_gazebo/test/test_twin.py', PosixPath('/home/orbitalreach/arm_ws/src/arm_station/test/test_twin.py'))
+```
+
+(The summary line at the bottom, `ERROR  - _pytest.pathlib.ImportPathMismatchError: ('test_twin', ...`,
+is cut short. The full line above is from a reproduction, with this repo's
+paths filled in.)
+
+`colcon test` runs each package alone, so it never sees this; running
+`src/*/test` together in one pytest run does. Give test files names unique
+across the workspace. The station's is `test_twin_process.py` for this
+reason.
+
+**Ask what the operator will see and do, not which mechanism to build.** The
+first version of the simulation views asked: only while the Gazebo sim runs,
+or also on the real arm? The user picked the first, sensibly: it was
+recommended, and "Gazebo" is what the feature is made of. What the option
+never said was its consequence: *the desktop icon runs no Gazebo, so the
+switch will not appear there, and you will need a terminal to see it*. The
+user's requirement was the desktop icon and no terminal, so a whole round was
+built, tested and documented for the wrong goal. When the choices are
+technical, write each option as what it looks like from the operator's chair,
+especially the case where it does nothing. This is the same lesson as
+"a parked decision's recorded reason may not be the operator's", from the
+other direction.
+
 ### Lessons from the teardown hunt (2026-09-28)
 
 The fixes are recorded above. These are about how the hunt itself went wrong,
@@ -583,6 +749,79 @@ Run a script, too, rather than only reading it.
 for real, a set value survives (LOCALHOST stays LOCALHOST), and SUBNET only
 fills in when the variable is unset. That matches the `set-if-unset` in the
 `.dsv` beside it, not the `.sh`.
+
+### A launch file is live the moment it is saved; a new node is not (2026-09-30)
+
+Adding `joint_highlight` to `robot.launch.xml` stopped the user's desktop-icon
+station at its loading screen. The whole stack aborted at start:
+
+```
+[ERROR] [launch]: Caught exception in launch (see debug for traceback): executable 'joint_highlight' not found on the libexec directory '/home/orbitalreach/arm_ws/install/arm_teleop/lib/arm_teleop'
+```
+
+`arm_bringup` is symlink-installed, so the edited launch file went live when it
+was saved. A new `console_scripts` entry point in `arm_teleop` exists only after
+`colcon build --packages-select arm_teleop`. **Build the package that owns a new
+node before you save the launch file that starts it**, on any machine where
+someone might press the icon. The reverse also catches people out: `arm_station`
+is a plain copy under `install/`, not a symlink, so GUI edits reach the icon only
+after `colcon build --packages-select arm_station`. Tests run from
+`src/arm_station` import the source tree, so they cannot tell you this.
+
+### "had stderr output" is not a failed build (2026-09-30)
+
+Every `colcon build` that includes `arm_station` ends with this line, which
+reads like a failure:
+
+```
+1 package had stderr output: arm_station
+```
+
+It is setuptools complaining that `arm_station.missions_seed.first_flight` and
+the other seed folders are "absent from the `packages` configuration". They are
+data, not code, and `test_packaging.py` already proves that they ship. What
+matters is the `Summary:` line: `N packages finished` and no `failed`. Or read
+the exit codes directly:
+
+```bash
+grep -oE "JobEnded: \{[^}]*\}" log/latest_build/events.log    # every rc should be 0
+```
+
+On 2026-09-30 this was taken for a failed build. The build had worked, and
+the GUI change it was supposed to install was already there.
+
+### Your shell and the icon can import different copies of a package (2026-09-30)
+
+Symptom: a change shows in every check run from an agent's or developer's
+shell, and does not show on the station, or in any run launched under
+`env -i`. Nothing errors. Here it was the control-frame triad: three rebuilt
+sizes produced three identical screenshots.
+
+Cause: when a package moves from `--symlink-install` to a plain
+`colcon build`, the old symlinked `build/<pkg>` stays on `PYTHONPATH` in every
+shell that sourced the workspace **before** the change, ahead of the new
+copy under `install/`. That shell imports the source tree. A fresh
+environment, which is what the desktop icon and `env -i` get, imports the
+installed copy, so it runs whatever was last *built*. Check which one runs:
+
+```bash
+env -i HOME="$HOME" PATH=/usr/bin:/bin bash -c 'source /opt/ros/jazzy/setup.bash && source ~/arm_ws/install/setup.bash && python3 -c "import arm_teleop.control_frame as c; print(c.__file__)"'
+```
+
+A path under `install/` means the icon needs a rebuild before it shows a
+source change. For a screenshot of unbuilt code, launch with
+`export PYTHONPATH=$HOME/arm_ws/src/<pkg>:$PYTHONPATH`, and say that you did.
+
+### A URDF cannot be passed as `-p` on the command line
+
+```
+rclpy._rclpy_pybind11.RCLError: failed to initialize rcl: Couldn't parse parameter override rule: '-p robot_description:=<?xml version="1.0" ?>
+```
+
+rcl's `-p` parser gives up on the XML. To run a node that needs
+`robot_description` outside a launch file, write it to a params file,
+`{node_name: {ros__parameters: {robot_description: <xml>}}}`, and pass
+`--params-file`. A launch file's `<param>` already does exactly that.
 
 ## 5. What the Pi actually has
 

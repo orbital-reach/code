@@ -39,11 +39,14 @@ SIM_ALL_EXES='(ros_gz_bridge/bridge_node|ros_gz_sim/gzserver|robot_state_publish
 # and not the exe one above - it is matched by argv[0]==python3 plus its
 # path in the args. Spawners exit on their own once the controller is
 # active; they are here so a launch killed mid-startup leaves none behind.
+# twin_follower.py is the station's SIMULATION-views twin (D-019). The
+# station stops the twin itself, and its gzserver and bridge are matched
+# above; this is for a follower orphaned when that could not happen.
 # The operator station's GUI, supervisor and camera_pi_power are here so
 # that run_station.sh's teardown - which is this list - takes them too. It
 # has to find them by name: they are started with `ros2 run`, whose node is
 # a CHILD of the PID the script holds, and outlives that wrapper's kill.
-SIM_ALL_PY='(scene_object_markers[.]py|arm_teleop/((cartesian|keyboard|gripper)_teleop|joint_edit_markers|enclosure_markers)|arm_station/(station|station_supervisor|camera_pi_power)|controller_manager/spawner|rqt_image_view|ros2 launch arm_(gazebo|bringup))'
+SIM_ALL_PY='(scene_object_markers[.]py|twin_follower[.]py|arm_teleop/((cartesian|keyboard|gripper)_teleop|joint_edit_markers|enclosure_markers)|arm_station/(station|station_supervisor|camera_pi_power)|controller_manager/spawner|rqt_image_view|ros2 launch arm_(gazebo|bringup))'
 
 # sim_find_procs <exe_regex> <python_regex> -> PIDs, one per line.
 # Skips this shell and its parent so a script never matches itself.

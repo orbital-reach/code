@@ -99,3 +99,56 @@ cameras:
     source: sim
     port_path: ''
     description: The whole trailer, for finding where everything is.
+
+  # ---- Simulation views -------------------------------------------------
+  # Cameras that exist only inside Gazebo, on the other side of the cameras
+  # window's CAMERAS / SIMULATION switch. They are not stand-ins for hardware
+  # and never become usb: nobody is going to bolt a camera into each top
+  # corner of the enclosure. The station only offers the switch while a
+  # simulator is running (it asks whether /clock has a publisher), and only
+  # subscribes to these while the switch is on SIMULATION - the Gazebo sensors
+  # are always_on 0, so an unwatched view renders nothing.
+  #
+  # Their own ids, `sim_` first, rather than a second source for `overhead` or
+  # `wrist`: the OptiPlex's sim shares a ROS domain with the camera Pi, and
+  # one topic carrying two cameras' frames would flicker between them.
+  # Placed in arm_description/urdf/arm.urdf.xacro; test_sim_cameras.py holds
+  # the two files together.
+  - id: sim_front_left
+    label: Front-left corner
+    source: sim
+    group: simulation
+    description: From high in the front-left corner, looking down at the arm.
+
+  - id: sim_front_right
+    label: Front-right corner
+    source: sim
+    group: simulation
+    description: From high in the front-right corner, looking down at the arm.
+
+  - id: sim_back_left
+    label: Back-left corner
+    source: sim
+    group: simulation
+    description: From high in the back-left corner, looking down at the arm.
+
+  - id: sim_back_right
+    label: Back-right corner
+    source: sim
+    group: simulation
+    description: From high in the back-right corner, looking down at the arm.
+
+  - id: sim_overhead
+    label: Top down
+    source: sim
+    group: simulation
+    description: Straight down from the ceiling, right above the arm.
+
+  # A second sensor in the same place as the wrist camera, not the wrist
+  # camera itself: `wrist` becomes a real USB camera once its bracket is
+  # printed, and this one has to keep working in the sim after that.
+  - id: sim_wrist
+    label: Arm camera
+    source: sim
+    group: simulation
+    description: Rides on the arm and looks where the gripper points.

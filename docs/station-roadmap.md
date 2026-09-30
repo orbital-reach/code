@@ -26,7 +26,7 @@ node.
 | Where it lives | `src/arm_station` (ament_python), plus small additions to `arm_teleop` and `arm_bringup` |
 | Where it runs | **The station host, in the trailer** — an x86 mini-desktop (OptiPlex 5060 SFF) as of D-015; was the Pi 4 until RViz froze it. WSL2 is the development host only — D-011 |
 | Toolkit | PyQt5 (Qt5, apt) — see decision D-002 |
-| Current phase | **P4** cameras DONE 2026-09-29 — all three halves: real video from the capture Pi reaches the GUI, and four sim cameras publish the contract topics — and **P5** deployment, launcher and the two-machine DDS link done. P0 2026-09-17, P1 2026-09-19, P3 2026-09-20; P2 is demo-complete with only its hamburger menu outstanding. The ARM VIEW is live RViz since 2026-09-29 (D-018) |
+| Current phase | **P4** cameras DONE 2026-09-29 — all three halves: real video from the capture Pi reaches the GUI, and four sim cameras publish the contract topics — and **P5** deployment, launcher and the two-machine DDS link done. P0 2026-09-17, P1 2026-09-19, P3 2026-09-20; P2 is demo-complete with only its hamburger menu outstanding. The ARM VIEW is live RViz since 2026-09-29 (D-018); the cameras window gained simulation views on 2026-09-30 (D-019) |
 
 ## The rule for this file
 
@@ -652,6 +652,260 @@ rather than pretend they are free.
 reachable by anything on the network, and a typo in a shell must not take down the
 node holding the arm up.
 
+### Left and right were backwards on every stick · `FIXED 2026-09-30`
+
+Reported on Move (Fly the hand) and Aim (Point the head): up and down were
+right, left and right were reversed. It was every stick, not two. `/joy` uses
+the gamepad convention, left = +1, and the keyboard follows it (`a` and the
+left arrow send +1). The on-screen stick reports right = +1, because that is
+what its knob is drawn from, and `ControlPanel._on_axis_pair` passed it on
+unchanged. The flip now happens there, so the widget stays in screen terms.
+Turn the hand and Tilt and turn flipped with the others; nobody had reported
+them yet.
+
+`test_a_stick_sends_on_the_axes_its_scheme_names` had asserted the wrong sign,
+which kept the bug in place. `test_every_stick_sends_left_and_up_as_positive`
+checks every stick in both modes and fails on the old code. `test_the_convention_is_the_keyboards`
+reads `keyboard_teleop.AXIS_KEYS` rather than restating it.
+
+**"Right" means the arm's right**, as if standing behind it and facing the way
+it faces. That is the keyboard's meaning too. On screen it depends on the
+viewpoint: RViz's default view has +y pointing to the lower right, so the arm's
+right points toward the upper left of the screen.
+
+**Evidence (2026-09-30, the OptiPlex, domain 77 localhost, mock stack):** the
+real `ControlPanel` published `/joy`, and TF and `/joint_states` were read back.
+
+```
+Move pushed RIGHT  -> tcp y -0.079 -> -0.126   (the arm's right)
+Move pushed UP     -> tcp x +0.187 -> +0.227   (forward, unchanged)
+Aim pushed RIGHT   -> joint1 -0.454 -> -0.884  (clockwise from above)
+```
+
+### Tilt and turn follow the camera, except under a heading lock · `DONE 2026-09-30`
+
+Asked for once the triad showed the camera frame: in Point the head, Tilt
+and turn now rotate about that frame's left and up, which are the triad's
+green and blue arrows. So tilt pitches the camera up or down in its own
+picture, and turn pans it left or right, however the head is spun.
+
+**Under a heading lock (Keep level, Point down) they keep the old,
+heading-derived axes.** The lock owns the elevation. Turning about a rolled
+camera's up would tip the head off it and fight the lock every tick, while
+turning about the heading frame's up just swings the head round under it.
+Tilt already fought a lock before this change and still does.
+
+`test_camera_frame.py`: with no lock, a tilt or a turn rotates the target
+about `move_basis`' left or up, and still does after joint6 spins 90 deg.
+Under a lock the turn is about `basis`' up.
+
+### The control triad shows each mode's own directions · `DONE 2026-09-30`
+
+The triad is what the station's arm view offers as "which way the controls
+go", so it now shows exactly that. Fly the hand gets base_link's axes, which
+is the frame CARTESIAN translates in. Point the head gets the camera frame.
+One joint and Going home show no triad, because they have no move controls;
+in One joint the joint colouring takes over. Before this, the HEAD frame was
+drawn in every mode, so in Fly the hand the arrows pointed somewhere the
+stick did not go.
+
+`test_camera_frame.py` checks, in CARTESIAN, that a push left moves the
+target along the triad's own left arrow, that HEAD's triad is `move_basis`,
+and that JOINT_EDIT and HOME publish a lone DELETEALL with the arrows back
+after. Drawing the HEAD frame in every mode again fails 2 of those tests.
+Seen in `station_arm.rviz` on the OptiPlex (mock stack, domain 77) in all
+three modes.
+
+### The arm view drops its debugging axes; the control triad grows · `DONE 2026-09-30`
+
+`BaseAxes` and `EEAxes` are disabled in `station_arm.rviz`, but not deleted,
+so `test_the_station_view_shows_everything_else` still pairs it with
+`view_arm.rviz` display for display. The developer view keeps both. What
+stays is the `control_frame` triad, the arrows saying where the controls go.
+It is now 0.30 / 0.25 m long, with 20 mm shafts and fully opaque; it was
+0.12 / 0.06 m with 6 mm shafts. The side arrows are nearly as long as forward
+now, because since the camera frame the Move stick is left/right and
+up/down. `test_station_rviz.py` holds the station side.
+
+**Evidence:** a screenshot of `station_arm.rviz` on the OptiPlex (domain 77,
+mock stack, HEAD): no base or tool axes, and the triad clearly visible from
+the default view. The first three screenshots showed no change at all, and
+the doubled test marker that settled why is described in
+`station-gui-testing.md` section 4 ("Your shell and the icon can import
+different copies").
+
+### Point the head moves the way the camera sees · `DONE 2026-09-30`
+
+Reported: with the head spun, the wrist camera's picture rolled but the Move
+controls did not, so right on the stick stopped being right on the screen.
+HEAD's move frame came from the heading alone, and
+`control_frame.control_basis` promised that spinning joint6 could never roll
+it. Correct for the frame, and wrong for an operator steering by the camera.
+
+Now, with a camera fitted and Stay upright off, **HEAD translation follows
+the wrist camera's picture** (`control_frame.camera_basis`): stick right is
+image right, stick up is image up, and the slider moves along its line of
+sight. The RViz triad shows the same frame. Stay upright still means true
+world up. Tilt and turn are unchanged on purpose: with the head locked
+facing the ground, turning about the camera's own up would tip it off the
+ground and fight the lock. **Superseded the same day**: tilt and turn now
+follow the camera too, except under a heading lock. See "Tilt and turn
+follow the camera" above.
+
+The camera's rotation from `tcp` comes from the URDF (`fixed_rotation`,
+refusing any link a joint moves separately). It is 180 deg with the gripper
+fitted and 0 deg without it, so the tip's own x/y would have been exactly
+backwards in one configuration. `test_camera_frame.py` runs both, and checks
+the node against a separate FK solve out to `wrist_optical_frame`, not
+against the node's own rotation. Pointing translation back at the old frame
+fails 2 of its tests.
+
+**Evidence (2026-09-30, the OptiPlex, domain 77 localhost, mock stack):** the
+real `ControlPanel` in Point the head. Each push is a 0.4 s stick push. The
+direction of travel of `tcp` is read against `wrist_optical_frame` from TF,
+which `robot_state_publisher` broadcasts independently of the teleop node.
+Spin between rounds uses the panel's Spin slider:
+
+```
+spin 0, image right (-0.13,-0.99,+0.01)   left/right -1.00/+1.00 image right   up/down +1.00/-1.00 image up
+spin 1, image right (-0.47,-0.85,-0.23)   left/right -1.00/+1.00               up/down +1.00/-1.00
+spin 2, image right (-0.82,-0.20,-0.53)   left/right -1.00/+1.00               up/down +1.00/-1.00
+cross-axis component on every push: 0.00
+```
+
+The first attempt at this measurement drove the arm into the -y wall, and
+the next push's reading inherited the leftover motion. Pairing each push with
+its opposite and letting it settle fixed that. **Not checked:** a real camera's
+picture. This trusts that the physical camera is mounted the way the URDF
+says, which the sim camera is by construction.
+
+`arm_teleop` 351 passed, 1 skipped (`test_camera_frame.py`: 19).
+
+### Point the head gets its lock buttons, and a startup crash is fixed · `DONE 2026-09-30`
+
+Reported: Point the head had no buttons to aim the head at the ground. The
+"Keep the hand" row (Keep level / Point down / Free aim) was there, but in Fly
+the hand. `cartesian_teleop` applies a heading lock only in HEAD, and in
+CARTESIAN it logs `heading locks only apply in HEAD mode` and waits, so the
+buttons did nothing a child could see. The row is now "Keep the head", in HEAD
+only.
+
+**The row could never have lit.** The arm reported its lock nowhere, and the
+lock also releases itself: touching the nod or swing drops it, and so does a
+pose that cannot reach it. `cartesian_teleop` now latches
+`/arm_teleop/heading_lock`, republished on every change including those two,
+and the row lights only from that. The panel also forgot a lit choice on
+relayout, which never showed because nothing had ever lit one. It remembers it
+now.
+
+**Found while checking it: a mode switch before the first `/joint_states`
+killed `cartesian_teleop`.** The station's own mode request did it on the mock
+stack:
+
+```
+TypeError: 'NoneType' object is not iterable
+```
+
+The traceback runs `_on_set_mode` -> `_set_mode` -> `_reseed_target` ->
+`_fk(self.q_cmd)` with `q_cmd` still `None`. The node dies, and the arm with
+it. The station opens that window: it draws its panel on the latched
+`/arm_teleop/mode`, which exists before any joint state. Probing every request
+against an unseeded node found three crashers with the one cause: `set_mode
+HEAD` (or CARTESIAN), `/joy` button 11 (Look mode, the `m` key), and a heading
+lock straight after either. `_reseed_target` is now a no-op until the first
+joint state, which seeds the target itself, as the startup code already
+assumed. A lock asked for in that window is refused, not remembered, because a
+remembered lock would light Point down over a head that is not pointing down.
+`test_set_topics.py` sends every set topic and all 15 buttons to an unseeded
+node; with the guard removed, 4 of them fail.
+
+**Evidence (2026-09-30, the OptiPlex, domain 77 localhost, mock stack):** the
+real `ControlPanel` and `StationBridge` were run offscreen against it.
+
+```
+mode dropdown -> HEAD                   arm: "mode: CARTESIAN -> HEAD"
+"Keep the head" row                     Keep level / Point down / Free aim, Free aim lit
+press Point down                        arm: "heading lock: ground-facing. Taking it by
+                                        turning joint4 -0.59 and joint5 +0.08 rad"
+                                        /arm_teleop/heading_lock = ground-facing; Point down lit
+nudge Aim                               arm: "aiming the head released the heading lock"
+                                        /arm_teleop/heading_lock = none; Free aim lit
+```
+
+`arm_station` 742 passed; `arm_teleop` 332 passed, 1 skipped, with flake8 and
+pep257 clean.
+
+### Pick a joint, and see which one · `DONE 2026-09-30`
+
+In JOINT_EDIT the panel had only "Joint before" and "Next joint". A child had
+to press through every joint to reach one, and nothing on screen said which
+joint was selected. Both are fixed, and the arm is now colored to match.
+
+- [x] **One button per joint** (`joint_picker`, a new scheme kind), numbered
+  base first and filled with that joint's color. It replaces the two stepping
+  buttons in `default.yaml`; the keyboard's `[` and `]` still step through.
+- [x] **Lit by the arm.** A press asks on `/arm_teleop/select_joint`, the request
+  topic `joint_edit_markers` already used, and the button lights only when
+  `/arm_teleop/selected_joint` comes back. That is the same rule as every switch
+  here. The selection can also come from the keyboard or from RViz, and the lit
+  button follows it either way.
+- [x] **The arm is colored to match**: `arm_teleop/joint_highlight.py`. In
+  JOINT_EDIT each link is tinted with the color of the chain joint that moves
+  it, so the whole gripper is joint6's color. The selected joint's links are in
+  full color and the rest dimmed. A translucent sphere and a ring about its axis
+  mark the selected joint. Outside JOINT_EDIT it draws nothing at all.
+- [x] **One palette**, `arm_teleop/config/joint_colors.yaml`, read by both sides
+  and assigned by position in the chain, so a 5- or 7-DOF arm needs no edit. No
+  red, because red is STOP.
+
+**Why not /joy.** `/joy` has only "previous" and "next". Faking a direct choice
+by pressing "next" N times would race the arm's own answer. Selecting a joint
+drives nothing, so a request topic like the `set_*` ones fits, and invariant 4
+is unaffected.
+
+**Why the ring and not only the sphere.** On the myCobot 280, joint1 and joint2
+share one origin exactly (`joint_edit_markers`' docstring has the measurement).
+A sphere alone looks the same for both. The ring shows which way the joint
+turns, and that is what differs. `test_joint1_and_joint2_are_told_apart_by_their_rings`
+compares the two in `base_link`. In each marker's own frame they are the same
+circle, and the first version of that test got this wrong.
+
+**How the tint works.** RViz's RobotModel cannot be recolored at runtime, so
+each tinted link is a second copy of its own visual mesh, frame-locked to the
+link, with embedded materials off. It is drawn 1.5% larger (`GROW`), because two
+identical meshes in one place z-fight.
+
+**Evidence (2026-09-30, the OptiPlex, domain 77 localhost, mock stack):**
+
+```bash
+python3 -m pytest test/ -q        # in src/arm_station, snap vars unset
+#   -> 715 passed   (test_joint_picker.py: 28)
+python3 -m pytest test/ -q        # in src/arm_teleop
+#   -> 304 passed, 1 skipped   (test_joint_highlight.py: 22; flake8, pep257 clean)
+
+ros2 launch arm_bringup robot.launch.xml rviz:=false keyboard:=false
+rviz2 -d src/arm_description/rviz/station_arm.rviz
+# /arm_teleop/select_joint joint2 -> mode JOINT_EDIT, selected_joint joint2
+#   xwd of RViz: every link in its joint's color, link2 bright yellow, the
+#   others dimmed, a yellow ring in the vertical plane at the shoulder
+# joint1 -> an orange ring, horizontal, around the column
+# CARTESIAN (before any selection) -> the plain grey arm, nothing extra
+```
+
+Breaking the code on purpose turned the new tests red, as it should. A picker
+that lit itself on the click failed 1 test. Shifting the station's palette by
+one joint failed 4. Walking fixed joints into the list failed 3.
+
+**Tuned by eye, once.** At `DIM_MIX = 0.45` the green and cyan links looked
+nearly as bright as a selected blue one in RViz, so the selected part did not
+stand out. It is now 0.70.
+
+**Not yet seen:** the buttons in the real station window, beside its embedded
+RViz. The panel was rendered offscreen, and the RViz half was shot in a
+standalone `rviz2` on the station's config. `arm_station` was rebuilt at 10:00 so
+the icon has it; that package installs as a copy, not a symlink
+(`station-gui-testing.md` section 4).
+
 ## P4 — Cameras window · `DONE` 2026-09-29
 
 **All three halves done: station, hardware, simulator.** They are listed separately
@@ -938,6 +1192,81 @@ exactly what to do, because P3's packaging bugs had already taught this repo to
 write that message. A `colcon build --packages-select arm_description` fixed it;
 that package installs `config/` wholesale in CMake, so no new install rule was
 needed.
+
+### Simulation views · `IN PROGRESS` 2026-09-30 (D-019)
+
+A CAMERAS / SIMULATION switch in the cameras window. The SIMULATION side is six
+Gazebo cameras: the four top corners of the enclosure, one straight above the
+arm looking down, and one on the arm with the wrist camera's lens. The switch
+works from the desktop icon. On the mock arm, or later the real one, flipping
+it starts a private twin Gazebo that mirrors `/joint_states`, and flipping back
+stops it. With a full sim running, the sim's own cameras are used instead.
+
+- [x] Six `group: simulation` entries in `cameras.yaml`, each with its own
+  `sim_` id, placed in `arm.urdf.xacro` and bridged in `sim.launch.xml`
+- [x] Each corner and the overhead view aimed at the arm, checked by where the
+  line of sight lands rather than by its angles
+- [x] The twin: `twin.launch.xml`, `twin_description.py`, `twin_follower.py`,
+  and `arm_world_twin.sdf` built by CMake. No collisions, no ros2_control, no
+  `/clock`
+- [x] The station starts the twin on the flip, stops it by process group on
+  the flip back, and restarts it if it dies while shown (`cameras/twin.py`)
+- [x] The switch: offered wherever Gazebo is installed, one arrangement per
+  side, no swaps across it, "Starting the simulation..." until the first view
+- [x] Subscribe on show and drop on hide, against a real rclpy graph
+- [ ] Clicked by a person on the OptiPlex's monitor. The evidence below
+  clicked the real button from a harness, offscreen
+- [ ] Watched following the arm while it moves. The spike tracked a commanded
+  pose exactly; nobody has jogged the mock arm and watched the views follow
+
+**Evidence (2026-09-30, the OptiPlex, domain 77 localhost):**
+
+```bash
+pytest src/arm_station/test src/arm_gazebo/test src/arm_bringup/test   # under env -u, see s4
+#   -> 868 passed. New or grown: test_camera_view.py 59 -> 74,
+#      test_camera_registry.py 34 -> 41, test_bridge.py 14 -> 16,
+#      test_sim_cameras.py 18 -> 30, test_twin.py 13 (arm_gazebo),
+#      test_twin_process.py 18 (arm_station)
+# Negative controls, run against the SOURCE tree (station-gui-testing.md s4):
+#   the bridge subscribing every group from the start -> the subscribe test fails
+#   sim_front_left's yaw with its sign flipped         -> the aim test fails
+
+scripts/run_sim.sh rviz:=false keyboard:=false      # a full sim, under env -i
+#   one frame from each /cameras/sim_*/image_raw: all six 320x240 rgb8, each
+#   stamped <id>_optical_frame, each corner showing the whole arm
+#   gzserver CPU over 10 s: 109.2% with the views unwatched, 136.4% with all
+#   six subscribed (1088 frames, full 10 Hz), 109.2% once they were dropped
+
+ros2 launch arm_gazebo twin.launch.xml partition:=twin_e2e   # the twin alone
+#   fed a fake /joint_states pose: all six views showed it; the only topics it
+#   added to the graph were /cameras/sim_*. No /clock
+#   twin gzserver: 26.2% of a core and 450 MB unwatched, 120.2% six watched
+#   SIGINT to its process group, NOTHING watched -> every process gone in 1 s
+#   ...but the same with six views watched is what the switch does, and there
+#   gzserver hangs on exit some of the time. The user's own flips logged it,
+#   and 5 measured stops with SIGINT to the launch alone (the fix):
+#     0.5 s, 0.5 s, 0.5 s, 6.2 s (SIGKILLed at STOP_WAIT_S), and one before
+#     the fix that ignored SIGINT and SIGTERM for 15 s
+#   ros_gz_bridge exits with -11 on every one of those stops; it is already
+#   on its way out, and nothing is lost
+
+scripts/run_robot.sh rviz:=false keyboard:=false    # the desktop icon's mock stack
+ros2 run arm_station station_supervisor
+python3 click_sim.py     # station_app.main(), offscreen, clicking SIMULATION
+#   12.0s switch visible=True; clicked; group=simulation
+#   16.3s first picture, 4.3s after the click
+#   32.0s pictures in 6 of 6; "Starting the simulation..." hidden
+#   flipped back: no gzserver or twin_follower left running
+```
+
+**The overhead view was mostly arm, so it now looks down through the ceiling.**
+At 0.42 m, inside, the arm's upright home pose nearly reached it and filled
+the picture, and 0.44 m, the highest inside, looked the same. The user asked
+for it raised. Views rendered at 0.42, 0.44, 0.55 and 0.65 m in the twin
+chose 0.55 m: the whole box, the arm at a useful size, seen through the
+translucent ceiling. That depends on the walls staying see-through
+(`visual_rgba` alpha 0.25), and `test_sim_cameras.py` holds the two
+together.
 
 ## P5 — Deployment + hardware seams · `IN PROGRESS`
 

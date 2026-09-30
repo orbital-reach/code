@@ -290,7 +290,7 @@
        Written out rather than iterated because XML launch cannot iterate, and
        because the alternative - a Python launch - would have to give up the
        lazy="True" on each topic, which is what keeps an unwatched camera from
-       costing real-time factor. Three explicit includes is the cheaper trade
+       costing real-time factor. Explicit includes are the cheaper trade
        at this size. cameras.yaml remains the source of truth for WHICH
        cameras exist; test_sim_cameras.py fails if this list and that file
        disagree, so adding one here is a test failure away from being noticed.
@@ -312,6 +312,42 @@
       <arg name="bridge_name" value="gz_camera_bridge_wide"/>
       <arg name="image_topic" value="/cameras/wide/image_raw"/>
       <arg name="info_topic" value="/cameras/wide/camera_info"/>
+    </include>
+
+    <!-- The simulation views (cameras.yaml `group: simulation`). Same lazy
+         bridges: the station only subscribes while its switch is on
+         SIMULATION, so these cost nothing the rest of the time. sim_wrist's
+         is bridged even with camera_mount:=none - with no sensor behind it,
+         it only advertises, and the tile says STANDBY. -->
+    <include file="$(find-pkg-share arm_gazebo)/launch/camera_bridge.launch.xml">
+      <arg name="bridge_name" value="gz_camera_bridge_sim_front_left"/>
+      <arg name="image_topic" value="/cameras/sim_front_left/image_raw"/>
+      <arg name="info_topic" value="/cameras/sim_front_left/camera_info"/>
+    </include>
+    <include file="$(find-pkg-share arm_gazebo)/launch/camera_bridge.launch.xml">
+      <arg name="bridge_name" value="gz_camera_bridge_sim_front_right"/>
+      <arg name="image_topic" value="/cameras/sim_front_right/image_raw"/>
+      <arg name="info_topic" value="/cameras/sim_front_right/camera_info"/>
+    </include>
+    <include file="$(find-pkg-share arm_gazebo)/launch/camera_bridge.launch.xml">
+      <arg name="bridge_name" value="gz_camera_bridge_sim_back_left"/>
+      <arg name="image_topic" value="/cameras/sim_back_left/image_raw"/>
+      <arg name="info_topic" value="/cameras/sim_back_left/camera_info"/>
+    </include>
+    <include file="$(find-pkg-share arm_gazebo)/launch/camera_bridge.launch.xml">
+      <arg name="bridge_name" value="gz_camera_bridge_sim_back_right"/>
+      <arg name="image_topic" value="/cameras/sim_back_right/image_raw"/>
+      <arg name="info_topic" value="/cameras/sim_back_right/camera_info"/>
+    </include>
+    <include file="$(find-pkg-share arm_gazebo)/launch/camera_bridge.launch.xml">
+      <arg name="bridge_name" value="gz_camera_bridge_sim_overhead"/>
+      <arg name="image_topic" value="/cameras/sim_overhead/image_raw"/>
+      <arg name="info_topic" value="/cameras/sim_overhead/camera_info"/>
+    </include>
+    <include file="$(find-pkg-share arm_gazebo)/launch/camera_bridge.launch.xml">
+      <arg name="bridge_name" value="gz_camera_bridge_sim_wrist"/>
+      <arg name="image_topic" value="/cameras/sim_wrist/image_raw"/>
+      <arg name="info_topic" value="/cameras/sim_wrist/camera_info"/>
     </include>
   </group>
 </launch>

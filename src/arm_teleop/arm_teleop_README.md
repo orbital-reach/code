@@ -120,10 +120,29 @@ horizontal, so those two are 56 deg apart and the difference is obvious.
 section were taken from that earlier pose, with the tip at `ee_mount`, and
 say so.)
 
+**With the wrist camera fitted, the translation keys follow its picture**
+(since 2026-09-30): right is right in the camera image, up is up in it, and
+forward is along its line of sight. So when the head spins (joint6) and the
+picture rolls, the directions roll with it. Without a camera
+(`camera_mount:=none`), or with the gravity lock on, they come from the
+heading as described below. Tilt and yaw turn about the same camera frame's
+left and up, so they pitch and pan the camera in its own picture - except
+while a heading lock is on, when they use the heading-derived frame, because
+yaw about a rolled camera's own up would tip the head off the lock. The camera frame comes from the
+`camera_frame` parameter (default `wrist_optical_frame`), and its rotation
+from the tip is read from the URDF once, at startup. The camera sits rolled
+180 deg from `tcp` with the gripper fitted and 0 deg without it, which is
+why the tip's own x/y cannot stand in for it.
+
 The frame is drawn in RViz as a three-arrow triad at the end effector -
 red forward, green left, blue up - with a text label saying which mode is
-live and what is locked. It is published in **every** mode, not just HEAD,
-so you can see where "forward" points before switching.
+live and what is locked. **The arrows show the current mode's own move
+directions** (since 2026-09-30): base_link's fixed axes in CARTESIAN, this
+frame in HEAD, and nothing in JOINT_EDIT and HOME, which have no move
+controls. It used to show the HEAD frame in every mode so you could see
+where forward would point before switching, which meant that in CARTESIAN
+the arrows disagreed with the keys. The `control_frame` TF is still
+broadcast in every mode.
 
 ### Aiming is not IK, on purpose
 
@@ -163,10 +182,11 @@ Two different things wear the word "lock" and conflating them is the
 likeliest way to misread this mode:
 
 - **gravity lock** (`g`) changes only how the translation keys are *read*.
-  Off (the default), forward is exactly where the head looks, tilt
-  included, so forward loses height when the head is looking down. On,
-  forward is that heading flattened to horizontal and up/down is true world
-  up/down. **The tool does not move when you press it** - only the lens.
+  Off (the default), the keys follow the wrist camera's picture, or with
+  no camera, forward is exactly where the head looks, tilt included, so
+  forward loses height when the head is looking down. On, forward is the
+  heading flattened to horizontal and up/down is true world up/down. On the
+  station this is the "Stay upright" switch. **The tool does not move when you press it** - only the lens.
 - **heading lock** (`1` / `2`, released with `0`) constrains the arm's
   actual commanded orientation: `1` holds the heading parallel to the
   ground, `2` holds it facing the ground.
@@ -374,10 +394,12 @@ which joint is selected.
 |---|---|---|---|
 | `/joy` | `sensor_msgs/Joy` | `keyboard_teleop` | the contract above |
 | `/joint_jog` | `control_msgs/JointJog` | `joint_edit_markers` | ring drags, one message per drag event; `displacements` relative to the joint's measured position. Ignored outside JOINT_EDIT |
-| `/arm_teleop/select_joint` | `std_msgs/String` | `joint_edit_markers` | a click on a joint's name (a request) |
+| `/arm_teleop/select_joint` | `std_msgs/String` | `joint_edit_markers`, the station's "Pick a joint" buttons | a click on a joint's name (a request) |
 | `/arm_teleop/mode` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative |
 | `/arm_teleop/selected_joint` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative |
+| `/arm_teleop/joint_highlight` | `visualization_msgs/MarkerArray` | `joint_highlight` | latched. In JOINT_EDIT: each link tinted by the joint that moves it, plus a sphere and a ring about the axis of the selected joint. A lone DELETEALL in every other mode. Colors from `config/joint_colors.yaml`, by position in the chain |
 | `/arm_teleop/halted` | `std_msgs/Bool` | `cartesian_teleop` | latched, authoritative; `gripper_teleop` obeys it |
+| `/arm_teleop/heading_lock` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative: `none`, `ground-parallel` or `ground-facing`. Republished whenever the lock changes, including when it releases itself (aiming the head, or a pose that cannot reach it) |
 | `/arm_teleop/blocked` | `std_msgs/Bool` | `cartesian_teleop` | latched; true when the enclosure refused (or clamped) the last move asked for, and stays true until a move gets through or the enclosure is switched off. The operator station reads it. See `_set_blocked` |
 | `/gripper_controller/joint_trajectory` | `trajectory_msgs/JointTrajectory` | `gripper_teleop` | one point, one tick out, as for the arm |
 | `/wrist_camera/image_raw` | `sensor_msgs/Image` | the camera layer | nothing in `arm_teleop` reads it; watch it in RViz's WristCamera panel. See `docs/wrist-camera.md` |

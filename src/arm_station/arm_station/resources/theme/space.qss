@@ -538,6 +538,26 @@ QPushButton#cameraRestart:hover { color: $text; border: 1px solid $accent_dim; }
 /* Still legible when it cannot be pressed: RESTARTING... is the message. */
 QPushButton#cameraRestart:disabled { background-color: transparent; color: $muted; }
 
+/* CAMERAS / SIMULATION. Lit is the side on screen; there is always one. */
+QPushButton#cameraGroup {
+    background-color: $panel_light;
+    color: $muted;
+    border: 1px solid $border;
+    border-radius: 4px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 1px;
+}
+
+QPushButton#cameraGroup:hover { color: $text; border: 1px solid $accent_dim; }
+
+QPushButton#cameraGroup:checked {
+    background-color: $accent_dim;
+    color: $text;
+    border: 1px solid $accent;
+}
+
 QPushButton#cameraEnlarge {
     background-color: transparent;
     color: $muted;

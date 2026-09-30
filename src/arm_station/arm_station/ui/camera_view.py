@@ -18,6 +18,14 @@ short of headroom. A feed whose pictures stall while its info keeps arriving is
 a rendering problem, not a dead camera, so it says WAITING rather than STANDBY:
 it is coming back on its own, and telling a child otherwise would be wrong.
 
+**CAMERAS / SIMULATION is a switch between two sets of tiles**, the
+registry's `group`. The simulation views exist only inside Gazebo, so the
+switch is only there where one can run (`set_simulation_available`) - the
+station starts its own when nothing else is (`cameras/twin.py`). Each side
+keeps its own arrangement - flipping over and back puts every
+tile where it was. Dragging never crosses the switch: a swap is between two
+cameras on the side being shown.
+
 **Thumbnails are deliberately slow.** They repaint at `THUMBNAIL_HZ`, not at
 whatever rate frames arrive. Four live feeds scaled and blitted every frame is
 the most expensive thing this station does, and the strip is peripheral vision -
@@ -26,15 +34,20 @@ nobody is judging a grasp from a 112-pixel thumbnail.
 
 from PyQt5.QtCore import QMimeData, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QDrag, QImage, QPixmap
-from PyQt5.QtWidgets import (QApplication, QComboBox, QFrame, QGridLayout,
-                             QHBoxLayout, QLabel, QMessageBox, QPushButton,
-                             QSizePolicy, QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFrame,
+                             QGridLayout, QHBoxLayout, QLabel, QMessageBox,
+                             QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
+from arm_station.cameras.registry import GROUP_CAMERAS, GROUP_SIMULATION
 from arm_station.power import sequence as power
 
 STANDBY_TEXT = 'STANDBY'
 WAITING_TEXT = 'WAITING'
 NO_CAMERAS_TEXT = 'No cameras are set up on this station.'
+# Shown on the SIMULATION side until its first view arrives. Starting the
+# twin takes about four and a half seconds on the OptiPlex, and six STANDBY
+# tiles with no explanation read as broken.
+STARTING_SIMULATION_TEXT = 'Starting the simulation...'
 COUNT_LABEL = 'CAMERAS AT ONCE'
 
 # How many tiles the main grid holds, and how they are arranged. Four is the
@@ -88,6 +101,13 @@ POWER_STATUS = {
     power.FAILED_NO_WAKER: 'Could not restart: the power switch is not answering.',
     power.FAILED_SHUTDOWN: 'Could not restart: the camera computer would not shut down.',
     power.FAILED_BOOT: 'The camera computer did not come back on. Ask a grown-up.',
+}
+
+# The switch's two sides, in the registry's group names.
+GROUP_TEXT = {GROUP_CAMERAS: 'CAMERAS', GROUP_SIMULATION: 'SIMULATION'}
+GROUP_TIPS = {
+    GROUP_CAMERAS: 'The cameras watching the arm',
+    GROUP_SIMULATION: 'Views from inside the simulation',
 }
 
 ENLARGE_GLYPH = '\u2922'      # diagonal arrows: grow
@@ -278,6 +298,9 @@ class CamerasPanel(QWidget):
     # off: on a station with six declared and two plugged in, that would be
     # four lines of noise at every start.
     camera_live_changed = pyqtSignal(str, bool)
+    # The group now on screen. station_app subscribes to a group's feeds only
+    # while it is shown, which is what lets Gazebo render nothing for it.
+    group_changed = pyqtSignal(str)
 
     def __init__(self, cameras=(), grid_slots=DEFAULT_GRID_SLOTS, parent=None):
         super().__init__(parent)
@@ -288,8 +311,12 @@ class CamerasPanel(QWidget):
         self._grid_slots = (grid_slots if grid_slots in GRID_LAYOUTS
                             else DEFAULT_GRID_SLOTS)
         self._tiles = {}
-        # Camera ids, in order. The first GRID_SLOTS are in the grid.
-        self._order = [camera.id for camera in cameras]
+        # Camera ids, in order, one list per group. The first grid_slots of
+        # the group being shown are in the grid.
+        self._group = GROUP_CAMERAS
+        self._orders = {group: [c.id for c in cameras if c.group == group]
+                        for group in GROUP_TEXT}
+        self._simulation_available = False
 
         # Which camera is filling the grid on its own, or None for four-up.
         self._enlarged = None
@@ -328,6 +355,22 @@ class CamerasPanel(QWidget):
         self.count_box.activated.connect(
             lambda i: self.set_grid_slots(self.count_box.itemData(i)))
 
+        # Two buttons that light like a switch, rather than a combo box: a
+        # child can see both choices, and which one is on, without opening
+        # anything. Exclusive, so the group never has neither.
+        self.group_buttons = {}
+        self._group_box = QButtonGroup(self)
+        self._group_box.setExclusive(True)
+        for group, text in GROUP_TEXT.items():
+            button = QPushButton(text)
+            button.setObjectName('cameraGroup')
+            button.setCheckable(True)
+            button.setToolTip(GROUP_TIPS[group])
+            button.clicked.connect(lambda _, g=group: self.set_group(g))
+            self._group_box.addButton(button)
+            self.group_buttons[group] = button
+        self.group_buttons[self._group].setChecked(True)
+
         self.restart_button = QPushButton(RESTART_TEXT)
         self.restart_button.setObjectName('cameraRestart')
         self.restart_button.clicked.connect(self._on_restart_clicked)
@@ -340,6 +383,9 @@ class CamerasPanel(QWidget):
         header.addWidget(self.restart_button)
         header.addWidget(self.power_label)
         header.addStretch(1)
+        for button in self.group_buttons.values():
+            header.addWidget(button)
+        header.addSpacing(12)
         header.addWidget(self.count_label)
         header.addWidget(self.count_box)
 
@@ -353,6 +399,7 @@ class CamerasPanel(QWidget):
 
         self._relayout()
         self.set_camera_pi_power(None)
+        self._show_switch()
 
     # --- the camera Pi's power -------------------------------------------
 
@@ -407,8 +454,65 @@ class CamerasPanel(QWidget):
         return dict(self._tiles)
 
     @property
+    def _order(self) -> list:
+        """The shown group's order - the list itself, so a swap edits it."""
+        return self._orders[self._group]
+
+    @property
     def order(self) -> list:
         return list(self._order)
+
+    # --- which side of the switch ----------------------------------------
+
+    @property
+    def group(self) -> str:
+        return self._group
+
+    @property
+    def simulation_available(self) -> bool:
+        return self._simulation_available
+
+    def set_simulation_available(self, available: bool) -> None:
+        """Offer the switch only where the simulation views can be shown.
+
+        That is a machine with Gazebo, where the station can start its twin,
+        or one already running a simulator. Anywhere else - the camera Pi, a
+        station built without arm_gazebo - the switch would lead a child to
+        six STANDBY tiles. Losing it while the views are up puts the cameras
+        back, rather than leaving the window on a side that cannot show
+        anything.
+        """
+        self._simulation_available = bool(available)
+        if not self._simulation_available and self._group == GROUP_SIMULATION:
+            self.set_group(GROUP_CAMERAS)
+        self._show_switch()
+
+    def set_group(self, group: str) -> bool:
+        """Show one side of the switch. False if it is not on offer."""
+        if group not in self._orders or group == self._group:
+            self._check_group_button()
+            return False
+        if group == GROUP_SIMULATION and not self._simulation_available:
+            self._check_group_button()
+            return False
+        self._group = group
+        # Enlarging is a view of one camera, and that camera just left the
+        # screen. Coming back shows the side as it was arranged, four-up.
+        self._enlarged = None
+        self._check_group_button()
+        self._relayout()
+        self.group_changed.emit(group)
+        self.layout_changed.emit()
+        return True
+
+    def _check_group_button(self) -> None:
+        self.group_buttons[self._group].setChecked(True)
+
+    def _show_switch(self) -> None:
+        shown = (self._simulation_available
+                 and bool(self._orders[GROUP_SIMULATION]))
+        for button in self.group_buttons.values():
+            button.setVisible(shown)
 
     @property
     def grid_slots(self) -> int:
@@ -498,7 +602,7 @@ class CamerasPanel(QWidget):
         rearrangement, so restoring puts everything back exactly where it was
         rather than where a swap would have left it.
         """
-        if camera_id is not None and camera_id not in self._tiles:
+        if camera_id is not None and camera_id not in self._order:
             return False
         if camera_id == self._enlarged:
             return False
@@ -519,16 +623,25 @@ class CamerasPanel(QWidget):
 
     def apply_liveness(self, liveness) -> None:
         """Put every tile into the state its camera's info age implies."""
+        any_live = False
         for camera_id, tile in self._tiles.items():
             live = liveness.is_live(camera_id)
             if not live:
                 tile.set_standby()
             elif liveness.is_stalled(camera_id):
                 tile.set_waiting()
+            if live and tile.camera.group == self._group:
+                any_live = True
+            if tile.camera.group != GROUP_CAMERAS:
+                # A simulation view comes and goes with the switch, because
+                # its feed is only subscribed while shown. Announcing that
+                # would log six lines every time someone flipped it.
+                continue
             was = self._live.get(camera_id)
             self._live[camera_id] = live
             if live != was and (live or was is not None):
                 self.camera_live_changed.emit(camera_id, live)
+        self._show_status(any_live)
 
     # --- drawing ---------------------------------------------------------
 
@@ -574,7 +687,17 @@ class CamerasPanel(QWidget):
         self.strip.addStretch(1)
 
         self.strip_frame.setVisible(bool(small))
-        self.status_label.setVisible(not self._tiles)
+        self._show_status()
+
+    def _show_status(self, any_live: bool = False) -> None:
+        if not self._order:
+            self.status_label.setText(NO_CAMERAS_TEXT)
+            self.status_label.setVisible(True)
+        elif self._group == GROUP_SIMULATION and not any_live:
+            self.status_label.setText(STARTING_SIMULATION_TEXT)
+            self.status_label.setVisible(True)
+        else:
+            self.status_label.setVisible(False)
 
 
 def frame_from_ros(msg):
