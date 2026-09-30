@@ -680,6 +680,11 @@ J2 second.**
 > one (HTTP 401), and a refused shutdown is caught as a refusal with the Pi left
 > running. **A full restart from the button has not been run yet**, because it
 > needs the sudoers line below, which only the user can install.
+>
+> **First real press, 2026-09-29 21:47:** the user reported "the button is not
+> working". The node's log showed that it was: the click arrived, the ESP32 check
+> passed, SSH got in, and sudo refused, exactly as designed without the sudoers
+> line. The Pi stayed up. See "The button seems to do nothing", below.
 
 The cameras window has a **RESTART CAMERAS** button (top left). It asks before
 doing anything. Then `camera_pi_power`, a node started by `run_station.sh` beside
@@ -753,3 +758,55 @@ planned.
 **Closing the station mid-restart can leave the Pi off.** Teardown kills
 `camera_pi_power` wherever it is. If that happens between steps 2 and 3,
 `scripts/pi_wake.sh` wakes it, and the node logs `stopped mid-restart`.
+
+### The button seems to do nothing
+
+**Read the node's log before anything else**; it answered this in one line on
+2026-09-29:
+
+```bash
+tail -20 ${TMPDIR:-/tmp}/arm_station_camera_pi_power.log
+```
+
+It looks like nothing happened because the failure is easy to miss. **RESTARTING...**
+lasts about 3 s when the refusal comes at step 2, and the failure sentence under it
+is replaced after `FAILURE_HOLD_S` (30 s), once monitoring sees the Pi `UP` again.
+Look away and the button is simply back. **Open (offered, not decided):** keep the
+failure sentence on screen until the next press.
+
+To check the sudoers line from the OptiPlex without shutting anything down:
+
+```bash
+ssh -o BatchMode=yes orbitalreach@192.168.0.246 'sudo -n -l /usr/sbin/shutdown -h now; ls /etc/sudoers.d/'
+```
+
+### The restart logs in, and logins have crashed this Pi
+
+On 2026-09-29, two hard crashes followed SSH logins within seconds
+(`camera-pi-runbook.md` section 5). The restart's step 2 is an SSH login too.
+It runs one command rather than a shell, but it still opens a session. If a
+login ever crashes the Pi rather than halting it, ping still stops, and the
+sequence carries on regardless. **Unverified guess:** it would then look like
+a success, because the Pi was booted again by about 23:28, less than 2 minutes
+after the 23:26 crash. Nothing records whether it restarted on its own or
+someone woke it. Either way it is a crash and not a
+clean shutdown, so fix the login crash before relying on the button.
+
+### Lessons from building it (2026-09-29)
+
+- **The Pi's login is `orbitalreach`, not `arm`.** The first SSH attempt, as
+  `arm@`, was refused. The station host's account name does not carry over.
+- **Build the safe half against the real hardware first.** Before any sudoers
+  line existed, three things were run for real: the read-only `GET` on the
+  ESP32, the same request with a deliberately wrong password (401), and the
+  refused shutdown. Between them they exercised every real call except the
+  press and the halt, with no way to leave the Pi off.
+- **Try a new node on a private graph.** It ran on `ROS_DOMAIN_ID=77` so its
+  latched `/station/camera_pi/power` could not reach the station on domain 16.
+- **An event used to cut a wait short can start the work it waits for.**
+  `stop()` sets `_requested` so the worker wakes at once, and the worker read
+  that as a restart request. The worker now re-checks `_stop` after clearing
+  the request, so quitting can never start a restart.
+- **A state that clears itself reads as "it did nothing".** That is the symptom
+  above. A failure has to stay on screen until someone has had a chance to read
+  it.

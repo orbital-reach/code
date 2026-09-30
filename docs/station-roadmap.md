@@ -966,7 +966,18 @@ needed.
   `camera_pi_power` node that `run_station.sh` starts (2026-09-29).
   `test_camera_pi_power.py`. The read-only half is verified on the hardware; **a full
   restart from the button has not been run yet**, because it needs a sudoers line on
-  the Pi first. `remote-power.md` section 14 has the line and the reasons.
+  the Pi first. `remote-power.md` section 14 has the line and the reasons. The first
+  real press (21:47) ended in `FAILED_SHUTDOWN` for exactly that reason, with the
+  Pi left running.
+- [ ] **The user installs the sudoers line on the camera Pi, then a full restart
+  from the button**, recorded in `remote-power.md` section 14.
+- [ ] **Keep a failed restart's message on screen until the next press** (offered,
+  not decided). Today it is gone after 30 s, which read as "the button does
+  nothing".
+- [ ] **The camera Pi crashes on SSH login** (`camera-pi-runbook.md` section 5).
+  Its test, masking PipeWire and WirePlumber, is written down and **held by the
+  user: do not run it until asked.** It needs fixing before the button can be
+  trusted, because a restart logs in too.
 - [x] **The MISSION LOG says when, and says what is going on** (2026-09-29). Every
   row carries a wall-clock time (`2:05 PM`), the newest row shows under the summary
   while the log is collapsed, and the station logs its own events alongside the

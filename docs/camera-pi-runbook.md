@@ -314,19 +314,35 @@ boot -1: sshd Accepted password for orbitalreach at 23:26:44; journal ends 23:26
 `user@1000.service`, and with it `pipewire` and `wireplumber`, which are
 `systemctl --user` *enabled* on this image. WirePlumber then probes every V4L2
 camera, the last thing boot -1 logged. That fits both halves of the observation:
-the load arrives at login, and fewer cameras means less of it. The cheap test,
-not yet done, is to mask them on this headless Pi, which has no use for audio or
-screen sharing:
+the load arrives at login, and fewer cameras means less of it.
 
-```bash
-systemctl --user mask --now wireplumber pipewire pipewire-pulse   # as orbitalreach
-```
+**Possible fixes, cheapest first. None has been tried; the user has asked for them
+to be held (2026-09-29), so do not run them until asked.**
 
-If logins still crash with those masked, it is the supply alone, and section 8 of
-`docs/remote-power.md` (replace the PSU) is the answer. **Until then, switch the
-cameras off at the hub before logging in by hand** if the Pi needs to stay up.
-The station's RESTART CAMERAS button logs in with a single command, not an
-interactive shell, but that still opens a session.
+1. **Stop the login from starting PipeWire and WirePlumber.** This headless Pi
+   has no use for audio or screen sharing, and the capture service does not use
+   either (it opens `/dev/v4l/by-path/...` itself). Run this as `orbitalreach`,
+   ideally with the cameras switched off at the hub, since it needs a login:
+
+   ```bash
+   systemctl --user mask --now wireplumber pipewire pipewire-pulse
+   systemctl --user unmask wireplumber pipewire pipewire-pulse     # to undo
+   ```
+
+   Then turn the cameras back on and log in a few times. **If the crashes stop,
+   this was the trigger.** Section 8 of `docs/remote-power.md` still applies,
+   because the margin is still thin.
+2. **Replace the power supply** (`docs/remote-power.md` section 8). This is the
+   answer if logins still crash with (1) done. It is worth doing anyway: the
+   undervoltage warning at every boot is the supply, not the software.
+3. **Workaround in the meantime:** switch the cameras off at the hub before
+   logging in by hand. If the suspect is right, turning them back on while the
+   session is still running may set off the same probe, because WirePlumber
+   watches for new cameras. Safer: log out first. Not yet observed either way.
+
+**The station's RESTART CAMERAS button logs in too.** It runs one command rather
+than a shell, but that still opens a session, so this crash affects it as well
+(`docs/remote-power.md` section 14).
 
 **`pkill -f <pattern>` kills the shell running it.** Already documented in
 `docs/station-gui-testing.md` section 4, which splits the string to avoid it. A

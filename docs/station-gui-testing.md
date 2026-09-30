@@ -476,6 +476,26 @@ the RViz config:
 ros2 topic info /enclosure_markers     # Publisher count: 0 means the launch, not RViz
 ```
 
+### Lessons from RESTART CAMERAS and the log timestamps (2026-09-29)
+
+- **`#panelButton` is a fixed 26 px square**, made for the enlarge/restore glyph.
+  Words on it are clipped to a letter or two, with no error. A button that holds
+  words gets its own object name and rule (`#cameraRestart` in `space.qss`).
+- **A disabled button's default text is nearly invisible on this theme.**
+  "RESTARTING..." has to be readable while the button is disabled, so
+  `:disabled` gets a muted colour and a transparent background rather than
+  Qt's greyed look. Render each state to a PNG (section 1): this showed up only
+  in the render, not in any test.
+- **A prefix on every row breaks every test that compares a whole row.** Adding
+  `2:05 PM   ` in front of each log line failed tests that checked
+  `item.text() == title`. Compare against `endswith(title)`, or strip the time,
+  as `titles()` in `test_log_events.py` does. Also, a fresh strip is not
+  guaranteed to have any given row first, so assert on the set of rows.
+- **"The button is not working" was a message that disappeared.** See
+  `remote-power.md` section 14. Any failure the GUI shows needs to stay until
+  it has been read. When a feature reports it did nothing, read its node's log
+  in `$TMPDIR/arm_station_*.log` before reading any code.
+
 ### Lessons from the arm-view build (2026-09-29)
 
 The traps are recorded above. These are about how the work itself went.
