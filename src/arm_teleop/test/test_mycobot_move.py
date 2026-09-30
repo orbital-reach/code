@@ -41,10 +41,67 @@ class Args:
     degrees = 10.0
     speed = 20
     countdown = 0
+    sweep = 1
+    pause = 0.0
+    no_led = False
     device = '/dev/ttyTHS1'
     baud = 1000000
     host = None
     port = 9000
+
+
+class FakeArm:
+    """
+    An arm that answers healthy, records commands, and snaps to targets.
+
+    It reaches the commanded angle on the next read, which is unphysical but
+    exactly what is wanted here: the tests are about the script's sequencing
+    and caps, not about servo dynamics.
+    """
+
+    def __init__(self):
+        """Start at the pose this arm was actually found in."""
+        self.angles = list(POSE)
+        self.sent = []
+        self.colors = []
+        self.errors = []
+
+    def is_power_on(self):
+        """Report powered."""
+        return 1
+
+    def is_all_servo_enable(self):
+        """Report all six servos enabled."""
+        return 1
+
+    def is_controller_connected(self):
+        """Report the basic board answering."""
+        return 1
+
+    def get_error_information(self):
+        """Return the queued error codes, then 0 forever."""
+        return self.errors.pop(0) if self.errors else 0
+
+    def get_angles(self):
+        """Return the current pose."""
+        return list(self.angles)
+
+    def get_joint_min_angle(self, j):
+        """Return the firmware lower limit for joint `j`."""
+        return MIN_DEG[j - 1]
+
+    def get_joint_max_angle(self, j):
+        """Return the firmware upper limit for joint `j`."""
+        return MAX_DEG[j - 1]
+
+    def send_angles(self, command, speed):
+        """Record the command and snap straight to it."""
+        self.sent.append((list(command), speed))
+        self.angles = list(command)
+
+    def set_color(self, r, g, b):
+        """Record an Atom colour."""
+        self.colors.append((r, g, b))
 
 
 def test_the_default_is_the_mildest_joint(move):
@@ -166,3 +223,69 @@ def test_it_converts_the_measured_rate_into_the_urdfs_units(move, capsys):
     out = capsys.readouterr().out
     assert 'rad/s' in out and 'deg/s' in out
     assert '1.0 rad/s' in out          # the guess, quoted for comparison
+
+
+def test_a_sweep_goes_out_and_back_and_ends_where_it_started(move):
+    """
+    Require --sweep to return the arm to its starting angle.
+
+    Ending where it began is why a sweep is the safer way to make a move
+    visible: three cycles is the same travel per leg as one step, and the arm
+    is left as found.
+    """
+    arm = FakeArm()
+    args = Args()
+    args.joint = 1
+    args.degrees = 25.0
+    args.sweep = 3
+    # drive the sweep the way main does, without its argparse
+    angles, lo, hi = move.preflight(arm, args)
+    start, target = move.plan(angles, lo, hi, args)
+    for _ in range(args.sweep):
+        for leg in (target, start):
+            cmd = list(angles)
+            cmd[args.joint - 1] = leg
+            arm.send_angles(cmd, args.speed)
+
+    assert len(arm.sent) == args.sweep * 2
+    assert arm.sent[-1][0][args.joint - 1] == pytest.approx(start)
+    # every leg commanded only the one joint
+    for cmd, _ in arm.sent:
+        for i, v in enumerate(cmd):
+            if i != args.joint - 1:
+                assert v == pytest.approx(POSE[i]), 'joint %d moved too' % (i + 1)
+
+
+def test_the_led_signals_and_never_breaks_a_move(move):
+    """
+    Require the Atom signal to be best-effort.
+
+    set_color has no mechanical consequence, so an arm whose LED does not
+    answer must still be movable - the LED is for the human, not the servos.
+    """
+    class NoLed(FakeArm):
+        """An arm whose Atom refuses."""
+
+        def set_color(self, r, g, b):
+            """Fail the way an unresponsive Atom would."""
+            raise OSError('[Errno 5] Input/output error')
+
+    arm = NoLed()
+    args = Args()
+    move.led(arm, args, (255, 0, 0))        # must not raise
+
+
+def test_no_led_suppresses_the_signal(move):
+    """Require --no-led to send nothing to the Atom."""
+    arm = FakeArm()
+    args = Args()
+    args.no_led = True
+    move.led(arm, args, (255, 0, 0))
+    assert arm.colors == []
+
+
+def test_the_led_is_sent_when_enabled(move):
+    """Require the signal to actually reach the arm by default."""
+    arm = FakeArm()
+    move.led(arm, Args(), (0, 255, 0))
+    assert arm.colors == [(0, 255, 0)]

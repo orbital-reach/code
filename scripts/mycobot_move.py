@@ -13,6 +13,19 @@ its own opt-in and its own caps, and it announces itself before it starts.
     # or through the relay, if it is up
     python3 scripts/mycobot_move.py --host 192.168.0.184 --joint 6 --degrees 10
 
+THE ARM ANNOUNCES ITSELF, BECAUSE YOU ARE WATCHING THE ARM
+----------------------------------------------------------
+A countdown printed to a terminal is no use to somebody looking at the robot.
+So the Atom LED on the arm carries it too: it **blinks red** through the
+countdown, goes **solid green** the instant a leg of motion is commanded, and
+**blue** when the script is finished and the arm is holding position. Pass
+--no-led to suppress that; the terminal countdown stays either way.
+
+--sweep is the other half of the same problem. A single small step is hard to
+see. `--sweep 3` goes out, comes back, three times, which is the same travel
+per leg but far easier to watch - and it ends where it started, which is its
+own small safety property. It also measures the rate in both directions.
+
 WHY JOINT 6 IS THE DEFAULT
 --------------------------
 It spins the bare output flange. Its servo is one of the small 7 V group, it
@@ -126,6 +139,22 @@ def plan(angles, lo, hi, args):
     return start, target
 
 
+def led(mc, args, colour):
+    """
+    Signal on the arm itself. Never fails the run.
+
+    The Atom is the only output the person at the bench is actually looking at.
+    set_color has no mechanical consequence, so a failure here is cosmetic and
+    must not abort a move that is otherwise fine.
+    """
+    if args.no_led:
+        return
+    try:
+        mc.set_color(*colour)
+    except Exception:                              # noqa: BLE001 - cosmetic
+        pass
+
+
 def watch(mc, joint, start, target, args):
     """Sample the joint as fast as the link allows, and report what it did."""
     samples = []
@@ -188,6 +217,13 @@ def main(argv=None):
                    help='0-100, clamped to %d (default %%(default)s)' % MAX_SPEED)
     p.add_argument('--countdown', type=int, default=5,
                    help='seconds of warning before it moves (default %(default)s)')
+    p.add_argument('--sweep', type=int, default=1,
+                   help='out-and-back cycles; more is easier to WATCH and '
+                        'measures both directions (default %(default)s)')
+    p.add_argument('--pause', type=float, default=1.0,
+                   help='seconds to hold between legs (default %(default)s)')
+    p.add_argument('--no-led', action='store_true',
+                   help="do not signal on the arm's Atom LED")
     p.add_argument('--device', default='/dev/ttyTHS1')
     p.add_argument('--baud', type=int, default=1000000)
     p.add_argument('--host', help='talk to the relay instead of serial')
@@ -208,28 +244,53 @@ def main(argv=None):
     print('  from -> to         %.2f -> %.2f deg  (%+.2f)'
           % (start, target, target - start))
     print('  speed              %d of 100' % speed)
+    print('  sweeps             %d out-and-back (%d legs of motion)'
+          % (args.sweep, args.sweep * 2))
     print('  other five joints  unchanged')
+    print('  ends at            %.2f deg - where it started' % start)
     print('\n  The power switch is the stop. release_all_servos and power_off')
     print('  make the arm LIMP - a raised arm DROPS. Hand near the switch.')
 
     for i in range(args.countdown, 0, -1):
-        print('  moving in %d...' % i)
+        print('  moving in %d...  (the Atom is blinking RED)' % i)
         sys.stdout.flush()
-        time.sleep(1.0)
-    print('\n  *** MOVING NOW ***')
-    sys.stdout.flush()
+        led(mc, args, (255, 0, 0))
+        time.sleep(0.5)
+        led(mc, args, (0, 0, 0))
+        time.sleep(0.5)
 
-    command = list(angles)
-    command[args.joint - 1] = target
-    mc.send_angles(command, speed)
+    legs = []
+    for n in range(args.sweep):
+        for leg_target, where in ((target, 'out'), (start, 'back')):
+            print('\n  *** MOVING NOW *** sweep %d/%d, %s: %.2f deg  '
+                  '(Atom GREEN)' % (n + 1, args.sweep, where, leg_target))
+            sys.stdout.flush()
+            led(mc, args, (0, 255, 0))
 
-    samples = watch(mc, args.joint, start, target, args)
-    print('\n== what it did ==')
-    report(samples, start, target)
+            command = list(angles)
+            command[args.joint - 1] = leg_target
+            mc.send_angles(command, speed)
+
+            other = start if where == 'out' else target
+            legs.append((where, watch(mc, args.joint, other, leg_target, args)))
+            err = mc.get_error_information()
+            if err not in (0, None):
+                led(mc, args, (255, 0, 0))
+                sys.exit('\nSTOPPING: error code %r after the %s leg. 1-6 is a '
+                         'joint limit, 16-19 a collision.' % (err, where))
+            if args.sweep > 1 or where == 'out':
+                time.sleep(args.pause)
+
+    led(mc, args, (0, 0, 255))
+    for where, samples in legs:
+        print('\n== what it did: %s ==' % where)
+        report(samples, samples[0][1] if samples else start,
+               target if where == 'out' else start)
 
     err = mc.get_error_information()
-    print('  error after        %r%s' % (err, '' if err in (0, None) else '   <-- STOP'))
-    print('\nDone. The arm is holding its new pose; the servos were never released.')
+    print('\n  error after all    %r%s'
+          % (err, '' if err in (0, None) else '   <-- STOP'))
+    print('  Atom is BLUE - finished, holding position, servos never released.')
     return 0
 
 
