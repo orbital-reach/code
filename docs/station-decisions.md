@@ -791,6 +791,31 @@ move. `send_angles` may cost more than a read, since the arm has to act on it.
 If it does, that tightens the decimation question in paragraph four — it does
 not revive the in-loop option, which 17 ms of reads already rules out.
 
+**Amended 2026-09-30, after the arm moved.** Two things this decision did not
+know:
+
+- **`set_fresh_mode(1)` is mandatory in the bridge, not optional.** The arm
+  defaults to a sequential queue, and that queue was observed **overlapping
+  commands**: a rep showed 18.19 deg travelled in 0.51 s, needing >= 36 deg/s
+  where the joint does 21, because the previous move was still executing when
+  the next was sent. At 50 Hz that overlap is continuous and unbounded. No
+  overlap occurred in refresh mode.
+- **The "50 Hz problem" paragraph above is sized from the wrong measurement.**
+  Its ~55 Hz relay ceiling was measured with the arm STATIONARY. While the arm
+  moves, reads collapse to **2.6-11 Hz**. Decimation is therefore not a tuning
+  choice - closed-loop state at 50 Hz is not available at all, and
+  `closed_loop:=true` would feed the controller positions up to half a second
+  stale. Refresh mode improves read responsiveness measurably (6 of 12 clean
+  detections against 1 of 12, Fisher p = 0.034) without fixing it.
+
+  **This strengthens the conclusion and invalidates the arithmetic.** An
+  asynchronous bridge is now the only option that works; but first teleop
+  should run `closed_loop:=false` until the read collapse is understood.
+
+Dead time command-to-motion is **19-78 ms, median 44**, of which 4-8 ms is
+`send_angles()` blocking. That part is fine, and it is not what constrains the
+design.
+
 **Would be overturned by:**
 - The relay being replaced by something much faster. A threaded or asyncio
   relay of our own, or a direct serial path, could plausibly reach the

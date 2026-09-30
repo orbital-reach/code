@@ -99,6 +99,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | VS Code's snap env breaks Python | `station-gui-testing.md` s4, and memory | 2 |
 | Process names truncate at 15 chars | `camera-pi-runbook.md` s5 | 2 |
 | An expectation written where a finding belongs | `raspberry-pi.md` s7 — which is an **essay** on it | 3 |
+| Verifying with the wrong tool | this file, "assert the end state" | 1 |
 
 The `pkill` one is the instructive failure. That session **did** grep for it,
 found it, wrote "already documented, I will reference rather than repeat" — and
@@ -148,6 +149,34 @@ Three rules, cheapest first:
   code it describes.
 - **Assert the end state, not the edit.** `assert 'reference="camera_' not in text`
   after the fact catches what a per-edit assertion cannot.
+
+### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
+
+**This repo writes long prose comments inside `.xacro` files**, and the natural
+thing to write in one is a command name with its flags. **XML forbids `--`
+inside a comment.** Mentioning `--ramp` or `--speeds` in a `<!-- ... -->` block
+makes the file malformed:
+
+```
+xml.parsers.expat.ExpatError: not well-formed (invalid token): line 99, column 36
+```
+
+**The trap is that `xacro` accepts it and exits 0.** On 2026-09-30 a comment
+citing two script flags was added to `mycobot_280_macro.xacro`, verified with
+`xacro ... && echo ok`, and passed — while `xml.dom.minidom`, which
+`arm_teleop`'s tests use to read the description, threw immediately. The result
+was **253 test errors from a change that was only a comment**, and a
+verification step that had confirmed nothing.
+
+So: write flag names in xacro comments without the dashes ("its ramp mode"),
+and **verify a description change with a strict parser, not with xacro**:
+
+```bash
+python3 -c "import xml.dom.minidom as m; m.parse('src/arm_description/urdf/mycobot_280/mycobot_280_macro.xacro'); print('OK')"
+```
+
+Better, assert the end state the way the rename rules above say to — scan every
+`<!-- ... -->` in the file for `--` rather than trusting one parser's opinion.
 
 Then grep the whole tree for the old name before committing. In this repo a rename
 reaches `.xacro`, `.xml`, `.rviz`, `.yaml`, `.py` tests and `docs/*.md`, and the

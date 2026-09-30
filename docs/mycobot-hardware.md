@@ -21,6 +21,65 @@ Read section 1 below before touching the arm's computer.
 
 ---
 
+## 0. The numbers, in one place
+
+*Everything below is measured on this arm, 2026-09-30, bare flange. Section 6
+is the working record with the reasoning and the several wrong turns; this is
+what survived. Nothing here is a guess — where a figure is still an estimate it
+says so and points at what is missing.*
+
+### The link
+
+| | Serial, on the Jetson | Through the vendor relay |
+|---|---|---|
+| `get_angles()`, arm **idle** | 8.8–10.7 ms p50 | 17.2 ms p50, 21.5 p95 |
+| sustained, arm **idle** | 102.6 Hz | 55.6 Hz |
+| **while the arm MOVES** | **2.6–11 Hz** | not measured |
+| `send_angles()` | 4–8 ms | not measured |
+| failures | 0 / 200 | 0 / 200 |
+
+**The moving figure is the one that matters and it is 9–40× worse than idle.**
+Every rate number in this repo before 2026-09-30 was taken with a stationary
+arm, which is the condition under which it does not matter.
+
+### The arm
+
+| | |
+|---|---|
+| Joint limits | **firmware, per-joint**: J1 ±168, J2 ±140, J3/J4 ±150, J5 **−155/+160** (asymmetric), J6 ±180 |
+| Position accuracy | **0.77–1.05° undershoot**, a *fixed offset* at every amplitude — no gain error |
+| Velocity, J1 | **0.37–0.40 rad/s at speed 20 of 100.** Other speeds NOT measured |
+| Dead time, command → motion | **19–78 ms, median 44** (7 clean reps; 4–8 ms of it is `send_angles`) |
+| Servo voltages | `[12.2, 12.3, 12.2]` J1–J3, `[7.0–7.6]` J4–J6 — two sizes, both healthy |
+| Position at power-on | **known without homing.** No need to park it anywhere first |
+| `get_fresh_mode()` | **0** by default — a sequential queue. The bridge must set 1 |
+| Error state | 0 throughout every run, including 20+ legs of motion |
+
+### What these mean for the stack
+
+- **The URDF's joint limits were wrong on four of six joints** and are now
+  corrected from the firmware. `joint_velocity` is still `1.0 rad/s` and still
+  ESTIMATED — it is **2.5–2.7× too generous** for speed 20.
+- **`set_fresh_mode(1)` is mandatory in the bridge**, not optional. The
+  sequential queue was observed overlapping commands (section 6).
+- **First teleop should run `closed_loop:=false`.** The command path is fine;
+  the *feedback* path stalls for up to half a second at random, so a closed
+  loop would periodically correct from stale positions.
+- **A blocking driver cannot work.** 17 ms through the relay against a 10 ms
+  control period is nearly two periods. See D-020.
+
+### The three things not yet measured
+
+1. **The speed table.** Only speed 20 is known, and the URDF's velocity limit
+   should be the measured rate at whatever speed teleop actually sends.
+2. **Joints 2–4.** Only J1 and J6 have moved. J1's axis is vertical so it lifts
+   nothing; J2 lifts the whole arm and is probably slower. **Confirm the base is
+   bolted before moving J2.**
+3. **Why reads collapse while moving.** Refresh mode helps measurably
+   (p = 0.034) but does not fix it. This is the main open question.
+
+---
+
 ## 1. The reversibility rule
 
 **Treat the Jetson as appliance firmware, not as a host we administer.** It runs
@@ -1148,6 +1207,11 @@ J6 have been moved so far.
 
 ### Teleop latency: ~150 ms, not the 556 ms first reported
 
+> **SUPERSEDED** by "Teleop latency, measured properly" below, which gets
+> **19–78 ms** from reps that needed no back-correction at all. Kept because
+> the reasoning — how a falsified justification produced a plausible wrong
+> number, and how back-correcting exposed it — is the useful part.
+
 *`--latency` on joint 1, twelve reps, 2026-09-30. **The raw figure was wrong
 and the reasoning behind it was falsified.***
 
@@ -1442,6 +1506,101 @@ suggesting more than a passthrough?" It was.
 So: when a discovery makes a step cheaper, **re-derive the step** rather than
 annotating it. And a scope question from the person who owns the hardware is
 usually load-bearing, not a request for reassurance.
+
+### Measure the thing under the condition it will be used in
+
+**`102.6 Hz` and `2.6-11 Hz` are the same link.** The first was measured with
+the arm stationary, the second while it moved, and every rate figure in this
+repo before 2026-09-30 was the first kind. The whole 50 Hz feasibility argument
+in D-020 was built on a number taken under the one condition where it does not
+matter.
+
+Nothing about the stationary measurement was wrong. It was answering a question
+nobody had.
+
+**Before quoting a number, say out loud what state the system was in when it
+was taken**, and whether that is the state it will be in when the number
+matters. Here that would have been: *"idle — and teleop is never idle."*
+
+### Change one variable
+
+Two runs, two conclusions, neither valid: the poll method changed from
+`get_angles()` to `is_moving()` **and** the fresh mode changed from 0 to 1 in
+the same step. Clean-detection went from 0/12 to 6/12, which proved only that
+one of the two had helped.
+
+The control cost one command and settled it — same tool, fresh mode off, 1/12,
+Fisher p = 0.034. **Refresh mode was the variable.** But that is knowable only
+because the control was run, and it nearly was not: the improvement was so
+large and so welcome that it read as a finding.
+
+**A pleasing result from a two-variable change is the most tempting kind to
+keep.** Run the control precisely then.
+
+### An impossible value is a finding, not noise
+
+A back-corrected dead time of **−0.358 s** cannot exist. The first instinct is
+to clamp it, drop it, or widen a tolerance. Following the arithmetic instead:
+18.19° inside 0.51 s needs ≥36 °/s where the joint does 21 °/s at that speed,
+so the travel was not all caused by the command being timed — the previous move
+was still running.
+
+**That impossible number is how the sequential queue's command overlap was
+discovered**, and it is the reason `set_fresh_mode(1)` is now a hard
+requirement on the bridge rather than a preference. The tool reports it with
+the implied rate now, instead of averaging it into a percentile as it did
+first.
+
+### Report the populations, not the median
+
+Twelve latency reps split 6/6 into two groups differing 20-fold in how well
+each was measured: one polled at 25–64 Hz and caught motion onset directly, the
+other polled at 1.8–3.3 Hz and only saw the joint after it had travelled 11°.
+
+A single median over both is not a compromise between them — it is a number
+describing nothing, and it *understates the uncertainty* by hiding that half
+the data needed a correction as large as its own result. **When a measurement
+comes out bimodal, the bimodality is the result.**
+
+### Verify the justification, not just the measurement
+
+The pattern behind four of the wrong numbers on this task was the same, and it
+is not carelessness about arithmetic. Each time, a measurement was built,
+justified with a claim about the hardware, and shipped — **without the claim
+being checked**, even when the tool was printing the falsifying evidence
+alongside.
+
+The clearest case: `idle read rate 3.6 Hz` was on screen, in a column of the
+same output, while "the arm is idle so reads run at ~100 Hz" was the stated
+reason for trusting the 556 ms figure beside it.
+
+**A measurement's justification is a claim about the world and needs its own
+evidence.** Where the justification is checkable from data the tool already
+collects, make the tool check it and say so.
+
+### Verify with the tool that will read the file, not the one that wrote it
+
+Documenting the velocity finding meant adding a prose comment to
+`mycobot_280_macro.xacro` citing two script flags. **XML forbids `--` inside a
+comment**, so `--ramp` made the file malformed:
+
+```
+xml.parsers.expat.ExpatError: not well-formed (invalid token): line 99, column 36
+```
+
+`xacro` accepted it and exited 0. `xml.dom.minidom`, which `arm_teleop`'s tests
+use to read the description, threw immediately — **253 test errors from a change
+that was only a comment.** The verification step ran, passed, and confirmed
+nothing.
+
+Two things follow, and the second is the general one:
+
+- in this repo's `.xacro` prose, write flag names without the dashes;
+- **a change is verified by the tool that will consume it.** Checking a
+  description with `xacro` when the tests read it with `minidom` is checking a
+  different question. Where the end state is cheaply assertable — every
+  `<!-- ... -->` in the file scanned for `--` — assert that instead of trusting
+  one parser.
 
 ### Two clocks, both wrong
 

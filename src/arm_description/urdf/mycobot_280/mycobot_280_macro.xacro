@@ -92,13 +92,33 @@
                     joint5=[-2.70526,  2.79252],
                     joint6=[-3.12414,  3.12414])}"/>
 
-    <!-- ESTIMATED, not measured. Elephant Robotics does not publish a joint
-         velocity limit, and upstream's YAML says 0, which is unusable. 1.0
-         rad/s is deliberately conservative - the arm is geared and slow, and
-         cartesian_teleop derives its per-tick step ceiling from this number,
-         so guessing high here would let teleop command steps the servos
-         cannot follow. Replace with a measured value once the arm is on the
-         bench: jog one joint through a known angle and time it. -->
+    <!-- STILL ESTIMATED, but no longer unmeasured - and the guess is too
+         GENEROUS, which is the dangerous direction.
+
+         MEASURED 2026-09-30 by timing joint 1 through known angles
+         (scripts/mycobot_move.py, its ramp mode; see
+         docs/mycobot-hardware.md section 6):
+
+           joint 1 at speed 20 of 100 -> 0.37-0.40 rad/s
+
+         So at speed 20 this 1.0 is 2.5-2.7x higher than the arm achieves, and
+         cartesian_teleop - which derives its per-tick step ceiling from this
+         number - would command steps the servos cannot follow. That is exactly
+         the failure the previous version of this comment predicted.
+
+         It is NOT replaced yet, because this value is a MAXIMUM and speed 20
+         is not the arm's maximum speed. Do NOT scale 0.37 rad/s up to speed
+         100: that extrapolation is the mistake CLAUDE.md now has a section
+         about. The rule instead, which needs no extrapolation ever:
+
+           teleop sends only a speed that has been measured, and this value is
+           that speed's measured rate.
+
+         Blocked on: the speed table (mycobot_move.py, its speeds mode),
+         and whether
+         joints 2-4 need their own figures. Joint 1's axis is vertical so it
+         lifts nothing; joint 2 lifts the whole arm and is probably slower, so
+         one shared number may not survive. -->
     <xacro:property name="joint_velocity" value="1.0"/>
 
     <!-- ESTIMATED effort ceilings, N.m. Derived - not invented - from the
