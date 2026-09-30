@@ -425,6 +425,11 @@ removed the desktop and the undervoltage events went to **zero** on the next
 boot — but that removed the *trigger*, not the *margin*. A supply that browns out
 under load is still a supply that browns out under load.
 
+**Borne out the same evening:** it hard-crashed again within seconds of SSH logins,
+with no desktop, and less often with the cameras switched off at the hub. The
+evidence and a suspect (the login's PipeWire/WirePlumber session probing the
+cameras) are in `docs/camera-pi-runbook.md` section 5.
+
 Remote wake is most valuable when the board is reliable once it is up. Built
 first, it would mostly be a remote way to reboot something that should not need
 rebooting. **Replace the PSU, run the board for a while, and see whether there is

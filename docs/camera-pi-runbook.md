@@ -293,8 +293,40 @@ cat /sys/class/hwmon/hwmon1/in0_lcrit_alarm    # 0 = healthy
 ```
 
 Keep other USB loads off the Pi's own ports — a backlit keyboard and later a backlit
-mouse were each implicated. The cameras themselves are on the self-powered hub and
-are not the load that matters.
+mouse were each implicated. ~~The cameras themselves are on the self-powered hub and
+are not the load that matters.~~ **Doubtful since 2026-09-29, below.**
+
+**It still crashes on SSH login, and less with the cameras switched off at the hub**
+(2026-09-29, the user's observation; not yet a controlled test). That is after the
+desktop was removed, so the fix above did not end it. The journal agrees on the
+timing. Two of that evening's three boots end within seconds of a login, with no
+shutdown lines, i.e. a hard crash:
+
+```
+boot -3: sshd Accepted password for orbitalreach at 22:12:37; journal ends 22:12:37
+boot -1: sshd Accepted password for orbitalreach at 23:26:44; journal ends 23:26:47, on: wireplumber[1878]: <WpPortalPermissionStorePlugin:0xaaaab5484790> Failed to call Lookup: GDBus.Error:org.freedesktop.portal.Error.NotFound: No entry for camera
+```
+
+(Boot -2 ended at 22:14:13 with no login; cause unknown.) Every boot still logs
+`hwmon hwmon1: Undervoltage detected!`.
+
+**Suspect, unverified: the login's own user session.** An SSH login starts
+`user@1000.service`, and with it `pipewire` and `wireplumber`, which are
+`systemctl --user` *enabled* on this image. WirePlumber then probes every V4L2
+camera, the last thing boot -1 logged. That fits both halves of the observation:
+the load arrives at login, and fewer cameras means less of it. The cheap test,
+not yet done, is to mask them on this headless Pi, which has no use for audio or
+screen sharing:
+
+```bash
+systemctl --user mask --now wireplumber pipewire pipewire-pulse   # as orbitalreach
+```
+
+If logins still crash with those masked, it is the supply alone, and section 8 of
+`docs/remote-power.md` (replace the PSU) is the answer. **Until then, switch the
+cameras off at the hub before logging in by hand** if the Pi needs to stay up.
+The station's RESTART CAMERAS button logs in with a single command, not an
+interactive shell, but that still opens a session.
 
 **`pkill -f <pattern>` kills the shell running it.** Already documented in
 `docs/station-gui-testing.md` section 4, which splits the string to avoid it. A
