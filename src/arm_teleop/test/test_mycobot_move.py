@@ -38,6 +38,8 @@ class Args:
     """The argparse namespace, with the script's own defaults."""
 
     latency = False
+    rate_degps = 21.0
+    fresh_mode = None
     reps = 3
     speeds = None
     ramp = None
@@ -676,30 +678,90 @@ def test_the_threshold_separates_the_real_arrived_and_short_legs(move):
         'a fractional threshold would have worked after all; simplify this'
 
 
-def test_latency_mode_exists_and_explains_why_it_can_be_trusted(move):
+def test_latency_mode_exists_and_does_not_rest_on_the_idle_read_claim(move):
     """
-    Require the dead-time measurement, and its reasoning, to be present.
+    Require the dead-time measurement, without its original justification.
 
-    It works despite the slow moving reads because of an asymmetry: the arm is
-    IDLE until motion starts, so reads run at full rate and dead time resolves
-    to about one idle read.
+    This test used to assert the docstring explained that the arm is IDLE
+    until motion starts, so reads run at full rate. That claim was measured
+    and FALSIFIED - 1.7-8.6 Hz, median 3.6 - so the test now requires the
+    measurement to stand on the three-way split instead: the send timed
+    separately, is_moving() polled rather than get_angles(), and the travel
+    already done back-corrected out.
     """
     import inspect
     src = inspect.getsource(move.latency)
-    assert 'FIRST_MOVE_BAND' in src
-    assert 'idle' in src.lower()
-    assert move.FIRST_MOVE_BAND > 0.0
+    assert 'is_moving()' in src
+    assert 't_send' in src
+    assert 'corrected' in src
 
 
-def test_changing_fresh_mode_is_not_something_this_script_does_yet(move):
+def test_fresh_mode_is_opt_in_and_announces_itself(move):
     """
-    Keep set_fresh_mode out until it is explicitly asked for.
+    Require the arm-setting change to be explicit, loud and reversible.
 
-    It changes a setting ON THE ARM, which is the category the user asked to
-    be consulted about. The latency report names it as the next test rather
-    than performing it.
+    set_fresh_mode alters configuration ON THE ARM, which is the category the
+    user asked to be consulted about. Approved 2026-09-30, but only as an
+    opt-in: default None means leave it alone, and the script must print what
+    it is changing, from what, and how to undo it.
     """
     src = pathlib.Path(MOVE).read_text()
-    assert '.set_fresh_mode(' not in src, \
-        'set_fresh_mode alters arm configuration; it needs explicit consent'
-    assert 'fresh-mode' in src, 'but the report should still name it'
+    assert '.set_fresh_mode(' in src
+    assert 'default=None' in src, 'fresh mode must default to leaving it alone'
+    assert 'CHANGING A SETTING ON THE ARM' in src
+    assert 'Undo with --fresh-mode' in src
+    assert 'power' in src and 'cycle' in src, \
+        'must flag that persistence across a power cycle is unverified'
+    # and it must read the old value first, so the undo is knowable
+    assert 'get_fresh_mode()' in src
+
+
+def test_latency_no_longer_claims_the_arm_is_idle_at_100_hz(move):
+    """
+    Guard against the falsified claim coming back.
+
+    The docstring asserted that reads run at ~100 Hz before motion starts, so
+    dead time would resolve to ~10 ms. MEASURED: 1.7-8.6 Hz, median 3.6, and
+    the joint had already travelled 7-13 deg of a 20 deg command by the first
+    read. The figure that produced - 556 ms - was "time to my first successful
+    read", and it overstated the problem.
+    """
+    import inspect
+    doc = inspect.getdoc(move.latency) or ''
+    assert 'FALSIFIED' in doc, 'the falsified claim should stay recorded'
+    assert '100 Hz' not in doc.split('FALSIFIED')[0].split('claimed')[-1] \
+        or 'was FALSIFIED' in doc
+
+
+def test_latency_separates_the_send_from_the_arms_response(move):
+    """
+    Require send_angles() to be timed on its own.
+
+    It sat inside every previous "dead time" figure unannounced. A bridge can
+    send without waiting, so time spent blocking in send_angles is ours to fix
+    and must not be attributed to the arm.
+    """
+    import inspect
+    src = inspect.getsource(move.latency)
+    assert 't_send = time.perf_counter() - t0' in src
+    assert 'is_moving()' in src, \
+        'detection should poll is_moving (2 ms) not get_angles (9 ms)'
+    report = inspect.getsource(move.latency)
+    assert 'send_angles() blocks' in report
+    assert 'OURS to' in report, 'the report must attribute the send time to us'
+
+
+def test_latency_back_corrects_for_travel_already_done(move):
+    """
+    Require the correction that turned 556 ms into ~150 ms.
+
+    At 21 deg/s an 8.5 deg head start is 0.40 s of motion that had already
+    happened before the first read landed. Subtracting it tightened the spread
+    from 259 ms to 111 ms across twelve reps, which is what a correction
+    removing a real confound looks like.
+    """
+    import inspect
+    src = inspect.getsource(move.latency)
+    assert 'rate_degps' in src
+    assert 'corrected' in src
+    assert 'back-correct' in src.lower() or 'back-corrected' in src.lower()

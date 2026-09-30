@@ -1146,6 +1146,69 @@ joint 1 is about 4 mm of arc at a 250 mm reach, so 20 mm still covers it — wit
 the caveat that the Cartesian error compounds across six joints and only J1 and
 J6 have been moved so far.
 
+### Teleop latency: ~150 ms, not the 556 ms first reported
+
+*`--latency` on joint 1, twelve reps, 2026-09-30. **The raw figure was wrong
+and the reasoning behind it was falsified.***
+
+The tool was justified on this claim: *before the joint starts moving the arm
+is idle, so reads run at ~100 Hz and dead time resolves to ~10 ms.* Measured
+**idle read rate: 1.7–8.6 Hz, median 3.6.** Falsified.
+
+Worse, the consequence shows up in the output's own `first move` column: by the
+time the first read returned, the joint had **already travelled 7–13° of a 20°
+command**. So "556 ms of dead time" was really *time until my first successful
+read*, and it overstated the problem badly — I reported it as "a serious
+problem" for teleop, which the evidence does not support.
+
+**Back-correcting for the travel already done**, at the one trustworthy rate
+(21 °/s, J1 at speed 20):
+
+| | Raw "dead time" | Back-corrected |
+|---|---|---|
+| median | 0.556 s | **0.150 s** |
+| min | 0.518 s | 0.110 s |
+| max | 0.777 s | 0.222 s |
+| spread | 259 ms | **111 ms** |
+
+The spread *tightens* by more than half, which is what a correction removing a
+real confound looks like rather than one adding noise. So the working figure is
+**~150 ms**, which is *noticeable* to an operator but not disqualifying — a
+different conversation from 556 ms.
+
+**It is an inference, not a measurement.** It leans on a 21 °/s rate that came
+from a single fit, and it is still an upper bound, because `send_angles()` was
+never timed separately and sits inside every figure above.
+
+### What the tool measures now, kept apart
+
+Three things that were being conflated:
+
+1. **How long `send_angles()` itself blocks.** Unmeasured until now and
+   included in every "dead time" figure. This one matters differently from the
+   others: **a bridge can send without waiting, so time spent blocking here is
+   ours to fix, not the arm's.**
+2. **Time to `is_moving()` going true.** Polled instead of `get_angles()`
+   because it costs 2 ms against 9 ms stationary, so it resolves the start of
+   motion several times finer.
+3. **The travel already completed at first detection**, which back-corrects the
+   raw figure explicitly with a stated rate (`--rate-degps`) rather than
+   silently.
+
+### Fresh mode, and the one setting we now change on the arm
+
+`get_fresh_mode()` is **0** — a sequential queue. A 50 Hz teleop stream into a
+sequential queue builds an unbounded backlog, so refresh mode (1, always execute
+the latest command) is what teleop needs regardless of what it does to latency.
+
+**`--fresh-mode` was approved by the user on 2026-09-30 and is opt-in.** Default
+is to leave the setting alone. When used it reads the old value first, prints
+what it is changing and how to undo it, and says plainly that **persistence
+across a power cycle is unverified** — check that before relying on either
+value. This is the only arm *setting* anything here changes; it is a runtime
+value, not a file, so it earns no row in section 1's undo table beyond this
+paragraph.
+
 ### Still to measure
 
 Everything that needs the arm to **move** — plan section 5. Nothing above

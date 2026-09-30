@@ -344,24 +344,31 @@ def latency(mc, angles, lo, hi, args):
     """
     Measure command-to-first-motion precisely, which is the teleop number.
 
-    This one CAN be measured well despite the slow reads during motion,
-    because of an asymmetry: before the joint starts moving the arm is idle, so
-    reads run at their full ~100 Hz. Dead time is therefore resolved to about
-    one idle read - roughly 10 ms - where the total settle time is only
-    resolved to one MOVING read, 100-400 ms.
+    An earlier version of this docstring claimed the arm is idle until motion
+    starts, so reads would run at ~100 Hz and dead time would resolve to ~10 ms.
+    **That was FALSIFIED by the first run**: the idle read rate came out at
+    1.7-8.6 Hz, median 3.6, and by the time the first read returned the joint
+    had already travelled 7-13 deg of a 20 deg command. The figure it produced -
+    556 ms "dead time" - was really "time until my first successful read", and
+    it overstated the problem badly.
 
-    It is the number that decides how teleop feels. An operator notices tens of
-    milliseconds; the ramp fits suggested something between 0.29 and 0.85 s,
-    which if real would make joystick control unusable. Those fits are not
-    trustworthy, hence this.
+    So this now measures three separate things instead of conflating them:
+
+    - how long `send_angles` itself blocks, which was never separated out and
+      sits inside every previous "dead time" number;
+    - time to `is_moving()` going true, polled instead of `get_angles()`
+      because it costs 2 ms against 9 ms stationary, so it resolves finer;
+    - the travel already completed at first detection, which back-corrects the
+      raw figure using a known rate.
     """
     joint = args.joint
     home = angles[joint - 1]
     amp = args.degrees if abs(args.degrees) <= MAX_DEGREES else MAX_DEGREES
-    deads, rates, misses = [], [], 0
+    deads, rates, corrections, sends, misses = [], [], [], [], 0
     print('== latency: %d reps, joint %d, +/-%.1f deg at speed %d =='
           % (args.reps, joint, abs(amp), SPEED_USED[0]))
-    print('  rep   dead time   idle read rate   first move')
+    print('  back-correction assumes %.1f deg/s (--rate-degps)' % args.rate_degps)
+    print('  rep   send    to moving   poll rate   already   corrected')
     for i in range(args.reps):
         target = home + (amp if i % 2 == 0 else 0.0)
         if not (lo + LIMIT_MARGIN <= target <= hi - LIMIT_MARGIN):
@@ -377,56 +384,89 @@ def latency(mc, angles, lo, hi, args):
         command = list(angles)
         command[joint - 1] = target
         led(mc, args, (0, 255, 0))
+        sends.append(0.0)         # replaced below; keeps indices aligned
+
+        # Time the SEND on its own. Every previous "dead time" included it
+        # without saying so.
         t0 = time.perf_counter()
         mc.send_angles(command, SPEED_USED[0])
+        t_send = time.perf_counter() - t0
+        sends[-1] = t_send
 
-        dead, n_idle, first = None, 0, None
+        # Poll is_moving(), not get_angles(): 2 ms against 9 ms stationary, so
+        # it resolves the start of motion several times finer.
+        t_flag, n_polls = None, 0
         while time.perf_counter() - t0 < SETTLE_TIMEOUT:
+            n_polls += 1
             try:
-                a = mc.get_angles()
+                if mc.is_moving():
+                    t_flag = time.perf_counter() - t0
+                    break
             except Exception:                      # noqa: BLE001
-                continue
-            if not a or len(a) != 6:
-                continue
-            now = time.perf_counter() - t0
-            if abs(a[joint - 1] - base) > FIRST_MOVE_BAND:
-                dead, first = now, a[joint - 1]
-                break
-            n_idle += 1
+                pass
+        # and read the position once, to see how much was missed
+        try:
+            a = mc.get_angles()
+            moved = abs(a[joint - 1] - base) if a and len(a) == 6 else float('nan')
+        except Exception:                          # noqa: BLE001
+            moved = float('nan')
         led(mc, args, (0, 0, 0))
-        if dead is None:
+
+        if t_flag is None:
             misses += 1
-            print('  %3d   no motion detected within %.0f s' % (i, SETTLE_TIMEOUT))
+            print('  %3d   is_moving() never went true within %.0f s'
+                  % (i, SETTLE_TIMEOUT))
+            _s, _st = watch(mc, joint, target, args)
+            time.sleep(args.pause)
             continue
-        idle_hz = n_idle / dead if dead > 0 and n_idle else float('nan')
-        deads.append(dead)
-        rates.append(idle_hz)
-        print('  %3d   %8.3f s   %8.1f Hz      %+.2f deg'
-              % (i, dead, idle_hz, first - base))
+
+        poll_hz = n_polls / t_flag if t_flag > 0 else float('nan')
+        corrected = t_flag - (moved / args.rate_degps if moved == moved else 0.0)
+        deads.append(t_flag)
+        rates.append(poll_hz)
+        corrections.append(corrected)
+        print('  %3d   %7.3f s   %7.3f s   %7.1f Hz   %6.2f deg   %7.3f s'
+              % (i, t_send, t_flag, poll_hz, moved, corrected))
         _s, _st = watch(mc, joint, target, args)   # let it finish before the next
         time.sleep(args.pause)
 
-    print('\n== dead time, command to first motion ==')
+    print('\n== the three numbers, kept apart ==')
     if not deads:
         print('  nothing measured (%d misses)' % misses)
         return
-    deads.sort()
-    q = lambda f: deads[min(len(deads) - 1, int(len(deads) * f))]   # noqa: E731
+
+    def stats_of(xs, label, note=''):
+        """Print p50/p90/min/max for one series."""
+        xs = sorted(x for x in xs if x == x)
+        if not xs:
+            print('  %-22s no data' % label)
+            return None
+        q = xs[min(len(xs) - 1, len(xs) // 2)]
+        p90 = xs[min(len(xs) - 1, int(len(xs) * 0.9))]
+        print('  %-22s p50 %.3f  p90 %.3f  min %.3f  max %.3f s%s'
+              % (label, q, p90, xs[0], xs[-1], note))
+        return q
+
     print('  reps               %d measured, %d missed' % (len(deads), misses))
-    print('  p50 / p90 / max    %.3f / %.3f / %.3f s' % (q(.5), q(.9), deads[-1]))
-    print('  min                %.3f s' % deads[0])
-    good = [r for r in rates if r == r]
+    t_send = stats_of(sends, 'send_angles() blocks')
+    t_flag = stats_of(deads, 'to is_moving() true')
+    t_corr = stats_of(corrections, 'back-corrected', '   <-- best estimate')
+    good = sorted(r for r in rates if r == r)
     if good:
-        print('  idle read rate     %.1f Hz median - this is why dead time '
-              'resolves well' % sorted(good)[len(good) // 2])
-    print('\n  For teleop: an operator notices tens of milliseconds. %.0f ms'
-          % (1000 * q(.5)))
-    print('  of dead time per command is %s.'
-          % ('fine' if q(.5) < 0.06 else
-             'noticeable' if q(.5) < 0.15 else 'a serious problem'))
-    print('  get_fresh_mode() is 0 here - a SEQUENTIAL queue. If that is the')
-    print('  cause, --fresh-mode 1 should cut this sharply. That CHANGES A')
-    print('  SETTING ON THE ARM, so it is opt-in and off by default.')
+        print('  poll rate          %.1f Hz median while waiting'
+              % good[len(good) // 2])
+
+    if t_corr is None:
+        return
+    print('\n  An operator notices tens of milliseconds, so %.0f ms is %s.'
+          % (1000 * t_corr,
+             'fine' if t_corr < 0.06 else
+             'noticeable' if t_corr < 0.15 else 'a real problem'))
+    if t_send is not None and t_send > 0.02:
+        print('  NOTE: %.0f ms of that is send_angles() blocking, which is '
+              'OURS to' % (1000 * t_send))
+        print('  fix - a bridge can send without waiting. Only %.0f ms is the '
+              'arm.' % (1000 * max(0.0, t_corr - t_send)))
 
 
 def speed_table(mc, angles, lo, hi, args):
@@ -593,6 +633,14 @@ def main(argv=None):
                    help='measure command-to-first-motion, the number that '
                         'decides how teleop feels. Resolves to ~10 ms because '
                         'reads are fast while the arm is still idle')
+    p.add_argument('--rate-degps', type=float, default=21.0,
+                   help='deg/s used to back-correct the travel already done '
+                        'at first detection. Default is the one trustworthy '
+                        'ramp fit, J1 at speed 20 (default %(default)s)')
+    p.add_argument('--fresh-mode', type=int, choices=(0, 1), default=None,
+                   help='CHANGES A SETTING ON THE ARM. 1 = refresh mode, '
+                        'always execute the latest command; 0 = sequential '
+                        'queue, the factory default. Omit to leave it alone')
     p.add_argument('--reps', type=int, default=12,
                    help='latency: how many commands to time (default '
                         '%(default)s)')
@@ -614,6 +662,25 @@ def main(argv=None):
     print('== preflight ==')
     mc = connect(args)
     angles, lo, hi = preflight(mc, args)
+
+    if args.fresh_mode is not None:
+        was = None
+        try:
+            was = mc.get_fresh_mode()
+        except Exception:                          # noqa: BLE001
+            pass
+        print('\n  CHANGING A SETTING ON THE ARM: fresh mode %r -> %d'
+              % (was, args.fresh_mode))
+        print('  1 = refresh, always run the latest command. 0 = sequential '
+              'queue (factory).')
+        mc.set_fresh_mode(args.fresh_mode)
+        time.sleep(0.2)
+        try:
+            print('  get_fresh_mode() now %r' % mc.get_fresh_mode())
+        except Exception:                          # noqa: BLE001
+            pass
+        print('  Undo with --fresh-mode %d. NOT known to survive a power '
+              'cycle - check before relying on either.' % (was if was in (0, 1) else 0))
 
     print('\n== the move ==')
     start, target = plan(angles, lo, hi, args)
