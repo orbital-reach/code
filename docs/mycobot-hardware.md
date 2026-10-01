@@ -1881,9 +1881,13 @@ Verified both ways on 2026-09-30: `~/.venvs/mycobot/bin/python` imports `rclpy`
 from `/opt/ros/jazzy` *and* `pymycobot`, and the plain system `python3` imports
 `pymycobot` with that path added. **No `--break-system-packages`, nothing
 installed system-wide, and the undo is deleting the venv.** That variable
-belongs in `~/.config/arm_station/ros.env` beside `MYCOBOT_HOST`. A missing
-import says all of this instead of raising `ModuleNotFoundError` three frames
-down, which is how it first failed.
+belongs in `~/.config/arm_station/ros.env` beside `MYCOBOT_HOST`, and **was
+added there on 2026-09-30** with a backup at `ros.env.bak-before-pythonpath`;
+the undo is deleting those two lines. Verified by sourcing `station_env.sh` and
+confirming the variable exports *and* that `pymycobot` actually exists at the
+path it names — a configured path that points nowhere fails exactly like a
+missing package. A missing import says all of this instead of raising
+`ModuleNotFoundError` three frames down, which is how it first failed.
 
 ### An unexplained result, recorded rather than smoothed over
 
