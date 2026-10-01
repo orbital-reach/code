@@ -761,6 +761,62 @@ get_fresh_mode      -> fe fe 03 17 01 fa   mode 1, proved
 set_fresh_mode(0)   -> fe fe 03 16 01 fa   on exit
 ```
 
+### 2026-10-01 - the operator drives it: "smoother than before and tracks better"; reads while moving still stall
+
+This was the first teleop on the real arm with all of the day's fixes (`5732b5d`
+to `044cc0a`). The operator's words: **"wow, its smoother than before and tracks
+better."**
+
+**"Tracks better" is the read fix.** At this pose the vendor relay lost about
+half of all reads, and now it loses none.
+
+**"Smoother" was not predicted**, because the bridge does not read while it
+drives. Two explanations were checked against this afternoon's bridge trace
+(14:16-14:22, at a different pose), and both FAILED:
+- No write stalled: 97 sent, the longest 33.8 ms.
+- No read blocked the write timer: 4071 reads, 0 bad, and no timer gap over
+  200 ms.
+
+What the data does show is that **every command got faster**:
+
+```
+inside the relay, get command -> return datas, successful get_angles
+  vendor read()          p50 21 ms, p90 25 ms   (A/B phase A)
+  with_strict_reads()    p50 11 ms, p90 13 ms   (A/B phase B, same pose, minutes later)
+  send_angles, strict    p50  6 ms              (the motion re-test below)
+```
+
+The 10 ms difference is measured. Its cause is an inference: the vendor's
+`read()` makes one `serial.read()` call per byte, which is about 160 calls
+before each `get_angles` reply on the Jetson's CPU. Seen from the station, the
+bridge-shaped write stream went from p50 25.1 ms a command (vendor relay,
+earlier today) to 9.9 ms (below). Faster round trips leave the 25 Hz write timer
+much more slack, which is a plausible reason the stream feels smoother. It is
+plausible, not proved: the two stream runs were at different poses.
+
+**Reads while moving were re-tested through the fixed relay, and they still
+stall.** The script, the workload and refresh mode 1 are the same as the
+earlier relay run, which printed `fresh_mode 1`. The script now sets 1 for the
+test and puts the original back, because the arm is at 0 between sessions.
+Joint1 moved from 3.51 deg to 13.51 deg and back, with the arm where the
+operator had left it, `[3.51, -15.55, -110.83, 128.75, 4.57, 40.42]`:
+
+| Stream through the relay | vendor read(), earlier | with_strict_reads(), now |
+|---|---|---|
+| writes only | 25.3/s; send p50 25.1 ms, max 30.7 | 25.4/s; send p50 9.9 ms, max 20.5 |
+| read every 5th tick | 18.8/s; get max 557.7 ms; 18 of 23 late | 4.5/s; send p90 545.6 ms, get max 535.9 ms; 7 of 11 late |
+| read every tick | 4.9/s; get p90 553.6 ms; 6 of 7 late | 2.8/s; get p50 526.9 ms; 4 of 5 late |
+
+So the half-second stall on reads during motion is not the parser bug. It
+happens through both parsers and over direct serial. **Never reading while
+commanding (`bc71418`) stays.** It is still unknown whether the board answers
+late while moving, or not at all. A raw capture during motion would say, but
+that needs a motion command in `scripts/mycobot_raw_serial.py`, which today
+refuses any.
+
+Joint1 settled about 1 deg short of its command (12.48-12.56 against 13.51),
+the usual undershoot, and finished 1.1 deg from where it started.
+
 ## HANDOFF - where this stands, 2026-10-01 (updated after the refresh-mode check)
 
 **Fixed, committed, and verified on the arm:**

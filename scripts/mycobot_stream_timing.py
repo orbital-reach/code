@@ -169,26 +169,44 @@ def main():
         mc = MyCobot280('/dev/ttyTHS1', 1000000)
         print('DIRECT SERIAL')
     time.sleep(0.5)
-    print('fresh_mode %r' % mc.get_fresh_mode())
-    home, _ = read(mc)
-    print('start %s' % home)
-    print('\n*** WATCH THE ARM *** joint1 only, within 10 degrees, in 8 s')
-    time.sleep(8)
+    old_fresh = mc.get_fresh_mode()
+    print('fresh_mode %r' % old_fresh)
+    # The bridge streams in refresh mode 1, and this script's first runs on
+    # 2026-10-01 printed fresh_mode 1 - a mode leaked by an earlier bridge.
+    # In mode 0 the board queues every command, which would measure something
+    # else entirely, so the mode is set here and put back afterwards. -1 means
+    # the read failed; the factory 0 is restored then.
+    restore = old_fresh if old_fresh in (0, 1) else 0
+    if old_fresh != 1:
+        mc.set_fresh_mode(1)
+        print('fresh_mode set to 1 for the test; %r goes back at the end'
+              % restore)
+    try:
+        home, _ = read(mc)
+        print('start %s' % home)
+        print('\n*** WATCH THE ARM *** joint1 only, within 10 degrees, in 8 s')
+        time.sleep(8)
 
-    if a.skip_discrete:
-        print('\nPART 1 skipped')
-    else:
-        part1(mc, home)
+        if a.skip_discrete:
+            print('\nPART 1 skipped')
+        else:
+            part1(mc, home)
 
-    print('\nPART 2 - bridge-shaped streams, joint1 +10 deg over 1.2 s and back')
-    for tick, every in ((25, 0), (25, 5), (25, 1)):
-        stream(mc, home, 10.0, tick, every, 1.2)
+        print('\nPART 2 - bridge-shaped streams, '
+              'joint1 +10 deg over 1.2 s and back')
+        for tick, every in ((25, 0), (25, 5), (25, 1)):
+            stream(mc, home, 10.0, tick, every, 1.2)
+            send(mc, home)
+            time.sleep(1.5)
+
         send(mc, home)
         time.sleep(1.5)
-
-    send(mc, home)
-    time.sleep(1.5)
-    print('\nend %s' % read(mc)[0])
+        print('\nend %s' % read(mc)[0])
+    finally:
+        if restore != 1:
+            mc.set_fresh_mode(restore)
+        print('fresh_mode put back to %r; the arm reports %r'
+              % (restore, mc.get_fresh_mode()))
 
 
 if __name__ == '__main__':
