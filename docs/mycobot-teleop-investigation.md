@@ -817,7 +817,28 @@ refuses any.
 Joint1 settled about 1 deg short of its command (12.48-12.56 against 13.51),
 the usual undershoot, and finished 1.1 deg from where it started.
 
-## HANDOFF - where this stands, 2026-10-01 (updated after the refresh-mode check)
+### 2026-10-01 - the judder demo: the operator cannot tell A, B and C apart
+
+The operator ran `scripts/mycobot_smoothness.py` twice through the fixed relay.
+It moves joint1 +10 deg and back three ways:
+- **A**: the small-step stream teleop sends, 31 steps at speed 20.
+- **B**: one command, at speed 10.
+- **C**: the same steps as A, at speed 10.
+
+The verdict: **"honestly, its hard to tell which is smoother."**
+
+That answers the judder question as it was asked. If the step stream itself
+caused visible judder, A would stand out against B, and it does not - on
+joint1, at teleop speed, through the relay as it now is. The jerkiness reported
+earlier in the day was felt before the relay fix, and the operator's first run
+after it was "smoother than before". If it comes back, the suspects are the
+joints that work against gravity (2 and 3) and speed, not the streaming scheme.
+
+From the relay's log, the second run was 66 send_angles (31 at speed 20, 32 at
+speed 10, and 3 returns at 15) with 0 replies lost. In both runs refresh mode
+went to 1 and back to 0, and both changes were acknowledged.
+
+## HANDOFF - where this stands, 2026-10-01 (updated after the operator's teleop run and the judder demo)
 
 **Fixed, committed, and verified on the arm:**
 
@@ -829,25 +850,27 @@ the usual undershoot, and finished 1.1 deg from where it started.
 | Ctrl-C now stops the relay on the arm | `e9a0c29` | nothing on 9000 two seconds after the station's ssh ends |
 | Startup crash: seed from the read that proved the arm answers; -1 is never a limit | `5732b5d` | 10 of 10 launches seeded, no limit fallbacks |
 | A stop signal always stops the bridge and restores refresh mode; connect bounded at 5 s | `c667965` | 10 of 10 stopped 0.2-1.4 s after SIGTERM, exit 0, refresh mode 0, relay free |
-| The relay no longer loses the board's replies | `7506e51` | at one pose: get_angles unanswered 49% -> 0 of 906; bridge reads 2 Hz -> 15.0 Hz; startup 1.6-3.3 s -> 0.65 s |
+| The relay no longer loses the board's replies | `7506e51` | at one pose: get_angles unanswered 49% -> 0 of 906; bridge reads 2 Hz -> 15.0 Hz; startup 1.6-3.3 s -> 0.65 s; send_angles round trip p50 25.1 -> 9.9 ms; operator: "smoother than before and tracks better" |
 | Refresh mode proved at startup; -1 never restored as a mode | `044cc0a` | 3 of 3 launches: mode read back as 1 first try, 0 restored on exit |
+
+**Answered since the last update, no change needed:**
+- **Reads during motion** still stall about 530 ms through the fixed relay,
+  the same as over direct serial. Never reading while commanding (`bc71418`)
+  stays. Whether the board answers late or not at all while moving is still
+  unknown, and a raw capture during motion would need a motion command added
+  to `scripts/mycobot_raw_serial.py`.
+- **Judder:** the operator could not tell teleop's step stream from a single
+  command (entry "the judder demo").
 
 **Open, in order:**
 
-1. **Re-test reads during motion through the fixed relay.** The stalls that
-   made the bridge stop reading while it commands (`bc71418`) were measured
-   over direct serial, with a reader this bug never affected, so expect them to
-   remain. But checking is now cheap, and if reads during motion turn out to be
-   usable, the bridge could report the arm's real pose while driving instead of
-   the pose it sent. Needs the arm moving: a small joint1 move, with the
-   operator watching.
-2. **The judder**, waiting on the operator. `scripts/mycobot_smoothness.py`
-   shows the same 10 degree joint1 move three ways (A: teleop's small-step
-   stream; B: one command; C: small steps at a slower speed) for them to judge
-   by eye. Not yet run. Speed (teleop capped at ~12.7 deg/s) is the next lever
-   after that, via measuring speeds 25-30, which is what Elephant's own code
-   uses.
-3. **Servos 4 and 5's packets arrive corrupt at the Jetson** (side
+1. **Speed.** Teleop is capped at 60% of speed 20's measured ~21 deg/s, about
+   12.7 deg/s. Elephant's own code uses speeds 25 to 30, and the next step is
+   to measure those. **Time them without reading during motion** - this
+   afternoon's speed table read the arm while it moved, and its
+   non-monotonic results were discarded - very likely this same read stall. Needs the arm moving, with the
+   operator watching, and a decision from them before any teleop limit goes up.
+2. **Servos 4 and 5's packets arrive corrupt at the Jetson** (side
    observation in "the board answers every read"). Probably the Jetson's copy
    of the bus rather than the servos; not pursued.
 
@@ -861,11 +884,13 @@ relay exactly as before - the fixed parser is the default, and
 ssh er@192.168.0.184 "ss -tnH state established '( sport = :9000 )'"   # empty = free
 ```
 
-**State of the arm at this update:** refresh mode 0, put back by the last of
-the three refresh-mode check launches (logged by the bridge, and acknowledged
-in the relay's log); servos on;
-pose `[6.32, -39.90, -79.10, 121.72, -1.93, 40.16]`, unchanged all afternoon.
-The relay is stopped, nothing is listening on 9000, and the serial port is free.
+**State of the arm at this update:** refresh mode 0, put back at the end of
+the operator's second demo run (acknowledged in the relay's log); servos on.
+The operator has driven it since this afternoon. The last pose read was
+`[4.65, -15.55, -110.91, 128.75, 4.57, 40.42]`, at the end of the motion
+re-test, with joint4 at about 129 deg; the demo returns joint1 to wherever it
+started. The relay is stopped, nothing is listening on 9000, and the serial
+port is free.
 
 ## Lessons from this investigation
 
