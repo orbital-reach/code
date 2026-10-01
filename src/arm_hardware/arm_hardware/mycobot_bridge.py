@@ -63,7 +63,6 @@ from arm_hardware.mycobot_state_bridge import (
     import_pymycobot,
     JOINT_COUNT,
     STARTUP_READ_GAP,
-    STARTUP_READ_TRIES,
     to_radians,
 )
 import rclpy
@@ -88,6 +87,27 @@ RELAY_CEILING_HZ = 55.0
 # URDF's: the URDF was looser than the firmware on four of six joints until
 # 2026-09-30, and the firmware is what actually stops the joint.
 LIMIT_MARGIN = 5.0
+
+# The firmware's own limits, read off this arm on 2026-09-30
+# (docs/mycobot-hardware.md section 6). Startup still reads them, so a
+# reconfigured arm is noticed, but a read further than LIMIT_TRUST_DEG from
+# this table is not believed.
+#
+# Why: pymycobot returns -1 for a failed read, and -1 is a perfectly
+# plausible-looking number. Before this, one failed read of joint1's minimum
+# became a limit of +4 degrees (-1 plus the margin), and the bridge would have
+# silently refused to move joint1 below +4 - indistinguishable from "not
+# responding", with no error anywhere. The board ignores ~40% of reads, so
+# this was a matter of time.
+KNOWN_LIMITS_DEG = [(-168.0, 168.0), (-140.0, 140.0), (-150.0, 150.0),
+                    (-150.0, 150.0), (-155.0, 160.0), (-180.0, 180.0)]
+LIMIT_TRUST_DEG = 10.0
+LIMIT_READ_TRIES = 3
+
+# Startup reads before giving up. Its own constant rather than the state
+# bridge's STARTUP_READ_TRIES (5), which stays as it was: that node is
+# read-only and is never the one the operator is waiting on.
+BRIDGE_STARTUP_TRIES = 8
 
 # A command this far from the arm's MEASURED pose is refused outright.
 #
@@ -283,13 +303,19 @@ class MycobotBridge(Node):
                self.write_hz, self.max_step))
 
         self.arm = self.connect()
-        self.verify_readable()
-        self.limits = self.read_limits()
-
+        # Seeded from the pose verify_readable() already read - NOT from a
+        # second read. That second read used to be here, unguarded, and the
+        # board ignores ~40% of get_angles requests even with the arm idle:
+        # on 2026-10-01 it returned None on both of the operator's launches,
+        # list(None) killed the node, and teleop, controllers and RViz stayed
+        # up so the keys looked live while nothing reached the arm. Replayed
+        # ten times, 4 of 10 startups crashed.
+        #
         # Seeded from the arm, not from the URDF. Until a command arrives the
         # bridge's idea of where the arm should be is where the arm IS, so an
         # activation with no command cannot produce motion.
-        measured = self.read_pose()
+        measured = self.verify_readable()
+        self.limits = self.read_limits()
         self.sent_deg = list(measured)
         self.target_deg = list(measured)
         self.measured_deg = list(measured)
@@ -386,30 +412,73 @@ class MycobotBridge(Node):
         return arm
 
     def verify_readable(self):
-        """Refuse to run if the arm does not answer. See the state bridge."""
-        for _ in range(STARTUP_READ_TRIES):
-            if self.read_pose() is not None:
-                return
+        """
+        Return the arm's pose once it answers; exit if it never does.
+
+        Returns the pose rather than just True so the caller seeds from it,
+        instead of risking one more read. With the board ignoring ~40% of
+        requests, any single read is a coin-flip; eight in a row failing is
+        about 0.07%, while a genuinely occupied relay still fails all of them.
+        """
+        for _ in range(BRIDGE_STARTUP_TRIES):
+            pose = self.read_pose()
+            if pose is not None:
+                return pose
             time.sleep(STARTUP_READ_GAP)
         sys.exit(
             'Connected to the arm but it did not answer %d reads, so nothing '
-            'was commanded.\n'
-            'On the vendor relay this almost always means SOMETHING ELSE IS '
-            'ALREADY CONNECTED - it is single-client and single-threaded, so '
-            'a second connection is accepted and never serviced. The usual '
-            'culprits are mycobot_state_bridge, scripts/mycobot_jog.py, or '
-            'another copy of this node:\n'
-            "    pgrep -af 'mycobot_[bs]'\n"
-            '    ssh er@$MYCOBOT_HOST "ss -tnp | grep :9000"'
-            % STARTUP_READ_TRIES)
+            'was commanded. Two causes are known:\n'
+            '1. SOMETHING ELSE IS ALREADY CONNECTED. The relay is '
+            'single-client and single-threaded, so a second connection is '
+            'accepted and never serviced. Usual culprits: '
+            'mycobot_state_bridge, scripts/mycobot_jog.py, or another copy of '
+            'this node. Check with:\n'
+            '    ssh er@$MYCOBOT_HOST "ss -tnp | grep :9000"\n'
+            '2. The board is ignoring reads. It skips ~40%% of get_angles '
+            'even when idle (docs/mycobot-teleop-investigation.md); failing '
+            'all %d means something worse - try power-cycling the arm.'
+            % (BRIDGE_STARTUP_TRIES, BRIDGE_STARTUP_TRIES))
+
+    def read_limit(self, getter, joint, known):
+        """
+        One firmware limit, read with retries and checked against the table.
+
+        Returns None if no read in LIMIT_READ_TRIES is both a number and
+        within LIMIT_TRUST_DEG of what this arm is known to report - which
+        rules out pymycobot's -1 failure code, None, and garbage alike.
+        """
+        for _ in range(LIMIT_READ_TRIES):
+            try:
+                value = getter(joint)
+            except (OSError, ValueError, TypeError):
+                continue
+            if isinstance(value, bool) \
+                    or not isinstance(value, (int, float)):
+                continue
+            if abs(float(value) - known) <= LIMIT_TRUST_DEG:
+                return float(value)
+        return None
 
     def read_limits(self):
-        """Read the firmware's own limits once, while reads are still fast."""
-        limits = []
+        """Read the firmware's own limits once, never trusting a bad read."""
+        limits, fell_back = [], []
         for j in range(1, JOINT_COUNT + 1):
-            lo = float(self.arm.get_joint_min_angle(j))
-            hi = float(self.arm.get_joint_max_angle(j))
+            known_lo, known_hi = KNOWN_LIMITS_DEG[j - 1]
+            lo = self.read_limit(self.arm.get_joint_min_angle, j, known_lo)
+            hi = self.read_limit(self.arm.get_joint_max_angle, j, known_hi)
+            if lo is None:
+                lo = known_lo
+                fell_back.append('joint%d min' % j)
+            if hi is None:
+                hi = known_hi
+                fell_back.append('joint%d max' % j)
             limits.append((lo + LIMIT_MARGIN, hi - LIMIT_MARGIN))
+        if fell_back:
+            self.get_logger().warning(
+                'could not read a believable firmware limit for %s; using the '
+                'table measured on 2026-09-30 instead. If this arm has been '
+                'reconfigured, KNOWN_LIMITS_DEG needs updating.'
+                % ', '.join(fell_back))
         self.get_logger().info(
             'command range, %0.f deg inside the firmware stops: %s'
             % (LIMIT_MARGIN,

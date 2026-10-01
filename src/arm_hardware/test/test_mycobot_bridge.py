@@ -643,3 +643,141 @@ def test_the_read_only_sibling_is_still_read_only(mod):
                  'release_all_servos(', 'focus_servo('):
         assert call not in state, \
             '%s appeared in the read-only node' % call
+
+
+# ------------------------------------------------ startup against a flaky board
+
+class FlakyArm(FakeArm):
+    """
+    Answers get_angles only every other call, returning -1 in between.
+
+    Not an imagined failure: on 2026-10-01 raw frames sent straight to the
+    relay got either a clean 17-byte reply or nothing at all, about one in two
+    with the arm idle, and pymycobot turns "nothing" into -1. This shape of
+    failure is what crashed the operator's launches.
+    """
+
+    def __init__(self):
+        """Start on a miss, so the very first read fails."""
+        super().__init__()
+        self.calls = 0
+
+    def get_angles(self):
+        """Miss, answer, miss, answer..."""
+        self.calls += 1
+        return -1 if self.calls % 2 == 1 else list(self.pose)
+
+
+class LimitArm(FakeArm):
+    """Answers limit reads from a script: one value per call, per getter."""
+
+    def __init__(self, mins=None, maxs=None):
+        """Scripts are lists of replies; the last one repeats."""
+        super().__init__()
+        self.mins = mins or {}
+        self.maxs = maxs or {}
+
+    @staticmethod
+    def _next(script, j, default):
+        replies = script.get(j)
+        if not replies:
+            return default
+        return replies.pop(0) if len(replies) > 1 else replies[0]
+
+    def get_joint_min_angle(self, j):
+        """Reply from the min script, or the real table."""
+        return self._next(self.mins, j, MIN_DEG[j - 1])
+
+    def get_joint_max_angle(self, j):
+        """Reply from the max script, or the real table."""
+        return self._next(self.maxs, j, MAX_DEG[j - 1])
+
+
+def test_startup_seeds_from_the_read_that_proved_the_arm_answers(
+        mod, monkeypatch):
+    """
+    THE crash from 2026-10-01, pinned.
+
+    Startup used to prove the arm answers, read the limits, then read the
+    pose ONE more time with no check - and against a board that ignores about
+    half its reads, that last read came back None and list(None) killed the
+    node on both of the operator's launches. verify_readable now returns the
+    pose it read, so there is no second read to lose.
+    """
+    monkeypatch.setattr(mod.time, 'sleep', lambda s: None)
+    node = _bare(mod, FlakyArm())
+    pose = node.verify_readable()
+    assert pose == pytest.approx(POSE_DEG), 'it must return the pose it read'
+    assert node.arm.calls == 2, 'one miss, then the answer it returns'
+
+
+def test_startup_still_refuses_an_arm_that_never_answers(mod, monkeypatch):
+    """A relay held by something else answers nothing, and must still fail."""
+    class Dead(FakeArm):
+        """Never answers."""
+
+        def get_angles(self):
+            """Return the failure code, always."""
+            return -1
+
+    monkeypatch.setattr(mod.time, 'sleep', lambda s: None)
+    node = _bare(mod, Dead())
+    with pytest.raises(SystemExit) as exc:
+        node.verify_readable()
+    msg = str(exc.value)
+    assert 'ALREADY CONNECTED' in msg
+    assert 'ignoring reads' in msg, 'both known causes must be named'
+
+
+def test_minus_one_is_never_accepted_as_a_joint_limit(mod):
+    """
+    The failure code pymycobot returns looks exactly like data.
+
+    One failed read of joint1's minimum used to become a limit of +4 degrees
+    (-1 plus the 5 degree margin), and the bridge would then silently refuse
+    to move joint1 below +4 - indistinguishable from "not responding".
+    """
+    node = _bare(mod, LimitArm(mins={1: [-1]}))
+    limits = node.read_limits()
+    lo, hi = limits[0]
+    assert lo == pytest.approx(MIN_DEG[0] + mod.LIMIT_MARGIN), \
+        'a -1 must fall back to the measured table, not become a limit'
+    assert lo < 0, 'joint1 must still be allowed below zero'
+
+
+def test_an_implausible_limit_falls_back_to_the_table(mod):
+    """Garbage that is not -1 must be caught just the same."""
+    node = _bare(mod, LimitArm(maxs={2: [0.0]}, mins={5: [None]}))
+    limits = node.read_limits()
+    assert limits[1][1] == pytest.approx(MAX_DEG[1] - mod.LIMIT_MARGIN)
+    assert limits[4][0] == pytest.approx(MIN_DEG[4] + mod.LIMIT_MARGIN)
+
+
+def test_a_limit_read_is_retried_before_falling_back(mod):
+    """Two misses then a real answer: the real answer is used."""
+    node = _bare(mod, LimitArm(mins={3: [-1, -1, -149.0]}))
+    limits = node.read_limits()
+    assert limits[2][0] == pytest.approx(-149.0 + mod.LIMIT_MARGIN), \
+        'the third try returned a believable value; it should be used'
+
+
+def test_good_limit_reads_are_used_as_read(mod):
+    """A correct read must win over the table, so a real change is seen."""
+    node = _bare(mod, LimitArm(maxs={6: [175.0]}))
+    limits = node.read_limits()
+    assert limits[5][1] == pytest.approx(175.0 - mod.LIMIT_MARGIN)
+
+
+def test_falling_back_is_said_out_loud(mod):
+    """A silent fallback would hide a reconfigured arm."""
+    said = []
+    node = _bare(mod, LimitArm(mins={1: [-1]}))
+    node.get_logger = lambda: types.SimpleNamespace(
+        info=lambda m: None, warning=said.append, error=said.append)
+    node.read_limits()
+    assert any('joint1 min' in m for m in said)
+
+
+def test_the_known_table_matches_the_firmware_measurement(mod):
+    """The fallback table is the measured firmware, not a guess."""
+    assert mod.KNOWN_LIMITS_DEG == list(zip(MIN_DEG, MAX_DEG))
