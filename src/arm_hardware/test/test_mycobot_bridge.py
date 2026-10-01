@@ -17,8 +17,14 @@ take it in one command.
 """
 import importlib
 import math
+import os
 import pathlib
+import signal
+import socket
+import subprocess
 import sys
+import threading
+import time
 import types
 
 import pytest
@@ -781,3 +787,238 @@ def test_falling_back_is_said_out_loud(mod):
 def test_the_known_table_matches_the_firmware_measurement(mod):
     """The fallback table is the measured firmware, not a guess."""
     assert mod.KNOWN_LIMITS_DEG == list(zip(MIN_DEG, MAX_DEG))
+
+
+# ------------------------------------------------------------------ stopping
+
+def test_a_stop_request_survives_pymycobots_bare_except(mod):
+    """
+    The reason a bridge ignored SIGTERM on 2026-10-01, pinned.
+
+    pymycobot's socket read wraps recv() in a bare except:, and with the board
+    ignoring half its reads that is where a signal usually lands. The handler
+    this replaced raised KeyboardInterrupt; pymycobot caught it as a failed
+    read, the node carried on, and it held the single-client relay through
+    nine relaunches.
+    """
+    caught = []
+    try:
+        mod._request_stop(signal.SIGTERM, None)
+    except BaseException as exc:
+        caught.append(exc)
+    assert not caught, 'pymycobot would have swallowed this and carried on'
+    assert mod.STOP.is_set(), 'the request must outlive whatever it landed in'
+
+
+def test_a_stop_during_startup_does_not_wait_for_the_reads(mod):
+    """Eight reads against a board that never answers is a long wait."""
+    class Dead(FakeArm):
+        """Never answers, and counts how often it was asked."""
+
+        calls = 0
+
+        def get_angles(self):
+            """Return the failure code, always."""
+            Dead.calls += 1
+            return -1
+
+    node = _bare(mod, Dead())
+    mod.STOP.set()
+    with pytest.raises(SystemExit) as exc:
+        node.verify_readable()
+    assert Dead.calls == 0, 'a stop that came in first must be honoured first'
+    assert 'before anything was commanded' in str(exc.value)
+
+
+def test_limit_reads_honour_a_stop_too(mod):
+    """Twelve limits at three tries each is the other long startup loop."""
+    node = _bare(mod, LimitArm())
+    mod.STOP.set()
+    with pytest.raises(SystemExit):
+        node.read_limits()
+
+
+def _connecting(mod, monkeypatch, socket_cls, host='192.0.2.1', port=9000):
+    """
+    Build a bare bridge whose connect() makes socket_cls, not pymycobot's.
+
+    The default host is from RFC 5737's unroutable block, as arm_teleop's
+    tests use, so a bug here cannot reach anything real.
+    """
+    node = _bare(mod)
+    params = {'host': host, 'port': port}
+    node.get_parameter = lambda name: types.SimpleNamespace(
+        value=params[name])
+    monkeypatch.setattr(mod, 'import_pymycobot',
+                        lambda name, log=None: socket_cls)
+    monkeypatch.setattr(mod.time, 'sleep', lambda s: None)
+    return node
+
+
+def test_the_connect_is_bounded_and_the_default_is_put_back(
+        mod, monkeypatch):
+    """The timeout must be in force inside the constructor, and only there."""
+    seen = []
+
+    class Recording:
+        """Records the default timeout its socket would have been given."""
+
+        def __init__(self, host, port):
+            """Note the timeout and connect to nothing."""
+            seen.append(socket.getdefaulttimeout())
+
+    before = socket.getdefaulttimeout()
+    _connecting(mod, monkeypatch, Recording).connect()
+    assert seen == [mod.CONNECT_TIMEOUT_S]
+    assert socket.getdefaulttimeout() == before, \
+        'the default is process-wide; leaving it set changes every socket'
+
+
+def test_a_relay_that_cannot_take_the_connection_is_a_message_not_a_hang(
+        mod, monkeypatch):
+    """
+    The 2026-10-01 hang, reproduced on loopback with no arm.
+
+    A listening socket with the vendor relay's backlog and nobody accepting,
+    which is what a relay busy with another client looks like from outside.
+    It queues a couple of connections and the next one hangs - as seven
+    launches did, inside pymycobot's connect, until they were killed. The
+    stand-in is pymycobot's connect_socket verbatim, so this proves that the
+    default timeout reaches a socket made inside a library's constructor,
+    not just that the message is right.
+    """
+    server = socket.socket()
+    server.bind(('127.0.0.1', 0))
+    server.listen(1)                    # Server_280.py's backlog
+    port = server.getsockname()[1]
+    queued = []
+    try:
+        for _ in range(8):
+            filler = socket.socket()
+            filler.settimeout(0.3)
+            try:
+                filler.connect(('127.0.0.1', port))
+            except OSError:
+                filler.close()
+                break
+            queued.append(filler)
+        else:
+            pytest.skip('the queue never filled, so there is no hang to test')
+
+        class LikePymycobot:
+            """MyCobot280Socket's constructor, as far as its connect."""
+
+            def __init__(self, ip, netport):
+                """Connect exactly as pymycobot's connect_socket does."""
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.connect((ip, netport))
+                self.sock = sock
+
+        monkeypatch.setattr(mod, 'CONNECT_TIMEOUT_S', 0.5)
+        node = _connecting(mod, monkeypatch, LikePymycobot, '127.0.0.1', port)
+        started = time.monotonic()
+        with pytest.raises(SystemExit) as exc:
+            node.connect()
+        assert time.monotonic() - started < 3.0, 'bounded means bounded'
+        assert 'did not take the connection' in str(exc.value)
+    finally:
+        for filler in queued:
+            filler.close()
+        server.close()
+
+
+# A bridge process whose fake arm waits inside a bare except: on every read,
+# as pymycobot's recv() does. Run by the test below; the topics are renamed
+# and the domain isolated there, so it cannot meet anything real.
+SIGNAL_DRIVER = """
+import sys
+import time
+
+sys.path.insert(0, sys.argv[1])
+import arm_hardware.mycobot_bridge as bridge
+
+
+class MidReadArm:
+    def get_angles(self):
+        try:
+            time.sleep(0.3)
+        except:
+            pass
+        return [0.0] * 6
+
+    def get_joint_min_angle(self, joint):
+        return bridge.KNOWN_LIMITS_DEG[joint - 1][0]
+
+    def get_joint_max_angle(self, joint):
+        return bridge.KNOWN_LIMITS_DEG[joint - 1][1]
+
+    def get_fresh_mode(self):
+        return 0
+
+    def set_fresh_mode(self, value):
+        print('FRESH %d' % value, flush=True)
+
+    def send_angles(self, pose, speed):
+        pass
+
+
+bridge.MycobotBridge.connect = lambda self: MidReadArm()
+sys.exit(bridge.main(sys.argv[2:]))
+"""
+
+
+@pytest.mark.parametrize('signame', ['SIGTERM', 'SIGINT'])
+def test_a_signal_stops_a_bridge_that_is_waiting_on_a_read(signame):
+    """
+    End to end, with a real signal and real rclpy: the failure as it happened.
+
+    The fake arm's reads each wait 0.3 s inside a bare except:, so the read
+    timer keeps the bridge inside one nearly all the time, as the real board
+    did on 2026-10-01. Before the fix SIGTERM was ignored outright, and SIGINT
+    got out only with a traceback and exit code 1. Both must now leave
+    cleanly and put refresh mode back.
+    """
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith('MYCOBOT_')}
+    # This starts a real node, so never on the live graph: see the comment
+    # above ROS_DOMAIN_ID in src/arm_teleop/test/conftest.py. The Fast DDS
+    # profile is dropped too, as arm_station's isolated_env() does - see
+    # "A Fast DDS profile in your shell" in docs/station-gui-testing.md.
+    env.update(ROS_DOMAIN_ID='97', ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST')
+    env.pop('FASTRTPS_DEFAULT_PROFILES_FILE', None)
+    topics = ['-p', 'joint_states_topic:=/bridge_signal_test/state',
+              '-p', 'joint_commands_topic:=/bridge_signal_test/commands',
+              '-p', 'measured_topic:=/bridge_signal_test/measured']
+    proc = subprocess.Popen(
+        [sys.executable, '-c', SIGNAL_DRIVER, str(PKG), 'bridge_signal_test',
+         '--ros-args'] + topics,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    lines = []
+    started = threading.Event()
+
+    def pump():
+        for line in proc.stdout:
+            lines.append(line)
+            if line.startswith('FRESH 1'):
+                started.set()
+
+    reader = threading.Thread(target=pump, daemon=True)
+    reader.start()
+    try:
+        assert started.wait(30), 'startup never finished:\n' + ''.join(lines)
+        time.sleep(0.6)                 # well into the read loop
+        proc.send_signal(getattr(signal, signame))
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pytest.fail('%s was ignored for 5 s - the 2026-10-01 bug'
+                        % signame)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        reader.join(5)
+    out = ''.join(lines)
+    assert proc.returncode == 0, out
+    assert 'FRESH 0' in out.split('FRESH 1', 1)[1], \
+        'refresh mode must be put back on the way out:\n' + out

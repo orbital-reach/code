@@ -50,7 +50,9 @@ is a safety ordering, not a scheduling accident.
 import math
 import os
 import signal
+import socket
 import sys
+import threading
 import time
 
 # Imported rather than copied, and deliberately NOT refactored into a shared
@@ -66,8 +68,10 @@ from arm_hardware.mycobot_state_bridge import (
     to_radians,
 )
 import rclpy
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import JointState
 
 # The one measured speed on this arm, and its measured rate.
@@ -108,6 +112,22 @@ LIMIT_READ_TRIES = 3
 # bridge's STARTUP_READ_TRIES (5), which stays as it was: that node is
 # read-only and is never the one the operator is waiting on.
 BRIDGE_STARTUP_TRIES = 8
+
+# How long connect() waits for the relay to take the connection. pymycobot
+# connects with no timeout at all, and a relay that cannot take another client
+# does not refuse it: the attempt just hangs until the kernel gives up, which
+# with this station's tcp_syn_retries=6 is ESTIMATED at 127 s - computed, not
+# timed. Seen on 2026-10-01, when nine launches queued behind a bridge that had
+# not exited: two were let in and never answered, and the other seven hung
+# inside connect until they were killed.
+CONNECT_TIMEOUT_S = 5.0
+
+# How often the main loop looks up from ROS work to check STOP.
+STOP_POLL_S = 0.1
+
+# Set by SIGINT or SIGTERM - see _request_stop. Read by the main loop, and by
+# the startup loops so that a stop during startup does not wait for them.
+STOP = threading.Event()
 
 # A command this far from the arm's MEASURED pose is refused outright.
 #
@@ -387,6 +407,13 @@ class MycobotBridge(Node):
         if host:
             socket_cls = import_pymycobot('MyCobot280Socket',
                                           self.get_logger().info)
+            # Bounds the connect - see CONNECT_TIMEOUT_S. A socket takes the
+            # default timeout when it is created, and pymycobot creates its
+            # socket inside this constructor, so this reaches it without
+            # reaching into the library. pymycobot sets its own timeout before
+            # every read, so only the connect and the first send see this one.
+            previous_timeout = socket.getdefaulttimeout()
+            socket.setdefaulttimeout(CONNECT_TIMEOUT_S)
             try:
                 arm = socket_cls(host, port)
             except ConnectionRefusedError:
@@ -395,9 +422,22 @@ class MycobotBridge(Node):
                     'commanded.\nStart the relay:\n'
                     "    ssh er@%s '/usr/bin/python3 -' "
                     '< scripts/jetson_relay.py' % (host, port, host))
+            except TimeoutError:
+                sys.exit(
+                    'The relay at %s:%d did not take the connection within '
+                    '%.0f s, so nothing was commanded.\n'
+                    'It serves one client and lets two more wait unanswered, '
+                    'so this usually means earlier connections still hold it '
+                    '- a bridge that never exited, or a jog script. Check '
+                    'with:\n'
+                    '    ssh er@%s "ss -tnp | grep :9000"\n'
+                    'If nothing is there, check the network path to the arm.'
+                    % (host, port, CONNECT_TIMEOUT_S, host))
             except OSError as exc:
                 sys.exit('Cannot reach %s:%d - %s. Nothing was commanded.'
                          % (host, port, exc))
+            finally:
+                socket.setdefaulttimeout(previous_timeout)
             self.get_logger().info('connected to the relay at %s:%d'
                                    % (host, port))
         else:
@@ -421,6 +461,7 @@ class MycobotBridge(Node):
         about 0.07%, while a genuinely occupied relay still fails all of them.
         """
         for _ in range(BRIDGE_STARTUP_TRIES):
+            exit_if_stopped()
             pose = self.read_pose()
             if pose is not None:
                 return pose
@@ -448,6 +489,7 @@ class MycobotBridge(Node):
         rules out pymycobot's -1 failure code, None, and garbage alike.
         """
         for _ in range(LIMIT_READ_TRIES):
+            exit_if_stopped()
             try:
                 value = getter(joint)
             except (OSError, ValueError, TypeError):
@@ -701,26 +743,55 @@ class MycobotBridge(Node):
                 'could not restore fresh mode (%s); it is still 1' % exc)
 
 
-def _sigterm_as_interrupt(signum, frame):
-    """Turn SIGTERM into the same clean exit Ctrl-C gets."""
-    raise KeyboardInterrupt
+def _request_stop(signum, frame):
+    """
+    Ask the bridge to stop. Deliberately never raises.
+
+    pymycobot's socket read wraps recv() in a bare except:, so an exception
+    raised from a signal handler while a read is waiting is caught there as a
+    failed read, and the node carries on. With the board ignoring about half
+    its reads, a read is waiting most of the time. The handler this replaced
+    raised KeyboardInterrupt, and on 2026-10-01 a bridge ignored SIGTERM,
+    outlived the ros2 run that started it, and held the single-client relay
+    through nine relaunches. A flag cannot be caught; the main loop and the
+    startup loops read it.
+    """
+    STOP.set()
+
+
+def exit_if_stopped():
+    """Leave during startup if a stop came in. Nothing is commanded yet."""
+    if STOP.is_set():
+        sys.exit('Stopped during startup, before anything was commanded.')
 
 
 def main(argv=None):
-    """Spin the bridge until interrupted, then restore the arm's settings."""
-    rclpy.init(args=argv)
-    # Without this, SIGTERM - what pkill, kill and a launch file's escalation
-    # all send - ends the process without running the finally below, and the
-    # arm is left in refresh mode. Found that way on 2026-10-01.
-    signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
-    node = MycobotBridge()
+    """Spin the bridge until asked to stop, then restore the arm's settings."""
+    # rclpy's own signal handlers are off and both signals go to
+    # _request_stop. Under rclpy's defaults SIGTERM ended the process without
+    # running the finally below, leaving the arm in refresh mode. SIGINT did
+    # get out on 2026-10-01, but only because rclpy had also shut the context
+    # down so the next publish failed: a traceback and exit code 1, which a
+    # launch log shows as a crash.
+    rclpy.init(args=argv, signal_handler_options=SignalHandlerOptions.NO)
+    signal.signal(signal.SIGINT, _request_stop)
+    signal.signal(signal.SIGTERM, _request_stop)
+    executor = SingleThreadedExecutor()
+    node = None
     try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
+        node = MycobotBridge()
+        executor.add_node(node)
+        # spin_once in a loop rather than spin(), so STOP is looked at between
+        # callbacks. The longest wait is one callback, and a read the board
+        # ignores can hold one for a second or more.
+        while rclpy.ok() and not STOP.is_set():
+            executor.spin_once(timeout_sec=STOP_POLL_S)
     finally:
-        node.shutdown()
-        node.destroy_node()
+        if node is not None:
+            node.shutdown()
+            executor.remove_node(node)
+            node.destroy_node()
+        executor.shutdown()
         if rclpy.ok():
             rclpy.shutdown()
     return 0
