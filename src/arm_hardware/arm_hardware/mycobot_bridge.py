@@ -33,14 +33,19 @@ to:
      that seed is the model's home, not wherever the arm is actually standing,
      so the first controller command can be a 76-degree jump on joint3. Slew
      limiting turns that into a ramp.
-  2. It stops the commanded pose outrunning the real one. The arm was measured
-     at 0.37-0.40 rad/s on joint1 at speed 20, i.e. ~21 deg/s. Commanding
-     faster than that means a released key does not stop the arm, because it is
-     still working through the gap.
-  3. It is the standing hypothesis for the jitter the operator reported
-     (docs/mycobot-hardware.md section 6). With the step matched to what the
-     servo covers in one period, the arm should neither finish early and wait
-     nor fall behind.
+  2. It stops the commanded pose outrunning the real one. Commanding faster
+     than the arm moves means a released key does not stop the arm, because it
+     is still working through the gap. The ceiling is 21 deg/s, and joint1
+     actually does about 30 deg/s at speed 20 - re-measured on 2026-10-01; the
+     21 was an earlier measurement that read low - so the ceiling sits safely
+     under it. Joints 2 and 3 are not measured.
+  3. It was the standing hypothesis for the jitter the operator reported: with
+     the step matched to what the servo covers in one period, the arm should
+     neither finish early and wait nor fall behind. It is NOT matched now - at
+     21 against a real 30 deg/s, the servo finishes each step early and waits
+     - yet the operator could not tell teleop's steps from a single command
+     (docs/mycobot-teleop-investigation.md, the judder demo), and kept this
+     speed on purpose on 2026-10-01.
 
 WHAT IS NOT HERE. No Cartesian anything: joint2 to joint5 conventions are
 still unverified, so a wrong mapping must stay visible as a wrong joint moving
@@ -74,10 +79,15 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import JointState
 
-# The one measured speed on this arm, and its measured rate.
-# docs/mycobot-hardware.md section 6: joint1 at speed 20 ran 0.37-0.40 rad/s
-# over seven clean repetitions. No other speed has ever been measured, so no
-# other speed has a defensible slew ceiling.
+# The speed every command is sent at, and the slew ceiling that goes with it.
+# MEASURED_DEGPS got its name when 21 deg/s was believed to be speed 20's
+# measured rate (2026-09-30). Re-measured on 2026-10-01 without polling during
+# motion, joint1 does about 30 deg/s at speed 20 (scripts/mycobot_speed.py,
+# docs/mycobot-hardware.md section 0). The value stays 21 on purpose: the
+# operator likes teleop at this speed, and an adjustable speed is planned, not
+# built (docs/station-roadmap.md, P5). Raising it means raising joint_velocity
+# in mycobot_280_macro.xacro and the teleop scales with it, after measuring
+# joints 2 and 3.
 MEASURED_SPEED = 20
 MEASURED_DEGPS = 21.0
 

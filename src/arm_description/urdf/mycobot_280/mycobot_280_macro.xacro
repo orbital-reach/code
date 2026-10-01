@@ -92,14 +92,19 @@
                     joint5=[-2.70526,  2.79252],
                     joint6=[-3.12414,  3.12414])}"/>
 
-    <!-- MEASURED, and it is the rate of the one speed the bridge sends.
+    <!-- CONSERVATIVE on purpose: below what the arm does at the one speed the
+         bridge sends.
 
-           joint 1 at speed 20 of 100 -> 0.37-0.40 rad/s
+           joint 1 at speed 20 of 100 -> about 0.53 rad/s (30 deg/s)
 
-         Timed through known angles on 2026-09-30 (scripts/mycobot_move.py,
-         its ramp mode; docs/mycobot-hardware.md section 6). This takes the
-         LOW end of that range on purpose: a ceiling set above what the arm
-         delivers is the dangerous direction, and the high end would be.
+         Re-measured on 2026-10-01 without polling during motion
+         (scripts/mycobot_speed.py; docs/mycobot-hardware.md section 0). This
+         value, 0.37, is the 2026-09-30 measurement (scripts/mycobot_move.py,
+         its ramp mode), which read low: it timed arrival through reads that
+         stall while the arm moves. It stays 0.37 by the operator's choice on
+         2026-10-01, and an adjustable speed is planned, not built
+         (docs/station-roadmap.md, P5). A ceiling below what the arm delivers
+         is the safe direction.
 
          WHY THIS IS NOT A MAXIMUM, and why that is correct. The arm is faster
          at higher speed settings, so 0.37 rad/s is not what the hardware can
@@ -109,10 +114,15 @@
            teleop sends only a speed that has been measured, and this value is
            that speed's measured rate.
 
+         Since 2026-10-01 this value sits deliberately BELOW that rate. That
+         keeps the rule's purpose, never commanding faster than the arm moves,
+         with margin to spare.
+
          Do NOT scale 0.37 up to speed 100. That extrapolation is the mistake
          CLAUDE.md has a section about. To go faster, measure another speed
-         (the speeds mode of the same script), raise the bridge's speed to
-         it, and put that speed's measured rate here - all three, together.
+         (scripts/mycobot_speed.py; the speeds mode of mycobot_move.py polls
+         during motion and read low), raise the bridge's speed to it, and put
+         that speed's measured rate here - all three, together.
 
          WHAT THE OLD VALUE COST, measured on 2026-10-01. This was 1.0, marked
          ESTIMATED with a note predicting exactly this failure.

@@ -1042,8 +1042,10 @@ class CartesianTeleop(Node):
         # ALL FOUR speed scales below were 0.37x their old values on
         # 2026-10-01, and the factor is not a choice - it is the ratio by
         # which the URDF's joint velocity limit fell when it was replaced
-        # with a measurement (1.0 estimated -> 0.37 rad/s, the myCobot's
-        # measured rate at the one speed the bridge sends).
+        # with a measurement (1.0 estimated -> 0.37 rad/s, then believed to be
+        # the myCobot's rate at the one speed the bridge sends; re-measured on
+        # 2026-10-01 at about 0.53, and 0.37 kept on purpose - see
+        # mycobot_280_macro.xacro).
         #
         # Why scale them at all: the step ceiling is JOINT_SPEED_HEADROOM x
         # that limit, so it fell from 0.6 to 0.222 rad/s, while these stayed
@@ -1058,8 +1060,9 @@ class CartesianTeleop(Node):
         # Why exactly 0.37: the old scales sat at 83% of the old ceiling
         # (0.5 of 0.6). The same factor keeps them at 83% of the new one
         # (0.185 of 0.222), so teleop behaves identically relative to its
-        # limits - just honestly slower, because the arm is. It applies to
-        # the Gazebo myCobot too, which now moves at the real arm's speed.
+        # limits - just slower, by the operator's choice since 2026-10-01. It
+        # applies to the Gazebo myCobot too, which moves at the speed teleop
+        # drives the real arm.
         self.declare_parameter('linear_scale', 0.037)   # m/s at full deflection
         self.declare_parameter('angular_scale', 0.185)  # rad/s at full deflection
         # Re-seed IK from measured joint state every tick instead of chaining
