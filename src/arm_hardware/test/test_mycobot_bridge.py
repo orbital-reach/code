@@ -92,6 +92,9 @@ def _bare(mod, arm=None, max_step=0.84, limits=None, resend=False,
     node.measured_deg = list(POSE_DEG)
     node.refused = 0
     node.last_refusal_log = None
+    node.skipped_reads = 0
+    node.last_write_time = None
+    node.last_read_time = None
     node.max_step = max_step
     node.speed = mod.MEASURED_SPEED
     node.have_command = False
@@ -100,7 +103,9 @@ def _bare(mod, arm=None, max_step=0.84, limits=None, resend=False,
     node.get_logger = lambda: types.SimpleNamespace(
         info=lambda m: None, warning=lambda m: None, error=lambda m: None)
     params = {'resend_held_target': resend,
-              'max_command_divergence_deg': divergence}
+              'max_command_divergence_deg': divergence,
+              'motion_read_rate': mod.MOTION_READ_HZ,
+              'motion_window': mod.MOTION_WINDOW_S}
     node.get_parameter = lambda name: types.SimpleNamespace(
         value=params[name])
     return node
@@ -437,6 +442,111 @@ def test_a_failed_send_does_not_advance_what_we_think_was_sent(mod):
     node.on_write()
     assert node.sent_deg == before
     assert node.writes == 0
+
+
+# ------------------------------------------- reads while the arm is driven
+
+class _Reads(FakeArm):
+    """Counts reads, so a test can see which ones were skipped."""
+
+    def __init__(self):
+        """Start with no reads taken."""
+        super().__init__()
+        self.reads_taken = 0
+
+    def get_angles(self):
+        """Count, then answer."""
+        self.reads_taken += 1
+        return super().get_angles()
+
+
+def _readable(mod, clock):
+    """Build a bridge whose on_read can run, on a controllable clock."""
+    node = _bare(mod, _Reads())
+    node.pub = types.SimpleNamespace(publish=lambda m: None)
+    node.report = lambda: None
+    node.bad_reads = node.consecutive_bad = node.reads = 0
+    node.complained = False
+    node.get_clock = lambda: types.SimpleNamespace(
+        now=lambda: types.SimpleNamespace(
+            to_msg=lambda: mod.JointState().header.stamp))
+    # The clock is installed by each test's monkeypatch, never here: assigning
+    # mod.time.monotonic directly would replace time.monotonic for the whole
+    # process, and only a monkeypatch puts it back.
+    return node
+
+
+def test_reads_are_throttled_while_the_arm_is_being_driven(mod, monkeypatch):
+    """
+    THE fix for "a massive delay between my control input and the arm".
+
+    Measured on 2026-10-01: asked for 25 writes a second, the bridge
+    delivered 2 to 8 while the operator drove. Reads collapse while the arm
+    moves - roughly 90 to 380 ms each - and the executor is single threaded,
+    so 6 reads a second ate nearly the whole second and starved the writes.
+    """
+    clock = [1000.0]
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    node = _readable(mod, clock)
+    node.last_write_time = clock[0]            # a command just went out
+    node.on_read()                             # first read still happens
+    taken = node.arm.reads_taken
+    for _ in range(10):                        # 15 Hz worth of ticks
+        clock[0] += 1.0 / 15
+        node.last_write_time = clock[0]        # still driving
+        node.on_read()
+    reads_in_window = node.arm.reads_taken - taken
+    assert reads_in_window <= 2, \
+        'about 0.67 s of driving at 2 Hz allows one or two reads, got %d' \
+        % reads_in_window
+    assert node.skipped_reads >= 8
+
+
+def test_reads_return_to_full_rate_when_the_arm_is_idle(mod, monkeypatch):
+    """
+    A throttle that never lifts would freeze RViz for good.
+
+    Once nothing has been commanded for MOTION_WINDOW_S the arm is not
+    moving, reads are fast again, and every tick should read.
+    """
+    clock = [1000.0]
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    node = _readable(mod, clock)
+    node.last_write_time = clock[0] - 10.0     # long idle
+    for _ in range(10):
+        clock[0] += 1.0 / 15
+        node.on_read()
+    assert node.arm.reads_taken == 10
+    assert node.skipped_reads == 0
+
+
+def test_the_throttle_never_drops_reads_to_zero(mod, monkeypatch):
+    """
+    Some reads must survive driving, or RViz stops showing the real arm.
+
+    Publishing the COMMANDED pose instead would make RViz agree with the
+    command whatever the arm did, which would quietly disable the check that
+    joint3 to joint5 depend on. A slow honest model beats a smooth lie.
+    """
+    clock = [1000.0]
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    node = _readable(mod, clock)
+    for _ in range(150):                       # 10 s of continuous driving
+        clock[0] += 1.0 / 15
+        node.last_write_time = clock[0]
+        node.on_read()
+    rate = node.arm.reads_taken / 10.0
+    assert rate == pytest.approx(mod.MOTION_READ_HZ, abs=0.6), \
+        'while driving, reads should run near MOTION_READ_HZ, got %.1f' % rate
+
+
+def test_a_write_marks_the_arm_as_driven(mod):
+    """The throttle is keyed off writes that actually went out."""
+    node = _bare(mod)
+    node.on_command(_msg(['joint1'], [math.radians(POSE_DEG[0] + 5.0)]))
+    assert node.last_write_time is None
+    node.on_write()
+    assert node.last_write_time is not None
 
 
 # ------------------------------------------------------------- the mapping

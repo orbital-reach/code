@@ -128,6 +128,35 @@ LIMIT_MARGIN = 5.0
 # bounds, and which closes on its own when the operator lets go.
 MAX_COMMAND_DIVERGENCE_DEG = 15.0
 
+# READS WHILE THE ARM IS BEING DRIVEN, and why there are almost none.
+#
+# Measured on the second teleop session, 2026-10-01, from this node's own
+# five-second counters: asked for 25 writes a second, it delivered 2 to 8
+# while the operator was driving. That is commands 125 to 500 ms apart - the
+# "massive delay between my control input and the arm moving", and the
+# irregular gaps are the jerk.
+#
+# The relay was not saturated by COUNT: reads plus writes came to 9 to 19 a
+# second against a measured 55 Hz ceiling. It was saturated by TIME. Reads
+# collapse while the arm moves (section 6: 2.6 to 11 Hz back to back, i.e.
+# roughly 90 to 380 ms each), and this node's executor is single-threaded on
+# purpose because the socket is not thread safe. 6.4 reads a second at
+# ~150 ms each is ~960 ms of every second, leaving nothing for writes.
+#
+# The A/B that pointed at it: scripts/mycobot_jog.py never reads while
+# jogging and the operator found it responsive, about 60 ms key to motion;
+# this node read at a fixed 15 Hz and was not. Elephant's own teleop_keyboard
+# tracks the commanded pose locally and never reads back while moving either.
+#
+# So while a write has gone out within MOTION_WINDOW_S, reads drop to
+# MOTION_READ_HZ. Not to zero, deliberately: publishing the COMMANDED pose as
+# state instead would make RViz agree with the command whatever the arm did,
+# which silently disables the RViz-against-the-real-arm check joint3 to
+# joint5 currently depend on (section 5). 2 Hz keeps the model honest -
+# coarse during motion, but it is still the arm.
+MOTION_READ_HZ = 2.0
+MOTION_WINDOW_S = 0.5
+
 # Seconds between repeats of the refusal message. Announcing once let it
 # scroll away under the launch's other output; announcing every tick buries
 # everything else at 100 Hz.
@@ -208,6 +237,8 @@ class MycobotBridge(Node):
         self.declare_parameter('resend_held_target', False)
         self.declare_parameter('max_command_divergence_deg',
                                MAX_COMMAND_DIVERGENCE_DEG)
+        self.declare_parameter('motion_read_rate', MOTION_READ_HZ)
+        self.declare_parameter('motion_window', MOTION_WINDOW_S)
 
         self.joint_names = list(
             self.get_parameter('joint_names').value or DEFAULT_JOINTS)
@@ -275,6 +306,9 @@ class MycobotBridge(Node):
 
         self.reads = 0
         self.writes = 0
+        self.skipped_reads = 0
+        self.last_write_time = None
+        self.last_read_time = None
         self.bad_reads = 0
         self.consecutive_bad = 0
         self.complained = False
@@ -459,9 +493,25 @@ class MycobotBridge(Node):
             return
         self.sent_deg = stepped
         self.writes += 1
+        self.last_write_time = time.monotonic()
+
+    def driving(self, now):
+        """Report whether a command went out recently enough to be moving."""
+        window = float(self.get_parameter('motion_window').value)
+        return (self.last_write_time is not None
+                and now - self.last_write_time < window)
 
     def on_read(self):
         """Publish the arm's measured pose, or publish nothing."""
+        now = time.monotonic()
+        if self.driving(now) and self.last_read_time is not None:
+            period = 1.0 / float(self.get_parameter('motion_read_rate').value)
+            if now - self.last_read_time < period:
+                # See MOTION_READ_HZ: a read while the arm moves can take
+                # hundreds of ms, and every one of them holds up the writes.
+                self.skipped_reads += 1
+                return
+        self.last_read_time = now
         degrees = self.read_pose()
         if degrees is None:
             self.bad_reads += 1
@@ -495,10 +545,12 @@ class MycobotBridge(Node):
         window = now - self.last_report
         self.get_logger().info(
             'read %.1f Hz (asked %.0f), write %.1f Hz (asked %.0f), '
-            '%d bad reads, %d clamped, %d REFUSED'
+            '%d bad reads, %d clamped, %d REFUSED, %d reads skipped '
+            'while driving'
             % (self.reads / window, self.read_hz,
                self.writes / window, self.write_hz,
-               self.bad_reads, self.clamped, self.refused))
+               self.bad_reads, self.clamped, self.refused,
+               self.skipped_reads))
         self.reads = self.writes = 0
         self.last_report = now
 
