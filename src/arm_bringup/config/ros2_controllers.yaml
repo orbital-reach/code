@@ -15,6 +15,24 @@ controller_manager:
   ros__parameters:
     update_rate: 100  # Hz
 
+    # Clamp every position command against the URDF's <limit> INSIDE the
+    # write cycle, in ResourceManager, beneath every line of Python in this
+    # workspace. It defaults to FALSE
+    # (/opt/ros/jazzy/include/controller_manager/controller_manager_parameters.hpp:74,
+    # checked on this box), which means that until 2026-10-01 nothing here
+    # had a joint-space guard at all - cartesian_teleop's enclosure box was
+    # the only safety layer, and it only constrains the end effector.
+    #
+    # It cannot save the arm from a badly chosen Cartesian target. What it
+    # does is survive a teleop bug, which the Python guard by definition
+    # cannot. Turned on now because a real arm is on the far end of this
+    # file for the first time.
+    #
+    # Shared by Gazebo, mock and the real arm deliberately: a guard that is
+    # only on for hardware is a guard whose behaviour nobody has seen before
+    # the day it matters.
+    enforce_command_limits: true
+
     arm_trajectory_controller:
       type: joint_trajectory_controller/JointTrajectoryController
 

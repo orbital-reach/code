@@ -68,8 +68,17 @@ class FakeArm:
         self.fresh.append(value)
 
 
-def _bare(mod, arm=None, max_step=0.84, limits=None, resend=False):
-    """Build a bridge object with only the fields the command path uses."""
+def _bare(mod, arm=None, max_step=0.84, limits=None, resend=False,
+          divergence=1e9):
+    """
+    Build a bridge object with only the fields the command path uses.
+
+    divergence defaults to effectively unlimited so each test exercises the
+    one guard it names; the divergence guard has its own tests below. The
+    first version of this helper returned a single value for EVERY parameter
+    lookup, which made the limit 0.0, refused every command, and failed eight
+    tests that were about something else.
+    """
     node = object.__new__(mod.MycobotBridge)
     node.arm = arm if arm is not None else FakeArm()
     node.joint_names = list(JOINTS)
@@ -80,6 +89,9 @@ def _bare(mod, arm=None, max_step=0.84, limits=None, resend=False):
     node.offsets = [0.0] * 6
     node.target_deg = list(POSE_DEG)
     node.sent_deg = list(POSE_DEG)
+    node.measured_deg = list(POSE_DEG)
+    node.refused = 0
+    node.refusal_announced = False
     node.max_step = max_step
     node.speed = mod.MEASURED_SPEED
     node.have_command = False
@@ -87,7 +99,10 @@ def _bare(mod, arm=None, max_step=0.84, limits=None, resend=False):
     node.clamped = 0
     node.get_logger = lambda: types.SimpleNamespace(
         info=lambda m: None, warning=lambda m: None, error=lambda m: None)
-    node.get_parameter = lambda name: types.SimpleNamespace(value=resend)
+    params = {'resend_held_target': resend,
+              'max_command_divergence_deg': divergence}
+    node.get_parameter = lambda name: types.SimpleNamespace(
+        value=params[name])
     return node
 
 
@@ -163,7 +178,7 @@ def test_slew_arrives_exactly_rather_than_overshooting(mod):
     assert mod.slew(5.0, 5.0, 1.0) == 5.0
 
 
-def test_the_startup_lunge_becomes_a_ramp(mod):
+def test_a_jump_leaves_as_one_step_when_allowed_through(mod):
     """
     The reason the slew limiter exists, with the real numbers.
 
@@ -176,7 +191,7 @@ def test_the_startup_lunge_becomes_a_ramp(mod):
     whole.
     """
     arm = FakeArm()
-    node = _bare(mod, arm, max_step=0.84)
+    node = _bare(mod, arm, max_step=0.84, divergence=1e9)
     node.on_command(_msg(['joint3'], [math.radians(-76.2)]))
     node.on_write()
     assert len(arm.commanded) == 1
@@ -208,6 +223,85 @@ def test_the_step_is_derived_from_the_measured_rate(mod):
     assert mod.MEASURED_DEGPS == pytest.approx(21.0)
     assert mod.MEASURED_SPEED == 20
     assert mod.DEFAULT_WRITE_HZ + mod.DEFAULT_READ_HZ < mod.RELAY_CEILING_HZ
+
+
+def test_the_real_startup_lunge_is_refused_outright(mod):
+    """
+    WHAT ACTUALLY HAPPENED on 2026-10-01, and why the limiter was not enough.
+
+    The plugin's STATE interface carries initial_value from the URDF, which
+    mock hardware needs and a real arm does not. For the 2.5 s the bridge
+    takes to connect, the plugin reports the URDF home as though it were
+    measured. arm_trajectory_controller activated inside that window, latched
+    the home pose as its hold target and published it, and the bridge drove
+    the arm 75 degrees to get there. Slew limited into a gentle ramp, which
+    is why nothing broke, but nobody asked for it.
+
+    initial_value on a STATE interface is a lie with a lifetime, and a
+    controller believes it and acts on it. Seeding the COMMAND interface,
+    which is what D-020's trap names, prevents NaN and does nothing
+    whatsoever about this.
+    """
+    arm = FakeArm()
+    node = _bare(mod, arm, divergence=mod.MAX_COMMAND_DIVERGENCE_DEG)
+    node.on_command(_msg(['joint3'], [math.radians(-76.2)]))
+    for _ in range(50):
+        node.on_write()
+    assert arm.commanded == [], 'the arm must not travel to a stale target'
+    assert node.refused == 1
+    assert node.have_command is False
+
+
+def test_a_normal_setpoint_beside_the_measured_pose_is_accepted(mod):
+    """
+    A guard that refuses everything is not a guard, it is a brake.
+
+    The trajectory controller interpolates at 100 Hz, so a legitimate
+    setpoint always sits beside the current state. If this test ever fails
+    the guard has become too tight to control the arm through.
+    """
+    arm = FakeArm()
+    node = _bare(mod, arm, divergence=mod.MAX_COMMAND_DIVERGENCE_DEG)
+    node.on_command(_msg(['joint1'], [math.radians(POSE_DEG[0] + 2.0)]))
+    for _ in range(20):
+        node.on_write()
+    assert node.refused == 0
+    assert arm.commanded, 'a plausible command must still reach the arm'
+    assert arm.commanded[-1][0][0] == pytest.approx(POSE_DEG[0] + 2.0)
+
+
+def test_the_refusal_is_announced_once_not_every_tick(mod):
+    """
+    A controller holding a stale target republishes it at 100 Hz.
+
+    Logging each refusal would bury every other message in the launch output,
+    which is where the actual diagnosis has to be readable.
+    """
+    said = []
+    node = _bare(mod, divergence=mod.MAX_COMMAND_DIVERGENCE_DEG)
+    node.get_logger = lambda: types.SimpleNamespace(
+        info=lambda m: None, warning=lambda m: None, error=said.append)
+    for _ in range(25):
+        node.on_command(_msg(['joint3'], [math.radians(-76.2)]))
+    assert node.refused == 25
+    assert len(said) == 1, 'it should say it once'
+    assert 'initial_value' in said[0], 'and name the cause'
+
+
+def test_divergence_is_measured_from_what_the_arm_reports(mod):
+    """
+    Against MEASURED, not against the last target.
+
+    Measuring from the target would make the guard self-consistent and
+    useless: a controller walking the target away from reality would never
+    trip it, which is precisely the failure it exists for.
+    """
+    node = _bare(mod, divergence=10.0)
+    node.measured_deg = [0.0] * 6
+    node.target_deg = [50.0] * 6
+    node.sent_deg = [50.0] * 6
+    assert node.diverges({'joint1': math.radians(45.0)}) is True
+    assert node.diverges({'joint1': math.radians(5.0)}) is False
 
 
 # --------------------------------------------------------- limits and holds

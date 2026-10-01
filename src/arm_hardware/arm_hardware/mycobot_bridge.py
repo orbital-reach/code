@@ -88,6 +88,30 @@ RELAY_CEILING_HZ = 55.0
 # 2026-09-30, and the firmware is what actually stops the joint.
 LIMIT_MARGIN = 5.0
 
+# A command this far from the arm's MEASURED pose is refused outright.
+#
+# This exists because the slew limiter alone was not enough, proved on the
+# first real bring-up on 2026-10-01. The plugin's state interface carries
+# initial_value from the URDF, which mock hardware needs and a real arm does
+# not: for the ~2.5 s the bridge takes to connect, the plugin reports the
+# URDF's home pose as though it were measured. arm_trajectory_controller
+# activates inside that window, reads the home pose, latches it as its hold
+# target, and publishes it. The bridge then drove the arm 75 degrees to get
+# there - slew limited into a gentle ramp, which is why nothing broke, but
+# nobody asked for it.
+#
+# The insight is that initial_value on a STATE interface is a lie with a
+# lifetime, and a controller believes it and acts on it. Seeding the COMMAND
+# interface, which is what D-020's trap names, prevents NaN and does nothing
+# about this.
+#
+# A legitimate command stream never diverges far from measurement: the
+# trajectory controller interpolates at 100 Hz, so each setpoint sits beside
+# the current state. Divergence therefore always means the controller is
+# working from state the arm never reported, and refusing is both safe and
+# diagnostic. The arm stops instead of travelling, and says why.
+MAX_COMMAND_DIVERGENCE_DEG = 15.0
+
 # Commands closer than this to what was last sent are not worth a round trip
 # on a single-client relay. Well under the arm's own 0.77-1.05 deg
 # steady-state error, so it cannot mask anything the arm could act on.
@@ -161,6 +185,8 @@ class MycobotBridge(Node):
         # keeps re-sending a target it has already reached only spends relay
         # budget it has little of.
         self.declare_parameter('resend_held_target', False)
+        self.declare_parameter('max_command_divergence_deg',
+                               MAX_COMMAND_DIVERGENCE_DEG)
 
         self.joint_names = list(
             self.get_parameter('joint_names').value or DEFAULT_JOINTS)
@@ -204,7 +230,10 @@ class MycobotBridge(Node):
         measured = self.read_pose()
         self.sent_deg = list(measured)
         self.target_deg = list(measured)
+        self.measured_deg = list(measured)
         self.have_command = False
+        self.refused = 0
+        self.refusal_announced = False
         self.get_logger().info(
             'seeded from the arm at %s'
             % ' '.join('%.2f' % d for d in measured))
@@ -328,10 +357,48 @@ class MycobotBridge(Node):
 
     # ------------------------------------------------------------ the loops
 
+    def diverges(self, wanted):
+        """
+        Report whether this command asks for somewhere the arm is not.
+
+        See MAX_COMMAND_DIVERGENCE_DEG. Refusing is safe - the arm simply
+        holds - and it is the only thing that catches a controller acting on
+        the URDF's initial_value instead of on measurement, which is a
+        failure with no other symptom than the arm travelling.
+        """
+        limit = float(self.get_parameter('max_command_divergence_deg').value)
+        worst_name, worst_gap = None, 0.0
+        for i, name in enumerate(self.joint_names):
+            if name not in wanted:
+                continue
+            degrees = math.degrees(wanted[name])
+            degrees = (degrees - self.offsets[i]) / (self.signs[i] or 1.0)
+            gap = abs(degrees - self.measured_deg[i])
+            if gap > worst_gap:
+                worst_name, worst_gap = name, gap
+        if worst_gap <= limit:
+            return False
+        self.refused += 1
+        if not self.refusal_announced:
+            self.refusal_announced = True
+            self.get_logger().error(
+                'REFUSING a command that asks %s to move %.1f deg from where '
+                'the arm actually is, which is more than the %.1f deg '
+                'allowed. Nothing will be commanded while this continues.\n'
+                'The usual cause is a controller that activated BEFORE this '
+                "bridge published any state, so it latched the URDF's "
+                'initial_value as though it were measured. Start the '
+                'controller spawners after the bridge is publishing - '
+                'joint_control.launch.xml delays them for exactly this.'
+                % (worst_name, worst_gap, limit))
+        return True
+
     def on_command(self, msg):
         """Latch the newest target. Never commands the arm directly."""
         wanted = match_by_name(msg, self.joint_names)
         if not wanted:
+            return
+        if self.diverges(wanted):
             return
         for i, name in enumerate(self.joint_names):
             if name not in wanted:
@@ -383,6 +450,7 @@ class MycobotBridge(Node):
             return
         self.consecutive_bad = 0
         self.complained = False
+        self.measured_deg = list(degrees)
 
         msg = JointState()
         msg.header.stamp = self.get_clock().now().to_msg()
@@ -400,10 +468,10 @@ class MycobotBridge(Node):
         window = now - self.last_report
         self.get_logger().info(
             'read %.1f Hz (asked %.0f), write %.1f Hz (asked %.0f), '
-            '%d bad reads, %d clamped commands'
+            '%d bad reads, %d clamped, %d REFUSED'
             % (self.reads / window, self.read_hz,
                self.writes / window, self.write_hz,
-               self.bad_reads, self.clamped))
+               self.bad_reads, self.clamped, self.refused))
         self.reads = self.writes = 0
         self.last_report = now
 

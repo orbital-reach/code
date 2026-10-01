@@ -1,0 +1,123 @@
+<launch>
+  <!-- FIRST BRING-UP OF ros2_control AGAINST THE REAL ARM.
+
+       Joint space only, and that is the point. There is no cartesian_teleop
+       here, no keyboard node and no /joy: joint2 to joint5 conventions are
+       still unverified (docs/mycobot-hardware.md section 5), so a wrong
+       mapping has to stay visible as a wrong joint moving rather than as an
+       end effector travelling somewhere nobody asked for. Joint space first
+       is a safety ordering, not a scheduling accident. Cartesian arrives
+       through arm_bringup/launch/robot.launch.xml once those four joints are
+       confirmed.
+
+       WHAT CAN MOVE THE ARM HERE, and why bringing this up is not itself a
+       command: arm_hardware's mycobot_bridge seeds its target from the ARM's
+       measured pose and sends nothing until a controller command actually
+       arrives, and every command it does send is slew limited to the one
+       speed ever measured on this arm. So activation alone produces no
+       motion. See that file's docstring for the three separate reasons the
+       limiter exists, the startup lunge being the one with no symptom.
+
+       ONE CLIENT. The vendor relay takes a single connection, so this cannot
+       run alongside mycobot_state_bridge, scripts/mycobot_jog.py or
+       scripts/mycobot_probe.py. A second connection is accepted by the kernel
+       and then never serviced, which looks like a successful connect and
+       reads nothing; the bridge checks for exactly that at startup and says
+       so rather than publishing silence.
+
+       The relay has to be up first, in its own terminal:
+           ssh er@192.168.0.184 '/usr/bin/python3 -' < scripts/jetson_relay.py
+
+       AFTER A POWER CYCLE, READ THE POSE BEFORE USING THIS. The arm falls
+       when power is cut - 130 degrees at the shoulder, measured - and a
+       drooped arm wakes up near its limits, with joint2 having come back
+       9.4 degrees from its firmware stop. Stand it up with
+       scripts/mycobot_jog.py first. Section 6 has the numbers. -->
+
+  <arg name="end_effector" default="none"
+       description="Bare flange while conventions and limits are unverified,
+                    and the lightest the arm will ever be if it has to be
+                    caught."/>
+  <arg name="camera_mount" default="none"/>
+  <arg name="rviz" default="true"
+       description="Needed for the joint2 to joint5 conventions check: the
+                    whole question is whether the link that moves on screen is
+                    the link that moved on the bench."/>
+  <arg name="controllers_yaml"
+       default="$(find-pkg-share arm_bringup)/config/ros2_controllers.yaml"
+       description="The same single source of truth Gazebo and mock load, so
+                    the controllers here are the controllers tested there.
+                    enforce_command_limits is true in it as of 2026-10-01."/>
+
+  <!-- The plugin's own defaults are /robot_joint_commands and
+       /robot_joint_states. Namespaced here so that a stray publisher on a
+       generic topic name cannot reach the arm. -->
+  <arg name="joint_commands_topic" default="/mycobot/joint_commands"/>
+  <arg name="joint_states_topic" default="/mycobot/joint_states"/>
+
+  <let name="urdf_path"
+       value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
+  <let name="robot_description"
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=joint_state_topic_hardware_interface/JointStateTopicSystem end_effector:=$(var end_effector) camera_mount:=$(var camera_mount) hardware_joint_commands_topic:=$(var joint_commands_topic) hardware_joint_states_topic:=$(var joint_states_topic)')"/>
+
+  <node pkg="robot_state_publisher" exec="robot_state_publisher"
+        name="robot_state_publisher">
+    <!-- type="str" stops XML launch from YAML parsing the URDF; a colon and
+         space in any comment otherwise fails the launch. -->
+    <param name="robot_description" type="str" value="$(var robot_description)"/>
+  </node>
+
+  <node pkg="controller_manager" exec="ros2_control_node"
+        name="controller_manager" output="screen">
+    <param name="robot_description" type="str" value="$(var robot_description)"/>
+    <param from="$(var controllers_yaml)"/>
+  </node>
+
+  <!-- Owns the socket to the arm. Subscribes to the plugin's command topic
+       and publishes its state topic, which is NOT /joint_states: that one
+       belongs to joint_state_broadcaster below, and RViz reads it from there
+       as it does on every other bringup path. -->
+  <node pkg="arm_hardware" exec="mycobot_bridge" name="mycobot_bridge"
+        output="screen">
+    <param name="joint_commands_topic" value="$(var joint_commands_topic)"/>
+    <param name="joint_states_topic" value="$(var joint_states_topic)"/>
+  </node>
+
+  <!-- Timeouts written out literally on every line, not hoisted into a
+       <let>. A <let> substitutes as ONE argv token, so the spawner reads the
+       whole flag string as a second controller name and dies after correctly
+       activating the real one, which reads as a harmless warning rather than
+       a dead spawner. Activating joint_state_broadcaster was measured at
+       4.84 to 4.85 s against the spawner's 5.00 s default, so the headroom is
+       not decoration. See arm_bringup/launch/control.launch.xml. -->
+  <!-- DELAYED, and this is a safety measure rather than tidiness. Measured
+       on 2026-10-01: without it, arm_trajectory_controller activated 1.2 s
+       BEFORE the bridge finished connecting, read the plugin's state
+       interface while it still held the URDF's initial_value, latched that
+       home pose as its hold target, and published it. The bridge then drove
+       the arm 75 degrees to get there, unasked. The slew limiter made it a
+       ramp rather than a lunge, which is why nothing broke.
+
+       initial_value on a STATE interface is a lie with a lifetime, and a
+       controller believes it and acts on it. mock hardware needs that seed,
+       so it cannot simply be removed from the shared description.
+
+       The bridge connects in roughly 2.5 s - half a second of settle plus
+       the relay handshake - so 8 s is generous without being tedious. The
+       bridge's own divergence guard is the deterministic backstop if this
+       delay is ever not enough; see MAX_COMMAND_DIVERGENCE_DEG. A delay
+       alone would be a race, and a guard alone would mean the arm never
+       follows the controller. -->
+  <timer period="8.0">
+    <node pkg="controller_manager" exec="spawner"
+          name="joint_state_broadcaster_spawner"
+          args="joint_state_broadcaster --switch-timeout 30 --service-call-timeout 40"/>
+
+    <node pkg="controller_manager" exec="spawner"
+          name="arm_trajectory_controller_spawner"
+          args="arm_trajectory_controller --switch-timeout 30 --service-call-timeout 40"/>
+  </timer>
+
+  <node pkg="rviz2" exec="rviz2" name="rviz2" if="$(var rviz)"
+        args="-d $(find-pkg-share arm_description)/rviz/view_arm.rviz"/>
+</launch>
