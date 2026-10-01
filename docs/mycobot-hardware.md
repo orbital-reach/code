@@ -678,8 +678,10 @@ late.
 
 ## 5. Joint conventions
 
-*PARTLY EMPIRICAL as of 2026-10-01. **joint1 and joint6 are verified against
-the physical arm**; joint2 to joint5 are not. The vendor's code has also been
+*PARTLY EMPIRICAL as of 2026-10-01. **joint1, joint2 and joint6 are verified
+against the physical arm.** joint3, joint4 and joint5 are **ASSUMED identity by
+an explicit operator decision** - see "The three joints nobody checked" below,
+which records what that assumption rests on and what would overturn it. The vendor's code has also been
 read, which is evidence about intent but never settles it. See "What the arm
 itself confirmed" below for what was observed and what it does and does not
 cover.*
@@ -761,6 +763,62 @@ free. Whatever it reports, it is not torque state, and reading it as
 confirmation would have been wrong in both directions. The tactile test is the
 check, and `focus_servo(j)` put both back - verified by
 `is_all_servo_enable()` returning 1 with error code 0.
+
+### joint2, verified by making the model predict first
+
+*EMPIRICAL, 2026-10-01.*
+
+**Identity**: commanding `joint2` through `arm_trajectory_controller` moved the
+physical second joint, the one directly above the base rotation. The operator
+watched an 18-second sweep of 21.8 degrees and confirmed it.
+
+**Direction** took three attempts and the method is the lesson. A 5-degree move
+was missed because nobody was looking at that second. A plus-and-minus sweep was
+seen, but a sweep goes both ways so it cannot say which way *positive* goes.
+What worked was **making the model commit first**: read `base_link` to `tcp`
+from TF, command one direction only with a ten-second countdown, read TF again,
+and print what the URDF says happened before asking the operator anything:
+
+```
+THE MODEL PREDICTS the tool went UP by 31.9 mm, and BACK by 32.9 mm
+```
+
+The operator confirmed up and back. **The prediction being on the record before
+the question is asked is what makes the answer evidence** rather than agreement -
+asking "did it go up?" invites yes.
+
+### The three joints nobody checked
+
+**joint3, joint4 and joint5 are assumed identity. This is a decision, not a
+measurement**, taken by the operator on 2026-10-01 in these words: *"lets go
+ahead and assume the other joints are good for now too and go ahead and start
+testing, and then we can reevaluate by comparing rviz with real arm if we see
+divergence. well just be careful when testing."*
+
+**What the assumption rests on.** Elephant's own `listen_real.py` for this model
+converts all six angles with nothing but `deg * pi/180`. Three of six joints -
+one at each end of the chain and one in the middle - are now measured to match
+that. A mapping that is identity on joint1, joint2 and joint6 and non-identity
+on exactly joint3 to joint5 is not impossible, but it is not the shape vendor
+differences usually take.
+
+**What it costs, stated plainly.** A sign error on joint3 to joint5 would not
+show up in joint-space control as anything worse than a visibly wrong joint
+moving. Under Cartesian control it shows up as the end effector travelling
+somewhere nobody asked for, because IK distributes a Cartesian request across
+*all* joints - so one wrong sign corrupts the whole solution, not one joint.
+
+**The mitigation the decision depends on, and it is a real one**: RViz running
+beside the arm, with the operator watching for divergence. That works because
+the state path is verified exact - `/joint_states` matches the arm's measured
+pose to the digit - so the model is a faithful rendering of what the URDF
+believes. If the arm and the model ever disagree about which link is where, the
+assumption is wrong and visible in the same second.
+
+**What would close it properly**: the same model-predicts-first procedure above,
+run on joint3, joint4 and joint5. Each takes about a minute with the stack
+already up. **Do it before anything carries a payload or runs unattended**, and
+before the enclosure is the only thing between the arm and a person.
 
 ### Two things in that file worth copying
 
@@ -2180,3 +2238,81 @@ entirely. Three choices in it are deliberate:
 
 Verified with the variable unset — the exact failing condition — on
 2026-09-30: it reports the path it found, connects, and holds 25.0 Hz.
+
+## 9. ros2_control against the real arm
+
+*EMPIRICAL, 2026-10-01.*
+
+`arm_hardware/launch/joint_control.launch.xml` brings up `controller_manager`,
+`arm_trajectory_controller` and `mycobot_bridge` against the physical arm.
+`arm_bringup/launch/robot.launch.xml` routes to it automatically when
+`hardware_plugin` names the topic plugin, so one knob still selects the
+backend.
+
+**The chain works end to end.** Commanding `joint2 +5` deg through
+`/arm_trajectory_controller/joint_trajectory`:
+
+```
+joint2 moved +4.57 deg
+others:   J1 +0.00  J3 +0.00  J4 -0.80  J5 +0.00  J6 +0.00
+```
+
+Four joints at exactly 0.00 is the name-matching path working. `/joint_states`
+matches the arm's measured pose digit for digit, so the state half is exact.
+
+### Numbers that matter for teleop
+
+| Commanded | Delivered | Deficit |
+|---|---|---|
+| 1.6 deg over 3 s (0.53 deg/s) | **0.53 deg** | 1.07 |
+| 5 deg over 3 s | **4.57 deg** | 0.43 |
+| 15 deg over 4 s (3.75 deg/s) | **14.77 deg** | 0.23 |
+| 30 deg sweep, 3 s legs | **21.8 deg of range** | 8.2 |
+
+**The deficit shrinks as commanded velocity rises, which means it is stiction
+and not the fixed offset section 6 measured.** That earlier figure, 0.77 to
+1.05 deg, came from fast step commands at speed 20; through the trajectory
+controller at 0.53 deg/s the arm barely breaks away at all. **Commands below
+about a degree, given several seconds to execute, produce almost no motion.**
+That is the resolution floor for fine teleop and it is a different regime from
+the bench measurement, not a contradiction of it.
+
+**A 3-second reversal loses about 27% of commanded amplitude** - the arm trails
+the setpoint and the trajectory turns around before it arrives. Commanded
+amplitude is not delivered amplitude.
+
+**joint4 sags about 0.8 deg while joint2 swings, and does not drift at rest.**
+Forty-five seconds idle with nothing commanded showed `+0.00` on all six
+joints, so this is load-induced compliance during motion rather than sag. It
+recovers when commanded back.
+
+### A trajectory seeded from measurement inherits the arm's error
+
+joint4's sag looked at first like a ratchet in the bridge: minus 0.8, then
+minus 0.79, monotonic across two runs. It is not. **The accumulation was in the
+test script**, which built each trajectory starting from `/joint_states` - so
+every run inherited the previous run's undershoot as its new origin.
+
+The mechanism generalises past the script that found it. **`cartesian_teleop`
+with `closed_loop:=true` re-seeds IK from measured state every tick**, which is
+this same loop at 50 Hz. On mock hardware `q_meas == q_cmd` exactly and it costs
+nothing; on an arm with a systematic undershoot it walks. Keep it false until
+somebody measures what it does here - which is what `robot.launch.xml` already
+defaults to, for a reason that was previously about noise and is now about
+drift.
+
+### Real-time scheduling is not enabled, and that is fine here
+
+```
+[controller_manager]: Could not enable FIFO RT scheduling policy: with error number <1>(Operation not permitted).
+```
+
+Appears on every bringup, mock and real. The 100 Hz loop is not RT scheduled
+because the process lacks `CAP_SYS_NICE`. It does not matter at this stage: the
+bridge decimates to 25 Hz writes and 15 Hz reads against a 17 ms round trip, so
+scheduling jitter is two orders of magnitude below the transport. Worth
+revisiting only if the relay is ever replaced by something fast.
+
+**It also matched a grep for "error".** The word appears in `error number`,
+which is how a benign warning reads as a failure in a log scan - the same shape
+as "had stderr output is not a failed build" in `station-gui-testing.md`.

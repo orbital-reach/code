@@ -95,9 +95,34 @@
                     it is holding."/>
 
   <!-- The ros2_control half: robot_state_publisher, controller_manager and
-       the spawners. RViz lives in there too, so it is started once. -->
-  <include file="$(find-pkg-share arm_bringup)/launch/control.launch.xml">
+       the spawners. RViz lives in there too, so it is started once.
+
+       TWO PATHS, chosen by the plugin, because the real arm needs two things
+       mock does not: a bridge process owning the socket, and the controller
+       spawners DELAYED until that bridge is publishing state. Without the
+       delay the trajectory controller activates while the plugin's state
+       interface still holds the URDF's initial_value, latches that home pose
+       as its hold target, and the arm travels to it - measured at 75 degrees
+       on 2026-10-01. arm_hardware/launch/joint_control.launch.xml carries
+       both, and the arm_hardware package is where anything that talks to real
+       hardware lives.
+
+       Derived from hardware_plugin rather than taking its own arg, the same
+       way arm.urdf.xacro derives use_gz by comparing that string against the
+       Gazebo literal. One knob still selects the backend. -->
+  <let name="real_arm"
+       value="$(equals $(var hardware_plugin) joint_state_topic_hardware_interface/JointStateTopicSystem)"/>
+
+  <include file="$(find-pkg-share arm_bringup)/launch/control.launch.xml"
+           unless="$(var real_arm)">
     <arg name="hardware_plugin" value="$(var hardware_plugin)"/>
+    <arg name="end_effector" value="$(var end_effector)"/>
+    <arg name="camera_mount" value="$(var camera_mount)"/>
+    <arg name="rviz" value="$(var rviz)"/>
+  </include>
+
+  <include file="$(find-pkg-share arm_hardware)/launch/joint_control.launch.xml"
+           if="$(var real_arm)">
     <arg name="end_effector" value="$(var end_effector)"/>
     <arg name="camera_mount" value="$(var camera_mount)"/>
     <arg name="rviz" value="$(var rviz)"/>
