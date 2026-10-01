@@ -220,6 +220,13 @@ def test_the_test_suite_cannot_see_the_real_arm():
         'conftest.py must strip the arm address; see its docstring'
     assert os.environ.get('MYCOBOT_PORT') is None
 
+    # And the same hazard one layer down: ros.env carries ROS_DOMAIN_ID=16 and
+    # the station discovers over the whole subnet, so without this these tests
+    # join the graph the real control stack and the real arm live on.
+    assert os.environ.get('ROS_DOMAIN_ID') == '97', \
+        'tests must not run on the station graph'
+    assert os.environ.get('ROS_AUTOMATIC_DISCOVERY_RANGE') == 'LOCALHOST'
+
 
 def test_the_environment_supplies_the_address_like_the_probe_does(
         move, monkeypatch):

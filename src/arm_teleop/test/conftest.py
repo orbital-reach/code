@@ -15,6 +15,9 @@ the bench. It failed, which is the only reason it was noticed; had the relay
 been running it would have passed for the wrong reason, and a unit test would
 have been quietly talking to a robot.
 
+The same file carries ROS_DOMAIN_ID, and the same hazard applies to it one
+layer down - see the comment above the two os.environ lines below.
+
 Clearing both variables for every test makes the whole class of mistake
 impossible rather than fixing the one instance. A test that wants an address
 sets it explicitly with monkeypatch.setenv - which still works, and which
@@ -22,7 +25,25 @@ test_mycobot_probe.py already does, pointing at 192.0.2.1 from RFC 5737's
 unroutable block precisely so that a bug cannot reach anything real.
 """
 
-import pytest
+import os
+
+# THE SAME HAZARD, ONE LAYER DOWN, AND IT HAS TO BE SET AT IMPORT TIME.
+# ros.env also carries ROS_DOMAIN_ID=16 and the station runs
+# ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET, so tests in this package - several of
+# which construct real rclpy nodes - were joining the live graph that the
+# trailer's control stack and, from 2026-09-30, a physical arm sit on. Domain
+# 97 with LOCALHOST discovery is the same isolation arm_station chose in its
+# test_station_signals.py ISOLATED_ROS; this package simply never got it.
+#
+# A fixture cannot do this. ROS_DOMAIN_ID is read when the DDS participant is
+# created, which can happen at test-module import, so it is set here at
+# conftest import - before any test module loads - exactly as arm_station's
+# conftest sets QT_QPA_PLATFORM. Verified 2026-09-30: all 441 tests pass
+# unchanged on domain 97, so nothing here depended on reaching the real graph.
+os.environ['ROS_DOMAIN_ID'] = '97'
+os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
+
+import pytest  # noqa: E402 - the environment has to be set first
 
 
 @pytest.fixture(autouse=True)
