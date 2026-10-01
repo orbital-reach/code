@@ -51,9 +51,10 @@ arm, which is the condition under which it does not matter.
 | Velocity, J1 | **0.37–0.40 rad/s at speed 20 of 100.** Other speeds NOT measured |
 | Dead time, command → motion | **19–78 ms, median 44** (7 clean reps; 4–8 ms of it is `send_angles`) |
 | Servo voltages | `[12.2, 12.3, 12.2]` J1–J3, `[7.0–7.6]` J4–J6 — two sizes, both healthy |
-| Position at power-on | **known without homing** on every read taken with the arm
-powered. Whether the *first* read after a power cycle is trustworthy is still open — the
-one run attempted was void, see section 6 |
+| Position at power-on | **known without homing, SETTLED 2026-10-01.** The encoders are
+absolute: cut power, the arm droops, and it reports the drooped pose on boot. But it
+*does* droop — up to 130° at the shoulder — so park it compact, and check the headroom
+before commanding anything after a power cycle. Section 6 |
 | `get_fresh_mode()` | **0** by default — a sequential queue. The bridge must set 1 |
 | Error state | 0 throughout every run, including 20+ legs of motion |
 
@@ -995,13 +996,14 @@ ssh er@192.168.0.184 '/usr/bin/python3 - --serial /dev/ttyTHS1 latency' < script
 python3 scripts/mycobot_probe.py latency        # reads $MYCOBOT_HOST
 ```
 
-### The arm knows where it is at power-on — one gap, one void attempt
+### The arm knows where it is at power-on — SETTLED 2026-10-01
 
-*EMPIRICAL, with one gap named below. The first attempt to close that gap,
-a power cycle on 2026-09-30, was **void** — the arm was hand-straightened to
-the zero pose before boot, so the run could not tell a true read from a
-re-zero. The gap is narrower but still open; see below for the controlled
-test and the one instruction it depends on.*
+*EMPIRICAL AND SETTLED. **The encoders are absolute.** The first attempt to
+prove it, on 2026-09-30, was void - the arm had been hand-straightened to the
+zero pose before boot, so a true read and a re-zero emitted identical numbers.
+The second attempt, on 2026-10-01, settled it decisively and by accident: the
+arm was powered down standing up, drooped under gravity while unpowered, and
+reported the new drooped pose on power-up. See "Gravity settled it" below.*
 
 **No homing sweep, and no need to park it anywhere particular first.** On the
 very first connection, before anything had been commanded, `get_angles()`
@@ -1022,6 +1024,69 @@ because it is not known whether the arm was power-cycled between Elephant's
 factory work and that first read. The test that settles it: read the angles,
 hand-pose a joint a long way with the servos released, power-cycle, read again.
 If the new pose comes back, it is absolute.
+
+#### Gravity settled it, 2026-10-01
+
+The arm was powered down standing near vertical and left alone. While unpowered
+the servos cannot hold, so it **drooped**. On power-up:
+
+| Joint | Before power-off | After power-on | moved | can gravity torque this axis? |
+|---|---|---|---|---|
+| J1 | 0.87° | 1.14° | **0.3°** | **no** - its axis is vertical at every pose |
+| J2 | 0.00° | **130.60°** | **130.6°** | yes, the shoulder |
+| J3 | −0.70° | −0.43° | 0.3° | yes, but see below |
+| J4 | −0.70° | **−132.53°** | **131.8°** | yes |
+| J5 | 0.43° | −20.21° | **20.6°** | yes, partially |
+| J6 | −0.43° | −0.70° | 0.3° | **no** - bare flange, negligible mass |
+
+**The pattern is the proof, not the magnitudes.** The joints gravity can torque
+moved by 20–132 degrees. The two it cannot — J1, whose axis is vertical at
+every pose, and J6, a bare flange — moved 0.3 degrees, which is read noise.
+Nothing but a physical fall produces that split.
+
+So the three hypotheses this document carried for a day resolve cleanly:
+
+- **re-zero at boot** would have reported zeros. It did not.
+- **a value retained in RAM** would have reported the pre-shutdown pose. It did
+  not, and RAM does not survive a power cut anyway.
+- **absolute encoders** predict exactly this: a new, physically plausible pose
+  that nobody commanded. **Confirmed.**
+
+The operator confirmed by eye that the arm was drooping, which is what rules
+out the remaining reading — that the numbers were fiction that merely happened
+to look plausible.
+
+**What this buys.** `get_angles()` immediately after power-on is trustworthy,
+no homing sweep is needed, and nothing in this workspace has to find a datum.
+The state bridge can publish from its first read.
+
+**What it costs, and this is the operational half.** The arm **falls when power
+is cut**, and this run shows how far: 130 degrees at the shoulder, ending with
+part of the arm resting on something. Two consequences:
+
+- **Park it folded and compact before powering down.** A compact pose has
+  nowhere to fall to. This was already the advice below; now it has a number
+  attached.
+- **A drooped arm wakes up near its limits.** J2 came back at 130.6° against a
+  ±140° firmware stop — **9.4 degrees of headroom**, inside the 5-degree margin
+  the bench scripts keep. Before anything is commanded after a power cycle,
+  read the pose and check the headroom. The first commanded move out of a droop
+  is the most constrained move the arm will ever make.
+
+**J3 moving only 0.3° is unexplained.** It is a pitch joint like J2 and J4, so
+gravity should have driven it too. Either it reached a geometry with no
+leverage, or friction held it, or the arm came to rest on something before J3
+could travel - the operator confirmed it was in contact. Not chased, because
+nothing depends on it.
+
+**Recovery from a droop needs the jog script, not the move script.**
+`mycobot_move.py` only does out-and-back sweeps, so it always returns the joint
+to where it started - a 5-degree probe on J2 confirmed the command path and
+then undid itself. `mycobot_jog.py` is one-way, incremental, and keyboard-held,
+so the operator sees the direction immediately and releases on anything
+unexpected. That is the right shape for recovery, and it worked: the arm went
+from a 130-degree droop back to within 1 degree of zero on every joint, with no
+scraping and error code 0 throughout.
 
 #### The power cycle happened, and the run was void
 
