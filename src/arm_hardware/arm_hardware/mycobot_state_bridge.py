@@ -45,6 +45,7 @@ That variable belongs in ~/.config/arm_station/ros.env beside MYCOBOT_HOST,
 which scripts/station_env.sh already exports. Nothing system-wide is modified
 and the undo is deleting the venv.
 """
+import glob
 import math
 import os
 import sys
@@ -72,29 +73,72 @@ BAD_READ_COMPLAINT = 10
 STARTUP_READ_TRIES = 5
 STARTUP_READ_GAP = 0.3
 
+# Where pymycobot lives when MYCOBOT_PYTHONPATH is not set. This fallback
+# exists because the variable's absence took a confusing route to the
+# operator on 2026-09-30: it was appended to ~/.config/arm_station/ros.env
+# while their terminal was already open, so ~/.bashrc had sourced the older
+# file, the bridge could not import pymycobot and exited in half a second,
+# robot_state_publisher then had no joint angles, and what they saw was RViz
+# complaining about missing transforms between the links. Four steps from
+# cause to symptom, all of them correct behaviour.
+#
+# A glob rather than a literal path: the version component moves with the
+# system Python, and the venv only works at all while it matches, so pinning
+# 3.12 here would turn a future upgrade into the same silent failure.
+VENV_GLOB = '.venvs/mycobot/lib/python3.*/site-packages'
 
-def import_pymycobot(name):
+
+def venv_candidates():
+    """
+    Where to look for pymycobot, best guess first.
+
+    MYCOBOT_PYTHONPATH wins when set, so the explicit answer is always
+    available and this stays overridable. Otherwise the conventional venv
+    location is tried, which is what makes a stale shell survivable.
+    """
+    explicit = os.environ.get('MYCOBOT_PYTHONPATH')
+    if explicit:
+        return [explicit]
+    return sorted(glob.glob(os.path.join(os.path.expanduser('~'), VENV_GLOB)))
+
+
+def import_pymycobot(name, log=None):
     """
     Import one pymycobot class, or say how to get it. Never a traceback.
 
     A ModuleNotFoundError three frames down tells an operator nothing, and
     this is the most likely first failure: the package is in a venv, and a
     colcon-installed entry point runs under the system interpreter.
+
+    A fallback path is reported rather than used silently. Implicit search is
+    worth having here, but an operator debugging the wrong pymycobot version
+    needs to know which one was loaded, and "it found one somewhere" is how
+    that becomes an hour.
     """
-    extra = os.environ.get('MYCOBOT_PYTHONPATH')
-    if extra and extra not in sys.path:
-        sys.path.insert(0, extra)
+    for path in venv_candidates():
+        if os.path.isdir(path) and path not in sys.path:
+            sys.path.insert(0, path)
+            if log and not os.environ.get('MYCOBOT_PYTHONPATH'):
+                log('MYCOBOT_PYTHONPATH is unset; found pymycobot at %s'
+                    % path)
+            break
     try:
         import pymycobot
     except ImportError:
         sys.exit(
             'pymycobot is not importable, so no state can be published.\n'
             'It has no rosdep key and lives in a venv on the station host, '
-            'because Ubuntu 24.04 is PEP 668 marked. Point the node at it:\n'
-            '    MYCOBOT_PYTHONPATH='
-            '$HOME/.venvs/mycobot/lib/python3.12/site-packages\n'
-            'That belongs in ~/.config/arm_station/ros.env beside '
-            'MYCOBOT_HOST. See docs/mycobot-hardware.md section 2.')
+            'because Ubuntu 24.04 is PEP 668 marked.\n'
+            'Looked in: %s\n'
+            'Either create the venv:\n'
+            '    python3 -m venv --system-site-packages ~/.venvs/mycobot\n'
+            '    ~/.venvs/mycobot/bin/pip install pymycobot\n'
+            'or point the node at an existing one with MYCOBOT_PYTHONPATH, '
+            'which belongs in ~/.config/arm_station/ros.env beside '
+            'MYCOBOT_HOST. NOTE that ~/.bashrc reads that file at shell '
+            'startup, so a terminal opened before the edit will not have it. '
+            'See docs/mycobot-hardware.md section 8.'
+            % (', '.join(venv_candidates()) or 'nowhere - no candidate paths'))
     return getattr(pymycobot, name)
 
 
@@ -178,7 +222,8 @@ class MycobotStateBridge(Node):
         port = self.get_parameter('port').value \
             or int(os.environ.get('MYCOBOT_PORT', 9000))
         if host:
-            socket_cls = import_pymycobot('MyCobot280Socket')
+            socket_cls = import_pymycobot('MyCobot280Socket',
+                                          self.get_logger().info)
             try:
                 arm = socket_cls(host, port)
             except ConnectionRefusedError:
@@ -197,7 +242,8 @@ class MycobotStateBridge(Node):
                 sys.exit(
                     'No %s here and no MYCOBOT_HOST set, so there is no arm '
                     'to read.' % device)
-            serial_cls = import_pymycobot('MyCobot280')
+            serial_cls = import_pymycobot('MyCobot280',
+                                          self.get_logger().info)
             arm = serial_cls(device, self.get_parameter('baud').value)
             self.get_logger().info('connected over serial on %s' % device)
         time.sleep(0.5)

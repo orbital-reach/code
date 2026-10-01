@@ -305,6 +305,88 @@ def test_the_default_rate_is_decimated(bridge):
     assert bridge.DEFAULT_RATE_HZ <= 30.0
 
 
+def test_the_env_var_wins_when_it_is_set(bridge, monkeypatch):
+    """An explicit answer must never be second-guessed by a search."""
+    monkeypatch.setenv('MYCOBOT_PYTHONPATH', '/explicit/path')
+    assert bridge.venv_candidates() == ['/explicit/path']
+
+
+def test_without_the_env_var_it_looks_in_the_conventional_place(
+        bridge, monkeypatch, tmp_path):
+    """
+    A stale shell must not be able to break this.
+
+    The variable's absence on 2026-09-30 took four correct steps to become
+    "RViz says there are missing transforms": ros.env edited while a terminal
+    was open, bashrc had the older copy, the import failed and the node
+    exited, so robot_state_publisher had no angles. Searching the
+    conventional location removes the first step.
+    """
+    monkeypatch.delenv('MYCOBOT_PYTHONPATH', raising=False)
+    sp = tmp_path / '.venvs' / 'mycobot' / 'lib' / 'python3.12' / 'site-packages'
+    sp.mkdir(parents=True)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    assert bridge.venv_candidates() == [str(sp)]
+
+
+def test_the_search_is_globbed_not_pinned_to_one_python(
+        bridge, monkeypatch, tmp_path):
+    """
+    The venv only works while its version matches the system interpreter.
+
+    Pinning 3.12 into the search would make the next Python upgrade fail the
+    same silent way this already failed once.
+    """
+    monkeypatch.delenv('MYCOBOT_PYTHONPATH', raising=False)
+    sp = tmp_path / '.venvs' / 'mycobot' / 'lib' / 'python3.14' / 'site-packages'
+    sp.mkdir(parents=True)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    assert bridge.venv_candidates() == [str(sp)]
+
+
+def test_a_found_fallback_is_reported_not_used_silently(
+        bridge, monkeypatch, tmp_path):
+    """
+    Implicit search is fine; an unlogged one is not.
+
+    Someone debugging the wrong pymycobot version needs to know which copy
+    was loaded. "It found one somewhere" is how that becomes an hour.
+    """
+    monkeypatch.delenv('MYCOBOT_PYTHONPATH', raising=False)
+    sp = tmp_path / '.venvs' / 'mycobot' / 'lib' / 'python3.12' / 'site-packages'
+    sp.mkdir(parents=True)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    said = []
+    fake = types.ModuleType('pymycobot')
+    fake.MyCobot280 = object
+    monkeypatch.setitem(sys.modules, 'pymycobot', fake)
+    bridge.import_pymycobot('MyCobot280', said.append)
+    assert any(str(sp) in m for m in said), 'it must name the path it used'
+
+
+def test_nothing_anywhere_says_how_to_create_the_venv(
+        bridge, monkeypatch, tmp_path):
+    """A dead end should hand over the command that fixes it."""
+    monkeypatch.delenv('MYCOBOT_PYTHONPATH', raising=False)
+    monkeypatch.setenv('HOME', str(tmp_path))
+
+    real = __import__
+
+    def blocked(name, *a, **kw):
+        """Refuse pymycobot, pass everything else through."""
+        if name == 'pymycobot':
+            raise ImportError('no pymycobot')
+        return real(name, *a, **kw)
+
+    monkeypatch.setattr('builtins.__import__', blocked)
+    with pytest.raises(SystemExit) as exc:
+        bridge.import_pymycobot('MyCobot280')
+    msg = str(exc.value)
+    assert 'python3 -m venv' in msg, 'it should give the creating command'
+    assert 'terminal opened before the edit' in msg, \
+        'the stale-shell trap is what actually bit, so it must be named'
+
+
 def test_a_missing_pymycobot_names_the_venv(bridge, monkeypatch):
     """
     The most likely first failure, and a traceback would not explain it.

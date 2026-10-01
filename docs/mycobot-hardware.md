@@ -1980,3 +1980,85 @@ one real run found the defect in under a minute. When a function exists to
 tolerate a device's garbage, the garbage has to come from the device — the
 imagination's version of malformed is tidier than the hardware's, and tidier in
 exactly the direction that passes.
+
+### "Missing transforms between the links" — four correct steps from cause to symptom
+
+*EMPIRICAL, 2026-09-30.*
+
+The second attempt at the conventions check failed differently, and the chain
+is worth keeping because every link in it was behaving correctly.
+
+1. `MYCOBOT_PYTHONPATH` was appended to `~/.config/arm_station/ros.env` **while
+   the operator's terminal was already open.** `~/.bashrc` reads that file at
+   shell startup, so their shell had `MYCOBOT_HOST` — added earlier — and not
+   the new line.
+2. The bridge could not import `pymycobot`, printed its message, and **exited
+   in 0.56 s**.
+3. `robot_state_publisher` therefore had no `/joint_states` at all, so it
+   published only `/tf_static` for the two fixed joints.
+4. RViz reported **missing transforms between the links**, because for
+   `link1`–`link6` there genuinely were none.
+
+**Nothing was broken. Each step was the correct response to its input**, and
+the symptom surfaced two components away from the cause.
+
+**How it was found, and the one command that did it.** The launch log gave the
+exit code and nothing else, because `output="screen"` sends a node's own stderr
+to the terminal rather than the log. What settled it was reading the live
+process's environment directly:
+
+```
+tr '\0' '\n' < /proc/34942/environ | grep -E "^MYCOBOT|^ROS_DOMAIN_ID"
+```
+
+`MYCOBOT_HOST` present, `MYCOBOT_PYTHONPATH` absent. **Ask the process, not the
+shell you are standing in** — the same technique that found the relay's
+`server.log` handle in section 4 and the relay's single client earlier in this
+section. Three times now, one command each.
+
+**A wrong theory was also tested and discarded in under a minute**, which is
+worth recording because the discipline is cheap: the first hypothesis was a QoS
+mismatch between the bridge's `qos_profile_sensor_data` publisher and
+`robot_state_publisher`'s subscription — a real and common ROS 2 trap. One
+`ros2 topic info /joint_states --verbose` showed **both sides BEST_EFFORT** and
+`/tf` flowing at 12.5 Hz in a working run. Dead, with no code touched.
+
+### The check that should have been run first
+
+The original verification confirmed the bridge *published*. It never confirmed
+anything *consumed* it. The difference is one loop:
+
+```bash
+for L in link1 link2 link3 link4 link5 link6 ee_mount tcp; do
+    ros2 run tf2_ros tf2_echo base_link $L
+done
+```
+
+All eight resolve when the bridge runs. **A publisher is not a link in a chain
+until something at the far end has been asked.**
+
+That loop also settled an assumption the plan had left open. `ee_mount` and
+`tcp` come back with **identical** translations, `[0.121, -0.064, 0.410]`,
+confirming `tcp_joint` is a zero offset — so on a bare flange `tcp` *is*
+`ee_mount`, the launch default `tip_link:=tcp` needs no override, and one
+caliper measurement will validate both frames. `kinematics.yaml`'s 75 mm
+z-offset is still UNVERIFIED; what is now verified is that there is only one
+number to measure, not two.
+
+### The fallback, and why implicit search is reported out loud
+
+`venv_candidates()` now tries the conventional `~/.venvs/mycobot/lib/python3.*/
+site-packages` when `MYCOBOT_PYTHONPATH` is unset, which removes step 1 above
+entirely. Three choices in it are deliberate:
+
+- **The environment variable still wins.** An explicit answer is never
+  second-guessed by a search.
+- **A glob, not a pinned `python3.12`.** The venv only works while its version
+  matches the system interpreter, so pinning the version would turn the next
+  Python upgrade into this same silent failure.
+- **A fallback is logged, never used silently.** Implicit search is worth
+  having; an unreported one is how somebody loses an hour to the wrong
+  `pymycobot` version. The node says which path it loaded.
+
+Verified with the variable unset — the exact failing condition — on
+2026-09-30: it reports the path it found, connects, and holds 25.0 Hz.
