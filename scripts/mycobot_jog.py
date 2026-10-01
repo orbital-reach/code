@@ -71,7 +71,17 @@ MEASURED_DEGPS = 21.0
 JOG_DEGPS = 12.0
 
 LIMIT_MARGIN = 5.0        # degrees clear of the firmware's own stops
-TICK_HZ = 25.0            # commands per second while a key is held
+# COMMANDS PER SECOND while a key is held. 25 Hz was the first guess and it
+# made the arm visibly jittery on 2026-09-30, for a reason that is arithmetic
+# rather than mysterious: 12 deg/s at 25 Hz is 0.48 deg per command, while the
+# arm's own measured steady-state error is 0.77-1.05 deg. Every command asked
+# for less than half the error it already had, so the servo got a new target
+# before settling on the last one and send_angles restarted its speed profile
+# each time. Fewer, larger commands should be smoother at no cost in latency,
+# because the first command still goes out the instant the key goes down -
+# only the granularity of continued motion changes. Tunable so that is a
+# measurement and not another guess.
+TICK_HZ = 25.0
 COUNTDOWN = 5             # seconds of warning before the first command
 
 # The relay sustains ~55 Hz of round trips and accepts ONE client
@@ -222,7 +232,7 @@ def percentile(values, frac):
     return ordered[idx]
 
 
-def report(sends, ticks, elapsed):
+def report(sends, ticks, elapsed, tick_hz=TICK_HZ, degps=JOG_DEGPS):
     """
     Print what the operator just felt, as numbers.
 
@@ -243,8 +253,14 @@ def report(sends, ticks, elapsed):
     if ticks:
         rate = 1.0 / (sum(ticks) / len(ticks))
         print('  achieved command rate     %.1f Hz  (asked for %.0f Hz)'
-              % (rate, TICK_HZ))
-        if rate < TICK_HZ * 0.8:
+              % (rate, tick_hz))
+        print('  degrees per command       %.2f deg'
+              % (degps / tick_hz))
+        if degps / tick_hz < 0.77:
+            print("  THAT IS BELOW THE ARM'S OWN 0.77-1.05 deg ERROR BAND, so")
+            print('  each command asks for less than the arm is already off by.')
+            print('  Expect jitter. Try a lower rate: --tick-hz 10')
+        if rate < tick_hz * 0.8:
             print('  THE LOOP DID NOT KEEP UP. The commanded rate is the one')
             print('  that matters for feel, and it fell more than 20% short.')
     print()
@@ -266,8 +282,9 @@ def draw(screen, font, state):
         'ESC     stop and quit',
         '',
         'target  %s' % ' '.join('%6.1f' % a for a in state['pose']),
-        'rate    %.0f deg/s at speed %d, %.0f Hz'
-        % (state['degps'], state['speed'], TICK_HZ),
+        'rate    %.0f deg/s at speed %d, %.0f Hz = %.2f deg/command'
+        % (state['degps'], state['speed'], state['tick_hz'],
+           state['degps'] / state['tick_hz']),
         'sent    %d commands' % state['sent'],
     ]
     if not state['focused']:
@@ -297,10 +314,10 @@ def jog(mc, pose, limits, args):
 
     state = {'joint': args.joint, 'pose': pose, 'degps': args.degps,
              'speed': args.speed, 'sent': 0, 'focused': True,
-             'at_limit': False}
+             'at_limit': False, 'tick_hz': args.tick_hz}
     held = set()
     sends, ticks = [], []
-    period = 1.0 / TICK_HZ
+    period = 1.0 / args.tick_hz
     last_tick = None
     started = time.monotonic()
     idle_since = started
@@ -378,6 +395,11 @@ def main(argv=None):
                         % MEASURED_SPEED)
     p.add_argument('--countdown', type=int, default=COUNTDOWN,
                    help='seconds of warning before jogging is live')
+    p.add_argument('--tick-hz', type=float, default=TICK_HZ,
+                   help='commands per second while a key is held. Below '
+                        '%.2f deg per command the arm jitters, because that '
+                        'is its own error band (default %.0f)'
+                        % (0.77, TICK_HZ))
     p.add_argument('--health-every', type=float, default=2.0,
                    help='seconds of idle before an error check')
     p.add_argument('--no-led', action='store_true')
@@ -400,10 +422,17 @@ def main(argv=None):
         print('WARNING: speed %d has never been measured on this arm. The '
               'jog rate ceiling is derived from speed %d and does not apply.'
               % (args.speed, MEASURED_SPEED))
-    if TICK_HZ > RELAY_CEILING_HZ / 2:
+    if args.tick_hz > RELAY_CEILING_HZ / 2:
         print("WARNING: %.0f Hz of commands is over half the relay's measured "
               '%.0f Hz ceiling, leaving little room for anything else.'
-              % (TICK_HZ, RELAY_CEILING_HZ))
+              % (args.tick_hz, RELAY_CEILING_HZ))
+    per_command = args.degps / args.tick_hz
+    print('  %.1f deg/s at %.0f Hz = %.2f deg per command.'
+          % (args.degps, args.tick_hz, per_command))
+    if per_command < 0.77:
+        print('  WARNING: that is below the 0.77-1.05 deg error this arm was')
+        print('  measured to have, so each command asks for less than it is')
+        print('  already off by. This is the known cause of jitter.')
 
     print('== connecting ==')
     mc = connect(args)
@@ -452,7 +481,7 @@ def main(argv=None):
                   'back with mycobot_move.py if that matters.' % exc)
         led(mc, (0, 0, 255), not args.no_led)
 
-    report(sends, ticks, elapsed)
+    report(sends, ticks, elapsed, args.tick_hz, args.degps)
     print()
     print('The arm holds wherever it was last commanded; it does not slump.')
     return 0

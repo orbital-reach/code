@@ -207,6 +207,7 @@ class Args:
     degps = 12.0
     speed = 20
     countdown = 0
+    tick_hz = 25.0
     health_every = 2.0
     no_led = True
     device = '/dev/ttyTHS1'
@@ -540,6 +541,56 @@ def test_the_report_compares_against_the_recorded_numbers(jogmod, capsys):
     out = capsys.readouterr().out
     assert '17.2' in out, 'the relay round trip'
     assert '19-78' in out, 'the dead time'
+
+
+def test_it_warns_when_a_command_is_below_the_arms_own_error(jogmod, capsys):
+    """
+    The measured cause of the jitter the operator reported on 2026-09-30.
+
+    12 deg/s at 25 Hz is 0.48 deg per command while this arm's steady-state
+    error is 0.77-1.05 deg, so every command asked for less than it was
+    already off by. That is arithmetic, not a mystery, and the script should
+    say so rather than leaving the operator to wonder whether it is broken.
+    """
+    jogmod.report([0.005] * 20, [0.04] * 20, 1.0, tick_hz=25.0, degps=12.0)
+    out = capsys.readouterr().out
+    assert 'ERROR BAND' in out
+    assert '--tick-hz' in out, 'it should name the knob that fixes it'
+
+
+def test_it_does_not_warn_when_the_command_clears_the_error_band(jogmod, capsys):
+    """A warning that fires always teaches nothing."""
+    jogmod.report([0.005] * 20, [0.1] * 20, 1.0, tick_hz=10.0, degps=12.0)
+    assert 'ERROR BAND' not in capsys.readouterr().out
+
+
+def test_the_command_rate_is_tunable_and_changes_the_step(jogmod):
+    """
+    Lowering the rate must mean larger steps, not slower jogging.
+
+    The jog rate is deg/s and the tick rate is commands/s, so halving the
+    tick rate must cover the same ground in the same time with half as many
+    commands. If it jogged slower instead, the fix for the jitter would cost
+    responsiveness and would not be worth having.
+    """
+    fake = jogmod._fake_pygame
+    travelled = {}
+    for hz in (25.0, 10.0):
+        arm = FakeArm()
+        fake.now = 1000.0
+        fake.scripted = [[_event(fake.KEYDOWN, fake.K_RIGHT)]]
+        fake.scripted += [[] for _ in range(500)]
+        fake.scripted += [[_event(fake.KEYDOWN, fake.K_ESCAPE)]]
+        args = Args()
+        args.tick_hz = hz
+        jogmod.jog(arm, list(POSE), _limits(jogmod), args)
+        travelled[hz] = (arm.commanded[-1][0][0] - POSE[0], len(arm.commanded))
+
+    far_25, n_25 = travelled[25.0]
+    far_10, n_10 = travelled[10.0]
+    assert n_10 < n_25, 'a lower tick rate must send fewer commands'
+    assert far_10 == pytest.approx(far_25, rel=0.1), \
+        'but must cover the same ground in the same time'
 
 
 def test_a_loop_that_fell_behind_says_so(jogmod, capsys):
