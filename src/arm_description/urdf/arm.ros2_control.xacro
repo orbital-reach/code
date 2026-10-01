@@ -9,7 +9,17 @@
        that swap happens. -->
   <xacro:macro name="arm_joint_interface" params="joint_name initial_position">
     <joint name="${joint_name}">
-      <command_interface name="position"/>
+      <!-- initial_value on the COMMAND interface, not just the state one.
+           The topic based plugin chosen in D-020 has no on_activate, so until
+           something writes a command the position command interface holds
+           NaN - and the controller publishes that NaN onward for the whole
+           activation window. Seeding it with the same pose as the state
+           interface means the first thing anybody reads is the home pose
+           rather than a quiet NaN. Harmless for mock and Gazebo, which both
+           already accept initial_value here. -->
+      <command_interface name="position">
+        <param name="initial_value">${initial_position}</param>
+      </command_interface>
       <state_interface name="position">
         <param name="initial_value">${initial_position}</param>
       </state_interface>
@@ -39,14 +49,45 @@
        come from its own macro file, which knows its mimics and where it
        starts (open). They live with the gripper, not in
        initial_positions.yaml, which belongs to the robot MODEL. -->
+  <!-- hardware_* params are emitted into <hardware> only when non-empty, so
+       mock and Gazebo are untouched by their existence. They are named
+       explicitly rather than taken as a generic dict because xacro has no
+       clean way to iterate one into elements, and because being explicit
+       documents which plugin takes what. The three here are every parameter
+       joint_state_topic_hardware_interface 1.1.0 reads - confirmed by
+       extracting the strings from libjoint_state_topic_hardware_interface.so
+       rather than from documentation, since the binary is what actually
+       runs. Its own defaults are /robot_joint_commands and
+       /robot_joint_states. -->
   <xacro:macro name="arm_ros2_control"
-               params="name plugin_name initial_positions_file end_effector:=none">
+               params="name plugin_name initial_positions_file end_effector:=none
+                       hardware_joint_commands_topic:=''
+                       hardware_joint_states_topic:=''
+                       hardware_sum_wrapped_joint_states:=''">
     <xacro:property name="initial_positions"
                     value="${xacro.load_yaml(initial_positions_file)['initial_positions']}"/>
 
     <ros2_control name="${name}" type="system">
       <hardware>
         <plugin>${plugin_name}</plugin>
+        <xacro:unless value="${hardware_joint_commands_topic == ''}">
+          <param name="joint_commands_topic">${hardware_joint_commands_topic}</param>
+        </xacro:unless>
+        <xacro:unless value="${hardware_joint_states_topic == ''}">
+          <param name="joint_states_topic">${hardware_joint_states_topic}</param>
+        </xacro:unless>
+        <!-- LOWERCASED, and that is load-bearing. xacro evaluates
+             ${the_param} as a Python expression, so the string "true"
+             becomes the bool True and emits as "True" with a capital T.
+             hardware_interface's parse_bool carries only the lowercase
+             literals, and this plugin compares against "false" alone, so a
+             capitalised value is not rejected - it is silently read as
+             false. The parameter would appear set in the URDF and do
+             nothing. Checked by reading the strings in both .so files
+             rather than guessing, 2026-10-01. -->
+        <xacro:unless value="${hardware_sum_wrapped_joint_states == ''}">
+          <param name="sum_wrapped_joint_states">${str(hardware_sum_wrapped_joint_states).lower()}</param>
+        </xacro:unless>
       </hardware>
 
       <xacro:arm_joint_interface joint_name="joint1" initial_position="${initial_positions['joint1']}"/>

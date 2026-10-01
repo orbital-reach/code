@@ -78,6 +78,17 @@
        that changes between those modes. -->
   <xacro:arg name="hardware_plugin" default="mock_components/GenericSystem"/>
 
+  <!-- Parameters for the chosen hardware plugin, emitted into <hardware>
+       only when non-empty, so mock and Gazebo never see them. These exist
+       for joint_state_topic_hardware_interface (D-020), whose own defaults
+       are /robot_joint_commands and /robot_joint_states - setting them here
+       is for when those names need to be namespaced, not to make it work.
+       Every parameter that plugin reads is listed in arm.ros2_control.xacro,
+       taken from the strings in its .so rather than from documentation. -->
+  <xacro:arg name="hardware_joint_commands_topic" default=""/>
+  <xacro:arg name="hardware_joint_states_topic" default=""/>
+  <xacro:arg name="hardware_sum_wrapped_joint_states" default=""/>
+
   <!-- Empty means "the chosen model's own default", resolved below. Pass a
        path to override. -->
   <xacro:arg name="initial_positions_file" default=""/>
@@ -323,7 +334,10 @@
        off the arm's own serial link, so one hardware plugin will drive both. -->
   <xacro:arm_ros2_control name="ArmSystem" plugin_name="$(arg hardware_plugin)"
     initial_positions_file="${ipf}"
-    end_effector="${ee}"/>
+    end_effector="${ee}"
+    hardware_joint_commands_topic="$(arg hardware_joint_commands_topic)"
+    hardware_joint_states_topic="$(arg hardware_joint_states_topic)"
+    hardware_sum_wrapped_joint_states="$(arg hardware_sum_wrapped_joint_states)"/>
 
   <!-- ==================== Gazebo ==================== -->
   <!-- Only instantiated when hardware_plugin selects Gazebo. Everything
