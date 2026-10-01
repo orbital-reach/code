@@ -30,6 +30,7 @@ setup(
         'console_scripts': [
             'mycobot_state_bridge ='
             ' arm_hardware.mycobot_state_bridge:main',
+            'mycobot_bridge = arm_hardware.mycobot_bridge:main',
         ],
     },
 )

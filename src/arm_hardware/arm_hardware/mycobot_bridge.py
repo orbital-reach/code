@@ -1,0 +1,438 @@
+#!/usr/bin/env python3
+"""
+The full bridge: ros2_control's topics on one side, the myCobot 280 on the other.
+
+This is the command half of D-020, and it CAN move the arm. Its read-only
+sibling, mycobot_state_bridge, still exists and is still the right thing to run
+for inspection or for the conventions check - a node that provably cannot
+command a servo is worth keeping around.
+
+THEY CANNOT RUN AT THE SAME TIME, and neither can this and
+scripts/mycobot_jog.py. The vendor relay accepts ONE client, and a second
+connection is accepted by the kernel's backlog then never serviced, so it looks
+connected and reads nothing. verify_readable catches that at startup and says
+so. The single client is also why read and write live in one node here instead
+of two: they share the socket.
+
+WHICH WAY THE TOPICS POINT. The plugin is the hardware interface, so from its
+point of view it WRITES commands and READS state:
+
+    plugin  --publishes-->  joint_commands_topic  --we subscribe
+    plugin  <-subscribes--  joint_states_topic    <--we publish
+
+Defaults in the plugin itself are /robot_joint_commands and
+/robot_joint_states, read out of its .so rather than its documentation.
+
+THE SLEW LIMITER IS THE SAFETY FEATURE, and it earns its place three times
+over. Every command is approached at no more than max_slew_degps, never jumped
+to:
+
+  1. It defuses the startup lunge. arm.ros2_control.xacro seeds the position
+     COMMAND interface with the URDF's home pose, which it must, or the plugin
+     streams NaN for the whole activation window - it has no on_activate. But
+     that seed is the model's home, not wherever the arm is actually standing,
+     so the first controller command can be a 76-degree jump on joint3. Slew
+     limiting turns that into a ramp.
+  2. It stops the commanded pose outrunning the real one. The arm was measured
+     at 0.37-0.40 rad/s on joint1 at speed 20, i.e. ~21 deg/s. Commanding
+     faster than that means a released key does not stop the arm, because it is
+     still working through the gap.
+  3. It is the standing hypothesis for the jitter the operator reported
+     (docs/mycobot-hardware.md section 6). With the step matched to what the
+     servo covers in one period, the arm should neither finish early and wait
+     nor fall behind.
+
+WHAT IS NOT HERE. No Cartesian anything: joint2 to joint5 conventions are
+still unverified, so a wrong mapping must stay visible as a wrong joint moving
+rather than as an end effector going somewhere nobody asked. Joint-space first
+is a safety ordering, not a scheduling accident.
+"""
+import math
+import os
+import sys
+import time
+
+# Imported rather than copied, and deliberately NOT refactored into a shared
+# module yet: mycobot_state_bridge is verified against the physical arm, and
+# moving its code while the arm was powered down would have meant shipping an
+# unverifiable change. Rename when there is hardware to re-verify against.
+from arm_hardware.mycobot_state_bridge import (
+    BAD_READ_COMPLAINT,
+    DEFAULT_JOINTS,
+    import_pymycobot,
+    JOINT_COUNT,
+    STARTUP_READ_GAP,
+    STARTUP_READ_TRIES,
+    to_radians,
+)
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import JointState
+
+# The one measured speed on this arm, and its measured rate.
+# docs/mycobot-hardware.md section 6: joint1 at speed 20 ran 0.37-0.40 rad/s
+# over seven clean repetitions. No other speed has ever been measured, so no
+# other speed has a defensible slew ceiling.
+MEASURED_SPEED = 20
+MEASURED_DEGPS = 21.0
+
+# Relay budget. It sustained 55.6 Hz of round trips and takes one client, so
+# reads plus writes must stay under that with room to spare. 25 + 15 = 40.
+DEFAULT_WRITE_HZ = 25.0
+DEFAULT_READ_HZ = 15.0
+RELAY_CEILING_HZ = 55.0
+
+# Degrees clear of the firmware's own stops. The firmware's limits, not the
+# URDF's: the URDF was looser than the firmware on four of six joints until
+# 2026-09-30, and the firmware is what actually stops the joint.
+LIMIT_MARGIN = 5.0
+
+# Commands closer than this to what was last sent are not worth a round trip
+# on a single-client relay. Well under the arm's own 0.77-1.05 deg
+# steady-state error, so it cannot mask anything the arm could act on.
+SEND_EPSILON_DEG = 0.05
+
+
+def to_degrees(radians):
+    """Inverse of mycobot_state_bridge.to_radians, for the command path."""
+    return [math.degrees(r) for r in radians]
+
+
+def match_by_name(msg, joint_names):
+    """
+    Pull our joints out of a JointState by NAME, never by index.
+
+    D-020's first trap. The plugin's command message is RAGGED once a gripper
+    is fitted - twelve names against seven positions - so zip(name, position)
+    silently pairs the wrong numbers with the wrong joints. Worse, it does it
+    without erroring, and the arm moves. Returning a dict keyed by name and
+    looking up only what we own is immune to that, and to reordering, and to
+    extra joints we do not drive.
+
+    Returns {joint_name: position} for the joints present with a usable
+    position, which may be fewer than all six.
+    """
+    out = {}
+    names = list(getattr(msg, 'name', []) or [])
+    positions = list(getattr(msg, 'position', []) or [])
+    for name, position in zip(names, positions):
+        if name not in joint_names:
+            continue
+        try:
+            value = float(position)
+        except (TypeError, ValueError):
+            continue
+        if math.isnan(value) or math.isinf(value):
+            continue
+        out[name] = value
+    return out
+
+
+def slew(current, target, max_step):
+    """Step from current toward target by at most max_step. Degrees."""
+    delta = target - current
+    if abs(delta) <= max_step:
+        return target
+    return current + (max_step if delta > 0 else -max_step)
+
+
+class MycobotBridge(Node):
+    """Own the socket to the arm; publish its state and apply its commands."""
+
+    def __init__(self):
+        """Declare parameters, connect, set refresh mode, start the timers."""
+        super().__init__('mycobot_bridge')
+
+        self.declare_parameter('host', '')
+        self.declare_parameter('port', 0)
+        self.declare_parameter('device', '/dev/ttyTHS1')
+        self.declare_parameter('baud', 1000000)
+        self.declare_parameter('joint_names', DEFAULT_JOINTS)
+        self.declare_parameter('joint_commands_topic', '/robot_joint_commands')
+        self.declare_parameter('joint_states_topic', '/robot_joint_states')
+        self.declare_parameter('write_rate', DEFAULT_WRITE_HZ)
+        self.declare_parameter('read_rate', DEFAULT_READ_HZ)
+        self.declare_parameter('speed', MEASURED_SPEED)
+        self.declare_parameter('max_slew_degps', MEASURED_DEGPS)
+        self.declare_parameter('signs', [1.0] * JOINT_COUNT)
+        self.declare_parameter('offsets_deg', [0.0] * JOINT_COUNT)
+        # Off by default. The arm's own servos hold position, so a bridge that
+        # keeps re-sending a target it has already reached only spends relay
+        # budget it has little of.
+        self.declare_parameter('resend_held_target', False)
+
+        self.joint_names = list(
+            self.get_parameter('joint_names').value or DEFAULT_JOINTS)
+        if len(self.joint_names) != JOINT_COUNT:
+            raise ValueError(
+                'joint_names must name exactly %d joints, got %d'
+                % (JOINT_COUNT, len(self.joint_names)))
+        self.signs = [float(s) for s in self.get_parameter('signs').value]
+        self.offsets = [float(o)
+                        for o in self.get_parameter('offsets_deg').value]
+
+        self.speed = min(int(self.get_parameter('speed').value), 50)
+        if self.speed != MEASURED_SPEED:
+            self.get_logger().warning(
+                'speed %d has never been measured on this arm; the slew '
+                'ceiling is derived from speed %d at %.0f deg/s and does not '
+                'apply to it' % (self.speed, MEASURED_SPEED, MEASURED_DEGPS))
+
+        self.write_hz = float(self.get_parameter('write_rate').value)
+        self.read_hz = float(self.get_parameter('read_rate').value)
+        if self.write_hz + self.read_hz > RELAY_CEILING_HZ:
+            self.get_logger().warning(
+                "write %.0f + read %.0f Hz exceeds the relay's measured "
+                '%.0f Hz ceiling on a single client; expect both to lag'
+                % (self.write_hz, self.read_hz, RELAY_CEILING_HZ))
+
+        self.max_step = \
+            float(self.get_parameter('max_slew_degps').value) / self.write_hz
+        self.get_logger().info(
+            'slew ceiling %.1f deg/s at %.0f Hz = %.2f deg per command'
+            % (float(self.get_parameter('max_slew_degps').value),
+               self.write_hz, self.max_step))
+
+        self.arm = self.connect()
+        self.verify_readable()
+        self.limits = self.read_limits()
+
+        # Seeded from the arm, not from the URDF. Until a command arrives the
+        # bridge's idea of where the arm should be is where the arm IS, so an
+        # activation with no command cannot produce motion.
+        measured = self.read_pose()
+        self.sent_deg = list(measured)
+        self.target_deg = list(measured)
+        self.have_command = False
+        self.get_logger().info(
+            'seeded from the arm at %s'
+            % ' '.join('%.2f' % d for d in measured))
+
+        self.old_fresh = self.arm.get_fresh_mode()
+        self.get_logger().info(
+            'get_fresh_mode() was %r; setting 1 (refresh mode). Mode 0 is a '
+            'sequential queue and a command stream falls behind it forever.'
+            % self.old_fresh)
+        self.arm.set_fresh_mode(1)
+
+        self.pub = self.create_publisher(
+            JointState, self.get_parameter('joint_states_topic').value,
+            qos_profile_sensor_data)
+        self.sub = self.create_subscription(
+            JointState, self.get_parameter('joint_commands_topic').value,
+            self.on_command, qos_profile_sensor_data)
+
+        self.reads = 0
+        self.writes = 0
+        self.bad_reads = 0
+        self.consecutive_bad = 0
+        self.complained = False
+        self.clamped = 0
+        self.last_report = time.monotonic()
+
+        # ONE timer group, default executor, single threaded on purpose.
+        # pymycobot's socket is not thread safe and these callbacks share it;
+        # a MultiThreadedExecutor would interleave a read into a write's reply.
+        self.create_timer(1.0 / self.read_hz, self.on_read)
+        self.create_timer(1.0 / self.write_hz, self.on_write)
+        self.get_logger().info(
+            'bridging %s -> arm -> %s at %.0f/%.0f Hz'
+            % (self.get_parameter('joint_commands_topic').value,
+               self.get_parameter('joint_states_topic').value,
+               self.write_hz, self.read_hz))
+
+    # ----------------------------------------------------------- the device
+
+    def connect(self):
+        """Open the relay, or serial if running on the arm's own Jetson."""
+        host = self.get_parameter('host').value \
+            or os.environ.get('MYCOBOT_HOST')
+        port = self.get_parameter('port').value \
+            or int(os.environ.get('MYCOBOT_PORT', 9000))
+        if host:
+            socket_cls = import_pymycobot('MyCobot280Socket',
+                                          self.get_logger().info)
+            try:
+                arm = socket_cls(host, port)
+            except ConnectionRefusedError:
+                sys.exit(
+                    'Nothing is listening on %s:%d, so nothing was '
+                    'commanded.\nStart the relay:\n'
+                    "    ssh er@%s '/usr/bin/python3 -' "
+                    '< scripts/jetson_relay.py' % (host, port, host))
+            except OSError as exc:
+                sys.exit('Cannot reach %s:%d - %s. Nothing was commanded.'
+                         % (host, port, exc))
+            self.get_logger().info('connected to the relay at %s:%d'
+                                   % (host, port))
+        else:
+            device = self.get_parameter('device').value
+            if not os.path.exists(device):
+                sys.exit('No %s here and no MYCOBOT_HOST set.' % device)
+            serial_cls = import_pymycobot('MyCobot280',
+                                          self.get_logger().info)
+            arm = serial_cls(device, self.get_parameter('baud').value)
+            self.get_logger().info('connected over serial on %s' % device)
+        time.sleep(0.5)
+        return arm
+
+    def verify_readable(self):
+        """Refuse to run if the arm does not answer. See the state bridge."""
+        for _ in range(STARTUP_READ_TRIES):
+            if self.read_pose() is not None:
+                return
+            time.sleep(STARTUP_READ_GAP)
+        sys.exit(
+            'Connected to the arm but it did not answer %d reads, so nothing '
+            'was commanded.\n'
+            'On the vendor relay this almost always means SOMETHING ELSE IS '
+            'ALREADY CONNECTED - it is single-client and single-threaded, so '
+            'a second connection is accepted and never serviced. The usual '
+            'culprits are mycobot_state_bridge, scripts/mycobot_jog.py, or '
+            'another copy of this node:\n'
+            "    pgrep -af 'mycobot_[bs]'\n"
+            '    ssh er@$MYCOBOT_HOST "ss -tnp | grep :9000"'
+            % STARTUP_READ_TRIES)
+
+    def read_limits(self):
+        """Read the firmware's own limits once, while reads are still fast."""
+        limits = []
+        for j in range(1, JOINT_COUNT + 1):
+            lo = float(self.arm.get_joint_min_angle(j))
+            hi = float(self.arm.get_joint_max_angle(j))
+            limits.append((lo + LIMIT_MARGIN, hi - LIMIT_MARGIN))
+        self.get_logger().info(
+            'command range, %0.f deg inside the firmware stops: %s'
+            % (LIMIT_MARGIN,
+               ' '.join('%.0f..%.0f' % lh for lh in limits)))
+        return limits
+
+    def read_pose(self):
+        """Six floats in degrees, or None. Never a short list."""
+        try:
+            angles = self.arm.get_angles()
+        except (OSError, ValueError, TypeError) as exc:
+            self.get_logger().warning('read failed: %s' % exc)
+            return None
+        # isinstance before len: pymycobot signals failure with a bare int,
+        # and -1 is truthy, so a falsy check lets it reach len() and raise.
+        if not isinstance(angles, (list, tuple)):
+            return None
+        if len(angles) != JOINT_COUNT:
+            return None
+        try:
+            return [float(a) for a in angles]
+        except (TypeError, ValueError):
+            return None
+
+    # ------------------------------------------------------------ the loops
+
+    def on_command(self, msg):
+        """Latch the newest target. Never commands the arm directly."""
+        wanted = match_by_name(msg, self.joint_names)
+        if not wanted:
+            return
+        for i, name in enumerate(self.joint_names):
+            if name not in wanted:
+                continue
+            # Undo the firmware mapping the state path applies, so a sign or
+            # offset correction is expressed once and holds in both
+            # directions. Identity until the conventions check says otherwise.
+            degrees = math.degrees(wanted[name])
+            degrees = (degrees - self.offsets[i]) / (self.signs[i] or 1.0)
+            lo, hi = self.limits[i]
+            if degrees < lo or degrees > hi:
+                self.clamped += 1
+                degrees = max(lo, min(hi, degrees))
+            self.target_deg[i] = degrees
+        self.have_command = True
+
+    def on_write(self):
+        """Step the arm toward the latched target, never jump to it."""
+        if not self.have_command:
+            return
+        stepped = [slew(cur, tgt, self.max_step)
+                   for cur, tgt in zip(self.sent_deg, self.target_deg)]
+        if all(abs(a - b) < SEND_EPSILON_DEG
+               for a, b in zip(stepped, self.sent_deg)) \
+                and not self.get_parameter('resend_held_target').value:
+            return
+        try:
+            self.arm.send_angles(list(stepped), self.speed)
+        except (OSError, ValueError, TypeError) as exc:
+            self.get_logger().warning('send failed: %s' % exc)
+            return
+        self.sent_deg = stepped
+        self.writes += 1
+
+    def on_read(self):
+        """Publish the arm's measured pose, or publish nothing."""
+        degrees = self.read_pose()
+        if degrees is None:
+            self.bad_reads += 1
+            self.consecutive_bad += 1
+            if self.consecutive_bad >= BAD_READ_COMPLAINT \
+                    and not self.complained:
+                self.complained = True
+                self.get_logger().error(
+                    '%d reads in a row returned nothing usable. Publishing '
+                    'nothing rather than a short message, which would throw '
+                    "std::out_of_range inside controller_manager's read."
+                    % self.consecutive_bad)
+            return
+        self.consecutive_bad = 0
+        self.complained = False
+
+        msg = JointState()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.name = list(self.joint_names)
+        msg.position = to_radians(degrees, self.signs, self.offsets)
+        self.pub.publish(msg)
+        self.reads += 1
+        self.report()
+
+    def report(self):
+        """Say what the two paths achieved, every five seconds."""
+        now = time.monotonic()
+        if now - self.last_report < 5.0:
+            return
+        window = now - self.last_report
+        self.get_logger().info(
+            'read %.1f Hz (asked %.0f), write %.1f Hz (asked %.0f), '
+            '%d bad reads, %d clamped commands'
+            % (self.reads / window, self.read_hz,
+               self.writes / window, self.write_hz,
+               self.bad_reads, self.clamped))
+        self.reads = self.writes = 0
+        self.last_report = now
+
+    def shutdown(self):
+        """Put refresh mode back. The arm holds wherever it was commanded."""
+        try:
+            self.arm.set_fresh_mode(self.old_fresh)
+            self.get_logger().info('fresh mode put back to %r'
+                                   % self.old_fresh)
+        except Exception as exc:                   # noqa: BLE001
+            self.get_logger().warning(
+                'could not restore fresh mode (%s); it is still 1' % exc)
+
+
+def main(argv=None):
+    """Spin the bridge until interrupted, then restore the arm's settings."""
+    rclpy.init(args=argv)
+    node = MycobotBridge()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.shutdown()
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

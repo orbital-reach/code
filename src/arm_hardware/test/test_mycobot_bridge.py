@@ -1,0 +1,352 @@
+"""
+Hold up the command path before it is ever pointed at a servo.
+
+This node can move the arm, so the guards here are the difference between a
+bug and a damaged robot. Three of them exist because D-020 named traps in the
+chosen plugin that have no symptom until the arm is live:
+
+  - its command message is RAGGED, twelve names against seven positions once a
+    gripper is fitted, so pairing by index silently drives the wrong joints
+  - it has no on_activate, so the first command can come from the URDF's home
+    pose rather than from wherever the arm is standing
+  - a wrong-length state message throws inside controller_manager's read
+
+The slew limiter is the one to read first. It is the only thing standing
+between a controller that asks for a 76-degree jump and an arm that tries to
+take it in one command.
+"""
+import importlib
+import math
+import pathlib
+import sys
+import types
+
+import pytest
+
+PKG = pathlib.Path(__file__).resolve().parents[1]
+SOURCE = PKG / 'arm_hardware' / 'mycobot_bridge.py'
+
+JOINTS = ['joint%d' % i for i in range(1, 7)]
+# Firmware limits in degrees, as this arm reports them. J5 is asymmetric.
+MIN_DEG = [-168.0, -140.0, -150.0, -150.0, -155.0, -180.0]
+MAX_DEG = [168.0, 140.0, 150.0, 150.0, 160.0, 180.0]
+# The pose the arm was actually standing in after recovery, 2026-10-01.
+POSE_DEG = [0.87, -0.17, -0.70, -0.26, 0.43, -0.43]
+
+
+@pytest.fixture
+def mod():
+    """Import the node module. rclpy and sensor_msgs are real and installed."""
+    sys.path.insert(0, str(PKG))
+    return importlib.reload(
+        importlib.import_module('arm_hardware.mycobot_bridge'))
+
+
+class FakeArm:
+    """Records every command. Reads come back from a fixed pose."""
+
+    def __init__(self, pose=None):
+        """Start at the given pose, recording nothing yet."""
+        self.pose = list(pose if pose is not None else POSE_DEG)
+        self.commanded = []
+        self.fresh = []
+
+    def get_angles(self):
+        """Return the pose this fake was built with."""
+        return list(self.pose)
+
+    def send_angles(self, pose, speed):
+        """Record the command without moving anything."""
+        self.commanded.append((list(pose), speed))
+
+    def get_fresh_mode(self):
+        """Report the factory default."""
+        return 0
+
+    def set_fresh_mode(self, value):
+        """Record the change."""
+        self.fresh.append(value)
+
+
+def _bare(mod, arm=None, max_step=0.84, limits=None, resend=False):
+    """Build a bridge object with only the fields the command path uses."""
+    node = object.__new__(mod.MycobotBridge)
+    node.arm = arm if arm is not None else FakeArm()
+    node.joint_names = list(JOINTS)
+    node.limits = limits if limits is not None else [
+        (MIN_DEG[i] + mod.LIMIT_MARGIN, MAX_DEG[i] - mod.LIMIT_MARGIN)
+        for i in range(6)]
+    node.signs = [1.0] * 6
+    node.offsets = [0.0] * 6
+    node.target_deg = list(POSE_DEG)
+    node.sent_deg = list(POSE_DEG)
+    node.max_step = max_step
+    node.speed = mod.MEASURED_SPEED
+    node.have_command = False
+    node.writes = 0
+    node.clamped = 0
+    node.get_logger = lambda: types.SimpleNamespace(
+        info=lambda m: None, warning=lambda m: None, error=lambda m: None)
+    node.get_parameter = lambda name: types.SimpleNamespace(value=resend)
+    return node
+
+
+def _msg(names, positions):
+    """Build a JointState-shaped object, ragged ones included."""
+    return types.SimpleNamespace(name=list(names), position=list(positions))
+
+
+# --------------------------------------------------- D-020 trap 1: ragged
+
+def test_a_ragged_command_message_does_not_drive_the_wrong_joints(mod):
+    """
+    THE trap. Twelve names against seven positions, and zip is silently wrong.
+
+    Once a gripper is fitted the plugin's command message carries every joint
+    name in the ros2_control system but only as many positions as it has
+    command interfaces. Pairing by index then hands joint4 the number meant
+    for something else, with no error, and the arm moves. Matching by name is
+    immune, and so is the reordering case below.
+    """
+    names = JOINTS + ['grip%d' % i for i in range(6)]
+    positions = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]
+    got = mod.match_by_name(_msg(names, positions), JOINTS)
+    assert got == {'joint1': 0.1, 'joint2': 0.2, 'joint3': 0.3,
+                   'joint4': 0.4, 'joint5': 0.5, 'joint6': 0.6}
+
+
+def test_reordered_names_still_match_correctly(mod):
+    """Nothing promises the plugin orders its names the way the URDF does."""
+    names = ['joint6', 'joint1', 'joint4']
+    got = mod.match_by_name(_msg(names, [6.0, 1.0, 4.0]), JOINTS)
+    assert got == {'joint6': 6.0, 'joint1': 1.0, 'joint4': 4.0}
+
+
+def test_joints_we_do_not_drive_are_ignored(mod):
+    """A gripper's mimic joints are not ours to command."""
+    got = mod.match_by_name(
+        _msg(['gripper_base', 'joint2'], [9.0, 2.0]), JOINTS)
+    assert got == {'joint2': 2.0}
+
+
+@pytest.mark.parametrize('bad', [float('nan'), float('inf'),
+                                 float('-inf'), None, 'x'])
+def test_an_unusable_position_is_dropped_not_commanded(mod, bad):
+    """
+    The NaN case is the realistic one, and it is D-020's second trap.
+
+    The plugin has no on_activate, so its command interface holds NaN until
+    something writes to it. Seeding initial_value in the URDF is the primary
+    fix; dropping NaN here is the belt to that braces, because a NaN reaching
+    send_angles is an arm commanded to nowhere.
+    """
+    got = mod.match_by_name(_msg(['joint1', 'joint2'], [bad, 2.0]), JOINTS)
+    assert got == {'joint2': 2.0}
+
+
+def test_an_empty_message_is_not_a_command(mod):
+    """A message with nothing in it must not latch anything."""
+    assert mod.match_by_name(_msg([], []), JOINTS) == {}
+
+
+# ------------------------------------------------------- the slew limiter
+
+def test_slew_never_steps_further_than_allowed(mod):
+    """The whole safety property, stated directly."""
+    assert mod.slew(0.0, 100.0, 1.0) == 1.0
+    assert mod.slew(0.0, -100.0, 1.0) == -1.0
+
+
+def test_slew_arrives_exactly_rather_than_overshooting(mod):
+    """A limiter that overshoots its target would oscillate around it."""
+    assert mod.slew(0.0, 0.3, 1.0) == 0.3
+    assert mod.slew(5.0, 5.0, 1.0) == 5.0
+
+
+def test_the_startup_lunge_becomes_a_ramp(mod):
+    """
+    The reason the slew limiter exists, with the real numbers.
+
+    arm.ros2_control.xacro seeds the position COMMAND interface with the
+    URDF's home pose, which it must or the plugin streams NaN for the whole
+    activation window. But the model's home is not where the arm is standing:
+    initial_positions.yaml has joint3 at -1.33 rad, -76 degrees, and the arm
+    was standing at -0.70. So the first controller command is a 76-degree
+    jump, and without this limiter the bridge would hand it to send_angles
+    whole.
+    """
+    arm = FakeArm()
+    node = _bare(mod, arm, max_step=0.84)
+    node.on_command(_msg(['joint3'], [math.radians(-76.2)]))
+    node.on_write()
+    assert len(arm.commanded) == 1
+    first = arm.commanded[0][0]
+    travelled = abs(first[2] - POSE_DEG[2])
+    assert travelled == pytest.approx(0.84, abs=1e-6), \
+        'a 76 degree jump must leave as one 0.84 degree step'
+
+
+def test_it_keeps_stepping_until_it_arrives(mod):
+    """A ramp that stalls short of the target is not a ramp."""
+    arm = FakeArm()
+    node = _bare(mod, arm, max_step=1.0)
+    node.on_command(_msg(['joint1'], [math.radians(POSE_DEG[0] + 5.0)]))
+    for _ in range(20):
+        node.on_write()
+    assert arm.commanded[-1][0][0] == pytest.approx(POSE_DEG[0] + 5.0)
+    assert len(arm.commanded) >= 5, 'it should have taken several steps'
+
+
+def test_the_step_is_derived_from_the_measured_rate(mod):
+    """
+    The ceiling is a measurement, not a preference.
+
+    Only speed 20 has ever been measured on this arm, at about 21 deg/s. A
+    slew ceiling above that means the commanded pose outruns the real one,
+    and then nothing the controller does stops the arm promptly.
+    """
+    assert mod.MEASURED_DEGPS == pytest.approx(21.0)
+    assert mod.MEASURED_SPEED == 20
+    assert mod.DEFAULT_WRITE_HZ + mod.DEFAULT_READ_HZ < mod.RELAY_CEILING_HZ
+
+
+# --------------------------------------------------------- limits and holds
+
+def test_a_command_past_the_firmware_limit_is_clamped(mod):
+    """
+    Clamped against the FIRMWARE's limits, not the URDF's.
+
+    The URDF was looser than the firmware on four of six joints until
+    2026-09-30, and the firmware is the thing that actually stops the joint.
+    This sits beneath enforce_command_limits as a second layer, not instead
+    of it.
+    """
+    node = _bare(mod)
+    node.on_command(_msg(['joint2'], [math.radians(999.0)]))
+    assert node.target_deg[1] == pytest.approx(MAX_DEG[1] - mod.LIMIT_MARGIN)
+    assert node.clamped == 1
+
+
+def test_clamping_the_negative_side_too(mod):
+    """A guard on one side only is the classic sign-dependent bug."""
+    node = _bare(mod)
+    node.on_command(_msg(['joint5'], [math.radians(-999.0)]))
+    assert node.target_deg[4] == pytest.approx(MIN_DEG[4] + mod.LIMIT_MARGIN)
+
+
+def test_nothing_is_commanded_before_a_command_arrives(mod):
+    """
+    Activation with no command must not produce motion.
+
+    The bridge seeds its target from the ARM, not from the URDF, so until a
+    controller says otherwise its idea of where the arm should be is where the
+    arm is. Combined with this guard, bringing the stack up cannot move
+    anything by itself.
+    """
+    arm = FakeArm()
+    node = _bare(mod, arm)
+    for _ in range(10):
+        node.on_write()
+    assert arm.commanded == []
+
+
+def test_a_target_already_held_is_not_resent(mod):
+    """
+    The relay takes one client and sustained 55 Hz; repeats are not free.
+
+    The servos hold position on their own, so re-sending a reached target
+    spends budget the read path needs.
+    """
+    arm = FakeArm()
+    node = _bare(mod, arm)
+    node.on_command(_msg(['joint1'], [math.radians(POSE_DEG[0])]))
+    for _ in range(10):
+        node.on_write()
+    assert arm.commanded == []
+
+
+def test_every_command_carries_the_measured_speed(mod):
+    """The slew ceiling is derived from this speed, so it must be this speed."""
+    arm = FakeArm()
+    node = _bare(mod, arm)
+    node.on_command(_msg(['joint1'], [math.radians(POSE_DEG[0] + 10.0)]))
+    for _ in range(30):
+        node.on_write()
+    assert {speed for _, speed in arm.commanded} == {mod.MEASURED_SPEED}
+
+
+def test_a_failed_send_does_not_advance_what_we_think_was_sent(mod):
+    """
+    If the socket drops mid-command, the arm did not get there.
+
+    Advancing sent_deg on a failed write would make the next step measure
+    from a position the arm never reached, so the ramp would skip ahead by
+    exactly the amount that was lost.
+    """
+    class Broken(FakeArm):
+        """An arm whose socket has gone away."""
+
+        def send_angles(self, pose, speed):
+            """Fail the way a closed socket fails."""
+            raise OSError(104, 'Connection reset by peer')
+
+    node = _bare(mod, Broken())
+    before = list(node.sent_deg)
+    node.on_command(_msg(['joint1'], [math.radians(POSE_DEG[0] + 10.0)]))
+    node.on_write()
+    assert node.sent_deg == before
+    assert node.writes == 0
+
+
+# ------------------------------------------------------------- the mapping
+
+def test_the_command_mapping_inverts_the_state_mapping(mod):
+    """
+    A sign correction has to hold in both directions or it is worse than none.
+
+    The state path applies sign and offset going out; the command path must
+    undo them coming in. If only one side is corrected, the arm reads right
+    and moves wrong - which is the most confusing failure available.
+    """
+    node = _bare(mod)
+    node.signs = [1.0, -1.0, 1.0, 1.0, 1.0, 1.0]
+    node.offsets = [0.0, 10.0, 0.0, 0.0, 0.0, 0.0]
+    # to_radians is what the state path publishes for a raw -30 deg reading.
+    published = mod.to_radians([-30.0] * 6, node.signs, node.offsets)
+    node.on_command(_msg(['joint2'], [published[1]]))
+    assert node.target_deg[1] == pytest.approx(-30.0), \
+        'commanding back what was published must ask for the same place'
+
+
+def test_degrees_and_radians_round_trip(mod):
+    """The one conversion everything else is built on."""
+    assert mod.to_degrees([math.pi, 0.0]) == pytest.approx([180.0, 0.0])
+
+
+# -------------------------------------------------------------- provenance
+
+def test_it_says_it_can_move_the_arm(mod):
+    """
+    The read-only sibling promises it cannot; this one must promise it can.
+
+    Someone choosing between two nodes at a bench with a live robot should
+    not have to read the code to find out which is which.
+    """
+    source = SOURCE.read_text()
+    assert 'CAN move the arm' in source
+    assert 'CANNOT RUN AT THE SAME TIME' in source
+
+
+def test_the_read_only_sibling_is_still_read_only(mod):
+    """
+    Importing from it must not have given it a command path.
+
+    This node imports helpers out of mycobot_state_bridge rather than
+    duplicating them. That is fine, but the guarantee the other node makes is
+    load-bearing, so it is re-checked from here too.
+    """
+    state = (PKG / 'arm_hardware' / 'mycobot_state_bridge.py').read_text()
+    for call in ('send_angles(', 'send_angle(', 'set_fresh_mode(',
+                 'release_all_servos(', 'focus_servo('):
+        assert call not in state, \
+            '%s appeared in the read-only node' % call
