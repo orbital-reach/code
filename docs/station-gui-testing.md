@@ -1011,6 +1011,70 @@ python3 -c "from ament_pep257.main import main; print(main(argv=['path/to/file.p
 every package, so nothing gates it — `demo_control_panel.py` and
 `twin_description.py` both trip D213 today and always have.
 
+### The per-machine env file reaches into pytest, and it reached the robot (2026-09-30)
+
+**`~/.config/arm_station/ros.env` is deliberately not in the repo, and
+`station_env.sh` exports it into every shell on this host — including the shell
+that runs the tests.** That is the point of the file. It is also a standing
+hazard for any test that falls back to `os.environ`, and it has now cost
+something real twice over in one afternoon.
+
+**The first face: a unit test opened a socket to the arm.** Within minutes of
+`scripts/mycobot_move.py` being taught to read `MYCOBOT_HOST` the way
+`mycobot_probe.py` always had, this test stopped testing what it names:
+
+```
+FAILED src/arm_teleop/test/test_mycobot_move.py::test_no_arm_here_is_a_message_not_a_traceback
+```
+
+It builds an `Args` with a nonexistent serial device and expects `connect()` to
+refuse. With `MYCOBOT_HOST=192.168.0.184` in the environment, `connect()`
+correctly preferred the relay and tried to reach the physical arm on the bench.
+Nothing moved, because `connect()` only connects. **It failed, and failing is
+the only reason anyone noticed — had the relay been running it would have
+passed, for the wrong reason, and a unit test would have gone on quietly
+talking to a robot.**
+
+**The second face is worse and was invisible: the suite was on the live ROS
+graph.** The same file carries `ROS_DOMAIN_ID=16`, and the station runs
+`ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`. Several `arm_teleop` tests construct
+real `rclpy` nodes. So the test suite had been joining the graph the trailer's
+control stack sits on, and as of 2026-09-30 a physical arm sits on it too.
+Nothing had broken, which is exactly why it went unnoticed — there is no
+failing test for "quietly participating in production".
+
+`arm_station` had already solved this for itself and the solution was sitting
+in the tree the whole time, in `test_station_signals.py`:
+
+```python
+ISOLATED_ROS = {'ROS_DOMAIN_ID': '97', 'ROS_AUTOMATIC_DISCOVERY_RANGE': 'LOCALHOST'}
+```
+
+`arm_teleop` simply never got it. Both faces are now closed by one
+`src/arm_teleop/test/conftest.py`.
+
+**Two mechanics worth copying, because each was necessary:**
+
+- **The arm address is cleared per test, by an autouse fixture.** A test that
+  wants an address sets it explicitly, and the right value is `192.0.2.1` from
+  RFC 5737's unroutable block, so that a bug cannot reach anything real.
+  `test_mycobot_probe.py` already did this — those tests were written against
+  the environment and were never exposed.
+- **The ROS domain is set at conftest import, not in a fixture.**
+  `ROS_DOMAIN_ID` is read when the DDS participant is created, which can happen
+  while a test module is still importing, so a per-test fixture can run too
+  late. This is the same reason `arm_station`'s conftest sets
+  `QT_QPA_PLATFORM` at module level rather than in a fixture.
+
+**The general rule: a fallback to `os.environ` is a fallback to whatever this
+machine is configured to talk to.** On a developer laptop that is harmless. On
+the station host it is the live robot. Any script in this repo that reads
+configuration from the environment needs its tests to strip that configuration
+explicitly, and the test for the guard has to be paired with a negative control
+— assert the isolated value, then delete the guard once and watch the assertion
+fail. Without that control, an assertion that the domain is 97 would also pass
+on a machine that happened to be on 97 already, and would be proving nothing.
+
 ## 5. What the Pi actually has
 
 ```

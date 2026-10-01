@@ -1724,3 +1724,36 @@ Jun 2025 — its own clock's future. **mtimes there order events; they do not da
 them**, and a finding in section 3 was briefly written as "the vendor's last QA
 work was on 2026-06-17" on that basis. Every date in this file comes from the
 working session, not from either machine.
+
+### A test that falls back to the environment falls back to the real robot
+
+The address added to `~/.config/arm_station/ros.env` in section 2 is exported
+into every shell on the station host, which is the point of that file. It is
+also exported into the shell that runs `pytest`. Teaching
+`scripts/mycobot_move.py` to read `MYCOBOT_HOST` — closing a real
+inconsistency, since `mycobot_probe.py` had always read it — immediately turned
+one unit test into a client of the arm on the bench:
+
+```
+FAILED src/arm_teleop/test/test_mycobot_move.py::test_no_arm_here_is_a_message_not_a_traceback
+```
+
+Nothing moved; `connect()` only connects. **It failed, which is the only reason
+it was caught. With the relay running it would have passed for the wrong
+reason.** Looking for the same shape elsewhere found the quiet version: the same
+file carries `ROS_DOMAIN_ID=16`, discovery is `SUBNET`, and several
+`arm_teleop` tests build real `rclpy` nodes — so the suite had been joining the
+graph the control stack and now this arm live on, with nothing failing to say
+so. `arm_station` had already isolated its own tests to domain 97; this package
+never had. Both are fixed in `src/arm_teleop/test/conftest.py`.
+
+**The lesson that generalises past this repo: an environment fallback is a
+fallback to whatever this machine is wired to, and on the station host that is
+the robot.** Two rules. Strip the configuration explicitly in the test harness
+rather than per test, so the next script to grow a fallback is already covered.
+And pair the guard with a negative control — assert the isolated value, then
+delete the guard once and watch the assertion fail, because an assertion that
+the domain is 97 also passes on a machine that was already on 97 and would be
+proving nothing. The full write-up, including why the domain has to be set at
+conftest import and not in a fixture, is in `docs/station-gui-testing.md`
+section 4.
