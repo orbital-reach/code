@@ -30,8 +30,37 @@ does not run on import. The class itself takes every value as an argument:
 
 and the module is inert on import - ten imports, a docstring, one constant,
 one function, the class, and the guard. So we import their code and construct
-it with the right arguments. Their protocol handling is used verbatim, which
-is the point: a failure then indicates our wiring, not our framing.
+it with the right arguments.
+
+THE ONE METHOD THAT IS REPLACED: read()
+---------------------------------------
+Their protocol handling was used verbatim at first, so that a failure would
+point at our wiring rather than our framing. On 2026-10-01 their framing
+turned out to be the failure. Measured with scripts/mycobot_raw_serial.py, no
+relay in the path, the board answered 200 of 200 get_angles requests in 7 to
+10 ms - while through their relay a little over half of them came back empty.
+Their read() loses replies in two ways on this arm:
+
+  1. This serial port also carries the servo bus. Before each get_angles
+     reply, about 140 bytes of servo traffic arrive (`ff ff ...` packets).
+     When the last byte before the reply is itself 0xfe - servo 6's checksum,
+     which flickers with the arm's sensor readings - the stream reads
+     `fe fe fe 0e 20 ...`. Their parser takes the first two fe as the header,
+     reads the third as a SIGNED length of -2, and ignores everything after
+     it until its 0.5 s wait runs out. How often depends on the pose: about
+     half the time at the afternoon pose of 2026-10-01, which is presumably
+     why reads had seemed reliable that morning, at another pose.
+  2. It throws away any frame equal to the command it sent, assuming the
+     line echoes. This one does not echo - not once in 245 requests - and the
+     board's acknowledgement of refresh mode 1 is byte for byte the command,
+     so that answer was discarded every time.
+
+with_strict_reads() replaces read() in a subclass - their file is untouched -
+with one that takes the first complete frame whose opcode matches the command,
+reading the length unsigned and requiring the closing 0xfa where the length
+says it is. Its write() also drops stale input before sending, so a reply
+cannot be a leftover from the previous command. `--vendor-parser` restores
+theirs, for comparison.
 
 The constructor BLOCKS. It binds, listens, opens the serial port and then
 calls self.connect(), an infinite accept loop. There is no run() to call and
@@ -81,6 +110,66 @@ VENDOR_DIR = '/home/er/pymycobot/demo'
 SERIAL_DEV = '/dev/ttyTHS1'
 BAUD = 1000000
 PORT = 9000
+
+# The vendor's own waits for a reply, kept: 1 s for two opcodes, 0.5 s for
+# everything else.
+SLOW_OPCODES = (0x87, 0x54)
+
+# The longest frame believed to be a reply. get_angles, the longest this repo
+# reads, has a length byte of 0x0e; a "frame" claiming far more is servo-bus
+# traffic that happens to contain fe fe.
+MAX_FRAME_LEN = 64
+
+
+def find_reply(buf, opcode):
+    """
+    Return the first complete reply to `opcode` in buf, or None if none yet.
+
+    A reply is fe fe, a length byte, then that many bytes: the opcode, any
+    data, and a closing 0xfa. Every fe fe in the buffer is tried, so servo-bus
+    traffic before the reply, and a stray 0xfe right before its header, cannot
+    hide it. A candidate that is still arriving is not the end of the search -
+    a later one may already be complete - which is exactly the fe fe fe case
+    that the vendor's parser loses. See the module docstring.
+    """
+    start = buf.find(b'\xfe\xfe')
+    while start != -1:
+        if start + 3 < len(buf):
+            length = buf[start + 2]
+            end = start + 3 + length
+            if (2 <= length <= MAX_FRAME_LEN and end <= len(buf)
+                    and buf[start + 3] == opcode and buf[end - 1] == 0xfa):
+                return bytes(buf[start:end])
+        start = buf.find(b'\xfe\xfe', start + 1)
+    return None
+
+
+def with_strict_reads(base):
+    """Return the vendor's class with read() replaced and write() cleaned up."""
+    class StrictRelay(base):
+        """Elephant's MycobotServer, answering every command the board answers."""
+
+        def write(self, command):
+            """Drop any stale input, then send exactly as the vendor does."""
+            self.mc.reset_input_buffer()
+            base.write(self, command)
+
+        def read(self, command):
+            """Wait for the board's reply to this command; b'' if none came."""
+            opcode = command[3]
+            wait = 1.0 if opcode in SLOW_OPCODES else 0.5
+            buf = bytearray()
+            started = time.time()
+            while time.time() - started < wait:
+                chunk = self.mc.read(self.mc.in_waiting or 1)
+                if chunk:
+                    buf += chunk
+                    reply = find_reply(buf, opcode)
+                    if reply is not None:
+                        return reply
+            return b''
+
+    return StrictRelay
 
 
 def preflight(args):
@@ -234,6 +323,10 @@ def main(argv=None):
                         'this ends. Off by default; see die_with_session()')
     p.add_argument('--no-reuseaddr', action='store_true',
                    help='do not set SO_REUSEADDR; see allow_rebind()')
+    p.add_argument('--vendor-parser', action='store_true',
+                   help="use Elephant's own read(), which loses replies on "
+                        'this arm; for comparison only. See the module '
+                        'docstring')
     p.add_argument('--vendor-log', choices=('console', 'file', 'none'),
                    default='console',
                    help='console: no server.log, keep their stdout (default). '
@@ -253,6 +346,8 @@ def main(argv=None):
 
     sys.path.insert(0, args.vendor_dir)
     from Server_280 import MycobotServer          # noqa: E402 - path first
+    server_cls = MycobotServer if args.vendor_parser \
+        else with_strict_reads(MycobotServer)
 
     print('relay: %s @ %d  ->  %s:%d' % (args.device, args.baud,
                                          args.bind, args.port))
@@ -262,6 +357,9 @@ def main(argv=None):
     else:
         print('relay: nothing is written to this machine (their server.log '
               'handler is suppressed).')
+    print('relay: replies framed by %s.' % (
+        "Elephant's own read() (--vendor-parser)" if args.vendor_parser
+        else 'with_strict_reads(); --vendor-parser for theirs'))
     if not args.stay:
         print('relay: Ctrl-C on the station stops this within half a second.')
     print('relay: port %d is UNAUTHENTICATED - anything on this network can '
@@ -270,7 +368,7 @@ def main(argv=None):
 
     try:
         # Blocks forever: binds, listens, opens serial, then accepts.
-        MycobotServer(args.bind, args.port, args.device, args.baud)
+        server_cls(args.bind, args.port, args.device, args.baud)
     except KeyboardInterrupt:
         print('\nrelay: stopped. The vendor demos can reach the arm again.')
         return 0
