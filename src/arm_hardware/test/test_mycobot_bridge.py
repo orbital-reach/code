@@ -104,10 +104,18 @@ def _bare(mod, arm=None, max_step=0.84, limits=None, resend=False,
         info=lambda m: None, warning=lambda m: None, error=lambda m: None)
     params = {'resend_held_target': resend,
               'max_command_divergence_deg': divergence,
-              'motion_read_rate': mod.MOTION_READ_HZ,
-              'motion_window': mod.MOTION_WINDOW_S}
+              'settle': mod.SETTLE_S}
     node.get_parameter = lambda name: types.SimpleNamespace(
         value=params[name])
+    node.trace = None
+    node.published = []
+    node.measured = []
+    node.pub = types.SimpleNamespace(publish=node.published.append)
+    node.measured_pub = types.SimpleNamespace(publish=node.measured.append)
+    node.sent_published = 0
+    node.get_clock = lambda: types.SimpleNamespace(
+        now=lambda: types.SimpleNamespace(
+            to_msg=lambda: mod.JointState().header.stamp))
     return node
 
 
@@ -463,7 +471,6 @@ class _Reads(FakeArm):
 def _readable(mod, clock):
     """Build a bridge whose on_read can run, on a controllable clock."""
     node = _bare(mod, _Reads())
-    node.pub = types.SimpleNamespace(publish=lambda m: None)
     node.report = lambda: None
     node.bad_reads = node.consecutive_bad = node.reads = 0
     node.complained = False
@@ -476,38 +483,54 @@ def _readable(mod, clock):
     return node
 
 
-def test_reads_are_throttled_while_the_arm_is_being_driven(mod, monkeypatch):
+def test_no_reads_at_all_while_the_arm_is_being_driven(mod, monkeypatch):
     """
-    THE fix for "a massive delay between my control input and the arm".
+    THE fix for "still super laggy and still kinda freezes". Zero, not fewer.
 
-    Measured on 2026-10-01: asked for 25 writes a second, the bridge
-    delivered 2 to 8 while the operator drove. Reads collapse while the arm
-    moves - roughly 90 to 380 ms each - and the executor is single threaded,
-    so 6 reads a second ate nearly the whole second and starved the writes.
+    Measured on 2026-10-01 with scripts/mycobot_stream_timing.py: streaming
+    send_angles alone ran at 25.3 commands a second through the relay with
+    the worst command back in 30.7 ms, while a read every fifth tick produced
+    ~558 ms stalls. Any read while the arm moves is roughly a coin-flip on a
+    half-second freeze. The previous version cut reads to 2 Hz while driving,
+    which is two such coin-flips a second - and that is what the operator felt.
     """
     clock = [1000.0]
     monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
     node = _readable(mod, clock)
-    node.last_write_time = clock[0]            # a command just went out
-    node.on_read()                             # first read still happens
-    taken = node.arm.reads_taken
-    for _ in range(10):                        # 15 Hz worth of ticks
+    for _ in range(30):                        # 2 s of driving at 15 Hz
         clock[0] += 1.0 / 15
-        node.last_write_time = clock[0]        # still driving
+        node.last_write_time = clock[0]
         node.on_read()
-    reads_in_window = node.arm.reads_taken - taken
-    assert reads_in_window <= 2, \
-        'about 0.67 s of driving at 2 Hz allows one or two reads, got %d' \
-        % reads_in_window
-    assert node.skipped_reads >= 8
+    assert node.arm.reads_taken == 0, \
+        'not one read may go out while commanding; got %d' \
+        % node.arm.reads_taken
+
+
+def test_reads_wait_out_the_settle_window(mod, monkeypatch):
+    """
+    The last move has to finish before the first read is risked.
+
+    Unstalled 8 degree moves landed within 1.5 deg in 0.38 to 0.61 s, so a
+    read issued sooner can catch the arm still moving and stall.
+    """
+    clock = [1000.0]
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    node = _readable(mod, clock)
+    node.last_write_time = clock[0]
+    clock[0] += mod.SETTLE_S * 0.9
+    node.on_read()
+    assert node.arm.reads_taken == 0, 'too early: inside the settle window'
+    clock[0] += mod.SETTLE_S * 0.2
+    node.on_read()
+    assert node.arm.reads_taken == 1, 'settled: the read should go out'
 
 
 def test_reads_return_to_full_rate_when_the_arm_is_idle(mod, monkeypatch):
     """
-    A throttle that never lifts would freeze RViz for good.
+    Once settled, every tick reads, or RViz would hold a stale pose for good.
 
-    Once nothing has been commanded for MOTION_WINDOW_S the arm is not
-    moving, reads are fast again, and every tick should read.
+    And each of those reads is published on the measured topic as well as
+    the state topic, so the truth is always available somewhere.
     """
     clock = [1000.0]
     monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
@@ -518,26 +541,45 @@ def test_reads_return_to_full_rate_when_the_arm_is_idle(mod, monkeypatch):
         node.on_read()
     assert node.arm.reads_taken == 10
     assert node.skipped_reads == 0
+    assert len(node.measured) == 10
 
 
-def test_the_throttle_never_drops_reads_to_zero(mod, monkeypatch):
+def test_the_sent_pose_keeps_state_moving_while_driving(mod):
     """
-    Some reads must survive driving, or RViz stops showing the real arm.
+    The model in RViz must not freeze while the operator drives.
 
-    Publishing the COMMANDED pose instead would make RViz agree with the
-    command whatever the arm did, which would quietly disable the check that
-    joint3 to joint5 depend on. A slow honest model beats a smooth lie.
+    With no reads, the only pose this node has is the one it commanded. Each
+    write publishes it, so state moves at the write rate rather than sitting
+    still until the arm stops - which is exactly how the lag looked from the
+    operator's chair.
     """
-    clock = [1000.0]
-    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
-    node = _readable(mod, clock)
-    for _ in range(150):                       # 10 s of continuous driving
-        clock[0] += 1.0 / 15
-        node.last_write_time = clock[0]
-        node.on_read()
-    rate = node.arm.reads_taken / 10.0
-    assert rate == pytest.approx(mod.MOTION_READ_HZ, abs=0.6), \
-        'while driving, reads should run near MOTION_READ_HZ, got %.1f' % rate
+    node = _bare(mod)
+    node.on_command(_msg(['joint1'], [math.radians(POSE_DEG[0] + 5.0)]))
+    for _ in range(10):
+        node.on_write()
+    assert node.published, 'each write must publish state'
+    assert len(node.published) == node.writes
+    last = node.published[-1]
+    assert list(last.name) == JOINTS
+    assert last.position[0] == pytest.approx(
+        math.radians(node.sent_deg[0]), abs=1e-9), \
+        'state must be what was SENT, exactly'
+
+
+def test_the_measured_topic_never_carries_a_sent_pose(mod):
+    """
+    The truth has to survive somewhere, unmixed.
+
+    Publishing the commanded pose as state is the right call for a smooth
+    RViz and the wrong one for knowing where the arm is. The measured topic is
+    how both stay possible: it only ever gets what was READ.
+    """
+    node = _bare(mod)
+    node.on_command(_msg(['joint1'], [math.radians(POSE_DEG[0] + 5.0)]))
+    for _ in range(10):
+        node.on_write()
+    assert node.published
+    assert node.measured == [], 'a sent pose leaked onto the measured topic'
 
 
 def test_a_write_marks_the_arm_as_driven(mod):

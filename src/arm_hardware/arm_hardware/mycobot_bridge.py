@@ -49,6 +49,7 @@ is a safety ordering, not a scheduling accident.
 """
 import math
 import os
+import signal
 import sys
 import time
 
@@ -128,34 +129,33 @@ LIMIT_MARGIN = 5.0
 # bounds, and which closes on its own when the operator lets go.
 MAX_COMMAND_DIVERGENCE_DEG = 15.0
 
-# READS WHILE THE ARM IS BEING DRIVEN, and why there are almost none.
+# NO READS WHILE THE ARM IS BEING DRIVEN - zero, not "fewer".
 #
-# Measured on the second teleop session, 2026-10-01, from this node's own
-# five-second counters: asked for 25 writes a second, it delivered 2 to 8
-# while the operator was driving. That is commands 125 to 500 ms apart - the
-# "massive delay between my control input and the arm moving", and the
-# irregular gaps are the jerk.
+# Measured on 2026-10-01 with scripts/mycobot_stream_timing.py, streams shaped
+# like this node's: joint1 ramped 10 degrees at 25 Hz ticks.
 #
-# The relay was not saturated by COUNT: reads plus writes came to 9 to 19 a
-# second against a measured 55 Hz ceiling. It was saturated by TIME. Reads
-# collapse while the arm moves (section 6: 2.6 to 11 Hz back to back, i.e.
-# roughly 90 to 380 ms each), and this node's executor is single-threaded on
-# purpose because the socket is not thread safe. 6.4 reads a second at
-# ~150 ms each is ~960 ms of every second, leaving nothing for writes.
+#                                  commands/s   worst stall
+#   serial, writes only               25.6        10.8 ms
+#   serial, a read every 5th tick      4.9       557 ms
+#   relay, writes only                25.3        30.7 ms
+#   relay, a read every 5th tick      18.8       558 ms
 #
-# The A/B that pointed at it: scripts/mycobot_jog.py never reads while
-# jogging and the operator found it responsive, about 60 ms key to motion;
-# this node read at a fixed 15 Hz and was not. Elephant's own teleop_keyboard
-# tracks the commanded pose locally and never reads back while moving either.
+# A get_angles issued while the arm is executing a move has roughly even odds
+# of freezing the link for ~550 ms - pymycobot's 0.5 s read timeout firing -
+# and it does so over direct serial as well as through the relay, so it is
+# the board's behaviour and not the transport's. Streaming writes alone runs
+# at the full rate with every command back in ~25 ms through the relay.
 #
-# So while a write has gone out within MOTION_WINDOW_S, reads drop to
-# MOTION_READ_HZ. Not to zero, deliberately: publishing the COMMANDED pose as
-# state instead would make RViz agree with the command whatever the arm did,
-# which silently disables the RViz-against-the-real-arm check joint3 to
-# joint5 currently depend on (section 5). 2 Hz keeps the model honest -
-# coarse during motion, but it is still the arm.
-MOTION_READ_HZ = 2.0
-MOTION_WINDOW_S = 0.5
+# The previous version cut reads to 2 Hz while driving. That was the right
+# direction and the wrong amount: two coin-flips a second at half a second
+# each is the "still super laggy and still kinda freezes" the operator
+# reported after it. Elephant's own slider_control.py streams send_angles and
+# never reads back at all - their code worked because of the thing ours did.
+#
+# So: from the first write until SETTLE_S after the last one, this node does
+# not read. Unstalled 8 degree moves land within 1.5 deg in 0.38-0.61 s, so
+# 0.6 s lets the final move finish before the first read is risked.
+SETTLE_S = 0.6
 
 # Seconds between repeats of the refusal message. Announcing once let it
 # scroll away under the launch's other output; announcing every tick buries
@@ -237,8 +237,18 @@ class MycobotBridge(Node):
         self.declare_parameter('resend_held_target', False)
         self.declare_parameter('max_command_divergence_deg',
                                MAX_COMMAND_DIVERGENCE_DEG)
-        self.declare_parameter('motion_read_rate', MOTION_READ_HZ)
-        self.declare_parameter('motion_window', MOTION_WINDOW_S)
+        self.declare_parameter('settle', SETTLE_S)
+        # Off by default. A path here gets one CSV row per command received,
+        # write attempted and read attempted, with monotonic timestamps and
+        # durations - added on 2026-10-01 because the five-second counters
+        # said "6 writes a second" and could not say WHY.
+        self.declare_parameter('trace_file', '')
+        # Only ever carries what was READ from the arm, never what was sent.
+        # The state topic carries the sent pose while commanding (see
+        # publish_sent), so this is where the truth stays available - for
+        # diagnosis, and for the RViz-against-the-arm check at rest.
+        self.declare_parameter('measured_topic',
+                               '/mycobot/measured_joint_states')
 
         self.joint_names = list(
             self.get_parameter('joint_names').value or DEFAULT_JOINTS)
@@ -300,6 +310,9 @@ class MycobotBridge(Node):
         self.pub = self.create_publisher(
             JointState, self.get_parameter('joint_states_topic').value,
             qos_profile_sensor_data)
+        self.measured_pub = self.create_publisher(
+            JointState, self.get_parameter('measured_topic').value,
+            qos_profile_sensor_data)
         self.sub = self.create_subscription(
             JointState, self.get_parameter('joint_commands_topic').value,
             self.on_command, qos_profile_sensor_data)
@@ -307,6 +320,17 @@ class MycobotBridge(Node):
         self.reads = 0
         self.writes = 0
         self.skipped_reads = 0
+        self.sent_published = 0
+        self.trace = None
+        # The environment variable lets a diagnosis switch tracing on through
+        # robot.launch.xml without threading a launch arg through two
+        # includes for something that is off in every real use.
+        path = (self.get_parameter('trace_file').value
+                or os.environ.get('MYCOBOT_TRACE_FILE', ''))
+        if path:
+            self.trace = open(path, 'w', buffering=1)
+            self.trace.write('t,event,ms,detail,j1_a,j1_b\n')
+            self.get_logger().info('tracing to %s' % path)
         self.last_write_time = None
         self.last_read_time = None
         self.bad_reads = 0
@@ -475,9 +499,11 @@ class MycobotBridge(Node):
                 degrees = max(lo, min(hi, degrees))
             self.target_deg[i] = degrees
         self.have_command = True
+        self.tr('cmd', time.monotonic(), '', self.target_deg[0])
 
     def on_write(self):
         """Step the arm toward the latched target, never jump to it."""
+        started = time.monotonic()
         if not self.have_command:
             return
         stepped = [slew(cur, tgt, self.max_step)
@@ -485,6 +511,8 @@ class MycobotBridge(Node):
         if all(abs(a - b) < SEND_EPSILON_DEG
                for a, b in zip(stepped, self.sent_deg)) \
                 and not self.get_parameter('resend_held_target').value:
+            self.tr('write', started, 'held', self.sent_deg[0],
+                    self.target_deg[0])
             return
         try:
             self.arm.send_angles(list(stepped), self.speed)
@@ -494,25 +522,62 @@ class MycobotBridge(Node):
         self.sent_deg = stepped
         self.writes += 1
         self.last_write_time = time.monotonic()
+        self.tr('write', started, 'sent', stepped[0], self.target_deg[0])
+        self.publish_sent(stepped)
 
-    def driving(self, now):
-        """Report whether a command went out recently enough to be moving."""
-        window = float(self.get_parameter('motion_window').value)
+    def tr(self, event, start, detail='', a=float('nan'), b=float('nan')):
+        """Append one trace row, if tracing. Never raises."""
+        if self.trace is None:
+            return
+        try:
+            now = time.monotonic()
+            self.trace.write('%.4f,%s,%.2f,%s,%.3f,%.3f\n'
+                             % (start, event, (now - start) * 1000.0,
+                                detail, a, b))
+        except Exception:                          # noqa: BLE001 - diagnostic
+            pass
+
+    def settling(self, now):
+        """Report whether a write went out within the settle window."""
+        settle = float(self.get_parameter('settle').value)
         return (self.last_write_time is not None
-                and now - self.last_write_time < window)
+                and now - self.last_write_time < settle)
+
+    def joint_state(self, degrees):
+        """Build a JointState in this node's joint order, mapped to radians."""
+        msg = JointState()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.name = list(self.joint_names)
+        msg.position = to_radians(degrees, self.signs, self.offsets)
+        return msg
+
+    def publish_sent(self, degrees):
+        """
+        Publish the pose just SENT as state, while commanding.
+
+        Not a measurement, and it is said so here because it matters: while
+        the arm is being driven this node does not read (see SETTLE_S), so
+        the only pose it has is the one it commanded. Publishing it keeps
+        RViz and the controller moving at the write rate instead of freezing
+        until the arm stops. The arm itself trails it by its dead time and
+        undershoots by about a degree; the first read after settling
+        replaces it with the truth, which also lands on measured_topic.
+        """
+        self.pub.publish(self.joint_state(degrees))
+        self.sent_published += 1
 
     def on_read(self):
-        """Publish the arm's measured pose, or publish nothing."""
-        now = time.monotonic()
-        if self.driving(now) and self.last_read_time is not None:
-            period = 1.0 / float(self.get_parameter('motion_read_rate').value)
-            if now - self.last_read_time < period:
-                # See MOTION_READ_HZ: a read while the arm moves can take
-                # hundreds of ms, and every one of them holds up the writes.
-                self.skipped_reads += 1
-                return
-        self.last_read_time = now
+        """Publish the arm's measured pose - but only once it has settled."""
+        started = time.monotonic()
+        if self.settling(started):
+            # See SETTLE_S: a read now risks freezing the link for ~550 ms.
+            self.skipped_reads += 1
+            self.tr('read', started, 'skip')
+            return
+        self.last_read_time = started
         degrees = self.read_pose()
+        self.tr('read', started, 'ok' if degrees else 'bad',
+                degrees[0] if degrees else float('nan'))
         if degrees is None:
             self.bad_reads += 1
             self.consecutive_bad += 1
@@ -528,12 +593,9 @@ class MycobotBridge(Node):
         self.consecutive_bad = 0
         self.complained = False
         self.measured_deg = list(degrees)
-
-        msg = JointState()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        msg.name = list(self.joint_names)
-        msg.position = to_radians(degrees, self.signs, self.offsets)
+        msg = self.joint_state(degrees)
         self.pub.publish(msg)
+        self.measured_pub.publish(msg)
         self.reads += 1
         self.report()
 
@@ -546,16 +608,21 @@ class MycobotBridge(Node):
         self.get_logger().info(
             'read %.1f Hz (asked %.0f), write %.1f Hz (asked %.0f), '
             '%d bad reads, %d clamped, %d REFUSED, %d reads skipped '
-            'while driving'
+            'while driving, %d sent poses published as state'
             % (self.reads / window, self.read_hz,
                self.writes / window, self.write_hz,
                self.bad_reads, self.clamped, self.refused,
-               self.skipped_reads))
+               self.skipped_reads, self.sent_published))
         self.reads = self.writes = 0
         self.last_report = now
 
     def shutdown(self):
         """Put refresh mode back. The arm holds wherever it was commanded."""
+        if self.trace is not None:
+            try:
+                self.trace.close()
+            except Exception:                      # noqa: BLE001
+                pass
         try:
             self.arm.set_fresh_mode(self.old_fresh)
             self.get_logger().info('fresh mode put back to %r'
@@ -565,9 +632,18 @@ class MycobotBridge(Node):
                 'could not restore fresh mode (%s); it is still 1' % exc)
 
 
+def _sigterm_as_interrupt(signum, frame):
+    """Turn SIGTERM into the same clean exit Ctrl-C gets."""
+    raise KeyboardInterrupt
+
+
 def main(argv=None):
     """Spin the bridge until interrupted, then restore the arm's settings."""
     rclpy.init(args=argv)
+    # Without this, SIGTERM - what pkill, kill and a launch file's escalation
+    # all send - ends the process without running the finally below, and the
+    # arm is left in refresh mode. Found that way on 2026-10-01.
+    signal.signal(signal.SIGTERM, _sigterm_as_interrupt)
     node = MycobotBridge()
     try:
         rclpy.spin(node)

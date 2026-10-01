@@ -1,0 +1,355 @@
+# myCobot teleop: why it lags, jerks and freezes
+
+> **STATUS: EMPIRICAL, IN PROGRESS.** A running lab notebook, not a polished
+> write-up. Every entry is dated and says what was tried, what was measured,
+> and what it means. Dead ends stay in, marked as such - a hypothesis that was
+> tested and failed is information the next session should not have to
+> re-derive. Conclusions go in `docs/mycobot-hardware.md` once they are earned.
+
+## The complaint, in the operator's words
+
+On 2026-10-01, after the fixes in commits `c096ea6`, `20a503e` and `a9364e0`
+were in place:
+
+> "the arm teleop is still super laggy and still kinda freezes"
+
+Earlier the same day: "very jerky", "a massive delay between my control input
+and the arm moving", "super jerky".
+
+The operator's instruction for this investigation, also worth keeping: RViz is
+a good representation of the arm, so command the arm and measure how long RViz
+takes to react; read Elephant's own code on the Jetson, because theirs likely
+works; test, think, test again; never go near a limit; and remember the arm may
+keep moving after a command stream stops, to catch up.
+
+## What had already been tried before this notebook
+
+All on 2026-10-01, all in `docs/mycobot-hardware.md` sections 6, 9 and 10:
+
+| Change | Commit | What it fixed | What it did not |
+|---|---|---|---|
+| Slew limiter in the bridge, 21 deg/s | `82ef78b` | startup lunge became a ramp | lag, jerk |
+| URDF `joint_velocity` 1.0 -> 0.37 rad/s | `c096ea6` | teleop no longer outran the arm, so no runtime latch | lag |
+| Teleop speed scales x0.37 | `c096ea6` | halving jumps in the IK bisection | lag |
+| Divergence guard made startup-only | `c096ea6` | the freeze a second into teleop | |
+| Reads throttled to 2 Hz while writing | `20a503e` | writes 2-8 Hz -> 22 Hz on a J1 sweep | operator still reports lag |
+| Command interface unseeded (NaN) | `a9364e0` | controller holding the URDF home at activation | |
+
+**Note the weak spot in that table.** Every fix was validated by a counter or a
+test, not by the operator's experience - and the operator's experience has not
+improved enough. The counters may be measuring the wrong thing.
+
+## Log
+
+### 2026-10-01 - state at the start
+
+- Station side: nothing running.
+- Jetson: the relay started by an earlier session is still alive as an orphan,
+  PID 8983, parent PID 1, up 2 h 38 min. It outlived its SSH session, which
+  was killed by the tool's two-hour limit - see the reversibility note in
+  `docs/mycobot-hardware.md`.
+- It held a dead connection from the operator's last teleop session in
+  CLOSE-WAIT with **586 bytes unread**. The relay is single threaded, so this
+  looked like a candidate for "freezes".
+- **Tested: it is not wedged.** A fresh client connected and read
+  `get_angles` five times at 36, 24, 22, 19, 19 ms. Connecting made the relay
+  drain the leftover bytes and close the dead socket. Arm pose then:
+  `[-14.94, 15.29, -88.94, 11.51, 2.72, -6.06]`.
+- **Unexplained: the connect itself took 1501 ms.** That is
+  `MyCobot280Socket.__init__`, a one-time cost, but worth knowing.
+
+### 2026-10-01 - the vendor relay and pymycobot's socket client, read in full
+
+Earlier sessions read `Server_280.py` only for its serial defaults. Read
+properly, two things in the vendor code bear directly on lag:
+
+**The relay waits for a reply after EVERY command.** Its loop is:
+
+```python
+self.write(command)
+# if command[3] in has_return:     <- commented out in the vendor's file
+res = self.read(command)
+conn.sendall(res)
+```
+
+`read()` pulls single bytes off the serial port at a 0.1 s timeout until a
+whole frame arrives or `wait_time = 0.5` s expires. It discards any frame that
+equals the command it just sent, so the serial line evidently echoes. One
+thread, so nothing else is served while it waits. And `conn.recv(1024)` will
+happily return several queued commands as one blob, which `read()` then
+answers once.
+
+**pymycobot's socket client retries by RE-SENDING.** `MyCobot280Socket._res`
+(pymycobot 4.0.7): write, then `read()`, which for sockets is a single
+unframed `sock.recv(1024)` with a **0.3 s** timeout. If the result is shorter
+than 4 bytes, or byte 3 is not the expected opcode, it writes the command again
+- up to three times, then returns -1. **`send_angles` defaults to
+`_async=False, has_reply=True`**, so it goes through that loop too.
+
+The constructor's 1.5 s is a literal `time.sleep(1.5)  # use to 280 AR`.
+
+### 2026-10-01 - per-call timing through the relay, sending the arm its own pose
+
+Sent `send_angles(current_pose, 20)` six times, each followed by `get_angles`.
+Nothing should have moved.
+
+```
+send_angles   16.0 ms -> 1   |  get_angles   21.1 ms
+send_angles   13.3 ms -> 1   |  get_angles   14.8 ms
+send_angles   15.2 ms -> 1   |  get_angles   13.7 ms   J4 11.51 -> 11.42
+send_angles   11.1 ms -> 1   |  get_angles   58.2 ms   J4 -> 11.25
+send_angles   16.5 ms -> 1   |  get_angles   20.9 ms   J4 -> 10.89
+send_angles   16.4 ms -> 1   |  get_angles  548.5 ms   J4 -> 10.63, J2 15.29 -> 15.2
+```
+
+- **The arm DOES acknowledge `send_angles`, in 11-16 ms.** The feared
+  no-reply path - a 0.5 s relay wait and three client re-sends per command -
+  is ruled out. Dead end, recorded so nobody re-derives it.
+- **Re-sending the CURRENT pose made joint4 drift 0.9 degrees in six
+  commands.** Each `send_angles` appears to re-engage the servos, and joint4,
+  loaded at this pose, gives a little each time. The bridge sends all six
+  joints on every write, so during teleop joint4 is re-targeted 22 times a
+  second even when only joint1 is being driven. A candidate cause of drift and
+  of "the arm does things I did not ask for".
+- **One `get_angles` took 548 ms, once the arm was moving.** That is the
+  relay's 0.5 s `wait_time` plus a client retry: the board did not answer one
+  read within half a second, the relay gave up and sent nothing, the client's
+  0.3 s timeout fired, and it re-sent.
+- **`get_fresh_mode()` read 1.** The bridge was stopped with SIGTERM, which
+  skips the `finally` that restores it. A reversibility leak in the bridge -
+  to fix.
+
+**The crux now:** is "reads are slow while the arm moves" the BOARD, or the
+relay plus the client's retries? Only a test with no relay in the path can
+separate them.
+
+### 2026-10-01 - direct serial on the Jetson, no relay: the board itself
+
+Stopped the orphaned relay (PID 8983, ours) to free `/dev/ttyTHS1`, and piped
+`scripts/mycobot_serial_timing.py` into the Jetson over SSH - nothing written
+there. Joint1 +10 degrees at speed 20 and back.
+
+```
+fresh_mode 1   start [-14.94, 15.2, -88.94, 10.63, 2.72, -6.06]
+IDLE get_angles     n=195  min 7.7  p50  9.8  p90 13.3  max  17.2 ms  (97.2 Hz)
+send_angles over serial: 8.4 ms -> 1
+MOVING get_angles   n=205  min 7.6  p50  8.8  p90 11.7  max 600.7 ms
+   joint1 trail: -5.97 at the FIRST successful read, and every read after
+returning: send_angles 6.7 ms -> 1
+RETURN get_angles   n=248  min 7.6  p50  9.7  p90 12.1  max  56.5 ms  (99.0 Hz)
+end pose [-13.97, 15.2, -88.94, 9.75, 2.72, -6.06]
+```
+
+- **Over serial, idle reads are ~10 ms at 97 Hz and `send_angles` is acked in
+  ~8 ms.** The link to the board is fast.
+- **Outbound: one read took ~600 ms and the entire move happened inside it** -
+  the first value returned was already the end position, -5.97 against a
+  -4.94 target, i.e. the usual ~1 degree undershoot. So the board itself can
+  sit on a `get_angles` while it executes a move. **Slow reads during motion
+  are, at least partly, the BOARD - not only the relay.**
+- **Return: no such block.** Max 56.5 ms, ~99 Hz throughout. So "reads block
+  while moving" is not the whole story either. One difference: the outbound
+  move followed 8 s of idle; the return followed 0.5 s. Unproven.
+- joint4 sagged again, 10.63 -> 9.75, during a move of joint1 alone - the
+  all-six-joints re-target effect, now seen over serial too.
+
+Next: repeat with full per-read traces, several moves, and different idle
+gaps before each, so one sample per direction stops being the evidence.
+
+### 2026-10-01 - THE RESULT: streaming writes is flawless, mixing in reads is not
+
+`scripts/mycobot_stream_timing.py`, direct serial on the Jetson, joint1 only.
+
+**Part 2 - streams shaped like the bridge** (joint1 +10 deg over 1.2 s, 25 Hz
+ticks, so about 8 deg/s - a realistic teleop speed):
+
+| Stream | commands/s achieved | send_angles | get_angles | late ticks |
+|---|---|---|---|---|
+| writes only, NO reads | **25.6** | p50 9.3, max **10.8 ms** | - | **0 of 31** |
+| a read every 5th tick | **4.9** | p90 **557 ms** | ~60 ms | 8 of 9, worst 966 ms |
+| a read every tick | **2.4** | ~4 ms | p50 **544 ms** | 3 of 4, worst 1529 ms |
+
+**This is the answer to "laggy and kinda freezes".** Streaming `send_angles`
+on its own runs at the full rate with every command back in ~9 ms and the arm
+settling within its usual 1 degree. The moment `get_angles` is mixed in while
+the arm moves, things stall for ~550 ms - pymycobot's 0.5 s serial read
+timeout firing. Note the middle row: it is the `send_angles` AFTER a read that
+stalls, not the read, which suggests a reply lost or desynchronised rather
+than a slow board.
+
+The bridge as committed in `20a503e` still reads at 2 Hz while driving. Each of
+those reads has roughly even odds of freezing the command stream for half a
+second. That is what the operator is feeling.
+
+**It is also exactly what Elephant does.** `slider_control.py` streams
+`send_angles` at speed 25 and never reads back. Their code worked because of
+the thing ours did not do.
+
+**Part 1 - discrete 8 degree moves after idle gaps:**
+
+```
+gap 8.0s  +8  first read  56.7 ms | worst  56.7 | moved 0.19s | within 1.5 deg 0.43s
+gap 0.3s  ret first read  20.1 ms | worst 583.1 |              | within 1.5 deg 0.61s
+gap 1.0s  +8  first read  62.3 ms | worst  62.3 | moved 0.07s | within 1.5 deg 0.38s
+gap 3.0s  ret first read  16.2 ms | worst  16.6 |              | within 1.5 deg 0.39s
+gap 0.3s  +8  first read 540.6 ms | worst 540.6 | moved 0.55s | within 1.5 deg 0.55s
+gap 8.0s  ret first read  21.1 ms | worst 579.0 |              | within 1.5 deg 0.61s
+```
+
+- **DEAD END: the idle gap does not predict the stall.** 3 of 6 moves stalled
+  540-583 ms, and an 8 s gap appears on both sides. It looks like roughly a
+  coin flip per read issued while the arm moves.
+- Unstalled moves reach within 1.5 deg of an 8 deg target in 0.38-0.43 s,
+  about 20 deg/s, matching the speed-20 measurement.
+- joint4 sagged again, 9.75 -> 8.87, during joint1-only motion.
+
+**What this implies for the bridge**: do not read while commanding. Stream
+writes; read only once the arm has been still for a while.
+
+### 2026-10-01 - the same streams THROUGH THE RELAY, the path the bridge uses
+
+Relay started with `timeout 900` on the Jetson so it cannot outlive the test,
+then `scripts/mycobot_stream_timing.py --host 192.168.0.184 --skip-discrete`
+from the station.
+
+| Stream through the relay | commands/s | send_angles | get_angles | late ticks |
+|---|---|---|---|---|
+| writes only | **25.3** | p50 25.1, max **30.7 ms** | - | **0 of 31** |
+| read every 5th tick | 18.8 | ~24 ms | max **557.7 ms** | 18 of 23 |
+| read every tick | 4.9 | ~13 ms | p90 **553.6 ms** | 6 of 7, worst 1134 ms |
+
+- **Write-only through the relay is clean.** ~25 ms a command - the relay and
+  network add ~16 ms to the 9 ms serial cost - and still inside a 40 ms tick.
+- **Reads during motion stall ~550 ms through the relay exactly as over
+  serial.** So the relay is not the cause, and it can stay: the fix belongs in
+  the bridge.
+- joint4 sagged another 0.9 deg, 8.87 -> 7.99, during joint1 motion.
+
+### 2026-10-01 - decision: the bridge stops reading while it commands
+
+The 2 Hz read throttle in `20a503e` was the right direction and the wrong
+amount. Any read issued while the arm moves risks a ~550 ms freeze, so the
+number to aim for is zero, not two. The redesign:
+
+1. **No reads at all from the first write until the arm has had time to
+   settle** after the last one. Unstalled 8 degree moves land within 1.5 deg in
+   0.38-0.61 s, so the settle window starts at 0.6 s.
+2. **While commanding, publish what was SENT as state**, so RViz and the
+   controller still see the arm move. Once settled, reads resume and the
+   measured pose replaces it. The jump is the arm's usual ~1 degree undershoot.
+   The RViz-against-the-arm check for joint3 to joint5 still works, at rest.
+   A real convention error would show as a large snap the moment motion stops.
+3. **Restore refresh mode on SIGTERM too**, not just on Ctrl-C. Found leaking
+   above.
+
+### 2026-10-01 - write-only bridge, first end-to-end measurement of a held key
+
+Bridge rebuilt with no reads while commanding (patch below, not yet
+committed), full teleop stack up with `keyboard:=false`, and
+`scripts/teleop_latency.py` standing in for the keyboard: +y held for 1.0 s.
+
+**Startup verified the homing fix on the arm, properly this time.** The arm
+stood 7-13 degrees from the URDF home on every joint. The bridge's 15 degree
+guard cannot tell here (every gap is under 15), but the write counter can:
+had the controller held the URDF home, the bridge would have had to move
+there. It read `write 0.0 Hz` after activation - the controller held the arm's
+real pose.
+
+```
+stage            first change   last change   msgs   moved by (deg)
+trajectory            44 ms         +3 ms     50   +8.3 +5.8 -3.7 -2.0 -3.4 +7.6
+commands              64 ms       +212 ms    331   +8.4 +5.9 -3.8 -2.0 -3.4 +7.6
+joint_states          84 ms      +1682 ms   1387   +7.7 +5.3 -3.8 -2.9 -2.8 +7.0
+measured            2677 ms      +1676 ms    171   +7.7 +5.3 -3.8 -2.9 -2.8 +7.0
+```
+
+- **Key to RViz is 84 ms.** cartesian_teleop 44 ms, controller and plugin
+  64 ms. The ROS side is NOT the lag.
+- **After release, RViz kept moving for 1.7 s.** The controller stopped
+  changing its command 212 ms after release; the bridge was over a second
+  behind its own input. This is the "laggy", and the "keeps moving to catch
+  up" the operator warned about.
+- **The bridge wrote only 12 times across the whole motion** - about 2 s, so
+  ~6 commands/s against 25 asked. The write-only stream test managed 25 Hz
+  through the same relay. The difference: that test moved joint1 alone, and a
+  Cartesian move turns all six joints.
+- Next: a timestamped trace inside the bridge, to see where its time goes.
+
+### 2026-10-01 - the trace: the write-only bridge is clean, and I misread run 1
+
+Added an optional CSV trace to the bridge (`trace_file` parameter, or the
+`MYCOBOT_TRACE_FILE` environment variable) - one row per command received,
+write attempted and read attempted, with monotonic timestamps and durations.
+Then held -y for 1.0 s.
+
+```
+stage            first change   last change   moved by (deg)
+trajectory            23 ms         +3 ms     -8.9 -6.6 +3.9 +1.0 +3.8 -8.2
+commands              20 ms        +60 ms     -8.5 -6.2 +3.9 +1.6 +3.4 -7.8
+joint_states          80 ms       +780 ms     -7.6 -5.6 +2.8 +1.1 +2.9 -6.8
+measured            1773 ms       +772 ms     -7.6 -5.6 +2.8 +1.1 +2.9 -6.8
+```
+
+From the trace, every sent write:
+
+```
+t=   0 ms send  7.6 ms  j1 sent  -4.047 target  -4.047  next in 40 ms
+t=  40 ms send 25.3 ms  j1 sent  -4.402 target  -4.402  next in 40 ms
+...                     (every row: sent == target, next in 40 ms)
+t=1000 ms send 24.0 ms  j1 sent -12.574 target -12.574
+26 sent writes; commands received at 103 Hz; 25 reads skipped while driving
+```
+
+- **The bridge is clean once it stops reading.** 26 writes exactly 40 ms
+  apart, each 7.6-30.5 ms, the sent pose equal to the target on every row - no
+  lag inside the bridge, the slew limiter never binding - and the last write
+  exactly when the key came up.
+- **CORRECTION to the previous entry: "12 writes, about 6 a second" was my
+  misreading.** `sent_published` in the report is a running total that never
+  resets, while `write Hz` is per five-second window. The motion straddled a
+  report boundary and I compared one window's partial count against the
+  whole motion. The trace is what caught it. The lesson is the one this
+  investigation exists for: a counter is not a timeline.
+- **"+780 ms after release" in joint_states is NOT the arm still moving.** It
+  is the 0.6 s settle window followed by RViz snapping from the commanded pose
+  to the measured one, which differs by the arm's usual ~0.9 degree undershoot
+  (joint1 commanded -8.5, measured -7.6).
+- **What is left of "lag" is physical, and small.** Key to command out of
+  the bridge is ~20-80 ms of ROS plus ~25 ms of relay; the arm's own dead time
+  was measured at 19-78 ms, median 44. So roughly 90-150 ms key to motion,
+  and the arm stops within about its dead time of release - not the seconds
+  the operator was seeing.
+- The operator's last test was on the 2 Hz-reads bridge. They have not yet
+  tried this one.
+
+### 2026-10-01 - realistic press sequence: no stalls anywhere
+
+Held +y 0.8 s, paused 0.3 s, -y 0.8 s, paused 1.0 s, +x 0.5 s, paused 0.3 s,
+-x 0.5 s, with the trace on.
+
+```
+sent writes 71; send_angles p50 26.4 max 33.8 ms
+gaps between writes: 40 ms x 67; anything else: [280, 1000, 280]   <- the pauses
+reads: none during motion; in the 1.0 s pause, reads resumed after the 0.6 s
+       settle at 17-30 ms; after the sequence, the same
+reads slower than 100 ms anywhere: 0
+```
+
+**This is the lag and the freezes, fixed at their cause, under the conditions
+the operator actually drives in.** Short pauses (0.3 s) never let a read in;
+the longer one let reads resume only once the arm had settled, and none
+stalled.
+
+**Still open, and only the operator can judge:**
+
+- **Jerk.** Not measurable without reads during motion, which is the thing
+  that cannot be done. The old jerk was dominated by half-second freezes,
+  now gone. A smaller effect may remain: at speed 20 the servo covers a 0.34
+  degree step in about 16 ms of a 40 ms tick, then waits - a 25 Hz
+  micro-stutter. If it is felt, the lever is a send speed matched to the
+  commanded rate, or a lower tick rate.
+- **Slowness.** Teleop is capped at 60% of speed 20's measured ~21 deg/s,
+  about 12.7 deg/s. Going faster properly means measuring a higher speed
+  setting. Note that the speed table attempted earlier read the arm DURING
+  motion to time it - so its non-monotonic, discarded results are very
+  likely this same read-stall effect, not the arm.
