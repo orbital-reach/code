@@ -368,3 +368,26 @@ the arm is back in its out-of-box state. But it is the self-matching trap from
 CLAUDE.md, now hit six times, and this time with no bracket in the pattern at
 all. The only reliable rule: get PIDs in one command, kill them in another
 that contains no target names.
+
+### 2026-10-01 - leftover teleop nodes blocked the operator's launch
+
+The operator's first `scripts/run_robot.sh` after the fix refused to start:
+two `cartesian_teleop` processes were already running - leftovers from my two
+test stacks, ~10 and ~6 minutes old.
+
+**Cause: a typo in a self-excluding kill pattern.** My cleanup used
+`pgrep -f 'lib/arm_teleop/cartesian_telep[o]'`, which spells "tele-PO" - the
+real word is "tele-OP". The bracket landed on the wrong letter and transposed
+two characters, so the pattern **matched nothing**, the loop killed nothing,
+and nothing complained. My check afterwards counted only the controller
+manager and the bridge, so it could not see the miss.
+
+They were not stubborn: `scripts/kill_sim.sh` stopped both with its first
+SIGTERM. They simply never received one.
+
+**The lesson is the silent failure, not the typo.** The bracket trick prevents
+one failure (matching your own shell) by adding the risk of another (matching
+nothing at all), and both are silent. Count matches BEFORE killing - zero when
+you expected some means the pattern is wrong - and verify by process class
+afterwards, not by a subset. Or use `scripts/kill_sim.sh`, which already
+does both.
