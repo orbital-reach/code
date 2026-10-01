@@ -772,6 +772,42 @@ state message of the wrong length throws `std::out_of_range` **inside
 `controller_manager`'s read**, taking down the stack rather than the bridge.
 Each wants a headless test before any of it drives a servo.
 
+**CORRECTION, 2026-10-01: the second trap is WRONG, and the fix it prescribes
+causes a worse fault.** The ragged message and the `out_of_range` traps stand;
+the latter is confirmed by the literal
+`vector::_M_range_check: __n (which is %zu) >= this->size()` in the plugin's
+`.so`. The NaN trap does not.
+
+NaN on the position command interface is not a defect to seed away. It is the
+signal `joint_trajectory_controller` relies on.
+`set_last_command_interface_value_as_state_on_activation` defaults to **true**,
+and the controller's own documentation, read out of its `.so`, says:
+
+> "If they have real numeric values, those will be used instead of state
+> interfaces. Therefore it is important set command interfaces to NaN ... or
+> state values when the hardware is started."
+
+Seeding the command interface with the URDF's home pose, as this trap
+prescribed, hands the controller a real numeric value that is neither NaN nor
+the state. Every activation then holds the **model's** home instead of where
+the arm stands. That was done in `fae9fc5` and measured on the real arm. The
+first bring-up drove the arm 75 degrees to the home pose unasked. A later
+startup had 559 commands refused by `mycobot_bridge`'s divergence guard, which
+is the only reason nothing moved. It was reverted in `a9364e0`.
+
+The NaN the trap worried about is harmless where it goes. `mycobot_bridge`
+drops NaN by name before anything can latch it, and `mock_components` ran on
+an unseeded command interface for the whole project. **Do not re-add a
+command-interface `initial_value`.** `test_the_position_command_interface_
+starts_as_nan` in `arm_teleop/test/test_hardware_plugin_seam.py` now fails if
+anyone does.
+
+**The general shape is worth more than this instance.** A trap written into a
+decision record gets acted on with the record's authority. This one was an
+inference about a parameter whose documentation sat one `strings` command
+away. Reading that documentation would have taken the same minute the
+inference did, and given the opposite answer.
+
 **Note for D-016.** That decision's reasoning cites the Jetson's budget as
 "roughly 25 Hz at ~40 ms". That number was a guess and is now falsified — the
 serial link is 102 Hz at ~9 ms. D-016's *conclusion* is unaffected and in fact
