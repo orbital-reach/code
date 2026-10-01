@@ -391,3 +391,60 @@ nothing at all), and both are silent. Count matches BEFORE killing - zero when
 you expected some means the pattern is wrong - and verify by process class
 afterwards, not by a subset. Or use `scripts/kill_sim.sh`, which already
 does both.
+
+### 2026-10-01 - after the fix: "way more responsive", but still jerky
+
+The operator, on the write-only bridge: *"that looks a lot better. input is way
+more responsive. im still concerned about the jerkiness as it moves through its
+motion, but is that just the nature of trying to do velocity control on servos
+that only take position inputs?"*
+
+**Lag and freezes are confirmed fixed by the person who reported them.** The
+remaining complaint is judder THROUGHOUT a motion, not at its start or end.
+
+**The working explanation.** Not the servos - the way we drive them. Teleop
+emulates velocity control with a stream of `send_angles(target, speed 20)`, and
+this firmware treats each as a fresh little move: speed up, travel, slow down,
+stop. A 0.34 degree step at speed 20 (~21 deg/s) takes ~16 ms of a 40 ms tick,
+then the arm waits for the next - a stop-start 25 times a second. At the tool,
+~25 cm out, that is roughly 1.5 mm per stutter.
+
+**The firmware has real velocity control**: `jog_angle(joint, dir, speed)` and
+`jog_coord(axis, dir, speed)`, "keep moving until told to stop". Elephant never
+calls them. Not tried yet, deliberately: pymycobot's 280 class has no
+`jog_stop()`, only a raw `JOG_STOP` opcode and a generic `stop()`. A jog whose
+stop is lost runs to the firmware limit, and the operator's rule is never near
+a limit. It needs its stop proven first.
+
+**The experiment instead**, `scripts/mycobot_smoothness.py`, bounded commands
+only so nothing can run away. Joint 1, the same 10 degrees three ways:
+
+- A: 30 small steps at speed 20 - what teleop sends now
+- B: ONE command to the same target at a gentle speed
+- C: 30 small steps at a slower speed
+
+B smooth and A not would confirm re-planning per step as the cause. C
+smoother than A would mean matching the speed fixes it without changing the
+architecture. It needs the operator's eyes - this cannot be measured without
+reading during motion.
+
+### 2026-10-01 - "I thought I turned off the relay"
+
+The operator stopped their relay with Ctrl-C and asked me to make sure it was
+off. It was not: PID 15865, parent PID 1, up 12.5 minutes, still listening on
+9000. **Ctrl-C ends the station's `ssh`; it does not stop the relay.** The
+vendor server is blocked in `accept()`, never writes to its closed stdout, and
+is silently re-parented to init. My own relays had orphaned twice earlier the
+same way; I noted it and did not fix it, and it caught the operator.
+
+Killed by PID (from `ss -tlnp`, never a pattern). Fixed in
+`scripts/jetson_relay.py`: a watchdog thread notes the relay's parent at
+start and `os._exit`s within 0.5 s of it changing - `os._exit` because the main
+thread is inside the vendor's blocking `accept()` and would never see a raised
+exception. `--stay` opts out.
+
+**Verified on the arm, after one wrong test.** My first attempt sent SIGINT
+to a backgrounded `ssh`, which ignores SIGINT by POSIX rule when job control
+is off - so it proved nothing about Ctrl-C. Ending the station's `ssh` with
+SIGTERM instead: nothing listening on 9000 two seconds later, no orphan,
+serial port free.

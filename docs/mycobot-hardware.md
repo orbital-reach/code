@@ -180,7 +180,7 @@ change is made.** A change with no row is a change we cannot promise to reverse.
 | 1 | our SSH public key appended to the Jetson's `~/.ssh/authorized_keys` | **2026-09-30** — `ssh-copy-id er@192.168.0.184` from the OptiPlex | delete the line ending `orbitalreach@orbitalreach-OptiPlex-5060` from `~/.ssh/authorized_keys` on the Jetson |
 | ~~2~~ | ~~new directory `~/mycobot-relay/` holding the relay~~ | **WITHDRAWN 2026-09-30** | nothing to undo — no file is written; section 4 |
 | ~~3~~ | ~~`/etc/systemd/system/mycobot-relay.service`~~ | **WITHDRAWN 2026-09-30** | nothing to undo — out of scope; section 4 |
-| 4 | while the relay runs it holds `/dev/ttyTHS1`, so the vendor's own desktop demos cannot reach the arm | only while running | **Ctrl-C.** A foreground process started over SSH, not a service |
+| 4 | while the relay runs it holds `/dev/ttyTHS1`, so the vendor's own desktop demos cannot reach the arm | only while running | **Ctrl-C** - but only since 2026-10-01. Before that, Ctrl-C ended the station's `ssh` and the relay survived on the arm as an orphan. See the note below this table |
 | — | *(not a change)* our key in the **OptiPlex's** `~/.ssh/known_hosts` | 2026-09-30 | `ssh-keygen -R 192.168.0.184` — local to the OptiPlex, nothing on the arm |
 | 5 | DHCP reservation `3c:6d:66:a9:cf:5d` -> `192.168.0.184` on the Archer | **2026-09-30**, by the user | **not on the Jetson at all** — router-side, delete the entry at `http://192.168.0.1` |
 | 6 | Elephant's relay appends to `~/server.log` — **this happened before it was noticed**, on 2026-09-30 | happened, then suppressed | the file is Elephant's own, created by their earlier runs, capped at 10 MB with one backup. Nothing to undo; `jetson_relay.py --vendor-log console` (the default) now stops it entirely. See section 4 |
@@ -206,6 +206,19 @@ the router or the station host: a DHCP reservation rather than a static address
 configured on the Jetson; a script in our git piped in over SSH rather than a
 file copied onto the card. The arm may go home in somebody's bag; our
 repository will not.
+
+**Ctrl-C did not stop the relay, and nobody noticed for a day.** On
+2026-10-01 the operator pressed Ctrl-C on the relay, as row 4 said, and found it
+still running on the arm twelve minutes later, holding port 9000 and the serial
+port. Ctrl-C ends the `ssh` on the station; on the Jetson the vendor server sits
+blocked in `accept()`, never touches its closed stdout, and is re-parented to
+init. Two of the assistant's own relays had orphaned the same way earlier that
+day, which was noted and not fixed. `scripts/jetson_relay.py` now watches its
+own parent process and exits within half a second of the session ending -
+verified on the arm by ending the station's `ssh` and finding nothing on port
+9000 two seconds later. `--stay` opts out. **If a relay from before this fix is
+ever found running**, `ss -tlnp | grep :9000` on the Jetson gives its PID; kill
+that PID, not a pattern.
 
 ### Forbidden without a separate conversation
 

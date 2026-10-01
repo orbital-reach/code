@@ -74,6 +74,8 @@ import logging.handlers
 import os
 import socket
 import sys
+import threading
+import time
 
 VENDOR_DIR = '/home/er/pymycobot/demo'
 SERIAL_DEV = '/dev/ttyTHS1'
@@ -178,6 +180,42 @@ def quiet_vendor_log(mode):
         logging.StreamHandler = _NullFile
 
 
+def die_with_session(poll=0.5):
+    """
+    Exit the moment the SSH session that started this relay goes away.
+
+    WITHOUT THIS, CTRL-C DID NOT STOP THE RELAY. Found on 2026-10-01 when the
+    operator pressed Ctrl-C exactly as this file's own docs said to, and the
+    relay kept running on the arm for another 12 minutes, holding port 9000.
+    Ctrl-C stops the ssh process on the STATION. Here, the vendor server sits
+    blocked in accept() and never touches its closed stdout, so it never
+    notices the session ended: it is simply re-parented to init and carries
+    on. Two earlier relays in the same session had orphaned the same way.
+
+    So this watches the one thing that does change when the session ends - its
+    own parent process - and exits within `poll` seconds of it. os._exit, not
+    sys.exit, because the main thread is blocked inside the vendor's accept()
+    and would never see an exception raised here. The OS then closes the
+    listening socket and the serial port, so the arm is free for Elephant's
+    own software again, which is the whole reversibility promise.
+    """
+    parent = os.getppid()
+
+    def watch():
+        while True:
+            time.sleep(poll)
+            if os.getppid() != parent:
+                try:
+                    sys.stderr.write('relay: the session that started me has '
+                                     'ended; exiting.\n')
+                    sys.stderr.flush()
+                except Exception:                  # noqa: BLE001 - pipe gone
+                    pass
+                os._exit(0)
+
+    threading.Thread(target=watch, daemon=True, name='session-watch').start()
+
+
 def main(argv=None):
     """Point Elephant's passthrough at this arm's real device and address."""
     p = argparse.ArgumentParser(
@@ -191,6 +229,9 @@ def main(argv=None):
     p.add_argument('--port', type=int, default=PORT)
     p.add_argument('--vendor-dir', default=VENDOR_DIR,
                    help='where Server_280.py lives (default %(default)s)')
+    p.add_argument('--stay', action='store_true',
+                   help='keep running after the SSH session that started '
+                        'this ends. Off by default; see die_with_session()')
     p.add_argument('--no-reuseaddr', action='store_true',
                    help='do not set SO_REUSEADDR; see allow_rebind()')
     p.add_argument('--vendor-log', choices=('console', 'file', 'none'),
@@ -202,6 +243,8 @@ def main(argv=None):
     args = p.parse_args(argv)
 
     preflight(args)
+    if not args.stay:
+        die_with_session()
 
     if not args.no_reuseaddr:
         allow_rebind()
@@ -218,7 +261,9 @@ def main(argv=None):
               'append to ./server.log on this machine.')
     else:
         print('relay: nothing is written to this machine (their server.log '
-              'handler is suppressed). Ctrl-C restores it.')
+              'handler is suppressed).')
+    if not args.stay:
+        print('relay: Ctrl-C on the station stops this within half a second.')
     print('relay: port %d is UNAUTHENTICATED - anything on this network can '
           'drive the arm.' % args.port)
     sys.stdout.flush()

@@ -175,3 +175,30 @@ def test_it_refuses_to_run_anywhere_but_the_jetson():
     out = r.stdout + r.stderr
     assert '/dev/ttyTHS1' in out
     assert 'Traceback' not in out
+
+
+def test_the_relay_dies_with_the_session_that_started_it(source, tree):
+    """
+    Ctrl-C on the station must actually stop the relay on the arm.
+
+    It did not, until 2026-10-01. Ctrl-C ends the ssh process on the
+    station; on the Jetson the vendor server sits blocked in accept(), never
+    touches its closed stdout, and is quietly re-parented to init. The
+    operator pressed Ctrl-C exactly as the docs said, and found the relay
+    still holding port 9000 twelve minutes later. die_with_session() watches
+    the relay's own parent and exits when it changes; verified on the arm by
+    ending the station's ssh and finding nothing listening two seconds later.
+    """
+    assert 'def die_with_session' in source
+    calls = [n for n in ast.walk(tree)
+             if isinstance(n, ast.Call)
+             and getattr(n.func, 'id', None) == 'die_with_session']
+    assert calls, 'die_with_session is defined but never called'
+    assert 'os._exit' in source, \
+        'a normal exit cannot reach a main thread blocked in accept()'
+
+
+def test_staying_detached_is_opt_in(source):
+    """Outliving the session must be a choice, never the default."""
+    assert "'--stay'" in source
+    assert 'if not args.stay:' in source
