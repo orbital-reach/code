@@ -101,8 +101,10 @@ LIMIT_MARGIN = 5.0
 # plausible-looking number. Before this, one failed read of joint1's minimum
 # became a limit of +4 degrees (-1 plus the margin), and the bridge would have
 # silently refused to move joint1 below +4 - indistinguishable from "not
-# responding", with no error anywhere. The board ignores ~40% of reads, so
-# this was a matter of time.
+# responding", with no error anywhere. On 2026-10-01 about half of all reads
+# came back empty - the vendor relay's parser was losing the board's replies,
+# since fixed in scripts/jetson_relay.py - so this was a matter of time, and
+# any read can still fail.
 KNOWN_LIMITS_DEG = [(-168.0, 168.0), (-140.0, 140.0), (-150.0, 150.0),
                     (-150.0, 150.0), (-155.0, 160.0), (-180.0, 180.0)]
 LIMIT_TRUST_DEG = 10.0
@@ -324,9 +326,11 @@ class MycobotBridge(Node):
 
         self.arm = self.connect()
         # Seeded from the pose verify_readable() already read - NOT from a
-        # second read. That second read used to be here, unguarded, and the
-        # board ignores ~40% of get_angles requests even with the arm idle:
-        # on 2026-10-01 it returned None on both of the operator's launches,
+        # second read. That second read used to be here, unguarded, and
+        # through the vendor relay about half of all get_angles came back
+        # empty, even with the arm idle - its parser was losing the replies,
+        # since fixed in scripts/jetson_relay.py. On 2026-10-01 that read
+        # returned None on both of the operator's launches,
         # list(None) killed the node, and teleop, controllers and RViz stayed
         # up so the keys looked live while nothing reached the arm. Replayed
         # ten times, 4 of 10 startups crashed.
@@ -456,9 +460,10 @@ class MycobotBridge(Node):
         Return the arm's pose once it answers; exit if it never does.
 
         Returns the pose rather than just True so the caller seeds from it,
-        instead of risking one more read. With the board ignoring ~40% of
-        requests, any single read is a coin-flip; eight in a row failing is
-        about 0.07%, while a genuinely occupied relay still fails all of them.
+        instead of risking one more read. Any single read can fail - through
+        the vendor relay's own parser about half did, on 2026-10-01 - so it
+        tries several. At that rate eight failures in a row is about 0.4%,
+        while a genuinely occupied relay fails all of them.
         """
         for _ in range(BRIDGE_STARTUP_TRIES):
             exit_if_stopped()
@@ -475,9 +480,11 @@ class MycobotBridge(Node):
             'mycobot_state_bridge, scripts/mycobot_jog.py, or another copy of '
             'this node. Check with:\n'
             '    ssh er@$MYCOBOT_HOST "ss -tnp | grep :9000"\n'
-            '2. The board is ignoring reads. It skips ~40%% of get_angles '
-            'even when idle (docs/mycobot-teleop-investigation.md); failing '
-            'all %d means something worse - try power-cycling the arm.'
+            "2. The relay is losing the board's replies. Elephant's own "
+            'read() does that at some poses, and scripts/jetson_relay.py '
+            'replaces it unless started with --vendor-parser '
+            '(docs/mycobot-teleop-investigation.md). If the relay is ours, '
+            'the board did not answer %d reads - try power-cycling the arm.'
             % (BRIDGE_STARTUP_TRIES, BRIDGE_STARTUP_TRIES))
 
     def read_limit(self, getter, joint, known):
@@ -749,8 +756,9 @@ def _request_stop(signum, frame):
 
     pymycobot's socket read wraps recv() in a bare except:, so an exception
     raised from a signal handler while a read is waiting is caught there as a
-    failed read, and the node carries on. With the board ignoring about half
-    its reads, a read is waiting most of the time. The handler this replaced
+    failed read, and the node carries on. With about half the reads going
+    unanswered - the vendor relay's parser was losing them - a read was
+    waiting most of the time. The handler this replaced
     raised KeyboardInterrupt, and on 2026-10-01 a bridge ignored SIGTERM,
     outlived the ros2 run that started it, and held the single-client relay
     through nine relaunches. A flag cannot be caught; the main loop and the
@@ -782,8 +790,8 @@ def main(argv=None):
         node = MycobotBridge()
         executor.add_node(node)
         # spin_once in a loop rather than spin(), so STOP is looked at between
-        # callbacks. The longest wait is one callback, and a read the board
-        # ignores can hold one for a second or more.
+        # callbacks. The longest wait is one callback, and an unanswered read
+        # can hold one for a second or more.
         while rclpy.ok() and not STOP.is_set():
             executor.spin_once(timeout_sec=STOP_POLL_S)
     finally:

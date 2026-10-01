@@ -660,7 +660,9 @@ class FlakyArm(FakeArm):
     Not an imagined failure: on 2026-10-01 raw frames sent straight to the
     relay got either a clean 17-byte reply or nothing at all, about one in two
     with the arm idle, and pymycobot turns "nothing" into -1. This shape of
-    failure is what crashed the operator's launches.
+    failure is what crashed the operator's launches. The relay's parser was
+    losing those replies (fixed in scripts/jetson_relay.py), but a read can
+    still fail, so this stays the fake to survive.
     """
 
     def __init__(self):
@@ -705,8 +707,9 @@ def test_startup_seeds_from_the_read_that_proved_the_arm_answers(
     THE crash from 2026-10-01, pinned.
 
     Startup used to prove the arm answers, read the limits, then read the
-    pose ONE more time with no check - and against a board that ignores about
-    half its reads, that last read came back None and list(None) killed the
+    pose ONE more time with no check - and with about half of all reads
+    coming back empty through the vendor relay, that last read came back None
+    and list(None) killed the
     node on both of the operator's launches. verify_readable now returns the
     pose it read, so there is no second read to lose.
     """
@@ -732,7 +735,8 @@ def test_startup_still_refuses_an_arm_that_never_answers(mod, monkeypatch):
         node.verify_readable()
     msg = str(exc.value)
     assert 'ALREADY CONNECTED' in msg
-    assert 'ignoring reads' in msg, 'both known causes must be named'
+    assert "losing the board's replies" in msg, \
+        'both known causes must be named'
 
 
 def test_minus_one_is_never_accepted_as_a_joint_limit(mod):
@@ -795,8 +799,8 @@ def test_a_stop_request_survives_pymycobots_bare_except(mod):
     """
     The reason a bridge ignored SIGTERM on 2026-10-01, pinned.
 
-    pymycobot's socket read wraps recv() in a bare except:, and with the board
-    ignoring half its reads that is where a signal usually lands. The handler
+    pymycobot's socket read wraps recv() in a bare except:, and with half the
+    reads going unanswered that is where a signal usually landed. The handler
     this replaced raised KeyboardInterrupt; pymycobot caught it as a failed
     read, the node carried on, and it held the single-client relay through
     nine relaunches.
