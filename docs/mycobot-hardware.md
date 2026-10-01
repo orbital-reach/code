@@ -2316,3 +2316,71 @@ revisiting only if the relay is ever replaced by something fast.
 **It also matched a grep for "error".** The word appears in `error number`,
 which is how a benign warning reads as a failure in a log scan - the same shape
 as "had stderr output is not a failed build" in `station-gui-testing.md`.
+
+## 10. What Elephant's own control code does, read 2026-10-01
+
+*EMPIRICAL - read from the vendor's code on the arm, not inferred.*
+
+`~/colcon_ws/src/mycobot_ros2/mycobot_280/mycobot_280jn/mycobot_280jn/` on
+the Jetson holds Elephant's own control nodes for this exact model. **It
+should have been read before the bridge was designed, not after**, and the
+operator had to suggest it. Most of what is there agrees with what was built;
+the parts that do not are the useful ones.
+
+**Elephant does NOT use `ros2_control`.** Every node calls `pymycobot`
+directly. Their 280 JN package declares no velocity limits anywhere, because
+nothing of theirs reads a URDF to drive the arm. So they never met the
+controller-startup lunge, D-020's plugin traps, or the streaming-rate problems
+in section 9 - they never built the stack that has them. **Their code is
+evidence about the firmware, not about an architecture like ours.**
+
+### What it confirms
+
+| Decision made here | What Elephant does |
+|---|---|
+| `set_fresh_mode(1)` is mandatory for streaming (section 6) | `slider_control.py` sets it at startup, before anything else |
+| identity `deg <-> rad` mapping (section 5) | `math.degrees()` on each value, no sign, no offset - a third independent confirmation |
+
+### What it does differently, and what that means
+
+**`slider_control.py`** subscribes to `joint_states` and calls
+`send_angles(degrees, 25)` on **every** message, paired **by index** - no rate
+limit, no slew limit, no name matching. It gets away with all three because
+`joint_state_publisher_gui` publishes about 10 Hz, exactly six joints, in
+order. **Speed 25.**
+
+**`teleop_keyboard.py`** does not stream at all:
+
+- each keypress moves **12.5 mm or 9 degrees** in one discrete step
+- through **`send_coords`** - the arm's own firmware IK, not a host-side solver
+- at **speed 30**
+- followed by **`time.sleep(1)`** - **one command per second**
+
+**So Elephant's own interactive control runs at 1 to 10 Hz, at speed 25 to
+30.** This workspace streams at 25 Hz of writes behind a 100 Hz controller, at
+speed 20. We are driving this firmware an order of magnitude harder than its
+vendor does, and nothing in their code attempts smooth continuous motion.
+
+That reframes the jitter in section 6. Each `send_angles` starts a fresh
+accelerate-cruise-decelerate profile; at 25 Hz the arm may rarely leave the
+accelerate phase. **Part of the jitter may be inherent to streaming setpoints
+into firmware built for discrete moves**, rather than something a parameter
+fixes.
+
+### Paths this opens, none of them taken yet
+
+1. **Measure speeds 25 and 30.** Elephant evidently considers them right for
+   interactive use, and section 6 has only ever timed speed 20. Measuring them
+   is what would let `joint_velocity` and the bridge go faster with evidence
+   instead of extrapolation.
+2. **A lower write rate in the bridge**, toward Elephant's 10 Hz, with the
+   step sized to what the servo covers in one period at the commanded speed.
+   That is the surviving jitter hypothesis, and it needs (1) first.
+3. **`jog_angle` / `jog_coord` / `jog_stop`.** `pymycobot` exposes the
+   firmware's native continuous jog: start moving, keep moving, stop. That
+   would make the firmware generate the motion instead of chasing setpoints,
+   which is the textbook fix for this kind of jitter. **Elephant never uses
+   it** - grep finds no call anywhere in their ROS 2 package - so it is
+   untested from their side, and it bypasses `ros2_control` entirely. Worth a
+   bench experiment with `mycobot_jog.py` before it is worth an architecture
+   conversation.
