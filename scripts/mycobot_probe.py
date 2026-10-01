@@ -53,6 +53,30 @@ READ_ONLY_CALLS = (
 )
 
 
+def import_pymycobot(name):
+    """
+    Import one pymycobot class, or say how to get it. Not a traceback.
+
+    Ubuntu 24.04 is PEP 668 marked, so `pip install pymycobot` refuses on this
+    box and the package lives in a venv instead. Running these scripts with a
+    bare `python3` therefore dies on ModuleNotFoundError from three frames
+    down, which tells the operator nothing. See docs/mycobot-hardware.md
+    section 3.
+    """
+    try:
+        import pymycobot
+    except ImportError:
+        sys.exit(
+            'pymycobot is not installed for this interpreter, so nothing was '
+            'commanded.\n'
+            'On the station host it lives in a venv, because Ubuntu 24.04 is '
+            'PEP 668 marked and refuses a plain pip install:\n'
+            '    ~/.venvs/mycobot/bin/python %s\n'
+            "On the arm's own Jetson it is already installed system-wide, so "
+            'plain python3 is correct there.' % ' '.join(sys.argv))
+    return getattr(pymycobot, name)
+
+
 def connect(args):
     """
     Open the arm, over serial or over the relay.
@@ -67,7 +91,7 @@ def connect(args):
                 'No %s on this machine.\n'
                 "Run this on the arm's Jetson, or drop --serial to use the "
                 'relay at $MYCOBOT_HOST.' % args.serial)
-        from pymycobot import MyCobot280
+        MyCobot280 = import_pymycobot('MyCobot280')
         mc = MyCobot280(args.serial, args.baud)
     else:
         host = args.host or os.environ.get('MYCOBOT_HOST')
@@ -79,7 +103,7 @@ def connect(args):
                 '~/.config/arm_station/ros.env - see docs/mycobot-hardware.md '
                 'section 2.'
             )
-        from pymycobot import MyCobot280Socket
+        MyCobot280Socket = import_pymycobot('MyCobot280Socket')
         try:
             mc = MyCobot280Socket(host, port)
         except ConnectionRefusedError:

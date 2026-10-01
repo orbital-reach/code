@@ -118,6 +118,30 @@ ARRIVE_NEAR = 2.5        # degrees; stillness further out than this is not arriv
 MAX_SHORTFALL = 1.2      # degrees short of commanded before a leg is unusable
 
 
+def import_pymycobot(name):
+    """
+    Import one pymycobot class, or say how to get it. Not a traceback.
+
+    Ubuntu 24.04 is PEP 668 marked, so `pip install pymycobot` refuses on this
+    box and the package lives in a venv instead. Running these scripts with a
+    bare `python3` therefore dies on ModuleNotFoundError from three frames
+    down, which tells the operator nothing. See docs/mycobot-hardware.md
+    section 3.
+    """
+    try:
+        import pymycobot
+    except ImportError:
+        sys.exit(
+            'pymycobot is not installed for this interpreter, so nothing was '
+            'commanded.\n'
+            'On the station host it lives in a venv, because Ubuntu 24.04 is '
+            'PEP 668 marked and refuses a plain pip install:\n'
+            '    ~/.venvs/mycobot/bin/python %s\n'
+            "On the arm's own Jetson it is already installed system-wide, so "
+            'plain python3 is correct there.' % ' '.join(sys.argv))
+    return getattr(pymycobot, name)
+
+
 def connect(args):
     """Open the arm over serial on the Jetson, or over the relay.
 
@@ -140,7 +164,7 @@ def connect(args):
             'or point it at the relay with --host, or set MYCOBOT_HOST in '
             '~/.config/arm_station/ros.env.' % args.device)
     if host:
-        from pymycobot import MyCobot280Socket
+        MyCobot280Socket = import_pymycobot('MyCobot280Socket')
         try:
             mc = MyCobot280Socket(host, port)
         except ConnectionRefusedError:
@@ -159,7 +183,7 @@ def connect(args):
                 'on a DHCP reservation that can only be verified in the '
                 'router.' % (host, port, exc, host))
     else:
-        from pymycobot import MyCobot280
+        MyCobot280 = import_pymycobot('MyCobot280')
         mc = MyCobot280(args.device, args.baud)
     time.sleep(0.5)
     return mc
