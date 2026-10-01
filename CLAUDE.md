@@ -99,6 +99,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | VS Code's snap env breaks Python | `station-gui-testing.md` s4, and memory | 2 |
 | Process names truncate at 15 chars | `camera-pi-runbook.md` s5 | 2 |
 | A `-f` process pattern matches its own shell | `station-gui-testing.md` s4 | 4 |
+| An edit aborted and the chained `git commit` ran anyway | this file, below | 2 |
 | An expectation written where a finding belongs | `raspberry-pi.md` s7 — which is an **essay** on it | 3 |
 | Verifying with the wrong tool | this file, "assert the end state" | 1 |
 
@@ -119,6 +120,42 @@ margin cannot be found by the person searching for the text on their screen — 
 is the only search that works when you do not already know the cause. This rule
 caught itself: the first version of the `pgrep` warning in
 `docs/camera-pi-runbook.md` was wrapped, and a symptom-grep missed it.
+
+## An assertion is only a gate if something stops when it fires
+
+**Do not chain an edit and its commit in one shell line.** This has now
+shipped two commits whose messages describe changes that were never applied:
+
+- `792d9f0` described a doc section it did not contain
+- `dad2301` claimed a caveat was added to `src/arm_teleop/test/conftest.py`
+  when the file was untouched
+
+Both times the edit script asserted correctly, threw, printed a traceback —
+and `git commit` ran regardless. The failure is subtle because the shell
+*looks* guarded:
+
+```bash
+python3 - <<'PYEOF' ... PYEOF && git add -A docs/ && git commit -F - <<'MSG' ... MSG
+```
+
+A heredoc-fed `python3` that exits non-zero does **not** reliably stop a later
+`git commit` in the same compound line, especially with other commands between
+them, and `git add -A` happily stages the files the edit *did* manage to touch.
+The result is the worst kind of wrong: a clean tree, a passing test run, and a
+commit message that is fiction. Nothing downstream can detect it, because the
+message is the only record of intent.
+
+So:
+
+- **Run the edit. Print a token that means it verified. Read the token. Then
+  commit, in a separate call.** `print('EDIT VERIFIED')` after the asserts, and
+  a `grep -c` on the new text, cost one line and make the gate real.
+- **Stage explicitly, never `git add -A`, when an edit script fed the change.**
+  `-A` cannot tell a complete edit from a half-finished one.
+- **When a commit message makes a claim about a file, that claim is testable.**
+  If the message says a file now says something, `grep` for it before
+  committing — the same discipline as "assert the end state, not the edit" in
+  the section below, applied to the commit rather than the file.
 
 ## When you rename something, the comments are the trap
 
