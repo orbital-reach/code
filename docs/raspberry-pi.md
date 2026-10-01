@@ -56,10 +56,19 @@ specifically; the camera Pi runs Ubuntu 24.04 and hosts Jazzy natively.
 **Note the Arduino moved with the station.** The control panel plugs into
 whichever machine runs `cartesian_teleop`, and that is now the OptiPlex.
 
-**None of these links exist yet.** Today the stack runs against
-`mock_components/GenericSystem`, which echoes commands back as state. That is the
-point of stage one: prove the build, the control loop, the IK, the teleop and the
-safety guard all work before anything can move.
+**The first link now exists, as of 2026-09-30.** The sentence here used to
+read "None of these links exist yet", and the state half of it is now real:
+`arm_hardware/mycobot_state_bridge` publishes the myCobot 280's measured joint
+angles as `sensor_msgs/JointState`, verified at 25.0 Hz with zero bad reads
+against the physical arm. `docs/mycobot-hardware.md` is the record.
+
+**What still does not exist is the command half.** Nothing in this workspace
+can make the real arm move through ROS; the only thing that moves it at all is
+`scripts/mycobot_jog.py`, a bench instrument that bypasses ROS entirely and
+says so. The control stack still runs against `mock_components/GenericSystem`,
+which echoes commands back as state. That remains the point of stage one:
+prove the build, the control loop, the IK, the teleop and the safety guard all
+work before anything can move.
 
 ## 2. First-time setup
 

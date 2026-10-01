@@ -1807,3 +1807,109 @@ correct answer until a second run contradicted it. What made the difference was
 that the fix shipped as a tunable knob with the reasoning written beside it, so
 one command could test it. **A guess that can be falsified in one run is worth
 far more than a guess that gets built in.**
+
+## 8. The bridge, state half
+
+*EMPIRICAL, 2026-09-30. Verified against the arm, not only tested.*
+
+`arm_hardware/mycobot_state_bridge` reads `get_angles()` and publishes
+`sensor_msgs/JointState`. It is the read-only half of what D-020 chose, and it
+is the first thing in this workspace that connects ROS to this robot at all.
+
+```
+ros2 topic echo /joint_states --once
+  name:     [joint1 ... joint6]
+  position: [-0.006109, 0.0, -0.002967, -0.007505, 0.012217, 0.006109]
+```
+
+**Sustained 25.0 Hz, 0 bad reads, over several minutes with the arm idle.**
+
+**The conversion was checked against the probe rather than assumed.** Joints 2,
+3, 5 and 6 came back as exactly the probe's degrees once converted — 0.0,
+−0.17, 0.7 and 0.35 deg — which is plain `deg -> rad`, no sign flip, no offset.
+That is the first evidence on this hardware for what section 5 only had
+Elephant's source code for. **It is not the whole check**: matching numbers
+prove the scaling, not that each number belongs to the joint our URDF thinks it
+does. That still needs `arm_hardware/launch/conventions_check.launch.xml` and a
+human looking at RViz beside the metal.
+
+### Why the read-only half came first
+
+1. **It cannot move the arm.** No command path exists in it, so there is
+   nothing mechanical to get wrong, and a test scans the file for all 24
+   `pymycobot` calls that move something and requires that none appear. A
+   negative control confirms the test bites: sneaking `set_fresh_mode` into
+   `tick` fails it, and fails nothing else.
+2. **It unblocks the hard gate on Cartesian control.** A sign error shows up in
+   RViz the instant a joint moves. Joint jogging is immune to that class of
+   error; Cartesian is not, which is why this ordering is not merely caution.
+3. **It is the thing that lives or dies on the read collapse**, so it reports
+   its own achieved rate every five seconds.
+
+### Two things it had to get right
+
+**The message length is the dangerous one, and it protects the stack rather
+than the arm.** A `JointState` whose length disagrees with the hardware
+interface throws `std::out_of_range` **inside `controller_manager`'s read**,
+which kills the control stack rather than the bridge process. So `read_pose`
+returns six floats or `None` and never a short list. The cases covered are the
+ones this arm's getters really produce — `None`, `[]`, five angles, seven
+angles, a string, and a list with a `None` inside it. `get_basic_version()`
+answering `-1` on this unit every single time is the standing reminder that a
+nonsense return is normal here, not exceptional.
+
+**The rate is decimated on purpose.** The relay accepts one client and
+sustained 55.6 Hz; `cartesian_teleop` publishes at 50 Hz. State at 50 plus
+commands at 50 needs nearly double the ceiling, so the state half gives way
+first, at 25 Hz.
+
+### How pymycobot reaches a ROS node — the question the plan deferred
+
+Plan section 3 left this open: `pymycobot` has no rosdep key, Ubuntu 24.04 is
+PEP 668 marked so a plain `pip install` refuses, and a `colcon`-installed entry
+point runs under the **system** interpreter rather than the venv's.
+
+**The answer needed no system change at all.** The venv is python3.12, the same
+version as the system interpreter, so its `site-packages` on `sys.path` is
+enough:
+
+```
+export MYCOBOT_PYTHONPATH=$HOME/.venvs/mycobot/lib/python3.12/site-packages
+```
+
+Verified both ways on 2026-09-30: `~/.venvs/mycobot/bin/python` imports `rclpy`
+from `/opt/ros/jazzy` *and* `pymycobot`, and the plain system `python3` imports
+`pymycobot` with that path added. **No `--break-system-packages`, nothing
+installed system-wide, and the undo is deleting the venv.** That variable
+belongs in `~/.config/arm_station/ros.env` beside `MYCOBOT_HOST`. A missing
+import says all of this instead of raising `ModuleNotFoundError` three frames
+down, which is how it first failed.
+
+### An unexplained result, recorded rather than smoothed over
+
+Verifying this took longer than it should have, because **two ROS processes on
+`ROS_DOMAIN_ID=97` did not discover each other on this box**, while the same
+test on domain 98 worked immediately. Measured, in this order:
+
+| Domain | Fast DDS profile | Two-process discovery |
+|---|---|---|
+| 98 | unset | works |
+| 98 | `fastdds.xml` loaded | works |
+| 97 | `fastdds.xml` loaded | **fails** |
+| 97 | — | publisher runs fine; the lister sees nothing |
+
+The first suspicion was the `interfaceWhiteList` in `fastdds.xml`, which names
+only `192.168.0.220` and sets `useBuiltinTransports` to false — so
+`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` asks for a transport that profile
+cannot carry. That is a real trap and `camera-pipeline.md` section 9 warns
+about it, **but it is not this**: the domain-98 run with the same profile
+loaded worked. The publisher on 97 also runs correctly on its own, so it is
+discovery between participants specifically.
+
+**This is not explained, and it is written down unexplained on purpose.** It
+cost nothing in the end — the verification was done on domain 98 — and it is
+harmless for its one dependant, `src/arm_teleop/test/conftest.py`, which pins
+tests to domain 97 precisely so they *cannot* reach the live stack; every test
+there is single-process, and all 466 pass. But a future multi-process test on
+that domain would fail mysteriously, and this paragraph is what that session
+should find when it greps.
