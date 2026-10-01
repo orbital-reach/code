@@ -353,3 +353,18 @@ stalled.
   setting. Note that the speed table attempted earlier read the arm DURING
   motion to time it - so its non-monotonic, discarded results are very
   likely this same read-stall effect, not the arm.
+
+### 2026-10-01 - cleanup, and the pkill trap a sixth time
+
+Stopped the test stack, set `fresh_mode` back to the factory 0 (it had been
+stuck at 1 since the SIGTERM leak), and confirmed the arm healthy at
+`[-11.86, 14.32, -88.94, 5.97, 2.9, -5.97]`, error 0, all servos enabled.
+
+Then stopping the time-limited relay on the Jetson killed my own SSH shell:
+`pgrep -f "timeout 1800 /usr/bin/python3"` matched the remote `bash -c` whose
+command line contained that exact string. The relay did die first - no
+listener on 9000 afterwards, serial port free, nothing of ours running - so
+the arm is back in its out-of-box state. But it is the self-matching trap from
+CLAUDE.md, now hit six times, and this time with no bracket in the pattern at
+all. The only reliable rule: get PIDs in one command, kill them in another
+that contains no target names.
