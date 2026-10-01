@@ -48,7 +48,7 @@ arm, which is the condition under which it does not matter.
 |---|---|
 | Joint limits | **firmware, per-joint**: J1 ±168, J2 ±140, J3/J4 ±150, J5 **−155/+160** (asymmetric), J6 ±180 |
 | Position accuracy | **0.77–1.05° undershoot**, a *fixed offset* at every amplitude — no gain error |
-| Velocity, J1 | **0.37–0.40 rad/s at speed 20 of 100.** Other speeds NOT measured |
+| Velocity, J1 | **Re-measured 2026-10-01: 0.53 rad/s (30 °/s) at speed 20**, 0.64 (37) at 25, about 0.74–0.82 (43–47) at 30, by `scripts/mycobot_speed.py`. **Superseded:** the earlier 0.37–0.40 rad/s at speed 20, whose arrival times were seen late through stalling reads. Joints 2–6 NOT measured |
 | Dead time, command → motion | **19–78 ms, median 44** (7 clean reps; 4–8 ms of it is `send_angles`) |
 | Servo voltages | `[12.2, 12.3, 12.2]` J1–J3, `[7.0–7.6]` J4–J6 — two sizes, both healthy |
 | Position at power-on | **known without homing, SETTLED 2026-10-01.** The encoders are
@@ -75,11 +75,16 @@ before commanding anything after a power cycle. Section 6 |
 
 1. **The speed table.** Only speed 20 is known, and the URDF's velocity limit
    should be the measured rate at whatever speed teleop actually sends.
+   **Measured for joint1 on 2026-10-01** at speeds 20-30 (row above); the
+   other joints are still to do.
 2. **Joints 2–4.** Only J1 and J6 have moved. J1's axis is vertical so it lifts
    nothing; J2 lifts the whole arm and is probably slower. **Confirm the base is
    bolted before moving J2.**
 3. **Why reads collapse while moving.** Refresh mode helps measurably
    (p = 0.034) but does not fix it. This is the main open question.
+   **Narrowed 2026-10-01:** a single read 0.15 s or more after one command
+   never stalled in 72 tries, while reads right after a command stall about
+   half the time. See `docs/mycobot-teleop-investigation.md`.
 
 ---
 
@@ -1410,6 +1415,12 @@ now:
   actually buys.
 
 ### Joint 1 at speed 20: 0.37-0.40 rad/s, and 0.32-0.42 s of dead time
+
+**Superseded 2026-10-01: joint1 at speed 20 is about 30 °/s (0.53 rad/s)**,
+re-measured without polling during motion by `scripts/mycobot_speed.py` - see
+`docs/mycobot-teleop-investigation.md`, entry "joint1's real speed". This
+section's arrival times came from reads that stall while the arm moves, so
+arrival was seen late, which is the likely reason the rate below reads low.
 
 *EMPIRICAL — `mycobot_move.py --joint 1 --ramp 5 10 20 30`, 2026-09-30, bare
 flange. Eight legs, error code 0 throughout, timing only — nothing

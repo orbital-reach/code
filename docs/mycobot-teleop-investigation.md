@@ -838,7 +838,59 @@ From the relay's log, the second run was 66 send_angles (31 at speed 20, 32 at
 speed 10, and 3 returns at 15) with 0 replies lost. In both runs refresh mode
 went to 1 and back to 0, and both changes were acknowledged.
 
-## HANDOFF - where this stands, 2026-10-01 (updated after the operator's teleop run and the judder demo)
+### 2026-10-01 - joint1's real speed: about 30 deg/s at speed 20, not 21
+
+`scripts/mycobot_speed.py` is new. Each leg gets ONE position read, at a chosen
+moment T after its command, and speed is the slope of distance against T across
+legs (the method is in the script's docstring). It was validated first against
+a simulated arm whose reads stall, and recovered 21.2, 26.5 and 31.8 deg/s
+exactly. The runs here: joint1, 20 deg legs, both directions, through the fixed
+relay. Refresh mode was 1 for each run and 0 was put back after; the error code
+was 0 throughout. There were two runs, the second with denser sample times:
+
+```
+speed   run 1 (T = 0.25, 0.40, 0.55 s)   run 2 (T = 0.15 to 0.65 s)
+  20     30.2 deg/s   0.527 rad/s          30.1 deg/s   0.526 rad/s   residuals within 0.27 deg
+  25     36.3         0.634                37.0         0.646
+  30     42.6         0.744                47.0         0.821         few samples: a 20 deg leg ends early
+```
+
+**Speed 20 is about 30 deg/s, not the 21.1-22.6 that the URDF, the bridge and
+teleop are built on.** The two runs agree to 0.3%. Run 2's samples climb about
+3.0 deg every 0.1 s - constant velocity, every point within 0.27 deg of the
+line. The old figure came from the ramp fit of 2026-09-30, which detected
+arrival by polling reads that stall, so it saw arrival late; that is the likely
+reason it read low. Across speeds 20-30, joint1 does roughly 1.5 deg/s per unit
+of speed. **Joints 2 and 3, which lift the arm against gravity, are not
+measured.**
+
+The line's x-intercept is 0.17-0.19 s at every speed. The joint had barely
+moved at 0.15 s, below the fit's 10% band, so it accelerates for about 0.3 s
+before it cruises. That is ESTIMATED from the intercept and the 44 ms median
+dead time, not timed.
+
+**A second finding, not looked for: none of the 72 reads stalled.** Each was a
+single read, at least 0.15 s after the leg's one command, while the joint was
+moving, and every one came back in 11-20 ms. The stream test, which reads right
+after a command at 25 Hz, stalls about half its reads. So the stall looks tied
+to reading soon after a command, not to motion itself. That is untested beyond
+this, but it matters if the bridge is ever to read while driving.
+
+**What it means, and what is NOT changed yet.** The stack's speed limits are
+about 30% below what the arm does at speed 20. That is the safe direction, so
+nothing is wrong today. But the bridge's slew ceiling of 21 deg/s (0.84 deg per
+25 Hz command) asks the servo for less than it covers in a tick, so the servo
+finishes each step early and waits. That is the "finish early and wait"
+stutter the bridge's docstring warns about. Raising the limits is the
+operator's decision (handoff).
+
+**A cross-check on an earlier entry.** The servo voltages decoded from the
+servo-bus capture in "the board answers every read" (12.2, 12.3 and 12.2 V for
+servos 1-3; 7.1 and 7.6 V for 5 and 6) match the ones `get_servo_voltages()`
+returned on 2026-09-30 (`docs/mycobot-hardware.md` section 0). That supports
+reading the byte that flips servo 6's checksum as its voltage.
+
+## HANDOFF - where this stands, 2026-10-01 (updated after the speed measurement)
 
 **Fixed, committed, and verified on the arm:**
 
@@ -855,7 +907,9 @@ went to 1 and back to 0, and both changes were acknowledged.
 
 **Answered since the last update, no change needed:**
 - **Reads during motion** still stall about 530 ms through the fixed relay,
-  the same as over direct serial. Never reading while commanding (`bc71418`)
+  the same as over direct serial - when they come right after a command. A
+  single read 0.15 s or more after one command never stalled, in 72 tries
+  (entry "joint1's real speed"). Never reading while commanding (`bc71418`)
   stays. Whether the board answers late or not at all while moving is still
   unknown, and a raw capture during motion would need a motion command added
   to `scripts/mycobot_raw_serial.py`.
@@ -864,12 +918,15 @@ went to 1 and back to 0, and both changes were acknowledged.
 
 **Open, in order:**
 
-1. **Speed.** Teleop is capped at 60% of speed 20's measured ~21 deg/s, about
-   12.7 deg/s. Elephant's own code uses speeds 25 to 30, and the next step is
-   to measure those. **Time them without reading during motion** - this
-   afternoon's speed table read the arm while it moved, and its
-   non-monotonic results were discarded - very likely this same read stall. Needs the arm moving, with the
-   operator watching, and a decision from them before any teleop limit goes up.
+1. **Speed: MEASURED, decision pending.** Joint1 does about 30 deg/s at speed
+   20, 37 at 25 and 43-47 at 30 (entry "joint1's real speed"). The URDF's
+   `joint_velocity` (0.37 rad/s), the bridge's `MEASURED_DEGPS` (21) and
+   teleop's scales are all built on the old, low figure. That is conservative,
+   not dangerous, but it is about 30% slow, and it makes the servo finish each
+   step early and wait. Raising them is the operator's call. Before any raise,
+   measure joints 2 and 3 at the same speed: they lift the arm, and one shared
+   limit has to suit the slowest joint. `docs/mycobot-hardware.md` section 0
+   says to confirm the base is bolted down before moving joint 2.
 2. **Servos 4 and 5's packets arrive corrupt at the Jetson** (side
    observation in "the board answers every read"). Probably the Jetson's copy
    of the bus rather than the servos; not pursued.
@@ -884,13 +941,12 @@ relay exactly as before - the fixed parser is the default, and
 ssh er@192.168.0.184 "ss -tnH state established '( sport = :9000 )'"   # empty = free
 ```
 
-**State of the arm at this update:** refresh mode 0, put back at the end of
-the operator's second demo run (acknowledged in the relay's log); servos on.
-The operator has driven it since this afternoon. The last pose read was
-`[4.65, -15.55, -110.91, 128.75, 4.57, 40.42]`, at the end of the motion
-re-test, with joint4 at about 129 deg; the demo returns joint1 to wherever it
-started. The relay is stopped, nothing is listening on 9000, and the serial
-port is free.
+**State of the arm at this update:** refresh mode 0, put back by the speed
+script, which read it back as 0; error code 0; servos on. The last pose read
+was `[8.78, -15.55, -110.91, 127.61, 4.57, 40.42]`. Joint4 sagged 1.1 deg
+across the two speed runs (128.67 to 127.61) while only joint1 was commanded -
+the known re-send sag. The relay is stopped, nothing is listening on 9000, and
+the serial port is free.
 
 ## Lessons from this investigation
 
