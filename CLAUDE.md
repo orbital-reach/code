@@ -98,6 +98,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | `pkill -f` kills its own shell | `station-gui-testing.md` s4 | 3 |
 | VS Code's snap env breaks Python | `station-gui-testing.md` s4, and memory | 2 |
 | Process names truncate at 15 chars | `camera-pi-runbook.md` s5 | 2 |
+| A `-f` process pattern matches its own shell | `station-gui-testing.md` s4 | 4 |
 | An expectation written where a finding belongs | `raspberry-pi.md` s7 — which is an **essay** on it | 3 |
 | Verifying with the wrong tool | this file, "assert the end state" | 1 |
 
@@ -233,6 +234,7 @@ want depends on which:
 | Station host (x86) | mock, later the real arm | `scripts/run_robot.sh` → `arm_bringup/launch/robot.launch.xml` |
 | Raspberry Pi 4B | *camera capture only* | `docs/camera-pi-runbook.md` — what to type; `docs/camera-pipeline.md` — why |
 | ESP32 (`remote-power.local`) | *wakes the camera Pi*; ESPHome, on its own USB brick | `scripts/pi_wake.sh`, and the station's RESTART CAMERAS button via `camera_pi_power`; `docs/remote-power.md` s11, s14 |
+| myCobot 280 JN (`192.168.0.184`) | *the arm itself* — vendor appliance image; holds the internal serial link to the servo bus | nothing is installed on it. `scripts/jetson_relay.py` is piped in over SSH and writes no file; `scripts/mycobot_probe.py` reads, `scripts/mycobot_move.py` is the only thing that moves it. `docs/mycobot-hardware.md` |
 
 **Changed 2026-09-22.** The station host was a Pi 4B until RViz froze it; it is
 now an x86 mini-desktop in the trailer (D-015) and the Pi is reassigned to

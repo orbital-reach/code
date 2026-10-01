@@ -51,7 +51,9 @@ arm, which is the condition under which it does not matter.
 | Velocity, J1 | **0.37–0.40 rad/s at speed 20 of 100.** Other speeds NOT measured |
 | Dead time, command → motion | **19–78 ms, median 44** (7 clean reps; 4–8 ms of it is `send_angles`) |
 | Servo voltages | `[12.2, 12.3, 12.2]` J1–J3, `[7.0–7.6]` J4–J6 — two sizes, both healthy |
-| Position at power-on | **known without homing.** No need to park it anywhere first |
+| Position at power-on | **IN DOUBT as of the first power cycle.** Every joint came back
+reading near zero, J6 by 61°. Either the firmware homes the arm at boot or the encoders
+re-zero; see section 6. Do not trust the first reading after power-on yet |
 | `get_fresh_mode()` | **0** by default — a sequential queue. The bridge must set 1 |
 | Error state | 0 throughout every run, including 20+ legs of motion |
 
@@ -940,9 +942,11 @@ ssh er@192.168.0.184 '/usr/bin/python3 - --serial /dev/ttyTHS1 latency' < script
 python3 scripts/mycobot_probe.py latency        # reads $MYCOBOT_HOST
 ```
 
-### The arm knows where it is at power-on
+### The arm knows where it is at power-on — IN DOUBT
 
-*EMPIRICAL, with one gap named below. 2026-09-30.*
+*EMPIRICAL, and **the claim in this heading is now IN DOUBT** — a power
+cycle on 2026-09-30 returned readings that do not fit it. See "The power
+cycle happened, and it did not go as predicted" below.*
 
 **No homing sweep, and no need to park it anywhere particular first.** On the
 very first connection, before anything had been commanded, `get_angles()`
@@ -957,11 +961,83 @@ reported `0.00`; reading an arbitrary non-zero angle means the servos know
 their absolute shaft position. That is also why nothing in this workspace homes
 the arm and why the first `get_angles()` ever issued returned a usable pose.
 
-**The gap:** this does not separate "absolute encoder" from "value retained in
-RAM since the last power-up", because it is not known whether the arm was
-power-cycled between Elephant's factory work and that first read. The test that
-settles it: read the angles, hand-pose a joint a long way with the servos
-released, power-cycle, read again. If the new pose comes back, it is absolute.
+**The gap, as written before the power cycle:** this does not separate
+"absolute encoder" from "value retained in RAM since the last power-up",
+because it is not known whether the arm was power-cycled between Elephant's
+factory work and that first read. The test that settles it: read the angles,
+hand-pose a joint a long way with the servos released, power-cycle, read again.
+If the new pose comes back, it is absolute.
+
+#### The power cycle happened, and it did not go as predicted
+
+*EMPIRICAL, 2026-09-30. This paragraph is the finding; the heading above it is
+the expectation it undercuts.*
+
+The arm was shut down and powered off at the end of the first bench session and
+powered back on 15 minutes later. The prediction written down beforehand was
+that it would report the **new, slumped** pose and settle the question. It
+reported neither the slumped pose nor the old one:
+
+| Joint | Last read before power-off | First read after power-on | Change |
+|---|---|---|---|
+| J1 | −9.49° | **0.52°** | 10.0° |
+| J2 | −1.40° | 0.61° | 2.0° |
+| J3 | −1.05° | 1.14° | 2.2° |
+| J4 | −0.43° | −3.77° | 3.3° |
+| J5 | 1.75° | 0.52° | 1.2° |
+| J6 | −60.99° | **0.35°** | **61.3°** |
+
+**Every joint moved toward zero, and the two that were furthest from zero moved
+furthest.** J6 travelled 61° and J1 10°, both uncommanded; the four joints that
+were already within 2° of zero stayed within 4°. Random handling of the arm
+while it was unplugged does not produce that pattern. Something zeroed.
+
+Two explanations survive, and they have opposite consequences:
+
+- **The firmware drives the arm to its zero pose at power-on.** Then the
+  readings are true, the encoders are fine, and the operational note is simply
+  that *the arm moves by itself when you switch it on* — which is worth knowing
+  for its own sake, and means a pose must never be left resting against
+  anything.
+- **The encoders re-zero at boot.** Then `get_angles()` after a power cycle is
+  fiction until the arm is moved, "no homing needed" is wrong, and every
+  consumer of the first reading — including a bridge publishing `/joint_states`
+  at startup — is publishing a lie.
+
+**They are told apart by one observation that takes a second: is the arm
+physically standing at its vertical zero pose right now, or is it still
+leaning?** Reading zeros off a visibly leaning arm is the bad case. That
+observation needs a human at the bench and has not been made yet.
+
+**The controlled version of the test, for whoever is next at the arm:**
+
+```bash
+# 1. displace one joint by a large, known amount and record what it reads
+python3 scripts/mycobot_move.py --joint 1 --degrees 25 --speed 20
+# 2. power cycle: graceful shutdown, cut power, wait, power on
+# 3. read, and LOOK at the arm at the same time
+ssh er@192.168.0.184 '/usr/bin/python3 - --serial /dev/ttyTHS1 --samples 3 check' \
+    < scripts/mycobot_probe.py
+```
+
+Reads 25° and still displaced → absolute, claim holds. Reads 0° and physically
+back at vertical → the firmware homes it. Reads 0° while still displaced → the
+encoders re-zero, and this section needs rewriting around that.
+
+**What the cycle did settle.** The original gap had two halves and one is
+closed: the arm has now been power-cycled by us, deliberately, and it came back
+reporting six stable, non-zero, physically plausible angles rather than exact
+zeros. A value merely retained in RAM cannot survive a power cut, so that
+explanation is dead. The surviving ambiguity is entirely about *what* happens
+at boot, not about whether anything is remembered.
+
+**The process lesson is that the prediction was specific and still wrong.** The
+note written at shutdown said the probe would report "the new slumped angles
+rather than zeros or the old values", and listed only those three outcomes. The
+actual result was a fourth: *near-zeros that are not quite zeros, with the
+largest displacements collapsing the most.* Enumerating the outcomes you can
+imagine is not the same as measuring, and the outcome that teaches you something
+is usually the one that was not on the list.
 
 **What does matter at power-on regardless.** The servos energise and hold
 *wherever they are*, so a raised arm comes back up still raised. The habit
