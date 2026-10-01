@@ -448,3 +448,125 @@ to a backgrounded `ssh`, which ignores SIGINT by POSIX rule when job control
 is off - so it proved nothing about Ctrl-C. Ending the station's `ssh` with
 SIGTERM instead: nothing listening on 9000 two seconds later, no orphan,
 serial port free.
+
+### 2026-10-01 - "it's no longer responding to my key presses": the bridge crashed at startup
+
+Both of the operator's launches (14:41 and 14:43) had the bridge die in its
+constructor, right after connecting:
+
+```
+File "mycobot_bridge.py", line 293, in __init__
+    self.sent_deg = list(measured)
+TypeError: 'NoneType' object is not iterable
+```
+
+Everything else stayed up - teleop, controllers, RViz - so keys looked live,
+but nothing could reach the arm. **The bug:** startup does `verify_readable()`
+(up to 5 tries), then `read_limits()` (12 reads), then ONE more `read_pose()`
+to seed itself, unguarded. That read returned None and killed the node.
+`verify_readable` proved the arm CAN answer; the code assumed the next read
+would.
+
+**A worse latent bug next to it:** `read_limits()` does
+`float(self.arm.get_joint_min_angle(j))` with no check, and pymycobot returns
+**-1 on failure**. One failed read on joint1's minimum becomes a limit of +4
+deg (-1 plus the 5 deg margin), and the bridge then silently refuses to move
+joint1 below +4 - indistinguishable from "not responding", with no error
+anywhere. Not observed yet; found by reading the code.
+
+**Reproduced:** replaying the bridge's exact startup reads 10 times through the
+relay - 4 of 10 seed reads failed, i.e. **a ~40% chance per launch of the
+crash the operator hit.** `get_angles` returned -1 thirteen times;
+`get_joint_min/max_angle` was fine 120 of 120.
+
+**Raw bytes** (`fe fe 02 20 fa` sent straight to the relay socket, no
+pymycobot): each `get_angles` either gets a clean 17-byte reply in ~25 ms or
+**nothing at all for 0.6 s**, about 1 in 2 - **with the arm idle**. No stale
+data, no wrong opcodes: after a miss the next request gets a fresh, correct
+reply. The board simply does not answer roughly half of them.
+
+**That contradicts this morning**, when idle reads were 100% reliable (5/5
+through the relay, 195/195 over serial). Two things changed:
+
+1. **refresh mode** - every reliable run was at mode 1; it was reset to 0
+   before the operator's session. **TESTED, FALSIFIED:** 10/20, 10/20, 10/20,
+   13/20 answered at modes 0, 1, 0, 1. Not the cause.
+2. **the pose** - the operator left joint4 folded to 122.34 deg, 28 deg from its
+   stop, at `[6.5, -39.9, -79.1, 122.34, -2.63, 40.25]`. A servo holding
+   against gravity there may keep the board "busy", the way a moving arm does.
+   **UNTESTED** - the next experiment: move joint4 to a relaxed angle under
+   power and repeat the raw test.
+
+## HANDOFF - where this stands, 2026-10-01 (written at the usage limit)
+
+**Fixed, committed, and verified on the arm:**
+
+| What | Commit | Evidence |
+|---|---|---|
+| Lag and freezes: never read while commanding | `bc71418` | 25 Hz writes, 0 stalls in a mixed sequence; operator: "way more responsive" |
+| Startup homing (unseeded command interface) | `a9364e0` | write 0.0 Hz at activation with the arm 7-13 deg from home |
+| Teleop outrunning the arm (velocity 0.37, scales x0.37) | `c096ea6` | no runtime latch |
+| Ctrl-C now stops the relay on the arm | `e9a0c29` | nothing on 9000 two seconds after the station's ssh ends |
+
+**BROKEN RIGHT NOW - fix first, before the operator launches again:**
+
+1. **The bridge crashes ~40% of launches** (above). Fix: make
+   `verify_readable()` RETURN the pose it read, and seed from that - no extra
+   unguarded read. Then `read_limits()`: retry each read, accept a value only
+   if it is within ~10 deg of the measured table (J1 +/-168, J2 +/-140, J3 and
+   J4 +/-150, J5 -155/+160, J6 +/-180), otherwise use the table and warn
+   loudly. Add tests for both, including a fake arm whose `get_angles` returns
+   -1 every other call, which is what the hardware actually does.
+2. **Find out why idle reads fail ~50% now.** Pose is the live suspect. If it
+   is the pose, the bridge's settle logic needs to treat "reads failing" as a
+   reason to back off, not just "recently wrote".
+
+**Still open, waiting on the operator:** the judder.
+`scripts/mycobot_smoothness.py` shows the same 10 degree joint1 move three ways
+(A: teleop's small-step stream; B: one command; C: small steps at a slower
+speed) for them to judge by eye. Not yet run. Speed (teleop capped at ~12.7
+deg/s) is the next lever after that, via measuring speeds 25-30, which is what
+Elephant's own code uses.
+
+**State of the arm at handoff:** refresh mode 0 (factory), error 0, servos on,
+joint4 at 122 deg. The reproduction relay was stopped by ending its station
+ssh, which the watchdog turns into a clean exit.
+
+## Lessons from this investigation
+
+1. **A counter is not a timeline.** "write 2.4 Hz" plus a running total led
+   to "the bridge only manages 6 writes a second", which was false; a per-event
+   trace showed every write on time. Trace before concluding.
+2. **Measure what the operator feels, end to end.** Four fixes were each
+   "verified" by a counter or a test while the operator still felt lag.
+   `scripts/teleop_latency.py` - key down to RViz, key up to stillness - is
+   the measurement that matched their experience.
+3. **Read the vendor's code before designing around the vendor's hardware.**
+   Elephant's relay has its reply check commented out, so it waits up to 0.5 s
+   after every command; pymycobot's socket client re-sends on a 0.3 s timeout;
+   and Elephant's own teleop never reads the arm while it moves. All three
+   were sitting on the Jetson, and the operator had to suggest looking.
+4. **Isolate the layer before blaming it.** Direct serial vs the relay
+   (`scripts/mycobot_stream_timing.py`) showed the read stalls were the BOARD,
+   not the relay - and that write-only streaming is flawless on both.
+5. **A starting position that coincides with the value under test voids the
+   test.** Three times today: the arm at the URDF home made "holds the home"
+   and "holds the real pose" identical, twice, and the hand-straightened
+   power cycle made a re-zero and a true read identical.
+6. **Kill by PID; never by a pattern in a line that contains it; and count
+   matches first.** The pattern `cartesian_telep[o]` spelled the wrong word,
+   matched nothing, killed nothing, and two leftover nodes blocked the
+   operator's launch. Separately, three self-matching kills hit my own shell.
+7. **A passing check is not a guarantee about the next call.**
+   `verify_readable()` passed; the read after it failed and crashed the node.
+   On hardware that answers half its requests, every read needs its own
+   failure path.
+8. **Failure codes that look like data are poison.** pymycobot returns -1
+   for a failed read, and -1 is a perfectly plausible-looking joint limit.
+   Validate against what the hardware is known to be.
+9. **Ctrl-C on a local ssh does not stop a blocked remote process.** It ends
+   the session; the vendor server never notices. The relay now watches its own
+   parent.
+10. **The operator is part of the apparatus.** "What did you do to it?" is the
+    cheapest question in the room and was asked last, once. Asked first since,
+    it saved a wrong theory every time.
