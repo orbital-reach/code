@@ -956,10 +956,13 @@ class MidReadArm:
     def get_joint_max_angle(self, joint):
         return bridge.KNOWN_LIMITS_DEG[joint - 1][1]
 
+    mode = 0
+
     def get_fresh_mode(self):
-        return 0
+        return self.mode
 
     def set_fresh_mode(self, value):
+        self.mode = value
         print('FRESH %d' % value, flush=True)
 
     def send_angles(self, pose, speed):
@@ -1026,3 +1029,72 @@ def test_a_signal_stops_a_bridge_that_is_waiting_on_a_read(signame):
     assert proc.returncode == 0, out
     assert 'FRESH 0' in out.split('FRESH 1', 1)[1], \
         'refresh mode must be put back on the way out:\n' + out
+
+
+# -------------------------------------------------------------- refresh mode
+
+class ModeArm(FakeArm):
+    """Holds a refresh mode that set_fresh_mode may or may not change."""
+
+    def __init__(self, mode=0, takes=True, misses=0):
+        """Start in mode; the first `misses` reads go unanswered (-1)."""
+        super().__init__()
+        self.mode = mode
+        self.takes = takes
+        self.misses = misses
+
+    def get_fresh_mode(self):
+        """Answer -1 while misses remain, then the mode held."""
+        if self.misses:
+            self.misses -= 1
+            return -1
+        return self.mode
+
+    def set_fresh_mode(self, value):
+        """Record the request; change the mode only if this arm takes it."""
+        self.fresh.append(value)
+        if self.takes:
+            self.mode = value
+
+
+def test_refresh_mode_is_set_and_read_back(mod):
+    """The normal case: one set, proved by one read, old mode returned."""
+    node = _bare(mod, ModeArm(mode=0))
+    assert node.take_refresh_mode() == 0
+    assert node.arm.fresh == [1]
+    assert node.arm.mode == 1
+
+
+def test_a_refresh_mode_that_never_takes_refuses_and_restores(mod):
+    """
+    Queue mode means lag and catch-up motion, so it is a refusal.
+
+    Three tries, then the mode found at startup goes back and nothing runs.
+    """
+    node = _bare(mod, ModeArm(mode=0, takes=False))
+    with pytest.raises(SystemExit) as exc:
+        node.take_refresh_mode()
+    assert 'Refresh mode did not take' in str(exc.value)
+    assert node.arm.fresh == [1, 1, 1, 0], 'three tries, then the old mode'
+
+
+def test_an_unreadable_startup_mode_restores_the_factory_one(mod):
+    """
+    Never put pymycobot's -1 back as a mode.
+
+    The old code stored whatever get_fresh_mode() returned and sent it back
+    on exit, so one unanswered read would have sent set_fresh_mode(-1).
+    """
+    said = []
+    node = _bare(mod, ModeArm(mode=0, misses=mod.FRESH_TRIES))
+    node.get_logger = lambda: types.SimpleNamespace(
+        info=lambda m: None, warning=said.append, error=said.append)
+    assert node.take_refresh_mode() == mod.FACTORY_FRESH_MODE
+    assert any('could not read refresh mode' in m for m in said)
+    assert -1 not in node.arm.fresh
+
+
+def test_an_unanswered_mode_read_is_retried_not_believed(mod):
+    """Two misses then a real answer: the real answer is used."""
+    node = _bare(mod, ModeArm(mode=1, misses=2))
+    assert node.read_fresh_mode() == 1

@@ -115,6 +115,12 @@ LIMIT_READ_TRIES = 3
 # read-only and is never the one the operator is waiting on.
 BRIDGE_STARTUP_TRIES = 8
 
+# Refresh mode: tries for each read of it, and for setting it. FACTORY is what
+# this arm shipped with and what is put back if the mode at startup cannot be
+# read - never pymycobot's -1, which would go out as a mode.
+FRESH_TRIES = 3
+FACTORY_FRESH_MODE = 0
+
 # How long connect() waits for the relay to take the connection. pymycobot
 # connects with no timeout at all, and a relay that cannot take another client
 # does not refuse it: the attempt just hangs until the kernel gives up, which
@@ -350,12 +356,7 @@ class MycobotBridge(Node):
             'seeded from the arm at %s'
             % ' '.join('%.2f' % d for d in measured))
 
-        self.old_fresh = self.arm.get_fresh_mode()
-        self.get_logger().info(
-            'get_fresh_mode() was %r; setting 1 (refresh mode). Mode 0 is a '
-            'sequential queue and a command stream falls behind it forever.'
-            % self.old_fresh)
-        self.arm.set_fresh_mode(1)
+        self.old_fresh = self.take_refresh_mode()
 
         self.pub = self.create_publisher(
             JointState, self.get_parameter('joint_states_topic').value,
@@ -486,6 +487,54 @@ class MycobotBridge(Node):
             '(docs/mycobot-teleop-investigation.md). If the relay is ours, '
             'the board did not answer %d reads - try power-cycling the arm.'
             % (BRIDGE_STARTUP_TRIES, BRIDGE_STARTUP_TRIES))
+
+    def read_fresh_mode(self):
+        """Return the arm's refresh mode, 0 or 1, or None if never read."""
+        for _ in range(FRESH_TRIES):
+            try:
+                mode = self.arm.get_fresh_mode()
+            except (OSError, ValueError, TypeError):
+                continue
+            if mode in (0, 1) and not isinstance(mode, bool):
+                return mode
+        return None
+
+    def take_refresh_mode(self):
+        """
+        Switch the arm to refresh mode, prove it, and return the mode to restore.
+
+        In queue mode (0) the board works through every command in turn. A 25 Hz
+        stream then falls further behind for as long as it runs, and the arm
+        keeps moving through queued steps after a key is released - lag and
+        catch-up motion, with no error anywhere. set_fresh_mode's own answer
+        proves nothing (the vendor relay's parser used to throw it away, see
+        docs/mycobot-teleop-investigation.md), so the mode is read back. If it
+        never takes, the old mode is put back and the bridge refuses to start.
+        """
+        old = self.read_fresh_mode()
+        if old is None:
+            old = FACTORY_FRESH_MODE
+            self.get_logger().warning(
+                'could not read refresh mode at startup; %d, the factory '
+                'setting, will be put back on exit.' % old)
+        self.get_logger().info(
+            'get_fresh_mode() was %r; setting 1 (refresh mode). Mode 0 is a '
+            'sequential queue and a command stream falls behind it forever.'
+            % old)
+        for _ in range(FRESH_TRIES):
+            self.arm.set_fresh_mode(1)
+            if self.read_fresh_mode() == 1:
+                return old
+        try:
+            self.arm.set_fresh_mode(old)
+        except Exception:                          # noqa: BLE001 - exiting
+            pass
+        sys.exit(
+            'Refresh mode did not take: after %d tries the arm does not report '
+            'mode 1, so nothing was commanded. In queue mode the arm works '
+            'through every queued step, so it would fall further behind the '
+            'keys and keep moving after they are released. Try again; if it '
+            'repeats, power-cycle the arm.' % FRESH_TRIES)
 
     def read_limit(self, getter, joint, known):
         """
