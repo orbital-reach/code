@@ -486,6 +486,9 @@ pymycobot): each `get_angles` either gets a clean 17-byte reply in ~25 ms or
 **nothing at all for 0.6 s**, about 1 in 2 - **with the arm idle**. No stale
 data, no wrong opcodes: after a miss the next request gets a fresh, correct
 reply. The board simply does not answer roughly half of them.
+**WRONG - see "the board answers every read", below.** These bytes went to the
+relay's socket, so they still passed through the relay's parser, which was the
+thing losing the replies. Raw means the wire, and this was not it.
 
 **That contradicts this morning**, when idle reads were 100% reliable (5/5
 through the relay, 195/195 over serial). Two things changed:
@@ -497,7 +500,9 @@ through the relay, 195/195 over serial). Two things changed:
    stop, at `[6.5, -39.9, -79.1, 122.34, -2.63, 40.25]`. A servo holding
    against gravity there may keep the board "busy", the way a moving arm does.
    **UNTESTED** - the next experiment: move joint4 to a relaxed angle under
-   power and repeat the raw test.
+   power and repeat the raw test. **Answered without moving anything**, in
+   "the board answers every read" below: the pose matters through a checksum
+   byte the servos report, not through load.
 
 ### 2026-10-01 - re-testing the startup fix: the bridge could not be stopped
 
@@ -604,13 +609,16 @@ set_fresh_mode(0)        0 of 12                     0 of 3
 ```
 
 **So "about half" was never the board being busy, and probably not the pose.**
+(**Overtaken** in the next entry: the pose does matter, but through one
+checksum byte, not through how hard the servos work.)
 Other commands on the same link, in the same seconds, are answered every time;
 two particular commands are not. In the ten-launch run above,
 `set_fresh_mode(1)` went unanswered on its first two tries in 9 of 10 launches,
 and on all three in the other, while `set_fresh_mode(0)` was answered first
 time in all ten. That is a pattern, not noise.
 
-**A candidate that fits `set_fresh_mode`, UNTESTED.** The relay's `read()`
+**A candidate that fits `set_fresh_mode` - UNTESTED when written,
+CONFIRMED in the next entry.** The relay's `read()`
 discards any frame equal to the command it just sent, because the serial line
 echoes (entry above, "read in full"). The board acknowledges `set_fresh_mode`
 with `fe fe 03 16 01 fa` - that is exactly what `set_fresh_mode(0)` got back in
@@ -636,7 +644,98 @@ answers every request, the relay is losing the replies, and the fix belongs in
 `scripts/jetson_relay.py` - a subclass there, with no vendor file touched - not
 in the bridge.
 
-## HANDOFF - where this stands, 2026-10-01 (updated after the startup and stop fixes)
+### 2026-10-01 - the board answers every read; the vendor relay's parser loses them
+
+**Raw serial, relay stopped** (`scripts/mycobot_raw_serial.py`, new in
+`8774c23`; piped in, writes nothing). Frames written straight to
+`/dev/ttyTHS1`, every byte back recorded with its time:
+
+```
+get_fresh_mode           20 of 20 answered   1.4-2.8 ms
+get_joint_min_angle(1)   20 of 20 answered   1.4-2.9 ms
+get_angles              200 of 200 answered  7.1-10.3 ms, p50 8.1
+set_fresh_mode(1)         5 of 5 answered    with fe fe 03 16 01 fa, the command itself; board then reported mode 1
+set_fresh_mode(0)         5 of 5 answered    with fe fe 03 16 01 fa; board then reported mode 0
+```
+
+**The board never failed to answer.** And the line does not echo: no copy of a
+command came back in 245 requests where an echo could be told apart from the
+answer. So the relay's echo filter, written for a line that echoes, discarded
+the real acknowledgement of `set_fresh_mode(1)` every time - the candidate in
+the last entry, confirmed.
+
+**Every get_angles answer arrives behind about 140 bytes of servo-bus
+traffic.** This port carries the servo bus as well. A hex dump (`--dump`) shows,
+before each reply, the board pinging servo 7, a sync read of servos 1 to 6 from
+register 0x38 (`ff ff fe 0a 82 38 0f 01 02 03 04 05 06 19`), the six servos'
+status packets, and only then `fe fe 0e 20 ... fa`. The ends of three captures,
+seconds apart:
+
+```
+capture 1:  ... 36 06 00 00 fd fe fe 0e 20 02 78 f0 6a ... fa
+capture 2:  ... 36 06 00 00 fd fe fe 0e 20 02 78 f0 6a ... fa
+capture 3:  ... 36 06 00 00 fe fe fe 0e 20 02 78 f0 6a ... fa
+```
+
+**That one byte is the whole bug.** It is servo 6's checksum. The relay's
+`read()` (on the arm, `~/pymycobot/demo/Server_280.py`) starts a frame at two
+consecutive `fe`, then reads the next byte as the length with
+`struct.unpack("b")`, which is signed. In capture 3 that next byte is the
+reply's own second `fe`: a length of -2, after which every remaining byte is
+ignored until the 0.5 s wait runs out, and it returns nothing. Elephant fixed
+this in pymycobot's own serial reader - 4.0.4b5 on the Jetson and 4.0.7 here
+both throw away a length below 0 or above 30 and take the next byte - but not
+in the demo relay.
+
+**Why it depends on the pose.** Capture 3 differs from capture 1 in one data
+byte of servo 6's packet, `4b` instead of `4c`, and that moves its checksum from
+`fd` to `fe`. With the sync read starting at register 0x38, Feetech's register
+map makes that byte servo 6's supply voltage: 7.5 V instead of 7.6 V. That is an
+interpretation, but the positions decoded the same way match the arm - servo 1
+at 1976 counts is 6.3 deg and servo 6 at 1591 is 40.2 deg, sign flipped. So
+whether a read is lost depends on the bytes the servos happen to report, and
+those depend on the pose: about half at this afternoon's pose, and presumably
+rarely at this morning's, with joint6 at -6 deg rather than 40.
+
+**Fixed in `7506e51`.** `scripts/jetson_relay.py` runs Elephant's class through
+`with_strict_reads()`, whose `read()` tries every `fe fe`, reads the length
+unsigned, requires the closing `fa` where the length puts it, and requires the
+reply's opcode to match the command's; its `write()` drops stale input first.
+Their file is still imported unmodified, and `--vendor-parser` brings their
+`read()` back. `src/arm_teleop/test/test_jetson_relay_framing.py` feeds both
+parsers the three captures byte for byte, and theirs loses capture 3 and the
+refresh-mode acknowledgement exactly as it did on the arm.
+
+**A/B on the arm**: same pose, minutes apart, reads only, three bridge
+launches each - `--vendor-parser` first, then the default.
+
+```
+                              vendor read()        with_strict_reads()
+get_angles unanswered         114 of 235 (49%)     0 of 906
+set_fresh_mode(1)             5 of 8 lost          answered first try, every launch
+bridge read rate (15 asked)   1.8-2.6 Hz           15.0 Hz, 0 bad reads
+connect to bridging           1.55-3.31 s          0.64-0.66 s
+stop after SIGTERM            0.42-1.57 s          0.21-0.32 s
+```
+
+The bridge's comments, and the cause it gives an operator when startup reads
+fail, said the board ignores reads. They were corrected in `a36bca1`.
+
+**What this does NOT explain: reads stalling while the arm moves.** Those were
+measured over direct serial with the Jetson's pymycobot, whose reader already
+recovers from `fe fe fe`, so they stand - and so does never reading while
+commanding (`bc71418`). Whether reads during motion behave better through the
+fixed relay is a separate question, and it needs the arm moving.
+
+**Side observation, not pursued:** in all three captures, the Jetson's copy of
+servos 4 and 5's status packets is corrupt - a bad checksum, or two to four
+bytes missing - while servos 1, 2, 3 and 6 arrive intact every time. The
+board's own reply still reports joints 4 and 5 correctly, so it evidently
+receives them intact. The corruption is probably in the Jetson's copy of the
+bus, not at the servos, but that is a guess. The new parser does not care
+either way: it checks length, the closing byte and the opcode.
+
+## HANDOFF - where this stands, 2026-10-01 (updated after the relay parser fix)
 
 **Fixed, committed, and verified on the arm:**
 
@@ -648,38 +747,44 @@ in the bridge.
 | Ctrl-C now stops the relay on the arm | `e9a0c29` | nothing on 9000 two seconds after the station's ssh ends |
 | Startup crash: seed from the read that proved the arm answers; -1 is never a limit | `5732b5d` | 10 of 10 launches seeded, no limit fallbacks |
 | A stop signal always stops the bridge and restores refresh mode; connect bounded at 5 s | `c667965` | 10 of 10 stopped 0.2-1.4 s after SIGTERM, exit 0, refresh mode 0, relay free |
+| The relay no longer loses the board's replies | `7506e51` | at one pose: get_angles unanswered 49% -> 0 of 906; bridge reads 2 Hz -> 15.0 Hz; startup 1.6-3.3 s -> 0.65 s |
 
 **Open, in order:**
 
-1. **Why `get_angles` and `set_fresh_mode(1)` go unanswered about half the
-   time** while every other command is answered every time (entry "the board
-   does not ignore half its reads"). The first suspect is now the relay's echo
-   filter, not the board and not the pose. Next test: raw serial capture on the
-   Jetson with the relay stopped. This matters beyond startup: reads that are
-   answered every time would remove most of the reason for the settle window,
-   and an unanswered read costs the relay's 0.5 s wait.
-2. **The bridge does not check that refresh mode took.** Cheap to add:
-   `get_fresh_mode()` is answered every time.
+1. **Re-test reads during motion through the fixed relay.** The stalls that
+   made the bridge stop reading while it commands (`bc71418`) were measured
+   over direct serial, with a reader this bug never affected, so expect them to
+   remain. But checking is now cheap, and if reads during motion turn out to be
+   usable, the bridge could report the arm's real pose while driving instead of
+   the pose it sent. Needs the arm moving: a small joint1 move, with the
+   operator watching.
+2. **The bridge does not check that refresh mode took.** Its
+   `set_fresh_mode(1)` now gets a real answer, so the return value means
+   something, and `get_fresh_mode()` afterwards is the cheaper proof.
 3. **The judder**, waiting on the operator. `scripts/mycobot_smoothness.py`
    shows the same 10 degree joint1 move three ways (A: teleop's small-step
    stream; B: one command; C: small steps at a slower speed) for them to judge
    by eye. Not yet run. Speed (teleop capped at ~12.7 deg/s) is the next lever
    after that, via measuring speeds 25-30, which is what Elephant's own code
    uses.
+4. **Servos 4 and 5's packets arrive corrupt at the Jetson** (side
+   observation in "the board answers every read"). Probably the Jetson's copy
+   of the bus rather than the servos; not pursued.
 
 **For whoever tests next: stop a bridge by its own PID, and check the relay
 before relaunching.** `ros2 run` does not pass SIGTERM on, and one orphaned
-bridge makes every later launch fail in a different-looking way.
+bridge makes every later launch fail in a different-looking way. Start the
+relay exactly as before - the fixed parser is the default, and
+`--vendor-parser` exists only for comparison.
 
 ```bash
 ssh er@192.168.0.184 "ss -tnH state established '( sport = :9000 )'"   # empty = free
 ```
 
-**State of the arm at this update:** refresh mode 0, put back by the last of
-the ten launches (logged by the bridge, and acknowledged in the relay's log);
-servos on; pose `[6.32, -39.90, -79.10, 121.72, -1.93, 40.16]`, joint4 still at
-121.7 deg. The relay was stopped by ending its station ssh, and nothing is
-listening on 9000.
+**State of the arm at this update:** refresh mode 0, put back by the last A/B
+launch (logged by the bridge, and acknowledged in the relay's log); servos on;
+pose `[6.32, -39.90, -79.10, 121.72, -1.93, 40.16]`, unchanged all afternoon.
+The relay is stopped, nothing is listening on 9000, and the serial port is free.
 
 ## Lessons from this investigation
 
@@ -731,3 +836,8 @@ listening on 9000.
 13. **Count by command before believing a rate.** "The board ignores half its
     reads" was true of `get_angles` and false of every other read on the same
     link. One aggregate number hid that the failures were specific.
+14. **Raw means the wire.** "The board does not answer half its reads" came
+    from bytes sent to the relay's socket, which still went through the relay's
+    parser. The same frames written to the serial port, with nothing in
+    between, were answered every time. A middleman you did not write is part
+    of the device under test until you take it out.

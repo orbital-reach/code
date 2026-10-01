@@ -567,6 +567,11 @@ to import their code and construct it with the right arguments, which uses
 their protocol handling **verbatim** — the point being that a failure then
 indicates our wiring rather than our framing.
 
+**Superseded in part, 2026-10-01:** their framing turned out to be the failure.
+Their `read()` loses replies on this arm and is now replaced in our file - see
+"Their read() loses replies on this arm" below. Everything else of theirs is
+still used verbatim, and their file is still untouched.
+
 **This corrects an earlier plan.** The plan for this work was written before the
 arm arrived, from reading the file on GitHub, and called for vendoring a patched
 copy into `scripts/jetson/` plus a systemd unit and a README, all deployed onto
@@ -607,7 +612,7 @@ go home in a bag.
 | Transport | `bind`, then `listen(1)` — **one client at a time** |
 | Blocking | `__init__` ends in `self.connect()`, an infinite accept loop. There is no `run()` and it never returns |
 | Serial | `serial.Serial(dev, baud, timeout=0.1)` — a **0.1 s** read timeout, not the 0.5 s an earlier draft assumed |
-| Framing | raw byte relay; a `has_return` opcode table decides which commands expect a reply |
+| Framing | raw byte relay. **Corrected 2026-10-01:** its `has_return` check is commented out, so it waits up to 0.5 s for a reply after EVERY command; and its `read()` loses replies on this arm (below) |
 | GPIO | `import RPi.GPIO as GPIO` at module top, reached only when `command[3] == 170` |
 
 Three things in there to know about.
@@ -641,6 +646,33 @@ the arm by opening a socket — over the switch, *or* over the
 `ElephantRobotics_AP_53d7` Wi-Fi the arm broadcasts (section 3). That is
 Elephant's design and is not fixable without replacing the relay. It is a
 reason the segment has no WAN.
+
+### Their read() loses replies on this arm, and is replaced (2026-10-01)
+
+Through their relay about half of all `get_angles` requests came back empty,
+and most `set_fresh_mode(1)` requests, while limits, `get_fresh_mode` and
+`set_fresh_mode(0)` were answered every time. Raw serial with the relay stopped
+(`scripts/mycobot_raw_serial.py`) showed the board answering every one, in
+7-10 ms for `get_angles`. Their `read()` was losing the answers, in two ways:
+
+- **This port also carries the servo bus.** About 140 bytes of servo traffic
+  arrive before each `get_angles` reply. When the byte just before the reply
+  is `0xfe` - servo 6's checksum, which moves with the readings it reports -
+  the stream reads `fe fe fe 0e 20`. Their parser takes the first two `fe` as
+  the header and the third as a signed length of -2, and ignores everything
+  after it until its 0.5 s wait expires. How often depends on the pose.
+- **It discards any frame equal to the command**, as if the line echoed. It
+  does not, and the board's acknowledgement of `set_fresh_mode(1)` is byte for
+  byte the command.
+
+`scripts/jetson_relay.py` therefore runs their class through
+`with_strict_reads()`, a subclass whose `read()` takes the first complete frame
+whose opcode matches the command, reading the length unsigned and requiring the
+closing `fa` where the length puts it. At one pose, minutes apart: `get_angles`
+unanswered 114 of 235 with theirs, 0 of 906 with ours, and the bridge's reads
+went from about 2 Hz to the 15 Hz it asks for. `--vendor-parser` restores
+theirs. The full story is in `docs/mycobot-teleop-investigation.md`, entry "the
+board answers every read".
 
 ### The relay writes a log file, and this document said it did not
 
