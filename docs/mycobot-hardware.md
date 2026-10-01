@@ -677,9 +677,11 @@ late.
 
 ## 5. Joint conventions
 
-*MIXED. The vendor's *code* has been read on this machine, which is evidence
-about intent. The arm's *behaviour* has not been observed, which is the only
-thing that settles it. Plan section 4 is the procedure.*
+*PARTLY EMPIRICAL as of 2026-10-01. **joint1 and joint6 are verified against
+the physical arm**; joint2 to joint5 are not. The vendor's code has also been
+read, which is evidence about intent but never settles it. See "What the arm
+itself confirmed" below for what was observed and what it does and does not
+cover.*
 
 **The hypothesis:** `q_urdf[i] == deg2rad(get_angles()[i])` for each joint — no
 sign flip, no offset.
@@ -707,6 +709,57 @@ one from the obvious reading, and there are six of them:
 joint2_to_joint1  joint3_to_joint2  joint4_to_joint3
 joint5_to_joint4  joint6_to_joint5  joint6output_to_joint6
 ```
+
+### What the arm itself confirmed, 2026-10-01
+
+**joint1 and joint6 move the right link, in the right direction.** Observed by
+the operator with RViz beside the physical arm, using
+`arm_hardware/launch/conventions_check.launch.xml`.
+
+**How it was done safely, which took two wrong turns to arrive at.** The first
+instruction given was "push a joint by hand". That was bad advice and the
+operator was right to decline it: *with the servos energised the arm is rigid*,
+and forcing it fights the position loop, spikes current and is how hobby-grade
+servo gearing gets stripped. They wiggled it gently instead, which proved the
+read path was live but could settle neither sign nor joint identity.
+
+The method that works is `release_servo(j)` on **gravity-neutral axes only**:
+
+| Joint | Why it is safe to release | Why it is informative |
+|---|---|---|
+| **joint1** | its axis is **vertical at every pose**, so gravity exerts no torque about it and it cannot slump | the base yaw, one end of the chain |
+| **joint6** | bare flange, negligible mass | the wrist roll, the other end |
+
+joint2 to joint5 carry the arm's weight, so releasing any of them drops it.
+They were deliberately left energised.
+
+**What this does and does not establish.** It establishes **joint identity and
+direction** for those two: the right link moved on screen, the right way. It is
+a qualitative check and not a calibrated magnitude one — the pose moved only
+1.2 deg on joint1 and 0.8 deg on joint6 across the session, which is plenty to
+see a direction in RViz and not enough to measure a gain. The magnitude was
+already settled separately, numerically, in section 8: four joints converted to
+exactly the degrees the probe reported.
+
+**What is still open: joint2 to joint5.** A sign flip there is entirely
+plausible — shoulder and elbow axis conventions are the ones vendors most often
+differ on, and an index swap between joint4 and joint5 would be invisible in
+anything measured so far. **So Cartesian control stays gated.** Joint-space
+control does not: a wrong mapping there moves a visibly wrong joint and is
+obvious and harmless, which is why it comes first.
+
+**How those four get verified without releasing them**: under power, through
+the command half of the bridge. Commanding joint2 a couple of degrees and
+watching RViz is the same observation as above with the servos doing the work
+instead of fingers, and it needs no throwaway code — it is the first
+integration test the command path earns.
+
+**`is_servo_enable()` is not the check for this.** It returned `1` for all six
+joints both before and after `release_servo`, while the joints really were
+free. Whatever it reports, it is not torque state, and reading it as
+confirmation would have been wrong in both directions. The tactile test is the
+check, and `focus_servo(j)` put both back - verified by
+`is_all_servo_enable()` returning 1 with error code 0.
 
 ### Two things in that file worth copying
 
