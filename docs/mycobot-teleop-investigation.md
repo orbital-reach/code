@@ -57,6 +57,8 @@ improved enough. The counters may be measuring the wrong thing.
   `[-14.94, 15.29, -88.94, 11.51, 2.72, -6.06]`.
 - **Unexplained: the connect itself took 1501 ms.** That is
   `MyCobot280Socket.__init__`, a one-time cost, but worth knowing.
+  **Explained** in the next entry: a literal `time.sleep(1.5)` in that
+  constructor.
 
 ### 2026-10-01 - the vendor relay and pymycobot's socket client, read in full
 
@@ -497,7 +499,144 @@ through the relay, 195/195 over serial). Two things changed:
    **UNTESTED** - the next experiment: move joint4 to a relaxed angle under
    power and repeat the raw test.
 
-## HANDOFF - where this stands, 2026-10-01 (written at the usage limit)
+### 2026-10-01 - re-testing the startup fix: the bridge could not be stopped
+
+The startup fix above passed its unit tests, so I launched the bridge ten times
+against the arm to count clean starts. **1 started, 2 refused, 7 tracebacks.**
+None of it was the fix. It was my harness, and behind the harness a real bug.
+
+- **Launch 1 started cleanly and never stopped.** The harness signalled the PID
+  of `ros2 run`, which is only a wrapper: it installs no signal handler and
+  relies on the child receiving the same signal ("the subprocess will also
+  receive the signal", `ros2run/api/__init__.py`). That is true of Ctrl-C in a
+  terminal, which signals the whole process group, and false of a `kill` aimed
+  at one PID. The wrapper died, the node was reparented to `systemd --user`,
+  and it stayed connected to the single-client relay.
+- **Launches 2 and 3** were let into the relay's queue and never served. They
+  refused with the new message, naming SOMETHING ELSE IS ALREADY CONNECTED
+  first. Correct.
+- **Launches 4 to 10 were not crashes.** With the queue full, pymycobot's
+  `connect()` hung; the tracebacks were the harness's SIGTERM arriving as a
+  `KeyboardInterrupt` inside `sock.connect`.
+
+**Then SIGTERM sent to the orphan's own PID did nothing**: still running and
+logging 15 s later. The handler added in `bc71418` raised `KeyboardInterrupt`,
+and pymycobot 4.0.7's socket read (`pymycobot/common.py` line 1298) is:
+
+```python
+try:
+    self.sock.settimeout(wait_time)
+    data = self.sock.recv(1024)
+    ...
+except:
+    data = b""
+```
+
+A bare `except:` catches `KeyboardInterrupt`. The orphan was managing about one
+read a second of the 15 it asked for, roughly half of them failing, and a
+failing read waits inside that `try` - so nearly every signal landed there,
+became a failed read, and the node carried on. **SIGINT did get it out, by a
+side door:** rclpy's own SIGINT handler had shut the context down, so the next
+`publish()` failed outside pymycobot. The `finally` ran and put refresh mode
+back to 0, but the exit was a traceback and exit code 1, which a launch log
+shows as a crash:
+
+```
+rclpy._rclpy_pybind11.RCLError: Failed to publish: publisher's context is invalid, at ./src/rcl/publisher.c:423
+```
+
+**Fixed in `c667965`.** SIGINT and SIGTERM now only set a flag, with rclpy's
+own handlers switched off; `main()` spins one callback at a time and checks the
+flag between them, so the `finally` that restores refresh mode always runs. The
+startup loops check it too. And `connect()` is bounded at 5 s: pymycobot
+connects with no timeout, so a relay with a full queue made the attempt hang
+(ESTIMATED 127 s from this host's `tcp_syn_retries=6`, not timed) rather than
+be refused. It is now an exit naming the likely cause.
+
+**The tests reproduce the failure without the arm**, which is what makes them
+worth having. A real bridge process, whose fake arm waits 0.3 s inside a bare
+`except:` on every read, is sent each signal. Against the OLD code SIGTERM was
+ignored for the test's full 5 s, and SIGINT exited with the same `RCLError` as
+on the arm. A loopback socket with the relay's backlog and a full queue
+reproduces the connect hang: the old `connect()` was still hung when killed at
+25 s, and the new one exits at its timeout. 84 pass, 1 skipped.
+
+**Verified on the arm**: ten sequential launches, each preceded by a check that
+the relay had no client, each stopped by SIGTERM to the node's own PID after
+3 s of reading. Reads only - nothing published commands, so nothing moved.
+
+```
+run  started in  stopped after SIGTERM  exit  refresh mode put back  relay clients after
+  1  3.09 s      0.42 s                 0     yes                    0
+  2  4.21 s      0.21 s                 0     yes                    0
+  3  2.59 s      1.16 s                 0     yes                    0
+  4  3.13 s      0.21 s                 0     yes                    0
+  5  3.21 s      1.36 s                 0     yes                    0
+  6  3.14 s      1.05 s                 0     yes                    0
+  7  2.59 s      1.26 s                 0     yes                    0
+  8  3.11 s      0.42 s                 0     yes                    0
+  9  2.60 s      0.83 s                 0     yes                    0
+ 10  2.58 s      0.42 s                 0     yes                    0
+```
+
+No warnings and no limit fallbacks in any of the ten logs. "Started in"
+includes pymycobot's fixed 1.5 s and the bridge's own 0.5 s.
+
+**One more silent failure on the way, in my own shell.** A kill guard that
+checked `/proc/<pid>/cmdline` with `grep -q` refused to send, because the Bash
+tool's `grep` is ugrep and never matches input containing a NUL byte. It failed
+safe, but it would have failed safe forever. Written up in
+`docs/station-gui-testing.md` section 4.
+
+### 2026-10-01 - the board does not ignore half its reads: it ignores two commands
+
+Every command the relay logged today, each paired with the reply it got. There
+were two relay sessions, so there are two independent samples:
+
+```
+                      this afternoon's relay        the reproduction relay
+get_angles            1095 of 2123 unanswered 52%   72 of 139 unanswered 52%
+set_fresh_mode(1)       22 of 32   unanswered 69%    6 of 6   unanswered 100%
+get_joint_min_angle      0 of 66                     0 of 66
+get_joint_max_angle      0 of 66                     0 of 66
+get_fresh_mode           0 of 11                     0 of 11
+set_fresh_mode(0)        0 of 12                     0 of 3
+```
+
+**So "about half" was never the board being busy, and probably not the pose.**
+Other commands on the same link, in the same seconds, are answered every time;
+two particular commands are not. In the ten-launch run above,
+`set_fresh_mode(1)` went unanswered on its first two tries in 9 of 10 launches,
+and on all three in the other, while `set_fresh_mode(0)` was answered first
+time in all ten. That is a pattern, not noise.
+
+**A candidate that fits `set_fresh_mode`, UNTESTED.** The relay's `read()`
+discards any frame equal to the command it just sent, because the serial line
+echoes (entry above, "read in full"). The board acknowledges `set_fresh_mode`
+with `fe fe 03 16 01 fa` - that is exactly what `set_fresh_mode(0)` got back in
+the log. For `set_fresh_mode(1)` that acknowledgement is byte for byte the
+command itself, so the relay would throw the real answer away as an echo and
+return nothing. **The board does act on it regardless:** `get_fresh_mode()`
+read 1 after a bridge was killed without restoring it (entry "per-call timing",
+above). `get_angles` cannot fail this way - its 17-byte reply never equals its
+5-byte command - so this explains one of the two at most. But it moves the
+first suspect from the board to the relay's `read()`.
+
+**Whatever the cause, two costs today:** every launch spends about a second on
+the unanswered `set_fresh_mode(1)` tries (the relay waits 0.5 s for each); and
+the bridge ignores that call's return value, so if the board ever did NOT take
+refresh mode, a command stream would queue and fall behind with nothing saying
+so. `get_fresh_mode()` is answered every time, so checking it afterwards is
+cheap.
+
+**The next test, read-only:** stop the relay and capture raw serial on the
+Jetson. Send `fe fe 02 20 fa` a few hundred times and `fe fe 03 16 01 fa` a few
+times, and record every byte that comes back, with its time. If the board
+answers every request, the relay is losing the replies, and the fix belongs in
+`scripts/jetson_relay.py` - a subclass there, with no vendor file touched - not
+in the bridge.
+
+## HANDOFF - where this stands, 2026-10-01 (updated after the startup and stop fixes)
 
 **Fixed, committed, and verified on the arm:**
 
@@ -507,30 +646,40 @@ through the relay, 195/195 over serial). Two things changed:
 | Startup homing (unseeded command interface) | `a9364e0` | write 0.0 Hz at activation with the arm 7-13 deg from home |
 | Teleop outrunning the arm (velocity 0.37, scales x0.37) | `c096ea6` | no runtime latch |
 | Ctrl-C now stops the relay on the arm | `e9a0c29` | nothing on 9000 two seconds after the station's ssh ends |
+| Startup crash: seed from the read that proved the arm answers; -1 is never a limit | `5732b5d` | 10 of 10 launches seeded, no limit fallbacks |
+| A stop signal always stops the bridge and restores refresh mode; connect bounded at 5 s | `c667965` | 10 of 10 stopped 0.2-1.4 s after SIGTERM, exit 0, refresh mode 0, relay free |
 
-**BROKEN RIGHT NOW - fix first, before the operator launches again:**
+**Open, in order:**
 
-1. **The bridge crashes ~40% of launches** (above). Fix: make
-   `verify_readable()` RETURN the pose it read, and seed from that - no extra
-   unguarded read. Then `read_limits()`: retry each read, accept a value only
-   if it is within ~10 deg of the measured table (J1 +/-168, J2 +/-140, J3 and
-   J4 +/-150, J5 -155/+160, J6 +/-180), otherwise use the table and warn
-   loudly. Add tests for both, including a fake arm whose `get_angles` returns
-   -1 every other call, which is what the hardware actually does.
-2. **Find out why idle reads fail ~50% now.** Pose is the live suspect. If it
-   is the pose, the bridge's settle logic needs to treat "reads failing" as a
-   reason to back off, not just "recently wrote".
+1. **Why `get_angles` and `set_fresh_mode(1)` go unanswered about half the
+   time** while every other command is answered every time (entry "the board
+   does not ignore half its reads"). The first suspect is now the relay's echo
+   filter, not the board and not the pose. Next test: raw serial capture on the
+   Jetson with the relay stopped. This matters beyond startup: reads that are
+   answered every time would remove most of the reason for the settle window,
+   and an unanswered read costs the relay's 0.5 s wait.
+2. **The bridge does not check that refresh mode took.** Cheap to add:
+   `get_fresh_mode()` is answered every time.
+3. **The judder**, waiting on the operator. `scripts/mycobot_smoothness.py`
+   shows the same 10 degree joint1 move three ways (A: teleop's small-step
+   stream; B: one command; C: small steps at a slower speed) for them to judge
+   by eye. Not yet run. Speed (teleop capped at ~12.7 deg/s) is the next lever
+   after that, via measuring speeds 25-30, which is what Elephant's own code
+   uses.
 
-**Still open, waiting on the operator:** the judder.
-`scripts/mycobot_smoothness.py` shows the same 10 degree joint1 move three ways
-(A: teleop's small-step stream; B: one command; C: small steps at a slower
-speed) for them to judge by eye. Not yet run. Speed (teleop capped at ~12.7
-deg/s) is the next lever after that, via measuring speeds 25-30, which is what
-Elephant's own code uses.
+**For whoever tests next: stop a bridge by its own PID, and check the relay
+before relaunching.** `ros2 run` does not pass SIGTERM on, and one orphaned
+bridge makes every later launch fail in a different-looking way.
 
-**State of the arm at handoff:** refresh mode 0 (factory), error 0, servos on,
-joint4 at 122 deg. The reproduction relay was stopped by ending its station
-ssh, which the watchdog turns into a clean exit.
+```bash
+ssh er@192.168.0.184 "ss -tnH state established '( sport = :9000 )'"   # empty = free
+```
+
+**State of the arm at this update:** refresh mode 0, put back by the last of
+the ten launches (logged by the bridge, and acknowledged in the relay's log);
+servos on; pose `[6.32, -39.90, -79.10, 121.72, -1.93, 40.16]`, joint4 still at
+121.7 deg. The relay was stopped by ending its station ssh, and nothing is
+listening on 9000.
 
 ## Lessons from this investigation
 
@@ -570,3 +719,15 @@ ssh, which the watchdog turns into a clean exit.
 10. **The operator is part of the apparatus.** "What did you do to it?" is the
     cheapest question in the room and was asked last, once. Asked first since,
     it saved a wrong theory every time.
+11. **A signal handler that raises is only as good as every `except:` between
+    it and `main()`.** pymycobot's bare `except:` caught the
+    `KeyboardInterrupt`, and the bridge ignored SIGTERM. Set a flag, and let the
+    main loop read it.
+12. **Kill the process that holds the resource, not the one you started.**
+    `ros2 run` is a wrapper that does not pass SIGTERM on. Signalling it
+    orphaned a bridge that then held the single-client relay, and nine
+    relaunches failed behind it in three different-looking ways. Before the
+    next launch, prove the old PID is gone and the relay has no client.
+13. **Count by command before believing a rate.** "The board ignores half its
+    reads" was true of `get_angles` and false of every other read on the same
+    link. One aggregate number hid that the failures were specific.

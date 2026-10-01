@@ -1075,6 +1075,43 @@ explicitly, and the test for the guard has to be paired with a negative control
 fail. Without that control, an assertion that the domain is 97 would also pass
 on a machine that happened to be on 97 already, and would be proving nothing.
 
+### Two kills that miss a ROS node without saying so (2026-10-01)
+
+**`ros2 run` does not pass SIGTERM on.** It is a wrapper around the node's own
+process, installs no signal handler, and relies on the child receiving the same
+signal - "the subprocess will also receive the signal", in
+`ros2run/api/__init__.py`. That holds for Ctrl-C in a terminal, which signals
+the whole foreground process group. It does not hold for `kill <pid>` aimed at
+the wrapper: the wrapper dies, and the node is reparented to `systemd --user`
+and keeps running. On 2026-10-01 that left a `mycobot_bridge` holding the arm's
+single-client relay while nine relaunches failed behind it
+(`docs/mycobot-teleop-investigation.md`). Signal the node's own PID -
+`pgrep -P <ros2-run-pid>`, or start the entry point directly from
+`install/<pkg>/lib/<pkg>/` so that `$!` is the node.
+
+**In the assistant's shell, `grep` is ugrep, and it never matches a file with a
+NUL byte in it.** Claude Code's Bash tool defines `grep` as a shell function,
+from its shell snapshot, that runs a bundled ugrep with `-I` and
+`--ignore-files`. `-I` treats any input containing a NUL byte as binary and
+skips it, so this returns 1 although the string is there:
+
+```
+grep -q mycobot_bridge /proc/45439/cmdline; echo $?   # prints 1
+```
+
+`/proc/<pid>/cmdline` and `/proc/<pid>/environ` are NUL-separated, so every
+check built on them that way silently fails. A kill guard written like that
+refused to send - failing safe, but it would have failed safe forever. Use
+`tr '\0' ' ' < /proc/<pid>/cmdline | grep ...`, or `grep -a`, or
+`/usr/bin/grep`. **`--ignore-files` also makes `grep -r` skip everything
+`.gitignore` names**: from the workspace root it finds nothing under `install/`
+or `build/`, while naming `install/` explicitly does search it. Measured
+2026-10-01: ugrep 7.8.4 returned 1 on a plain file holding `a\0bash\0`, GNU
+grep 3.11 at `/usr/bin/grep` returned 0, and a recursive search from the root
+for a string only in `install/` found 0 files against GNU grep's 2. Scripts run
+as their own process get GNU grep and are not affected; this is the assistant's
+interactive shell only. `type grep` shows which one you have.
+
 ## 5. What the Pi actually has
 
 ```
