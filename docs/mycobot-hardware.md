@@ -79,7 +79,8 @@ before commanding anything after a power cycle. Section 6 |
    other joints are still to do.
 2. **Joints 2–4.** Only J1 and J6 have moved. J1's axis is vertical so it lifts
    nothing; J2 lifts the whole arm and is probably slower. **Confirm the base is
-   bolted before moving J2.**
+   bolted before moving J2.** The operator confirmed it bolted down on
+   2026-10-01.
 3. **Why reads collapse while moving.** Refresh mode helps measurably
    (p = 0.034) but does not fix it. This is the main open question.
    **Narrowed 2026-10-01:** a single read 0.15 s or more after one command

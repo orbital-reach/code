@@ -890,7 +890,7 @@ servos 1-3; 7.1 and 7.6 V for 5 and 6) match the ones `get_servo_voltages()`
 returned on 2026-09-30 (`docs/mycobot-hardware.md` section 0). That supports
 reading the byte that flips servo 6's checksum as its voltage.
 
-## HANDOFF - where this stands, 2026-10-01 (updated after the speed measurement)
+## HANDOFF - where this stands, 2026-10-01 (updated after the operator's speed decision)
 
 **Fixed, committed, and verified on the arm:**
 
@@ -915,19 +915,17 @@ reading the byte that flips servo 6's checksum as its voltage.
   to `scripts/mycobot_raw_serial.py`.
 - **Judder:** the operator could not tell teleop's step stream from a single
   command (entry "the judder demo").
+- **Speed: measured, and the operator keeps today's.** Joint1 does about 30
+  deg/s at speed 20, not 21 (entry "joint1's real speed"). The operator: "i like
+  the speed now". Nothing was raised. The comments that called 21 deg/s
+  measured were corrected in `259e327`, with every value unchanged. **An
+  adjustable speed is planned for later** - `docs/station-roadmap.md`, P5 - and
+  that item lists what it will need. The base was confirmed bolted down
+  (2026-10-01), so joints 2 and 3 can be measured when it is built.
 
 **Open, in order:**
 
-1. **Speed: MEASURED, decision pending.** Joint1 does about 30 deg/s at speed
-   20, 37 at 25 and 43-47 at 30 (entry "joint1's real speed"). The URDF's
-   `joint_velocity` (0.37 rad/s), the bridge's `MEASURED_DEGPS` (21) and
-   teleop's scales are all built on the old, low figure. That is conservative,
-   not dangerous, but it is about 30% slow, and it makes the servo finish each
-   step early and wait. Raising them is the operator's call. Before any raise,
-   measure joints 2 and 3 at the same speed: they lift the arm, and one shared
-   limit has to suit the slowest joint. `docs/mycobot-hardware.md` section 0
-   says to confirm the base is bolted down before moving joint 2.
-2. **Servos 4 and 5's packets arrive corrupt at the Jetson** (side
+1. **Servos 4 and 5's packets arrive corrupt at the Jetson** (side
    observation in "the board answers every read"). Probably the Jetson's copy
    of the bus rather than the servos; not pursued.
 

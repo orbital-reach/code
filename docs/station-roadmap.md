@@ -1316,6 +1316,36 @@ together.
 - [ ] `joy_source:=keyboard|arduino|gui|none`
 - [ ] `arm_teleop/arduino_teleop.py` with a fake-serial test
 - [ ] `/station/mission_event` and `/station/attention` stubs
+- [ ] **Operator-adjustable arm speed - DEFERRED by the operator,
+  2026-10-01.** They like teleop at today's speed and want a way to nudge it
+  slightly up or down later, not now. What it will need, from the measurements
+  that day (`docs/mycobot-teleop-investigation.md`, entry "joint1's real
+  speed"):
+  - **Three numbers move together**, or teleop either outruns the arm or
+    clamps itself. They are the URDF's `joint_velocity` (0.37 rad/s, in
+    `mycobot_280_macro.xacro`), the bridge's `MEASURED_SPEED` and
+    `MEASURED_DEGPS` (speed 20 and a 21 deg/s slew ceiling, in
+    `mycobot_bridge.py`), and `cartesian_teleop`'s `linear_scale` and
+    `angular_scale` (0.037 m/s and 0.185 rad/s). Their comments explain the
+    coupling.
+  - **There is headroom without touching the servo speed.** Joint1 really does
+    about 30 deg/s at speed 20, while teleop tops out near 12.7 deg/s - 0.6 of
+    `joint_velocity`. Raising `joint_velocity` toward the real 0.53 rad/s would
+    allow up to about 18 deg/s with the same 0.6 headroom, at the same servo
+    speed.
+  - **Faster than that needs a higher servo speed.** Joint1 does about 37 deg/s
+    at speed 25 and 43-47 at speed 30 (`scripts/mycobot_speed.py`).
+  - **Measure joints 2 and 3 before any increase.** They lift the arm against
+    gravity, and one shared limit has to suit the slowest joint. The base was
+    confirmed bolted down on 2026-10-01, which is the precondition
+    `docs/mycobot-hardware.md` section 0 sets for moving joint 2.
+    `mycobot_speed.py` allows only joints 1 and 6 today, so it needs extending
+    for 2 and 3, with care over which direction lifts.
+  - **Slower is always safe.** Scaling teleop's inputs down needs no
+    measurement.
+  - **Where the knob lives is open.** The `/joy`-only rule in
+    `station-contracts.md` governs what DRIVES the arm; read it before deciding
+    whether a speed setting is an input on `/joy` or a station setting.
 - [x] `python3-pyqt5` reaches a fresh machine — **already true, by the better
   mechanism.** See below.
 
