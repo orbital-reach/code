@@ -45,19 +45,10 @@ def hardware_params(doc):
     return out
 
 
-# ------------------------------------------------- the NaN activation trap
+# --------------------------------------------- what JTC reads on activation
 
-def test_the_position_command_interface_carries_an_initial_value():
-    """
-    D-020's second trap, and the only one with no runtime symptom.
-
-    The topic based plugin has no on_activate, so until something writes a
-    command the position command interface holds NaN - and the controller
-    publishes that NaN onward for the whole activation window. Nothing errors.
-    Seeding the command interface is the fix, and it has to be the COMMAND
-    interface: the state interface was already seeded and that did not help,
-    because they are separate storage.
-    """
+def _command_seeded():
+    """Map each arm joint to whether its POSITION command interface is seeded."""
     doc = expand()
     seeded = {}
     for joint in doc.getElementsByTagName('joint'):
@@ -70,36 +61,67 @@ def test_the_position_command_interface_carries_an_initial_value():
             params = [p.getAttribute('name')
                       for p in cmd.getElementsByTagName('param')]
             seeded[name] = 'initial_value' in params
-    assert seeded, 'the six arm joints should have position command interfaces'
-    assert all(seeded.values()), \
-        'un-seeded position command interfaces stream NaN on activation: %s' \
-        % [j for j, ok in seeded.items() if not ok]
+    return seeded
 
 
-def test_the_command_and_state_seeds_agree():
+def test_the_position_command_interface_starts_as_nan():
     """
-    A command seed that differs from the state seed is a step at startup.
+    REVERSED on 2026-10-01. This test used to assert the opposite.
 
-    If the command interface starts somewhere the state interface does not,
-    the first control cycle sees an error it never asked for and the arm is
-    commanded to close it.
+    joint_trajectory_controller's set_last_command_interface_value_as_state_
+    on_activation defaults to TRUE, and its own documentation says: "If they
+    have real numeric values, those will be used instead of state interfaces.
+    Therefore it is important set command interfaces to NaN ... or state
+    values when the hardware is started."
+
+    So NaN on the command interface is not a gap - it is how the controller
+    knows to fall back to measured state. A seed was added to "fix" D-020's
+    second trap, which misread this, and the seed handed the controller the
+    URDF home as a real numeric value: every activation then held the model's
+    home instead of where the arm stood. On one real startup that was 559
+    commands refused by the bridge's divergence guard, with the arm 50
+    degrees from home on joint4. The guard is why nothing moved.
+
+    The previous version of this test enforced that bug.
+    """
+    seeded = _command_seeded()
+    assert seeded, 'the six arm joints should have position command interfaces'
+    assert not any(seeded.values()), \
+        'a seeded command interface overrides measured state on activation: ' \
+        '%s' % [j for j, ok in seeded.items() if ok]
+
+
+def test_the_state_interface_keeps_its_seed():
+    """
+    Unseeding the COMMAND interface must not unseed the STATE one.
+
+    mock_components starts its state from this value, and with the command
+    interface NaN the controller falls back to exactly this state - so on
+    mock it is still where the arm begins. The two seeds were never
+    symmetric, which is what the reversed test above got wrong.
     """
     doc = expand()
-    for joint in doc.getElementsByTagName('joint'):
+    # Inside <ros2_control> only. getElementsByTagName('joint') also returns
+    # the URDF's kinematic <joint name="joint1" type="revolute">, which shares
+    # the name and has no interfaces at all - the first version of this test
+    # failed on exactly those, and the test it replaced only passed because
+    # it compared None with None for them.
+    control = doc.getElementsByTagName('ros2_control')
+    assert len(control) == 1, 'expected one ros2_control block'
+    checked = 0
+    for joint in control[0].getElementsByTagName('joint'):
         if joint.getAttribute('name') not in JOINTS:
             continue
-        seeds = {}
-        for tag in ('command_interface', 'state_interface'):
-            for node in joint.getElementsByTagName(tag):
-                if node.getAttribute('name') != 'position':
-                    continue
-                for p in node.getElementsByTagName('param'):
-                    if p.getAttribute('name') == 'initial_value':
-                        text = ''.join(c.nodeValue for c in p.childNodes
-                                       if c.nodeValue)
-                        seeds[tag] = float(text)
-        assert seeds.get('command_interface') == seeds.get('state_interface'), \
-            '%s seeds disagree: %s' % (joint.getAttribute('name'), seeds)
+        checked += 1
+        found = False
+        for node in joint.getElementsByTagName('state_interface'):
+            if node.getAttribute('name') != 'position':
+                continue
+            found = any(p.getAttribute('name') == 'initial_value'
+                        for p in node.getElementsByTagName('param'))
+        assert found, '%s lost its state seed' % joint.getAttribute('name')
+    assert checked == len(JOINTS), 'checked %d joints, not %d' % (
+        checked, len(JOINTS))
 
 
 # ------------------------------------------------------ the parameter seam

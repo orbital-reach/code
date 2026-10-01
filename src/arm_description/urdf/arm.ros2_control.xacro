@@ -9,17 +9,32 @@
        that swap happens. -->
   <xacro:macro name="arm_joint_interface" params="joint_name initial_position">
     <joint name="${joint_name}">
-      <!-- initial_value on the COMMAND interface, not just the state one.
-           The topic based plugin chosen in D-020 has no on_activate, so until
-           something writes a command the position command interface holds
-           NaN - and the controller publishes that NaN onward for the whole
-           activation window. Seeding it with the same pose as the state
-           interface means the first thing anybody reads is the home pose
-           rather than a quiet NaN. Harmless for mock and Gazebo, which both
-           already accept initial_value here. -->
-      <command_interface name="position">
-        <param name="initial_value">${initial_position}</param>
-      </command_interface>
+      <!-- NO initial_value on the COMMAND interface, on purpose. It starts
+           as NaN, and NaN is not a gap to be filled - it is the signal
+           joint_trajectory_controller is waiting for.
+
+           JTC's set_last_command_interface_value_as_state_on_activation
+           defaults to TRUE. Its own documentation, read out of
+           libjoint_trajectory_controller.so on 2026-10-01: "If they have real
+           numeric values, those will be used instead of state interfaces.
+           Therefore it is important set command interfaces to NaN ... or
+           state values when the hardware is started."
+
+           A seed here was added on 2026-10-01 and removed the same day. It
+           was meant to stop NaN streaming during activation (D-020's second
+           trap, which misread this). What it actually did was hand the
+           controller the URDF home pose as a real numeric value, so every
+           activation held the model's home instead of where the arm stood -
+           measured as 559 commands refused by mycobot_bridge's divergence
+           guard on one startup, with the arm 50 degrees from home on joint4.
+           The previous comment called the seed "harmless for mock and
+           Gazebo" without anyone having checked.
+
+           The NaN the seed was meant to stop is harmless where it goes:
+           mycobot_bridge's match_by_name drops NaN before it can latch, and
+           mock_components ran on exactly this line for the whole of the
+           project before the seed. -->
+      <command_interface name="position"/>
       <state_interface name="position">
         <param name="initial_value">${initial_position}</param>
       </state_interface>
