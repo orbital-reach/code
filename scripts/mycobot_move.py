@@ -119,16 +119,45 @@ MAX_SHORTFALL = 1.2      # degrees short of commanded before a leg is unusable
 
 
 def connect(args):
-    """Open the arm over serial on the Jetson, or over the relay."""
-    if not args.host and not os.path.exists(args.device):
+    """Open the arm over serial on the Jetson, or over the relay.
+
+    The relay address falls back to MYCOBOT_HOST/MYCOBOT_PORT, exactly as
+    mycobot_probe.py resolves it. The two scripts disagreed about this until
+    2026-09-30: the probe read the environment and this one did not, so the
+    address in ~/.config/arm_station/ros.env worked for reads and silently did
+    not for moves. A transport that resolves differently per script is a trap,
+    and it is worse here than in the probe, because this is the script that
+    makes the arm move.
+    """
+    host = args.host or os.environ.get('MYCOBOT_HOST')
+    port = args.port or int(os.environ.get('MYCOBOT_PORT', 9000))
+    if not host and not os.path.exists(args.device):
         sys.exit(
-            'No %s on this machine, so there is no arm here to move.\n'
+            'No %s on this machine, and no relay address, so there is no arm '
+            'here to move.\n'
             "Either run this on the arm's Jetson:\n"
             "    ssh er@<arm> '/usr/bin/python3 -' < scripts/mycobot_move.py\n"
-            'or point it at the relay with --host.' % args.device)
-    if args.host:
+            'or point it at the relay with --host, or set MYCOBOT_HOST in '
+            '~/.config/arm_station/ros.env.' % args.device)
+    if host:
         from pymycobot import MyCobot280Socket
-        mc = MyCobot280Socket(args.host, args.port)
+        try:
+            mc = MyCobot280Socket(host, port)
+        except ConnectionRefusedError:
+            sys.exit(
+                'Nothing is listening on %s:%d, so nothing was commanded.\n'
+                'The relay is almost certainly not running. Start it, in '
+                'another terminal:\n'
+                "    ssh er@%s '/usr/bin/python3 -' < scripts/jetson_relay.py\n"
+                'It writes nothing to the arm and Ctrl-C stops it. See '
+                'docs/mycobot-hardware.md section 4.' % (host, port, host))
+        except OSError as exc:
+            sys.exit(
+                'Cannot reach %s:%d - %s. Nothing was commanded.\n'
+                'Check the cable and `ping %s` first. The address comes from '
+                'MYCOBOT_HOST in ~/.config/arm_station/ros.env, and it depends '
+                'on a DHCP reservation that can only be verified in the '
+                'router.' % (host, port, exc, host))
     else:
         from pymycobot import MyCobot280
         mc = MyCobot280(args.device, args.baud)
@@ -707,8 +736,10 @@ def main(argv=None):
                         'Each is capped at %d' % MAX_SPEED)
     p.add_argument('--device', default='/dev/ttyTHS1')
     p.add_argument('--baud', type=int, default=1000000)
-    p.add_argument('--host', help='talk to the relay instead of serial')
-    p.add_argument('--port', type=int, default=9000)
+    p.add_argument('--host',
+                   help='talk to the relay instead of serial; default $MYCOBOT_HOST')
+    p.add_argument('--port', type=int,
+                   help='relay port; default $MYCOBOT_PORT or 9000')
     args = p.parse_args(argv)
 
     speed = min(args.speed, MAX_SPEED)

@@ -11,8 +11,10 @@ the probe cannot move the arm at all, so it is safe to run with an unbolted
 arm. This file is the other half of that split.
 """
 import importlib.util
+import os
 import pathlib
 import sys
+import types
 
 import pytest
 
@@ -202,6 +204,86 @@ def test_no_arm_here_is_a_message_not_a_traceback(move):
     with pytest.raises(SystemExit) as exc:
         move.connect(args)
     assert 'no arm here' in str(exc.value)
+
+
+def test_the_test_suite_cannot_see_the_real_arm():
+    """
+    Prove the conftest guard is live, because its absence is silent.
+
+    Without it, any test that calls connect() without a host inherits
+    MYCOBOT_HOST from ~/.config/arm_station/ros.env and opens a socket to the
+    robot on the bench. That is not a hypothetical: it happened on 2026-09-30,
+    and it was caught only because the connection was refused. A test asserting
+    the guard exists is cheaper than discovering it was removed.
+    """
+    assert os.environ.get('MYCOBOT_HOST') is None, \
+        'conftest.py must strip the arm address; see its docstring'
+    assert os.environ.get('MYCOBOT_PORT') is None
+
+
+def test_the_environment_supplies_the_address_like_the_probe_does(
+        move, monkeypatch):
+    """
+    MYCOBOT_HOST works here too, which it did not until 2026-09-30.
+
+    The probe read the environment and this script did not, so the address
+    configured once in ros.env served reads and silently not moves. Two
+    transports that resolve differently per script is the kind of difference
+    nobody remembers at a bench.
+    """
+    monkeypatch.setenv('MYCOBOT_HOST', '192.0.2.1')       # RFC 5737, unroutable
+    monkeypatch.setenv('MYCOBOT_PORT', '9')
+    seen = {}
+
+    def record(host, port):
+        """Stand in for the socket transport."""
+        seen['host'] = host
+        seen['port'] = port
+        return 'arm'
+
+    fake = types.ModuleType('pymycobot')
+    fake.MyCobot280Socket = record
+    fake.MyCobot280 = record
+    monkeypatch.setitem(sys.modules, 'pymycobot', fake)
+
+    args = Args()
+    args.host = None
+    args.port = None
+    args.device = '/nonexistent/ttyTHS1'      # so serial cannot be the path
+    assert move.connect(args) == 'arm'
+    assert seen == {'host': '192.0.2.1', 'port': 9}
+
+
+def test_a_refused_relay_is_a_message_not_a_traceback(move, monkeypatch):
+    """
+    Say the relay is not running, and say nothing was commanded.
+
+    This matters more here than in the probe: the operator has just asked for
+    motion and is watching the arm. "Nothing was commanded" is the fact they
+    need, and a ConnectionRefusedError from inside pymycobot does not carry it.
+    """
+    monkeypatch.setenv('MYCOBOT_HOST', '192.0.2.1')
+    monkeypatch.setenv('MYCOBOT_PORT', '9')
+
+    def refuse(*a, **kw):
+        """Stand in for a closed port."""
+        raise ConnectionRefusedError(111, 'Connection refused')
+
+    fake = types.ModuleType('pymycobot')
+    fake.MyCobot280Socket = refuse
+    fake.MyCobot280 = refuse
+    monkeypatch.setitem(sys.modules, 'pymycobot', fake)
+
+    args = Args()
+    args.host = None
+    args.port = None
+    with pytest.raises(SystemExit) as exc:
+        move.connect(args)
+    msg = str(exc.value)
+    assert 'Nothing is listening' in msg
+    assert 'nothing was commanded' in msg.lower(), 'the arm did not move'
+    assert 'jetson_relay.py' in msg, 'it should name the fix'
+    assert 'Traceback' not in msg
 
 
 def test_it_reports_a_joint_that_did_not_move(move, capsys):
