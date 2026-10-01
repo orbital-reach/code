@@ -40,6 +40,17 @@ import os
 # conftest import - before any test module loads - exactly as arm_station's
 # conftest sets QT_QPA_PLATFORM. Verified 2026-09-30: all 441 tests pass
 # unchanged on domain 97, so nothing here depended on reaching the real graph.
+#
+# ONE CAVEAT, AND IT IS UNEXPLAINED. Two ROS processes on domain 97 failed to
+# discover each other on this box on 2026-09-30, while the same test on domain
+# 98 worked immediately; docs/mycobot-hardware.md section 8 tabulates the four
+# cases measured. Separately, this machine's fastdds.xml whitelists one address
+# and sets useBuiltinTransports false, so LOCALHOST asks for a transport that
+# profile cannot carry - which means the isolation below may be coming from the
+# transport mismatch rather than from the domain number. Either way it is
+# isolation, which is the point. But a future test that spawns two processes
+# and expects them to talk would fail for reasons that have nothing to do with
+# the code under test, so read that section before debugging one.
 os.environ['ROS_DOMAIN_ID'] = '97'
 os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
 
