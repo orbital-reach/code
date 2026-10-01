@@ -86,8 +86,11 @@
     <param name="offsets_deg" value="$(var offsets_deg)"/>
   </node>
 
+  <!-- No robot_description parameter here, matching
+       arm_bringup/launch/control.launch.xml. RViz reads the description off
+       the /robot_description topic that robot_state_publisher latches, so
+       handing it the string as a parameter as well was cargo cult - it is not
+       a parameter rviz2 declares. -->
   <node pkg="rviz2" exec="rviz2" name="rviz2" if="$(var rviz)"
-        args="-d $(find-pkg-share arm_description)/rviz/view_arm.rviz">
-    <param name="robot_description" type="str" value="$(var robot_description)"/>
-  </node>
+        args="-d $(find-pkg-share arm_description)/rviz/view_arm.rviz"/>
 </launch>

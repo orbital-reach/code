@@ -119,6 +119,12 @@ def test_a_short_read_publishes_nothing(bridge):
 
 @pytest.mark.parametrize('reply', [
     None, [], [0.0] * 5, [0.0] * 7, 'garbage', [0.0, 0.0, 0.0, 0.0, 0.0, None],
+    # The int cases are here because their absence was a real bug, not for
+    # completeness. pymycobot signals failure with a bare int; -1 is truthy,
+    # so it survived `not angles` and reached len(-1), raising TypeError and
+    # killing the node. Every other shape above was imagined; this one is
+    # what the hardware actually returned on the first run that failed.
+    -1, 0, 1, 1.5, True,
 ])
 def test_every_unusable_read_is_refused(bridge, reply):
     """
@@ -168,6 +174,58 @@ def test_a_read_that_raises_is_caught_not_fatal(bridge):
         warning=said.append, error=said.append, info=said.append)
     assert node.read_pose() is None
     assert said, 'it should say something rather than fail silently'
+
+
+# ------------------------------------------------- the startup read check
+
+def _bare(bridge, arm):
+    """Build a node object with just enough on it to call verify_readable."""
+    node = object.__new__(bridge.MycobotStateBridge)
+    node.arm = arm
+    node.get_logger = lambda: types.SimpleNamespace(
+        warning=lambda m: None, error=lambda m: None, info=lambda m: None)
+    return node
+
+
+def test_an_arm_that_never_answers_refuses_to_start(bridge, monkeypatch):
+    """
+    A TCP connect to the vendor relay proves nothing, so prove it by reading.
+
+    The relay is listen(1), single-client and single-threaded: when another
+    client already holds it, a second connection is accepted by the kernel
+    and then never serviced. Without this check the node logs "connected",
+    publishes nothing, and the operator's only symptom is RViz complaining
+    that base_link does not exist - which is what happened on 2026-09-30.
+    """
+    monkeypatch.setattr(bridge.time, 'sleep', lambda s: None)
+    node = _bare(bridge, FakeArm([None]))
+    with pytest.raises(SystemExit) as exc:
+        node.verify_readable()
+    msg = str(exc.value)
+    assert 'ALREADY CONNECTED' in msg, 'it must name the usual cause'
+    assert 'single-client' in msg
+    assert '9000' in msg, 'it must show how to find the other client'
+    assert 'mycobot_probe.py' in msg, 'and what to run if nothing holds it'
+
+
+def test_an_arm_that_answers_is_allowed_to_start(bridge, monkeypatch):
+    """The happy path, so the guard is not refusing everything."""
+    monkeypatch.setattr(bridge.time, 'sleep', lambda s: None)
+    node = _bare(bridge, FakeArm([POSE_DEG]))
+    node.verify_readable()
+
+
+def test_a_slow_arm_is_given_several_tries(bridge, monkeypatch):
+    """
+    One bad read at startup is normal; a run of them is not.
+
+    The arm returns unusable values often enough that refusing on the first
+    failure would make startup flaky for no reason.
+    """
+    monkeypatch.setattr(bridge.time, 'sleep', lambda s: None)
+    node = _bare(bridge, FakeArm([None, None, POSE_DEG]))
+    node.verify_readable()
+    assert bridge.STARTUP_READ_TRIES >= 3
 
 
 # ------------------------------------------------------------- the mapping

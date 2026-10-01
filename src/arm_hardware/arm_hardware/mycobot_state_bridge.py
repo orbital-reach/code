@@ -66,6 +66,12 @@ DEFAULT_RATE_HZ = 25.0
 # Past this many consecutive bad reads it says so loudly, once.
 BAD_READ_COMPLAINT = 10
 
+# Reads attempted at startup before refusing to run. A TCP connect to the
+# vendor relay succeeds even when another client already owns it, so this is
+# the only thing that distinguishes "connected" from "will actually work".
+STARTUP_READ_TRIES = 5
+STARTUP_READ_GAP = 0.3
+
 
 def import_pymycobot(name):
     """
@@ -150,6 +156,7 @@ class MycobotStateBridge(Node):
             qos_profile_sensor_data)
 
         self.arm = self.connect()
+        self.verify_readable()
 
         self.published = 0
         self.bad_reads = 0
@@ -196,6 +203,51 @@ class MycobotStateBridge(Node):
         time.sleep(0.5)
         return arm
 
+    def verify_readable(self):
+        """
+        Prove the arm actually answers before claiming to be a state source.
+
+        A successful TCP connect to the vendor relay means nothing. The relay
+        is `listen(1)`, single-client, and single-threaded: if another client
+        already holds it, a second connection is ACCEPTED by the kernel's
+        backlog and then never serviced. So connect() succeeds, every read
+        times out, and without this check the node sits there logging
+        "connected" and publishing nothing.
+
+        That is the worst possible failure mode and it is not hypothetical -
+        it happened on 2026-09-30. A leftover background bridge held the
+        relay, the operator launched the conventions check, and what they saw
+        was RViz saying "Fixed Frame [base_link] does not exist" with no arm
+        on screen. Nothing in the output said the arm was unreachable; they
+        had to work back from an RViz frame error to a socket two machines
+        away. Failing loudly here, at startup, is what turns that into one
+        sentence.
+        """
+        for attempt in range(STARTUP_READ_TRIES):
+            if self.read_pose() is not None:
+                return
+            time.sleep(STARTUP_READ_GAP)
+        sys.exit(
+            'Connected to the arm but it did not answer %d reads, so nothing '
+            'would ever be published.\n'
+            '\n'
+            'On the vendor relay this almost always means SOMETHING ELSE IS '
+            'ALREADY CONNECTED. The relay is single-client and '
+            'single-threaded, so a second connection is accepted by the '
+            'kernel and then never serviced - which is why connecting '
+            'succeeded and reading did not.\n'
+            '\n'
+            'Find the other client:\n'
+            "    ssh er@$MYCOBOT_HOST \"ss -tnp | grep ':9000'\"\n"
+            'The usual culprits are scripts/mycobot_jog.py, another copy of '
+            'this bridge, or a launch file still running. On this machine:\n'
+            "    pgrep -af 'mycobot_state_brid[g]e'\n"
+            '(the bracket stops the pattern matching its own shell)\n'
+            '\n'
+            'If nothing holds it, the arm itself may be off or the relay may '
+            'have died - scripts/mycobot_probe.py check will say which.'
+            % STARTUP_READ_TRIES)
+
     def read_pose(self):
         """
         Return six floats, or None. Never a short list, never garbage.
@@ -205,10 +257,21 @@ class MycobotStateBridge(Node):
         """
         try:
             angles = self.arm.get_angles()
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, TypeError) as exc:
             self.get_logger().warning('read failed: %s' % exc)
             return None
-        if not angles or len(angles) != JOINT_COUNT:
+        # isinstance BEFORE len, because pymycobot signals failure by
+        # returning a bare int. -1 is truthy, so a `not angles` check passes
+        # it straight through to len(-1) and TypeError. That is not a
+        # hypothetical: it crashed this node on 2026-09-30, on the very first
+        # run where another client held the relay, and it got past a
+        # parametrised test covering None, [], five angles, seven angles, a
+        # string and a list containing None - every shape except the one this
+        # arm actually uses. get_basic_version() answers -1 here on every
+        # single call, and that was written down twice before this bug.
+        if not isinstance(angles, (list, tuple)):
+            return None
+        if len(angles) != JOINT_COUNT:
             return None
         try:
             return [float(a) for a in angles]

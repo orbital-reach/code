@@ -1917,3 +1917,66 @@ tests to domain 97 precisely so they *cannot* reach the live stack; every test
 there is single-process, and all 466 pass. But a future multi-process test on
 that domain would fail mysteriously, and this paragraph is what that session
 should find when it greps.
+
+### "Fixed Frame [base_link] does not exist", and two bugs behind it
+
+*EMPIRICAL, 2026-09-30.*
+
+The first time the operator ran
+`ros2 launch arm_hardware conventions_check.launch.xml`, RViz said **`base_link`
+does not exist** and drew no arm. Three things were wrong, in increasing order
+of interest.
+
+**1. A leftover process held the relay, and it was mine.** The relay accepts
+**one** client. A verification run left in the background still owned it. The
+evidence took one command, on the Jetson rather than on the station:
+
+```
+ss -tnp | grep ':9000'   ->   ESTAB 192.168.0.184:9000  192.168.0.220:48352  users:(("python3",pid=10715,fd=9))
+```
+
+One connection, from the OptiPlex, and `pgrep -af 'mycobot_state_brid[g]e'`
+named the owner. **The bracket in that pattern is load-bearing** — it stops the
+pattern matching the shell that runs it, which is the read-only face of the
+`pkill -f` trap in `station-gui-testing.md` section 4.
+
+**2. The failure mode was far worse than the failure.** The relay is
+`listen(1)` and single-threaded, so a *second* connection is accepted by the
+kernel's backlog and then **never serviced**. `connect()` therefore succeeds,
+every read times out, and the bridge logged "connected to the relay", logged
+"publishing joint_states at 25.0 Hz", and published nothing. The operator's
+only symptom was an RViz frame error two machines away from the cause.
+
+`verify_readable()` now does five reads at startup and refuses to run if none
+answer, naming the single-client cause and printing the two commands that find
+the other client. **A successful TCP connect to this relay is not evidence that
+anything works**, and that is the generalisable part.
+
+**3. The guard I was most confident about crashed on the commonest value.**
+Reproducing the contention did not produce the new message — it produced this:
+
+```
+TypeError: object of type 'int' has no len()
+```
+
+`pymycobot` signals failure by returning a bare **int**. `-1` is truthy, so it
+sailed past `if not angles` and reached `len(-1)`, and `except (OSError,
+ValueError)` does not catch `TypeError`. The length guard — written
+specifically to stop a bad message reaching `controller_manager` — was itself
+killed by a bad message.
+
+**The test suite had six parametrised cases and missed it.** `None`, `[]`, five
+angles, seven angles, a string, and a list containing `None`: every shape I
+could imagine, and not the one the hardware uses. **`get_basic_version()`
+answers `-1` on this unit on every single call, and that is written down twice
+in this very document.** Knowing a fact and testing it are different acts.
+
+`isinstance` now comes before `len`, `TypeError` is caught, and `-1, 0, 1, 1.5,
+True` are in the parametrised list with a comment saying they are there because
+their absence was a bug rather than for completeness.
+
+**The lesson is about where the cases came from.** Six invented cases passed and
+one real run found the defect in under a minute. When a function exists to
+tolerate a device's garbage, the garbage has to come from the device — the
+imagination's version of malformed is tidier than the hardware's, and tidier in
+exactly the direction that passes.
