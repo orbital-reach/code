@@ -735,7 +735,33 @@ receives them intact. The corruption is probably in the Jetson's copy of the
 bus, not at the servos, but that is a guess. The new parser does not care
 either way: it checks length, the closing byte and the opcode.
 
-## HANDOFF - where this stands, 2026-10-01 (updated after the relay parser fix)
+### 2026-10-01 - refresh mode is proved at startup, and -1 can no longer be restored
+
+With the relay's answers fixed, item 2 of the handoff was cheap. Two hazards,
+one method - `take_refresh_mode()`, in `044cc0a`:
+
+- **The bridge set refresh mode and never checked it took.** In queue mode the
+  arm works through every queued step, so it lags, and keeps moving after a key
+  is released, with nothing saying so. It now reads the mode back, retries up
+  to three times, and if it never takes, puts the old mode back and refuses to
+  start.
+- **It stored `get_fresh_mode()`'s return value, unchecked, as the mode to
+  restore on exit.** One unanswered read would have stored -1 and sent
+  `set_fresh_mode(-1)` on the way out - the same failure-code-as-data trap as
+  the joint limits. It now falls back to the factory 0, with a warning.
+
+On the arm, 3 of 3 launches through the fixed relay, every step answered first
+try:
+
+```
+get_fresh_mode      -> fe fe 03 17 00 fa   mode 0
+set_fresh_mode(1)   -> fe fe 03 16 01 fa   acknowledged - the answer the old relay threw away
+get_fresh_mode      -> fe fe 03 17 01 fa   mode 1, proved
+  ... 20 s of reads at 15 Hz ...
+set_fresh_mode(0)   -> fe fe 03 16 01 fa   on exit
+```
+
+## HANDOFF - where this stands, 2026-10-01 (updated after the refresh-mode check)
 
 **Fixed, committed, and verified on the arm:**
 
@@ -748,6 +774,7 @@ either way: it checks length, the closing byte and the opcode.
 | Startup crash: seed from the read that proved the arm answers; -1 is never a limit | `5732b5d` | 10 of 10 launches seeded, no limit fallbacks |
 | A stop signal always stops the bridge and restores refresh mode; connect bounded at 5 s | `c667965` | 10 of 10 stopped 0.2-1.4 s after SIGTERM, exit 0, refresh mode 0, relay free |
 | The relay no longer loses the board's replies | `7506e51` | at one pose: get_angles unanswered 49% -> 0 of 906; bridge reads 2 Hz -> 15.0 Hz; startup 1.6-3.3 s -> 0.65 s |
+| Refresh mode proved at startup; -1 never restored as a mode | `044cc0a` | 3 of 3 launches: mode read back as 1 first try, 0 restored on exit |
 
 **Open, in order:**
 
@@ -758,16 +785,13 @@ either way: it checks length, the closing byte and the opcode.
    usable, the bridge could report the arm's real pose while driving instead of
    the pose it sent. Needs the arm moving: a small joint1 move, with the
    operator watching.
-2. **The bridge does not check that refresh mode took.** Its
-   `set_fresh_mode(1)` now gets a real answer, so the return value means
-   something, and `get_fresh_mode()` afterwards is the cheaper proof.
-3. **The judder**, waiting on the operator. `scripts/mycobot_smoothness.py`
+2. **The judder**, waiting on the operator. `scripts/mycobot_smoothness.py`
    shows the same 10 degree joint1 move three ways (A: teleop's small-step
    stream; B: one command; C: small steps at a slower speed) for them to judge
    by eye. Not yet run. Speed (teleop capped at ~12.7 deg/s) is the next lever
    after that, via measuring speeds 25-30, which is what Elephant's own code
    uses.
-4. **Servos 4 and 5's packets arrive corrupt at the Jetson** (side
+3. **Servos 4 and 5's packets arrive corrupt at the Jetson** (side
    observation in "the board answers every read"). Probably the Jetson's copy
    of the bus rather than the servos; not pursued.
 
@@ -781,8 +805,9 @@ relay exactly as before - the fixed parser is the default, and
 ssh er@192.168.0.184 "ss -tnH state established '( sport = :9000 )'"   # empty = free
 ```
 
-**State of the arm at this update:** refresh mode 0, put back by the last A/B
-launch (logged by the bridge, and acknowledged in the relay's log); servos on;
+**State of the arm at this update:** refresh mode 0, put back by the last of
+the three refresh-mode check launches (logged by the bridge, and acknowledged
+in the relay's log); servos on;
 pose `[6.32, -39.90, -79.10, 121.72, -1.93, 40.16]`, unchanged all afternoon.
 The relay is stopped, nothing is listening on 9000, and the serial port is free.
 
