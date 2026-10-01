@@ -1757,3 +1757,53 @@ the domain is 97 also passes on a machine that was already on 97 and would be
 proving nothing. The full write-up, including why the domain has to be set at
 conftest import and not in a fixture, is in `docs/station-gui-testing.md`
 section 4.
+
+### The jitter, and a hypothesis that lasted one test
+
+*EMPIRICAL on the observation, HYPOTHESIS on the cause. 2026-09-30.*
+
+First teleop-shaped control of this arm was `scripts/mycobot_jog.py`, keyboard
+to relay, no ROS. It worked on the first run. The operator's verdict was **"it
+seemed a little jittery, but that's okay"** — and the jitter turned out to be
+worth more than the success.
+
+**The first explanation fitted the arithmetic and was wrong.** 12 deg/s at
+25 Hz is 0.48 deg per command, and this arm's measured steady-state error is
+0.77–1.05 deg, so every command was asking for less movement than the arm was
+already off by. That is a real mismatch and it was written up as the cause,
+with a `--tick-hz` flag added to fix it. At `--tick-hz 10` the step is 1.2 deg,
+clear of the error band, and the operator reported **it was still jittery**.
+So the explanation is **FALSIFIED**, and it took one run to find out — which is
+the argument for making the fix a flag instead of a new constant.
+
+**What survives is the opposite shape.** `send_angles` carries a speed, and
+speed 20 was measured at ~21 deg/s. Commanding 12 deg/s means the arm covers
+each step *faster* than the next command arrives and then waits:
+
+| `--tick-hz` | step | time to travel it at 21 deg/s | then idle for |
+|---|---|---|---|
+| 25 | 0.48° | 23 ms | 17 ms |
+| 10 | 1.20° | 57 ms | **43 ms** |
+
+Move, stop, move, stop. **Lowering the tick rate made each hop bigger, not
+smoother**, which is exactly what the operator saw, and it is why the second
+measurement discriminated between the two explanations when the first did not.
+
+**This is the first time the unmeasured speed table has blocked something
+concrete.** If the hypothesis holds, smoothness requires the commanded step to
+match what the servo actually travels in one control period — jog rate at the
+commanded speed's *measured* rate. Speed 20 is the only one known, its rate is
+21 deg/s, and that is the script's own ceiling, so the test needs either a
+measured slower speed or permission to jog at the ceiling. Until then the
+jitter stays, and it is cosmetic: `get_error_information()` read 0 before and
+after, all six servos stayed enabled, and sub-degree corrections at 12 deg/s on
+a 1030 g arm are nowhere near a load that damages anything.
+
+**The lesson is the same one this file keeps relearning, in a new costume.**
+The first explanation was not careless — the error band was measured, on this
+arm, that morning. It was a sound calculation over an incomplete model, with
+the servo's own motion profile left out of it, and it read exactly like a
+correct answer until a second run contradicted it. What made the difference was
+that the fix shipped as a tunable knob with the reasoning written beside it, so
+one command could test it. **A guess that can be falsified in one run is worth
+far more than a guess that gets built in.**

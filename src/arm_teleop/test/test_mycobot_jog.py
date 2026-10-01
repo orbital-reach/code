@@ -543,25 +543,30 @@ def test_the_report_compares_against_the_recorded_numbers(jogmod, capsys):
     assert '19-78' in out, 'the dead time'
 
 
-def test_it_warns_when_a_command_is_below_the_arms_own_error(jogmod, capsys):
+def test_it_reports_the_idle_gap_between_commands(jogmod, capsys):
     """
-    The measured cause of the jitter the operator reported on 2026-09-30.
+    The surviving jitter hypothesis, after the first one was falsified.
 
-    12 deg/s at 25 Hz is 0.48 deg per command while this arm's steady-state
-    error is 0.77-1.05 deg, so every command asked for less than it was
-    already off by. That is arithmetic, not a mystery, and the script should
-    say so rather than leaving the operator to wonder whether it is broken.
+    The first explanation was that 0.48 deg per command sat under the arm's
+    0.77-1.05 deg error band. --tick-hz 10 gives 1.2 deg, clear of that band,
+    and the operator reported it still jittery - so that explanation is dead.
+    What is left is the opposite shape: at 12 deg/s the arm covers each step
+    faster than the next command arrives and then waits, so it hops. The
+    report prints that gap, because it is the number the next experiment
+    turns on.
     """
-    jogmod.report([0.005] * 20, [0.04] * 20, 1.0, tick_hz=25.0, degps=12.0)
-    out = capsys.readouterr().out
-    assert 'ERROR BAND' in out
-    assert '--tick-hz' in out, 'it should name the knob that fixes it'
-
-
-def test_it_does_not_warn_when_the_command_clears_the_error_band(jogmod, capsys):
-    """A warning that fires always teaches nothing."""
     jogmod.report([0.005] * 20, [0.1] * 20, 1.0, tick_hz=10.0, degps=12.0)
-    assert 'ERROR BAND' not in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert 'idle between commands' in out
+    assert 'FINISHES EACH STEP AND WAITS' in out
+    assert 'hypothesis' in out.lower(), 'it must not be stated as measured'
+
+
+def test_it_does_not_cry_hop_when_the_step_fills_the_period(jogmod, capsys):
+    """A warning that fires always teaches nothing."""
+    jogmod.report([0.005] * 20, [0.05] * 20, 1.0,
+                  tick_hz=20.0, degps=jogmod.MEASURED_DEGPS)
+    assert 'FINISHES EACH STEP AND WAITS' not in capsys.readouterr().out
 
 
 def test_the_command_rate_is_tunable_and_changes_the_step(jogmod):

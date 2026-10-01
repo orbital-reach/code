@@ -71,16 +71,29 @@ MEASURED_DEGPS = 21.0
 JOG_DEGPS = 12.0
 
 LIMIT_MARGIN = 5.0        # degrees clear of the firmware's own stops
-# COMMANDS PER SECOND while a key is held. 25 Hz was the first guess and it
-# made the arm visibly jittery on 2026-09-30, for a reason that is arithmetic
-# rather than mysterious: 12 deg/s at 25 Hz is 0.48 deg per command, while the
-# arm's own measured steady-state error is 0.77-1.05 deg. Every command asked
-# for less than half the error it already had, so the servo got a new target
-# before settling on the last one and send_angles restarted its speed profile
-# each time. Fewer, larger commands should be smoother at no cost in latency,
-# because the first command still goes out the instant the key goes down -
-# only the granularity of continued motion changes. Tunable so that is a
-# measurement and not another guess.
+# COMMANDS PER SECOND while a key is held.
+#
+# 25 Hz felt jittery to the operator on 2026-09-30. The first explanation was
+# that 12 deg/s at 25 Hz is 0.48 deg per command, under the arm's measured
+# 0.77-1.05 deg steady-state error, so each command asked for less than the
+# arm was already off by. That explanation is FALSIFIED: --tick-hz 10 gives
+# 1.2 deg per command, clear of the error band, and it was still jittery.
+#
+# The surviving hypothesis is the opposite shape, and it is still a
+# HYPOTHESIS. send_angles carries a speed, and speed 20 was measured at
+# ~21 deg/s. Asking for 12 deg/s means the arm covers each step FASTER than
+# the next command arrives and then waits: at 10 Hz it travels 1.2 deg in
+# ~57 ms and sits idle for 43 ms. Move, stop, move, stop. Lowering the tick
+# rate makes each hop bigger rather than smoothing anything, which is what
+# the operator saw.
+#
+# If that is right, smoothness needs the commanded step to match what the
+# servo really travels in one period - step = measured_degps / tick_hz with
+# the jog rate at the commanded speed's measured rate - and getting there for
+# any speed other than 20 needs the speed table measured. That is the first
+# time the speed table has blocked something concrete rather than being
+# merely unmeasured. Testing it means jogging at ~21 deg/s, which is the
+# ceiling, so it is deliberately not done casually.
 TICK_HZ = 25.0
 COUNTDOWN = 5             # seconds of warning before the first command
 
@@ -254,12 +267,17 @@ def report(sends, ticks, elapsed, tick_hz=TICK_HZ, degps=JOG_DEGPS):
         rate = 1.0 / (sum(ticks) / len(ticks))
         print('  achieved command rate     %.1f Hz  (asked for %.0f Hz)'
               % (rate, tick_hz))
-        print('  degrees per command       %.2f deg'
-              % (degps / tick_hz))
-        if degps / tick_hz < 0.77:
-            print("  THAT IS BELOW THE ARM'S OWN 0.77-1.05 deg ERROR BAND, so")
-            print('  each command asks for less than the arm is already off by.')
-            print('  Expect jitter. Try a lower rate: --tick-hz 10')
+        hop = degps / tick_hz
+        idle = max(0.0, 1.0 / tick_hz - hop / MEASURED_DEGPS)
+        print('  degrees per command       %.2f deg' % hop)
+        print('  idle between commands     %.0f ms, if speed %d really runs '
+              '%.0f deg/s' % (idle * 1e3, MEASURED_SPEED, MEASURED_DEGPS))
+        if idle > 0.02:
+            print('  THE ARM FINISHES EACH STEP AND WAITS, which is the')
+            print('  leading hypothesis for the jitter. Smooth motion wants')
+            print('  the step to match what the servo travels in one period,')
+            print('  so a jog rate near %.0f deg/s. UNTESTED above the '
+                  'ceiling.' % MEASURED_DEGPS)
         if rate < tick_hz * 0.8:
             print('  THE LOOP DID NOT KEEP UP. The commanded rate is the one')
             print('  that matters for feel, and it fell more than 20% short.')
@@ -429,10 +447,15 @@ def main(argv=None):
     per_command = args.degps / args.tick_hz
     print('  %.1f deg/s at %.0f Hz = %.2f deg per command.'
           % (args.degps, args.tick_hz, per_command))
-    if per_command < 0.77:
-        print('  WARNING: that is below the 0.77-1.05 deg error this arm was')
-        print('  measured to have, so each command asks for less than it is')
-        print('  already off by. This is the known cause of jitter.')
+    idle_ms = max(0.0, 1.0 / args.tick_hz
+                  - per_command / MEASURED_DEGPS) * 1e3
+    if idle_ms > 20.0:
+        print('  At speed %d (~%.0f deg/s) the arm covers that in %.0f ms and '
+              'then waits %.0f ms.' % (MEASURED_SPEED, MEASURED_DEGPS,
+                                       per_command / MEASURED_DEGPS * 1e3,
+                                       idle_ms))
+        print('  Expect visible hopping. This is a HYPOTHESIS, not a measured')
+        print('  cause - see the TICK_HZ comment.')
 
     print('== connecting ==')
     mc = connect(args)
