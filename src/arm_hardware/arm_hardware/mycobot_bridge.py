@@ -105,12 +105,33 @@ LIMIT_MARGIN = 5.0
 # interface, which is what D-020's trap names, prevents NaN and does nothing
 # about this.
 #
-# A legitimate command stream never diverges far from measurement: the
-# trajectory controller interpolates at 100 Hz, so each setpoint sits beside
-# the current state. Divergence therefore always means the controller is
-# working from state the arm never reported, and refusing is both safe and
-# diagnostic. The arm stops instead of travelling, and says why.
+# ARMED AT STARTUP ONLY, and the reason is a bug this guard caused.
+#
+# The first version refused any divergent command, forever. On the first real
+# teleop session on 2026-10-01 that froze the arm a second in: cartesian_teleop
+# commanded faster than the arm could follow (the URDF's velocity limit was an
+# estimate 2.7x too high), the gap crossed this threshold, and every command
+# after was refused. With closed_loop false, cartesian_teleop never pulls its
+# target back toward measurement, so the gap never closed and no key could
+# clear it. The operator saw "very jerky, then it stopped responding".
+#
+# cartesian_teleop's own _yield_if_diverged documents this exact design as a
+# bug it already fixed - "the hold was permanent ... no key could clear it" -
+# and this guard rebuilt it one layer down.
+#
+# The fix follows from what the guard is actually FOR. Divergence before the
+# first accepted command means the controller is acting on the URDF's
+# initial_value instead of on measurement, and refusing is right: the arm has
+# not moved and the cause is unambiguous. Once a command within range HAS been
+# accepted, the controller provably has real state, so later divergence only
+# means the arm is lagging a fast command - which the slew limiter already
+# bounds, and which closes on its own when the operator lets go.
 MAX_COMMAND_DIVERGENCE_DEG = 15.0
+
+# Seconds between repeats of the refusal message. Announcing once let it
+# scroll away under the launch's other output; announcing every tick buries
+# everything else at 100 Hz.
+REFUSAL_REPEAT_S = 5.0
 
 # Commands closer than this to what was last sent are not worth a round trip
 # on a single-client relay. Well under the arm's own 0.77-1.05 deg
@@ -233,7 +254,7 @@ class MycobotBridge(Node):
         self.measured_deg = list(measured)
         self.have_command = False
         self.refused = 0
-        self.refusal_announced = False
+        self.last_refusal_log = None
         self.get_logger().info(
             'seeded from the arm at %s'
             % ' '.join('%.2f' % d for d in measured))
@@ -366,6 +387,10 @@ class MycobotBridge(Node):
         the URDF's initial_value instead of on measurement, which is a
         failure with no other symptom than the arm travelling.
         """
+        if self.have_command:
+            # Disarmed: see MAX_COMMAND_DIVERGENCE_DEG for why a runtime
+            # refusal is a latch and a startup refusal is not.
+            return False
         limit = float(self.get_parameter('max_command_divergence_deg').value)
         worst_name, worst_gap = None, 0.0
         for i, name in enumerate(self.joint_names):
@@ -379,8 +404,10 @@ class MycobotBridge(Node):
         if worst_gap <= limit:
             return False
         self.refused += 1
-        if not self.refusal_announced:
-            self.refusal_announced = True
+        now = time.monotonic()
+        if self.last_refusal_log is None \
+                or now - self.last_refusal_log >= REFUSAL_REPEAT_S:
+            self.last_refusal_log = now
             self.get_logger().error(
                 'REFUSING a command that asks %s to move %.1f deg from where '
                 'the arm actually is, which is more than the %.1f deg '

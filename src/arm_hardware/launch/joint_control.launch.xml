@@ -77,8 +77,14 @@
        and publishes its state topic, which is NOT /joint_states: that one
        belongs to joint_state_broadcaster below, and RViz reads it from there
        as it does on every other bringup path. -->
+  <!-- output="both", not "screen". With screen, the bridge's own
+       diagnostics - its rates, its clamp and refusal counters, the reason it
+       refused - went only to the operator's terminal, and ~/.ros/log kept
+       nothing but "process started". When the first teleop session froze on
+       2026-10-01 that left the cause to be reconstructed from arithmetic
+       instead of read from a log. -->
   <node pkg="arm_hardware" exec="mycobot_bridge" name="mycobot_bridge"
-        output="screen">
+        output="both">
     <param name="joint_commands_topic" value="$(var joint_commands_topic)"/>
     <param name="joint_states_topic" value="$(var joint_states_topic)"/>
   </node>

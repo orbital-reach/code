@@ -1039,8 +1039,29 @@ class CartesianTeleop(Node):
         # camera mount), falls back to the heading-only frame. Stay upright
         # (the gravity lock) overrides it with true world up either way.
         self.declare_parameter('camera_frame', 'wrist_optical_frame')
-        self.declare_parameter('linear_scale', 0.10)    # m/s at full deflection
-        self.declare_parameter('angular_scale', 0.5)    # rad/s at full deflection
+        # ALL FOUR speed scales below were 0.37x their old values on
+        # 2026-10-01, and the factor is not a choice - it is the ratio by
+        # which the URDF's joint velocity limit fell when it was replaced
+        # with a measurement (1.0 estimated -> 0.37 rad/s, the myCobot's
+        # measured rate at the one speed the bridge sends).
+        #
+        # Why scale them at all: the step ceiling is JOINT_SPEED_HEADROOM x
+        # that limit, so it fell from 0.6 to 0.222 rad/s, while these stayed
+        # at 0.5. Every input then asked for ~2.25x what the ceiling allows,
+        # and the bisection in the IK loop clamps by halving - full, 1/2,
+        # 1/4. At 2.25x, 1/2 is still too fast and 1/4 fits, and as the pose
+        # moves the IK's joint rates drift across that 2x boundary, so the
+        # speed JUMPS by a factor of two between ticks at 50 Hz. That is the
+        # likeliest mechanism behind the first real teleop session's
+        # "very jerky".
+        #
+        # Why exactly 0.37: the old scales sat at 83% of the old ceiling
+        # (0.5 of 0.6). The same factor keeps them at 83% of the new one
+        # (0.185 of 0.222), so teleop behaves identically relative to its
+        # limits - just honestly slower, because the arm is. It applies to
+        # the Gazebo myCobot too, which now moves at the real arm's speed.
+        self.declare_parameter('linear_scale', 0.037)   # m/s at full deflection
+        self.declare_parameter('angular_scale', 0.185)  # rad/s at full deflection
         # Re-seed IK from measured joint state every tick instead of chaining
         # our own commands. Off by default: against mock hardware the command
         # chain is exact and re-seeding only injects controller lag. Turn it
@@ -1072,7 +1093,7 @@ class CartesianTeleop(Node):
         # for covering ground. It is capped again by max_step below, so it
         # can never command past the velocity the URDF permits however it
         # is set.
-        self.declare_parameter('joint_jog_scale', 0.5)
+        self.declare_parameter('joint_jog_scale', 0.185)  # 0.37x; see linear_scale
         # Target pose for HOME, in this chain's joint order. Empty means
         # "wherever the arm was when this node seeded", which is right for
         # whichever model is loaded without anyone having to wire it up:
@@ -1098,7 +1119,7 @@ class CartesianTeleop(Node):
         # rad/s at full deflection for HEAD mode's aim controls. Same
         # reasoning as joint_jog_scale, and capped by max_step the same way:
         # aiming is a deliberate act, not a way to cover ground.
-        self.declare_parameter('head_jog_scale', 0.5)
+        self.declare_parameter('head_jog_scale', 0.185)  # 0.37x; see linear_scale
         # Which joints HEAD mode's aim axes drive, in the order
         # [turn, nod, swing, spin]. A PARAMETER rather than four constants
         # because the role a joint plays is a property of the robot, not of

@@ -91,7 +91,7 @@ def _bare(mod, arm=None, max_step=0.84, limits=None, resend=False,
     node.sent_deg = list(POSE_DEG)
     node.measured_deg = list(POSE_DEG)
     node.refused = 0
-    node.refusal_announced = False
+    node.last_refusal_log = None
     node.max_step = max_step
     node.speed = mod.MEASURED_SPEED
     node.have_command = False
@@ -270,12 +270,14 @@ def test_a_normal_setpoint_beside_the_measured_pose_is_accepted(mod):
     assert arm.commanded[-1][0][0] == pytest.approx(POSE_DEG[0] + 2.0)
 
 
-def test_the_refusal_is_announced_once_not_every_tick(mod):
+def test_the_refusal_is_throttled_not_logged_every_tick(mod):
     """
     A controller holding a stale target republishes it at 100 Hz.
 
-    Logging each refusal would bury every other message in the launch output,
-    which is where the actual diagnosis has to be readable.
+    Logging each refusal would bury every other message in the launch output.
+    Logging it ONCE was the first version, and it let the one message that
+    explained the problem scroll away under everything else - so it repeats,
+    every few seconds, until the cause is fixed.
     """
     said = []
     node = _bare(mod, divergence=mod.MAX_COMMAND_DIVERGENCE_DEG)
@@ -286,6 +288,51 @@ def test_the_refusal_is_announced_once_not_every_tick(mod):
     assert node.refused == 25
     assert len(said) == 1, 'it should say it once'
     assert 'initial_value' in said[0], 'and name the cause'
+
+
+def test_the_guard_does_not_latch_once_a_command_has_been_accepted(mod):
+    """
+    THE regression this guard caused, pinned so it cannot come back.
+
+    The first version refused any divergent command, forever. On the first
+    real teleop session that froze the arm a second in: cartesian_teleop
+    commanded faster than the arm could follow, the gap crossed 15 degrees,
+    and every command after was refused. With closed_loop false nothing ever
+    pulled the target back, so no key could clear it.
+
+    cartesian_teleop's own _yield_if_diverged documents that exact design as
+    a bug it had already fixed. Once a command has been accepted the
+    controller provably has real state, so divergence only means lag - which
+    the slew limiter bounds - and refusing it is a latch.
+    """
+    arm = FakeArm()
+    node = _bare(mod, arm, divergence=mod.MAX_COMMAND_DIVERGENCE_DEG)
+    # A plausible first command: accepted, which proves real state.
+    node.on_command(_msg(['joint1'], [math.radians(POSE_DEG[0] + 2.0)]))
+    assert node.have_command is True
+    # Now teleop runs ahead, as it did with the old velocity limit.
+    node.on_command(_msg(['joint1'], [math.radians(POSE_DEG[0] + 40.0)]))
+    for _ in range(10):
+        node.on_write()
+    assert node.refused == 0, 'a runtime divergence must not be refused'
+    assert arm.commanded, 'the arm must keep following, slew limited'
+    stepped = arm.commanded[-1][0][0] - POSE_DEG[0]
+    assert stepped <= 10 * node.max_step + 2.0 + 1e-6, \
+        'and still no faster than the limiter allows'
+
+
+def test_the_guard_is_still_armed_before_any_command(mod):
+    """
+    Disarming at runtime must not disarm it at startup.
+
+    The startup case is what the guard exists for: before the first accepted
+    command, divergence means the controller is acting on the URDF's
+    initial_value. Refusing there is correct - the arm has not moved, and the
+    cause is unambiguous.
+    """
+    node = _bare(mod, divergence=mod.MAX_COMMAND_DIVERGENCE_DEG)
+    assert node.have_command is False
+    assert node.diverges({'joint3': math.radians(-76.2)}) is True
 
 
 def test_divergence_is_measured_from_what_the_arm_reports(mod):

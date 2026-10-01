@@ -92,34 +92,48 @@
                     joint5=[-2.70526,  2.79252],
                     joint6=[-3.12414,  3.12414])}"/>
 
-    <!-- STILL ESTIMATED, but no longer unmeasured - and the guess is too
-         GENEROUS, which is the dangerous direction.
-
-         MEASURED 2026-09-30 by timing joint 1 through known angles
-         (scripts/mycobot_move.py, its ramp mode; see
-         docs/mycobot-hardware.md section 6):
+    <!-- MEASURED, and it is the rate of the one speed the bridge sends.
 
            joint 1 at speed 20 of 100 -> 0.37-0.40 rad/s
 
-         So at speed 20 this 1.0 is 2.5-2.7x higher than the arm achieves, and
-         cartesian_teleop - which derives its per-tick step ceiling from this
-         number - would command steps the servos cannot follow. That is exactly
-         the failure the previous version of this comment predicted.
+         Timed through known angles on 2026-09-30 (scripts/mycobot_move.py,
+         its ramp mode; docs/mycobot-hardware.md section 6). This takes the
+         LOW end of that range on purpose: a ceiling set above what the arm
+         delivers is the dangerous direction, and the high end would be.
 
-         It is NOT replaced yet, because this value is a MAXIMUM and speed 20
-         is not the arm's maximum speed. Do NOT scale 0.37 rad/s up to speed
-         100: that extrapolation is the mistake CLAUDE.md now has a section
-         about. The rule instead, which needs no extrapolation ever:
+         WHY THIS IS NOT A MAXIMUM, and why that is correct. The arm is faster
+         at higher speed settings, so 0.37 rad/s is not what the hardware can
+         do. It is what arm_hardware's mycobot_bridge actually COMMANDS,
+         because the bridge sends speed 20 and nothing else. The rule:
 
            teleop sends only a speed that has been measured, and this value is
            that speed's measured rate.
 
-         Blocked on: the speed table (mycobot_move.py, its speeds mode),
-         and whether
-         joints 2-4 need their own figures. Joint 1's axis is vertical so it
-         lifts nothing; joint 2 lifts the whole arm and is probably slower, so
-         one shared number may not survive. -->
-    <xacro:property name="joint_velocity" value="1.0"/>
+         Do NOT scale 0.37 up to speed 100. That extrapolation is the mistake
+         CLAUDE.md has a section about. To go faster, measure another speed
+         (the speeds mode of the same script), raise the bridge's speed to
+         it, and put that speed's measured rate here - all three, together.
+
+         WHAT THE OLD VALUE COST, measured on 2026-10-01. This was 1.0, marked
+         ESTIMATED with a note predicting exactly this failure.
+         cartesian_teleop derives its step ceiling as 0.6 of this number, so
+         it commanded up to 0.6 rad/s - 34 deg/s - while the bridge's slew
+         limiter delivers 21. The gap opened at about 13 deg/s, crossed the
+         bridge's divergence guard a second into the first real teleop
+         session, and the arm stopped responding. The operator reported it as
+         very jerky and then unresponsive. At 0.37 the ceiling is 0.22 rad/s,
+         12.7 deg/s, comfortably under what the arm follows.
+
+         STILL ONE NUMBER FOR SIX JOINTS, which is the remaining assumption.
+         Only joint 1 was timed, and its axis is vertical so it lifts nothing.
+         joint 2 lifts the whole arm and may well be slower under gravity. The
+         0.6 headroom in cartesian_teleop leaves 40 percent margin, which is
+         why one shared figure is defensible for now and not forever.
+
+         This also slows the Gazebo myCobot to match, deliberately: a
+         simulator that moves faster than the arm it stands in for teaches
+         the operator the wrong reflexes. -->
+    <xacro:property name="joint_velocity" value="0.37"/>
 
     <!-- ESTIMATED effort ceilings, N.m. Derived - not invented - from the
          masses below, as the worst-case STATIC GRAVITY torque over 200k

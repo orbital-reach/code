@@ -37,6 +37,39 @@ from urdf_parser_py.urdf import URDF
 import xacro
 import yaml
 
+# The jog scale every arrival budget below was sized against. Recorded rather
+# than imported, because it is history: it is what the numbers in those tests
+# MEANT when they were written.
+ORIGINAL_JOG_SCALE = 0.5
+
+
+def arrive(fixture, ticks):
+    """
+    Scale a tick budget that has to ARRIVE somewhere.
+
+    These budgets - into a joint stop, onto the floor, out to the edge of
+    reach - were sized when the URDF's joint velocity limit was a 1.0 rad/s
+    estimate. On 2026-10-01 it became the measured 0.37, and every jog scale
+    in cartesian_teleop fell by the same factor, so motion that took N ticks
+    now takes N / 0.37. Derived from the live node rather than hardcoded, so
+    the next change to the limit adjusts these too instead of quietly making
+    them short again.
+
+    ONLY for budgets whose assertion depends on how far the arm got. A test
+    that computes its expectation FROM the tick count - the 1:1 swing test -
+    keeps the raw count, or it would check a scaled motion against an
+    unscaled prediction.
+
+    And it applies to PASSING tests, which is the part that is easy to miss.
+    test_running_out_of_reach_is_not_the_wall stayed green at the new speed
+    by never reaching its reach limit at all: it asserts the arm stayed short
+    of the wall, which a slower arm satisfies trivially. A test can stop
+    testing its claim without failing.
+    """
+    return int(math.ceil(
+        ticks * ORIGINAL_JOG_SCALE / fixture.node.joint_jog_scale))
+
+
 NUM_BUTTONS = 14
 
 # The pose the bare myCobot started in until the flexible gripper moved home
@@ -187,7 +220,7 @@ def test_jogging_a_joint_into_its_stop_ends_just_short_of_it(arm, urdf):
     for _ in range(5):
         arm.press(BUTTON_JOINT_NEXT)
     assert arm.node.joint_names[arm.node.selected] == 'joint6'
-    arm.run(500, {0: 1.0})
+    arm.run(arrive(arm, 500), {0: 1.0})
     hi = urdf_limits[5][1]
     assert arm.node.q_cmd[5] == pytest.approx(hi - JOINT_LIMIT_MARGIN, abs=1e-9)
     assert max(m.points[0].positions[5] for m in arm.sent) < hi - JOINT_LIMIT_MARGIN / 2
@@ -331,7 +364,7 @@ def test_aiming_carries_the_gripper_round_with_it(arm):
     """
     arm.press(BUTTON_HEAD_MODE)
     before = arm.tool().M
-    arm.run(25, {AXIS_HEAD_TURN: 1.0})
+    arm.run(arrive(arm, 25), {AXIS_HEAD_TURN: 1.0})
     slip = kdl.Rotation(before.Inverse() * arm.tool().M).GetRot().Norm()
     assert slip > 0.1, 'the head turned but the gripper did not follow'
 
@@ -377,7 +410,7 @@ def test_the_ground_parallel_lock_levels_the_head(arm):
     aim roughly, then ask for the preset.
     """
     arm.press(BUTTON_HEAD_MODE)
-    arm.run(170, {AXIS_HEAD_NOD: 1.0})
+    arm.run(arrive(arm, 170), {AXIS_HEAD_NOD: 1.0})
     assert arm.elevation_deg() > -15.0, 'the nod did not get near level'
 
     arm.press(BUTTON_LOCK_HORIZONTAL)
@@ -535,15 +568,39 @@ def test_releasing_the_lock_gives_the_aim_controls_back(arm):
     arm.press(BUTTON_LOCK_FREE)
 
     before = arm.elevation_deg()
-    arm.run(25, {AXIS_HEAD_NOD: 1.0})
+    arm.run(arrive(arm, 25), {AXIS_HEAD_NOD: 1.0})
     assert arm.elevation_deg() > before + 5.0
 
 
 def test_tilt_turns_about_the_frames_left_axis(arm):
+    """
+    Tilting must raise the head: rotation about the control frame's left axis.
+
+    Runs until the head has risen 5 degrees, capped, rather than for a fixed
+    number of ticks - the pattern the lock and HOME tests already use, which
+    adapts to speed on its own and fails loudly instead of vacuously.
+
+    It used a fixed 25 ticks, and that was fragile in a way nobody could see:
+    measured at HEAD on 2026-10-01 it reached +5.27 degrees against a 5.0
+    threshold, passing by 0.27. When the joint velocity limit became the
+    measured 0.37 rad/s and every jog scale fell by the same factor, scaling
+    this budget by that factor should have restored 5.27 exactly - and it gave
+    3.61. TILT DOES NOT SCALE WITH THE OTHERS, and that is only partly
+    explained: LMA runs at KDL's default absolute eps of 1e-5 with orientation
+    weighted 0.01, so the weighted per-tick tilt error fell from 1e-4 to
+    3.7e-5 and now sits much nearer the solver's stopping floor. But the
+    solver re-solves from an exact Cartesian target every tick, which predicts
+    a constant lag rather than the proportional loss measured. Recorded as
+    open rather than smoothed over.
+    """
     arm.press(BUTTON_HEAD_MODE)
     before = arm.elevation_deg()
-    arm.run(25, {AXIS_HEAD_TILT: -1.0})
-    assert arm.elevation_deg() > before + 5.0
+    for _ in range(arrive(arm, 400)):
+        arm.run(1, {AXIS_HEAD_TILT: -1.0})
+        if arm.elevation_deg() > before + 5.0:
+            break
+    assert arm.elevation_deg() > before + 5.0, \
+        'tilt never raised the head 5 degrees within the cap'
 
 
 def test_yaw_turns_about_the_frames_up_axis(arm):
@@ -732,7 +789,7 @@ def test_every_direction_works_with_the_head_facing_the_ground(arm):
         want = np.array([column[i] for i in range(3)]) * sign
 
         start = arm.position()
-        arm.run(30, {axis: sign})
+        arm.run(arrive(arm, 30), {axis: sign})
         went = arm.position() - start
         travelled = np.linalg.norm(went)
 
@@ -866,7 +923,7 @@ def test_leaning_into_the_floor_blocks_until_the_arm_backs_off(enclosed):
     sitting where the wall stopped it - and one publish covers the whole
     lean, not one per tick.
     """
-    enclosed.run(250, {2: -1.0})
+    enclosed.run(arrive(enclosed, 250), {2: -1.0})
     assert enclosed.position()[2] == pytest.approx(0.05, abs=1e-3)
     assert enclosed.blocked_sent == [True]
 
@@ -888,7 +945,7 @@ def test_a_link_on_the_body_bound_blocks_even_with_the_tool_clear(enclosed):
     """
     node = enclosed.node
     node.body_min = np.array([node.body_min[0], node.body_min[1], 0.10])
-    for _ in range(200):
+    for _ in range(arrive(enclosed, 200)):
         enclosed.run(1, {2: -1.0})
         if node.blocked:
             break
@@ -905,14 +962,14 @@ def test_running_out_of_reach_is_not_the_wall(enclosed):
     see it stop, but telling them it hit the invisible wall would be
     telling them something false.
     """
-    enclosed.run(330, {1: 1.0})
+    enclosed.run(arrive(enclosed, 330), {1: 1.0})
     assert enclosed.position()[1] < enclosed.node.ee_max[1] - 0.02
     assert enclosed.blocked_sent == []
 
 
 def test_switching_the_enclosure_off_clears_blocked(enclosed):
     """With nothing guarding, nothing can be refusing."""
-    enclosed.run(250, {2: -1.0})
+    enclosed.run(arrive(enclosed, 250), {2: -1.0})
     assert enclosed.node.blocked
     enclosed.press(BUTTON_ENCLOSURE)
     assert enclosed.blocked_sent == [True, False]
@@ -925,7 +982,7 @@ def test_a_joint_edit_the_guard_refuses_is_blocked_too(enclosed):
     Taken to the floor, backed a few millimetres off, then jogging joint 2
     swings the wrist back down into it.
     """
-    enclosed.run(250, {2: -1.0})
+    enclosed.run(arrive(enclosed, 250), {2: -1.0})
     enclosed.run(3, {2: 1.0})
     assert enclosed.blocked_sent == [True, False]
 
