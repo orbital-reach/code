@@ -1,0 +1,93 @@
+<launch>
+  <!-- Show the REAL arm's pose on the model, and nothing else.
+
+       This is the conventions check that docs/mycobot-hardware.md section 5
+       has been waiting for, and it is the reason the read-only half of the
+       bridge was built before the command half. The hypothesis being falsified
+       is q_urdf[i] == deg2rad(get_angles()[i]) for every joint: no sign flip,
+       no offset, and - the part that is easiest to get wrong - no
+       disagreement about WHICH physical joint each number belongs to.
+
+       Elephant's own listen_real.py for this exact model converts their
+       angles with nothing but deg * pi/180. So identity is not a guess about
+       the firmware, it is what the vendor does with the same numbers on the
+       same hardware. What is unverified is our chain, which was re-derived
+       from github.com/tylerjw/mycobot while theirs uses different joint names
+       and a different link decomposition. Two chains can agree on the numbers
+       and still disagree about which joint is which.
+
+       HOW TO READ THE RESULT, with RViz beside the physical arm:
+         - a joint that moves the right amount the WRONG WAY is a sign flip
+         - a constant lean that never goes away is an offset
+         - the WRONG LINK moving is the expensive one, and it is the whole
+           reason this is done with a display rather than headless
+
+       THERE IS NO ros2_control HERE ON PURPOSE. No controller_manager, no
+       controllers, no command path - so nothing in this launch file can move
+       the arm. The bridge node is read-only and its tests enforce that. Jog
+       the arm with scripts/mycobot_jog.py in another terminal, or push it by
+       hand, and watch the model follow.
+
+       ONE CLIENT AT A TIME. The vendor relay accepts a single connection, so
+       this and mycobot_jog.py cannot both be connected. Jog by hand first to
+       check the mapping, then jog by keyboard with this stopped, or the second
+       one to start simply will not get in.
+
+       Bare flange on purpose: end_effector and camera_mount default to none
+       while conventions and limits are unverified, which is also the lightest
+       the arm will ever be if it has to be caught. -->
+
+  <arg name="end_effector" default="none"
+       description="Bare flange while conventions are unverified. Fitting the
+                    gripper pushes tcp 107 mm further out and moves every
+                    reach number with it."/>
+  <arg name="camera_mount" default="none"/>
+  <arg name="rate" default="25.0"
+       description="State publish rate. Decimated per D-020: the relay takes
+                    one client and sustained 55.6 Hz of round trips, so the
+                    command half will need the rest of that budget. Raise it
+                    to watch the read collapse instead - reads measured ~100 Hz
+                    idle and 2.6-11 Hz while the arm is moving, and which of
+                    those this node sees is the open question."/>
+  <arg name="rviz" default="true"
+       description="This check is worthless headless. The whole point is a
+                    human comparing the model against the metal."/>
+  <arg name="signs" default="[1.0, 1.0, 1.0, 1.0, 1.0, 1.0]"
+       description="Per-joint sign, applied in the bridge. Identity until this
+                    very check says otherwise - then it is set HERE and in a
+                    config file, never in the URDF, which describes the robot
+                    rather than the firmware's opinion of it."/>
+  <arg name="offsets_deg" default="[0.0, 0.0, 0.0, 0.0, 0.0, 0.0]"
+       description="Per-joint offset in degrees, applied before the radian
+                    conversion. Identity until measured."/>
+
+  <let name="urdf_path"
+       value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
+  <!-- hardware_plugin is left at its default because nothing here reads the
+       ros2_control block at all: no controller_manager is started. The
+       description is wanted only for its links and joints. -->
+  <let name="robot_description"
+       value="$(command 'xacro $(var urdf_path) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount)')"/>
+
+  <node pkg="robot_state_publisher" exec="robot_state_publisher"
+        name="robot_state_publisher">
+    <param name="robot_description" type="str" value="$(var robot_description)"/>
+  </node>
+
+  <!-- Publishes /joint_states directly, because there is no
+       joint_state_broadcaster here to do it. Once ros2_control is in the
+       picture the broadcaster owns that topic and this node publishes the
+       plugin's state topic instead - which is the one line that changes. -->
+  <node pkg="arm_hardware" exec="mycobot_state_bridge"
+        name="mycobot_state_bridge" output="screen">
+    <param name="rate" value="$(var rate)"/>
+    <param name="topic" value="joint_states"/>
+    <param name="signs" value="$(var signs)"/>
+    <param name="offsets_deg" value="$(var offsets_deg)"/>
+  </node>
+
+  <node pkg="rviz2" exec="rviz2" name="rviz2" if="$(var rviz)"
+        args="-d $(find-pkg-share arm_description)/rviz/view_arm.rviz">
+    <param name="robot_description" type="str" value="$(var robot_description)"/>
+  </node>
+</launch>

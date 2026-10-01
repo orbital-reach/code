@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>arm_hardware</name>
+  <version>0.0.0</version>
+  <description>Bridges ROS 2 and the myCobot 280's own controller.</description>
+  <maintainer email="bdavis382@gatech.edu">bcdav</maintainer>
+  <license>TODO: License declaration</license>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+
+  <!-- pymycobot has NO rosdep key, which is why it is not listed here. It is
+       installed in a venv on the station host because Ubuntu 24.04 is PEP 668
+       marked and refuses a plain pip install; the venv's site-packages is
+       python3.12, the same as the system interpreter, so adding it to
+       sys.path is enough and nothing system-wide is modified. The node reads
+       MYCOBOT_PYTHONPATH for that path and says so clearly if the import
+       fails. See docs/mycobot-hardware.md section 2. -->
+</package>
