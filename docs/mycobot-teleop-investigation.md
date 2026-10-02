@@ -1071,6 +1071,9 @@ which is why it is not exactly 6.) 0.09 deg is one encoder count (360/4096).
 - **No creep after stopping, and no disturbance to other joints**: at most one
   count each. At this upright pose, re-sending all six joints on every
   command does not make the others sag.
+  **Superseded for bigger moves, same day:** at 20 deg, joint4 moved up to
+  1.05 deg during the joint2 and joint3 moves, without being commanded. See
+  "joint4 rides along".
 - **RViz matches the encoders exactly at rest.** But for about 0.65 s after a
   move - until the bridge's settle window ends and reads resume - RViz shows
   the COMMANDED pose, then snaps by the shortfall. The controller goes on
@@ -1094,7 +1097,182 @@ Joint 5 is barely used by plain moves - mostly by the head's aim controls - so
 it is weaker there. Joints 1 and 6 were verified by eye on 2026-10-01. Still
 UNVERIFIED by a direct side-by-side check: joints 3-5, joint 5 most of all.
 
-## HANDOFF - where this stands, 2026-10-02 (updated after the shudder fix)
+### 2026-10-02 - 20-30 deg moves, upright: the same shortfall, and joint4 rides along with joints 2 and 3
+
+The operator asked for "bigger moves than 6 degrees, but go slow". So:
+`mycobot_joint_check.py --joints 2 3 4 5 1 6 --joint-degrees 20 20 20 20 30 30 --rate 5`.
+Each move took its size at 5 deg/s: 4 s for 20 deg and 6 s for 30. The path
+was the same, controller -> plugin -> bridge -> relay, from
+`[-3.77, 1.31, -9.31, 8.61, 2.02, 0.70]`.
+
+```
+move              told  reached  error(cmd-arm)  creep  others  rviz-arm  first read after
+joint2 out  +20  +20.00  +19.78    +0.22          +0.00   0.70    0.00     0.68 s
+joint2 back -20  -20.00  -19.34    -0.44          +0.00   1.05    0.00     0.67 s
+joint3 out  +20  +20.00  +19.59    +0.41          +0.00   1.05    0.00     0.66 s
+joint3 back -20  -20.00  -19.15    -0.44          +0.00   1.05    0.00     0.66 s
+joint4 out  +20  +20.00  +20.04    +0.31          +0.00   0.00    0.00     0.71 s
+joint4 back -20  -20.00  -19.16    -0.53          +0.00   0.00    0.00     0.64 s
+joint5 out  +20  +20.00  +19.42    +0.58          +0.00   0.00    0.00     0.70 s
+joint5 back -20  -20.00  -18.72    -0.70          +0.00   0.00    0.00     0.69 s
+joint1 out  +30  +30.00  +29.17    +0.83          +0.00   0.09    0.00     0.68 s
+joint1 back -30  -30.00  -28.30    -0.87          +0.00   0.00    0.00     0.67 s
+joint6 out  +30  +30.00  +29.35    +0.65          +0.00   0.00    0.00     0.66 s
+joint6 back -30  -30.00  -28.65    -0.70          +0.00   0.08    0.00     0.66 s
+```
+
+- **The shortfall does not grow with the move.** At 20-30 deg it was the same
+  per-joint band as at 6 deg: joint2 0.2-0.4, joint3 0.4, joint4 0.3-0.5,
+  joint5 0.6-0.7, joint6 0.65-0.7, joint1 0.85. That is a fixed band, not a
+  scale error. No creep, RViz equal to the encoders at rest, and no limiter
+  warnings in the stack log.
+- **"others" was 0.70-1.05 deg during the joint2 and joint3 moves**, against
+  one count at most for the other four joints. The script could not say
+  which joint. The relay's log could: it holds every command and every
+  reply, all six joints. A new script, `scripts/mycobot_relay_log.py`,
+  decodes it:
+
+  ```
+  move         joint2   joint3   joint4    encoder change, deg
+  joint2 +20   +19.78   +0.26    +0.70
+  joint2 -20   -19.34   -0.17    -1.05
+  joint3 +20    +0.09  +19.59    +1.05
+  joint3 -20    -0.26  -19.15    -1.05
+  ```
+
+  **It was joint4.** joint4 was never commanded: it read 8.61 in every
+  command of the run. Yet each time it moved WITH whichever joint was moving.
+  It rested at only two values, **9.31 whenever the arm leaned back**
+  (joint2 or joint3 at +20) and **8.26 upright**. Those are 12 encoder
+  counts apart. Joints 2 and 3 also ride along with each other, by up to
+  0.26.
+- **It does not accumulate.** With its command held fixed, joint4 moved
+  between the same two values and no further. On 2026-10-01 it walked
+  10.63 -> 9.75 -> 8.87 -> 7.99 over three joint1-only moves (entries
+  above). Those scripts, however, built each command from the measured pose,
+  so each sag became the next target. That is the mechanism in
+  `docs/mycobot-hardware.md`, "A trajectory seeded from measurement inherits
+  the arm's error".
+- **What it probably is. This is a HYPOTHESIS, not a finding.** joint4 can
+  sit anywhere in a band about 1 deg wide around its command, and its servo
+  does not correct it there: it stopped 0.70 off and stayed. Motion elsewhere
+  in the arm shakes it loose, and gravity on the wrist picks the side. When
+  the arm leans back, the wrist tips back and joint4 rests high. Gravity
+  cannot be the whole story, though. On 2026-10-01, moving joint1 alone
+  moved joint4 about 0.9 deg each time, and joint1 changes no load on
+  joint4. **The test** is to lean the arm forward and move joint2 both ways.
+  If joint4 rests on its LOW side whichever way joint2 moves, gravity picks
+  the side. If it still follows the direction of motion, it is being
+  dragged. The stop-short script's re-send and probe cases measure the other
+  half: the smallest error joint4's servo acts on.
+- **What the operator would see: probably nothing.** Computed from the URDF,
+  bare flange, at this pose (not measured), joint4's 1.05 deg moves the
+  flange 2.6 mm. Each joint's own shortfall moves it 1.5-2.4 mm, for example
+  joint1's 0.85 deg moves it 2.1 mm.
+- End pose `[-2.98, 1.58, -8.78, 9.05, 2.72, 1.40]`. At teardown the bridge
+  put refresh mode back to 0, and the relay's log has the board
+  acknowledging it.
+
+### 2026-10-02 - the extended-pose run was declined, so it was rehearsed on a fake arm, which found a startup bug
+
+The operator then asked for "some with the arm not being perfectly vertical
+(slightly more extended)". The pose was chosen from FK on the real
+description: joints 2 and 3 each 15 deg further forward. That puts the
+flange 0.232 m out and 0.323 m up, against 0.140 and 0.414 upright. The
+furthest single-joint move from there is joint2 a further 15 deg, which
+reaches 0.273 m out at 0.258 m up. The run:
+
+```bash
+python3 scripts/mycobot_joint_check.py --joints 2 3 4 5 1 6 --joint-degrees -15 -15 20 20 20 30 --rate 5 --offsets 0 -15 -15 0 0 0
+```
+
+`--offsets` and signed sizes are new. The script moves to the offset pose
+slowly, tests there, and comes back. **It did not run.** The permission
+system would not let the assistant start a run that moves the arm, and
+nothing moved. It is waiting on the operator, and the HANDOFF has the
+command.
+
+So the run was rehearsed instead, against `scripts/fake_mycobot_relay.py`,
+which is new. It is a loopback stand-in for the arm and its relay:
+
+- It answers every opcode the bridge uses with frames copied from the arm's
+  own replies.
+- It simulates the three measured behaviours: a joint stops short by its
+  band, a re-send does nothing, and aiming past the target works.
+- It moves at the measured speed and stalls a read for 0.5 s after a
+  command.
+
+`test_fake_mycobot_relay.py` pins all of that to the arm's bytes. The whole
+real-arm stack ran against it on ROS domain 77 with discovery limited to
+localhost, and the bridge connected to 127.0.0.1: bridge, controllers, the
+script and the new options. Nothing on that path can reach the arm.
+
+**The first rehearsal failed, and the failure was the finding:**
+
+```
+no data on cmd - is joint_control.launch.xml up?
+```
+
+The stack itself was fine. The bridge was connected, both controllers were
+active, and the encoder topic and /joint_states were both flowing. But
+`JointStateTopicSystem` publishes a command only while the command differs
+from the state. In its write() that test is `trigger_joint_command_threshold`,
+1e-5 rad summed over the joints (the parameter's name is in the installed
+library). So a controller holding exactly the measured pose publishes
+nothing. The joint check waited for a command before doing anything. **It
+only ever started on the real arm because the encoders flicker by a count.**
+On a perfectly still arm it would have given up after 60 s. Fixed: it now
+waits for the controller's own state topic. When no command has been
+published, it takes the command from /joint_states, because the silence
+proves the two are equal.
+
+**Silence on /mycobot/joint_commands means command == state. It does not
+mean there is no controller.** Two other scripts read that topic,
+`teleop_latency.py` and `station_joy_timing.py`. Both only time a stream
+that is already flowing, and neither waits for it to start.
+
+The second rehearsal ran end to end, exit 0. It moved to the offset pose,
+made the twelve moves, and came back:
+
+```
+move              told  reached  error(cmd-arm)  creep  others  which       rviz-arm  first read after
+joint2 out  -15  -15.00  -15.03    -0.47          +0.00   0.00  -            0.00     0.64 s
+joint2 back +15  +15.00  +14.06    +0.47          +0.00   0.00  -            0.00     0.64 s
+joint3 out  -15  -15.00  -14.94    -0.47          +0.00   0.00  -            0.00     0.63 s
+joint3 back +15  +15.00  +14.06    +0.47          +0.00   0.00  -            0.00     0.63 s
+joint4 out  +20  +20.00  +19.43    +0.57          +0.00   0.00  -            0.00     0.68 s
+joint4 back -20  -20.00  -18.90    -0.53          +0.00   0.00  -            0.00     0.68 s
+joint5 out  +20  +20.00  +19.34    +0.66          +0.00   0.00  -            0.00     0.68 s
+joint5 back -20  -20.00  -18.64    -0.70          +0.00   0.00  -            0.00     0.67 s
+joint1 out  +20  +20.00  +19.16    +0.84          +0.00   0.00  -            0.00     0.67 s
+joint1 back -20  -20.00  -18.28    -0.88          +0.00   0.00  -            0.00     0.67 s
+joint6 out  +30  +30.00  +29.18    +0.82          +0.00   0.00  -            0.00     0.66 s
+joint6 back -30  -30.00  -28.47    -0.71          +0.00   0.00  -            0.00     0.66 s
+```
+
+The errors are the fake's bands, to within one encoder count. "reached"
+falls short of "told" on each return because a reversal starts one band
+past the target on the far side, which is what the arm does too. There were
+no limiter warnings. This proves the script's logic and its use of the
+stack, and **nothing about the arm**: the fake has no gravity, so no joint
+rides along.
+
+At teardown controller_manager printed the line below twice. It came after
+the bridge had restored refresh mode, and only when the launch's process
+group was sent SIGINT; `kill_sim.sh` teardowns have not shown it. Going by
+its text, it is the statistics thread losing a race with shutdown:
+
+```
+[controller_manager.pal_statistics]: Exception in publisher thread: context cannot be slept with because it's invalid!. Aborting!
+```
+
+The rewritten `scripts/mycobot_shortfall.py` was rehearsed the same way,
+since it talks to the relay directly with no stack. It needed `--port`. The
+rehearsal also showed that its deadband column was an upper bound printed
+as a value: the probe wakes the joint somewhere between two errors, and it
+printed only the second. It now prints the bracket.
+
+## HANDOFF - where this stands, 2026-10-02 (updated after the 20-30 deg runs)
 
 **Fixed, committed, and verified on the arm:**
 
@@ -1129,7 +1307,39 @@ UNVERIFIED by a direct side-by-side check: joints 3-5, joint 5 most of all.
 
 **Open, in order:**
 
-1. **The shudder: fixed in `dd0c528`, and the operator has not yet judged it
+1. **Two arm runs are written and rehearsed, and are waiting for the
+   operator.** The permission system would not let the assistant start them
+   (entry "the extended-pose run was declined"). Both were rehearsed against
+   `scripts/fake_mycobot_relay.py` and ran end to end. Neither can run while
+   anything else holds the relay, including each other.
+
+   **a. Slow 15-20 deg moves from a slightly extended pose.** The tip goes
+   0.23 m out instead of 0.14. This is the test of the joint4 hypothesis in
+   "joint4 rides along": leaned forward, does joint4 rest low whichever way
+   joint2 moves? Three terminals, from `~/arm_ws` with ROS sourced:
+
+   ```bash
+   ssh er@192.168.0.184 '/usr/bin/python3 -' < scripts/jetson_relay.py
+   ros2 launch arm_hardware joint_control.launch.xml rviz:=true
+   python3 scripts/mycobot_joint_check.py --joints 2 3 4 5 1 6 --joint-degrees -15 -15 20 20 20 30 --rate 5 --offsets 0 -15 -15 0 0 0
+   ```
+
+   Ctrl-C the launch first, then the relay. Save the relay's terminal output
+   (`... > relay.log`): `scripts/mycobot_relay_log.py relay.log` turns it
+   into all six joints, move by move.
+
+   **b. The stop-short cases, 20-30 deg at 5 deg/s.** This one needs the
+   relay only, with no stack:
+
+   ```bash
+   ~/.venvs/mycobot/bin/python scripts/mycobot_shortfall.py --joints 2 3 4 5 1 6 --joint-degrees 20 20 20 20 30 30 --rate 5
+   ```
+
+   It brackets each joint's deadband, the smallest error the servo acts on.
+   For joint4, a bracket above 0.70 would explain why it stayed 0.70 off its
+   command.
+
+2. **The shudder: fixed in `dd0c528`, and the operator has not yet judged it
    by eye.** The arm controller had been sawing back and forth (entry "the
    shudder, found"). The run that measured the fix was cut short, so the next
    step is a full GUI run with the operator watching. Check first that no other
@@ -1144,7 +1354,7 @@ UNVERIFIED by a direct side-by-side check: joints 3-5, joint 5 most of all.
    stalls line up with `/joy` gaps over 200 ms, the fix is in the station -
    send `/joy` from somewhere the drawing cannot stall - and NOT in
    `JOY_STALE_TIMEOUT`, which is a safety timeout.
-2. **Servos 4 and 5's packets arrive corrupt at the Jetson** (side
+3. **Servos 4 and 5's packets arrive corrupt at the Jetson** (side
    observation in "the board answers every read"). Probably the Jetson's copy
    of the bus rather than the servos; not pursued.
 
@@ -1158,15 +1368,14 @@ relay exactly as before - the fixed parser is the default, and
 ssh er@192.168.0.184 "ss -tnH state established '( sport = :9000 )'"   # empty = free
 ```
 
-**State of the arm at this update:** refresh mode 0, put back by the
-station's bridge on close (acknowledged in the relay's log); servos on.
-`ARM_HARDWARE=mycobot` is set in this station's `ros.env`, so the desktop icon
-drives the arm. Before that, it was also put back by the speed script, which
-read it back as 0; error code 0. The last pose read
-was `[8.78, -15.55, -110.91, 127.61, 4.57, 40.42]`. Joint4 sagged 1.1 deg
-across the two speed runs (128.67 to 127.61) while only joint1 was commanded -
-the known re-send sag. The relay is stopped, nothing is listening on 9000, and
-the serial port is free.
+**State of the arm at this update (after the upright 20-30 deg run):**
+refresh mode 0, put back by the bridge at teardown and acknowledged in the
+relay's log. Error code 0 when last asked, by the 6 deg stop-short run
+before it; the bridge never asks. The last pose was
+`[-2.98, 1.58, -8.78, 9.05, 2.72, 1.40]`, nearly upright. The relay is
+stopped and nothing listens on 9000; checked from the Jetson's own `ss`
+before the extended-pose run was attempted. `ARM_HARDWARE=mycobot` is still
+set in this station's `ros.env`, so the desktop icon drives the arm.
 
 ## Lessons from this investigation
 
@@ -1244,3 +1453,13 @@ the serial port is free.
     and that cannot time anything: it tells you where a move ended, not when.
     It was caught and corrected before anything ran, but only after the
     operator had agreed to it.
+19. **Rehearse on a fake that is cleaner than the hardware.** The joint
+    check had already run on the arm, more than once, before a perfectly still fake
+    showed it could only start because the encoders flicker by a count. A
+    fake as noisy as the arm would have hidden that. Code that depends on
+    the hardware's noise works until the day the hardware is quiet.
+20. **When a summary cannot say which, read the fullest record.** "others
+    1.05" was true and could not say which joint. The relay's log had held
+    every joint's every reading all along. Decoding it took one script and
+    named joint4. That was cheaper than another run on the arm, and another
+    run would only have produced the same summary again.
