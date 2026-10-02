@@ -890,7 +890,46 @@ servos 1-3; 7.1 and 7.6 V for 5 and 6) match the ones `get_servo_voltages()`
 returned on 2026-09-30 (`docs/mycobot-hardware.md` section 0). That supports
 reading the byte that flips servo 6's checksum as its voltage.
 
-## HANDOFF - where this stands, 2026-10-01 (updated after the operator's speed decision)
+### 2026-10-01 - driven from the station GUI: clean exit, and jitter again
+
+The station can now drive the arm (D-021 in `docs/station-decisions.md`). The
+operator's first run from the desktop icon raised three questions.
+
+**Did it exit properly? Yes.** Nothing was left running on the station or the
+arm. The relay's log ends with the bridge's `set_fresh_mode(0)`, which the arm
+acknowledged with `fe fe 03 16 01 fa`, and then the relay stopped. The bridge's
+own `fresh mode put back to 0` line is missing from the stack log only because
+`ros2 launch`, which relays its output, had already exited.
+
+**Does it work with the arm unplugged? It did not, and now does** (`539c613`):
+the station warns in its terminal and runs on mock.
+
+**The arm was jittery driven from the panel**, where earlier it had been
+"smoother than before" from the keyboard. Two findings from the session's log,
+neither yet an explanation:
+
+- The bridge wrote 14-22 commands a second in the 5 s windows spent driving,
+  against 25 asked. That cannot be told apart from pauses in driving without a
+  finer record.
+- `controller_manager` logged `Command of at least one joint is out of limits`
+  about once a second while driving (28 throttled lines; joints 1, 3 and 4).
+  The clips are tiny - joint4 commanded 2.216992 rad and limited to 2.217618 -
+  and the same message appears in 4 of 6 logs from earlier non-GUI sessions
+  (scripted input, or controllers alone), so it is not new with the GUI.
+
+**The suspect, UNTESTED.** The panel publishes `/joy` from a Qt timer on the
+GUI's main thread (`station_app.py`), the thread that also draws the camera
+views and the arm view, while `keyboard_teleop` publishes from its own process.
+`cartesian_teleop` treats `/joy` older than `JOY_STALE_TIMEOUT` (0.2 s) as the
+controls being released. A drawing stall longer than that would stop the arm,
+and the next message would lurch it back into motion - jitter that only the GUI
+path would have. `scripts/station_joy_timing.py` (`1977b61`) measures exactly
+this, listening only. It was self-tested against fake publishers with one
+injected 350 ms stall, and it reported that one gap, that one stall, and
+matched them. The first live attempt recorded nothing, because the station was
+not started during its six-minute window.
+
+## HANDOFF - where this stands, 2026-10-01 (updated after the first run from the station GUI)
 
 **Fixed, committed, and verified on the arm:**
 
@@ -925,7 +964,19 @@ reading the byte that flips servo 6's checksum as its voltage.
 
 **Open, in order:**
 
-1. **Servos 4 and 5's packets arrive corrupt at the Jetson** (side
+1. **Jitter when the arm is driven from the station's panel** (entry "driven
+   from the station GUI"). Measure before changing anything. Start the
+   station, then in a second terminal:
+
+   ```bash
+   source /opt/ros/jazzy/setup.bash && cd ~/arm_ws && source scripts/station_env.sh && python3 scripts/station_joy_timing.py --seconds 120
+   ```
+
+   Drive from the panel during the window, including long steady holds. If
+   stalls line up with `/joy` gaps over 200 ms, the fix is in the station -
+   send `/joy` from somewhere the drawing cannot stall - and NOT in
+   `JOY_STALE_TIMEOUT`, which is a safety timeout.
+2. **Servos 4 and 5's packets arrive corrupt at the Jetson** (side
    observation in "the board answers every read"). Probably the Jetson's copy
    of the bus rather than the servos; not pursued.
 
@@ -939,8 +990,11 @@ relay exactly as before - the fixed parser is the default, and
 ssh er@192.168.0.184 "ss -tnH state established '( sport = :9000 )'"   # empty = free
 ```
 
-**State of the arm at this update:** refresh mode 0, put back by the speed
-script, which read it back as 0; error code 0; servos on. The last pose read
+**State of the arm at this update:** refresh mode 0, put back by the
+station's bridge on close (acknowledged in the relay's log); servos on.
+`ARM_HARDWARE=mycobot` is set in this station's `ros.env`, so the desktop icon
+drives the arm. Before that, it was also put back by the speed script, which
+read it back as 0; error code 0. The last pose read
 was `[8.78, -15.55, -110.91, 127.61, 4.57, 40.42]`. Joint4 sagged 1.1 deg
 across the two speed runs (128.67 to 127.61) while only joint1 was commanded -
 the known re-send sag. The relay is stopped, nothing is listening on 9000, and

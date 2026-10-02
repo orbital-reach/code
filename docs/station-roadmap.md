@@ -1316,6 +1316,19 @@ together.
 - [ ] `joy_source:=keyboard|arduino|gui|none`
 - [ ] `arm_teleop/arduino_teleop.py` with a fake-serial test
 - [ ] `/station/mission_event` and `/station/attention` stubs
+- [x] **The station drives the real myCobot** (D-021, 2026-10-01).
+  `ARM_HARDWARE=mycobot` in `ros.env`; the icon starts the arm's relay, the
+  real-arm stack, and the station, and closes them in the right order. With
+  the arm unplugged it warns and runs on mock.
+  `test_station_launcher.py::test_an_unplugged_arm_runs_the_station_on_mock`
+  and eight more beside it; demo: the operator's first run from the icon,
+  2026-10-01, closed cleanly with the arm's refresh mode put back.
+- [ ] **Jitter driving the real arm from the station's panel** - reported by
+  the operator on that first run, but not from the keyboard. The suspect: the
+  panel's `/joy` comes from a Qt timer on the GUI's main thread, and
+  `cartesian_teleop` treats input older than 0.2 s as released. Unmeasured.
+  The measurement is `scripts/station_joy_timing.py`, run while someone drives
+  from the panel (`docs/mycobot-teleop-investigation.md`, HANDOFF).
 - [ ] **Operator-adjustable arm speed - DEFERRED by the operator,
   2026-10-01.** They like teleop at today's speed and want a way to nudge it
   slightly up or down later, not now. What it will need, from the measurements

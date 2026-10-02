@@ -863,3 +863,46 @@ design.
 - The ragged-message or `on_activate` traps proving unworkable in practice.
   Then the fallback is a C++ interface that is *itself* asynchronous, not a
   blocking one — the measurement rules out blocking either way.
+
+### D-021 · The station starts the arm's relay itself, and which arm is per machine
+*2026-10-01*
+
+`ARM_HARDWARE` in `~/.config/arm_station/ros.env` picks the arm, the same way
+the ROS domain is picked: `mycobot` drives the real myCobot 280, and `mock`
+(or no line) runs mock hardware. With `mycobot`, `run_station.sh` - so the
+desktop icon - checks that the arm's computer answers ssh, starts the relay
+(`scripts/jetson_relay.py`, piped in, writing nothing on the arm), waits until
+it listens, and passes the real-arm plugin to `run_robot.sh`. On close it stops
+the stack FIRST and the relay LAST, because the bridge puts the arm's refresh
+mode back through the relay on its way out. **If the arm cannot be reached, or
+its relay will not start, the station says so in its terminal and runs on
+mock**: the exhibit has to work with the arm unplugged or gone home - the
+operator's requirement, in their words, "it should". `e8d9ec5`, `539c613`;
+`test_station_launcher.py`.
+
+**First run, 2026-10-01, by the operator from the icon:** it started, drove the
+arm, and closed cleanly - nothing left running on either machine, and the
+relay's log ends with the bridge's `set_fresh_mode(0)`, acknowledged. The arm
+felt jittery driven from the panel; that is open, in
+`docs/mycobot-teleop-investigation.md`.
+
+**Rejected:**
+- *A systemd service on the arm's Jetson.* The always-on answer, and the one
+  `docs/mycobot-hardware.md` section 1 forbids: the Jetson is borrowed vendor
+  firmware that has to go home unchanged.
+- *Starting the relay by hand before clicking the icon.* An exhibit whose icon
+  only works after a terminal ritual is not self-contained, which D-011 asks
+  the station to be.
+- *A `--real-arm` flag on `run_station.sh`.* The icon passes no arguments, so
+  the choice would be unreachable from the place the exhibit is started. It
+  belongs with the other per-machine facts, in `ros.env`.
+- *Refusing to start when the arm is missing.* What `e8d9ec5` did. Overturned
+  the same day by the operator.
+
+**Would be overturned by:**
+- An arm that ships its own always-on, trustworthy relay. Then this script
+  should only check that the relay is listening.
+- Two station hosts sharing one arm. The relay takes ONE client, so the second
+  host's bridge would fail behind the first; that needs a decision of its own.
+- An exhibit where silently running on mock would mislead an audience. Then
+  the GUI should show that the arm is offline, not only the terminal.
