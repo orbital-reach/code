@@ -25,6 +25,14 @@
 #   scripts/run_station.sh --check            # verify the environment, start nothing
 #   scripts/run_station.sh --no-stack         # GUI only, against a stack already up
 #   scripts/run_station.sh --install-launcher # icon on the desktop AND in the menu
+#
+# WHICH ARM is per machine, like the ROS domain: ARM_HARDWARE in ros.env.
+#   ARM_HARDWARE=mock      mock hardware (the default, and what a machine
+#                          with no line gets)
+#   ARM_HARDWARE=mycobot   the real myCobot 280 at MYCOBOT_HOST: this script
+#                          starts its relay over ssh first, and stops it last
+# The environment wins, so `ARM_HARDWARE=mock scripts/run_station.sh` runs one
+# session without the arm - for when it is unplugged, or has gone home.
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -121,6 +129,25 @@ if [ -z "${ROS_DOMAIN_ID:-}" ]; then
   echo "         $ARM_STATION_ROS_ENV (see scripts/station_env.sh)." >&2
 fi
 
+# Which arm. ONE knob still selects the backend: robot.launch.xml derives the
+# bridge and the delayed controller spawners from hardware_plugin, so this
+# only has to pass the plugin - and say where the arm is.
+ARM_HARDWARE="${ARM_HARDWARE:-mock}"
+ROBOT_ARGS=()
+case "$ARM_HARDWARE" in
+  mock) ;;
+  mycobot)
+    # Bare flange: nothing is bolted to it yet. A description with a gripper
+    # would draw one that is not there, and move teleop's tip 107 mm out from
+    # the real flange.
+    ROBOT_ARGS=(hardware_plugin:=joint_state_topic_hardware_interface/JointStateTopicSystem
+                end_effector:=none camera_mount:=none)
+    [ -n "${MYCOBOT_HOST:-}" ] || die "ARM_HARDWARE=mycobot, but no MYCOBOT_HOST says where the arm is.
+       Set it in $ARM_STATION_ROS_ENV (docs/mycobot-hardware.md section 2)."
+    ;;
+  *) die "ARM_HARDWARE=$ARM_HARDWARE is not an arm this script knows. Use mock or mycobot." ;;
+esac
+
 # The station is a Qt app and needs somewhere to draw. A desktop session
 # provides this; an SSH shell does not, which is the usual reason this fails.
 # Checked rather than forced: guessing wayland-0 on a machine running X11
@@ -138,6 +165,12 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "    ros domain      : ${ROS_DOMAIN_ID:-unset, so 0}"
   echo "    ros.env         : $ARM_STATION_ROS_ENV$([ -f "$ARM_STATION_ROS_ENV" ] || echo ' (missing)')"
   echo "    dds profile     : ${FASTRTPS_DEFAULT_PROFILES_FILE:-none$([ -n "${ARM_DDS_PROFILE:-}" ] && echo ' (ARM_DDS_PROFILE set, but its address is not up)')}"
+  # Reported, never contacted: --check starts nothing and reaches nothing.
+  if [ "$ARM_HARDWARE" = mycobot ]; then
+    echo "    arm             : mycobot at $MYCOBOT_HOST:${MYCOBOT_PORT:-9000} (its relay is started over ssh)"
+  else
+    echo "    arm             : $ARM_HARDWARE"
+  fi
   exit 0
 fi
 
@@ -165,9 +198,45 @@ cleanup() {
   # SIGTERM at logout.
   trap : INT TERM HUP
   "$SCRIPT_DIR/kill_sim.sh" >/dev/null 2>&1 || true
+  # The arm's relay goes LAST. The bridge puts the arm's refresh mode back
+  # THROUGH it on its way out, so it has to outlive the stack. Ending the ssh
+  # session is what stops the relay on the arm (jetson_relay.py's
+  # die_with_session). Set only if this script started one.
+  if [ -n "${RELAY_PID:-}" ]; then
+    kill -TERM "$RELAY_PID" 2>/dev/null || true
+  fi
   exit "$rc"
 }
 trap cleanup EXIT INT TERM HUP
+
+# The arm's TCP relay, started here so that the icon brings up everything. It
+# is piped in over ssh and writes nothing on the arm (scripts/jetson_relay.py),
+# and its own session, so closing the terminal does not end it before the
+# bridge is done with it - cleanup() above ends it, after the stack.
+ARM_SSH=(ssh -o BatchMode=yes -o ConnectTimeout=5 "er@${MYCOBOT_HOST:-}")
+relay_listening() {
+  "${ARM_SSH[@]}" "ss -tlnH | grep -q ':${MYCOBOT_PORT:-9000} '" 2>/dev/null
+}
+if [ "$WITH_STACK" -eq 1 ] && [ "$ARM_HARDWARE" = mycobot ]; then
+  "${ARM_SSH[@]}" true 2>/dev/null || die "cannot reach the arm's computer at $MYCOBOT_HOST over ssh.
+       Is the arm powered on, and on the switch? docs/mycobot-hardware.md section 2.
+       ARM_HARDWARE=mock scripts/run_station.sh runs the exhibit without it."
+  if relay_listening; then
+    echo "the arm's relay is already running; using it."
+  else
+    echo "starting the arm's relay on $MYCOBOT_HOST..."
+    setsid "${ARM_SSH[@]}" '/usr/bin/python3 -' < "$SCRIPT_DIR/jetson_relay.py" \
+      > "${TMPDIR:-/tmp}/arm_station_relay.log" 2>&1 &
+    RELAY_PID=$!
+    for _ in $(seq 20); do
+      relay_listening && break
+      kill -0 "$RELAY_PID" 2>/dev/null \
+        || die "the arm's relay stopped at once; see ${TMPDIR:-/tmp}/arm_station_relay.log"
+      sleep 0.5
+    done
+    relay_listening || die "the arm's relay never started listening; see ${TMPDIR:-/tmp}/arm_station_relay.log"
+  fi
+fi
 
 if [ "$WITH_STACK" -eq 1 ]; then
   echo "starting the control stack..."
@@ -176,6 +245,7 @@ if [ "$WITH_STACK" -eq 1 ]; then
   # frames. keyboard off: the on-screen panel is the operator's input, and a
   # second /joy publisher would fight it.
   setsid "$SCRIPT_DIR/run_robot.sh" rviz:=false keyboard:=false \
+    ${ROBOT_ARGS[@]+"${ROBOT_ARGS[@]}"} \
     > "${TMPDIR:-/tmp}/arm_station_stack.log" 2>&1 < /dev/null &
   sleep 20
 fi

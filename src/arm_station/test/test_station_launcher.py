@@ -527,3 +527,112 @@ def test_closing_the_terminal_window_still_reaps(tmp_path):
     assert reaps_when_its_terminal_closes(launcher, tmp_path), (
         'the reaper was killed before it finished - cleanup() must hold off '
         'INT/TERM/HUP until kill_sim.sh is done')
+
+
+# --- the real arm ----------------------------------------------------------
+#
+# ARM_HARDWARE in ros.env picks the arm per machine, like the domain. With
+# mycobot, run_station.sh starts the arm's relay over ssh before the stack and
+# stops it after. Nothing below reaches the arm: --check only reports it, and
+# the addresses are from RFC 5737's unroutable block.
+
+ROBOT_LAUNCH = WS_ROOT / 'src' / 'arm_bringup' / 'launch' / 'robot.launch.xml'
+
+
+def fake_ssh_env(tmp_path, ros_env, **extra):
+    """bare_env_with_home, with an ssh first on PATH that leaves a mark."""
+    env = bare_env_with_home(tmp_path, ros_env, **extra)
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    ssh = bin_dir / 'ssh'
+    ssh.write_text(f'#!/bin/sh\ntouch "{tmp_path}/ssh-was-run"\nexit 1\n')
+    ssh.chmod(0o755)
+    env['PATH'] = f'{bin_dir}:{env["PATH"]}'
+    return env
+
+
+def test_no_arm_line_means_mock(tmp_path):
+    """A machine with no ARM_HARDWARE runs the exhibit exactly as before."""
+    done = check_with(bare_env_with_home(tmp_path, 'ROS_DOMAIN_ID=73\n'))
+    assert done.returncode == 0, done.stderr
+    assert re.search(r'^\s*arm\s*: mock$', done.stdout, re.M), done.stdout
+
+
+def test_the_check_names_the_arm_and_contacts_nothing(tmp_path):
+    """--check starts nothing and reaches nothing, the arm included."""
+    env = fake_ssh_env(tmp_path, 'ARM_HARDWARE=mycobot\nMYCOBOT_HOST=192.0.2.1\n')
+    done = check_with(env)
+    assert done.returncode == 0, done.stderr
+    assert re.search(r'^\s*arm\s*: mycobot at 192\.0\.2\.1:9000', done.stdout,
+                     re.M), done.stdout
+    assert not (tmp_path / 'ssh-was-run').exists(), '--check ran ssh'
+
+
+def test_the_environment_can_leave_the_arm_out_for_a_session(tmp_path):
+    """`ARM_HARDWARE=mock scripts/run_station.sh` when the arm is away."""
+    env = bare_env_with_home(tmp_path, 'ARM_HARDWARE=mycobot\nMYCOBOT_HOST=192.0.2.1\n',
+                             ARM_HARDWARE='mock')
+    done = check_with(env)
+    assert re.search(r'^\s*arm\s*: mock$', done.stdout, re.M), done.stdout
+
+
+def test_an_arm_this_script_does_not_know_is_refused(tmp_path):
+    """A typo must stop the exhibit, not quietly fall back to mock."""
+    done = check_with(bare_env_with_home(tmp_path, 'ARM_HARDWARE=mycobt\n'))
+    assert done.returncode != 0
+    assert 'not an arm this script knows' in done.stderr
+
+
+def test_the_real_arm_needs_its_address(tmp_path):
+    """Without MYCOBOT_HOST there is nowhere to start the relay."""
+    done = check_with(bare_env_with_home(tmp_path, 'ARM_HARDWARE=mycobot\n'))
+    assert done.returncode != 0
+    assert 'MYCOBOT_HOST' in done.stderr
+
+
+def test_the_plugin_is_the_one_the_launch_file_recognises():
+    """
+    One knob selects the backend, and it has to match byte for byte.
+
+    robot.launch.xml derives real_arm by comparing hardware_plugin against
+    one literal. A launcher passing anything else would start the mock path
+    with the arm's relay running beside it, and nothing would say so.
+    """
+    launch = ROBOT_LAUNCH.read_text(encoding='utf-8')
+    literal = re.search(r'<let name="real_arm"\s+value="\$\(equals \$\(var '
+                        r'hardware_plugin\) ([^)]+)\)"', launch).group(1)
+    assert f'hardware_plugin:={literal}' in LAUNCHER.read_text(encoding='utf-8')
+
+
+def test_the_relay_is_stopped_after_the_stack():
+    """
+    The bridge restores the arm's refresh mode THROUGH the relay on its way
+    out, so teardown must stop the stack first and the relay second.
+    """
+    launcher = LAUNCHER.read_text(encoding='utf-8')
+    cleanup = re.search(r'^cleanup\(\) \{$.*?^\}$', launcher, re.M | re.S).group(0)
+    # The CALL, not the name: cleanup()'s comments mention kill_sim.sh above
+    # it, and matching those let a reversed order pass on 2026-10-01.
+    call = '"$SCRIPT_DIR/kill_sim.sh"'
+    assert cleanup.count(call) == 1
+    assert cleanup.index(call) < cleanup.index('kill -TERM "$RELAY_PID"')
+
+
+@pytest.mark.parametrize('executable', ['mycobot_bridge', 'mycobot_state_bridge'])
+def test_the_reaper_knows_the_arm_bridges(tmp_path, executable):
+    """
+    An orphaned bridge holds the arm's single-client relay.
+
+    On 2026-10-01 one did, and nine launches failed behind it in three
+    different-looking ways (docs/mycobot-teleop-investigation.md).
+    """
+    node_path = (tmp_path / 'install' / 'arm_hardware' / 'lib' / 'arm_hardware'
+                 / executable)
+    node_path.parent.mkdir(parents=True)
+    node_path.write_text('import time\ntime.sleep(60)\n')
+    node = subprocess.Popen(['python3', str(node_path)])
+    try:
+        assert node.pid in reaper_matches()
+    finally:
+        node.kill()
+        node.wait()
