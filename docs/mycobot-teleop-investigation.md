@@ -1488,7 +1488,18 @@ joint  move   short  resend  deadband    after-wake  back-short
    **Waiting on the operator:** what they saw in RViz against the arm for
    joints 2-5, the direction check that entry records.
 
-2. **The shudder: fixed in `dd0c528`, and the operator has not yet judged it
+2. **Leads from Elephant's own code** (`docs/mycobot-hardware.md` section 10,
+   "three more things"). Each is a step for the operator to approve. In
+   order of risk:
+   - **Read the servo registers.** Read-only. The factory sets I = 0 and P
+     15-32, which fits the stop-short and droop findings.
+   - **Check whether the board acknowledges `set_encoders_drag`.**
+     Motionless: send the current encoders back. Its per-joint speeds might
+     get past the ~25 deg/s floor.
+   - **Only then, any servo tuning change.** It is persistent, so it needs
+     an undo row first.
+
+3. **The shudder: fixed in `dd0c528`, and the operator has not yet judged it
    by eye.** The arm controller had been sawing back and forth (entry "the
    shudder, found"). The run that measured the fix was cut short, so the next
    step is a full GUI run with the operator watching. Check first that no other
@@ -1503,7 +1514,7 @@ joint  move   short  resend  deadband    after-wake  back-short
    stalls line up with `/joy` gaps over 200 ms, the fix is in the station -
    send `/joy` from somewhere the drawing cannot stall - and NOT in
    `JOY_STALE_TIMEOUT`, which is a safety timeout.
-3. **Servos 4 and 5's packets arrive corrupt at the Jetson** (side
+4. **Servos 4 and 5's packets arrive corrupt at the Jetson** (side
    observation in "the board answers every read"). Probably the Jetson's copy
    of the bus rather than the servos; not pursued.
 

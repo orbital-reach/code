@@ -490,6 +490,20 @@ date on it.** Both this machine and the OptiPlex report their clocks as
 holds files stamped Sep 2024 through Jun 2025 — i.e. in that clock's future. So
 file mtimes here order events but do not date them, and every `2026-09-30` in
 this document comes from the working session rather than from either machine.
+
+**Worse: the clock restarts at the same moment on every boot, so mtimes do
+not even order events across boots** (found 2026-10-02). Every boot in
+`last -x reboot` reads `Sat Jan 1 02:00`. After boot, the clock is set to
+about `2024-06-17 22:29`, presumably a saved time that never advances
+without NTP. `~/.bash_history` was last written at `2024-06-18 12:28` by
+that clock, by the operator's bench run from the stick, which is LATER
+than the clock read after that day's boot. A file stamped
+`2024-06-17 22:35` therefore says nothing about *which* boot wrote it. That
+day, `~/mycobottesttool/main.py` and two test reports carried times 6-13
+minutes after boot. They read as someone using the factory tool that
+morning, and an assistant said so. The 2026-09-30 archive held all three
+with identical times. **To date anything here, compare it with the archive,
+not with the clock.**
 What the history shows is: building
 a test tool with `pyinstaller`, cloning
 `http://192.168.1.10/testtool/mycobot_280_testtool.git` from an internal
@@ -2445,6 +2459,106 @@ fixes.
    untested from their side, and it bypasses `ros2_control` entirely. Worth a
    bench experiment with `mycobot_jog.py` before it is worth an architecture
    conversation.
+
+### Read 2026-10-02: three more things Elephant does that this stack does not
+
+*EMPIRICAL as to what the vendor's files say. Read over SSH; nothing was
+written to the arm, and Python ran with `-B` so not even a bytecode cache
+landed there. Nothing below has been tried on the arm yet.*
+
+The operator asked for the vendor's code to be combed for anything they do
+that we had not thought of. This was prompted by the stop-short and gravity
+results in `mycobot-teleop-investigation.md` (entries "leaned forward" and
+"the stop-short cases").
+
+**1. The servos have tuning registers, and Elephant ships tools that set
+them.** `pymycobot` exposes `get_servo_data(joint, address)` and
+`set_servo_data(joint, address, value)`. The addresses follow a common
+serial-servo register layout: 21 P, 22 D, 23 I, 24 minimum startup force,
+26 and 27 the clockwise and counter-clockwise dead zones. The factory test
+tool's "servo parameter" check (`~/mycobottesttool/main.py`, around line
+2825) reads 22 addresses per joint. Where they differ from the table in
+`~/mycobottesttool/mycobot_data.xls`, it writes the table back. That table
+is the factory's intended tuning:
+
+| address | joint1 | joints 2-3 | joints 4-6 |
+|---|---|---|---|
+| 21 P | **15** | **32** | 25 |
+| 22 D | 20 | 8 | 25 |
+| 23 I | **0** | **0** | **0** |
+| 24 min startup force | 0 | 0 | 0 |
+| 26 / 27 dead zone | 3 / 3 | 3 / 3 | 3 / 3 |
+
+It fits what was measured on 2026-10-02 better than anything else on the
+box does:
+
+- **I = 0 on every joint.** Nothing integrates a steady error away, so a
+  gravity load leaves a standing error. That is the droop in "leaned
+  forward".
+- **The softer the joint, the bigger its wake threshold.** joint1 has the
+  lowest P (15) and the largest measured threshold, about 1.15 deg. Joints 2
+  and 3 have the highest P (32) and the smallest, 0.32-0.72 deg. A dead zone
+  of 3 is probably 3 encoder steps, 0.26 deg (an inference). That is smaller
+  than every measured threshold, so the rest is presumably friction a low P
+  cannot overcome.
+
+Elephant also ships presets that change them. In
+`~/pymycobot/demo/change_pid.py`:
+
+- **"high precision"** sets P 10, D 0, **I 1** on every joint.
+- **"stabilize"** sets P 5 / D 15 on joints 1-3 and P 8 / D 24 on joints
+  4-6, with I 0.
+
+`pid_read_write.py` writes P 32, D 8, I 0. **So the stop-short and the
+droop are a tuning choice, not a fixed fact of the hardware**, and the
+vendor expects people to change it.
+
+**What is NOT known:** this arm's actual register values. Reading them
+needs the relay and moves nothing. Writing them changes the servos
+persistently, so the arm would no longer behave as it did out of the box.
+That makes any write the operator's decision, with an undo row in section
+1 first. The undo is to write back the values just read, which should equal
+the table above. The obvious experiment is I = 1 on one joint, then the
+stop-short run again. Its risks are hunting, buzzing and heat.
+
+**2. Per-joint speeds: `set_encoders_drag(encoders, speeds)`.** Elephant's
+drag-teaching demo (`~/pymycobot/demo/drag_trial_teaching.py`) records
+`get_encoders()` and `get_servo_speeds()` in a tight loop. It plays them
+back with `set_encoders_drag`, which gives **each joint its own speed**, in
+encoder steps per second. Teleop's `send_angles(angles, 20)` gives all six
+one speed, which the servos turn into at least ~25 deg/s and then a stop:
+the "servos cannot go slow" finding. Per-joint speeds in steps/s might let
+a joint actually move slowly. 5 deg/s is about 57 steps/s.
+
+Two unknowns stand in the way:
+
+- Elephant's own source marks it `# TODO 22-5-19 need test`. No ROS node of
+  theirs uses it; only the drag-teach demos do.
+- It is opcode `0x3E` (pymycobot 4.0.7 has it, with both lists sent as
+  int16), and **whether the board acknowledges it is unknown.** That
+  matters: `scripts/jetson_relay.py` waits up to 0.5 s for a reply to
+  every command. An unanswered opcode would cap streaming at 2 Hz until
+  the relay learns not to wait for it.
+
+A first test can be motionless: send the current encoders back and watch
+the relay's log for an answer.
+
+**3. Straight lines are done by the firmware, not streamed.**
+`~/pymycobot/demo/myCobot_280_demo/280_draw_gcode.py` draws G-code shapes.
+It sets refresh mode **0**, which its comment calls "interpolation mode".
+It then sends each waypoint with `send_coords(point, 100, 1)`, mode 1
+meaning a straight line in the firmware's own Cartesian interpolation, and
+sleeps 3.5 s per point. That is a candidate for assisted mode's
+move-to-part segments, beside streaming through `ros2_control`.
+
+**Looked at and of no use here:**
+
+- `pymycobot/close_loop.py` is the `CloseLoop` class for Elephant's other
+  arm lines (force grippers, a three-finger hand, firmware drag-teach).
+  Nothing for the 280 imports it.
+- The ROS 1 package (`~/catkin_ws/src/mycobot_ros/mycobot_280`) does what
+  the ROS 2 one above does: `send_angles(..., 25)` per joint-state message,
+  refresh mode 1, reads at 30 Hz.
 
 
 ---
