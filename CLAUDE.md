@@ -417,3 +417,13 @@ editing. Nothing broke, because it was caught early. Two rules:
 A symlink-installed package makes this worse: a saved edit is live at once for
 every session and for the desktop icon. `docs/station-gui-testing.md` section
 4 has the case where that stopped the station from starting.
+
+**They share the arm, too - and a person may be at it.** Before anything moves
+the myCobot, run `ListAgents`, message every peer, and **wait for a reply**.
+Announcing and then going ahead is not coordination. On 2026-10-02 a session
+announced a run, started it two minutes later with no answer, and moved the
+arm for 24 s while the operator stood at it, about to jog joints and turn
+joint 1 by hand for another session. The peer's "please don't drive the arm"
+arrived mid-run. The moves were small and slow, and that was luck, not design.
+The relay takes one client, so whoever starts first also locks the other out
+of the serial port.

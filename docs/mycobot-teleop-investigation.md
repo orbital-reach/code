@@ -982,7 +982,58 @@ step is a short sprint at 25 deg/s or more.
 The operator's eyes can tell these apart better than reads can, because reads
 are unreliable while the arm moves. Asked: what kind of jitter, and where?
 
-## HANDOFF - where this stands, 2026-10-02 (updated after driving from the GUI)
+### 2026-10-02 - the shudder, found: the arm controller sawed back and forth
+
+The operator's description of the jitter, from before: "a semirandom
+shudder". Regular sprint-and-wait would be a steady 25 Hz buzz, so the trace
+of the GUI run was searched for something irregular.
+
+**The bridge's timing was perfect, and its steps were not.** It wrote every
+39.6-40.4 ms (10th to 90th percentile), but joint1's steps in a steady hold
+ran 0.19, 0.27, 0.43, 0.25, 0.28, 0.27, 0.46, 0.24 deg - a spread of 24%. The
+controller's own command, sampled at those instants, had the same spread, so
+it came from upstream.
+
+**The controller's raw command was a sawtooth.** Joint1, steady left hold,
+milliseconds since the previous command / increment in degrees:
+
+```
+9/-0.054  15/+0.212  7/+0.003  9/+0.212  22/-0.141  1/+0.212  7/+0.069  10/+0.140  10/-0.032  12/+0.212
+```
+
++0.212 deg per 10 ms cycle is exactly 0.37 rad/s, the URDF velocity limit,
+applied by `enforce_command_limits`. The mechanism: `cartesian_teleop` streams
+a one-point trajectory every 20 ms, and the JTC starts each new one from the
+MEASURED state. On mock hardware that equals the command. On the real arm it
+is what `mycobot_bridge` reports, stepped at 25 Hz and behind, so every new
+point yanked the command back and the limiter clipped the rush forward. The
+once-a-second "out of limits" errors were the visible tip of it.
+
+**Fixed in `dd0c528`:** `interpolate_from_desired_state: true` on
+`arm_trajectory_controller`, so each trajectory starts from the last command.
+The JTC's documentation calls it necessary "if you have a reference trajectory
+that you send over multiple messages", which is what teleop does. It requires
+command interfaces that start as NaN, which they have since `a9364e0`, and a
+test pins both. Measured from the station GUI, steady left/right holds:
+
+```
+                                  before          after
+commands going backwards          225 of 596      0 of 396
+spread of the steps sent          24%             14%
+limiter "out of limits" lines     36              0
+```
+
+The remaining 14% spread is uneven increments in a command that only ever
+moves forward: +0.046 to +0.145 deg per message. Whether it can be seen is for
+the operator to say.
+
+**The "after" run was cut short at 24 s**, by another session's message that
+the operator was at the arm preparing a hand-guided rehearsal. This session
+had announced its run without waiting for a reply. The arm made about 8 small,
+slow moves while the operator was there. The rule that follows is in
+CLAUDE.md: wait for a peer's reply before moving hardware.
+
+## HANDOFF - where this stands, 2026-10-02 (updated after the shudder fix)
 
 **Fixed, committed, and verified on the arm:**
 
@@ -1017,11 +1068,12 @@ are unreliable while the arm moves. Asked: what kind of jitter, and where?
 
 **Open, in order:**
 
-1. **Jitter when the arm is driven from the station's panel.** The software
-   path is now MEASURED clean, and the cause is physical (entry "jitter from
-   the GUI: the software path is clean"). The next step is the operator's
-   description of the jitter, then one of the three experiments in that
-   entry. The earlier measurement command, kept for reference:
+1. **The shudder: fixed in `dd0c528`, and the operator has not yet judged it
+   by eye.** The arm controller had been sawing back and forth (entry "the
+   shudder, found"). The run that measured the fix was cut short, so the next
+   step is a full GUI run with the operator watching. Check first that no other
+   session is using the arm; CLAUDE.md says to wait for a reply. The earlier
+   measurement command, kept for reference:
 
    ```bash
    source /opt/ros/jazzy/setup.bash && cd ~/arm_ws && source scripts/station_env.sh && python3 scripts/station_joy_timing.py --seconds 120
