@@ -1086,6 +1086,14 @@ operator saw - whether each joint moved the same way, and by the same amount,
 on the arm as in RViz. That is the convention check for joints 3-5, which has
 never been done.
 
+**Indirect evidence, from the operator (2026-10-02):** they did not watch this
+run, but Cartesian and head-mode moves go the right way on the real arm. A
+planar move needs joints 2, 3 and 4 together, so a flipped one would send the
+real tip somewhere it was not pushed. That is good evidence for joints 2-4.
+Joint 5 is barely used by plain moves - mostly by the head's aim controls - so
+it is weaker there. Joints 1 and 6 were verified by eye on 2026-10-01. Still
+UNVERIFIED by a direct side-by-side check: joints 3-5, joint 5 most of all.
+
 ## HANDOFF - where this stands, 2026-10-02 (updated after the shudder fix)
 
 **Fixed, committed, and verified on the arm:**
