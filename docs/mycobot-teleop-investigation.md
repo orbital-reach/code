@@ -1165,6 +1165,9 @@ joint6 back -30  -30.00  -28.65    -0.70          +0.00   0.08    0.00     0.66 
   the side. If it still follows the direction of motion, it is being
   dragged. The stop-short script's re-send and probe cases measure the other
   half: the smallest error joint4's servo acts on.
+  **Tested the same day, and it held:** leaned forward, joint4 dropped to
+  its low side and stayed there through every joint2 and joint3 move. See
+  "leaned forward".
 - **What the operator would see: probably nothing.** Computed from the URDF,
   bare flange, at this pose (not measured), joint4's 1.05 deg moves the
   flange 2.6 mm. Each joint's own shortfall moves it 1.5-2.4 mm, for example
@@ -1272,7 +1275,99 @@ rehearsal also showed that its deadband column was an upper bound printed
 as a value: the probe wakes the joint somewhere between two errors, and it
 printed only the second. It now prints the bracket.
 
-## HANDOFF - where this stands, 2026-10-02 (updated after the 20-30 deg runs)
+### 2026-10-02 - leaned forward: joint4 sits on its gravity side, and lifting joints stop a degree short
+
+The operator said "you start it, im watching", and the assistant ran the
+command from the previous entry. The operator watched the arm. RViz died at
+startup (below), so there was no RViz beside it. Before anything moved, a
+read-only check found the arm within 0.79 deg of the pose the run was
+planned from, with error code 0. joint4 read 8.26, though the upright run
+had left it at 9.05. Nothing of the assistant's commanded the arm in
+between, and what moved it is not known.
+
+```
+move              told  reached  error(cmd-arm)  creep  others  which       rviz-arm  first read after
+joint2 out  -15  -15.00  -15.47    +0.32          +0.00   0.17  j3 -0.17     0.00     0.68 s
+joint2 back +15  +15.00  +14.24    +1.08          +0.00   0.00  -            0.00     0.67 s
+joint3 out  -15  -15.00  -15.21    -0.11          +0.00   0.09  j2 +0.09     0.00     0.67 s
+joint3 back +15  +15.00  +13.89    +1.00          +0.00   0.00  -            0.00     0.67 s
+joint4 out  +20  +20.00  +20.04    +0.84          +0.00   0.00  -            0.00     0.66 s
+joint4 back -20  -20.00  -19.95    +0.79          +0.00   0.00  -            0.00     0.66 s
+joint5 out  +20  +20.00  +19.34    +0.66          +0.00   0.00  -            0.00     0.65 s
+joint5 back -20  -20.00  -18.55    -0.79          +0.00   0.00  -            0.00     0.65 s
+joint1 out  +20  +20.00  +19.06    +0.94          +0.00   0.09  j5 -0.09     0.00     0.64 s
+joint1 back -20  -20.00  -18.10    -0.96          +0.00   0.00  -            0.00     0.64 s
+joint6 out  +30  +30.00  +29.36    +0.64          +0.00   0.00  -            0.00     0.70 s
+joint6 back -30  -30.00  -28.66    -0.70          +0.00   0.00  -            0.00     0.69 s
+```
+
+Below, joints 2, 3 and 4 after every move, decoded from the relay's log by
+`scripts/mycobot_relay_log.py`, as command minus encoder. Leaned forward,
+gravity pulls all three negative, so **a plus here means the joint sits on
+its gravity side**:
+
+```
+move                          joint2   joint3   joint4
+lean forward, 2 and 3 -15     -0.10    -0.44    +0.79    joint4 dropped 0.79, uncommanded
+joint2 -15, with gravity      +0.37    -0.32    +0.88
+joint2 +15, lifting           +1.08    -0.32    +0.88
+joint3 -15, with gravity      +0.99    -0.11    +0.88
+joint3 +15, lifting           +0.99    +1.00    +0.88
+joint4 +20, lifting           +0.99    +1.00    +0.84
+joint4 -20, with gravity      +0.99    +1.00    +0.79
+back upright, 2 and 3 +15     +0.62    +0.63    +0.71
+```
+
+- **The joint4 hypothesis held.** Leaning forward dropped joint4 0.79, to
+  its low side, and there it stayed. Through all four joint2 and joint3
+  moves, both ways, it changed by one count at most. In the upright run the
+  same moves had dragged it 0.70-1.05 each way, and if drag were the
+  explanation it would have followed the motion here too. It did not. So
+  joint4 rests on whichever side of a band, about 0.8 deg wide, gravity
+  pulls it to. Motion elsewhere only lets it get there. On the way back
+  upright, where gravity barely loads it, it stayed low.
+- **Under load, a joint ends on its gravity side whichever way it moves.**
+  Lifting against gravity, joint2 stopped 1.08 short and joint3 1.00 short,
+  against 0.2-0.45 upright. Moving with gravity, joint2 went 0.37 PAST its
+  target and joint3 stopped only 0.11 short. joint4 did both: 0.84 short
+  lifting, 0.79 past lowering. Upright, the shortfall followed the direction
+  of travel. Leaned out, gravity sets it.
+- **What that means at the tip.** These figures are computed from the URDF
+  for the bare flange, not measured.
+  - At the extended pose after all its moves, the flange sat 12.0 mm from
+    where it was commanded, 9.3 mm of that LOW.
+  - After the joint3 lift alone it was 10.6 mm off, 9.6 mm low.
+  - At the end of the upright run it was 4.8 mm off.
+
+  Teleop hides this: the operator steers by eye, and RViz draws the
+  encoders. A planned move in assisted mode would not hide it, because a
+  centimetre is the size of a small part. Correcting it means closing the
+  loop at the end of a move: read the encoders, then aim past the target by
+  the error. That changes how the arm is commanded, so it is the operator's
+  call, and it has not been done.
+- **The joints gravity does not load behaved as before.** joint1 stopped
+  0.89-0.96 short (0.83-0.87 upright), joint5 0.65-0.79 and joint6
+  0.64-0.70. There was no creep and no limiter warning. /joint_states
+  matched the encoders at rest, and the first read came 0.64-0.70 s after
+  each move.
+- **A run does not end where it began.** Back upright at the end, the arm
+  was at `[-2.28, 0.96, -9.40, 7.55, 3.33, 2.10]`, 0.6-0.7 deg off its
+  starting pose on every joint. That puts the flange 8.3 mm away (computed).
+  The next run starts from wherever this one stopped.
+
+**RViz died at startup**, exit code 127:
+
+```
+[rviz2-4] /opt/ros/jazzy/lib/rviz2/rviz2: symbol lookup error: /snap/core20/current/lib/x86_64-linux-gnu/libpthread.so.0: undefined symbol: __libc_pthread_init, version GLIBC_PRIVATE
+```
+
+This is the VS Code snap environment trap (`docs/station-gui-testing.md`
+section 4), hit by RViz this time. The assistant's shell carries VS Code's
+snap variables, and RViz loaded a snap library. The same script drew RViz
+in the upright run earlier the same day. What differed between the two
+shells is not known.
+
+## HANDOFF - where this stands, 2026-10-02 (updated after the extended-pose run)
 
 **Fixed, committed, and verified on the arm:**
 
@@ -1307,37 +1402,22 @@ printed only the second. It now prints the bracket.
 
 **Open, in order:**
 
-1. **Two arm runs are written and rehearsed, and are waiting for the
-   operator.** The permission system would not let the assistant start them
-   (entry "the extended-pose run was declined"). Both were rehearsed against
-   `scripts/fake_mycobot_relay.py` and ran end to end. Neither can run while
-   anything else holds the relay, including each other.
+1. **The extended-pose run is DONE** (entry "leaned forward"). joint4 rests
+   on its gravity side, and leaned out, the flange sits about 1 cm low
+   (computed). **Open from it:** whether to close the loop at the end of a
+   move, which matters for assisted mode and not for teleop. That is the
+   operator's call.
 
-   **a. Slow 15-20 deg moves from a slightly extended pose.** The tip goes
-   0.23 m out instead of 0.14. This is the test of the joint4 hypothesis in
-   "joint4 rides along": leaned forward, does joint4 rest low whichever way
-   joint2 moves? Three terminals, from `~/arm_ws` with ROS sourced:
-
-   ```bash
-   ssh er@192.168.0.184 '/usr/bin/python3 -' < scripts/jetson_relay.py
-   ros2 launch arm_hardware joint_control.launch.xml rviz:=true
-   python3 scripts/mycobot_joint_check.py --joints 2 3 4 5 1 6 --joint-degrees -15 -15 20 20 20 30 --rate 5 --offsets 0 -15 -15 0 0 0
-   ```
-
-   Ctrl-C the launch first, then the relay. Save the relay's terminal output
-   (`... > relay.log`): `scripts/mycobot_relay_log.py relay.log` turns it
-   into all six joints, move by move.
-
-   **b. The stop-short cases, 20-30 deg at 5 deg/s.** This one needs the
-   relay only, with no stack:
+   **Still waiting: the stop-short cases, 20-30 deg at 5 deg/s.** This
+   needs the relay only, with no stack, and it cannot share the relay with
+   anything:
 
    ```bash
    ~/.venvs/mycobot/bin/python scripts/mycobot_shortfall.py --joints 2 3 4 5 1 6 --joint-degrees 20 20 20 20 30 30 --rate 5
    ```
 
    It brackets each joint's deadband, the smallest error the servo acts on.
-   For joint4, a bracket above 0.70 would explain why it stayed 0.70 off its
-   command.
+   Rehearsed against `scripts/fake_mycobot_relay.py`; never run on the arm.
 
 2. **The shudder: fixed in `dd0c528`, and the operator has not yet judged it
    by eye.** The arm controller had been sawing back and forth (entry "the
@@ -1368,14 +1448,13 @@ relay exactly as before - the fixed parser is the default, and
 ssh er@192.168.0.184 "ss -tnH state established '( sport = :9000 )'"   # empty = free
 ```
 
-**State of the arm at this update (after the upright 20-30 deg run):**
-refresh mode 0, put back by the bridge at teardown and acknowledged in the
-relay's log. Error code 0 when last asked, by the 6 deg stop-short run
-before it; the bridge never asks. The last pose was
-`[-2.98, 1.58, -8.78, 9.05, 2.72, 1.40]`, nearly upright. The relay is
-stopped and nothing listens on 9000; checked from the Jetson's own `ss`
-before the extended-pose run was attempted. `ARM_HARDWARE=mycobot` is still
-set in this station's `ros.env`, so the desktop icon drives the arm.
+**State of the arm at this update (after the extended-pose run):** the
+pose was `[-2.28, 0.96, -9.40, 7.55, 3.33, 2.10]`, nearly upright. Refresh
+mode 0: the bridge put it back at teardown, and the board acknowledged it
+in the relay's log. Error code 0 at the read-only check before the run;
+nothing asked after it. The run script ended the relay after the stack.
+`ARM_HARDWARE=mycobot` is still set in this station's `ros.env`, so the
+desktop icon drives the arm.
 
 ## Lessons from this investigation
 

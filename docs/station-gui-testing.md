@@ -342,6 +342,29 @@ setsid nohup env -i HOME="$HOME" USER="$USER" PATH=/usr/local/bin:/usr/bin:/bin 
 VIEW off, and `XAUTHORITY` is the variable `env -i` drops that X11 cannot
 do without. Both are covered in the traps below.)
 
+**It kills RViz too, from any launch file (2026-10-02).** A real-arm run of
+`joint_control.launch.xml rviz:=true`, started from the assistant's VS Code
+shell, brought up the bridge and both controllers. Then RViz died with exit
+code 127, and the operator watched the arm with no RViz beside it:
+
+```
+[rviz2-4] /opt/ros/jazzy/lib/rviz2/rviz2: symbol lookup error: /snap/core20/current/lib/x86_64-linux-gnu/libpthread.so.0: undefined symbol: __libc_pthread_init, version GLIBC_PRIVATE
+```
+
+`ldd` on `rviz2` shows no snap library, and that shell's `LD_LIBRARY_PATH`
+had no snap entry. So the library is pulled in at runtime, through the
+module-path variables above. The same script had drawn RViz fine that
+morning, and it is not known what differed between the two shells. Launch
+anything with a window through `env -i`, sourcing ROS inside it, as above.
+Verified the same day: launched that way, RViz came up, initialised OpenGL
+4.6, and ran for 8 s with no symbol error. When it was then stopped with
+SIGINT it aborted with a core dump. That is at shutdown and only on SIGINT,
+and nothing depends on it:
+
+```
+bash: line 13: 10652 Aborted                 (core dumped) setsid env -i HOME="$HOME" ... exec rviz2 -d .../view_arm.rviz' > "$LOG" 2>&1 < /dev/null
+```
+
 That brought the whole stack up on a real monitor with live camera feeds from the
 capture Pi, `/station/ready` true and the GUI's subscription count 1.
 

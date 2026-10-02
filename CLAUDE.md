@@ -96,7 +96,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | Trap | Where it already was | Times re-hit |
 |---|---|---|
 | `pkill -f` kills its own shell | `station-gui-testing.md` s4 | 3 |
-| VS Code's snap env breaks Python | `station-gui-testing.md` s4, and memory | 2 |
+| VS Code's snap env breaks Python, and RViz | `station-gui-testing.md` s4, and memory | 3 |
 | Process names truncate at 15 chars | `camera-pi-runbook.md` s5 | 2 |
 | A `-f` process pattern matches its own shell | `station-gui-testing.md` s4 | 8 |
 | An edit aborted and the chained `git commit` ran anyway | this file, below | 2 |
