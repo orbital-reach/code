@@ -194,6 +194,7 @@ change is made.** A change with no row is a change we cannot promise to reverse.
 | — | *(not a change)* our key in the **OptiPlex's** `~/.ssh/known_hosts` | 2026-09-30 | `ssh-keygen -R 192.168.0.184` — local to the OptiPlex, nothing on the arm |
 | 5 | DHCP reservation `3c:6d:66:a9:cf:5d` -> `192.168.0.184` on the Archer | **2026-09-30**, by the user | **not on the Jetson at all** — router-side, delete the entry at `http://192.168.0.1` |
 | 6 | Elephant's relay appends to `~/server.log` — **this happened before it was noticed**, on 2026-09-30 | happened, then suppressed | the file is Elephant's own, created by their earlier runs, capped at 10 MB with one backup. Nothing to undo; `jetson_relay.py --vendor-log console` (the default) now stops it entirely. See section 4 |
+| 7 | **the arm's servos, not the Jetson:** joint1 servo register 23 (I, the integral gain) from 0 to 1, for one stop-short trial (section 10, "three more things") | **PLANNED 2026-10-02, not made.** Only `scripts/mycobot_servo_params.py --set` writes it, and only after the operator's go-ahead | `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 23 0`, then read it back as 0, which is also the factory value (`mycobot_data.xls`). A servo register may survive a power cycle, so undo it by **writing**, never by switching off and on |
 
 Row 4 is the one that surprises people: it is not a file we can delete, it is
 the relay doing its job. Two things cannot own one serial port. It lasts

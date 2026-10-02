@@ -1497,7 +1497,30 @@ joint  move   short  resend  deadband    after-wake  back-short
      Motionless: send the current encoders back. Its per-joint speeds might
      get past the ~25 deg/s floor.
    - **Only then, any servo tuning change.** It is persistent, so it needs
-     an undo row first.
+     an undo row first. The row is `docs/mycobot-hardware.md` section 1,
+     row 7, which is written but not made.
+
+   The operator said "do all of the above" (2026-10-02). The permission
+   system refused the assistant's first step even so, the read-only
+   settings read. So these are run by the operator, or by the assistant
+   once the operator has said, in words, that it may run these specific
+   commands. With the relay up (`ssh er@192.168.0.184 '/usr/bin/python3 -' < scripts/jetson_relay.py`),
+   from `~/arm_ws`:
+
+   ```bash
+   ~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --save servo_params.json   # reads only
+   ~/.venvs/mycobot/bin/python scripts/mycobot_drag_probe.py                            # nothing should move
+   # the trial, one joint, and it puts the value back:
+   ~/.venvs/mycobot/bin/python scripts/mycobot_shortfall.py --joints 1 --joint-degrees 30 --rate 5
+   ~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 23 1
+   ~/.venvs/mycobot/bin/python scripts/mycobot_shortfall.py --joints 1 --joint-degrees 30 --rate 5
+   ~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 23 0
+   ~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --joints 1
+   ```
+
+   The first stop-short line is the same-session baseline. If I = 1 works,
+   joint1's "short" should fall from 0.64-0.92 toward the 0.26 deg dead
+   zone. Watch joint1 for hunting or buzzing while I = 1 is set.
 
 3. **The shudder: fixed in `dd0c528`, and the operator has not yet judged it
    by eye.** The arm controller had been sawing back and forth (entry "the
