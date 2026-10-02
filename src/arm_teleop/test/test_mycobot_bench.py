@@ -234,9 +234,7 @@ def test_on_needs_two_presses(bench_mod):
 
 
 def test_holding_r_cannot_confirm_itself(bench_mod):
-    """
-    X11 autorepeat sends release+press pairs; held R must stay one press.
-    """
+    """X11 autorepeat sends release+press pairs; held R stays one press."""
     keys, p = bench_mod.KeyFilter(), bench_mod.Panel()
     t = 0.0
     if keys.press('r', t):
@@ -300,7 +298,7 @@ def test_failed_reads_are_counted_not_fatal(bench, arm):
 
 
 def test_a_failed_error_read_does_not_block_jogging(bench, arm):
-    """pymycobot returns -1 for a failed read; that is not error code -1."""
+    """A failed read gives -1 from pymycobot; that is not error code -1."""
     arm.error = -1
     run(bench, 0.0, 3.0)
     assert bench.jog_refusal() is None
@@ -325,7 +323,7 @@ def test_rebaselines_after_motion_and_after_a_torque_change(bench_mod, bench,
     run(bench, 0.0, 0.5)
     arm.counts[1] += 100
     bench.tick(0.5, 2, 0, [('release', 2)])
-    t = run(bench, 0.6, 0.6 + bench_mod.SETTLE_S + 0.2)
+    run(bench, 0.6, 0.6 + bench_mod.SETTLE_S + 0.2)
     assert bench.baseline[1] == COUNTS[1] + 100
 
 
@@ -344,8 +342,8 @@ def test_markers_are_logged_with_the_selected_joint(bench_mod, arm, tmp_path):
     assert samples and samples[0].split(',')[10:16] == [str(c) for c in COUNTS]
 
 
-def test_the_worker_stops_jogging_when_the_window_goes_quiet(bench_mod, arm,
-                                                            monkeypatch):
+def test_the_worker_stops_jogging_when_the_window_goes_quiet(
+        bench_mod, arm, monkeypatch):
     """A hung window must not leave a jog key held forever."""
     b = bench_mod.Bench(arm, LIMITS)
     link = bench_mod.Link()
