@@ -63,6 +63,18 @@ arm_trajectory_controller:
       - position
       - velocity
     allow_nonzero_velocity_at_trajectory_end: true
+    # Start each new trajectory from the LAST COMMAND, not the measured state.
+    # cartesian_teleop streams one-point trajectories every 20 ms, and on the
+    # real arm the "measured" state is what mycobot_bridge reports - stepped
+    # at 25 Hz and behind the command. Interpolating every new point from it
+    # yanked the command back each time, then the speed limiter clipped the
+    # rush forward: joint1 measured +0.212, -0.141, +0.212 deg per 10 ms cycle
+    # during a steady hold on 2026-10-02, which the bridge sampled into steps
+    # of 0.19-0.46 deg - the "semirandom shudder" the operator saw. On mock
+    # hardware state equals command, so it never showed. Safe on activation
+    # because the command interfaces start as NaN (arm.ros2_control.xacro),
+    # which this option requires. docs/mycobot-teleop-investigation.md.
+    interpolate_from_desired_state: true
 
 # Only gripper_joint, whichever gripper is fitted. Its other joints
 # (gripper_mirror_joint on the flexible gripper, the five linkage joints on the

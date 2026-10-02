@@ -244,3 +244,24 @@ def test_the_description_still_parses_for_each_plugin(plugin):
     doc = expand(hardware_plugin=plugin)
     assert doc.getElementsByTagName('plugin')[0].childNodes[0].nodeValue \
         .strip() == plugin
+
+
+def test_the_arm_controller_interpolates_from_its_last_command():
+    """
+    Pin the fix for the real arm's shudder, found 2026-10-02.
+
+    cartesian_teleop streams one-point trajectories every 20 ms. Started from
+    the MEASURED state - on the real arm, mycobot_bridge's 25 Hz stair-step,
+    behind the command - every new point yanked the command back and the
+    speed limiter clipped the rush forward: +0.212, -0.141, +0.212 deg per
+    cycle on joint1 in a steady hold. From the last command it is a ramp.
+
+    It needs the command interfaces to start as NaN, or the controller would
+    adopt a stale command on activation - which is the test above.
+    """
+    import yaml
+    path = (pathlib.Path(get_package_share_directory('arm_bringup'))
+            / 'config' / 'ros2_controllers.yaml')
+    params = yaml.safe_load(path.read_text())['arm_trajectory_controller'][
+        'ros__parameters']
+    assert params.get('interpolate_from_desired_state') is True
