@@ -929,7 +929,60 @@ injected 350 ms stall, and it reported that one gap, that one stall, and
 matched them. The first live attempt recorded nothing, because the station was
 not started during its six-minute window.
 
-## HANDOFF - where this stands, 2026-10-01 (updated after the first run from the station GUI)
+### 2026-10-02 - jitter from the GUI: the software path is clean, and the servos cannot go slow
+
+**Driven from the real station GUI** (`scripts/station_drive_probe.py`,
+`12b474e`): 18 gentle moves - left/right, forward/back and up/down at 30%
+deflection, 1.5 s holds - with the GUI's own windows, cameras and arm view
+running. The first attempt never started: `env -i` had dropped `XAUTHORITY`,
+the trap already in `docs/station-gui-testing.md` section 4, re-hit. In the
+runs that started:
+
+- **The GUI thread is healthy.** `/joy` left every 50 ms (p99 56) and arrived
+  1-4 ms old. Its longest gap while driving was 58 ms, against teleop's 200 ms
+  stale timeout. That REFUTES the suspect in the previous entry.
+- **The command path is prompt and smooth.** The bridge sent the first new
+  pose 42-102 ms after each stick move. Joint1 ramped at about 7 deg/s and
+  stopped within 0.1 s of release, with no catch-up motion, and the bridge
+  wrote at its full 25 Hz during holds. The only errors were the limiter's
+  hundredth-of-a-degree clips.
+- `station_joy_timing.py` counted "18 stalls of ~0.7 s", but the bridge's own
+  trace shows no frozen commands during holds. Probably the recorder's test
+  for "driving" counts rest periods; to fix before it is trusted again.
+
+**The operator watched the second run: "yeah, that looked jittery".** So the
+judder is in how the arm executes smooth, prompt commands, not in getting them
+there.
+
+**The servo speed setting has a floor.** On joint1, 10 deg legs, fresh
+single reads (method as in "joint1's real speed"):
+
+```
+speed    5      10     15     20     25     30
+deg/s   25.0   26.6   25.7   ~30    ~37    43-47     (20-30 from the 20 deg runs)
+```
+
+Below speed 20 the setting barely slows the joint. So "send each step at a
+speed matched to the motion" - the first fix in mind - cannot work: no setting
+makes this servo move at the ~7 deg/s gentle driving asks for. Each small
+step is a short sprint at 25 deg/s or more.
+
+**Three explanations remain, and they predict different things:**
+1. **Sprint and wait.** Each 25 Hz step finishes early and the servo stops. A
+   higher write rate would help.
+2. **Restart on every command.** If the servo re-plans its acceleration on
+   each new target, it keeps restarting from slow. A higher write rate would
+   make it worse.
+3. **The loaded wrist shaking.** Every command re-sends all six joints, and
+   joint4 - folded near 128 deg, carrying the wrist - was measured giving a
+   little each time the same pose was re-sent (entry "per-call timing").
+   That would shake the whole arm 25 times a second, and it fits the joint1-only
+   A/B/C demo looking fine while Cartesian moves look jittery.
+
+The operator's eyes can tell these apart better than reads can, because reads
+are unreliable while the arm moves. Asked: what kind of jitter, and where?
+
+## HANDOFF - where this stands, 2026-10-02 (updated after driving from the GUI)
 
 **Fixed, committed, and verified on the arm:**
 
@@ -964,9 +1017,11 @@ not started during its six-minute window.
 
 **Open, in order:**
 
-1. **Jitter when the arm is driven from the station's panel** (entry "driven
-   from the station GUI"). Measure before changing anything. Start the
-   station, then in a second terminal:
+1. **Jitter when the arm is driven from the station's panel.** The software
+   path is now MEASURED clean, and the cause is physical (entry "jitter from
+   the GUI: the software path is clean"). The next step is the operator's
+   description of the jitter, then one of the three experiments in that
+   entry. The earlier measurement command, kept for reference:
 
    ```bash
    source /opt/ros/jazzy/setup.bash && cd ~/arm_ws && source scripts/station_env.sh && python3 scripts/station_joy_timing.py --seconds 120

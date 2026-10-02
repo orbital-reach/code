@@ -98,10 +98,11 @@ re-derived three traps that were sitting in these files, in one sitting:
 | `pkill -f` kills its own shell | `station-gui-testing.md` s4 | 3 |
 | VS Code's snap env breaks Python | `station-gui-testing.md` s4, and memory | 2 |
 | Process names truncate at 15 chars | `camera-pi-runbook.md` s5 | 2 |
-| A `-f` process pattern matches its own shell | `station-gui-testing.md` s4 | 7 |
+| A `-f` process pattern matches its own shell | `station-gui-testing.md` s4 | 8 |
 | An edit aborted and the chained `git commit` ran anyway | this file, below | 2 |
 | An expectation written where a finding belongs | `raspberry-pi.md` s7 — which is an **essay** on it | 3 |
 | Verifying with the wrong tool | this file, "assert the end state" | 1 |
+| `env -i` drops `XAUTHORITY`, and X11 refuses the GUI | `station-gui-testing.md` s4 | 1 |
 
 The `pkill` one is the instructive failure. That session **did** grep for it,
 found it, wrote "already documented, I will reference rather than repeat" — and
