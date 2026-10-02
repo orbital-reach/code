@@ -1033,6 +1033,59 @@ had announced its run without waiting for a reply. The arm made about 8 small,
 slow moves while the operator was there. The rule that follows is in
 CLAUDE.md: wait for a peer's reply before moving hardware.
 
+### 2026-10-02 - one joint at a time: every joint stops 0.3-0.9 deg short, and nothing else is wrong
+
+`scripts/mycobot_joint_check.py`, new. The real-arm stack ran WITHOUT teleop
+(`joint_control.launch.xml rviz:=true`), and each joint got its own slow
+trajectory: 6 deg out over 2 s, a 3 s hold, and back. Each move started from
+the controller's current command, so no other joint was nudged. The arm was
+nearly upright, `[-4.6, 1.1, -9.8, 8.8, 1.3, -0.1]` deg, with the operator
+watching it beside RViz.
+
+```
+move              told  reached  error(cmd-arm)  creep  others  rviz-arm
+joint2 out  +6    +6.00   +5.71    +0.29          +0.00   0.09    0.00
+joint2 back -6    -5.71   -5.27    -0.44          +0.00   0.09    0.00
+joint3 out  +6    +6.00   +5.45    +0.55          +0.00   0.09    0.00
+joint3 back -6    -5.45   -5.01    -0.44          +0.00   0.09    0.00
+joint4 out  +6    +6.35   +5.72    +0.63          +0.09   0.00    0.00
+joint4 back -6    -5.37   -4.75    -0.62          +0.00   0.00    0.00
+joint5 out  +6    +6.00   +5.45    +0.55          +0.00   0.00    0.00
+joint5 back -6    -5.45   -4.74    -0.71          +0.00   0.00    0.00
+joint1 out  +6    +6.00   +5.09    +0.91          +0.00   0.09    0.00
+joint1 back -6    -5.09   -4.30    -0.79          -0.09   0.00    0.00
+joint6 out  +6    +6.00   +5.35    +0.65          +0.00   0.00    0.00
+joint6 back -6    -5.35   -4.57    -0.78          +0.00   0.00    0.00
+```
+
+("told" on a return is measured from where the outward move actually stopped,
+which is why it is not exactly 6.) 0.09 deg is one encoder count (360/4096).
+
+- **Every joint stops 0.3-0.9 deg short of its command, in the direction of
+  travel, both ways.** Joint 2 is shortest at 0.3-0.4, joint 1 longest at
+  0.8-0.9. The shortfall follows the direction of motion, so it is not gravity
+  sag, which would pull one way. It does not accumulate either: each move
+  lands about as short of its target as the last. The "~0.9 deg short" seen
+  on joint1 on 2026-09-30 (`docs/mycobot-hardware.md` section 6) is now
+  confirmed on all six joints.
+- **No creep after stopping, and no disturbance to other joints**: at most one
+  count each. At this upright pose, re-sending all six joints on every
+  command does not make the others sag.
+- **RViz matches the encoders exactly at rest.** But for about 0.65 s after a
+  move - until the bridge's settle window ends and reads resume - RViz shows
+  the COMMANDED pose, then snaps by the shortfall. The controller goes on
+  believing the commanded pose, so its picture of the arm is off by up to 0.9
+  deg on each joint after each move.
+- No stack errors at all, and without teleop the limiter never fired.
+
+**Open, and not changed:** whether to compensate the shortfall. One option is
+for the bridge to aim slightly past the target at the end of a move. Another
+is to resend the target once the arm has settled short. Either is a change to
+how the arm is commanded, and it is the operator's call. Also open: what the
+operator saw - whether each joint moved the same way, and by the same amount,
+on the arm as in RViz. That is the convention check for joints 3-5, which has
+never been done.
+
 ## HANDOFF - where this stands, 2026-10-02 (updated after the shudder fix)
 
 **Fixed, committed, and verified on the arm:**
