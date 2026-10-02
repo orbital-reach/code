@@ -30,7 +30,10 @@
 #   ARM_HARDWARE=mock      mock hardware (the default, and what a machine
 #                          with no line gets)
 #   ARM_HARDWARE=mycobot   the real myCobot 280 at MYCOBOT_HOST: this script
-#                          starts its relay over ssh first, and stops it last
+#                          starts its relay over ssh first, and stops it last.
+#                          If the arm cannot be reached, or its relay will not
+#                          start, the station says so and runs on mock - the
+#                          exhibit works with the arm unplugged.
 # The environment wins, so `ARM_HARDWARE=mock scripts/run_station.sh` runs one
 # session without the arm - for when it is unplugged, or has gone home.
 set -eu
@@ -167,7 +170,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "    dds profile     : ${FASTRTPS_DEFAULT_PROFILES_FILE:-none$([ -n "${ARM_DDS_PROFILE:-}" ] && echo ' (ARM_DDS_PROFILE set, but its address is not up)')}"
   # Reported, never contacted: --check starts nothing and reaches nothing.
   if [ "$ARM_HARDWARE" = mycobot ]; then
-    echo "    arm             : mycobot at $MYCOBOT_HOST:${MYCOBOT_PORT:-9000} (its relay is started over ssh)"
+    echo "    arm             : mycobot at $MYCOBOT_HOST:${MYCOBOT_PORT:-9000} (its relay is started over ssh; mock if the arm cannot be reached)"
   else
     echo "    arm             : $ARM_HARDWARE"
   fi
@@ -217,25 +220,46 @@ ARM_SSH=(ssh -o BatchMode=yes -o ConnectTimeout=5 "er@${MYCOBOT_HOST:-}")
 relay_listening() {
   "${ARM_SSH[@]}" "ss -tlnH | grep -q ':${MYCOBOT_PORT:-9000} '" 2>/dev/null
 }
-if [ "$WITH_STACK" -eq 1 ] && [ "$ARM_HARDWARE" = mycobot ]; then
-  "${ARM_SSH[@]}" true 2>/dev/null || die "cannot reach the arm's computer at $MYCOBOT_HOST over ssh.
-       Is the arm powered on, and on the switch? docs/mycobot-hardware.md section 2.
-       ARM_HARDWARE=mock scripts/run_station.sh runs the exhibit without it."
+# The exhibit must still run when the arm is unplugged or has gone home, so a
+# missing arm is a loud warning and mock hardware, never a station that will
+# not open. The terminal the icon opens is where whoever is standing there
+# reads it. Any relay this script half-started is stopped first.
+arm_fallback() {
+  echo "warning: $1." >&2
+  echo "         Running on MOCK hardware instead: the station works, the arm will not move." >&2
+  echo "         Is the arm powered on, and on the switch? docs/mycobot-hardware.md section 2." >&2
+  if [ -n "${RELAY_PID:-}" ]; then
+    kill -TERM "$RELAY_PID" 2>/dev/null || true
+    RELAY_PID=
+  fi
+  ARM_HARDWARE=mock
+  ROBOT_ARGS=()
+}
+start_arm() {
+  if ! "${ARM_SSH[@]}" true 2>/dev/null; then
+    arm_fallback "cannot reach the arm's computer at $MYCOBOT_HOST over ssh"
+    return
+  fi
   if relay_listening; then
     echo "the arm's relay is already running; using it."
-  else
-    echo "starting the arm's relay on $MYCOBOT_HOST..."
-    setsid "${ARM_SSH[@]}" '/usr/bin/python3 -' < "$SCRIPT_DIR/jetson_relay.py" \
-      > "${TMPDIR:-/tmp}/arm_station_relay.log" 2>&1 &
-    RELAY_PID=$!
-    for _ in $(seq 20); do
-      relay_listening && break
-      kill -0 "$RELAY_PID" 2>/dev/null \
-        || die "the arm's relay stopped at once; see ${TMPDIR:-/tmp}/arm_station_relay.log"
-      sleep 0.5
-    done
-    relay_listening || die "the arm's relay never started listening; see ${TMPDIR:-/tmp}/arm_station_relay.log"
+    return
   fi
+  echo "starting the arm's relay on $MYCOBOT_HOST..."
+  setsid "${ARM_SSH[@]}" '/usr/bin/python3 -' < "$SCRIPT_DIR/jetson_relay.py" \
+    > "${TMPDIR:-/tmp}/arm_station_relay.log" 2>&1 &
+  RELAY_PID=$!
+  for _ in $(seq 20); do
+    relay_listening && return
+    if ! kill -0 "$RELAY_PID" 2>/dev/null; then
+      arm_fallback "the arm's relay stopped at once (see ${TMPDIR:-/tmp}/arm_station_relay.log)"
+      return
+    fi
+    sleep 0.5
+  done
+  arm_fallback "the arm's relay never started listening (see ${TMPDIR:-/tmp}/arm_station_relay.log)"
+}
+if [ "$WITH_STACK" -eq 1 ] && [ "$ARM_HARDWARE" = mycobot ]; then
+  start_arm
 fi
 
 if [ "$WITH_STACK" -eq 1 ]; then

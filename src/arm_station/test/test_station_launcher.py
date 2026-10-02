@@ -636,3 +636,91 @@ def test_the_reaper_knows_the_arm_bridges(tmp_path, executable):
     finally:
         node.kill()
         node.wait()
+
+
+# The exhibit has to run with the arm unplugged. start_arm() is lifted out of
+# run_station.sh, like cleanup() above, and run against a fake ssh.
+
+def arm_functions(launcher_text):
+    """run_station.sh's arm start-up, as text that runs on its own."""
+    parts = [re.search(r'^ARM_SSH=\(.*\)$', launcher_text, re.M).group(0)]
+    for name in ('relay_listening', 'arm_fallback', 'start_arm'):
+        parts.append(re.search(rf'^{name}\(\) \{{$.*?^\}}$', launcher_text,
+                               re.M | re.S).group(0))
+    return '\n'.join(parts)
+
+
+def start_arm_with(tmp_path, fake_ssh):
+    """Run start_arm() with this ssh first on PATH."""
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    ssh = bin_dir / 'ssh'
+    ssh.write_text('#!/bin/sh\nfor last; do :; done\n' + fake_ssh)
+    ssh.chmod(0o755)
+    (tmp_path / 'jetson_relay.py').write_text('')
+    script = '\n'.join([
+        'set -eu', f'SCRIPT_DIR="{tmp_path}"', 'MYCOBOT_HOST=192.0.2.1',
+        'ARM_HARDWARE=mycobot', 'ROBOT_ARGS=(hardware_plugin:=x)',
+        arm_functions(LAUNCHER.read_text(encoding='utf-8')),
+        'start_arm',
+        'echo "RESULT $ARM_HARDWARE ${#ROBOT_ARGS[@]} ${RELAY_PID:-none}"'])
+    env = dict(BARE_ENV, PATH=f'{bin_dir}:/usr/bin:/bin', TMPDIR=str(tmp_path))
+    return subprocess.run(['bash', '-c', script], env=env,
+                          capture_output=True, text=True, timeout=60)
+
+
+def result(done):
+    """(arm, how many robot args, relay pid or 'none') from start_arm_with."""
+    line = re.search(r'^RESULT (.*)$', done.stdout, re.M)
+    assert line, done.stdout + done.stderr
+    arm, nargs, relay = line.group(1).split()
+    return arm, int(nargs), relay
+
+
+def test_an_unplugged_arm_runs_the_station_on_mock(tmp_path):
+    """No arm on the network: a warning, mock hardware, and no relay."""
+    done = start_arm_with(tmp_path, 'exit 255\n')
+    assert done.returncode == 0, done.stderr
+    assert result(done) == ('mock', 0, 'none')
+    assert "cannot reach the arm's computer" in done.stderr
+    assert 'MOCK' in done.stderr
+
+
+def test_a_relay_that_dies_runs_the_station_on_mock(tmp_path):
+    """The arm answers ssh but its relay stops at once: mock, and no relay."""
+    done = start_arm_with(tmp_path, (
+        'case "$last" in\n'
+        '  true) exit 0 ;;\n'
+        '  "ss -tlnH"*) exit 1 ;;\n'
+        '  *) exit 1 ;;\n'
+        'esac\n'))
+    assert done.returncode == 0, done.stderr
+    assert result(done) == ('mock', 0, 'none')
+    assert 'relay stopped at once' in done.stderr
+
+
+def test_a_relay_already_running_is_used_and_left_alone(tmp_path):
+    """Someone started one by hand: use it, and do not own it."""
+    done = start_arm_with(tmp_path, 'exit 0\n')
+    assert result(done) == ('mycobot', 1, 'none')
+    assert 'already running; using it' in done.stdout
+
+
+def test_a_relay_that_starts_keeps_the_real_arm(tmp_path):
+    """The normal case: the relay comes up, and this script owns it."""
+    done = start_arm_with(tmp_path, (
+        'case "$last" in\n'
+        '  true) exit 0 ;;\n'
+        '  "ss -tlnH"*) [ -f "$TMPDIR/relay-up" ] ;;\n'
+        '  *) touch "$TMPDIR/relay-up"; exec sleep 30 ;;\n'
+        'esac\n'))
+    arm, nargs, relay = result(done)
+    try:
+        assert (arm, nargs) == ('mycobot', 1)
+        assert relay != 'none', 'the relay it started must be remembered'
+    finally:
+        if relay != 'none':
+            try:
+                os.kill(int(relay), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
