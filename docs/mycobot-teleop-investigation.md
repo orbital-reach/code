@@ -1367,7 +1367,81 @@ snap variables, and RViz loaded a snap library. The same script drew RViz
 in the upright run earlier the same day. What differed between the two
 shells is not known.
 
-## HANDOFF - where this stands, 2026-10-02 (updated after the extended-pose run)
+### 2026-10-02 - joints 2-5 beside RViz, upright; and the stop-short cases at 20-30 deg
+
+The operator said "continue" to two offered runs, both of which move the
+arm. The operator was at the arm for both.
+
+**First, joints 2-5 with RViz working**: `mycobot_joint_check.py --joints 2 3 4 5 --joint-degrees 20 20 20 20 --rate 5`,
+upright. RViz was launched through `env -i` this time and drew throughout.
+Each joint went +20 and back while the operator compared RViz with the arm.
+That is the direction check for joints 3-5, which had never been done
+directly. **The operator's verdict is still to be recorded here.**
+
+- What the encoders saw: the same pattern as the upright run. joint4,
+  uncommanded, rode to 8.26 whenever the arm leaned back and to 7.03
+  upright, a band of 1.23 deg (14 counts) around its 7.55 command. That is
+  where gravity puts it, as in "leaned forward".
+- /joint_states matched the encoders at rest. There were no limiter
+  warnings, and the first read came 0.68-0.71 s after each move.
+
+**Then the stop-short cases**: `mycobot_shortfall.py --joints 2 3 4 5 1 6 --joint-degrees 20 20 20 20 30 30 --rate 5`,
+through the relay with no stack. It started from
+`[-2.28, 1.23, -9.05, 8.08, 4.21, 2.10]`:
+
+```
+joint  move   short  resend  deadband    after-wake  back-short
+  2   +20.0  +0.23  +0.23   0.23-0.48    -0.03       +0.26
+  2   -20.0  +0.32  +0.32   0.32-0.57    +0.15       +0.53
+  3   +20.0  +0.49  +0.49   0.49-0.74    +0.14       +0.36
+  3   -20.0  +0.22  +0.22   0.47-0.72    -0.31       +0.44
+  4   +20.0  +0.49  +0.49   0.49-0.74    +0.31       +0.44
+  4   -20.0  -0.73  -0.73   -0.73--0.48   -1.00       +0.79
+  5   +20.0  +0.57  +0.57   0.57-0.82    +0.31       +0.62
+  5   -20.0  +1.02  +1.02   1.02-1.27    +0.76       +0.62
+  1   +30.0  +0.92  +0.92   0.92-1.17    +0.57       +0.97
+  1   -30.0  +0.64  +0.64   1.14-1.39    -0.15       +0.88
+  6   +30.0  +0.64  +0.64   0.64-0.89    +0.38       +0.71
+  6   -30.0  +0.74  +0.74   0.74-0.99    +0.48       +0.71
+```
+
+- **A re-send never moved a joint**, in 12 of 12 cases: every joint, both
+  directions.
+- **Each joint wakes at its own threshold.** Taking both directions
+  together, with each end good to one count (0.09):
+
+  | joint | wakes between |
+  |-------|---------------|
+  | joint2 | 0.32 and 0.48 |
+  | joint3 | 0.49 and 0.72 |
+  | joint4 | 0.49 and 0.74 |
+  | joint6 | 0.74 and 0.89 |
+  | joint1 | 1.14 and 1.17 |
+
+  joint5 woke between 0.57 and 0.82 one way, but sat 1.02 off the other
+  way without waking. Its threshold changes with load.
+- **joint1 stops well inside its wake threshold.** It stops 0.64-0.92
+  short but restarts only above about 1.15. Once it has stopped, any
+  correction under about 1.1 deg does nothing, which is why re-sending
+  never helped.
+- **joint4 -20 went 0.73 PAST its target.** The wrist was leaning 20 deg
+  forward there, so gravity carried it on. A further-past probe let it slip
+  another 0.27 the same way. That row's "deadband" is meaningless. The
+  script now prints `overshot` for such a case.
+- **Aiming past once does not land on the target.** After waking, joints
+  stopped 0.03-0.76 deg from it, because the wake move stops short of its
+  own aim. Taken with "leaned forward", a fixed aim-past cannot correct the
+  shortfall in general: its size, and even its sign, depend on the load. A
+  correction would have to read the encoders and iterate. That is still the
+  operator's call.
+- **A pose walks across runs.** Each run starts from wherever the last one
+  stopped, and its return stops short. Over today's five runs joint5 went
+  2.02 -> 2.72 -> 2.63 -> 3.33 -> 4.21 -> 4.83. It is harmless for a few
+  runs, but a long series should re-home now and then.
+- The arm finished back at `[-2.19, 0.87, -9.22, 7.38, 4.83, 2.10]`. Refresh
+  mode read back as 0, error code 0.
+
+## HANDOFF - where this stands, 2026-10-02 (updated after the stop-short run)
 
 **Fixed, committed, and verified on the arm:**
 
@@ -1408,16 +1482,11 @@ shells is not known.
    move, which matters for assisted mode and not for teleop. That is the
    operator's call.
 
-   **Still waiting: the stop-short cases, 20-30 deg at 5 deg/s.** This
-   needs the relay only, with no stack, and it cannot share the relay with
-   anything:
-
-   ```bash
-   ~/.venvs/mycobot/bin/python scripts/mycobot_shortfall.py --joints 2 3 4 5 1 6 --joint-degrees 20 20 20 20 30 30 --rate 5
-   ```
-
-   It brackets each joint's deadband, the smallest error the servo acts on.
-   Rehearsed against `scripts/fake_mycobot_relay.py`; never run on the arm.
+   **The stop-short cases are DONE too** (entry "joints 2-5 beside RViz").
+   A re-send never moves a joint. The joints wake at 0.3-1.2 deg depending
+   on the joint, and gravity decides how far short each one stops.
+   **Waiting on the operator:** what they saw in RViz against the arm for
+   joints 2-5, the direction check that entry records.
 
 2. **The shudder: fixed in `dd0c528`, and the operator has not yet judged it
    by eye.** The arm controller had been sawing back and forth (entry "the
@@ -1448,11 +1517,10 @@ relay exactly as before - the fixed parser is the default, and
 ssh er@192.168.0.184 "ss -tnH state established '( sport = :9000 )'"   # empty = free
 ```
 
-**State of the arm at this update (after the extended-pose run):** the
-pose was `[-2.28, 0.96, -9.40, 7.55, 3.33, 2.10]`, nearly upright. Refresh
-mode 0: the bridge put it back at teardown, and the board acknowledged it
-in the relay's log. Error code 0 at the read-only check before the run;
-nothing asked after it. The run script ended the relay after the stack.
+**State of the arm at this update (after the stop-short run):** the pose
+was `[-2.19, 0.87, -9.22, 7.38, 4.83, 2.10]`, nearly upright. Refresh mode
+0, read back from the arm by the script, and error code 0 at its last read.
+The relay is stopped, and the Jetson's own `ss` shows nothing on 9000.
 `ARM_HARDWARE=mycobot` is still set in this station's `ros.env`, so the
 desktop icon drives the arm.
 

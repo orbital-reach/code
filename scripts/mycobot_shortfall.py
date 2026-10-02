@@ -137,6 +137,10 @@ def main():
                         else 'over %.2f' % quiet)
                 if abs(r - s) > MOVED:          # the re-send itself woke it
                     band = 'under %.2f' % s
+                if s <= 0:
+                    # It went PAST the target - gravity, on 2026-10-02 - so
+                    # aiming further past measures nothing about the band.
+                    band = 'overshot'
                 rows.append((jn, sign * size, s, r, band, residual, b))
                 print('   short %+.2f | resend %+.2f | deadband %s | after waking '
                       '%+.2f | back short %+.2f' % (s, r, band, residual, b),
