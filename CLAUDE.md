@@ -88,7 +88,7 @@ grep -rn "<distinctive words from the error>" docs/ CLAUDE.md
 ```
 
 The traps live in `docs/station-gui-testing.md` section 4, `docs/camera-pi-runbook.md`
-section 5, `docs/remote-power.md` sections 11 and 13 (ESP32 and its tooling), and the "Evidence"/"trap" paragraphs throughout `docs/station-roadmap.md`.
+section 5, `docs/remote-power.md` sections 11 and 13 (ESP32 and its tooling), the "Evidence"/"trap" paragraphs throughout `docs/station-roadmap.md`, and, for the myCobot arm, the Lessons at the end of `docs/mycobot-teleop-investigation.md`.
 
 **This is written here because it has already failed.** On 2026-09-29 a session
 re-derived three traps that were sitting in these files, in one sitting:
@@ -272,7 +272,7 @@ want depends on which:
 | Station host (x86) | mock, later the real arm | `scripts/run_robot.sh` → `arm_bringup/launch/robot.launch.xml` |
 | Raspberry Pi 4B | *camera capture only* | `docs/camera-pi-runbook.md` — what to type; `docs/camera-pipeline.md` — why |
 | ESP32 (`remote-power.local`) | *wakes the camera Pi*; ESPHome, on its own USB brick | `scripts/pi_wake.sh`, and the station's RESTART CAMERAS button via `camera_pi_power`; `docs/remote-power.md` s11, s14 |
-| myCobot 280 JN (`192.168.0.184`) | *the arm itself* — vendor appliance image; holds the internal serial link to the servo bus | nothing is installed on it. `scripts/jetson_relay.py` is piped in over SSH and writes no file; `scripts/mycobot_probe.py` reads, `scripts/mycobot_move.py` is the only thing that moves it. `docs/mycobot-hardware.md` |
+| myCobot 280 JN (`192.168.0.184`) | *the arm itself* — vendor appliance image; holds the internal serial link to the servo bus | nothing is installed on it. `scripts/jetson_relay.py` is piped in over SSH and writes no file; it replaces the vendor relay's reply parser, which lost half the arm's replies (`docs/mycobot-hardware.md` s4). `scripts/mycobot_probe.py` and `scripts/mycobot_raw_serial.py` do not move it. What does: teleop, through `arm_hardware`'s `mycobot_bridge`, and the `scripts/mycobot_*` test scripts (`move`, `speed`, `stream_timing`, `smoothness`, `jog`). `docs/mycobot-hardware.md`; the live state is the HANDOFF in `docs/mycobot-teleop-investigation.md` |
 
 **Changed 2026-09-22.** The station host was a Pi 4B until RViz froze it; it is
 now an x86 mini-desktop in the trailer (D-015) and the Pi is reassigned to

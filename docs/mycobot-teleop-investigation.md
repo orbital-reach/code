@@ -1001,3 +1001,24 @@ the serial port is free.
     parser. The same frames written to the serial port, with nothing in
     between, were answered every time. A middleman you did not write is part
     of the device under test until you take it out.
+15. **When the operator reports an improvement you did not aim at, test the
+    explanation before repeating it.** "Smoother", after a fix to the read
+    path, had two plausible stories: lost write acks, and failed reads
+    blocking the write timer. Both failed against the 14:16 trace. The one
+    that held was measured: every command got faster, 21 ms to 11 ms inside
+    the relay.
+16. **When a control disagrees, check the reference's method as well as the
+    new one.** Speed 20 was the new speed method's control, expected at
+    21 deg/s. It came out 30, twice, within 0.3%. The new method had been
+    validated on a simulated arm first, and its samples sat within 0.27 deg of
+    a line. The 21 came from a ramp fit that timed arrival through stalling
+    reads. The reference was the thing that was wrong.
+17. **When a measurement is superseded, fix every comment that quotes it,
+    even when no value changes.** Three files called 21 deg/s "measured" after
+    it was known to be 30. The operator kept the values, so only the comments
+    were false - which is exactly how comments come to lie.
+18. **Design the measurement before describing it to the operator.** The
+    speed test was first offered as "read only after the arm has stopped",
+    and that cannot time anything: it tells you where a move ended, not when.
+    It was caught and corrected before anything ran, but only after the
+    operator had agreed to it.
