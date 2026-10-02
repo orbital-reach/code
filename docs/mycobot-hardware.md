@@ -8,8 +8,12 @@
 > Section 7 is the lessons, including one claim in this file that was **false**
 > until it was measured.
 >
-> **The arm has never been commanded to move**, and nothing is installed on its
-> computer. The whole write path is unmeasured.
+> ~~**The arm has never been commanded to move**, and nothing is installed on its
+> computer. The whole write path is unmeasured.~~ **Superseded 2026-10-01:** the
+> arm has been commanded since section 6's first motion, and teleop drives it.
+> Nothing is installed on its computer still.
+> Section 11 (2026-10-02) is EMPIRICAL for what the arm's own desktop offers,
+> and FORWARD-LOOKING for the field procedure until it has been done.
 
 The real arm, and the one machine in this project we did not build. Everything
 before it — the URDF, the controllers, `cartesian_teleop`, the station GUI — was
@@ -2441,3 +2445,117 @@ fixes.
    untested from their side, and it bypasses `ros2_control` entirely. Worth a
    bench experiment with `mycobot_jog.py` before it is worth an architecture
    conversation.
+
+
+---
+
+## 11. Running from the arm's own desktop, with no other computer
+
+*EMPIRICAL where it says measured: read off the Jetson over SSH on 2026-10-02
+(read-only), and from two runs of `scripts/mycobot_bench.py` on the arm's own
+display, driven over SSH, logging to `/dev/shm` so the card was not written.
+The field procedure at the end is FORWARD-LOOKING until it has been done.*
+
+**Why this exists.** A field test of whether a magnet held next to a joint
+disturbs it, somewhere the only equipment is the arm, a monitor, a keyboard and
+a mouse. No station, no network, no ROS. The arm's computer has to be the whole
+rig, and section 1 still applies: nothing gets copied onto it.
+
+### What the arm's computer offers when nothing else is there
+
+| | Measured 2026-10-02 |
+|---|---|
+| Desktop | GDM3 **logs in automatically as `er`** (`AutomaticLogin=er` in `/etc/gdm3/custom.conf`), so a monitor gets a desktop with no password. X display `:0`, which reported 1920x1080 |
+| GUI toolkits | **tkinter 8.6 and curses are installed. pygame is NOT**, so `scripts/mycobot_jog.py` cannot run there, and installing pygame is a change to the vendor image |
+| USB sticks | **exFAT cannot be read**: kernel 4.9 predates in-kernel exFAT (5.4), and neither `exfat-fuse` nor `exfat-utils` is installed. `vfat` is built in. **Use FAT32**, which a stick bought or formatted on Windows often is not |
+| `/tmp` | on the SD card's root filesystem, and **wiped at every boot** (`D /tmp` in `/usr/lib/tmpfiles.d/tmp.conf`). Nothing can be staged there for another day, and writing there is a card write anyway |
+| Vendor desktop icon | "myCobot 280 工具" runs `~/Desktop/mycobot_280_testtool/mycobot.sh`: **Elephant's factory test tool**, with aging tests, `esptool.py` and Atom firmware images (`boot_atom`). Not for use |
+| Serial port | free with the station off: no process held `/dev/ttyTHS1` |
+
+**`get_encoders()` answers on this firmware**, and it is the better number for
+a magnet test, because it is the sensor's own reading rather than an angle
+computed from it. Six counts, 0 to 4095, **2048 at zero**, so 4096 per turn and
+about 0.088 degrees per count. Checked against `get_angles()` on three joints:
+
+| Joint | Angle | Count | 2048 + angle x 4096/360 | So |
+|---|---|---|---|---|
+| joint1 | -1.31 | 2063 | 2048 - 15 | count runs **opposite** the angle |
+| joint2 | -32.78 | 2421 | 2048 - 373 | **opposite** |
+| joint3 | -92.72 | 993 | 2048 - 1055 | **same way** |
+
+**At rest the counts do not move at all.** 243 samples over 12.9 s at 20
+samples/s: every joint held one count, spread 0, energised, on the bench, no
+magnet. A first run of ~6 s showed the same. So a change of even one count is
+signal, not noise, *here*. Measure it again on the day before relying on that.
+
+**Read cost over direct serial**: one sample (`get_angles` then `get_encoders`)
+took 24.2 ms median, 33.8 ms p95, with **0 missed in 243**. The first sample
+after startup took 384.5 ms; it came straight after `set_fresh_mode` and
+`set_color`, which matches section 6: reads stall right after a command.
+
+**`release_servo(j)` defaults to a damping mode.** pymycobot 4.0.4b5's
+docstring: `mode=None` is "damping", `mode=1` cancels it. What damping does to
+a joint carrying the arm's weight - sink slowly or drop - is **unmeasured**.
+
+### The tool: `scripts/mycobot_bench.py`
+
+A tkinter window, run on the arm's own desktop **from a FAT32 USB stick**, that
+talks straight down `/dev/ttyTHS1`:
+
+```bash
+/usr/bin/python3 /media/er/ARMTEST/mycobot_bench.py
+```
+
+- all six joints live: angle, encoder count, change since a baseline, and
+  peak-to-peak spread, coloured once a change passes 3 counts (amber) or 12
+  (red), both ESTIMATED and set by `--warn` and `--alarm`
+- the selected joint plotted over 20 s, with **M** (magnet on) and **N**
+  (magnet off) drawn on the trace, so a phone video of the screen carries
+  the timeline
+- 1-6 picks a joint; holding LEFT/RIGHT jogs it at speed 20, 12 deg/s,
+  clamped 5 degrees inside the firmware's limits; never reads while jogging
+- **R R switches the selected joint OFF, H H back ON**, for any of the six
+  (the operator's decision, 2026-10-02, with a hand ready to catch 2-5)
+- B takes a new baseline; Q quits, and asks twice if a joint is still OFF
+- a CSV beside the script, so on the stick: every sample, every key event,
+  synced every 2 s. The file name uses the Jetson's clock, which has no NTP
+  and is wrong, so it orders runs and does not date them
+
+Its safety rules are tested headless in
+`src/arm_teleop/test/test_mycobot_bench.py`, and each was checked by breaking
+it on purpose and watching the test fail.
+
+**The copy on the stick is a snapshot.** Change the script, copy it again.
+
+### Not yet known - the rehearsal answers these
+
+1. Whether the HDMI port on the arm puts out a picture. Never observed.
+2. Whether a FAT32 stick automounts at `/media/er/<LABEL>`. If not,
+   `udisksctl mount -b /dev/sda1` as `er`, no sudo.
+3. **What `focus_servo` does to a joint that was moved by hand while OFF**:
+   hold where it now is, or swing back to its old target. Try joint1 first,
+   a few degrees, hands clear.
+4. Whether joints 2-5 sink or drop when switched OFF in damping mode.
+
+### Reading a magnet test
+
+**An energised servo can move by itself.** It holds position using the same
+sensor the magnet may fool. If it is fooled, it "corrects" an error that is
+not there and the joint moves, inside the servo, where no script can stop it.
+The power switch is the stop. Worse, it then reports a normal count, because
+it moved until its disturbed reading matched its target. So the screen alone
+cannot say what happened. A tape pointer on each joint and a phone filming
+the arm and the screen together can.
+
+| Joint torque | The joint itself | The count | Means |
+|---|---|---|---|
+| OFF | stays put | changes | the field disturbs the sensor |
+| OFF | stays put | steady | no effect at that distance |
+| ON | **moves** | steady, or jumps and returns | the servo was fooled and moved the joint; the count lied |
+| ON | stays put | changes | the reading is disturbed, but the servo did not act on it |
+
+Order, cheapest risk first: rest spread with no magnet for 30 s; then joint1
+with torque OFF (it cannot slump); then joint1 ON; then the others. Weakest
+magnet first, approach slowly from far, press M as it arrives and N as it
+leaves, hands out of the swing. Shut the Jetson down from its menu before
+pulling power, because a corrupted card is a reflash.
