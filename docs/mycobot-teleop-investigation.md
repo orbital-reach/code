@@ -2257,8 +2257,10 @@ factory.**
 - **Afternoon gain tests done** (entry "gains again"): D 100 helps joints 1
   and 3 on the bench (joint3 -18 to -36% at slow speeds), joint6 needs
   nothing, joint2 is best at D 64; none of it measurable in scripted teleop.
-  **To offer: D 100 on joints 1 and 3 for the operator to drive** - it needs
-  their go-ahead and an undo row.
+  ~~**To offer: D 100 on joints 1 and 3 for the operator to drive**~~
+  **Done 2026-10-08** (hardware row 16), on the operator's go-ahead.
+  **To ask: how it feels driven** - joint3 when it moves slowly, joint1 at
+  speed.
 - **Next, if wanted:** keep rows 13-14 as the arm's standing settings (the
   operator's call; they are recorded as made, not kept); look at Slow, which
   puts the most joints in the slow band; shrink joint1's lead to its lag at
@@ -2310,8 +2312,8 @@ factory.**
 
 **State at this update** (2026-10-08, after the fourth session): the arm is
 back at the pose it started that session in, nearly upright. **Every servo
-register on every joint is factory except joint1's P 40 (row 13) and D 64
-on joints 1 and 2 (row 14)** (row 10 undone; rows 11 and 12 made and undone, each proved by a read).
+register on every joint is factory except joint1 P 40 D 100, joint2 D 64
+and joint3 D 100** (rows 13, 14, 16; row 10 undone; rows 11 and 12 made and undone, each proved by a read).
 `ik_eps` defaults to 1e-10. Refresh mode 1. No relay, no stack running.
 
 ~~**State at this update** (2026-10-08, after the third drive): the arm is
