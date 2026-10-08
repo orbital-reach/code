@@ -644,6 +644,14 @@ while tearing down a spike: `pkill -f "twin_spike.launch"` matched the Bash
 tool's own command line, and the command died with exit code 144. The trap is
 above; kill by PID from `ps -eo pid,comm`, or by process group.
 
+**`pgrep -f` with the bracket trick signalled its own shell** (2026-10-08).
+`pgrep -f "fake_boar[d].py"` shared one Bash call with the
+`python3 .../fake_board.py` that had started the process, so it matched that
+call's own shell through the start command's text, and `kill -USR1 $FP`
+killed the shell: the call's output stopped after an echo, exit code 1, and
+the rest of the call never ran. The bracket only hides the pattern from
+itself. Capture `$!` when you start something and signal that PID.
+
 **The real `main()` can be clicked headless.** Replace `QApplication.exec_`
 with a function that starts a QTimer and then calls the real one. The timer
 finds the widget through `app.topLevelWidgets()`, clicks the real button, and

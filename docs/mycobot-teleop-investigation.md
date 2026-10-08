@@ -2529,3 +2529,24 @@ desktop icon drives the arm.
 33. **A background job started without job control ignores SIGINT, and
     cannot trap it.** The stack sat through `kill -INT` for 20 s; `kill
     -TERM` stopped it at once. Stop backgrounded launches with TERM.
+34. **Describe the arm's pose from its kinematics, not from joint angles
+    added in your head.** "The tool points roughly upward" came from joints
+    2-4 summing to ~0 and was given to the operator as a reason to stop an
+    approved session. The operator: "seems close to level to me". FK said
+    1° from level - the flange sits at a right angle past joint5. The same
+    FK, run along the path, then answered the real question (the tool never
+    dips below the ready pose's 0.15 m) in one command (2026-10-08).
+35. **Read the pose before every planned move; the operator's driving
+    leaves the arm anywhere.** The plan said "move to the ready pose" with
+    the morning's start pose in mind; after the operator drove, joint4 was
+    at +112° and the move needed 132°. Reading first caught it, and the
+    probe's 90° cap would have refused it anyway.
+36. **When a scripted test and the operator's eye disagree, record the
+    operator.** One scripted Fast pass scored no smoother; the operator,
+    driving after the IK change, found faster "even smoother". The two were
+    not taken under the same settings, and only a recorded drive can say
+    which holds.
+37. **The tuning the lead was sized for is part of the lead.** LEAD_DEG
+    was measured at factory P; at P 32-40 joint1's lag halves and the lead
+    overshoots ~0.5 deg. Change a servo's P and the bridge's lead for that
+    joint is stale.

@@ -98,7 +98,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | `pkill -f` kills its own shell | `station-gui-testing.md` s4 | 3 |
 | VS Code's snap env breaks Python, and RViz | `station-gui-testing.md` s4, and memory | 3 |
 | Process names truncate at 15 chars | `camera-pi-runbook.md` s5 | 2 |
-| A `-f` process pattern matches its own shell | `station-gui-testing.md` s4 | 8 |
+| A `-f` process pattern matches its own shell | `station-gui-testing.md` s4 | 9 (2026-10-08, below) |
 | An edit aborted and the chained `git commit` ran anyway | this file, below | 2 |
 | An expectation written where a finding belongs | `raspberry-pi.md` s7 — which is an **essay** on it | 3 |
 | Verifying with the wrong tool | this file, "assert the end state" | 1 |
@@ -109,7 +109,7 @@ The `pkill` one is the instructive failure. That session **did** grep for it,
 found it, wrote "already documented, I will reference rather than repeat" — and
 never read it. Two rules follow:
 
-- **The bracket trick is not enough on its own.** `pkill -f 'name[x]'` stops the pattern matching its own text, but not OTHER text on the same command line. On 2026-10-01 `pkill -f 'mycobot_bridg[e]'` sat in the same call as `git add .../mycobot_bridge.py`, matched the shell through the filename, and killed it before the commit ran. Kill by PID, or never share a line with anything containing the target name.
+- **The bracket trick is not enough on its own.** `pkill -f 'name[x]'` stops the pattern matching its own text, but not OTHER text on the same command line. On 2026-10-01 `pkill -f 'mycobot_bridg[e]'` sat in the same call as `git add .../mycobot_bridge.py`, matched the shell through the filename, and killed it before the commit ran. Kill by PID, or never share a line with anything containing the target name. On 2026-10-08 it happened with `pgrep`: `pgrep -f 'fake_boar[d].py'` sat in the same call as the `python3 .../fake_board.py` that had started the fake, matched that call's own shell, and the `kill -USR1` meant for the fake killed the shell mid-test. **Signal the PID you captured at launch (`$!`), never a pattern you search for.**
 - **Grep by SYMPTOM, not by topic.** `symbol lookup error` and
   `__libc_pthread_init` were both already in `docs/`. Searching for "snap" or
   "gdk" required already knowing the answer; searching for the text on screen
@@ -200,7 +200,10 @@ run after the first of two edits to the same file. Each time `git diff --stat`
 came back empty, proving nothing had been written. So count whole tokens,
 assert each file's end state once, after all its edits, and check the diff
 before re-running. The gate worked four times; the fix is to the expectation,
-never to the gate.
+never to the gate. Twice more on 2026-10-08, the same way: `a.degps` was
+"forbidden" after an edit whose new code used it once, and `rough_line(polls)`
+was counted once though its own `def` line contains it. Both stopped before
+writing.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 
@@ -238,14 +241,15 @@ config and docs are where it will be missed.
 
 **This repo has an essay about this already** — `docs/raspberry-pi.md` section
 7, on why an unmeasured expectation must never be written down as a finding.
-It has now been re-hit twice more, both on 2026-09-30, both during the first
-myCobot bring-up:
+It has been re-hit since - twice on 2026-09-30 during the first myCobot
+bring-up, and twice after:
 
 | Written as fact | Measured | What the guess cost |
 |---|---|---|
 | "The plant is roughly 25 Hz with a ~40 ms round trip" (`raspberry-pi.md` s8) | 102.6 Hz, 8.8–10.7 ms | the conclusion drawn from it inverted; D-016 cites it too |
 | "ping is ~1 ms, so end-to-end should be 10–12 ms and 80–90 Hz" | 17.2 ms, 55.6 Hz | hid a hard 50 Hz ceiling on the teleop path |
 | "joint4's orientation-holding share of the motion does not scale with the step" (an explanation, `mycobot-teleop-investigation.md`, 2026-10-07) | a staircase from the IK solver's stopping tolerance: the same 2.2 mrad jump at every speed | nothing: an audit for "document your findings" measured it within the hour, and the mechanism it named would not even have produced the effect |
+| "the tool points roughly upward" (2026-10-08, told to the operator as a reason to stop: joints 2-4 summed to ~0 in my head) | forward kinematics: the flange was 1° from level - on the myCobot the flange sits at a right angle past joint5, so a zero sum is LEVEL | an approved test session stalled on a false safety concern; the operator, looking at the arm, caught it. Describe the arm's pose from FK (`build_chain` + `ChainFkSolverPos_recursive`, as `test_mycobot_kinematics.py` does), never from joint angles added in your head |
 
 **The second one is the lesson, because the arithmetic was right.** Ping really
 is ~1 ms. The model was incomplete — the relay's own single-threaded
