@@ -2262,8 +2262,12 @@ factory.**
   ~~**To ask: how it feels driven**~~ **The operator, driving it: "its hard
   to tell, but i dont think i likw it as much"** - than joint1 D 64, joint3
   D 8. The third time today a bench gain improvement did not carry into
-  teleop (D 64 and D 100 in scripted passes, now D 100 by eye). Row 16's
-  undo is the operator's call.
+  teleop (D 64 and D 100 in scripted passes, now D 100 by eye). **Undone
+  on the operator's go-ahead**: joint1 back to D 64, joint3 to D 8, proved
+  by a full read. One explanation, NOT tested: the bench moves one joint in
+  a smooth line, while driving starts, stops and reverses constantly, where
+  heavy damping may read as sluggish. A blind comparison (settings switched
+  without telling the operator which) would separate taste from effect.
 - **Next, if wanted:** keep rows 13-14 as the arm's standing settings (the
   operator's call; they are recorded as made, not kept); look at Slow, which
   puts the most joints in the slow band; shrink joint1's lead to its lag at
@@ -2315,8 +2319,8 @@ factory.**
 
 **State at this update** (2026-10-08, after the fourth session): the arm is
 back at the pose it started that session in, nearly upright. **Every servo
-register on every joint is factory except joint1 P 40 D 100, joint2 D 64
-and joint3 D 100** (rows 13, 14, 16; row 10 undone; rows 11 and 12 made and undone, each proved by a read).
+register on every joint is factory except joint1 P 40 D 64 and joint2
+D 64** (rows 13 and 14; rows 10 and 16 undone; rows 11 and 12 made and undone, each proved by a read).
 `ik_eps` defaults to 1e-10. Refresh mode 1. No relay, no stack running.
 
 ~~**State at this update** (2026-10-08, after the third drive): the arm is
