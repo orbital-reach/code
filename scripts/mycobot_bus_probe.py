@@ -24,6 +24,14 @@ sends what the bridge sends while a key is held: a step every 1/--rate s at
 mycobot_bridge's LEAD_DEG does. Refresh mode is set to 1 as the bridge does,
 read back, and the original put back at the end.
 
+--joint 1,2,3 streams several joints at once, each out by --deg and back,
+each at its own --degps and --lead if those are lists ("7,1.5,1.5"; one
+value is used for all). Added on 2026-10-08 to ask whether a joint behaves
+worse when others move with it, at the same speed, than alone. --dither A
+adds +-A deg to each moving joint's goal, flipping every --dither-writes
+writes, a classic remedy for stick-slip: keep the joint out of static
+friction.
+
 --goto 2=-20,3=-50,4=-20 instead streams every joint in a straight line to
 those angles (unnamed joints stay put), all arriving together, the furthest
 at --degps. It refuses a goal within GOTO_MARGIN of a firmware stop, a joint
@@ -56,6 +64,9 @@ KNOWN_LIMITS_DEG = [(-168.0, 168.0), (-140.0, 140.0), (-150.0, 150.0),
 GOTO_MARGIN = 5.0
 GOTO_MAX_DEG = 90.0
 GOTO_MAX_DEGPS = 10.0
+# --dither: the largest +- offset allowed, deg. Below the ~1.2 deg the
+# servos need before they move at all, so on its own it cannot start a move.
+MAX_DITHER_DEG = 1.0
 
 
 def parse_goto(text, start):
@@ -100,15 +111,26 @@ def plan_goto(start, goal, degps, rate):
     return poses + [list(goal)]
 
 
-# --tune: joint1's servo tuning, swept. Names -> servo registers (the layout
+# --tune: a joint's servo tuning, swept. Names -> servo registers (the layout
 # scripts/mycobot_servo_params.py reads), caps well inside its WRITABLE, and
-# the factory values the sweep insists on finding before it writes anything.
+# the values the sweep insists on finding before it writes anything: the
+# factory table, except joint1's P, which has been 32 since 2026-10-08
+# (docs/mycobot-hardware.md section 1, row 10). If that row is ever undone,
+# joint1's 21 goes back to 15 here too, or the sweep refuses - which is the
+# point: it only writes over values it can name.
+#
+# D's cap went 50 -> 64 on 2026-10-08, for a sweep of D on joints 2 and 3,
+# whose factory D 8 is the lowest on the arm. WRITABLE allows 100.
 SET_SERVO_DATA = 0x52
 GET_SERVO_DATA = 0x53
 TUNE_REGS = {'P': (21,), 'D': (22,), 'I': (23,), 'F': (24,), 'DZ': (26, 27)}
-TUNE_CAPS = {'P': (1, 50), 'D': (0, 50), 'I': (0, 3), 'F': (0, 30),
+TUNE_CAPS = {'P': (1, 50), 'D': (0, 64), 'I': (0, 3), 'F': (0, 30),
              'DZ': (1, 10)}
-TUNE_FACTORY_J1 = {21: 15, 22: 20, 23: 0, 24: 0, 26: 3, 27: 3}
+TUNE_EXPECTED = {
+    1: {21: 32, 22: 20, 23: 0, 24: 0, 26: 3, 27: 3},
+    2: {21: 32, 22: 8, 23: 0, 24: 0, 26: 3, 27: 3},
+    3: {21: 32, 22: 8, 23: 0, 24: 0, 26: 3, 27: 3},
+}
 # Hunting, while the joint is told to hold still: this many reversals of at
 # least HUNT_DEG between 10 Hz polls.
 HUNT_REVERSALS = 3
@@ -278,21 +300,68 @@ def hold_watch(bus, j, ms):
     return out
 
 
-def tune_sweep(bus, a, j):
+def per_joint(text, n):
+    """'7' or '7,1.5,1.5' -> n floats; one value is used for every joint."""
+    vals = [float(x) for x in text.split(',')]
+    if len(vals) == 1:
+        vals = vals * n
+    if len(vals) != n:
+        raise ValueError('%d values for %d joints' % (len(vals), n))
+    return vals
+
+
+def stream_leg(bus, a, here, goals, joints, degps, leads):
+    """
+    Stream every joint in `joints` from `here` to `goals`; return the pose.
+
+    One send_angles every 1/--rate s, each joint stepping at its own speed,
+    so a slow joint is still moving after a fast one has arrived. While a
+    joint moves its goal is aimed its lead ahead, plus the dither, which
+    flips sign every --dither-writes writes; the write that reaches the goal
+    carries neither, as the bridge's final write does not.
+    """
+    here = list(here)
+    period = 1000.0 / a.rate
+    nxt = bus.ms()
+    k = 0
+    while any(abs(here[j] - goals[j]) > 1e-6 for j in joints):
+        aim = list(here)
+        flip = 1.0 if (k // a.dither_writes) % 2 == 0 else -1.0
+        for j, v, lead in zip(joints, degps, leads):
+            d = goals[j] - here[j]
+            step = v / a.rate
+            here[j] += max(-step, min(step, d))
+            aim[j] = here[j]
+            if abs(here[j] - goals[j]) > 1e-6:
+                aim[j] += lead * (1.0 if d > 0 else -1.0) + a.dither * flip
+        bus.send(angles_frame(aim, a.speed))
+        k += 1
+        nxt += period
+        bus.pump(nxt)
+    return here
+
+
+def tune_sweep(bus, a, j, lead=0.0):
     """
     Run every --tune setting on joint j+1; restore what was found, always.
 
     Each setting is whole: a register it does not name goes back to the
     value found at the start, so nothing leaks from one setting into the
     next. Each one streams the joint out --deg and back at every --speeds
-    value, holding --hold-ms after each leg while polling for hunting.
+    value, aimed `lead` deg ahead as the bridge aims it, holding --hold-ms
+    after each leg while polling for hunting.
     """
     configs = parse_tune(a.tune)
-    found = {reg: get_servo(bus, j + 1, reg) for reg in TUNE_FACTORY_J1}
+    expected = TUNE_EXPECTED.get(j + 1)
+    if expected is None:
+        print('# refusing --tune: joints %s only; nothing written'
+              % sorted(TUNE_EXPECTED))
+        return
+    found = {reg: get_servo(bus, j + 1, reg) for reg in expected}
     print('# servo settings found: %s' % found)
-    if j != 0 or found != TUNE_FACTORY_J1:
-        print('# refusing --tune: joint1 only, and only from the factory '
-              'values %s; nothing written' % TUNE_FACTORY_J1)
+    if found != expected:
+        print('# refusing --tune: joint%d must read %s first; nothing '
+              'written' % (j + 1, expected))
         return
     speeds = [float(x) for x in a.speeds.split(',')]
     try:
@@ -322,7 +391,10 @@ def tune_sweep(bus, a, j):
                     while abs(here[j] - goal) > 1e-6:
                         d = goal - here[j]
                         here[j] += max(-step, min(step, d))
-                        bus.send(angles_frame(here, a.speed))
+                        aim = list(here)
+                        if abs(here[j] - goal) > 1e-6:
+                            aim[j] += lead * (1.0 if d > 0 else -1.0)
+                        bus.send(angles_frame(aim, a.speed))
                         nxt += period
                         bus.pump(nxt)
                     print('# hold %s t=%.1f' % (label, bus.ms()))
@@ -355,27 +427,36 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--device', default='/dev/ttyTHS1')
     p.add_argument('--baud', type=int, default=1000000)
-    p.add_argument('--joint', type=int, default=1)
+    p.add_argument('--joint', default='1',
+                   help='one joint, or several to stream at once: 1,2,3')
     p.add_argument('--deg', type=float, default=4.0)
     p.add_argument('--speed', type=int, default=20)
     p.add_argument('--mode', choices=('single', 'stream'), default='single')
     p.add_argument('--rate', type=float, default=25.0)
-    p.add_argument('--degps', type=float, default=7.0)
+    p.add_argument('--degps', default='7',
+                   help='stream speed, deg/s; one per --joint, or one for all')
     p.add_argument('--hold-ms', type=float, default=1500.0)
     p.add_argument('--fresh', type=int, choices=(0, 1), default=1)
     p.add_argument('--tune', metavar='SETTINGS',
-                   help='sweep joint1 servo tuning: "base;P=25;P=25,D=8" - '
-                        'see tune_sweep(). Uses --deg, --speeds, --hold-ms')
+                   help='sweep the servo tuning of one --joint: '
+                        '"base;D=16;P=40,D=25" - see tune_sweep(). Uses '
+                        '--deg, --speeds, --lead, --hold-ms')
     p.add_argument('--speeds', default='1.5,7',
                    help='--tune stream speeds, deg/s')
     p.add_argument('--goto', metavar='J=DEG,...',
                    help='instead of a test move, stream to these '
                         'absolute joint angles (others unchanged) at '
                         '--degps, e.g. 2=-20,3=-50,4=-20')
-    p.add_argument('--lead', type=float, default=0.0,
+    p.add_argument('--lead', default='0',
                    help='stream mode: aim this many degrees AHEAD of the '
                         'path in the direction of motion, then send the '
-                        'true goal once the leg ends (stiction lead)')
+                        'true goal once the leg ends (stiction lead); one '
+                        'per --joint, or one for all')
+    p.add_argument('--dither', type=float, default=0.0,
+                   help='stream mode: add +-this many degrees to the '
+                        'goal of every moving joint, flipping sign every '
+                        '--dither-writes writes')
+    p.add_argument('--dither-writes', type=int, default=1)
     p.add_argument('--legs', type=int, default=2,
                    help='out-and-back legs; 2 = out, back')
     a = p.parse_args()
@@ -384,12 +465,27 @@ def main():
             parse_tune(a.tune)
         except ValueError as exc:
             sys.exit('refusing --tune: %s' % exc)
-    if abs(a.lead) > 3.0:
+    try:
+        joints = [int(x) - 1 for x in a.joint.split(',')]
+        degps = per_joint(a.degps, len(joints))
+        leads = per_joint(a.lead, len(joints))
+    except ValueError as exc:
+        sys.exit('refusing: %s' % exc)
+    if any(abs(v) > 3.0 for v in leads):
         sys.exit('refusing: |lead| <= 3 deg')
-    if not 1 <= a.joint <= 6 or abs(a.deg) > MAX_DEG \
+    if not 0.0 <= a.dither <= MAX_DITHER_DEG or a.dither_writes < 1:
+        sys.exit('refusing: dither 0-%g deg, every 1 or more writes'
+                 % MAX_DITHER_DEG)
+    if any(not 0.0 < v <= GOTO_MAX_DEGPS for v in degps):
+        sys.exit('refusing: speeds 0-%g deg/s' % GOTO_MAX_DEGPS)
+    if any(not 0 <= j <= 5 for j in joints) \
+            or len(set(joints)) != len(joints) or abs(a.deg) > MAX_DEG \
             or not 1 <= a.speed <= MAX_SPEED:
-        sys.exit('refusing: joint 1-6, |deg| <= %g, speed 1-%d'
+        sys.exit('refusing: joints 1-6 once each, |deg| <= %g, speed 1-%d'
                  % (MAX_DEG, MAX_SPEED))
+    if (a.tune or a.goto) and len(joints) * len(set(degps)) != 1:
+        sys.exit('refusing: --tune and --goto take one --joint and one '
+                 '--degps')
 
     if a.tune:
         # A dropped ssh session sends SIGHUP, which would kill this without
@@ -414,23 +510,23 @@ def main():
         sys.exit('# could not read refresh mode; nothing commanded')
     bus.ask(frame(SET_FRESH, [a.fresh]), SET_FRESH)
     print('# refresh mode now %r' % read_fresh(bus))
-    j = a.joint - 1
+    j = joints[0]
     if a.goto:
         goal = parse_goto(a.goto, start)
-        why = check_goto(start, goal, a.degps)
+        why = check_goto(start, goal, degps[0])
         if why:
             bus.ask(frame(SET_FRESH, [old]), SET_FRESH)
             sys.exit('# refusing --goto: %s; nothing commanded' % why)
         print('# goto %s at %.1f deg/s'
-              % (' '.join('%.2f' % d for d in goal), a.degps))
+              % (' '.join('%.2f' % d for d in goal), degps[0]))
     try:
         if a.tune:
-            tune_sweep(bus, a, j)
+            tune_sweep(bus, a, j, leads[0])
             return
         if a.goto:
             period = 1000.0 / a.rate
             nxt = bus.ms()
-            for pose in plan_goto(start, goal, a.degps, a.rate):
+            for pose in plan_goto(start, goal, degps[0], a.rate):
                 bus.send(angles_frame(pose, a.speed))
                 nxt += period
                 bus.pump(nxt)
@@ -438,28 +534,24 @@ def main():
             return
         here = list(start)
         for leg in range(a.legs):
-            sign = 1.0 if leg % 2 == 0 else -1.0
-            goal = start[j] + (a.deg if sign > 0 else 0.0)
-            print('# leg %d: joint%d %.2f -> %.2f (%s)'
-                  % (leg + 1, a.joint, here[j], goal, a.mode))
+            goals = list(here)
+            for j in joints:
+                goals[j] = start[j] + (a.deg if leg % 2 == 0 else 0.0)
+            print('# leg %d: %s (%s) t=%.1f' % (leg + 1, ', '.join(
+                'joint%d %.2f -> %.2f' % (j + 1, here[j], goals[j])
+                for j in joints), a.mode, bus.ms()))
             if a.mode == 'single':
-                here[j] = goal
+                here = goals
                 bus.send(angles_frame(here, a.speed))
-                bus.pump(bus.ms() + a.hold_ms)
             else:
-                period = 1000.0 / a.rate
-                step = a.degps / a.rate
-                nxt = bus.ms()
-                while abs(here[j] - goal) > 1e-6:
-                    d = goal - here[j]
-                    here[j] += max(-step, min(step, d))
-                    aim = list(here)
-                    if abs(here[j] - goal) > 1e-6:
-                        aim[j] += a.lead * (1.0 if d > 0 else -1.0)
-                    bus.send(angles_frame(aim, a.speed))
-                    nxt += period
-                    bus.pump(nxt)
-                bus.pump(bus.ms() + a.hold_ms)
+                here = stream_leg(bus, a, here, goals, joints, degps, leads)
+            print('# hold leg %d t=%.1f' % (leg + 1, bus.ms()))
+            bus.pump(bus.ms() + a.hold_ms)
+            # One read, once the joints have been still for --hold-ms: a read
+            # right after a command can stall ~0.5 s, one at rest does not.
+            rest = read_angles(bus)
+            print('# rest leg %d %s' % (leg + 1, ' '.join(
+                '%.2f' % d for d in rest) if rest else None))
     finally:
         r = None
         for _ in range(3):
