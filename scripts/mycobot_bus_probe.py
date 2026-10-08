@@ -126,25 +126,26 @@ def plan_goto(start, goal, degps, rate):
 
 # --tune: a joint's servo tuning, swept. Names -> servo registers (the layout
 # scripts/mycobot_servo_params.py reads), caps well inside its WRITABLE, and
-# the values the sweep insists on finding before it writes anything: the
-# factory table. Joint1 ran P 32 for part of 2026-10-08 (docs/mycobot-
-# hardware.md section 1, row 10) and was put back to 15 on the operator's
-# instruction that servo tuning be measured apart from everything else,
-# from the gains the arm came with. If joint1 is ever kept at another P,
-# this must say so, or the sweep refuses - which is the point: it only
-# writes over values it can name.
+# the values the sweep insists on finding before it writes anything - what
+# the arm runs now, which the sweep also puts back: the factory table, except
+# joint1 P 40 D 64 and joint2 D 64, set on 2026-10-08 for the operator to
+# drive (docs/mycobot-hardware.md section 1, rows 13 and 14). When those rows
+# are undone or kept differently, this must follow, or the sweep refuses -
+# which is the point: it only writes over values it can name.
 #
-# D's cap went 50 -> 64 on 2026-10-08, for a sweep of D on joints 2 and 3,
-# whose factory D 8 is the lowest on the arm. WRITABLE allows 100.
+# D's cap: 50, then 64 on 2026-10-08 for joints 2 and 3's factory D 8, then
+# 100 the same day, because D 64 - the top of that range - was the best on
+# joints 1 and 2. 100 is also mycobot_servo_params.py's WRITABLE limit.
 SET_SERVO_DATA = 0x52
 GET_SERVO_DATA = 0x53
 TUNE_REGS = {'P': (21,), 'D': (22,), 'I': (23,), 'F': (24,), 'DZ': (26, 27)}
-TUNE_CAPS = {'P': (1, 50), 'D': (0, 64), 'I': (0, 3), 'F': (0, 30),
+TUNE_CAPS = {'P': (1, 50), 'D': (0, 100), 'I': (0, 3), 'F': (0, 30),
              'DZ': (1, 10)}
 TUNE_EXPECTED = {
-    1: {21: 15, 22: 20, 23: 0, 24: 0, 26: 3, 27: 3},
-    2: {21: 32, 22: 8, 23: 0, 24: 0, 26: 3, 27: 3},
+    1: {21: 40, 22: 64, 23: 0, 24: 0, 26: 3, 27: 3},
+    2: {21: 32, 22: 64, 23: 0, 24: 0, 26: 3, 27: 3},
     3: {21: 32, 22: 8, 23: 0, 24: 0, 26: 3, 27: 3},
+    6: {21: 25, 22: 25, 23: 0, 24: 0, 26: 3, 27: 3},
 }
 # Hunting, while the joint is told to hold still: this many reversals of at
 # least HUNT_DEG between 10 Hz polls.
