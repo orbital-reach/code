@@ -220,6 +220,43 @@ SETTLE_S = 0.6
 # everything else at 100 Hz.
 REFUSAL_REPEAT_S = 5.0
 
+# STICTION LEAD: degrees each joint's goal is aimed AHEAD of where it should
+# be, in the direction it is moving, while it moves.
+#
+# Measured on 2026-10-07 from the servo bus itself (scripts/mycobot_bus_probe.py,
+# which records the board's own position polls during motion, with no
+# get_angles to stall): fed a smooth 25 Hz stream, every joint sits still
+# until its goal is ~1.2 deg away, then tracks it that far BEHIND for the
+# whole move, and stops that far short. Reversing costs 0.2-0.4 s of standing
+# still at 7 deg/s and 1.4 s at 1.5 deg/s. It is the servos' factory tuning
+# (low P, zero I), and it is what an operator sees as lag and a stall at
+# every change of direction.
+#
+# Aiming ahead by about that lag puts the joint ON the path instead. On
+# joint1, same streams, lead 1.2: reversal 369 -> 125 ms, lag 1.27 -> 0.1
+# deg, end error 1.3 -> 0.2 deg at 7 deg/s, and 1.2 -> 0.05 at 1.5 deg/s.
+# docs/mycobot-teleop-investigation.md, 2026-10-07.
+#
+# Per joint, the mean lag measured at 7 deg/s, rounded down: joint1 1.27,
+# joint2 0.76-1.00, joint3 0.67-0.87, joint6 0.88-0.96. joints 4 and 5 are
+# ESTIMATED - their status packets arrive corrupt on the Jetson's copy of the
+# bus - from the 0.49-0.74 deg it took to wake joint4 on 2026-10-02.
+# All zeros switches the lead off (the lead_deg parameter).
+LEAD_DEG = [1.2, 0.9, 0.8, 0.6, 0.6, 0.9]
+LEAD_MAX_DEG = 2.0
+# A joint whose path moves less than this per write is not moving.
+LEAD_MOVE_EPS_DEG = 0.01
+# How far the path must come back from its furthest point before the lead
+# flips. teleop's IK puts tiny back-steps into slow joints (joint5 reversed 7
+# times in 46 writes on 2026-10-07), and flipping on each would jerk the goal
+# by twice the lead.
+LEAD_REVERSE_DEG = 0.3
+# Writes without motion before the lead is dropped and the exact target sent.
+# Harmless to the stop: the joint already stops on the path, because it was
+# trailing the led goal by the lead. Long enough that a brief dip in teleop's
+# speed does not take the lead off and put it back.
+LEAD_RELEASE_WRITES = 8
+
 # Commands closer than this to what was last sent are not worth a round trip
 # on a single-client relay. Well under the arm's own 0.77-1.05 deg
 # steady-state error, so it cannot mask anything the arm could act on.
@@ -296,6 +333,8 @@ class MycobotBridge(Node):
         self.declare_parameter('max_command_divergence_deg',
                                MAX_COMMAND_DIVERGENCE_DEG)
         self.declare_parameter('settle', SETTLE_S)
+        # See LEAD_DEG. All zeros is the bridge as it was before 2026-10-07.
+        self.declare_parameter('lead_deg', LEAD_DEG)
         # Off by default. A path here gets one CSV row per command received,
         # write attempted and read attempted, with monotonic timestamps and
         # durations - added on 2026-10-01 because the five-second counters
@@ -359,6 +398,18 @@ class MycobotBridge(Node):
         self.sent_deg = list(measured)
         self.target_deg = list(measured)
         self.measured_deg = list(measured)
+        lead = self.get_parameter('lead_deg').value
+        # The environment wins, as with MYCOBOT_TRACE_FILE below, so an A/B
+        # run can switch the lead off through robot.launch.xml without a
+        # launch arg threaded through two includes: MYCOBOT_LEAD_DEG=0,0,0,0,0,0
+        if os.environ.get('MYCOBOT_LEAD_DEG'):
+            lead = os.environ['MYCOBOT_LEAD_DEG'].split(',')
+        self.lead = [min(max(float(v), 0.0), LEAD_MAX_DEG) for v in lead]
+        if len(self.lead) != JOINT_COUNT:
+            raise ValueError('lead_deg must have %d values' % JOINT_COUNT)
+        self.reset_lead(measured)
+        self.get_logger().info(
+            'stiction lead %s deg' % ' '.join('%.1f' % v for v in self.lead))
         self.have_command = False
         self.refused = 0
         self.last_refusal_log = None
@@ -685,22 +736,70 @@ class MycobotBridge(Node):
             return
         stepped = [slew(cur, tgt, self.max_step)
                    for cur, tgt in zip(self.sent_deg, self.target_deg)]
+        aimed = self.aim(stepped)
         if all(abs(a - b) < SEND_EPSILON_DEG
-               for a, b in zip(stepped, self.sent_deg)) \
+               for a, b in zip(aimed, self.aimed_deg)) \
                 and not self.get_parameter('resend_held_target').value:
-            self.tr('write', started, 'held', self.sent_deg[0],
+            self.tr('write', started, 'held', self.aimed_deg[0],
                     self.target_deg[0])
             return
         try:
-            self.arm.send_angles(list(stepped), self.speed)
+            self.arm.send_angles(list(aimed), self.speed)
         except (OSError, ValueError, TypeError) as exc:
             self.get_logger().warning('send failed: %s' % exc)
             return
         self.sent_deg = stepped
+        self.aimed_deg = aimed
         self.writes += 1
         self.last_write_time = time.monotonic()
-        self.tr('write', started, 'sent', stepped[0], self.target_deg[0])
+        self.tr('write', started, 'sent', aimed[0], self.target_deg[0])
+        # The path, not the led goal: RViz and the controller see where the
+        # arm should be, which with the lead is also where it is.
         self.publish_sent(stepped)
+
+    def reset_lead(self, degrees):
+        """Start every joint at rest, unled, at `degrees`."""
+        self.aimed_deg = list(degrees)
+        self.path_prev = list(degrees)
+        self.lead_dir = [0] * JOINT_COUNT
+        self.extreme = list(degrees)
+        self.still = [0] * JOINT_COUNT
+
+    def aim(self, path):
+        """
+        Return the goals to send for this write: the path, plus each lead.
+
+        See LEAD_DEG. A joint's lead points the way it is moving; it is
+        taken up when the path moves, flipped only after the path comes back
+        LEAD_REVERSE_DEG from its furthest point, and dropped after
+        LEAD_RELEASE_WRITES writes of no motion, which sends the exact
+        target. Never past the command limits.
+        """
+        aimed = []
+        for i, p in enumerate(path):
+            d = p - self.path_prev[i]
+            if abs(d) > LEAD_MOVE_EPS_DEG:
+                self.still[i] = 0
+                way = 1 if d > 0 else -1
+                if self.lead_dir[i] == 0:
+                    self.lead_dir[i] = way
+                    self.extreme[i] = p
+                elif way == self.lead_dir[i]:
+                    if way * (p - self.extreme[i]) > 0:
+                        self.extreme[i] = p
+                elif self.lead_dir[i] * (self.extreme[i] - p) \
+                        >= LEAD_REVERSE_DEG:
+                    self.lead_dir[i] = way
+                    self.extreme[i] = p
+            else:
+                self.still[i] += 1
+                if self.still[i] >= LEAD_RELEASE_WRITES:
+                    self.lead_dir[i] = 0
+            goal = p + self.lead[i] * self.lead_dir[i]
+            lo, hi = self.limits[i]
+            aimed.append(max(lo, min(hi, goal)))
+        self.path_prev = list(path)
+        return aimed
 
     def tr(self, event, start, detail='', a=float('nan'), b=float('nan')):
         """Append one trace row, if tracing. Never raises."""

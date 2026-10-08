@@ -75,7 +75,7 @@ class FakeArm:
 
 
 def _bare(mod, arm=None, max_step=0.84, limits=None, resend=False,
-          divergence=1e9):
+          divergence=1e9, lead=None):
     """
     Build a bridge object with only the fields the command path uses.
 
@@ -84,6 +84,9 @@ def _bare(mod, arm=None, max_step=0.84, limits=None, resend=False,
     first version of this helper returned a single value for EVERY parameter
     lookup, which made the limit 0.0, refused every command, and failed eight
     tests that were about something else.
+
+    The stiction lead is OFF unless a test asks for it, so every test written
+    before it existed still tests the bridge it was written for.
     """
     node = object.__new__(mod.MycobotBridge)
     node.arm = arm if arm is not None else FakeArm()
@@ -122,6 +125,8 @@ def _bare(mod, arm=None, max_step=0.84, limits=None, resend=False,
     node.get_clock = lambda: types.SimpleNamespace(
         now=lambda: types.SimpleNamespace(
             to_msg=lambda: mod.JointState().header.stamp))
+    node.lead = list(lead) if lead is not None else [0.0] * 6
+    node.reset_lead(POSE_DEG)
     return node
 
 
@@ -1098,3 +1103,86 @@ def test_an_unanswered_mode_read_is_retried_not_believed(mod):
     """Two misses then a real answer: the real answer is used."""
     node = _bare(mod, ModeArm(mode=1, misses=2))
     assert node.read_fresh_mode() == 1
+
+
+# ------------------------------------------------------- the stiction lead
+
+LEAD1 = [1.2, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+
+def _drive(mod, node, degrees_from_pose, writes):
+    """Command joint1 to POSE + degrees, then run `writes` write ticks."""
+    node.on_command(_msg(['joint1'],
+                         [math.radians(POSE_DEG[0] + degrees_from_pose)]))
+    for _ in range(writes):
+        node.on_write()
+
+
+def test_a_moving_joint_is_aimed_ahead_by_its_lead(mod):
+    """The servo trails its goal by ~1.2 deg, so the goal leads by that."""
+    arm = FakeArm()
+    node = _bare(mod, arm, max_step=0.3, lead=LEAD1)
+    _drive(mod, node, 3.0, 1)
+    assert arm.commanded[-1][0][0] == pytest.approx(POSE_DEG[0] + 0.3 + 1.2)
+    assert arm.commanded[-1][0][1:] == pytest.approx(POSE_DEG[1:])
+
+
+def test_the_path_not_the_lead_is_published_as_state(mod):
+    """Publish as state where the arm should be, never the led goal."""
+    arm = FakeArm()
+    node = _bare(mod, arm, max_step=0.3, lead=LEAD1)
+    _drive(mod, node, 3.0, 1)
+    assert node.published[-1].position[0] == pytest.approx(
+        math.radians(POSE_DEG[0] + 0.3))
+
+
+def test_once_still_the_lead_goes_and_the_exact_target_is_sent(mod):
+    """The arm must end where it was told, not a lead past it."""
+    arm = FakeArm()
+    node = _bare(mod, arm, max_step=0.3, lead=LEAD1)
+    _drive(mod, node, 3.0, 10 + mod.LEAD_RELEASE_WRITES + 5)
+    assert arm.commanded[-1][0][0] == pytest.approx(POSE_DEG[0] + 3.0)
+    sent = len(arm.commanded)
+    for _ in range(20):
+        node.on_write()
+    assert len(arm.commanded) == sent, 'a held target is not re-sent'
+
+
+def test_a_brief_pause_keeps_the_lead(mod):
+    """A dip in teleop's speed must not take the lead off and put it back."""
+    arm = FakeArm()
+    node = _bare(mod, arm, max_step=0.3, lead=LEAD1)
+    _drive(mod, node, 1.5, 5)
+    for _ in range(mod.LEAD_RELEASE_WRITES - 2):
+        node.on_write()
+    _drive(mod, node, 3.0, 1)
+    assert arm.commanded[-1][0][0] == pytest.approx(POSE_DEG[0] + 1.8 + 1.2)
+
+
+def test_a_small_back_step_does_not_flip_the_lead(mod):
+    """IK scatter steps slow joints back a little; that is not a reversal."""
+    arm = FakeArm()
+    node = _bare(mod, arm, max_step=0.3, lead=LEAD1)
+    _drive(mod, node, 2.0, 8)
+    _drive(mod, node, 2.0 - 0.1, 1)
+    assert arm.commanded[-1][0][0] == pytest.approx(POSE_DEG[0] + 1.9 + 1.2)
+
+
+def test_a_real_reversal_flips_the_lead(mod):
+    """Coming back further than LEAD_REVERSE_DEG points the lead back."""
+    arm = FakeArm()
+    node = _bare(mod, arm, max_step=0.3, lead=LEAD1)
+    _drive(mod, node, 2.0, 8)
+    _drive(mod, node, 1.0, 4)
+    assert arm.commanded[-1][0][0] == pytest.approx(POSE_DEG[0] + 1.0 - 1.2)
+
+
+def test_the_lead_never_aims_past_the_command_limits(mod):
+    """A lead is not a way past the firmware stops."""
+    limits = [(POSE_DEG[0] - 5.0, POSE_DEG[0] + 1.0)] + [
+        (MIN_DEG[i] + mod.LIMIT_MARGIN, MAX_DEG[i] - mod.LIMIT_MARGIN)
+        for i in range(1, 6)]
+    arm = FakeArm()
+    node = _bare(mod, arm, max_step=0.3, limits=limits, lead=LEAD1)
+    _drive(mod, node, 0.9, 4)
+    assert max(c[0][0] for c in arm.commanded) <= POSE_DEG[0] + 1.0 + 1e-9
