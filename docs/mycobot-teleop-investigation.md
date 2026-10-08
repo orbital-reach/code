@@ -2139,6 +2139,60 @@ The arm went back to its starting pose (`7.64 -13.88 -10.19 -23.55 5.27
 is factory, joint1's P included** - row 10 is undone, and whether 32 goes back
 on is the operator's call. Refresh mode 1. No relay, no stack running.
 
+### 2026-10-08, afternoon - gains again: D 100 helps joints 1 and 3 on the bench, not measurably in teleop
+
+The operator, after driving joint1 P 40 and D 64 on joints 1 and 2: "i dont
+think it would be a bad idea to keep testing gains, especially since the d
+ajustment saw improvment". Approved: sweeps of P 15-50 and D 8-100 on joints
+1, 2, 3 and 6 (hardware row 15), repeats of the best, up to 10 station passes.
+
+**The arm was where the operator's drive left it** - joint4 at +112 deg - so
+the ready pose took three moves (joints 2 and 3, then joint4 in two), checked
+first by forward kinematics: the tool never went below the ready pose's 0.15 m.
+All runs used the fixed `--pose` (11.77, -20, -50, -20, -13.53, 100.54). Each
+sweep: 4 deg out and back at 1.5, 3, 7 deg/s, its current values first and
+last. None hunted; every joint was put back and read back.
+
+- **joint2** (now P 32 D 64): D 80 and 100 add nothing over 64; factory D 8 is
+  rougher again (1.5 deg/s lifting 0.102 against 0.088-0.092; 3 deg/s 0.086
+  against 0.043-0.062) - D 64 confirmed a fourth time. P 40 D 100: smoother
+  lifting, rougher lowering.
+- **joint1** (now P 40 D 64): ~40% smoother at 1.5 deg/s than factory P 15
+  D 20 (0.051-0.066 against 0.088-0.096). D 100 the best; P 50 D 80 rougher
+  at 7 deg/s.
+- **joint3** (factory P 32 D 8): nothing up to D 64 this morning, but D 100
+  helps.
+- **joint6** (factory P 25 D 25): already at the encoder floor (0.025-0.036 at
+  1.5 deg/s); nothing better. Leave it.
+
+D 100 against the current setting, alternated three times each (rough, deg):
+
+```
+                     1.5 deg/s out/back        3 deg/s out/back          7 deg/s out/back
+joint1 (vs D 64)     -7% / -21% (separated)    -11% / +9%                -56% (separated) / -28%
+joint3 (vs D 8)      -22% / -30% (separated)   -18% / -36% (separated)   worse: 0.020 -> 0.051, 0.026 -> 0.033
+```
+
+"Separated": every D 100 run beat every run of the other. Joint3 at 7 deg/s
+gets rougher, but 0.05 deg is twice the encoder floor, where the slow band is
+four times it.
+
+**Ten station passes** (ik_eps 1e-10, factory-default everything else),
+current gains against D 100 on joints 1 and 3, alternated, at 30% Normal, 30%
+Slow (both twice) and 60% Normal (once): **no difference beyond the noise.**
+Joint6, never changed, moved between the two groups by up to 0.07 deg in
+tracking spread, which is larger than any change on joints 1 and 3. As with
+D 64 in the morning: clear on the bench, invisible in scripted teleop. The
+operator's eye is the remaining judge.
+
+Small drifts to know about: joint5 crept 0.7 deg over the probe runs although
+every run commands it at the reference, and joint1 about 0.5 deg per station
+pass from the moves themselves; the runner re-homed joints 2-4 between
+passes. The arm was returned to where the operator had left it (within
+0.7 deg), and a full register read matched the one after the morning's D 64
+write, register for register: **joint1 P 40 D 64, joint2 P 32 D 64, all else
+factory.**
+
 ## HANDOFF - where this stands, 2026-10-08 (updated after the fourth session)
 
 **Why it jitters, in the order it matters:**
@@ -2200,6 +2254,11 @@ on is the operator's call. Refresh mode 1. No relay, no stack running.
   BEFORE the IK default changed, did not score better, so the eye and that
   pass disagree on Fast - a recorded drive at each speed level would settle
   it.
+- **Afternoon gain tests done** (entry "gains again"): D 100 helps joints 1
+  and 3 on the bench (joint3 -18 to -36% at slow speeds), joint6 needs
+  nothing, joint2 is best at D 64; none of it measurable in scripted teleop.
+  **To offer: D 100 on joints 1 and 3 for the operator to drive** - it needs
+  their go-ahead and an undo row.
 - **Next, if wanted:** keep rows 13-14 as the arm's standing settings (the
   operator's call; they are recorded as made, not kept); look at Slow, which
   puts the most joints in the slow band; shrink joint1's lead to its lag at
