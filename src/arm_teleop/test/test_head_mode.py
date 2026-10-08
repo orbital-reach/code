@@ -953,18 +953,58 @@ def test_a_link_on_the_body_bound_blocks_even_with_the_tool_clear(enclosed):
     assert enclosed.position()[2] > node.ee_min[2] + 0.02
 
 
-def test_running_out_of_reach_is_not_the_wall(enclosed):
+@pytest.fixture
+def roomy(urdf):
+    """
+    Stand the `enclosed` arm up with every wall moved out past its reach.
+
+    For the one test that needs the arm to run out of ARM before it meets a
+    wall: inside the shipped box it never does, from HOME, in any direction
+    tried. Measured on 2026-10-07 with an unlimited tick budget, +y and the
+    +x+y diagonal both reach the wall, the corner at 0.353 m included.
+    """
+    rclpy.init()
+    node = CartesianTeleop(parameter_overrides=[
+        Parameter('robot_description', Parameter.Type.STRING, urdf),
+        Parameter('ee_bounds_min', Parameter.Type.DOUBLE_ARRAY, [-0.5, -0.5, 0.05]),
+        Parameter('ee_bounds_max', Parameter.Type.DOUBLE_ARRAY, [0.5, 0.5, 0.6]),
+        Parameter('body_bounds_min', Parameter.Type.DOUBLE_ARRAY, [-0.53, -0.53, 0.02]),
+        Parameter('body_bounds_max', Parameter.Type.DOUBLE_ARRAY, [0.53, 0.53, 0.63]),
+    ])
+    live = Arm(node)
+    live.blocked_sent = []
+    node.blocked_pub.publish = lambda msg: live.blocked_sent.append(msg.data)
+    live.feedback(HOME)
+    yield live
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+def test_running_out_of_reach_is_not_the_wall(roomy):
     """
     The arm's own limits must not be blamed on the enclosure.
 
-    Pushed along +y from HOME the myCobot runs out of arm about 30 mm short
-    of the wall. The ladder slows it to a crawl there, and a child would
-    see it stop, but telling them it hit the invisible wall would be
-    telling them something false.
+    Pushed along +y from HOME the myCobot runs out of arm. The ladder slows
+    it to a crawl there, and a child would see it stop, but telling them it
+    hit the invisible wall would be telling them something false.
+
+    This used to run in the shipped enclosure and claim the arm ran out of
+    reach 30 mm short of its wall. It never did: the old ladder only crawled
+    slowly enough that the tick budget ended first, and given longer it
+    reached the wall and fired blocked like any other move. When the ladder
+    learned to rescale a too-fast step instead of halving it, the arm got
+    there within the budget (2026-10-07). So the walls are moved out of
+    reach here, and the budget is long enough for the arm to stop: it
+    stops at y = 0.288 m, past the shipped wall, within 900 of these ticks.
+    Every tick after that is a full failed ladder, ~80 ms, so keep the
+    second run short.
     """
-    enclosed.run(arrive(enclosed, 330), {1: 1.0})
-    assert enclosed.position()[1] < enclosed.node.ee_max[1] - 0.02
-    assert enclosed.blocked_sent == []
+    roomy.run(arrive(roomy, 1000), {1: 1.0})
+    stopped_at = roomy.position()[1]
+    roomy.run(arrive(roomy, 25), {1: 1.0})
+    assert roomy.position()[1] == pytest.approx(stopped_at, abs=0.002)
+    assert stopped_at < roomy.node.ee_max[1] - 0.05
+    assert roomy.blocked_sent == []
 
 
 def test_switching_the_enclosure_off_clears_blocked(enclosed):

@@ -375,6 +375,28 @@ def joint_step_ceilings(velocities):
 # orientation fixed genuinely costs a lot of joint motion per millimetre.
 BISECT_ATTEMPTS = 8  # scales tried: 1, 1/2, 1/4, ..., down to 1/128
 
+# When a step fails ONLY because a joint would exceed its per-tick ceiling,
+# the next attempt is not half the step but the step that puts the worst
+# joint just under its ceiling: joint motion is close to linear in the
+# Cartesian step at these sizes, so dividing by the overshoot lands there in
+# one solve. Halving instead quantised the tool's speed to 1, 1/2, 1/4, ...
+# and picked a level afresh every tick, so a pose that needed 0.6 of full
+# speed got 1/2 and 1 alternately - a 2:1 speed ripple at ~17 Hz. Measured
+# on the myCobot on 2026-10-07 (docs/mycobot-teleop-investigation.md): from
+# its upright rest pose the commanded speed cycled 1, 1/2, 1/4 ... 1/64, 1
+# about four times a second, and the arm and RViz both showed it.
+VELOCITY_RESCALE_MARGIN = 0.97
+
+# After the ladder has had to go slow, how much faster the next tick may go,
+# as a fraction of the full step. Slowing down is never limited - that is
+# the per-joint ceiling doing its job - but speeding back up is. Without it,
+# near a singularity a relaxed rung that happens to fit the FULL step lands
+# one tick at 0.98 between ticks at 0.1 or less: a one-tick jolt, seen every
+# ~20 ticks from the myCobot's upright rest pose (2026-10-07). 0.1 a tick
+# takes 0.2 s from a standstill to full speed. A fresh press starts at full
+# step as it always did; only the recovery from a forced slow-down ramps.
+SCALE_RECOVERY_PER_TICK = 0.1
+
 # Joint-limit slack, rad. LMA converges to a tolerance rather than exactly,
 # so the joints it returns scatter by ~1e-3 rad from one solve to the next.
 # The old test - reject if any joint is outside its limit at all - therefore
@@ -1297,6 +1319,15 @@ class CartesianTeleop(Node):
         # _set_blocked for exactly what counts.
         self.blocked = False
         self.guard_fired = False
+        # How far over its per-tick ceiling the worst joint was in the last
+        # solve, or None if speed was not why it failed. Set by _solve, read
+        # by _run_ik_ladder. See VELOCITY_RESCALE_MARGIN.
+        self.overspeed = None
+        # The step fraction the ladder last accepted, and on which tick, for
+        # SCALE_RECOVERY_PER_TICK. tick_count counts every _tick.
+        self.tick_count = 0
+        self.ladder_scale = 1.0
+        self.ladder_tick = None
 
         self.mode = MODE_CARTESIAN
         # Which of the two DRIVING modes to come back to. JOINT_EDIT and HOME
@@ -2064,6 +2095,7 @@ class CartesianTeleop(Node):
 
     def _tick(self):
         """Guard, then hand the tick to whichever mode is active."""
+        self.tick_count += 1
         if self.q_cmd is None:
             return
 
@@ -2363,16 +2395,41 @@ class CartesianTeleop(Node):
         # Whether the enclosure clamped or refused ANY attempt. Only read if
         # every attempt fails; an attempt that succeeds answers for itself.
         walled = False
+        # A ladder that ran last tick may only speed up so far; one starting
+        # fresh starts at the full step. See SCALE_RECOVERY_PER_TICK.
+        if self.ladder_tick == self.tick_count - 1:
+            cap = min(1.0, self.ladder_scale + SCALE_RECOVERY_PER_TICK)
+        else:
+            cap = 1.0
         for rung, solver in enumerate(self.ik_solvers):
+            scale = 1.0
             for attempt in range(BISECT_ATTEMPTS):
                 # Raised by the EE clamp inside make_candidate, or by the
                 # body guard inside _solve, for this attempt alone.
                 self.guard_fired = False
-                cand = make_candidate(0.5 ** attempt)
+                self.overspeed = None
+                cand = make_candidate(scale)
                 q_new, why = self._solve(cand, seed, solver, self.q_cmd)
                 walled = walled or self.guard_fired
                 if q_new is None:
                     blocked = why
+                    # Too fast is answered by exactly the slower step that
+                    # fits; anything else (a wall, no convergence) by half.
+                    # Never below the old ladder's smallest step.
+                    if self.overspeed is not None:
+                        scale *= VELOCITY_RESCALE_MARGIN / self.overspeed
+                    else:
+                        scale *= 0.5
+                    scale = max(scale, 0.5 ** (BISECT_ATTEMPTS - 1))
+                    continue
+
+                # It fits, but faster than the recovery ramp allows: take the
+                # ramp's step instead. Applied to the RESULT, not the first
+                # attempt - starting the ladder at the cap instead made the
+                # rescale undershoot and the ramp climb back, a fresh 3-tick
+                # sawtooth wherever a joint was at its ceiling.
+                if scale > cap + 1e-9:
+                    scale = cap
                     continue
 
                 if rung == 0:
@@ -2386,6 +2443,7 @@ class CartesianTeleop(Node):
                     # Measured over a 3 s roll: 0.0002 mm of EE translation.
                     self.target = cand
                     self._accept(q_new)
+                    self.ladder_scale, self.ladder_tick = scale, self.tick_count
                     # It solved, so the body guard passed it: guard_fired
                     # here can only mean the clamp stopped it at a wall.
                     self._set_blocked(self.guard_fired)
@@ -2398,6 +2456,7 @@ class CartesianTeleop(Node):
                 slip = kdl.Rotation(reached.M.Inverse() * cand.M).GetRot().Norm()
                 if slip > MAX_ORIENTATION_SLIP:
                     blocked = 'would need too much wrist rotation at once'
+                    scale = max(scale * 0.5, 0.5 ** (BISECT_ATTEMPTS - 1))
                     continue
 
                 # Keep the commanded POSITION as the target but resync the
@@ -2408,6 +2467,7 @@ class CartesianTeleop(Node):
                 # ordinary mid-workspace jog. Resyncing holds that to 0.6 deg.
                 self.target = kdl.Frame(reached.M, cand.p)
                 self._accept(q_new)
+                self.ladder_scale, self.ladder_tick = scale, self.tick_count
                 self._set_blocked(self.guard_fired)
                 self.get_logger().info(
                     f'giving up wrist angle to keep moving ({np.degrees(slip):.1f} '
@@ -2708,10 +2768,15 @@ class CartesianTeleop(Node):
                               f'{"lower" if q[i] < lo else "upper"} limit '
                               f'({lo if q[i] < lo else hi:+.2f} rad)')
             q[i] = min(max(q[i], lo), hi)
-        for i in range(self.n):
-            if abs(q[i] - step_ref[i]) > self.max_step[i]:
-                return None, (f'{self.joint_names[i]} would exceed its '
-                              f'velocity limit this tick')
+        over = [abs(q[i] - step_ref[i]) / self.max_step[i]
+                for i in range(self.n)]
+        worst = max(range(self.n), key=lambda i: over[i])
+        if over[worst] > 1.0:
+            # Read by _run_ik_ladder to size its next attempt. See
+            # VELOCITY_RESCALE_MARGIN.
+            self.overspeed = over[worst]
+            return None, (f'{self.joint_names[worst]} would exceed its '
+                          f'velocity limit this tick')
         # Checked here, inside the ladder, so a step that would put a link
         # in the floor is retried smaller and at looser orientation like any
         # other rejection, and the operator is told which link and which
