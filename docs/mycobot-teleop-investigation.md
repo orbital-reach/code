@@ -2259,8 +2259,11 @@ factory.**
   nothing, joint2 is best at D 64; none of it measurable in scripted teleop.
   ~~**To offer: D 100 on joints 1 and 3 for the operator to drive**~~
   **Done 2026-10-08** (hardware row 16), on the operator's go-ahead.
-  **To ask: how it feels driven** - joint3 when it moves slowly, joint1 at
-  speed.
+  ~~**To ask: how it feels driven**~~ **The operator, driving it: "its hard
+  to tell, but i dont think i likw it as much"** - than joint1 D 64, joint3
+  D 8. The third time today a bench gain improvement did not carry into
+  teleop (D 64 and D 100 in scripted passes, now D 100 by eye). Row 16's
+  undo is the operator's call.
 - **Next, if wanted:** keep rows 13-14 as the arm's standing settings (the
   operator's call; they are recorded as made, not kept); look at Slow, which
   puts the most joints in the slow band; shrink joint1's lead to its lag at
