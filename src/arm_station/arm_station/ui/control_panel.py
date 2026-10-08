@@ -63,6 +63,21 @@ HEADING_LOCK_SEMANTICS = {
     'ground-facing': 'heading_lock_down',
 }
 
+# The arm's speed, as /arm_teleop/speed reports it, against the button of the
+# speed row to light. Keys are cartesian_teleop's SPEED_* words; the same
+# test holds both sides.
+SPEED_SEMANTICS = {
+    'slow': 'speed_slow',
+    'normal': 'speed_normal',
+    'fast': 'speed_fast',
+}
+
+# Every family of choice buttons the arm reports on. Each choice row is lit
+# from its own family, so the arm reporting its speed cannot unlight the
+# heading lock, or the other way round.
+CHOICE_FAMILIES = (frozenset(HEADING_LOCK_SEMANTICS.values()),
+                   frozenset(SPEED_SEMANTICS.values()))
+
 # How many buttons sit side by side before wrapping.
 COLUMNS = 3
 
@@ -113,9 +128,11 @@ class ControlPanel(QFrame):
         self._switches = {}
         self._choices = []
         self._pickers = []
-        # The lit choice, kept for the same reason as the joints below: a
-        # relayout rebuilds the row, and the new one must come up lit.
-        self._chosen = None
+        # The lit choice per family (CHOICE_FAMILIES), kept for the same
+        # reason as the joints below: a relayout rebuilds the rows, and the
+        # new ones must come up lit - including a row that was not on screen
+        # when the arm reported, like the heading lock outside HEAD.
+        self._chosen = {}
         # What the arm last said, kept here because a relayout throws the
         # picker away and the next one has to be drawn from it at once.
         self._joints = []
@@ -280,14 +297,30 @@ class ControlPanel(QFrame):
             widget.set_lit(on)
 
     def set_choice(self, semantic) -> None:
-        """Light one of a choice row, from the arm's reported state."""
-        self._chosen = semantic
+        """Light one button of its choice row, from the arm's reported state.
+
+        Only the row whose family the semantic belongs to changes; None
+        unlights every row.
+        """
+        for family in CHOICE_FAMILIES:
+            if semantic is None or semantic in family:
+                self._choose(family, semantic)
+
+    def _choose(self, family, semantic) -> None:
+        family = frozenset(family)
+        self._chosen[family] = semantic
         for row in self._choices:
-            row.set_chosen(semantic)
+            if family & set(row.semantics):
+                row.set_chosen(semantic)
 
     def set_heading_lock(self, lock: str) -> None:
         """The arm reported its heading lock. Unknown words light nothing."""
-        self.set_choice(HEADING_LOCK_SEMANTICS.get(lock))
+        self._choose(HEADING_LOCK_SEMANTICS.values(),
+                     HEADING_LOCK_SEMANTICS.get(lock))
+
+    def set_speed(self, level: str) -> None:
+        """The arm reported its speed. Unknown words light nothing."""
+        self._choose(SPEED_SEMANTICS.values(), SPEED_SEMANTICS.get(level))
 
     def set_joint_palette(self, palette) -> None:
         """Colors for the joint buttons, from `joints.load_palette`."""
@@ -438,7 +471,9 @@ class ControlPanel(QFrame):
                 lambda value, w=widget: self._on_axis(w, value))
         elif control.kind == sch.KIND_CHOICE:
             widget.fired.connect(self._on_fired)
-            widget.set_chosen(self._chosen)
+            for family, semantic in self._chosen.items():
+                if family & set(widget.semantics):
+                    widget.set_chosen(semantic)
             self._choices.append(widget)
         elif control.kind == sch.KIND_JOINT_PICKER:
             widget.picked.connect(self._on_joint_picked)

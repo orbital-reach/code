@@ -906,3 +906,68 @@ felt jittery driven from the panel; that is open, in
   host's bridge would fail behind the first; that needs a decision of its own.
 - An exhibit where silently running on mock would mislead an audience. Then
   the GUI should show that the arm is offline, not only the terminal.
+
+### D-022 · Speed is three absolute `/joy` buttons, and Fast is the whole measured ceiling
+*2026-10-07*
+
+The operator asked for "an option in the gui to control the speed of the
+robot, from slow to slightly faster", with fast still safe for the arm. The
+station's CONTROLS panel now has a **Speed** row (Slow / Normal / Fast) among
+the always-on controls, after STOP, so STOP keeps its place. It sends `/joy`
+buttons 15-17 and is lit from the arm's latched `/arm_teleop/speed`, exactly
+as the heading-lock row sends buttons 0-2 and is lit from
+`/arm_teleop/heading_lock`. `/arm_teleop/set_speed` exists alongside, like the
+other `set_*` topics. Every start is Normal.
+
+**What each level is.** All three live in `cartesian_teleop` (`SPEED_SHARES`)
+as shares of the per-joint ceiling, which is 0.6 of the URDF's
+`joint_velocity`:
+
+| | per-joint ceiling | full stick, tool speed against Normal |
+|---|---|---|
+| Slow | 6.4 deg/s | 0.33-0.55x |
+| Normal | 12.7 deg/s, unchanged since 2026-10-01 | 1 |
+| Fast | 17.2 deg/s | 1.1-1.5x |
+
+The tool speeds are from replaying full-stick holds through the node from the
+ready and mid-workspace poses with the shipped enclosure, not from the arm.
+**Fast is safe because it is measured:** on 2026-10-07 all six joints were
+timed at speed 20, 28.8-31.2 deg/s with gravity costing joints 2-4 nothing
+measurable, so `joint_velocity` went from 0.37 to 0.50 rad/s and Fast keeps
+the existing 40% margin under the slowest joint. The bridge's 21 deg/s slew
+limit sits above Fast, so it never trims a teleop stream.
+
+**Rejected:**
+- *A Fast that scales only the stick.* It does nothing: replayed through the
+  node, a full stick at Normal already had a joint at its ceiling in 10 of 12
+  moves from the two driving poses, and 1.5x the stick changed the tool's
+  speed in only the other two. The ceiling had to rise, which is why the
+  joints were timed first.
+- *A speed setting outside `/joy` only* (a station-to-teleop topic and
+  nothing else). Invariant 4 is about what drives the arm, and a speed level
+  does not drive it, so a topic alone would have been allowed. But a future
+  Arduino panel or gamepad could then not change speed without a node of its
+  own, and the keyboard could not either. As three buttons, any `/joy` device
+  gets it for free (the keyboard has `7` `8` `9`).
+- *"Faster" and "slower" buttons.* A relative press is wrong the moment
+  either end misses an edge, and `/joy` is best-effort. The lock row was
+  built absolute for the same reason.
+- *A slider.* A continuous speed would need its own axis, held every tick or
+  it reads as released, and gives a child nothing to say ("go slow") that the
+  teacher can repeat. Three words do.
+- *A Slow below half of Normal.* Below about 2 deg/s the servos stick-slip
+  (`docs/mycobot-hardware.md` section 12); at half, a full stick still drives
+  the main joint at 5-6 deg/s.
+- *Raising the servo speed above 20 for Fast.* Possible (joint1 does 37 deg/s
+  at 25), but each speed is a new set of measurements on six joints, and the
+  headroom at speed 20 already covers "slightly faster".
+
+**Would be overturned by:**
+- The operator finding Slow jerky on the real arm. It is the level most
+  exposed to the servos' stick-slip, and it has only been replayed, not
+  watched. The fix would be a higher Slow share, not a different design.
+- A pose that loads joint 2 far more than the ready pose did, if the arm is
+  timed there below 0.50 rad/s. `joint_velocity` must then come down, and
+  `SPEED_SHARES[normal]` up, to keep Normal where the operator chose it.
+- A reason for speed to persist across restarts, such as the youngest groups
+  always starting slow. Then a `default_speed` parameter, set per machine.

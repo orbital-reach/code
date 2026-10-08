@@ -66,6 +66,9 @@ BUTTON_OWNERS = {
     'gravity_lock': ct.BUTTON_GRAVITY_LOCK,
     'enclosure': ct.BUTTON_ENCLOSURE,
     'gripper_toggle': gt.BUTTON_GRIPPER_TOGGLE,
+    'speed_slow': ct.BUTTON_SPEED_SLOW,
+    'speed_normal': ct.BUTTON_SPEED_NORMAL,
+    'speed_fast': ct.BUTTON_SPEED_FAST,
 }
 
 # Reserved for assisted mode long before the station existed, so they have no
@@ -99,7 +102,7 @@ def test_axis_and_button_counts_match_the_nodes(contract):
     # cartesian_teleop pads to its own NUM_AXES; the gripper axis sits past
     # it, so the contract's count is the higher of the two.
     assert contract['num_axes'] == max(ct.NUM_AXES, gt.AXIS_GRIPPER + 1)
-    assert contract['num_buttons'] == gt.BUTTON_GRIPPER_TOGGLE + 1
+    assert contract['num_buttons'] == max(BUTTON_OWNERS.values()) + 1
 
 
 def test_every_index_is_listed_exactly_once(contract, axes, buttons):

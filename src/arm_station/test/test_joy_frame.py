@@ -38,7 +38,7 @@ def frame(contract):
 
 def test_the_contract_knows_its_own_size(contract):
     assert contract.num_axes == 10
-    assert contract.num_buttons == 15
+    assert contract.num_buttons == 18
 
 
 def test_an_axis_index_depends_on_the_mode(contract):
@@ -153,11 +153,11 @@ def test_pressing_the_same_button_twice_before_a_tick_is_one_press(frame):
 
 def test_an_unknown_button_is_refused(frame):
     assert frame.press('self_destruct') is False
-    assert frame.take_buttons() == [0] * 15
+    assert frame.take_buttons() == [0] * 18
 
 
 def test_a_frame_with_nothing_pressed_is_all_zeros(frame):
-    assert frame.take_buttons() == [0] * 15
+    assert frame.take_buttons() == [0] * 18
 
 
 def test_pending_presses_are_visible_before_the_tick(frame):

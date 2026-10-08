@@ -202,6 +202,7 @@ def main(argv=None) -> int:
         bridge.enclosure_changed.connect(
             lambda on: panel.set_state('enclosure', on))
         bridge.heading_lock_changed.connect(panel.set_heading_lock)
+        bridge.speed_changed.connect(panel.set_speed)
         panel.mode_requested.connect(bridge.request_mode)
         # Joint buttons: drawn from the description, lit by the arm's own
         # selection, and a press only asks - same shape as the mode.

@@ -28,7 +28,7 @@ where the basis swivels with the tool:
 | 8     | *(unused)* | **swing** the head - direct jog on the wrist yaw  | `,` `.` |
 | 9     | **gripper** - open (+) / close (-) while held, every mode (`gripper_teleop`) | same | `r` `v` |
 
-**buttons[15]** (int, edge-triggered: 1 for one publish cycle per press):
+**buttons[18]** (int, edge-triggered: 1 for one publish cycle per press):
 
 | index | meaning                          | keyboard |
 |-------|-----------------------------------|----------|
@@ -47,12 +47,24 @@ where the basis swivels with the tool:
 | 12    | gravity_lock (level the control frame) | `g` |
 | 13    | enclosure (workspace limits on/off) | `b` |
 | 14    | **gripper_toggle** (open fully / close fully; `gripper_teleop`) | `f` |
+| 15    | speed_slow                        | `7`      |
+| 16    | speed_normal (every start is normal) | `8`   |
+| 17    | speed_fast                        | `9`      |
 
 Halt latches: press once to stop, again to resume. It stops **every** mode,
 HOME included. It is not a hold-to-run deadman - that is the safer pattern
 for a real pendant, but on a keyboard it would mean holding a key through
 every second of every jog, and an operator who tapes that key down is worse
 than no deadman at all.
+
+**Speed** is one button per level, so a press says which level it wants.
+It scales every way `cartesian_teleop` moves the arm at once - the stick
+scales and the per-joint ceiling that HOME, ring drags and the IK ladder step
+by - so Slow is slower and Fast is faster in every mode and every direction.
+Normal is the speed the operator chose on 2026-10-01, unchanged. Fast is the
+whole ceiling, 0.6 of what the myCobot's slowest joint was timed at on
+2026-10-07 (17.2 deg/s per joint). `SPEED_SHARES` in `cartesian_teleop.py`
+has the reasoning and the measurements.
 
 Buttons 0-2 were reserved for the orientation-lock work described in
 `CLAUDE.md` and are now claimed by it, on exactly the indices and keys they
@@ -61,7 +73,7 @@ reserved for the assisted-mode work. Button 3 in particular is the future
 manual/assisted switch, a different kind of "mode" from JOINT_EDIT and
 HEAD, which is why both of those got new indices instead of reusing it.
 
-Buttons 7-14 were **appended**, and that is backward-compatible: every read
+Buttons 7-17 were **appended**, and that is backward-compatible: every read
 is bounds-checked, so a device that only sends the original seven reports
 "not pressed" for the rest. A new driver may send as few buttons as it
 likes. It must not reorder them.
@@ -400,6 +412,8 @@ which joint is selected.
 | `/arm_teleop/joint_highlight` | `visualization_msgs/MarkerArray` | `joint_highlight` | latched. In JOINT_EDIT: each link tinted by the joint that moves it, plus a sphere and a ring about the axis of the selected joint. A lone DELETEALL in every other mode. Colors from `config/joint_colors.yaml`, by position in the chain |
 | `/arm_teleop/halted` | `std_msgs/Bool` | `cartesian_teleop` | latched, authoritative; `gripper_teleop` obeys it |
 | `/arm_teleop/heading_lock` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative: `none`, `ground-parallel` or `ground-facing`. Republished whenever the lock changes, including when it releases itself (aiming the head, or a pose that cannot reach it) |
+| `/arm_teleop/speed` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative: `slow`, `normal` or `fast`. The station's speed row is lit from it |
+| `/arm_teleop/set_speed` | `std_msgs/String` | anything | `slow`, `normal` or `fast`, absolute; unknown words ignored with a warning. Same setter as buttons 15-17 |
 | `/arm_teleop/blocked` | `std_msgs/Bool` | `cartesian_teleop` | latched; true when the enclosure refused (or clamped) the last move asked for, and stays true until a move gets through or the enclosure is switched off. The operator station reads it. See `_set_blocked` |
 | `/gripper_controller/joint_trajectory` | `trajectory_msgs/JointTrajectory` | `gripper_teleop` | one point, one tick out, as for the arm |
 | `/wrist_camera/image_raw` | `sensor_msgs/Image` | the camera layer | nothing in `arm_teleop` reads it; watch it in RViz's WristCamera panel. See `docs/wrist-camera.md` |

@@ -80,6 +80,8 @@ class StationBridge(QObject):
     selected_joint_changed = pyqtSignal(str)
     # 'none', 'ground-parallel' or 'ground-facing', from the arm.
     heading_lock_changed = pyqtSignal(str)
+    # 'slow', 'normal' or 'fast', from the arm.
+    speed_changed = pyqtSignal(str)
     # (camera id, QImage) and (camera id,). Liveness is judged from the
     # second, never the first - contracts section 5.
     camera_frame = pyqtSignal(str, object)
@@ -136,6 +138,10 @@ class StationBridge(QObject):
         self._node.create_subscription(
             String, '/arm_teleop/heading_lock',
             lambda msg: self.heading_lock_changed.emit(str(msg.data)),
+            LATCHED)
+        self._node.create_subscription(
+            String, '/arm_teleop/speed',
+            lambda msg: self.speed_changed.emit(str(msg.data)),
             LATCHED)
         # robot_state_publisher latches it, which is also where RViz gets
         # the arm from - so the buttons and the ARM VIEW describe one robot.

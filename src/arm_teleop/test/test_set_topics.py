@@ -16,14 +16,18 @@ The claims worth holding up are:
 Like `test_head_mode.py`, these stand up an actual CartesianTeleop rather than
 reimplementing the dispatch, since dispatch is the whole feature.
 """
+import math
 import pathlib
 
 from ament_index_python.packages import get_package_share_directory
 from arm_teleop.cartesian_teleop import (
+    AXIS_JOINT_JOG, AXIS_LINEAR,
     BUTTON_ENCLOSURE, BUTTON_GRAVITY_LOCK, BUTTON_HALT, BUTTON_HEAD_MODE,
-    BUTTON_LOCK_HORIZONTAL, CartesianTeleop, HEADING_LOCK_DOWN, HEADING_LOCK_HORIZONTAL,
-    HEADING_LOCK_NONE, MODE_CARTESIAN, MODE_HEAD, MODE_HOME, MODE_JOINT_EDIT,
-    NUM_AXES,
+    BUTTON_LOCK_HORIZONTAL, BUTTON_SPEED_FAST, BUTTON_SPEED_NORMAL,
+    BUTTON_SPEED_SLOW, CartesianTeleop, HEADING_LOCK_DOWN,
+    HEADING_LOCK_HORIZONTAL, HEADING_LOCK_NONE, MODE_CARTESIAN, MODE_HEAD,
+    MODE_HOME, MODE_JOINT_EDIT, NUM_AXES, SPEED_FAST, SPEED_NORMAL, SPEED_SLOW,
+    TICK_RATE_HZ,
 )
 import pytest
 import rclpy
@@ -32,7 +36,7 @@ from sensor_msgs.msg import JointState, Joy
 from std_msgs.msg import Bool, String
 import xacro
 
-NUM_BUTTONS = 14
+NUM_BUTTONS = 18
 HOME = [0.0, 0.11, -2.02, 1.00, -0.10, -0.10]
 
 
@@ -55,11 +59,13 @@ class Arm:
         self.enclosure = []
         self.halted = []
         self.locks = []
+        self.speeds = []
         node.traj_pub.publish = self.sent.append
         node.mode_pub.publish = lambda msg: self.modes.append(msg.data)
         node.enclosure_pub.publish = lambda msg: self.enclosure.append(msg.data)
         node.halted_pub.publish = lambda msg: self.halted.append(msg.data)
         node.heading_lock_pub.publish = lambda msg: self.locks.append(msg.data)
+        node.speed_pub.publish = lambda msg: self.speeds.append(msg.data)
 
     # -- input -------------------------------------------------------------
 
@@ -75,6 +81,32 @@ class Arm:
     def press(self, *buttons):
         self.joy(buttons=buttons)
         self.joy()
+
+    def hold(self, axes, ticks):
+        """
+        Hold axes (index -> value) for `ticks` ticks; return each tick's step.
+
+        Joy and joint state are re-sent every tick, as test_head_mode's run()
+        does, so the staleness guards never fire.
+        """
+        steps = []
+        for _ in range(ticks):
+            msg = Joy()
+            msg.header.stamp = self.node.get_clock().now().to_msg()
+            msg.axes = [0.0] * NUM_AXES
+            for index, value in axes.items():
+                msg.axes[index] = value
+            msg.buttons = [0] * NUM_BUTTONS
+            self.node._on_joy(msg)
+            before = list(self.node.q_cmd)
+            self.feedback(self.node.q_cmd)
+            self.node._tick()
+            steps.append([abs(a - b) for a, b in zip(self.node.q_cmd, before)])
+        return steps
+
+    def tool(self):
+        p = self.node._fk(self.node.q_cmd).p
+        return [p[0], p[1], p[2]]
 
     def feedback(self, q):
         msg = JointState()
@@ -98,6 +130,9 @@ class Arm:
 
     def set_halted(self, value):
         self.node._on_set_halted(Bool(data=value))
+
+    def set_speed(self, value):
+        self.node._on_set_speed(String(data=value))
 
 
 @pytest.fixture
@@ -327,6 +362,140 @@ def test_an_idempotent_halt_does_not_drop_a_drag(arm):
     assert arm.node.jog_goal, 'an idempotent set had a side effect'
 
 
+# --- speed -----------------------------------------------------------------
+#
+# The station's Slow / Normal / Fast row. Unlike the switches above, a level
+# changes how far every tick may move the arm, so beyond the setter plumbing
+# these hold up the two numbers the feature rests on: NORMAL is still the speed
+# the operator chose on 2026-10-01, and FAST stays 0.6 of what the slowest
+# joint was timed at on 2026-10-07 (SPEED_SHARES).
+
+def ceiling_rad_s(arm):
+    return [s * TICK_RATE_HZ for s in arm.node.max_step]
+
+
+def test_every_start_is_at_normal_speed(arm):
+    assert arm.node.speed == SPEED_NORMAL
+
+
+def test_every_speed_in_the_contract_can_be_set_and_is_published(arm):
+    for level in (SPEED_SLOW, SPEED_FAST, SPEED_NORMAL):
+        arm.set_speed(level)
+        assert arm.node.speed == level
+        assert arm.speeds[-1] == level
+
+
+def test_an_unknown_speed_is_ignored(arm):
+    arm.set_speed(SPEED_SLOW)
+    for junk in ('', '   ', 'ludicrous', '2.0', 'fast!'):
+        arm.set_speed(junk)
+    assert arm.node.speed == SPEED_SLOW
+
+
+def test_speed_is_case_and_space_insensitive(arm):
+    arm.set_speed('  Fast ')
+    assert arm.node.speed == SPEED_FAST
+
+
+def test_resending_the_speed_republishes_nothing(arm):
+    arm.set_speed(SPEED_FAST)
+    before = len(arm.speeds)
+    arm.set_speed(SPEED_FAST)
+    assert len(arm.speeds) == before
+
+
+def test_each_speed_button_picks_its_own_level(arm):
+    """Absolute, like the heading-lock trio: a press says which level."""
+    for button, level in ((BUTTON_SPEED_SLOW, SPEED_SLOW),
+                          (BUTTON_SPEED_FAST, SPEED_FAST),
+                          (BUTTON_SPEED_NORMAL, SPEED_NORMAL)):
+        arm.press(button)
+        assert arm.node.speed == level
+        assert arm.speeds[-1] == level
+
+
+def test_normal_is_still_the_speed_the_operator_chose(arm):
+    """
+    0.222 rad/s per joint and the 2026-10-01 input scales, exactly.
+
+    The URDF's joint_velocity and SPEED_SHARES[normal] are coupled: NORMAL's
+    ceiling is their product times JOINT_SPEED_HEADROOM. This is the test that
+    fails when one of them changes without the other.
+    """
+    assert ceiling_rad_s(arm) == pytest.approx([0.6 * 0.37] * arm.node.n)
+    assert arm.node.linear_scale == pytest.approx(0.037)
+    assert arm.node.angular_scale == pytest.approx(0.185)
+    assert arm.node.joint_jog_scale == pytest.approx(0.185)
+    assert arm.node.head_jog_scale == pytest.approx(0.185)
+
+
+def test_fast_stays_within_what_the_slowest_joint_was_timed_at(arm):
+    """0.503 rad/s: joint1 at speed 20, the slowest of six, 2026-10-07."""
+    arm.set_speed(SPEED_FAST)
+    assert max(ceiling_rad_s(arm)) <= 0.6 * 0.503
+    assert min(ceiling_rad_s(arm)) > 0.6 * 0.37, 'FAST is no faster than NORMAL'
+
+
+def test_slow_halves_the_inputs_and_the_ceiling_together(arm):
+    normal = (ceiling_rad_s(arm), arm.node.linear_scale, arm.node.joint_jog_scale)
+    arm.set_speed(SPEED_SLOW)
+    assert ceiling_rad_s(arm) == pytest.approx([c / 2 for c in normal[0]])
+    assert arm.node.linear_scale == pytest.approx(normal[1] / 2)
+    assert arm.node.joint_jog_scale == pytest.approx(normal[2] / 2)
+
+
+def test_a_joint_jog_moves_at_its_levels_rate(arm):
+    """No IK in JOINT_EDIT, so the step is exactly scale x dt."""
+    arm.set_mode(MODE_JOINT_EDIT)
+    for level in (SPEED_SLOW, SPEED_NORMAL, SPEED_FAST):
+        arm.set_speed(level)
+        steps = arm.hold({AXIS_JOINT_JOG: 1.0}, 5)
+        assert [s[arm.node.selected] for s in steps] == pytest.approx(
+            [arm.node.joint_jog_scale * arm.node.dt] * 5), level
+
+
+def test_a_held_stick_goes_faster_at_each_level_and_never_past_its_ceiling(arm):
+    """
+    The claim the feature makes to a child: Fast is faster, Slow is slower.
+
+    Inputs alone could not make it true - from this pose a full stick at
+    NORMAL is already held to joint4's ceiling, so FAST has to raise the
+    ceiling too. Measured on 2026-10-07 at 0.51 and 1.36 of NORMAL; the
+    bounds here leave room for the ladder, not for a level that does nothing.
+    """
+    start = list(arm.node.q_cmd)
+    travel = {}
+    for level in (SPEED_SLOW, SPEED_NORMAL, SPEED_FAST):
+        arm.set_speed(level)
+        arm.set_mode(MODE_JOINT_EDIT)       # back to the same start pose,
+        arm.node.q_cmd = list(start)        # and a target reseeded from it
+        arm.feedback(start)
+        arm.set_mode(MODE_CARTESIAN)
+        before = arm.tool()
+        steps = arm.hold({AXIS_LINEAR[0]: -1.0}, 50)
+        for step in steps:
+            for moved, ceiling in zip(step, arm.node.max_step):
+                assert moved <= ceiling + 1e-12, level
+        travel[level] = math.dist(before, arm.tool())
+    assert travel[SPEED_SLOW] < 0.7 * travel[SPEED_NORMAL]
+    assert travel[SPEED_FAST] > 1.2 * travel[SPEED_NORMAL]
+
+
+def test_home_walks_at_the_levels_ceiling(arm):
+    """HOME steps by the ceiling, so Slow has to reach it or HOME ignores Slow."""
+    arm.set_mode(MODE_JOINT_EDIT)
+    arm.hold({AXIS_JOINT_JOG: 1.0}, 60)     # take joint1 away from home
+    arm.set_speed(SPEED_SLOW)
+    arm.set_mode(MODE_HOME)
+    biggest = 0.0
+    for _ in range(600):
+        if arm.node.mode != MODE_HOME:
+            break
+        biggest = max(biggest, max(arm.hold({}, 1)[0]))
+    assert arm.node.mode != MODE_HOME, 'HOME never arrived'
+    assert biggest == pytest.approx(max(arm.node.max_step))
+
+
 # --- before the first /joint_states ----------------------------------------
 #
 # The station draws its panel as soon as /arm_teleop/mode arrives, and that is
@@ -351,7 +520,7 @@ def unseeded(urdf):
 @pytest.mark.parametrize('request_', [
     ('set_mode', MODE_HEAD), ('set_mode', MODE_JOINT_EDIT), ('set_mode', MODE_HOME),
     ('set_heading_lock', HEADING_LOCK_DOWN), ('set_gravity_lock', True),
-    ('set_enclosure', False), ('set_halted', True),
+    ('set_enclosure', False), ('set_halted', True), ('set_speed', SPEED_FAST),
 ], ids=lambda r: f'{r[0]}:{r[1]}')
 def test_a_request_before_the_first_joint_state_is_survived(unseeded, request_):
     name, value = request_

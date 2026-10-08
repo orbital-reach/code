@@ -259,7 +259,7 @@ class VirtualSwitch(ControlMixin, QPushButton):
 
 
 class ChoiceRow(ControlMixin, QWidget):
-    """Several buttons, one lit at a time. The heading-lock trio.
+    """Several buttons, one lit at a time. The heading lock, and the speed.
 
     Like a switch, the lit one is whatever the arm last reported, not whatever
     was last clicked.

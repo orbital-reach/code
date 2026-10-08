@@ -321,6 +321,13 @@ BUTTON_ENCLOSURE = 13     # b - enforce the enclosure bounds, or don't
 # 14 (gripper_toggle) and axis 9 (the gripper hold) are taken too, by
 # gripper_teleop rather than this node. Noted here so nobody hands them to
 # anything else - see BUTTON_GRIPPER_TOGGLE there.
+# Speed, one button per level, like the heading-lock trio: each press says
+# which level it wants rather than "the next one", so a missed edge cannot
+# leave the arm a level away from what the station's panel shows. Appended
+# past the gripper's 14. See SPEED_SHARES.
+BUTTON_SPEED_SLOW = 15    # 7
+BUTTON_SPEED_NORMAL = 16  # 8
+BUTTON_SPEED_FAST = 17    # 9
 
 # Per-tick joint step ceiling, rad. DERIVED per joint from the URDF's own
 # <limit velocity=...> (step = velocity / TICK_RATE_HZ), not hardcoded.
@@ -364,6 +371,37 @@ def joint_step_ceilings(velocities):
     """Per-tick joint step ceiling, rad, from the URDF velocity limits."""
     return [JOINT_SPEED_HEADROOM * (v if v else DEFAULT_JOINT_VELOCITY)
             / TICK_RATE_HZ for v in velocities]
+
+
+# The operator's speed levels, as the share of the ceiling above that each may
+# use. The ceiling is JOINT_SPEED_HEADROOM x the URDF velocity, which on the
+# myCobot is MEASURED, so FAST - the whole ceiling - is the most any joint is
+# ever commanded: 0.6 of what its slowest joint was timed at.
+#
+# NORMAL is the operator's speed of 2026-10-01 ("i like the speed now"), held
+# exactly. Until 2026-10-07 the myCobot's joint_velocity sat at 0.37 rad/s,
+# below the arm on purpose, to give that speed. That day all six joints were
+# timed (slowest 0.503 rad/s, docs/mycobot-hardware.md section 0),
+# joint_velocity became 0.50, and NORMAL's 0.74 = 0.37 / 0.50 keeps the same
+# 0.222 rad/s ceiling and the same input scales. So joint_velocity and this
+# number are coupled: change one and NORMAL moves. test_set_topics.py holds
+# NORMAL at 0.222 rad/s on the myCobot so the change cannot go unnoticed.
+#
+# A level scales the inputs by the same ratio as its ceiling, so a full stick
+# keeps the 83% of the ceiling the scales were tuned to (see linear_scale) at
+# every level. Scaling the inputs alone would leave FAST no faster: replayed
+# through this node on 2026-10-07 from two driving poses, a full stick at
+# NORMAL already had a joint at its ceiling in 10 of 12 moves, and 1.5x the
+# input changed the tool's speed in only the other two.
+#
+# SLOW is half of NORMAL and no slower, because below about 2 deg/s the
+# servos stick-slip (docs/mycobot-hardware.md section 12): a full stick at
+# SLOW still drives its main joint at ~5-6 deg/s. ESTIMATED from the replay,
+# not yet watched on the arm.
+SPEED_SLOW = 'slow'
+SPEED_NORMAL = 'normal'
+SPEED_FAST = 'fast'
+SPEED_SHARES = {SPEED_SLOW: 0.37, SPEED_NORMAL: 0.74, SPEED_FAST: 1.0}
 
 
 # When the full per-tick step doesn't fit under the step ceiling, retry at
@@ -1061,13 +1099,13 @@ class CartesianTeleop(Node):
         # camera mount), falls back to the heading-only frame. Stay upright
         # (the gravity lock) overrides it with true world up either way.
         self.declare_parameter('camera_frame', 'wrist_optical_frame')
-        # ALL FOUR speed scales below were 0.37x their old values on
-        # 2026-10-01, and the factor is not a choice - it is the ratio by
-        # which the URDF's joint velocity limit fell when it was replaced
-        # with a measurement (1.0 estimated -> 0.37 rad/s, then believed to be
-        # the myCobot's rate at the one speed the bridge sends; re-measured on
-        # 2026-10-01 at about 0.53, and 0.37 kept on purpose - see
-        # mycobot_280_macro.xacro).
+        # ALL FOUR speed scales below are the NORMAL speed level's;
+        # _set_speed scales them for SLOW and FAST (SPEED_SHARES). They were
+        # 0.37x their old values on 2026-10-01, and the factor was not a
+        # choice - it is the ratio by which the URDF's joint velocity limit
+        # fell when it was replaced with a measurement (1.0 estimated -> 0.37
+        # rad/s). Since 2026-10-07 the limit is the measured 0.50 and NORMAL
+        # uses 0.74 of its ceiling: the same 0.222 rad/s these were tuned to.
         #
         # Why scale them at all: the step ceiling is JOINT_SPEED_HEADROOM x
         # that limit, so it fell from 0.6 to 0.222 rad/s, while these stayed
@@ -1186,6 +1224,10 @@ class CartesianTeleop(Node):
                                  dtype=float)
         self.joint_jog_scale = float(self.get_parameter('joint_jog_scale').value)
         self.head_jog_scale = float(self.get_parameter('head_jog_scale').value)
+        # As configured, which is NORMAL speed. The four attributes above are
+        # what the ticks read, and _set_speed rescales them from these.
+        self.normal_scales = (self.linear_scale, self.angular_scale,
+                              self.joint_jog_scale, self.head_jog_scale)
         self.enforce_body_in_joint_edit = bool(
             self.get_parameter('enforce_body_bounds_in_joint_edit').value)
         try:
@@ -1205,7 +1247,11 @@ class CartesianTeleop(Node):
         self.limits = [(lo + JOINT_LIMIT_MARGIN, hi - JOINT_LIMIT_MARGIN)
                        for lo, hi in urdf_limits]
         self.n = self.chain.getNrOfJoints()
-        self.max_step = joint_step_ceilings(velocities)
+        # The whole per-joint ceiling, which is FAST's. Every mode steps by
+        # self.max_step instead, this times the speed level's share, set by
+        # _set_speed at the end of __init__ - before anything can tick.
+        self.full_step = joint_step_ceilings(velocities)
+        self.speed = None
         self.hull = LinkHull(robot, base, tip)
         camera = self.get_parameter('camera_frame').value
         self.tip_to_camera, why = (fixed_rotation(robot, base, tip, camera)
@@ -1387,6 +1433,8 @@ class CartesianTeleop(Node):
                                  self._on_set_enclosure, 10)
         self.create_subscription(Bool, '/arm_teleop/set_halted',
                                  self._on_set_halted, 10)
+        self.create_subscription(String, '/arm_teleop/set_speed',
+                                 self._on_set_speed, 10)
 
         # Mode and selection are state, not events: transient-local so RViz,
         # the marker node, or a shell that starts late still learns what is
@@ -1428,6 +1476,11 @@ class CartesianTeleop(Node):
         # the aim controls drops it, and so does a pose that cannot reach it.
         self.heading_lock_pub = self.create_publisher(
             String, '/arm_teleop/heading_lock', latched)
+        # The speed level in force: 'slow', 'normal' or 'fast', the words
+        # /arm_teleop/set_speed takes. Latched state, so the station lights
+        # its speed row from the arm, never from its own click.
+        self.speed_pub = self.create_publisher(
+            String, '/arm_teleop/speed', latched)
         self.tf_broadcaster = TransformBroadcaster(self)
 
         self.dt = 1.0 / TICK_RATE_HZ
@@ -1436,7 +1489,8 @@ class CartesianTeleop(Node):
         self.get_logger().info(
             f'cartesian_teleop: {base} -> {tip}, {self.n} joints '
             f'{self.joint_names}, {TICK_RATE_HZ:.0f} Hz, '
-            f'{self.linear_scale} m/s / {self.angular_scale} rad/s full scale, '
+            f'{self.linear_scale} m/s / {self.angular_scale} rad/s full scale '
+            'at normal speed, '
             f'orientation_weight={w} '
             f'(+{len(ORIENTATION_RELAXATION)} relaxation rungs), '
             f'seeding={"closed-loop" if self.closed_loop else "open-loop"}. '
@@ -1455,6 +1509,7 @@ class CartesianTeleop(Node):
         self.halted_pub.publish(Bool(data=self.halted))
         self.blocked_pub.publish(Bool(data=self.blocked))
         self._publish_heading_lock()
+        self._set_speed(SPEED_NORMAL)
         self.mode = self.base_mode = wanted
         if self.mode == MODE_HEAD:
             self.get_logger().info(
@@ -1510,6 +1565,12 @@ class CartesianTeleop(Node):
             self._set_heading_lock(HEADING_LOCK_DOWN)
         if self._pressed(msg, BUTTON_LOCK_FREE):
             self._set_heading_lock(HEADING_LOCK_NONE)
+        if self._pressed(msg, BUTTON_SPEED_SLOW):
+            self._set_speed(SPEED_SLOW)
+        if self._pressed(msg, BUTTON_SPEED_NORMAL):
+            self._set_speed(SPEED_NORMAL)
+        if self._pressed(msg, BUTTON_SPEED_FAST):
+            self._set_speed(SPEED_FAST)
 
         self.prev_buttons = list(msg.buttons)
 
@@ -1647,6 +1708,17 @@ class CartesianTeleop(Node):
     def _on_set_halted(self, msg):
         self._set_halted(bool(msg.data))
 
+    def _on_set_speed(self, msg):
+        """Set the speed level outright. Unknown values ignored with a warning."""
+        wanted = msg.data.strip().lower()
+        if wanted not in SPEED_SHARES:
+            self.get_logger().warn(
+                f'set_speed: ignoring unknown speed {msg.data!r}. Known '
+                f'speeds are {SPEED_SLOW!r}, {SPEED_NORMAL!r} and '
+                f'{SPEED_FAST!r}.')
+            return
+        self._set_speed(wanted)
+
     def _set_mode(self, mode):
         if mode == self.mode:
             return
@@ -1716,6 +1788,34 @@ class CartesianTeleop(Node):
         self.jog_goal.clear()
         self.get_logger().warn(
             'HALTED - press again to resume' if self.halted else 'resuming')
+
+    def _set_speed(self, level):
+        """
+        Put every way this node moves the arm at one speed level.
+
+        Inputs and ceiling together, in every mode: the stick and slider
+        scales, the joint-jog and aim scales, and the per-joint step ceiling
+        that HOME, lock acquisition, ring drags and the IK ladder all step
+        by. The inputs alone would leave FAST no faster wherever a joint's
+        ceiling is what sets the speed, which is nearly everywhere, and SLOW
+        no slower there either (SPEED_SHARES).
+
+        Idempotent, like the other setters: the level it already has
+        republishes nothing.
+        """
+        if level == self.speed:
+            return
+        share = SPEED_SHARES[level]
+        ratio = share / SPEED_SHARES[SPEED_NORMAL]
+        (self.linear_scale, self.angular_scale, self.joint_jog_scale,
+         self.head_jog_scale) = [s * ratio for s in self.normal_scales]
+        self.max_step = [s * share for s in self.full_step]
+        previous, self.speed = self.speed, level
+        self.speed_pub.publish(String(data=level))
+        if previous is not None:
+            self.get_logger().info(
+                f'speed: {previous} -> {level}, joints at most '
+                f'{np.degrees(max(self.max_step)) * TICK_RATE_HZ:.1f} deg/s')
 
     def _set_enclosure(self, enforced):
         """

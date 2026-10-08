@@ -36,6 +36,15 @@ always:
     semantic: go_home
     label: Go home
 
+  # Slow / Normal / Fast, last so STOP keeps its place. Lit from
+  # /arm_teleop/speed like the switches above: the arm says which speed it is
+  # at, and a press only asks. Every start is Normal, the speed the operator
+  # chose on 2026-10-01. Fast is the most the arm is ever driven, 0.6 of what
+  # its slowest joint was timed at (cartesian_teleop's SPEED_SHARES).
+  - kind: choice
+    label: Speed
+    semantics: [speed_slow, speed_normal, speed_fast]
+
 modes:
   # --- flying the tip around ---------------------------------------------
   CARTESIAN:

@@ -187,6 +187,29 @@ def test_the_latched_state_topics_arrive(qapp, ros_context):
     assert enclosure[0] is False
 
 
+def test_the_arms_speed_arrives_as_a_qt_signal(qapp, ros_context):
+    """The speed row is lit from this, never from the click."""
+    from std_msgs.msg import String
+
+    received = []
+    bridge = StationBridge(node_name='station_gui_speed_test')
+    bridge.speed_changed.connect(received.append)
+    bridge.start()
+
+    publisher_node = Node('speed_test_publisher')
+    publisher = publisher_node.create_publisher(
+        String, '/arm_teleop/speed', LATCHED)
+
+    arrived = _pump(qapp, publisher_node, lambda: bool(received),
+                    send=lambda: publisher.publish(String(data='fast')))
+
+    publisher_node.destroy_node()
+    bridge.stop()
+
+    assert arrived, 'no speed signal reached the Qt thread within 10 s'
+    assert received[0] == 'fast'
+
+
 def test_publishing_before_start_is_safe(qapp, ros_context):
     """station_app --no-ros never starts the bridge, but the timer may tick."""
     bridge = StationBridge(node_name='never_started_joy')

@@ -32,7 +32,7 @@ version: 1
 # working and simply never asks for the ones it lacks. See _on_joy's padding
 # and _pressed's out-of-range default.
 num_axes: 10
-num_buttons: 15
+num_buttons: 18
 
 # --- axes ------------------------------------------------------------------
 # `modes` maps a mode name to the semantic that index carries in that mode.
@@ -176,3 +176,18 @@ buttons:
     semantic: gripper_toggle
     label: Open / close
     owner: gripper_teleop
+
+  # Speed, one button per level, so each press says which level it wants. A
+  # station draws these as a row lit from /arm_teleop/speed. Every level
+  # moves the arm within what it was timed at; see SPEED_SHARES.
+  - index: 15
+    semantic: speed_slow
+    label: Slow
+
+  - index: 16
+    semantic: speed_normal
+    label: Normal
+
+  - index: 17
+    semantic: speed_fast
+    label: Fast

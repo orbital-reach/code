@@ -92,19 +92,32 @@
                     joint5=[-2.70526,  2.79252],
                     joint6=[-3.12414,  3.12414])}"/>
 
-    <!-- CONSERVATIVE on purpose: below what the arm does at the one speed the
-         bridge sends.
+    <!-- MEASURED, every joint, at the one speed the bridge sends: speed 20
+         of 100, timed on 2026-10-07 from the ready pose (joint2 -20, joint3
+         -50, joint4 -20 deg), in deg/s:
 
-           joint 1 at speed 20 of 100 -> about 0.53 rad/s (30 deg/s)
+                     joint1  joint2  joint3  joint4  joint5  joint6
+           plus        28.8    31.2    30.2    30.1    29.1    29.3
+           minus       29.5    30.7    30.5    30.0    30.3    30.5
 
-         Re-measured on 2026-10-01 without polling during motion
-         (scripts/mycobot_speed.py; docs/mycobot-hardware.md section 0). This
-         value, 0.37, is the 2026-09-30 measurement (scripts/mycobot_move.py,
-         its ramp mode), which read low: it timed arrival through reads that
-         stall while the arm moves. It stays 0.37 by the operator's choice on
-         2026-10-01, and an adjustable speed is planned, not built
-         (docs/station-roadmap.md, P5). A ceiling below what the arm delivers
-         is the safe direction.
+         Plus lifts joints 2, 3 and 4 at that pose, and gravity cost them
+         nothing measurable. This value is the slowest, joint1 plus at 0.503
+         rad/s, rounded DOWN (scripts/mycobot_speed.py; docs/mycobot-hardware.md
+         section 0).
+
+         WHAT USES IT. cartesian_teleop commands a joint at most 0.6 of this
+         (JOINT_SPEED_HEADROOM): 0.30 rad/s, 17.2 deg/s, and only at the
+         station's Fast speed. Normal uses 0.74 of that ceiling, which is the
+         0.222 rad/s (12.7 deg/s) teleop ran at while this value was 0.37, the
+         speed the operator chose on 2026-10-01. So Normal is coupled to this
+         number; SPEED_SHARES in cartesian_teleop.py says how, and
+         test_set_topics.py holds Normal at 0.222 rad/s.
+
+         It was 0.37 until 2026-10-07: first a measurement that read low (the
+         2026-09-30 ramp fit, which timed arrival through reads that stall
+         while the arm moves), then kept below joint1's real 0.53 on purpose,
+         because that was the speed the operator liked and joints 2 to 6 had
+         never been timed.
 
          WHY THIS IS NOT A MAXIMUM, and why that is correct. The arm is faster
          at higher speed settings, so 0.37 rad/s is not what the hardware can
@@ -114,11 +127,10 @@
            teleop sends only a speed that has been measured, and this value is
            that speed's measured rate.
 
-         Since 2026-10-01 this value sits deliberately BELOW that rate. That
-         keeps the rule's purpose, never commanding faster than the arm moves,
-         with margin to spare.
+         Nothing here sits below the measured rate any more: the margin is
+         the 0.6 in cartesian_teleop, and the slower speeds are its levels.
 
-         Do NOT scale 0.37 up to speed 100. That extrapolation is the mistake
+         Do NOT scale this up to speed 100. That extrapolation is the mistake
          CLAUDE.md has a section about. To go faster, measure another speed
          (scripts/mycobot_speed.py; the speeds mode of mycobot_move.py polls
          during motion and read low), raise the bridge's speed to it, and put
@@ -131,19 +143,19 @@
          limiter delivers 21. The gap opened at about 13 deg/s, crossed the
          bridge's divergence guard a second into the first real teleop
          session, and the arm stopped responding. The operator reported it as
-         very jerky and then unresponsive. At 0.37 the ceiling is 0.22 rad/s,
+         very jerky and then unresponsive. At 0.37 the ceiling was 0.22 rad/s,
          12.7 deg/s, comfortably under what the arm follows.
 
-         STILL ONE NUMBER FOR SIX JOINTS, which is the remaining assumption.
-         Only joint 1 was timed, and its axis is vertical so it lifts nothing.
-         joint 2 lifts the whole arm and may well be slower under gravity. The
-         0.6 headroom in cartesian_teleop leaves 40 percent margin, which is
-         why one shared figure is defensible for now and not forever.
+         STILL ONE NUMBER FOR SIX JOINTS, and now each of the six has been
+         timed, though at one pose. A pose leaned further out loads joint2
+         more than the ready pose did, and is not measured; the 0.6 headroom
+         in cartesian_teleop leaves 40 percent for that.
 
-         This also slows the Gazebo myCobot to match, deliberately: a
-         simulator that moves faster than the arm it stands in for teaches
-         the operator the wrong reflexes. -->
-    <xacro:property name="joint_velocity" value="0.37"/>
+         This also sets the Gazebo myCobot's speed cap, deliberately: the
+         simulator should move no faster than the arm it stands in for, and
+         teleop's 0.6 of it keeps the simulated servo from saturating
+         (JOINT_SPEED_HEADROOM says why that matters). -->
+    <xacro:property name="joint_velocity" value="0.50"/>
 
     <!-- ESTIMATED effort ceilings, N.m. Derived - not invented - from the
          masses below, as the worst-case STATIC GRAVITY torque over 200k

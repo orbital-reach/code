@@ -35,10 +35,11 @@ to:
      limiting turns that into a ramp.
   2. It stops the commanded pose outrunning the real one. Commanding faster
      than the arm moves means a released key does not stop the arm, because it
-     is still working through the gap. The ceiling is 21 deg/s, and joint1
-     actually does about 30 deg/s at speed 20 - re-measured on 2026-10-01; the
-     21 was an earlier measurement that read low - so the ceiling sits safely
-     under it. Joints 2 and 3 are not measured.
+     is still working through the gap. The ceiling is 21 deg/s, and every
+     joint does 28.8-31.2 deg/s at speed 20 - all six timed on 2026-10-07;
+     the 21 was an earlier joint1 measurement that read low - so the ceiling
+     sits safely under each of them, and above the 17.2 deg/s that teleop's
+     Fast speed commands, so it never trims a teleop stream.
   3. It was the standing hypothesis for the jitter the operator reported: with
      the step matched to what the servo covers in one period, the arm should
      neither finish early and wait nor fall behind. It is NOT matched now - at
@@ -83,11 +84,12 @@ from sensor_msgs.msg import JointState
 # MEASURED_DEGPS got its name when 21 deg/s was believed to be speed 20's
 # measured rate (2026-09-30). Re-measured on 2026-10-01 without polling during
 # motion, joint1 does about 30 deg/s at speed 20 (scripts/mycobot_speed.py,
-# docs/mycobot-hardware.md section 0). The value stays 21 on purpose: the
-# operator likes teleop at this speed, and an adjustable speed is planned, not
-# built (docs/station-roadmap.md, P5). Raising it means raising joint_velocity
-# in mycobot_280_macro.xacro and the teleop scales with it, after measuring
-# joints 2 and 3.
+# docs/mycobot-hardware.md section 0), and on 2026-10-07 every joint did
+# 28.8-31.2. The value stays 21 on purpose. The operator's speed is chosen in
+# cartesian_teleop (SPEED_SHARES: slow, normal, fast), whose fastest level
+# commands a joint at most 17.2 deg/s, so this ceiling never trims teleop and
+# only shapes the startup ramp. Teleop past 21 deg/s would need this raised
+# too, and joint_velocity in mycobot_280_macro.xacro with it.
 MEASURED_SPEED = 20
 MEASURED_DEGPS = 21.0
 

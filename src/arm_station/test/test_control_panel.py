@@ -153,7 +153,7 @@ def test_the_panel_keeps_sending_when_nothing_is_held(panel):
     """Going quiet would read as CONTROLS UNPLUGGED in the log strip."""
     axes, buttons = sent(panel)
     assert axes == [0.0] * 10
-    assert buttons == [0] * 15
+    assert buttons == [0] * 18
 
 
 # --- buttons are edges -----------------------------------------------------
@@ -270,6 +270,86 @@ def test_the_lock_words_are_the_arms_and_the_contracts(contract):
         assert contract.button_index(semantic) is not None, semantic
     assert (contract.button_index(HEADING_LOCK_SEMANTICS[ct.HEADING_LOCK_DOWN])
             == ct.BUTTON_LOCK_DOWN)
+
+
+# --- the speed row ---------------------------------------------------------
+
+def speed_row(panel):
+    rows = [r for r in widgets_of(panel, sch.KIND_CHOICE)
+            if 'speed_normal' in r.semantics]
+    assert len(rows) == 1, 'expected exactly one speed row on screen'
+    return rows[0]
+
+
+def test_the_speed_row_is_on_every_screen(panel):
+    """Speed applies in every mode, so the row must not vanish with one."""
+    for mode in ('CARTESIAN', 'HEAD', 'JOINT_EDIT'):
+        panel.set_mode(mode)
+        assert speed_row(panel).semantics == (
+            'speed_slow', 'speed_normal', 'speed_fast'), mode
+
+
+def test_stop_is_still_first_of_the_always_on_controls(scheme):
+    """The speed row was appended after it, so STOP keeps its corner."""
+    assert scheme.always[0].semantic == 'halt'
+    assert scheme.always[-1].kind == sch.KIND_CHOICE
+
+
+def test_the_arms_speed_lights_its_button(panel):
+    row = speed_row(panel)
+    panel.set_speed('normal')
+    assert row.chosen == 'speed_normal'
+    panel.set_speed('fast')
+    assert row.chosen == 'speed_fast'
+    panel.set_speed('slow')
+    assert row.chosen == 'speed_slow'
+    panel.set_speed('ludicrous')
+    assert row.chosen is None
+
+
+def test_pressing_a_speed_sends_its_button_and_does_not_light_it(panel, contract):
+    row = speed_row(panel)
+    row.press('speed_fast')
+    _, buttons = sent(panel)
+    assert buttons[contract.button_index('speed_fast')] == 1
+    assert sum(buttons) == 1
+    assert row.chosen is None, 'lit by the click, not by the arm'
+
+
+def test_speed_and_heading_lock_do_not_unlight_each_other(panel):
+    """Two choice rows on one screen; each answers only to its own topic."""
+    panel.set_mode('HEAD')
+    lock = widgets_of(panel, sch.KIND_CHOICE)[0]
+    panel.set_heading_lock('ground-facing')
+    panel.set_speed('slow')
+    assert lock.chosen == 'heading_lock_down'
+    assert speed_row(panel).chosen == 'speed_slow'
+    panel.set_heading_lock('none')
+    assert speed_row(panel).chosen == 'speed_slow'
+
+
+def test_a_relayout_keeps_the_lit_speed(panel):
+    panel.set_speed('fast')
+    panel.set_mode('HEAD')
+    assert speed_row(panel).chosen == 'speed_fast'
+
+
+def test_a_lock_reported_off_screen_is_lit_when_its_row_appears(panel):
+    """The heading lock arrives in CARTESIAN, where its row is not drawn."""
+    panel.set_heading_lock('ground-parallel')
+    panel.set_mode('HEAD')
+    assert widgets_of(panel, sch.KIND_CHOICE)[0].chosen == \
+        'heading_lock_horizontal'
+
+
+def test_the_speed_words_are_the_arms_and_the_contracts(contract):
+    """Both sides of SPEED_SEMANTICS, held against their sources."""
+    from arm_teleop import cartesian_teleop as ct
+    from arm_station.ui.control_panel import SPEED_SEMANTICS
+    assert set(SPEED_SEMANTICS) == set(ct.SPEED_SHARES)
+    assert [contract.button_index(SPEED_SEMANTICS[level]) for level in
+            (ct.SPEED_SLOW, ct.SPEED_NORMAL, ct.SPEED_FAST)] == [
+        ct.BUTTON_SPEED_SLOW, ct.BUTTON_SPEED_NORMAL, ct.BUTTON_SPEED_FAST]
 
 
 # --- the mode dropdown -----------------------------------------------------
@@ -421,7 +501,7 @@ def test_a_collapsed_panel_still_sends(panel):
     panel.set_collapsed(True)
     axes, buttons = sent(panel)
     assert axes == [0.0] * 10
-    assert buttons == [0] * 15
+    assert buttons == [0] * 18
 
 
 def test_collapsing_is_announced(panel):

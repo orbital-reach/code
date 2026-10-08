@@ -1329,11 +1329,20 @@ together.
   `cartesian_teleop` treats input older than 0.2 s as released. Unmeasured.
   The measurement is `scripts/station_joy_timing.py`, run while someone drives
   from the panel (`docs/mycobot-teleop-investigation.md`, HANDOFF).
-- [ ] **Operator-adjustable arm speed - DEFERRED by the operator,
-  2026-10-01.** They like teleop at today's speed and want a way to nudge it
-  slightly up or down later, not now. What it will need, from the measurements
-  that day (`docs/mycobot-teleop-investigation.md`, entry "joint1's real
-  speed"):
+- [x] **Operator-adjustable arm speed** (2026-10-07, D-022). A **Speed** row,
+  Slow / Normal / Fast, among the CONTROLS panel's always-on buttons; `/joy`
+  buttons 15-17 (keyboard `7` `8` `9`), lit from `/arm_teleop/speed`. Normal
+  is unchanged; Slow halves it; Fast is 17.2 deg/s per joint, 1.35x Normal's
+  ceiling and 1.1-1.5x its tool speed at full stick. Fast was made safe by
+  measuring first: all six joints timed at speed 20 from the ready pose,
+  28.8-31.2 deg/s (`docs/mycobot-hardware.md` section 0), so
+  `joint_velocity` is now the measured 0.50. `test_set_topics.py` (speed
+  section), `test_control_panel.py` (speed row), `test_bridge.py`.
+  **Not yet seen on the arm**: no one has driven it at Slow or Fast. Slow is
+  the level to watch, for stick-slip.
+  The plan as it stood when the operator deferred it on 2026-10-01, from the
+  measurements that day (`docs/mycobot-teleop-investigation.md`, entry
+  "joint1's real speed"):
   - **Three numbers move together**, or teleop either outruns the arm or
     clamps itself. They are the URDF's `joint_velocity` (0.37 rad/s, in
     `mycobot_280_macro.xacro`), the bridge's `MEASURED_SPEED` and
@@ -1348,7 +1357,8 @@ together.
     speed.
   - **Faster than that needs a higher servo speed.** Joint1 does about 37 deg/s
     at speed 25 and 43-47 at speed 30 (`scripts/mycobot_speed.py`).
-  - **Measure joints 2 and 3 before any increase.** They lift the arm against
+  - **Measure joints 2 and 3 before any increase.** (Done for all six,
+    2026-10-07.) They lift the arm against
     gravity, and one shared limit has to suit the slowest joint. The base was
     confirmed bolted down on 2026-10-01, which is the precondition
     `docs/mycobot-hardware.md` section 0 sets for moving joint 2.
@@ -1356,7 +1366,7 @@ together.
     for 2 and 3, with care over which direction lifts.
   - **Slower is always safe.** Scaling teleop's inputs down needs no
     measurement.
-  - **Where the knob lives is open.** The `/joy`-only rule in
+  - **Where the knob lives is open.** (Decided in D-022: `/joy` buttons.) The `/joy`-only rule in
     `station-contracts.md` governs what DRIVES the arm; read it before deciding
     whether a speed setting is an input on `/joy` or a station setting.
 - [x] `python3-pyqt5` reaches a fresh machine — **already true, by the better
