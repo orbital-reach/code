@@ -205,7 +205,7 @@ change is made.** A change with no row is a change we cannot promise to reverse.
 | 6 | Elephant's relay appends to `~/server.log` — **this happened before it was noticed**, on 2026-09-30 | happened, then suppressed | the file is Elephant's own, created by their earlier runs, capped at 10 MB with one backup. Nothing to undo; `jetson_relay.py --vendor-log console` (the default) now stops it entirely. See section 4 |
 | 7 | **the arm's servos, not the Jetson:** joint1 servo register 23 (I, the integral gain) from 0 to 1, for one stop-short trial (section 10, "three more things") | ~~PLANNED 2026-10-02, not made.~~ **MADE AND UNDONE 2026-10-08**, on the operator's pasted go-ahead: set to 1 (read back 1), joint1's stop-short cases and a slow bus capture run, set back to 0 (read back 0). A full read of joint1's registers afterwards matched the read taken before the trial, register for register. Only `scripts/mycobot_servo_params.py --set` writes it | `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 23 0`, then read it back as 0, which is also the factory value (`mycobot_data.xls`). A servo register may survive a power cycle, so undo it by **writing**, never by switching off and on |
 | 8 | **the arm's servos, not the Jetson:** joint1 servo register 21 (P, the proportional gain) from 15 to 25, for one stop-short trial and one slow bus capture (row 7 showed I does not cure slow stick-slip; joint1's P 15 is the softest on the arm, joints 4-6 run 25) | ~~PLANNED 2026-10-08, written before the change~~ **MADE AND UNDONE 2026-10-08**, on the operator's pasted go-ahead: set to 25 (read back 25), stop-short cases and a slow bus capture run, set back to 15 (read back 15); joint1's full register read afterwards matched the one before, register for register | `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 21 15`, then read it back as 15, the factory value, and compare joint1's full register read with the one taken before. Undo by **writing**, never by a power cycle |
-| 9 | **the arm's servos, not the Jetson:** joint1 registers 21 (P), 22 (D), 23 (I), 24 (minimum startup force) and 26/27 (dead zone) swept through 16 settings by `scripts/mycobot_bus_probe.py --tune`, each written, measured and replaced by the next (P 15-40, D 8-32, I 0-1, startup force 0-20, dead zone 1-3) | **PLANNED 2026-10-08, written before the change**, pending the operator's pasted go-ahead | the script itself writes the found values back (15, 20, 0, 0, 3, 3) and reads them back, in a `finally` that also runs on SIGHUP/SIGTERM. If it ever reports NOT RESTORED or dies without that line: `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 21 15`, then `--set 1 22 20`, `--set 1 23 0`, `--set 1 24 0`, `--set 1 26 3`, `--set 1 27 3`, each read back; then a full read of joint1 compared with the one before. Undo by **writing**, never by a power cycle |
+| 9 | **the arm's servos, not the Jetson:** joint1 registers 21 (P), 22 (D), 23 (I), 24 (minimum startup force) and 26/27 (dead zone) swept through 16 settings by `scripts/mycobot_bus_probe.py --tune`, each written, measured and replaced by the next (P 15-40, D 8-32, I 0-1, startup force 0-20, dead zone 1-3) | ~~PLANNED 2026-10-08~~ **MADE AND UNDONE 2026-10-08**, on the operator's pasted go-ahead: all 16 settings ran, none hunted, and the script wrote the found values back and read back 15, 20, 0, 0, 3, 3 | the script itself writes the found values back (15, 20, 0, 0, 3, 3) and reads them back, in a `finally` that also runs on SIGHUP/SIGTERM. If it ever reports NOT RESTORED or dies without that line: `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 21 15`, then `--set 1 22 20`, `--set 1 23 0`, `--set 1 24 0`, `--set 1 26 3`, `--set 1 27 3`, each read back; then a full read of joint1 compared with the one before. Undo by **writing**, never by a power cycle |
 
 Row 4 is the one that surprises people: it is not a file we can delete, it is
 the relay doing its job. Two things cannot own one serial port. It lasts
@@ -2891,8 +2891,32 @@ remove slow stick-slip: the joint still stands still as often, and each slip
 is about the size the I = 0 baseline's was (0.35° median); they just come
 more often. Joint1 is back at P = 15. **The candidate if the operator wants a
 persistent change:** P 25 on joint1, which only brings it to what joints 4-6
-already run; nobody has driven teleop with it yet. Untried: the minimum
-startup force (register 24).
+already run; nobody has driven teleop with it yet. **Then a sweep of 16 settings** (row 9, `mycobot_bus_probe.py --tune`),
+because by eye the operator could not tell P 15 from P 25. Each setting:
+joint1 4° out and back at 1.5 and 7 °/s, positions from the servo bus, the
+two legs averaged. Factory measured first and last:
+
+| joint1 setting | 1.5 °/s: still | longest still | slip | lag | ends short | 7 °/s: lag | ends short |
+|---|---|---|---|---|---|---|---|
+| factory P15 D20 | 76% / 79% | 1179 / 1339 ms | 0.50 / 0.35° | 0.92 / 0.82° | 1.07 / 1.21° | 1.16 / 1.20° | 0.99 / 0.98° |
+| P 20 | 73% | 1018 ms | 0.39° | 0.78° | 0.82° | 1.19° | 0.73° |
+| P 25 | 67% | 842 ms | 0.20° | 0.77° | 0.64° | 1.13° | 0.64° |
+| P 32 | 70% | 758 ms | 0.35° | 0.65° | 0.55° | 1.04° | 0.50° |
+| P 40 | 66% | 637 ms | 0.26° | 0.60° | 0.38° | 0.99° | 0.33° |
+| P 25, D 8 / D 32 | 72% / 67% | 860 / 837 ms | 0.28 / 0.35° | 0.73° | 0.77 / 0.68° | 1.08 / 1.11° | 0.55 / 0.64° |
+| P 25, I 1 | 70% | 818 ms | 0.39° | 0.76° | 0.42° | 1.19° | 0.73° |
+| start force 5 / 10 / 20 | 74 / 67 / 67% | 1176 / 1024 / 758 ms | ~0.4° | 0.86 / 0.83 / 0.72° | 0.99 / 0.81 / 0.55° | ~1.17° | 0.86 / 0.81 / 0.50° |
+| P 25, force 5 / 10 | 65 / 69% | 758 / 721 ms | 0.35° | 0.69 / 0.65° | 0.68 / 0.55° | 1.05° | 0.55 / 0.51° |
+| P 25, dead zone 1 | 66% | 703 ms | 0.26° | 0.61° | 0.55° | 1.05° | 0.46° |
+| P 32, force 10 | 62% | 637 ms | 0.24° | 0.58° | 0.46° | 0.96° | 0.38° |
+
+The two factory rows differ by 10–20%, so that is the noise. Beyond it:
+**P is the lever**, steadily better from 15 to 40 — longest standstill
+halved, slips about halved, ending short cut by two thirds. D, I and the dead
+zone do nothing measurable; startup force a little, mostly where P already
+helps. **Nothing removes the stick-slip**: still 62–70% of polls at 1.5 °/s.
+None hunted; the held wobble at P 40 matched factory (~0.27°). Joint1 is back
+at factory. Joints 2 and 3 already run P 32 from the factory.
 
 **What remains:** slow joints still stick-slip, now around the path instead
 of a degree behind it, and joints 2 and 3 still end where gravity puts them,

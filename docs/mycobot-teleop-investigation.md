@@ -1905,6 +1905,30 @@ the one before in every register. (`mycobot_servo_params.py` exits 2 whenever
 any register differs from the factory table - here address 81, as it did
 before any trial - so its exit code is not a failure signal.)
 
+### 2026-10-08 - joint1's tuning, swept: P is the lever, and nothing removes the stick-slip
+
+The operator, after the I and P trials: "it's really hard for me to tell the
+difference... could you not try a bunch of different ones and see what looks
+best?" So the measurements stand in for the eye. `mycobot_bus_probe.py
+--tune` (`1b6c727`, rehearsed against a fake board for hunting, interruption
+and a SIGHUP mid-sweep first) ran 16 settings of joint1 in one session, 3.2
+minutes, factory first and last; undo row 9 written first (`0117fb6`). The
+table is in `docs/mycobot-hardware.md` section 12, Finding 2. In short:
+
+- the two factory runs differ by 10-20% - the noise floor;
+- P 15 -> 40 improves every number steadily: longest standstill at 1.5
+  deg/s 1.2 s -> 0.64 s, slips 0.50 -> ~0.25 deg, lag 0.92 -> 0.60 deg,
+  ending short 1.07 -> 0.38 deg;
+- D, I and the dead zone change nothing beyond the noise; startup force a
+  little;
+- joint1 is still stuck at 62-70% of its polls at 1.5 deg/s whatever the
+  setting (76-79% at factory);
+- none hunted; the script wrote the factory values back and read them back.
+
+A side effect worth knowing: each setting starts where the last stopped, and
+every return leg stops short, so joint1 crept 41.7 -> 52.1 deg over the
+sweep. Nothing else moved.
+
 ## HANDOFF - where this stands, 2026-10-07
 
 **Why it jitters, in the order it matters:**
@@ -1947,9 +1971,10 @@ before any trial - so its exit code is not a failure signal.)
    shortfall but not the stick-slip, and winds up on reversals. **P 15 -> 25
    was tried next and undone too**: about 40% less lag and shortfall in both
    directions, but slow stick-slip unchanged. Joint1 is back at P 15, I 0.
-   **Operator's call:** keep joint1 at P 25 (what joints 4-6 already run) as
-   a persistent change, then drive teleop with it. Untried: minimum startup
-   force (register 24).
+   **Then a 16-setting sweep** (entry "joint1's tuning, swept"): P is the
+   only lever, steadily better up to 40; nothing removes slow stick-slip.
+   **Operator's call:** keep joint1 at P 32 (joints 2 and 3's factory value)
+   as a persistent change, then drive teleop with it, recorded.
 5. **Try the Speed row** (later the same day, entry "every joint timed").
    Slow and Fast have only been replayed. Slow is the one to watch for
    stick-slip; if it is jerky, its share in `SPEED_SHARES` goes up.
