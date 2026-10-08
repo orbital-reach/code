@@ -128,9 +128,9 @@ def plan_goto(start, goal, degps, rate):
 # scripts/mycobot_servo_params.py reads), caps well inside its WRITABLE, and
 # the values the sweep insists on finding before it writes anything - what
 # the arm runs now, which the sweep also puts back: the factory table, except
-# joint1 P 40 D 64 and joint2 D 64, set on 2026-10-08 for the operator to
-# drive (docs/mycobot-hardware.md section 1, rows 13 and 14; row 16's D 100
-# on joints 1 and 3 was driven and undone the same day). When those rows
+# joint1 P 40 D 100, joint2 D 64 and joint3 D 100, set on 2026-10-08 for the
+# operator to drive (docs/mycobot-hardware.md section 1, rows 13, 14 and 17;
+# row 17 remakes row 16, which was driven, undone, and asked for again). When those rows
 # are undone or kept differently, this must follow, or the sweep refuses -
 # which is the point: it only writes over values it can name.
 #
@@ -143,9 +143,9 @@ TUNE_REGS = {'P': (21,), 'D': (22,), 'I': (23,), 'F': (24,), 'DZ': (26, 27)}
 TUNE_CAPS = {'P': (1, 50), 'D': (0, 100), 'I': (0, 3), 'F': (0, 30),
              'DZ': (1, 10)}
 TUNE_EXPECTED = {
-    1: {21: 40, 22: 64, 23: 0, 24: 0, 26: 3, 27: 3},
+    1: {21: 40, 22: 100, 23: 0, 24: 0, 26: 3, 27: 3},
     2: {21: 32, 22: 64, 23: 0, 24: 0, 26: 3, 27: 3},
-    3: {21: 32, 22: 8, 23: 0, 24: 0, 26: 3, 27: 3},
+    3: {21: 32, 22: 100, 23: 0, 24: 0, 26: 3, 27: 3},
     6: {21: 25, 22: 25, 23: 0, 24: 0, 26: 3, 27: 3},
 }
 # Hunting, while the joint is told to hold still: this many reversals of at
