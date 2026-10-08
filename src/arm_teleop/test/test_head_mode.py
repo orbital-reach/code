@@ -598,7 +598,9 @@ def test_tilt_turns_about_the_frames_left_axis(arm):
     HOME reach 47% of the commanded tilt instead of 32%. The solver stops
     anywhere inside its tolerance, which makes joint4's step a staircase
     (docs/mycobot-teleop-investigation.md, entry "a staircase"). The rest of
-    the shortfall, 53% at the tight eps, is still unexplained.
+    the shortfall, 53% at the tight eps, is still unexplained. Since
+    2026-10-08 the exact rung runs at 1e-10 by default (cartesian_teleop's
+    ik_eps), so the eps above describes the behaviour before that.
     """
     arm.press(BUTTON_HEAD_MODE)
     before = arm.elevation_deg()

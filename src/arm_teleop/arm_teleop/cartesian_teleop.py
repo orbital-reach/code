@@ -1140,11 +1140,14 @@ class CartesianTeleop(Node):
         # Stopping tolerance of the EXACT IK rung (KDL LMA's eps). KDL's own
         # default, 1e-5, lets a solve stop with orientation ~1e-3 rad off,
         # and joint4 absorbs it as a staircase in its step size - Finding 4
-        # in docs/mycobot-hardware.md section 12. 1e-10 removed the ladder's
-        # ripple in replay, but one tick took 10.7 ms of the 20 ms budget,
-        # so it is a switch for testing on the arm, not a new default. The
-        # relaxed rungs keep KDL's default either way.
-        self.declare_parameter('ik_eps', 1e-5)
+        # in docs/mycobot-hardware.md section 12. On the real arm on
+        # 2026-10-08, 1e-10 took teleop's step-to-step change from 29% (worst
+        # 151%) to 0% (worst 3%) and held 50 Hz (worst interval 21.7 ms), so
+        # it became the default that day, on the operator's word. It also
+        # lets Normal reach its designed per-joint speed where the staircase
+        # used to hold it under. 1e-5 restores the old behaviour. The relaxed
+        # rungs keep KDL's default either way.
+        self.declare_parameter('ik_eps', 1e-10)
         # Workspace box in base_link. Defaults are deliberately wide enough to
         # never bind; set them to something real before driving hardware.
         self.declare_parameter('ee_bounds_min', [-10.0, -10.0, -10.0])

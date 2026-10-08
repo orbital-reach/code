@@ -35,11 +35,12 @@
   <arg name="orientation_weight" default="0.01"
        description="IK weight on orientation error vs position error. Lower
                     trades wrist angle for position near singularities."/>
-  <arg name="ik_eps" default="1e-5"
-       description="Stopping tolerance of teleop's exact IK solve. 1e-5 is KDL's
-                    default and today's behaviour; smaller removes a step-size
-                    staircase at a cost in time per tick. A switch for testing
-                    (docs/mycobot-hardware.md section 12, Finding 4)."/>
+  <arg name="ik_eps" default="1e-10"
+       description="Stopping tolerance of teleop's exact IK solve. 1e-10 since
+                    2026-10-08: it removes a step-size staircase that made the
+                    commands, and RViz, uneven. 1e-5 is KDL's default and the
+                    behaviour before (docs/mycobot-hardware.md section 12,
+                    Finding 4)."/>
   <arg name="enclosure" default="true"
        description="Enforce the workspace bounds from enclosure_config, and
                     draw the walls in RViz.

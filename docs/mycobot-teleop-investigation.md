@@ -2176,14 +2176,18 @@ on is the operator's call. Refresh mode 1. No relay, no stack running.
 
 **Waiting on the operator (2026-10-08), first:**
 
-- **Make `ik_eps` 1e-10 the default?** It removes the command-stream
-  staircase on the arm, holds teleop's 50 Hz, and passes every test; it also
+- ~~**Make `ik_eps` 1e-10 the default?**~~ **Done 2026-10-08, on the
+  operator's word**, so they can drive it. It removes the command-stream
+  staircase on the arm, holds teleop's 50 Hz and passes every test; it also
   lets Normal reach its designed per-joint speed (up to ~30% faster in parts
   of a move), and doubles the test suite's time. One controller overrun in 3
-  tight passes against none in 7 is worth watching. Until then:
-  `ik_eps:=1e-10` on `run_robot.sh`.
-- **Joint1's P: back to 32, or stay factory?** It is factory (15) now, for
-  the baseline rule; row 10 has both commands.
+  tight passes against none in 7 is worth watching. `ik_eps:=1e-5` on
+  `run_robot.sh` gives the old behaviour.
+- ~~**Joint1's P: back to 32, or stay factory?**~~ **Joint1 runs P 40 since
+  2026-10-08** (hardware undo row 13), the best P on joint1 in both sweeps,
+  at the operator's request to drive it; joints 2 and 3 stay at factory 32.
+  Expect joint1 to stop ~0.5 deg past its goal: its lead was sized for P 15.
+- **To ask: how do the IK default and joint1 P 40 feel when driven?**
 - **Next to test:** the lead sliding in at 0.3 deg a write makes every move's
   start a lurch for slow joints (entry "a fourth session", last part).
 
@@ -2231,9 +2235,9 @@ on is the operator's call. Refresh mode 1. No relay, no stack running.
 
 **State at this update** (2026-10-08, after the fourth session): the arm is
 back at the pose it started that session in, nearly upright. **Every servo
-register on every joint is factory, joint1's P included** (row 10 undone;
-rows 11 and 12 made and undone, each proved by a read). Refresh mode 1. No
-relay, no stack running.
+register on every joint is factory except joint1's P, which is 40** (row 13;
+row 10 undone; rows 11 and 12 made and undone, each proved by a read).
+`ik_eps` defaults to 1e-10. Refresh mode 1. No relay, no stack running.
 
 ~~**State at this update** (2026-10-08, after the third drive): the arm is
 where the operator left it. **Joint1 runs P 32 (undo row 10); every other
