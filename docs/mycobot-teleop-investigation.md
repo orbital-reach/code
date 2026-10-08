@@ -1611,6 +1611,81 @@ of the full step on every tick for x+, y-, z- and z+; x- was held by joint3's
 ceiling to a steady 0.42-0.60. The bridge's frames varied 6-33% in size, against
 32-76% from upright before the fix, with no backward steps on the big joints.
 
+### 2026-10-07 - every joint timed at speed 20, and a speed option for the station
+
+The operator asked for "an option in the gui to control the speed of the
+robot, from slow to slightly faster (obviously "fast" should still be safe
+for the arm to move at)".
+
+**Today's speed is already set by the joint ceiling, not by the stick.**
+Before building anything, full-stick holds were replayed through
+`cartesian_teleop` (bare flange, the shipped enclosure) from the ready pose
+and from `30,-30,-60,0,0,0`. At Normal the fastest joint ran at 12.4-12.7
+deg/s, the ceiling (0.6 x 0.37 rad/s), in 10 of 12 moves, and 1.5x or 2x the
+stick scales changed the tool's speed in only the other two. So a Fast that
+scales the stick does nothing; the ceiling has to rise, and the rule written
+in three places (`docs/station-roadmap.md`, the xacro, the bridge) was to
+time joints 2 and 3 before raising it.
+
+**The run.** The operator confirmed the arm was free and watched; the
+approval was pasted as text (see the lesson in `CLAUDE.md`). In order:
+`scripts/mycobot_bus_probe.py --goto 2=-20,3=-50,4=-20 --degps 7` from
+upright `[-11.68, -6.50, -0.70, -2.81, 13.97, 102.74]`; the relay; then
+`scripts/mycobot_speed.py`, extended today to every joint with the two
+directions fitted apart, one joint per command, 20 legs of +20 deg each at
+speed 20 (`--at 0.25 0.35 0.45 0.55 0.65 --reps 2`); then the relay stopped
+and a `--goto` back to the upright pose. The script was rehearsed first on
+`scripts/fake_mycobot_relay.py` from the same pose, and recovered its 30
+deg/s on every joint and both directions.
+
+```
+deg/s at speed 20, ready pose     joint1  joint2  joint3  joint4  joint5  joint6
+plus  (lifts joints 2-4 here)       28.8    31.2    30.2    30.1    29.1    29.3
+minus                               29.5    30.7    30.5    30.0    30.3    30.5
+dead time (intercept), s      0.17-0.18    0.12    0.12   0.08-0.13  0.09-0.11  0.10-0.12
+```
+
+Every one of the 120 mid-leg reads was fresh (12-21 ms), error code 0
+throughout. **Gravity costs joints 2-4 nothing measurable at this pose**, and
+joint1 at 28.8-29.5 agrees with its 30.1 upright on 2026-10-01, which is the
+control. Joint4 crept 0.8 deg further onto its gravity side with each joint's
+run (-20.83 to -25.57 over six), the known ride-along from re-sent goals,
+and the closing `--goto` put it back. The arm ended 0.5-0.9 deg short of the
+upright targets on the gravity side, as every move does. Refresh mode was 1
+before and after.
+
+**What changed.** `joint_velocity` is now the measured 0.50 rad/s (the
+slowest, rounded down). `cartesian_teleop` has three levels as shares of the
+ceiling (`SPEED_SHARES`): Fast is the whole ceiling, 0.30 rad/s or 17.2
+deg/s, 40% under the slowest joint and under the bridge's 21 deg/s slew;
+Normal is 0.74 of it, which is exactly the old 0.222 rad/s with the old
+scales; Slow is half of Normal. Each level scales both the inputs and the
+ceiling, so HOME, lock acquisition and ring drags change speed too. The
+station draws a Speed row (D-022). The same replay through the
+implementation, full stick:
+
+```
+                      tool speed vs Normal    fastest joint, deg/s
+Slow                  0.33-0.55x              4.5-6.3   (ceiling 6.4)
+Normal                1                       10.4-12.7 (ceiling 12.7, identical to before)
+Fast                  1.1-1.5x                13.9-17.2 (ceiling 17.2)
+```
+
+**Found on the way, not fixed: the ladder loses more at a smaller ceiling.**
+From the tests' home pose, z+ at Normal settled at 0.33 of the full step
+with joint4 at its ceiling, while Fast settled at 0.52 with the same joint
+binding. The speed rescale assumes joint motion scales with the step, and
+joint4's orientation-holding share of the motion does not. The end of the
+Normal trace also showed a two-tick ripple (0.36-0.49 of the step), the same
+family as the sawtooth fixed this morning. Normal's numbers are bit-identical
+to before today's change, so both predate it. It is why Slow under-delivers
+(0.33x in the worst direction, not 0.5x) and Fast sometimes over-delivers in
+tool speed, never in joint speed.
+
+**Not yet seen:** nobody has driven Slow or Fast on the arm. Slow is the one
+to watch, because more of its joint motion sits near the ~2 deg/s where the
+servos stick-slip.
+
 ## HANDOFF - where this stands, 2026-10-07
 
 **Why it jitters, in the order it matters:**
@@ -1644,9 +1719,12 @@ ceiling to a steady 0.42-0.60. The bridge's frames varied 6-33% in size, against
 4. **Servo tuning for the slow stick-slip** - the I-gain trial already planned
    (handoff of 2026-10-02, item 2, and `mycobot_hardware.md` section 1 row 7).
    It writes a persistent servo setting, so it waits for the operator's words.
+5. **Try the Speed row** (later the same day, entry "every joint timed").
+   Slow and Fast have only been replayed. Slow is the one to watch for
+   stick-slip; if it is jerky, its share in `SPEED_SHARES` goes up.
 
-**State at this update:** the arm is upright at
-`[-11.77, -6.50, -0.70, -2.81, 13.97, 102.74]`, refresh mode 1 (as found
+**State at this update** (after the speed run): the arm is upright at
+`[-10.81, -7.20, -1.23, -3.51, 14.58, 103.44]`, refresh mode 1 (as found
 today), no relay running, nothing of this session's running on the station.
 The OptiPlex still has the runtime address `192.168.50.220` on `eno1` until it
 reboots or `nmcli device reapply eno1` is run.

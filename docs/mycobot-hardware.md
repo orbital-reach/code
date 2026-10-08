@@ -54,7 +54,8 @@ arm, which is the condition under which it does not matter.
 |---|---|
 | Joint limits | **firmware, per-joint**: J1 ±168, J2 ±140, J3/J4 ±150, J5 **−155/+160** (asymmetric), J6 ±180 |
 | Position accuracy | **0.77–1.05° undershoot**, a *fixed offset* at every amplitude — no gain error |
-| Velocity, J1 | **Re-measured 2026-10-01: 0.53 rad/s (30 °/s) at speed 20**, 0.64 (37) at 25, about 0.74–0.82 (43–47) at 30, by `scripts/mycobot_speed.py`. **Superseded:** the earlier 0.37–0.40 rad/s at speed 20, whose arrival times were seen late through stalling reads. Joints 2–6 NOT measured |
+| Velocity, J1 | **Re-measured 2026-10-01: 0.53 rad/s (30 °/s) at speed 20**, 0.64 (37) at 25, about 0.74–0.82 (43–47) at 30, by `scripts/mycobot_speed.py`. **Superseded:** the earlier 0.37–0.40 rad/s at speed 20, whose arrival times were seen late through stalling reads |
+| Velocity, every joint, speed 20 | **Measured 2026-10-07 from the ready pose (J2 −20, J3 −50, J4 −20), °/s, + then −: J1 28.8 / 29.5, J2 31.2 / 30.7, J3 30.2 / 30.5, J4 30.1 / 30.0, J5 29.1 / 30.3, J6 29.3 / 30.5.** + lifts J2–J4 at that pose, and gravity cost them nothing measurable. 20 legs per joint, every read fresh, error code 0. Slowest 0.503 rad/s, so the URDF's `joint_velocity` is 0.50. Not measured at a pose leaned further out |
 | Dead time, command → motion | **19–78 ms, median 44** (7 clean reps; 4–8 ms of it is `send_angles`) |
 | Servo voltages | `[12.2, 12.3, 12.2]` J1–J3, `[7.0–7.6]` J4–J6 — two sizes, both healthy |
 | Position at power-on | **known without homing, SETTLED 2026-10-01.** The encoders are
@@ -71,7 +72,9 @@ before commanding anything after a power cycle. Section 6 |
 
 - **The URDF's joint limits were wrong on four of six joints** and are now
   corrected from the firmware. `joint_velocity` is still `1.0 rad/s` and still
-  ESTIMATED — it is **2.5–2.7× too generous** for speed 20.
+  ESTIMATED — it is **2.5–2.7× too generous** for speed 20. **Superseded:** 0.37 on
+  2026-10-01, then the measured 0.50 on 2026-10-07, the slowest of all six
+  joints at speed 20.
 - **`set_fresh_mode(1)` is mandatory in the bridge**, not optional. The
   sequential queue was observed overlapping commands (section 6).
 - **First teleop should run `closed_loop:=false`.** The command path is fine;
@@ -84,9 +87,10 @@ before commanding anything after a power cycle. Section 6 |
 
 1. **The speed table.** Only speed 20 is known, and the URDF's velocity limit
    should be the measured rate at whatever speed teleop actually sends.
-   **Measured for joint1 on 2026-10-01** at speeds 20-30 (row above); the
-   other joints are still to do.
-2. **Joints 2–4.** Only J1 and J6 have moved. J1's axis is vertical so it lifts
+   **Measured for joint1 on 2026-10-01** at speeds 20-30, and **for all six
+   joints at speed 20 on 2026-10-07** (rows above). Speeds above 20 are still
+   joint1 only.
+2. **Joints 2–4.** Only J1 and J6 had moved by 2026-09-30; all six have been timed since (2026-10-07). J1's axis is vertical so it lifts
    nothing; J2 lifts the whole arm and is probably slower. **Confirm the base is
    bolted before moving J2.** The operator confirmed it bolted down on
    2026-10-01.

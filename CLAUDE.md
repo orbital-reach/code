@@ -273,7 +273,7 @@ want depends on which:
 | Station host (x86) | mock, later the real arm | `scripts/run_robot.sh` → `arm_bringup/launch/robot.launch.xml` |
 | Raspberry Pi 4B | *camera capture only* | `docs/camera-pi-runbook.md` — what to type; `docs/camera-pipeline.md` — why |
 | ESP32 (`remote-power.local`) | *wakes the camera Pi*; ESPHome, on its own USB brick | `scripts/pi_wake.sh`, and the station's RESTART CAMERAS button via `camera_pi_power`; `docs/remote-power.md` s11, s14 |
-| myCobot 280 JN (`192.168.0.184`) | *the arm itself* — vendor appliance image; holds the internal serial link to the servo bus | nothing is installed on it. `scripts/jetson_relay.py` is piped in over SSH and writes no file; it replaces the vendor relay's reply parser, which lost half the arm's replies (`docs/mycobot-hardware.md` s4). `scripts/mycobot_probe.py`, `scripts/mycobot_raw_serial.py` and `scripts/mycobot_relay_log.py` (it only reads a saved log) do not move it. What does: teleop, through `arm_hardware`'s `mycobot_bridge`, and the `scripts/mycobot_*` test scripts (`move`, `speed`, `stream_timing`, `smoothness`, `jog`, `joint_check`, `shortfall`, and `bench`, which runs on the arm's own desktop from a FAT32 stick, s11). `joint_check` and `shortfall` have been rehearsed with no arm against `scripts/fake_mycobot_relay.py`; the others have not been tried against it. `docs/mycobot-hardware.md`; the live state is the HANDOFF in `docs/mycobot-teleop-investigation.md` |
+| myCobot 280 JN (`192.168.0.184`) | *the arm itself* — vendor appliance image; holds the internal serial link to the servo bus | nothing is installed on it. `scripts/jetson_relay.py` is piped in over SSH and writes no file; it replaces the vendor relay's reply parser, which lost half the arm's replies (`docs/mycobot-hardware.md` s4). `scripts/mycobot_probe.py`, `scripts/mycobot_raw_serial.py` and `scripts/mycobot_relay_log.py` (it only reads a saved log) do not move it. What does: teleop, through `arm_hardware`'s `mycobot_bridge`, and the `scripts/mycobot_*` test scripts (`move`, `speed`, `stream_timing`, `smoothness`, `jog`, `joint_check`, `shortfall`, and `bench`, which runs on the arm's own desktop from a FAT32 stick, s11). `joint_check`, `shortfall` and `speed` have been rehearsed with no arm against `scripts/fake_mycobot_relay.py`; the others have not been tried against it. `docs/mycobot-hardware.md`; the live state is the HANDOFF in `docs/mycobot-teleop-investigation.md` |
 
 **Changed 2026-09-22.** The station host was a Pi 4B until RViz froze it; it is
 now an x86 mini-desktop in the trailer (D-015) and the Pi is reassigned to
@@ -428,3 +428,13 @@ joint 1 by hand for another session. The peer's "please don't drive the arm"
 arrived mid-run. The moves were small and slow, and that was luck, not design.
 The relay takes one client, so whoever starts first also locks the other out
 of the serial port.
+
+**Ask for that approval as text the user pastes, never through a menu.** Write
+the approval out in a quote block: what moves (joints, how far, how fast, how
+long), the commands, that the arm is free and the user is watching, and what is
+excluded. Then end the turn and wait for the paste. On 2026-10-07 the
+permission check refused arm work the user had approved by clicking an
+AskUserQuestion option, and accepted the same words typed as a message. The
+user: "sometimes these option boxes dont work". It was missed again the same
+day, by a session that had the rule in its memory under a title about
+*refusals*, and so did not apply it when asking *up front*.
