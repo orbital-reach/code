@@ -2187,7 +2187,10 @@ on is the operator's call. Refresh mode 1. No relay, no stack running.
   2026-10-08** (hardware undo row 13), the best P on joint1 in both sweeps,
   at the operator's request to drive it; joints 2 and 3 stay at factory 32.
   Expect joint1 to stop ~0.5 deg past its goal: its lead was sized for P 15.
-- **To ask: how do the IK default and joint1 P 40 feel when driven?**
+- **Joints 1 and 2 run D 64 since 2026-10-08** (hardware undo row 14), the
+  setting that damped slow slips 9-43% on them in the repeats; joint3 stays
+  at factory D 8.
+- **To ask: how do the IK default, joint1 P 40 and D 64 feel when driven?**
 - **Next to test:** the lead sliding in at 0.3 deg a write makes every move's
   start a lurch for slow joints (entry "a fourth session", last part).
 
@@ -2235,8 +2238,8 @@ on is the operator's call. Refresh mode 1. No relay, no stack running.
 
 **State at this update** (2026-10-08, after the fourth session): the arm is
 back at the pose it started that session in, nearly upright. **Every servo
-register on every joint is factory except joint1's P, which is 40** (row 13;
-row 10 undone; rows 11 and 12 made and undone, each proved by a read).
+register on every joint is factory except joint1's P 40 (row 13) and D 64
+on joints 1 and 2 (row 14)** (row 10 undone; rows 11 and 12 made and undone, each proved by a read).
 `ik_eps` defaults to 1e-10. Refresh mode 1. No relay, no stack running.
 
 ~~**State at this update** (2026-10-08, after the third drive): the arm is
