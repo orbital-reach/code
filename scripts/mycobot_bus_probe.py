@@ -36,6 +36,7 @@ Output, one line each: "S <ms> <hex>" for a frame sent, "R <ms> <hex>" for a
 chunk received, "#" for commentary. Times are ms since the start.
 """
 import argparse
+import signal
 import sys
 import time
 
@@ -97,6 +98,50 @@ def plan_goto(start, goal, degps, rate):
     poses = [[a + (b - a) * k / n for a, b in zip(start, goal)]
              for k in range(1, n)]
     return poses + [list(goal)]
+
+
+# --tune: joint1's servo tuning, swept. Names -> servo registers (the layout
+# scripts/mycobot_servo_params.py reads), caps well inside its WRITABLE, and
+# the factory values the sweep insists on finding before it writes anything.
+SET_SERVO_DATA = 0x52
+GET_SERVO_DATA = 0x53
+TUNE_REGS = {'P': (21,), 'D': (22,), 'I': (23,), 'F': (24,), 'DZ': (26, 27)}
+TUNE_CAPS = {'P': (1, 50), 'D': (0, 50), 'I': (0, 3), 'F': (0, 30),
+             'DZ': (1, 10)}
+TUNE_FACTORY_J1 = {21: 15, 22: 20, 23: 0, 24: 0, 26: 3, 27: 3}
+# Hunting, while the joint is told to hold still: this many reversals of at
+# least HUNT_DEG between 10 Hz polls.
+HUNT_REVERSALS = 3
+HUNT_DEG = 0.15
+
+
+def parse_tune(text):
+    """'base;P=25;P=25,D=8' -> [(label, {register: value})], within the caps."""
+    configs = []
+    for part in text.split(';'):
+        part = part.strip()
+        cfg = {}
+        if part and part != 'base':
+            for item in part.split(','):
+                name, _, v = item.partition('=')
+                name = name.strip().upper()
+                if name not in TUNE_REGS:
+                    raise ValueError('unknown setting %r' % name)
+                v = int(v)
+                lo, hi = TUNE_CAPS[name]
+                if not lo <= v <= hi:
+                    raise ValueError('%s=%d is outside %d-%d' % (name, v, lo, hi))
+                for reg in TUNE_REGS[name]:
+                    cfg[reg] = v
+        configs.append((part or 'base', cfg))
+    return configs
+
+
+def hunts(angles):
+    """Report whether a held joint's polled angles reverse like hunting."""
+    moves = [b - a for a, b in zip(angles, angles[1:]) if abs(b - a) >= HUNT_DEG]
+    flips = sum(1 for a, b in zip(moves, moves[1:]) if (a > 0) != (b > 0))
+    return flips >= HUNT_REVERSALS
 
 
 def frame(opcode, data=()):
@@ -198,6 +243,113 @@ def read_fresh(bus):
     return r[4] if r is not None and len(r) == 6 else None
 
 
+def get_servo(bus, joint, reg):
+    """One servo register, or None. The reply's data bytes, big-endian."""
+    r = bus.ask(frame(GET_SERVO_DATA, [joint, reg]), GET_SERVO_DATA)
+    if r is None or len(r) < 5:
+        return None
+    data = r[4:-1]
+    if not 1 <= len(data) <= 2:
+        return None
+    return data[0] if len(data) == 1 else (data[0] << 8) | data[1]
+
+
+def set_servo(bus, joint, regs):
+    """Write each register that differs, then prove every one by reading."""
+    for reg, v in sorted(regs.items()):
+        for _ in range(3):
+            if get_servo(bus, joint, reg) == v:
+                break
+            bus.send(frame(SET_SERVO_DATA, [joint, reg, v]))
+            bus.pump(bus.ms() + 80.0)
+    got = {reg: get_servo(bus, joint, reg) for reg in regs}
+    return got == regs, got
+
+
+def hold_watch(bus, j, ms):
+    """Poll joint j's angle at ~10 Hz for ms; return the angles seen."""
+    out, end = [], bus.ms() + ms
+    while bus.ms() < end:
+        nxt = bus.ms() + 100.0
+        pose = read_angles(bus)
+        if pose:
+            out.append(pose[j])
+        bus.pump(nxt)
+    return out
+
+
+def tune_sweep(bus, a, j):
+    """
+    Run every --tune setting on joint j+1; restore what was found, always.
+
+    Each setting is whole: a register it does not name goes back to the
+    value found at the start, so nothing leaks from one setting into the
+    next. Each one streams the joint out --deg and back at every --speeds
+    value, holding --hold-ms after each leg while polling for hunting.
+    """
+    configs = parse_tune(a.tune)
+    found = {reg: get_servo(bus, j + 1, reg) for reg in TUNE_FACTORY_J1}
+    print('# servo settings found: %s' % found)
+    if j != 0 or found != TUNE_FACTORY_J1:
+        print('# refusing --tune: joint1 only, and only from the factory '
+              'values %s; nothing written' % TUNE_FACTORY_J1)
+        return
+    speeds = [float(x) for x in a.speeds.split(',')]
+    try:
+        for label, cfg in configs:
+            want = dict(found)
+            want.update(cfg)
+            ok, got = set_servo(bus, j + 1, want)
+            flag = '' if ok else ' NOT SET'
+            print('# config %s %s t=%.1f%s' % (label, want, bus.ms(), flag))
+            if not ok:
+                continue
+            origin = read_angles(bus)
+            if not origin:
+                print('# no pose read; config skipped')
+                continue
+            hunting = False
+            for degps in speeds:
+                for sign in (1.0, -1.0):
+                    here = list(origin)
+                    if sign < 0:
+                        here[j] = origin[j] + a.deg
+                    goal = origin[j] + (a.deg if sign > 0 else 0.0)
+                    print('# leg %s %.1f %+d t=%.1f'
+                          % (label, degps, int(sign), bus.ms()))
+                    period, step = 1000.0 / a.rate, degps / a.rate
+                    nxt = bus.ms()
+                    while abs(here[j] - goal) > 1e-6:
+                        d = goal - here[j]
+                        here[j] += max(-step, min(step, d))
+                        bus.send(angles_frame(here, a.speed))
+                        nxt += period
+                        bus.pump(nxt)
+                    print('# hold %s t=%.1f' % (label, bus.ms()))
+                    held = hold_watch(bus, j, a.hold_ms)
+                    print('# held %s %s' % (label, ' '.join(
+                        '%.2f' % x for x in held)))
+                    if hunts(held):
+                        hunting = True
+                        print('# HUNTING %s - putting the found values back'
+                              % label)
+                        set_servo(bus, j + 1, found)
+                        break
+                if hunting:
+                    break
+    finally:
+        # Runs on a hang-up too: main() turns SIGHUP and SIGTERM into an
+        # exception for exactly this. The print may meet a closed pipe once
+        # the ssh session is gone; the write above it must not depend on it.
+        ok, got = set_servo(bus, j + 1, found)
+        try:
+            print('# servo settings put back to %s, read back %s%s'
+                  % (found, got, '' if ok else '   *** NOT RESTORED ***'))
+            sys.stdout.flush()
+        except (BrokenPipeError, OSError):
+            pass
+
+
 def main():
     """Read, move out and back, put refresh mode back."""
     p = argparse.ArgumentParser()
@@ -211,6 +363,11 @@ def main():
     p.add_argument('--degps', type=float, default=7.0)
     p.add_argument('--hold-ms', type=float, default=1500.0)
     p.add_argument('--fresh', type=int, choices=(0, 1), default=1)
+    p.add_argument('--tune', metavar='SETTINGS',
+                   help='sweep joint1 servo tuning: "base;P=25;P=25,D=8" - '
+                        'see tune_sweep(). Uses --deg, --speeds, --hold-ms')
+    p.add_argument('--speeds', default='1.5,7',
+                   help='--tune stream speeds, deg/s')
     p.add_argument('--goto', metavar='J=DEG,...',
                    help='instead of a test move, stream to these '
                         'absolute joint angles (others unchanged) at '
@@ -222,6 +379,11 @@ def main():
     p.add_argument('--legs', type=int, default=2,
                    help='out-and-back legs; 2 = out, back')
     a = p.parse_args()
+    if a.tune:
+        try:
+            parse_tune(a.tune)
+        except ValueError as exc:
+            sys.exit('refusing --tune: %s' % exc)
     if abs(a.lead) > 3.0:
         sys.exit('refusing: |lead| <= 3 deg')
     if not 1 <= a.joint <= 6 or abs(a.deg) > MAX_DEG \
@@ -229,6 +391,14 @@ def main():
         sys.exit('refusing: joint 1-6, |deg| <= %g, speed 1-%d'
                  % (MAX_DEG, MAX_SPEED))
 
+    if a.tune:
+        # A dropped ssh session sends SIGHUP, which would kill this without
+        # running tune_sweep's finally - leaving a swept value on the servo.
+        def _stop(signum, frame_):
+            raise KeyboardInterrupt('signal %d' % signum)
+        signal.signal(signal.SIGHUP, _stop)
+        signal.signal(signal.SIGTERM, _stop)
+        signal.signal(signal.SIGPIPE, signal.SIG_IGN)
     bus = Bus(a.device, a.baud)
     start = None
     for _ in range(5):
@@ -254,6 +424,9 @@ def main():
         print('# goto %s at %.1f deg/s'
               % (' '.join('%.2f' % d for d in goal), a.degps))
     try:
+        if a.tune:
+            tune_sweep(bus, a, j)
+            return
         if a.goto:
             period = 1000.0 / a.rate
             nxt = bus.ms()
