@@ -1137,6 +1137,14 @@ class CartesianTeleop(Node):
         # Lower it further for the eventual GROUND_PARALLEL / GROUND_PERP
         # modes, where only one orientation axis needs to be held.
         self.declare_parameter('orientation_weight', 0.01)
+        # Stopping tolerance of the EXACT IK rung (KDL LMA's eps). KDL's own
+        # default, 1e-5, lets a solve stop with orientation ~1e-3 rad off,
+        # and joint4 absorbs it as a staircase in its step size - Finding 4
+        # in docs/mycobot-hardware.md section 12. 1e-10 removed the ladder's
+        # ripple in replay, but one tick took 10.7 ms of the 20 ms budget,
+        # so it is a switch for testing on the arm, not a new default. The
+        # relaxed rungs keep KDL's default either way.
+        self.declare_parameter('ik_eps', 1e-5)
         # Workspace box in base_link. Defaults are deliberately wide enough to
         # never bind; set them to something real before driving hardware.
         self.declare_parameter('ee_bounds_min', [-10.0, -10.0, -10.0])
@@ -1216,6 +1224,7 @@ class CartesianTeleop(Node):
         self.angular_scale = self.get_parameter('angular_scale').value
         self.closed_loop = self.get_parameter('closed_loop').value
         w = float(self.get_parameter('orientation_weight').value)
+        ik_eps = float(self.get_parameter('ik_eps').value)
         self.ee_min = np.array(self.get_parameter('ee_bounds_min').value, dtype=float)
         self.ee_max = np.array(self.get_parameter('ee_bounds_max').value, dtype=float)
         self.body_min = np.array(self.get_parameter('body_bounds_min').value,
@@ -1324,8 +1333,11 @@ class CartesianTeleop(Node):
         # mid-workspace jogging ever uses.
         self.task_weights = np.array([1.0, 1.0, 1.0, w, w, w])
         self.ik_solvers = [
+            kdl.ChainIkSolverPos_LMA(self.chain, np.array([1.0, 1.0, 1.0, w, w, w]),
+                                     ik_eps)
+        ] + [
             kdl.ChainIkSolverPos_LMA(self.chain, np.array([1.0, 1.0, 1.0, r, r, r]))
-            for r in (w,) + ORIENTATION_RELAXATION]
+            for r in ORIENTATION_RELAXATION]
         self.ik_solver = self.ik_solvers[0]   # the exact rung
 
         # Latest measured joint state, for closed_loop seeding, and a short
@@ -1491,7 +1503,7 @@ class CartesianTeleop(Node):
             f'{self.joint_names}, {TICK_RATE_HZ:.0f} Hz, '
             f'{self.linear_scale} m/s / {self.angular_scale} rad/s full scale '
             'at normal speed, '
-            f'orientation_weight={w} '
+            f'orientation_weight={w} ik_eps={ik_eps:g} '
             f'(+{len(ORIENTATION_RELAXATION)} relaxation rungs), '
             f'seeding={"closed-loop" if self.closed_loop else "open-loop"}. '
             'Waiting for /joint_states to seed the target pose.')

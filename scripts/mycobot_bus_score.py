@@ -36,6 +36,10 @@ beside what a perfect servo would score, in brackets:
   short    deg between the final goal and where get_angles found the joint
            after the hold, positive when it stopped short of the goal.
 
+--moves scores a station run move by move (each joint's start delay and
+steady roughness, beside the roughness of its own commands); --summary
+averages that by commanded speed.
+
 --bands scores a whole station run instead, poll by poll, grouped by how
 fast each joint was commanded (<2, 2-5, >5 deg/s, from the goals over the
 surrounding 0.4 s), the way docs/mycobot-teleop-investigation.md's third
@@ -58,6 +62,9 @@ MIN_POLL_GAP_MS = 15.0
 SMOOTH_MS = 480.0
 STRETCH_MS = 1500.0
 BAND_WINDOW_MS = 400.0
+MOVE_GAP_MS = 500.0
+MOVE_MIN_DEG = 0.5
+MOVE_TAIL_MS = 300.0
 BANDS = ((0.05, 2.0, '<2'), (2.0, 5.0, '2-5'), (5.0, 1e9, '>5'))
 
 
@@ -127,7 +134,7 @@ def rough_line(polls):
 
 
 def rough_avg(polls):
-    """RMS deg from a centred SMOOTH_MS moving average; edges dropped."""
+    """Residuals, deg, from a centred SMOOTH_MS moving average; no edges."""
     half = SMOOTH_MS / 2.0
     res = []
     for ms, p in polls:
@@ -341,6 +348,126 @@ def score_bands(path):
                      pctl(b['steps'], 0.9), rough, len(res)))
 
 
+def joint_sign(cmds, polls):
+    """+1 if a joint's servo count runs with its board angle, -1 if not."""
+    dot, ci = 0.0, 0
+    for (t0, p0), (t1, p1) in zip(polls, polls[1:]):
+        while ci + 1 < len(cmds) and cmds[ci + 1][0] <= t1:
+            ci += 1
+        prev = [c for c in cmds[max(0, ci - 30):ci + 1] if c[0] <= t0]
+        if prev:
+            dot += (p1 - p0) * (cmds[ci][1] - prev[-1][1])
+    return 1.0 if dot >= 0 else -1.0
+
+
+def rms(xs):
+    """Root mean square, or nan for nothing."""
+    return math.sqrt(sum(x * x for x in xs) / len(xs)) if xs else float('nan')
+
+
+def score_moves(path, quiet=False):
+    """
+    Score a station run move by move; return {band: [scores]}.
+
+    A move is a stretch of writes in which some joint's goal changed, ended
+    by MOVE_GAP_MS with none - teleop_stream_probe rests 1.5 s between
+    holds, so each hold is one move. A teleop move is not a straight line
+    in joint space and ends in a slow-down, so it is scored over its steady
+    middle - from SETTLE_MS after the joint first moved to MOVE_TAIL_MS
+    before the goals stopped changing - by measures that follow a curve:
+
+      rough   the servo's RMS distance from its own SMOOTH_MS moving average
+      cmd     the same for the goals it was sent, which on the real arm are
+              also what RViz draws
+      track   the spread (SD) of goal minus position: a joint that keeps a
+              steady lag scores 0 however large the lag
+    """
+    cache = {j: series(path, j) for j in READABLE}
+    signs = {j: joint_sign(*cache[j]) for j in READABLE}
+    frames = sorted({c[0] for j in READABLE for c in cache[j][0]})
+    by_t = {j: dict(cache[j][0]) for j in READABLE}
+    active = [t for t, u in zip(frames[1:], frames)
+              if any(abs(by_t[j].get(t, 0) - by_t[j].get(u, 0)) > 1e-6
+                     for j in READABLE)]
+    moves, cur = [], []
+    for t in active:
+        if cur and t - cur[-1] > MOVE_GAP_MS:
+            moves.append((cur[0], cur[-1]))
+            cur = []
+        cur.append(t)
+    if cur:
+        moves.append((cur[0], cur[-1]))
+    out = {b[2]: [] for b in BANDS}
+    if not quiet:
+        print('%-4s %-6s %6s %6s %6s %6s %6s %8s %6s'
+              % ('move', 'joint', 'deg/s', 'delay', 'rough', 'cmd', 'track',
+                 'still', 'slip90'))
+    for n, (a, b) in enumerate(moves, 1):
+        if b - a < 1000.0:
+            continue
+        for j in READABLE:
+            cmds, polls = cache[j]
+            inside = [c for c in cmds if a <= c[0] <= b]
+            if len(inside) < 6 or abs(inside[-1][1] - inside[0][1]) \
+                    < MOVE_MIN_DEG:
+                continue
+            moving = [p for p in polls if a <= p[0] <= b]
+            if len(moving) < 8:
+                continue
+            first = moving[0]
+            delay = next((t - first[0] for t, p in moving
+                          if abs(p - first[1]) >= 2 * STEP_DEG - 1e-9),
+                         b - a)
+            lo, hi = first[0] + delay + SETTLE_MS, b - MOVE_TAIL_MS
+            steady = [q for q in moving if lo <= q[0] <= hi]
+            goals = [c for c in inside if lo <= c[0] <= hi]
+            if len(steady) < 12 or len(goals) < 12:
+                continue
+            speed = abs(goals[-1][1] - goals[0][1]) / (
+                goals[-1][0] - goals[0][0]) * 1e3
+            err, ci = [], 0
+            for t, p in steady:
+                while ci + 1 < len(inside) and inside[ci + 1][0] <= t:
+                    ci += 1
+                err.append(inside[ci][1] - signs[j] * p)
+            sc = {
+                'speed': speed, 'delay': delay,
+                'rough': rms(rough_avg(steady)),
+                'cmd': rms(rough_avg(goals)),
+                'track': statistics.pstdev(err),
+                'still': longest_still(steady),
+                'slip90': pctl([abs(y[1] - x[1])
+                                for x, y in zip(steady, steady[1:])], 0.9),
+            }
+            for lo_b, hi_b, name in BANDS:
+                if lo_b <= speed < hi_b:
+                    out[name].append(sc)
+            if not quiet:
+                print('%-4d joint%d %6.2f %6.0f %6.3f %6.3f %6.3f %8.0f %6.2f'
+                      % (n, j, speed, delay, sc['rough'], sc['cmd'],
+                         sc['track'], sc['still'], sc['slip90']))
+    return out
+
+
+def summarize_moves(path):
+    """One line per speed band: means over every joint-move in it."""
+    out = score_moves(path, quiet=True)
+    print('%-5s %4s %7s %7s %7s %7s %7s %7s'
+          % ('band', 'n', 'delay', 'rough', 'cmd', 'track', 'still',
+             'slip90'))
+    for _, _, name in BANDS:
+        xs = out[name]
+        if not xs:
+            continue
+        print('%-5s %4d %7.0f %7.3f %7.3f %7.3f %7.0f %7.2f'
+              % (name, len(xs), statistics.mean(x['delay'] for x in xs),
+                 statistics.mean(x['rough'] for x in xs),
+                 statistics.mean(x['cmd'] for x in xs),
+                 statistics.mean(x['track'] for x in xs),
+                 statistics.mean(x['still'] for x in xs),
+                 statistics.mean(x['slip90'] for x in xs)))
+
+
 def main():
     """Score a capture."""
     p = argparse.ArgumentParser()
@@ -348,8 +475,16 @@ def main():
     p.add_argument('--joint', type=int, default=1,
                    help='the joint a --tune capture swept')
     p.add_argument('--bands', action='store_true')
+    p.add_argument('--moves', action='store_true',
+                   help='a station run, move by move')
+    p.add_argument('--summary', action='store_true',
+                   help='with --moves: one line per speed band')
     a = p.parse_args()
-    if a.bands:
+    if a.moves and a.summary:
+        summarize_moves(a.path)
+    elif a.moves:
+        score_moves(a.path)
+    elif a.bands:
         score_bands(a.path)
     else:
         score_legs(a.path, a.joint)
