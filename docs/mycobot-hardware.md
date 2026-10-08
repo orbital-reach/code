@@ -373,6 +373,50 @@ character by character. So if the arm ever answers somewhere other than
 
 ---
 
+### 2026-10-07: the arm moved to `192.168.50.2`, and its own logs say how
+
+*Read-only on the Jetson. Its clock resets to 2024-06-17 every boot, so only
+the order of events counts, not their times.*
+
+```
+ssh: connect to host 192.168.0.184 port 22: No route to host
+```
+
+ARP for `.184` failed, and so did IPv6 link-local - the new profile disables
+IPv6. The operator read `192.168.50.2/24` off the arm's desktop. The logs show
+a deliberate change, made from a terminal on the arm:
+
+- `/var/log/auth.log`: `sudo nmcli connection add type ethernet ifname eth0 con-name laptop-direct ipv4.method manual ipv4.addresses 192.168.50.2/24 ipv6.method disabled`, then `nmcli connection up laptop-direct`.
+- 2 minutes later: `Accepted password for er from 192.168.50.1`, a session of
+  2 h 12 min. `~/.bash_history` ends with `192.168.50.2:5900` - a VNC address.
+  So: a laptop cabled straight to the arm, to reach its desktop.
+- `syslog`: NetworkManager's `connection-add` audit for uuid `55e8b3dd-...`,
+  auto-activated at once. Before it, `eth0` took `192.168.0.184` by DHCP from
+  NetworkManager's unsaved default. A saved profile with autoconnect wins at
+  every boot, which is why the arm came back on `.50.2` after a reboot.
+- When: after 2026-10-03 00:27 and before 2026-10-07, in the boot before the
+  one running on 2026-10-07. That is as close as the arm's clock allows.
+
+**This is a change to the arm's network config, which section 1 says needs an
+undo row first.** It was not made by an assistant and is not undone here: a
+group member's laptop workflow depends on it, so they should be asked.
+
+How the station reached it on 2026-10-07 without touching the arm: a
+runtime-only second address on the OptiPlex,
+`nmcli device modify eno1 +ipv4.addresses 192.168.50.220/24` (gone on reboot
+or `nmcli device reapply eno1`), and `MYCOBOT_HOST=192.168.50.2` per command.
+Ping 0.57-1.10 ms, the same as on `.184`. **The desktop icon still uses
+`192.168.0.184` from `ros.env`, so it cannot reach the arm until one side
+changes.** Options, NONE TESTED:
+
+1. Arm back on DHCP, laptop profile kept for direct use: on the arm,
+   `sudo nmcli connection modify laptop-direct connection.autoconnect no` and
+   a DHCP profile for `eth0`. Changes the arm; needs its undo row.
+2. Arm stays on `.50.2`, station follows: `MYCOBOT_HOST=192.168.50.2` in
+   `ros.env` and a saved second address on the OptiPlex's wired profile.
+   Changes only the station.
+3. Both addresses on the arm's one profile. Changes the arm.
+
 ## 3. What the arm's computer actually has
 
 *Read off the Jetson over SSH on 2026-09-30. Every command in this section is a

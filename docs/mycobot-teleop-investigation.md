@@ -1441,7 +1441,217 @@ joint  move   short  resend  deadband    after-wake  back-short
 - The arm finished back at `[-2.19, 0.87, -9.22, 7.38, 4.83, 2.10]`. Refresh
   mode read back as 0, error code 0.
 
-## HANDOFF - where this stands, 2026-10-02 (updated after the stop-short run)
+### 2026-10-07 - the arm was on another subnet, and nothing said so
+
+The arm did not answer at `192.168.0.184`:
+
+```
+ssh: connect to host 192.168.0.184 port 22: No route to host
+```
+
+The operator saw "connected to ethernet
+(laptop-direct)" on the arm's desktop, and `ip -4 addr` there showed
+`192.168.50.2/24`. The arm's own logs show a group member's change, not a
+fault: details and the undo options are in `docs/mycobot-hardware.md` section 2.
+This session reached it over the same cable by giving the OptiPlex a runtime-only
+second address (`nmcli device modify eno1 +ipv4.addresses 192.168.50.220/24`,
+gone on reboot or `nmcli device reapply eno1`) and `MYCOBOT_HOST=192.168.50.2`
+per command. `ros.env` was not changed, so **the desktop icon cannot reach the
+arm until one side is changed back.** Latency over it: ping 0.57-1.10 ms.
+
+Someone also used the arm between 2026-10-02 and today: refresh mode was 1
+(the last session left 0) and joint6 was at 102.39 deg (left at 2.10).
+
+### 2026-10-07 - RViz draws the commands, so the commands were measured: teleop's speed sawtooth
+
+**What RViz shows on the real arm is what the bridge SENT** (`publish_sent`),
+not encoder readings - the bridge never reads while driving. The operator's
+premise for this session, "RViz well captures the movement of the arm", makes
+any unevenness in RViz unevenness in the command stream.
+`scripts/teleop_stream_probe.py` (new) drives `/joy` exactly as the panel does
+(20 Hz, 30% stick, one axis held 2.5 s, 1.5 s rest) and records every stage,
+all six joints: teleop's points, the controller's output, what the bridge
+sent, and `/joint_states`.
+
+**On the real arm, from its upright rest pose, the tool's commanded speed was a
+sawtooth.** Per-tick tool travel as a fraction of the full step, computed by FK
+from teleop's own points:
+
+```
+y-   0.98 0.52 0.25 0.25 0.25 0.25 0.25 0.25 0.25 0.13 0.13 0.13 0.13 0.02 0.01 0.98 0.51 0.25 ...  (~4 Hz)
+z+   0.97 0.52 0.02 0.97 0.52 0.02 0.97 0.53 0.02 ...                                               (~17 Hz)
+x-, y+, z-   0.02-0.06 of full: a crawl
+```
+
+The bridge's stream (what RViz draws) kept most of it: frame-to-frame step size
+varied 32-76% (coefficient of variation) on the moving joints, and joint5
+reversed 7 times in 46 frames on y-. A steady stick should give steady steps.
+
+**Reproduced exactly in-process**, by replaying the same holds through
+`cartesian_teleop`'s own node from the arm's measured pose and logging every
+ladder attempt. Three causes, named by the ladder's own failure reasons:
+
+1. The ladder could only go 1, 1/2, 1/4 ... 1/128 of the step, chosen afresh
+   each tick. A pose that needed 0.6 got 1 and 1/2 alternately. **This one is
+   everywhere, not just upright:** mid-workspace, from `0,-20,-50,-20,0,0` and
+   `30,-30,-60,0,0,0` deg, x- ran `1.00 0.50 0.50 1.00 0.50 0.50 ...` and
+   `0.50 0.25 0.50 0.25 ...` - a 2:1 speed ripple at ~17 Hz.
+2. Upright, "IK did not converge (near-singular pose)" and "joint1/joint2 would
+   exceed its velocity limit". Straight up is two singularities at once: a
+   straight elbow (joint3 ~ 0) and joint5 ~ 0, which lines joints 4 and 6 up.
+   The exact solve decays tick by tick until a relaxed-orientation rung fits
+   the FULL step - the 0.01 -> 0.98 jumps.
+3. Upright, "link5 would go 5.4 mm through the ceiling". **The arm's own rest
+   pose has link5 about 5 mm above `body_bounds_max` z = 0.43 m**, and the tool
+   at 0.399 m against `ee_bounds_max` z = 0.40 m. The guard rightly refuses
+   anything that raises link5, so x+, x-, y+ and z- crawl.
+
+**Fixed in `cartesian_teleop`, 1 and 2:** a step refused only for speed is
+retried at exactly the scale that puts the worst joint under its ceiling
+(`VELOCITY_RESCALE_MARGIN`), not at half; and after a forced slow-down the
+accepted step may grow by at most 0.1 of the full step per tick
+(`SCALE_RECOVERY_PER_TICK`), applied to the result so a fresh press still
+starts at full speed. Replayed: mid-workspace x- went from the 2:1 ripple to
+`0.52 0.52 0.53 ... 0.58`, rising with the pose; upright y- lost its 0.01 ->
+0.98 jumps (`... 0.02 0.01 0.10 0.20 0.34 ...`). Upright stays slow and still
+uneven - that is the geometry, and the answer is not to drive from there (see
+the handoff). Raising the two ceilings by 2 cm in the replay made upright x+
+run at full speed, which confirms cause 3, but that is a decision about the
+enclosure, not made here.
+
+`test_running_out_of_reach_is_not_the_wall` failed with the fix, and its
+premise turned out to be false: from HOME on +y the arm never ran out of reach
+30 mm short of the wall. Given unlimited ticks the OLD ladder reached the wall
+and fired blocked too; it had only crawled slowly enough for the tick budget
+to end first. The test now puts the walls out of reach (the arm stops at y =
+0.288 m, past the shipped wall) and keeps its point: running out of arm is not
+reported as the wall.
+
+### 2026-10-07 - the servo bus during motion: what each servo is told, and where it is
+
+`scripts/mycobot_bus_probe.py` (new, piped to the Jetson like the relay,
+writes nothing there) moves one joint and records every byte on
+`/dev/ttyTHS1`; `scripts/mycobot_bus_decode.py` (new) splits it into the
+board's frames and the servo bus's Feetech packets. **Because the board polls
+the servos' positions before it writes them, every command yields an encoder
+reading of every servo, taken with no get_angles - so no stall.**
+
+**What one send_angles does** (speed 20): the board acks in 2.3 ms, pings
+servo 7, sync-reads servos 1-6 from register 0x38 (present position, speed,
+load, voltage, temperature, moving flag, goal) - twice, in the first capture -
+and only then sync-writes all six from register 0x29: acceleration 50, goal,
+time 0, speed. **About 22 ms from command to servos.** The joint being moved
+gets speed 340 steps/s = 29.9 deg/s, which is the 30 deg/s measured on
+2026-10-01; **every other servo gets 300 = 26.4 deg/s, which is the "cannot go
+slower" floor** measured on 2026-10-02 - the board's own minimum. Every command
+re-sends all six goals.
+
+**Streamed like teleop (6 deg at 7 deg/s, one command per 40 ms), every joint
+the bus can see behaves the same way:**
+
+```
+joint                       1          2          3          6
+waits before moving    208-369    208-285    210-213    168-291   ms
+then tracks behind        1.27  0.76-1.00  0.67-0.87  0.88-0.96   deg
+and ends short       1.32-1.41  0.79-1.06  0.71-0.97  1.04-1.13   deg
+```
+
+Joints 4 and 5: their status packets arrive corrupt on the Jetson's copy of the
+bus (the side observation of 2026-10-01), so no positions.
+
+So a smooth stream is followed smoothly, about a degree behind - **sprint and
+wait (explanation 1 of 2026-10-02) is refuted at 7 deg/s.** The defect is the
+dead zone: no joint moves until its goal is ~1.1-1.4 deg away. **At 1.5 deg/s
+it becomes stick-slip:** joint1 stood still for 45 of 68 polls, lurching
+0.35-0.7 deg every ~0.5 s, and a reversal took **1.4 s** of command before it
+moved. In a Cartesian move several joints creep at 0.3-3 deg/s at once, each
+slipping on its own rhythm - a semirandom shudder. It is the factory tuning
+(P 15-32, I = 0, `docs/mycobot-hardware.md` section 10).
+
+### 2026-10-07 - a stiction lead: aim each moving joint ahead by its lag
+
+If a joint trails its goal by ~1 deg, aim the goal ~1 deg ahead of where the
+joint should be while it moves, and send the exact target once it stops.
+`--lead` on the bus probe, joint1, lead 1.2 deg:
+
+```
+                         7 deg/s            7 deg/s, lead     1.5 deg/s          1.5 deg/s, lead
+first motion (out/back)  208 / 369 ms       134 / 125 ms      771 / 1373 ms      130 / 164 ms
+lag behind the path      1.27 (max 1.50)    0.05-0.14 (0.45)  1.0 (1.28)         -0.2 (0.47)
+ends short               1.32-1.41          0.15-0.24         1.10-1.25          0.03-0.07
+longest standstill       325 ms             84 ms             1321 ms            400 ms
+```
+
+At 1.5 deg/s it still stick-slips, but around the path instead of a degree
+behind it. **Added to `mycobot_bridge` as `LEAD_DEG`** (1.2, 0.9, 0.8, 0.6,
+0.6, 0.9; joints 4 and 5 ESTIMATED), with direction hysteresis so IK's tiny
+back-steps cannot flip it, release after 8 still writes, never past the
+limits, and the path - not the led goal - published as state. The parameter
+`lead_deg` or `MYCOBOT_LEAD_DEG=0,0,0,0,0,0` switches it off.
+
+**A/B through the real pipeline** - station stack, panel-style `/joy`, the
+relay run with the new `--tap` so the board's position polls were kept - from
+a ready pose (joint2 -20, joint3 -50, joint4 -20; reached and left with
+`mycobot_bus_probe.py --goto` at 7 deg/s, stack down). Both runs had the
+teleop fix; only the lead differs. Per joint and move, joints 1, 2, 3 and 6:
+
+```
+                               A: lead off                   B: lead on
+share of a move standing still  39% (joint1 46-51%)           19% (joint1 21-26%)
+longest standstill mid-move     187-922 ms, once 2.1 s        12 of 14 under 125 ms; 321 and 520 once each
+mean lag behind the path        1.02 deg (to 2.3)             0.25 deg, mean |lag| 0.44 (to ~1.4)
+joint1 ends short               1.09-1.18                     <= 0.05, once 1.05
+```
+
+B started 1-2 deg from A's start, because A's moves stop short. Joints 2 and 3
+still end where gravity puts them, +-0.5-1.4 deg, as on 2026-10-02.
+
+The command side of the same runs: from the ready pose the tool moved at 1.00
+of the full step on every tick for x+, y-, z- and z+; x- was held by joint3's
+ceiling to a steady 0.42-0.60. The bridge's frames varied 6-33% in size, against
+32-89% from upright before the fix, with no backward steps on the big joints.
+
+## HANDOFF - where this stands, 2026-10-07
+
+**Why it jitters, in the order it matters:**
+
+1. **teleop's commanded speed jumped between tick sizes 1, 1/2, 1/4 ...**,
+   everywhere a joint was near its per-tick ceiling, and in cycles near the
+   upright pose. RViz showed it because RViz draws the commands. **Fixed in
+   `cartesian_teleop`** (entry "teleop's speed sawtooth").
+2. **The servos' dead zone**: every joint waits for ~1.2 deg of error, trails
+   by about that, stalls 0.2-1.4 s at each start and reversal, and stick-slips
+   below ~2 deg/s. **Mitigated by the stiction lead in `mycobot_bridge`**:
+   standstill share 39% -> 19%, lag 1.0 -> 0.25 deg on the real arm. Slow
+   stick-slip remains.
+3. **The upright rest pose** is doubly singular and sits 5 mm through the
+   enclosure's body ceiling, so from there most directions crawl. Not fixed.
+
+**Waiting on the operator, in order:**
+
+1. **Look at it.** Run A then run B on 2026-10-07 were the lead off then on;
+   the operator was watching. Which looked smoother is the measurement this
+   notebook has learned to ask for first.
+2. **Where should driving start?** Options: the station moves the arm to a
+   ready pose at startup (it would move on its own when the icon is opened -
+   a decision, not a detail), or the operator presses HOME after setting a
+   ready home, or the enclosure's ceilings are raised so upright is not
+   against them. Each is the operator's call.
+3. **The arm's address.** It is on `192.168.50.2` because of a
+   `laptop-direct` profile a group member added (`docs/mycobot-hardware.md`
+   section 2). The desktop icon still points at `192.168.0.184` and cannot
+   reach it. The undo options are listed there; none was taken.
+4. **Servo tuning for the slow stick-slip** - the I-gain trial already planned
+   (handoff of 2026-10-02, item 2, and `mycobot_hardware.md` section 1 row 7).
+   It writes a persistent servo setting, so it waits for the operator's words.
+
+**State at this update:** the arm is upright at
+`[-11.77, -6.50, -0.70, -2.81, 13.97, 102.74]`, refresh mode 1 (as found
+today), no relay running, nothing of this session's running on the station.
+The OptiPlex still has the runtime address `192.168.50.220` on `eno1` until it
+reboots or `nmcli device reapply eno1` is run.
+
+## Earlier HANDOFF - 2026-10-02 (updated after the stop-short run; see the one above first)
 
 **Fixed, committed, and verified on the arm:**
 
@@ -1644,3 +1854,17 @@ desktop icon drives the arm.
     every joint's every reading all along. Decoding it took one script and
     named joint4. That was cheaper than another run on the arm, and another
     run would only have produced the same summary again.
+21. **A test that passes on a tick budget may be measuring speed.**
+    `test_running_out_of_reach_is_not_the_wall` said the arm ran out of reach
+    30 mm short of the wall. Run without a budget, it reached the wall - it had
+    only been slow. Making teleop faster is what exposed it. Before trusting a
+    "stops short of X" assertion, run it long enough to see whether it stops.
+22. **The wire already carried the measurement.** Reads stall during motion,
+    so for two days the arm's motion was inferred from the commands. The board
+    polls every servo's position before every write, on the same serial line,
+    and the relay had been throwing those bytes away. Keeping them gave an
+    encoder trace of every move for free.
+23. **Say what a display shows before trusting it as a sensor.** "RViz well
+    captures the arm" was true only because RViz draws the commands, which made
+    it the right place to look for command jitter - and the wrong one for servo
+    stick-slip, which RViz cannot show at all.
