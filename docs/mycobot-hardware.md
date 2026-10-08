@@ -2827,6 +2827,21 @@ station stack, lead off then on:
 | lag behind the path | 1.02° | 0.25° (mean size 0.44°) |
 | joint1 ends short | 1.09–1.18° | ≤ 0.05° (once 1.05°) |
 
+**The first lead chattered, and was replaced** (`3b70f80`). That A/B used
+steady scripted holds. In the operator's own driving, recorded through the
+relay's tap, slow joints in multi-joint moves crept at ~0.25 °/s — on the
+first lead's per-write threshold — and it switched on, off or round **219
+times in 121 s, a ~1° goal jump every 0.55 s**: lurches in exactly the moves
+the operator called jerky. The lead now takes its direction from the path's
+motion over 0.4 s and slides at most 0.3° a write. Replaying the recorded
+drive through the bridge: uneven goal steps 154 → 35 (3 with no lead), the
+largest one-write change of the lead 2.40° → 0.30°. Not yet driven on the arm.
+
+**Why multi-joint moves are the jerky ones**, from that drive: in moves of 4–6
+joints the joints ran at a median 4.7 °/s, many at 0.4–3 °/s, and stood still
+a median 30% of the move, often for 1–5.8 s at a time; one joint at a time ran
+at ~10 °/s and stood still 7%. A Cartesian or HEAD move makes some joints creep.
+
 **What remains:** slow joints still stick-slip, now around the path instead
 of a degree behind it, and joints 2 and 3 still end where gravity puts them,
 ±0.5–1.4°. The lever left is the servos' I gain, a persistent setting — the

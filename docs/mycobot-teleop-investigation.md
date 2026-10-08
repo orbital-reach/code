@@ -1761,6 +1761,70 @@ makes Normal 3-9% faster from the driving poses, which is the operator's
 speed. It needs the full test suite, a worst-tick timing over a long run on
 the station, and the operator watching it on the arm. HANDOFF item 6.
 
+### 2026-10-07 - the operator drives: many joints at once is jerky, and the lead was chattering
+
+The operator, after adding the Speed row: "it seemed jerky, and only smooth
+when i controlled one joint at a time", and after driving again while it was
+recorded: "it was the ones that control a lot of the joints at once that look
+jerkey (so aim on move the head)".
+
+**Recorded:** the relay ran with `--tap` (the station reuses a relay that is
+already up, so nothing in the station changed), and
+`scripts/teleop_stream_probe.py --listen` recorded the station's topics,
+publishing nothing. About 2 minutes of driving, all at Normal, in JOINT_EDIT,
+CARTESIAN and HEAD. The first recording caught no `/joy`: the panel publishes
+it best effort and the recorder subscribed reliable, which never match
+(`e2ee801` fixed it; the second recording has every input).
+
+**Per move, from the servos' own positions** (joints 1, 2, 3, 6):
+
+```
+moves where...             joint speed (median)   still (median)   longest still (median)
+one joint moves  (10)       10.4 deg/s              7%              122 ms
+4-6 joints move  (19)        4.7 deg/s, many 0.4-3  30%              399 ms, often 1-5.8 s
+```
+
+A multi-joint move makes some joints creep, and creeping is what these
+servos cannot do (entry "the servo bus during motion"): joint1 at 0.8-2 deg/s
+stood still for 86-97% of a move, up to 5.8 s, then jumped; joint6 at 0.4-1
+deg/s the same. One joint at a time runs at ~10 deg/s, which they follow.
+
+**And the lead was making it worse.** Joint1's command against its position
+through one stretch shows the lead (`4d64dbc`) switching itself: off at 1.20 s
+(the command dropped 1.19 deg), on at 3.06 s (+1.21, and the joint lurched
+0.44), off at 4.06, then on BACKWARDS at 5.26 s (-1.22) after a tiny back-step.
+A joint creeping at ~0.25 deg/s sits on the first version's 0.01 deg a write
+threshold, and with the lead off any motion set its direction at once. Across
+the drive: **219 lead switches in 121 s, a ~1 deg goal jump on some joint
+every 0.55 s.** The A/B of the morning used steady scripted holds, where it
+rarely switched, and it looked like a clean win.
+
+**Reproduced offline:** the recording holds the controller's commands to the
+bridge, so the drive can be replayed through the bridge's real write path.
+The committed version gave 154 lead jumps over the recorded part; with no
+lead at all, 3 uneven steps.
+
+**Fixed in `3b70f80`:** direction from the path's motion over the last 10
+writes (0.4 s) - at least 0.15 deg to take or reverse the lead, at most 0.04
+to drop it, no change in between - and the lead slides at most 0.3 deg a
+write. Same replay:
+
+```
+                                         lead off   first lead   windowed, slid
+uneven goal steps                            3          154            35
+largest one-write change of the lead         -          2.40 deg       0.30 deg
+dropped and retaken within 1 s               -           42            23
+```
+
+The 35 that remain are 0.3 deg slides, a quarter of the servos' dead zone.
+A new test drives a staircase path at 0.25 deg/s: the first version switched
+59 times, this one not at all. **Not yet driven on the arm.**
+
+**What this does not fix:** slow joints still stick-slip with no lead at all.
+The lever left for that is the servos' own tuning (HANDOFF item 4). And the
+IK's tolerance staircase (entry "a staircase") is what makes slow joints creep
+in steps, which is what tripped the first lead.
+
 ## HANDOFF - where this stands, 2026-10-07
 
 **Why it jitters, in the order it matters:**
@@ -1773,15 +1837,21 @@ the station, and the operator watching it on the arm. HANDOFF item 6.
    by about that, stalls 0.2-1.4 s at each start and reversal, and stick-slips
    below ~2 deg/s. **Mitigated by the stiction lead in `mycobot_bridge`**:
    standstill share 39% -> 19%, lag 1.0 -> 0.25 deg on the real arm. Slow
-   stick-slip remains.
+   stick-slip remains. **The first lead chattered on slow joints in the
+   operator's own driving - a ~1 deg goal jump every 0.55 s - and is replaced
+   by a windowed, slid one in `3b70f80`, replayed but not yet driven**
+   (entry "the operator drives"). This is why multi-joint moves look jerky
+   and single joints do not: a multi-joint move makes some joints creep.
 3. **The upright rest pose** is doubly singular and sits 5 mm through the
    enclosure's body ceiling, so from there most directions crawl. Not fixed.
 
 **Waiting on the operator, in order:**
 
-1. **Look at it.** Run A then run B on 2026-10-07 were the lead off then on;
-   the operator was watching. Which looked smoother is the measurement this
-   notebook has learned to ask for first.
+1. ~~**Look at it.**~~ **Answered by the operator's own driving:** jerky
+   when many joints move (Cartesian, HEAD), smooth one joint at a time.
+   **Next: drive again with the new lead (`3b70f80`), recorded the same way**
+   - `jetson_relay.py --tap` up first, `teleop_stream_probe.py --listen`,
+   then the desktop icon - and compare per move with the first drive.
 2. **Where should driving start?** Options: the station moves the arm to a
    ready pose at startup (it would move on its own when the icon is opened -
    a decision, not a detail), or the operator presses HOME after setting a
@@ -2028,3 +2098,10 @@ desktop icon drives the arm.
     captures the arm" was true only because RViz draws the commands, which made
     it the right place to look for command jitter - and the wrong one for servo
     stick-slip, which RViz cannot show at all.
+24. **A fix validated on scripted input is validated on scripted input.** The
+    stiction lead won its A/B on steady single-direction holds, and chattered
+    in the operator's first real drive, where slow joints creep, pause and
+    wobble. Recording the operator's own driving cost one passive recorder
+    and found it in minutes; replaying that recording through the real code
+    then made the fix testable without the arm. Record real use before
+    calling a fix done.
