@@ -206,9 +206,9 @@ change is made.** A change with no row is a change we cannot promise to reverse.
 | 7 | **the arm's servos, not the Jetson:** joint1 servo register 23 (I, the integral gain) from 0 to 1, for one stop-short trial (section 10, "three more things") | ~~PLANNED 2026-10-02, not made.~~ **MADE AND UNDONE 2026-10-08**, on the operator's pasted go-ahead: set to 1 (read back 1), joint1's stop-short cases and a slow bus capture run, set back to 0 (read back 0). A full read of joint1's registers afterwards matched the read taken before the trial, register for register. Only `scripts/mycobot_servo_params.py --set` writes it | `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 23 0`, then read it back as 0, which is also the factory value (`mycobot_data.xls`). A servo register may survive a power cycle, so undo it by **writing**, never by switching off and on |
 | 8 | **the arm's servos, not the Jetson:** joint1 servo register 21 (P, the proportional gain) from 15 to 25, for one stop-short trial and one slow bus capture (row 7 showed I does not cure slow stick-slip; joint1's P 15 is the softest on the arm, joints 4-6 run 25) | ~~PLANNED 2026-10-08, written before the change~~ **MADE AND UNDONE 2026-10-08**, on the operator's pasted go-ahead: set to 25 (read back 25), stop-short cases and a slow bus capture run, set back to 15 (read back 15); joint1's full register read afterwards matched the one before, register for register | `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 21 15`, then read it back as 15, the factory value, and compare joint1's full register read with the one taken before. Undo by **writing**, never by a power cycle |
 | 9 | **the arm's servos, not the Jetson:** joint1 registers 21 (P), 22 (D), 23 (I), 24 (minimum startup force) and 26/27 (dead zone) swept through 16 settings by `scripts/mycobot_bus_probe.py --tune`, each written, measured and replaced by the next (P 15-40, D 8-32, I 0-1, startup force 0-20, dead zone 1-3) | ~~PLANNED 2026-10-08~~ **MADE AND UNDONE 2026-10-08**, on the operator's pasted go-ahead: all 16 settings ran, none hunted, and the script wrote the found values back and read back 15, 20, 0, 0, 3, 3 | the script itself writes the found values back (15, 20, 0, 0, 3, 3) and reads them back, in a `finally` that also runs on SIGHUP/SIGTERM. If it ever reports NOT RESTORED or dies without that line: `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 21 15`, then `--set 1 22 20`, `--set 1 23 0`, `--set 1 24 0`, `--set 1 26 3`, `--set 1 27 3`, each read back; then a full read of joint1 compared with the one before. Undo by **writing**, never by a power cycle |
-| 10 | **the arm's servos, not the Jetson - and KEPT:** joint1 register 21 (P) from 15 to 32, joints 2 and 3's factory value, chosen from the row 9 sweep (section 12, Finding 2) | ~~PLANNED~~ **MADE 2026-10-08 and KEPT**, on the operator's pasted go-ahead: written 32, read back 32; a full read of joint1 before and after differs in register 21 only. **UNDONE later on 2026-10-08, on the operator's instruction** - "pid tuning of servos should be separate from trying to solve other potential causes ... go back to the original pid gains that came with the arm so you have a good baseline" - written 15 before the factory-baseline runs. Whether 32 goes back on afterwards is the operator's call; to put it back: `--set 1 21 32`, read back 32 | `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 21 15`, then read it back as 15 and compare joint1's full register read with the one taken before. Until then **joint1 is NOT at factory**, and anything that compares against the factory table will flag register 21. Undo by **writing**, never by a power cycle |
-| 11 | **the arm's servos, not the Jetson:** joints 1, 2 and 3, registers 21 (P) and 22 (D), swept one joint at a time by `scripts/mycobot_bus_probe.py --joint N --tune` - P 32-50, D 8-64, the D sweep chiefly for joints 2 and 3, whose factory D 8 is the lowest on the arm (section 12) | PLANNED 2026-10-08, written before the change, waiting on the operator's pasted go-ahead | the script refuses to start unless the joint reads what is expected (joint1 P 32 D 20 - row 10 - joints 2 and 3 P 32 D 8; I 0, startup force 0, dead zone 3/3 on all three), and writes those values back and reads them back in a `finally` that also runs on SIGHUP/SIGTERM; a setting that hunts is put back at once. If it ever reports NOT RESTORED or dies without that line: `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set N 21 32`, then `--set N 22 20` for joint1 or `--set N 22 8` for joints 2 and 3, each read back, then a full read of the joint compared with the factory table (joint1 differs in 21 only, row 10). Undo by **writing**, never by a power cycle |
-| 12 | **the arm's servos, not the Jetson:** if a row 11 setting runs without hunting and scores better, it is written to that joint for the station-stack runs that follow it the same day (`mycobot_servo_params.py --set`), then put back | PLANNED 2026-10-08, written before the change, waiting on the operator's pasted go-ahead | the same commands as row 11: joint1 back to P 32 D 20, joints 2 and 3 to P 32 D 8, each read back. Keeping any of it is a new row and the operator's decision |
+| 10 | **the arm's servos, not the Jetson - and KEPT:** joint1 register 21 (P) from 15 to 32, joints 2 and 3's factory value, chosen from the row 9 sweep (section 12, Finding 2) | ~~PLANNED~~ **MADE 2026-10-08 and KEPT**, on the operator's pasted go-ahead: written 32, read back 32; a full read of joint1 before and after differs in register 21 only. **UNDONE later on 2026-10-08, on the operator's instruction** - "pid tuning of servos should be separate from trying to solve other potential causes ... go back to the original pid gains that came with the arm so you have a good baseline" - written 15 before the factory-baseline runs, read back 15; a full read of joints 1-3 before and after differed in that register only. **Joint1 is at factory now.** Whether 32 goes back on is the operator's call; to put it back: `--set 1 21 32`, read back 32 | `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 21 15`, then read it back as 15 and compare joint1's full register read with the one taken before. Until then **joint1 is NOT at factory**, and anything that compares against the factory table will flag register 21. Undo by **writing**, never by a power cycle |
+| 11 | **the arm's servos, not the Jetson:** joints 1, 2 and 3, registers 21 (P) and 22 (D), swept one joint at a time by `scripts/mycobot_bus_probe.py --joint N --tune` - P 32-50, D 8-64, the D sweep chiefly for joints 2 and 3, whose factory D 8 is the lowest on the arm (section 12) | ~~PLANNED~~ **MADE AND UNDONE 2026-10-08**, on the operator's pasted go-ahead: joints 2, 3 and 1 each swept (`base;D=16;D=25;D=40;D=64;P=40,D=25;P=50,D=40;base`, joint1 `base;D=8;D=40;D=64;P=40,D=40;P=50,D=20;P=50,D=50;base`), twice - the first sweeps ran while the probe was walking the arm down (section 12, Finding 6) and were re-run at the ready pose - then D 64 against factory three times each on joints 2 and 1. None hunted; every sweep wrote the found values back and read them back. Joint1's expected values became factory P 15 when row 10 was undone | the script refuses to start unless the joint reads what is expected (joint1 P 15 D 20 since row 10 was undone - P 32 before - joints 2 and 3 P 32 D 8; I 0, startup force 0, dead zone 3/3 on all three), and writes those values back and reads them back in a `finally` that also runs on SIGHUP/SIGTERM; a setting that hunts is put back at once. If it ever reports NOT RESTORED or dies without that line: `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set N 21 32`, then `--set N 22 20` for joint1 or `--set N 22 8` for joints 2 and 3, each read back, then a full read of the joint compared with the factory table (joint1 differs in 21 only, row 10). Undo by **writing**, never by a power cycle |
+| 12 | **the arm's servos, not the Jetson:** if a row 11 setting runs without hunting and scores better, it is written to that joint for the station-stack runs that follow it the same day (`mycobot_servo_params.py --set`), then put back | ~~PLANNED~~ **MADE AND UNDONE 2026-10-08**: D 64 written to joints 1 and 2 (read back 64) for each of two station passes, and put back after each - joint1 to 20, joint2 to 8, read back | the same commands as row 11: joint1 back to P 32 D 20, joints 2 and 3 to P 32 D 8, each read back. Keeping any of it is a new row and the operator's decision |
 
 Row 4 is the one that surprises people: it is not a file we can delete, it is
 the relay doing its job. Two things cannot own one serial port. It lasts
@@ -2927,7 +2927,9 @@ factory.
 of a degree behind it, and joints 2 and 3 still end where gravity puts them,
 ±0.5–1.4°.
 
-**And in real driving none of it moved the number that matters.** Over three
+*(2026-10-08: the measure in this paragraph saturates below 2 °/s - a
+perfect servo would score 30–75% there - so read its "~60%" as mostly
+encoder rounding; Finding 5.)* **And in real driving none of it moved the number that matters.** Over three
 recorded drives (old lead at P 15, new lead at P 15, new lead with joint1 at
 P 32), counting only the moments a joint's command was moving: **commanded
 below 2 °/s, the servo stalled ~60% of the time in every drive**, on joint1
@@ -2953,7 +2955,7 @@ Options, all the operator's: a ready pose the station moves to at startup
 higher ceilings in `enclosure.yaml`. From joint2 −20°, joint3 −50°,
 joint4 −20°, every direction ran smoothly on the real arm.
 
-### Finding 4 — the IK solver's stopping tolerance makes steps uneven. OPEN
+### Finding 4 — the IK solver's stopping tolerance makes steps uneven. MEASURED ON THE ARM; a switch, default unchanged
 
 *Measured later on 2026-10-07, in-process, no arm.* Every IK rung in
 `cartesian_teleop` is KDL's LMA at its default eps of 1e-5, with orientation
@@ -2977,14 +2979,73 @@ every rung and mode, it moves Normal's speed, and that 10.7 ms tick needs a
 long timing run on the station before it is trusted. The working record is
 `docs/mycobot-teleop-investigation.md`, entry "a staircase".
 
+**On the arm, 2026-10-08** (`ik_eps:=1e-10` on `run_robot.sh`, added in
+`743f57e`; ten station passes, factory gains, scripted x±/y±/z± holds from
+the ready pose). How much each command step differs from the one before:
+
+| | teleop's points, mean / worst | bridge's frames (RViz), mean / worst |
+|---|---|---|
+| 30% stick, as shipped (2 passes) | 29% / 151% | 7–9% / 70–77% |
+| 30% stick, `ik_eps` 1e-10 (2 passes) | **0% / 3%** | **1% / 3%** |
+| 60% stick, as shipped (2 passes) | 24–27% / 593–719%, 45–46 backward steps | 7–8% / 189–238% |
+| 60% stick, `ik_eps` 1e-10 | **0% / 2%**, 1 backward | 3% / 217% |
+
+Joints moving over 5 °/s followed their goals twice as evenly at 30% (spread
+of goal minus position 0.083–0.089° against 0.166–0.179°), and no better at
+60%. Teleop's 50 Hz held (worst interval 21.7 ms against 22.2 as shipped);
+one controller-manager overrun of 10.6 ms in 1 of 3 tight passes, none in 7
+others; all 570 arm_teleop tests pass with it as the default, in 81 s against
+39 s. **It also lets Normal reach its designed per-joint speed**: as shipped,
+joint3 hit its ceiling, dropped 18% in one write and sagged to 0.31° a write;
+at 1e-10 it held 0.49. Making it the default is the operator's call.
+
+### Finding 5 — many joints at once is not itself a cause; D helps the servos a little. 2026-10-08
+
+*Measured with every servo at factory gains, PID tuning kept as a separate
+track, on the operator's instruction.*
+
+- **Each of joints 1–3 is as smooth moving with the others as alone**, at
+  1.5, 3 and 7 °/s (roughness 0.075/0.080, 0.171/0.181, 0.088/0.088° at
+  1.5 °/s). A multi-joint move is rough because it makes some joints slow:
+  roughness is 0.075–0.18° at 1.5 °/s and at the encoder floor at 7.
+- **Joint2 is the worst**, and lopsided: lowering, it stick-slips (0.22–0.28°,
+  freezes to 0.6 s); lifting, it waits 0.4–0.6 s and then moves cleanly.
+- **D, swept 8–64 on joints 1–3 (row 11), damps the slips by 9–43%** where
+  repeated (joint1 1.5 °/s 0.086 → 0.057°; joint2 3 °/s lowering 0.115 →
+  0.066°), not at all on joint2 lowering at 1.5 °/s, and not on joint3.
+  Written for two station passes (row 12) it was inside the noise. P 40–50
+  shortens start delays, and on joint1 overshoots ~0.5° because the lead is
+  sized for P 15.
+- **Dither** (±0.2–0.6° flipped every write or two) does not help, and above
+  ±0.4° makes it worse. **Fast speed** does not help.
+- **The old "stalls ~60% below 2 °/s" overstated it**: a perfect servo would
+  score 30–75% there on that measure, from the 0.088° encoder step.
+  `scripts/mycobot_bus_score.py` scores what does not saturate.
+- **Untested:** the lead slides in at 0.3° a write, so a move's first writes
+  run several times a slow joint's speed - a start-of-move lurch.
+
+### Finding 6 — the bus probe walked the arm down. FIXED
+
+Every probe run commanded all six joints at the pose it had just MEASURED.
+A joint carrying gravity rests a little below its goal, so each run asked for
+a little less: about 90 runs on 2026-10-08 took joint2 from −20° to −78° and
+joint4 from −21° to −52°, 0.5–0.8° a run, until the operator saw the arm
+nearly touching the table. Since `4e549ce` every run commands a fixed
+`--pose` and refuses to start more than 3° from it.
+
 ### To repeat any of it
 
 With the stack down and no relay, from `~/arm_ws` (`192.168.50.2` while the
 arm keeps the address of section 2):
 
 ```bash
-# one joint, streamed like teleop, every bus byte kept; --lead 1.2 to compare
-ssh er@192.168.50.2 '/usr/bin/python3 - --joint 1 --deg 6 --mode stream --degps 7' < scripts/mycobot_bus_probe.py > bus.txt
+# one joint, streamed like teleop, every bus byte kept; --lead 1.2 to compare.
+# --pose is the six angles every run commands as its base (Finding 6)
+ssh er@192.168.50.2 '/usr/bin/python3 - --joint 1 --deg 6 --mode stream --degps 7 --pose 3,-20,-50,-20,5,102' < scripts/mycobot_bus_probe.py > bus.txt
+# several at once, each at its own speed and lead
+ssh er@192.168.50.2 '/usr/bin/python3 - --joint 1,2,3 --deg 4 --mode stream --degps 7,1.5,3 --lead 1.2,0.9,0.8 --pose 3,-20,-50,-20,5,102' < scripts/mycobot_bus_probe.py > multi.txt
+python3 scripts/mycobot_bus_score.py multi.txt                 # per leg and joint
+python3 scripts/mycobot_bus_score.py tap.log --moves --summary # a station run
 # a whole station run, servo positions included
 ssh er@192.168.50.2 '/usr/bin/python3 - --tap' < scripts/jetson_relay.py > tap.log
 # then, with the stack up on the same domain:
@@ -3014,13 +3075,13 @@ which counts the operator's pauses.
 **Sweeping a joint's servo tuning** (writes servo registers; undo row first):
 
 ```bash
-ssh er@192.168.50.2 "/usr/bin/python3 - --joint 1 --deg 4 --speeds 1.5,7 --tune 'base;P=25;P=32;base'" < scripts/mycobot_bus_probe.py > sweep.txt
+ssh er@192.168.50.2 "/usr/bin/python3 - --joint 2 --deg 4 --speeds 1.5,3,7 --lead 0.9 --tune 'base;D=16;D=64;base' --pose 3,-20,-50,-20,5,102" < scripts/mycobot_bus_probe.py > sweep.txt
 ```
 
-It refuses unless joint1 reads factory, puts the found values back in a
+It sweeps joint 1, 2 or 3, refuses unless the joint reads factory, puts the found values back in a
 `finally` that also runs on SIGHUP/SIGTERM, and abandons a setting that
-hunts. Each setting starts where the last stopped, so joint1 creeps (about
-0.65° a setting). The board's frames for this: read
+hunts. Every setting starts from `--pose` (before 2026-10-08 each started where the last stopped, and joint1 crept about
+0.65° a setting - the same walk as Finding 6). The board's frames for this: read
 `fe fe 04 53 <servo> <register> fa` → `fe fe 03 53 <value> fa`; write
 `fe fe 05 52 <servo> <register> <value> fa` → `fe fe 03 52 01 fa`.
 `scripts/mycobot_servo_params.py` exits 2 whenever any register differs from

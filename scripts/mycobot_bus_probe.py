@@ -2,8 +2,8 @@
 r"""
 Move one joint a little and record every byte the arm's serial port carries.
 
-    ssh er@192.168.0.184 '/usr/bin/python3 - --joint 1 --deg 4 --mode stream' \
-        < scripts/mycobot_bus_probe.py > bus.txt
+    ssh er@192.168.50.2 '/usr/bin/python3 - --joint 1 --deg 4 --mode stream \
+        --pose 3,-20,-50,-20,5,102' < scripts/mycobot_bus_probe.py > bus.txt
     python3 scripts/mycobot_bus_decode.py bus.txt
 
 Runs ON THE JETSON, piped in over SSH, and writes nothing there - the same

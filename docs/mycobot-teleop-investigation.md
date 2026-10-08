@@ -1955,7 +1955,10 @@ joints 2, 3 (never retuned), drives 1-3     53-73%       16-33%        5-11%
 ```
 
 **Commanded below 2 deg/s, a joint stalls about 60% of the time in real
-driving, whatever the lead or joint1's P** - which is why the operator saw no
+driving, whatever the lead or joint1's P** *(2026-10-08: this measure
+saturates there - a perfect servo would show no change on 30-75% of its
+polls below 2 deg/s, from the 0.088 deg encoder step alone - so the 60% is
+largely rounding; see the entry "a fourth session")* - which is why the operator saw no
 difference. The controlled sweep's gains (shorter standstills, smaller slips)
 are real but do not change how often a slowly commanded joint sticks. What
 does is the commanded speed itself: ~60% below 2 deg/s, 5-25% above 5. The
@@ -1964,7 +1967,179 @@ differ between drives for the untouched joints too, so they reflect how each
 drive was driven (and the second lead's slides, which count as command motion
 here), not the tuning.
 
-## HANDOFF - where this stands, 2026-10-07
+### 2026-10-08 - a fourth session on the arm: many joints are not the cause, the IK tolerance is, D helps the servos a little
+
+The operator asked for "a ton of testing on the physical robot", to treat
+RViz and the joint states that feed it as an accurate picture, to consider D
+gain "which is meant to dampen oscillation", and to remember that "a lot of
+jerkyness happens when trying to control multiple joints at once". Midway they
+added a rule that shaped everything after it: **"pid tuning of servos should be
+separate from trying to solve other potential causes of jitter/error ... go
+back to the original pid gains that came with the arm so you have a good
+baseline."** Joint1 was put back from P 32 to the factory 15 (row 10 undone,
+read back 15; a full read of joints 1-3 differed in that register only), and
+every non-PID test below ran on factory gains.
+
+**On "RViz is accurate".** On the real arm `/joint_states`, and so RViz, is
+what `mycobot_bridge` SENT. So both were measured: the command stream (what
+RViz draws) and the servos' own positions from the bus.
+
+#### First, the old stall measure saturates below 2 deg/s
+
+The third drive's "a joint commanded below 2 deg/s stalls ~60% of the time,
+whatever the tuning" counted polls with no change in position. A servo reports
+0.088 deg steps, polled every ~40 ms, so a PERFECT joint at 1.5 deg/s moves 0.68
+of a step per poll and shows no change on about a third of its polls; at 0.5
+deg/s, three in four. Pooled over 0-2 deg/s, much of that 60% is rounding, which
+is one reason no tuning moved it. `scripts/mycobot_bus_score.py` (new) scores by
+measures that do not saturate - roughness (RMS from a fitted line, or from a
+0.48 s moving average for curved teleop moves), the longest freeze, slip size,
+and for station runs the spread of goal minus position - each beside what a
+perfect servo would show. The rounding floor for roughness is 0.025 deg.
+
+#### Several joints at once does not make any joint worse
+
+`mycobot_bus_probe.py --joint 1,2,3` (new) streams several joints together.
+Each of joints 1, 2 and 3 was moved 4 deg out and back alone, then all three
+together at the same per-joint speed, at 1.5, 3 and 7 deg/s, twice, factory
+gains, lead on as the bridge leads. Steady roughness (deg) and longest freeze
+(ms), means of 2 runs x 2 legs:
+
+```
+             1.5 deg/s                3 deg/s                  7 deg/s
+           alone      together      alone      together      alone      together
+joint1   0.075/230   0.080/230    0.078/103   0.064/ 90    0.013/46   0.012/47
+joint2   0.171/421   0.181/440    0.099/167   0.115/158    0.039/47   0.036/47
+joint3   0.088/233   0.088/260    0.081/121   0.089/140    0.046/44   0.055/64
+```
+
+**No joint is rougher for having company.** Joint2 at 1.5 deg/s while joint1
+ran at 7: 0.154, against 0.171 alone. Speed is what decides it: 0.075-0.18 at
+1.5 deg/s, near the rounding floor at 7. So multi-joint moves look jerky
+because they make some joints go slowly, not because the joints interfere.
+Joint2 is the worst: lifting it waits ~0.4-0.6 s to start and then moves
+cleanly; lowering it starts at once and stick-slips (roughness 0.22-0.28,
+freezes to 0.6 s) - gravity.
+
+A run of the same block with joint1 still at P 32, before the baseline rule,
+showed joint1 overshooting ~0.5 deg both ways: the lead (1.2 deg) is sized for
+P 15's lag, and at P 32 the lag is about half that.
+
+#### Dither does not help
+
+`--dither A` adds +-A to every moving joint's goal, flipping every write. Joint1
+at 1.5 deg/s: none 0.065-0.093, +-0.2 0.068-0.070, +-0.4 0.099-0.102, +-0.6
+0.15-0.29 with a 632 ms freeze; flipping every second write, 0.082-0.095.
+Joint2: no better, slightly worse. At 25 Hz writes the servos do not follow the
+dither fast enough to leave static friction. Not built into the bridge.
+
+#### A ratchet in my own test procedure, and the operator caught it
+
+**The operator: "can you straighten the arm some. it is close to touching the
+table".** It read joint2 -77.9 (the ready pose is -20), joint3 -70.5 (-50),
+joint4 -35.7 (-20). Every probe run started from the pose it MEASURED and
+commanded all six joints there; a gravity-loaded joint rests a little below its
+goal, so each run asked for a little less. About 90 runs took joint2 down
+0.5 deg and joint4 0.8 deg at a time, from the first run onwards. The arm was
+lifted back at 7 deg/s, and `4e549ce` makes every probe run command a fixed
+`--pose` and refuse if the arm stands more than 3 deg from it. The A1 and
+dither runs above were taken during the drift, but each comparison is between
+neighbouring runs a degree or two apart; the gain sweeps were thrown away and
+re-run at the ready pose.
+
+#### PID, as its own track: D helps a little; it does not show in teleop
+
+Each sweep, from factory, 4 deg out and back at 1.5, 3, 7 deg/s, factory
+values first and last (docs/mycobot-hardware.md s1 row 11). None hunted; each
+joint was put back and read back. At the ready pose, with the fixed probe:
+
+- **joint2** (factory P 32 D 8): D 64 the smoothest lowering, the others in
+  between and noisy; P 50 D 40 cut the lifting start delay 642 -> 242 ms.
+- **joint3** (P 32 D 8): nothing beyond the two factory runs' spread.
+- **joint1** (P 15 D 20): D 40-64 a little smoother at 1.5 deg/s; P 40 D 40
+  the smoothest but ~0.5 deg overshoot - the lead again.
+
+D 64 against factory, alternated three times each (rough, deg):
+
+```
+                        factory (3 runs)       D 64 (3 runs)          change
+joint1 1.5 out          0.084 0.077 0.096      0.058 0.058 0.055      -34%
+joint1 1.5 back         0.086 0.085 0.094      0.072 0.079 0.090       -9%
+joint1 3   out/back     0.071 / 0.090          0.054 / 0.065          -24/-28%
+joint2 1.5 lifting      0.100 0.102 0.095      0.090 0.089 0.091       -9%
+joint2 1.5 lowering     0.136 0.128 0.099      0.144 0.094 0.119       none
+joint2 3   lowering     0.111 0.118 0.117      0.076 0.065 0.057      -43%
+```
+
+**So D does damp the slips, as the operator expected - by 9-43%, where every
+D 64 run beats every factory run - but not the worst case (joint2 lowering at
+1.5 deg/s), and everything stays well above the 0.025 floor.** Written onto
+joints 1 and 2 for two station passes (row 12, put back after each), its
+effect was inside the noise of the factory passes. The registers match
+Feetech's STS layout (21 P, 22 D), so D is real; it is small at these speeds.
+
+#### The station stack: the IK tolerance is the command-stream jitter
+
+Ten passes of the real-arm stack (`run_robot.sh`, no GUI, relay `--tap`),
+`teleop_stream_probe.py` holding x+, x-, y+, y-, z+, z- for 2.5 s each from the
+ready pose, enclosure on, factory gains unless named. The command stream - the
+bridge's frames, which RViz draws - by how much each step differs from the
+one before:
+
+```
+                       teleop's points            bridge's frames (RViz)
+                       mean   worst   backward    mean   worst
+30% as shipped (x2)    29%    151%      0          7-9%   70-77%
+30% Fast               28%    155%      0          11%    151%
+30% D 64 (x2)          29%    149%      0          8%     74%
+30% ik_eps 1e-10 (x2)   0%      3%      0          1%      3%
+60% as shipped (x2)    24-27% 593-719%  45-46      7-8%   189-238%
+60% ik_eps 1e-10        0%      2%      1          3%     217%
+```
+
+**`ik_eps:=1e-10` (the switch added in `743f57e`) removes the staircase of
+Finding 4 on the real arm, reproducibly.** At 60% the bridge's worst jump stays
+~200% either way - moves stopping at the enclosure, by the look of it, not
+checked. On the servos, the spread of goal minus position for joints moving
+over 5 deg/s halved at 30% (0.083 and 0.089 against 0.166 and 0.179) and did not
+change at 60% (0.125 against 0.113-0.115). Slow joints stick-slip the same
+either way - that is the servos.
+
+It also changes speed. Joint3's goal steps on x+, per 40 ms write:
+
+```
+as shipped  0.42 0.43 ... 0.50 0.51 0.50 | 0.46 0.41 0.43 ... 0.38 ... 0.33 0.31
+1e-10       0.43 0.44 ... 0.50 0.49 0.50 0.49 0.49 ... 0.49 0.49 0.49
+```
+
+As shipped, joint3 reaches its Normal ceiling (~0.51 deg a write, 12.7 deg/s),
+then drops 18% in one write and sags - joint4's staircase forcing the ladder
+to slow the move. At 1e-10 it holds the ceiling. So Normal reaches the speed it
+was designed for, up to ~30% faster in the second half of that move: a change
+the operator would notice.
+
+Cost: teleop's points stayed at 20.0 ms (p99 20.9, worst 21.7) against 20.0
+(p99 21.1-21.3, worst 21.8-22.2) as shipped. One controller-manager overrun
+(10.6 ms of a 10 ms cycle, a second after startup) in 1 of 3 tight passes, none
+in the other 7. With 1e-10 as the default, all 570 arm_teleop tests pass, in
+81 s instead of 39 s.
+
+**Fast speed does not help** (30%: 11% mean step change, worst 151%; servo
+spread 0.229 against 0.166-0.179).
+
+**One more thing the traces show, not yet tested:** a move's first three
+writes run ~70% fast (0.72 against 0.43 deg), the stiction lead sliding in at
+0.3 deg a write. For a joint commanded at 1.5 deg/s that is several times its
+speed for 160 ms - a start-of-move lurch on every slow joint.
+
+#### Where the arm and servos were left
+
+The arm went back to its starting pose (`7.64 -13.88 -10.19 -23.55 5.27
+101.42` against `8.61 -12.74 -9.49 -22.76 5.09 102.12`). **Every servo register
+is factory, joint1's P included** - row 10 is undone, and whether 32 goes back
+on is the operator's call. Refresh mode 1. No relay, no stack running.
+
+## HANDOFF - where this stands, 2026-10-08 (updated after the fourth session)
 
 **Why it jitters, in the order it matters:**
 
@@ -1987,8 +2162,32 @@ here), not the tuning.
    first number.
 3. **The upright rest pose** is doubly singular and sits 5 mm through the
    enclosure's body ceiling, so from there most directions crawl. Not fixed.
+4. **Measured 2026-10-08: the IK solver's stopping tolerance is the jitter in
+   the COMMAND stream** - what RViz draws. With `ik_eps:=1e-10` teleop's
+   points go from a 29% mean (151% worst) step-to-step change to 0% (3%),
+   the bridge's frames from 7-9% (77%) to 1% (3%), and fast joints follow
+   their goals twice as evenly. Switch added, default unchanged (entry "a
+   fourth session").
+5. **Several joints at once is not itself a cause** (2026-10-08): each joint
+   is as smooth with company as alone at the same speed. Multi-joint moves
+   are rough because they make some joints slow, and slow is where the
+   servos stick-slip. D 64 damps that by 9-43% on the probe, too little to
+   show in teleop; dither and Fast do not help.
 
-**Waiting on the operator, in order:**
+**Waiting on the operator (2026-10-08), first:**
+
+- **Make `ik_eps` 1e-10 the default?** It removes the command-stream
+  staircase on the arm, holds teleop's 50 Hz, and passes every test; it also
+  lets Normal reach its designed per-joint speed (up to ~30% faster in parts
+  of a move), and doubles the test suite's time. One controller overrun in 3
+  tight passes against none in 7 is worth watching. Until then:
+  `ik_eps:=1e-10` on `run_robot.sh`.
+- **Joint1's P: back to 32, or stay factory?** It is factory (15) now, for
+  the baseline rule; row 10 has both commands.
+- **Next to test:** the lead sliding in at 0.3 deg a write makes every move's
+  start a lurch for slow joints (entry "a fourth session", last part).
+
+**Waiting on the operator, from 2026-10-07, in order:**
 
 1. ~~**Look at it.**~~ **Answered by the operator's own driving:** jerky
    when many joints move (Cartesian, HEAD), smooth one joint at a time.
@@ -2030,12 +2229,18 @@ here), not the tuning.
    Next recorded drive: start the recorder when the station is UP, not when
    the operator is told to start (entry "the third drive").
 
-**State at this update** (2026-10-08, after the third drive): the arm is
+**State at this update** (2026-10-08, after the fourth session): the arm is
+back at the pose it started that session in, nearly upright. **Every servo
+register on every joint is factory, joint1's P included** (row 10 undone;
+rows 11 and 12 made and undone, each proved by a read). Refresh mode 1. No
+relay, no stack running.
+
+~~**State at this update** (2026-10-08, after the third drive): the arm is
 where the operator left it. **Joint1 runs P 32 (undo row 10); every other
 servo register on every joint is factory** - rows 7, 8 and 9 were made and
 undone, each proved by a full read. Refresh mode 1. No relay, no recorder,
 nothing of these sessions running. The OptiPlex's `192.168.50.220` on `eno1`
-is saved in its wired profile.
+is saved in its wired profile.~~ Superseded by the paragraph above.
 
 ~~(after the speed run): the arm is upright at
 `[-10.81, -7.20, -1.23, -3.51, 14.58, 103.44]`, refresh mode 1, no relay
@@ -2284,3 +2489,23 @@ desktop icon drives the arm.
     would kill it before its `finally` - leaving a swept value on a servo. A
     SIGHUP handler fixed it, and a SIGHUP sent mid-rehearsal proved it, before
     the arm ever ran it.
+29. **A test that starts from where the arm IS walks the arm.** Every probe
+    run commanded all six joints at the pose it had just measured. Under
+    gravity a joint rests a little below its goal, so 90 runs took joint2
+    58 deg toward the table, half a degree at a time, and every run looked
+    fine on its own. The operator saw it; no number did. Command a fixed
+    reference, and refuse to start from anywhere else (2026-10-08).
+30. **Check what a metric reads for a perfect device before trusting its
+    floor.** "Stalls ~60% below 2 deg/s whatever the tuning" was measured
+    with a still-poll count that a perfect servo would score 30-75% on,
+    from encoder rounding alone. That is why nothing moved it.
+31. **A test the operator asked to keep separate stays separate.** PID
+    tuning and every other cause were measured apart, each other cause on
+    factory gains. Joint1 at P 32 had been making the lead overshoot ~0.5
+    deg, which a mixed test would have blamed on whatever else changed.
+32. **Fit the measure to the motion.** A straight-line fit scored a teleop
+    move's normal slow-down as 1 deg of "roughness", the commands' included.
+    When the command itself scores rough, suspect the measure first.
+33. **A background job started without job control ignores SIGINT, and
+    cannot trap it.** The stack sat through `kill -INT` for 20 s; `kill
+    -TERM` stopped it at once. Stop backgrounded launches with TERM.
