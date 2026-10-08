@@ -144,13 +144,35 @@ def find_reply(buf, opcode):
     return None
 
 
-def with_strict_reads(base):
+def tap_line(kind, data, t0=time.monotonic()):
+    """
+    One line of a --tap capture: S (sent) or R (received), ms, hex.
+
+    The format scripts/mycobot_bus_decode.py reads, so a teleop run through
+    the relay decodes exactly like a scripts/mycobot_bus_probe.py run.
+    """
+    if data:
+        sys.stdout.write('%s %.2f %s\n' % (kind, (time.monotonic() - t0) * 1e3,
+                                           bytes(data).hex()))
+        # Every line: the relay leaves through os._exit when its session
+        # ends (die_with_session), which flushes nothing.
+        sys.stdout.flush()
+
+
+def with_strict_reads(base, tap=False):
     """Return the vendor's class with read() replaced and write() cleaned up."""
     class StrictRelay(base):
         """Elephant's MycobotServer, answering every command the board answers."""
 
         def write(self, command):
             """Drop any stale input, then send exactly as the vendor does."""
+            if tap:
+                # What would be dropped is the servo bus's traffic since the
+                # last reply - the board's sync-writes and position polls.
+                # --tap keeps it. Its time is when it was drained, not when
+                # it arrived; the order is exact.
+                tap_line('R', self.mc.read(self.mc.in_waiting))
+                tap_line('S', command)
             self.mc.reset_input_buffer()
             base.write(self, command)
 
@@ -163,6 +185,8 @@ def with_strict_reads(base):
             while time.time() - started < wait:
                 chunk = self.mc.read(self.mc.in_waiting or 1)
                 if chunk:
+                    if tap:
+                        tap_line('R', chunk)
                     buf += chunk
                     reply = find_reply(buf, opcode)
                     if reply is not None:
@@ -327,6 +351,11 @@ def main(argv=None):
                    help="use Elephant's own read(), which loses replies on "
                         'this arm; for comparison only. See the module '
                         'docstring')
+    p.add_argument('--tap', action='store_true',
+                   help='print every byte to and from the board, servo-bus '
+                        'traffic included, as S/R lines on stdout, for '
+                        'scripts/mycobot_bus_decode.py. Implies '
+                        '--vendor-log none. Writes nothing to this machine')
     p.add_argument('--vendor-log', choices=('console', 'file', 'none'),
                    default='console',
                    help='console: no server.log, keep their stdout (default). '
@@ -342,12 +371,16 @@ def main(argv=None):
     if not args.no_reuseaddr:
         allow_rebind()
 
+    if args.tap:
+        if args.vendor_parser:
+            sys.exit('--tap needs our parser; drop --vendor-parser')
+        args.vendor_log = 'none'
     quiet_vendor_log(args.vendor_log)
 
     sys.path.insert(0, args.vendor_dir)
     from Server_280 import MycobotServer          # noqa: E402 - path first
     server_cls = MycobotServer if args.vendor_parser \
-        else with_strict_reads(MycobotServer)
+        else with_strict_reads(MycobotServer, tap=args.tap)
 
     print('relay: %s @ %d  ->  %s:%d' % (args.device, args.baud,
                                          args.bind, args.port))

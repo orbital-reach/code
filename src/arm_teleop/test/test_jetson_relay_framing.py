@@ -273,4 +273,29 @@ def test_the_strict_parser_is_the_default():
     source = RELAY.read_text()
     assert "p.add_argument('--vendor-parser', action='store_true'," in source
     assert 'server_cls = MycobotServer if args.vendor_parser' in source
-    assert 'else with_strict_reads(MycobotServer)' in source
+    assert 'else with_strict_reads(MycobotServer, tap=args.tap)' in source
+
+
+def test_tap_keeps_the_bytes_write_would_drop(relay, capsys):
+    """
+    --tap logs the servo-bus traffic before the reset, then the command.
+
+    Those bytes are the board's own position polls during motion - the only
+    encoder record a teleop run has, since the bridge never reads while it
+    drives. scripts/mycobot_bus_decode.py reads these S/R lines.
+    """
+    port = FakeSerial(bytes([0xff, 0xff, 0x07, 0x02, 0x01, 0xf5]), chunk=64)
+    node = object.__new__(relay.with_strict_reads(VendorStandIn, tap=True))
+    node.mc = port
+    node.write(GET_ANGLES)
+    lines = capsys.readouterr().out.split('\n')
+    assert lines[0].startswith('R ') and lines[0].endswith(' ffff070201f5')
+    assert lines[1].startswith('S ') and lines[1].endswith(' ' + bytes(GET_ANGLES).hex())
+    assert port.calls == ['reset', ('write', GET_ANGLES)]
+
+
+def test_without_tap_nothing_is_printed(relay, capsys):
+    """The default relay stays quiet; only --tap prints bytes."""
+    port = FakeSerial(bytes([0xff, 0xff, 0x07, 0x02, 0x01, 0xf5]), chunk=64)
+    _strict(relay, port).write(GET_ANGLES)
+    assert capsys.readouterr().out == ''
