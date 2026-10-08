@@ -580,6 +580,23 @@ trusting either result:
 python3 -c "import arm_station; print(arm_station.__file__)"   # install/... or src/...?
 ```
 
+**Re-hit 2026-10-07, the other way round.** 73 tests run from
+`src/arm_station` passed with a new `ControlPanel.set_speed`, and then a
+headless render run from `~/arm_ws` died with
+
+```
+AttributeError: 'ControlPanel' object has no attribute 'set_speed'
+```
+
+because it imported the installed copy; `colcon build --packages-select
+arm_station` fixed it. The session worked that out from the install tree
+before searching here, and this section had the answer but not the error,
+which is why the error is now quoted. The same day, a fresh `env -i`
+environment imported `arm_teleop` and `arm_hardware` from `build/`, which
+symlinks to `src/`, and only `arm_station` from a copy. So a teleop edit
+reaches the icon the moment it is saved, and a station edit only after a
+build.
+
 To test the source tree from the root, put it first:
 `PYTHONPATH=$PWD/src/arm_station:$PYTHONPATH`. Otherwise rebuild before every
 run. Tests that read files by path, such as `test_sim_cameras.py` and

@@ -2849,6 +2849,30 @@ Options, all the operator's: a ready pose the station moves to at startup
 higher ceilings in `enclosure.yaml`. From joint2 −20°, joint3 −50°,
 joint4 −20°, every direction ran smoothly on the real arm.
 
+### Finding 4 — the IK solver's stopping tolerance makes steps uneven. OPEN
+
+*Measured later on 2026-10-07, in-process, no arm.* Every IK rung in
+`cartesian_teleop` is KDL's LMA at its default eps of 1e-5, with orientation
+weighted 0.01, so a solve may stop with orientation about 1e-3 rad off.
+Joint4 absorbs it, and its step is a **staircase** in step size, not a line:
+jumps of about 2.2 mrad, half of Normal's per-tick ceiling, between
+neighbouring step sizes. The ladder's speed rescale assumes a line, so where
+joint4 sets the speed it lands below a stair, and near one it alternates
+sides, a two-tick ripple in the commanded step.
+
+| Normal, full stick, real arm geometry and enclosure | eps 1e-5 | eps 1e-10 |
+|---|---|---|
+| tool speed, 10 moves from the ready and mid poses | baseline | 3–9% faster |
+| tick-to-tick ripple in the tool's step | 0.002–0.034 of a step | 0.001–0.007 |
+| worst time for one tick | 1.5 ms | 10.7 ms, once |
+
+From the tests' home pose, z+, the gap is larger (the ladder landing at 0.38
+of the step against 0.53, ripple 0.047 against 0.001), and the head-mode tilt
+reaches 47% of its command instead of 32%. **Not changed:** the eps is in
+every rung and mode, it moves Normal's speed, and that 10.7 ms tick needs a
+long timing run on the station before it is trusted. The working record is
+`docs/mycobot-teleop-investigation.md`, entry "a staircase".
+
 ### To repeat any of it
 
 With the stack down and no relay, from `~/arm_ws` (`192.168.50.2` while the

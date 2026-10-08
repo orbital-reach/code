@@ -1674,17 +1674,92 @@ Fast                  1.1-1.5x                13.9-17.2 (ceiling 17.2)
 **Found on the way, not fixed: the ladder loses more at a smaller ceiling.**
 From the tests' home pose, z+ at Normal settled at 0.33 of the full step
 with joint4 at its ceiling, while Fast settled at 0.52 with the same joint
-binding. The speed rescale assumes joint motion scales with the step, and
-joint4's orientation-holding share of the motion does not. The end of the
-Normal trace also showed a two-tick ripple (0.36-0.49 of the step), the same
-family as the sawtooth fixed this morning. Normal's numbers are bit-identical
-to before today's change, so both predate it. It is why Slow under-delivers
-(0.33x in the worst direction, not 0.5x) and Fast sometimes over-delivers in
-tool speed, never in joint speed.
+binding. ~~The speed rescale assumes joint motion scales with the step, and
+joint4's orientation-holding share of the motion does not.~~ **That
+explanation was written without being tested, and it was wrong; see the next
+entry, where it was measured.** The end of the Normal trace also showed a
+two-tick ripple (0.36-0.49 of the step), the same family as the sawtooth fixed
+this morning. Normal's numbers are bit-identical to before today's change, so
+both predate it. It is why Slow under-delivers (0.33x in the worst direction,
+not 0.5x) and Fast sometimes over-delivers in tool speed, never in joint
+speed.
 
 **Not yet seen:** nobody has driven Slow or Fast on the arm. Slow is the one
 to watch, because more of its joint motion sits near the ~2 deg/s where the
 servos stick-slip.
+
+### 2026-10-07 - the IK solver's stopping tolerance makes joint4's step a staircase
+
+The entry above gave the ladder's low landing an explanation nobody had
+tested: joint motion containing a part that does not scale with the step.
+Measured, in-process and with no arm (`cartesian_teleop` from the tests' home
+pose `0, 0.11, -2.02, 1.00, -0.10, -0.10` rad, bare flange, z+ held). After 10
+ticks, each candidate step fraction s was solved with the ceiling lifted, and
+joint4's step written as a share of its ceiling:
+
+```
+s                    0.1    0.2    0.3    0.4    0.5    0.6    0.7    0.8    0.9    1.0
+Normal (4.44 mrad)  0.183  0.498  0.598  1.093  1.252  1.411  1.570  1.729  1.888  2.046
+Fast   (6.00 mrad)  0.011  0.300  0.400  0.786  0.943  1.100  1.258  1.415  1.572  1.729
+```
+
+**Not a line, and not a line plus an offset: a staircase.** About 0.16 of a
+ceiling per 0.1 of s, then a jump of half a ceiling between neighbouring
+steps (0.3 to 0.4 here; 0.5 to 0.6 at tick 37). The jump is the same SIZE at
+both speeds, 2.2 mrad at Normal and 2.3 at Fast, so it eats more of Normal's
+smaller ceiling. That is why Normal lands lower. The ladder's speed rescale
+assumes joint motion is linear in s, lands below a stair, and near one it
+alternates sides: the two-tick ripple.
+
+**A fixed-size jump pointed at the solver's stopping tolerance.** Every IK
+rung is `ChainIkSolverPos_LMA` at KDL's default eps of 1e-5, with orientation
+weighted 0.01. LMA stops wherever the weighted error falls under eps, so
+orientation can be left about 1e-3 rad off, and joint4, which mostly sets
+orientation here, absorbs it. Tested by swapping the exact rung for the same
+solver at eps 1e-10 and changing nothing else:
+
+```
+z+ from the tests' home pose, 50 ticks   mean s   tick-to-tick change in s   ms/tick
+eps 1e-5,  Normal                          0.377      0.047                     1.0
+eps 1e-5,  Fast                            0.541      0.001                     0.7
+eps 1e-10, Normal                          0.528      0.001                     0.6
+eps 1e-10, Fast                            0.535      0.001                     0.6
+```
+
+**Confirmed: at eps 1e-10 the staircase and the ripple go, and Normal lands
+where Fast does.** From the arm's real driving poses (ready and
+`30,-30,-60,0,0,0`, tcp, the shipped enclosure, Normal, full stick, 2 s) the
+effect is smaller:
+
+```
+            eps 1e-5               eps 1e-10
+            tool mm/s  ripple      tool mm/s  ripple      (ripple: mean tick-to-tick
+ready x+       9.2     0.013         10.0     0.002        change in the tool's step,
+ready x-      17.3     0.019         18.4     0.003        as a share of a full step)
+ready y-      21.8     0.025         23.8     0.007
+ready z+       8.7     0.013          9.4     0.002
+mid   x-      14.9     0.027         15.8     0.002
+mid   z-      21.8     0.034         22.9     0.001
+```
+
+These are the six moves with the most ripple at 1e-5. The other four had
+less (0.002-0.012) and went the same way. y+ from the ready pose and y- from
+mid, where no joint reached its ceiling, were unchanged (37.0 mm/s, no
+ripple). So from where the arm is actually driven, the tight tolerance gives
+3-9% more tool speed and a ripple of 0.007 or less instead of up to 0.034.
+**The cost to watch is time:** one tick at eps 1e-10 took 10.7 ms (mid, x-)
+against a worst of 1.5 ms at 1e-5, and the loop has 20 ms.
+
+**It also explains part of an old open question.** `test_head_mode.py`'s
+tilt test records that tilt "DOES NOT SCALE with the others", and names this
+same eps and weight as a suspect. HEAD-mode tilt from the same home pose, 25
+ticks: 1.69 deg of the 5.30 commanded at eps 1e-5 (32%), 2.50 deg at 1e-10
+(47%). Part of it, then; not all.
+
+**Not changed.** The eps is in every IK rung and every mode, and changing it
+makes Normal 3-9% faster from the driving poses, which is the operator's
+speed. It needs the full test suite, a worst-tick timing over a long run on
+the station, and the operator watching it on the arm. HANDOFF item 6.
 
 ## HANDOFF - where this stands, 2026-10-07
 
@@ -1723,6 +1798,12 @@ servos stick-slip.
 5. **Try the Speed row** (later the same day, entry "every joint timed").
    Slow and Fast have only been replayed. Slow is the one to watch for
    stick-slip; if it is jerky, its share in `SPEED_SHARES` goes up.
+6. **A candidate smoothness fix, not made: tighten the IK solver's stopping
+   tolerance** (entry "a staircase"). The exact rung's LMA eps 1e-5 to 1e-10
+   took the ladder's ripple from up to 0.034 to 0.007 of a step, and gave 3-9%
+   more tool speed, from the driving poses. It changes Normal and every mode,
+   and one tick took 10.7 ms of the 20 ms budget, so it needs a long timing
+   run on the station and the operator's eyes on the arm first.
 
 **State at this update** (after the speed run): the arm is upright at
 `[-10.81, -7.20, -1.23, -3.51, 14.58, 103.44]`, refresh mode 1 (as found

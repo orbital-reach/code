@@ -592,6 +592,13 @@ def test_tilt_turns_about_the_frames_left_axis(arm):
     solver re-solves from an exact Cartesian target every tick, which predicts
     a constant lag rather than the proportional loss measured. Recorded as
     open rather than smoothed over.
+
+    PARTLY ANSWERED 2026-10-07: the eps is part of it. With the exact rung
+    rebuilt at eps 1e-10 and nothing else changed, the same 25 ticks from
+    HOME reach 47% of the commanded tilt instead of 32%. The solver stops
+    anywhere inside its tolerance, which makes joint4's step a staircase
+    (docs/mycobot-teleop-investigation.md, entry "a staircase"). The rest of
+    the shortfall, 53% at the tight eps, is still unexplained.
     """
     arm.press(BUTTON_HEAD_MODE)
     before = arm.elevation_deg()

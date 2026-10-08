@@ -103,6 +103,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | An expectation written where a finding belongs | `raspberry-pi.md` s7 — which is an **essay** on it | 3 |
 | Verifying with the wrong tool | this file, "assert the end state" | 1 |
 | `env -i` drops `XAUTHORITY`, and X11 refuses the GUI | `station-gui-testing.md` s4 | 1 |
+| `arm_station` installs as a copy: tests from `src/` pass while anything run from `~/arm_ws`, and the icon, import the old code | `station-gui-testing.md` s4 | 1 more, 2026-10-07 |
 
 The `pkill` one is the instructive failure. That session **did** grep for it,
 found it, wrote "already documented, I will reference rather than repeat" — and
@@ -190,6 +191,17 @@ Three rules, cheapest first:
 - **Assert the end state, not the edit.** `assert 'reference="camera_' not in text`
   after the fact catches what a per-edit assertion cannot.
 
+**When a count assertion fires, suspect the count before the file.** On
+2026-10-07 four edit scripts stopped before writing anything, and every time
+the file was fine and the expected number was wrong: a name counted inside a
+longer one (`_set_speed(` is also in `_on_set_speed(`), a total that forgot
+the uses, a kept paragraph sliced in the wrong order, and an end-state check
+run after the first of two edits to the same file. Each time `git diff --stat`
+came back empty, proving nothing had been written. So count whole tokens,
+assert each file's end state once, after all its edits, and check the diff
+before re-running. The gate worked four times; the fix is to the expectation,
+never to the gate.
+
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 
 **This repo writes long prose comments inside `.xacro` files**, and the natural
@@ -233,6 +245,7 @@ myCobot bring-up:
 |---|---|---|
 | "The plant is roughly 25 Hz with a ~40 ms round trip" (`raspberry-pi.md` s8) | 102.6 Hz, 8.8–10.7 ms | the conclusion drawn from it inverted; D-016 cites it too |
 | "ping is ~1 ms, so end-to-end should be 10–12 ms and 80–90 Hz" | 17.2 ms, 55.6 Hz | hid a hard 50 Hz ceiling on the teleop path |
+| "joint4's orientation-holding share of the motion does not scale with the step" (an explanation, `mycobot-teleop-investigation.md`, 2026-10-07) | a staircase from the IK solver's stopping tolerance: the same 2.2 mrad jump at every speed | nothing: an audit for "document your findings" measured it within the hour, and the mechanism it named would not even have produced the effect |
 
 **The second one is the lesson, because the arithmetic was right.** Ping really
 is ~1 ms. The model was incomplete — the relay's own single-threaded
