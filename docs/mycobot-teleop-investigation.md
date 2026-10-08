@@ -1876,6 +1876,35 @@ unwinding before the reversal. Teleop reverses constantly, so that matters.
 **Put back:** written 0, read back 0, and a full read of joint1 afterwards
 matched the read from before the trial in every register.
 
+### 2026-10-08 - joint1's P gain, 15 to 25 and back
+
+Since I = 1 lagged on reversals, P next: joint1's 15 is the softest on the
+arm, and joints 4-6 run 25. Undo row 8 was written and committed (`8026eaa`)
+before the write. P = 15 re-measured first, then P = 25, same tests:
+
+```
+joint1                                P = 15            P = 25
+stops short, 30 deg at 5 deg/s        0.90 / 1.09       0.56 / 0.65
+error needed to move it               0.90-1.34         0.56-0.90
+aimed past, then ends short           0.73 / 0.83       0.38 / 0.47
+comes back short                      0.97 / 1.05       0.62 / 0.79
+1.5 deg/s: first motion out/back      893 / 1849 ms     653 / 1172 ms
+1.5 deg/s: longest still out/back     833 / 1806 ms     602 / 1114 ms
+1.5 deg/s: lag out/back               1.17 / 1.32       0.80 / 0.85
+1.5 deg/s: polls standing still       45 / 57 of 68     45 / 48 of 68
+1.5 deg/s: slips, median size (max)   11, 0.44 (0.62)   16, 0.35 (0.53)
+```
+
+About 40% better on every lag and shortfall, near the 15/25 ratio - the dead
+zone behaves like friction over stiffness - and, unlike I, in both directions.
+Slow stick-slip stays: the joint stands still as often, and its slips are the
+size the I = 0 baseline's were (0.35 deg median), only more frequent. A guess
+that stiffer P would shrink each slip was tested and is not supported.
+**Put back:** written 15, read back 15, and joint1's full register read matched
+the one before in every register. (`mycobot_servo_params.py` exits 2 whenever
+any register differs from the factory table - here address 81, as it did
+before any trial - so its exit code is not a failure signal.)
+
 ## HANDOFF - where this stands, 2026-10-07
 
 **Why it jitters, in the order it matters:**
@@ -1915,9 +1944,12 @@ matched the read from before the trial in every register.
    points the icon at `.50.2`. Not yet launched from the icon.
 4. ~~**Servo tuning for the slow stick-slip**~~ **The joint1 I-gain trial
    is done and undone** (2026-10-08): I = 1 halves the dead zone and the
-   shortfall but not the stick-slip, and winds up on reversals. Joint1 is
-   back at I = 0. Untried: P (joint1's 15 is the softest) and the minimum
-   startup force. Each is a persistent write and the operator's call.
+   shortfall but not the stick-slip, and winds up on reversals. **P 15 -> 25
+   was tried next and undone too**: about 40% less lag and shortfall in both
+   directions, but slow stick-slip unchanged. Joint1 is back at P 15, I 0.
+   **Operator's call:** keep joint1 at P 25 (what joints 4-6 already run) as
+   a persistent change, then drive teleop with it. Untried: minimum startup
+   force (register 24).
 5. **Try the Speed row** (later the same day, entry "every joint timed").
    Slow and Fast have only been replayed. Slow is the one to watch for
    stick-slip; if it is jerky, its share in `SPEED_SHARES` goes up.

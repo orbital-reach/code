@@ -204,7 +204,7 @@ change is made.** A change with no row is a change we cannot promise to reverse.
 | 5 | DHCP reservation `3c:6d:66:a9:cf:5d` -> `192.168.0.184` on the Archer | **2026-09-30**, by the user | **not on the Jetson at all** — router-side, delete the entry at `http://192.168.0.1` |
 | 6 | Elephant's relay appends to `~/server.log` — **this happened before it was noticed**, on 2026-09-30 | happened, then suppressed | the file is Elephant's own, created by their earlier runs, capped at 10 MB with one backup. Nothing to undo; `jetson_relay.py --vendor-log console` (the default) now stops it entirely. See section 4 |
 | 7 | **the arm's servos, not the Jetson:** joint1 servo register 23 (I, the integral gain) from 0 to 1, for one stop-short trial (section 10, "three more things") | ~~PLANNED 2026-10-02, not made.~~ **MADE AND UNDONE 2026-10-08**, on the operator's pasted go-ahead: set to 1 (read back 1), joint1's stop-short cases and a slow bus capture run, set back to 0 (read back 0). A full read of joint1's registers afterwards matched the read taken before the trial, register for register. Only `scripts/mycobot_servo_params.py --set` writes it | `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 23 0`, then read it back as 0, which is also the factory value (`mycobot_data.xls`). A servo register may survive a power cycle, so undo it by **writing**, never by switching off and on |
-| 8 | **the arm's servos, not the Jetson:** joint1 servo register 21 (P, the proportional gain) from 15 to 25, for one stop-short trial and one slow bus capture (row 7 showed I does not cure slow stick-slip; joint1's P 15 is the softest on the arm, joints 4-6 run 25) | **PLANNED 2026-10-08, written before the change**, on the operator's pasted go-ahead | `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 21 15`, then read it back as 15, the factory value, and compare joint1's full register read with the one taken before. Undo by **writing**, never by a power cycle |
+| 8 | **the arm's servos, not the Jetson:** joint1 servo register 21 (P, the proportional gain) from 15 to 25, for one stop-short trial and one slow bus capture (row 7 showed I does not cure slow stick-slip; joint1's P 15 is the softest on the arm, joints 4-6 run 25) | ~~PLANNED 2026-10-08, written before the change~~ **MADE AND UNDONE 2026-10-08**, on the operator's pasted go-ahead: set to 25 (read back 25), stop-short cases and a slow bus capture run, set back to 15 (read back 15); joint1's full register read afterwards matched the one before, register for register | `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 21 15`, then read it back as 15, the factory value, and compare joint1's full register read with the one taken before. Undo by **writing**, never by a power cycle |
 
 Row 4 is the one that surprises people: it is not a file we can delete, it is
 the relay doing its job. Two things cannot own one serial port. It lasts
@@ -2869,9 +2869,29 @@ time (the script reads only once it has been still 1.8 s; whether it hummed
 was not asked), but it does **not** cure slow stick-slip, and the return leg lagged MORE —
 integral wind-up, error stored on the way out unwinding before the reversal.
 For teleop, which reverses constantly, that is a cost. Joint1 is back at
-I = 0. Untried levers: P (joint1's 15 is the softest on the arm) and the
-minimum startup force (register 24), each a persistent write needing the
-same undo discipline.
+I = 0.
+
+**Then P, 15 → 25** (row 8), same day, same tests, P = 15 re-measured first:
+
+| joint1 | P = 15 | P = 25 |
+|---|---|---|
+| stops short, 30° at 5 °/s | 0.90 / 1.09° | 0.56 / 0.65° |
+| error needed to move it | 0.90–1.34° | 0.56–0.90° |
+| comes back short | 0.97 / 1.05° | 0.62 / 0.79° |
+| at 1.5 °/s: delay before moving, out / back | 893 / 1849 ms | 653 / 1172 ms |
+| at 1.5 °/s: longest standstill, out / back | 833 / 1806 ms | 602 / 1114 ms |
+| at 1.5 °/s: lag, out / back | 1.17 / 1.32° | 0.80 / 0.85° |
+| at 1.5 °/s: polls standing still | 45 / 57 | 45 / 48 |
+| at 1.5 °/s: slip size, median (max) | 0.44° (0.62) | 0.35° (0.53), 16 slips not 11 |
+
+Everything about 40% better, close to the 15/25 ratio — the dead zone is
+friction over stiffness — and in BOTH directions, so no wind-up. It does not
+remove slow stick-slip: the joint still stands still as often, and each slip
+is about the size the I = 0 baseline's was (0.35° median); they just come
+more often. Joint1 is back at P = 15. **The candidate if the operator wants a
+persistent change:** P 25 on joint1, which only brings it to what joints 4-6
+already run; nobody has driven teleop with it yet. Untried: the minimum
+startup force (register 24).
 
 **What remains:** slow joints still stick-slip, now around the path instead
 of a degree behind it, and joints 2 and 3 still end where gravity puts them,
