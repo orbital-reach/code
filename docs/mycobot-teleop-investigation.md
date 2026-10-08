@@ -2190,7 +2190,20 @@ on is the operator's call. Refresh mode 1. No relay, no stack running.
 - **Joints 1 and 2 run D 64 since 2026-10-08** (hardware undo row 14), the
   setting that damped slow slips 9-43% on them in the repeats; joint3 stays
   at factory D 8.
-- **To ask: how do the IK default, joint1 P 40 and D 64 feel when driven?**
+- ~~**To ask: how do the IK default, joint1 P 40 and D 64 feel when
+  driven?**~~ **Answered 2026-10-08, the operator driving the station:**
+  "wow, i think that is actually smoother. and i am confirming that faster
+  speeds seem even smoother than slower speeds." The second half is what
+  the bus measured (entry "a fourth session"): roughness is set by each
+  joint's speed, near the encoder floor at 7 deg/s and worst below 2. Not
+  recorded, so no numbers for this drive; and one scripted Fast pass, taken
+  BEFORE the IK default changed, did not score better, so the eye and that
+  pass disagree on Fast - a recorded drive at each speed level would settle
+  it.
+- **Next, if wanted:** keep rows 13-14 as the arm's standing settings (the
+  operator's call; they are recorded as made, not kept); look at Slow, which
+  puts the most joints in the slow band; shrink joint1's lead to its lag at
+  P 40.
 - **Next to test:** the lead sliding in at 0.3 deg a write makes every move's
   start a lurch for slow joints (entry "a fourth session", last part).
 
