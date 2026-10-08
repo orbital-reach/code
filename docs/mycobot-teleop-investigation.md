@@ -1825,6 +1825,57 @@ The lever left for that is the servos' own tuning (HANDOFF item 4). And the
 IK's tolerance staircase (entry "a staircase") is what makes slow joints creep
 in steps, which is what tripped the first lead.
 
+### 2026-10-08 - the second drive, with the new lead; and joint1's I gain, tried and put back
+
+**The second drive** (`3b70f80` live; recorded as before - relay `--tap`
+first, `teleop_stream_probe.py --listen`, then the icon). About 81 s of
+input, all in HEAD mode: 6 moves at Normal, then 7 at Fast. Lined up against
+the recording by matching move lengths (a 7.5 s clock offset, every move
+within 0.1 s):
+
+```
+                                  first drive (old lead)   second drive (new lead)
+lead-sized goal jumps             219 in 121 s (0.55 s)     27 in 41 s (1.5 s)
+4-6 joint moves: still, median    30%                       16%
+             longest still, med   399 ms                    201 ms
+             lurches per joint    0.73                      0.49
+```
+
+The first drive mixed JOINT_EDIT, CARTESIAN and HEAD, the second was HEAD
+only and partly at Fast, so this is a direction, not a precise effect. What
+did not change: slow joints. Joint1 at 1.2-2.0 deg/s stood still 59-85% of a
+move, joint6 at 0.7-2.3 deg/s 28-91%. Normal against Fast inside this drive:
+median standstill 11% (4 moves) and 23% (7 moves) - different moves, so no
+evidence either way that Fast helps.
+
+**The I-gain trial** (`docs/mycobot-hardware.md` section 1 row 7), on the
+operator's pasted go-ahead. Read first: every tuning register on every joint
+matched the factory table - joint1 P 15, I 0, minimum startup force 0, dead
+zone 3 counts (0.26 deg). So the ~1.2 deg the joints wait is not a dead-zone
+setting; it is a soft P with no I against friction. Eleven non-tuning
+registers differ from the table (13 on joints 4-5, 38 on joints 4-6, 81 on
+all six), noted, untouched.
+
+```
+joint1                              I = 0             I = 1
+stops short, 30 deg at 5 deg/s      1.00 / 1.09       0.56 / 0.39
+a re-send helps                     no                0.56 -> 0.38
+error needed to move it             1.00-1.34         under 0.56 / 0.39-0.64
+aimed past, then ends short         0.65 / 0.92       0.03 / 0.04
+comes back short                    1.14 / 0.97       0.70 / 0.70
+1.5 deg/s: first motion out/back    894 / 1645 ms     607 / 1452 ms
+1.5 deg/s: polls standing still     48 / 55 of 68     42 / 49 of 68
+1.5 deg/s: lag out/back             1.16 / 1.27       0.55 / 1.43
+```
+
+I = 1 halves the shortfall and the error needed to move, and the joint
+settled every time (the script reads only once it has been still 1.8 s;
+whether it hummed was not asked). It does not cure stick-slip at 1.5 deg/s, and the return leg
+lagged more than before: integral wind-up, the error stored on the way out
+unwinding before the reversal. Teleop reverses constantly, so that matters.
+**Put back:** written 0, read back 0, and a full read of joint1 afterwards
+matched the read from before the trial in every register.
+
 ## HANDOFF - where this stands, 2026-10-07
 
 **Why it jitters, in the order it matters:**
@@ -1849,9 +1900,9 @@ in steps, which is what tripped the first lead.
 
 1. ~~**Look at it.**~~ **Answered by the operator's own driving:** jerky
    when many joints move (Cartesian, HEAD), smooth one joint at a time.
-   **Next: drive again with the new lead (`3b70f80`), recorded the same way**
-   - `jetson_relay.py --tap` up first, `teleop_stream_probe.py --listen`,
-   then the desktop icon - and compare per move with the first drive.
+   **Driven again with the new lead on 2026-10-08**: lead jumps 0.55 s ->
+   1.5 s apart, multi-joint standstill 30% -> 16% (entry "the second
+   drive"). **Still to ask: how the second drive looked to the operator.**
 2. **Where should driving start?** Options: the station moves the arm to a
    ready pose at startup (it would move on its own when the icon is opened -
    a decision, not a detail), or the operator presses HOME after setting a
@@ -1862,9 +1913,11 @@ in steps, which is what tripped the first lead.
    `192.168.50.2`, its group member's `laptop-direct` profile untouched; the
    OptiPlex's wired profile now also carries `192.168.50.220`, and `ros.env`
    points the icon at `.50.2`. Not yet launched from the icon.
-4. **Servo tuning for the slow stick-slip** - the I-gain trial already planned
-   (handoff of 2026-10-02, item 2, and `mycobot_hardware.md` section 1 row 7).
-   It writes a persistent servo setting, so it waits for the operator's words.
+4. ~~**Servo tuning for the slow stick-slip**~~ **The joint1 I-gain trial
+   is done and undone** (2026-10-08): I = 1 halves the dead zone and the
+   shortfall but not the stick-slip, and winds up on reversals. Joint1 is
+   back at I = 0. Untried: P (joint1's 15 is the softest) and the minimum
+   startup force. Each is a persistent write and the operator's call.
 5. **Try the Speed row** (later the same day, entry "every joint timed").
    Slow and Fast have only been replayed. Slow is the one to watch for
    stick-slip; if it is jerky, its share in `SPEED_SHARES` goes up.

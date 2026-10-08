@@ -203,7 +203,7 @@ change is made.** A change with no row is a change we cannot promise to reverse.
 | — | *(not a change)* our key in the **OptiPlex's** `~/.ssh/known_hosts` | 2026-09-30 | `ssh-keygen -R 192.168.0.184` — local to the OptiPlex, nothing on the arm |
 | 5 | DHCP reservation `3c:6d:66:a9:cf:5d` -> `192.168.0.184` on the Archer | **2026-09-30**, by the user | **not on the Jetson at all** — router-side, delete the entry at `http://192.168.0.1` |
 | 6 | Elephant's relay appends to `~/server.log` — **this happened before it was noticed**, on 2026-09-30 | happened, then suppressed | the file is Elephant's own, created by their earlier runs, capped at 10 MB with one backup. Nothing to undo; `jetson_relay.py --vendor-log console` (the default) now stops it entirely. See section 4 |
-| 7 | **the arm's servos, not the Jetson:** joint1 servo register 23 (I, the integral gain) from 0 to 1, for one stop-short trial (section 10, "three more things") | **PLANNED 2026-10-02, not made.** Only `scripts/mycobot_servo_params.py --set` writes it, and only after the operator's go-ahead | `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 23 0`, then read it back as 0, which is also the factory value (`mycobot_data.xls`). A servo register may survive a power cycle, so undo it by **writing**, never by switching off and on |
+| 7 | **the arm's servos, not the Jetson:** joint1 servo register 23 (I, the integral gain) from 0 to 1, for one stop-short trial (section 10, "three more things") | ~~PLANNED 2026-10-02, not made.~~ **MADE AND UNDONE 2026-10-08**, on the operator's pasted go-ahead: set to 1 (read back 1), joint1's stop-short cases and a slow bus capture run, set back to 0 (read back 0). A full read of joint1's registers afterwards matched the read taken before the trial, register for register. Only `scripts/mycobot_servo_params.py --set` writes it | `~/.venvs/mycobot/bin/python scripts/mycobot_servo_params.py --set 1 23 0`, then read it back as 0, which is also the factory value (`mycobot_data.xls`). A servo register may survive a power cycle, so undo it by **writing**, never by switching off and on |
 
 Row 4 is the one that surprises people: it is not a file we can delete, it is
 the relay doing its job. Two things cannot own one serial port. It lasts
@@ -2842,10 +2842,39 @@ joints the joints ran at a median 4.7 °/s, many at 0.4–3 °/s, and stood stil
 a median 30% of the move, often for 1–5.8 s at a time; one joint at a time ran
 at ~10 °/s and stood still 7%. A Cartesian or HEAD move makes some joints creep.
 
+**Driven on the arm with the new lead** (2026-10-08, the operator in HEAD
+mode, Normal then Fast, recorded the same way): lead-sized goal jumps fell
+from one every 0.55 s to one every 1.5 s, and in 4–6-joint moves the median
+standstill went 30% → 16% and the median longest standstill 399 → 201 ms.
+Different moves from the first drive, so a direction, not a precise figure.
+Slow joints still stuck: joint1 at 1.2–2.0 °/s stood still 59–85% of a
+move, joint6 at 0.7–2.3 °/s 28–91%.
+
+**The servos' I gain, tried on joint1 and put back** (section 1 row 7). Every
+tuning register read as the factory table first (joint1 P 15, I 0, configured
+dead zone 3 counts = 0.26°), so the ~1.2° the joints wait is a soft P with
+no I against friction, not a dead-zone setting.
+
+| joint1 | I = 0 | I = 1 |
+|---|---|---|
+| stops short, 30° at 5 °/s | 1.00 / 1.09° | 0.56 / 0.39° |
+| error needed to move it | 1.00–1.34° | under 0.56 / 0.39–0.64° |
+| aimed past, ends short | 0.65 / 0.92° | 0.03 / 0.04° |
+| at 1.5 °/s: polls standing still | 48 / 55 of 68 | 42 / 49 of 68 |
+| at 1.5 °/s: lag, out / back | 1.16 / 1.27° | 0.55 / 1.43° |
+
+I = 1 halves the dead zone and the shortfall, and the joint settled every
+time (the script reads only once it has been still 1.8 s; whether it hummed
+was not asked), but it does **not** cure slow stick-slip, and the return leg lagged MORE —
+integral wind-up, error stored on the way out unwinding before the reversal.
+For teleop, which reverses constantly, that is a cost. Joint1 is back at
+I = 0. Untried levers: P (joint1's 15 is the softest on the arm) and the
+minimum startup force (register 24), each a persistent write needing the
+same undo discipline.
+
 **What remains:** slow joints still stick-slip, now around the path instead
 of a degree behind it, and joints 2 and 3 still end where gravity puts them,
-±0.5–1.4°. The lever left is the servos' I gain, a persistent setting — the
-planned joint1 trial, section 1 row 7.
+±0.5–1.4°.
 
 ### Finding 3 — the upright rest pose is the worst place to drive from. OPEN
 
