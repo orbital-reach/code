@@ -114,10 +114,12 @@ def plan_goto(start, goal, degps, rate):
 # --tune: a joint's servo tuning, swept. Names -> servo registers (the layout
 # scripts/mycobot_servo_params.py reads), caps well inside its WRITABLE, and
 # the values the sweep insists on finding before it writes anything: the
-# factory table, except joint1's P, which has been 32 since 2026-10-08
-# (docs/mycobot-hardware.md section 1, row 10). If that row is ever undone,
-# joint1's 21 goes back to 15 here too, or the sweep refuses - which is the
-# point: it only writes over values it can name.
+# factory table. Joint1 ran P 32 for part of 2026-10-08 (docs/mycobot-
+# hardware.md section 1, row 10) and was put back to 15 on the operator's
+# instruction that servo tuning be measured apart from everything else,
+# from the gains the arm came with. If joint1 is ever kept at another P,
+# this must say so, or the sweep refuses - which is the point: it only
+# writes over values it can name.
 #
 # D's cap went 50 -> 64 on 2026-10-08, for a sweep of D on joints 2 and 3,
 # whose factory D 8 is the lowest on the arm. WRITABLE allows 100.
@@ -127,7 +129,7 @@ TUNE_REGS = {'P': (21,), 'D': (22,), 'I': (23,), 'F': (24,), 'DZ': (26, 27)}
 TUNE_CAPS = {'P': (1, 50), 'D': (0, 64), 'I': (0, 3), 'F': (0, 30),
              'DZ': (1, 10)}
 TUNE_EXPECTED = {
-    1: {21: 32, 22: 20, 23: 0, 24: 0, 26: 3, 27: 3},
+    1: {21: 15, 22: 20, 23: 0, 24: 0, 26: 3, 27: 3},
     2: {21: 32, 22: 8, 23: 0, 24: 0, 26: 3, 27: 3},
     3: {21: 32, 22: 8, 23: 0, 24: 0, 26: 3, 27: 3},
 }
