@@ -22,6 +22,12 @@ the arm, by the panel's own speeds.
 
 The input is the panel's: /joy at 20 Hz, one Cartesian axis at a time,
 held, then released. --deflect sets how far the stick is pushed.
+
+--listen SECONDS publishes NOTHING. It records the same four stages while
+someone else drives - the operator at the station - plus every /joy message
+(axes and buttons) and teleop's mode, speed level, selected joint, heading
+lock and blocked/halted flags, flushed to the CSV as it goes so a run cut
+short is not lost.
 """
 import argparse
 import csv
@@ -35,6 +41,90 @@ AXES = {'x+': (0, 1.0), 'x-': (0, -1.0), 'y+': (1, 1.0), 'y-': (1, -1.0),
         'pitch+': (4, 1.0), 'yaw+': (5, 1.0)}
 JOINTS = ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6']
 TOPICS = ('traj', 'cmd', 'sent', 'js')
+
+
+def listen(a):
+    """Record what someone else's driving does, publishing nothing."""
+    import rclpy
+    from rclpy.node import Node
+    from rclpy.qos import (DurabilityPolicy, QoSProfile,
+                           qos_profile_sensor_data)
+    from sensor_msgs.msg import Joy, JointState
+    from std_msgs.msg import Bool, String
+    from trajectory_msgs.msg import JointTrajectory
+
+    rclpy.init()
+    node = Node('teleop_stream_listener')
+    t0 = time.monotonic()
+    f = open(a.out, 'w', newline='')
+    w = csv.writer(f)
+    w.writerow(['t', 'topic'] + JOINTS)
+
+    def now():
+        return time.monotonic() - t0
+
+    def by_name(names, positions):
+        d = dict(zip(names, positions))
+        return [d.get(j, float('nan')) for j in JOINTS]
+
+    def on_js(tag):
+        def cb(msg):
+            w.writerow([now(), tag] + by_name(msg.name, msg.position))
+        return cb
+
+    def on_traj(msg):
+        if msg.points:
+            w.writerow([now(), 'traj']
+                       + by_name(msg.joint_names, msg.points[0].positions))
+
+    def on_joy(msg):
+        axes = list(msg.axes) + [0.0] * 9
+        w.writerow([now(), 'joy'] + axes[:9]
+                   + [''.join(str(int(b)) for b in msg.buttons)])
+
+    def on_state(name):
+        def cb(msg):
+            w.writerow([now(), 'event:%s=%s' % (name, msg.data)] + [''] * 6)
+        return cb
+
+    latched = QoSProfile(depth=1,
+                         durability=DurabilityPolicy.TRANSIENT_LOCAL)
+    node.create_subscription(JointTrajectory,
+                             '/arm_trajectory_controller/joint_trajectory',
+                             on_traj, 50)
+    node.create_subscription(JointState, '/mycobot/joint_commands',
+                             on_js('cmd'), qos_profile_sensor_data)
+    node.create_subscription(JointState, '/mycobot/joint_states',
+                             on_js('sent'), qos_profile_sensor_data)
+    node.create_subscription(JointState, '/joint_states', on_js('js'),
+                             qos_profile_sensor_data)
+    # Best effort, as the station's panel publishes it (JOY_QOS in
+    # arm_station's bridge.py): a reliable subscriber never matches a
+    # best-effort publisher, and recorded no /joy at all on 2026-10-07.
+    node.create_subscription(Joy, '/joy', on_joy, qos_profile_sensor_data)
+    for name in ('mode', 'speed', 'selected_joint', 'heading_lock'):
+        node.create_subscription(String, '/arm_teleop/' + name,
+                                 on_state(name), latched)
+    for name in ('blocked', 'halted'):
+        node.create_subscription(Bool, '/arm_teleop/' + name,
+                                 on_state(name), latched)
+    print('listening for %.0f s, publishing nothing; writing %s'
+          % (a.listen, a.out), flush=True)
+    end = time.monotonic() + a.listen
+    last_flush = time.monotonic()
+    try:
+        while time.monotonic() < end:
+            rclpy.spin_once(node, timeout_sec=0.05)
+            if time.monotonic() - last_flush > 1.0:
+                f.flush()
+                last_flush = time.monotonic()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        f.close()
+        node.destroy_node()
+        rclpy.shutdown()
+    print('done', flush=True)
 
 
 def record(a):
@@ -208,6 +298,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--out', default='stream.csv')
     p.add_argument('--analyze', metavar='CSV')
+    p.add_argument('--listen', type=float, metavar='SECONDS',
+                   help='record someone else driving; publish nothing')
     p.add_argument('--moves', default='x+,x-,y+,y-,z+,z-')
     p.add_argument('--deflect', type=float, default=0.3)
     p.add_argument('--hold', type=float, default=2.5)
@@ -219,6 +311,8 @@ def main():
     a = p.parse_args()
     if a.analyze:
         analyze(a)
+    elif a.listen:
+        listen(a)
     else:
         record(a)
 
