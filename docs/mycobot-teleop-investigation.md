@@ -1929,6 +1929,41 @@ A side effect worth knowing: each setting starts where the last stopped, and
 every return leg stops short, so joint1 crept 41.7 -> 52.1 deg over the
 sweep. Nothing else moved.
 
+### 2026-10-08 - the third drive, joint1 at P 32: measured fairly, the slow-joint stall rate did not move
+
+Joint1's P was set to 32 and kept (undo row 10), and the operator drove
+again. **The ROS recording missed it**: its 15-minute window was started
+when the operator was told to drive, and the station only opened about 12.5
+minutes later, so the window closed with idle panel input and no motion. The
+relay's `--tap` kept running - the station was using it - and caught the
+drive's 1,227 commands and the servos' positions, without inputs, mode or
+speed. (It was stopped once the station had closed.)
+
+**The per-move stillness used for drives 1 and 2 turned out to be unfair.**
+In free driving the commands inside one "move" pause, wobble by hundredths of
+a degree and reverse, so "the joint stood still" counted the operator's own
+pauses: joints 2 and 3 came out "still half the time" at an average 13
+deg/s. A measure that only counts poll intervals where the COMMAND moved,
+by commanded speed, compares the three drives fairly:
+
+```
+servo stalled while its command moved      <2 deg/s    2-5 deg/s    >5 deg/s
+joint1  drive 1 (old lead, P 15)              60%          12%          10%
+joint1  drive 2 (new lead, P 15)              59%          19%          23%
+joint1  drive 3 (new lead, P 32)              59%          25%          18%
+joints 2, 3 (never retuned), drives 1-3     53-73%       16-33%        5-11%
+```
+
+**Commanded below 2 deg/s, a joint stalls about 60% of the time in real
+driving, whatever the lead or joint1's P** - which is why the operator saw no
+difference. The controlled sweep's gains (shorter standstills, smaller slips)
+are real but do not change how often a slowly commanded joint sticks. What
+does is the commanded speed itself: ~60% below 2 deg/s, 5-25% above 5. The
+lever left is keeping joints out of the slow band. The 2-5 and >5 columns
+differ between drives for the untouched joints too, so they reflect how each
+drive was driven (and the second lead's slides, which count as command motion
+here), not the tuning.
+
 ## HANDOFF - where this stands, 2026-10-07
 
 **Why it jitters, in the order it matters:**
@@ -1946,6 +1981,10 @@ sweep. Nothing else moved.
    by a windowed, slid one in `3b70f80`, replayed but not yet driven**
    (entry "the operator drives"). This is why multi-joint moves look jerky
    and single joints do not: a multi-joint move makes some joints creep.
+   **Measured over three drives (entry "the third drive"): commanded below
+   2 deg/s, a joint stalls ~60% of the time whatever the lead or tuning;
+   above 5 deg/s, 5-25%.** No software or servo setting tried changes the
+   first number.
 3. **The upright rest pose** is doubly singular and sits 5 mm through the
    enclosure's body ceiling, so from there most directions crawl. Not fixed.
 
@@ -1973,8 +2012,8 @@ sweep. Nothing else moved.
    directions, but slow stick-slip unchanged. Joint1 is back at P 15, I 0.
    **Then a 16-setting sweep** (entry "joint1's tuning, swept"): P is the
    only lever, steadily better up to 40; nothing removes slow stick-slip.
-   **Operator's call:** keep joint1 at P 32 (joints 2 and 3's factory value)
-   as a persistent change, then drive teleop with it, recorded.
+   **Joint1 now runs P 32, kept on the operator's choice (undo row 10)**;
+   driven once, no measurable change in the slow-joint stall rate.
 5. **Try the Speed row** (later the same day, entry "every joint timed").
    Slow and Fast have only been replayed. Slow is the one to watch for
    stick-slip; if it is jerky, its share in `SPEED_SHARES` goes up.
@@ -1984,12 +2023,23 @@ sweep. Nothing else moved.
    more tool speed, from the driving poses. It changes Normal and every mode,
    and one tick took 10.7 ms of the 20 ms budget, so it needs a long timing
    run on the station and the operator's eyes on the arm first.
+7. **What is left to try, all the operator's call:** keep joints out of the
+   slow band - Fast as the default speed, which raises every joint's speed
+   by 1.35x, is the cheapest test, and a fair one now exists (the stall-rate
+   table above); or accept slow-joint stick-slip as these servos' limit.
+   Next recorded drive: start the recorder when the station is UP, not when
+   the operator is told to start (entry "the third drive").
 
-**State at this update** (after the speed run): the arm is upright at
-`[-10.81, -7.20, -1.23, -3.51, 14.58, 103.44]`, refresh mode 1 (as found
-today), no relay running, nothing of this session's running on the station.
-The OptiPlex's `192.168.50.220` on `eno1` is now saved in its wired profile,
-not runtime-only.
+**State at this update** (2026-10-08, after the third drive): the arm is
+where the operator left it. **Joint1 runs P 32 (undo row 10); every other
+servo register on every joint is factory** - rows 7, 8 and 9 were made and
+undone, each proved by a full read. Refresh mode 1. No relay, no recorder,
+nothing of these sessions running. The OptiPlex's `192.168.50.220` on `eno1`
+is saved in its wired profile.
+
+~~(after the speed run): the arm is upright at
+`[-10.81, -7.20, -1.23, -3.51, 14.58, 103.44]`, refresh mode 1, no relay
+running.~~ Superseded by the line above.
 
 ## Earlier HANDOFF - 2026-10-02 (updated after the stop-short run; see the one above first)
 
@@ -2215,3 +2265,22 @@ desktop icon drives the arm.
     and found it in minutes; replaying that recording through the real code
     then made the fix testable without the arm. Record real use before
     calling a fix done.
+25. **When the operator cannot see a difference, measure what the eye would,
+    and then sweep.** "It's really hard for me to tell the difference" turned
+    two hand-run trials into a 16-setting sweep scored from the servo bus in
+    three minutes. It found the one lever (P), and the drive afterwards
+    explained why the eye saw nothing: the thing it changes is not the thing
+    that jerks.
+26. **An average over someone's driving measures their driving too.** Per-move
+    stillness counted the operator's pauses as servo stalls and made a drive
+    look worse when it was only driven differently. Condition on the input:
+    count a stall only where the command moved.
+27. **A recording window started before the activity can end before it.** The
+    third drive's recorder ran its 15 minutes while the station was still
+    closed. Start recording when the thing to be recorded is up, or end it on
+    the operator's word, not on a clock.
+28. **Rehearse anything that writes to hardware against a fake that can be
+    interrupted.** The tuning sweep's rehearsal showed a dropped ssh session
+    would kill it before its `finally` - leaving a swept value on a servo. A
+    SIGHUP handler fixed it, and a SIGHUP sent mid-rehearsal proved it, before
+    the arm ever ran it.

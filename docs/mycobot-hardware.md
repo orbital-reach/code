@@ -2925,6 +2925,15 @@ factory.
 of a degree behind it, and joints 2 and 3 still end where gravity puts them,
 ±0.5–1.4°.
 
+**And in real driving none of it moved the number that matters.** Over three
+recorded drives (old lead at P 15, new lead at P 15, new lead with joint1 at
+P 32), counting only the moments a joint's command was moving: **commanded
+below 2 °/s, the servo stalled ~60% of the time in every drive**, on joint1
+and on the never-retuned joints 2 and 3 alike; above 5 °/s, 5–25%. The
+operator could not see the tuning changes, and this is why. The lever left
+is keeping joints out of the slow band — Fast as the default speed is the
+cheapest test — or accepting it as these servos' limit.
+
 ### Finding 3 — the upright rest pose is the worst place to drive from. OPEN
 
 Straight up, the arm is at two singularities at once (a straight elbow, and
@@ -2983,3 +2992,34 @@ python3 scripts/teleop_stream_probe.py --analyze stream.csv
 
 `MYCOBOT_LEAD_DEG=0,0,0,0,0,0` in the stack's environment switches the lead
 off for an A/B run.
+
+**Recording the operator's own driving** (passive; the operator drives):
+
+```bash
+# 1. the relay, tapped - the station reuses a relay that is already up
+ssh er@192.168.50.2 '/usr/bin/python3 - --tap' < scripts/jetson_relay.py > tap.log
+# 2. AFTER the station is up, on its domain and DDS profile; publishes nothing
+source scripts/station_env.sh && python3 scripts/teleop_stream_probe.py --listen 900 --out drive.csv
+```
+
+The recorder subscribes `/joy` best effort, as the panel publishes it; a
+reliable subscription records every topic EXCEPT `/joy`, with no error. The
+station's panel publishes `/joy` at 20 Hz even when idle, so `/joy` rows are
+not evidence of driving — teleop's `traj` rows are. Score a drive by stalls
+**while the command moved**, by commanded speed, not by per-move stillness,
+which counts the operator's pauses.
+
+**Sweeping a joint's servo tuning** (writes servo registers; undo row first):
+
+```bash
+ssh er@192.168.50.2 "/usr/bin/python3 - --joint 1 --deg 4 --speeds 1.5,7 --tune 'base;P=25;P=32;base'" < scripts/mycobot_bus_probe.py > sweep.txt
+```
+
+It refuses unless joint1 reads factory, puts the found values back in a
+`finally` that also runs on SIGHUP/SIGTERM, and abandons a setting that
+hunts. Each setting starts where the last stopped, so joint1 creeps (about
+0.65° a setting). The board's frames for this: read
+`fe fe 04 53 <servo> <register> fa` → `fe fe 03 53 <value> fa`; write
+`fe fe 05 52 <servo> <register> <value> fa` → `fe fe 03 52 01 fa`.
+`scripts/mycobot_servo_params.py` exits 2 whenever any register differs from
+the factory table (address 81 always does), so its exit code is not a failure.
