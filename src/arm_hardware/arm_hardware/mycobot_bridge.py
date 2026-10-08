@@ -246,18 +246,26 @@ REFUSAL_REPEAT_S = 5.0
 # All zeros switches the lead off (the lead_deg parameter).
 LEAD_DEG = [1.2, 0.9, 0.8, 0.6, 0.6, 0.9]
 LEAD_MAX_DEG = 2.0
-# A joint whose path moves less than this per write is not moving.
-LEAD_MOVE_EPS_DEG = 0.01
-# How far the path must come back from its furthest point before the lead
-# flips. teleop's IK puts tiny back-steps into slow joints (joint5 reversed 7
-# times in 46 writes on 2026-10-07), and flipping on each would jerk the goal
-# by twice the lead.
-LEAD_REVERSE_DEG = 0.3
-# Writes without motion before the lead is dropped and the exact target sent.
-# Harmless to the stop: the joint already stops on the path, because it was
-# trailing the led goal by the lead. Long enough that a brief dip in teleop's
-# speed does not take the lead off and put it back.
-LEAD_RELEASE_WRITES = 8
+#
+# HOW THE LEAD IS SWITCHED - the second version, and why the first failed.
+# The first decided per write: a joint moving more than 0.01 deg a write took
+# the lead at once, either way, and 8 writes under that dropped it, all in
+# one step. Scripted holds looked fine. The operator's own driving, recorded
+# on 2026-10-07 through the relay's tap, did not: in multi-joint moves slow
+# joints hover at 0.25 deg/s, right on that threshold, and the lead switched
+# on, off or round 219 times in 121 s - a sudden ~1 deg goal jump on some joint
+# every 0.55 s, each one a lurch for a servo sitting in its dead zone. Replaying
+# that drive through this code reproduced it (154 jumps in the recorded part).
+#
+# So now: direction comes from how far the path moved over the last
+# LEAD_WINDOW_WRITES writes, not one; at least LEAD_ENGAGE_DEG to take or
+# reverse the lead (~0.4 deg/s), at most LEAD_RELEASE_DEG to drop it; in
+# between, nothing changes. And the lead itself moves at most LEAD_RAMP_DEG a
+# write, in, out or across, so it can never jump the goal.
+LEAD_WINDOW_WRITES = 10
+LEAD_ENGAGE_DEG = 0.15
+LEAD_RELEASE_DEG = 0.04
+LEAD_RAMP_DEG = 0.3
 
 # Commands closer than this to what was last sent are not worth a round trip
 # on a single-client relay. Well under the arm's own 0.77-1.05 deg
@@ -762,45 +770,37 @@ class MycobotBridge(Node):
     def reset_lead(self, degrees):
         """Start every joint at rest, unled, at `degrees`."""
         self.aimed_deg = list(degrees)
-        self.path_prev = list(degrees)
+        self.path_hist = [list(degrees)]
         self.lead_dir = [0] * JOINT_COUNT
-        self.extreme = list(degrees)
-        self.still = [0] * JOINT_COUNT
+        self.lead_now = [0.0] * JOINT_COUNT
 
     def aim(self, path):
         """
         Return the goals to send for this write: the path, plus each lead.
 
-        See LEAD_DEG. A joint's lead points the way it is moving; it is
-        taken up when the path moves, flipped only after the path comes back
-        LEAD_REVERSE_DEG from its furthest point, and dropped after
-        LEAD_RELEASE_WRITES writes of no motion, which sends the exact
-        target. Never past the command limits.
+        See LEAD_DEG for what the lead is and how it is switched. A joint's
+        lead points the way its path moved over the last LEAD_WINDOW_WRITES
+        writes, and slides there at most LEAD_RAMP_DEG a write. When the
+        joint has stopped it slides to zero, and the exact target goes out.
+        Never past the command limits.
         """
+        self.path_hist.append(list(path))
+        if len(self.path_hist) > LEAD_WINDOW_WRITES + 1:
+            self.path_hist.pop(0)
+        oldest = self.path_hist[0]
         aimed = []
         for i, p in enumerate(path):
-            d = p - self.path_prev[i]
-            if abs(d) > LEAD_MOVE_EPS_DEG:
-                self.still[i] = 0
-                way = 1 if d > 0 else -1
-                if self.lead_dir[i] == 0:
-                    self.lead_dir[i] = way
-                    self.extreme[i] = p
-                elif way == self.lead_dir[i]:
-                    if way * (p - self.extreme[i]) > 0:
-                        self.extreme[i] = p
-                elif self.lead_dir[i] * (self.extreme[i] - p) \
-                        >= LEAD_REVERSE_DEG:
-                    self.lead_dir[i] = way
-                    self.extreme[i] = p
-            else:
-                self.still[i] += 1
-                if self.still[i] >= LEAD_RELEASE_WRITES:
-                    self.lead_dir[i] = 0
-            goal = p + self.lead[i] * self.lead_dir[i]
+            moved = p - oldest[i]
+            if abs(moved) >= LEAD_ENGAGE_DEG:
+                self.lead_dir[i] = 1 if moved > 0 else -1
+            elif abs(moved) <= LEAD_RELEASE_DEG:
+                self.lead_dir[i] = 0
+            want = self.lead[i] * self.lead_dir[i]
+            step = max(-LEAD_RAMP_DEG,
+                       min(LEAD_RAMP_DEG, want - self.lead_now[i]))
+            self.lead_now[i] += step
             lo, hi = self.limits[i]
-            aimed.append(max(lo, min(hi, goal)))
-        self.path_prev = list(path)
+            aimed.append(max(lo, min(hi, p + self.lead_now[i])))
         return aimed
 
     def tr(self, event, start, detail='', a=float('nan'), b=float('nan')):

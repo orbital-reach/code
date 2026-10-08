@@ -1118,29 +1118,51 @@ def _drive(mod, node, degrees_from_pose, writes):
         node.on_write()
 
 
+def _lead_now(arm, node):
+    """How far the last command led the path, on joint1."""
+    return arm.commanded[-1][0][0] - node.sent_deg[0]
+
+
 def test_a_moving_joint_is_aimed_ahead_by_its_lead(mod):
     """The servo trails its goal by ~1.2 deg, so the goal leads by that."""
     arm = FakeArm()
     node = _bare(mod, arm, max_step=0.3, lead=LEAD1)
-    _drive(mod, node, 3.0, 1)
-    assert arm.commanded[-1][0][0] == pytest.approx(POSE_DEG[0] + 0.3 + 1.2)
+    _drive(mod, node, 6.0, 8)
+    assert _lead_now(arm, node) == pytest.approx(1.2)
     assert arm.commanded[-1][0][1:] == pytest.approx(POSE_DEG[1:])
+
+
+def test_the_lead_slides_in_never_jumps(mod):
+    """
+    A goal that jumps by a degree is a lurch for a servo in its dead zone.
+
+    The first version stepped the whole lead in, out and across at once, and
+    in the operator's driving that was a ~1 deg jump every 0.55 s.
+    """
+    arm = FakeArm()
+    node = _bare(mod, arm, max_step=0.3, lead=LEAD1)
+    _drive(mod, node, 6.0, 30)
+    _drive(mod, node, 0.0, 60)
+    sent = [POSE_DEG[0]] + [c[0][0] for c in arm.commanded]
+    assert max(abs(b - a) for a, b in zip(sent, sent[1:])) \
+        <= 0.3 + mod.LEAD_RAMP_DEG + 1e-9
 
 
 def test_the_path_not_the_lead_is_published_as_state(mod):
     """Publish as state where the arm should be, never the led goal."""
     arm = FakeArm()
     node = _bare(mod, arm, max_step=0.3, lead=LEAD1)
-    _drive(mod, node, 3.0, 1)
+    _drive(mod, node, 3.0, 3)
     assert node.published[-1].position[0] == pytest.approx(
-        math.radians(POSE_DEG[0] + 0.3))
+        math.radians(node.sent_deg[0]))
+    assert arm.commanded[-1][0][0] > node.sent_deg[0]
 
 
 def test_once_still_the_lead_goes_and_the_exact_target_is_sent(mod):
     """The arm must end where it was told, not a lead past it."""
     arm = FakeArm()
     node = _bare(mod, arm, max_step=0.3, lead=LEAD1)
-    _drive(mod, node, 3.0, 10 + mod.LEAD_RELEASE_WRITES + 5)
+    _drive(mod, node, 3.0, 10 + mod.LEAD_WINDOW_WRITES + 10)
     assert arm.commanded[-1][0][0] == pytest.approx(POSE_DEG[0] + 3.0)
     sent = len(arm.commanded)
     for _ in range(20):
@@ -1152,29 +1174,50 @@ def test_a_brief_pause_keeps_the_lead(mod):
     """A dip in teleop's speed must not take the lead off and put it back."""
     arm = FakeArm()
     node = _bare(mod, arm, max_step=0.3, lead=LEAD1)
-    _drive(mod, node, 1.5, 5)
-    for _ in range(mod.LEAD_RELEASE_WRITES - 2):
+    _drive(mod, node, 2.4, 8)
+    for _ in range(mod.LEAD_WINDOW_WRITES // 2):
         node.on_write()
     _drive(mod, node, 3.0, 1)
-    assert arm.commanded[-1][0][0] == pytest.approx(POSE_DEG[0] + 1.8 + 1.2)
+    assert _lead_now(arm, node) == pytest.approx(1.2)
+
+
+def test_a_slow_joint_does_not_chatter(mod):
+    """
+    0.25 deg/s sat on the first version's threshold and toggled it.
+
+    That is how slow joints move in multi-joint teleop: a staircase, since
+    the IK's tolerance lets a slow joint sit still and then step. Held for
+    nine writes and stepped 0.1 deg, 0.25 deg/s on average, the first
+    version dropped the lead and took it back every step. Here it must not.
+    """
+    arm = FakeArm()
+    node = _bare(mod, arm, max_step=0.3, lead=LEAD1)
+    dirs, at = [], 0.0
+    for k in range(300):
+        at += 0.1 if k % 10 == 9 else 0.0
+        _drive(mod, node, at, 1)
+        dirs.append(node.lead_dir[0])
+    changes = sum(1 for a, b in zip(dirs, dirs[1:]) if a != b)
+    assert changes <= 1, 'the lead switched %d times' % changes
 
 
 def test_a_small_back_step_does_not_flip_the_lead(mod):
     """IK scatter steps slow joints back a little; that is not a reversal."""
     arm = FakeArm()
     node = _bare(mod, arm, max_step=0.3, lead=LEAD1)
-    _drive(mod, node, 2.0, 8)
-    _drive(mod, node, 2.0 - 0.1, 1)
-    assert arm.commanded[-1][0][0] == pytest.approx(POSE_DEG[0] + 1.9 + 1.2)
+    _drive(mod, node, 3.0, 12)
+    _drive(mod, node, 3.0 - 0.1, 3)
+    assert node.lead_dir[0] == 1
 
 
 def test_a_real_reversal_flips_the_lead(mod):
-    """Coming back further than LEAD_REVERSE_DEG points the lead back."""
+    """Coming back steadily points the lead back, by a slide."""
     arm = FakeArm()
     node = _bare(mod, arm, max_step=0.3, lead=LEAD1)
-    _drive(mod, node, 2.0, 8)
-    _drive(mod, node, 1.0, 4)
-    assert arm.commanded[-1][0][0] == pytest.approx(POSE_DEG[0] + 1.0 - 1.2)
+    _drive(mod, node, 6.0, 25)
+    _drive(mod, node, -6.0, 20)
+    assert node.lead_dir[0] == -1
+    assert _lead_now(arm, node) == pytest.approx(-1.2)
 
 
 def test_the_lead_never_aims_past_the_command_limits(mod):
@@ -1184,5 +1227,5 @@ def test_the_lead_never_aims_past_the_command_limits(mod):
         for i in range(1, 6)]
     arm = FakeArm()
     node = _bare(mod, arm, max_step=0.3, limits=limits, lead=LEAD1)
-    _drive(mod, node, 0.9, 4)
+    _drive(mod, node, 0.9, 12)
     assert max(c[0][0] for c in arm.commanded) <= POSE_DEG[0] + 1.0 + 1e-9
