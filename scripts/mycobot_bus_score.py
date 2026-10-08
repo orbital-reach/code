@@ -20,11 +20,14 @@ the servo with that rounding, and says least where it was used most:
 below 2 deg/s. So every number here is either immune to it or printed
 beside what a perfect servo would score, in brackets:
 
+  delay    ms from the command's first move to the joint's first two
+           steps. The numbers after it cover the rest of the leg, from
+           SETTLE_MS after that: the start - a lurch to catch the lead's
+           jump - is its own event.
   rough    RMS distance, deg, of the joint from a straight line fitted to
            it while its command moved - a probe leg's command is a straight
            line. Rounding alone scores about 0.025; a 0.4 deg staircase
-           about 0.1 or more. A slow start that then catches up counts, as
-           the eye counts it.
+           about 0.1 or more.
   still    the longest time, ms, the joint's count did not change while
            its command moved; perfect is one step's worth of time.
   slip90   the 90th percentile of one poll's movement, deg; perfect is the
@@ -50,6 +53,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mycobot_bus_decode import STEP_DEG, servo_timeline  # noqa: E402,I100
 
 READABLE = (1, 2, 3, 6)
+SETTLE_MS = 200.0
 MIN_POLL_GAP_MS = 15.0
 SMOOTH_MS = 480.0
 STRETCH_MS = 1500.0
@@ -151,12 +155,33 @@ def pctl(xs, q):
 
 
 def score_span(polls, speed):
-    """Score polls taken while a command moved in a straight line."""
+    """
+    Score polls taken while a command moved in a straight line.
+
+    The start is scored apart from the rest: 'delay' is how long the joint
+    took to move two steps, and every other number covers only the polls
+    from SETTLE_MS after that. A probe leg's first write jumps the goal by
+    the stiction lead, and the joint's lurch to catch it is a start-up
+    event, not the roughness of steady motion.
+    """
+    t_first, p_first = polls[0]
+    delay = None
+    for t, p in polls:
+        if abs(p - p_first) >= 2 * STEP_DEG - 1e-9:
+            delay = t - t_first
+            break
+    if delay is None:
+        delay = polls[-1][0] - t_first
+    steady = [q for q in polls if q[0] >= t_first + delay + SETTLE_MS]
+    if len(steady) >= 4:
+        polls = steady
     steps = [abs(b[1] - a[1]) for a, b in zip(polls, polls[1:])]
     dts = [b[0] - a[0] for a, b in zip(polls, polls[1:])]
     dt = statistics.median(dts) if dts else float('nan')
     per_poll = speed * dt / 1000.0 / STEP_DEG
     return {
+        'delay': delay,
+        'steady_n': len(polls),
         'rough': rough_line(polls),
         'still': longest_still(polls),
         'still_ideal': STEP_DEG / speed * 1000.0 if speed > 0 else 0.0,
@@ -211,9 +236,9 @@ def legs(path, joint):
 def score_legs(path, joint):
     """Print one line per leg and moving joint."""
     cache = {s: series(path, s) for s in READABLE}
-    print('%-16s %-6s %6s %6s %13s %13s %11s %7s'
-          % ('leg', 'joint', 'deg/s', 'rough', 'still ms', 'slip90',
-             'zero%', 'short'))
+    print('%-16s %-6s %6s %6s %6s %13s %13s %11s %7s'
+          % ('leg', 'joint', 'deg/s', 'delay', 'rough', 'still ms',
+             'slip90', 'zero%', 'short'))
     for tag, t0, hold, end, js, rest in legs(path, joint):
         if hold is None:
             continue
@@ -241,9 +266,11 @@ def score_legs(path, joint):
             if j in rest and goal:
                 direction = 1.0 if inside[-1][1] > inside[0][1] else -1.0
                 short = direction * (goal[-1][1] - rest[j])
-            print('%-16s joint%d %6.2f %6.3f %6.0f (%4.0f) %5.2f (%4.2f) '
+            print('%-16s joint%d %6.2f %6.0f %6.3f %6.0f (%4.0f) '
+                  '%5.2f (%4.2f) '
                   '%3.0f (%3.0f) %+6.2f'
-                  % (tag, j, speed, s['rough'], s['still'], s['still_ideal'],
+                  % (tag, j, speed, s['delay'], s['rough'], s['still'],
+                     s['still_ideal'],
                      s['slip90'], s['slip_ideal'], 100 * s['zero'],
                      100 * s['zero_ideal'], short))
 

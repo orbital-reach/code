@@ -64,6 +64,19 @@ KNOWN_LIMITS_DEG = [(-168.0, 168.0), (-140.0, 140.0), (-150.0, 150.0),
 GOTO_MARGIN = 5.0
 GOTO_MAX_DEG = 90.0
 GOTO_MAX_DEGPS = 10.0
+# --pose: how far, deg, any joint may stand from the reference pose before
+# a run refuses to start.
+#
+# WHY A REFERENCE AT ALL (2026-10-08). Every run used to start from the
+# pose it MEASURED, and command every joint there - including the ones it
+# was not testing. A joint carrying gravity rests a little below its goal,
+# so each run re-commanded it a little lower, and the next run read that
+# and went lower again. From the ready pose, about 90 runs ratcheted joint2
+# from -20 to -78 deg and joint4 from -21 to -52, until the operator saw
+# the arm nearly touching the table. The earlier sweeps ran near upright,
+# where joint2 carries almost nothing, so it never showed. Now every run
+# commands the same fixed pose, and a drifted arm is refused, not followed.
+POSE_TOLERANCE_DEG = 3.0
 # --dither: the largest +- offset allowed, deg. Below the ~1.2 deg the
 # servos need before they move at all, so on its own it cannot start a move.
 MAX_DITHER_DEG = 1.0
@@ -343,7 +356,7 @@ def stream_leg(bus, a, here, goals, joints, degps, leads):
     return here
 
 
-def tune_sweep(bus, a, j, lead=0.0):
+def tune_sweep(bus, a, j, lead, ref):
     """
     Run every --tune setting on joint j+1; restore what was found, always.
 
@@ -351,7 +364,8 @@ def tune_sweep(bus, a, j, lead=0.0):
     value found at the start, so nothing leaks from one setting into the
     next. Each one streams the joint out --deg and back at every --speeds
     value, aimed `lead` deg ahead as the bridge aims it, holding --hold-ms
-    after each leg while polling for hunting.
+    after each leg while polling for hunting. Every leg starts from `ref`,
+    the --pose, never from a fresh reading - see POSE_TOLERANCE_DEG.
     """
     configs = parse_tune(a.tune)
     expected = TUNE_EXPECTED.get(j + 1)
@@ -375,10 +389,7 @@ def tune_sweep(bus, a, j, lead=0.0):
             print('# config %s %s t=%.1f%s' % (label, want, bus.ms(), flag))
             if not ok:
                 continue
-            origin = read_angles(bus)
-            if not origin:
-                print('# no pose read; config skipped')
-                continue
+            origin = list(ref)
             hunting = False
             for degps in speeds:
                 for sign in (1.0, -1.0):
@@ -459,6 +470,11 @@ def main():
                         'goal of every moving joint, flipping sign every '
                         '--dither-writes writes')
     p.add_argument('--dither-writes', type=int, default=1)
+    p.add_argument('--pose', metavar='DEG,...',
+                   help='six angles every test run commands as its base, '
+                        'instead of the pose it measures; required except '
+                        'with --goto. The run refuses if the arm stands more '
+                        'than POSE_TOLERANCE_DEG from it')
     p.add_argument('--legs', type=int, default=2,
                    help='out-and-back legs; 2 = out, back')
     a = p.parse_args()
@@ -471,6 +487,11 @@ def main():
         joints = [int(x) - 1 for x in a.joint.split(',')]
         degps = per_joint(a.degps, len(joints))
         leads = per_joint(a.lead, len(joints))
+        ref = None
+        if a.pose:
+            if len(a.pose.split(',')) != 6:
+                raise ValueError('--pose takes six angles')
+            ref = per_joint(a.pose, 6)
     except ValueError as exc:
         sys.exit('refusing: %s' % exc)
     if any(abs(v) > 3.0 for v in leads):
@@ -506,6 +527,17 @@ def main():
     if not start:
         sys.exit('# no pose read; nothing commanded')
     print('# start pose %s' % ' '.join('%.2f' % d for d in start))
+    if not a.goto:
+        if ref is None:
+            sys.exit('# refusing: test runs need --pose (the reference every '
+                     'joint is commanded at); nothing commanded')
+        off = max(abs(m - r) for m, r in zip(start, ref))
+        if off > POSE_TOLERANCE_DEG:
+            sys.exit('# refusing: the arm stands %.1f deg from --pose (over '
+                     '%g) - has it drifted or been moved? nothing commanded'
+                     % (off, POSE_TOLERANCE_DEG))
+        print('# reference pose %s' % ' '.join('%.2f' % d for d in ref))
+        start = list(ref)
     old = read_fresh(bus)
     print('# refresh mode was %r' % old)
     if old not in (0, 1):
@@ -523,7 +555,7 @@ def main():
               % (' '.join('%.2f' % d for d in goal), degps[0]))
     try:
         if a.tune:
-            tune_sweep(bus, a, j, leads[0])
+            tune_sweep(bus, a, j, leads[0], start)
             return
         if a.goto:
             period = 1000.0 / a.rate
