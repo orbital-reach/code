@@ -14,6 +14,8 @@
 > Nothing is installed on its computer still.
 > Section 11 (2026-10-02) is EMPIRICAL for what the arm's own desktop offers,
 > and FORWARD-LOOKING for the field procedure until it has been done.
+> Section 12 (2026-10-07) is EMPIRICAL: why the arm jitters, measured on the
+> servo bus and through the station's own stack, with the fixes' before/after.
 
 The real arm, and the one machine in this project we did not build. Everything
 before it — the URDF, the controllers, `cartesian_teleop`, the station GUI — was
@@ -60,6 +62,9 @@ absolute: cut power, the arm droops, and it reports the drooped pose on boot. Bu
 *does* droop — up to 130° at the shoulder — so park it compact, and check the headroom
 before commanding anything after a power cycle. Section 6 |
 | `get_fresh_mode()` | **0** by default — a sequential queue. The bridge must set 1 |
+| Command → servos | **~22 ms** from `send_angles` to the board's write to the servos; it first polls all six positions (2026-10-07, section 12) |
+| Speed floor | **the board's own**: it writes 300 steps/s (26.4 °/s) to every servo not being moved, 340 (29.9 °/s) to the moved one at speed 20 (section 12) |
+| Dead zone, streamed | joints 1, 2, 3, 6 wait for **~1.1–1.4°** of error, trail **0.7–1.3°**, stop **0.7–1.4°** short, stand still **0.2–0.4 s** at a reversal (1.4 s at 1.5 °/s), and stick-slip below ~2 °/s. J4/J5 not readable on the bus (section 12) |
 | Error state | 0 throughout every run, including 20+ legs of motion |
 
 ### What these mean for the stack
@@ -2718,3 +2723,130 @@ with torque OFF (it cannot slump); then joint1 ON; then the others. Weakest
 magnet first, approach slowly from far, press M as it arrives and N as it
 leaves, hands out of the swing. Shut the Jetson down from its menu before
 pulling power, because a corrupted card is a reflash.
+
+---
+
+## 12. Why the arm jitters — findings, 2026-10-07
+
+*EMPIRICAL. Measured on this arm through its servo bus and through the
+station's own control stack. The day's working record, with every run, is
+`docs/mycobot-teleop-investigation.md` (entries of 2026-10-07); this is what
+survived.*
+
+### The question, and what RViz is
+
+The operator: the arm "can be jittery when it moves", and RViz captures its
+movement well. **On the real arm RViz draws what `mycobot_bridge` sent**, not
+encoder readings, because the bridge never reads while it drives. So RViz
+jitter is command jitter, and the servos' own behaviour is invisible to it.
+Both were measured.
+
+### How it was measured
+
+| Tool | What it shows |
+|---|---|
+| `scripts/teleop_stream_probe.py` | drives `/joy` as the panel does and records every stage of the command path, all six joints |
+| `scripts/mycobot_bus_probe.py` | piped to the Jetson; moves one joint (or `--goto` a pose) and records every byte on `/dev/ttyTHS1` |
+| `scripts/mycobot_bus_decode.py` | splits that into board frames and servo packets: goals written, positions polled |
+| `scripts/jetson_relay.py --tap` | keeps the servo-bus bytes during a full station run, for the same decoder |
+
+**The key enabler:** before every write the board polls all six servos'
+positions on the same serial line the Jetson listens to. Keeping those bytes
+gives an encoder trace of every move, with none of the `get_angles` reads that
+stall during motion. Servos 4 and 5's packets arrive corrupt on the Jetson's
+copy of the bus, so joints 1, 2, 3 and 6 are measured and 4 and 5 are not.
+
+### Finding 1 — teleop's commanded speed jumped between step sizes. FIXED
+
+`cartesian_teleop`'s IK ladder could take only 1, 1/2, 1/4 … 1/128 of a step,
+picked afresh every 20 ms tick. Wherever one joint was near its per-tick speed
+ceiling, the tool's speed flipped between two levels:
+
+| Where | Before (tool step per tick, fraction of full) | After |
+|---|---|---|
+| mid-workspace, x− | `1.00 0.50 0.50 1.00 0.50 0.50 …` (~17 Hz) | `0.52 0.52 0.53 … 0.58`, rising with the pose |
+| upright, y− | `0.98 0.52 0.25 … 0.02 0.01 0.98 …` (~4 Hz) | the 0.01 → 0.98 jump becomes `0.01 0.10 0.20 0.34` |
+| from a ready pose, real arm | — | x+, y−, z−, z+ at exactly 1.00 every tick; x− a steady 0.42–0.60 |
+
+The bridge's frames, which are what RViz draws, varied 32–76% in step size
+before (real arm, from upright) and 6–33% after (from the ready pose), with no backward
+steps on the big joints.
+
+**The fix** (`679d9c0`): a step refused only for speed is retried at exactly
+the scale that fits (`VELOCITY_RESCALE_MARGIN`), and after a forced slow-down
+the step may grow by at most 0.1 of full per tick (`SCALE_RECOVERY_PER_TICK`).
+A fresh press still starts at full speed.
+
+### Finding 2 — the servos have a ~1.2° dead zone. MITIGATED
+
+Streamed exactly like teleop, every readable joint follows smoothly but late:
+
+| Joint | 1 | 2 | 3 | 6 |
+|---|---|---|---|---|
+| waits before moving | 208–369 ms | 208–285 ms | 210–213 ms | 168–291 ms |
+| trails the path by | 1.27° | 0.76–1.00° | 0.67–0.87° | 0.88–0.96° |
+| ends short by | 1.32–1.41° | 0.79–1.06° | 0.71–0.97° | 1.04–1.13° |
+
+At 7 °/s that is lag, not jitter. **Slower, it is jitter:** at 1.5 °/s joint1
+stood still at 66–81% of its position polls, lurching 0.35–0.7° every ~0.5 s, and
+took 1.4 s to respond to a reversal. In a Cartesian move several joints creep
+at 0.3–3 °/s at once, each slipping on its own rhythm — the "semirandom
+shudder". It is the factory servo tuning (P 15–32, I = 0, section 10).
+
+**Ruled out:** "sprint and wait" — the servos do not dash to each goal and
+stop; they trail a moving goal smoothly. And the board's speed floor is not a
+servo limit: the board itself writes 300 steps/s to every servo it is not
+moving.
+
+**The mitigation** (`4d64dbc`): `mycobot_bridge` aims each moving joint's goal
+ahead of its path by about its lag (`LEAD_DEG` = 1.2, 0.9, 0.8, 0.6, 0.6, 0.9°;
+joints 4 and 5 ESTIMATED), flips the lead only on a real reversal, and sends
+the exact target once the joint stops. Same moves on the real arm through the
+station stack, lead off then on:
+
+| | Lead off | Lead on |
+|---|---|---|
+| share of a move a joint stands still | 39% | 19% |
+| longest standstill mid-move | 187–922 ms, once 2.1 s | 12 of 14 under 125 ms |
+| lag behind the path | 1.02° | 0.25° (mean size 0.44°) |
+| joint1 ends short | 1.09–1.18° | ≤ 0.05° (once 1.05°) |
+
+**What remains:** slow joints still stick-slip, now around the path instead
+of a degree behind it, and joints 2 and 3 still end where gravity puts them,
+±0.5–1.4°. The lever left is the servos' I gain, a persistent setting — the
+planned joint1 trial, section 1 row 7.
+
+### Finding 3 — the upright rest pose is the worst place to drive from. OPEN
+
+Straight up, the arm is at two singularities at once (a straight elbow, and
+joint5 ≈ 0 lining up joints 4 and 6), **and** link5 sits about 5 mm above the
+enclosure's body ceiling (`body_bounds_max` z = 0.43 m) with the tool at
+0.399 m against its own 0.40 m ceiling. From there, on the real arm, x−, y+
+and z− crawled at 2–6% of the commanded speed, z+ barely moved, and x+ and y−
+averaged 55% and 28% in uneven steps. Raising both ceilings by 2 cm in a
+replay let x+ run at full speed nearly throughout, so the ceiling is a large
+part of it; the singularities are the rest, and no ladder tuning removes
+those.
+
+Options, all the operator's: a ready pose the station moves to at startup
+(the arm would move on its own when the icon opens), a ready pose for HOME, or
+higher ceilings in `enclosure.yaml`. From joint2 −20°, joint3 −50°,
+joint4 −20°, every direction ran smoothly on the real arm.
+
+### To repeat any of it
+
+With the stack down and no relay, from `~/arm_ws` (`192.168.50.2` while the
+arm keeps the address of section 2):
+
+```bash
+# one joint, streamed like teleop, every bus byte kept; --lead 1.2 to compare
+ssh er@192.168.50.2 '/usr/bin/python3 - --joint 1 --deg 6 --mode stream --degps 7' < scripts/mycobot_bus_probe.py > bus.txt
+# a whole station run, servo positions included
+ssh er@192.168.50.2 '/usr/bin/python3 - --tap' < scripts/jetson_relay.py > tap.log
+# then, with the stack up on the same domain:
+python3 scripts/teleop_stream_probe.py --out stream.csv
+python3 scripts/teleop_stream_probe.py --analyze stream.csv
+```
+
+`MYCOBOT_LEAD_DEG=0,0,0,0,0,0` in the stack's environment switches the lead
+off for an A/B run.

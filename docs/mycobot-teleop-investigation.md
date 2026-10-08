@@ -1609,7 +1609,7 @@ still end where gravity puts them, +-0.5-1.4 deg, as on 2026-10-02.
 The command side of the same runs: from the ready pose the tool moved at 1.00
 of the full step on every tick for x+, y-, z- and z+; x- was held by joint3's
 ceiling to a steady 0.42-0.60. The bridge's frames varied 6-33% in size, against
-32-89% from upright before the fix, with no backward steps on the big joints.
+32-76% from upright before the fix, with no backward steps on the big joints.
 
 ## HANDOFF - where this stands, 2026-10-07
 
