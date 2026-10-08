@@ -1712,10 +1712,11 @@ servos stick-slip.
    a decision, not a detail), or the operator presses HOME after setting a
    ready home, or the enclosure's ceilings are raised so upright is not
    against them. Each is the operator's call.
-3. **The arm's address.** It is on `192.168.50.2` because of a
-   `laptop-direct` profile a group member added (`docs/mycobot-hardware.md`
-   section 2). The desktop icon still points at `192.168.0.184` and cannot
-   reach it. The undo options are listed there; none was taken.
+3. ~~**The arm's address.**~~ **Done later the same day, on the station's
+   side** (`docs/mycobot-hardware.md` section 2, option 2). The arm stays on
+   `192.168.50.2`, its group member's `laptop-direct` profile untouched; the
+   OptiPlex's wired profile now also carries `192.168.50.220`, and `ros.env`
+   points the icon at `.50.2`. Not yet launched from the icon.
 4. **Servo tuning for the slow stick-slip** - the I-gain trial already planned
    (handoff of 2026-10-02, item 2, and `mycobot_hardware.md` section 1 row 7).
    It writes a persistent servo setting, so it waits for the operator's words.
@@ -1726,8 +1727,8 @@ servos stick-slip.
 **State at this update** (after the speed run): the arm is upright at
 `[-10.81, -7.20, -1.23, -3.51, 14.58, 103.44]`, refresh mode 1 (as found
 today), no relay running, nothing of this session's running on the station.
-The OptiPlex still has the runtime address `192.168.50.220` on `eno1` until it
-reboots or `nmcli device reapply eno1` is run.
+The OptiPlex's `192.168.50.220` on `eno1` is now saved in its wired profile,
+not runtime-only.
 
 ## Earlier HANDOFF - 2026-10-02 (updated after the stop-short run; see the one above first)
 

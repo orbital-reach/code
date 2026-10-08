@@ -414,16 +414,28 @@ How the station reached it on 2026-10-07 without touching the arm: a
 runtime-only second address on the OptiPlex,
 `nmcli device modify eno1 +ipv4.addresses 192.168.50.220/24` (gone on reboot
 or `nmcli device reapply eno1`), and `MYCOBOT_HOST=192.168.50.2` per command.
-Ping 0.57-1.10 ms, the same as on `.184`. **The desktop icon still uses
+Ping 0.57-1.10 ms, the same as on `.184`. ~~The desktop icon still uses
 `192.168.0.184` from `ros.env`, so it cannot reach the arm until one side
-changes.** Options, NONE TESTED:
+changes.~~ **Superseded the same day: option 2 below was taken.** Options as
+they stood:
 
 1. Arm back on DHCP, laptop profile kept for direct use: on the arm,
    `sudo nmcli connection modify laptop-direct connection.autoconnect no` and
    a DHCP profile for `eth0`. Changes the arm; needs its undo row.
 2. Arm stays on `.50.2`, station follows: `MYCOBOT_HOST=192.168.50.2` in
    `ros.env` and a saved second address on the OptiPlex's wired profile.
-   Changes only the station.
+   Changes only the station. **TAKEN 2026-10-07**, at the operator's request
+   ("fix the arm ip ... so the desktop icon works"): `nmcli connection modify
+   "Wired connection 1" +ipv4.addresses 192.168.50.220/24` (the profile stays
+   DHCP for `192.168.0.220`), `nmcli device reapply eno1`, and `ros.env`
+   edited, with this undo in its comment. Verified: both addresses up from
+   the saved profile, the switch side still answering, `run_station.sh
+   --check` under `env -i` reporting `mycobot at 192.168.50.2:9000` with the
+   DDS profile still applied (its gate looks for `.0.220`, which is
+   unchanged), and the launcher's own ssh check passing. Not yet launched
+   from the icon. **Undo** once the arm is back on DHCP: `.184` back in
+   `ros.env`, then `nmcli connection modify "Wired connection 1"
+   -ipv4.addresses 192.168.50.220/24` and `nmcli device reapply eno1`.
 3. Both addresses on the arm's one profile. Changes the arm.
 
 ## 3. What the arm's computer actually has
