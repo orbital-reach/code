@@ -2625,3 +2625,42 @@ desktop icon drives the arm.
     was measured at factory P; at P 32-40 joint1's lag halves and the lead
     overshoots ~0.5 deg. Change a servo's P and the bridge's lead for that
     joint is stale.
+38. **A bench win is a candidate, not a result; the drive decides.** Three
+    times on 2026-10-08 a gain clearly better on the single-joint bench
+    (every run beating every baseline run) was invisible in scripted
+    teleop, and twice the operator could not feel it or liked it slightly
+    less. The bench moves one joint in a smooth line; driving starts,
+    stops, reverses and moves several at once. Use the bench to shortlist,
+    and let the station passes and the operator choose.
+39. **"No effect" is only as wide as the range tested.** "D does nothing on
+    joint3" was true for 8-64 and false at 100. Write the range into the
+    finding, and when the best value sits at the edge of a sweep, the sweep
+    has not finished.
+40. **Leave something unchanged in every comparison, and read it as the
+    noise.** In the station passes joint6, never touched, moved between the
+    two groups by more than the joints whose gains changed. That one number
+    showed the comparison could not resolve the effect, without a single
+    extra run.
+41. **When two settings drive the same, keep the one nearer factory.** The
+    operator, asked twice: "super similar", then a slight preference for
+    the smaller change. Equal by measurement and by eye is a reason to
+    change less, not more - fewer rows in the undo table, and nothing to
+    explain to the next person who reads the servos.
+42. **Restore what you found, not what you expect.** The station-pass runner
+    put gains back from values typed into it; they were right only because
+    the arm had not changed since. Once it had, its old `d64` option would
+    have "restored" joint1 to 20 over the operator's 64. The bus probe reads
+    the registers first and writes those back, and refuses if they are not
+    what it was told to expect - that is the pattern for anything that
+    writes a servo.
+43. **Name every loaded joint in a move, even the ones that should not
+    move.** `--goto` keeps unnamed joints at their measured angle, so each
+    call is one step of the gravity ratchet (Finding 6): joint2 sagged
+    1.3 deg over two calls on 2026-10-08 until the third named it. The
+    fixed `--pose` cured the test runs; the goto still needs this by hand.
+44. **The undo-row routine works; keep it boring.** Six servo writes on
+    2026-10-08 (rows 13, 14, 16, 17 and their undos) each went: row written
+    and committed, relay up, full read, write, read back, full read
+    compared with the one before, relay down by PID. Every one ended with
+    "identical, register for register" or exactly the registers intended,
+    and every undo was one command already written down.

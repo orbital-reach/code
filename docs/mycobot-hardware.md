@@ -3019,7 +3019,9 @@ track, on the operator's instruction.*
   freezes to 0.6 s); lifting, it waits 0.4–0.6 s and then moves cleanly.
 - **D, swept 8–64 on joints 1–3 (row 11), damps the slips by 9–43%** where
   repeated (joint1 1.5 °/s 0.086 → 0.057°; joint2 3 °/s lowering 0.115 →
-  0.066°), not at all on joint2 lowering at 1.5 °/s, and not on joint3.
+  0.066°), not at all on joint2 lowering at 1.5 °/s, and not on joint3
+  *within 8–64* - the afternoon found D 100 does help joint3 on the bench
+  (below), so "not on joint3" was the edge of the range, not of the joint.
   Written for two station passes (row 12) it was inside the noise. P 40–50
   shortens start delays, and on joint1 overshoots ~0.5° because the lead is
   sized for P 15.
