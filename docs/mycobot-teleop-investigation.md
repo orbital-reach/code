@@ -2273,7 +2273,8 @@ factory.**
   they are super similar. but i think i like the one before this one every
   so slightly better"** - joint1 D 64 / joint3 D 8. That agrees with the ten
   scripted passes, which could not tell them apart either. With no
-  difference to choose on, the setting nearer factory wins.
+  difference to choose on, the setting nearer factory wins. **Row 17
+  undone** on the operator's go-ahead, proved by a full read.
 - **Next, if wanted:** keep rows 13-14 as the arm's standing settings (the
   operator's call; they are recorded as made, not kept); look at Slow, which
   puts the most joints in the slow band; shrink joint1's lead to its lag at
@@ -2325,8 +2326,8 @@ factory.**
 
 **State at this update** (2026-10-08, after the fourth session): the arm is
 back at the pose it started that session in, nearly upright. **Every servo
-register on every joint is factory except joint1 P 40 D 100, joint2 D 64
-and joint3 D 100** (rows 13, 14 and 17; rows 10 and 16 undone; rows 11 and 12 made and undone, each proved by a read).
+register on every joint is factory except joint1 P 40 D 64 and joint2
+D 64** (rows 13 and 14; rows 10, 16 and 17 undone; rows 11 and 12 made and undone, each proved by a read).
 `ik_eps` defaults to 1e-10. Refresh mode 1. No relay, no stack running.
 
 ~~**State at this update** (2026-10-08, after the third drive): the arm is
