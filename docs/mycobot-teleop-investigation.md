@@ -2269,7 +2269,11 @@ factory.**
   heavy damping may read as sluggish. A blind comparison (settings switched
   without telling the operator which) would separate taste from effect.
   **Then remade (row 17)**, the operator: "could you put it the way you
-  just had it so i can test it again. its hard to tell".
+  just had it so i can test it again. its hard to tell". Second drive: **"honestly,
+  they are super similar. but i think i like the one before this one every
+  so slightly better"** - joint1 D 64 / joint3 D 8. That agrees with the ten
+  scripted passes, which could not tell them apart either. With no
+  difference to choose on, the setting nearer factory wins.
 - **Next, if wanted:** keep rows 13-14 as the arm's standing settings (the
   operator's call; they are recorded as made, not kept); look at Slow, which
   puts the most joints in the slow band; shrink joint1's lead to its lag at
