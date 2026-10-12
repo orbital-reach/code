@@ -72,6 +72,7 @@ class ArmViewDrawer(QFrame):
         header.setSpacing(4)
         header.addWidget(self.title_label)
         header.addStretch(1)
+        self._header = header
 
         self.content = QWidget()
         content_layout = QVBoxLayout(self.content)
@@ -110,6 +111,14 @@ class ArmViewDrawer(QFrame):
 
     def toggle_retracted(self) -> None:
         self.set_retracted(not self._retracted)
+
+    def add_header_widget(self, widget) -> None:
+        """Put `widget` at the right of the title row.
+
+        The drawer still knows nothing of what it holds: whoever fills it
+        brings their own controls, as the station does with CLEAR SCAN.
+        """
+        self._header.addWidget(widget)
 
     def set_body(self, body) -> None:
         """Swap what is inside, without touching the drawer around it."""

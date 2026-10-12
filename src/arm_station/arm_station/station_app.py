@@ -302,11 +302,17 @@ def main(argv=None) -> int:
         # FLY ON THE SCREEN / USE THE REAL ARM, the same way (D-028).
         shell.ops_view.control_panel.screen_requested.connect(
             bridge.request_screen)
+        # CLEAR SCAN asks the lidar's cloud_builder; the cloud emptying in
+        # the ARM VIEW is the answer. Shown only while there is a cloud.
+        shell.ops_view.lidar_clear_requested.connect(
+            bridge.request_lidar_clear)
 
         camera_timer = QTimer()
         camera_timer.timeout.connect(
             lambda: (shell.cameras_view.apply_liveness(liveness),
-                     sim_views.tick()))
+                     sim_views.tick(),
+                     shell.ops_view.set_lidar_available(
+                         bridge.lidar_cloud_published())))
         camera_timer.start(int(1000 / CAMERA_CHECK_HZ))
         timers.append(camera_timer)
 

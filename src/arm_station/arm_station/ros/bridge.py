@@ -67,6 +67,11 @@ GAMEPAD_TOPIC = '/station/gamepad/joy'
 # having, and a retransmitted stale one costs a decode for nothing.
 CAMERA_QOS = qos_profile_sensor_data
 
+# The lidar's point cloud, and the request that starts it over. arm_lidar's
+# cloud_builder owns both (docs/lidar.md section 10).
+LIDAR_CLOUD_TOPIC = '/lidar/cloud'
+LIDAR_CLEAR_TOPIC = '/station/lidar/clear'
+
 
 class StationBridge(QObject):
 
@@ -198,6 +203,11 @@ class StationBridge(QObject):
         # for the same reason: a replay would move the real arm to rest.
         self._screen_pub = self._node.create_publisher(
             Bool, '/station/arm/screen_request',
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
+        # CLEAR SCAN. Volatile, never latched, for the same reason: a
+        # replayed request would empty a restarted cloud_builder's cloud.
+        self._lidar_clear_pub = self._node.create_publisher(
+            Empty, LIDAR_CLEAR_TOPIC,
             QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
         self._set_mode_pub = self._node.create_publisher(
             String, '/arm_teleop/set_mode', 10)
@@ -386,6 +396,12 @@ class StationBridge(QObject):
             return
         self._camera_off_pub.publish(Empty())
 
+    def request_lidar_clear(self) -> None:
+        """Ask the lidar's cloud_builder to start its cloud over."""
+        if self._node is None:
+            return
+        self._lidar_clear_pub.publish(Empty())
+
     # --- what kind of graph this is ------------------------------------------
 
     def clock_published(self) -> bool:
@@ -400,6 +416,12 @@ class StationBridge(QObject):
         if self._node is None:
             return False
         return self._node.count_publishers('/clock') > 0
+
+    def lidar_cloud_published(self) -> bool:
+        """True when something publishes the lidar's cloud: CLEAR SCAN applies."""
+        if self._node is None:
+            return False
+        return self._node.count_publishers(LIDAR_CLOUD_TOPIC) > 0
 
     def stop(self) -> None:
         if self._executor is not None:

@@ -5,8 +5,8 @@ panels in. Neither view knows anything about the window containing it, which is
 what lets the same widgets serve both the two-monitor and one-monitor layouts.
 """
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QSplitter, QVBoxLayout, QWidget
+from PyQt5.QtCore import pyqtSignal, Qt
+from PyQt5.QtWidgets import QPushButton, QSplitter, QVBoxLayout, QWidget
 
 from arm_station.health import codes
 from arm_station.health.log_model import short_name
@@ -46,7 +46,17 @@ class CamerasView(QWidget):
         self.panel.set_camera_pi_power(state)
 
 
+# The lidar's point cloud is in the ARM VIEW (docs/lidar.md section 10), so
+# the button that starts it over is too.
+LIDAR_CLEAR_TEXT = 'CLEAR SCAN'
+LIDAR_CLEAR_TOOLTIP = 'Forget the lidar\'s points and start a new scan'
+
+
 class OpsView(QWidget):
+
+    # Asks the lidar's cloud_builder to start over. Only asks: the cloud in
+    # the ARM VIEW emptying is the answer.
+    lidar_clear_requested = pyqtSignal()
 
     def __init__(self, arm_view_side='left', mission_store=None,
                  contract=None, scheme=None, arm_body=None, parent=None):
@@ -60,6 +70,14 @@ class OpsView(QWidget):
         # Injectable so a test can hand the drawer something lighter.
         self.arm_body = arm_body if arm_body is not None else EmbeddedRvizView()
         self.arm_panel = ArmViewDrawer(self.arm_body, side=arm_view_side)
+        # Shown only while a lidar cloud exists: with no lidar it would be a
+        # button that does nothing, which is worse than no button.
+        self.lidar_clear_button = QPushButton(LIDAR_CLEAR_TEXT)
+        self.lidar_clear_button.setObjectName('lidarClear')
+        self.lidar_clear_button.setToolTip(LIDAR_CLEAR_TOOLTIP)
+        self.lidar_clear_button.setVisible(False)
+        self.lidar_clear_button.clicked.connect(self.lidar_clear_requested)
+        self.arm_panel.add_header_widget(self.lidar_clear_button)
         # P2. Takes the store rather than opening one itself, so a test can
         # hand it a tmp_path and station_app can decide what happens when the
         # real data directory is unusable.
@@ -110,6 +128,10 @@ class OpsView(QWidget):
         layout.setSpacing(10)
         layout.addWidget(self.rows, 1)
         layout.addWidget(self.log_panel)
+
+    def set_lidar_available(self, available: bool) -> None:
+        """Show CLEAR SCAN while something publishes the lidar's cloud."""
+        self.lidar_clear_button.setVisible(bool(available))
 
     def _on_arm_view_retracted(self, retracted: bool) -> None:
         """Give the freed width to the mission panel, and take it back.

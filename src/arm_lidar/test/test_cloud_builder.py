@@ -319,6 +319,15 @@ def test_the_cloud_is_republished_only_when_it_changed(cb):
     assert [m.width for m in node.cloud_pub.sent] == [0, 1]
 
 
+def test_the_stations_clear_scan_clears_through_the_same_path(cb):
+    # The topic callback calls on_clear with no request and a real Response.
+    from std_srvs.srv import Trigger
+    node = bare_node(cb, FakeBuffer((0.0, 0.0, 0.0)))
+    node.on_scan(scan((0, 1.0)))
+    response = node.on_clear(None, Trigger.Response())
+    assert response.success and len(node.cloud.array()) == 0
+
+
 def test_clear_empties_and_says_how_much(cb):
     node = bare_node(cb, FakeBuffer((0.0, 0.0, 0.0)))
     node.on_scan(scan((0, 1.0), (90, 1.0)))

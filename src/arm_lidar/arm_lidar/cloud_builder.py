@@ -212,6 +212,12 @@ class CloudBuilder(Node):
         self.create_subscription(JointState, '/joint_states', self.on_joints,
                                  10)
         self.create_service(Trigger, '/lidar/cloud/clear', self.on_clear)
+        # The station's CLEAR SCAN: a request on a topic, as every station
+        # button asks (station-contracts.md section 3), never latched.
+        from std_msgs.msg import Empty
+        self.create_subscription(
+            Empty, '/station/lidar/clear',
+            lambda _msg: self.on_clear(None, Trigger.Response()), 1)
         self.create_timer(period, self.publish_cloud)
         self.said_full = False
         self.publish_cloud(force=True)

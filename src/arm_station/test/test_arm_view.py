@@ -156,3 +156,44 @@ def test_the_mission_panel_is_untouched_by_folding(qapp):
     ops.arm_panel.set_retracted(True)
     assert ops.mission_panel.page == before
     assert not ops.mission_panel.isHidden()
+
+
+# --- CLEAR SCAN, in the drawer's title row ------------------------------------
+
+def test_the_drawer_takes_a_header_widget_beside_its_title(qapp):
+    from PyQt5.QtWidgets import QPushButton
+    drawer = ArmViewDrawer(side='left')
+    button = QPushButton('X')
+    drawer.add_header_widget(button)
+    assert drawer._header.indexOf(button) > drawer._header.indexOf(
+        drawer.title_label)
+
+
+def test_clear_scan_is_hidden_until_there_is_a_cloud(qapp):
+    # With no lidar it would be a button that does nothing.
+    ops = OpsView()
+    assert ops.lidar_clear_button.isHidden()
+
+
+def test_clear_scan_comes_and_goes_with_the_cloud(qapp):
+    ops = OpsView()
+    ops.set_lidar_available(True)
+    assert not ops.lidar_clear_button.isHidden()
+    ops.set_lidar_available(False)
+    assert ops.lidar_clear_button.isHidden()
+
+
+def test_clear_scan_only_asks(qapp):
+    ops = OpsView()
+    ops.set_lidar_available(True)
+    asked = []
+    ops.lidar_clear_requested.connect(lambda: asked.append(True))
+    ops.lidar_clear_button.click()
+    assert asked == [True]
+
+
+def test_clear_scan_lives_in_the_arm_view(qapp):
+    from arm_station.ui.views import LIDAR_CLEAR_TEXT
+    ops = OpsView()
+    assert ops.lidar_clear_button.text() == LIDAR_CLEAR_TEXT
+    assert ops.arm_panel.isAncestorOf(ops.lidar_clear_button)

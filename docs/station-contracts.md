@@ -83,6 +83,7 @@ intended to land on button 4 as reserved.
 | `/station/arm/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI; later a physical control panel |
 | `/station/arm/screen_request` | `std_msgs/Bool` (true = fly the arm on the screen, false = the real arm) | reliable, depth 1, **volatile** | the GUI (D-028) |
 | `/station/arm/power` | `std_msgs/String` | transient-local, depth 1 | `arm_power` |
+| `/station/lidar/clear` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (CLEAR SCAN); `arm_lidar`'s `cloud_builder` answers by emptying `/lidar/cloud` |
 | `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
 
 The two `camera_pi` topics are the RESTART CAMERAS button (invariant 5: the GUI
