@@ -16,6 +16,9 @@
 > and FORWARD-LOOKING for the field procedure until it has been done.
 > Section 12 (2026-10-07) is EMPIRICAL: why the arm jitters, measured on the
 > servo bus and through the station's own stack, with the fixes' before/after.
+> Section 13 (2026-10-11) is EMPIRICAL: the arm on a Matter smart plug, a
+> clean shutdown and two power cuts in its resting pose, and why its serial
+> port is unusable for the first ~80-90 s of a cold boot.
 
 The real arm, and the one machine in this project we did not build. Everything
 before it — the URDF, the controllers, `cartesian_teleop`, the station GUI — was
@@ -3104,3 +3107,100 @@ hunts. Every setting starts from `--pose` (before 2026-10-08 each started where 
 `fe fe 05 52 <servo> <register> <value> fa` → `fe fe 03 52 01 fa`.
 `scripts/mycobot_servo_params.py` exits 2 whenever any register differs from
 the factory table (address 81 always does), so its exit code is not a failure.
+
+## 13. Power from a Matter plug, and what a cold boot does (2026-10-11)
+
+> **Status: EMPIRICAL**, measured 2026-10-11 between 23:31 and 23:41, in a test
+> the operator approved in writing: no joint commanded, at most two power cuts,
+> the operator at the arm. Where a number is not measured it says ESTIMATED.
+
+The arm's single power cord (Jetson and servos together) now goes into a
+**Linkind Matter smart plug**, paired to the station host's `chip-tool` as
+**node 2**, endpoint 1 (`192.168.0.231` by DHCP; found by mDNS each time). The
+arm's own latching power button stays pushed in, so the plug is the switch.
+The plug is set to **stay OFF after a power outage** (`start-up-on-off` = 0,
+written and read back), the operator's choice: after an outage nothing about
+the arm comes back until a person asks. Pairing and the plug's traps are in
+`docs/remote-power.md` section 15, where the camera Pi's plug (node 1) is.
+
+### What was measured
+
+| Question | Answer |
+|---|---|
+| Can the station shut the Jetson down? | **Yes, with no change on it.** `ssh er@192.168.50.2 sudo -n shutdown -h now` works because `er` already has passwordless sudo (section 3). SSH exits 255, `Connection to 192.168.50.2 closed by remote host.`, which is normal for a shutdown |
+| Ping stops after the shutdown command | **12.9 s and 12.3 s** (the camera Pi: 8.0 s) |
+| Does the arm move when power is cut in its resting pose? | **No.** `[-2.81, -79.89, -73.47, -21.26, 94.92, 0.43]` before, and identical to 0.01° after each of two cuts. The operator saw nothing change at the shutdown or when the cord was moved. So this pose is a usable **parked pose** |
+| Does the Jetson boot when the plug comes on? | **Yes, by itself**, with the button latched |
+| Plug on to ping / SSH | 46.1 s / 49.2 s, then 40.7 s / 46.3 s |
+| Plug on to a **usable serial port** | **88.9 s** on the second cycle; on the first, a read at 67 s failed and the port was fixed about 79 s in |
+| Servo voltages after the first boot | `[12.2, 12.3, 12.2, 7.3, 7.0, 7.5]` V, as before it (not read after the second) |
+
+### The serial port is not usable for the first ~80-90 s, and why
+
+SSH works well before the arm does. A read 67 s after plug on said:
+
+```
+serial.serialutil.SerialException: [Errno 13] could not open port /dev/ttyTHS1: [Errno 13] Permission denied: '/dev/ttyTHS1'
+```
+
+Section 3's `crwxrwxrwx` for `/dev/ttyTHS1` is true, but **only after the
+desktop has logged in**. Read-only, on the Jetson, during the boot:
+
+1. NVIDIA's `nvgetty.service` runs `/etc/systemd/nvgetty.sh`, which on a Nano
+   (`tegra210`) starts `getty -L 115200 ttyTHS1`: **a login prompt on the
+   servo bus**, and a port `er` cannot open.
+2. Elephant's desktop autostart, `~/.config/autostart/config-tty.desktop`
+   (MATE, `X-MATE-Autostart-Delay=5`), runs `~/.local/bin/set-permissions`,
+   which is two lines: `sudo chmod 777 /dev/ttyTHS1`, then
+   `probe-ttyTHS.py`, which opens the port and calls `get_angles()`.
+3. After that the port is `crwxrwxrwx` and the `getty` was gone. What stopped
+   the `getty` was not established.
+
+So **"the arm is up" means "the port opens", not "SSH answers".** Anything
+that starts the relay after a power-on has to retry a read until it works, and
+allow about 90 s from plug on; started at SSH time, the relay finds a port it
+cannot open. And because the fix lives in the desktop's autostart, a Jetson
+that boots without logging in to its desktop would never get a usable port.
+Not tested; nothing here changes that, under section 1.
+
+The `getty` sends a login prompt at 115200 baud onto a bus that runs at
+1000000. Nothing moved during either boot, so it did no visible harm; that is
+an observation from two boots, not a finding about the servos.
+
+Two more things a cold boot showed:
+
+- **The Jetson's clock restarts at about Jun 17 2024 16:29 on every boot**
+  (no time source on this WAN-less segment). Its timestamps cannot order
+  events across boots, as "Who touched it last" in section 3 already found.
+- **Its journal is not kept across boots** (`/var/log/journal` does not
+  exist), so a shutdown cannot be timed from the log afterwards the way the
+  camera Pi's was. The wait before cutting power is the camera Pi's
+  **ESTIMATED** 30 s, not a measurement for this board.
+
+### Not measured yet
+
+- **Whether the servos keep holding after the Jetson halts and before power
+  is cut.** From a resting pose there is nothing to see. It decides whether an
+  arm that is not parked sags during the 30 s wait.
+- **Whether power-on twitches a joint that is carrying load.** In the resting
+  pose nothing moved; the servos "energise and hold wherever they are"
+  (section 6), but that was not watched for a twitch.
+
+### The plan for the station (agreed in outline 2026-10-11, NOT BUILT)
+
+**Off:** park → read the angles back and stop unless parked → stop the bridge,
+then the relay (D-021's order) → `sudo -n shutdown -h now` → ping quiet, then
+30 s more, never cutting a Jetson that answers → plug off. A Jetson that
+cannot be shut down is not cut automatically: that would drop an arm that may
+not be parked.
+
+**On:** plug on → wait for the serial port, not SSH (about 90 s) → start the
+relay and the bridge → read the pose → only if it is the parked pose, and only
+after an operator confirmation that says the arm will move, go slowly to a
+ready pose through `/joy`. The ready pose is still the open choice in section
+12's Finding 3 (joint2 −20, joint3 −50, joint4 −20 ran smoothly).
+
+**The large part is not the plug.** The station decides real arm or mock once,
+when the icon starts (D-021). Turning the arm on and off under a running
+station means bringing the arm side of the stack down and up live, and showing
+"arm off" in between.
