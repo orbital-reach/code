@@ -59,7 +59,17 @@ set -u
 # ---- preflight: refuse to add to an existing mess -------------------------
 # The matchers cover the sim stack too, on purpose: running both at once gives
 # you two robot_state_publishers on /tf and two controller managers.
-mapfile -t strays < <(sim_find_procs "$SIM_PUBLISHER_EXES" "$SIM_PUBLISHER_PY")
+#
+# Except under the station, which sets RUN_ROBOT_STRAYS=stack (arm_stack.sh).
+# There a Gazebo can legitimately be running: the SIMULATION views' twin
+# (D-019), with its own gzserver and camera bridge in a private partition and
+# no robot_state_publisher. Counting it would make turning the arm on or off
+# refuse whenever someone was looking at the simulation views.
+if [ "${RUN_ROBOT_STRAYS:-all}" = stack ]; then
+  mapfile -t strays < <(sim_find_procs "$STACK_PUBLISHER_EXES" "$STACK_PUBLISHER_PY")
+else
+  mapfile -t strays < <(sim_find_procs "$SIM_PUBLISHER_EXES" "$SIM_PUBLISHER_PY")
+fi
 
 if [ ${#strays[@]} -gt 0 ]; then
   {

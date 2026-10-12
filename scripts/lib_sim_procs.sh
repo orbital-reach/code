@@ -35,6 +35,13 @@ SIM_PUBLISHER_EXES='(ros_gz_bridge/bridge_node|ros_gz_sim/gzserver|robot_state_p
 # is what happened on 2026-10-01 (docs/mycobot-teleop-investigation.md).
 SIM_PUBLISHER_PY='(scene_object_markers[.]py|arm_teleop/(cartesian_teleop|gripper_teleop|joint_edit_markers|enclosure_markers)|arm_hardware/mycobot_(state_)?bridge|ros2 launch arm_(gazebo|bringup|hardware))'
 
+# The control stack's own publishers, WITHOUT Gazebo: what run_robot.sh checks
+# when the station starts or swaps the arm's stack (RUN_ROBOT_STRAYS=stack,
+# scripts/arm_stack.sh). The station's twin (D-019) runs a gzserver and a
+# ros_gz_bridge in a private partition, and must not count as a second stack.
+STACK_PUBLISHER_EXES='(robot_state_publisher/robot_state_publisher|tf2_ros/static_transform_publisher|controller_manager/ros2_control_node)$'
+STACK_PUBLISHER_PY='(arm_teleop/(cartesian_teleop|gripper_teleop|joint_edit_markers|enclosure_markers)|arm_hardware/mycobot_(state_)?bridge|ros2 launch arm_(bringup|hardware))'
+
 # Everything a sim run starts, viewers included. The wrist camera's bridge
 # needs no entry of its own: it is another ros_gz_bridge/bridge_node, already
 # matched above and below. rqt_image_view is a viewer, so it is here and not
@@ -47,11 +54,11 @@ SIM_ALL_EXES='(ros_gz_bridge/bridge_node|ros_gz_sim/gzserver|robot_state_publish
 # twin_follower.py is the station's SIMULATION-views twin (D-019). The
 # station stops the twin itself, and its gzserver and bridge are matched
 # above; this is for a follower orphaned when that could not happen.
-# The operator station's GUI, supervisor and camera_pi_power are here so
+# The operator station's GUI, supervisor, camera_pi_power and arm_power are here so
 # that run_station.sh's teardown - which is this list - takes them too. It
 # has to find them by name: they are started with `ros2 run`, whose node is
 # a CHILD of the PID the script holds, and outlives that wrapper's kill.
-SIM_ALL_PY='(scene_object_markers[.]py|twin_follower[.]py|arm_teleop/((cartesian|keyboard|gripper)_teleop|joint_edit_markers|enclosure_markers)|arm_hardware/mycobot_(state_)?bridge|arm_station/(station|station_supervisor|camera_pi_power)|controller_manager/spawner|rqt_image_view|ros2 launch arm_(gazebo|bringup|hardware))'
+SIM_ALL_PY='(scene_object_markers[.]py|twin_follower[.]py|arm_teleop/((cartesian|keyboard|gripper)_teleop|joint_edit_markers|enclosure_markers)|arm_hardware/mycobot_(state_)?bridge|arm_station/(station|station_supervisor|camera_pi_power|arm_power)|controller_manager/spawner|rqt_image_view|ros2 launch arm_(gazebo|bringup|hardware))'
 
 # sim_find_procs <exe_regex> <python_regex> -> PIDs, one per line.
 # Skips this shell and its parent so a script never matches itself.

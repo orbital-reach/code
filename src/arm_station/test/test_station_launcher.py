@@ -31,6 +31,7 @@ import pytest
 WS_ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = WS_ROOT / 'scripts'
 LAUNCHER = SCRIPTS / 'run_station.sh'
+ARM_STACK = SCRIPTS / 'arm_stack.sh'
 TEMPLATE = SCRIPTS / 'arm-station.desktop.in'
 
 # As close to a desktop icon's environment as a test can get: no ROS_DISTRO,
@@ -601,7 +602,7 @@ def test_the_plugin_is_the_one_the_launch_file_recognises():
     launch = ROBOT_LAUNCH.read_text(encoding='utf-8')
     literal = re.search(r'<let name="real_arm"\s+value="\$\(equals \$\(var '
                         r'hardware_plugin\) ([^)]+)\)"', launch).group(1)
-    assert f'hardware_plugin:={literal}' in LAUNCHER.read_text(encoding='utf-8')
+    assert f'hardware_plugin:={literal}' in ARM_STACK.read_text(encoding='utf-8')
 
 
 def test_the_relay_is_stopped_after_the_stack():
@@ -615,7 +616,10 @@ def test_the_relay_is_stopped_after_the_stack():
     # it, and matching those let a reversed order pass on 2026-10-01.
     call = '"$SCRIPT_DIR/kill_sim.sh"'
     assert cleanup.count(call) == 1
-    assert cleanup.index(call) < cleanup.index('kill -TERM "$RELAY_PID"')
+    assert cleanup.count('\n  stop_stack ') == 1
+    assert cleanup.count('\n  stop_relay\n') == 1
+    assert (cleanup.index('\n  stop_stack ') < cleanup.index(call)
+            < cleanup.index('\n  stop_relay\n'))
 
 
 @pytest.mark.parametrize('executable', ['mycobot_bridge', 'mycobot_state_bridge'])
@@ -639,13 +643,14 @@ def test_the_reaper_knows_the_arm_bridges(tmp_path, executable):
 
 
 # The exhibit has to run with the arm unplugged. start_arm() is lifted out of
-# run_station.sh, like cleanup() above, and run against a fake ssh.
+# arm_stack.sh, which run_station.sh sources, and run against a fake ssh.
 
-def arm_functions(launcher_text):
-    """run_station.sh's arm start-up, as text that runs on its own."""
-    parts = [re.search(r'^ARM_SSH=\(.*\)$', launcher_text, re.M).group(0)]
+def arm_functions(stack_text):
+    """arm_stack.sh's arm start-up, as text that runs on its own."""
+    parts = [re.search(r'^arm_state_file\(\) \{.*\}$', stack_text, re.M).group(0),
+             re.search(r'^ARM_SSH=\(.*\)$', stack_text, re.M).group(0)]
     for name in ('relay_listening', 'arm_fallback', 'start_arm'):
-        parts.append(re.search(rf'^{name}\(\) \{{$.*?^\}}$', launcher_text,
+        parts.append(re.search(rf'^{name}\(\) \{{$.*?^\}}$', stack_text,
                                re.M | re.S).group(0))
     return '\n'.join(parts)
 
@@ -661,7 +666,7 @@ def start_arm_with(tmp_path, fake_ssh):
     script = '\n'.join([
         'set -eu', f'SCRIPT_DIR="{tmp_path}"', 'MYCOBOT_HOST=192.0.2.1',
         'ARM_HARDWARE=mycobot', 'ROBOT_ARGS=(hardware_plugin:=x)',
-        arm_functions(LAUNCHER.read_text(encoding='utf-8')),
+        arm_functions(ARM_STACK.read_text(encoding='utf-8')),
         'start_arm',
         'echo "RESULT $ARM_HARDWARE ${#ROBOT_ARGS[@]} ${RELAY_PID:-none}"'])
     env = dict(BARE_ENV, PATH=f'{bin_dir}:/usr/bin:/bin', TMPDIR=str(tmp_path))
@@ -718,9 +723,153 @@ def test_a_relay_that_starts_keeps_the_real_arm(tmp_path):
     try:
         assert (arm, nargs) == ('mycobot', 1)
         assert relay != 'none', 'the relay it started must be remembered'
+        # By a file, not only this shell's variable: arm_power stops and
+        # restarts the relay long after the shell that started it moved on.
+        assert (tmp_path / 'arm_station_relay.pid').read_text().strip() == relay
     finally:
         if relay != 'none':
             try:
                 os.kill(int(relay), signal.SIGKILL)
             except ProcessLookupError:
                 pass
+
+
+# --- arm_stack.sh: the backend swapped under a running station (D-024) -----
+#
+# Run from a copy beside a FAKE run_robot.sh and an empty station_env.sh, so
+# nothing here starts a stack, reads this machine's ros.env, or reaches an
+# arm: ssh is a fake too, and the address is RFC 5737's.
+
+def stack_copy(tmp_path, fake_ssh='exit 255\n'):
+    """arm_stack.sh in a scripts/ of its own, with fakes beside it."""
+    scripts = tmp_path / 'scripts'
+    scripts.mkdir()
+    shutil.copy(ARM_STACK, scripts / 'arm_stack.sh')
+    (scripts / 'station_env.sh').write_text('')
+    (scripts / 'jetson_relay.py').write_text('')
+    robot = scripts / 'run_robot.sh'
+    # Not exec'd into sleep: its command line has to keep saying run_robot.sh,
+    # which is how stop_stack knows the recorded PID is still the stack.
+    robot.write_text('#!/bin/sh\necho "$RUN_ROBOT_STRAYS $*" > "$TMPDIR/robot-args"\n'
+                     'while :; do sleep 0.2; done\n')
+    robot.chmod(0o755)
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    ssh = bin_dir / 'ssh'
+    ssh.write_text('#!/bin/sh\nfor last; do :; done\n' + fake_ssh)
+    ssh.chmod(0o755)
+    state = tmp_path / 'state'
+    state.mkdir()
+    env = dict(BARE_ENV, PATH=f'{bin_dir}:/usr/bin:/bin', TMPDIR=str(state),
+               HOME=str(tmp_path), MYCOBOT_HOST='192.0.2.1')
+    return scripts / 'arm_stack.sh', state, env
+
+
+def run_stack(script, env, *args):
+    return subprocess.run(['bash', str(script), *args], env=env,
+                          capture_output=True, text=True, timeout=60)
+
+
+def test_status_is_none_with_nothing_recorded(tmp_path):
+    script, _, env = stack_copy(tmp_path)
+    done = run_stack(script, env, 'status')
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == 'none'
+
+
+def test_an_unreachable_arm_falls_back_to_mock_and_says_so_by_exit_code(tmp_path):
+    """arm_power must know the arm did not come up: exit 3, and a mock stack."""
+    script, state, env = stack_copy(tmp_path)
+    done = run_stack(script, env, 'real')
+    try:
+        assert done.returncode == 3, done.stderr
+        assert (state / 'arm_station_stack.mode').read_text().strip() == 'mock'
+        assert run_stack(script, env, 'status').stdout.strip() == 'mock'
+    finally:
+        run_stack(script, env, 'stop')
+
+
+def test_the_station_starts_its_stack_scoped_and_without_rviz_or_keyboard(tmp_path):
+    """RUN_ROBOT_STRAYS=stack, or the twin's Gazebo would block every swap."""
+    script, state, env = stack_copy(tmp_path)
+    run_stack(script, env, 'mock')
+    try:
+        for _ in range(40):
+            if (state / 'robot-args').exists():
+                break
+            time.sleep(0.05)
+        args = (state / 'robot-args').read_text().split()
+        assert args[0] == 'stack'
+        assert 'rviz:=false' in args and 'keyboard:=false' in args
+    finally:
+        run_stack(script, env, 'stop')
+
+
+def test_stop_ends_the_recorded_stack_and_forgets_it(tmp_path):
+    script, state, env = stack_copy(tmp_path)
+    run_stack(script, env, 'mock')
+    pid = int((state / 'arm_station_stack.pid').read_text())
+    os.kill(pid, 0)                                   # running
+    done = run_stack(script, env, 'stop')
+    assert done.returncode == 0, done.stderr
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+    assert not (state / 'arm_station_stack.pid').exists()
+    assert run_stack(script, env, 'status').stdout.strip() == 'none'
+
+
+def test_a_stale_pid_file_never_signals_an_unrelated_process(tmp_path):
+    """A recycled PID must not get killed because a file once named it."""
+    script, state, env = stack_copy(tmp_path)
+    bystander = subprocess.Popen(['sleep', '30'])
+    try:
+        (state / 'arm_station_stack.pid').write_text(f'{bystander.pid}\n')
+        (state / 'arm_station_relay.pid').write_text(f'{bystander.pid}\n')
+        done = run_stack(script, env, 'stop')
+        assert done.returncode == 0, done.stderr
+        assert bystander.poll() is None, 'an unrelated process was signalled'
+        assert not (state / 'arm_station_relay.pid').exists()
+    finally:
+        bystander.kill()
+        bystander.wait()
+
+
+def test_stop_ends_the_recorded_relay(tmp_path):
+    script, state, env = stack_copy(tmp_path)
+    # Its command line says ssh, as the real relay's session does.
+    relay = subprocess.Popen(['python3', '-c', 'import time; time.sleep(30)', 'ssh'])
+    try:
+        (state / 'arm_station_relay.pid').write_text(f'{relay.pid}\n')
+        run_stack(script, env, 'stop')
+        assert relay.wait(timeout=10) is not None
+    finally:
+        if relay.poll() is None:
+            relay.kill()
+            relay.wait()
+
+
+def test_every_stop_takes_the_stack_before_the_relay():
+    """The bridge restores the arm's refresh mode THROUGH the relay."""
+    text = ARM_STACK.read_text(encoding='utf-8')
+    main = re.search(r'^arm_stack_main\(\) \{$.*?^\}$', text, re.M | re.S).group(0)
+    for branch in ('real)', 'mock)', 'stop)'):
+        body = main[main.index(f'    {branch}'):]
+        body = body[:body.index(';;')]
+        assert body.index('stop_stack') < body.index('stop_relay'), branch
+
+
+def test_the_stack_scope_ignores_the_twin_but_not_a_second_stack():
+    """The twin is gzserver + ros_gz_bridge; a real second stack has these."""
+    lib = SCRIPTS / 'lib_sim_procs.sh'
+    probe = ('source "$1"; for x in ros_gz_sim/gzserver ros_gz_bridge/bridge_node '
+             'robot_state_publisher/robot_state_publisher '
+             'controller_manager/ros2_control_node; do '
+             '[[ $x =~ $STACK_PUBLISHER_EXES ]] && echo "$x yes" || echo "$x no"; done')
+    done = subprocess.run(['bash', '-c', probe, 'probe', str(lib)],
+                          capture_output=True, text=True, timeout=30)
+    seen = dict(line.split() for line in done.stdout.splitlines())
+    assert seen == {'ros_gz_sim/gzserver': 'no', 'ros_gz_bridge/bridge_node': 'no',
+                    'robot_state_publisher/robot_state_publisher': 'yes',
+                    'controller_manager/ros2_control_node': 'yes'}
+    robot = (SCRIPTS / 'run_robot.sh').read_text(encoding='utf-8')
+    assert '"$STACK_PUBLISHER_EXES" "$STACK_PUBLISHER_PY"' in robot
