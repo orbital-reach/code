@@ -212,7 +212,12 @@ stopped before writing; `git diff --stat` came back empty both times. Once
 more the same day, a new way: the count came from `grep -n`, which counts
 LINES, and `CAMERA_RESTART_FAILED = 'CAMERA_RESTART_FAILED'` is one line with
 the name on it twice. Six expected, seven there; it stopped before writing.
-Count with `re.findall`, never with a line count.
+Count with `re.findall`, never with a line count. Three more the same day,
+all stopped before writing: a forbidden word (`shutdown`) that also sits
+inside a name being kept (`FAILED_SHUTDOWN`); a call counted though its own
+`def` line contains it - the `rough_line` trap above, re-hit word for word;
+and a count of `panel.shutdown_button` used as the count of the longer
+`station.panel.shutdown_button`. Forbid exact names, not words.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 

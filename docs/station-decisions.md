@@ -1037,7 +1037,9 @@ is found parked, the station presses HOME. While the arm is off, the station
 runs on the simulated arm, as it already did with the arm unplugged (D-021).
 
 The operator chose, on 2026-10-12: the rehearsed parking move; the simulated
-arm while the real one is off; the arm left as it is when the icon opens;
+arm while the real one is off; the arm left as it is when the icon opens
+(**Superseded 2026-10-12 by D-026**: the icon switches it on, and leaves it at
+rest);
 a visible button with a confirmation, like RESTART CAMERAS.
 
 **Rejected:**
@@ -1091,7 +1093,8 @@ first, then shows a page in both windows while the real arm turns off (through
 closes the GUI, and `run_station.sh`'s cleanup stops the stack as closing the
 window always has. Opening the icon again switches the camera Pi back on
 (`camera_pi_power` started with `wake_on_start`); the arm waits for TURN ARM ON,
-as D-024 already left it. `power/shutdown.py` has the order; it switches
+as D-024 already left it (**Superseded the same day by D-026**: the icon
+switches the arm on too). `power/shutdown.py` has the order; it switches
 nothing itself.
 
 The operator chose, on 2026-10-12: the real arm and the camera computer go
@@ -1140,7 +1143,69 @@ exited 0.
 **Would be overturned by:**
 - **Children pressing it.** Then a hold-to-press, or the menu.
 - **Two `chip-tool` runs measured to share their state safely.** Then the
-  arm and the cameras can go off together.
+  arm and the cameras can go off together. (Since D-026 a lock serialises
+  every run instead, so they could go off together without that measurement;
+  not changed, because nobody has asked for a faster SHUT DOWN.)
 - **A camera Pi found halted on a live plug when the station opens.** `wake`
   leaves it, and the cameras stay dark until RESTART CAMERAS. If that turns
   out to be common, `wake` needs a way to tell halted from booting.
+
+### D-026 · The icon switches the arm and the camera Pi on as it is clicked
+*2026-10-12*
+
+The operator asked for the icon to "try to turn the arm on" and to turn the
+cameras on without waiting for the GUI. So `run_station.sh` now starts
+`camera_pi_power` and `arm_power` first, right after its cleanup trap and
+before the arm's relay and the stack, with `wake_on_start` and
+`power_on_start`. Each switches its device on only if its plug reads OFF,
+which is how SHUT DOWN and TURN ARM OFF leave them: the camera Pi then boots
+(about 41 s to ping), and the arm runs TURN ARM ON's power-up (about two
+minutes: boot, serial port, a new real-arm stack). A live plug is left alone,
+so an arm or Pi that is already on is the launcher's as before.
+
+**The arm stays at rest.** The operator chose, on 2026-10-12, that an arm the
+icon switched on stays in its resting position until someone presses Go
+home; the panel says so (`ARM_AT_REST_TEXT`) until the arm reports a HOME
+move from any input. TURN ARM ON still ends with the station pressing HOME,
+because its confirmation says it will: the panel presses HOME on
+CONNECTING to ON_PARKED only when it asked for ON itself.
+
+**One `chip-tool` at a time.** Both nodes now reach their plugs in the same
+second, and two `chip-tool` runs at once have never been tried against its
+shared state files. `power/plug.py` takes a lock file around every run, and
+`scripts/pi_wake.sh` takes the same one with `flock -o`; `chip-tool` never
+inherits it (the snap is denied inherited files). Measured: a read through
+`flock -o` still returns the plug's `Data =` line.
+
+**Rejected:**
+- *Waking from the GUI, or after the stack.* The arm is the long pole, and
+  waiting for the stack's 20 s before the plug goes on is what the operator
+  asked to stop.
+- *Sending the arm home by itself after the icon switched it on.* Offered and
+  not chosen: nothing moves without a person pressing something.
+- *Cycling a live plug whose computer is silent.* It may be booting (the
+  arm's plug stays OFF after an outage, but the camera Pi's comes back ON).
+  That is TURN ARM ON's and RESTART CAMERAS', with a person watching.
+- *Measuring concurrent `chip-tool` first.* A wrong guess could corrupt the
+  fabric's state files (the plugs would need pairing again); a lock costs a
+  waiting call one plug call, about 2.3 s.
+
+**No race with the launcher's own connection.** `start_arm` tries ssh with a
+5 s ConnectTimeout at once, and an arm switched on at the same moment answers
+ping 40-46 s later (`mycobot-hardware.md` s13), so `start_arm` has fallen
+back to mock long before the arm could be reached half booted.
+
+**Not yet run from the icon on the arm.** Tests and negative controls only:
+`test_arm_power.py` (wake), `test_arm_power_button.py` (HOME only when asked;
+the at-rest line), `test_camera_pi_power.py` (the lock: no overlap, never
+inherited), `test_station_launcher.py` (order, parameters, the lock in
+`pi_wake.sh`).
+
+**Would be overturned by:**
+- **An arm that moves when it is powered on at rest.** Power-on twitch under
+  load has never been measured; the arm is parked when this happens.
+- **Someone at the icon expecting to fly within a minute.** The arm is about
+  two minutes; the station runs on the simulated arm until then.
+- **A plug that reads OFF while its device runs on other power.** Then
+  switching it on does nothing harmful, but the wait ends in FAILED_BOOT or a
+  Pi that was up anyway.

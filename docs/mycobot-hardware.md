@@ -3207,7 +3207,8 @@ Two more things a cold boot showed:
 ### The plan for the station (agreed in outline 2026-10-11, NOT BUILT)
 
 > **2026-10-12: the operator chose** the rehearsed parking move, the simulated
-> arm while the real one is off, the arm left as it is when the icon opens, and
+> arm while the real one is off, the arm left as it is when the icon opens
+> (superseded the same day by D-026: the icon switches it on, at rest), and
 > a visible button with a confirmation. **PARK is built** in `cartesian_teleop`
 > (`/joy` button 18, key `p`): HOME, guarded as ever, then one straight
 > joint-space line into `park_positions` at SLOW, the body guard off for that

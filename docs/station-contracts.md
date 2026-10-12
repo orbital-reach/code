@@ -97,14 +97,18 @@ latched, which halts the Pi and leaves its plug OFF. It judges both by their
 state topics alone, one device at a time, and closes the GUI when both report
 `OFF`. The other half is a node parameter, not a topic: `run_station.sh` starts
 `camera_pi_power` with `wake_on_start:=true`, which switches the Pi on only if
-its plug is OFF. `test_station_shutdown.py` holds the order and the rules.
+its plug is OFF, and `arm_power` with `power_on_start:=true`, which does the
+same for the arm (D-026); both start before the stack.
+`test_station_shutdown.py` holds the order and the rules.
 
 The two `arm` topics are TURN ARM ON / TURN ARM OFF (D-024), on the same
 pattern: the request is never latched, the state is one code from
 `power/arm_sequence.py`, and the button is drawn from it alone. The GUI does
 two more things on its own, through its `/joy` frame like any press: **PARK**
 (button 18) when the state enters `PARKING`, and **HOME** when `CONNECTING`
-becomes `ON_PARKED`, and only on a transition it saw happen. A first report is
+becomes `ON_PARKED`, and only on a transition it saw happen - and HOME only
+when this station asked for ON (D-026: an arm the icon switched on stays at
+rest). A first report is
 history replayed from a latched topic and presses nothing. `arm_power` exists
 only where `ros.env` has `ARM_HARDWARE=mycobot` and `ARM_PLUG_NODE`; without
 it the button is not shown.
@@ -266,7 +270,7 @@ on the contents of config files rather than trusting them.
 | `test_camera_pi_power.py` | a restart reads the plug before shutting anything down, is judged by ping, and never cuts power while the Pi answers; a plug that will not switch is tried again, and reading chip-tool's log fails closed; the request topic is never latched; the RESTART button is drawn from the node's report and asks before sending; `shut_down` keeps the same rules and leaves the plug OFF, and `wake` switches on only a plug that is OFF |
 | `test_station_shutdown.py` | SHUT DOWN asks the arm first and the cameras only once the arm is `OFF`; a device counts as off only after its node took the request up; a failure stops the run and leaves the station open; it cannot start while a power node is busy; the page stays up through readiness changes; the cameras' request topic is never latched |
 | `test_arm_power.py` | turning the arm off parks it first and judges by ping; power is never cut while its computer answers, never without the arm seen parked, never on a live plug with a silent computer; power-on waits for the serial port, not SSH, then starts a whole new stack; the request topic is never latched |
-| `test_arm_power_button.py` | TURN ARM ON / OFF is drawn from `arm_power`'s report, asks before sending, and presses PARK or HOME only on a transition seen live, never on a first (latched) report |
+| `test_arm_power_button.py` | TURN ARM ON / OFF is drawn from `arm_power`'s report, asks before sending, and presses PARK or HOME only on a transition seen live, never on a first (latched) report; HOME only after the operator asked for ON, and an arm the icon switched on is said to be at rest until it goes home |
 | `test_log_events.py` | station events (cameras, camera computer, mission steps) reach the MISSION LOG once each, with a time, in the real catalog's words, and never replace the summary line |
 | `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays — **not written**, needs the simulator half |
 | `test_station_launcher.py` | the `.desktop` `Exec` path exists, and `run_station.sh --check` builds its own ROS environment under `env -i` — a desktop icon reads no `~/.bashrc` |

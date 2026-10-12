@@ -1327,16 +1327,23 @@ together.
   Pi (halted, plug OFF), then closes the station; opening the icon switches the
   camera Pi back on (`wake_on_start`). Headless, and end to end against fake
   power nodes only. Evidence below.
+- [x] **The icon switches the arm and the camera Pi on as it is clicked**
+  (2026-10-12, D-026): both power nodes start before the relay and the stack;
+  each touches only a plug that reads OFF; the arm then stays at rest until
+  Go home; one `chip-tool` at a time, by a lock. Tests only.
+- [ ] **Click the icon with the arm and the camera Pi off**, and see the cameras
+  come up and the arm come on at rest about two minutes later.
 - [x] **SHUT DOWN on the real arm and camera Pi** (2026-10-12, the operator
   pressing): arm parked and off 66 s after the request, the camera Pi off 45 s
   after that, the station closed. Opening the icon switched the Pi on by itself
   (answering 41 s after its plug). D-025 has the times. The cameras themselves
   did not appear: the next item.
-- [ ] **No USB camera on the camera Pi on 2026-10-11**, on each boot checked; the hub
+- [x] **No USB camera on the camera Pi on 2026-10-11**, on each boot checked; the hub
   enumerates with nothing on it (`remote-power.md` section 15, "Still open").
   **Re-checked 2026-10-12: every port a camera could be on reads `not attached`**,
   so it is physical (cables, the hub's port switches, or its own brick), not
-  the station, the service or the plug sequence.
+  the station, the service or the plug sequence. **Solved the same morning:
+  the cameras were switched off at the hub** (`camera-pi-runbook.md` s5).
 - [ ] **The camera Pi crashes when VS Code Remote-SSH connects** (`camera-pi-runbook.md`
   section 5); plain SSH, including the button's, does not. The fixes (a plain
   terminal, then a new supply) are written down and **held by the user: do not act

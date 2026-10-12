@@ -94,8 +94,15 @@ So a tile stuck on STANDBY while the others are live means **check the journal**
 ping -c2 192.168.0.246                                      # is the Pi reachable at all?
 ssh orbitalreach@192.168.0.246 'systemctl is-active arm-cameras'   # is the service up?
 ssh orbitalreach@192.168.0.246 'ls /dev/v4l/by-path/'       # did the cameras enumerate?
+ssh orbitalreach@192.168.0.246 'for p in /sys/bus/usb/devices/1-1.1*:1.0/*-port*; do echo "$p $(cat $p/state)"; done'   # is anything plugged in? (2026-10-12)
 ros2 topic list | grep cameras                              # does it cross the link?
 ```
+
+**If `by-path` has only `platform-bcm2835-*` entries, read the hub's ports
+before anything else.** `not attached` on the cameras' ports (1.1.1 and
+1.1.2) means no camera is electrically there: go to the hub, not the Pi.
+`configured` means the camera enumerated and the problem is further up.
+Section 5 has the case that cost a day.
 
 An empty `ros2 topic list` (just `/parameter_events` and `/rosout`) with the service **active** means the link or the DDS profile — `docs/camera-pipeline.md` section 9. With the service **inactive or failed**, the journal says which of the three preconditions was missing.
 
@@ -439,6 +446,40 @@ suspect interception on that network. It will bite anything doing HTTPS from her
 **apt lists go stale and the failure names the wrong thing.** Installing `gscam`
 failed to fetch `libpciaccess-dev`, an *Ubuntu* package superseded since the lists
 were built. `sudo apt-get update` first, always.
+
+**No cameras for a day, and the hub "was on": its cameras were switched off
+at the hub (found 2026-10-12).** On every boot from 2026-10-11 21:37 to
+2026-10-12 09:57 the Pi came up with no camera, which looks like this:
+
+```
+arm-cameras.service: activating; /dev/v4l/by-path: platform-bcm2835-* only; lsusb: 2109:3431, 05e3:0610, 05e3:0626 hubs only
+```
+
+and every hub port a camera could be on read
+
+```
+/sys/bus/usb/devices/1-1.1:1.0/1-1.1-port1 state=not attached connect_type=unknown over_current=0
+```
+
+The operator switched the cameras on at the hub, and at 10:10:57 ports 1 and
+2 read `configured`, two `0c45:6366` cameras were on the bus, all four
+`usb-0:1.1.1` and `usb-0:1.1.2` video nodes were back, and the service was
+`active`. Nothing on the Pi or the station was changed. Three lessons:
+
+- **"The hub is on" answers the wrong question.** The hub enumerates on the
+  Pi's own power whether or not its cameras are switched on, so seeing the
+  hub, and being told it is on, both stay true with every camera off. Ask
+  whether each CAMERA has power.
+- **`not attached` is the one-command answer, and it needs no root.** It is
+  the port's own connect bit: nothing is electrically there, so no driver,
+  service or power sequence can be the cause. It was available on 2026-10-11
+  and not read, and the item sat as "not investigated" while new power work
+  went on around it.
+- **A guess offered alongside a finding was wrong.** The 2026-10-12 diagnosis
+  suggested that moving the Pi's brick onto the smart plug had unplugged
+  something near the hub. It was marked a guess, and it was wrong: the
+  cameras' own switches were off. Keep a cause marked as a guess until the
+  person at the hardware confirms it.
 
 ## 6. Not yet done
 
