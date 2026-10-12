@@ -1,0 +1,443 @@
+"""Turning a gamepad into the on-screen control panel's own moves (D-027).
+
+No Qt and no rclpy, like `contract.py`: this is the half that decides what a
+stick or a button should DO, which is the half worth testing exhaustively.
+`ui/gamepad_input.py` only hands the answer to the panel.
+
+**The gamepad drives the panel, not the arm.** The panel is the station's one
+`/joy` publisher, and a second one would fight it - the reason `arm_stack.sh`
+already turns the keyboard off. Two publishers interleave: the arm sees the
+stick flick between the gamepad's value and the panel's centred zero on every
+message. So the gamepad's reader publishes on `/station/gamepad/joy`, and this
+module turns what it reads into the same calls a finger makes - a stick moved,
+a button pressed, a mode or a joint asked for. The on-screen controls move
+with the real ones, and the on-screen STOP keeps working.
+
+**What each control does is a file, per mode** - `resources/gamepads/`, one
+layout per gamepad - for the reason the on-screen scheme is a file: the
+sticks mean different things per mode, and a layer held by a trigger is a
+third dimension nobody can see the shape of in `if` branches. Like a scheme,
+a layout names `/joy` semantics, never indices, and `check_against` holds every
+name it uses against the contract.
+
+**Relative steps live here, not in the contract.** "One speed faster" and
+"next joint" are relative, and the contract deliberately has only absolute
+buttons: a relative press is wrong the moment either end misses an edge, and
+`/joy` is best-effort (D-0 speed decision, station-decisions.md). So this
+module reads the speed and joint the ARM reports and asks for the absolute
+one next to it - `speed_fast`, or a joint by name - exactly as the panel's
+own buttons would.
+
+**A held input waits to be let go after the arm changes under it.** When the
+mode or the selected joint changes - asked for here or anywhere else - any
+stick or button already held stops counting until it has been released. A
+stick held through a joint change would otherwise carry straight on into the
+NEW joint, which is the same thing `ControlPanel._on_joint_picked` releases
+the on-screen sticks to prevent.
+"""
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+GAMEPAD_DIR = Path(__file__).resolve().parent.parent / 'resources' / 'gamepads'
+DEFAULT_GAMEPAD = 'f310'
+
+# Seconds without a message from the gamepad's reader before everything it
+# holds is let go. The reader re-sends its state at 20 Hz while nothing
+# changes (the joy package's autorepeat_rate), so silence means it, or the
+# gamepad, has gone. Without this a stick held when the cable came out would
+# stay held on screen, and the panel would send it to the arm forever.
+STALE_AFTER_S = 0.5
+
+# A trigger counts as held past this. Triggers choose a layer, so a light
+# brush must not flip what the sticks mean.
+TRIGGER_HELD = 0.5
+
+# An input this close to rest counts as let go, for the hold-off above.
+CENTRED = 0.1
+
+# The arm's speed words (cartesian_teleop's SPEED_*), slowest first, against
+# the contract button that asks for each. test_gamepad.py holds this against
+# control_panel.SPEED_SEMANTICS.
+SPEED_LEVELS = (('slow', 'speed_slow'),
+                ('normal', 'speed_normal'),
+                ('fast', 'speed_fast'))
+
+# Presses that are not a contract button: steps the gamepad works out from
+# what the arm reports, and the mode switch.
+FASTER = 'faster'
+SLOWER = 'slower'
+NEXT_JOINT = 'next_joint'
+PREVIOUS_JOINT = 'previous_joint'
+STEPS = (FASTER, SLOWER, NEXT_JOINT, PREVIOUS_JOINT)
+MODE_PREFIX = 'mode '
+
+# Layers, chosen by the triggers. A mode that does not name the layer the
+# triggers select falls back to NO_TRIGGER, so a mode with no use for the
+# triggers ignores them. To make a combination do nothing, name it empty.
+NO_TRIGGER = 'none'
+LEFT_TRIGGER = 'lt'
+RIGHT_TRIGGER = 'rt'
+BOTH_TRIGGERS = 'both'
+LAYERS = (NO_TRIGGER, LEFT_TRIGGER, RIGHT_TRIGGER, BOTH_TRIGGERS)
+TRIGGER_INPUTS = (LEFT_TRIGGER, RIGHT_TRIGGER)
+
+# Modes that are not in the contract's axis table, because nothing can be
+# steered in them, but that the arm reports and a layout may give buttons.
+BUTTON_ONLY_MODES = ('HOME', 'PARK')
+
+
+class GamepadError(ValueError):
+    """A layout that cannot be used. Carries every problem, not the first."""
+
+    def __init__(self, problems):
+        self.problems = tuple(problems)
+        super().__init__('; '.join(self.problems))
+
+
+@dataclass(frozen=True)
+class ModeLayout:
+    """What the gamepad does in one arm mode."""
+
+    # layer -> {stick axis name: axis semantic}
+    sticks: dict = field(default_factory=dict)
+    # button name -> (axis semantic, value held while the button is down)
+    hold: dict = field(default_factory=dict)
+    # button name -> a contract button semantic, a step, or 'mode X'
+    press: dict = field(default_factory=dict)
+
+    def axis_semantics(self) -> set:
+        """Every axis this mode can drive, from any layer or held button."""
+        found = {s for layer in self.sticks.values() for s in layer.values()}
+        return found | {semantic for semantic, _ in self.hold.values()}
+
+
+@dataclass(frozen=True)
+class Layout:
+    """A whole gamepad: where its controls are, and what they do per mode."""
+
+    name: str
+    axes: dict           # stick or trigger name -> index on the reader's topic
+    buttons: dict        # button name -> index
+    invert: frozenset    # axis names whose sign the reader has the wrong way
+    modes: dict          # arm mode -> ModeLayout
+
+
+@dataclass
+class Output:
+    """What the panel should do after one gamepad message.
+
+    `levels` holds EVERY axis semantic the current mode's layout can drive,
+    at zero when nothing drives it - so a trigger let go zeroes what its
+    layer was holding instead of leaving it where it was.
+    """
+
+    levels: dict = field(default_factory=dict)
+    presses: list = field(default_factory=list)
+    mode: str | None = None
+    joint: str | None = None
+
+
+# --- reading a layout ------------------------------------------------------
+
+def _names(raw, what, problems) -> dict:
+    if not isinstance(raw, dict) or not raw:
+        problems.append(f'{what} must be a mapping of names to indices')
+        return {}
+    out = {}
+    for name, index in raw.items():
+        if not isinstance(index, int) or isinstance(index, bool) or index < 0:
+            problems.append(f'{what}: {name} must be an index, got {index!r}')
+            continue
+        out[str(name)] = index
+    return out
+
+
+def _mode(mode, raw, axes, buttons, problems) -> ModeLayout:
+    where = f'modes.{mode}'
+    if raw is None:
+        return ModeLayout()
+    if not isinstance(raw, dict):
+        problems.append(f'{where} must be a mapping')
+        return ModeLayout()
+
+    sticks = {}
+    for layer, bindings in (raw.get('sticks') or {}).items():
+        if layer not in LAYERS:
+            problems.append(f'{where}.sticks: unknown layer {layer!r}, '
+                            f'expected one of {", ".join(LAYERS)}')
+            continue
+        bindings = bindings or {}
+        for stick in bindings:
+            if stick not in axes:
+                problems.append(f'{where}.sticks.{layer}: no axis called {stick!r}')
+            elif stick in TRIGGER_INPUTS:
+                problems.append(f'{where}.sticks.{layer}: {stick} chooses the '
+                                'layer and cannot also drive an axis')
+        sticks[layer] = {str(k): str(v) for k, v in bindings.items()}
+
+    hold = {}
+    for button, binding in (raw.get('hold') or {}).items():
+        if button not in buttons:
+            problems.append(f'{where}.hold: no button called {button!r}')
+            continue
+        if not isinstance(binding, dict) or len(binding) != 1:
+            problems.append(f'{where}.hold.{button}: must be one '
+                            '{semantic: value}')
+            continue
+        (semantic, value), = binding.items()
+        if not isinstance(value, (int, float)) or not -1 <= value <= 1:
+            problems.append(f'{where}.hold.{button}: value must be in -1..1')
+            continue
+        hold[str(button)] = (str(semantic), float(value))
+
+    press = {}
+    for button, action in (raw.get('press') or {}).items():
+        if button not in buttons:
+            problems.append(f'{where}.press: no button called {button!r}')
+            continue
+        press[str(button)] = str(action)
+
+    used = [b for b in hold if b in press]
+    if used:
+        problems.append(f'{where}: {", ".join(used)} both held and pressed')
+    return ModeLayout(sticks=sticks, hold=hold, press=press)
+
+
+def from_dict(data, contract=None) -> Layout:
+    """Parse one layout. Raises GamepadError listing every problem.
+
+    Pass `contract` to also check every semantic against it - the check worth
+    having, because a typo'd semantic is a stick that moves nothing.
+    """
+    if not isinstance(data, dict):
+        raise GamepadError(['a gamepad layout must be a mapping'])
+    problems = []
+    name = data.get('name')
+    if not isinstance(name, str) or not name.strip():
+        problems.append('the layout has no name')
+        name = ''
+    axes = _names(data.get('axes'), 'axes', problems)
+    buttons = _names(data.get('buttons'), 'buttons', problems)
+    for trigger in TRIGGER_INPUTS:
+        if axes and trigger not in axes:
+            problems.append(f'axes: no {trigger} - the layers need both triggers')
+    invert = frozenset(str(a) for a in (data.get('invert') or []))
+    for axis in invert - set(axes):
+        problems.append(f'invert: no axis called {axis!r}')
+
+    raw_modes = data.get('modes') or {}
+    if not isinstance(raw_modes, dict):
+        problems.append('modes must be a mapping')
+        raw_modes = {}
+    modes = {str(mode): _mode(mode, raw, axes, buttons, problems)
+             for mode, raw in raw_modes.items()}
+
+    layout = Layout(name=name.strip(), axes=axes, buttons=buttons,
+                    invert=invert, modes=modes)
+    if contract is not None:
+        problems.extend(check_against(layout, contract))
+    if problems:
+        raise GamepadError(problems)
+    return layout
+
+
+def check_against(layout: Layout, contract) -> list:
+    """Problems that would make the gamepad do nothing where it looks bound."""
+    problems = []
+    known = list(contract.modes()) + list(BUTTON_ONLY_MODES)
+    for mode, ml in layout.modes.items():
+        if mode not in known:
+            problems.append(f'{mode} is not a mode the arm has')
+            continue
+        for semantic in sorted(ml.axis_semantics()):
+            if contract.axis_index(semantic, mode) is None:
+                problems.append(f'{mode}: {semantic!r} is not an axis in {mode}')
+        for button, action in ml.press.items():
+            if action in STEPS:
+                continue
+            if action.startswith(MODE_PREFIX):
+                target = action[len(MODE_PREFIX):]
+                if target not in layout.modes:
+                    problems.append(f'{mode}.press.{button}: asks for {target}, '
+                                    'which this layout does not map')
+                continue
+            if contract.button_index(action) is None:
+                problems.append(f'{mode}.press.{button}: {action!r} is not a button')
+            elif contract.is_reserved(action):
+                problems.append(f'{mode}.press.{button}: {action!r} is reserved')
+    return problems
+
+
+def load(name: str = DEFAULT_GAMEPAD, folder=None, contract=None) -> Layout:
+    """Read a named layout out of `resources/gamepads/`."""
+    path = (Path(folder) if folder is not None else GAMEPAD_DIR) / f'{name}.yaml'
+    try:
+        data = yaml.safe_load(path.read_text(encoding='utf-8'))
+    except FileNotFoundError as error:
+        raise GamepadError([f'no gamepad layout called {name!r}']) from error
+    except (OSError, yaml.YAMLError) as error:
+        raise GamepadError([f'{path} cannot be read: {error}']) from error
+    return from_dict(data, contract)
+
+
+# --- turning messages into moves -------------------------------------------
+
+class GamepadMapper:
+    """One gamepad's messages in, the panel's moves out.
+
+    Told what the arm reports - mode, speed, joints, selection - through the
+    same set_* calls the panel gets, and never assumes a request took effect.
+    """
+
+    def __init__(self, layout: Layout):
+        self.layout = layout
+        self._mode = None
+        self._speed = None
+        self._joints = []
+        self._selected = None
+        self._prev_buttons = set()
+        self._held_off = set()
+        self._last_seen = None
+        self._stale = True
+        self._axes = []
+        self._buttons = []
+
+    # --- what the arm reports ---------------------------------------------
+
+    def set_mode(self, mode) -> None:
+        if mode != self._mode:
+            self._mode = mode
+            self._hold_off()
+
+    def set_speed(self, word) -> None:
+        self._speed = word
+
+    def set_joints(self, names) -> None:
+        self._joints = list(names)
+
+    def set_selected_joint(self, name) -> None:
+        if name != self._selected:
+            self._selected = name
+            self._hold_off()
+
+    @property
+    def mode(self):
+        """The mode the arm last reported."""
+        return self._mode
+
+    @property
+    def mode_layout(self) -> ModeLayout:
+        """What the gamepad does in the arm's current mode. Empty if unmapped."""
+        return self.layout.modes.get(self._mode) or ModeLayout()
+
+    # --- the gamepad ------------------------------------------------------
+
+    def feed(self, axes, buttons, now: float) -> Output:
+        """One message from the gamepad's reader."""
+        self._axes, self._buttons = list(axes), list(buttons)
+        self._last_seen, self._stale = now, False
+        for name in list(self._held_off):
+            if self._at_rest(name):
+                self._held_off.discard(name)
+
+        out = Output(levels=self._levels())
+        down = {name for name in self.layout.buttons if self._button(name)}
+        for name in sorted(down - self._prev_buttons):
+            self._press(name, out)
+        self._prev_buttons = down
+        return out
+
+    def tick(self, now: float):
+        """Let go of everything once the reader has gone quiet. Else None."""
+        if self._stale or self._last_seen is None:
+            return None
+        if now - self._last_seen <= STALE_AFTER_S:
+            return None
+        self._stale = True
+        self._axes, self._buttons = [], []
+        self._prev_buttons = set()
+        return Output(levels={s: 0.0 for s in self.mode_layout.axis_semantics()})
+
+    # --- inside -----------------------------------------------------------
+
+    def _axis(self, name) -> float:
+        index = self.layout.axes.get(name)
+        if index is None or index >= len(self._axes):
+            return 0.0
+        value = float(self._axes[index])
+        return -value if name in self.layout.invert else value
+
+    def _button(self, name) -> bool:
+        index = self.layout.buttons.get(name)
+        return index is not None and index < len(self._buttons) \
+            and bool(self._buttons[index])
+
+    def _at_rest(self, name) -> bool:
+        if name in self.layout.axes:
+            return abs(self._axis(name)) < CENTRED
+        return not self._button(name)
+
+    def _hold_off(self) -> None:
+        """Ignore every input held right now until it has been let go."""
+        self._held_off = {name for name in [*self.layout.axes, *self.layout.buttons]
+                          if name not in TRIGGER_INPUTS and not self._at_rest(name)}
+
+    def _layer(self, ml) -> dict:
+        lt = abs(self._axis(LEFT_TRIGGER)) > TRIGGER_HELD
+        rt = abs(self._axis(RIGHT_TRIGGER)) > TRIGGER_HELD
+        layer = {(False, False): NO_TRIGGER, (True, False): LEFT_TRIGGER,
+                 (False, True): RIGHT_TRIGGER, (True, True): BOTH_TRIGGERS}[lt, rt]
+        if layer in ml.sticks:
+            return ml.sticks[layer]
+        return ml.sticks.get(NO_TRIGGER, {})
+
+    def _levels(self) -> dict:
+        ml = self.mode_layout
+        levels = {s: 0.0 for s in ml.axis_semantics()}
+        for stick, semantic in self._layer(ml).items():
+            if stick not in self._held_off:
+                levels[semantic] = self._axis(stick)
+        for button, (semantic, value) in ml.hold.items():
+            if self._button(button) and button not in self._held_off:
+                # Two held buttons on one axis (open and close) cancel.
+                levels[semantic] = max(-1.0, min(1.0, levels[semantic] + value))
+        return levels
+
+    def _press(self, button, out: Output) -> None:
+        action = self.mode_layout.press.get(button)
+        if action is None:
+            return
+        if action.startswith(MODE_PREFIX):
+            out.mode = action[len(MODE_PREFIX):]
+            self._hold_off()
+        elif action in (FASTER, SLOWER):
+            step = self._speed_step(+1 if action == FASTER else -1)
+            if step is not None:
+                out.presses.append(step)
+        elif action in (NEXT_JOINT, PREVIOUS_JOINT):
+            joint = self._joint_step(+1 if action == NEXT_JOINT else -1)
+            if joint is not None:
+                out.joint = joint
+                self._hold_off()
+        else:
+            out.presses.append(action)
+
+    def _speed_step(self, direction):
+        """The button for the next speed, or None at the end or when unknown."""
+        words = [word for word, _ in SPEED_LEVELS]
+        if self._speed not in words:
+            return None
+        wanted = words.index(self._speed) + direction
+        if not 0 <= wanted < len(words):
+            return None
+        return SPEED_LEVELS[wanted][1]
+
+    def _joint_step(self, direction):
+        """The joint before or after the selected one, wrapping like [ and ]."""
+        if self._selected not in self._joints:
+            return None
+        index = self._joints.index(self._selected) + direction
+        return self._joints[index % len(self._joints)]

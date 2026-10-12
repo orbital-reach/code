@@ -1,0 +1,126 @@
+# The Logitech F310, read by the joy package's game_controller_node (D-027).
+#
+# Every semantic here is a name from arm_teleop/config/joy_contract.yaml, and
+# test_gamepad.py asserts each exists where it is used - the same rule as
+# resources/schemes/default.yaml, for the same reason: a typo'd semantic is a
+# stick that looks bound and moves nothing.
+#
+# WHERE THE CONTROLS ARE. game_controller_node publishes SDL's standard
+# gamepad layout, not the device's own numbering (that is /dev/input/js0's,
+# docs/gamepad.md section 2). On this F310 on 2026-10-12 it published 6 axes
+# and 21 buttons, everything resting at 0, which is SDL's layout exactly.
+# Which physical control sits on each index below is SDL's documented order
+# and is ESTIMATED until the press test in docs/gamepad.md section 3 has run
+# through the node. Up and left read positive (the ROS convention, and the
+# /joy contract's), so nothing is inverted; `invert` is here for a reader
+# that disagrees.
+#
+# The switch on the back must stay on X. On D the F310 is a different device
+# with a different layout, and the triggers become buttons.
+#
+# The MODE button is NOT here, and cannot be: it sends nothing, and swaps the
+# left stick with the D-pad inside the gamepad (measured, docs/gamepad.md
+# section 2). That is why START switches modes.
+
+version: 1
+name: Logitech F310
+
+axes:
+  left_x: 0
+  left_y: 1
+  right_x: 2
+  right_y: 3
+  lt: 4
+  rt: 5
+
+buttons:
+  a: 0
+  b: 1
+  x: 2
+  y: 3
+  back: 4
+  logitech: 5
+  start: 6
+  left_stick: 7
+  right_stick: 8
+  lb: 9
+  rb: 10
+  dpad_up: 11
+  dpad_down: 12
+  dpad_left: 13
+  dpad_right: 14
+
+invert: []
+
+# Per arm mode, the operator's layout of 2026-10-12. A mode not listed here
+# gets nothing from the gamepad: Fly the hand (CARTESIAN) is left unmapped on
+# purpose, because that mode may not be kept. X, the Logitech button and the
+# stick clicks are unmapped everywhere for now.
+#
+#   sticks: which axis each stick drives, per trigger layer. `none` is no
+#           trigger held, `lt` and `rt` one of them, `both` both. A layer a
+#           mode does not name falls back to `none`.
+#   hold:   a button that holds an axis at a value while it is down.
+#   press:  a button that presses once: a contract button, faster / slower
+#           (the speed next to the one the arm reports), next_joint /
+#           previous_joint (likewise), or `mode X`.
+modes:
+  # Point the head.
+  HEAD:
+    sticks:
+      none:
+        left_x: head_turn        # Aim
+        left_y: head_nod
+        right_x: head_swing      # Swing
+      lt:
+        left_x: linear_y         # Move
+        left_y: linear_z
+        right_y: linear_x        # Forward and back
+      rt:
+        left_x: head_yaw         # Tilt and turn
+        left_y: head_tilt
+      both: {}                   # both triggers: the sticks do nothing
+    hold:
+      # Spin follows the keyboard's u / o, which put + on the LEFT key.
+      # Counter-clockwise on the left is the operator's wording; which way
+      # + turns the gripper as seen from the station is unconfirmed.
+      dpad_left: {head_spin: 1}
+      dpad_right: {head_spin: -1}
+      lb: {gripper: 1}           # open, gradually, while held
+      rb: {gripper: -1}          # close
+    press:
+      a: heading_lock_down       # Point down - aiming releases it
+      y: heading_lock_horizontal # Keep level - likewise
+      b: halt                    # STOP, and again to go on
+      back: go_home
+      dpad_up: faster
+      dpad_down: slower
+      start: mode JOINT_EDIT
+
+  # One joint.
+  JOINT_EDIT:
+    sticks:
+      none:
+        left_y: joint_jog        # Move this joint
+    hold:
+      lb: {gripper: 1}
+      rb: {gripper: -1}
+    press:
+      dpad_left: previous_joint
+      dpad_right: next_joint
+      b: halt
+      back: go_home
+      dpad_up: faster
+      dpad_down: slower
+      start: mode HEAD
+
+  # Going home, and parking: nothing to steer. STOP works in both; BACK in
+  # HOME cancels it, as the on-screen Go home does. PARK is the station
+  # switching the arm off, so nothing on the gamepad interrupts it but STOP.
+  HOME:
+    press:
+      b: halt
+      back: go_home
+  PARK:
+    press:
+      b: halt

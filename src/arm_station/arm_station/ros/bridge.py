@@ -60,6 +60,9 @@ LATCHED = QoSProfile(
 # reliable would retransmit a stale stick, which is worse than dropping it.
 JOY_QOS = qos_profile_sensor_data
 
+# Where run_station.sh's game_controller_node publishes the gamepad (D-027).
+GAMEPAD_TOPIC = '/station/gamepad/joy'
+
 # Camera feeds, same reasoning: the newest frame is the only one worth
 # having, and a retransmitted stale one costs a decode for nothing.
 CAMERA_QOS = qos_profile_sensor_data
@@ -90,6 +93,9 @@ class StationBridge(QObject):
     camera_pi_power_changed = pyqtSignal(str)
     # A code from power/arm_sequence.py, as arm_power reports it.
     arm_power_changed = pyqtSignal(str)
+    # (axes, buttons) from the gamepad's reader (D-027). Raw: what each
+    # index means is the gamepad layout's business, not the bridge's.
+    gamepad_received = pyqtSignal(list, list)
 
     def __init__(self, node_name: str = 'station_gui', cameras=()):
         super().__init__()
@@ -162,6 +168,15 @@ class StationBridge(QObject):
         self._node.create_subscription(
             String, '/station/arm/power',
             lambda msg: self.arm_power_changed.emit(str(msg.data)), LATCHED)
+
+        # The gamepad, as game_controller_node reads it - on its own topic,
+        # never /joy: the panel is the one /joy publisher and the gamepad
+        # drives the panel (D-027). Sensor QoS, as for /joy itself.
+        self._node.create_subscription(
+            Joy, GAMEPAD_TOPIC,
+            lambda msg: self.gamepad_received.emit(
+                [float(v) for v in msg.axes], [int(v) for v in msg.buttons]),
+            JOY_QOS)
 
         self._joy_pub = self._node.create_publisher(Joy, '/joy', JOY_QOS)
         # Volatile, never latched: a latched request would be replayed to a

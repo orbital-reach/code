@@ -1,0 +1,67 @@
+"""Hands a gamepad's moves to the CONTROLS panel (D-027).
+
+`control/gamepad.py` decides what each message means; this only applies the
+answer, and only what CHANGED. Re-applying every level on every message
+would pin an on-screen stick that a finger is holding while the gamepad sits
+untouched, so a control the gamepad has not moved is left to whoever has.
+"""
+
+import time
+
+from arm_station.control.gamepad import GamepadMapper
+
+
+class GamepadInput:
+    """A gamepad, driving one panel through its public calls."""
+
+    def __init__(self, panel, layout, clock=time.monotonic):
+        self.panel = panel
+        self.mapper = GamepadMapper(layout)
+        self._clock = clock
+        # semantic -> the value this gamepad last put on it. Missing is zero.
+        self._applied = {}
+
+    # --- what the arm reports, as the panel gets it -------------------------
+
+    def set_mode(self, mode) -> None:
+        if mode != self.mapper.mode:
+            # The panel relayouts and releases every control on a new mode.
+            self._applied = {}
+        self.mapper.set_mode(mode)
+
+    def set_speed(self, word) -> None:
+        self.mapper.set_speed(word)
+
+    def set_joints(self, names) -> None:
+        self.mapper.set_joints(names)
+
+    def set_selected_joint(self, name) -> None:
+        self.mapper.set_selected_joint(name)
+
+    # --- the gamepad --------------------------------------------------------
+
+    def on_joy(self, axes, buttons) -> None:
+        """One message from the gamepad's reader."""
+        self._apply(self.mapper.feed(axes, buttons, self._clock()))
+
+    def tick(self) -> None:
+        """Called at the panel's send rate: lets go when the reader has gone."""
+        out = self.mapper.tick(self._clock())
+        if out is not None:
+            self._apply(out)
+
+    def _apply(self, out) -> None:
+        changed = {s: v for s, v in out.levels.items()
+                   if self._applied.get(s, 0.0) != v}
+        if changed:
+            self.panel.drive_axes(changed)
+            self._applied.update(changed)
+        for semantic in out.presses:
+            self.panel.press(semantic)
+        if out.mode is not None:
+            self.panel.request_mode(out.mode)
+            # request_mode released every control.
+            self._applied = {}
+        if out.joint is not None:
+            self.panel.request_joint(out.joint)
+            self._applied = {}

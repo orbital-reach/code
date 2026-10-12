@@ -46,7 +46,7 @@ STACK_PUBLISHER_PY='(arm_teleop/(cartesian_teleop|gripper_teleop|joint_edit_mark
 # needs no entry of its own: it is another ros_gz_bridge/bridge_node, already
 # matched above and below. rqt_image_view is a viewer, so it is here and not
 # in the publisher list.
-SIM_ALL_EXES='(ros_gz_bridge/bridge_node|ros_gz_sim/gzserver|robot_state_publisher/robot_state_publisher|tf2_ros/static_transform_publisher|controller_manager/ros2_control_node|v4l2_camera/v4l2_camera_node|rviz2/rviz2)$'
+SIM_ALL_EXES='(ros_gz_bridge/bridge_node|ros_gz_sim/gzserver|robot_state_publisher/robot_state_publisher|tf2_ros/static_transform_publisher|controller_manager/ros2_control_node|v4l2_camera/v4l2_camera_node|rviz2/rviz2|joy/game_controller_node)$'
 # controller_manager/spawner is a PYTHON script, so it belongs in this list
 # and not the exe one above - it is matched by argv[0]==python3 plus its
 # path in the args. Spawners exit on their own once the controller is
@@ -54,6 +54,8 @@ SIM_ALL_EXES='(ros_gz_bridge/bridge_node|ros_gz_sim/gzserver|robot_state_publish
 # twin_follower.py is the station's SIMULATION-views twin (D-019). The
 # station stops the twin itself, and its gzserver and bridge are matched
 # above; this is for a follower orphaned when that could not happen.
+# The station's gamepad reader, joy/game_controller_node, is in the exe list
+# above so that run_station.sh's teardown takes it too (D-027).
 # The operator station's GUI, supervisor, camera_pi_power and arm_power are here so
 # that run_station.sh's teardown - which is this list - takes them too. It
 # has to find them by name: they are started with `ros2 run`, whose node is

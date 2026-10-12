@@ -255,6 +255,15 @@ if [ "$WITH_STACK" -eq 1 ]; then
   sleep 20
 fi
 
+# The gamepad (D-027). The joy package's game_controller_node owns the device
+# - the GUI never touches hardware - and publishes it on /station/gamepad/joy,
+# NEVER /joy: the CONTROLS panel is the one /joy publisher, and the gamepad
+# drives the panel. Started with no gamepad plugged in, it waits for one.
+# docs/gamepad.md.
+echo "starting the gamepad reader..."
+ros2 run joy game_controller_node --ros-args -r joy:=/station/gamepad/joy \
+  > "${TMPDIR:-/tmp}/arm_station_gamepad.log" 2>&1 < /dev/null &
+
 echo "starting the supervisor..."
 ros2 run arm_station station_supervisor \
   > "${TMPDIR:-/tmp}/arm_station_supervisor.log" 2>&1 < /dev/null &

@@ -26,6 +26,8 @@
   <exec_depend>arm_description</exec_depend>
   <!-- arm_power reads the park pose from arm_hardware's mycobot_teleop.yaml. -->
   <exec_depend>arm_hardware</exec_depend>
+  <!-- run_station.sh reads the gamepad with joy's game_controller_node. D-027. -->
+  <exec_depend>joy</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
 
   <test_depend>python3-pytest</test_depend>

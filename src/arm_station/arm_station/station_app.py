@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import QApplication
 from arm_station.config import ARM_VIEW_SIDES, LAYOUTS, load_config
 from arm_station.cameras import registry as camera_registry
 from arm_station.cameras.twin import SimTwin, SimulationViews, twin_available
+from arm_station.control import gamepad as control_gamepad
 from arm_station.control import joints as arm_joints
 from arm_station.control import scheme as control_scheme
 from arm_station.control.contract import ContractError, JoyContract
@@ -107,6 +108,21 @@ def open_control_scheme():
     except (ContractError, control_scheme.SchemeError) as error:
         print(f'station: control panel unavailable ({error})', file=sys.stderr)
         return None, None
+
+
+def open_gamepad_layout(contract):
+    """The gamepad's layout (D-027), or None - the gamepad then does nothing.
+
+    Soft like the rest: a layout that does not load costs the gamepad, never
+    the station, and the panel still flies the arm.
+    """
+    if contract is None:
+        return None
+    try:
+        return control_gamepad.load(contract=contract)
+    except control_gamepad.GamepadError as error:
+        print(f'station: gamepad unavailable ({error})', file=sys.stderr)
+        return None
 
 
 def open_joint_palette():
@@ -215,6 +231,19 @@ def main(argv=None) -> int:
         panel.joint_requested.connect(bridge.request_joint)
         panel.joy_ready.connect(bridge.publish_joy)
 
+        # The gamepad drives the panel, never /joy itself (D-027). It is told
+        # what the arm reports exactly as the panel is.
+        gamepad = None
+        gamepad_layout = open_gamepad_layout(contract)
+        if gamepad_layout is not None:
+            from arm_station.ui.gamepad_input import GamepadInput
+            gamepad = GamepadInput(panel, gamepad_layout)
+            bridge.mode_changed.connect(gamepad.set_mode)
+            bridge.speed_changed.connect(gamepad.set_speed)
+            bridge.joints_changed.connect(gamepad.set_joints)
+            bridge.selected_joint_changed.connect(gamepad.set_selected_joint)
+            bridge.gamepad_received.connect(gamepad.on_joy)
+
         bridge.start()
 
         # A Qt timer rather than a ROS one: it fires on the main thread, so
@@ -222,6 +251,8 @@ def main(argv=None) -> int:
         # ROS timer would read Qt widgets from the executor thread.
         joy_timer = QTimer()
         joy_timer.timeout.connect(panel.tick)
+        if gamepad is not None:
+            joy_timer.timeout.connect(gamepad.tick)
         joy_timer.start(int(1000 / JOY_RATE_HZ))
 
         # Liveness is judged from camera_info age, so it has to be re-checked

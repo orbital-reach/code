@@ -533,6 +533,51 @@ class ControlPanel(QFrame):
         if self._frame is not None:
             self._frame.press(semantic)
 
+    # --- a gamepad talking to the arm, through this panel (D-027) ----------
+
+    def drive_axes(self, values: dict) -> None:
+        """Hold axis semantics at values, moving the on-screen control for each.
+
+        In /joy's convention (left and up positive), which is what a gamepad
+        reader sends. A joystick widget is moved as a whole, keeping its other
+        axis where it is when only one of its two is given. A semantic no
+        on-screen control carries goes straight into the frame, so a scheme
+        that draws less than the gamepad drives still sends it.
+        """
+        if self._frame is None:
+            return
+        left = dict(values)
+        for widget in self._widgets:
+            kind = widget.control.kind
+            if kind == sch.KIND_JOYSTICK:
+                first, second = widget.semantics
+                if first not in left and second not in left:
+                    continue
+                x, y = widget.value
+                # The widget is in screen terms, right = +x; /joy is left = +1.
+                widget.set_value(-left.pop(first, -x), left.pop(second, y))
+            elif kind == sch.KIND_SLIDER and widget.control.semantic in left:
+                widget.set_value(left.pop(widget.control.semantic))
+        for semantic, value in left.items():
+            self._frame.set_axis(semantic, value, self._mode)
+
+    def press(self, semantic: str) -> None:
+        """Press a button by its semantic, as an on-screen button would."""
+        self._on_fired(semantic)
+
+    def request_mode(self, mode: str) -> None:
+        """Ask for a mode as the dropdown does, and bring the controls into view.
+
+        The panel still relayouts only when the arm confirms the mode.
+        """
+        self.set_collapsed(False)
+        self.release_all()
+        self.mode_requested.emit(mode)
+
+    def request_joint(self, name: str) -> None:
+        """Ask for a joint as its on-screen button does."""
+        self._on_joint_picked(name)
+
     # --- sending ----------------------------------------------------------
 
     def tick(self) -> None:
