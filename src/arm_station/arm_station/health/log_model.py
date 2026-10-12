@@ -43,9 +43,9 @@ POWER_EVENTS = {
     power.OFF: (codes.CAMERA_COMPUTER_OFF, codes.WARN),
     power.CHECKING: (codes.CAMERA_COMPUTER_RESTARTING, codes.WARN),
     power.BOOTING: (codes.CAMERA_COMPUTER_STARTING, codes.WARN),
-    power.FAILED_NO_WAKER: (codes.CAMERA_RESTART_FAILED, codes.ERROR),
-    power.FAILED_SHUTDOWN: (codes.CAMERA_RESTART_FAILED, codes.ERROR),
-    power.FAILED_BOOT: (codes.CAMERA_RESTART_FAILED, codes.ERROR),
+    power.FAILED_NO_WAKER: (codes.CAMERA_POWER_FAILED, codes.ERROR),
+    power.FAILED_SHUTDOWN: (codes.CAMERA_POWER_FAILED, codes.ERROR),
+    power.FAILED_BOOT: (codes.CAMERA_POWER_FAILED, codes.ERROR),
 }
 
 

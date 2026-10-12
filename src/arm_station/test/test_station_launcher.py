@@ -906,3 +906,14 @@ def test_arm_power_starts_only_for_a_configured_arm_with_a_plug():
     for param in ('plug_node:="$ARM_PLUG_NODE"', 'arm_host:="$MYCOBOT_HOST"',
                   'arm_stack:="$SCRIPT_DIR/arm_stack.sh"'):
         assert param in call, param
+
+
+# --- the camera Pi comes back on with the icon (D-025) ---------------------
+
+def test_the_icon_switches_the_camera_pi_on_if_shut_down_left_it_off():
+    """SHUT DOWN leaves the camera Pi's plug off; opening the station is what
+    turns it back on. Only the launcher asks: the node's default is off."""
+    launcher = LAUNCHER.read_text(encoding='utf-8')
+    start = launcher.index('ros2 run arm_station camera_pi_power')
+    call = launcher[start:launcher.index('&\n', start)]
+    assert 'wake_on_start:=true' in call

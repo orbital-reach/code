@@ -31,6 +31,11 @@ still writing to its SD card it can corrupt it. So the sequence waits
 `HALT_SETTLE_S` after ping goes quiet, checks once more, and cycles the
 plug once. A Pi that never answered at all is cycled straight away: it is
 halted, hung or unpowered, and a power cycle is the remedy for all three.
+
+**Two halves of it stand alone (D-025).** The station's SHUT DOWN button runs
+`shut_down`: the restart's first half, with the plug left OFF. Opening the
+station runs `wake`, which switches on only a plug that is OFF, and so brings
+back what `shut_down` left.
 """
 
 # The states this reports, which are also what /station/camera_pi/power
@@ -40,9 +45,9 @@ halted, hung or unpowered, and a power cycle is the remedy for all three.
 UNKNOWN = 'UNKNOWN'          # nothing measured yet
 UP = 'UP'                    # answering ping
 OFF = 'OFF'                  # not answering ping: halted, unplugged or off the network
-CHECKING = 'CHECKING'        # reading the plug, to be sure it can turn the Pi back on
-STOPPING = 'STOPPING'        # shutdown sent, waiting for the Pi to go quiet
-WAKING = 'WAKING'            # switching the plug off and on
+CHECKING = 'CHECKING'        # a restart reading the plug, to be sure it can turn the Pi back on
+STOPPING = 'STOPPING'        # shutdown sent, waiting for the Pi to go quiet; all of shut_down
+WAKING = 'WAKING'            # switching the plug off and on (wake: only on)
 BOOTING = 'BOOTING'          # plug on; waiting for the Pi to answer
 FAILED_NO_WAKER = 'FAILED_NO_WAKER'  # plug unreachable, did not switch, or not the Pi's
 FAILED_SHUTDOWN = 'FAILED_SHUTDOWN'  # SSH or sudo refused, or still answering; still running
@@ -106,6 +111,22 @@ def _switch(io, on) -> bool:
     return False
 
 
+def _halt(io) -> bool:
+    """Shut down a Pi that answers, and wait until power can be cut under it.
+
+    False when it must not be: SSH or sudo refused, or it is still answering.
+    """
+    try:
+        io.shutdown()
+    except ShutdownRefused:
+        return False
+    if not _wait_for(lambda: not io.answers(), STOP_TIMEOUT_S, io):
+        return False
+    io.sleep(HALT_SETTLE_S)
+    # Back up, or never really down: never cut power under it.
+    return not io.answers()
+
+
 def restart(io, report) -> str:
     """Turn the camera Pi off if it is on, then on again. Returns the last state.
 
@@ -129,15 +150,7 @@ def restart(io, report) -> str:
             # nothing, and nothing could turn the Pi back on after a shutdown.
             return say(FAILED_NO_WAKER)
         say(STOPPING)
-        try:
-            io.shutdown()
-        except ShutdownRefused:
-            return say(FAILED_SHUTDOWN)
-        if not _wait_for(lambda: not io.answers(), STOP_TIMEOUT_S, io):
-            return say(FAILED_SHUTDOWN)
-        io.sleep(HALT_SETTLE_S)
-        if io.answers():
-            # Back up, or never really down: never cut power under it.
+        if not _halt(io):
             return say(FAILED_SHUTDOWN)
 
     say(WAKING)
@@ -148,6 +161,66 @@ def restart(io, report) -> str:
     if not _switch(io, True):
         return say(FAILED_NO_WAKER)
 
+    say(BOOTING)
+    if _wait_for(io.answers, BOOT_TIMEOUT_S, io):
+        return say(UP)
+    return say(FAILED_BOOT)
+
+
+def shut_down(io, report) -> str:
+    """Turn the camera Pi off and leave it off: SHUT DOWN (D-025).
+
+    The first half of a restart, and the plug left OFF, so that `wake` can
+    turn it on when the station next opens. The plug is read first for the
+    restart's reason: without it, nothing could turn the Pi back on. No
+    CHECKING, because the station's log reads CHECKING as a restart.
+    `io` and `report` as for restart().
+    """
+    def say(state):
+        report(state)
+        return state
+
+    say(STOPPING)
+    plug_on = io.plug_is_on()
+    if plug_on is None:
+        return say(FAILED_NO_WAKER)
+    if io.answers():
+        if not plug_on:
+            return say(FAILED_NO_WAKER)
+        if not _halt(io):
+            return say(FAILED_SHUTDOWN)
+    # A Pi that never answered is cut as a restart cuts it (D-023): halted,
+    # hung or unpowered alike.
+    if plug_on and not _switch(io, False):
+        # Halted with its plug still on: harmless, but `wake` would leave it
+        # off next time, so say so.
+        return say(FAILED_NO_WAKER)
+    return say(OFF)
+
+
+def wake(io, report) -> str:
+    """Switch the camera Pi on if its plug is off, as the station opens.
+
+    Only an OFF plug is touched: that is the plug `shut_down` left. A silent
+    Pi on a live plug may be booting after an outage (the plug comes back on
+    by itself), or halted by hand, and cutting it is RESTART CAMERAS' to
+    decide, with a person watching. Ping first, so a Pi that is up costs no
+    chip-tool call. `io` and `report` as for restart().
+    """
+    def say(state):
+        report(state)
+        return state
+
+    if io.answers():
+        return say(UP)
+    plug_on = io.plug_is_on()
+    if plug_on is None:
+        return say(FAILED_NO_WAKER)
+    if plug_on:
+        return say(OFF)
+    say(WAKING)
+    if not _switch(io, True):
+        return say(FAILED_NO_WAKER)
     say(BOOTING)
     if _wait_for(io.answers, BOOT_TIMEOUT_S, io):
         return say(UP)

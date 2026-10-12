@@ -230,9 +230,10 @@ ros2 run arm_station station_supervisor \
 
 # What the RESTART CAMERAS button asks for: SSH to the camera Pi, and the
 # Matter plug its power brick is on, through chip-tool. docs/remote-power.md
-# sections 14 and 15.
+# sections 14 and 15. wake_on_start switches the Pi on if its plug is off,
+# which is how the station's SHUT DOWN leaves it (D-025).
 echo "starting camera Pi power..."
-ros2 run arm_station camera_pi_power \
+ros2 run arm_station camera_pi_power --ros-args -p wake_on_start:=true \
   > "${TMPDIR:-/tmp}/arm_station_camera_pi_power.log" 2>&1 < /dev/null &
 
 # TURN ARM ON / TURN ARM OFF (D-024): the arm's power plug, its shutdown over

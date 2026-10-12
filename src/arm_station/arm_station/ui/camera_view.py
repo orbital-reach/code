@@ -98,8 +98,10 @@ POWER_STATUS = {
     power.STOPPING: 'Camera computer shutting down...',
     power.WAKING: 'Turning the camera computer on...',
     power.BOOTING: 'Camera computer starting up. This takes about a minute.',
-    power.FAILED_NO_WAKER: 'Could not restart: the power switch is not answering.',
-    power.FAILED_SHUTDOWN: 'Could not restart: the camera computer would not shut down.',
+    power.FAILED_NO_WAKER: ('Could not switch the cameras: their power switch '
+                            'is not answering.'),
+    power.FAILED_SHUTDOWN: ('Could not switch the cameras: their computer would '
+                            'not shut down. Ask a grown-up.'),
     power.FAILED_BOOT: 'The camera computer did not come back on. Ask a grown-up.',
 }
 
@@ -293,6 +295,9 @@ class CamerasPanel(QWidget):
     # Asks camera_pi_power to restart the camera Pi. Only asks - see
     # set_camera_pi_power.
     restart_requested = pyqtSignal()
+    # Asks camera_pi_power to turn the camera Pi off and leave it off. Only
+    # SHUT DOWN sends it (D-025); this panel has no button for it.
+    power_off_requested = pyqtSignal()
     # (camera id, live) when a camera starts or stops sending, judged from
     # camera_info like STANDBY is. A camera never seen is not announced as
     # off: on a station with six declared and two plugged in, that would be

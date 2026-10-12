@@ -2,18 +2,23 @@
 """Owns the camera Pi's power: restarts it on request, and says whether it is up.
 
     ros2 run arm_station camera_pi_power
+    ros2 run arm_station camera_pi_power --ros-args -p wake_on_start:=true
 
 Runs on the station host, beside the supervisor. The GUI never touches
 hardware (contracts invariant 5), so the RESTART CAMERAS button publishes a
-request and this node does the SSH and switches the plug.
+request and this node does the SSH and switches the plug. The station's SHUT
+DOWN button asks it to turn the Pi off and leave it off, and run_station.sh
+starts it with `wake_on_start`, which switches the Pi back on if its plug is
+off (D-025).
 
-    /station/camera_pi/restart  std_msgs/Empty   in   volatile, never latched
-    /station/camera_pi/power    std_msgs/String  out  transient-local; a code
-                                                       from power/sequence.py
+    /station/camera_pi/restart   std_msgs/Empty   in   volatile, never latched
+    /station/camera_pi/shutdown  std_msgs/Empty   in   volatile, never latched
+    /station/camera_pi/power     std_msgs/String  out  transient-local; a code
+                                                        from power/sequence.py
 
-**The request topic must never be latched.** A latched request would be
+**The request topics must never be latched.** A latched request would be
 replayed to every new subscriber, so restarting this node would restart the
-Pi. A request that arrives while one is running is ignored.
+Pi, or turn it off. A request that arrives while one is running is ignored.
 
 What the restart does and why is in power/sequence.py. What it needs outside
 this repo, once per machine, is in docs/remote-power.md sections 14 and 15:
@@ -128,9 +133,14 @@ class CameraPiPower(Node):
         # The Matter node id chip-tool paired the plug as, and its outlet.
         plug_node = self.declare_parameter('plug_node', 1).value
         plug_endpoint = self.declare_parameter('plug_endpoint', 1).value
+        # Off unless asked: only the station's launcher switches a Pi on.
+        self._wake_on_start = bool(
+            self.declare_parameter('wake_on_start', False).value)
 
         self._stop = threading.Event()
         self._requested = threading.Event()
+        # What the last request asked for: sequence.restart or shut_down.
+        self._wanted = sequence.restart
         self._link = PiLink(pi_host, f'{pi_user}@{pi_host}', plug_node,
                             plug_endpoint, self._stop, self.get_logger())
         self._state = None
@@ -139,7 +149,11 @@ class CameraPiPower(Node):
 
         self._pub = self.create_publisher(String, '/station/camera_pi/power', LATCHED)
         self.create_subscription(Empty, '/station/camera_pi/restart',
-                                 self._on_request, REQUEST)
+                                 lambda msg: self._on_request(sequence.restart),
+                                 REQUEST)
+        self.create_subscription(Empty, '/station/camera_pi/shutdown',
+                                 lambda msg: self._on_request(sequence.shut_down),
+                                 REQUEST)
         self._report(sequence.UNKNOWN)
 
         # Pings and SSH block for seconds, so they run here rather than in a
@@ -148,10 +162,11 @@ class CameraPiPower(Node):
                                         daemon=True)
         self._worker.start()
 
-    def _on_request(self, _msg) -> None:
+    def _on_request(self, run) -> None:
         if self._state in sequence.BUSY:
-            self.get_logger().info('restart already under way; ignoring')
+            self.get_logger().info('already under way; ignoring a request')
             return
+        self._wanted = run
         self._requested.set()
 
     def _report(self, state) -> None:
@@ -164,6 +179,8 @@ class CameraPiPower(Node):
         self._pub.publish(String(data=state))
 
     def _run(self) -> None:
+        if self._wake_on_start and not self._sequence(sequence.wake):
+            return
         while not self._stop.is_set():
             if self._requested.is_set():
                 self._requested.clear()
@@ -171,18 +188,24 @@ class CameraPiPower(Node):
                 # again here so that quitting can never start a restart.
                 if self._stop.is_set():
                     return
-                self.get_logger().info('restart requested')
-                try:
-                    sequence.restart(self._link, self._report)
-                except sequence.Stopped:
-                    if self._state in (sequence.STOPPING, sequence.WAKING):
-                        self.get_logger().error(
-                            'stopped mid-restart; the camera Pi may be left off. '
-                            'Turn it on with scripts/pi_wake.sh')
+                if not self._sequence(self._wanted):
                     return
             else:
                 self._monitor()
             self._requested.wait(MONITOR_S)
+
+    def _sequence(self, run) -> bool:
+        """Run one of power/sequence.py's sequences. False if the node is quitting."""
+        self.get_logger().info(f'{run.__name__} requested')
+        try:
+            run(self._link, self._report)
+        except sequence.Stopped:
+            if self._state in (sequence.STOPPING, sequence.WAKING):
+                self.get_logger().error(
+                    f'stopped during {run.__name__}; the camera Pi may be left '
+                    'off. Turn it on with scripts/pi_wake.sh')
+            return False
+        return True
 
     def _monitor(self) -> None:
         if (self._failed_at is not None

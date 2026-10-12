@@ -169,6 +169,11 @@ class StationBridge(QObject):
         self._restart_pub = self._node.create_publisher(
             Empty, '/station/camera_pi/restart',
             QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
+        # SHUT DOWN's half for the cameras (D-025). Volatile for the same
+        # reason: a replayed request would turn the Pi off.
+        self._camera_off_pub = self._node.create_publisher(
+            Empty, '/station/camera_pi/shutdown',
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
         # Volatile, never latched, for the same reason: a replayed request
         # would switch the arm when arm_power restarted.
         self._arm_power_pub = self._node.create_publisher(
@@ -346,6 +351,13 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._restart_pub.publish(Empty())
+
+    def request_camera_pi_shutdown(self) -> None:
+        """Ask camera_pi_power to turn the camera Pi off and leave it off. It
+        answers on /station/camera_pi/power, or not."""
+        if self._node is None:
+            return
+        self._camera_off_pub.publish(Empty())
 
     # --- what kind of graph this is ------------------------------------------
 

@@ -45,6 +45,26 @@ QFrame#splashRule {
     border: none;
 }
 
+/* The page both windows show while SHUT DOWN runs (ui/shutdown_page.py). It
+   wears the splash; these are its two choices after a failure. */
+QLabel#shutdownLine {
+    color: $text;
+    font-size: 15px;
+}
+
+QPushButton#shutdownChoice {
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 6px;
+    padding: 10px 18px;
+    font-size: 14px;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+QPushButton#shutdownChoice:hover { border: 1px solid $accent_dim; }
+
 /* ---- Panels ------------------------------------------------------------ */
 
 QFrame#panel {
@@ -523,8 +543,9 @@ QLabel#cameraCaption {
 /* Restart the camera Pi. Quiet on purpose: it is a grown-up's button that
    happens to live on the children's window, and it asks before doing
    anything (camera_view.RESTART_CONFIRM). TURN ARM ON / OFF in the control
-   panel is the same kind of control, asks the same way, and looks the same. */
-QPushButton#cameraRestart, QPushButton#armPowerButton {
+   panel is the same kind of control, asks the same way, and looks the same.
+   So is SHUT DOWN beside it (D-025). */
+QPushButton#cameraRestart, QPushButton#armPowerButton, QPushButton#shutdownButton {
     background-color: $panel_light;
     color: $muted;
     border: 1px solid $border;
@@ -535,9 +556,11 @@ QPushButton#cameraRestart, QPushButton#armPowerButton {
     letter-spacing: 1px;
 }
 
-QPushButton#cameraRestart:hover, QPushButton#armPowerButton:hover { color: $text; border: 1px solid $accent_dim; }
+QPushButton#cameraRestart:hover, QPushButton#armPowerButton:hover,
+QPushButton#shutdownButton:hover { color: $text; border: 1px solid $accent_dim; }
 /* Still legible when it cannot be pressed: RESTARTING... is the message. */
-QPushButton#cameraRestart:disabled, QPushButton#armPowerButton:disabled { background-color: transparent; color: $muted; }
+QPushButton#cameraRestart:disabled, QPushButton#armPowerButton:disabled,
+QPushButton#shutdownButton:disabled { background-color: transparent; color: $muted; }
 
 /* CAMERAS / SIMULATION. Lit is the side on screen; there is always one. */
 QPushButton#cameraGroup {

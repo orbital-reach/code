@@ -6,30 +6,69 @@ window. Because the views are plain widgets, that is a config flip rather than
 a second implementation.
 """
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QMainWindow, QSplitter, QStackedWidget, QWidget
+from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtWidgets import (QMainWindow, QMessageBox, QSplitter,
+                             QStackedWidget, QWidget)
 
 from arm_station.health import codes
+from arm_station.power import shutdown as sd
+from arm_station.ui.shutdown_page import ShutdownPage
 from arm_station.ui.splash import SplashScreen
 from arm_station.ui.views import CamerasView, OpsView
 
+# How often a running SHUT DOWN checks on a node that has gone quiet.
+SHUTDOWN_CHECK_MS = 1000
+
+# What SHUT DOWN's confirmation says, built from what it will switch off.
+SHUTDOWN_TITLE = 'Shut down'
+SHUTDOWN_ASK = 'Shut the station down?'
+SHUTDOWN_ARM = ('The real arm moves to its resting position by itself, then '
+                'switches off. Keep hands clear of it.')
+SHUTDOWN_CAMERAS = 'The camera computer switches off.'
+SHUTDOWN_CLOSES = 'Then the station closes. This takes a minute or two.'
+SHUTDOWN_CLOSES_NOW = 'The station closes.'
+SHUTDOWN_NEXT_TIME = ('Next time, the station turns the cameras back on by '
+                      'itself. Press TURN ARM ON for the real arm.')
+
 
 class StationWindow(QMainWindow):
-    """A window showing its splash until the stack reports ready."""
+    """A window showing its splash until the stack reports ready.
+
+    And SHUT DOWN's page while that runs, whatever readiness does: turning
+    the arm off swaps the stack, and the splash coming and going over the
+    page would hide what is happening.
+    """
 
     def __init__(self, title: str, content: QWidget, parent=None):
         super().__init__(parent)
         self.setWindowTitle(title)
 
         self.splash = SplashScreen()
+        self.shutdown_page = ShutdownPage()
         self._stack = QStackedWidget()
         self._stack.addWidget(self.splash)
         self._stack.addWidget(content)
+        self._stack.addWidget(self.shutdown_page)
         self.setCentralWidget(self._stack)
         self.resize(1280, 800)
+        self._ready = False
+        self._shutting_down = False
 
     def set_ready(self, ready: bool) -> None:
-        self._stack.setCurrentIndex(1 if ready else 0)
+        self._ready = bool(ready)
+        self._show()
+
+    def set_shutting_down(self, shutting_down: bool) -> None:
+        self._shutting_down = bool(shutting_down)
+        self._show()
+
+    def _show(self) -> None:
+        self._stack.setCurrentIndex(2 if self._shutting_down
+                                    else 1 if self._ready else 0)
+
+    @property
+    def showing_shutdown(self) -> bool:
+        return self._stack.currentIndex() == 2
 
     @property
     def showing_splash(self) -> bool:
@@ -40,7 +79,8 @@ class ShellController:
 
     def __init__(self, layout: str = 'two_window', arm_view_side: str = 'left',
                  mission_store=None, contract=None, scheme=None,
-                 cameras=()):
+                 cameras=(), on_closed=None):
+        """`on_closed` ends the app: SHUT DOWN finished, or CLOSE ANYWAY."""
         self.layout = layout
         self.cameras_view = CamerasView(cameras)
         self.ops_view = OpsView(arm_view_side=arm_view_side,
@@ -53,6 +93,22 @@ class ShellController:
         # MISSION LOG that says so is on the ops window.
         self._log = self.ops_view.log_panel
         self.cameras_view.panel.camera_live_changed.connect(self._log_camera)
+
+        # SHUT DOWN (D-025). The arm is asked through the control panel, as
+        # TURN ARM OFF asks, and the cameras through their panel's signal.
+        panel = self.ops_view.control_panel
+        self.shutdown = sd.StationShutdown({
+            sd.ARM: lambda: panel.switch_arm(False),
+            sd.CAMERAS: self.cameras_view.panel.power_off_requested.emit,
+        })
+        self._on_closed = on_closed or (lambda: None)
+        self._closed = False
+        self._shutdown_timer = QTimer()
+        self._shutdown_timer.timeout.connect(self._check_shutdown)
+        panel.shutdown_requested.connect(self.request_shutdown)
+        for window in self.windows:
+            window.shutdown_page.back_requested.connect(self._back_from_shutdown)
+            window.shutdown_page.close_requested.connect(self._close)
 
     def _build(self, layout: str) -> list[StationWindow]:
         if layout == 'single_window':
@@ -76,6 +132,7 @@ class ShellController:
 
     def set_camera_pi_power(self, state: str) -> None:
         """camera_pi_power's report: to the RESTART button, and the log."""
+        self._shutdown_heard(sd.CAMERAS, state)
         if state == self.cameras_view.panel.camera_pi_power:
             return
         self.cameras_view.set_camera_pi_power(state)
@@ -84,6 +141,7 @@ class ShellController:
     def set_arm_power(self, state: str) -> None:
         """arm_power's report: to the TURN ARM ON / OFF button, and the log."""
         panel = self.ops_view.control_panel
+        self._shutdown_heard(sd.ARM, state)
         if state == panel.arm_power:
             return
         panel.set_arm_power(state)
@@ -100,3 +158,76 @@ class ShellController:
     def show_all(self) -> None:
         for window in self.windows:
             window.show()
+
+    # --- SHUT DOWN (D-025) -----------------------------------------------------
+
+    def request_shutdown(self) -> bool:
+        """Ask, then switch off what is on, then close. False if not started."""
+        if not self.shutdown.can_start():
+            return False
+        if not self._confirm_shutdown(self.shutdown.plan()):
+            return False
+        # The box ran the event loop, so a node may have got busy while it
+        # was up: then nothing starts, and no page is left with no run.
+        if not self.shutdown.start():
+            return False
+        for window in self.windows:
+            window.set_shutting_down(True)
+        self._shutdown_timer.start(SHUTDOWN_CHECK_MS)
+        self._draw_shutdown()
+        return True
+
+    def shutdown_text(self, plan) -> str:
+        """The confirmation, saying only what this station will switch off."""
+        parts = [SHUTDOWN_ASK]
+        if sd.ARM in plan:
+            parts.append(SHUTDOWN_ARM)
+        if sd.CAMERAS in plan:
+            parts.append(SHUTDOWN_CAMERAS)
+        if plan:
+            parts += [SHUTDOWN_CLOSES, SHUTDOWN_NEXT_TIME]
+        else:
+            parts.append(SHUTDOWN_CLOSES_NOW)
+        return '\n\n'.join(parts)
+
+    def _confirm_shutdown(self, plan) -> bool:
+        answer = QMessageBox.question(
+            self.windows[-1], SHUTDOWN_TITLE, self.shutdown_text(plan),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return answer == QMessageBox.Yes
+
+    def _shutdown_heard(self, device, state) -> None:
+        """A power node reported: to the run, and SHUT DOWN's availability."""
+        self.shutdown.reported(device, state)
+        self.ops_view.control_panel.set_shutdown_available(
+            self.shutdown.can_start())
+        self._draw_shutdown()
+
+    def _check_shutdown(self) -> None:
+        self.shutdown.check()
+        self._draw_shutdown()
+
+    def _draw_shutdown(self) -> None:
+        if not any(window.showing_shutdown for window in self.windows):
+            return
+        for window in self.windows:
+            window.shutdown_page.draw(self.shutdown)
+        if not self.shutdown.running:
+            self._shutdown_timer.stop()
+        if self.shutdown.finished:
+            self._close()
+
+    def _back_from_shutdown(self) -> None:
+        self._shutdown_timer.stop()
+        self.shutdown.reset()
+        for window in self.windows:
+            window.set_shutting_down(False)
+        self.ops_view.control_panel.set_shutdown_available(
+            self.shutdown.can_start())
+
+    def _close(self) -> None:
+        self._shutdown_timer.stop()
+        if self._closed:
+            return
+        self._closed = True
+        self._on_closed()

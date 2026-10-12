@@ -129,11 +129,11 @@ CAMERA_COMPUTER_STARTING:
     minute.
   manual_page: 4
 
-CAMERA_RESTART_FAILED:
-  title: "CAMERA RESTART DID NOT WORK"
+CAMERA_POWER_FAILED:
+  title: "CAMERA POWER DID NOT WORK"
   detail: >-
-    The cameras could not be restarted. Ask a grown-up to check the camera
-    computer.
+    The camera computer could not be switched on, off or restarted. Ask a
+    grown-up to check it.
   manual_page: 4
 
 ARM_POWER_ON:

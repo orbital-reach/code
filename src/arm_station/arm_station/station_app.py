@@ -173,7 +173,10 @@ def main(argv=None) -> int:
                             arm_view_side=config['arm_view_side'],
                             mission_store=open_mission_store(),
                             contract=contract, scheme=scheme,
-                            cameras=cameras)
+                            cameras=cameras,
+                            # SHUT DOWN's last step. Through the event loop,
+                            # as a signal's quit is, so that it is never lost.
+                            on_closed=lambda: QTimer.singleShot(0, app.quit))
     shell.show_all()
 
     bridge = None
@@ -254,6 +257,10 @@ def main(argv=None) -> int:
         bridge.camera_pi_power_changed.connect(shell.set_camera_pi_power)
         shell.cameras_view.panel.restart_requested.connect(
             bridge.request_camera_pi_restart)
+        # SHUT DOWN's request for the cameras (D-025); the arm's goes through
+        # the control panel's arm_power_requested, below.
+        shell.cameras_view.panel.power_off_requested.connect(
+            bridge.request_camera_pi_shutdown)
         # TURN ARM ON / OFF the same way: the panel asks, arm_power answers,
         # and the button is drawn from the answer (D-024).
         bridge.arm_power_changed.connect(shell.set_arm_power)

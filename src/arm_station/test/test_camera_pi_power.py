@@ -221,6 +221,161 @@ def test_the_request_topic_is_never_latched():
     assert REQUEST.durability != DurabilityPolicy.TRANSIENT_LOCAL
 
 
+# --- SHUT DOWN and the station opening: shut_down and wake (D-025) ------------
+
+def run_with(sequence, pi):
+    states = []
+    last = sequence(pi, states.append)
+    assert not pi.cut_while_up, 'power was cut while the Pi still answered'
+    return last, states
+
+
+def test_shut_down_halts_the_pi_then_leaves_its_plug_off():
+    pi = FakePi()
+    last, states = run_with(power.shut_down, pi)
+    assert last == power.OFF
+    assert states == [power.STOPPING, power.OFF]
+    assert pi.calls == ['read', 'shutdown', 'off']
+    assert not pi.plug_on and not pi.answers()
+
+
+def test_shut_down_cuts_only_after_the_halt_settles():
+    pi = FakePi(halts_after=10.0)
+    cut_at = []
+    switch = pi.set_plug
+
+    def set_plug(on):
+        if not on:
+            cut_at.append(pi.t)
+        return switch(on)
+    pi.set_plug = set_plug
+    run_with(power.shut_down, pi)
+    assert cut_at and cut_at[0] >= 10.0 + power.HALT_SETTLE_S
+
+
+def test_shut_down_never_says_checking():
+    """The station's log reads CHECKING as a restart."""
+    for pi in (FakePi(), FakePi(up=False), FakePi(plug_reads=False)):
+        _, states = run_with(power.shut_down, pi)
+        assert power.CHECKING not in states
+
+
+@pytest.mark.parametrize('pi, last', [
+    (FakePi(plug_reads=False), power.FAILED_NO_WAKER),
+    (FakePi(plug_on=False), power.FAILED_NO_WAKER),
+], ids=['plug unreadable', 'plug not the Pi'])
+def test_shut_down_needs_the_plug_that_can_turn_the_pi_back_on(pi, last):
+    """Otherwise the station could never switch the Pi on again."""
+    got, _ = run_with(power.shut_down, pi)
+    assert got == last
+    assert pi.calls == ['read']
+    assert pi.up
+
+
+@pytest.mark.parametrize('pi', [
+    FakePi(refuses=True),
+    FakePi(halts_after=power.STOP_TIMEOUT_S * 10),
+    FakePi(comes_back_after=power.HALT_SETTLE_S / 2),
+], ids=['refused', 'never quiet', 'answers again'])
+def test_shut_down_never_cuts_a_pi_that_did_not_halt(pi):
+    last, _ = run_with(power.shut_down, pi)
+    assert last == power.FAILED_SHUTDOWN
+    assert 'off' not in pi.calls
+
+
+def test_shut_down_cuts_a_silent_pi_as_a_restart_would():
+    """Halted, hung or unpowered (D-023); off leaves it for wake to bring back."""
+    pi = FakePi(up=False)
+    last, _ = run_with(power.shut_down, pi)
+    assert last == power.OFF
+    assert pi.calls == ['read', 'off']
+
+
+def test_shut_down_of_a_pi_already_off_switches_nothing():
+    pi = FakePi(up=False, plug_on=False)
+    last, _ = run_with(power.shut_down, pi)
+    assert last == power.OFF
+    assert pi.calls == ['read']
+
+
+def test_shut_down_says_so_when_the_plug_will_not_switch_off():
+    """Halted with its plug on: wake would leave it off next time."""
+    pi = FakePi(failing_switches=power.PLUG_TRIES)
+    last, _ = run_with(power.shut_down, pi)
+    assert last == power.FAILED_NO_WAKER
+    assert pi.calls.count('off') == power.PLUG_TRIES
+
+
+def test_shut_down_never_switches_the_plug_on():
+    for pi in (FakePi(), FakePi(up=False), FakePi(up=False, plug_on=False),
+               FakePi(failing_switches=power.PLUG_TRIES)):
+        run_with(power.shut_down, pi)
+        assert 'on' not in pi.calls
+
+
+def test_wake_leaves_a_pi_that_answers_alone():
+    """No chip-tool call at all: the usual morning, cameras already up."""
+    pi = FakePi()
+    last, states = run_with(power.wake, pi)
+    assert last == power.UP
+    assert states == [power.UP]
+    assert pi.calls == []
+
+
+def test_wake_switches_on_a_plug_left_off():
+    pi = FakePi(up=False, plug_on=False)
+    last, states = run_with(power.wake, pi)
+    assert last == power.UP
+    assert states == [power.WAKING, power.BOOTING, power.UP]
+    assert pi.calls == ['read', 'on']
+
+
+def test_wake_never_touches_a_live_plug():
+    """Booting after an outage, or halted by hand: RESTART CAMERAS' to decide."""
+    pi = FakePi(up=False, plug_on=True)
+    last, _ = run_with(power.wake, pi)
+    assert last == power.OFF
+    assert pi.calls == ['read']
+
+
+def test_wake_says_so_when_the_plug_cannot_be_read():
+    pi = FakePi(up=False, plug_reads=False)
+    last, _ = run_with(power.wake, pi)
+    assert last == power.FAILED_NO_WAKER
+    assert pi.calls == ['read']
+
+
+def test_wake_gives_up_on_a_pi_that_never_boots_and_cuts_nothing():
+    pi = FakePi(up=False, plug_on=False, boots_after=power.BOOT_TIMEOUT_S * 10)
+    last, _ = run_with(power.wake, pi)
+    assert last == power.FAILED_BOOT
+    assert pi.calls == ['read', 'on']
+
+
+def test_wake_says_so_when_the_plug_will_not_switch_on():
+    pi = FakePi(up=False, plug_on=False, failing_switches=power.PLUG_TRIES)
+    last, _ = run_with(power.wake, pi)
+    assert last == power.FAILED_NO_WAKER
+    assert pi.calls.count('on') == power.PLUG_TRIES
+
+
+def test_wake_brings_back_what_shut_down_left():
+    pi = FakePi()
+    assert run_with(power.shut_down, pi)[0] == power.OFF
+    assert run_with(power.wake, pi)[0] == power.UP
+    assert pi.up and pi.plug_on
+
+
+def test_every_state_shut_down_and_wake_report_has_a_code():
+    for sequence in (power.shut_down, power.wake):
+        for pi in (FakePi(), FakePi(up=False), FakePi(plug_reads=False),
+                   FakePi(plug_on=False), FakePi(refuses=True),
+                   FakePi(up=False, plug_on=False),
+                   FakePi(failing_switches=power.PLUG_TRIES)):
+            _, states = run_with(sequence, pi)
+            assert set(states) <= power.STATES
+
+
 # --- reading chip-tool ------------------------------------------------------
 # Lines as chip-tool v1.5.1.0+snap printed them on 2026-10-11, colour codes and
 # all: it colours its log even into a pipe.
