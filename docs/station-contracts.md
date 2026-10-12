@@ -60,6 +60,10 @@ These already exist and are **not** ours to change. Source of truth is
 | `/robot_description` | `std_msgs/String` | transient-local, depth 1 | the URDF, latched by `robot_state_publisher`. The station walks `base_link` -> `tcp` for the joint buttons (`control/joints.py`) |
 | `/arm_teleop/joint_highlight` | `visualization_msgs/MarkerArray` | transient-local, depth 1 | `joint_highlight`'s coloring, drawn in the ARM VIEW. Markers only, so invariant 4 allows it there |
 
+`/joy` **button 18** is `park` (since 2026-10-12): HOME, then one slow line into
+the real arm's resting pose. No scheme draws it; the station presses it before
+switching the arm off. `joy_contract.yaml` is the authority for every index.
+
 Reserved `/joy` indices worth knowing: **button 3** = manual/assisted toggle,
 **button 4** = next_step, **button 5** = grasp. These were reserved for the
 assisted-mode work long before this project, and the mission step-advance is
@@ -75,6 +79,8 @@ intended to land on button 4 as reserved.
 | `/station/attention` | `std_msgs/Bool` | transient-local, depth 1 | the GUI |
 | `/station/camera_pi/restart` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI |
 | `/station/camera_pi/power` | `std_msgs/String` | transient-local, depth 1 | `camera_pi_power` |
+| `/station/arm/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI; later a physical control panel |
+| `/station/arm/power` | `std_msgs/String` | transient-local, depth 1 | `arm_power` |
 
 The two `camera_pi` topics are the RESTART CAMERAS button (invariant 5: the GUI
 asks, a node owns the SSH and the power plug). **The request is never latched**,
@@ -82,6 +88,16 @@ because a latched request would restart the Pi each time `camera_pi_power`
 restarts. The state is one code from `power/sequence.py`, and the button is drawn
 from it and never from the click. `remote-power.md` section 14 has the details;
 `test_camera_pi_power.py` holds both up.
+
+The two `arm` topics are TURN ARM ON / TURN ARM OFF (D-024), on the same
+pattern: the request is never latched, the state is one code from
+`power/arm_sequence.py`, and the button is drawn from it alone. The GUI does
+two more things on its own, through its `/joy` frame like any press: **PARK**
+(button 18) when the state enters `PARKING`, and **HOME** when `CONNECTING`
+becomes `ON_PARKED`, and only on a transition it saw happen. A first report is
+history replayed from a latched topic and presses nothing. `arm_power` exists
+only where `ros.env` has `ARM_HARDWARE=mycobot` and `ARM_PLUG_NODE`; without
+it the button is not shown.
 
 `DiagnosticStatus` field usage, which is the whole reason no custom message is needed:
 
@@ -238,6 +254,8 @@ on the contents of config files rather than trusting them.
 | `test_station_rviz.py` | `station_arm.rviz` has no display or tool that can drive the arm (invariant 4), and otherwise shows exactly what `view_arm.rviz` shows, from the same viewpoint |
 | `test_camera_view.py` | STANDBY drops the last frame, WAITING keeps it, `swap`/`promote`/drag move tiles between grid and strip, enlarging does not reorder them, and a tap is not swallowed by the drag threshold |
 | `test_camera_pi_power.py` | a restart reads the plug before shutting anything down, is judged by ping, and never cuts power while the Pi answers; a plug that will not switch is tried again, and reading chip-tool's log fails closed; the request topic is never latched; the RESTART button is drawn from the node's report and asks before sending |
+| `test_arm_power.py` | turning the arm off parks it first and judges by ping; power is never cut while its computer answers, never without the arm seen parked, never on a live plug with a silent computer; power-on waits for the serial port, not SSH, then starts a whole new stack; the request topic is never latched |
+| `test_arm_power_button.py` | TURN ARM ON / OFF is drawn from `arm_power`'s report, asks before sending, and presses PARK or HOME only on a transition seen live, never on a first (latched) report |
 | `test_log_events.py` | station events (cameras, camera computer, mission steps) reach the MISSION LOG once each, with a time, in the real catalog's words, and never replace the summary line |
 | `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays — **not written**, needs the simulator half |
 | `test_station_launcher.py` | the `.desktop` `Exec` path exists, and `run_station.sh --check` builds its own ROS environment under `env -i` — a desktop icon reads no `~/.bashrc` |

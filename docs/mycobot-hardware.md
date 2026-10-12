@@ -3205,7 +3205,13 @@ Two more things a cold boot showed:
 > joint-space line into `park_positions` at SLOW, the body guard off for that
 > line only, and refused unless it starts exactly at HOME. `park_positions` is
 > the resting pose above, in `arm_hardware/config/mycobot_teleop.yaml`.
-> `test_park.py`; **not yet driven on the arm.** The rest is being built.
+> `test_park.py`; **not yet driven on the arm.**
+>
+> **2026-10-12, the rest is built** (D-024): `scripts/arm_stack.sh` (phase B),
+> `arm_power` and `power/arm_sequence.py` (C), TURN ARM ON / OFF in the control
+> panel (D). Tested against fakes and headless only; **none of it has run on
+> the arm.** The real-arm steps wait on the operator: the PARK rehearsal, HOME
+> from the resting pose, then OFF and ON from the icon.
 
 **Off:** park → read the angles back and stop unless parked → stop the bridge,
 then the relay (D-021's order) → `sudo -n shutdown -h now` → ping quiet, then

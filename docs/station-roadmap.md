@@ -1310,6 +1310,12 @@ together.
   request.
 - [x] **One press of RESTART CAMERAS from the icon** - the operator pressed it after
   the change, and it worked (2026-10-11).
+- [x] **TURN ARM ON / TURN ARM OFF, built** (2026-10-12, D-024): the arm on Matter plug
+  node 2; PARK in teleop (`/joy` 18); `scripts/arm_stack.sh`; `arm_power`; the button
+  in the control panel. Fakes and headless only.
+- [ ] **Turn the arm on and off on the real arm**, each step under the operator's
+  pasted approval: PARK rehearsal, HOME from the resting pose, OFF then ON from the
+  icon. Then `ARM_PLUG_NODE=2` stays in `ros.env`.
 - [ ] **No USB camera on the camera Pi on 2026-10-11**, on each boot checked; the hub
   enumerates with nothing on it (`remote-power.md` section 15, "Still open").
 - [ ] **The camera Pi crashes when VS Code Remote-SSH connects** (`camera-pi-runbook.md`

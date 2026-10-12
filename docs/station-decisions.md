@@ -1016,3 +1016,57 @@ job and was never built. And it needs no soldering or wiring.
 - **A `chip-tool` update that changes its log.** The node then reads nothing,
   says `FAILED_NO_WAKER`, and shuts nothing down. That fails safe, but it
   fails.
+
+### D-024 · The station turns the real arm on and off, parking it first
+*2026-10-12*
+
+The myCobot's one power cord is on a second Matter plug (node 2, which stays
+OFF after an outage). TURN ARM ON / TURN ARM OFF in the control panel ask a new
+node, `arm_power`, which owns the plug, the arm computer's shutdown and which
+arm stack the station runs. `docs/mycobot-hardware.md` section 13 has the
+measurements; `power/arm_sequence.py` has the order.
+
+**Off:** the station presses PARK (HOME, then one slow straight line into the
+resting pose); `arm_power` waits until the REAL arm's `/joint_states` are within
+3 degrees of it, swaps the station to the mock stack (bridge, then relay),
+shuts the Jetson down, waits for ping to stop and 30 s more (ESTIMATED), and
+cuts the plug. **On:** plug on, ping, then the arm's serial port (unusable for
+~80-90 s after power-on), a 5 s settle (ESTIMATED), then a whole new real-arm
+stack via `scripts/arm_stack.sh`; when the controllers are active and the arm
+is found parked, the station presses HOME. While the arm is off, the station
+runs on the simulated arm, as it already did with the arm unplugged (D-021).
+
+The operator chose, on 2026-10-12: the rehearsed parking move; the simulated
+arm while the real one is off; the arm left as it is when the icon opens;
+a visible button with a confirmation, like RESTART CAMERAS.
+
+**Rejected:**
+- *Reconnecting the running stack to a freshly powered arm.* mycobot_bridge
+  has no reconnect, and its divergence guard is armed only until its first
+  accepted command, so a controller holding its last target would drive the
+  new arm to it: the 75-degree move nobody asked for on 2026-10-01. A new
+  stack is the path the icon already proves every time it opens.
+- *Parking with the guarded planner.* The resting pose is outside the body
+  guard (link5 5.4 cm under the floor bound, the tool 7 mm below the base
+  plane), so no guarded move can end there. PARK turns the guard off for one
+  straight line only, and only from HOME.
+- *Finding a new parked pose inside the guard first.* Possible later; the pose
+  in use survived two power cuts unmoved, which nothing else has.
+- *`arm_power` publishing `/joy` itself.* `/joy` is the GUI's and the panels'.
+  The node says PARKING and waits; the station presses.
+- *Cutting the plug of a silent computer on a live plug.* Halted, hung or
+  booting, nobody knows where the arm is: ON waits, OFF refuses. A person
+  resolves it.
+- *Stopping the stack by process name.* By the PIDs `arm_stack.sh` recorded,
+  each checked against its command line first, so a stale file can never get
+  a bystander signalled (CLAUDE.md).
+
+**Would be overturned by:**
+- **The arm moving at a power cut from the parked pose,** or SD trouble on the
+  Jetson after a plug cut. Then the pose, or the 30 s margin, needs work.
+- **A physical control panel.** It publishes the same request; whether it
+  needs its own confirmation is a decision for then.
+- **A Jetson that does not auto-login to its desktop.** Then its serial port
+  never becomes usable (Elephant's autostart unlocks it) and ON ends in
+  FAILED_BOOT. Changing that would be a change on the arm's computer, which
+  needs its own conversation (mycobot-hardware.md section 1).
