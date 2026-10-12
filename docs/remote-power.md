@@ -1024,6 +1024,58 @@ the code is lost, the plug can never be paired again.
   but that was luck. Halt it first: `pi_wake.sh` and the node will not cut a
   running Pi, and a person unplugging it should not either.
 
+### Lessons (2026-10-11)
+
+- **A successful pairing log is full of red error lines.** The run that ended
+  `Device commissioning completed with success` printed all four of these.
+  Before diagnosing a failed pairing from its errors, check whether the same
+  lines were in this one:
+
+  ```
+  Error, Long discriminator is required
+  Failed to start commissionable node discovery over Wi-Fi PAF: src/controller/SetUpCodePairer.cpp:286: CHIP Error 0x0000002F: Invalid argument
+  FAIL: ConnectDevice: GDBus.Error:org.bluez.Error.Failed: le-connection-abort-by-local (36)
+  Failed to extract AKID from PAA: src/crypto/CHIPCryptoPALOpenSSL.cpp:1577: CHIP Error 0x000000D8: The item referenced in the function call was not found
+  ```
+
+  The Bluetooth one was a first connection attempt: `PASE establishment
+  successful` followed 5 s later. Attestation passed after the AKID line.
+  That the first two are chip-tool also trying Wi-Fi PAF, which needs the long
+  discriminator the 11-digit code does not carry, is a reading of the log, not
+  verified.
+- **The end of the pairing log is teardown.** `tail -15` showed only shutdown
+  lines, which say nothing about the result. The verdict is about 30 lines
+  above the end:
+
+  ```bash
+  grep -a -E "commissioning completed|Run command failure" ~/snap/chip-tool/common/pair.log
+  ```
+- **The IPv6 worry did not come true.** The plug's listing says "IPv6 network
+  only", and the OptiPlex reaches it on the cable while it is on the Archer's
+  Wi-Fi. Discovery and the secure session both ran over IPv4 found by mDNS,
+  `UDP:192.168.0.247%eno1:5540`. No router setting was needed.
+- **Vary one thing at a time.** The silent chip-tool first looked like an
+  `env -i` problem, because the run under `env -i` was also the run with a
+  redirect. Four runs, file or pipe crossed with `env -i` or a full
+  environment, showed the redirect was the whole cause. Adding variables to
+  the launch, the first idea, would have changed nothing, and the next test
+  would have "passed" only if it happened to use a pipe.
+- **Reproduce the launch's redirects, not just its environment.** The node's
+  end-to-end run sent its output to a file in `/tmp` exactly as
+  `run_station.sh` does, because that is the condition the snap fails under.
+  The node survives it only because it reads chip-tool through pipes.
+- **When the operator is about to touch a running machine's power, the first
+  line of the reply is "halt it first".** The operator said they were moving
+  the plug to the Pi. The reply opened with checks, and the brick came out of
+  the running Pi within the minute. Checking can wait; the warning cannot.
+- **A summary word widened the sample.** The first draft of "Measured" said
+  that every boot that evening was free of undervoltage, and that the cameras
+  were missing on four boots. The 21:37 boot's undervoltage had been measured
+  by the same session an hour earlier, and the cameras were checked on three
+  boots. A re-read caught both before the commit. Hold every "every", "all"
+  and "each" in a findings paragraph against the list of what was actually
+  looked at.
+
 ### Still open
 
 - **A press of RESTART CAMERAS from the icon**, with the operator watching the

@@ -602,6 +602,24 @@ To test the source tree from the root, put it first:
 run. Tests that read files by path, such as `test_sim_cameras.py` and
 `test_station_rviz.py`, always see the source tree whichever way they are run.
 
+**A negative control can break a copy instead of the tree (2026-10-11).** With
+uncommitted edits in `src/`, breaking a file in place and putting it back
+with `git checkout` would throw the edits away. Copy the package and its tests
+somewhere else, break the copy, and run from there, printing the import path
+first, so the run proves which code it loaded:
+
+```bash
+SCRATCH=$(mktemp -d) && mkdir "$SCRATCH"/neg
+cp -r src/arm_station/arm_station src/arm_station/test "$SCRATCH"/neg/ && cd "$SCRATCH"/neg
+# ... break arm_station/... in the copy ...
+python3 -c "import arm_station; print(arm_station.__file__)"   # must be the copy
+python3 -m pytest -q -p no:cacheprovider test/test_camera_pi_power.py
+```
+
+For the camera Pi's plug sequence, removing the 30 s settle with the ping
+check after it, and the plug-OFF guard, failed exactly the 3 tests written for
+those, and nothing else.
+
 **A Gazebo camera can be checked without a screen.** Subscribe from a
 throwaway rclpy script and save the `rgb8` message with
 `PIL.Image.frombytes('RGB', (width, height), bytes(data))`. It is quicker than

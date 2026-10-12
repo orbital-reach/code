@@ -203,7 +203,9 @@ before re-running. The gate worked four times; the fix is to the expectation,
 never to the gate. Twice more on 2026-10-08, the same way: `a.degps` was
 "forbidden" after an edit whose new code used it once, and `rough_line(polls)`
 was counted once though its own `def` line contains it. Both stopped before
-writing.
+writing. Once more on 2026-10-11: `press` was "forbidden" in a rewritten test
+file that kept a button test named `..._cannot_be_pressed`. It stopped before
+writing; the check became one on the call, not the word.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 
@@ -249,6 +251,7 @@ bring-up, and twice after:
 | "The plant is roughly 25 Hz with a ~40 ms round trip" (`raspberry-pi.md` s8) | 102.6 Hz, 8.8–10.7 ms | the conclusion drawn from it inverted; D-016 cites it too |
 | "ping is ~1 ms, so end-to-end should be 10–12 ms and 80–90 Hz" | 17.2 ms, 55.6 Hz | hid a hard 50 Hz ceiling on the teleop path |
 | "joint4's orientation-holding share of the motion does not scale with the step" (an explanation, `mycobot-teleop-investigation.md`, 2026-10-07) | a staircase from the IK solver's stopping tolerance: the same 2.2 mrad jump at every speed | nothing: an audit for "document your findings" measured it within the hour, and the mechanism it named would not even have produced the effect |
+| "every boot that evening: `throttled=0x0` and no `Undervoltage detected!`" (2026-10-11, first draft of `remote-power.md` s15) | the 21:37 boot had `throttled=0x50000` and one undervoltage, measured by the same session an hour before; only the three boots from the plug were clean, and "four boots" without cameras was three | nothing: a re-read before the commit caught both. A summary word (every, all, each) is a claim about a sample: check it against the list of what was looked at |
 | "the tool points roughly upward" (2026-10-08, told to the operator as a reason to stop: joints 2-4 summed to ~0 in my head) | forward kinematics: the flange was 1° from level - on the myCobot the flange sits at a right angle past joint5, so a zero sum is LEVEL | an approved test session stalled on a false safety concern; the operator, looking at the arm, caught it. Describe the arm's pose from FK (`build_chain` + `ChainFkSolverPos_recursive`, as `test_mycobot_kinematics.py` does), never from joint angles added in your head |
 
 **The second one is the lesson, because the arithmetic was right.** Ping really
