@@ -19,6 +19,7 @@ enclosure and build up a 3D picture of it.
 | Driver | **ours**: `arm_hardware`'s `rplidar_c1` (Python). The apt one cannot scan a C1 |
 | Run it | `ros2 launch arm_hardware lidar.launch.xml` (nothing starts it automatically) |
 | Publishes | `/lidar/scan`, `sensor_msgs/LaserScan`, frame `lidar_link`, 360 beams |
+| Which way | the arrow on its lid is forward (0°, +x), its left is +90°; the cord is behind |
 | Measured | 10.13 Hz, every revolution; node 14.5% of one Pi core |
 
 ## 1. Power and the hub
@@ -141,6 +142,15 @@ run against `FakeC1` on the OptiPlex: the launch file installs, starts the
 node and publishes `/lidar/scan`; SIGTERM sent to the node's PID got `STOP`
 to the fake and exit 0.
 
+**Which way is which, checked 2026-10-12.** A deodorant stick right in front
+of the arrow on the lidar's lid (the side away from the cord) read as an arc
+0.057-0.068 m out, from -18 to +36 degrees, 0.067 m at 0. Moved to the left
+(seen from the cord side, with the arrow pointing away), it read from +71 to
++115 degrees, centred near +93, and its old place went clear. So the arrow is
++x and left is +y, as REP 103 wants, and the driver's `-a` is right. Each
+placement is the median of 30 scans. The stick sat inside 7 cm, near the
+0.05 m minimum range, and still read cleanly.
+
 ## 6. Traps
 
 - **The first live run never published.** The stall timer counted 2 s from
@@ -162,10 +172,8 @@ to the fake and exit 0.
 
 ## 7. Unknown
 
-- **Which way it really turns, and where its 0 degrees is on the body.**
-  The clockwise convention is from the protocol, not checked. Hold something
-  at a known side, read `/lidar/scan`, and fix the sign or add a yaw in the
-  URDF.
+- ~~Which way it really turns, and where its 0 degrees is on the body.~~
+  **Checked 2026-10-12** (section 5): the arrow is forward, left is +90°.
 - **Whether the motor spins at power-on with no driver.** The case is sealed,
   so it cannot be seen. Listen or feel while a scan starts, then re-plug it
   and compare.

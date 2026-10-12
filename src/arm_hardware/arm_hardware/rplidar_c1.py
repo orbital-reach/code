@@ -31,10 +31,10 @@ the parser slides one byte at a time until it is back. It needed to 0 times in
 4620 samples on 2026-10-12.
 
 ANGLES. Slamtec measures clockwise seen from above; ROS (REP 103) measures
-counter-clockwise. A sample at lidar angle a is published at -a. That this C1
-really is clockwise, and where its 0 degrees points on the body, come from the
-protocol and are NOT yet checked against the device: hold something at a known
-side and look.
+counter-clockwise. A sample at lidar angle a is published at -a. Checked on
+this C1, 2026-10-12: an object in front of the arrow on its lid (the side away
+from the cord) reads at 0, and one moved to its left reads at +90. So the
+arrow is +x and left is +y, as REP 103 wants (docs/lidar.md section 5).
 
 ONE BEAM PER DEGREE. LaserScan needs evenly spaced beams and the lidar's
 samples are not (about 444 a revolution on 2026-10-12, not evenly spread).
