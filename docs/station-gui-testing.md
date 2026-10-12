@@ -627,6 +627,23 @@ For the camera Pi's plug sequence, removing the 30 s settle with the ping
 check after it, and the plug-OFF guard, failed exactly the 3 tests written for
 those, and nothing else.
 
+**Corrected 2026-10-12: that recipe reports false catches.** It puts `test/`
+beside the package, so tests that read a sibling package by path look one
+folder too high. Measured on the UNBROKEN copy, the four power test files gave
+`1 failed, 133 passed, 40 errors`, every error this one:
+
+```
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/.../ctl_b/arm_teleop/config/joy_contract.yaml'
+```
+
+and the failure `test_the_park_pose_is_the_one_teleop_parks_at` (it reads
+`arm_hardware`'s teleop config). Any mutation run that way reads "caught".
+Copy the whole `src/arm_station`, symlink every other package in `src/` beside
+it, and **run the unbroken copy first**: it must pass (174 passed), or no catch
+means anything. Then list which tests failed under each mutation, because a
+catch by an unrelated test is not a catch. "Lessons from SHUT DOWN" below has
+the layout.
+
 **A Gazebo camera can be checked without a screen.** Subscribe from a
 throwaway rclpy script and save the `rgb8` message with
 `PIL.Image.frombytes('RGB', (width, height), bytes(data))`. It is quicker than
@@ -1199,6 +1216,76 @@ grep 3.11 at `/usr/bin/grep` returned 0, and a recursive search from the root
 for a string only in `install/` found 0 files against GNU grep's 2. Scripts run
 as their own process get GNU grep and are not affected; this is the assistant's
 interactive shell only. `type grep` shows which one you have.
+
+### Lessons from SHUT DOWN and the icon's power-on (2026-10-12)
+
+**Run the unbroken copy first, and name what caught each mutation.** The
+negative controls for D-025 and D-026 copied `src/arm_station` to a scratch
+folder, symlinked every sibling package in `src/` beside it, broke one rule,
+and ran pytest there. Two checks make the result mean something. The control
+run, with nothing broken: it first came out `1 failed, 173 passed`, because
+`arm_hardware` was not beside the copy; with every sibling linked, 174 passed.
+And the names of the failing tests under each mutation (`-rf`), checked
+against the rule broken. All 14 real catches were by the tests written for
+them.
+
+```bash
+S=$(mktemp -d) && cp -r src/arm_station "$S"/arm_station      # from ~/arm_ws
+for p in src/*; do [ "$(basename "$p")" = arm_station ] || ln -s "$PWD/$p" "$S"/; done
+cd "$S"/arm_station && python3 -c "import arm_station; print(arm_station.__file__)"   # the copy
+python3 -m pytest -q -p no:cacheprovider -rf test/...          # unbroken: must pass
+```
+
+**`git stash` is not a negative control.** Re-hit of the 2026-10-11 lesson
+above, the same day it was in use: to undo one reordering in `shell.py` for a
+control, `git stash push -- shell.py` was run, and it reverted every
+uncommitted change in that file, not the one line. `git stash pop` straight
+away put it back, and nothing was lost. Break the copy, never the tree.
+
+**A missed mutation is a test gap or a false claim, and here it was the
+claim.** Feeding the SHUT DOWN run before or after the shell drops repeated
+reports changes nothing observable, so no test could catch it; the docstring
+saying repeats mattered was what was wrong. Read the claim before writing a
+test for it.
+
+**A Yes/No box runs the event loop.** `QMessageBox.question` is modal and
+spins Qt's loop while it is up, so ROS reports keep arriving: anything checked
+before the box can be false after it. SHUT DOWN checked that no power node was
+busy, asked, then showed its page and started; a report landing during the box
+would have left both windows on a page with no run and no buttons. Found
+reading the diff; `test_a_node_busy_by_the_time_yes_is_pressed_starts_nothing`
+now holds it. Check again after the answer.
+
+**The real `station_app` can be driven end to end with no hardware.** Fake
+`arm_power` and `camera_pi_power` nodes that speak the real topics with the
+real QoS (import `LATCHED` and `REQUEST` from the node modules), on
+`ROS_DOMAIN_ID=97` with `LOCALHOST` and no `FASTRTPS_DEFAULT_PROFILES_FILE`.
+Patch only the confirmation (a modal box cannot be clicked headless). Two
+traps in the harness:
+- **A `QTimer` made before `main()` creates the `QApplication` never fires.**
+  Schedule the press from a patched `ShellController.show_all` instead.
+- **Stop the fakes by the PID from `$!`**, never by pattern (CLAUDE.md).
+
+It measured what the unit tests cannot: the PARK press went out 10 and 30 ms
+after PARKING (under one 50 ms `/joy` tick), and the cameras were asked in the
+same millisecond as the arm's OFF. The scripts were session scratch, not
+committed.
+
+**The station's logs hold the last launch only.** `run_station.sh` writes each
+node's log with `>`, so every click of the icon empties them. At 09:45 and
+10:08 the camera Pi's plug read OFF at launch, and nothing on disk said what
+had switched it off; an earlier SHUT DOWN is the likely answer, not a recorded
+one. Copy `$TMPDIR/arm_station_*.log` before reopening the icon if the last
+session matters.
+
+**A busy label that names one sequence misled the operator.** The camera
+button said RESTARTING... for every busy state, and the station's new wake
+(plug on as it opens) shares those states. The operator read it as a restart.
+When several sequences share states, the button says PLEASE WAIT... and the
+line under it says which.
+
+**Screen words carry no decision ids.** "(D-026)" went into the SHUT DOWN
+confirmation's text and was caught on re-read. Ids go in the comment above.
 
 ## 5. What the Pi actually has
 
