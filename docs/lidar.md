@@ -1,0 +1,197 @@
+# The RPLIDAR C1
+
+> STATUS: EMPIRICAL — measured on the camera Pi (Pi 4B) with the lidar on the
+> powered camera hub, 2026-10-12. Section 7 lists what is still unknown, and
+> section 8 the idea it is for, which is FORWARD-LOOKING INTENT: nothing in
+> section 8 is built.
+
+A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
+around a single flat circle, ten times a second. It is here to try an idea
+(section 8): mount it on the arm so students sweep that circle through the
+enclosure and build up a 3D picture of it.
+
+## The short version
+
+| | |
+|---|---|
+| Plugged into | camera Pi, powered camera hub, second chip port 4 (`usb-0:1.1.4.4`) |
+| Device | `/dev/ttyUSB0` today; bind by `/dev/serial/by-path/...1.1.4.4:1.0-port0` |
+| Driver | **ours**: `arm_hardware`'s `rplidar_c1` (Python). The apt one cannot scan a C1 |
+| Run it | `ros2 launch arm_hardware lidar.launch.xml` (nothing starts it automatically) |
+| Publishes | `/lidar/scan`, `sensor_msgs/LaserScan`, frame `lidar_link`, 360 beams |
+| Measured | 10.13 Hz, every revolution; node 14.5% of one Pi core |
+
+## 1. Power and the hub
+
+On the hub's second chip, port 4. The hub is self-powered, so the lidar draws
+from the hub's brick, not the Pi's (`camera-pipeline.md` section 8).
+
+| | declared (`bMaxPower`) | listed |
+|---|---|---|
+| each Arducam | 500 mA | - |
+| the lidar's USB adapter (Silicon Labs CP2102N, `10c4:ea60`) | 100 mA | 230 mA at 5 V (retail listings; Slamtec's sheet not found) |
+
+The adapter's 100 mA declares less than the lidar is listed to draw, so budget
+the 230. Two cameras and the lidar: about 1.25 A. Five cameras and the lidar:
+about 2.75 A, which `camera-pipeline.md` section 8 already says needs a 4 A+
+brick or two hubs. **The hub brick's rating is not recorded anywhere**; read
+its label before adding cameras.
+
+Plugging it in and running every test below, 2026-10-12: both cameras stayed
+`configured`, `arm-cameras` stayed `active`, and the Pi logged no
+undervoltage. Camera frame drops were NOT checked.
+
+## 2. What the C1 answered
+
+Stdlib scripts piped over SSH, 460800 baud:
+
+- `GET_INFO`: model `0x41`, firmware 1.02, hardware 18, serial
+  `D70BE18AC1EA9ED2B29C92F554AF466C`
+- `GET_HEALTH`: GOOD, error code 0
+- legacy `SCAN` (`A5 20`): descriptor `a5 5a 05 00 00 40 81`, then 5-byte
+  samples, about 444 a revolution, none out of step in 4620
+
+**It takes about 2.1 s to start.** Three starts from rest: the descriptor came
+back in 3 ms, the first sample 2.04-2.17 s after `SCAN`, the first start flag
+0.015-0.065 s after that. Then revolutions every 0.1004 s (median, all three).
+
+**Closing the port does not stop a scan.** `SCAN`, close without `STOP`,
+reopen: 35,968 bytes arrived unasked in 3.5 s. After `STOP`: 0 in 1 s. So a
+driver killed outright (SIGKILL, a power cut to the Pi but not the hub) leaves
+the lidar spinning until something sends `STOP` - our driver does, first thing
+on every start - or the hub loses power.
+
+## 3. The apt driver cannot scan a C1
+
+`ros-jazzy-rplidar-ros` 2.1.0 is built on Slamtec's SDK 1.12.0, which predates
+the C1, and ships no C1 launch file. Installed on the Pi on 2026-10-12, it read
+the serial number, firmware and health, then failed to start a scan. Default
+scan mode:
+
+```
+[rplidar_node]: Cannot start scan: '80008002'
+```
+
+With `scan_mode:=Standard`, the mode the raw `SCAN` above uses:
+
+```
+[rplidar_node]: Cannot start scan: '80008000'
+```
+
+Both end `Failed to set scan mode`, and the lidar reported GOOD afterwards. The
+package is still installed on the Pi and unused: `sudo apt remove
+ros-jazzy-rplidar-ros` takes it off. Slamtec's own `sllidar_ros2` names the C1,
+but is C++ to build from source on a Pi whose supply sags under CPU load; the
+user's call was Python first, and that only if Python proves too slow.
+
+The install itself first failed with `dpkg was interrupted`; that is
+`remote-power.md` section 15, and was not the lidar's doing.
+
+## 4. Our driver
+
+`src/arm_hardware/arm_hardware/rplidar_c1.py`. Its docstring has the protocol
+and the reasons; in short:
+
+- Sends `STOP`, checks health (an ERROR gets `RESET` and a retry, never a
+  scan), logs `GET_INFO`, sends `SCAN`, and cuts the stream into revolutions.
+- One `LaserScan` per revolution. Slamtec measures clockwise; ROS
+  counter-clockwise, so lidar angle `a` is published at `-a`. Samples go into
+  360 one-degree bins, each keeping the sample nearest its centre; an empty bin
+  is `inf`.
+- Gives the first revolution 5 s (`SPINUP_S`), then restarts the session if 2 s
+  (`STALL_S`) pass with none. A missing or unplugged port is retried every
+  second.
+- `STOP` on every way out of a session, including SIGINT and SIGTERM.
+- Stdlib, `rclpy` and `sensor_msgs` only, so it can be piped to the Pi before
+  a change is pushed, as `scripts/jetson_relay.py` reaches the arm:
+
+```bash
+ssh orbitalreach@192.168.0.246 'source /opt/ros/jazzy/setup.bash; python3 - --ros-args -r __ns:=/lidar' < src/arm_hardware/arm_hardware/rplidar_c1.py
+```
+
+The Pi's own checkout was at `3914bf5` (2026-09-30) on 2026-10-12, so it does
+not have this driver until it is pulled and built there.
+
+`test/test_rplidar_c1.py` runs the real serial code against `FakeC1`, a fake
+lidar on a pseudo-terminal, and decodes against an encoder written separately
+from the protocol table. Both negative controls (the angle sign flipped and the
+final `STOP` removed; the spin-up allowance removed) were caught, by 6 tests
+and 1.
+
+## 5. Measured on the Pi, 2026-10-12
+
+The node piped in as above, on a private localhost-only domain (77), with the
+`arm-cameras` service running. 10 s window, after the first scan:
+
+| | |
+|---|---|
+| scans | 102 in 10.1 s = **10.13 Hz**: every revolution, none dropped |
+| arrival gap | 0.080 / 0.100 / 0.104 s (min / median / max) |
+| finite beams of 360 | 262 / 291 / 302 |
+| node CPU | 1.46 s over 10.1 s = **14.5% of one core** (`/proc/<pid>/stat`) |
+| undervoltage | 0 before, 0 after |
+| after SIGINT | exit 0; the port then carried 0 unasked bytes in 1 s |
+
+The undervoltage check covers this run only; a 10 s run says nothing about
+hours. Whether 14.5% of a core is "too slow" is a judgement for when the Pi
+is also streaming five cameras.
+
+**Not yet checked on the real lidar:** the launch file, and SIGTERM. Both were
+run against `FakeC1` on the OptiPlex: the launch file installs, starts the
+node and publishes `/lidar/scan`; SIGTERM sent to the node's PID got `STOP`
+to the fake and exit 0.
+
+## 6. Traps
+
+- **The first live run never published.** The stall timer counted 2 s from
+  `SCAN`, the C1 needs ~2.1 s to spin up, and the `STOP` on the way out spun
+  it down again, every second. Nothing in the log said why:
+
+  ```
+  [lidar.rplidar_c1]: lidar on /dev/ttyUSB0: no revolution for 2.0 s; retrying in 1 s
+  ```
+
+  Fixed with `SPINUP_S`; `test_the_motor_spin_up_is_waited_out` pins it.
+- **A backgrounded `ros2 launch` in a script: SIGINT is ignored, and SIGTERM
+  kills the launch but not its node.** `kill -INT` did nothing (lesson 33 in
+  `mycobot-teleop-investigation.md`, re-hit). `kill -TERM` ended the launch
+  with exit 143 and passed nothing on: the node ran on, re-parented, still
+  holding the port. Signal the node's own PID, or the whole process group
+  (Ctrl-C in a terminal does; so does systemd, which signals every process
+  in the unit).
+
+## 7. Unknown
+
+- **Which way it really turns, and where its 0 degrees is on the body.**
+  The clockwise convention is from the protocol, not checked. Hold something
+  at a known side, read `/lidar/scan`, and fix the sign or add a yaw in the
+  URDF.
+- **Whether the motor spins at power-on with no driver.** The case is sealed,
+  so it cannot be seen. Listen or feel while a scan starts, then re-plug it
+  and compare.
+- The hub brick's rating (section 1).
+- Camera frame drops while the lidar runs.
+- The CPU cost with five cameras streaming, and over hours.
+
+## 8. The idea it is for (FORWARD-LOOKING INTENT)
+
+A mount on the arm's end effector, so students move the lidar around the
+enclosure, "scan it", and see the point cloud build up - possibly as an extra
+view beside the cameras. Notes for whoever designs it, none of them built or
+decided:
+
+- **One flat slice per scan.** The 3D picture comes only from moving that
+  slice, which is the arm's job, and could be the lesson.
+- **Rough detail.** Listed accuracy is +-30 mm, minimum range 0.05 m. Blocks
+  will look blurry.
+- **Stop and scan.** The lidar is on the Pi and the arm's pose comes from the
+  OptiPlex. A scan taken while still needs no agreement between their clocks;
+  one taken while moving does, and also per-beam times this driver does not
+  give (its docstring says why). Plugging the lidar into the OptiPlex instead
+  is the other way out.
+- **Weight and cable.** 110 g (listed) before the mount; the cable winds up if
+  the wrist turns too far.
+- **The view.** A live slice can be drawn as an ordinary image and shown in
+  the camera window with nothing new there; the accumulated cloud suits RViz,
+  which the station already runs. `/lidar/scan` is not in
+  `station-contracts.md`, and should go in before the station reads it.

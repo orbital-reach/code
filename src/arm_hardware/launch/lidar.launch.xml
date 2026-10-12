@@ -1,0 +1,28 @@
+<launch>
+  <!-- THE RPLIDAR C1, publishing /lidar/scan (sensor_msgs/LaserScan).
+
+       It runs on whichever machine the lidar is plugged into. On 2026-10-12
+       that is the camera Pi, on the powered camera hub's second chip, port 4.
+       The default port is that socket's by-path name, for the reason
+       cameras.yaml binds cameras by port path: ttyUSB numbers follow plug
+       order, the socket does not. Move the lidar to another socket and this
+       name changes; list them with  ls -l /dev/serial/by-path/
+
+       Nothing starts this yet: not run_cameras.sh, not the station. By hand:
+           ros2 launch arm_hardware lidar.launch.xml
+
+       Stopping it sends the lidar STOP, which stops the motor. A node killed
+       outright cannot, and closing the port does not stop a scan (measured
+       2026-10-12), so the lidar then spins until the next start sends STOP or
+       its power goes. docs/lidar.md has the measurements. -->
+
+  <arg name="serial_port"
+       default="/dev/serial/by-path/platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.4.4:1.0-port0"/>
+  <arg name="frame_id" default="lidar_link"/>
+
+  <node pkg="arm_hardware" exec="rplidar_c1" name="rplidar_c1"
+        namespace="lidar" output="screen">
+    <param name="serial_port" value="$(var serial_port)"/>
+    <param name="frame_id" value="$(var frame_id)"/>
+  </node>
+</launch>

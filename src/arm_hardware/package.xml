@@ -3,7 +3,7 @@
 <package format="3">
   <name>arm_hardware</name>
   <version>0.0.0</version>
-  <description>Bridges ROS 2 and the myCobot 280's own controller.</description>
+  <description>Bridges ROS 2 and the hardware: the myCobot 280's own controller, and the RPLIDAR C1.</description>
   <maintainer email="bdavis382@gatech.edu">bcdav</maintainer>
   <license>TODO: License declaration</license>
 

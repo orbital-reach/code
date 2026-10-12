@@ -25,7 +25,8 @@ setup(
     zip_safe=True,
     maintainer='bcdav',
     maintainer_email='bdavis382@gatech.edu',
-    description="Bridges ROS 2 and the myCobot 280's own controller.",
+    description="Bridges ROS 2 and the hardware: the myCobot 280's own"
+                ' controller, and the RPLIDAR C1.',
     license='TODO: License declaration',
     tests_require=['pytest'],
     entry_points={
@@ -33,6 +34,7 @@ setup(
             'mycobot_state_bridge ='
             ' arm_hardware.mycobot_state_bridge:main',
             'mycobot_bridge = arm_hardware.mycobot_bridge:main',
+            'rplidar_c1 = arm_hardware.rplidar_c1:main',
         ],
     },
 )

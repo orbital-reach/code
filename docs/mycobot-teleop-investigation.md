@@ -2607,6 +2607,12 @@ desktop icon drives the arm.
 33. **A background job started without job control ignores SIGINT, and
     cannot trap it.** The stack sat through `kill -INT` for 20 s; `kill
     -TERM` stopped it at once. Stop backgrounded launches with TERM.
+    **Re-hit 2026-10-12, and TERM is not the whole answer for a launch.**
+    `kill -TERM` to a backgrounded `ros2 launch` ended the launch itself
+    (exit 143) and passed nothing on: its node ran on, re-parented,
+    holding its port (`lidar.md` section 6). The rclpy node, backgrounded
+    the same way on the Pi, DID catch `kill -INT` (exit 0, cleaned up):
+    rclpy installs its own handler. Signal the node's own PID.
 34. **Describe the arm's pose from its kinematics, not from joint angles
     added in your head.** "The tool points roughly upward" came from joints
     2-4 summing to ~0 and was given to the operator as a reason to stop an
