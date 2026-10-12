@@ -98,6 +98,12 @@ class LogStrip(ExpandablePanel):
         if entry is not None:
             self._add_to_history([entry])
 
+    def note_arm_power(self, state: str) -> None:
+        """Log a real-arm power state, if it is worth a line and is news."""
+        entry = self.model.note_arm_power(state)
+        if entry is not None:
+            self._add_to_history([entry])
+
     @staticmethod
     def line_for(entry) -> str:
         """One history row: `2:05 PM   STEP 2 OF 5`."""

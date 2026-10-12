@@ -21,6 +21,7 @@ import time
 from dataclasses import dataclass
 
 from arm_station.health import codes
+from arm_station.power import arm_sequence as arm_power
 from arm_station.power import sequence as power
 
 # Worst-first ordering for "what is wrong right now". STALE outranks WARN: a
@@ -45,6 +46,20 @@ POWER_EVENTS = {
     power.FAILED_NO_WAKER: (codes.CAMERA_RESTART_FAILED, codes.ERROR),
     power.FAILED_SHUTDOWN: (codes.CAMERA_RESTART_FAILED, codes.ERROR),
     power.FAILED_BOOT: (codes.CAMERA_RESTART_FAILED, codes.ERROR),
+}
+
+
+# What each arm power state adds to the log, or nothing. CHECKING, STOPPING
+# and CONNECTING are steps a child does not need; ON and ON_PARKED are the
+# same news, and LogModel.note_arm_power says it once.
+ARM_POWER_EVENTS = {
+    arm_power.ON: (codes.ARM_POWER_ON, codes.OK),
+    arm_power.ON_PARKED: (codes.ARM_POWER_ON, codes.OK),
+    arm_power.OFF: (codes.ARM_POWER_OFF, codes.WARN),
+    arm_power.STARTING: (codes.ARM_POWER_STARTING, codes.WARN),
+    arm_power.PARKING: (codes.ARM_POWER_STOPPING, codes.WARN),
+    **{state: (codes.ARM_POWER_FAILED, codes.ERROR)
+       for state in arm_power.FAILED},
 }
 
 
@@ -87,6 +102,8 @@ class LogModel:
         self._last_code: dict[str, str] = {}
         self._current: list[LogEntry] = []
         self.entries: list[LogEntry] = []
+        # The last arm power event logged, so ON then ON_PARKED is one line.
+        self._last_arm_power = None
 
     def update(self, findings) -> list[LogEntry]:
         """Fold in one diagnostics message. Returns only what is NEW."""
@@ -121,6 +138,14 @@ class LogModel:
         if event is None:
             return None
         return self.note(codes.SUBSYSTEM_CAMERA_COMPUTER, *event)
+
+    def note_arm_power(self, state: str) -> LogEntry | None:
+        """Log an arm power state, if it is worth a line and is news."""
+        event = ARM_POWER_EVENTS.get(state)
+        if event is None or event == self._last_arm_power:
+            return None
+        self._last_arm_power = event
+        return self.note(codes.SUBSYSTEM_ARM_POWER, *event)
 
     def _keep(self, entries) -> None:
         self.entries.extend(entries)

@@ -1,0 +1,178 @@
+"""TURN ARM ON / TURN ARM OFF: the button, its line, its presses, and the log.
+
+All offscreen. The button follows arm_power's report and never the click,
+like RESTART CAMERAS. The part worth more than the rest is WHEN the panel
+presses PARK or HOME on its own: only on a transition it saw happen, never on
+a first report, which is history replayed from a latched topic.
+"""
+from pathlib import Path
+
+import pytest
+import yaml
+
+from arm_station.control import scheme as sch
+from arm_station.control.contract import JoyContract
+from arm_station.health import codes
+from arm_station.health.log_model import LogModel
+from arm_station.power import arm_sequence as arm
+from arm_station.ui.control_panel import (ARM_OFF_TEXT, ARM_ON_TEXT,
+                                          ARM_POWER_STATUS, ARM_WAIT_TEXT,
+                                          ControlPanel)
+
+TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
+                   / 'arm_teleop' / 'config' / 'joy_contract.yaml')
+
+
+@pytest.fixture(scope='module')
+def contract():
+    return JoyContract(yaml.safe_load(TELEOP_CONTRACT.read_text(encoding='utf-8')))
+
+
+@pytest.fixture
+def panel(contract, qapp):
+    made = ControlPanel(contract, sch.load(sch.DEFAULT_SCHEME, contract=contract))
+    made.set_mode('CARTESIAN')
+    return made
+
+
+def pressed(panel, contract):
+    """The semantics the panel's next /joy payload presses."""
+    payloads = []
+    panel.joy_ready.connect(lambda axes, buttons: payloads.append(buttons))
+    panel.tick()
+    buttons = payloads[-1]
+    return {s for s in contract.button_semantics()
+            if buttons[contract.button_index(s)]}
+
+
+# --- the button ----------------------------------------------------------------
+
+def test_with_no_arm_power_node_there_is_no_button(panel):
+    """A station without the real arm shows nothing it cannot do."""
+    assert panel.arm_power is None
+    assert not panel.power_button.isVisibleTo(panel)
+    assert not panel.request_arm_power()
+
+
+def test_an_off_arm_offers_to_turn_it_on(panel):
+    panel.set_arm_power(arm.OFF)
+    assert panel.power_button.isVisibleTo(panel)
+    assert panel.power_button.text() == ARM_ON_TEXT
+    assert panel.power_button.isEnabled()
+    assert panel.power_label.text() == ARM_POWER_STATUS[arm.OFF]
+
+
+@pytest.mark.parametrize('state', sorted(arm.POWERED))
+def test_an_on_arm_offers_to_turn_it_off(panel, state):
+    panel.set_arm_power(state)
+    assert panel.power_button.text() == ARM_OFF_TEXT
+    assert panel.power_button.isEnabled()
+
+
+@pytest.mark.parametrize('state', sorted(arm.BUSY | {arm.UNKNOWN}))
+def test_while_busy_it_cannot_be_pressed(panel, state):
+    panel.set_arm_power(state)
+    assert panel.power_button.text() == ARM_WAIT_TEXT
+    assert not panel.power_button.isEnabled()
+    assert not panel.request_arm_power()
+
+
+@pytest.mark.parametrize('state', sorted(arm.FAILED))
+def test_a_failure_says_so_and_offers_the_same_again(panel, monkeypatch, state):
+    panel.set_arm_power(arm.ON)
+    monkeypatch.setattr(panel, '_confirm_arm_power', lambda on: True)
+    assert panel.request_arm_power()                 # asked for OFF
+    panel.set_arm_power(state)
+    assert panel.power_label.text()
+    assert panel.power_button.isEnabled()
+    assert panel.power_button.text() == ARM_OFF_TEXT
+
+
+def test_every_state_has_words(panel):
+    for state in arm.STATES:
+        assert state in ARM_POWER_STATUS
+
+
+def test_the_click_asks_first_and_sends_the_way_the_button_says(panel, monkeypatch):
+    """A child tapping it by accident must not switch the arm."""
+    asked = []
+    panel.arm_power_requested.connect(asked.append)
+    panel.set_arm_power(arm.OFF)
+    monkeypatch.setattr(panel, '_confirm_arm_power', lambda on: False)
+    panel.power_button.click()
+    assert asked == []
+    monkeypatch.setattr(panel, '_confirm_arm_power', lambda on: True)
+    panel.power_button.click()
+    assert asked == [True]
+    panel.set_arm_power(arm.ON)
+    panel.power_button.click()
+    assert asked == [True, False]
+
+
+def test_the_button_changes_only_on_the_report(panel, monkeypatch):
+    panel.set_arm_power(arm.OFF)
+    monkeypatch.setattr(panel, '_confirm_arm_power', lambda on: True)
+    panel.request_arm_power()
+    assert panel.power_button.text() == ARM_ON_TEXT
+
+
+# --- what it presses on its own ------------------------------------------------
+
+def test_parking_seen_live_presses_park_once(panel, contract):
+    panel.set_arm_power(arm.ON)
+    panel.set_arm_power(arm.CHECKING)
+    panel.set_arm_power(arm.PARKING)
+    assert pressed(panel, contract) == {'park'}
+    panel.set_arm_power(arm.PARKING)                 # a latched repeat
+    assert pressed(panel, contract) == set()
+
+
+def test_a_first_report_of_parking_presses_nothing(panel, contract):
+    """A restarted station must not replay a press from a latched topic."""
+    panel.set_arm_power(arm.PARKING)
+    assert pressed(panel, contract) == set()
+
+
+def test_connecting_to_a_parked_arm_presses_home(panel, contract):
+    panel.set_arm_power(arm.OFF)
+    for state in (arm.CHECKING, arm.STARTING, arm.CONNECTING, arm.ON_PARKED):
+        panel.set_arm_power(state)
+    assert pressed(panel, contract) == {'go_home'}
+
+
+def test_an_arm_not_found_parked_is_not_sent_home(panel, contract):
+    panel.set_arm_power(arm.CONNECTING)
+    panel.set_arm_power(arm.ON)
+    assert pressed(panel, contract) == set()
+
+
+def test_a_first_report_of_on_parked_presses_nothing(panel, contract):
+    panel.set_arm_power(arm.ON_PARKED)
+    assert pressed(panel, contract) == set()
+
+
+def test_on_parked_from_the_monitor_presses_nothing(panel, contract):
+    """Only CONNECTING -> ON_PARKED is a power-on; anything else is not."""
+    panel.set_arm_power(arm.ON)
+    panel.set_arm_power(arm.ON_PARKED)
+    assert pressed(panel, contract) == set()
+
+
+# --- the log --------------------------------------------------------------------
+
+def test_the_log_says_each_change_once():
+    model = LogModel()
+    lines = [model.note_arm_power(s) for s in
+             (arm.OFF, arm.CHECKING, arm.STARTING, arm.CONNECTING, arm.ON_PARKED,
+              arm.ON, arm.PARKING, arm.STOPPING, arm.OFF)]
+    said = [entry.code for entry in lines if entry is not None]
+    assert said == [codes.ARM_POWER_OFF, codes.ARM_POWER_STARTING,
+                    codes.ARM_POWER_ON, codes.ARM_POWER_STOPPING,
+                    codes.ARM_POWER_OFF]
+
+
+@pytest.mark.parametrize('state', sorted(arm.FAILED))
+def test_every_failure_is_logged_as_an_error(state):
+    entry = LogModel().note_arm_power(state)
+    assert entry is not None and entry.code == codes.ARM_POWER_FAILED
+    assert entry.level == codes.ERROR

@@ -28,10 +28,11 @@ pins it.
 
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout,
-                             QLabel, QPushButton, QScrollArea, QSizePolicy,
-                             QVBoxLayout, QWidget)
+                             QLabel, QMessageBox, QPushButton, QScrollArea,
+                             QSizePolicy, QVBoxLayout, QWidget)
 
 from arm_station.control import scheme as sch
+from arm_station.power import arm_sequence as arm_power
 from arm_station.control.contract import JoyFrame
 from arm_station.ui import controls as ctl
 from arm_station.ui.expandable import UNLIMITED_HEIGHT
@@ -52,6 +53,40 @@ MODE_LABELS = {
     'JOINT_EDIT': 'One joint',
     'HOME': 'Going home',
     'PARK': 'Parking',
+}
+
+# The real arm's power, as arm_power reports it (D-024). Like the camera
+# button, this one only ASKS: what it says and whether it can be pressed
+# follow the node's report, never the click. With no report at all there is
+# no arm_power on this machine - a station without the real arm - and the
+# button is not shown.
+ARM_ON_TEXT = 'TURN ARM ON'
+ARM_OFF_TEXT = 'TURN ARM OFF'
+ARM_WAIT_TEXT = 'PLEASE WAIT...'
+ARM_ON_CONFIRM = ('Turn the real arm on?\n\n'
+                  'It takes about two minutes. Then the arm moves to its home '
+                  'position by itself. Keep hands clear of it.')
+ARM_OFF_CONFIRM = ('Turn the real arm off?\n\n'
+                   'The arm moves to its resting position by itself, then '
+                   'switches off. Keep hands clear of it.')
+ARM_POWER_STATUS = {
+    arm_power.UNKNOWN: '',
+    arm_power.ON: '',
+    arm_power.ON_PARKED: 'The arm is on. It is moving to its home position.',
+    arm_power.OFF: 'The real arm is off. You are flying the arm on the screen.',
+    arm_power.CHECKING: 'Getting ready...',
+    arm_power.PARKING: 'The arm is moving to its resting position. Keep hands clear.',
+    arm_power.STOPPING: 'The arm is switching off...',
+    arm_power.STARTING: 'The arm is switching on. This takes about two minutes.',
+    arm_power.CONNECTING: 'Connecting to the arm...',
+    arm_power.FAILED_NO_PLUG: "Could not switch the arm: its power switch is not answering.",
+    arm_power.FAILED_NOT_PARKED: ('Could not switch the arm off: it did not reach '
+                                  'its resting position. Ask a grown-up.'),
+    arm_power.FAILED_SHUTDOWN: ('Could not switch the arm off: its computer would '
+                                'not shut down. Ask a grown-up.'),
+    arm_power.FAILED_BOOT: 'The arm did not start up. Ask a grown-up.',
+    arm_power.FAILED_CONNECT: ('The arm is on, but the station could not connect '
+                               'to it. Ask a grown-up.'),
 }
 
 # The arm's heading lock, as /arm_teleop/heading_lock reports it, against the
@@ -115,6 +150,9 @@ class ControlPanel(QFrame):
     # until the arm confirms on /arm_teleop/selected_joint.
     joint_requested = pyqtSignal(str)
     collapsed_changed = pyqtSignal(bool)
+    # The operator asked for the real arm on (True) or off (False), and said
+    # yes to the confirmation. The button changes only on arm_power's report.
+    arm_power_requested = pyqtSignal(bool)
 
     def __init__(self, contract=None, scheme=None, parent=None):
         super().__init__(parent)
@@ -139,6 +177,9 @@ class ControlPanel(QFrame):
         self._joints = []
         self._joint_palette = None
         self._selected_joint = None
+        # arm_power's last report, and which way the operator last asked.
+        self._arm_power = None
+        self._arm_power_wanted = None
 
         self.title_label = QLabel(PANEL_TITLE)
         self.title_label.setObjectName('panelTitle')
@@ -158,11 +199,22 @@ class ControlPanel(QFrame):
         self.collapse_button.setToolTip('Hide the controls')
         self.collapse_button.clicked.connect(self.toggle_collapsed)
 
+        self.power_button = QPushButton(ARM_ON_TEXT)
+        self.power_button.setObjectName('armPowerButton')
+        self.power_button.clicked.connect(self.request_arm_power)
+        self.power_button.setVisible(False)
+        self.power_label = QLabel('')
+        # The camera panel's power line wears the same.
+        self.power_label.setObjectName('controlCaption')
+        self.power_label.setWordWrap(True)
+        self.power_label.setVisible(False)
+
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(6)
         header.addWidget(self.title_label)
         header.addStretch(1)
+        header.addWidget(self.power_button)
         header.addWidget(self.mode_box)
         header.addWidget(self.collapse_button)
 
@@ -208,6 +260,7 @@ class ControlPanel(QFrame):
         layout.setContentsMargins(8, 4, 8, 8)
         layout.setSpacing(6)
         layout.addLayout(header)
+        layout.addWidget(self.power_label)
         layout.addWidget(self.scroll, 1)
         layout.addWidget(self.status_label)
 
@@ -236,6 +289,7 @@ class ControlPanel(QFrame):
             self.release_all()
         self.scroll.setVisible(not collapsed)
         self.mode_box.setVisible(not collapsed)
+        self.power_label.setVisible(not collapsed and bool(self.power_label.text()))
         self.status_label.setVisible(
             not collapsed and bool(self.status_label.text()) and not self.ready)
         self.setMaximumHeight(COLLAPSED_HEIGHT if collapsed else UNLIMITED_HEIGHT)
@@ -340,6 +394,69 @@ class ControlPanel(QFrame):
         self._selected_joint = name
         for picker in self._pickers:
             picker.set_selected(name)
+
+    # --- the real arm's power (D-024) ---------------------------------------
+
+    @property
+    def arm_power(self):
+        """arm_power's last report, or None if it never has reported."""
+        return self._arm_power
+
+    def set_arm_power(self, state) -> None:
+        """arm_power reported. The button and its line are drawn from this alone.
+
+        Two reports also PRESS something, and only when seen happen live:
+        entering PARKING presses PARK (arm_power waits for the arm to reach
+        its resting position, and /joy is the only way to move it), and
+        CONNECTING becoming ON_PARKED presses HOME (the ON confirmation said
+        the arm would move). A FIRST report is history replayed from a
+        latched topic - a restarted station - and never presses anything.
+        """
+        previous, self._arm_power = self._arm_power, state
+        live = previous is not None
+        if live and state == arm_power.PARKING and previous != arm_power.PARKING:
+            self._on_fired('park')
+        if live and state == arm_power.ON_PARKED and previous == arm_power.CONNECTING:
+            self._on_fired('go_home')
+
+        self.power_button.setVisible(state is not None)
+        busy = state in arm_power.BUSY or state in (None, arm_power.UNKNOWN)
+        if busy:
+            self.power_button.setText(ARM_WAIT_TEXT)
+        elif state in arm_power.POWERED:
+            self.power_button.setText(ARM_OFF_TEXT)
+        elif state == arm_power.OFF:
+            self.power_button.setText(ARM_ON_TEXT)
+        else:
+            # A failure: offer the same thing again.
+            self.power_button.setText(
+                ARM_OFF_TEXT if self._arm_power_wanted is False else ARM_ON_TEXT)
+        self.power_button.setEnabled(not busy)
+        text = ARM_POWER_STATUS.get(state, '') if state is not None else ''
+        self.power_label.setText(text)
+        self.power_label.setVisible(bool(text) and not self._collapsed)
+
+    def can_switch_arm(self) -> bool:
+        return (self._arm_power is not None and self._arm_power != arm_power.UNKNOWN
+                and self._arm_power not in arm_power.BUSY)
+
+    def request_arm_power(self) -> bool:
+        """Ask, after a confirmation, for whatever the button offers."""
+        if not self.can_switch_arm():
+            return False
+        on = self.power_button.text() == ARM_ON_TEXT
+        if not self._confirm_arm_power(on):
+            return False
+        self._arm_power_wanted = on
+        self.arm_power_requested.emit(on)
+        return True
+
+    def _confirm_arm_power(self, on) -> bool:
+        answer = QMessageBox.question(
+            self, 'Turn the arm on' if on else 'Turn the arm off',
+            ARM_ON_CONFIRM if on else ARM_OFF_CONFIRM,
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return answer == QMessageBox.Yes
 
     # --- the operator talking to the arm ----------------------------------
 

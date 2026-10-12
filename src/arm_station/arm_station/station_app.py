@@ -254,6 +254,11 @@ def main(argv=None) -> int:
         bridge.camera_pi_power_changed.connect(shell.set_camera_pi_power)
         shell.cameras_view.panel.restart_requested.connect(
             bridge.request_camera_pi_restart)
+        # TURN ARM ON / OFF the same way: the panel asks, arm_power answers,
+        # and the button is drawn from the answer (D-024).
+        bridge.arm_power_changed.connect(shell.set_arm_power)
+        shell.ops_view.control_panel.arm_power_requested.connect(
+            bridge.request_arm_power)
 
         camera_timer = QTimer()
         camera_timer.timeout.connect(

@@ -136,6 +136,41 @@ CAMERA_RESTART_FAILED:
     computer.
   manual_page: 4
 
+ARM_POWER_ON:
+  title: "REAL ARM ON"
+  detail: >-
+    The real robot arm is switched on and connected. What you fly on the
+    screen, it does.
+  manual_page: 4
+
+ARM_POWER_OFF:
+  title: "REAL ARM OFF"
+  detail: >-
+    The real robot arm is switched off. You are flying the arm on the
+    screen. A grown-up can press TURN ARM ON.
+  manual_page: 4
+
+ARM_POWER_STARTING:
+  title: "REAL ARM STARTING UP"
+  detail: >-
+    The real arm is switching on. It takes about two minutes, then it moves
+    to its home position by itself. Keep hands away from it.
+  manual_page: 4
+
+ARM_POWER_STOPPING:
+  title: "REAL ARM SWITCHING OFF"
+  detail: >-
+    The real arm is moving to its resting position, then switching off. Keep
+    hands away from it.
+  manual_page: 4
+
+ARM_POWER_FAILED:
+  title: "ARM POWER DID NOT WORK"
+  detail: >-
+    The real arm could not be switched on or off. Ask a grown-up to check
+    it.
+  manual_page: 4
+
 MISSION_STARTED:
   title: "MISSION: {mission}"
   detail: >-

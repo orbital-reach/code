@@ -88,6 +88,8 @@ class StationBridge(QObject):
     camera_info = pyqtSignal(str)
     # A code from power/sequence.py, as camera_pi_power reports it.
     camera_pi_power_changed = pyqtSignal(str)
+    # A code from power/arm_sequence.py, as arm_power reports it.
+    arm_power_changed = pyqtSignal(str)
 
     def __init__(self, node_name: str = 'station_gui', cameras=()):
         super().__init__()
@@ -155,12 +157,22 @@ class StationBridge(QObject):
         self._node.create_subscription(
             String, '/station/camera_pi/power',
             lambda msg: self.camera_pi_power_changed.emit(str(msg.data)), LATCHED)
+        # Latched for the same reason. The panel never ACTS on a first,
+        # latched report - see ControlPanel.set_arm_power.
+        self._node.create_subscription(
+            String, '/station/arm/power',
+            lambda msg: self.arm_power_changed.emit(str(msg.data)), LATCHED)
 
         self._joy_pub = self._node.create_publisher(Joy, '/joy', JOY_QOS)
         # Volatile, never latched: a latched request would be replayed to a
         # restarted camera_pi_power, which would then restart the Pi.
         self._restart_pub = self._node.create_publisher(
             Empty, '/station/camera_pi/restart',
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
+        # Volatile, never latched, for the same reason: a replayed request
+        # would switch the arm when arm_power restarted.
+        self._arm_power_pub = self._node.create_publisher(
+            Bool, '/station/arm/power_request',
             QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
         self._set_mode_pub = self._node.create_publisher(
             String, '/arm_teleop/set_mode', 10)
@@ -320,6 +332,13 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._select_joint_pub.publish(String(data=str(name)))
+
+    def request_arm_power(self, on: bool) -> None:
+        """Ask arm_power to turn the real arm on or off. It answers on
+        /station/arm/power, or not."""
+        if self._node is None:
+            return
+        self._arm_power_pub.publish(Bool(data=bool(on)))
 
     def request_camera_pi_restart(self) -> None:
         """Ask camera_pi_power to restart the camera Pi. It answers on

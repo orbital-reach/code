@@ -81,6 +81,14 @@ class ShellController:
         self.cameras_view.set_camera_pi_power(state)
         self._log.note_power(state)
 
+    def set_arm_power(self, state: str) -> None:
+        """arm_power's report: to the TURN ARM ON / OFF button, and the log."""
+        panel = self.ops_view.control_panel
+        if state == panel.arm_power:
+            return
+        panel.set_arm_power(state)
+        self._log.note_arm_power(state)
+
     def _log_camera(self, camera_id: str, live: bool) -> None:
         tile = self.cameras_view.panel.tile(camera_id)
         label = tile.camera.label if tile is not None else camera_id
