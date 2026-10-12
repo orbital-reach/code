@@ -208,7 +208,11 @@ file that kept a button test named `..._cannot_be_pressed`. It stopped before
 writing; the check became one on the call, not the word. Twice more on
 2026-10-12: `self.home_plan_ticks = 0` is set in a constructor AND in a
 planner, and a quoted paragraph was wrapped differently from the file's. Both
-stopped before writing; `git diff --stat` came back empty both times.
+stopped before writing; `git diff --stat` came back empty both times. Once
+more the same day, a new way: the count came from `grep -n`, which counts
+LINES, and `CAMERA_RESTART_FAILED = 'CAMERA_RESTART_FAILED'` is one line with
+the name on it twice. Six expected, seven there; it stopped before writing.
+Count with `re.findall`, never with a line count.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 

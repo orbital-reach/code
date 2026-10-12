@@ -78,6 +78,7 @@ intended to land on button 4 as reserved.
 | `/station/mission_event` | `std_msgs/String` | reliable, depth 10 | the GUI |
 | `/station/attention` | `std_msgs/Bool` | transient-local, depth 1 | the GUI |
 | `/station/camera_pi/restart` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI |
+| `/station/camera_pi/shutdown` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (SHUT DOWN) |
 | `/station/camera_pi/power` | `std_msgs/String` | transient-local, depth 1 | `camera_pi_power` |
 | `/station/arm/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI; later a physical control panel |
 | `/station/arm/power` | `std_msgs/String` | transient-local, depth 1 | `arm_power` |
@@ -88,6 +89,15 @@ because a latched request would restart the Pi each time `camera_pi_power`
 restarts. The state is one code from `power/sequence.py`, and the button is drawn
 from it and never from the click. `remote-power.md` section 14 has the details;
 `test_camera_pi_power.py` holds both up.
+
+**SHUT DOWN (D-025) adds no topic of its own to the arm.** It asks `arm_power`
+on `/station/arm/power_request`, as TURN ARM OFF does, and presses PARK the same
+way; then it asks `camera_pi_power` on `/station/camera_pi/shutdown`, also never
+latched, which halts the Pi and leaves its plug OFF. It judges both by their
+state topics alone, one device at a time, and closes the GUI when both report
+`OFF`. The other half is a node parameter, not a topic: `run_station.sh` starts
+`camera_pi_power` with `wake_on_start:=true`, which switches the Pi on only if
+its plug is OFF. `test_station_shutdown.py` holds the order and the rules.
 
 The two `arm` topics are TURN ARM ON / TURN ARM OFF (D-024), on the same
 pattern: the request is never latched, the state is one code from
@@ -253,7 +263,8 @@ on the contents of config files rather than trusting them.
 | `test_rviz_view.py` | the arm view's RViz starts `--fullscreen` on the station config with the right `use_sim_time`, only on X11; its window is matched by class as well as title and withdrawn before it is adopted; a dead RViz is restarted; an X display means the station asks for xcb unless a platform was chosen |
 | `test_station_rviz.py` | `station_arm.rviz` has no display or tool that can drive the arm (invariant 4), and otherwise shows exactly what `view_arm.rviz` shows, from the same viewpoint |
 | `test_camera_view.py` | STANDBY drops the last frame, WAITING keeps it, `swap`/`promote`/drag move tiles between grid and strip, enlarging does not reorder them, and a tap is not swallowed by the drag threshold |
-| `test_camera_pi_power.py` | a restart reads the plug before shutting anything down, is judged by ping, and never cuts power while the Pi answers; a plug that will not switch is tried again, and reading chip-tool's log fails closed; the request topic is never latched; the RESTART button is drawn from the node's report and asks before sending |
+| `test_camera_pi_power.py` | a restart reads the plug before shutting anything down, is judged by ping, and never cuts power while the Pi answers; a plug that will not switch is tried again, and reading chip-tool's log fails closed; the request topic is never latched; the RESTART button is drawn from the node's report and asks before sending; `shut_down` keeps the same rules and leaves the plug OFF, and `wake` switches on only a plug that is OFF |
+| `test_station_shutdown.py` | SHUT DOWN asks the arm first and the cameras only once the arm is `OFF`; a device counts as off only after its node took the request up; a failure stops the run and leaves the station open; it cannot start while a power node is busy; the page stays up through readiness changes; the cameras' request topic is never latched |
 | `test_arm_power.py` | turning the arm off parks it first and judges by ping; power is never cut while its computer answers, never without the arm seen parked, never on a live plug with a silent computer; power-on waits for the serial port, not SSH, then starts a whole new stack; the request topic is never latched |
 | `test_arm_power_button.py` | TURN ARM ON / OFF is drawn from `arm_power`'s report, asks before sending, and presses PARK or HOME only on a transition seen live, never on a first (latched) report |
 | `test_log_events.py` | station events (cameras, camera computer, mission steps) reach the MISSION LOG once each, with a time, in the real catalog's words, and never replace the summary line |

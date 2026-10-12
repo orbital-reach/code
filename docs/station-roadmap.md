@@ -321,7 +321,9 @@ provable over SSH.
       shutdown button, which is still an open question below (stack only or
       `poweroff`? what stops a child pressing it?). Building it now would mean
       inventing a spec and settling that question by accident. P2's demo does not
-      need it.
+      need it. **Superseded 2026-10-12:** the operator settled the question, and
+      SHUT DOWN went in the CONTROLS header behind a confirmation (D-025), so the
+      menu has lost its likeliest content.
 
 **Demo when done:** author a mission through the file picker, hide it, search it, run
 it to MISSION ACCOMPLISHED, restart the app, it is still there.
@@ -1319,6 +1321,14 @@ together.
   clean. `ARM_PLUG_NODE=2` is in `ros.env`. `mycobot-hardware.md` s13.
 - [ ] **Make TURN ARM ON/OFF's state watch the link**: `arm_power`'s monitor says ON
   from "real stack and ping", so a link that dies after connecting still shows ON.
+- [x] **SHUT DOWN, built** (2026-10-12, D-025): one button in the CONTROLS header
+  that, after a Yes/No, turns the real arm off (parking first), then the camera
+  Pi (halted, plug OFF), then closes the station; opening the icon switches the
+  camera Pi back on (`wake_on_start`). Headless, and end to end against fake
+  power nodes only. Evidence below.
+- [ ] **SHUT DOWN on the real arm and camera Pi**, from the icon, then the icon
+  opened again to see the cameras come back by themselves. Moving the arm needs
+  the operator's pasted approval (CLAUDE.md).
 - [ ] **No USB camera on the camera Pi on 2026-10-11**, on each boot checked; the hub
   enumerates with nothing on it (`remote-power.md` section 15, "Still open").
 - [ ] **The camera Pi crashes when VS Code Remote-SSH connects** (`camera-pi-runbook.md`
@@ -1455,6 +1465,43 @@ python3 -m pytest test/test_station_signals.py -q      # needs ROS sourced
 #   -> 5 passed
 ```
 
+**Evidence - SHUT DOWN (D-025), on the station host 2026-10-12.** No arm, no
+plug and no camera Pi was touched: every run below is headless, or against fake
+power nodes on a private domain.
+
+```bash
+python3 -m pytest test/ -q                      # in src/arm_station, snap env stripped
+#   -> 948 passed   (876 before; +51 test_station_shutdown.py, +20 shut_down/wake
+#      in test_camera_pi_power.py, +1 launcher)
+```
+
+End to end, the real `station_app.main()` from `src/` on `ROS_DOMAIN_ID=97`,
+`LOCALHOST`, against a fake `arm_power` and `camera_pi_power` speaking the real
+topics and QoS, with only the confirmation answered by the script (the fakes'
+clock; a second run was the same within 30 ms):
+
+```
+5.07  arm_power -> CHECKING
+5.57  arm_power -> PARKING
+5.58  /joy: PARK pressed by the station
+6.58  arm_power -> STOPPING
+7.58  arm_power -> OFF
+7.58  camera shutdown request
+7.58  camera_pi_power -> STOPPING
+9.09  camera_pi_power -> OFF
+      station: main() returned 0
+```
+
+and with `--no-ros` the confirmation's plan was empty and `main()` returned 0
+at once. Negative controls, each a mutation in a copy of the package: counting
+OFF without the node taking the request up, asking the cameras with the arm,
+going on after a failure, readiness lifting the page, `shut_down` cutting before
+the halt, `wake` cycling a live plug, the page shown before the run is known to
+have started (a node can go busy while the Yes/No box is up), and a failed SHUT
+DOWN leaving TURN ARM ON offered - 8 of 8 caught. A ninth (the shell
+de-duplicating reports before the run hears them) changed nothing observable;
+the docstring that claimed it would was wrong, and was corrected.
+
 **`--install-launcher` places the icon twice**, and the second one is the one
 that matters. The menu entry in `~/.local/share/applications/` is what a search
 finds; the copy on `~/Desktop` is what is simply *there* when the trailer is
@@ -1516,9 +1563,9 @@ because rosdep omits keys it can already satisfy locally.)
 
 ## Open questions, not blocking P0/P1
 
-- **Shutdown button behaviour.** Stop the ROS stack only, or `poweroff` the Pi (needs
-  a polkit rule)? It is reachable by children, so it likely needs a confirm or a
-  teacher gesture.
+- ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN
+  turns the real arm and the camera Pi off and closes the station; the station
+  host stays on. Guarded by a Yes/No confirmation, like the other power buttons.
 - **Attention light** on mission complete: Pi GPIO or an Arduino output.
 - **Audio**: background music vs spoken mission commands — decides whether audio
   assets ship inside a mission directory.

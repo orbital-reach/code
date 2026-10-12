@@ -889,6 +889,17 @@ refuses while the Pi answers, and waits until the Pi has been silent for 30 s
 before it cuts anything. On 2026-10-11 it refused on the running Pi, as it
 should, without switching the plug.
 
+**Two halves of the restart now also run alone (2026-10-12, D-025).** The
+station's SHUT DOWN button asks `camera_pi_power` on `/station/camera_pi/shutdown`
+for `shut_down`: steps 1 and 2 under the same rules (no CHECKING state, because
+the station's log reads that as a restart), then plug OFF, and it is left off.
+Opening the station runs `wake`, because `run_station.sh` starts the node with
+`wake_on_start:=true`: ping first, and only if the Pi is silent AND its plug
+reads OFF, plug on and step 4. A silent Pi on a live plug is left alone (it may
+be booting after an outage: the plug comes back on by itself); that one is
+RESTART CAMERAS'. **Not yet run against the real plug or Pi**: tests and fakes
+only (`station-roadmap.md`, "Evidence - SHUT DOWN").
+
 ### Measured
 
 **By hand** (a throwaway script, the same steps), 2026-10-11 22:10, times from

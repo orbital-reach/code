@@ -1077,3 +1077,59 @@ ran clean. `mycobot-hardware.md` section 13, "Run on the arm".
   never becomes usable (Elephant's autostart unlocks it) and ON ends in
   FAILED_BOOT. Changing that would be a change on the arm's computer, which
   needs its own conversation (mycobot-hardware.md section 1).
+
+### D-025 · SHUT DOWN turns the arm and the cameras off, then closes the station
+*2026-10-12*
+
+The operator asked for one button that "turns everything off cleanly and
+exits out of the GUI". SHUT DOWN, at the right of the CONTROLS header, asks
+first, then shows a page in both windows while the real arm turns off (through
+`arm_power`, parking first, exactly as TURN ARM OFF), then the camera Pi (through
+`camera_pi_power`: halt, wait, plug OFF, never while it answers ping), then
+closes the GUI, and `run_station.sh`'s cleanup stops the stack as closing the
+window always has. Opening the icon again switches the camera Pi back on
+(`camera_pi_power` started with `wake_on_start`); the arm waits for TURN ARM ON,
+as D-024 already left it. `power/shutdown.py` has the order; it switches
+nothing itself.
+
+The operator chose, on 2026-10-12: the real arm and the camera computer go
+off, the station host stays on; the icon turns the cameras back on, with no
+button; a Yes/No confirmation like TURN ARM OFF and RESTART CAMERAS.
+
+**Rejected:**
+- *Powering off the station host as well.* Offered and not chosen. It would
+  end everything else on the OptiPlex, a Claude session included, and the
+  next session would need someone at its power button.
+- *The arm and the cameras at the same time.* Both plugs go through one
+  `chip-tool` and its state files, and whether two runs can share them has
+  not been tried. One at a time costs the camera half: about 45 s
+  (ESTIMATED from the restart's measured halt, 8 s, plus its 30 s margin and
+  two plug calls).
+- *Going on to the cameras after the arm failed.* The station stays open and
+  says what failed, with BACK TO THE STATION and CLOSE ANYWAY. Someone
+  sorting out the arm should not also find the cameras dark.
+- *Counting a device off when its state reads OFF.* `camera_pi_power`'s
+  monitor says OFF for a Pi that only stopped answering ping, plug still on.
+  Off counts only after the node reported working on this request.
+- *`wake` cycling a silent Pi on a live plug.* After an outage the plug comes
+  back on by itself and the Pi may be mid-boot; cutting it is RESTART
+  CAMERAS' decision, with a person watching. `wake` touches only an OFF plug,
+  which is how SHUT DOWN leaves it.
+- *Hold-to-press, or SHUT DOWN in P2's hamburger menu.* Offered and not
+  chosen; the menu does not exist yet. The confirmation is the guard the
+  other power buttons already have.
+
+**Not yet run on the arm or the camera Pi.** Tested headless
+(`test_station_shutdown.py`, `test_camera_pi_power.py`), and end to end the
+real `station_app` against fake power nodes on a private domain, twice: PARK
+was pressed on `/joy` 10 and 30 ms after PARKING (the panel sends every 50 ms),
+the cameras were asked in the same millisecond as the arm's OFF, and the GUI
+exited 0.
+
+**Would be overturned by:**
+- **Children pressing it.** Then a hold-to-press, or the menu.
+- **Two `chip-tool` runs measured to share their state safely.** Then the
+  arm and the cameras can go off together.
+- **A camera Pi found halted on a live plug when the station opens.** `wake`
+  leaves it, and the cameras stay dark until RESTART CAMERAS. If that turns
+  out to be common, `wake` needs a way to tell halted from booting.

@@ -1148,6 +1148,21 @@ explicitly, and the test for the guard has to be paired with a negative control
 fail. Without that control, an assertion that the domain is 97 would also pass
 on a machine that happened to be on 97 already, and would be proving nothing.
 
+**Re-checked 2026-10-12: `arm_station` had NOT solved it for itself.** The
+sentence above is true of `test_station_signals.py` only, which isolates the
+subprocesses it starts. `arm_station`'s own `test/conftest.py` sets
+`QT_QPA_PLATFORM` and nothing else, so every in-process `rclpy` test runs on
+the shell's graph. On the station host that is `ROS_DOMAIN_ID=16` with
+`ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`, and
+`test_bridge.py::test_the_panel_reaches_the_arm_on_joy` publishes a `/joy`
+with axis 0 at 0.5 and button 6 held until its own listener hears it. With the
+real-arm stack up, running the station's tests would put that on the arm's
+input. Found while adding SHUT DOWN's request test, which uses a private
+domain of its own (`test_station_shutdown.py`, `private_ros`). Nothing was
+running that afternoon (`ps`: no teleop, no stack), so nothing moved.
+**Not fixed yet**: the fix is `arm_teleop`'s conftest pattern above, the
+domain set at import.
+
 ### Two kills that miss a ROS node without saying so (2026-10-01)
 
 **`ros2 run` does not pass SIGTERM on.** It is a wrapper around the node's own
