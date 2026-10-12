@@ -1280,9 +1280,17 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
   its frame shown in the real cameras panel, rendered offscreen
 - [ ] Started automatically: the driver by the camera Pi, the view by the
   station stack. Neither is yet; the Pi also has to pull and build first
-- [ ] The lidar in the URDF, on its arm mount
-- [ ] Point-cloud view: scans gathered as the arm sweeps, drawn in 3D as a
-  camera
+- [x] The lidar on the arm, as a stopgap: `lidar_mount` publishes
+  link6 -> lidar_link from `arm_lidar/config/mounts.yaml` (taped on for
+  testing, 2026-10-12)
+- [x] Point cloud in the ARM VIEW (the user's choice, superseding a camera
+  tile): `cloud_builder` keeps scans taken while the arm holds still;
+  `station_arm.rviz` shows the cloud, the live slice and the lidar's body.
+  Run end to end against the real lidar with the arm model at HOME
+- [ ] The mount's yaw, checked by a hand held on a known side (it is a
+  guess until then, and every point inherits it)
+- [ ] A permanent mount in the URDF, where MoveIt and PARK can see it
+- [ ] Later, maybe: a cameras-window tab given over to an RViz with the cloud
 
 ## P5 — Deployment + hardware seams · `IN PROGRESS`
 

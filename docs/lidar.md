@@ -1,9 +1,9 @@
 # The RPLIDAR C1
 
 > STATUS: EMPIRICAL — measured on the camera Pi (Pi 4B) with the lidar on the
-> powered camera hub, 2026-10-12, and the slice view on the OptiPlex (section
-> 9). Section 7 lists what is still unknown, and section 8 the idea it is
-> for, which is FORWARD-LOOKING INTENT: the point-cloud view is not built.
+> powered camera hub, 2026-10-12, and the slice view and point cloud on the
+> OptiPlex (sections 9 and 10). Section 7 lists what is still unknown. The
+> lidar's mount on the arm is a guess until the hand test in section 10.
 
 A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
 around a single flat circle, ten times a second. It is here to try an idea
@@ -242,3 +242,68 @@ Pi on the same domain:
 ```bash
 ros2 launch arm_lidar lidar_views.launch.xml
 ```
+
+## 10. The point cloud, in the ARM VIEW (built 2026-10-12)
+
+The user's call, the same day: the cloud goes in the ARM VIEW's RViz, beside
+the arm, rather than in a camera tile; maybe later a cameras-window tab of its
+own (D-029, superseded in part). The lidar was taped to the arm to test it:
+"the bottom of the lidar is stuck to the bottom of the mounting face of the
+arm, and the lidar is pointing in the same direction that the gpio pins on the
+top of the arm are facing."
+
+**Three nodes, all on the station host** (`ros2 launch arm_lidar
+lidar_views.launch.xml mount:=c1_flange_temp`):
+
+- `lidar_mount` publishes `link6 -> lidar_link` and draws the lidar's body
+  and arrow (`/lidar/markers`), from `config/mounts.yaml`. **A stopgap:** a
+  TF from this node is invisible to MoveIt and to PARK's clearance, so
+  nothing that plans or clamps the arm knows the lidar is there. A permanent
+  mount belongs in the URDF.
+- `cloud_builder` places each scan in `base_link` and publishes the live
+  slice (`/lidar/live`, every scan) and the built cloud (`/lidar/cloud`,
+  latched, twice a second when it changed). `/lidar/cloud/clear`
+  (`std_srvs/Trigger`) starts over.
+- `slice_view`, the tile, as before.
+
+**A scan is kept only once the arm has held still for 0.5 s**, judged from
+`/joint_states` (any arm joint more than 0.002 rad from where it settled; the
+gripper does not count), and it is placed with the arm's LATEST pose. The
+scan's own stamp is never used: it is the camera Pi's clock, the pose is the
+OptiPlex's, and the offset between them is not measured (an SSH estimate on
+2026-10-12 was useless, its round trips 0.56-2 s). Move, pause, and the
+cloud grows. One point per 1 cm voxel, up to 200,000.
+
+`station_arm.rviz` and `view_arm.rviz` gain three displays: **Lidar** (the
+body), **LidarCloud** (coloured by height) and **LidarLive** (bright green).
+The installed configs are symlinks to `src/`, so the station's RViz shows
+them the next time it starts, empty until the lidar runs.
+
+**Measured 2026-10-12**, the real lidar on the Pi and the arm's URDF held at
+HOME by a stand-in `/joint_states` (the real arm was not used), private
+domain:
+
+| | |
+|---|---|
+| `/lidar/live` | 82 in 8.0 s (10.3 Hz), 328 points the last, in `base_link` |
+| `/lidar/cloud` | 17 updates in 8 s, 1,149 points: one slice, as a still arm should give |
+| CLEAR | "cleared 1151 points"; 820 again 1.5 s later, the arm still being still |
+| `cloud_builder` CPU | 7.6% of one OptiPlex core |
+
+**Not yet checked: where the lidar really is.** The yaw in `mounts.yaml` is
+0, a guess: "the way the GPIO pins face" is not yet tied to `link6`, and the
+pins are on the arm's head, which joint 6 turns the flange against. The
+scan-plane height (30 mm) is ESTIMATED too. The test, like the stick test in
+section 5: with the real arm up and still, hold a hand on a side you can name
+(the arm's left, say), see where it lands in the ARM VIEW, and turn `yaw`
+until it lands there. Until then every point in the cloud is turned by
+whatever the guess is off by.
+
+**Trap, re-hit while testing it:** `ros2 run` does not pass a stop signal on
+to the program it starts (`mycobot-teleop-investigation.md`, "stop a bridge
+by its own PID"). A script that started `robot_state_publisher` through
+`ros2 run`, signalled it, then waited, waited until its own timeout killed
+everything, and took the results with it. Start the binary itself
+(`/opt/ros/jazzy/lib/robot_state_publisher/robot_state_publisher`), and
+write results to a file, not only to a pipe.
+

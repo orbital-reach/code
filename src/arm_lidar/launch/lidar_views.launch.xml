@@ -1,22 +1,38 @@
 <launch>
-  <!-- THE LIDAR'S VIEWS, as cameras on the station host.
+  <!-- THE LIDAR ON SCREEN, on the station host.
 
        slice_view draws each /lidar/scan from above and publishes it as the
-       `lidar` camera (/cameras/lidar/image_raw and camera_info), so the
-       cameras window shows it like any other tile. It runs where the
-       station runs, not on the camera Pi: a scan is a few kilobytes, a
-       picture is most of a megabyte, and the Pi is the box short of power.
+       `lidar` camera, a tile in the cameras window (D-029). It draws only
+       while the tile is watched.
 
-       With the lidar off it publishes nothing and the tile reads STANDBY.
-       It draws only while the picture is watched. docs/lidar.md has the
-       rest. Not yet started by robot.launch.xml or the station; by hand:
-           ros2 launch arm_lidar lidar_views.launch.xml -->
+       cloud_builder places every scan taken while the arm holds still in
+       base_link and publishes the result, /lidar/cloud, with the slice it
+       sees right now, /lidar/live. The ARM VIEW shows both. It needs the
+       lidar's place on the arm, which lidar_mount publishes from
+       config/mounts.yaml when `mount` names one. With mount none, nothing
+       says where the lidar is and the cloud stays empty.
+
+       Everything runs here, not on the camera Pi: a scan is a few
+       kilobytes, a picture most of a megabyte, and the Pi is the box short
+       of power. Nothing starts this yet; by hand, with the lidar taped on:
+           ros2 launch arm_lidar lidar_views.launch.xml mount:=c1_flange_temp
+       docs/lidar.md has the rest. -->
 
   <arg name="range_m" default="1.5"
-       description="How far from the lidar the picture reaches, in metres."/>
+       description="How far from the lidar the slice view reaches, in metres."/>
+  <arg name="mount" default="none"
+       description="Where the lidar is on the arm: a name in config/mounts.yaml, or none."/>
 
   <node pkg="arm_lidar" exec="slice_view" name="lidar_slice_view"
         output="screen">
     <param name="range_m" value="$(var range_m)"/>
   </node>
+
+  <node pkg="arm_lidar" exec="lidar_mount" name="lidar_mount"
+        output="screen" unless="$(equals $(var mount) none)">
+    <param name="mount" value="$(var mount)"/>
+  </node>
+
+  <node pkg="arm_lidar" exec="cloud_builder" name="lidar_cloud_builder"
+        output="screen"/>
 </launch>

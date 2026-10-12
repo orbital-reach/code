@@ -1388,10 +1388,13 @@ topics rather than seen through a lens, and nothing treats it differently.
   publishes nothing and the tile reads STANDBY; it draws only while watched.
 - **It draws on the station host, not the camera Pi.** A scan is ~3 KB, a
   picture is 0.9 MB, and the Pi is the box short of power.
-- **The point-cloud view is to be the same kind of thing**: a node that
-  keeps the cloud and draws it in 3D from a virtual camera into a picture.
-  Not built; it needs the lidar in the URDF first, to know where each scan
-  was taken from.
+- ~~**The point-cloud view is to be the same kind of thing**: a node that
+  keeps the cloud and draws it in 3D from a virtual camera into a picture.~~
+  **Superseded the same day.** The user chose the cloud in the ARM VIEW's
+  RViz for now, beside the arm, and later perhaps a cameras-window tab given
+  over to an RViz showing the cloud. `arm_lidar`'s `cloud_builder` builds
+  it and `station_arm.rviz` shows it (docs/lidar.md section 10). The rest
+  of this decision, the slice view as a tile, stands.
 
 Measured 2026-10-12, the lidar on the camera Pi and the view on the OptiPlex:
 9.82 fps across the two machines, 8.0% of one OptiPlex core while watched.

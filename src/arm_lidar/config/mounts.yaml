@@ -1,0 +1,42 @@
+# Where the lidar is fixed, one entry per mount. Read by lidar_mount, which
+# publishes <parent> -> lidar_link and draws the lidar's body in RViz, and by
+# the tests. Nothing else holds these numbers.
+#
+# Labels, the scheme the camera mount and gripper YAMLs use:
+#   MEASURED    measured off something in this repo, cited
+#   LISTED      a vendor or retailer sheet
+#   ESTIMATED   a judgement call; check it against the real thing
+#   UNVERIFIED  told to us in words, not yet checked against the lidar's data
+#
+# lidar_link: on the lidar's spin axis, in its scan plane. +x is the arrow on
+# its lid (checked on the C1: docs/lidar.md section 5), +z out of the lid.
+#
+# A MOUNT HERE IS A STOPGAP. When a mount is permanent it belongs in the URDF
+# (arm_description, beside camera_mounts), where MoveIt and PARK's clearance
+# can see it. A TF from this node is invisible to both: nothing that plans or
+# clamps the arm knows the lidar is there.
+mounts:
+
+  # Taped to the arm for testing, 2026-10-12. The operator: "the bottom of the
+  # lidar is stuck to the bottom of the mounting face of the arm, and the
+  # lidar is pointing in the same direction that the gpio pins on the top of
+  # the arm are facing."
+  c1_flange_temp:
+    parent: link6
+    # MEASURED, the number both grippers and the wrist camera use: link6.dae
+    # spans z 0..13.7 mm and link6's visual origin is z -12 mm, so the flange
+    # face is 1.7 mm out along link6 +z. The lidar's bottom face is on it.
+    flange_offset: 0.0017
+    # ESTIMATED: the scan plane's height above the lidar's bottom face. The
+    # body is 41.3 mm tall (LISTED) and the window is in its upper part; no
+    # sheet seen gives the plane itself.
+    scan_height: 0.030
+    # ESTIMATED: centred on the flange axis.
+    x: 0.0
+    y: 0.0
+    # UNVERIFIED: the turn about the flange axis from link6 +x to the arrow.
+    # "The way the pins face" is not yet tied to link6; a hand held on a
+    # known side, seen in RViz, sets it (docs/lidar.md section 10).
+    yaw: 0.0
+    # LISTED by Slamtec: 55.6 x 55.6 x 41.3 mm.
+    body: [0.0556, 0.0556, 0.0413]
