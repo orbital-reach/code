@@ -1034,9 +1034,24 @@ the code is lost, the plug can never be paired again.
   every line. Use `grep --line-buffered`, or `awk -W interactive`, or just read
   the log afterwards.
 - **The Pi's brick was moved while the Pi was running** (2026-10-11 ~22:06),
-  before it had been shut down. It came back fine, with no filesystem repair,
-  but that was luck. Halt it first: `pi_wake.sh` and the node will not cut a
-  running Pi, and a person unplugging it should not either.
+  before it had been shut down. ~~It came back fine, with no filesystem repair,
+  but that was luck.~~ **Not quite fine (found 2026-10-12).** The cut landed in
+  an unattended security upgrade (the run started 22:05:06 and was installing
+  libxml2), so dpkg's update
+  journal was never merged, and every `apt install` on the Pi refused until it
+  was, with:
+
+  ```
+  E: dpkg was interrupted, you must manually run 'sudo dpkg --configure -a' to correct the problem.
+  ```
+
+  The boot's journal stops at 22:05:49 with no shutdown lines, and the tail of
+  `/var/log/unattended-upgrades/unattended-upgrades-dpkg.log` is NUL bytes:
+  both are what a power cut leaves. `dpkg --verify` passed on the four packages
+  left pending (libxml2, libxml2-utils, man-db, libc-bin) before the fix, and
+  `sudo dpkg --configure -a` then cleared it (2026-10-12). Halt it first:
+  `pi_wake.sh` and the node will not cut a running Pi, and a person unplugging
+  it should not either.
 
 ### Lessons (2026-10-11)
 
