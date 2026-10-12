@@ -22,6 +22,12 @@ surfaces ten times a second, and keeping every return would grow the cloud
 without adding to the picture. The C1's listed accuracy is +-30 mm, so 1 cm
 loses nothing that could be seen. At max_points it stops growing and says so.
 
+ONLY WITH A FRESH POSE. TF keeps the last pose it heard for as long as nothing
+replaces it, so with the arm stack stopped the latest pose is a stale one,
+and on 2026-10-12 scans kept landing at it for minutes after the station
+closed. Once /joint_states has been seen, a scan is used only while the
+newest is under fresh_s old; otherwise it is neither kept nor shown.
+
 /lidar/live is placed with the latest pose even while the arm moves, so it
 lags a fast move. It is for seeing where the lidar is looking, not for
 keeping.
@@ -71,12 +77,14 @@ def transform_points(points, translation, rotation):
 class Stillness:
     """Whether the arm has held still long enough for a scan to count."""
 
-    def __init__(self, joint_eps, still_s):
+    def __init__(self, joint_eps, still_s, fresh_s=1.0):
         """No joint data yet; nothing known to be moving."""
         self.joint_eps = joint_eps
         self.still_s = still_s
+        self.fresh_s = fresh_s
         self.anchor = None
         self.moved_at = None
+        self.seen_at = None
 
     def joints(self, names, positions, now):
         """
@@ -87,6 +95,7 @@ class Stillness:
         counts once it adds up. The gripper is ignored: it does not move the
         lidar.
         """
+        self.seen_at = now
         current = {n: float(p) for n, p in zip(names, positions)
                    if 'gripper' not in n}
         if self.anchor is None:
@@ -97,11 +106,17 @@ class Stillness:
                 self.anchor, self.moved_at = current, now
                 return
 
+    def is_fresh(self, now):
+        """Return False once joint states have been seen and then stopped."""
+        if self.seen_at is None:
+            return True     # no arm on the graph: nothing to go stale
+        return now - self.seen_at <= self.fresh_s
+
     def is_still(self, now):
-        """Return True if no joint has moved for still_s before `now`."""
+        """Return True if the pose is fresh and has not moved for still_s."""
         if self.moved_at is None:
             return True     # no arm on the graph: nothing to wait for
-        return now - self.moved_at >= self.still_s
+        return self.is_fresh(now) and now - self.moved_at >= self.still_s
 
 
 class VoxelCloud:
@@ -181,7 +196,8 @@ class CloudBuilder(Node):
         self.cloud = VoxelCloud(float(p('voxel_m', 0.01).value),
                                 int(p('max_points', 200000).value))
         self.still = Stillness(float(p('joint_eps', 0.002).value),
-                               float(p('still_s', 0.5).value))
+                               float(p('still_s', 0.5).value),
+                               float(p('fresh_s', 1.0).value))
         period = float(p('publish_period', 0.5).value)
 
         self.tf_buffer = Buffer()
@@ -207,6 +223,12 @@ class CloudBuilder(Node):
     def on_scan(self, msg):
         """Place the scan with the arm's latest pose; keep it if still."""
         arrived = time.monotonic()
+        if not self.still.is_fresh(arrived):
+            self.get_logger().warning(
+                'no /joint_states for over %.1f s: not placing scans '
+                '(is the arm stack up?)' % self.still.fresh_s,
+                throttle_duration_sec=10.0)
+            return
         try:
             tf = self.tf_buffer.lookup_transform(
                 self.fixed_frame, self.lidar_frame, Time(),

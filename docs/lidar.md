@@ -299,6 +299,19 @@ section 5: with the real arm up and still, hold a hand on a side you can name
 until it lands there. Until then every point in the cloud is turned by
 whatever the guess is off by.
 
+**Bug, found on the first run with the real station (2026-10-12, fixed):**
+TF keeps the last pose it heard for as long as nothing replaces it. With the
+station closed and the arm stack gone, `lookup_transform(..., Time())` still
+answered with the pose from before, and the cloud builder kept placing scans
+there: 5,246 points were in the cloud when it was cleared, minutes after the
+station had closed. Now, once `/joint_states` has been seen, a scan is used
+only while the newest is under `fresh_s` (1 s) old; otherwise it is neither
+kept nor shown live, and the builder logs:
+
+```
+no /joint_states for over 1.0 s: not placing scans (is the arm stack up?)
+```
+
 **Trap, re-hit while testing it:** `ros2 run` does not pass a stop signal on
 to the program it starts (`mycobot-teleop-investigation.md`, "stop a bridge
 by its own PID"). A script that started `robot_state_publisher` through

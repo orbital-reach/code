@@ -143,6 +143,20 @@ def test_the_gripper_moving_does_not_move_the_lidar(cb):
     assert s.is_still(10.5)
 
 
+def test_when_joint_states_stop_the_pose_is_stale_and_nothing_counts(cb):
+    # The bug this pins: with the station closed, TF still held the last
+    # pose, and scans kept landing at it for minutes (2026-10-12).
+    s = cb.Stillness(0.002, 0.5, fresh_s=1.0)
+    s.joints(['joint1'], [0.0], now=10.0)
+    assert s.is_fresh(10.9) and s.is_still(10.9)
+    assert not s.is_fresh(11.1)
+    assert not s.is_still(11.1)
+
+
+def test_with_no_arm_ever_seen_nothing_can_go_stale(cb):
+    assert cb.Stillness(0.002, 0.5).is_fresh(now=1e6)
+
+
 # --- keeping points ---------------------------------------------------------------
 
 def test_one_point_per_voxel(cb):
@@ -240,12 +254,14 @@ class FakeLogger:
         """Ignore info."""
 
 
-def bare_node(cb, buffer, still=True):
+def bare_node(cb, buffer, still=True, fresh=True):
     """Return a CloudBuilder with stand-ins and no ROS underneath."""
     node = cb.CloudBuilder.__new__(cb.CloudBuilder)
     node.fixed_frame, node.lidar_frame = 'base_link', 'lidar_link'
     node.cloud = cb.VoxelCloud(0.01, 1000)
-    node.still = types.SimpleNamespace(is_still=lambda now: still)
+    node.still = types.SimpleNamespace(is_still=lambda now: still,
+                                       is_fresh=lambda now: fresh,
+                                       fresh_s=1.0)
     node.tf_buffer = buffer
     node.cloud_pub, node.live_pub = FakePub(), FakePub()
     node.said_full = False
@@ -285,6 +301,13 @@ def test_no_mount_on_tf_means_a_warning_and_nothing_published(cb):
     node.on_scan(scan((0, 1.0)))
     assert node.live_pub.sent == [] and len(node.cloud.array()) == 0
     assert 'lidar_link' in node.get_logger().warnings[0]
+
+
+def test_a_stale_pose_places_nothing_not_even_live(cb):
+    node = bare_node(cb, FakeBuffer((0.0, 0.0, 0.0)), fresh=False)
+    node.on_scan(scan((0, 1.0)))
+    assert node.live_pub.sent == [] and len(node.cloud.array()) == 0
+    assert '/joint_states' in node.get_logger().warnings[0]
 
 
 def test_the_cloud_is_republished_only_when_it_changed(cb):
