@@ -72,8 +72,9 @@ BOOT_TIMEOUT_S = 150.0
 # Plug on to a usable serial port: ~79 and 88.9 s, so ~45 s after ping.
 PORT_TIMEOUT_S = 180.0
 
-# ESTIMATED: once the port opens, Elephant's set-permissions runs
-# probe-ttyTHS.py, which opens it too and reads the angles (s13). Starting the
+# ESTIMATED: once the port is free (port_ready: unlocked AND nvgetty's getty
+# gone), Elephant's set-permissions may still be running probe-ttyTHS.py,
+# which opens it too and reads the angles (s13). Starting the
 # relay in the same second would put two clients on the servo bus. A margin
 # for that one read, not a measurement.
 PORT_SETTLE_S = 5.0

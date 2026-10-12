@@ -371,6 +371,9 @@ def test_the_commands_sent_to_the_arm_are_the_measured_ones():
     """The shutdown needs no change on the Jetson; the port check is per-user."""
     assert SHUTDOWN_COMMAND == 'sudo -n shutdown -h now'
     assert 'test -r /dev/ttyTHS1' in PORT_CHECK and 'test -w /dev/ttyTHS1' in PORT_CHECK
+    # A port opened while nvgetty's getty is still on it dies when the getty
+    # exits and hangs the terminal up (2026-10-12): ready means it is gone.
+    assert '! systemctl is-active --quiet nvgetty' in PORT_CHECK
 
 
 @pytest.mark.parametrize('state', sorted(seq.FAILED))

@@ -61,10 +61,16 @@ FAILURE_HOLD_S = 30.0
 # passwordless sudo, docs/mycobot-hardware.md section 3: nothing was changed).
 SHUTDOWN_COMMAND = 'sudo -n shutdown -h now'
 
-# Readable and writable by the login the relay runs as. Elephant's desktop
-# autostart makes the port 0777 ~80-90 s after power-on (s13); before that a
-# getty holds it and `er` cannot open it.
-PORT_CHECK = 'test -r /dev/ttyTHS1 && test -w /dev/ttyTHS1 && echo READY'
+# Readable and writable by the login the relay runs as, AND NVIDIA's getty
+# gone from it. Elephant's desktop autostart makes the port 0777 ~80 s after
+# power-on (s13), but nvgetty's getty is still on it then, and when it exits
+# it hangs the terminal up: every other program holding the port gets EIO.
+# On 2026-10-12 the relay opened the port at chmod time and died 18 ms after
+# nvgetty.service "Succeeded", ~13 s later. nvgetty is Restart=no, so once it
+# is inactive it stays so. Not a process match: `systemctl is-active` cannot
+# match its own command line.
+PORT_CHECK = ('test -r /dev/ttyTHS1 && test -w /dev/ttyTHS1 && '
+              '! systemctl is-active --quiet nvgetty && echo READY')
 
 # A pose older than this is not "where the arm is".
 POSE_FRESH_S = 1.0
