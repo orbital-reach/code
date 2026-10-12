@@ -1361,19 +1361,21 @@ together.
   publishes it on `/station/gamepad/joy`. The station moves its own on-screen
   controls from that, so the panel stays the one `/joy` publisher. Point the
   head and One joint are mapped to the operator's layout; Fly the hand gets
-  nothing on purpose. `docs/gamepad.md`, `test_gamepad.py` (71 tests).
-  - [ ] **The press test through the reader** (`gamepad.md` s3): the index of
-    each physical control on `/station/gamepad/joy` is SDL's documented order,
-    ESTIMATED. The counts and resting values are measured. Run it before any
-    arm moves from the gamepad.
+  nothing on purpose. `docs/gamepad.md`, `test_gamepad.py`.
+  - [x] **The press test through the reader** (`gamepad.md` s3), 2026-10-12:
+    every control arrives where the layout says. Squeezed triggers read -1.
+  - [x] **The Logitech button switches the gamepad on and off**, with a
+    MISSION LOG line each way. It starts off, and goes off by itself when
+    unplugged (GAME CONTROLLER DISCONNECTED).
   - [ ] Run with the station: simulator first, then the arm, with the user
     confirming the arm is free.
-  - [ ] Pull the gamepad out mid-run and plug it back in. Measure what the
-    reader does; the station lets go after 0.5 s of silence either way.
+  - [x] Pulled out and plugged back in (2026-10-12, the reader alone): it
+    sends nothing while out and reopens the gamepad by itself. Not yet done
+    with the station running.
   - [ ] Which way D-pad left spins the gripper, as seen from the station: the
     operator asked for counter-clockwise on the left.
-  - [ ] X: held for the operator's Stay upright rework. The Logitech button
-    and the stick clicks are unassigned.
+  - [ ] X: held for the operator's Stay upright rework. The stick clicks are
+    unassigned.
   - [ ] The arm starts in Fly the hand, where the gamepad does nothing, so
     Point the head has to be picked on screen first.
 - [ ] `/station/mission_event` and `/station/attention` stubs

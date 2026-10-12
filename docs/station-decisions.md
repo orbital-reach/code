@@ -1249,7 +1249,15 @@ until it has been released, which is the gamepad's version of
 (14.4 Hz, longest gap 101 ms, measured 2026-10-12), so after 0.5 s with no
 message everything the gamepad holds is released. Without it a stick held as
 the cable came out would stay held on screen, and the panel would keep
-sending it.
+sending it. Measured the same day: unplugged, the reader sends nothing at
+all, and plugged back in it reopens the gamepad by itself.
+
+**The Logitech button switches it on and off** (the operator, 2026-10-12),
+in every mode, with a MISSION LOG line each way. It starts off. Going quiet
+while on switches it off and logs GAME CONTROLLER DISCONNECTED, and a
+gamepad plugged back in stays off until the button is pressed again: the
+operator left the replug behavior to the assistant, and a gamepad that came
+back live could come back with a stick knocked over.
 
 **Rejected:**
 - *A gamepad node publishing `/joy` directly.* Two publishers interleave: the
@@ -1264,16 +1272,14 @@ sending it.
 - *Mapping Fly the hand.* The operator is not sure that mode is staying, so
   in CARTESIAN the gamepad does nothing at all, STOP included.
 
-**Not yet confirmed or run:**
-- Which physical control is on each index of the reader's topic is SDL's
-  documented order, ESTIMATED until the press test in `docs/gamepad.md`
-  section 3 has run. The counts and resting values are measured.
-- Not run with the station on the arm or the simulator; tests only
-  (`test_gamepad.py`), plus the installed bridge receiving the real reader
-  (95 messages, 6 axes and 21 buttons, on an isolated domain).
-- Unplugging and replugging the gamepad while the station runs. The reader
-  waits when started with no gamepad; what it does when one is pulled out
-  mid-run is unmeasured. The 0.5 s release covers it if it goes quiet.
+**Measured, 2026-10-12:** where every control arrives through the reader,
+pressed in turn by the operator, which is SDL's order and the layout's; and
+the unplug and replug above (`docs/gamepad.md` section 3).
+
+**Not yet run** with the station on the arm or the simulator. Tests only
+(`test_gamepad.py`), plus the installed bridge receiving the real reader (95
+messages, 6 axes and 21 buttons, on an isolated domain) and a headless
+station run beside it.
 
 **Would be overturned by:**
 - **The on-screen controls moving by themselves upsetting the children.** Then

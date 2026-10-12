@@ -1,12 +1,12 @@
 # The gamepad: a Logitech F310 on the station host
 
-> **STATUS: MIXED.** Sections 2 and 5 are EMPIRICAL, measured on the OptiPlex
-> on 2026-10-12 with the F310's switch on X. Section 4's layout is the
-> operator's, built and tested headless, but the index each physical control
-> arrives on through the station's reader is ESTIMATED (SDL's documented
-> order) until section 3's press test has run. **Not yet run with the
-> station, on the simulator or on the arm.** Why it is built this way: D-027
-> in `station-decisions.md`.
+> **STATUS: MIXED.** Sections 2, 3 and 5 are EMPIRICAL, measured on the
+> OptiPlex on 2026-10-12 with the F310's switch on X: what the gamepad sends,
+> where each control arrives through the station's reader, and what the
+> reader does when the gamepad is unplugged. Section 4's layout is the
+> operator's, built and tested headless. **Not yet run with the station, on
+> the simulator or on the arm.** Why it is built this way: D-027 in
+> `station-decisions.md`.
 
 ## 1. How it reaches the arm
 
@@ -71,18 +71,34 @@ to 20), longest gap **101 ms**, over 7.2 s. The station lets go of everything
 after 0.5 s of silence. Started asking for a gamepad that is not there
 (`device_id:=5`), it keeps running and waits rather than exiting.
 
-## 3. The press test still to run
+## 3. Where each control arrives through the reader (EMPIRICAL, 2026-10-12)
 
-Which physical control is on each of the reader's indices is ESTIMATED from
-SDL's documented order, which matches the counts above:
+Each control pressed in turn by the operator, logged through
+`game_controller_node` on an isolated domain. It is SDL's documented order
+exactly, and `f310.yaml` matches it:
 
-- **Axes:** left x, left y, right x, right y, LT, RT.
-- **Buttons:** A, B, X, Y, BACK, Logitech, START, left click, right click,
-  LB, RB, then D-pad up, down, left, right.
-- **Signs:** up and left read positive (the ROS convention), so `invert` is
-  empty.
+| Control | Reader's index | Reading |
+|---|---|---|
+| A, B, X, Y | button 0, 1, 2, 3 | |
+| BACK, Logitech, START | button 4, 5, 6 | |
+| Left stick click, right stick click | button 7, 8 | |
+| LB, RB | button 9, 10 | |
+| D-pad up, down, left, right | button 11, 12, 13, 14 | |
+| Left stick | axis 0 (left +), axis 1 (up +) | -1 to 1 |
+| Right stick | axis 2 (left +), axis 3 (up +) | -1 to 1 |
+| LT, RT | axis 4, axis 5 | **0 released, -1 squeezed** |
 
-To confirm it, run the reader on an isolated domain, on a topic nothing
+Up and left read positive, the `/joy` contract's way round, so `invert` is
+empty. Buttons 15 to 20 are SDL's (paddles, touchpad); the F310 has none.
+
+**Unplugged and plugged back in:** the reader logged
+`Game controller Removed: Logitech F310 Gamepad (XInput).`, published
+**nothing** for the 7.4 s the gamepad was out, then found and reopened it by
+itself (`Controller Found`, `Opened game controller`), and the next press
+arrived. So the station's 0.5 s silence timeout fires on an unplug, and the
+station does not need restarting after a replug.
+
+To repeat it, run the reader on an isolated domain, on a topic nothing
 listens to. The ROS settings below are what keep it away from the arm:
 
 ```bash
@@ -94,7 +110,23 @@ Then press each control in turn and compare the indices with
 `f310.yaml`'s `axes`, `buttons` and `invert`. Do not unset the profile and
 leave the domain at 16: that publishes on the live graph.
 
+**What it took: five runs.** Two got no presses at all, and both had been
+started while the assistant carried on working in the same turn. The run
+that worked was started, given its list, and then the turn ended. Two more
+went wrong at the gamepad, one with the sticks moved in circles, which logs
+every direction and says nothing about which was which. So ask for one
+direction at a time, with a release between ("push up, let go").
+
 ## 4. The layout, in operator terms (the operator's, 2026-10-12)
+
+**The Logitech button switches the gamepad on and off**, in every mode. It
+starts **off**, and off it does nothing at all. Each change is a MISSION LOG
+line: **GAME CONTROLLER ON**, **GAME CONTROLLER OFF**. If it goes quiet while
+on (unplugged, usually), it switches itself off and the log says **GAME
+CONTROLLER DISCONNECTED**. Plugged back in, it stays off until the Logitech
+button is pressed, so a gamepad plugged in with a stick knocked over does
+nothing by itself. Switching it on, any stick already held waits to be let
+go first.
 
 **Point the head** (HEAD):
 
@@ -125,8 +157,8 @@ the head on screen before the gamepad does anything.
 
 **Going home**: B stops, BACK cancels. **Parking**: only B.
 
-**Unmapped everywhere:** X (to be decided with Stay upright), the Logitech
-button, the stick clicks, and MODE (section 2).
+**Unmapped everywhere:** X (to be decided with Stay upright), the stick
+clicks, and MODE (section 2).
 
 **Unconfirmed:** whether D-pad left really spins the gripper
 counter-clockwise as the operator sees it. It follows the keyboard's u/o
