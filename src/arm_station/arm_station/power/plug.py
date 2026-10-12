@@ -11,8 +11,17 @@ a read counts only with its `Data = true,` / `Data = false,` line, and a switch
 only with the plug's `status = 0x00 (SUCCESS)`. A log that says neither is
 treated as no answer, which fails closed: the sequences shut nothing down
 without a plug they can read.
+
+**One chip-tool at a time, on this host.** Every run takes CHIP_TOOL_LOCK,
+and scripts/pi_wake.sh takes the same file with flock(1). chip-tool keeps
+the fabric's keys and counters in state files every run shares
+(~/snap/chip-tool/common), and whether two runs at once can share them has
+never been tried - while the icon starts both power nodes in the same second
+(D-026). The lock costs a waiting run one plug call, about 2.3 s.
 """
 
+import fcntl
+from pathlib import Path
 import re
 import subprocess
 
@@ -23,6 +32,13 @@ CHIP_TOOL = '/snap/bin/chip-tool'
 # The plug answers in about 2.3 s. Allow for a slow Wi-Fi reconnect, and no
 # more: a hung chip-tool must not hold a sequence forever.
 CHIP_TOOL_TIMEOUT_S = 45.0
+
+# A fixed path, not TMPDIR: the icon's processes and a terminal running
+# pi_wake.sh need not agree on TMPDIR, and then they would not exclude each
+# other. Taken in this process; chip-tool never inherits it (subprocess
+# closes it, and pi_wake.sh uses flock -o), because the snap is denied any
+# file it inherits.
+CHIP_TOOL_LOCK = Path.home() / '.cache' / 'arm_station' / 'chip-tool.lock'
 
 # chip-tool colours its log even into a pipe.
 _ANSI = re.compile(r'\x1b\[[0-9;]*m')
@@ -55,9 +71,12 @@ class MatterPlug:
     def _chip_tool(self, *args):
         """chip-tool's log, through a pipe, or '' if it could not be run."""
         try:
-            result = subprocess.run([CHIP_TOOL, *args], capture_output=True,
-                                    stdin=subprocess.DEVNULL, text=True,
-                                    timeout=CHIP_TOOL_TIMEOUT_S, check=False)
+            CHIP_TOOL_LOCK.parent.mkdir(parents=True, exist_ok=True)
+            with open(CHIP_TOOL_LOCK, 'a') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                result = subprocess.run([CHIP_TOOL, *args], capture_output=True,
+                                        stdin=subprocess.DEVNULL, text=True,
+                                        timeout=CHIP_TOOL_TIMEOUT_S, check=False)
         except (OSError, subprocess.TimeoutExpired) as error:
             self._log.warn(f'chip-tool {" ".join(args)}: {error}')
             return ''

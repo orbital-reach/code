@@ -69,6 +69,11 @@ ARM_ON_CONFIRM = ('Turn the real arm on?\n\n'
 ARM_OFF_CONFIRM = ('Turn the real arm off?\n\n'
                    'The arm moves to its resting position by itself, then '
                    'switches off. Keep hands clear of it.')
+# The arm the icon switched on (D-026) comes up in its resting position and
+# stays there: nobody asked for it to move. Said until the arm reports a HOME
+# move, whichever input asked for it.
+ARM_AT_REST_TEXT = ('The arm is on, in its resting position. Press Go home '
+                    'when you are ready to fly.')
 ARM_POWER_STATUS = {
     arm_power.UNKNOWN: '',
     arm_power.ON: '',
@@ -180,6 +185,8 @@ class ControlPanel(QFrame):
         # arm_power's last report, and which way the operator last asked.
         self._arm_power = None
         self._arm_power_wanted = None
+        # On, at rest, and not yet sent home (ARM_AT_REST_TEXT).
+        self._at_rest = False
 
         self.title_label = QLabel(PANEL_TITLE)
         self.title_label.setObjectName('panelTitle')
@@ -339,6 +346,9 @@ class ControlPanel(QFrame):
         if mode == self._mode:
             return
         self._mode = mode
+        if mode == 'HOME' and self._at_rest:
+            self._at_rest = False
+            self._draw_arm_power()
         self._render()
         index = self.mode_box.findData(mode)
         if index >= 0:
@@ -408,17 +418,28 @@ class ControlPanel(QFrame):
         Two reports also PRESS something, and only when seen happen live:
         entering PARKING presses PARK (arm_power waits for the arm to reach
         its resting position, and /joy is the only way to move it), and
-        CONNECTING becoming ON_PARKED presses HOME (the ON confirmation said
-        the arm would move). A FIRST report is history replayed from a
-        latched topic - a restarted station - and never presses anything.
+        CONNECTING becoming ON_PARKED presses HOME - but only when this panel
+        asked for ON, because that confirmation said the arm would move. An
+        arm the icon switched on was asked by nobody, and stays at rest
+        (D-026). A FIRST report is history replayed from a latched topic - a
+        restarted station - and never presses anything.
         """
         previous, self._arm_power = self._arm_power, state
         live = previous is not None
         if live and state == arm_power.PARKING and previous != arm_power.PARKING:
             self._on_fired('park')
-        if live and state == arm_power.ON_PARKED and previous == arm_power.CONNECTING:
-            self._on_fired('go_home')
+        if state == arm_power.ON_PARKED:
+            asked = (live and previous == arm_power.CONNECTING
+                     and self._arm_power_wanted is True)
+            if asked:
+                self._on_fired('go_home')
+            self._at_rest = not asked
+        elif state not in arm_power.POWERED:
+            self._at_rest = False
+        self._draw_arm_power()
 
+    def _draw_arm_power(self) -> None:
+        state = self._arm_power
         self.power_button.setVisible(state is not None)
         busy = state in arm_power.BUSY or state in (None, arm_power.UNKNOWN)
         if busy:
@@ -433,6 +454,8 @@ class ControlPanel(QFrame):
                 ARM_OFF_TEXT if self._arm_power_wanted is False else ARM_ON_TEXT)
         self.power_button.setEnabled(not busy)
         text = ARM_POWER_STATUS.get(state, '') if state is not None else ''
+        if self._at_rest and state in arm_power.POWERED:
+            text = ARM_AT_REST_TEXT
         self.power_label.setText(text)
         self.power_label.setVisible(bool(text) and not self._collapsed)
 

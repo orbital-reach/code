@@ -2,13 +2,16 @@
 """Owns the myCobot's power: turns it on and off on request, and says which it is.
 
     ros2 run arm_station arm_power --ros-args -p plug_node:=2 \\
-        -p arm_host:=192.168.50.2 -p arm_stack:=$WS/scripts/arm_stack.sh
+        -p arm_host:=192.168.50.2 -p arm_stack:=$WS/scripts/arm_stack.sh \\
+        -p power_on_start:=true
 
 Runs on the station host beside camera_pi_power, started by run_station.sh
 when ros.env says this machine has the real arm and names its plug
 (ARM_PLUG_NODE). The GUI never touches hardware (contracts invariant 5), so
 TURN ARM ON / TURN ARM OFF publish a request and this node does the plug, the
 SSH and the stack swap. A physical control panel can publish the same request.
+With `power_on_start`, which only run_station.sh passes, it also switches an
+arm whose plug is OFF on as it starts: the icon turns the arm on (D-026).
 
     /station/arm/power_request  std_msgs/Bool    in   true = on; volatile, never latched
     /station/arm/power          std_msgs/String  out  transient-local; a code
@@ -271,6 +274,9 @@ class ArmPower(Node):
             str(Path(get_package_share_directory('arm_hardware'))
                 / 'config' / 'mycobot_teleop.yaml')).value
         tolerance_deg = float(self.declare_parameter('park_tolerance_deg', 3.0).value)
+        # Off unless asked: only the station's launcher switches the arm on.
+        self._power_on_start = bool(
+            self.declare_parameter('power_on_start', False).value)
 
         park = read_park_pose(teleop_config)
         if park is None:
@@ -318,27 +324,34 @@ class ArmPower(Node):
         self._pub.publish(String(data=state))
 
     def _run(self) -> None:
+        if self._power_on_start and not self._sequence(
+                seq.wake, 'switching the arm on as the station opens'):
+            return
         while not self._stop.is_set():
             if self._requested.is_set():
                 self._requested.clear()
                 if self._stop.is_set():
                     return
                 wanted = self._wanted
-                self.get_logger().info(f'turn arm {"on" if wanted else "off"} requested')
-                try:
-                    if wanted:
-                        seq.turn_on(self._link, self._report)
-                    else:
-                        seq.turn_off(self._link, self._report)
-                except seq.Stopped:
-                    if self._state in seq.BUSY:
-                        self.get_logger().error(
-                            f'stopped during {self._state}; the arm may be left '
-                            'half way. Check it before turning it on or off again.')
+                if not self._sequence(seq.turn_on if wanted else seq.turn_off,
+                                      f'turn arm {"on" if wanted else "off"} requested'):
                     return
             else:
                 self._monitor()
             self._requested.wait(MONITOR_S)
+
+    def _sequence(self, run, what) -> bool:
+        """Run one of arm_sequence's sequences. False if the node is quitting."""
+        self.get_logger().info(what)
+        try:
+            run(self._link, self._report)
+        except seq.Stopped:
+            if self._state in seq.BUSY:
+                self.get_logger().error(
+                    f'stopped during {self._state}; the arm may be left '
+                    'half way. Check it before turning it on or off again.')
+            return False
+        return True
 
     def _monitor(self) -> None:
         if (self._failed_at is not None

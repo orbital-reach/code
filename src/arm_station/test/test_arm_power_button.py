@@ -15,9 +15,9 @@ from arm_station.control.contract import JoyContract
 from arm_station.health import codes
 from arm_station.health.log_model import LogModel
 from arm_station.power import arm_sequence as arm
-from arm_station.ui.control_panel import (ARM_OFF_TEXT, ARM_ON_TEXT,
-                                          ARM_POWER_STATUS, ARM_WAIT_TEXT,
-                                          ControlPanel)
+from arm_station.ui.control_panel import (ARM_AT_REST_TEXT, ARM_OFF_TEXT,
+                                          ARM_ON_TEXT, ARM_POWER_STATUS,
+                                          ARM_WAIT_TEXT, ControlPanel)
 
 TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
                    / 'arm_teleop' / 'config' / 'joy_contract.yaml')
@@ -133,11 +133,52 @@ def test_a_first_report_of_parking_presses_nothing(panel, contract):
     assert pressed(panel, contract) == set()
 
 
-def test_connecting_to_a_parked_arm_presses_home(panel, contract):
+def test_turn_arm_on_ends_by_pressing_home(panel, contract, monkeypatch):
+    """Its confirmation said the arm would move to its home position."""
     panel.set_arm_power(arm.OFF)
+    monkeypatch.setattr(panel, '_confirm_arm_power', lambda on: True)
+    assert panel.request_arm_power()
     for state in (arm.CHECKING, arm.STARTING, arm.CONNECTING, arm.ON_PARKED):
         panel.set_arm_power(state)
     assert pressed(panel, contract) == {'go_home'}
+    assert panel.power_label.text() == ARM_POWER_STATUS[arm.ON_PARKED]
+
+
+def test_an_arm_the_icon_switched_on_stays_at_rest(panel, contract):
+    """Nobody asked, so nothing moves (D-026): the panel says to press Go home."""
+    panel.set_arm_power(arm.OFF)
+    for state in (arm.STARTING, arm.CONNECTING, arm.ON_PARKED):
+        panel.set_arm_power(state)
+    assert pressed(panel, contract) == set()
+    assert panel.power_label.text() == ARM_AT_REST_TEXT
+    # The monitor's ON a few seconds later does not hide it...
+    panel.set_arm_power(arm.ON)
+    assert panel.power_label.text() == ARM_AT_REST_TEXT
+    # ...the arm moving home does, whichever input asked for it.
+    panel.set_mode('HOME')
+    assert panel.power_label.text() == ARM_POWER_STATUS[arm.ON]
+
+
+def test_the_at_rest_line_goes_when_the_arm_goes_off(panel):
+    for state in (arm.STARTING, arm.CONNECTING, arm.ON_PARKED, arm.CHECKING,
+                  arm.PARKING):
+        panel.set_arm_power(state)
+    assert panel.power_label.text() == ARM_POWER_STATUS[arm.PARKING]
+    panel.set_arm_power(arm.OFF)
+    panel.set_arm_power(arm.ON)
+    assert panel.power_label.text() != ARM_AT_REST_TEXT
+
+
+def test_asking_to_turn_it_off_then_seeing_it_come_on_presses_nothing(
+        panel, contract, monkeypatch):
+    """Only an ON the operator confirmed sends the arm home."""
+    panel.set_arm_power(arm.ON)
+    monkeypatch.setattr(panel, '_confirm_arm_power', lambda on: True)
+    panel.request_arm_power()                          # asked for OFF
+    for state in (arm.CHECKING, arm.FAILED_NOT_PARKED, arm.STARTING,
+                  arm.CONNECTING, arm.ON_PARKED):
+        panel.set_arm_power(state)
+    assert pressed(panel, contract) == set()
 
 
 def test_an_arm_not_found_parked_is_not_sent_home(panel, contract):

@@ -917,3 +917,34 @@ def test_the_icon_switches_the_camera_pi_on_if_shut_down_left_it_off():
     start = launcher.index('ros2 run arm_station camera_pi_power')
     call = launcher[start:launcher.index('&\n', start)]
     assert 'wake_on_start:=true' in call
+
+
+# --- the icon switches the arm and the cameras on as it is clicked (D-026) ---
+
+def test_the_power_nodes_start_before_the_arm_and_the_stack():
+    """Not once the GUI is up: the arm takes about two minutes from its plug."""
+    launcher = LAUNCHER.read_text(encoding='utf-8')
+    relay = launcher.index('\n  start_arm\n')
+    stack = launcher.index('\n  start_stack\n')
+    for node in ('camera_pi_power', 'arm_power'):
+        at = launcher.index(f'ros2 run arm_station {node}')
+        assert at < relay and at < stack, f'{node} starts after the arm or the stack'
+        assert launcher.index('trap cleanup EXIT') < at, f'{node} starts before cleanup is set'
+
+
+def test_the_icon_asks_arm_power_to_switch_the_arm_on():
+    """Only the launcher asks: the node's default is off."""
+    launcher = LAUNCHER.read_text(encoding='utf-8')
+    start = launcher.index('ros2 run arm_station arm_power')
+    call = launcher[start:launcher.index('&\n', start)]
+    assert 'power_on_start:=true' in call
+
+
+def test_pi_wake_takes_the_stations_chip_tool_lock():
+    """Same file as the nodes, and never inherited by chip-tool (flock -o)."""
+    from arm_station.power import plug
+    script = (SCRIPTS / 'pi_wake.sh').read_text(encoding='utf-8')
+    assert 'lock="$HOME/' + str(plug.CHIP_TOOL_LOCK.relative_to(Path.home())) + '"' in script
+    calls = re.findall(r'^[^#\n]*"\$chip_tool" onoff', script, re.M)
+    assert len(calls) == 2
+    assert all('flock -o "$lock" "$chip_tool"' in call for call in calls), calls

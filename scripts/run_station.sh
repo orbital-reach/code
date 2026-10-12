@@ -211,6 +211,37 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM HUP
 
+# The power nodes FIRST, before the arm's relay and the stack: the icon
+# switches the camera Pi and the arm on as it is clicked, not once the GUI is
+# up (D-026). The arm is the slowest thing here, about two minutes from its
+# plug to connected. Each touches only a plug that reads OFF, so a camera Pi
+# or an arm that is already on is left to the rest of this script. No race
+# with start_arm below: its ssh gives up after 5 s (ConnectTimeout), and an
+# arm switched on now answers 40-46 s later (mycobot-hardware.md s13).
+#
+# What the RESTART CAMERAS button asks for: SSH to the camera Pi, and the
+# Matter plug its power brick is on, through chip-tool. docs/remote-power.md
+# sections 14 and 15. wake_on_start switches the Pi on if its plug is off,
+# which is how the station's SHUT DOWN leaves it (D-025).
+echo "starting camera Pi power..."
+ros2 run arm_station camera_pi_power --ros-args -p wake_on_start:=true \
+  > "${TMPDIR:-/tmp}/arm_station_camera_pi_power.log" 2>&1 < /dev/null &
+
+# TURN ARM ON / TURN ARM OFF (D-024): the arm's power plug, its shutdown over
+# ssh, and swapping the stack with arm_stack.sh. Only where ros.env says this
+# machine has the real arm AND names its plug - ARM_CONFIGURED, not
+# ARM_HARDWARE, so an arm that is off at launch can still be turned on.
+# Elsewhere the button stays unpressable and says so. power_on_start switches
+# an arm whose plug is off on now; it then stays at rest until someone
+# presses Go home (D-026).
+if [ "$ARM_CONFIGURED" = mycobot ] && [ -n "${ARM_PLUG_NODE:-}" ]; then
+  echo "starting arm power..."
+  ros2 run arm_station arm_power --ros-args \
+    -p plug_node:="$ARM_PLUG_NODE" -p arm_host:="$MYCOBOT_HOST" \
+    -p arm_stack:="$SCRIPT_DIR/arm_stack.sh" -p power_on_start:=true \
+    > "${TMPDIR:-/tmp}/arm_station_arm_power.log" 2>&1 < /dev/null &
+fi
+
 # start_arm, and the relay it starts, are in arm_stack.sh (sourced above).
 if [ "$WITH_STACK" -eq 1 ] && [ "$ARM_HARDWARE" = mycobot ]; then
   start_arm
@@ -227,27 +258,6 @@ fi
 echo "starting the supervisor..."
 ros2 run arm_station station_supervisor \
   > "${TMPDIR:-/tmp}/arm_station_supervisor.log" 2>&1 < /dev/null &
-
-# What the RESTART CAMERAS button asks for: SSH to the camera Pi, and the
-# Matter plug its power brick is on, through chip-tool. docs/remote-power.md
-# sections 14 and 15. wake_on_start switches the Pi on if its plug is off,
-# which is how the station's SHUT DOWN leaves it (D-025).
-echo "starting camera Pi power..."
-ros2 run arm_station camera_pi_power --ros-args -p wake_on_start:=true \
-  > "${TMPDIR:-/tmp}/arm_station_camera_pi_power.log" 2>&1 < /dev/null &
-
-# TURN ARM ON / TURN ARM OFF (D-024): the arm's power plug, its shutdown over
-# ssh, and swapping the stack with arm_stack.sh. Only where ros.env says this
-# machine has the real arm AND names its plug - ARM_CONFIGURED, not
-# ARM_HARDWARE, so an arm that is off at launch can still be turned on.
-# Elsewhere the button stays unpressable and says so.
-if [ "$ARM_CONFIGURED" = mycobot ] && [ -n "${ARM_PLUG_NODE:-}" ]; then
-  echo "starting arm power..."
-  ros2 run arm_station arm_power --ros-args \
-    -p plug_node:="$ARM_PLUG_NODE" -p arm_host:="$MYCOBOT_HOST" \
-    -p arm_stack:="$SCRIPT_DIR/arm_stack.sh" \
-    > "${TMPDIR:-/tmp}/arm_station_arm_power.log" 2>&1 < /dev/null &
-fi
 
 echo "starting the station..."
 # Foreground: when the operator closes the window, the trap above tears the

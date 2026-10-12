@@ -27,6 +27,10 @@ stack the way the icon does.
 **A plug that is ON with a silent computer is never cut.** The computer is
 halted, hung or still booting, and nobody knows where the arm is. ON waits for
 it to boot; OFF refuses.
+
+**Opening the station runs `wake` (D-026):** TURN ARM ON's power-up for a plug
+that reads OFF, and nothing for any other. Unlike the button, it is not
+followed by HOME: nobody asked, so the arm stays where it rests.
 """
 
 from arm_station.power.sequence import ShutdownRefused, Stopped  # noqa: F401
@@ -184,7 +188,32 @@ def turn_on(io, report) -> str:
         return say(FAILED_NO_PLUG)
     if plug_on and io.answers() and io.stack_mode() == 'real' and io.arm_ready():
         return say(ON_PARKED if io.at_park() is True else ON)
+    return _power_up(io, say, plug_on)
 
+
+def wake(io, report):
+    """Switch the arm on as the station opens, if its plug is OFF (D-026).
+
+    The icon's half of TURN ARM ON, with no CHECKING and no question: only an
+    OFF plug is touched, which is how TURN ARM OFF and SHUT DOWN leave it. A
+    live plug is left to the launcher, which connects to an arm that answers,
+    and to TURN ARM ON otherwise: a silent computer on it may be booting.
+    Returns None when it left the arm alone. `io` and `report` as for turn_on.
+    """
+    def say(state):
+        report(state)
+        return state
+
+    plug_on = io.plug_is_on()
+    if plug_on is None:
+        return say(FAILED_NO_PLUG)
+    if plug_on:
+        return None
+    return _power_up(io, say, plug_on)
+
+
+def _power_up(io, say, plug_on) -> str:
+    """Plug on if it is off, then boot, port, and a new real-arm stack."""
     say(STARTING)
     if not plug_on and not _switch(io, True):
         return say(FAILED_NO_PLUG)

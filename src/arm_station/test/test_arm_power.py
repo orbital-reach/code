@@ -331,6 +331,62 @@ def test_a_plug_that_will_not_switch_on_is_tried_then_reported():
     assert arm.calls.count('on') == seq.PLUG_TRIES
 
 
+# --- wake: the icon switches the arm on (D-026) -----------------------------------
+
+def wake(arm):
+    last = seq.wake(arm, arm.report)
+    assert 'off' not in arm.calls, 'opening the station cut the power'
+    return last
+
+
+def test_wake_powers_an_arm_whose_plug_is_off_like_turn_arm_on():
+    arm = FakeArm(plug_on=False, up=False, stack='mock')
+    assert wake(arm) == seq.ON_PARKED
+    # No CHECKING: one plug read, and straight into TURN ARM ON's power-up.
+    assert arm.states == [seq.STARTING, seq.CONNECTING, seq.ON_PARKED]
+    assert arm.calls == ['read', 'on', 'swap:real']
+
+
+def test_wake_waits_for_the_port_as_turn_arm_on_does():
+    arm = FakeArm(plug_on=False, up=False, stack='mock', boots_after=45.0,
+                  port_after=40.0)
+    swap_at = []
+    swap = arm.swap_stack
+
+    def swap_stack(mode):
+        swap_at.append(arm.t)
+        return swap(mode)
+    arm.swap_stack = swap_stack
+    wake(arm)
+    assert swap_at[0] >= 45.0 + 40.0 + seq.PORT_SETTLE_S
+
+
+@pytest.mark.parametrize('arm', [
+    FakeArm(stack='mock'),
+    FakeArm(plug_on=True, up=False, stack='mock'),
+], ids=['answering', 'silent, maybe booting'])
+def test_wake_leaves_a_live_plug_to_the_launcher(arm):
+    """An arm that answers is the launcher's to connect; a silent one on a live
+    plug may be booting, and is TURN ARM ON's, with a person watching."""
+    assert wake(arm) is None
+    assert arm.calls == ['read']
+    assert arm.states == []
+
+
+def test_wake_says_so_when_the_plug_cannot_be_read():
+    arm = FakeArm(plug_reads=False, up=False, stack='mock')
+    assert wake(arm) == seq.FAILED_NO_PLUG
+    assert arm.calls == ['read']
+
+
+def test_wake_reports_a_plug_that_will_not_switch_on():
+    arm = FakeArm(plug_on=False, up=False, stack='mock',
+                  failing_switches=seq.PLUG_TRIES)
+    assert wake(arm) == seq.FAILED_NO_PLUG
+    assert arm.calls.count('on') == seq.PLUG_TRIES
+    assert 'swap:real' not in arm.calls
+
+
 def test_every_reported_state_has_a_code():
     for arm, run in ((FakeArm(), off), (FakeArm(park_after=None), off),
                      (FakeArm(refuses=True), off), (FakeArm(plug_reads=False), off),

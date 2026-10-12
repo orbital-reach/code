@@ -5,9 +5,12 @@ none of these sleep, ping, SSH or switch anything. What the real node does
 against the real Pi is recorded in docs/remote-power.md sections 14 and 15.
 """
 
+import threading
+
 import pytest
 from rclpy.qos import DurabilityPolicy
 
+from arm_station.power import plug
 from arm_station.power import sequence as power
 from arm_station.power.camera_pi_power import (REQUEST, command_succeeded,
                                                read_on_off)
@@ -407,6 +410,48 @@ def test_a_switch_counts_only_with_the_plugs_success():
     assert command_succeeded(SWITCHED)
     assert not command_succeeded('')
     assert not command_succeeded(SWITCHED.replace('0x00 (SUCCESS)', '0x01 (FAILURE)'))
+
+
+class QuietLog:
+    def info(self, *_):
+        pass
+
+    warn = error = info
+
+
+def test_one_chip_tool_at_a_time_and_it_never_holds_the_lock(tmp_path, monkeypatch):
+    """The icon starts both power nodes in the same second (D-026). A fake
+    chip-tool records when each run starts and ends, and what it holds open."""
+    runs = tmp_path / 'runs'
+    fake = tmp_path / 'chip-tool'
+    fake.write_text(f"""#!/bin/bash
+echo "start $(date +%s.%N)" >> {runs}
+for fd in /proc/$$/fd/*; do readlink "$fd"; done >> {runs}.fds
+sleep 0.3
+echo "end $(date +%s.%N)" >> {runs}
+echo "Data = true, "
+""")
+    fake.chmod(0o755)
+    lock = tmp_path / 'cache' / 'chip-tool.lock'
+    monkeypatch.setattr(plug, 'CHIP_TOOL', str(fake))
+    monkeypatch.setattr(plug, 'CHIP_TOOL_LOCK', lock)
+
+    answers = []
+    plugs = [plug.MatterPlug(node, 1, QuietLog()) for node in (1, 2, 1)]
+    threads = [threading.Thread(target=lambda p=p: answers.append(p.is_on()))
+               for p in plugs]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert answers == [True, True, True]
+    times = [(word, float(at)) for word, at in
+             (line.split() for line in runs.read_text().splitlines())]
+    assert [word for word, _ in sorted(times, key=lambda x: x[1])] == \
+        ['start', 'end'] * 3, 'two chip-tool runs overlapped'
+    assert str(lock) not in (tmp_path / 'runs.fds').read_text(), \
+        'chip-tool inherited the lock file; the snap is denied inherited files'
 
 
 # --- the button -------------------------------------------------------------

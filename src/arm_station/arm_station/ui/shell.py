@@ -27,8 +27,9 @@ SHUTDOWN_ARM = ('The real arm moves to its resting position by itself, then '
 SHUTDOWN_CAMERAS = 'The camera computer switches off.'
 SHUTDOWN_CLOSES = 'Then the station closes. This takes a minute or two.'
 SHUTDOWN_CLOSES_NOW = 'The station closes.'
-SHUTDOWN_NEXT_TIME = ('Next time, the station turns the cameras back on by '
-                      'itself. Press TURN ARM ON for the real arm.')
+# The icon switches the arm and the camera Pi back on (D-026).
+SHUTDOWN_NEXT_TIME = ('Opening the station next time switches them back on '
+                      'by itself.')
 
 
 class StationWindow(QMainWindow):

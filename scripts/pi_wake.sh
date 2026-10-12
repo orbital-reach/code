@@ -19,12 +19,20 @@
 #
 # Override with CAMERA_PI_HOST, PLUG_NODE (Matter node id, default 1) or
 # CHIP_TOOL.
+#
+# One chip-tool at a time on this host: every call takes the lock the
+# station's power nodes take (arm_station/power/plug.py, CHIP_TOOL_LOCK), so
+# this cannot share chip-tool's state files with them mid-run. `flock -o`, so
+# chip-tool does not inherit the lock file: the snap is denied any file it
+# inherits.
 
 set -euo pipefail
 
 pi=${CAMERA_PI_HOST:-192.168.0.246}
 node=${PLUG_NODE:-1}
 chip_tool=${CHIP_TOOL:-/snap/bin/chip-tool}
+lock="$HOME/.cache/arm_station/chip-tool.lock"
+mkdir -p "$(dirname "$lock")"
 HALT_SETTLE_S=30
 OFF_S=5
 
@@ -32,7 +40,7 @@ answers() { ping -c1 -W1 "$pi" >/dev/null 2>&1; }
 
 plug_state() {      # prints on, off, or unknown
   local out
-  out=$("$chip_tool" onoff read on-off "$node" 1 2>&1 | sed 's/\x1b\[[0-9;]*m//g' || true)
+  out=$(flock -o "$lock" "$chip_tool" onoff read on-off "$node" 1 2>&1 | sed 's/\x1b\[[0-9;]*m//g' || true)
   case $(grep -o 'Data = \(true\|false\),' <<<"$out" | head -1) in
     'Data = true,') echo on ;;
     'Data = false,') echo off ;;
@@ -42,7 +50,7 @@ plug_state() {      # prints on, off, or unknown
 
 switch() {          # switch on|off; fails unless the plug reports SUCCESS
   local out
-  out=$("$chip_tool" onoff "$1" "$node" 1 2>&1 | sed 's/\x1b\[[0-9;]*m//g' || true)
+  out=$(flock -o "$lock" "$chip_tool" onoff "$1" "$node" 1 2>&1 | sed 's/\x1b\[[0-9;]*m//g' || true)
   grep -q 'status = 0x00 (SUCCESS)' <<<"$out"
 }
 
