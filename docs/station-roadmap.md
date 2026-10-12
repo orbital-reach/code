@@ -1378,6 +1378,48 @@ together.
     unassigned.
   - [ ] The arm starts in Fly the hand, where the gamepad does nothing, so
     Point the head has to be picked on screen first.
+- [ ] **Fly the screen arm while the real arm is on** - SCREEN-ARM-HANDOFF.
+  Asked for by the operator on 2026-10-12. Designed, and the operator's choices
+  are made, but **no code is written yet** (the tree was clean at `1393022`).
+  Today the screen flies whichever stack runs: the real arm when it is on, the
+  mock when it is off (D-021, D-024). The operator wants a GUI button to
+  switch to the on-screen arm with the real arm still powered, mainly to try
+  things like the gamepad without the 2-minute TURN ARM OFF / ON.
+  - **Chosen by the operator:** the real arm **parks first** (its resting pose,
+    the one that has survived power cuts), then the station swaps to the mock
+    stack with the arm still powered. Rejected: leaving it holding wherever it
+    was.
+  - **Agreed design** (assistant's proposal, operator said go ahead):
+    - The button sits in the CONTROLS header beside TURN ARM OFF, with a
+      confirmation like the other arm buttons. The status line reads something
+      like "The real arm is on, resting. You are flying the arm on the screen."
+    - Going back to the real arm starts a fresh real-arm stack, the way TURN ARM
+      ON's CONNECTING does (`swap_stack('real')`, then `arm_ready`), and ends
+      ON_PARKED. The screen arm jumps to the real pose; **the real arm never
+      replays what was flown on screen.**
+    - TURN ARM OFF and SHUT DOWN pressed while on the screen arm reconnect to
+      the real arm first, since parking needs the real stack.
+    - Each swap is roughly 30 s, ESTIMATED.
+  - **Plan, from reading the code:**
+    - `power/arm_sequence.py`: new sequences, say `to_screen(io, report)` and
+      `to_real(io, report)`. `to_screen`: CHECKING, require `answers()` and
+      `stack_mode() == 'real'`, then PARKING with `_wait_for(at_park)`. The
+      panel already presses PARK when it sees PARKING live
+      (`ControlPanel.set_arm_power`). Then `swap_stack('mock')` and a new
+      state, e.g. ON_SCREEN. `to_real`: CONNECTING, `swap_stack('real')`,
+      `arm_ready`, then ON_PARKED. `turn_off` from ON_SCREEN: `to_real` first.
+    - `power/arm_power.py`: a second volatile request topic (e.g.
+      `/station/arm/screen_request`, Bool) or a richer request. **Trap:**
+      `_monitor()` reports OFF whenever the stack is not real, so it would
+      relabel ON_SCREEN as OFF within 5 s. It needs to remember screen mode,
+      and should check that the arm still answers ping.
+    - GUI: the button and texts in `ui/control_panel.py` (ARM_POWER_STATUS,
+      `_draw_arm_power`); ON_SCREEN in `POWERED`-like sets where it matters;
+      a MISSION LOG line (log_model's ARM_POWER_EVENTS and student_logs.yaml);
+      `power/shutdown.py` for SHUT DOWN; contracts s3 and a D-028.
+    - Tests with fakes: `test_arm_power.py`, `test_arm_power_button.py`,
+      `test_station_shutdown.py`. **Not on the real arm** without the
+      operator's pasted approval (CLAUDE.md).
 - [ ] `/station/mission_event` and `/station/attention` stubs
 - [x] **The station drives the real myCobot** (D-021, 2026-10-01).
   `ARM_HARDWARE=mycobot` in `ros.env`; the icon starts the arm's relay, the
