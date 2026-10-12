@@ -3316,3 +3316,11 @@ by their recorded PIDs; reopening it started both fresh on a port with no
   shows as ON. It should report the dead link, so the button offers TURN ARM
   ON again and the log says so.
 - The two items under "Not measured yet" above.
+- **The resting pose rests ON the table (by FK, 2026-10-12).** The model
+  puts the flange 6.8 mm below the base's underside in it: the folded wrist
+  lies on the table, which is why the arm held through both power cuts.
+  Anything fitted below the wrist therefore changes the park. With the
+  flexible gripper it would go 73.5 mm into the table, so the gripper has its
+  own pose, used when `ARM_END_EFFECTOR` says it is fitted - **not yet run on
+  the arm**, and its wrist sits ~10 mm higher, so whether IT holds when power
+  is cut is the open question (`docs/gripper-handoff.md`).

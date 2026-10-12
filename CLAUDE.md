@@ -458,6 +458,11 @@ editing. Nothing broke, because it was caught early. Two rules:
   leave the other session's unstaged, or its half-finished work goes out
   under your message. When hunks interleave in one file, ask the user how to
   split the commit rather than guessing.
+- **It works the other way too: commit your own doc edits promptly.** On
+  2026-10-12 a session left a note in `docs/gripper-handoff.md` uncommitted
+  while it ran a test; a peer staged the whole file and shipped the note
+  under its own message (`431f2cd`). Nothing was lost, but the history no
+  longer says who wrote what, or why.
 
 A symlink-installed package makes this worse: a saved edit is live at once for
 every session and for the desktop icon. `docs/station-gui-testing.md` section

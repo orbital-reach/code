@@ -1311,6 +1311,60 @@ reached - too few ticks for the HOME leg to finish, so it passed vacuously.
 Rewritten to assert PARK never starts (mode stays CARTESIAN, nothing sent),
 it catches it.
 
+### Rehearsing the real-arm stack while the station is running (2026-10-12)
+
+The gripper bridge was rehearsed against `scripts/fake_mycobot_relay.py` with
+the real `ros2_control` plugin and controllers, while the operator's station
+had the real arm up on domain 16. Every trap below was hit once:
+
+- **Build into a scratch install, and prove the import.** `colcon build
+  --packages-select arm_hardware --build-base $R/build --install-base
+  $R/install` leaves `~/arm_ws/install` - which the live station and any stack
+  `arm_power` starts read - alone. Source `$R/install/local_setup.bash` (the
+  per-package path does not exist in that layout), then stop unless
+  `python3 -c 'import arm_hardware.mycobot_bridge as m; print(m.__file__)'`
+  prints the scratch path. The first run sourced the wrong file, silently
+  used the installed OLD bridge, and "showed" a gripper that never moved.
+- **Never call `arm_stack.sh`'s `start_stack` for a rehearsal.** It writes the
+  stack PID files the live station's cleanup and `arm_power` rely on. Run
+  `ros2 launch arm_bringup robot.launch.xml ...` directly, under `setsid`, and
+  stop it by its process group.
+- **The `ros2` CLI on a fresh private domain may see nothing:**
+
+```
+Could not determine the type for the passed topic
+```
+
+  `ros2 topic echo --once` printed that for topics that existed, and
+  `ros2 topic pub` reached no subscriber, most likely through a CLI daemon
+  left on domain 88 by the previous run. A small rclpy driver that WAITS for
+  discovery (and for the gripper command to stop being NaN, i.e. for its
+  controller to be active) worked first time. Stop the daemon at the end:
+  `ros2 daemon stop`.
+- **A process-group kill can miss a node.** After `kill -INT` and `kill -KILL`
+  to the launch's group, `joint_highlight` was still running on domain 88. It
+  was found by reading every `/proc/*/environ` for the private
+  `ROS_DOMAIN_ID` (with that variable UNSET in the checking shell, or it
+  finds its own helpers), and stopped by its PID.
+- **`PYTHONPATH=$PWD` replaces the ROS path:**
+
+```
+ModuleNotFoundError: No module named 'ament_index_python'
+```
+
+  in a negative-control copy. Prefix it: `PYTHONPATH="$PWD:$PYTHONPATH"`.
+- **A scratch helper that SETS what it claims to read.** A clearance helper
+  built its model with a mount yaw argument and overwrote the joint's yaw;
+  called with 0 it printed `[0.0, 0.0, 0.0]` while the installed model had
+  0.785, and its numbers were for an unturned gripper. Print what the model
+  contains before trusting a number from it.
+- **The earlier session's logs are under `~/.ros/log`, not `/tmp`.** When
+  `arm_power` swapped to mock, `/tmp/arm_station_stack.log` was overwritten
+  with the mock stack; `~/.ros/log/<stamp>/launch.log` still had the real
+  arm's bridge, and `gripper_teleop`'s lines were only in its per-node
+  `~/.ros/log/python3_<pid>_<ms>.log` (find it by `grep -l gripper_teleop`
+  over the files newer than the launch).
+
 ## 5. What the Pi actually has
 
 ```

@@ -2673,3 +2673,35 @@ desktop icon drives the arm.
     compared with the one before, relay down by PID. Every one ended with
     "identical, register for register" or exactly the registers intended,
     and every undo was one command already written down.
+45. **A reply you cannot read is not no reply** (2026-10-12, the flexible
+    gripper). The bridge's first gripper read was answered in ~9 ms - the
+    relay log shows `fe fe 03 65 04 fa` out, `fe fe 03 65 fb fa` back - and
+    pymycobot passed the 251 through as an int; it answered 255 on a later
+    boot. The bridge counted anything outside 0-100 as "did not answer", so it
+    never commanded the gripper and drew it open: the operator's "on screen
+    does not match" and "unresponsive". Only pymycobot's -1 is no answer, and
+    that one costs ~900 ms per call (measured against the fake relay), which a
+    single-threaded bridge must never stream. Read the raw frames in the relay
+    log before deciding the device is silent.
+46. **The relay log's clock is wrong, so anchor it on an event you also
+    logged with the station's clock.** The Jetson says 2024. The bridge logs
+    its startup gripper read in station time, and that read is the last
+    `0x65` frame in the relay log; one subtraction then puts every frame on
+    the station's clock. With it, each release of the gripper control
+    (`gripper_teleop`'s "stopped at N% open") was followed by the last command
+    at the arm within ~250 ms, and the arm acknowledged each in ~4 ms - so
+    the delay the operator saw is inside the arm, not the station. The
+    first anchor tried, the relay's first frame, belonged to an earlier
+    connection: a relay can outlive a station restart.
+47. **"HOME stopped working" was HOME with nothing to do** (2026-10-12).
+    Every press after fitting the gripper logged `HEAD -> HOME`, then
+    "reached the home pose" in the same second; the relay log's reads showed
+    joints 1-5 within 1-2 deg of HOME since the last real HOME. A button that
+    "does nothing" may be a button whose goal is already met: read teleop's
+    log and the arm's own reads before suspecting the button.
+48. **The resting pose rests ON the table.** In the proven park pose the
+    model puts the flange 6.8 mm below the base's underside (the base's
+    collision box starts at z 0): the folded wrist lies on the table, which
+    is why it does not move when power is cut. So anything fitted below the
+    wrist changes the park: the flexible gripper would go 73.5 mm into the
+    table there, and has a pose of its own (`docs/gripper-handoff.md`).
