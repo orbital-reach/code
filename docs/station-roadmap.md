@@ -1377,7 +1377,11 @@ together.
   - [ ] X: held for the operator's Stay upright rework. The stick clicks are
     unassigned.
   - [ ] The arm starts in Fly the hand, where the gamepad does nothing, so
-    Point the head has to be picked on screen first.
+    Point the head has to be picked on screen first. **Hit on the first live
+    try, 2026-10-12** (`gamepad.md` s6), and again after every stack swap,
+    since each new stack starts in Fly the hand. Offered: the Logitech button
+    asks for Point the head when it switches the controller on there, or a
+    log line. Not chosen yet.
 - [x] **Fly the screen arm while the real arm is on** (D-028, built 2026-10-12;
   the SCREEN-ARM-HANDOFF of that day). FLY ON THE SCREEN / USE THE REAL ARM in
   the CONTROLS header, beside TURN ARM OFF. The real arm parks first (the
@@ -1386,9 +1390,15 @@ together.
   it as OFF. Found on the way: **PARK lifted an already-parked arm during TURN
   ARM OFF** (D-028, fixed). Fakes only: `test_arm_power.py`,
   `test_arm_power_button.py`.
-  - [ ] Run it on the arm, with the user confirming the arm is free and their
-    pasted approval (CLAUDE.md): ON to the screen, back, and OFF from the
-    screen. Time both swaps; they are ESTIMATED at about 30 s.
+  - [x] To the screen, from a parked arm, on the arm (2026-10-12, the
+    operator): no PARKING, ON_SCREEN in 0.63 s. That is `arm_stack.sh mock`
+    returning, with the mock stack still starting in the background.
+  - [ ] On the arm: to the screen from an arm that is not parked (PARKING,
+    then the swap); USE THE REAL ARM; OFF from the screen. The operator
+    presses, or an assistant does with the user's pasted approval
+    (CLAUDE.md). Time the swap back.
+  - [ ] ON_SCREEN is said before the screen arm is up. Measure how long the
+    mock stack takes, and decide whether to wait for it.
   - [ ] TURN ARM OFF from a parked arm (after the icon's wake) on the arm:
     STOPPING with no PARKING, and no movement.
 - [ ] `/station/mission_event` and `/station/attention` stubs

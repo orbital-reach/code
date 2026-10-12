@@ -194,3 +194,42 @@ publishing. That reads exactly like "the node does not publish at rest",
 which was the first wrong conclusion. Unset the profile for a localhost-only
 test (`env -u FASTRTPS_DEFAULT_PROFILES_FILE`): the same subscriber then
 counted 104.
+
+## 6. When the gamepad does nothing (2026-10-12)
+
+The first time the operator flew with it, this is what they saw:
+
+```
+the Logitech button switches the controller on and off and the log says so, but the sticks and buttons do not move the arm
+```
+
+Nothing was broken. Two things were each enough on their own:
+
+- **The arm was in Fly the hand** (`CARTESIAN`), which the gamepad leaves
+  unmapped on purpose. Only the Logitech button works there, which is
+  exactly the symptom. **The arm starts in Fly the hand, and so does every
+  new arm stack** - the icon's, TURN ARM ON's, and both swaps of FLY ON THE
+  SCREEN / USE THE REAL ARM (D-028), because each starts a new
+  `cartesian_teleop` at `default_mode`. So after every swap, pick Point the
+  head again.
+- **The station was on the screen arm** (`ON_SCREEN`): FLY ON THE SCREEN had
+  been pressed, and the gamepad was moving the arm on the screen only.
+
+Two read-only commands answered it, on the station host's own ROS settings
+(domain 16 and the profile, as any terminal there has them). Neither can move
+anything:
+
+```bash
+ros2 topic echo --once --qos-durability transient_local --qos-reliability reliable /arm_teleop/mode
+ros2 topic echo --once --qos-durability transient_local --qos-reliability reliable /station/arm/power
+```
+
+Then, in order: is the controller ON (the log)? Is the mode `HEAD` or
+`JOINT_EDIT`? Is the power `ON` or `ON_PARKED`, rather than `ON_SCREEN` or
+`OFF`? Is the arm halted (`/arm_teleop/halted`)? An arm still resting after
+the icon woke it wants Go home first. `${TMPDIR:-/tmp}/arm_station_arm_power.log`
+says what the power node did and when.
+
+**Open:** the operator was offered two fixes (2026-10-12): switching the
+controller on in Fly the hand asks for Point the head, or a log line says the
+controller does nothing there. Not chosen yet.

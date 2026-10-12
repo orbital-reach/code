@@ -1343,10 +1343,24 @@ always on the way off, and **REAL ARM SWITCHING OFF** at STOPPING; and
 **FLYING THE ARM ON THE SCREEN**, and **COULD NOT SWITCH TO THE SCREEN** for
 FAILED_SCREEN, rather than "arm power did not work".
 
-**Not yet run on the arm.** Fakes only: `test_arm_power.py` (the sequences, the
-idle check, the parked-arm fix), `test_arm_power_button.py` (the button, its
-confirmations, no HOME on the way back, the log). Swap times are ESTIMATED at
-about half a minute each way.
+**Tested with fakes:** `test_arm_power.py` (the sequences, the idle check, the
+parked-arm fix), `test_arm_power_button.py` (the button, its confirmations,
+no HOME on the way back, the log).
+
+**Ran on the arm once, one way, 2026-10-12** (the operator pressing; from
+`arm_power`'s log). The arm had been woken by the icon and was still resting,
+so FLY ON THE SCREEN went CHECKING, TO_SCREEN, ON_SCREEN with no PARKING:
+the already-parked path, with nothing pressed. **0.63 s from the request to
+ON_SCREEN**, against the 30 s ESTIMATE. That 0.63 s is how long `arm_stack.sh
+mock` takes to return, and it returns once the mock stack is *started*, in the
+background, not once it is up. So ON_SCREEN is said while the screen arm is
+still starting. USE THE REAL ARM, and OFF from the screen, have not run on the
+arm.
+
+**Every swap starts a new stack, and a new stack is in Fly the hand**
+(`default_mode`). The gamepad does nothing there (D-027), so after a swap the
+mode has to be picked again before it flies. This was the first thing the
+operator hit (`docs/gamepad.md` section 6).
 
 **Would be overturned by:**
 - **A real arm that drifts or sags while held parked for a long time.** It

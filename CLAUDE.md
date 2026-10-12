@@ -219,6 +219,14 @@ inside a name being kept (`FAILED_SHUTDOWN`); a call counted though its own
 `def` line contains it - the `rough_line` trap above, re-hit word for word;
 and a count of `panel.shutdown_button` used as the count of the longer
 `station.panel.shutdown_button`. Forbid exact names, not words.
+Twice more on 2026-10-12 (the gamepad session), and these two did NOT stop
+before writing, because the scripts wrote first and asserted after:
+`GAMEPAD_ON = 'GAMEPAD_ON'` counted once (the `CAMERA_RESTART_FAILED` trap
+above, re-hit), and `game_controller_node` counted once in `run_station.sh`
+though the comment over the command names it too. `git diff` showed both files
+right, but a wrong edit would have been written just the same. **Put every
+assert before the `write_text`**: an end-state check on the string you are
+about to write gates the write; the same check run afterwards only reports it.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 
