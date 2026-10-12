@@ -32,7 +32,7 @@ version: 1
 # working and simply never asks for the ones it lacks. See _on_joy's padding
 # and _pressed's out-of-range default.
 num_axes: 10
-num_buttons: 18
+num_buttons: 19
 
 # --- axes ------------------------------------------------------------------
 # `modes` maps a mode name to the semantic that index carries in that mode.
@@ -191,3 +191,10 @@ buttons:
   - index: 17
     semantic: speed_fast
     label: Fast
+  # HOME, then the slow line into park_positions: a resting pose that survives
+  # a power cut. The station presses it before switching the arm off; it is
+  # not a student control, so no scheme draws it. Does nothing where
+  # park_positions is unset (mock, Gazebo).
+  - index: 18
+    semantic: park
+    label: Park

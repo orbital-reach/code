@@ -16,7 +16,18 @@
 # firmware's degrees onto these with sign +1 and offset 0 on every joint
 # (mycobot_bridge's defaults, which joint_control.launch.xml does not
 # override), so these are the arm's own angles.
+#
+# PARK is HOME, then one slow straight line into park_positions with the body
+# guard off for that line only (cartesian_teleop._tick_park). The park pose is
+# the resting pose measured on 2026-10-11 (docs/mycobot-hardware.md s13):
+# [-2.81, -79.89, -73.47, -21.26, 94.92, 0.43] degrees, which read back
+# unchanged across two power cuts. It is OUTSIDE the body guard - link5 5.4 cm
+# under the floor bound, the tool 7 mm below the base plane - which is why it
+# can only be reached by that one rehearsed line.
 cartesian_teleop:
   ros__parameters:
     home_positions: [0.0, -0.3490658503988659, -0.8726646259971648,
                      -0.3490658503988659, 0.0, 0.0]
+    park_positions: [-0.04904375198104066, -1.39434353941827,
+                     -1.2822934014402338, -0.37105699897399447,
+                     1.6566665259930176, 0.007504915783575617]

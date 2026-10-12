@@ -34,7 +34,7 @@ KEY_TO_CHAR = {
     pygame.K_SPACE: ' ',
     pygame.K_TAB: 'tab',
     pygame.K_LEFTBRACKET: '[', pygame.K_RIGHTBRACKET: ']',
-    pygame.K_h: 'h',
+    pygame.K_h: 'h', pygame.K_p: 'p',
     # HEAD mode. The arrows go on aiming the head because that is the one
     # thing in this mode that reads as "look around", and , . sit under the
     # right hand next to j k l where the other orientation keys already are.
@@ -90,10 +90,11 @@ BUTTON_KEYS = {
     '7': 15,  # speed_slow
     '8': 16,  # speed_normal - the speed every start begins at
     '9': 17,  # speed_fast
+    'p': 18,  # park - HOME, then the slow line into park_positions
 }
 
 NUM_AXES = 10
-NUM_BUTTONS = 18
+NUM_BUTTONS = 19
 TICK_RATE_HZ = 20.0
 
 # Publishes a button stays high per key press, 150 ms at 20 Hz. /joy is

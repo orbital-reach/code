@@ -58,6 +58,10 @@ FOUR MODES, ONE NODE
     JOINT_EDIT   one joint at a time, no IK. The way out of a tangle.
     HOME         take the arm back to the pose it started in, planning a
                  way round the enclosure when the straight line hits it.
+    PARK         HOME, then one slow straight line into park_positions, a
+                 resting pose that survives a power cut. Only that line runs
+                 without the body guard. Unset park_positions: PARK does
+                 nothing. See _tick_park.
     HEAD         the same EE jogging, but along the axes of a frame carried
                  by where the tool is LOOKING rather than the fixed base
                  axes, plus direct controls for aiming that look. See
@@ -159,6 +163,7 @@ MODE_CARTESIAN = 'CARTESIAN'
 MODE_JOINT_EDIT = 'JOINT_EDIT'
 MODE_HOME = 'HOME'
 MODE_HEAD = 'HEAD'
+MODE_PARK = 'PARK'
 
 # Heading-lock states, and the target heading ELEVATION each asks for. These
 # are CLAUDE.md's GROUND_PARALLEL and GROUND_PERP presets, finally wired up.
@@ -189,6 +194,12 @@ LOCK_SETTLED = 1e-6
 # would publish a one-ulp "move", exactly the duplicate stream
 # _tick_cartesian refuses to send.
 GOAL_REACHED = 1e-9
+
+# rad - how close q_cmd must be to home_q for PARK's descent to start. HOME's
+# last waypoint lands q_cmd ON home_q (GOAL_REACHED), so anything looser than
+# a rounding error means the descent would start somewhere it was never
+# rehearsed from, and it refuses instead.
+PARK_START_TOLERANCE = 1e-6
 
 # m - slack in the "never further outside the enclosure" comparison. A move
 # that leaves the worst link corner exactly as far out as before - sliding
@@ -328,6 +339,7 @@ BUTTON_ENCLOSURE = 13     # b - enforce the enclosure bounds, or don't
 BUTTON_SPEED_SLOW = 15    # 7
 BUTTON_SPEED_NORMAL = 16  # 8
 BUTTON_SPEED_FAST = 17    # 9
+BUTTON_PARK = 18          # p - HOME, then the slow line into park_positions
 
 # Per-tick joint step ceiling, rad. DERIVED per joint from the URDF's own
 # <limit velocity=...> (step = velocity / TICK_RATE_HZ), not hardcoded.
@@ -1187,6 +1199,13 @@ class CartesianTeleop(Node):
         # first time anyone actually used it. Unset reads back as None.
         self.declare_parameter('home_positions',
                                rclpy.Parameter.Type.DOUBLE_ARRAY)
+        # Target pose for PARK, in the same order: a resting pose the arm
+        # survives a power cut in. Unset means PARK does nothing, which is the
+        # mock and Gazebo case; the real myCobot sets it in
+        # arm_hardware/config/mycobot_teleop.yaml. Typed for the same reason
+        # as home_positions.
+        self.declare_parameter('park_positions',
+                               rclpy.Parameter.Type.DOUBLE_ARRAY)
         # Whether JOINT_EDIT and HOME honour body_bounds. On by default. The
         # guard already allows any move that does not go further out, so it
         # cannot trap an arm that starts outside; this is for when the guard
@@ -1253,6 +1272,11 @@ class CartesianTeleop(Node):
             # /joint_states rather than here.
             home = None
         self.home_q = [float(v) for v in (home or [])]
+        try:
+            park = self.get_parameter('park_positions').value
+        except ParameterUninitializedException:
+            park = None
+        self.park_q = [float(v) for v in (park or [])]
 
         robot = URDF.from_xml_string(urdf_xml)
         (self.chain, self.joint_names, urdf_limits,
@@ -1287,6 +1311,27 @@ class CartesianTeleop(Node):
                 f'home_positions has {len(self.home_q)} entries but this '
                 f'chain has {self.n} joints {self.joint_names} - it is '
                 'indexed in chain order, base to tip')
+        if self.park_q:
+            if len(self.park_q) != self.n:
+                raise RuntimeError(
+                    f'park_positions has {len(self.park_q)} entries but this '
+                    f'chain has {self.n} joints {self.joint_names} - it is '
+                    'indexed in chain order, base to tip')
+            if not self.home_q:
+                # The descent only ever starts from HOME. With HOME meaning
+                # "wherever the arm started", that would be anywhere.
+                raise RuntimeError(
+                    'park_positions is set but home_positions is not: PARK '
+                    'descends from HOME, so HOME has to be a fixed pose')
+            # PARK's line runs without the body guard, so the joint limits
+            # are all that bound it. Both ends inside them keeps the whole
+            # straight line inside them.
+            for name, v, (lo, hi) in zip(self.joint_names, self.park_q,
+                                         self.limits):
+                if not lo <= v <= hi:
+                    raise RuntimeError(
+                        f'park_positions puts {name} at {v:.4f} rad, outside '
+                        f'its limits [{lo:.4f}, {hi:.4f}]')
 
         # HEAD mode's aim axes, resolved from joint NAMES to chain indices
         # now rather than at every tick. Raising here is the point: an aim
@@ -1405,6 +1450,7 @@ class CartesianTeleop(Node):
         self.home_path = None        # waypoints still to reach, once planned
         self.home_valid = None       # the predicate the path was planned with
         self.home_plan_ticks = 0
+        self.park_descending = False  # PARK: HOME leg done, on the line in
 
         self.traj_pub = self.create_publisher(
             JointTrajectory, '/arm_trajectory_controller/joint_trajectory', 10)
@@ -1566,6 +1612,16 @@ class CartesianTeleop(Node):
             # that sends the arm home also stops it going there.
             self._set_mode(self.base_mode if self.mode == MODE_HOME
                            else MODE_HOME)
+        if self._pressed(msg, BUTTON_PARK):
+            # Same shape as HOME: a second press cancels.
+            if self.mode == MODE_PARK:
+                self._set_mode(self.base_mode)
+            elif not self.park_q:
+                self.get_logger().warn(
+                    'PARK: no park_positions are set for this arm, so there '
+                    'is nowhere to park. Nothing moved.')
+            else:
+                self._set_mode(MODE_PARK)
         if self._pressed(msg, BUTTON_JOINT_PREV):
             self._select((self.selected - 1) % self.n)
         if self._pressed(msg, BUTTON_JOINT_NEXT):
@@ -1767,7 +1823,10 @@ class CartesianTeleop(Node):
         # A pending drag belongs to the mode it was made in.
         self.jog_goal.clear()
         # Likewise a HOME plan: it was made from the pose HOME started in.
+        # PARK's descent goes with it: it may only start from a HOME leg
+        # that this same PARK completed.
         self.home_planner = self.home_path = self.home_valid = None
+        self.park_descending = False
         # And a half-finished lock acquisition, which was solved from the
         # pose it was requested in.
         self.lock_goal = None
@@ -2019,7 +2078,7 @@ class CartesianTeleop(Node):
             # The label leads with the mode, so this also runs on every mode
             # change - which is what swaps the triad in and out.
             self.frame_label = label
-            if self.mode in (MODE_JOINT_EDIT, MODE_HOME):
+            if self.mode in (MODE_JOINT_EDIT, MODE_HOME, MODE_PARK):
                 self.frame_marker_pub.publish(cf.clear_markers())
             else:
                 self.frame_marker_pub.publish(cf.frame_markers(
@@ -2188,7 +2247,7 @@ class CartesianTeleop(Node):
         self.q_cmd = list(self.q_meas)
         self._reseed_target()
         self.jog_goal.clear()
-        if self.mode == MODE_HOME:
+        if self.mode in (MODE_HOME, MODE_PARK):
             self._set_mode(self.base_mode)
         self._publish(self.q_cmd)
         return True
@@ -2248,6 +2307,8 @@ class CartesianTeleop(Node):
             self._tick_joint_edit(axes)
         elif self.mode == MODE_HOME:
             self._tick_home()
+        elif self.mode == MODE_PARK:
+            self._tick_park()
         elif self.mode == MODE_HEAD:
             self._tick_head(axes)
         else:
@@ -2333,17 +2394,28 @@ class CartesianTeleop(Node):
         joint edit rather than a trajectory handed to the controller, so it
         stays interruptible on any tick: h again, SPACE, or TAB all stop it.
         """
+        if self._step_home():
+            self.get_logger().info('reached the home pose')
+            self._set_mode(self.base_mode)
+
+    def _step_home(self):
+        """
+        One tick of the way home. True once the arm is there.
+
+        Shared by HOME and by PARK's first leg, so the leg PARK takes home is
+        exactly HOME, guard and all. On a failed plan or a blocked step it
+        has already handed control back to the base mode, which ends PARK
+        too, and it returns False.
+        """
         if self.home_path is None:
             if not self._advance_home_plan():
-                return
+                return False
         while self.home_path and max(
                 abs(w - q) for w, q in zip(self.home_path[0], self.q_cmd)
         ) <= GOAL_REACHED:
             self.home_path.pop(0)
         if not self.home_path:
-            self.get_logger().info('reached the home pose')
-            self._set_mode(self.base_mode)
-            return
+            return True
 
         q_new = step_toward(self.q_cmd, self.home_path[0], self.max_step)
         # Belt and braces: the path was checked every PLAN_RESOLUTION, and
@@ -2356,9 +2428,48 @@ class CartesianTeleop(Node):
                 'again.')
             self._set_blocked(True)
             self._set_mode(self.base_mode)
-            return
+            return False
         self._set_blocked(False)
         self._accept(q_new)
+        return False
+
+    def _tick_park(self):
+        """
+        PARK: HOME first, then one slow straight line into park_positions.
+
+        HOME is guarded as ever; the body guard is off for that line alone.
+        The park pose is a resting pose the arm survives a power cut in. On
+        the real myCobot it lies OUTSIDE the body guard - link5 5.4 cm under
+        the floor bound, the tool 7 mm below the base plane, 2026-10-11 - so
+        a guarded move could never end there. The line only ever starts
+        from HOME, reached by this same PARK, which makes it one rehearsed
+        path rather than the guard switched off wherever the arm happens to
+        be. The joint limits still bound it: both ends were checked against
+        them at startup, and a straight joint-space line between two points
+        of a box stays in the box. At SLOW's step whatever the speed level,
+        and interruptible like HOME: p again, SPACE or TAB.
+        """
+        if not self.park_descending:
+            if not self._step_home():
+                return
+            gap = max(abs(h - q) for h, q in zip(self.home_q, self.q_cmd))
+            if gap > PARK_START_TOLERANCE:
+                self.get_logger().error(
+                    f'PARK: HOME ended {gap:.2e} rad from home_positions, so '
+                    'the descent would start somewhere it was never '
+                    'rehearsed from. Not parking.')
+                self._set_mode(self.base_mode)
+                return
+            self.park_descending = True
+            self.get_logger().info('PARK: at home; going down to the park pose')
+
+        if max(abs(p - q) for p, q in zip(self.park_q, self.q_cmd)) \
+                <= GOAL_REACHED:
+            self.get_logger().info('PARK: reached the park pose')
+            self._set_mode(self.base_mode)
+            return
+        slow = [s * SPEED_SHARES[SPEED_SLOW] for s in self.full_step]
+        self._accept(step_toward(self.q_cmd, self.park_q, slow))
 
     def _advance_home_plan(self):
         """

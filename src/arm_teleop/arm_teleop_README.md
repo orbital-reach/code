@@ -28,7 +28,7 @@ where the basis swivels with the tool:
 | 8     | *(unused)* | **swing** the head - direct jog on the wrist yaw  | `,` `.` |
 | 9     | **gripper** - open (+) / close (-) while held, every mode (`gripper_teleop`) | same | `r` `v` |
 
-**buttons[18]** (int, edge-triggered: 1 for one publish cycle per press):
+**buttons[19]** (int, edge-triggered: 1 for one publish cycle per press):
 
 | index | meaning                          | keyboard |
 |-------|-----------------------------------|----------|
@@ -50,6 +50,7 @@ where the basis swivels with the tool:
 | 15    | speed_slow                        | `7`      |
 | 16    | speed_normal (every start is normal) | `8`   |
 | 17    | speed_fast                        | `9`      |
+| 18    | park (HOME, then the slow line into `park_positions`; press again to cancel) | `p` |
 
 Halt latches: press once to stop, again to resume. It stops **every** mode,
 HOME included. It is not a hold-to-run deadman - that is the safer pattern

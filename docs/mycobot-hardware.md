@@ -3198,6 +3198,15 @@ Two more things a cold boot showed:
 
 ### The plan for the station (agreed in outline 2026-10-11, NOT BUILT)
 
+> **2026-10-12: the operator chose** the rehearsed parking move, the simulated
+> arm while the real one is off, the arm left as it is when the icon opens, and
+> a visible button with a confirmation. **PARK is built** in `cartesian_teleop`
+> (`/joy` button 18, key `p`): HOME, guarded as ever, then one straight
+> joint-space line into `park_positions` at SLOW, the body guard off for that
+> line only, and refused unless it starts exactly at HOME. `park_positions` is
+> the resting pose above, in `arm_hardware/config/mycobot_teleop.yaml`.
+> `test_park.py`; **not yet driven on the arm.** The rest is being built.
+
 **Off:** park → read the angles back and stop unless parked → stop the bridge,
 then the relay (D-021's order) → `sudo -n shutdown -h now` → ping quiet, then
 30 s more, never cutting a Jetson that answers → plug off. A Jetson that

@@ -51,6 +51,7 @@ MODE_LABELS = {
     'HEAD': 'Point the head',
     'JOINT_EDIT': 'One joint',
     'HOME': 'Going home',
+    'PARK': 'Parking',
 }
 
 # The arm's heading lock, as /arm_teleop/heading_lock reports it, against the
