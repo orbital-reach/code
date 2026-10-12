@@ -194,6 +194,11 @@ class StationBridge(QObject):
         self._arm_power_pub = self._node.create_publisher(
             Bool, '/station/arm/power_request',
             QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
+        # The arm on the screen while the real one stays on (D-028). Volatile
+        # for the same reason: a replay would move the real arm to rest.
+        self._screen_pub = self._node.create_publisher(
+            Bool, '/station/arm/screen_request',
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
         self._set_mode_pub = self._node.create_publisher(
             String, '/arm_teleop/set_mode', 10)
         # A REQUEST: cartesian_teleop owns the selection and answers on
@@ -359,6 +364,13 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._arm_power_pub.publish(Bool(data=bool(on)))
+
+    def request_screen(self, to_screen: bool) -> None:
+        """Ask arm_power for the arm on the screen (True) or the real arm
+        (False). It answers on /station/arm/power, or not."""
+        if self._node is None:
+            return
+        self._screen_pub.publish(Bool(data=bool(to_screen)))
 
     def request_camera_pi_restart(self) -> None:
         """Ask camera_pi_power to restart the camera Pi. It answers on

@@ -31,6 +31,20 @@ it to boot; OFF refuses.
 **Opening the station runs `wake` (D-026):** TURN ARM ON's power-up for a plug
 that reads OFF, and nothing for any other. Unlike the button, it is not
 followed by HOME: nobody asked, so the arm stays where it rests.
+
+**The arm on the screen while the real one is on (D-028).** `to_screen` parks
+the real arm and swaps the station to the simulated arm, leaving the real one
+powered and resting: ON_SCREEN. `to_real` connects a fresh real-arm stack, as
+TURN ARM ON does, and the arm comes back ON_PARKED. Nothing flown on the
+screen ever reaches the real arm. `turn_off` from the screen connects first,
+because only the real stack can tell that the arm is parked.
+
+**An arm already parked is not parked again.** PARK always goes HOME first,
+even from the park pose, so saying PARKING to an arm that is already there
+makes the station press PARK and lifts it toward HOME - and the sequence,
+seeing it parked at that instant, would stop its stack and cut its power
+part way up. So when the arm is already at the park pose, nothing says
+PARKING and nothing is pressed.
 """
 
 from arm_station.power.sequence import ShutdownRefused, Stopped  # noqa: F401
@@ -41,21 +55,27 @@ UNKNOWN = 'UNKNOWN'          # nothing measured yet
 ON = 'ON'                    # the real arm is connected
 ON_PARKED = 'ON_PARKED'      # ...and was found at the park pose just now
 OFF = 'OFF'                  # not connected: the station runs the simulated arm
+ON_SCREEN = 'ON_SCREEN'      # on and parked; the station flies the simulated arm
 CHECKING = 'CHECKING'        # reading the plug and the arm's computer
 PARKING = 'PARKING'          # waiting for the station to park the arm
 STOPPING = 'STOPPING'        # stack to mock, shutdown, wait, plug off
 STARTING = 'STARTING'        # plug on; waiting for the computer and its port
 CONNECTING = 'CONNECTING'    # starting the real-arm stack
+TO_SCREEN = 'TO_SCREEN'      # parked; swapping the station to the simulated arm
 FAILED_NO_PLUG = 'FAILED_NO_PLUG'        # unreadable, did not switch, or not the arm's
 FAILED_NOT_PARKED = 'FAILED_NOT_PARKED'  # never seen parked; nothing stopped
 FAILED_SHUTDOWN = 'FAILED_SHUTDOWN'      # would not shut down; nothing cut
 FAILED_BOOT = 'FAILED_BOOT'              # the computer or its port never came up
 FAILED_CONNECT = 'FAILED_CONNECT'        # powered, but the station could not connect
+FAILED_SCREEN = 'FAILED_SCREEN'          # not connected, or never parked: still real
 
-BUSY = frozenset({CHECKING, PARKING, STOPPING, STARTING, CONNECTING})
+BUSY = frozenset({CHECKING, PARKING, STOPPING, STARTING, CONNECTING, TO_SCREEN})
 FAILED = frozenset({FAILED_NO_PLUG, FAILED_NOT_PARKED, FAILED_SHUTDOWN,
-                    FAILED_BOOT, FAILED_CONNECT})
-POWERED = frozenset({ON, ON_PARKED})
+                    FAILED_BOOT, FAILED_CONNECT, FAILED_SCREEN})
+# The real arm is switched on: TURN ARM OFF is what the station offers.
+POWERED = frozenset({ON, ON_PARKED, ON_SCREEN})
+# ...and the station is flying it, rather than the arm on the screen.
+CONNECTED = frozenset({ON, ON_PARKED})
 STATES = frozenset({UNKNOWN, OFF}) | POWERED | BUSY | FAILED
 
 # HOME's planned leg plus the slow line in. Generous: the station has to see
@@ -114,8 +134,37 @@ def _switch(io, on) -> bool:
     return False
 
 
-def turn_off(io, report) -> str:
+def _park(io, say) -> bool:
+    """Have the station park the arm, unless it is parked already.
+
+    PARKING is what makes the station press PARK, and PARK goes HOME first
+    even from the park pose. Said to an arm already there, it would lift the
+    arm while the caller - seeing it parked at that instant - went on.
+    """
+    if io.at_park() is True:
+        return True
+    say(PARKING)
+    return _wait_for(lambda: io.at_park() is True, PARK_TIMEOUT_S, io)
+
+
+def _connect(io, say) -> str:
+    """A new real-arm stack, and wait for it. Returns the last state."""
+    say(CONNECTING)
+    if io.swap_stack('real') != 0:
+        # FELL_BACK_TO_MOCK or worse: the station runs on mock, the arm is
+        # powered and idle.
+        return say(FAILED_CONNECT)
+    if not _wait_for(io.arm_ready, CONNECT_TIMEOUT_S, io):
+        return say(FAILED_CONNECT)
+    return say(ON_PARKED if io.at_park() is True else ON)
+
+
+def turn_off(io, report, from_screen=False) -> str:
     """Park, shut down, cut power. Returns the last state.
+
+    `from_screen`: the station is flying the arm on the screen (ON_SCREEN), so
+    the real stack is connected again first - only it can say the arm is
+    parked.
 
     `io` provides plug_is_on(), set_plug(on), answers(), shutdown(),
     stack_mode() ('real', 'mock' or 'none'), swap_stack(mode) (an exit code),
@@ -140,13 +189,15 @@ def turn_off(io, report) -> str:
         # The arm's computer answers with its plug OFF: it is plugged in
         # somewhere else, and cutting this plug would do nothing.
         return say(FAILED_NO_PLUG)
+    if from_screen and io.stack_mode() != 'real':
+        if _connect(io, say) not in CONNECTED:
+            return FAILED_CONNECT
     if io.stack_mode() != 'real':
         # Without the real stack nothing can park the arm, and /joint_states
         # would be the mock arm's.
         return say(FAILED_NOT_PARKED)
 
-    say(PARKING)
-    if not _wait_for(lambda: io.at_park() is True, PARK_TIMEOUT_S, io):
+    if not _park(io, say):
         return say(FAILED_NOT_PARKED)
 
     say(STOPPING)
@@ -222,12 +273,41 @@ def _power_up(io, say, plug_on) -> str:
     if not _wait_for(io.port_ready, PORT_TIMEOUT_S, io):
         return say(FAILED_BOOT)
     io.sleep(PORT_SETTLE_S)
+    return _connect(io, say)
 
-    say(CONNECTING)
-    if io.swap_stack('real') != 0:
-        # FELL_BACK_TO_MOCK or worse: the station runs on mock, the arm is
-        # powered and idle.
+
+def to_screen(io, report) -> str:
+    """Park the real arm, then fly the one on the screen (D-028).
+
+    Returns the last state: ON_SCREEN, or FAILED_SCREEN with the real arm
+    still connected. `io` as for turn_off.
+    """
+    def say(state):
+        report(state)
+        return state
+
+    say(CHECKING)
+    if not io.answers() or io.stack_mode() != 'real':
+        # Not flying the real arm: there is nothing to park and nothing to
+        # switch away from.
+        return say(FAILED_SCREEN)
+    if not _park(io, say):
+        return say(FAILED_SCREEN)
+    say(TO_SCREEN)
+    if io.swap_stack('mock') != 0:
+        return say(FAILED_SCREEN)
+    return say(ON_SCREEN)
+
+
+def to_real(io, report) -> str:
+    """Fly the real arm again: a fresh stack, from where the arm rests.
+
+    Returns ON_PARKED (or ON), or FAILED_CONNECT. `io` as for turn_on.
+    """
+    def say(state):
+        report(state)
+        return state
+
+    if not io.answers():
         return say(FAILED_CONNECT)
-    if not _wait_for(io.arm_ready, CONNECT_TIMEOUT_S, io):
-        return say(FAILED_CONNECT)
-    return say(ON_PARKED if io.at_park() is True else ON)
+    return _connect(io, say)

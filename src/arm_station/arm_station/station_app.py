@@ -299,6 +299,9 @@ def main(argv=None) -> int:
         bridge.arm_power_changed.connect(shell.set_arm_power)
         shell.ops_view.control_panel.arm_power_requested.connect(
             bridge.request_arm_power)
+        # FLY ON THE SCREEN / USE THE REAL ARM, the same way (D-028).
+        shell.ops_view.control_panel.screen_requested.connect(
+            bridge.request_screen)
 
         camera_timer = QTimer()
         camera_timer.timeout.connect(

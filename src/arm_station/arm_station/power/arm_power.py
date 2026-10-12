@@ -13,9 +13,12 @@ SSH and the stack swap. A physical control panel can publish the same request.
 With `power_on_start`, which only run_station.sh passes, it also switches an
 arm whose plug is OFF on as it starts: the icon turns the arm on (D-026).
 
-    /station/arm/power_request  std_msgs/Bool    in   true = on; volatile, never latched
-    /station/arm/power          std_msgs/String  out  transient-local; a code
-                                                      from power/arm_sequence.py
+    /station/arm/power_request   std_msgs/Bool    in   true = on; volatile, never latched
+    /station/arm/screen_request  std_msgs/Bool    in   true = fly the arm on the
+                                                       screen, false = the real arm
+                                                       again (D-028); volatile too
+    /station/arm/power           std_msgs/String  out  transient-local; a code
+                                                       from power/arm_sequence.py
 
 **The request topic must never be latched**, for the camera node's reason: a
 latched request would be replayed to every new subscriber, so restarting this
@@ -74,6 +77,21 @@ SHUTDOWN_COMMAND = 'sudo -n shutdown -h now'
 # match its own command line.
 PORT_CHECK = ('test -r /dev/ttyTHS1 && test -w /dev/ttyTHS1 && '
               '! systemctl is-active --quiet nvgetty && echo READY')
+
+def monitored_state(screen, stack, answers):
+    """What an idle node reports: ON, ON_SCREEN or OFF.
+
+    ON_SCREEN only while this node itself put the station on the screen arm
+    and the arm still answers. Without that memory a mock stack beside a live
+    arm would read as OFF within one check - and the station would offer to
+    turn on an arm that is on.
+    """
+    if stack == 'real' and answers:
+        return seq.ON
+    if screen and stack == 'mock' and answers:
+        return seq.ON_SCREEN
+    return seq.OFF
+
 
 # A pose older than this is not "where the arm is".
 POSE_FRESH_S = 1.0
@@ -286,7 +304,10 @@ class ArmPower(Node):
 
         self._stop = threading.Event()
         self._requested = threading.Event()
+        # ('power', on) or ('screen', on): the latest request, run next.
         self._wanted = None
+        # Whether this node put the station on the screen arm (D-028).
+        self._screen = False
         plug = MatterPlug(plug_node, plug_endpoint, self.get_logger(),
                           name="the arm's plug")
         self._link = ArmLink(self, plug, host, user, stack_script, park,
@@ -298,6 +319,8 @@ class ArmPower(Node):
         self._pub = self.create_publisher(String, '/station/arm/power', LATCHED)
         self.create_subscription(Bool, '/station/arm/power_request',
                                  self._on_request, REQUEST)
+        self.create_subscription(Bool, '/station/arm/screen_request',
+                                 self._on_screen_request, REQUEST)
         self._report(seq.UNKNOWN)
 
         # Pings, SSH and the stack swap block for seconds to minutes, so they
@@ -308,10 +331,16 @@ class ArmPower(Node):
         self._worker.start()
 
     def _on_request(self, msg) -> None:
+        self._ask(('power', bool(msg.data)))
+
+    def _on_screen_request(self, msg) -> None:
+        self._ask(('screen', bool(msg.data)))
+
+    def _ask(self, wanted) -> None:
         if self._state in seq.BUSY:
             self.get_logger().info('arm power: busy; ignoring a request')
             return
-        self._wanted = bool(msg.data)
+        self._wanted = wanted
         self._requested.set()
 
     def _report(self, state) -> None:
@@ -332,33 +361,59 @@ class ArmPower(Node):
                 self._requested.clear()
                 if self._stop.is_set():
                     return
-                wanted = self._wanted
-                if not self._sequence(seq.turn_on if wanted else seq.turn_off,
-                                      f'turn arm {"on" if wanted else "off"} requested'):
+                if not self._serve(self._wanted):
                     return
             else:
                 self._monitor()
             self._requested.wait(MONITOR_S)
 
+    def _serve(self, wanted) -> bool:
+        """Run what was asked for. False if the node is quitting."""
+        kind, on = wanted
+        if kind == 'power' and on:
+            return self._sequence(seq.turn_on, 'turn arm on requested')
+        if kind == 'power':
+            screen = self._screen
+            return self._sequence(
+                lambda io, report: seq.turn_off(io, report, from_screen=screen),
+                'turn arm off requested')
+        if on == self._screen:
+            self.get_logger().info(
+                'already on the ' + ('screen' if on else 'real') + ' arm')
+            return True
+        if on:
+            return self._sequence(seq.to_screen, 'the arm on the screen requested')
+        return self._sequence(seq.to_real, 'the real arm again requested')
+
     def _sequence(self, run, what) -> bool:
         """Run one of arm_sequence's sequences. False if the node is quitting."""
         self.get_logger().info(what)
         try:
-            run(self._link, self._report)
+            last = run(self._link, self._report)
         except seq.Stopped:
             if self._state in seq.BUSY:
                 self.get_logger().error(
                     f'stopped during {self._state}; the arm may be left '
                     'half way. Check it before turning it on or off again.')
             return False
+        # A failure leaves the screen flag as it was: a failed return to the
+        # real arm still has the station on the screen arm, and the monitor
+        # says which once the failure has been shown.
+        if last == seq.ON_SCREEN:
+            self._screen = True
+        elif last in seq.CONNECTED or last == seq.OFF:
+            self._screen = False
         return True
 
     def _monitor(self) -> None:
         if (self._failed_at is not None
                 and time.monotonic() - self._failed_at < FAILURE_HOLD_S):
             return
-        connected = self._link.stack_mode() == 'real' and self._link.answers()
-        self._report(seq.ON if connected else seq.OFF)
+        state = monitored_state(self._screen, self._link.stack_mode(),
+                                self._link.answers())
+        if state != seq.ON_SCREEN:
+            self._screen = False
+        self._report(state)
 
     def stop(self) -> None:
         self._stop.set()

@@ -74,11 +74,26 @@ ARM_OFF_CONFIRM = ('Turn the real arm off?\n\n'
 # move, whichever input asked for it.
 ARM_AT_REST_TEXT = ('The arm is on, in its resting position. Press Go home '
                     'when you are ready to fly.')
+# Flying the arm on the screen while the real one stays on, resting (D-028).
+# A grown-up's button, like the power one: it only asks, and what it says
+# follows arm_power's report.
+SCREEN_TO_TEXT = 'FLY ON THE SCREEN'
+SCREEN_BACK_TEXT = 'USE THE REAL ARM'
+SCREEN_TO_CONFIRM = ('Fly the arm on the screen instead?\n\n'
+                     'The real arm moves to its resting position by itself and '
+                     'stays there, switched on. Keep hands clear of it.')
+SCREEN_BACK_CONFIRM = ('Go back to the real arm?\n\n'
+                       'The station connects to it again, in its resting '
+                       'position. Nothing you flew on the screen is repeated. '
+                       'Press Go home when you are ready to fly it.')
 ARM_POWER_STATUS = {
     arm_power.UNKNOWN: '',
     arm_power.ON: '',
     arm_power.ON_PARKED: 'The arm is on. It is moving to its home position.',
     arm_power.OFF: 'The real arm is off. You are flying the arm on the screen.',
+    arm_power.ON_SCREEN: ('The real arm is on, resting. You are flying the arm '
+                          'on the screen.'),
+    arm_power.TO_SCREEN: 'Switching to the arm on the screen...',
     arm_power.CHECKING: 'Getting ready...',
     arm_power.PARKING: 'The arm is moving to its resting position. Keep hands clear.',
     arm_power.STOPPING: 'The arm is switching off...',
@@ -92,6 +107,8 @@ ARM_POWER_STATUS = {
     arm_power.FAILED_BOOT: 'The arm did not start up. Ask a grown-up.',
     arm_power.FAILED_CONNECT: ('The arm is on, but the station could not connect '
                                'to it. Ask a grown-up.'),
+    arm_power.FAILED_SCREEN: ('Could not switch to the arm on the screen. You are '
+                              'still flying the real arm.'),
 }
 
 # The arm's heading lock, as /arm_teleop/heading_lock reports it, against the
@@ -158,6 +175,9 @@ class ControlPanel(QFrame):
     # The operator asked for the real arm on (True) or off (False), and said
     # yes to the confirmation. The button changes only on arm_power's report.
     arm_power_requested = pyqtSignal(bool)
+    # The operator asked to fly the arm on the screen (True) or the real arm
+    # again (False), and said yes. Likewise drawn only from the report.
+    screen_requested = pyqtSignal(bool)
 
     def __init__(self, contract=None, scheme=None, parent=None):
         super().__init__(parent)
@@ -187,6 +207,10 @@ class ControlPanel(QFrame):
         self._arm_power_wanted = None
         # On, at rest, and not yet sent home (ARM_AT_REST_TEXT).
         self._at_rest = False
+        # The last arm request was the screen button's: coming back from the
+        # screen ends ON_PARKED after CONNECTING, as TURN ARM ON does, but
+        # nobody asked for HOME.
+        self._screen_asked = False
 
         self.title_label = QLabel(PANEL_TITLE)
         self.title_label.setObjectName('panelTitle')
@@ -210,6 +234,10 @@ class ControlPanel(QFrame):
         self.power_button.setObjectName('armPowerButton')
         self.power_button.clicked.connect(self.request_arm_power)
         self.power_button.setVisible(False)
+        self.screen_button = QPushButton(SCREEN_TO_TEXT)
+        self.screen_button.setObjectName('armPowerButton')
+        self.screen_button.clicked.connect(self.request_screen)
+        self.screen_button.setVisible(False)
         self.power_label = QLabel('')
         # The camera panel's power line wears the same.
         self.power_label.setObjectName('controlCaption')
@@ -221,6 +249,7 @@ class ControlPanel(QFrame):
         header.setSpacing(6)
         header.addWidget(self.title_label)
         header.addStretch(1)
+        header.addWidget(self.screen_button)
         header.addWidget(self.power_button)
         header.addWidget(self.mode_box)
         header.addWidget(self.collapse_button)
@@ -430,7 +459,8 @@ class ControlPanel(QFrame):
             self._on_fired('park')
         if state == arm_power.ON_PARKED:
             asked = (live and previous == arm_power.CONNECTING
-                     and self._arm_power_wanted is True)
+                     and self._arm_power_wanted is True
+                     and not self._screen_asked)
             if asked:
                 self._on_fired('go_home')
             self._at_rest = not asked
@@ -454,10 +484,14 @@ class ControlPanel(QFrame):
                 ARM_OFF_TEXT if self._arm_power_wanted is False else ARM_ON_TEXT)
         self.power_button.setEnabled(not busy)
         text = ARM_POWER_STATUS.get(state, '') if state is not None else ''
-        if self._at_rest and state in arm_power.POWERED:
+        if self._at_rest and state in arm_power.CONNECTED:
             text = ARM_AT_REST_TEXT
         self.power_label.setText(text)
         self.power_label.setVisible(bool(text) and not self._collapsed)
+        # Only while the real arm is on and nothing is under way.
+        self.screen_button.setVisible(state in arm_power.POWERED)
+        self.screen_button.setText(
+            SCREEN_BACK_TEXT if state == arm_power.ON_SCREEN else SCREEN_TO_TEXT)
 
     def can_switch_arm(self) -> bool:
         return (self._arm_power is not None and self._arm_power != arm_power.UNKNOWN
@@ -480,7 +514,32 @@ class ControlPanel(QFrame):
         again after a failure, whichever way the request came.
         """
         self._arm_power_wanted = bool(on)
+        self._screen_asked = False
         self.arm_power_requested.emit(bool(on))
+
+    # --- the arm on the screen while the real one is on (D-028) -------------
+
+    def request_screen(self) -> bool:
+        """Ask, after a confirmation, for whatever the screen button offers."""
+        if self._arm_power not in arm_power.POWERED:
+            return False
+        to_screen = self._arm_power != arm_power.ON_SCREEN
+        if not self._confirm_screen(to_screen):
+            return False
+        self.switch_screen(to_screen)
+        return True
+
+    def switch_screen(self, to_screen) -> None:
+        """Ask for the screen arm (True) or the real arm (False), no question."""
+        self._screen_asked = True
+        self.screen_requested.emit(bool(to_screen))
+
+    def _confirm_screen(self, to_screen) -> bool:
+        answer = QMessageBox.question(
+            self, 'Fly on the screen' if to_screen else 'Use the real arm',
+            SCREEN_TO_CONFIRM if to_screen else SCREEN_BACK_CONFIRM,
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return answer == QMessageBox.Yes
 
     def _confirm_arm_power(self, on) -> bool:
         answer = QMessageBox.question(
