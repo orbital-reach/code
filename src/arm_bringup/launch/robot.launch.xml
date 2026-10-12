@@ -178,6 +178,8 @@
     <param name="default_mode" value="$(var default_mode)"/>
     <param name="tip_link" value="$(var tip_link)"/>
     <param name="enforce_enclosure" value="$(var enclosure)"/>
+    <!-- Picks PARK's pose: park_positions_<end_effector> when one is fitted. -->
+    <param name="end_effector" value="$(var end_effector)"/>
   </node>
 
   <!-- The walls, drawn. Same node and same YAML as under Gazebo. Without this

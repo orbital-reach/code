@@ -428,6 +428,22 @@ def test_the_park_pose_is_the_one_teleop_parks_at(tmp_path):
     assert read_park_pose(tmp_path / 'short.yaml') is None
 
 
+def test_with_a_gripper_the_park_pose_is_the_grippers_own(tmp_path):
+    """arm_power judges 'parked' by the pose teleop parks a gripper at."""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[2] / 'arm_hardware' / 'config'
+           / 'mycobot_teleop.yaml')
+    park = read_park_pose(src, 'flexible_gripper')
+    assert [round(math.degrees(v), 2) for v in park] == \
+        [-2.81, -79.89, -73.47, 10.0, 150.0, 155.0]
+    assert read_park_pose(src, 'none') == read_park_pose(src)
+    # Fitted, with no pose of its own: None, never the bare pose.
+    (tmp_path / 'bare_only.yaml').write_text(
+        'cartesian_teleop:\n  ros__parameters:\n'
+        '    park_positions: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]\n')
+    assert read_park_pose(tmp_path / 'bare_only.yaml', 'flexible_gripper') is None
+
+
 def test_within_is_every_joint():
     assert within([0.0, 0.01], [0.0, 0.0], 0.02)
     assert not within([0.0, 0.03], [0.0, 0.0], 0.02)

@@ -105,11 +105,23 @@ LIST_CONTROLLERS_TIMEOUT_S = 3.0
 ARM_JOINTS = ('joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6')
 
 
-def read_park_pose(path):
-    """park_positions from mycobot_teleop.yaml, in ARM_JOINTS order, or None."""
+def park_key(end_effector):
+    """The park pose's key for what is fitted: teleop's own choice (D-029)."""
+    ee = end_effector or 'none'
+    return 'park_positions' if ee == 'none' else f'park_positions_{ee}'
+
+
+def read_park_pose(path, end_effector='none'):
+    """The park pose teleop uses with `end_effector` fitted, or None.
+
+    In ARM_JOINTS order, from mycobot_teleop.yaml. With a gripper fitted that
+    is park_positions_<end_effector>, never the bare pose, which would lay the
+    gripper into the table: no pose of its own is None, and this node then
+    refuses to start rather than judge "parked" by the wrong pose.
+    """
     try:
         data = yaml.safe_load(Path(path).read_text(encoding='utf-8'))
-        park = data['cartesian_teleop']['ros__parameters']['park_positions']
+        park = data['cartesian_teleop']['ros__parameters'][park_key(end_effector)]
     except (OSError, yaml.YAMLError, KeyError, TypeError):
         return None
     park = [float(v) for v in park]
@@ -292,15 +304,19 @@ class ArmPower(Node):
             str(Path(get_package_share_directory('arm_hardware'))
                 / 'config' / 'mycobot_teleop.yaml')).value
         tolerance_deg = float(self.declare_parameter('park_tolerance_deg', 3.0).value)
+        # What is on the flange (ARM_END_EFFECTOR, passed by run_station.sh):
+        # it picks the park pose, as it does for teleop.
+        end_effector = str(self.declare_parameter('end_effector', 'none').value or 'none')
         # Off unless asked: only the station's launcher switches the arm on.
         self._power_on_start = bool(
             self.declare_parameter('power_on_start', False).value)
 
-        park = read_park_pose(teleop_config)
+        park = read_park_pose(teleop_config, end_effector)
         if park is None:
             raise RuntimeError(
-                f'no usable park_positions in {teleop_config}: without the park '
-                'pose this node could never tell that the arm is safe to cut')
+                f'no usable {park_key(end_effector)} in {teleop_config}: '
+                'without the park pose this node could never tell that the arm '
+                'is safe to cut')
 
         self._stop = threading.Event()
         self._requested = threading.Event()

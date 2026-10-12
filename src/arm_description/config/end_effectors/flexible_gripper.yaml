@@ -36,6 +36,12 @@ flexible_gripper:
   # gripper's bottom face sits on it - the LEGO pins go INTO both parts, with
   # no gap visible in Elephant's installation photo.
   mount_offset: 0.0017
+  # Turned about the flange axis, as FITTED: +45 deg. MEASURED by the operator
+  # on 2026-10-12 - its mounting holes only line up turned 45 deg clockwise
+  # as seen in the station's RViz view, whose camera looks along the flange's
+  # +z at HOME, so clockwise there is +yaw (docs/gripper-handoff.md). Not from
+  # the STEP, which knows nothing of how it is fitted.
+  mount_yaw: 0.7854
 
   housing_mass: 0.074      # ESTIMATED share of the 105 g (servo + gears)
   # CAD, gripper_base frame. Two boxes: the body and the rectangular boss.

@@ -220,7 +220,10 @@ def test_tcp_sits_between_the_closed_pads_on_the_mount(gripper, cfg):
     link6 = _fk(build_chain(robot, 'base_link', 'link6')[0], q)
     tcp = _fk(build_chain(robot, 'base_link', 'tcp')[0], q)
     rel = link6.Inverse() * tcp
-    want = np.array(cfg['tcp']) + [0.0, 0.0, cfg['mount_offset']]
+    # The mount turns the gripper about the flange axis (mount_yaw, as fitted).
+    c, s = math.cos(cfg['mount_yaw']), math.sin(cfg['mount_yaw'])
+    tx, ty, tz = cfg['tcp']
+    want = np.array([c * tx - s * ty, s * tx + c * ty, tz + cfg['mount_offset']])
     assert [rel.p[i] for i in range(3)] == pytest.approx(want.tolist(), abs=1e-9)
     assert (rel.M.UnitZ() - kdl.Vector(0, 0, 1)).Norm() < 1e-9
     closed = _in_parent(_joint(robot, 'gripper_joint'), 0.0, _stl('finger_left.stl'))
@@ -351,3 +354,62 @@ def test_home_is_inside_the_enclosure_with_the_gripper_on(gripper):
     assert np.all(p >= EE_MIN) and np.all(p <= EE_MAX), f'tcp starts outside ee_bounds: {p}'
     for name, v, (lo, hi) in zip(names, q, limits):
         assert min(v - lo, hi - v) > 0.5, f'{name} starts {v} - too near a stop'
+
+
+# ---- PARK with the gripper fitted (docs/gripper-handoff.md) ----------------
+
+REAL_ARM = yaml.safe_load(
+    (pathlib.Path(__file__).resolve().parents[2] / 'arm_hardware' / 'config'
+     / 'mycobot_teleop.yaml').read_text())['cartesian_teleop']['ros__parameters']
+TABLE_CLEARANCE = 0.010   # the gripper never closer to the table than this
+
+
+def _gripper_lowest(robot, q):
+    """Lowest gripper corner, z in base_link, the jaws swept as the guard sweeps them."""
+    hull = LinkHull(robot, 'base_link', 'tcp')
+    # The chain MUST outlive the solver: PyKDL's solver keeps a reference
+    # Python does not count, and built from a temporary it reads freed memory
+    # (here: rc -4 and a zero frame at exactly HOME, plausible numbers nearby).
+    chain = build_chain(robot, 'base_link', 'tcp')[0]
+    fk = kdl.ChainFkSolverPos_recursive(chain)
+    mine = np.isin(hull.owner, [hull.names.index(n) for n in GRIPPER_LINKS])
+    f = kdl.Frame()
+    lowest = np.inf
+    for k, seg in enumerate(hull._fk_segments):
+        assert fk.JntToCart(_jnt(q), f, seg) >= 0
+        rows = mine & (hull._corner_fk == k)
+        if not rows.any():
+            continue
+        rot = np.array([[f.M[i, j] for j in range(3)] for i in range(3)])
+        pts = hull.corners[rows] @ rot.T + np.array([f.p[0], f.p[1], f.p[2]])
+        lowest = min(lowest, pts[:, 2].min())
+    return lowest
+
+
+def test_the_gripper_park_keeps_the_gripper_off_the_table_all_the_way(gripper):
+    """
+    HOME, then PARK's straight joint line: the gripper never nears the table.
+
+    The table is z 0, the underside of the arm's base. 121 points along the
+    line, the jaws swept across their whole stroke.
+    """
+    robot, _ = gripper
+    home = REAL_ARM['home_positions']
+    park = REAL_ARM['park_positions_flexible_gripper']
+    lows = [_gripper_lowest(robot, [h + s * (p - h) for h, p in zip(home, park)])
+            for s in np.linspace(0.0, 1.0, 121)]
+    assert min(lows) >= TABLE_CLEARANCE, \
+        f'the gripper comes within {min(lows) * 1000:.1f} mm of the table'
+
+
+def test_the_bare_park_would_put_the_gripper_into_the_table(gripper):
+    """Why the gripper needs a park of its own: the negative case, held."""
+    robot, _ = gripper
+    assert _gripper_lowest(robot, REAL_ARM['park_positions']) < -0.030
+
+
+def test_the_gripper_park_is_inside_the_joint_limits(gripper):
+    robot, _ = gripper
+    _, names, limits, _ = build_chain(robot, 'base_link', 'tcp')
+    for name, v, (lo, hi) in zip(names, REAL_ARM['park_positions_flexible_gripper'], limits):
+        assert lo < v < hi, f'{name} at {v:.4f} outside [{lo:.4f}, {hi:.4f}]'

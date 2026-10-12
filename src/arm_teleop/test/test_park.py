@@ -248,3 +248,60 @@ def test_without_park_positions_park_moves_nothing(ros, urdf, bounds):
 def test_a_park_pose_it_cannot_use_stops_the_node(ros, urdf, bounds, overrides, words):
     with pytest.raises(RuntimeError, match=words):
         make(urdf, bounds, **overrides)
+
+
+# ---- with the flexible gripper fitted (docs/gripper-handoff.md) --------------
+
+GRIPPER_PARK = [float(v) for v in REAL_ARM['park_positions_flexible_gripper']]
+
+
+@pytest.fixture(scope='module')
+def gripper_urdf():
+    """Return the description with the flexible gripper on, as the real arm has it."""
+    share = pathlib.Path(get_package_share_directory('arm_description'))
+    doc = xacro.process_file(str(share / 'urdf' / 'arm.urdf.xacro'),
+                             mappings={'robot_model': 'mycobot_280',
+                                       'end_effector': 'flexible_gripper'})
+    return doc.toxml()
+
+
+def make_fitted(urdf, bounds, end_effector, **arrays):
+    """Build make()'s node, plus the end_effector string parameter."""
+    params = [Parameter('robot_description', Parameter.Type.STRING, urdf),
+              Parameter('end_effector', Parameter.Type.STRING, end_effector)]
+    params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY,
+                         [float(v) for v in value])
+               for name, value in bounds.items()]
+    params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY, value)
+               for name, value in arrays.items()]
+    return CartesianTeleop(parameter_overrides=params)
+
+
+def test_with_the_gripper_fitted_park_ends_on_the_grippers_own_pose(ros, gripper_urdf, bounds):
+    node = make_fitted(gripper_urdf, bounds, 'flexible_gripper', home_positions=HOME,
+                       park_positions=PARK,
+                       park_positions_flexible_gripper=GRIPPER_PARK)
+    live = Arm(node)
+    live.feedback(START)
+    live.press(BUTTON_PARK)
+    live.run_while_parking()
+    assert live.sent[-1] == pytest.approx(GRIPPER_PARK, abs=1e-9)
+    assert max(abs(a - b) for a, b in zip(live.sent[-1], PARK)) > 0.5
+    node.destroy_node()
+
+
+def test_a_gripper_with_no_park_of_its_own_parks_nowhere(ros, gripper_urdf, bounds):
+    """The bare pose would lay the gripper into the table: no pose, no PARK."""
+    node = make_fitted(gripper_urdf, bounds, 'flexible_gripper', home_positions=HOME,
+                       park_positions=PARK)
+    try:
+        live = Arm(node)
+        live.feedback(START)
+        live.press(BUTTON_PARK)
+        live.run(20)
+        # Not merely "has not got there yet": PARK never starts, so nothing
+        # is sent at all - the same proof as the bare arm with no pose.
+        assert node.mode == MODE_CARTESIAN
+        assert live.sent == []
+    finally:
+        node.destroy_node()

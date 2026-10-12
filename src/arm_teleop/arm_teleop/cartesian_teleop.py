@@ -1206,6 +1206,12 @@ class CartesianTeleop(Node):
         # as home_positions.
         self.declare_parameter('park_positions',
                                rclpy.Parameter.Type.DOUBLE_ARRAY)
+        # What is on the flange, as the description names it. With anything
+        # fitted, PARK uses park_positions_<end_effector> instead: the bare
+        # arm's resting pose lays its wrist on the table, and a gripper there
+        # would be driven into it (docs/gripper-handoff.md). Fitted but with
+        # no pose of its own, PARK does nothing rather than guess.
+        self.declare_parameter('end_effector', 'none')
         # Whether JOINT_EDIT and HOME honour body_bounds. On by default. The
         # guard already allows any move that does not go further out, so it
         # cannot trap an arm that starts outside; this is for when the guard
@@ -1272,11 +1278,17 @@ class CartesianTeleop(Node):
             # /joint_states rather than here.
             home = None
         self.home_q = [float(v) for v in (home or [])]
+        self.end_effector = str(self.get_parameter('end_effector').value or 'none')
+        park_param = ('park_positions' if self.end_effector == 'none'
+                      else f'park_positions_{self.end_effector}')
+        if park_param != 'park_positions':
+            self.declare_parameter(park_param, rclpy.Parameter.Type.DOUBLE_ARRAY)
         try:
-            park = self.get_parameter('park_positions').value
+            park = self.get_parameter(park_param).value
         except ParameterUninitializedException:
             park = None
         self.park_q = [float(v) for v in (park or [])]
+        self.park_param = park_param
 
         robot = URDF.from_xml_string(urdf_xml)
         (self.chain, self.joint_names, urdf_limits,
@@ -1314,14 +1326,14 @@ class CartesianTeleop(Node):
         if self.park_q:
             if len(self.park_q) != self.n:
                 raise RuntimeError(
-                    f'park_positions has {len(self.park_q)} entries but this '
+                    f'{self.park_param} has {len(self.park_q)} entries but this '
                     f'chain has {self.n} joints {self.joint_names} - it is '
                     'indexed in chain order, base to tip')
             if not self.home_q:
                 # The descent only ever starts from HOME. With HOME meaning
                 # "wherever the arm started", that would be anywhere.
                 raise RuntimeError(
-                    'park_positions is set but home_positions is not: PARK '
+                    f'{self.park_param} is set but home_positions is not: PARK '
                     'descends from HOME, so HOME has to be a fixed pose')
             # PARK's line runs without the body guard, so the joint limits
             # are all that bound it. Both ends inside them keeps the whole
@@ -1330,7 +1342,7 @@ class CartesianTeleop(Node):
                                          self.limits):
                 if not lo <= v <= hi:
                     raise RuntimeError(
-                        f'park_positions puts {name} at {v:.4f} rad, outside '
+                        f'{self.park_param} puts {name} at {v:.4f} rad, outside '
                         f'its limits [{lo:.4f}, {hi:.4f}]')
 
         # HEAD mode's aim axes, resolved from joint NAMES to chain indices

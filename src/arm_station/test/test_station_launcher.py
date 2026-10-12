@@ -974,3 +974,11 @@ def test_an_end_effector_the_real_arm_does_not_know_stops_the_launch(tmp_path):
     done = check_with(env)
     assert done.returncode != 0
     assert 'ARM_END_EFFECTOR=adaptive_gripper' in done.stderr
+
+
+def test_arm_power_is_told_what_is_on_the_flange():
+    """It picks the park pose it judges 'parked' by, as teleop does."""
+    launcher = LAUNCHER.read_text(encoding='utf-8')
+    start = launcher.index('ros2 run arm_station arm_power')
+    call = launcher[start:launcher.index('&\n', start)]
+    assert 'end_effector:="$ARM_END_EFFECTOR"' in call

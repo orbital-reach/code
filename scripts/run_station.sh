@@ -240,6 +240,7 @@ if [ "$ARM_CONFIGURED" = mycobot ] && [ -n "${ARM_PLUG_NODE:-}" ]; then
   ros2 run arm_station arm_power --ros-args \
     -p plug_node:="$ARM_PLUG_NODE" -p arm_host:="$MYCOBOT_HOST" \
     -p arm_stack:="$SCRIPT_DIR/arm_stack.sh" -p power_on_start:=true \
+    -p end_effector:="$ARM_END_EFFECTOR" \
     > "${TMPDIR:-/tmp}/arm_station_arm_power.log" 2>&1 < /dev/null &
 fi
 
