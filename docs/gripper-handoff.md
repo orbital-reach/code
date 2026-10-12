@@ -1,0 +1,114 @@
+# Gripper on the real arm — HANDOFF (2026-10-12)
+
+> STATUS: MIXED. "Findings" are EMPIRICAL (measured 2026-10-12, sources named).
+> "Plan" is FORWARD-LOOKING INTENT: **no code has been changed for this yet.**
+> Key phrase for a new session: **GRIPPER-HANDOFF-2026-10-12**.
+
+## What the user asked (2026-10-12)
+
+1. **Build gripper control on the real arm** for the Elephant Robotics
+   **flexible gripper** (fitted to the myCobot 280 JN's end). Approved: "yes,
+   build gripper control on real arm".
+2. **How should PARK (the resting pose, used by TURN ARM OFF / SHUT DOWN) deal
+   with a fitted gripper?** The user removed the gripper before parking and
+   homing today because they worried it would stick out. Answer not yet given;
+   options below.
+3. **HOME "stopped responding"** after fitting the gripper: deferred by the
+   user ("we'll deal with the home responsiveness thing in a bit").
+
+## Findings
+
+**Why the gripper did nothing.** The real-arm stack runs a bare flange:
+`scripts/arm_stack.sh` `select_arm` passes `end_effector:=none`. So the real
+session started no `gripper_teleop` and no `gripper_controller`
+(`~/.ros/log/2026-10-12-10-27-58-*/launch.log`: zero "grip" lines), and
+`arm_hardware/mycobot_bridge.py` handles only the six arm joints. The GUI's
+"Open and close" (`/joy` axis 9, button 14) had no listener. Not a fault: never
+built.
+
+**No official URDF exists online.** Checked 2026-10-12 through the GitHub API:
+`elephantrobotics/mycobot_ros2` (only branch `humble`, 1545 files) and
+`elephantrobotics/mycobot_ros` (`noetic`, 3368 files) have nothing named
+flexible or soft; their gripper models are adaptive, pro adaptive and per-arm
+parallel. **The sim already has the flexible gripper**, built from Elephant's
+STEP (`src/arm_description/meshes/flexible_gripper/SOURCE.md`,
+`config/end_effectors/flexible_gripper.yaml`, `urdf/end_effectors/flexible_gripper_macro.xacro`).
+One driven joint, `gripper_joint`: 0 = closed, 0.785 rad = open; the other jaw
+is `gripper_mirror_joint` (mimic). `arm.ros2_control.xacro` already has a
+flexible-gripper branch.
+
+**The vendor library supports it.** `pymycobot` 4.0.7 in `~/.venvs/mycobot`,
+class `MyCobot280Socket` (what the bridge uses):
+`set_gripper_value(value 0-100, speed 0-100, gripper_type=4)`,
+`set_gripper_state(flag 0 open / 1 close / 254 release, speed, _type_1=4)`,
+`get_gripper_value(gripper_type=4)`, `is_gripper_moving()`. Type 4 = flexible.
+**UNVERIFIED on this arm:** whether its end (Atom) firmware answers type 4, and
+which way the value runs (is 0 closed?). `set_gripper_value` waits for a reply
+(`has_reply=True`); if the firmware never replies, every call costs the relay's
+0.5 s timeout. Measure before relying on it.
+
+**HOME was working** (relay log decoded with `scripts/mycobot_relay_log.py`'s
+parser): the arm went home at 10:33:39 and joints 1-5 stayed within ~1-2 deg of
+home; later presses logged "reached the home pose" in the same second because
+there was nothing to move. Only an apparent problem, unless the arm LOOKED away
+from home when pressed (ask the user; that would mean encoders disagree with
+the arm). Diagnosis trap: the real session's `/tmp/arm_station_stack.log` was
+overwritten when arm_power swapped to mock; `~/.ros/log/<launch dir>/launch.log`
+and the per-node `python3_<pid>_*.log` kept it.
+
+**Where a fitted gripper sits in the park pose** (`scripts/park_clearance.py`,
+FK of collision-box corners). Control first: bare flange in park gives link5's
+lowest corner -33.9 mm and the flange -6.8 mm, matching the documented "link5
+5.4 cm under the floor bound (z = +20 mm), tool 7 mm below the base plane".
+With the flexible gripper in park: **gripper_base's lowest corner is -44.0 mm**
+(x 155, y -5 mm in base_link), 10 mm lower than link5; fingers -23 / -15 mm.
+At HOME the gripper is clear (lowest 81 mm). So the gripper hangs BELOW the
+arm's own mounting plane in park; whether that hits anything depends on what is
+physically under that spot (the bare park pose already goes below z = 0, so the
+arm must overhang there; check with the user).
+
+## Options for PARK with a gripper (to put to the user)
+
+1. **A second park pose for "gripper fitted"**, chosen so the gripper clears.
+   Must be MEASURED on the arm: that it rests stable with power cut (the current
+   pose "survived two power cuts unmoved" WITHOUT the +105 g at the tip), and
+   that it clears. Needs arm motion → pasted approval.
+2. **Keep the pose, if the space under it is clear.** FK says 44 mm below the
+   base plane at (155, -5) mm. The user can look whether anything is there. Still
+   needs the power-cut stability check with the gripper's weight.
+3. **Ask for the gripper to be removed before shutdown** (a line in SHUT DOWN /
+   TURN ARM OFF's confirmation when the station is configured with a gripper).
+   Cheapest; relies on a person.
+
+Either way the station must KNOW a gripper is fitted (see plan step 1): a
+description without the gripper lets the body guard drive it into things, and
+a description with one that is not fitted puts teleop's tip 105 mm off.
+
+## Plan (not started)
+
+1. `ros.env` gains `ARM_END_EFFECTOR` (default `none`); `arm_stack.sh`
+   `select_arm` passes it instead of the hard-coded `none`.
+   `arm_bringup/launch/robot.launch.xml` already starts `gripper_teleop` and the
+   gripper controller whenever `end_effector != none`. `run_station.sh --check`
+   should report it.
+2. `mycobot_bridge.py`: parameters for the gripper (type 4, joint
+   `gripper_joint`, open angle 0.785). `on_command` latches the gripper target
+   (`match_by_name` already ignores unknown joints); the write timer sends
+   `set_gripper_value` only when the target changes, rate-limited, in the SAME
+   single-threaded timers (the socket is not thread safe). The state message
+   must always carry the same names: add `gripper_joint` with the last COMMANDED
+   value (like `publish_sent`), never a short message (`std::out_of_range`
+   inside controller_manager). Read `get_gripper_value(4)` once at startup and
+   log it: the read-only firmware check.
+3. `scripts/fake_mycobot_relay.py`: answer the gripper opcodes (from
+   pymycobot's `ProtocolCode`; mark them library-derived, not arm-measured).
+4. Rehearse the whole real-arm stack with `end_effector:=flexible_gripper`
+   against the fake relay (recipe in the fake relay's docstring), private domain.
+5. Tests in `src/arm_hardware/test/` beside the bridge's; negative controls in a
+   COPY with every sibling package symlinked and the unbroken copy run first
+   (`station-gui-testing.md` s4, 2026-10-12).
+6. On the arm: the startup read needs the arm ON (user's OK); opening/closing
+   the gripper is arm motion → **approval as pasted text** (CLAUDE.md).
+
+Also: another session (gamepad, D-027) works in this checkout; `git status`
+before every commit, stage only your own files.
