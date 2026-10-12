@@ -1082,7 +1082,9 @@ ran clean. `mycobot-hardware.md` section 13, "Run on the arm".
 *2026-10-12*
 
 The operator asked for one button that "turns everything off cleanly and
-exits out of the GUI". SHUT DOWN, at the right of the CONTROLS header, asks
+exits out of the GUI". SHUT DOWN, red, in the mission pane's top-right
+corner (moved there from the CONTROLS header the same day, at the operator's
+request; the window's top-right while the arm view is on the left), asks
 first, then shows a page in both windows while the real arm turns off (through
 `arm_power`, parking first, exactly as TURN ARM OFF), then the camera Pi (through
 `camera_pi_power`: halt, wait, plug OFF, never while it answers ping), then
@@ -1119,7 +1121,16 @@ button; a Yes/No confirmation like TURN ARM OFF and RESTART CAMERAS.
   chosen; the menu does not exist yet. The confirmation is the guard the
   other power buttons already have.
 
-**Not yet run on the arm or the camera Pi.** Tested headless
+**Run on the arm and the camera Pi, 2026-10-12, the operator pressing**
+(times from the two nodes' logs): the arm asked off at 09:52:04, parked by
+09:52:22, its plug cut at 09:53:10 (66 s, as for TURN ARM OFF); the camera Pi
+asked 4 ms after the arm's OFF, its plug cut at 09:53:55 (45 s); the station
+closed. Opening the icon that morning had switched the Pi on: plug read OFF,
+switched on, the Pi answering 41 s later. **The cameras did not come back**,
+and that is not this decision's doing: the hub sees nothing on any of its
+ports (`remote-power.md` section 15, "Still open").
+
+Before that, tested headless
 (`test_station_shutdown.py`, `test_camera_pi_power.py`), and end to end the
 real `station_app` against fake power nodes on a private domain, twice: PARK
 was pressed on `/joy` 10 and 30 ms after PARKING (the panel sends every 50 ms),

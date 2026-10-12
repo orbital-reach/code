@@ -322,7 +322,7 @@ provable over SSH.
       `poweroff`? what stops a child pressing it?). Building it now would mean
       inventing a spec and settling that question by accident. P2's demo does not
       need it. **Superseded 2026-10-12:** the operator settled the question, and
-      SHUT DOWN went in the CONTROLS header behind a confirmation (D-025), so the
+      SHUT DOWN went on the mission pane behind a confirmation (D-025), so the
       menu has lost its likeliest content.
 
 **Demo when done:** author a mission through the file picker, hide it, search it, run
@@ -1321,16 +1321,22 @@ together.
   clean. `ARM_PLUG_NODE=2` is in `ros.env`. `mycobot-hardware.md` s13.
 - [ ] **Make TURN ARM ON/OFF's state watch the link**: `arm_power`'s monitor says ON
   from "real stack and ping", so a link that dies after connecting still shows ON.
-- [x] **SHUT DOWN, built** (2026-10-12, D-025): one button in the CONTROLS header
-  that, after a Yes/No, turns the real arm off (parking first), then the camera
+- [x] **SHUT DOWN, built** (2026-10-12, D-025): one red button in the mission
+  pane's top-right corner (first in the CONTROLS header; moved at the operator's
+  request) that, after a Yes/No, turns the real arm off (parking first), then the camera
   Pi (halted, plug OFF), then closes the station; opening the icon switches the
   camera Pi back on (`wake_on_start`). Headless, and end to end against fake
   power nodes only. Evidence below.
-- [ ] **SHUT DOWN on the real arm and camera Pi**, from the icon, then the icon
-  opened again to see the cameras come back by themselves. Moving the arm needs
-  the operator's pasted approval (CLAUDE.md).
+- [x] **SHUT DOWN on the real arm and camera Pi** (2026-10-12, the operator
+  pressing): arm parked and off 66 s after the request, the camera Pi off 45 s
+  after that, the station closed. Opening the icon switched the Pi on by itself
+  (answering 41 s after its plug). D-025 has the times. The cameras themselves
+  did not appear: the next item.
 - [ ] **No USB camera on the camera Pi on 2026-10-11**, on each boot checked; the hub
   enumerates with nothing on it (`remote-power.md` section 15, "Still open").
+  **Re-checked 2026-10-12: every port a camera could be on reads `not attached`**,
+  so it is physical (cables, the hub's port switches, or its own brick), not
+  the station, the service or the plug sequence.
 - [ ] **The camera Pi crashes when VS Code Remote-SSH connects** (`camera-pi-runbook.md`
   section 5); plain SSH, including the button's, does not. The fixes (a plain
   terminal, then a new supply) are written down and **held by the user: do not act

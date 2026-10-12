@@ -796,7 +796,8 @@ tail -20 ${TMPDIR:-/tmp}/arm_station_camera_pi_power.log
 ```
 
 It looks like nothing happened because the failure is easy to miss. **RESTARTING...**
-lasts about 3 s when the refusal comes at step 2, and the failure sentence under it
+(**PLEASE WAIT...** since 2026-10-12, when the same button also shows the
+station switching the Pi on or off) lasts about 3 s when the refusal comes at step 2, and the failure sentence under it
 is replaced after `FAILURE_HOLD_S` (30 s), once monitoring sees the Pi `UP` again.
 Look away and the button is simply back. **Open (offered, not decided):** keep the
 failure sentence on screen until the next press.
@@ -897,8 +898,10 @@ Opening the station runs `wake`, because `run_station.sh` starts the node with
 `wake_on_start:=true`: ping first, and only if the Pi is silent AND its plug
 reads OFF, plug on and step 4. A silent Pi on a live plug is left alone (it may
 be booting after an outage: the plug comes back on by itself); that one is
-RESTART CAMERAS'. **Not yet run against the real plug or Pi**: tests and fakes
-only (`station-roadmap.md`, "Evidence - SHUT DOWN").
+RESTART CAMERAS'. **Run on the real plug and Pi on 2026-10-12**: `wake` read
+the plug OFF, switched it on, and the Pi answered 41 s later; `shut_down` cut
+the plug 45 s after its request, with the Pi halted first (station-decisions.md
+D-025 has the times).
 
 ### Measured
 
@@ -1095,3 +1098,26 @@ the code is lost, the plug can never be paired again.
 - **No USB camera enumerated on the Pi on 2026-10-11**, on each boot checked
   (21:37, 22:07, 22:54). The hub enumerates; nothing is on it. The
   operator said the hub is on. Not investigated; not a power-path finding.
+  **Re-checked 2026-10-12, 09:57, on a boot from the plug: still none, and
+  the hub detects nothing on ANY port.** Every port a device could be plugged
+  into, on both its chips and on the USB 2 and USB 3 sides alike, reads like
+  this, with no over-current (port 4 of the first chip reads `suspended`: it is
+  the internal link to the second chip, which hangs there):
+
+  ```
+  /sys/bus/usb/devices/1-1.1:1.0/1-1.1-port1 state=not attached connect_type=unknown over_current=0
+  ```
+
+  The cameras are configured on ports 1 and 2 (`usb-0:1.1.1` overhead,
+  `usb-0:1.1.2` side_left, `cameras.yaml`). `not attached` is the port's own
+  connect bit: no device is electrically present, so no driver, service or
+  power sequence on the Pi can be the cause. The arm-cameras service waits at
+  `activating`, as it should with no camera. The hub's second chip (`1-1.1.4`)
+  dropped and re-enumerated 10.2 s into boot, every boot looked at; whether
+  that matters is unknown. What is left is physical: the camera cables, the
+  hub's per-port switches, or the hub's own brick (a self-powered hub can still
+  enumerate from the Pi with its brick off). Read without root:
+
+  ```bash
+  ssh orbitalreach@192.168.0.246 'for p in /sys/bus/usb/devices/1-1.1*:1.0/*-port*; do echo "$p $(cat $p/state)"; done'
+  ```
