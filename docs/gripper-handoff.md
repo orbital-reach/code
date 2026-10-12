@@ -1,7 +1,8 @@
 # Gripper on the real arm — HANDOFF (2026-10-12)
 
 > STATUS: MIXED. "Findings" are EMPIRICAL (measured 2026-10-12, sources named).
-> "Plan" is FORWARD-LOOKING INTENT: **no code has been changed for this yet.**
+> **Plan steps 1-5 are BUILT and rehearsed against the fake relay (`bfd0ff7`,
+> installed); step 6, the arm itself, is NOT done.** The PARK question is open.
 > Key phrase for a new session: **GRIPPER-HANDOFF-2026-10-12**.
 
 ## What the user asked (2026-10-12)
@@ -84,7 +85,35 @@ Either way the station must KNOW a gripper is fitted (see plan step 1): a
 description without the gripper lets the body guard drive it into things, and
 a description with one that is not fitted puts teleop's tip 105 mm off.
 
-## Plan (not started)
+## Where it stands (2026-10-12, later)
+
+Built in `bfd0ff7` and installed: `ARM_END_EFFECTOR` in `ros.env` (NOT yet
+set on the station, so the arm still runs bare), the gripper controller on the
+real-arm launch, and the bridge driving gripper type 4. Rehearsed against
+`scripts/fake_mycobot_relay.py` with the real plugin and controllers: the
+plugin sends 8 names and 7 positions with `gripper_joint` 7th; one startup read
+and no send until asked; holding "close" sent 98 down to 1, a toggle 3 up to 99.
+
+**Measured while building it:** pymycobot 4.0.7 answers a gripper call in
+~9 ms when the board replies, and BLOCKS ~900 ms when it does not. The bridge is
+single threaded, so it never commands a gripper that did not answer its startup
+read, and switches the gripper off after any send slower than 0.5 s. Also: the
+plugin accepts a state message WITHOUT the gripper's names (it holds the
+gripper at its initial value, no crash); the `out_of_range` trap is about array
+lengths, not missing names.
+
+**Next, needing the user:**
+1. Add `ARM_END_EFFECTOR=flexible_gripper` to `~/.config/arm_station/ros.env`
+   (back it up first), with the gripper fitted and its cable in the arm's end.
+2. Open the icon. The bridge's log line says either "the flexible_gripper reads
+   N" or "did not answer a read ... will NOT be commanded". That read moves
+   nothing.
+3. First open/close on the arm: pasted approval (CLAUDE.md). Check which way
+   0-100 runs; if 100 is closed, set the bridge's `gripper_open_value` to 0.
+4. Decide PARK with a gripper (options above) BEFORE shutting down with the
+   gripper on: the current park pose was never checked with it fitted.
+
+## Plan (steps 1-5 built; kept for the reasoning)
 
 1. `ros.env` gains `ARM_END_EFFECTOR` (default `none`); `arm_stack.sh`
    `select_arm` passes it instead of the hard-coded `none`.
