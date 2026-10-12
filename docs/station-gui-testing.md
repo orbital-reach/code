@@ -1287,6 +1287,30 @@ line under it says which.
 **Screen words carry no decision ids.** "(D-026)" went into the SHUT DOWN
 confirmation's text and was caught on re-read. Ids go in the comment above.
 
+### A PyKDL solver built on a temporary chain reads freed memory (2026-10-12)
+
+`kdl.ChainFkSolverPos_recursive(build_chain(...)[0])` keeps a reference to the
+chain that Python does not count, so the chain can be freed while the solver
+still uses it. Nothing raises. Writing the gripper-park clearance test, one
+FK came back as:
+
+```
+fk.JntToCart(q, f, seg) returned -4 and a zero frame at exactly HOME; 1e-6 rad away it returned plausible numbers
+```
+
+The test said the gripper touched the table at HOME (-0.02 mm) when it is 81 mm
+up. **Bind the chain to a name that lives as long as the solver**, and assert
+`JntToCart(...) >= 0`: a "plausible" number from freed memory is the dangerous
+case, and only the return code says so. Scratch scripts that kept their chains
+in a dict were fine, which is why the two disagreed.
+
+**And a negative control earned its keep the same day:** breaking teleop to
+fall back to the bare park pose with a gripper fitted was MISSED by the new
+"no pose, no PARK" test. It ran 50 ticks and asserted the bare pose was never
+reached - too few ticks for the HOME leg to finish, so it passed vacuously.
+Rewritten to assert PARK never starts (mode stays CARTESIAN, nothing sent),
+it catches it.
+
 ## 5. What the Pi actually has
 
 ```

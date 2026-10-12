@@ -134,6 +134,44 @@ lengths, not missing names.
   (a render of both) before changing it. It moves the jaws' plane, so it
   changes where the fingertips are, which teleop steers.
 
+## PARK with the gripper on (BUILT 2026-10-12, `e6b5014`; NOT run on the arm)
+
+The operator: PARK must work with the gripper on; the station has to know it
+is fitted and plan for it. It knows from `ARM_END_EFFECTOR` (ros.env), which
+now reaches teleop and `arm_power` as `end_effector`.
+
+**Why the bare pose cannot be used.** The base's collision box starts at z 0,
+so the tabletop is z 0. In the proven resting pose the model puts the flange
+6.8 mm below that: the folded wrist LIES ON THE TABLE, which is also why it
+holds when power is cut. With the gripper fitted (mount +45 deg, below) the
+same pose puts the gripper 73.5 mm into the table.
+
+**The gripper's pose**, `park_positions_flexible_gripper` in
+`arm_hardware/config/mycobot_teleop.yaml`: joints 1-3 as the proven pose
+(-2.81, -79.89, -73.47 deg), joint4 10, joint5 150, joint6 155 deg. Found by
+sweep (scratch FK): with joints 1-4 as proven no joint5/6 keeps the gripper
+off the table (best -20 mm); sweeping 4/5/6 with the wrist still at table
+level found 17, and of those only the joint4 ~ +10 family's straight line from
+HOME stays clear (the -60 family dips under the table or into the base on the
+way). By the guard's own hull, jaws swept across their stroke: the gripper is
+>= 12.5 mm above the table all along the line from HOME, 17.8 mm at rest.
+`test_flexible_gripper.py` holds the 10 mm floor; no gripper corner entered
+the base or links 1-4 in the scratch check.
+
+**Unknown until run on the arm:** the wrist sits ~10 mm higher than in the
+proven pose, so it may not rest on the table and may drop when power is cut.
+That is the approved run: TURN ARM OFF with the gripper on, watched; then the
+pose read back at the next power-on, against the pose before the cut.
+
+Teleop with a gripper and no pose of its own: PARK never starts, so
+`arm_power` times out at PARKING and cuts nothing. `arm_power` with no pose of
+its own: refuses to start.
+
+**The mount (`mount_yaw`, +45 deg).** "45 deg clockwise from the sim view":
+the station's RViz camera sits at (0.505, 0.475, 0.852) m looking down at
+HOME, where the flange's +z points away from it (view . z = 0.75), so
+clockwise on screen is +yaw.
+
 ## Plan (steps 1-5 built; kept for the reasoning)
 
 1. `ros.env` gains `ARM_END_EFFECTOR` (default `none`); `arm_stack.sh`
