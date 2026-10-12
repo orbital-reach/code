@@ -1,5 +1,15 @@
 # Remote wake and reset for the camera Pi, with an ESP32
 
+> **2026-10-11: the ESP32 is no longer the waker.** The camera Pi's power brick
+> is plugged into a Matter smart plug, and RESTART CAMERAS and
+> `scripts/pi_wake.sh` power-cycle that plug after a clean halt. **Section 15
+> is EMPIRICAL**: the plug was paired, switched, and drove two full restarts on
+> 2026-10-11, one by hand and one through the station's node. The ESP32 is
+> detached. Sections 4 to 14 describe it as it was built and stay as the
+> record, and as the way back if it is reattached: its firmware in
+> `firmware/remote_power/` is unchanged, and the station's ESP32 code is in
+> git history (`09b0c03` and before).
+>
 > STATUS: MIXED. **Section 2 and the stage 1 result in section 7 are
 > EMPIRICAL**, measured on the camera Pi on 2026-09-29. **The GPIO3 wake works on
 > this board.** Section 11 (the ESP32, flashed and answering on the network) is
@@ -100,7 +110,10 @@ Recorded so this is not re-litigated later.
   `e1000e` with `power/wakeup` = `enabled`, so WoL is available *there*.)
 - **Switching mains with a relay:** works, and is what a commercial smart plug
   does, but it is mains wiring and it power-cycles rather than halts. Kept as a
-  fallback, not the plan.
+  fallback, not the plan. **Superseded 2026-10-11:** a commercial Matter plug
+  now does exactly this, with no mains wiring of our own, and it cycles only
+  after a clean halt, so "power-cycles rather than halts" no longer applies
+  (section 15).
 - **Switching the Pi's 5 V line:** **rejected.** The board has logged
   `Undervoltage detected!` (see section 8), and relay contacts plus extra
   connectors add resistance exactly in the path that is already marginal. This
@@ -607,6 +620,11 @@ Only the last row needs J2, and the evidence for it is thin. The Pi needed a
 hand at the power switch once on 2026-09-29, while it was still running the
 GNOME desktop.
 
+**2026-10-11:** the Matter plug (section 15) can do the last row's job too: it
+cuts the brick. The station does that only to a Pi that does not answer ping
+at all, which covers halted, hung and unpowered alike. A Pi that answers is
+never cut. J2 is still not built, and is not needed for this.
+
 ### The cheaper option, kept in mind and **not** enabled
 
 The BCM2711 has a hardware watchdog timer. When systemd is told to use it, the
@@ -673,6 +691,15 @@ J2 second.**
   section 11, each with the text it showed.
 
 ## 14. RESTART CAMERAS, from the station (built 2026-09-29)
+
+> **Superseded in part, 2026-10-11.** Steps 1 and 3 below were the ESP32's.
+> The plug replaced it: step 1 now reads the plug's on/off state, and step 3
+> waits 30 s after ping goes quiet and then switches the plug off for 5 s and
+> on again, once. Section 15 has the new sequence and its measured timings.
+> **The sudoers line below is installed** (`sudo -n -l` listed it on
+> 2026-10-11), and a full restart has run through `camera_pi_power`. A press of
+> the button itself, from the icon, is still to be done. The steps are kept as
+> they were built.
 
 > **Status:** code built and tested against fakes (`test_camera_pi_power.py`).
 > Against the real hardware, the read-only half is verified: the node reports
@@ -780,6 +807,13 @@ To check the sudoers line from the OptiPlex without shutting anything down:
 ssh -o BatchMode=yes orbitalreach@192.168.0.246 'sudo -n -l /usr/sbin/shutdown -h now; ls /etc/sudoers.d/'
 ```
 
+To check the plug (2026-10-11) without switching it. Through a pipe, never
+into a file: section 15 says why.
+
+```bash
+/snap/bin/chip-tool onoff read on-off 1 1 2>&1 | grep -a "Data ="     # Data = true, means ON
+```
+
 ### The SSH-login crashes do not involve the button
 
 On 2026-09-29 the Pi hard-crashed twice as VS Code Remote-SSH connected to it
@@ -807,3 +841,195 @@ is not at risk from this, but the supply behind it is still marginal
 - **A state that clears itself reads as "it did nothing".** That is the symptom
   above. A failure has to stay on screen until someone has had a chance to read
   it.
+
+## 15. The Matter plug: RESTART CAMERAS without the ESP32 (2026-10-11)
+
+> **Status: EMPIRICAL**, measured on the OptiPlex and the camera Pi on
+> 2026-10-11, except where a number is marked ESTIMATED. Why this plug and not
+> another is D-023 in `station-decisions.md`.
+
+The camera Pi's power brick is plugged into a **Linkind Matter smart plug**
+(it reports itself as Leedarson `Smart Plug`, firmware `1.00.00`). The
+OptiPlex controls it with the `chip-tool` snap (`v1.5.1.0+snap`, revision 315)
+over `arm-wireless`. There is no cloud, account or phone app anywhere in the
+path, which matters because the Archer has no WAN.
+
+| Fact | Value |
+|---|---|
+| Matter node id, endpoint | **1**, **1** |
+| Address | `192.168.0.247` by DHCP on 2026-10-11. chip-tool finds it by mDNS each time, so a new address is harmless |
+| Clusters | Identify, Groups, OnOff, Descriptor. **No power metering** |
+| After a power cut | `start-up-on-off` = 1 (ON), written and read back. It shipped as null, which means "restore previous" |
+| One chip-tool command | 2.3 s, every time, for reads and switches alike |
+| Pairing state | `~/snap/chip-tool/common/chip_tool_config.ini` and `chip_tool_config.alpha.ini`; backup in `~/.config/arm_station/chip-tool-backup/` (mode 700) |
+
+### What a restart does now
+
+`src/arm_station/arm_station/power/sequence.py` is the authority; in short:
+
+1. **CHECKING:** read the plug. Unreadable: stop, `FAILED_NO_WAKER`. Reads
+   OFF while the Pi answers ping: stop too, because then the plug is not what
+   powers the Pi, and nothing could turn it back on after a shutdown.
+2. **STOPPING:** `sudo -n /usr/sbin/shutdown -h now` over SSH, then wait up
+   to 60 s for ping to stop, then **30 s more**, then check ping once again.
+   A Pi that answers at any point here is never cut: `FAILED_SHUTDOWN`.
+3. **WAKING:** plug off, 5 s, plug on. Each switch is tried up to 3 times,
+   and counts only when the plug reports `status = 0x00 (SUCCESS)`.
+4. **BOOTING:** wait up to 150 s for ping. One power cycle only: a second
+   would cut a Pi that might be mid-boot.
+
+A Pi that does not answer at all skips step 2 and is cycled at once (or, if
+the plug is off, just switched on). **Power is never cut while the Pi answers
+ping.** That is the difference from the ESP32: a GPIO3 pulse did nothing to a
+running Pi and could be repeated freely, and a power cut on a Pi still writing
+its SD card can corrupt it.
+
+`scripts/pi_wake.sh` does steps 3 and 4 by hand, under the same rule: it
+refuses while the Pi answers, and waits until the Pi has been silent for 30 s
+before it cuts anything. On 2026-10-11 it refused on the running Pi, as it
+should, without switching the plug.
+
+### Measured
+
+**By hand** (a throwaway script, the same steps), 2026-10-11 22:10, times from
+the shutdown command:
+
+| Step | Time |
+|---|---|
+| Pi's journal: `System is powering down` | 2.0 s |
+| Pi's journal: `Syncing filesystems and block devices`, then `Journal stopped` | 6.5 s |
+| Ping stops | 8.0 s |
+| 30 s margin over; plug off | 41.4 s |
+| Plug on, after 5 s | 48.7 s |
+| Ping back | 89.3 s (40.6 s after plug on) |
+| SSH back | 91.8 s |
+
+**Through `camera_pi_power`**, 2026-10-11 22:53, the installed node started
+the way the icon starts it (`env -i`, log to a file in `/tmp`), on
+`ROS_DOMAIN_ID=77` so nothing reached a station:
+
+| From the request | Report |
+|---|---|
+| 0.0 s | `CHECKING` |
+| 2.3 s | the plug reads ON; `STOPPING` |
+| 42.5 s | `WAKING` |
+| 44.9 s | plug switched off |
+| 52.2 s | plug switched on; `BOOTING` |
+| **94.6 s** | **`UP`** |
+
+The first boot from the plug, from plug on: ping 42.4 s, SSH 44.9 s. All three
+boots from the plug (22:07, 22:11, 22:54): `throttled=0x0` and no
+`Undervoltage detected!`. The boot before them, at 21:37 with the brick still
+in the wall, had one `Undervoltage detected!` 13 s in and `throttled=0x50000`,
+so the plug did not add a problem; three boots are too few to say it removed
+one. Both clean halts end with `Syncing filesystems and block devices` before
+`Journal stopped`.
+
+**ESTIMATED, not measured:** the 30 s margin (`HALT_SETTLE_S`) and the 5 s
+off time (`OFF_S`). What the Pi does after its journal stops (the final
+unmount and sync) cannot be seen from the network, and this plug has no power
+reading that would show the board going idle. 30 s was chosen to be generous;
+it costs about 25 s a restart. A serial console on the Pi's UART, or a plug
+with power metering, would measure it.
+
+**Not caused by the plug:** the Pi's FAT boot partition logs this on every
+boot, and did on the four boots before the plug existed:
+
+```
+There are differences between boot sector and its backup.
+```
+
+`fsck.fat` calls it "mostly harmless", and it is the same with clean and hard
+power-offs alike.
+
+### One-time setup on a station host
+
+Bluetooth is needed only to pair. The OptiPlex has none built in
+(`/sys/class/bluetooth` did not exist), so it has a TP-Link UB500 adapter.
+It needed nothing installed: kernel 7.0 loads `rtl_bt/rtl8761bu_fw.bin`,
+which `linux-firmware` already ships. Ignore guides that blacklist `btusb` and
+build Realtek's driver; they are for kernels before 5.16. Then:
+
+```bash
+sudo snap install chip-tool          # connects bluez, network, avahi-observe by itself
+```
+
+A store-bought Matter device only pairs against the **production** root
+certificates, and the snap ships only test ones. The snap is strictly confined
+and can read nothing in your home except its own folder, so they go there:
+
+```bash
+git clone --depth 1 --filter=blob:none --sparse https://github.com/project-chip/connectedhomeip.git
+cd connectedhomeip && git sparse-checkout set credentials/production/paa-root-certs
+mkdir -p ~/snap/chip-tool/common/paa-root-certs && cp credentials/production/paa-root-certs/* ~/snap/chip-tool/common/paa-root-certs/
+```
+
+That was 145 files on 2026-10-11 (repo `becff2b`). Then pair it with the
+plug's 11-digit code, freshly plugged in (its pairing window closes after a
+while; unplug it and plug it back in to reopen it). **Not under sudo:**
+
+```bash
+read -rs -p "arm-wireless password: " PW; echo
+read -r -p "11-digit setup code: " CODE; CODE=${CODE//[^0-9]/}
+chip-tool pairing code-wifi 1 arm-wireless "$PW" "$CODE" --paa-trust-store-path ~/snap/chip-tool/common/paa-root-certs 2>&1 | tee ~/snap/chip-tool/common/pair.log | tail -15
+unset PW
+chip-tool onoff write start-up-on-off 1 1 1      # come back ON after a power cut
+```
+
+It took 35 s and ended `Device commissioning completed with success`. The log
+does not contain the Wi-Fi password; it says only `Setting wifi credentials
+from parameters`. **Photograph the plug's QR code before anything else:** if
+the code is lost, the plug can never be paired again.
+
+### Traps hit while building it
+
+- **chip-tool prints nothing, and exits 0, when its output is a file.** Any
+  file, even one in its own folder. AppArmor denies the snap the inherited file
+  handle, and the kernel log has one line per attempt:
+
+  ```
+  apparmor="DENIED" operation="file_inherit" class="file" profile="/snap/snapd/28254/usr/lib/snapd/snap-confine" name="/tmp/...
+  ```
+
+  It first looked like an `env -i` problem, because that was the run with a
+  redirect. It is not. Pipes always work (`| tee` is fine, as above), and
+  that is how the node and `pi_wake.sh` read it. Because the exit code is 0
+  either way, both judge chip-tool only by its output: `Data = true,` /
+  `Data = false,` for a read, `status = 0x00 (SUCCESS)` for a switch.
+- **`sudo chip-tool` keeps its pairing in `/root`.** The snap stores state in
+  `$SNAP_USER_COMMON`, which is the HOME of whoever runs it. Paired under sudo,
+  the station (running as you) would find no plug. Upstream's docs use sudo;
+  here nothing needs it, Bluetooth included.
+- **`/snap/bin` is not on the PATH the icon's `env -i` launch gives.** The node
+  calls `/snap/bin/chip-tool` by full path.
+- **A `<placeholder>` pasted into bash is a redirect.** Copying a command that
+  had `<11-digit-code>` in it ran nothing and said only:
+
+  ```
+  bash: 11-digit-code: No such file or directory
+  ```
+
+  Commands for someone else to paste should read their values with `read`, as
+  above, never contain angle brackets.
+- **The pairing files hold the fabric's private key.** Whoever has them
+  controls the plug. Lose them and the plug must be factory reset and paired
+  again. Back them up outside the repo; never commit them.
+- **Following a log with `tail -f | awk` can print nothing.** `mawk`, Ubuntu's
+  awk, buffers piped input, so a watcher waiting for `camera Pi: UP` sat out
+  its whole timeout while the restart had already finished. The node's log had
+  every line. Use `grep --line-buffered`, or `awk -W interactive`, or just read
+  the log afterwards.
+- **The Pi's brick was moved while the Pi was running** (2026-10-11 ~22:06),
+  before it had been shut down. It came back fine, with no filesystem repair,
+  but that was luck. Halt it first: `pi_wake.sh` and the node will not cut a
+  running Pi, and a person unplugging it should not either.
+
+### Still open
+
+- **A press of RESTART CAMERAS from the icon**, with the operator watching the
+  cameras window. Everything under the button has run; the click itself has
+  not, since the change.
+- **The 30 s margin is ESTIMATED.** See "Measured" above.
+- **No USB camera enumerated on the Pi on 2026-10-11**, on each boot checked
+  (21:37, 22:07, 22:54). The hub enumerates; nothing is on it. The
+  operator said the hub is on. Not investigated; not a power-path finding.

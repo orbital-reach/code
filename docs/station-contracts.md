@@ -77,7 +77,7 @@ intended to land on button 4 as reserved.
 | `/station/camera_pi/power` | `std_msgs/String` | transient-local, depth 1 | `camera_pi_power` |
 
 The two `camera_pi` topics are the RESTART CAMERAS button (invariant 5: the GUI
-asks, a node owns the SSH and the relay). **The request is never latched**,
+asks, a node owns the SSH and the power plug). **The request is never latched**,
 because a latched request would restart the Pi each time `camera_pi_power`
 restarts. The state is one code from `power/sequence.py`, and the button is drawn
 from it and never from the click. `remote-power.md` section 14 has the details;
@@ -237,7 +237,7 @@ on the contents of config files rather than trusting them.
 | `test_rviz_view.py` | the arm view's RViz starts `--fullscreen` on the station config with the right `use_sim_time`, only on X11; its window is matched by class as well as title and withdrawn before it is adopted; a dead RViz is restarted; an X display means the station asks for xcb unless a platform was chosen |
 | `test_station_rviz.py` | `station_arm.rviz` has no display or tool that can drive the arm (invariant 4), and otherwise shows exactly what `view_arm.rviz` shows, from the same viewpoint |
 | `test_camera_view.py` | STANDBY drops the last frame, WAITING keeps it, `swap`/`promote`/drag move tiles between grid and strip, enlarging does not reorder them, and a tap is not swallowed by the drag threshold |
-| `test_camera_pi_power.py` | a restart checks the ESP32 before shutting anything down, is judged by ping, presses again after a lost pulse; the request topic is never latched; the RESTART button is drawn from the node's report and asks before sending |
+| `test_camera_pi_power.py` | a restart reads the plug before shutting anything down, is judged by ping, and never cuts power while the Pi answers; a plug that will not switch is tried again, and reading chip-tool's log fails closed; the request topic is never latched; the RESTART button is drawn from the node's report and asks before sending |
 | `test_log_events.py` | station events (cameras, camera computer, mission steps) reach the MISSION LOG once each, with a time, in the real catalog's words, and never replace the summary line |
 | `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays — **not written**, needs the simulator half |
 | `test_station_launcher.py` | the `.desktop` `Exec` path exists, and `run_station.sh --check` builds its own ROS environment under `env -i` — a desktop icon reads no `~/.bashrc` |

@@ -971,3 +971,48 @@ limit sits above Fast, so it never trims a teleop stream.
   `SPEED_SHARES[normal]` up, to keep Normal where the operator chose it.
 - A reason for speed to persist across restarts, such as the youngest groups
   always starting slow. Then a `default_speed` parameter, set per machine.
+
+### D-023 · The camera Pi is restarted by a Matter smart plug, not the ESP32
+*2026-10-11*
+
+The operator moved the camera Pi's power brick onto a Matter smart plug
+(Linkind, made by Leedarson) and asked for RESTART CAMERAS to use it instead
+of the ESP32, which is now detached. The station switches the plug itself
+with the `chip-tool` snap over `arm-wireless`, with no cloud, account or app.
+A restart shuts the Pi down over SSH, waits until it has been silent for
+30 s, then cycles the plug once. **Power is never cut while the Pi answers
+ping.** Measured on 2026-10-11: two full restarts, 92 s by hand and 94.6 s
+through `camera_pi_power`, both with a clean halt and a clean boot.
+`docs/remote-power.md` section 15; `test_camera_pi_power.py`.
+
+The plug does both halves the ESP32 plan needed. It wakes a halted Pi, like
+the GPIO3 relay, and it can also recover a hung one, which was the J2 line's
+job and was never built. And it needs no soldering or wiring.
+
+**Rejected:**
+- *Tuya / Smart Life plugs* (the XS-SSA01, Eightree's 15 A). Setting them
+  up goes through Tuya's cloud, and the Archer has no WAN.
+- *A Shelly Plug US Gen4, or an Athom plug sold with ESPHome.* Better on
+  paper: setup from a browser, plain HTTP, and a power reading that would
+  turn the 30 s margin into a measurement. Not what was bought, and Athom is
+  not on Amazon.
+- *Keeping the ESP32 path in the code beside the plug.* It is not attached,
+  so it could not be tested, and an untested path in a power sequence is a
+  liability. It is in git history (`09b0c03` and before), and its firmware
+  is unchanged.
+- *Cutting power to a Pi that answers but will not shut down.* That risks
+  its SD card; the button reports `FAILED_SHUTDOWN` instead.
+- *Putting the cameras' hub on the plug*, which was the first idea. The
+  operator chose the Pi. The cameras are still not power-cycled by a
+  restart.
+
+**Would be overturned by:**
+- **SD card damage after a plug restart.** Then the margin is too short, or
+  needs measuring: a plug with power metering, or the Pi's serial console.
+- **The ESP32 coming back.** Then decide whether it replaces the plug or
+  backs it up; this code has no place for two wakers.
+- **`arm-wireless` going away**, for example in the school's VLAN plan. The
+  plug only knows that network, and has to be paired again to join another.
+- **A `chip-tool` update that changes its log.** The node then reads nothing,
+  says `FAILED_NO_WAKER`, and shuts nothing down. That fails safe, but it
+  fails.

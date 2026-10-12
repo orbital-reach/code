@@ -1303,6 +1303,16 @@ together.
 - [ ] **Keep a failed restart's message on screen until the next press** (offered,
   not decided). Today it is gone after 30 s, which read as "the button does
   nothing".
+- [x] **RESTART CAMERAS power-cycles a Matter smart plug instead of the ESP32**
+  (2026-10-11, D-023, `remote-power.md` section 15). The sudoers line above turned
+  out to be installed, and a full restart has run through `camera_pi_power`, from
+  the installed code in the icon's `env -i` environment: `UP` 94.6 s after the
+  request.
+- [ ] **One press of RESTART CAMERAS from the icon**, with someone watching the
+  cameras window. Everything under the button has run since the change, but not the
+  click.
+- [ ] **No USB camera on the camera Pi on 2026-10-11**, on each boot checked; the hub
+  enumerates with nothing on it (`remote-power.md` section 15, "Still open").
 - [ ] **The camera Pi crashes when VS Code Remote-SSH connects** (`camera-pi-runbook.md`
   section 5); plain SSH, including the button's, does not. The fixes (a plain
   terminal, then a new supply) are written down and **held by the user: do not act

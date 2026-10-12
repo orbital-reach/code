@@ -15,7 +15,11 @@ waking this board remotely: **built and working since 2026-09-29.** After a
 `sudo shutdown -h now`, run `scripts/pi_wake.sh` on the OptiPlex. The station's
 **RESTART CAMERAS** button does both (section 14 there; it needs a one-time sudoers
 line on this Pi). Remote *reset* of a hung board is not built (on hold, section 12
-there).
+there). **Since 2026-10-11 the waker is a Matter smart plug on this Pi's power
+brick, not the ESP32** (section 15 there). `pi_wake.sh` now power-cycles it,
+and refuses while the Pi answers ping, so halt the Pi first. Because it cuts
+power, the plug also recovers a hung board. Never unplug the Pi's brick while
+the Pi is running.
 **This file is what to type.**
 
 ---

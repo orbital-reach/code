@@ -1,66 +1,78 @@
 """Restarting the camera Pi: what happens, in what order, with no ROS in sight.
 
-The camera Pi can be shut down over SSH and woken by the remote-power ESP32,
-which pulses a relay across its header pins 5 and 6 (docs/remote-power.md).
-Put together, those two are a restart that also works on a Pi that is already
-off. This module is the order they happen in; `camera_pi_power.py` supplies the
-real SSH, ping and HTTP, and the tests supply fakes.
+The camera Pi can be shut down over SSH, and its power brick is plugged into
+a Matter smart plug that the station host switches (docs/remote-power.md
+section 15). Put together, those two are a restart that also works on a Pi
+that is already off. This module is the order they happen in;
+`camera_pi_power.py` supplies the real SSH, ping and plug, and the tests
+supply fakes.
 
 **Why not just `sudo reboot`?** It would do the same to a running Pi, and
 nothing at all to a halted one. This path turns a halted Pi back on too,
-and every restart exercises the wake, so a broken relay shows up on a day
+and every restart exercises the plug, so a broken plug shows up on a day
 nobody needed it.
 
-**The ESP32 is checked before anything is shut down.** Without it, a restart
-with the ESP32 unplugged would turn the Pi off and leave it off, with nobody in
-the trailer to press anything. The check is a read-only GET of the button,
-which the ESP32 answers without pressing it.
+**The plug is checked before anything is shut down.** Without it, a restart
+with the plug unreachable would turn the Pi off and leave it off, with nobody
+in the trailer to press anything. The check reads the plug's on/off state,
+which switches nothing. A plug that reads OFF while the Pi answers ping is
+not what powers the Pi, so that stops the restart too.
 
-**Every judgement is made by ping, never by an exit code.** `ssh ... shutdown`
-commonly exits 255 because the Pi closes the connection while shutting down,
-and reading that as "it failed" would stop here with the Pi going down anyway.
-Only the two answers that definitely mean nothing happened (see
-`ShutdownRefused`) end the sequence early.
+**Every judgement about the Pi is made by ping, never by an exit code.**
+`ssh ... shutdown` commonly exits 255 because the Pi closes the connection
+while shutting down, and reading that as "it failed" would stop here with the
+Pi going down anyway. Only the two answers that definitely mean nothing
+happened (see `ShutdownRefused`) end the sequence early.
 
-**A wake pulse on a running or booting Pi does nothing** (stage 1 and 2 of
-docs/remote-power.md), so pressing a second time when the first seems not to
-have taken is always safe. That is what `WAKE_TRIES` is for: ping goes quiet a
-few seconds before the Pi has actually halted, and a pulse inside that window
-is lost.
+**Power is never cut while the Pi answers ping.** Until 2026-10-11 the waker
+was an ESP32 pulsing GPIO3, which does nothing to a running Pi, so a wake
+could be repeated freely. Cutting power is not like that: on a Pi that is
+still writing to its SD card it can corrupt it. So the sequence waits
+`HALT_SETTLE_S` after ping goes quiet, checks once more, and cycles the
+plug once. A Pi that never answered at all is cycled straight away: it is
+halted, hung or unpowered, and a power cycle is the remedy for all three.
 """
 
 # The states this reports, which are also what /station/camera_pi/power
 # carries. Stable codes, never words: the GUI looks up what to say, the same
-# rule health/codes.py follows (contracts section 3).
+# rule health/codes.py follows (contracts section 3). The names date from the
+# ESP32: WAKING is now the plug's off-and-on, and a "waker" is the plug.
 UNKNOWN = 'UNKNOWN'          # nothing measured yet
 UP = 'UP'                    # answering ping
 OFF = 'OFF'                  # not answering ping: halted, unplugged or off the network
-CHECKING = 'CHECKING'        # asking the ESP32 whether it can wake the Pi
+CHECKING = 'CHECKING'        # reading the plug, to be sure it can turn the Pi back on
 STOPPING = 'STOPPING'        # shutdown sent, waiting for the Pi to go quiet
-WAKING = 'WAKING'            # pressing the wake relay
-BOOTING = 'BOOTING'          # pressed; waiting for the Pi to answer
-FAILED_NO_WAKER = 'FAILED_NO_WAKER'  # ESP32 unreachable or refused the password
+WAKING = 'WAKING'            # switching the plug off and on
+BOOTING = 'BOOTING'          # plug on; waiting for the Pi to answer
+FAILED_NO_WAKER = 'FAILED_NO_WAKER'  # plug unreachable, did not switch, or not the Pi's
 FAILED_SHUTDOWN = 'FAILED_SHUTDOWN'  # SSH or sudo refused, or still answering; still running
-FAILED_BOOT = 'FAILED_BOOT'          # pressed, and it never came back
+FAILED_BOOT = 'FAILED_BOOT'          # plug back on, and it never came back
 
 BUSY = frozenset({CHECKING, STOPPING, WAKING, BOOTING})
 FAILED = frozenset({FAILED_NO_WAKER, FAILED_SHUTDOWN, FAILED_BOOT})
 STATES = frozenset({UNKNOWN, UP, OFF}) | BUSY | FAILED
 
 # How long the Pi may keep answering after it was told to shut down. A clean
-# shutdown takes it off the network in well under half a minute.
+# shutdown took it off the network in 8 s on 2026-10-11.
 STOP_TIMEOUT_S = 60.0
 
-# Ping goes quiet when the network stops, which is before the Pi has halted,
-# and GPIO3 only wakes a Pi that HAS halted. So wait this long before
-# pressing. Too short costs one wasted press, which WAKE_TRIES covers.
-HALT_SETTLE_S = 15.0
+# Ping goes quiet before the Pi has halted: on 2026-10-11 its journal stopped
+# at 6.5 s and ping at 8.0 s, and what it does after that (unmount, final
+# sync) cannot be seen from here - the plug has no power reading to show it.
+# ESTIMATED: 30 s is a margin chosen to be generous, not measured to be
+# enough. It is the value the one hand-run cycle used, and that boot was clean.
+HALT_SETTLE_S = 30.0
 
-# From press to answering ping. Stage 2 measured about 90 s from shutdown to
-# boot, including a person walking over to press the button.
+# How long the plug stays off. ESTIMATED, not measured: long enough for the
+# brick's output to fall, and the hand-run cycle used it.
+OFF_S = 5.0
+
+# From plug on to answering ping: 42.4 s and 40.6 s on 2026-10-11.
 BOOT_TIMEOUT_S = 150.0
 
-WAKE_TRIES = 2
+# The plug answers in about 2.3 s; a command that fails is tried again before
+# giving up, because giving up after OFF leaves the Pi with no power.
+PLUG_TRIES = 3
 
 POLL_S = 2.0
 
@@ -87,22 +99,35 @@ def _wait_for(condition, timeout_s, io) -> bool:
         io.sleep(POLL_S)
 
 
+def _switch(io, on) -> bool:
+    for _ in range(PLUG_TRIES):
+        if io.set_plug(on):
+            return True
+    return False
+
+
 def restart(io, report) -> str:
     """Turn the camera Pi off if it is on, then on again. Returns the last state.
 
-    `io` provides answers(), waker_ready(), shutdown(), press(), now() and
-    sleep(seconds); `report(state)` is called at each step. sleep() may raise
-    `Stopped`, which is left to the caller.
+    `io` provides answers(), plug_is_on() (True, False, or None when the plug
+    cannot be read), set_plug(on) (True once the plug confirmed it),
+    shutdown(), now() and sleep(seconds); `report(state)` is called at each
+    step. sleep() may raise `Stopped`, which is left to the caller.
     """
     def say(state):
         report(state)
         return state
 
     say(CHECKING)
-    if not io.waker_ready():
+    plug_on = io.plug_is_on()
+    if plug_on is None:
         return say(FAILED_NO_WAKER)
 
     if io.answers():
+        if not plug_on:
+            # Something else is powering the Pi: cutting this plug would do
+            # nothing, and nothing could turn the Pi back on after a shutdown.
+            return say(FAILED_NO_WAKER)
         say(STOPPING)
         try:
             io.shutdown()
@@ -111,12 +136,19 @@ def restart(io, report) -> str:
         if not _wait_for(lambda: not io.answers(), STOP_TIMEOUT_S, io):
             return say(FAILED_SHUTDOWN)
         io.sleep(HALT_SETTLE_S)
+        if io.answers():
+            # Back up, or never really down: never cut power under it.
+            return say(FAILED_SHUTDOWN)
 
-    for _ in range(WAKE_TRIES):
-        say(WAKING)
-        if not io.press():
+    say(WAKING)
+    if plug_on:
+        if not _switch(io, False):
             return say(FAILED_NO_WAKER)
-        say(BOOTING)
-        if _wait_for(io.answers, BOOT_TIMEOUT_S, io):
-            return say(UP)
+        io.sleep(OFF_S)
+    if not _switch(io, True):
+        return say(FAILED_NO_WAKER)
+
+    say(BOOTING)
+    if _wait_for(io.answers, BOOT_TIMEOUT_S, io):
+        return say(UP)
     return say(FAILED_BOOT)

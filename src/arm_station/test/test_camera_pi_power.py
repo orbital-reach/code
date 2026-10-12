@@ -1,34 +1,42 @@
 """Restarting the camera Pi: the order of events, and the button that asks for it.
 
-The sequence runs against a fake Pi with a stepped clock, so none of these
-sleep, ping or SSH anywhere. What the real node does against the real Pi is
-recorded in docs/remote-power.md section 14.
+The sequence runs against a fake Pi on a fake plug with a stepped clock, so
+none of these sleep, ping, SSH or switch anything. What the real node does
+against the real Pi is recorded in docs/remote-power.md sections 14 and 15.
 """
 
 import pytest
 from rclpy.qos import DurabilityPolicy
 
 from arm_station.power import sequence as power
-from arm_station.power.camera_pi_power import REQUEST, read_web_password
+from arm_station.power.camera_pi_power import (REQUEST, command_succeeded,
+                                               read_on_off)
 from arm_station.ui.camera_view import (RESTART_TEXT, RESTARTING_TEXT,
                                         TURN_ON_TEXT, CamerasPanel)
 
 
 class FakePi:
-    """A Pi that halts `halts_after` seconds after shutdown and boots
-    `boots_after` seconds after a press that lands once it has halted."""
+    """A Pi on a plug. It halts `halts_after` seconds after shutdown, and
+    boots `boots_after` seconds after the plug comes on.
 
-    def __init__(self, up=True, waker=True, refuses=False, halts_after=10.0,
-                 boots_after=60.0, presses_work=True, lost_presses=0):
+    It also records what was asked of the plug, and whether power was ever
+    cut while the Pi still answered - the one thing that must never happen.
+    """
+
+    def __init__(self, up=True, plug_on=True, plug_reads=True, refuses=False,
+                 halts_after=10.0, boots_after=60.0, failing_switches=0,
+                 comes_back_after=None):
         self.t = 0.0
         self.up = up
-        self.waker = waker
+        self.plug_on = plug_on
+        self.plug_reads = plug_reads
         self.refuses = refuses
         self.halts_after = halts_after
         self.boots_after = boots_after
-        self.presses_work = presses_work
-        self.lost_presses = lost_presses
+        self.failing_switches = failing_switches
+        self.comes_back_after = comes_back_after
         self.calls = []
+        self.cut_while_up = False
         self._down_at = None
         self._up_at = None
 
@@ -41,13 +49,30 @@ class FakePi:
     def answers(self):
         if self._down_at is not None and self.t >= self._down_at:
             self.up, self._down_at = False, None
+            if self.comes_back_after is not None:
+                self._up_at = self.t + self.comes_back_after
         if self._up_at is not None and self.t >= self._up_at:
             self.up, self._up_at = True, None
         return self.up
 
-    def waker_ready(self):
-        self.calls.append('check')
-        return self.waker
+    def plug_is_on(self):
+        self.calls.append('read')
+        return self.plug_on if self.plug_reads else None
+
+    def set_plug(self, on):
+        self.calls.append('on' if on else 'off')
+        if self.failing_switches:
+            self.failing_switches -= 1
+            return False
+        if not on and self.answers():
+            self.cut_while_up = True
+        if on and not self.plug_on:
+            self._down_at = None
+            self._up_at = self.t + self.boots_after
+        if not on:
+            self.up, self._up_at = False, None
+        self.plug_on = on
+        return True
 
     def shutdown(self):
         self.calls.append('shutdown')
@@ -55,88 +80,138 @@ class FakePi:
             raise power.ShutdownRefused('sudo: a password is required')
         self._down_at = self.t + self.halts_after
 
-    def press(self):
-        self.calls.append('press')
-        if not self.presses_work:
-            return False
-        if self.lost_presses:
-            self.lost_presses -= 1
-            return True
-        if not self.answers():
-            self._up_at = self.t + self.boots_after
-        return True
-
 
 def run(pi):
     states = []
     last = power.restart(pi, states.append)
+    assert not pi.cut_while_up, 'power was cut while the Pi still answered'
     return last, states
 
 
-def test_a_running_pi_is_shut_down_then_woken():
+def test_a_running_pi_is_shut_down_then_power_cycled():
     pi = FakePi()
     last, states = run(pi)
     assert last == power.UP
     assert states == [power.CHECKING, power.STOPPING, power.WAKING,
                       power.BOOTING, power.UP]
-    assert pi.calls == ['check', 'shutdown', 'press']
+    assert pi.calls == ['read', 'shutdown', 'off', 'on']
 
 
-def test_the_esp32_is_checked_before_anything_is_shut_down():
-    """Otherwise an unplugged ESP32 turns a restart into a Pi left off."""
-    pi = FakePi(waker=False)
+def test_power_is_cut_only_after_the_halt_settles():
+    """Ping goes quiet before the Pi has halted; the SD card is still busy."""
+    pi = FakePi(halts_after=10.0)
+    cut_at = []
+    switch = pi.set_plug
+
+    def set_plug(on):
+        if not on:
+            cut_at.append(pi.t)
+        return switch(on)
+    pi.set_plug = set_plug
+    run(pi)
+    assert cut_at and cut_at[0] >= 10.0 + power.HALT_SETTLE_S
+
+
+def test_the_plug_is_checked_before_anything_is_shut_down():
+    """Otherwise an unreachable plug turns a restart into a Pi left off."""
+    pi = FakePi(plug_reads=False)
     last, _ = run(pi)
     assert last == power.FAILED_NO_WAKER
-    assert pi.calls == ['check']
+    assert pi.calls == ['read']
     assert pi.up
 
 
-def test_a_pi_that_is_already_off_is_only_woken():
+def test_a_plug_that_is_not_powering_the_pi_stops_the_restart():
+    """The Pi answers with its plug OFF: it is plugged in somewhere else, and
+    nothing could turn it back on after a shutdown."""
+    pi = FakePi(plug_on=False)
+    last, _ = run(pi)
+    assert last == power.FAILED_NO_WAKER
+    assert pi.calls == ['read']
+    assert pi.up
+
+
+def test_a_pi_that_is_already_off_is_power_cycled_at_once():
+    """Halted, hung or unpowered: a power cycle is the remedy for all three."""
     pi = FakePi(up=False)
     last, states = run(pi)
     assert last == power.UP
     assert power.STOPPING not in states
-    assert pi.calls == ['check', 'press']
+    assert pi.calls == ['read', 'off', 'on']
 
 
-def test_a_refused_shutdown_stops_at_once_and_presses_nothing():
+def test_a_plug_left_off_is_only_switched_on():
+    pi = FakePi(up=False, plug_on=False)
+    last, _ = run(pi)
+    assert last == power.UP
+    assert pi.calls == ['read', 'on']
+
+
+def test_a_refused_shutdown_stops_at_once_and_cuts_nothing():
     pi = FakePi(refuses=True)
     last, _ = run(pi)
     assert last == power.FAILED_SHUTDOWN
-    assert 'press' not in pi.calls
+    assert pi.calls == ['read', 'shutdown']
 
 
-def test_a_pi_that_never_goes_quiet_is_not_pressed():
+def test_a_pi_that_never_goes_quiet_is_not_cut():
     pi = FakePi(halts_after=power.STOP_TIMEOUT_S * 10)
     last, _ = run(pi)
     assert last == power.FAILED_SHUTDOWN
-    assert 'press' not in pi.calls
+    assert 'off' not in pi.calls
 
 
-def test_a_press_lost_before_the_halt_finished_is_pressed_again():
-    """Ping goes quiet before the Pi halts; a pulse in that gap does nothing."""
-    pi = FakePi(lost_presses=1)
+def test_a_pi_that_answers_again_after_going_quiet_is_not_cut():
+    """Rebooted rather than halted, say: it is running, so never cut it."""
+    pi = FakePi(comes_back_after=power.HALT_SETTLE_S / 2)
+    last, _ = run(pi)
+    assert last == power.FAILED_SHUTDOWN
+    assert 'off' not in pi.calls
+
+
+def test_a_switch_that_fails_is_tried_again():
+    pi = FakePi(failing_switches=power.PLUG_TRIES - 1)
     last, _ = run(pi)
     assert last == power.UP
-    assert pi.calls.count('press') == 2
+    assert pi.calls.count('off') == power.PLUG_TRIES
 
 
-def test_it_gives_up_after_the_last_press():
-    pi = FakePi(lost_presses=power.WAKE_TRIES)
-    last, _ = run(pi)
-    assert last == power.FAILED_BOOT
-    assert pi.calls.count('press') == power.WAKE_TRIES
-
-
-def test_a_press_the_esp32_refuses_stops_the_sequence():
-    pi = FakePi(up=False, presses_work=False)
+def test_a_plug_that_will_not_switch_off_stops_the_sequence():
+    pi = FakePi(failing_switches=power.PLUG_TRIES)
     last, _ = run(pi)
     assert last == power.FAILED_NO_WAKER
+    assert 'on' not in pi.calls
+
+
+def test_a_plug_that_will_not_switch_back_on_says_so():
+    """The worst case: the Pi is left with no power. It must not read as UP."""
+    pi = FakePi(up=False)
+    switch = pi.set_plug
+
+    def set_plug(on):
+        if on:
+            pi.calls.append('on')
+            return False
+        return switch(on)
+    pi.set_plug = set_plug
+    last, _ = run(pi)
+    assert last == power.FAILED_NO_WAKER
+    assert pi.calls.count('on') == power.PLUG_TRIES
+
+
+def test_it_gives_up_when_the_pi_never_boots():
+    """One power cycle only: a second would cut a Pi that may be mid-boot."""
+    pi = FakePi(boots_after=power.BOOT_TIMEOUT_S * 10)
+    last, _ = run(pi)
+    assert last == power.FAILED_BOOT
+    assert pi.calls.count('off') == 1
 
 
 def test_every_reported_state_has_a_code():
-    for pi in (FakePi(), FakePi(up=False), FakePi(waker=False),
-               FakePi(refuses=True), FakePi(lost_presses=power.WAKE_TRIES)):
+    for pi in (FakePi(), FakePi(up=False), FakePi(plug_reads=False),
+               FakePi(plug_on=False), FakePi(refuses=True),
+               FakePi(failing_switches=power.PLUG_TRIES),
+               FakePi(boots_after=power.BOOT_TIMEOUT_S * 10)):
         _, states = run(pi)
         assert set(states) <= power.STATES
 
@@ -146,13 +221,37 @@ def test_the_request_topic_is_never_latched():
     assert REQUEST.durability != DurabilityPolicy.TRANSIENT_LOCAL
 
 
-def test_the_web_password_comes_from_the_secrets_file(tmp_path):
-    secrets = tmp_path / 'secrets.yaml'
-    secrets.write_text('wifi_ssid: "x"\nweb_password: "s3cret"\n')
-    assert read_web_password(secrets) == 's3cret'
-    assert read_web_password(tmp_path / 'missing.yaml') is None
-    secrets.write_text('wifi_ssid: "x"\n')
-    assert read_web_password(secrets) is None
+# --- reading chip-tool ------------------------------------------------------
+# Lines as chip-tool v1.5.1.0+snap printed them on 2026-10-11, colour codes and
+# all: it colours its log even into a pipe.
+
+READ_ON = (
+    '\x1b[0;34m[1791773413.008] [11561:11602] [DMG] \t\t\t\t\tCluster = 0x6,\x1b[0m\n'
+    '\x1b[0;34m[1791773413.009] [11561:11602] [DMG] \t\t\t\t\tAttribute = 0x0000_0000,\x1b[0m\n'
+    '\x1b[0;34m[1791773413.009] [11561:11602] [DMG] \t\t\t\tData = true, \x1b[0m\n')
+SWITCHED = (
+    '\x1b[0;34m[1791770299.739] [7239:7275] [DMG] \t\t\t\t\tstatus = 0x00 (SUCCESS),\x1b[0m\n'
+    '\x1b[0;32m[1791770299.739] [7239:7275] [DMG] Received Command Response Status for '
+    'Endpoint=1 Cluster=0x0000_0006 Command=0x0000_0001 Status=0x0\x1b[0m\n')
+
+
+def test_the_plug_state_is_read_from_chip_tools_log():
+    assert read_on_off(READ_ON) is True
+    assert read_on_off(READ_ON.replace('Data = true', 'Data = false')) is False
+
+
+def test_no_reading_is_not_a_reading():
+    """The snap prints NOTHING and exits 0 when its output is a file."""
+    assert read_on_off('') is None
+    assert read_on_off('Run command failure: CHIP Error 0x00000032: Timeout') is None
+    # start-up-on-off reads as a number; it must not pass for the state.
+    assert read_on_off('Data = 1 (unsigned), ') is None
+
+
+def test_a_switch_counts_only_with_the_plugs_success():
+    assert command_succeeded(SWITCHED)
+    assert not command_succeeded('')
+    assert not command_succeeded(SWITCHED.replace('0x00 (SUCCESS)', '0x01 (FAILURE)'))
 
 
 # --- the button -------------------------------------------------------------

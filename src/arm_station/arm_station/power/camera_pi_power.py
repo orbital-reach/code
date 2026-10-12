@@ -5,7 +5,7 @@
 
 Runs on the station host, beside the supervisor. The GUI never touches
 hardware (contracts invariant 5), so the RESTART CAMERAS button publishes a
-request and this node does the SSH and the relay.
+request and this node does the SSH and switches the plug.
 
     /station/camera_pi/restart  std_msgs/Empty   in   volatile, never latched
     /station/camera_pi/power    std_msgs/String  out  transient-local; a code
@@ -16,20 +16,17 @@ replayed to every new subscriber, so restarting this node would restart the
 Pi. A request that arrives while one is running is ignored.
 
 What the restart does and why is in power/sequence.py. What it needs outside
-this repo, once per machine, is in docs/remote-power.md section 14: an SSH
-key on the Pi, and a sudoers line letting that key run exactly
-`shutdown -h now`.
+this repo, once per machine, is in docs/remote-power.md sections 14 and 15:
+an SSH key on the Pi, a sudoers line letting that key run exactly
+`shutdown -h now`, and the plug paired to this host's `chip-tool`.
 """
 
+import re
 import subprocess
 import threading
 import time
-import urllib.error
-import urllib.request
-from pathlib import Path
 
 import rclpy
-import yaml
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -55,17 +52,42 @@ FAILURE_HOLD_S = 30.0
 # and 2 of docs/remote-power.md were tested with. Change one, change both.
 SHUTDOWN_COMMAND = 'sudo -n /usr/sbin/shutdown -h now'
 
-WAKE_BUTTON = '/button/Wake%20Pi'
+# By full path: /snap/bin is not on the PATH the desktop icon's `env -i`
+# launch gives this node.
+CHIP_TOOL = '/snap/bin/chip-tool'
+
+# The plug answers in about 2.3 s. Allow for a slow Wi-Fi reconnect, and no
+# more: a hung chip-tool must not hold the restart forever.
+CHIP_TOOL_TIMEOUT_S = 45.0
+
+# chip-tool colours its log even into a pipe.
+_ANSI = re.compile(r'\x1b\[[0-9;]*m')
+_ON_OFF = re.compile(r'Data = (true|false),')
+_SUCCESS = 'status = 0x00 (SUCCESS)'
+
+
+def read_on_off(output):
+    """True or False from `chip-tool onoff read on-off`'s log, None if absent."""
+    found = _ON_OFF.findall(_ANSI.sub('', output))
+    if len(found) != 1:
+        return None
+    return found[0] == 'true'
+
+
+def command_succeeded(output):
+    """Whether `chip-tool onoff on|off`'s log carries the plug's SUCCESS."""
+    return _SUCCESS in _ANSI.sub('', output)
 
 
 class PiLink:
-    """The real ping, SSH and ESP32 calls that sequence.restart() is given."""
+    """The real ping, SSH and plug calls that sequence.restart() is given."""
 
-    def __init__(self, pi_host, ssh_target, esp_host, password, stop_event, log):
+    def __init__(self, pi_host, ssh_target, plug_node, plug_endpoint,
+                 stop_event, log):
         self.pi_host = pi_host
         self.ssh_target = ssh_target
-        self.esp_host = esp_host
-        self._password = password
+        self.plug_node = str(plug_node)
+        self.plug_endpoint = str(plug_endpoint)
         self._stop = stop_event
         self._log = log
 
@@ -109,51 +131,45 @@ class PiLink:
         self._log.warn(f'ssh shutdown exited {result.returncode} ({err}); '
                        'judging by ping')
 
-    # --- the ESP32 ---------------------------------------------------------
+    # --- the plug ----------------------------------------------------------
 
-    def _request(self, path, press) -> int:
-        if self._password is None:
-            return 0
-        url = f'http://{self.esp_host}{path}'
-        passwords = urllib.request.HTTPPasswordMgrWithDefaultRealm()
-        passwords.add_password(None, url, 'admin', self._password)
-        opener = urllib.request.build_opener(
-            urllib.request.HTTPDigestAuthHandler(passwords))
-        # An empty body, not none: without Content-Length the ESP32 answers
-        # 411 before it checks the password (docs/remote-power.md section 11).
-        body = b'' if press else None
+    def _chip_tool(self, *args):
+        """chip-tool's log, or '' if it could not be run.
+
+        Its output must come back through a pipe, never a file: the snap is
+        denied any file it inherits (AppArmor `file_inherit`), and then prints
+        nothing and still exits 0 (docs/remote-power.md section 15). That is
+        also why nothing here trusts its exit code alone.
+        """
         try:
-            with opener.open(urllib.request.Request(url, data=body), timeout=5) as reply:
-                return reply.status
-        except urllib.error.HTTPError as error:
-            return error.code
-        except (urllib.error.URLError, OSError) as error:
-            self._log.warn(f'{self.esp_host}: {error}')
-            return 0
+            result = subprocess.run([CHIP_TOOL, *args], capture_output=True,
+                                    stdin=subprocess.DEVNULL, text=True,
+                                    timeout=CHIP_TOOL_TIMEOUT_S, check=False)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            self._log.warn(f'chip-tool {" ".join(args)}: {error}')
+            return ''
+        return result.stdout + result.stderr
 
-    def waker_ready(self) -> bool:
-        """A read-only GET of the button: 200 means a press would work."""
-        code = self._request(WAKE_BUTTON, press=False)
-        if code != 200:
-            self._log.error(f'{self.esp_host} is not ready to wake the Pi '
-                            f'(HTTP {code or "unreachable"}); not shutting it down')
-        return code == 200
+    def plug_is_on(self):
+        """The plug's state: True, False, or None when it cannot be read."""
+        state = read_on_off(self._chip_tool('onoff', 'read', 'on-off',
+                                            self.plug_node, self.plug_endpoint))
+        if state is None:
+            self._log.error(f'the plug (Matter node {self.plug_node}) did not '
+                            'answer; not shutting the Pi down')
+        else:
+            self._log.info(f'the plug reads {"ON" if state else "OFF"}')
+        return state
 
-    def press(self) -> bool:
-        code = self._request(WAKE_BUTTON + '/press', press=True)
-        if code != 200:
-            self._log.error(f'{self.esp_host} did not press (HTTP {code or "unreachable"})')
-        return code == 200
-
-
-def read_web_password(path):
-    """The ESP32's web password, from the git-ignored secrets file, or None."""
-    try:
-        data = yaml.safe_load(Path(path).expanduser().read_text(encoding='utf-8'))
-    except (OSError, yaml.YAMLError):
-        return None
-    value = data.get('web_password') if isinstance(data, dict) else None
-    return str(value) if value else None
+    def set_plug(self, on) -> bool:
+        word = 'on' if on else 'off'
+        done = command_succeeded(self._chip_tool('onoff', word, self.plug_node,
+                                                 self.plug_endpoint))
+        if done:
+            self._log.info(f'plug switched {word}')
+        else:
+            self._log.error(f'the plug did not confirm switching {word}')
+        return done
 
 
 class CameraPiPower(Node):
@@ -162,21 +178,14 @@ class CameraPiPower(Node):
         super().__init__('camera_pi_power')
         pi_host = self.declare_parameter('pi_host', '192.168.0.246').value
         pi_user = self.declare_parameter('pi_user', 'orbitalreach').value
-        esp_host = self.declare_parameter('esp_host', 'remote-power.local').value
-        secrets = self.declare_parameter(
-            'secrets_file',
-            str(Path.home() / 'arm_ws/firmware/remote_power/secrets.yaml')).value
-
-        password = read_web_password(secrets)
-        if password is None:
-            self.get_logger().warn(
-                f'no web_password in {secrets}: restarts will refuse to start, '
-                'because nothing could wake the Pi afterwards')
+        # The Matter node id chip-tool paired the plug as, and its outlet.
+        plug_node = self.declare_parameter('plug_node', 1).value
+        plug_endpoint = self.declare_parameter('plug_endpoint', 1).value
 
         self._stop = threading.Event()
         self._requested = threading.Event()
-        self._link = PiLink(pi_host, f'{pi_user}@{pi_host}', esp_host,
-                            password, self._stop, self.get_logger())
+        self._link = PiLink(pi_host, f'{pi_user}@{pi_host}', plug_node,
+                            plug_endpoint, self._stop, self.get_logger())
         self._state = None
         self._failed_at = None
         self._lock = threading.Lock()
@@ -222,7 +231,7 @@ class CameraPiPower(Node):
                     if self._state in (sequence.STOPPING, sequence.WAKING):
                         self.get_logger().error(
                             'stopped mid-restart; the camera Pi may be left off. '
-                            'Wake it with scripts/pi_wake.sh')
+                            'Turn it on with scripts/pi_wake.sh')
                     return
             else:
                 self._monitor()

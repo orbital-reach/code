@@ -278,12 +278,11 @@ echo "starting the supervisor..."
 ros2 run arm_station station_supervisor \
   > "${TMPDIR:-/tmp}/arm_station_supervisor.log" 2>&1 < /dev/null &
 
-# What the RESTART CAMERAS button asks for. It reads the ESP32's password from
-# the checkout's git-ignored secrets file, so it is told where the checkout is:
-# the installed node has no way to know. docs/remote-power.md section 14.
+# What the RESTART CAMERAS button asks for: SSH to the camera Pi, and the
+# Matter plug its power brick is on, through chip-tool. docs/remote-power.md
+# sections 14 and 15.
 echo "starting camera Pi power..."
-ros2 run arm_station camera_pi_power --ros-args \
-  -p secrets_file:="$WS_ROOT/firmware/remote_power/secrets.yaml" \
+ros2 run arm_station camera_pi_power \
   > "${TMPDIR:-/tmp}/arm_station_camera_pi_power.log" 2>&1 < /dev/null &
 
 echo "starting the station..."
