@@ -1061,6 +1061,13 @@ a visible button with a confirmation, like RESTART CAMERAS.
   each checked against its command line first, so a stale file can never get
   a bystander signalled (CLAUDE.md).
 
+**Run on the arm, 2026-10-12:** two full off/on cycles from the icon, the
+operator pressing. Off took 66 s from the press, on about 2 minutes plus
+the HOME move. The first ON's link died 2 s after connecting: the port check
+passed before NVIDIA's `getty` had left the port, and its exit hung the port up
+under the relay. Fixed in `06da8fe` (wait for `nvgetty` too); the second cycle
+ran clean. `mycobot-hardware.md` section 13, "Run on the arm".
+
 **Would be overturned by:**
 - **The arm moving at a power cut from the parked pose,** or SD trouble on the
   Jetson after a plug cut. Then the pose, or the 30 s margin, needs work.

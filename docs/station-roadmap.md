@@ -1313,9 +1313,12 @@ together.
 - [x] **TURN ARM ON / TURN ARM OFF, built** (2026-10-12, D-024): the arm on Matter plug
   node 2; PARK in teleop (`/joy` 18); `scripts/arm_stack.sh`; `arm_power`; the button
   in the control panel. Fakes and headless only.
-- [ ] **Turn the arm on and off on the real arm**, each step under the operator's
-  pasted approval: PARK rehearsal, HOME from the resting pose, OFF then ON from the
-  icon. Then `ARM_PLUG_NODE=2` stays in `ros.env`.
+- [x] **Turn the arm on and off on the real arm** (2026-10-12): two full cycles from
+  the icon under the operator's pasted approval. The first ON's link died 2 s after
+  connecting (NVIDIA's `getty` hung the port up), fixed in `06da8fe`; the second ran
+  clean. `ARM_PLUG_NODE=2` is in `ros.env`. `mycobot-hardware.md` s13.
+- [ ] **Make TURN ARM ON/OFF's state watch the link**: `arm_power`'s monitor says ON
+  from "real stack and ping", so a link that dies after connecting still shows ON.
 - [ ] **No USB camera on the camera Pi on 2026-10-11**, on each boot checked; the hub
   enumerates with nothing on it (`remote-power.md` section 15, "Still open").
 - [ ] **The camera Pi crashes when VS Code Remote-SSH connects** (`camera-pi-runbook.md`

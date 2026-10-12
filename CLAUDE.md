@@ -103,7 +103,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | An expectation written where a finding belongs | `raspberry-pi.md` s7 — which is an **essay** on it | 3 |
 | Verifying with the wrong tool | this file, "assert the end state" | 1 |
 | `env -i` drops `XAUTHORITY`, and X11 refuses the GUI | `station-gui-testing.md` s4 | 1 |
-| `arm_station` installs as a copy: tests from `src/` pass while anything run from `~/arm_ws`, and the icon, import the old code | `station-gui-testing.md` s4 | 1 more, 2026-10-07 |
+| `arm_station` installs as a copy: tests from `src/` pass while anything run from `~/arm_ws`, and the icon, import the old code | `station-gui-testing.md` s4 | 2 more, 2026-10-07 and 2026-10-12 (a render script run from a scratch folder) |
 
 The `pkill` one is the instructive failure. That session **did** grep for it,
 found it, wrote "already documented, I will reference rather than repeat" — and
@@ -205,7 +205,10 @@ never to the gate. Twice more on 2026-10-08, the same way: `a.degps` was
 was counted once though its own `def` line contains it. Both stopped before
 writing. Once more on 2026-10-11: `press` was "forbidden" in a rewritten test
 file that kept a button test named `..._cannot_be_pressed`. It stopped before
-writing; the check became one on the call, not the word.
+writing; the check became one on the call, not the word. Twice more on
+2026-10-12: `self.home_plan_ticks = 0` is set in a constructor AND in a
+planner, and a quoted paragraph was wrapped differently from the file's. Both
+stopped before writing; `git diff --stat` came back empty both times.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 
@@ -294,7 +297,7 @@ want depends on which:
 | Raspberry Pi 4B | *camera capture only* | `docs/camera-pi-runbook.md` — what to type; `docs/camera-pipeline.md` — why |
 | ESP32 (`remote-power.local`) | **detached since 2026-10-11**, replaced by the plug below; ESPHome, on its own USB brick | was `scripts/pi_wake.sh` and RESTART CAMERAS; firmware unchanged in `firmware/remote_power/`; `docs/remote-power.md` s11, s14 |
 | Matter smart plug (node 1, on `arm-wireless`) | *powers the camera Pi's brick*; restarts it after a clean halt | `chip-tool` snap on the station host, never under sudo, and only through a pipe (into a file it prints nothing and exits 0); `scripts/pi_wake.sh` and RESTART CAMERAS via `camera_pi_power`; `docs/remote-power.md` s15, D-023 |
-| myCobot 280 JN (`192.168.50.2` since 2026-10-07, was `192.168.0.184`; `docs/mycobot-hardware.md` s2) | *the arm itself* — vendor appliance image; holds the internal serial link to the servo bus | nothing is installed on it. `scripts/jetson_relay.py` is piped in over SSH and writes no file; it replaces the vendor relay's reply parser, which lost half the arm's replies (`docs/mycobot-hardware.md` s4). `scripts/mycobot_probe.py`, `scripts/mycobot_raw_serial.py` and `scripts/mycobot_relay_log.py` (it only reads a saved log) do not move it. What does: teleop, through `arm_hardware`'s `mycobot_bridge`, and the `scripts/mycobot_*` test scripts (`move`, `speed`, `stream_timing`, `smoothness`, `jog`, `joint_check`, `shortfall`, `bus_probe` - whose `--tune` also writes servo registers, and `--goto` swings several joints - and `bench`, which runs on the arm's own desktop from a FAT32 stick, s11), and `scripts/teleop_stream_probe.py`, which drives `/joy` unless given `--listen`. `joint_check`, `shortfall` and `speed` have been rehearsed with no arm against `scripts/fake_mycobot_relay.py`; the others have not been tried against it. `docs/mycobot-hardware.md`; the live state is the HANDOFF in `docs/mycobot-teleop-investigation.md` **Power (2026-10-11):** its cord is on Matter plug node 2, which stays OFF after an outage. Cutting it drops an arm that is not parked, and after power-on the serial port is unusable for ~90 s: `docs/mycobot-hardware.md` s13. TURN ARM ON / OFF (`arm_power`, `scripts/arm_stack.sh`, PARK on `/joy` 18) is built but not yet run on the arm (D-024) |
+| myCobot 280 JN (`192.168.50.2` since 2026-10-07, was `192.168.0.184`; `docs/mycobot-hardware.md` s2) | *the arm itself* — vendor appliance image; holds the internal serial link to the servo bus | nothing is installed on it. `scripts/jetson_relay.py` is piped in over SSH and writes no file; it replaces the vendor relay's reply parser, which lost half the arm's replies (`docs/mycobot-hardware.md` s4). `scripts/mycobot_probe.py`, `scripts/mycobot_raw_serial.py` and `scripts/mycobot_relay_log.py` (it only reads a saved log) do not move it. What does: teleop, through `arm_hardware`'s `mycobot_bridge`, and the `scripts/mycobot_*` test scripts (`move`, `speed`, `stream_timing`, `smoothness`, `jog`, `joint_check`, `shortfall`, `bus_probe` - whose `--tune` also writes servo registers, and `--goto` swings several joints - and `bench`, which runs on the arm's own desktop from a FAT32 stick, s11), and `scripts/teleop_stream_probe.py`, which drives `/joy` unless given `--listen`. `joint_check`, `shortfall` and `speed` have been rehearsed with no arm against `scripts/fake_mycobot_relay.py`; the others have not been tried against it. `docs/mycobot-hardware.md`; the live state is the HANDOFF in `docs/mycobot-teleop-investigation.md` **Power (2026-10-11):** its cord is on Matter plug node 2, which stays OFF after an outage. Cutting it drops an arm that is not parked, and after power-on the serial port is unusable for ~90 s: `docs/mycobot-hardware.md` s13. TURN ARM ON / OFF (`arm_power`, `scripts/arm_stack.sh`, PARK on `/joy` 18) ran on the arm 2026-10-12, two full cycles (D-024). After a power-on, the port is ready only once `nvgetty` has finished: its `getty` hangs the port up as it exits |
 
 **Changed 2026-09-22.** The station host was a Pi 4B until RViz froze it; it is
 now an x86 mini-desktop in the trailer (D-015) and the Pi is reassigned to

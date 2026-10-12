@@ -597,6 +597,13 @@ symlinks to `src/`, and only `arm_station` from a copy. So a teleop edit
 reaches the icon the moment it is saved, and a station edit only after a
 build.
 
+**Re-hit 2026-10-12, from a third place.** A headless render script run from
+a scratch folder imported the installed copy and died with `AttributeError:
+'ControlPanel' object has no attribute 'set_arm_power'`. Python puts the
+SCRIPT's folder on the path, not the current one, so running from inside
+`src/arm_station` did not help; `PYTHONPATH=$PWD/src/arm_station` did, and
+printing `arm_station.__file__` first showed which copy loaded.
+
 To test the source tree from the root, put it first:
 `PYTHONPATH=$PWD/src/arm_station:$PYTHONPATH`. Otherwise rebuild before every
 run. Tests that read files by path, such as `test_sim_cameras.py` and

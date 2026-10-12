@@ -3164,9 +3164,17 @@ desktop has logged in**. Read-only, on the Jetson, during the boot:
    which is two lines: `sudo chmod 777 /dev/ttyTHS1`, then
    `probe-ttyTHS.py`, which opens the port and calls `get_angles()`.
 3. After that the port is `crwxrwxrwx` and the `getty` was gone. What stopped
-   the `getty` was not established.
+   the `getty` was not established. **Established 2026-10-12: it exits by
+   itself, some seconds after the chmod** (cycle 2 below waited 18 s longer
+   than cycle 1 for it; `nvgetty.service: Succeeded.`;
+   the unit is `Type=simple`, `Restart=no`, so once per boot), **and when
+   it exits it hangs the terminal up: any other program holding the port
+   gets EIO.** That open question became the first real-arm bug - "Run on
+   the arm" below.
 
-So **"the arm is up" means "the port opens", not "SSH answers".** Anything
+So **"the arm is up" means "the port opens", not "SSH answers".**
+**Superseded in part 2026-10-12: it means the port opens AND `nvgetty` has
+finished** (`! systemctl is-active --quiet nvgetty`, as `er`). Anything
 that starts the relay after a power-on has to retry a read until it works, and
 allow about 90 s from plug on; started at SSH time, the relay finds a port it
 cannot open. And because the fix lives in the desktop's autostart, a Jetson
@@ -3212,6 +3220,10 @@ Two more things a cold boot showed:
 > panel (D). Tested against fakes and headless only; **none of it has run on
 > the arm.** The real-arm steps wait on the operator: the PARK rehearsal, HOME
 > from the resting pose, then OFF and ON from the icon.
+>
+> **Run on the arm later on 2026-10-12: two full off/on cycles from the icon.**
+> The first found a bug, fixed in `06da8fe`; the second ran clean. "Run on the
+> arm", below.
 
 **Off:** park → read the angles back and stop unless parked → stop the bridge,
 then the relay (D-021's order) → `sudo -n shutdown -h now` → ping quiet, then
@@ -3229,3 +3241,77 @@ ready pose through `/joy`. Since 2026-10-11 the ready pose IS HOME (section
 when the icon starts (D-021). Turning the arm on and off under a running
 station means bringing the arm side of the stack down and up live, and showing
 "arm off" in between.
+
+### Run on the arm, 2026-10-12
+
+> **Status: EMPIRICAL.** Under the operator's pasted approval: the operator
+> pressed every button, from the station started by its icon; Claude only read
+> logs. Times are from `arm_power`'s log unless marked.
+
+| Step | Cycle 1 | Cycle 2, with `06da8fe` |
+|---|---|---|
+| Go home from the resting pose | about 7 s (182 poses at the bridge's 25 Hz); within 0.83 deg of HOME on every joint | pressed, not timed |
+| TURN ARM OFF: PARKING until the arm was seen parked | 16.0 s | 16.0 s |
+| Stack to mock | 1.6 s | 1.5 s |
+| Shutdown sent to plug off | 46.3 s | 46.4 s |
+| TURN ARM ON: request to plug on | 4.8 s | 4.7 s |
+| Plug on to CONNECTING (port ready, then the 5 s settle) | 78.2 s | **96.1 s** |
+| Real stack started to ON_PARKED | 20.5 s | 20.0 s |
+| The station's HOME press, to "reached the home pose" | - (the link was already dead) | 7.5 s (teleop's log) |
+
+The operator reported the OFF as working right; no movement at the cut was
+reported. The PARK rehearsal and the cuts are the first time this arm was
+parked and switched off by the station rather than by hand.
+
+**Cycle 1 failed after ON_PARKED.** Two seconds after `arm_power` reported
+it, the bridge logged:
+
+```
+mycobot_bridge: 10 reads in a row returned nothing usable. Publishing nothing rather than a short message, which would throw std::out_of_range inside controller_manager's read.
+```
+
+and the relay's log ended with:
+
+```
+termios.error: (5, 'Input/output error')
+```
+
+The operator saw the arm view stay on the simulated arm, and could not drive
+the arm. The station kept reporting ON. The Jetson's journal for that boot,
+which is kept in RAM until the next one, timed it: the relay's SSH sessions
+opened the port at 16:30:46-48, `nvgetty.service: Succeeded.` at
+16:30:58.129, and the relay's first error at 16:30:58.147, **18 ms later**.
+The port check had passed on `crwxrwxrwx` alone, with the `getty` still on
+it; its exit hung the port up under the relay. Nothing was written to the arm
+over the dead link: the bridge's own counters read 0 writes and 0 sent poses.
+
+**Recovery was the icon:** closing the station stops the stack and the relay
+by their recorded PIDs; reopening it started both fresh on a port with no
+`getty` left. **Cycle 2** then ran clean. Its port wait is 18 s longer: the
+`getty` finishing.
+
+### Lessons (2026-10-12)
+
+- **An open question in the doc was the bug.** The day before, this section
+  said "What stopped the `getty` was not established", and the port check was
+  then built on the steps that WERE established. A readiness check that rests
+  on a boot sequence depends on every step of it, the unexplained one most.
+- **The first real run passed on a warm Jetson.** It had been up for an hour,
+  its `getty` long gone, so it never exercised the cold boot - the path the
+  ON button exists for. Rehearse the state the feature produces, not the state
+  the bench happens to be in.
+- **ON was declared on a moment of health.** 20 fresh `/joint_states` and
+  active controllers, then the link died 2 s later, and the station said ON
+  for as long as anyone looked. A readiness check is a moment; a state the
+  GUI shows has to be watched for as long as it is shown (still open, below).
+- **"Not kept across boots" is not "no journal".** The current boot's
+  journal is in RAM, with sub-second times, and it put the two events 18 ms
+  apart. It is the first place to look after a failure on a booted Jetson.
+
+### Still open (2026-10-12)
+
+- **`arm_power`'s idle monitor reports ON from "real stack and ping"**, not
+  from fresh `/joint_states`. A link that dies after connecting therefore
+  shows as ON. It should report the dead link, so the button offers TURN ARM
+  ON again and the log says so.
+- The two items under "Not measured yet" above.
