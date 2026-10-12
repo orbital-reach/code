@@ -1236,18 +1236,29 @@ def test_the_lead_never_aims_past_the_command_limits(mod):
 class GripperArm(FakeArm):
     """A FakeArm with a gripper on pymycobot's 0-100 scale."""
 
-    def __init__(self, value=100, answers=True, send_takes=0.0, clock=None):
-        """Start at `value`; answers=False is a board with nothing fitted."""
+    def __init__(self, value=100, answers=True, send_takes=0.0, clock=None,
+                 reads=None):
+        """
+        Start at `value`; answers=False is a board with nothing fitted.
+
+        reads, if given, is what every read answers instead of the value:
+        this arm's flexible gripper answered 251 on 2026-10-12.
+        """
         super().__init__()
         self.value = value
+        self.reads = reads
+        self.read_types = []
         self.answers = answers
         self.gripper_sent = []
         self.send_takes = send_takes
         self.clock = clock
 
-    def get_gripper_value(self, gripper_type):
+    def get_gripper_value(self, gripper_type=None):
         """Return the value, or pymycobot's -1 when nothing answers."""
-        return self.value if self.answers else -1
+        self.read_types.append(gripper_type)
+        if not self.answers:
+            return -1
+        return self.reads if self.reads is not None else self.value
 
     def set_gripper_value(self, value, speed, gripper_type):
         """Record (value, speed, type); optionally take time doing it."""
@@ -1255,6 +1266,7 @@ class GripperArm(FakeArm):
         if self.clock is not None:
             self.clock[0] += self.send_takes
         self.value = value
+        return 1
 
 
 def _gripped(mod, arm, ee='flexible_gripper', open_value=100):
@@ -1428,3 +1440,31 @@ def test_the_open_end_can_be_flipped_if_the_arm_runs_the_other_way(mod):
     assert node.gripper_value(0.0) == 100
     assert node.gripper_radians(0) == pytest.approx(
         mod.GRIPPERS['flexible_gripper']['open'])
+
+
+def test_a_gripper_that_answers_out_of_range_is_commanded_when_asked(mod):
+    """
+    This arm's flexible gripper answered 251, in ~9 ms, on 2026-10-12.
+
+    An answer does not stall the link, so the gripper is live; its position
+    is unknown, so it is shown open and nothing is sent until asked.
+    """
+    arm = GripperArm(reads=251)
+    node = _gripped(mod, arm)
+    assert node.gripper_live
+    assert any('answered 251' in e for e in node.errors)
+    _command(node, node.gripper_radians(node.gripper_sent))   # activation hold
+    node.on_write()
+    assert arm.gripper_sent == []
+    _command(node, 0.0)
+    node.on_write()
+    assert arm.gripper_sent == [(0, mod.GRIPPER_SPEED, 4)]
+
+
+def test_both_reads_are_tried_at_startup_and_nothing_else(mod):
+    """The typed read decides; the untyped one is only logged as a clue."""
+    arm = GripperArm(value=40)
+    node = _gripped(mod, arm)
+    assert arm.read_types == [4, None]
+    assert node.gripper_sent == 40
+    assert arm.gripper_sent == [] and arm.commanded == []

@@ -727,33 +727,60 @@ class MycobotBridge(Node):
             1, min(100, int(self.get_parameter('gripper_speed').value)))
         self.gripper_open_value = int(
             self.get_parameter('gripper_open_value').value)
-        value = self.read_gripper()
-        if value is None:
-            # The description's start: just inside open.
-            value = self.gripper_value(self.gripper['open'] - 0.005)
+        raw = self.read_gripper_raw(self.gripper['type'])
+        # The adaptive gripper's form of the same read (no type), logged only:
+        # a clue to which protocol an end firmware expects. A read moves
+        # nothing.
+        untyped = self.read_gripper_raw(None)
+        default = self.gripper_value(self.gripper['open'] - 0.005)
+        if raw is None:
+            value = default
             self.get_logger().error(
                 'the %s did not answer a read (gripper_type %d), so it will '
                 'NOT be commanded: each unanswered gripper call stalls the '
-                "arm's link for ~0.9 s. Reported at %d. Is it plugged in?"
-                % (ee, self.gripper['type'], value))
-        else:
+                "arm's link for ~0.9 s. Reported at %d. Is it plugged in? "
+                '(untyped read: %r)'
+                % (ee, self.gripper['type'], value, untyped))
+        elif 0 <= raw <= 100:
+            value = raw
             self.gripper_live = True
             self.get_logger().info(
-                'the %s reads %d (gripper_type %d, %d is open)'
-                % (ee, value, self.gripper['type'], self.gripper_open_value))
+                'the %s reads %d (gripper_type %d, %d is open; untyped read: '
+                '%r)' % (ee, value, self.gripper['type'],
+                         self.gripper_open_value, untyped))
+        else:
+            # ANSWERED, but not with a position. 2026-10-12, this arm's first
+            # read of the flexible gripper: 251 (0xfb), in ~9 ms. A board that
+            # answers does not stall the link, so the gripper is commanded
+            # when asked; where it is, nobody knows until then.
+            value = default
+            self.gripper_live = True
+            self.get_logger().warning(
+                'the %s answered %r, not a 0-100 position (gripper_type %d; '
+                'untyped read: %r). Its position is unknown: shown at %d until '
+                'the first command, which is sent when asked.'
+                % (ee, raw, self.gripper['type'], untyped, value))
         self.gripper_sent = value
         self.gripper_target = value
 
-    def read_gripper(self):
-        """Read pymycobot's 0-100 gripper value; None if it does not answer."""
+    def read_gripper_raw(self, gripper_type):
+        """
+        Return what get_gripper_value answered, or None for no answer.
+
+        pymycobot says -1 when nothing came back, after blocking ~0.9 s.
+        Anything else is an answer, in range or not.
+        """
         try:
-            value = self.arm.get_gripper_value(self.gripper['type'])
+            if gripper_type is None:
+                value = self.arm.get_gripper_value()
+            else:
+                value = self.arm.get_gripper_value(gripper_type)
         except (OSError, ValueError, TypeError, AttributeError) as exc:
             self.get_logger().warning('gripper read failed: %s' % exc)
             return None
-        if isinstance(value, bool) or not isinstance(value, int):
+        if isinstance(value, bool) or not isinstance(value, int) or value == -1:
             return None
-        return value if 0 <= value <= 100 else None
+        return value
 
     def gripper_value(self, radians):
         """gripper_joint radians to pymycobot's 0-100, clamped."""
@@ -791,12 +818,16 @@ class MycobotBridge(Node):
             return
         value = self.gripper_target
         try:
-            self.arm.set_gripper_value(value, self.gripper_speed,
-                                       self.gripper['type'])
+            reply = self.arm.set_gripper_value(value, self.gripper_speed,
+                                               self.gripper['type'])
         except (OSError, ValueError, TypeError) as exc:
             self.get_logger().warning('gripper send failed: %s' % exc)
             return
         took = time.monotonic() - now
+        if self.gripper_sends == 0:
+            self.get_logger().info(
+                'first gripper command, %d: answered %r in %.0f ms'
+                % (value, reply, took * 1000.0))
         if took > GRIPPER_STALL_S:
             self.gripper_live = False
             self.get_logger().error(
