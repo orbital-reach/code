@@ -113,6 +113,27 @@ lengths, not missing names.
 4. Decide PARK with a gripper (options above) BEFORE shutting down with the
    gripper on: the current park pose was never checked with it fitted.
 
+## Seen on the arm (2026-10-12, afternoon)
+
+- **The gripper answers its read with a non-position**: 251 at 12:12, 255 at
+  15:37 (typed and untyped reads alike). The bridge now commands it anyway
+  (`6c02d8b`): only pymycobot's -1 is "no answer".
+- **Commands get through fast**: in the 15:42 session each release of the hold
+  control was followed within ~250 ms by the last command at the arm, and the
+  arm acknowledged each in ~4 ms (relay log).
+- **But the operator saw a "decently large delay" before the gripper moved**,
+  and value 1 ("closed") left it partly open. So the delay and the partial
+  close are in the arm or the gripper. `scripts/mycobot_gripper_check.py`
+  (`a6a09a4`) is the watched test that separates speed, single command vs
+  stream, and value 0 vs Elephant's own close.
+- **The real gripper is mounted 45 degrees CLOCKWISE of the model** (the
+  operator, 15:52: its mounting holes only line up that way).
+  `gripper_mount_joint` in `urdf/end_effectors/flexible_gripper_macro.xacro`
+  has `rpy="0 0 0"`; the fix is a yaw of plus or minus pi/4 there. Which sign
+  depends on which side "clockwise" was seen from: confirm with the operator
+  (a render of both) before changing it. It moves the jaws' plane, so it
+  changes where the fingertips are, which teleop steers.
+
 ## Plan (steps 1-5 built; kept for the reasoning)
 
 1. `ros.env` gains `ARM_END_EFFECTOR` (default `none`); `arm_stack.sh`
