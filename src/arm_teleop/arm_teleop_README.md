@@ -106,6 +106,15 @@ shift layer when a physical controller arrives. The gripper hold (axis 9) is
 the natural fit for the triggers, which is why it is an axis at all.
 Recorded here now rather than discovered at integration.
 
+**The gamepad arrived on 2026-10-12** (D-027, `docs/gamepad.md`), a Logitech
+F310 on the station host. It does not publish `/joy`. It drives the
+station's on-screen panel, which stays the one publisher, and its layout is
+the station's (`arm_station/resources/gamepads/f310.yaml`), not this
+package's. The prediction above held, with one change. The shift layer is
+there: in HEAD the left stick aims, with LT it moves, and with RT it tilts
+and turns. But the triggers became the layer selectors, so the gripper hold
+went on the bumpers, held to open or close.
+
 Both `/joy` and `/joint_states` are published and subscribed **best-effort**
 with a shallow queue. Reliable QoS is wrong for teleop: over a lossy link it
 retransmits, so a dropped command arrives late rather than not at all, and

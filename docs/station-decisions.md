@@ -1209,3 +1209,79 @@ inherited), `test_station_launcher.py` (order, parameters, the lock in
 - **A plug that reads OFF while its device runs on other power.** Then
   switching it on does nothing harmful, but the wait ends in FAILED_BOOT or a
   Pi that was up anyway.
+
+### D-027 · A gamepad drives the on-screen panel, never `/joy` itself
+*2026-10-12*
+
+A Logitech F310 is plugged into the station host. The operator's layout
+(2026-10-12) is in `resources/gamepads/f310.yaml` and in operator terms in
+`docs/gamepad.md` section 4: in Point the head the left stick aims, the right
+swings, LT turns the sticks into Move and Forward and back, RT into Tilt and
+turn; in One joint the left stick moves the joint and the D-pad picks it.
+
+**The panel stays the one `/joy` publisher.** The joy package's
+`game_controller_node` owns the device (invariant 5) and publishes on
+`/station/gamepad/joy`. The station turns each message into the calls a
+finger makes - a widget's `set_value`, a button's press, the dropdown's mode
+request, the joint buttons' request - so the on-screen controls move with the
+real ones, the panel's pane follows the mode the gamepad asks for, and the
+on-screen STOP keeps working. `control/gamepad.py` decides; `ui/gamepad_input.py`
+applies only what changed, so an idle gamepad never pins a control a finger
+is holding.
+
+**Relative steps are worked out from what the arm reports.** D-pad up and
+down ask for the speed next to the one `/arm_teleop/speed` reports, and
+D-pad left and right in One joint for the joint next to `/arm_teleop/selected_joint`.
+The `/joy` presses stay absolute, as D-022 requires: two quick presses before
+the arm answers ask for the same level twice instead of overshooting.
+
+**START switches modes, not MODE.** Measured: MODE sends no event at all,
+and swaps the left stick with the D-pad inside the gamepad, the stick then
+reading only full on or off (`docs/gamepad.md` section 2). The operator had
+said to use START if MODE could not do it without affecting those.
+
+**A held input waits to be let go after the arm changes under it.** After a
+mode or joint change, a stick or bumper already held counts for nothing
+until it has been released, which is the gamepad's version of
+`_on_joint_picked` releasing the on-screen sticks.
+
+**Silence lets go.** At rest the reader re-sends every 69 ms on average
+(14.4 Hz, longest gap 101 ms, measured 2026-10-12), so after 0.5 s with no
+message everything the gamepad holds is released. Without it a stick held as
+the cable came out would stay held on screen, and the panel would keep
+sending it.
+
+**Rejected:**
+- *A gamepad node publishing `/joy` directly.* Two publishers interleave: the
+  arm would see each stick flick between the gamepad's value and the panel's
+  centred zero on every message. It is why `arm_stack.sh` turns the keyboard
+  off at the station.
+- *`joy_source:=gamepad`, the panel silenced.* The on-screen STOP would then
+  do nothing while the gamepad was in use.
+- *A `/joy` mux merging several sources.* Possible later, for the Arduino
+  panel; for one gamepad beside one panel it is a new node that the panel
+  already is.
+- *Mapping Fly the hand.* The operator is not sure that mode is staying, so
+  in CARTESIAN the gamepad does nothing at all, STOP included.
+
+**Not yet confirmed or run:**
+- Which physical control is on each index of the reader's topic is SDL's
+  documented order, ESTIMATED until the press test in `docs/gamepad.md`
+  section 3 has run. The counts and resting values are measured.
+- Not run with the station on the arm or the simulator; tests only
+  (`test_gamepad.py`), plus the installed bridge receiving the real reader
+  (95 messages, 6 axes and 21 buttons, on an isolated domain).
+- Unplugging and replugging the gamepad while the station runs. The reader
+  waits when started with no gamepad; what it does when one is pulled out
+  mid-run is unmeasured. The 0.5 s release covers it if it goes quiet.
+
+**Would be overturned by:**
+- **The on-screen controls moving by themselves upsetting the children.** Then
+  drive the frame directly, behind the widgets, and keep the panel as the one
+  publisher.
+- **A second physical input (the Arduino panel) arriving.** Two devices
+  driving one panel's widgets would want an explicit merge rule; that is the
+  point to build the mux.
+- **Jitter on the real arm that the keyboard does not show** - the open item
+  from D-021's first run, which the gamepad inherits because it shares the
+  panel's Qt send timer.

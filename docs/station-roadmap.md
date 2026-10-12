@@ -1356,6 +1356,26 @@ together.
   like every other line. `test_log_events.py`, `test_log_strip.py`.
 - [ ] `joy_source:=keyboard|arduino|gui|none`
 - [ ] `arm_teleop/arduino_teleop.py` with a fake-serial test
+- [x] **A Logitech F310 gamepad drives the CONTROLS panel** (D-027, 2026-10-12).
+  The joy package's `game_controller_node`, started by `run_station.sh`,
+  publishes it on `/station/gamepad/joy`. The station moves its own on-screen
+  controls from that, so the panel stays the one `/joy` publisher. Point the
+  head and One joint are mapped to the operator's layout; Fly the hand gets
+  nothing on purpose. `docs/gamepad.md`, `test_gamepad.py` (71 tests).
+  - [ ] **The press test through the reader** (`gamepad.md` s3): the index of
+    each physical control on `/station/gamepad/joy` is SDL's documented order,
+    ESTIMATED. The counts and resting values are measured. Run it before any
+    arm moves from the gamepad.
+  - [ ] Run with the station: simulator first, then the arm, with the user
+    confirming the arm is free.
+  - [ ] Pull the gamepad out mid-run and plug it back in. Measure what the
+    reader does; the station lets go after 0.5 s of silence either way.
+  - [ ] Which way D-pad left spins the gripper, as seen from the station: the
+    operator asked for counter-clockwise on the left.
+  - [ ] X: held for the operator's Stay upright rework. The Logitech button
+    and the stick clicks are unassigned.
+  - [ ] The arm starts in Fly the hand, where the gamepad does nothing, so
+    Point the head has to be picked on screen first.
 - [ ] `/station/mission_event` and `/station/attention` stubs
 - [x] **The station drives the real myCobot** (D-021, 2026-10-01).
   `ARM_HARDWARE=mycobot` in `ros.env`; the icon starts the arm's relay, the

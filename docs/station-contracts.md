@@ -82,6 +82,7 @@ intended to land on button 4 as reserved.
 | `/station/camera_pi/power` | `std_msgs/String` | transient-local, depth 1 | `camera_pi_power` |
 | `/station/arm/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI; later a physical control panel |
 | `/station/arm/power` | `std_msgs/String` | transient-local, depth 1 | `arm_power` |
+| `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
 
 The two `camera_pi` topics are the RESTART CAMERAS button (invariant 5: the GUI
 asks, a node owns the SSH and the power plug). **The request is never latched**,
@@ -112,6 +113,14 @@ rest). A first report is
 history replayed from a latched topic and presses nothing. `arm_power` exists
 only where `ros.env` has `ARM_HARDWARE=mycobot` and `ARM_PLUG_NODE`; without
 it the button is not shown.
+
+**`/station/gamepad/joy` is the gamepad as its reader sees it, never `/joy`**
+(D-027). Its indices are SDL's standard gamepad layout, not the `/joy`
+contract's. Only the GUI subscribes: it turns each message into moves of its
+own on-screen controls, so the panel stays the one `/joy` publisher and
+invariant 4 holds without a second input fighting the first. What each
+control does, per mode, is `resources/gamepads/f310.yaml`; `docs/gamepad.md`
+has the measurements and `test_gamepad.py` holds the layout.
 
 `DiagnosticStatus` field usage, which is the whole reason no custom message is needed:
 
@@ -271,6 +280,7 @@ on the contents of config files rather than trusting them.
 | `test_station_shutdown.py` | SHUT DOWN asks the arm first and the cameras only once the arm is `OFF`; a device counts as off only after its node took the request up; a failure stops the run and leaves the station open; it cannot start while a power node is busy; the page stays up through readiness changes; the cameras' request topic is never latched |
 | `test_arm_power.py` | turning the arm off parks it first and judges by ping; power is never cut while its computer answers, never without the arm seen parked, never on a live plug with a silent computer; power-on waits for the serial port, not SSH, then starts a whole new stack; the request topic is never latched |
 | `test_arm_power_button.py` | TURN ARM ON / OFF is drawn from `arm_power`'s report, asks before sending, and presses PARK or HOME only on a transition seen live, never on a first (latched) report; HOME only after the operator asked for ON, and an arm the icon switched on is said to be at rest until it goes home |
+| `test_gamepad.py` | the F310 layout names only semantics the contract has, in the modes that use them, and each axis it drives has an on-screen control there; every control does what the operator's layout of 2026-10-12 says, per mode and trigger layer; Fly the hand gets nothing; speed and joint steps come from what the arm reports; a held input waits to be let go after a mode or joint change; 0.5 s of silence lets go of everything; and all of it reaches `/joy` only through the panel |
 | `test_log_events.py` | station events (cameras, camera computer, mission steps) reach the MISSION LOG once each, with a time, in the real catalog's words, and never replace the summary line |
 | `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays — **not written**, needs the simulator half |
 | `test_station_launcher.py` | the `.desktop` `Exec` path exists, and `run_station.sh --check` builds its own ROS environment under `env -i` — a desktop icon reads no `~/.bashrc` |
