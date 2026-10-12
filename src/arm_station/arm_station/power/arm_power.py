@@ -1,0 +1,365 @@
+#!/usr/bin/env python3
+"""Owns the myCobot's power: turns it on and off on request, and says which it is.
+
+    ros2 run arm_station arm_power --ros-args -p plug_node:=2 \\
+        -p arm_host:=192.168.50.2 -p arm_stack:=$WS/scripts/arm_stack.sh
+
+Runs on the station host beside camera_pi_power, started by run_station.sh
+when ros.env says this machine has the real arm and names its plug
+(ARM_PLUG_NODE). The GUI never touches hardware (contracts invariant 5), so
+TURN ARM ON / TURN ARM OFF publish a request and this node does the plug, the
+SSH and the stack swap. A physical control panel can publish the same request.
+
+    /station/arm/power_request  std_msgs/Bool    in   true = on; volatile, never latched
+    /station/arm/power          std_msgs/String  out  transient-local; a code
+                                                      from power/arm_sequence.py
+
+**The request topic must never be latched**, for the camera node's reason: a
+latched request would be replayed to every new subscriber, so restarting this
+node would switch the arm. A request that arrives while one runs is ignored.
+
+What it does and why is in power/arm_sequence.py; the decision is D-024; the
+measurements are docs/mycobot-hardware.md section 13.
+"""
+
+import math
+from pathlib import Path
+import subprocess
+import threading
+import time
+
+from ament_index_python.packages import get_package_share_directory
+from controller_manager_msgs.srv import ListControllers
+import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import JointState
+from std_msgs.msg import Bool, String
+import yaml
+
+from arm_station.health.assessment import DEFAULT_REQUIRED_CONTROLLERS
+from arm_station.power import arm_sequence as seq
+from arm_station.power.plug import MatterPlug
+
+LATCHED = QoSProfile(depth=1,
+                     durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                     reliability=ReliabilityPolicy.RELIABLE)
+
+# Volatile on purpose - see the module docstring.
+REQUEST = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
+
+SENSOR = QoSProfile(depth=5, reliability=ReliabilityPolicy.BEST_EFFORT)
+
+# How often an idle node pings, to say ON or OFF.
+MONITOR_S = 5.0
+
+# How long a FAILED_* code stays up before plain ON/OFF replaces it.
+FAILURE_HOLD_S = 30.0
+
+# The exact command the arm's computer allows `er` without a password (it has
+# passwordless sudo, docs/mycobot-hardware.md section 3: nothing was changed).
+SHUTDOWN_COMMAND = 'sudo -n shutdown -h now'
+
+# Readable and writable by the login the relay runs as. Elephant's desktop
+# autostart makes the port 0777 ~80-90 s after power-on (s13); before that a
+# getty holds it and `er` cannot open it.
+PORT_CHECK = 'test -r /dev/ttyTHS1 && test -w /dev/ttyTHS1 && echo READY'
+
+# A pose older than this is not "where the arm is".
+POSE_FRESH_S = 1.0
+
+# /joint_states from the new stack before it counts as connected.
+FRESH_STATES_NEEDED = 20
+
+LIST_CONTROLLERS_TIMEOUT_S = 3.0
+
+# The arm's chain, in park_positions' order.
+ARM_JOINTS = ('joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6')
+
+
+def read_park_pose(path):
+    """park_positions from mycobot_teleop.yaml, in ARM_JOINTS order, or None."""
+    try:
+        data = yaml.safe_load(Path(path).read_text(encoding='utf-8'))
+        park = data['cartesian_teleop']['ros__parameters']['park_positions']
+    except (OSError, yaml.YAMLError, KeyError, TypeError):
+        return None
+    park = [float(v) for v in park]
+    return park if len(park) == len(ARM_JOINTS) else None
+
+
+def within(pose, target, tolerance_rad):
+    """Whether every joint of pose is within tolerance of target."""
+    return all(abs(a - b) <= tolerance_rad for a, b in zip(pose, target))
+
+
+class ArmLink:
+    """The real plug, ping, SSH, stack and ROS calls that arm_sequence is given."""
+
+    def __init__(self, node, plug, host, user, stack_script, park, tolerance_rad,
+                 stop_event):
+        self.node = node
+        self.plug = plug
+        self.host = host
+        self.ssh_target = f'{user}@{host}'
+        self.stack_script = stack_script
+        self.park = park
+        self.tolerance = tolerance_rad
+        self._stop = stop_event
+        self._log = node.get_logger()
+
+        self._lock = threading.Lock()
+        self._pose = None
+        self._pose_at = None
+        self._fresh_since_swap = 0
+        self._controllers = node.create_client(
+            ListControllers, '/controller_manager/list_controllers')
+        node.create_subscription(JointState, '/joint_states', self._on_joint_states,
+                                 SENSOR)
+
+    # --- time, interruptible so the node can quit mid-sequence ---------------
+
+    def now(self) -> float:
+        return time.monotonic()
+
+    def sleep(self, seconds) -> None:
+        if self._stop.wait(seconds):
+            raise seq.Stopped()
+
+    # --- the plug -----------------------------------------------------------
+
+    def plug_is_on(self):
+        return self.plug.is_on()
+
+    def set_plug(self, on) -> bool:
+        return self.plug.switch(on)
+
+    # --- the arm's computer ---------------------------------------------------
+
+    def answers(self) -> bool:
+        result = subprocess.run(['ping', '-c1', '-W1', self.host],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, check=False)
+        return result.returncode == 0
+
+    def _ssh(self, command, timeout=30):
+        return subprocess.run(
+            ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5',
+             self.ssh_target, command],
+            capture_output=True, stdin=subprocess.DEVNULL, text=True,
+            timeout=timeout, check=False)
+
+    def shutdown(self) -> None:
+        """Ask the Jetson to halt. Raises ShutdownRefused only when it certainly did not."""
+        try:
+            result = self._ssh(SHUTDOWN_COMMAND)
+        except subprocess.TimeoutExpired:
+            self._log.warn('ssh shutdown timed out; judging by ping')
+            return
+        err = result.stderr.strip()
+        if result.returncode == 0:
+            return
+        if 'password is required' in err or 'Permission denied' in err:
+            self._log.error(f'{self.ssh_target} refused the shutdown: {err}')
+            raise seq.ShutdownRefused(err)
+        # 255 from the Jetson dropping the connection as it goes down is the
+        # usual answer to a shutdown that worked (s13). Ping decides.
+        self._log.info(f'ssh shutdown exited {result.returncode}; judging by ping')
+
+    def port_ready(self) -> bool:
+        try:
+            result = self._ssh(PORT_CHECK, timeout=15)
+        except subprocess.TimeoutExpired:
+            return False
+        return result.stdout.strip() == 'READY'
+
+    # --- the station's arm stack ----------------------------------------------
+
+    def stack_mode(self) -> str:
+        try:
+            result = subprocess.run(['bash', self.stack_script, 'status'],
+                                    capture_output=True, stdin=subprocess.DEVNULL,
+                                    text=True, timeout=30, check=False)
+        except subprocess.TimeoutExpired:
+            return 'none'
+        mode = result.stdout.strip()
+        return mode if mode in ('real', 'mock') else 'none'
+
+    def swap_stack(self, mode) -> int:
+        self._log.info(f'arm stack -> {mode}')
+        with self._lock:
+            self._fresh_since_swap = 0
+        try:
+            result = subprocess.run(['bash', self.stack_script, mode],
+                                    capture_output=True, stdin=subprocess.DEVNULL,
+                                    text=True, timeout=180, check=False)
+        except subprocess.TimeoutExpired:
+            self._log.error(f'arm_stack.sh {mode} did not finish in 180 s')
+            return 124
+        if result.returncode != 0:
+            self._log.error(f'arm_stack.sh {mode} exited {result.returncode}: '
+                            f'{result.stderr.strip()[-300:]}')
+        with self._lock:
+            # Anything that arrived while the old stack was coming down does
+            # not count for the new one.
+            self._fresh_since_swap = 0
+        return result.returncode
+
+    # --- what the arm reports ---------------------------------------------------
+
+    def _on_joint_states(self, msg) -> None:
+        positions = dict(zip(msg.name, msg.position))
+        if not all(name in positions for name in ARM_JOINTS):
+            return
+        with self._lock:
+            self._pose = [float(positions[name]) for name in ARM_JOINTS]
+            self._pose_at = time.monotonic()
+            self._fresh_since_swap += 1
+
+    def at_park(self):
+        """True or False from a fresh pose, or None without one."""
+        with self._lock:
+            pose, at = self._pose, self._pose_at
+        if pose is None or at is None or time.monotonic() - at > POSE_FRESH_S:
+            return None
+        return within(pose, self.park, self.tolerance)
+
+    def _controllers_active(self) -> bool:
+        if not self._controllers.service_is_ready():
+            return False
+        future = self._controllers.call_async(ListControllers.Request())
+        deadline = time.monotonic() + LIST_CONTROLLERS_TIMEOUT_S
+        while not future.done():
+            if time.monotonic() > deadline:
+                future.cancel()
+                self._controllers.remove_pending_request(future)
+                return False
+            self.sleep(0.05)
+        try:
+            states = {c.name: c.state for c in future.result().controller}
+        except Exception:                                  # noqa: BLE001
+            return False
+        return all(states.get(name) == 'active'
+                   for name in DEFAULT_REQUIRED_CONTROLLERS)
+
+    def arm_ready(self) -> bool:
+        with self._lock:
+            fresh = self._fresh_since_swap
+        return (fresh >= FRESH_STATES_NEEDED and self.stack_mode() == 'real'
+                and self._controllers_active())
+
+
+class ArmPower(Node):
+
+    def __init__(self):
+        super().__init__('arm_power')
+        plug_node = int(self.declare_parameter('plug_node', 2).value)
+        plug_endpoint = int(self.declare_parameter('plug_endpoint', 1).value)
+        host = self.declare_parameter('arm_host', '192.168.50.2').value
+        user = self.declare_parameter('arm_user', 'er').value
+        stack_script = self.declare_parameter(
+            'arm_stack', str(Path.home() / 'arm_ws/scripts/arm_stack.sh')).value
+        teleop_config = self.declare_parameter(
+            'teleop_config',
+            str(Path(get_package_share_directory('arm_hardware'))
+                / 'config' / 'mycobot_teleop.yaml')).value
+        tolerance_deg = float(self.declare_parameter('park_tolerance_deg', 3.0).value)
+
+        park = read_park_pose(teleop_config)
+        if park is None:
+            raise RuntimeError(
+                f'no usable park_positions in {teleop_config}: without the park '
+                'pose this node could never tell that the arm is safe to cut')
+
+        self._stop = threading.Event()
+        self._requested = threading.Event()
+        self._wanted = None
+        plug = MatterPlug(plug_node, plug_endpoint, self.get_logger(),
+                          name="the arm's plug")
+        self._link = ArmLink(self, plug, host, user, stack_script, park,
+                             math.radians(tolerance_deg), self._stop)
+        self._state = None
+        self._failed_at = None
+        self._lock = threading.Lock()
+
+        self._pub = self.create_publisher(String, '/station/arm/power', LATCHED)
+        self.create_subscription(Bool, '/station/arm/power_request',
+                                 self._on_request, REQUEST)
+        self._report(seq.UNKNOWN)
+
+        # Pings, SSH and the stack swap block for seconds to minutes, so they
+        # run here rather than in a ROS callback, where they would stop the
+        # executor delivering the very /joint_states this waits for.
+        self._worker = threading.Thread(target=self._run, name='arm_power',
+                                        daemon=True)
+        self._worker.start()
+
+    def _on_request(self, msg) -> None:
+        if self._state in seq.BUSY:
+            self.get_logger().info('arm power: busy; ignoring a request')
+            return
+        self._wanted = bool(msg.data)
+        self._requested.set()
+
+    def _report(self, state) -> None:
+        with self._lock:
+            if state == self._state:
+                return
+            self._state = state
+            self._failed_at = time.monotonic() if state in seq.FAILED else None
+        self.get_logger().info(f'arm power: {state}')
+        self._pub.publish(String(data=state))
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            if self._requested.is_set():
+                self._requested.clear()
+                if self._stop.is_set():
+                    return
+                wanted = self._wanted
+                self.get_logger().info(f'turn arm {"on" if wanted else "off"} requested')
+                try:
+                    if wanted:
+                        seq.turn_on(self._link, self._report)
+                    else:
+                        seq.turn_off(self._link, self._report)
+                except seq.Stopped:
+                    if self._state in seq.BUSY:
+                        self.get_logger().error(
+                            f'stopped during {self._state}; the arm may be left '
+                            'half way. Check it before turning it on or off again.')
+                    return
+            else:
+                self._monitor()
+            self._requested.wait(MONITOR_S)
+
+    def _monitor(self) -> None:
+        if (self._failed_at is not None
+                and time.monotonic() - self._failed_at < FAILURE_HOLD_S):
+            return
+        connected = self._link.stack_mode() == 'real' and self._link.answers()
+        self._report(seq.ON if connected else seq.OFF)
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._requested.set()
+        self._worker.join(timeout=3.0)
+
+
+def main():
+    rclpy.init()
+    node = ArmPower()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node.stop()
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

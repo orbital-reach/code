@@ -21,7 +21,6 @@ an SSH key on the Pi, a sudoers line letting that key run exactly
 `shutdown -h now`, and the plug paired to this host's `chip-tool`.
 """
 
-import re
 import subprocess
 import threading
 import time
@@ -33,6 +32,10 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Empty, String
 
 from arm_station.power import sequence
+# read_on_off and command_succeeded are re-exported: test_camera_pi_power.py
+# reads them from here.
+from arm_station.power.plug import (command_succeeded, MatterPlug,  # noqa: F401
+                                    read_on_off)
 
 LATCHED = QoSProfile(depth=1,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL,
@@ -52,33 +55,6 @@ FAILURE_HOLD_S = 30.0
 # and 2 of docs/remote-power.md were tested with. Change one, change both.
 SHUTDOWN_COMMAND = 'sudo -n /usr/sbin/shutdown -h now'
 
-# By full path: /snap/bin is not on the PATH the desktop icon's `env -i`
-# launch gives this node.
-CHIP_TOOL = '/snap/bin/chip-tool'
-
-# The plug answers in about 2.3 s. Allow for a slow Wi-Fi reconnect, and no
-# more: a hung chip-tool must not hold the restart forever.
-CHIP_TOOL_TIMEOUT_S = 45.0
-
-# chip-tool colours its log even into a pipe.
-_ANSI = re.compile(r'\x1b\[[0-9;]*m')
-_ON_OFF = re.compile(r'Data = (true|false),')
-_SUCCESS = 'status = 0x00 (SUCCESS)'
-
-
-def read_on_off(output):
-    """True or False from `chip-tool onoff read on-off`'s log, None if absent."""
-    found = _ON_OFF.findall(_ANSI.sub('', output))
-    if len(found) != 1:
-        return None
-    return found[0] == 'true'
-
-
-def command_succeeded(output):
-    """Whether `chip-tool onoff on|off`'s log carries the plug's SUCCESS."""
-    return _SUCCESS in _ANSI.sub('', output)
-
-
 class PiLink:
     """The real ping, SSH and plug calls that sequence.restart() is given."""
 
@@ -86,8 +62,7 @@ class PiLink:
                  stop_event, log):
         self.pi_host = pi_host
         self.ssh_target = ssh_target
-        self.plug_node = str(plug_node)
-        self.plug_endpoint = str(plug_endpoint)
+        self.plug = MatterPlug(plug_node, plug_endpoint, log)
         self._stop = stop_event
         self._log = log
 
@@ -131,45 +106,17 @@ class PiLink:
         self._log.warn(f'ssh shutdown exited {result.returncode} ({err}); '
                        'judging by ping')
 
-    # --- the plug ----------------------------------------------------------
-
-    def _chip_tool(self, *args):
-        """chip-tool's log, or '' if it could not be run.
-
-        Its output must come back through a pipe, never a file: the snap is
-        denied any file it inherits (AppArmor `file_inherit`), and then prints
-        nothing and still exits 0 (docs/remote-power.md section 15). That is
-        also why nothing here trusts its exit code alone.
-        """
-        try:
-            result = subprocess.run([CHIP_TOOL, *args], capture_output=True,
-                                    stdin=subprocess.DEVNULL, text=True,
-                                    timeout=CHIP_TOOL_TIMEOUT_S, check=False)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            self._log.warn(f'chip-tool {" ".join(args)}: {error}')
-            return ''
-        return result.stdout + result.stderr
+    # --- the plug (power/plug.py) ---------------------------------------------
 
     def plug_is_on(self):
         """The plug's state: True, False, or None when it cannot be read."""
-        state = read_on_off(self._chip_tool('onoff', 'read', 'on-off',
-                                            self.plug_node, self.plug_endpoint))
+        state = self.plug.is_on()
         if state is None:
-            self._log.error(f'the plug (Matter node {self.plug_node}) did not '
-                            'answer; not shutting the Pi down')
-        else:
-            self._log.info(f'the plug reads {"ON" if state else "OFF"}')
+            self._log.error('not shutting the camera Pi down without its plug')
         return state
 
     def set_plug(self, on) -> bool:
-        word = 'on' if on else 'off'
-        done = command_succeeded(self._chip_tool('onoff', word, self.plug_node,
-                                                 self.plug_endpoint))
-        if done:
-            self._log.info(f'plug switched {word}')
-        else:
-            self._log.error(f'the plug did not confirm switching {word}')
-        return done
+        return self.plug.switch(on)
 
 
 class CameraPiPower(Node):

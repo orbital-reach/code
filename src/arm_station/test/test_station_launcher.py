@@ -493,7 +493,8 @@ def reaps_when_its_terminal_closes(launcher_text, workdir, gap=0.05):
 
 
 @pytest.mark.parametrize('executable',
-                         ['station', 'station_supervisor', 'camera_pi_power'])
+                         ['station', 'station_supervisor', 'camera_pi_power',
+                          'arm_power'])
 def test_the_reaper_knows_the_stations_own_processes(tmp_path, executable):
     """kill_sim.sh has to find these by name, because a PID will not do.
 
@@ -873,3 +874,35 @@ def test_the_stack_scope_ignores_the_twin_but_not_a_second_stack():
                     'controller_manager/ros2_control_node': 'yes'}
     robot = (SCRIPTS / 'run_robot.sh').read_text(encoding='utf-8')
     assert '"$STACK_PUBLISHER_EXES" "$STACK_PUBLISHER_PY"' in robot
+
+
+# --- arm_power: TURN ARM ON / OFF, only where it applies -------------------
+
+def test_the_check_names_the_arms_plug(tmp_path):
+    env = fake_ssh_env(tmp_path, 'ARM_HARDWARE=mycobot\nMYCOBOT_HOST=192.0.2.1\n'
+                                 'ARM_PLUG_NODE=2\n')
+    done = check_with(env)
+    assert done.returncode == 0, done.stderr
+    assert re.search(r'^\s*arm power\s*: Matter plug node 2', done.stdout, re.M), done.stdout
+    assert not (tmp_path / 'ssh-was-run').exists(), '--check ran ssh'
+
+
+def test_the_check_says_when_there_is_no_plug(tmp_path):
+    env = fake_ssh_env(tmp_path, 'ARM_HARDWARE=mycobot\nMYCOBOT_HOST=192.0.2.1\n')
+    done = check_with(env)
+    assert re.search(r'^\s*arm power\s*: none', done.stdout, re.M), done.stdout
+
+
+def test_arm_power_starts_only_for_a_configured_arm_with_a_plug():
+    """ARM_CONFIGURED, not ARM_HARDWARE: an arm off at launch falls back to mock,
+    and must still be possible to turn on."""
+    launcher = LAUNCHER.read_text(encoding='utf-8')
+    start = launcher.index('ros2 run arm_station arm_power')
+    guard = launcher.rfind('\nif ', 0, start)
+    condition = launcher[guard:launcher.index('\n', guard + 1)]
+    assert '"$ARM_CONFIGURED" = mycobot' in condition
+    assert '"${ARM_PLUG_NODE:-}"' in condition
+    call = launcher[start:launcher.index('&\n', start)]
+    for param in ('plug_node:="$ARM_PLUG_NODE"', 'arm_host:="$MYCOBOT_HOST"',
+                  'arm_stack:="$SCRIPT_DIR/arm_stack.sh"'):
+        assert param in call, param

@@ -162,6 +162,11 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   # Reported, never contacted: --check starts nothing and reaches nothing.
   if [ "$ARM_HARDWARE" = mycobot ]; then
     echo "    arm             : mycobot at $MYCOBOT_HOST:${MYCOBOT_PORT:-9000} (its relay is started over ssh; mock if the arm cannot be reached)"
+    if [ -n "${ARM_PLUG_NODE:-}" ]; then
+      echo "    arm power       : Matter plug node $ARM_PLUG_NODE (TURN ARM ON / OFF)"
+    else
+      echo "    arm power       : none (no ARM_PLUG_NODE in ros.env)"
+    fi
   else
     echo "    arm             : $ARM_HARDWARE"
   fi
@@ -229,6 +234,19 @@ ros2 run arm_station station_supervisor \
 echo "starting camera Pi power..."
 ros2 run arm_station camera_pi_power \
   > "${TMPDIR:-/tmp}/arm_station_camera_pi_power.log" 2>&1 < /dev/null &
+
+# TURN ARM ON / TURN ARM OFF (D-024): the arm's power plug, its shutdown over
+# ssh, and swapping the stack with arm_stack.sh. Only where ros.env says this
+# machine has the real arm AND names its plug - ARM_CONFIGURED, not
+# ARM_HARDWARE, so an arm that is off at launch can still be turned on.
+# Elsewhere the button stays unpressable and says so.
+if [ "$ARM_CONFIGURED" = mycobot ] && [ -n "${ARM_PLUG_NODE:-}" ]; then
+  echo "starting arm power..."
+  ros2 run arm_station arm_power --ros-args \
+    -p plug_node:="$ARM_PLUG_NODE" -p arm_host:="$MYCOBOT_HOST" \
+    -p arm_stack:="$SCRIPT_DIR/arm_stack.sh" \
+    > "${TMPDIR:-/tmp}/arm_station_arm_power.log" 2>&1 < /dev/null &
+fi
 
 echo "starting the station..."
 # Foreground: when the operator closes the window, the trap above tears the

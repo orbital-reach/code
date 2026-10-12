@@ -1,0 +1,378 @@
+"""Turning the myCobot on and off: the order of events, and what never happens.
+
+The sequences run against a fake arm with a stepped clock, so none of these
+sleep, ping, SSH, swap a stack or switch a plug. Every run checks the two
+things that must never happen whatever the path: power cut while the arm's
+computer answers, and power cut without the arm having been seen parked.
+"""
+
+import math
+
+import pytest
+from rclpy.qos import DurabilityPolicy
+
+from arm_station.power import arm_sequence as seq
+from arm_station.power.arm_power import (PORT_CHECK, read_park_pose, REQUEST,
+                                         SHUTDOWN_COMMAND, within)
+
+
+class FakeArm:
+    """A myCobot on a plug, its computer, and the station's arm stack.
+
+    Times are seconds of the fake clock. `park_after` is how long after
+    PARKING is reported the arm arrives (None: never); `boots_after` is from
+    plug on to ping, `port_after` from ping to a usable port, `ready_after`
+    from the real stack's start to active controllers.
+    """
+
+    def __init__(self, plug_on=True, plug_reads=True, up=True, stack='real',
+                 parked_at_start=False, park_after=20.0, refuses=False,
+                 halts_after=12.0, comes_back_after=None, boots_after=45.0,
+                 port_after=40.0, swap_codes=None, ready_after=15.0,
+                 failing_switches=0, at_park_when_on=True):
+        self.t = 0.0
+        self.plug_on = plug_on
+        self.plug_reads = plug_reads
+        self.up = up
+        self.stack = stack
+        self.parked = parked_at_start
+        self.park_after = park_after
+        self.refuses = refuses
+        self.halts_after = halts_after
+        self.comes_back_after = comes_back_after
+        self.boots_after = boots_after
+        self.port_after = port_after
+        self.swap_codes = dict(swap_codes or {})
+        self.ready_after = ready_after
+        self.failing_switches = failing_switches
+        self.at_park_when_on = at_park_when_on
+        self.calls = []
+        self.states = []
+        self.cut_while_up = False
+        self.cut_unparked = False
+        self.seen_parked = False
+        self._parking_from = None
+        self._down_at = None
+        self._up_at = None
+        self._port_at = None
+        self._ready_at = None
+
+    # -- the report, which also starts the parking clock ------------------
+
+    def report(self, state):
+        self.states.append(state)
+        if state == seq.PARKING:
+            self._parking_from = self.t
+
+    # -- time ----------------------------------------------------------------
+
+    def now(self):
+        return self.t
+
+    def sleep(self, seconds):
+        self.t += seconds
+
+    # -- the plug --------------------------------------------------------------
+
+    def plug_is_on(self):
+        self.calls.append('read')
+        return self.plug_on if self.plug_reads else None
+
+    def set_plug(self, on):
+        self.calls.append('on' if on else 'off')
+        if self.failing_switches:
+            self.failing_switches -= 1
+            return False
+        if not on:
+            if self.answers():
+                self.cut_while_up = True
+            if not self.seen_parked:
+                self.cut_unparked = True
+            self.up, self._up_at, self._port_at = False, None, None
+        elif not self.plug_on:
+            self._up_at = self.t + self.boots_after
+            self.parked = self.at_park_when_on
+        self.plug_on = on
+        return True
+
+    # -- the computer ------------------------------------------------------------
+
+    def answers(self):
+        if self._down_at is not None and self.t >= self._down_at:
+            self.up, self._down_at = False, None
+            if self.comes_back_after is not None:
+                self._up_at = self.t + self.comes_back_after
+        if self._up_at is not None and self.t >= self._up_at:
+            self.up, self._up_at = True, None
+            self._port_at = self.t + self.port_after
+        return self.up
+
+    def shutdown(self):
+        self.calls.append('shutdown')
+        if self.refuses:
+            raise seq.ShutdownRefused('sudo: a password is required')
+        self._down_at = self.t + self.halts_after
+
+    def port_ready(self):
+        if not self.answers():
+            return False
+        if self._port_at is None:
+            return True                      # booted long ago
+        return self.t >= self._port_at
+
+    # -- the stack -----------------------------------------------------------------
+
+    def stack_mode(self):
+        return self.stack
+
+    def swap_stack(self, mode):
+        self.calls.append(f'swap:{mode}')
+        code = self.swap_codes.get(mode, 0)
+        if code == seq.FELL_BACK_TO_MOCK:
+            self.stack = 'mock'
+        elif code == 0:
+            self.stack = mode
+            if mode == 'real':
+                self._ready_at = self.t + self.ready_after
+        return code
+
+    def arm_ready(self):
+        return (self.stack == 'real' and self._ready_at is not None
+                and self.t >= self._ready_at)
+
+    def at_park(self):
+        if self.stack != 'real' or not self.answers():
+            return None
+        if (self._parking_from is not None and self.park_after is not None
+                and self.t >= self._parking_from + self.park_after):
+            self.parked = True
+        if self.parked:
+            self.seen_parked = True
+        return self.parked
+
+
+def off(arm):
+    last = seq.turn_off(arm, arm.report)
+    assert not arm.cut_while_up, 'power was cut while the arm computer answered'
+    assert not arm.cut_unparked, 'power was cut without the arm seen parked'
+    return last
+
+
+def on(arm):
+    last = seq.turn_on(arm, arm.report)
+    assert 'off' not in arm.calls, 'turning ON cut the power'
+    return last
+
+
+# --- OFF ----------------------------------------------------------------------
+
+def test_off_parks_then_stops_the_stack_then_shuts_down_then_cuts():
+    arm = FakeArm()
+    assert off(arm) == seq.OFF
+    assert arm.states == [seq.CHECKING, seq.PARKING, seq.STOPPING, seq.OFF]
+    assert arm.calls == ['read', 'swap:mock', 'shutdown', 'off']
+
+
+def test_the_cut_waits_for_the_halt_to_settle():
+    arm = FakeArm(halts_after=12.0)
+    cut_at = []
+    switch = arm.set_plug
+
+    def set_plug(on):
+        if not on:
+            cut_at.append(arm.t)
+        return switch(on)
+    arm.set_plug = set_plug
+    off(arm)
+    shutdown_at = 20.0                     # park_after, from PARKING at t=0
+    assert cut_at[0] >= shutdown_at + 12.0 + seq.HALT_SETTLE_S
+
+
+def test_an_arm_never_seen_parked_is_never_stopped():
+    arm = FakeArm(park_after=None)
+    assert off(arm) == seq.FAILED_NOT_PARKED
+    assert arm.calls == ['read']
+
+
+def test_a_computer_that_answers_again_is_never_cut():
+    arm = FakeArm(comes_back_after=seq.HALT_SETTLE_S / 2)
+    assert off(arm) == seq.FAILED_SHUTDOWN
+    assert 'off' not in arm.calls
+
+
+def test_a_computer_that_never_goes_quiet_is_never_cut():
+    arm = FakeArm(halts_after=seq.STOP_TIMEOUT_S * 10)
+    assert off(arm) == seq.FAILED_SHUTDOWN
+    assert 'off' not in arm.calls
+
+
+def test_a_refused_shutdown_cuts_nothing():
+    arm = FakeArm(refuses=True)
+    assert off(arm) == seq.FAILED_SHUTDOWN
+    assert 'off' not in arm.calls
+
+
+def test_a_stack_that_will_not_swap_stops_before_the_shutdown():
+    arm = FakeArm(swap_codes={'mock': 1})
+    assert off(arm) == seq.FAILED_SHUTDOWN
+    assert 'shutdown' not in arm.calls and 'off' not in arm.calls
+
+
+def test_an_unreadable_plug_stops_everything():
+    arm = FakeArm(plug_reads=False)
+    assert off(arm) == seq.FAILED_NO_PLUG
+    assert arm.calls == ['read']
+
+
+def test_a_plug_that_is_not_the_arms_stops_everything():
+    """The computer answers with this plug OFF: it is powered from elsewhere."""
+    arm = FakeArm(plug_on=False)
+    assert off(arm) == seq.FAILED_NO_PLUG
+    assert arm.calls == ['read']
+
+
+def test_a_silent_computer_on_a_live_plug_is_never_cut():
+    """Halted, hung or booting: nobody knows where the arm is."""
+    arm = FakeArm(up=False)
+    assert off(arm) == seq.FAILED_NOT_PARKED
+    assert arm.calls == ['read']
+
+
+def test_without_the_real_stack_the_arm_cannot_be_parked():
+    arm = FakeArm(stack='mock')
+    assert off(arm) == seq.FAILED_NOT_PARKED
+    assert arm.calls == ['read']
+
+
+def test_an_arm_already_off_only_makes_sure_the_station_is_on_mock():
+    arm = FakeArm(plug_on=False, up=False, stack='real')
+    assert off(arm) == seq.OFF
+    assert arm.calls == ['read', 'swap:mock']
+
+
+def test_a_plug_that_will_not_switch_off_is_tried_then_reported():
+    arm = FakeArm(failing_switches=seq.PLUG_TRIES)
+    assert off(arm) == seq.FAILED_NO_PLUG
+    assert arm.calls.count('off') == seq.PLUG_TRIES
+
+
+# --- ON ---------------------------------------------------------------------------
+
+def test_on_powers_then_waits_for_the_port_then_starts_the_real_stack():
+    arm = FakeArm(plug_on=False, up=False, stack='mock')
+    assert on(arm) == seq.ON_PARKED
+    assert arm.states == [seq.CHECKING, seq.STARTING, seq.CONNECTING, seq.ON_PARKED]
+    assert arm.calls == ['read', 'on', 'swap:real']
+
+
+def test_the_stack_starts_only_once_the_port_is_usable_and_settled():
+    arm = FakeArm(plug_on=False, up=False, stack='mock', boots_after=45.0,
+                  port_after=40.0)
+    swap_at = []
+    swap = arm.swap_stack
+
+    def swap_stack(mode):
+        swap_at.append(arm.t)
+        return swap(mode)
+    arm.swap_stack = swap_stack
+    on(arm)
+    assert swap_at[0] >= 45.0 + 40.0 + seq.PORT_SETTLE_S
+
+
+def test_an_arm_not_found_parked_comes_up_as_plain_on():
+    """Then the station does NOT move it home by itself."""
+    arm = FakeArm(plug_on=False, up=False, stack='mock', at_park_when_on=False)
+    assert on(arm) == seq.ON
+
+
+def test_an_arm_already_on_and_connected_is_left_alone():
+    arm = FakeArm(stack='real', parked_at_start=True)
+    arm._ready_at = 0.0
+    assert on(arm) == seq.ON_PARKED
+    assert arm.calls == ['read']
+
+
+def test_a_silent_computer_on_a_live_plug_is_waited_for_never_cut():
+    arm = FakeArm(plug_on=True, up=False, stack='mock')
+    arm._up_at = None                        # halted: it will never answer
+    assert on(arm) == seq.FAILED_BOOT
+    assert 'on' not in arm.calls
+
+
+def test_a_port_that_never_opens_starts_no_stack():
+    arm = FakeArm(plug_on=False, up=False, stack='mock',
+                  port_after=seq.PORT_TIMEOUT_S * 10)
+    assert on(arm) == seq.FAILED_BOOT
+    assert not any(c.startswith('swap') for c in arm.calls)
+
+
+def test_a_fallback_to_mock_is_a_failed_connection():
+    arm = FakeArm(plug_on=False, up=False, stack='mock',
+                  swap_codes={'real': seq.FELL_BACK_TO_MOCK})
+    assert on(arm) == seq.FAILED_CONNECT
+
+
+def test_controllers_that_never_come_up_are_a_failed_connection():
+    arm = FakeArm(plug_on=False, up=False, stack='mock',
+                  ready_after=seq.CONNECT_TIMEOUT_S * 10)
+    assert on(arm) == seq.FAILED_CONNECT
+
+
+def test_on_with_an_unreadable_plug_does_nothing():
+    arm = FakeArm(plug_reads=False)
+    assert on(arm) == seq.FAILED_NO_PLUG
+    assert arm.calls == ['read']
+
+
+def test_a_plug_that_will_not_switch_on_is_tried_then_reported():
+    arm = FakeArm(plug_on=False, up=False, stack='mock',
+                  failing_switches=seq.PLUG_TRIES)
+    assert on(arm) == seq.FAILED_NO_PLUG
+    assert arm.calls.count('on') == seq.PLUG_TRIES
+
+
+def test_every_reported_state_has_a_code():
+    for arm, run in ((FakeArm(), off), (FakeArm(park_after=None), off),
+                     (FakeArm(refuses=True), off), (FakeArm(plug_reads=False), off),
+                     (FakeArm(plug_on=False, up=False, stack='mock'), on),
+                     (FakeArm(plug_on=False, up=False, stack='mock',
+                              swap_codes={'real': 3}), on)):
+        run(arm)
+        assert set(arm.states) <= seq.STATES
+
+
+# --- the node's fixed parts ---------------------------------------------------------
+
+def test_the_request_topic_is_never_latched():
+    """A latched request would switch the arm every time the node restarted."""
+    assert REQUEST.durability != DurabilityPolicy.TRANSIENT_LOCAL
+
+
+def test_the_park_pose_is_the_one_teleop_parks_at(tmp_path):
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[2] / 'arm_hardware' / 'config'
+           / 'mycobot_teleop.yaml')
+    park = read_park_pose(src)
+    assert park is not None and len(park) == 6
+    degrees = [round(math.degrees(v), 2) for v in park]
+    assert degrees == [-2.81, -79.89, -73.47, -21.26, 94.92, 0.43]
+    assert read_park_pose(tmp_path / 'missing.yaml') is None
+    (tmp_path / 'short.yaml').write_text(
+        'cartesian_teleop:\n  ros__parameters:\n    park_positions: [0.0]\n')
+    assert read_park_pose(tmp_path / 'short.yaml') is None
+
+
+def test_within_is_every_joint():
+    assert within([0.0, 0.01], [0.0, 0.0], 0.02)
+    assert not within([0.0, 0.03], [0.0, 0.0], 0.02)
+
+
+def test_the_commands_sent_to_the_arm_are_the_measured_ones():
+    """The shutdown needs no change on the Jetson; the port check is per-user."""
+    assert SHUTDOWN_COMMAND == 'sudo -n shutdown -h now'
+    assert 'test -r /dev/ttyTHS1' in PORT_CHECK and 'test -w /dev/ttyTHS1' in PORT_CHECK
+
+
+@pytest.mark.parametrize('state', sorted(seq.FAILED))
+def test_a_failure_is_never_busy(state):
+    assert state not in seq.BUSY

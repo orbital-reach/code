@@ -24,6 +24,9 @@
        adopts its window through libX11. D-018. -->
   <exec_depend>rviz2</exec_depend>
   <exec_depend>arm_description</exec_depend>
+  <!-- arm_power reads the park pose from arm_hardware's mycobot_teleop.yaml. -->
+  <exec_depend>arm_hardware</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 
