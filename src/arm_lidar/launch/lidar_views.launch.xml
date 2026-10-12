@@ -1,0 +1,22 @@
+<launch>
+  <!-- THE LIDAR'S VIEWS, as cameras on the station host.
+
+       slice_view draws each /lidar/scan from above and publishes it as the
+       `lidar` camera (/cameras/lidar/image_raw and camera_info), so the
+       cameras window shows it like any other tile. It runs where the
+       station runs, not on the camera Pi: a scan is a few kilobytes, a
+       picture is most of a megabyte, and the Pi is the box short of power.
+
+       With the lidar off it publishes nothing and the tile reads STANDBY.
+       It draws only while the picture is watched. docs/lidar.md has the
+       rest. Not yet started by robot.launch.xml or the station; by hand:
+           ros2 launch arm_lidar lidar_views.launch.xml -->
+
+  <arg name="range_m" default="1.5"
+       description="How far from the lidar the picture reaches, in metres."/>
+
+  <node pkg="arm_lidar" exec="slice_view" name="lidar_slice_view"
+        output="screen">
+    <param name="range_m" value="$(var range_m)"/>
+  </node>
+</launch>

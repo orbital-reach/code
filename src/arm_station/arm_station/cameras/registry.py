@@ -30,7 +30,11 @@ REGISTRY_RELATIVE = Path('config') / 'cameras' / 'cameras.yaml'
 SOURCE_SIM = 'sim'
 SOURCE_USB = 'usb'
 SOURCE_NET = 'net'
-SOURCES = (SOURCE_SIM, SOURCE_USB, SOURCE_NET)
+# Drawn by a node from other topics, not seen through a lens: the lidar's
+# views (arm_lidar, docs/lidar.md). Nothing here treats it differently;
+# it says where the picture comes from to whoever reads cameras.yaml.
+SOURCE_RENDER = 'render'
+SOURCES = (SOURCE_SIM, SOURCE_USB, SOURCE_NET, SOURCE_RENDER)
 
 # Which topic actually carries this camera's pictures.
 #

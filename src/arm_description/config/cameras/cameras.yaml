@@ -100,6 +100,16 @@ cameras:
     port_path: ''
     description: The whole trailer, for finding where everything is.
 
+  # What the RPLIDAR C1 sees right now, drawn from above. Not a lens:
+  # arm_lidar's slice_view draws each /lidar/scan on the station host and
+  # publishes it on this camera's topics (docs/lidar.md). With the lidar
+  # off nothing is published, so the tile reads STANDBY like an unplugged
+  # camera.
+  - id: lidar
+    label: Lidar
+    source: render
+    description: What the lidar sees around itself right now, from above.
+
   # ---- Simulation views -------------------------------------------------
   # Cameras that exist only inside Gazebo, on the other side of the cameras
   # window's CAMERAS / SIMULATION switch. They are not stand-ins for hardware

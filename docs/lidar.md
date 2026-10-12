@@ -1,9 +1,9 @@
 # The RPLIDAR C1
 
 > STATUS: EMPIRICAL — measured on the camera Pi (Pi 4B) with the lidar on the
-> powered camera hub, 2026-10-12. Section 7 lists what is still unknown, and
-> section 8 the idea it is for, which is FORWARD-LOOKING INTENT: nothing in
-> section 8 is built.
+> powered camera hub, 2026-10-12, and the slice view on the OptiPlex (section
+> 9). Section 7 lists what is still unknown, and section 8 the idea it is
+> for, which is FORWARD-LOOKING INTENT: the point-cloud view is not built.
 
 A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
 around a single flat circle, ten times a second. It is here to try an idea
@@ -21,6 +21,7 @@ enclosure and build up a 3D picture of it.
 | Publishes | `/lidar/scan`, `sensor_msgs/LaserScan`, frame `lidar_link`, 360 beams |
 | Which way | the arrow on its lid is forward (0°, +x), its left is +90°; the cord is behind |
 | Measured | 10.13 Hz, every revolution; node 14.5% of one Pi core |
+| On screen | camera `lidar` ("Lidar" tile): `ros2 launch arm_lidar lidar_views.launch.xml` on the station host, D-029 |
 
 ## 1. Power and the hub
 
@@ -203,3 +204,41 @@ decided:
   the camera window with nothing new there; the accumulated cloud suits RViz,
   which the station already runs. `/lidar/scan` is not in
   `station-contracts.md`, and should go in before the station reads it.
+
+## 9. The slice view (built 2026-10-12)
+
+`arm_lidar`'s `slice_view` draws each `/lidar/scan` from above and publishes
+it as the camera `lidar` (`source: render` in `cameras.yaml`, D-029), so the
+cameras window shows it as a tile named "Lidar". Forward, the arrow on the
+lid, is up; left is left. Rings every 0.25 m out to `range_m` (1.5 m), and
+the last five scans, the older fading, so a moving thing leaves a short
+trail. The background is the station theme's `bg_deep`, the colour a tile
+letterboxes with.
+
+Measured 2026-10-12, the lidar node on the camera Pi and the view on the
+OptiPlex, on a private test domain, one subscriber watching:
+
+| | |
+|---|---|
+| pictures | 99 in 10.1 s = **9.82 fps** (9.99 in an earlier run), a `camera_info` for every scan |
+| CPU | **8.0% of one OptiPlex core**; 24.4% before the dots were stamped all at once |
+| frame | 640x480 `rgb8`, `lidar_optical_frame` |
+
+The real cameras panel, built from the source tree's `cameras.yaml` and
+rendered offscreen, drew that frame in the Lidar tile and let it be swapped
+into the grid. `slice_view` has not yet been seen in the running station:
+nothing starts it, and the installed `arm_station` and `arm_description` are
+older than this.
+
+**Raw or JPEG?** Raw, for now. A side test the same day, one picture at 10 Hz
+to a best-effort subscriber on the same machine: raw (0.9 MB) cost the
+publisher 4.5% of a core and the subscriber got 93 of 100; JPEG (28 KB,
+encoded every frame) cost 4.9% and arrived 100 of 100. If the tile is ever
+seen to skip, switch the camera to `transport: compressed` and publish JPEG.
+
+To start it by hand on the station host, with the lidar node running on the
+Pi on the same domain:
+
+```bash
+ros2 launch arm_lidar lidar_views.launch.xml
+```

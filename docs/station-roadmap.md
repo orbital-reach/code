@@ -1270,6 +1270,20 @@ translucent ceiling. That depends on the walls staying see-through
 (`visual_rgba` alpha 0.25), and `test_sim_cameras.py` holds the two
 together.
 
+### Lidar views · `IN PROGRESS` 2026-10-12 (D-029)
+
+The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
+
+- [x] Driver: `arm_hardware`'s `rplidar_c1`, `/lidar/scan`, checked on the
+  real lidar (10.13 Hz; the arrow on its lid is forward)
+- [x] Slice view: `arm_lidar`'s `slice_view`, camera `lidar`, `source: render`;
+  its frame shown in the real cameras panel, rendered offscreen
+- [ ] Started automatically: the driver by the camera Pi, the view by the
+  station stack. Neither is yet; the Pi also has to pull and build first
+- [ ] The lidar in the URDF, on its arm mount
+- [ ] Point-cloud view: scans gathered as the arm sweeps, drawn in 3D as a
+  camera
+
 ## P5 — Deployment + hardware seams · `IN PROGRESS`
 
 - [x] `scripts/station_env.sh`, the domain half: every machine's `ROS_DOMAIN_ID`

@@ -1370,3 +1370,41 @@ operator hit (`docs/gamepad.md` section 6).
   switching instant, at the cost of two stacks running at once.
 - **Children pressing it.** It is a grown-up's button, like TURN ARM OFF, and
   sits with it.
+
+### D-029 · The lidar's views are cameras that a node draws
+*2026-10-12*
+
+The user wants the lidar on screen in two ways: what it sees right now (one
+flat slice, drawn from above), and later the point cloud built up as the arm
+sweeps it, which they "really want to be one of the camera views" and do not
+want cluttering the ARM VIEW. Both are **cameras in `cameras.yaml`**, drawn
+by a node on the station host and published on the camera contract
+(`/cameras/<id>/image_raw` and `camera_info`). The station gains no code: a
+new registry `source`, **`render`**, says the picture is drawn from other
+topics rather than seen through a lens, and nothing treats it differently.
+
+- **The slice view is built**: `arm_lidar`'s `slice_view`, camera `lidar`.
+  Forward is up, as the arrow on the lidar's lid. With the lidar off it
+  publishes nothing and the tile reads STANDBY; it draws only while watched.
+- **It draws on the station host, not the camera Pi.** A scan is ~3 KB, a
+  picture is 0.9 MB, and the Pi is the box short of power.
+- **The point-cloud view is to be the same kind of thing**: a node that
+  keeps the cloud and draws it in 3D from a virtual camera into a picture.
+  Not built; it needs the lidar in the URDF first, to know where each scan
+  was taken from.
+
+Measured 2026-10-12, the lidar on the camera Pi and the view on the OptiPlex:
+9.82 fps across the two machines, 8.0% of one OptiPlex core while watched.
+The first version drew each dot with its own `cv2.circle` and took 24.4%.
+
+**Rejected:**
+- RViz inside a tile, again: D-019 rejected it for the simulation views
+  because tiles take frames, not windows, and nothing about the lidar changes
+  that.
+- The point cloud in the ARM VIEW's RViz: the user's ask was to keep it out.
+- `source: net` for these: a net camera is a lens somewhere on the network,
+  and the next reader of cameras.yaml would look for one.
+
+**What would overturn it:** a picture that cannot keep up. A 3D cloud drawn
+in Python may cost far more than the slice; if it does, a second RViz
+rendering offscreen to an image, or drawing on the GPU, are the next options.

@@ -280,6 +280,24 @@ def test_a_net_camera_may_be_compressed():
     assert cameras[0].device == ''
 
 
+def test_a_render_camera_needs_no_port_and_gets_the_same_topics():
+    """A picture drawn by a node is a camera like any other downstream."""
+    (camera,) = reg.from_dict({'cameras': [
+        {'id': 'lidar', 'label': 'Lidar', 'source': 'render'}]})
+    assert camera.source == reg.SOURCE_RENDER
+    assert camera.device == ''
+    assert camera.image_topic == '/cameras/lidar/image_raw'
+    assert camera.frame_id == 'lidar_optical_frame'
+
+
+def test_the_lidar_view_is_one_of_the_exhibits_cameras(cameras):
+    """arm_lidar's slice_view publishes raw rgb8 on /cameras/lidar/*."""
+    (lidar,) = [c for c in cameras if c.id == 'lidar']
+    assert lidar.source == reg.SOURCE_RENDER
+    assert lidar.transport == reg.TRANSPORT_RAW
+    assert lidar.group == reg.GROUP_CAMERAS
+
+
 def test_the_shipped_registry_declares_a_transport_we_understand(cameras):
     for camera in cameras:
         assert camera.transport in reg.TRANSPORTS

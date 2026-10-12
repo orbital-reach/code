@@ -208,7 +208,7 @@ forever — "coming back on its own" — rather than STANDBY.
 
 `<id>` is a logical name (`overhead`, `side_left`, `wrist`), declared in
 `arm_description/config/cameras/cameras.yaml` along with its per-camera `source`
-(`sim` / `usb` / `net`), its **`transport`** (`raw` / `compressed`) and, for USB, its
+(`sim` / `usb` / `net` / `render`, the last a picture a node draws from other topics: the lidar's views, `docs/lidar.md`), its **`transport`** (`raw` / `compressed`) and, for USB, its
 **`/dev/v4l/by-path/` port path**.
 
 Each camera also has a **`group`**: `cameras` (the default, the exhibit's own
