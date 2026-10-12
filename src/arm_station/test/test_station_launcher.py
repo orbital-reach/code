@@ -948,3 +948,29 @@ def test_pi_wake_takes_the_stations_chip_tool_lock():
     calls = re.findall(r'^[^#\n]*"\$chip_tool" onoff', script, re.M)
     assert len(calls) == 2
     assert all('flock -o "$lock" "$chip_tool"' in call for call in calls), calls
+
+
+# --- what is on the real arm's flange (docs/gripper-handoff.md) ---------------
+
+def test_the_end_effector_defaults_to_a_bare_flange(tmp_path):
+    env = fake_ssh_env(tmp_path, 'ARM_HARDWARE=mycobot\nMYCOBOT_HOST=192.0.2.1\n')
+    done = check_with(env)
+    assert done.returncode == 0, done.stderr
+    assert re.search(r'^\s*end effector\s*: none ', done.stdout, re.M), done.stdout
+
+
+def test_the_end_effector_comes_from_ros_env(tmp_path):
+    """The description must match the arm, so the machine's file says what is fitted."""
+    env = fake_ssh_env(tmp_path, 'ARM_HARDWARE=mycobot\nMYCOBOT_HOST=192.0.2.1\n'
+                                 'ARM_END_EFFECTOR=flexible_gripper\n')
+    done = check_with(env)
+    assert done.returncode == 0, done.stderr
+    assert re.search(r'^\s*end effector\s*: flexible_gripper ', done.stdout, re.M), done.stdout
+
+
+def test_an_end_effector_the_real_arm_does_not_know_stops_the_launch(tmp_path):
+    env = fake_ssh_env(tmp_path, 'ARM_HARDWARE=mycobot\nMYCOBOT_HOST=192.0.2.1\n'
+                                 'ARM_END_EFFECTOR=adaptive_gripper\n')
+    done = check_with(env)
+    assert done.returncode != 0
+    assert 'ARM_END_EFFECTOR=adaptive_gripper' in done.stderr

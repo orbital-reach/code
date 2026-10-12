@@ -1229,3 +1229,202 @@ def test_the_lead_never_aims_past_the_command_limits(mod):
     node = _bare(mod, arm, max_step=0.3, limits=limits, lead=LEAD1)
     _drive(mod, node, 0.9, 12)
     assert max(c[0][0] for c in arm.commanded) <= POSE_DEG[0] + 1.0 + 1e-9
+
+
+# ------------------------------------------------------------- the gripper
+
+class GripperArm(FakeArm):
+    """A FakeArm with a gripper on pymycobot's 0-100 scale."""
+
+    def __init__(self, value=100, answers=True, send_takes=0.0, clock=None):
+        """Start at `value`; answers=False is a board with nothing fitted."""
+        super().__init__()
+        self.value = value
+        self.answers = answers
+        self.gripper_sent = []
+        self.send_takes = send_takes
+        self.clock = clock
+
+    def get_gripper_value(self, gripper_type):
+        """Return the value, or pymycobot's -1 when nothing answers."""
+        return self.value if self.answers else -1
+
+    def set_gripper_value(self, value, speed, gripper_type):
+        """Record (value, speed, type); optionally take time doing it."""
+        self.gripper_sent.append((value, speed, gripper_type))
+        if self.clock is not None:
+            self.clock[0] += self.send_takes
+        self.value = value
+
+
+def _gripped(mod, arm, ee='flexible_gripper', open_value=100):
+    """Build a bare bridge with setup_gripper run, as __init__ runs it."""
+    node = _bare(mod, arm)
+    params = {'resend_held_target': False, 'max_command_divergence_deg': 1e9,
+              'settle': mod.SETTLE_S, 'end_effector': ee,
+              'gripper_speed': mod.GRIPPER_SPEED,
+              'gripper_open_value': open_value}
+    node.get_parameter = lambda name: types.SimpleNamespace(value=params[name])
+    errors = []
+    node.get_logger = lambda: types.SimpleNamespace(
+        info=lambda m: None, warning=errors.append, error=errors.append)
+    node.errors = errors
+    node.setup_gripper()
+    return node
+
+
+def _command(node, gripper_rad, names=None):
+    """Send a plugin command: the arm where it is, the gripper at rad."""
+    names = names or JOINTS + ['gripper_joint', 'gripper_mirror_joint']
+    positions = [math.radians(d) for d in POSE_DEG] + [gripper_rad]
+    node.on_command(_msg(names, positions))
+
+
+def test_the_bridge_knows_the_grippers_range_from_its_description(mod):
+    """closed/open are the URDF limits, held against the gripper's own YAML."""
+    import yaml
+    desc = PKG.parent / 'arm_description'
+    fg = yaml.safe_load((desc / 'config' / 'end_effectors'
+                         / 'flexible_gripper.yaml').read_text())['flexible_gripper']
+    g = mod.GRIPPERS['flexible_gripper']
+    assert g['open'] == pytest.approx(fg['open_angle'], abs=1e-4)
+    assert g['closed'] == 0.0
+    macro = (desc / 'urdf' / 'end_effectors'
+             / 'flexible_gripper_macro.xacro').read_text()
+    assert '<limit lower="0.0" upper="${fg_open_angle}"' in macro
+    assert g['type'] == 4
+
+
+def test_the_gripper_starts_where_the_arm_says_and_activation_sends_nothing(mod):
+    """
+    The controller holds the state it sees at activation and commands it.
+
+    Seeded from a READ, that hold is what was already there, so nothing is
+    sent: the gripper's version of the arm's 75-degree startup lunge.
+    """
+    arm = GripperArm(value=30)
+    node = _gripped(mod, arm)
+    assert node.gripper_live and node.gripper_sent == 30
+    _command(node, node.gripper_radians(30))
+    node.on_write()
+    assert arm.gripper_sent == []
+
+
+def test_a_gripper_command_is_sent_as_type_4(mod, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    arm = GripperArm(value=100)
+    node = _gripped(mod, arm)
+    _command(node, 0.0)                         # closed
+    node.on_write()
+    assert arm.gripper_sent == [(0, mod.GRIPPER_SPEED, 4)]
+
+
+def test_a_streamed_command_is_thinned_and_ends_on_the_newest(mod, monkeypatch):
+    """gripper_teleop streams at 50 Hz; the relay cannot take that as well."""
+    clock = [100.0]
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    arm = GripperArm(value=100)
+    node = _gripped(mod, arm)
+    for i in range(50):                         # one second, open to closed
+        _command(node, node.gripper_radians(100 - 2 * (i + 1)))
+        node.on_write()
+        clock[0] += 0.02
+    for _ in range(20):                         # let the last one out
+        node.on_write()
+        clock[0] += 0.02
+    sends = [v for v, _, _ in arm.gripper_sent]
+    assert len(sends) <= mod.GRIPPER_SEND_HZ * 1.4 + 1
+    assert sends[-1] == 0
+
+
+def test_a_change_inside_the_deadband_is_not_sent(mod):
+    arm = GripperArm(value=50)
+    node = _gripped(mod, arm)
+    _command(node, node.gripper_radians(51))
+    node.on_write()
+    assert arm.gripper_sent == []
+
+
+def test_the_ends_are_always_reached(mod):
+    """Fully closed is fully closed, even one step from it."""
+    arm = GripperArm(value=1)
+    node = _gripped(mod, arm)
+    _command(node, 0.0)
+    node.on_write()
+    assert arm.gripper_sent == [(0, mod.GRIPPER_SPEED, 4)]
+
+
+def test_the_ragged_plugin_message_gives_the_gripper_its_own_number(mod):
+    """Eight names, seven positions: gripper_joint is the 7th command."""
+    arm = GripperArm(value=100)
+    node = _gripped(mod, arm)
+    names = JOINTS + ['gripper_joint', 'gripper_mirror_joint']
+    positions = [math.radians(d) for d in POSE_DEG] + [0.0]
+    assert len(positions) == len(names) - 1
+    node.on_command(_msg(names, positions))
+    assert node.gripper_target == 0
+    assert node.target_deg == pytest.approx(POSE_DEG)
+
+
+def test_every_state_carries_the_gripper_so_its_length_never_changes(mod):
+    """D-020: a state message of the wrong length throws inside controller_manager."""
+    arm = GripperArm(value=100)
+    node = _gripped(mod, arm)
+    msg = node.joint_state(POSE_DEG)
+    assert msg.name == JOINTS + ['gripper_joint', 'gripper_mirror_joint']
+    assert len(msg.position) == len(msg.name)
+    assert msg.position[6] == pytest.approx(mod.GRIPPERS['flexible_gripper']['open'])
+    assert msg.position[7] == pytest.approx(-msg.position[6])
+
+
+def test_without_a_gripper_the_bridge_is_the_six_joint_bridge(mod):
+    arm = GripperArm()
+    node = _gripped(mod, arm, ee='none')
+    assert node.gripper is None and node.errors == []
+    assert node.joint_state(POSE_DEG).name == JOINTS
+    _command(node, 0.0)
+    node.on_write()
+    assert arm.gripper_sent == []
+
+
+def test_an_unknown_end_effector_is_not_driven_and_says_so(mod):
+    arm = GripperArm()
+    node = _gripped(mod, arm, ee='adaptive_gripper')
+    assert node.gripper is None
+    assert any('not a gripper this bridge can drive' in e for e in node.errors)
+
+
+def test_a_gripper_that_does_not_answer_is_never_commanded(mod):
+    """Each unanswered call blocks ~0.9 s, and this node is single threaded."""
+    arm = GripperArm(answers=False)
+    node = _gripped(mod, arm)
+    assert not node.gripper_live
+    assert any('will NOT be commanded' in e for e in node.errors)
+    _command(node, 0.0)
+    node.on_write()
+    assert arm.gripper_sent == []
+    assert len(node.joint_state(POSE_DEG).name) == 8
+
+
+def test_a_send_that_stalls_switches_the_gripper_off(mod, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    arm = GripperArm(value=100, send_takes=0.9, clock=clock)
+    node = _gripped(mod, arm)
+    _command(node, 0.0)
+    node.on_write()
+    assert len(arm.gripper_sent) == 1 and not node.gripper_live
+    clock[0] += 1.0
+    _command(node, node.gripper_radians(100))
+    node.on_write()
+    assert len(arm.gripper_sent) == 1
+
+
+def test_the_open_end_can_be_flipped_if_the_arm_runs_the_other_way(mod):
+    arm = GripperArm(value=0)
+    node = _gripped(mod, arm, open_value=0)
+    assert node.gripper_value(mod.GRIPPERS['flexible_gripper']['open']) == 0
+    assert node.gripper_value(0.0) == 100
+    assert node.gripper_radians(0) == pytest.approx(
+        mod.GRIPPERS['flexible_gripper']['open'])

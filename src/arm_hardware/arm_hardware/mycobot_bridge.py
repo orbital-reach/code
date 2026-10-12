@@ -272,6 +272,38 @@ LEAD_RAMP_DEG = 0.3
 # steady-state error, so it cannot mask anything the arm could act on.
 SEND_EPSILON_DEG = 0.05
 
+# THE GRIPPER (docs/gripper-handoff.md). The end effectors this bridge can
+# drive, by the end_effector name the description uses: pymycobot's
+# gripper_type, and the gripper_joint range in radians that maps onto
+# pymycobot's 0-100 value. closed and open are the joint's URDF limits;
+# test_mycobot_bridge holds them against the description's own YAML, so a
+# re-measured gripper cannot drift from what this sends. Type 4 is
+# pymycobot 4.0.7's "Flexible gripper" in MyCobot280Socket; whether THIS
+# arm's end firmware answers it was not known when this was written.
+GRIPPERS = {
+    'flexible_gripper': {'type': 4, 'closed': 0.0, 'open': 0.7854},
+}
+GRIPPER_JOINT = 'gripper_joint'
+# The other jaw, a URDF <mimic> of gripper_joint. Reported beside it, so
+# nothing that reads /joint_states sees one jaw move and the other stay put.
+GRIPPER_MIRROR_JOINT = 'gripper_mirror_joint'
+# ESTIMATED, not measured: how often a changing gripper command is sent.
+# gripper_teleop streams a target at 50 Hz while a trigger is held, and each
+# send is a round trip on the single-client relay (DEFAULT_WRITE_HZ +
+# DEFAULT_READ_HZ already spend 40 of its 55.6 Hz), so a stream is thinned
+# to this, always ending on the newest target.
+GRIPPER_SEND_HZ = 5.0
+# Value steps (of 100) not worth a round trip: 2 is 1.6 deg of jaw.
+GRIPPER_DEADBAND = 2
+# ESTIMATED: pymycobot's 0-100 gripper speed. Mid-range, until it is seen.
+GRIPPER_SPEED = 50
+# A gripper call slower than this went unanswered. MEASURED 2026-10-12 against
+# scripts/fake_mycobot_relay.py: pymycobot 4.0.7 answers a gripper call in
+# ~9 ms when the board replies and blocks ~900 ms when it does not. This node
+# is single threaded, so one unanswered call holds the ARM's commands for
+# most of a second; the gripper is switched off rather than allowed to.
+GRIPPER_STALL_S = 0.5
+
 
 def to_degrees(radians):
     """Inverse of mycobot_state_bridge.to_radians, for the command path."""
@@ -356,6 +388,14 @@ class MycobotBridge(Node):
         # diagnosis, and for the RViz-against-the-arm check at rest.
         self.declare_parameter('measured_topic',
                                '/mycobot/measured_joint_states')
+        # What is fitted to the flange, as the description names it; a key
+        # of GRIPPERS, or none. Anything else is not driven, and says so.
+        self.declare_parameter('end_effector', 'none')
+        self.declare_parameter('gripper_speed', GRIPPER_SPEED)
+        # Which end of pymycobot's 0-100 scale is OPEN. 100 is what
+        # gripper_teleop's percent_open assumes; flip it here if the arm
+        # turns out to run the other way, rather than in teleop.
+        self.declare_parameter('gripper_open_value', 100)
 
         self.joint_names = list(
             self.get_parameter('joint_names').value or DEFAULT_JOINTS)
@@ -418,6 +458,7 @@ class MycobotBridge(Node):
         if len(self.lead) != JOINT_COUNT:
             raise ValueError('lead_deg must have %d values' % JOINT_COUNT)
         self.reset_lead(measured)
+        self.setup_gripper()
         self.get_logger().info(
             'stiction lead %s deg' % ' '.join('%.1f' % v for v in self.lead))
         self.have_command = False
@@ -654,6 +695,119 @@ class MycobotBridge(Node):
                ' '.join('%.0f..%.0f' % lh for lh in limits)))
         return limits
 
+    # ---------------------------------------------------------- the gripper
+
+    def setup_gripper(self):
+        """
+        Decide whether a gripper is driven, and where it starts.
+
+        Its starting state is READ from the arm when the arm answers, and
+        what is sent is seeded from the same number. That matters for the
+        same reason the arm is seeded from its measured pose: the gripper
+        controller holds whatever state it sees at activation and commands
+        it, and a bridge that had assumed "open" would then drive a closed
+        gripper open with nobody asking.
+        """
+        ee = str(self.get_parameter('end_effector').value or 'none')
+        self.gripper = GRIPPERS.get(ee)
+        self.gripper_sent = None
+        self.gripper_target = None
+        self.gripper_last_send = None
+        self.gripper_sends = 0
+        # False: reported, never commanded. See GRIPPER_STALL_S.
+        self.gripper_live = False
+        if self.gripper is None:
+            if ee != 'none':
+                self.get_logger().warning(
+                    'end_effector %s is not a gripper this bridge can drive '
+                    '(it knows %s); its joint is not reported or commanded'
+                    % (ee, ', '.join(sorted(GRIPPERS))))
+            return
+        self.gripper_speed = max(
+            1, min(100, int(self.get_parameter('gripper_speed').value)))
+        self.gripper_open_value = int(
+            self.get_parameter('gripper_open_value').value)
+        value = self.read_gripper()
+        if value is None:
+            # The description's start: just inside open.
+            value = self.gripper_value(self.gripper['open'] - 0.005)
+            self.get_logger().error(
+                'the %s did not answer a read (gripper_type %d), so it will '
+                'NOT be commanded: each unanswered gripper call stalls the '
+                "arm's link for ~0.9 s. Reported at %d. Is it plugged in?"
+                % (ee, self.gripper['type'], value))
+        else:
+            self.gripper_live = True
+            self.get_logger().info(
+                'the %s reads %d (gripper_type %d, %d is open)'
+                % (ee, value, self.gripper['type'], self.gripper_open_value))
+        self.gripper_sent = value
+        self.gripper_target = value
+
+    def read_gripper(self):
+        """Read pymycobot's 0-100 gripper value; None if it does not answer."""
+        try:
+            value = self.arm.get_gripper_value(self.gripper['type'])
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            self.get_logger().warning('gripper read failed: %s' % exc)
+            return None
+        if isinstance(value, bool) or not isinstance(value, int):
+            return None
+        return value if 0 <= value <= 100 else None
+
+    def gripper_value(self, radians):
+        """gripper_joint radians to pymycobot's 0-100, clamped."""
+        g = self.gripper
+        frac = (radians - g['closed']) / (g['open'] - g['closed'])
+        frac = min(1.0, max(0.0, frac))
+        if self.gripper_open_value == 0:
+            frac = 1.0 - frac
+        return int(round(100.0 * frac))
+
+    def gripper_radians(self, value):
+        """Convert pymycobot's 0-100 back to gripper_joint radians."""
+        g = self.gripper
+        frac = value / 100.0
+        if self.gripper_open_value == 0:
+            frac = 1.0 - frac
+        return g['closed'] + frac * (g['open'] - g['closed'])
+
+    def write_gripper(self, now):
+        """
+        Send the newest gripper target, if it moved and the rate allows.
+
+        One send per call at most, and none at all until a command has
+        differed from what was last sent by GRIPPER_DEADBAND.
+        """
+        if getattr(self, 'gripper', None) is None \
+                or self.gripper_target is None or not self.gripper_live:
+            return
+        if abs(self.gripper_target - self.gripper_sent) < GRIPPER_DEADBAND \
+                and not (self.gripper_target in (0, 100)
+                         and self.gripper_target != self.gripper_sent):
+            return
+        if (self.gripper_last_send is not None
+                and now - self.gripper_last_send < 1.0 / GRIPPER_SEND_HZ):
+            return
+        value = self.gripper_target
+        try:
+            self.arm.set_gripper_value(value, self.gripper_speed,
+                                       self.gripper['type'])
+        except (OSError, ValueError, TypeError) as exc:
+            self.get_logger().warning('gripper send failed: %s' % exc)
+            return
+        took = time.monotonic() - now
+        if took > GRIPPER_STALL_S:
+            self.gripper_live = False
+            self.get_logger().error(
+                'a gripper command took %.2f s - unanswered - so the gripper '
+                'is no longer commanded this run, to keep the arm responsive'
+                % took)
+        self.gripper_sent = value
+        self.gripper_last_send = now
+        self.gripper_sends += 1
+        self.tr('gripper', now, 'sent', float(value), float(value))
+
     def read_pose(self):
         """Six floats in degrees, or None. Never a short list."""
         try:
@@ -718,6 +872,10 @@ class MycobotBridge(Node):
 
     def on_command(self, msg):
         """Latch the newest target. Never commands the arm directly."""
+        if getattr(self, 'gripper', None) is not None:
+            grip = match_by_name(msg, [GRIPPER_JOINT]).get(GRIPPER_JOINT)
+            if grip is not None:
+                self.gripper_target = self.gripper_value(grip)
         wanted = match_by_name(msg, self.joint_names)
         if not wanted:
             return
@@ -742,6 +900,7 @@ class MycobotBridge(Node):
     def on_write(self):
         """Step the arm toward the latched target, never jump to it."""
         started = time.monotonic()
+        self.write_gripper(started)
         if not self.have_command:
             return
         stepped = [slew(cur, tgt, self.max_step)
@@ -827,6 +986,13 @@ class MycobotBridge(Node):
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.name = list(self.joint_names)
         msg.position = to_radians(degrees, self.signs, self.offsets)
+        # The gripper is reported as last SENT - it is not read while running,
+        # as the arm is not read while driven - and in every message, so the
+        # names never change length under the plugin (D-020's out_of_range).
+        if getattr(self, 'gripper', None) is not None:
+            grip = self.gripper_radians(self.gripper_sent)
+            msg.name += [GRIPPER_JOINT, GRIPPER_MIRROR_JOINT]
+            msg.position = list(msg.position) + [grip, -grip]
         return msg
 
     def publish_sent(self, degrees):
@@ -890,7 +1056,10 @@ class MycobotBridge(Node):
             % (self.reads / window, self.read_hz,
                self.writes / window, self.write_hz,
                self.bad_reads, self.clamped, self.refused,
-               self.skipped_reads, self.sent_published))
+               self.skipped_reads, self.sent_published)
+            + ('' if getattr(self, 'gripper', None) is None
+               else ', %d gripper sends, gripper at %d'
+               % (self.gripper_sends, self.gripper_sent)))
         self.reads = self.writes = 0
         self.last_report = now
 

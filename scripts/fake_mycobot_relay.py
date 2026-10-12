@@ -33,6 +33,14 @@ WHAT IT SIMULATES, each from a measurement:
   reads      a get_angles within READ_STALL_WINDOW_S of a send_angles is
              answered 0.5 s late; otherwise after REPLY_S
 
+THE GRIPPER (2026-10-12) is NOT from a measurement: no gripper reply had
+been recorded from this arm. get_gripper_value (0x65), set_gripper_value
+(0x67), set_gripper_state (0x66) and is_gripper_moving (0x69) are answered
+in the framing pymycobot 4.0.7 parses, the shape of this arm's other
+one-byte replies, and the value jumps to its target at once. --no-gripper
+answers none of them, as a board with nothing fitted might. So a rehearsal
+proves the bridge's gripper logic, never what the real gripper does.
+
 WHAT IT DOES NOT: gravity, so no sag and none of the ~1 deg play joint4
 showed while joints 2 and 3 moved; servo-bus chatter and the vendor
 parser's framing bugs, which test_jetson_relay_framing.py covers; and any
@@ -96,6 +104,8 @@ class Arm:
         self.moving = [False] * 6
         self.degps = 30.0
         self.fresh_mode = 0
+        # pymycobot's 0-100; None is "nothing fitted": no gripper replies.
+        self.gripper = 100
         self.last_t = time.monotonic()
         self.last_command_t = 0.0
         self.lock = threading.Lock()
@@ -152,6 +162,18 @@ def answer(arm, frame):
         return bytes([0xfe, 0xfe, 0x03, 0x16, 0x01, 0xfa])
     if op == 0x17:                                      # get_fresh_mode
         return bytes([0xfe, 0xfe, 0x03, 0x17, arm.fresh_mode, 0xfa])
+    if op in (0x65, 0x66, 0x67, 0x69) and arm.gripper is None:
+        return None                                     # nothing fitted
+    if op == 0x65:                                      # get_gripper_value
+        return bytes([0xfe, 0xfe, 0x03, 0x65, arm.gripper, 0xfa])
+    if op == 0x67 and len(frame) >= 7:                  # set_gripper_value
+        arm.gripper = max(0, min(100, frame[4]))
+        return bytes([0xfe, 0xfe, 0x03, 0x67, 0x01, 0xfa])
+    if op == 0x66 and len(frame) >= 7:                  # set_gripper_state
+        arm.gripper = {0: 100, 1: 0}.get(frame[4], arm.gripper)
+        return None                                     # pymycobot waits for none
+    if op == 0x69:                                      # is_gripper_moving
+        return bytes([0xfe, 0xfe, 0x03, 0x69, 0x00, 0xfa])
     if op in (0x4a, 0x4b) and len(frame) >= 6 and 1 <= frame[4] <= 6:
         lo, hi = LIMITS_TENTHS[frame[4] - 1]
         return bytes([0xfe, 0xfe, 0x05, op, frame[4]]
@@ -208,11 +230,15 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     p.add_argument('--port', type=int, default=9100)
     p.add_argument('--pose', type=float, nargs=6, default=START_POSE)
+    p.add_argument('--no-gripper', action='store_true',
+                   help='answer no gripper command, as with nothing fitted')
     a = p.parse_args()
     if a.port == 9000:
         print('fake relay: port 9000 is the real relay\'s; using it anyway '
               'on loopback', file=sys.stderr)
     arm = Arm(a.pose)
+    if a.no_gripper:
+        arm.gripper = None
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(('127.0.0.1', a.port))

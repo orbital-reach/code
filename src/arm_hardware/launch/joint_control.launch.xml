@@ -87,6 +87,9 @@
         output="both">
     <param name="joint_commands_topic" value="$(var joint_commands_topic)"/>
     <param name="joint_states_topic" value="$(var joint_states_topic)"/>
+    <!-- The bridge drives the gripper too when one is fitted
+         (mycobot_bridge.GRIPPERS); none leaves it the six-joint bridge. -->
+    <param name="end_effector" value="$(var end_effector)"/>
   </node>
 
   <!-- Timeouts written out literally on every line, not hoisted into a
@@ -122,6 +125,13 @@
     <node pkg="controller_manager" exec="spawner"
           name="arm_trajectory_controller_spawner"
           args="arm_trajectory_controller --switch-timeout 30 --service-call-timeout 40"/>
+    <!-- Delayed with the arm's, for the arm's reason: it holds whatever
+         state it sees at activation, and the bridge seeds the gripper's
+         state from a read of the arm, which only exists once it connects. -->
+    <node pkg="controller_manager" exec="spawner"
+          name="gripper_controller_spawner"
+          args="gripper_controller --switch-timeout 30 --service-call-timeout 40"
+          unless="$(equals $(var end_effector) none)"/>
   </timer>
 
   <node pkg="rviz2" exec="rviz2" name="rviz2" if="$(var rviz)"

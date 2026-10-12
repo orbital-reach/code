@@ -44,11 +44,20 @@ select_arm() {
   case "$ARM_HARDWARE" in
     mock) ;;
     mycobot)
-      # Bare flange: nothing is bolted to it yet. A description with a
-      # gripper would draw one that is not there, and move teleop's tip
-      # 107 mm out from the real flange.
+      # What is on the flange: ARM_END_EFFECTOR in ros.env, none (a bare
+      # flange) unless it says flexible_gripper. It has to match the arm. A
+      # description with a gripper that is not fitted draws one that is not
+      # there and moves teleop's tip ~105 mm out from the real flange; a
+      # fitted gripper the description does not have is invisible to the
+      # body guard. With flexible_gripper the bridge drives it too
+      # (docs/gripper-handoff.md).
+      ARM_END_EFFECTOR="${ARM_END_EFFECTOR:-none}"
+      case "$ARM_END_EFFECTOR" in
+        none|flexible_gripper) ;;
+        *) arm_die "ARM_END_EFFECTOR=$ARM_END_EFFECTOR is not one the real arm knows. Use none or flexible_gripper." ;;
+      esac
       ROBOT_ARGS=(hardware_plugin:=joint_state_topic_hardware_interface/JointStateTopicSystem
-                  end_effector:=none camera_mount:=none)
+                  end_effector:="$ARM_END_EFFECTOR" camera_mount:=none)
       [ -n "${MYCOBOT_HOST:-}" ] || arm_die "ARM_HARDWARE=mycobot, but no MYCOBOT_HOST says where the arm is.
        Set it in ${ARM_STATION_ROS_ENV:-~/.config/arm_station/ros.env} (docs/mycobot-hardware.md section 2)."
       ;;

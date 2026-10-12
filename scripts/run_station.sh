@@ -162,6 +162,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   # Reported, never contacted: --check starts nothing and reaches nothing.
   if [ "$ARM_HARDWARE" = mycobot ]; then
     echo "    arm             : mycobot at $MYCOBOT_HOST:${MYCOBOT_PORT:-9000} (its relay is started over ssh; mock if the arm cannot be reached)"
+    echo "    end effector    : $ARM_END_EFFECTOR (ARM_END_EFFECTOR in ros.env)"
     if [ -n "${ARM_PLUG_NODE:-}" ]; then
       echo "    arm power       : Matter plug node $ARM_PLUG_NODE (TURN ARM ON / OFF)"
     else
