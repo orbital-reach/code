@@ -171,6 +171,29 @@ ARM_POWER_FAILED:
     it.
   manual_page: 4
 
+GAMEPAD_ON:
+  title: "GAME CONTROLLER ON"
+  detail: >-
+    The game controller is switched on. Its sticks and buttons fly the arm,
+    and the controls on the screen move with them. Press the Logitech button
+    in its middle to switch it off.
+  manual_page: 4
+
+GAMEPAD_OFF:
+  title: "GAME CONTROLLER OFF"
+  detail: >-
+    The game controller is switched off and does nothing. Press the Logitech
+    button in its middle to switch it on.
+  manual_page: 4
+
+GAMEPAD_DISCONNECTED:
+  title: "GAME CONTROLLER DISCONNECTED"
+  detail: >-
+    The station stopped hearing the game controller, so it is switched off.
+    Check its cable. Once it is plugged in, press the Logitech button to
+    switch it on again.
+  manual_page: 4
+
 MISSION_STARTED:
   title: "MISSION: {mission}"
   detail: >-

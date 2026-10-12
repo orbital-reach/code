@@ -14,10 +14,13 @@ from arm_station.control.gamepad import GamepadMapper
 class GamepadInput:
     """A gamepad, driving one panel through its public calls."""
 
-    def __init__(self, panel, layout, clock=time.monotonic):
+    def __init__(self, panel, layout, clock=time.monotonic, on_event=None):
         self.panel = panel
         self.mapper = GamepadMapper(layout)
         self._clock = clock
+        # Called with the mapper's SWITCHED_ON, SWITCHED_OFF or LOST. The
+        # station writes them into the MISSION LOG.
+        self._on_event = on_event
         # semantic -> the value this gamepad last put on it. Missing is zero.
         self._applied = {}
 
@@ -65,3 +68,5 @@ class GamepadInput:
         if out.joint is not None:
             self.panel.request_joint(out.joint)
             self._applied = {}
+        if out.event is not None and self._on_event is not None:
+            self._on_event(out.event)

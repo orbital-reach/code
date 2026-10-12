@@ -10,6 +10,7 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (QMainWindow, QMessageBox, QSplitter,
                              QStackedWidget, QWidget)
 
+from arm_station.control import gamepad as gp
 from arm_station.health import codes
 from arm_station.power import shutdown as sd
 from arm_station.ui.shutdown_page import ShutdownPage
@@ -30,6 +31,14 @@ SHUTDOWN_CLOSES_NOW = 'The station closes.'
 # The icon switches the arm and the camera Pi back on (D-026).
 SHUTDOWN_NEXT_TIME = ('Opening the station next time switches them back on '
                       'by itself.')
+
+# The game controller's on/off events (D-027), as MISSION LOG lines. Going
+# quiet while on is a WARN: someone was flying with it.
+GAMEPAD_EVENTS = {
+    gp.SWITCHED_ON: (codes.GAMEPAD_ON, codes.OK),
+    gp.SWITCHED_OFF: (codes.GAMEPAD_OFF, codes.OK),
+    gp.LOST: (codes.GAMEPAD_DISCONNECTED, codes.WARN),
+}
 
 
 class StationWindow(QMainWindow):
@@ -148,6 +157,12 @@ class ShellController:
             return
         panel.set_arm_power(state)
         self._log.note_arm_power(state)
+
+    def note_gamepad(self, event: str) -> None:
+        """The game controller switched on or off, or went quiet while on."""
+        line = GAMEPAD_EVENTS.get(event)
+        if line is not None:
+            self._log.note(codes.SUBSYSTEM_GAMEPAD, *line)
 
     def _log_camera(self, camera_id: str, live: bool) -> None:
         tile = self.cameras_view.panel.tile(camera_id)

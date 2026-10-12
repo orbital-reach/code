@@ -7,13 +7,12 @@
 #
 # WHERE THE CONTROLS ARE. game_controller_node publishes SDL's standard
 # gamepad layout, not the device's own numbering (that is /dev/input/js0's,
-# docs/gamepad.md section 2). On this F310 on 2026-10-12 it published 6 axes
-# and 21 buttons, everything resting at 0, which is SDL's layout exactly.
-# Which physical control sits on each index below is SDL's documented order
-# and is ESTIMATED until the press test in docs/gamepad.md section 3 has run
-# through the node. Up and left read positive (the ROS convention, and the
-# /joy contract's), so nothing is inverted; `invert` is here for a reader
-# that disagrees.
+# docs/gamepad.md section 2): 6 axes and 21 buttons, everything resting at 0.
+# Every index below was MEASURED through the node on 2026-10-12, each control
+# pressed in turn (docs/gamepad.md section 3). Up and left read positive, the
+# /joy contract's way round, so nothing is inverted; `invert` is here for a
+# reader that disagrees. A squeezed trigger reads -1, which is why the layers
+# go by how far a trigger is pressed, not which sign it reads.
 #
 # The switch on the back must stay on X. On D the F310 is a different device
 # with a different layout, and the triggers become buttons.
@@ -52,10 +51,16 @@ buttons:
 
 invert: []
 
+# The button that switches the gamepad on and off, in every mode (operator,
+# 2026-10-12). It starts off, and goes off by itself if it is unplugged, so a
+# gamepad plugged back in does nothing until this is pressed again. Each
+# change is written in the MISSION LOG.
+on_off: logitech
+
 # Per arm mode, the operator's layout of 2026-10-12. A mode not listed here
 # gets nothing from the gamepad: Fly the hand (CARTESIAN) is left unmapped on
-# purpose, because that mode may not be kept. X, the Logitech button and the
-# stick clicks are unmapped everywhere for now.
+# purpose, because that mode may not be kept. X and the stick clicks are
+# unmapped everywhere for now.
 #
 #   sticks: which axis each stick drives, per trigger layer. `none` is no
 #           trigger held, `lt` and `rt` one of them, `both` both. A layer a

@@ -20,6 +20,7 @@ from arm_station.control.contract import JoyContract
 from arm_station.ui import control_panel as cp
 from arm_station.ui.control_panel import ControlPanel
 from arm_station.ui.gamepad_input import GamepadInput
+from arm_station.ui.shell import ShellController
 
 TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
                    / 'arm_teleop' / 'config' / 'joy_contract.yaml')
@@ -60,7 +61,16 @@ def mapper(layout):
     made.set_speed('normal')
     made.set_joints(JOINTS)
     made.set_selected_joint('joint2')
+    switch_on(made, layout)
     return made
+
+
+def switch_on(mapper, layout, now=0.0):
+    """Press and let go of the Logitech button: the gamepad starts off."""
+    out = mapper.feed(*pad(layout, logitech=1), now)
+    mapper.feed(*pad(layout), now)
+    assert mapper.on, 'the Logitech button did not switch the gamepad on'
+    return out
 
 
 class Clock:
@@ -101,10 +111,16 @@ def test_fly_the_hand_is_not_mapped(layout):
     assert 'CARTESIAN' not in layout.modes
 
 
-def test_x_and_the_logitech_button_are_not_mapped_anywhere(layout):
+def test_x_and_the_stick_clicks_are_not_mapped_anywhere(layout):
     for mode, ml in layout.modes.items():
-        for button in ('x', 'logitech', 'left_stick', 'right_stick'):
+        for button in ('x', 'left_stick', 'right_stick'):
             assert button not in ml.press and button not in ml.hold, (mode, button)
+
+
+def test_the_logitech_button_is_the_on_off_switch_and_nothing_else(layout):
+    assert layout.on_off == 'logitech'
+    for mode, ml in layout.modes.items():
+        assert 'logitech' not in ml.press and 'logitech' not in ml.hold, mode
 
 
 def test_there_is_no_mode_button(layout):
@@ -323,6 +339,7 @@ def test_no_joint_step_before_the_arm_says_which_is_selected(layout):
     fresh = gp.GamepadMapper(layout)
     fresh.set_mode('JOINT_EDIT')
     fresh.set_joints(JOINTS)
+    switch_on(fresh, layout)
     assert feed(fresh, layout, dpad_right=1).joint is None
 
 
@@ -348,7 +365,7 @@ def test_start_goes_back_to_point_the_head(mapper, layout):
 
 def test_in_fly_the_hand_the_gamepad_does_nothing_at_all(mapper, layout):
     mapper.set_mode('CARTESIAN')
-    every = {name: 1 for name in layout.buttons}
+    every = {name: 1 for name in layout.buttons if name != layout.on_off}
     every.update(left_x=1.0, left_y=1.0, right_x=1.0, right_y=1.0)
     out = feed(mapper, layout, **every)
     assert out.levels == {} and out.presses == []
@@ -418,17 +435,24 @@ def test_silence_lets_go_of_everything_once(mapper, layout):
     out = mapper.tick(gp.STALE_AFTER_S + 0.01)
     assert out is not None and driven(out) == {}
     assert 'head_turn' in out.levels
+    assert out.event == gp.LOST and not mapper.on
     assert mapper.tick(gp.STALE_AFTER_S + 5) is None
 
 
-def test_after_silence_the_next_message_counts_again(mapper, layout):
-    feed(mapper, layout, now=0.0, b=1)
+def test_after_silence_it_stays_off_until_switched_on_again(mapper, layout):
+    """Unplugged and plugged back in - perhaps with a stick knocked over -
+    the gamepad does nothing until a person presses the Logitech button."""
+    feed(mapper, layout, now=0.0)
     mapper.tick(10.0)
-    assert feed(mapper, layout, now=10.1, b=1).presses == ['halt']
+    assert feed(mapper, layout, now=10.1, b=1).presses == []
+    assert driven(feed(mapper, layout, now=10.2, left_x=1.0)) == {}
+    feed(mapper, layout, now=10.3)
+    assert switch_on(mapper, layout, now=10.4).event == gp.SWITCHED_ON
+    assert feed(mapper, layout, now=10.5, b=1).presses == ['halt']
 
 
-def test_no_letting_go_before_anything_was_heard(mapper):
-    assert mapper.tick(1000.0) is None
+def test_no_letting_go_before_anything_was_heard(off):
+    assert off.tick(1000.0) is None
 
 
 def test_an_inverted_axis_reads_the_other_way(contract):
@@ -436,6 +460,7 @@ def test_an_inverted_axis_reads_the_other_way(contract):
     data['invert'] = ['left_x']
     flipped = gp.GamepadMapper(gp.from_dict(data, contract))
     flipped.set_mode('HEAD')
+    switch_on(flipped, flipped.layout)
     assert driven(feed(flipped, flipped.layout, left_x=0.5)) == {'head_turn': -0.5}
 
 
@@ -462,6 +487,9 @@ def station(contract, scheme, layout, qapp):
         panel.tick()
         return sent[-1]
 
+    send(logitech=1)
+    send()
+    assert pad_in.mapper.on
     return panel, pad_in, clock, send, modes, joints
 
 
@@ -556,3 +584,116 @@ def test_a_new_mode_drives_its_own_controls(station, contract):
     axes, _ = send(left_y=0.7)
     assert axes[axis(contract, 'joint_jog', 'JOINT_EDIT')] == 0.7
     assert widget_for(panel, 'joint_jog').value == 0.7
+
+
+# --- switching it on and off with the Logitech button ------------------------
+
+@pytest.fixture
+def off(layout):
+    """A gamepad in Point the head that nobody has switched on."""
+    made = gp.GamepadMapper(layout)
+    made.set_mode('HEAD')
+    made.set_speed('normal')
+    return made
+
+
+def test_it_starts_off_and_does_nothing(off, layout):
+    assert not off.on
+    out = feed(off, layout, left_x=1.0, lb=1, b=1, start=1, dpad_up=1)
+    assert driven(out) == {} and out.presses == [] and out.mode is None
+
+
+def test_the_logitech_button_switches_it_on_and_off(off, layout):
+    assert switch_on(off, layout).event == gp.SWITCHED_ON
+    assert driven(feed(off, layout, left_x=1.0)) == {'head_turn': 1.0}
+    out = feed(off, layout, left_x=1.0, logitech=1)
+    assert out.event == gp.SWITCHED_OFF and not off.on
+    assert driven(out) == {}
+    assert driven(feed(off, layout, left_x=1.0)) == {}
+
+
+def test_switching_off_lets_go_of_what_it_held(off, layout):
+    """Every axis it can drive comes back at zero, so the panel lets go."""
+    switch_on(off, layout)
+    feed(off, layout, left_x=1.0)
+    out = feed(off, layout, left_x=1.0, logitech=1)
+    assert out.levels['head_turn'] == 0.0
+
+
+def test_holding_the_logitech_button_switches_once(off, layout):
+    feed(off, layout, logitech=1)
+    assert off.on
+    assert feed(off, layout, logitech=1).event is None and off.on
+
+
+def test_a_button_pressed_with_the_switch_is_not_pressed(off, layout):
+    out = feed(off, layout, logitech=1, b=1)
+    assert out.presses == []
+    assert feed(off, layout, b=1).presses == []
+
+
+def test_a_stick_held_when_it_is_switched_on_waits_to_be_let_go(off, layout):
+    feed(off, layout, left_x=1.0)
+    feed(off, layout, left_x=1.0, logitech=1)
+    assert driven(feed(off, layout, left_x=1.0)) == {}
+    feed(off, layout)
+    assert driven(feed(off, layout, left_x=1.0)) == {'head_turn': 1.0}
+
+
+def test_the_switch_works_in_fly_the_hand_too(off, layout):
+    """It is the gamepad's own on/off, not an arm control."""
+    off.set_mode('CARTESIAN')
+    assert switch_on(off, layout).event == gp.SWITCHED_ON
+
+
+def test_going_quiet_while_off_says_nothing(off, layout):
+    feed(off, layout, now=0.0)
+    out = off.tick(10.0)
+    assert out is not None and out.event is None
+
+
+def test_a_layout_must_name_its_switch(contract):
+    assert 'on_off' in bad(contract, on_off=None)
+
+
+def test_the_switch_cannot_also_be_a_control(contract):
+    assert 'cannot do anything else' in bad(
+        contract, modes__HEAD__press__logitech='halt')
+
+
+def test_the_switch_must_be_a_button_it_has(contract):
+    assert "no button called 'guide'" in bad(contract, on_off='guide')
+
+
+# --- and the MISSION LOG saying so ---------------------------------------------
+
+@pytest.fixture
+def shell(qapp, tmp_path):
+    from arm_station.missions.store import MissionStore
+    return ShellController(
+        mission_store=MissionStore(tmp_path / 'data', seed_dir=tmp_path / 'none'))
+
+
+def log_titles(shell):
+    strip = shell.ops_view.log_panel
+    rows = [strip.history.item(i).text() for i in range(strip.history.count())]
+    return [row.split('   ', 1)[1] for row in reversed(rows)]
+
+
+def test_switching_on_and_off_is_logged(shell, contract, layout, qapp):
+    panel = ControlPanel(contract, sch.load(sch.DEFAULT_SCHEME, contract=contract))
+    clock = Clock()
+    pad_in = GamepadInput(panel, layout, clock=clock, on_event=shell.note_gamepad)
+    pad_in.set_mode('HEAD')
+    for held in ({'logitech': 1}, {}, {'logitech': 1}, {}, {'logitech': 1}, {}):
+        pad_in.on_joy(*pad(layout, **held))
+    clock.now += gp.STALE_AFTER_S + 0.1
+    pad_in.tick()
+    assert log_titles(shell)[-4:] == [
+        'GAME CONTROLLER ON', 'GAME CONTROLLER OFF', 'GAME CONTROLLER ON',
+        'GAME CONTROLLER DISCONNECTED']
+
+
+def test_every_gamepad_event_has_a_log_line():
+    from arm_station.ui.shell import GAMEPAD_EVENTS
+    assert set(GAMEPAD_EVENTS) == {gp.SWITCHED_ON, gp.SWITCHED_OFF, gp.LOST}

@@ -28,6 +28,14 @@ module reads the speed and joint the ARM reports and asks for the absolute
 one next to it - `speed_fast`, or a joint by name - exactly as the panel's
 own buttons would.
 
+**It is off until someone switches it on.** One button, the layout's
+`on_off` (the F310's Logitech button), switches the gamepad on and off, in
+every mode. Off, it does nothing at all and lets go of everything it held.
+It starts off, and goes off by itself when its reader goes quiet - unplugged,
+usually - so a gamepad plugged back in, perhaps with a stick knocked over,
+does nothing until a person presses the button again. Each change is an
+`Output.event`, which the station writes into the MISSION LOG.
+
 **A held input waits to be let go after the arm changes under it.** When the
 mode or the selected joint changes - asked for here or anywhere else - any
 stick or button already held stops counting until it has been released. A
@@ -84,6 +92,11 @@ BOTH_TRIGGERS = 'both'
 LAYERS = (NO_TRIGGER, LEFT_TRIGGER, RIGHT_TRIGGER, BOTH_TRIGGERS)
 TRIGGER_INPUTS = (LEFT_TRIGGER, RIGHT_TRIGGER)
 
+# What `Output.event` says happened to the gamepad's on/off state.
+SWITCHED_ON = 'on'
+SWITCHED_OFF = 'off'
+LOST = 'lost'          # it was on, and its reader went quiet
+
 # Modes that are not in the contract's axis table, because nothing can be
 # steered in them, but that the arm reports and a layout may give buttons.
 BUTTON_ONLY_MODES = ('HOME', 'PARK')
@@ -123,6 +136,7 @@ class Layout:
     buttons: dict        # button name -> index
     invert: frozenset    # axis names whose sign the reader has the wrong way
     modes: dict          # arm mode -> ModeLayout
+    on_off: str | None = None   # the button that switches the gamepad on/off
 
 
 @dataclass
@@ -138,6 +152,8 @@ class Output:
     presses: list = field(default_factory=list)
     mode: str | None = None
     joint: str | None = None
+    # SWITCHED_ON, SWITCHED_OFF or LOST, when that just happened.
+    event: str | None = None
 
 
 # --- reading a layout ------------------------------------------------------
@@ -235,8 +251,21 @@ def from_dict(data, contract=None) -> Layout:
     modes = {str(mode): _mode(mode, raw, axes, buttons, problems)
              for mode, raw in raw_modes.items()}
 
+    # Without it the gamepad could never be switched on, so it is required.
+    on_off = data.get('on_off')
+    if on_off is None:
+        problems.append('on_off: name the button that switches the gamepad on')
+    elif on_off not in buttons:
+        problems.append(f'on_off: no button called {on_off!r}')
+    else:
+        for mode, ml in modes.items():
+            if on_off in ml.press or on_off in ml.hold:
+                problems.append(f'{mode}: {on_off} is the on/off button and '
+                                'cannot do anything else')
+
     layout = Layout(name=name.strip(), axes=axes, buttons=buttons,
-                    invert=invert, modes=modes)
+                    invert=invert, modes=modes,
+                    on_off=str(on_off) if on_off is not None else None)
     if contract is not None:
         problems.extend(check_against(layout, contract))
     if problems:
@@ -304,6 +333,7 @@ class GamepadMapper:
         self._stale = True
         self._axes = []
         self._buttons = []
+        self._on = False
 
     # --- what the arm reports ---------------------------------------------
 
@@ -329,6 +359,11 @@ class GamepadMapper:
         return self._mode
 
     @property
+    def on(self) -> bool:
+        """Whether the gamepad is switched on. It starts off."""
+        return self._on
+
+    @property
     def mode_layout(self) -> ModeLayout:
         """What the gamepad does in the arm's current mode. Empty if unmapped."""
         return self.layout.modes.get(self._mode) or ModeLayout()
@@ -343,11 +378,23 @@ class GamepadMapper:
             if self._at_rest(name):
                 self._held_off.discard(name)
 
-        out = Output(levels=self._levels())
         down = {name for name in self.layout.buttons if self._button(name)}
-        for name in sorted(down - self._prev_buttons):
-            self._press(name, out)
+        pressed = down - self._prev_buttons
         self._prev_buttons = down
+        if self.layout.on_off in pressed:
+            # The switch, and nothing else this message: a button pressed
+            # with it is held off, below, until it has been let go.
+            self._on = not self._on
+            if self._on:
+                self._hold_off()
+            return Output(levels=self._zeros(),
+                          event=SWITCHED_ON if self._on else SWITCHED_OFF)
+        if not self._on:
+            return Output(levels=self._zeros())
+
+        out = Output(levels=self._levels())
+        for name in sorted(pressed):
+            self._press(name, out)
         return out
 
     def tick(self, now: float):
@@ -359,7 +406,8 @@ class GamepadMapper:
         self._stale = True
         self._axes, self._buttons = [], []
         self._prev_buttons = set()
-        return Output(levels={s: 0.0 for s in self.mode_layout.axis_semantics()})
+        was_on, self._on = self._on, False
+        return Output(levels=self._zeros(), event=LOST if was_on else None)
 
     # --- inside -----------------------------------------------------------
 
@@ -394,9 +442,12 @@ class GamepadMapper:
             return ml.sticks[layer]
         return ml.sticks.get(NO_TRIGGER, {})
 
+    def _zeros(self) -> dict:
+        return {s: 0.0 for s in self.mode_layout.axis_semantics()}
+
     def _levels(self) -> dict:
         ml = self.mode_layout
-        levels = {s: 0.0 for s in ml.axis_semantics()}
+        levels = self._zeros()
         for stick, semantic in self._layer(ml).items():
             if stick not in self._held_off:
                 levels[semantic] = self._axis(stick)

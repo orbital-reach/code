@@ -237,7 +237,9 @@ def main(argv=None) -> int:
         gamepad_layout = open_gamepad_layout(contract)
         if gamepad_layout is not None:
             from arm_station.ui.gamepad_input import GamepadInput
-            gamepad = GamepadInput(panel, gamepad_layout)
+            # Its Logitech button switches it on and off; the log says so.
+            gamepad = GamepadInput(panel, gamepad_layout,
+                                   on_event=shell.note_gamepad)
             bridge.mode_changed.connect(gamepad.set_mode)
             bridge.speed_changed.connect(gamepad.set_speed)
             bridge.joints_changed.connect(gamepad.set_joints)
