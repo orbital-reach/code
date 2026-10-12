@@ -1090,6 +1090,37 @@ the code is lost, the plug can never be paired again.
   and "each" in a findings paragraph against the list of what was actually
   looked at.
 
+### The arm's plug missed two reads (2026-10-12, EMPIRICAL)
+
+SHUT DOWN was pressed twice, at 11:47:37 and 11:51:58, with the real arm on
+(and the station on the screen arm, D-028). Both times `arm_power` got no
+answer from the arm's plug, node 2, about 21.6 s after CHECKING, and stopped
+there with FAILED_NO_PLUG: nothing was parked, stopped, shut down or cut.
+From `${TMPDIR:-/tmp}/arm_station_arm_power.log`:
+
+```
+[ERROR] [1791820079.561362742] [arm_power]: the arm's plug (Matter node 2) did not answer
+```
+
+**The next read answered at once.** At 11:54:19 a read-only `chip-tool onoff
+read on-off 2 1`, run by hand through a pipe and under the station's lock,
+took 2.3 s and said `OnOff: TRUE`. The session went over IPv6 link-local,
+`UDP:[fe80::229b:a9ff:fe06:7bf4%eno1]:5540`, not IPv4 as for node 1 on
+2026-10-11 (Lessons, above). Whether that has anything to do with the misses
+is not known.
+
+**Why the reads missed is not known.** `plug.py` threw chip-tool's output
+away and logged only "did not answer". Since then a read is **tried three
+times** (`READ_TRIES`; a read changes nothing, so a retry costs only time),
+and **every miss logs chip-tool's last lines**. So the next one says why:
+search the power node's log for `no answer to read`. One miss used to cancel
+SHUT DOWN, though a switch was already tried three times.
+
+**Neither plug answers ping.** Between the second miss (11:52) and the read
+that worked (11:54), `ping` got nothing from node 2 (`192.168.0.231`) or node 1
+(`192.168.0.247`), while the router answered and node 2 answered ARP
+(`REACHABLE`). Judge a plug by a `chip-tool` read, never by ping.
+
 ### Still open
 
 - ~~**A press of RESTART CAMERAS from the icon.**~~ **Done 2026-10-11:** the
