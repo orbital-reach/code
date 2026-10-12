@@ -1036,6 +1036,10 @@ stack via `scripts/arm_stack.sh`; when the controllers are active and the arm
 is found parked, the station presses HOME. While the arm is off, the station
 runs on the simulated arm, as it already did with the arm unplugged (D-021).
 
+**Changed 2026-10-12 (D-028):** an arm already at the park pose is not parked
+again. PARK goes HOME first even from there, so pressing it lifted the arm
+while OFF, seeing it parked, went on to stop the stack and cut the power.
+
 The operator chose, on 2026-10-12: the rehearsed parking move; the simulated
 arm while the real one is off; the arm left as it is when the icon opens
 (**Superseded 2026-10-12 by D-026**: the icon switches it on, and leaves it at
@@ -1291,3 +1295,64 @@ station run beside it.
 - **Jitter on the real arm that the keyboard does not show** - the open item
   from D-021's first run, which the gamepad inherits because it shares the
   panel's Qt send timer.
+
+### D-028 · The arm on the screen while the real one stays on, parked
+*2026-10-12*
+
+The operator asked for a GUI button to fly the arm on the screen "even when
+the arm is on", without the two minutes of TURN ARM OFF and ON. **FLY ON THE
+SCREEN**, beside TURN ARM OFF in the CONTROLS header, asks `arm_power` on a
+new volatile topic, `/station/arm/screen_request` (true). It parks the real
+arm, swaps the station to the mock stack with the arm still powered, and
+reports **ON_SCREEN**: "The real arm is on, resting. You are flying the arm
+on the screen." **USE THE REAL ARM** (false) connects a fresh real-arm stack
+the way TURN ARM ON does, and the arm comes back ON_PARKED, at rest. The
+panel presses nothing on the way back: nobody asked it to go home (D-026's
+rule), so the at-rest line asks for Go home. Nothing flown on the screen
+ever reaches the real arm.
+
+**The operator chose to park first** (2026-10-12): the resting pose is the one
+that has survived power cuts. Rejected: leaving the arm holding wherever it
+was, which is quicker but leaves it there for as long as the screen arm is
+flown.
+
+**TURN ARM OFF and SHUT DOWN from the screen arm connect first**, because only
+the real stack's `/joint_states` can say the arm is parked; they then find it
+parked and go straight to STOPPING.
+
+**`arm_power` remembers that it put the station on the screen arm.** Its idle
+check used to say ON for a real stack and OFF for anything else, so it would
+have relabelled ON_SCREEN as OFF within 5 s, and the station would have
+offered to turn on an arm that was on. `monitored_state` reports ON_SCREEN only
+while that memory holds, the stack is mock, and the arm still answers ping.
+
+**Found while building it: PARK lifted an arm that was already parked.** PARK
+always goes HOME first, even from the park pose. TURN ARM OFF said PARKING,
+which makes the station press PARK, and in the same instant saw the arm
+parked and went on to STOPPING: the arm started lifting toward HOME while its
+stack was stopped, and the power was then cut with it part way up. The usual
+way to get there is the icon waking the arm, which leaves it parked (D-026),
+followed by TURN ARM OFF or SHUT DOWN before anyone presses Go home. Never
+seen on the arm; read from the code. Fixed in `arm_sequence._park`: an arm
+already at the park pose is not parked again, so nothing says PARKING and
+nothing is pressed. `test_off_from_an_arm_already_parked_says_no_parking`
+fails against the old step (checked).
+
+**The log** now says **REAL ARM GOING TO REST** at PARKING, which is no longer
+always on the way off, and **REAL ARM SWITCHING OFF** at STOPPING; and
+**FLYING THE ARM ON THE SCREEN**, and **COULD NOT SWITCH TO THE SCREEN** for
+FAILED_SCREEN, rather than "arm power did not work".
+
+**Not yet run on the arm.** Fakes only: `test_arm_power.py` (the sequences, the
+idle check, the parked-arm fix), `test_arm_power_button.py` (the button, its
+confirmations, no HOME on the way back, the log). Swap times are ESTIMATED at
+about half a minute each way.
+
+**Would be overturned by:**
+- **A real arm that drifts or sags while held parked for a long time.** It
+  has only been measured surviving a power cut there, not hours powered.
+- **The swap back taking long enough to annoy.** Then a mock stack beside the
+  live real one, with the station choosing which to listen to, would make
+  switching instant, at the cost of two stacks running at once.
+- **Children pressing it.** It is a grown-up's button, like TURN ARM OFF, and
+  sits with it.

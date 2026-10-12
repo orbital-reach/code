@@ -81,6 +81,7 @@ intended to land on button 4 as reserved.
 | `/station/camera_pi/shutdown` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (SHUT DOWN) |
 | `/station/camera_pi/power` | `std_msgs/String` | transient-local, depth 1 | `camera_pi_power` |
 | `/station/arm/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI; later a physical control panel |
+| `/station/arm/screen_request` | `std_msgs/Bool` (true = fly the arm on the screen, false = the real arm) | reliable, depth 1, **volatile** | the GUI (D-028) |
 | `/station/arm/power` | `std_msgs/String` | transient-local, depth 1 | `arm_power` |
 | `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
 
@@ -113,6 +114,14 @@ rest). A first report is
 history replayed from a latched topic and presses nothing. `arm_power` exists
 only where `ros.env` has `ARM_HARDWARE=mycobot` and `ARM_PLUG_NODE`; without
 it the button is not shown.
+
+**`/station/arm/screen_request` is FLY ON THE SCREEN / USE THE REAL ARM**
+(D-028), on the same pattern and never latched either. True parks the real arm
+(PARKING, so the GUI presses PARK as for OFF), swaps the station to mock, and
+reports `ON_SCREEN`. False reports `CONNECTING`, then `ON_PARKED`, and the GUI
+presses nothing. `ON_SCREEN` is in `POWERED` (TURN ARM OFF is offered, and
+SHUT DOWN turns it off) but not in `CONNECTED`. An arm already parked is
+never sent PARKING, by OFF or by the screen.
 
 **`/station/gamepad/joy` is the gamepad as its reader sees it, never `/joy`**
 (D-027). Its indices are SDL's standard gamepad layout, not the `/joy`
