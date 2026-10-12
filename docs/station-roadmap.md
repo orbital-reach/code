@@ -1287,8 +1287,8 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
   tile): `cloud_builder` keeps scans taken while the arm holds still;
   `station_arm.rviz` shows the cloud, the live slice and the lidar's body.
   Run end to end against the real lidar with the arm model at HOME
-- [ ] The mount's yaw, checked by a hand held on a known side (it is a
-  guess until then, and every point inherits it)
+- [x] The mount's yaw: -90 deg, checked 2026-10-12 by a hand on a known side
+  and by the slice landing on the arm's own column
 - [ ] A permanent mount in the URDF, where MoveIt and PARK can see it
 - [ ] Later, maybe: a cameras-window tab given over to an RViz with the cloud
 

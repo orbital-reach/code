@@ -42,6 +42,12 @@ def test_its_flange_face_is_the_one_arm_description_measured(taped):
     assert taped['flange_offset'] == wrist['flange_offset']
 
 
+def test_its_yaw_is_the_one_checked_on_the_arm(taped):
+    # Checked two ways on 2026-10-12 (mounts.yaml, docs/lidar.md s10). Change
+    # it only with a new check: every point in the cloud turns with it.
+    assert taped['yaw'] == pytest.approx(-math.pi / 2, abs=1e-4)
+
+
 def test_the_body_is_slamtecs_listed_size(taped):
     assert taped['body'] == [0.0556, 0.0556, 0.0413]
 

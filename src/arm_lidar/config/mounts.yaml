@@ -34,9 +34,12 @@ mounts:
     # ESTIMATED: centred on the flange axis.
     x: 0.0
     y: 0.0
-    # UNVERIFIED: the turn about the flange axis from link6 +x to the arrow.
-    # "The way the pins face" is not yet tied to link6; a hand held on a
-    # known side, seen in RViz, sets it (docs/lidar.md section 10).
-    yaw: 0.0
+    # CHECKED 2026-10-12, two ways, with the arm pointing the lidar straight
+    # down (docs/lidar.md section 10). The operator's hand, really toward
+    # base -x, showed at base +y under yaw 0: off by -90 deg. And the returns
+    # nearest the lidar, re-placed under each candidate, land on the arm's own
+    # column (0.051 m from its axis) only at -90; at 0, +90 and 180 they sit
+    # 0.21-0.33 m out in empty space.
+    yaw: -1.5708
     # LISTED by Slamtec: 55.6 x 55.6 x 41.3 mm.
     body: [0.0556, 0.0556, 0.0413]

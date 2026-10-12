@@ -3,7 +3,7 @@
 > STATUS: EMPIRICAL — measured on the camera Pi (Pi 4B) with the lidar on the
 > powered camera hub, 2026-10-12, and the slice view and point cloud on the
 > OptiPlex (sections 9 and 10). Section 7 lists what is still unknown. The
-> lidar's mount on the arm is a guess until the hand test in section 10.
+> lidar's taped mount was checked on the arm (yaw -90 deg, section 10).
 
 A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
 around a single flat circle, ten times a second. It is here to try an idea
@@ -290,14 +290,23 @@ domain:
 | CLEAR | "cleared 1151 points"; 820 again 1.5 s later, the arm still being still |
 | `cloud_builder` CPU | 7.6% of one OptiPlex core |
 
-**Not yet checked: where the lidar really is.** The yaw in `mounts.yaml` is
-0, a guess: "the way the GPIO pins face" is not yet tied to `link6`, and the
-pins are on the arm's head, which joint 6 turns the flange against. The
-scan-plane height (30 mm) is ESTIMATED too. The test, like the stick test in
-section 5: with the real arm up and still, hold a hand on a side you can name
-(the arm's left, say), see where it lands in the ARM VIEW, and turn `yaw`
-until it lands there. Until then every point in the cloud is turned by
-whatever the guess is off by.
+**Where the lidar really is: the yaw is -90 deg, checked 2026-10-12 two
+ways.** The first guess was 0 ("the way the GPIO pins face" could not be
+tied to `link6`). The arm was pointing the lidar straight down, its scan
+plane level 0.186 m up, joints (deg) 1 -0.5, 2 -2.2, 3 -76.6, 4 -9.3,
+5 1.4, 6 0.9.
+
+- **The hand test.** In CARTESIAN ("world") the control triad's red arrow is
+  base +x and green is base +y. The operator's hand, really opposite the red
+  arrow (base -x), showed along the green one (base +y) under yaw 0: the
+  lidar's left drawn as its back, off by -90 deg.
+- **The arm's own body.** At that height the slice crosses the arm. The 136
+  returns within 0.30 m of the lidar, re-placed under each candidate yaw,
+  land 0.051 m from the arm's axis (on its column) only at -90 deg; at 0,
+  +90 and 180 deg they sit 0.21-0.33 m out in empty space. After the change,
+  the live slice put them at 0.051 m directly.
+
+The scan-plane height (30 mm) is still ESTIMATED.
 
 **Bug, found on the first run with the real station (2026-10-12, fixed):**
 TF keeps the last pose it heard for as long as nothing replaces it. With the
