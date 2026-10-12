@@ -17,6 +17,12 @@ from arm_station.power import shutdown as sd
 from arm_station.ui.camera_view import POWER_STATUS
 from arm_station.ui.control_panel import ARM_POWER_STATUS
 
+# The button, in the mission pane's top-right corner, red (the operator's
+# choice, 2026-10-12). It only says it was pressed; the shell asks first,
+# because only it knows what is on and what the confirmation has to say.
+SHUTDOWN_TEXT = 'SHUT DOWN'
+SHUTDOWN_BUSY_TIP = 'Wait until the arm and the cameras have finished switching.'
+
 TITLE = 'ARM STATION'
 RUNNING_HEADLINE = 'SHUTTING DOWN'
 FAILED_HEADLINE = 'COULD NOT SHUT DOWN'
@@ -59,6 +65,18 @@ def device_line(run, device) -> str:
     else:
         words = PHASE_WORDS[phase]
     return f'{DEVICE_NAMES[device]}: {words}'
+
+
+class ShutdownButton(QPushButton):
+
+    def __init__(self, parent=None):
+        super().__init__(SHUTDOWN_TEXT, parent)
+        self.setObjectName('shutdownButton')
+
+    def set_available(self, available) -> None:
+        """Pressable, or not while a power node is busy: it would ignore us."""
+        self.setEnabled(bool(available))
+        self.setToolTip('' if available else SHUTDOWN_BUSY_TIP)
 
 
 class ShutdownPage(QWidget):

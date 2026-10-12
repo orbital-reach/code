@@ -11,7 +11,7 @@ from rclpy.qos import DurabilityPolicy
 from arm_station.power import sequence as power
 from arm_station.power.camera_pi_power import (REQUEST, command_succeeded,
                                                read_on_off)
-from arm_station.ui.camera_view import (RESTART_TEXT, RESTARTING_TEXT,
+from arm_station.ui.camera_view import (BUSY_TEXT, RESTART_TEXT,
                                         TURN_ON_TEXT, CamerasPanel)
 
 
@@ -441,7 +441,7 @@ def test_an_off_pi_offers_to_turn_on(panel):
 @pytest.mark.parametrize('state', sorted(power.BUSY))
 def test_a_restart_under_way_cannot_be_asked_for_again(panel, state):
     panel.set_camera_pi_power(state)
-    assert panel.restart_button.text() == RESTARTING_TEXT
+    assert panel.restart_button.text() == BUSY_TEXT
     assert not panel.restart_button.isEnabled()
     assert not panel.request_restart()
     assert panel.power_label.text()

@@ -105,7 +105,8 @@ class ShellController:
         self._closed = False
         self._shutdown_timer = QTimer()
         self._shutdown_timer.timeout.connect(self._check_shutdown)
-        panel.shutdown_requested.connect(self.request_shutdown)
+        self.ops_view.shutdown_button.clicked.connect(
+            lambda: self.request_shutdown())
         for window in self.windows:
             window.shutdown_page.back_requested.connect(self._back_from_shutdown)
             window.shutdown_page.close_requested.connect(self._close)
@@ -199,8 +200,7 @@ class ShellController:
     def _shutdown_heard(self, device, state) -> None:
         """A power node reported: to the run, and SHUT DOWN's availability."""
         self.shutdown.reported(device, state)
-        self.ops_view.control_panel.set_shutdown_available(
-            self.shutdown.can_start())
+        self.ops_view.shutdown_button.set_available(self.shutdown.can_start())
         self._draw_shutdown()
 
     def _check_shutdown(self) -> None:
@@ -222,8 +222,7 @@ class ShellController:
         self.shutdown.reset()
         for window in self.windows:
             window.set_shutting_down(False)
-        self.ops_view.control_panel.set_shutdown_available(
-            self.shutdown.can_start())
+        self.ops_view.shutdown_button.set_available(self.shutdown.can_start())
 
     def _close(self) -> None:
         self._shutdown_timer.stop()

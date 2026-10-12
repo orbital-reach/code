@@ -16,6 +16,7 @@ from arm_station.ui.control_panel import ControlPanel
 from arm_station.ui.log_strip import LogStrip
 from arm_station.ui.mission_panel import MissionPanel
 from arm_station.ui.rviz_view import EmbeddedRvizView
+from arm_station.ui.shutdown_page import ShutdownButton
 
 
 class CamerasView(QWidget):
@@ -63,6 +64,10 @@ class OpsView(QWidget):
         # hand it a tmp_path and station_app can decide what happens when the
         # real data directory is unusable.
         self.mission_panel = MissionPanel(mission_store)
+        # SHUT DOWN (D-025): the window's top-right corner, which is the
+        # mission pane's while the arm view is on the left.
+        self.shutdown_button = ShutdownButton()
+        self.mission_panel.set_corner(self.shutdown_button)
         # P3. Added as its own row rather than taking the ARM VIEW slot,
         # which is where the RViz embed lives (D-018).
         self.control_panel = ControlPanel(contract, scheme)

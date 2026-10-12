@@ -20,7 +20,7 @@ from arm_station.power import plug
 from arm_station.power import sequence as camera
 from arm_station.power import shutdown as sd
 from arm_station.ui import shutdown_page as page
-from arm_station.ui.control_panel import ARM_OFF_TEXT, SHUTDOWN_TEXT
+from arm_station.ui.control_panel import ARM_OFF_TEXT
 from arm_station.ui.shell import (SHUTDOWN_ARM, SHUTDOWN_CAMERAS,
                                   SHUTDOWN_CLOSES_NOW, ShellController)
 
@@ -292,19 +292,39 @@ def station(contract, monkeypatch, qapp):
     return made
 
 
-def test_the_button_is_in_the_controls_and_stays_when_they_fold(station):
-    panel = station.panel
-    assert panel.shutdown_button.text() == SHUTDOWN_TEXT
-    panel.set_collapsed(True)
-    assert panel.shutdown_button.isVisibleTo(panel)
-    assert panel.shutdown_button.isEnabled()
+def test_the_button_is_red_and_in_the_mission_panes_top_right_corner(station):
+    """Where the operator asked for it (2026-10-12): the window's top-right
+    while the arm view is on the left, on every mission page."""
+    ops = station.shell.ops_view
+    button = ops.shutdown_button
+    assert button.text() == page.SHUTDOWN_TEXT
+    assert button.objectName() == 'shutdownButton'      # the red style
+    missions = ops.mission_panel
+    assert button.parent() is missions
+    header = missions.layout().itemAt(0).layout()
+    assert header.indexOf(missions.title_label) == 0
+    assert header.indexOf(button) == header.count() - 1
+    assert button not in station.panel.findChildren(type(button))
+    for show in (missions.create_mission, missions.back_to_select):
+        show()
+        assert button.isVisibleTo(missions)
+    station.panel.set_collapsed(True)
+    assert button.isVisibleTo(missions) and button.isEnabled()
+
+
+def test_the_red_is_the_themes_danger_colour():
+    from arm_station.ui.theme import PALETTE, load_stylesheet
+    sheet = load_stylesheet()
+    rule = sheet[sheet.index('QPushButton#shutdownButton {'):]
+    rule = rule[:rule.index('}')]
+    assert f"color: {PALETTE['danger']}" in rule
 
 
 def test_saying_no_asks_nothing_of_anyone(contract, monkeypatch, qapp):
     station = Station(contract, monkeypatch, confirm=False)
     station.shell.set_arm_power(arm.ON)
     station.shell.set_camera_pi_power(camera.UP)
-    station.panel.shutdown_button.click()
+    station.shell.ops_view.shutdown_button.click()
     assert station.confirmations
     assert station.arm_asked == [] and station.cameras_asked == []
     assert not station.showing_shutdown
@@ -312,7 +332,7 @@ def test_saying_no_asks_nothing_of_anyone(contract, monkeypatch, qapp):
 
 
 def test_a_whole_shut_down_from_the_button(station, contract):
-    station.panel.shutdown_button.click()
+    station.shell.ops_view.shutdown_button.click()
     assert station.showing_shutdown
     assert station.arm_asked == [False]
     assert station.cameras_asked == []
@@ -337,7 +357,7 @@ def test_a_whole_shut_down_from_the_button(station, contract):
 
 def test_readiness_does_not_lift_the_page(station):
     """Turning the arm off swaps the stack, and readiness drops and returns."""
-    station.panel.shutdown_button.click()
+    station.shell.ops_view.shutdown_button.click()
     station.shell.set_ready(False)
     assert station.showing_shutdown
     station.shell.set_ready(True)
@@ -345,7 +365,7 @@ def test_readiness_does_not_lift_the_page(station):
 
 
 def test_a_failure_keeps_the_station_open_and_offers_both_ways_out(station):
-    station.panel.shutdown_button.click()
+    station.shell.ops_view.shutdown_button.click()
     station.shell.set_arm_power(arm.CHECKING)
     station.shell.set_arm_power(arm.FAILED_NOT_PARKED)
     assert station.cameras_asked == []
@@ -361,11 +381,11 @@ def test_a_failure_keeps_the_station_open_and_offers_both_ways_out(station):
     assert station.closed == []
     # The arm's own button offers the same again, though SHUT DOWN asked.
     assert station.panel.power_button.text() == ARM_OFF_TEXT
-    assert station.panel.shutdown_button.isEnabled()
+    assert station.shell.ops_view.shutdown_button.isEnabled()
 
 
 def test_close_anyway_closes(station):
-    station.panel.shutdown_button.click()
+    station.shell.ops_view.shutdown_button.click()
     station.shell.set_arm_power(arm.CHECKING)
     station.shell.set_arm_power(arm.FAILED_SHUTDOWN)
     station.shell.windows[1].shutdown_page.close_button.click()
@@ -374,7 +394,7 @@ def test_close_anyway_closes(station):
 
 def test_with_no_power_nodes_it_only_closes(contract, monkeypatch, qapp):
     station = Station(contract, monkeypatch)
-    station.panel.shutdown_button.click()
+    station.shell.ops_view.shutdown_button.click()
     assert SHUTDOWN_CLOSES_NOW in station.confirmations[0]
     assert SHUTDOWN_ARM not in station.confirmations[0]
     assert station.closed == [True]
@@ -391,7 +411,7 @@ def test_it_is_greyed_while_a_power_node_is_busy(station, report):
         station.shell.set_arm_power(state)
     else:
         station.shell.set_camera_pi_power(state)
-    assert not station.panel.shutdown_button.isEnabled()
+    assert not station.shell.ops_view.shutdown_button.isEnabled()
     assert not station.shell.request_shutdown()
     assert station.confirmations == []
 

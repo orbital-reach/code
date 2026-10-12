@@ -85,7 +85,9 @@ TILE_MIME = 'application/x-arm-station-camera'
 # unpressable.
 RESTART_TEXT = 'RESTART CAMERAS'
 TURN_ON_TEXT = 'TURN CAMERAS ON'
-RESTARTING_TEXT = 'RESTARTING...'
+# Whatever is under way: a restart, or the station switching the Pi on as it
+# opens, or off with SHUT DOWN. The line under the button says which.
+BUSY_TEXT = 'PLEASE WAIT...'
 RESTART_CONFIRM = ('Restart the camera computer?\n\n'
                    'Every camera goes dark for about two minutes, '
                    'then comes back on its own.')
@@ -418,7 +420,7 @@ class CamerasPanel(QWidget):
         self._power = state
         busy = state in power.BUSY
         self.restart_button.setText(
-            RESTARTING_TEXT if busy
+            BUSY_TEXT if busy
             else TURN_ON_TEXT if state == power.OFF
             else RESTART_TEXT)
         self.restart_button.setEnabled(self.can_restart())

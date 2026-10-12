@@ -69,11 +69,6 @@ ARM_ON_CONFIRM = ('Turn the real arm on?\n\n'
 ARM_OFF_CONFIRM = ('Turn the real arm off?\n\n'
                    'The arm moves to its resting position by itself, then '
                    'switches off. Keep hands clear of it.')
-# SHUT DOWN (D-025): the arm off, the cameras off, the station closed. The
-# panel only says it was pressed; the shell asks first, because only it knows
-# both what is on and what the confirmation has to say.
-SHUTDOWN_TEXT = 'SHUT DOWN'
-SHUTDOWN_BUSY_TIP = 'Wait until the arm and the cameras have finished switching.'
 ARM_POWER_STATUS = {
     arm_power.UNKNOWN: '',
     arm_power.ON: '',
@@ -158,8 +153,6 @@ class ControlPanel(QFrame):
     # The operator asked for the real arm on (True) or off (False), and said
     # yes to the confirmation. The button changes only on arm_power's report.
     arm_power_requested = pyqtSignal(bool)
-    # SHUT DOWN was pressed. Nothing has been asked yet: see SHUTDOWN_TEXT.
-    shutdown_requested = pyqtSignal()
 
     def __init__(self, contract=None, scheme=None, parent=None):
         super().__init__(parent)
@@ -216,10 +209,6 @@ class ControlPanel(QFrame):
         self.power_label.setWordWrap(True)
         self.power_label.setVisible(False)
 
-        self.shutdown_button = QPushButton(SHUTDOWN_TEXT)
-        self.shutdown_button.setObjectName('shutdownButton')
-        self.shutdown_button.clicked.connect(self.shutdown_requested)
-
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(6)
@@ -228,7 +217,6 @@ class ControlPanel(QFrame):
         header.addWidget(self.power_button)
         header.addWidget(self.mode_box)
         header.addWidget(self.collapse_button)
-        header.addWidget(self.shutdown_button)
 
         self.status_label = QLabel(WAITING_TEXT)
         self.status_label.setObjectName('missionStatus')
@@ -470,11 +458,6 @@ class ControlPanel(QFrame):
         """
         self._arm_power_wanted = bool(on)
         self.arm_power_requested.emit(bool(on))
-
-    def set_shutdown_available(self, available) -> None:
-        """SHUT DOWN can be pressed, or not while a power node is busy."""
-        self.shutdown_button.setEnabled(bool(available))
-        self.shutdown_button.setToolTip('' if available else SHUTDOWN_BUSY_TIP)
 
     def _confirm_arm_power(self, on) -> bool:
         answer = QMessageBox.question(
