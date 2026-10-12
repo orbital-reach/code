@@ -1173,6 +1173,9 @@ class CartesianTeleop(Node):
         # whichever model is loaded without anyone having to wire it up:
         # the URDF seeds each joint's initial_value from that model's own
         # initial_positions.yaml, so the startup pose IS the home pose.
+        # Not on real hardware, where the startup pose is wherever the arm
+        # powered on: the real myCobot sets this to its ready pose, from
+        # arm_hardware/config/mycobot_teleop.yaml (robot.launch.xml).
         #
         # The caveat is restart. Restart this node while the arm is tangled
         # and it will happily adopt the tangle as home. Set the parameter

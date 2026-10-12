@@ -1308,9 +1308,8 @@ together.
   out to be installed, and a full restart has run through `camera_pi_power`, from
   the installed code in the icon's `env -i` environment: `UP` 94.6 s after the
   request.
-- [ ] **One press of RESTART CAMERAS from the icon**, with someone watching the
-  cameras window. Everything under the button has run since the change, but not the
-  click.
+- [x] **One press of RESTART CAMERAS from the icon** - the operator pressed it after
+  the change, and it worked (2026-10-11).
 - [ ] **No USB camera on the camera Pi on 2026-10-11**, on each boot checked; the hub
   enumerates with nothing on it (`remote-power.md` section 15, "Still open").
 - [ ] **The camera Pi crashes when VS Code Remote-SSH connects** (`camera-pi-runbook.md`

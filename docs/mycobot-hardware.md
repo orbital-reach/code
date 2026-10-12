@@ -2963,6 +2963,16 @@ Options, all the operator's: a ready pose the station moves to at startup
 higher ceilings in `enclosure.yaml`. From joint2 −20°, joint3 −50°,
 joint4 −20°, every direction ran smoothly on the real arm.
 
+**Decided 2026-10-11, by the operator: "the ready pose should be the home
+pose".** On the real arm HOME now goes to `[0, −20, −50, −20, 0, 0]` degrees,
+from `arm_hardware/config/mycobot_teleop.yaml`, which `robot.launch.xml` loads
+only when `hardware_plugin` selects the real arm; mock and Gazebo keep HOME as
+their startup pose. Checked without the arm: `cartesian_teleop`, run alone with
+that file, reports `home_positions` as the ready pose, and
+`test_mycobot_kinematics.py` checks the pose against the joint stops, the body
+guard and the tool's box. **Not yet driven on the arm.** Whether the station
+moves there by itself when the arm powers on is part of section 13's plan.
+
 ### Finding 4 — the IK solver's stopping tolerance makes steps uneven. MEASURED ON THE ARM; 1e-10 the default since 2026-10-08
 
 *Measured later on 2026-10-07, in-process, no arm.* Every IK rung in
@@ -3197,8 +3207,8 @@ not be parked.
 **On:** plug on → wait for the serial port, not SSH (about 90 s) → start the
 relay and the bridge → read the pose → only if it is the parked pose, and only
 after an operator confirmation that says the arm will move, go slowly to a
-ready pose through `/joy`. The ready pose is still the open choice in section
-12's Finding 3 (joint2 −20, joint3 −50, joint4 −20 ran smoothly).
+ready pose through `/joy`. Since 2026-10-11 the ready pose IS HOME (section
+12, Finding 3), so that move is the existing HOME button.
 
 **The large part is not the plug.** The station decides real arm or mock once,
 when the icon starts (D-021). Turning the arm on and off under a running

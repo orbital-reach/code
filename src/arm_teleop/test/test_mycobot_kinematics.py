@@ -12,8 +12,10 @@ Every expected value here was derived independently of KDL (by walking the
 chain in numpy) before the description was written, not read back out of it.
 """
 import importlib.util
+import math
 import pathlib
 import random
+import re
 
 from ament_index_python.packages import get_package_share_directory
 from arm_teleop.cartesian_teleop import (build_chain, chain_joints,
@@ -399,3 +401,60 @@ def test_every_ring_turns_about_its_own_joint(description):
                                 frame.p)
             got = turn_about_axis(frame, dragged, axis)
             assert abs(got - angle) < 1e-9, f'{j.name}: dragged {angle}, read {got}'
+
+
+# ---- HOME on the real arm: the ready pose (2026-10-11) ----------------------
+#
+# On hardware the startup pose is wherever the arm powered on - the parked pose
+# after a power cycle - so the real arm's launch loads arm_hardware's
+# mycobot_teleop.yaml, which makes HOME the ready pose. Read from the source
+# tree, so these test the file a build will install.
+SRC = pathlib.Path(__file__).resolve().parents[2]
+MYCOBOT_TELEOP = SRC / 'arm_hardware' / 'config' / 'mycobot_teleop.yaml'
+READY_DEG = [0.0, -20.0, -50.0, -20.0, 0.0, 0.0]
+
+
+def _real_arm_home():
+    return yaml.safe_load(MYCOBOT_TELEOP.read_text())[
+        'cartesian_teleop']['ros__parameters']['home_positions']
+
+
+def test_real_arm_home_is_the_ready_pose(description):
+    _, _, names, _ = description
+    home = _real_arm_home()
+    assert len(home) == len(names) == 6
+    assert home == pytest.approx([math.radians(d) for d in READY_DEG], abs=1e-12)
+
+
+def test_real_arm_home_is_usable(description, body):
+    """Clear of every stop, well conditioned, and inside both guards."""
+    _, chain, names, limits = description
+    _, fk, violation, _ = body
+    home = _real_arm_home()
+    for name, v, (lo, hi) in zip(names, home, limits):
+        assert min(v - lo, hi - v) > 0.5, f'{name} at {v} is too near a stop'
+    # Not the mock home's < 40: that bound was set for a different pose. This
+    # pose's evidence is a measurement - every direction ran smoothly from it
+    # on the real arm (docs/mycobot-hardware.md section 12, Finding 3). On
+    # this mixed metre/radian measure it scores 51.4, the mock home 34.7, the
+    # parked pose 65.7 and upright ~1.8e15 (2026-10-11), so < 100 catches a
+    # typo that lands near a singularity without pretending to rank poses.
+    cond = _condition_number(chain, home)
+    assert cond < 100.0, f'ready pose conditioning is {cond:.1f}'
+    assert violation(home)[0] == 0.0
+    frame = kdl.Frame()
+    fk.JntToCart(_jnt(home), frame)
+    tool = np.array([frame.p.x(), frame.p.y(), frame.p.z()])
+    assert np.all(tool >= EE_MIN) and np.all(tool <= EE_MAX), tool
+
+
+def test_only_the_real_arm_loads_that_home():
+    """Mock and Gazebo keep HOME as their startup pose; only real_arm swaps."""
+    launch = (SRC / 'arm_bringup' / 'launch' / 'robot.launch.xml').read_text()
+    assert re.search(
+        r'<let name="teleop_hardware_config"\s+value="\$\(if \$\(var real_arm\) '
+        r'\$\(find-pkg-share arm_hardware\)/config/mycobot_teleop\.yaml '
+        r'\$\(var enclosure_config\)\)"/>', launch)
+    node = launch[launch.index('exec="cartesian_teleop"'):]
+    node = node[:node.index('</node>')]
+    assert '<param from="$(var teleop_hardware_config)"/>' in node

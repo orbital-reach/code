@@ -1,0 +1,22 @@
+# cartesian_teleop settings for the REAL myCobot 280 only.
+#
+# robot.launch.xml loads this file when hardware_plugin selects the real arm
+# (its real_arm <let>), and in no other case: mock and Gazebo keep HOME as
+# "the pose the arm started in", which for them is initial_positions.yaml.
+#
+# HOME is the ready pose, by the operator's decision of 2026-10-11. Without
+# this, HOME on hardware means wherever the arm was when teleop started,
+# which after a power cycle is the parked pose - so HOME would not move.
+#
+# The ready pose is joint2 -20, joint3 -50, joint4 -20 degrees, the rest 0.
+# From there every Cartesian direction ran smoothly on the real arm, where
+# the upright pose crawled (docs/mycobot-hardware.md section 12, Finding 3).
+#
+# Radians, in the chain's joint order, joint1 to joint6. The bridge maps the
+# firmware's degrees onto these with sign +1 and offset 0 on every joint
+# (mycobot_bridge's defaults, which joint_control.launch.xml does not
+# override), so these are the arm's own angles.
+cartesian_teleop:
+  ros__parameters:
+    home_positions: [0.0, -0.3490658503988659, -0.8726646259971648,
+                     -0.3490658503988659, 0.0, 0.0]

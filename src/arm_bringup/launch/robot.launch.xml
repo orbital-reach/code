@@ -154,6 +154,15 @@
        banner, and then do nothing at all, with no error. The false default is
        what makes this work - do not "tidy up" by setting it explicitly to
        match the sim launch files. -->
+  <!-- Teleop settings that belong to the REAL arm only, picked by the same
+       real_arm as everything else here. On the myCobot that is HOME = the
+       ready pose (arm_hardware/config/mycobot_teleop.yaml): without it HOME
+       means wherever the arm was when teleop started, which after a power
+       cycle is the parked pose. Mock and Gazebo get the enclosure file again,
+       which is already loaded, so for them nothing changes. -->
+  <let name="teleop_hardware_config"
+       value="$(if $(var real_arm) $(find-pkg-share arm_hardware)/config/mycobot_teleop.yaml $(var enclosure_config))"/>
+
   <node pkg="arm_teleop" exec="cartesian_teleop" name="cartesian_teleop"
         output="screen">
     <!-- The workspace guard. While enclosure.yaml lived in arm_gazebo this
@@ -161,6 +170,7 @@
          fell back to their +-10 m defaults and the guard was silently inert -
          fine against mock, not fine with a real arm on the end of it. -->
     <param from="$(var enclosure_config)"/>
+    <param from="$(var teleop_hardware_config)"/>
     <param name="robot_description" type="str" value="$(var robot_description)"/>
     <param name="closed_loop" value="$(var closed_loop)"/>
     <param name="orientation_weight" value="$(var orientation_weight)"/>

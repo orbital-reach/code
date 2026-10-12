@@ -2293,7 +2293,10 @@ factory.**
    ready pose at startup (it would move on its own when the icon is opened -
    a decision, not a detail), or the operator presses HOME after setting a
    ready home, or the enclosure's ceilings are raised so upright is not
-   against them. Each is the operator's call.
+   against them. Each is the operator's call. **Decided 2026-10-11: HOME is
+   the ready pose on the real arm** (`docs/mycobot-hardware.md` section 12,
+   Finding 3). Moving there by itself is tied to turning the arm on from the
+   GUI (section 13 there), not to opening the icon.
 3. ~~**The arm's address.**~~ **Done later the same day, on the station's
    side** (`docs/mycobot-hardware.md` section 2, option 2). The arm stays on
    `192.168.50.2`, its group member's `laptop-direct` profile untouched; the

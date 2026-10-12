@@ -697,9 +697,9 @@ J2 second.**
 > waits 30 s after ping goes quiet and then switches the plug off for 5 s and
 > on again, once. Section 15 has the new sequence and its measured timings.
 > **The sudoers line below is installed** (`sudo -n -l` listed it on
-> 2026-10-11), and a full restart has run through `camera_pi_power`. A press of
-> the button itself, from the icon, is still to be done. The steps are kept as
-> they were built.
+> 2026-10-11), and a full restart has run through `camera_pi_power`. **The
+> button itself has since been pressed from the icon, and it worked** (the
+> operator, 2026-10-11). The steps are kept as they were built.
 
 > **Status:** code built and tested against fakes (`test_camera_pi_power.py`).
 > Against the real hardware, the read-only half is verified: the node reports
@@ -1078,9 +1078,8 @@ the code is lost, the plug can never be paired again.
 
 ### Still open
 
-- **A press of RESTART CAMERAS from the icon**, with the operator watching the
-  cameras window. Everything under the button has run; the click itself has
-  not, since the change.
+- ~~**A press of RESTART CAMERAS from the icon.**~~ **Done 2026-10-11:** the
+  operator pressed it from the icon and it worked.
 - **The 30 s margin is ESTIMATED.** See "Measured" above.
 - **No USB camera enumerated on the Pi on 2026-10-11**, on each boot checked
   (21:37, 22:07, 22:54). The hub enumerates; nothing is on it. The

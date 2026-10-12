@@ -8,6 +8,7 @@ package_name = 'arm_hardware'
 # after `colcon build` with nothing to say so - arm_teleop's setup.py carries
 # the case where that shipped.
 LAUNCH_FILES = sorted(glob('launch/*.launch.xml'))
+CONFIG_FILES = sorted(glob('config/*.yaml'))
 
 setup(
     name=package_name,
@@ -18,6 +19,7 @@ setup(
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name + '/launch', LAUNCH_FILES),
+        ('share/' + package_name + '/config', CONFIG_FILES),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
