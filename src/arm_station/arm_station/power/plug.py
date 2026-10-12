@@ -40,6 +40,17 @@ CHIP_TOOL_TIMEOUT_S = 45.0
 # file it inherits.
 CHIP_TOOL_LOCK = Path.home() / '.cache' / 'arm_station' / 'chip-tool.lock'
 
+# A read that gets no answer is tried this many times before it counts as
+# none. On 2026-10-12 the arm's plug missed two reads four minutes apart,
+# about 21 s each, and answered the next in 2.3 s - and one miss had
+# cancelled SHUT DOWN, while a switch was already tried three times by the
+# sequences. A read changes nothing, so trying it again is free of risk.
+READ_TRIES = 3
+
+# How much of chip-tool's log a failure keeps: its last lines, where it says
+# why. Those two misses logged only "did not answer", so why is not known.
+TAIL_LINES = 6
+
 # chip-tool colours its log even into a pipe.
 _ANSI = re.compile(r'\x1b\[[0-9;]*m')
 _ON_OFF = re.compile(r'Data = (true|false),')
@@ -52,6 +63,13 @@ def read_on_off(output):
     if len(found) != 1:
         return None
     return found[0] == 'true'
+
+
+def tail(output, lines=TAIL_LINES):
+    """chip-tool's last non-empty lines, uncoloured, as one log line."""
+    kept = [line.strip() for line in _ANSI.sub('', output).splitlines()
+            if line.strip()]
+    return ' | '.join(kept[-lines:]) or '(no output)'
 
 
 def command_succeeded(output):
@@ -83,22 +101,31 @@ class MatterPlug:
         return result.stdout + result.stderr
 
     def is_on(self):
-        """The plug's state: True, False, or None when it cannot be read."""
-        state = read_on_off(self._chip_tool('onoff', 'read', 'on-off',
-                                            self.node, self.endpoint))
-        if state is None:
-            self._log.error(f'{self.name} (Matter node {self.node}) did not answer')
-        else:
-            self._log.info(f'{self.name} reads {"ON" if state else "OFF"}')
-        return state
+        """The plug's state: True, False, or None when it cannot be read.
+
+        Tried READ_TRIES times; each miss is logged with chip-tool's last
+        lines, and only the last one is an error.
+        """
+        for attempt in range(1, READ_TRIES + 1):
+            output = self._chip_tool('onoff', 'read', 'on-off',
+                                     self.node, self.endpoint)
+            state = read_on_off(output)
+            if state is not None:
+                self._log.info(f'{self.name} reads {"ON" if state else "OFF"}')
+                return state
+            self._log.warn(f'{self.name} (Matter node {self.node}): no answer to '
+                           f'read {attempt} of {READ_TRIES}: {tail(output)}')
+        self._log.error(f'{self.name} (Matter node {self.node}) did not answer')
+        return None
 
     def switch(self, on) -> bool:
         """Switch it; True only once the plug reported SUCCESS."""
         word = 'on' if on else 'off'
-        done = command_succeeded(self._chip_tool('onoff', word, self.node,
-                                                 self.endpoint))
+        output = self._chip_tool('onoff', word, self.node, self.endpoint)
+        done = command_succeeded(output)
         if done:
             self._log.info(f'{self.name} switched {word}')
         else:
-            self._log.error(f'{self.name} did not confirm switching {word}')
+            self._log.error(f'{self.name} did not confirm switching {word}: '
+                            f'{tail(output)}')
         return done
