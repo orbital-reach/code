@@ -262,8 +262,12 @@ lidar_views.launch.xml mount:=c1_flange_temp`):
   mount belongs in the URDF.
 - `cloud_builder` places each scan in `base_link` and publishes the live
   slice (`/lidar/live`, every scan) and the built cloud (`/lidar/cloud`,
-  latched, twice a second when it changed). `/lidar/cloud/clear`
-  (`std_srvs/Trigger`) starts over.
+  latched, twice a second when it changed). **CLEAR SCAN**, at the right
+  of the ARM VIEW's title, starts it over: the GUI asks on
+  `/station/lidar/clear` (contracts section 3), and the button shows only
+  while something publishes `/lidar/cloud`. `/lidar/cloud/clear`
+  (`std_srvs/Trigger`) does the same from a terminal. Checked on the
+  station's graph 2026-10-12: one request, "cleared 1278 points".
 - `slice_view`, the tile, as before.
 
 **A scan is kept only once the arm has held still for 0.5 s**, judged from
