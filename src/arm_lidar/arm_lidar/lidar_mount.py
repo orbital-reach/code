@@ -47,11 +47,25 @@ def load_mount(path, name):
 
 
 def mount_pose(entry):
-    """Return ((x, y, z), (qx, qy, qz, qw)) of lidar_link in the parent."""
+    """
+    Return ((x, y, z), (qx, qy, qz, qw)) of lidar_link in the parent.
+
+    Turned by yaw about the flange axis, then pitched about the lidar's own
+    y and rolled about its own x (Z-Y-X, as URDF rpy). roll and pitch are
+    optional and 0 by default: a lidar sitting flat on the flange.
+    """
     z = float(entry['flange_offset']) + float(entry['scan_height'])
-    half = float(entry['yaw']) / 2.0
-    return ((float(entry['x']), float(entry['y']), z),
-            (0.0, 0.0, math.sin(half), math.cos(half)))
+    roll = float(entry.get('roll', 0.0)) / 2
+    pitch = float(entry.get('pitch', 0.0)) / 2
+    yaw = float(entry['yaw']) / 2
+    cr, sr = math.cos(roll), math.sin(roll)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    quat = (sr * cp * cy - cr * sp * sy,
+            cr * sp * cy + sr * cp * sy,
+            cr * cp * sy - sr * sp * cy,
+            cr * cp * cy + sr * sp * sy)
+    return (float(entry['x']), float(entry['y']), z), quat
 
 
 def body_centre_z(entry):
@@ -130,9 +144,12 @@ class LidarMount(Node):
         self.markers.publish(make_markers(entry, stamp))
         (x, y, z), _ = mount_pose(entry)
         self.get_logger().info(
-            'lidar mount %r: %s -> %s at (%.4f, %.4f, %.4f) m, yaw %.1f deg'
+            'lidar mount %r: %s -> %s at (%.4f, %.4f, %.4f) m, yaw %.1f deg,'
+            ' pitch %.2f deg, roll %.2f deg'
             % (name, entry['parent'], LIDAR_FRAME, x, y, z,
-               math.degrees(float(entry['yaw']))))
+               math.degrees(float(entry['yaw'])),
+               math.degrees(float(entry.get('pitch', 0.0))),
+               math.degrees(float(entry.get('roll', 0.0)))))
 
 
 def main(args=None):

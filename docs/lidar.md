@@ -312,6 +312,25 @@ plane level 0.186 m up, joints (deg) 1 -0.5, 2 -2.2, 3 -76.6, 4 -9.3,
 
 The scan-plane height (30 mm) is still ESTIMATED.
 
+**The table came out tilted, about 6 deg (2026-10-12, open).** A recording
+with the head tilted 48 deg forward held still at four wrist angles (joint 6
+at -78, 0.6, 48 and 96 deg) shows the same straight strip in front of the arm
+(x 0.23 m) at every angle, sloping 6.3-7.1 deg along y. Anything fixed to the
+lidar, crooked tape or a crooked scan plane alike, would have turned with the
+wrist, so the lidar sits flat on the flange within about 0.5 deg. The C1's
+listed 0-1.5 deg "pitch angle" makes a shallow cone instead, which no wrist
+test sees, but it is too small (at most ~5 mm at that strip's 0.19-0.26 m)
+and the wrong shape. Left: the arm leaning on the table, or a joint angle
+(likely joint 5) reported off. Caveats: the strip is only 27 cm, boxed in by
+the lidar's own cord at one end and a drop of 30-50 cm at the other, so it
+may not be level table.
+
+**Experiment, at the operator's request:** `mounts.yaml` carries the
+smallest mount tilt that levels that strip at wrist 0.6 deg, roll 9.22 deg
+and pitch 2.29 deg. From the same recording it is predicted to hold only near
+that wrist angle (-5.5 deg at -78, -2.2 at +48, -7.1 at +96). If the live test
+agrees, set both back to 0.
+
 **Bug, found on the first run with the real station (2026-10-12, fixed):**
 TF keeps the last pose it heard for as long as nothing replaces it. With the
 station closed and the arm stack gone, `lookup_transform(..., Time())` still

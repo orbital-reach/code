@@ -41,5 +41,15 @@ mounts:
     # column (0.051 m from its axis) only at -90; at 0, +90 and 180 they sit
     # 0.21-0.33 m out in empty space.
     yaw: -1.5708
+    # EXPERIMENT 2026-10-12, at the operator's request: the lidar may not sit
+    # flat on the tape. This is the smallest tilt that levels the table strip
+    # seen with the head tilted forward and the wrist at 0.6 deg (9.5 deg
+    # about the lidar-frame axis 14 deg from its arrow). PREDICTED, from the
+    # same recording at other wrist angles, to hold only near that wrist
+    # angle: -5.5 deg at -78, -2.2 at +48, -7.1 at +96 (docs/lidar.md s10). If
+    # the live test agrees, the tilt is in the arm, not the tape: set both
+    # back to 0.0.
+    roll: 0.1610
+    pitch: 0.0399
     # LISTED by Slamtec: 55.6 x 55.6 x 41.3 mm.
     body: [0.0556, 0.0556, 0.0413]
