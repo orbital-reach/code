@@ -3731,6 +3731,26 @@ is not rigidly attached, which softens what reaches the others. The
 afternoon's table hits, with joint 2 two-thirds readable, did not stand
 out either.
 
+**Asking the board instead, at rest (2026-10-13, 17:30, arm up 3.3 h,
+joint 2 at 44-46 C).** `mycobot_bus_probe.py --legs 0 --rest-reads 100`
+with `--read` for joint 2's current, load, position and temperature, and
+joints 1 and 3's current - reads only, nothing commanded: 600 of 600
+answered, 2 ms median, 5 ms worst. Joint 2's current 2-4, load 80. Two
+things learned on the way:
+
+- **The board ignores get_servo_data's two-byte mode.** Its own request on
+  the bus asks the servo for one byte (`ff ff 02 04 02 38 01 be`), the low
+  one: position read 110, which is 0x6E, the low byte of 2414. Reading 56
+  and 57 separately gave 0x6E and 0x09, 2414 counts, -32.17 deg, which is
+  the board's own get_angles (-32.16). So a two-byte register is two reads.
+- **Joint 2's short replies to these reads arrive intact on the Jetson's
+  copy** (`ff ff 02 03 00 6e 8c`) while its 21-byte status replies do not.
+
+So the board reads joint 2 when the Jetson's copy cannot, at rest. Whether
+it answers while the arm moves, or stalls the link as get_angles does, is
+the open question; `--read-every N` with `--read angles` as the control
+is the test.
+
 **So as built, D-036 catches a firm hit carried by joints 1 or 3, and says
 nothing when joint 2 is the one pushing and has gone unreadable - which it
 does not report.** Next, in order: the detector saying when a watched joint

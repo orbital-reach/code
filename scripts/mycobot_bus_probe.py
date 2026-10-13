@@ -40,6 +40,16 @@ travelling over GOTO_MAX_DEG, or a speed over GOTO_MAX_DEGPS. Used on
 smooth, and back. Run it only with the control stack down: a running
 cartesian_teleop would still hold the old pose and drive back to it.
 
+--read SERVO:ADDR:BYTES asks the BOARD for one servo register (repeat for
+more), as pymycobot's get_servo_data does; BYTES 2 for a two-byte one, such
+as 69, current. --rest-reads K reads them K times at rest, before anything
+is commanded; with --legs 0 the run ends there, having commanded nothing and
+left refresh mode alone. --read-every N reads one of them after every N
+writes of a streamed leg, timing it: added on 2026-10-13 to ask whether the
+board answers a register read while the arm moves, or stalls the link as it
+does for get_angles (docs/mycobot-hardware.md section 14, joint 2). Each read
+prints "# read <servo>:<addr> <ms taken> <value or None>".
+
 Output, one line each: "S <ms> <hex>" for a frame sent, "R <ms> <hex>" for a
 chunk received, "#" for commentary. Times are ms since the start.
 """
@@ -327,6 +337,74 @@ def per_joint(text, n):
     return vals
 
 
+def parse_read(text):
+    """
+    '2:69:1' -> (2, 69, 1): servo 1-6, address 0-127, 1 or 2 bytes.
+
+    'angles' -> ('angles',): a get_angles, the read known to stall while the
+    arm moves (mycobot_bridge's SETTLE_S) - the control for the others.
+    BYTES 2 is sent as pymycobot sends it, but this board ignores it: it
+    reads one byte, the low one (2026-10-13), so read each byte instead.
+    """
+    if text == 'angles':
+        return ('angles',)
+    servo, addr, nbytes = (int(x) for x in text.split(':'))
+    if not (1 <= servo <= 6 and 0 <= addr <= 127 and nbytes in (1, 2)):
+        raise ValueError('--read %s' % text)
+    return servo, addr, nbytes
+
+
+def timed_read(bus, read, wait_ms=700.0):
+    """
+    Ask the board for one register; print and return (ms taken, value).
+
+    Waits longer than pymycobot's 0.5 s, so a stall shows as its real
+    length rather than as the library giving up. A two-byte value is big
+    endian, as get_servo() reads it, and carries its sign in bit 15.
+    """
+    if read == ('angles',):
+        started = bus.ms()
+        r = bus.ask(frame(GET_ANGLES), GET_ANGLES, wait_ms)
+        took = bus.ms() - started
+        ok = r is not None and len(r) == 17
+        print('# read angles %.1f %s' % (took, 'ok' if ok else None))
+        return took, (1 if ok else None)
+    servo, addr, nbytes = read
+    data = [servo, addr] + ([1] if nbytes == 2 else [])
+    started = bus.ms()
+    r = bus.ask(frame(GET_SERVO_DATA, data), GET_SERVO_DATA, wait_ms)
+    took = bus.ms() - started
+    value = None
+    if r is not None and len(r) >= 5:
+        body = r[4:-1]
+        if len(body) == 1:
+            value = body[0]
+        elif len(body) == 2:
+            value = (body[0] << 8) | body[1]
+            value = -(value & 0x7fff) if value & 0x8000 else value
+    print('# read %d:%d %.1f %s' % (servo, addr, took, value))
+    return took, value
+
+
+def rest_reads(bus, reads, count):
+    """Read each register `count` times with nothing moving; summarise."""
+    for read in reads:
+        times, values = [], []
+        for _ in range(count):
+            took, value = timed_read(bus, read)
+            times.append(took)
+            if value is not None:
+                values.append(value)
+        times.sort()
+        print('# rest %s - %d of %d answered; ms p50 %.1f p95 %.1f max %.1f;'
+              ' values %s..%s'
+              % (':'.join(str(x) for x in read[:2]), len(values), count,
+                 times[len(times) // 2],
+                 times[int(0.95 * len(times))], times[-1],
+                 min(values) if values else '-',
+                 max(values) if values else '-'))
+
+
 def stream_leg(bus, a, here, goals, joints, degps, leads):
     """
     Stream every joint in `joints` from `here` to `goals`; return the pose.
@@ -353,6 +431,8 @@ def stream_leg(bus, a, here, goals, joints, degps, leads):
                 aim[j] += lead * (1.0 if d > 0 else -1.0) + a.dither * flip
         bus.send(angles_frame(aim, a.speed))
         k += 1
+        if a.read_every and a.reads and k % a.read_every == 0:
+            timed_read(bus, a.reads[(k // a.read_every) % len(a.reads)])
         nxt += period
         bus.pump(nxt)
     return here
@@ -478,9 +558,23 @@ def main():
                         'with --goto. The run refuses if the arm stands more '
                         'than POSE_TOLERANCE_DEG from it. Write --pose=-1,... '
                         'when the first angle is negative')
+    p.add_argument('--read', action='append', default=[],
+                   metavar='SERVO:ADDR:BYTES',
+                   help='a register to ask the board for, e.g. 2:69:2; '
+                        'repeat for more')
+    p.add_argument('--rest-reads', type=int, default=0,
+                   help='read each --read this many times before moving')
+    p.add_argument('--read-every', type=int, default=0,
+                   help='in stream legs, one --read after every N writes')
     p.add_argument('--legs', type=int, default=2,
                    help='out-and-back legs; 2 = out, back')
     a = p.parse_args()
+    try:
+        a.reads = [parse_read(x) for x in a.read]
+    except ValueError as exc:
+        sys.exit('refusing: %s' % exc)
+    if a.read_every < 0 or a.rest_reads < 0 or a.legs < 0:
+        sys.exit('refusing: --read-every, --rest-reads and --legs are counts')
     if a.tune:
         try:
             parse_tune(a.tune)
@@ -530,6 +624,11 @@ def main():
     if not start:
         sys.exit('# no pose read; nothing commanded')
     print('# start pose %s' % ' '.join('%.2f' % d for d in start))
+    if a.rest_reads and a.reads:
+        rest_reads(bus, a.reads, a.rest_reads)
+    if a.legs == 0:
+        print('# --legs 0: nothing commanded, refresh mode untouched')
+        return
     if not a.goto:
         if ref is None:
             sys.exit('# refusing: test runs need --pose (the reference every '
