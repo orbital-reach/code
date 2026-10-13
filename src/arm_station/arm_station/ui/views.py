@@ -11,6 +11,7 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QLabel, QMessageBox,
 
 from arm_station.health import codes
 from arm_station.health.log_model import short_name
+from arm_station.ui import pin_dialog
 from arm_station.ui.arm_view import ArmViewDrawer
 from arm_station.ui.camera_view import DEFAULT_GRID_SLOTS, CamerasPanel
 from arm_station.ui.control_panel import ControlPanel
@@ -201,6 +202,8 @@ class OpsView(QWidget):
         if current >= 0:
             self.tool_box.setCurrentIndex(current)
         if tool is None or tool == self._tool:
+            return
+        if not pin_dialog.require(self, 'change the tool on the arm'):
             return
         if self.confirm_tool(tool):
             self.tool_requested.emit(tool)

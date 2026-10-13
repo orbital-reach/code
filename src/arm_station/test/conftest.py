@@ -17,3 +17,14 @@ from PyQt5.QtWidgets import QApplication  # noqa: E402
 def qapp():
     app = QApplication.instance() or QApplication([])
     yield app
+
+
+@pytest.fixture(autouse=True)
+def pin_answered(monkeypatch):
+    """Every test is let past the PIN (D-032), and none reads the real one.
+
+    A protected action would otherwise open a dialog and wait for a person.
+    test_pin.py tests the PIN itself, against a PIN file in tmp_path.
+    """
+    from arm_station.ui import pin_dialog
+    monkeypatch.setattr(pin_dialog, 'require', lambda parent, what: True)

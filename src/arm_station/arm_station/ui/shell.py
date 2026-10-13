@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (QMainWindow, QMessageBox, QSplitter,
 from arm_station.control import gamepad as gp
 from arm_station.health import codes
 from arm_station.power import shutdown as sd
+from arm_station.ui import pin_dialog
 from arm_station.ui.shutdown_page import ShutdownPage
 from arm_station.ui.splash import SplashScreen
 from arm_station.ui.views import CamerasView, OpsView
@@ -181,6 +182,9 @@ class ShellController:
     def request_shutdown(self) -> bool:
         """Ask, then switch off what is on, then close. False if not started."""
         if not self.shutdown.can_start():
+            return False
+        if not pin_dialog.require(self.windows[0] if self.windows else None,
+                                  'shut the station down'):
             return False
         if not self._confirm_shutdown(self.shutdown.plan()):
             return False

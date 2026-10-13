@@ -30,6 +30,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox,
 from arm_station.missions import search
 from arm_station.missions.model import (MAX_DIFFICULTY, MIN_DIFFICULTY,
                                         MissionError)
+from arm_station.ui import pin_dialog
 
 # In the order the dropdown lists them, which is search.SORTS' order so the
 # two cannot drift. The words are the child-facing ones, not the constants.
@@ -51,6 +52,7 @@ HIDDEN_LABEL = 'Hidden'
 HIDDEN_MARK = '(hidden)'
 
 OPTIONS_TEXT = 'Options'
+CHANGE_PIN_TEXT = 'Change the station PIN'
 NEW_TEXT = 'Make a new mission'
 EDIT_TEXT = 'Change this mission'
 DELETE_TEXT = 'Delete this mission'
@@ -130,12 +132,17 @@ class MissionView(QWidget):
         self.options_button.setObjectName('missionOptions')
         self.options_menu = QMenu(self.options_button)
         self.new_action = self.options_menu.addAction(NEW_TEXT)
-        self.new_action.triggered.connect(self.new_requested.emit)
+        self.new_action.triggered.connect(self._request_new)
         self.edit_action = self.options_menu.addAction(EDIT_TEXT)
         self.edit_action.triggered.connect(self._request_edit)
         self.options_menu.addSeparator()
         self.delete_action = self.options_menu.addAction(DELETE_TEXT)
         self.delete_action.triggered.connect(self.delete_selected)
+        # The PIN that guards the three above, and the station's other
+        # grown-up actions (D-032). Changing it asks for it first.
+        self.options_menu.addSeparator()
+        self.pin_action = self.options_menu.addAction(CHANGE_PIN_TEXT)
+        self.pin_action.triggered.connect(lambda: pin_dialog.change(self))
         self.options_button.setMenu(self.options_menu)
 
         controls.addWidget(self.search_box, 1)
@@ -303,6 +310,8 @@ class MissionView(QWidget):
         mission = self.selected_mission
         if mission is None or self._store is None:
             return
+        if not pin_dialog.require(self, 'delete this mission'):
+            return
         try:
             trashed = self._store.delete(mission.id)
         except (OSError, MissionError):
@@ -342,9 +351,13 @@ class MissionView(QWidget):
         """Whether an UNDO a user could press is on screen."""
         return not self.undo_strip.isHidden() and not self.undo_button.isHidden()
 
+    def _request_new(self) -> None:
+        if pin_dialog.require(self, 'make a new mission'):
+            self.new_requested.emit()
+
     def _request_edit(self) -> None:
         mission = self.selected_mission
-        if mission is not None:
+        if mission is not None and pin_dialog.require(self, 'edit this mission'):
             self.edit_requested.emit(mission)
 
     def _update_options(self) -> None:

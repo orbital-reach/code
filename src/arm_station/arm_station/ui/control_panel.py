@@ -35,6 +35,7 @@ from arm_station.control import scheme as sch
 from arm_station.power import arm_sequence as arm_power
 from arm_station.control.contract import JoyFrame
 from arm_station.ui import controls as ctl
+from arm_station.ui import pin_dialog
 from arm_station.ui.expandable import UNLIMITED_HEIGHT
 
 PANEL_TITLE = 'CONTROLS'
@@ -505,6 +506,9 @@ class ControlPanel(QFrame):
         if not self.can_switch_arm():
             return False
         on = self.power_button.text() == ARM_ON_TEXT
+        # Off is a grown-up's (D-032); on is not: it only moves the arm home.
+        if not on and not pin_dialog.require(self, 'turn the arm off'):
+            return False
         if not self._confirm_arm_power(on):
             return False
         self.switch_arm(on)
