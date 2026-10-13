@@ -101,6 +101,7 @@ CARTESIAN without re-seeding snaps the arm back to whatever it was aiming
 at before the edit, undoing the untangle.
 """
 from collections import deque
+import math
 import os
 from pathlib import Path
 import random
@@ -173,6 +174,13 @@ MODE_PARK = 'PARK'
 # The level of /arm/contact (arm_interfaces/ArmContact, D-036) on which this
 # node stops the arm: the hardware says it is pushing hard on something.
 CONTACT_HARD = 'HARD'
+# The furthest, rad, a HARD contact's hold pose may be from the command on any
+# joint and still be commanded. The hold is where the arm measured, which in
+# the 2026-10-13 recordings never trailed its goal by more than 4 deg; one
+# further away is a wrong reading, and commanding it would swing the arm. The
+# rehearsal against a recording did exactly that, 86 deg on joint 1, before
+# this existed. Past it the halt still happens; only the hold is not sent.
+CONTACT_HOLD_MAX_JUMP = math.radians(10.0)
 
 # Heading-lock states, and the target heading ELEVATION each asks for. These
 # are CLAUDE.md's GROUND_PARALLEL and GROUND_PERP presets, finally wired up.
@@ -2029,7 +2037,17 @@ class CartesianTeleop(Node):
                 'the rest pose meets the table, so PARK carries on.')
             return
         hold = dict(zip(msg.hold_name, msg.hold_position))
-        if all(name in hold for name in self.joint_names):
+        jump = None
+        if all(name in hold for name in self.joint_names) \
+                and self.q_cmd is not None:
+            jump = max(abs(float(hold[name]) - q)
+                       for name, q in zip(self.joint_names, self.q_cmd))
+        if jump is not None and jump > CONTACT_HOLD_MAX_JUMP:
+            self.get_logger().error(
+                f'hard contact: its hold pose is {math.degrees(jump):.0f} deg '
+                'from the command, too far to be where the arm is - not '
+                'commanded. Stopping where the command is.')
+        elif jump is not None:
             self.q_cmd = [float(hold[name]) for name in self.joint_names]
             self._reseed_target()
             self.jog_goal.clear()

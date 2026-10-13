@@ -41,6 +41,14 @@ one-byte replies, and the value jumps to its target at once. --no-gripper
 answers none of them, as a board with nothing fitted might. So a rehearsal
 proves the bridge's gripper logic, never what the real gripper does.
 
+THE SERVO BUS (2026-10-13, D-036): --bus-port serves the stream the real
+relay passes on at 9001, and --bus-replay fills it from a recording - the
+R lines of a jetson_relay.py --tap log, between --bus-from and --bus-to
+seconds, at their recorded pace. It is the RECORDING, not this fake arm:
+its positions are the real arm's at the time, so a HARD contact's hold pose
+comes from there. That proves the path from bus to /arm/contact, teleop
+and station; it says nothing about where this fake arm stands.
+
 WHAT IT DOES NOT: gravity, so no sag and none of the ~1 deg play joint4
 showed while joints 2 and 3 moved; servo-bus chatter and the vendor
 parser's framing bugs, which test_jetson_relay_framing.py covers; and any
@@ -226,13 +234,82 @@ def serve(conn, arm):
                 conn.sendall(reply)
 
 
+def replay_chunks(path, start_s, stop_s):
+    """(seconds from the first R line, bytes) between start_s and stop_s."""
+    out, first = [], None
+    with open(path) as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) != 3 or parts[0] != 'R':
+                continue
+            ms = float(parts[1])
+            first = ms if first is None else first
+            t = (ms - first) / 1000.0
+            if start_s <= t <= stop_s:
+                out.append((t, bytes.fromhex(parts[2])))
+    return out
+
+
+def start_bus(port, path, start_s, stop_s, delay_s=0.0):
+    """Serve the servo bus on loopback: each client gets the replay once."""
+    chunks = replay_chunks(path, start_s, stop_s) if path else []
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(('127.0.0.1', port))
+    srv.listen(1)
+    print('fake relay: servo bus on 127.0.0.1:%d, %d chunks to replay'
+          % (port, len(chunks)), flush=True)
+
+    def feed(conn):
+        print('fake relay: bus client; replaying in %.1f s' % delay_s,
+              flush=True)
+        time.sleep(delay_s)
+        began = time.monotonic()
+        try:
+            for t, data in chunks:
+                wait = (t - chunks[0][0]) - (time.monotonic() - began)
+                if wait > 0:
+                    time.sleep(wait)
+                conn.sendall(data)
+            print('fake relay: bus replay done', flush=True)
+            while True:                    # stay open, as a quiet bus does
+                time.sleep(1.0)
+                conn.sendall(b'')
+        except OSError:
+            pass
+        finally:
+            conn.close()
+
+    def accept():
+        while True:
+            conn, _peer = srv.accept()
+            threading.Thread(target=feed, args=(conn,), daemon=True).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     p.add_argument('--port', type=int, default=9100)
     p.add_argument('--pose', type=float, nargs=6, default=START_POSE)
     p.add_argument('--no-gripper', action='store_true',
                    help='answer no gripper command, as with nothing fitted')
+    p.add_argument('--bus-port', type=int, default=0,
+                   help='serve a servo-bus stream here, as the real relay '
+                        'does at 9001; 0: none (the default)')
+    p.add_argument('--bus-replay', metavar='TAP_LOG',
+                   help='what to stream: the R lines of a --tap recording')
+    p.add_argument('--bus-from', type=float, default=0.0,
+                   help='seconds into the recording to start (default 0)')
+    p.add_argument('--bus-to', type=float, default=float('inf'),
+                   help='seconds into the recording to stop')
+    p.add_argument('--bus-delay', type=float, default=0.0,
+                   help='seconds to wait after a bus client connects before '
+                        'replaying, so the rest of a stack can come up')
     a = p.parse_args()
+    if a.bus_port:
+        start_bus(a.bus_port, a.bus_replay, a.bus_from, a.bus_to,
+                  a.bus_delay)
     if a.port == 9000:
         print('fake relay: port 9000 is the real relay\'s; using it anyway '
               'on loopback', file=sys.stderr)

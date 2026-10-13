@@ -9,6 +9,7 @@ halt, as the STOP button does. Not in PARK, whose last stretch lays the arm
 on the table on purpose. Driven on a live node with test_park's perfect
 plant, which records every command.
 """
+import math
 import pathlib
 
 from ament_index_python.packages import get_package_share_directory
@@ -134,3 +135,28 @@ def test_hard_without_a_whole_pose_still_stops(arm):
     assert arm.node.halted
     assert len(arm.sent) == count
     assert arm.node.q_cmd == pytest.approx(before)
+
+
+def test_a_hold_far_from_the_command_is_not_sent(arm):
+    """
+    A hold 86 deg away is a wrong reading, not where the arm is.
+
+    The rehearsal against a recording sent exactly that before the guard:
+    its hold came from the recording, not the fake arm. Halt, send nothing.
+    """
+    before = list(arm.node.q_cmd)
+    count = len(arm.sent)
+    far = list(before)
+    far[0] += math.radians(86.0)
+    contact(arm, 'HARD', hold=far)
+    assert arm.node.halted
+    assert len(arm.sent) == count
+    assert arm.node.q_cmd == pytest.approx(before)
+
+
+def test_a_hold_just_inside_the_limit_is_sent(arm):
+    """Nine degrees off on one joint: still where the arm can be."""
+    near = list(arm.node.q_cmd)
+    near[1] += math.radians(9.0)
+    contact(arm, 'HARD', hold=near)
+    assert arm.sent[-1] == pytest.approx(near)
