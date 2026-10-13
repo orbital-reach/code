@@ -103,7 +103,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | An expectation written where a finding belongs | `raspberry-pi.md` s7 — which is an **essay** on it | 3 |
 | Verifying with the wrong tool | this file, "assert the end state" | 1 |
 | `env -i` drops `XAUTHORITY`, and X11 refuses the GUI | `station-gui-testing.md` s4 | 1 |
-| `arm_station` installs as a copy: tests from `src/` pass while anything run from `~/arm_ws`, and the icon, import the old code | `station-gui-testing.md` s4 | 2 more, 2026-10-07 and 2026-10-12 (a render script run from a scratch folder) |
+| `arm_station` installs as a copy: tests from `src/` pass while anything run from `~/arm_ws`, and the icon, import the old code | `station-gui-testing.md` s4 | 3 more: 2026-10-07; 2026-10-12 (a render script run from a scratch folder); and 2026-10-12 again, by the lighting session, **with this row already here**. Python puts the SCRIPT's folder first on `sys.path`, not the cwd, so `cd src/arm_station` does not help a script kept elsewhere. What works: `sys.path.insert(0, '<ws>/src/arm_station')` plus an `assert '/src/arm_station/' in arm_station.__file__` before anything else |
 | A negative control done in the tree (`git stash` of one file reverts all of its edits) | `station-gui-testing.md` s4, "break a copy" | 1, 2026-10-12, put back at once; and the copy recipe itself gave false catches until its unbroken copy was run |
 | A backgrounded `ros2 launch` ignores SIGINT, and SIGTERM ends it without stopping its node | `mycobot-teleop-investigation.md` lesson 33, `lidar.md` s6 | 1, 2026-10-12: the lidar's node was orphaned holding its port, found and stopped by its PID |
 
@@ -228,6 +228,9 @@ though the comment over the command names it too. `git diff` showed both files
 right, but a wrong edit would have been written just the same. **Put every
 assert before the `write_text`**: an end-state check on the string you are
 about to write gates the write; the same check run afterwards only reports it.
+Once more on 2026-10-12 (the lighting session), and it stopped before
+writing: `'_path(' not in text`, to prove a helper was gone, fired on the
+kept `lights_path(`. Forbid exact names, not words, said a paragraph above.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 
@@ -277,6 +280,7 @@ bring-up, and twice after:
 | "every hub port reads `not attached`" (2026-10-12, draft of `remote-power.md` s15) | port 4 of the hub's first chip reads `suspended`: it is the link to the second chip, not a socket | nothing: running the check command just written into the doc showed it. Run a command before printing it as the proof |
 | "the hub chip dropped on the boot with the cameras on too, and nothing was lost" (same draft) | that boot's kernel log was never read, and the Pi was off by then | nothing: caught on re-read before the commit, and written as unknown |
 | "the tool points roughly upward" (2026-10-08, told to the operator as a reason to stop: joints 2-4 summed to ~0 in my head) | forward kinematics: the flange was 1° from level - on the myCobot the flange sits at a right angle past joint5, so a zero sum is LEVEL | an approved test session stalled on a false safety concern; the operator, looking at the arm, caught it. Describe the arm's pose from FK (`build_chain` + `ChainFkSolverPos_recursive`, as `test_mycobot_kinematics.py` does), never from joint angles added in your head |
+| "the ESP32 boots in about 4 s after the plug switches on" (2026-10-13, told to the operator, and drafted into `docs/led-strips/README.md`) | it first ANSWERED 8 s after the plug reported on, both times, reporting an uptime of 4 s at that moment; checks are 5 s apart, so 8 s is an upper bound and the boot time itself is unknown | nothing: caught on re-reading the log against the draft before the commit. An uptime is not a latency: say which clock a number came from |
 
 **The second one is the lesson, because the arithmetic was right.** Ping really
 is ~1 ms. The model was incomplete — the relay's own single-threaded
@@ -463,6 +467,18 @@ editing. Nothing broke, because it was caught early. Two rules:
   while it ran a test; a peer staged the whole file and shipped the note
   under its own message (`431f2cd`). Nothing was lost, but the history no
   longer says who wrote what, or why.
+- **Claim a decision number by committing its entry, before citing it.** On
+  2026-10-12 two sessions both took D-030: the lighting session committed its
+  entry in `station-decisions.md`; the tool session had already written
+  "D-030" into about fifteen files, with no entry, and renumbered to D-031
+  (`a1d6057`). The log is the only place that says a number is taken, so a
+  stub entry goes in first and the code cites it after.
+- **Your test run includes their half-finished files.** pytest from `src/`
+  imports the working tree. On 2026-10-13 the whole `arm_station` suite hung
+  past ten minutes while another session had uncommitted UI files (a PIN
+  dialog) in it; once they committed, 1301 passed in 38 s. The cause was
+  never proven. Check `git status` before blaming your own change, and run
+  under `timeout` with `-v` into a log, so a hang names its test.
 
 A symlink-installed package makes this worse: a saved edit is live at once for
 every session and for the desktop icon. `docs/station-gui-testing.md` section

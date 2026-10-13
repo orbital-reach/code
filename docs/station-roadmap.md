@@ -1676,8 +1676,8 @@ and blinking. Hardware and firmware: `docs/led-strips/`. Design: D-030.
 - [x] A third Linkind Matter plug, **node 3**, for the 24 V supply and the
   ESP32's brick (a surge strip on the plug): paired 2026-10-13, stays off
   after a power cut. On at the icon if off (D-026); off at SHUT DOWN, last
-  (D-025). Live on the plug, through the lights node: off/on with the ESP32
-  answering ~4-8 s after power-on. `test_lights.py`, `test_station_shutdown.py`
+  (D-025). Live on the plug, through the lights node: off/on, the ESP32
+  answering within 8 s of the plug reporting on (an upper bound). `test_lights.py`, `test_station_shutdown.py`
 - [ ] Inside the enclosure: tune `lights.toml`'s curve; check the station's
   cameras for banding
 - [ ] A second decoder at address 013: strips 5-6

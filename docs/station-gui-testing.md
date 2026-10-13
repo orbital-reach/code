@@ -1394,6 +1394,42 @@ under `space.qss` (rendered headless). `test_lights_station.py` and
 new dialog: same two rules.** The picture picker had the same exposure since
 D-018 and had not been tried since.
 
+### Lessons from mission lighting (2026-10-12 and 13)
+
+**`set -u` before sourcing ROS stops the script.** ROS's setup files read
+variables that may be unset, so a test script that turned on `set -u` first
+died on its first line of ROS:
+
+```
+/opt/ros/jazzy/setup.bash: line 8: AMENT_TRACE_SETUP_FILES: unbound variable
+```
+
+Source `/opt/ros/jazzy/setup.bash` and `install/setup.bash` first, then
+`set -u`.
+
+**A script kept outside `src/` imports the installed `arm_station`**, even
+run from inside `src/arm_station`: Python puts the script's own folder first
+on `sys.path`, not the current directory. A render script in a scratch folder
+hit it with the CLAUDE.md trap row already written:
+
+```
+AttributeError: 'MissionEditor' object has no attribute 'set_light_strips'
+```
+
+What works: `sys.path.insert(0, '<ws>/src/arm_station')` at the top, then
+`assert '/src/arm_station/' in arm_station.__file__` before anything else.
+
+**Rendering caught a styled checkbox with no box.** The lighting editor's
+checkboxes came out with nothing drawn when unticked: the trap
+`QCheckBox#missionHidden`'s rules already document in `space.qss`, re-hit by
+new widgets. Section 1's render-and-look found it before the user saw it.
+New checkboxes need their own `::indicator` rules.
+
+**A whole-suite hang may be another session's.** See CLAUDE.md, "Your test
+run includes their half-finished files": it hung past ten minutes with a
+peer's uncommitted PIN dialog in the tree, and passed in 38 s once that was
+committed. Run under `timeout` with `-v` into a log, so a hang names its test.
+
 ## 5. What the Pi actually has
 
 ```

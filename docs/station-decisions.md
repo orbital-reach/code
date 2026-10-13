@@ -6,6 +6,12 @@
 
 *Started September 2026.*
 
+**Take the next number by committing its entry here first**, even as a stub,
+and only then cite it in code or other docs. This file is the only record of
+which numbers are taken; on 2026-10-12 two sessions both used D-030, and the
+one that had cited it in about fifteen files before writing an entry had to
+renumber to D-031 (`a1d6057`).
+
 Each entry records what was decided, what was rejected, and **what evidence would
 overturn it**. That last field is the point of the file: it turns "we decided this
 once" into something a later session can legitimately revisit without guessing at the

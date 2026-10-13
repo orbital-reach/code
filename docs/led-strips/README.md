@@ -193,6 +193,26 @@ It is `enabled` now (`Blink.msg`). A field named `on`, `off`, `yes`, `no`,
 `true` or `false` would do the same: PyYAML, which the ros2 CLI uses, reads
 each of those as a boolean (checked 2026-10-12; `y` and `n` stay strings).
 
+**Hiding a tool's output hid that error, and the first diagnosis was wrong.**
+The test script sent `ros2 topic pub`'s output to `/dev/null`, so the failure
+above was invisible; it looked like the scene was lost in flight, and
+`--keep-alive` was added on that theory. The next run, with the output shown,
+printed the real cause in its first line. Never silence the tool whose
+failure you are chasing. `--keep-alive` stayed, as a precaution, and the
+scripts say so; it was not the fix.
+
+**After the station switches the plug, it assumes nothing about the ESP32**
+(2026-10-13). With the decoder's supply and the ESP32's brick on plug node 3,
+switching it off and on restarts the ESP32. Measured through the lights node,
+twice: it first answered **8 s after the plug reported on** (38:15 -> 38:23,
+reporting an uptime of 4 s; 39:54 -> 40:02). The node checks every 5 s, so 8 s
+is an upper bound, not the boot time; how much of it is the ESP32 starting
+and how much the plug's relay and the brick is not known. The first
+run showed a gap: the node's tolerance for one missed check, meant for a busy
+ESP32, took the boot for a blip and reported `ONLINE` for 5 s while it was
+still booting. `Lights.forget()` now runs after every switch, so the next
+miss reads `OFFLINE`, and the whole scene is resent once it answers.
+
 ## Checking it from the OptiPlex (run 2026-10-12)
 
 The board answers as `led-strips.local` (192.168.0.180 by DHCP, the address
