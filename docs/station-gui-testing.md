@@ -1340,6 +1340,13 @@ up. **Bind the chain to a name that lives as long as the solver**, and assert
 case, and only the return code says so. Scratch scripts that kept their chains
 in a dict were fine, which is why the two disagreed.
 
+It can also abort outright. A scratch script on 2026-10-13 built its chain
+inside a function that kept only the solver, and the process died with:
+
+```
+python3: /usr/include/eigen3/Eigen/src/Core/DenseCoeffsBase.h:181: Eigen::DenseCoeffsBase<Derived, 0>::CoeffReturnType Eigen::DenseCoeffsBase<Derived, 0>::operator()(Eigen::Index) const [with Derived = Eigen::Matrix<double, -1, 1>; CoeffReturnType = const double&; Eigen::Index = long int]: Assertion `index >= 0 && index < size()' failed.
+```
+
 **And a negative control earned its keep the same day:** breaking teleop to
 fall back to the bare park pose with a gripper fitted was MISSED by the new
 "no pose, no PARK" test. It ran 50 ticks and asserted the bare pose was never
@@ -1635,6 +1642,83 @@ with `exit after SIGTERM: 143`. Nothing was wrong with the game, which a
 correct run then showed. Make assignments, `cd` and `source` separate
 statements, and put `&` on the one command whose PID you want. CLAUDE.md's
 "signal the PID you captured at launch (`$!`)" assumes `$!` is that command.
+
+### Lessons from sound and the rest pose (2026-10-13)
+
+The sound traps themselves are in `docs/sound.md` section 5: GStreamer loaded
+beside ROS aborting the first Fast DDS participant, WirePlumber's remembered
+stream volumes, and a `QTimer` started before the `QApplication`. These are
+the ones about how the work was tested.
+
+**One case is not the case.** The operator said LISTEN dimmed the voice along
+with the music. A silent probe read PipeWire's volumes while ONE page was
+read, found the voice stream at 1.0, and that went into a doc and a commit
+message as "nothing turned the voice down"; a fix for loudness shipped
+(0df7b09). The operator came back: "you fixed it on the mission start screen
+for one mission, and none of the other mission start screens or steps
+screens". With their station still running, `pw-dump` showed:
+
+```
+84 Arm station music | Playback Stream | running | channelVolumes [0.099999]
+```
+
+The voice, at the music's duck. WirePlumber gives each new stream the volume
+last set under its name, and the first stream of a session has nothing
+remembered yet. Two rules. When a symptom could depend on what came before,
+probe the second and third time, not only the first. When the operator
+reports something they are hearing or seeing now, read their live system
+before building a model of it: here that was one command.
+
+**Negative controls found three weak tests; the tests found one real bug.**
+On copies, with the code broken, these passed:
+
+- the GStreamer abort's regression test, with the fix removed, until its
+  imports were put in the order that aborts (rclpy first);
+- a sentence that arrives as the last one ends, which goes wrong only in a
+  0.1 s window the test never entered: it now sleeps without polling, which
+  forces the window;
+- an old page's sentences arriving after a new page started: the fake helper
+  answered at once, so none ever arrived late. It now pauses, and the test
+  records what was handed to playbin instead of timing the page.
+
+A fake that answers at once cannot test a race; assert what happened, not how
+long it took. The fifth control showed the code it guarded, an explicit bus
+flush, was redundant (playbin's `auto-flush-bus` does it), and the code went.
+The other way round, the rest-pose tests refused the operator's own lidar
+pose: PARK's line ended 1e-17 m below the pose, by rounding, and the check
+compared with 0.0. Computed geometry compared with a constant needs a
+tolerance.
+
+**`ros2 launch` refuses an empty `name:=`; `<param>` takes no `if`.**
+
+```
+malformed launch argument 'park_store:=', expected format '<name>:=<value>'
+```
+
+```
+ValueError: Unexpected attribute(s) found in `param`: {'if'}
+```
+
+An empty default inside the launch file is fine: it reaches the node as `''`
+(measured with `ros2 param get`). Only the command line refuses it, so a
+script that builds `name:="$var"` must leave the argument out when `$var` is
+empty. D-035 first blamed the launch file for this, and was corrected.
+
+**A test that pins today's value breaks on a peer's legitimate change.**
+`assert ... == model.SCHEMA_VERSION == 3` failed the moment the lander session
+moved missions to version 4. Pin the relation the test is about: music came
+in at 3, so `>= 3`.
+
+**`pytest -x` makes a short run read like a whole one.** `arm_teleop` stopped
+at its first failure, a docstring, and printed `1 failed, 115 passed`: the
+other 490 tests never ran. Leave `-x` out of any run whose count goes into a
+doc or a commit.
+
+**Three more from `arm_teleop`'s linters** (D213 is above): D401, a public
+docstring starts with a verb ("Return the pose", not "The pose"); F811, a
+fixture imported from another test module and then taken as an argument is
+a redefinition, so define it in the module; C408, `dict(a=1)` in a
+`parametrize` list wants a literal.
 
 ## 5. What the Pi actually has
 

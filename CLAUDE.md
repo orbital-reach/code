@@ -88,7 +88,7 @@ grep -rn "<distinctive words from the error>" docs/ CLAUDE.md
 ```
 
 The traps live in `docs/station-gui-testing.md` section 4, `docs/camera-pi-runbook.md`
-section 5, `docs/remote-power.md` sections 11 and 13 (ESP32 and its tooling) and 15 (the Matter plug and `chip-tool`), the "Evidence"/"trap" paragraphs throughout `docs/station-roadmap.md`, and, for the myCobot arm, the Lessons at the end of `docs/mycobot-teleop-investigation.md`.
+section 5, `docs/remote-power.md` sections 11 and 13 (ESP32 and its tooling) and 15 (the Matter plug and `chip-tool`), `docs/sound.md` section 5 (GStreamer beside ROS, WirePlumber's remembered volumes), the "Evidence"/"trap" paragraphs throughout `docs/station-roadmap.md`, and, for the myCobot arm, the Lessons at the end of `docs/mycobot-teleop-investigation.md`.
 
 **This is written here because it has already failed.** On 2026-09-29 a session
 re-derived three traps that were sitting in these files, in one sitting:
@@ -309,6 +309,7 @@ bring-up, and twice after:
 | "at HOME the arrows are exactly where they were before" (2026-10-13, told to the user with `99e4e4d`) | measured, but on the mock stack, whose HOME is not the station's (`station-gui-testing.md` s4, 2026-10-13); at the station's HOME, which points the head straight down, blue was 45.0° off the gripper's faces | the user saw the offset and asked again: one more round, and a rule replaced. A check in a configuration the user does not run is not a finding about theirs |
 | "`test_camera_frame.py`: 29" (2026-10-13, drafted into the roadmap's evidence) | 46: its tests run once per end effector | nothing: `grep -c` on the run's log before the commit |
 | "a peer's `colcon build` ran at ~11:55" (2026-10-13: a time relayed by another session, copied into this session's memory as fact) | `log/build_2026-10-13_11-28-06`, the install's entry scripts stamped 11:28:10, and the clock read 11:38 when it was checked | nothing, but only because the log was read: the station had been started at 11:32, so at "11:55" it would have looked like old code, and the operator, who could not see the new feature, would have been sent to rebuild for nothing. Why they could not see it was that it is off until a mission ticks it (`docs/lander.md` s6). A time someone tells you is a claim too: read the log |
+| "nothing turned the voice down" (2026-10-13, the sound session: written into `docs/sound.md` s7 and commit 0df7b09's message, from a probe that read ONE page) | the voice's stream at 0.099999 from the second page on, read with `pw-dump` from the operator's running station | a fix for the wrong cause shipped, and the operator found the bug again on the next screen. A probe of one case is a claim about one case: `docs/station-gui-testing.md` s4, "One case is not the case" |
 
 **The second one is the lesson, because the arithmetic was right.** Ping really
 is ~1 ms. The model was incomplete — the relay's own single-threaded
@@ -517,6 +518,21 @@ editing. Nothing broke, because it was caught early. Two rules:
   the tree, and said so in a message. It did no harm only because the change
   was compatible. Before building, run `git status` for files you did not
   touch; if there are any, ask that session first, or build after it commits.
+- **When your change and theirs share a file but not a hunk, stage yours
+  alone from HEAD.** On 2026-10-13 D-035's stub had to be committed while
+  the lander session's D-034 entry was half-written in the same file. Build
+  the staged copy as HEAD plus your part, and leave theirs in the working
+  copy:
+
+  ```bash
+  git show HEAD:docs/station-decisions.md > /tmp/staged.md   # then add your part to it
+  git update-index --cacheinfo 100644,$(git hash-object -w /tmp/staged.md),docs/station-decisions.md
+  git diff --cached   # yours only
+  git diff            # theirs only
+  ```
+
+  Your part also has to go into the working copy, beside theirs. When the
+  hunks interleave, this does not apply: ask the user, as above.
 
 A symlink-installed package makes this worse: a saved edit is live at once for
 every session and for the desktop icon. `docs/station-gui-testing.md` section
