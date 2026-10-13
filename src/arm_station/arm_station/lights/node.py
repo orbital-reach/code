@@ -13,7 +13,15 @@ and a lights node that restarts must pick it up again. Sending it twice
 changes nothing, which is what makes latching it safe.
 
 /station/lights/state is one code from lights/plan.py: NOT_CONFIGURED,
-OFFLINE or ONLINE.
+OFFLINE or ONLINE, and with a plug POWERING_ON / POWERING_OFF / OFF /
+FAILED_ON / FAILED_OFF.
+
+**The plug** (lights.toml's plug_node) powers the decoder, and later the
+ESP32. With `power_on_start`, which only run_station.sh passes, it is
+switched on at start if it reads off, as the arm and camera Pi are (D-026).
+/station/lights/power_request asks for on (true) or off (false); like the
+arm's it is **never latched**, because a replayed "off" would put the room
+dark each time this node restarted. lights/power.py has the switching.
 """
 
 from pathlib import Path
@@ -23,20 +31,26 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 
 from arm_interfaces.msg import Blink, LightScene, StripLight
 from arm_station.lights import plan
 from arm_station.lights.esp32 import Esp32, read_web_password
+from arm_station.lights.power import LightsPower
 from arm_station.lights.settings import lights_path, load_settings
 from arm_station.lights.sync import Lights
+from arm_station.power.plug import MatterPlug
 
 LATCHED = QoSProfile(depth=1,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL,
                      reliability=ReliabilityPolicy.RELIABLE)
 
+# Requests are volatile, never latched: see the module docstring.
+REQUEST = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
+
 SCENE_TOPIC = '/station/lights/scene'
 STATE_TOPIC = '/station/lights/state'
+POWER_TOPIC = '/station/lights/power_request'
 
 # How often an idle node checks the ESP32 is there. A restart is noticed and
 # healed within this, plus the time to resend the scene.
@@ -66,11 +80,15 @@ class LightsNode(Node):
     def __init__(self):
         super().__init__('lights')
         path = self.declare_parameter('settings', str(lights_path())).value
+        # Off unless asked: only the station's launcher switches the lights on.
+        self._power_on_start = bool(self.declare_parameter('power_on_start', False).value)
         self._pub = self.create_publisher(String, STATE_TOPIC, LATCHED)
         self._state = None
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._lights = None
+        self._power = None
+        self._power_wanted = None   # the latest unhandled request: True, False or None
         self._worker = None
 
         settings, problems = load_settings(Path(path).expanduser())
@@ -89,6 +107,12 @@ class LightsNode(Node):
         self.get_logger().info(
             f'LED strips at {settings.host}: '
             + ', '.join(f'{s.id} = output {s.output}' for s in settings.strips))
+        if settings.plug_node is not None:
+            plug = MatterPlug(settings.plug_node, 1, self.get_logger(), name='the lights plug')
+            self._power = LightsPower(plug, self._report,
+                                      log=lambda text: self.get_logger().info(text))
+            self.create_subscription(Bool, POWER_TOPIC, self._on_power, REQUEST)
+            self.get_logger().info(f'lights plug: Matter node {settings.plug_node}')
         self._report(plan.UNKNOWN)
         self.create_subscription(LightScene, SCENE_TOPIC, self._on_scene, LATCHED)
         # HTTP calls block for up to a few seconds each, so they run here
@@ -101,6 +125,10 @@ class LightsNode(Node):
             self.get_logger().warning(problem)
         self._wake.set()
 
+    def _on_power(self, msg) -> None:
+        self._power_wanted = bool(msg.data)
+        self._wake.set()
+
     def _report(self, state: str) -> None:
         if state == self._state:
             return
@@ -109,9 +137,20 @@ class LightsNode(Node):
         self._pub.publish(String(data=state))
 
     def _run(self) -> None:
+        if self._power is not None and self._power_on_start:
+            self._power.turn_on(only_if_off=True)
         while not self._stop.is_set():
             self._wake.clear()
-            self._report(self._lights.step())
+            wanted, self._power_wanted = self._power_wanted, None
+            if wanted is not None and self._power is not None:
+                if wanted:
+                    self._power.turn_on()
+                else:
+                    self._power.turn_off()
+            # Switched off on request: the ESP32 may have gone with the plug,
+            # and OFF must stand rather than turn into OFFLINE.
+            if self._power is None or not self._power.off:
+                self._report(self._lights.step())
             self._wake.wait(CHECK_S)
 
     def stop(self) -> None:

@@ -16,6 +16,13 @@ transition_s = 1.0
 # orange stays orange on the strips; 1.0 sends the numbers as typed.
 color_gamma = 2.2
 
+# The Matter smart plug powering the decoder's 24 V supply (and later the
+# ESP32's brick): the station switches it on at start if it is off, and
+# off on a request (SHUT DOWN is to send one; not wired yet, 2026-10-13).
+# Paired as node 3 on 2026-10-13 (docs/remote-power.md section 15 has how).
+# Leave it out for lights the station does not switch.
+plug_node = 3
+
 # How a brightness as the eye sees it (a mission's 1-100%) becomes a DMX
 # level, 1-255. Tune these INSIDE the enclosure, not on the bench.
 [curve]

@@ -91,6 +91,7 @@ intended to land on button 4 as reserved.
 | `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
 | `/station/lights/scene` | `arm_interfaces/LightScene` | transient-local, depth 1, **latched on purpose** | the GUI (D-030) |
 | `/station/lights/state` | `std_msgs/String` | transient-local, depth 1 | `lights` |
+| `/station/lights/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI (SHUT DOWN, once wired) |
 
 The two `camera_pi` topics are the RESTART CAMERAS button (invariant 5: the GUI
 asks, a node owns the SSH and the power plug). **The request is never latched**,
@@ -147,10 +148,17 @@ the machine lacks is ignored, and a configured strip the scene does not name is
 off. Brightness is 0-1 as the eye sees it; the node maps it through
 `lights.toml`'s curve. A blink interval under 0.5 s is never sent (seizure
 safety). `/station/lights/state` is one code from `lights/plan.py`:
-`NOT_CONFIGURED` (no `lights.toml` or no password), `OFFLINE`, `ONLINE`.
-`ONLINE` means the ESP32 answers and has what was last asked for, which is
-also true before anything has been asked. `run_station.sh` starts the node
-where `~/.config/arm_station/lights.toml` exists. `test_lights.py` holds the node's rules.
+`NOT_CONFIGURED` (no `lights.toml` or no password), `OFFLINE`, `ONLINE`, and
+where `lights.toml` names a plug, `POWERING_ON`, `POWERING_OFF`, `OFF`,
+`FAILED_ON`, `FAILED_OFF`. `ONLINE` means the ESP32 answers and has what was
+last asked for, which is also true before anything has been asked.
+`run_station.sh` starts the node where `~/.config/arm_station/lights.toml`
+exists, with `power_on_start:=true`: a plug that reads off is switched on, as
+the arm's and camera Pi's are (D-026). **`/station/lights/power_request` is
+never latched**, for the arm's reason: a replayed "off" would darken the room
+each time the node restarted. Off reports `POWERING_OFF` and then `OFF` only
+on the plug's SUCCESS, which is SHUT DOWN's test for a device (D-025); SHUT
+DOWN does not send it yet (2026-10-13). `test_lights.py` holds the node's rules.
 
 `DiagnosticStatus` field usage, which is the whole reason no custom message was needed for health:
 

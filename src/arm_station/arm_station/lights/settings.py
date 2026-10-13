@@ -59,6 +59,9 @@ class LightSettings:
     # The station's dim white. 0.4 maps to about DMX 34 through the default
     # curve, near the firmware's own power-up white (38).
     default_brightness: float = 0.4
+    # The Matter node id of the smart plug powering the decoder (and later the
+    # ESP32), or None for lights with no plug the station switches.
+    plug_node: int | None = None
 
     def strip(self, strip_id: str) -> Strip | None:
         return next((s for s in self.strips if s.id == strip_id), None)
@@ -151,4 +154,14 @@ def load_settings(path: Path | None = None) -> tuple[LightSettings | None, list[
         default_color=color,
         default_brightness=_number(default_raw, 'brightness', 0.4, 0.0, 1.0, problems,
                                    section='default.'),
+        plug_node=_plug_node(raw.get('plug_node'), problems),
     ), problems
+
+
+def _plug_node(value, problems) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        problems.append('plug_node: not a Matter node number, so no plug')
+        return None
+    return value

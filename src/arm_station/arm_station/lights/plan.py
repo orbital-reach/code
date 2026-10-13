@@ -25,7 +25,14 @@ UNKNOWN = 'UNKNOWN'
 NOT_CONFIGURED = 'NOT_CONFIGURED'   # no lights.toml, or no password
 OFFLINE = 'OFFLINE'                 # the ESP32 does not answer
 ONLINE = 'ONLINE'                   # it answers, and has what was last asked for
-STATES = (UNKNOWN, NOT_CONFIGURED, OFFLINE, ONLINE)
+# The plug (lights/power.py), when lights.toml names one.
+POWERING_ON = 'POWERING_ON'
+POWERING_OFF = 'POWERING_OFF'       # SHUT DOWN's "working": asked, not yet off
+OFF = 'OFF'                         # the plug confirmed off
+FAILED_ON = 'FAILED_ON'
+FAILED_OFF = 'FAILED_OFF'
+STATES = (UNKNOWN, NOT_CONFIGURED, OFFLINE, ONLINE,
+          POWERING_ON, POWERING_OFF, OFF, FAILED_ON, FAILED_OFF)
 
 
 @dataclass(frozen=True)

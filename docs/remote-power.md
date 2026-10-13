@@ -867,7 +867,7 @@ path, which matters because the Archer has no WAN.
 
 | Fact | Value |
 |---|---|
-| Matter node id, endpoint | **1**, **1** |
+| Matter node id, endpoint | **1**, **1** (the camera Pi). The station has three: **2** is the arm's (`ARM_PLUG_NODE` in ros.env), **3** the LED strips' (`plug_node` in lights.toml, paired 2026-10-13, start-up-on-off 0: stays off after a power cut) |
 | Address | `192.168.0.247` by DHCP on 2026-10-11. chip-tool finds it by mDNS each time, so a new address is harmless |
 | Clusters | Identify, Groups, OnOff, Descriptor. **No power metering** |
 | After a power cut | `start-up-on-off` = 1 (ON), written and read back. It shipped as null, which means "restore previous" |

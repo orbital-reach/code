@@ -259,7 +259,7 @@ fi
 # this machine has a lights.toml; everywhere else there are no strips.
 if [ -f "$LIGHTS_TOML" ]; then
   echo "starting the lights..."
-  ros2 run arm_station lights \
+  ros2 run arm_station lights --ros-args -p power_on_start:=true \
     > "${TMPDIR:-/tmp}/arm_station_lights.log" 2>&1 < /dev/null &
 fi
 

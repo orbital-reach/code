@@ -166,6 +166,16 @@ topics; D-030 in `docs/station-decisions.md` the reasoning.
 - **Run on the bench:** two scenes from `ros2 topic pub`, and the ESP32 read
   back exactly what the node computed (roadmap, "Mission lighting").
 
+**The plug (2026-10-13).** The decoder's 24 V supply is on a third Linkind
+Matter plug, **node 3**, paired with the same command as nodes 1 and 2
+(`docs/remote-power.md` section 15) and set to stay off after a power cut
+(`start-up-on-off` 0, read back as 0). Pairing state is backed up in
+`~/.config/arm_station/chip-tool-backup/2026-10-13-node3/`. `lights.toml`'s
+`plug_node = 3` lets the node switch it: on at the station's start if it
+reads off, and off on `/station/lights/power_request`. The ESP32 can join it
+later on its own USB brick; it reboots to dim white, and the node re-sends
+the scene. SHUT DOWN does not switch it yet.
+
 **`ONLINE` does not mean a scene arrived.** It means the ESP32 answers and
 holds what was last asked for, which is also true before anything has been
 asked. The first live run reported `ONLINE` throughout and changed nothing,

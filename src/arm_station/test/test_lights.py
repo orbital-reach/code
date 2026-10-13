@@ -435,3 +435,84 @@ def test_a_scene_message_becomes_requests():
 def test_the_lights_entry_point_exists():
     text = (Path(__file__).resolve().parents[1] / 'setup.py').read_text(encoding='utf-8')
     assert "'lights = arm_station.lights.node:main'" in text
+
+
+# --- the plug ------------------------------------------------------------------
+
+from arm_station.lights.power import LightsPower, SWITCH_TRIES  # noqa: E402
+
+
+class FakePlug:
+    def __init__(self, on=False, readable=True, switch_works=True):
+        self.on = on
+        self.readable = readable
+        self.switch_works = switch_works
+        self.switches = []
+
+    def is_on(self):
+        return self.on if self.readable else None
+
+    def switch(self, on):
+        self.switches.append(on)
+        if self.switch_works:
+            self.on = on
+        return self.switch_works
+
+
+def power(plug):
+    reports = []
+    return LightsPower(plug, reports.append, log=lambda text: None), reports
+
+
+def test_the_plug_is_in_the_settings_file(tmp_path):
+    loaded, problems = load_settings(write(tmp_path, 'host = "h"\nsecrets = "/x"\nplug_node = 3\n'))
+    assert loaded.plug_node == 3
+    loaded, problems = load_settings(write(tmp_path, 'host = "h"\nsecrets = "/x"\nplug_node = "three"\n'))
+    assert loaded.plug_node is None and any('plug_node' in p for p in problems)
+    assert load_settings(EXAMPLE)[0].plug_node == 3
+
+
+def test_at_start_a_plug_that_is_off_is_switched_on():
+    plug = FakePlug(on=False)
+    lights, reports = power(plug)
+    assert lights.turn_on(only_if_off=True)
+    assert plug.switches == [True] and reports == [plan.POWERING_ON]
+
+
+def test_at_start_a_plug_that_is_on_is_left_alone():
+    plug = FakePlug(on=True)
+    lights, _ = power(plug)
+    assert lights.turn_on(only_if_off=True) and plug.switches == []
+
+
+def test_at_start_a_plug_that_cannot_be_read_is_not_switched():
+    plug = FakePlug(readable=False)
+    lights, _ = power(plug)
+    assert not lights.turn_on(only_if_off=True) and plug.switches == []
+
+
+def test_off_reports_working_then_off_as_shut_down_needs():
+    plug = FakePlug(on=True)
+    lights, reports = power(plug)
+    assert lights.turn_off()
+    assert reports == [plan.POWERING_OFF, plan.OFF] and lights.off
+
+
+def test_a_plug_that_will_not_switch_off_is_tried_then_failed():
+    plug = FakePlug(on=True, switch_works=False)
+    lights, reports = power(plug)
+    assert not lights.turn_off()
+    assert plug.switches == [False] * SWITCH_TRIES
+    assert reports == [plan.POWERING_OFF, plan.FAILED_OFF] and not lights.off
+
+
+def test_on_after_off_drives_the_lights_again():
+    plug = FakePlug(on=True)
+    lights, _ = power(plug)
+    lights.turn_off()
+    assert lights.turn_on() and not lights.off
+
+
+def test_the_power_request_is_never_latched():
+    from arm_station.lights.node import REQUEST
+    assert REQUEST.durability != DurabilityPolicy.TRANSIENT_LOCAL
