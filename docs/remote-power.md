@@ -1141,6 +1141,23 @@ and **every miss logs chip-tool's last lines**. So the next one says why:
 search the power node's log for `no answer to read`. One miss used to cancel
 SHUT DOWN, though a switch was already tried three times.
 
+**Why, the first time it was seen: the plug was busy (2026-10-13).** A SHUT
+DOWN switched the arm's plug off, then read the camera Pi's (node 1), and
+every read failed with:
+
+```
+[TOO] Run command failure: src/protocols/secure_channel/CASESession.cpp:2345: CHIP Error 0x000000DB: The Resource is busy and cannot process the request
+```
+
+The first read hung 21.7 s before saying so; the next two, 0.4 s apart, were
+refused at once, and SHUT DOWN stopped at FAILED_NO_WAKER, safely, with the
+Pi up. A second SHUT DOWN 31 s later got the same at once. A read by hand
+about 110 s after the first answered in 2.3 s (`OnOff: TRUE`, over IPv6
+link-local on `eno1`). So the plug held a half-done secure-session handshake
+for at least 32 s and less than ~113 s, and three tries inside one second
+could never outlast it. `plug.py` now waits 10, 20 and 40 s between four
+tries (`READ_WAITS_S`). What left the handshake half done is not known.
+
 **Neither plug answers ping.** Between the second miss (11:52) and the read
 that worked (11:54), `ping` got nothing from node 2 (`192.168.0.231`) or node 1
 (`192.168.0.247`), while the router answered and node 2 answered ARP

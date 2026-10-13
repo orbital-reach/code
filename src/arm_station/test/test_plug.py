@@ -25,6 +25,14 @@ class Log:
         self.lines.append(('error', text))
 
 
+@pytest.fixture(autouse=True)
+def waits(monkeypatch):
+    """The waits between read tries, recorded instead of slept."""
+    slept = []
+    monkeypatch.setattr(plug, '_wait', slept.append)
+    return slept
+
+
 @pytest.fixture
 def chip_tool(tmp_path, monkeypatch):
     """A chip-tool that misses `misses` times (a timed-out session), then
@@ -92,3 +100,37 @@ def test_the_tail_is_the_last_lines_without_colour():
     output = '\x1b[0;32mone\x1b[0m\n\ntwo\nthree\n'
     assert plug.tail(output, lines=2) == 'two | three'
     assert plug.tail('') == '(no output)'
+
+
+# --- a busy plug (2026-10-13) --------------------------------------------------
+
+def test_the_tries_wait_longer_each_time(chip_tool, waits):
+    """A busy plug held its handshake >= 32 s; tries 0.4 s apart all hit it."""
+    make, runs = chip_tool
+    make(plug.READ_TRIES + 5)
+    assert plug.MatterPlug(1, 1, Log()).is_on() is None
+    assert waits == list(plug.READ_WAITS_S)
+    assert sum(plug.READ_WAITS_S) >= 60
+
+
+def test_an_answer_ends_the_waiting(chip_tool, waits):
+    make, runs = chip_tool
+    make(1)
+    assert plug.MatterPlug(1, 1, Log()).is_on() is True
+    assert waits == [plug.READ_WAITS_S[0]]
+
+
+def test_a_busy_plug_says_it_was_busy(tmp_path, monkeypatch):
+    fake = tmp_path / 'chip-tool'
+    fake.write_text('#!/bin/bash\n'
+                    'echo "[DL] System Layer shutdown"\n'
+                    'echo "[TOO] Run command failure: src/protocols/secure_channel/'
+                    'CASESession.cpp:2345: CHIP Error 0x000000DB: The Resource is busy '
+                    'and cannot process the request"\nexit 1\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr(plug, 'CHIP_TOOL', str(fake))
+    monkeypatch.setattr(plug, 'CHIP_TOOL_LOCK', tmp_path / 'chip-tool.lock')
+    log = Log()
+    assert plug.MatterPlug(1, 1, log).is_on() is None
+    assert all('0x000000DB' in text for level, text in log.lines if level == 'warn')
+

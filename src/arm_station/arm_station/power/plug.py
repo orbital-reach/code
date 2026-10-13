@@ -24,6 +24,7 @@ import fcntl
 from pathlib import Path
 import re
 import subprocess
+import time
 
 # By full path: /snap/bin is not on the PATH the desktop icon's `env -i`
 # launch gives the station's nodes.
@@ -45,7 +46,16 @@ CHIP_TOOL_LOCK = Path.home() / '.cache' / 'arm_station' / 'chip-tool.lock'
 # about 21 s each, and answered the next in 2.3 s - and one miss had
 # cancelled SHUT DOWN, while a switch was already tried three times by the
 # sequences. A read changes nothing, so trying it again is free of risk.
-READ_TRIES = 3
+#
+# And with WAITS between tries (2026-10-13): the camera Pi's plug refused
+# every read of a SHUT DOWN with
+#   CHIP Error 0x000000DB: The Resource is busy and cannot process the request
+# - its secure-session handshake still held by a first attempt that had hung
+# 21.7 s. Retries 0.4 s apart all hit that; a second SHUT DOWN 31 s later did
+# too; a read by hand ~110 s after answered in 2.3 s. So the plug stays busy
+# for >= 32 s and <= ~113 s, and the tries now spread over ~70 s.
+READ_WAITS_S = (10.0, 20.0, 40.0)
+READ_TRIES = len(READ_WAITS_S) + 1
 
 # How much of chip-tool's log a failure keeps: its last lines, where it says
 # why. Those two misses logged only "did not answer", so why is not known.
@@ -77,6 +87,11 @@ def command_succeeded(output):
     return _SUCCESS in _ANSI.sub('', output)
 
 
+def _wait(seconds):
+    """Sleep between read tries; a test replaces this."""
+    time.sleep(seconds)
+
+
 class MatterPlug:
     """One paired plug: read it, switch it, and log what happened."""
 
@@ -103,10 +118,13 @@ class MatterPlug:
     def is_on(self):
         """The plug's state: True, False, or None when it cannot be read.
 
-        Tried READ_TRIES times; each miss is logged with chip-tool's last
-        lines, and only the last one is an error.
+        Tried READ_TRIES times, READ_WAITS_S apart; each miss is logged with
+        chip-tool's last lines (its reason is the last of them), and only the
+        last miss is an error.
         """
         for attempt in range(1, READ_TRIES + 1):
+            if attempt > 1:
+                _wait(READ_WAITS_S[attempt - 2])
             output = self._chip_tool('onoff', 'read', 'on-off',
                                      self.node, self.endpoint)
             state = read_on_off(output)
