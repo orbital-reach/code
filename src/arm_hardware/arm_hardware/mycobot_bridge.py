@@ -61,6 +61,9 @@ import sys
 import threading
 import time
 
+from arm_hardware.contact_detector import CONTACT, HARD, NONE
+from arm_hardware.contact_watch import (BUS_PORT, BusWatcher, CHANGE,
+                                        CONNECTED, LOST)
 # Imported rather than copied, and deliberately NOT refactored into a shared
 # module yet: mycobot_state_bridge is verified against the physical arm, and
 # moving its code while the arm was powered down would have meant shipping an
@@ -73,10 +76,12 @@ from arm_hardware.mycobot_state_bridge import (
     STARTUP_READ_GAP,
     to_radians,
 )
+from arm_interfaces.msg import ArmContact
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import (DurabilityPolicy, qos_profile_sensor_data, QoSProfile,
+                       ReliabilityPolicy)
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import JointState
 
@@ -216,6 +221,22 @@ MAX_COMMAND_DIVERGENCE_DEG = 15.0
 # not read. Unstalled 8 degree moves land within 1.5 deg in 0.38-0.61 s, so
 # 0.6 s lets the final move finish before the first read is risked.
 SETTLE_S = 0.6
+
+# CONTACT (D-036). The relay passes the servo bus on (scripts/jetson_relay.py,
+# port 9001) and contact_watch reads it on a thread of its own, so noticing
+# the arm pushing on something costs this node no read and no relay budget.
+# Each change of level goes out latched on CONTACT_TOPIC: OFF until the
+# stream is up and whenever it drops, NONE while it watches and sees nothing,
+# CONTACT and HARD as contact_detector decides. HARD carries the pose to
+# hold, the readable servos as measured, joints 4 and 5 as last sent, for
+# cartesian_teleop to command so the servos stop pushing; it then stops
+# until STOP is pressed. Over serial, on the arm's own Jetson, there is no
+# stream and detection stays OFF.
+CONTACT_TOPIC = '/arm/contact'
+OFF = 'OFF'
+CONTACT_HZ = 20.0
+LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                     reliability=ReliabilityPolicy.RELIABLE)
 
 # Seconds between repeats of the refusal message. Announcing once let it
 # scroll away under the launch's other output; announcing every tick buries
@@ -422,6 +443,9 @@ class MycobotBridge(Node):
         # gripper_teleop's percent_open assumes; flip it here if the arm
         # turns out to run the other way, rather than in teleop.
         self.declare_parameter('gripper_open_value', 100)
+        # The relay's servo-bus port, for contact detection; 0 switches it
+        # off. See CONTACT_TOPIC.
+        self.declare_parameter('contact_port', BUS_PORT)
 
         self.joint_names = list(
             self.get_parameter('joint_names').value or DEFAULT_JOINTS)
@@ -455,6 +479,7 @@ class MycobotBridge(Node):
             % (float(self.get_parameter('max_slew_degps').value),
                self.write_hz, self.max_step))
 
+        self.relay_host = None              # connect() sets it for a relay
         self.arm = self.connect()
         # Seeded from the pose verify_readable() already read - NOT from a
         # second read. That second read used to be here, unguarded, and
@@ -506,6 +531,21 @@ class MycobotBridge(Node):
             JointState, self.get_parameter('joint_commands_topic').value,
             self.on_command, qos_profile_sensor_data)
 
+        self.contact_pub = self.create_publisher(ArmContact, CONTACT_TOPIC,
+                                                 LATCHED)
+        self.publish_contact(OFF)
+        self.watcher = None
+        contact_port = int(self.get_parameter('contact_port').value)
+        if self.relay_host and contact_port:
+            self.watcher = BusWatcher(self.relay_host, contact_port,
+                                      log=self.get_logger().info)
+            self.create_timer(1.0 / CONTACT_HZ, self.on_contact)
+        else:
+            self.get_logger().warning(
+                'contact detection is OFF: %s' % (
+                    'contact_port is 0' if self.relay_host
+                    else 'over serial there is no servo-bus stream'))
+
         self.reads = 0
         self.writes = 0
         self.skipped_reads = 0
@@ -547,6 +587,8 @@ class MycobotBridge(Node):
             or os.environ.get('MYCOBOT_HOST')
         port = self.get_parameter('port').value \
             or int(os.environ.get('MYCOBOT_PORT', 9000))
+        # Where the servo-bus stream is too, when there is a relay.
+        self.relay_host = host or None
         if host:
             socket_cls = import_pymycobot('MyCobot280Socket',
                                           self.get_logger().info)
@@ -1155,8 +1197,53 @@ class MycobotBridge(Node):
         self.reads = self.writes = 0
         self.last_report = now
 
+    def publish_contact(self, level, change=None, measured=None):
+        """Publish one ArmContact on CONTACT_TOPIC, latched."""
+        msg = ArmContact(level=level)
+        if change is not None and level != NONE:
+            msg.joint = self.joint_names[change.servo - 1]
+            msg.why = change.why
+            msg.current = float(change.current)
+            if change.gap_deg is not None:
+                msg.gap = math.radians(change.gap_deg)
+        if level == HARD and measured is not None:
+            degrees = [measured.get(i + 1, self.sent_deg[i])
+                       for i in range(JOINT_COUNT)]
+            msg.hold_name = list(self.joint_names)
+            msg.hold_position = list(
+                to_radians(degrees, self.signs, self.offsets))
+        self.contact_pub.publish(msg)
+
+    def on_contact(self):
+        """Publish what the servo-bus watcher saw, and say it in the log."""
+        for event in self.watcher.take():
+            if event.kind == CONNECTED:
+                self.publish_contact(NONE)
+            elif event.kind == LOST:
+                self.publish_contact(OFF)
+            elif event.kind == CHANGE:
+                c = event.change
+                self.publish_contact(c.level, c, event.measured)
+                what = '%s: current %d, %s' % (
+                    self.joint_names[c.servo - 1], c.current,
+                    'gap -' if c.gap_deg is None
+                    else 'gap %.2f deg' % c.gap_deg)
+                if c.level == CONTACT:
+                    self.get_logger().error(
+                        'CONTACT - the arm is pushing on something (%s, '
+                        'over the %s limit). It keeps going.' % (what, c.why))
+                elif c.level == HARD:
+                    self.get_logger().error(
+                        'HARD CONTACT - the arm is pushing hard (%s, over '
+                        'the %s limit). Teleop holds it where it is and '
+                        'stops until STOP is pressed.' % (what, c.why))
+                else:
+                    self.get_logger().info('contact over (%s)' % what)
+
     def shutdown(self):
         """Put refresh mode back. The arm holds wherever it was commanded."""
+        if getattr(self, 'watcher', None) is not None:
+            self.watcher.close()
         if self.trace is not None:
             try:
                 self.trace.close()
