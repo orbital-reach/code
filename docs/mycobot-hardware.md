@@ -3584,7 +3584,8 @@ ESTIMATED, arithmetic only: three polls plus the board's 22 ms is about
 What the operator asked for, the same day: any contact is a big red notice
 in the log and the arm keeps going, because picking things up is meant to
 touch them; a contact "large enough" stops the arm until STOP is pressed
-again. **What "large enough" is, the operator has not decided.** On the
+again. **"Large enough" is 3x CONTACT's current**, the operator's choice
+"for now", below. On the
 gripper they added: it is not rigidly attached to the arm, so its give
 probably makes contacts at its tip hard to detect at all.
 
@@ -3620,7 +3621,7 @@ in runs A and B.
 | HARD when servo 1's current is over | desk hit |
 |---|---|
 | 10 (2x CONTACT) | stops the arm at 70.29 s, 0.12 s after the warning |
-| 15 (3x) | stops it at 70.69 s, 0.52 s after |
+| **15 (3x), chosen** | stops it at 70.69 s, 0.52 s after |
 | 20 (4x) | warning only |
 
 The other servos' HARD limits scale the same way; gaps at twice CONTACT's.
@@ -3654,5 +3655,6 @@ out.
    on joint 1, current first; the table hits not told apart from normal moves.
 4. **Build it.** Stage 1, the detector and its replay, **DONE 2026-10-13**,
    above. Stage 2: the relay passes the bus on, the bridge runs the
-   detector, the station shows CONTACT in red, HARD halts until STOP. Waits
-   on the operator choosing HARD's limit.
+   detector, the station shows CONTACT in red, HARD halts until STOP. HARD
+   chosen 2026-10-13 (3x); stage 2 waits for another session's uncommitted
+   work in `cartesian_teleop.py` to land, at the operator's request.

@@ -49,9 +49,11 @@ CONTACT_LIMITS = {
     3: (14, 3.0),
     6: (None, 2.2),
 }
-# PROPOSED, NOT DECIDED: "large enough" is the operator's to choose, from
-# what each choice would have caught in the recordings. Until then, three
-# times CONTACT's current and twice its gap.
+# The operator's choice of 2026-10-13, "for now": three times CONTACT's
+# current, twice its gap. Of the three offered, it stops the arm 0.52 s
+# after the desk hit's warning; 2x would have stopped it at 0.12 s, and 4x
+# not at all (docs/mycobot-hardware.md section 14). Revisit after the live
+# test.
 HARD_LIMITS = {
     1: (15, 4.0),
     2: (135, 8.6),
