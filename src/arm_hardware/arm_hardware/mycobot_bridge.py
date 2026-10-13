@@ -62,8 +62,8 @@ import threading
 import time
 
 from arm_hardware.contact_detector import CONTACT, HARD, NONE
-from arm_hardware.contact_watch import (BUS_PORT, BusWatcher, CHANGE,
-                                        CONNECTED, LOST)
+from arm_hardware.contact_watch import (BusWatcher, CHANGE, CONNECTED,
+                                        LOST)
 # Imported rather than copied, and deliberately NOT refactored into a shared
 # module yet: mycobot_state_bridge is verified against the physical arm, and
 # moving its code while the arm was powered down would have meant shipping an
@@ -444,8 +444,11 @@ class MycobotBridge(Node):
         # turns out to run the other way, rather than in teleop.
         self.declare_parameter('gripper_open_value', 100)
         # The relay's servo-bus port, for contact detection; 0 switches it
-        # off. See CONTACT_TOPIC.
-        self.declare_parameter('contact_port', BUS_PORT)
+        # off. See CONTACT_TOPIC. OFF by default, the operator's decision of
+        # 2026-10-13 (D-036): joint 2 cannot be read while the arm moves, so
+        # a push it carries goes unseen. 9001 switches it back on, with the
+        # relay started with --bus-port 9001.
+        self.declare_parameter('contact_port', 0)
 
         self.joint_names = list(
             self.get_parameter('joint_names').value or DEFAULT_JOINTS)

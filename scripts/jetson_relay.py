@@ -95,7 +95,8 @@ THE SERVO BUS, PASSED ON (D-036)
 Everything on the serial port besides the board's replies is the servo bus:
 the board's poll of every servo before each command, and its write of their
 goals. The relay has always dropped it, or with --tap printed it. Port 9001
-(--bus-port; 0 switches it off) streams those same bytes to one client, the
+(--bus-port 9001; OFF by default since 2026-10-13, when the operator turned
+contact detection off) streams those same bytes to one client, the
 bridge's contact detector (arm_hardware/contact_detector.py). With nobody
 connected, the command path is exactly as before. With someone connected it
 reads what it would have dropped, as --tap does, and never waits on them: the
@@ -458,10 +459,11 @@ def main(argv=None):
                         'traffic included, as S/R lines on stdout, for '
                         'scripts/mycobot_bus_decode.py. Implies '
                         '--vendor-log none. Writes nothing to this machine')
-    p.add_argument('--bus-port', type=int, default=BUS_PORT,
-                   help='stream the servo bus to one client here, for the '
-                        "bridge's contact detector; 0 switches it off "
-                        '(default %(default)s). See the module docstring')
+    p.add_argument('--bus-port', type=int, default=0,
+                   help='stream the servo bus to one client on this port '
+                        "(%d), for the bridge's contact detector; 0, the "
+                        'default since 2026-10-13, is off. See the module '
+                        'docstring' % BUS_PORT)
     p.add_argument('--vendor-log', choices=('console', 'file', 'none'),
                    default='console',
                    help='console: no server.log, keep their stdout (default). '

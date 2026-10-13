@@ -23,7 +23,8 @@
 > the recordings and the detector's replay of them are EMPIRICAL, and so is
 > the stack's rehearsal against a fake arm, and the live test on the arm,
 > which did not fire: joint 2 had gone unreadable (D-036). Why it goes
-> unreadable is a HYPOTHESIS, marked as such.
+> unreadable is a HYPOTHESIS, marked as such. Contact detection is
+> switched OFF since 2026-10-13, the operator's decision.
 
 The real arm, and the one machine in this project we did not build. Everything
 before it — the URDF, the controllers, `cartesian_teleop`, the station GUI — was
@@ -3811,5 +3812,10 @@ out.
    on joint 1, current first; the table hits not told apart from normal moves.
 4. ~~**Build it.**~~ Stage 1 and stage 2 **DONE 2026-10-13**, above.
 5. ~~**Run it on the arm**~~ **DONE 2026-10-13**, above: it did not fire.
-6. **Say when a watched joint is unreadable**, then test joint 2's
-   cold/warm hypothesis at idle.
+6. ~~**Say when a watched joint is unreadable**~~ Not done: **the operator
+   switched contact detection OFF on 2026-10-13** after the motion test
+   above - "lets keep collision detection off for now (or this kind
+   anyway)" - keeping the enclosure's invisible walls. `mycobot_bridge`'s
+   `contact_port` and the relay's `--bus-port` default to 0; 9001 for both
+   turns it back on. If it is ever revisited: the cold/warm idle test of
+   joint 2, and the front bytes of its damaged replies, are where to start.

@@ -122,3 +122,16 @@ def test_the_hold_goes_through_the_bridges_sign_and_offset(mod, cw):
     node.on_contact()
     assert rec.msgs[0].hold_position[0] == \
         pytest.approx(math.radians(-10.0 + 2.0))
+
+
+def test_contact_detection_is_off_by_default():
+    """
+    Contact detection stays off unless asked for.
+
+    The operator switched it off on 2026-10-13 (D-036): joint 2 cannot be
+    read while the arm moves, so a push it carries would go unseen.
+    contact_port 9001 turns it back on, with the relay's --bus-port 9001;
+    test_jetson_relay_bus.py pins the relay's half.
+    """
+    source = (PKG / 'arm_hardware' / 'mycobot_bridge.py').read_text()
+    assert "self.declare_parameter('contact_port', 0)" in source

@@ -267,7 +267,10 @@ confirmation channel — the GUI never assumes a set took effect, it waits to se
 
 **`/arm/contact`** (`arm_interfaces/ArmContact`, D-036) is not teleop's: the
 real arm's bridge, `mycobot_bridge`, publishes it, transient-local, from the
-servos' own replies (`docs/mycobot-hardware.md` section 14). Its `level` is
+servos' own replies. **Since 2026-10-13 detection is OFF by default**, so it
+says `OFF` once and nothing more, and the station shows nothing (D-036 says
+why and how to turn it back on). How it is decided is in
+`docs/mycobot-hardware.md` section 14. Its `level` is
 `OFF` (no servo-bus stream, so not watching), `NONE`, `CONTACT` or `HARD`;
 `HARD` also carries `hold_name`/`hold_position`. Nothing publishes it on
 mock hardware or in Gazebo. The supervisor reports `CONTACT` as

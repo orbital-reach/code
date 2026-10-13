@@ -1788,7 +1788,14 @@ out to matter more than the operator expects, which points at measuring
 the pose after a power cut, as 2026-10-11 did for the bare one.
 
 ### D-036 · The arm says when it hits something: a red notice, and a halt when hard
-*2026-10-13. Built and rehearsed against a fake arm; not yet run on the arm.*
+*2026-10-13. Built, rehearsed, run on the arm - and **switched OFF** the same
+evening by the operator: "lets keep collision detection off for now (or
+this kind anyway. i still like what we had before, with the invisible walls
+and such)". Joint 2 cannot be read while the arm moves (hardware doc
+section 14), so a push it carries goes unseen. Off means `mycobot_bridge`'s
+`contact_port` and the relay's `--bus-port` default to 0; the code, tests
+and recordings stay. 9001 for both switches it back on. The enclosure guard
+is untouched.*
 
 The operator: a collision is a big red notice in the log and the arm keeps
 going, because picking things up is meant to touch them; a collision large
