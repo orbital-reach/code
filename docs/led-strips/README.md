@@ -98,11 +98,25 @@ the address again: for decoder 1, switch 1 down and switches 2-10 up.**
 - **Effect 14** reads "Push No.2 & 3 &", with the last switch missing. The
   binary pattern of the other fourteen makes it 2, 3 and 4.
 
-## Not in the manual
+## Not in the manual: measured on the bench, 2026-10-12
 
-- What it does when the DMX signal stops: holds the last colours, or goes
-  dark. This decides what the strips do while the ESP32 reboots.
-- The PWM frequency, which matters if a strip is in a camera's view.
+Three tests, on the bench in an ordinary room, with strips on outputs 3 and 4
+and the firmware's brightness linear (brightness N sends DMX N). The
+enclosure will look different; these are starting points, not the tune.
+
+- **When the DMX signal stops, the decoder holds the last colours.** With the
+  patch cable pulled out of DMX IN, strips 3 (green) and 4 (half white)
+  stayed lit, and the decoder's green light stopped flashing. So an ESP32
+  reboot or firmware update does not black out the room. It also means a
+  dead ESP32 leaves the lights frozen as they were, not off: turning them off
+  has to be done on purpose, or by cutting their power.
+- **DMX value 1 out of 255 is visible.** Strip 4 in white stepped through
+  1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64, 128, 192, 255, four seconds each; it
+  lit at the first step, and each of the last four looked brighter than the
+  one before. The whole 1-255 range is usable for the station's curve.
+- **No rolling bands on a phone camera** pointed at strip 4 during the
+  staircase. The station's own cameras have not been checked; they may
+  expose differently.
 
 ## Checking it from the OptiPlex (run 2026-10-12)
 
