@@ -26,6 +26,8 @@ from arm_station.lights.director import LightingDirector
 from arm_station.lights.settings import load_settings as load_light_settings
 from arm_station.missions.store import MissionStore, data_root
 from arm_station.power import arm_sequence
+from arm_station.sound import library as sound_library
+from arm_station.sound.director import SoundDirector
 from arm_station.ui.shell import ShellController
 from arm_station.ui.theme import load_stylesheet
 
@@ -203,9 +205,10 @@ def main(argv=None) -> int:
 
     contract, scheme = open_control_scheme()
     cameras = open_cameras()
+    store = open_mission_store()
     shell = ShellController(layout=config['layout'],
                             arm_view_side=config['arm_view_side'],
-                            mission_store=open_mission_store(),
+                            mission_store=store,
                             contract=contract, scheme=scheme,
                             cameras=cameras,
                             # SHUT DOWN's last step. Through the event loop,
@@ -292,8 +295,23 @@ def main(argv=None) -> int:
             bridge.lights_state_changed.connect(shell.set_lights_power)
             shell.ask_lights_off = lambda: bridge.request_lights_power(False)
 
+        # Sound (D-033): the Options song between missions, a mission's own
+        # while it is open, silence in one that has none. LISTEN asks the
+        # sound node to read a page and is drawn from what the node says.
+        sound = SoundDirector(
+            bridge.publish_music,
+            music_file=lambda mission: store.music_file(mission) if store else None,
+            idle_song=lambda: sound_library.idle_song(store.root if store else None))
+        missions.mission_started.connect(sound.mission_opened)
+        missions.mission_closed.connect(sound.mission_closed)
+        missions.select_view.idle_music_changed.connect(sound.idle_changed)
+        missions.speak_requested.connect(bridge.request_speech)
+        missions.stop_speaking_requested.connect(bridge.request_speech_stop)
+        bridge.sound_state_changed.connect(missions.set_sound_state)
+
         bridge.start()
         lighting.station_started()
+        sound.station_started()
 
         # A Qt timer rather than a ROS one: it fires on the main thread, so
         # the panel's widget state is read from the thread that owns it. A

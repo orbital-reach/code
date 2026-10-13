@@ -20,6 +20,7 @@ drift and the next session believes the wrong one.
 | Cameras | `/cameras/<id>/image_raw`, `/cameras/<id>/camera_info` |
 | Teacher content | `$ARM_STATION_DATA`, **never** under `install/` or `src/` |
 | Room lighting | `/station/lights/scene` (`arm_interfaces/LightScene`), latched — D-030 |
+| Sound | `/station/sound/music` latched; `/station/sound/say`, `/station/sound/stop` requests — D-033 |
 
 ---
 
@@ -92,6 +93,10 @@ intended to land on button 4 as reserved.
 | `/station/lights/scene` | `arm_interfaces/LightScene` | transient-local, depth 1, **latched on purpose** | the GUI (D-030) |
 | `/station/lights/state` | `std_msgs/String` | transient-local, depth 1 | `lights` |
 | `/station/lights/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI (SHUT DOWN) |
+| `/station/sound/music` | `std_msgs/String` (a song's absolute path; `''` = silence) | transient-local, depth 1, **latched on purpose** | the GUI (D-033) |
+| `/station/sound/say` | `std_msgs/String` (the words to read aloud) | reliable, depth 1, **volatile** | the GUI's LISTEN (D-033) |
+| `/station/sound/stop` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI's STOP, and every page change after LISTEN |
+| `/station/sound/state` | `std_msgs/String` | transient-local, depth 1 | `sound` |
 
 The two `camera_pi` topics are the RESTART CAMERAS button (invariant 5: the GUI
 asks, a node owns the SSH and the power plug). **The request is never latched**,
@@ -164,6 +169,23 @@ DOWN sends it as its last step, after the cameras (2026-10-13), and only
 where `lights.toml` names a plug: the shell is fed the lights' reports only
 then, and a node reporting `NOT_CONFIGURED` is left out of the run.
 `test_lights.py` holds the node's rules, `test_station_shutdown.py` the order.
+
+**`/station/sound/*` is the station's sound** (D-033), on the lights' pattern:
+the GUI says what should be heard and the `sound` node owns the sound output
+(invariant 5). **The song is latched**, being state ("this should be playing"),
+and the node ignores the song it is already playing, so a repeat never restarts
+it. It is a plain path, one value and no structure (invariant 2); the node plays
+only a file inside `$ARM_STATION_DATA` with a song's extension, since any node
+on the graph can publish there. **The words to read, and STOP, are never
+latched**: replayed to a restarted node they would read out a page nobody
+asked for. `/station/sound/state` is one code from `sound/state.py`:
+`NO_VOICE`, `READY` or `SPEAKING`; the LISTEN buttons are drawn from it alone,
+hidden on `NO_VOICE` (and with no node at all), STOP on `SPEAKING`. While the
+voice reads, the node turns the music down and brings it back after.
+`run_station.sh` starts the node on every machine. Everything plays to the
+machine's default output, so headphones in the jack take over from the speaker
+with nothing in the station knowing. `test_sound.py` holds the node,
+`test_sound_station.py` the GUI's side; `docs/sound.md` has the rest.
 
 `DiagnosticStatus` field usage, which is the whole reason no custom message was needed for health:
 
@@ -278,13 +300,17 @@ rate, ~200 bytes, and no JPEG decode cost on the Pi.
 | Deleted missions | `$ARM_STATION_DATA/trash/` | children plus a delete button |
 | Seed missions | `src/arm_station/arm_station/missions_seed/` | **copied out** on first run, never read in place |
 | Window layout prefs | `~/.config/arm_station/station.toml` | per-machine, not per-checkout |
+| A mission's song | `$ARM_STATION_DATA/missions/<id>/music/<name>` | copied in by the editor, one per mission (D-033) |
+| Songs for between missions | `$ARM_STATION_DATA/music/` | teacher content; Options adds to it, or a grown-up copies songs in |
+| Which song plays between missions | `~/.config/arm_station/idle_music` | a file NAME in the folder above, or empty for none |
 | LED strip settings | `~/.config/arm_station/lights.toml` | per-machine: which strip is which, and the brightness curve, tuned inside the enclosure. Example: `docs/led-strips/lights.example.toml` |
 | The rviz config the arm view loads | `src/arm_description/rviz/station_arm.rviz`, reached through the install tree's symlink | **src, never install** — see invariant 1. Not `view_arm.rviz`: that one's joint-edit rings drive the arm without `/joy` (invariant 4, D-018) |
 
-Mission schema, `schema_version: 2` (2026-10-12; version 1 had no `lighting`):
+Mission schema, `schema_version: 3` (2026-10-13; version 2 had no `music`,
+version 1 no `lighting`):
 
 ```json
-{"schema_version": 2, "id": "satellite_panel", "name": "...", "difficulty": 3,
+{"schema_version": 3, "id": "satellite_panel", "name": "...", "difficulty": 3,
  "visible": true, "created": "...", "modified": "...",
  "briefing": {"image": "images/briefing.png", "text": "..."},
  "steps": [{"images": ["images/steps/01_a.jpg"], "text": "..."}],
@@ -293,7 +319,8 @@ Mission schema, `schema_version: 2` (2026-10-12; version 1 had no `lighting`):
               "all": {"color": "#FF8000", "brightness": 0.6,
                       "blink": {"enabled": false, "interval_s": 1.0, "fade": false}},
               "strips": {"ceiling": {"color": "#0000FF", "brightness": 0.4,
-                                     "blink": {"enabled": true, "interval_s": 2.0, "fade": true}}}}}
+                                     "blink": {"enabled": true, "interval_s": 2.0, "fade": true}}}},
+ "music": "music/space_theme.mp3"}
 ```
 
 **`lighting`** (D-030) is `null` unless the teacher gave the mission lighting of
@@ -304,7 +331,12 @@ back. A strip the mission does not name gets dim white; a strip the machine does
 not have is kept in the file but not lit. Brightness is 0-1 as the eye sees it;
 `interval_s` must be 0.5-10, and a mission with a faster blink does not load.
 
-Image paths are relative to the mission directory. A mission whose `schema_version`
+**`music`** (D-033) is `null` for a silent mission, which is what a version 2
+mission migrates to. Otherwise one file under `music/`, played on a loop from
+the moment the mission opens until it closes: `.mp3`, `.m4a`, `.ogg`, `.oga`,
+`.opus`, `.flac` or `.wav`.
+
+Image and music paths are relative to the mission directory. A mission whose `schema_version`
 is higher than this build knows loads **read-only and flagged**, never crashing.
 
 ## 7. Tests that hold these contracts up
@@ -324,6 +356,7 @@ on the contents of config files rather than trusting them.
 | `arm_teleop/test/test_joint_highlight.py` | outside JOINT_EDIT only a DELETEALL; every link is tinted by the chain joint that moves it; the selected joint's ring goes around its real axis |
 | `test_joy_frame.py` | axes are levels and buttons are edges: a held stick re-reports, a press reports exactly once |
 | `test_missions.py` | seed missions validate at the current `schema_version` |
+| `test_sound.py`, `test_sound_station.py` | the song is latched and the requests are not; the node plays only songs inside `$ARM_STATION_DATA`; LISTEN is drawn from `/station/sound/state` alone and a page change stops the reading; GStreamer loaded first does not abort a ROS node (D-033) |
 | `test_set_topics.py` | every `set_*` topic reaches the same private setter its `/joy` button does, and is idempotent |
 | `test_p2_demo.py` | the roadmap's P2 demo, executable: author through the picker, hide, search, fly to MISSION ACCOMPLISHED, restart, still there |
 | `test_packaging.py` | every file under `resources/` and `missions_seed/` is named in `setup.py`'s `package_data`, so `colcon build` actually installs it |

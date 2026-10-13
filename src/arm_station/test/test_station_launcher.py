@@ -494,7 +494,7 @@ def reaps_when_its_terminal_closes(launcher_text, workdir, gap=0.05):
 
 @pytest.mark.parametrize('executable',
                          ['station', 'station_supervisor', 'camera_pi_power',
-                          'arm_power', 'lights'])
+                          'arm_power', 'lights', 'sound'])
 def test_the_reaper_knows_the_stations_own_processes(tmp_path, executable):
     """kill_sim.sh has to find these by name, because a PID will not do.
 

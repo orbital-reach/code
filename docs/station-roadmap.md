@@ -1715,8 +1715,11 @@ the ESP32 read back after each stage:
   turns the real arm and the camera Pi off and closes the station; the station
   host stays on. Guarded by a Yes/No confirmation, like the other power buttons.
 - **Attention light** on mission complete: Pi GPIO or an Arduino output.
-- **Audio**: background music vs spoken mission commands — decides whether audio
-  assets ship inside a mission directory.
+- ~~**Audio**: background music vs spoken mission commands — decides whether audio
+  assets ship inside a mission directory.~~ **Decided 2026-10-13, D-033:** both.
+  A mission's song ships in its directory (`music/`); LISTEN reads each page
+  aloud; Options picks a song for between missions. Built and tested silently;
+  the listening test (headphones and speaker) is `docs/sound.md` section 4.
 - **Assisted mode** is where mission steps eventually drive the arm. Buttons 3–5 are
   already reserved for it (`arm_teleop_README.md`). Out of scope here; the mission
   system is the UI half of it.

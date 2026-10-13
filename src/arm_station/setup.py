@@ -56,6 +56,7 @@ setup(
             'camera_pi_power = arm_station.power.camera_pi_power:main',
             'arm_power = arm_station.power.arm_power:main',
             'lights = arm_station.lights.node:main',
+            'sound = arm_station.sound.node:main',
         ],
     },
 )

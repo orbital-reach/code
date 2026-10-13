@@ -43,11 +43,11 @@ DIM_WHITE = (255, 255, 255), 0.4
 
 # --- the format ----------------------------------------------------------------
 
-def test_a_version_1_mission_has_no_lighting_and_saves_as_version_2():
+def test_a_version_1_mission_has_no_lighting_and_saves_at_the_current_version():
     mission = model.from_dict(mission_dict(schema_version=1))
     assert mission.lighting is None
     data = model.to_dict(mission)
-    assert data['schema_version'] == 2 and data['lighting'] is None
+    assert data['schema_version'] == model.SCHEMA_VERSION and data['lighting'] is None
 
 
 def test_lighting_survives_a_save_and_load():

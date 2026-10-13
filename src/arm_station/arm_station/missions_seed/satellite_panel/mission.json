@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "id": "satellite_panel",
   "name": "Satellite Panel Pickup",
   "difficulty": 3,
@@ -41,5 +41,6 @@
   "complete": {
     "image": "images/complete.png"
   },
-  "lighting": null
+  "lighting": null,
+  "music": null
 }

@@ -21,16 +21,20 @@ Two rules that are about seven-year-olds rather than about Qt:
   problem in it.
 """
 
+from pathlib import Path
+
 from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox,
-                             QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                             QListWidgetItem, QMenu, QPushButton, QVBoxLayout,
-                             QWidget)
+from PyQt5.QtWidgets import (QAbstractItemView, QActionGroup, QCheckBox,
+                             QComboBox, QHBoxLayout, QLabel, QLineEdit,
+                             QListWidget, QListWidgetItem, QMenu, QPushButton,
+                             QVBoxLayout, QWidget)
 
 from arm_station.missions import search
 from arm_station.missions.model import (MAX_DIFFICULTY, MIN_DIFFICULTY,
                                         MissionError)
+from arm_station.sound import library
 from arm_station.ui import pin_dialog
+from arm_station.ui.mission_editor import ask_for_music
 
 # In the order the dropdown lists them, which is search.SORTS' order so the
 # two cannot drift. The words are the child-facing ones, not the constants.
@@ -60,6 +64,25 @@ UNDO_TEXT = 'UNDO'
 DELETED_TEMPLATE = 'Deleted \u201c{name}\u201d.'
 DELETE_FAILED_TEMPLATE = 'Could not delete \u201c{name}\u201d.'
 UNDO_FAILED_TEXT = 'It could not be put back - a mission with that name exists again.'
+
+# The song for between missions (D-033).
+IDLE_MUSIC_TEXT = 'Music between missions'
+NO_MUSIC_TEXT = 'No music'
+ADD_SONG_TEXT = 'Add a song from a file...'
+SONGS_FOLDER_TEMPLATE = 'Songs are kept in {folder}'
+IDLE_CHOSEN_TEMPLATE = '“{title}” now plays between missions.'
+IDLE_NONE_TEXT = 'No music plays between missions now.'
+
+
+def song_title(path) -> str:
+    """A song as the menu names it: its file name, no ending, spaces for underscores.
+
+    A song added from Options was given a lower-case file name, to be safe on
+    any USB stick; that one is shown in capitals, "Space Song", as it was
+    most likely called. A name a grown-up typed with capitals is kept.
+    """
+    title = Path(path).stem.replace('_', ' ')
+    return title.title() if title == title.lower() else title
 
 
 def difficulty_stars(difficulty: int) -> str:
@@ -92,11 +115,16 @@ class MissionView(QWidget):
     library_changed = pyqtSignal()
     new_requested = pyqtSignal()
     edit_requested = pyqtSignal(object)
+    # The song for between missions was changed in Options (D-033).
+    idle_music_changed = pyqtSignal()
 
     def __init__(self, store=None, parent=None):
         super().__init__(parent)
 
         self._store = store
+        # The file picker for "Add a song", replaced in tests as the
+        # editor's is: a modal dialog is the one thing they cannot drive.
+        self.pick_music = ask_for_music
         self._missions = ()
         self._problems = ()
         self._shown = []
@@ -138,6 +166,12 @@ class MissionView(QWidget):
         self.options_menu.addSeparator()
         self.delete_action = self.options_menu.addAction(DELETE_TEXT)
         self.delete_action.triggered.connect(self.delete_selected)
+        # The song for between missions (D-033): filled each time it opens,
+        # so a song a grown-up copied into the folder shows up without a
+        # restart. Choosing one asks for the PIN, as New and Delete do.
+        self.options_menu.addSeparator()
+        self.music_menu = self.options_menu.addMenu(IDLE_MUSIC_TEXT)
+        self.music_menu.aboutToShow.connect(self.fill_music_menu)
         # The PIN that guards the three above, and the station's other
         # grown-up actions (D-032). Changing it asks for it first.
         self.options_menu.addSeparator()
@@ -188,6 +222,7 @@ class MissionView(QWidget):
         layout.addWidget(self.undo_strip)
         layout.addWidget(self.status_label)
 
+        self.fill_music_menu()
         self.reload()
 
     # --- data -------------------------------------------------------------
@@ -374,6 +409,75 @@ class MissionView(QWidget):
         self.delete_action.setEnabled(
             mission is not None and has_store
             and not getattr(mission, 'read_only', False))
+
+    # --- music between missions (D-033) -----------------------------------
+
+    def _music_root(self):
+        """The data folder whose music/ holds the songs: the store's own."""
+        return self._store.root if self._store is not None else None
+
+    def fill_music_menu(self) -> None:
+        """No music, then each song in the folder A to Z, the chosen one ticked."""
+        self.music_menu.clear()
+        group = QActionGroup(self.music_menu)
+        group.setExclusive(True)
+        found = library.songs(self._music_root())
+        chosen = library.read_idle_choice()
+        if chosen not in [path.name for path in found]:
+            chosen = None
+
+        def add(text, name):
+            action = self.music_menu.addAction(text)
+            action.setCheckable(True)
+            action.setChecked(name == chosen)
+            action.setActionGroup(group)
+            action.triggered.connect(lambda _=False: self.choose_idle_song(name))
+            return action
+        add(NO_MUSIC_TEXT, None)
+        for path in found:
+            add(song_title(path), path.name)
+
+        self.music_menu.addSeparator()
+        self.add_song_action = self.music_menu.addAction(ADD_SONG_TEXT)
+        self.add_song_action.triggered.connect(self.add_idle_song)
+        folder = str(library.music_dir(self._music_root()))
+        home = str(Path.home())
+        if folder.startswith(home + '/'):
+            folder = '~' + folder[len(home):]
+        where = self.music_menu.addAction(SONGS_FOLDER_TEMPLATE.format(folder=folder))
+        where.setEnabled(False)
+
+    def choose_idle_song(self, name) -> None:
+        """Play `name`, a file in the music folder, between missions; None for none."""
+        if not pin_dialog.require(self, 'change the music between missions'):
+            self.fill_music_menu()       # the tick goes back where it was
+            return
+        try:
+            library.save_idle_choice(name)
+        except (OSError, ValueError) as error:
+            self._show_undo(None, str(error))
+            return
+        self._show_undo(None, IDLE_CHOSEN_TEMPLATE.format(title=song_title(name))
+                        if name else IDLE_NONE_TEXT)
+        self.fill_music_menu()
+        self.idle_music_changed.emit()
+
+    def add_idle_song(self) -> None:
+        """Copy a song into the music folder and play it between missions."""
+        if not pin_dialog.require(self, 'add music'):
+            return
+        chosen = self.pick_music(self)
+        if not chosen:
+            return
+        try:
+            added = library.add_song(chosen, self._music_root())
+            library.save_idle_choice(added.name)
+        except (library.SongError, OSError) as error:
+            self._show_undo(None, str(error))
+            return
+        self._show_undo(None, IDLE_CHOSEN_TEMPLATE.format(title=song_title(added)))
+        self.fill_music_menu()
+        self.idle_music_changed.emit()
 
     # --- selection --------------------------------------------------------
 

@@ -1,0 +1,189 @@
+"""The sound node: plays the station's music and reads mission pages aloud.
+
+    ros2 run arm_station sound
+
+The GUI never touches hardware (contracts invariant 5), so it publishes what
+should be heard and this node owns the sound output. D-033 in
+docs/station-decisions.md has the reasoning; docs/sound.md how to test it.
+Everything plays to the machine's default output: the headphone jack when
+something is plugged into it, the speaker when not.
+
+**The music topic is latched, the speech topics are not.** "This song
+should be playing" is state, like the lights' scene: it stays true until
+replaced, and a restarted node must pick it up again. A page to read is a
+request: replayed to a restarted node, it would read a page nobody asked
+for, perhaps not the one on screen.
+
+/station/sound/state is one code from sound/state.py. While the voice reads,
+the music is turned down (ducked) and comes back after.
+"""
+
+import time
+
+import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import Empty, String
+
+from arm_station.missions.store import data_root
+from arm_station.sound import library, state
+from arm_station.sound.voice import DEFAULT_LANGUAGE, DEFAULT_RATE, DEFAULT_VOLUME
+
+LATCHED = QoSProfile(depth=1,
+                     durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                     reliability=ReliabilityPolicy.RELIABLE)
+
+# Requests are volatile, never latched: see the module docstring.
+REQUEST = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
+
+MUSIC_TOPIC = '/station/sound/music'
+SAY_TOPIC = '/station/sound/say'
+STOP_TOPIC = '/station/sound/stop'
+STATE_TOPIC = '/station/sound/state'
+
+# ESTIMATED: how loud the music stays under the voice, as a share of its
+# own volume. Tune by ear with the duck_volume parameter.
+DUCK_VOLUME = 0.25
+
+# How often the music's errors and the voice's end are looked for.
+TICK_S = 0.1
+
+# SPEAKING ends on the voice's own word, or after this long at the latest:
+# speechd can lose that word (voice.py). 10 s plus 0.15 s a character is
+# slower than any voice reads (ESTIMATED), so it never cuts one short.
+SPEECH_LIMIT_S = 10.0
+SPEECH_LIMIT_PER_CHAR_S = 0.15
+
+
+class SoundNode(Node):
+
+    def __init__(self, music=None, voice=None, root=None):
+        """`music` and `voice` replace the real player and voice; the tests'
+        record instead of making a sound. `root` is the data folder."""
+        super().__init__('sound')
+        language = self.declare_parameter('speech_language', DEFAULT_LANGUAGE).value
+        rate = int(self.declare_parameter('speech_rate', DEFAULT_RATE).value)
+        volume = int(self.declare_parameter('speech_volume', DEFAULT_VOLUME).value)
+        self._duck = float(self.declare_parameter('duck_volume', DUCK_VOLUME).value)
+        self._root = root or data_root()
+        self._pub = self.create_publisher(String, STATE_TOPIC, LATCHED)
+        self._state = None
+        self._deadline = None
+
+        self._music = music if music is not None else self._open_music()
+        self._voice = voice if voice is not None else self._open_voice(language, rate, volume)
+        self._report(state.READY if self._voice is not None else state.NO_VOICE)
+
+        self.create_subscription(String, MUSIC_TOPIC, self._on_music, LATCHED)
+        self.create_subscription(String, SAY_TOPIC, self._on_say, REQUEST)
+        self.create_subscription(Empty, STOP_TOPIC, self._on_stop, REQUEST)
+        self.create_timer(TICK_S, self._tick)
+
+    def _open_music(self):
+        try:
+            from arm_station.sound.music import MusicPlayer
+            return MusicPlayer()
+        except (ImportError, ValueError, RuntimeError) as error:
+            self.get_logger().warning(f'no music: GStreamer could not start ({error})')
+            return None
+
+    def _open_voice(self, language, rate, volume):
+        try:
+            from arm_station.sound.voice import SystemVoice
+            voice = SystemVoice(language=language, rate=rate, volume=volume)
+        except Exception as error:                    # noqa: BLE001 - any failure means no voice
+            self.get_logger().warning(f'no voice: speech-dispatcher did not answer ({error})')
+            return None
+        self.get_logger().info(
+            f'voice: speech-dispatcher, {language}, rate {rate}, volume {volume}')
+        return voice
+
+    # --- requests ----------------------------------------------------------
+
+    def _on_music(self, msg) -> None:
+        path = msg.data.strip()
+        if self._music is None:
+            return
+        if not path:
+            self.get_logger().info('music: none')
+            self._music.play(None)
+        elif not library.playable(path, self._root):
+            self.get_logger().warning(f'music: refused {path}: not a song in {self._root}')
+            self._music.play(None)
+        else:
+            if path != self._music.path:
+                self.get_logger().info(f'music: {path}')
+            self._music.play(path)
+
+    def _on_say(self, msg) -> None:
+        text = msg.data.strip()
+        if not text or self._voice is None:
+            return
+        try:
+            self._voice.say(text)
+        except Exception as error:                    # noqa: BLE001 - a voice that fails is silence
+            self.get_logger().warning(f'voice: could not speak ({error})')
+            self._quiet()
+            return
+        self._deadline = time.monotonic() + SPEECH_LIMIT_S + SPEECH_LIMIT_PER_CHAR_S * len(text)
+        if self._music is not None:
+            self._music.set_volume(self._duck)
+        self._report(state.SPEAKING)
+
+    def _on_stop(self, _msg) -> None:
+        if self._voice is not None:
+            self._voice.stop()
+            self._quiet()
+
+    # --- the clock -----------------------------------------------------------
+
+    def _tick(self) -> None:
+        if self._music is not None:
+            for problem in self._music.poll():
+                self.get_logger().warning(f'music: {problem}')
+        if self._state != state.SPEAKING:
+            return
+        if not self._voice.busy:
+            self._quiet()
+        elif time.monotonic() > self._deadline:
+            self.get_logger().warning('voice: no word that it finished; stopping it')
+            self._voice.stop()
+            self._quiet()
+
+    def _quiet(self) -> None:
+        """The voice is done: music back up, buttons back to READY."""
+        self._deadline = None
+        if self._music is not None:
+            self._music.set_volume(1.0)
+        self._report(state.READY)
+
+    def _report(self, code: str) -> None:
+        if code == self._state:
+            return
+        self._state = code
+        self._pub.publish(String(data=code))
+
+    def stop(self) -> None:
+        if self._voice is not None:
+            self._voice.close()
+        if self._music is not None:
+            self._music.close()
+
+
+def main():
+    rclpy.init()
+    node = SoundNode()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node.stop()
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

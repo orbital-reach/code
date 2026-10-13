@@ -20,10 +20,17 @@ atomic swap.
 **Validation is inline and lists every problem at once.** `model.validate`
 already returns them all, and a teacher fixing a form should not have to save
 four times to find four mistakes. No dialog, same reason as everywhere else.
+
+**Music is copied whole, not shrunk** (D-033): there is nothing to re-encode
+it with here, and the GUI never plays it - the sound node does. It is checked
+on the way in (`sound/library.check_song`) and staged like a picture, under
+the name the teacher's file had, so the mission folder says what it is.
 """
 
 from pathlib import Path
+import shutil
 import tempfile
+import uuid
 
 from PyQt5.QtCore import pyqtSignal
 from PyQt5.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel,
@@ -31,6 +38,7 @@ from PyQt5.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel,
                              QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 from arm_station.missions import model
+from arm_station.sound import library
 from arm_station.ui.lighting_editor import LightingEditor
 from arm_station.ui.pictures import PictureError, import_picture
 
@@ -44,6 +52,9 @@ REMOVE_STEP_TEXT = 'Remove'
 CHOOSE_PICTURE_TEXT = 'Choose a picture'
 CHANGE_PICTURE_TEXT = 'Change picture'
 CLEAR_PICTURE_TEXT = 'Remove picture'
+CHOOSE_MUSIC_TEXT = 'Choose music'
+CHANGE_MUSIC_TEXT = 'Change music'
+CLEAR_MUSIC_TEXT = 'Remove music'
 
 NAME_LABEL = 'Mission name'
 DIFFICULTY_LABEL = 'How hard is it?'
@@ -51,6 +62,7 @@ BRIEFING_LABEL = 'What is this mission about?'
 BRIEFING_PICTURE_LABEL = 'Picture shown with the briefing'
 STEPS_LABEL = 'Steps'
 COMPLETE_LABEL = 'Picture shown when the mission is finished'
+MUSIC_LABEL = 'Background music, played over and over while this mission is open'
 
 PICTURE_FILTER = 'Pictures (*.png *.jpg *.jpeg *.gif *.bmp)'
 
@@ -76,29 +88,40 @@ def _ask_for_a_picture(parent):
     return path or None
 
 
+def ask_for_music(parent):
+    """The real picker for a song: Qt's own dialog, for the reason above."""
+    path, _ = QFileDialog.getOpenFileName(
+        parent.window() if parent is not None else None, 'Choose music',
+        str(Path.home()), library.FILE_FILTER, options=QFileDialog.DontUseNativeDialog)
+    return path or None
+
+
 class PictureField(QWidget):
     """A button that owns one picture slot: choose it, change it, clear it.
 
     Holds either a relative path already inside the mission, or a file staged
     in the editor's scratch directory, and knows which. The editor reads both
-    at Save.
+    at Save. The mission's music slot is one too, with its own words.
     """
 
     changed = pyqtSignal()
 
-    def __init__(self, label: str, parent=None):
+    def __init__(self, label: str, parent=None, choose_text=CHOOSE_PICTURE_TEXT,
+                 change_text=CHANGE_PICTURE_TEXT, clear_text=CLEAR_PICTURE_TEXT):
         super().__init__(parent)
 
         self.relative = None       # already in the mission directory
         self.staged = None         # a shrunk file waiting for Save
+        self._choose_text = choose_text
+        self._change_text = change_text
 
         self.caption = QLabel(label)
         self.caption.setObjectName('editorCaption')
         self.caption.setWordWrap(True)
 
-        self.choose_button = QPushButton(CHOOSE_PICTURE_TEXT)
+        self.choose_button = QPushButton(choose_text)
         self.choose_button.setObjectName('editorPictureButton')
-        self.clear_button = QPushButton(CLEAR_PICTURE_TEXT)
+        self.clear_button = QPushButton(clear_text)
         self.clear_button.setObjectName('editorClearButton')
         self.clear_button.clicked.connect(self.clear)
 
@@ -149,7 +172,7 @@ class PictureField(QWidget):
             shown = ''
         self.name_label.setText(shown)
         self.choose_button.setText(
-            CHANGE_PICTURE_TEXT if self.has_picture else CHOOSE_PICTURE_TEXT)
+            self._change_text if self.has_picture else self._choose_text)
         self.clear_button.setVisible(self.has_picture)
 
 
@@ -214,6 +237,7 @@ class MissionEditor(QWidget):
         self._mission = None
         self._scratch = tempfile.TemporaryDirectory(prefix=SCRATCH_PREFIX)
         self.pick_file = _ask_for_a_picture
+        self.pick_music = ask_for_music
 
         self.name_edit = QLineEdit()
         self.name_edit.setObjectName('editorName')
@@ -231,6 +255,12 @@ class MissionEditor(QWidget):
 
         self.briefing_picture = self._picture_field(BRIEFING_PICTURE_LABEL)
         self.complete_picture = self._picture_field(COMPLETE_LABEL)
+
+        # Background music (D-033): one song, or none for a silent mission.
+        self.music = PictureField(MUSIC_LABEL, choose_text=CHOOSE_MUSIC_TEXT,
+                                  change_text=CHANGE_MUSIC_TEXT,
+                                  clear_text=CLEAR_MUSIC_TEXT)
+        self.music.choose_button.clicked.connect(lambda: self._choose_music_into(self.music))
 
         # Room lighting (D-030). Which strips this station has is told to it
         # later, by set_light_strips: the editor does not read lights.toml.
@@ -295,6 +325,7 @@ class MissionEditor(QWidget):
         form.addLayout(self.steps_box)
         form.addWidget(self.add_step_button)
         form.addWidget(self.complete_picture)
+        form.addWidget(self.music)
         form.addWidget(self.lighting)
         form.addStretch(1)
 
@@ -329,6 +360,7 @@ class MissionEditor(QWidget):
         self.briefing_edit.setPlainText(mission.briefing_text if mission else '')
         self.briefing_picture.set_relative(mission.briefing_image if mission else None)
         self.complete_picture.set_relative(mission.complete_image if mission else None)
+        self.music.set_relative(mission.music if mission else None)
         self.lighting.load(mission.lighting if mission else None)
 
         self._clear_steps()
@@ -413,10 +445,33 @@ class MissionEditor(QWidget):
         self.problems_label.setVisible(False)
         field.stage(staged)
 
+    def _choose_music_into(self, field) -> None:
+        """Ask for a song, check it, and copy it into scratch for `field`.
+
+        A file that is not a song the station plays is reported in the
+        problems line, as a picture that will not draw is.
+        """
+        chosen = self.pick_music(self)
+        if not chosen:
+            return
+        try:
+            library.check_song(chosen)
+            # Its own folder, so it keeps the teacher's file name.
+            folder = Path(self._scratch.name) / uuid.uuid4().hex
+            folder.mkdir()
+            staged = folder / Path(chosen).name
+            shutil.copyfile(chosen, staged)
+        except (library.SongError, OSError) as error:
+            self._show_problems([str(error)])
+            return
+        self.problems_label.setVisible(False)
+        field.stage(staged)
+
     # --- saving -----------------------------------------------------------
 
     def _collect(self, mission_id: str):
-        """Build the Mission and the {relative path: source file} to copy in.
+        """Build the Mission and the {relative path: source file} to copy in,
+        pictures and music apart.
 
         Relative paths for staged pictures are worked out here rather than when
         the file was chosen, because a new mission has no id until it is named.
@@ -439,6 +494,12 @@ class MissionEditor(QWidget):
                       for row in self.step_rows)
         complete_image = resolve(self.complete_picture)
 
+        new_music = {}
+        music = self.music.relative
+        if self.music.staged is not None:
+            music = self._store.new_music_path(mission_id, self.music.staged.name)
+            new_music[music] = self.music.staged
+
         mission = model.Mission(
             id=mission_id,
             name=self.name_edit.text().strip(),
@@ -450,8 +511,9 @@ class MissionEditor(QWidget):
             steps=steps,
             complete_image=complete_image,
             lighting=self.lighting.value(),
+            music=music,
         )
-        return mission, new_images
+        return mission, new_images, new_music
 
     def save(self) -> bool:
         """Validate and write. Returns whether it was saved.
@@ -474,7 +536,7 @@ class MissionEditor(QWidget):
 
         is_new = self.is_new
         mission_id = self._store.unique_id(name) if is_new else self._mission.id
-        mission, new_images = self._collect(mission_id)
+        mission, new_images, new_music = self._collect(mission_id)
 
         problems = model.validate(mission)
         if problems:
@@ -482,7 +544,8 @@ class MissionEditor(QWidget):
             return False
 
         try:
-            written = self._store.save(mission, new_images, new=is_new)
+            written = self._store.save(mission, new_images, new=is_new,
+                                       new_music=new_music)
         except (model.MissionError, OSError) as error:
             problems = getattr(error, 'problems', None) or [str(error)]
             self._show_problems(list(problems))

@@ -298,6 +298,21 @@ QPushButton#missionBackButton {
 
 QPushButton#missionBackButton:hover { color: $text; border: 1px solid $accent_dim; }
 
+/* LISTEN / STOP: reads the page aloud (D-033). Its icon is painted in $text. */
+QPushButton#missionSpeakButton {
+    font-size: 15px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    border-radius: 5px;
+    padding: 6px 14px;
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $accent_dim;
+}
+
+QPushButton#missionSpeakButton:hover { border: 1px solid $accent; }
+QPushButton#missionSpeakButton:pressed { background-color: $accent_dim; }
+
 QLabel#missionPicture {
     background-color: $bg_deep;
     border: 1px solid $border;

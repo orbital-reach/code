@@ -180,6 +180,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   else
     echo "    lights          : none (no $LIGHTS_TOML)"
   fi
+  echo "    sound           : the default output, headphones when plugged in (music and LISTEN, D-033)"
   exit 0
 fi
 
@@ -262,6 +263,15 @@ if [ -f "$LIGHTS_TOML" ]; then
   ros2 run arm_station lights --ros-args -p power_on_start:=true \
     > "${TMPDIR:-/tmp}/arm_station_lights.log" 2>&1 < /dev/null &
 fi
+
+# Sound (D-033): the music and the LISTEN buttons' voice. The sound node
+# owns the sound output - the GUI never touches hardware - and plays what
+# the GUI publishes on /station/sound/*, through the machine's default
+# output: the headphone jack when something is in it, the speaker when not.
+# Everywhere: a machine with no voice says NO_VOICE and LISTEN stays hidden.
+echo "starting sound..."
+ros2 run arm_station sound \
+  > "${TMPDIR:-/tmp}/arm_station_sound.log" 2>&1 < /dev/null &
 
 # start_arm, and the relay it starts, are in arm_stack.sh (sourced above).
 if [ "$WITH_STACK" -eq 1 ] && [ "$ARM_HARDWARE" = mycobot ]; then

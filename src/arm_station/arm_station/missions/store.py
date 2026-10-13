@@ -3,8 +3,10 @@
     ${ARM_STATION_DATA:-$HOME/.local/share/arm_station}/
         missions/<id>/mission.json
         missions/<id>/images/...
+        missions/<id>/music/...      its background music, one file (D-033)
         trash/<id>-<stamp>/          deleted missions, restorable by hand
         seeded.txt                   seed ids already copied out, one per line
+        music/                       songs for between missions (sound/library.py)
 
 Never under install/ - colcon build wipes it (station-contracts.md invariant
 1, decision D-007). The constructor refuses any root inside a colcon
@@ -33,6 +35,7 @@ from arm_station.missions import model
 ENV_VAR = 'ARM_STATION_DATA'
 MISSION_FILE = 'mission.json'
 IMAGES_DIR = 'images'
+MUSIC_DIR = 'music'
 SEEDED_FILE = 'seeded.txt'
 SEED_DIR = Path(__file__).resolve().parent.parent / 'missions_seed'
 
@@ -101,6 +104,10 @@ class MissionStore:
     def image_file(self, mission, relative: str) -> Path:
         return self.mission_dir(mission.id) / relative
 
+    def music_file(self, mission) -> Path | None:
+        """The mission's song, or None when it has none."""
+        return self.mission_dir(mission.id) / mission.music if mission.music else None
+
     # --- reading ----------------------------------------------------------
 
     def load(self, mission_id: str) -> model.Mission:
@@ -146,36 +153,46 @@ class MissionStore:
         file the editor scaled it into, so a grown-up browsing the folder can
         tell the pictures apart.
         """
+        return self._new_path(mission_id, IMAGES_DIR, original_name, taken)
+
+    def new_music_path(self, mission_id: str, original_name: str, taken=()) -> str:
+        """A fresh `music/<name>.<ext>` for a song about to be added."""
+        return self._new_path(mission_id, MUSIC_DIR, original_name, taken)
+
+    def _new_path(self, mission_id, subdir, original_name, taken) -> str:
         source = Path(original_name)
         suffix = source.suffix.lower()
         stem = model.slugify(source.stem)[:32]
-        folder = self.mission_dir(mission_id) / IMAGES_DIR
+        folder = self.mission_dir(mission_id) / subdir
         existing = set(taken)
         if folder.is_dir():
-            existing |= {f'{IMAGES_DIR}/{p.name}' for p in folder.iterdir()}
-        candidate, number = f'{IMAGES_DIR}/{stem}{suffix}', 2
+            existing |= {f'{subdir}/{p.name}' for p in folder.iterdir()}
+        candidate, number = f'{subdir}/{stem}{suffix}', 2
         while candidate in existing:
-            candidate = f'{IMAGES_DIR}/{stem}_{number}{suffix}'
+            candidate = f'{subdir}/{stem}_{number}{suffix}'
             number += 1
         return candidate
 
     # --- writing ----------------------------------------------------------
 
-    def save(self, mission: model.Mission, new_images=None, *, new=False) -> model.Mission:
-        """Write `mission`, copying in `new_images` ({relative path: file}).
+    def save(self, mission: model.Mission, new_images=None, *, new=False,
+             new_music=None) -> model.Mission:
+        """Write `mission`, copying in `new_images` and `new_music`
+        ({relative path: file}).
 
         Returns the mission as written, with `created`/`modified` stamped.
         `new=True` refuses to replace an existing directory, so a fresh
         mission can never overwrite one that happens to share its id.
-        Pictures under images/ that the mission no longer mentions are
-        removed in the same swap, so a picture a teacher replaced does not
-        linger in the folder forever.
+        Pictures under images/ and songs under music/ that the mission no
+        longer mentions are removed in the same swap, so a picture or a song
+        a teacher replaced does not linger in the folder forever.
         """
         if mission.read_only:
             raise model.MissionError([
                 'this mission was made by a newer station, and saving it '
                 'here would lose whatever that version added'])
         new_images = dict(new_images or {})
+        new_music = dict(new_music or {})
         now = self._clock()
         mission = replace(mission, created=mission.created or now, modified=now,
                           schema_version=model.SCHEMA_VERSION)
@@ -183,6 +200,8 @@ class MissionStore:
         problems = model.validate(mission)
         problems += [f'picture {rel!r} is not a path inside the mission folder'
                      for rel in new_images if not model.is_safe_image_path(rel)]
+        problems += [f'music {rel!r} is not a path inside the mission folder'
+                     for rel in new_music if not model.is_safe_music_path(rel)]
         if problems:
             raise model.MissionError(problems)
 
@@ -196,11 +215,12 @@ class MissionStore:
                 shutil.copytree(final, staging)
             else:
                 staging.mkdir()
-            for relative, source in new_images.items():
+            for relative, source in {**new_images, **new_music}.items():
                 destination = staging / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, destination)
-            self._prune_images(staging, mission)
+            self._prune(staging, IMAGES_DIR, mission.images())
+            self._prune(staging, MUSIC_DIR, [mission.music] if mission.music else [])
             self._write_json(staging / MISSION_FILE, model.to_dict(mission))
             self._swap_in(staging, final)
         finally:
@@ -329,12 +349,13 @@ class MissionStore:
                 shutil.rmtree(folder, ignore_errors=True)
 
     @staticmethod
-    def _prune_images(folder: Path, mission) -> None:
-        images = folder / IMAGES_DIR
-        if not images.is_dir():
+    def _prune(folder: Path, subdir: str, relatives) -> None:
+        """Remove every file under `folder/subdir` that `relatives` does not name."""
+        files = folder / subdir
+        if not files.is_dir():
             return
-        wanted = {folder / p for p in mission.images()}
-        for path in sorted(images.rglob('*'), reverse=True):
+        wanted = {folder / p for p in relatives}
+        for path in sorted(files.rglob('*'), reverse=True):
             if path.is_file() and path not in wanted:
                 path.unlink()
             elif path.is_dir() and not any(path.iterdir()):

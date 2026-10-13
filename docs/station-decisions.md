@@ -1566,11 +1566,64 @@ Delete; "maybe more to come", and each is one line to add
 station that cannot be started is worse); a PIN in ros.env, readable as
 text.
 
-### D-033 · Sound: a `sound` node owns the speakers; music per mission, read-aloud per page
-*2026-10-13 — STUB, claimed before the code cites it. The full entry follows
-with the commit that builds it.*
+### D-033 · Sound: a `sound` node owns the speakers; music per mission, LISTEN per page
+*2026-10-13*
 
-The operator wants background music for each mission (a file chosen like the
-pictures), a speaker button on each mission page that reads its words aloud,
-and a song for between missions chosen in Options. Through headphones in the
-station host's jack, or its own speaker.
+The operator wants background music for each mission, chosen from a file
+like the pictures; a speaker button on each mission page that reads its words
+aloud; and a song for when no mission is open, picked in Options from a set
+folder. Through headphones in the station host's jack, or its own speaker.
+The operator's question was whether a library was needed: nothing that is
+not already on the OptiPlex. `docs/sound.md` has the rest.
+
+- **The GUI publishes, a `sound` node plays** (invariant 5). The invariant
+  reads "no sound device", and the operator asked why the GUI is kept off the
+  thing it is for; the answer given was the lights': the window says what
+  should be heard, a node it starts beside it owns the speakers, and the
+  ~1400 headless tests stay silent and device-free. The children see no
+  difference.
+- **Music is GStreamer's playbin, in the node**, to PipeWire's default
+  output, so headphones in the jack take over with nothing here choosing.
+  MP3, M4A, OGG, Opus, FLAC and WAV each decoded on the OptiPlex; a song is
+  copied whole (no re-encoding), checked by its first bytes, up to 50 MB.
+  Looped without a gap by handing playbin the song again as it finishes.
+- **The song is latched and is a plain path**, the lights' reasoning: it is
+  state. One value, no structure, so `std_msgs/String`, not a new message.
+  The node plays only files inside `$ARM_STATION_DATA`. The words to read
+  and STOP are requests, never latched.
+- **The voice is speech-dispatcher with espeak-ng**, already installed for
+  the desktop's screen reader: offline, no download, speaks within 0.05 s
+  (measured). It sounds robotic. A natural offline voice (Piper) is a later,
+  separate choice needing a download; `voice.py` keeps the seam.
+- **LISTEN is drawn from the node's state alone**, `NO_VOICE` / `READY` /
+  `SPEAKING`: hidden without a voice, STOP while reading. Any page change
+  stops a reading, even one the node has not yet said it started. The music
+  drops to 0.25 while the voice reads (ESTIMATED; a parameter).
+- **A mission's song**: `music/<name>` in its folder, mission schema 3 (2
+  migrates to silence). A mission with no song is silent, not the
+  between-missions song: the operator's words were "for when no mission is
+  selected".
+- **The between-missions song**: `$ARM_STATION_DATA/music/`, chosen by file
+  name in `~/.config/arm_station/idle_music`. Options lists the folder, adds
+  to it from a file, and asks for the PIN (D-032).
+- **GStreamer in a ROS process needs `libgcc_s` made global first.** Found
+  building this: GStreamer's libunwind otherwise takes over C++ exception
+  handling and Fast DDS's first participant aborts the process.
+  `docs/sound.md` section 5.
+
+**Rejected:**
+- Sound from the GUI (QtMultimedia; not even installed): invariant 5, and
+  the test suite would touch the sound card.
+- A message type for the song: one path is not structure (invariant 2).
+- `gst-play-1.0` as a child process: no way to turn it down under the voice
+  without a second channel to it. In-process playbin needed one trap fixed
+  (above); a child process would have avoided it, and remains the fallback.
+- An online voice: the trailer's network is not to be relied on, and
+  children's mission text would leave the building.
+- The between-missions song carrying on through a mission without one: not
+  what was asked; one line in `sound/director.py` if wanted.
+
+**What would overturn it:** a voice children cannot follow (the listening
+test in `docs/sound.md` section 4 is the first chance to find out), which
+points at Piper; or a station host whose sound must go somewhere the
+default output is not, which points at choosing a PipeWire sink by name.

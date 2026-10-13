@@ -25,6 +25,9 @@ from arm_station.control import joints as arm_joints
 from arm_station.health import codes
 from arm_station.health.assessment import Finding
 from arm_station.lights.node import POWER_TOPIC, scene_from, SCENE_TOPIC, STATE_TOPIC
+from arm_station.sound.node import (MUSIC_TOPIC, SAY_TOPIC,
+                                    STATE_TOPIC as SOUND_STATE_TOPIC,
+                                    STOP_TOPIC as SOUND_STOP_TOPIC)
 
 DIAGNOSTIC_LEVELS = {0: codes.OK, 1: codes.WARN, 2: codes.ERROR, 3: codes.STALE}
 
@@ -111,6 +114,8 @@ class StationBridge(QObject):
     gamepad_received = pyqtSignal(list, list)
     # The lights node's state: NOT_CONFIGURED / OFFLINE / ONLINE (D-030).
     lights_state_changed = pyqtSignal(str)
+    # The sound node's state, a sound/state.py code (D-033).
+    sound_state_changed = pyqtSignal(str)
 
     def __init__(self, node_name: str = 'station_gui', cameras=()):
         super().__init__()
@@ -248,6 +253,18 @@ class StationBridge(QObject):
         self._node.create_subscription(
             String, STATE_TOPIC,
             lambda msg: self.lights_state_changed.emit(str(msg.data)), LATCHED)
+        # Sound (D-033). The song is LATCHED, for the lights' reason: it is
+        # state, and a restarted sound node must find it. A page to read and
+        # STOP are requests, never latched: replayed to a restarted node, a
+        # page nobody asked for would be read out.
+        self._music_pub = self._node.create_publisher(String, MUSIC_TOPIC, LATCHED)
+        self._say_pub = self._node.create_publisher(
+            String, SAY_TOPIC, QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
+        self._say_stop_pub = self._node.create_publisher(
+            Empty, SOUND_STOP_TOPIC, QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
+        self._node.create_subscription(
+            String, SOUND_STATE_TOPIC,
+            lambda msg: self.sound_state_changed.emit(str(msg.data)), LATCHED)
 
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self._node)
@@ -452,6 +469,25 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._lights_power_pub.publish(Bool(data=bool(on)))
+
+    def publish_music(self, path: str) -> None:
+        """The song that should play now, as a path; '' for silence."""
+        if self._node is None:
+            return
+        self._music_pub.publish(String(data=str(path)))
+
+    def request_speech(self, text: str) -> None:
+        """Ask the sound node to read `text` aloud. It answers on
+        /station/sound/state, or not."""
+        if self._node is None:
+            return
+        self._say_pub.publish(String(data=str(text)))
+
+    def request_speech_stop(self) -> None:
+        """Ask the sound node to stop reading."""
+        if self._node is None:
+            return
+        self._say_stop_pub.publish(Empty())
 
     def request_lidar_clear(self) -> None:
         """Ask the lidar's cloud_builder to start its cloud over."""

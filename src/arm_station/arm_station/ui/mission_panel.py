@@ -23,13 +23,22 @@ picker, and it is injected rather than imported - see `mission_editor`.
 Opening the editor clears the mission being flown, which is what makes
 `next_step()` safely inert on the edit page: a teacher typing a step's text
 cannot be pushed into a briefing by someone leaning on the controller.
+
+**LISTEN reads the page aloud (D-033).** Each flying page has one; it asks
+the sound node through `speak_requested`, and is drawn from the node's
+answer (`set_sound_state`): hidden while there is no voice, STOP while it
+reads. Leaving a page stops the reading, so a child who presses NEXT halfway
+through hears the new page's words or none, never the old page's.
 """
 
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import QSize, Qt, pyqtSignal
 from PyQt5.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
                              QScrollArea, QSizePolicy, QStackedWidget,
                              QVBoxLayout, QWidget)
 
+from arm_station.sound import state as sound_state
+from arm_station.sound.director import page_words
+from arm_station.ui.icons import ICON_SIZE, speaker_icon, stop_icon
 from arm_station.ui.mission_editor import MissionEditor
 from arm_station.ui.mission_view import MissionView
 from arm_station.ui.pictures import PictureLabel
@@ -49,6 +58,8 @@ NEXT_TEXT = 'NEXT'
 FINISH_TEXT = 'FINISH'
 BACK_TEXT = 'BACK'
 DONE_TEXT = 'CHOOSE ANOTHER MISSION'
+LISTEN_TEXT = 'LISTEN'
+STOP_LISTENING_TEXT = 'STOP'
 
 NO_PICTURE_TEXT = ''
 
@@ -57,6 +68,8 @@ NO_PICTURE_TEXT = ''
 # whatever is left - and it is the thing that scrolls away first, so it has to
 # be a real size rather than "whatever is spare".
 PICTURE_HEIGHT = 260
+
+SPEAK_BUTTON_WIDTH = 128
 
 
 def step_counter(index: int, total: int) -> str:
@@ -121,6 +134,19 @@ class _FlowPage(QWidget):
         self.buttons.setContentsMargins(0, 0, 0, 0)
         self.buttons.setSpacing(8)
 
+        # LISTEN, first in the row and no wider than it needs: the buttons
+        # that move between pages keep the rest. Hidden until the sound node
+        # says there is a voice to read with (D-033).
+        self.speak_button = QPushButton(LISTEN_TEXT)
+        self.speak_button.setObjectName('missionSpeakButton')
+        self.speak_button.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
+        self.speak_button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        # LISTEN's own width, measured in the theme: STOP is narrower, and
+        # without this BACK would jump sideways each time it changed.
+        self.speak_button.setMinimumWidth(SPEAK_BUTTON_WIDTH)
+        self.buttons.addWidget(self.speak_button)
+        self.show_voice(available=False, speaking=False)
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
@@ -136,6 +162,16 @@ class _FlowPage(QWidget):
         """
         self.body.setText(text)
         self.scroll.verticalScrollBar().setValue(0)
+
+    def words(self) -> str:
+        """What LISTEN reads: the page's heading, then its words."""
+        return page_words(self.heading.text(), self.body.text())
+
+    def show_voice(self, available: bool, speaking: bool) -> None:
+        """Draw LISTEN from the sound node's state: hidden, LISTEN or STOP."""
+        self.speak_button.setVisible(available)
+        self.speak_button.setText(STOP_LISTENING_TEXT if speaking else LISTEN_TEXT)
+        self.speak_button.setIcon(stop_icon() if speaking else speaker_icon())
 
     @property
     def scrolls(self) -> bool:
@@ -163,6 +199,9 @@ class MissionPanel(QFrame):
     # Back on the mission list, by any route: BACK, DONE, or leaving the
     # editor. The room's lighting goes back to dim white on it (D-030).
     mission_closed = pyqtSignal()
+    # LISTEN and STOP (D-033): the words to read, and stop reading them.
+    speak_requested = pyqtSignal(str)
+    stop_speaking_requested = pyqtSignal()
 
     def __init__(self, store=None, parent=None):
         super().__init__(parent)
@@ -171,6 +210,11 @@ class MissionPanel(QFrame):
         self._store = store
         self._mission = None
         self._step = 0
+        # The sound node's last word (sound/state.py), and whether LISTEN was
+        # pressed since it last finished: until the node says SPEAKING, only
+        # this knows a page may be being read when the page changes.
+        self._sound_state = sound_state.NO_VOICE
+        self._asked_to_speak = False
 
         self.title_label = QLabel(PANEL_TITLE)
         self.title_label.setObjectName('panelTitle')
@@ -199,6 +243,11 @@ class MissionPanel(QFrame):
         self.complete_page = _FlowPage()
         self.done_button = self.complete_page.add_button(DONE_TEXT, 'missionGoButton')
         self.done_button.clicked.connect(self.back_to_select)
+
+        self.flow_pages = (self.briefing_page, self.step_page, self.complete_page)
+        for page in self.flow_pages:
+            page.speak_button.clicked.connect(
+                lambda _=False, page=page: self._on_speak_clicked(page))
 
         self.stack = QStackedWidget()
         for page in (self.select_view, self.briefing_page,
@@ -243,6 +292,7 @@ class MissionPanel(QFrame):
 
     def start_mission(self, mission) -> None:
         """Show `mission`'s briefing. The only way in."""
+        self._stop_reading()
         self._mission = mission
         self._step = 0
         self.title_label.setText(mission.name.upper())
@@ -272,12 +322,14 @@ class MissionPanel(QFrame):
         if self._mission is None or self.page != PAGE_STEP:
             return
         if self._step == 0:
+            self._stop_reading()
             self.stack.setCurrentIndex(PAGE_BRIEFING)
         else:
             self._show_step(self._step - 1)
 
     def back_to_select(self) -> None:
         """Leave the mission. Reloads, so an edit made elsewhere shows up."""
+        self._stop_reading()
         self._mission = None
         self._step = 0
         self.title_label.setText(PANEL_TITLE)
@@ -294,6 +346,7 @@ class MissionPanel(QFrame):
         self._open_editor(mission)
 
     def _open_editor(self, mission) -> None:
+        self._stop_reading()
         self._mission = None
         self.editor.load(mission)
         self.title_label.setText(self.editor.title)
@@ -327,6 +380,7 @@ class MissionPanel(QFrame):
         self.briefing_page.set_body(self._mission.briefing_text)
 
     def _show_step(self, index: int) -> None:
+        self._stop_reading()
         step = self._mission.steps[index]
         self._step = index
         self.step_page.picture.set_path(
@@ -341,6 +395,7 @@ class MissionPanel(QFrame):
         self.step_changed.emit(index)
 
     def _complete(self) -> None:
+        self._stop_reading()
         self.complete_page.picture.set_path(
             self._image_path(self._mission.complete_image))
         self.complete_page.heading.setText(COMPLETE_HEADLINE)
@@ -348,6 +403,37 @@ class MissionPanel(QFrame):
         self.title_label.setText(COMPLETE_TITLE)
         self.stack.setCurrentIndex(PAGE_COMPLETE)
         self.mission_completed.emit(self._mission)
+
+    # --- reading aloud (D-033) --------------------------------------------
+
+    def set_sound_state(self, code: str) -> None:
+        """The sound node's state, a sound/state.py code: draws every LISTEN."""
+        if code not in sound_state.STATES:
+            code = sound_state.NO_VOICE
+        if code != sound_state.SPEAKING and self._sound_state == sound_state.SPEAKING:
+            self._asked_to_speak = False
+        self._sound_state = code
+        for page in self.flow_pages:
+            page.show_voice(available=code in sound_state.VOICE_STATES,
+                            speaking=code == sound_state.SPEAKING)
+
+    @property
+    def speaking(self) -> bool:
+        """Whether the sound node says it is reading a page now."""
+        return self._sound_state == sound_state.SPEAKING
+
+    def _on_speak_clicked(self, page) -> None:
+        if self.speaking:
+            self._stop_reading()
+            return
+        self._asked_to_speak = True
+        self.speak_requested.emit(page.words())
+
+    def _stop_reading(self) -> None:
+        """STOP, or a page left: whatever is being read stops."""
+        if self._asked_to_speak or self.speaking:
+            self._asked_to_speak = False
+            self.stop_speaking_requested.emit()
 
     # --- passthrough ------------------------------------------------------
 

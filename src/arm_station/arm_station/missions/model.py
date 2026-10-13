@@ -1,6 +1,6 @@
 """Missions as data. No Qt and no filesystem.
 
-A mission is a directory holding `mission.json` and its pictures
+A mission is a directory holding `mission.json`, its pictures and its music
 (station-contracts.md section 6). This module turns that JSON into a `Mission`
 and back, says everything that is wrong with one that will not parse, and
 upgrades older schema versions. Where the directories live, and how a save
@@ -18,7 +18,7 @@ import re
 from typing import Callable
 import unicodedata
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 MIN_DIFFICULTY = 1
 MAX_DIFFICULTY = 5
@@ -31,6 +31,11 @@ ID_PATTERN = re.compile(r'^[a-z0-9][a-z0-9_]{0,63}$')
 # HEIC, the formats phones like, are deliberately absent: a picture the Ops
 # window cannot draw is worse than one the editor refused up front.
 IMAGE_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.gif', '.bmp')
+
+# Background music (D-033): what GStreamer on the station host decodes,
+# each decoded to its end, not listened to, on 2026-10-13. M4A needs gstreamer1.0-libav's AAC
+# decoder, which the OptiPlex has; .m4p (iTunes DRM) never plays.
+MUSIC_EXTENSIONS = ('.mp3', '.m4a', '.ogg', '.oga', '.opus', '.flac', '.wav')
 
 # Room lighting (D-030). Brightness is 0-1 as the eye sees it; the lights
 # node maps it to the LEDs through each machine's lights.toml. The blink floor
@@ -50,9 +55,16 @@ def _v1_to_v2(data: dict) -> dict:
     return data
 
 
+def _v2_to_v3(data: dict) -> dict:
+    """Version 3 added background music (D-033). A version 2 mission is silent."""
+    data['music'] = None
+    data['schema_version'] = 3
+    return data
+
+
 # Old version -> function turning a dict at that version into one at the next.
 # test_missions.py pins that every step is present.
-MIGRATIONS: dict[int, Callable[[dict], dict]] = {1: _v1_to_v2}
+MIGRATIONS: dict[int, Callable[[dict], dict]] = {1: _v1_to_v2, 2: _v2_to_v3}
 
 
 class MissionError(ValueError):
@@ -121,6 +133,7 @@ class Mission:
     steps: tuple[Step, ...] = ()
     complete_image: str | None = None
     lighting: Lighting | None = None   # None: the station's dim white
+    music: str | None = None           # under music/, played on a loop; None: silence
     schema_version: int = SCHEMA_VERSION
 
     read_only: bool = field(default=False, compare=False)
@@ -145,14 +158,25 @@ def is_safe_image_path(path) -> bool:
     absolute one, would let a mission show - or, via the editor's prune on
     save, delete - files that are not its own.
     """
+    return _is_inside(path) and path.lower().endswith(IMAGE_EXTENSIONS)
+
+
+def is_safe_music_path(path) -> bool:
+    """Relative, inside the mission directory, and a format the station plays.
+
+    The same rule as a picture's, for the same reason: the sound node plays
+    whatever file this names, and the store's prune deletes what it does not.
+    """
+    return _is_inside(path) and path.lower().endswith(MUSIC_EXTENSIONS)
+
+
+def _is_inside(path) -> bool:
     if not isinstance(path, str) or not path or '\\' in path:
         return False
     if path.startswith('/') or ':' in path:
         return False
     parts = path.split('/')
-    if any(part in ('', '.', '..') for part in parts):
-        return False
-    return path.lower().endswith(IMAGE_EXTENSIONS)
+    return not any(part in ('', '.', '..') for part in parts)
 
 
 def slugify(name: str) -> str:
@@ -255,6 +279,13 @@ def from_dict(data, mission_id: str | None = None) -> Mission:
 
     lighting = _lighting(data.get('lighting'), problems)
 
+    music = data.get('music')
+    if music in (None, ''):
+        music = None
+    elif not is_safe_music_path(music):
+        problems.append(f'music {music!r} is not a sound file inside the mission folder')
+        music = None
+
     if problems:
         raise MissionError(problems)
 
@@ -270,6 +301,7 @@ def from_dict(data, mission_id: str | None = None) -> Mission:
         steps=tuple(steps),
         complete_image=complete_image,
         lighting=lighting,
+        music=music,
         schema_version=min(version, SCHEMA_VERSION),
         read_only=version > SCHEMA_VERSION,
     )
@@ -373,6 +405,7 @@ def to_dict(mission: Mission) -> dict:
         'steps': [{'images': list(s.images), 'text': s.text} for s in mission.steps],
         'complete': {'image': mission.complete_image},
         'lighting': _lighting_dict(mission.lighting),
+        'music': mission.music,
     }
 
 
