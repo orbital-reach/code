@@ -26,6 +26,8 @@ Jetson's copy of the bus, so only servos 1, 2, 3 and 6 have positions.
 """
 import argparse
 import collections
+import importlib.util
+import os
 
 
 def load(path):
@@ -134,89 +136,25 @@ def main(argv=None):
         print_status(a.path, a.status, a.limit)
 
 
-STEP_DEG = 360.0 / 4096.0
-
-# THE STATUS REPLY. Before each command the board sync-reads 15 bytes from
-# register 0x38 of servos 1-6 (ff ff fe 0a 82 38 0f 01 02 03 04 05 06 ..),
-# and each servo answers ff ff id 11 err <15 bytes> checksum. The offsets
-# are Feetech's STS layout; what was checked, against the real arm's
-# 2026-10-01 captures (test_mycobot_bus_decode.py), is marked, and the
-# 2026-10-13 normal drive (docs/mycobot-hardware.md section 14) is cited:
-#
-#   0-1    present position, counts      CHECKED: servos 1, 2, 3, 6 convert
-#                                        to the board's own get_angles
-#                                        reply in the same capture
-#   2-3    present speed, steps/s        bit 15 means minus
-#   4-5    load                          bit 10 means minus. At rest it is
-#                                        0 on every servo inside its dead
-#                                        zone - joints 2 and 3, which hold
-#                                        the arm up, too - and 22 on the one
-#                                        servo 9 counts from its target. So
-#                                        it reads as the motor's drive, not
-#                                        as force. Driving, it correlates
-#                                        -0.96 to -0.99 with the gap (bytes
-#                                        11-12 minus 0-1), 4-7 per count: it
-#                                        says nothing the gap does not
-#   6      voltage, 0.1 V                CHECKED: 12.2 12.3 12.2 7.6, what
-#                                        get_servo_voltages() read 2026-09-30
-#   7      temperature, deg C            29-42 at rest; under load servos 1
-#                                        and 3 SEND single-poll spikes of up
-#                                        to +70 (their checksum covers them)
-#   8      asynchronous-write flag       not used
-#   9      status bits                   0 in every capture, the drive too;
-#                                        names are get_servo_status()'s order
-#   10     moving flag                   servo_timeline has used it since
-#                                        2026-10-07
-#   11-12  goal position, counts         the board's last goal: equal in
-#                                        73-89% of driving polls, within 3
-#                                        counts at p95
-#   13-14  current, as it behaves        bit 15 means minus. Rises with load,
-#                                        a little more when the servo is
-#                                        still than moving; always 0 on 6
-#
-# The err byte in front is the servo's own error report, kept beside them.
-STATUS_BITS = ('voltage', 'sensor', 'temperature', 'current', 'angle',
-               'overload')
-
-# The servos whose status replies arrive intact on the Jetson's copy.
-READABLE = (1, 2, 3, 6)
-
-Status = collections.namedtuple(
-    'Status',
-    'error position speed load volts temp_c flags moving target current')
-
-
-def signed(value, bit):
-    """Read a Feetech sign-and-magnitude field: that bit set means minus."""
-    mask = 1 << bit
-    return -(value & ~mask) if value & mask else value
-
-
-def is_status(b):
-    """Return True for a packet shaped like a reply to the 15-byte poll."""
-    return b[3] == 0x11 and len(b) == 21
-
-
-def decode_status(b):
-    """One whole status reply packet, ff ff to checksum, as a Status."""
-    d = b[5:20]
-    return Status(error=b[4],
-                  position=d[0] | d[1] << 8,
-                  speed=signed(d[2] | d[3] << 8, 15),
-                  load=signed(d[4] | d[5] << 8, 10),
-                  volts=d[6] / 10.0,
-                  temp_c=d[7],
-                  flags=d[9],
-                  moving=d[10],
-                  target=d[11] | d[12] << 8,
-                  current=signed(d[13] | d[14] << 8, 15))
-
-
-def flag_names(flags):
-    """'overload,current' for the STATUS_BITS set in a status byte."""
-    names = [n for i, n in enumerate(STATUS_BITS) if flags & (1 << i)]
-    rest = flags & ~((1 << len(STATUS_BITS)) - 1)
-    return ','.join(names + (['0x%02x' % rest] if rest else [])) or '-'
+# The decode itself lives in arm_hardware/servo_bus.py, which the bridge
+# runs live; the status layout, and what was checked, is commented there.
+# Loaded by path rather than imported, so this script reads the source tree
+# whatever install/ holds - arm_hardware installs as a copy - and needs no
+# ROS environment.
+_SERVO_BUS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          os.pardir, 'src', 'arm_hardware', 'arm_hardware',
+                          'servo_bus.py')
+_spec = importlib.util.spec_from_file_location('servo_bus', _SERVO_BUS)
+servo_bus = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(servo_bus)
+STEP_DEG = servo_bus.STEP_DEG
+READABLE = servo_bus.READABLE
+STATUS_BITS = servo_bus.STATUS_BITS
+Status = servo_bus.Status
+signed = servo_bus.signed
+is_status = servo_bus.is_status
+decode_status = servo_bus.decode_status
+flag_names = servo_bus.flag_names
 
 
 def servo_timeline(path, servo):
@@ -257,14 +195,9 @@ def servo_packets(rx, servo):
     for ms, kind, b in split(rx):
         if kind != 'servo':
             continue
-        if b[2] == 0xfe and b[4] == 0x83 and b[5] == 0x29:
-            per = b[6]
-            body = b[7:-1]
-            for k in range(0, len(body) - per, per + 1):
-                if body[k] == servo:
-                    f = body[k + 1:k + 1 + per]
-                    yield ms, 'write', (f[1] | f[2] << 8, f[5] | f[6] << 8,
-                                        f[0])
+        goals = servo_bus.write_goals(b)
+        if servo in goals:
+            yield ms, 'write', goals[servo]
         elif b[2] == servo and is_status(b):
             yield ms, 'status', decode_status(b)
 

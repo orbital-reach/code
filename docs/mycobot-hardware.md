@@ -3579,6 +3579,57 @@ One poll per command, about every 40 ms at the bridge's 25 Hz, for joints 1,
 ESTIMATED, arithmetic only: three polls plus the board's 22 ms is about
 150 ms from contact to a hold. At 30 deg/s that is 4-5 deg of travel.
 
+### The detector, stage 1: built and replayed, not yet wired in (2026-10-13)
+
+What the operator asked for, the same day: any contact is a big red notice
+in the log and the arm keeps going, because picking things up is meant to
+touch them; a contact "large enough" stops the arm until STOP is pressed
+again. **What "large enough" is, the operator has not decided.** On the
+gripper they added: it is not rigidly attached to the arm, so its give
+probably makes contacts at its tip hard to detect at all.
+
+Built, with no ROS in either, so recordings replay through them:
+
+- `arm_hardware/servo_bus.py`: the status decode (moved here from
+  `scripts/mycobot_bus_decode.py`, which now loads it by path) and a reader
+  for the bus arriving in chunks, as the relay will pass it on.
+- `arm_hardware/contact_detector.py`: per readable servo, its current and
+  its gap (the board's goal minus its position) against a limit, three
+  readings in a row. Levels `CONTACT` and `HARD`; back to `NONE` once every
+  servo has been under CONTACT's limits for five readings.
+- `scripts/contact_replay.py`: any recording through it.
+
+CONTACT's limits sit just over the normal drive's highest readings: current
+over 5 on servo 1, 45 on servo 2, 14 on servo 3 (6 has none); gap over 2.0,
+4.3, 3.0 and 2.2 deg. Replayed:
+
+| recording | changes |
+|---|---|
+| normal drive, 8 min | none |
+| probe runs A (free) and B (soft) | none |
+| hits | CONTACT 70.17 s, servo 1, current 8; NONE 71.57 s, after backing out |
+
+`test_contact_detector.py` holds that, where the recordings are on the
+machine, and checks the reader saw every reading the offline decoder finds
+(6279, 6262, 6031 and 6117 in the drive). Negative control on a copy: with
+one reading enough instead of three, 4 tests fail, including false alarms
+in runs A and B.
+
+**HARD, as each choice would have treated the desk hit:**
+
+| HARD when servo 1's current is over | desk hit |
+|---|---|
+| 10 (2x CONTACT) | stops the arm at 70.29 s, 0.12 s after the warning |
+| 15 (3x) | stops it at 70.69 s, 0.52 s after |
+| 20 (4x) | warning only |
+
+The other servos' HARD limits scale the same way; gaps at twice CONTACT's.
+Nothing in the recordings comes near them.
+
+**Not done (stage 2):** the relay passing the bus on live, the bridge
+running the detector, the station's red notice, and the halt. And then a
+live test, approved like the others.
+
 ### The servos' own protection: inferred, not measured
 
 The factory table (section 10; `scripts/mycobot_servo_params.py`) matches
@@ -3601,6 +3652,7 @@ out.
    against something firm, which is what a threshold would catch.
 3. ~~**Driven into things**~~ **DONE 2026-10-13**, above: the desk hit seen
    on joint 1, current first; the table hits not told apart from normal moves.
-4. **Then build it:** the relay reports the polls, the bridge holds and raises
-   a fault, and the station shows it. Gazebo can exercise the logic. The
-   thresholds can only come from the arm.
+4. **Build it.** Stage 1, the detector and its replay, **DONE 2026-10-13**,
+   above. Stage 2: the relay passes the bus on, the bridge runs the
+   detector, the station shows CONTACT in red, HARD halts until STOP. Waits
+   on the operator choosing HARD's limit.
