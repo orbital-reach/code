@@ -1662,3 +1662,10 @@ entry). Being built: `/station/attention` true while MISSION ACCOMPLISHED is
 showing, for a teacher's light later; and, where a mission's editor ticks it,
 a PLAY LUNAR LANDER button there that opens a game window with high scores.
 The full entry replaces this one when it lands.
+
+### D-035 · SET REST POSE and GO TO REST POSE in the ARM VIEW
+*2026-10-13 — STUB, claimed before the code cites it.*
+
+The operator: a SET REST POSE button that makes where the arm is now its
+rest (PARK) pose for the tool fitted, and a GO TO REST POSE button. Whether
+the arm droops from that pose when power is cut is the operator's call.
