@@ -18,8 +18,16 @@ This sends one command at a time with long pauses, and prints when each went
 out, so what was seen can be matched to what was sent.
 
 WHAT IT MOVES: the gripper's jaws, and nothing else. No joint is commanded:
-the only calls are get/set_gripper_value, set_gripper_state and set_color.
-test_mycobot_gripper_check.py holds that.
+the only calls are get/set_gripper_value, set_gripper_state, set_color and
+two reads, is_gripper_moving and get_servo_data on servo 7 (the gripper's
+id on the adaptive gripper; whether the flexible one answers there is what
+the read finds out). test_mycobot_gripper_check.py holds that.
+
+THE ARM TIMES ITSELF (added 2026-10-13). While a step is watched, the
+gripper's moving flag is read every POLL_S and each change printed against
+the step's first command, so the delay before it moves and how long it
+moves are on the arm's own clock, not a person's. Only if the flag answered
+a read before the sequence; otherwise the step is just waited out.
 
 THE ARM ANNOUNCES ITSELF, as scripts/mycobot_move.py does: the Atom LED
 blinks red through the countdown, turns green as each command goes out and
@@ -54,6 +62,48 @@ STEPS = [
      [('set_gripper_value', (v, 50, GRIPPER_TYPE)) for v in range(90, -1, -10)]),
 ]
 STREAM_GAP_S = 0.24       # what the bridge produced on 2026-10-12
+POLL_S = 0.1              # how often the moving flag is read while watching
+# Read once, before anything moves. Servo 7, register 5 is the servo's own
+# id and 56 its present position (two bytes), in the register layout
+# scripts/mycobot_servo_params.py reads for joints 1-6.
+PROBES = [('is_gripper_moving', ()),
+          ('get_gripper_value', (GRIPPER_TYPE,)),
+          ('get_servo_data', (7, 5)),
+          ('get_servo_data', (7, 56, 1))]
+
+
+def probe(arm, now, out):
+    """Make the read-only checks. True if the moving flag answered, quickly."""
+    flag_ok = False
+    for method, args in PROBES:
+        t = now()
+        try:
+            reply = getattr(arm, method)(*args)
+        except Exception as exc:                   # noqa: BLE001 - diagnostic
+            reply = 'failed: %s' % exc
+        took = now() - t
+        out('  read %s%s -> %r in %.0f ms' % (method, args, reply, took * 1000))
+        if method == 'is_gripper_moving':
+            flag_ok = reply in (0, 1) and took < 0.3
+    return flag_ok
+
+
+def watch_flag(arm, watch_s, sleep, now, poll):
+    """Wait watch_s; when poll, return [(t, flag)] at each change of the flag."""
+    end = now() + watch_s
+    changes, last = [], None
+    while now() < end:
+        if poll:
+            t = now()
+            try:
+                flag = arm.is_gripper_moving()
+            except Exception as exc:               # noqa: BLE001 - diagnostic
+                flag = 'failed: %s' % exc
+            if flag != last:
+                changes.append((t, flag))
+                last = flag
+        sleep(POLL_S)
+    return changes
 
 
 def led(arm, rgb, enabled):
@@ -70,6 +120,9 @@ def run(arm, steps=STEPS, watch_s=WATCH_S, countdown_s=COUNTDOWN_S,
     record = []
     out('Gripper check: %d steps, %.0f s each. ONLY the gripper moves.'
         % (len(steps), watch_s))
+    poll = probe(arm, now, out)
+    out('  moving flag %s' % ('answers: timed every %.1f s while watching'
+                              % POLL_S if poll else 'does not answer: not timed'))
     for i in range(countdown_s, 0, -1):
         out('  starting in %d...' % i)
         led(arm, (255, 0, 0), use_led)
@@ -83,15 +136,22 @@ def run(arm, steps=STEPS, watch_s=WATCH_S, countdown_s=COUNTDOWN_S,
             out('STEP %d at +%.1f s: %s' % (n, now() - t0, label))
             out('  watch: %s' % watch)
             led(arm, (0, 255, 0), use_led)
+            first = None
             for k, (method, args) in enumerate(calls):
                 if k:
                     sleep(STREAM_GAP_S)
                 t = now() - t0
+                first = t if first is None else first
                 reply = getattr(arm, method)(*args)
                 record.append((t, label, (method, args), reply))
-                out('  +%6.2f s  %s%s -> %r' % (t, method, args, reply))
+                out('  +%6.2f s  %s%s -> %r in %.0f ms'
+                    % (t, method, args, reply, (now() - t0 - t) * 1000))
             led(arm, (255, 160, 0), use_led)
-            sleep(watch_s)
+            changes = watch_flag(arm, watch_s, sleep, now, poll)
+            if changes:
+                out('  moving flag, from the first command: %s' % ', '.join(
+                    '+%.2f s %r' % (t - t0 - first, flag)
+                    for t, flag in changes))
             try:
                 value = arm.get_gripper_value(GRIPPER_TYPE)
             except Exception as exc:               # noqa: BLE001 - diagnostic

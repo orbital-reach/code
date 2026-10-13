@@ -13,7 +13,7 @@ import pytest
 SCRIPT = (pathlib.Path(__file__).resolve().parents[3] / 'scripts'
           / 'mycobot_gripper_check.py')
 ALLOWED = {'get_gripper_value', 'set_gripper_value', 'set_gripper_state',
-           'set_color'}
+           'set_color', 'is_gripper_moving', 'get_servo_data'}
 
 
 @pytest.fixture
@@ -94,3 +94,20 @@ def test_it_ends_blue_even_if_a_call_fails(mod):
     with pytest.raises(OSError):
         _run(mod, arm)
     assert arm.calls[-1] == ('set_color', (0, 0, 255))
+
+
+def test_servo_reads_touch_the_gripper_servo_only(mod):
+    """get_servo_data is a read, and only ever of servo 7, never a joint's."""
+    arm = OnlyGripper()
+    _run(mod, arm)
+    reads = [args for name, args in arm.calls if name == 'get_servo_data']
+    assert reads
+    assert all(args[0] == 7 for args in reads), reads
+
+
+def test_the_moving_flag_is_read_while_watching(mod):
+    """Every step is timed when the flag answers."""
+    arm = OnlyGripper()
+    _run(mod, arm)
+    polls = sum(1 for name, _ in arm.calls if name == 'is_gripper_moving')
+    assert polls >= len(mod.STEPS) * int(mod.WATCH_S / mod.POLL_S), polls
