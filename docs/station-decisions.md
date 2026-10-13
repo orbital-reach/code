@@ -1727,8 +1727,58 @@ light that needs more than true and false, which points at an
 `arm_interfaces` message rather than meaning inside a Bool.
 
 ### D-035 · SET REST POSE and GO TO REST POSE in the ARM VIEW
-*2026-10-13 — STUB, claimed before the code cites it.*
+*2026-10-13*
 
-The operator: a SET REST POSE button that makes where the arm is now its
-rest (PARK) pose for the tool fitted, and a GO TO REST POSE button. Whether
-the arm droops from that pose when power is cut is the operator's call.
+The operator, after having the lidar's rest pose set by hand from where the
+arm stood (884fbec): "add a 'set rest pose' button in rviz pane that applies
+to the current end effector selected? and also a go to rest pose button",
+and "the set rest pose sets the arm to rest at its current pose. note that it
+is possible for the arm to droop a little from this pose, but that is to the
+operators discretion".
+
+- **Teleop owns it**, as it owns PARK. `/arm_teleop/set_park` (Empty, a
+  request) makes `cartesian_teleop` take its own measured pose as
+  `park_positions_<tool>`: in force at once, published latched on
+  `/arm_teleop/park`, answered on `/arm_teleop/park_result`. Teleop has the
+  measured pose, the model with the tool on it, and HOME; the station needs
+  none of them.
+- **Saved per machine, per tool**, in `~/.config/arm_station/rest_poses.yaml`,
+  a parameter file in `mycobot_teleop.yaml`'s shape that wins over it. Never
+  under `install/` or `src/`: a rebuild would erase it, and a checkout is
+  shared between machines. `arm_stack.sh` names the file for the real arm's
+  stack only, so a pose set on the screen arm can never become the real
+  one's; elsewhere `set_park` answers `NO_STORE`.
+- **arm_power reads the same file**, at start, on a tool change, and again
+  on every `SET`. It cuts the arm's power only once it has seen the arm at
+  its park pose; judging by the old pose after a SET, TURN ARM OFF would
+  park at the new one and wait for ever.
+- **Droop is the operator's call; the way there is checked.** PARK runs its
+  line from HOME without the body guard, so SET refuses a pose outside the
+  joint limits, or one whose line from HOME takes any part of the arm or
+  tool lower than both 10 mm off the table and the rest pose itself. All
+  three shipped poses pass, measured by the same code (the gripper's line
+  dips 5 mm under its rest and stays 12.5 mm up); a searched pose that rests
+  51 mm up but swings 37 mm too low on the way is refused. One micron of
+  slack: the operator's lidar pose was first refused because the line's
+  last point lay 1e-17 m below the pose itself, by rounding.
+- **GO TO REST POSE is PARK**, `/joy` button 18 through the panel (invariant
+  4), as TURN ARM OFF presses it. Shown only while the real arm is connected
+  and teleop has a pose; SET only while connected, behind the PIN (D-032)
+  and a yes that names the tool.
+- **`park_store` defaults to the word `none`**: `ros2 launch` would not
+  start the node with an empty string passed through `type="str"`, and
+  `<param>` takes no `if` (both tried, 2026-10-13).
+
+**Rejected:**
+- The station writing the file from `/joint_states` itself: it would have to
+  repeat teleop's model and HOME to check the way there, and two writers of
+  one pose is how they drift.
+- No check at all, as droop is the operator's call: the descent runs
+  without the guard, and a rest pose the arm reached by another route could
+  have a line from HOME through the table.
+- A parameter callback for the live update: a topic is how every other
+  teleop setting changes (contracts s4), and it carries the answer back.
+
+**What would overturn it:** a rest pose the arm cannot hold, if droop turns
+out to matter more than the operator expects, which points at measuring
+the pose after a power cut, as 2026-10-11 did for the bare one.

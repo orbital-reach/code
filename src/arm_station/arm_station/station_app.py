@@ -389,6 +389,17 @@ def main(argv=None) -> int:
         bridge.arm_power_changed.connect(
             lambda state: shell.ops_view.set_tool_busy(state in arm_sequence.BUSY))
         shell.ops_view.tool_requested.connect(bridge.request_tool)
+        # The rest pose for the tool fitted (D-035). SET asks teleop, which
+        # checks PARK's way there, saves it and answers; GO is PARK, pressed on
+        # /joy through the panel like every other press. Shown only while the
+        # real arm is connected, GO only once teleop has a pose to go to.
+        bridge.arm_power_changed.connect(
+            lambda state: shell.ops_view.set_arm_connected(state in arm_sequence.CONNECTED))
+        bridge.rest_pose_known.connect(shell.ops_view.set_rest_pose_known)
+        bridge.rest_result.connect(shell.ops_view.show_rest_result)
+        shell.ops_view.rest_set_requested.connect(bridge.request_set_rest)
+        shell.ops_view.rest_go_requested.connect(
+            lambda: shell.ops_view.control_panel.press('park'))
         # Step & scan, remembered (lidar_mode.py) and told to the cloud
         # builder, which keeps only still scans while it is on.
         step_on = read_step_mode()

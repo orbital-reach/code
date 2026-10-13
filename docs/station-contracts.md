@@ -226,6 +226,16 @@ Held up by `arm_teleop/test/test_set_topics.py`.
 | `/arm_teleop/set_speed` | `std_msgs/String` | `slow` / `normal` / `fast`. The station's "Speed" row sends `/joy` buttons 15-17 instead, as the lock row sends 0-2; this is for scripts and missions. Added 2026-10-07 |
 | `/arm_teleop/select_joint` | `std_msgs/String` | a joint name, a **request**. Existed before the station for `joint_edit_markers`; the "Pick a joint" buttons use it too. Also switches the arm into JOINT_EDIT. Unknown names are ignored with a warning. Answered on `/arm_teleop/selected_joint` |
 | `/arm_teleop/blocked` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local; true when the enclosure guard refuses a move — see below |
+| `/arm_teleop/set_park` | `std_msgs/Empty` | SET REST POSE (D-035): a **request**, volatile, never latched. Make where the arm is now PARK's pose for what is fitted; answered on `/arm_teleop/park_result` |
+| `/arm_teleop/park` | `sensor_msgs/JointState` | **published by** `cartesian_teleop`, transient-local: PARK's pose in force, by joint name; empty when there is none (mock, Gazebo). GO TO REST POSE is shown only while it has one |
+| `/arm_teleop/park_result` | `std_msgs/String` | **published by** `cartesian_teleop`, volatile: what a `set_park` came to, one word from `PARK_RESULTS` (`SET`, `NO_STORE`, `MOVING`, `NO_POSITION`, `NO_HOME`, `OUTSIDE_LIMITS`, `PATH_TOO_LOW`, `NOT_SAVED`). `arm_power` re-reads its park pose on `SET` |
+
+**SET REST POSE and GO TO REST POSE** (D-035) are in the ARM VIEW, shown
+while `/station/arm/power` is `ON` or `ON_PARKED`. GO is PARK, `/joy` button
+18, pressed through the panel like every press (invariant 4). SET publishes
+`set_park`; `cartesian_teleop` takes the arm's measured pose, checks PARK's
+way there (it runs without the body guard), saves it and answers. Held up by
+`arm_teleop/test/test_set_park.py` and `test_rest_pose.py`.
 
 `/arm_teleop/blocked` is **state, not an event**: it answers "did the enclosure
 stop the last move that was asked for?" and is published only when that answer
@@ -315,6 +325,7 @@ rate, ~200 bytes, and no JPEG decode cost on the Pi.
 | Songs for between missions | `$ARM_STATION_DATA/music/` | teacher content; Options adds to it, or a grown-up copies songs in |
 | Which song plays between missions | `~/.config/arm_station/idle_music` | a file NAME in the folder above, or empty for none |
 | Lunar Lander's high scores and Space Cadet count | `$ARM_STATION_DATA/lander/scores.json` | the children's, so it survives a rebuild like the missions; Options clears it behind the PIN, keeping `scores.cleared.json` (D-034) |
+| Rest poses set with SET REST POSE | `~/.config/arm_station/rest_poses.yaml` | per-machine, one per tool, in `mycobot_teleop.yaml`'s shape; wins over it. Written by `cartesian_teleop` (its `park_store`, named by `arm_stack.sh` for the real arm only), read by it and `arm_power` (D-035) |
 | LED strip settings | `~/.config/arm_station/lights.toml` | per-machine: which strip is which, and the brightness curve, tuned inside the enclosure. Example: `docs/led-strips/lights.example.toml` |
 | The rviz config the arm view loads | `src/arm_description/rviz/station_arm.rviz`, reached through the install tree's symlink | **src, never install** — see invariant 1. Not `view_arm.rviz`: that one's joint-edit rings drive the arm without `/joy` (invariant 4, D-018) |
 

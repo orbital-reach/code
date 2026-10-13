@@ -632,7 +632,8 @@ QLabel#cameraCaption {
    happens to live on the children's window, and it asks before doing
    anything (camera_view.RESTART_CONFIRM). TURN ARM ON / OFF in the control
    panel is the same kind of control, asks the same way, and looks the same. */
-QPushButton#cameraRestart, QPushButton#armPowerButton, QPushButton#lidarClear {
+QPushButton#cameraRestart, QPushButton#armPowerButton, QPushButton#lidarClear,
+QPushButton#restSet, QPushButton#restGo {
     background-color: $panel_light;
     color: $muted;
     border: 1px solid $border;
@@ -643,7 +644,8 @@ QPushButton#cameraRestart, QPushButton#armPowerButton, QPushButton#lidarClear {
     letter-spacing: 1px;
 }
 
-QPushButton#cameraRestart:hover, QPushButton#armPowerButton:hover, QPushButton#lidarClear:hover { color: $text; border: 1px solid $accent_dim; }
+QPushButton#cameraRestart:hover, QPushButton#armPowerButton:hover, QPushButton#lidarClear:hover,
+QPushButton#restSet:hover, QPushButton#restGo:hover { color: $text; border: 1px solid $accent_dim; }
 /* Still legible when it cannot be pressed: PLEASE WAIT... is the message. */
 QPushButton#cameraRestart:disabled, QPushButton#armPowerButton:disabled { background-color: transparent; color: $muted; }
 

@@ -24,6 +24,10 @@
 # unchanged across two power cuts. It is OUTSIDE the body guard - link5 5.4 cm
 # under the floor bound, the tool 7 mm below the base plane - which is why it
 # can only be reached by that one rehearsed line.
+#
+# SET REST POSE in the station (D-035) saves a pose per tool in
+# ~/.config/arm_station/rest_poses.yaml, which wins over the ones below for
+# that tool on that machine. Delete its line there to come back to these.
 cartesian_teleop:
   ros__parameters:
     home_positions: [0.0, -0.3490658503988659, -0.8726646259971648,

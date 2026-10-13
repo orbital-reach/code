@@ -205,6 +205,18 @@ def test_changing_the_tool_needs_the_pin(qapp, refused):
     assert refused == ['change the tool on the arm'] and sent == []
 
 
+def test_setting_the_rest_pose_needs_the_pin(qapp, refused):
+    from arm_station.ui.views import OpsView
+    ops = OpsView()
+    ops.set_tool('lidar')
+    ops.set_arm_connected(True)
+    ops.confirm_rest = lambda name: pytest.fail('confirmed')
+    sent = []
+    ops.rest_set_requested.connect(lambda: sent.append(True))
+    ops.rest_set_button.click()
+    assert refused == ["set the arm's rest pose"] and sent == []
+
+
 @pytest.fixture
 def missions(tmp_path):
     store = MissionStore(tmp_path / 'data', seed_dir=tmp_path / 'no_seeds')

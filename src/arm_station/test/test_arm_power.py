@@ -658,6 +658,7 @@ def _bare_power(tmp_path, monkeypatch, tool='flexible_gripper', screen=False):
     monkeypatch.setenv('ARM_END_EFFECTOR', tool)
     node = ap.ArmPower.__new__(ap.ArmPower)
     node._teleop_config = str(TELEOP_YAML)
+    node._rest_store = str(tmp_path / 'arm_station' / 'rest_poses.yaml')   # none saved
     node._tool = tool
     node._screen = screen
     node._link = types.SimpleNamespace(park=None)
@@ -683,6 +684,18 @@ def test_changing_to_the_lidar_saves_it_takes_its_park_and_restarts(tmp_path, mo
     assert os.environ['ARM_END_EFFECTOR'] == 'lidar'
     assert node._link.park == ap.read_park_pose(str(TELEOP_YAML), 'lidar')
     assert node.published == ['lidar'] and len(node.ran) == 1
+
+
+def test_changing_tool_takes_a_rest_pose_saved_for_it(tmp_path, monkeypatch):
+    """SET REST POSE's pose for the new tool wins over the shipped one (D-035)."""
+    from pathlib import Path
+    node, _ = _bare_power(tmp_path, monkeypatch)
+    store = Path(node._rest_store)
+    store.parent.mkdir(parents=True)
+    store.write_text('cartesian_teleop:\n  ros__parameters:\n'
+                     '    park_positions_lidar: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]\n')
+    assert node._change_tool('lidar')
+    assert node._link.park == [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
 
 
 def test_the_same_tool_again_restarts_nothing(tmp_path, monkeypatch):

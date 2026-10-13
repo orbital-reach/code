@@ -61,7 +61,8 @@ FOUR MODES, ONE NODE
     PARK         HOME, then one slow straight line into park_positions, a
                  resting pose that survives a power cut. Only that line runs
                  without the body guard. Unset park_positions: PARK does
-                 nothing. See _tick_park.
+                 nothing. See _tick_park. /arm_teleop/set_park makes where
+                 the arm is now the park pose (D-035): _set_park_here.
     HEAD         the same EE jogging, but along the axes of a frame carried
                  by where the tool is LOOKING rather than the fixed base
                  axes, plus direct controls for aiming that look. See
@@ -100,6 +101,8 @@ CARTESIAN without re-seeding snaps the arm back to whatever it was aiming
 at before the edit, undoing the untangle.
 """
 from collections import deque
+import os
+from pathlib import Path
 import random
 import time
 
@@ -113,11 +116,12 @@ from rclpy.exceptions import ParameterUninitializedException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from sensor_msgs.msg import JointState, Joy
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Empty, String
 from tf2_ros import TransformBroadcaster
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from urdf_parser_py.urdf import URDF
 from visualization_msgs.msg import MarkerArray
+import yaml
 
 # /joy axis indices - see the contract table in arm_teleop_README.md.
 # Every input device in this package agrees on this layout.
@@ -200,6 +204,36 @@ GOAL_REACHED = 1e-9
 # a rounding error means the descent would start somewhere it was never
 # rehearsed from, and it refuses instead.
 PARK_START_TOLERANCE = 1e-6
+
+# SET REST POSE (D-035, /arm_teleop/set_park): what it answers on
+# /arm_teleop/park_result. One word each; the station says them in words.
+PARK_SET = 'SET'                       # adopted, and saved in park_store
+PARK_NO_STORE = 'NO_STORE'             # no park_store: not the real arm
+PARK_MOVING = 'MOVING'                 # HOME or PARK is under way
+PARK_NO_POSITION = 'NO_POSITION'       # no fresh /joint_states to take
+PARK_NO_HOME = 'NO_HOME'               # PARK descends from HOME; there is none
+PARK_OUTSIDE_LIMITS = 'OUTSIDE_LIMITS'  # a joint is past its limit margin
+PARK_PATH_TOO_LOW = 'PATH_TOO_LOW'     # PARK's line would go lower; see below
+PARK_NOT_SAVED = 'NOT_SAVED'           # park_store could not be written
+PARK_RESULTS = (PARK_SET, PARK_NO_STORE, PARK_MOVING, PARK_NO_POSITION,
+                PARK_NO_HOME, PARK_OUTSIDE_LIMITS, PARK_PATH_TOO_LOW, PARK_NOT_SAVED)
+
+# m - how low PARK's line from HOME may take any part of the arm or its
+# tool, above the table (z 0 in the base frame), before it must go no lower
+# than the rest pose itself goes. PARK runs that line without the body
+# guard. The operator chose the rest pose, and it is wherever the arm
+# physically was, so it is allowed; the way there is not, unless it stays
+# above this or above the rest pose. 10 mm, as test_flexible_gripper.py
+# and test_lidar_mount_urdf.py hold the shipped poses; the gripper's own
+# line dips 5 mm under its rest, and stays 12.5 mm up.
+PARK_TABLE_CLEARANCE = 0.010
+# Points checked along that line, ends included, as those tests do.
+PARK_LINE_SAMPLES = 121
+# m - slack in that check. The line's last point is the rest pose only to
+# within rounding (HOME + 1.0 * (rest - HOME)), and was found 1e-17 m
+# lower than the rest itself, which a strict comparison refused (the
+# operator's own lidar pose, test_set_park.py, 2026-10-13).
+PARK_LINE_TOLERANCE = 1e-6
 
 # m - slack in the "never further outside the enclosure" comparison. A move
 # that leaves the worst link corner exactly as far out as before - sliding
@@ -763,6 +797,52 @@ def clamp_not_further_out(p, current, lo, hi):
     return np.clip(p, lo, hi)
 
 
+def load_park_pose(path, key):
+    """
+    Return the pose saved under `key` in the park store at `path`, or None.
+
+    The store is a ROS parameter file, the same shape as mycobot_teleop.yaml,
+    so arm_power reads it with the code it reads that file with. Anything
+    unreadable is None: a bad file must cost the saved pose, never the stack.
+    """
+    try:
+        data = yaml.safe_load(Path(path).read_text(encoding='utf-8'))
+        pose = data['cartesian_teleop']['ros__parameters'][key]
+        return [float(v) for v in pose]
+    except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError):
+        return None
+
+
+def save_park_pose(path, key, q):
+    """
+    Save `q` under `key` in the park store, keeping every other key.
+
+    All at once (a temporary file renamed over it), so arm_power and the
+    next stack never read half a file.
+    """
+    path = Path(path)
+    try:
+        data = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
+    except (OSError, yaml.YAMLError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    section = data.setdefault('cartesian_teleop', {})
+    if not isinstance(section, dict):
+        section = data['cartesian_teleop'] = {}
+    params = section.setdefault('ros__parameters', {})
+    if not isinstance(params, dict):
+        params = section['ros__parameters'] = {}
+    params[key] = [float(v) for v in q]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + '.tmp')
+    temp.write_text('# Rest poses set with SET REST POSE in the station (D-035).\n'
+                    '# Radians, joint1 to joint6. They override\n'
+                    '# arm_hardware/config/mycobot_teleop.yaml for the real arm.\n'
+                    + yaml.safe_dump(data, default_flow_style=None), encoding='utf-8')
+    os.replace(temp, path)
+
+
 class LinkHull:
     """
     Corners of every moving link's collision geometry, packed for one FK check.
@@ -1018,6 +1098,18 @@ class LinkHull:
         """
         if not self.names:
             return 0.0, None, None, None
+        pts = self.points(fk_solver, q_jnt)
+        over = np.concatenate((lo - pts, pts - hi), axis=1)   # (n, 6)
+        flat = int(np.argmax(over))
+        corner, col = divmod(flat, 6)
+        metres = float(over[corner, col])
+        if metres <= 0.0:
+            return 0.0, None, None, None
+        return (metres, self.names[self.owner[corner]], col % 3,
+                -1 if col < 3 else 1)
+
+    def points(self, fk_solver, q_jnt):
+        """Return every corner in the base frame at `q_jnt`, one row each."""
         f = self._frame
         rot = np.empty((len(self._fk_segments), 3, 3))
         pos = np.empty((len(self._fk_segments), 3))
@@ -1028,16 +1120,16 @@ class LinkHull:
                       (m[1, 0], m[1, 1], m[1, 2]),
                       (m[2, 0], m[2, 1], m[2, 2]))
             pos[k] = (f.p[0], f.p[1], f.p[2])
-        pts = (np.einsum('nij,nj->ni', rot[self._corner_fk], self.corners)
-               + pos[self._corner_fk])
-        over = np.concatenate((lo - pts, pts - hi), axis=1)   # (n, 6)
-        flat = int(np.argmax(over))
-        corner, col = divmod(flat, 6)
-        metres = float(over[corner, col])
-        if metres <= 0.0:
-            return 0.0, None, None, None
-        return (metres, self.names[self.owner[corner]], col % 3,
-                -1 if col < 3 else 1)
+        return (np.einsum('nij,nj->ni', rot[self._corner_fk], self.corners)
+                + pos[self._corner_fk])
+
+    def lowest(self, fk_solver, q_jnt):
+        """Return (z, link) of the lowest corner of any link at `q_jnt`."""
+        if not self.names:
+            return float('inf'), None
+        pts = self.points(fk_solver, q_jnt)
+        corner = int(np.argmin(pts[:, 2]))
+        return float(pts[corner, 2]), self.names[self.owner[corner]]
 
 
 def surface_name(axis, side):
@@ -1212,6 +1304,13 @@ class CartesianTeleop(Node):
         # would be driven into it (docs/gripper-handoff.md). Fitted but with
         # no pose of its own, PARK does nothing rather than guess.
         self.declare_parameter('end_effector', 'none')
+        # Where SET REST POSE keeps the poses it sets, one per park key
+        # (D-035): a ROS parameter file outside the workspace, which arm_stack.sh
+        # names for the real arm only. A pose saved there for what is fitted
+        # wins over park_positions*. Empty or 'none' (robot.launch.xml's
+        # default: launch cannot pass an empty string): nowhere, and
+        # /arm_teleop/set_park answers NO_STORE, which is mock and Gazebo.
+        self.declare_parameter('park_store', '')
         # Whether JOINT_EDIT and HOME honour body_bounds. On by default. The
         # guard already allows any move that does not go further out, so it
         # cannot trap an arm that starts outside; this is for when the guard
@@ -1323,6 +1422,22 @@ class CartesianTeleop(Node):
                 f'home_positions has {len(self.home_q)} entries but this '
                 f'chain has {self.n} joints {self.joint_names} - it is '
                 'indexed in chain order, base to tip')
+        self.park_store = str(self.get_parameter('park_store').value or '')
+        if self.park_store == 'none':
+            self.park_store = ''
+        stored = (load_park_pose(self.park_store, self.park_param)
+                  if self.park_store else None)
+        if stored is not None:
+            why = self._park_unusable(stored)
+            if why:
+                self.get_logger().warn(
+                    f'{self.park_store}: its {self.park_param} is not used, as '
+                    f'{why}; PARK keeps {"the configured pose" if self.park_q else "none"}')
+            else:
+                self.park_q = stored
+                self.get_logger().info(
+                    f'PARK: {self.park_param} from {self.park_store}, set with SET '
+                    f'REST POSE: {[round(v, 4) for v in stored]}')
         if self.park_q:
             if len(self.park_q) != self.n:
                 raise RuntimeError(
@@ -1511,6 +1626,10 @@ class CartesianTeleop(Node):
                                  self._on_set_halted, 10)
         self.create_subscription(String, '/arm_teleop/set_speed',
                                  self._on_set_speed, 10)
+        # SET REST POSE (D-035): a request, never latched - replayed to a
+        # restarted node it would make wherever the arm then is the park pose.
+        self.create_subscription(Empty, '/arm_teleop/set_park',
+                                 self._on_set_park, 10)
 
         # Mode and selection are state, not events: transient-local so RViz,
         # the marker node, or a shell that starts late still learns what is
@@ -1557,6 +1676,15 @@ class CartesianTeleop(Node):
         # its speed row from the arm, never from its own click.
         self.speed_pub = self.create_publisher(
             String, '/arm_teleop/speed', latched)
+        # The park pose in force, by joint name: empty when there is none,
+        # which is mock and Gazebo. Latched state, so the station offers GO
+        # TO REST POSE only where PARK has somewhere to go (D-035).
+        self.park_pub = self.create_publisher(
+            JointState, '/arm_teleop/park', latched)
+        # What SET REST POSE came to, one of PARK_RESULTS. An answer, not
+        # state: volatile, so a late listener is never told an old one.
+        self.park_result_pub = self.create_publisher(
+            String, '/arm_teleop/park_result', 10)
         self.tf_broadcaster = TransformBroadcaster(self)
 
         self.dt = 1.0 / TICK_RATE_HZ
@@ -1585,6 +1713,7 @@ class CartesianTeleop(Node):
         self.halted_pub.publish(Bool(data=self.halted))
         self.blocked_pub.publish(Bool(data=self.blocked))
         self._publish_heading_lock()
+        self._publish_park()
         self._set_speed(SPEED_NORMAL)
         self.mode = self.base_mode = wanted
         if self.mode == MODE_HEAD:
@@ -2445,12 +2574,100 @@ class CartesianTeleop(Node):
         self._accept(q_new)
         return False
 
+    def _park_unusable(self, q):
+        """Why `q` cannot be the park pose, or None if it can."""
+        if len(q) != self.n:
+            return f'it has {len(q)} joints, not {self.n}'
+        for name, v, (lo, hi) in zip(self.joint_names, q, self.limits):
+            if not lo <= v <= hi:
+                return f'{name} is at {v:.4f} rad, outside [{lo:.4f}, {hi:.4f}]'
+        return None
+
+    def _park_line_breach(self, q_park):
+        """
+        How far PARK's line from HOME into `q_park` dips too low, in metres.
+
+        0.0 when it does not. Too low is below the higher of
+        PARK_TABLE_CLEARANCE and the lowest point of the arm at rest: the
+        line may come down to 10 mm off the table freely, and lower only as
+        low as the operator's own rest pose goes. Any link or tool corner
+        counts, gripper jaws across their range, as for the body guard.
+        """
+        z_rest, _ = self.hull.lowest(self.fk_solver, self._to_jnt(q_park))
+        floor = min(PARK_TABLE_CLEARANCE, z_rest)
+        worst = 0.0
+        for s in np.linspace(0.0, 1.0, PARK_LINE_SAMPLES):
+            q = [h + s * (p - h) for h, p in zip(self.home_q, q_park)]
+            z, _ = self.hull.lowest(self.fk_solver, self._to_jnt(q))
+            worst = max(worst, floor - z)
+        return worst
+
+    def _on_set_park(self, _msg):
+        result = self._set_park_here()
+        self.park_result_pub.publish(String(data=result))
+
+    def _set_park_here(self):
+        """
+        SET REST POSE (D-035): make where the arm is now the park pose.
+
+        For what is fitted (park_param), saved in park_store so the next
+        stack and arm_power use it too, and in force at once. Whether the
+        arm stays put there when the power is cut is the operator's call;
+        what is checked is PARK's way there, which runs without the body
+        guard: the joint limits, and _park_line_breach. Returns one of
+        PARK_RESULTS.
+        """
+        log = self.get_logger()
+        if not self.park_store:
+            log.warn('SET REST POSE: no park_store, so nowhere to keep it')
+            return PARK_NO_STORE
+        if self.mode in (MODE_HOME, MODE_PARK):
+            log.warn(f'SET REST POSE: refused while {self.mode} is under way')
+            return PARK_MOVING
+        if self.q_meas is None or self._feedback_is_stale():
+            log.warn('SET REST POSE: no fresh /joint_states to take the pose from')
+            return PARK_NO_POSITION
+        if not self.home_q:
+            log.warn('SET REST POSE: PARK descends from HOME, and there is none')
+            return PARK_NO_HOME
+        q = [float(v) for v in self.q_meas]
+        why = self._park_unusable(q)
+        if why:
+            log.warn(f'SET REST POSE: refused, {why}')
+            return PARK_OUTSIDE_LIMITS
+        breach = self._park_line_breach(q)
+        if breach > PARK_LINE_TOLERANCE:
+            log.warn(
+                f"SET REST POSE: refused, PARK's line from HOME would take the "
+                f'arm {breach * 1000:.1f} mm lower than both its rest and '
+                f'{PARK_TABLE_CLEARANCE * 1000:.0f} mm off the table')
+            return PARK_PATH_TOO_LOW
+        try:
+            save_park_pose(self.park_store, self.park_param, q)
+        except OSError as error:
+            log.error(f'SET REST POSE: could not write {self.park_store}: {error}')
+            return PARK_NOT_SAVED
+        self.park_q = q
+        self._publish_park()
+        log.info(f'SET REST POSE: {self.park_param} is now '
+                 f'{[round(v, 4) for v in q]}, saved in {self.park_store}')
+        return PARK_SET
+
+    def _publish_park(self):
+        msg = JointState()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        if self.park_q:
+            msg.name = list(self.joint_names)
+            msg.position = list(self.park_q)
+        self.park_pub.publish(msg)
+
     def _tick_park(self):
         """
         PARK: HOME first, then one slow straight line into park_positions.
 
         HOME is guarded as ever; the body guard is off for that line alone.
-        The park pose is a resting pose the arm survives a power cut in. On
+        The park pose is a resting pose the arm survives a power cut in,
+        or the operator's own from SET REST POSE (_set_park_here). On
         the real myCobot it lies OUTSIDE the body guard - link5 5.4 cm under
         the floor bound, the tool 7 mm below the base plane, 2026-10-11 - so
         a guarded move could never end there. The line only ever starts

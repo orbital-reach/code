@@ -53,6 +53,7 @@ import yaml
 from arm_station.health.assessment import DEFAULT_REQUIRED_CONTROLLERS
 from arm_station.power import arm_sequence as seq
 from arm_station.power import tool as tools
+from arm_station.power import rest_pose
 from arm_station.power.plug import MatterPlug
 
 LATCHED = QoSProfile(depth=1,
@@ -133,6 +134,14 @@ def read_park_pose(path, end_effector='none'):
         return None
     park = [float(v) for v in park]
     return park if len(park) == len(ARM_JOINTS) else None
+
+
+def park_pose(teleop_config, end_effector='none', store=None):
+    """The park pose in force for `end_effector`: SET REST POSE's if one was
+    saved in `store` for it (D-035), else mycobot_teleop.yaml's. None if
+    neither has one. Teleop makes the same choice at its start."""
+    saved = read_park_pose(store, end_effector) if store else None
+    return saved if saved is not None else read_park_pose(teleop_config, end_effector)
 
 
 def within(pose, target, tolerance_rad):
@@ -320,7 +329,10 @@ class ArmPower(Node):
 
         self._teleop_config = teleop_config
         self._tool = end_effector
-        park = read_park_pose(teleop_config, end_effector)
+        # SET REST POSE's poses (D-035), which win over the shipped ones.
+        self._rest_store = str(self.declare_parameter(
+            'rest_store', str(rest_pose.rest_poses_file())).value)
+        park = park_pose(teleop_config, end_effector, self._rest_store)
         if park is None:
             raise RuntimeError(
                 f'no usable {park_key(end_effector)} in {teleop_config}: '
@@ -349,6 +361,10 @@ class ArmPower(Node):
         self._tool_pub = self.create_publisher(String, '/station/arm/tool', LATCHED)
         self.create_subscription(String, '/station/arm/tool_request',
                                  self._on_tool_request, REQUEST)
+        # SET REST POSE changed teleop's park pose (D-035): judge 'parked'
+        # by the new one from now on, or OFF would wait for the old.
+        self.create_subscription(String, '/arm_teleop/park_result',
+                                 self._on_park_result, REQUEST)
         self._publish_tool()
         self._report(seq.UNKNOWN)
 
@@ -367,6 +383,16 @@ class ArmPower(Node):
 
     def _on_tool_request(self, msg) -> None:
         self._ask(('tool', str(msg.data)))
+
+    def _on_park_result(self, msg) -> None:
+        if msg.data != 'SET':
+            return
+        park = park_pose(self._teleop_config, self._tool, self._rest_store)
+        if park is None:
+            return
+        self._link.park = park
+        self.get_logger().info(
+            f'rest pose set for {self._tool}: {[round(v, 4) for v in park]}')
 
     def _publish_tool(self) -> None:
         self._tool_pub.publish(String(data=self._tool))
@@ -435,7 +461,7 @@ class ArmPower(Node):
             self.get_logger().info(f'{tool} is already the tool')
             self._publish_tool()
             return True
-        park = read_park_pose(self._teleop_config, tool)
+        park = park_pose(self._teleop_config, tool, self._rest_store)
         if park is None:
             self.get_logger().error(
                 f'no usable {park_key(tool)} in {self._teleop_config}: '

@@ -16,7 +16,7 @@ from rclpy.node import Node
 from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
                        qos_profile_sensor_data)
 from rclpy.signals import SignalHandlerOptions
-from sensor_msgs.msg import CameraInfo, CompressedImage, Image, Joy
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState, Joy
 from std_msgs.msg import Bool, Empty, String
 
 from arm_interfaces.msg import LightScene
@@ -121,6 +121,11 @@ class StationBridge(QObject):
     lights_state_changed = pyqtSignal(str)
     # The sound node's state, a sound/state.py code (D-033).
     sound_state_changed = pyqtSignal(str)
+    # The rest pose (D-035): whether teleop has a park pose for what is
+    # fitted, and what it answered SET REST POSE (cartesian_teleop's
+    # PARK_RESULTS).
+    rest_pose_known = pyqtSignal(bool)
+    rest_result = pyqtSignal(str)
 
     def __init__(self, node_name: str = 'station_gui', cameras=()):
         super().__init__()
@@ -271,6 +276,18 @@ class StationBridge(QObject):
             String, SOUND_STATE_TOPIC,
             lambda msg: self.sound_state_changed.emit(str(msg.data)), LATCHED)
         self._attention_pub = self._node.create_publisher(Bool, ATTENTION_TOPIC, LATCHED)
+        # SET REST POSE (D-035): a request, never latched - replayed to a
+        # restarted teleop it would make wherever the arm then is the rest
+        # pose. The pose in force is latched state; the answer is not.
+        self._set_rest_pub = self._node.create_publisher(
+            Empty, '/arm_teleop/set_park', QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
+        self._node.create_subscription(
+            JointState, '/arm_teleop/park',
+            lambda msg: self.rest_pose_known.emit(len(msg.position) > 0), LATCHED)
+        self._node.create_subscription(
+            String, '/arm_teleop/park_result',
+            lambda msg: self.rest_result.emit(str(msg.data)),
+            QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE))
 
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self._node)
@@ -500,6 +517,13 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._attention_pub.publish(Bool(data=bool(wanted)))
+
+    def request_set_rest(self) -> None:
+        """Ask teleop to make where the arm is now its rest pose (D-035).
+        It answers on /arm_teleop/park_result, or not."""
+        if self._node is None:
+            return
+        self._set_rest_pub.publish(Empty())
 
     def request_lidar_clear(self) -> None:
         """Ask the lidar's cloud_builder to start its cloud over."""

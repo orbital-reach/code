@@ -88,6 +88,9 @@
                     rplidar_c1 the lidar's own nodes, and its driver on the
                     camera Pi, start and stop with this stack, and PARK
                     uses park_positions_lidar."/>
+  <arg name="park_store" default="none"
+       description="Where SET REST POSE saves the rest poses it sets (D-035):
+                    a ROS parameter file. none: nowhere."/>
   <arg name="camera" default="none"
        description="Where wrist-camera images come from: usb (a UVC camera on
                     this machine) or none. NOT sim - that branch needs a
@@ -194,6 +197,9 @@
     <!-- Picks PARK's pose: park_positions_<end_effector> when one is fitted,
          park_positions_lidar when the lidar is (park_tool, above). -->
     <param name="end_effector" value="$(var park_tool)"/>
+    <!-- Where SET REST POSE keeps the rest poses it sets (D-035). arm_stack.sh
+         names a file for the real arm; none, the default, is nowhere. -->
+    <param name="park_store" type="str" value="$(var park_store)"/>
   </node>
 
   <!-- The walls, drawn. Same node and same YAML as under Gazebo. Without this

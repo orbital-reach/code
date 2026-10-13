@@ -74,8 +74,12 @@ select_arm() {
       # lidar (D-031): the lidar on the flange, its own PARK pose.
       ARM_END_EFFECTOR="${ARM_END_EFFECTOR:-none}"
       tool_args "$ARM_END_EFFECTOR"
+      # Where SET REST POSE keeps the rest poses it sets, one per tool
+      # (D-035). The real arm's only: a pose set on the screen arm would
+      # otherwise become the real one's. power/rest_pose.py names the same file.
       ROBOT_ARGS=(hardware_plugin:=joint_state_topic_hardware_interface/JointStateTopicSystem
-                  "${TOOL_ARGS[@]}")
+                  "${TOOL_ARGS[@]}"
+                  park_store:="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/rest_poses.yaml")
       [ -n "${MYCOBOT_HOST:-}" ] || arm_die "ARM_HARDWARE=mycobot, but no MYCOBOT_HOST says where the arm is.
        Set it in ${ARM_STATION_ROS_ENV:-~/.config/arm_station/ros.env} (docs/mycobot-hardware.md section 2)."
       ;;
