@@ -1782,3 +1782,12 @@ operators discretion".
 **What would overturn it:** a rest pose the arm cannot hold, if droop turns
 out to matter more than the operator expects, which points at measuring
 the pose after a power cut, as 2026-10-11 did for the bare one.
+
+### D-036 · The arm says when it hits something: a red notice, and a halt when hard
+*2026-10-13 — STUB, claimed before the code cites it.*
+
+The operator: a collision is a big red notice in the log and the arm keeps
+going, because picking things up is meant to touch them; a collision large
+enough stops the arm until STOP is pressed again. "Large enough" is 3x the
+notice's current limit, for now. Detected from the servos' own replies
+(`arm_hardware/contact_detector.py`, `docs/mycobot-hardware.md` section 14).
