@@ -197,3 +197,91 @@ def test_clear_scan_lives_in_the_arm_view(qapp):
     ops = OpsView()
     assert ops.lidar_clear_button.text() == LIDAR_CLEAR_TEXT
     assert ops.arm_panel.isAncestorOf(ops.lidar_clear_button)
+
+
+# --- the TOOL dropdown and Step & scan (D-031) -------------------------------
+
+def test_the_tool_dropdown_waits_for_arm_power(qapp):
+    """With nobody to ask, there is no dropdown."""
+    ops = OpsView()
+    assert ops.tool_box.isHidden() and ops.tool_label.isHidden()
+
+
+def test_arm_powers_report_draws_the_dropdown(qapp):
+    ops = OpsView()
+    ops.set_tool('flexible_gripper')
+    assert not ops.tool_box.isHidden()
+    assert ops.tool_box.currentData() == 'flexible_gripper'
+    assert ops.step_mode_box.isHidden()          # not the lidar
+
+
+def test_step_and_scan_shows_only_with_the_lidar(qapp):
+    ops = OpsView()
+    ops.set_tool('lidar')
+    assert not ops.step_mode_box.isHidden()
+    ops.set_tool('none')
+    assert ops.step_mode_box.isHidden()
+
+
+def test_picking_a_tool_asks_then_sends_and_snaps_back(qapp):
+    ops = OpsView()
+    ops.set_tool('flexible_gripper')
+    asked, sent = [], []
+    ops.confirm_tool = lambda tool: asked.append(tool) or True
+    ops.tool_requested.connect(sent.append)
+    index = ops.tool_box.findData('lidar')
+    ops.tool_box.setCurrentIndex(index)
+    ops.tool_box.activated.emit(index)
+    assert asked == ['lidar'] and sent == ['lidar']
+    # Still showing what is fitted until arm_power says otherwise.
+    assert ops.tool_box.currentData() == 'flexible_gripper'
+
+
+def test_saying_no_sends_nothing(qapp):
+    ops = OpsView()
+    ops.set_tool('flexible_gripper')
+    sent = []
+    ops.confirm_tool = lambda tool: False
+    ops.tool_requested.connect(sent.append)
+    index = ops.tool_box.findData('lidar')
+    ops.tool_box.activated.emit(index)
+    assert sent == []
+
+
+def test_picking_what_is_fitted_asks_nothing(qapp):
+    ops = OpsView()
+    ops.set_tool('lidar')
+    ops.confirm_tool = lambda tool: pytest.fail('asked about the fitted tool')
+    ops.tool_box.activated.emit(ops.tool_box.findData('lidar'))
+
+
+def test_the_dropdown_waits_while_arm_power_is_busy(qapp):
+    ops = OpsView()
+    ops.set_tool('lidar')
+    ops.set_tool_busy(True)
+    assert not ops.tool_box.isEnabled()
+    ops.set_tool_busy(False)
+    assert ops.tool_box.isEnabled()
+
+
+def test_steps_only_with_the_lidar_and_the_box_ticked(qapp):
+    ops = OpsView()
+    ops.set_tool('lidar')
+    ops.set_step_mode(True)
+    assert ops.step_active()
+    ops.set_step_mode(False)
+    assert not ops.step_active()
+    ops.set_step_mode(True)
+    ops.set_tool('flexible_gripper')
+    assert not ops.step_active()
+
+
+def test_showing_the_saved_choice_is_not_a_change(qapp):
+    ops = OpsView()
+    changed = []
+    ops.step_mode_changed.connect(changed.append)
+    ops.set_step_mode(True)
+    assert changed == []
+    ops.step_mode_box.click()
+    assert changed == [False]
+

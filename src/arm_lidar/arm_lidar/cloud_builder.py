@@ -28,6 +28,12 @@ and on 2026-10-12 scans kept landing at it for minutes after the station
 closed. Once /joint_states has been seen, a scan is used only while the
 newest is under fresh_s old; otherwise it is neither kept nor shown.
 
+STEP & SCAN, OR NOT (D-031). The station says which on
+/station/lidar/step_mode, latched: on (the default, and what this did
+before), a scan counts only once the arm has held still; off, every scan
+with a fresh pose counts, moving or not, for when the arm's motion is
+smooth enough to trust. The fresh-pose rule holds either way.
+
 /lidar/live is placed with the latest pose even while the arm moves, so it
 lags a fast move. It is for seeing where the lidar is looking, not for
 keeping.
@@ -212,6 +218,10 @@ class CloudBuilder(Node):
         self.create_subscription(JointState, '/joint_states', self.on_joints,
                                  10)
         self.create_service(Trigger, '/lidar/cloud/clear', self.on_clear)
+        self.step_mode = True
+        from std_msgs.msg import Bool
+        self.create_subscription(Bool, '/station/lidar/step_mode',
+                                 self.on_step_mode, latched)
         # The station's CLEAR SCAN: a request on a topic, as every station
         # button asks (station-contracts.md section 3), never latched.
         from std_msgs.msg import Empty
@@ -252,7 +262,7 @@ class CloudBuilder(Node):
             (t.x, t.y, t.z), (q.x, q.y, q.z, q.w))
         stamp = self.get_clock().now().to_msg()
         self.live_pub.publish(xyz_cloud(points, self.fixed_frame, stamp))
-        if not self.still.is_still(arrived):
+        if self.step_mode and not self.still.is_still(arrived):
             return
         self.cloud.add(points)
         if self.cloud.full and not self.said_full:
@@ -260,6 +270,13 @@ class CloudBuilder(Node):
             self.get_logger().warning(
                 'cloud is full at %d points; clear it to keep scanning'
                 % self.cloud.max_points)
+
+    def on_step_mode(self, msg):
+        """Follow the station's Step & scan box: only still scans count while on."""
+        self.step_mode = bool(msg.data)
+        self.get_logger().info('step & scan %s: %s' % (
+            'on' if self.step_mode else 'off',
+            'still scans only' if self.step_mode else 'every fresh scan'))
 
     def publish_cloud(self, force=False):
         """Publish the cloud if it changed since last time."""

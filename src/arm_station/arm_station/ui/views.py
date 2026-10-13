@@ -6,7 +6,8 @@ what lets the same widgets serve both the two-monitor and one-monitor layouts.
 """
 
 from PyQt5.QtCore import pyqtSignal, Qt
-from PyQt5.QtWidgets import QPushButton, QSplitter, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import (QCheckBox, QComboBox, QLabel, QMessageBox,
+                             QPushButton, QSplitter, QVBoxLayout, QWidget)
 
 from arm_station.health import codes
 from arm_station.health.log_model import short_name
@@ -51,12 +52,31 @@ class CamerasView(QWidget):
 LIDAR_CLEAR_TEXT = 'CLEAR SCAN'
 LIDAR_CLEAR_TOOLTIP = 'Forget the lidar\'s points and start a new scan'
 
+# What is on the flange (D-031): the station's words for arm_power's tools
+# (power/tool.py), in the order the dropdown lists them.
+TOOL_CHOICES = (('Gripper', 'flexible_gripper'), ('Lidar', 'lidar'),
+                ('Nothing', 'none'))
+TOOL_LABEL = 'TOOL'
+TOOL_CONFIRM = ('Change what is on the arm to: {name}?\n\n'
+                'The station restarts the arm\'s controls with it. The arm '
+                'stays where it is. Only do this with that tool fitted.')
+STEP_MODE_TEXT = 'Step && scan'
+STEP_MODE_TOOLTIP = ('On: the arm moves in short steps and stops to scan, '
+                     'and only still scans are kept. Off: it moves normally '
+                     'and every scan is kept.')
+
 
 class OpsView(QWidget):
 
     # Asks the lidar's cloud_builder to start over. Only asks: the cloud in
     # the ARM VIEW emptying is the answer.
     lidar_clear_requested = pyqtSignal()
+    # Asks arm_power to restart with another tool on the flange (D-031).
+    # Only asks: the dropdown moves when arm_power says the tool did.
+    tool_requested = pyqtSignal(str)
+    # Step & scan on or off: the operator's choice, saved and published by
+    # station_app.
+    step_mode_changed = pyqtSignal(bool)
 
     def __init__(self, arm_view_side='left', mission_store=None,
                  contract=None, scheme=None, arm_body=None, parent=None):
@@ -72,6 +92,25 @@ class OpsView(QWidget):
         self.arm_panel = ArmViewDrawer(self.arm_body, side=arm_view_side)
         # Shown only while a lidar cloud exists: with no lidar it would be a
         # button that does nothing, which is worse than no button.
+        # TOOL: hidden until arm_power says what is fitted - with no
+        # arm_power there is nobody to ask.
+        self._tool = None
+        self.tool_label = QLabel(TOOL_LABEL)
+        self.tool_label.setObjectName('toolLabel')
+        self.tool_box = QComboBox()
+        self.tool_box.setObjectName('toolChoice')
+        for name, tool in TOOL_CHOICES:
+            self.tool_box.addItem(name, tool)
+        self.tool_box.activated.connect(self._on_tool_picked)
+        self.step_mode_box = QCheckBox(STEP_MODE_TEXT)
+        self.step_mode_box.setObjectName('lidarStepMode')
+        self.step_mode_box.setToolTip(STEP_MODE_TOOLTIP)
+        self.step_mode_box.toggled.connect(self.step_mode_changed)
+        for widget in (self.tool_label, self.tool_box, self.step_mode_box):
+            widget.setVisible(False)
+            self.arm_panel.add_header_widget(widget)
+        # The confirmation, a seam: tests answer it without a dialog.
+        self.confirm_tool = self._confirm_tool
         self.lidar_clear_button = QPushButton(LIDAR_CLEAR_TEXT)
         self.lidar_clear_button.setObjectName('lidarClear')
         self.lidar_clear_button.setToolTip(LIDAR_CLEAR_TOOLTIP)
@@ -128,6 +167,50 @@ class OpsView(QWidget):
         layout.setSpacing(10)
         layout.addWidget(self.rows, 1)
         layout.addWidget(self.log_panel)
+
+    def set_tool(self, tool) -> None:
+        """arm_power reported the tool. The dropdown is drawn from this alone."""
+        index = self.tool_box.findData(tool)
+        if index < 0:
+            return
+        self._tool = tool
+        self.tool_box.setCurrentIndex(index)
+        self.tool_label.setVisible(True)
+        self.tool_box.setVisible(True)
+        self.step_mode_box.setVisible(tool == 'lidar')
+
+    def step_active(self) -> bool:
+        """Return True when held motion should go out in steps (D-031)."""
+        return self._tool == 'lidar' and self.step_mode_box.isChecked()
+
+    def set_tool_busy(self, busy: bool) -> None:
+        """No picking while arm_power is changing something already."""
+        self.tool_box.setEnabled(not busy)
+
+    def set_step_mode(self, on: bool) -> None:
+        """Show the saved choice, without announcing it as a change."""
+        self.step_mode_box.blockSignals(True)
+        self.step_mode_box.setChecked(bool(on))
+        self.step_mode_box.blockSignals(False)
+
+    def _on_tool_picked(self, index: int) -> None:
+        tool = self.tool_box.itemData(index)
+        # Back to what is fitted: it moves when arm_power says so, not when
+        # the operator picks, as the mode dropdown does.
+        current = self.tool_box.findData(self._tool)
+        if current >= 0:
+            self.tool_box.setCurrentIndex(current)
+        if tool is None or tool == self._tool:
+            return
+        if self.confirm_tool(tool):
+            self.tool_requested.emit(tool)
+
+    def _confirm_tool(self, tool) -> bool:
+        name = dict((t, n) for n, t in TOOL_CHOICES).get(tool, tool)
+        answer = QMessageBox.question(
+            self, 'Change the tool', TOOL_CONFIRM.format(name=name),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return answer == QMessageBox.Yes
 
     def set_lidar_available(self, available: bool) -> None:
         """Show CLEAR SCAN while something publishes the lidar's cloud."""

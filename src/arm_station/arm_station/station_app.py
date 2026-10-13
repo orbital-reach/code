@@ -9,6 +9,7 @@ import argparse
 import os
 import signal
 import sys
+import time
 
 from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QApplication
@@ -20,9 +21,11 @@ from arm_station.control import gamepad as control_gamepad
 from arm_station.control import joints as arm_joints
 from arm_station.control import scheme as control_scheme
 from arm_station.control.contract import ContractError, JoyContract
+from arm_station.lidar_mode import read_step_mode, save_step_mode, StepGate
 from arm_station.lights.director import LightingDirector
 from arm_station.lights.settings import load_settings as load_light_settings
 from arm_station.missions.store import MissionStore, data_root
+from arm_station.power import arm_sequence
 from arm_station.ui.shell import ShellController
 from arm_station.ui.theme import load_stylesheet
 
@@ -252,7 +255,15 @@ def main(argv=None) -> int:
         bridge.joints_changed.connect(panel.set_joints)
         bridge.selected_joint_changed.connect(panel.set_selected_joint)
         panel.joint_requested.connect(bridge.request_joint)
-        panel.joy_ready.connect(bridge.publish_joy)
+        # Step & scan (D-031): with the lidar fitted and step mode on, a held
+        # push goes out in steps with pauses to scan. Buttons always pass.
+        step_gate = StepGate()
+
+        def send_joy(axes, buttons):
+            if shell.ops_view.step_active():
+                axes = step_gate.apply(axes, time.monotonic())
+            bridge.publish_joy(axes, buttons)
+        panel.joy_ready.connect(send_joy)
 
         # The gamepad drives the panel, never /joy itself (D-027). It is told
         # what the arm reports exactly as the panel is.
@@ -338,6 +349,22 @@ def main(argv=None) -> int:
         # the ARM VIEW is the answer. Shown only while there is a cloud.
         shell.ops_view.lidar_clear_requested.connect(
             bridge.request_lidar_clear)
+        # The tool on the flange (D-031): the dropdown asks arm_power, is
+        # drawn from its answer, and waits while arm_power is busy.
+        bridge.tool_changed.connect(shell.ops_view.set_tool)
+        bridge.arm_power_changed.connect(
+            lambda state: shell.ops_view.set_tool_busy(state in arm_sequence.BUSY))
+        shell.ops_view.tool_requested.connect(bridge.request_tool)
+        # Step & scan, remembered (lidar_mode.py) and told to the cloud
+        # builder, which keeps only still scans while it is on.
+        step_on = read_step_mode()
+        shell.ops_view.set_step_mode(step_on)
+        bridge.publish_step_mode(step_on)
+
+        def on_step_mode(on):
+            save_step_mode(on)
+            bridge.publish_step_mode(on)
+        shell.ops_view.step_mode_changed.connect(on_step_mode)
 
         camera_timer = QTimer()
         camera_timer.timeout.connect(

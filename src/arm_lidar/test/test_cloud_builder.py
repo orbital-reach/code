@@ -265,6 +265,7 @@ def bare_node(cb, buffer, still=True, fresh=True):
     node.tf_buffer = buffer
     node.cloud_pub, node.live_pub = FakePub(), FakePub()
     node.said_full = False
+    node.step_mode = True
     logger = FakeLogger()
     node.get_logger = lambda: logger
     node.get_clock = lambda: types.SimpleNamespace(
@@ -308,6 +309,30 @@ def test_a_stale_pose_places_nothing_not_even_live(cb):
     node.on_scan(scan((0, 1.0)))
     assert node.live_pub.sent == [] and len(node.cloud.array()) == 0
     assert '/joint_states' in node.get_logger().warnings[0]
+
+
+def test_with_step_mode_off_a_scan_while_moving_is_kept(cb):
+    # The Step & scan box off (D-031): every scan with a fresh pose counts.
+    node = bare_node(cb, FakeBuffer((0.0, 0.0, 0.0)), still=False)
+    node.step_mode = False
+    node.on_scan(scan((0, 1.0)))
+    assert len(node.cloud.array()) == 1
+
+
+def test_with_step_mode_off_a_stale_pose_is_still_refused(cb):
+    node = bare_node(cb, FakeBuffer((0.0, 0.0, 0.0)), still=False, fresh=False)
+    node.step_mode = False
+    node.on_scan(scan((0, 1.0)))
+    assert len(node.cloud.array()) == 0 and node.live_pub.sent == []
+
+
+def test_the_station_turns_step_mode_off_and_on(cb):
+    import types
+    node = bare_node(cb, FakeBuffer((0.0, 0.0, 0.0)))
+    node.on_step_mode(types.SimpleNamespace(data=False))
+    assert node.step_mode is False
+    node.on_step_mode(types.SimpleNamespace(data=True))
+    assert node.step_mode is True
 
 
 def test_the_cloud_is_republished_only_when_it_changed(cb):

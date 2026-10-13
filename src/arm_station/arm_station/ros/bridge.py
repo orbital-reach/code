@@ -73,6 +73,9 @@ CAMERA_QOS = qos_profile_sensor_data
 # cloud_builder owns both (docs/lidar.md section 10).
 LIDAR_CLOUD_TOPIC = '/lidar/cloud'
 LIDAR_CLEAR_TOPIC = '/station/lidar/clear'
+# Step & scan on or off (D-031): the GUI's choice, LATCHED so a cloud
+# builder started after the GUI still learns it.
+LIDAR_STEP_MODE_TOPIC = '/station/lidar/step_mode'
 
 
 class StationBridge(QObject):
@@ -100,6 +103,9 @@ class StationBridge(QObject):
     camera_pi_power_changed = pyqtSignal(str)
     # A code from power/arm_sequence.py, as arm_power reports it.
     arm_power_changed = pyqtSignal(str)
+    # The tool on the flange, a word from power/tool.py, as arm_power
+    # reports it (D-031).
+    tool_changed = pyqtSignal(str)
     # (axes, buttons) from the gamepad's reader (D-027). Raw: what each
     # index means is the gamepad layout's business, not the bridge's.
     gamepad_received = pyqtSignal(list, list)
@@ -177,6 +183,10 @@ class StationBridge(QObject):
         self._node.create_subscription(
             String, '/station/arm/power',
             lambda msg: self.arm_power_changed.emit(str(msg.data)), LATCHED)
+        # What is on the flange, latched by arm_power (D-031).
+        self._node.create_subscription(
+            String, '/station/arm/tool',
+            lambda msg: self.tool_changed.emit(str(msg.data)), LATCHED)
 
         # The gamepad, as game_controller_node reads it - on its own topic,
         # never /joy: the panel is the one /joy publisher and the gamepad
@@ -210,6 +220,13 @@ class StationBridge(QObject):
             QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
         # CLEAR SCAN. Volatile, never latched, for the same reason: a
         # replayed request would empty a restarted cloud_builder's cloud.
+        # The tool request (D-031). Volatile, never latched: a replay would
+        # restart a restarted arm_power's stack with it.
+        self._tool_pub = self._node.create_publisher(
+            String, '/station/arm/tool_request',
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
+        self._step_mode_pub = self._node.create_publisher(
+            Bool, LIDAR_STEP_MODE_TOPIC, LATCHED)
         self._lidar_clear_pub = self._node.create_publisher(
             Empty, LIDAR_CLEAR_TOPIC,
             QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
@@ -412,6 +429,18 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._lights_pub.publish(scene_from(requests))
+
+    def request_tool(self, tool: str) -> None:
+        """Ask arm_power to restart with `tool` on the flange (D-031)."""
+        if self._node is None:
+            return
+        self._tool_pub.publish(String(data=str(tool)))
+
+    def publish_step_mode(self, on: bool) -> None:
+        """Tell the cloud builder whether only still scans count."""
+        if self._node is None:
+            return
+        self._step_mode_pub.publish(Bool(data=bool(on)))
 
     def request_lidar_clear(self) -> None:
         """Ask the lidar's cloud_builder to start its cloud over."""
