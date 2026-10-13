@@ -20,7 +20,9 @@ When a mission is finished, MISSION ACCOMPLISHED does two new things:
 - **It can offer PLAY LUNAR LANDER.** In the mission editor, tick "Offer
   Lunar Lander on the finished page, for students waiting for the teacher".
   The button then shows on that mission's finished page, between LISTEN and
-  CHOOSE ANOTHER MISSION.
+  CHOOSE ANOTHER MISSION. **If it never shows, that mission is not ticked**:
+  every mission starts with it off, including every mission made before
+  2026-10-13. Options > "Change this mission", tick it, SAVE.
 
 The button opens the game in **its own window**. To stop, close the window,
 or press CLOSE GAME on its start page. Pressing the button again while the
@@ -162,6 +164,14 @@ All 2026-10-13. Each was caught before a commit, by a test or a render.
 - **SIGUSR1's default action ends a process.** So the game ignores it from
   its first line, before PyQt5 loads, and the station does not send it in
   the game's first 3 s.
+- **Off by default looks like not installed.** Once it was in the icon's
+  copy, the operator saw no Lunar Lander and asked whether to run `colcon
+  build`. It was installed, and the running station had it. No mission had
+  the box ticked, so no finished page had the button. The handoff had said
+  to tick a mission, as step 1 of a test list, not first. Hand over an
+  opt-in feature by opening with how to switch it on.
+  `station-gui-testing.md` s4 has the three checks, in order, for "I can't
+  see it".
 - **A lean limit that suited a still day failed on a windy one.** At 12
   degrees the test autopilot, correctly leaning into Europa's gusts to hold
   over a pad, crashed with half a tank left. Children will do the same; the

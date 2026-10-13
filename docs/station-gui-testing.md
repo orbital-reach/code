@@ -1569,6 +1569,73 @@ The same command with the absolute test path ran 658 tests. Cause not
 established. Pass absolute paths to a background run, and read the log's
 last line, not only the exit status of the wrapper.
 
+### Lessons from Lunar Lander and the teacher call (2026-10-13)
+
+**"I can't see the new feature" has three causes, and the third is the
+common one.** After D-034 was installed, the operator saw no Lunar Lander
+anywhere. Check them in this order:
+
+1. Is the icon's copy current? Run the `diff -rq` from "Which `arm_station`
+   the icon runs" just above. It was.
+2. Was the running station started after the build? Compare the station's
+   start time with the build's. **The installed `.py` files cannot tell
+   you**: setuptools keeps each source file's own mtime. The installed
+   `lander/app.py` read 11:05, from when it was edited, while the build ran
+   at 11:28. The build's time is in the name of its log folder, and on the
+   entry scripts it writes:
+
+   ```bash
+   readlink log/latest_build                       # that day: build_2026-10-13_11-28-06
+   ls -l --time-style=+%H:%M:%S install/arm_station/lib/arm_station/   # 11:28:10
+   ps -eo pid,lstart,args | /usr/bin/grep '[l]ib/arm_station/station$'  # 11:32:13
+   ```
+
+   The last prints nothing when no station is running, and does not match
+   `station_supervisor`. `latest_build` is the newest build of any package,
+   so check its log mentions `arm_station`.
+
+   It was: started at 11:32, four minutes after the build.
+3. **Is the feature off until someone switches it on?** PLAY LUNAR LANDER
+   shows only on a mission whose editor ticks it, and every existing mission
+   loads with it off. That was the whole answer. Whoever hands over an
+   opt-in feature should open with how to switch it on.
+
+**PyQt5 cannot fake a touch.** In PyQt5 here, `QTest` has no
+`createTouchDevice` (checked with `dir(QTest)`), and `QTouchEvent.TouchPoint`
+has no setters, so a test cannot build a two-finger `QTouchEvent`. Keep the
+touch handler thin: turn the touch points into positions and pass them to a
+plain method (`GameView.buttons_under`), then test that method. The touch
+path itself waits for a real touch screen.
+
+**`deleteLater` leaves the old widget on screen until the event loop runs.**
+Rebuilding a `QGridLayout`'s rows with `takeAt(0).widget().deleteLater()`
+drew the new rows over the old ones in an offscreen `grab()` straight after.
+`setParent(None)` takes a widget off the page at once. But after it, the
+layout item's `widget()` returns None, so a second call on the item fails:
+
+```
+AttributeError: 'NoneType' object has no attribute 'deleteLater'
+```
+
+Take the widget out of the item first: `cell = layout.takeAt(0).widget()`,
+then `cell.setParent(None)` and `cell.deleteLater()`.
+
+**`a && b && cmd & P=$!` backgrounds the whole list, not `cmd`.** A check of
+the installed game ran `D=$(mktemp -d) && cd $D && source ... && ros2 run
+arm_station lander > $D/out.log 2>&1 & P=$!`. `$!` was the PID of a subshell
+running the whole list, and `D` was set only inside it. The check read the
+log at `/out.log` and reported the subshell's death by SIGTERM as the
+game's exit:
+
+```
+ugrep: warning: /out.log: No such file or directory
+```
+
+with `exit after SIGTERM: 143`. Nothing was wrong with the game, which a
+correct run then showed. Make assignments, `cd` and `source` separate
+statements, and put `&` on the one command whose PID you want. CLAUDE.md's
+"signal the PID you captured at launch (`$!`)" assumes `$!` is that command.
+
 ## 5. What the Pi actually has
 
 ```

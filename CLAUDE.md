@@ -241,6 +241,15 @@ the doubled one matched a real backslash. Inside a quoted heredoc, write
 Python exactly as in a `.py` file: `r'\b'`. A bare `assert n == 5` cannot
 tell a wrong expectation from a broken counter: **write `assert n == 5, n`**,
 and the traceback shows which.
+Three more on 2026-10-13 (the lander session), all stopped before writing,
+with `git diff --stat` empty each time. `'lander_game': mission.lander_game`
+is one line with the name on it twice: the `CAMERA_RESTART_FAILED` trap
+again (9 expected, 10 there). Then a plain miscount, 6 for 5. The third is
+new: `re.findall(r'\blander\.', t)`, meant to count the uses of a local
+`lander`, also counted the import `arm_station.lander.launcher`, because
+`\b` sits between a dot and a letter. **A word boundary is not a name
+boundary.** For a name that may also appear inside a dotted path, anchor with
+`(?<![\w.])lander\.`.
 Twice more on 2026-10-13 (the starfield session), both stopped before
 writing: `gripper_camera` expected 3 where a docstring mention and its
 `def` made 2, a use counted that the edit never added; and
@@ -299,6 +308,7 @@ bring-up, and twice after:
 | "the ESP32 boots in about 4 s after the plug switches on" (2026-10-13, told to the operator, and drafted into `docs/led-strips/README.md`) | it first ANSWERED 8 s after the plug reported on, both times, reporting an uptime of 4 s at that moment; checks are 5 s apart, so 8 s is an upper bound and the boot time itself is unknown | nothing: caught on re-reading the log against the draft before the commit. An uptime is not a latency: say which clock a number came from |
 | "at HOME the arrows are exactly where they were before" (2026-10-13, told to the user with `99e4e4d`) | measured, but on the mock stack, whose HOME is not the station's (`station-gui-testing.md` s4, 2026-10-13); at the station's HOME, which points the head straight down, blue was 45.0° off the gripper's faces | the user saw the offset and asked again: one more round, and a rule replaced. A check in a configuration the user does not run is not a finding about theirs |
 | "`test_camera_frame.py`: 29" (2026-10-13, drafted into the roadmap's evidence) | 46: its tests run once per end effector | nothing: `grep -c` on the run's log before the commit |
+| "a peer's `colcon build` ran at ~11:55" (2026-10-13: a time relayed by another session, copied into this session's memory as fact) | `log/build_2026-10-13_11-28-06`, the install's entry scripts stamped 11:28:10, and the clock read 11:38 when it was checked | nothing, but only because the log was read: the station had been started at 11:32, so at "11:55" it would have looked like old code, and the operator, who could not see the new feature, would have been sent to rebuild for nothing. Why they could not see it was that it is off until a mission ticks it (`docs/lander.md` s6). A time someone tells you is a claim too: read the log |
 
 **The second one is the lesson, because the arithmetic was right.** Ping really
 is ~1 ms. The model was incomplete — the relay's own single-threaded
@@ -500,6 +510,13 @@ editing. Nothing broke, because it was caught early. Two rules:
   forever (`station-gui-testing.md` s4, "reload"; measured on a copy, not
   in their run). Check `git status` before blaming your own change, and run
   under `timeout` with `-v` into a log, so a hang names its test.
+- **Their build installs your uncommitted files.** `colcon build` copies
+  whatever is in `src/` at that moment into `install/`, and the desktop icon
+  runs that. On 2026-10-13 the sound session built `arm_station` while the
+  lander session's uncommitted schema-4 `model.py` and seed missions were in
+  the tree, and said so in a message. It did no harm only because the change
+  was compatible. Before building, run `git status` for files you did not
+  touch; if there are any, ask that session first, or build after it commits.
 
 A symlink-installed package makes this worse: a saved edit is live at once for
 every session and for the desktop icon. `docs/station-gui-testing.md` section
