@@ -11,6 +11,9 @@
        mount is still built so the robot here is the same robot the sim and
        the real arm use, bracket, 6 mm of extra reach and all. -->
   <arg name="camera_mount" default="arducam_wrist"/>
+  <!-- A lidar on the flange instead of a gripper: rplidar_c1 or none
+       (D-030; arm_description/urdf/arm.urdf.xacro). -->
+  <arg name="lidar_mount" default="none"/>
   <!-- RViz is the only viewport this stack has, so it defaults on - but it is
        also the most expensive process in the graph, and on the Raspberry Pi it
        is the difference between a responsive stack and a sluggish one. Set
@@ -20,7 +23,7 @@
 
   <let name="urdf_path" value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
-       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount)')"/>
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount) lidar_mount:=$(var lidar_mount)')"/>
   <!-- Single source of truth for controller config, shared with the teleop
        bringup (robot.launch.xml, which includes this file) and with the Gazebo
        stack, so none of them can drift out of sync again. -->

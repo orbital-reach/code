@@ -82,6 +82,12 @@
                     Built even when no camera is streaming, because it is real
                     geometry: it pushes the tcp 6 mm further out, and the IK
                     must know that whether or not anything is watching."/>
+  <arg name="lidar_mount" default="none"
+       description="A lidar on the flange instead of a gripper: rplidar_c1
+                    or none (D-030). Needs end_effector none. With
+                    rplidar_c1 the lidar's own nodes, and its driver on the
+                    camera Pi, start and stop with this stack, and PARK
+                    uses park_positions_lidar."/>
   <arg name="camera" default="none"
        description="Where wrist-camera images come from: usb (a UVC camera on
                     this machine) or none. NOT sim - that branch needs a
@@ -124,6 +130,7 @@
     <arg name="hardware_plugin" value="$(var hardware_plugin)"/>
     <arg name="end_effector" value="$(var end_effector)"/>
     <arg name="camera_mount" value="$(var camera_mount)"/>
+    <arg name="lidar_mount" value="$(var lidar_mount)"/>
     <arg name="rviz" value="$(var rviz)"/>
   </include>
 
@@ -131,6 +138,7 @@
            if="$(var real_arm)">
     <arg name="end_effector" value="$(var end_effector)"/>
     <arg name="camera_mount" value="$(var camera_mount)"/>
+    <arg name="lidar_mount" value="$(var lidar_mount)"/>
     <arg name="rviz" value="$(var rviz)"/>
   </include>
 
@@ -141,10 +149,15 @@
        different robot from the one the controllers are driving. Exactly the
        same hazard sim_teleop.launch.xml carries; keep the two arg lists in
        step by hand. -->
+  <!-- Which PARK pose teleop uses: the lidar's when one is mounted, since
+       its description has end_effector none and the bare pose would put
+       the lidar 37 mm into the table (mycobot_teleop.yaml). -->
+  <let name="park_tool"
+       value="$(eval '\'lidar\' if \'$(var lidar_mount)\' != \'none\' else \'$(var end_effector)\'')"/>
   <let name="urdf_path"
        value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
-       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount)')"/>
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount) lidar_mount:=$(var lidar_mount)')"/>
 
   <!-- NOTHING in this file sets use_sim_time, and that is the point. Every
        node here runs on wall time because there is no /clock publisher
@@ -178,8 +191,9 @@
     <param name="default_mode" value="$(var default_mode)"/>
     <param name="tip_link" value="$(var tip_link)"/>
     <param name="enforce_enclosure" value="$(var enclosure)"/>
-    <!-- Picks PARK's pose: park_positions_<end_effector> when one is fitted. -->
-    <param name="end_effector" value="$(var end_effector)"/>
+    <!-- Picks PARK's pose: park_positions_<end_effector> when one is fitted,
+         park_positions_lidar when the lidar is (park_tool, above). -->
+    <param name="end_effector" value="$(var park_tool)"/>
   </node>
 
   <!-- The walls, drawn. Same node and same YAML as under Gazebo. Without this
@@ -229,6 +243,14 @@
        (keyboard:=false). -->
   <node pkg="arm_teleop" exec="keyboard_teleop" name="keyboard_teleop"
         output="screen" if="$(var keyboard)"/>
+
+  <!-- The lidar tool setup (D-030): its slice view, cloud builder and its
+       driver on the camera Pi, for as long as this stack runs. The
+       description carries lidar_link, so no stopgap mount. -->
+  <include file="$(find-pkg-share arm_lidar)/launch/lidar_views.launch.xml"
+           unless="$(equals $(var lidar_mount) none)">
+    <arg name="driver" value="pi"/>
+  </include>
 
   <!-- Camera source. usb or none here; the sim branch needs Gazebo running
        and is reached through the sim launch files instead. -->
