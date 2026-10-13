@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (QMainWindow, QMessageBox, QSplitter,
 
 from arm_station.control import gamepad as gp
 from arm_station.health import codes
+from arm_station.lights import plan as lights_plan
 from arm_station.power import shutdown as sd
 from arm_station.ui import pin_dialog
 from arm_station.ui.shutdown_page import ShutdownPage
@@ -27,6 +28,7 @@ SHUTDOWN_ASK = 'Shut the station down?'
 SHUTDOWN_ARM = ('The real arm moves to its resting position by itself, then '
                 'switches off. Keep hands clear of it.')
 SHUTDOWN_CAMERAS = 'The camera computer switches off.'
+SHUTDOWN_LIGHTS = 'The room lights switch off.'
 SHUTDOWN_CLOSES = 'Then the station closes. This takes a minute or two.'
 SHUTDOWN_CLOSES_NOW = 'The station closes.'
 # The icon switches the arm and the camera Pi back on (D-026).
@@ -107,10 +109,14 @@ class ShellController:
 
         # SHUT DOWN (D-025). The arm is asked through the control panel, as
         # TURN ARM OFF asks, and the cameras through their panel's signal.
+        # The lights (D-030) have no panel: station_app points
+        # ask_lights_off at the bridge where lights.toml names their plug.
         panel = self.ops_view.control_panel
+        self.ask_lights_off = lambda: None
         self.shutdown = sd.StationShutdown({
             sd.ARM: lambda: panel.switch_arm(False),
             sd.CAMERAS: self.cameras_view.panel.power_off_requested.emit,
+            sd.LIGHTS: lambda: self.ask_lights_off(),
         })
         self._on_closed = on_closed or (lambda: None)
         self._closed = False
@@ -159,6 +165,14 @@ class ShellController:
         panel.set_arm_power(state)
         self._log.note_arm_power(state)
 
+    def set_lights_power(self, state: str) -> None:
+        """The lights node's report, for SHUT DOWN only. station_app connects
+        it only where lights.toml names a plug; NOT_CONFIGURED (no password)
+        is a node that cannot switch it, so it is not in the run either."""
+        if state == lights_plan.NOT_CONFIGURED:
+            return
+        self._shutdown_heard(sd.LIGHTS, state)
+
     def note_gamepad(self, event: str) -> None:
         """The game controller switched on or off, or went quiet while on."""
         line = GAMEPAD_EVENTS.get(event)
@@ -205,6 +219,8 @@ class ShellController:
             parts.append(SHUTDOWN_ARM)
         if sd.CAMERAS in plan:
             parts.append(SHUTDOWN_CAMERAS)
+        if sd.LIGHTS in plan:
+            parts.append(SHUTDOWN_LIGHTS)
         if plan:
             parts += [SHUTDOWN_CLOSES, SHUTDOWN_NEXT_TIME]
         else:

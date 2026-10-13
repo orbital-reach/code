@@ -91,7 +91,7 @@ intended to land on button 4 as reserved.
 | `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
 | `/station/lights/scene` | `arm_interfaces/LightScene` | transient-local, depth 1, **latched on purpose** | the GUI (D-030) |
 | `/station/lights/state` | `std_msgs/String` | transient-local, depth 1 | `lights` |
-| `/station/lights/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI (SHUT DOWN, once wired) |
+| `/station/lights/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI (SHUT DOWN) |
 
 The two `camera_pi` topics are the RESTART CAMERAS button (invariant 5: the GUI
 asks, a node owns the SSH and the power plug). **The request is never latched**,
@@ -100,7 +100,9 @@ restarts. The state is one code from `power/sequence.py`, and the button is draw
 from it and never from the click. `remote-power.md` section 14 has the details;
 `test_camera_pi_power.py` holds both up.
 
-**SHUT DOWN (D-025) adds no topic of its own to the arm.** It asks `arm_power`
+**SHUT DOWN (D-025) adds no topic of its own to the arm.** Since 2026-10-13
+it ends with the room's lights (D-030): `/station/lights/power_request`
+false, judged by `POWERING_OFF` then `OFF`, after the camera Pi is `OFF`. It asks `arm_power`
 on `/station/arm/power_request`, as TURN ARM OFF does, and presses PARK the same
 way; then it asks `camera_pi_power` on `/station/camera_pi/shutdown`, also never
 latched, which halts the Pi and leaves its plug OFF. It judges both by their
@@ -158,7 +160,10 @@ the arm's and camera Pi's are (D-026). **`/station/lights/power_request` is
 never latched**, for the arm's reason: a replayed "off" would darken the room
 each time the node restarted. Off reports `POWERING_OFF` and then `OFF` only
 on the plug's SUCCESS, which is SHUT DOWN's test for a device (D-025); SHUT
-DOWN does not send it yet (2026-10-13). `test_lights.py` holds the node's rules.
+DOWN sends it as its last step, after the cameras (2026-10-13), and only
+where `lights.toml` names a plug: the shell is fed the lights' reports only
+then, and a node reporting `NOT_CONFIGURED` is left out of the run.
+`test_lights.py` holds the node's rules, `test_station_shutdown.py` the order.
 
 `DiagnosticStatus` field usage, which is the whole reason no custom message was needed for health:
 

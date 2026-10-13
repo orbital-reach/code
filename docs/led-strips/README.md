@@ -174,7 +174,8 @@ Matter plug, **node 3**, paired with the same command as nodes 1 and 2
 `plug_node = 3` lets the node switch it: on at the station's start if it
 reads off, and off on `/station/lights/power_request`. The ESP32 can join it
 later on its own USB brick; it reboots to dim white, and the node re-sends
-the scene. SHUT DOWN does not switch it yet.
+the scene. SHUT DOWN switches it off last, after the arm and the cameras,
+and the station closes only once it reports `OFF` (2026-10-13).
 
 **`ONLINE` does not mean a scene arrived.** It means the ESP32 answers and
 holds what was last asked for, which is also true before anything has been

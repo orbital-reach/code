@@ -461,3 +461,95 @@ def test_the_cameras_request_is_its_own_topic_and_never_latched(qapp, private_ro
         assert len(sent) == 1
     finally:
         bridge.stop()
+
+
+# --- the room's lights, last (D-030) ----------------------------------------------
+
+from arm_station.lights import plan as lights  # noqa: E402
+from arm_station.lights.power import SWITCH_TRIES  # noqa: E402
+from arm_station.ui.shell import SHUTDOWN_LIGHTS  # noqa: E402
+
+
+def make_run_with_lights():
+    asked = []
+    clock = Clock()
+    run = sd.StationShutdown({d: (lambda d=d: asked.append(d)) for d in sd.ORDER},
+                             now=clock)
+    return run, asked, clock
+
+
+def test_the_lights_go_last_so_the_room_is_lit_while_the_arm_parks():
+    run, asked, _ = make_run_with_lights()
+    play(run, sd.ARM, arm.ON)
+    play(run, sd.CAMERAS, camera.UP)
+    play(run, sd.LIGHTS, lights.ONLINE)
+    assert run.plan() == (sd.ARM, sd.CAMERAS, sd.LIGHTS)
+    assert run.start()
+    play(run, sd.ARM, arm.CHECKING, arm.OFF)
+    play(run, sd.CAMERAS, camera.STOPPING)
+    assert asked == [sd.ARM, sd.CAMERAS], 'the lights went before the cameras were off'
+    play(run, sd.CAMERAS, camera.OFF)
+    assert asked == [sd.ARM, sd.CAMERAS, sd.LIGHTS]
+    play(run, sd.LIGHTS, lights.POWERING_OFF, lights.OFF)
+    assert run.finished and run.phase(sd.LIGHTS) == sd.OFF
+
+
+def test_lights_that_never_reported_are_not_in_the_run():
+    run, asked, _ = make_run_with_lights()
+    play(run, sd.ARM, arm.OFF)
+    play(run, sd.CAMERAS, camera.OFF)
+    assert run.plan() == ()
+    assert run.start() and run.finished and asked == []
+
+
+def test_a_lights_plug_that_will_not_switch_off_stops_the_run():
+    run, _, _ = make_run_with_lights()
+    play(run, sd.LIGHTS, lights.ONLINE)
+    assert run.start()
+    play(run, sd.LIGHTS, lights.POWERING_OFF, lights.FAILED_OFF)
+    assert run.failure == (sd.LIGHTS, lights.FAILED_OFF) and not run.finished
+    assert page.device_line(run, sd.LIGHTS) == (
+        'Room lights: Their plug did not switch off. Ask a grown-up.')
+
+
+def test_it_cannot_start_while_the_lights_plug_is_switching():
+    run, _, _ = make_run_with_lights()
+    play(run, sd.LIGHTS, lights.POWERING_ON)
+    assert not run.can_start()
+    play(run, sd.LIGHTS, lights.OFFLINE)
+    assert run.can_start()
+
+
+def test_the_lights_limit_never_cuts_a_slow_but_working_plug_short():
+    worst = SWITCH_TRIES * plug.CHIP_TOOL_TIMEOUT_S + plug.CHIP_TOOL_TIMEOUT_S  # + a lock wait
+    assert sd.LIMIT_S[sd.LIGHTS] > worst
+
+
+def test_the_confirmation_says_the_lights_go_off(station):
+    assert SHUTDOWN_LIGHTS in station.shell.shutdown_text((sd.LIGHTS,))
+    assert SHUTDOWN_LIGHTS not in station.shell.shutdown_text((sd.ARM,))
+
+
+def test_a_lights_node_with_no_password_is_left_out(station):
+    station.shell.set_lights_power(lights.NOT_CONFIGURED)
+    assert station.shell.shutdown.report(sd.LIGHTS) is None
+    station.shell.set_lights_power(lights.ONLINE)
+    assert sd.LIGHTS in station.shell.shutdown.plan()
+
+
+def test_a_whole_shut_down_with_the_lights_closes_only_once_they_are_off(station, contract):
+    lights_asked = []
+    station.shell.ask_lights_off = lambda: lights_asked.append(True)
+    station.shell.set_lights_power(lights.ONLINE)
+    station.shell.ops_view.shutdown_button.click()
+    station.shell.set_arm_power(arm.CHECKING)
+    station.shell.set_arm_power(arm.PARKING)
+    assert 'park' in station.pressed(contract)
+    station.shell.set_arm_power(arm.OFF)
+    station.shell.set_camera_pi_power(camera.STOPPING)
+    assert lights_asked == []
+    station.shell.set_camera_pi_power(camera.OFF)
+    assert lights_asked == [True] and station.closed == []
+    station.shell.set_lights_power(lights.POWERING_OFF)
+    station.shell.set_lights_power(lights.OFF)
+    assert station.closed == [True]

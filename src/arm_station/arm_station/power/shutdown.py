@@ -1,4 +1,4 @@
-"""SHUT DOWN: the real arm off, then the cameras, then the station closes.
+"""SHUT DOWN: the real arm off, then the cameras, then the lights, then it closes.
 
 No Qt and no ROS: the order, and what counts as done, with the requests and
 the clock handed in. `ui/shutdown_page.py` draws it; the shell feeds it the two
@@ -25,18 +25,24 @@ what failed; the operator can go back to it, or close it anyway. Going on to
 the cameras after the arm failed would leave someone sorting the arm out with
 the cameras dark.
 
+**The room's lights go last** (D-030), so the room stays lit while the arm
+parks. They are in the run only where lights.toml names their plug: the
+shell feeds their reports only then, and no report means not on this machine.
+
 **A device already off, or not on this machine, is skipped.** With neither,
 SHUT DOWN just closes the station: on the simulator, and with `--no-ros`.
 """
 
 import time
 
+from arm_station.lights import plan as lights
 from arm_station.power import arm_sequence as arm
 from arm_station.power import sequence as camera
 
 ARM = 'arm'
 CAMERAS = 'cameras'
-ORDER = (ARM, CAMERAS)
+LIGHTS = 'lights'
+ORDER = (ARM, CAMERAS, LIGHTS)
 
 # Where each device stands in a run, for the page to draw.
 WAITING = 'WAITING'      # its turn has not come
@@ -50,10 +56,10 @@ FAILED = 'FAILED'        # its node reported a failure, or stopped answering
 NO_ANSWER = 'NO_ANSWER'
 
 # Each node's words for off, for working on something, and for failing.
-_OFF = {ARM: arm.OFF, CAMERAS: camera.OFF}
-_WORKING = {ARM: arm.BUSY, CAMERAS: camera.BUSY}
-_FAILED = {ARM: arm.FAILED, CAMERAS: camera.FAILED}
-_UNKNOWN = {ARM: arm.UNKNOWN, CAMERAS: camera.UNKNOWN}
+_OFF = {ARM: arm.OFF, CAMERAS: camera.OFF, LIGHTS: lights.OFF}
+_WORKING = {ARM: arm.BUSY, CAMERAS: camera.BUSY, LIGHTS: lights.BUSY}
+_FAILED = {ARM: arm.FAILED, CAMERAS: camera.FAILED, LIGHTS: lights.FAILED}
+_UNKNOWN = {ARM: arm.UNKNOWN, CAMERAS: camera.UNKNOWN, LIGHTS: lights.UNKNOWN}
 
 # How long a node has to take the request up. Both report a working state
 # the moment they start (arm_power CHECKING, camera_pi_power STOPPING), so
@@ -65,7 +71,7 @@ ANSWER_S = 15.0
 # that stopped reporting part way. test_station_shutdown.py holds both above
 # that worst case. A normal run takes far less: the arm's OFF took 66 s on
 # 2026-10-12 (D-024).
-LIMIT_S = {ARM: 900.0, CAMERAS: 420.0}
+LIMIT_S = {ARM: 900.0, CAMERAS: 420.0, LIGHTS: 300.0}
 
 
 class StationShutdown:

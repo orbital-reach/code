@@ -24,7 +24,7 @@ from arm_station.cameras import registry as camera_registry
 from arm_station.control import joints as arm_joints
 from arm_station.health import codes
 from arm_station.health.assessment import Finding
-from arm_station.lights.node import scene_from, SCENE_TOPIC, STATE_TOPIC
+from arm_station.lights.node import POWER_TOPIC, scene_from, SCENE_TOPIC, STATE_TOPIC
 
 DIAGNOSTIC_LEVELS = {0: codes.OK, 1: codes.WARN, 2: codes.ERROR, 3: codes.STALE}
 
@@ -241,6 +241,10 @@ class StationBridge(QObject):
         # scene is state, sending it twice changes nothing, and a lights node
         # that restarts must find the room's lighting waiting for it.
         self._lights_pub = self._node.create_publisher(LightScene, SCENE_TOPIC, LATCHED)
+        # The lights' plug, for SHUT DOWN. Volatile, never latched, for the
+        # arm's reason: a replayed "off" would darken a restarted node's room.
+        self._lights_power_pub = self._node.create_publisher(
+            Bool, POWER_TOPIC, QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
         self._node.create_subscription(
             String, STATE_TOPIC,
             lambda msg: self.lights_state_changed.emit(str(msg.data)), LATCHED)
@@ -441,6 +445,13 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._step_mode_pub.publish(Bool(data=bool(on)))
+
+    def request_lights_power(self, on: bool) -> None:
+        """Ask the lights node to switch its plug. It answers on
+        /station/lights/state, or not."""
+        if self._node is None:
+            return
+        self._lights_power_pub.publish(Bool(data=bool(on)))
 
     def request_lidar_clear(self) -> None:
         """Ask the lidar's cloud_builder to start its cloud over."""

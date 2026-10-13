@@ -13,6 +13,7 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
                              QVBoxLayout, QWidget)
 
+from arm_station.lights import plan as lights
 from arm_station.power import shutdown as sd
 from arm_station.ui.camera_view import POWER_STATUS
 from arm_station.ui.control_panel import ARM_POWER_STATUS
@@ -21,7 +22,8 @@ from arm_station.ui.control_panel import ARM_POWER_STATUS
 # choice, 2026-10-12). It only says it was pressed; the shell asks first,
 # because only it knows what is on and what the confirmation has to say.
 SHUTDOWN_TEXT = 'SHUT DOWN'
-SHUTDOWN_BUSY_TIP = 'Wait until the arm and the cameras have finished switching.'
+SHUTDOWN_BUSY_TIP = ('Wait until the arm, the cameras and the lights have '
+                     'finished switching.')
 
 TITLE = 'ARM STATION'
 RUNNING_HEADLINE = 'SHUTTING DOWN'
@@ -33,7 +35,7 @@ FAILED_MESSAGE = ('The station is still open. A grown-up can go back to it, '
 BACK_TEXT = 'BACK TO THE STATION'
 CLOSE_TEXT = 'CLOSE ANYWAY'
 
-DEVICE_NAMES = {sd.ARM: 'Real arm', sd.CAMERAS: 'Cameras'}
+DEVICE_NAMES = {sd.ARM: 'Real arm', sd.CAMERAS: 'Cameras', sd.LIGHTS: 'Room lights'}
 PHASE_WORDS = {
     sd.WAITING: 'Waiting...',
     sd.OFF: 'Off.',
@@ -44,7 +46,16 @@ SWITCHING_WORDS = 'Switching off...'
 LEFT_WORDS = 'Not switched off.'
 NO_ANSWER_WORDS = 'Its power control did not answer. Ask a grown-up.'
 # Each device's panel words for its node's states.
-STATUS = {sd.ARM: ARM_POWER_STATUS, sd.CAMERAS: POWER_STATUS}
+# The lights have no panel of their own, so their words are here (D-030).
+LIGHTS_POWER_STATUS = {
+    lights.POWERING_OFF: 'Switching off...',
+    lights.POWERING_ON: 'Switching on...',
+    lights.OFF: 'Off.',
+    lights.FAILED_OFF: 'Their plug did not switch off. Ask a grown-up.',
+    lights.FAILED_ON: 'Their plug did not switch on. Ask a grown-up.',
+}
+STATUS = {sd.ARM: ARM_POWER_STATUS, sd.CAMERAS: POWER_STATUS,
+          sd.LIGHTS: LIGHTS_POWER_STATUS}
 
 
 def device_line(run, device) -> str:

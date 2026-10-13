@@ -287,6 +287,10 @@ def main(argv=None) -> int:
         missions.mission_started.connect(lighting.mission_opened)
         missions.mission_closed.connect(lighting.mission_closed)
         missions.editor.test_lights_requested.connect(lighting.test)
+        # SHUT DOWN switches the lights' plug off last, where there is one.
+        if light_settings is not None and light_settings.plug_node is not None:
+            bridge.lights_state_changed.connect(shell.set_lights_power)
+            shell.ask_lights_off = lambda: bridge.request_lights_power(False)
 
         bridge.start()
         lighting.station_started()

@@ -18,7 +18,7 @@ color_gamma = 2.2
 
 # The Matter smart plug powering the decoder's 24 V supply (and later the
 # ESP32's brick): the station switches it on at start if it is off, and
-# off on a request (SHUT DOWN is to send one; not wired yet, 2026-10-13).
+# off on a request: SHUT DOWN sends one, the lights last (2026-10-13).
 # Paired as node 3 on 2026-10-13 (docs/remote-power.md section 15 has how).
 # Leave it out for lights the station does not switch.
 plug_node = 3

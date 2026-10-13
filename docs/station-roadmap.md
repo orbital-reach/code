@@ -1673,8 +1673,11 @@ and blinking. Hardware and firmware: `docs/led-strips/`. Design: D-030.
 - [x] Station start and mission closed: dim white. Mission opened: its
   lighting (evidence below)
 - [ ] Check the swatches against the real strips (they were chosen on a screen)
-- [ ] A third Linkind Matter plug for the ESP32 and the 24 V supply: on at
-  the icon (D-026), off at SHUT DOWN (D-025). Needs the user to pair it
+- [x] A third Linkind Matter plug, **node 3**, for the 24 V supply and the
+  ESP32's brick (a surge strip on the plug): paired 2026-10-13, stays off
+  after a power cut. On at the icon if off (D-026); off at SHUT DOWN, last
+  (D-025). Live on the plug, through the lights node: off/on with the ESP32
+  answering ~4-8 s after power-on. `test_lights.py`, `test_station_shutdown.py`
 - [ ] Inside the enclosure: tune `lights.toml`'s curve; check the station's
   cameras for banding
 - [ ] A second decoder at address 013: strips 5-6
