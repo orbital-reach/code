@@ -98,14 +98,14 @@ re-derived three traps that were sitting in these files, in one sitting:
 | `pkill -f` kills its own shell | `station-gui-testing.md` s4 | 3 |
 | VS Code's snap env breaks Python, and RViz | `station-gui-testing.md` s4, and memory | 3 |
 | Process names truncate at 15 chars | `camera-pi-runbook.md` s5 | 2 |
-| A `-f` process pattern matches its own shell | `station-gui-testing.md` s4 | 9 (2026-10-08, below) |
+| A `-f` process pattern matches its own shell | `station-gui-testing.md` s4 | 10: 2026-10-08 (below), and 2026-10-13, a probe script's `pgrep -f 'name[x]'` matched the Bash call that had WRITTEN the script, whose heredoc held the name, and TERMed it. `pgrep -P $!` (the launch's own children) did the job |
 | An edit aborted and the chained `git commit` ran anyway | this file, below | 2, and chained once more on 2026-10-13 (`7145aa5`) by a session with this table in its context. That edit did not abort, and `git show --stat` confirmed the commit afterwards, so only luck made it right |
 | An expectation written where a finding belongs | `raspberry-pi.md` s7 — which is an **essay** on it | 3 |
 | Verifying with the wrong tool | this file, "assert the end state" | 1 |
 | `env -i` drops `XAUTHORITY`, and X11 refuses the GUI | `station-gui-testing.md` s4 | 1 |
 | `arm_station` installs as a copy: tests from `src/` pass while anything run from `~/arm_ws`, and the icon, import the old code | `station-gui-testing.md` s4 | 3 more: 2026-10-07; 2026-10-12 (a render script run from a scratch folder); and 2026-10-12 again, by the lighting session, **with this row already here**. Python puts the SCRIPT's folder first on `sys.path`, not the cwd, so `cd src/arm_station` does not help a script kept elsewhere. What works: `sys.path.insert(0, '<ws>/src/arm_station')` plus an `assert '/src/arm_station/' in arm_station.__file__` before anything else |
 | A negative control done in the tree (`git stash` of one file reverts all of its edits) | `station-gui-testing.md` s4, "break a copy" | 1, 2026-10-12, put back at once; and the copy recipe itself gave false catches until its unbroken copy was run |
-| A backgrounded `ros2 launch` ignores SIGINT, and SIGTERM ends it without stopping its node | `mycobot-teleop-investigation.md` lesson 33, `lidar.md` s6 | 1, 2026-10-12: the lidar's node was orphaned holding its port, found and stopped by its PID |
+| A backgrounded `ros2 launch` ignores SIGINT, and SIGTERM ends it without stopping its node | `mycobot-teleop-investigation.md` lesson 33, `lidar.md` s6 | 2: 2026-10-12, the lidar's node was orphaned holding its port, found and stopped by its PID; 2026-10-13, a scratch launch's test node, the same way |
 
 The `pkill` one is the instructive failure. That session **did** grep for it,
 found it, wrote "already documented, I will reference rather than repeat" — and
