@@ -476,7 +476,8 @@ def main():
                    help='six angles every test run commands as its base, '
                         'instead of the pose it measures; required except '
                         'with --goto. The run refuses if the arm stands more '
-                        'than POSE_TOLERANCE_DEG from it')
+                        'than POSE_TOLERANCE_DEG from it. Write --pose=-1,... '
+                        'when the first angle is negative')
     p.add_argument('--legs', type=int, default=2,
                    help='out-and-back legs; 2 = out, back')
     a = p.parse_args()

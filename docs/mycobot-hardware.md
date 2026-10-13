@@ -19,9 +19,9 @@
 > Section 13 (2026-10-11) is EMPIRICAL: the arm on a Matter smart plug, a
 > clean shutdown and two power cuts in its resting pose, and why its serial
 > port is unusable for the first ~80-90 s of a cold boot.
-> Section 14 (2026-10-13) is MIXED: the servo status rows marked CHECKED
-> and the recorded normal drive are EMPIRICAL; everything about noticing a
-> collision is FORWARD-LOOKING, since no contact has been recorded.
+> Section 14 (2026-10-13) is MIXED: the servo status rows marked CHECKED,
+> the recorded normal drive and one soft contact on joint 1 are EMPIRICAL;
+> a firm contact, and any detector, are still FORWARD-LOOKING.
 
 The real arm, and the one machine in this project we did not build. Everything
 before it — the URDF, the controllers, `cartesian_teleop`, the station GUI — was
@@ -3334,8 +3334,8 @@ by their recorded PIDs; reopening it started both fresh on a port with no
 The operator's question: can the stack tell when the arm is pushing on
 something - its position should be changing and is not - before anything is
 damaged? This section is what is known so far: a decode of bytes already
-captured, then one normal drive recorded on the servo bus. **No contact has
-been made or recorded.**
+captured, one normal drive recorded on the servo bus, and one soft contact
+on joint 1. **No firm contact has been made.**
 
 ### Today, nothing would notice
 
@@ -3440,6 +3440,62 @@ servo  polls   |load| p50 p95 max  |current| max  volts       temp C   flags    
   passed the 8-bit checksum by chance, reading up to 245 C. `--loads` now
   leaves them out.
 
+### The joint-1 contact test (2026-10-13)
+
+Approved by the operator, who was at the arm and held the object. Two runs
+from the ready pose, with
+`mycobot_bus_probe.py --joint 1 --deg 6 --mode stream --degps 3 --lead 1.2 --hold-ms 2000 --pose=-0.52,-21.44,-50.53,-21.70,0.52,-0.17`:
+joint 1 streams 6 deg out and back, the bridge's lead and write rate,
+joints 2-6 commanded where they stood. By FK the wrist block sits about
+21 cm from joint 1's axis, so 6 deg moves it about 22 mm. **Run A** had no
+object. **Run B** had a soft object held by hand about 1 cm from the side of
+the wrist block that A moved towards. The recordings are
+`~/arm_captures/2026-10-13_contact_A_dry.txt` and `..._contact_B_soft.txt`.
+
+Joint 1 on the outward leg, mean over the polls in each window (max in
+brackets):
+
+| window | run | polls | gap, deg | load | current |
+|---|---|---|---|---|---|
+| 300-1200 ms | A | 23 | 0.70 (0.79) | 48.1 (68) | 0.91 (2) |
+| 300-1200 ms | B | 23 | 0.70 (0.79) | 47.6 (68) | 0.91 (2) |
+| 1200-2100 ms | A | 19 | 0.68 (0.79) | 45.3 (68) | 0.74 (1) |
+| 1200-2100 ms | B | 20 | **0.90 (0.97)** | **70.9 (88)** | **2.00 (3)** |
+
+After the 2 s hold joint 1 read 5.97 in A and 5.71 in B.
+
+- **The contact is visible.** The runs match to 1.2 s, then B's gap is up
+  0.22 deg, load 57% and current 2.7x, for 20 polls in a row.
+- **A threshold set from normal driving would not see it.** Every B value is
+  under joint 1's maxima from the drive (gap 1.67, load 134, current 4). The
+  object gave way, so the servo never stalled: it kept moving, and ended
+  0.26 deg short of where run A ended.
+- **The other side of that: against something soft, the arm pushes about as
+  hard as it does moving freely.** Load 71 on average and 88 at most, against
+  30-68 moving freely and 128 at run A's reversal. Soft contact is not where
+  the damage is.
+- **Not tested: anything firm.** A rigid obstacle should stall the joint and
+  let the gap grow until the goal stops advancing, well past the thresholds.
+  That is expected, not measured.
+- **Current is the most sensitive field** here (2.7x, against 1.6x for load),
+  but only relative to the same move done freely. A detector that used it
+  would need an expected current for each move, and joint 6 reports none.
+- **Polls exist only while commands go out.** The probe's holds sent none, so
+  they recorded none. Under teleop that is the case that matters anyway: an
+  operator holding a key into an obstacle keeps the goal advancing, and
+  every command brings a poll. Once the key is released the goal stops, and
+  so does any growth of the push.
+
+**A trap from the first attempt.** A pose that starts with a minus sign is
+read as an option, and nothing runs:
+
+```
+-: error: argument --pose: expected one argument
+```
+
+Write `--pose=-0.52,...`. Nothing was sent to the arm: argparse stops before
+the port is opened.
+
 ### What a detector could use
 
 One poll per command, about every 40 ms at the bridge's 25 Hz, for joints 1,
@@ -3454,8 +3510,9 @@ One poll per command, about every 40 ms at the bridge's 25 Hz, for joints 1,
   was 1.67 deg on joint 1, 3.96 on joint 2, 2.72 on joint 3 and 1.85 on
   joint 6. Those are the floors, from one drive. Load is the same signal
   scaled (above), so it only cross-checks.
-- **Current**, if bytes 13-14 turn out to be current: a blocked motor draws
-  more than a moving one at the same drive.
+- **Current:** a pushing motor draws more than a free one at the same
+  speed. It rose 2.7x in the soft contact above, but only against the same
+  move done freely, and joint 6 reports none.
 - **What to do when it fires:** send the measured position as the goal, so
   the servo stops pushing, and latch a fault for the station to show. Never
   release the servos: joints 2-5 carry the arm (section 5).
@@ -3480,9 +3537,9 @@ out.
 ### Next
 
 1. ~~**A normal drive, tapped**~~ **DONE 2026-10-13**, above.
-2. **With the operator at the arm:** joint1 alone, slow, against something
-   soft. Joint1 is gravity-neutral, so nothing can drop. This shows what a
-   stall looks like on the bus, and sets the threshold.
+2. ~~**Joint 1 against something soft**~~ **DONE 2026-10-13**, above: seen,
+   but under every threshold normal driving allows. Still open: the same
+   against something firm, which is what a threshold would catch.
 3. **Then build it:** the relay reports the polls, the bridge holds and raises
    a fault, and the station shows it. Gazebo can exercise the logic. The
    thresholds can only come from the arm.
