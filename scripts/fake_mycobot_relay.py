@@ -33,13 +33,17 @@ WHAT IT SIMULATES, each from a measurement:
   reads      a get_angles within READ_STALL_WINDOW_S of a send_angles is
              answered 0.5 s late; otherwise after REPLY_S
 
-THE GRIPPER (2026-10-12) is NOT from a measurement: no gripper reply had
-been recorded from this arm. get_gripper_value (0x65), set_gripper_value
-(0x67), set_gripper_state (0x66) and is_gripper_moving (0x69) are answered
-in the framing pymycobot 4.0.7 parses, the shape of this arm's other
-one-byte replies, and the value jumps to its target at once. --no-gripper
-answers none of them, as a board with nothing fitted might. So a rehearsal
-proves the bridge's gripper logic, never what the real gripper does.
+THE GRIPPER. get_gripper_value (0x65), set_gripper_value (0x67),
+set_gripper_state (0x66) and is_gripper_moving (0x69) are answered in the
+framing pymycobot 4.0.7 parses (2026-10-12). Since 2026-10-13 the jaws move
+as this arm's flexible gripper was MEASURED to (scripts/mycobot_gripper_check.py,
+its moving flag): moving GRIPPER_START_S after a command from rest, across
+0-100 in GRIPPER_STROKE_S at any speed, a new command retargeting them
+mid-stroke without a pause (ASSUMED: a servo already moving takes a new goal);
+get_gripper_value answers where they are, as the arm's one signed byte, and
+is_gripper_moving whether they are moving. Not modelled: the real stops (1
+for 0, 98 for 100), and the 0.55 s start seen twice in eight. --no-gripper
+answers none of them, as a board with nothing fitted might.
 
 THE SERVO BUS (2026-10-13, D-036): --bus-port serves the stream the real
 relay passes on at 9001, and --bus-replay fills it from a recording - the
@@ -69,6 +73,12 @@ DEADBAND_DEG = [0.87, 0.47, 0.44, 0.53, 0.70, 0.74]
 REPLY_S = 0.008
 READ_STALL_WINDOW_S = 0.15
 READ_STALL_S = 0.5
+# The flexible gripper, MEASURED 2026-10-13 (see THE GRIPPER above): moving
+# within 0.04 s of six of eight commands, a full stroke 1.06-1.20 s. 0.04 is an
+# upper bound: the first poll of the moving flag, 0.04 s after the command,
+# already said moving.
+GRIPPER_START_S = 0.04
+GRIPPER_STROKE_S = 1.13
 UNANSWERED_WAIT_S = 0.5
 START_POSE = [-3.77, 1.31, -9.31, 8.61, 2.02, 0.70]
 # get_joint_min_angle / get_joint_max_angle, in the board's 0.1 deg units,
@@ -113,7 +123,10 @@ class Arm:
         self.degps = 30.0
         self.fresh_mode = 0
         # pymycobot's 0-100; None is "nothing fitted": no gripper replies.
-        self.gripper = 100
+        self.gripper = 100.0
+        self.gripper_target = 100.0
+        self.gripper_go_t = 0.0             # when the current move starts
+        self.gripper_t = time.monotonic()   # when the jaws were last advanced
         self.last_t = time.monotonic()
         self.last_command_t = 0.0
         self.lock = threading.Lock()
@@ -149,6 +162,34 @@ class Arm:
         self.advance()
         return [round(p / STEP_DEG) * STEP_DEG for p in self.pos]
 
+    def grip_advance(self):
+        now = time.monotonic()
+        start = max(self.gripper_t, self.gripper_go_t)
+        if now > start and self.gripper != self.gripper_target:
+            step = 100.0 / GRIPPER_STROKE_S * (now - start)
+            err = self.gripper_target - self.gripper
+            if abs(err) <= step:
+                self.gripper = self.gripper_target
+            else:
+                self.gripper += step if err > 0 else -step
+        self.gripper_t = now
+
+    def grip_command(self, value):
+        self.grip_advance()
+        moving = self.gripper != self.gripper_target
+        self.gripper_target = float(max(0, min(100, value)))
+        if not moving:
+            self.gripper_go_t = time.monotonic() + GRIPPER_START_S
+
+    def grip_value(self):
+        """What get_gripper_value answers: one byte, signed on the arm."""
+        self.grip_advance()
+        return int(round(self.gripper)) & 0xff
+
+    def grip_moving(self):
+        self.grip_advance()
+        return 1 if self.gripper != self.gripper_target else 0
+
 
 def answer(arm, frame):
     """The reply to one request frame, as bytes, or None for no reply."""
@@ -173,15 +214,16 @@ def answer(arm, frame):
     if op in (0x65, 0x66, 0x67, 0x69) and arm.gripper is None:
         return None                                     # nothing fitted
     if op == 0x65:                                      # get_gripper_value
-        return bytes([0xfe, 0xfe, 0x03, 0x65, arm.gripper, 0xfa])
+        return bytes([0xfe, 0xfe, 0x03, 0x65, arm.grip_value(), 0xfa])
     if op == 0x67 and len(frame) >= 7:                  # set_gripper_value
-        arm.gripper = max(0, min(100, frame[4]))
+        arm.grip_command(frame[4])
         return bytes([0xfe, 0xfe, 0x03, 0x67, 0x01, 0xfa])
     if op == 0x66 and len(frame) >= 7:                  # set_gripper_state
-        arm.gripper = {0: 100, 1: 0}.get(frame[4], arm.gripper)
+        if frame[4] in (0, 1):
+            arm.grip_command(100 if frame[4] == 0 else 0)
         return None                                     # pymycobot waits for none
     if op == 0x69:                                      # is_gripper_moving
-        return bytes([0xfe, 0xfe, 0x03, 0x69, 0x00, 0xfa])
+        return bytes([0xfe, 0xfe, 0x03, 0x69, arm.grip_moving(), 0xfa])
     if op in (0x4a, 0x4b) and len(frame) >= 6 and 1 <= frame[4] <= 6:
         lo, hi = LIMITS_TENTHS[frame[4] - 1]
         return bytes([0xfe, 0xfe, 0x05, op, frame[4]]

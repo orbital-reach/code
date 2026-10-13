@@ -309,12 +309,18 @@ GRIPPER_JOINT = 'gripper_joint'
 # The other jaw, a URDF <mimic> of gripper_joint. Reported beside it, so
 # nothing that reads /joint_states sees one jaw move and the other stay put.
 GRIPPER_MIRROR_JOINT = 'gripper_mirror_joint'
-# ESTIMATED, not measured: how often a changing gripper command is sent.
-# gripper_teleop streams a target at 50 Hz while a trigger is held, and each
-# send is a round trip on the single-client relay (DEFAULT_WRITE_HZ +
-# DEFAULT_READ_HZ already spend 40 of its 55.6 Hz), so a stream is thinned
-# to this, always ending on the newest target.
-GRIPPER_SEND_HZ = 5.0
+# The least time between two sends of a STREAMING gripper command (the
+# parameter gripper_send_gap). gripper_teleop streams a target at 50 Hz while
+# a control is held, and each send is a ~5-10 ms round trip on the
+# single-client relay, so a stream is thinned; the moment it stops, its last
+# target goes out at once (write_gripper). 0.07 s is every second tick of the
+# 25 Hz write timer, 12.5 sends a second: with the arm's writes (25) that is
+# 37.5 of the relay's 55.6, and reads pause while the arm is driven. It was
+# 0.2 s (5 Hz, ESTIMATED) until 2026-10-13, when a rehearsal with the jaws'
+# measured motion (scripts/gripper_lag_probe.py against
+# scripts/fake_mycobot_relay.py) showed the jaws running on ~0.36 s after a
+# 0.3 s tap: the final target waited for its slot.
+GRIPPER_SEND_GAP_S = 0.07
 # Value steps (of 100) not worth a round trip: 2 is 1.6 deg of jaw.
 GRIPPER_DEADBAND = 2
 # ESTIMATED: pymycobot's 0-100 gripper speed. Mid-range, until it is seen.
@@ -439,6 +445,8 @@ class MycobotBridge(Node):
         # of GRIPPERS, or none. Anything else is not driven, and says so.
         self.declare_parameter('end_effector', 'none')
         self.declare_parameter('gripper_speed', GRIPPER_SPEED)
+        # Read on every send, so it can be changed on a running bridge.
+        self.declare_parameter('gripper_send_gap', GRIPPER_SEND_GAP_S)
         # Which end of pymycobot's 0-100 scale is OPEN. 100 is what
         # gripper_teleop's percent_open assumes; flip it here if the arm
         # turns out to run the other way, rather than in teleop.
@@ -783,6 +791,7 @@ class MycobotBridge(Node):
         self.gripper = GRIPPERS.get(ee)
         self.gripper_sent = None
         self.gripper_target = None
+        self.gripper_prev_target = None
         self.gripper_last_send = None
         self.gripper_sends = 0
         self.gripper_last_read = None
@@ -870,17 +879,23 @@ class MycobotBridge(Node):
         Send the newest gripper target, if it moved and the rate allows.
 
         One send per call at most, and none at all until a command has
-        differed from what was last sent by GRIPPER_DEADBAND.
+        differed from what was last sent by GRIPPER_DEADBAND. While the
+        target is still changing (streaming), at most one send per
+        gripper_send_gap; once it holds still for a tick - the control was
+        released, or a toggle's stroke ended - it goes out at once.
         """
         if getattr(self, 'gripper', None) is None \
                 or self.gripper_target is None or not self.gripper_live:
             return
+        streaming = self.gripper_target != self.gripper_prev_target
+        self.gripper_prev_target = self.gripper_target
         if abs(self.gripper_target - self.gripper_sent) < GRIPPER_DEADBAND \
                 and not (self.gripper_target in (0, 100)
                          and self.gripper_target != self.gripper_sent):
             return
-        if (self.gripper_last_send is not None
-                and now - self.gripper_last_send < 1.0 / GRIPPER_SEND_HZ):
+        gap = float(self.get_parameter('gripper_send_gap').value)
+        if (streaming and self.gripper_last_send is not None
+                and now - self.gripper_last_send < gap):
             return
         value = self.gripper_target
         try:

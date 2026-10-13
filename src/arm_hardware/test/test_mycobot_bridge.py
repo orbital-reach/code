@@ -1275,6 +1275,7 @@ def _gripped(mod, arm, ee='flexible_gripper', open_value=100):
     params = {'resend_held_target': False, 'max_command_divergence_deg': 1e9,
               'settle': mod.SETTLE_S, 'end_effector': ee,
               'gripper_speed': mod.GRIPPER_SPEED,
+              'gripper_send_gap': mod.GRIPPER_SEND_GAP_S,
               'gripper_open_value': open_value}
     node.get_parameter = lambda name: types.SimpleNamespace(value=params[name])
     errors = []
@@ -1346,8 +1347,51 @@ def test_a_streamed_command_is_thinned_and_ends_on_the_newest(mod, monkeypatch):
         node.on_write()
         clock[0] += 0.02
     sends = [v for v, _, _ in arm.gripper_sent]
-    assert len(sends) <= mod.GRIPPER_SEND_HZ * 1.4 + 1
+    assert len(sends) <= 1.0 / mod.GRIPPER_SEND_GAP_S + 2, sends
     assert sends[-1] == 0
+
+
+def test_a_stream_that_stops_sends_its_last_target_at_once(mod, monkeypatch):
+    """
+    Released mid-stroke, the jaws must stop where the control left them NOW.
+
+    At 5 Hz the last target waited up to 0.2 s for its slot, and the jaws ran
+    on ~0.36 s after a 0.3 s tap (rehearsed 2026-10-13, gripper_lag_probe).
+    """
+    clock = [100.0]
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    arm = GripperArm(value=100)
+    node = _gripped(mod, arm)
+    for v in (96, 92, 88):                      # streaming, 40 ms ticks
+        _command(node, node.gripper_radians(v))
+        node.on_write()
+        clock[0] += 0.04
+    assert [s for s, _, _ in arm.gripper_sent] == [96, 88]
+    _command(node, node.gripper_radians(85))    # the last point; then let go
+    node.on_write()
+    assert [s for s, _, _ in arm.gripper_sent] == [96, 88], 'inside the gap'
+    clock[0] += 0.04 * 0.25                     # the next tick, still inside it
+    node.on_write()
+    assert [s for s, _, _ in arm.gripper_sent] == [96, 88, 85]
+
+
+def test_the_send_gap_can_be_changed_on_a_running_bridge(mod, monkeypatch):
+    """Read on every send, for an A/B on the arm without a restart."""
+    clock = [100.0]
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    arm = GripperArm(value=100)
+    node = _gripped(mod, arm)
+    gap = [mod.GRIPPER_SEND_GAP_S]
+    old = node.get_parameter
+    node.get_parameter = lambda name: (
+        types.SimpleNamespace(value=gap[0]) if name == 'gripper_send_gap'
+        else old(name))
+    gap[0] = 0.2
+    for i in range(10):                         # 0.4 s of streaming
+        _command(node, node.gripper_radians(98 - 4 * i))
+        node.on_write()
+        clock[0] += 0.04
+    assert len(arm.gripper_sent) == 2, arm.gripper_sent
 
 
 def test_a_change_inside_the_deadband_is_not_sent(mod):

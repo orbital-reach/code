@@ -152,6 +152,54 @@ def test_motion_takes_time_at_the_measured_speed(fake):
     assert angles(fake, arm)[0] - REPLY_DEG[0] == pytest.approx(15.0, abs=0.2)
 
 
+def grip_elapse(arm, seconds):
+    """Let simulated time pass for the jaws without sleeping."""
+    arm.gripper_t -= seconds
+    arm.gripper_go_t -= seconds
+
+
+def grip(fake, arm, op, *data):
+    """Send one gripper frame and return the reply's data byte, or None."""
+    reply = fake.answer(arm, bytes([0xfe, 0xfe, 2 + len(data), op]
+                                   + list(data) + [0xfa]))
+    return None if reply is None else reply[4]
+
+
+def test_the_gripper_strokes_at_the_measured_speed(fake):
+    """
+    Moving after GRIPPER_START_S, across 0-100 in GRIPPER_STROKE_S.
+
+    MEASURED on the arm 2026-10-13: within 0.04 s, and 1.06-1.20 s.
+    """
+    arm = fake.Arm(REPLY_DEG)
+    assert grip(fake, arm, 0x65) == 100
+    assert grip(fake, arm, 0x67, 0, 50, 4) == 1
+    assert grip(fake, arm, 0x69) == 1
+    grip_elapse(arm, fake.GRIPPER_START_S + fake.GRIPPER_STROKE_S / 2)
+    assert grip(fake, arm, 0x65) == pytest.approx(50, abs=2)
+    grip_elapse(arm, fake.GRIPPER_STROKE_S)
+    assert grip(fake, arm, 0x65) == 0
+    assert grip(fake, arm, 0x69) == 0
+
+
+def test_a_new_gripper_command_retargets_mid_stroke(fake):
+    """The real jaws followed a stream of steps, ending 0.33 s after it."""
+    arm = fake.Arm(REPLY_DEG)
+    grip(fake, arm, 0x67, 0, 50, 4)
+    grip_elapse(arm, fake.GRIPPER_START_S + fake.GRIPPER_STROKE_S / 4)
+    assert grip(fake, arm, 0x65) == pytest.approx(75, abs=2)
+    grip(fake, arm, 0x67, 100, 50, 4)           # moving: no start delay
+    grip_elapse(arm, fake.GRIPPER_STROKE_S / 8)
+    assert grip(fake, arm, 0x65) == pytest.approx(87, abs=2)
+
+
+def test_set_gripper_state_strokes_the_same_way(fake):
+    arm = fake.Arm(REPLY_DEG)
+    assert grip(fake, arm, 0x66, 1, 100, 4) is None
+    grip_elapse(arm, fake.GRIPPER_START_S + fake.GRIPPER_STROKE_S + 0.1)
+    assert grip(fake, arm, 0x65) == 0
+
+
 def test_decoder_reads_the_arms_own_bytes(decoder):
     """The reply recorded on the arm decodes to the pose it was."""
     log = ['2024-06-17 22:46:32,009 - INFO - return datas: %s' % REPLY]

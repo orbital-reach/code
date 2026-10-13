@@ -33,8 +33,11 @@ It follows cartesian_teleop's rules rather than inventing its own:
     HOME and ring drags: staleness exists so a dead input cannot latch a
     RATE, and a goal is not one;
   - stale /joint_states holds - nothing is published;
-  - the command moves at JOINT_SPEED_HEADROOM of the URDF velocity limit
-    with a one-tick trajectory horizon, for the reasons given at those.
+  - the command moves at speed_share of the URDF velocity limit, with a
+    one-tick trajectory horizon. speed_share defaults to
+    JOINT_SPEED_HEADROOM, for the reasons given there, and can be changed on
+    a running node; the real flexible gripper's own is in
+    arm_hardware/config/mycobot_teleop.yaml, from its measured jaws.
 
 Where the joint's limits and speed come from: robot_description, never a
 constant here, so re-measuring the gripper means editing its YAML only.
@@ -49,10 +52,12 @@ enforce <effort> on a position-commanded joint (docs/gazebo-physics.md
 section 2), so closing on a rigid object pushes with unbounded force. The
 jaws open and close correctly; grasping a simulated object is follow-up work.
 """
-from arm_teleop.cartesian_teleop import (GOAL_REACHED, JOINT_LIMIT_MARGIN,
-                                         JOINT_STATE_TIMEOUT,
-                                         joint_step_ceilings, JOY_STALE_TIMEOUT,
+from arm_teleop.cartesian_teleop import (DEFAULT_JOINT_VELOCITY, GOAL_REACHED,
+                                         JOINT_LIMIT_MARGIN,
+                                         JOINT_SPEED_HEADROOM,
+                                         JOINT_STATE_TIMEOUT, JOY_STALE_TIMEOUT,
                                          TICK_RATE_HZ)
+from rcl_interfaces.msg import SetParametersResult
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
@@ -97,6 +102,8 @@ class GripperTeleop(Node):
         self.declare_parameter('joint', 'gripper_joint')
         self.declare_parameter('trajectory_topic',
                                '/gripper_controller/joint_trajectory')
+        # The share of the URDF velocity limit the command moves at.
+        self.declare_parameter('speed_share', JOINT_SPEED_HEADROOM)
 
         urdf_xml = self.get_parameter('robot_description').value
         if not urdf_xml:
@@ -114,7 +121,9 @@ class GripperTeleop(Node):
         # there in Gazebo - about 0.5 mm at the fingertips.
         self.closed = self.lower + JOINT_LIMIT_MARGIN
         self.open = self.upper - JOINT_LIMIT_MARGIN
-        self.max_step = joint_step_ceilings([velocity])[0]
+        self.velocity = velocity if velocity else DEFAULT_JOINT_VELOCITY
+        self.max_step = self._step(self.get_parameter('speed_share').value)
+        self.add_on_set_parameters_callback(self._on_set_parameters)
 
         self.g_cmd = None          # last commanded position
         self.g_meas = None         # last measured position
@@ -146,6 +155,23 @@ class GripperTeleop(Node):
             f'open={self.open:.3f}, {self.max_step * TICK_RATE_HZ:.2f} rad/s. '
             f'/joy button {BUTTON_GRIPPER_TOGGLE} toggles, axis {AXIS_GRIPPER} '
             'opens (+) and closes (-) while held. Waiting for /joint_states.')
+
+    def _step(self, share):
+        """Return the per-tick step for a share of the velocity limit."""
+        return float(share) * self.velocity / TICK_RATE_HZ
+
+    def _on_set_parameters(self, params):
+        """Take a new speed_share at once, so an A/B needs no restart."""
+        for p in params:
+            if p.name != 'speed_share':
+                continue
+            if not 0.0 < float(p.value) <= 1.0:
+                return SetParametersResult(
+                    successful=False, reason='speed_share must be in (0, 1]')
+            self.max_step = self._step(p.value)
+            self.get_logger().info(
+                f'gripper speed now {self.max_step * TICK_RATE_HZ:.2f} rad/s')
+        return SetParametersResult(successful=True)
 
     # ---- callbacks --------------------------------------------------------
 

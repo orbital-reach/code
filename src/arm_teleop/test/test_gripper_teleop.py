@@ -138,6 +138,37 @@ def test_limits_and_speed_come_from_the_description(gripper, end_effector):
     assert node.percent_open(node.closed) == pytest.approx(0.0)
 
 
+def test_speed_share_can_be_changed_on_a_running_node(gripper, end_effector):
+    """
+    The real gripper runs at 0.8 of its limit (mycobot_teleop.yaml), Gazebo 0.6.
+
+    Settable live, so its effect can be compared on the arm without a restart.
+    """
+    node = gripper.node
+    cfg = yaml.safe_load(
+        (SHARE / 'config' / 'end_effectors' / f'{end_effector}.yaml').read_text()
+    )[end_effector]
+    ok = node.set_parameters([Parameter('speed_share', Parameter.Type.DOUBLE, 0.8)])
+    assert ok[0].successful
+    assert node.max_step == pytest.approx(0.8 * cfg['velocity'] / TICK_RATE_HZ)
+    for bad in (0.0, 1.5):
+        res = node.set_parameters(
+            [Parameter('speed_share', Parameter.Type.DOUBLE, bad)])
+        assert not res[0].successful
+    assert node.max_step == pytest.approx(0.8 * cfg['velocity'] / TICK_RATE_HZ)
+
+
+def test_the_real_arms_config_gives_the_gripper_its_measured_speed():
+    """mycobot_teleop.yaml: 0.8 of 0.8 rad/s, under the jaws' measured ~0.7."""
+    hw = pathlib.Path(__file__).resolve().parents[2] / 'arm_hardware'
+    cfg = yaml.safe_load((hw / 'config' / 'mycobot_teleop.yaml').read_text())
+    share = cfg['gripper_teleop']['ros__parameters']['speed_share']
+    velocity = yaml.safe_load(
+        (SHARE / 'config' / 'end_effectors' / 'flexible_gripper.yaml')
+        .read_text())['flexible_gripper']['velocity']
+    assert share * velocity < 0.7 <= velocity
+
+
 def test_no_command_ever_lands_on_a_joint_limit(gripper):
     """
     In Gazebo a jaw servoed exactly onto its limit sticks there.

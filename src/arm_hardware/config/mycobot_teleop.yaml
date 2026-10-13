@@ -69,3 +69,14 @@ cartesian_teleop:
     park_positions_lidar: [-0.03665191429188092, -1.4556045961632709,
                            -1.2838641977670289, 0.49078658566080546,
                            2.707354735693604, 2.6490607386769933]
+
+# The real flexible gripper's command speed, as a share of its URDF velocity
+# (flexible_gripper.yaml, 0.8 rad/s). MEASURED 2026-10-13: the real jaws cross
+# their stroke in 1.06-1.20 s, ~0.7 rad/s, whatever pymycobot speed is asked
+# (docs/gripper-handoff.md). At gripper_teleop's default, JOINT_SPEED_HEADROOM
+# 0.6 (0.48 rad/s, 1.6 s a stroke), the command was slower than the jaws; 0.8
+# (0.64 rad/s, 1.2 s) stays just under them, so they keep up without trailing
+# the command. Gazebo keeps the default: this file is the real arm's only.
+gripper_teleop:
+  ros__parameters:
+    speed_share: 0.8

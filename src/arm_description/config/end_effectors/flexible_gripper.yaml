@@ -98,10 +98,12 @@ flexible_gripper:
   # contact point; halfway is where an operator would aim. This is the IK tip.
   tcp: [0.00000, 0.00260, 0.10500]
 
-  # ESTIMATED. Elephant publishes neither. 0.8 rad/s crosses the 0.785 rad
-  # stroke in about a second; cartesian_teleop's JOINT_SPEED_HEADROOM applies
-  # to the gripper too, so it is commanded at 60% of this. Effort is recorded
-  # intent only - gz does not enforce <effort> on position-commanded joints
-  # (docs/gazebo-physics.md section 2).
+  # Elephant publishes neither. 0.8 rad/s was ESTIMATED; MEASURED 2026-10-13
+  # on the real jaws: the 0.785 rad stroke in 1.06-1.20 s, ~0.7 rad/s, at any
+  # pymycobot speed (docs/gripper-handoff.md). 0.8 stays as the model's limit.
+  # gripper_teleop commands speed_share of it: JOINT_SPEED_HEADROOM's 60% in
+  # Gazebo, 80% on the real arm (arm_hardware/config/mycobot_teleop.yaml), just
+  # under the real jaws. Effort is recorded intent only - gz does not enforce
+  # <effort> on position-commanded joints (docs/gazebo-physics.md section 2).
   velocity: 0.8
   effort: 0.3
