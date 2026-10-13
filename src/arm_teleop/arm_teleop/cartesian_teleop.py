@@ -106,6 +106,7 @@ from pathlib import Path
 import random
 import time
 
+from arm_interfaces.msg import ArmContact
 from arm_teleop import control_frame as cf
 from control_msgs.msg import JointJog
 from geometry_msgs.msg import TransformStamped
@@ -168,6 +169,10 @@ MODE_JOINT_EDIT = 'JOINT_EDIT'
 MODE_HOME = 'HOME'
 MODE_HEAD = 'HEAD'
 MODE_PARK = 'PARK'
+
+# The level of /arm/contact (arm_interfaces/ArmContact, D-036) on which this
+# node stops the arm: the hardware says it is pushing hard on something.
+CONTACT_HARD = 'HARD'
 
 # Heading-lock states, and the target heading ELEVATION each asks for. These
 # are CLAUDE.md's GROUND_PARALLEL and GROUND_PERP presets, finally wired up.
@@ -1535,6 +1540,7 @@ class CartesianTeleop(Node):
         self.last_joy_time = None
         self.last_js_time = None
         self.halted = False
+        self.contact_hard = False      # the last /arm/contact said HARD
         self.prev_buttons = []
 
         # HEAD mode state. frame_yaw is the azimuth the control frame falls
@@ -1637,6 +1643,11 @@ class CartesianTeleop(Node):
         # restarted node it would make wherever the arm then is the park pose.
         self.create_subscription(Empty, '/arm_teleop/set_park',
                                  self._on_set_park, 10)
+        # Hard contact (D-036). VOLATILE, though the bridge latches it: a
+        # restarted node must not act on a HARD from before it started, and
+        # command a hold pose the arm may long since have left.
+        self.create_subscription(ArmContact, '/arm/contact',
+                                 self._on_contact, 10)
 
         # Mode and selection are state, not events: transient-local so RViz,
         # the marker node, or a shell that starts late still learns what is
@@ -1991,6 +2002,48 @@ class CartesianTeleop(Node):
             'and up and down are true world up and down.' if self.levelled
             else 'gravity lock OFF: forward is exactly where the head is '
                  'looking, tilt included.')
+
+    def _on_contact(self, msg):
+        """
+        On a HARD contact, hold the arm where it is and stop until STOP.
+
+        The operator's rule (D-036): a contact is only a notice, because
+        picking things up is meant to touch them, but a hard one stops the
+        arm until STOP is pressed again. Stopping alone would leave the last
+        command in force - a goal already inside whatever was hit - and the
+        servos pushing on it for as long as the halt lasts. So the pose the
+        hardware measured is commanded first, which asks the servos for
+        nothing, as _yield_if_diverged does for a stalled arm; then the halt.
+        Once STOP is pressed again everything carries on from there.
+
+        Acts once per HARD, on the change into it. Not in PARK, whose last
+        stretch lays the arm on the table on purpose.
+        """
+        hard = msg.level == CONTACT_HARD
+        was_hard, self.contact_hard = self.contact_hard, hard
+        if not hard or was_hard:
+            return
+        if self.mode == MODE_PARK:
+            self.get_logger().warn(
+                f'hard contact on {msg.joint or "a joint"} during PARK - '
+                'the rest pose meets the table, so PARK carries on.')
+            return
+        hold = dict(zip(msg.hold_name, msg.hold_position))
+        if all(name in hold for name in self.joint_names):
+            self.q_cmd = [float(hold[name]) for name in self.joint_names]
+            self._reseed_target()
+            self.jog_goal.clear()
+            if self.mode == MODE_HOME:
+                self._set_mode(self.base_mode)
+            self._publish(self.q_cmd)
+        else:
+            self.get_logger().error(
+                'hard contact came without a pose for every joint; stopping '
+                'without moving the command.')
+        self._set_halted(True)
+        self.get_logger().error(
+            f'HARD CONTACT on {msg.joint or "a joint"} ({msg.why}) - the arm '
+            'is held where it is. Press STOP to go on.')
 
     def _set_halted(self, halted):
         """
