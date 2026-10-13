@@ -76,6 +76,11 @@ before commanding anything after a power cycle. Section 6 |
 | Speed floor | **the board's own**: it writes 300 steps/s (26.4 °/s) to every servo not being moved, 340 (29.9 °/s) to the moved one at speed 20 (section 12) |
 | Dead zone, streamed | joints 1, 2, 3, 6 wait for **~1.1–1.4°** of error, trail **0.7–1.3°**, stop **0.7–1.4°** short, stand still **0.2–0.4 s** at a reversal (1.4 s at 1.5 °/s), and stick-slip below ~2 °/s. J4/J5 not readable on the bus (section 12) |
 | Error state | 0 throughout every run, including 20+ legs of motion |
+| Servo status on the bus | before every command the board polls all six servos, 15 bytes from 0x38 (layout in section 14). Intact on the Jetson's copy: 1, 3 and 6 always; **2 only while cool** (99.8% at 33 C, 1.6% at 46 C, 2026-10-13); 4 and 5 never |
+| Load (0x3C) | the motor's drive, not force: -0.96 to -0.99 correlated with the position gap (section 14) |
+| Counts to angle | (counts - 2048) x 360/4096; servo 3 counts with the angle, the rest against it. Checked against 5673 commands (section 14) |
+| Reads while the arm moves | **none answered**: 0 of 10 `get_servo_data` and 0 of 10 `get_angles` while joint 1 streamed (2026-10-13). At rest, 600 of 600 in ~2 ms (section 14) |
+| `get_servo_data` two-byte mode | ignored: the board reads one byte, the low one. Read a two-byte register byte by byte (section 14) |
 
 ### What these mean for the stack
 
@@ -1914,6 +1919,13 @@ That is worth a paragraph precisely because it is a dead end. The next person
 to look at 17 ms will reach for `TCP_NODELAY` first, exactly as this session
 did, and an unrecorded dead end gets walked twice.
 
+**2026-10-13: "load will rise before a position gap builds".** Told to the
+operator as the reason to build collision detection on load. The bytes that
+falsified it were already in the repo, a 2026-10-01 capture in a test file:
+at rest, load was 0 on the joints holding the arm up. Driving, load moves
+with the gap, -0.96 to -0.99. Current was the earlier signal. Recorded so
+the next person does not reach for load first (section 14).
+
 ### Assert the invariant, not just the values
 
 The URDF's joint limits were replaced with a per-joint table read off the
@@ -1954,6 +1966,11 @@ and a systemd unit to learn any of it.
 The single write to the Jetson in all of it is one line in
 `~/.ssh/authorized_keys`.
 
+**2026-10-13, again:** the servo status layout was checked against bytes
+already in a test file - its voltages matched `get_servo_voltages()`
+exactly - before any arm time was asked for, and each new test was proposed
+only after the recordings already made had been mined for the answer.
+
 ### A plan written before the hardware keeps its shape after it
 
 The plan called for vendoring a patched copy of the relay into `scripts/jetson/`
@@ -1984,6 +2001,43 @@ nobody had.
 **Before quoting a number, say out loud what state the system was in when it
 was taken**, and whether that is the state it will be in when the number
 matters. Here that would have been: *"idle — and teleop is never idle."*
+
+**2026-10-13, the same lesson at a smaller scale:** joint 2's current, read
+through the board, answered 600 of 600 at rest in 2 ms - and 0 of 10 while
+the arm moved, the only condition in which a collision detector needs it.
+The at-rest result alone looked like the way to get joint 2 back.
+
+### An anomaly marked "not looked into" can be the one that decides (2026-10-13)
+
+The hits recording showed joint 2 losing a third of its readings, and
+section 14 wrote it down as "Not looked into". The detector was then wired
+through the relay, the bridge, teleop and the station, rehearsed and
+installed - and the live test failed on exactly that: joint 2 was down to
+1.6%. One idle recording would have shown it before the build. **Before
+building on a signal, look into every anomaly in that signal**, however
+small when it was seen: the cheap test of whether a feature can work at all
+comes before the expensive one of whether it works well. The operator,
+plainly: "if knowing joint 2 is require to do collision detection, and if
+joint two cant be read, then there is no point".
+
+### A monitor must say what it cannot see (2026-10-13)
+
+During the live test the bridge logged "contact detection is on", and it
+was - for joints 1, 3 and 6. Joint 2 had dropped out, and nothing said so.
+From the station, a detector quiet because nothing happened and one quiet
+because it is blind look the same. Anything that watches for trouble should
+report its own coverage - here, readings arriving per joint - or its
+silence means nothing.
+
+### A rehearsal against a recording replays the recording's world (2026-10-13)
+
+The fake relay replayed the real desk hit and the stack did everything
+right - including commanding the recording's hold pose, 86 deg from where
+the fake arm stood, which the bridge then slewed it to. On the arm that pose
+would have been where the arm was. But the surprise was a real question: a
+hold far from the command is a wrong reading on the real arm too, and
+teleop now refuses one more than 10 deg away. Read a rehearsal's surprises
+as questions about the real system, not only as artefacts of the fake.
 
 ### Change one variable
 
@@ -3348,9 +3402,43 @@ by their recorded PIDs; reopening it started both fresh on a port with no
 
 The operator's question: can the stack tell when the arm is pushing on
 something - its position should be changing and is not - before anything is
-damaged? This section is what is known so far: a decode of bytes already
-captured, one normal drive recorded on the servo bus, and one soft contact
-on joint 1. **No firm contact has been made.**
+damaged? It was worked through in one day: what the servos report, five
+recordings, a detector built, wired in, rehearsed and run on the arm - and
+switched off (D-036). The conclusions come first; the evidence follows in
+the order it was found.
+
+### Conclusions (2026-10-13)
+
+- **Not on this arm, for a push the shoulder carries.** Contact detection
+  needs each joint's own reading while the arm moves, and joint 2's cannot
+  be had: its status replies arrive damaged on the Jetson's copy of the
+  servo bus once the arm is warm (99.8% intact at 33 C, 1.6% at 46 C), and
+  the board answers no read at all while the arm moves (0 of 20). A push
+  down through the gripper loads joint 2 most, and the joints that can be
+  read stayed inside normal driving. **Switched OFF, the operator's
+  decision**; the enclosure's invisible walls stay.
+- **It does work for a hit joint 1 or 3 carries.** The sideways desk hit
+  was CONTACT from joint 1's current 0.55 s after contact, with no false
+  alarm in 8 minutes of normal driving or in the probe runs. `contact_port`
+  and the relay's `--bus-port` at 9001 turn it back on.
+- **Current is the signal, not load or position.** Load is the motor's
+  drive and moves with the gap (correlation -0.96 to -0.99); the gap rule
+  fired 0.35 s after current at the desk hit.
+- **Soft contact, and contact through the loosely mounted gripper, barely
+  loads the readable joints** - by load, about what the arm uses moving
+  freely. That is also why it is not where damage happens.
+- **Nothing should act on one reading.** The servos send single-reading
+  glitches: temperatures up to +70 C, joint 2 currents of 128-131.
+- **Reusable beyond this:** the servo status layout and what checked it
+  (below); counts to degrees, checked against 5673 commands
+  (`servo_bus.counts_to_degrees`); that the board ignores get_servo_data's
+  two-byte mode, and answers no read while the arm moves; the relay's bus
+  port and `scripts/fake_mycobot_relay.py`'s replay of it;
+  `scripts/contact_replay.py`; the recordings in `~/arm_captures/`, on the
+  OptiPlex only.
+- **Open, if it is ever revisited:** why joint 2 degrades - the cold/warm
+  idle test of the clock-drift hypothesis - and whether the front bytes of
+  its damaged replies are sound enough to use.
 
 ### Today, nothing would notice
 

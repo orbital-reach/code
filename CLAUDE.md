@@ -104,9 +104,10 @@ re-derived three traps that were sitting in these files, in one sitting:
 | Verifying with the wrong tool | this file, "assert the end state" | 1 |
 | `env -i` drops `XAUTHORITY`, and X11 refuses the GUI | `station-gui-testing.md` s4 | 1 |
 | `arm_station` installs as a copy: tests from `src/` pass while anything run from `~/arm_ws`, and the icon, import the old code | `station-gui-testing.md` s4 | 3 more: 2026-10-07; 2026-10-12 (a render script run from a scratch folder); and 2026-10-12 again, by the lighting session, **with this row already here**. Python puts the SCRIPT's folder first on `sys.path`, not the cwd, so `cd src/arm_station` does not help a script kept elsewhere. What works: `sys.path.insert(0, '<ws>/src/arm_station')` plus an `assert '/src/arm_station/' in arm_station.__file__` before anything else. 2 more on 2026-10-13, with `arm_teleop`: a scratch stack ran its old installed copy; and `cartesian_teleop.py` run from `src/` imported the installed `control_frame` (the script's folder is the package itself) and died with a `TypeError`. And the reverse the same day: rebuilding with `--symlink-install` quietly made `arm_teleop` and `arm_station` symlinks; rebuild in the mode you found |
-| A negative control done in the tree (`git stash` of one file reverts all of its edits) | `station-gui-testing.md` s4, "break a copy" | 1, 2026-10-12, put back at once; and the copy recipe itself gave false catches until its unbroken copy was run |
+| A negative control done in the tree (`git stash` of one file reverts all of its edits) | `station-gui-testing.md` s4, "break a copy" | 1, 2026-10-12, put back at once; and the copy recipe itself gave false catches until its unbroken copy was run. 2026-10-13: a copy without its sibling packages failed at collection (an error, not a catch), and a same-size mutation passed on a stale `.pyc` |
 | A URDF cannot be passed with `-p` on the command line | `station-gui-testing.md` s4 | 1: 2026-10-13, `robot_state_publisher`, which says it as `at ./src/rcl/arguments.c:352`; a params file did it |
 | A backgrounded `ros2 launch` ignores SIGINT, and SIGTERM ends it without stopping its node | `mycobot-teleop-investigation.md` lesson 33, `lidar.md` s6 | 2: 2026-10-12, the lidar's node was orphaned holding its port, found and stopped by its PID; 2026-10-13, a scratch launch's test node, the same way |
+| The shell's Fast DDS profile stops localhost processes discovering each other | `station-gui-testing.md` s4 | 1: 2026-10-13, a private-domain rehearsal: nothing crossed, and the launch's own spawner could not reach `/controller_manager`. `env -u FASTRTPS_DEFAULT_PROFILES_FILE` with `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` |
 
 The `pkill` one is the instructive failure. That session **did** grep for it,
 found it, wrote "already documented, I will reference rather than repeat" — and
@@ -256,6 +257,9 @@ writing: `gripper_camera` expected 3 where a docstring mention and its
 `camera_is_pretend` expected 4 after an edit that deleted one of its uses
 along with the method holding it. When an edit removes code, recount what
 went with it.
+Once more on 2026-10-13 (the contact session), stopped before writing: a
+phrase asserted as one string after the edit had wrapped it across two
+comment lines. Assert on text as the file will hold it.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 
@@ -310,6 +314,7 @@ bring-up, and twice after:
 | "`test_camera_frame.py`: 29" (2026-10-13, drafted into the roadmap's evidence) | 46: its tests run once per end effector | nothing: `grep -c` on the run's log before the commit |
 | "a peer's `colcon build` ran at ~11:55" (2026-10-13: a time relayed by another session, copied into this session's memory as fact) | `log/build_2026-10-13_11-28-06`, the install's entry scripts stamped 11:28:10, and the clock read 11:38 when it was checked | nothing, but only because the log was read: the station had been started at 11:32, so at "11:55" it would have looked like old code, and the operator, who could not see the new feature, would have been sent to rebuild for nothing. Why they could not see it was that it is off until a mission ticks it (`docs/lander.md` s6). A time someone tells you is a claim too: read the log |
 | "nothing turned the voice down" (2026-10-13, the sound session: written into `docs/sound.md` s7 and commit 0df7b09's message, from a probe that read ONE page) | the voice's stream at 0.099999 from the second page on, read with `pw-dump` from the operator's running station | a fix for the wrong cause shipped, and the operator found the bug again on the next screen. A probe of one case is a claim about one case: `docs/station-gui-testing.md` s4, "One case is not the case" |
+| "load will rise before a position gap builds" (2026-10-13, told to the operator as the reason to build collision detection on load) | at rest, load was 0 on the joints holding the arm up; driving, it moves with the gap (-0.96 to -0.99): the same signal. Current led, 0.55 s against the gap's 0.9 s (`mycobot-hardware.md` s14) | nothing: bytes already in a test fixture falsified it within the hour. Then "45 and 47 temperature spikes", an outlier filter's count that also held voltage dips (16 and 46), caught on re-reading before the commit |
 
 **The second one is the lesson, because the arithmetic was right.** Ping really
 is ~1 ms. The model was incomplete — the relay's own single-threaded

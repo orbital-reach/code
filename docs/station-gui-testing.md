@@ -1720,6 +1720,62 @@ fixture imported from another test module and then taken as an argument is
 a redefinition, so define it in the module; C408, `dict(a=1)` in a
 `parametrize` list wants a literal.
 
+### Lessons from contact detection (2026-10-13)
+
+**Your shell is on the station's domain.** `~/.bashrc` sources
+`station_env.sh`: `ROS_DOMAIN_ID=16`, SUBNET discovery and the Fast DDS
+profile. A session ran test suites, up to 16:27, without knowing the
+operator had opened the station at 15:36, with the real arm, on that
+domain. It was harmless only because `arm_teleop`'s
+`conftest.py` pins every test to domain 97 on localhost, and the one
+`arm_hardware` test that starts a node does the same. Check `ps` for the
+station before running anything that might start a node, and give scratch
+rclpy scripts their own domain:
+`env -u FASTRTPS_DEFAULT_PROFILES_FILE ROS_DOMAIN_ID=<spare> ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`.
+
+**The Fast DDS profile, re-hit in a rehearsal** ("A Fast DDS profile in your
+shell makes localhost tests fail", above). A private domain with
+`ROS_LOCALHOST_ONLY=1` and the profile still set: nothing crossed between
+processes, and the launch's own spawner printed every 10 s:
+
+```
+[arm_trajectory_controller_spawner]: Could not contact service /controller_manager/list_controllers
+```
+
+Unsetting `FASTRTPS_DEFAULT_PROFILES_FILE`, with
+`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, fixed it at once.
+`ROS_LOCALHOST_ONLY` is deprecated in Jazzy and says so on every start.
+
+**The negative-control copy without its siblings, re-hit** ("Corrected
+2026-10-12", above). An `arm_teleop` copy on its own failed at collection,
+because `test_park.py` reads `arm_hardware`'s config by path:
+
+```
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/.../negctl4/arm_hardware/config/mycobot_teleop.yaml'
+```
+
+A collection error is not a catch; it was seen only because the run was
+read unfiltered. With every sibling package symlinked beside the copy, the
+unbroken copy passed, then the broken one failed the two tests aimed at it.
+
+**Importing rclpy starts two native threads** - 1 in `/proc/self/task`
+before `import rclpy`, 3 after - and every later test that forks warns:
+
+```
+Warning: This process (pid=143124) is multi-threaded, use of fork() may lead to deadlocks in the child.
+```
+
+In `arm_hardware` it was `test_flake8` and `test_pep257`, which run after a
+new test file that imported rclpy. A file that imports it should sort after
+the lint tests, as `test_mycobot_bridge.py` and
+`test_mycobot_bridge_contact.py` do; threads a test starts itself should be
+joined before it ends.
+
+**A test that sees nothing passes for the wrong reason.** A replay asserting
+"no contact in the normal drive" passes just as well if the reader finds no
+packets at all. Assert what was seen first - the reading counts, equal to
+the offline decoder's - then what was not.
+
 ## 5. What the Pi actually has
 
 ```
