@@ -4,8 +4,11 @@
 #
 # STATUS: runs. Flashed 2026-10-12 over USB to the old remote-power board
 # (MAC 88:57:21:b1:99:a4). Strip 4 (decoder output 4) played the red-green-blue
-# test in that order, and the decoder's green light flashed. Strips 1-3 have
-# no strip connected yet, so they are untried.
+# test in that order, and the decoder's green light flashed. This version (DMX
+# in its own task, Wi-Fi power saving off, health sensors) was flashed at
+# 22:32: a 45 s run of 14 commands to strips 3 and 4 all answered, uptime
+# showed no restart, and DMX held 30.3 frames/s. Strips 1-2 have no strip
+# connected yet, so they are untried.
 #
 # Signal chain:
 #   ESP32 TX2 (GPIO17) -> MAX485 module DI
@@ -37,13 +40,20 @@
 #   curl --digest -u admin -d '' 'http://led-strips.local/light/Strip%204/turn_off'
 # URLs use the light's name. r, g, b and brightness are 0-255; add
 # &transition=2 for a two-second fade. A POST with no body is refused (411),
-# hence -d ''.
+# hence -d ''. If led-strips.local does not resolve, use the address:
+# 192.168.0.180 by DHCP on 2026-10-12.
 
 esphome:
   name: led-strips
   friendly_name: LED Strips
   includes:
     - dmx_output.h
+  # DMX is a continuous stream: the decoder expects a fresh frame many times
+  # a second. begin() starts a task of its own that sends about 30 a second.
+  on_boot:
+    then:
+      - lambda: |-
+          dmx::begin();
 
 esp32:
   board: esp32dev          # 30-pin DevKit V1, WROOM-32
@@ -55,6 +65,10 @@ logger:
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
+  # The ESP32 default, "light", lets the radio doze and miss multicast. On
+  # 2026-10-12 lookups of led-strips.local from the OptiPlex then failed
+  # (5 s, then "could not resolve") while the board answered by IP in 0.2 s.
+  power_save_mode: none
   # If it cannot join the network it raises its own AP, so it can still be
   # reached and re-flashed without a USB cable.
   ap:
@@ -78,14 +92,36 @@ web_server:
     username: admin
     password: !secret web_password
 
-# DMX is a continuous stream: the decoder expects a fresh frame many times a
-# second. A full frame takes about 23 ms on the wire, so one every 30 ms gives
-# about 33 frames a second with the line idle for a few ms after each break.
-interval:
-  - interval: 30ms
-    then:
-      - lambda: |-
-          dmx::send_frame();
+# Health, on the web page and over HTTP (/sensor/Uptime, /sensor/DMX%20frame%20rate,
+# /text_sensor/Reset%20reason). Uptime that drops means the board restarted;
+# the reset reason says why. DMX frame rate is about 30 when frames flow.
+debug:
+  update_interval: 60s
+
+text_sensor:
+  - platform: debug
+    reset_reason:
+      name: Reset reason
+
+sensor:
+  - platform: uptime
+    name: Uptime
+    update_interval: 10s
+  - platform: wifi_signal
+    name: WiFi signal
+    update_interval: 30s
+  - platform: template
+    name: DMX frame rate
+    unit_of_measurement: frames/s
+    accuracy_decimals: 1
+    update_interval: 10s
+    lambda: |-
+      return dmx::frame_rate();
+
+# The board's blue LED (GPIO2): off when all is well, slow blink on a warning
+# such as no Wi-Fi, fast blink on an error. The red LED is just power.
+status_led:
+  pin: GPIO2
 
 # One output per DMX channel. ESPHome's light turns on/off, brightness and
 # colour into these three levels, with its gamma correction already applied.

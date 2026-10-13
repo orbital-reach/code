@@ -128,3 +128,33 @@ printf 'user = "admin:%s"\n' "$PW" | curl -s -K - --digest -d '' 'http://led-str
 straight after `esphome run ... --no-logs`, printed nothing for 30 s on
 2026-10-12: the board had finished booting before the logger attached, and
 ESPHome logs events, not a heartbeat. The HTTP check above answered at once.
+
+## `led-strips.local` stopped resolving: Wi-Fi power saving (2026-10-12)
+
+A test run sent 14 commands by name; the first 8 got `HTTP 000` after 5.0 s
+each, then the rest went through. The board was up the whole time. Once the
+failures were checked one at a time:
+
+```
+curl exit 6 (could not resolve host) after 5.0 s, while curl http://192.168.0.180/ answered 401 in 0.14 s
+```
+
+```
+getent hosts led-strips.local exited 2 after 5.1 s, three times in a row
+```
+
+The ESP32's default Wi-Fi power saving ("light") lets the radio doze and miss
+multicast, and `.local` names are looked up by multicast. With
+`power_save_mode: none` in `led-strips.yaml`, 8 lookups out of 8 answered in
+80-237 ms, and a 45 s run of 14 commands all went through. That is one
+sample, on one evening. **A script that must not miss should use the IP**,
+192.168.0.180 by DHCP on 2026-10-12.
+
+**The USB serial log was no help here, and may have hurt.** A 150 s
+`esphome logs` capture printed one line fragment (`n, 0 failed`) 1.5 million
+times. The board cannot send that much at 115200 baud, so the repetition is
+the log program's. The board also restarted once during the capture, cause
+unknown; opening the USB serial port can reset these boards. The firmware
+now reports its own health on the web page instead: **Reset reason**,
+**Uptime** (a drop means it restarted), **WiFi signal** and **DMX frame rate**
+(about 30 when frames flow, 0 if the DMX task stalls).
