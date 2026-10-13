@@ -3746,10 +3746,40 @@ things learned on the way:
 - **Joint 2's short replies to these reads arrive intact on the Jetson's
   copy** (`ff ff 02 03 00 6e 8c`) while its 21-byte status replies do not.
 
-So the board reads joint 2 when the Jetson's copy cannot, at rest. Whether
-it answers while the arm moves, or stalls the link as get_angles does, is
-the open question; `--read-every N` with `--read angles` as the control
-is the test.
+So the board reads joint 2 when the Jetson's copy cannot, at rest.
+
+**While the arm moves, the board answers no read at all (2026-10-13,
+17:45).** Approved by the operator, who was at the arm. From HOME (the
+first attempt refused, 56.6 deg off, nothing commanded - the arm had not
+been moved there yet), once:
+`--joint 1 --deg 6 --mode stream --degps 3 --lead 1.2 --hold-ms 2000
+--pose=0,-20,-50,-20,0,0 --read 2:69:1 --read angles --read-every 5`.
+Recording: `~/arm_captures/2026-10-13_regread_motion2.txt`.
+
+| read, while joint 1 streamed | asked | answered | time |
+|---|---|---|---|
+| joint 2's current (`2:69:1`) | 10 | **0** | 700 ms each, the full wait |
+| get_angles, the control | 10 | **0** | 700 ms each |
+| get_angles at rest, at each leg's end | 4 | 4 | 7-8 ms |
+
+No reply to any of them came later either: none to a register read in the
+whole run, and every later get_angles reply belongs to a read made at rest.
+Each 6 deg leg took 7.2 s instead of 2, the stream paused by every read.
+The control did what it is known to do, so the method sees a stall; and it
+stalled every time here, not the roughly even odds of 2026-10-01, which
+presumably included reads that fell between moves.
+
+**So joint 2 cannot be read while the arm moves once it is warm**: not from
+the Jetson's copy of the bus, where its replies arrive damaged, and not
+from the board, which answers nothing mid-motion. A collision carried by
+joint 2 cannot be detected this way. The operator's conclusion, asked
+before this test: "if knowing joint 2 is required to do collision
+detection, and if joint two cant be read, then there is no point".
+
+One untried possibility, recorded rather than pursued: in the damaged
+joint 2 replies seen so far the damage is in the tail (from byte 10 on),
+and position, speed and load in the first bytes look sound - but with no
+checksum to vouch for them.
 
 **So as built, D-036 catches a firm hit carried by joints 1 or 3, and says
 nothing when joint 2 is the one pushing and has gone unreadable - which it
