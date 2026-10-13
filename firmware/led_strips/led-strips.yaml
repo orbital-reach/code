@@ -1,0 +1,205 @@
+# LED strips over DMX: on/off, brightness and colour for each 24 V RGB strip,
+# from a web page or an HTTP call. The ESP32 sends DMX; a 12-channel DMX
+# decoder does the dimming; the strips run from the 24 V supply.
+#
+# STATUS: compiles (2026-10-12). NOT yet run on the board or the decoder.
+#
+# Signal chain:
+#   ESP32 TX2 (GPIO17) -> MAX485 module DI
+#   MAX485 A -> RJ45 breakout terminal 1, B -> 2, GND -> 7
+#   breakout jack -> patch cable -> decoder DMX IN
+# MAX485 module power: VCC <- ESP32 VIN (the 5 V pin), GND <- ESP32 GND.
+# DE and RE tied to VCC (transmit only); RO left empty, it outputs 5 V.
+#
+# Decoder: address 001, in its mode where every channel is independent.
+#   output 1 = DMX 1-3 (R, G, B)   "Strip 1"
+#   output 2 = DMX 4-6             "Strip 2"
+#   output 3 = DMX 7-9             "Strip 3"
+#   output 4 = DMX 10-12           "Strip 4"   (the only strip connected so far)
+# A second decoder, chained from the first's DMX OUT at address 013, would
+# take DMX 13-24: copy a strip's three outputs and its light, renumbered.
+#
+# Build and flash from the OptiPlex (tools live outside the repo):
+#   V=~/.local/share/esp-tools/venv
+#   env -u PYTHONPATH $V/bin/esphome run firmware/led_strips/led-strips.yaml
+# The first flash is over USB; after that, over Wi-Fi with
+# --device led-strips.local. secrets.yaml beside this file is a copy of
+# firmware/remote_power/secrets.yaml (same Wi-Fi and passwords), and git
+# ignores it.
+#
+# Control: open http://led-strips.local/ (user admin, the web_password), or
+#   curl --digest -u admin -d '' 'http://led-strips.local/light/Strip%204/turn_on?r=255&g=0&b=0&brightness=128'
+#   curl --digest -u admin -d '' 'http://led-strips.local/light/Strip%204/turn_off'
+# URLs use the light's name. r, g, b and brightness are 0-255; add
+# &transition=2 for a two-second fade. A POST with no body is refused (411),
+# hence -d ''.
+
+esphome:
+  name: led-strips
+  friendly_name: LED Strips
+  includes:
+    - dmx_output.h
+
+esp32:
+  board: esp32dev          # 30-pin DevKit V1, WROOM-32
+  framework:
+    type: esp-idf          # dmx_output.h uses the ESP-IDF UART driver
+
+logger:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # If it cannot join the network it raises its own AP, so it can still be
+  # reached and re-flashed without a USB cable.
+  ap:
+    ssid: led-strips-fallback
+    password: !secret fallback_ap_password
+
+captive_portal:
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+# There is deliberately no `api:` block, as in remote-power: with no Home
+# Assistant to connect to it, api's reboot_timeout would restart the board
+# every 15 minutes.
+web_server:
+  port: 80
+  version: 3
+  auth:
+    type: digest
+    username: admin
+    password: !secret web_password
+
+# DMX is a continuous stream: the decoder expects a fresh frame many times a
+# second. A full frame takes about 23 ms on the wire, so one every 30 ms gives
+# about 33 frames a second with the line idle for a few ms after each break.
+interval:
+  - interval: 30ms
+    then:
+      - lambda: |-
+          dmx::send_frame();
+
+# One output per DMX channel. ESPHome's light turns on/off, brightness and
+# colour into these three levels, with its gamma correction already applied.
+output:
+  - platform: template
+    id: dmx_01
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(1, state);
+  - platform: template
+    id: dmx_02
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(2, state);
+  - platform: template
+    id: dmx_03
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(3, state);
+  - platform: template
+    id: dmx_04
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(4, state);
+  - platform: template
+    id: dmx_05
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(5, state);
+  - platform: template
+    id: dmx_06
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(6, state);
+  - platform: template
+    id: dmx_07
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(7, state);
+  - platform: template
+    id: dmx_08
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(8, state);
+  - platform: template
+    id: dmx_09
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(9, state);
+  - platform: template
+    id: dmx_10
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(10, state);
+  - platform: template
+    id: dmx_11
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(11, state);
+  - platform: template
+    id: dmx_12
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(12, state);
+
+light:
+  - platform: rgb
+    name: Strip 1
+    id: strip_1
+    red: dmx_01
+    green: dmx_02
+    blue: dmx_03
+    restore_mode: RESTORE_DEFAULT_OFF
+    default_transition_length: 500ms
+    # One second each of red, green, blue: if the strip shows a different
+    # order, its wires are on the wrong decoder terminals.
+    effects: &test_effects
+      - strobe:
+          name: Test red-green-blue
+          colors:
+            - {state: true, brightness: 100%, red: 100%, green: 0%, blue: 0%, duration: 1s}
+            - {state: true, brightness: 100%, red: 0%, green: 100%, blue: 0%, duration: 1s}
+            - {state: true, brightness: 100%, red: 0%, green: 0%, blue: 100%, duration: 1s}
+  - platform: rgb
+    name: Strip 2
+    id: strip_2
+    red: dmx_04
+    green: dmx_05
+    blue: dmx_06
+    restore_mode: RESTORE_DEFAULT_OFF
+    default_transition_length: 500ms
+    effects: *test_effects
+  - platform: rgb
+    name: Strip 3
+    id: strip_3
+    red: dmx_07
+    green: dmx_08
+    blue: dmx_09
+    restore_mode: RESTORE_DEFAULT_OFF
+    default_transition_length: 500ms
+    effects: *test_effects
+  - platform: rgb
+    name: Strip 4
+    id: strip_4
+    red: dmx_10
+    green: dmx_11
+    blue: dmx_12
+    restore_mode: RESTORE_DEFAULT_OFF
+    default_transition_length: 500ms
+    effects: *test_effects
