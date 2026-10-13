@@ -1200,8 +1200,10 @@ class CartesianTeleop(Node):
         self.declare_parameter('tip_link', 'ee_mount')
         # HEAD's Move controls follow this camera's picture: stick right is
         # right in its image. Empty, or a link the description lacks (no
-        # camera mount), falls back to the heading-only frame. Stay upright
-        # (the gravity lock) overrides it with true world up either way.
+        # camera mount), means a pretend camera fixed to the gripper instead
+        # (control_frame.gripper_camera), upright at HOME and rolling with
+        # the gripper's spin. Stay upright (the gravity lock) overrides
+        # either with true world up.
         self.declare_parameter('camera_frame', 'wrist_optical_frame')
         # ALL FOUR speed scales below are the NORMAL speed level's;
         # _set_speed scales them for SLOW and FAST (SPEED_SHARES). They were
@@ -1406,9 +1408,13 @@ class CartesianTeleop(Node):
         camera = self.get_parameter('camera_frame').value
         self.tip_to_camera, why = (fixed_rotation(robot, base, tip, camera)
                                    if camera else (None, 'camera_frame is empty'))
-        if self.tip_to_camera is None:
+        # Whether that camera is only the pretend one on the gripper, which
+        # is made once HOME is known: _make_pretend_camera.
+        self.camera_is_pretend = self.tip_to_camera is None
+        if self.camera_is_pretend:
             self.get_logger().info(
-                f'HEAD moves follow the heading, not a camera: {why}')
+                f'HEAD moves follow the gripper, as a camera fixed to it '
+                f'would see them: {why}')
         else:
             self.get_logger().info(
                 f'HEAD moves follow the {camera} picture: right on the stick '
@@ -1504,6 +1510,8 @@ class CartesianTeleop(Node):
         # as a temporary into another solver's constructor gets garbage
         # collected and the process segfaults later. Keep them as attributes.
         self.fk_solver = kdl.ChainFkSolverPos_recursive(self.chain)
+        if self.home_q:
+            self._make_pretend_camera()
         # L weights the pose error as [x, y, z, rx, ry, rz]. LMA fixes its
         # weights at construction, so the relaxation ladder has to be a list
         # of solvers built up front rather than one solver retuned per tick.
@@ -1538,9 +1546,10 @@ class CartesianTeleop(Node):
         self.levelled = False                  # gravity lock, off by default
         self.heading_lock = HEADING_LOCK_NONE
         self.basis = kdl.Rotation()            # this tick's control frame
-        # The frame HEAD translation uses: the camera's picture, or `basis`
-        # when levelled or when there is no camera. Tilt and turn use it too,
-        # except under a heading lock - see _candidate_target_head.
+        # The frame HEAD translation uses: the camera's picture (the pretend
+        # one on the gripper when there is none), or `basis` when levelled.
+        # Tilt and turn use it too, except under a heading lock - see
+        # _candidate_target_head.
         self.move_basis = kdl.Rotation()
         self.frame_origin = kdl.Vector()
         self.frame_label = None                # last label put on the wire
@@ -2197,9 +2206,8 @@ class CartesianTeleop(Node):
         tip = self._fk(self.q_cmd)
         self.frame_yaw = cf.sync_yaw(self.frame_yaw, cf.heading(tip))
         self.basis = cf.control_basis(tip, self.frame_yaw, self.levelled)
-        self.move_basis = (
-            self.basis if self.levelled or self.tip_to_camera is None
-            else cf.camera_basis(tip, self.tip_to_camera))
+        self.move_basis = (self.basis if self.levelled
+                           else cf.camera_basis(tip, self.tip_to_camera))
         self.frame_origin = tip.p
 
         transform = TransformStamped()
@@ -2247,8 +2255,8 @@ class CartesianTeleop(Node):
         """One line of RViz text saying what the triad currently means."""
         bits = [self.mode, 'world' if self.mode == MODE_CARTESIAN
                 else 'levelled' if self.levelled
-                else 'camera' if self.tip_to_camera is not None
-                else 'head-tilt']
+                else 'gripper' if self.camera_is_pretend
+                else 'camera']
         if self.heading_lock != HEADING_LOCK_NONE:
             bits.append(f'lock: {self.heading_lock}')
         if not self.enclosure_on:
@@ -2257,6 +2265,25 @@ class CartesianTeleop(Node):
             # "what you see and what the arm does disagree" trap.
             bits.append('ENCLOSURE OFF')
         return '   '.join(bits)
+
+    def _make_pretend_camera(self):
+        """
+        With no camera in the description, stand one on the gripper.
+
+        Upright at HOME, so at the pose the operator starts from the Move
+        controls are where they always were, and spinning the gripper away
+        from it rolls them with it. User request, 2026-10-13: a camera is
+        coming, fixed to the end effector, and up on the stick should be up
+        in its picture. Run once HOME is known - at start when it is
+        configured, else at the first joint state, which is where HOME then
+        comes from. Until then no tick has updated the frame (_tick returns
+        before it with no q_cmd), so nothing reads the camera early.
+        """
+        if not self.camera_is_pretend:
+            return
+        home = self._fk(self.home_q)
+        self.tip_to_camera = cf.gripper_camera(
+            home, cf.sync_yaw(0.0, cf.heading(home)))
 
     def _on_joint_states(self, msg):
         """Record measured state, and seed the target pose from the first one."""
@@ -2281,6 +2308,7 @@ class CartesianTeleop(Node):
                 f'{[round(v, 3) for v in self.home_q]} (set home_positions '
                 'to override). This comes from the URDF initial_value, '
                 "i.e. from this model's own initial_positions.yaml.")
+            self._make_pretend_camera()
         p = self.target.p
         self.get_logger().info(
             f'seeded from /joint_states: EE at '

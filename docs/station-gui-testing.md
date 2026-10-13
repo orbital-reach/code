@@ -956,6 +956,22 @@ A path under `install/` means the icon needs a rebuild before it shows a
 source change. For a screenshot of unbuilt code, launch with
 `export PYTHONPATH=$HOME/arm_ws/src/<pkg>:$PYTHONPATH`, and say that you did.
 
+**Rebuild in the mode you found it in.** On 2026-10-13 `arm_teleop` and
+`arm_station` were copies; a `colcon build --symlink-install` to pick up a
+change turned both into symlinks (`install/<pkg>/lib/python3.12/site-packages`
+then holds only `<pkg>.egg-link`), which puts every saved edit - another
+session's half-finished one included - straight into the desktop icon. Look
+first: a directory named after the package there is a copy, an `.egg-link`
+is a symlink build. Both were rebuilt as copies the same day.
+
+**A text marker's spaces are hundreds of pixels wide in this RViz**
+(2026-10-13, the OptiPlex). The triad's label `HEAD   gripper   ENCLOSURE OFF`
+shows only `gripper`; a probe marker `lower UPPER Mixed 123` showed only
+`UPPER` and `Mixed`, about 530 px apart in a 1168 px view, with the outer
+words off screen. So a missing word in RViz text is not missing from the
+message: `ros2 topic echo` the marker before chasing it. Not investigated
+further, and not fixed.
+
 ### A URDF cannot be passed as `-p` on the command line
 
 ```
@@ -966,6 +982,15 @@ rcl's `-p` parser gives up on the XML. To run a node that needs
 `robot_description` outside a launch file, write it to a params file,
 `{node_name: {ros__parameters: {robot_description: <xml>}}}`, and pass
 `--params-file`. A launch file's `<param>` already does exactly that.
+
+Re-hit 2026-10-13 with the C++ `robot_state_publisher`, which says it
+differently: it exits printing the URDF itself, and the log's last line ends
+
+```
+at ./src/rcl/arguments.c:352
+```
+
+Same cause, same fix.
 
 ### Lessons from the controls session (2026-09-30)
 

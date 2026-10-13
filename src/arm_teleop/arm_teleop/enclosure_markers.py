@@ -26,6 +26,13 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool
 from visualization_msgs.msg import Marker, MarkerArray
 
+# The floor drawn while the walls are off: its marker id, clear of the walls'
+# 0-4, its thickness, and how far its top face sits below the interior floor
+# - enough that it never shares a plane with base_link's bottom face.
+FLOOR_ID = 100
+FLOOR_DEPTH = 0.004              # m
+FLOOR_GAP = 0.001                # m
+
 
 def wall_boxes(interior_min, interior_max, thickness, include_ceiling):
     """
@@ -58,6 +65,24 @@ def wall_boxes(interior_min, interior_max, thickness, include_ceiling):
     return boxes
 
 
+def floor_box(interior_min, interior_max, thickness):
+    """
+    Place the floor drawn while the walls are off: (size_xyz, center_xyz).
+
+    Only a picture: nothing collides with it, and wall_boxes leaves it out on
+    purpose (under Gazebo the world's ground plane is the floor). It is there
+    so that, once the walls ghost out, the arm does not look as if it floats
+    - the station's arm view has no grid, only stars (user request,
+    2026-10-13). It covers the walls' outer footprint.
+    """
+    lo, hi, t = interior_min, interior_max, thickness
+    w, d = hi[0] - lo[0], hi[1] - lo[1]
+    top = lo[2] - FLOOR_GAP
+    return ((w + 2 * t, d + 2 * t, FLOOR_DEPTH),
+            ((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0,
+             top - FLOOR_DEPTH / 2.0))
+
+
 class EnclosureMarkers(Node):
     def __init__(self):
         super().__init__('enclosure')
@@ -68,6 +93,8 @@ class EnclosureMarkers(Node):
         self.declare_parameter('wall_thickness', 0.02)
         self.declare_parameter('include_ceiling', True)
         self.declare_parameter('visual_rgba', [0.3, 0.6, 0.9, 0.25])
+        # The floor shown while the walls are off. See floor_box.
+        self.declare_parameter('floor_rgba', [0.55, 0.60, 0.68, 0.35])
 
         p = self.get_parameter
         self.frame = p('frame').value
@@ -78,6 +105,11 @@ class EnclosureMarkers(Node):
             float(p('wall_thickness').value),
             bool(p('include_ceiling').value),
         )
+        floor = floor_box(
+            list(p('interior_min').value),
+            list(p('interior_max').value),
+            float(p('wall_thickness').value),
+        )
 
         # Transient-local so RViz sees the markers whenever it connects, not
         # only if it happened to be listening at startup. Under Gazebo the
@@ -86,12 +118,16 @@ class EnclosureMarkers(Node):
         self.pub = self.create_publisher(MarkerArray, '/enclosure_markers', qos)
 
         self.msg = self._build(boxes, rgba)
+        self.msg.markers.append(self._floor(floor, None))
         # The same walls, greyed out and barely there, for when the teleop
         # guard is switched off. Drawing nothing at all was the other
         # option and is worse: the operator then cannot tell "bounds off"
-        # from "the marker node died".
+        # from "the marker node died". A floor comes with them, so the arm
+        # still stands on something; with the walls on, they are enough.
         faded = list(rgba[:3]) + [min(rgba[3], 1.0) * 0.15]
         self.msg_off = self._build(boxes, faded)
+        self.msg_off.markers.append(
+            self._floor(floor, p('floor_rgba').value))
 
         self.enforced = True
         self.pub.publish(self.msg)
@@ -120,6 +156,26 @@ class EnclosureMarkers(Node):
             'enclosure bounds are OFF - walls ghosted. Under Gazebo they are '
             'still solid and the arm cannot pass them; on hardware nothing '
             'stops it now but you.')
+
+    def _floor(self, floor, rgba):
+        """Build the floor marker, or with no colour, the request to remove it."""
+        m = Marker()
+        m.header.frame_id = self.frame
+        m.ns = 'enclosure'
+        m.id = FLOOR_ID
+        if rgba is None:
+            m.action = Marker.DELETE
+            return m
+        (size, center) = floor
+        m.type = Marker.CUBE
+        m.action = Marker.ADD
+        m.pose.position.x, m.pose.position.y, m.pose.position.z = center
+        m.pose.orientation.w = 1.0
+        m.scale.x, m.scale.y, m.scale.z = size
+        m.color.r, m.color.g, m.color.b, m.color.a = [float(v) for v in rgba]
+        m.frame_locked = True
+        m.text = 'floor'
+        return m
 
     def _build(self, boxes, rgba):
         arr = MarkerArray()

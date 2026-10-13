@@ -55,6 +55,18 @@ guarantee above still holds for control_basis, which HEAD's tilt and yaw
 use while a heading lock is on: the lock owns the elevation, and yaw about
 a rolled camera's up would tip the head off it.
 
+AND WITH NO CAMERA, A PRETEND ONE ON THE GRIPPER (2026-10-13)
+------------------------------------------------------------
+With no camera in the description, HEAD used to fall back on control_basis,
+so its left and up never rolled when the gripper spun. The user asked for
+them to roll: a camera is coming, it will ride on the end effector, and
+"up" on the Move stick should then be up in its picture. Until it is in the
+URDF, gripper_camera stands in for it - a camera looking along the heading,
+fixed to the tip, rolled so that its picture is upright at the reference
+pose the caller chooses (cartesian_teleop uses HOME). At that pose nothing
+changes; spin the gripper away from it and the controls roll with it. When
+a real camera is added, its own rotation replaces this one.
+
 THE VERTICAL SINGULARITY IS REAL AND IS HANDLED HERE
 ----------------------------------------------------
 Point the head straight down - which is exactly what the GROUND_PERP
@@ -296,6 +308,24 @@ def camera_basis(tip_frame, tip_to_camera):
     cam = tip_frame.M * tip_to_camera
     x, y, z = cam.UnitX(), cam.UnitY(), cam.UnitZ()
     return kdl.Rotation(z, -x, -y)
+
+
+def gripper_camera(tip_frame, yaw):
+    """
+    Stand a camera on the gripper, for a description that has none.
+
+    Returns the tip -> optical rotation of a camera that looks along the
+    heading and whose picture is upright at `tip_frame`: there,
+    camera_basis(tip_frame, result) is exactly control_basis(tip_frame, yaw,
+    levelled=False). Being fixed to the tip, it rolls with joint6 at every
+    other pose. Only the roll about the heading is a choice; the line of
+    sight is the heading itself.
+    """
+    basis = control_basis(tip_frame, yaw, False)
+    # Optical (REP-103): +x is image right = -left, +y is image down = -up,
+    # +z looks = forward. The inverse of camera_basis's mapping.
+    optical = kdl.Rotation(-basis.UnitY(), -basis.UnitZ(), basis.UnitX())
+    return tip_frame.M.Inverse() * optical
 
 
 def aim_joints_for_lock(elevation_of, q, limits, lock, ladder,

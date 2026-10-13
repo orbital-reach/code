@@ -10,7 +10,9 @@ the screen. The claims held up here:
   not against the rotation the node computed for itself;
 - they roll when joint6 spins, which the heading-only frame never does;
 - Stay upright (the gravity lock) still means true world up;
-- with no camera in the description, nothing changes.
+- with no camera in the description, a pretend one fixed to the gripper
+  stands in (2026-10-13): upright at HOME, so nothing changes there, and
+  rolling with the gripper's spin everywhere else.
 """
 import math
 import pathlib
@@ -178,24 +180,84 @@ def test_the_triad_shows_the_move_frame(node):
     assert list(node.move_basis.GetQuaternion()) == pytest.approx([q.x, q.y, q.z, q.w])
 
 
-def test_with_no_camera_moves_follow_the_heading_as_before():
+# --- no camera: a pretend one on the gripper (user request, 2026-10-13) ---
+
+def test_the_pretend_camera_is_upright_where_it_was_made():
+    rng = random.Random(7)
+    for _ in range(50):
+        tip = kdl.Frame(kdl.Rotation.RPY(*(rng.uniform(-3, 3) for _ in range(3))))
+        yaw = cf.sync_yaw(0.0, cf.heading(tip))
+        basis = cf.camera_basis(tip, cf.gripper_camera(tip, yaw))
+        heading = cf.control_basis(tip, yaw, False)
+        for a, b in ((basis.UnitX(), heading.UnitX()),
+                     (basis.UnitY(), heading.UnitY()),
+                     (basis.UnitZ(), heading.UnitZ())):
+            assert _vec(a) == pytest.approx(_vec(b), abs=1e-9)
+
+
+def test_the_pretend_camera_looks_along_the_heading():
+    """Only its roll is chosen: its line of sight is the tip's own +z."""
+    tip = kdl.Frame(kdl.Rotation.RPY(0.3, -1.1, 2.0))
+    optical = cf.gripper_camera(tip, cf.sync_yaw(0.0, cf.heading(tip)))
+    assert _vec(optical.UnitZ()) == pytest.approx([0, 0, 1], abs=1e-9)
+
+
+@pytest.fixture(params=['adaptive_gripper', 'none'])
+def no_camera(request):
     rclpy.init()
-    made = CartesianTeleop(parameter_overrides=[Parameter(
-        'robot_description', Parameter.Type.STRING,
-        _xml(end_effector='none', camera_mount='none'))])
-    try:
-        assert made.tip_to_camera is None
-        msg = JointState()
-        msg.name = list(made.joint_names)
-        msg.position = list(HOME)
-        made._on_joint_states(msg)
-        made._set_mode(MODE_HEAD)
-        made._update_control_frame()
-        assert list(made.move_basis.GetQuaternion()) == pytest.approx(
-            list(made.basis.GetQuaternion()))
-    finally:
-        made.destroy_node()
-        rclpy.shutdown()
+    made = CartesianTeleop(parameter_overrides=[
+        Parameter('robot_description', Parameter.Type.STRING,
+                  _xml(end_effector=request.param, camera_mount='none')),
+        Parameter('tip_link', Parameter.Type.STRING, 'tcp'),
+        Parameter('home_positions', Parameter.Type.DOUBLE_ARRAY, HOME),
+    ])
+    msg = JointState()
+    msg.name = list(made.joint_names)
+    msg.position = list(HOME)
+    made._on_joint_states(msg)
+    made._set_mode(MODE_HEAD)
+    yield made
+    made.destroy_node()
+    rclpy.shutdown()
+
+
+def test_with_no_camera_the_gripper_stands_in(no_camera):
+    assert no_camera.camera_is_pretend
+    assert 'gripper' in no_camera._control_frame_label().split()
+
+
+def test_with_no_camera_nothing_changes_at_home(no_camera):
+    no_camera._update_control_frame()
+    assert list(no_camera.move_basis.GetQuaternion()) == pytest.approx(
+        list(no_camera.basis.GetQuaternion()), abs=1e-9)
+
+
+def test_with_no_camera_the_controls_roll_with_the_gripper(no_camera):
+    """
+    Roll left and up with the gripper's spin: the asked-for change.
+
+    Forward stays the heading.
+    """
+    no_camera._update_control_frame()
+    left_before = no_camera.move_basis.UnitY()
+    no_camera.q_cmd = no_camera.q_cmd[:5] + [no_camera.q_cmd[5] + math.pi / 2]
+    no_camera._update_control_frame()
+    assert kdl.dot(left_before, no_camera.move_basis.UnitY()) == pytest.approx(0.0, abs=1e-6)
+    assert _vec(no_camera.move_basis.UnitX()) == pytest.approx(
+        _vec(cf.heading(no_camera._fk(no_camera.q_cmd))), abs=1e-9)
+    # The heading frame itself still does not roll: heading locks use it.
+    assert _parallel(no_camera.basis.UnitY(), left_before) == pytest.approx(1.0, abs=1e-6)
+
+
+def test_with_no_camera_a_push_left_goes_the_triads_left(no_camera):
+    no_camera.q_cmd = no_camera.q_cmd[:5] + [no_camera.q_cmd[5] + 0.8]
+    no_camera._reseed_target()
+    rotation, _ = _triad(no_camera)
+    triad = kdl.Rotation.Quaternion(*rotation)
+    axes = [0.0] * 9
+    axes[1] = 1.0                       # linear_y: left
+    moved = no_camera._candidate_target_head(axes).p - no_camera.target.p
+    assert kdl.dot(moved, triad.UnitY()) > 0.99 * moved.Norm() > 0
 
 
 # --- the triad shows each mode's own directions ---------------------------

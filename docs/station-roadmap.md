@@ -294,6 +294,23 @@ And `ros2 topic info --verbose` subscription counts are the cheap way to tell
 "nobody published" from "the QoS never matched" — guessing from the screen
 cost far more time than checking.
 
+### The arm floats in space; a floor when the walls are off · `ON TRIAL 2026-10-13`
+
+User request, to see how it looks: `station_arm.rviz` has a black background,
+no grid (disabled, not deleted), and a starfield the GUI's bridge publishes
+once, latched, on `/station/starfield` (`ros/starfield.py`, `d813ebd`). The
+developers' `view_arm.rviz` is unchanged. Then, so the arm does not look
+as if it floats with the walls ghosted: `enclosure_markers` adds a
+translucent floor under the walls' footprint whenever the bounds are off,
+and takes it away when they are on. It is in the `enclosure` namespace, so
+the developers' view shows it too; it is only a picture, never in
+`wall_boxes`, so Gazebo's walls are untouched.
+
+**Evidence (2026-10-13, the OptiPlex, domain 79, mock stack):** seen in a
+real `rviz2` on `station_arm.rviz` with the walls switched off over
+`/arm_teleop/set_enclosure`, captured with `xwd`: the floor shows, the stars
+show faintly through it. **Not yet seen** inside the running station.
+
 ## P2 — Mission interface · `IN PROGRESS`
 
 The MISSION panel is real from end to end: a grown-up can author a mission with
@@ -782,6 +799,45 @@ picture. This trusts that the physical camera is mounted the way the URDF
 says, which the sim camera is by construction.
 
 `arm_teleop` 351 passed, 1 skipped (`test_camera_frame.py`: 19).
+
+### Point the head rolls with the gripper, camera or not · `DONE 2026-10-13`
+
+Reported: in Point the head, the green and blue arrows did not turn when the
+gripper spun. True wherever the description has no wrist camera, which on
+the station is everywhere: `arm_stack.sh` passes `camera_mount:=none` for
+every tool, and with no `wrist_optical_frame` HEAD fell back on the
+heading-only frame, which never rolls (`control_frame.control_basis`). A
+camera is coming, fixed to the end effector, and up on the stick should then
+be up in its picture.
+
+Now, with no camera in the description, **a pretend one fixed to the
+gripper stands in** (`control_frame.gripper_camera`): it looks along the
+heading and is upright at HOME, so at HOME the arrows are where they always
+were, and spinning the gripper rolls left and up with it. Everything the
+real camera already did follows: Stay upright still means world up, tilt and
+turn follow it except under a heading lock. HOME is known at start when
+`home_positions` is set, else only at the first joint state, so the pretend
+camera is made then (`_make_pretend_camera`); building it from the zero pose
+instead left the arrows 13 deg off at HOME, and `test_head_mode.py` caught it.
+The triad's label says `gripper` rather than `camera`. When a real camera is
+added to the description, its own rotation replaces the pretend one with no
+further change.
+
+**Evidence (2026-10-13, the OptiPlex, domain 79 localhost, mock stack,
+`flexible_gripper`, `camera_mount:=none`):** HEAD, then 3 s on the Spin axis.
+The triad's axes from TF, `base_link` to `control_frame`:
+
+```
+joint6 0.100  forward (0.555,-0.080,-0.828)  left (0.142,0.990,0.000)  up (0.819,-0.118,0.561)
+joint6 0.659  forward (0.555,-0.080,-0.828)  left (0.555,0.777,0.297)  up (0.619,-0.625,0.476)
+```
+
+Left turned 32 deg for a 32 deg spin, forward did not move, and at HOME left
+was level. **Not checked:** the real arm, and a push of the Move stick
+watched from a camera - there is no camera on it yet.
+
+`arm_teleop` 662 passed, 1 skipped (`test_camera_frame.py`: 46,
+`test_enclosure_floor.py`: 5).
 
 ### Point the head gets its lock buttons, and a startup crash is fixed · `DONE 2026-09-30`
 
