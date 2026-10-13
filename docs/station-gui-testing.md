@@ -1236,6 +1236,17 @@ cd "$S"/arm_station && python3 -c "import arm_station; print(arm_station.__file_
 python3 -m pytest -q -p no:cacheprovider -rf test/...          # unbroken: must pass
 ```
 
+**A broken copy can pass on a stale `.pyc` (2026-10-13).** A mutation that
+keeps the file the same size (`d[6]` to `d[7]` in
+`scripts/mycobot_bus_decode.py`), made in the same second as the unbroken
+run, is invisible to Python. The `.pyc` that the control run wrote matches on
+size and on modification time, which it stores to the whole second. So the
+"broken" copy ran the unbroken code and passed all 10 tests.
+`-p no:cacheprovider` turns off pytest's cache, not Python's. Delete
+`__pycache__` in the copy before each broken run, and run `python3 -B` so it
+is not written again. The same mutation then failed the 3 tests that read
+that byte.
+
 **`git stash` is not a negative control.** Re-hit of the 2026-10-11 lesson
 above, the same day it was in use: to undo one reordering in `shell.py` for a
 control, `git stash push -- shell.py` was run, and it reverted every

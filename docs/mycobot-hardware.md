@@ -19,6 +19,9 @@
 > Section 13 (2026-10-11) is EMPIRICAL: the arm on a Matter smart plug, a
 > clean shutdown and two power cuts in its resting pose, and why its serial
 > port is unusable for the first ~80-90 s of a cold boot.
+> Section 14 (2026-10-13) is MIXED: the servo status rows marked CHECKED
+> are EMPIRICAL (the arm's own bytes of 2026-10-01, decoded); everything
+> about noticing a collision is FORWARD-LOOKING, and nothing moved for it.
 
 The real arm, and the one machine in this project we did not build. Everything
 before it — the URDF, the controllers, `cartesian_teleop`, the station GUI — was
@@ -3324,3 +3327,105 @@ by their recorded PIDs; reopening it started both fresh on a port with no
   own pose, used when `ARM_END_EFFECTOR` says it is fitted - **not yet run on
   the arm**, and its wrist sits ~10 mm higher, so whether IT holds when power
   is cut is the open question (`docs/gripper-handoff.md`).
+
+## 14. Noticing a collision: what the servos report (2026-10-13)
+
+The operator's question: can the stack tell when the arm is pushing on
+something - its position should be changing and is not - before anything is
+damaged? This section is what is known so far. **Nothing here moved the arm**:
+it is a decode of bytes already captured, and the code that reads them.
+
+### Today, nothing would notice
+
+- **The bridge reads nothing while it drives** (`SETTLE_S` in
+  `mycobot_bridge.py`; section 6, "Reads collapse"), and its divergence
+  guard is armed at startup only. So if a joint is blocked, teleop's goal keeps
+  moving, the gap grows, the servo pushes harder with it, and nothing reports
+  anything.
+- **There is no vendor collision detection to switch on.** pymycobot 4.0.7's
+  `MyCobot280` has no collision calls; `COLLISION_SWITCH`,
+  `SET_COLLISION_THRESHOLD` and the rest are used only by the 320, Pro and
+  other models' classes. `get_error_information()`'s docstring names codes
+  16-19 "collision protection", but it has read 0 in every run on this arm,
+  and that docstring may be shared across models.
+
+### What the servo bus carries, and what was checked
+
+Before every command the board polls all six servos with
+`ff ff fe 0a 82 38 0f 01 02 03 04 05 06 ..`, a sync read of 15 bytes from
+register 0x38. The replies reach the Jetson's serial port (section 12), the
+relay's `--tap` keeps them, and they cost no read, so nothing stalls.
+`scripts/mycobot_bus_decode.py --loads` and `--status N` now decode all 15
+bytes (the STATUS comment in that file has the full layout). The offsets are
+Feetech's STS layout, checked against the three get_angles captures of
+2026-10-01 that `test_jetson_relay_framing.py` replays
+(`test_mycobot_bus_decode.py`):
+
+| bytes | field | servo 1 | servo 2 | servo 3 | servo 6 | checked against |
+|---|---|---|---|---|---|---|
+| 0-1 | position, counts | 1976 | 2502 | 1148 | 1591 | **CHECKED**: the board's own get_angles reply in the same capture, to half a step, as (counts - 2048) x 360/4096, sign -, -, +, - |
+| 6 | voltage, 0.1 V | 12.2 | 12.3 | 12.2 | 7.6 | **CHECKED**: `get_servo_voltages()` read these four numbers on 2026-09-30 |
+| 7 | temperature, C | 42 | 37 | 34 | 38 | nothing; plausible |
+| 4-5 | load | 22, bit 10 set | 0 | 0 | 0 | - |
+| 11-12 | a position, counts | 1985 | 2501 | 1148 | 1590 | - |
+| 13-14 | current, if it is | 0 or 1 | 0 | 0 | 0 | - |
+
+**Load is the motor's drive, not force.** Joints 2 and 3 hold the arm up and
+read 0. Joint1, which gravity cannot turn, reads 22, and it is the only servo
+outside its dead zone: 9 counts from bytes 11-12, where the others are 0-1.
+So bytes 11-12 are presumably the position the servo is holding towards, and
+load is what it is doing about the gap. **It follows the gap; it does not
+lead it.** The first answer given to the operator said load would rise
+"before a position gap has time to build"; these bytes falsify that.
+
+**Not known:** what load and bytes 11-12 do during a move, and whether bytes
+13-14 really are current. No capture taken during motion is on this machine.
+Earlier sessions kept their tap recordings in their own scratch folders, and
+those are gone (searched 2026-10-13).
+
+### What a detector could use
+
+One poll per command, about every 40 ms at the bridge's 25 Hz, for joints 1,
+2, 3 and 6 only; 4 and 5 arrive corrupt.
+
+- **A stall:** a large gap (the board's last goal minus position, both in the
+  servo's own counts, so no zero or sign is needed), speed near 0 and load
+  high, for several polls in a row. The thresholds have to clear what this
+  arm does anyway: it trails 0.7-1.3 deg, stops about 1 deg short, and
+  stands still for 0.2-1.4 s at a reversal (section 12, Finding 2). The
+  bridge's lead adds up to 1.2 deg on top of that.
+- **Current**, if bytes 13-14 turn out to be current: a blocked motor draws
+  more than a moving one at the same drive.
+- **What to do when it fires:** send the measured position as the goal, so
+  the servo stops pushing, and latch a fault for the station to show. Never
+  release the servos: joints 2-5 carry the arm (section 5).
+
+ESTIMATED, arithmetic only: three polls plus the board's 22 ms is about
+150 ms from contact to a hold. At 30 deg/s that is 4-5 deg of travel.
+
+### The servos' own protection: inferred, not measured
+
+The factory table (section 10; `scripts/mycobot_servo_params.py`) matches
+Feetech's STS protection registers: 13 = 70 (top temperature, C); 14 = 125 and
+90 and 15 = 40 (voltage limits in 0.1 V, either side of the 12.2 V and
+7.0-7.6 V rails); 19 = 44 on joints 1-3 (cut out on temperature, current,
+overload) and 38 on 4-6 (sensor, temperature, overload); 34 = 20 (torque
+after a cut, %); 35 = 200 (protection time); 36 = 80 (overload torque, %).
+Read that way, a servo held at 80% torque for 2 s (if the unit is 10 ms, as
+in STS) drops to 20% torque. That protects the servo, not what it is pressing
+on, and 2 s is a long time. Lowering it is a persistent register write
+(section 1). Set too low, it would let joint2 give way while holding the arm
+out.
+
+### Next
+
+1. **A normal drive, tapped** ("Recording the operator's own driving",
+   section 12), then `python3 scripts/mycobot_bus_decode.py tap.log --loads`.
+   This shows what normal load looks like for each joint across poses. It
+   moves the arm only as the operator's own driving does.
+2. **With the operator at the arm:** joint1 alone, slow, against something
+   soft. Joint1 is gravity-neutral, so nothing can drop. This shows what a
+   stall looks like on the bus, and sets the threshold.
+3. **Then build it:** the relay reports the polls, the bridge holds and raises
+   a fault, and the station shows it. Gazebo can exercise the logic. The
+   thresholds can only come from the arm.
