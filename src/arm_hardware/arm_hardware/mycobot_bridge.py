@@ -278,8 +278,9 @@ SEND_EPSILON_DEG = 0.05
 # pymycobot's 0-100 value. closed and open are the joint's URDF limits;
 # test_mycobot_bridge holds them against the description's own YAML, so a
 # re-measured gripper cannot drift from what this sends. Type 4 is
-# pymycobot 4.0.7's "Flexible gripper" in MyCobot280Socket; whether THIS
-# arm's end firmware answers it was not known when this was written.
+# pymycobot 4.0.7's "Flexible gripper" in MyCobot280Socket. THIS arm's end
+# firmware answers it, reads included (2026-10-13, docs/gripper-handoff.md):
+# see gripper_reading for why the reads once looked like nonsense.
 GRIPPERS = {
     'flexible_gripper': {'type': 4, 'closed': 0.0, 'open': 0.7854},
 }
@@ -303,6 +304,31 @@ GRIPPER_SPEED = 50
 # is single threaded, so one unanswered call holds the ARM's commands for
 # most of a second; the gripper is switched off rather than allowed to.
 GRIPPER_STALL_S = 0.5
+# How long after a gripper send the jaws are still moving, so are reported as
+# SENT rather than read. MEASURED 2026-10-13 (scripts/mycobot_gripper_check.py,
+# its moving flag): a full stroke takes 1.1-1.2 s, at speed 50 and 100 alike.
+GRIPPER_SETTLE_S = 1.5
+# ESTIMATED: how often settled jaws are read. Each read is ~10-14 ms on the
+# single-client relay (MEASURED 2026-10-13), so 2 Hz costs ~3% of its time.
+GRIPPER_READ_S = 0.5
+
+
+def gripper_reading(raw):
+    """
+    Turn get_gripper_value's answer into a 0-100 position, or None.
+
+    The board answers with ONE byte, which pymycobot hands over unsigned, but
+    it is signed: jaws past the firmware's "closed" read below zero. MEASURED
+    2026-10-13 with the gripper limp and held shut by hand: 250, i.e. -6.
+    So the 251 and 255 this arm answered at startup on 2026-10-12 and -13,
+    first taken for "not a position", were -5 and -1: closed jaws. -1 itself
+    is pymycobot's own "nothing came back", a different thing from 255.
+    """
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw == -1:
+        return None
+    if raw > 127:
+        raw -= 256
+    return max(0, min(100, raw))
 
 
 def to_degrees(radians):
@@ -714,8 +740,12 @@ class MycobotBridge(Node):
         self.gripper_target = None
         self.gripper_last_send = None
         self.gripper_sends = 0
+        self.gripper_last_read = None
+        self.gripper_reads = 0
         # False: reported, never commanded. See GRIPPER_STALL_S.
         self.gripper_live = False
+        # False: no more reads this run (one went unanswered).
+        self.gripper_reading_on = False
         if self.gripper is None:
             if ee != 'none':
                 self.get_logger().warning(
@@ -732,36 +762,27 @@ class MycobotBridge(Node):
         # a clue to which protocol an end firmware expects. A read moves
         # nothing.
         untyped = self.read_gripper_raw(None)
-        default = self.gripper_value(self.gripper['open'] - 0.005)
-        if raw is None:
-            value = default
+        value = gripper_reading(raw)
+        if value is None:
+            value = self.gripper_value(self.gripper['open'] - 0.005)
             self.get_logger().error(
                 'the %s did not answer a read (gripper_type %d), so it will '
                 'NOT be commanded: each unanswered gripper call stalls the '
                 "arm's link for ~0.9 s. Reported at %d. Is it plugged in? "
                 '(untyped read: %r)'
                 % (ee, self.gripper['type'], value, untyped))
-        elif 0 <= raw <= 100:
-            value = raw
-            self.gripper_live = True
-            self.get_logger().info(
-                'the %s reads %d (gripper_type %d, %d is open; untyped read: '
-                '%r)' % (ee, value, self.gripper['type'],
-                         self.gripper_open_value, untyped))
         else:
-            # ANSWERED, but not with a position. 2026-10-12, this arm's first
-            # read of the flexible gripper: 251 (0xfb), in ~9 ms. A board that
-            # answers does not stall the link, so the gripper is commanded
-            # when asked; where it is, nobody knows until then.
-            value = default
             self.gripper_live = True
-            self.get_logger().warning(
-                'the %s answered %r, not a 0-100 position (gripper_type %d; '
-                'untyped read: %r). Its position is unknown: shown at %d until '
-                'the first command, which is sent when asked.'
-                % (ee, raw, self.gripper['type'], untyped, value))
+            self.gripper_reading_on = True
+            self.get_logger().info(
+                'the %s reads %d (answered %r; gripper_type %d, %d is open; '
+                'untyped read: %r)' % (ee, value, raw, self.gripper['type'],
+                                       self.gripper_open_value, untyped))
         self.gripper_sent = value
         self.gripper_target = value
+        # What /joint_states says: the last send while the jaws move, the
+        # last read once they have settled (read_gripper).
+        self.gripper_shown = value
 
     def read_gripper_raw(self, gripper_type):
         """
@@ -835,9 +856,47 @@ class MycobotBridge(Node):
                 'is no longer commanded this run, to keep the arm responsive'
                 % took)
         self.gripper_sent = value
+        self.gripper_shown = value
         self.gripper_last_send = now
         self.gripper_sends += 1
         self.tr('gripper', now, 'sent', float(value), float(value))
+
+    def read_gripper(self, now):
+        """
+        Show where the jaws ARE, once they have settled.
+
+        Only GRIPPER_SETTLE_S after the last send, for the reason the arm
+        publishes what it sent while driven: gripper_controller plans each
+        step from the reported position, so a measurement trailing a moving
+        gripper would drag its commands back toward the jaws. Settled, the
+        read is the truth RViz should show: jaws stopped short on an object,
+        or short of the command. At most every GRIPPER_READ_S, never while the
+        arm settles (on_read's caller checks), and never again this run once
+        a read goes unanswered: that costs the arm's link ~0.9 s each time.
+        """
+        if getattr(self, 'gripper', None) is None \
+                or not self.gripper_reading_on:
+            return
+        if (self.gripper_last_send is not None
+                and now - self.gripper_last_send < GRIPPER_SETTLE_S):
+            return
+        if (self.gripper_last_read is not None
+                and now - self.gripper_last_read < GRIPPER_READ_S):
+            return
+        self.gripper_last_read = now
+        raw = self.read_gripper_raw(self.gripper['type'])
+        took = time.monotonic() - now
+        value = gripper_reading(raw)
+        if value is None or took > GRIPPER_STALL_S:
+            self.gripper_reading_on = False
+            self.get_logger().error(
+                'a gripper read answered %r in %.2f s, so the gripper is not '
+                'read again this run: it shows as last sent'
+                % (raw, took))
+            return
+        self.gripper_shown = value
+        self.gripper_reads += 1
+        self.tr('gripper', now, 'read', float(value), float(raw))
 
     def read_pose(self):
         """Six floats in degrees, or None. Never a short list."""
@@ -1017,11 +1076,11 @@ class MycobotBridge(Node):
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.name = list(self.joint_names)
         msg.position = to_radians(degrees, self.signs, self.offsets)
-        # The gripper is reported as last SENT - it is not read while running,
-        # as the arm is not read while driven - and in every message, so the
+        # The gripper as last SENT while its jaws move and as last READ once
+        # they have settled (read_gripper) - and in every message, so the
         # names never change length under the plugin (D-020's out_of_range).
         if getattr(self, 'gripper', None) is not None:
-            grip = self.gripper_radians(self.gripper_sent)
+            grip = self.gripper_radians(self.gripper_shown)
             msg.name += [GRIPPER_JOINT, GRIPPER_MIRROR_JOINT]
             msg.position = list(msg.position) + [grip, -grip]
         return msg
@@ -1050,6 +1109,7 @@ class MycobotBridge(Node):
             self.tr('read', started, 'skip')
             return
         self.last_read_time = started
+        self.read_gripper(started)
         degrees = self.read_pose()
         self.tr('read', started, 'ok' if degrees else 'bad',
                 degrees[0] if degrees else float('nan'))
@@ -1089,8 +1149,9 @@ class MycobotBridge(Node):
                self.bad_reads, self.clamped, self.refused,
                self.skipped_reads, self.sent_published)
             + ('' if getattr(self, 'gripper', None) is None
-               else ', %d gripper sends, gripper at %d'
-               % (self.gripper_sends, self.gripper_sent)))
+               else ', %d gripper sends, %d gripper reads, gripper sent %d, '
+               'shown %d' % (self.gripper_sends, self.gripper_reads,
+                             self.gripper_sent, self.gripper_shown)))
         self.reads = self.writes = 0
         self.last_report = now
 

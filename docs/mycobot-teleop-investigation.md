@@ -2690,7 +2690,10 @@ desktop icon drives the arm.
     the station's clock. With it, each release of the gripper control
     (`gripper_teleop`'s "stopped at N% open") was followed by the last command
     at the arm within ~250 ms, and the arm acknowledged each in ~4 ms - so
-    the delay the operator saw is inside the arm, not the station. The
+    the delay the operator saw is inside the arm, not the station
+    (**superseded 2026-10-13**: the gripper itself was then timed starting
+    within 0.04 s and stroking in 1.1-1.2 s, so neither side explains it -
+    `docs/gripper-handoff.md`). The
     first anchor tried, the relay's first frame, belonged to an earlier
     connection: a relay can outlive a station restart.
 47. **"HOME stopped working" was HOME with nothing to do** (2026-10-12).
@@ -2705,3 +2708,30 @@ desktop icon drives the arm.
     is why it does not move when power is cut. So anything fitted below the
     wrist changes the park: the flexible gripper would go 73.5 mm into the
     table there, and has a pose of its own (`docs/gripper-handoff.md`).
+49. **An out-of-range answer may be a signed byte** (2026-10-13, completing
+    45). The flexible gripper's 251 and 255 were -5 and -1: held shut by
+    hand past the firmware's closed, it read 250 (-6). pymycobot passes the
+    one reply byte through unsigned. Before calling a number "not a
+    position", move the thing past the end of its range and read again.
+50. **`set_encoder` on the gripper servo releases it.** `set_encoder(7,
+    1448, 20)`, below the firmware's closed, was acknowledged, moved
+    nothing, and switched the servo's torque off (register 40 read 0); the
+    jaws went loose and the board ignored reads for ~2 s. A normal
+    `set_gripper_value` brings the torque back. The firmware's own
+    calibration call, not a raw encoder target, is what moved "closed"
+    (`docs/mycobot-hardware.md` s1, row 18).
+51. **Two ways a relay outlived the session that started it** (2026-10-13).
+    `ssh ... &` then `echo $!` inside a backgrounded tool call recorded a
+    wrapper's PID: killing it left the `ssh`, and the relay, running. Use
+    `echo $$ > pidfile; exec ssh ...`, so the recorded PID IS the ssh, and
+    check `ps -o args -p <pid>` before trusting it. And do not test the
+    relay's port with `echo > /dev/tcp/192.168.50.2/9000`: that sends a
+    newline, which the vendor server logs as a broken frame:
+
+    ```
+    IndexError: list index out of range
+    ```
+
+    from `Server_280.py`, line 112, `if command[3] == 170:`. Harmless, but
+    it lands in the relay log as an error. Ask the arm instead, as
+    `scripts/arm_stack.sh` does: `ssh er@192.168.50.2 "ss -tlnH | grep ':9000 '"`.

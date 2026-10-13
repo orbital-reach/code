@@ -1,9 +1,121 @@
 # Gripper on the real arm — HANDOFF (2026-10-12)
 
 > STATUS: MIXED. "Findings" are EMPIRICAL (measured 2026-10-12, sources named).
-> **Plan steps 1-5 are BUILT and rehearsed against the fake relay (`bfd0ff7`,
-> installed); step 6, the arm itself, is NOT done.** The PARK question is open.
+> **2026-10-13 section: EMPIRICAL, measured on the arm** - the gripper's
+> position is readable (a signed byte), it does not lag, and it was
+> recalibrated to close (kept; undo in `mycobot-hardware.md` s1 row 18). The
+> bridge change that reads it is built but NOT yet run on the arm; the lag
+> the operator saw is NOT explained. The PARK question is open.
 > Key phrase for a new session: **GRIPPER-HANDOFF-2026-10-12**.
+
+## 2026-10-13: read the gripper, timed it, recalibrated it (read this first)
+
+All measured on the arm, each motion on the operator's pasted go-ahead with
+the operator watching; the station was closed and the scripts talked
+through `scripts/jetson_relay.py`. The run output is quoted, not
+summarised, where a number matters.
+
+**What the user asked.** "can you read the end effector position on the
+flexible gripper? the rviz model does not quite match the physical gripper
+position -- especially fully closed, the physical gripper does not fully
+close, but the sim does. also, there is a wierd lag between the control of
+the gripper and the physical one moving. can you fix?"
+
+### The gripper's position CAN be read, and always could
+
+`get_gripper_value(4)` answers in 10-14 ms: 2 before the test (closed),
+98 after each open, 1 after each close. **The answer is ONE signed byte**,
+and pymycobot hands it over unsigned: with the jaws limp and held shut by
+hand it read **250, i.e. -6**, past the firmware's 0. So the 251 and 255 the
+station saw at startup on 2026-10-12 and -13 were -5 and -1: **closed jaws**,
+which the bridge drew OPEN (it called them "not a position" and showed 99).
+Lesson 45 in `mycobot-teleop-investigation.md` had the first half of this.
+
+The gripper is a bus servo, **id 7**, behind the Atom: `get_servo_data(7, 5)`
+reads 7. Its registers, read one byte at a time (the two-byte mode of
+`get_servo_data` returns only the LOW byte: register 56 read 184 while the
+position was 1464 = 0x5B8; `get_encoder(7)` gives the whole number):
+
+| Register | Read 2026-10-13 |
+|---|---|
+| 9/10, 11/12 angle limits | 0 and 4095: no limit |
+| 16/17 max torque | 200 (of 1000) |
+| 31/32 position offset | **1575** before the recalibration, 1531 after (`mycobot-hardware.md` s1, row 18) |
+| 40 torque enable | 1 when commanded; 0 after the `set_encoder` below |
+
+### Timing: the gripper does not lag
+
+`scripts/mycobot_gripper_check.py` (`bbb4200`), with its moving flag
+(`is_gripper_moving()`) read every 0.1 s:
+
+- every command started it moving within **0.04 s** (0.55 s on 2 of 8);
+- a full stroke took **1.1-1.2 s at speed 50 and at speed 100 alike**: the
+  speed argument changes nothing visible;
+- Elephant's own `set_gripper_state` open/close reached the same ends as
+  value 100/0;
+- a close streamed as the station sends it (10 steps 0.25 s apart) was still
+  moving when the stream ended and stopped **0.33 s** after the last step:
+  it follows a stream.
+
+With the 2026-10-12 relay-log result (each release reached the arm within
+~250 ms), neither the station's send path nor the gripper explains a long
+delay. **The lag is NOT explained yet.** Hypothesis, untested: at every
+start the station showed the gripper open while it sat closed, so the first
+"close" streamed 97, 89, ... (which opens a closed gripper before closing
+it) and "open" did nothing. The bridge fix below removes that. **Retest at
+the station**; if the lag stays, timestamp one press against the relay log
+(lesson 46's recipe).
+
+### Why "closed" was not closed: the firmware aimed short
+
+On the old calibration, `set_gripper_value(0, 50, 4)` aimed the servo at
+**1455** (register 42/43) and it stopped at **1464**, under a light load
+(register 60 read 36 of 1000). Limp and moved by hand: truly closed
+**1414**, fully open **2049**, which is exactly value 100. So value 0 aimed
+41 counts (~3.6 deg of servo) short of closed, with nothing in the way
+(operator: "it is open all along -- there is nothing to prevent it from
+closing further"). Not a weak servo: it was 9 counts from its aim.
+
+**Trap: `set_encoder(7, ...)` past the firmware's closed does not move the
+gripper and releases it.** `set_encoder(7, 1448, 20)` was acknowledged (1),
+moved nothing, set register 40 (torque) to 0, left reads unanswered for ~2
+s, and the jaws drifted open 1464 -> 1484, loose (operator: "i dont think i
+saw it move. and it is loose now"). `set_gripper_value(0, 50, 4)` gave the
+torque back. Do not drive this gripper with `set_encoder`.
+
+**The fix, KEPT:** with the jaws at value 92 (position 2004), one
+`set_gripper_calibration()`: the offset went 1575 -> 1531 and that pose
+became 2048, sliding the whole 0-100 scale 44 counts toward closed. Value 0
+now stops at 1463 on the new scale, 1419 on the old, against 1414 truly
+closed. The operator: "the gripper end is almost fully closed, with about a
+quarter of an inch gap at the end. this is acceptable, and does not need to
+be changed." The cost: value 100 opens ~44 counts (~7%) short of fully
+open, by the operator's choice not looked at. The undo is row 18 of
+`mycobot-hardware.md` section 1.
+
+### What the station does now (this commit; built into install, not yet run on the arm)
+
+`arm_hardware/mycobot_bridge.py`: `gripper_reading()` decodes the signed
+byte, so a startup read of 255 starts the gripper CLOSED; and once the jaws
+have settled (`GRIPPER_SETTLE_S` 1.5 s after the last send, from the 1.1-1.2
+s stroke above) it reads them every `GRIPPER_READ_S` 0.5 s and publishes
+the reading, so RViz shows jaws that stopped short, on an object or
+otherwise. While they move it still publishes what it sent:
+`gripper_controller` plans each step from the reported position, and a
+reading trailing a moving gripper would drag the commands back. No gripper
+read while the arm settles (`SETTLE_S`), and none again in a run after one
+goes unanswered.
+
+**Still different from RViz:** the model's closed (0 rad, faces touching)
+against the real ~1/4 inch at the tips. The mapping 0 = 0 rad is unchanged.
+
+### Next
+
+1. Open the station with the gripper fitted: the bridge log should say
+   "the flexible_gripper reads N (answered ...)"; RViz should match the jaws
+   once they stop.
+2. Retest the lag (above).
+3. Optional: give the model's closed the 1/4 inch tip gap.
 
 ## What the user asked (2026-10-12)
 
@@ -115,13 +227,18 @@ lengths, not missing names.
 
 ## Seen on the arm (2026-10-12, afternoon)
 
-- **The gripper answers its read with a non-position**: 251 at 12:12, 255 at
+- **Superseded 2026-10-13: these WERE positions** - one signed byte, so -5
+  and -1, closed jaws (section above). As written then:
+  **The gripper answers its read with a non-position**: 251 at 12:12, 255 at
   15:37 (typed and untyped reads alike). The bridge now commands it anyway
   (`6c02d8b`): only pymycobot's -1 is "no answer".
 - **Commands get through fast**: in the 15:42 session each release of the hold
   control was followed within ~250 ms by the last command at the arm, and the
   arm acknowledged each in ~4 ms (relay log).
-- **But the operator saw a "decently large delay" before the gripper moved**,
+- **Superseded 2026-10-13** (section above): the partial close was the
+  firmware's calibration, now fixed; the gripper itself was measured NOT to
+  lag, so the delay is unexplained. As written then:
+  **But the operator saw a "decently large delay" before the gripper moved**,
   and value 1 ("closed") left it partly open. So the delay and the partial
   close are in the arm or the gripper. `scripts/mycobot_gripper_check.py`
   (`a6a09a4`) is the watched test that separates speed, single command vs

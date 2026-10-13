@@ -1442,23 +1442,112 @@ def test_the_open_end_can_be_flipped_if_the_arm_runs_the_other_way(mod):
         mod.GRIPPERS['flexible_gripper']['open'])
 
 
-def test_a_gripper_that_answers_out_of_range_is_commanded_when_asked(mod):
+def test_a_read_past_closed_is_a_signed_position(mod):
     """
-    This arm's flexible gripper answered 251, in ~9 ms, on 2026-10-12.
+    This arm's flexible gripper answered 251 on 2026-10-12 and 255 on -13.
 
-    An answer does not stall the link, so the gripper is live; its position
-    is unknown, so it is shown open and nothing is sent until asked.
+    Taken at first for "not a position", so it was shown OPEN while it sat
+    closed. One signed byte: held shut by hand on 2026-10-13 it read 250 for
+    -6. Below zero is closed, so it starts closed and nothing is sent.
     """
-    arm = GripperArm(reads=251)
-    node = _gripped(mod, arm)
-    assert node.gripper_live
-    assert any('answered 251' in e for e in node.errors)
-    _command(node, node.gripper_radians(node.gripper_sent))   # activation hold
+    for raw in (251, 255, 250):
+        arm = GripperArm(reads=raw)
+        node = _gripped(mod, arm)
+        assert node.gripper_live and node.gripper_reading_on
+        assert node.gripper_sent == node.gripper_shown == 0, raw
+        _command(node, node.gripper_radians(node.gripper_sent))
+        node.on_write()
+        assert arm.gripper_sent == []
+    _command(node, node.gripper_radians(100))
     node.on_write()
-    assert arm.gripper_sent == []
+    assert arm.gripper_sent == [(100, mod.GRIPPER_SPEED, 4)]
+
+
+def test_gripper_reading_decodes_one_signed_byte(mod):
+    """-1 is pymycobot's no-answer; 255 is the board's -1, i.e. closed."""
+    r = mod.gripper_reading
+    assert [r(v) for v in (0, 1, 98, 100, 101, 127)] == [0, 1, 98, 100, 100, 100]
+    assert [r(v) for v in (128, 250, 251, 255)] == [0, 0, 0, 0]
+    assert [r(v) for v in (-1, None, True, 'x')] == [None] * 4
+
+
+def _gripped_readable(mod, arm, clock, monkeypatch):
+    """Build a gripped bridge whose on_read runs, on a controllable clock."""
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    node = _gripped(mod, arm)
+    node.report = lambda: None
+    node.bad_reads = node.consecutive_bad = node.reads = 0
+    node.complained = False
+    arm.read_types.clear()
+    return node
+
+
+def _shown(node):
+    """Return the gripper position /joint_states carries, on the 0-100 scale."""
+    msg = node.joint_state(POSE_DEG)
+    return node.gripper_value(msg.position[msg.name.index('gripper_joint')])
+
+
+def test_settled_jaws_are_read_and_shown(mod, monkeypatch):
+    """
+    Commanded closed, the jaws stopped at 3: RViz must show 3, not 0.
+
+    THE fix for "the RViz model does not match the physical gripper"
+    (2026-10-13): every position used to be the last one sent.
+    """
+    clock = [1000.0]
+    arm = GripperArm(value=100)
+    node = _gripped_readable(mod, arm, clock, monkeypatch)
     _command(node, 0.0)
     node.on_write()
-    assert arm.gripper_sent == [(0, mod.GRIPPER_SPEED, 4)]
+    assert _shown(node) == 0
+    arm.value = 3                               # where the jaws really stop
+    clock[0] += mod.GRIPPER_SETTLE_S * 0.9
+    node.on_read()
+    assert arm.read_types == [], 'read while the jaws still move'
+    assert _shown(node) == 0
+    clock[0] += mod.GRIPPER_SETTLE_S * 0.2
+    node.on_read()
+    assert arm.read_types == [4]
+    assert _shown(node) == 3
+    assert node.gripper_sent == 0, 'a read is not a send'
+
+
+def test_settled_jaws_are_read_at_most_every_gripper_read_s(mod, monkeypatch):
+    clock = [1000.0]
+    arm = GripperArm(value=40)
+    node = _gripped_readable(mod, arm, clock, monkeypatch)
+    for _ in range(15):                         # 1 s of reads at 15 Hz
+        clock[0] += 1.0 / 15
+        node.on_read()
+    assert len(arm.read_types) == int(1.0 / mod.GRIPPER_READ_S), arm.read_types
+
+
+def test_no_gripper_read_while_the_arm_is_driven(mod, monkeypatch):
+    """A read while the arm moves risks a ~0.5 s stall (SETTLE_S)."""
+    clock = [1000.0]
+    arm = GripperArm(value=40)
+    node = _gripped_readable(mod, arm, clock, monkeypatch)
+    for _ in range(30):
+        clock[0] += 1.0 / 15
+        node.last_write_time = clock[0]
+        node.on_read()
+    assert arm.read_types == []
+
+
+def test_an_unanswered_gripper_read_stops_the_reading_not_the_gripper(mod, monkeypatch):
+    clock = [1000.0]
+    arm = GripperArm(value=40)
+    node = _gripped_readable(mod, arm, clock, monkeypatch)
+    arm.answers = False
+    node.on_read()
+    assert arm.read_types == [4]
+    assert not node.gripper_reading_on and node.gripper_live
+    assert any('not read again this run' in e for e in node.errors)
+    clock[0] += 5.0
+    node.on_read()
+    assert arm.read_types == [4], 'one stall is enough'
+    assert _shown(node) == 40
 
 
 def test_both_reads_are_tried_at_startup_and_nothing_else(mod):
