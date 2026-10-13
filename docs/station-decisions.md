@@ -1565,3 +1565,12 @@ Delete; "maybe more to come", and each is one line to add
 **Rejected:** TURN ARM ON behind the PIN (it only moves the arm home, and a
 station that cannot be started is worse); a PIN in ros.env, readable as
 text.
+
+### D-033 · Sound: a `sound` node owns the speakers; music per mission, read-aloud per page
+*2026-10-13 — STUB, claimed before the code cites it. The full entry follows
+with the commit that builds it.*
+
+The operator wants background music for each mission (a file chosen like the
+pictures), a speaker button on each mission page that reads its words aloud,
+and a song for between missions chosen in Options. Through headphones in the
+station host's jack, or its own speaker.
