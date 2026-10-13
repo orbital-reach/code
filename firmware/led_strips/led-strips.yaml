@@ -7,8 +7,10 @@
 # test in that order, and the decoder's green light flashed. The version with
 # DMX in its own task, Wi-Fi power saving off and health sensors (22:32) ran a
 # 45 s, 14-command test on strips 3 and 4 with no restart, at 30.3 frames/s.
-# Blinking and power-up dim white (strip.yaml) are newer: see the git log for
-# whether they have run. Strips 1-2 have no strip connected yet.
+# Blinking and power-up dim white (strip.yaml) ran 2026-10-12: after an OTA
+# restart strips 3 and 4 came on white at 38 by themselves, the blink demo
+# looked right (hard blink, fade, and both at 1.5 s in step), and a 0.2 s
+# interval was refused. Strips 1-2 have no strip connected yet.
 #
 # Signal chain:
 #   ESP32 TX2 (GPIO17) -> MAX485 module DI

@@ -118,6 +118,26 @@ enclosure will look different; these are starting points, not the tune.
   staircase. The station's own cameras have not been checked; they may
   expose differently.
 
+## Blinking and power-up (firmware, 2026-10-12)
+
+Each strip has, besides its light (colour and brightness): **blink** on/off,
+**blink interval** (one on-and-off cycle, 0.5-10 s) and **blink fade** (off:
+a hard blink; on: a smooth pulse). `firmware/led_strips/strip.yaml` lists the
+HTTP calls. The blinking is done on the ESP32, on every DMX frame, from one
+clock shared by all strips, so strips with the same interval stay in step.
+
+- **No interval below 0.5 s**, two flashes a second. Faster flashing can
+  trigger seizures in people with photosensitive epilepsy, and these light a
+  whole room for children. Both the setting and the DMX code refuse it; a
+  request for 0.2 s left the interval at 1.5 s (2026-10-12).
+- **At power-up every strip is white at DMX 38** (15%, linear), whatever it
+  was before. After an OTA restart, strips 3 and 4 came on that way by
+  themselves (2026-10-12). The station's own default replaces it once it runs.
+- **Seen on the bench, 2026-10-12:** strip 3 red, hard blink at 1 s; strip 4
+  blue, fade at 2 s; then both at 1.5 s, red on while blue peaked. It looked
+  right. The fade's shape (`FADE_GAMMA` 2.2 in `dmx_output.h`) is ESTIMATED
+  and looked even on the bench; tune it with the brightness curve.
+
 ## Checking it from the OptiPlex (run 2026-10-12)
 
 The board answers as `led-strips.local` (192.168.0.180 by DHCP, the address
