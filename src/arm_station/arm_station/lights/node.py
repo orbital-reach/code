@@ -25,7 +25,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
 
-from arm_interfaces.msg import LightScene
+from arm_interfaces.msg import Blink, LightScene, StripLight
 from arm_station.lights import plan
 from arm_station.lights.esp32 import Esp32, read_web_password
 from arm_station.lights.settings import lights_path, load_settings
@@ -48,6 +48,17 @@ def requests_from(msg: LightScene) -> list[plan.StripRequest]:
         strip=s.strip, rgb=(s.red, s.green, s.blue), brightness=s.brightness,
         blink=s.blink.enabled, interval_s=s.blink.interval_s, fade=s.blink.fade)
         for s in msg.strips]
+
+
+def scene_from(requests) -> LightScene:
+    """The message for a list of StripRequests: requests_from() turned round."""
+    def byte(value):
+        return min(max(int(value), 0), 255)
+    return LightScene(strips=[StripLight(
+        strip=r.strip, red=byte(r.rgb[0]), green=byte(r.rgb[1]), blue=byte(r.rgb[2]),
+        brightness=float(r.brightness),
+        blink=Blink(enabled=bool(r.blink), interval_s=float(r.interval_s), fade=bool(r.fade)))
+        for r in requests])
 
 
 class LightsNode(Node):

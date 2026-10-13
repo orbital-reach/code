@@ -20,6 +20,8 @@ from arm_station.control import gamepad as control_gamepad
 from arm_station.control import joints as arm_joints
 from arm_station.control import scheme as control_scheme
 from arm_station.control.contract import ContractError, JoyContract
+from arm_station.lights.director import LightingDirector
+from arm_station.lights.settings import load_settings as load_light_settings
 from arm_station.missions.store import MissionStore, data_root
 from arm_station.ui.shell import ShellController
 from arm_station.ui.theme import load_stylesheet
@@ -82,6 +84,19 @@ def open_mission_store():
     except (OSError, ValueError) as error:
         print(f'station: missions unavailable ({error})', file=sys.stderr)
         return None
+
+
+def open_light_settings():
+    """This machine's LED strips (~/.config/arm_station/lights.toml), or None.
+
+    Same soft-failure rule again: a bad line in lights.toml is printed and
+    skipped, and no file at all means a station with no lights, which is
+    every machine but the trailer's. D-030.
+    """
+    settings, problems = load_light_settings()
+    for problem in problems:
+        print(f'station: lights.toml: {problem}', file=sys.stderr)
+    return settings
 
 
 def _parse_args(argv):
@@ -195,6 +210,14 @@ def main(argv=None) -> int:
                             on_closed=lambda: QTimer.singleShot(0, app.quit))
     shell.show_all()
 
+    # The mission editor offers this machine's strips whether or not ROS is
+    # up; TEST LIGHTS needs ROS, because the lights node is what shows it.
+    light_settings = open_light_settings()
+    missions = shell.ops_view.mission_panel
+    missions.editor.set_light_strips(
+        [(s.id, s.label) for s in light_settings.strips] if light_settings else (),
+        can_test=light_settings is not None and not args.no_ros)
+
     bridge = None
     twin = None
     joy_timer = None
@@ -246,7 +269,16 @@ def main(argv=None) -> int:
             bridge.selected_joint_changed.connect(gamepad.set_selected_joint)
             bridge.gamepad_received.connect(gamepad.on_joy)
 
+        # The room's lighting (D-030): dim white at start and whenever a
+        # mission closes, a mission's own from the moment it opens, and the
+        # editor's TEST LIGHTS. Without lights.toml nothing is published.
+        lighting = LightingDirector(light_settings, bridge.publish_lighting)
+        missions.mission_started.connect(lighting.mission_opened)
+        missions.mission_closed.connect(lighting.mission_closed)
+        missions.editor.test_lights_requested.connect(lighting.test)
+
         bridge.start()
+        lighting.station_started()
 
         # A Qt timer rather than a ROS one: it fires on the main thread, so
         # the panel's widget state is read from the thread that owns it. A

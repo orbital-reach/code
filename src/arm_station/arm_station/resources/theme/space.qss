@@ -411,7 +411,7 @@ QLabel#editorStepHeading {
     letter-spacing: 1px;
 }
 
-QPushButton#editorPictureButton, QPushButton#editorAddStep {
+QPushButton#editorPictureButton, QPushButton#editorAddStep, QPushButton#editorLightingTest {
     background-color: $panel_light;
     color: $text;
     border: 1px solid $border;
@@ -420,7 +420,8 @@ QPushButton#editorPictureButton, QPushButton#editorAddStep {
     font-size: 13px;
 }
 
-QPushButton#editorPictureButton:hover, QPushButton#editorAddStep:hover {
+QPushButton#editorPictureButton:hover, QPushButton#editorAddStep:hover,
+QPushButton#editorLightingTest:hover {
     border: 1px solid $accent;
 }
 
@@ -436,6 +437,61 @@ QPushButton#editorClearButton {
 QPushButton#editorClearButton:hover { color: $danger; border: 1px solid $danger; }
 
 QLabel#editorPictureName { color: $muted; font-size: 12px; }
+
+/* Room lighting (D-030). The swatches' fill is set in code - it is the colour
+   being chosen - so only their frame is here. */
+QWidget#editorLightingRow {
+    background-color: $panel_light;
+    border: 1px solid $border;
+    border-radius: 4px;
+}
+
+/* Labels in a row show the row's own background; the swatch keeps its fill,
+   because a widget's own stylesheet wins over this one. */
+QWidget#editorLightingRow QLabel { background-color: transparent; }
+
+QLabel#editorLightingSwatch, QPushButton#editorLightingPreset {
+    border: 1px solid $muted;
+    border-radius: 3px;
+}
+
+QPushButton#editorLightingPreset:hover { border: 2px solid $accent; }
+
+QLabel#editorLightingLabel, QLabel#editorLightingNote { color: $muted; font-size: 13px; }
+
+QSpinBox#editorLightingBrightness, QDoubleSpinBox#editorLightingInterval {
+    background-color: $bg_deep;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 4px;
+    padding: 2px 4px;
+    font-size: 13px;
+}
+
+QDoubleSpinBox#editorLightingInterval:disabled { color: $muted; }
+
+/* The same trap as QCheckBox#missionHidden: once styled, Qt draws no box, and
+   an unticked one simply vanishes. Seen in a render on 2026-10-12. */
+QCheckBox#editorLightingCheck { color: $text; font-size: 13px; spacing: 5px; }
+
+QCheckBox#editorLightingCheck:disabled { color: $muted; }
+
+QCheckBox#editorLightingCheck::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid $muted;
+    border-radius: 3px;
+    background-color: $bg_deep;
+}
+
+QCheckBox#editorLightingCheck::indicator:checked {
+    border: 1px solid $accent;
+    background-color: $accent;
+}
+
+QCheckBox#editorLightingCheck::indicator:hover { border: 1px solid $accent; }
+
+QCheckBox#editorLightingCheck::indicator:disabled { border: 1px solid $border; }
 
 QLabel#editorProblems {
     color: $danger;

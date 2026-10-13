@@ -146,8 +146,8 @@ off. Brightness is 0-1 as the eye sees it; the node maps it through
 safety). `/station/lights/state` is one code from `lights/plan.py`:
 `NOT_CONFIGURED` (no `lights.toml` or no password), `OFFLINE`, `ONLINE`.
 `ONLINE` means the ESP32 answers and has what was last asked for, which is
-also true before anything has been asked. Not started by `run_station.sh`
-yet. `test_lights.py` holds the node's rules.
+also true before anything has been asked. `run_station.sh` starts the node
+where `~/.config/arm_station/lights.toml` exists. `test_lights.py` holds the node's rules.
 
 `DiagnosticStatus` field usage, which is the whole reason no custom message was needed for health:
 
@@ -265,15 +265,28 @@ rate, ~200 bytes, and no JPEG decode cost on the Pi.
 | LED strip settings | `~/.config/arm_station/lights.toml` | per-machine: which strip is which, and the brightness curve, tuned inside the enclosure. Example: `docs/led-strips/lights.example.toml` |
 | The rviz config the arm view loads | `src/arm_description/rviz/station_arm.rviz`, reached through the install tree's symlink | **src, never install** — see invariant 1. Not `view_arm.rviz`: that one's joint-edit rings drive the arm without `/joy` (invariant 4, D-018) |
 
-Mission schema, `schema_version: 1`:
+Mission schema, `schema_version: 2` (2026-10-12; version 1 had no `lighting`):
 
 ```json
-{"schema_version": 1, "id": "satellite_panel", "name": "...", "difficulty": 3,
+{"schema_version": 2, "id": "satellite_panel", "name": "...", "difficulty": 3,
  "visible": true, "created": "...", "modified": "...",
  "briefing": {"image": "images/briefing.png", "text": "..."},
  "steps": [{"images": ["images/steps/01_a.jpg"], "text": "..."}],
- "complete": {"image": "images/complete.png"}}
+ "complete": {"image": "images/complete.png"},
+ "lighting": {"same_for_all": false,
+              "all": {"color": "#FF8000", "brightness": 0.6,
+                      "blink": {"enabled": false, "interval_s": 1.0, "fade": false}},
+              "strips": {"ceiling": {"color": "#0000FF", "brightness": 0.4,
+                                     "blink": {"enabled": true, "interval_s": 2.0, "fade": true}}}}}
 ```
+
+**`lighting`** (D-030) is `null` unless the teacher gave the mission lighting of
+its own; `null` means the station's dim white from `lights.toml`, and a version 1
+mission migrates to it. `strips` is keyed by strip id from `lights.toml` and is
+kept while `same_for_all` is on, so unticking it brings the per-strip settings
+back. A strip the mission does not name gets dim white; a strip the machine does
+not have is kept in the file but not lit. Brightness is 0-1 as the eye sees it;
+`interval_s` must be 0.5-10, and a mission with a faster blink does not load.
 
 Image paths are relative to the mission directory. A mission whose `schema_version`
 is higher than this build knows loads **read-only and flagged**, never crashing.

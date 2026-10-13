@@ -18,7 +18,7 @@ import re
 from typing import Callable
 import unicodedata
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 MIN_DIFFICULTY = 1
 MAX_DIFFICULTY = 5
@@ -32,10 +32,27 @@ ID_PATTERN = re.compile(r'^[a-z0-9][a-z0-9_]{0,63}$')
 # window cannot draw is worse than one the editor refused up front.
 IMAGE_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.gif', '.bmp')
 
+# Room lighting (D-030). Brightness is 0-1 as the eye sees it; the lights
+# node maps it to the LEDs through each machine's lights.toml. The blink floor
+# is seizure safety: faster flashing can trigger photosensitive epilepsy, and
+# these light a whole room for children.
+DEFAULT_LIGHT_COLOR = (255, 255, 255)
+DEFAULT_LIGHT_BRIGHTNESS = 0.4
+MIN_BLINK_INTERVAL_S = 0.5
+MAX_BLINK_INTERVAL_S = 10.0
+COLOR_PATTERN = re.compile(r'^#[0-9A-Fa-f]{6}$')
+
+
+def _v1_to_v2(data: dict) -> dict:
+    """Version 2 added room lighting. A version 1 mission has none: dim white."""
+    data['lighting'] = None
+    data['schema_version'] = 2
+    return data
+
+
 # Old version -> function turning a dict at that version into one at the next.
-# Empty while there is only version 1. The first schema change adds 1 here and
-# bumps SCHEMA_VERSION; test_missions.py pins that every step is present.
-MIGRATIONS: dict[int, Callable[[dict], dict]] = {}
+# test_missions.py pins that every step is present.
+MIGRATIONS: dict[int, Callable[[dict], dict]] = {1: _v1_to_v2}
 
 
 class MissionError(ValueError):
@@ -53,6 +70,43 @@ class Step:
 
 
 @dataclass(frozen=True)
+class Blink:
+    enabled: bool = False
+    interval_s: float = 1.0   # one full on-and-off cycle
+    fade: bool = False        # a smooth pulse rather than a hard blink
+
+
+@dataclass(frozen=True)
+class StripLighting:
+    """How one strip, or every strip at once, is lit."""
+
+    color: tuple[int, int, int] = DEFAULT_LIGHT_COLOR
+    brightness: float = DEFAULT_LIGHT_BRIGHTNESS   # 0 is off
+    blink: Blink = field(default_factory=Blink)
+
+
+@dataclass(frozen=True)
+class Lighting:
+    """A mission's room lighting.
+
+    `strips` is kept even while `same_for_all` is on, so unticking it in the
+    editor brings back what each strip had. Strips are named by their id in a
+    machine's lights.toml; one the mission does not name gets the station's
+    dim white. There is room for lighting per step later (D-030).
+    """
+
+    same_for_all: bool = True
+    all: StripLighting = field(default_factory=StripLighting)
+    strips: tuple[tuple[str, StripLighting], ...] = ()
+
+    def for_strip(self, strip_id: str) -> StripLighting | None:
+        """What `strip_id` shows under this lighting; None means the default."""
+        if self.same_for_all:
+            return self.all
+        return dict(self.strips).get(strip_id)
+
+
+@dataclass(frozen=True)
 class Mission:
     """One mission, with image paths relative to its own directory."""
 
@@ -66,6 +120,7 @@ class Mission:
     briefing_image: str | None = None
     steps: tuple[Step, ...] = ()
     complete_image: str | None = None
+    lighting: Lighting | None = None   # None: the station's dim white
     schema_version: int = SCHEMA_VERSION
 
     read_only: bool = field(default=False, compare=False)
@@ -198,6 +253,8 @@ def from_dict(data, mission_id: str | None = None) -> Mission:
         complete = {}
     complete_image = _image(complete.get('image'), 'complete image', problems)
 
+    lighting = _lighting(data.get('lighting'), problems)
+
     if problems:
         raise MissionError(problems)
 
@@ -212,6 +269,7 @@ def from_dict(data, mission_id: str | None = None) -> Mission:
         briefing_image=briefing_image,
         steps=tuple(steps),
         complete_image=complete_image,
+        lighting=lighting,
         schema_version=min(version, SCHEMA_VERSION),
         read_only=version > SCHEMA_VERSION,
     )
@@ -224,6 +282,81 @@ def _image(value, label, problems):
         problems.append(f'{label} {value!r} is not a picture inside the mission folder')
         return None
     return value
+
+
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _strip_lighting(raw, label, problems) -> StripLighting:
+    if not isinstance(raw, dict):
+        problems.append(f'{label} must be an object')
+        return StripLighting()
+    color = raw.get('color', '#FFFFFF')
+    if not isinstance(color, str) or not COLOR_PATTERN.match(color):
+        problems.append(f'{label} colour must be like #FF8000')
+        color = '#FFFFFF'
+    brightness = raw.get('brightness', DEFAULT_LIGHT_BRIGHTNESS)
+    if not _number(brightness) or not 0 <= brightness <= 1:
+        problems.append(f'{label} brightness must be 0 to 1')
+        brightness = DEFAULT_LIGHT_BRIGHTNESS
+    blink_raw = raw.get('blink', {})
+    if not isinstance(blink_raw, dict):
+        problems.append(f'{label} blink must be an object')
+        blink_raw = {}
+    enabled = blink_raw.get('enabled', False)
+    fade = blink_raw.get('fade', False)
+    interval = blink_raw.get('interval_s', 1.0)
+    if not isinstance(enabled, bool) or not isinstance(fade, bool):
+        problems.append(f'{label} blink enabled and fade must be true or false')
+        enabled, fade = False, False
+    if not _number(interval) or not MIN_BLINK_INTERVAL_S <= interval <= MAX_BLINK_INTERVAL_S:
+        problems.append(f'{label} blink interval must be {MIN_BLINK_INTERVAL_S:g} to '
+                        f'{MAX_BLINK_INTERVAL_S:g} seconds')
+        interval = 1.0
+    return StripLighting(
+        color=tuple(int(color[i:i + 2], 16) for i in (1, 3, 5)),
+        brightness=float(brightness),
+        blink=Blink(enabled=enabled, interval_s=float(interval), fade=fade))
+
+
+def _lighting(raw, problems) -> Lighting | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        problems.append('lighting must be an object')
+        return None
+    same = raw.get('same_for_all', True)
+    if not isinstance(same, bool):
+        problems.append('lighting same_for_all must be true or false')
+        same = True
+    every = _strip_lighting(raw.get('all', {}), 'lighting for all strips', problems)
+    strips_raw = raw.get('strips', {})
+    if not isinstance(strips_raw, dict):
+        problems.append('lighting strips must be an object')
+        strips_raw = {}
+    strips = []
+    for strip_id, value in strips_raw.items():
+        if not isinstance(strip_id, str) or not strip_id:
+            problems.append('a lighting strip has no name')
+            continue
+        strips.append((strip_id, _strip_lighting(value, f'lighting for {strip_id}', problems)))
+    return Lighting(same_for_all=same, all=every, strips=tuple(strips))
+
+
+def _strip_lighting_dict(lit: StripLighting) -> dict:
+    return {'color': '#{:02X}{:02X}{:02X}'.format(*lit.color),
+            'brightness': lit.brightness,
+            'blink': {'enabled': lit.blink.enabled, 'interval_s': lit.blink.interval_s,
+                      'fade': lit.blink.fade}}
+
+
+def _lighting_dict(lighting: Lighting | None):
+    if lighting is None:
+        return None
+    return {'same_for_all': lighting.same_for_all,
+            'all': _strip_lighting_dict(lighting.all),
+            'strips': {strip_id: _strip_lighting_dict(lit) for strip_id, lit in lighting.strips}}
 
 
 def to_dict(mission: Mission) -> dict:
@@ -239,6 +372,7 @@ def to_dict(mission: Mission) -> dict:
         'briefing': {'image': mission.briefing_image, 'text': mission.briefing_text},
         'steps': [{'images': list(s.images), 'text': s.text} for s in mission.steps],
         'complete': {'image': mission.complete_image},
+        'lighting': _lighting_dict(mission.lighting),
     }
 
 

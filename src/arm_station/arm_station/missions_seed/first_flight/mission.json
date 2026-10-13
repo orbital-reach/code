@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "first_flight",
   "name": "First Flight",
   "difficulty": 1,
@@ -38,5 +38,6 @@
   ],
   "complete": {
     "image": "images/complete.png"
-  }
+  },
+  "lighting": null
 }

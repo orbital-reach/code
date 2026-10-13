@@ -160,6 +160,9 @@ class MissionPanel(QFrame):
     mission_started = pyqtSignal(object)
     step_changed = pyqtSignal(int)
     mission_completed = pyqtSignal(object)
+    # Back on the mission list, by any route: BACK, DONE, or leaving the
+    # editor. The room's lighting goes back to dim white on it (D-030).
+    mission_closed = pyqtSignal()
 
     def __init__(self, store=None, parent=None):
         super().__init__(parent)
@@ -280,6 +283,7 @@ class MissionPanel(QFrame):
         self.title_label.setText(PANEL_TITLE)
         self.select_view.reload()
         self.stack.setCurrentIndex(PAGE_SELECT)
+        self.mission_closed.emit()
 
     # --- authoring --------------------------------------------------------
 

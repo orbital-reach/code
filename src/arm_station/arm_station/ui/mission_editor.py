@@ -31,6 +31,7 @@ from PyQt5.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel,
                              QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 from arm_station.missions import model
+from arm_station.ui.lighting_editor import LightingEditor
 from arm_station.ui.pictures import PictureError, import_picture
 
 NEW_TITLE = 'NEW MISSION'
@@ -196,6 +197,8 @@ class MissionEditor(QWidget):
 
     saved = pyqtSignal(object)
     cancelled = pyqtSignal()
+    # TEST LIGHTS: the lighting being edited, model.Lighting or None (D-030).
+    test_lights_requested = pyqtSignal(object)
 
     def __init__(self, store=None, parent=None):
         super().__init__(parent)
@@ -221,6 +224,11 @@ class MissionEditor(QWidget):
 
         self.briefing_picture = self._picture_field(BRIEFING_PICTURE_LABEL)
         self.complete_picture = self._picture_field(COMPLETE_LABEL)
+
+        # Room lighting (D-030). Which strips this station has is told to it
+        # later, by set_light_strips: the editor does not read lights.toml.
+        self.lighting = LightingEditor()
+        self.lighting.test_requested.connect(self.test_lights_requested.emit)
 
         self.steps_box = QVBoxLayout()
         self.steps_box.setContentsMargins(0, 0, 0, 0)
@@ -280,6 +288,7 @@ class MissionEditor(QWidget):
         form.addLayout(self.steps_box)
         form.addWidget(self.add_step_button)
         form.addWidget(self.complete_picture)
+        form.addWidget(self.lighting)
         form.addStretch(1)
 
         self.scroll = QScrollArea()
@@ -313,6 +322,7 @@ class MissionEditor(QWidget):
         self.briefing_edit.setPlainText(mission.briefing_text if mission else '')
         self.briefing_picture.set_relative(mission.briefing_image if mission else None)
         self.complete_picture.set_relative(mission.complete_image if mission else None)
+        self.lighting.load(mission.lighting if mission else None)
 
         self._clear_steps()
         for step in (mission.steps if mission else ()):
@@ -327,6 +337,11 @@ class MissionEditor(QWidget):
         self.save_button.setEnabled(not read_only)
         if read_only:
             self._show_problems([READ_ONLY_TEXT])
+
+    def set_light_strips(self, strips, can_test: bool) -> None:
+        """This station's LED strips, as (id, label), and whether TEST LIGHTS works."""
+        self.lighting.set_strips(strips)
+        self.lighting.set_test_available(can_test)
 
     @property
     def is_new(self) -> bool:
@@ -427,6 +442,7 @@ class MissionEditor(QWidget):
             briefing_image=briefing_image,
             steps=steps,
             complete_image=complete_image,
+            lighting=self.lighting.value(),
         )
         return mission, new_images
 

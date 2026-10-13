@@ -151,6 +151,10 @@ if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ]; then
   echo "         to draw. From an SSH shell see docs/station-gui-testing.md sec 2." >&2
 fi
 
+# The room's LED strips (D-030) exist only where this machine has a
+# lights.toml saying which strips it has; docs/led-strips/.
+LIGHTS_TOML="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/lights.toml"
+
 if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "ok: ROS $(printf '%s' "${ROS_DISTRO:-unknown}") and the workspace both sourced"
   echo "    ros2            : $(command -v ros2)"
@@ -170,6 +174,11 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
     fi
   else
     echo "    arm             : $ARM_HARDWARE"
+  fi
+  if [ -f "$LIGHTS_TOML" ]; then
+    echo "    lights          : $LIGHTS_TOML (the lights node drives the LED strips)"
+  else
+    echo "    lights          : none (no $LIGHTS_TOML)"
   fi
   exit 0
 fi
@@ -242,6 +251,16 @@ if [ "$ARM_CONFIGURED" = mycobot ] && [ -n "${ARM_PLUG_NODE:-}" ]; then
     -p arm_stack:="$SCRIPT_DIR/arm_stack.sh" -p power_on_start:=true \
     -p end_effector:="$ARM_END_EFFECTOR" \
     > "${TMPDIR:-/tmp}/arm_station_arm_power.log" 2>&1 < /dev/null &
+fi
+
+# The room's LED strips (D-030). The lights node owns their ESP32 - the GUI
+# never touches hardware - and makes them show whatever the GUI publishes on
+# /station/lights/scene: dim white at start and between missions. Only where
+# this machine has a lights.toml; everywhere else there are no strips.
+if [ -f "$LIGHTS_TOML" ]; then
+  echo "starting the lights..."
+  ros2 run arm_station lights \
+    > "${TMPDIR:-/tmp}/arm_station_lights.log" 2>&1 < /dev/null &
 fi
 
 # start_arm, and the relay it starts, are in arm_stack.sh (sourced above).

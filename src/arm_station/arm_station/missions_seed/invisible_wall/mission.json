@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "invisible_wall",
   "name": "The Invisible Wall",
   "difficulty": 2,
@@ -30,5 +30,6 @@
   ],
   "complete": {
     "image": "images/complete.png"
-  }
+  },
+  "lighting": null
 }

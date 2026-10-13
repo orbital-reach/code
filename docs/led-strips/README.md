@@ -152,8 +152,14 @@ topics; D-030 in `docs/station-decisions.md` the reasoning.
   strip is which, the brightness curve, and the station's dim white. Without
   the file the node reports `NOT_CONFIGURED` and does nothing.
 - **Installed on the OptiPlex 2026-10-12** with the bench strips as
-  `bench_3` and `bench_4`. Not started by `run_station.sh` yet; by hand:
-  `ros2 run arm_station lights`.
+  `bench_3` and `bench_4`. `run_station.sh` starts the node wherever that
+  file exists; by hand it is `ros2 run arm_station lights`.
+- **The station's side** (2026-10-12): dim white when the GUI starts and
+  whenever a mission closes, the mission's own lighting from the moment it is
+  opened. In the mission editor, "Room lighting": tick "Give this mission its
+  own lighting", then one setting for all strips or one per strip (colour
+  swatches or "Custom...", brightness %, blink with interval and smooth fade),
+  and TEST LIGHTS to see it on the strips before saving.
 - **Brightness is 0-1 as the eye sees it**, mapped to DMX through the file's
   curve (min_level 1, gamma 2.2 to start: 0.4 is DMX 35, 0.6 is 84). **Colours
   are converted** from screen sRGB: `#FF8000` goes out as (255, 56, 0).

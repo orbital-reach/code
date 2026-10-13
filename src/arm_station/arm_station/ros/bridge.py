@@ -19,10 +19,12 @@ from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image, Joy
 from std_msgs.msg import Bool, Empty, String
 
+from arm_interfaces.msg import LightScene
 from arm_station.cameras import registry as camera_registry
 from arm_station.control import joints as arm_joints
 from arm_station.health import codes
 from arm_station.health.assessment import Finding
+from arm_station.lights.node import scene_from, SCENE_TOPIC, STATE_TOPIC
 
 DIAGNOSTIC_LEVELS = {0: codes.OK, 1: codes.WARN, 2: codes.ERROR, 3: codes.STALE}
 
@@ -101,6 +103,8 @@ class StationBridge(QObject):
     # (axes, buttons) from the gamepad's reader (D-027). Raw: what each
     # index means is the gamepad layout's business, not the bridge's.
     gamepad_received = pyqtSignal(list, list)
+    # The lights node's state: NOT_CONFIGURED / OFFLINE / ONLINE (D-030).
+    lights_state_changed = pyqtSignal(str)
 
     def __init__(self, node_name: str = 'station_gui', cameras=()):
         super().__init__()
@@ -216,6 +220,13 @@ class StationBridge(QObject):
         # RViz column asks on.
         self._select_joint_pub = self._node.create_publisher(
             String, '/arm_teleop/select_joint', 10)
+        # The room's lighting (D-030). LATCHED, unlike the requests above: a
+        # scene is state, sending it twice changes nothing, and a lights node
+        # that restarts must find the room's lighting waiting for it.
+        self._lights_pub = self._node.create_publisher(LightScene, SCENE_TOPIC, LATCHED)
+        self._node.create_subscription(
+            String, STATE_TOPIC,
+            lambda msg: self.lights_state_changed.emit(str(msg.data)), LATCHED)
 
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self._node)
@@ -395,6 +406,12 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._camera_off_pub.publish(Empty())
+
+    def publish_lighting(self, requests) -> None:
+        """The lighting the room should show: lights/plan.py StripRequests."""
+        if self._node is None:
+            return
+        self._lights_pub.publish(scene_from(requests))
 
     def request_lidar_clear(self) -> None:
         """Ask the lidar's cloud_builder to start its cloud over."""

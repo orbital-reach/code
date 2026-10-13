@@ -1651,13 +1651,21 @@ and blinking. Hardware and firmware: `docs/led-strips/`. Design: D-030.
   `docs/led-strips/README.md`
 - [x] `arm_interfaces` (`Blink`, `StripLight`, `LightScene`) and the `lights`
   node, with `~/.config/arm_station/lights.toml` (evidence below)
-- [ ] `run_station.sh` starts `lights` where `lights.toml` exists
-- [ ] Mission schema 2: a `lighting` section; version 1 missions migrate to
-  the default dim white; room left for lighting per step later
-- [ ] Mission editor: per strip colour (presets plus "Custom..."), brightness
-  %, blink (interval, fade); "Same for all strips"; a drawing of the room;
-  a "Test lights" button
-- [ ] Station start and mission closed: dim white. Mission selected: its lighting
+- [x] `run_station.sh` starts `lights` where `lights.toml` exists, and
+  `kill_sim.sh` reaps it (`test_station_launcher.py`); `--check` reports it
+- [x] Mission schema 2: a `lighting` section, `null` unless a teacher gives a
+  mission its own; version 1 missions migrate to `null`, the station's dim
+  white; seeds at 2; room left for lighting per step later
+  (`test_lights_station.py`)
+- [x] Mission editor, "Room lighting": "Give this mission its own lighting",
+  "Same for all strips", per strip colour (nine swatches plus "Custom..."),
+  brightness %, blink (interval 0.5-10 s, smooth fade), TEST LIGHTS. Driven
+  headless in `test_lights_station.py`; rendered and looked at 2026-10-12
+- [ ] A drawing of the room in the editor. Deferred: `lights.toml` does not
+  say where each strip is, only its name
+- [x] Station start and mission closed: dim white. Mission opened: its
+  lighting (evidence below)
+- [ ] Check the swatches against the real strips (they were chosen on a screen)
 - [ ] A third Linkind Matter plug for the ESP32 and the 24 V supply: on at
   the icon (D-026), off at SHUT DOWN (D-025). Needs the user to pair it
 - [ ] Inside the enclosure: tune `lights.toml`'s curve; check the station's
@@ -1674,6 +1682,21 @@ and blinking. Hardware and firmware: `docs/led-strips/`. Design: D-030.
 #              (255,56,0), blink ON, interval 2.0 s   <- as the node computed
 #   scene 2 -> both ON brightness 35, white, blink OFF
 # test_lights.py: 42 passed; arm_station suite: 1184 passed
+```
+
+**Evidence — the station's side, end to end, 2026-10-12, OptiPlex:** the real
+`MissionPanel`, `LightingDirector` and `StationBridge`, wired as `station_app`
+wires them but offscreen, on ROS domain 87 with the installed `lights` node;
+the ESP32 read back after each stage:
+
+```
+#   station started -> Strip 3, 4: ON 35 white, blink OFF
+#   mission opened  -> Strip 3: ON 56 (79,0,255)  (screen purple 150,0,255 at 50%)
+#                      Strip 4: ON 255 (0,255,255), blink ON
+#   BACK pressed    -> Strip 3, 4: ON 35 white, blink OFF
+# test_lights_station.py: 24 passed; negative controls (no close signal,
+# 0.1 s blink allowed, lighting always saved) each failed exactly its test
+# arm_station suite: 1209 passed
 ```
 
 ## Open questions, not blocking P0/P1
