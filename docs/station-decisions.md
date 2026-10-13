@@ -1647,3 +1647,12 @@ not already on the OptiPlex. `docs/sound.md` has the rest.
 test in `docs/sound.md` section 4 is the first chance to find out), which
 points at another Piper voice or speed; or a station host whose sound must go somewhere the
 default output is not, which points at choosing a PipeWire sink by name.
+
+### D-034 · A finished mission calls the teacher; Lunar Lander while the students wait
+*2026-10-13*
+
+**Stub, claiming the number** (CLAUDE.md: a number is taken by committing its
+entry). Being built: `/station/attention` true while MISSION ACCOMPLISHED is
+showing, for a teacher's light later; and, where a mission's editor ticks it,
+a PLAY LUNAR LANDER button there that opens a game window with high scores.
+The full entry replaces this one when it lands.
