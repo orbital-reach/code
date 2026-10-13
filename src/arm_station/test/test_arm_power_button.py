@@ -309,3 +309,38 @@ def test_the_screen_trip_is_logged():
     said = [entry.code for entry in lines if entry is not None]
     assert said == [codes.ARM_POWER_ON, codes.ARM_PARKING, codes.ARM_ON_SCREEN,
                     codes.ARM_POWER_ON]
+
+
+# --- a tool change (D-030) ----------------------------------------------------
+
+def _turned_on_by_this_panel(panel, contract, monkeypatch):
+    """TURN ARM ON pressed here, its HOME pressed and consumed."""
+    panel.set_arm_power(arm.OFF)
+    monkeypatch.setattr(panel, '_confirm_arm_power', lambda on: True)
+    assert panel.request_arm_power()
+    for state in (arm.CHECKING, arm.STARTING, arm.CONNECTING, arm.ON_PARKED):
+        panel.set_arm_power(state)
+    assert pressed(panel, contract) == {'go_home'}
+
+
+def test_a_tool_change_never_sends_the_arm_home(panel, contract, monkeypatch):
+    """Even after this panel once asked for ON: the reconnect moves nothing."""
+    _turned_on_by_this_panel(panel, contract, monkeypatch)
+    for state in (arm.CHANGING_TOOL, arm.ON_PARKED):
+        panel.set_arm_power(state)
+    assert 'go_home' not in pressed(panel, contract)
+
+
+def test_why_a_tool_change_must_not_say_connecting(panel, contract, monkeypatch):
+    """The hazard change_tool avoids: CONNECTING then ON_PARKED presses HOME."""
+    _turned_on_by_this_panel(panel, contract, monkeypatch)
+    for state in (arm.CONNECTING, arm.ON_PARKED):
+        panel.set_arm_power(state)
+    assert pressed(panel, contract) == {'go_home'}
+
+
+def test_a_tool_change_shows_as_busy_and_its_failure_has_words(panel):
+    panel.set_arm_power(arm.CHANGING_TOOL)
+    assert not panel.power_button.isEnabled()
+    assert ARM_POWER_STATUS[arm.FAILED_TOOL]
+

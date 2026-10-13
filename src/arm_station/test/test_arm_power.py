@@ -589,3 +589,124 @@ def test_what_an_idle_node_reports(screen_flag, stack, answers, expected):
 def test_the_screen_arm_counts_as_powered_but_not_connected():
     assert seq.ON_SCREEN in seq.POWERED and seq.ON_SCREEN not in seq.CONNECTED
     assert seq.TO_SCREEN in seq.BUSY and seq.FAILED_SCREEN in seq.FAILED
+
+
+# --- changing the tool on the flange (D-030) ---------------------------------
+
+def tool_change(arm, screen=False):
+    return seq.change_tool(arm, arm.report, screen=screen)
+
+
+def test_a_tool_change_on_the_real_arm_restarts_the_real_stack():
+    arm = FakeArm(stack='real', parked_at_start=True)
+    assert tool_change(arm) == seq.ON_PARKED
+    assert arm.calls == ['swap:real']
+    assert arm.states == [seq.CHANGING_TOOL, seq.ON_PARKED]
+
+
+def test_a_tool_change_never_says_connecting():
+    """The GUI would press HOME on CONNECTING -> ON_PARKED; nothing may move."""
+    arm = FakeArm(stack='real', parked_at_start=False)
+    assert tool_change(arm) == seq.ON
+    assert seq.CONNECTING not in arm.states
+    assert seq.PARKING not in arm.states
+
+
+def test_a_tool_change_on_the_screen_swaps_the_screen_arm():
+    arm = FakeArm(stack='mock')
+    assert tool_change(arm, screen=True) == seq.ON_SCREEN
+    assert arm.calls == ['swap:mock']
+
+
+def test_a_tool_change_with_the_arm_off_swaps_the_screen_arm():
+    arm = FakeArm(plug_on=False, up=False, stack='mock')
+    assert tool_change(arm) == seq.OFF
+    assert arm.calls == ['swap:mock']
+
+
+def test_a_real_stack_that_will_not_start_is_a_failed_tool():
+    arm = FakeArm(stack='real', swap_codes={'real': 1})
+    assert tool_change(arm) == seq.FAILED_TOOL
+
+
+def test_a_real_stack_that_never_gets_ready_is_a_failed_tool():
+    arm = FakeArm(stack='real', ready_after=1e9)
+    assert tool_change(arm) == seq.FAILED_TOOL
+
+
+def test_the_tool_states_are_busy_and_failed():
+    assert seq.CHANGING_TOOL in seq.BUSY and seq.FAILED_TOOL in seq.FAILED
+    assert {seq.CHANGING_TOOL, seq.FAILED_TOOL} <= seq.STATES
+
+
+class _Log:
+    def __init__(self):
+        self.lines = []
+
+    def info(self, text, **_):
+        self.lines.append(('info', text))
+
+    def error(self, text, **_):
+        self.lines.append(('error', text))
+
+
+def _bare_power(tmp_path, monkeypatch, tool='flexible_gripper', screen=False):
+    """An ArmPower with no ROS, no plug and no stack under it."""
+    import types
+    from arm_station.power import arm_power as ap
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    monkeypatch.setenv('ARM_END_EFFECTOR', tool)
+    node = ap.ArmPower.__new__(ap.ArmPower)
+    node._teleop_config = str(TELEOP_YAML)
+    node._tool = tool
+    node._screen = screen
+    node._link = types.SimpleNamespace(park=None)
+    node.published, node.ran = [], []
+    node._tool_pub = types.SimpleNamespace(publish=lambda m: node.published.append(m.data))
+    log = _Log()
+    node.get_logger = lambda: log
+    node._sequence = lambda run, what: node.ran.append(what) or True
+    return node, log
+
+
+TELEOP_YAML = (__import__('pathlib').Path(__file__).resolve().parents[2]
+               / 'arm_hardware' / 'config' / 'mycobot_teleop.yaml')
+
+
+def test_changing_to_the_lidar_saves_it_takes_its_park_and_restarts(tmp_path, monkeypatch):
+    import os
+    from arm_station.power import arm_power as ap
+    from arm_station.power import tool as tools
+    node, _ = _bare_power(tmp_path, monkeypatch)
+    assert node._change_tool('lidar')
+    assert tools.read_tool() == 'lidar'
+    assert os.environ['ARM_END_EFFECTOR'] == 'lidar'
+    assert node._link.park == ap.read_park_pose(str(TELEOP_YAML), 'lidar')
+    assert node.published == ['lidar'] and len(node.ran) == 1
+
+
+def test_the_same_tool_again_restarts_nothing(tmp_path, monkeypatch):
+    node, _ = _bare_power(tmp_path, monkeypatch, tool='lidar')
+    assert node._change_tool('lidar')
+    assert node.ran == [] and node.published == ['lidar']
+
+
+def test_an_unknown_tool_changes_nothing(tmp_path, monkeypatch):
+    from arm_station.power import tool as tools
+    node, log = _bare_power(tmp_path, monkeypatch)
+    assert node._change_tool('chainsaw')
+    assert node.ran == [] and tools.read_tool() is None
+    assert log.lines[0][0] == 'error'
+
+
+def test_a_tool_park_has_no_pose_for_is_refused_before_anything_changes(
+        tmp_path, monkeypatch):
+    import os
+    from arm_station.power import tool as tools
+    node, log = _bare_power(tmp_path, monkeypatch)
+    node._teleop_config = str(tmp_path / 'no_such.yaml')
+    assert node._change_tool('lidar')
+    assert node.ran == [] and tools.read_tool() is None
+    assert os.environ['ARM_END_EFFECTOR'] == 'flexible_gripper'
+    assert 'park_positions_lidar' in log.lines[0][1]
+

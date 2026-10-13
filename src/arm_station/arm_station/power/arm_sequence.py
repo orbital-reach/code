@@ -68,10 +68,13 @@ FAILED_SHUTDOWN = 'FAILED_SHUTDOWN'      # would not shut down; nothing cut
 FAILED_BOOT = 'FAILED_BOOT'              # the computer or its port never came up
 FAILED_CONNECT = 'FAILED_CONNECT'        # powered, but the station could not connect
 FAILED_SCREEN = 'FAILED_SCREEN'          # not connected, or never parked: still real
+CHANGING_TOOL = 'CHANGING_TOOL'          # restarting the stack with another tool (D-030)
+FAILED_TOOL = 'FAILED_TOOL'              # the stack with the new tool did not come up
 
-BUSY = frozenset({CHECKING, PARKING, STOPPING, STARTING, CONNECTING, TO_SCREEN})
+BUSY = frozenset({CHECKING, PARKING, STOPPING, STARTING, CONNECTING, TO_SCREEN,
+                  CHANGING_TOOL})
 FAILED = frozenset({FAILED_NO_PLUG, FAILED_NOT_PARKED, FAILED_SHUTDOWN,
-                    FAILED_BOOT, FAILED_CONNECT, FAILED_SCREEN})
+                    FAILED_BOOT, FAILED_CONNECT, FAILED_SCREEN, FAILED_TOOL})
 # The real arm is switched on: TURN ARM OFF is what the station offers.
 POWERED = frozenset({ON, ON_PARKED, ON_SCREEN})
 # ...and the station is flying it, rather than the arm on the screen.
@@ -311,3 +314,36 @@ def to_real(io, report) -> str:
     if not io.answers():
         return say(FAILED_CONNECT)
     return _connect(io, say)
+
+
+def change_tool(io, report, screen=False) -> str:
+    """Restart the station's arm stack with another tool on the flange (D-030).
+
+    The caller saves the new choice first: arm_stack.sh reads it. Returns the
+    last state.
+
+    **It never says CONNECTING.** The GUI presses HOME when CONNECTING becomes
+    ON_PARKED and its operator once asked for ON - a flag nothing clears - so
+    a tool change reporting CONNECTING would move an arm nobody asked to
+    move. This says CHANGING_TOOL until the new stack is up instead, and the
+    arm stays exactly where it was.
+
+    A real stack comes back real (ON or ON_PARKED). Any other station - the
+    arm off, or on the screen - swaps its screen arm, so the new tool shows
+    there: ON_SCREEN if the station was on the screen arm, OFF otherwise.
+    `io` as for to_real.
+    """
+    def say(state):
+        report(state)
+        return state
+
+    say(CHANGING_TOOL)
+    if not screen and io.stack_mode() == 'real' and io.answers():
+        if io.swap_stack('real') != 0:
+            return say(FAILED_TOOL)
+        if not _wait_for(io.arm_ready, CONNECT_TIMEOUT_S, io):
+            return say(FAILED_TOOL)
+        return say(ON_PARKED if io.at_park() is True else ON)
+    if io.swap_stack('mock') != 0:
+        return say(FAILED_TOOL)
+    return say(ON_SCREEN if screen else OFF)

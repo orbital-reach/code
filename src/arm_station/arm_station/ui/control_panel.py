@@ -109,6 +109,9 @@ ARM_POWER_STATUS = {
                                'to it. Ask a grown-up.'),
     arm_power.FAILED_SCREEN: ('Could not switch to the arm on the screen. You are '
                               'still flying the real arm.'),
+    arm_power.CHANGING_TOOL: 'Changing what is on the arm...',
+    arm_power.FAILED_TOOL: ('Could not start the arm with that tool. '
+                            'Ask a grown-up.'),
 }
 
 # The arm's heading lock, as /arm_teleop/heading_lock reports it, against the

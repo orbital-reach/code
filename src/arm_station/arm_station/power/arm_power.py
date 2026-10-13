@@ -17,6 +17,11 @@ arm whose plug is OFF on as it starts: the icon turns the arm on (D-026).
     /station/arm/screen_request  std_msgs/Bool    in   true = fly the arm on the
                                                        screen, false = the real arm
                                                        again (D-028); volatile too
+    /station/arm/tool_request    std_msgs/String  in   a tool from power/tool.py:
+                                                       restart the stack with it on
+                                                       the flange (D-030); volatile
+    /station/arm/tool            std_msgs/String  out  transient-local; the tool the
+                                                       station runs with now
     /station/arm/power           std_msgs/String  out  transient-local; a code
                                                        from power/arm_sequence.py
 
@@ -29,6 +34,7 @@ measurements are docs/mycobot-hardware.md section 13.
 """
 
 import math
+import os
 from pathlib import Path
 import subprocess
 import threading
@@ -46,6 +52,7 @@ import yaml
 
 from arm_station.health.assessment import DEFAULT_REQUIRED_CONTROLLERS
 from arm_station.power import arm_sequence as seq
+from arm_station.power import tool as tools
 from arm_station.power.plug import MatterPlug
 
 LATCHED = QoSProfile(depth=1,
@@ -311,6 +318,8 @@ class ArmPower(Node):
         self._power_on_start = bool(
             self.declare_parameter('power_on_start', False).value)
 
+        self._teleop_config = teleop_config
+        self._tool = end_effector
         park = read_park_pose(teleop_config, end_effector)
         if park is None:
             raise RuntimeError(
@@ -337,6 +346,10 @@ class ArmPower(Node):
                                  self._on_request, REQUEST)
         self.create_subscription(Bool, '/station/arm/screen_request',
                                  self._on_screen_request, REQUEST)
+        self._tool_pub = self.create_publisher(String, '/station/arm/tool', LATCHED)
+        self.create_subscription(String, '/station/arm/tool_request',
+                                 self._on_tool_request, REQUEST)
+        self._publish_tool()
         self._report(seq.UNKNOWN)
 
         # Pings, SSH and the stack swap block for seconds to minutes, so they
@@ -351,6 +364,12 @@ class ArmPower(Node):
 
     def _on_screen_request(self, msg) -> None:
         self._ask(('screen', bool(msg.data)))
+
+    def _on_tool_request(self, msg) -> None:
+        self._ask(('tool', str(msg.data)))
+
+    def _publish_tool(self) -> None:
+        self._tool_pub.publish(String(data=self._tool))
 
     def _ask(self, wanted) -> None:
         if self._state in seq.BUSY:
@@ -386,6 +405,8 @@ class ArmPower(Node):
     def _serve(self, wanted) -> bool:
         """Run what was asked for. False if the node is quitting."""
         kind, on = wanted
+        if kind == 'tool':
+            return self._change_tool(on)
         if kind == 'power' and on:
             return self._sequence(seq.turn_on, 'turn arm on requested')
         if kind == 'power':
@@ -400,6 +421,37 @@ class ArmPower(Node):
         if on:
             return self._sequence(seq.to_screen, 'the arm on the screen requested')
         return self._sequence(seq.to_real, 'the real arm again requested')
+
+    def _change_tool(self, tool) -> bool:
+        """Save the new tool, take its PARK pose, restart the stack with it.
+
+        A tool PARK has no pose for is refused before anything changes:
+        this node judges 'parked' by that pose, and teleop drives to it.
+        """
+        if tool not in tools.TOOLS:
+            self.get_logger().error(f'not a tool the station knows: {tool!r}')
+            return True
+        if tool == self._tool:
+            self.get_logger().info(f'{tool} is already the tool')
+            self._publish_tool()
+            return True
+        park = read_park_pose(self._teleop_config, tool)
+        if park is None:
+            self.get_logger().error(
+                f'no usable {park_key(tool)} in {self._teleop_config}: '
+                f'not changing to {tool}, which PARK could not clear')
+            return True
+        tools.save_tool(tool)
+        # arm_stack.sh reads it from here first (station_env.sh), and from
+        # the saved file at the next icon start.
+        os.environ['ARM_END_EFFECTOR'] = tool
+        self._link.park = park
+        self._tool = tool
+        self._publish_tool()
+        screen = self._screen
+        return self._sequence(
+            lambda io, report: seq.change_tool(io, report, screen=screen),
+            f'the tool changed to {tool}')
 
     def _sequence(self, run, what) -> bool:
         """Run one of arm_sequence's sequences. False if the node is quitting."""
