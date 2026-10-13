@@ -4,11 +4,11 @@
 #
 # STATUS: runs. Flashed 2026-10-12 over USB to the old remote-power board
 # (MAC 88:57:21:b1:99:a4). Strip 4 (decoder output 4) played the red-green-blue
-# test in that order, and the decoder's green light flashed. This version (DMX
-# in its own task, Wi-Fi power saving off, health sensors) was flashed at
-# 22:32: a 45 s run of 14 commands to strips 3 and 4 all answered, uptime
-# showed no restart, and DMX held 30.3 frames/s. Strips 1-2 have no strip
-# connected yet, so they are untried.
+# test in that order, and the decoder's green light flashed. The version with
+# DMX in its own task, Wi-Fi power saving off and health sensors (22:32) ran a
+# 45 s, 14-command test on strips 3 and 4 with no restart, at 30.3 frames/s.
+# Blinking and power-up dim white (strip.yaml) are newer: see the git log for
+# whether they have run. Strips 1-2 have no strip connected yet.
 #
 # Signal chain:
 #   ESP32 TX2 (GPIO17) -> MAX485 module DI
@@ -24,8 +24,11 @@
 #   output 2 = DMX 4-6             "Strip 2"
 #   output 3 = DMX 7-9             "Strip 3"
 #   output 4 = DMX 10-12           "Strip 4"   (the only strip connected so far)
-# A second decoder, chained from the first's DMX OUT at address 013, would
-# take DMX 13-24: copy a strip's three outputs and its light, renumbered.
+# A second decoder, chained from the first's DMX OUT at address 013, takes
+# DMX 13-24: uncomment strip_5 and strip_6 in packages at the end.
+#
+# Each strip (strip.yaml) is a light, for colour and brightness, plus blink
+# settings: blink on/off, interval 0.5-10 s, fade on/off.
 #
 # Build and flash from the OptiPlex (tools live outside the repo):
 #   V=~/.local/share/esp-tools/venv
@@ -123,132 +126,19 @@ sensor:
 status_led:
   pin: GPIO2
 
-# One output per DMX channel. ESPHome's light turns on/off, brightness and
-# colour into these three levels, with its gamma correction already applied.
-output:
-  - platform: template
-    id: dmx_01
-    type: float
-    write_action:
-      - lambda: |-
-          dmx::set(1, state);
-  - platform: template
-    id: dmx_02
-    type: float
-    write_action:
-      - lambda: |-
-          dmx::set(2, state);
-  - platform: template
-    id: dmx_03
-    type: float
-    write_action:
-      - lambda: |-
-          dmx::set(3, state);
-  - platform: template
-    id: dmx_04
-    type: float
-    write_action:
-      - lambda: |-
-          dmx::set(4, state);
-  - platform: template
-    id: dmx_05
-    type: float
-    write_action:
-      - lambda: |-
-          dmx::set(5, state);
-  - platform: template
-    id: dmx_06
-    type: float
-    write_action:
-      - lambda: |-
-          dmx::set(6, state);
-  - platform: template
-    id: dmx_07
-    type: float
-    write_action:
-      - lambda: |-
-          dmx::set(7, state);
-  - platform: template
-    id: dmx_08
-    type: float
-    write_action:
-      - lambda: |-
-          dmx::set(8, state);
-  - platform: template
-    id: dmx_09
-    type: float
-    write_action:
-      - lambda: |-
-          dmx::set(9, state);
-  - platform: template
-    id: dmx_10
-    type: float
-    write_action:
-      - lambda: |-
-          dmx::set(10, state);
-  - platform: template
-    id: dmx_11
-    type: float
-    write_action:
-      - lambda: |-
-          dmx::set(11, state);
-  - platform: template
-    id: dmx_12
-    type: float
-    write_action:
-      - lambda: |-
-          dmx::set(12, state);
+# Power-up brightness for every strip, in white. Linear, so 15% sends DMX 38
+# of 255. The station's own default dim white replaces it once it is running;
+# this only covers the seconds before.
+substitutions:
+  boot_brightness: 15%
 
-# gamma_correct: 1.0 makes every light linear: brightness N (0-255) sends
-# exactly N to the decoder. The perceptual curve lives in the station's
-# settings instead, so it can be tuned inside the enclosure without a
-# reflash (decided 2026-10-12). The web page's sliders are linear too.
-light:
-  - platform: rgb
-    name: Strip 1
-    id: strip_1
-    red: dmx_01
-    green: dmx_02
-    blue: dmx_03
-    restore_mode: RESTORE_DEFAULT_OFF
-    default_transition_length: 500ms
-    gamma_correct: 1.0
-    # One second each of red, green, blue: if the strip shows a different
-    # order, its wires are on the wrong decoder terminals.
-    effects: &test_effects
-      - strobe:
-          name: Test red-green-blue
-          colors:
-            - {state: true, brightness: 100%, red: 100%, green: 0%, blue: 0%, duration: 1s}
-            - {state: true, brightness: 100%, red: 0%, green: 100%, blue: 0%, duration: 1s}
-            - {state: true, brightness: 100%, red: 0%, green: 0%, blue: 100%, duration: 1s}
-  - platform: rgb
-    name: Strip 2
-    id: strip_2
-    red: dmx_04
-    green: dmx_05
-    blue: dmx_06
-    restore_mode: RESTORE_DEFAULT_OFF
-    default_transition_length: 500ms
-    gamma_correct: 1.0
-    effects: *test_effects
-  - platform: rgb
-    name: Strip 3
-    id: strip_3
-    red: dmx_07
-    green: dmx_08
-    blue: dmx_09
-    restore_mode: RESTORE_DEFAULT_OFF
-    default_transition_length: 500ms
-    gamma_correct: 1.0
-    effects: *test_effects
-  - platform: rgb
-    name: Strip 4
-    id: strip_4
-    red: dmx_10
-    green: dmx_11
-    blue: dmx_12
-    restore_mode: RESTORE_DEFAULT_OFF
-    default_transition_length: 500ms
-    gamma_correct: 1.0
-    effects: *test_effects
+# One strip per decoder output: three channels, a light, blink settings
+# (strip.yaml). Decoder 1 at address 001 carries strips 1-4.
+packages:
+  strip_1: !include {file: strip.yaml, vars: {n: 1, red_ch: 1, green_ch: 2, blue_ch: 3}}
+  strip_2: !include {file: strip.yaml, vars: {n: 2, red_ch: 4, green_ch: 5, blue_ch: 6}}
+  strip_3: !include {file: strip.yaml, vars: {n: 3, red_ch: 7, green_ch: 8, blue_ch: 9}}
+  strip_4: !include {file: strip.yaml, vars: {n: 4, red_ch: 10, green_ch: 11, blue_ch: 12}}
+  # A second decoder at address 013 (DIP switches 1, 3, 4 down) carries 5-8:
+  # strip_5: !include {file: strip.yaml, vars: {n: 5, red_ch: 13, green_ch: 14, blue_ch: 15}}
+  # strip_6: !include {file: strip.yaml, vars: {n: 6, red_ch: 16, green_ch: 17, blue_ch: 18}}

@@ -1,7 +1,8 @@
 #pragma once
 // DMX512 transmitter for the LED strip decoders. led-strips.yaml calls
 // begin() once at boot, set() from each strip colour's output, and
-// frame_rate() for the "DMX frame rate" sensor on the web page.
+// frame_rate() for the "DMX frame rate" sensor on the web page. strip.yaml
+// calls set_blink*() from each strip's blink settings.
 //
 // Wiring (firmware/led_strips/led-strips.yaml has the whole chain):
 //   ESP32 TX2 (GPIO17) -> MAX485 DI;  MAX485 A/B -> decoder D+/D-.
@@ -50,6 +51,34 @@ static portMUX_TYPE levels_lock = portMUX_INITIALIZER_UNLOCKED;
 static std::atomic<uint32_t> frames_sent{0};
 static TaskHandle_t task_handle = nullptr;
 
+// Blinking, per strip. Strip n is the decoder output on DMX channels 3n-2,
+// 3n-1 and 3n: strips 1-4 on the first decoder, 5-8 on a second at address 013.
+// The blink is applied to each frame on its way out, on top of whatever
+// colour and brightness ESPHome's light has set; the light itself stays
+// steady. Every strip reads the same clock, so strips with the same interval
+// blink in step.
+static const int MAX_STRIPS = 8;
+// The fastest blink allowed: one on-and-off cycle per half second, two
+// flashes a second. Flashing from about 3 to 30 times a second can trigger
+// seizures in people with photosensitive epilepsy, and these light a whole
+// room in front of children. strip.yaml's interval setting stops at the same
+// value; this is the second guard.
+static const float MIN_BLINK_INTERVAL_S = 0.5f;
+// The fade's shape. The firmware is linear, so a pulse that rose and fell
+// linearly in DMX would look to the eye as if it lingered bright and then
+// dropped. Raising the envelope to this power evens it out. ESTIMATED, not
+// tuned; it belongs with the brightness curve when that is tuned.
+static const float FADE_GAMMA = 2.2f;
+
+struct Blink {
+  bool on = false;
+  float interval_s = 1.0f;  // one full on-and-off cycle
+  bool fade = false;        // false: hard on and off; true: a smooth pulse
+  // New options (separate on and off times, a second colour) go here, each
+  // with a default that keeps the behaviour above.
+};
+static Blink blinks[MAX_STRIPS];  // guarded by levels_lock, like levels
+
 // channel 1..512; level 0.0..1.0, as ESPHome hands it to a float output.
 inline void set(int channel, float level) {
   if (channel < 1 || channel > CHANNELS)
@@ -64,6 +93,46 @@ inline void set(int channel, float level) {
   portEXIT_CRITICAL(&levels_lock);
 }
 
+// strip 1..MAX_STRIPS. Out-of-range strips are ignored.
+inline void set_blink(int strip, bool on) {
+  if (strip < 1 || strip > MAX_STRIPS)
+    return;
+  portENTER_CRITICAL(&levels_lock);
+  blinks[strip - 1].on = on;
+  portEXIT_CRITICAL(&levels_lock);
+}
+
+inline void set_blink_interval(int strip, float seconds) {
+  if (strip < 1 || strip > MAX_STRIPS || !(seconds > 0.0f))
+    return;
+  if (seconds < MIN_BLINK_INTERVAL_S)
+    seconds = MIN_BLINK_INTERVAL_S;
+  portENTER_CRITICAL(&levels_lock);
+  blinks[strip - 1].interval_s = seconds;
+  portEXIT_CRITICAL(&levels_lock);
+}
+
+inline void set_blink_fade(int strip, bool fade) {
+  if (strip < 1 || strip > MAX_STRIPS)
+    return;
+  portENTER_CRITICAL(&levels_lock);
+  blinks[strip - 1].fade = fade;
+  portEXIT_CRITICAL(&levels_lock);
+}
+
+// How bright a strip is at time t_s, 0..1, as a share of its set brightness.
+// Both kinds are centred on the middle of the cycle, so a fading strip and a
+// hard-blinking one with the same interval peak together.
+static float envelope(const Blink &b, double t_s) {
+  if (!b.on)
+    return 1.0f;
+  const double phase = fmod(t_s, static_cast<double>(b.interval_s)) / b.interval_s;  // 0..1
+  if (!b.fade)
+    return (phase >= 0.25 && phase < 0.75) ? 1.0f : 0.0f;
+  const float rise = 0.5f - 0.5f * cosf(6.2831853f * static_cast<float>(phase));  // 0, 1 at 0.5, 0
+  return powf(rise, FADE_GAMMA);
+}
+
 // Each pass sends the data, then a break. The break that ends one frame is
 // the one that starts the next, and GAP_MS of idle line is its
 // mark-after-break. The very first frame has no break in front of it, so the
@@ -71,9 +140,19 @@ inline void set(int channel, float level) {
 static void send_task(void *) {
   static uint8_t frame[1 + CHANNELS];
   for (;;) {
+    static Blink blink[MAX_STRIPS];
     portENTER_CRITICAL(&levels_lock);
     memcpy(frame, levels, sizeof(frame));
+    memcpy(blink, blinks, sizeof(blink));
     portEXIT_CRITICAL(&levels_lock);
+    const double now_s = static_cast<double>(esp_timer_get_time()) / 1e6;
+    for (int s = 0; s < MAX_STRIPS; s++) {
+      const float e = envelope(blink[s], now_s);
+      if (e >= 1.0f)
+        continue;
+      for (int c = 3 * s + 1; c <= 3 * s + 3 && c <= CHANNELS; c++)
+        frame[c] = static_cast<uint8_t>(lroundf(frame[c] * e));
+    }
     // With no transmit buffer this returns only once the frame and its
     // break are on the wire.
     uart_write_bytes_with_break(PORT, reinterpret_cast<const char *>(frame), sizeof(frame), BREAK_BITS);

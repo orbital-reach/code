@@ -1,0 +1,106 @@
+# One RGB strip on a DMX decoder output: its three channels, its light, and
+# its blink settings. led-strips.yaml includes this once per strip, with
+#   n                      the strip number (1-4 first decoder, 5-8 second)
+#   red_ch green_ch blue_ch  its three DMX channels (3n-2, 3n-1, 3n)
+# and boot_brightness from led-strips.yaml's substitutions.
+#
+# Over HTTP (names, so spaces are %20):
+#   /light/Strip n/turn_on?r=&g=&b=&brightness=    colour and brightness, 0-255, linear
+#   /switch/Strip n blink/turn_on                  blinking on (turn_off: steady)
+#   /number/Strip n blink interval/set?value=1.5   seconds per on-and-off cycle, 0.5-10
+#   /switch/Strip n blink fade/turn_on             smooth pulse (turn_off: hard blink)
+
+output:
+  - platform: template
+    id: strip_${n}_red
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(${red_ch}, state);
+  - platform: template
+    id: strip_${n}_green
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(${green_ch}, state);
+  - platform: template
+    id: strip_${n}_blue
+    type: float
+    write_action:
+      - lambda: |-
+          dmx::set(${blue_ch}, state);
+
+light:
+  - platform: rgb
+    name: Strip ${n}
+    id: strip_${n}
+    red: strip_${n}_red
+    green: strip_${n}_green
+    blue: strip_${n}_blue
+    # Linear: brightness N sends exactly N to the decoder. The curve the eye
+    # sees lives in the station's settings, tuned in the enclosure.
+    gamma_correct: 1.0
+    default_transition_length: 500ms
+    # On at power-up, dim white, whatever it was before: the room lights the
+    # moment the plug turns on, before the station has said anything.
+    restore_mode: ALWAYS_ON
+    initial_state:
+      state: true
+      color_mode: RGB
+      brightness: ${boot_brightness}
+      red: 100%
+      green: 100%
+      blue: 100%
+    effects:
+      # One second each of red, green, blue: if the strip shows a different
+      # order, its wires are on the wrong decoder terminals.
+      - strobe:
+          name: Test red-green-blue
+          colors:
+            - {state: true, brightness: 100%, red: 100%, green: 0%, blue: 0%, duration: 1s}
+            - {state: true, brightness: 100%, red: 0%, green: 100%, blue: 0%, duration: 1s}
+            - {state: true, brightness: 100%, red: 0%, green: 0%, blue: 100%, duration: 1s}
+
+# Blinking is done in dmx_output.h, on each frame, so these only hand it the
+# settings. All three start steady at power-up, like the light.
+switch:
+  - platform: template
+    name: Strip ${n} blink
+    id: strip_${n}_blink
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          dmx::set_blink(${n}, true);
+    turn_off_action:
+      - lambda: |-
+          dmx::set_blink(${n}, false);
+  - platform: template
+    name: Strip ${n} blink fade
+    id: strip_${n}_blink_fade
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          dmx::set_blink_fade(${n}, true);
+    turn_off_action:
+      - lambda: |-
+          dmx::set_blink_fade(${n}, false);
+
+number:
+  # 0.5 s is the floor on purpose: faster flashing can trigger seizures.
+  # dmx_output.h enforces the same floor.
+  - platform: template
+    name: Strip ${n} blink interval
+    id: strip_${n}_blink_interval
+    unit_of_measurement: s
+    min_value: 0.5
+    max_value: 10
+    step: 0.1
+    initial_value: 1.0
+    restore_value: false
+    optimistic: true
+    mode: box
+    on_value:
+      - lambda: |-
+          dmx::set_blink_interval(${n}, x);
