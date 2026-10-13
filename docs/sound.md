@@ -43,7 +43,7 @@ topics are in `station-contracts.md` section 3.*
 | Music player | `sound/music.py` (GStreamer playbin) |
 | Voice | `sound/voice.py`: Piper through `sound/piper_helper.py`, else speech-dispatcher's espeak-ng |
 | Piper and its voices | `~/.local/share/arm_station_voice/` (`venv/`, `voices/`), from `scripts/install_voice.sh` |
-| Which voice | `~/.config/arm_station/voice`: a voice's name, or `espeak`; no file means `en_US-ljspeech-medium` |
+| Which voice | `~/.config/arm_station/voice`: a voice's name, or `espeak`; no file means `en_US-ljspeech-high` |
 | Pages already spoken | `~/.cache/arm_station/speech/`, trimmed oldest first past 300 MB |
 | A sample of each voice | `~/.local/share/arm_station_voice/samples/` (First Flight's briefing and step 1) |
 | Which song when, and what a page reads | `sound/director.py` |
@@ -72,7 +72,7 @@ Started by `run_station.sh` on every machine, after the lights. Stopped by
 when the voice's last sentence has played (Piper) or speech-dispatcher says
 the words ended, or after 10 s + 0.15 s per character if neither happens
 (speechd's Python client can lose that word). The log's first line says
-which voice it chose: `voice: Piper en_US-ljspeech-medium, ...` or
+which voice it chose: `voice: Piper en_US-ljspeech-high, ...` or
 `voice: speech-dispatcher, ...`.
 
 The node plays only files inside `$ARM_STATION_DATA` with a song's ending; a
@@ -108,8 +108,8 @@ wpctl status | sed -n '/Streams:/,/^$/p'
    would:
 
    ```bash
+   pw-play ~/.local/share/arm_station_voice/samples/en_US-ljspeech-high.wav     # chosen 2026-10-13
    pw-play ~/.local/share/arm_station_voice/samples/en_US-ljspeech-medium.wav
-   pw-play ~/.local/share/arm_station_voice/samples/en_US-ljspeech-high.wav
    pw-play ~/.local/share/arm_station_voice/samples/en_US-kristin-medium.wav
    ```
 
@@ -174,8 +174,8 @@ use, and trained from scratch, read from each `MODEL_CARD` 2026-10-13:
 
 | Voice | Recordings | Speed on the OptiPlex (measured) |
 |---|---|---|
-| `en_US-ljspeech-medium`, **the default** | LJ Speech, public domain | first sentence 0.05 s, a page 0.52 s |
-| `en_US-ljspeech-high`, the same voice, cleaner | LJ Speech, public domain | first sentence 0.24 s, a page 2.65 s |
+| `en_US-ljspeech-high`, **the default**: the operator's pick by ear, 2026-10-13 | LJ Speech, public domain | first sentence 0.24 s, a page 2.65 s; through the helper 0.14 s and 1.6 s |
+| `en_US-ljspeech-medium`, the same voice, ~5x quicker to make | LJ Speech, public domain | first sentence 0.05 s, a page 0.52 s |
 | `en_US-kristin-medium`, a different woman | LibriVox, public domain | first sentence 0.05 s, a page 0.52 s |
 
 Left out: `lessac`, Piper's best-known voice, whose dataset is licensed only

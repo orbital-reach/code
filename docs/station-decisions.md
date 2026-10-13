@@ -1594,13 +1594,14 @@ not already on the OptiPlex. `docs/sound.md` has the rest.
 - **The voice is Piper, with espeak-ng behind it.** The operator asked for
   the less robotic voice the same day. Piper (piper-tts 1.8.0, in a venv
   from `scripts/install_voice.sh`) runs offline, kept loaded in a helper
-  process, and is played a sentence at a time as it is made: 0.05 s to the
+  process, and is played a sentence at a time as it is made: 0.14 s to the
   first sentence on the default voice (measured). speech-dispatcher's
   espeak-ng, already installed for the desktop's screen reader, reads
   wherever Piper is not installed, and takes over if Piper's helper dies.
 - **Voices are chosen by licence first:** public-domain recordings, trained
-  from scratch. Default `en_US-ljspeech-medium`; `ljspeech-high` and
-  `kristin-medium` installed beside it; one word in
+  from scratch. Default `en_US-ljspeech-high`, the operator's pick by ear
+  from samples of the three; `ljspeech-medium` and `kristin-medium`
+  installed beside it; one word in
   `~/.config/arm_station/voice` switches. Not `lessac`, Piper's best-known
   voice: its dataset is licensed only to whoever registers for it, and many
   other voices are fine-tuned from it.

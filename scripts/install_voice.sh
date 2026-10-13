@@ -17,7 +17,7 @@
 #   scripts/install_voice.sh                      # Piper and the voices below
 #   scripts/install_voice.sh en_GB-alba-medium    # ...and another voice too
 #
-# Then restart the station. The sound node uses en_US-ljspeech-medium unless
+# Then restart the station. The sound node uses en_US-ljspeech-high unless
 # ~/.config/arm_station/voice names another (or `espeak`).
 set -euo pipefail
 

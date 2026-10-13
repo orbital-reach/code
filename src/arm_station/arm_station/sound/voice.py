@@ -40,9 +40,10 @@ DEFAULT_VOLUME = 100
 # --- Piper ---
 ESPEAK = 'espeak'
 # Public domain (LJ Speech), trained from scratch: no licence to register.
-# The high version reads better and is ~5x slower to make: 0.24 s to its
-# first sentence against 0.05 s (OptiPlex, 2026-10-13).
-DEFAULT_PIPER_VOICE = 'en_US-ljspeech-medium'
+# The operator's choice by ear from the three samples, 2026-10-13. Cleaner
+# than the medium version and ~5x slower to make, which costs 0.14 s to
+# the first sentence through the helper against 0.05 s (OptiPlex).
+DEFAULT_PIPER_VOICE = 'en_US-ljspeech-high'
 # ESTIMATED, both. Piper's speed (above 1 is slower) and a pause after each
 # sentence, for young listeners. Tune by ear with the node's parameters.
 DEFAULT_LENGTH_SCALE = 1.1
