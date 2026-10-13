@@ -1508,7 +1508,8 @@ not offered.
 - **PARK has its own pose for it.** By FK the lidar ends 37.4 mm into the
   table on the bare pose and 2.8 mm on the gripper's; `park_positions_lidar`
   (joint4 25 deg) keeps it >= 23.6 mm above all along the line. NOT RUN ON
-  THE ARM.
+  THE ARM. **Superseded 2026-10-13:** the operator set the arm's own resting
+  pose as the lidar's, read from `/joint_states`; >= 16.1 mm by FK.
 - **arm_power owns the switch,** as it owns every stack swap: a request on
   `/station/arm/tool_request` saves the choice, takes that tool's PARK pose
   (refusing a tool with none) and restarts the stack in whatever mode it is

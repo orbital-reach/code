@@ -364,9 +364,12 @@ as the stack runs. No hand-run session is needed any more, and the TF
 stopgap (`lidar_mount` node, `mounts.yaml`) is only for a lidar not in the
 description.
 
-**PARK with the lidar** is `park_positions_lidar`, joint4 at 25 deg: by FK
-the lidar stays >= 23.6 mm off the table all the way down. The gripper's pose
-would leave it 2.8 mm into the table. NOT RUN ON THE ARM.
+**PARK with the lidar** is `park_positions_lidar`. Since 2026-10-13 it is the
+operator's own resting pose, read from the real arm's `/joint_states`:
+[-2.10, -83.40, -73.56, 28.12, 155.12, 151.78] degrees; by FK the lidar stays
+>= 16.1 mm off the table all the way down, closest at rest. Superseded: the
+first pose, joint4 at 25 deg, >= 23.6 mm by FK and never run on the arm. The
+gripper's pose would leave the lidar 2.8 mm into the table.
 
 **Step & scan** (on by default): a held push moves 0.4 s, then holds 1.0 s
 for the cloud builder's 0.5 s still wait and a scan, and repeats. Off, the

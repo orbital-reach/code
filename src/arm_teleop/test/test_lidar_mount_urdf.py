@@ -167,9 +167,15 @@ def test_the_other_parks_would_put_the_lidar_into_the_table(lidar, other, into_m
     assert _lidar_lowest(lidar, REAL_ARM[other]) < -into_mm / 1000
 
 
-def test_the_lidar_park_keeps_the_proven_shoulder_and_elbow():
+def test_the_lidar_park_stays_near_the_proven_shoulder_and_elbow():
+    """Near the bare park's joints 1-3, which held across two power cuts."""
+    # The lidar's park was those exactly until 2026-10-13, when the operator
+    # set the arm's own resting pose, up to 3.5 deg off them. Near them still
+    # is near what is known to rest when the power goes.
+    import math
     park, proven = REAL_ARM['park_positions_lidar'], REAL_ARM['park_positions']
-    assert park[:3] == proven[:3]
+    for joint, (mine, theirs) in enumerate(zip(park[:3], proven[:3]), start=1):
+        assert abs(math.degrees(mine - theirs)) <= 5.0, f'joint{joint}'
 
 
 def test_the_lidar_park_is_inside_the_joint_limits(lidar):
