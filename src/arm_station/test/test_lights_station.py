@@ -50,6 +50,20 @@ def test_a_version_1_mission_has_no_lighting_and_saves_at_the_current_version():
     assert data['schema_version'] == model.SCHEMA_VERSION and data['lighting'] is None
 
 
+def test_a_version_2_missions_lighting_survives_every_later_migration():
+    """Lighting arrived in version 2; each later version (3 added music) must
+    carry it through, or a teacher's lit mission goes dim white on upgrade."""
+    lit = {'same_for_all': True,
+           'all': {'color': '#FF8000', 'brightness': 0.6,
+                   'blink': {'enabled': True, 'interval_s': 2.0, 'fade': True}},
+           'strips': {'ceiling': {'color': '#0000FF', 'brightness': 0.4}}}
+    mission = model.from_dict(mission_dict(schema_version=2, lighting=lit))
+    assert model.to_dict(mission)['schema_version'] == model.SCHEMA_VERSION
+    assert mission.lighting.all == model.StripLighting(
+        (255, 128, 0), 0.6, model.Blink(enabled=True, interval_s=2.0, fade=True))
+    assert dict(mission.lighting.strips)['ceiling'].color == (0, 0, 255)
+
+
 def test_lighting_survives_a_save_and_load():
     lighting = model.Lighting(same_for_all=False, all=RED,
                               strips=(('ceiling', BLUE_BLINK), ('floor', RED)))
