@@ -1641,6 +1641,41 @@ because rosdep omits keys it can already satisfy locally.)
 
 ---
 
+## Mission lighting · `IN PROGRESS` 2026-10-12 (D-030)
+
+Teachers set each mission's room lighting: per strip a colour, a brightness
+and blinking. Hardware and firmware: `docs/led-strips/`. Design: D-030.
+
+- [x] Firmware: linear brightness, blink per strip (interval, fade, never
+  under 0.5 s), dim white at power-up. Seen working on the bench strips,
+  `docs/led-strips/README.md`
+- [x] `arm_interfaces` (`Blink`, `StripLight`, `LightScene`) and the `lights`
+  node, with `~/.config/arm_station/lights.toml` (evidence below)
+- [ ] `run_station.sh` starts `lights` where `lights.toml` exists
+- [ ] Mission schema 2: a `lighting` section; version 1 missions migrate to
+  the default dim white; room left for lighting per step later
+- [ ] Mission editor: per strip colour (presets plus "Custom..."), brightness
+  %, blink (interval, fade); "Same for all strips"; a drawing of the room;
+  a "Test lights" button
+- [ ] Station start and mission closed: dim white. Mission selected: its lighting
+- [ ] A third Linkind Matter plug for the ESP32 and the 24 V supply: on at
+  the icon (D-026), off at SHUT DOWN (D-025). Needs the user to pair it
+- [ ] Inside the enclosure: tune `lights.toml`'s curve; check the station's
+  cameras for banding
+- [ ] A second decoder at address 013: strips 5-6
+
+**Evidence — the lights node, 2026-10-12, on the OptiPlex:**
+
+```
+# scratch script: the installed `lights` on ROS domain 87, localhost only;
+# two scenes from `ros2 topic pub`, then the ESP32 read back over HTTP
+#   state: ONLINE
+#   scene 1 -> Strip 3 ON brightness 84 (0,255,0); Strip 4 ON brightness 255
+#              (255,56,0), blink ON, interval 2.0 s   <- as the node computed
+#   scene 2 -> both ON brightness 35, white, blink OFF
+# test_lights.py: 42 passed; arm_station suite: 1184 passed
+```
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

@@ -1,0 +1,48 @@
+# The station's LED strip settings, one file per machine.
+# Copy to ~/.config/arm_station/lights.toml and edit. Without that file the
+# station has no lights: the lights node reports NOT_CONFIGURED and does nothing.
+# docs/led-strips/README.md has the hardware; D-030 the design.
+# test_lights.py parses this file, so it must stay valid.
+
+# The ESP32, by address. Its .local name has failed to resolve (2026-10-12).
+host = "192.168.0.180"
+# ESPHome's secrets.yaml for that ESP32: the node reads web_password from it,
+# so the password lives in one place. Gitignored and mode 600.
+secrets = "~/arm_ws/firmware/led_strips/secrets.yaml"
+
+# Seconds to fade from one scene to the next.
+transition_s = 1.0
+# A colour picked on screen is sRGB; the LEDs are linear. 2.2 converts, so
+# orange stays orange on the strips; 1.0 sends the numbers as typed.
+color_gamma = 2.2
+
+# How a brightness as the eye sees it (a mission's 1-100%) becomes a DMX
+# level, 1-255. Tune these INSIDE the enclosure, not on the bench.
+[curve]
+min_level = 1   # the level for 1%. DMX 1 was visible on the bench, 2026-10-12
+gamma = 2.2     # 1.0 is linear; larger gives the dim end more steps
+
+# The station's "dim white": at start, and when a mission is closed.
+[default]
+color = "#FFFFFF"
+brightness = 0.40   # about DMX 34 with the curve above
+
+# One entry per strip. id is what a mission stores, so keep it once missions
+# use it; label is what a teacher sees; output is the strip's number in the
+# firmware (decoder 1 has 1-4, a second decoder at address 013 has 5-8).
+# The bench, 2026-10-12: strips on decoder outputs 3 and 4.
+[[strips]]
+id = "bench_3"
+label = "Bench strip 3"
+output = 3
+
+[[strips]]
+id = "bench_4"
+label = "Bench strip 4"
+output = 4
+
+# In the enclosure, for example:
+# [[strips]]
+# id = "ceiling"
+# label = "Ceiling"
+# output = 1

@@ -66,6 +66,9 @@ licence, or the arm view ceasing to be rviz2 *and* a Qt6-only feature being want
 ### D-003 · No `arm_interfaces` package — yet
 *2026-09-17*
 
+> **Superseded 2026-10-12 by D-030.** Its own trigger fired: room lighting is a
+> structured payload, and `arm_interfaces` now exists. Kept as written, below.
+
 Station messages use existing types: `diagnostic_msgs/DiagnosticArray` for health and
 student logs, `std_msgs/String` and `std_msgs/Bool` for mode set and events.
 
@@ -1411,3 +1414,68 @@ The first version drew each dot with its own `cv2.circle` and took 24.4%.
 **What would overturn it:** a picture that cannot keep up. A 3D cloud drawn
 in Python may cost far more than the slice; if it does, a second RViz
 rendering offscreen to an image, or drawing on the GPU, are the next options.
+
+---
+
+### D-030 · Room lighting: an `arm_interfaces` scene, a `lights` node, blinking on the ESP32
+*2026-10-12*
+
+Teachers are to set each mission's lighting: up to six 24 V RGB strips (four
+walls, floor, ceiling), each with a colour, a brightness and blinking
+(interval, fade). The hardware is an ESP32 sending DMX to a 12-channel
+decoder, all in `docs/led-strips/`; this decision is the station side.
+
+- **It overturns D-003.** A room's lighting is, per strip, a colour, a
+  brightness and blink settings: the structured payload D-003 named as its
+  own trigger. `arm_interfaces` now exists, with `Blink`, `StripLight` and
+  `LightScene`. Measured on the OptiPlex: it builds in 7 s. Every machine
+  builds every package (`bootstrap.sh`), so the camera Pi pays one rosidl
+  generation too; not measured there.
+- **The GUI publishes, a node owns the ESP32** (invariant 5). The GUI puts
+  the scene it wants on `/station/lights/scene`; `arm_station`'s `lights`
+  node sends it over HTTP. **The scene is latched**, unlike the power
+  requests: it is state ("the room should look like this"), sending it twice
+  changes nothing, and a restarted node must pick it up again.
+- **The node sends only what changed**, and everything again after the ESP32
+  restarts (its uptime drops) or after two missed checks in a row. One missed
+  check is ignored: on 2026-10-12 a single check went unanswered while a
+  test script was polling the same ESP32.
+- **Blinking runs on the ESP32**, on every DMX frame from one clock, not as
+  on/off commands from the station. Commands over Wi-Fi arrive unevenly
+  (pings of 5-115 ms, 2026-10-12), so blinks would stutter and strips drift.
+- **No blink faster than 0.5 s a cycle**, two flashes a second. Faster
+  flashing can trigger seizures in people with photosensitive epilepsy, and
+  this lights a whole room for children. Enforced by the firmware's setting,
+  by its DMX code, and by the node; the editor is to be a fourth guard.
+- **The firmware is linear; the curve the eye sees is in
+  `~/.config/arm_station/lights.toml`**, so it is tuned inside the enclosure,
+  where the light will look different from the bench (the user), with no
+  reflash and no mission touched. On the bench DMX 1 was visible.
+- **Strips are named per machine** in `lights.toml`: an id (what a mission
+  stores), a label (what a teacher sees), and a decoder output. A mission
+  that names a strip this machine lacks still loads.
+- **Screen colours are converted**, sRGB to linear, so orange stays orange:
+  `#FF8000` goes out as (255, 56, 0), read back from the ESP32 on 2026-10-12.
+- **The user's choices** (2026-10-12): dim white when the station starts and
+  when a mission is closed; lighting per mission step is a "maybe", so the
+  format must leave room for it; a "Test lights" button rather than a
+  forced live preview; blink interval and fade now, with room for more.
+
+Run on the bench, 2026-10-12: the node, on a private ROS domain, took two
+scenes from `ros2 topic pub` and the ESP32 read back exactly what the node
+had computed (`docs/led-strips/README.md`, "From the station").
+
+**Rejected:**
+- Standard types, a few topics per strip (`ColorRGBA`, `Bool`, `Float32`):
+  a room's lighting changes as one thing, and six strips' worth of separate
+  topics would arrive piecemeal.
+- JSON in a `String`: invariant 2.
+- Blinking driven from the station: above.
+- Addressable strips (WS2812B): one dead LED blacks out the rest of the
+  strip, and per-LED control was not wanted.
+
+**What would overturn it:** scene changes too slow to feel immediate. A full
+scene from cold is up to four HTTP calls per strip, about 24 for six strips
+(ESTIMATED; not timed), which would point at one firmware endpoint that
+takes a whole scene. Or an ESP32 that cannot hold its Wi-Fi in the trailer,
+which would point at a wired link.

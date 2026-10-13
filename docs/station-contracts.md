@@ -19,6 +19,7 @@ drift and the next session believes the wrong one.
 | Arm mode in | `/arm_teleop/set_*` — absolute, alongside the existing toggles |
 | Cameras | `/cameras/<id>/image_raw`, `/cameras/<id>/camera_info` |
 | Teacher content | `$ARM_STATION_DATA`, **never** under `install/` or `src/` |
+| Room lighting | `/station/lights/scene` (`arm_interfaces/LightScene`), latched — D-030 |
 
 ---
 
@@ -85,6 +86,8 @@ intended to land on button 4 as reserved.
 | `/station/arm/power` | `std_msgs/String` | transient-local, depth 1 | `arm_power` |
 | `/station/lidar/clear` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (CLEAR SCAN); `arm_lidar`'s `cloud_builder` answers by emptying `/lidar/cloud` |
 | `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
+| `/station/lights/scene` | `arm_interfaces/LightScene` | transient-local, depth 1, **latched on purpose** | the GUI (D-030) |
+| `/station/lights/state` | `std_msgs/String` | transient-local, depth 1 | `lights` |
 
 The two `camera_pi` topics are the RESTART CAMERAS button (invariant 5: the GUI
 asks, a node owns the SSH and the power plug). **The request is never latched**,
@@ -132,7 +135,21 @@ invariant 4 holds without a second input fighting the first. What each
 control does, per mode, is `resources/gamepads/f310.yaml`; `docs/gamepad.md`
 has the measurements and `test_gamepad.py` holds the layout.
 
-`DiagnosticStatus` field usage, which is the whole reason no custom message is needed:
+**`/station/lights/scene` is the room's lighting, and the first topic of an
+`arm_interfaces` type** (D-030, which overturned D-003). Unlike the power
+requests it **is latched**: a scene is state, not a request, sending it twice
+changes nothing, and the `lights` node must pick it up again after a restart.
+Each `StripLight` names a strip by its id in the machine's `lights.toml`; an id
+the machine lacks is ignored, and a configured strip the scene does not name is
+off. Brightness is 0-1 as the eye sees it; the node maps it through
+`lights.toml`'s curve. A blink interval under 0.5 s is never sent (seizure
+safety). `/station/lights/state` is one code from `lights/plan.py`:
+`NOT_CONFIGURED` (no `lights.toml` or no password), `OFFLINE`, `ONLINE`.
+`ONLINE` means the ESP32 answers and has what was last asked for, which is
+also true before anything has been asked. Not started by `run_station.sh`
+yet. `test_lights.py` holds the node's rules.
+
+`DiagnosticStatus` field usage, which is the whole reason no custom message was needed for health:
 
 - `name` — subsystem: `arm`, `controllers`, `input`, `cameras/<id>`
 - `level` — `OK` / `WARN` / `ERROR` / `STALE`
@@ -245,6 +262,7 @@ rate, ~200 bytes, and no JPEG decode cost on the Pi.
 | Deleted missions | `$ARM_STATION_DATA/trash/` | children plus a delete button |
 | Seed missions | `src/arm_station/arm_station/missions_seed/` | **copied out** on first run, never read in place |
 | Window layout prefs | `~/.config/arm_station/station.toml` | per-machine, not per-checkout |
+| LED strip settings | `~/.config/arm_station/lights.toml` | per-machine: which strip is which, and the brightness curve, tuned inside the enclosure. Example: `docs/led-strips/lights.example.toml` |
 | The rviz config the arm view loads | `src/arm_description/rviz/station_arm.rviz`, reached through the install tree's symlink | **src, never install** — see invariant 1. Not `view_arm.rviz`: that one's joint-edit rings drive the arm without `/joy` (invariant 4, D-018) |
 
 Mission schema, `schema_version: 1`:

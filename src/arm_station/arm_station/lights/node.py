@@ -1,0 +1,128 @@
+"""The lights node: makes the LED strips show the scene the station asks for.
+
+    ros2 run arm_station lights
+
+The GUI never touches hardware (contracts invariant 5), so it publishes the
+lighting it wants on /station/lights/scene and this node owns the ESP32.
+D-030 in docs/station-decisions.md has the reasoning; docs/led-strips/ the
+hardware; ~/.config/arm_station/lights.toml says which strips this machine has.
+
+**The scene topic is latched, unlike the power requests.** A scene is state,
+not a request: "the room should look like this" stays true until replaced,
+and a lights node that restarts must pick it up again. Sending it twice
+changes nothing, which is what makes latching it safe.
+
+/station/lights/state is one code from lights/plan.py: NOT_CONFIGURED,
+OFFLINE or ONLINE.
+"""
+
+from pathlib import Path
+import threading
+
+import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import String
+
+from arm_interfaces.msg import LightScene
+from arm_station.lights import plan
+from arm_station.lights.esp32 import Esp32, read_web_password
+from arm_station.lights.settings import lights_path, load_settings
+from arm_station.lights.sync import Lights
+
+LATCHED = QoSProfile(depth=1,
+                     durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                     reliability=ReliabilityPolicy.RELIABLE)
+
+SCENE_TOPIC = '/station/lights/scene'
+STATE_TOPIC = '/station/lights/state'
+
+# How often an idle node checks the ESP32 is there. A restart is noticed and
+# healed within this, plus the time to resend the scene.
+CHECK_S = 5.0
+
+
+def requests_from(msg: LightScene) -> list[plan.StripRequest]:
+    return [plan.StripRequest(
+        strip=s.strip, rgb=(s.red, s.green, s.blue), brightness=s.brightness,
+        blink=s.blink.enabled, interval_s=s.blink.interval_s, fade=s.blink.fade)
+        for s in msg.strips]
+
+
+class LightsNode(Node):
+
+    def __init__(self):
+        super().__init__('lights')
+        path = self.declare_parameter('settings', str(lights_path())).value
+        self._pub = self.create_publisher(String, STATE_TOPIC, LATCHED)
+        self._state = None
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._lights = None
+        self._worker = None
+
+        settings, problems = load_settings(Path(path).expanduser())
+        for problem in problems:
+            self.get_logger().warning(f'lights.toml: {problem}')
+        password = read_web_password(settings.secrets) if settings else None
+        if settings is None or password is None:
+            why = ('no lights settings at ' + path) if settings is None else (
+                f'no web_password in {settings.secrets}')
+            self.get_logger().info(f'{why}; this machine has no lights')
+            self._report(plan.NOT_CONFIGURED)
+            return
+
+        self._lights = Lights(settings, Esp32(settings.host, password),
+                              log=lambda text: self.get_logger().info(text))
+        self.get_logger().info(
+            f'LED strips at {settings.host}: '
+            + ', '.join(f'{s.id} = output {s.output}' for s in settings.strips))
+        self._report(plan.UNKNOWN)
+        self.create_subscription(LightScene, SCENE_TOPIC, self._on_scene, LATCHED)
+        # HTTP calls block for up to a few seconds each, so they run here
+        # rather than in a ROS callback, where they would hold up the executor.
+        self._worker = threading.Thread(target=self._run, name='lights', daemon=True)
+        self._worker.start()
+
+    def _on_scene(self, msg: LightScene) -> None:
+        for problem in self._lights.want(requests_from(msg)):
+            self.get_logger().warning(problem)
+        self._wake.set()
+
+    def _report(self, state: str) -> None:
+        if state == self._state:
+            return
+        self._state = state
+        self.get_logger().info(f'lights: {state}')
+        self._pub.publish(String(data=state))
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            self._wake.clear()
+            self._report(self._lights.step())
+            self._wake.wait(CHECK_S)
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+        if self._worker is not None:
+            self._worker.join(timeout=5.0)
+
+
+def main():
+    rclpy.init()
+    node = LightsNode()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node.stop()
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

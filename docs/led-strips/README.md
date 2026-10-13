@@ -138,6 +138,44 @@ clock shared by all strips, so strips with the same interval stay in step.
   right. The fade's shape (`FADE_GAMMA` 2.2 in `dmx_output.h`) is ESTIMATED
   and looked even on the bench; tune it with the brightness curve.
 
+## From the station: the `lights` node (D-030, 2026-10-12)
+
+The station never talks to the ESP32 itself. The GUI publishes the lighting it
+wants on `/station/lights/scene` (`arm_interfaces/LightScene`, latched), and
+`arm_station`'s `lights` node sends it over HTTP, sending only what changed and
+everything again after the ESP32 restarts. `docs/station-contracts.md` has the
+topics; D-030 in `docs/station-decisions.md` the reasoning.
+
+- **Per machine:** `~/.config/arm_station/lights.toml`, from
+  `lights.example.toml` beside this file. The ESP32's address, the path to
+  ESPHome's `secrets.yaml` (the node reads `web_password` from it), which
+  strip is which, the brightness curve, and the station's dim white. Without
+  the file the node reports `NOT_CONFIGURED` and does nothing.
+- **Installed on the OptiPlex 2026-10-12** with the bench strips as
+  `bench_3` and `bench_4`. Not started by `run_station.sh` yet; by hand:
+  `ros2 run arm_station lights`.
+- **Brightness is 0-1 as the eye sees it**, mapped to DMX through the file's
+  curve (min_level 1, gamma 2.2 to start: 0.4 is DMX 35, 0.6 is 84). **Colours
+  are converted** from screen sRGB: `#FF8000` goes out as (255, 56, 0).
+- **Run on the bench:** two scenes from `ros2 topic pub`, and the ESP32 read
+  back exactly what the node computed (roadmap, "Mission lighting").
+
+**`ONLINE` does not mean a scene arrived.** It means the ESP32 answers and
+holds what was last asked for, which is also true before anything has been
+asked. The first live run reported `ONLINE` throughout and changed nothing,
+because every publish had failed. Read the ESP32 back over HTTP to know.
+
+**The blink field was first called `on`, and `ros2 topic pub` could not set
+it.** YAML reads a bare `on` as true, so the field name became a boolean:
+
+```
+Failed to populate field: attribute name must be string, not 'bool'
+```
+
+It is `enabled` now (`Blink.msg`). A field named `on`, `off`, `yes`, `no`,
+`true` or `false` would do the same: PyYAML, which the ros2 CLI uses, reads
+each of those as a boolean (checked 2026-10-12; `y` and `n` stay strings).
+
 ## Checking it from the OptiPlex (run 2026-10-12)
 
 The board answers as `led-strips.local` (192.168.0.180 by DHCP, the address
