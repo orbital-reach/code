@@ -12,6 +12,9 @@
   <exec_depend>arm_interfaces</exec_depend>
   <exec_depend>diagnostic_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
+  <!-- The ARM VIEW's starfield, a MarkerArray of geometry_msgs Points. -->
+  <exec_depend>visualization_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
   <!-- The supervisor judges readiness from list_controllers rather than
        from processes being alive. docs/station-contracts.md section 3. -->
   <exec_depend>controller_manager_msgs</exec_depend>

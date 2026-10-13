@@ -458,3 +458,28 @@ def test_a_raw_camera_does_not_listen_on_the_compressed_topic(qapp,
 
     assert not received, ('a raw-transport camera took pictures off the '
                           'compressed topic')
+
+
+def test_the_starfield_waits_for_an_rviz_started_later(qapp, ros_context):
+    """station_arm.rviz's sky. The station's RViz starts after the bridge, and
+    the stars are sent once, so they have to be latched: a subscriber that
+    turns up afterwards still gets them."""
+    from visualization_msgs.msg import MarkerArray
+
+    from arm_station.ros.starfield import STARFIELD_TOPIC
+
+    bridge = StationBridge(node_name='station_gui_starfield_test')
+    bridge.start()
+
+    received = []
+    listener = Node('starfield_listener_test')
+    listener.create_subscription(MarkerArray, STARFIELD_TOPIC,
+                                 received.append, LATCHED)
+
+    arrived = _pump(qapp, listener, lambda: bool(received))
+
+    listener.destroy_node()
+    bridge.stop()
+
+    assert arrived, 'no starfield reached a late subscriber within 10 s'
+    assert all(m.ns == 'starfield' and m.points for m in received[0].markers)

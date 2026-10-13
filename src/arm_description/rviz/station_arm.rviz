@@ -10,6 +10,9 @@
 #     keyboard shortcuts.
 #   - the WristCamera image. The cameras window already shows it, and a hidden
 #     Image display still subscribes and decodes every frame.
+# And it looks different on purpose in one way: the arm floats in space (user
+# request, 2026-10-13). A black background, the grid disabled, and a Starfield
+# display that the station GUI publishes (arm_station/ros/starfield.py).
 # Everything else should match view_arm.rviz; change them together.
 Panels: []
 Visualization Manager:
@@ -19,7 +22,7 @@ Visualization Manager:
     Cell Size: 1
     Class: rviz_default_plugins/Grid
     Color: 160; 160; 164
-    Enabled: true
+    Enabled: false
     Line Style:
       Line Width: 0.029999999329447746
       Value: Lines
@@ -32,6 +35,18 @@ Visualization Manager:
     Plane: XY
     Plane Cell Count: 10
     Reference Frame: <Fixed Frame>
+    Value: false
+  - Class: rviz_default_plugins/MarkerArray
+    Enabled: true
+    Name: Starfield
+    Namespaces:
+      starfield: true
+    Topic:
+      Depth: 1
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /station/starfield
     Value: true
   - Class: rviz_default_plugins/Axes
     Enabled: false
@@ -255,7 +270,7 @@ Visualization Manager:
     Value: false
   Enabled: true
   Global Options:
-    Background Color: 48; 48; 48
+    Background Color: 0; 0; 0
     Fixed Frame: base_link
     Frame Rate: 30
   Name: root

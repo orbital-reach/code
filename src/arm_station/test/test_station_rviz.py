@@ -7,12 +7,17 @@ is the only way anything drives the arm (station-contracts.md invariant 4), so
 the station's config has to leave all of that out - and has to keep showing
 everything else, or the two configs drift until the station's arm view is
 missing something nobody noticed removing.
+
+It looks different in one way, on purpose: the arm floats in space (user
+request, 2026-10-13). A black background, no grid, and the GUI's starfield.
 """
 
 from pathlib import Path
 
 import pytest
 import yaml
+
+from arm_station.ros.starfield import STARFIELD_TOPIC
 
 RVIZ_DIR = Path(__file__).resolve().parents[2] / 'arm_description' / 'rviz'
 STATION = RVIZ_DIR / 'station_arm.rviz'
@@ -29,6 +34,9 @@ LEFT_OUT = DRIVES_THE_ARM | {'rviz_default_plugins/Image'}
 LOOK_ONLY_TOOLS = {'rviz_default_plugins/Interact',
                    'rviz_default_plugins/MoveCamera',
                    'rviz_default_plugins/FocusCamera'}
+# Displays only the station has. The GUI publishes the stars, so the
+# developers' view has nothing to show there.
+STATION_ONLY = {'Starfield'}
 
 
 def _load(path):
@@ -61,12 +69,16 @@ def test_the_station_view_shows_everything_else(station, developer):
     """Same displays, same topics, same order - so they cannot quietly drift."""
     def shown(manager):
         return [(d['Class'], d['Name'], (d.get('Topic') or {}).get('Value'))
-                for d in manager['Displays'] if d['Class'] not in LEFT_OUT]
+                for d in manager['Displays']
+                if d['Class'] not in LEFT_OUT and d['Name'] not in STATION_ONLY]
     assert shown(station) == shown(developer)
 
 
 def test_the_station_view_looks_from_the_same_place(station, developer):
-    assert station['Global Options'] == developer['Global Options']
+    def options(manager):
+        return {k: v for k, v in manager['Global Options'].items()
+                if k != 'Background Color'}
+    assert options(station) == options(developer)
     assert station['Views']['Current'] == developer['Views']['Current']
 
 
@@ -89,3 +101,27 @@ def test_the_station_view_keeps_the_control_directions(station):
 def test_the_developer_view_still_has_its_axes(developer):
     names = {d['Name'] for d in developer['Displays'] if d.get('Enabled')}
     assert {'BaseAxes', 'EEAxes'} <= names
+
+
+def test_the_station_view_floats_the_arm_in_space(station):
+    """Black sky, no grid, and the stars the GUI publishes. The grid is
+    disabled, not deleted, so the drift check above still pairs the two
+    configs display for display."""
+    assert station['Global Options']['Background Color'] == '0; 0; 0'
+    (grid,) = [d for d in station['Displays']
+               if d['Class'] == 'rviz_default_plugins/Grid']
+    assert grid['Enabled'] is False and grid['Value'] is False
+    (sky,) = [d for d in station['Displays'] if d['Name'] == 'Starfield']
+    assert sky['Enabled'] is True
+    assert sky['Namespaces'] == {'starfield': True}
+    assert sky['Topic']['Value'] == STARFIELD_TOPIC
+    # Sent once by the bridge, before RViz starts: only a latched
+    # subscription ever sees it.
+    assert sky['Topic']['Durability Policy'] == 'Transient Local'
+
+
+def test_the_developer_view_keeps_its_grid(developer):
+    (grid,) = [d for d in developer['Displays']
+               if d['Class'] == 'rviz_default_plugins/Grid']
+    assert grid['Enabled'] is True
+    assert 'Starfield' not in {d['Name'] for d in developer['Displays']}

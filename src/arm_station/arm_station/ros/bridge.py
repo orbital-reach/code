@@ -18,6 +18,7 @@ from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState, Joy
 from std_msgs.msg import Bool, Empty, String
+from visualization_msgs.msg import MarkerArray
 
 from arm_interfaces.msg import LightScene
 from arm_station.cameras import registry as camera_registry
@@ -25,6 +26,7 @@ from arm_station.control import joints as arm_joints
 from arm_station.health import codes
 from arm_station.health.assessment import Finding
 from arm_station.lights.node import POWER_TOPIC, scene_from, SCENE_TOPIC, STATE_TOPIC
+from arm_station.ros.starfield import STARFIELD_TOPIC, starfield_markers
 from arm_station.sound.node import (MUSIC_TOPIC, SAY_TOPIC,
                                     STATE_TOPIC as SOUND_STATE_TOPIC,
                                     STOP_TOPIC as SOUND_STOP_TOPIC)
@@ -288,6 +290,12 @@ class StationBridge(QObject):
             String, '/arm_teleop/park_result',
             lambda msg: self.rest_result.emit(str(msg.data)),
             QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE))
+        # The ARM VIEW's sky: station_arm.rviz shows the arm floating in space
+        # (user request, 2026-10-13). LATCHED and sent once: the stars never
+        # change, and the station's RViz starts after the bridge.
+        self._starfield_pub = self._node.create_publisher(
+            MarkerArray, STARFIELD_TOPIC, LATCHED)
+        self._starfield_pub.publish(starfield_markers())
 
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self._node)

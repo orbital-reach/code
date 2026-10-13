@@ -80,6 +80,7 @@ intended to land on button 4 as reserved.
 | `/station/ready` | `std_msgs/Bool` | transient-local, depth 1 | `supervisor` |
 | `/station/mission_event` | `std_msgs/String` | reliable, depth 10 | the GUI |
 | `/station/attention` | `std_msgs/Bool` (true = a finished mission wants the teacher) | transient-local, depth 1 | the GUI (D-034) |
+| `/station/starfield` | `visualization_msgs/MarkerArray` (the ARM VIEW's stars, ns `starfield`, in `base_link`) | transient-local, depth 1, sent once | the GUI's bridge (`ros/starfield.py`); only `station_arm.rviz` subscribes. A look on trial, user request 2026-10-13 |
 | `/station/camera_pi/restart` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI |
 | `/station/camera_pi/shutdown` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (SHUT DOWN) |
 | `/station/camera_pi/power` | `std_msgs/String` | transient-local, depth 1 | `camera_pi_power` |
@@ -394,7 +395,8 @@ on the contents of config files rather than trusting them.
 | `arm_bringup/test/test_camera_launch.py` | `cameras.launch.py` starts one node per `usb` camera and no two share a name; each `video_device` equals what the registry's own parser computes for the same entry; `transport` picks the driver |
 | `test_arm_view.py` | the ARM VIEW drawer retracts to a tab, keeps its handle on its own side, hides rather than rebuilds its body, and hands the freed width to the mission panel |
 | `test_rviz_view.py` | the arm view's RViz starts `--fullscreen` on the station config with the right `use_sim_time`, only on X11; its window is matched by class as well as title and withdrawn before it is adopted; a dead RViz is restarted; an X display means the station asks for xcb unless a platform was chosen |
-| `test_station_rviz.py` | `station_arm.rviz` has no display or tool that can drive the arm (invariant 4), and otherwise shows exactly what `view_arm.rviz` shows, from the same viewpoint |
+| `test_station_rviz.py` | `station_arm.rviz` has no display or tool that can drive the arm (invariant 4), and otherwise shows exactly what `view_arm.rviz` shows, from the same viewpoint - except its one deliberate look: a black background, the grid disabled, and the `Starfield` display on `/station/starfield`, latched (2026-10-13) |
+| `test_starfield.py` | the stars are the same on every start, all sit on the 4-6 m shell, go all the way round, and are one opaque POINTS marker per size class; `test_bridge.py` holds that an RViz started after the bridge still gets them |
 | `test_camera_view.py` | STANDBY drops the last frame, WAITING keeps it, `swap`/`promote`/drag move tiles between grid and strip, enlarging does not reorder them, and a tap is not swallowed by the drag threshold |
 | `test_camera_pi_power.py` | a restart reads the plug before shutting anything down, is judged by ping, and never cuts power while the Pi answers; a plug that will not switch is tried again, and reading chip-tool's log fails closed; the request topic is never latched; the RESTART button is drawn from the node's report and asks before sending; `shut_down` keeps the same rules and leaves the plug OFF, and `wake` switches on only a plug that is OFF |
 | `test_station_shutdown.py` | SHUT DOWN asks the arm first and the cameras only once the arm is `OFF`; a device counts as off only after its node took the request up; a failure stops the run and leaves the station open; it cannot start while a power node is busy; the page stays up through readiness changes; the cameras' request topic is never latched |
