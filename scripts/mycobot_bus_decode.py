@@ -140,7 +140,8 @@ STEP_DEG = 360.0 / 4096.0
 # register 0x38 of servos 1-6 (ff ff fe 0a 82 38 0f 01 02 03 04 05 06 ..),
 # and each servo answers ff ff id 11 err <15 bytes> checksum. The offsets
 # are Feetech's STS layout; what was checked, against the real arm's
-# 2026-10-01 captures (test_mycobot_bus_decode.py), is marked:
+# 2026-10-01 captures (test_mycobot_bus_decode.py), is marked, and the
+# 2026-10-13 normal drive (docs/mycobot-hardware.md section 14) is cited:
 #
 #   0-1    present position, counts      CHECKED: servos 1, 2, 3, 6 convert
 #                                        to the board's own get_angles
@@ -152,26 +153,33 @@ STEP_DEG = 360.0 / 4096.0
 #                                        the arm up, too - and 22 on the one
 #                                        servo 9 counts from its target. So
 #                                        it reads as the motor's drive, not
-#                                        as force: it follows the position
-#                                        gap rather than leading it
+#                                        as force. Driving, it correlates
+#                                        -0.96 to -0.99 with the gap (bytes
+#                                        11-12 minus 0-1), 4-7 per count: it
+#                                        says nothing the gap does not
 #   6      voltage, 0.1 V                CHECKED: 12.2 12.3 12.2 7.6, what
 #                                        get_servo_voltages() read 2026-09-30
-#   7      temperature, deg C            34-42 at rest; not checked
+#   7      temperature, deg C            29-42 at rest; under load servos 1
+#                                        and 3 SEND single-poll spikes of up
+#                                        to +70 (their checksum covers them)
 #   8      asynchronous-write flag       not used
-#   9      status bits                   0 in every capture; names below are
-#                                        pymycobot get_servo_status()'s order
+#   9      status bits                   0 in every capture, the drive too;
+#                                        names are get_servo_status()'s order
 #   10     moving flag                   servo_timeline has used it since
 #                                        2026-10-07
-#   11-12  a position, counts            within 9 counts of position at rest,
-#                                        so presumably what the servo is
-#                                        holding towards. What it is during
-#                                        a move is NOT known
-#   13-14  current                       bit 15 means minus. Layout only: 0
-#                                        or 1 at rest, so not yet checked
+#   11-12  goal position, counts         the board's last goal: equal in
+#                                        73-89% of driving polls, within 3
+#                                        counts at p95
+#   13-14  current, as it behaves        bit 15 means minus. Rises with load,
+#                                        a little more when the servo is
+#                                        still than moving; always 0 on 6
 #
 # The err byte in front is the servo's own error report, kept beside them.
 STATUS_BITS = ('voltage', 'sensor', 'temperature', 'current', 'angle',
                'overload')
+
+# The servos whose status replies arrive intact on the Jetson's copy.
+READABLE = (1, 2, 3, 6)
 
 Status = collections.namedtuple(
     'Status',
@@ -288,10 +296,21 @@ def percentile(values, q):
 
 
 def print_loads(path):
-    """Per servo, the spread of each status field over a whole capture."""
+    """
+    Per servo, the spread of each status field over a whole capture.
+
+    Servos 4 and 5 are left out. Their replies arrive corrupt on the
+    Jetson's copy of the bus, and the few that pass an 8-bit checksum do so
+    by chance: in the 2026-10-13 drive, 18 and 180 of about 6000 polls,
+    reading 0-245 C. Temperature is shown as median/max because the servos
+    themselves send single-poll spikes of up to +70 C under load (their own
+    checksum covers them), so a range would show the spikes and nothing else.
+    """
     print('\nservo  polls   |load| p50 p95 max  |current| max  volts       '
           'temp C   flags      |goal-pos| deg p95 max')
-    for servo in range(1, 7):
+    print('                                                             '
+          'p50/max')
+    for servo in READABLE:
         rows = servo_status(path, servo)
         if not rows:
             continue
@@ -307,16 +326,17 @@ def print_loads(path):
                  percentile(loads, 0.95), max(loads),
                  max(abs(s.current) for _ms, s, _g in rows),
                  '%.1f-%.1f' % (min(volts), max(volts)),
-                 '%d-%d' % (min(temps), max(temps)),
+                 '%d/%d' % (percentile(temps, 0.5), max(temps)),
                  '%d polls' % sum(flagged.values()) if flagged else 'none',
                  '%.2f %.2f' % (percentile(gaps, 0.95), max(gaps))
                  if gaps else '(no goal written)'))
         for (err, flags), n in sorted(flagged.items()):
             print('         err 0x%02x flags %s: %d polls'
                   % (err, flag_names(flags), n))
-    print('(volts should sit near 12.2-12.3 on servos 1-3 and 7.0-7.6 on '
-          '4-6, as get_servo_voltages() read on 2026-09-30; far from that, '
-          'the offsets are wrong for this capture)')
+    print('(servos 4 and 5 left out: corrupt on the Jetson. Volts should sit '
+          'near 12.2-12.3 on servos 1-3 and 7.0-7.6 on 6, as '
+          'get_servo_voltages() read on 2026-09-30; far from that, the '
+          'offsets are wrong for this capture)')
 
 
 def print_status(path, servo, limit):

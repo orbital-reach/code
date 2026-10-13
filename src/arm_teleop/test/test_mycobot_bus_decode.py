@@ -177,6 +177,22 @@ def test_each_reply_carries_the_last_goal_written(dec, tmp_path):
         [(2010, 0x154, 50), (2020, 0x154, 50)]
 
 
+def test_loads_leaves_out_servos_4_and_5(dec, tmp_path, capsys):
+    """
+    An intact-looking reply from 4 or 5 is chance, so --loads omits it.
+
+    In the 2026-10-13 drive 18 and 180 of their ~6000 polls passed the 8-bit
+    checksum, reading 0-245 C. Here one does, and still gets no row.
+    """
+    quiet = [0x00, 0x08, 0, 0, 0, 0, 0x78, 30] + [0] * 7
+    path = _capture(tmp_path, _packet(4, 0x00, quiet), _packet(1, 0x00, quiet))
+    assert len(dec.servo_status(path, 4)) == 1
+    dec.main([path, '--loads'])
+    lines = [ln.split() for ln in capsys.readouterr().out.splitlines()]
+    assert [int(w[0]) for w in lines
+            if w and w[0].isdigit() and len(w) > 5] == [1]
+
+
 def test_loads_and_status_print_from_a_real_capture(dec, real, tmp_path,
                                                     capsys):
     """--loads gives a line per readable servo; --status one per poll."""

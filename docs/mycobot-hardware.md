@@ -20,8 +20,8 @@
 > clean shutdown and two power cuts in its resting pose, and why its serial
 > port is unusable for the first ~80-90 s of a cold boot.
 > Section 14 (2026-10-13) is MIXED: the servo status rows marked CHECKED
-> are EMPIRICAL (the arm's own bytes of 2026-10-01, decoded); everything
-> about noticing a collision is FORWARD-LOOKING, and nothing moved for it.
+> and the recorded normal drive are EMPIRICAL; everything about noticing a
+> collision is FORWARD-LOOKING, since no contact has been recorded.
 
 The real arm, and the one machine in this project we did not build. Everything
 before it — the URDF, the controllers, `cartesian_teleop`, the station GUI — was
@@ -3333,8 +3333,9 @@ by their recorded PIDs; reopening it started both fresh on a port with no
 
 The operator's question: can the stack tell when the arm is pushing on
 something - its position should be changing and is not - before anything is
-damaged? This section is what is known so far. **Nothing here moved the arm**:
-it is a decode of bytes already captured, and the code that reads them.
+damaged? This section is what is known so far: a decode of bytes already
+captured, then one normal drive recorded on the servo bus. **No contact has
+been made or recorded.**
 
 ### Today, nothing would notice
 
@@ -3379,10 +3380,65 @@ load is what it is doing about the gap. **It follows the gap; it does not
 lead it.** The first answer given to the operator said load would rise
 "before a position gap has time to build"; these bytes falsify that.
 
-**Not known:** what load and bytes 11-12 do during a move, and whether bytes
-13-14 really are current. No capture taken during motion is on this machine.
-Earlier sessions kept their tap recordings in their own scratch folders, and
-those are gone (searched 2026-10-13).
+No capture taken during motion was left on this machine: earlier sessions
+kept their tap recordings in their own scratch folders, and those are gone
+(searched 2026-10-13). Hence the drive below.
+
+### A normal drive, recorded (2026-10-13)
+
+The operator drove from the station icon, normally, with some raising and
+lowering; the servo polls span 320 s. The relay was started with `--tap`
+about 150 s after a cold power-on, once `nvgetty` had finished, and the
+station reused it. This session sent the arm nothing. The recording is
+**kept outside the repo, on the OptiPlex only**:
+`~/arm_captures/2026-10-13_normal_drive_tap.log` (3.4 MB). Keep recordings
+there, not in a scratch folder.
+
+```
+$ python3 scripts/mycobot_bus_decode.py ~/arm_captures/2026-10-13_normal_drive_tap.log --loads
+servo  polls   |load| p50 p95 max  |current| max  volts       temp C   flags      |goal-pos| deg p95 max
+                                                             p50/max
+    1   6279     30  78 134              4  10.9-12.3   31/92    none       1.05 1.67
+    2   6262    120 240 296             43  11.6-12.4   33/38    none       2.90 3.96
+    3   6031     24 135 170             12  11.9-12.3   30/100   none       1.93 2.72
+    6   6117      0  50  93              0  6.9-7.9     32/35    none       1.14 1.85
+```
+
+18.8-19.6 polls a second per servo. What it shows:
+
+- **Load says nothing the gap does not.** While driving, load correlates
+  -0.96 to -0.99 with the servo's own gap (bytes 11-12 minus position), at
+  4.0-6.8 load units per encoder count. A detector can use either; it cannot
+  use load as an early warning.
+- **Bytes 11-12 are the goal.** They equal the board's last written goal in
+  73-89% of polls, and are within 3 counts at p95.
+- **Joint 2 runs a different baseline from the others.** It holds the arm up
+  with no integral gain, so while driving it sits outside its dead zone:
+  load median 120, gap up to 3.96 deg. At rest in the 2026-10-01 capture it
+  read 0. Thresholds have to be per joint, and on joint 2 probably per pose.
+- **Current rises with load,** and at equal load is a little higher when the
+  servo is still than when it is moving. On joint 2: 9.2 against 6.3 at load
+  120-159, 22.7 against 20.8 at 200-239. That fits back-EMF, so it is
+  probably current, but the difference is small in normal driving. Joint 6
+  reads 0 throughout, even at load 93. That fits its register 19 having no
+  current bit (below), and means joint 6 has no current to watch.
+- **The temperature byte spikes for single polls:** 31 to 62 to 31, and 31 to
+  92 to 31. More than 11 C over the median: 16 polls on servo 1 and 46 on
+  servo 3, of about 6000 each, none on 2 or 6, up to +61 and +70. Every one
+  came under negative load (-40 to -88 on servo 1, -73 to -144 on servo 3),
+  and all stood alone but one pair on servo 3. These are not damage on the
+  Jetson's copy. Each spike packet's
+  checksum covers the spiked byte, and in one, every other byte matched its
+  neighbours but one count of load. The servo sent it. No status bit or
+  error byte was set on any poll, though the spikes pass 70, the value in
+  register 13 that reads as the servo's temperature limit.
+  **So no single poll may trip anything**, and since two in a row have been
+  seen, a detector needs at least three.
+- **Joint 1's voltage dipped to 10.9 V**, against 12.2 at rest, including
+  in polls where its own load was 0. Not looked into further.
+- **Servos 4 and 5 were garbage, as expected.** 18 and 180 of their replies
+  passed the 8-bit checksum by chance, reading up to 245 C. `--loads` now
+  leaves them out.
 
 ### What a detector could use
 
@@ -3390,11 +3446,14 @@ One poll per command, about every 40 ms at the bridge's 25 Hz, for joints 1,
 2, 3 and 6 only; 4 and 5 arrive corrupt.
 
 - **A stall:** a large gap (the board's last goal minus position, both in the
-  servo's own counts, so no zero or sign is needed), speed near 0 and load
-  high, for several polls in a row. The thresholds have to clear what this
-  arm does anyway: it trails 0.7-1.3 deg, stops about 1 deg short, and
-  stands still for 0.2-1.4 s at a reversal (section 12, Finding 2). The
-  bridge's lead adds up to 1.2 deg on top of that.
+  servo's own counts, so no zero or sign is needed) with speed near 0, for
+  several polls in a row. The thresholds have to clear what this arm does
+  anyway: it trails 0.7-1.3 deg, stops about 1 deg short, and stands still
+  for 0.2-1.4 s at a reversal (section 12, Finding 2). The bridge's lead
+  adds up to 1.2 deg on top of that. In the 2026-10-13 drive the largest gap
+  was 1.67 deg on joint 1, 3.96 on joint 2, 2.72 on joint 3 and 1.85 on
+  joint 6. Those are the floors, from one drive. Load is the same signal
+  scaled (above), so it only cross-checks.
 - **Current**, if bytes 13-14 turn out to be current: a blocked motor draws
   more than a moving one at the same drive.
 - **What to do when it fires:** send the measured position as the goal, so
@@ -3420,10 +3479,7 @@ out.
 
 ### Next
 
-1. **A normal drive, tapped** ("Recording the operator's own driving",
-   section 12), then `python3 scripts/mycobot_bus_decode.py tap.log --loads`.
-   This shows what normal load looks like for each joint across poses. It
-   moves the arm only as the operator's own driving does.
+1. ~~**A normal drive, tapped**~~ **DONE 2026-10-13**, above.
 2. **With the operator at the arm:** joint1 alone, slow, against something
    soft. Joint1 is gravity-neutral, so nothing can drop. This shows what a
    stall looks like on the bus, and sets the threshold.
