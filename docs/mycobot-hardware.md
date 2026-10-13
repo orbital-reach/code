@@ -3496,6 +3496,60 @@ read as an option, and nothing runs:
 Write `--pose=-0.52,...`. Nothing was sent to the arm: argparse stops before
 the port is opened.
 
+### Driven into things (2026-10-13)
+
+Approved by the operator, who drove from the station at the slowest speed,
+flexible gripper fitted. In their words: "i ran the tip of the end effector
+into the table the arm is sitting on twice i think, then i ran the tip of the
+end effector sideways into a nearby desk, and then i ran the tip of the end
+effector into the edge of the table the arm is sitting on". The relay ran
+with `--tap`; this session sent the arm nothing. The recording is
+`~/arm_captures/2026-10-13_hits_tap.log`; the driving falls between 40 and
+92 s into it.
+
+Maxima over the whole recording, against the normal drive. Joint 2's
+current glitches are dropped (below):
+
+| joint | normal drive: gap / load / current | hits: gap / load / current |
+|---|---|---|
+| 1 | 1.67 deg / 134 / 4 | 2.02 deg / 200 / **20** |
+| 2 | 3.96 deg / 296 / 43 | 3.25 deg / 240 / 28 |
+| 3 | 2.72 deg / 170 / 12 | 2.64 deg / 193 / **18** |
+| 6 | 1.85 deg / 93 / 0 | 2.11 deg / 128 / 0 |
+
+**The desk hit is the one that stands out, on joint 1, and current saw it
+first:**
+
+- About 69.6 s: joint 1's speed drops to 0 while its goal keeps moving. The
+  gap grows from 1.1 to 2.0 deg over about 1.2 s, and load from 100 to 200.
+- 70.09 s: current passes the normal drive's 4 and stays above it, peaking
+  at 20. "Above 4 for three polls in a row" fires at **70.17 s, about 0.55 s
+  after contact**.
+- 70.53 s: "gap above 1.67 deg for three polls in a row" fires, **about
+  0.9 s after contact**.
+- 71.2 s: the operator backs out, and current is 0 within about 0.15 s.
+
+Joint 3's current also passed its normal 12 in that second, while joint 3
+was still moving.
+
+**The table hits do not stand out.** The moves between 45 and 58 s peak on
+joint 2 at current 12-25 and gaps of 2.3-2.7 deg, and on joint 3 at current
+8 and 1.8 deg, all inside the normal drive's limits; they look like
+ordinary moves. Nor does the table edge: after 72 s no field on any joint
+passes the normal drive's limits. Which moves were the hits cannot be told
+from this data. Two possible reasons, neither checked: the
+body guard keeps the tool 5 cm and every link 2 cm above the base plane, so
+the goal cannot run far into the table; and the gripper's fingers are
+flexible, so the tip may give like run B's soft object.
+
+**Joint 2's current glitches.** Nine readings of 128-131 (1-3 with bit 7
+of the low byte set), each alone between ordinary readings, five of them
+while nothing moved. None in the normal drive. Three in a row rejects them.
+
+**Joint 2 lost a third of its polls**: 1276, against 1859-1951 for the
+others, from the idle start onwards; in the normal drive it lost almost
+none. Not looked into.
+
 ### What a detector could use
 
 One poll per command, about every 40 ms at the bridge's 25 Hz, for joints 1,
@@ -3512,7 +3566,12 @@ One poll per command, about every 40 ms at the bridge's 25 Hz, for joints 1,
   scaled (above), so it only cross-checks.
 - **Current:** a pushing motor draws more than a free one at the same
   speed. It rose 2.7x in the soft contact above, but only against the same
-  move done freely, and joint 6 reports none.
+  move done freely. Against the desk it passed anything normal driving
+  reached, and did so 0.35 s before the gap did. On joints 1 and 3 a limit
+  just over the normal drive's maximum, held for three polls, looks usable.
+  On joint 2, gravity alone draws up to 43, so a fixed limit there missed
+  everything; it would need an expected current from the arm model. Joint 6
+  reports none.
 - **What to do when it fires:** send the measured position as the goal, so
   the servo stops pushing, and latch a fault for the station to show. Never
   release the servos: joints 2-5 carry the arm (section 5).
@@ -3540,6 +3599,8 @@ out.
 2. ~~**Joint 1 against something soft**~~ **DONE 2026-10-13**, above: seen,
    but under every threshold normal driving allows. Still open: the same
    against something firm, which is what a threshold would catch.
-3. **Then build it:** the relay reports the polls, the bridge holds and raises
+3. ~~**Driven into things**~~ **DONE 2026-10-13**, above: the desk hit seen
+   on joint 1, current first; the table hits not told apart from normal moves.
+4. **Then build it:** the relay reports the polls, the bridge holds and raises
    a fault, and the station shows it. Gazebo can exercise the logic. The
    thresholds can only come from the arm.
