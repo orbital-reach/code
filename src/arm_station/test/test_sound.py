@@ -443,6 +443,42 @@ def test_the_volume_is_the_players_own(gst):
     p.close()
 
 
+def test_the_level_is_a_gain_in_the_pipeline_never_the_streams_volume(gst):
+    """WirePlumber remembers a stream's volume by name and puts it on the
+    next stream of that name: set there, the music's duck reached the voice
+    (2026-10-13). playbin's own volume is the stream's, so it stays 1.0."""
+    p = player(gst)
+    try:
+        p.set_volume(0.1)
+        assert p._gain.get_property('volume') == pytest.approx(0.1)
+        assert p._bin.get_property('volume') == 1.0
+        assert p._bin.get_property('audio-filter') is p._gain
+    finally:
+        p.close()
+
+
+def test_the_music_and_the_voice_have_their_own_stream_names(gst):
+    from arm_station.sound import music
+    assert music.MUSIC_STREAM != music.VOICE_STREAM
+    # The name both once shared still has a remembered volume (0.5).
+    assert 'Arm station music' not in (music.MUSIC_STREAM, music.VOICE_STREAM)
+    sink = music.station_sink(music.VOICE_STREAM)
+    if sink is None:
+        pytest.skip('no pulsesink here')
+    assert sink.get_property('client-name') == music.VOICE_STREAM
+
+
+def test_the_music_player_names_its_own_stream(gst):
+    from arm_station.sound import music
+    if music.station_sink(music.MUSIC_STREAM) is None:
+        pytest.skip('no pulsesink here')
+    p = music.MusicPlayer()
+    try:
+        assert p._bin.get_property('audio-sink').get_property('client-name') == music.MUSIC_STREAM
+    finally:
+        p.close()
+
+
 # --- the node --------------------------------------------------------------------
 
 class FakeMusic:

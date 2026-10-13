@@ -6,6 +6,17 @@ Ogg, Opus, FLAC and WAV each decoded to its end, into a fakesink, on
 take over from the speaker without anything here knowing: that is
 WirePlumber's job.
 
+**The station's levels live inside its pipelines, never on PipeWire's
+streams.** WirePlumber remembers each output stream's volume under the
+stream's name, saves every change to it, and puts the remembered volume on
+the next stream of that name. The music and the voice once shared a name
+and set their levels on their streams, so each new page's voice stream was
+given the music's ducked level, and the operator heard the voice dim
+(2026-10-13; docs/sound.md section 5). So each has its own name
+(station_sink) and its own `volume` element, its gain, which nothing
+outside this process remembers. The streams' own volumes are left for
+the desktop's sound settings, one slider each.
+
 **The loop has no gap.** On `about-to-finish` playbin is handed the same
 song again and queues it behind the one ending. That signal arrives on
 GStreamer's own thread, so no GLib main loop is needed; the node calls
@@ -30,17 +41,39 @@ from pathlib import Path
 # ran. docs/sound.md section 5 has the backtrace.
 ctypes.CDLL('libgcc_s.so.1', mode=ctypes.RTLD_GLOBAL)
 
-STREAM_NAME = 'Arm station music'
-
 import gi  # noqa: E402
 
 gi.require_version('Gst', '1.0')
-from gi.repository import GLib, Gst  # noqa: E402
+from gi.repository import Gst  # noqa: E402
 
 # At import, so that a test can make its fakesink before the player exists.
 Gst.init(None)
-# What GNOME's volume mixer calls this stream; otherwise "python3".
-GLib.set_application_name(STREAM_NAME)
+
+# What the desktop's sound settings call each stream, and what WirePlumber
+# remembers its volume under. Never the same for two kinds of sound. Not
+# 'Arm station music', which both used to share: WirePlumber still holds a
+# volume for that name (0.5, 2026-10-13), and would put it on a new stream.
+MUSIC_STREAM = 'Arm station: music'
+VOICE_STREAM = 'Arm station: voice'
+
+
+def station_sink(name):
+    """A sound output whose stream is called `name`; None if there is no
+    pulsesink, and playbin then picks its own (named after the program)."""
+    sink = Gst.ElementFactory.make('pulsesink', None)
+    if sink is not None:
+        sink.set_property('client-name', name)
+    return sink
+
+
+def gain(bin_, name):
+    """A `volume` element set as `bin_`'s audio filter: the level, kept in
+    this process, where WirePlumber neither saves nor restores it."""
+    element = Gst.ElementFactory.make('volume', name)
+    if element is None:
+        raise RuntimeError('GStreamer has no volume element')
+    bin_.set_property('audio-filter', element)
+    return element
 
 
 class MusicPlayer:
@@ -52,8 +85,10 @@ class MusicPlayer:
             raise RuntimeError('GStreamer has no playbin')
         # Sound only. A song with cover art would otherwise open a window.
         self._bin.set_property('video-sink', Gst.ElementFactory.make('fakesink', None))
+        sink = sink if sink is not None else station_sink(MUSIC_STREAM)
         if sink is not None:
             self._bin.set_property('audio-sink', sink)
+        self._gain = gain(self._bin, 'music_level')
         self._bin.connect('about-to-finish', self._again)
         self._uri = None
         self.path = None
@@ -84,7 +119,7 @@ class MusicPlayer:
     def set_volume(self, volume: float) -> None:
         """1.0 is the song as recorded; the machine's own volume is on top."""
         self.volume = float(volume)
-        self._bin.set_property('volume', self.volume)
+        self._gain.set_property('volume', self.volume)
 
     def poll(self) -> list[str]:
         """Empty the bus. Returns what went wrong since the last call.

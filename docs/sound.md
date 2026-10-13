@@ -88,7 +88,9 @@ refused path is logged (`music: refused ...`) and stops the music.
 # Tests: no sound device touched. Run from src/arm_station.
 python3 -m pytest -q test/test_sound.py test/test_sound_station.py test/test_sound_piper.py
 
-# The node is playing: its stream shows in PipeWire as "Arm station music".
+# The node is playing: its streams show in PipeWire as "Arm station: music"
+# and "Arm station: voice". Their volumes should read 1.0: the station's
+# levels are inside its own pipelines (section 5), not on these.
 wpctl status | sed -n '/Streams:/,/^$/p'
 ```
 
@@ -152,6 +154,35 @@ in a child process. It failed with the line removed (a broken copy, not the
 tree), but only once its imports were in the aborting order: with GStreamer
 imported first it passed with or without the fix. Anything else that loads
 GStreamer through `gi` into a ROS process needs the same line first.
+
+**WirePlumber gives a new stream the volume last set on any stream of its
+name.** Heard as the voice dimming with the music, from the second page on:
+
+```
+the voice is quieter on every page after the first, as quiet as the ducked music
+```
+
+WirePlumber's `restore-stream` keys a stream by the first of `media.role`,
+`application.id`, `application.name`, `media.name`, `node.name` that it has
+(`/usr/share/wireplumber/scripts/restore-stream.lua`, `findSuitableKey`). It
+saves every volume change on a stream under that key, one second later, and
+sets the saved volume on each new stream with the same key. playbin's
+`volume` property *is* the stream's volume (pulsesink takes it over), and the
+voice's playbin makes a new stream for each page. Both players had the one
+name, so each page's voice stream started at whatever the music was last set
+to: 0.1 during a reading. **Rules that follow:** set levels on a `volume`
+element inside the pipeline, never playbin's `volume`; and give each kind of
+sound its own stream name (`station_sink` in `sound/music.py`).
+
+Two things that looked like fixes and were not, both measured 2026-10-13:
+
+- **`state.restore-props=false` on the stream does not opt out.** Set
+  through pulsesink's `stream-properties`, it reached the node (pw-dump showed
+  it), and WirePlumber still saved 0.3 and restored it on the next stream.
+  The script compares the property with a Lua `false`, and a stream's
+  properties arrive as text. Only WirePlumber's own config rules can set it.
+- **Grepping the state file for the name finds nothing.** WirePlumber writes
+  spaces as `\s`: `Arm\sstation\smusic`. Search for one word of the name.
 
 **A script's `QTimer.singleShot` before the `QApplication` exists never
 fires**; Qt prints this once per timer and carries on:
@@ -281,7 +312,8 @@ holds GStreamer's behaviour instead.
 **2026-10-13, the operator: "when music is playing for a mission, and i click
 the read icon, both the voice and the music dims, rather than just the
 music, so it is hard to hear the speaker."** The duck was 0.25 of the music's
-full level. Nothing turned the voice down. A silent probe (the real node, music
+full level. **Superseded, the same day:** "nothing turned the voice down" was
+written here, and was wrong from the second page on (next entry). A silent probe (the real node, music
 player and PiperVoice, a silent song and a silent sentence, through the real
 output) read PipeWire's volumes:
 
@@ -316,4 +348,44 @@ voice at 1.0, then 0.5; output device 0.40 throughout.
 holds the levels to these numbers, and failed with the old ones (a copy). A
 song mastered much louder than these two could still crowd the voice; the
 fix for that would be measuring each song's loudness as it is added. Not yet
+heard by the operator.
+
+**2026-10-13, the operator again: "you fixed it on the mission start screen
+for one mission, and none of the other mission start screens or steps
+screens, even for that mission."** With the station still running, PipeWire
+showed the voice turned down after all:
+
+```
+83 Arm station music | Playback Stream | running | channelVolumes [0.500001, 0.500001]   <- the music, stereo
+84 Arm station music | Playback Stream | running | channelVolumes [0.099999]             <- the voice, mono, at the duck
+```
+
+And WirePlumber's state held a volume for the name both streams shared:
+
+```
+Output/Audio:application.name:Arm\sstation\smusic:channelVolumes=0.5000011920929;0.5000011920929;
+```
+
+Section 5 has the mechanism. The probe before had read one page; the first
+voice stream of a session is made before anything is remembered under the
+name, and came out at 1.0, which was taken to prove nothing dimmed the
+voice. One case is not the case: the next page's stream would have shown
+it. So the first report was most likely this too; the levels above are
+kept, as the voice really is quieter than the songs.
+
+Fixed by moving every level into the station's own pipelines (a `volume`
+element on each player, set as playbin's audio filter) and giving the two
+streams their own names, `Arm station: music` and `Arm station: voice`, which
+WirePlumber had never seen. A silent probe then read three pages in a row:
+
+```
+music alone:          music gain 0.50, voice gain 1.00 | streams: music 1.0
+page 1 being read:    music gain 0.10, voice gain 1.00 | streams: music 1.0, voice 1.0
+after page 1:         music gain 0.50, voice gain 1.00 | streams: music 1.0, voice 1.0
+page 2, page 3:       the same, each
+WirePlumber saved:    Arm\sstation:\smusic 1.0, Arm\sstation:\svoice 1.0
+```
+
+Tests hold both players to a gain, never playbin's own volume, and the
+names apart; each failed with the old behaviour put back (a copy). Not yet
 heard by the operator.

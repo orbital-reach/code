@@ -58,7 +58,8 @@ def test_a_version_2_mission_has_no_music_and_saves_at_the_current_version():
     del data['music']
     mission = model.from_dict(data, 'alpha')
     assert mission.music is None
-    assert model.to_dict(mission)['schema_version'] == model.SCHEMA_VERSION == 3
+    # Music came in at 3; a later version must carry it on, not pin it.
+    assert model.to_dict(mission)['schema_version'] == model.SCHEMA_VERSION >= 3
 
 
 def test_every_seed_is_at_the_current_version_with_no_music():

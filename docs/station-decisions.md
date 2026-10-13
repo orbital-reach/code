@@ -1609,12 +1609,17 @@ not already on the OptiPlex. `docs/sound.md` has the rest.
   `SPEAKING`: hidden without a voice, STOP while reading. Any page change
   stops a reading, even one the node has not yet said it started.
 - **The music sits under the voice, always.** It plays at 0.5 of the song
-  as recorded, and 0.1 while the voice reads. First built at full level
-  ducking to 0.25: the operator heard both voice and music dim, because
-  Piper's speech (median -19.3 dBFS, peaks at full scale) is quieter than
-  mastered music (-16.2 and -15.4, measured), so the duck dropped the room
-  and left the voice no louder than the music had been. `docs/sound.md`
-  section 7.
+  as recorded, and 0.1 while the voice reads: Piper's speech (median
+  -19.3 dBFS, peaks at full scale) is quieter than mastered music (-16.2
+  and -15.4, measured). First built at full level ducking to 0.25.
+- **Levels are gains inside the station's pipelines, never the streams'
+  volumes, and the music and the voice are separate streams by name.**
+  The operator heard the voice dim with the music on every page after
+  the first: WirePlumber puts the volume last set under a stream's name
+  on each new stream of that name, and the two shared one, so each new
+  page's voice started at the music's duck. This, not only loudness, was
+  behind the first report; it was first put down to loudness alone from
+  a probe that read one page. `docs/sound.md` sections 5 and 7.
 - **A mission's song**: `music/<name>` in its folder, mission schema 3 (2
   migrates to silence). A mission with no song is silent, not the
   between-missions song: the operator's words were "for when no mission is

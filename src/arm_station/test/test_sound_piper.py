@@ -401,6 +401,32 @@ def test_a_helper_that_dies_is_noticed(gst, tmp_path, wav):
         voice.close()
 
 
+def test_the_voice_level_is_a_gain_never_the_streams_volume(gst, tmp_path, wav):
+    voice = piper_voice(gst, tmp_path, wav)
+    try:
+        assert voice._gain.get_property('volume') == 1.0
+        assert voice._bin.get_property('volume') == 1.0
+        assert voice._bin.get_property('audio-filter') is voice._gain
+    finally:
+        voice.close()
+
+
+def test_the_voice_names_its_own_stream(gst, tmp_path, wav):
+    from arm_station.sound import music
+    from arm_station.sound.voice import PiperVoice
+    if music.station_sink(music.VOICE_STREAM) is None:
+        pytest.skip('no pulsesink here')
+    script = tmp_path / 'fake_helper.py'
+    script.write_text(FAKE_HELPER)
+    voice = PiperVoice(None, None, volume=0.5,
+                       command=[sys.executable, str(script), str(wav), str(wav), '0'])
+    try:
+        assert voice._bin.get_property('audio-sink').get_property('client-name') == music.VOICE_STREAM
+        assert voice._gain.get_property('volume') == 0.5
+    finally:
+        voice.close()
+
+
 def test_closing_ends_the_helper(gst, tmp_path, wav):
     voice = piper_voice(gst, tmp_path, wav)
     voice.close()

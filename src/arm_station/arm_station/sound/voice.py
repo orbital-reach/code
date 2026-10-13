@@ -193,9 +193,14 @@ class PiperVoice:
         if self._bin is None:
             raise RuntimeError('GStreamer has no playbin')
         self._bin.set_property('video-sink', Gst.ElementFactory.make('fakesink', None))
+        # Its own stream name and its own gain, never the stream's volume:
+        # music.py says why.
+        from arm_station.sound.music import gain, station_sink, VOICE_STREAM
+        sink = sink if sink is not None else station_sink(VOICE_STREAM)
         if sink is not None:
             self._bin.set_property('audio-sink', sink)
-        self._bin.set_property('volume', float(volume))
+        self._gain = gain(self._bin, 'voice_level')
+        self._gain.set_property('volume', float(volume))
         self._bin.connect('about-to-finish', self._about_to_finish)
 
         command = command or [
