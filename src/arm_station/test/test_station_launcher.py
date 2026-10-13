@@ -982,3 +982,71 @@ def test_arm_power_is_told_what_is_on_the_flange():
     start = launcher.index('ros2 run arm_station arm_power')
     call = launcher[start:launcher.index('&\n', start)]
     assert 'end_effector:="$ARM_END_EFFECTOR"' in call
+
+
+# --- the tool the station chose (D-030) ------------------------------------
+
+def _save_tool(env, value):
+    """Write the station's saved tool choice, as arm_power does."""
+    (Path(env['HOME']) / '.config' / 'arm_station' / 'tool').write_text(
+        value + '\n', encoding='utf-8')
+
+
+def test_the_stations_saved_tool_wins_over_ros_env(tmp_path):
+    """Picked in the station, it holds across a restart of the icon."""
+    env = fake_ssh_env(tmp_path, 'ARM_HARDWARE=mycobot\nMYCOBOT_HOST=192.0.2.1\n'
+                                 'ARM_END_EFFECTOR=flexible_gripper\n')
+    _save_tool(env, 'lidar')
+    done = check_with(env)
+    assert done.returncode == 0, done.stderr
+    assert re.search(r'^\s*end effector\s*: lidar ', done.stdout, re.M), done.stdout
+
+
+def test_a_saved_tool_the_station_does_not_know_is_ignored(tmp_path):
+    env = fake_ssh_env(tmp_path, 'ARM_HARDWARE=mycobot\nMYCOBOT_HOST=192.0.2.1\n'
+                                 'ARM_END_EFFECTOR=flexible_gripper\n')
+    _save_tool(env, 'chainsaw')
+    done = check_with(env)
+    assert done.returncode == 0, done.stderr
+    assert re.search(r'^\s*end effector\s*: flexible_gripper ', done.stdout, re.M)
+
+
+def test_a_tool_set_by_the_caller_wins_over_the_saved_one(tmp_path):
+    """arm_power, mid-switch, sets ARM_END_EFFECTOR itself."""
+    env = bare_env_with_home(tmp_path, 'ROS_DOMAIN_ID=73\n', ARM_END_EFFECTOR='none')
+    _save_tool(env, 'lidar')
+    done = sourced(env, 'echo "tool=$ARM_END_EFFECTOR"')
+    assert done.returncode == 0, done.stderr
+    assert 'tool=none' in done.stdout
+
+
+def _robot_args(hardware, tool=None):
+    """Source arm_stack.sh, run select_arm, return the args it settled on."""
+    tool_line = f'ARM_END_EFFECTOR={tool}; ' if tool is not None else ''
+    script = (f'. "{SCRIPTS / "arm_stack.sh"}"; ARM_HARDWARE={hardware}; '
+              f'MYCOBOT_HOST=192.0.2.1; {tool_line}select_arm; '
+              'printf "%s\\n" ${ROBOT_ARGS[@]+"${ROBOT_ARGS[@]}"}')
+    # BARE_ENV: a shell that sourced station_env.sh would hand its own
+    # ARM_END_EFFECTOR down, and 'told nothing' would be a lie.
+    done = subprocess.run(['bash', '-c', script], capture_output=True, text=True,
+                          timeout=30, env=dict(BARE_ENV))
+    assert done.returncode == 0, done.stderr
+    return done.stdout.split()
+
+
+@pytest.mark.parametrize('hardware', ['mycobot', 'mock'])
+def test_the_lidar_tool_is_no_gripper_plus_the_lidar_mount(hardware):
+    args = _robot_args(hardware, 'lidar')
+    assert {'end_effector:=none', 'lidar_mount:=rplidar_c1', 'camera_mount:=none'} <= set(args)
+
+
+@pytest.mark.parametrize('hardware', ['mycobot', 'mock'])
+def test_the_gripper_tool_is_the_gripper_and_no_lidar(hardware):
+    args = _robot_args(hardware, 'flexible_gripper')
+    assert 'end_effector:=flexible_gripper' in args
+    assert not [a for a in args if a.startswith('lidar_mount')]
+
+
+def test_a_screen_arm_told_nothing_keeps_its_defaults():
+    """A development machine with no tool set runs the mock stack as before."""
+    assert _robot_args('mock') == []

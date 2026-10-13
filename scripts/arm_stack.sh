@@ -35,6 +35,18 @@ arm_state_file() { printf '%s/arm_station_%s\n' "${TMPDIR:-/tmp}" "$1"; }
 
 arm_die() { echo "error: $*" >&2; exit 1; }
 
+# What is on the flange, as description args (D-030). none and
+# flexible_gripper are end effectors. lidar is NO end effector plus the lidar
+# mount, because every launch file reads "end_effector is not none" as "a
+# gripper to drive". camera_mount none: no wrist bracket is fitted.
+tool_args() {
+  case "$1" in
+    none|flexible_gripper) TOOL_ARGS=(end_effector:="$1" camera_mount:=none) ;;
+    lidar) TOOL_ARGS=(end_effector:=none camera_mount:=none lidar_mount:=rplidar_c1) ;;
+    *) arm_die "ARM_END_EFFECTOR=$1 is not a tool the station knows. Use none, flexible_gripper or lidar." ;;
+  esac
+}
+
 # Which arm. ONE knob still selects the backend: robot.launch.xml derives the
 # bridge and the delayed controller spawners from hardware_plugin, so this
 # only has to pass the plugin - and say where the arm is.
@@ -42,7 +54,15 @@ select_arm() {
   ARM_HARDWARE="${ARM_HARDWARE:-mock}"
   ROBOT_ARGS=()
   case "$ARM_HARDWARE" in
-    mock) ;;
+    mock)
+      # The arm on the screen carries whatever the station says is on the
+      # flange (D-030), so a tool switch shows on it too. With nothing
+      # said - a development machine - robot.launch.xml's own defaults.
+      if [ -n "${ARM_END_EFFECTOR:-}" ]; then
+        tool_args "$ARM_END_EFFECTOR"
+        ROBOT_ARGS=("${TOOL_ARGS[@]}")
+      fi
+      ;;
     mycobot)
       # What is on the flange: ARM_END_EFFECTOR in ros.env, none (a bare
       # flange) unless it says flexible_gripper. It has to match the arm. A
@@ -51,13 +71,11 @@ select_arm() {
       # fitted gripper the description does not have is invisible to the
       # body guard. With flexible_gripper the bridge drives it too
       # (docs/gripper-handoff.md).
+      # lidar (D-030): the lidar on the flange, its own PARK pose.
       ARM_END_EFFECTOR="${ARM_END_EFFECTOR:-none}"
-      case "$ARM_END_EFFECTOR" in
-        none|flexible_gripper) ;;
-        *) arm_die "ARM_END_EFFECTOR=$ARM_END_EFFECTOR is not one the real arm knows. Use none or flexible_gripper." ;;
-      esac
+      tool_args "$ARM_END_EFFECTOR"
       ROBOT_ARGS=(hardware_plugin:=joint_state_topic_hardware_interface/JointStateTopicSystem
-                  end_effector:="$ARM_END_EFFECTOR" camera_mount:=none)
+                  "${TOOL_ARGS[@]}")
       [ -n "${MYCOBOT_HOST:-}" ] || arm_die "ARM_HARDWARE=mycobot, but no MYCOBOT_HOST says where the arm is.
        Set it in ${ARM_STATION_ROS_ENV:-~/.config/arm_station/ros.env} (docs/mycobot-hardware.md section 2)."
       ;;

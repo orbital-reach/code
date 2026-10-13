@@ -45,6 +45,22 @@
 #
 # Safe to source from an interactive shell: no output, no exit, no set -e/-u.
 
+# The tool on the arm's flange as last chosen in the station (D-030), saved
+# by arm_power when the operator picks one. Read BEFORE ros.env and, like
+# ros.env, never over a value already in the environment: so it wins over
+# ros.env's ARM_END_EFFECTOR when the icon starts, and a caller that sets
+# ARM_END_EFFECTOR itself (arm_power, mid-switch) still means what it says.
+# Only a tool the station knows is believed; anything else is ignored and
+# ros.env decides.
+ARM_STATION_TOOL_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/tool"
+if [ -z "${ARM_END_EFFECTOR+set}" ] && [ -f "$ARM_STATION_TOOL_FILE" ]; then
+  _arm_tool="$(head -n 1 "$ARM_STATION_TOOL_FILE" 2>/dev/null | tr -d '[:space:]' || true)"
+  case "$_arm_tool" in
+    none|flexible_gripper|lidar) export ARM_END_EFFECTOR="$_arm_tool" ;;
+  esac
+  unset _arm_tool
+fi
+
 ARM_STATION_ROS_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/ros.env"
 
 if [ -f "$ARM_STATION_ROS_ENV" ]; then
