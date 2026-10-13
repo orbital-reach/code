@@ -139,6 +139,7 @@ class LightsNode(Node):
     def _run(self) -> None:
         if self._power is not None and self._power_on_start:
             self._power.turn_on(only_if_off=True)
+            self._lights.forget()
         while not self._stop.is_set():
             self._wake.clear()
             wanted, self._power_wanted = self._power_wanted, None
@@ -147,6 +148,10 @@ class LightsNode(Node):
                     self._power.turn_on()
                 else:
                     self._power.turn_off()
+                # Its plug was switched: the ESP32 is booting or gone. Seen
+                # 2026-10-13: without this, the first miss after power-on was
+                # taken for a blip and ONLINE stood for 5 s while it booted.
+                self._lights.forget()
             # Switched off on request: the ESP32 may have gone with the plug,
             # and OFF must stand rather than turn into OFFLINE.
             if self._power is None or not self._power.off:

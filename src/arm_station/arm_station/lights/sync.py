@@ -77,6 +77,13 @@ class Lights:
             self._sent[target.output] = plan.sent_after(target, sent)
         return plan.ONLINE
 
+    def forget(self) -> None:
+        """Assume nothing about the ESP32: after its plug was switched, it is
+        booting or gone, so a missed reply is OFFLINE, not one blip, and
+        whatever it held before is resent once it answers."""
+        self._forget()
+        self._misses = 0
+
     def _forget(self) -> None:
         self._sent.clear()
         self._uptime = None

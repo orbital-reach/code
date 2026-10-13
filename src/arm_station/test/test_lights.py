@@ -285,6 +285,18 @@ def test_one_missed_check_changes_nothing(lights, esp32):
     assert len(esp32.posts) == sent   # nothing resent: it never restarted
 
 
+def test_after_its_plug_is_switched_a_missed_reply_is_offline_not_a_blip(lights, esp32):
+    lights.want(red_floor())
+    lights.step()
+    sent = len(esp32.posts)
+    lights.forget()                 # the node switched the plug
+    esp32.answering = False         # the ESP32 is booting
+    assert lights.step() == plan.OFFLINE
+    esp32.answering = True
+    assert lights.step() == plan.ONLINE
+    assert len(esp32.posts) == 2 * sent   # everything again
+
+
 def test_a_call_refused_once_is_retried_at_once(lights, esp32):
     lights.want(red_floor())
     esp32.refuse_once = {'switch/Strip%203%20blink/turn_off'}
