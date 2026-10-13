@@ -11,7 +11,9 @@
 # MAX485 module power: VCC <- ESP32 VIN (the 5 V pin), GND <- ESP32 GND.
 # DE and RE tied to VCC (transmit only); RO left empty, it outputs 5 V.
 #
-# Decoder: address 001, in its mode where every channel is independent.
+# Decoder: address 001 = DIP switch 1 down, switches 2-10 up (switch 10 is
+# FUN: up = DMX, down = its own effects). Manual and switch table:
+# docs/led-strips/.
 #   output 1 = DMX 1-3 (R, G, B)   "Strip 1"
 #   output 2 = DMX 4-6             "Strip 2"
 #   output 3 = DMX 7-9             "Strip 3"

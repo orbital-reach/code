@@ -1,0 +1,100 @@
+# LED strips: the 12-channel DMX decoder
+
+> STATUS: REFERENCE. Transcribed from the vendor's manual, saved 2026-10-12.
+> **Nothing below has been checked on our decoder yet.** The firmware that
+> drives it, and the whole wiring chain from the ESP32 to the strips, are in
+> `firmware/led_strips/led-strips.yaml`.
+
+The manual is a scan, so nothing in it can be searched. What matters is
+written out as text below.
+
+| File | What |
+|---|---|
+| `12ch-dmx512-decoder-manual.pdf` | "12CH-DMX512 Constant decoder Operation Instruction", 4 pages. Downloaded as `Manuel_controleur_DMX_4_sorties_RGB.pdf` |
+
+## Ratings (page 1)
+
+- Input DC 5-24 V. Up to 5 A per channel, 12 channels; 1440 W maximum at 24 V.
+- 12 constant-voltage PWM outputs, 256 levels each. Four RGB strips per decoder.
+- One decoder takes **12 DMX addresses**, starting at the one its switches set.
+
+## DMX connection: RJ45 (page 1)
+
+| RJ45 pin | Signal | MAX485 module |
+|---|---|---|
+| 1 | DATA+ | A |
+| 2 | DATA- | B |
+| 3-6 | empty | - |
+| 7, 8 | GND | GND |
+
+There are two jacks. In the manual's photo of the case, the **left is DMX512
+OUT and the right is DMX512 IN**. Go by the label printed on the unit. A
+patch cable from one decoder's OUT to the next one's IN chains them (page 4:
+"the UTP wire is connected hand in hand"). The manual says nothing about a
+termination resistor.
+
+## Address: DIP switches 1-9, and FUN on switch 10 (pages 1-2)
+
+A switch pushed **down is ON**, and counts. The start address is the sum of
+the ON switches:
+
+| Switch | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Value | 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | FUN |
+
+**Switch 10 (FUN) must be UP for DMX.** Down, the decoder ignores DMX and
+runs its own effects (next section).
+
+| Decoder | Address | Switches DOWN | Its DMX channels | Outputs |
+|---|---|---|---|---|
+| 1 | 001 | 1 only | 1-12 | output 1 = 1-3, 2 = 4-6, 3 = 7-9, 4 = 10-12 |
+| 2 | 013 | 1, 3, 4 | 13-24 | output 1 = 13-15 ... output 4 = 22-24 |
+
+Within an output, the firmware assumes R, G, B in that order. Page 3's
+diagram labels each output's four terminals, but the print is too small to
+read with confidence. The firmware's "Test red-green-blue" effect checks it.
+
+## Indicator lights (page 4)
+
+The red light is power. The troubleshooting table reads "red indication light
+is on, green indication light not flash" as "dip switch is not in correct", so
+**green flashing should mean DMX is being received**. That is an inference
+from one table row, not stated outright; confirm it on the first run.
+
+## Built-in effects: a test with no ESP32 (page 2)
+
+With **switch 10 (FUN) down**, switches 1-4 pick an effect as a binary number
+(1 = 1, 2 = 2, 3 = 4, 4 = 8) and switches 5-8 pick its speed. This lights the
+strips from the decoder alone, which separates "is the strip wired right" from
+"is the DMX arriving".
+
+| Effect | Switches down | | Effect | Switches down |
+|---|---|---|---|---|
+| 1 Automatic cycling | 1 | | 9 Single colour left pile-up | 1, 4 |
+| 2 Seven-colour gradual change | 2 | | 10 Single colour right pile-up | 2, 4 |
+| 3 RGB fade in and out | 1, 2 | | 11 Single colour left and right scan | 1, 2, 4 |
+| 4 Seven-colour jumping | 3 | | 12 Single colour left and right pile-up | 3, 4 |
+| 5 RGB jumping | 1, 3 | | **13 Solid red** | **1, 3, 4** |
+| 6 Single colour fade | 2, 3 | | **14 Solid green** | **2, 3, 4** |
+| 7 Single colour left scan | 1, 2, 3 | | **15 Solid blue** | **1, 2, 3, 4** |
+| 8 Single colour right scan | 4 | | | |
+
+Speed: switch 5 = 0.5 s, 6 = 1 s, 7 = 1.5 s, 8 = 2 s.
+
+These are the same switches as the address. **Going back to DMX, set them to
+the address again: for decoder 1, switch 1 down and switches 2-10 up.**
+
+## Where the manual is wrong
+
+- **Example 2 (page 2)** says switches 2, 3, 6 and 8 give "4 + 128 + 256 =
+  388". By its own table those switches are 2 + 4 + 32 + 128 = 166, and 388 is
+  switches 3, 8 and 9. Example 1 agrees with the table (switches 2, 3, 6 →
+  2 + 4 + 32 = 38). Trust the table.
+- **Effect 14** reads "Push No.2 & 3 &", with the last switch missing. The
+  binary pattern of the other fourteen makes it 2, 3 and 4.
+
+## Not in the manual
+
+- What it does when the DMX signal stops: holds the last colours, or goes
+  dark. This decides what the strips do while the ESP32 reboots.
+- The PWM frequency, which matters if a strip is in a camera's view.
