@@ -425,6 +425,7 @@ which joint is selected.
 | `/arm_teleop/speed` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative: `slow`, `normal` or `fast`. The station's speed row is lit from it |
 | `/arm_teleop/set_speed` | `std_msgs/String` | anything | `slow`, `normal` or `fast`, absolute; unknown words ignored with a warning. Same setter as buttons 15-17 |
 | `/arm_teleop/blocked` | `std_msgs/Bool` | `cartesian_teleop` | latched; true when the enclosure refused (or clamped) the last move asked for, and stays true until a move gets through or the enclosure is switched off. The operator station reads it. See `_set_blocked` |
+| `/arm/contact` | `arm_interfaces/ArmContact` | `mycobot_bridge` | latched there, read VOLATILE here (D-036): on the change into `HARD`, `cartesian_teleop` commands the message's hold pose - where the arm measured, so the servos stop pushing - then latches the halt. Not in PARK; a hold more than 10 deg from the command is not sent. See `_on_contact` |
 | `/gripper_controller/joint_trajectory` | `trajectory_msgs/JointTrajectory` | `gripper_teleop` | one point, one tick out, as for the arm |
 | `/wrist_camera/image_raw` | `sensor_msgs/Image` | the camera layer | nothing in `arm_teleop` reads it; watch it in RViz's WristCamera panel. See `docs/wrist-camera.md` |
 | `/wrist_camera/camera_info` | `sensor_msgs/CameraInfo` | the camera layer | stamped `camera_optical_frame`, same in sim and on hardware |

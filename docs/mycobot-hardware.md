@@ -20,8 +20,9 @@
 > clean shutdown and two power cuts in its resting pose, and why its serial
 > port is unusable for the first ~80-90 s of a cold boot.
 > Section 14 (2026-10-13) is MIXED: the servo status rows marked CHECKED,
-> the recorded normal drive and one soft contact on joint 1 are EMPIRICAL;
-> a firm contact, and any detector, are still FORWARD-LOOKING.
+> the recordings and the detector's replay of them are EMPIRICAL, and so is
+> the stack's rehearsal against a fake arm; the detector running on the
+> real arm is FORWARD-LOOKING until it has (D-036).
 
 The real arm, and the one machine in this project we did not build. Everything
 before it — the URDF, the controllers, `cartesian_teleop`, the station GUI — was
@@ -825,6 +826,18 @@ millisecond when something goes wrong.
 `test_the_vendor_log_file_handler_is_suppressed_by_default` guards it, including
 that the patch happens *before* the vendor import, since afterwards is too
 late.
+
+### Port 9001: the servo bus, passed on (2026-10-13, D-036)
+
+The relay also listens on port 9001 (`--bus-port`; 0 switches it off) and
+streams to one client what it used to drop: the board's poll of every servo
+before each command, and its goal writes. `mycobot_bridge` reads it for
+contact detection (section 14). With nobody connected the command path is
+exactly as before; with someone connected it reads what it would have
+dropped, as `--tap` does, into a bounded queue sent from its own thread, so
+a slow client cannot delay a command. Unauthenticated, like 9000, but it
+only ever sends. A port that will not bind turns detection off, never the
+relay.
 
 ---
 
@@ -3627,9 +3640,45 @@ in runs A and B.
 The other servos' HARD limits scale the same way; gaps at twice CONTACT's.
 Nothing in the recordings comes near them.
 
-**Not done (stage 2):** the relay passing the bus on live, the bridge
-running the detector, the station's red notice, and the halt. And then a
-live test, approved like the others.
+**Stage 2 is done; see below.**
+
+### The detector, stage 2: wired in and rehearsed (2026-10-13)
+
+- `scripts/jetson_relay.py` passes the servo bus on at port 9001 (section 4).
+- `arm_hardware/contact_watch.py` reads it on a thread of its own and feeds
+  the detector; `mycobot_bridge` publishes each change on `/arm/contact`
+  (`arm_interfaces/ArmContact`), latched, and logs CONTACT and HARD as
+  errors. HARD carries the pose to hold: servos 1, 2, 3 and 6 as measured
+  (`servo_bus.counts_to_degrees`, checked against 5673 commands), 4 and 5
+  as last sent.
+- `cartesian_teleop` on HARD commands that pose and latches the halt, not
+  in PARK, and never a hold more than 10 deg from its command.
+- The station's supervisor shows `ARM_TOUCHING` and `ARM_HIT_HARD`, both
+  red (D-036).
+
+**Rehearsed** against `scripts/fake_mycobot_relay.py`, which now replays a
+recording on its own bus port: the real-arm stack built into a scratch
+install, the supervisor, and a driver, on domain 93 over loopback. The desk
+hit, 64-76 s of the hits recording:
+
+| s after start | what happened |
+|---|---|
+| 3.9 | `/arm/contact` NONE: the stream is up |
+| 35.0 | CONTACT, joint1, current 8; the station shows ARM_TOUCHING |
+| 35.5 | HARD, current 17; teleop halts; the station shows ARM_HIT_HARD |
+| 36.4 | NONE; the driver presses STOP again; the station shows ARM_READY |
+
+Three runs; the table is the third. In the first nothing crossed between
+processes - not even the launch's own spawner reached the controller
+manager - because this shell inherits the station's Fast DDS profile,
+which leaves out loopback (`station-gui-testing.md` s4); `env -u
+FASTRTPS_DEFAULT_PROFILES_FILE` with `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`
+fixed it. The second worked end to end, and showed teleop commanding a hold
+pose 86 deg from the fake arm - the recording's - which the bridge then
+slewed to. The 10 deg guard came from that, and the third run logged "its
+hold pose is 86 deg from the command ... not commanded" and halted.
+
+**Not yet run on the real arm.** The live test is approved like the others.
 
 ### The servos' own protection: inferred, not measured
 
@@ -3653,8 +3702,6 @@ out.
    against something firm, which is what a threshold would catch.
 3. ~~**Driven into things**~~ **DONE 2026-10-13**, above: the desk hit seen
    on joint 1, current first; the table hits not told apart from normal moves.
-4. **Build it.** Stage 1, the detector and its replay, **DONE 2026-10-13**,
-   above. Stage 2: the relay passes the bus on, the bridge runs the
-   detector, the station shows CONTACT in red, HARD halts until STOP. HARD
-   chosen 2026-10-13 (3x); stage 2 waits for another session's uncommitted
-   work in `cartesian_teleop.py` to land, at the operator's request.
+4. ~~**Build it.**~~ Stage 1 and stage 2 **DONE 2026-10-13**, above.
+5. **Run it on the arm**, approved by the operator: drive normally (no
+   false alarms), then into something firm (CONTACT, then HARD and a halt).

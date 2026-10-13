@@ -22,6 +22,7 @@ drift and the next session believes the wrong one.
 | Room lighting | `/station/lights/scene` (`arm_interfaces/LightScene`), latched — D-030 |
 | Sound | `/station/sound/music` latched; `/station/sound/say`, `/station/sound/stop` requests — D-033 |
 | Calling the teacher | `/station/attention` (`std_msgs/Bool`), latched, true while MISSION ACCOMPLISHED shows — D-034 |
+| The arm hitting something | `/arm/contact` (`arm_interfaces/ArmContact`), latched, from `mycobot_bridge` — D-036 |
 
 ---
 
@@ -259,6 +260,19 @@ The supervisor reports it as `ARM_AT_WALL` (WARN) in the `arm` subsystem, below
 
 All are idempotent and safe to re-send. The existing latched state topics are the
 confirmation channel — the GUI never assumes a set took effect, it waits to see it.
+
+**`/arm/contact`** (`arm_interfaces/ArmContact`, D-036) is not teleop's: the
+real arm's bridge, `mycobot_bridge`, publishes it, transient-local, from the
+servos' own replies (`docs/mycobot-hardware.md` section 14). Its `level` is
+`OFF` (no servo-bus stream, so not watching), `NONE`, `CONTACT` or `HARD`;
+`HARD` also carries `hold_name`/`hold_position`. Nothing publishes it on
+mock hardware or in Gazebo. The supervisor reports `CONTACT` as
+`ARM_TOUCHING` and `HARD` as `ARM_HIT_HARD`, both ERROR (red), above
+`ARM_STOPPED` and `ARM_AT_WALL`, and neither while `/arm_teleop/mode` is
+`PARK`. `cartesian_teleop` reads it too, volatile, and on `HARD` holds the
+arm and latches the halt. Held up by `arm_station/test/test_assessment.py`,
+`arm_teleop/test/test_arm_contact.py` and `arm_hardware`'s
+`test_mycobot_bridge_contact.py`.
 
 ## 5. Camera contract
 

@@ -2061,7 +2061,7 @@ class CartesianTeleop(Node):
         self._set_halted(True)
         self.get_logger().error(
             f'HARD CONTACT on {msg.joint or "a joint"} ({msg.why}) - the arm '
-            'is held where it is. Press STOP to go on.')
+            'is stopped. Press STOP to go on.')
 
     def _set_halted(self, halted):
         """

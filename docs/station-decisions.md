@@ -1784,10 +1784,58 @@ out to matter more than the operator expects, which points at measuring
 the pose after a power cut, as 2026-10-11 did for the bare one.
 
 ### D-036 · The arm says when it hits something: a red notice, and a halt when hard
-*2026-10-13 — STUB, claimed before the code cites it.*
+*2026-10-13. Built and rehearsed against a fake arm; not yet run on the arm.*
 
 The operator: a collision is a big red notice in the log and the arm keeps
 going, because picking things up is meant to touch them; a collision large
 enough stops the arm until STOP is pressed again. "Large enough" is 3x the
-notice's current limit, for now. Detected from the servos' own replies
-(`arm_hardware/contact_detector.py`, `docs/mycobot-hardware.md` section 14).
+notice's current limit, for now. The evidence, the recordings and the
+numbers are in `docs/mycobot-hardware.md` section 14.
+
+**Decided:**
+- **The arm's own servos are the sensor.** Before every command the board
+  polls each servo; the readings reach the Jetson's serial port, and
+  `scripts/jetson_relay.py` passes them on at port 9001. `mycobot_bridge`
+  reads them on a thread of its own (`contact_watch`), runs
+  `contact_detector`, and publishes `/arm/contact`, latched: `OFF` until
+  the stream is up, `NONE`, `CONTACT`, `HARD`.
+- **CONTACT** is a joint's current or gap over a limit just above the
+  highest reading of an 8-minute normal drive, three readings in a row.
+  The station shows `ARM_TOUCHING` in red; nothing stops.
+- **HARD** is 3x CONTACT's current or 2x its gap. `cartesian_teleop`
+  commands the measured pose the message carries, so the servos stop
+  pushing into what was hit, and latches the halt; the station shows
+  `ARM_HIT_HARD`. STOP again goes on from there. Not during PARK, whose
+  last stretch lays the arm on the table on purpose.
+- **A hold more than 10 deg from the command is not sent**; the halt still
+  is. A rehearsal against a recording sent one 86 deg away before this.
+
+**Rejected:**
+- Position error alone, the operator's first idea: on this arm it is the
+  same signal as load, and later than current - 0.9 s against 0.55 s after
+  the desk hit. It stays in as the gap test.
+- Load as an early warning: it is the motor's drive, -0.96 to -0.99
+  correlated with the gap.
+- Reading the arm with `get_angles` while driving: about half of such reads
+  freeze the link for ~550 ms (`mycobot_bridge`'s `SETTLE_S`).
+- Detecting in the relay on the Jetson: acting there means the relay
+  commanding the arm, which it never does, and none of it is testable
+  without the arm.
+- A fixed current limit on joint 2 that means anything: gravity alone draws
+  up to 43. Its limit (45) only catches what the drive never did.
+- Teleop reading `/arm/contact` latched: a restarted teleop would act on an
+  old HARD and command its hold pose. It reads it volatile.
+- Halting without commanding the hold: the last command, inside what was
+  hit, would stay in force and the servos would push on it all through the
+  halt.
+
+**Known limits:** joints 4 and 5 cannot be read (their replies arrive
+corrupt on the Jetson's copy of the bus) and joint 6 reports no current.
+A soft object, and the table hits through the gripper's loose mount, never
+reached CONTACT. The limits come from one drive. Whether PARK's landing on
+the table would trip it is not known; it is ignored in PARK.
+
+**What would overturn it:** false alarms in ordinary driving, which point
+at raising CONTACT's limits or an expected current per pose from the arm
+model; a firm contact that never reaches CONTACT; HARD stopping
+pick-and-place, which points at raising it.
