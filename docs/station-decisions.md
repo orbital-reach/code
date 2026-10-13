@@ -1765,9 +1765,13 @@ operators discretion".
   4), as TURN ARM OFF presses it. Shown only while the real arm is connected
   and teleop has a pose; SET only while connected, behind the PIN (D-032)
   and a yes that names the tool.
-- **`park_store` defaults to the word `none`**: `ros2 launch` would not
-  start the node with an empty string passed through `type="str"`, and
-  `<param>` takes no `if` (both tried, 2026-10-13).
+- **`park_store` defaults to the word `none`**, the repo's word for
+  nothing (`end_effector none`, `lidar_mount none`). **Corrected the same
+  day:** this said `ros2 launch` would not start the node with an empty
+  string through `type="str"`. Not so: an empty default reaches the node
+  as `''`. What failed was the probe's own `park_store:=` on the command
+  line, refused as `malformed launch argument` (station-gui-testing.md s4,
+  2026-10-13). `<param>` does take no `if`.
 
 **Rejected:**
 - The station writing the file from `/joint_states` itself: it would have to

@@ -1323,7 +1323,7 @@ class CartesianTeleop(Node):
         # (D-035): a ROS parameter file outside the workspace, which arm_stack.sh
         # names for the real arm only. A pose saved there for what is fitted
         # wins over park_positions*. Empty or 'none' (robot.launch.xml's
-        # default: launch cannot pass an empty string): nowhere, and
+        # default, the repo's word for nothing): nowhere, and
         # /arm_teleop/set_park answers NO_STORE, which is mock and Gazebo.
         self.declare_parameter('park_store', '')
         # Whether JOINT_EDIT and HOME honour body_bounds. On by default. The

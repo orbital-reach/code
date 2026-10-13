@@ -45,6 +45,10 @@ expensive to rediscover.
    Arduino are peers. No input source gets a private channel.
 5. **The GUI never touches hardware.** No GPIO, no sound device, no serial port. It
    publishes a topic and a separate node owns the device.
+   This is about which *process* opens a device, not what the station does: it
+   plays music, speaks, lights the room and switches the arm, each through a
+   node started beside the window. Read aloud to the operator (2026-10-13), the
+   first sentence alone sounded like "the station has no sound"; say it this way.
 
 ## 2. Existing contracts the station consumes
 

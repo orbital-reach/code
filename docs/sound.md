@@ -1,11 +1,13 @@
 # Station sound: music and LISTEN
 
-> STATUS: EMPIRICAL for what is marked measured (2026-10-13, OptiPlex 5060,
-> all of it silent: songs into a fakesink or a silent song, the voice at
-> volume -100). **NOT YET HEARD:** nobody has listened to the music or the
-> voice through the speaker or headphones, and headphones taking over from
-> the speaker has not been tried. Section 4 is that listening test.
-> The natural voice (section 6) was installed and run the same day, silent.
+> STATUS: EMPIRICAL for what is marked measured (2026-10-13, OptiPlex 5060).
+> The tests and probes here are silent: songs into a fakesink or a silent
+> song, the voice at volume -100. **Heard by the operator, 2026-10-13:** the
+> three voice samples (ljspeech-high chosen), and LISTEN over a mission's
+> music, twice reported as the voice dimming with the music (section 7: the
+> second report found the real cause). **Not yet confirmed by ear:** that
+> fix (771a60a), and headphones taking over from the speaker. Section 4 is
+> the listening test.
 
 *Started 2026-10-13. The decision is D-033 in `station-decisions.md`; the
 topics are in `station-contracts.md` section 3.*
