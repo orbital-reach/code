@@ -61,11 +61,22 @@ With no camera in the description, HEAD used to fall back on control_basis,
 so its left and up never rolled when the gripper spun. The user asked for
 them to roll: a camera is coming, it will ride on the end effector, and
 "up" on the Move stick should then be up in its picture. Until it is in the
-URDF, gripper_camera stands in for it - a camera looking along the heading,
-fixed to the tip, rolled so that its picture is upright at the reference
-pose the caller chooses (cartesian_teleop uses HOME). At that pose nothing
-changes; spin the gripper away from it and the controls roll with it. When
-a real camera is added, its own rotation replaces this one.
+URDF, gripper_camera stands in for it: a camera whose optical frame IS the
+tip frame, so it looks along the heading and up in its picture is the
+tip's -y. Spin the gripper and the controls roll with it. When a real
+camera is added, its own rotation replaces this one.
+
+Why -y: the user asked for the up arrow to stand square to the top of the
+gripper. The flexible gripper's tcp has the housing's axes (+x across the
+jaws, +y through its thickness), and its top - the face with the
+rectangular boss - is -y. The adaptive gripper and the bare flange follow
+the same convention; neither is on the station.
+
+Superseded the same day: the first version rolled the pretend camera so
+its picture was upright at HOME. But the station's HOME points the head
+straight down, where "upright" has no meaning: the heading frame there
+falls back on a held compass direction (sync_yaw), which on the flexible
+gripper's 45 deg mount left the up arrow 45 deg off both of its faces.
 
 THE VERTICAL SINGULARITY IS REAL AND IS HANDLED HERE
 ----------------------------------------------------
@@ -310,22 +321,17 @@ def camera_basis(tip_frame, tip_to_camera):
     return kdl.Rotation(z, -x, -y)
 
 
-def gripper_camera(tip_frame, yaw):
+def gripper_camera():
     """
     Stand a camera on the gripper, for a description that has none.
 
-    Returns the tip -> optical rotation of a camera that looks along the
-    heading and whose picture is upright at `tip_frame`: there,
-    camera_basis(tip_frame, result) is exactly control_basis(tip_frame, yaw,
-    levelled=False). Being fixed to the tip, it rolls with joint6 at every
-    other pose. Only the roll about the heading is a choice; the line of
-    sight is the heading itself.
+    Returns its tip -> optical rotation: none at all. The tip frame read as
+    an optical frame (REP-103: +z looks, +x is image right, +y is image
+    down) looks along the heading with the tip's -y as up in its picture,
+    which on the flexible gripper is square to the top of its housing. See
+    the module docstring for why that axis.
     """
-    basis = control_basis(tip_frame, yaw, False)
-    # Optical (REP-103): +x is image right = -left, +y is image down = -up,
-    # +z looks = forward. The inverse of camera_basis's mapping.
-    optical = kdl.Rotation(-basis.UnitY(), -basis.UnitZ(), basis.UnitX())
-    return tip_frame.M.Inverse() * optical
+    return kdl.Rotation()
 
 
 def aim_joints_for_lock(elevation_of, q, limits, lock, ladder,

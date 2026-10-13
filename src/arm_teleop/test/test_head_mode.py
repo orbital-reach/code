@@ -245,8 +245,16 @@ def test_forward_moves_along_the_heading_not_along_base_x(arm):
 
 
 def test_left_and_up_use_the_frames_own_axes(arm):
+    """
+    Move along the move frame's own left and up.
+
+    Since 2026-10-13 that is the pretend camera on the gripper whenever the
+    description has no camera, as here (test_camera_frame.py), not the
+    heading frame.
+    """
     arm.press(BUTTON_HEAD_MODE)
-    basis = cf.control_basis(arm.tool(), arm.node.frame_yaw, levelled=False)
+    arm.node._update_control_frame()
+    basis = arm.node.move_basis
     left = np.array([basis.UnitY()[i] for i in range(3)])
     up = np.array([basis.UnitZ()[i] for i in range(3)])
 
@@ -781,6 +789,10 @@ def test_every_direction_works_with_the_head_facing_the_ground(arm):
     So this asserts the two things that actually matter and were each
     violated once: real distance covered, and the direction covered being
     the one that was asked for.
+
+    Since 2026-10-13 the moves follow the pretend camera on the gripper
+    (test_camera_frame.py), which comes from a rotation and is never
+    singular; the direction asked for is that move frame's.
     """
     arm.press(BUTTON_HEAD_MODE)
     arm.press(BUTTON_LOCK_DOWN)
@@ -793,7 +805,7 @@ def test_every_direction_works_with_the_head_facing_the_ground(arm):
         arm.node.q_cmd = list(settled)
         arm.node._reseed_target()
         arm.node._update_control_frame()
-        basis = arm.node.basis
+        basis = arm.node.move_basis
         column = (basis.UnitX(), basis.UnitY(), basis.UnitZ())[axis]
         want = np.array([column[i] for i in range(3)]) * sign
 

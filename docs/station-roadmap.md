@@ -839,6 +839,38 @@ watched from a camera - there is no camera on it yet.
 `arm_teleop` 662 passed, 1 skipped (`test_camera_frame.py`: 46,
 `test_enclosure_floor.py`: 5).
 
+**Superseded the same day: "upright at HOME".** Reported next: "blue
+direction arrow needs to point perpendicular to the top of the gripper -
+right now there is an angular offset". The station's HOME points the head
+straight down, where upright has no meaning: the heading frame there falls
+back on a held compass direction (`sync_yaw`), world +x from a fresh start,
+and the flexible gripper sits on the flange at 45 deg (`mount_yaw`), so blue
+was 45 deg off both of its faces. Measured by FK at the station's HOME
+(`mycobot_teleop.yaml`): blue 45.0 deg from the tcp's -x and from its -y.
+
+Now **the pretend camera is the tcp frame itself**, read as an optical frame:
+it looks along +z, and up in its picture is the tcp's -y. The flexible
+gripper's tcp has the housing's axes (+x across the jaws, +y through its
+thickness), and its top, the face with the rectangular boss, is -y: up
+comes straight out of it. The sign was chosen because blue sat 45 deg from
+-y and 135 deg from +y, and "an angular offset" reads as the 45; the boss
+face as the top is a judgement, and the opposite face is one sign away in
+`control_frame.gripper_camera`. Nothing depends on HOME any more, so
+`_make_pretend_camera` is gone. The adaptive gripper and the bare flange
+follow the same convention.
+
+**Evidence (2026-10-13, the OptiPlex, domain 79 localhost):**
+`robot_state_publisher`, `cartesian_teleop` with the station's
+`home_positions` and the flexible gripper, a fixed `/joint_states` at that
+HOME, and `rviz2` on `station_arm.rviz`, captured with `xwd`: from the
+station's camera blue lies level, pointing out of the boss face.
+`test_up_is_square_to_the_flexible_grippers_top` holds it at three spins
+against a separate FK solve out to `gripper_base`, with the boss's side read
+from its collision box. `test_head_mode.py`'s two translation-direction
+tests now check against the move frame rather than the heading frame, which
+HEAD's moves no longer use with no camera fitted. `arm_teleop` 665 passed,
+1 skipped (`test_camera_frame.py`: 49).
+
 ### Point the head gets its lock buttons, and a startup crash is fixed · `DONE 2026-09-30`
 
 Reported: Point the head had no buttons to aim the head at the ground. The

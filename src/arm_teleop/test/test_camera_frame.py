@@ -182,32 +182,21 @@ def test_the_triad_shows_the_move_frame(node):
 
 # --- no camera: a pretend one on the gripper (user request, 2026-10-13) ---
 
-def test_the_pretend_camera_is_upright_where_it_was_made():
+def test_the_pretend_camera_looks_along_the_heading_with_minus_y_up():
     rng = random.Random(7)
     for _ in range(50):
         tip = kdl.Frame(kdl.Rotation.RPY(*(rng.uniform(-3, 3) for _ in range(3))))
-        yaw = cf.sync_yaw(0.0, cf.heading(tip))
-        basis = cf.camera_basis(tip, cf.gripper_camera(tip, yaw))
-        heading = cf.control_basis(tip, yaw, False)
-        for a, b in ((basis.UnitX(), heading.UnitX()),
-                     (basis.UnitY(), heading.UnitY()),
-                     (basis.UnitZ(), heading.UnitZ())):
-            assert _vec(a) == pytest.approx(_vec(b), abs=1e-9)
+        basis = cf.camera_basis(tip, cf.gripper_camera())
+        assert _vec(basis.UnitX()) == pytest.approx(_vec(tip.M.UnitZ()), abs=1e-9)
+        assert _vec(basis.UnitZ()) == pytest.approx(_vec(-tip.M.UnitY()), abs=1e-9)
 
 
-def test_the_pretend_camera_looks_along_the_heading():
-    """Only its roll is chosen: its line of sight is the tip's own +z."""
-    tip = kdl.Frame(kdl.Rotation.RPY(0.3, -1.1, 2.0))
-    optical = cf.gripper_camera(tip, cf.sync_yaw(0.0, cf.heading(tip)))
-    assert _vec(optical.UnitZ()) == pytest.approx([0, 0, 1], abs=1e-9)
-
-
-@pytest.fixture(params=['adaptive_gripper', 'none'])
+@pytest.fixture(params=['flexible_gripper', 'adaptive_gripper', 'none'])
 def no_camera(request):
     rclpy.init()
+    xml = _xml(end_effector=request.param, camera_mount='none')
     made = CartesianTeleop(parameter_overrides=[
-        Parameter('robot_description', Parameter.Type.STRING,
-                  _xml(end_effector=request.param, camera_mount='none')),
+        Parameter('robot_description', Parameter.Type.STRING, xml),
         Parameter('tip_link', Parameter.Type.STRING, 'tcp'),
         Parameter('home_positions', Parameter.Type.DOUBLE_ARRAY, HOME),
     ])
@@ -226,10 +215,48 @@ def test_with_no_camera_the_gripper_stands_in(no_camera):
     assert 'gripper' in no_camera._control_frame_label().split()
 
 
-def test_with_no_camera_nothing_changes_at_home(no_camera):
-    no_camera._update_control_frame()
-    assert list(no_camera.move_basis.GetQuaternion()) == pytest.approx(
-        list(no_camera.basis.GetQuaternion()), abs=1e-9)
+def _link_rotation(robot, link, q):
+    """base_link -> `link`, solved on its own chain."""
+    chain = build_chain(robot, 'base_link', link)[0]
+    solver = kdl.ChainFkSolverPos_recursive(chain)
+    joints = kdl.JntArray(chain.getNrOfJoints())
+    for i, v in enumerate(q[:chain.getNrOfJoints()]):
+        joints[i] = v
+    frame = kdl.Frame()
+    solver.JntToCart(joints, frame)
+    return frame.M
+
+
+@pytest.mark.parametrize('spin', [0.0, 0.7, -2.1])
+def test_up_is_square_to_the_flexible_grippers_top(spin):
+    """
+    Point up out of the housing's boss face, at any spin (user, 2026-10-13).
+
+    Checked against the URDF itself: which side the boss is on comes from
+    gripper_base's collision boxes, and the face's direction from a separate
+    FK solve out to gripper_base, never from the node's own tcp.
+    """
+    xml = _xml(end_effector='flexible_gripper', camera_mount='none')
+    robot = URDF.from_xml_string(xml)
+    boss = min(robot.link_map['gripper_base'].collisions,
+               key=lambda c: c.geometry.size[0] * c.geometry.size[1] * c.geometry.size[2])
+    side = 1.0 if boss.origin.xyz[1] > 0 else -1.0
+    rclpy.init()
+    made = CartesianTeleop(parameter_overrides=[
+        Parameter('robot_description', Parameter.Type.STRING, xml),
+        Parameter('tip_link', Parameter.Type.STRING, 'tcp')])
+    try:
+        msg = JointState()
+        msg.name = list(made.joint_names)
+        msg.position = HOME[:5] + [HOME[5] + spin]
+        made._on_joint_states(msg)
+        made._set_mode(MODE_HEAD)
+        made._update_control_frame()
+        top = _link_rotation(robot, 'gripper_base', made.q_cmd).UnitY() * side
+        assert _vec(made.move_basis.UnitZ()) == pytest.approx(_vec(top), abs=1e-9)
+    finally:
+        made.destroy_node()
+        rclpy.shutdown()
 
 
 def test_with_no_camera_the_controls_roll_with_the_gripper(no_camera):
@@ -240,13 +267,14 @@ def test_with_no_camera_the_controls_roll_with_the_gripper(no_camera):
     """
     no_camera._update_control_frame()
     left_before = no_camera.move_basis.UnitY()
+    heading_left_before = no_camera.basis.UnitY()
     no_camera.q_cmd = no_camera.q_cmd[:5] + [no_camera.q_cmd[5] + math.pi / 2]
     no_camera._update_control_frame()
     assert kdl.dot(left_before, no_camera.move_basis.UnitY()) == pytest.approx(0.0, abs=1e-6)
     assert _vec(no_camera.move_basis.UnitX()) == pytest.approx(
         _vec(cf.heading(no_camera._fk(no_camera.q_cmd))), abs=1e-9)
     # The heading frame itself still does not roll: heading locks use it.
-    assert _parallel(no_camera.basis.UnitY(), left_before) == pytest.approx(1.0, abs=1e-6)
+    assert _parallel(no_camera.basis.UnitY(), heading_left_before) == pytest.approx(1.0, abs=1e-6)
 
 
 def test_with_no_camera_a_push_left_goes_the_triads_left(no_camera):
