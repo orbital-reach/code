@@ -46,3 +46,17 @@ cartesian_teleop:
     park_positions_flexible_gripper: [-0.04904375198104066, -1.39434353941827,
                                       -1.2822934014402338, 0.17453292519943295,
                                       2.6179938779914944, 2.705260340591211]
+    # PARK with the lidar on the flange (the lidar setup, lidar_mount rplidar_c1,
+    # D-030). The gripper's pose above would leave the lidar's corner 2.8 mm
+    # INTO the table at rest, and the bare pose 37.4 mm. This is the gripper's
+    # pose with joint4 at 25 deg instead of 10: by FK, the lidar body stays
+    # >= 23.6 mm above the table all along PARK's line from HOME, and does not
+    # enter the base or links 1-4 (5 mm margin), searched 2026-10-12 over
+    # joints 4-6; joint4 20 deg cleared 14.4 mm and was passed over for
+    # margin, since the model was ~6 deg off the arm that day (docs/lidar.md
+    # s10). test_lidar_mount_urdf.py holds the 10 mm floor. NOT YET RUN ON THE
+    # ARM: like the gripper's, the wrist is lifted off the table, so whether it
+    # holds when power is cut is unmeasured.
+    park_positions_lidar: [-0.04904375198104066, -1.39434353941827,
+                           -1.2822934014402338, 0.4363323129985824,
+                           2.6179938779914944, 2.705260340591211]

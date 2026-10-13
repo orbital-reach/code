@@ -1,0 +1,63 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- ==================================================================
+       The RPLIDAR C1 on the flange: the "lidar" tool setup (D-030).
+
+       All numbers live in config/lidar_mounts/rplidar_c1.yaml, which says
+       where each came from. GEOMETRY IS A BOX, the body's listed size, on
+       purpose: cartesian_teleop's body guard checks boxes and drops meshes,
+       and PARK's pose for this setup is held clear of the table by the same
+       corners (test_lidar_mount_urdf.py). The lidar_link frame is where
+       /lidar/scan's points live, so the cloud builder needs no TF of its
+       own when this is fitted.
+
+       NOT WITH A GRIPPER. Lidar and gripper together is not a setup the
+       station offers (the operator, 2026-10-12), so arm.urdf.xacro refuses
+       the combination rather than drawing two things on one flange.
+       ================================================================== -->
+  <xacro:property name="lc1"
+    value="${xacro.load_yaml('$(find arm_description)/config/lidar_mounts/rplidar_c1.yaml')['rplidar_c1']}"/>
+
+  <xacro:macro name="rplidar_c1" params="parent">
+    <link name="lidar_body">
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="${lc1['body'][0]} ${lc1['body'][1]} ${lc1['body'][2]}"/>
+        </geometry>
+        <material name="lidar_dark">
+          <color rgba="0.16 0.16 0.18 1.0"/>
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="${lc1['body'][0]} ${lc1['body'][1]} ${lc1['body'][2]}"/>
+        </geometry>
+      </collision>
+      <xacro:box_inertial mass="${lc1['mass']}"
+                          x="${lc1['body'][0]}" y="${lc1['body'][1]}" z="${lc1['body'][2]}"/>
+    </link>
+    <!-- The box's centre is half its height off the flange face, so its
+         bottom rests on the face. Turned by mount_yaw, so its +x is the
+         arrow on the lid. -->
+    <joint name="lidar_mount_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="lidar_body"/>
+      <origin xyz="0 0 ${lc1['flange_offset'] + lc1['body'][2] / 2}"
+              rpy="0 0 ${lc1['mount_yaw']}"/>
+    </joint>
+
+    <!-- The scan plane, scan_height above the body's bottom. A link with a
+         token inertial, because sdformat drops a massless one and Gazebo
+         would then never see the frame. -->
+    <link name="lidar_link">
+      <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
+    </link>
+    <joint name="lidar_scan_joint" type="fixed">
+      <parent link="lidar_body"/>
+      <child link="lidar_link"/>
+      <origin xyz="0 0 ${lc1['scan_height'] - lc1['body'][2] / 2}" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+</robot>

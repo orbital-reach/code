@@ -50,6 +50,20 @@
        and the launcher chooses. -->
   <xacro:arg name="camera_mount" default="none"/>
 
+  <!-- A lidar ON the flange, instead of a gripper (D-030).
+
+         rplidar_c1 - the RPLIDAR C1, a box of its listed size, with
+                      lidar_link in its scan plane. See
+                      config/lidar_mounts/rplidar_c1.yaml.
+         none       - no lidar on the arm.
+
+       Separate from end_effector on purpose: every launch file reads
+       "end_effector is not none" as "there is a gripper to drive", and a
+       lidar is not one. So the lidar setup is end_effector none plus this,
+       and refuses any gripper beside it. DEFAULTS TO none for the reason
+       camera_mount does. -->
+  <xacro:arg name="lidar_mount" default="none"/>
+
   <!-- Static cameras watching the enclosure, for simulation.
 
          enclosure - one camera per `source: sim` entry in
@@ -120,6 +134,7 @@
   <xacro:property name="model" value="$(arg robot_model)"/>
   <xacro:property name="ee" value="$(arg end_effector)"/>
   <xacro:property name="cam_mount" value="$(arg camera_mount)"/>
+  <xacro:property name="lidar_m" value="$(arg lidar_mount)"/>
   <xacro:property name="sim_cams" value="$(arg sim_cameras)"/>
   <xacro:property name="cfg" value="$(find arm_description)/config"/>
 
@@ -144,6 +159,9 @@
   <!-- Same deal: defines a macro and its derived properties, nothing more. -->
   <xacro:include
     filename="$(find arm_description)/urdf/camera_mounts/arducam_wrist_macro.xacro"/>
+  <!-- Defines rplidar_c1 and nothing else; instantiated below. -->
+  <xacro:include
+    filename="$(find arm_description)/urdf/lidar_mounts/rplidar_c1_macro.xacro"/>
   <!-- Defines arducam_static and nothing else; instantiated below. -->
   <xacro:include
     filename="$(find arm_description)/urdf/camera_mounts/arducam_static_macro.xacro"/>
@@ -320,6 +338,18 @@
       <child link="tcp"/>
       <origin xyz="0 0 0" rpy="0 0 0"/>
     </joint>
+  </xacro:if>
+
+  <!-- The lidar setup: on the flange (or the camera bracket, as a gripper
+       would be), never beside a gripper. -->
+  <xacro:if value="${lidar_m == 'rplidar_c1'}">
+    <xacro:rplidar_c1 parent="${ee_parent}"/>
+  </xacro:if>
+  <xacro:unless value="${lidar_m in ('rplidar_c1', 'none')}">
+    <link name="${lidar_mount_must_be_rplidar_c1_or_none}"/>
+  </xacro:unless>
+  <xacro:if value="${lidar_m != 'none' and ee != 'none'}">
+    <link name="${a_lidar_mount_needs_end_effector_none}"/>
   </xacro:if>
 
   <!-- Same abort-with-a-message trick as robot_model's, for the same reason:

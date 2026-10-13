@@ -1,0 +1,41 @@
+# The RPLIDAR C1 on the arm's flange - the "lidar" tool setup (D-030).
+#
+# SINGLE SOURCE OF TRUTH for the lidar's place in the description. The xacro
+# macro and the tests read these numbers; arm_lidar's config/mounts.yaml
+# describes the same lidar for the TF stopgap and test_lidar_mount_urdf.py
+# holds the two together.
+#
+# Labels, the scheme the camera mount and gripper YAMLs use:
+#   MEASURED   measured off something in this repo, cited
+#   LISTED     a vendor or retailer sheet
+#   ESTIMATED  a judgement call; check it against the real thing
+#   CHECKED    tested on the arm, cited
+#
+# THE MOUNT IS TEMPORARY. On 2026-10-12 the lidar was taped to the flange to
+# test it, and "the current mount is not even the one we'll be using in the
+# final product". Geometry is a box, the body's listed size, because that is
+# what teleop's body guard and PARK's clearance can check. Replace these
+# numbers, not the shape of this file, when the real bracket exists.
+#
+# FRAMES.
+#   lidar_body - the C1's body, a box, its bottom face on the flange.
+#   lidar_link - on the spin axis, in the scan plane: the frame /lidar/scan
+#                points are in. +x is the arrow on its lid (checked on the
+#                C1, docs/lidar.md s5), +z out of the lid, away from the arm.
+rplidar_c1:
+  # MEASURED, the number both grippers and the wrist camera use: link6.dae
+  # spans z 0..13.7 mm and link6's visual origin is z -12 mm, so the flange
+  # face is 1.7 mm out along link6 +z.
+  flange_offset: 0.0017
+  # LISTED by Slamtec: 55.6 x 55.6 x 41.3 mm, 110 g.
+  body: [0.0556, 0.0556, 0.0413]
+  mass: 0.110
+  # ESTIMATED: the scan plane's height above the body's bottom face. The
+  # window is in the upper part of the 41.3 mm body; no sheet seen gives it.
+  scan_height: 0.030
+  # CHECKED 2026-10-12, taped on (docs/lidar.md s10): the arrow is -90 deg
+  # about link6 +z from link6's +x, by a hand held on a known side and by the
+  # slice landing on the arm's own column. Its pitch and roll were not
+  # resolved - the table seen through it tilted ~6 deg whatever the wrist
+  # did, so not in the tape - and are left flat.
+  mount_yaw: -1.5708
