@@ -8,20 +8,24 @@
        cloud_builder places every scan taken while the arm holds still in
        base_link and publishes the result, /lidar/cloud, with the slice it
        sees right now, /lidar/live. The ARM VIEW shows both. It needs the
-       lidar's place on the arm, which lidar_mount publishes from
-       config/mounts.yaml when `mount` names one. With mount none, nothing
+       lidar's place on the arm: lidar_link in the description, with the
+       lidar tool setup (D-030), or else lidar_mount's stopgap from
+       config/mounts.yaml when `mount` names one. With neither, nothing
        says where the lidar is and the cloud stays empty.
 
        Everything runs here, not on the camera Pi: a scan is a few
        kilobytes, a picture most of a megabyte, and the Pi is the box short
-       of power. Nothing starts this yet; by hand, with the lidar taped on:
-           ros2 launch arm_lidar lidar_views.launch.xml mount:=c1_flange_temp
+       of power. The station starts it with the lidar tool setup, mount
+       none and driver pi. By hand, with no lidar in the description:
+           ros2 launch arm_lidar lidar_views.launch.xml mount:=c1_flange_temp driver:=pi
        docs/lidar.md has the rest. -->
 
   <arg name="range_m" default="1.5"
        description="How far from the lidar the slice view reaches, in metres."/>
   <arg name="mount" default="none"
        description="Where the lidar is on the arm: a name in config/mounts.yaml, or none."/>
+  <arg name="driver" default="none"
+       description="Where the lidar driver runs from here: pi (lidar_remote runs it on the camera Pi over SSH) or none."/>
 
   <node pkg="arm_lidar" exec="slice_view" name="lidar_slice_view"
         output="screen">
@@ -35,4 +39,10 @@
 
   <node pkg="arm_lidar" exec="cloud_builder" name="lidar_cloud_builder"
         output="screen"/>
+
+  <!-- The driver on the camera Pi, run from here for as long as this
+       launch runs: closing it stops the lidar (lidar_remote.py). The
+       station passes driver pi with the lidar tool setup (D-030). -->
+  <node pkg="arm_lidar" exec="lidar_remote" name="lidar_remote"
+        output="screen" if="$(equals $(var driver) pi)"/>
 </launch>

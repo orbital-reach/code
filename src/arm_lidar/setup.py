@@ -33,6 +33,7 @@ setup(
             'slice_view = arm_lidar.slice_view:main',
             'lidar_mount = arm_lidar.lidar_mount:main',
             'cloud_builder = arm_lidar.cloud_builder:main',
+            'lidar_remote = arm_lidar.lidar_remote:main',
         ],
     },
 )
