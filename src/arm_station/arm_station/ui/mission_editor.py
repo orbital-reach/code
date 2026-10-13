@@ -25,6 +25,10 @@ four times to find four mistakes. No dialog, same reason as everywhere else.
 it with here, and the GUI never plays it - the sound node does. It is checked
 on the way in (`sound/library.check_song`) and staged like a picture, under
 the name the teacher's file had, so the mission folder says what it is.
+
+**Lunar Lander is a tick box** (D-034): ticked, the finished page offers
+PLAY LUNAR LANDER for the wait for the teacher. Off for a new mission, so a
+mission only offers a game when someone chose that it should.
 """
 
 from pathlib import Path
@@ -33,7 +37,7 @@ import tempfile
 import uuid
 
 from PyQt5.QtCore import pyqtSignal
-from PyQt5.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel,
+from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel,
                              QLineEdit, QPlainTextEdit, QPushButton,
                              QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -63,6 +67,8 @@ BRIEFING_PICTURE_LABEL = 'Picture shown with the briefing'
 STEPS_LABEL = 'Steps'
 COMPLETE_LABEL = 'Picture shown when the mission is finished'
 MUSIC_LABEL = 'Background music, played over and over while this mission is open'
+LANDER_LABEL = ('Offer Lunar Lander on the finished page, for students '
+                'waiting for the teacher')
 
 PICTURE_FILTER = 'Pictures (*.png *.jpg *.jpeg *.gif *.bmp)'
 
@@ -255,6 +261,8 @@ class MissionEditor(QWidget):
 
         self.briefing_picture = self._picture_field(BRIEFING_PICTURE_LABEL)
         self.complete_picture = self._picture_field(COMPLETE_LABEL)
+        self.lander_box = QCheckBox(LANDER_LABEL)
+        self.lander_box.setObjectName('editorLanderGame')
 
         # Background music (D-033): one song, or none for a silent mission.
         self.music = PictureField(MUSIC_LABEL, choose_text=CHOOSE_MUSIC_TEXT,
@@ -325,6 +333,7 @@ class MissionEditor(QWidget):
         form.addLayout(self.steps_box)
         form.addWidget(self.add_step_button)
         form.addWidget(self.complete_picture)
+        form.addWidget(self.lander_box)
         form.addWidget(self.music)
         form.addWidget(self.lighting)
         form.addStretch(1)
@@ -361,6 +370,7 @@ class MissionEditor(QWidget):
         self.briefing_picture.set_relative(mission.briefing_image if mission else None)
         self.complete_picture.set_relative(mission.complete_image if mission else None)
         self.music.set_relative(mission.music if mission else None)
+        self.lander_box.setChecked(bool(mission and mission.lander_game))
         self.lighting.load(mission.lighting if mission else None)
 
         self._clear_steps()
@@ -512,6 +522,7 @@ class MissionEditor(QWidget):
             complete_image=complete_image,
             lighting=self.lighting.value(),
             music=music,
+            lander_game=self.lander_box.isChecked(),
         )
         return mission, new_images, new_music
 

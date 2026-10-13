@@ -1430,7 +1430,9 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
     mock stack takes, and decide whether to wait for it.
   - [ ] TURN ARM OFF from a parked arm (after the icon's wake) on the arm:
     STOPPING with no PARKING, and no movement.
-- [ ] `/station/mission_event` and `/station/attention` stubs
+- [ ] `/station/mission_event` stub
+- [x] `/station/attention`: true while MISSION ACCOMPLISHED shows (D-034,
+  2026-10-13). Nothing subscribes yet; see "Teacher call and Lunar Lander"
 - [x] **The station drives the real myCobot** (D-021, 2026-10-01).
   `ARM_HARDWARE=mycobot` in `ros.env`; the icon starts the arm's relay, the
   real-arm stack, and the station, and closes them in the right order. With
@@ -1709,12 +1711,58 @@ the ESP32 read back after each stage:
 # arm_station suite: 1209 passed
 ```
 
+## Teacher call and Lunar Lander · `IN PROGRESS` 2026-10-13 (D-034)
+
+A finished mission calls the teacher, and can offer a game for the wait.
+Design: D-034. The game: `docs/lander.md`.
+
+- [x] `/station/attention`, latched: true from MISSION ACCOMPLISHED until it
+  is left, false at start (`test_lander_station.py`)
+- [ ] The teacher's light itself: a node that owns it and listens to
+  `/station/attention`. Not chosen yet (open question below)
+- [x] Mission schema 4, `lander_game`: version 3 migrates to false, seeds at
+  4, the editor's tick box "Offer Lunar Lander on the finished page"
+- [x] PLAY LUNAR LANDER on the finished page where ticked; opens the game's
+  window, brings it forward if open, closes it when the page is left
+  (`test_lander_launcher.py`, including a real start, SIGUSR1 and SIGTERM)
+- [x] The game: start page with the high scores, a name box ("Space Cadet N"
+  if blank, counted), START; five worlds, stars, three landers; keyboard,
+  mouse and on-screen buttons; score saved at GAME OVER or on closing with
+  points (`test_lander_game.py`, `test_lander_scores.py`,
+  `test_lander_window.py`); drawn offscreen and looked at
+- [x] Options: "Clear the Lunar Lander high scores", behind the PIN
+- [ ] Played by a person, on the station's screen, from the icon: does the
+  window open in front of the station, and does a second press bring it
+  back? GNOME's focus rules decide both, untested
+- [ ] A touch screen: two fingers at once (lean and rocket) is coded for, and
+  not tried; PyQt5 cannot fake a touch in a test
+- [ ] Is the Moon easy enough for the youngest? Watch a few children play
+- [ ] The F310 in the game: needs the station to stop flying the arm from
+  it while the game is open (D-034, rejected for now)
+
+**Evidence (2026-10-13, the OptiPlex, offscreen):**
+
+```
+# test autopilot, two laps of the five worlds, seeds 0-5, nearest pad:
+#   10 of 10 landed every time, no crash; least fuel left at a landing 26%
+#   (lean limit 12 deg: crashes leaning into Europa's gusts, half a tank left)
+# frame cost, the real GameView drawn into a QImage, 300 frames while flying:
+#   1120x700  median 2.79 ms, p95 3.25 ms   (16.7 ms at 60 Hz)
+#   1920x1080 median 4.13 ms, p95 4.81 ms;  physics 0.08 ms a frame
+# real child process: python3 -P -m arm_station.lander, offscreen;
+#   SIGUSR1 after 4 s -> still running; SIGTERM -> exit 0
+# arm_station suite: 1568 passed
+```
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN
   turns the real arm and the camera Pi off and closes the station; the station
   host stays on. Guarded by a Yes/No confirmation, like the other power buttons.
 - **Attention light** on mission complete: Pi GPIO or an Arduino output.
+  The station's half is done (D-034): `/station/attention` says when. Which
+  light, and the node that owns it, are still open. One of the room's LED
+  strips, through the `lights` node, is a third option already on hand.
 - ~~**Audio**: background music vs spoken mission commands — decides whether audio
   assets ship inside a mission directory.~~ **Decided 2026-10-13, D-033:** both.
   A mission's song ships in its directory (`music/`); LISTEN reads each page

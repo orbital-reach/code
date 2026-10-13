@@ -21,6 +21,7 @@ from arm_station.control import gamepad as control_gamepad
 from arm_station.control import joints as arm_joints
 from arm_station.control import scheme as control_scheme
 from arm_station.control.contract import ContractError, JoyContract
+from arm_station.lander.launcher import LanderLauncher
 from arm_station.lidar_mode import read_step_mode, save_step_mode, StepGate
 from arm_station.lights.director import LightingDirector
 from arm_station.lights.settings import load_settings as load_light_settings
@@ -224,6 +225,13 @@ def main(argv=None) -> int:
         [(s.id, s.label) for s in light_settings.strips] if light_settings else (),
         can_test=light_settings is not None and not args.no_ros)
 
+    # PLAY LUNAR LANDER (D-034): the game's own window, in its own process.
+    # Closed with the mission, so a game left open never covers the next
+    # group's screen; it saves a game in progress as it goes.
+    lander = LanderLauncher()
+    missions.game_requested.connect(lander.open)
+    missions.mission_closed.connect(lander.close)
+
     bridge = None
     twin = None
     joy_timer = None
@@ -308,10 +316,14 @@ def main(argv=None) -> int:
         missions.speak_requested.connect(bridge.request_speech)
         missions.stop_speaking_requested.connect(bridge.request_speech_stop)
         bridge.sound_state_changed.connect(missions.set_sound_state)
+        # A finished mission calls the teacher (D-034): /station/attention,
+        # latched, true from MISSION ACCOMPLISHED until it is left.
+        missions.attention_changed.connect(bridge.publish_attention)
 
         bridge.start()
         lighting.station_started()
         sound.station_started()
+        bridge.publish_attention(missions.wants_attention)
 
         # A Qt timer rather than a ROS one: it fires on the main thread, so
         # the panel's widget state is read from the thread that owns it. A
@@ -404,6 +416,7 @@ def main(argv=None) -> int:
             if timer is not None:
                 timer.stop()
         shell.ops_view.arm_body.shutdown()
+        lander.close()
         if twin is not None:
             twin.shutdown()
         if bridge is not None:

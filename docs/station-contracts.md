@@ -21,6 +21,7 @@ drift and the next session believes the wrong one.
 | Teacher content | `$ARM_STATION_DATA`, **never** under `install/` or `src/` |
 | Room lighting | `/station/lights/scene` (`arm_interfaces/LightScene`), latched — D-030 |
 | Sound | `/station/sound/music` latched; `/station/sound/say`, `/station/sound/stop` requests — D-033 |
+| Calling the teacher | `/station/attention` (`std_msgs/Bool`), latched, true while MISSION ACCOMPLISHED shows — D-034 |
 
 ---
 
@@ -78,7 +79,7 @@ intended to land on button 4 as reserved.
 | `/station/diagnostics` | `diagnostic_msgs/DiagnosticArray` | reliable, depth 10 | `supervisor` |
 | `/station/ready` | `std_msgs/Bool` | transient-local, depth 1 | `supervisor` |
 | `/station/mission_event` | `std_msgs/String` | reliable, depth 10 | the GUI |
-| `/station/attention` | `std_msgs/Bool` | transient-local, depth 1 | the GUI |
+| `/station/attention` | `std_msgs/Bool` (true = a finished mission wants the teacher) | transient-local, depth 1 | the GUI (D-034) |
 | `/station/camera_pi/restart` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI |
 | `/station/camera_pi/shutdown` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (SHUT DOWN) |
 | `/station/camera_pi/power` | `std_msgs/String` | transient-local, depth 1 | `camera_pi_power` |
@@ -186,6 +187,16 @@ voice reads, the node turns the music down and brings it back after.
 machine's default output, so headphones in the jack take over from the speaker
 with nothing in the station knowing. `test_sound.py` holds the node,
 `test_sound_station.py` the GUI's side; `docs/sound.md` has the rest.
+
+**`/station/attention` is the teacher's call** (D-034). The GUI publishes true
+when MISSION ACCOMPLISHED comes up and false when it is left, and false once
+at start. Only on a change: it is state, so **latched**, for the same reason
+as the lights' scene. Whatever lights up for the teacher is a node of its
+own (invariant 5), not built yet; nothing subscribes today. A light that
+needs more than on and off is the signal for an `arm_interfaces` message
+(invariant 2), not a second meaning for this Bool. The finished page's PLAY
+LUNAR LANDER starts a game in its own process and needs no topic at all:
+`docs/lander.md`. `test_lander_station.py` holds both.
 
 `DiagnosticStatus` field usage, which is the whole reason no custom message was needed for health:
 
@@ -303,14 +314,15 @@ rate, ~200 bytes, and no JPEG decode cost on the Pi.
 | A mission's song | `$ARM_STATION_DATA/missions/<id>/music/<name>` | copied in by the editor, one per mission (D-033) |
 | Songs for between missions | `$ARM_STATION_DATA/music/` | teacher content; Options adds to it, or a grown-up copies songs in |
 | Which song plays between missions | `~/.config/arm_station/idle_music` | a file NAME in the folder above, or empty for none |
+| Lunar Lander's high scores and Space Cadet count | `$ARM_STATION_DATA/lander/scores.json` | the children's, so it survives a rebuild like the missions; Options clears it behind the PIN, keeping `scores.cleared.json` (D-034) |
 | LED strip settings | `~/.config/arm_station/lights.toml` | per-machine: which strip is which, and the brightness curve, tuned inside the enclosure. Example: `docs/led-strips/lights.example.toml` |
 | The rviz config the arm view loads | `src/arm_description/rviz/station_arm.rviz`, reached through the install tree's symlink | **src, never install** — see invariant 1. Not `view_arm.rviz`: that one's joint-edit rings drive the arm without `/joy` (invariant 4, D-018) |
 
-Mission schema, `schema_version: 3` (2026-10-13; version 2 had no `music`,
-version 1 no `lighting`):
+Mission schema, `schema_version: 4` (2026-10-13; version 3 had no
+`lander_game`, version 2 no `music`, version 1 no `lighting`):
 
 ```json
-{"schema_version": 3, "id": "satellite_panel", "name": "...", "difficulty": 3,
+{"schema_version": 4, "id": "satellite_panel", "name": "...", "difficulty": 3,
  "visible": true, "created": "...", "modified": "...",
  "briefing": {"image": "images/briefing.png", "text": "..."},
  "steps": [{"images": ["images/steps/01_a.jpg"], "text": "..."}],
@@ -320,7 +332,8 @@ version 1 no `lighting`):
                       "blink": {"enabled": false, "interval_s": 1.0, "fade": false}},
               "strips": {"ceiling": {"color": "#0000FF", "brightness": 0.4,
                                      "blink": {"enabled": true, "interval_s": 2.0, "fade": true}}}},
- "music": "music/space_theme.mp3"}
+ "music": "music/space_theme.mp3",
+ "lander_game": false}
 ```
 
 **`lighting`** (D-030) is `null` unless the teacher gave the mission lighting of
@@ -335,6 +348,10 @@ not have is kept in the file but not lit. Brightness is 0-1 as the eye sees it;
 mission migrates to. Otherwise one file under `music/`, played on a loop from
 the moment the mission opens until it closes: `.mp3`, `.m4a`, `.ogg`, `.oga`,
 `.opus`, `.flac` or `.wav`.
+
+**`lander_game`** (D-034) is true where the finished page offers PLAY LUNAR
+LANDER for the wait for the teacher. False for a new mission, and for every
+version 3 mission, which migrates to it.
 
 Image and music paths are relative to the mission directory. A mission whose `schema_version`
 is higher than this build knows loads **read-only and flagged**, never crashing.
@@ -357,6 +374,8 @@ on the contents of config files rather than trusting them.
 | `test_joy_frame.py` | axes are levels and buttons are edges: a held stick re-reports, a press reports exactly once |
 | `test_missions.py` | seed missions validate at the current `schema_version` |
 | `test_sound.py`, `test_sound_station.py` | the song is latched and the requests are not; the node plays only songs inside `$ARM_STATION_DATA`; LISTEN is drawn from `/station/sound/state` alone and a page change stops the reading; GStreamer loaded first does not abort a ROS node (D-033) |
+| `test_lander_station.py` | MISSION ACCOMPLISHED sets `/station/attention`, latched, and leaving it clears it, told only on a change; `lander_game` migrates from version 3 as false, round-trips, and shows PLAY LUNAR LANDER only where ticked; clearing the high scores asks for the PIN (D-034) |
+| `test_lander_game.py`, `test_lander_scores.py`, `test_lander_window.py`, `test_lander_launcher.py` | the game's rules, and an autopilot landing every world; the board and the Space Cadet count; a score saved at GAME OVER or on closing mid-game; one game window, brought forward and closed by the station (`docs/lander.md`) |
 | `test_set_topics.py` | every `set_*` topic reaches the same private setter its `/joy` button does, and is idempotent |
 | `test_p2_demo.py` | the roadmap's P2 demo, executable: author through the picker, hide, search, fly to MISSION ACCOMPLISHED, restart, still there |
 | `test_packaging.py` | every file under `resources/` and `missions_seed/` is named in `setup.py`'s `package_data`, so `colcon build` actually installs it |

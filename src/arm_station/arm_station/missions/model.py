@@ -18,7 +18,7 @@ import re
 from typing import Callable
 import unicodedata
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 MIN_DIFFICULTY = 1
 MAX_DIFFICULTY = 5
@@ -62,9 +62,17 @@ def _v2_to_v3(data: dict) -> dict:
     return data
 
 
+def _v3_to_v4(data: dict) -> dict:
+    """Version 4 added the Lunar Lander button (D-034). A version 3 mission has none."""
+    data['lander_game'] = False
+    data['schema_version'] = 4
+    return data
+
+
 # Old version -> function turning a dict at that version into one at the next.
 # test_missions.py pins that every step is present.
-MIGRATIONS: dict[int, Callable[[dict], dict]] = {1: _v1_to_v2, 2: _v2_to_v3}
+MIGRATIONS: dict[int, Callable[[dict], dict]] = {1: _v1_to_v2, 2: _v2_to_v3,
+                                                 3: _v3_to_v4}
 
 
 class MissionError(ValueError):
@@ -134,6 +142,9 @@ class Mission:
     complete_image: str | None = None
     lighting: Lighting | None = None   # None: the station's dim white
     music: str | None = None           # under music/, played on a loop; None: silence
+    # A PLAY LUNAR LANDER button on the finished page, for the wait for the
+    # teacher (D-034).
+    lander_game: bool = False
     schema_version: int = SCHEMA_VERSION
 
     read_only: bool = field(default=False, compare=False)
@@ -286,6 +297,10 @@ def from_dict(data, mission_id: str | None = None) -> Mission:
         problems.append(f'music {music!r} is not a sound file inside the mission folder')
         music = None
 
+    lander_game = data.get('lander_game', False)
+    if not isinstance(lander_game, bool):
+        problems.append('lander_game must be true or false')
+
     if problems:
         raise MissionError(problems)
 
@@ -302,6 +317,7 @@ def from_dict(data, mission_id: str | None = None) -> Mission:
         complete_image=complete_image,
         lighting=lighting,
         music=music,
+        lander_game=lander_game,
         schema_version=min(version, SCHEMA_VERSION),
         read_only=version > SCHEMA_VERSION,
     )
@@ -406,6 +422,7 @@ def to_dict(mission: Mission) -> dict:
         'complete': {'image': mission.complete_image},
         'lighting': _lighting_dict(mission.lighting),
         'music': mission.music,
+        'lander_game': mission.lander_game,
     }
 
 

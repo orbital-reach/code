@@ -29,6 +29,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QActionGroup, QCheckBox,
                              QListWidget, QListWidgetItem, QMenu, QPushButton,
                              QVBoxLayout, QWidget)
 
+from arm_station.lander.scores import Board as LanderBoard
 from arm_station.missions import search
 from arm_station.missions.model import (MAX_DIFFICULTY, MIN_DIFFICULTY,
                                         MissionError)
@@ -72,6 +73,12 @@ ADD_SONG_TEXT = 'Add a song from a file...'
 SONGS_FOLDER_TEMPLATE = 'Songs are kept in {folder}'
 IDLE_CHOSEN_TEMPLATE = '“{title}” now plays between missions.'
 IDLE_NONE_TEXT = 'No music plays between missions now.'
+
+# Lunar Lander's high scores (D-034): children type names, and a grown-up
+# needs a way to wipe a board full of silly ones.
+CLEAR_SCORES_TEXT = 'Clear the Lunar Lander high scores'
+SCORES_CLEARED_TEXT = 'The Lunar Lander high scores were cleared.'
+SCORES_NOT_CLEARED_TEXT = 'The Lunar Lander high scores could not be cleared.'
 
 
 def song_title(path) -> str:
@@ -172,6 +179,8 @@ class MissionView(QWidget):
         self.options_menu.addSeparator()
         self.music_menu = self.options_menu.addMenu(IDLE_MUSIC_TEXT)
         self.music_menu.aboutToShow.connect(self.fill_music_menu)
+        self.clear_scores_action = self.options_menu.addAction(CLEAR_SCORES_TEXT)
+        self.clear_scores_action.triggered.connect(self.clear_lander_scores)
         # The PIN that guards the three above, and the station's other
         # grown-up actions (D-032). Changing it asks for it first.
         self.options_menu.addSeparator()
@@ -478,6 +487,22 @@ class MissionView(QWidget):
         self._show_undo(None, IDLE_CHOSEN_TEMPLATE.format(title=song_title(added)))
         self.fill_music_menu()
         self.idle_music_changed.emit()
+
+    # --- Lunar Lander's high scores (D-034) --------------------------------
+
+    def lander_board(self):
+        """The game's board, in the same data folder as the missions."""
+        return LanderBoard(self._store.root if self._store is not None else None)
+
+    def clear_lander_scores(self) -> None:
+        if not pin_dialog.require(self, 'clear the Lunar Lander high scores'):
+            return
+        try:
+            self.lander_board().clear()
+        except OSError:
+            self._show_undo(None, SCORES_NOT_CLEARED_TEXT)
+            return
+        self._show_undo(None, SCORES_CLEARED_TEXT)
 
     # --- selection --------------------------------------------------------
 

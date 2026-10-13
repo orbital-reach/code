@@ -80,6 +80,11 @@ LIDAR_CLEAR_TOPIC = '/station/lidar/clear'
 # builder started after the GUI still learns it.
 LIDAR_STEP_MODE_TOPIC = '/station/lidar/step_mode'
 
+# True while a finished mission wants the teacher (D-034). LATCHED: it is
+# state, and the teacher's light, whatever node ends up owning it, has to
+# find it on starting up after the GUI.
+ATTENTION_TOPIC = '/station/attention'
+
 
 class StationBridge(QObject):
 
@@ -265,6 +270,7 @@ class StationBridge(QObject):
         self._node.create_subscription(
             String, SOUND_STATE_TOPIC,
             lambda msg: self.sound_state_changed.emit(str(msg.data)), LATCHED)
+        self._attention_pub = self._node.create_publisher(Bool, ATTENTION_TOPIC, LATCHED)
 
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self._node)
@@ -488,6 +494,12 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._say_stop_pub.publish(Empty())
+
+    def publish_attention(self, wanted: bool) -> None:
+        """Whether a finished mission is calling the teacher (D-034)."""
+        if self._node is None:
+            return
+        self._attention_pub.publish(Bool(data=bool(wanted)))
 
     def request_lidar_clear(self) -> None:
         """Ask the lidar's cloud_builder to start its cloud over."""

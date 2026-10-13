@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "first_flight",
   "name": "First Flight",
   "difficulty": 1,
@@ -40,5 +40,6 @@
     "image": "images/complete.png"
   },
   "lighting": null,
-  "music": null
+  "music": null,
+  "lander_game": false
 }

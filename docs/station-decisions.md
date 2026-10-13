@@ -1657,11 +1657,74 @@ default output is not, which points at choosing a PipeWire sink by name.
 ### D-034 · A finished mission calls the teacher; Lunar Lander while the students wait
 *2026-10-13*
 
-**Stub, claiming the number** (CLAUDE.md: a number is taken by committing its
-entry). Being built: `/station/attention` true while MISSION ACCOMPLISHED is
-showing, for a teacher's light later; and, where a mission's editor ticks it,
-a PLAY LUNAR LANDER button there that opens a game window with high scores.
-The full entry replaces this one when it lands.
+The operator wants the teacher alerted when a group finishes a mission -
+how is not decided yet, "probably some sort of physical light" - and, as an
+option per mission, a button on the finished page that opens a Lunar Lander
+game in its own window for the students to play while they wait. Closing the
+window stops it. The game opens on its high scores, with a START button and
+a name box; no name makes the player "Space Cadet N", counted. "A newer
+version" of the game was asked for. `docs/lander.md` has the rest.
+
+- **The alert is `/station/attention`, latched, true from MISSION
+  ACCOMPLISHED until it is left.** The topic had sat in the contracts as an
+  unbuilt stub since P0. Nothing listens yet: the light is a node to come,
+  and invariant 5 keeps the GUI off it. Latched because it is state, and a
+  light node started after the GUI must find it.
+- **The game is its own process**, `python3 -P -m arm_station.lander`,
+  started by the GUI with PR_SET_PDEATHSIG, as RViz is. In the GUI's event
+  loop, its 60 Hz redraw would sit between the station's `/joy` timer and
+  the arm, which counts input older than 0.2 s as let go. A crashed game
+  takes only its own window with it.
+- **One window at a time.** A second press brings it forward (SIGUSR1),
+  ignored for its first 3 s and until the game has a handler, because
+  SIGUSR1's default action ends a process. **Leaving the finished page
+  closes the game** (SIGTERM; the game saves a game in progress first), so
+  a forgotten game never covers the next group's mission. That part was the
+  assistant's choice, not the operator's; one line in `station_app` if unwanted.
+- **PyQt5 and QPainter only**: nothing to install, and it runs offscreen for
+  tests (invariant 3). A frame takes 2.8 ms to draw at 1120x700 and 4.1 ms
+  at 1920x1080 on the OptiPlex (median, offscreen, 2026-10-13), against
+  16.7 ms at 60 Hz.
+- **Made easier than the 1979 game, for children**: the lander rights itself
+  when let go, so it cannot tumble; three landers, with the tank refilled
+  each try; stars to collect for points and fuel; a new world after each
+  landing (the Moon, Mars, Europa, Titan, Io), each with its own gravity and
+  wind, then round again, heavier. Pads x1, x2 and x5, the x5 narrowest.
+  Landing limits are generous: 45 down, 30 sideways, 20 degrees of lean.
+  The lean limit was 12 until a test autopilot leaning into Europa's gusts
+  crashed with half a tank; at 20 it lands two laps of every world on six
+  grounds with a quarter of the tank left at least (`test_lander_game.py`).
+- **The tick is mission schema 4**, `lander_game`, false for every version 3
+  mission and for a new one: a mission offers a game only when a grown-up
+  chose that it should.
+- **Scores live at `$ARM_STATION_DATA/lander/scores.json`** (invariant 1),
+  rewritten whole through a rename. The best 100 are kept and 10 shown.
+  Options can clear them behind the PIN (D-032), keeping the old file as
+  `scores.cleared.json`, because children type names.
+- **A score is recorded at GAME OVER, or when the window is closed with
+  points on it**, so a teacher closing the game does not cost a child their
+  score.
+
+**Rejected:**
+- The game inside the station's window or process: the `/joy` timer above.
+- pygame or a browser game: a new dependency (the OptiPlex has apt's
+  `python3-pygame`, but no `package.xml` or `bootstrap.sh` installs it),
+  and invariant 3 for pygame.
+- The F310 gamepad in the game: it reaches the station as ROS
+  `/station/gamepad/joy`, and the station turns it into arm moves while it
+  is switched on. Playing would fly the arm. Keyboard, mouse and the
+  on-screen buttons only, for now.
+- Sound in the game: invariant 5 would put it through the `sound` node, and
+  it was not asked for.
+- One shared tank for the whole game, as in the original: a child's first
+  crash would end it.
+
+**What would overturn it:** children who cannot land on the Moon (loosen the
+limits or slow the gravity in `game.py`, whose test autopilot will say if a
+change makes a world impossible); a station screen where the game window
+opens behind the station's (GNOME's focus rules, untested); or a teacher's
+light that needs more than true and false, which points at an
+`arm_interfaces` message rather than meaning inside a Bool.
 
 ### D-035 · SET REST POSE and GO TO REST POSE in the ARM VIEW
 *2026-10-13 — STUB, claimed before the code cites it.*

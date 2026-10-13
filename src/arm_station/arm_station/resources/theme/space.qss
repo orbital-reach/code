@@ -708,3 +708,131 @@ QLabel#toolLabel {
     padding-left: 6px;
 }
 
+
+/* PLAY LUNAR LANDER on the finished page (D-034). Amber, so it reads as a
+   different kind of button from CHOOSE ANOTHER MISSION beside it. */
+QPushButton#missionGameButton {
+    font-size: 15px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    border-radius: 5px;
+    padding: 10px 18px;
+    background-color: $panel_light;
+    color: $warn;
+    border: 1px solid $warn;
+}
+
+QPushButton#missionGameButton:hover { background-color: $warn; color: $bg_deep; }
+
+/* ---- Lunar Lander's own window (D-034) ------------------------------------
+   The game draws itself (lander/app.py); these are its start page. */
+
+QWidget#landerStartPage {
+    background-color: $bg_deep;
+}
+
+QLabel#landerTitle {
+    color: $accent;
+    font-size: 46px;
+    font-weight: bold;
+    letter-spacing: 8px;
+}
+
+QLabel#landerTagline {
+    color: $muted;
+    font-size: 17px;
+}
+
+QLabel#landerScoresTitle {
+    color: $warn;
+    font-size: 20px;
+    font-weight: bold;
+    letter-spacing: 4px;
+}
+
+QFrame#landerScores {
+    background-color: $panel;
+    border: 1px solid $border;
+    border-radius: 10px;
+}
+
+QLabel#landerScoreHead {
+    background-color: transparent;
+    color: $muted;
+    font-size: 13px;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+QLabel#landerScoreCell {
+    background-color: transparent;
+    color: $text;
+    font-size: 19px;
+}
+
+QLabel#landerScoreNew {
+    background-color: transparent;
+    color: $warn;
+    font-size: 19px;
+    font-weight: bold;
+}
+
+QLabel#landerScoreEmpty {
+    background-color: transparent;
+    color: $muted;
+    font-size: 18px;
+    padding: 18px;
+}
+
+QLabel#landerResult {
+    color: $ok;
+    font-size: 20px;
+    font-weight: bold;
+}
+
+QLabel#landerNameCaption {
+    color: $text;
+    font-size: 18px;
+}
+
+QLineEdit#landerName {
+    font-size: 20px;
+    padding: 8px 12px;
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $accent_dim;
+    border-radius: 6px;
+}
+
+QLineEdit#landerName:focus { border: 1px solid $accent; }
+
+QPushButton#landerStart {
+    font-size: 24px;
+    font-weight: bold;
+    letter-spacing: 4px;
+    padding: 10px 40px;
+    background-color: $accent_dim;
+    color: $text;
+    border: 1px solid $accent;
+    border-radius: 8px;
+}
+
+QPushButton#landerStart:hover { background-color: $accent; color: $bg_deep; }
+
+QLabel#landerHelp {
+    color: $muted;
+    font-size: 15px;
+}
+
+QPushButton#landerClose {
+    font-size: 13px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    padding: 6px 14px;
+    background-color: $panel_light;
+    color: $muted;
+    border: 1px solid $border;
+    border-radius: 5px;
+}
+
+QPushButton#landerClose:hover { color: $text; border: 1px solid $accent_dim; }

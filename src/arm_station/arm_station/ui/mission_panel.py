@@ -29,6 +29,13 @@ the sound node through `speak_requested`, and is drawn from the node's
 answer (`set_sound_state`): hidden while there is no voice, STOP while it
 reads. Leaving a page stops the reading, so a child who presses NEXT halfway
 through hears the new page's words or none, never the old page's.
+
+**A finished mission calls the teacher (D-034).** `attention_changed` goes
+true when MISSION ACCOMPLISHED comes up and false when it is left, and the
+station publishes it as `/station/attention` for a teacher's light. Where the
+mission's editor ticked it, the page also offers PLAY LUNAR LANDER for the
+wait: `game_requested` asks the station to open the game's window, and
+leaving the page closes it again (station_app).
 """
 
 from PyQt5.QtCore import QSize, Qt, pyqtSignal
@@ -58,6 +65,7 @@ NEXT_TEXT = 'NEXT'
 FINISH_TEXT = 'FINISH'
 BACK_TEXT = 'BACK'
 DONE_TEXT = 'CHOOSE ANOTHER MISSION'
+GAME_TEXT = 'PLAY LUNAR LANDER'
 LISTEN_TEXT = 'LISTEN'
 STOP_LISTENING_TEXT = 'STOP'
 
@@ -202,6 +210,11 @@ class MissionPanel(QFrame):
     # LISTEN and STOP (D-033): the words to read, and stop reading them.
     speak_requested = pyqtSignal(str)
     stop_speaking_requested = pyqtSignal()
+    # The teacher is wanted: true on MISSION ACCOMPLISHED, false once it is
+    # left. Emitted only when it changes (D-034).
+    attention_changed = pyqtSignal(bool)
+    # PLAY LUNAR LANDER, on a finished mission that offers it (D-034).
+    game_requested = pyqtSignal()
 
     def __init__(self, store=None, parent=None):
         super().__init__(parent)
@@ -215,6 +228,7 @@ class MissionPanel(QFrame):
         # this knows a page may be being read when the page changes.
         self._sound_state = sound_state.NO_VOICE
         self._asked_to_speak = False
+        self._attention = False
 
         self.title_label = QLabel(PANEL_TITLE)
         self.title_label.setObjectName('panelTitle')
@@ -241,6 +255,9 @@ class MissionPanel(QFrame):
         self.next_button.clicked.connect(self.next_step)
 
         self.complete_page = _FlowPage()
+        self.game_button = self.complete_page.add_button(GAME_TEXT, 'missionGameButton')
+        self.game_button.clicked.connect(self.game_requested)
+        self.game_button.setVisible(False)
         self.done_button = self.complete_page.add_button(DONE_TEXT, 'missionGoButton')
         self.done_button.clicked.connect(self.back_to_select)
 
@@ -335,6 +352,7 @@ class MissionPanel(QFrame):
         self.title_label.setText(PANEL_TITLE)
         self.select_view.reload()
         self.stack.setCurrentIndex(PAGE_SELECT)
+        self._set_attention(False)
         self.mission_closed.emit()
 
     # --- authoring --------------------------------------------------------
@@ -401,8 +419,22 @@ class MissionPanel(QFrame):
         self.complete_page.heading.setText(COMPLETE_HEADLINE)
         self.complete_page.set_body(self._mission.name)
         self.title_label.setText(COMPLETE_TITLE)
+        self.game_button.setVisible(bool(getattr(self._mission, 'lander_game', False)))
         self.stack.setCurrentIndex(PAGE_COMPLETE)
+        self._set_attention(True)
         self.mission_completed.emit(self._mission)
+
+    # --- calling the teacher (D-034) --------------------------------------
+
+    @property
+    def wants_attention(self) -> bool:
+        """Whether this panel is asking for the teacher now."""
+        return self._attention
+
+    def _set_attention(self, on: bool) -> None:
+        if on != self._attention:
+            self._attention = on
+            self.attention_changed.emit(on)
 
     # --- reading aloud (D-033) --------------------------------------------
 
