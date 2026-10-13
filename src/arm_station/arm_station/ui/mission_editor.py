@@ -63,9 +63,16 @@ SCRATCH_PREFIX = 'arm_station_editor_'
 
 
 def _ask_for_a_picture(parent):
-    """The real file picker. Replaced wholesale in tests - see the module docstring."""
+    """The real file picker. Replaced wholesale in tests - see the module docstring.
+
+    Qt's own dialog, on the top-level window, never GNOME's native one: that
+    attaches itself to whichever inner panel asked, GNOME then stacks it
+    BEHIND the station, and the station waits on a dialog nobody can see.
+    It happened with the colour picker on 2026-10-12 (lighting_editor.py).
+    """
     path, _ = QFileDialog.getOpenFileName(
-        parent, 'Choose a picture', str(Path.home()), PICTURE_FILTER)
+        parent.window() if parent is not None else None, 'Choose a picture',
+        str(Path.home()), PICTURE_FILTER, options=QFileDialog.DontUseNativeDialog)
     return path or None
 
 

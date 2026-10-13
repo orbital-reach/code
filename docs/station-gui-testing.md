@@ -1365,6 +1365,35 @@ ModuleNotFoundError: No module named 'ament_index_python'
   `~/.ros/log/python3_<pid>_<ms>.log` (find it by `grep -l gripper_teleop`
   over the files newer than the launch).
 
+### A native dialog hides behind the station and freezes it (2026-10-12)
+
+**Symptom:** the station stops responding to clicks right after a button that
+opens a dialog (here the mission editor's lighting "Custom..." colour picker),
+and no dialog is to be seen. The process is not hung: its main thread sits in
+`poll_schedule_timeout` (`ps -L -o tid,stat,wchan:24 -p <pid>`), which is Qt
+waiting inside a modal dialog's own event loop. Find the dialog with:
+
+```
+xwininfo -root -tree | grep -i "choose a"
+```
+
+It showed two windows: Qt's own, `"Choose a colour": ("station" "Arm Station")
+100x30`, **unmapped**, and GNOME's native one, `"Choose a colour": ("python3"
+"Python3")`, mapped but **behind the Operations window**. Its `WM_TRANSIENT_FOR`
+was not the station's top-level window but an inner panel (628x332): the ARM
+VIEW embeds RViz (D-018), which makes the station's panels native windows, and
+the native dialog attached to the panel that asked. GNOME only keeps a dialog
+in front of a real top-level window.
+
+**Getting out of it:** Alt+Tab to "Choose a colour", then Cancel.
+
+**The fix** (both pickers, the colour one and the editor's picture one): Qt's
+own dialog, `DontUseNativeDialog`, on `parent.window()`. Both are readable
+under `space.qss` (rendered headless). `test_lights_station.py` and
+`test_mission_editor.py` pin it; against the old code both tests fail. **Any
+new dialog: same two rules.** The picture picker had the same exposure since
+D-018 and had not been tried since.
+
 ## 5. What the Pi actually has
 
 ```

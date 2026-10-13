@@ -56,8 +56,17 @@ PRESETS = (
 
 
 def _ask_for_a_color(parent, current):
-    """The real colour picker. Replaced wholesale in tests."""
-    color = QColorDialog.getColor(QColor(*current), parent, 'Choose a colour')
+    """The real colour picker. Replaced wholesale in tests.
+
+    Qt's own dialog, on the top-level window. GNOME's native one froze the
+    station on 2026-10-12: it attached itself to the inner panel that asked
+    (a native window, because the ARM VIEW embeds RViz), GNOME stacked it
+    behind the Operations window, and the station sat waiting on a dialog
+    nobody could see. docs/station-gui-testing.md section 4.
+    """
+    color = QColorDialog.getColor(
+        QColor(*current), parent.window() if parent is not None else None,
+        'Choose a colour', QColorDialog.DontUseNativeDialog)
     return (color.red(), color.green(), color.blue()) if color.isValid() else None
 
 

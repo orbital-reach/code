@@ -258,3 +258,22 @@ def test_no_test_lights_button_on_a_station_without_lights(store, qapp):
     editor = MissionEditor(store)
     editor.set_light_strips([], can_test=False)
     assert editor.lighting.test_button.isHidden()
+
+
+def test_the_colour_picker_is_qts_own_on_the_top_level_window(editor, monkeypatch):
+    """GNOME's native picker froze the station on 2026-10-12: attached to an
+    inner panel, it was stacked behind the Operations window, unseen."""
+    from PyQt5.QtGui import QColor
+    from PyQt5.QtWidgets import QColorDialog
+    from arm_station.ui.lighting_editor import _ask_for_a_color
+    seen = {}
+
+    def fake(color, parent, title, options):
+        seen.update(parent=parent, options=options)
+        return QColor(1, 2, 3)
+
+    monkeypatch.setattr(QColorDialog, 'getColor', fake)
+    row = editor.lighting.all_row
+    assert _ask_for_a_color(row, (0, 0, 0)) == (1, 2, 3)
+    assert seen['parent'] is row.window() and seen['parent'].isWindow()
+    assert seen['options'] & QColorDialog.DontUseNativeDialog

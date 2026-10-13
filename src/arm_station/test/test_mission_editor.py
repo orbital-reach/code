@@ -303,3 +303,21 @@ def test_an_editor_with_nowhere_to_save_says_so(qapp):
     fill(editor)
     assert editor.save() is False
     assert editor.problems
+
+
+def test_the_picture_picker_is_qts_own_on_the_top_level_window(editor, monkeypatch):
+    """The native one attaches to the inner panel that asked, and GNOME can
+    stack it behind the station: the colour picker froze it that way on
+    2026-10-12 (test_lights_station.py)."""
+    from PyQt5.QtWidgets import QFileDialog
+    from arm_station.ui.mission_editor import _ask_for_a_picture
+    seen = {}
+
+    def fake(parent, caption, directory, filter_, options=None):
+        seen.update(parent=parent, options=options)
+        return '', ''
+
+    monkeypatch.setattr(QFileDialog, 'getOpenFileName', fake)
+    assert _ask_for_a_picture(editor.briefing_picture) is None
+    assert seen['parent'] is editor.briefing_picture.window() and seen['parent'].isWindow()
+    assert seen['options'] & QFileDialog.DontUseNativeDialog
