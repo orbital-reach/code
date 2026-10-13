@@ -1289,7 +1289,14 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
   Run end to end against the real lidar with the arm model at HOME
 - [x] The mount's yaw: -90 deg, checked 2026-10-12 by a hand on a known side
   and by the slice landing on the arm's own column
-- [ ] A permanent mount in the URDF, where MoveIt and PARK can see it
+- [x] The lidar as a tool in the description (D-031): `lidar_mount rplidar_c1`,
+  a box with `lidar_link`, guarded, with `park_positions_lidar` (FK only;
+  NOT RUN ON THE ARM). Its numbers become the real bracket's when there is one
+- [x] TOOL dropdown in the ARM VIEW (D-031): remembered, switched by arm_power
+  at any time; with the lidar the stack runs it, its driver on the Pi included
+- [x] Step & scan (D-031): stepped driving and still-only scans, or neither
+- [x] A PIN before grown-ups' actions (D-032)
+- [ ] Run on the arm: a tool switch, and PARK with the lidar, watched
 - [ ] Later, maybe: a cameras-window tab given over to an RViz with the cloud
 
 ## P5 — Deployment + hardware seams · `IN PROGRESS`

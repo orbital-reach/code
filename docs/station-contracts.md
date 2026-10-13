@@ -85,6 +85,9 @@ intended to land on button 4 as reserved.
 | `/station/arm/screen_request` | `std_msgs/Bool` (true = fly the arm on the screen, false = the real arm) | reliable, depth 1, **volatile** | the GUI (D-028) |
 | `/station/arm/power` | `std_msgs/String` | transient-local, depth 1 | `arm_power` |
 | `/station/lidar/clear` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (CLEAR SCAN); `arm_lidar`'s `cloud_builder` answers by emptying `/lidar/cloud` |
+| `/station/lidar/step_mode` | `std_msgs/Bool` (true = Step & scan) | transient-local, depth 1 | the GUI (D-031); `cloud_builder` keeps only still scans while true |
+| `/station/arm/tool_request` | `std_msgs/String` (`flexible_gripper`, `lidar` or `none`) | reliable, depth 1, **volatile** | the GUI's TOOL dropdown (D-031); `arm_power` answers |
+| `/station/arm/tool` | `std_msgs/String` | transient-local, depth 1 | `arm_power`: the tool the station runs with |
 | `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
 | `/station/lights/scene` | `arm_interfaces/LightScene` | transient-local, depth 1, **latched on purpose** | the GUI (D-030) |
 | `/station/lights/state` | `std_msgs/String` | transient-local, depth 1 | `lights` |

@@ -352,3 +352,33 @@ everything, and took the results with it. Start the binary itself
 (`/opt/ros/jazzy/lib/robot_state_publisher/robot_state_publisher`), and
 write results to a file, not only to a pipe.
 
+## 11. The lidar as a tool, and Step & scan (built 2026-10-12, D-031)
+
+**Picked in the station.** The ARM VIEW's TOOL dropdown (Gripper, Lidar,
+Nothing) asks `arm_power`, which saves the choice
+(`~/.config/arm_station/tool`), takes that tool's PARK pose and restarts the
+stack. With Lidar, the stack builds the description with
+`lidar_mount:=rplidar_c1` and starts the slice view, the cloud builder and
+`lidar_remote`, which runs the driver on the camera Pi over SSH for as long
+as the stack runs. No hand-run session is needed any more, and the TF
+stopgap (`lidar_mount` node, `mounts.yaml`) is only for a lidar not in the
+description.
+
+**PARK with the lidar** is `park_positions_lidar`, joint4 at 25 deg: by FK
+the lidar stays >= 23.6 mm off the table all the way down. The gripper's pose
+would leave it 2.8 mm into the table. NOT RUN ON THE ARM.
+
+**Step & scan** (on by default): a held push moves 0.4 s, then holds 1.0 s
+for the cloud builder's 0.5 s still wait and a scan, and repeats. Off, the
+panel drives normally and every scan with a fresh pose is kept.
+
+**Checked, not on the arm:** `lidar_remote` against the real Pi (9.98 Hz;
+SIGTERM to it left the lidar silent, its port free and nothing on the Pi);
+the mock stack with `lidar_mount:=rplidar_c1` on a private domain (teleop's
+PARK key `lidar`, `lidar_link` 31.7 mm out, turned -90 deg; the Pi's driver
+stopped with the stack).
+
+**Traps found building it**, both caught by test_lidar_remote.py before the
+Pi: a background job in a bash with no job control gets `/dev/null` for its
+stdin, so a watch on the link's stdin saw it close at once; and that watch's
+`cat` then held the link's output open after the driver had gone.

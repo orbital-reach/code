@@ -1479,3 +1479,83 @@ scene from cold is up to four HTTP calls per strip, about 24 for six strips
 (ESTIMATED; not timed), which would point at one firmware endpoint that
 takes a whole scene. Or an ESP32 that cannot hold its Wi-Fi in the trailer,
 which would point at a wired link.
+
+### D-031 · The tool on the flange is a choice in the station, remembered
+*2026-10-12*
+
+The operator wants a dropdown in the ARM VIEW to say what is on the arm:
+the flexible gripper, the lidar, or nothing. The station must then expect
+it, draw it, guard it and park with it, and with the lidar show the point
+cloud and offer a step-and-scan way of driving. The choice is remembered
+between restarts and can be made at any time. Gripper and lidar together is
+not offered.
+
+- **One word, saved where the launchers read it.** `power/tool.py` writes
+  `~/.config/arm_station/tool`; `scripts/station_env.sh` reads it before
+  ros.env, so it wins over ros.env's `ARM_END_EFFECTOR` at the icon, and
+  `arm_stack.sh`'s `tool_args` turns it into description args.
+- **The lidar is not an end effector.** Every launch file reads "end_effector
+  is not none" as "a gripper to drive", so the lidar setup is
+  `end_effector none` plus a new `lidar_mount rplidar_c1`: a box of the C1's
+  listed size on the flange, with `lidar_link` in its scan plane. The body
+  guard sees it with no teleop change. A lidar beside a gripper is refused.
+- **PARK has its own pose for it.** By FK the lidar ends 37.4 mm into the
+  table on the bare pose and 2.8 mm on the gripper's; `park_positions_lidar`
+  (joint4 25 deg) keeps it >= 23.6 mm above all along the line. NOT RUN ON
+  THE ARM.
+- **arm_power owns the switch,** as it owns every stack swap: a request on
+  `/station/arm/tool_request` saves the choice, takes that tool's PARK pose
+  (refusing a tool with none) and restarts the stack in whatever mode it is
+  in. **It never says CONNECTING**: the panel presses HOME on CONNECTING ->
+  ON_PARKED after its operator once asked for ON, a flag nothing clears, so
+  a tool change saying CONNECTING would move an arm nobody asked to move.
+- **With the lidar, the stack runs the lidar too**: its slice view, cloud
+  builder and `lidar_remote`, which pipes the driver to the camera Pi over
+  SSH and stops it when the stack stops. Nothing is installed on the Pi.
+- **Step & scan**, a box beside the dropdown, on by default and remembered:
+  held motion goes out in steps, 0.4 s moving and 1.0 s held (both
+  ESTIMATED), and the cloud keeps only still scans. Off: normal driving, and
+  every scan with a fresh pose is kept. The operator chose this because the
+  arm's motion is not yet smooth enough to trust scans taken moving.
+
+The commits that built this (debb099, 4161636, 756449e, 7941091) say D-030
+in their messages; D-030 is the room's lighting, and this is D-031.
+
+**Rejected:**
+- Detecting the tool. The gripper could be asked if it answers, but nothing
+  can tell a lidar on the flange from one on the desk; the dropdown is the
+  operator's word.
+- `lidar` as an end effector value: six launch files would have needed a
+  "which tools are grippers" test instead of `!= none`.
+- Parking before a switch. A stack restart does not move the arm, and the
+  operator asked for switching at any time.
+
+**What would overturn it:** a lidar mount that is not temporary. Its real
+bracket replaces the box's numbers in `rplidar_c1.yaml`, and its PARK pose
+needs a watched run on the arm.
+
+### D-032 · A PIN guards grown-ups' actions
+*2026-10-12*
+
+The operator: "make certain gui actions password protected ... a simple 4
+letter pass ... you can edit the pass later". Asked before TURN ARM OFF,
+SHUT DOWN, the TOOL dropdown and the mission Options menu's New, Edit and
+Delete; "maybe more to come", and each is one line to add
+(`ui/pin_dialog.py`).
+
+- **Four letters or digits, case-insensitive**, a salted PBKDF2 hash in
+  `~/.config/arm_station/pin`, mode 600. A lock that shuts out the teacher
+  over the caps key is worse than one a little easier to guess. It keeps
+  children out, not attackers: deleting the file resets it.
+- **No PIN yet: the first protected action asks for one to be chosen.**
+  Whoever sets the station up is the grown-up it is for.
+- **Changed from the Options menu**, after the current PIN.
+- **Each action asks, every time.** No unlocked window a child could follow
+  a teacher into.
+- **A dialog**, unlike the rest of the mission view, which avoids modals in
+  front of children: these are grown-ups' actions, like TURN ARM OFF's
+  existing confirmation, which still follows the PIN.
+
+**Rejected:** TURN ARM ON behind the PIN (it only moves the arm home, and a
+station that cannot be started is worse); a PIN in ros.env, readable as
+text.
