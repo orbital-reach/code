@@ -1831,6 +1831,10 @@ numbers are in `docs/mycobot-hardware.md` section 14.
 
 **Known limits:** joints 4 and 5 cannot be read (their replies arrive
 corrupt on the Jetson's copy of the bus) and joint 6 reports no current.
+**Joint 2 goes unreadable too, and silently**: 99.8% of its replies intact
+in the morning's drive, 1.6% in the live test that evening, which did not
+fire (section 14 of the hardware doc; why is a hypothesis, its servo's
+clock drifting as it warms).
 A soft object, and the table hits through the gripper's loose mount, never
 reached CONTACT. The limits come from one drive. Whether PARK's landing on
 the table would trip it is not known; it is ignored in PARK.

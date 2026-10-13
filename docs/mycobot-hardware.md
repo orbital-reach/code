@@ -21,8 +21,9 @@
 > port is unusable for the first ~80-90 s of a cold boot.
 > Section 14 (2026-10-13) is MIXED: the servo status rows marked CHECKED,
 > the recordings and the detector's replay of them are EMPIRICAL, and so is
-> the stack's rehearsal against a fake arm; the detector running on the
-> real arm is FORWARD-LOOKING until it has (D-036).
+> the stack's rehearsal against a fake arm, and the live test on the arm,
+> which did not fire: joint 2 had gone unreadable (D-036). Why it goes
+> unreadable is a HYPOTHESIS, marked as such.
 
 The real arm, and the one machine in this project we did not build. Everything
 before it — the URDF, the controllers, `cartesian_teleop`, the station GUI — was
@@ -3680,6 +3681,62 @@ hold pose is 86 deg from the command ... not commanded" and halted.
 
 **Not yet run on the real arm.** The live test is approved like the others.
 
+### The live test: it did not fire, and joint 2 had gone unreadable (2026-10-13)
+
+Approved by the operator, who was at the arm. Built into `~/arm_ws/install`
+and checked to import; relay with `--tap`, which served 9000 and 9001 - the
+first time the new relay ran on the Jetson's own Python. The bridge logged
+`servo-bus stream at 192.168.50.2:9001: contact detection is on`. The
+operator drove, then pushed into something firm, and reported: **"it didnt
+read contact"**. Neither did the replay of the recording
+(`~/arm_captures/2026-10-13_detector_live_tap.log`): no change at all.
+
+**Joint 2 could not be read.** Its replies began 1737 times and arrived
+intact 27 times, and those 27 are chance checksum passes (current 31877, a
+gap of 202 deg). Across the day:
+
+| recording | joint 2 replies intact | joint 2 temperature |
+|---|---|---|
+| normal drive, 14:14 | 6262 of 6274, 99.8% | 33 C, median |
+| hits, 14:44 | 1276 of 1891, 67% | 39 C |
+| live test, 16:53 | 27 of 1737, 1.6% | 46 C |
+
+What the station sent was the same all three times (send_angles,
+get_angles, gripper reads). The damage has a shape: the first 15 bytes of a
+damaged reply are sound - which is where those temperatures come from - and
+the tail carries 80, 81, 84 where 00, 01, 04 belong, bit 7 set:
+
+```
+ff ff 02 11 00 f1 08 00 00 58 00 7a 2e 00 00 80 e3 84 82 80 82
+```
+
+**Hypothesis, NOT tested:** bit 7 is the last bit of each byte on the wire,
+and errors there are the classic sign of a sender's clock off from the
+receiver's. Joint 2's servo may drift as it warms, until the Jetson's copy
+of the bus reads it wrong; joints 4 and 5, corrupt all day, may simply be
+further off. The servo 2 "current" glitches of 128-131 in the hits
+recording are 1-3 with bit 7 set, the same signature. The board itself
+still hears joint 2: every bridge report in the session says 0 bad reads,
+and get_angles carries joint 2's angle, which the board reads from the
+servo. The test
+that would settle it: joint 2's intact rate at idle, cold and then warm,
+nothing else changed.
+
+**What the readable joints saw of the pushes** stayed inside normal driving:
+joint 3 rose in bursts at 104-109, 114-117 and 121-133 s to a current of 9
+and a gap of 2.3 deg (CONTACT: over 14, or 3.0 deg); joint 1 barely moved.
+A push down through the gripper loads joint 2 most, the one joint the
+detector was blind to, and the operator said on 2026-10-13 that the gripper
+is not rigidly attached, which softens what reaches the others. The
+afternoon's table hits, with joint 2 two-thirds readable, did not stand
+out either.
+
+**So as built, D-036 catches a firm hit carried by joints 1 or 3, and says
+nothing when joint 2 is the one pushing and has gone unreadable - which it
+does not report.** Next, in order: the detector saying when a watched joint
+has gone unreadable, so blindness is never silent; then the cold/warm idle
+test of the hypothesis.
+
 ### The servos' own protection: inferred, not measured
 
 The factory table (section 10; `scripts/mycobot_servo_params.py`) matches
@@ -3703,5 +3760,6 @@ out.
 3. ~~**Driven into things**~~ **DONE 2026-10-13**, above: the desk hit seen
    on joint 1, current first; the table hits not told apart from normal moves.
 4. ~~**Build it.**~~ Stage 1 and stage 2 **DONE 2026-10-13**, above.
-5. **Run it on the arm**, approved by the operator: drive normally (no
-   false alarms), then into something firm (CONTACT, then HARD and a halt).
+5. ~~**Run it on the arm**~~ **DONE 2026-10-13**, above: it did not fire.
+6. **Say when a watched joint is unreadable**, then test joint 2's
+   cold/warm hypothesis at idle.
