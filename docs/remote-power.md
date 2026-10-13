@@ -10,6 +10,12 @@
 > `firmware/remote_power/` is unchanged, and the station's ESP32 code is in
 > git history (`09b0c03` and before).
 >
+> **2026-10-12: the board itself has a new job.** The same ESP32 (MAC
+> `88:57:21:b1:99:a4`) was reflashed with `firmware/led_strips/` and now
+> drives the LED strips over DMX, answering as `led-strips.local`
+> (`docs/led-strips/`). Reattaching it as the waker means flashing
+> `firmware/remote_power/` back over that.
+>
 > STATUS: MIXED. **Section 2 and the stage 1 result in section 7 are
 > EMPIRICAL**, measured on the camera Pi on 2026-09-29. **The GPIO3 wake works on
 > this board.** Section 11 (the ESP32, flashed and answering on the network) is
@@ -517,6 +523,10 @@ still a problem to solve.**
   worth building. That is the outcome to hope for.
 
 ## 11. The ESP32 on hand (measured 2026-09-29)
+
+> **Reused 2026-10-12** as the LED strip controller (`firmware/led_strips/`,
+> `led-strips.local`). The board facts below still hold; the firmware and the
+> relay on GPIO26 do not.
 
 **Board:** a WROOM-32 module, `ESP32-D0WD-V3` rev 3.1, 4 MB flash, MAC
 `88:57:21:b1:99:a4`, on a dev board with a CP2102 USB bridge (`10c4:ea60`,

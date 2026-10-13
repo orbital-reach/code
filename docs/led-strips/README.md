@@ -1,9 +1,12 @@
 # LED strips: the 12-channel DMX decoder
 
-> STATUS: REFERENCE. Transcribed from the vendor's manual, saved 2026-10-12.
-> **Nothing below has been checked on our decoder yet.** The firmware that
-> drives it, and the whole wiring chain from the ESP32 to the strips, are in
-> `firmware/led_strips/led-strips.yaml`.
+> STATUS: MIXED. Transcribed from the vendor's manual, saved 2026-10-12.
+> **EMPIRICAL, 2026-10-12, on output 4 only:** the built-in solid red, green
+> and blue effects showed the right colours; then, in DMX mode at address 001
+> (switch 1 down, 2-10 up), the ESP32's red-green-blue test cycled in that
+> order and the green light flashed. Everything else is the manual's word.
+> The firmware that drives it, and the whole wiring chain from the ESP32 to
+> the strips, are in `firmware/led_strips/led-strips.yaml`.
 
 The manual is a scan, so nothing in it can be searched. What matters is
 written out as text below.
@@ -52,14 +55,16 @@ runs its own effects (next section).
 
 Within an output, the firmware assumes R, G, B in that order. Page 3's
 diagram labels each output's four terminals, but the print is too small to
-read with confidence. The firmware's "Test red-green-blue" effect checks it.
+read with confidence. The firmware's "Test red-green-blue" effect checks it:
+**on output 4 it showed red, green, blue in that order (2026-10-12).**
 
 ## Indicator lights (page 4)
 
 The red light is power. The troubleshooting table reads "red indication light
 is on, green indication light not flash" as "dip switch is not in correct", so
-**green flashing should mean DMX is being received**. That is an inference
-from one table row, not stated outright; confirm it on the first run.
+**green flashing should mean DMX is being received**. That was an inference
+from one table row; **confirmed 2026-10-12**: it flashed while the ESP32 was
+sending.
 
 ## Built-in effects: a test with no ESP32 (page 2)
 
@@ -98,3 +103,28 @@ the address again: for decoder 1, switch 1 down and switches 2-10 up.**
 - What it does when the DMX signal stops: holds the last colours, or goes
   dark. This decides what the strips do while the ESP32 reboots.
 - The PWM frequency, which matters if a strip is in a camera's view.
+
+## Checking it from the OptiPlex (run 2026-10-12)
+
+The board answers as `led-strips.local` (192.168.0.180 by DHCP, the address
+the remote-power firmware also got). Without the password the web server
+answers 401, which is the cheapest "is it up" check:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://led-strips.local/
+```
+
+With it, read a strip or drive one. The password goes to curl on stdin
+(`-K -`), so it shows up in neither the output nor the process list:
+
+```bash
+S=firmware/led_strips/secrets.yaml
+PW=$(sed -n -E "s/^web_password:[[:space:]]*[\"']?([^\"']*)[\"']?[[:space:]]*$/\1/p" $S)
+printf 'user = "admin:%s"\n' "$PW" | curl -s -K - --digest 'http://led-strips.local/light/Strip%204'
+printf 'user = "admin:%s"\n' "$PW" | curl -s -K - --digest -d '' 'http://led-strips.local/light/Strip%204/turn_on?effect=Test%20red-green-blue'
+```
+
+**A silent serial log is not a dead board.** `esphome logs` over USB, run
+straight after `esphome run ... --no-logs`, printed nothing for 30 s on
+2026-10-12: the board had finished booting before the logger attached, and
+ESPHome logs events, not a heartbeat. The HTTP check above answered at once.

@@ -39,11 +39,20 @@ Use open-drain or a transistor.
 
 **Ours, as measured 2026-09-29:** module `WROOM-32` (not the `-32D` in the
 image's title), chip `ESP32-D0WD-V3` rev 3.1, CP2102 USB. The pin layout is the
-same. **In use:** GPIO26 → wake relay `S` (`docs/remote-power.md` section 11).
-GPIO25 or 27 is reserved for a reset line, if that is ever built.
+same. **In use (since 2026-10-12):** TX2 (GPIO17) → MAX485 `DI`, the LED strips'
+DMX output (`firmware/led_strips/`); VIN and GND power the MAX485 module.
+**Until 2026-10-11:** GPIO26 → wake relay `S` (`docs/remote-power.md`
+section 11), with GPIO25 or 27 reserved for a reset line.
 
 **Use the board silkscreen `Dxx` number, which is the GPIO number.** The grey
 numbers in the image are module pin numbers. Nothing in firmware uses them.
+
+**Except five pins, which are printed by function:** GPIO17 and GPIO16 are
+`TX2` and `RX2`, GPIO1 and GPIO3 are `TX0` and `RX0`, and the 5 V pin is
+`VIN`. On 2026-10-12 "wire it to GPIO17" and "the 5V pin" sent the user
+looking for a `D17` and a `5V` that are printed nowhere on the board. When
+the board runs from USB, VIN carries the USB 5 V after the board's input
+diode; it is also where 5 V goes in when there is no USB.
 
 | GPIO | Verdict for driving a Pi line | Why |
 |---|---|---|

@@ -2,7 +2,10 @@
 # from a web page or an HTTP call. The ESP32 sends DMX; a 12-channel DMX
 # decoder does the dimming; the strips run from the 24 V supply.
 #
-# STATUS: compiles (2026-10-12). NOT yet run on the board or the decoder.
+# STATUS: runs. Flashed 2026-10-12 over USB to the old remote-power board
+# (MAC 88:57:21:b1:99:a4). Strip 4 (decoder output 4) played the red-green-blue
+# test in that order, and the decoder's green light flashed. Strips 1-3 have
+# no strip connected yet, so they are untried.
 #
 # Signal chain:
 #   ESP32 TX2 (GPIO17) -> MAX485 module DI
