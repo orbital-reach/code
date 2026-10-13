@@ -199,6 +199,10 @@ output:
       - lambda: |-
           dmx::set(12, state);
 
+# gamma_correct: 1.0 makes every light linear: brightness N (0-255) sends
+# exactly N to the decoder. The perceptual curve lives in the station's
+# settings instead, so it can be tuned inside the enclosure without a
+# reflash (decided 2026-10-12). The web page's sliders are linear too.
 light:
   - platform: rgb
     name: Strip 1
@@ -208,6 +212,7 @@ light:
     blue: dmx_03
     restore_mode: RESTORE_DEFAULT_OFF
     default_transition_length: 500ms
+    gamma_correct: 1.0
     # One second each of red, green, blue: if the strip shows a different
     # order, its wires are on the wrong decoder terminals.
     effects: &test_effects
@@ -225,6 +230,7 @@ light:
     blue: dmx_06
     restore_mode: RESTORE_DEFAULT_OFF
     default_transition_length: 500ms
+    gamma_correct: 1.0
     effects: *test_effects
   - platform: rgb
     name: Strip 3
@@ -234,6 +240,7 @@ light:
     blue: dmx_09
     restore_mode: RESTORE_DEFAULT_OFF
     default_transition_length: 500ms
+    gamma_correct: 1.0
     effects: *test_effects
   - platform: rgb
     name: Strip 4
@@ -243,4 +250,5 @@ light:
     blue: dmx_12
     restore_mode: RESTORE_DEFAULT_OFF
     default_transition_length: 500ms
+    gamma_correct: 1.0
     effects: *test_effects
