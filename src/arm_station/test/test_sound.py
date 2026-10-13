@@ -467,6 +467,8 @@ class FakeMusic:
 
 
 class FakeVoice:
+    dead = False
+
     def __init__(self):
         self.busy = False
         self.said = []
@@ -479,6 +481,9 @@ class FakeVoice:
     def stop(self):
         self.stopped += 1
         self.busy = False
+
+    def poll(self):
+        return []
 
     def close(self):
         pass
@@ -507,7 +512,7 @@ def test_a_node_with_a_voice_is_ready(node):
 
 def test_a_node_without_a_voice_says_so(ros, tmp_path, monkeypatch):
     from arm_station.sound.node import SoundNode
-    monkeypatch.setattr(SoundNode, '_open_voice', lambda self, language, rate, volume: None)
+    monkeypatch.setattr(SoundNode, '_open_voice', lambda self: None)
     n = SoundNode(music=FakeMusic(), root=tmp_path)
     try:
         assert n._state == state.NO_VOICE

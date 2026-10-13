@@ -5,7 +5,7 @@
 > volume -100). **NOT YET HEARD:** nobody has listened to the music or the
 > voice through the speaker or headphones, and headphones taking over from
 > the speaker has not been tried. Section 4 is that listening test.
-> Section 6 (a natural voice) is FORWARD-LOOKING INTENT.
+> The natural voice (section 6) was installed and run the same day, silent.
 
 *Started 2026-10-13. The decision is D-033 in `station-decisions.md`; the
 topics are in `station-contracts.md` section 3.*
@@ -23,6 +23,8 @@ topics are in `station-contracts.md` section 3.*
 - **LISTEN on every mission page** (the briefing, each step, the finish),
   left of BACK. It reads the page's heading and words aloud, and becomes STOP
   while it reads. NEXT, BACK or any other page change stops the reading.
+  The voice is Piper's, close to a person's, where `scripts/install_voice.sh`
+  has run (the OptiPlex, 2026-10-13); else espeak-ng's robotic one.
   While the voice reads, the music drops to a quarter and comes back after.
   LISTEN is not shown when there is no voice.
 - **Headphones or the speaker:** everything plays to the machine's default
@@ -39,7 +41,11 @@ topics are in `station-contracts.md` section 3.*
 | Which one plays between missions | `~/.config/arm_station/idle_music`, a file name or empty |
 | The node | `arm_station/sound/node.py`, `ros2 run arm_station sound`, log `/tmp/arm_station_sound.log` |
 | Music player | `sound/music.py` (GStreamer playbin) |
-| Voice | `sound/voice.py` (speech-dispatcher, espeak-ng) |
+| Voice | `sound/voice.py`: Piper through `sound/piper_helper.py`, else speech-dispatcher's espeak-ng |
+| Piper and its voices | `~/.local/share/arm_station_voice/` (`venv/`, `voices/`), from `scripts/install_voice.sh` |
+| Which voice | `~/.config/arm_station/voice`: a voice's name, or `espeak`; no file means `en_US-ljspeech-medium` |
+| Pages already spoken | `~/.cache/arm_station/speech/`, trimmed oldest first past 300 MB |
+| A sample of each voice | `~/.local/share/arm_station_voice/samples/` (First Flight's briefing and step 1) |
 | Which song when, and what a page reads | `sound/director.py` |
 | File checks, the music folder, the choice | `sound/library.py` |
 
@@ -54,14 +60,20 @@ Started by `run_station.sh` on every machine, after the lights. Stopped by
 
 | Parameter | Default | |
 |---|---|---|
-| `speech_rate` | -15 | -100 to 100, 0 is espeak's normal. ESTIMATED: a little slow for young readers |
-| `speech_volume` | 100 | -100 to 100. -100 is silent: how the tests below ran |
-| `speech_language` | `en-us` | |
+| `voice` | `''` | a voice's name or `espeak`; empty means the `voice` file above |
+| `piper_length_scale` | 1.1 | Piper's speed, above 1 slower. ESTIMATED: a little slow for young listeners |
+| `piper_sentence_silence` | 0.25 | seconds of quiet after each sentence. ESTIMATED |
+| `speech_rate` | -15 | espeak only: -100 to 100, 0 is its normal. ESTIMATED: a little slow for young readers |
+| `speech_volume` | 100 | -100 to 100, both voices (Piper's 0 to 1 from it). -100 is silent: how the tests below ran |
+| `speech_language` | `en-us` | espeak only |
 | `duck_volume` | 0.25 | the music's share of its own volume while the voice reads. ESTIMATED |
 
 `/station/sound/state` is `NO_VOICE`, `READY` or `SPEAKING`. SPEAKING ends
-when speech-dispatcher says the words ended, or after 10 s + 0.15 s per
-character if it never does (its Python client can lose that word).
+when the voice's last sentence has played (Piper) or speech-dispatcher says
+the words ended, or after 10 s + 0.15 s per character if neither happens
+(speechd's Python client can lose that word). The log's first line says
+which voice it chose: `voice: Piper en_US-ljspeech-medium, ...` or
+`voice: speech-dispatcher, ...`.
 
 The node plays only files inside `$ARM_STATION_DATA` with a song's ending; a
 refused path is logged (`music: refused ...`) and stops the music.
@@ -72,7 +84,7 @@ refused path is logged (`music: refused ...`) and stops the music.
 
 ```bash
 # Tests: no sound device touched. Run from src/arm_station.
-python3 -m pytest -q test/test_sound.py test/test_sound_station.py
+python3 -m pytest -q test/test_sound.py test/test_sound_station.py test/test_sound_piper.py
 
 # The node is playing: its stream shows in PipeWire as "Arm station music".
 wpctl status | sed -n '/Streams:/,/^$/p'
@@ -91,6 +103,15 @@ wpctl status | sed -n '/Streams:/,/^$/p'
    does not, open Settings, then Sound, and look at Output Device.
 4. Edit a mission, Choose music, Save, open it: its song replaces the
    between-missions song, and BACK brings that one back.
+5. The voice: play the three samples and pick one (section 6 says how to
+   switch). Each reads First Flight's briefing and its first step, as LISTEN
+   would:
+
+   ```bash
+   pw-play ~/.local/share/arm_station_voice/samples/en_US-ljspeech-medium.wav
+   pw-play ~/.local/share/arm_station_voice/samples/en_US-ljspeech-high.wav
+   pw-play ~/.local/share/arm_station_voice/samples/en_US-kristin-medium.wav
+   ```
 
 What was known on 2026-10-13: the card is the OptiPlex's `ALC3234 Analog`,
 with ports `Speakers` (active, availability "unknown"), `Headphones`
@@ -139,16 +160,45 @@ It cost one run of the end-to-end script below. Start timers after
 `station_app.main` has made the app. The script wraps `quit_on_signals`, the
 first thing `main` calls after it.
 
-## 6. A natural voice (FORWARD-LOOKING)
+## 6. The natural voice: Piper
 
-espeak-ng is what the desktop has: offline, nothing to download, and it starts
-speaking in 0.05 s (measured). It also sounds robotic. Piper is a free,
-offline neural voice that sounds close to a person. It needs a one-time
-download of its program (pip, into a venv: there is no apt package for
-Ubuntu 24.04) and of a voice (tens of MB, ESTIMATED). It would be a second
-class in `voice.py` with the same `say`, `stop` and `busy`, writing a WAV that
-the node plays through GStreamer, with each page cached by its words so a
-second LISTEN starts at once. Nothing of it is built or installed.
+Installed on the OptiPlex 2026-10-13 by `scripts/install_voice.sh`: piper-tts
+1.8.0 from pip into its own venv (no apt package for Ubuntu 24.04, and a venv
+keeps onnxruntime and its numpy away from ROS's), and three voices from
+Hugging Face. No sudo; offline after. Re-running it is safe. The node uses
+Piper wherever it finds the venv and the chosen voice, and espeak-ng
+everywhere else.
+
+**The voices, chosen by licence.** Only voices whose recordings are free to
+use, and trained from scratch, read from each `MODEL_CARD` 2026-10-13:
+
+| Voice | Recordings | Speed on the OptiPlex (measured) |
+|---|---|---|
+| `en_US-ljspeech-medium`, **the default** | LJ Speech, public domain | first sentence 0.05 s, a page 0.52 s |
+| `en_US-ljspeech-high`, the same voice, cleaner | LJ Speech, public domain | first sentence 0.24 s, a page 2.65 s |
+| `en_US-kristin-medium`, a different woman | LibriVox, public domain | first sentence 0.05 s, a page 0.52 s |
+
+Left out: `lessac`, Piper's best-known voice, whose dataset is licensed only
+to whoever registers for it; voices fine-tuned from lessac (`amy`, `joe`, and
+others); and non-commercial ones (`ryan`, `hfc_female`, `hfc_male`). Another
+voice is `scripts/install_voice.sh <name>`, after reading its `MODEL_CARD`.
+
+**Switching:** put its name in `~/.config/arm_station/voice` and restart the
+station. `espeak` brings the robotic voice back. A name not installed falls
+back to espeak, and the log says so.
+
+```bash
+echo en_US-ljspeech-high > ~/.config/arm_station/voice
+```
+
+**How it runs.** Loading a voice takes about 2 s, so it is done once: the
+node starts `piper_helper.py` with the venv's Python, and the helper keeps the
+voice loaded and makes each page into a WAV per sentence, saying each one's
+path as soon as it is made. The node plays them back to back as they arrive,
+so speech starts after the first sentence is made, not the whole page. A page
+spoken before comes from the cache. A newer page cuts off the one being made
+(a child pressing NEXT then LISTEN never waits for the old page). If the
+helper dies, the node reads with espeak from then on and logs it.
 
 ## 7. Evidence
 
@@ -187,3 +237,39 @@ the between-missions song chosen in a scratch `XDG_CONFIG_HOME`:
 # negative controls on a copy: no unwinder fix, NEXT without its stop, and a
 # node that plays any path each failed exactly its test; the unbroken copy passed
 ```
+
+**2026-10-13, Piper**, each voice loaded and made First Flight's briefing
+(173 characters) and its first step, a sentence at a time:
+
+```
+en_US-ljspeech-high      load 2.32 s | briefing first sentence 0.24 s, all 2.65 s for  10.7 s of speech
+en_US-ljspeech-medium    load 2.09 s | briefing first sentence 0.05 s, all 0.52 s for  10.8 s of speech
+en_US-kristin-medium     load 2.05 s | briefing first sentence 0.05 s, all 0.52 s for  11.5 s of speech
+```
+
+The helper, ljspeech-medium: ready 2.14 s after starting; the briefing's four
+sentences out at 0.06, 0.11, 0.27 and 0.51 s; the same page again, all four at
+once from the cache.
+
+The installed `station_app.main` again, offscreen against the installed node,
+now speaking with Piper at volume -100:
+
+```
+voice: Piper en_US-ljspeech-medium, speed 1.1, 0.25 s between sentences, volume -100
+ 5.51 s  SPEAKING   8.29 s  READY     "Quiet Mission. Nothing to hear.": 2.78 s, made and played
+12.52 s  LISTEN then NEXT at once: SPEAKING, READY the same 0.01 s
+after SIGINT: no sound node and no piper_helper left running
+# test_sound_piper.py + test_sound.py + test_sound_station.py: 143 passed;
+# arm_station suite: 1458 passed
+# negative controls on a copy: a sentence arriving as the last one ends never
+# started, an old page's sentences let through, no espeak fallback, playbin's
+# auto-flush-bus off, a helper that a newer page cannot cut: each failed
+# exactly its test; the unbroken copy passed
+```
+
+The tests' first draft had missed three of those five. The late sentence only
+goes wrong in a 0.1 s window, a fake helper that answered at once never let an
+old page's sentences arrive late, and the bus-flushing code they were meant to
+hold up was redundant: playbin empties its bus on the way to NULL by itself
+(`auto-flush-bus`, on by default), so that code was taken out and the test now
+holds GStreamer's behaviour instead.

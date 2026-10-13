@@ -16,6 +16,10 @@ for, perhaps not the one on screen.
 
 /station/sound/state is one code from sound/state.py. While the voice reads,
 the music is turned down (ducked) and comes back after.
+
+**The voice is Piper where it is installed** (scripts/install_voice.sh),
+else espeak; voice.py says how one is chosen. If Piper's helper dies, the
+node reads with espeak from then on rather than going quiet.
 """
 
 import time
@@ -28,7 +32,10 @@ from std_msgs.msg import Empty, String
 
 from arm_station.missions.store import data_root
 from arm_station.sound import library, state
-from arm_station.sound.voice import DEFAULT_LANGUAGE, DEFAULT_RATE, DEFAULT_VOLUME
+from arm_station.sound.voice import (DEFAULT_LANGUAGE, DEFAULT_LENGTH_SCALE,
+                                    DEFAULT_PIPER_VOICE, DEFAULT_RATE,
+                                    DEFAULT_SENTENCE_SILENCE_S, DEFAULT_VOLUME, ESPEAK,
+                                    piper_files, read_voice_choice)
 
 LATCHED = QoSProfile(depth=1,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL,
@@ -62,9 +69,15 @@ class SoundNode(Node):
         """`music` and `voice` replace the real player and voice; the tests'
         record instead of making a sound. `root` is the data folder."""
         super().__init__('sound')
-        language = self.declare_parameter('speech_language', DEFAULT_LANGUAGE).value
-        rate = int(self.declare_parameter('speech_rate', DEFAULT_RATE).value)
-        volume = int(self.declare_parameter('speech_volume', DEFAULT_VOLUME).value)
+        # Which voice: '' means ~/.config/arm_station/voice, else the default.
+        self._voice_name = str(self.declare_parameter('voice', '').value)
+        self._language = self.declare_parameter('speech_language', DEFAULT_LANGUAGE).value
+        self._rate = int(self.declare_parameter('speech_rate', DEFAULT_RATE).value)
+        self._volume = int(self.declare_parameter('speech_volume', DEFAULT_VOLUME).value)
+        self._length_scale = float(
+            self.declare_parameter('piper_length_scale', DEFAULT_LENGTH_SCALE).value)
+        self._sentence_silence = float(
+            self.declare_parameter('piper_sentence_silence', DEFAULT_SENTENCE_SILENCE_S).value)
         self._duck = float(self.declare_parameter('duck_volume', DUCK_VOLUME).value)
         self._root = root or data_root()
         self._pub = self.create_publisher(String, STATE_TOPIC, LATCHED)
@@ -72,7 +85,7 @@ class SoundNode(Node):
         self._deadline = None
 
         self._music = music if music is not None else self._open_music()
-        self._voice = voice if voice is not None else self._open_voice(language, rate, volume)
+        self._voice = voice if voice is not None else self._open_voice()
         self._report(state.READY if self._voice is not None else state.NO_VOICE)
 
         self.create_subscription(String, MUSIC_TOPIC, self._on_music, LATCHED)
@@ -88,15 +101,39 @@ class SoundNode(Node):
             self.get_logger().warning(f'no music: GStreamer could not start ({error})')
             return None
 
-    def _open_voice(self, language, rate, volume):
+    def _open_voice(self):
+        """Piper if it is chosen (or nothing is) and installed; else espeak."""
+        chosen = self._voice_name or read_voice_choice()
+        name = chosen or DEFAULT_PIPER_VOICE
+        if name == ESPEAK:
+            return self._open_system_voice()
+        files = piper_files(name)
+        if files is None:
+            say = self.get_logger().warning if chosen else self.get_logger().info
+            say(f'voice {name} is not installed (scripts/install_voice.sh); using espeak')
+            return self._open_system_voice()
+        try:
+            from arm_station.sound.voice import PiperVoice
+            voice = PiperVoice(*files, length_scale=self._length_scale,
+                               sentence_silence_s=self._sentence_silence,
+                               volume=(self._volume + 100) / 200)
+        except Exception as error:                    # noqa: BLE001 - espeak is the fallback
+            self.get_logger().warning(f'voice {name} could not start ({error}); using espeak')
+            return self._open_system_voice()
+        self.get_logger().info(
+            f'voice: Piper {name}, speed {self._length_scale}, '
+            f'{self._sentence_silence} s between sentences, volume {self._volume}')
+        return voice
+
+    def _open_system_voice(self):
         try:
             from arm_station.sound.voice import SystemVoice
-            voice = SystemVoice(language=language, rate=rate, volume=volume)
+            voice = SystemVoice(language=self._language, rate=self._rate, volume=self._volume)
         except Exception as error:                    # noqa: BLE001 - any failure means no voice
             self.get_logger().warning(f'no voice: speech-dispatcher did not answer ({error})')
             return None
-        self.get_logger().info(
-            f'voice: speech-dispatcher, {language}, rate {rate}, volume {volume}')
+        self.get_logger().info(f'voice: speech-dispatcher, {self._language}, '
+                               f'rate {self._rate}, volume {self._volume}')
         return voice
 
     # --- requests ----------------------------------------------------------
@@ -142,6 +179,14 @@ class SoundNode(Node):
         if self._music is not None:
             for problem in self._music.poll():
                 self.get_logger().warning(f'music: {problem}')
+        if self._voice is not None:
+            for problem in self._voice.poll():
+                self.get_logger().warning(problem)
+            if self._voice.dead:
+                self.get_logger().warning('voice: Piper stopped; reading with espeak from now on')
+                self._voice.close()
+                self._voice = self._open_system_voice()
+                self._quiet()
         if self._state != state.SPEAKING:
             return
         if not self._voice.busy:
@@ -156,7 +201,7 @@ class SoundNode(Node):
         self._deadline = None
         if self._music is not None:
             self._music.set_volume(1.0)
-        self._report(state.READY)
+        self._report(state.READY if self._voice is not None else state.NO_VOICE)
 
     def _report(self, code: str) -> None:
         if code == self._state:

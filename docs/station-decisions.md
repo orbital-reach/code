@@ -1591,10 +1591,19 @@ not already on the OptiPlex. `docs/sound.md` has the rest.
   state. One value, no structure, so `std_msgs/String`, not a new message.
   The node plays only files inside `$ARM_STATION_DATA`. The words to read
   and STOP are requests, never latched.
-- **The voice is speech-dispatcher with espeak-ng**, already installed for
-  the desktop's screen reader: offline, no download, speaks within 0.05 s
-  (measured). It sounds robotic. A natural offline voice (Piper) is a later,
-  separate choice needing a download; `voice.py` keeps the seam.
+- **The voice is Piper, with espeak-ng behind it.** The operator asked for
+  the less robotic voice the same day. Piper (piper-tts 1.8.0, in a venv
+  from `scripts/install_voice.sh`) runs offline, kept loaded in a helper
+  process, and is played a sentence at a time as it is made: 0.05 s to the
+  first sentence on the default voice (measured). speech-dispatcher's
+  espeak-ng, already installed for the desktop's screen reader, reads
+  wherever Piper is not installed, and takes over if Piper's helper dies.
+- **Voices are chosen by licence first:** public-domain recordings, trained
+  from scratch. Default `en_US-ljspeech-medium`; `ljspeech-high` and
+  `kristin-medium` installed beside it; one word in
+  `~/.config/arm_station/voice` switches. Not `lessac`, Piper's best-known
+  voice: its dataset is licensed only to whoever registers for it, and many
+  other voices are fine-tuned from it.
 - **LISTEN is drawn from the node's state alone**, `NO_VOICE` / `READY` /
   `SPEAKING`: hidden without a voice, STOP while reading. Any page change
   stops a reading, even one the node has not yet said it started. The music
@@ -1620,10 +1629,14 @@ not already on the OptiPlex. `docs/sound.md` has the rest.
   (above); a child process would have avoided it, and remains the fallback.
 - An online voice: the trailer's network is not to be relied on, and
   children's mission text would leave the building.
+- Piper as a fresh process per page: loading a voice takes ~2 s (measured),
+  every time.
+- Piper inside the node: its onnxruntime and numpy from pip beside ROS's
+  Python packages; the venv and a pipe keep them apart.
 - The between-missions song carrying on through a mission without one: not
   what was asked; one line in `sound/director.py` if wanted.
 
 **What would overturn it:** a voice children cannot follow (the listening
 test in `docs/sound.md` section 4 is the first chance to find out), which
-points at Piper; or a station host whose sound must go somewhere the
+points at another Piper voice or speed; or a station host whose sound must go somewhere the
 default output is not, which points at choosing a PipeWire sink by name.
