@@ -17,6 +17,7 @@ from std_msgs.msg import Empty, String
 from arm_station.missions import model
 from arm_station.sound import library, state
 from arm_station.sound.director import page_words, SoundDirector
+from arm_station.sound.node import DUCK_VOLUME, MUSIC_VOLUME
 
 # A domain no station uses: the node under test publishes a latched state.
 TEST_DOMAIN = 197
@@ -541,25 +542,41 @@ def test_an_empty_song_is_silence(node, tmp_path):
 
 
 def test_reading_turns_the_music_down_and_says_speaking(node):
-    from arm_station.sound.node import DUCK_VOLUME
     node._on_say(String(data='Step 1 of 2.\nReach out.'))
     assert node._voice.said == ['Step 1 of 2.\nReach out.']
     assert node._music.volume == DUCK_VOLUME
     assert node._state == state.SPEAKING
 
 
+def test_the_music_starts_at_its_own_level_not_the_songs(node):
+    assert node._music.volume == MUSIC_VOLUME
+
+
+def test_the_music_sits_under_the_voice_always_and_well_under_it_while_it_reads():
+    """The levels measured 2026-10-13 (docs/sound.md section 7): the
+    operator's loudest song, median while sounding, and Piper's speech.
+    With the music at full level, ducking left the voice quieter than the
+    music had been, and the operator heard both dim."""
+    import math
+    loudest_song_dbfs, voice_dbfs = -15.4, -19.3
+    def db(gain):
+        return 20 * math.log10(gain)
+    assert loudest_song_dbfs + db(MUSIC_VOLUME) < voice_dbfs
+    assert loudest_song_dbfs + db(DUCK_VOLUME) <= voice_dbfs - 12
+
+
 def test_when_the_voice_finishes_the_music_comes_back(node):
     node._on_say(String(data='hello'))
     node._voice.busy = False
     node._tick()
-    assert node._music.volume == 1.0 and node._state == state.READY
+    assert node._music.volume == MUSIC_VOLUME and node._state == state.READY
 
 
 def test_stop_stops_the_voice_and_brings_the_music_back(node):
     node._on_say(String(data='hello'))
     node._on_stop(Empty())
     assert node._voice.stopped == 1
-    assert node._music.volume == 1.0 and node._state == state.READY
+    assert node._music.volume == MUSIC_VOLUME and node._state == state.READY
 
 
 def test_a_voice_that_never_says_it_finished_is_stopped_in_time(node):
@@ -586,7 +603,7 @@ def test_a_voice_that_fails_leaves_the_station_ready(node):
         raise RuntimeError('no speech-dispatcher')
     node._voice.say = broken
     node._on_say(String(data='hello'))
-    assert node._state == state.READY and node._music.volume == 1.0
+    assert node._state == state.READY and node._music.volume == MUSIC_VOLUME
 
 
 def test_music_problems_are_emptied_each_tick(node):

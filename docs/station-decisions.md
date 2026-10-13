@@ -1607,8 +1607,14 @@ not already on the OptiPlex. `docs/sound.md` has the rest.
   other voices are fine-tuned from it.
 - **LISTEN is drawn from the node's state alone**, `NO_VOICE` / `READY` /
   `SPEAKING`: hidden without a voice, STOP while reading. Any page change
-  stops a reading, even one the node has not yet said it started. The music
-  drops to 0.25 while the voice reads (ESTIMATED; a parameter).
+  stops a reading, even one the node has not yet said it started.
+- **The music sits under the voice, always.** It plays at 0.5 of the song
+  as recorded, and 0.1 while the voice reads. First built at full level
+  ducking to 0.25: the operator heard both voice and music dim, because
+  Piper's speech (median -19.3 dBFS, peaks at full scale) is quieter than
+  mastered music (-16.2 and -15.4, measured), so the duck dropped the room
+  and left the voice no louder than the music had been. `docs/sound.md`
+  section 7.
 - **A mission's song**: `music/<name>` in its folder, mission schema 3 (2
   migrates to silence). A mission with no song is silent, not the
   between-missions song: the operator's words were "for when no mission is

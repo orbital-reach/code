@@ -25,7 +25,8 @@ topics are in `station-contracts.md` section 3.*
   while it reads. NEXT, BACK or any other page change stops the reading.
   The voice is Piper's, close to a person's, where `scripts/install_voice.sh`
   has run (the OptiPlex, 2026-10-13); else espeak-ng's robotic one.
-  While the voice reads, the music drops to a quarter and comes back after.
+  The music plays at half its recorded level, below the voice, and drops to
+  a tenth while the voice reads (section 7 has why).
   LISTEN is not shown when there is no voice.
 - **Headphones or the speaker:** everything plays to the machine's default
   output. PipeWire's WirePlumber moves it to the headphone jack when
@@ -66,7 +67,8 @@ Started by `run_station.sh` on every machine, after the lights. Stopped by
 | `speech_rate` | -15 | espeak only: -100 to 100, 0 is its normal. ESTIMATED: a little slow for young readers |
 | `speech_volume` | 100 | -100 to 100, both voices (Piper's 0 to 1 from it). -100 is silent: how the tests below ran |
 | `speech_language` | `en-us` | espeak only |
-| `duck_volume` | 0.25 | the music's share of its own volume while the voice reads. ESTIMATED |
+| `music_volume` | 0.5 | the music's level, as a share of the song as recorded, when nothing is being read. From measured levels (section 7) |
+| `duck_volume` | 0.1 | the music's level while the voice reads, the same way. From measured levels (section 7) |
 
 `/station/sound/state` is `NO_VOICE`, `READY` or `SPEAKING`. SPEAKING ends
 when the voice's last sentence has played (Piper) or speech-dispatcher says
@@ -95,6 +97,8 @@ wpctl status | sed -n '/Streams:/,/^$/p'
 1. Options, then Music between missions, then Add a song from a file...;
    pick an MP3. It should start at once. If it is too loud or quiet, use
    the desktop's volume: the station has no volume control of its own.
+   The music plays at half its recorded level on purpose, so that the voice
+   is louder than it; set the desktop's volume with the music playing.
 2. Open a mission and press LISTEN on its briefing. The voice reads the
    mission's name, then its words, and the music drops while it speaks.
    STOP stops it, and so does NEXT.
@@ -273,3 +277,43 @@ old page's sentences arrive late, and the bus-flushing code they were meant to
 hold up was redundant: playbin empties its bus on the way to NULL by itself
 (`auto-flush-bus`, on by default), so that code was taken out and the test now
 holds GStreamer's behaviour instead.
+
+**2026-10-13, the operator: "when music is playing for a mission, and i click
+the read icon, both the voice and the music dims, rather than just the
+music, so it is hard to hear the speaker."** The duck was 0.25 of the music's
+full level. Nothing turned the voice down. A silent probe (the real node, music
+player and PiperVoice, a silent song and a silent sentence, through the real
+output) read PipeWire's volumes:
+
+```
+music alone              output device 0.40   music stream 1.0
+music ducked, then LISTEN output device 0.40   music stream 0.25   voice stream 1.0
+after                    output device 0.40   music stream 1.0    voice stream 1.0
+```
+
+The voice's stream was also made 2 s after the duck, in case the desktop
+handed the new stream the music's remembered volume (both streams are called
+"Arm station music"). It did not: 1.0 again. What the levels showed instead,
+measured over 0.4 s windows while sounding:
+
+```
+arcade_1.mp3 (First Flight's song)     median -16.2 dBFS, 90th pct -12.0, peak -0.1
+space_1.mp3 (between missions)         median -15.4 dBFS, 90th pct -13.1, peak -0.7
+Piper en_US-ljspeech-high              median -19.3 dBFS, 90th pct -15.2, peak  0.0
+Piper en_US-ljspeech-medium            median -18.9 dBFS
+Piper en_US-kristin-medium             median -16.7 dBFS
+```
+
+The voice was about 3 dB quieter than the music at full level, and with its
+peaks already at full scale it cannot be raised without distorting. Ducking
+the music 12 dB therefore dropped the whole room and left a voice no louder
+than the music had been: heard as both dimming. Fixed by playing the music
+at 0.5 always (-6 dB: the songs at about -22, under the voice) and 0.1 while
+the voice reads (-20 dB: about 17 dB under it), so LISTEN makes the room a
+little louder, not quieter. The probe again: music 0.5, then 0.1 with the
+voice at 1.0, then 0.5; output device 0.40 throughout.
+`test_the_music_sits_under_the_voice_always_and_well_under_it_while_it_reads`
+holds the levels to these numbers, and failed with the old ones (a copy). A
+song mastered much louder than these two could still crowd the voice; the
+fix for that would be measuring each song's loudness as it is added. Not yet
+heard by the operator.

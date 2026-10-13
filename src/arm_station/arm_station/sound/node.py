@@ -14,8 +14,8 @@ replaced, and a restarted node must pick it up again. A page to read is a
 request: replayed to a restarted node, it would read a page nobody asked
 for, perhaps not the one on screen.
 
-/station/sound/state is one code from sound/state.py. While the voice reads,
-the music is turned down (ducked) and comes back after.
+/station/sound/state is one code from sound/state.py. The music plays below
+the voice's level all the time, and drops further (ducks) while it reads.
 
 **The voice is Piper where it is installed** (scripts/install_voice.sh),
 else espeak; voice.py says how one is chosen. If Piper's helper dies, the
@@ -49,9 +49,18 @@ SAY_TOPIC = '/station/sound/say'
 STOP_TOPIC = '/station/sound/stop'
 STATE_TOPIC = '/station/sound/state'
 
-# ESTIMATED: how loud the music stays under the voice, as a share of its
-# own volume. Tune by ear with the duck_volume parameter.
-DUCK_VOLUME = 0.25
+# The music's level, as a share of the song as recorded: always, and while
+# the voice reads. From levels measured 2026-10-13 (docs/sound.md section
+# 7), median over 0.4 s while sounding: the operator's two songs at -16.2
+# and -15.4 dBFS, Piper's speech at -19.3, which cannot be raised (its
+# peaks are at full scale). With the music at full level, ducking it left
+# a voice quieter than the music had been, and the operator heard both
+# dim. At half (-6 dB) the songs sit under the voice; at a tenth (-20 dB)
+# about 17 dB under it while it reads, a usual gap under narration.
+# Parameters music_volume and duck_volume; test_sound.py holds the
+# relation to the measurements.
+MUSIC_VOLUME = 0.5
+DUCK_VOLUME = 0.1
 
 # How often the music's errors and the voice's end are looked for.
 TICK_S = 0.1
@@ -78,6 +87,7 @@ class SoundNode(Node):
             self.declare_parameter('piper_length_scale', DEFAULT_LENGTH_SCALE).value)
         self._sentence_silence = float(
             self.declare_parameter('piper_sentence_silence', DEFAULT_SENTENCE_SILENCE_S).value)
+        self._level = float(self.declare_parameter('music_volume', MUSIC_VOLUME).value)
         self._duck = float(self.declare_parameter('duck_volume', DUCK_VOLUME).value)
         self._root = root or data_root()
         self._pub = self.create_publisher(String, STATE_TOPIC, LATCHED)
@@ -85,6 +95,8 @@ class SoundNode(Node):
         self._deadline = None
 
         self._music = music if music is not None else self._open_music()
+        if self._music is not None:
+            self._music.set_volume(self._level)
         self._voice = voice if voice is not None else self._open_voice()
         self._report(state.READY if self._voice is not None else state.NO_VOICE)
 
@@ -200,7 +212,7 @@ class SoundNode(Node):
         """The voice is done: music back up, buttons back to READY."""
         self._deadline = None
         if self._music is not None:
-            self._music.set_volume(1.0)
+            self._music.set_volume(self._level)
         self._report(state.READY if self._voice is not None else state.NO_VOICE)
 
     def _report(self, code: str) -> None:

@@ -37,6 +37,7 @@ import json
 from pathlib import Path
 import queue
 import shutil
+import signal
 import sys
 import threading
 import wave
@@ -113,6 +114,10 @@ def main(argv=None) -> int:
     parser.add_argument('--sentence-silence', type=float, default=0.0)
     args = parser.parse_args(argv)
 
+    # Ctrl+C at the station's terminal reaches this process too, and would
+    # print a traceback into the node's log. It ends instead when the node
+    # closes its input, or dies (the pipe closes), or by kill_sim.sh's TERM.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     from piper import PiperVoice, SynthesisConfig
     voice = PiperVoice.load(args.model)
     config = SynthesisConfig(length_scale=args.length_scale)

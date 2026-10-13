@@ -64,7 +64,8 @@ def helper(tmp_path):
     process = subprocess.Popen(
         [sys.executable, str(HELPER), '--model', str(tmp_path / 'voice.onnx'),
          '--cache', str(tmp_path / 'cache'), '--sentence-silence', '0.5'],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1, env=env)
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, bufsize=1, env=env)
     process.cache = tmp_path / 'cache'
     yield process
     process.kill()
@@ -151,6 +152,19 @@ def test_the_helper_ends_with_its_input(helper):
     helper.stdout.readline()
     helper.stdin.close()
     assert helper.wait(timeout=10) == 0
+
+
+def test_ctrl_c_is_left_to_the_node(helper):
+    """Ctrl+C at the station's terminal reaches the helper too. It must
+    not die there with a traceback in the node's log (seen 2026-10-13):
+    it ends when the node closes its input."""
+    import signal
+    helper.stdout.readline()
+    helper.send_signal(signal.SIGINT)
+    assert ask(helper, 1, 'Still here.')[-1] == {'id': 1, 'done': True}
+    helper.stdin.close()
+    assert helper.wait(timeout=10) == 0
+    assert 'Traceback' not in helper.stderr.read()
 
 
 def test_the_oldest_pages_are_trimmed_first(tmp_path):
