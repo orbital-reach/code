@@ -99,7 +99,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | VS Code's snap env breaks Python, and RViz | `station-gui-testing.md` s4, and memory | 3 |
 | Process names truncate at 15 chars | `camera-pi-runbook.md` s5 | 2 |
 | A `-f` process pattern matches its own shell | `station-gui-testing.md` s4 | 9 (2026-10-08, below) |
-| An edit aborted and the chained `git commit` ran anyway | this file, below | 2 |
+| An edit aborted and the chained `git commit` ran anyway | this file, below | 2, and chained once more on 2026-10-13 (`7145aa5`) by a session with this table in its context. That edit did not abort, and `git show --stat` confirmed the commit afterwards, so only luck made it right |
 | An expectation written where a finding belongs | `raspberry-pi.md` s7 — which is an **essay** on it | 3 |
 | Verifying with the wrong tool | this file, "assert the end state" | 1 |
 | `env -i` drops `XAUTHORITY`, and X11 refuses the GUI | `station-gui-testing.md` s4 | 1 |
@@ -231,6 +231,15 @@ about to write gates the write; the same check run afterwards only reports it.
 Once more on 2026-10-12 (the lighting session), and it stopped before
 writing: `'_path(' not in text`, to prove a helper was gone, fired on the
 kept `lights_path(`. Forbid exact names, not words, said a paragraph above.
+Twice more on 2026-10-12 (the tool session), both stopped before writing,
+and the first was blamed on the wrong trap. `CHANGING_TOOL =
+'CHANGING_TOOL'` really is the `CAMERA_RESTART_FAILED` trap again, but the
+count was 0, not 5: `re.findall(r'\\bCHANGING_TOOL\\b', t)` sat inside a
+quoted `<<'PYEOF'` heredoc, which passes backslashes through unchanged, so
+the doubled one matched a real backslash. Inside a quoted heredoc, write
+Python exactly as in a `.py` file: `r'\b'`. A bare `assert n == 5` cannot
+tell a wrong expectation from a broken counter: **write `assert n == 5, n`**,
+and the traceback shows which.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 
@@ -476,8 +485,11 @@ editing. Nothing broke, because it was caught early. Two rules:
 - **Your test run includes their half-finished files.** pytest from `src/`
   imports the working tree. On 2026-10-13 the whole `arm_station` suite hung
   past ten minutes while another session had uncommitted UI files (a PIN
-  dialog) in it; once they committed, 1301 passed in 38 s. The cause was
-  never proven. Check `git status` before blaming your own change, and run
+  dialog) in it; once they committed, 1301 passed in 38 s. Very likely
+  found the same day: a test in that tree reloaded a module, undoing its
+  own patch, and opened a real modal dialog that offscreen Qt waits on
+  forever (`station-gui-testing.md` s4, "reload"; measured on a copy, not
+  in their run). Check `git status` before blaming your own change, and run
   under `timeout` with `-v` into a log, so a hang names its test.
 
 A symlink-installed package makes this worse: a saved edit is live at once for

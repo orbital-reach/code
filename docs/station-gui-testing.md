@@ -1430,6 +1430,58 @@ run includes their half-finished files": it hung past ten minutes with a
 peer's uncommitted PIN dialog in the tree, and passed in 38 s once that was
 committed. Run under `timeout` with `-v` into a log, so a hang names its test.
 
+### Lessons from the tool dropdown, the PIN and the busy plug (2026-10-12 and 13)
+
+**`importlib.reload` in a test makes a new class, and a patch on the old one
+is gone.** A first `test_pin.py` patched `PinDialog.exec_` to return at once,
+then reloaded `pin_dialog` to undo conftest's stand-in for `require`. The
+reload built a second `PinDialog` class with the real `exec_`, so `require`
+opened a real modal dialog. Under `QT_QPA_PLATFORM=offscreen` nothing can
+ever answer it: the run printed nothing until its own `timeout 600` ended
+it. There is no error to grep for. Measured afterwards on a copy of that test
+(2026-10-13): the same patch with no reload passed in 0.07 s; with the reload
+it was still waiting when a 30 s `timeout` killed it, and `-v` had printed
+its name with no result. The fix was to take the decision out of the dialog
+(`pin_dialog.require_mode()`, "set a PIN or enter one") and test that, with no
+dialog. **Never reload a module in a test; patch what the code under test
+looks up.** This is very likely the whole-suite hang in the lighting lessons
+just above and in CLAUDE.md: that test sat in the tree for part of the time
+the PIN dialog was uncommitted, and the suite passed once it was gone. Their
+run printed no test names, so that part is not proven.
+
+**A test that starts a script hands it the session's environment, a third
+time.** The face of "The per-machine env file reaches into pytest" above:
+a new `test_station_launcher.py` helper ran `bash -c` to read `arm_stack.sh`'s
+`tool_args` with no `env=`, and `ARM_END_EFFECTOR=flexible_gripper` from
+ros.env came with it:
+
+```
+E         Left contains 2 more items, first extra item: 'end_effector:=flexible_gripper'
+```
+
+`test_a_screen_arm_told_nothing_keeps_its_defaults` failed, which is the only
+reason it was seen. The file already had `BARE_ENV` for this; the new helper
+did not use it. Every subprocess a test starts gets an explicit `env=`.
+
+**Which `arm_station` the icon runs: compare, do not remember.** A session's
+notes said the package was not rebuilt; another session had rebuilt it hours
+earlier, so the PIN and the TOOL dropdown were already in the icon's copy.
+One command names every file the install lacks:
+
+```bash
+diff -rq src/arm_station/arm_station install/arm_station/lib/python3.12/site-packages/arm_station | grep -v __pycache__
+```
+
+Empty means the icon runs the source tree's code. A rebuild installs what
+is in `src/` at that moment, a peer's uncommitted files included, so run
+`git status` first.
+
+**A Matter plug can answer "busy" for over half a minute, and quick retries
+cannot outlast it.** SHUT DOWN's three reads of the camera Pi's plug, under a
+second apart, all failed with `CHIP Error 0x000000DB`, and it stopped safely.
+`docs/remote-power.md` section 15 has the error line and the times; reads are
+now tried 10, 20 and 40 s apart.
+
 ## 5. What the Pi actually has
 
 ```
