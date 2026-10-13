@@ -26,8 +26,9 @@ section 14. No ROS in here, so the recordings can be replayed through it
 """
 import collections
 
-from arm_hardware.servo_bus import (decode_status, is_status, PacketReader,
-                                    STEP_DEG, write_goals)
+from arm_hardware.servo_bus import (counts_to_degrees, decode_status,
+                                    is_status, PacketReader, STEP_DEG,
+                                    write_goals)
 
 NONE = 'NONE'
 CONTACT = 'CONTACT'
@@ -90,6 +91,8 @@ class ContactDetector:
         self.level = NONE
         # Readings taken, per servo: what a replay checks it actually saw.
         self.readings = collections.Counter()
+        # Each servo's latest position, counts: where to hold after HARD.
+        self.position = {}
 
     def servos(self):
         """Every servo either level watches."""
@@ -106,6 +109,10 @@ class ContactDetector:
                 if change is not None:
                     changes.append(change)
         return changes
+
+    def measured_degrees(self):
+        """{servo: the board's angle} for every servo read so far."""
+        return {s: counts_to_degrees(s, c) for s, c in self.position.items()}
 
     def _over(self, level, servo, current, gap):
         """Which of this level's limits the reading passes: 'current+gap'."""
@@ -124,6 +131,7 @@ class ContactDetector:
                 self.streak[level][servo] = 0
         self.last_ms[servo] = ms
         self.readings[servo] += 1
+        self.position[servo] = status.position
         goal = self.goal.get(servo)
         gap = None if goal is None \
             else abs(goal - status.position) * STEP_DEG

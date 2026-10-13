@@ -273,7 +273,8 @@ def test_the_strict_parser_is_the_default():
     source = RELAY.read_text()
     assert "p.add_argument('--vendor-parser', action='store_true'," in source
     assert 'server_cls = MycobotServer if args.vendor_parser' in source
-    assert 'else with_strict_reads(MycobotServer, tap=args.tap)' in source
+    assert 'else with_strict_reads(MycobotServer, tap=args.tap, bus=bus)' \
+        in source
 
 
 def test_tap_keeps_the_bytes_write_would_drop(relay, capsys):

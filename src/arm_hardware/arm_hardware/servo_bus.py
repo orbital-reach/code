@@ -20,6 +20,15 @@ STEP_DEG = 360.0 / 4096.0
 # checksum do so by chance (2026-10-13: 18 and 180 of about 6000 polls).
 READABLE = (1, 2, 3, 6)
 
+# Counts to the board's joint degrees: (counts - 2048) * STEP_DEG * sign.
+# Checked 2026-10-13 against every send_angles in the normal drive and the
+# hits recordings - 4644 and 1029 commands, each joint over 100-220 deg of
+# travel - by the goal counts the board then wrote: mean error half a count,
+# the rounding, worst 5.6 counts (0.49 deg). Servo 3 counts with the angle,
+# the other five against it, as the 2026-10-01 capture first showed.
+COUNT_CENTER = 2048
+COUNT_SIGN = {1: -1, 2: -1, 3: 1, 4: -1, 5: -1, 6: -1}
+
 # THE STATUS REPLY: ff ff id 11 err <15 bytes from 0x38> checksum. The
 # offsets are Feetech's STS layout; what was checked, against the real
 # arm's 2026-10-01 captures and the 2026-10-13 recordings, is cited:
@@ -64,6 +73,11 @@ def signed(value, bit):
     """Read a Feetech sign-and-magnitude field: that bit set means minus."""
     mask = 1 << bit
     return -(value & ~mask) if value & mask else value
+
+
+def counts_to_degrees(servo, counts):
+    """Convert a servo's position in counts to the board's joint angle."""
+    return (counts - COUNT_CENTER) * STEP_DEG * COUNT_SIGN[servo]
 
 
 def checksum_ok(packet):

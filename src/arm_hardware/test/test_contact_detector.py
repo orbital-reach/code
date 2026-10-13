@@ -221,3 +221,21 @@ def test_the_desk_hit_is_contact_on_servo_1(cd):
     assert seen == {1: 1951, 2: 1276, 3: 1859, 6: 1945}
     assert changes[0] == (70.17, cd.CONTACT, 1)
     assert changes[-1][1] == cd.NONE
+
+
+def test_counts_convert_to_the_angles_the_board_reported(bus, cd, real):
+    """
+    The hold pose's arithmetic, on the arm's own bytes of 2026-10-01.
+
+    Each readable servo's position, converted, is the angle in the board's
+    get_angles reply that followed it in the same capture, to half a step.
+    """
+    import struct
+    centideg = struct.unpack('>6h', real.REPLY[4:16])
+    det = cd.ContactDetector()
+    det.feed(0.0, real.CAPTURE_1)
+    measured = det.measured_degrees()
+    assert sorted(measured) == list(bus.READABLE)
+    for servo, angle in measured.items():
+        assert angle == pytest.approx(centideg[servo - 1] / 100.0,
+                                      abs=bus.STEP_DEG / 2), servo

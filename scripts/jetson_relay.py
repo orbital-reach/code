@@ -90,6 +90,19 @@ It does not set fresh mode, home the arm, enable servos or send any motion
 command. It is a byte pipe; every decision of that kind belongs to whatever
 connects to it. Nothing in this file can move the arm.
 
+THE SERVO BUS, PASSED ON (D-036)
+--------------------------------
+Everything on the serial port besides the board's replies is the servo bus:
+the board's poll of every servo before each command, and its write of their
+goals. The relay has always dropped it, or with --tap printed it. Port 9001
+(--bus-port; 0 switches it off) streams those same bytes to one client, the
+bridge's contact detector (arm_hardware/contact_detector.py). With nobody
+connected, the command path is exactly as before. With someone connected it
+reads what it would have dropped, as --tap does, and never waits on them: the
+bytes go into a bounded queue that a thread of their own sends from, and a
+client that falls behind loses the oldest. Read-only, but unauthenticated
+like port 9000.
+
 PORT 9000 IS UNAUTHENTICATED. Anything that can reach this Jetson can drive
 the arm by opening a socket - over the switch, or over the `ElephantRobotics_AP`
 Wi-Fi the arm broadcasts. That is Elephant's design and cannot be fixed
@@ -98,6 +111,7 @@ without replacing the relay. It is a reason the segment has no WAN.
 Python 3.8 on the Jetson, so nothing newer than that here.
 """
 import argparse
+import collections
 import logging
 import logging.handlers
 import os
@@ -110,6 +124,12 @@ VENDOR_DIR = '/home/er/pymycobot/demo'
 SERIAL_DEV = '/dev/ttyTHS1'
 BAUD = 1000000
 PORT = 9000
+BUS_PORT = 9001
+# Chunks of bus bytes held for a client that has fallen behind: a few
+# seconds at the bridge's command rate. Past it the oldest go.
+BUS_QUEUE_CHUNKS = 400
+# A client that cannot take one chunk in this long is dropped.
+BUS_SEND_TIMEOUT_S = 2.0
 
 # The vendor's own waits for a reply, kept: 1 s for two opcodes, 0.5 s for
 # everything else.
@@ -159,20 +179,100 @@ def tap_line(kind, data, t0=time.monotonic()):
         sys.stdout.flush()
 
 
-def with_strict_reads(base, tap=False):
+class BusStream:
+    """
+    The servo bus, passed on to one TCP client without slowing the relay.
+
+    put() is all the command path calls, and it only appends to a bounded
+    queue; accepting and sending happen on threads of their own. A newer
+    client replaces the one before. See the module docstring.
+    """
+
+    def __init__(self, bind, port):
+        """Listen on (bind, port); raises OSError if it cannot."""
+        self.queue = collections.deque(maxlen=BUS_QUEUE_CHUNKS)
+        self.ready = threading.Event()
+        self.lock = threading.Lock()
+        self.client = None
+        self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.listener.bind((bind, port))
+        self.listener.listen(1)
+        for target, name in ((self._accept, 'bus-accept'),
+                             (self._send, 'bus-send')):
+            threading.Thread(target=target, daemon=True, name=name).start()
+
+    @property
+    def wanted(self):
+        """Say whether someone is connected to take the bytes."""
+        return self.client is not None
+
+    def put(self, data):
+        """Queue bytes for the client, if there is one. Never blocks."""
+        if data and self.client is not None:
+            self.queue.append(bytes(data))
+            self.ready.set()
+
+    def _drop(self, conn):
+        with self.lock:
+            if self.client is conn:
+                self.client = None
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+    def _accept(self):
+        while True:
+            try:
+                conn, _addr = self.listener.accept()
+            except OSError:
+                return
+            conn.settimeout(BUS_SEND_TIMEOUT_S)
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            with self.lock:
+                old, self.client = self.client, conn
+            self.queue.clear()
+            if old is not None:
+                self._drop(old)
+
+    def _send(self):
+        while True:
+            self.ready.wait(0.5)
+            self.ready.clear()
+            while self.queue:
+                conn = self.client
+                if conn is None:
+                    self.queue.clear()
+                    break
+                try:
+                    data = self.queue.popleft()
+                except IndexError:
+                    break
+                try:
+                    conn.sendall(data)
+                except OSError:
+                    self._drop(conn)
+
+
+def with_strict_reads(base, tap=False, bus=None):
     """Return the vendor's class with read() replaced and write() cleaned up."""
     class StrictRelay(base):
         """Elephant's MycobotServer, answering every command the board answers."""
 
         def write(self, command):
             """Drop any stale input, then send exactly as the vendor does."""
-            if tap:
+            if tap or (bus is not None and bus.wanted):
                 # What would be dropped is the servo bus's traffic since the
                 # last reply - the board's sync-writes and position polls.
-                # --tap keeps it. Its time is when it was drained, not when
-                # it arrived; the order is exact.
-                tap_line('R', self.mc.read(self.mc.in_waiting))
-                tap_line('S', command)
+                # --tap keeps it, and so does a bus client. Its time is when
+                # it was drained, not when it arrived; the order is exact.
+                drained = self.mc.read(self.mc.in_waiting)
+                if tap:
+                    tap_line('R', drained)
+                    tap_line('S', command)
+                if bus is not None:
+                    bus.put(drained)
             self.mc.reset_input_buffer()
             base.write(self, command)
 
@@ -187,6 +287,8 @@ def with_strict_reads(base, tap=False):
                 if chunk:
                     if tap:
                         tap_line('R', chunk)
+                    if bus is not None:
+                        bus.put(chunk)
                     buf += chunk
                     reply = find_reply(buf, opcode)
                     if reply is not None:
@@ -356,6 +458,10 @@ def main(argv=None):
                         'traffic included, as S/R lines on stdout, for '
                         'scripts/mycobot_bus_decode.py. Implies '
                         '--vendor-log none. Writes nothing to this machine')
+    p.add_argument('--bus-port', type=int, default=BUS_PORT,
+                   help='stream the servo bus to one client here, for the '
+                        "bridge's contact detector; 0 switches it off "
+                        '(default %(default)s). See the module docstring')
     p.add_argument('--vendor-log', choices=('console', 'file', 'none'),
                    default='console',
                    help='console: no server.log, keep their stdout (default). '
@@ -377,10 +483,20 @@ def main(argv=None):
         args.vendor_log = 'none'
     quiet_vendor_log(args.vendor_log)
 
+    bus = None
+    if args.bus_port and not args.vendor_parser:
+        try:
+            bus = BusStream(args.bind, args.bus_port)
+        except OSError as exc:
+            # Never a reason not to relay: the arm still drives, and the
+            # bridge says that contact detection is off.
+            print('relay: cannot serve the servo bus on port %d (%s); '
+                  'contact detection will be off.' % (args.bus_port, exc))
+
     sys.path.insert(0, args.vendor_dir)
     from Server_280 import MycobotServer          # noqa: E402 - path first
     server_cls = MycobotServer if args.vendor_parser \
-        else with_strict_reads(MycobotServer, tap=args.tap)
+        else with_strict_reads(MycobotServer, tap=args.tap, bus=bus)
 
     print('relay: %s @ %d  ->  %s:%d' % (args.device, args.baud,
                                          args.bind, args.port))
@@ -397,6 +513,9 @@ def main(argv=None):
         print('relay: Ctrl-C on the station stops this within half a second.')
     print('relay: port %d is UNAUTHENTICATED - anything on this network can '
           'drive the arm.' % args.port)
+    if bus is not None:
+        print('relay: the servo bus is passed on at port %d, for the '
+              "bridge's contact detector." % args.bus_port)
     sys.stdout.flush()
 
     try:
