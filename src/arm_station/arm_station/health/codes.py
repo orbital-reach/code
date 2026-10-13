@@ -44,6 +44,10 @@ ARM_NOT_RESPONDING = 'ARM_NOT_RESPONDING'
 ARM_FEEDBACK_LOST = 'ARM_FEEDBACK_LOST'
 ARM_STOPPED = 'ARM_STOPPED'
 ARM_AT_WALL = 'ARM_AT_WALL'
+# D-036: the arm's own servos say it is pushing on something. Both ERROR,
+# red in the log strip; HARD has also stopped the arm until STOP.
+ARM_TOUCHING = 'ARM_TOUCHING'
+ARM_HIT_HARD = 'ARM_HIT_HARD'
 
 # --- input: is anything publishing /joy? ---
 CONTROLS_READY = 'CONTROLS_READY'
@@ -122,6 +126,8 @@ ALL_CODES = (
     ARM_FEEDBACK_LOST,
     ARM_STOPPED,
     ARM_AT_WALL,
+    ARM_TOUCHING,
+    ARM_HIT_HARD,
     CONTROLS_READY,
     CONTROLS_DISCONNECTED,
     *EVENT_CODES,

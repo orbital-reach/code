@@ -62,6 +62,22 @@ ARM_STOPPED:
     Press the stop button again to let it move.
   manual_page: 4
 
+ARM_TOUCHING:
+  title: "THE ARM IS PUSHING ON SOMETHING"
+  detail: >-
+    The arm can feel something in its way. If you meant to touch it, like
+    when picking something up, carry on gently. If not, stop and steer the
+    arm back the way it came.
+  manual_page: 4
+
+ARM_HIT_HARD:
+  title: "ARM HIT SOMETHING AND STOPPED"
+  detail: >-
+    The arm pushed hard against something, so it stopped itself to keep
+    everything safe. Press the stop button to let it move again, then
+    steer it gently away from what it hit.
+  manual_page: 4
+
 ARM_AT_WALL:
   title: "ARM AT THE INVISIBLE WALL"
   detail: >-

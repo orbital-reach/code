@@ -26,6 +26,11 @@ DEFAULT_REQUIRED_CONTROLLERS = ('joint_state_broadcaster', 'arm_trajectory_contr
 # silence really does mean the publisher is gone). Both thresholds are many
 # periods wide so ordinary jitter never trips them.
 JOINT_STATES_TIMEOUT_S = 1.0
+
+# The levels of /arm/contact (arm_interfaces/ArmContact, D-036) that are news.
+# NONE and OFF are not: OFF only says detection is not running.
+CONTACT_TOUCHING = 'CONTACT'
+CONTACT_HARD = 'HARD'
 JOY_TIMEOUT_S = 2.0
 
 
@@ -50,6 +55,12 @@ class Observation:
     """Latched /arm_teleop/blocked: the enclosure refused the last move
     asked for. It stays true after the key is let go, until a move gets
     through - cartesian_teleop's _set_blocked says exactly what counts."""
+    contact: str | None = None
+    """Latched /arm/contact level (D-036): NONE, CONTACT, HARD or OFF. None
+    when nothing publishes it, as on mock hardware and in Gazebo."""
+    parking: bool = False
+    """/arm_teleop/mode is PARK, whose last stretch lays the arm on the table
+    on purpose: contact then is not news."""
 
     required_controllers: tuple = DEFAULT_REQUIRED_CONTROLLERS
     joint_states_timeout_s: float = JOINT_STATES_TIMEOUT_S
@@ -105,6 +116,17 @@ def _assess_arm(obs: Observation) -> Finding:
     if obs.joint_states_age_s > obs.joint_states_timeout_s:
         return Finding(codes.SUBSYSTEM_ARM, codes.ERROR, codes.ARM_FEEDBACK_LOST,
                        {'age_s': f'{obs.joint_states_age_s:.2f}'})
+
+    # Above the stop and the wall (D-036). The arm pushing on something is
+    # what the operator asked to see first, in red, whatever else is true. A
+    # HARD contact has also latched the halt, so its text says how to go on.
+    if not obs.parking:
+        if obs.contact == CONTACT_HARD:
+            return Finding(codes.SUBSYSTEM_ARM, codes.ERROR,
+                           codes.ARM_HIT_HARD, {})
+        if obs.contact == CONTACT_TOUCHING:
+            return Finding(codes.SUBSYSTEM_ARM, codes.ERROR,
+                           codes.ARM_TOUCHING, {})
 
     if obs.halted:
         return Finding(codes.SUBSYSTEM_ARM, codes.WARN, codes.ARM_STOPPED, {})

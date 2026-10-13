@@ -26,7 +26,9 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Joy, JointState
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
+
+from arm_interfaces.msg import ArmContact
 
 from arm_station.health import codes
 from arm_station.health.assessment import (
@@ -83,6 +85,8 @@ class Supervisor(Node):
         self._last_joy = None
         self._halted = False
         self._blocked = False
+        self._contact = None
+        self._parking = False
         self._controller_states = None
         self._pending = None
         self._pending_since = None
@@ -95,6 +99,11 @@ class Supervisor(Node):
                                  self._on_halted, LATCHED)
         self.create_subscription(Bool, '/arm_teleop/blocked',
                                  self._on_blocked, LATCHED)
+        # D-036: latched by mycobot_bridge; silent on mock and in Gazebo.
+        self.create_subscription(ArmContact, '/arm/contact',
+                                 self._on_contact, LATCHED)
+        self.create_subscription(String, '/arm_teleop/mode',
+                                 self._on_mode, LATCHED)
 
         self._controllers_client = self.create_client(
             ListControllers, '/controller_manager/list_controllers')
@@ -127,6 +136,12 @@ class Supervisor(Node):
 
     def _on_blocked(self, msg):
         self._blocked = bool(msg.data)
+
+    def _on_contact(self, msg):
+        self._contact = msg.level
+
+    def _on_mode(self, msg):
+        self._parking = msg.data == 'PARK'
 
     def _poll_controllers(self):
         """Ask list_controllers, without ever blocking the executor.
@@ -195,6 +210,8 @@ class Supervisor(Node):
             teleop_publishers=self.count_publishers('/arm_teleop/mode'),
             halted=self._halted,
             blocked=self._blocked,
+            contact=self._contact,
+            parking=self._parking,
             required_controllers=self._required,
             joint_states_timeout_s=self._joint_states_timeout,
             joy_timeout_s=self._joy_timeout,

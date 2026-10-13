@@ -138,3 +138,16 @@ def test_an_absent_service_clears_the_controller_states(node):
     node._poll_controllers()
     assert node._controller_states is None
     assert node._controllers_client.calls == 0
+
+
+def test_contact_and_park_reach_the_observation(node):
+    """/arm/contact and /arm_teleop/mode, as the callbacks receive them."""
+    from arm_interfaces.msg import ArmContact
+    from std_msgs.msg import String
+    assert node._observe().contact is None
+    node._on_contact(ArmContact(level='HARD'))
+    node._on_mode(String(data='PARK'))
+    obs = node._observe()
+    assert (obs.contact, obs.parking) == ('HARD', True)
+    node._on_mode(String(data='CARTESIAN'))
+    assert not node._observe().parking

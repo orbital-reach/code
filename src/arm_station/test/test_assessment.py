@@ -158,3 +158,47 @@ def test_silent_joy_reports_disconnected_controls():
 
 def test_a_quiet_joystick_within_the_timeout_is_fine():
     assert code_for(assess(healthy(joy_age_s=0.5)), codes.SUBSYSTEM_INPUT) == codes.CONTROLS_READY
+
+
+# --- the arm pushing on something (D-036) --------------------------------
+
+def test_contact_is_a_red_notice():
+    # The operator asked for it big and red: ERROR is $danger in the strip.
+    findings = assess(healthy(contact='CONTACT'))
+    assert code_for(findings, codes.SUBSYSTEM_ARM) == codes.ARM_TOUCHING
+    assert level_for(findings, codes.SUBSYSTEM_ARM) == codes.ERROR
+
+
+def test_a_hard_contact_says_the_arm_stopped_and_outranks_the_halt():
+    # Teleop latches the halt on HARD; "press stop" alone would hide why.
+    findings = assess(healthy(contact='HARD', halted=True))
+    assert code_for(findings, codes.SUBSYSTEM_ARM) == codes.ARM_HIT_HARD
+    assert level_for(findings, codes.SUBSYSTEM_ARM) == codes.ERROR
+
+
+def test_contact_outranks_the_stop_button_and_the_wall():
+    findings = assess(healthy(contact='CONTACT', halted=True, blocked=True))
+    assert code_for(findings, codes.SUBSYSTEM_ARM) == codes.ARM_TOUCHING
+
+
+def test_contact_while_parking_is_not_news():
+    # PARK's last stretch lays the arm on the table on purpose.
+    for level in ('CONTACT', 'HARD'):
+        findings = assess(healthy(contact=level, parking=True))
+        assert code_for(findings, codes.SUBSYSTEM_ARM) == codes.ARM_READY
+
+
+def test_no_contact_and_detection_off_say_nothing():
+    for level in (None, 'NONE', 'OFF'):
+        findings = assess(healthy(contact=level))
+        assert code_for(findings, codes.SUBSYSTEM_ARM) == codes.ARM_READY
+
+
+def test_a_dead_teleop_outranks_a_stale_contact():
+    findings = assess(healthy(teleop_publishers=0, contact='HARD'))
+    assert code_for(findings, codes.SUBSYSTEM_ARM) == codes.ARM_NOT_RESPONDING
+
+
+def test_contact_never_pulls_the_splash_back():
+    for level in ('CONTACT', 'HARD'):
+        assert is_ready(assess(healthy(contact=level)))
