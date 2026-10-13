@@ -1518,6 +1518,57 @@ second apart, all failed with `CHIP Error 0x000000DB`, and it stopped safely.
 `docs/remote-power.md` section 15 has the error line and the times; reads are
 now tried 10, 20 and 40 s apart.
 
+### Lessons from the starfield and the gripper frame (2026-10-13)
+
+**A mock stack's HOME is not the station's HOME.** `robot.launch.xml` loads
+`arm_hardware/config/mycobot_teleop.yaml`, which holds `home_positions`, only
+for the real arm. A mock arm's HOME is the pose it starts in: the URDF's
+initial positions, with the head tilted down but not vertical (forward
+(0.555, -0.080, -0.828) on the mock stack that day). The station's is
+`[0, -0.349, -0.873, -0.349, 0, 0]`, which points the head straight down.
+`99e4e4d` made Point the head's frame "upright at HOME", checked it on a mock
+stack, and told the user that at HOME nothing had changed. At the station's
+HOME "upright" has no meaning (a vertical heading has no compass direction,
+so the heading frame falls back on a held one), and blue sat 45 deg off the
+gripper's faces. The user saw the offset; `01e017a` replaced the rule.
+To check anything "at HOME" as the station sees it, run `cartesian_teleop`
+from a params file with the station's `home_positions`, plus a fixed
+`/joint_states` at that pose; `docs/station-roadmap.md`, "Point the head
+rolls with the gripper", has the scene. And before deriving a frame from a
+reference pose, check the pose is not singular for that frame.
+
+**Find a scratch RViz by the title you gave it, not by its class.** With a
+station already running, `xwininfo -root -tree | grep '"rviz2": ("rviz2"'`
+picked the station's embedded arm view (590x281) instead of the scratch
+window (1168x756). Start the scratch one with `-t <unique title>` and grep
+for that title; the child render window is the `"rviz2"` line under it.
+
+**A node's `.py` run straight from `src/` imports its siblings from
+`install/`.** `python3 src/arm_teleop/arm_teleop/cartesian_teleop.py` puts the
+package's own folder first on `sys.path`, not its parent, so `from arm_teleop
+import control_frame` found the installed copy, which was older, and the
+node died at start:
+
+```
+TypeError: gripper_camera() missing 2 required positional arguments: 'tip_frame' and 'yaw'
+```
+
+The same trap as the `arm_station` copy row in CLAUDE.md, from the other
+end. Rebuild and run the installed executable, or put `src/<pkg>` on
+`PYTHONPATH` and say so.
+
+**A backgrounded pytest with a relative path ran nothing.** `cd
+src/arm_teleop && ... python3 -m pytest -v test`, run in the background,
+logged this and exited 4, and the summary said `exit 0`:
+
+```
+ERROR: file or directory not found: test
+```
+
+The same command with the absolute test path ran 658 tests. Cause not
+established. Pass absolute paths to a background run, and read the log's
+last line, not only the exit status of the wrapper.
+
 ## 5. What the Pi actually has
 
 ```

@@ -103,8 +103,9 @@ re-derived three traps that were sitting in these files, in one sitting:
 | An expectation written where a finding belongs | `raspberry-pi.md` s7 — which is an **essay** on it | 3 |
 | Verifying with the wrong tool | this file, "assert the end state" | 1 |
 | `env -i` drops `XAUTHORITY`, and X11 refuses the GUI | `station-gui-testing.md` s4 | 1 |
-| `arm_station` installs as a copy: tests from `src/` pass while anything run from `~/arm_ws`, and the icon, import the old code | `station-gui-testing.md` s4 | 3 more: 2026-10-07; 2026-10-12 (a render script run from a scratch folder); and 2026-10-12 again, by the lighting session, **with this row already here**. Python puts the SCRIPT's folder first on `sys.path`, not the cwd, so `cd src/arm_station` does not help a script kept elsewhere. What works: `sys.path.insert(0, '<ws>/src/arm_station')` plus an `assert '/src/arm_station/' in arm_station.__file__` before anything else |
+| `arm_station` installs as a copy: tests from `src/` pass while anything run from `~/arm_ws`, and the icon, import the old code | `station-gui-testing.md` s4 | 3 more: 2026-10-07; 2026-10-12 (a render script run from a scratch folder); and 2026-10-12 again, by the lighting session, **with this row already here**. Python puts the SCRIPT's folder first on `sys.path`, not the cwd, so `cd src/arm_station` does not help a script kept elsewhere. What works: `sys.path.insert(0, '<ws>/src/arm_station')` plus an `assert '/src/arm_station/' in arm_station.__file__` before anything else. 2 more on 2026-10-13, with `arm_teleop`: a scratch stack ran its old installed copy; and `cartesian_teleop.py` run from `src/` imported the installed `control_frame` (the script's folder is the package itself) and died with a `TypeError`. And the reverse the same day: rebuilding with `--symlink-install` quietly made `arm_teleop` and `arm_station` symlinks; rebuild in the mode you found |
 | A negative control done in the tree (`git stash` of one file reverts all of its edits) | `station-gui-testing.md` s4, "break a copy" | 1, 2026-10-12, put back at once; and the copy recipe itself gave false catches until its unbroken copy was run |
+| A URDF cannot be passed with `-p` on the command line | `station-gui-testing.md` s4 | 1: 2026-10-13, `robot_state_publisher`, which says it as `at ./src/rcl/arguments.c:352`; a params file did it |
 | A backgrounded `ros2 launch` ignores SIGINT, and SIGTERM ends it without stopping its node | `mycobot-teleop-investigation.md` lesson 33, `lidar.md` s6 | 2: 2026-10-12, the lidar's node was orphaned holding its port, found and stopped by its PID; 2026-10-13, a scratch launch's test node, the same way |
 
 The `pkill` one is the instructive failure. That session **did** grep for it,
@@ -240,6 +241,12 @@ the doubled one matched a real backslash. Inside a quoted heredoc, write
 Python exactly as in a `.py` file: `r'\b'`. A bare `assert n == 5` cannot
 tell a wrong expectation from a broken counter: **write `assert n == 5, n`**,
 and the traceback shows which.
+Twice more on 2026-10-13 (the starfield session), both stopped before
+writing: `gripper_camera` expected 3 where a docstring mention and its
+`def` made 2, a use counted that the edit never added; and
+`camera_is_pretend` expected 4 after an edit that deleted one of its uses
+along with the method holding it. When an edit removes code, recount what
+went with it.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 
@@ -290,6 +297,8 @@ bring-up, and twice after:
 | "the hub chip dropped on the boot with the cameras on too, and nothing was lost" (same draft) | that boot's kernel log was never read, and the Pi was off by then | nothing: caught on re-read before the commit, and written as unknown |
 | "the tool points roughly upward" (2026-10-08, told to the operator as a reason to stop: joints 2-4 summed to ~0 in my head) | forward kinematics: the flange was 1° from level - on the myCobot the flange sits at a right angle past joint5, so a zero sum is LEVEL | an approved test session stalled on a false safety concern; the operator, looking at the arm, caught it. Describe the arm's pose from FK (`build_chain` + `ChainFkSolverPos_recursive`, as `test_mycobot_kinematics.py` does), never from joint angles added in your head |
 | "the ESP32 boots in about 4 s after the plug switches on" (2026-10-13, told to the operator, and drafted into `docs/led-strips/README.md`) | it first ANSWERED 8 s after the plug reported on, both times, reporting an uptime of 4 s at that moment; checks are 5 s apart, so 8 s is an upper bound and the boot time itself is unknown | nothing: caught on re-reading the log against the draft before the commit. An uptime is not a latency: say which clock a number came from |
+| "at HOME the arrows are exactly where they were before" (2026-10-13, told to the user with `99e4e4d`) | measured, but on the mock stack, whose HOME is not the station's (`station-gui-testing.md` s4, 2026-10-13); at the station's HOME, which points the head straight down, blue was 45.0° off the gripper's faces | the user saw the offset and asked again: one more round, and a rule replaced. A check in a configuration the user does not run is not a finding about theirs |
+| "`test_camera_frame.py`: 29" (2026-10-13, drafted into the roadmap's evidence) | 46: its tests run once per end effector | nothing: `grep -c` on the run's log before the commit |
 
 **The second one is the lesson, because the arithmetic was right.** Ping really
 is ~1 ms. The model was incomplete — the relay's own single-threaded
