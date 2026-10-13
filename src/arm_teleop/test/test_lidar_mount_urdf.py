@@ -1,5 +1,5 @@
 """
-Hold up the lidar setup's description: the RPLIDAR C1 on the flange (D-030).
+Hold up the lidar setup's description: the RPLIDAR C1 on the flange (D-031).
 
 The lidar is a box of its listed size with lidar_link in its scan plane,
 from config/lidar_mounts/rplidar_c1.yaml. What the rest of the stack relies

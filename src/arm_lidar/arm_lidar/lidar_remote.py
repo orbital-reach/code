@@ -3,7 +3,7 @@
 Run the lidar's driver on the camera Pi, from the station, for as long as this runs.
 
 The lidar is plugged into the camera Pi, and the station decides when it is
-wanted: with the lidar tool setup (D-030), and not otherwise. So this node,
+wanted: with the lidar tool setup (D-031), and not otherwise. So this node,
 on the station host, owns the driver's lifetime the way camera_pi_power owns
 the Pi's power: the GUI never touches hardware or SSH (contracts invariant 5).
 

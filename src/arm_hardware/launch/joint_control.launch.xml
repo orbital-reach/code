@@ -40,7 +40,7 @@
                     caught."/>
   <arg name="camera_mount" default="none"/>
   <!-- A lidar on the flange instead of a gripper: rplidar_c1 or none
-       (D-030; arm_description/urdf/arm.urdf.xacro). -->
+       (D-031; arm_description/urdf/arm.urdf.xacro). -->
   <arg name="lidar_mount" default="none"/>
   <arg name="rviz" default="true"
        description="Needed for the joint2 to joint5 conventions check: the

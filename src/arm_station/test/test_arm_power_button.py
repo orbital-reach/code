@@ -311,7 +311,7 @@ def test_the_screen_trip_is_logged():
                     codes.ARM_POWER_ON]
 
 
-# --- a tool change (D-030) ----------------------------------------------------
+# --- a tool change (D-031) ----------------------------------------------------
 
 def _turned_on_by_this_panel(panel, contract, monkeypatch):
     """TURN ARM ON pressed here, its HOME pressed and consumed."""

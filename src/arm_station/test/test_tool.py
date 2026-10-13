@@ -1,5 +1,5 @@
 """
-Hold up the station's saved tool (D-030): one word, three readers.
+Hold up the station's saved tool (D-031): one word, three readers.
 
 arm_power writes it; scripts/station_env.sh reads it before ros.env; and
 arm_stack.sh's tool_args turns it into description args. The three lists of

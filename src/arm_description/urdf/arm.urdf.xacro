@@ -50,7 +50,7 @@
        and the launcher chooses. -->
   <xacro:arg name="camera_mount" default="none"/>
 
-  <!-- A lidar ON the flange, instead of a gripper (D-030).
+  <!-- A lidar ON the flange, instead of a gripper (D-031).
 
          rplidar_c1 - the RPLIDAR C1, a box of its listed size, with
                       lidar_link in its scan plane. See

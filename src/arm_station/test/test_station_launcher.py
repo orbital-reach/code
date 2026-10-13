@@ -984,7 +984,7 @@ def test_arm_power_is_told_what_is_on_the_flange():
     assert 'end_effector:="$ARM_END_EFFECTOR"' in call
 
 
-# --- the tool the station chose (D-030) ------------------------------------
+# --- the tool the station chose (D-031) ------------------------------------
 
 def _save_tool(env, value):
     """Write the station's saved tool choice, as arm_power does."""

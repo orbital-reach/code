@@ -45,7 +45,7 @@
 #
 # Safe to source from an interactive shell: no output, no exit, no set -e/-u.
 
-# The tool on the arm's flange as last chosen in the station (D-030), saved
+# The tool on the arm's flange as last chosen in the station (D-031), saved
 # by arm_power when the operator picks one. Read BEFORE ros.env and, like
 # ros.env, never over a value already in the environment: so it wins over
 # ros.env's ARM_END_EFFECTOR when the icon starts, and a caller that sets

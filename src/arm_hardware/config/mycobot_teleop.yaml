@@ -47,7 +47,7 @@ cartesian_teleop:
                                       -1.2822934014402338, 0.17453292519943295,
                                       2.6179938779914944, 2.705260340591211]
     # PARK with the lidar on the flange (the lidar setup, lidar_mount rplidar_c1,
-    # D-030). The gripper's pose above would leave the lidar's corner 2.8 mm
+    # D-031). The gripper's pose above would leave the lidar's corner 2.8 mm
     # INTO the table at rest, and the bare pose 37.4 mm. This is the gripper's
     # pose with joint4 at 25 deg instead of 10: by FK, the lidar body stays
     # >= 23.6 mm above the table all along PARK's line from HOME, and does not

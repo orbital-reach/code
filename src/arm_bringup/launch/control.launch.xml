@@ -12,7 +12,7 @@
        the real arm use, bracket, 6 mm of extra reach and all. -->
   <arg name="camera_mount" default="arducam_wrist"/>
   <!-- A lidar on the flange instead of a gripper: rplidar_c1 or none
-       (D-030; arm_description/urdf/arm.urdf.xacro). -->
+       (D-031; arm_description/urdf/arm.urdf.xacro). -->
   <arg name="lidar_mount" default="none"/>
   <!-- RViz is the only viewport this stack has, so it defaults on - but it is
        also the most expensive process in the graph, and on the Raspberry Pi it

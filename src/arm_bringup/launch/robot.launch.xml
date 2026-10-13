@@ -84,7 +84,7 @@
                     must know that whether or not anything is watching."/>
   <arg name="lidar_mount" default="none"
        description="A lidar on the flange instead of a gripper: rplidar_c1
-                    or none (D-030). Needs end_effector none. With
+                    or none (D-031). Needs end_effector none. With
                     rplidar_c1 the lidar's own nodes, and its driver on the
                     camera Pi, start and stop with this stack, and PARK
                     uses park_positions_lidar."/>
@@ -244,7 +244,7 @@
   <node pkg="arm_teleop" exec="keyboard_teleop" name="keyboard_teleop"
         output="screen" if="$(var keyboard)"/>
 
-  <!-- The lidar tool setup (D-030): its slice view, cloud builder and its
+  <!-- The lidar tool setup (D-031): its slice view, cloud builder and its
        driver on the camera Pi, for as long as this stack runs. The
        description carries lidar_link, so no stopgap mount. -->
   <include file="$(find-pkg-share arm_lidar)/launch/lidar_views.launch.xml"

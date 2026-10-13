@@ -9,7 +9,7 @@
        base_link and publishes the result, /lidar/cloud, with the slice it
        sees right now, /lidar/live. The ARM VIEW shows both. It needs the
        lidar's place on the arm: lidar_link in the description, with the
-       lidar tool setup (D-030), or else lidar_mount's stopgap from
+       lidar tool setup (D-031), or else lidar_mount's stopgap from
        config/mounts.yaml when `mount` names one. With neither, nothing
        says where the lidar is and the cloud stays empty.
 
@@ -42,7 +42,7 @@
 
   <!-- The driver on the camera Pi, run from here for as long as this
        launch runs: closing it stops the lidar (lidar_remote.py). The
-       station passes driver pi with the lidar tool setup (D-030). -->
+       station passes driver pi with the lidar tool setup (D-031). -->
   <node pkg="arm_lidar" exec="lidar_remote" name="lidar_remote"
         output="screen" if="$(equals $(var driver) pi)"/>
 </launch>

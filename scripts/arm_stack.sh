@@ -35,7 +35,7 @@ arm_state_file() { printf '%s/arm_station_%s\n' "${TMPDIR:-/tmp}" "$1"; }
 
 arm_die() { echo "error: $*" >&2; exit 1; }
 
-# What is on the flange, as description args (D-030). none and
+# What is on the flange, as description args (D-031). none and
 # flexible_gripper are end effectors. lidar is NO end effector plus the lidar
 # mount, because every launch file reads "end_effector is not none" as "a
 # gripper to drive". camera_mount none: no wrist bracket is fitted.
@@ -56,7 +56,7 @@ select_arm() {
   case "$ARM_HARDWARE" in
     mock)
       # The arm on the screen carries whatever the station says is on the
-      # flange (D-030), so a tool switch shows on it too. With nothing
+      # flange (D-031), so a tool switch shows on it too. With nothing
       # said - a development machine - robot.launch.xml's own defaults.
       if [ -n "${ARM_END_EFFECTOR:-}" ]; then
         tool_args "$ARM_END_EFFECTOR"
@@ -71,7 +71,7 @@ select_arm() {
       # fitted gripper the description does not have is invisible to the
       # body guard. With flexible_gripper the bridge drives it too
       # (docs/gripper-handoff.md).
-      # lidar (D-030): the lidar on the flange, its own PARK pose.
+      # lidar (D-031): the lidar on the flange, its own PARK pose.
       ARM_END_EFFECTOR="${ARM_END_EFFECTOR:-none}"
       tool_args "$ARM_END_EFFECTOR"
       ROBOT_ARGS=(hardware_plugin:=joint_state_topic_hardware_interface/JointStateTopicSystem

@@ -1,4 +1,4 @@
-"""What is on the arm's flange, as the station last chose it (D-030).
+"""What is on the arm's flange, as the station last chose it (D-031).
 
 One word in ~/.config/arm_station/tool, written here when the operator picks
 a tool and read by scripts/station_env.sh before ros.env, so the choice

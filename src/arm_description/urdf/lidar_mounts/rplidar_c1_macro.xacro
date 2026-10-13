@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
   <!-- ==================================================================
-       The RPLIDAR C1 on the flange: the "lidar" tool setup (D-030).
+       The RPLIDAR C1 on the flange: the "lidar" tool setup (D-031).
 
        All numbers live in config/lidar_mounts/rplidar_c1.yaml, which says
        where each came from. GEOMETRY IS A BOX, the body's listed size, on

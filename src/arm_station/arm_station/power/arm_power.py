@@ -19,7 +19,7 @@ arm whose plug is OFF on as it starts: the icon turns the arm on (D-026).
                                                        again (D-028); volatile too
     /station/arm/tool_request    std_msgs/String  in   a tool from power/tool.py:
                                                        restart the stack with it on
-                                                       the flange (D-030); volatile
+                                                       the flange (D-031); volatile
     /station/arm/tool            std_msgs/String  out  transient-local; the tool the
                                                        station runs with now
     /station/arm/power           std_msgs/String  out  transient-local; a code

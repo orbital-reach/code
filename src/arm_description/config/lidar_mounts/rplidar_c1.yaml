@@ -1,4 +1,4 @@
-# The RPLIDAR C1 on the arm's flange - the "lidar" tool setup (D-030).
+# The RPLIDAR C1 on the arm's flange - the "lidar" tool setup (D-031).
 #
 # SINGLE SOURCE OF TRUTH for the lidar's place in the description. The xacro
 # macro and the tests read these numbers; arm_lidar's config/mounts.yaml

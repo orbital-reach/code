@@ -68,7 +68,7 @@ FAILED_SHUTDOWN = 'FAILED_SHUTDOWN'      # would not shut down; nothing cut
 FAILED_BOOT = 'FAILED_BOOT'              # the computer or its port never came up
 FAILED_CONNECT = 'FAILED_CONNECT'        # powered, but the station could not connect
 FAILED_SCREEN = 'FAILED_SCREEN'          # not connected, or never parked: still real
-CHANGING_TOOL = 'CHANGING_TOOL'          # restarting the stack with another tool (D-030)
+CHANGING_TOOL = 'CHANGING_TOOL'          # restarting the stack with another tool (D-031)
 FAILED_TOOL = 'FAILED_TOOL'              # the stack with the new tool did not come up
 
 BUSY = frozenset({CHECKING, PARKING, STOPPING, STARTING, CONNECTING, TO_SCREEN,
@@ -317,7 +317,7 @@ def to_real(io, report) -> str:
 
 
 def change_tool(io, report, screen=False) -> str:
-    """Restart the station's arm stack with another tool on the flange (D-030).
+    """Restart the station's arm stack with another tool on the flange (D-031).
 
     The caller saves the new choice first: arm_stack.sh reads it. Returns the
     last state.

@@ -591,7 +591,7 @@ def test_the_screen_arm_counts_as_powered_but_not_connected():
     assert seq.TO_SCREEN in seq.BUSY and seq.FAILED_SCREEN in seq.FAILED
 
 
-# --- changing the tool on the flange (D-030) ---------------------------------
+# --- changing the tool on the flange (D-031) ---------------------------------
 
 def tool_change(arm, screen=False):
     return seq.change_tool(arm, arm.report, screen=screen)
