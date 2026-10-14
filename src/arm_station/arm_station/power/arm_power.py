@@ -68,6 +68,12 @@ SENSOR = QoSProfile(depth=5, reliability=ReliabilityPolicy.BEST_EFFORT)
 # How often an idle node pings, to say ON or OFF.
 MONITOR_S = 5.0
 
+# How long TURN ARM OFF waits for the magnet's ESP32 to say OFF (D-037)
+# before going on regardless: the power cut unpowers it anyway. ESTIMATED;
+# the whole path answered in about 0.15 s on 2026-10-13
+# (docs/electromagnet.md section 7).
+MAGNET_OFF_WAIT_S = 2.0
+
 # How long a FAILED_* code stays up before plain ON/OFF replaces it.
 FAILURE_HOLD_S = 30.0
 
@@ -172,6 +178,14 @@ class ArmLink:
             ListControllers, '/controller_manager/list_controllers')
         node.create_subscription(JointState, '/joint_states', self._on_joint_states,
                                  SENSOR)
+        # What is on the flange (power/tool.py's word); ArmPower keeps it.
+        self.tool = None
+        # The magnet (D-037): one OFF before the power goes, and the ESP32's
+        # own answer, latched, from magnet_driver.
+        self._magnet_on = None
+        self._magnet_pub = node.create_publisher(Bool, '/magnet/command', REQUEST)
+        node.create_subscription(Bool, '/magnet/state', self._on_magnet_state,
+                                 LATCHED)
 
     # --- time, interruptible so the node can quit mid-sequence ---------------
 
@@ -272,6 +286,25 @@ class ArmLink:
             self._pose_at = time.monotonic()
             self._fresh_since_swap += 1
 
+    def _on_magnet_state(self, msg) -> None:
+        with self._lock:
+            self._magnet_on = bool(msg.data)
+
+    def release_tool(self) -> None:
+        """Switch the magnet OFF if it is the tool; wait briefly to hear it."""
+        if self.tool != 'magnet':
+            return
+        self._magnet_pub.publish(Bool(data=False))
+        end = self.now() + MAGNET_OFF_WAIT_S
+        while self.now() < end:
+            with self._lock:
+                if self._magnet_on is False:
+                    self._log.info('the magnet is OFF')
+                    return
+            self.sleep(0.1)
+        self._log.warning(
+            'the magnet did not say OFF; going on - the power cut unpowers it')
+
     def at_park(self):
         """True or False from a fresh pose, or None without one."""
         with self._lock:
@@ -349,6 +382,7 @@ class ArmPower(Node):
                           name="the arm's plug")
         self._link = ArmLink(self, plug, host, user, stack_script, park,
                              math.radians(tolerance_deg), self._stop)
+        self._link.tool = end_effector
         self._state = None
         self._failed_at = None
         self._lock = threading.Lock()
@@ -472,6 +506,7 @@ class ArmPower(Node):
         # the saved file at the next icon start.
         os.environ['ARM_END_EFFECTOR'] = tool
         self._link.park = park
+        self._link.tool = tool
         self._tool = tool
         self._publish_tool()
         screen = self._screen

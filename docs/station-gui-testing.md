@@ -912,6 +912,22 @@ is a plain copy under `install/`, not a symlink, so GUI edits reach the icon onl
 after `colcon build --packages-select arm_station`. Tests run from
 `src/arm_station` import the source tree, so they cannot tell you this.
 
+**Re-hit 2026-10-13, through a xacro include.** `arm_description` is
+symlink-installed too, so adding an include of a NEW file to
+`arm.urdf.xacro` (the magnet's macro, D-037) went live the moment it was
+saved, while the new file reached `install/` only with
+`colcon build --packages-select arm_description`. For about a minute every
+expansion of the description - every station launch, every tool change -
+would have failed with:
+
+```
+xacro.XacroException: No such file or directory: /home/orbitalreach/arm_ws/install/arm_description/share/arm_description/urdf/magnet_mounts/adafruit_3872_macro.xacro [Errno 2] No such file or directory: '/home/orbitalreach/arm_ws/install/arm_description/share/arm_description/urdf/magnet_mounts/adafruit_3872_macro.xacro'
+```
+
+The session's own expansion check hit it, because `$(find arm_description)`
+resolves to `install/`. Same rule, one step earlier: write the new file and
+build, THEN save the file that includes it.
+
 ### "had stderr output" is not a failed build (2026-09-30)
 
 Every `colcon build` that includes `arm_station` ends with this line, which

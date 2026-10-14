@@ -172,7 +172,12 @@ def turn_off(io, report, from_screen=False) -> str:
     `io` provides plug_is_on(), set_plug(on), answers(), shutdown(),
     stack_mode() ('real', 'mock' or 'none'), swap_stack(mode) (an exit code),
     at_park() (True, False, or None when no fresh pose from the real arm),
-    now() and sleep(seconds). sleep() may raise `Stopped`.
+    release_tool(), now() and sleep(seconds). sleep() may raise `Stopped`.
+
+    release_tool() lets go of whatever the tool holds once the arm is parked
+    and while the stack that owns the tool still runs: the magnet switched
+    OFF (D-037), nothing for any other tool. It never fails the sequence,
+    because the power cut that follows unpowers the magnet's ESP32 anyway.
     """
     def say(state):
         report(state)
@@ -202,6 +207,7 @@ def turn_off(io, report, from_screen=False) -> str:
 
     if not _park(io, say):
         return say(FAILED_NOT_PARKED)
+    io.release_tool()
 
     say(STOPPING)
     # The stack first, bridge before relay (arm_stack.sh), so nothing is

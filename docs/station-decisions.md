@@ -1859,9 +1859,10 @@ pick-and-place, which points at raising it.
 *2026-10-13. Claimed here first, before the station side is built. The
 control path is built and tested against a fake board, against the real
 ESP32 on the OptiPlex's USB, and - the same evening, undo row 21 made - on
-the arm's Jetson, with LEDs standing in for the magnet. The station's TOOL
-dropdown does not offer it yet. `docs/electromagnet.md` is the working
-record.*
+the arm's Jetson, with LEDs standing in for the magnet. 2026-10-14: the
+station side is built into `install/` and was launched on the mock arm; not
+yet run from the icon on the real arm, and no magnet connected yet.
+`docs/electromagnet.md` is the working record.*
 
 The user's group is building an end effector that is an electromagnet
 (Adafruit 3872: 5 V, 0.22 A, 2.5 kg holding force), switched by an L298N
@@ -1887,6 +1888,17 @@ to release are later ideas.
 - **The firmware takes words, not characters** (`ON`, `OFF`, `STATE`),
   because the Jetson runs ModemManager, which may probe a new serial port
   with `AT` commands.
+- **Magnet is a TOOL like the lidar**: `end_effector:=none` plus
+  `magnet_mount:=adafruit_3872`, so nothing that reads "end_effector is not
+  none" as "a gripper" starts. The description is a box of the magnet's
+  size with the `tcp` at its face; PARK borrows the lidar's pose, whose box
+  contains the magnet's (33.6 mm above the table at rest, by FK).
+- **OFF goes in `turn_off`, after PARK and before the stack stops**, the one
+  sequence both TURN ARM OFF and SHUT DOWN run, from `arm_power` (the power
+  node, not the GUI). The power cut that follows is the backstop.
+- **A halt ignores magnet presses**, as it does the gripper's, and never
+  switches the magnet off. Chosen by the session from the gripper's
+  precedent, not asked; the operator can overturn it.
 
 **Rejected:**
 - The ESP32 on the OptiPlex's USB: does not reach. `magnet_driver` keeps a
@@ -1896,5 +1908,10 @@ to release are later ideas.
 - Carrying magnet commands inside `scripts/jetson_relay.py`: it takes one
   client, on one thread, timed around the arm's serial traffic.
 
+**Known consequence:** a TOOL change away from Magnet while it is ON
+leaves it ON with no driver; only the arm's power then switches it off.
+"Tool changed" was offered as an auto-off and not chosen.
+
 **What would overturn it:** the Jetson's USB port proving unreliable; the
-group wanting variable strength, which the L298N can do on its ENA pin.
+group wanting variable strength, which the L298N can do on its ENA pin; a
+bracket longer than the lidar, which needs its own PARK pose.

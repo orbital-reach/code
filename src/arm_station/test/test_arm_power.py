@@ -12,7 +12,8 @@ import pytest
 from rclpy.qos import DurabilityPolicy
 
 from arm_station.power import arm_sequence as seq
-from arm_station.power.arm_power import (monitored_state, PORT_CHECK,
+from arm_station.power.arm_power import (ArmLink, MAGNET_OFF_WAIT_S,
+                                         monitored_state, PORT_CHECK,
                                          read_park_pose, REQUEST,
                                          SHUTDOWN_COMMAND, within)
 
@@ -60,6 +61,11 @@ class FakeArm:
         self._up_at = None
         self._port_at = None
         self._ready_at = None
+        # release_tool(): the calls made before it, and whether the arm was
+        # parked then. Kept apart from `calls`, whose exact lists the older
+        # tests hold.
+        self.released_after = None
+        self.parked_when_released = None
 
     # -- the report, which also starts the parking clock ------------------
 
@@ -118,6 +124,10 @@ class FakeArm:
         if self.refuses:
             raise seq.ShutdownRefused('sudo: a password is required')
         self._down_at = self.t + self.halts_after
+
+    def release_tool(self):
+        self.released_after = list(self.calls)
+        self.parked_when_released = self.parked
 
     def port_ready(self):
         if not self.answers():
@@ -179,6 +189,20 @@ def test_off_parks_then_stops_the_stack_then_shuts_down_then_cuts():
     assert off(arm) == seq.OFF
     assert arm.states == [seq.CHECKING, seq.PARKING, seq.STOPPING, seq.OFF]
     assert arm.calls == ['read', 'swap:mock', 'shutdown', 'off']
+
+
+def test_off_lets_go_of_the_tool_once_parked_and_before_the_stack_stops():
+    """The magnet's OFF needs magnet_driver, which the stack swap ends (D-037)."""
+    arm = FakeArm()
+    off(arm)
+    assert arm.parked_when_released is True
+    assert arm.released_after == ['read']        # no swap, no shutdown yet
+
+
+def test_off_never_lets_go_of_the_tool_when_the_arm_never_parked():
+    arm = FakeArm(park_after=None)
+    assert off(arm) == seq.FAILED_NOT_PARKED
+    assert arm.released_after is None
 
 
 def test_the_cut_waits_for_the_halt_to_settle():
@@ -649,6 +673,9 @@ class _Log:
     def error(self, text, **_):
         self.lines.append(('error', text))
 
+    def warning(self, text, **_):
+        self.lines.append(('warning', text))
+
 
 def _bare_power(tmp_path, monkeypatch, tool='flexible_gripper', screen=False):
     """An ArmPower with no ROS, no plug and no stack under it."""
@@ -723,3 +750,69 @@ def test_a_tool_park_has_no_pose_for_is_refused_before_anything_changes(
     assert os.environ['ARM_END_EFFECTOR'] == 'flexible_gripper'
     assert 'park_positions_lidar' in log.lines[0][1]
 
+
+
+# --- the magnet's OFF (D-037) ---------------------------------------------------
+
+class _StubNode:
+    """Just what ArmLink asks of a node, with publishes kept in a list."""
+
+    def __init__(self):
+        self.published = []
+        self.subscriptions = {}
+
+    def get_logger(self):
+        return _Log()
+
+    def create_client(self, *args, **kwargs):
+        return None
+
+    def create_subscription(self, msg_type, topic, callback, qos):
+        self.subscriptions[topic] = callback
+
+    def create_publisher(self, msg_type, topic, qos):
+        node = self
+
+        class Publisher:
+            def publish(self, msg):
+                node.published.append((topic, msg.data))
+        return Publisher()
+
+
+def _link(tool):
+    import threading
+    node = _StubNode()
+    link = ArmLink(node, None, '192.0.2.1', 'er', '/nowhere', [0.0] * 6, 0.05,
+                   threading.Event())
+    link.tool = tool
+    return node, link
+
+
+def test_with_the_magnet_fitted_off_is_sent_and_its_answer_ends_the_wait():
+    from std_msgs.msg import Bool
+    node, link = _link('magnet')
+    sent = []
+
+    def answer(msg):
+        sent.append(msg)
+        node.subscriptions['/magnet/state'](Bool(data=False))
+    link._magnet_pub.publish = answer
+    start = link.now()
+    link.release_tool()
+    assert [m.data for m in sent] == [False]
+    assert link.now() - start < MAGNET_OFF_WAIT_S
+
+
+def test_a_magnet_that_never_answers_is_waited_on_and_then_left_to_the_cut():
+    node, link = _link('magnet')
+    start = link.now()
+    link.release_tool()
+    assert node.published == [('/magnet/command', False)]
+    assert link.now() - start >= MAGNET_OFF_WAIT_S
+
+
+@pytest.mark.parametrize('tool', ['flexible_gripper', 'lidar', 'none', None])
+def test_any_other_tool_sends_nothing(tool):
+    node, link = _link(tool)
+    link.release_tool()
+    assert node.published == []

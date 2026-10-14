@@ -64,6 +64,19 @@
        camera_mount does. -->
   <xacro:arg name="lidar_mount" default="none"/>
 
+  <!-- An electromagnet ON the flange, instead of a gripper (D-037).
+
+         adafruit_3872 - the Adafruit 3872 magnet, a box of its listed size,
+                         bringing its own tcp at the middle of its face. See
+                         config/magnet_mounts/adafruit_3872.yaml.
+         none          - no magnet on the arm.
+
+       Separate from end_effector for the lidar's reason: a magnet is not a
+       gripper to drive. So the magnet setup is end_effector none plus this,
+       and refuses a gripper or a lidar beside it. DEFAULTS TO none for the
+       reason camera_mount does. -->
+  <xacro:arg name="magnet_mount" default="none"/>
+
   <!-- Static cameras watching the enclosure, for simulation.
 
          enclosure - one camera per `source: sim` entry in
@@ -135,6 +148,7 @@
   <xacro:property name="ee" value="$(arg end_effector)"/>
   <xacro:property name="cam_mount" value="$(arg camera_mount)"/>
   <xacro:property name="lidar_m" value="$(arg lidar_mount)"/>
+  <xacro:property name="magnet_m" value="$(arg magnet_mount)"/>
   <xacro:property name="sim_cams" value="$(arg sim_cameras)"/>
   <xacro:property name="cfg" value="$(find arm_description)/config"/>
 
@@ -162,6 +176,9 @@
   <!-- Defines rplidar_c1 and nothing else; instantiated below. -->
   <xacro:include
     filename="$(find arm_description)/urdf/lidar_mounts/rplidar_c1_macro.xacro"/>
+  <!-- Defines adafruit_3872 and nothing else; instantiated below. -->
+  <xacro:include
+    filename="$(find arm_description)/urdf/magnet_mounts/adafruit_3872_macro.xacro"/>
   <!-- Defines arducam_static and nothing else; instantiated below. -->
   <xacro:include
     filename="$(find arm_description)/urdf/camera_mounts/arducam_static_macro.xacro"/>
@@ -328,8 +345,9 @@
     <xacro:flexible_gripper parent="${ee_parent}"/>
   </xacro:if>
 
-  <xacro:if value="${ee == 'none'}">
-    <!-- The bare arm's tool point is ee_mount itself. -->
+  <xacro:if value="${ee == 'none' and magnet_m == 'none'}">
+    <!-- The bare arm's tool point is ee_mount itself. A magnet brings its
+         own, at its face, so this one is not built beside it. -->
     <link name="tcp">
       <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
     </link>
@@ -350,6 +368,21 @@
   </xacro:unless>
   <xacro:if value="${lidar_m != 'none' and ee != 'none'}">
     <link name="${a_lidar_mount_needs_end_effector_none}"/>
+  </xacro:if>
+
+  <!-- The magnet setup (D-037): on the flange (or the camera bracket), never
+       beside a gripper or a lidar. -->
+  <xacro:if value="${magnet_m == 'adafruit_3872'}">
+    <xacro:adafruit_3872 parent="${ee_parent}"/>
+  </xacro:if>
+  <xacro:unless value="${magnet_m in ('adafruit_3872', 'none')}">
+    <link name="${magnet_mount_must_be_adafruit_3872_or_none}"/>
+  </xacro:unless>
+  <xacro:if value="${magnet_m != 'none' and ee != 'none'}">
+    <link name="${a_magnet_mount_needs_end_effector_none}"/>
+  </xacro:if>
+  <xacro:if value="${magnet_m != 'none' and lidar_m != 'none'}">
+    <link name="${a_magnet_mount_and_a_lidar_mount_cannot_share_the_flange}"/>
   </xacro:if>
 
   <!-- Same abort-with-a-message trick as robot_model's, for the same reason:

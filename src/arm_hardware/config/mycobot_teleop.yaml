@@ -69,6 +69,19 @@ cartesian_teleop:
     park_positions_lidar: [-0.03665191429188092, -1.4556045961632709,
                            -1.2838641977670289, 0.49078658566080546,
                            2.707354735693604, 2.6490607386769933]
+    # PARK with the electromagnet on the flange (the magnet setup,
+    # magnet_mount adafruit_3872, D-037): the lidar's pose. The magnet's box
+    # (20 x 20 x 15 mm, centred on the flange) lies inside the lidar's
+    # (55.6 x 55.6 x 41.3 mm, centred the same way), so whatever keeps the
+    # lidar's corners off the table keeps the magnet's off too.
+    # By FK, the bare magnet's lowest corner is 33.6 mm above the table at
+    # rest, its lowest point on PARK's line from HOME; the bare pose would put
+    # it 18.2 mm into the table. test_magnet_mount_urdf.py holds the 10 mm
+    # floor, and fails first if a bracket makes the magnet longer than the
+    # lidar. NOT YET RUN ON THE ARM with the magnet fitted.
+    park_positions_magnet: [-0.03665191429188092, -1.4556045961632709,
+                            -1.2838641977670289, 0.49078658566080546,
+                            2.707354735693604, 2.6490607386769933]
 
 # The real flexible gripper's command speed, as a share of its URDF velocity
 # (flexible_gripper.yaml, 0.8 rad/s). MEASURED 2026-10-13: the real jaws cross

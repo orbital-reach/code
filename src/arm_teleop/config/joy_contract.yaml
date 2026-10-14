@@ -95,7 +95,9 @@ axes:
     modes:
       HEAD: head_swing
 
-  # Owned by gripper_teleop, not cartesian_teleop.
+  # Owned by gripper_teleop, not cartesian_teleop. With the magnet fitted
+  # (D-037) magnet_teleop reads it instead: pushed to close is ON, to open
+  # OFF. Only one of the two runs.
   - index: 9
     label: Open / close gripper
     owner: gripper_teleop
@@ -172,6 +174,8 @@ buttons:
     semantic: enclosure
     label: Invisible walls
 
+  # With the magnet fitted (D-037) magnet_teleop reads this instead, and
+  # it switches the magnet ON or OFF. Only one of the two runs.
   - index: 14
     semantic: gripper_toggle
     label: Open / close

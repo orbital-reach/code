@@ -7,6 +7,8 @@ install/ (contracts invariant 1): a build would erase it.
 
     flexible_gripper   the gripper; description end_effector flexible_gripper
     lidar              the RPLIDAR C1; end_effector none plus lidar_mount
+    magnet             the electromagnet (D-037); end_effector none plus
+                       magnet_mount
     none               a bare flange
 
 The station's own GUI names for them are its business; these words are the
@@ -17,7 +19,7 @@ test_tool.py holds the three lists together.
 import os
 from pathlib import Path
 
-TOOLS = ('flexible_gripper', 'lidar', 'none')
+TOOLS = ('flexible_gripper', 'lidar', 'magnet', 'none')
 
 
 def tool_file(config_home=None) -> Path:

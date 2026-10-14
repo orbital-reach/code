@@ -56,7 +56,7 @@ ARM_STATION_TOOL_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/tool"
 if [ -z "${ARM_END_EFFECTOR+set}" ] && [ -f "$ARM_STATION_TOOL_FILE" ]; then
   _arm_tool="$(head -n 1 "$ARM_STATION_TOOL_FILE" 2>/dev/null | tr -d '[:space:]' || true)"
   case "$_arm_tool" in
-    none|flexible_gripper|lidar) export ARM_END_EFFECTOR="$_arm_tool" ;;
+    none|flexible_gripper|lidar|magnet) export ARM_END_EFFECTOR="$_arm_tool" ;;
   esac
   unset _arm_tool
 fi

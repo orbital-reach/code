@@ -289,9 +289,10 @@ arrives only through `/joy`; `magnet_driver`, the one owner of the magnet's
 ESP32, publishes `/magnet/state`, transient-local, **only from the board's
 own answers**. Nothing on it means no answer yet, which is not the same as
 off. On mock hardware and in Gazebo its `fake` backend echoes the command.
-Not consumed by the station yet. Planned (not built): SHUT DOWN and TURN
-ARM OFF publish one `/magnet/command` false before the power goes, from
-the power node, not the GUI. `docs/electromagnet.md` section 7; held up by
+Not consumed by the GUI yet. `arm_power`, the power node, publishes one
+`/magnet/command` false in TURN ARM OFF and SHUT DOWN, once the arm is
+parked and before the stack stops, and listens for `/magnet/state` to say
+so (D-037). `docs/electromagnet.md` section 7; held up by
 `test_magnet_teleop.py`, `test_magnet_driver.py` and `test_magnet_relay.py`.
 
 ## 5. Camera contract

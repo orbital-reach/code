@@ -88,6 +88,13 @@
                     rplidar_c1 the lidar's own nodes, and its driver on the
                     camera Pi, start and stop with this stack, and PARK
                     uses park_positions_lidar."/>
+  <arg name="magnet_mount" default="none"
+       description="An electromagnet on the flange instead of a gripper:
+                    adafruit_3872 or none (D-037). Needs end_effector none.
+                    With adafruit_3872, magnet_teleop and magnet_driver
+                    start with this stack - the driver on the arm's Jetson
+                    on the real arm, a stand-in otherwise - and PARK uses
+                    park_positions_magnet."/>
   <arg name="park_store" default="none"
        description="Where SET REST POSE saves the rest poses it sets (D-035):
                     a ROS parameter file. none: nowhere."/>
@@ -134,6 +141,7 @@
     <arg name="end_effector" value="$(var end_effector)"/>
     <arg name="camera_mount" value="$(var camera_mount)"/>
     <arg name="lidar_mount" value="$(var lidar_mount)"/>
+    <arg name="magnet_mount" value="$(var magnet_mount)"/>
     <arg name="rviz" value="$(var rviz)"/>
   </include>
 
@@ -142,6 +150,7 @@
     <arg name="end_effector" value="$(var end_effector)"/>
     <arg name="camera_mount" value="$(var camera_mount)"/>
     <arg name="lidar_mount" value="$(var lidar_mount)"/>
+    <arg name="magnet_mount" value="$(var magnet_mount)"/>
     <arg name="rviz" value="$(var rviz)"/>
   </include>
 
@@ -154,13 +163,14 @@
        step by hand. -->
   <!-- Which PARK pose teleop uses: the lidar's when one is mounted, since
        its description has end_effector none and the bare pose would put
-       the lidar 37 mm into the table (mycobot_teleop.yaml). -->
+       the lidar 37 mm into the table (mycobot_teleop.yaml). The magnet's
+       likewise (D-037). -->
   <let name="park_tool"
-       value="$(eval '\'lidar\' if \'$(var lidar_mount)\' != \'none\' else \'$(var end_effector)\'')"/>
+       value="$(eval '\'lidar\' if \'$(var lidar_mount)\' != \'none\' else (\'magnet\' if \'$(var magnet_mount)\' != \'none\' else \'$(var end_effector)\')')"/>
   <let name="urdf_path"
        value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
-       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount) lidar_mount:=$(var lidar_mount)')"/>
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount) lidar_mount:=$(var lidar_mount) magnet_mount:=$(var magnet_mount)')"/>
 
   <!-- NOTHING in this file sets use_sim_time, and that is the point. Every
        node here runs on wall time because there is no /clock publisher
@@ -244,6 +254,19 @@
          gripper_teleop section); the sim's has no such section. -->
     <param from="$(var teleop_hardware_config)"/>
     <param name="robot_description" type="str" value="$(var robot_description)"/>
+  </node>
+
+  <!-- The magnet setup (D-037): its /joy consumer, which answers to the
+       gripper's own button and axis, and the one owner of its ESP32. On
+       the real arm the ESP32 is on the Jetson's USB and the driver reaches
+       it over ssh, writing nothing there; mock and Gazebo get a stand-in
+       that echoes the command. docs/electromagnet.md. -->
+  <node pkg="arm_teleop" exec="magnet_teleop" name="magnet_teleop"
+        output="screen" unless="$(equals $(var magnet_mount) none)"/>
+  <node pkg="arm_hardware" exec="magnet_driver" name="magnet_driver"
+        output="screen" unless="$(equals $(var magnet_mount) none)">
+    <param name="backend" value="$(if $(var real_arm) jetson fake)"/>
+    <param name="host" value="$(env MYCOBOT_HOST '')"/>
   </node>
 
   <!-- The input device. Opens a pygame window, so it needs a desktop session:

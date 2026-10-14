@@ -1,0 +1,64 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- ==================================================================
+       The electromagnet on the flange: the "magnet" tool setup (D-037).
+
+       All numbers live in config/magnet_mounts/adafruit_3872.yaml, which
+       says where each came from. GEOMETRY IS A BOX around the magnet, for
+       the reason the lidar's is: cartesian_teleop's body guard checks boxes
+       and drops meshes, and PARK's clearance is held by the same corners
+       (test_magnet_mount_urdf.py).
+
+       It brings its own tcp, at the middle of the magnet's face, the way a
+       gripper brings one between its fingertips: turning the tool then
+       pivots about what it is holding. Oriented as link6, as the bare arm's
+       tcp is, so HEAD mode moves the same way it does without a tool.
+
+       Not a gripper, so end_effector stays none: every launch file reads
+       "end_effector is not none" as "a gripper to drive". arm.urdf.xacro
+       refuses a magnet beside a gripper or a lidar.
+       ================================================================== -->
+  <xacro:property name="mg"
+    value="${xacro.load_yaml('$(find arm_description)/config/magnet_mounts/adafruit_3872.yaml')['adafruit_3872']}"/>
+
+  <xacro:macro name="adafruit_3872" params="parent">
+    <link name="magnet_body">
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="${mg['body'][0]} ${mg['body'][1]} ${mg['body'][2]}"/>
+        </geometry>
+        <material name="magnet_grey">
+          <color rgba="0.55 0.56 0.58 1.0"/>
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="${mg['body'][0]} ${mg['body'][1]} ${mg['body'][2]}"/>
+        </geometry>
+      </collision>
+      <xacro:box_inertial mass="${mg['mass']}"
+                          x="${mg['body'][0]}" y="${mg['body'][1]}" z="${mg['body'][2]}"/>
+    </link>
+    <!-- The box's centre is half its height off the flange face (plus any
+         bracket), so its back rests there. -->
+    <joint name="magnet_mount_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="magnet_body"/>
+      <origin xyz="0 0 ${mg['flange_offset'] + mg['mount_thickness'] + mg['body'][2] / 2}"
+              rpy="0 0 0"/>
+    </joint>
+
+    <!-- The tool point: the middle of the face. A token inertial, because
+         sdformat drops a massless link. -->
+    <link name="tcp">
+      <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
+    </link>
+    <joint name="tcp_joint" type="fixed">
+      <parent link="magnet_body"/>
+      <child link="tcp"/>
+      <origin xyz="0 0 ${mg['body'][2] / 2}" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+</robot>

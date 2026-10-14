@@ -56,7 +56,7 @@ LIDAR_CLEAR_TOOLTIP = 'Forget the lidar\'s points and start a new scan'
 # What is on the flange (D-031): the station's words for arm_power's tools
 # (power/tool.py), in the order the dropdown lists them.
 TOOL_CHOICES = (('Gripper', 'flexible_gripper'), ('Lidar', 'lidar'),
-                ('Nothing', 'none'))
+                ('Magnet', 'magnet'), ('Nothing', 'none'))
 TOOL_LABEL = 'TOOL'
 TOOL_CONFIRM = ('Change what is on the arm to: {name}?\n\n'
                 'The station restarts the arm\'s controls with it. The arm '
@@ -74,7 +74,7 @@ REST_CONFIRM = ('Make where the arm is now its rest pose with: {name}?\n\n'
                 'stays put here when its power is cut is up to you.')
 REST_TITLE = 'Rest pose'
 REST_TOOL_WORDS = {'flexible_gripper': 'the gripper', 'lidar': 'the lidar',
-                   'none': 'no tool'}
+                   'magnet': 'the magnet', 'none': 'no tool'}
 # What teleop answered (cartesian_teleop.PARK_RESULTS), in words.
 REST_RESULTS = {
     'SET': 'Saved. The arm will rest here with {name} from now on.',

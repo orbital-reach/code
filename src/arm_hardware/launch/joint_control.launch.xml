@@ -42,6 +42,9 @@
   <!-- A lidar on the flange instead of a gripper: rplidar_c1 or none
        (D-031; arm_description/urdf/arm.urdf.xacro). -->
   <arg name="lidar_mount" default="none"/>
+  <!-- An electromagnet on the flange instead of a gripper: adafruit_3872 or
+       none (D-037; arm_description/urdf/arm.urdf.xacro). -->
+  <arg name="magnet_mount" default="none"/>
   <arg name="rviz" default="true"
        description="Needed for the joint2 to joint5 conventions check: the
                     whole question is whether the link that moves on screen is
@@ -61,7 +64,7 @@
   <let name="urdf_path"
        value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
-       value="$(command 'xacro $(var urdf_path) hardware_plugin:=joint_state_topic_hardware_interface/JointStateTopicSystem end_effector:=$(var end_effector) camera_mount:=$(var camera_mount) lidar_mount:=$(var lidar_mount) hardware_joint_commands_topic:=$(var joint_commands_topic) hardware_joint_states_topic:=$(var joint_states_topic)')"/>
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=joint_state_topic_hardware_interface/JointStateTopicSystem end_effector:=$(var end_effector) camera_mount:=$(var camera_mount) lidar_mount:=$(var lidar_mount) magnet_mount:=$(var magnet_mount) hardware_joint_commands_topic:=$(var joint_commands_topic) hardware_joint_states_topic:=$(var joint_states_topic)')"/>
 
   <node pkg="robot_state_publisher" exec="robot_state_publisher"
         name="robot_state_publisher">

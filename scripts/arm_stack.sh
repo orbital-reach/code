@@ -38,12 +38,14 @@ arm_die() { echo "error: $*" >&2; exit 1; }
 # What is on the flange, as description args (D-031). none and
 # flexible_gripper are end effectors. lidar is NO end effector plus the lidar
 # mount, because every launch file reads "end_effector is not none" as "a
-# gripper to drive". camera_mount none: no wrist bracket is fitted.
+# gripper to drive", and magnet the same with the magnet mount (D-037).
+# camera_mount none: no wrist bracket is fitted.
 tool_args() {
   case "$1" in
     none|flexible_gripper) TOOL_ARGS=(end_effector:="$1" camera_mount:=none) ;;
     lidar) TOOL_ARGS=(end_effector:=none camera_mount:=none lidar_mount:=rplidar_c1) ;;
-    *) arm_die "ARM_END_EFFECTOR=$1 is not a tool the station knows. Use none, flexible_gripper or lidar." ;;
+    magnet) TOOL_ARGS=(end_effector:=none camera_mount:=none magnet_mount:=adafruit_3872) ;;
+    *) arm_die "ARM_END_EFFECTOR=$1 is not a tool the station knows. Use none, flexible_gripper, lidar or magnet." ;;
   esac
 }
 

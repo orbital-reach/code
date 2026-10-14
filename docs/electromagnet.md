@@ -4,9 +4,10 @@
 > was proven on the bench with LEDs in place of the magnet, and the firmware
 > and relay were run against the real ESP32 on the OptiPlex's USB. Section 6
 > is EMPIRICAL: the relay ran on the Jetson against the real ESP32 with
-> LEDs in place of the magnet. **No magnet has been connected, and the
-> station does not offer the tool yet** (section 7). Decision: D-037 in
-> `station-decisions.md`.
+> LEDs in place of the magnet. Section 7's station side is built into
+> `install/` and was launched on the mock arm (EMPIRICAL there); **it has not
+> been run from the icon on the real arm, and no magnet has been connected.**
+> Decision: D-037 in `station-decisions.md`.
 
 ## 1. What it is
 
@@ -187,13 +188,32 @@ relay was READY 0.78 s after start. Two presses of `/joy` button 14, held
 three cycles as the keyboard holds them, each brought back the board's own
 answer on `/magnet/state`: ON, then OFF, about 0.15 s after `magnet_teleop`
 logged the press (log timestamps, a rough figure, not a latency
-measurement). Afterwards nothing held the port on the Jetson. Not yet run
-from the station's own launch, which does not start these nodes yet.
+measurement). Afterwards nothing held the port on the Jetson.
 
-**Not built yet:** the TOOL dropdown's Magnet choice and its launch wiring;
-OFF sent by SHUT DOWN and TURN ARM OFF before the power goes (the power cut
-also unpowers the ESP32, which the Jetson feeds); a placeholder arm model of
-the magnet; the station showing the magnet's state.
+### The station side (built 2026-10-14, into `install/`)
+
+| Piece | What |
+|---|---|
+| TOOL dropdown | **Magnet** (word `magnet`) between Lidar and Nothing; `power/tool.py`, `station_env.sh` and `arm_stack.sh` agree on it (`test_tool.py` holds the three lists) |
+| launch | `arm_stack.sh` turns `magnet` into `end_effector:=none magnet_mount:=adafruit_3872`, the lidar's pattern: every launch file reads "end_effector is not none" as "a gripper to drive". `robot.launch.xml` then starts `magnet_teleop` and `magnet_driver` (backend `jetson` on the real arm, `fake` on mock and Gazebo) instead of `gripper_teleop` |
+| arm model | `magnet_mount:=adafruit_3872`: a box of the magnet's listed size on the flange, and the `tcp` at the middle of its face, oriented as link6. Refused beside a gripper or a lidar. `config/magnet_mounts/adafruit_3872.yaml`; the bracket's thickness is 0 until it exists |
+| PARK | `park_positions_magnet` is the lidar's pose: the magnet's box lies inside the lidar's. By FK its lowest corner is 33.6 mm above the table at rest, the lowest point of PARK's line from HOME; the bare pose would put it 18.2 mm in. `test_magnet_mount_urdf.py` holds the 10 mm floor |
+| OFF at the end | `arm_sequence.turn_off` calls `release_tool()` once the arm is parked and before the stack stops - so for TURN ARM OFF and SHUT DOWN both - and `arm_power` sends one OFF and waits up to 2 s for the board to say so. It never fails the sequence: the power cut unpowers the ESP32 next |
+
+**Launched on the mock arm, 2026-10-14** (EMPIRICAL): `robot.launch.xml`
+from `install/` with `magnet_mount:=adafruit_3872`, on an isolated graph.
+`magnet_teleop` and `magnet_driver` (backend `fake`) came up and
+`gripper_teleop` did not; `/robot_description` carried `magnet_body`; two
+presses of button 14 read back ON, then OFF. The launch's whole process
+group was stopped and nothing of it was left running.
+
+**Not done:** the station showing the magnet's state; a run from the icon
+on the real arm; the Gazebo launch (`sim_teleop.launch.xml`) knows nothing
+of `magnet_mount`, so the simulator cannot show the magnet. **And one
+consequence of the operator's choice that only SHUT DOWN and TURN ARM OFF
+switch it off:** changing the TOOL away from Magnet while it is ON stops
+`magnet_driver` and leaves the magnet ON, with nothing left that can switch
+it off but the arm's power. Turn it off first.
 
 ## 8. Open questions
 
@@ -203,3 +223,22 @@ the magnet; the station showing the magnet's state.
 3. Whether the magnet's field disturbs joint 6's position sensor next to
    the flange. The 2026-10-02 magnet test (`mycobot-hardware.md` section
    11) never came back with results.
+
+## 9. Lessons
+
+- **A symlink-installed package makes an include live before the file it
+  includes.** Adding the magnet's include to `arm.urdf.xacro` broke every
+  expansion of the description for about a minute, until
+  `arm_description` was built. `station-gui-testing.md` section 4 has the
+  error text. Write the new file and build first; add the include after.
+- **A substring check on a URDF reads its comments.** xacro keeps them, and
+  this description's prose names `gripper_base`, so "gripper_base in the
+  description" was true of a robot with no gripper. Parse the link names.
+- **Clearing DTR and RTS to avoid a reset caused one** (section 5): the fix
+  for an imagined problem made a real one. Measure the board's uptime before
+  and after, rather than reasoning about the reset circuit.
+- **A launch stopped by signalling its whole group sends its nodes two
+  SIGINTs**, the group's and the launch's own. The second can land inside
+  `destroy_node` and print a `KeyboardInterrupt` traceback on the way out.
+  Ctrl-C in a terminal does the same, which is why existing nodes such as
+  `joint_highlight` show it. Cosmetic: the nodes had already stopped.
