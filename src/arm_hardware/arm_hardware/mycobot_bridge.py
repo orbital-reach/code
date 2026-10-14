@@ -347,10 +347,13 @@ GRIPPER_READ_S = 0.5
 # s. Written once it does not stick; the next command puts 20 back.
 GRIPPER_ACCELERATION = 100
 GRIPPER_ACC_REGISTER = 41
-# The least time between a gripper command's reply and the acceleration
-# write. 20 ms worked every time on 2026-10-13; a read 3 ms after a command's
-# reply went unanswered and cost ~0.5 s.
-GRIPPER_ACC_AFTER_S = 0.02
+# After a gripper command's reply, nothing else is asked of the board for this
+# long: the acceleration write waits for it, the arm's read is skipped, and the
+# gripper command goes LAST in its tick so the arm's own command is not in it.
+# MEASURED 2026-10-13: requests 3, 5 and 7 ms after a gripper command's reply
+# went unanswered, each holding this single-threaded node ~0.5 s (twice in 136
+# station-path commands that evening); 20 ms and later, never (77 of 77).
+GRIPPER_QUIET_S = 0.02
 
 
 def gripper_reading(raw):
@@ -813,6 +816,9 @@ class MycobotBridge(Node):
         self.gripper_reads = 0
         # When the acceleration is next due (write_gripper_acc), or None.
         self.gripper_acc_due = None
+        # Until when the board is left alone after a gripper command.
+        self.gripper_quiet_until = None
+        self.gripper_quiet_skips = 0
         self.gripper_acc_writes = 0
         # False: no more acceleration writes this run (one went unanswered).
         self.gripper_acc_on = True
@@ -939,14 +945,20 @@ class MycobotBridge(Node):
         self.gripper_shown = value
         self.gripper_last_send = now
         self.gripper_sends += 1
-        self.gripper_acc_due = time.monotonic() + GRIPPER_ACC_AFTER_S
+        self.gripper_quiet_until = time.monotonic() + GRIPPER_QUIET_S
+        self.gripper_acc_due = self.gripper_quiet_until
         self.tr('gripper', now, 'sent', float(value), float(value))
+
+    def gripper_quiet(self, now):
+        """Report whether a gripper command's reply came under GRIPPER_QUIET_S ago."""
+        until = getattr(self, 'gripper_quiet_until', None)
+        return until is not None and now < until
 
     def write_gripper_acc(self, now):
         """
         Put the gripper servo's acceleration back up after a command.
 
-        Due GRIPPER_ACC_AFTER_S after each send's reply; one write, then not
+        Due GRIPPER_QUIET_S after each send's reply; one write, then not
         again until the next send. Called from both timers, so it goes out
         on whichever tick comes first. An unanswered write would hold this
         single-threaded node for ~0.9 s, so after one the writes stop for
@@ -1105,10 +1117,20 @@ class MycobotBridge(Node):
         self.tr('cmd', time.monotonic(), '', self.target_deg[0])
 
     def on_write(self):
-        """Step the arm toward the latched target, never jump to it."""
+        """
+        Step the arm toward its target, then the gripper toward its own.
+
+        In that order: the board drops a request that follows a gripper
+        command too closely (GRIPPER_QUIET_S), so the gripper goes last.
+        """
         started = time.monotonic()
         self.write_gripper_acc(started)
-        self.write_gripper(started)
+        if not self.gripper_quiet(started):
+            self.write_arm(started)
+        self.write_gripper(time.monotonic())
+
+    def write_arm(self, started):
+        """Step the arm toward the latched target, never jump to it."""
         if not self.have_command:
             return
         stepped = [slew(cur, tgt, self.max_step)
@@ -1222,6 +1244,10 @@ class MycobotBridge(Node):
         """Publish the arm's measured pose - but only once it has settled."""
         started = time.monotonic()
         self.write_gripper_acc(started)
+        if self.gripper_quiet(started):
+            # See GRIPPER_QUIET_S: a read now risks ~0.5 s with no answer.
+            self.gripper_quiet_skips += 1
+            return
         if self.settling(started):
             # See SETTLE_S: a read now risks freezing the link for ~550 ms.
             self.skipped_reads += 1
@@ -1269,10 +1295,11 @@ class MycobotBridge(Node):
                self.skipped_reads, self.sent_published)
             + ('' if getattr(self, 'gripper', None) is None
                else ', %d gripper sends, %d gripper reads, %d acceleration '
-               'writes, gripper sent %d, shown %d' % (
+               'writes, %d reads skipped after a gripper command, gripper '
+               'sent %d, shown %d' % (
                    self.gripper_sends, self.gripper_reads,
-                   self.gripper_acc_writes, self.gripper_sent,
-                   self.gripper_shown)))
+                   self.gripper_acc_writes, self.gripper_quiet_skips,
+                   self.gripper_sent, self.gripper_shown)))
         self.reads = self.writes = 0
         self.last_report = now
 

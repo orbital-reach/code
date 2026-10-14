@@ -216,6 +216,28 @@ def test_the_gripper_acceleration_is_reset_by_every_command(fake):
     assert grip(fake, arm, 0x52, 1, 41, 100) is None, 'servo 7, register 41 only'
 
 
+def test_a_request_right_after_a_gripper_reply_gets_no_answer(fake):
+    """As on the arm: 3-7 ms after a gripper command's reply, nothing."""
+    import socket
+    import threading
+    a, b = socket.socketpair()
+    arm = fake.Arm(REPLY_DEG)
+    threading.Thread(target=fake.serve, args=(b, arm), daemon=True).start()
+    a.settimeout(1.0)
+    a.sendall(bytes([0xfe, 0xfe, 0x05, 0x67, 0x00, 0x32, 0x04, 0xfa]))
+    assert a.recv(64)[3] == 0x67
+    a.sendall(GET_ANGLES)                       # at once: inside the window
+    a.settimeout(fake.UNANSWERED_WAIT_S * 0.6)
+    with pytest.raises(socket.timeout):
+        a.recv(64)
+    a.settimeout(2.0)
+    import time
+    time.sleep(fake.UNANSWERED_WAIT_S)
+    a.sendall(GET_ANGLES)                       # later: answered
+    assert a.recv(64)[3] == 0x20
+    a.close()
+
+
 def test_decoder_reads_the_arms_own_bytes(decoder):
     """The reply recorded on the arm decodes to the pose it was."""
     log = ['2024-06-17 22:46:32,009 - INFO - return datas: %s' % REPLY]

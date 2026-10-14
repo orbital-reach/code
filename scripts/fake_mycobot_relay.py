@@ -72,6 +72,10 @@ import time
 STEP_DEG = 360.0 / 4096.0
 DEADBAND_DEG = [0.87, 0.47, 0.44, 0.53, 0.70, 0.74]
 REPLY_S = 0.008
+# After answering a gripper command the board ignores what comes next for a
+# moment. ESTIMATED from 2026-10-13: requests 3, 5 and 7 ms after the reply
+# went unanswered, none at 20 ms or later; 10 ms is between.
+GRIPPER_BUSY_S = 0.01
 READ_STALL_WINDOW_S = 0.15
 READ_STALL_S = 0.5
 # The flexible gripper, MEASURED 2026-10-13 22:27 by reading the jaws while
@@ -135,6 +139,7 @@ class Arm:
         # to 20 with every gripper command (MEASURED 2026-10-13). Recorded and
         # answered; it does not change how this fake's jaws move.
         self.gripper_acc = 20
+        self.gripper_busy_until = 0.0       # see GRIPPER_BUSY_S
         self.gripper_t = time.monotonic()   # when the jaws were last advanced
         self.last_t = time.monotonic()
         self.last_command_t = 0.0
@@ -284,18 +289,25 @@ def serve(conn, arm):
                 log_bytes('get command', req)
                 stall = (req[3] == 0x20 and time.monotonic()
                          - arm.last_command_t < READ_STALL_WINDOW_S)
+                busy = time.monotonic() < arm.gripper_busy_until
                 with arm.lock:
-                    r = answer(arm, req)
+                    r = None if busy else answer(arm, req)
                 if k == 0:
                     reply = r
                     wait = READ_STALL_S if stall else REPLY_S
-                if r is None:
+                if busy:
+                    print('fake relay: opcode 0x%02x arrived inside '
+                          'GRIPPER_BUSY_S of a gripper reply; none given'
+                          % req[3], file=sys.stderr, flush=True)
+                elif r is None:
                     print('fake relay: opcode 0x%02x has no recorded answer; '
                           'none given' % req[3], file=sys.stderr, flush=True)
             time.sleep(wait if reply is not None else UNANSWERED_WAIT_S)
             if reply is not None:
                 log_bytes('return datas', reply)
                 conn.sendall(reply)
+                if reply[3] == 0x67:
+                    arm.gripper_busy_until = time.monotonic() + GRIPPER_BUSY_S
 
 
 def replay_chunks(path, start_s, stop_s):

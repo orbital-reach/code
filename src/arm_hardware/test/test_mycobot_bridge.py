@@ -1629,10 +1629,10 @@ def test_the_acceleration_follows_each_command_not_before_its_gap(mod, monkeypat
     _command(node, 0.0)
     node.on_write()
     assert arm.gripper_sent and arm.servo_writes == []
-    clock[0] += mod.GRIPPER_ACC_AFTER_S * 0.5
+    clock[0] += mod.GRIPPER_QUIET_S * 0.5
     node.on_write()
     assert arm.servo_writes == [], 'inside the gap'
-    clock[0] += mod.GRIPPER_ACC_AFTER_S
+    clock[0] += mod.GRIPPER_QUIET_S
     node.on_write()
     assert arm.servo_writes == [(7, 41, mod.GRIPPER_ACCELERATION)]
     clock[0] += 0.5
@@ -1676,6 +1676,47 @@ def test_an_unanswered_acceleration_write_stops_them_not_the_gripper(mod, monkey
     node.on_write()
     assert len(arm.gripper_sent) == 2, 'the gripper carries on'
     assert len(arm.servo_writes) == 1
+
+
+def test_no_read_goes_out_just_after_a_gripper_command(mod, monkeypatch):
+    """
+    The board drops a request 3-7 ms after a gripper command's reply.
+
+    MEASURED 2026-10-13: twice in 136 commands the arm's own read landed
+    there, and each held the bridge ~0.5 s.
+    """
+    clock = [1000.0]
+    arm = GripperArm(value=100)
+    node = _gripped_readable(mod, arm, clock, monkeypatch)
+    reads = []
+    arm.get_angles = lambda: reads.append(clock[0]) or list(POSE_DEG)
+    _command(node, 0.0)
+    node.on_write()
+    assert arm.gripper_sent
+    clock[0] += mod.GRIPPER_QUIET_S * 0.4
+    node.on_read()
+    assert reads == [] and node.gripper_quiet_skips == 1
+    clock[0] += mod.GRIPPER_QUIET_S
+    node.on_read()
+    assert len(reads) == 1
+
+
+def test_in_one_tick_the_arm_goes_before_the_gripper(mod, monkeypatch):
+    """So the arm's command is never the request that follows the gripper's."""
+    clock = [1000.0]
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    arm = GripperArm(value=100)
+    node = _gripped(mod, arm)
+    order = []
+    send_angles, set_gripper = arm.send_angles, arm.set_gripper_value
+    arm.send_angles = lambda *a: order.append('arm') or send_angles(*a)
+    arm.set_gripper_value = lambda *a: order.append('gripper') or set_gripper(*a)
+    moved = list(POSE_DEG)
+    moved[0] += 0.5
+    names = JOINTS + ['gripper_joint', 'gripper_mirror_joint']
+    node.on_command(_msg(names, [math.radians(d) for d in moved] + [0.0]))
+    node.on_write()
+    assert order == ['arm', 'gripper']
 
 
 def test_both_reads_are_tried_at_startup_and_nothing_else(mod):
