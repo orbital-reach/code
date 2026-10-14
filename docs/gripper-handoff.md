@@ -217,13 +217,43 @@ which needs an undo row (`mycobot-hardware.md` s1). Whether Elephant's
 firmware feeds the servo its goal at once or gradually decides whether that
 can help: reading servo 7's goal register (42/43) DURING a move would tell.
 
+### The servo's motion profile (2026-10-13, 22:50, read only)
+
+Servo 7's registers, still and during five moves (close, open, close, open,
+to 80), on the operator's pasted go-ahead; `get_servo_data(7, ...)` and
+`set_gripper_value` only, and the arm's log shows no servo write:
+
+| register | read | meaning (the usual Feetech STS layout; not a datasheet) |
+|---|---|---|
+| 21 / 22 / 23 | 32 / 8 / 0 | P / D / I |
+| 24, 26, 27 | 0, 0, 0 | minimum startup force; dead zones |
+| 16/17 | 200 | maximum torque (of 1000) |
+| 41 | **20** | acceleration, ~2000 steps/s^2 |
+| 44/45 | 300 | goal time |
+| 46/47 | **1000** | goal speed, steps/s |
+
+**Elephant's firmware hands the servo its goal at once**: register 42/43
+held the final goal within 0.03 s of every command (0 -> 1455, 100 ->
+2048, 80 -> 1929). **The slowness is the servo's own profile:** it barely
+moved for ~0.12 s, reached ~1000 steps/s after ~0.5 s, and a full stroke
+(~580 steps) took ~1.1 s; an 18-unit step (2035 -> 1929) took ~0.6 s to
+settle. Acceleration 20 alone predicts the measured ~0.2 s to a visible 3
+units (17 steps). Registers 41, 44-47 read the same at every sample of every
+move.
+
+Untried: raising register 41. Undo row 19 in `mycobot-hardware.md` s1 is
+written for it (PLANNED). Two things only the trial can tell: whether 41 is
+RAM (lost at power-off - assumed) and whether Elephant's firmware rewrites
+it on every command.
+
 ### Next
 
 1. Open the station with the gripper fitted: the bridge log should say
    "the flexible_gripper reads N (answered ...)"; RViz should match the jaws
    once they stop. The new gripper settings are in install.
-2. The remaining ~0.2 s is the gripper's own: read servo 7's goal during a
-   move, and its acceleration and gains, before deciding on any servo write.
+2. The acceleration trial (row 19), on the operator's pasted go-ahead. If
+   it helps and sticks, the bridge could set it at startup; if the firmware
+   rewrites it, it cannot be changed from outside.
 3. Optional: give the model's closed the 1/4 inch tip gap.
 
 ## What the user asked (2026-10-12)
