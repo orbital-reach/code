@@ -1250,6 +1250,8 @@ class GripperArm(FakeArm):
         self.read_types = []
         self.answers = answers
         self.gripper_sent = []
+        self.servo_writes = []
+        self.servo_write_takes = 0.0
         self.send_takes = send_takes
         self.clock = clock
 
@@ -1259,6 +1261,13 @@ class GripperArm(FakeArm):
         if not self.answers:
             return -1
         return self.reads if self.reads is not None else self.value
+
+    def set_servo_data(self, servo, register, value):
+        """Record (servo, register, value); optionally take time doing it."""
+        self.servo_writes.append((servo, register, value))
+        if self.clock is not None:
+            self.clock[0] += self.servo_write_takes
+        return 1
 
     def set_gripper_value(self, value, speed, gripper_type):
         """Record (value, speed, type); optionally take time doing it."""
@@ -1276,6 +1285,7 @@ def _gripped(mod, arm, ee='flexible_gripper', open_value=100):
               'settle': mod.SETTLE_S, 'end_effector': ee,
               'gripper_speed': mod.GRIPPER_SPEED,
               'gripper_send_gap': mod.GRIPPER_SEND_GAP_S,
+              'gripper_acceleration': mod.GRIPPER_ACCELERATION,
               'gripper_open_value': open_value}
     node.get_parameter = lambda name: types.SimpleNamespace(value=params[name])
     errors = []
@@ -1592,6 +1602,80 @@ def test_an_unanswered_gripper_read_stops_the_reading_not_the_gripper(mod, monke
     node.on_read()
     assert arm.read_types == [4], 'one stall is enough'
     assert _shown(node) == 40
+
+
+def _acc_node(mod, monkeypatch, acc=None):
+    """Build a gripped bridge on a controllable clock, its acceleration set."""
+    clock = [1000.0]
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    arm = GripperArm(value=100, clock=clock)
+    node = _gripped(mod, arm)
+    if acc is not None:
+        old = node.get_parameter
+        node.get_parameter = lambda name: (
+            types.SimpleNamespace(value=acc) if name == 'gripper_acceleration'
+            else old(name))
+    return node, arm, clock
+
+
+def test_the_acceleration_follows_each_command_not_before_its_gap(mod, monkeypatch):
+    """
+    Elephant's firmware writes 20 with every gripper command; 100 after it.
+
+    MEASURED 2026-10-13: written 20 ms after the command it held for the
+    move; a request 3 ms after a command's reply once went unanswered.
+    """
+    node, arm, clock = _acc_node(mod, monkeypatch)
+    _command(node, 0.0)
+    node.on_write()
+    assert arm.gripper_sent and arm.servo_writes == []
+    clock[0] += mod.GRIPPER_ACC_AFTER_S * 0.5
+    node.on_write()
+    assert arm.servo_writes == [], 'inside the gap'
+    clock[0] += mod.GRIPPER_ACC_AFTER_S
+    node.on_write()
+    assert arm.servo_writes == [(7, 41, mod.GRIPPER_ACCELERATION)]
+    clock[0] += 0.5
+    node.on_write()
+    assert len(arm.servo_writes) == 1, 'once per command'
+
+
+def test_acceleration_writes_touch_the_gripper_servo_register_41_only(mod, monkeypatch):
+    node, arm, clock = _acc_node(mod, monkeypatch)
+    for v in (80, 60, 40, 20, 0):
+        _command(node, node.gripper_radians(v))
+        node.on_write()
+        clock[0] += 0.1
+        node.on_write()
+    assert len(arm.servo_writes) == len(arm.gripper_sent) == 5
+    assert {(s, r) for s, r, _ in arm.servo_writes} == {(7, 41)}
+
+
+def test_acceleration_0_leaves_the_firmwares_20(mod, monkeypatch):
+    node, arm, clock = _acc_node(mod, monkeypatch, acc=0)
+    _command(node, 0.0)
+    node.on_write()
+    clock[0] += 0.1
+    node.on_write()
+    assert arm.gripper_sent and arm.servo_writes == []
+
+
+def test_an_unanswered_acceleration_write_stops_them_not_the_gripper(mod, monkeypatch):
+    node, arm, clock = _acc_node(mod, monkeypatch)
+    arm.servo_write_takes = 0.9
+    _command(node, 0.0)
+    node.on_write()
+    clock[0] += 0.1
+    node.on_write()
+    assert len(arm.servo_writes) == 1 and not node.gripper_acc_on
+    assert any('not written again this run' in e for e in node.errors)
+    _command(node, node.gripper_radians(100))
+    clock[0] += 0.1
+    node.on_write()
+    clock[0] += 0.1
+    node.on_write()
+    assert len(arm.gripper_sent) == 2, 'the gripper carries on'
+    assert len(arm.servo_writes) == 1
 
 
 def test_both_reads_are_tried_at_startup_and_nothing_else(mod):

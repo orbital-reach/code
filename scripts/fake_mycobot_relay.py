@@ -131,6 +131,10 @@ class Arm:
         self.gripper_target = 100.0
         # Commands not yet in effect: [(time it takes effect, value)].
         self.gripper_pending = []
+        # Servo 7's acceleration register (41), which Elephant's firmware sets
+        # to 20 with every gripper command (MEASURED 2026-10-13). Recorded and
+        # answered; it does not change how this fake's jaws move.
+        self.gripper_acc = 20
         self.gripper_t = time.monotonic()   # when the jaws were last advanced
         self.last_t = time.monotonic()
         self.last_command_t = 0.0
@@ -227,7 +231,15 @@ def answer(arm, frame):
         return bytes([0xfe, 0xfe, 0x03, 0x65, arm.grip_value(), 0xfa])
     if op == 0x67 and len(frame) >= 7:                  # set_gripper_value
         arm.grip_command(frame[4])
+        arm.gripper_acc = 20                            # as the firmware does
         return bytes([0xfe, 0xfe, 0x03, 0x67, 0x01, 0xfa])
+    # set_servo_data / get_servo_data, servo 7 register 41 only, in the
+    # arm's own reply framing (relay log, 2026-10-13: fe fe 03 52 01 fa).
+    if op == 0x52 and len(frame) >= 8 and frame[4] == 7 and frame[5] == 41:
+        arm.gripper_acc = frame[6]
+        return bytes([0xfe, 0xfe, 0x03, 0x52, 0x01, 0xfa])
+    if op == 0x53 and len(frame) >= 7 and frame[4] == 7 and frame[5] == 41:
+        return bytes([0xfe, 0xfe, 0x03, 0x53, arm.gripper_acc, 0xfa])
     if op == 0x66 and len(frame) >= 7:                  # set_gripper_state
         if frame[4] in (0, 1):
             arm.grip_command(100 if frame[4] == 0 else 0)

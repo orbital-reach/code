@@ -205,6 +205,17 @@ def test_set_gripper_state_strokes_the_same_way(fake):
     assert grip(fake, arm, 0x65) == 0
 
 
+def test_the_gripper_acceleration_is_reset_by_every_command(fake):
+    """As on the arm: written 50, the next gripper command put back 20."""
+    arm = fake.Arm(REPLY_DEG)
+    assert grip(fake, arm, 0x53, 7, 41) == 20
+    assert grip(fake, arm, 0x52, 7, 41, 100) == 1
+    assert grip(fake, arm, 0x53, 7, 41) == 100
+    grip(fake, arm, 0x67, 0, 50, 4)
+    assert grip(fake, arm, 0x53, 7, 41) == 20
+    assert grip(fake, arm, 0x52, 1, 41, 100) is None, 'servo 7, register 41 only'
+
+
 def test_decoder_reads_the_arms_own_bytes(decoder):
     """The reply recorded on the arm decodes to the pose it was."""
     log = ['2024-06-17 22:46:32,009 - INFO - return datas: %s' % REPLY]

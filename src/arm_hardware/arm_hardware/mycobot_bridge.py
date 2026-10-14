@@ -303,7 +303,7 @@ SEND_EPSILON_DEG = 0.05
 # firmware answers it, reads included (2026-10-13, docs/gripper-handoff.md):
 # see gripper_reading for why the reads once looked like nonsense.
 GRIPPERS = {
-    'flexible_gripper': {'type': 4, 'closed': 0.0, 'open': 0.7854},
+    'flexible_gripper': {'type': 4, 'closed': 0.0, 'open': 0.7854, 'servo': 7},
 }
 GRIPPER_JOINT = 'gripper_joint'
 # The other jaw, a URDF <mimic> of gripper_joint. Reported beside it, so
@@ -338,6 +338,19 @@ GRIPPER_SETTLE_S = 1.5
 # ESTIMATED: how often settled jaws are read. Each read is ~10-14 ms on the
 # single-client relay (MEASURED 2026-10-13), so 2 Hz costs ~3% of its time.
 GRIPPER_READ_S = 0.5
+# The gripper servo's acceleration (register 41), written after every gripper
+# command: the parameter gripper_acceleration, 0 to leave it alone. Elephant's
+# firmware writes 20 with each command, and at 20 the jaws barely move for
+# ~0.12 s and take ~0.95 s to close. MEASURED 2026-10-13 (docs/gripper-handoff.md,
+# undo row 19 of mycobot-hardware.md s1): 100, written after the command, held
+# for that move - 3 units moved in 0.14 s instead of 0.20, a full close in 0.48
+# s. Written once it does not stick; the next command puts 20 back.
+GRIPPER_ACCELERATION = 100
+GRIPPER_ACC_REGISTER = 41
+# The least time between a gripper command's reply and the acceleration
+# write. 20 ms worked every time on 2026-10-13; a read 3 ms after a command's
+# reply went unanswered and cost ~0.5 s.
+GRIPPER_ACC_AFTER_S = 0.02
 
 
 def gripper_reading(raw):
@@ -447,6 +460,8 @@ class MycobotBridge(Node):
         self.declare_parameter('gripper_speed', GRIPPER_SPEED)
         # Read on every send, so it can be changed on a running bridge.
         self.declare_parameter('gripper_send_gap', GRIPPER_SEND_GAP_S)
+        # Likewise read on every write; 0 leaves the firmware's 20.
+        self.declare_parameter('gripper_acceleration', GRIPPER_ACCELERATION)
         # Which end of pymycobot's 0-100 scale is OPEN. 100 is what
         # gripper_teleop's percent_open assumes; flip it here if the arm
         # turns out to run the other way, rather than in teleop.
@@ -796,6 +811,11 @@ class MycobotBridge(Node):
         self.gripper_sends = 0
         self.gripper_last_read = None
         self.gripper_reads = 0
+        # When the acceleration is next due (write_gripper_acc), or None.
+        self.gripper_acc_due = None
+        self.gripper_acc_writes = 0
+        # False: no more acceleration writes this run (one went unanswered).
+        self.gripper_acc_on = True
         # False: reported, never commanded. See GRIPPER_STALL_S.
         self.gripper_live = False
         # False: no more reads this run (one went unanswered).
@@ -919,7 +939,44 @@ class MycobotBridge(Node):
         self.gripper_shown = value
         self.gripper_last_send = now
         self.gripper_sends += 1
+        self.gripper_acc_due = time.monotonic() + GRIPPER_ACC_AFTER_S
         self.tr('gripper', now, 'sent', float(value), float(value))
+
+    def write_gripper_acc(self, now):
+        """
+        Put the gripper servo's acceleration back up after a command.
+
+        Due GRIPPER_ACC_AFTER_S after each send's reply; one write, then not
+        again until the next send. Called from both timers, so it goes out
+        on whichever tick comes first. An unanswered write would hold this
+        single-threaded node for ~0.9 s, so after one the writes stop for
+        the run and the gripper carries on at the firmware's 20.
+        """
+        if getattr(self, 'gripper', None) is None or not self.gripper_live \
+                or not self.gripper_acc_on or self.gripper_acc_due is None \
+                or now < self.gripper_acc_due:
+            return
+        self.gripper_acc_due = None
+        acc = int(self.get_parameter('gripper_acceleration').value)
+        if acc <= 0:
+            return
+        acc = min(254, acc)
+        try:
+            reply = self.arm.set_servo_data(self.gripper['servo'],
+                                            GRIPPER_ACC_REGISTER, acc)
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            reply, took = exc, float('inf')
+        else:
+            took = time.monotonic() - now
+        if took > GRIPPER_STALL_S or reply in (-1, None):
+            self.gripper_acc_on = False
+            self.get_logger().error(
+                'the gripper acceleration write answered %r in %.2f s, so it '
+                'is not written again this run: the gripper moves at the '
+                "firmware's 20" % (reply, took))
+            return
+        self.gripper_acc_writes += 1
+        self.tr('gripper', now, 'acc', float(acc), float(acc))
 
     def read_gripper(self, now):
         """
@@ -1050,6 +1107,7 @@ class MycobotBridge(Node):
     def on_write(self):
         """Step the arm toward the latched target, never jump to it."""
         started = time.monotonic()
+        self.write_gripper_acc(started)
         self.write_gripper(started)
         if not self.have_command:
             return
@@ -1163,6 +1221,7 @@ class MycobotBridge(Node):
     def on_read(self):
         """Publish the arm's measured pose - but only once it has settled."""
         started = time.monotonic()
+        self.write_gripper_acc(started)
         if self.settling(started):
             # See SETTLE_S: a read now risks freezing the link for ~550 ms.
             self.skipped_reads += 1
@@ -1209,9 +1268,11 @@ class MycobotBridge(Node):
                self.bad_reads, self.clamped, self.refused,
                self.skipped_reads, self.sent_published)
             + ('' if getattr(self, 'gripper', None) is None
-               else ', %d gripper sends, %d gripper reads, gripper sent %d, '
-               'shown %d' % (self.gripper_sends, self.gripper_reads,
-                             self.gripper_sent, self.gripper_shown)))
+               else ', %d gripper sends, %d gripper reads, %d acceleration '
+               'writes, gripper sent %d, shown %d' % (
+                   self.gripper_sends, self.gripper_reads,
+                   self.gripper_acc_writes, self.gripper_sent,
+                   self.gripper_shown)))
         self.reads = self.writes = 0
         self.last_report = now
 
