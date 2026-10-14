@@ -5,9 +5,11 @@
 > position is readable (a signed byte), it does not lag, and it was
 > recalibrated to close (kept; undo in `mycobot-hardware.md` s1 row 18). The
 > bridge reads it (`f4388b5`), run on the arm 2026-10-13 evening. The lag:
-> the station's share cut by ~0.05 s (`5dfd5c9`, built into install); ~0.2 s
-> of it is the gripper's own, measured reading the jaws while they move
-> ("The jaws, read while they move"). The PARK question is open.
+> the station's share cut by ~0.05 s (`5dfd5c9`); the gripper's own ~0.2 s
+> was its servo's acceleration, which the firmware resets to 20 every
+> command - the station now writes 100 after each (`ee42145`) and leaves the
+> board alone 20 ms after a command (`124961b`), all in install. The PARK
+> question is open.
 > Key phrase for a new session: **GRIPPER-HANDOFF-2026-10-12**.
 
 ## 2026-10-13: read the gripper, timed it, recalibrated it (read this first)
@@ -272,14 +274,36 @@ soon after the command it may go without the board dropping it (a read 3
 ms after one was dropped; 20 ms worked), and whether the operator likes
 the snappier jaws at 100, are both still open.
 
+### In the station: acceleration 100, and 20 quiet ms (2026-10-13, 23:15-23:40)
+
+The operator: "do what you think is best". Built (`ee42145`, `124961b`):
+
+- `mycobot_bridge` writes register 41 = 100 after every gripper command,
+  on whichever timer ticks first once `GRIPPER_QUIET_S` (20 ms) has passed
+  since the command's reply; parameter `gripper_acceleration` (0 = off),
+  read live. An unanswered write stops the writes for the run, never the
+  gripper. Row 20 of `mycobot-hardware.md` s1.
+- On the arm through the station's path (pasted go-ahead, watched; private
+  ROS domain, `gripper_lag_probe.py`, 8 presses each): acceleration 0, then
+  100. All 71 writes answered; the jaws ended 1-3 units short of each
+  command at 100 as at 0. 20 restored and read back after.
+- **Found in that run:** twice in 136 commands the bridge's own arm read
+  went out 5-7 ms after a gripper command's reply and got no answer: ~0.5
+  s with the whole bridge frozen. So after a gripper command's reply
+  nothing is asked for `GRIPPER_QUIET_S`: the read is skipped, and the
+  gripper command goes last in its tick, after the arm's. The fake relay
+  now drops requests inside 10 ms of a gripper reply (ESTIMATED); against
+  it the old bridge lost 8 requests in one probe sequence, the new none.
+  **The quiet window has not yet run on the arm.**
+
 ### Next
 
-1. Open the station with the gripper fitted: the bridge log should say
-   "the flexible_gripper reads N (answered ...)"; RViz should match the jaws
-   once they stop. The new gripper settings are in install.
-2. Build the acceleration write into the bridge (a parameter, off by
-   default until the operator chooses a value), find the shortest safe gap
-   after the command, and run it on the arm through the station's path.
+1. Open the station with the gripper fitted and use it. The bridge's
+   5-second line now counts acceleration writes and "reads skipped after a
+   gripper command"; the relay log (`/tmp/arm_station_relay.log`) should
+   show no `return datas: []`. Read both after the session.
+2. If the jaws feel too abrupt: `ros2 param set /mycobot_bridge
+   gripper_acceleration 50` (or 0), live.
 3. Optional: give the model's closed the 1/4 inch tip gap.
 
 ## What the user asked (2026-10-12)
