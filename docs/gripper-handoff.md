@@ -241,19 +241,45 @@ settle. Acceleration 20 alone predicts the measured ~0.2 s to a visible 3
 units (17 steps). Registers 41, 44-47 read the same at every sample of every
 move.
 
-Untried: raising register 41. Undo row 19 in `mycobot-hardware.md` s1 is
-written for it (PLANNED). Two things only the trial can tell: whether 41 is
-RAM (lost at power-off - assumed) and whether Elephant's firmware rewrites
-it on every command.
+### Raising the acceleration (2026-10-13, 23:00, row 19)
+
+On the operator's pasted go-ahead, register 41 only, six gripper moves:
+
+- **Written once, it does not stick.** 50, read back 50; the next
+  `set_gripper_value` put it back to 20. Elephant's firmware writes 20
+  with every gripper command.
+- **Written 20 ms AFTER each command, it holds for that move** (read back
+  throughout), and the servo uses it at once:
+
+| | acceleration 20 (firmware) | 50 | 100 |
+|---|---|---|---|
+| command -> jaws 3 units moved | 0.20 s | 0.16-0.17 s | 0.14 s |
+| full close, command -> within 10 steps | ~0.95 s | 0.68 s | 0.48 s |
+| a ~19 unit step, command -> settled | ~0.6 s | - | 0.24 s |
+
+  The ~0.1 s before any motion stays, and acc 100 was only written at
+  +0.04 s, so it is partly the firmware's 20.
+- Restored: 20, read back 20.
+
+**Trap: a two-byte register read in two calls can tear.** One position
+read 1786 between 1490 and 1561: the jaws crossed 1536 (0x600) between the
+low and high byte. Read the low byte again after the high one, or discard
+a sample that jumps.
+
+For the station this means a second relay call per gripper command,
+`set_servo_data(7, 41, N)`, after each `set_gripper_value`. Not built: how
+soon after the command it may go without the board dropping it (a read 3
+ms after one was dropped; 20 ms worked), and whether the operator likes
+the snappier jaws at 100, are both still open.
 
 ### Next
 
 1. Open the station with the gripper fitted: the bridge log should say
    "the flexible_gripper reads N (answered ...)"; RViz should match the jaws
    once they stop. The new gripper settings are in install.
-2. The acceleration trial (row 19), on the operator's pasted go-ahead. If
-   it helps and sticks, the bridge could set it at startup; if the firmware
-   rewrites it, it cannot be changed from outside.
+2. Build the acceleration write into the bridge (a parameter, off by
+   default until the operator chooses a value), find the shortest safe gap
+   after the command, and run it on the arm through the station's path.
 3. Optional: give the model's closed the 1/4 inch tip gap.
 
 ## What the user asked (2026-10-12)
