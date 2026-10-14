@@ -5,8 +5,9 @@
 > position is readable (a signed byte), it does not lag, and it was
 > recalibrated to close (kept; undo in `mycobot-hardware.md` s1 row 18). The
 > bridge reads it (`f4388b5`), run on the arm 2026-10-13 evening. The lag:
-> the station's path, cut and measured on the arm (`5dfd5c9`, "The lag,
-> measured and cut"); built into install. The PARK question is open.
+> the station's share cut by ~0.05 s (`5dfd5c9`, built into install); ~0.2 s
+> of it is the gripper's own, measured reading the jaws while they move
+> ("The jaws, read while they move"). The PARK question is open.
 > Key phrase for a new session: **GRIPPER-HANDOFF-2026-10-12**.
 
 ## 2026-10-13: read the gripper, timed it, recalibrated it (read this first)
@@ -45,6 +46,11 @@ position was 1464 = 0x5B8; `get_encoder(7)` gives the whole number):
 | 40 torque enable | 1 when commanded; 0 after the `set_encoder` below |
 
 ### Timing: the gripper does not lag
+
+**Superseded the same evening: it DOES lag, ~0.2 s, inside the gripper.**
+The 0.04 s below is when the moving FLAG rose; reading the jaws themselves
+showed no motion for 0.13-0.2 s after every command ("The jaws, read while
+they move", below). As written then:
 
 `scripts/mycobot_gripper_check.py` (`bbb4200`), with its moving flag
 (`is_gripper_moving()`) read every 0.1 s:
@@ -146,13 +152,16 @@ Three changes, all in `5dfd5c9`:
 3. Both are parameters read live, which is how the A/B ran.
 
 On the arm (send times from the relay log, anchored on the bridge's startup
-read; jaw motion replayed from the sends with the measured stroke):
+read; jaw motion replayed from the sends). **The jaw rows were first written
+from a model with a 0.04 s response - the moving flag's.** Re-replayed with
+the response measured below (0.2 s, from rest or mid-stroke), same data:
 
 | | old rates (0.2 s, 0.6) | new (0.07 s, 0.8) |
 |---|---|---|
 | press -> first command at the arm | 0.05-0.20 s | 0.04-0.13 s |
-| 0.3 s tap: release -> jaws stopped | 0.29-0.34 s | 0.24 s |
-| toggle: release -> jaws stopped | 1.64 s | 1.14-1.31 s |
+| press -> jaws moving | 0.26-0.40 s | 0.24-0.33 s |
+| 0.3 s tap: release -> jaws stopped | 0.42-0.47 s (first written 0.29-0.34) | 0.37-0.40 s (first written 0.24) |
+| toggle: release -> jaws stopped | 1.77 s (first written 1.64) | 1.32 s (first written 1.14-1.31) |
 
 The "old rates" run already had change 1's send-on-release, which cannot be
 switched off live, so the table understates the whole change. In the
@@ -172,13 +181,49 @@ start stopped a rehearsal stack running beside it on another domain, so
 launch a rehearsal directly with `ros2 launch`, and stop only the children
 whose environment carries its `ROS_DOMAIN_ID`.
 
+### The jaws, read while they move (2026-10-13, 22:27-22:32)
+
+The operator, after the changes above: "theres still a delay". In their own
+station session at 22:12 (17 holds, logs kept) every release's last command
+reached the arm within ~0.1 s, with no unanswered call and no repeated
+command - so the station was not it. `scripts/mycobot_gripper_track.py`
+(`4e90e48`) then read `get_gripper_value` between the sends, three runs,
+the operator's pasted go-ahead, watching:
+
+- **Every command takes ~0.2 s to reach the jaws.** No motion for
+  0.13-0.2 s, then a ramp to ~170 units/s; ~0.23 s to a visible 3 units.
+  Measured from the first command that should move them, a plain stream
+  and a "kick" (first step 10 units further) were the same, 0.23-0.24 s.
+- **The same mid-stroke.** "Stop at 34" sent while closing fast: the jaws
+  ran on to 19 and came back to 32. "Far end at once, stop where read"
+  overshot the same way (to 0, back to 8).
+- **Speed 50 and 100 move the jaws identically**, start included.
+- **The station's stream suits it best:** the jaws trail it by ~0.27 s and
+  stop where told, no overshoot. Aimed 15 units ahead, they started
+  ~0.15 s sooner but overshot ~15 units on every mid-stroke release.
+- So of what the operator feels, ~0.2 s is the gripper (Elephant's
+  firmware and servo) and ~0.05-0.1 s the station. Nothing tried in how it
+  is commanded shortens the gripper's part.
+
+**Trap: a read ~3 ms after a gripper command goes unanswered**, costing
+0.5 s (twice in run 1), and reads during motion now and then return junk
+(100, -115). The script now waits 20 ms after a send. The bridge never
+reads that soon after a gripper send (0 of 229 sends had any request
+within 8 ms), so the station is not exposed.
+
+What could still shorten it, untried: the gripper servo's own settings
+(acceleration, register 41; the gains) - a read first, then a servo write,
+which needs an undo row (`mycobot-hardware.md` s1). Whether Elephant's
+firmware feeds the servo its goal at once or gradually decides whether that
+can help: reading servo 7's goal register (42/43) DURING a move would tell.
+
 ### Next
 
 1. Open the station with the gripper fitted: the bridge log should say
    "the flexible_gripper reads N (answered ...)"; RViz should match the jaws
    once they stop. The new gripper settings are in install.
-2. Ask the operator how the gripper feels now; `speed_share` (teleop) and
-   `gripper_send_gap` (bridge) can be tuned live with `ros2 param set`.
+2. The remaining ~0.2 s is the gripper's own: read servo 7's goal during a
+   move, and its acceleration and gains, before deciding on any servo write.
 3. Optional: give the model's closed the 1/4 inch tip gap.
 
 ## What the user asked (2026-10-12)

@@ -36,8 +36,13 @@ SPEED = 50                # what the bridge sends
 STEP_S = 0.1              # the station's send gap, as measured 2026-10-13
 RATE = 82.0               # units/s: speed_share 0.8 x 0.8 rad/s over 0.785 rad
 LEAD = 15                 # units ahead of the stream, for 'lead'
+KICK = 10                 # the FIRST send only, this far ahead, for 'kick'
+WAYS = ('stream', 'lead', 'end')
 HOLD_S = 0.9              # how long the "control" is held in each trial
 POLL_S = 0.03             # reads between sends
+# A read issued ~3 ms after a send went unanswered (0.5 s lost) on the arm,
+# 2026-10-13: wait this long after a send before the next read.
+AFTER_SEND_S = 0.02
 SETTLE_S = 1.5            # watched after release, until standing still
 
 
@@ -63,6 +68,7 @@ class Trial:
         value = max(0, min(100, int(round(value))))
         self.arm.set_gripper_value(value, SPEED, TYPE)
         self.row('send', value)
+        self.sleep(AFTER_SEND_S)
 
     def read(self):
         v = signed(self.arm.get_gripper_value(TYPE))
@@ -75,17 +81,19 @@ class Trial:
             self.sleep(POLL_S)
 
 
-def stream(arm, out, label, start, end, lead, sleep, now):
+def stream(arm, out, label, start, end, lead, sleep, now, kick=0):
     """The station's way, optionally aimed ahead, for HOLD_S, then release."""
     tr = Trial(arm, out, label, sleep, now)
     sign = 1 if end > start else -1
     cmd = float(start)
     next_send = 0.0
+    first = True
     while now() - tr.t0 < HOLD_S:
         if now() - tr.t0 >= next_send:
             cmd = start + sign * RATE * (now() - tr.t0)
             cmd = min(cmd, end) if sign > 0 else max(cmd, end)
-            aim = cmd + sign * lead
+            aim = cmd + sign * (lead + (kick if first else 0))
+            first = False
             aim = min(aim, end) if sign > 0 else max(aim, end)
             tr.send(aim)
             next_send += STEP_S
@@ -121,7 +129,7 @@ def run(arm, sleep=time.sleep, now=time.monotonic, say=print):
     sleep(2.0)
     pos = signed(arm.get_gripper_value(TYPE))
     say('  reads %r' % pos)
-    for name in ('stream', 'lead', 'end'):
+    for name in WAYS:
         for label, start, goal in ((name + ' close', 100, 0),
                                    (name + ' open', None, 100)):
             if start is None:
@@ -132,7 +140,8 @@ def run(arm, sleep=time.sleep, now=time.monotonic, say=print):
                 end_then_stop(arm, out, label, start, goal, sleep, now)
             else:
                 stream(arm, out, label, start, goal,
-                       LEAD if name == 'lead' else 0, sleep, now)
+                       LEAD if name == 'lead' else 0, sleep, now,
+                       kick=KICK if name == 'kick' else 0)
         say('  reset to 100')
         arm.set_gripper_value(100, SPEED, TYPE)
         sleep(2.0)
@@ -166,7 +175,15 @@ def main(argv=None):
     p.add_argument('--host', required=True)
     p.add_argument('--port', type=int, default=9000)
     p.add_argument('--out', default='track.csv')
+    p.add_argument('--speed', type=int, default=SPEED)
+    p.add_argument('--lead', type=int, default=LEAD)
+    p.add_argument('--kick', type=int, default=KICK)
+    p.add_argument('--ways', default=','.join(WAYS),
+                   help='any of stream, lead, kick, end')
     a = p.parse_args(argv)
+    ways = tuple(w for w in a.ways.split(',') if w in ('stream', 'lead', 'kick', 'end'))
+    globals().update(SPEED=max(1, min(100, a.speed)), LEAD=a.lead,
+                     KICK=a.kick, WAYS=ways or WAYS)
     try:
         from pymycobot import MyCobot280Socket
     except ImportError:

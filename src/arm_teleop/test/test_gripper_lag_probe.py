@@ -46,7 +46,9 @@ def test_the_jaw_replay_strokes_at_the_measured_speed(probe):
     assert moving[-1] - moving[0] == pytest.approx(probe.JAW_STROKE_S, abs=0.03)
 
 
-def test_a_moving_jaw_takes_a_new_goal_without_a_pause(probe):
-    path = {round(t, 2): v for t, v in
-            probe.jaws([(10.0, 0), (10.5, 100)], 10.0, 100)}
-    assert path[10.5] < path[10.52], 'reversed at once'
+def test_a_moving_jaw_obeys_a_new_goal_late_too(probe):
+    """Measured 2026-10-13: a stop sent mid-stroke was obeyed ~0.25 s late."""
+    path = [(t, v) for t, v in probe.jaws([(10.0, 0), (10.5, 100)], 10.0, 100)
+            if t >= 10.5]
+    turned_at = min(path, key=lambda p: p[1])[0]
+    assert turned_at == pytest.approx(10.5 + probe.JAW_START_S, abs=0.02)

@@ -41,9 +41,12 @@ NUM_AXES = 10            # keyboard_teleop's sizes
 NUM_BUTTONS = 19
 JOY_HZ = 20.0            # keyboard_teleop's rate
 PRESS_TICKS = 3          # a button is held this many cycles, as keyboard_teleop does
-# The jaws, MEASURED 2026-10-13 (docs/gripper-handoff.md).
-JAW_START_S = 0.04
-JAW_STROKE_S = 1.13
+# The jaws, MEASURED 2026-10-13 22:27 by reading them while they moved
+# (scripts/mycobot_gripper_track.py): every command takes effect ~0.2 s late,
+# from rest or mid-stroke, then 0-100 in ~0.9 s - as fake_mycobot_relay.py
+# models them. (0.04 s, first written here, was the moving FLAG.)
+JAW_START_S = 0.2
+JAW_STROKE_S = 0.9
 GRIPPER_JOINT = 'gripper_joint'
 
 # (label, kind, value, seconds held, seconds after). kind: hold or toggle.
@@ -181,13 +184,9 @@ def jaws(sends, t_from, value_from):
     pending = [s for s in sends if s[0] >= t_from]
     end = (pending[-1][0] if pending else t_from) + JAW_STROKE_S + 0.5
     while t <= end:
-        while pending and pending[0][0] <= t:
-            # From rest the jaws start JAW_START_S late (an upper bound);
-            # moving, they take the new goal at once (the fake's assumption).
-            at_rest = pos == target
-            target = float(pending[0][1])
-            if at_rest or go is None:
-                go = pending[0][0] + JAW_START_S
+        while pending and pending[0][0] + JAW_START_S <= t:
+            # Every command takes effect JAW_START_S late, moving or not.
+            target, go = float(pending[0][1]), pending[0][0] + JAW_START_S
             pending.pop(0)
         if go is not None and t >= go and pos != target:
             step = rate * 0.01

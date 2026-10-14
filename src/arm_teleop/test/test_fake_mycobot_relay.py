@@ -155,7 +155,7 @@ def test_motion_takes_time_at_the_measured_speed(fake):
 def grip_elapse(arm, seconds):
     """Let simulated time pass for the jaws without sleeping."""
     arm.gripper_t -= seconds
-    arm.gripper_go_t -= seconds
+    arm.gripper_pending = [(t - seconds, v) for t, v in arm.gripper_pending]
 
 
 def grip(fake, arm, op, *data):
@@ -167,30 +167,35 @@ def grip(fake, arm, op, *data):
 
 def test_the_gripper_strokes_at_the_measured_speed(fake):
     """
-    Moving after GRIPPER_START_S, across 0-100 in GRIPPER_STROKE_S.
+    Still for GRIPPER_START_S, then across 0-100 in GRIPPER_STROKE_S.
 
-    MEASURED on the arm 2026-10-13: within 0.04 s, and 1.06-1.20 s.
+    MEASURED on the arm 2026-10-13, reading the jaws while they moved.
     """
     arm = fake.Arm(REPLY_DEG)
     assert grip(fake, arm, 0x65) == 100
     assert grip(fake, arm, 0x67, 0, 50, 4) == 1
-    assert grip(fake, arm, 0x69) == 1
-    grip_elapse(arm, fake.GRIPPER_START_S + fake.GRIPPER_STROKE_S / 2)
+    assert grip(fake, arm, 0x69) == 1, 'the flag rises at once'
+    grip_elapse(arm, fake.GRIPPER_START_S * 0.9)
+    assert grip(fake, arm, 0x65) == 100, 'but the jaws have not moved'
+    grip_elapse(arm, fake.GRIPPER_START_S * 0.1 + fake.GRIPPER_STROKE_S / 2)
     assert grip(fake, arm, 0x65) == pytest.approx(50, abs=2)
     grip_elapse(arm, fake.GRIPPER_STROKE_S)
     assert grip(fake, arm, 0x65) == 0
     assert grip(fake, arm, 0x69) == 0
 
 
-def test_a_new_gripper_command_retargets_mid_stroke(fake):
-    """The real jaws followed a stream of steps, ending 0.33 s after it."""
+def test_a_new_goal_mid_stroke_takes_effect_late_too(fake):
+    """A stop sent while closing was obeyed ~0.25 s late: they ran on first."""
     arm = fake.Arm(REPLY_DEG)
     grip(fake, arm, 0x67, 0, 50, 4)
     grip_elapse(arm, fake.GRIPPER_START_S + fake.GRIPPER_STROKE_S / 4)
     assert grip(fake, arm, 0x65) == pytest.approx(75, abs=2)
-    grip(fake, arm, 0x67, 100, 50, 4)           # moving: no start delay
-    grip_elapse(arm, fake.GRIPPER_STROKE_S / 8)
-    assert grip(fake, arm, 0x65) == pytest.approx(87, abs=2)
+    grip(fake, arm, 0x67, 75, 50, 4)            # "stop here"
+    grip_elapse(arm, fake.GRIPPER_START_S)
+    ran_on = 75 - fake.GRIPPER_START_S * 100 / fake.GRIPPER_STROKE_S
+    assert grip(fake, arm, 0x65) == pytest.approx(ran_on, abs=2)
+    grip_elapse(arm, fake.GRIPPER_STROKE_S)
+    assert grip(fake, arm, 0x65) == 75
 
 
 def test_set_gripper_state_strokes_the_same_way(fake):
