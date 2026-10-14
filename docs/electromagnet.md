@@ -3,10 +3,10 @@
 > STATUS: MIXED, 2026-10-13. Sections 3 and 5 are EMPIRICAL: the circuit
 > was proven on the bench with LEDs in place of the magnet, and the firmware
 > and relay were run against the real ESP32 on the OptiPlex's USB. Section 6
-> is EMPIRICAL for what was read off the Jetson (read-only) and
-> FORWARD-LOOKING for everything after: **nothing has run on the Jetson,
-> no magnet has been connected, and the station does not offer the tool
-> yet.** Decision: D-037 in `station-decisions.md`.
+> is EMPIRICAL: the relay ran on the Jetson against the real ESP32 with
+> LEDs in place of the magnet. **No magnet has been connected, and the
+> station does not offer the tool yet** (section 7). Decision: D-037 in
+> `station-decisions.md`.
 
 ## 1. What it is
 
@@ -108,8 +108,10 @@ Then the fixed relay, three sessions, each ended by closing its stdin as
 session, OFF at 48255 ms. A modem-style line (`AT+CMEE=1`) sent in the
 first was refused by the relay and never reached the board.
 
-**Still to measure on the Jetson**, whose kernel (4.9) and pyserial (3.4)
-are older: the same uptime check, before anything is held.
+**On the Jetson too**, kernel 4.9 and pyserial 3.4, through
+`magnet_driver`'s own ssh command, 2026-10-13 (section 6): ON at 149091 ms,
+still ON at 151442 ms in the next session. Leaving the lines alone works
+there as well.
 
 **Unexplained:** the first open after flashing the firmware read about 110
 `MAGNET BOOT` / `MAGNET OFF 34` pairs in a burst, and one garbled line
@@ -146,12 +148,21 @@ untouched. The relay exits when stdin closes or its parent goes away.
 | pyserial | 3.4 |
 | `/dev/ttyUSB*` | none, before the ESP32 was moved there |
 
-So one change is needed: undo row 21 in `mycobot-hardware.md` (`er` into
-`dialout`), PLANNED until the operator pastes an OK. **Not yet known**: what
-ModemManager does when the ESP32 appears (watch its journal at plug-in);
-whether opening the port resets the board there (section 5); whether the
-relay writes anything (`ls -l /proc/<pid>/fd` on the Jetson while it runs,
-as `jetson_relay.py` was caught by).
+So one change was needed: undo row 21 in `mycobot-hardware.md` (`er` into
+`dialout`), **made 2026-10-13** on the operator's pasted OK.
+
+**Then, with the ESP32 on the Jetson's USB (EMPIRICAL, 2026-10-13):**
+
+| Check | Found |
+|---|---|
+| plug-in | `cp210x converter now attached to ttyUSB0`, through a hub (`usb 1-2.4`); `/dev/ttyUSB0` is `root:dialout`, mode 660 |
+| ModemManager | one line, and it left the port alone: `couldn't check support for device '/sys/devices/70090000.xusb/usb1/1-2/1-2.4': not supported by any plugin` |
+| relay over ssh, three sessions | READY on the by-id path; `AT+CMEE=1` refused; ON, then still ON in the next session (no reset, section 5), then OFF |
+| does it write anything | its open files while running: fds 0-2 pipes (ssh), 3 `/dev/ttyUSB0`, 4-7 two pipe pairs (pyserial's own). No regular file. After the runs nothing held the port, and no new file was in `~` |
+| a run that died mid-session | the check script crashed after sending ON; the next session found the magnet still ON, uptime unbroken. A lost link keeps the state, as D-037 says |
+
+The Jetson's clock is wrong (it read 2024-06-17), so its log times only
+order events.
 
 ## 7. The control path
 
@@ -182,4 +193,3 @@ the magnet; the station showing the magnet's state.
 3. Whether the magnet's field disturbs joint 6's position sensor next to
    the flange. The 2026-10-02 magnet test (`mycobot-hardware.md` section
    11) never came back with results.
-4. Section 6's three unknowns on the Jetson.

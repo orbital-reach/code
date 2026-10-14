@@ -1857,10 +1857,11 @@ pick-and-place, which points at raising it.
 
 ### D-037 · An electromagnet end effector: on/off from the gripper's own controls, through the Jetson's USB
 *2026-10-13. Claimed here first, before the station side is built. The
-control path is built and tested against a fake board and against the real
-ESP32 on the OptiPlex's USB; nothing has run on the arm's Jetson yet, and
-the station's TOOL dropdown does not offer it yet. `docs/electromagnet.md`
-is the working record.*
+control path is built and tested against a fake board, against the real
+ESP32 on the OptiPlex's USB, and - the same evening, undo row 21 made - on
+the arm's Jetson, with LEDs standing in for the magnet. The station's TOOL
+dropdown does not offer it yet. `docs/electromagnet.md` is the working
+record.*
 
 The user's group is building an end effector that is an electromagnet
 (Adafruit 3872: 5 V, 0.22 A, 2.5 kg holding force), switched by an L298N
