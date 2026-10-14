@@ -106,6 +106,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | `arm_station` installs as a copy: tests from `src/` pass while anything run from `~/arm_ws`, and the icon, import the old code | `station-gui-testing.md` s4 | 3 more: 2026-10-07; 2026-10-12 (a render script run from a scratch folder); and 2026-10-12 again, by the lighting session, **with this row already here**. Python puts the SCRIPT's folder first on `sys.path`, not the cwd, so `cd src/arm_station` does not help a script kept elsewhere. What works: `sys.path.insert(0, '<ws>/src/arm_station')` plus an `assert '/src/arm_station/' in arm_station.__file__` before anything else. 2 more on 2026-10-13, with `arm_teleop`: a scratch stack ran its old installed copy; and `cartesian_teleop.py` run from `src/` imported the installed `control_frame` (the script's folder is the package itself) and died with a `TypeError`. And the reverse the same day: rebuilding with `--symlink-install` quietly made `arm_teleop` and `arm_station` symlinks; rebuild in the mode you found |
 | A negative control done in the tree (`git stash` of one file reverts all of its edits) | `station-gui-testing.md` s4, "break a copy" | 1, 2026-10-12, put back at once; and the copy recipe itself gave false catches until its unbroken copy was run. 2026-10-13: a copy without its sibling packages failed at collection (an error, not a catch), and a same-size mutation passed on a stale `.pyc` |
 | A URDF cannot be passed with `-p` on the command line | `station-gui-testing.md` s4 | 1: 2026-10-13, `robot_state_publisher`, which says it as `at ./src/rcl/arguments.c:352`; a params file did it |
+| A symlink-installed file goes live before what it needs is built: a launch file naming a new node, a xacro including a new file | `station-gui-testing.md` s4 | 1 more: 2026-10-13, the magnet's xacro include broke every expansion of the description for about a minute, until `colcon build --packages-select arm_description`. Write the new file and build first |
 | A backgrounded `ros2 launch` ignores SIGINT, and SIGTERM ends it without stopping its node | `mycobot-teleop-investigation.md` lesson 33, `lidar.md` s6 | 2: 2026-10-12, the lidar's node was orphaned holding its port, found and stopped by its PID; 2026-10-13, a scratch launch's test node, the same way |
 | The shell's Fast DDS profile stops localhost processes discovering each other | `station-gui-testing.md` s4 | 1: 2026-10-13, a private-domain rehearsal: nothing crossed, and the launch's own spawner could not reach `/controller_manager`. `env -u FASTRTPS_DEFAULT_PROFILES_FILE` with `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` |
 
@@ -518,6 +519,9 @@ editing. Nothing broke, because it was caught early. Two rules:
   "D-030" into about fifteen files, with no entry, and renumbered to D-031
   (`a1d6057`). The log is the only place that says a number is taken, so a
   stub entry goes in first and the code cites it after.
+  **The same goes for undo-table rows in `mycobot-hardware.md`**: on
+  2026-10-13 an approval text quoted row 20 while a peer committed its own
+  row 20, and the operator had to paste the approval again.
 - **Your test run includes their half-finished files.** pytest from `src/`
   imports the working tree. On 2026-10-13 the whole `arm_station` suite hung
   past ten minutes while another session had uncommitted UI files (a PIN

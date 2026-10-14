@@ -1224,6 +1224,12 @@ Run again 2026-10-13 (the gripper session) without a `ps` first:
 `test_joint_picker.py`, `test_rest_pose.py` and `test_station_launcher.py`.
 None of those publishes `/joy`, and nothing was running, so nothing could
 move - by luck, not by a check. Still not fixed.
+Run again 2026-10-14 (the magnet session), the whole suite (1623 passed),
+but isolated in the environment of the shell that ran pytest rather than by
+any conftest: `ROS_DOMAIN_ID=97`, `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`,
+and `FASTRTPS_DEFAULT_PROFILES_FILE` unset, with VS Code's snap variables
+removed. That works for any package and needs nothing in the tree; it is
+not a fix, because the next session has to remember it. Still not fixed.
 
 ### Two kills that miss a ROS node without saying so (2026-10-01)
 

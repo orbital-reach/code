@@ -534,6 +534,10 @@ still a problem to solve.**
 It shipped with Espressif's **AT firmware 2.4.0**, which is why it broadcast an
 open AP named `ESP_B199A5`.
 
+**Not the only board with that by-id path.** The electromagnet's ESP32
+(2026-10-13, `docs/electromagnet.md`) has the same CP2102 and the same
+`..._0001-if00-port0` name. Tell them apart by MAC before flashing.
+
 **Stock image backed up** before the first flash, outside the repo:
 `~/.local/share/esp-tools/backup/esp32-wroom32-889a4-stock-AT2.4.0-2026-09-29.bin`
 (full 4 MB). Restore with `esptool --port /dev/ttyUSB0 write-flash 0 <that file>`.

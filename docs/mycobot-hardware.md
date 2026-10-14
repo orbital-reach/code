@@ -233,6 +233,18 @@ change is made.** A change with no row is a change we cannot promise to reverse.
 | 20 | **the gripper's servo (id 7), by the station - and KEPT:** `mycobot_bridge` writes register 41 (acceleration) = 100 about 20-40 ms after EVERY gripper command, because Elephant's firmware writes 20 with each one (row 19). Nothing persists that the firmware does not overwrite itself: the next gripper command puts 20 back, and the register is RAM by the usual STS layout (ASSUMED) | **MADE 2026-10-13**: built into install (`ee42145`, `124961b`) after a watched A/B on the arm through the station's path (71 writes, all answered) and the operator's "do what you think is best". Written before the install | On a running station: `ros2 param set /mycobot_bridge gripper_acceleration 0` (the writes stop; the next gripper command puts 20 back). For good: `GRIPPER_ACCELERATION = 0` in `mycobot_bridge.py`, or revert `ee42145`. To put 20 back at once: `set_servo_data(7, 41, 20)` through the relay, read back 20 |
 | 21 | **the Jetson itself:** user `er` added to the `dialout` group, so the electromagnet's relay (`arm_hardware/magnet_relay.py`, piped in over ssh, writes nothing) can open the ESP32 on the base USB port as `/dev/ttyUSB0`, which udev gives to `dialout` (`50-udev-default.rules`). `er` was in `tty`, `uucp` and `sudo`, not `dialout` (read-only check, 2026-10-13). D-037, `docs/electromagnet.md` | ~~PLANNED~~ **MADE 2026-10-13**, on the operator's pasted OK, after this row was committed (`876fa83`): `sudo -n usermod -aG dialout er`, exit 0; a fresh login then listed `dialout`, and `getent group dialout` read `dialout:x:20:er` | `sudo gpasswd -d er dialout` on the Jetson; takes effect at the next login, which every ssh session is |
 
+**A row's number is taken by committing it**, as a decision number is
+(CLAUDE.md). On 2026-10-13 an approval text quoted row 20 while a peer
+session committed its own row 20; the operator had to paste the approval
+again as row 21. Commit the row as PLANNED first, then quote its number.
+
+**Row 6, an observation, 2026-10-13:** `~/server.log` on the Jetson had
+an mtime of 17:55 by the Jetson's clock, about 15 minutes before the
+magnet's ESP32 was plugged in (18:10, same clock), so something wrote
+it that evening. Not the magnet relay, which had not run yet and opens
+no file. Not investigated; `jetson_relay.py` says its handler is
+suppressed, so whatever wrote it is worth finding.
+
 Row 4 is the one that surprises people: it is not a file we can delete, it is
 the relay doing its job. Two things cannot own one serial port. It lasts
 exactly as long as someone holds an SSH session open.

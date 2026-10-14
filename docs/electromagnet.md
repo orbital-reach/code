@@ -11,6 +11,10 @@
 
 ## 0. The ESP32 route is the BACKUP (2026-10-14)
 
+> **ON HOLD, the same night** - the user: "lets hold off on this for now".
+> The Atom route below is unbuilt and its three questions are open; the
+> ESP32 route is what is built and in `install/`.
+
 The user, the night it was finished: use the GPIO pins on the arm's own end
 (the M5 Atom: a pin row with 5V and GND, a 4-pin and a 3-pin connector,
 USB-C) instead of a separate ESP32, and **"keep/document the old stuff for
@@ -270,3 +274,28 @@ it off but the arm's power. Turn it off first.
   `destroy_node` and print a `KeyboardInterrupt` traceback on the way out.
   Ctrl-C in a terminal does the same, which is why existing nodes such as
   `joint_highlight` show it. Cosmetic: the nodes had already stopped.
+- **A text search for a call counts the prose.** The relay's "writes nothing"
+  test first searched its source for a bare `open(` and failed on the
+  docstring's "BEFORE open()". It now walks the parsed code (`ast`) for
+  calls to the builtin, and was shown to catch a copy with an `open()` added.
+  CLAUDE.md's count rules, re-hit in a test rather than an edit script.
+- **Two ESP32 dev boards can have the same USB name.** The magnet's board
+  and the LED strips' both appear as
+  `/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0`:
+  cheap CP2102 bridges all report serial `0001`. The by-id path cannot tell
+  them apart; the MAC can (`esptool read-mac`, or the upload log's `MAC:`
+  line). The magnet's is `88:57:21:b3:5c:84`, the LED strips'
+  `88:57:21:b1:99:a4`. Check it before every flash.
+- **Counting a process group from `/proc` counts your own zombie.** The
+  launch smoke test reported "1 process left" after stopping the launch's
+  group; it was the script's own `ros2 launch` child, never `wait()`ed.
+  A scan by name found nothing of the launch running. Reap the child before
+  counting what is left.
+- **`Popen.communicate()` after closing stdin raises** `ValueError: I/O
+  operation on closed file`: it flushes stdin first. A check script crashed
+  that way after sending ON, which turned out useful - the next session
+  found the magnet still ON with its uptime unbroken (section 6).
+- **An undo-table row number is taken by committing it, like a D-number.**
+  The first approval text for the Jetson change quoted row 20, and a peer
+  session committed its own row 20 minutes later; the approval had to be
+  pasted again as row 21. Commit the PLANNED row, then quote its number.
