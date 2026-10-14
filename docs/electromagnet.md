@@ -9,6 +9,34 @@
 > been run from the icon on the real arm, and no magnet has been connected.**
 > Decision: D-037 in `station-decisions.md`.
 
+## 0. The ESP32 route is the BACKUP (2026-10-14)
+
+The user, the night it was finished: use the GPIO pins on the arm's own end
+(the M5 Atom: a pin row with 5V and GND, a 4-pin and a 3-pin connector,
+USB-C) instead of a separate ESP32, and **"keep/document the old stuff for
+esp32 as backup"**. So everything below stays in the repo and keeps
+working: `firmware/magnet/`, `arm_hardware/magnet_relay.py`, and
+`magnet_driver`'s `jetson` backend, with undo row 21 left made because the
+backup needs it.
+
+What the Atom route would keep: the TOOL dropdown's Magnet, `magnet_teleop`,
+`/magnet/command`, the arm model, PARK, and the OFF at TURN ARM OFF and SHUT
+DOWN. What it would replace: only who carries the command to the pin -
+`mycobot_bridge` instead of `magnet_driver`, because the arm's relay takes
+one client and the bridge is it.
+
+**Not known yet, and checked before anything is built:**
+
+1. Which Atom pin numbers `set_pin_mode` / `set_digital_output`
+   (pymycobot 4.0.7, protocol 0x60 / 0x61) actually drive. Neither
+   Elephant's JN hardware page nor pymycobot's API document says (both read
+   2026-10-14). A test with no joint command answers it.
+2. Whether the Atom's 5V pin can carry the magnet's 0.22 A. If it can, a
+   logic-level MOSFET at the arm's end replaces the L298N and the buck: the
+   L298N cannot run from 5 V with 3.3 V logic (VS at least 5.8 V, section 2).
+3. Whether a pin command fits between the bridge's arm commands, and whether
+   the board answers it, which decides what `/magnet/state` can claim.
+
 ## 1. What it is
 
 An end effector that is an electromagnet, switched on and off. The user's
