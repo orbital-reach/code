@@ -180,6 +180,16 @@ order events.
 Tests: `test_magnet_teleop.py`, `test_magnet_driver.py` and
 `test_magnet_relay.py`, against `fake_esp32.py` on a pty.
 
+**The whole path, run 2026-10-13** (EMPIRICAL): both nodes from `src/` in
+one process on an isolated graph (domain 98, localhost, no DDS profile),
+`magnet_driver` on backend `jetson`, the ESP32 on the Jetson with LEDs. The
+relay was READY 0.78 s after start. Two presses of `/joy` button 14, held
+three cycles as the keyboard holds them, each brought back the board's own
+answer on `/magnet/state`: ON, then OFF, about 0.15 s after `magnet_teleop`
+logged the press (log timestamps, a rough figure, not a latency
+measurement). Afterwards nothing held the port on the Jetson. Not yet run
+from the station's own launch, which does not start these nodes yet.
+
 **Not built yet:** the TOOL dropdown's Magnet choice and its launch wiring;
 OFF sent by SHUT DOWN and TURN ARM OFF before the power goes (the power cut
 also unpowers the ESP32, which the Jetson feeds); a placeholder arm model of
