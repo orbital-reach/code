@@ -35,6 +35,7 @@ setup(
             ' arm_hardware.mycobot_state_bridge:main',
             'mycobot_bridge = arm_hardware.mycobot_bridge:main',
             'rplidar_c1 = arm_hardware.rplidar_c1:main',
+            'magnet_driver = arm_hardware.magnet_driver:main',
         ],
     },
 )

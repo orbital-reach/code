@@ -23,6 +23,7 @@ drift and the next session believes the wrong one.
 | Sound | `/station/sound/music` latched; `/station/sound/say`, `/station/sound/stop` requests — D-033 |
 | Calling the teacher | `/station/attention` (`std_msgs/Bool`), latched, true while MISSION ACCOMPLISHED shows — D-034 |
 | The arm hitting something | `/arm/contact` (`arm_interfaces/ArmContact`), latched, from `mycobot_bridge` — D-036 |
+| The magnet end effector | `/magnet/command` (`std_msgs/Bool`, true = on) from `magnet_teleop`; `/magnet/state` (`std_msgs/Bool`), latched, the ESP32's own word, from `magnet_driver` — D-037 |
 
 ---
 
@@ -280,6 +281,18 @@ mock hardware or in Gazebo. The supervisor reports `CONTACT` as
 arm and latches the halt. Held up by `arm_station/test/test_assessment.py`,
 `arm_teleop/test/test_arm_contact.py` and `arm_hardware`'s
 `test_mycobot_bridge_contact.py`.
+
+**`/magnet/command` and `/magnet/state`** (`std_msgs/Bool`, D-037) belong to
+the electromagnet end effector, and neither is the GUI's. `magnet_teleop`
+turns `/joy` button 14 and axis 9 into `/magnet/command`, so input still
+arrives only through `/joy`; `magnet_driver`, the one owner of the magnet's
+ESP32, publishes `/magnet/state`, transient-local, **only from the board's
+own answers**. Nothing on it means no answer yet, which is not the same as
+off. On mock hardware and in Gazebo its `fake` backend echoes the command.
+Not consumed by the station yet. Planned (not built): SHUT DOWN and TURN
+ARM OFF publish one `/magnet/command` false before the power goes, from
+the power node, not the GUI. `docs/electromagnet.md` section 7; held up by
+`test_magnet_teleop.py`, `test_magnet_driver.py` and `test_magnet_relay.py`.
 
 ## 5. Camera contract
 

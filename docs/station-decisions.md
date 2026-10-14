@@ -1854,3 +1854,46 @@ the table would trip it is not known; it is ignored in PARK.
 at raising CONTACT's limits or an expected current per pose from the arm
 model; a firm contact that never reaches CONTACT; HARD stopping
 pick-and-place, which points at raising it.
+
+### D-037 · An electromagnet end effector: on/off from the gripper's own controls, through the Jetson's USB
+*2026-10-13. Claimed here first, before the station side is built. The
+control path is built and tested against a fake board and against the real
+ESP32 on the OptiPlex's USB; nothing has run on the arm's Jetson yet, and
+the station's TOOL dropdown does not offer it yet. `docs/electromagnet.md`
+is the working record.*
+
+The user's group is building an end effector that is an electromagnet
+(Adafruit 3872: 5 V, 0.22 A, 2.5 kg holding force), switched by an L298N
+module from an ESP32. On/off only for now; variable strength or reversing
+to release are later ideas.
+
+**Decided:**
+- **The gripper's controls drive it.** `/joy` button 14 (Open / close)
+  toggles; axis 9 pushed to close is ON, to open is OFF, once per push. No
+  new `/joy` index and no change to any input. `magnet_teleop` runs in
+  place of `gripper_teleop` when the magnet is fitted.
+- **The ESP32 plugs into the Jetson's USB, in the arm's base.** The user:
+  a USB cable from the OptiPlex does not reach. `magnet_driver` sends
+  `arm_hardware/magnet_relay.py` over ssh and talks to it through ssh's
+  stdin and stdout: nothing copied onto the Jetson, nothing written there,
+  no port listening on the network, and the arm's own relay untouched.
+  One change to the Jetson is needed, undo row 21 (`er` into `dialout`).
+- **`/magnet/state` is what the ESP32 said**, latched, never what was
+  asked; nothing until it has answered, so unknown is not off.
+- **Only SHUT DOWN and TURN ARM OFF switch it off** (the operator's choice
+  of four offered). Not a halt, not a lost link: a command sent while the
+  link is down is dropped, never saved for later.
+- **The firmware takes words, not characters** (`ON`, `OFF`, `STATE`),
+  because the Jetson runs ModemManager, which may probe a new serial port
+  with `AT` commands.
+
+**Rejected:**
+- The ESP32 on the OptiPlex's USB: does not reach. `magnet_driver` keeps a
+  `local` backend for it anyway.
+- Wi-Fi like the LED strips: slower, can drop out, and a gripper that
+  drops out is worse than lights that do.
+- Carrying magnet commands inside `scripts/jetson_relay.py`: it takes one
+  client, on one thread, timed around the arm's serial traffic.
+
+**What would overturn it:** the Jetson's USB port proving unreliable; the
+group wanting variable strength, which the L298N can do on its ENA pin.

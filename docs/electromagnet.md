@@ -1,0 +1,185 @@
+# The electromagnet end effector
+
+> STATUS: MIXED, 2026-10-13. Sections 3 and 5 are EMPIRICAL: the circuit
+> was proven on the bench with LEDs in place of the magnet, and the firmware
+> and relay were run against the real ESP32 on the OptiPlex's USB. Section 6
+> is EMPIRICAL for what was read off the Jetson (read-only) and
+> FORWARD-LOOKING for everything after: **nothing has run on the Jetson,
+> no magnet has been connected, and the station does not offer the tool
+> yet.** Decision: D-037 in `station-decisions.md`.
+
+## 1. What it is
+
+An end effector that is an electromagnet, switched on and off. The user's
+group is designing the mount; its shape is not known yet.
+
+| Part | What | Source |
+|---|---|---|
+| Magnet | Adafruit 3872, "5V Electromagnet - 2.5 Kg Holding Force - P20/15". 5 V (4-6 V "will work fine"), 0.22 A, 20 mm across, 15 mm tall, 22.7 g, 270 mm leads | adafruit.com/product/3872, read 2026-10-13 |
+| Driver | an L298N module (the group's choice), channel A | ST's L298 datasheet, read 2026-10-13 |
+| Supply | an adjustable buck converter into the L298N's VS, set so the magnet itself sees about 5 V | |
+| Controller | an ESP32 DevKit: `ESP32-D0WD-V3` rev 3.1, CP2102 USB bridge, MAC `88:57:21:b3:5c:84` | esptool, 2026-10-13 |
+
+Adafruit: holding force "is not how much weight they can pick up" -
+divide by 5-10 for a rough lift, and only on flat bare steel. That is about
+250-500 g at best, so the arm's own payload (Elephant list 250 g for the
+280; never measured here) is the likelier limit.
+
+## 2. Why these choices
+
+- **An L298N loses voltage**, 1.8-3.2 V total at 1 A by its datasheet,
+  with nothing tabulated below about 0.8 A. The buck makes up for it:
+  measure at the magnet's own leads and turn the buck until they read 5 V.
+- **Its supply has a floor**: VS at least VIH + 2.5 V (datasheet). With the
+  ESP32's 3.3 V logic that is **5.8 V**; it would be 7.5 V with 5 V logic.
+  Inputs read high from 2.3 V, so 3.3 V drives them directly.
+- **10 kΩ pull-downs on IN1 and IN2.** Neither the chip nor the common
+  module guide mentions any, and the ESP32's pins float while it boots.
+- **GPIO25 and 26**: not strapping pins (0, 2, 5, 12, 15), not flash
+  (6-11), not input-only (34-39), not the USB serial (1, 3).
+- **On and off only, for now.** The L298N can reverse the magnet (a short
+  pulse can free a part held by leftover magnetism) and can vary it on ENA;
+  neither is used yet.
+
+## 3. Wiring - EMPIRICAL (LED stand-ins, 2026-10-13)
+
+5V-EN jumper: remove it if the board has one, and feed 5 V into "+5V" (row
+6). The user's board had no jumper they could find; the test that decides
+is the reading on "+5V" with only the buck connected: about 5 V means the
+module makes its own and row 6 must be left out, about 0 V means row 6 is
+needed. Whether it was done for the LED test is not recorded.
+
+| # | From | To |
+|---|---|---|
+| 1 | supply + | buck IN+ |
+| 2 | supply − | buck IN− |
+| 3 | buck OUT+ (5.8 V to start) | L298N +12V (VS) |
+| 4 | buck OUT− | L298N GND |
+| 5 | ESP32 GND | L298N GND |
+| 6 | ESP32 5V (VIN, never 3V3) | L298N +5V - only if "+5V" read about 0 V |
+| 7 | ESP32 GPIO25 | IN1 |
+| 8 | ESP32 GPIO26 | IN2 |
+| 9 | 10 kΩ | GPIO25 to GND |
+| 10 | 10 kΩ | GPIO26 to GND |
+| 11 | OUT1 | magnet (either wire) |
+| 12 | OUT2 | magnet (the other) |
+
+ENA jumper on; ENB jumper off; OUT3, OUT4, IN3, IN4 empty.
+
+**Proven on the bench**, with a green and a red LED back to back across
+OUT1/OUT2 through 220 Ω: IN1 high lit green, IN2 high lit red, both low lit
+neither. The user's report, and a serial check that OFF cancels a reverse
+pulse within 50 ms. **Not yet done**: holding EN to prove the pull-downs;
+setting the buck under a 22 Ω, 2 W stand-in (or ten 220 Ω in parallel);
+anything with the magnet itself.
+
+## 4. Firmware - `firmware/magnet/`
+
+A PlatformIO project; `platformio.ini` says how to build and flash it from
+the OptiPlex. Serial at 115200, one word per line: `ON`, `OFF`, `STATE`.
+Each is answered `MAGNET ON <ms>` or `MAGNET OFF <ms>`, `<ms>` being its
+uptime, so a reset shows as that number going back. It starts with
+`MAGNET BOOT` and OFF. Anything else is ignored, because the Jetson runs
+ModemManager, which may probe a new serial port with `AT` commands.
+
+`arm_hardware/test/fake_esp32.py` models it for the tests, so a change to
+the protocol is a change to both.
+
+## 5. Opening the port reset the board - and how to open it so it does not
+
+**EMPIRICAL, on the OptiPlex, 2026-10-13, against the real board.**
+
+The dev board drives the ESP32's reset (EN) and boot pins from the USB
+bridge's DTR and RTS through two crossed transistors: both asserted or both
+released leaves the chip running; RTS without DTR resets it.
+
+The relay's first `open_port` cleared both before `open()`, meant to avoid
+a reset. It caused one, every time: pyserial clears them one after the
+other, and for that instant RTS stood alone. Measured by the uptime the
+board reports at the first answer after each open:
+
+| How the port was opened | First answer after each open | ON across a reopen |
+|---|---|---|
+| DTR and RTS set false before `open()` | `MAGNET BOOT`, then `MAGNET OFF 34`, every time | lost |
+| left alone (pyserial's default) | `MAGNET OFF 79975`, `MAGNET ON 82483`, `MAGNET ON 84991` | **kept** |
+
+Then the fixed relay, three sessions, each ended by closing its stdin as
+`magnet_driver` does: ON at 43745 ms, still ON at 45280 ms in the next
+session, OFF at 48255 ms. A modem-style line (`AT+CMEE=1`) sent in the
+first was refused by the relay and never reached the board.
+
+**Still to measure on the Jetson**, whose kernel (4.9) and pyserial (3.4)
+are older: the same uptime check, before anything is held.
+
+**Unexplained:** the first open after flashing the firmware read about 110
+`MAGNET BOOT` / `MAGNET OFF 34` pairs in a burst, and one garbled line
+(`MAGNET OFF6`), before the board settled. The ON that followed carried an
+uptime from that session's own start, and later sessions showed no repeats.
+Nothing was found to explain it.
+
+**Reading the flash at 460800 failed**, twice (a backup of the factory
+program, since dropped: the user said it was not needed):
+
+```
+A fatal error occurred: Packet content transfer stopped
+```
+
+The second time the USB link stayed up (no disconnect in the kernel log).
+115200 then worked for every upload; `platformio.ini` sets it.
+
+## 6. Through the Jetson's USB
+
+The user: a USB cable from the OptiPlex does not reach the arm, so the ESP32
+plugs into the Jetson in the arm's base. `magnet_driver` (backend `jetson`)
+sends `arm_hardware/magnet_relay.py` over ssh as a base64 argument and talks
+to it through ssh's stdin and stdout. Nothing is copied or written on the
+Jetson, no port listens on the network, and `scripts/jetson_relay.py` is
+untouched. The relay exits when stdin closes or its parent goes away.
+
+**Read off the Jetson, read-only, 2026-10-13:**
+
+| Check | Found |
+|---|---|
+| kernel, USB serial | `4.9.253-tegra`; `CONFIG_USB_SERIAL_CP210X=m`, `cp210x.ko` present |
+| `er`'s groups | `tty`, `uucp`, `sudo` and others - **not `dialout`**, which owns `/dev/ttyUSB*` (`50-udev-default.rules`) |
+| ModemManager | **active**, 1.18.6, run with no filter-policy flag |
+| pyserial | 3.4 |
+| `/dev/ttyUSB*` | none, before the ESP32 was moved there |
+
+So one change is needed: undo row 21 in `mycobot-hardware.md` (`er` into
+`dialout`), PLANNED until the operator pastes an OK. **Not yet known**: what
+ModemManager does when the ESP32 appears (watch its journal at plug-in);
+whether opening the port resets the board there (section 5); whether the
+relay writes anything (`ls -l /proc/<pid>/fd` on the Jetson while it runs,
+as `jetson_relay.py` was caught by).
+
+## 7. The control path
+
+```
+/joy --> magnet_teleop --/magnet/command--> magnet_driver --ssh--> magnet_relay --USB--> ESP32
+              ^                                   |
+              +---------/magnet/state------------+
+```
+
+| Node | Package | Does |
+|---|---|---|
+| `magnet_teleop` | `arm_teleop` | button 14 toggles what the ESP32 last reported; axis 9 to close is ON, to open is OFF, once per push; ignores presses while halted, and never switches off on a halt |
+| `magnet_driver` | `arm_hardware` | the one owner of the ESP32. Backends `fake` (mock, Gazebo), `jetson`, `local` (the ESP32 on this machine). Publishes `/magnet/state` only from the board's answers; drops a command sent while the link is down |
+
+Tests: `test_magnet_teleop.py`, `test_magnet_driver.py` and
+`test_magnet_relay.py`, against `fake_esp32.py` on a pty.
+
+**Not built yet:** the TOOL dropdown's Magnet choice and its launch wiring;
+OFF sent by SHUT DOWN and TURN ARM OFF before the power goes (the power cut
+also unpowers the ESP32, which the Jetson feeds); a placeholder arm model of
+the magnet; the station showing the magnet's state.
+
+## 8. Open questions
+
+1. The buck's setting with the real magnet, and how warm the magnet gets
+   held on for 10 minutes (Adafruit gives no duty cycle).
+2. Whether a part drops when switched off, or needs the reverse pulse.
+3. Whether the magnet's field disturbs joint 6's position sensor next to
+   the flange. The 2026-10-02 magnet test (`mycobot-hardware.md` section
+   11) never came back with results.
+4. Section 6's three unknowns on the Jetson.
