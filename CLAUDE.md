@@ -260,6 +260,16 @@ went with it.
 Once more on 2026-10-13 (the contact session), stopped before writing: a
 phrase asserted as one string after the edit had wrapped it across two
 comment lines. Assert on text as the file will hold it.
+Five more on 2026-10-13 (the gripper session), all stopped before writing:
+`answered 251` expected once where a docstring and an assert made 2;
+`GRIPPER_QUIET_S` expected 5 where a comment made 6; blank lines written
+from memory into a pattern, twice; and a pattern fed through an UNQUOTED
+`<<PYEOF`, where bash turned `\\n` into a real newline - the mirror of the
+quoted-heredoc trap above. One more could not fire at all:
+`assert len(re.findall(r'\\bGRIPPER_SEND_HZ\\b', t)) == 0` in a quoted
+heredoc matched nothing whatever the file held, and only a plain `grep`
+afterwards proved the name gone. **An absence check with a broken pattern
+always passes**: prove "none left" with a plain `grep` as well.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 

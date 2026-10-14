@@ -2735,3 +2735,50 @@ desktop icon drives the arm.
     from `Server_280.py`, line 112, `if command[3] == 170:`. Harmless, but
     it lands in the relay log as an error. Ask the arm instead, as
     `scripts/arm_stack.sh` does: `ssh er@192.168.50.2 "ss -tlnH | grep ':9000 '"`.
+52. **A status flag is not the motion** (2026-10-13). `is_gripper_moving()`
+    said 1 within 0.04 s of every command; read while they moved, the jaws
+    did not start for 0.13-0.2 s. "The gripper does not lag" went into a doc
+    and a commit on the flag's word. CLAUDE.md's table of guesses has it.
+53. **Read a write back during the NEXT command, not only after it.** The
+    gripper servo's acceleration (servo 7, register 41) read back 50 right
+    after it was written; the next `set_gripper_value` put 20 back before the
+    jaws moved. Elephant's firmware writes it with every gripper command. A
+    register write is proven only by a read taken while the thing it governs
+    happens (`docs/gripper-handoff.md`; undo rows 19 and 20 in
+    `docs/mycobot-hardware.md` s1).
+54. **The board ignores a request that follows a gripper command too
+    closely.** Requests 3, 5 and 7 ms after a `set_gripper_value` reply got
+    no answer, 0.5 s lost each, which in the single-threaded bridge freezes
+    the arm too; nothing 20 ms or later ever went unanswered (77 of 77).
+    Twice in 136 station-path commands it was the bridge's own `get_angles`.
+    Anything talking to the relay leaves 20 ms after a gripper command
+    (`GRIPPER_QUIET_S`, `124961b`). What it looks like in the relay log:
+
+    ```
+    return datas: []
+    ```
+
+55. **A two-byte register read in two calls can tear.** Servo 7's position,
+    low byte then high byte, once read 1786 between 1490 and 1561: the jaws
+    crossed 1536 (0x600) between the two reads. `get_servo_data(7, 56, 1)`,
+    the two-byte mode, returned only the low byte on this arm;
+    `get_encoder(7)` gives the whole number in one call.
+56. **An A/B is only as good as its baseline.** The first station-path A/B
+    switched the send gap and the ramp speed live, but the same commit also
+    sent the release at once, which nothing could switch off: "old" was not
+    the old code, and the table understated the change. Make every part of a
+    change switchable before the run, or say which part the baseline has.
+57. **Never pipe a script that moves hardware into `head`.**
+    `... | tee out.txt | head -60` ended a five-move gripper run after the
+    second move: when `head` exited, the script died at its next print, and
+    the move in progress went unrecorded. Harmless that time; a script whose
+    restore step is not in a `finally` would have skipped it. Write to a
+    file, then read the file.
+58. **A rehearsal beside a live station: launch it yourself, stop it by its
+    domain.** The station's own start stopped a rehearsal stack started with
+    `run_robot.sh` on another ROS domain, and `run_robot.sh` refuses to start
+    beside the station's. `ros2 launch` run directly on a private domain did
+    neither; to stop it, signal only the launch's children whose
+    `/proc/<pid>/environ` holds that `ROS_DOMAIN_ID`, then the launch.
+    `ros2 param set` on the fresh domain said `Node not found` until given
+    `--no-daemon --spin-time 3`.

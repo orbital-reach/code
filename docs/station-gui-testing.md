@@ -1220,6 +1220,10 @@ domain of its own (`test_station_shutdown.py`, `private_ros`). Nothing was
 running that afternoon (`ps`: no teleop, no stack), so nothing moved.
 **Not fixed yet**: the fix is `arm_teleop`'s conftest pattern above, the
 domain set at import.
+Run again 2026-10-13 (the gripper session) without a `ps` first:
+`test_joint_picker.py`, `test_rest_pose.py` and `test_station_launcher.py`.
+None of those publishes `/joy`, and nothing was running, so nothing could
+move - by luck, not by a check. Still not fixed.
 
 ### Two kills that miss a ROS node without saying so (2026-10-01)
 
