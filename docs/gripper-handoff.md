@@ -4,8 +4,9 @@
 > **2026-10-13 section: EMPIRICAL, measured on the arm** - the gripper's
 > position is readable (a signed byte), it does not lag, and it was
 > recalibrated to close (kept; undo in `mycobot-hardware.md` s1 row 18). The
-> bridge change that reads it is built but NOT yet run on the arm; the lag
-> the operator saw is NOT explained. The PARK question is open.
+> bridge reads it (`f4388b5`), run on the arm 2026-10-13 evening. The lag:
+> the station's path, cut and measured on the arm (`5dfd5c9`, "The lag,
+> measured and cut"); built into install. The PARK question is open.
 > Key phrase for a new session: **GRIPPER-HANDOFF-2026-10-12**.
 
 ## 2026-10-13: read the gripper, timed it, recalibrated it (read this first)
@@ -59,7 +60,9 @@ position was 1464 = 0x5B8; `get_encoder(7)` gives the whole number):
 
 With the 2026-10-12 relay-log result (each release reached the arm within
 ~250 ms), neither the station's send path nor the gripper explains a long
-delay. **The lag is NOT explained yet.** Hypothesis, untested: at every
+delay. **Superseded the same evening** - the station's log bore the
+hypothesis out; see "The lag, measured and cut" below. As written then:
+**The lag is NOT explained yet.** Hypothesis, untested: at every
 start the station showed the gripper open while it sat closed, so the first
 "close" streamed 97, 89, ... (which opens a closed gripper before closing
 it) and "open" did nothing. The bridge fix below removes that. **Retest at
@@ -109,12 +112,73 @@ goes unanswered.
 **Still different from RViz:** the model's closed (0 rad, faces touching)
 against the real ~1/4 inch at the tips. The mapping 0 = 0 rad is unchanged.
 
+### The lag, measured and cut (2026-10-13 evening, `5dfd5c9`)
+
+**What the user asked:** "open and close the gripper itself, watching its
+position that is now visible to you, and help mitigate the lag in control
+response".
+
+**The "weird lag" of the morning was the misread position.** The station
+log (`gripper_teleop`, 18:30 on the relay's clock) shows two presses of
+OPEN that sent nothing - the station believed the gripper open while it
+sat closed (startup read 255, fixed in `f4388b5`) - then CLOSE, whose first
+command (97) opened the closed gripper before closing it.
+
+**What was left was the station's own path**, timed stage by stage by
+`scripts/gripper_lag_probe.py`, which drives ONLY `/joy` axis 9 and button
+14. Rehearsed first against `scripts/fake_mycobot_relay.py`, whose jaws now
+move as measured; then on the arm (operator's pasted go-ahead, watching):
+the station closed, a real-arm stack from a scratch build on a private ROS
+domain, two runs of eight presses, the settings switched with
+`ros2 param set` between them. No arm command (opcode 0x22) went out.
+
+Three changes, all in `5dfd5c9`:
+
+1. `mycobot_bridge`: a streaming gripper command goes out at most every
+   `gripper_send_gap` (0.07 s; was 5 Hz), and the moment it stops changing
+   (the control released) its last target goes out at once, not at the next
+   slot. At 5 Hz each step finished in ~0.14 s and the jaws then sat still
+   until the next: stop-start motion.
+2. `gripper_teleop`: `speed_share`, the share of the URDF velocity the
+   command ramps at. Default 0.6 (Gazebo unchanged); the real arm's
+   `mycobot_teleop.yaml` gives 0.8, 0.64 rad/s, just under the measured
+   jaws (~0.7 rad/s). It was 0.48 rad/s, slower than the jaws.
+3. Both are parameters read live, which is how the A/B ran.
+
+On the arm (send times from the relay log, anchored on the bridge's startup
+read; jaw motion replayed from the sends with the measured stroke):
+
+| | old rates (0.2 s, 0.6) | new (0.07 s, 0.8) |
+|---|---|---|
+| press -> first command at the arm | 0.05-0.20 s | 0.04-0.13 s |
+| 0.3 s tap: release -> jaws stopped | 0.29-0.34 s | 0.24 s |
+| toggle: release -> jaws stopped | 1.64 s | 1.14-1.31 s |
+
+The "old rates" run already had change 1's send-on-release, which cannot be
+switched off live, so the table understates the whole change. In the
+rehearsal of the truly old code the last command left 0.20-0.24 s after a
+release; on the arm, new, 0.09-0.15 s.
+
+**Where the jaws stopped** (the bridge's own reads, after each move): 1-3
+units short of the last command, both runs - 99 -> 96, 76 -> 74, 56 -> 54;
+closed reads 1-2. RViz now shows those. The startup read that evening: 23,
+with the arm just powered on.
+
+Traps re-hit this session: `ros2 param set` on a fresh private domain said
+`Node not found`; `--no-daemon --spin-time 3` found it. A grep for the
+arm-move opcode `'0x22'` in the relay log matched a gripper VALUE of 34;
+count by the opcode's position, as the line above does. The station's own
+start stopped a rehearsal stack running beside it on another domain, so
+launch a rehearsal directly with `ros2 launch`, and stop only the children
+whose environment carries its `ROS_DOMAIN_ID`.
+
 ### Next
 
 1. Open the station with the gripper fitted: the bridge log should say
    "the flexible_gripper reads N (answered ...)"; RViz should match the jaws
-   once they stop.
-2. Retest the lag (above).
+   once they stop. The new gripper settings are in install.
+2. Ask the operator how the gripper feels now; `speed_share` (teleop) and
+   `gripper_send_gap` (bridge) can be tuned live with `ros2 param set`.
 3. Optional: give the model's closed the 1/4 inch tip gap.
 
 ## What the user asked (2026-10-12)
