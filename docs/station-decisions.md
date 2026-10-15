@@ -1915,3 +1915,13 @@ leaves it ON with no driver; only the arm's power then switches it off.
 **What would overturn it:** the Jetson's USB port proving unreliable; the
 group wanting variable strength, which the L298N can do on its ENA pin; a
 bracket longer than the lidar, which needs its own PARK pose.
+
+### D-038 · A mission can bring its own simulation scene: block stacking first
+*2026-10-15. Claimed here first, before it is built; the entry is filled in
+when it is.*
+
+The user asked for pre-made missions with a simulation equivalent: a
+training mission that stacks coloured blocks in the SIMULATION views, its
+scene loaded only while that mission is open, and the default scene back
+when no mission is. Also asked the same day: FLY ON THE SCREEN switches the
+cameras window to SIMULATION when pressed.
