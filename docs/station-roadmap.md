@@ -168,7 +168,10 @@ Gazebo, four sim cameras (unwatched), the station and its RViz on one box and
 nothing felt slow, but nobody took a frame rate or a CPU figure. RViz reported
 31 fps in the first spike, alone. Also untested: the drawer's retract actually
 unmapping RViz (it should - a hidden Qt widget unmaps its X window, and RViz's
-is a child of it - but nobody clicked it).
+is a child of it - but nobody clicked it). **Measured 2026-10-15** with
+`xwininfo`: retracted, RViz's window is `IsUnviewable`; opened, `IsViewable`
+at the panel's size. Adopting it while retracted works too (P2, "The Ops
+window opens with only the mission pane out").
 
 **The desktop icon works (2026-09-29, user-reported on the OptiPlex's
 monitor): "what I saw looked great".** That is `run_station.sh` from the
@@ -534,6 +537,51 @@ Built into `install/` (copy mode, as found) and checked from there: the
 installed panel opens on the welcome page with the logo loaded. **Not yet
 seen** on the station's monitor: the station running at the time of the
 build (PID 18889) predates it and shows it from its next start.
+**Seen 2026-10-15:** the station was restarted after the build (PID 35598
+by the next check) and the user said "so far, looks good".
+
+### The Ops window opens with only the mission pane out · `DONE 2026-10-15`
+
+User request, the same day: when the station opens, every pane but the
+mission pane is closed, and CHOOSE A MISSION brings the ARM VIEW out. So
+`OpsView` starts with the arm view tucked to its tab and the controls folded
+to their title row; the MISSION LOG already starts at its one-line strip,
+which is as closed as it goes. CHOOSE A MISSION opens the arm view to an
+even split, and never closes one already opened by its tab. The controls
+stay folded until someone opens them, or a game controller picks a mode
+(`request_mode` unfolds them, as before). Folded, the controls' title row
+keeps TURN ARM ON / OFF (`test_the_folded_controls_still_offer_arm_power`).
+BACK to the welcome page changes no pane.
+
+**The risk was RViz, not the layout.** The arm view now starts shut, so on
+a normal start RViz is adopted into a HIDDEN panel: the stack is ready long
+before anyone presses CHOOSE A MISSION. That path had never run.
+
+**Evidence (2026-10-15, the OptiPlex):**
+
+```bash
+python3 -m pytest -v -p no:cacheprovider       # in src/arm_station
+#   -> 1638 passed   (test_arm_view.py: 6 new)
+```
+
+On the real X display (`xcb`), a scratch window holding the station's own
+`ArmViewDrawer` and `EmbeddedRvizView` from `src/`, with a real `rviz2` on
+private domain 93, read with `xwininfo` and `xwd`:
+
+```
+adopted while shut:  parent = the host, 640x480 (an unshown widget's default), IsUnviewable
+drawer opened:       resized to the panel, 448x451, IsViewable
+shut, opened again:  IsUnviewable, then IsViewable at 448x451
+view_arm.rviz drawn, adopted shut vs adopted open (control): 448x451, mean 51.0, 0 black pixels, 597 colours - both
+```
+
+The pixels were read with the developers' `view_arm.rviz`, because the
+station's is black with no grid and draws pure black with nothing
+publishing (s4 of the testing doc). Negative control on a copy: without the
+CHOOSE A MISSION connection, the 2 tests for it failed; without the startup
+folding, 4 failed. Built into `install/` (copy mode). **Not yet seen** in
+the running station on its monitor: the station running at the time
+(PID 35598) predates the build.
 
 ## P3 — Control panel + mode control · `DONE 2026-09-20`
 

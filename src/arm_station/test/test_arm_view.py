@@ -12,7 +12,9 @@ neighbour.
 
 import pytest
 
+from arm_station.power import arm_sequence as arm_power
 from arm_station.ui.arm_view import TAB_WIDTH, ArmViewDrawer
+from arm_station.ui.mission_panel import PAGE_SELECT, PAGE_WELCOME
 from arm_station.ui.views import OpsView
 
 
@@ -118,9 +120,18 @@ def test_the_ops_window_puts_the_drawer_on_the_configured_side(qapp, side):
     assert index == (0 if side == 'left' else 1)
 
 
+def opened(ops):
+    """The Ops window with its arm view out. It OPENS tucked away (below),
+    so a test of what retracting does has to pull it out first, or its
+    retract is a no-op and the test holds up nothing."""
+    ops.arm_panel.set_retracted(False)
+    assert not ops.arm_panel.retracted
+    return ops
+
+
 def test_retracting_gives_the_width_to_the_mission_panel(qapp):
     """Otherwise the splitter leaves a blank column where it used to be."""
-    ops = OpsView(arm_view_side='left')
+    ops = opened(OpsView(arm_view_side='left'))
     ops.split.setSizes([500, 500])
     ops.arm_panel.set_retracted(True)
     arm, mission = ops.split.sizes()
@@ -134,7 +145,7 @@ def test_restoring_gives_the_arm_view_a_real_share_again(qapp):
     rather than as a sliver, and that neither side is left blank. Asserting
     an exact split would be asserting the mission panel's minimum size.
     """
-    ops = OpsView(arm_view_side='left')
+    ops = opened(OpsView(arm_view_side='left'))
     ops.arm_panel.set_retracted(True)
     ops.arm_panel.set_retracted(False)
     arm, mission = ops.split.sizes()
@@ -151,11 +162,61 @@ def test_the_drawer_cannot_be_collapsed_by_dragging(qapp):
 
 
 def test_the_mission_panel_is_untouched_by_folding(qapp):
-    ops = OpsView(arm_view_side='left')
+    ops = opened(OpsView(arm_view_side='left'))
     before = ops.mission_panel.page
     ops.arm_panel.set_retracted(True)
     assert ops.mission_panel.page == before
     assert not ops.mission_panel.isHidden()
+
+
+# --- the station opens with only the mission pane out (2026-10-15) --------
+
+def test_the_ops_window_opens_with_only_the_mission_pane_out(qapp):
+    """The operator's ask: on the welcome page, every other pane closed."""
+    ops = OpsView(arm_view_side='left')
+    assert ops.mission_panel.page == PAGE_WELCOME
+    assert ops.arm_panel.retracted
+    assert ops.arm_panel.content.isHidden()
+    assert ops.control_panel.collapsed
+    assert not ops.log_panel.expanded
+    assert not ops.mission_panel.isHidden()
+
+
+@pytest.mark.parametrize('side', ['left', 'right'])
+def test_choose_a_mission_brings_the_arm_view_out(qapp, side):
+    ops = OpsView(arm_view_side=side)
+    ops.mission_panel.welcome_page.choose_button.click()
+    assert ops.mission_panel.page == PAGE_SELECT
+    assert not ops.arm_panel.retracted
+    assert not ops.arm_panel.content.isHidden()
+    arm, mission = (ops.split.sizes() if side == 'left'
+                    else reversed(ops.split.sizes()))
+    assert min(arm, mission) / max(arm, mission) > 0.6, ops.split.sizes()
+
+
+def test_choose_a_mission_leaves_the_controls_folded(qapp):
+    """Only the arm view was asked for; the controls open by hand."""
+    ops = OpsView()
+    ops.mission_panel.welcome_page.choose_button.click()
+    assert ops.control_panel.collapsed
+    assert not ops.log_panel.expanded
+
+
+def test_choose_a_mission_does_not_close_an_arm_view_opened_by_hand(qapp):
+    """It brings the arm view out; it is not the tab, so it never toggles."""
+    ops = OpsView()
+    ops.arm_panel.toggle_button.click()
+    assert not ops.arm_panel.retracted
+    ops.mission_panel.welcome_page.choose_button.click()
+    assert not ops.arm_panel.retracted
+
+
+def test_the_folded_controls_still_offer_arm_power(qapp):
+    """TURN ARM ON / OFF is in the title row, which folding leaves."""
+    ops = OpsView()
+    ops.control_panel.set_arm_power(arm_power.OFF)
+    assert ops.control_panel.collapsed
+    assert not ops.control_panel.power_button.isHidden()
 
 
 # --- CLEAR SCAN, in the drawer's title row ------------------------------------

@@ -1846,6 +1846,30 @@ Dangerous rm operation detected: the target is the output of a command substitut
 To break a copy without stale `.pyc` files, never copy them:
 `rsync -a --exclude __pycache__ src/arm_station/ <scratch>/neg/arm_station/`.
 
+**Change what a widget starts as, and old tests go quiet, not red.** When
+the Ops window began opening with its arm view retracted, the whole suite
+passed at once, 1632 of 1632. Two tests in `test_arm_view.py` built an
+`OpsView`, retracted the arm view and checked the result; retracting a
+drawer that is already retracted does nothing, and the state they checked
+was the same, so they held up nothing. Reading them found it; no failure
+would have. When a default changes, grep the tests for the call that sets
+it (`set_retracted(True)`) and make them start from the state they mean to
+leave: `opened()` in `test_arm_view.py`.
+
+**A black capture of the station's RViz proves nothing.** `station_arm.rviz`
+has a black background and no grid, so with nothing publishing (a private
+domain, no robot, no stars) a correctly drawn view is pure black. Checking
+that RViz drew after being adopted into a hidden panel, `xwd` gave:
+
+```
+mean 0.0 | fraction not black 0.0 | distinct colours 1
+```
+
+That is the same picture as a window that never drew. Check drawing with
+the developers' `view_arm.rviz` (a 48,48,48 background and a grid) and run
+the control beside it: adopted while open gave 597 colours, and so did
+adopted while shut. The embed is the same whichever config it shows.
+
 ## 5. What the Pi actually has
 
 ```

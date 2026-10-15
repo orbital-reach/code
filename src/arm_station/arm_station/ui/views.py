@@ -220,6 +220,17 @@ class OpsView(QWidget):
         layout.addWidget(self.rows, 1)
         layout.addWidget(self.log_panel)
 
+        # The station opens on the welcome page with only the mission pane
+        # out (the operator's choice, 2026-10-15): the arm view tucked to its
+        # tab, the controls folded to their title row - which keeps TURN ARM
+        # ON / OFF - and the log at its one-line strip, as it always starts.
+        # CHOOSE A MISSION brings the arm view out. The controls stay folded
+        # until someone opens them, or a game controller picks a mode.
+        self.arm_panel.set_retracted(True)
+        self.control_panel.set_collapsed(True)
+        self.mission_panel.welcome_page.choose_requested.connect(
+            lambda: self.arm_panel.set_retracted(False))
+
     def set_tool(self, tool) -> None:
         """arm_power reported the tool. The dropdown is drawn from this alone."""
         index = self.tool_box.findData(tool)
