@@ -109,6 +109,8 @@ re-derived three traps that were sitting in these files, in one sitting:
 | A symlink-installed file goes live before what it needs is built: a launch file naming a new node, a xacro including a new file | `station-gui-testing.md` s4 | 1 more: 2026-10-13, the magnet's xacro include broke every expansion of the description for about a minute, until `colcon build --packages-select arm_description`. Write the new file and build first |
 | A backgrounded `ros2 launch` ignores SIGINT, and SIGTERM ends it without stopping its node | `mycobot-teleop-investigation.md` lesson 33, `lidar.md` s6 | 2: 2026-10-12, the lidar's node was orphaned holding its port, found and stopped by its PID; 2026-10-13, a scratch launch's test node, the same way |
 | The shell's Fast DDS profile stops localhost processes discovering each other | `station-gui-testing.md` s4 | 1: 2026-10-13, a private-domain rehearsal: nothing crossed, and the launch's own spawner could not reach `/controller_manager`. `env -u FASTRTPS_DEFAULT_PROFILES_FILE` with `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` |
+| A PyKDL solver outlives the chain it was built on: no error, wrong answers | `station-gui-testing.md` s4, "A PyKDL solver built on a temporary chain" | 1: 2026-10-15, a pytest fixture's IK called reachable points unreachable. Keep the chain referenced as long as the solver |
+| A `QTimer.singleShot` made before the QApplication never fires | `sound.md` s5 | 1: 2026-10-15, an offscreen station harness ran 40 s doing nothing it was told. Schedule from inside the app |
 
 The `pkill` one is the instructive failure. That session **did** grep for it,
 found it, wrote "already documented, I will reference rather than repeat" — and
@@ -271,6 +273,12 @@ quoted-heredoc trap above. One more could not fire at all:
 heredoc matched nothing whatever the file held, and only a plain `grep`
 afterwards proved the name gone. **An absence check with a broken pattern
 always passes**: prove "none left" with a plain `grep` as well.
+Four more on 2026-10-15 (the scene session), all stopped before writing,
+`git diff --stat` empty each time, and every one the expectation's fault:
+`self._hold` counted 6 for 4; `sim_scene` counted 10 for 15, from lines
+holding it twice; `<emissive>...</emissive>`, one line with the word twice,
+counted once; and `'glow' not in t`, meant for a deleted variable, fired on
+the word "glowing" in a comment - forbid exact names, not words, again.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 

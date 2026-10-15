@@ -1917,11 +1917,76 @@ group wanting variable strength, which the L298N can do on its ENA pin; a
 bracket longer than the lidar, which needs its own PARK pose.
 
 ### D-038 · A mission can bring its own simulation scene: block stacking first
-*2026-10-15. Claimed here first, before it is built; the entry is filled in
-when it is.*
+*2026-10-15. Built the same day, tested headless and end to end against a
+private twin and an offscreen station; not yet flown by a person.
+`docs/station-roadmap.md`, "Mission scenes in the simulation", has the
+evidence.*
 
 The user asked for pre-made missions with a simulation equivalent: a
 training mission that stacks coloured blocks in the SIMULATION views, its
 scene loaded only while that mission is open, and the default scene back
-when no mission is. Also asked the same day: FLY ON THE SCREEN switches the
-cameras window to SIMULATION when pressed.
+when no mission is. Missions made in Options keep the default scene, and the
+cameras and the real arm stay usable throughout. Space decor is secondary.
+Also asked the same day: FLY ON THE SCREEN switches the cameras window to
+SIMULATION when pressed, while the CAMERAS button still switches back at will.
+The user then asked for no questions, so every choice below was the
+session's own, and each can be overturned.
+
+**Decided:**
+- **A scene is a file in `arm_gazebo/config/sim_scenes/`**, named by its
+  stem: platforms, blocks, and a goal. A mission names one in `sim_scene`
+  (schema 5); `null` is the default world. The editor keeps it but does not
+  offer it: scenes are code, checked against what the arm can reach.
+- **The GUI names the open mission's scene on `/station/sim_scene`**,
+  latched, `''` when none is open. A plain name, so no `arm_interfaces`
+  message (invariant 2).
+- **The twin builds and plays it**: `twin_scene`, started with every twin,
+  adds models through Gazebo's create and remove services and moves blocks
+  with `set_pose_vector`. Not a world per scene: no twin restart on a
+  mission change, and one world file still.
+- **Picking up and stacking are rules, not physics.** The twin's arm has no
+  collisions and its world no gravity (D-019's reasons), so `sim_scenes.py`
+  decides: picked up when the jaws close past a block's width with the grasp
+  point inside it (closing, not closed); carried rigidly; let go, it falls
+  upright under 9.81 m/s^2 onto what is under its centre, or tips off an
+  edge; on the floor, back to its start after 2 s. The twin's jaws are held
+  at the block's width while it is carried. A tower of the goal's count on
+  its platform lights a green ring.
+- **The grasp point comes from the twin's own URDF and `/joint_states`**,
+  not `/tf`, so a block sits in the jaws the cameras show. The twin keeps
+  its wrist bracket for the `sim_wrist` view, and that moves its gripper
+  8 mm from the real arm's.
+- **The twin carries the tool on the real arm** (`TWIN_TOOL_ARGS`, the same
+  table as `arm_stack.sh`), and restarts when it changes while shown.
+  Before, it always had the adaptive gripper: its jaws moved by the wrong
+  amount beside the flexible gripper, and blocks are picked up by jaws.
+- **The cameras window turns by itself, once per change**: to SIMULATION
+  when a mission with a scene opens, and when arm_power reaches ON_SCREEN;
+  to CAMERAS when USE THE REAL ARM has connected again. Never on a first
+  (latched) report, never on closing a mission, and not on TURN ARM OFF.
+- **Cubes stand on 35 mm pedestals**: teleop stops the grasp point 50 mm up,
+  so "down until it stops" grips a cube there, and one on the floor never.
+
+**Rejected:**
+- Gazebo physics for grasping (a detachable joint, contact grips): the twin
+  is a mirror with no collisions, and the full sim's gripper does not hold
+  things either (`gazebo-physics.md` s2).
+- One prebuilt world per scene, swapped by restarting the twin: 4-20 s of
+  "Starting the simulation..." on every mission change.
+- The grasp point from `/tf`: 8-21 mm off the twin's visible jaws.
+- Scenes as teacher content in `$ARM_STATION_DATA`: a scene that the arm
+  cannot reach looks fine and cannot be finished; the test is the guard.
+- Switching to the arm on the screen when a scene mission opens: that parks
+  the real arm, which is a grown-up's decision (D-028).
+
+**Known consequences:** the arm passes through blocks and pedestals; a full
+simulator (`run_sim.sh`) does not show the scene, because no twin runs
+there; the tool on the twin is whatever arm_power last said, so a lidar or
+magnet picks nothing up (its scene is still drawn); the mission's steps are
+still advanced by NEXT, and only the green ring knows the tower is built.
+
+**What would overturn it:** children who cannot get a cube (tolerances too
+tight, or the 8 mm bracket offset showing); a scene that needs pushing or
+knocking over, which rules cannot fake well; the user wanting teachers to
+pick a scene in Options, which needs only a dropdown, since the field is
+already in the file.

@@ -1444,6 +1444,94 @@ translucent ceiling. That depends on the walls staying see-through
 (`visual_rgba` alpha 0.25), and `test_sim_cameras.py` holds the two
 together.
 
+### Mission scenes in the simulation · `IN PROGRESS` 2026-10-15 (D-038)
+
+A mission can bring its own scene into the SIMULATION views, there only
+while that mission is open. The first is **Block Tower Training**: three
+cubes on grey pedestals, to be stacked on a gold pad. Pick one up by closing
+the gripper on it; let go and it drops; a tower of three on the pad lights a
+green ring. With no mission open, or with a mission made in Options, the
+views show the twin's default world. The user asked for it, and for FLY ON
+THE SCREEN to turn the cameras window to SIMULATION, on 2026-10-15.
+
+- [x] `sim_scene` in `mission.json`, schema 5; the editor keeps it, a new
+  mission has none; the three old seeds at version 5 with none
+- [x] `/station/sim_scene`, latched, from the GUI while a mission is open
+  (`cameras/scene.py`, `SceneDirector`)
+- [x] `arm_gazebo`'s `twin_scene`, started with every twin: builds the named
+  scene from `config/sim_scenes/<name>.yaml` through Gazebo's create and
+  remove services, and plays it by the rules in `sim_scenes.py`. **Rules,
+  not physics:** the twin has no collisions or gravity to give
+- [x] The twin's jaws stop on a held block (`/twin/gripper_hold`, read by
+  `twin_follower`)
+- [x] The twin carries the tool on the real arm (`TWIN_TOOL_ARGS`, the same
+  table as `arm_stack.sh`). Before this it always had the adaptive gripper,
+  whose joint runs over a different range, so the twin's jaws moved by the
+  wrong amount next to the flexible gripper
+- [x] The `block_stacking` scene, placed by IK with the gripper pointing
+  down, and the `block_tower` seed mission with its pictures
+- [x] Opening a mission with a scene turns the cameras window to
+  SIMULATION; so does FLY ON THE SCREEN on reaching ON_SCREEN; USE THE REAL
+  ARM turns it back to CAMERAS. Once each, on changes seen live
+- [ ] Flown by a person, from the icon, on the mock arm and on the real one.
+  Nothing here has been flown by hand: the evidence below is scripted
+- [ ] The station restarted from the icon, so the running station picks this
+  up (it was running the old code the whole time)
+- [ ] Space decor for the scene (secondary, by the user's word); more scenes
+- [ ] A full simulator (`run_sim.sh`) shows its own world, not the scene: the
+  twin, and so `twin_scene`, is not started there. Open
+- [ ] The mission pane knowing the tower is built (today only the green ring
+  says so; steps are still NEXT by hand)
+
+**Evidence (2026-10-15, the OptiPlex, private domains 87 and 88, localhost):**
+
+```bash
+pytest src/arm_gazebo/test                    # under env -u, see s4
+#   -> 104 passed (test_sim_scenes.py 30, new)
+pytest src/arm_station/test                   # ROS_DOMAIN_ID=97, LOCALHOST: s4, /joy
+#   -> 1672 passed (test_sim_scene.py 27, new)
+# Negative control on the reach check, the same IK the test uses:
+#   pad, 3 high, carry 0.115 m -> True; 5 high, 0.175 m -> False;
+#   a far corner (0.25, 0.25, 0.05) -> False
+
+ros2 launch arm_gazebo twin.launch.xml end_effector:=flexible_gripper   # + e2e_fly.py
+#   scripted /joint_states from IK on the station's arm (flexible gripper, no
+#   bracket), as teleop would make them: scene built 0.4 s after twin_scene
+#   started; each cube "picked up", "let go"; then
+#   "goal - blue_block on green_block on red_block"; '' -> "the default scene".
+#   Frames from all six views: cubes on pedestals; red in the jaws; the
+#   tower inside the beacon; the default world after ''
+#   create 100 ms (the first), set_pose 0.3 ms, set_pose_vector 0.2 ms;
+#   a block at rest drifts 0 over 1 s (no gravity, measured)
+
+station_app.main(), offscreen, from install/, + a helper playing arm_power
+#    4.1 s opened Block Tower Training -> window SIMULATION, sim_scene
+#          'block_stacking', twin_scene "flexible_gripper picks blocks up",
+#          "4 platforms, 3 blocks"
+#   16.1 s pictures in 6 of 6 sim tiles
+#   18.1 s mission closed -> sim_scene '' and the window left alone; the
+#          operator's CAMERAS press stays
+#   23.0 s ON_SCREEN -> window SIMULATION (seen at 25.1 s)
+#   34.0 s ON_PARKED after CONNECTING -> window CAMERAS (seen at 36.1 s)
+```
+
+**Why the cubes stand on pedestals.** Teleop stops the gripper's grasp
+point 50 mm above the floor, so a cube on the floor could never be picked
+up. On 35 mm pedestals a cube spans 35-65 mm, and "down until the arm stops"
+puts the grasp point in its middle. With the gripper pointing down the
+myCobot reaches 0.14 m only within 0.22 m of its base, and 0.17 m within
+0.18 m (IK sweep with the flexible gripper, 2026-10-15), so the tower is three high on a pad 0.20 m
+out. A cube that falls to the floor goes back to its pedestal after 2 s.
+
+**The twin keeps its wrist bracket, which moves the gripper.** By FK the
+bracket moves the tcp 8 mm on the flexible gripper and 21 mm on the adaptive
+one, and turns it, but the `sim_wrist` view exists only on it. So
+`twin_scene` works out the grasp point from the twin's own URDF and
+`/joint_states` (its FK matches KDL's to 4e-16), never from `/tf`, and a
+block sits in the jaws the cameras show. The flown arm's grasp point and
+the twin's then differ by those 8 mm, which the grab tolerance (8 mm) and
+the cube's height cover.
+
 ### Lidar views · `IN PROGRESS` 2026-10-12 (D-029)
 
 The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).

@@ -1373,6 +1373,21 @@ inside a function that kept only the solver, and the process died with:
 python3: /usr/include/eigen3/Eigen/src/Core/DenseCoeffsBase.h:181: Eigen::DenseCoeffsBase<Derived, 0>::CoeffReturnType Eigen::DenseCoeffsBase<Derived, 0>::operator()(Eigen::Index) const [with Derived = Eigen::Matrix<double, -1, 1>; CoeffReturnType = const double&; Eigen::Index = long int]: Assertion `index >= 0 && index < size()' failed.
 ```
 
+**Re-hit 2026-10-15 with a third symptom, and no error at all:** IK. A
+pytest fixture built `ChainIkSolverPos_LMA` and returned a closure that kept
+the solvers but not the chain, and every target came back unreachable:
+
+```
+reach(0.19, 0.06, 0.05) -> False, a point a scratch sweep with the same IK and seeds reached
+```
+
+The scratch sweep kept its chain at module level. Diagnosed again from
+scratch, because this entry was not searched for: the fix
+(`reachable.chain = chain`) is the one above. A reach check that says no is
+as untrustworthy as one that says yes until a control has been run through
+it: here, a 5-high tower and a far corner had to come back False, and the
+real targets True.
+
 **And a negative control earned its keep the same day:** breaking teleop to
 fall back to the bare park pose with a gripper fitted was MISSED by the new
 "no pose, no PARK" test. It ran 50 ticks and asserted the bare pose was never
@@ -1869,6 +1884,46 @@ That is the same picture as a window that never drew. Check drawing with
 the developers' `view_arm.rviz` (a 48,48,48 background and a grid) and run
 the control beside it: adopted while open gave 597 colours, and so did
 adopted while shut. The embed is the same whichever config it shows.
+
+### Lessons from mission scenes (2026-10-15)
+
+**Two traps re-hit, both already written down.** The KDL chain above, and a
+`QTimer.singleShot` scheduled before `station_app.main` had made the
+QApplication, which `docs/sound.md` s5 has, with its line:
+
+```
+QObject::startTimer: Timers can only be used with threads started with QThread
+```
+
+The harness ran 40 s and did nothing it was told; only the helper process
+beside it, playing `/station/arm/power`, produced results. Schedule from
+inside the app: the harness wrapped `station_app.ShellController` and set its
+timers there.
+
+**An end-to-end station beside the running one: give it its own everything.**
+The operator's station was up throughout (domain 16, with a twin shown). The
+offscreen station ran with `ROS_DOMAIN_ID=88`,
+`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, no Fast DDS profile,
+`ARM_STATION_DATA` in scratch (seeds copied out there, not into the
+children's missions), and `TMPDIR` in scratch: `cameras/twin.py` writes its
+log to `$TMPDIR/arm_station_twin.log`, the same file the running station's
+twin writes to. Its twin then used its own Gazebo partition by the
+station's own rule (PID and count). The full `arm_station` suite ran with
+the same domain settings, for the `/joy` hazard above.
+
+**The twin's arm is not the arm teleop flies.** The twin keeps the wrist
+camera bracket for the `sim_wrist` view; the real arm has none. By FK the
+bracket moves the grasp point 8 mm (flexible gripper) to 21 mm (adaptive),
+and turns it. Anything that must line up with what the SIMULATION views
+show - a block in the jaws - has to come from the twin's own URDF, not from
+`/tf`, which is the flown arm's. `sim_scenes.Kinematics` does it, checked
+against KDL.
+
+**Gazebo's services answer fast, but only once the world is up.**
+`set_pose` took 0.3 ms and the first `create` 100 ms (measured on a private
+twin world). `twin_scene` retries building a scene once a second until
+`create` answers; on the OptiPlex the twin's world answered
+0.4-0.75 s after the node started.
 
 ## 5. What the Pi actually has
 

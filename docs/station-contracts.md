@@ -24,6 +24,7 @@ drift and the next session believes the wrong one.
 | Calling the teacher | `/station/attention` (`std_msgs/Bool`), latched, true while MISSION ACCOMPLISHED shows — D-034 |
 | The arm hitting something | `/arm/contact` (`arm_interfaces/ArmContact`), latched, from `mycobot_bridge` — D-036 |
 | The magnet end effector | `/magnet/command` (`std_msgs/Bool`, true = on) from `magnet_teleop`; `/magnet/state` (`std_msgs/Bool`), latched, the ESP32's own word, from `magnet_driver` — D-037 |
+| A mission's simulation scene | `/station/sim_scene` (`std_msgs/String`, a scene's name; `''` = the default), latched, from the GUI; the twin's `twin_scene` builds it — D-038 |
 
 ---
 
@@ -105,6 +106,7 @@ intended to land on button 4 as reserved.
 | `/station/sound/say` | `std_msgs/String` (the words to read aloud) | reliable, depth 1, **volatile** | the GUI's LISTEN (D-033) |
 | `/station/sound/stop` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI's STOP, and every page change after LISTEN |
 | `/station/sound/state` | `std_msgs/String` | transient-local, depth 1 | `sound` |
+| `/station/sim_scene` | `std_msgs/String` (a scene's name, a file stem in `arm_gazebo/config/sim_scenes`; `''` = the twin's default world) | transient-local, depth 1, **latched on purpose** | the GUI (D-038); `arm_gazebo`'s `twin_scene` subscribes |
 
 The two `camera_pi` topics are the RESTART CAMERAS button (invariant 5: the GUI
 asks, a node owns the SSH and the power plug). **The request is never latched**,
@@ -204,6 +206,20 @@ needs more than on and off is the signal for an `arm_interfaces` message
 (invariant 2), not a second meaning for this Bool. The finished page's PLAY
 LUNAR LANDER starts a game in its own process and needs no topic at all:
 `docs/lander.md`. `test_lander_station.py` holds both.
+
+**`/station/sim_scene` is the open mission's simulation scene** (D-038). The
+GUI publishes the mission's `sim_scene` from the moment it opens until it
+closes, `''` when it closes, and `''` once at start. **Latched**, because it
+is state, and the twin that shows it is started later, whenever the
+SIMULATION switch is flipped. A plain name, one value and no structure
+(invariant 2); a scene's contents live in its file, never on the topic.
+`twin_scene` (started with every twin, `twin.launch.xml`) adds that scene's
+platforms and blocks to the twin's Gazebo and plays them; a name it has no
+file for is logged and shown as the default. The same name opened twice
+starts the scene over, because closing in between published `''`. Nothing
+else subscribes. A full simulator (`run_sim.sh`) shows its own world, not
+the scene: the twin is not started there. `test_sim_scene.py` holds the
+GUI's side, `arm_gazebo/test/test_sim_scenes.py` the scenes and their rules.
 
 `DiagnosticStatus` field usage, which is the whole reason no custom message was needed for health:
 
@@ -362,14 +378,16 @@ rate, ~200 bytes, and no JPEG decode cost on the Pi.
 | Which song plays between missions | `~/.config/arm_station/idle_music` | a file NAME in the folder above, or empty for none |
 | Lunar Lander's high scores and Space Cadet count | `$ARM_STATION_DATA/lander/scores.json` | the children's, so it survives a rebuild like the missions; Options clears it behind the PIN, keeping `scores.cleared.json` (D-034) |
 | Rest poses set with SET REST POSE | `~/.config/arm_station/rest_poses.yaml` | per-machine, one per tool, in `mycobot_teleop.yaml`'s shape; wins over it. Written by `cartesian_teleop` (its `park_store`, named by `arm_stack.sh` for the real arm only), read by it and `arm_power` (D-035) |
+| Simulation scenes a mission can name | `src/arm_gazebo/config/sim_scenes/<name>.yaml`, installed with `arm_gazebo` | code, not teacher content: a scene's numbers are checked against what the arm can reach (`test_sim_scenes.py`), so a new one goes through the repo (D-038) |
 | LED strip settings | `~/.config/arm_station/lights.toml` | per-machine: which strip is which, and the brightness curve, tuned inside the enclosure. Example: `docs/led-strips/lights.example.toml` |
 | The rviz config the arm view loads | `src/arm_description/rviz/station_arm.rviz`, reached through the install tree's symlink | **src, never install** — see invariant 1. Not `view_arm.rviz`: that one's joint-edit rings drive the arm without `/joy` (invariant 4, D-018) |
 
-Mission schema, `schema_version: 4` (2026-10-13; version 3 had no
-`lander_game`, version 2 no `music`, version 1 no `lighting`):
+Mission schema, `schema_version: 5` (2026-10-15; version 4 had no
+`sim_scene`, version 3 no `lander_game`, version 2 no `music`, version 1 no
+`lighting`):
 
 ```json
-{"schema_version": 4, "id": "satellite_panel", "name": "...", "difficulty": 3,
+{"schema_version": 5, "id": "satellite_panel", "name": "...", "difficulty": 3,
  "visible": true, "created": "...", "modified": "...",
  "briefing": {"image": "images/briefing.png", "text": "..."},
  "steps": [{"images": ["images/steps/01_a.jpg"], "text": "..."}],
@@ -380,7 +398,8 @@ Mission schema, `schema_version: 4` (2026-10-13; version 3 had no
               "strips": {"ceiling": {"color": "#0000FF", "brightness": 0.4,
                                      "blink": {"enabled": true, "interval_s": 2.0, "fade": true}}}},
  "music": "music/space_theme.mp3",
- "lander_game": false}
+ "lander_game": false,
+ "sim_scene": null}
 ```
 
 **`lighting`** (D-030) is `null` unless the teacher gave the mission lighting of
@@ -399,6 +418,12 @@ the moment the mission opens until it closes: `.mp3`, `.m4a`, `.ogg`, `.oga`,
 **`lander_game`** (D-034) is true where the finished page offers PLAY LUNAR
 LANDER for the wait for the teacher. False for a new mission, and for every
 version 3 mission, which migrates to it.
+
+**`sim_scene`** (D-038) is `null` for the twin's default world, which is what
+a version 4 mission migrates to and what every mission made in Options gets.
+Otherwise a scene's name, lower case with underscores, published on
+`/station/sim_scene` while the mission is open. The editor does not offer it
+but keeps it: a teacher's edit of a pre-made mission leaves its scene alone.
 
 Image and music paths are relative to the mission directory. A mission whose `schema_version`
 is higher than this build knows loads **read-only and flagged**, never crashing.
@@ -421,6 +446,8 @@ on the contents of config files rather than trusting them.
 | `test_joy_frame.py` | axes are levels and buttons are edges: a held stick re-reports, a press reports exactly once |
 | `test_missions.py` | seed missions validate at the current `schema_version` |
 | `test_sound.py`, `test_sound_station.py` | the song is latched and the requests are not; the node plays only songs inside `$ARM_STATION_DATA`; LISTEN is drawn from `/station/sound/state` alone and a page change stops the reading; GStreamer loaded first does not abort a ROS node (D-033) |
+| `test_sim_scene.py` | a mission's `sim_scene` migrates from version 4 as null, round-trips, survives the editor, and names a scene `arm_gazebo` has; `/station/sim_scene` is latched, `''` while no mission is open; the cameras window turns to SIMULATION when a scene mission opens and when FLY ON THE SCREEN lands, and back on USE THE REAL ARM, only on changes seen live; the twin carries the tool by `arm_stack.sh`'s table (D-038) |
+| `arm_gazebo/test/test_sim_scenes.py` | the scenes' rules (picked up only by closing jaws, carried, let go upright, stacked, tipped off an edge, a block on the floor sent back); the twin's FK against KDL; each gripper's jaw width against its URDF; every scene file builds, starts its blocks where the arm can take them, and its goal can be reached by IK with the gripper pointing down (D-038) |
 | `test_lander_station.py` | MISSION ACCOMPLISHED sets `/station/attention`, latched, and leaving it clears it, told only on a change; `lander_game` migrates from version 3 as false, round-trips, and shows PLAY LUNAR LANDER only where ticked; clearing the high scores asks for the PIN (D-034) |
 | `test_lander_game.py`, `test_lander_scores.py`, `test_lander_window.py`, `test_lander_launcher.py` | the game's rules, and an autopilot landing every world; the board and the Space Cadet count; a score saved at GAME OVER or on closing mid-game; one game window, brought forward and closed by the station (`docs/lander.md`) |
 | `test_set_topics.py` | every `set_*` topic reaches the same private setter its `/joy` button does, and is idempotent |
