@@ -11,10 +11,15 @@ Mimic joints are worked out here from the twin's URDF rather than taken from
 /joint_states. The mock and real arms report the gripper's one actuated joint,
 and whether they also report the linkage behind it is up to the driver.
 
+While a scene's block is held (D-038), twin_scene.py says how far open the
+gripper must stay, and the follower keeps it there: the twin's jaws then stop
+on the block, as the real ones would, instead of closing through it.
+
 Stays within the partition the launch file sets (GZ_PARTITION), so a twin can
 never steer a full simulation running on the same machine.
 """
 
+import math
 import sys
 import xml.etree.ElementTree as ET
 
@@ -23,7 +28,8 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 
-from twin_description import command_topic, mimics, movable_joints
+from twin_description import (command_topic, HOLD_JOINT, HOLD_TOPIC, mimics,
+                              movable_joints)
 
 # Faster than the twin's cameras render (10 Hz) with room to spare, and far
 # below joint_state_broadcaster's rate - every message past this is a Gazebo
@@ -31,12 +37,17 @@ from twin_description import command_topic, mimics, movable_joints
 SEND_HZ = 30.0
 
 
-def targets(positions: dict, joints, mimic_of: dict) -> dict:
+def targets(positions: dict, joints, mimic_of: dict, hold=None) -> dict:
     """Where each twin joint should be, given the arm's reported positions.
 
     A mimic joint follows its leader. Anything the arm has not reported is
     left out, so the twin holds it where it was rather than snapping to zero.
+    `hold`, when not None, is the least HOLD_JOINT may be: a held block's
+    width. Applied before the mimics, so both jaws stop on it.
     """
+    if hold is not None and HOLD_JOINT in positions:
+        positions = dict(positions)
+        positions[HOLD_JOINT] = max(positions[HOLD_JOINT], hold)
     out = {}
     for joint in joints:
         if joint in mimic_of:
@@ -68,6 +79,8 @@ class TwinFollower(Node):
         self._gz = GzNode()
         self._pubs = {joint: self._gz.advertise(command_topic(joint), Double)
                       for joint in self._joints}
+        self._hold = None
+        self._gz.subscribe(Double, HOLD_TOPIC, self._on_hold)
 
         self._positions = {}
         self._dirty = False
@@ -81,12 +94,19 @@ class TwinFollower(Node):
         self._positions.update(zip(msg.name, msg.position))
         self._dirty = True
 
+    def _on_hold(self, msg) -> None:
+        # Gazebo transport's thread. One float, swapped whole.
+        hold = None if math.isnan(msg.data) else float(msg.data)
+        if hold != self._hold:
+            self._hold = hold
+            self._dirty = True
+
     def _send(self) -> None:
         if not self._dirty:
             return
         self._dirty = False
         for joint, value in targets(self._positions, self._joints,
-                                    self._mimic_of).items():
+                                    self._mimic_of, self._hold).items():
             self._pubs[joint].publish(self._double(data=float(value)))
 
 

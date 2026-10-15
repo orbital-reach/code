@@ -9,6 +9,10 @@
        scripts/twin_description.py. How it follows the arm:
        scripts/twin_follower.py.
 
+       A MISSION'S SCENE (D-038): scripts/twin_scene.py adds the blocks and
+       platforms of the scene the station names on /station/sim_scene, and
+       plays them; with no mission open the world is left as it is.
+
        WHAT IT PUTS ON THE ROS GRAPH: the six simulation views' topics, and
        nothing else. In particular NO /clock bridge. Gazebo's clock here is
        the twin's own, and a /clock publisher is how the station and its
@@ -19,18 +23,27 @@
        ITS OWN GAZEBO PARTITION, so it neither sees nor is seen by a full
        simulation on the same machine. The station passes one with its PID
        in it. -->
+  <!-- The tool: the station passes what is on the real arm's flange
+       (cameras/twin.py, the same table as scripts/arm_stack.sh), so the
+       twin's gripper opens and closes as the arm's does. -->
   <arg name="end_effector" default="adaptive_gripper"
        description="Must match the arm being mirrored. Same default as
                     arm_bringup/launch/robot.launch.xml."/>
+  <arg name="lidar_mount" default="none"
+       description="Must match the arm being mirrored."/>
+  <arg name="magnet_mount" default="none"
+       description="Must match the arm being mirrored."/>
+  <!-- Kept for the sim_wrist view even where the real arm has no bracket,
+       which the station passes on: that view only exists on the bracket. -->
   <arg name="camera_mount" default="arducam_wrist"
-       description="Must match the arm being mirrored. Same default as
-                    arm_bringup/launch/robot.launch.xml."/>
+       description="The wrist bracket, for the sim_wrist view. Same default
+                    as arm_bringup/launch/robot.launch.xml."/>
   <arg name="partition" default="arm_station_twin"
        description="GZ_PARTITION for this twin."/>
 
   <let name="tool" value="$(find-pkg-prefix arm_gazebo)/lib/arm_gazebo/twin_description.py"/>
   <let name="twin_urdf"
-       value="$(command '$(var tool) urdf --end-effector $(var end_effector) --camera-mount $(var camera_mount)')"/>
+       value="$(command '$(var tool) urdf --end-effector $(var end_effector) --camera-mount $(var camera_mount) --lidar-mount $(var lidar_mount) --magnet-mount $(var magnet_mount)')"/>
 
   <set_env name="GZ_PARTITION" value="$(var partition)"/>
 
@@ -49,6 +62,13 @@
 
   <node pkg="arm_gazebo" exec="twin_follower.py" name="twin_follower" output="log">
     <param name="robot_description" type="str" value="$(var twin_urdf)"/>
+  </node>
+
+  <!-- The open mission's scene (D-038). The twin's URDF, so a block sits in
+       the jaws the cameras see; the end effector, for how wide they are. -->
+  <node pkg="arm_gazebo" exec="twin_scene.py" name="twin_scene" output="log">
+    <param name="robot_description" type="str" value="$(var twin_urdf)"/>
+    <param name="end_effector" value="$(var end_effector)"/>
   </node>
 
   <!-- One bridge process for all six views, not one each as sim.launch.xml

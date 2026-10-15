@@ -523,6 +523,9 @@ class MissionEditor(QWidget):
             lighting=self.lighting.value(),
             music=music,
             lander_game=self.lander_box.isChecked(),
+            # Not on the form (D-038): a pre-made mission's scene survives a
+            # teacher's edit, and a new mission has the default.
+            sim_scene=self._mission.sim_scene if self._mission else None,
         )
         return mission, new_images, new_music
 

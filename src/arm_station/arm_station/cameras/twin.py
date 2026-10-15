@@ -26,6 +26,15 @@ a second" measured earlier was with nothing watching.
 can start a twin while the last one is still exiting, and two twins in one
 partition would steer each other's joints.
 
+**The twin carries the tool on the real arm** (D-038): `/station/arm/tool`,
+turned into description args by TWIN_TOOL_ARGS, the same table as
+scripts/arm_stack.sh's tool_args. Without it the twin always had the
+adaptive gripper, whose joint runs over a different range from the flexible
+gripper's, so its jaws opened and closed by the wrong amount - and a scene's
+blocks are picked up by the jaws. A tool changed while the twin is shown
+starts it again with the new one. The twin keeps its wrist camera bracket,
+which the real arm has not got: the sim_wrist view exists only on it.
+
 No Qt here: `station_app` calls `start`, `stop` and `reap` from its timers,
 and a test can hand this a fake spawn.
 """
@@ -68,8 +77,21 @@ def twin_available(share_dir=None) -> bool:
     return (Path(share_dir) / 'launch' / TWIN_LAUNCH).is_file()
 
 
-def twin_command(partition: str) -> list:
-    return ['ros2', 'launch', TWIN_PACKAGE, TWIN_LAUNCH, f'partition:={partition}']
+# The tool's description args, for twin.launch.xml: tool_args in
+# scripts/arm_stack.sh, less camera_mount (above). test_twin_process.py holds
+# the two tables together. A tool not here - none said, on a development
+# machine - gets the launch file's defaults.
+TWIN_TOOL_ARGS = {
+    'flexible_gripper': ('end_effector:=flexible_gripper',),
+    'none': ('end_effector:=none',),
+    'lidar': ('end_effector:=none', 'lidar_mount:=rplidar_c1'),
+    'magnet': ('end_effector:=none', 'magnet_mount:=adafruit_3872'),
+}
+
+
+def twin_command(partition: str, tool=None) -> list:
+    return ['ros2', 'launch', TWIN_PACKAGE, TWIN_LAUNCH, f'partition:={partition}',
+            *TWIN_TOOL_ARGS.get(tool, ())]
 
 
 def spawn_twin(command, env):
@@ -127,6 +149,7 @@ class SimTwin:
         self._stopping = []            # (process, deadline for SIGKILL)
         self._last_start = None
         self.last_error = ''
+        self.tool = None               # what the next twin carries (TWIN_TOOL_ARGS)
 
     @property
     def running(self) -> bool:
@@ -145,7 +168,8 @@ class SimTwin:
             return False               # it just died; do not spin on it
         try:
             self._process = self._spawn(
-                twin_command(self.partition(next(self._starts))), dict(os.environ))
+                twin_command(self.partition(next(self._starts)), self.tool),
+                dict(os.environ))
         except OSError as error:       # no ros2 on PATH, say
             self._process = None
             self.last_error = str(error)
@@ -239,3 +263,12 @@ class SimulationViews:
         if self._shown and not self._twin.running and not self._sim_running():
             self._twin.start()
         self._twin.reap()
+
+    def set_tool(self, tool) -> None:
+        """The tool on the real arm changed: a twin shown is started again with it."""
+        if tool == self._twin.tool:
+            return
+        self._twin.tool = tool
+        if self._twin.running:
+            self._twin.stop()
+            self._twin.start()

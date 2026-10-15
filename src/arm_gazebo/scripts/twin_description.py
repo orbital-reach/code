@@ -27,6 +27,7 @@ cameras publish the same `/cameras/sim_*` topics a full sim would.
 
 Usage:
     twin_description.py urdf [--end-effector E] [--camera-mount M]
+                             [--lidar-mount L] [--magnet-mount G]
     twin_description.py world --from arm_world.sdf -o arm_world_twin.sdf
 
 The launch file runs the first. CMake runs the second at build time: XML
@@ -44,6 +45,14 @@ import xml.etree.ElementTree as ET
 # Where the follower publishes each joint's target, and where the twin's
 # controllers listen. Written here once; the follower imports it.
 COMMAND_PREFIX = '/twin/'
+
+# While a scene's block is held, twin_scene.py publishes here how far open
+# the gripper's driven joint must at least stay - the block's width - so the
+# twin's jaws stop on the block instead of closing through it (D-038). NaN
+# when nothing is held. Both grippers drive HOLD_JOINT, closed at its lower
+# limit, so "at least" is always "no further closed than".
+HOLD_TOPIC = COMMAND_PREFIX + 'gripper_hold'
+HOLD_JOINT = 'gripper_joint'
 
 # JointPositionController in velocity mode: it commands the velocity that
 # closes the error in one step, capped by the joint's own velocity limit -
@@ -129,13 +138,16 @@ def _share(package: str) -> str:
     return get_package_share_directory(package)
 
 
-def build_urdf(end_effector: str, camera_mount: str) -> str:
+def build_urdf(end_effector: str, camera_mount: str,
+               lidar_mount: str = 'none', magnet_mount: str = 'none') -> str:
     import xacro
     doc = xacro.process_file(
         os.path.join(_share('arm_description'), 'urdf', 'arm.urdf.xacro'),
         mappings={'hardware_plugin': 'gz_ros2_control/GazeboSimSystem',
                   'end_effector': end_effector,
                   'camera_mount': camera_mount,
+                  'lidar_mount': lidar_mount,
+                  'magnet_mount': magnet_mount,
                   'sim_cameras': 'enclosure'})
     return twin_urdf(doc.toxml())
 
@@ -145,11 +157,14 @@ def main(argv=None) -> int:
     parser.add_argument('what', choices=('urdf', 'world'))
     parser.add_argument('--end-effector', default='adaptive_gripper')
     parser.add_argument('--camera-mount', default='arducam_wrist')
+    parser.add_argument('--lidar-mount', default='none')
+    parser.add_argument('--magnet-mount', default='none')
     parser.add_argument('--from', dest='source', help='world: the sim world to derive from')
     parser.add_argument('-o', dest='output', help='world: where to write the twin world')
     args = parser.parse_args(argv)
     if args.what == 'urdf':
-        sys.stdout.write(build_urdf(args.end_effector, args.camera_mount))
+        sys.stdout.write(build_urdf(args.end_effector, args.camera_mount,
+                                    args.lidar_mount, args.magnet_mount))
         return 0
     if not args.source or not args.output:
         parser.error('world needs --from and -o')

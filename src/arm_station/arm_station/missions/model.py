@@ -18,7 +18,7 @@ import re
 from typing import Callable
 import unicodedata
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 MIN_DIFFICULTY = 1
 MAX_DIFFICULTY = 5
@@ -26,6 +26,10 @@ MAX_DIFFICULTY = 5
 # Directory names double as ids, so they have to be safe on every filesystem a
 # USB stick might carry them across. Lower case, digits and underscore.
 ID_PATTERN = re.compile(r'^[a-z0-9][a-z0-9_]{0,63}$')
+
+# A simulation scene's name (D-038): a file in arm_gazebo's config/sim_scenes,
+# by its stem, which arm_gazebo's sim_scenes.py names the same way.
+SIM_SCENE_PATTERN = ID_PATTERN
 
 # What Qt5 on the Pi can decode (QImageReader.supportedImageFormats). WebP and
 # HEIC, the formats phones like, are deliberately absent: a picture the Ops
@@ -69,10 +73,17 @@ def _v3_to_v4(data: dict) -> dict:
     return data
 
 
+def _v4_to_v5(data: dict) -> dict:
+    """Version 5 added a simulation scene (D-038). A version 4 mission has the default."""
+    data['sim_scene'] = None
+    data['schema_version'] = 5
+    return data
+
+
 # Old version -> function turning a dict at that version into one at the next.
 # test_missions.py pins that every step is present.
 MIGRATIONS: dict[int, Callable[[dict], dict]] = {1: _v1_to_v2, 2: _v2_to_v3,
-                                                 3: _v3_to_v4}
+                                                 3: _v3_to_v4, 4: _v4_to_v5}
 
 
 class MissionError(ValueError):
@@ -145,6 +156,10 @@ class Mission:
     # A PLAY LUNAR LANDER button on the finished page, for the wait for the
     # teacher (D-034).
     lander_game: bool = False
+    # The scene the SIMULATION views show while this mission is open, by
+    # name (D-038); None for the twin's default world. Pre-made missions
+    # only, for now: the editor keeps it but does not offer it.
+    sim_scene: str | None = None
     schema_version: int = SCHEMA_VERSION
 
     read_only: bool = field(default=False, compare=False)
@@ -301,6 +316,13 @@ def from_dict(data, mission_id: str | None = None) -> Mission:
     if not isinstance(lander_game, bool):
         problems.append('lander_game must be true or false')
 
+    sim_scene = data.get('sim_scene')
+    if sim_scene in (None, ''):
+        sim_scene = None
+    elif not isinstance(sim_scene, str) or not SIM_SCENE_PATTERN.match(sim_scene):
+        problems.append(f'sim_scene {sim_scene!r} is not a scene name')
+        sim_scene = None
+
     if problems:
         raise MissionError(problems)
 
@@ -318,6 +340,7 @@ def from_dict(data, mission_id: str | None = None) -> Mission:
         lighting=lighting,
         music=music,
         lander_game=lander_game,
+        sim_scene=sim_scene,
         schema_version=min(version, SCHEMA_VERSION),
         read_only=version > SCHEMA_VERSION,
     )
@@ -423,6 +446,7 @@ def to_dict(mission: Mission) -> dict:
         'lighting': _lighting_dict(mission.lighting),
         'music': mission.music,
         'lander_game': mission.lander_game,
+        'sim_scene': mission.sim_scene,
     }
 
 

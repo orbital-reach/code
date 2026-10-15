@@ -22,6 +22,7 @@ from visualization_msgs.msg import MarkerArray
 
 from arm_interfaces.msg import LightScene
 from arm_station.cameras import registry as camera_registry
+from arm_station.cameras.scene import SIM_SCENE_TOPIC
 from arm_station.control import joints as arm_joints
 from arm_station.health import codes
 from arm_station.health.assessment import Finding
@@ -278,6 +279,9 @@ class StationBridge(QObject):
             String, SOUND_STATE_TOPIC,
             lambda msg: self.sound_state_changed.emit(str(msg.data)), LATCHED)
         self._attention_pub = self._node.create_publisher(Bool, ATTENTION_TOPIC, LATCHED)
+        # The open mission's simulation scene (D-038). LATCHED, like the
+        # song: it is state, and a twin started later has to find it.
+        self._sim_scene_pub = self._node.create_publisher(String, SIM_SCENE_TOPIC, LATCHED)
         # SET REST POSE (D-035): a request, never latched - replayed to a
         # restarted teleop it would make wherever the arm then is the rest
         # pose. The pose in force is latched state; the answer is not.
@@ -525,6 +529,12 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._attention_pub.publish(Bool(data=bool(wanted)))
+
+    def publish_sim_scene(self, name: str) -> None:
+        """The open mission's simulation scene, by name; '' for none (D-038)."""
+        if self._node is None:
+            return
+        self._sim_scene_pub.publish(String(data=str(name)))
 
     def request_set_rest(self) -> None:
         """Ask teleop to make where the arm is now its rest pose (D-035).

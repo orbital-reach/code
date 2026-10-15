@@ -1,0 +1,331 @@
+"""The station's side of D-038: a mission's own simulation scene.
+
+- Mission schema 5: `sim_scene`, the default (None) for every older mission
+  and every mission made in Options; the editor keeps a pre-made one's.
+- `/station/sim_scene` names the open mission's scene, latched, '' when
+  none is open; arm_gazebo's twin_scene.py listens on the same name, and
+  every seed's scene is a file arm_gazebo has.
+- The cameras window turns to SIMULATION when a mission with a scene opens
+  and when FLY ON THE SCREEN lands, once each; USE THE REAL ARM turns it
+  back. Only on changes seen live.
+- The twin carries the tool on the real arm (cameras/twin.py), by the same
+  table as scripts/arm_stack.sh.
+"""
+
+import json
+from pathlib import Path
+import re
+import time
+
+import pytest
+
+from arm_station.cameras import scene as scene_mod
+from arm_station.cameras import twin as twin_mod
+from arm_station.cameras.scene import SceneDirector, ScreenArmViews, SIM_SCENE_TOPIC
+from arm_station.cameras.twin import SimTwin, SimulationViews, twin_command
+from arm_station.missions import model
+from arm_station.missions.store import MissionStore
+from arm_station.power import arm_sequence as arm
+from arm_station.power import tool as tools
+from arm_station.ui.mission_editor import MissionEditor
+from arm_station.ui.mission_panel import MissionPanel
+
+TEST_DOMAIN = 198
+SRC = Path(__file__).resolve().parents[2]
+SCRIPTS = SRC.parent / 'scripts'
+SCENES = SRC / 'arm_gazebo' / 'config' / 'sim_scenes'
+TWIN_SCENE = SRC / 'arm_gazebo' / 'scripts' / 'twin_scene.py'
+SEEDS = Path(model.__file__).resolve().parent.parent / 'missions_seed'
+
+
+def draft(mission_id='alpha', sim_scene=None):
+    return model.Mission(id=mission_id, name=mission_id.title(), briefing_text='Go.',
+                         steps=(model.Step(text='Do it.'),), sim_scene=sim_scene)
+
+
+@pytest.fixture
+def store(tmp_path):
+    return MissionStore(tmp_path / 'data', seed_dir=tmp_path / 'no_seeds')
+
+
+# --- the mission file ------------------------------------------------------------
+
+def test_a_version_4_mission_has_the_default_scene_and_saves_at_the_current_version():
+    data = model.to_dict(draft())
+    data['schema_version'] = 4
+    del data['sim_scene']
+    mission = model.from_dict(data, 'alpha')
+    assert mission.sim_scene is None and not mission.read_only
+    assert model.to_dict(mission)['schema_version'] == model.SCHEMA_VERSION >= 5
+
+
+def test_a_scene_survives_a_save_and_load(store):
+    store.save(draft(sim_scene='block_stacking'), new=True)
+    on_disk = json.loads((store.root / 'missions' / 'alpha' / 'mission.json').read_text())
+    assert on_disk['sim_scene'] == 'block_stacking'
+    assert store.load_all().missions[0].sim_scene == 'block_stacking'
+
+
+@pytest.mark.parametrize('bad', ['../escape', 'Block Stacking', 7, True])
+def test_a_scene_must_be_a_scene_name(bad):
+    data = model.to_dict(draft())
+    data['sim_scene'] = bad
+    with pytest.raises(model.MissionError, match='sim_scene'):
+        model.from_dict(data, 'alpha')
+
+
+def test_an_empty_scene_is_the_default():
+    data = model.to_dict(draft())
+    data['sim_scene'] = ''
+    assert model.from_dict(data, 'alpha').sim_scene is None
+
+
+def test_every_seeds_scene_is_one_arm_gazebo_has():
+    paths = sorted(SEEDS.glob('*/mission.json'))
+    named = {}
+    for path in paths:
+        data = json.loads(path.read_text(encoding='utf-8'))
+        assert data['schema_version'] == model.SCHEMA_VERSION, path
+        assert 'sim_scene' in data, path
+        if data['sim_scene']:
+            named[path.parent.name] = data['sim_scene']
+            assert (SCENES / f"{data['sim_scene']}.yaml").is_file(), path
+    assert named == {'block_tower': 'block_stacking'}
+
+
+def test_the_block_tower_seed_loads():
+    data = json.loads((SEEDS / 'block_tower' / 'mission.json').read_text(encoding='utf-8'))
+    mission = model.from_dict(data, 'block_tower')
+    assert mission.sim_scene == 'block_stacking'
+    for image in mission.images():
+        assert (SEEDS / 'block_tower' / image).is_file(), image
+
+
+# --- the editor ------------------------------------------------------------------------
+
+def test_editing_a_mission_keeps_its_scene(store, qapp):
+    store.save(draft(sim_scene='block_stacking'), new=True)
+    editor = MissionEditor(store)
+    editor.load(store.load_all().missions[0])
+    editor.briefing_edit.setPlainText('Go, carefully.')
+    assert editor.save(), editor.problems
+    saved = store.load_all().missions[0]
+    assert saved.briefing_text == 'Go, carefully.'
+    assert saved.sim_scene == 'block_stacking'
+
+
+def test_a_mission_made_in_options_has_the_default_scene(store, qapp):
+    editor = MissionEditor(store)
+    editor.load(None)
+    editor.name_edit.setText('My Mission')
+    editor.step_rows[0].text_edit.setPlainText('Fly.')
+    assert editor.save(), editor.problems
+    assert store.load_all().missions[0].sim_scene is None
+
+
+# --- the scene follows the open mission ------------------------------------------------
+
+class Director:
+    def __init__(self):
+        self.published, self.shown = [], []
+        self.director = SceneDirector(self.published.append,
+                                      lambda: self.shown.append('simulation'))
+
+
+def test_the_station_starts_on_the_default_scene():
+    d = Director()
+    d.director.station_started()
+    assert d.published == [''] and d.shown == []
+
+
+def test_a_mission_with_a_scene_names_it_and_shows_it_until_it_closes():
+    d = Director()
+    d.director.mission_opened(draft(sim_scene='block_stacking'))
+    assert d.published == ['block_stacking'] and d.shown == ['simulation']
+    d.director.mission_closed()
+    assert d.published == ['block_stacking', '']
+    assert d.shown == ['simulation'], 'closing never turns the window'
+
+
+def test_a_mission_with_no_scene_has_the_default_and_leaves_the_window_alone():
+    d = Director()
+    d.director.mission_opened(draft())
+    assert d.published == [''] and d.shown == []
+
+
+def test_the_scene_follows_the_panels_own_signals(store, qapp):
+    store.save(draft('tower', sim_scene='block_stacking'), new=True)
+    store.save(draft('plain'), new=True)
+    panel = MissionPanel(store)
+    d = Director()
+    panel.mission_started.connect(d.director.mission_opened)
+    panel.mission_closed.connect(d.director.mission_closed)
+    by_id = {m.id: m for m in panel.select_view.missions_shown}
+    panel.start_mission(by_id['tower'])
+    panel.back_to_select()
+    panel.start_mission(by_id['plain'])
+    panel.show_welcome()
+    assert d.published == ['block_stacking', '', '', '']
+    assert d.shown == ['simulation']
+
+
+# --- FLY ON THE SCREEN turns the window -------------------------------------------------
+
+class Views:
+    def __init__(self):
+        self.turned = []
+        self.views = ScreenArmViews(lambda: self.turned.append('simulation'),
+                                    lambda: self.turned.append('cameras'))
+
+    def report(self, *states):
+        for state in states:
+            self.views.arm_power_changed(state)
+
+
+def test_flying_on_the_screen_shows_the_simulation_once():
+    v = Views()
+    v.report(arm.ON, arm.CHECKING, arm.PARKING, arm.TO_SCREEN, arm.ON_SCREEN)
+    assert v.turned == ['simulation']
+    v.report(arm.ON_SCREEN, arm.ON_SCREEN)
+    assert v.turned == ['simulation'], 'a repeated report changes nothing'
+
+
+def test_using_the_real_arm_again_shows_the_cameras():
+    v = Views()
+    v.report(arm.ON, arm.TO_SCREEN, arm.ON_SCREEN, arm.CONNECTING, arm.ON_PARKED)
+    assert v.turned == ['simulation', 'cameras']
+
+
+def test_turning_the_arm_off_from_the_screen_leaves_the_window_alone():
+    v = Views()
+    v.report(arm.ON, arm.ON_SCREEN, arm.CONNECTING, arm.PARKING, arm.STOPPING, arm.OFF)
+    assert v.turned == ['simulation']
+    v.report(arm.STARTING, arm.CONNECTING, arm.ON_PARKED)
+    assert v.turned == ['simulation'], 'TURN ARM ON was never the screen button'
+
+
+def test_a_first_report_is_history_and_turns_nothing():
+    # A restarted station hears the latched state; nobody pressed anything.
+    v = Views()
+    v.report(arm.ON_SCREEN)
+    assert v.turned == []
+    v = Views()
+    v.report(arm.ON_PARKED)
+    assert v.turned == []
+
+
+def test_a_failed_switch_turns_nothing():
+    v = Views()
+    v.report(arm.ON, arm.CHECKING, arm.FAILED_SCREEN, arm.ON)
+    assert v.turned == []
+
+
+# --- the twin carries the tool -----------------------------------------------------------
+
+def test_the_twins_tools_are_arm_stacks_less_the_bracket():
+    text = (SCRIPTS / 'arm_stack.sh').read_text(encoding='utf-8')
+    body = text[text.index('tool_args() {'):text.index('\n}\n', text.index('tool_args() {'))]
+    stack = {}
+    for words, args in re.findall(r'^\s*([a-z_|]+)\) TOOL_ARGS=\(([^)]*)\)', body, re.M):
+        given = tuple(a for a in args.split() if not a.startswith('camera_mount:='))
+        for word in words.split('|'):
+            stack[word] = tuple(a.replace('"$1"', word) for a in given)
+    assert set(stack) == set(tools.TOOLS) == set(twin_mod.TWIN_TOOL_ARGS)
+    for tool, args in stack.items():
+        assert twin_mod.TWIN_TOOL_ARGS[tool] == args, tool
+
+
+def test_the_twin_launch_takes_every_arg_the_tools_give():
+    launch = (SRC / 'arm_gazebo' / 'launch' / 'twin.launch.xml').read_text(encoding='utf-8')
+    for args in twin_mod.TWIN_TOOL_ARGS.values():
+        for arg in args:
+            assert f'<arg name="{arg.split(":=")[0]}"' in launch, arg
+
+
+def test_no_tool_said_gets_the_launch_defaults():
+    assert twin_command('p') == ['ros2', 'launch', 'arm_gazebo', 'twin.launch.xml',
+                                 'partition:=p']
+    assert twin_command('p', 'flexible_gripper')[-1] == 'end_effector:=flexible_gripper'
+
+
+class FakeProcess:
+    pids = iter(range(6000, 7000))
+
+    def __init__(self):
+        self.pid = next(self.pids)
+
+    def poll(self):
+        return None
+
+
+@pytest.fixture
+def twin():
+    spawned, alive = [], set()
+
+    def spawn(command, env):
+        process = FakeProcess()
+        alive.add(process.pid)
+        spawned.append(command)
+        return process
+    sim_twin = SimTwin(spawn=spawn, clock=lambda: 100.0, pid=77,
+                       send_signal=lambda *a, **k: None, group_alive=alive.__contains__)
+    views = SimulationViews(sim_twin, watch=lambda shown: None, sim_running=lambda: False)
+    return sim_twin, views, spawned
+
+
+def test_a_tool_change_starts_a_shown_twin_again_with_the_new_tool(twin):
+    sim_twin, views, spawned = twin
+    views.set_tool('flexible_gripper')
+    views.show(True)
+    assert spawned[-1][-1] == 'end_effector:=flexible_gripper'
+    views.set_tool('magnet')
+    assert len(spawned) == 2
+    assert spawned[-1][-2:] == ['end_effector:=none', 'magnet_mount:=adafruit_3872']
+    views.set_tool('magnet')
+    assert len(spawned) == 2, 'the same tool again changes nothing'
+
+
+def test_a_tool_change_while_hidden_waits_for_the_next_show(twin):
+    sim_twin, views, spawned = twin
+    views.set_tool('lidar')
+    assert spawned == []
+    views.show(True)
+    assert spawned[-1][-2:] == ['end_effector:=none', 'lidar_mount:=rplidar_c1']
+
+
+# --- /station/sim_scene -------------------------------------------------------------------
+
+def test_the_twin_listens_where_the_station_names_the_scene():
+    text = TWIN_SCENE.read_text(encoding='utf-8')
+    assert f"SCENE_TOPIC = '{SIM_SCENE_TOPIC}'" in text
+    assert scene_mod.SIM_SCENE_TOPIC == '/station/sim_scene'
+
+
+@pytest.fixture
+def ros_context():
+    import rclpy
+    rclpy.init(domain_id=TEST_DOMAIN)
+    yield
+    if rclpy.ok():
+        rclpy.shutdown()
+
+
+def test_the_scene_is_latched_for_a_twin_that_starts_later(qapp, ros_context):
+    import rclpy
+    from rclpy.node import Node
+    from std_msgs.msg import String
+    from arm_station.ros.bridge import LATCHED, StationBridge
+
+    bridge = StationBridge(node_name='station_gui_sim_scene_test')
+    bridge.start()
+    bridge.publish_sim_scene('block_stacking')
+    received = []
+    late_twin = Node('late_twin_scene_test')
+    late_twin.create_subscription(String, SIM_SCENE_TOPIC, received.append, LATCHED)
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline and not received:
+        rclpy.spin_once(late_twin, timeout_sec=0.05)
+        qapp.processEvents()
+    late_twin.destroy_node()
+    bridge.stop()
+    assert received and received[0].data == 'block_stacking'

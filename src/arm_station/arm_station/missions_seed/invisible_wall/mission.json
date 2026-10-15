@@ -1,5 +1,5 @@
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "id": "invisible_wall",
   "name": "The Invisible Wall",
   "difficulty": 2,
@@ -33,5 +33,6 @@
   },
   "lighting": null,
   "music": null,
-  "lander_game": false
+  "lander_game": false,
+  "sim_scene": null
 }

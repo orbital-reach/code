@@ -1,0 +1,90 @@
+# ======================================================================
+# Block stacking: the training mission's scene (D-038). Three cubes, each on
+# a grey pedestal, and a gold pad to build them into a tower on.
+#
+# Loaded into the twin only while a mission that names it is open
+# (`"sim_scene": "block_stacking"` in its mission.json); scripts/sim_scenes.py
+# says how a scene file is read and what the rules are, and
+# test/test_sim_scenes.py checks that the arm can do everything this asks.
+#
+# FRAME: base_link, which is the world frame (enclosure.yaml). xy is a thing's
+# centre; its height comes from what it stands on. Lengths in metres.
+#
+# WHY THESE NUMBERS. Every one is about what the myCobot can reach with its
+# gripper pointing down, worked out by IK on 2026-10-15 (the test repeats it):
+#
+#   height  The pedestals and the pad are 35 mm tall and the cubes 30 mm,
+#           so a cube waiting to be picked up spans 35-65 mm. Teleop stops
+#           the gripper's grasp point 50 mm above the floor (enclosure.yaml,
+#           ee_bounds_min), so "go down until the arm stops" leaves it in the
+#           middle of the cube. On the floor, a cube would be out of reach
+#           altogether - which is why nothing stands on the floor, and a cube
+#           that falls there goes back to its pedestal.
+#   tower   Three cubes on the pad reach 125 mm. Carrying the last one over
+#           the second needs the grasp point near 115 mm, and pointing down
+#           the arm reaches that out to about 0.24 m from its base, falling
+#           to 0.18 m at 170 mm (flexible gripper). So the pad is 0.20 m out
+#           and the tower is three high.
+#   place   All about 0.2 m from the base, inside teleop's +/-0.25 m box, and
+#           clear of the arm's own base.
+#   width   30 mm, inside both grippers' range: the adaptive gripper opens
+#           to 43 mm, the flexible gripper much wider.
+# ======================================================================
+scene:
+  label: Block stacking
+
+  platforms:
+    - name: pedestal_red
+      shape: cylinder
+      radius: 0.022
+      height: 0.035
+      xy: [0.19, 0.06]
+      rgba: [0.55, 0.57, 0.62, 1.0]
+
+    - name: pedestal_green
+      shape: cylinder
+      radius: 0.022
+      height: 0.035
+      xy: [0.15, 0.13]
+      rgba: [0.55, 0.57, 0.62, 1.0]
+
+    - name: pedestal_blue
+      shape: cylinder
+      radius: 0.022
+      height: 0.035
+      xy: [0.08, 0.18]
+      rgba: [0.55, 0.57, 0.62, 1.0]
+
+    # The tower goes here. 35 mm across from the middle: a cube counts as
+    # on it, or on the cube below, while its centre is over it.
+    - name: pad
+      shape: cylinder
+      radius: 0.035
+      height: 0.035
+      xy: [0.17, -0.11]
+      rgba: [0.95, 0.75, 0.15, 1.0]
+
+  # Each turned to face the arm, so the gripper meets a flat side.
+  blocks:
+    - name: red_block
+      size: [0.03, 0.03, 0.03]
+      xy: [0.19, 0.06]
+      yaw: 0.306
+      rgba: [0.90, 0.15, 0.15, 1.0]
+
+    - name: green_block
+      size: [0.03, 0.03, 0.03]
+      xy: [0.15, 0.13]
+      yaw: 0.714
+      rgba: [0.15, 0.75, 0.25, 1.0]
+
+    - name: blue_block
+      size: [0.03, 0.03, 0.03]
+      xy: [0.08, 0.18]
+      yaw: 1.153
+      rgba: [0.15, 0.40, 0.95, 1.0]
+
+  # All three standing on the pad, one on another: the green light comes on.
+  goal:
+    platform: pad
+    count: 3

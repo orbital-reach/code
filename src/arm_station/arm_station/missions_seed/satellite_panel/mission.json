@@ -1,5 +1,5 @@
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "id": "satellite_panel",
   "name": "Satellite Panel Pickup",
   "difficulty": 3,
@@ -43,5 +43,6 @@
   },
   "lighting": null,
   "music": null,
-  "lander_game": false
+  "lander_game": false,
+  "sim_scene": null
 }

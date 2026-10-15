@@ -1,0 +1,56 @@
+{
+  "schema_version": 5,
+  "id": "block_tower",
+  "name": "Block Tower Training",
+  "difficulty": 2,
+  "visible": true,
+  "created": "2026-10-15T00:00:00+00:00",
+  "modified": "2026-10-15T00:00:00+00:00",
+  "briefing": {
+    "image": "images/briefing.png",
+    "text": "Training mission! This one happens in the simulation. Three blocks are waiting on grey stands: red, green and blue. Pick each one up with the gripper and build a tower of all three on the gold pad. The blocks are only in the simulation, so watch the SIMULATION views while you fly."
+  },
+  "steps": [
+    {
+      "images": [
+        "images/steps/scene.png"
+      ],
+      "text": "Look at the camera window: it shows the SIMULATION views now. Find the red, green and blue blocks on their grey stands, and the gold pad."
+    },
+    {
+      "images": [],
+      "text": "Open the gripper (keyboard: R, or F to open it all the way). Fly the gripper until it is right above the RED block."
+    },
+    {
+      "images": [],
+      "text": "Lower the arm (E) slowly. The arm stops by itself at the right height, with the block between the fingers."
+    },
+    {
+      "images": [],
+      "text": "Close the gripper (V, or F) to grab the block. Then lift it UP (Q)."
+    },
+    {
+      "images": [],
+      "text": "Fly over the gold pad and open the gripper (R or F). The block drops onto the pad. If a block falls off, it goes back to its stand, so you can try again."
+    },
+    {
+      "images": [],
+      "text": "Now the GREEN block: grab it the same way and drop it on top of the red one."
+    },
+    {
+      "images": [],
+      "text": "Last one! Put the BLUE block on top of the green one. When the tower is finished, a green light shines around it."
+    },
+    {
+      "images": [],
+      "text": "Press HOME (H) to bring the arm back."
+    }
+  ],
+  "complete": {
+    "image": "images/complete.png"
+  },
+  "lighting": null,
+  "music": null,
+  "lander_game": false,
+  "sim_scene": "block_stacking"
+}

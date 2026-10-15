@@ -24,6 +24,9 @@ if(BUILD_TESTING)
   # sim.launch.xml all agree about them, and all three failures look like a
   # tile stuck on STANDBY. This holds them together.
   ament_add_pytest_test(test_sim_cameras test/test_sim_cameras.py)
+  # A mission's scene in the twin (D-038): the rules, the jaws against the
+  # URDF, and every scene file against what the arm can reach.
+  ament_add_pytest_test(test_sim_scenes test/test_sim_scenes.py)
 endif()
 
 # Expand the world at BUILD time rather than in the launch file.
@@ -99,10 +102,15 @@ install(DIRECTORY worlds launch config DESTINATION share/${PROJECT_NAME})
 # enclosure_markers moved to arm_teleop (it has no Gazebo dependency and the
 # real arm wants its walls drawn too). scene_object_markers stays: it needs the
 # gz pose bridge and has no hardware analogue.
+# sim_scenes.py is imported by twin_scene.py as a sibling, as twin_description
+# is by twin_follower, so it goes in the same place. Scene files are under
+# config/sim_scenes/, installed with config/ above.
 install(PROGRAMS
   scripts/scene_object_markers.py
+  scripts/sim_scenes.py
   scripts/twin_description.py
   scripts/twin_follower.py
+  scripts/twin_scene.py
   DESTINATION lib/${PROJECT_NAME})
 
 ament_package()

@@ -42,12 +42,18 @@
   <exec_depend>visualization_msgs</exec_depend>
   <exec_depend>tf2_msgs</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
+  <!-- twin_scene.py: a mission's scene in the twin (D-038). -->
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
   <test_depend>python3-pytest</test_depend>
   <test_depend>python3-yaml</test_depend>
   <test_depend>xacro</test_depend>
+  <!-- test_sim_scenes.py checks reach with cartesian_teleop's own KDL chain. -->
+  <test_depend>python3-pykdl</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

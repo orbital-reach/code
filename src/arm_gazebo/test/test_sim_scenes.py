@@ -1,0 +1,558 @@
+"""Mission scenes in the twin (D-038): the rules, the scene files, the arm.
+
+Three kinds of check, none of which starts Gazebo or ROS:
+
+- the rules in sim_scenes.SceneWorld - picking up, carrying, letting go,
+  stacking, tipping off an edge, a block on the floor going back;
+- the numbers they rest on: the twin's own forward kinematics against
+  KDL's, and each gripper's jaw width against the URDF it is drawn from;
+- every scene file: it builds, every block starts where the arm can take
+  it, and everything its goal asks for can be reached with the gripper
+  pointing down - by IK, on the myCobot with the gripper the station runs.
+"""
+import contextlib
+import importlib.util
+import io
+import math
+import pathlib
+import sys
+import xml.etree.ElementTree as ET
+
+import numpy as np
+import pytest
+import yaml
+
+PKG = pathlib.Path(__file__).resolve().parents[1]
+SRC = PKG.parent
+SCRIPTS = PKG / 'scripts'
+SCENES = PKG / 'config' / 'sim_scenes'
+ENCLOSURE = yaml.safe_load(
+    (SRC / 'arm_description' / 'config' / 'enclosure.yaml').read_text())
+EE_MIN = ENCLOSURE['cartesian_teleop']['ros__parameters']['ee_bounds_min']
+EE_MAX = ENCLOSURE['cartesian_teleop']['ros__parameters']['ee_bounds_max']
+GRIPPER_CONFIG = SRC / 'arm_description' / 'config' / 'end_effectors'
+
+# sim_scenes and twin_follower import siblings, the way they run once
+# installed into lib/arm_gazebo.
+sys.path.insert(0, str(SCRIPTS))
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f'{name}.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ss = _load('sim_scenes')
+twin = _load('twin_description')
+follower = _load('twin_follower')
+assert '/src/arm_gazebo/' in ss.__file__
+
+
+def _quiet(fn, *args, **kwargs):
+    # urdf_parser_py prints every tag it does not know (ros2_control, gazebo).
+    with contextlib.redirect_stderr(io.StringIO()):
+        return fn(*args, **kwargs)
+
+
+@pytest.fixture(scope='module', params=sorted(ss.JAWS))
+def gripper(request):
+    """(end effector, its twin URDF), for each gripper that can pick up."""
+    return request.param, _quiet(twin.build_urdf, request.param, 'arducam_wrist')
+
+
+# --- a scene to play with -----------------------------------------------------
+
+BLOCK = 0.03
+PAD_TOP = 0.035
+
+
+def small_scene(goal_count=2):
+    data = {'scene': {
+        'label': 'Test',
+        'platforms': [
+            {'name': 'shelf', 'shape': 'box', 'size': [0.05, 0.05, PAD_TOP], 'xy': [0.2, 0.1]},
+            {'name': 'pad', 'shape': 'cylinder', 'radius': 0.035, 'height': PAD_TOP,
+             'xy': [0.2, -0.1]},
+        ],
+        'blocks': [
+            {'name': 'a', 'size': [BLOCK] * 3, 'xy': [0.2, 0.1]},
+            {'name': 'b', 'size': [BLOCK] * 3, 'xy': [0.2, -0.1]},
+        ],
+        'goal': {'platform': 'pad', 'count': goal_count},
+    }}
+    return ss.parse_scene('test', data)
+
+
+def tcp_at(x, y, z, yaw=0.0):
+    """Return the tcp pointing straight down at (x, y, z), as at the station's HOME."""
+    down = np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
+    return ss.frame(ss._rot_z(yaw) @ down, (x, y, z))
+
+
+OPEN = 0.045
+CLOSED = 0.004
+
+
+class Player:
+    """Drives a SceneWorld the way the node does: one tick at a time."""
+
+    def __init__(self, scene, dt=1.0 / 30.0):
+        self.world = ss.SceneWorld(scene, 0.0)
+        self.t, self.dt = 0.0, dt
+        self.tcp, self.gap = tcp_at(0.0, 0.0, 0.3), OPEN
+
+    def tick(self, n=1):
+        for _ in range(n):
+            self.t += self.dt
+            self.world.step(self.t, self.tcp, self.gap)
+
+    def move(self, x, y, z):
+        self.tcp = tcp_at(x, y, z)
+        self.tick()
+
+    def grip(self):
+        for gap in np.linspace(OPEN, CLOSED, 6):
+            self.gap = gap
+            self.tick()
+
+    def release(self):
+        for gap in np.linspace(CLOSED, OPEN, 6):
+            self.gap = gap
+            self.tick()
+
+    def wait(self, seconds):
+        self.tick(int(seconds / self.dt) + 1)
+
+    def block(self, name):
+        return self.world.blocks[name]
+
+
+def centre(block):
+    return block.pose[:3, 3]
+
+
+# --- the rules ------------------------------------------------------------------
+
+def test_blocks_start_standing_on_what_is_under_them():
+    world = ss.SceneWorld(small_scene())
+    for name, support in (('a', 'shelf'), ('b', 'pad')):
+        block = world.blocks[name]
+        assert block.state == ss.RESTING and block.support == support
+        assert block.bottom == pytest.approx(PAD_TOP)
+
+
+def test_closing_on_a_block_picks_it_up_and_carries_it():
+    p = Player(small_scene())
+    p.move(0.2, 0.1, 0.05)
+    p.grip()
+    assert p.world.held is p.block('a')
+    p.move(0.15, 0.0, 0.12)
+    assert centre(p.block('a')) == pytest.approx([0.15, 0.0, 0.12])
+
+
+def test_the_grip_keeps_the_block_where_it_was_in_the_jaws():
+    # Grabbed 10 mm above its centre, carried 10 mm above it.
+    p = Player(small_scene())
+    p.move(0.2, 0.1, 0.06)
+    p.grip()
+    p.move(0.1, 0.0, 0.2)
+    assert centre(p.block('a')) == pytest.approx([0.1, 0.0, 0.19])
+
+
+def test_jaws_already_shut_go_through_a_block():
+    p = Player(small_scene())
+    p.gap = CLOSED
+    p.tick()
+    p.move(0.2, 0.1, 0.05)
+    p.tick(5)
+    assert p.world.held is None
+
+
+def test_closing_beside_a_block_picks_nothing_up():
+    p = Player(small_scene())
+    p.move(0.2 + BLOCK / 2 + ss.GRAB_TOLERANCE_XY + 0.003, 0.1, 0.05)
+    p.grip()
+    assert p.world.held is None
+
+
+def test_a_little_off_centre_still_counts():
+    p = Player(small_scene())
+    p.move(0.2 + BLOCK / 2 + ss.GRAB_TOLERANCE_XY - 0.002, 0.1, 0.05)
+    p.grip()
+    assert p.world.held is p.block('a')
+
+
+def test_jaws_wider_than_the_block_hold_nothing():
+    p = Player(small_scene())
+    p.move(0.2, 0.1, 0.05)
+    p.gap = BLOCK + ss.GRAB_SLACK + 0.004
+    p.tick(3)
+    assert p.world.held is None
+
+
+def test_let_go_over_the_pad_it_falls_onto_the_block_there():
+    p = Player(small_scene())
+    p.move(0.2, 0.1, 0.05)
+    p.grip()
+    p.move(0.2, -0.1, 0.15)
+    p.release()
+    a = p.block('a')
+    assert a.state == ss.FALLING
+    p.wait(0.5)
+    assert a.state == ss.RESTING and a.support == 'b'
+    assert a.bottom == pytest.approx(PAD_TOP + BLOCK)
+    assert p.world.tower() == ['b', 'a']
+    assert p.world.goal_met
+
+
+def test_it_falls_rather_than_jumps():
+    p = Player(small_scene())
+    p.move(0.2, 0.1, 0.05)
+    p.grip()
+    p.move(0.2, -0.1, 0.25)
+    p.release()
+    heights = []
+    for _ in range(8):
+        p.tick()
+        heights.append(centre(p.block('a'))[2])
+    assert heights == sorted(heights, reverse=True)
+    assert heights[0] > PAD_TOP + 1.5 * BLOCK + 0.05
+
+
+def test_it_lands_upright_whatever_angle_it_was_carried_at():
+    p = Player(small_scene())
+    p.move(0.2, 0.1, 0.05)
+    p.grip()
+    tilted = tcp_at(0.2, -0.1, 0.15) @ ss.frame(ss._rot_axis(np.array([1.0, 0, 0]), 0.6))
+    p.tcp = tilted
+    p.tick()
+    p.release()
+    p.wait(0.5)
+    rotation = p.block('a').pose[:3, :3]
+    assert rotation[:, 2] == pytest.approx([0.0, 0.0, 1.0])
+
+
+def test_half_off_a_block_it_slides_down_beside_it():
+    # Over b, centre past b's edge but still over the wider pad: it tips off
+    # b and comes to rest on the pad next to it.
+    p = Player(small_scene())
+    p.move(0.2, 0.1, 0.05)
+    p.grip()
+    p.move(0.2, -0.1 + 0.022, 0.15)
+    p.release()
+    p.wait(0.6)
+    a = p.block('a')
+    assert a.state == ss.RESTING and a.support == 'pad'
+    assert abs(centre(a)[1] - (-0.1)) >= BLOCK      # moved clear of b
+
+
+def test_off_the_edge_of_everything_it_falls_and_goes_back_to_its_start():
+    # Overlapping the pad, centre past its edge, nowhere near b.
+    p = Player(small_scene())
+    p.move(0.2, 0.1, 0.05)
+    p.grip()
+    p.move(0.2, -0.1 - 0.045, 0.15)
+    p.release()
+    p.wait(0.6)
+    a = p.block('a')
+    assert a.state == ss.ON_FLOOR and a.bottom == pytest.approx(0.0)
+    p.wait(ss.RESPAWN_S)
+    assert a.state == ss.RESTING and a.support == 'shelf'
+    assert centre(a)[:2] == pytest.approx([0.2, 0.1])
+
+
+def test_let_go_inside_another_block_it_comes_to_rest_on_top():
+    p = Player(small_scene())
+    p.move(0.2, 0.1, 0.05)
+    p.grip()
+    p.move(0.2, -0.1, PAD_TOP + BLOCK)   # half sunk into b
+    p.release()
+    p.tick()
+    assert p.block('a').support == 'b'
+    assert p.block('a').bottom == pytest.approx(PAD_TOP + BLOCK)
+
+
+def test_taking_the_bottom_block_brings_the_one_above_down():
+    p = Player(small_scene())
+    p.move(0.2, 0.1, 0.05)
+    p.grip()
+    p.move(0.2, -0.1, 0.15)
+    p.release()
+    p.wait(0.5)
+    assert p.world.tower() == ['b', 'a']
+    p.move(0.2, -0.1, PAD_TOP + BLOCK / 2)
+    p.grip()
+    assert p.world.held is p.block('b')
+    p.move(0.2, -0.1, 0.2)
+    p.wait(0.5)
+    a = p.block('a')
+    assert a.support == 'pad' and a.bottom == pytest.approx(PAD_TOP)
+    assert not p.world.goal_met
+
+
+def test_the_jaws_are_held_at_the_blocks_width_only_while_it_is_held(gripper):
+    name, _ = gripper
+    jaws = ss.JAWS[name]
+    p = Player(small_scene())
+    assert p.world.hold_position(jaws) is None
+    p.move(0.2, 0.1, 0.05)
+    p.grip()
+    assert jaws.gap(p.world.hold_position(jaws)) == pytest.approx(BLOCK, abs=1e-6)
+    p.release()
+    assert p.world.hold_position(jaws) is None
+
+
+def test_nothing_is_picked_up_without_jaws():
+    p = Player(small_scene())
+    p.move(0.2, 0.1, 0.05)
+    for _ in range(5):
+        p.t += p.dt
+        p.world.step(p.t, p.tcp, None)
+    assert p.world.held is None
+
+
+# --- the twin's arm and jaws --------------------------------------------------------
+
+def test_the_twins_kinematics_agree_with_kdl(gripper):
+    from arm_teleop.cartesian_teleop import build_chain
+    import PyKDL as kdl
+    from urdf_parser_py.urdf import URDF
+    _, urdf = gripper
+    kinematics = ss.Kinematics(urdf)
+    chain, names, _, _ = build_chain(_quiet(URDF.from_xml_string, urdf), 'base_link', 'tcp')
+    assert kinematics.link_pose('base_link', {}) == pytest.approx(np.eye(4))
+    rng = np.random.default_rng(7)
+    for _ in range(20):
+        q = rng.uniform(-2.0, 2.0, len(names))
+        joints = kdl.JntArray(len(names))
+        for i, v in enumerate(q):
+            joints[i] = v
+        out = kdl.Frame()
+        kdl.ChainFkSolverPos_recursive(chain).JntToCart(joints, out)
+        mine = kinematics.link_pose('tcp', dict(zip(names, q)))
+        theirs = [[out.M[r, c] for c in range(3)] + [out.p[r]] for r in range(3)]
+        assert mine[:3] == pytest.approx(np.array(theirs), abs=1e-9)
+
+
+def _limits(urdf, joint):
+    for element in ET.fromstring(urdf).findall('joint'):
+        if element.get('name') == joint:
+            limit = element.find('limit')
+            return float(limit.get('lower')), float(limit.get('upper'))
+    raise AssertionError(f'no {joint}')
+
+
+def test_each_grippers_jaws_run_from_its_joints_lower_limit_to_its_upper(gripper):
+    name, urdf = gripper
+    jaws = ss.JAWS[name]
+    assert jaws.joint == twin.HOLD_JOINT
+    assert (jaws.closed, jaws.opened) == pytest.approx(_limits(urdf, jaws.joint))
+    qs = np.linspace(jaws.closed, jaws.opened, 50)
+    gaps = [jaws.gap(q) for q in qs]
+    assert gaps == sorted(gaps)                       # closed is narrowest
+    assert jaws.gap(jaws.position_for(0.03)) == pytest.approx(0.03, abs=1e-6)
+
+
+def test_the_flexible_grippers_jaw_width_is_the_urdfs():
+    """The pads' inner faces, at the tcp's height, measured on the URDF."""
+    config = yaml.safe_load((GRIPPER_CONFIG / 'flexible_gripper.yaml').read_text())[
+        'flexible_gripper']
+    urdf = _quiet(twin.build_urdf, 'flexible_gripper', 'arducam_wrist')
+    kinematics, jaws = ss.Kinematics(urdf), ss.JAWS['flexible_gripper']
+    faces = (('gripper_finger_left', config['left']['pad_min'][0]),
+             ('gripper_finger_right', config['right']['pad_max'][0]))
+    for q in np.linspace(0.0, 0.75, 16):
+        positions = {'gripper_joint': q}
+        into_base = np.linalg.inv(kinematics.link_pose('gripper_base', positions))
+        height = (into_base @ kinematics.link_pose('tcp', positions))[2, 3]
+        xs = []
+        for link, face in faces:
+            pose = into_base @ kinematics.link_pose(link, positions)
+            point, along = pose @ np.array([face, 0.0, 0.0, 1.0]), pose[:3, 2]
+            xs.append(point[0] + (height - point[2]) / along[2] * along[0])
+        assert xs[0] - xs[1] == pytest.approx(jaws.gap(q), abs=2e-5), q
+
+
+def test_the_adaptive_grippers_jaw_width_is_the_urdfs():
+    """
+    Check the adaptive gripper's gap against its fingers' spacing.
+
+    Its fingers stay parallel, so the gap moves as their spacing does;
+    pinned to Elephant's CAD closed gap, as test_adaptive_gripper is.
+    """
+    urdf = _quiet(twin.build_urdf, 'adaptive_gripper', 'arducam_wrist')
+    kinematics, jaws = ss.Kinematics(urdf), ss.JAWS['adaptive_gripper']
+
+    def spacing(q):
+        positions = {'gripper_joint': q}
+        into_base = np.linalg.inv(kinematics.link_pose('gripper_base', positions))
+        left = into_base @ kinematics.link_pose('gripper_left_finger', positions)
+        right = into_base @ kinematics.link_pose('gripper_right_finger', positions)
+        return abs(left[0, 3] - right[0, 3])
+
+    closed = spacing(jaws.closed)
+    assert jaws.gap(jaws.closed) == pytest.approx(0.00357, abs=1e-5)
+    assert jaws.gap(jaws.opened) == pytest.approx(0.04345, abs=1e-4)
+    for q in np.linspace(jaws.closed, jaws.opened, 12):
+        assert jaws.gap(q) == pytest.approx(0.00357 + spacing(q) - closed, abs=5e-5), q
+
+
+# --- the follower holds the jaws -------------------------------------------------------
+
+def test_a_hold_stops_the_twins_jaws_and_both_follow_it():
+    urdf = _quiet(twin.build_urdf, 'flexible_gripper', 'arducam_wrist')
+    root = ET.fromstring(urdf)
+    joints, mimic_of = twin.movable_joints(root), twin.mimics(root)
+    out = follower.targets({'gripper_joint': 0.0}, joints, mimic_of, hold=0.2)
+    assert out['gripper_joint'] == pytest.approx(0.2)
+    assert out['gripper_mirror_joint'] == pytest.approx(-0.2)
+    # Opening past the hold is not held back.
+    out = follower.targets({'gripper_joint': 0.5}, joints, mimic_of, hold=0.2)
+    assert out['gripper_joint'] == pytest.approx(0.5)
+    out = follower.targets({'gripper_joint': 0.0}, joints, mimic_of)
+    assert out['gripper_joint'] == pytest.approx(0.0)
+
+
+# --- the scene files ---------------------------------------------------------------------
+
+SCENE_NAMES = ss.scene_names(SCENES)
+
+
+def test_there_are_scenes_and_every_one_builds():
+    assert 'block_stacking' in SCENE_NAMES
+    assert {p.stem for p in SCENES.iterdir()} == set(SCENE_NAMES)
+    for name in SCENE_NAMES:
+        ss.SceneWorld(ss.load_scene(SCENES, name))
+
+
+def test_a_broken_scene_says_everything_wrong_with_it():
+    with pytest.raises(ss.SceneError) as error:
+        ss.parse_scene('bad', {'scene': {
+            'platforms': [{'name': 'p', 'shape': 'cone', 'xy': [0, 0]}],
+            'blocks': [{'name': 'b', 'size': [0.03, 0.03], 'xy': [0, 0]},
+                       {'name': 'c', 'size': [0.03] * 3, 'xy': [0, 0], 'rgba': [2, 0, 0, 1]}],
+            'goal': {'platform': 'nowhere', 'count': 1}}})
+    assert len(error.value.problems) == 4, error.value.problems
+    with pytest.raises(ss.SceneError):
+        ss.load_scene(SCENES, 'no_such_scene')
+    with pytest.raises(ss.SceneError):
+        ss.load_scene(SCENES, '../escape')
+
+
+@pytest.fixture(scope='module')
+def reach():
+    """
+    Give IK for the tcp pointing straight down.
+
+    On the myCobot with the flexible gripper and no bracket: the arm the
+    station flies. True when some heading reaches (x, y, z) within the joint
+    limits.
+    """
+    from arm_teleop.cartesian_teleop import build_chain
+    import PyKDL as kdl
+    import xacro
+    from urdf_parser_py.urdf import URDF
+    from ament_index_python.packages import get_package_share_directory
+    share = get_package_share_directory('arm_description')
+    urdf = xacro.process_file(f'{share}/urdf/arm.urdf.xacro', mappings={
+        'robot_model': 'mycobot_280', 'end_effector': 'flexible_gripper'}).toxml()
+    chain, names, limits, _ = build_chain(_quiet(URDF.from_xml_string, urdf), 'base_link', 'tcp')
+    n = len(names)
+    fk, ik = kdl.ChainFkSolverPos_recursive(chain), kdl.ChainIkSolverPos_LMA(chain, 1e-6, 500)
+    # The station's HOME on the real arm (mycobot_teleop.yaml), and the mock's.
+    seeds = ([0.0, -0.349, -0.873, -0.349, 0.0, 0.0], [0.0, 0.43, -1.33, -0.08, -0.08, 0.1])
+
+    def jnt(values):
+        out = kdl.JntArray(n)
+        for i, v in enumerate(values):
+            out[i] = v
+        return out
+
+    def reachable(x, y, z):
+        for heading in np.linspace(-math.pi, math.pi, 13):
+            turn = kdl.Rotation.RotZ(math.atan2(y, x)) * kdl.Rotation.RPY(math.pi, 0, 0)
+            target = kdl.Frame(turn * kdl.Rotation.RotZ(heading), kdl.Vector(x, y, z))
+            for seed in seeds:
+                q = kdl.JntArray(n)
+                ik.CartToJnt(jnt(seed), target, q)
+                got = kdl.Frame()
+                fk.JntToCart(q, got)
+                if ((got.p - target.p).Norm() < 1e-3 and got.M.UnitZ()[2] < -0.999
+                        and all(lo - 1e-6 <= q[i] <= hi + 1e-6
+                                for i, (lo, hi) in enumerate(limits))):
+                    return True
+        return False
+    # KDL's solvers hold the chain by reference and Python does not know it:
+    # let the chain go with this fixture and they solve garbage, quietly.
+    reachable.chain = chain
+    return reachable
+
+
+@pytest.mark.parametrize('name', SCENE_NAMES)
+def test_every_block_starts_where_the_arm_can_take_it(name, reach):
+    scene = ss.load_scene(SCENES, name)
+    world = ss.SceneWorld(scene)
+    for block in world.blocks.values():
+        thing = block.thing
+        assert block.state == ss.RESTING, f'{thing.name} starts on the floor'
+        x, y, z = centre(block)
+        assert EE_MIN[0] < x < EE_MAX[0] and EE_MIN[1] < y < EE_MAX[1], thing.name
+        assert math.hypot(x, y) > 0.07, f"{thing.name} is inside the arm's base"
+        # Teleop stops the tcp at EE_MIN z: that has to be inside the block,
+        # with room, so "down until it stops" takes it.
+        assert block.bottom - ss.GRAB_TOLERANCE_Z < EE_MIN[2] < block.top - 0.005, thing.name
+        lowest = max(EE_MIN[2], block.bottom)
+        assert reach(x, y, lowest) and reach(x, y, z), thing.name
+        for jaws in ss.JAWS.values():
+            assert jaws.gap(jaws.opened) > thing.grip_width + 0.008, thing.name
+            assert jaws.gap(jaws.closed) < thing.grip_width - ss.GRAB_SLACK, thing.name
+
+
+@pytest.mark.parametrize('name', SCENE_NAMES)
+def test_the_goals_tower_can_be_built_with_the_gripper_pointing_down(name, reach):
+    scene = ss.load_scene(SCENES, name)
+    if scene.goal is None:
+        pytest.skip('no goal')
+    pad = next(p for p in scene.platforms if p.name == scene.goal.platform)
+    tallest = max(b.height for b in scene.blocks)
+    # The last block carried in, held by its middle, just clear of the one
+    # below: over the pad, and lifted that high off where every block starts.
+    carry = pad.height + (scene.goal.count - 1) * tallest + tallest / 2.0 + 0.005
+    assert carry < EE_MAX[2]
+    assert reach(pad.xy[0], pad.xy[1], carry), 'over the pad'
+    for thing in scene.blocks:
+        assert reach(thing.xy[0], thing.xy[1], carry), f'lifting {thing.name}'
+
+
+@pytest.mark.parametrize('name', SCENE_NAMES)
+def test_the_goal_can_be_met_by_the_rules(name):
+    """Fly it: every block onto the pad, in order, and the beacon comes on."""
+    scene = ss.load_scene(SCENES, name)
+    if scene.goal is None:
+        pytest.skip('no goal')
+    pad = next(p for p in scene.platforms if p.name == scene.goal.platform)
+    p = Player(scene)
+    for thing in scene.blocks[:scene.goal.count]:
+        p.move(thing.xy[0], thing.xy[1], 0.3)
+        p.move(thing.xy[0], thing.xy[1], EE_MIN[2])
+        p.grip()
+        assert p.world.held is not None and p.world.held.thing is thing
+        p.move(pad.xy[0], pad.xy[1], 0.2)
+        p.release()
+        p.wait(0.6)
+    assert p.world.goal_met
+    assert len(p.world.tower()) == scene.goal.count
+
+
+def test_every_model_is_well_formed_sdf():
+    scene = ss.load_scene(SCENES, 'block_stacking')
+    light = ss.beacon(scene)
+    sdfs = [ss.model_sdf(ss.MODEL_PREFIX + thing.name, thing, static=False)
+            for thing in scene.platforms + scene.blocks]
+    sdfs.append(ss.beacon_sdf(ss.MODEL_PREFIX + light.name, light))
+    for sdf in sdfs:
+        model = ET.fromstring(sdf).find('model')
+        assert model.get('name').startswith(ss.MODEL_PREFIX)
+        assert model.find('link/collision') is None          # nothing to bump

@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import QApplication
 
 from arm_station.config import ARM_VIEW_SIDES, LAYOUTS, load_config
 from arm_station.cameras import registry as camera_registry
+from arm_station.cameras.scene import SceneDirector, ScreenArmViews
 from arm_station.cameras.twin import SimTwin, SimulationViews, twin_available
 from arm_station.control import gamepad as control_gamepad
 from arm_station.control import joints as arm_joints
@@ -27,6 +28,7 @@ from arm_station.lights.director import LightingDirector
 from arm_station.lights.settings import load_settings as load_light_settings
 from arm_station.missions.store import MissionStore, data_root
 from arm_station.power import arm_sequence
+from arm_station.power.tool import read_tool
 from arm_station.sound import library as sound_library
 from arm_station.sound.director import SoundDirector
 from arm_station.ui.shell import ShellController
@@ -362,6 +364,25 @@ def main(argv=None) -> int:
         cameras_panel.group_changed.connect(
             lambda group: sim_views.show(
                 group == camera_registry.GROUP_SIMULATION))
+        # The twin carries the tool on the real arm, so its jaws open and
+        # close as the arm's do: the saved choice until arm_power says (D-038).
+        twin.tool = read_tool()
+        bridge.tool_changed.connect(sim_views.set_tool)
+
+        # A mission's own simulation scene (D-038): named while the mission
+        # is open, for the twin's twin_scene to build. Opening one, and FLY
+        # ON THE SCREEN, turn the cameras window to SIMULATION once each;
+        # USE THE REAL ARM turns it back. cameras/scene.py has the rules.
+        def show_group(group):
+            return lambda: cameras_panel.set_group(group)
+        scenes = SceneDirector(bridge.publish_sim_scene,
+                               show_group(camera_registry.GROUP_SIMULATION))
+        missions.mission_started.connect(scenes.mission_opened)
+        missions.mission_closed.connect(scenes.mission_closed)
+        scenes.station_started()
+        screen_views = ScreenArmViews(show_group(camera_registry.GROUP_SIMULATION),
+                                      show_group(camera_registry.GROUP_CAMERAS))
+        bridge.arm_power_changed.connect(screen_views.arm_power_changed)
         # The restart button asks; camera_pi_power answers with a state, and
         # the button is drawn from that answer alone.
         bridge.camera_pi_power_changed.connect(shell.set_camera_pi_power)
