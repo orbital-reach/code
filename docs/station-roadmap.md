@@ -497,6 +497,44 @@ runs against the source tree, where data files are present whether or not the in
 would carry them. Anything that resolves a path relative to `__file__` needs a test
 that asserts on what `setup.py` ships, not on what the repo happens to contain.
 
+### The welcome page: the ORBITAL REACH logo · `DONE 2026-10-15`
+
+User request: a page in the mission pane that shows the Orbital Reach logo,
+first thing at startup, with a button to the mission list. The station now
+opens on it (`ui/welcome_page.py`): the logo as large as the pane allows,
+CHOOSE A MISSION under it, and WELCOME as the pane's title. BACK, bottom left
+of the mission list, goes back to it, so a teacher can put the logo up again
+between groups. Neither way opens or closes a mission, so the lights, the
+music between missions and the teacher call are left alone
+(`test_the_welcome_page_and_the_list_change_nothing_else`), and `next_step`,
+the method `/joy` button 4 is reserved for, does nothing on it.
+
+**Called "welcome", never "home".** The controls already say "Go home" for
+the arm's home pose, and a HOME button in the mission pane would read as one
+that moves the arm.
+
+The logo is `resources/branding/orbital_reach_logo.png`, cut from the user's
+1672 x 940 picture to the artwork with a little sky round it. Its black sky is
+made transparent and its edges faded, so it sits on the page with no box
+round it (`docs/station-gui-testing.md` s4, "Lessons from the welcome page").
+A new logo needs only a new PNG; a missing one draws ORBITAL REACH as text.
+
+**Evidence (2026-10-15, the OptiPlex, offscreen):**
+
+```bash
+python3 -m pytest -v -p no:cacheprovider       # in src/arm_station
+#   -> 1632 passed   (test_mission_panel.py: 39, was 31)
+```
+
+Rendered offscreen at 1280 x 800 and 1920 x 1050: the logo with no box
+round it, the button under it, SHUT DOWN still top right, and BACK under the
+list. Negative control on a copy of the package: with the PNG deleted,
+`test_the_welcome_page_shows_the_logo` failed and the other 38 passed.
+Built into `install/` (copy mode, as found) and checked from there: the
+installed panel opens on the welcome page with the logo loaded. **Not yet
+seen** on the station's monitor: the station running at the time of the
+build (PID 18889) predates it and shows it from its next start.
+
 ## P3 — Control panel + mode control · `DONE 2026-09-20`
 
 - [x] `/arm_teleop/set_*` absolute-set topics on `cartesian_teleop`

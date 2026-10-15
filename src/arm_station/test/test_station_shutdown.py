@@ -305,7 +305,8 @@ def test_the_button_is_red_and_in_the_mission_panes_top_right_corner(station):
     assert header.indexOf(missions.title_label) == 0
     assert header.indexOf(button) == header.count() - 1
     assert button not in station.panel.findChildren(type(button))
-    for show in (missions.create_mission, missions.back_to_select):
+    for show in (missions.show_welcome, missions.create_mission,
+                 missions.back_to_select):
         show()
         assert button.isVisibleTo(missions)
     station.panel.set_collapsed(True)

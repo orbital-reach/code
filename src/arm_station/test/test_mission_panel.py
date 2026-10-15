@@ -12,8 +12,9 @@ from arm_station.missions import model
 from arm_station.missions.store import MissionStore
 from arm_station.ui.mission_panel import (PAGE_BRIEFING, PAGE_COMPLETE,
                                           PAGE_EDIT, PAGE_SELECT, PAGE_STEP,
-                                          FINISH_TEXT, NEXT_TEXT, MissionPanel,
-                                          step_counter)
+                                          PAGE_WELCOME, FINISH_TEXT, NEXT_TEXT,
+                                          MissionPanel, step_counter)
+from arm_station.ui.welcome_page import LOGO_TEXT, WelcomePage
 
 
 def draft(mission_id='alpha', name='Alpha Run', steps=('one', 'two', 'three')):
@@ -49,9 +50,63 @@ def test_steps_are_counted_from_one():
 
 # --- forward ---------------------------------------------------------------
 
-def test_a_panel_starts_on_the_select_page(panel):
-    assert panel.page == PAGE_SELECT
+def test_a_panel_starts_on_the_welcome_page(panel):
+    assert panel.page == PAGE_WELCOME
     assert panel.mission is None
+    assert panel.title_label.text() == 'WELCOME'
+
+
+def test_the_welcome_page_shows_the_logo(panel):
+    """The PNG is in the package and decodes - not the name drawn as text."""
+    assert panel.welcome_page.logo.has_picture
+
+
+def test_a_missing_logo_draws_the_name_instead(tmp_path, qapp):
+    page = WelcomePage(logo=tmp_path / 'no_logo.png')
+    assert not page.logo.has_picture
+    assert page.logo.text() == LOGO_TEXT
+
+
+def test_choose_a_mission_shows_the_list(panel):
+    panel.welcome_page.choose_button.click()
+    assert panel.page == PAGE_SELECT
+    assert panel.title_label.text() == 'MISSION'
+    assert [m.id for m in panel.select_view.missions_shown] == ['alpha']
+
+
+def test_back_on_the_list_shows_the_welcome_page(panel):
+    panel.show_missions()
+    panel.select_view.back_button.click()
+    assert panel.page == PAGE_WELCOME
+    assert panel.title_label.text() == 'WELCOME'
+
+
+def test_the_welcome_page_and_the_list_change_nothing_else(panel):
+    """Neither opens nor closes a mission, so the lights and the music
+    between missions are left alone, and the teacher is not called."""
+    heard = []
+    for signal in (panel.mission_started, panel.mission_closed,
+                   panel.attention_changed):
+        signal.connect(lambda *args, signal=signal: heard.append(signal))
+    for _ in range(2):
+        panel.show_missions()
+        panel.show_welcome()
+    assert heard == []
+
+
+def test_the_welcome_page_from_inside_a_mission_leaves_it(panel):
+    closed = []
+    panel.mission_closed.connect(lambda: closed.append(True))
+    fly_to_steps(panel)
+    panel.show_welcome()
+    assert panel.page == PAGE_WELCOME and panel.mission is None
+    assert closed == [True]
+
+
+def test_choose_a_mission_from_inside_a_mission_is_back_to_the_list(panel):
+    fly_to_steps(panel)
+    panel.show_missions()
+    assert panel.page == PAGE_SELECT and panel.mission is None
 
 
 def test_choosing_a_mission_shows_its_briefing(panel):
@@ -131,8 +186,16 @@ def test_leaving_a_mission_restores_the_panel_title(panel):
 
 # --- the rules that stop a child being moved unexpectedly ------------------
 
+def test_next_step_does_nothing_on_the_welcome_page(panel):
+    panel.next_step()
+    panel.previous_step()
+    assert panel.page == PAGE_WELCOME
+    assert panel.mission is None
+
+
 def test_next_step_does_nothing_while_still_choosing(panel):
     """/joy button 4 is held down while a child browses the list."""
+    panel.show_missions()
     panel.next_step()
     assert panel.page == PAGE_SELECT
     assert panel.mission is None
@@ -148,6 +211,7 @@ def test_next_step_does_nothing_on_the_completion_page(panel):
 
 
 def test_previous_step_does_nothing_off_the_step_page(panel):
+    panel.show_missions()
     panel.previous_step()
     assert panel.page == PAGE_SELECT
     panel.start_mission(panel.select_view.missions_shown[0])
@@ -196,6 +260,8 @@ def test_a_mission_with_no_pictures_still_flies(panel):
 
 def test_no_store_at_all_still_builds(qapp):
     panel = MissionPanel(None)
+    assert panel.page == PAGE_WELCOME
+    panel.show_missions()
     assert panel.page == PAGE_SELECT
     panel.next_step()
     assert panel.page == PAGE_SELECT
@@ -218,6 +284,7 @@ def test_options_edit_opens_the_selected_mission(panel):
 
 
 def test_edit_does_nothing_with_nothing_selected(panel):
+    panel.show_missions()
     panel.select_view.list_widget.setCurrentRow(-1)
     panel.select_view.edit_action.trigger()
     assert panel.page == PAGE_SELECT

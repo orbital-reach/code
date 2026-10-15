@@ -1802,6 +1802,50 @@ joined before it ends.
 packets at all. Assert what was seen first - the reading counts, equal to
 the offline decoder's - then what was not.
 
+### Lessons from the welcome page (2026-10-15)
+
+**A page in a stack widens every page of it.** A `QStackedWidget` is as
+narrow as its WIDEST page, so a button added to one page sets the minimum
+for the whole mission pane. The first welcome page put BACK in the mission
+list's search row and gave CHOOSE A MISSION 36 px of side padding; the
+pane's minimum width went from 341 px to 410, and one test noticed:
+
+```
+FAILED test/test_arm_view.py::test_restoring_gives_the_arm_view_a_real_share_again
+E       AssertionError: [235, 401]
+```
+
+Nothing looked wrong in a 1280-wide render. The fix was to the layout, not
+the test: BACK moved under the list, as BACK sits on the other mission
+pages, and the padding came down to 24 px. Measure each page before adding
+to one, and compare with HEAD from an exported copy
+(`git archive HEAD src/arm_station | tar -x -C <scratch>`):
+
+```python
+for page in ('welcome_page', 'select_view', 'briefing_page', 'step_page', 'complete_page', 'editor'):
+    print(page, getattr(panel, page).minimumSizeHint().width())
+```
+
+**A logo on black shows as a box on the station's black.** The theme's
+darkest colour is `#05070f`, not `#000000`, and a pure-black picture on it is
+a visible rectangle, even with its edges faded to transparent. The fix was
+to make the black itself transparent: alpha is each pixel's brightest
+channel, and its colour is divided by that alpha, so over black it composites
+back to the original pixel (measured: within 0.5 of 255 in the unfaded
+middle) and over the theme's near-black to almost the same. The page shows
+the stars and the artwork, and no edge.
+
+**Deleting `__pycache__` by command substitution is refused.**
+`rm -rf $(find ... -name __pycache__)` in an agent's shell is stopped by
+the tool's safety check before anything in the call runs:
+
+```
+Dangerous rm operation detected: the target is the output of a command substitution (`$(...)` or backticks) and cannot be checked before the command runs.
+```
+
+To break a copy without stale `.pyc` files, never copy them:
+`rsync -a --exclude __pycache__ src/arm_station/ <scratch>/neg/arm_station/`.
+
 ## 5. What the Pi actually has
 
 ```

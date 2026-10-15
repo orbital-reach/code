@@ -319,6 +319,42 @@ QLabel#missionPicture {
     border-radius: 4px;
 }
 
+/* --- The welcome page: the ORBITAL REACH logo (2026-10-15) -------------
+   The logo's sky is black and fades out at its edges, so the page under it
+   is the darkest colour in the theme and the fade has nothing to show. The
+   logo label's font is for the name drawn when the PNG is missing. */
+QFrame#welcomePage {
+    background-color: $bg_deep;
+    border: 1px solid $border;
+    border-radius: 4px;
+}
+
+QLabel#welcomeLogo {
+    background-color: transparent;
+    border: none;
+    color: $accent;
+    font-size: 40px;
+    font-weight: bold;
+    letter-spacing: 6px;
+}
+
+/* No wider: with 36px of side padding the welcome page out-widened the
+   mission list, the pane's minimum width grew, and the arm view came
+   back narrower when restored (test_arm_view.py). */
+QPushButton#welcomeChooseButton {
+    font-size: 18px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    border-radius: 6px;
+    padding: 12px 24px;
+    background-color: $accent_dim;
+    color: $text;
+    border: 1px solid $accent;
+}
+
+QPushButton#welcomeChooseButton:hover  { background-color: $accent; color: $bg_deep; }
+QPushButton#welcomeChooseButton:pressed { background-color: $accent_dim; }
+
 /* --- MISSION list tick boxes, options menu, undo strip (P2) ------------ */
 
 /* Same trap as QCheckBox#missionHidden: a styled QListWidget draws no check

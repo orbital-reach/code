@@ -1,8 +1,14 @@
 """The MISSION panel: choosing a mission, then flying it.
 
-Five pages in a stack - select, briefing, step, complete, edit - and the rules
-for moving between them. `MissionView` owns the first and `MissionEditor` the
-last; this file owns the three in the middle and all the navigation.
+Six pages in a stack - welcome, select, briefing, step, complete, edit - and
+the rules for moving between them. `WelcomePage` owns the first, `MissionView`
+the second and `MissionEditor` the last; this file owns the three in the
+middle and all the navigation.
+
+**The station opens on the welcome page**, the ORBITAL REACH logo
+(2026-10-15). CHOOSE A MISSION leads to the list and BACK on the list leads
+back to it. Neither is a mission opening or closing, so neither emits a
+signal: the lights and the music between missions are the same on both.
 
 **Advancing a step is a method, not a button handler.** `next_step()` and
 `previous_step()` are public and take no arguments, because the contract
@@ -49,12 +55,14 @@ from arm_station.ui.icons import ICON_SIZE, speaker_icon, stop_icon
 from arm_station.ui.mission_editor import MissionEditor
 from arm_station.ui.mission_view import MissionView
 from arm_station.ui.pictures import PictureLabel
+from arm_station.ui.welcome_page import WELCOME_TITLE, WelcomePage
 
-PAGE_SELECT = 0
-PAGE_BRIEFING = 1
-PAGE_STEP = 2
-PAGE_COMPLETE = 3
-PAGE_EDIT = 4
+PAGE_WELCOME = 0
+PAGE_SELECT = 1
+PAGE_BRIEFING = 2
+PAGE_STEP = 3
+PAGE_COMPLETE = 4
+PAGE_EDIT = 5
 
 PANEL_TITLE = 'MISSION'
 COMPLETE_HEADLINE = 'MISSION ACCOMPLISHED'
@@ -233,10 +241,14 @@ class MissionPanel(QFrame):
         self.title_label = QLabel(PANEL_TITLE)
         self.title_label.setObjectName('panelTitle')
 
+        self.welcome_page = WelcomePage()
+        self.welcome_page.choose_requested.connect(self.show_missions)
+
         self.select_view = MissionView(store)
         self.select_view.mission_chosen.connect(self.start_mission)
         self.select_view.new_requested.connect(self.create_mission)
         self.select_view.edit_requested.connect(self.edit_mission)
+        self.select_view.back_requested.connect(self.show_welcome)
 
         self.editor = MissionEditor(store)
         self.editor.saved.connect(self._on_saved)
@@ -267,7 +279,7 @@ class MissionPanel(QFrame):
                 lambda _=False, page=page: self._on_speak_clicked(page))
 
         self.stack = QStackedWidget()
-        for page in (self.select_view, self.briefing_page,
+        for page in (self.welcome_page, self.select_view, self.briefing_page,
                      self.step_page, self.complete_page, self.editor):
             self.stack.addWidget(page)
 
@@ -285,6 +297,8 @@ class MissionPanel(QFrame):
         layout.addLayout(self._header)
         layout.addWidget(self.stack, 1)
 
+        self.show_welcome()
+
     def set_corner(self, widget) -> None:
         """Put `widget` at the right-hand end of the title row."""
         self._header.addWidget(widget)
@@ -297,7 +311,7 @@ class MissionPanel(QFrame):
 
     @property
     def mission(self):
-        """The mission being flown, or None on the select page."""
+        """The mission being flown, or None on the welcome and select pages."""
         return self._mission
 
     @property
@@ -306,6 +320,25 @@ class MissionPanel(QFrame):
         return self._step
 
     # --- navigation -------------------------------------------------------
+
+    def show_welcome(self) -> None:
+        """The logo page. From inside a mission, it leaves it as BACK does."""
+        if self.page not in (PAGE_WELCOME, PAGE_SELECT):
+            self.back_to_select()
+        self.title_label.setText(WELCOME_TITLE)
+        self.stack.setCurrentIndex(PAGE_WELCOME)
+
+    def show_missions(self) -> None:
+        """CHOOSE A MISSION: the list, reloaded, as leaving a mission does.
+
+        From inside a mission it is `back_to_select`, so it is safe anywhere.
+        """
+        if self.page not in (PAGE_WELCOME, PAGE_SELECT):
+            self.back_to_select()
+            return
+        self.title_label.setText(PANEL_TITLE)
+        self.select_view.reload()
+        self.stack.setCurrentIndex(PAGE_SELECT)
 
     def start_mission(self, mission) -> None:
         """Show `mission`'s briefing. The only way in."""
@@ -320,11 +353,12 @@ class MissionPanel(QFrame):
     def next_step(self) -> None:
         """Briefing -> step 1 -> ... -> complete. Safe to call on any page.
 
-        Doing nothing on the select and complete pages matters: this is what
-        `/joy` button 4 will call, and a child leaning on the controller while
-        choosing a mission must not fall into one.
+        Doing nothing on the welcome, select and complete pages matters: this
+        is what `/joy` button 4 will call, and a child leaning on the
+        controller while choosing a mission must not fall into one.
         """
-        if self._mission is None or self.page in (PAGE_SELECT, PAGE_COMPLETE):
+        if self._mission is None or self.page in (PAGE_WELCOME, PAGE_SELECT,
+                                                  PAGE_COMPLETE):
             return
         if self.page == PAGE_BRIEFING:
             self._show_step(0)

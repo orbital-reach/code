@@ -56,6 +56,9 @@ SEARCH_PLACEHOLDER = 'Search missions...'
 HIDDEN_LABEL = 'Hidden'
 HIDDEN_MARK = '(hidden)'
 
+# Back to the welcome page (the logo). BACK, as on the panel's other pages;
+# never HOME, which is the arm's home pose on the controls.
+BACK_TEXT = 'BACK'
 OPTIONS_TEXT = 'Options'
 CHANGE_PIN_TEXT = 'Change the station PIN'
 NEW_TEXT = 'Make a new mission'
@@ -115,10 +118,13 @@ class MissionView(QWidget):
 
     A page inside `MissionPanel`'s stack, not a panel itself: the frame, the
     title and the back button belong to the panel, which is what lets the
-    title change to the mission's name once one is chosen.
+    title change to the mission's name once one is chosen. The BACK under
+    the list is this page's, but it only asks, as New and Change do:
+    `back_requested`, and the panel shows the welcome page.
     """
 
     mission_chosen = pyqtSignal(object)
+    back_requested = pyqtSignal()
     library_changed = pyqtSignal()
     new_requested = pyqtSignal()
     edit_requested = pyqtSignal(object)
@@ -223,6 +229,17 @@ class MissionView(QWidget):
         self.status_label.setAlignment(Qt.AlignCenter)
         self.status_label.setWordWrap(True)
 
+        # BACK to the welcome page, bottom left, where BACK is on the
+        # panel's other pages. Not in the search row: that row is what sets
+        # the pane's narrowest width, and a button there widened it.
+        self.back_button = QPushButton(BACK_TEXT)
+        self.back_button.setObjectName('missionBackButton')
+        self.back_button.clicked.connect(self.back_requested)
+        back_row = QHBoxLayout()
+        back_row.setContentsMargins(0, 0, 0, 0)
+        back_row.addWidget(self.back_button)
+        back_row.addStretch(1)
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
@@ -230,6 +247,7 @@ class MissionView(QWidget):
         layout.addWidget(self.list_widget, 1)
         layout.addWidget(self.undo_strip)
         layout.addWidget(self.status_label)
+        layout.addLayout(back_row)
 
         self.fill_music_menu()
         self.reload()
