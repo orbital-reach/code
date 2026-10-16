@@ -231,8 +231,9 @@ from the same board.
 1. **The key needs to be a signal the panel reads, not a switch in the
    power line.** Turning it off starts a shutdown that can take a couple
    of minutes: the arm parks and powers off, then the cameras, the lights
-   and the computer. Power cut at the key would drop an arm that is not
-   parked, and pull power from a running computer. So the panel needs
+   and the computer. A power cut at the key would pull power from a
+   running computer and leave the arm unparked with nothing to park it
+   (and drop it, if the cut reaches the arm's own plug). So the panel needs
    standby power (to see the key turn on again), reports `key=0`, and
    goes dark once the station goes quiet. Does that work with your
    design?
