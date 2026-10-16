@@ -528,6 +528,13 @@ editing. Nothing broke, because it was caught early. Two rules:
   while it ran a test; a peer staged the whole file and shipped the note
   under its own message (`431f2cd`). Nothing was lost, but the history no
   longer says who wrote what, or why.
+- **The index is shared too: stage and commit in one call.** On 2026-10-15
+  a session staged its 13 files, ran its full test suites, and meanwhile a
+  peer's `git commit` shipped them under the peer's "docs(panel)" message
+  (`e8b179d`). The peer saw it, reset its own commit and recommitted only
+  its file. Staged is not yours: `git add <files> && git commit` together,
+  and `git diff --cached --stat` before any commit, for files you did not
+  stage.
 - **Claim a decision number by committing its entry, before citing it.** On
   2026-10-12 two sessions both took D-030: the lighting session committed its
   entry in `station-decisions.md`; the tool session had already written
