@@ -2129,8 +2129,8 @@ USB or on the switch, is not known yet.
   starts the GUI, and switch 1 off must outlive it.
 - **The user's choices, 2026-10-15:** the lights toggle is an enable (on,
   the lights do what the mission or the default white says; off, dark); the
-  head switch holds what it says (a teleop change another session is
-  making); an open door freezes the real arm and lights the door light;
+  head switch holds what it says (a teleop change another session made
+  the same day, 87c2bc1); an open door freezes the real arm and lights the door light;
   switch 1 off is SHUT DOWN (D-025). Later the same day: T4 found on at
   start-up connects the real arm, since the switch is a person asking
   (this narrows D-039); and Help's second press unfreezes the arm and

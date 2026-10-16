@@ -21,7 +21,7 @@ its own.
 | Joysticks | 3 | Move; Aim; Tilt and turn |
 | Buttons | 10 | Forward, Backward, Swing left, Swing right, Open gripper, Close gripper, Help, Go home, Go to rest, Switch joint |
 | Encoder knob | 1 | Spins the gripper while it is being turned |
-| 3-position switches | 2 | Head: Point down / Free / Keep level. Mode: One joint / Point the head / Assisted |
+| 3-position switches | 2 | Head: Point down / Free aim / Stay upright (the screen's words since 87c2bc1). Mode: One joint / Point the head / Assisted |
 | Slide pots | 3 | Volume; arm speed (still three steps); the third is undecided (perhaps a dimmable light on the gripper) |
 | 7-segment displays | 3 | The time; the mission's running time (the last mission's when none is open); the gripper's speed |
 | Indicator lights | 5 | L1 station host; L2 cameras; L3 arm; L4 door open; L5 help |
@@ -62,7 +62,9 @@ layout knows sticks, holds and presses. The panel's toggles, its
 3-position switches and the speed pot's three bands are positions, not
 presses. The panel re-asserts each one whenever the station reports
 something else. That is "the switch wins", unless the GUI has been set
-to give the screen precedence (section 4). It also covers every new arm
+to give the screen precedence (section 4). The head switch is the
+exception: re-sending a lock can loop or move the arm by itself, so it
+has its own rules (section 3, its row). It also covers every new arm
 stack, which starts in Point the head (D-041) whatever the mode switch
 says: the switch puts its own mode back at once.
 
@@ -92,7 +94,7 @@ says: the switch puts its own mode back at once.
 | Go home | `go_home` (button 10) | Gamepad press | None |
 | Go to rest | `park` (button 18), to the tool's rest pose (D-035) | " | None |
 | Switch joint | The next joint, wrapping | Gamepad `next_joint` | None |
-| Head switch | Free / Point down / Keep level, and **it holds** (user, 2026-10-15) | `/arm_teleop/set_heading_lock` (`none`, `ground-facing`, `ground-parallel`) | Today aiming releases a lock. Another session is changing that (2026-10-15); the panel needs that change |
+| Head switch | Point down / Free aim / Stay upright, and **it holds** (user, 2026-10-15) | `/arm_teleop/set_heading_lock` (`ground-facing`, `none`, `ground-parallel`). Since 87c2bc1 a lock holds: under it nod, swing and tilt do nothing, while turn, spin and Move stay live. It drops to `none` only when the pose cannot take it, or when the arm leaves Point the head (Go home, Go to rest, One joint) | **Not re-asserted on every report**, unlike the other switches. A lock asked for outside Point the head, or before the first joint state, is refused, so send it only in Point the head. A refused lock reports its word and then `none` at once, and each try plans for up to about 120 ms inside teleop's `/joy` callback, so re-sending on every `none` loops. Send it when the switch moves, and perhaps when the arm comes back into Point the head (section 8, question 12), rate-limited. Taking a lock can be a big move by itself: from the real arm's HOME, Stay upright moves the tip about 12 cm back and 12 cm up and turns the base 27 deg (by FK, never run on the arm) |
 | Mode switch | One joint / Point the head / Assisted | `/arm_teleop/set_mode` | Assisted does not exist: there the arm holds still and the log says so. Fly the hand is retired (D-041) |
 | Pot 1 | The station host's output volume | The `sound` node owns the speakers (D-033) | A volume request the sound node applies to the output device (`wpctl set-volume @DEFAULT_AUDIO_SINK@`), never to its own streams: WirePlumber remembers stream volumes (`sound.md`) |
 | Pot 2 | Speed, in three bands with some hysteresis | Absolute buttons 15-17 (D-022) | Re-asserted after a restart, because every start is Normal. D-022 rejected a continuous slider; three bands that press absolute buttons is what it chose |
@@ -180,6 +182,11 @@ These are written down elsewhere in the repo and apply here.
 - **Every new arm stack starts in Point the head, at Normal speed** (D-041;
   before 2026-10-15 it was Fly the hand, `gamepad.md` s6). The mode switch
   and the speed pot re-assert after it.
+- **A head lock re-sent on every `none` loops.** A lock that cannot be
+  taken reports its word and then `none`, and each try plans for up to
+  about 120 ms inside teleop's `/joy` callback (the head-lock session,
+  2026-10-15, 87c2bc1). Re-send on a change, rate-limited, in Point the
+  head only.
 - **Measuring the panel takes care.** The F310's mapping took five runs
   (`gamepad.md` s3): ask for one direction at a time, with a release
   between, and end the turn while the person presses.
@@ -331,3 +338,10 @@ For the user or the teachers. None blocks step 1.
     behind the PIN); SCREEN FIRST gives up the switches alone.
 11. ~~**While the panel is ignored.**~~ **Decided 2026-10-15 (user):** Help
     and the door freeze still work.
+12. **Re-taking the head lock by itself.** After Go home, Go to rest or One
+    joint, the arm comes back into Point the head with no lock, while the
+    switch still says Point down. Either the panel sends the lock again
+    then, and the arm takes it with nobody touching a control (a move that
+    can be large, section 3), or nothing happens until the switch is
+    moved, and the switch and the arm disagree until then (the screen
+    lights Free aim). Raised by the head-lock session, 2026-10-15.

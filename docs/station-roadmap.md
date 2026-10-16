@@ -2222,8 +2222,9 @@ board and connection are not known yet. The plan, each control mapped, the
 draft interface for its builder and the open questions:
 `docs/control-panel.md`. Design: D-040.
 
-**Waiting on:** the head lock that holds while aiming, which another
-session is changing (2026-10-15); the panel's head switch needs it.
+**No longer waiting** (2026-10-15): the head lock holds since 87c2bc1 ("A
+lock holds" above). What that means for a switch that re-sends it is in
+`control-panel.md` s3, the head switch's row.
 
 A panel without a panel:
 - [ ] `arm_interfaces` `PanelState` and the outputs message
