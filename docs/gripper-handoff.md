@@ -108,6 +108,41 @@ should still say "gripper commanded" at the end; and any "answered on a
 retry" warning names a drop that still happens, to be read in the relay log
 against what came before it.
 
+**Seen in the next session (15:28 onward, `python3_73723_1792178910576.log`):**
+875 gripper commands, 0 answered on a retry, "gripper commanded" at the end;
+in its relay log one unanswered request of 85,856, an arm command 17 ms after
+an arm command, no gripper command among them.
+
+### "The grippers dont seem that strong" (2026-10-16, from the logs; nothing moved)
+
+**The station is not easing off.** Through that session the bridge's
+5-second line, while the jaws held something, read `sent 1, shown 9` (13
+lines running, ~65 s), `sent 1, shown 21`, `sent 1, shown 19`, `sent 1, shown
+17`, `sent 3, shown 12`: the command stays at closed and the jaws stop on the
+object. Empty, closed reads 1-2. Nothing re-aims the command at where the
+jaws stopped (`gripper_teleop` reseeds from the reading only when the next
+motion starts), and `gripper_controller` sets no tolerances that would make
+it hold the measured position. Closed is sent as 1, not 0
+(`JOINT_LIMIT_MARGIN`, 0.005 rad): 1 unit of 100, negligible.
+
+**So the squeeze is the servo's**, and what limits it is not known yet:
+
+- servo 7's maximum torque, registers 16/17, read **200 of 1000** on
+  2026-10-13 (the usual Feetech layout, not a datasheet); Elephant's
+  setting, never written by the station;
+- position control: the push comes from how far the jaws are held short of
+  closed, and nothing can aim past closed (value 0; `set_encoder` past it
+  releases the servo, above). Unless the torque cap is reached first, a thin
+  object gets less squeeze than a thick one;
+- the fingers are soft and bend, and since row 18 "closed" leaves ~1/4 inch
+  at the tips, so a thinner object is not held at the tips at all.
+
+**What would tell them apart, read only:** servo 7's present load (register
+60) and runtime torque limit (48/49) while the jaws hold an object. Load at
+the limit means the cap; load well under it means position error. Needs the
+station closed (the relay takes one client) and the gripper closed on an
+object: arm motion, so the operator's pasted go-ahead first.
+
 ## 2026-10-13: read the gripper, timed it, recalibrated it
 
 All measured on the arm, each motion on the operator's pasted go-ahead with
