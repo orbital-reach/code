@@ -253,6 +253,44 @@ def test_the_grasp_point_is_in_view_in_the_lower_third(mounted, cfg):
         'grasp point at v=%.0f, not in the lower third' % v)
 
 
+@pytest.mark.parametrize('end_effector', ['adaptive_gripper', 'flexible_gripper'])
+def test_the_camera_turns_with_the_gripper(end_effector):
+    """
+    No angle between the picture and the jaws, whichever gripper is fitted.
+
+    A gripper's own mount_yaw turns it on tool_flange. The flexible gripper's
+    is 45 deg, as fitted, and the camera did not follow: the twin's wrist
+    view sat 45.0 deg off its jaws (measured 2026-10-15, and the user asked
+    for it gone). arm.urdf.xacro now hands the gripper's mount_yaw to the
+    camera's joint as tool_yaw.
+    """
+    robot = _robot(end_effector=end_effector, camera_mount='arducam_wrist')
+    camera = _R(_in(robot, 'link6', 'wrist_camera_mount_base'))
+    gripper = _R(_in(robot, 'link6', 'gripper_base'))
+    turn = camera.T @ gripper
+    off = np.degrees(np.arctan2(turn[1, 0], turn[0, 0]))
+    assert np.allclose(turn, np.eye(3), atol=1e-9), (
+        'the gripper is turned %.1f deg from the camera' % off)
+
+
+def test_the_flexible_grippers_grasp_point_is_in_view_in_the_lower_third(cfg):
+    """
+    The adaptive gripper's rule, kept with the flexible gripper on.
+
+    Turning the camera with the gripper moves it round the wrist, so this is
+    checked again rather than assumed. Measured 2026-10-15: the tcp lands at
+    about (160, 207) of 320x240, where the adaptive gripper's is (161, 188).
+    """
+    robot = _robot(end_effector='flexible_gripper', camera_mount='arducam_wrist')
+    width, height = cfg['sensor']['width'], cfg['sensor']['height']
+    u, v, depth = _pixel(cfg, _frame(robot, 'wrist_camera_link'),
+                         _p(_frame(robot, 'tcp')))
+    assert depth > cfg['sensor']['near'], 'the grasp point is clipped away'
+    assert abs(u - width / 2.0) < 0.05 * width, 'grasp point at u=%.0f' % u
+    assert 2.0 * height / 3.0 < v < 0.95 * height, (
+        'grasp point at v=%.0f, not in the lower third' % v)
+
+
 def test_the_gripper_stays_out_of_the_top_half_of_the_picture(mounted, cfg):
     """
     The picture is for the scene, not for the gripper.

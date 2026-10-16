@@ -39,6 +39,14 @@
        axis. That is what puts the camera on TOP of the wrist at the arm's
        start pose rather than underneath it; the YAML has the measurement.
 
+       tool_yaw TURNS THE CAMERA WITH THE GRIPPER. A gripper fitted turned on
+       the flange (its own mount_yaw: the flexible gripper's 45 deg) adds that
+       turn on top of tool_flange, so a camera turned by mount_yaw alone sat
+       45 deg off the jaws in its picture (asked to fix 2026-10-15).
+       arm.urdf.xacro passes the end effector's mount_yaw here, and the camera
+       joint adds it: bracket, camera and gripper turn together again. Not
+       tool_flange, which the gripper's own joint already turns.
+
        CAMERA FRAME CONVENTION. camera_link has +x along the optical axis and
        +z image-up, which is what SDF/Gazebo expect of a camera link.
        camera_optical_frame is the REP-103 frame (+z forward, +x right, +y
@@ -99,7 +107,7 @@
        of it, and arm.urdf.xacro builds the gripper's parent from the literal
        string 'tool_flange'. A second camera must not bolt on a second flange,
        so it passes with_flange="false". -->
-  <xacro:macro name="arducam_wrist" params="parent id:='wrist' with_flange:=true">
+  <xacro:macro name="arducam_wrist" params="parent id:='wrist' with_flange:=true tool_yaw:=0.0">
 
     <!-- The bracket: sandwich plate plus the riser that carries the camera
          out past the fingers. Two collision boxes, one inertial - URDF
@@ -131,7 +139,7 @@
     <joint name="${id}_camera_mount_joint" type="fixed">
       <parent link="${parent}"/>
       <child link="${id}_camera_mount_base"/>
-      <origin xyz="0 0 ${cw['flange_offset']}" rpy="0 0 ${cw['mount_yaw']}"/>
+      <origin xyz="0 0 ${cw['flange_offset']}" rpy="0 0 ${cw['mount_yaw'] + tool_yaw}"/>
     </joint>
 
     <!-- The comment below is INSIDE this conditional deliberately. xacro drops
@@ -153,7 +161,9 @@
       <!-- Same mount_yaw as camera_mount_joint, and it must stay the same:
            the camera is aimed at where the gripper's tcp is IN THE MOUNT'S
            FRAME, so turning one without the other points the lens at empty
-           air. -->
+           air. tool_yaw is NOT here: the gripper's own joint turns it by
+           that much, and the camera joint adds the same, so the two still
+           agree. -->
       <origin xyz="0 0 ${cw['plate_thickness']}" rpy="0 0 ${cw['mount_yaw']}"/>
     </joint>
     </xacro:if>

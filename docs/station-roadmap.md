@@ -1403,6 +1403,17 @@ stops it. With a full sim running, the sim's own cameras are used instead.
   clicked the real button from a harness, offscreen
 - [ ] Watched following the arm while it moves. The spike tracked a commanded
   pose exactly; nobody has jogged the mock arm and watched the views follow
+- [x] **The wrist view turns with the gripper** (2026-10-15, asked by the
+  user). The flexible gripper is fitted turned 45 deg on the flange, and the
+  twin's camera bracket did not follow: the gripper sat 45.0 deg off the
+  camera, measured from the twin's own `build_urdf`. `arm.urdf.xacro` now
+  hands the end effector's `mount_yaw` to the bracket's camera joint
+  (`tool_yaw`); measured again: 0.0 deg, and the adaptive gripper unchanged
+  at 0.0. The flexible gripper's grasp point lands at about (160, 207) of
+  320x240, centred in the lower third as the adaptive one's (161, 188) is.
+  `test_camera_mount.py`; arm_teleop 722 passed, arm_gazebo 104. Not yet
+  seen in the running station: a twin started before the change has the old
+  description.
 
 **Evidence (2026-09-30, the OptiPlex, domain 77 localhost):**
 

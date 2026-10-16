@@ -214,8 +214,12 @@
   <!-- Goes on before the end effector, because the end effector mounts on top
        of it. Hangs off link6 for the same reason a gripper does: link6's
        flange face is measured, ee_mount's 75 mm is not. -->
+  <!-- The camera turns with the gripper: a gripper fitted turned on the
+       flange turns the camera by as much (the bracket macro says why). -->
+  <xacro:property name="ee_yaw"
+                  value="${fg['mount_yaw'] if ee == 'flexible_gripper' else ag['mount_yaw'] if ee == 'adaptive_gripper' else 0.0}"/>
   <xacro:if value="${cam_mount == 'arducam_wrist'}">
-    <xacro:arducam_wrist parent="link6"/>
+    <xacro:arducam_wrist parent="link6" tool_yaw="${ee_yaw}"/>
   </xacro:if>
 
   <!-- Same abort-with-a-message trick as robot_model's and end_effector's: a
