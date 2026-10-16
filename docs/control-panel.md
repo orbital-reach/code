@@ -54,7 +54,8 @@ D-040):
   changes.
 - **The station half is a separate `panel` node, started at boot**, not in
   the GUI. It has to light L1 while the host boots, start the GUI when T1
-  goes on, and run SHUT DOWN when T1 goes off.
+  goes on, run SHUT DOWN when T1 goes off, and shut the host down when the
+  key goes off.
 
 **The one new piece in the gamepad engine is the absolute switch.** Today a
 layout knows sticks, holds and presses. The panel's toggles, its
@@ -72,7 +73,7 @@ says: the switch puts its own mode back at once.
 
 | Control | Does | Exists | New |
 |---|---|---|---|
-| Key switch | Powers the panel and the station host | nothing | Mostly hardware (section 6). Key off should run SHUT DOWN and then power the host down: that **reverses D-025's "the station host stays on"**, and needs a maintenance override (section 8) |
+| Key switch | The machine (user, 2026-10-15; T1 is the station). On: the panel lights up and the host boots. Off: the host shuts down cleanly, then the panel goes dark | nothing | Key off while the station is running (T1 left on) runs SHUT DOWN first, so the arm parks before anything loses power. D-025 stands: SHUT DOWN and T1 leave the host on, and only the key turns it off. Proposed: only a turn to off counts, so a host started by its own button with the key off is left alone (section 8). Wiring: section 6 |
 | T1 monitors + GUI | On: monitors on, and the station starts once the host is up. Off: SHUT DOWN (user, 2026-10-15) | The icon's command (`run_station.sh`); SHUT DOWN's order (`power/shutdown.py`, D-025) | A SHUT DOWN *request* the `panel` node can send: today only the GUI's button starts it. Monitors: a relay on the panel, or DPMS from the host |
 | T2 camera feed | Shows or hides the feeds in the GUI. The cameras keep running | The camera tiles | A latched enable the GUI obeys, with a tile that says the feed is switched off |
 | T3 lights | An enable (user, 2026-10-15): on, the lights do what the mission or the default white says; off, dark whatever the mission says. A fun control, not a power switch | The `lights` node and `/station/lights/scene` (D-030) | A latched enable. The node keeps the scene, sends dark while off, and re-sends the scene when on |
@@ -213,7 +214,9 @@ SHOW pc=1 cam=B arm=1 door=0 help=0 teacher=0 d1=12:34 d2=05:12 d3=37
 
 **If the station goes quiet** (no SHOW line for 1 s, which includes while
 the computer boots): blink L1 and show dashes. The first SHOW line after
-that turns L1 on. **If the panel goes quiet**, the station lets go of every
+that turns L1 on. **With the key off, quiet means the computer has shut
+down:** then the panel switches everything off, and waits for the key.
+While it shuts down, the station sends `pc=B`. **If the panel goes quiet**, the station lets go of every
 control after 0.5 s.
 
 Both sides ignore any line they do not recognise.
@@ -225,9 +228,14 @@ from the same board.
 
 **Questions for you:**
 
-1. Is the key a signal the panel reads, with the panel on standby power, or
-   does it cut mains power? A signal lets the station park the arm and shut
-   down cleanly first; a cut drops everything at once.
+1. **The key needs to be a signal the panel reads, not a switch in the
+   power line.** Turning it off starts a shutdown that can take a couple
+   of minutes: the arm parks and powers off, then the cameras, the lights
+   and the computer. Power cut at the key would drop an arm that is not
+   parked, and pull power from a running computer. So the panel needs
+   standby power (to see the key turn on again), reports `key=0`, and
+   goes dark once the station goes quiet. Does that work with your
+   design?
 2. How does the panel turn the station computer on: its power-button
    header, or the computer set to start when its power comes back?
 3. Who switches the monitors' power: a relay on the panel, or the computer?
@@ -271,9 +279,12 @@ For the user or the teachers. None blocks step 1.
 4. **The mission clock** starts at the briefing or at START MISSION?
 5. **The speed display's unit**: mm/s fits three digits at the speeds in
    code.
-6. **The key switch and D-025.** Key off powering the host down needs an
-   override for maintenance, so a working session is not cut off. What
-   form: a hidden switch, a file, the PIN?
+6. ~~**The key switch and D-025.**~~ **Decided 2026-10-15 (user):** T1 is
+   the station, the key is the machine: key off shuts the computer down
+   and powers the panel off, and SHUT DOWN keeps leaving the host on
+   (D-025). **Still open:** should anything stop the key from powering
+   off a computer someone is working on? Proposed: only a turn to off
+   counts, and a setting behind the PIN for longer work.
 7. **On-screen controls a switch owns** (mode, head, speed) while the panel
    is on: disabled? Proposed yes, the switch wins.
 8. **T5 off**: does it also stop the mode, head and speed switches?

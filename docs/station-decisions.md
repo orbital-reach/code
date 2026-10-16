@@ -2106,9 +2106,14 @@ USB or on the switch, is not known yet.
   inputs that fit in a text line.
 - *The station half inside the GUI*, for the boot-order reason above.
 
-**Known consequences:** the key switch turning the station host off
-reverses D-025's "the station host stays on", and needs a maintenance
-override so a working session is not cut off (open). Panel control of the
+**Known consequences:** the key switch is the one thing that turns the
+station host off (the user, later on 2026-10-15: "the first toggle switch
+... launches gui, so it should be responsible for gui shutdown ... the
+keyswitch is responsible for shutting the computer down and powering off
+the panel"). SHUT DOWN and T1 still leave it on, as D-025 chose. Key off
+with the station running runs SHUT DOWN first, so the arm parks before
+anything loses power. Whether anything should stop the key from powering
+off a computer someone is working on is open. Panel control of the
 arm needs the GUI running, which switch 1 guarantees, and inherits the GUI
 timer's unmeasured jitter, as the gamepad does.
 
