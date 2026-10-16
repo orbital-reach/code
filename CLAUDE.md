@@ -100,7 +100,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | Process names truncate at 15 chars | `camera-pi-runbook.md` s5 | 2 |
 | A `-f` process pattern matches its own shell | `station-gui-testing.md` s4 | 10: 2026-10-08 (below), and 2026-10-13, a probe script's `pgrep -f 'name[x]'` matched the Bash call that had WRITTEN the script, whose heredoc held the name, and TERMed it. `pgrep -P $!` (the launch's own children) did the job |
 | An edit aborted and the chained `git commit` ran anyway | this file, below | 2, and chained once more on 2026-10-13 (`7145aa5`) by a session with this table in its context. That edit did not abort, and `git show --stat` confirmed the commit afterwards, so only luck made it right |
-| An expectation written where a finding belongs | `raspberry-pi.md` s7 — which is an **essay** on it | 3 |
+| An expectation written where a finding belongs | `raspberry-pi.md` s7 — which is an **essay** on it | 4: 2026-10-15, a code comment saying an IK iteration cap gave "the same goals at a fraction of the time", "measured", written before the measurement, which then showed no change worth the name (the same press profiled: 118 ms before, 115 after); reverted before the commit |
 | Verifying with the wrong tool | this file, "assert the end state" | 1 |
 | `env -i` drops `XAUTHORITY`, and X11 refuses the GUI | `station-gui-testing.md` s4 | 1 |
 | `arm_station` installs as a copy: tests from `src/` pass while anything run from `~/arm_ws`, and the icon, import the old code | `station-gui-testing.md` s4 | 3 more: 2026-10-07; 2026-10-12 (a render script run from a scratch folder); and 2026-10-12 again, by the lighting session, **with this row already here**. Python puts the SCRIPT's folder first on `sys.path`, not the cwd, so `cd src/arm_station` does not help a script kept elsewhere. What works: `sys.path.insert(0, '<ws>/src/arm_station')` plus an `assert '/src/arm_station/' in arm_station.__file__` before anything else. 2 more on 2026-10-13, with `arm_teleop`: a scratch stack ran its old installed copy; and `cartesian_teleop.py` run from `src/` imported the installed `control_frame` (the script's folder is the package itself) and died with a `TypeError`. And the reverse the same day: rebuilding with `--symlink-install` quietly made `arm_teleop` and `arm_station` symlinks; rebuild in the mode you found |
@@ -109,6 +109,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | A symlink-installed file goes live before what it needs is built: a launch file naming a new node, a xacro including a new file | `station-gui-testing.md` s4 | 1 more: 2026-10-13, the magnet's xacro include broke every expansion of the description for about a minute, until `colcon build --packages-select arm_description`. Write the new file and build first |
 | A backgrounded `ros2 launch` ignores SIGINT, and SIGTERM ends it without stopping its node | `mycobot-teleop-investigation.md` lesson 33, `lidar.md` s6 | 2: 2026-10-12, the lidar's node was orphaned holding its port, found and stopped by its PID; 2026-10-13, a scratch launch's test node, the same way |
 | The shell's Fast DDS profile stops localhost processes discovering each other | `station-gui-testing.md` s4 | 1: 2026-10-13, a private-domain rehearsal: nothing crossed, and the launch's own spawner could not reach `/controller_manager`. `env -u FASTRTPS_DEFAULT_PROFILES_FILE` with `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` |
+| `git commit --only <path>` carries a peer's edits to that path: it commits the working copy, not your hunks | this file, "Two sessions can share one checkout" | 1: 2026-10-15, `87c2bc1` (head locks) shipped the missions session's 21-line roadmap entry, written into the file between the hunk check and the commit. List hunks in the same call as the commit |
 | A PyKDL solver outlives the chain it was built on: no error, wrong answers | `station-gui-testing.md` s4, "A PyKDL solver built on a temporary chain" | 1: 2026-10-15, a pytest fixture's IK called reachable points unreachable. Keep the chain referenced as long as the solver |
 | A `QTimer.singleShot` made before the QApplication never fires | `sound.md` s5 | 1: 2026-10-15, an offscreen station harness ran 40 s doing nothing it was told. Schedule from inside the app |
 
@@ -279,6 +280,11 @@ Four more on 2026-10-15 (the scene session), all stopped before writing,
 holding it twice; `<emissive>...</emissive>`, one line with the word twice,
 counted once; and `'glow' not in t`, meant for a deleted variable, fired on
 the word "glowing" in a comment - forbid exact names, not words, again.
+Twice more on 2026-10-15 (the head-lock session), both stopped before
+writing: `lock_trim_stuck` counted 5 for its 4 uses, a plain miscount;
+and an absence check for a removed method fired on its name in a comment
+the replacement had not covered. That one was the gate doing its job: the
+replacement was short, and the check said where.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 
@@ -335,6 +341,7 @@ bring-up, and twice after:
 | "a peer's `colcon build` ran at ~11:55" (2026-10-13: a time relayed by another session, copied into this session's memory as fact) | `log/build_2026-10-13_11-28-06`, the install's entry scripts stamped 11:28:10, and the clock read 11:38 when it was checked | nothing, but only because the log was read: the station had been started at 11:32, so at "11:55" it would have looked like old code, and the operator, who could not see the new feature, would have been sent to rebuild for nothing. Why they could not see it was that it is off until a mission ticks it (`docs/lander.md` s6). A time someone tells you is a claim too: read the log |
 | "nothing turned the voice down" (2026-10-13, the sound session: written into `docs/sound.md` s7 and commit 0df7b09's message, from a probe that read ONE page) | the voice's stream at 0.099999 from the second page on, read with `pw-dump` from the operator's running station | a fix for the wrong cause shipped, and the operator found the bug again on the next screen. A probe of one case is a claim about one case: `docs/station-gui-testing.md` s4, "One case is not the case" |
 | "load will rise before a position gap builds" (2026-10-13, told to the operator as the reason to build collision detection on load) | at rest, load was 0 on the joints holding the arm up; driving, it moves with the gap (-0.96 to -0.99): the same signal. Current led, 0.55 s against the gap's 0.9 s (`mycobot-hardware.md` s14) | nothing: bytes already in a test fixture falsified it within the hour. Then "45 and 47 temperature spikes", an outlier filter's count that also held voltage dips (16 and 46), caught on re-reading before the commit |
+| "Measured, both locks now come out under 0.9 rad on either joint and arrive in 1-2 s" (`arm_teleop_README.md`, 2026-09-30: the bare arm, walls at +/-10 m, which every lock test also used) | on the station's own arm (flexible gripper, shipped enclosure), 2026-10-15: Stay upright from HOME was refused on both the screen arm and the real arm - the wrist walk met the ceiling or the +x wall partway, stopped and let go | the operator's Stay upright never worked from HOME, and the session that fixed the lock found it only by probing the station's configuration after its fix passed every test. A check in a configuration the user does not run is not a finding about theirs, again |
 
 **The second one is the lesson, because the arithmetic was right.** Ping really
 is ~1 ms. The model was incomplete — the relay's own single-threaded
@@ -512,6 +519,14 @@ editing. Nothing broke, because it was caught early. Two rules:
   editing a shared file, not only at the start.** Changes you did not make
   mean someone else is working here. `ListAgents` shows the other sessions;
   message them the files and sections you own.
+  **Its names say nothing about what a session is doing** (`arm-ws-c4`,
+  `arm-ws-b3`). To find the one doing some work, search the transcripts:
+  each session that ever ran `ListAgents` has its own name in its file, as
+  `This session is arm-ws-XX [ref]`. On 2026-10-15 the control panel
+  session was the one transcript in
+  `~/.claude/projects/-home-orbitalreach-arm-ws/*.jsonl` that named
+  `docs/control-panel.md` 97 times; the next most, 7, was the missions
+  session. Read its last exchange before sending, to be sure.
 - **Never commit a mixed working tree whole.** Stage only your own hunks, and
   leave the other session's unstaged, or its half-finished work goes out
   under your message. When hunks interleave in one file, ask the user how to
@@ -584,6 +599,17 @@ editing. Nothing broke, because it was caught early. Two rules:
   HEAD back and removed 94 of the peer's lines (`9ccc81c`; `5e4c050`
   restored them). `git show --stat HEAD` after the commit showed it: a
   file you only added to cannot have deletions.
+  **`--only` protects you from their staged files, not from their edits to
+  your file.** `git commit --only <path>` commits that path's whole
+  working copy. On 2026-10-15 the head-lock session listed the roadmap's
+  hunks (4, all its own), checked its claims, and committed
+  `docs/station-roadmap.md` with `--only` a few minutes later. By then the
+  missions session had written its own 21-line entry into the same file,
+  and `87c2bc1` carried it, 5 hunks, under the head-lock message. For a
+  file a peer may be editing, list its hunks in the SAME call as the
+  commit, and commit only if the count is yours (or stage it from HEAD,
+  as above). Then compare `git show <commit> -- <file> | grep '^@@'`
+  with what you listed.
 
 A symlink-installed package makes this worse: a saved edit is live at once for
 every session and for the desktop icon. `docs/station-gui-testing.md` section
