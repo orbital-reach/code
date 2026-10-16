@@ -1665,8 +1665,10 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
   supervisor's: cameras coming on and going off, the camera computer restarting, and
   a mission's start, each step and its end. The words are in `student_logs.yaml`
   like every other line. `test_log_events.py`, `test_log_strip.py`.
-- [ ] `joy_source:=keyboard|arduino|gui|none`
-- [ ] `arm_teleop/arduino_teleop.py` with a fake-serial test
+- ~~`joy_source:=keyboard|arduino|gui|none`~~
+- ~~`arm_teleop/arduino_teleop.py` with a fake-serial test~~ **Both superseded
+  2026-10-15 by D-040:** the physical panel does not publish `/joy`. Its items
+  are in "Physical control panel" below.
 - [x] **A Logitech F310 gamepad drives the CONTROLS panel** (D-027, 2026-10-12).
   The joy package's `game_controller_node`, started by `run_station.sh`,
   publishes it on `/station/gamepad/joy`. The station moves its own on-screen
@@ -2049,6 +2051,52 @@ Design: D-034. The game: `docs/lander.md`.
 # arm_station suite: 1568 passed
 ```
 
+## Physical control panel · `NOT STARTED` 2026-10-15 (D-040)
+
+A custom panel the students fly the arm from: a key switch, five toggles,
+three joysticks, buttons, an encoder, two 3-position switches, three slide
+pots, three displays and five lights. Someone else is wiring it, and its
+board and connection are not known yet. The plan, each control mapped, the
+draft interface for its builder and the open questions:
+`docs/control-panel.md`. Design: D-040.
+
+**Waiting on:** the head lock that holds while aiming, which another
+session is changing (2026-10-15); the panel's head switch needs it.
+
+A panel without a panel:
+- [ ] `arm_interfaces` `PanelState` and the outputs message
+- [ ] `panel_driver`: the STATE and SHOW lines over serial or TCP, tested
+  against a fake panel on a pty (as `fake_esp32.py`)
+- [ ] A desk window of switches, sliders and sticks that stands in for the
+  panel, so it can be tried before the hardware exists
+- [ ] `resources/gamepads/panel.yaml`, and absolute switches in the gamepad
+  engine: mode, head, speed bands, panel input; re-asserted when the station
+  reports otherwise
+- [ ] IGNORE CONTROL PANEL in Options, behind the PIN; kept across restarts;
+  a confirmation listing what changes when it is lifted
+
+The station features it needs (each useful on its own):
+- [ ] Help: freeze, a latch the station reports, and the teacher light
+- [ ] The lights enable (T3), obeyed by the `lights` node
+- [ ] The camera feed enable (T2), obeyed by the camera tiles
+- [ ] Camera feed liveness on a topic (for L2)
+- [ ] A SHUT DOWN request a node can send (for T1 off)
+- [ ] The mission's start and stop on a typed topic (display 2)
+- [ ] The gripper's speed, worked out from TF (display 3)
+- [ ] The output volume, through the `sound` node
+- [ ] The door freezing the real arm, under its own name, not "enclosure"
+- [ ] Assisted on the mode switch: the arm holds still and the log says why
+
+Boot and power:
+- [ ] The `panel` node as a user service, started at boot
+- [ ] T1 on starts the station; T1 off runs SHUT DOWN
+- [ ] The key switch, agreed with the builder, and its maintenance override
+- [ ] The monitors
+
+The real panel:
+- [ ] Every control measured through the driver, one at a time
+  (as `gamepad.md` s2-3); latency; unplugged and plugged back in
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN
@@ -2058,6 +2106,10 @@ Design: D-034. The game: `docs/lander.md`.
   The station's half is done (D-034): `/station/attention` says when. Which
   light, and the node that owns it, are still open. One of the room's LED
   strips, through the `lights` node, is a third option already on hand.
+  **2026-10-15:** the physical panel's Help button is to switch on "an
+  overhead light to alert the teachers" (D-040), very likely the same light.
+  Whether it is wired to the panel is a question for its builder
+  (`docs/control-panel.md` s6).
 - ~~**Audio**: background music vs spoken mission commands — decides whether audio
   assets ship inside a mission directory.~~ **Decided 2026-10-13, D-033:** both.
   A mission's song ships in its directory (`music/`); LISTEN reads each page

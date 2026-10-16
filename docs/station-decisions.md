@@ -141,6 +141,11 @@ not before.
 ### D-006 · The Arduino bridge lives in `arm_teleop`
 *2026-09-17*
 
+> **Superseded 2026-10-15 by D-040.** Since D-027 the on-screen panel is the
+> station's one `/joy` publisher, so a panel publishing `/joy` beside it would
+> fight it. The physical panel reaches the arm through the on-screen controls,
+> as the gamepad does, and its bridge is a station node. Kept as written, below.
+
 `arm_teleop/arduino_teleop.py`, beside `keyboard_teleop` and `joint_edit_markers`.
 
 It is a `/joy` publisher with the identical contract to its siblings, and it reuses

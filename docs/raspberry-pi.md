@@ -336,6 +336,10 @@ stream becomes a third branch **in that file** — not a second pipeline.
 timestamps arrival with its own clock, so a new input source needs no downstream
 change at all. Run with `keyboard:=false` once the panel exists.
 
+> **Superseded 2026-10-15 by D-040.** The panel will not publish `/joy`: the
+> station's on-screen panel already does, and two publishers fight (D-027).
+> It drives the on-screen controls, as the gamepad does. `docs/control-panel.md`.
+
 ---
 
 ## 9. Power: the brownout that looks like a crash
