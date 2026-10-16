@@ -1,0 +1,167 @@
+# ======================================================================
+# Build the rocket: a launch site, three rocket stages waiting on carts, and
+# a launch pad to stack them on, engine first (the mission's text asks for
+# that order; the rules count any three). 2026-10-15.
+#
+# The scene format, and what decoration may and may not do, is in
+# scripts/sim_scenes.py: `parts` are drawn and never touched, so each stage
+# is a 30 mm block like block_stacking's cubes, drawn as a cylinder.
+# test/test_sim_scenes.py checks the arm can reach and finish it.
+#
+# Every place is block_stacking's, which that file explains: carts where
+# its pedestals are, and the pad where its gold pad is. The launch tower
+# stands on the pad's far side from the arm, 75 mm off, 0.17 m tall: from
+# each corner camera it stands beside the rocket or behind it, never in
+# front. Its swing arm is at the tank's height.
+# ======================================================================
+scene:
+  label: Build the rocket
+
+  ground: {rgba: [0.36, 0.5, 0.27, 1.0]}
+  sky: {rgba: [0.55, 0.76, 0.97, 1.0]}
+
+  decor:
+    # Concrete under the work area, over the grass.
+    - name: apron
+      parts:
+        - {shape: box, size: [0.56, 0.56, 0.001], xyz: [0, 0, 0.0012], rgba: [0.66, 0.66, 0.64, 1]}
+        - {shape: box, size: [0.003, 0.4, 0.0004], xyz: [0, 0, 0.0018], rgba: [0.96, 0.78, 0.12, 1]}
+
+    - name: launch_tower
+      xyz: [0.245, -0.11, 0]
+      yaw: 3.1416
+      parts:
+        - {shape: box, size: [0.005, 0.005, 0.17], xyz: [-0.014, -0.014, 0.085], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.005, 0.005, 0.17], xyz: [-0.014, 0.014, 0.085], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.005, 0.005, 0.17], xyz: [0.014, -0.014, 0.085], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.005, 0.005, 0.17], xyz: [0.014, 0.014, 0.085], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.003, 0.028, 0.003], xyz: [-0.014, 0, 0.03], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.003, 0.028, 0.003], xyz: [0.014, 0, 0.03], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.028, 0.003, 0.003], xyz: [0, -0.014, 0.03], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.028, 0.003, 0.003], xyz: [0, 0.014, 0.03], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.003, 0.028, 0.003], xyz: [-0.014, 0, 0.06], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.003, 0.028, 0.003], xyz: [0.014, 0, 0.06], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.028, 0.003, 0.003], xyz: [0, -0.014, 0.06], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.028, 0.003, 0.003], xyz: [0, 0.014, 0.06], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.003, 0.028, 0.003], xyz: [-0.014, 0, 0.09], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.003, 0.028, 0.003], xyz: [0.014, 0, 0.09], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.028, 0.003, 0.003], xyz: [0, -0.014, 0.09], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.028, 0.003, 0.003], xyz: [0, 0.014, 0.09], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.003, 0.028, 0.003], xyz: [-0.014, 0, 0.12], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.003, 0.028, 0.003], xyz: [0.014, 0, 0.12], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.028, 0.003, 0.003], xyz: [0, -0.014, 0.12], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.028, 0.003, 0.003], xyz: [0, 0.014, 0.12], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.003, 0.028, 0.003], xyz: [-0.014, 0, 0.15], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.003, 0.028, 0.003], xyz: [0.014, 0, 0.15], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.028, 0.003, 0.003], xyz: [0, -0.014, 0.15], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.028, 0.003, 0.003], xyz: [0, 0.014, 0.15], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: box, size: [0.036, 0.036, 0.006], xyz: [0, 0, 0.173], rgba: [0.62, 0.62, 0.6, 1]}
+        - {shape: box, size: [0.004, 0.004, 0.03], xyz: [0, 0, 0.19], rgba: [0.76, 0.22, 0.12, 1]}
+        - {shape: sphere, radius: 0.004, xyz: [0, 0, 0.207], rgba: [1, 0.2, 0.15, 1], glow: true}
+        - {shape: box, size: [0.0435, 0.008, 0.006], xyz: [0.0357, 0, 0.08], rgba: [0.62, 0.62, 0.6, 1]}
+
+    # The rocket factory, far off, for the wrist camera's view.
+    - name: rocket_factory
+      xyz: [-1.8, 1.3, 0.0]
+      yaw: -0.6
+      parts:
+        - {shape: box, size: [0.5, 0.4, 0.7], xyz: [0, 0, 0.35], rgba: [0.9, 0.9, 0.88, 1]}
+        - {shape: box, size: [0.004, 0.25, 0.08], xyz: [0.251, 0, 0.5], rgba: [0.15, 0.25, 0.6, 1]}
+        - {shape: box, size: [0.004, 0.25, 0.05], xyz: [0.251, 0, 0.42], rgba: [0.82, 0.13, 0.1, 1]}
+
+  platforms:
+    - name: engine_cart
+      size: [0.05, 0.05, 0.035]
+      xy: [0.19, 0.06]
+      visible: false
+      parts:
+        - {shape: box, size: [0.05, 0.05, 0.008], xyz: [0, 0, 0.0135], rgba: [0.16, 0.3, 0.62, 1]}
+        - {shape: box, size: [0.044, 0.03, 0.016], xyz: [0, 0, -0.002], rgba: [0.12, 0.22, 0.45, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.006, xyz: [-0.017, -0.019, -0.0095], rpy: [1.5708, 0, 0], rgba: [0.08, 0.08, 0.08, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.006, xyz: [-0.017, 0.019, -0.0095], rpy: [1.5708, 0, 0], rgba: [0.08, 0.08, 0.08, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.006, xyz: [0.017, -0.019, -0.0095], rpy: [1.5708, 0, 0], rgba: [0.08, 0.08, 0.08, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.006, xyz: [0.017, 0.019, -0.0095], rpy: [1.5708, 0, 0], rgba: [0.08, 0.08, 0.08, 1]}
+
+    - name: tank_cart
+      size: [0.05, 0.05, 0.035]
+      xy: [0.15, 0.13]
+      yaw: 0.5
+      visible: false
+      parts:
+        - {shape: box, size: [0.05, 0.05, 0.008], xyz: [0, 0, 0.0135], rgba: [0.16, 0.3, 0.62, 1]}
+        - {shape: box, size: [0.044, 0.03, 0.016], xyz: [0, 0, -0.002], rgba: [0.12, 0.22, 0.45, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.006, xyz: [-0.017, -0.019, -0.0095], rpy: [1.5708, 0, 0], rgba: [0.08, 0.08, 0.08, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.006, xyz: [-0.017, 0.019, -0.0095], rpy: [1.5708, 0, 0], rgba: [0.08, 0.08, 0.08, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.006, xyz: [0.017, -0.019, -0.0095], rpy: [1.5708, 0, 0], rgba: [0.08, 0.08, 0.08, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.006, xyz: [0.017, 0.019, -0.0095], rpy: [1.5708, 0, 0], rgba: [0.08, 0.08, 0.08, 1]}
+
+    - name: capsule_cart
+      size: [0.05, 0.05, 0.035]
+      xy: [0.08, 0.18]
+      yaw: 1.0
+      visible: false
+      parts:
+        - {shape: box, size: [0.05, 0.05, 0.008], xyz: [0, 0, 0.0135], rgba: [0.16, 0.3, 0.62, 1]}
+        - {shape: box, size: [0.044, 0.03, 0.016], xyz: [0, 0, -0.002], rgba: [0.12, 0.22, 0.45, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.006, xyz: [-0.017, -0.019, -0.0095], rpy: [1.5708, 0, 0], rgba: [0.08, 0.08, 0.08, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.006, xyz: [-0.017, 0.019, -0.0095], rpy: [1.5708, 0, 0], rgba: [0.08, 0.08, 0.08, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.006, xyz: [0.017, -0.019, -0.0095], rpy: [1.5708, 0, 0], rgba: [0.08, 0.08, 0.08, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.006, xyz: [0.017, 0.019, -0.0095], rpy: [1.5708, 0, 0], rgba: [0.08, 0.08, 0.08, 1]}
+
+    # The rocket goes here.
+    - name: launch_pad
+      shape: cylinder
+      radius: 0.035
+      height: 0.035
+      xy: [0.17, -0.11]
+      rgba: [0.55, 0.55, 0.53, 1.0]
+      parts:
+        - {shape: cylinder, radius: 0.0356, length: 0.006, xyz: [0, 0, 0.008], rgba: [0.96, 0.78, 0.12, 1]}
+        - {shape: cylinder, radius: 0.0357, length: 0.004, xyz: [0, 0, 0.002], rgba: [0.08, 0.08, 0.08, 1]}
+
+  # Each a 30 mm block like block_stacking's, drawn as its stage.
+  blocks:
+    - name: engine
+      size: [0.03, 0.03, 0.03]
+      xy: [0.19, 0.06]
+      yaw: 0.306
+      rgba: [0.3, 0.3, 0.32, 1]
+      visible: false
+      parts:
+        - {shape: cylinder, radius: 0.0145, length: 0.022, xyz: [0, 0, 0.004], rgba: [0.3, 0.3, 0.32, 1]}
+        - {shape: cylinder, radius: 0.009, length: 0.008, xyz: [0, 0, -0.011], rgba: [0.12, 0.12, 0.13, 1]}
+        - {shape: box, size: [0.01, 0.002, 0.016], xyz: [0.0134, 0.0134, -0.006], rpy: [0, 0, 0.7854], rgba: [0.82, 0.13, 0.1, 1]}
+        - {shape: box, size: [0.01, 0.002, 0.016], xyz: [-0.0134, 0.0134, -0.006], rpy: [0, 0, 2.3562], rgba: [0.82, 0.13, 0.1, 1]}
+        - {shape: box, size: [0.01, 0.002, 0.016], xyz: [-0.0134, -0.0134, -0.006], rpy: [0, 0, 3.927], rgba: [0.82, 0.13, 0.1, 1]}
+        - {shape: box, size: [0.01, 0.002, 0.016], xyz: [0.0134, -0.0134, -0.006], rpy: [0, 0, 5.4978], rgba: [0.82, 0.13, 0.1, 1]}
+
+    - name: fuel_tank
+      size: [0.03, 0.03, 0.03]
+      xy: [0.15, 0.13]
+      yaw: 0.714
+      rgba: [0.94, 0.94, 0.92, 1]
+      visible: false
+      parts:
+        - {shape: cylinder, radius: 0.0145, length: 0.03, xyz: [0, 0, 0], rgba: [0.94, 0.94, 0.92, 1]}
+        - {shape: cylinder, radius: 0.0148, length: 0.003, xyz: [0, 0, 0.01], rgba: [0.08, 0.08, 0.08, 1]}
+        - {shape: cylinder, radius: 0.0148, length: 0.003, xyz: [0, 0, -0.01], rgba: [0.08, 0.08, 0.08, 1]}
+        - {shape: box, size: [0.0008, 0.008, 0.006], xyz: [0.0146, 0, 0], rgba: [0.15, 0.25, 0.65, 1]}
+
+    - name: capsule
+      size: [0.03, 0.03, 0.03]
+      xy: [0.08, 0.18]
+      yaw: 1.152
+      rgba: [0.86, 0.87, 0.89, 1.0]
+      visible: false
+      parts:
+        - {shape: cylinder, radius: 0.0145, length: 0.01, xyz: [0, 0, -0.01], rgba: [0.86, 0.87, 0.89, 1]}
+        - {shape: cylinder, radius: 0.012, length: 0.008, xyz: [0, 0, -0.001], rgba: [0.86, 0.87, 0.89, 1]}
+        - {shape: cylinder, radius: 0.0085, length: 0.008, xyz: [0, 0, 0.007], rgba: [0.86, 0.87, 0.89, 1]}
+        - {shape: cylinder, radius: 0.005, length: 0.006, xyz: [0, 0, 0.0135], rgba: [0.86, 0.87, 0.89, 1]}
+        - {shape: sphere, radius: 0.004, xyz: [0, 0, 0.018], rgba: [0.82, 0.13, 0.1, 1]}
+        - {shape: cylinder, radius: 0.0012, length: 0.016, xyz: [0, 0, 0.029], rgba: [0.82, 0.13, 0.1, 1]}
+        - {shape: box, size: [0.001, 0.005, 0.004], xyz: [0.0121, 0, 0], rgba: [0.55, 0.85, 1, 1], glow: true}
+
+  goal:
+    platform: launch_pad
+    count: 3

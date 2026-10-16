@@ -65,6 +65,12 @@ CONTROLLER_PARAMS = (('use_velocity_commands', 'true'),
 
 TWIN_STEP_S = '0.01'
 
+# The wrist camera's bracket and board, drawn on no arm the station flies:
+# the twin keeps the bracket only so the sim_wrist view has somewhere to
+# sit (D-038), and the real arm has none. Undrawn, the twin's gripper looks
+# like the real one, without a green board beside it (asked 2026-10-15).
+HIDDEN_LINKS = ('wrist_camera_mount_base', 'wrist_camera_link')
+
 
 def command_topic(joint: str) -> str:
     return f'{COMMAND_PREFIX}{joint}'
@@ -106,6 +112,9 @@ def twin_urdf(urdf: str) -> str:
     for link in root.findall('link'):
         for collision in link.findall('collision'):
             link.remove(collision)
+        if link.get('name') in HIDDEN_LINKS:
+            for visual in link.findall('visual'):
+                link.remove(visual)
 
     gazebo = ET.SubElement(root, 'gazebo')
     for joint in movable_joints(root):

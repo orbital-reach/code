@@ -23,6 +23,7 @@ Talks to Gazebo over its own transport, as twin_follower does: the
 HOLD_TOPIC for the jaws. Puts nothing on the ROS graph.
 """
 
+import dataclasses
 import math
 import sys
 import time
@@ -122,12 +123,16 @@ class TwinScene(Node):
         return bool(ok and response.data)
 
     def _create(self, name, thing, static, sdf=None) -> bool:
+        return self._spawn(name, sdf or sim_scenes.model_sdf(name, thing, static),
+                           thing.xy[0], thing.xy[1], thing.z + thing.height / 2.0,
+                           thing.yaw)
+
+    def _spawn(self, name, sdf, x, y, z, yaw) -> bool:
         m = self._msgs
-        request = m['EntityFactory'](sdf=sdf or sim_scenes.model_sdf(name, thing, static))
-        request.pose.position.x = thing.xy[0]
-        request.pose.position.y = thing.xy[1]
-        request.pose.position.z = thing.z + thing.height / 2.0
-        qx, qy, qz, qw = sim_scenes.quaternion(sim_scenes.upright(0, 0, 0, thing.yaw)[:3, :3])
+        request = m['EntityFactory'](sdf=sdf)
+        request.pose.position.x, request.pose.position.y = x, y
+        request.pose.position.z = z
+        qx, qy, qz, qw = sim_scenes.quaternion(sim_scenes.upright(0, 0, 0, yaw)[:3, :3])
         request.pose.orientation.x, request.pose.orientation.y = qx, qy
         request.pose.orientation.z, request.pose.orientation.w = qz, qw
         if not self._request('create', request, m['EntityFactory'], m['Boolean']):
@@ -181,12 +186,19 @@ class TwinScene(Node):
             self.get_logger().error(f'twin_scene: {error}; showing the default scene')
             return
         world = sim_scenes.SceneWorld(scene, now)
+        # The scenery first, so the things are drawn in front of their sky.
+        for decor in scene.decor:
+            name_in_gz = sim_scenes.MODEL_PREFIX + decor.name
+            if not self._spawn(name_in_gz, sim_scenes.decor_sdf(name_in_gz, decor),
+                               *decor.xyz, decor.yaw):
+                self._next_try = now + RETRY_S
+                return
         things = [(p, True) for p in scene.platforms]
         for block in world.blocks.values():
             x, y, z = block.pose[:3, 3]
-            things.append((sim_scenes.Thing(
-                name=block.thing.name, shape=block.thing.shape, size=block.thing.size,
-                xy=(x, y), yaw=sim_scenes.yaw_of(block.pose), rgba=block.thing.rgba,
+            # replace, not a new Thing: its parts and visible go with it.
+            things.append((dataclasses.replace(
+                block.thing, xy=(x, y), yaw=sim_scenes.yaw_of(block.pose),
                 z=z - block.thing.height / 2.0), False))
         for thing, static in things:
             if not self._create(sim_scenes.MODEL_PREFIX + thing.name, thing, static):
@@ -253,7 +265,9 @@ class TwinScene(Node):
         if on:
             thing = sim_scenes.beacon(self._world.scene)
             if not self._create(name, thing, static=True,
-                                sdf=sim_scenes.beacon_sdf(name, thing)):
+                                sdf=sim_scenes.beacon_sdf(
+                                    name, thing,
+                                    sim_scenes.beacon_ring_lift(self._world.scene))):
                 return
             self.get_logger().info(
                 f'twin_scene: goal - {" on ".join(reversed(self._world.tower()))}')

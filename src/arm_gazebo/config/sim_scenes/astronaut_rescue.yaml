@@ -1,0 +1,126 @@
+# ======================================================================
+# Astronaut rescue: the arm is on a spaceship, Earth below, and an astronaut
+# drifting just off its side. Bring them back to the airlock. 2026-10-15.
+#
+# The scene format, and what decoration may and may not do, is in
+# scripts/sim_scenes.py. The ship is decor round the arm's base: its hull
+# is 30 mm tall, under the 50 mm the gripper stops at, so nothing the
+# gripper does goes into it. The astronaut is a 30 mm block drawn as a
+# figure, on a stand that is not drawn: floating, by the rules standing.
+# A drop over open space falls to the floor and the astronaut drifts back
+# to the start after 2 s (the rules' respawn).
+#
+# PLACES: the airlock on the hull's round nose, 0.18 m from the base; the
+# astronaut 0.22 m out on the other side, over space (the hull ends at
+# y 0.10), so the arm swings round 100 deg to fetch them.
+# ======================================================================
+scene:
+  label: Astronaut rescue
+
+  ground: {rgba: [0.0, 0.0, 0.015, 1.0], stars: 220, seed: 3}
+  sky: {rgba: [0.0, 0.0, 0.01, 1.0], stars: 120, seed: 4}
+
+  decor:
+    - name: ship
+      parts:
+        - {shape: box, size: [0.29, 0.2, 0.03], xyz: [0.005, 0, 0.015], rgba: [0.88, 0.89, 0.9, 1]}
+        - {shape: cylinder, radius: 0.1, length: 0.03, xyz: [0.15, 0, 0.015], rgba: [0.88, 0.89, 0.9, 1]}
+        - {shape: box, size: [0.29, 0.002, 0.0006], xyz: [0.005, 0.05, 0.0302], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.29, 0.002, 0.0006], xyz: [0.005, -0.05, 0.0302], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.002, 0.2, 0.0006], xyz: [-0.07, 0, 0.0302], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.002, 0.2, 0.0006], xyz: [0.05, 0, 0.0302], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.012, 0.008, 0.0008], xyz: [-0.11, -0.08, 0.0303], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: box, size: [0.012, 0.008, 0.0008], xyz: [-0.11, 0.08, 0.0303], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: box, size: [0.012, 0.008, 0.0008], xyz: [-0.09, -0.08, 0.0303], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: box, size: [0.012, 0.008, 0.0008], xyz: [-0.09, 0.08, 0.0303], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: box, size: [0.012, 0.008, 0.0008], xyz: [-0.07, -0.08, 0.0303], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: box, size: [0.012, 0.008, 0.0008], xyz: [-0.07, 0.08, 0.0303], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: cylinder, radius: 0.012, length: 0.03, xyz: [-0.15, -0.05, 0.015], rpy: [0, 1.5708, 0], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: cylinder, radius: 0.009, length: 0.002, xyz: [-0.166, -0.05, 0.015], rpy: [0, 1.5708, 0], rgba: [0.35, 0.6, 1, 1], glow: true}
+        - {shape: box, size: [0.012, 0.18, 0.008], xyz: [-0.06, -0.19, 0.016], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.09, 0.24, 0.003], xyz: [-0.06, -0.39, 0.016], rgba: [0.1, 0.16, 0.42, 1]}
+        - {shape: box, size: [0.0012, 0.24, 0.0005], xyz: [-0.087, -0.39, 0.0177], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.0012, 0.24, 0.0005], xyz: [-0.06, -0.39, 0.0177], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.0012, 0.24, 0.0005], xyz: [-0.033, -0.39, 0.0177], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.09, 0.0012, 0.0005], xyz: [-0.06, -0.31, 0.0177], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.09, 0.0012, 0.0005], xyz: [-0.06, -0.39, 0.0177], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.09, 0.0012, 0.0005], xyz: [-0.06, -0.47, 0.0177], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: cylinder, radius: 0.012, length: 0.03, xyz: [-0.15, 0.05, 0.015], rpy: [0, 1.5708, 0], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: cylinder, radius: 0.009, length: 0.002, xyz: [-0.166, 0.05, 0.015], rpy: [0, 1.5708, 0], rgba: [0.35, 0.6, 1, 1], glow: true}
+        - {shape: box, size: [0.012, 0.18, 0.008], xyz: [-0.06, 0.19, 0.016], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.09, 0.24, 0.003], xyz: [-0.06, 0.39, 0.016], rgba: [0.1, 0.16, 0.42, 1]}
+        - {shape: box, size: [0.0012, 0.24, 0.0005], xyz: [-0.087, 0.39, 0.0177], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.0012, 0.24, 0.0005], xyz: [-0.06, 0.39, 0.0177], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.0012, 0.24, 0.0005], xyz: [-0.033, 0.39, 0.0177], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.09, 0.0012, 0.0005], xyz: [-0.06, 0.31, 0.0177], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.09, 0.0012, 0.0005], xyz: [-0.06, 0.39, 0.0177], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.09, 0.0012, 0.0005], xyz: [-0.06, 0.47, 0.0177], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: cylinder, radius: 0.003, length: 0.03, xyz: [-0.11, 0, 0.045], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: cylinder, radius: 0.02, length: 0.004, xyz: [-0.11, 0, 0.062], rpy: [0, 0.6, 0], rgba: [0.88, 0.89, 0.9, 1]}
+
+    # Earth, far below and off to the side.
+    - name: earth
+      xyz: [-1.15, -0.95, 0.12]
+      parts:
+        - {shape: sphere, radius: 0.3, xyz: [0, 0, 0], rgba: [0.12, 0.33, 0.78, 1]}
+        - {shape: sphere, radius: 0.12, xyz: [0.1891, 0.08, 0.1122], rgba: [0.2, 0.55, 0.25, 1]}
+        - {shape: sphere, radius: 0.1, xyz: [-0.1413, 0.1941, 0.0487], rgba: [0.2, 0.55, 0.25, 1]}
+        - {shape: sphere, radius: 0.09, xyz: [-0.0051, -0.1745, 0.1797], rgba: [0.2, 0.55, 0.25, 1]}
+        - {shape: sphere, radius: 0.08, xyz: [0.0421, 0.1082, 0.2281], rgba: [1, 1, 1, 1]}
+        - {shape: sphere, radius: 0.07, xyz: [0.2283, -0.1247, 0.0261], rgba: [1, 1, 1, 1]}
+        - {shape: sphere, radius: 0.06, xyz: [-0.1611, 0.0397, 0.2091], rgba: [1, 1, 1, 1]}
+
+    # And the Moon, the other way, for the views from the back.
+    - name: moon
+      xyz: [1.2, 0.95, 0.12]
+      parts:
+        - {shape: sphere, radius: 0.16, xyz: [0, 0, 0], rgba: [0.7, 0.7, 0.68, 1]}
+        - {shape: sphere, radius: 0.05, xyz: [0.1078, 0.0333, 0.0477], rgba: [0.52, 0.52, 0.5, 1]}
+        - {shape: sphere, radius: 0.04, xyz: [-0.0538, 0.1176, 0.013], rgba: [0.52, 0.52, 0.5, 1]}
+        - {shape: sphere, radius: 0.035, xyz: [0.0371, -0.0953, 0.0862], rgba: [0.52, 0.52, 0.5, 1]}
+        - {shape: sphere, radius: 0.03, xyz: [-0.1082, -0.0534, 0.0659], rgba: [0.52, 0.52, 0.5, 1]}
+        - {shape: sphere, radius: 0.045, xyz: [0.0669, 0.1041, -0.0251], rgba: [0.52, 0.52, 0.5, 1]}
+
+  platforms:
+    - name: airlock
+      shape: cylinder
+      radius: 0.03
+      height: 0.035
+      xy: [0.17, -0.06]
+      rgba: [0.62, 0.64, 0.68, 1.0]
+      parts:
+        - {shape: cylinder, radius: 0.0305, length: 0.004, xyz: [0, 0, 0.0155], rgba: [0.95, 0.55, 0.1, 1]}
+        - {shape: cylinder, radius: 0.019, length: 0.001, xyz: [0, 0, 0.0173], rgba: [0.14, 0.15, 0.18, 1]}
+
+    # Not drawn: the astronaut floats on it.
+    - name: drift_spot
+      shape: cylinder
+      radius: 0.02
+      height: 0.035
+      xy: [0.08, 0.2]
+      visible: false
+
+  blocks:
+    # Facing the ship, waving for help.
+    - name: astronaut
+      size: [0.03, 0.03, 0.03]
+      xy: [0.08, 0.2]
+      yaw: -1.9513
+      rgba: [0.96, 0.96, 0.96, 1]
+      visible: false
+      parts:
+        - {shape: box, size: [0.0165, 0.024, 0.021], xyz: [0, 0, 0.0015], rgba: [0.96, 0.96, 0.96, 1]}
+        - {shape: box, size: [0.0105, 0.0225, 0.0225], xyz: [-0.0128, 0, 0.003], rgba: [0.78, 0.79, 0.82, 1]}
+        - {shape: sphere, radius: 0.0102, xyz: [0, 0, 0.0203], rgba: [0.96, 0.96, 0.96, 1]}
+        - {shape: sphere, radius: 0.0072, xyz: [0.0051, 0, 0.0205], rgba: [0.85, 0.6, 0.12, 1], glow: true}
+        - {shape: box, size: [0.0067, 0.0067, 0.0195], xyz: [0, 0.0173, 0.009], rpy: [-0.7, 0, 0], rgba: [0.96, 0.96, 0.96, 1]}
+        - {shape: box, size: [0.0067, 0.0067, 0.0195], xyz: [0, -0.0173, 0.009], rpy: [0.7, 0, 0], rgba: [0.96, 0.96, 0.96, 1]}
+        - {shape: box, size: [0.0075, 0.0075, 0.018], xyz: [0, 0.0067, -0.0173], rpy: [-0.15, 0, 0], rgba: [0.96, 0.96, 0.96, 1]}
+        - {shape: box, size: [0.0075, 0.0075, 0.018], xyz: [0, -0.0067, -0.0173], rpy: [0.15, 0, 0], rgba: [0.96, 0.96, 0.96, 1]}
+        - {shape: box, size: [0.0006, 0.006, 0.0045], xyz: [0.0087, 0.0075, 0.006], rgba: [0.85, 0.15, 0.12, 1]}
+
+  goal:
+    platform: airlock
+    count: 1
+    # Its foot is under the hull: the done-light rings its top instead.
+    ring: top

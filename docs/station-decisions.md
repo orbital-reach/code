@@ -1998,6 +1998,37 @@ knocking over, which rules cannot fake well; the user wanting teachers to
 pick a scene in Options, which needs only a dropdown, since the field is
 already in the file.
 
+**Added 2026-10-15: decoration, and three space missions.** The user asked
+for Build the Rocket, Astronaut Rescue and Mars Sample Return, decorated: an
+astronaut floating in space to bring back to the spaceship the arm is on, a
+rover the arm is on, Mars scenery. Decided, by the session, with the rules
+untouched:
+- **Decoration is drawn, never touched.** A platform or block may carry
+  `parts` (boxes, cylinders, spheres in its own frame, moving with it) and
+  `visible: false`; a scene may have `decor` (still models), `ground` (a
+  sheet over the grey floor) and `sky` (glowing walls 4 m out, with seeded
+  stars; Gazebo cannot change a world's background once it runs). The rules
+  read only each thing's own box, so a 30 mm block drawn as an astronaut is
+  picked up and stacked exactly like a cube, and every reach test still
+  applies.
+- **Decor round the arm's base stays under 50 mm** where the gripper works,
+  the height teleop stops it at: the ship's hull is 30 mm, the rover's deck
+  47 mm. Taller decor (the rover's mast, the launch tower) stands where
+  the missions do not send the gripper; the arm can still pass through it.
+- **A goal may put its done-light round its top edge** (`ring: top`), for a
+  goal whose foot is hidden by decor (the airlock in the hull, the sample
+  box on the deck).
+- **The twin no longer draws the wrist camera's bracket and board**, which
+  the real arm has not got: they stay for the sim_wrist view to sit on.
+- The three missions are seeds with their scenes, pictures made from the
+  twin's own views, and room lighting to match. All three were flown to
+  their goal in a private twin by a script; none by a person yet.
+
+Rejected: a world file per mission (a twin restart per mission, as above);
+meshes for the astronaut and the rover (no CAD exists, and primitives keep
+the scene a readable text file); zero gravity for the astronaut, which would
+leave a figure let go over the hatch floating above it, never on it.
+
 ### D-039 · The station opens on the arm on the screen; the real arm waits for USE THE REAL ARM
 *2026-10-15. Built the same day, tested headless against fakes; not yet
 run from the icon on the arm.*

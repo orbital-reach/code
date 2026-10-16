@@ -72,7 +72,8 @@ def test_the_p2_demo(data_root, chosen_picture, qapp):
     assert store.load('moon_rock_grab').visible is True
 
     # --- search it -------------------------------------------------------
-    view.search_box.setText('rock')
+    # 'moon', not 'rock': the space seeds (2026-10-15) say rock and Rocket.
+    view.search_box.setText('moon')
     assert [m.id for m in view.missions_shown] == ['moon_rock_grab']
 
     # A word that appears only in a step. `satellite_panel` says "gripper"

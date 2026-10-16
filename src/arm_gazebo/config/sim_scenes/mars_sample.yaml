@@ -1,0 +1,134 @@
+# ======================================================================
+# Mars sample return: the arm is on a rover. A special rock waits in a
+# crater in front of it; put it in the sample box on the rover's deck.
+# 2026-10-15.
+#
+# The scene format, and what decoration may and may not do, is in
+# scripts/sim_scenes.py. The rover is decor round the arm's base: its deck
+# tops out at 47 mm, under the 50 mm the gripper stops at, so the gripper
+# never goes into it. Its box and mast are behind the arm.
+#
+# PLACES: the crater's rock where block_stacking's red cube is (0.19 m out);
+# the sample box on the deck beside the arm, 0.10 m out, 65 mm tall so it
+# stands 18 mm proud of the deck. Both reached pointing down
+# (test/test_sim_scenes.py checks).
+# ======================================================================
+scene:
+  label: Mars sample return
+
+  ground: {rgba: [0.66, 0.33, 0.17, 1.0]}
+  sky: {rgba: [0.86, 0.64, 0.45, 1.0]}
+
+  decor:
+    - name: rover
+      parts:
+        - {shape: box, size: [0.3, 0.26, 0.012], xyz: [-0.05, 0, 0.041], rgba: [0.8, 0.8, 0.78, 1]}
+        - {shape: box, size: [0.28, 0.22, 0.018], xyz: [-0.05, 0, 0.026], rgba: [0.45, 0.45, 0.47, 1]}
+        - {shape: box, size: [0.25, 0.006, 0.006], xyz: [-0.05, -0.142, 0.036], rgba: [0.6, 0.6, 0.62, 1]}
+        - {shape: cylinder, radius: 0.02, length: 0.016, xyz: [-0.17, -0.142, 0.02], rpy: [1.5708, 0, 0], rgba: [0.16, 0.16, 0.17, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.004, xyz: [-0.17, -0.151, 0.02], rpy: [1.5708, 0, 0], rgba: [0.6, 0.6, 0.62, 1]}
+        - {shape: cylinder, radius: 0.02, length: 0.016, xyz: [-0.05, -0.142, 0.02], rpy: [1.5708, 0, 0], rgba: [0.16, 0.16, 0.17, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.004, xyz: [-0.05, -0.151, 0.02], rpy: [1.5708, 0, 0], rgba: [0.6, 0.6, 0.62, 1]}
+        - {shape: cylinder, radius: 0.02, length: 0.016, xyz: [0.07, -0.142, 0.02], rpy: [1.5708, 0, 0], rgba: [0.16, 0.16, 0.17, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.004, xyz: [0.07, -0.151, 0.02], rpy: [1.5708, 0, 0], rgba: [0.6, 0.6, 0.62, 1]}
+        - {shape: box, size: [0.25, 0.006, 0.006], xyz: [-0.05, 0.142, 0.036], rgba: [0.6, 0.6, 0.62, 1]}
+        - {shape: cylinder, radius: 0.02, length: 0.016, xyz: [-0.17, 0.142, 0.02], rpy: [1.5708, 0, 0], rgba: [0.16, 0.16, 0.17, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.004, xyz: [-0.17, 0.151, 0.02], rpy: [1.5708, 0, 0], rgba: [0.6, 0.6, 0.62, 1]}
+        - {shape: cylinder, radius: 0.02, length: 0.016, xyz: [-0.05, 0.142, 0.02], rpy: [1.5708, 0, 0], rgba: [0.16, 0.16, 0.17, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.004, xyz: [-0.05, 0.151, 0.02], rpy: [1.5708, 0, 0], rgba: [0.6, 0.6, 0.62, 1]}
+        - {shape: cylinder, radius: 0.02, length: 0.016, xyz: [0.07, 0.142, 0.02], rpy: [1.5708, 0, 0], rgba: [0.16, 0.16, 0.17, 1]}
+        - {shape: cylinder, radius: 0.008, length: 0.004, xyz: [0.07, 0.151, 0.02], rpy: [1.5708, 0, 0], rgba: [0.6, 0.6, 0.62, 1]}
+        - {shape: box, size: [0.09, 0.14, 0.036], xyz: [-0.15, 0, 0.065], rgba: [0.88, 0.88, 0.86, 1]}
+        - {shape: box, size: [0.08, 0.12, 0.001], xyz: [-0.15, 0, 0.0835], rgba: [0.83, 0.62, 0.22, 1]}
+        - {shape: cylinder, radius: 0.005, length: 0.126, xyz: [-0.115, 0.075, 0.11], rgba: [0.6, 0.6, 0.62, 1]}
+        - {shape: box, size: [0.02, 0.038, 0.016], xyz: [-0.115, 0.075, 0.18], rgba: [0.88, 0.88, 0.86, 1]}
+        - {shape: box, size: [0.0008, 0.007, 0.007], xyz: [-0.1048, 0.066, 0.181], rgba: [0.1, 0.25, 0.55, 1], glow: true}
+        - {shape: box, size: [0.0008, 0.007, 0.007], xyz: [-0.1048, 0.084, 0.181], rgba: [0.1, 0.25, 0.55, 1], glow: true}
+        - {shape: cylinder, radius: 0.003, length: 0.04, xyz: [-0.17, -0.07, 0.09], rgba: [0.6, 0.6, 0.62, 1]}
+        - {shape: cylinder, radius: 0.022, length: 0.003, xyz: [-0.17, -0.07, 0.112], rpy: [0.5, 0, 0], rgba: [0.88, 0.88, 0.86, 1]}
+        - {shape: cylinder, radius: 0.012, length: 0.05, xyz: [-0.215, 0, 0.07], rpy: [0, -0.9, 0], rgba: [0.25, 0.25, 0.27, 1]}
+
+    - name: crater
+      xyz: [0.18, 0.07, 0.0]
+      parts:
+        - {shape: cylinder, radius: 0.056, length: 0.0012, xyz: [0, 0, 0.0012], rgba: [0.5, 0.23, 0.12, 1]}
+        - {shape: sphere, radius: 0.011, xyz: [0.062, 0, -0.003], rgba: [0.6, 0.3, 0.16, 1]}
+        - {shape: sphere, radius: 0.0125, xyz: [0.0537, 0.031, -0.003], rgba: [0.6, 0.3, 0.16, 1]}
+        - {shape: sphere, radius: 0.014, xyz: [0.031, 0.0537, -0.003], rgba: [0.6, 0.3, 0.16, 1]}
+        - {shape: sphere, radius: 0.011, xyz: [0, 0.062, -0.003], rgba: [0.6, 0.3, 0.16, 1]}
+        - {shape: sphere, radius: 0.0125, xyz: [-0.031, 0.0537, -0.003], rgba: [0.6, 0.3, 0.16, 1]}
+        - {shape: sphere, radius: 0.014, xyz: [-0.0537, 0.031, -0.003], rgba: [0.6, 0.3, 0.16, 1]}
+        - {shape: sphere, radius: 0.011, xyz: [-0.062, 0, -0.003], rgba: [0.6, 0.3, 0.16, 1]}
+        - {shape: sphere, radius: 0.0125, xyz: [-0.0537, -0.031, -0.003], rgba: [0.6, 0.3, 0.16, 1]}
+        - {shape: sphere, radius: 0.014, xyz: [-0.031, -0.0537, -0.003], rgba: [0.6, 0.3, 0.16, 1]}
+        - {shape: sphere, radius: 0.011, xyz: [-0, -0.062, -0.003], rgba: [0.6, 0.3, 0.16, 1]}
+        - {shape: sphere, radius: 0.0125, xyz: [0.031, -0.0537, -0.003], rgba: [0.6, 0.3, 0.16, 1]}
+        - {shape: sphere, radius: 0.014, xyz: [0.0537, -0.031, -0.003], rgba: [0.6, 0.3, 0.16, 1]}
+
+    - name: rocks
+      parts:
+        - {shape: sphere, radius: 0.012, xyz: [0.23, -0.21, 0.0036], rgba: [0.48, 0.24, 0.14, 1]}
+        - {shape: sphere, radius: 0.02, xyz: [-0.22, 0.22, 0.006], rgba: [0.53, 0.265, 0.14, 1]}
+        - {shape: sphere, radius: 0.01, xyz: [0.04, 0.25, 0.003], rgba: [0.58, 0.29, 0.14, 1]}
+        - {shape: sphere, radius: 0.015, xyz: [0.26, 0.24, 0.0045], rgba: [0.5, 0.25, 0.14, 1]}
+        - {shape: sphere, radius: 0.014, xyz: [-0.25, -0.24, 0.0042], rgba: [0.56, 0.28, 0.14, 1]}
+        - {shape: sphere, radius: 0.008, xyz: [0.12, -0.24, 0.0024], rgba: [0.52, 0.26, 0.14, 1]}
+        - {shape: sphere, radius: 0.03, xyz: [0.45, 0.1, 0.009], rgba: [0.51, 0.255, 0.14, 1]}
+        - {shape: sphere, radius: 0.05, xyz: [0.6, -0.4, 0.015], rgba: [0.54, 0.27, 0.14, 1]}
+        - {shape: sphere, radius: 0.04, xyz: [-0.5, 0.5, 0.012], rgba: [0.49, 0.245, 0.14, 1]}
+        - {shape: sphere, radius: 0.035, xyz: [0.35, -0.6, 0.0105], rgba: [0.53, 0.265, 0.14, 1]}
+        - {shape: sphere, radius: 0.06, xyz: [-0.65, -0.3, 0.018], rgba: [0.51, 0.255, 0.14, 1]}
+        - {shape: sphere, radius: 0.045, xyz: [0.7, 0.55, 0.0135], rgba: [0.55, 0.275, 0.14, 1]}
+        - {shape: sphere, radius: 0.03, xyz: [-0.4, -0.7, 0.009], rgba: [0.5, 0.25, 0.14, 1]}
+        - {shape: sphere, radius: 0.07, xyz: [0.9, -0.1, 0.021], rgba: [0.52, 0.26, 0.14, 1]}
+
+    - name: hills
+      parts:
+        - {shape: sphere, radius: 1.3, xyz: [3.3, 0.8, -0.95], rgba: [0.6, 0.31, 0.18, 1]}
+        - {shape: sphere, radius: 1.1, xyz: [2.6, -2.2, -0.75], rgba: [0.6, 0.31, 0.18, 1]}
+        - {shape: sphere, radius: 1.4, xyz: [-1.5, 3.2, -1.05], rgba: [0.6, 0.31, 0.18, 1]}
+        - {shape: sphere, radius: 1.2, xyz: [-3.2, -1.2, -0.85], rgba: [0.6, 0.31, 0.18, 1]}
+        - {shape: sphere, radius: 1, xyz: [0.5, -3.4, -0.65], rgba: [0.6, 0.31, 0.18, 1]}
+
+  platforms:
+    - name: outcrop
+      shape: cylinder
+      radius: 0.02
+      height: 0.035
+      xy: [0.18, 0.07]
+      rgba: [0.5, 0.26, 0.15, 1]
+      parts:
+        - {shape: sphere, radius: 0.011, xyz: [0.017, 0.006, -0.008], rgba: [0.5, 0.26, 0.15, 1]}
+        - {shape: sphere, radius: 0.009, xyz: [-0.014, 0.012, -0.01], rgba: [0.5, 0.26, 0.15, 1]}
+        - {shape: sphere, radius: 0.008, xyz: [0.002, -0.019, -0.011], rgba: [0.5, 0.26, 0.15, 1]}
+
+    # The goal: on the rover's deck, beside the arm.
+    - name: sample_box
+      size: [0.05, 0.05, 0.065]
+      xy: [0.03, -0.1]
+      rgba: [0.86, 0.86, 0.84, 1.0]
+      parts:
+        - {shape: box, size: [0.046, 0.046, 0.001], xyz: [0, 0, 0.0328], rgba: [0.83, 0.62, 0.22, 1]}
+        - {shape: box, size: [0.032, 0.032, 0.0006], xyz: [0, 0, 0.0334], rgba: [0.14, 0.14, 0.16, 1]}
+        - {shape: sphere, radius: 0.0025, xyz: [0.024, 0.018, 0.026], rgba: [0.2, 1, 0.3, 1], glow: true}
+
+  blocks:
+    # Blue crystals in it: why this one is worth the trip.
+    - name: sample_rock
+      size: [0.03, 0.03, 0.03]
+      xy: [0.18, 0.07]
+      yaw: 0.37
+      rgba: [0.42, 0.2, 0.14, 1.0]
+      visible: false
+      parts:
+        - {shape: sphere, radius: 0.0163, xyz: [0.0039, 0.0026, -0.0026], rgba: [0.42, 0.2, 0.14, 1]}
+        - {shape: sphere, radius: 0.0137, xyz: [-0.0078, -0.0052, 0.0039], rgba: [0.36, 0.18, 0.14, 1]}
+        - {shape: sphere, radius: 0.0117, xyz: [0.0013, -0.0091, 0.0078], rgba: [0.47, 0.25, 0.17, 1]}
+        - {shape: box, size: [0.0078, 0.0052, 0.0117], xyz: [0.0091, 0.0078, 0.0117], rpy: [0.5, 0.3, 0.7], rgba: [0.3, 0.85, 0.95, 1], glow: true}
+        - {shape: box, size: [0.0052, 0.0039, 0.0078], xyz: [-0.0052, 0.0117, 0.013], rpy: [-0.4, 0.6, 0.1], rgba: [0.3, 0.85, 0.95, 1], glow: true}
+
+  goal:
+    platform: sample_box
+    count: 1
+    # Its foot is under the rover's deck: the done-light rings its top instead.
+    ring: top

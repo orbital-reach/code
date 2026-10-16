@@ -90,7 +90,11 @@ def test_every_seeds_scene_is_one_arm_gazebo_has():
         if data['sim_scene']:
             named[path.parent.name] = data['sim_scene']
             assert (SCENES / f"{data['sim_scene']}.yaml").is_file(), path
-    assert named == {'block_tower': 'block_stacking'}
+    assert named == {'block_tower': 'block_stacking',
+                     # The space missions (2026-10-15).
+                     'rocket_launch': 'rocket_launch',
+                     'astronaut_rescue': 'astronaut_rescue',
+                     'mars_sample': 'mars_sample'}
 
 
 def test_the_block_tower_seed_loads():

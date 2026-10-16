@@ -36,6 +36,16 @@ out here each tick and shown by moving the blocks:
   arm cannot reach the floor (teleop stops the `tcp` 50 mm above it), and a
   mission must never be left with a block nobody can get.
 
+**Decoration is drawn, never touched** (2026-10-15, the space missions).
+A platform or block may carry `parts`: extra boxes, cylinders and spheres
+in its own frame, moving with it, so a 30 mm block can be drawn as an
+astronaut or a rocket stage. `visible: false` leaves the thing's own shape
+undrawn, so only its parts show, or nothing: a stand an astronaut floats
+on. `decor` is scenery that never moves: a rover, a launch tower. `ground`
+lays a coloured sheet over the world's grey floor, and `sky` stands glowing
+walls far out, with stars if asked. The rules above read only the things'
+own shapes, so none of this changes what can be picked up or stacked.
+
 No ROS and no Gazebo in this file, so all of it is tested on its own
 (`test/test_sim_scenes.py`); `twin_scene.py` is the node around it.
 
@@ -89,6 +99,31 @@ HEIGHT_EPS = 0.001
 TIP_STEP = 0.002
 TIP_MAX = 0.2
 
+# --- decoration -----------------------------------------------------------------
+PART_SHAPES = ('box', 'cylinder', 'sphere')
+# The decor names a scene's `ground` and `sky` take; a scene's own things
+# may not use them.
+GROUND_NAME = 'ground'
+SKY_NAME = 'sky'
+# m. The ground sheet's top is this far above the world's own ground plane,
+# which it would flicker against at the same height. A platform starts at
+# 0, so its foot stands half a millimetre inside the sheet, unseen.
+GROUND_TOP = 0.0005
+GROUND_THICKNESS = 0.002
+GROUND_SIZE = 6.0
+# m. The sky's four walls stand this far out and this high, with a lid.
+# They glow, so the sun does not shade one side darker than another.
+SKY_DISTANCE = 4.0
+SKY_HEIGHT = 3.0
+SKY_THICKNESS = 0.05
+# m. Stars: on the sky's walls, and flat on a dark ground outside the
+# enclosure (its walls are at 0.30), out to GROUND_STARS_TO.
+SKY_STAR_SIZE = 0.03
+GROUND_STAR_SIZE = 0.007
+GROUND_STARS_FROM = 0.34
+GROUND_STARS_TO = 2.5
+STAR_RGBA = (1.0, 1.0, 0.95, 1.0)
+
 
 class SceneError(ValueError):
     """A scene file that cannot be built. Carries every problem, not the first."""
@@ -114,6 +149,9 @@ class Thing:
     yaw: float
     rgba: tuple
     z: float = 0.0
+    # Decoration (module docstring): drawn with it, never read by the rules.
+    parts: tuple = ()
+    visible: bool = True
 
     @property
     def height(self) -> float:
@@ -129,6 +167,36 @@ class Thing:
 class Goal:
     platform: str
     count: int
+    # Where the glowing ring goes: 'floor', round the goal's foot, or 'top',
+    # a collar just under its top edge, for a goal standing in decor that
+    # would hide the floor (a rover's deck, a ship's hull).
+    ring: str = 'floor'
+
+
+@dataclass(frozen=True)
+class Part:
+    """One decorative shape, in its owner's frame. Drawn, never touched.
+
+    `size` is as for a Thing: a box's sides, a cylinder's diameter twice and
+    its length, a sphere's diameter three times.
+    """
+
+    shape: str
+    size: tuple
+    xyz: tuple = (0.0, 0.0, 0.0)
+    rpy: tuple = (0.0, 0.0, 0.0)
+    rgba: tuple = (0.8, 0.8, 0.8, 1.0)
+    glow: bool = False
+
+
+@dataclass(frozen=True)
+class Decor:
+    """Scenery that never moves: a model of parts, at `xyz`, turned by `yaw`."""
+
+    name: str
+    xyz: tuple
+    yaw: float
+    parts: tuple
 
 
 @dataclass(frozen=True)
@@ -138,6 +206,7 @@ class Scene:
     platforms: tuple = ()
     blocks: tuple = ()
     goal: Goal | None = None
+    decor: tuple = ()
 
 
 # --- scene files ------------------------------------------------------------
@@ -207,9 +276,141 @@ def _thing(raw, label, problems, shapes=SHAPES) -> Thing | None:
     if not _numbers(rgba, 4) or not all(0.0 <= v <= 1.0 for v in rgba):
         problems.append(f'{name}: rgba must be four numbers from 0 to 1')
         return None
+    visible = raw.get('visible', True)
+    if not isinstance(visible, bool):
+        problems.append(f'{name}: visible must be true or false')
+        return None
     return Thing(name=name, shape=shape, size=size,
                  xy=(float(raw['xy'][0]), float(raw['xy'][1])), yaw=float(yaw),
-                 rgba=tuple(float(v) for v in rgba))
+                 rgba=tuple(float(v) for v in rgba),
+                 parts=_parts(raw.get('parts'), name, problems, rgba),
+                 visible=visible)
+
+
+def _part(raw, label, problems, rgba) -> Part | None:
+    if not isinstance(raw, dict):
+        problems.append(f'{label} is not a mapping')
+        return None
+    shape = raw.get('shape', 'box')
+    if shape not in PART_SHAPES:
+        problems.append(f'{label}: shape must be one of {", ".join(PART_SHAPES)}')
+        return None
+    if shape == 'box':
+        if not _numbers(raw.get('size'), 3) or min(raw['size']) <= 0:
+            problems.append(f'{label}: size must be three positive lengths, m')
+            return None
+        size = tuple(float(v) for v in raw['size'])
+    elif shape == 'cylinder':
+        radius, length = raw.get('radius'), raw.get('length')
+        if not _numbers([radius, length], 2) or radius <= 0 or length <= 0:
+            problems.append(f'{label}: a cylinder needs a positive radius and length, m')
+            return None
+        size = (2.0 * radius, 2.0 * radius, float(length))
+    else:
+        radius = raw.get('radius')
+        if not _numbers([radius], 1) or radius <= 0:
+            problems.append(f'{label}: a sphere needs a positive radius, m')
+            return None
+        size = (2.0 * radius,) * 3
+    xyz, rpy = raw.get('xyz', [0.0, 0.0, 0.0]), raw.get('rpy', [0.0, 0.0, 0.0])
+    if not _numbers(xyz, 3) or not _numbers(rpy, 3):
+        problems.append(f'{label}: xyz and rpy must be three numbers each')
+        return None
+    colour = raw.get('rgba', list(rgba))
+    if not _numbers(colour, 4) or not all(0.0 <= v <= 1.0 for v in colour):
+        problems.append(f'{label}: rgba must be four numbers from 0 to 1')
+        return None
+    glow = raw.get('glow', False)
+    if not isinstance(glow, bool):
+        problems.append(f'{label}: glow must be true or false')
+        return None
+    return Part(shape=shape, size=size, xyz=tuple(float(v) for v in xyz),
+                rpy=tuple(float(v) for v in rpy),
+                rgba=tuple(float(v) for v in colour), glow=glow)
+
+
+def _parts(raw, owner, problems, rgba) -> tuple:
+    """An owner's `parts`, each defaulting to the owner's colour."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        problems.append(f'{owner}: parts must be a list')
+        return ()
+    parts = [_part(item, f'{owner} part {i + 1}', problems, rgba)
+             for i, item in enumerate(raw)]
+    return tuple(part for part in parts if part is not None)
+
+
+def _decor(raw, label, problems) -> Decor | None:
+    if not isinstance(raw, dict):
+        problems.append(f'{label} is not a mapping')
+        return None
+    name = raw.get('name')
+    if not isinstance(name, str) or not NAME_PATTERN.match(name):
+        problems.append(f'{label} has no lower_case name')
+        return None
+    xyz, yaw = raw.get('xyz', [0.0, 0.0, 0.0]), raw.get('yaw', 0.0)
+    if not _numbers(xyz, 3) or not _numbers([yaw], 1):
+        problems.append(f'{name}: xyz must be three numbers, m, and yaw one, rad')
+        return None
+    parts = _parts(raw.get('parts'), name, problems, (0.8, 0.8, 0.8, 1.0))
+    if not parts:
+        problems.append(f'{name}: decor needs at least one part')
+        return None
+    return Decor(name=name, xyz=tuple(float(v) for v in xyz), yaw=float(yaw),
+                 parts=parts)
+
+
+def _rgba_and_stars(raw, what, problems):
+    """(rgba, star count, seed) from a `ground` or `sky` mapping, or None."""
+    if not isinstance(raw, dict):
+        problems.append(f'{what} must be a mapping')
+        return None
+    rgba, stars, seed = raw.get('rgba'), raw.get('stars', 0), raw.get('seed', 1)
+    if not _numbers(rgba, 4) or not all(0.0 <= v <= 1.0 for v in rgba):
+        problems.append(f'{what}: rgba must be four numbers from 0 to 1')
+        return None
+    if (not isinstance(stars, int) or isinstance(stars, bool) or not 0 <= stars <= 500
+            or not isinstance(seed, int) or isinstance(seed, bool)):
+        problems.append(f'{what}: stars must be 0 to 500, and seed a whole number')
+        return None
+    return tuple(float(v) for v in rgba), stars, seed
+
+
+def ground_decor(rgba, stars=0, seed=1) -> Decor:
+    """A coloured sheet over the floor, and stars lying on it outside the walls."""
+    rng = np.random.default_rng(seed)
+    parts = [Part('box', (GROUND_SIZE, GROUND_SIZE, GROUND_THICKNESS),
+                  (0.0, 0.0, GROUND_TOP - GROUND_THICKNESS / 2.0), rgba=rgba)]
+    for _ in range(stars):
+        # Even over the area, not the radius: sqrt, or they bunch in close.
+        r = math.sqrt(rng.uniform(GROUND_STARS_FROM ** 2, GROUND_STARS_TO ** 2))
+        angle = rng.uniform(0.0, 2.0 * math.pi)
+        side = GROUND_STAR_SIZE * rng.choice((0.6, 1.0, 1.0, 1.6))
+        parts.append(Part('box', (side, side, 0.0005),
+                          (r * math.cos(angle), r * math.sin(angle), GROUND_TOP + 0.00025),
+                          rgba=STAR_RGBA, glow=True))
+    return Decor(GROUND_NAME, (0.0, 0.0, 0.0), 0.0, tuple(parts))
+
+
+def sky_decor(rgba, stars=0, seed=1) -> Decor:
+    """Four glowing walls far out and a lid, with stars just inside them."""
+    d, h, t = SKY_DISTANCE, SKY_HEIGHT, SKY_THICKNESS
+    parts = [Part('box', (2 * d, t, h), (0.0, d, h / 2), rgba=rgba, glow=True),
+             Part('box', (2 * d, t, h), (0.0, -d, h / 2), rgba=rgba, glow=True),
+             Part('box', (t, 2 * d, h), (d, 0.0, h / 2), rgba=rgba, glow=True),
+             Part('box', (t, 2 * d, h), (-d, 0.0, h / 2), rgba=rgba, glow=True),
+             Part('box', (2 * d, 2 * d, t), (0.0, 0.0, h), rgba=rgba, glow=True)]
+    rng = np.random.default_rng(seed)
+    inside = d - t
+    for _ in range(stars):
+        along, z = rng.uniform(-inside, inside), rng.uniform(0.05, h - 0.05)
+        side = SKY_STAR_SIZE * rng.choice((0.6, 1.0, 1.0, 1.6))
+        wall = rng.integers(4)
+        xyz = ((along, inside, z), (along, -inside, z),
+               (inside, along, z), (-inside, along, z))[wall]
+        parts.append(Part('box', (side, side, side), xyz, rgba=STAR_RGBA, glow=True))
+    return Decor(SKY_NAME, (0.0, 0.0, 0.0), 0.0, tuple(parts))
 
 
 def parse_scene(name: str, data) -> Scene:
@@ -230,7 +431,18 @@ def parse_scene(name: str, data) -> Scene:
               for i, raw in enumerate(data.get('blocks') or [])]
     platforms = [p for p in platforms if p is not None]
     blocks = [b for b in blocks if b is not None]
-    names = [t.name for t in platforms + blocks]
+    raw_decor = data.get('decor') or []
+    if not isinstance(raw_decor, list):
+        problems.append(f'{name}: decor must be a list')
+        raw_decor = []
+    decor = [_decor(raw, f'decor {i + 1}', problems) for i, raw in enumerate(raw_decor)]
+    decor = [d for d in decor if d is not None]
+    for key, make in (('ground', ground_decor), ('sky', sky_decor)):
+        if data.get(key) is not None:
+            settings = _rgba_and_stars(data[key], f'{name}: {key}', problems)
+            if settings is not None:
+                decor.insert(0, make(*settings))
+    names = [t.name for t in platforms + blocks] + [d.name for d in decor]
     for duplicate in sorted({n for n in names if names.count(n) > 1}):
         problems.append(f'{name}: two things are called {duplicate}')
     if BEACON_NAME in names:
@@ -245,12 +457,15 @@ def parse_scene(name: str, data) -> Scene:
         elif (not isinstance(raw_goal.get('count'), int) or isinstance(raw_goal['count'], bool)
               or not 1 <= raw_goal['count'] <= len(blocks)):
             problems.append(f'{name}: the goal count must be 1 to the number of blocks')
+        elif raw_goal.get('ring', 'floor') not in GOAL_RINGS:
+            problems.append(f'{name}: the goal ring must be one of {", ".join(GOAL_RINGS)}')
         else:
-            goal = Goal(platform=raw_goal['platform'], count=raw_goal['count'])
+            goal = Goal(platform=raw_goal['platform'], count=raw_goal['count'],
+                        ring=raw_goal.get('ring', 'floor'))
     if problems:
         raise SceneError(problems)
     return Scene(name=name, label=label.strip(), platforms=tuple(platforms),
-                 blocks=tuple(blocks), goal=goal)
+                 blocks=tuple(blocks), goal=goal, decor=tuple(decor))
 
 
 # --- poses --------------------------------------------------------------------
@@ -752,30 +967,62 @@ def _colour(rgba):
     return ' '.join(f'{v:g}' for v in rgba)
 
 
+def _geometry(shape, size) -> str:
+    if shape == 'box':
+        return f'<box><size>{" ".join(f"{v:g}" for v in size)}</size></box>'
+    if shape == 'sphere':
+        return f'<sphere><radius>{size[0] / 2.0:g}</radius></sphere>'
+    return (f'<cylinder><radius>{size[0] / 2.0:g}</radius>'
+            f'<length>{size[2]:g}</length></cylinder>')
+
+
+def _part_visuals(parts) -> str:
+    """Each part as a <visual>, glowing ones lit by themselves."""
+    out = []
+    for index, part in enumerate(parts):
+        colour = _colour(part.rgba)
+        pose = ' '.join(f'{v:g}' for v in part.xyz + part.rpy)
+        emissive = f'<emissive>{colour}</emissive>' if part.glow else ''
+        alpha = part.rgba[3]
+        transparency = f'<transparency>{1.0 - alpha:g}</transparency>' if alpha < 1.0 else ''
+        out.append(
+            f'<visual name="part{index}"><pose>{pose}</pose>'
+            f'<geometry>{_geometry(part.shape, part.size)}</geometry>'
+            f'<material><ambient>{colour}</ambient><diffuse>{colour}</diffuse>'
+            f'<specular>0.1 0.1 0.1 1</specular>{emissive}</material>'
+            f'{transparency}</visual>')
+    return ''.join(out)
+
+
 def model_sdf(name: str, thing: Thing, static: bool) -> str:
     """One scene thing as an SDF model, its origin at its centre.
 
     Visual only: the twin has no collisions to give it (module docstring).
     A block is not static, because Gazebo moves a static model's pose and
     not always what is drawn; with no gravity and nothing to touch, a
-    dynamic one stays exactly where it is put (measured 2026-10-15).
+    dynamic one stays exactly where it is put (measured 2026-10-15). Its
+    `parts` ride along; with `visible` false, only they are drawn.
     """
-    if thing.shape == 'box':
-        geometry = f'<box><size>{" ".join(f"{v:g}" for v in thing.size)}</size></box>'
-    else:
-        geometry = (f'<cylinder><radius>{thing.size[0] / 2.0:g}</radius>'
-                    f'<length>{thing.height:g}</length></cylinder>')
     colour = _colour(thing.rgba)
     alpha = thing.rgba[3]
     transparency = f'<transparency>{1.0 - alpha:g}</transparency>' if alpha < 1.0 else ''
+    own = (f'<visual name="visual"><geometry>{_geometry(thing.shape, thing.size)}'
+           f'</geometry><material><ambient>{colour}</ambient><diffuse>{colour}</diffuse>'
+           f'<specular>0.2 0.2 0.2 1</specular></material>{transparency}'
+           '</visual>') if thing.visible else ''
     return (
         '<?xml version="1.0"?><sdf version="1.9">'
         f'<model name="{name}"><static>{"true" if static else "false"}</static>'
         '<link name="body"><gravity>false</gravity>'
-        f'<visual name="visual"><geometry>{geometry}</geometry>'
-        f'<material><ambient>{colour}</ambient><diffuse>{colour}</diffuse>'
-        f'<specular>0.2 0.2 0.2 1</specular></material>{transparency}'
-        '</visual></link></model></sdf>')
+        f'{own}{_part_visuals(thing.parts)}</link></model></sdf>')
+
+
+def decor_sdf(name: str, decor: Decor) -> str:
+    """Scenery as a static SDF model, its origin at the decor's `xyz`."""
+    return (
+        '<?xml version="1.0"?><sdf version="1.9">'
+        f'<model name="{name}"><static>true</static><link name="body">'
+        f'{_part_visuals(decor.parts)}</link></model></sdf>')
 
 
 def beacon(scene: Scene) -> Thing | None:
@@ -797,22 +1044,35 @@ def beacon(scene: Scene) -> Thing | None:
                  rgba=(0.2, 1.0, 0.35, 0.15))
 
 
+GOAL_RINGS = ('floor', 'top')
+
+
+def beacon_ring_lift(scene: Scene) -> float:
+    """How far up the ring sits, m: 0 on the floor, else just under the goal's top."""
+    goal = scene.goal
+    if goal is None or goal.ring == 'floor':
+        return 0.0
+    pad = next(p for p in scene.platforms if p.name == goal.platform)
+    return pad.height - BEACON_RING_HEIGHT - 0.001
+
+
 # The ring at the beacon's foot, m. Glowing and solid, so it reads as "on"
 # from every view; the column above it is faint, because a glowing column
 # turned the tower inside it green (seen in the twin's views, 2026-10-15).
 BEACON_RING_HEIGHT = 0.006
 
 
-def beacon_sdf(name: str, thing: Thing) -> str:
+def beacon_sdf(name: str, thing: Thing, ring_lift: float = 0.0) -> str:
     """
     Return the beacon's SDF, its origin at the column's centre.
 
-    A glowing green ring on the floor round the goal, and a faint
-    see-through column standing on it.
+    A glowing green ring on the floor round the goal, or `ring_lift` above
+    it (beacon_ring_lift), and a faint see-through column standing on the
+    floor.
     """
     radius, height = thing.size[0] / 2.0, thing.height
     green = '0.2 1 0.35 1'
-    ring_z = -height / 2.0 + BEACON_RING_HEIGHT / 2.0
+    ring_z = -height / 2.0 + ring_lift + BEACON_RING_HEIGHT / 2.0
     return (
         '<?xml version="1.0"?><sdf version="1.9">'
         f'<model name="{name}"><static>true</static><link name="body">'

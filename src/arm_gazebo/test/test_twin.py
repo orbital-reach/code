@@ -80,6 +80,15 @@ def test_the_arm_has_nothing_to_collide_with(robot):
     assert not list(robot.iter('collision'))
 
 
+def test_the_wrist_cameras_bracket_is_not_drawn(robot):
+    """The real arm has no bracket; the sim_wrist view still sits on it."""
+    links = {link.get('name'): link for link in robot.findall('link')}
+    for name in twin.HIDDEN_LINKS:
+        assert name in links, name
+        assert not links[name].findall('visual'), name
+    assert links['gripper_base'].findall('visual'), 'the gripper went too'
+
+
 def test_there_is_no_second_controller_manager(robot):
     assert not robot.findall('ros2_control')
     for plugin in robot.iter('plugin'):

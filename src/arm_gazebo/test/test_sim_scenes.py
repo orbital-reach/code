@@ -644,3 +644,114 @@ def test_every_model_is_well_formed_sdf():
         model = ET.fromstring(sdf).find('model')
         assert model.get('name').startswith(ss.MODEL_PREFIX)
         assert model.find('link/collision') is None          # nothing to bump
+
+
+# --- decoration (2026-10-15, the space missions) -----------------------------------------
+
+def decorated_scene(**extra):
+    data = {'scene': {
+        'label': 'Decorated',
+        'platforms': [{'name': 'stand', 'shape': 'cylinder', 'radius': 0.02, 'height': PAD_TOP,
+                       'xy': [0.2, 0.1], 'visible': False},
+                      {'name': 'pad', 'shape': 'cylinder', 'radius': 0.035, 'height': PAD_TOP,
+                       'xy': [0.2, -0.1]}],
+        'blocks': [{'name': 'figure', 'size': [BLOCK] * 3, 'xy': [0.2, 0.1], 'visible': False,
+                    'parts': [{'shape': 'sphere', 'radius': 0.01, 'xyz': [0, 0, 0.02]},
+                              {'shape': 'cylinder', 'radius': 0.01, 'length': 0.03,
+                               'rgba': [1, 0, 0, 1], 'glow': True}]}],
+        'decor': [{'name': 'tower', 'xyz': [0.3, 0.0, 0.0], 'yaw': 1.0,
+                   'parts': [{'shape': 'box', 'size': [0.01, 0.01, 0.2], 'xyz': [0, 0, 0.1]}]}],
+        'ground': {'rgba': [0, 0, 0, 1], 'stars': 30, 'seed': 2},
+        'sky': {'rgba': [0, 0, 0.01, 1], 'stars': 10},
+        'goal': {'platform': 'pad', 'count': 1, 'ring': 'top'},
+        **extra}}
+    return ss.parse_scene('decorated', data)
+
+
+def test_decoration_is_parsed_and_the_sky_and_ground_become_decor():
+    scene = decorated_scene()
+    assert [d.name for d in scene.decor] == [ss.SKY_NAME, ss.GROUND_NAME, 'tower']
+    sky, ground, tower = scene.decor
+    assert len(sky.parts) == 5 + 10 and len(ground.parts) == 1 + 30
+    assert tower.xyz == (0.3, 0.0, 0.0) and tower.yaw == 1.0
+    figure = scene.blocks[0]
+    assert not figure.visible and len(figure.parts) == 2
+    # A part takes its owner's colour unless it says otherwise.
+    assert figure.parts[0].rgba == figure.rgba and figure.parts[1].glow
+    assert scene.goal.ring == 'top'
+
+
+def test_decoration_changes_nothing_the_rules_do():
+    """An undrawn block with parts is picked up, carried and placed like a cube."""
+    p = Player(decorated_scene())
+    assert p.block('figure').support == 'stand'
+    p.move(0.2, 0.1, 0.05)
+    p.grip()
+    assert p.world.held is p.block('figure')
+    p.move(0.2, -0.1, 0.15)
+    p.release()
+    p.wait(0.6)
+    assert p.world.goal_met
+
+
+def test_ground_stars_lie_outside_the_enclosure_and_never_change():
+    scene = decorated_scene()
+    ground = next(d for d in scene.decor if d.name == ss.GROUND_NAME)
+    stars = ground.parts[1:]
+    assert all(math.hypot(s.xyz[0], s.xyz[1]) >= ss.GROUND_STARS_FROM - 1e-9 for s in stars)
+    assert all(s.glow and s.xyz[2] > ss.GROUND_TOP for s in stars)
+    # Seeded: the same file draws the same sky every time.
+    assert decorated_scene().decor == scene.decor
+
+
+def test_bad_decoration_says_everything_wrong_with_it():
+    with pytest.raises(ss.SceneError) as error:
+        ss.parse_scene('bad', {'scene': {
+            'blocks': [{'name': 'b', 'size': [BLOCK] * 3, 'xy': [0.2, 0], 'visible': 'no',
+                        'parts': [{'shape': 'cone'}]}],
+            'platforms': [{'name': 'p', 'size': [0.05] * 3, 'xy': [0.2, 0],
+                           'parts': [{'shape': 'sphere', 'radius': 0.01, 'glow': 'yes'}]}],
+            'decor': [{'name': 'empty'}, {'name': 'p', 'parts': [{'shape': 'box', 'size': [1, 1, 1]}]}],
+            'ground': {'rgba': [0, 0, 0, 1], 'stars': 9999},
+            'goal': {'platform': 'p', 'count': 1, 'ring': 'sideways'}}})
+    problems = error.value.problems
+    # b's visible; p's part's glow; 'empty' has no parts; p named twice;
+    # the stars; the ring. b's cone is reported too, before visible stops it.
+    assert len(problems) == 6, problems
+
+
+def test_the_ring_sits_under_a_top_goals_edge_and_on_the_floor_otherwise():
+    top = decorated_scene()
+    lift = ss.beacon_ring_lift(top)
+    assert lift == pytest.approx(PAD_TOP - ss.BEACON_RING_HEIGHT - 0.001)
+    floor = decorated_scene(goal={'platform': 'pad', 'count': 1})
+    assert ss.beacon_ring_lift(floor) == 0.0
+
+
+@pytest.mark.parametrize('name', SCENE_NAMES)
+def test_every_model_of_every_scene_is_well_formed_sdf(name):
+    scene = ss.load_scene(SCENES, name)
+    models = [(thing, ss.model_sdf(ss.MODEL_PREFIX + thing.name, thing, static=False))
+              for thing in scene.platforms + scene.blocks]
+    models += [(decor, ss.decor_sdf(ss.MODEL_PREFIX + decor.name, decor)) for decor in scene.decor]
+    if scene.goal is not None:
+        light = ss.beacon(scene)
+        models.append((light, ss.beacon_sdf(ss.MODEL_PREFIX + light.name, light,
+                                             ss.beacon_ring_lift(scene))))
+    for owner, sdf in models:
+        model = ET.fromstring(sdf).find('model')
+        assert model.find('link/collision') is None
+        visuals = model.findall('link/visual')
+        names = [v.get('name') for v in visuals]
+        assert len(names) == len(set(names)), owner.name
+        if isinstance(owner, ss.Thing) and owner.name != ss.BEACON_NAME:
+            assert ('visual' in names) == owner.visible, owner.name
+            assert len(visuals) == len(owner.parts) + owner.visible, owner.name
+        # Only an undrawn thing with no parts may draw nothing: a stand that
+        # something floats on.
+        hidden = isinstance(owner, ss.Thing) and not owner.visible and not owner.parts
+        assert visuals or hidden, f'{owner.name} draws nothing'
+
+
+def test_the_space_scenes_are_shipped():
+    assert {'rocket_launch', 'astronaut_rescue', 'mars_sample'} <= set(SCENE_NAMES)
