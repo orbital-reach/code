@@ -2108,3 +2108,40 @@ timer's unmeasured jitter, as the gamepad does.
 something else, such as a USB HID gamepad (then the driver reads that, and
 the rest stands); two input devices needing to be ON at once (build the
 mux); latency through the GUI that a student can feel, once measured.
+
+### D-041 · Point the head is the mode the arm starts in; Fly the hand is retired for now
+*2026-10-15. Built the same day, tested headless; not yet run on the arm.*
+
+The user: "can you make the point the head the default control mode. also,
+remove fly the hand for now (but keep it documented in case we still want
+to keep it)".
+
+**Decided:**
+- **The arm starts in Point the head (HEAD).** `robot.launch.xml` and
+  `sim_teleop.launch.xml` default `default_mode` to HEAD, so every new arm
+  stack does, including each one arm_power starts (D-024, D-028, D-039).
+  HOME, PARK and One joint come back to it, because they return to the mode
+  the arm started in. That ends "every new arm stack starts in Fly the
+  hand, where the gamepad does nothing" (`gamepad.md` s6, D-040).
+- **Fly the hand (CARTESIAN) is refused by the arm, not only hidden.**
+  `cartesian_teleop` takes `fly_the_hand` (true unless a launch says
+  otherwise, so its tests and any other caller are unchanged); both launch
+  files pass false. Off, a request for CARTESIAN by any route, the `m`
+  toggle on `/joy` or `/arm_teleop/set_mode`, is ignored with a warning.
+  So no input, the coming physical panel included, can reach it.
+- **The on-screen panel no longer offers it.** The scheme's new
+  `hidden_modes` takes CARTESIAN out of the mode dropdown, and HEAD's "Fly
+  mode" button is gone. **Its layout stays in `default.yaml`**, whole and
+  still checked against the contract, so it is documented and comes back by
+  deleting one line there and passing `fly_the_hand:=true`.
+- **Nothing of the mode is deleted.** Its code, its `/joy` axes in the
+  contract and its tests stay.
+
+**Known consequences:** the developer's keyboard teleop still prints `m` as
+the CARTESIAN/HEAD toggle; under these launches `m` in HEAD does nothing
+but warn. A stack started from an older launch file would still start in
+CARTESIAN, and the panel would draw its controls, since the layout is kept.
+
+**What would overturn it:** the user wanting Fly the hand back, which is the
+two switches above; a mission that needs world-fixed axes, which is the
+case Fly the hand was for.
