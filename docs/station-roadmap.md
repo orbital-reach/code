@@ -583,6 +583,15 @@ folding, 4 failed. Built into `install/` (copy mode). **Not yet seen** in
 the running station on its monitor: the station running at the time
 (PID 35598) predates the build.
 
+### No picture, no picture box · `DONE 2026-10-15`
+
+User request: a mission page with no picture showed an empty frame, 260 px
+tall, above its words. The briefing, step and MISSION ACCOMPLISHED pages
+now hide the picture when there is none - none chosen in Options, or one
+that will not load - and the words move up. The same step page serves every
+step, so it hides and shows again as a child steps through
+(`test_only_the_pages_with_a_picture_show_one`). Offscreen tests only.
+
 ## P3 — Control panel + mode control · `DONE 2026-09-20`
 
 - [x] `/arm_teleop/set_*` absolute-set topics on `cartesian_teleop`
@@ -1692,6 +1701,19 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
     mock stack takes, and decide whether to wait for it.
   - [ ] TURN ARM OFF from a parked arm (after the icon's wake) on the arm:
     STOPPING with no PARKING, and no movement.
+- [x] **The station opens on the arm on the screen** (D-039, 2026-10-15,
+  asked by the user). The icon still switches the arm on, but no longer
+  connects it: `run_station.sh` starts the mock stack where `arm_power`
+  runs, and `wake` ends ON_SCREEN once the arm's port is usable and the
+  screen stack is up. USE THE REAL ARM is the way to the real arm, and
+  presses nothing. The cameras window no longer turns to SIMULATION on an
+  ON_SCREEN nobody switched to. Fakes and the launcher's own text only:
+  `test_arm_power.py` (wake), `test_station_launcher.py` (the launch-time
+  choice, with stand-in functions), `test_sim_scene.py`.
+  - [ ] From the icon on the arm: a cold arm (plug OFF) reaches ON_SCREEN,
+    and a live one does at once; then USE THE REAL ARM connects it with
+    nothing moving, and Go home flies it. Needs the user's pasted approval
+    (CLAUDE.md).
 - [ ] `/station/mission_event` stub
 - [x] `/station/attention`: true while MISSION ACCOMPLISHED shows (D-034,
   2026-10-13). Nothing subscribes yet; see "Teacher call and Lunar Lander"

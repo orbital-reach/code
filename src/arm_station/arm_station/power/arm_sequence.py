@@ -28,9 +28,11 @@ stack the way the icon does.
 halted, hung or still booting, and nobody knows where the arm is. ON waits for
 it to boot; OFF refuses.
 
-**Opening the station runs `wake` (D-026):** TURN ARM ON's power-up for a plug
-that reads OFF, and nothing for any other. Unlike the button, it is not
-followed by HOME: nobody asked, so the arm stays where it rests.
+**Opening the station runs `wake` (D-026, D-039):** TURN ARM ON's power-up
+for a plug that reads OFF, then ON_SCREEN: the real arm on and resting, the
+station flying the arm on the screen. An arm that already answers goes
+straight to ON_SCREEN. The station never connects the real arm by itself;
+USE THE REAL ARM does, when someone presses it.
 
 **The arm on the screen while the real one is on (D-028).** `to_screen` parks
 the real arm and swaps the station to the simulated arm, leaving the real one
@@ -109,6 +111,11 @@ PORT_SETTLE_S = 5.0
 # arm_stack.sh real returns once run_robot.sh is started; the bridge and the
 # delayed spawners take the rest. The icon waits 20 s before the GUI.
 CONNECT_TIMEOUT_S = 90.0
+
+# ESTIMATED: how long `wake` waits for the launcher's screen-arm stack. The
+# launcher records it a few seconds after starting arm_power; on a cold arm
+# it has been up for a minute by then.
+SCREEN_STACK_TIMEOUT_S = 30.0
 
 # The plug answers in about 2.3 s; a switch that fails is tried again, because
 # giving up after OFF leaves the arm's computer without power.
@@ -252,13 +259,16 @@ def turn_on(io, report) -> str:
 
 
 def wake(io, report):
-    """Switch the arm on as the station opens, if its plug is OFF (D-026).
+    """The station opens: the arm on, flown on the screen (D-026, D-039).
 
-    The icon's half of TURN ARM ON, with no CHECKING and no question: only an
-    OFF plug is touched, which is how TURN ARM OFF and SHUT DOWN leave it. A
-    live plug is left to the launcher, which connects to an arm that answers,
-    and to TURN ARM ON otherwise: a silent computer on it may be booting.
-    Returns None when it left the arm alone. `io` and `report` as for turn_on.
+    An OFF plug, which is how TURN ARM OFF and SHUT DOWN leave it, is
+    switched on, with no CHECKING and no question. Either way the station
+    stays on the arm on the screen: ON_SCREEN once the arm's port is usable
+    and the launcher's screen stack is up, and the real arm is connected
+    only when USE THE REAL ARM is pressed. A silent computer on a live plug
+    is left alone: it may be booting, and it is TURN ARM ON's, with a person
+    watching. Returns None when it left the arm alone. `io` and `report` as
+    for turn_on.
     """
     def say(state):
         report(state)
@@ -267,13 +277,20 @@ def wake(io, report):
     plug_on = io.plug_is_on()
     if plug_on is None:
         return say(FAILED_NO_PLUG)
-    if plug_on:
+    if plug_on and not io.answers():
         return None
-    return _power_up(io, say, plug_on)
+    if not plug_on or not io.port_ready():
+        failed = _boot(io, say, plug_on)
+        if failed:
+            return failed
+    if not _wait_for(lambda: io.stack_mode() == 'mock', SCREEN_STACK_TIMEOUT_S, io):
+        # No screen stack to fly: the monitor says what there is.
+        return None
+    return say(ON_SCREEN)
 
 
-def _power_up(io, say, plug_on) -> str:
-    """Plug on if it is off, then boot, port, and a new real-arm stack."""
+def _boot(io, say, plug_on):
+    """Plug on if it is off, then boot and port. A FAILED_* state, or None."""
     say(STARTING)
     if not plug_on and not _switch(io, True):
         return say(FAILED_NO_PLUG)
@@ -282,7 +299,12 @@ def _power_up(io, say, plug_on) -> str:
     if not _wait_for(io.port_ready, PORT_TIMEOUT_S, io):
         return say(FAILED_BOOT)
     io.sleep(PORT_SETTLE_S)
-    return _connect(io, say)
+    return None
+
+
+def _power_up(io, say, plug_on) -> str:
+    """Plug on if it is off, then boot, port, and a new real-arm stack."""
+    return _boot(io, say, plug_on) or _connect(io, say)
 
 
 def to_screen(io, report) -> str:

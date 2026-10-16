@@ -6,6 +6,8 @@ go - `next_step` is what `/joy` button 4 will eventually call, so it has to be
 safe to press at any moment, including while someone is still choosing.
 """
 
+from dataclasses import replace
+
 import pytest
 
 from arm_station.missions import model
@@ -256,6 +258,65 @@ def test_a_mission_with_no_pictures_still_flies(panel):
     for _ in range(3):
         panel.next_step()
     assert panel.page == PAGE_COMPLETE
+
+
+def picture_shown(page) -> bool:
+    """Whether `page` draws its picture box. The panel is never shown
+    offscreen, so isVisible() is False for everything: ask relative to the page."""
+    return page.picture.isVisibleTo(page)
+
+
+def test_a_page_with_no_picture_has_no_picture_box(panel):
+    """Asked for 2026-10-15: an empty frame reads as something broken."""
+    panel.start_mission(panel.select_view.missions_shown[0])
+    assert not picture_shown(panel.briefing_page)
+    panel.next_step()
+    assert not picture_shown(panel.step_page)
+    for _ in range(3):
+        panel.next_step()
+    assert panel.page == PAGE_COMPLETE
+    assert not picture_shown(panel.complete_page)
+
+
+def test_only_the_pages_with_a_picture_show_one(tmp_path, qapp):
+    from PyQt5.QtGui import QImage
+    picture = tmp_path / 'p.png'
+    QImage(4, 4, QImage.Format_RGB888).save(str(picture), 'PNG')
+    store = MissionStore(tmp_path / 'data', seed_dir=tmp_path / 'no_seeds')
+    store.save(model.Mission(
+        id='beta', name='Beta', briefing_text='Look first.',
+        briefing_image='images/p.png',
+        steps=(model.Step(text='one'),
+               model.Step(text='two', images=('images/p.png',)),
+               model.Step(text='three'))),
+        new=True, new_images={'images/p.png': picture})
+    panel = MissionPanel(store)
+    panel.start_mission(panel.select_view.missions_shown[0])
+    assert picture_shown(panel.briefing_page)
+    shown = []
+    for _ in range(3):
+        panel.next_step()
+        shown.append(picture_shown(panel.step_page))
+    # The same page widget serves every step: a step with no picture must
+    # hide the box the step before it showed, and the next must bring it back.
+    assert shown == [False, True, False]
+    panel.previous_step()
+    assert picture_shown(panel.step_page)
+    panel.next_step()
+    panel.next_step()
+    assert panel.page == PAGE_COMPLETE
+    assert not picture_shown(panel.complete_page)
+
+
+def test_a_picture_that_will_not_load_has_no_box_either(tmp_path, qapp):
+    """A mission off a USB stick without its pictures folder."""
+    store = MissionStore(tmp_path / 'data', seed_dir=tmp_path / 'no_seeds')
+    store.save(model.Mission(id='gamma', name='Gamma', briefing_text='x',
+                             steps=(model.Step(text='one'),)), new=True)
+    panel = MissionPanel(store)
+    mission = panel.select_view.missions_shown[0]
+    panel.start_mission(replace(mission, briefing_image='images/missing.png'))
+    assert not picture_shown(panel.briefing_page)
 
 
 def test_no_store_at_all_still_builds(qapp):

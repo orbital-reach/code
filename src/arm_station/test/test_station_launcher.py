@@ -1050,3 +1050,63 @@ def test_the_gripper_tool_is_the_gripper_and_no_lidar(hardware):
 def test_a_screen_arm_told_nothing_keeps_its_defaults():
     """A development machine with no tool set runs the mock stack as before."""
     assert _robot_args('mock') == []
+
+
+# --- the station opens on the arm on the screen (D-039) ---------------------
+#
+# The launch-time choice of arm, lifted out of run_station.sh and run with
+# select_arm and start_arm standing in: what it would start, without
+# starting anything.
+
+def launch_choice(configured, plug_node):
+    """(the ARM_HARDWARE the stack starts with, what was called)."""
+    text = LAUNCHER.read_text(encoding='utf-8')
+    # The same `if` line also opens arm_power's start, which must never run
+    # here: the block wanted is the one whose first line sets mock.
+    block = re.search(r'^if \[ "\$ARM_CONFIGURED" = mycobot \] && '
+                      r'\[ -n "\$\{ARM_PLUG_NODE:-\}" \]; then\n'
+                      r'  ARM_HARDWARE=mock\n.*?^fi$',
+                      text, re.M | re.S)
+    assert block, 'the launch-time arm choice is not in run_station.sh'
+    assert 'ros2' not in block.group(0) and 'start_stack' not in block.group(0)
+    script = '\n'.join([
+        'set -eu', 'CALLED=',
+        'select_arm() { CALLED="$CALLED select_arm:$ARM_HARDWARE"; }',
+        'start_arm() { CALLED="$CALLED start_arm"; }',
+        'WITH_STACK=1', f'ARM_CONFIGURED={configured}',
+        f'ARM_HARDWARE={configured}', f'ARM_PLUG_NODE={plug_node}',
+        block.group(0),
+        'echo "RESULT $ARM_HARDWARE$CALLED"'])
+    done = subprocess.run(['bash', '-c', script], env=BARE_ENV,
+                          capture_output=True, text=True, timeout=30)
+    line = re.search(r'^RESULT (.*)$', done.stdout, re.M)
+    assert line, done.stdout + done.stderr
+    arm, *called = line.group(1).split()
+    return arm, called
+
+
+def test_with_its_plug_the_real_arm_is_not_connected_at_launch():
+    """The user: "if i want to control the real arm, i will press the button
+    myself." USE THE REAL ARM is arm_power's, and arm_power runs where the
+    plug is named."""
+    assert launch_choice('mycobot', '2') == ('mock', ['select_arm:mock'])
+
+
+def test_without_a_plug_the_real_arm_is_still_connected_at_launch():
+    """No arm_power, no USE THE REAL ARM: launch is the only way to it."""
+    assert launch_choice('mycobot', '') == ('mycobot', ['start_arm'])
+
+
+def test_a_mock_machine_is_left_as_it_was():
+    assert launch_choice('mock', '') == ('mock', [])
+
+
+def test_arm_power_is_started_wherever_the_launch_skips_the_real_arm():
+    """The two conditions must stay the same, or a station could open with
+    no real arm and no button to reach it."""
+    text = LAUNCHER.read_text(encoding='utf-8')
+    condition = 'if [ "$ARM_CONFIGURED" = mycobot ] && [ -n "${ARM_PLUG_NODE:-}" ]; then'
+    blocks = text.split(condition)
+    assert len(blocks) == 3, len(blocks) - 1
+    assert 'ros2 run arm_station arm_power' in blocks[1].split('\nfi\n')[0]
+    assert 'ARM_HARDWARE=mock' in blocks[2].split('\nfi\n')[0]

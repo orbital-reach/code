@@ -363,46 +363,86 @@ def test_a_plug_that_will_not_switch_on_is_tried_then_reported():
     assert arm.calls.count('on') == seq.PLUG_TRIES
 
 
-# --- wake: the icon switches the arm on (D-026) -----------------------------------
+# --- wake: the icon switches the arm on, and flies it on the screen (D-026, D-039) ---
 
 def wake(arm):
     last = seq.wake(arm, arm.report)
     assert 'off' not in arm.calls, 'opening the station cut the power'
+    assert 'swap:real' not in arm.calls, \
+        'opening the station connected the real arm; only USE THE REAL ARM may'
     return last
 
 
-def test_wake_powers_an_arm_whose_plug_is_off_like_turn_arm_on():
+def test_wake_powers_an_arm_whose_plug_is_off_and_stays_on_the_screen():
     arm = FakeArm(plug_on=False, up=False, stack='mock')
-    assert wake(arm) == seq.ON_PARKED
-    # No CHECKING: one plug read, and straight into TURN ARM ON's power-up.
-    assert arm.states == [seq.STARTING, seq.CONNECTING, seq.ON_PARKED]
-    assert arm.calls == ['read', 'on', 'swap:real']
+    assert wake(arm) == seq.ON_SCREEN
+    # No CHECKING: one plug read, then TURN ARM ON's power-up, short of the
+    # real-arm stack.
+    assert arm.states == [seq.STARTING, seq.ON_SCREEN]
+    assert arm.calls == ['read', 'on']
 
 
-def test_wake_waits_for_the_port_as_turn_arm_on_does():
+def test_wake_waits_for_the_port_before_offering_the_real_arm():
+    """USE THE REAL ARM shows at ON_SCREEN: a relay started on a port still
+    held by nvgetty dies (D-024's cycle-1 bug)."""
     arm = FakeArm(plug_on=False, up=False, stack='mock', boots_after=45.0,
                   port_after=40.0)
-    swap_at = []
-    swap = arm.swap_stack
+    said_at = {}
+    report = arm.report
 
-    def swap_stack(mode):
-        swap_at.append(arm.t)
-        return swap(mode)
-    arm.swap_stack = swap_stack
-    wake(arm)
-    assert swap_at[0] >= 45.0 + 40.0 + seq.PORT_SETTLE_S
+    def timed(state):
+        said_at[state] = arm.t
+        report(state)
+    arm.report = timed
+    assert seq.wake(arm, arm.report) == seq.ON_SCREEN
+    assert said_at[seq.ON_SCREEN] >= 45.0 + 40.0 + seq.PORT_SETTLE_S
 
 
-@pytest.mark.parametrize('arm', [
-    FakeArm(stack='mock'),
-    FakeArm(plug_on=True, up=False, stack='mock'),
-], ids=['answering', 'silent, maybe booting'])
-def test_wake_leaves_a_live_plug_to_the_launcher(arm):
-    """An arm that answers is the launcher's to connect; a silent one on a live
-    plug may be booting, and is TURN ARM ON's, with a person watching."""
+def test_wake_puts_an_arm_already_on_on_the_screen():
+    """An arm that answers is not connected either: it rests, unflown."""
+    arm = FakeArm(stack='mock')
+    assert wake(arm) == seq.ON_SCREEN
+    assert arm.states == [seq.ON_SCREEN]
+    assert arm.calls == ['read']
+
+
+def test_wake_waits_for_the_port_of_an_arm_still_starting():
+    arm = FakeArm(stack='mock')
+    arm._port_at = 30.0
+    assert wake(arm) == seq.ON_SCREEN
+    assert arm.states == [seq.STARTING, seq.ON_SCREEN]
+    assert arm.t >= 30.0 + seq.PORT_SETTLE_S
+    assert 'on' not in arm.calls, 'a live plug was switched'
+
+
+def test_wake_leaves_a_silent_computer_on_a_live_plug_alone():
+    """It may be booting, and is TURN ARM ON's, with a person watching."""
+    arm = FakeArm(plug_on=True, up=False, stack='mock')
     assert wake(arm) is None
     assert arm.calls == ['read']
     assert arm.states == []
+
+
+def test_wake_waits_for_the_launchers_screen_stack():
+    """arm_power starts before the launcher's stack; ON_SCREEN with no
+    stack yet would be relabelled OFF by the next idle check."""
+    arm = FakeArm(stack='none')
+    stack_mode = arm.stack_mode
+
+    def later():
+        if arm.t >= 6.0:
+            arm.stack = 'mock'
+        return stack_mode()
+    arm.stack_mode = later
+    assert wake(arm) == seq.ON_SCREEN
+    assert arm.t >= 6.0
+
+
+def test_wake_with_no_screen_stack_leaves_it_to_the_monitor():
+    arm = FakeArm(stack='none')
+    assert wake(arm) is None
+    assert seq.ON_SCREEN not in arm.states
+    assert arm.t >= seq.SCREEN_STACK_TIMEOUT_S
 
 
 def test_wake_says_so_when_the_plug_cannot_be_read():

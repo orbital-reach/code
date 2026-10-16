@@ -198,7 +198,8 @@ def test_using_the_real_arm_again_shows_the_cameras():
 
 def test_turning_the_arm_off_from_the_screen_leaves_the_window_alone():
     v = Views()
-    v.report(arm.ON, arm.ON_SCREEN, arm.CONNECTING, arm.PARKING, arm.STOPPING, arm.OFF)
+    v.report(arm.ON, arm.TO_SCREEN, arm.ON_SCREEN, arm.CONNECTING, arm.PARKING,
+             arm.STOPPING, arm.OFF)
     assert v.turned == ['simulation']
     v.report(arm.STARTING, arm.CONNECTING, arm.ON_PARKED)
     assert v.turned == ['simulation'], 'TURN ARM ON was never the screen button'
@@ -212,6 +213,21 @@ def test_a_first_report_is_history_and_turns_nothing():
     v = Views()
     v.report(arm.ON_PARKED)
     assert v.turned == []
+
+
+def test_the_station_opening_on_the_screen_arm_turns_nothing():
+    # D-039: the arm switched on as the station opens comes up ON_SCREEN
+    # with nobody pressing FLY ON THE SCREEN; USE THE REAL ARM after it
+    # leaves the window where it was too.
+    v = Views()
+    v.report(arm.UNKNOWN, arm.STARTING, arm.ON_SCREEN, arm.CONNECTING, arm.ON_PARKED)
+    assert v.turned == []
+
+
+def test_a_tool_change_on_the_screen_turns_nothing_again():
+    v = Views()
+    v.report(arm.ON, arm.TO_SCREEN, arm.ON_SCREEN, arm.CHANGING_TOOL, arm.ON_SCREEN)
+    assert v.turned == ['simulation']
 
 
 def test_a_failed_switch_turns_nothing():

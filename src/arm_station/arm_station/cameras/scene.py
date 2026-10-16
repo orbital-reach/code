@@ -15,11 +15,13 @@ it back to CAMERAS at any time and it stays there.
 
 - When a mission with a scene opens, since its scene is only on the screen.
 - When FLY ON THE SCREEN has switched to the arm on the screen (arm_power
-  reports ON_SCREEN), since the real arm is then resting and the one being
-  flown is in the simulation. And back to CAMERAS when USE THE REAL ARM
-  has connected the real arm again. Only on a change SEEN, never on a first
-  report: that is history replayed from a latched topic to a restarted
-  station, as control_panel.set_arm_power treats it.
+  reports TO_SCREEN, then ON_SCREEN), since the real arm is then resting and
+  the one being flown is in the simulation. And back to CAMERAS when USE THE
+  REAL ARM has connected the real arm again. Only on a change SEEN, never on
+  a first report: that is history replayed from a latched topic to a
+  restarted station, as control_panel.set_arm_power treats it. And never on
+  an ON_SCREEN nobody switched to: the station opening on the screen arm
+  (D-039), or a tool changed there.
 
 No Qt and no ROS, like sound/director.py: what to publish and how to turn
 the window are handed in, so test_sim_scene.py watches both.
@@ -76,7 +78,7 @@ class ScreenArmViews:
         previous, self._state = self._state, state
         if previous is None or state == previous:
             return
-        if state == arm_sequence.ON_SCREEN:
+        if state == arm_sequence.ON_SCREEN and previous == arm_sequence.TO_SCREEN:
             self._was_on_screen = True
             self._show_simulation()
         elif state in arm_sequence.CONNECTED and self._was_on_screen:

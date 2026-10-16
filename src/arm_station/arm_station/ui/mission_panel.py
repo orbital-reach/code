@@ -108,6 +108,11 @@ class _FlowPage(QWidget):
     The same shape serves all three flying pages, which is also what keeps the
     picture the same size from one step to the next so the panel does not jump
     as a child steps through a mission.
+
+    **No picture, no box.** A page whose mission has no picture for it - none
+    chosen, or one that would not load - hides the picture altogether, and
+    its words move up into the space. An empty frame reads as something
+    broken (asked for 2026-10-15).
     """
 
     def __init__(self, parent=None):
@@ -168,6 +173,11 @@ class _FlowPage(QWidget):
         layout.setSpacing(8)
         layout.addWidget(self.scroll, 1)
         layout.addLayout(self.buttons)
+
+    def show_picture(self, path) -> None:
+        """Show the picture at `path`, or no picture box at all."""
+        self.picture.set_path(path)
+        self.picture.setVisible(self.picture.has_picture)
 
     def set_body(self, text: str) -> None:
         """Show `text`, and put the page back at the top.
@@ -426,7 +436,7 @@ class MissionPanel(QFrame):
         return self._store.image_file(self._mission, relative)
 
     def _render_briefing(self) -> None:
-        self.briefing_page.picture.set_path(
+        self.briefing_page.show_picture(
             self._image_path(self._mission.briefing_image))
         self.briefing_page.heading.setText(self._mission.name)
         self.briefing_page.set_body(self._mission.briefing_text)
@@ -435,7 +445,7 @@ class MissionPanel(QFrame):
         self._stop_reading()
         step = self._mission.steps[index]
         self._step = index
-        self.step_page.picture.set_path(
+        self.step_page.show_picture(
             self._image_path(step.images[0] if step.images else None))
         self.step_page.heading.setText(
             step_counter(index, len(self._mission.steps)))
@@ -448,7 +458,7 @@ class MissionPanel(QFrame):
 
     def _complete(self) -> None:
         self._stop_reading()
-        self.complete_page.picture.set_path(
+        self.complete_page.show_picture(
             self._image_path(self._mission.complete_image))
         self.complete_page.heading.setText(COMPLETE_HEADLINE)
         self.complete_page.set_body(self._mission.name)

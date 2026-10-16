@@ -29,10 +29,14 @@
 # WHICH ARM is per machine, like the ROS domain: ARM_HARDWARE in ros.env.
 #   ARM_HARDWARE=mock      mock hardware (the default, and what a machine
 #                          with no line gets)
-#   ARM_HARDWARE=mycobot   the real myCobot 280 at MYCOBOT_HOST: this script
-#                          starts its relay over ssh first, and stops it last.
-#                          If the arm cannot be reached, or its relay will not
-#                          start, the station says so and runs on mock - the
+#   ARM_HARDWARE=mycobot   the real myCobot 280 at MYCOBOT_HOST. With its plug
+#                          (ARM_PLUG_NODE) the station opens on the arm on the
+#                          screen, the real one on and resting, and connects it
+#                          only when USE THE REAL ARM is pressed (D-039).
+#                          Without a plug there is no such button, so this
+#                          script starts its relay over ssh first, and stops it
+#                          last. If the arm cannot be reached, or its relay will
+#                          not start, the station says so and runs on mock - the
 #                          exhibit works with the arm unplugged.
 # The environment wins, so `ARM_HARDWARE=mock scripts/run_station.sh` runs one
 # session without the arm - for when it is unplugged, or has gone home.
@@ -164,8 +168,12 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "    ros.env         : $ARM_STATION_ROS_ENV$([ -f "$ARM_STATION_ROS_ENV" ] || echo ' (missing)')"
   echo "    dds profile     : ${FASTRTPS_DEFAULT_PROFILES_FILE:-none$([ -n "${ARM_DDS_PROFILE:-}" ] && echo ' (ARM_DDS_PROFILE set, but its address is not up)')}"
   # Reported, never contacted: --check starts nothing and reaches nothing.
-  if [ "$ARM_HARDWARE" = mycobot ]; then
+  if [ "$ARM_HARDWARE" = mycobot ] && [ -n "${ARM_PLUG_NODE:-}" ]; then
+    echo "    arm             : mycobot at $MYCOBOT_HOST:${MYCOBOT_PORT:-9000} (opens on the arm on the screen; USE THE REAL ARM connects it)"
+  elif [ "$ARM_HARDWARE" = mycobot ]; then
     echo "    arm             : mycobot at $MYCOBOT_HOST:${MYCOBOT_PORT:-9000} (its relay is started over ssh; mock if the arm cannot be reached)"
+  fi
+  if [ "$ARM_HARDWARE" = mycobot ]; then
     echo "    end effector    : $ARM_END_EFFECTOR (the station's last choice, else ARM_END_EFFECTOR in ros.env)"
     if [ -n "${ARM_PLUG_NODE:-}" ]; then
       echo "    arm power       : Matter plug node $ARM_PLUG_NODE (TURN ARM ON / OFF)"
@@ -225,10 +233,8 @@ trap cleanup EXIT INT TERM HUP
 # The power nodes FIRST, before the arm's relay and the stack: the icon
 # switches the camera Pi and the arm on as it is clicked, not once the GUI is
 # up (D-026). The arm is the slowest thing here, about two minutes from its
-# plug to connected. Each touches only a plug that reads OFF, so a camera Pi
-# or an arm that is already on is left to the rest of this script. No race
-# with start_arm below: its ssh gives up after 5 s (ConnectTimeout), and an
-# arm switched on now answers 40-46 s later (mycobot-hardware.md s13).
+# plug to a usable port. Each touches only a plug that reads OFF, so a camera
+# Pi that is already on is left to the rest of this script.
 #
 # What the RESTART CAMERAS button asks for: SSH to the camera Pi, and the
 # Matter plug its power brick is on, through chip-tool. docs/remote-power.md
@@ -243,8 +249,9 @@ ros2 run arm_station camera_pi_power --ros-args -p wake_on_start:=true \
 # machine has the real arm AND names its plug - ARM_CONFIGURED, not
 # ARM_HARDWARE, so an arm that is off at launch can still be turned on.
 # Elsewhere the button stays unpressable and says so. power_on_start switches
-# an arm whose plug is off on now; it then stays at rest until someone
-# presses Go home (D-026).
+# an arm whose plug is off on now (D-026), and then says ON_SCREEN: the
+# station flies the arm on the screen, the real one stays at rest, and USE
+# THE REAL ARM connects it (D-039).
 if [ "$ARM_CONFIGURED" = mycobot ] && [ -n "${ARM_PLUG_NODE:-}" ]; then
   echo "starting arm power..."
   ros2 run arm_station arm_power --ros-args \
@@ -273,8 +280,15 @@ echo "starting sound..."
 ros2 run arm_station sound \
   > "${TMPDIR:-/tmp}/arm_station_sound.log" 2>&1 < /dev/null &
 
-# start_arm, and the relay it starts, are in arm_stack.sh (sourced above).
-if [ "$WITH_STACK" -eq 1 ] && [ "$ARM_HARDWARE" = mycobot ]; then
+# The station opens on the arm on the screen wherever arm_power runs (D-039):
+# the real arm is switched on and left resting, and only USE THE REAL ARM
+# connects it, when someone presses it. Without a plug there is no such
+# button, so the arm is connected here, as it always was: start_arm, and the
+# relay it starts, are in arm_stack.sh (sourced above).
+if [ "$ARM_CONFIGURED" = mycobot ] && [ -n "${ARM_PLUG_NODE:-}" ]; then
+  ARM_HARDWARE=mock
+  select_arm
+elif [ "$WITH_STACK" -eq 1 ] && [ "$ARM_HARDWARE" = mycobot ]; then
   start_arm
 fi
 

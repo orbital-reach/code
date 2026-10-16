@@ -11,7 +11,9 @@ when ros.env says this machine has the real arm and names its plug
 TURN ARM ON / TURN ARM OFF publish a request and this node does the plug, the
 SSH and the stack swap. A physical control panel can publish the same request.
 With `power_on_start`, which only run_station.sh passes, it also switches an
-arm whose plug is OFF on as it starts: the icon turns the arm on (D-026).
+arm whose plug is OFF on as it starts: the icon turns the arm on (D-026). The
+station then flies the arm on the screen, ON_SCREEN, with the real arm on and
+resting, until USE THE REAL ARM is pressed (D-039).
 
     /station/arm/power_request   std_msgs/Bool    in   true = on; volatile, never latched
     /station/arm/screen_request  std_msgs/Bool    in   true = fly the arm on the
@@ -356,7 +358,8 @@ class ArmPower(Node):
         # What is on the flange (ARM_END_EFFECTOR, passed by run_station.sh):
         # it picks the park pose, as it does for teleop.
         end_effector = str(self.declare_parameter('end_effector', 'none').value or 'none')
-        # Off unless asked: only the station's launcher switches the arm on.
+        # Off unless asked: only the station's launcher switches the arm on,
+        # and opens on the screen arm beside it (D-039).
         self._power_on_start = bool(
             self.declare_parameter('power_on_start', False).value)
 
