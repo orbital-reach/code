@@ -60,9 +60,9 @@ D-040):
 layout knows sticks, holds and presses. The panel's toggles, its
 3-position switches and the speed pot's three bands are positions, not
 presses. The panel re-asserts each one whenever the station reports
-something else. That is "the switch wins". It also covers a trap the
-gamepad has: every new arm stack starts in Fly the hand
-(`gamepad.md` s6), and the mode switch puts it back at once.
+something else. That is "the switch wins". It also covers every new arm
+stack, which starts in Point the head (D-041) whatever the mode switch
+says: the switch puts its own mode back at once.
 
 ## 3. Each control, mapped
 
@@ -76,7 +76,7 @@ gamepad has: every new arm stack starts in Fly the hand
 | T1 monitors + GUI | On: monitors on, and the station starts once the host is up. Off: SHUT DOWN (user, 2026-10-15) | The icon's command (`run_station.sh`); SHUT DOWN's order (`power/shutdown.py`, D-025) | A SHUT DOWN *request* the `panel` node can send: today only the GUI's button starts it. Monitors: a relay on the panel, or DPMS from the host |
 | T2 camera feed | Shows or hides the feeds in the GUI. The cameras keep running | The camera tiles | A latched enable the GUI obeys, with a tile that says the feed is switched off |
 | T3 lights | An enable (user, 2026-10-15): on, the lights do what the mission or the default white says; off, dark whatever the mission says. A fun control, not a power switch | The `lights` node and `/station/lights/scene` (D-030) | A latched enable. The node keeps the scene, sends dark while off, and re-sends the scene when on |
-| T4 real arm | On: the real arm. Off: the screen arm, with the real arm parked and still | FLY ON THE SCREEN / USE THE REAL ARM, `/station/arm/screen_request` (D-028); the station opens on the screen arm (D-039) | Asserted from the switch. **Its position at start-up is not a request** (section 8, question 1). D-028's way back to the real arm has not yet run on the arm |
+| T4 real arm | On: the real arm. Off: the screen arm, with the real arm parked and still | FLY ON THE SCREEN / USE THE REAL ARM, `/station/arm/screen_request` (D-028); the station opens on the screen arm (D-039) | Asserted from the switch, **at start-up too**: found on, it connects the real arm, because the switch is a person asking (user, 2026-10-15; narrows D-039). D-028's way back to the real arm has not yet run on the arm |
 | T5 panel input | Switches everything on the panel that drives the arm on or off | The gamepad's `on_off` (the Logitech button) | A position instead of a press |
 | Move joystick | Point the head: left/right, up/down (`linear_y`, `linear_z`) | Gamepad `sticks` | No trigger layers: each stick has one job |
 | Aim joystick | Point the head: `head_turn`, `head_nod` | " | " |
@@ -86,12 +86,12 @@ gamepad has: every new arm stack starts in Fly the hand
 | Swing left / right | Hold `head_swing` at +1 / -1 | " | None |
 | Open / Close gripper | Hold `gripper` at +1 / -1 | " | None |
 | Encoder | Spins the gripper only while it turns (`head_spin`) | The D-pad spin | Each detent holds the spin for a short time |
-| Help | First press: the arm freezes, L5 and the overhead teacher light come on. Second press: off | `/joy` halt (button 6); `/station/attention` (D-034) | A help latch the station reports. Attention then has two causes; D-034 says a light that needs more than on and off gets an `arm_interfaces` message, not a second meaning for the Bool |
+| Help | First press: the arm freezes, L5 and the overhead teacher light come on. Second press, by anyone: the arm unfreezes and both lights go off (user, 2026-10-15) | `/joy` halt (button 6); `/station/attention` (D-034) | A help latch the station reports. Attention then has two causes; D-034 says a light that needs more than on and off gets an `arm_interfaces` message, not a second meaning for the Bool |
 | Go home | `go_home` (button 10) | Gamepad press | None |
 | Go to rest | `park` (button 18), to the tool's rest pose (D-035) | " | None |
 | Switch joint | The next joint, wrapping | Gamepad `next_joint` | None |
 | Head switch | Free / Point down / Keep level, and **it holds** (user, 2026-10-15) | `/arm_teleop/set_heading_lock` (`none`, `ground-facing`, `ground-parallel`) | Today aiming releases a lock. Another session is changing that (2026-10-15); the panel needs that change |
-| Mode switch | One joint / Point the head / Assisted | `/arm_teleop/set_mode` | Assisted does not exist: there the arm holds still and the log says so. Fly the hand is not on the panel |
+| Mode switch | One joint / Point the head / Assisted | `/arm_teleop/set_mode` | Assisted does not exist: there the arm holds still and the log says so. Fly the hand is retired (D-041) |
 | Pot 1 | The station host's output volume | The `sound` node owns the speakers (D-033) | A volume request the sound node applies to the output device (`wpctl set-volume @DEFAULT_AUDIO_SINK@`), never to its own streams: WirePlumber remembers stream volumes (`sound.md`) |
 | Pot 2 | Speed, in three bands with some hysteresis | Absolute buttons 15-17 (D-022) | Re-asserted after a restart, because every start is Normal. D-022 rejected a continuous slider; three bands that press absolute buttons is what it chose |
 | Pot 3 | Undecided | none | Read and published, used by nothing yet |
@@ -150,8 +150,9 @@ These are written down elsewhere in the repo and apply here.
   own liveness, as the gamepad has. `CONTROLS_DISCONNECTED` in
   `student_logs.yaml` already tells students to check the control panel's
   cable.
-- **Every new arm stack starts in Fly the hand, at Normal speed** (`gamepad.md`
-  s6). The mode switch and the speed pot re-assert after it.
+- **Every new arm stack starts in Point the head, at Normal speed** (D-041;
+  before 2026-10-15 it was Fly the hand, `gamepad.md` s6). The mode switch
+  and the speed pot re-assert after it.
 - **Measuring the panel takes care.** The F310's mapping took five runs
   (`gamepad.md` s3): ask for one direction at a time, with a release
   between, and end the turn while the person presses.
@@ -261,13 +262,11 @@ reserved for it.
 
 For the user or the teachers. None blocks step 1.
 
-1. **T4 found on at start-up.** D-039: the station opens on the screen arm,
-   and the real arm waits for a person. A T4 left on would connect the real
-   arm at launch. Proposed: its position at start-up is not a request; it
-   must be moved. (The gamepad's rule: a gamepad plugged back in with a
-   stick knocked over does nothing.)
-2. **Help, second press.** Does it also unfreeze the arm? Can a student
-   clear it, or only a teacher (the PIN)?
+1. ~~**T4 found on at start-up.**~~ **Decided 2026-10-15 (user):** a T4
+   found on at start-up connects the real arm. The switch is a person
+   asking for the real arm, which is what D-039 waits for.
+2. ~~**Help, second press.**~~ **Decided 2026-10-15 (user):** it unfreezes
+   the arm and puts both lights out, and anyone can press it.
 3. **L3 on the screen arm** (ON_SCREEN): off, solid, or something else?
 4. **The mission clock** starts at the briefing or at START MISSION?
 5. **The speed display's unit**: mm/s fits three digits at the speeds in

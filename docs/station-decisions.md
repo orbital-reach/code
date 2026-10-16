@@ -2040,6 +2040,11 @@ TURN ARM OFF from there connects first, as it does from the screen arm
 machine, which needs only a ros.env switch; an exhibit day where the first
 operator does not know to press USE THE REAL ARM.
 
+**Narrowed 2026-10-15 by D-040:** the physical control panel's real-arm
+toggle, found on at start-up, connects the real arm. The user: the
+switch set to the physical robot "counts as the user wanted to control
+physical arm immediately".
+
 ### D-040 · A physical control panel: a dumb panel, its own driver node, and the gamepad's route to the arm
 *2026-10-15. Planned, nothing built. The plan and the open questions:
 `docs/control-panel.md`.*
@@ -2082,7 +2087,10 @@ USB or on the switch, is not known yet.
   the lights do what the mission or the default white says; off, dark); the
   head switch holds what it says (a teleop change another session is
   making); an open door freezes the real arm and lights the door light;
-  switch 1 off is SHUT DOWN (D-025).
+  switch 1 off is SHUT DOWN (D-025). Later the same day: T4 found on at
+  start-up connects the real arm, since the switch is a person asking
+  (this narrows D-039); and Help's second press unfreezes the arm and
+  can be made by anyone.
 - **D-006's "the Arduino is a `/joy` publisher" is superseded.** The
   panel's bridge does not publish `/joy`, and it does not live in
   `arm_teleop`.

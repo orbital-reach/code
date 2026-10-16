@@ -2076,7 +2076,8 @@ A panel without a panel:
   a confirmation listing what changes when it is lifted
 
 The station features it needs (each useful on its own):
-- [ ] Help: freeze, a latch the station reports, and the teacher light
+- [ ] Help: freeze, a latch the station reports, and the teacher light; a
+  second press, by anyone, unfreezes and puts the lights out
 - [ ] The lights enable (T3), obeyed by the `lights` node
 - [ ] The camera feed enable (T2), obeyed by the camera tiles
 - [ ] Camera feed liveness on a topic (for L2)
