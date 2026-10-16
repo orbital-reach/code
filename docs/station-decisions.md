@@ -1990,3 +1990,47 @@ tight, or the 8 mm bracket offset showing); a scene that needs pushing or
 knocking over, which rules cannot fake well; the user wanting teachers to
 pick a scene in Options, which needs only a dropdown, since the field is
 already in the file.
+
+### D-039 · The station opens on the arm on the screen; the real arm waits for USE THE REAL ARM
+*2026-10-15. Built the same day, tested headless against fakes; not yet
+run from the icon on the arm.*
+
+The user: "when the gui boots up the arm, it should not automatically
+switch to physically controlling the arm. if i want to control the real
+arm, i will press the button myself." Until now the icon connected the real
+arm whenever it could: `run_station.sh` started its relay and the real-arm
+stack for an arm that answered, and `wake` (D-026) connected an arm it had
+just switched on.
+
+**Decided:**
+- **Where `arm_power` runs (`ARM_HARDWARE=mycobot` and `ARM_PLUG_NODE`),
+  the launcher starts the mock stack, always.** It no longer starts the
+  arm's relay. The arm on the screen carries the station's tool, as
+  `arm_stack.sh mock` gives it.
+- **`wake` ends at ON_SCREEN, never at a real-arm stack.** An OFF plug is
+  switched on as before; it boots and its serial port is waited for, so
+  that USE THE REAL ARM, which shows at ON_SCREEN, does not start a relay on
+  a port nvgetty still holds (D-024's cycle-1 bug). An arm that already
+  answers is checked for its port and put ON_SCREEN at once. A silent
+  computer on a live plug is still left alone. `wake` waits for the
+  launcher's screen stack before saying ON_SCREEN, because `arm_power`
+  starts first and its idle check reads "no stack" as OFF.
+- **USE THE REAL ARM is the only way to the real arm from the icon**, and
+  it presses nothing: the arm connects where it rests (D-028), and Go home
+  is the operator's. TURN ARM ON is unchanged: it is a person asking for the
+  real arm, and its confirmation says the arm then goes home.
+- **The cameras window turns to SIMULATION only after TO_SCREEN.** ON_SCREEN
+  at the station's opening is nobody's switch, and nor is a tool change on
+  the screen (D-038's rule, narrowed).
+- **No plug, no change.** Without `arm_power` there is no USE THE REAL ARM,
+  so a machine with the real arm and no plug still connects it at launch.
+
+**Known consequences:** an arm switched on by the icon is never seen by the
+real stack until someone presses USE THE REAL ARM, so the station cannot
+say whether it is parked; ON_SCREEN's "resting" means "not being driven".
+TURN ARM OFF from there connects first, as it does from the screen arm
+(D-028).
+
+**What would overturn it:** the user wanting the real arm at launch on some
+machine, which needs only a ros.env switch; an exhibit day where the first
+operator does not know to press USE THE REAL ARM.
