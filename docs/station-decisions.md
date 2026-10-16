@@ -2114,8 +2114,9 @@ station host off (the user, later on 2026-10-15: "the first toggle switch
 keyswitch is responsible for shutting the computer down and powering off
 the panel"). SHUT DOWN and T1 still leave it on, as D-025 chose. Key off
 with the station running runs SHUT DOWN first, so the arm parks before
-anything loses power. Whether anything should stop the key from powering
-off a computer someone is working on is open. Panel control of the
+anything loses power. Only a turn of the key to off counts: a host
+started by its own power button while the key is off is left alone,
+which is the maintenance route (the user, same day). Panel control of the
 arm needs the GUI running, which switch 1 guarantees, and inherits the GUI
 timer's unmeasured jitter, as the gamepad does.
 

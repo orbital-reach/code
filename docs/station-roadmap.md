@@ -2118,8 +2118,9 @@ Boot and power:
 - [ ] The `panel` node as a user service, started at boot
 - [ ] T1 on starts the station; T1 off runs SHUT DOWN
 - [ ] Key off: SHUT DOWN if the station is running, then the host shuts down
-  and the panel goes dark. The key wired as a signal, agreed with the
-  builder
+  and the panel goes dark. Only a turn to off counts (a host started by
+  its own button with the key off is left alone). The key wired as a
+  signal to the panel's board, agreed with the builder
 - [ ] The monitors
 
 The real panel:

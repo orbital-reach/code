@@ -522,7 +522,10 @@ editing. Nothing broke, because it was caught early. Two rules:
   session's staged files under its message (undone at once with
   `git reset --soft HEAD~1`, which leaves their index as it was). Commit
   with `git commit --only <your paths>`, and read `git diff --cached --stat`
-  in its own call before committing, never chained to the commit.
+  in its own call before committing, never chained to the commit. The
+  staging session's side of the same incident is "The index is shared
+  too", below: `--only` protects the committer, staging and committing
+  in one call protects the stager.
 - **It works the other way too: commit your own doc edits promptly.** On
   2026-10-12 a session left a note in `docs/gripper-handoff.md` uncommitted
   while it ran a test; a peer staged the whole file and shipped the note
