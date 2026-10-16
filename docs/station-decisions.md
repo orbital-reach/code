@@ -2034,3 +2034,72 @@ TURN ARM OFF from there connects first, as it does from the screen arm
 **What would overturn it:** the user wanting the real arm at launch on some
 machine, which needs only a ros.env switch; an exhibit day where the first
 operator does not know to press USE THE REAL ARM.
+
+### D-040 · A physical control panel: a dumb panel, its own driver node, and the gamepad's route to the arm
+*2026-10-15. Planned, nothing built. The plan and the open questions:
+`docs/control-panel.md`.*
+
+The students will fly the arm from a custom control panel: a key switch,
+five toggles, three joysticks, about ten buttons and an encoder, two
+3-position switches, three slide pots, three 7-segment displays and five
+lights. Someone else is wiring it, and whether it is a Pi or an Arduino, on
+USB or on the switch, is not known yet.
+
+**Decided:**
+- **The panel is dumb.** Its microcontroller reports raw state (ADC counts,
+  switch positions, the encoder as a running count) and takes light and
+  display commands. Every meaning lives on the station host, in YAML, so a
+  layout change is not a reflash by someone else, and everything can be
+  tested before the hardware exists. The interface is text lines, the same
+  over USB serial and over TCP. The panel never runs ROS.
+- **One node owns the device, `panel_driver`** (invariant 5), the way
+  `magnet_driver` owns the magnet's ESP32 (D-037).
+- **The panel drives the arm through the on-screen panel, as the gamepad
+  does** (D-027): to the GUI it is a second gamepad layout. D-027 named the
+  panel as the point to build a `/joy` mux. Not yet: one input device is ON
+  at a time, so one device still feeds the on-screen panel. A mux is due
+  when two must be ON together.
+- **Switches are absolute, and the switch wins.** The mode, the head lock,
+  the speed pot's three bands, real arm or screen arm, and panel input on
+  or off are each re-asserted whenever the station reports something else,
+  which also covers every new arm stack starting in Fly the hand.
+- **Unless the panel is ignored.** IGNORE CONTROL PANEL, in Options behind
+  the PIN (D-032), stops everything the panel's inputs ask for and gives the
+  on-screen controls back; the panel's lights and displays go on showing
+  the real state. Lifting it re-asserts the switches only after a
+  confirmation that lists what will change. It survives a restart, kept
+  under `~/.config/arm_station/`. Asked for by the user on 2026-10-15, for a
+  stuck switch, a broken panel, or a teacher taking over.
+- **The station half runs in its own `panel` node, started at boot**, not
+  in the GUI: the panel's lights must work before the GUI exists, switch 1
+  starts the GUI, and switch 1 off must outlive it.
+- **The user's choices, 2026-10-15:** the lights toggle is an enable (on,
+  the lights do what the mission or the default white says; off, dark); the
+  head switch holds what it says (a teleop change another session is
+  making); an open door freezes the real arm and lights the door light;
+  switch 1 off is SHUT DOWN (D-025).
+- **D-006's "the Arduino is a `/joy` publisher" is superseded.** The
+  panel's bridge does not publish `/joy`, and it does not live in
+  `arm_teleop`.
+
+**Rejected:**
+- *The panel publishing `/joy` itself* (D-006 as written). The on-screen
+  panel publishes every tick, and two publishers interleave (D-027).
+- *A smart panel* that turns presses into requests itself. Every change
+  would be firmware someone else has to flash, and nothing could be tried
+  before the panel exists.
+- *ROS on a panel Pi.* The domain, the DDS profile and an `arm_interfaces`
+  build on one more machine (`camera-pipeline.md` s9), for a few dozen
+  inputs that fit in a text line.
+- *The station half inside the GUI*, for the boot-order reason above.
+
+**Known consequences:** the key switch turning the station host off
+reverses D-025's "the station host stays on", and needs a maintenance
+override so a working session is not cut off (open). Panel control of the
+arm needs the GUI running, which switch 1 guarantees, and inherits the GUI
+timer's unmeasured jitter, as the gamepad does.
+
+**What would overturn it:** the panel arriving as a device that speaks
+something else, such as a USB HID gamepad (then the driver reads that, and
+the rest stands); two input devices needing to be ON at once (build the
+mux); latency through the GUI that a student can feel, once measured.
