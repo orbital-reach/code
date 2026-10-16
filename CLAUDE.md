@@ -578,6 +578,12 @@ editing. Nothing broke, because it was caught early. Two rules:
 
   Your part also has to go into the working copy, beside theirs. When the
   hunks interleave, this does not apply: ask the user, as above.
+  **HEAD can move while you work: take it in the same call as the commit.**
+  On 2026-10-15 the `git show HEAD:...` was made, tests ran, and meanwhile
+  the peer committed the same file (`87c2bc1`); the commit then put the old
+  HEAD back and removed 94 of the peer's lines (`9ccc81c`; `5e4c050`
+  restored them). `git show --stat HEAD` after the commit showed it: a
+  file you only added to cannot have deletions.
 
 A symlink-installed package makes this worse: a saved edit is live at once for
 every session and for the desktop icon. `docs/station-gui-testing.md` section
