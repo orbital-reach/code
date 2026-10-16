@@ -1493,10 +1493,26 @@ THE SCREEN to turn the cameras window to SIMULATION, on 2026-10-15.
 - [x] Opening a mission with a scene turns the cameras window to
   SIMULATION; so does FLY ON THE SCREEN on reaching ON_SCREEN; USE THE REAL
   ARM turns it back to CAMERAS. Once each, on changes seen live
-- [ ] Flown by a person, from the icon, on the mock arm and on the real one.
-  Nothing here has been flown by hand: the evidence below is scripted
-- [ ] The station restarted from the icon, so the running station picks this
+- [x] Flown by a person, from the icon, on the screen arm (2026-10-15, the
+  user): the tower was built (`twin_scene: goal - blue_block on red_block
+  on green_block` in the twin's log). Not on the real arm.
+- [x] The station restarted from the icon, so the running station picks this
   up (it was running the old code the whole time)
+- [x] **Grabbing anywhere between the open jaws** (2026-10-15). The user
+  could not grip reliably with the flexible gripper, which opens to 141 mm
+  while the rule wanted the grasp point within 8 mm of the block. Now a
+  block whose centre was between the jaws when they started closing, along
+  the line they close on (tcp x, both grippers, pinned on the URDF), is
+  picked up and pushed onto that line; jaws open less than twice the block
+  change nothing. A close on nothing is logged in the twin's log as
+  `closed on nothing; nearest ... at x, y, z mm`, so the next miss is a
+  measurement. The cause of the user's misses is still an inference from
+  the geometry: no miss had been recorded.
+- [x] **No green boxes on the walls** (2026-10-15, the user asked). They were
+  the simulated cameras' own bodies, 25 mm green boards, each seen by the
+  others; from the overhead view they fall outside the floor. The static
+  camera macro has no visual now. The wrist camera's board, on the twin's
+  bracket only, is still drawn.
 - [ ] Space decor for the scene (secondary, by the user's word); more scenes
 - [ ] A full simulator (`run_sim.sh`) shows its own world, not the scene: the
   twin, and so `twin_scene`, is not started there. Open

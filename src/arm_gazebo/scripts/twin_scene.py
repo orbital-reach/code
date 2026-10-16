@@ -95,6 +95,7 @@ class TwinScene(Node):
         self._positions = {}
         self._hold = None
         self._hold_sent_at = -math.inf
+        self._missed = None          # the world's last miss, once logged
 
         self.create_subscription(String, SCENE_TOPIC, self._on_scene, LATCHED)
         self.create_subscription(JointState, '/joint_states', self._on_states, 10)
@@ -230,6 +231,17 @@ class TwinScene(Node):
                 self.get_logger().info(f'twin_scene: picked up {held.thing.name}')
             else:
                 self.get_logger().info(f'twin_scene: let go of {held_before.thing.name}')
+        if world.missed is not None and world.missed is not self._missed:
+            # A close on nothing, said once, in mm: where the nearest block
+            # was from the grasp point, along the jaws' line (x), across it
+            # (y) and along the tool (z), and how wide the jaws had opened.
+            self._missed = world.missed
+            name, (x, y, z), opened = world.missed
+            opened = f'{opened * 1000:.0f} mm' if opened is not None else 'unknown'
+            self.get_logger().info(
+                f'twin_scene: closed on nothing; nearest {name} at '
+                f'x {x * 1000:+.0f}, y {y * 1000:+.0f}, z {z * 1000:+.0f} mm '
+                f'from the grasp point, jaws opened {opened}')
         if moved:
             self._send_poses(moved)
         self._set_hold(world.hold_position(self._jaws), now)

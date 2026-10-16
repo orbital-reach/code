@@ -17,6 +17,17 @@ out here each tick and shown by moving the blocks:
   shut when they reach a block pass through it, as they would bump it on the
   real arm. While held it moves with the `tcp`, and the twin's jaws are held
   at its width (`hold_position`), so they are seen gripping it.
+- **Anywhere between the open jaws counts** (2026-10-15, the user could not
+  grip with the flexible gripper). Along the line the jaws close on, the
+  `tcp`'s x axis on both grippers, a block whose centre was between them
+  when they started closing is picked up and moved onto that line, as real
+  jaws would push it. The flexible gripper opens to 141 mm, and "inside the
+  block" alone missed blocks plainly between its jaws. Jaws open less than
+  twice the block's width change nothing: there a jaw would come down on
+  the block, not beside it.
+- **A close on nothing is recorded** (`missed`): the nearest block, where it
+  was from the `tcp`, and how wide the jaws had been, so a miss can be
+  measured rather than guessed.
 - **A block let go of falls straight down**, upright, onto the highest thing
   under its centre: a platform, another block, or the floor. If its centre
   is off the edge of what it would land on, it tips off that and falls past.
@@ -518,6 +529,12 @@ class SceneWorld:
             self.blocks[thing.name] = block
             self._settle_at_start(block, now)
         self._last_gap = None
+        # How wide the jaws were when they last started closing: the span a
+        # close sweeps a block in from.
+        self._open_gap = None
+        # The last close that picked nothing up: (block name, its centre in
+        # the tcp's frame in m, the open gap in m). None until one happens.
+        self.missed = None
         self._last_time = now
 
     # --- starting places --------------------------------------------------
@@ -611,6 +628,23 @@ class SceneWorld:
             return None
         return jaws.position_for(held.thing.grip_width)
 
+    def _swept_point(self, block, tcp):
+        """The point of the jaws' line nearest `block`, within the sweep.
+
+        The jaws close along the tcp's x axis. A block whose centre is
+        between them as they open (`_open_gap`) is pushed onto their line, so
+        the grasp point is tested anywhere along it as far as the opening
+        allows beyond the block's own half width. Returns (point, offset
+        along the line from the tcp to the block's centre).
+        """
+        axis, origin = tcp[:3, 0], tcp[:3, 3]
+        along = float((block.pose[:3, 3] - origin) @ axis)
+        reach = 0.0
+        if self._open_gap is not None:
+            width = block.thing.grip_width
+            reach = max(0.0, (self._open_gap - width) / 2.0 - width / 2.0)
+        return origin + max(-reach, min(reach, along)) * axis, along
+
     def _inside(self, block, tcp_position) -> bool:
         local = np.linalg.inv(block.pose) @ np.append(tcp_position, 1.0)
         size = block.thing.size
@@ -645,17 +679,32 @@ class SceneWorld:
             held.pose = tcp @ held.grip
             moved.add(held.thing.name)
 
+        if gap is not None and (self._last_gap is None or gap >= self._last_gap):
+            # Opening, or still: a close from here sweeps this wide.
+            self._open_gap = gap
         if held is None and tcp is not None and gap is not None \
                 and self._last_gap is not None:
-            closing = [b for b in self.blocks.values()
+            crossed = [b for b in self.blocks.values()
                        if b.state != HELD
-                       and self._last_gap > b.thing.grip_width + GRAB_SLACK >= gap
-                       and self._inside(b, tcp[:3, 3])]
+                       and self._last_gap > b.thing.grip_width + GRAB_SLACK >= gap]
+            closing = [b for b in crossed
+                       if self._inside(b, self._swept_point(b, tcp)[0])]
             if closing:
                 grab = min(closing, key=lambda b: np.linalg.norm(
                     b.pose[:3, 3] - tcp[:3, 3]))
+                # Onto the jaws' line, as closing jaws push it.
+                along = self._swept_point(grab, tcp)[1]
+                grab.pose = grab.pose.copy()
+                grab.pose[:3, 3] -= along * tcp[:3, 0]
                 grab.state, grab.support, grab.speed = HELD, None, 0.0
                 grab.grip = np.linalg.inv(tcp) @ grab.pose
+                moved.add(grab.thing.name)
+            elif crossed:
+                near = min(crossed, key=lambda b: np.linalg.norm(
+                    b.pose[:3, 3] - tcp[:3, 3]))
+                local = (np.linalg.inv(tcp) @ np.append(near.pose[:3, 3], 1.0))[:3]
+                self.missed = (near.thing.name, tuple(float(v) for v in local),
+                               self._open_gap)
         if gap is not None:
             self._last_gap = gap
 

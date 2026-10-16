@@ -39,12 +39,13 @@
          with a camera on a wall, and giving it collision geometry would put
          an invisible box inside the enclosure for the arm to bump into. Mass
          is the sdformat minimum - links with no mass are dropped, AND so are
-         the joints attached to them. -->
+         the joints attached to them.
+
+         NO VISUAL either (2026-10-15). It was a green 25 mm board, and every
+         simulated view saw the other cameras' boards: green blocks on the
+         walls and, from above, past them. The user asked why they were
+         there; nothing in the picture should be a camera. -->
     <link name="${id}_camera_link">
-      <visual>
-        <geometry><box size="0.025 0.025 0.012"/></geometry>
-        <material name="camera_board"><color rgba="0.10 0.35 0.15 1.0"/></material>
-      </visual>
       <xacro:box_inertial mass="0.001" x="0.025" y="0.025" z="0.012"/>
     </link>
     <joint name="${id}_camera_joint" type="fixed">

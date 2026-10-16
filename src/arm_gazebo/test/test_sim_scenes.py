@@ -112,8 +112,8 @@ class Player:
         self.tcp = tcp_at(x, y, z)
         self.tick()
 
-    def grip(self):
-        for gap in np.linspace(OPEN, CLOSED, 6):
+    def grip(self, opened=OPEN):
+        for gap in np.linspace(opened, CLOSED, 6):
             self.gap = gap
             self.tick()
 
@@ -182,6 +182,94 @@ def test_a_little_off_centre_still_counts():
     p.move(0.2 + BLOCK / 2 + ss.GRAB_TOLERANCE_XY - 0.002, 0.1, 0.05)
     p.grip()
     assert p.world.held is p.block('a')
+
+
+# --- anywhere between the open jaws (2026-10-15) ---------------------------------
+
+# The flexible gripper fully open, at the tcp (sim_scenes.JAWS).
+WIDE = 0.141
+
+
+def test_a_block_between_wide_open_jaws_is_picked_up_and_centred():
+    """40 mm off along the jaws' line: outside the block, inside the jaws."""
+    p = Player(small_scene())
+    p.move(0.2 + 0.040, 0.1, 0.05)
+    p.gap = WIDE
+    p.tick()
+    p.grip(opened=WIDE)
+    assert p.world.held is p.block('a')
+    # Pushed onto the jaws' line, as closing jaws would push it.
+    assert centre(p.block('a'))[:2] == pytest.approx([0.24, 0.1])
+    p.move(0.15, 0.0, 0.12)
+    assert centre(p.block('a')) == pytest.approx([0.15, 0.0, 0.12])
+
+
+def test_the_wide_sweep_is_along_the_jaws_only():
+    """Across the jaws' line the pads are no wider than before."""
+    p = Player(small_scene())
+    p.move(0.2, 0.1 + 0.040, 0.05)
+    p.gap = WIDE
+    p.tick()
+    p.grip(opened=WIDE)
+    assert p.world.held is None
+
+
+def test_beyond_the_open_jaws_is_still_a_miss():
+    reach = (WIDE - BLOCK) / 2.0 + ss.GRAB_TOLERANCE_XY
+    p = Player(small_scene())
+    p.move(0.2 + reach + 0.004, 0.1, 0.05)
+    p.gap = WIDE
+    p.tick()
+    p.grip(opened=WIDE)
+    assert p.world.held is None
+
+
+def test_the_sweep_is_from_where_the_jaws_started_closing():
+    """Opened wide, closed to 50 mm, then moved over: the jaws now span 50."""
+    p = Player(small_scene())
+    p.gap = WIDE
+    p.tick()
+    p.gap = 0.050
+    p.tick()
+    p.move(0.2 + 0.040, 0.1, 0.05)
+    for gap in np.linspace(0.050, CLOSED, 6):
+        p.gap = gap
+        p.tick()
+    assert p.world.held is None
+
+
+def test_a_close_on_nothing_says_where_the_block_was():
+    p = Player(small_scene())
+    p.move(0.2, 0.1 + 0.040, 0.05)
+    p.gap = WIDE
+    p.tick()
+    p.grip(opened=WIDE)
+    name, local, opened = p.world.missed
+    assert name == 'a'
+    # tcp_at points the tool down: its y axis is the world's -y.
+    assert local == pytest.approx((0.0, 0.040, 0.0), abs=1e-9)
+    assert opened == pytest.approx(WIDE)
+
+
+def test_a_grab_records_no_miss():
+    p = Player(small_scene())
+    p.move(0.2, 0.1, 0.05)
+    p.grip()
+    assert p.world.missed is None
+
+
+@pytest.mark.parametrize('gripper', ['flexible_gripper', 'adaptive_gripper'])
+def test_the_jaws_close_along_the_tcps_x_axis(gripper):
+    """The sweep is along tcp x, so it must be the jaws' line on both."""
+    urdf = _quiet(twin.build_urdf, gripper, 'arducam_wrist')
+    kinematics, jaws = ss.Kinematics(urdf), ss.JAWS[gripper]
+    for q in (jaws.closed, jaws.opened):
+        positions = {'gripper_joint': q}
+        base = kinematics.link_pose('gripper_base', positions)
+        tcp = kinematics.link_pose('tcp', positions)
+        # gripper_base x is the line both grippers' jaws close along
+        # (test_the_*_grippers_jaw_width_is_the_urdfs measure along it).
+        assert np.allclose(tcp[:3, 0], base[:3, 0], atol=1e-9), (gripper, q)
 
 
 def test_jaws_wider_than_the_block_hold_nothing():
