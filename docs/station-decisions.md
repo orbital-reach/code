@@ -2082,6 +2082,13 @@ USB or on the switch, is not known yet.
   confirmation that lists what will change. It survives a restart, kept
   under `~/.config/arm_station/`. Asked for by the user on 2026-10-15, for a
   stuck switch, a broken panel, or a teacher taking over.
+- **The screen stays live, and a physical controller wins a tie** (the
+  user, later the same day): the on-screen controls are not greyed out
+  while the panel is on; a panel or gamepad stick moved at the same time
+  as an on-screen one wins; and a GUI toggle gives the screen precedence
+  over the panel's switches. Proposed, to confirm: one setting behind the
+  PIN, PANEL FIRST (default) / SCREEN FIRST / IGNORE THE PANEL
+  (`control-panel.md` s4).
 - **The station half runs in its own `panel` node, started at boot**, not
   in the GUI: the panel's lights must work before the GUI exists, switch 1
   starts the GUI, and switch 1 off must outlive it.

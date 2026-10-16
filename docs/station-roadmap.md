@@ -2098,8 +2098,12 @@ A panel without a panel:
 - [ ] `resources/gamepads/panel.yaml`, and absolute switches in the gamepad
   engine: mode, head, speed bands, panel input; re-asserted when the station
   reports otherwise
-- [ ] IGNORE CONTROL PANEL in Options, behind the PIN; kept across restarts;
-  a confirmation listing what changes when it is lifted
+- [ ] Who wins, in Options behind the PIN (proposed, to confirm): PANEL
+  FIRST (default), SCREEN FIRST (the screen's settings beat the panel's
+  switches), IGNORE THE PANEL; kept across restarts; a confirmation listing
+  what changes when the panel's switches take over again
+- [ ] A physical stick moved at the same time as an on-screen one wins (the
+  gamepad's too); the on-screen controls stay live
 
 The station features it needs (each useful on its own):
 - [ ] Help: freeze, a latch the station reports, and the teacher light; a
@@ -2108,7 +2112,8 @@ The station features it needs (each useful on its own):
 - [ ] The camera feed enable (T2), obeyed by the camera tiles
 - [ ] Camera feed liveness on a topic (for L2)
 - [ ] A SHUT DOWN request a node can send (for T1 off)
-- [ ] The mission's start and stop on a typed topic (display 2)
+- [ ] The mission's start and stop on a typed topic (display 2): from the
+  press of START MISSION to MISSION ACCOMPLISHED or back to the list
 - [ ] The gripper's speed, worked out from TF (display 3)
 - [ ] The output volume, through the `sound` node
 - [ ] The door freezing the real arm, under its own name, not "enclosure"

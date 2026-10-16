@@ -61,7 +61,8 @@ D-040):
 layout knows sticks, holds and presses. The panel's toggles, its
 3-position switches and the speed pot's three bands are positions, not
 presses. The panel re-asserts each one whenever the station reports
-something else. That is "the switch wins". It also covers every new arm
+something else. That is "the switch wins", unless the GUI has been set
+to give the screen precedence (section 4). It also covers every new arm
 stack, which starts in Point the head (D-041) whatever the mode switch
 says: the switch puts its own mode back at once.
 
@@ -104,30 +105,52 @@ says: the switch puts its own mode back at once.
 |---|---|---|---|
 | L1 station host | Blinks while the host boots; solid once it is up | The panel's own firmware: blink until the station's first line, solid while lines arrive | None on the station side beyond sending lines |
 | L2 cameras | Blinks while the camera computer is waking or booting, or is up with a feed missing; solid when up and every feed is live | `/station/camera_pi/power` (`UP`, `WAKING`, `BOOTING`...) | Feed liveness on a topic: today only the GUI knows (`cameras/registry.py`) |
-| L3 arm | Blinks while the arm is starting, connecting or parking; solid when ready to fly | `/station/arm/power` (`STARTING`, `CONNECTING`, `ON`...) | What ON_SCREEN shows (section 8) |
+| L3 arm | Solid whenever an arm is on and ready to fly, **the screen arm included** (user, 2026-10-15): `ON`, `ON_PARKED`, `ON_SCREEN`. Blinks while starting, connecting, parking or swapping; off at `OFF` | `/station/arm/power` | None |
 | L4 door | Door open | The door sensor | None |
 | L5 help | The help latch | The help latch | None |
 | Display 1 | The time of day | The host's clock | None |
-| Display 2 | The open mission's running time, or the last one's | Only inside the GUI today (`MissionPanel`'s signals) | A mission start and stop on a typed topic: the long-planned `/station/mission_event`, never built |
+| Display 2 | Runs from the press of START MISSION; stops at MISSION ACCOMPLISHED or on going back to the mission list (user, 2026-10-15). Until the next START MISSION it shows that last time | Only inside the GUI today (`MissionPanel`'s `step_changed(0)`, `mission_completed`, `mission_closed`) | A mission start and stop on a typed topic: the long-planned `/station/mission_event`, never built |
 | Display 3 | The gripper's speed | Nothing publishes it. The TF `base_link` to `tcp` has it | The `panel` node works it out from TF and smooths it. On the real arm `/joint_states` is the commanded pose, not a measurement (`mycobot_bridge.py`), so this is the commanded speed. For scale, full stick on Normal is 0.037 m/s by `cartesian_teleop`'s `linear_scale`: from code, not measured |
 
-## 4. Overruling the panel from the GUI
+## 4. Who wins: the panel or the screen
 
-The user, 2026-10-15: the GUI may need to overrule what the panel is
-saying, behind the password.
+The user, 2026-10-15, in three steps: the GUI may need to overrule what the
+panel is saying, behind the password; the on-screen controls are **not**
+greyed out while the panel is on; and a toggle on the GUI should give the
+screen precedence, so that where a panel switch and the screen disagree,
+the screen's choice takes effect.
 
-- **IGNORE CONTROL PANEL**, in Options, behind the PIN (D-032).
-- While it is on, nothing the panel's inputs ask for is acted on, and the
-  on-screen controls own everything again. The panel's lights and displays
-  go on showing the real state. The GUI shows a plain banner that the panel
-  is being ignored.
-- So every "the switch wins" above reads "the switch wins unless the panel
-  is ignored". It is one flag, checked in both places that act on the
-  panel: the GUI's panel input and the `panel` node.
-- **Lifting it never surprises.** The switches take over again only after a
-  confirmation that lists what will change ("the real arm will park and the
-  screen arm takes over"), or a T4 left on the screen arm would swap the arm
-  the moment the override lifts.
+**Decided (user):**
+- **The on-screen controls stay live** while the panel is on.
+- **Both moved at once: the physical controller wins.** A panel stick (or
+  the gamepad's) held while a finger drags the on-screen one is the one the
+  arm follows. Today the gamepad and the screen both move the same on-screen
+  controls (D-027), so this rule is new for the gamepad too.
+- **By default a panel switch wins over the screen.** If the screen changes
+  something a switch owns (the mode, the head lock, the speed, real arm or
+  screen arm, the lights, the camera feed), the panel puts its own position
+  back, as section 2 says.
+- **A GUI toggle turns that round**: the screen's choice takes effect over
+  a panel switch that disagrees.
+
+**Proposed: one setting with three positions**, in Options behind the PIN
+(D-032), since the user asked for anything that overrules the panel to be
+password-protected:
+
+| Setting | Panel sticks and buttons | Panel switches | Screen |
+|---|---|---|---|
+| PANEL FIRST (the default) | fly the arm, and win when both are moved | win: re-asserted over the screen | live |
+| SCREEN FIRST (the user's toggle) | fly the arm, and win when both are moved | ignored: the screen's settings hold | live |
+| IGNORE THE PANEL (a stuck switch, a broken panel, a teacher taking over) | ignored | ignored | owns everything |
+
+- In every position the panel's lights and displays go on showing the real
+  state, and the GUI says plainly which position it is in.
+- It is one setting, checked in both places that act on the panel: the
+  GUI's panel input and the `panel` node.
+- **Going back to PANEL FIRST never surprises.** The switches take over
+  again only after a confirmation that lists what will change ("the real
+  arm will park and the screen arm takes over"), or a T4 left on the screen
+  arm would swap the arm the moment the setting changes.
 - **It survives a restart**, kept under `~/.config/arm_station/`, never under
   `install/`: a stuck switch is still stuck after a restart.
 
@@ -277,8 +300,10 @@ For the user or the teachers. None blocks step 1.
    asking for the real arm, which is what D-039 waits for.
 2. ~~**Help, second press.**~~ **Decided 2026-10-15 (user):** it unfreezes
    the arm and puts both lights out, and anyone can press it.
-3. **L3 on the screen arm** (ON_SCREEN): off, solid, or something else?
-4. **The mission clock** starts at the briefing or at START MISSION?
+3. ~~**L3 on the screen arm.**~~ **Decided 2026-10-15 (user):** solid
+   whenever an arm is on and ready to fly, the screen arm included.
+4. ~~**The mission clock.**~~ **Decided 2026-10-15 (user):** from the press
+   of START MISSION to MISSION ACCOMPLISHED or back to the mission list.
 5. **The speed display's unit**: mm/s fits three digits at the speeds in
    code.
 6. ~~**The key switch and D-025.**~~ **Decided 2026-10-15 (user):** T1 is
@@ -290,14 +315,17 @@ For the user or the teachers. None blocks step 1.
    route. A setting behind the PIN that stops the key powering off was
    offered and not taken up; it is the next step if that route proves
    too little.
-7. **On-screen controls a switch owns** (mode, head, speed) while the panel
-   is on: disabled? Proposed yes, the switch wins.
+7. ~~**On-screen controls a switch owns, disabled?**~~ **Decided 2026-10-15
+   (user):** no, they stay live; a physical controller wins when both are
+   moved, and a GUI toggle can give the screen precedence (section 4).
+   Still to confirm: the three-position setting proposed there, and that
+   it sits behind the PIN.
 8. **T5 off**: does it also stop the mode, head and speed switches?
    Proposed yes, everything that drives the arm.
 9. **Pot 3**: what is it for?
-10. **How fine is IGNORE CONTROL PANEL?** The whole panel only, or also per
-    group (arm control, station switches, door sensor), so that one broken
-    door sensor does not cost the whole panel?
+10. **How fine is the override?** SCREEN FIRST (section 4) already gives
+    up the switches alone. Still open: a door sensor on its own, so that
+    one broken sensor does not cost the whole panel?
 11. **While the panel is ignored**, do help and the door freeze still work?
     A freeze a broken sensor cannot lift argues for "ignored means ignored";
     safety argues the other way.
