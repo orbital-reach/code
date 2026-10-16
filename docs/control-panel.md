@@ -281,11 +281,11 @@ The roadmap's "Physical control panel" section has the checklist. In short:
 1. A panel without a panel: `arm_interfaces` messages, `panel_driver`
    with a fake panel on a pty, a desk window of switches, sliders and
    sticks to try it with, `panel.yaml` and the engine's absolute switches,
-   and IGNORE CONTROL PANEL.
+   and the who-wins setting (section 4).
 2. The station features the panel needs, each useful on its own: the help
    latch, the lights enable, the feed enable, a SHUT DOWN request, the
    mission's clock, the gripper's speed, the output volume, the door
-   freeze, and camera feed liveness on a topic.
+   freeze and DOOR SENSOR OFF, and camera feed liveness on a topic.
 3. Boot and power: the `panel` node as a user service; T1 starting the
    station; the key switch, agreed with the builder; the monitors.
 4. The real panel: every control measured as `gamepad.md` s2-3 did,
