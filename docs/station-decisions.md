@@ -2089,6 +2089,10 @@ USB or on the switch, is not known yet.
   over the panel's switches. Proposed, to confirm: one setting behind the
   PIN, PANEL FIRST (default) / SCREEN FIRST / IGNORE THE PANEL
   (`control-panel.md` s4).
+- **Help and the door freeze always work**, the panel ignored or not (the
+  user, the same day). A broken door sensor has its own off switch behind
+  the PIN. T5 off stops the mode, head and speed switches as well as the
+  sticks and buttons.
 - **The station half runs in its own `panel` node, started at boot**, not
   in the GUI: the panel's lights must work before the GUI exists, switch 1
   starts the GUI, and switch 1 off must outlive it.

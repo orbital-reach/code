@@ -79,7 +79,7 @@ says: the switch puts its own mode back at once.
 | T2 camera feed | Shows or hides the feeds in the GUI. The cameras keep running | The camera tiles | A latched enable the GUI obeys, with a tile that says the feed is switched off |
 | T3 lights | An enable (user, 2026-10-15): on, the lights do what the mission or the default white says; off, dark whatever the mission says. A fun control, not a power switch | The `lights` node and `/station/lights/scene` (D-030) | A latched enable. The node keeps the scene, sends dark while off, and re-sends the scene when on |
 | T4 real arm | On: the real arm. Off: the screen arm, with the real arm parked and still | FLY ON THE SCREEN / USE THE REAL ARM, `/station/arm/screen_request` (D-028); the station opens on the screen arm (D-039) | Asserted from the switch, **at start-up too**: found on, it connects the real arm, because the switch is a person asking (user, 2026-10-15; narrows D-039). D-028's way back to the real arm has not yet run on the arm |
-| T5 panel input | Switches everything on the panel that drives the arm on or off | The gamepad's `on_off` (the Logitech button) | A position instead of a press |
+| T5 panel input | Off: the sticks, the arm buttons, the encoder, and the mode, head and speed switches all do nothing (user, 2026-10-15). Help and the door are not stopped by it: assumed from their working even when the panel is ignored | The gamepad's `on_off` (the Logitech button) | A position instead of a press |
 | Move joystick | Point the head: left/right, up/down (`linear_y`, `linear_z`) | Gamepad `sticks` | No trigger layers: each stick has one job |
 | Aim joystick | Point the head: `head_turn`, `head_nod` | " | " |
 | Tilt and turn joystick | Point the head: `head_yaw`, `head_tilt` | " | " |
@@ -97,7 +97,7 @@ says: the switch puts its own mode back at once.
 | Pot 1 | The station host's output volume | The `sound` node owns the speakers (D-033) | A volume request the sound node applies to the output device (`wpctl set-volume @DEFAULT_AUDIO_SINK@`), never to its own streams: WirePlumber remembers stream volumes (`sound.md`) |
 | Pot 2 | Speed, in three bands with some hysteresis | Absolute buttons 15-17 (D-022) | Re-asserted after a restart, because every start is Normal. D-022 rejected a continuous slider; three bands that press absolute buttons is what it chose |
 | Pot 3 | Undecided | none | Read and published, used by nothing yet |
-| Door sensor | L4 on, and the real arm freezes while the door is open (user, 2026-10-15); the screen arm keeps working | none | Wiring is a builder question. Call it `door`: "enclosure" already means the virtual walls (`/arm_teleop/enclosure`) |
+| Door sensor | L4 on, and the real arm freezes while the door is open (user, 2026-10-15); the screen arm keeps working. Works even when the panel is ignored | none | DOOR SENSOR OFF, a setting behind the PIN, switches its effect off when the sensor breaks (user, 2026-10-15). Wiring is a builder question. Call it `door`: "enclosure" already means the virtual walls (`/arm_teleop/enclosure`) |
 
 ### Outputs
 
@@ -110,7 +110,7 @@ says: the switch puts its own mode back at once.
 | L5 help | The help latch | The help latch | None |
 | Display 1 | The time of day | The host's clock | None |
 | Display 2 | Runs from the press of START MISSION; stops at MISSION ACCOMPLISHED or on going back to the mission list (user, 2026-10-15). Until the next START MISSION it shows that last time | Only inside the GUI today (`MissionPanel`'s `step_changed(0)`, `mission_completed`, `mission_closed`) | A mission start and stop on a typed topic: the long-planned `/station/mission_event`, never built |
-| Display 3 | The gripper's speed | Nothing publishes it. The TF `base_link` to `tcp` has it | The `panel` node works it out from TF and smooths it. On the real arm `/joint_states` is the commanded pose, not a measurement (`mycobot_bridge.py`), so this is the commanded speed. For scale, full stick on Normal is 0.037 m/s by `cartesian_teleop`'s `linear_scale`: from code, not measured |
+| Display 3 | The gripper's speed, in mm/s (user, 2026-10-15) | Nothing publishes it. The TF `base_link` to `tcp` has it | The `panel` node works it out from TF and smooths it. On the real arm `/joint_states` is the commanded pose, not a measurement (`mycobot_bridge.py`), so this is the commanded speed. For scale, full stick on Normal is 0.037 m/s by `cartesian_teleop`'s `linear_scale`: from code, not measured |
 
 ## 4. Who wins: the panel or the screen
 
@@ -141,8 +141,11 @@ password-protected:
 |---|---|---|---|
 | PANEL FIRST (the default) | fly the arm, and win when both are moved | win: re-asserted over the screen | live |
 | SCREEN FIRST (the user's toggle) | fly the arm, and win when both are moved | ignored: the screen's settings hold | live |
-| IGNORE THE PANEL (a stuck switch, a broken panel, a teacher taking over) | ignored | ignored | owns everything |
+| IGNORE THE PANEL (a stuck switch, a broken panel, a teacher taking over) | ignored, **except Help** | ignored | owns everything |
 
+- **Help and the door freeze work in every position** (user, 2026-10-15).
+  A broken door sensor is switched off on its own, with DOOR SENSOR OFF
+  (section 3), not by ignoring the panel.
 - In every position the panel's lights and displays go on showing the real
   state, and the GUI says plainly which position it is in.
 - It is one setting, checked in both places that act on the panel: the
@@ -304,8 +307,7 @@ For the user or the teachers. None blocks step 1.
    whenever an arm is on and ready to fly, the screen arm included.
 4. ~~**The mission clock.**~~ **Decided 2026-10-15 (user):** from the press
    of START MISSION to MISSION ACCOMPLISHED or back to the mission list.
-5. **The speed display's unit**: mm/s fits three digits at the speeds in
-   code.
+5. ~~**The speed display's unit.**~~ **Decided 2026-10-15 (user):** mm/s.
 6. ~~**The key switch and D-025.**~~ **Decided 2026-10-15 (user):** T1 is
    the station, the key is the machine: key off shuts the computer down
    and powers the panel off, and SHUT DOWN keeps leaving the host on
@@ -320,12 +322,12 @@ For the user or the teachers. None blocks step 1.
    moved, and a GUI toggle can give the screen precedence (section 4).
    Still to confirm: the three-position setting proposed there, and that
    it sits behind the PIN.
-8. **T5 off**: does it also stop the mode, head and speed switches?
-   Proposed yes, everything that drives the arm.
+8. ~~**T5 off.**~~ **Decided 2026-10-15 (user):** the mode, head and speed
+   switches do nothing either. Assumed, to confirm: Help and the door
+   still work with T5 off, as they do when the panel is ignored.
 9. **Pot 3**: what is it for?
-10. **How fine is the override?** SCREEN FIRST (section 4) already gives
-    up the switches alone. Still open: a door sensor on its own, so that
-    one broken sensor does not cost the whole panel?
-11. **While the panel is ignored**, do help and the door freeze still work?
-    A freeze a broken sensor cannot lift argues for "ignored means ignored";
-    safety argues the other way.
+10. ~~**How fine is the override?**~~ **Decided 2026-10-15 (user):** the
+    door sensor has its own off switch for when it breaks (DOOR SENSOR OFF,
+    behind the PIN); SCREEN FIRST gives up the switches alone.
+11. ~~**While the panel is ignored.**~~ **Decided 2026-10-15 (user):** Help
+    and the door freeze still work.

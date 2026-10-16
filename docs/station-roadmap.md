@@ -2100,23 +2100,27 @@ A panel without a panel:
   reports otherwise
 - [ ] Who wins, in Options behind the PIN (proposed, to confirm): PANEL
   FIRST (default), SCREEN FIRST (the screen's settings beat the panel's
-  switches), IGNORE THE PANEL; kept across restarts; a confirmation listing
+  switches), IGNORE THE PANEL (Help and the door still work); kept across
+  restarts; a confirmation listing
   what changes when the panel's switches take over again
 - [ ] A physical stick moved at the same time as an on-screen one wins (the
   gamepad's too); the on-screen controls stay live
 
 The station features it needs (each useful on its own):
 - [ ] Help: freeze, a latch the station reports, and the teacher light; a
-  second press, by anyone, unfreezes and puts the lights out
+  second press, by anyone, unfreezes and puts the lights out; works even
+  when the panel is ignored
 - [ ] The lights enable (T3), obeyed by the `lights` node
 - [ ] The camera feed enable (T2), obeyed by the camera tiles
 - [ ] Camera feed liveness on a topic (for L2)
 - [ ] A SHUT DOWN request a node can send (for T1 off)
 - [ ] The mission's start and stop on a typed topic (display 2): from the
   press of START MISSION to MISSION ACCOMPLISHED or back to the list
-- [ ] The gripper's speed, worked out from TF (display 3)
+- [ ] The gripper's speed in mm/s, worked out from TF (display 3)
 - [ ] The output volume, through the `sound` node
-- [ ] The door freezing the real arm, under its own name, not "enclosure"
+- [ ] The door freezing the real arm, under its own name, not "enclosure";
+  works even when the panel is ignored; DOOR SENSOR OFF behind the PIN for
+  a broken sensor
 - [ ] Assisted on the mode switch: the arm holds still and the log says why
 
 Boot and power:
