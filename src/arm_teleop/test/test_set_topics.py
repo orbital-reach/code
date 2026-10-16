@@ -157,6 +157,85 @@ def test_every_mode_in_the_contract_can_be_set(arm, mode):
     assert arm.node.mode == mode
 
 
+# --- Fly the hand switched off (D-041) ----------------------------------------
+
+def _station_arm(urdf, **params):
+    """
+    Make a CartesianTeleop as the station's launches start it.
+
+    In HEAD, with CARTESIAN refused (D-041).
+    """
+    overrides = [Parameter('robot_description', Parameter.Type.STRING, urdf),
+                 Parameter('default_mode', Parameter.Type.STRING, MODE_HEAD),
+                 Parameter('fly_the_hand', Parameter.Type.BOOL, False)]
+    for name, value in params.items():
+        kind = (Parameter.Type.BOOL if isinstance(value, bool)
+                else Parameter.Type.STRING)
+        overrides = [o for o in overrides if o.name != name]
+        overrides.append(Parameter(name, kind, value))
+    return CartesianTeleop(parameter_overrides=overrides)
+
+
+@pytest.fixture
+def station_arm(urdf):
+    rclpy.init()
+    node = _station_arm(urdf)
+    live = Arm(node)
+    live.feedback(HOME)
+    yield live
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+def test_the_station_arm_starts_in_point_the_head(station_arm):
+    assert station_arm.node.mode == MODE_HEAD
+
+
+def test_set_mode_cannot_reach_fly_the_hand(station_arm):
+    station_arm.set_mode(MODE_CARTESIAN)
+    assert station_arm.node.mode == MODE_HEAD
+    assert MODE_CARTESIAN not in station_arm.modes
+
+
+def test_the_head_mode_toggle_cannot_reach_fly_the_hand(station_arm):
+    """The keyboard's m, or any /joy source pressing button 11."""
+    station_arm.press(BUTTON_HEAD_MODE)
+    assert station_arm.node.mode == MODE_HEAD
+
+
+@pytest.mark.parametrize('away', [MODE_JOINT_EDIT, MODE_HOME])
+def test_coming_back_from_one_joint_or_home_lands_in_point_the_head(
+        station_arm, away):
+    station_arm.set_mode(away)
+    assert station_arm.node.mode == away
+    station_arm.node._set_mode(station_arm.node.base_mode)
+    assert station_arm.node.mode == MODE_HEAD
+
+
+def test_the_other_modes_still_work_with_fly_the_hand_off(station_arm):
+    for mode in (MODE_JOINT_EDIT, MODE_HEAD, MODE_HOME):
+        station_arm.set_mode(mode)
+        assert station_arm.node.mode == mode
+
+
+def test_starting_in_fly_the_hand_with_it_off_is_refused(urdf):
+    """A launch that asks for both is a mistake to stop at, not to guess at."""
+    rclpy.init()
+    try:
+        with pytest.raises(RuntimeError, match='fly_the_hand'):
+            _station_arm(urdf, default_mode=MODE_CARTESIAN)
+    finally:
+        rclpy.shutdown()
+
+
+def test_fly_the_hand_is_on_unless_a_launch_says_otherwise(arm):
+    """Every caller but the station's launches is unchanged."""
+    assert arm.node.fly_the_hand is True
+    arm.set_mode(MODE_HEAD)
+    arm.press(BUTTON_HEAD_MODE)
+    assert arm.node.mode == MODE_CARTESIAN
+
+
 def test_setting_a_mode_publishes_it(arm):
     arm.set_mode(MODE_HEAD)
     assert arm.modes[-1] == MODE_HEAD

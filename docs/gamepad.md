@@ -211,7 +211,9 @@ Nothing was broken. Two things were each enough on their own:
   new arm stack** - the icon's, TURN ARM ON's, and both swaps of FLY ON THE
   SCREEN / USE THE REAL ARM (D-028), because each starts a new
   `cartesian_teleop` at `default_mode`. So after every swap, pick Point the
-  head again.
+  head again. **Superseded 2026-10-15 (D-041):** every new stack now starts
+  in Point the head, and Fly the hand is retired: the arm refuses it, and
+  the panel no longer offers it.
 - **The station was on the screen arm** (`ON_SCREEN`): FLY ON THE SCREEN had
   been pressed, and the gamepad was moving the arm on the screen only.
 
@@ -232,4 +234,6 @@ says what the power node did and when.
 
 **Open:** the operator was offered two fixes (2026-10-12): switching the
 controller on in Fly the hand asks for Point the head, or a log line says the
-controller does nothing there. Not chosen yet.
+controller does nothing there. Not chosen yet. **Overtaken 2026-10-15
+(D-041):** the arm starts in Point the head and can no longer reach Fly the
+hand, so neither is needed while D-041 stands.

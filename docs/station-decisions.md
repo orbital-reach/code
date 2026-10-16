@@ -1374,7 +1374,9 @@ arm.
 **Every swap starts a new stack, and a new stack is in Fly the hand**
 (`default_mode`). The gamepad does nothing there (D-027), so after a swap the
 mode has to be picked again before it flies. This was the first thing the
-operator hit (`docs/gamepad.md` section 6).
+operator hit (`docs/gamepad.md` section 6). **Superseded 2026-10-15 by
+D-041:** a new stack starts in Point the head, so a swap keeps the mode the
+gamepad flies.
 
 **Would be overturned by:**
 - **A real arm that drifts or sags while held parked for a long time.** It

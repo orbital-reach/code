@@ -87,11 +87,23 @@ class Control:
 
 @dataclass(frozen=True)
 class Scheme:
-    """A whole input surface: controls shown always, plus controls per mode."""
+    """A whole input surface: controls shown always, plus controls per mode.
+
+    `hidden` names modes whose layout is kept but not offered in the mode
+    list: Fly the hand, retired for now (D-041). The panel still draws a
+    hidden mode if the arm reports it, so an older stack is never shown
+    controls that mean something else.
+    """
 
     name: str
     always: tuple = ()
     modes: dict = field(default_factory=dict)
+    hidden: tuple = ()
+
+    @property
+    def offered(self) -> list:
+        """The modes to offer in the mode list, in the file's order."""
+        return [mode for mode in self.modes if mode not in self.hidden]
 
     def controls_for(self, mode: str) -> list:
         """Everything drawn in `mode`, with the always-on controls last.
@@ -189,7 +201,17 @@ def from_dict(data, contract=None) -> Scheme:
                 controls.append(control)
         modes[mode] = tuple(controls)
 
-    scheme = Scheme(name=name.strip(), always=tuple(always), modes=modes)
+    hidden = data.get('hidden_modes') or []
+    if not isinstance(hidden, list) or not all(isinstance(m, str) for m in hidden):
+        problems.append('hidden_modes must be a list of mode names')
+        hidden = []
+    for mode in hidden:
+        # A typo would offer the mode it meant to hide, with no complaint.
+        if mode not in modes:
+            problems.append(f'hidden_modes: {mode} is not a mode in this scheme')
+
+    scheme = Scheme(name=name.strip(), always=tuple(always), modes=modes,
+                    hidden=tuple(hidden))
     if contract is not None:
         problems.extend(check_against(scheme, contract))
     if problems:

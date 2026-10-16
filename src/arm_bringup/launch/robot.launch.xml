@@ -55,11 +55,17 @@
        description="Workspace box and the derived teleop bounds. Same file the
                     Gazebo walls are generated from, so the arm stops in the
                     same place on both."/>
-  <arg name="default_mode" default="CARTESIAN"
-       description="Mode cartesian_teleop starts in: CARTESIAN (translation
-                    along fixed base axes) or HEAD (translation along the axes
-                    of the control frame the tool looks down). m toggles either
-                    way at runtime."/>
+  <arg name="default_mode" default="HEAD"
+       description="Mode cartesian_teleop starts in: HEAD, Point the head
+                    (translation along the axes of the control frame the tool
+                    looks down), or CARTESIAN, Fly the hand (translation along
+                    fixed base axes), which needs fly_the_hand true. HEAD since
+                    D-041."/>
+  <arg name="fly_the_hand" default="false"
+       description="Whether CARTESIAN, Fly the hand, may be entered at all.
+                    Retired for now, not deleted (D-041): false refuses it by
+                    every route, m and set_mode alike. true brings it back,
+                    with the scheme's hidden_modes line removed."/>
   <arg name="joint_markers" default="true"
        description="Start joint_edit_markers, the clickable column of joint
                     names and the drag ring for JOINT_EDIT mode. Turning this
@@ -202,6 +208,7 @@
     <param name="orientation_weight" value="$(var orientation_weight)"/>
     <param name="ik_eps" value="$(var ik_eps)"/>
     <param name="default_mode" value="$(var default_mode)"/>
+    <param name="fly_the_hand" value="$(var fly_the_hand)"/>
     <param name="tip_link" value="$(var tip_link)"/>
     <param name="enforce_enclosure" value="$(var enclosure)"/>
     <!-- Picks PARK's pose: park_positions_<end_effector> when one is fitted,

@@ -54,7 +54,10 @@ the failure mode of treating your own last command as ground truth.
 FOUR MODES, ONE NODE
 --------------------
 
-    CARTESIAN    EE jogging through the IK ladder above. The default.
+    CARTESIAN    EE jogging through the IK ladder above. The node's own
+                 default, but the station's launches start in HEAD and
+                 switch this mode off with `fly_the_hand` (D-041): retired
+                 for now, kept so it can come back.
     JOINT_EDIT   one joint at a time, no IK. The way out of a tangle.
     HOME         take the arm back to the pose it started in, planning a
                  way round the enclosure when the straight line hits it.
@@ -1349,8 +1352,15 @@ class CartesianTeleop(Node):
         self.declare_parameter('head_aim_joints',
                                ['joint1', 'joint4', 'joint5', 'joint6'])
         # Mode to start in. CARTESIAN unless a launch says otherwise, so
-        # nothing about the existing stack changes by adding HEAD.
+        # nothing about the existing stack changes by adding HEAD. The
+        # station's launches say HEAD (D-041).
         self.declare_parameter('default_mode', MODE_CARTESIAN)
+        # Whether CARTESIAN, "Fly the hand" on the station, may be entered at
+        # all. The station's launches pass false: retired for now, not
+        # deleted (D-041). Off, every way into it - the head-mode toggle,
+        # /arm_teleop/set_mode - is refused in _set_mode, so no input can
+        # reach it. True here, so every other caller is unchanged.
+        self.fly_the_hand = bool(self.declare_parameter('fly_the_hand', True).value)
         # Whether the workspace bounds bind at startup. Set false alongside a
         # world that has no enclosure in it - leaving the soft limit on there
         # would stop the arm at walls that do not exist. Toggled at runtime
@@ -1735,6 +1745,11 @@ class CartesianTeleop(Node):
                 f"default_mode must be '{MODE_CARTESIAN}' or '{MODE_HEAD}', "
                 f"not '{wanted}' - JOINT_EDIT and HOME are transient modes "
                 'reached by a button, not places to start')
+        if wanted == MODE_CARTESIAN and not self.fly_the_hand:
+            raise RuntimeError(
+                f"default_mode is '{MODE_CARTESIAN}', but fly_the_hand is "
+                f"false, which refuses that mode - start in '{MODE_HEAD}' "
+                '(D-041)')
         self.enclosure_pub.publish(Bool(data=self.enclosure_on))
         self.halted_pub.publish(Bool(data=self.halted))
         self.blocked_pub.publish(Bool(data=self.blocked))
@@ -1962,6 +1977,13 @@ class CartesianTeleop(Node):
 
     def _set_mode(self, mode):
         if mode == self.mode:
+            return
+        if mode == MODE_CARTESIAN and not self.fly_the_hand:
+            # The one door into every mode change, so refusing here covers
+            # the toggle button and set_mode alike (D-041).
+            self.get_logger().warn(
+                f'{MODE_CARTESIAN} is switched off here (fly_the_hand is '
+                f'false, D-041); staying in {self.mode}.')
             return
         previous, self.mode = self.mode, mode
         if mode in (MODE_CARTESIAN, MODE_HEAD):

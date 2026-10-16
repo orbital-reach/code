@@ -59,8 +59,8 @@ on_off: logitech
 
 # Per arm mode, the operator's layout of 2026-10-12. A mode not listed here
 # gets nothing from the gamepad: Fly the hand (CARTESIAN) is left unmapped on
-# purpose, because that mode may not be kept. X and the stick clicks are
-# unmapped everywhere for now.
+# purpose, and is retired for now (D-041): the arm starts in HEAD and
+# refuses CARTESIAN. X and the stick clicks are unmapped everywhere for now.
 #
 #   sticks: which axis each stick drives, per trigger layer. `none` is no
 #           trigger held, `lt` and `rt` one of them, `both` both. A layer a

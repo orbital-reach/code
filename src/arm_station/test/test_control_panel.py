@@ -366,12 +366,13 @@ def test_picking_a_mode_asks_the_arm_rather_than_relayouting(panel):
 
 
 def test_the_dropdown_snaps_back_until_the_arm_agrees(panel):
-    index = panel.mode_box.findData('HEAD')
-    panel._on_mode_picked(index)
-    assert panel.mode_box.currentData() == 'CARTESIAN'
-
     panel.set_mode('HEAD')
+    index = panel.mode_box.findData('JOINT_EDIT')
+    panel._on_mode_picked(index)
     assert panel.mode_box.currentData() == 'HEAD'
+
+    panel.set_mode('JOINT_EDIT')
+    assert panel.mode_box.currentData() == 'JOINT_EDIT'
 
 
 def test_asking_for_a_mode_releases_the_sticks(panel):
@@ -381,9 +382,31 @@ def test_asking_for_a_mode_releases_the_sticks(panel):
     assert axes == [0.0] * 10
 
 
-def test_every_mode_in_the_scheme_is_offered(panel, scheme):
-    offered = {panel.mode_box.itemData(i) for i in range(panel.mode_box.count())}
-    assert offered == set(scheme.modes)
+def test_every_mode_the_scheme_offers_is_in_the_list(panel, scheme):
+    offered = [panel.mode_box.itemData(i) for i in range(panel.mode_box.count())]
+    assert offered == scheme.offered
+
+
+def test_fly_the_hand_is_not_in_the_list(panel):
+    """Retired for now (D-041): its layout is kept, it is not offered."""
+    offered = [panel.mode_box.itemData(i) for i in range(panel.mode_box.count())]
+    assert offered == ['HEAD', 'JOINT_EDIT']
+
+
+def test_point_the_head_has_no_fly_mode_button(panel):
+    panel.set_mode('HEAD')
+    drawn = [w.control for w in panel.widgets]
+    assert drawn, 'HEAD drew nothing'
+    assert 'Fly mode' not in [c.label for c in drawn]
+    assert all('head_mode' not in c.semantics for c in drawn)
+
+
+def test_an_arm_reported_in_fly_the_hand_still_gets_its_controls(panel):
+    """An older stack may start there. Its sticks must say what they do."""
+    panel.set_mode('HEAD')
+    panel.set_mode('CARTESIAN')
+    assert panel.mode == 'CARTESIAN'
+    assert widgets_of(panel, sch.KIND_JOYSTICK), 'CARTESIAN drew nothing'
 
 
 # --- the widgets on their own ---------------------------------------------

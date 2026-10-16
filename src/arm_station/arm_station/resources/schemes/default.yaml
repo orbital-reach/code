@@ -45,8 +45,17 @@ always:
     label: Speed
     semantics: [speed_slow, speed_normal, speed_fast]
 
+# Fly the hand (CARTESIAN) is retired for now (D-041, 2026-10-15): the user
+# asked for Point the head as the default and Fly the hand removed, but kept
+# written down in case it comes back. Its layout below is whole and still
+# checked against the contract; this line only keeps it out of the mode
+# list. To bring it back, delete this line, put HEAD's "Fly mode" button back
+# (commented out below), and start teleop with fly_the_hand true (the arm
+# refuses the mode until then).
+hidden_modes: [CARTESIAN]
+
 modes:
-  # --- flying the tip around ---------------------------------------------
+  # --- flying the tip around: Fly the hand, RETIRED for now (D-041) ------
   CARTESIAN:
     - kind: joystick
       label: Move
@@ -106,9 +115,11 @@ modes:
     - kind: switch
       semantic: gravity_lock
       label: Stay upright
-    - kind: button
-      semantic: head_mode
-      label: Fly mode
+    # Fly the hand is retired for now (D-041), so this button, which
+    # toggled to it, is out. Put it back with the hidden_modes line above:
+    # - kind: button
+    #   semantic: head_mode
+    #   label: Fly mode
 
   # --- untangling one joint at a time ------------------------------------
   JOINT_EDIT:

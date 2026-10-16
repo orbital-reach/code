@@ -23,12 +23,16 @@
                     matching soft limits. false gives the arm its full reach:
                     the walls are real collision geometry, so pressing b at
                     runtime alone cannot get the arm past them."/>
-  <arg name="default_mode" default="CARTESIAN"
-       description="Mode cartesian_teleop starts in: CARTESIAN (translation
-                    along fixed base axes) or HEAD (translation along the
-                    axes of the control frame the tool is looking down, plus
-                    the aim controls). Either way m toggles between them at
-                    runtime; this only picks which one you land in."/>
+  <arg name="default_mode" default="HEAD"
+       description="Mode cartesian_teleop starts in: HEAD, Point the head
+                    (translation along the axes of the control frame the tool
+                    is looking down, plus the aim controls), or CARTESIAN, Fly
+                    the hand (translation along fixed base axes), which needs
+                    fly_the_hand true. HEAD since D-041, as on the station."/>
+  <arg name="fly_the_hand" default="false"
+       description="Whether CARTESIAN, Fly the hand, may be entered at all.
+                    Retired for now, not deleted (D-041): false refuses it by
+                    every route, m included. true brings it back."/>
   <arg name="joint_markers" default="true"
        description="Start joint_edit_markers, the clickable column of joint
                     names and the drag ring RViz shows for JOINT_EDIT mode. Needs an
@@ -122,6 +126,7 @@
     <param name="robot_description" type="str" value="$(var robot_description)"/>
     <param name="closed_loop" value="$(var closed_loop)"/>
     <param name="default_mode" value="$(var default_mode)"/>
+    <param name="fly_the_hand" value="$(var fly_the_hand)"/>
     <param name="tip_link" value="$(var tip_link)"/>
     <param name="enforce_enclosure" value="$(var enclosure)"/>
     <!-- MUST be true. cartesian_teleop's 50 Hz control loop is a ROS-time

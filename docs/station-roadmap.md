@@ -1689,12 +1689,22 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
     operator asked for counter-clockwise on the left.
   - [ ] X: held for the operator's Stay upright rework. The stick clicks are
     unassigned.
-  - [ ] The arm starts in Fly the hand, where the gamepad does nothing, so
+  - [x] The arm starts in Fly the hand, where the gamepad does nothing, so
     Point the head has to be picked on screen first. **Hit on the first live
     try, 2026-10-12** (`gamepad.md` s6), and again after every stack swap,
     since each new stack starts in Fly the hand. Offered: the Logitech button
     asks for Point the head when it switches the controller on there, or a
-    log line. Not chosen yet.
+    log line. **Overtaken 2026-10-15 by D-041:** every stack starts in Point
+    the head, and Fly the hand is retired.
+- [x] **Point the head by default; Fly the hand retired for now** (D-041,
+  2026-10-15, asked by the user). Both launch files start `cartesian_teleop`
+  in HEAD with `fly_the_hand` false, which refuses CARTESIAN by every route.
+  The scheme's new `hidden_modes` takes it out of the mode list, and HEAD's
+  "Fly mode" button is commented out; its layout stays in `default.yaml`,
+  so it comes back with one line and one launch arg. `ros2 launch --show-args`
+  reads `HEAD` and `false`. Tests: arm_teleop 730 (`test_set_topics.py`:
+  the gate), arm_station 1691. arm_teleop rebuilt into `install/` (copy);
+  the launch files are symlinked. Not yet run on the arm.
 - [x] **Fly the screen arm while the real arm is on** (D-028, built 2026-10-12;
   the SCREEN-ARM-HANDOFF of that day). FLY ON THE SCREEN / USE THE REAL ARM in
   the CONTROLS header, beside TURN ARM OFF. The real arm parks first (the

@@ -354,7 +354,9 @@ class ControlPanel(QFrame):
     def _fill_mode_box(self) -> None:
         self.mode_box.blockSignals(True)
         self.mode_box.clear()
-        for mode in (self._scheme.modes if self._scheme else {}):
+        # Offered, not every mode: a hidden one (Fly the hand, D-041) keeps
+        # its layout but is not in the list.
+        for mode in (self._scheme.offered if self._scheme else ()):
             self.mode_box.addItem(MODE_LABELS.get(mode, mode), mode)
         self.mode_box.blockSignals(False)
         self.mode_box.setEnabled(self.mode_box.count() > 0)

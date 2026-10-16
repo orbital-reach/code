@@ -77,12 +77,47 @@ def test_the_default_covers_every_driving_mode(contract):
 
 
 def test_the_default_can_reach_every_mode_it_draws():
-    """Every mode must have a control that leaves it, or it is a dead end."""
+    """Every mode must have a way out, or it is a dead end.
+
+    A mode in the mode list can be left through the list, as long as it
+    offers another mode. Point the head lost its Fly mode button with D-041,
+    and leaves by the list; One joint and the hidden Fly the hand still need
+    a button, because the list does not offer them as a way back.
+    """
     loaded = sch.load(sch.DEFAULT_SCHEME)
     switching = {'head_mode', 'joint_edit'}
     for mode in loaded.modes:
+        if mode in loaded.offered and len(loaded.offered) > 1 \
+                and mode != 'JOINT_EDIT':
+            continue
         used = {s for c in loaded.controls_for(mode) for s in c.semantics}
         assert used & switching, f'{mode} has no way back out'
+
+
+def test_the_default_hides_fly_the_hand_and_keeps_its_layout():
+    """D-041: retired for now, written down in case it comes back."""
+    loaded = sch.load(sch.DEFAULT_SCHEME)
+    assert loaded.hidden == ('CARTESIAN',)
+    assert loaded.offered == ['HEAD', 'JOINT_EDIT']
+    assert loaded.controls_for('CARTESIAN'), 'the kept layout is empty'
+
+
+def test_a_hidden_mode_must_be_one_the_scheme_has():
+    """A typo would offer the very mode it meant to hide."""
+    with pytest.raises(sch.SchemeError, match='CARTESAIN'):
+        sch.from_dict({'name': 'x', 'hidden_modes': ['CARTESAIN'],
+                       'modes': {'CARTESIAN': [], 'HEAD': []}})
+
+
+def test_hidden_modes_must_be_a_list_of_names():
+    with pytest.raises(sch.SchemeError, match='hidden_modes'):
+        sch.from_dict({'name': 'x', 'hidden_modes': 'CARTESIAN',
+                       'modes': {'CARTESIAN': []}})
+
+
+def test_no_hidden_modes_offers_every_mode():
+    loaded = sch.from_dict({'name': 'x', 'modes': {'HEAD': [], 'JOINT_EDIT': []}})
+    assert loaded.offered == ['HEAD', 'JOINT_EDIT']
 
 
 def test_stop_is_on_every_screen():
