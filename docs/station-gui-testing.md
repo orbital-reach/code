@@ -1961,6 +1961,83 @@ run". `test_head_mode.py`'s `station` fixture now runs both.
 removed method's name still in a comment the replacement had not covered.
 `git diff --stat` was unchanged both times.
 
+### Lessons from D-039, D-041 and the space missions (2026-10-15)
+
+**Re-hit, word for word: `a && cmd &` backgrounds the whole list.** The entry
+above ("`a && b && cmd & P=$!`") was already here. A private twin was started
+with `cd ~/arm_ws && set +m && env ... setsid bash -c '... ros2 launch ...' &
+echo $!`, and `$!` was a wrapper subshell: `ps -p $!` showed the tool's own
+command line, and the launch was a child of it with a process group of its
+own (`ps --ppid $!` found it). It was caught before anything was signalled.
+Separate the statements with `;`, so the `&` is on the launch alone.
+
+**A running twin keeps the scene code it started with.** The symptom:
+
+```
+a changed goal ring rendered exactly as before, in all six views
+```
+
+`twin_scene` imports `sim_scenes` once. Scene files are read again every time
+a mission's scene is built, but code changes are not, although both are
+symlinked into `install/`. Restart the twin after editing `sim_scenes.py`,
+`twin_scene.py` or `twin_description.py`: for a private twin, its process
+group; for the station's, the station.
+
+**The green boxes in every SIMULATION view were the cameras' own bodies.** The
+user's words:
+
+```
+why are there a bunch of green blocks outside the enclosure walls in all the sim views
+```
+
+Each simulated camera's link carried a 25 mm green board, and each view saw the
+others'. Seen from above, a board on a wall lands outside the floor's square,
+which is why they looked outside the walls. Identified by projecting the
+camera links through the overhead camera before changing anything: the front
+camera was predicted at (160, 8) and seen at (160, 5); the right-side camera
+predicted at u 320 and seen at 318. `arducam_static` has no visual now, and the
+twin hides the wrist bracket (`twin_description.HIDDEN_LINKS`). If green boxes
+come back, a camera macro has grown a visual.
+
+**Lifting a block out of `run_station.sh` by its `if` line lifted the wrong
+block.** The line `if [ "$ARM_CONFIGURED" = mycobot ] && [ -n
+"${ARM_PLUG_NODE:-}" ]; then` opens two blocks: arm_power's start and D-039's
+choice of stack. The test's first regex matched arm_power's, so the test ran
+its `ros2 run arm_station arm_power` line. That was harmless only because
+`BARE_ENV` has no `ros2` on its PATH. Anchor on the block's first body line,
+and assert that the lifted text holds no `ros2` (`launch_choice` in
+`test_station_launcher.py` does both).
+
+**For a scene, look at the render: the tests passed over both of its flaws.**
+Every reach and rules test passed on the space scenes while the launch tower
+hid the pad from the front-right camera, and the green done-light lay under
+the rover's deck and the ship's hull. Only frames from all six views showed
+either. The way that worked: a private twin (`ROS_DOMAIN_ID=91`, its own
+`partition:=`, `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` with
+`FASTRTPS_DEFAULT_PROFILES_FILE` unset, as for any rehearsal here), a node
+publishing `/station/sim_scene` latched and IK joint states on
+`/joint_states`, and one frame saved from each `/cameras/sim_*/image_raw`. The
+twin follows `/joint_states` and `twin_scene` plays the rules on it, so a
+scripted flight proves a mission can be finished: each logged `goal - ...`.
+Plan the IK on the twin's own URDF (`twin_description.build_urdf`). Its
+bracket puts the grasp point 8 mm further out than the station's arm, and
+heights the station's arm reaches are not all reachable on the twin: 0.16 m
+over the rocket's pad was not. The probe scripts were not kept in the repo.
+
+**Six edit scripts stopped before writing, every one the expectation's
+fault**, `git diff --stat` empty each time: `tool_yaw` expected 6 for 4;
+`fly_the_hand` 9 for 7, and 5 for 4 in `robot.launch.xml`, whose argument
+description never names it; `_open_gap` 5 for 6, a docstring mention
+missed; and `\"\"\"` 3 for 2, one docstring's opening and closing. That
+last count was in the repair of a seventh, which no gate caught: a test
+appended with `cat >> file <<'EOF'` held `\"\"\"`, the quoted-heredoc trap
+CLAUDE.md names, and only pytest's `SyntaxError` found it.
+
+**Two commits went wrong through the shared index**, and both are in
+CLAUDE.md's "Git across the two machines": the index is shared (stage and
+commit in one call), and HEAD can move under the stage-from-HEAD recipe.
+Both were caught by reading `git show --stat` after the commit, not before.
+
 ## 5. What the Pi actually has
 
 ```
