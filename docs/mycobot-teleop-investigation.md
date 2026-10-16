@@ -2782,3 +2782,14 @@ desktop icon drives the arm.
     `/proc/<pid>/environ` holds that `ROS_DOMAIN_ID`, then the launch.
     `ros2 param set` on the fresh domain said `Node not found` until given
     `--no-daemon --spin-time 3`.
+59. **Slow is not unanswered** (2026-10-16, the flexible gripper). The
+    bridge switched the gripper off for the run after any command slower
+    than 0.5 s, a line set between the two cases measured: answered in
+    ~9 ms, never answered in ~900 ms. The third case was never measured:
+    pymycobot sends a call up to three times, so a dropped first try and an
+    answered second took 0.53 s and returned 1. Twice in one morning the
+    operator's gripper "randomly stopped responding". Judge a call by what
+    it answered; a time limit between two measured cases says nothing about
+    the cases between them. And the drop itself: a gripper command 3 ms
+    after an ARM command's reply, the mirror of lesson 54
+    (`docs/gripper-handoff.md`, `scripts/relay_log_drops.py`).

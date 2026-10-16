@@ -10,9 +10,105 @@
 > command - the station now writes 100 after each (`ee42145`) and leaves the
 > board alone 20 ms after a command (`124961b`), all in install. The PARK
 > question is open.
+> **2026-10-16 section: EMPIRICAL from the station's logs, fix NOT yet run on
+> the arm** - the gripper "randomly stopped responding" because one slow
+> but ANSWERED command switched it off for the run; the bridge now judges a
+> command by its reply, and waits 20 ms after the arm's command.
 > Key phrase for a new session: **GRIPPER-HANDOFF-2026-10-12**.
 
-## 2026-10-13: read the gripper, timed it, recalibrated it (read this first)
+## 2026-10-16: "randomly stops responding" - a retried command switched it off (read this first)
+
+**What the user asked.** "the flexible gripper on the acutla arm will
+randomly stop responding to control input"
+
+**Found in the logs; nothing was moved.** Both station sessions that
+morning (launched 10:45 and 10:53; the bridge's own logs are
+`~/.ros/log/python3_5660_1792161930559.log` and
+`python3_8759_1792162429992.log`) have this once each - in the second
+while the arm was also being driven (the relay log, below); the first's
+relay log is gone, and its 5-second lines span 24 s there, too long to say:
+
+```
+[mycobot_bridge]: a gripper command took 0.53 s - unanswered - so the gripper is no longer commanded this run, to keep the arm responsive
+```
+
+From then on `gripper_teleop` streamed and the bridge sent nothing: 13
+sends, then none, in the first session; 58 in the second. The only trace on
+the operator's side is a gripper that stops.
+
+**The command HAD been answered.** The second session's relay log
+(`/tmp/arm_station_relay.log`; the first's was overwritten by the restart),
+on the relay's clock, 0x22 being the arm's command and 0x67 the gripper's:
+
+```
+16:32:49.318  get command  0x22                answered 49.323
+16:32:49.326  get command  0x67, value 30      3 ms after that reply
+16:32:49.846  return datas: []
+16:32:49.849  get command  0x67, value 30      the same frame again
+16:32:49.854  return datas  0x67  1
+```
+
+pymycobot 4.0.7 tries a call up to three times, its socket waiting 0.3 s
+for each (`_res` in `mycobot280socket.py`, `read` in `common.py`), and the
+single-threaded relay sat out its own 0.5 s wait before taking the second
+try. So `set_gripper_value` returned 1, in 0.53 s. `GRIPPER_STALL_S`, 0.5 s,
+had been set between the two cases measured on 2026-10-12, answered (~9 ms)
+and never answered (~900 ms, three tries, -1). A command answered on its
+second try lands just above the line, and nothing switches the gripper back
+on until the station restarts.
+
+**What the board drops** (`scripts/relay_log_drops.py`, the second
+session's relay log; at 11:09, 16,094 requests, that one unanswered):
+
+| reply before | request | answered of total, by ms after that reply |
+|---|---|---|
+| arm command (0x22) | gripper command | 0-4 ms: **0 of 1**; 4-6: 1 of 1; 20+: 4 of 4 |
+| arm read (0x20) | gripper command | 0-4 ms: 19 of 19; 4-6: 1/1; 10-20: 8/8; 20+: 14/14 |
+| gripper read (0x65) | arm read | 0-4 ms: 1565 of 1565; 4-10: 34/34 |
+| acceleration write (0x52) | arm read; arm command | 0-4 ms: 16 of 16; 2 of 2 |
+| gripper command | acceleration write | 20+ ms: 57 of 57 (the quiet window) |
+
+So a gripper command just behind an arm COMMAND, the mirror image of
+lesson 54 (requests just behind a gripper command). Only six such pairs in
+the run, because the gripper and the arm were rarely driven at once: thin,
+and said so in the code.
+
+**Fixed** (`mycobot_bridge.py`; tests in `test_mycobot_bridge.py`):
+
+1. `write_gripper` judges a command by its REPLY. Only pymycobot's -1, no
+   answer to any of three tries, switches the gripper off for the run.
+   Answered slowly, it logs a warning, which goes on one line:
+
+   ```
+   a gripper command was answered 1 only after 0.53 s (sent again by pymycobot): it got through, and the gripper is still commanded
+   ```
+
+   and the 5-second line counts "gripper commands answered on a retry" and
+   says "gripper commanded" or "gripper NOT COMMANDED". Gripper reads and
+   acceleration writes are still judged by time: losing them changes only
+   what RViz shows and how snappy the jaws are, not whether they obey.
+2. `wait_after_arm`: on a tick that commands both, the gripper's command
+   waits `GRIPPER_QUIET_S` (20 ms) after the arm's reply. The tick is 40 ms
+   at 25 Hz; arm ~5 ms, wait at most 20, gripper ~5. That this direction
+   needs 20 ms is ESTIMATED, carried over from lesson 54's.
+3. `scripts/fake_mycobot_relay.py`: `ARM_BUSY_S`, 4 ms (ESTIMATED): a
+   gripper command that close behind an arm command's reply goes
+   unanswered. Through pymycobot against it: sent at once, answered 1 in
+   0.509 s, twice; 20 ms later, 0.009 s, twice.
+
+The three tests fail against the old bridge (a copy with every sibling
+package symlinked, the unbroken copy run first), and `arm_hardware`'s suite
+passes (192).
+
+**Not yet run on the arm.** After the next session with the gripper:
+`python3 scripts/relay_log_drops.py /tmp/arm_station_relay.log` (before the
+station is restarted - the next start overwrites it) should show no
+gripper command unanswered after an arm command; the bridge's 5-second line
+should still say "gripper commanded" at the end; and any "answered on a
+retry" warning names a drop that still happens, to be read in the relay log
+against what came before it.
+
+## 2026-10-13: read the gripper, timed it, recalibrated it
 
 All measured on the arm, each motion on the operator's pasted go-ahead with
 the operator watching; the station was closed and the scripts talked

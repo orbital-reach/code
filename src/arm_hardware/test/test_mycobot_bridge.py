@@ -1253,6 +1253,8 @@ class GripperArm(FakeArm):
         self.servo_writes = []
         self.servo_write_takes = 0.0
         self.send_takes = send_takes
+        # What set_gripper_value answers: 1, or pymycobot's -1 for none.
+        self.send_reply = 1
         self.clock = clock
 
     def get_gripper_value(self, gripper_type=None):
@@ -1274,8 +1276,10 @@ class GripperArm(FakeArm):
         self.gripper_sent.append((value, speed, gripper_type))
         if self.clock is not None:
             self.clock[0] += self.send_takes
+        if self.send_reply == -1:
+            return -1
         self.value = value
-        return 1
+        return self.send_reply
 
 
 def _gripped(mod, arm, ee='flexible_gripper', open_value=100):
@@ -1473,18 +1477,46 @@ def test_a_gripper_that_does_not_answer_is_never_commanded(mod):
     assert len(node.joint_state(POSE_DEG).name) == 8
 
 
-def test_a_send_that_stalls_switches_the_gripper_off(mod, monkeypatch):
+def test_an_unanswered_send_switches_the_gripper_off(mod, monkeypatch):
+    """No answer to pymycobot's three tries, ~0.9 s, is -1: not there."""
     clock = [100.0]
     monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
     arm = GripperArm(value=100, send_takes=0.9, clock=clock)
+    arm.send_reply = -1
     node = _gripped(mod, arm)
     _command(node, 0.0)
     node.on_write()
     assert len(arm.gripper_sent) == 1 and not node.gripper_live
+    assert any('went unanswered' in e for e in node.errors)
     clock[0] += 1.0
     _command(node, node.gripper_radians(100))
     node.on_write()
     assert len(arm.gripper_sent) == 1
+
+
+def test_a_send_answered_on_a_retry_leaves_the_gripper_on(mod, monkeypatch):
+    """
+    Slow is not unanswered.
+
+    MEASURED 2026-10-16: the board dropped a gripper command's first try
+    and answered pymycobot's second; the call took 0.53 s and returned 1.
+    Judged by its time, that switched the gripper off for the run, and the
+    operator's gripper "randomly stopped responding", twice in one morning.
+    """
+    clock = [100.0]
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    arm = GripperArm(value=100, send_takes=0.53, clock=clock)
+    node = _gripped(mod, arm)
+    _command(node, 0.0)
+    node.on_write()
+    assert node.gripper_live and node.gripper_retried == 1
+    assert any('still commanded' in e for e in node.errors)
+    arm.send_takes = 0.005
+    clock[0] += 1.0
+    _command(node, node.gripper_radians(100))
+    node.on_write()
+    assert [v for v, _, _ in arm.gripper_sent] == [0, 100]
+    assert node.gripper_retried == 1
 
 
 def test_the_open_end_can_be_flipped_if_the_arm_runs_the_other_way(mod):
@@ -1717,6 +1749,48 @@ def test_in_one_tick_the_arm_goes_before_the_gripper(mod, monkeypatch):
     node.on_command(_msg(names, [math.radians(d) for d in moved] + [0.0]))
     node.on_write()
     assert order == ['arm', 'gripper']
+
+
+def test_the_gripper_command_waits_out_the_quiet_after_the_arms(mod, monkeypatch):
+    """
+    The board dropped a gripper command 3 ms after an arm command's reply.
+
+    MEASURED 2026-10-16 (the station's relay log): the one unanswered
+    request in that run. The wait is only on a tick that commands both.
+    """
+    clock = [1000.0]
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    slept = []
+
+    def sleep(s):
+        slept.append(s)
+        clock[0] += s
+    monkeypatch.setattr(mod.time, 'sleep', sleep)
+    arm = GripperArm(value=100)
+    node = _gripped(mod, arm)
+    stamps = []
+    send_angles, set_gripper = arm.send_angles, arm.set_gripper_value
+    arm.send_angles = lambda *a: (stamps.append(('arm', clock[0]))
+                                  or send_angles(*a))
+    arm.set_gripper_value = lambda *a: (stamps.append(('gripper', clock[0]))
+                                        or set_gripper(*a))
+    names = JOINTS + ['gripper_joint', 'gripper_mirror_joint']
+    moved = list(POSE_DEG)
+    moved[0] += 0.5
+    node.on_command(_msg(names, [math.radians(d) for d in moved] + [0.0]))
+    node.on_write()
+    assert [k for k, _ in stamps] == ['arm', 'gripper']
+    assert stamps[1][1] - node.last_write_time >= mod.GRIPPER_QUIET_S - 1e-9
+    assert slept == [pytest.approx(mod.GRIPPER_QUIET_S)]
+    # A tick with no arm command, the last a second ago: at once.
+    slept.clear()
+    arm = GripperArm(value=100)
+    node = _gripped(mod, arm)
+    arm.send_angles = lambda *a: pytest.fail('the arm is where it is told')
+    node.last_write_time = clock[0] - 1.0
+    _command(node, 0.0)
+    node.on_write()
+    assert len(arm.gripper_sent) == 1 and slept == []
 
 
 def test_both_reads_are_tried_at_startup_and_nothing_else(mod):

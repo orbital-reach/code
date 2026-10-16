@@ -76,6 +76,11 @@ REPLY_S = 0.008
 # moment. ESTIMATED from 2026-10-13: requests 3, 5 and 7 ms after the reply
 # went unanswered, none at 20 ms or later; 10 ms is between.
 GRIPPER_BUSY_S = 0.01
+# And a GRIPPER command that follows an ARM command's reply too closely.
+# ESTIMATED from 2026-10-16 (a station session's relay log): one 3 ms after
+# went unanswered, one at 5 ms and four at 20 ms or more were answered; 4 ms
+# is between. Other requests after an arm command are answered as before.
+ARM_BUSY_S = 0.004
 READ_STALL_WINDOW_S = 0.15
 READ_STALL_S = 0.5
 # The flexible gripper, MEASURED 2026-10-13 22:27 by reading the jaws while
@@ -140,6 +145,7 @@ class Arm:
         # answered; it does not change how this fake's jaws move.
         self.gripper_acc = 20
         self.gripper_busy_until = 0.0       # see GRIPPER_BUSY_S
+        self.arm_busy_until = 0.0           # see ARM_BUSY_S
         self.gripper_t = time.monotonic()   # when the jaws were last advanced
         self.last_t = time.monotonic()
         self.last_command_t = 0.0
@@ -289,7 +295,9 @@ def serve(conn, arm):
                 log_bytes('get command', req)
                 stall = (req[3] == 0x20 and time.monotonic()
                          - arm.last_command_t < READ_STALL_WINDOW_S)
-                busy = time.monotonic() < arm.gripper_busy_until
+                busy = (time.monotonic() < arm.gripper_busy_until
+                        or (req[3] == 0x67
+                            and time.monotonic() < arm.arm_busy_until))
                 with arm.lock:
                     r = None if busy else answer(arm, req)
                 if k == 0:
@@ -297,7 +305,8 @@ def serve(conn, arm):
                     wait = READ_STALL_S if stall else REPLY_S
                 if busy:
                     print('fake relay: opcode 0x%02x arrived inside '
-                          'GRIPPER_BUSY_S of a gripper reply; none given'
+                          'GRIPPER_BUSY_S of a gripper reply, or ARM_BUSY_S '
+                          'of an arm command reply; none given'
                           % req[3], file=sys.stderr, flush=True)
                 elif r is None:
                     print('fake relay: opcode 0x%02x has no recorded answer; '
@@ -308,6 +317,8 @@ def serve(conn, arm):
                 conn.sendall(reply)
                 if reply[3] == 0x67:
                     arm.gripper_busy_until = time.monotonic() + GRIPPER_BUSY_S
+                elif reply[3] == 0x22:
+                    arm.arm_busy_until = time.monotonic() + ARM_BUSY_S
 
 
 def replay_chunks(path, start_s, stop_s):

@@ -325,11 +325,17 @@ GRIPPER_SEND_GAP_S = 0.07
 GRIPPER_DEADBAND = 2
 # ESTIMATED: pymycobot's 0-100 gripper speed. Mid-range, until it is seen.
 GRIPPER_SPEED = 50
-# A gripper call slower than this went unanswered. MEASURED 2026-10-12 against
-# scripts/fake_mycobot_relay.py: pymycobot 4.0.7 answers a gripper call in
-# ~9 ms when the board replies and blocks ~900 ms when it does not. This node
-# is single threaded, so one unanswered call holds the ARM's commands for
-# most of a second; the gripper is switched off rather than allowed to.
+# A gripper call slower than this needed pymycobot to send it again. MEASURED
+# 2026-10-12 against scripts/fake_mycobot_relay.py: pymycobot 4.0.7 answers a
+# gripper call in ~9 ms when the board replies, and gives up after ~900 ms
+# when it never does - three tries, its socket waiting 0.3 s for each - and
+# says -1. This node is single threaded, so a slow call holds the ARM's
+# commands that long too. A slow call is NOT an unanswered one: on 2026-10-16
+# the board dropped a gripper command's first try, answered the second, and
+# the call took 0.53 s (the relay log; docs/gripper-handoff.md). Judged by
+# its time, that switched a working gripper off for the run, twice in one
+# morning. So a command is judged by its reply (write_gripper); reads and
+# acceleration writes, which the operator does not steer by, still by time.
 GRIPPER_STALL_S = 0.5
 # How long after a gripper send the jaws are still moving, so are reported as
 # SENT rather than read. MEASURED 2026-10-13 (scripts/mycobot_gripper_check.py,
@@ -353,6 +359,13 @@ GRIPPER_ACC_REGISTER = 41
 # MEASURED 2026-10-13: requests 3, 5 and 7 ms after a gripper command's reply
 # went unanswered, each holding this single-threaded node ~0.5 s (twice in 136
 # station-path commands that evening); 20 ms and later, never (77 of 77).
+# The other way round too: a gripper command waits this long after the ARM's
+# command's reply (wait_after_arm). MEASURED 2026-10-16, the relay log of one
+# station session: the one request in ~7300 left unanswered was a gripper
+# command 3 ms after an arm command's reply; one 5 ms after, and four 20 ms
+# or more after, were answered, and so were 19 of 19 within 4 ms of an arm
+# READ's reply. Only six such pairs, so that this direction needs the same
+# 20 ms is ESTIMATED, carried over from the measured one.
 GRIPPER_QUIET_S = 0.02
 
 
@@ -820,6 +833,8 @@ class MycobotBridge(Node):
         self.gripper_quiet_until = None
         self.gripper_quiet_skips = 0
         self.gripper_acc_writes = 0
+        # Commands answered only on pymycobot's second or third try.
+        self.gripper_retried = 0
         # False: no more acceleration writes this run (one went unanswered).
         self.gripper_acc_on = True
         # False: reported, never commanded. See GRIPPER_STALL_S.
@@ -924,23 +939,32 @@ class MycobotBridge(Node):
                 and now - self.gripper_last_send < gap):
             return
         value = self.gripper_target
+        self.wait_after_arm()
+        sent_at = time.monotonic()
         try:
             reply = self.arm.set_gripper_value(value, self.gripper_speed,
                                                self.gripper['type'])
         except (OSError, ValueError, TypeError) as exc:
             self.get_logger().warning('gripper send failed: %s' % exc)
             return
-        took = time.monotonic() - now
+        took = time.monotonic() - sent_at
         if self.gripper_sends == 0:
             self.get_logger().info(
                 'first gripper command, %d: answered %r in %.0f ms'
                 % (value, reply, took * 1000.0))
-        if took > GRIPPER_STALL_S:
+        if reply == -1:
+            # pymycobot's "nothing came back" after all three tries.
             self.gripper_live = False
             self.get_logger().error(
-                'a gripper command took %.2f s - unanswered - so the gripper '
-                'is no longer commanded this run, to keep the arm responsive'
-                % took)
+                'a gripper command went unanswered (%.2f s, three tries), so '
+                'the gripper is no longer commanded this run, to keep the arm '
+                'responsive' % took)
+        elif took > GRIPPER_STALL_S:
+            self.gripper_retried += 1
+            self.get_logger().warning(
+                'a gripper command was answered %r only after %.2f s (sent '
+                'again by pymycobot): it got through, and the gripper is '
+                'still commanded' % (reply, took))
         self.gripper_sent = value
         self.gripper_shown = value
         self.gripper_last_send = now
@@ -948,6 +972,22 @@ class MycobotBridge(Node):
         self.gripper_quiet_until = time.monotonic() + GRIPPER_QUIET_S
         self.gripper_acc_due = self.gripper_quiet_until
         self.tr('gripper', now, 'sent', float(value), float(value))
+
+    def wait_after_arm(self):
+        """
+        Leave the board GRIPPER_QUIET_S after the arm's command's reply.
+
+        The arm's command goes first in a tick (on_write), so the gripper's
+        would otherwise follow it by ~3 ms, and on 2026-10-16 one that did
+        went unanswered. At most GRIPPER_QUIET_S, and only on a tick that
+        commands both: the tick is 1 / write_hz, 40 ms at 25 Hz.
+        """
+        last = getattr(self, 'last_write_time', None)
+        if last is None:
+            return
+        wait = last + GRIPPER_QUIET_S - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
 
     def gripper_quiet(self, now):
         """Report whether a gripper command's reply came under GRIPPER_QUIET_S ago."""
@@ -1121,7 +1161,9 @@ class MycobotBridge(Node):
         Step the arm toward its target, then the gripper toward its own.
 
         In that order: the board drops a request that follows a gripper
-        command too closely (GRIPPER_QUIET_S), so the gripper goes last.
+        command too closely (GRIPPER_QUIET_S), so the gripper goes last -
+        and waits that long after the arm's command, which it drops too
+        (wait_after_arm).
         """
         started = time.monotonic()
         self.write_gripper_acc(started)
@@ -1295,11 +1337,13 @@ class MycobotBridge(Node):
                self.skipped_reads, self.sent_published)
             + ('' if getattr(self, 'gripper', None) is None
                else ', %d gripper sends, %d gripper reads, %d acceleration '
-               'writes, %d reads skipped after a gripper command, gripper '
-               'sent %d, shown %d' % (
-                   self.gripper_sends, self.gripper_reads,
-                   self.gripper_acc_writes, self.gripper_quiet_skips,
-                   self.gripper_sent, self.gripper_shown)))
+               'writes, %d reads skipped after a gripper command, %d gripper '
+               'commands answered on a retry, gripper %s, sent %d, shown %d'
+               % (self.gripper_sends, self.gripper_reads,
+                  self.gripper_acc_writes, self.gripper_quiet_skips,
+                  self.gripper_retried,
+                  'commanded' if self.gripper_live else 'NOT COMMANDED',
+                  self.gripper_sent, self.gripper_shown)))
         self.reads = self.writes = 0
         self.last_report = now
 
