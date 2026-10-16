@@ -516,6 +516,13 @@ editing. Nothing broke, because it was caught early. Two rules:
   leave the other session's unstaged, or its half-finished work goes out
   under your message. When hunks interleave in one file, ask the user how to
   split the commit rather than guessing.
+  **Their STAGED files go in too.** `git add mine && git commit` commits
+  the whole index, and a peer may stage between your `git status` and your
+  commit. On 2026-10-15 a one-line doc fix went out with 13 of the D-041
+  session's staged files under its message (undone at once with
+  `git reset --soft HEAD~1`, which leaves their index as it was). Commit
+  with `git commit --only <your paths>`, and read `git diff --cached --stat`
+  in its own call before committing, never chained to the commit.
 - **It works the other way too: commit your own doc edits promptly.** On
   2026-10-12 a session left a note in `docs/gripper-handoff.md` uncommitted
   while it ran a test; a peer staged the whole file and shipped the note
