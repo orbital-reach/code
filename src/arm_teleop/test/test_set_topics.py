@@ -278,22 +278,36 @@ def test_the_button_and_the_topic_agree(arm):
 
 # --- heading lock ----------------------------------------------------------
 
+# A lock lives in HEAD (2026-10-15), so these ask for one there.
+
 @pytest.mark.parametrize('lock', [HEADING_LOCK_HORIZONTAL, HEADING_LOCK_DOWN,
                                   HEADING_LOCK_NONE])
 def test_every_heading_lock_in_the_contract_can_be_set(arm, lock):
+    arm.set_mode(MODE_HEAD)
     arm.set_heading_lock(lock)
     assert arm.node.heading_lock == lock
 
 
 def test_an_unknown_heading_lock_is_ignored(arm):
+    arm.set_mode(MODE_HEAD)
     arm.set_heading_lock(HEADING_LOCK_DOWN)
     arm.set_heading_lock('sideways')
     assert arm.node.heading_lock == HEADING_LOCK_DOWN
 
 
 def test_heading_lock_is_case_and_space_insensitive(arm):
+    arm.set_mode(MODE_HEAD)
     arm.set_heading_lock('  GROUND-PARALLEL ')
     assert arm.node.heading_lock == HEADING_LOCK_HORIZONTAL
+
+
+def test_a_heading_lock_outside_head_is_refused(arm):
+    """Refused, not remembered: it would be lit over a head that is not."""
+    assert arm.node.mode != MODE_HEAD
+    before = len(arm.locks)
+    arm.set_heading_lock(HEADING_LOCK_DOWN)
+    assert arm.node.heading_lock == HEADING_LOCK_NONE
+    assert len(arm.locks) == before, 'a refused lock was published'
 
 
 # The station lights its lock buttons from /arm_teleop/heading_lock, so every
@@ -323,23 +337,36 @@ def test_re_sending_a_heading_lock_publishes_nothing(arm):
 
 
 def test_a_lock_the_pose_cannot_reach_is_reported_released(arm, monkeypatch):
-    from arm_teleop import cartesian_teleop as ct
+    """Neither the wrist nor the whole arm can take it (2026-10-15: two plans)."""
     arm.set_mode(MODE_HEAD)
-    monkeypatch.setattr(ct.cf, 'aim_joints_for_lock', lambda *a, **k: None)
+    monkeypatch.setattr(arm.node, '_plan_lock',
+                        lambda elevation: (None, 'nothing reaches it'))
     arm.set_heading_lock(HEADING_LOCK_DOWN)
     assert arm.node.heading_lock == HEADING_LOCK_NONE
     assert arm.locks[-1] == HEADING_LOCK_NONE, 'a button would stay lit'
 
 
-def test_aiming_the_head_reports_the_lock_released(arm):
+def test_aiming_the_head_keeps_the_lock(arm):
+    """It used to release it (until 2026-10-15); a lock holds until Free aim."""
     from arm_teleop.cartesian_teleop import AXIS_HEAD_NOD
     arm.set_mode(MODE_HEAD)
     arm.set_heading_lock(HEADING_LOCK_HORIZONTAL)
     assert arm.node.heading_lock == HEADING_LOCK_HORIZONTAL
     arm.node.lock_goal = None           # the lock has been taken
+    before = len(arm.locks)
     axes = [0.0] * NUM_AXES
     axes[AXIS_HEAD_NOD] = 0.5
     arm.node._tick_head(axes)
+    assert arm.node.heading_lock == HEADING_LOCK_HORIZONTAL
+    assert len(arm.locks) == before
+
+
+def test_leaving_head_reports_the_lock_released(arm):
+    """Leaving Point the head lights Free aim (user, 2026-10-15)."""
+    arm.set_mode(MODE_HEAD)
+    arm.set_heading_lock(HEADING_LOCK_DOWN)
+    assert arm.node.heading_lock == HEADING_LOCK_DOWN
+    arm.set_mode(MODE_JOINT_EDIT)
     assert arm.node.heading_lock == HEADING_LOCK_NONE
     assert arm.locks[-1] == HEADING_LOCK_NONE, 'a button would stay lit'
 

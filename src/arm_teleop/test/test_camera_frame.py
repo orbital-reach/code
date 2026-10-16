@@ -9,7 +9,10 @@ the screen. The claims held up here:
   against an INDEPENDENT forward-kinematics solve out to the optical frame,
   not against the rotation the node computed for itself;
 - they roll when joint6 spins, which the heading-only frame never does;
-- Stay upright (the gravity lock) still means true world up;
+- the gravity lock still means true world up, and so does Stay upright,
+  which since 2026-10-15 is the ground-parallel heading lock;
+- under a heading lock there is no tilt, and the turn is about world
+  vertical (2026-10-15);
 - with no camera in the description, a pretend one fixed to the gripper
   stands in (2026-10-13): upright at HOME, so nothing changes there, and
   rolling with the gripper's spin everywhere else.
@@ -166,7 +169,7 @@ def test_a_push_left_moves_the_target_left_in_the_picture(node, urdf):
     assert kdl.dot(moved, -cam.UnitX()) > 0.99 * moved.Norm() > 0
 
 
-def test_stay_upright_still_means_world_up(node):
+def test_the_gravity_lock_still_means_world_up(node):
     node._set_gravity_lock(True)
     node._update_control_frame()
     assert _vec(node.move_basis.UnitZ()) == pytest.approx([0, 0, 1])
@@ -376,21 +379,61 @@ def test_tilt_and_turn_are_about_the_camera_frame(node, spin):
                      node.move_basis.UnitZ()) == pytest.approx(1.0, abs=1e-6)
 
 
-def test_under_a_heading_lock_turn_keeps_the_heading_frame(node, monkeypatch):
-    """
-    Keep turning about the heading frame's up while a lock is on.
-
-    The lock owns the elevation, and a turn about a rolled camera's up would
-    tip the head off it. The lock's own slew is stubbed out to see the turn.
-    """
-    from arm_teleop.cartesian_teleop import AXIS_HEAD_YAW, HEADING_LOCK_HORIZONTAL
-    node.q_cmd = node.q_cmd[:5] + [node.q_cmd[5] + math.pi / 2]
+def _point_down(node):
+    """Put the head on the ground-facing lock, as taking it would."""
+    from arm_teleop.cartesian_teleop import HEADING_LOCK_DOWN
+    node.q_cmd = cf.aim_joints_for_lock(
+        lambda q: cf.elevation(cf.heading(node._fk(q))), node.q_cmd,
+        node.limits, cf.LOCK_DOWN, node.lock_aim_ladder)
     node._reseed_target()
-    node.heading_lock = HEADING_LOCK_HORIZONTAL
+    node.heading_lock = HEADING_LOCK_DOWN
     node.lock_goal = None
+
+
+def test_under_a_heading_lock_turn_is_about_world_vertical(node, monkeypatch):
+    """
+    Under a lock the turn is about world vertical (2026-10-15).
+
+    It was about the heading frame's up, which for a head facing the ground
+    is HORIZONTAL - so under Point down the turn tipped the head off the lock
+    and the lock slewed it back every tick. Tested there, where the two
+    differ. The lock's own slew is stubbed out to see the turn.
+    """
+    from arm_teleop.cartesian_teleop import AXIS_HEAD_YAW
+    _point_down(node)
     monkeypatch.setattr(cf, 'slew_toward_lock', lambda rot, *a: rot)
     node._update_control_frame()
+    assert abs(node.basis.UnitZ()[2]) < 0.2, \
+        'the heading frame up should be near horizontal here, or this proves nothing'
     axis = _turn_axis(node, AXIS_HEAD_YAW)
-    assert _parallel(axis, node.basis.UnitZ()) == pytest.approx(1.0, abs=1e-6)
-    assert _parallel(axis, node.move_basis.UnitZ()) < 0.99, \
+    assert _parallel(axis, kdl.Vector(0, 0, 1)) == pytest.approx(1.0, abs=1e-6)
+
+
+def test_under_a_heading_lock_tilt_does_nothing(node, monkeypatch):
+    from arm_teleop.cartesian_teleop import AXIS_HEAD_TILT, NUM_AXES
+    _point_down(node)
+    monkeypatch.setattr(cf, 'slew_toward_lock', lambda rot, *a: rot)
+    node._update_control_frame()
+    axes = [0.0] * NUM_AXES
+    axes[AXIS_HEAD_TILT] = 1.0
+    delta = node._candidate_target_head(axes).M * node.target.M.Inverse()
+    assert delta.GetRotAngle()[0] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_stay_upright_moves_by_gravity_with_the_gripper_spun(node):
+    """
+    Stay upright (the ground-parallel lock) levels the moves (2026-10-15).
+
+    Up is world up even with the gripper spun, where the camera's picture
+    has rolled; the triad, which draws move_basis, shows the same.
+    """
+    from arm_teleop.cartesian_teleop import HEADING_LOCK_HORIZONTAL
+    node.q_cmd = node.q_cmd[:5] + [node.q_cmd[5] + math.pi / 2]
+    node._reseed_target()
+    node._update_control_frame()
+    assert _vec(node.move_basis.UnitZ()) != pytest.approx([0, 0, 1], abs=0.1), \
         'the spun camera frame should differ here, or this test proves nothing'
+    node.heading_lock = HEADING_LOCK_HORIZONTAL
+    node.lock_goal = None
+    node._update_control_frame()
+    assert _vec(node.move_basis.UnitZ()) == pytest.approx([0, 0, 1])

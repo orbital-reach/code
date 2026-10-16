@@ -193,6 +193,13 @@ CONTACT_HOLD_MAX_JUMP = math.radians(10.0)
 # keys are INTERPRETED (see control_frame.control_basis), while a heading
 # lock constrains the arm's actual commanded orientation. One is a lens, the
 # other is a constraint, and conflating them in the UI would be cruel.
+#
+# On the station the three are one three-way switch (user, 2026-10-15):
+# Stay upright (ground-parallel, which also levels the moves - see
+# _update_control_frame), Point down (ground-facing) and Free aim (none). A
+# lock HOLDS until another is chosen: nothing the operator pushes tips the
+# head off it. It lets go on its own only when the pose cannot take it, or
+# when the arm leaves HEAD. The gravity lock is no longer on the station.
 HEADING_LOCK_NONE = 'none'
 HEADING_LOCK_HORIZONTAL = 'ground-parallel'
 HEADING_LOCK_DOWN = 'ground-facing'
@@ -206,6 +213,30 @@ HEADING_LOCK_ELEVATION = {
 # vanishingly small "move" every tick forever, which is exactly the
 # duplicate stream _tick_cartesian refuses to send.
 LOCK_SETTLED = 1e-6
+
+# rad - the most a relaxed IK rung may tip a locked head off its elevation.
+# Without it a solve at the edge of reach gives up to MAX_ORIENTATION_SLIP
+# (20 deg) of head angle in one tick and the lock only slews it back after,
+# so a locked head visibly dips whenever the arm is stretched. A judgement,
+# not a measurement: twice cf.LOCK_ACQUIRE_TOL, and the slew trims it next
+# tick. The price is that a locked arm stops at the edge of reach instead.
+LOCK_HOLD_TOL = math.radians(1.0)
+
+# m - where the tool tip may settle when the whole arm takes a lock, as
+# offsets from where it is, along the heading's compass direction and up or
+# down. Tried nearest first, and only when the aim joints alone cannot take
+# the lock by a clear path (_plan_lock). A judgement, sized on 2026-10-15 to
+# the case that needed it: the flexible gripper in the station's enclosure.
+# Levelling the head on the wrist swings it into a wall from both the screen
+# arm's start pose and the real arm's HOME; turning it about its own tip
+# wants joint4 past its stop (3.85 rad of 2.61); from the real arm's HOME,
+# which points the head straight down 12 cm above the table near the +x
+# wall, no level pose fits until the tip rises 12 cm, and pointing down
+# again from there needs the tip forward and down.
+LOCK_TIP_SHIFTS = (-0.16, -0.12, -0.08, -0.04, 0.0, 0.04, 0.08, 0.12, 0.16)
+# rad - a whole-arm lock goal that turns the base less than this counts as
+# keeping it still; _whole_arm_goal takes one of those over one that turns.
+LOCK_BASE_STILL = 0.05
 
 
 # rad - a ring-drag goal or HOME waypoint closer than this is treated as
@@ -1524,9 +1555,12 @@ class CartesianTeleop(Node):
             self.lock_aim_ladder.append(tuple(wrist))
         # The two aim axes a heading lock has to switch off: both change the
         # heading's ELEVATION, which is the one thing a lock is holding, and
-        # they do it with no IK in the loop to put it back. Turn and spin
-        # stay live under a lock because neither touches elevation - that is
-        # measured on the myCobot, not assumed.
+        # they do it with no IK in the loop to put it back. Under a lock they
+        # do nothing, along with the tilt (_tick_head); until 2026-10-15
+        # touching either RELEASED the lock instead, which on the gamepad's
+        # Aim stick meant a lock almost never lasted. Turn and spin stay live
+        # under a lock because neither touches elevation - that is measured
+        # on the myCobot, not assumed.
         self.head_aim_tilts = (AXIS_HEAD_NOD, AXIS_HEAD_SWING)
 
         # PyKDL holds these by reference without owning them: a solver passed
@@ -1546,6 +1580,15 @@ class CartesianTeleop(Node):
             kdl.ChainIkSolverPos_LMA(self.chain, np.array([1.0, 1.0, 1.0, r, r, r]))
             for r in ORIENTATION_RELAXATION]
         self.ik_solver = self.ik_solvers[0]   # the exact rung
+        # For planning a heading lock with the whole arm (_whole_arm_goal):
+        # exact on position and on the tilt, free about WORLD vertical. A
+        # turn about world vertical cannot change an elevation, so the lock
+        # comes out exact while the head's compass direction (and, facing
+        # down, its spin) goes wherever the arm reaches easiest. Pinning
+        # them too made every level goal from the screen arm's start pose
+        # turn the base, with the wrist turning back (2026-10-15).
+        self.lock_ik_solver = kdl.ChainIkSolverPos_LMA(
+            self.chain, np.array([1.0, 1.0, 1.0, w, w, 0.0]), ik_eps)
 
         # Latest measured joint state, for closed_loop seeding, and a short
         # history of it for telling a stalled arm from a moving one.
@@ -1578,6 +1621,10 @@ class CartesianTeleop(Node):
         # Joint vector a freshly taken heading lock is walking to, or None.
         # See _set_heading_lock and _tick_lock_acquire.
         self.lock_goal = None
+        # Whether trimming the lock with nothing held has stopped getting
+        # anywhere, so it is no longer tried until something moves the arm or
+        # the lock changes. See _tick_head.
+        self.lock_trim_stuck = False
         # Whether the enclosure is enforced at all. See _set_enclosure.
         self.enclosure_on = bool(
             self.get_parameter('enforce_enclosure').value)
@@ -1703,8 +1750,8 @@ class CartesianTeleop(Node):
         # 'ground-facing', the same words /arm_teleop/set_heading_lock takes.
         # Latched state, so the station can light its lock buttons from the
         # arm rather than from a click. That matters more here than for any
-        # other switch, because the lock also releases ITSELF - reaching for
-        # the aim controls drops it, and so does a pose that cannot reach it.
+        # other switch, because the lock also releases ITSELF - a pose that
+        # cannot reach it drops it, and so does leaving HEAD.
         self.heading_lock_pub = self.create_publisher(
             String, '/arm_teleop/heading_lock', latched)
         # The speed level in force: 'slow', 'normal' or 'fast', the words
@@ -2021,6 +2068,16 @@ class CartesianTeleop(Node):
         self.lock_goal = None
         self._publish_state()
         self.get_logger().info(f'mode: {previous} -> {mode}')
+        # A heading lock lives in HEAD (user, 2026-10-15). Every other mode
+        # moves the head on purpose - HOME and PARK to their poses, JOINT_EDIT
+        # a joint at a time - so a lock kept through one would light "Point
+        # down" on the station over a head that is not, and coming back would
+        # tip the head by itself. Free aim instead; the operator picks again.
+        if previous == MODE_HEAD and self.heading_lock != HEADING_LOCK_NONE:
+            self.get_logger().info(
+                f'leaving {MODE_HEAD} lets go of the {self.heading_lock} '
+                'heading lock - pick it again back in Point the head.')
+            self._set_heading_lock(HEADING_LOCK_NONE)
 
     # ---- HEAD mode state --------------------------------------------------
 
@@ -2211,49 +2268,194 @@ class CartesianTeleop(Node):
         """
         if lock == self.heading_lock:
             return
-        if lock != HEADING_LOCK_NONE and self.mode == MODE_HEAD \
-                and self.q_cmd is None:
-            # Refused rather than remembered: nothing can be solved without
-            # a pose, and a remembered lock would light "Point down" on the
-            # station over a head that is not pointing down.
+        if lock != HEADING_LOCK_NONE and self.mode != MODE_HEAD:
+            # Refused rather than remembered (2026-10-15; it used to be kept
+            # for later). A lock lives in HEAD and is let go on the way out
+            # (_set_mode), so one remembered from another mode would light
+            # "Point down" on the station over a head that is not.
+            self.get_logger().warn(
+                f'heading locks only apply in {MODE_HEAD} mode - ignoring '
+                f'the {lock} heading lock. Ask again in Point the head.')
+            return
+        if lock != HEADING_LOCK_NONE and self.q_cmd is None:
+            # Refused for the same reason: nothing can be solved without a
+            # pose.
             self.get_logger().warn(
                 f'no /joint_states yet - ignoring the {lock} heading lock. '
                 'Ask again once the arm has reported where it is.')
             return
         self.heading_lock = lock
         self.lock_goal = None
+        self.lock_trim_stuck = False
         self._publish_heading_lock()
         if lock == HEADING_LOCK_NONE:
             self.get_logger().info('heading lock released')
             return
-        if self.mode != MODE_HEAD:
-            self.get_logger().warn(
-                f'heading locks only apply in HEAD mode - press m first. '
-                f'Remembering {lock} for when you do.')
-            return
 
-        # Solve for the aim joints that reach this elevation, ONCE, here.
-        # _tick_lock_acquire then walks to them. See aim_joints_for_lock for
-        # why this is a joint-space move rather than an IK slew.
-        goal = cf.aim_joints_for_lock(
-            lambda q: cf.elevation(cf.heading(self._fk(q))),
-            self.q_cmd, self.limits, HEADING_LOCK_ELEVATION[lock],
-            self.lock_aim_ladder)
+        # Plan the joints that reach this elevation, ONCE, here, with a
+        # clear path to them. _tick_lock_acquire then walks there.
+        goal, why = self._plan_lock(HEADING_LOCK_ELEVATION[lock])
         if goal is None:
             self.get_logger().warn(
-                f'no nod/swing combination reaches a {lock} heading from '
-                'this pose - the aim joints would hit their stops first. '
-                'Move the arm and try again.')
+                f'cannot take the {lock} heading lock from this pose: {why}. '
+                'Nothing moved. Move the arm somewhere with more room and '
+                'try again.')
             self.heading_lock = HEADING_LOCK_NONE
             self._publish_heading_lock()
             return
         self.lock_goal = goal
-        nod, swing = self.head_aim[AXIS_HEAD_NOD], self.head_aim[AXIS_HEAD_SWING]
+        turns = ', '.join(
+            f'{name} {g - q:+.2f}'
+            for name, g, q in zip(self.joint_names, goal, self.q_cmd)
+            if abs(g - q) > 1e-3)
         self.get_logger().info(
-            f'heading lock: {lock}. Taking it by turning '
-            f'{self.joint_names[nod]} {goal[nod] - self.q_cmd[nod]:+.2f} and '
-            f'{self.joint_names[swing]} {goal[swing] - self.q_cmd[swing]:+.2f} '
-            'rad; hands off until it arrives.')
+            f'heading lock: {lock}. Taking it by turning {turns} rad; hands '
+            'off until it arrives.' if turns else
+            f'heading lock: {lock}. The head is already there.')
+
+    def _plan_lock(self, elevation):
+        """
+        Joints that put the heading at `elevation` by a clear path: (q, None).
+
+        Or (None, why). Two goals, and the first whose straight joint-space
+        walk stays inside the enclosure wins:
+
+        1. The aim joints alone (control_frame.aim_joints_for_lock): the
+           smallest move, and the measured choice wherever it fits. See that
+           function for why it is a joint move rather than an IK slew.
+        2. The whole arm, the tool tip settling nearby (_whole_arm_goal).
+           Added 2026-10-15: with the flexible gripper in the station's
+           enclosure, levelling the head on the wrist alone swings the
+           gripper into a wall from BOTH homes - a finger 12.8 mm through
+           the ceiling from the screen arm's start pose (the walk stopped at
+           -3.5 deg and let go), and through the +x wall from the real arm's
+           HOME after 4 deg. Stay upright was refused from HOME on both,
+           after moving, which looked like the button not working.
+
+        Every path is checked before anything moves, with HOME's rule:
+        never further outside the box than where it started.
+        """
+        wrist = cf.aim_joints_for_lock(
+            lambda q: cf.elevation(cf.heading(self._fk(q))),
+            self.q_cmd, self.limits, elevation, self.lock_aim_ladder)
+        why = None
+        if wrist is not None:
+            why = self._lock_path_blocked(wrist)
+            if why is None:
+                return wrist, None
+        goal, whole_why = self._whole_arm_goal(elevation, wrist)
+        if goal is not None:
+            return goal, None
+        return None, (why or whole_why
+                      or 'no joint angles reach it within their stops')
+
+    def _whole_arm_goal(self, elevation, wrist):
+        """
+        Find a whole-arm goal that takes the lock by a clear path: (q, None).
+
+        Or (None, why). IK for the head on `elevation`, its compass direction
+        left free (lock_ik_solver), with the tool tip at each LOCK_TIP_SHIFTS
+        offset inside the tip's box, nearest first. The first clear goal that
+        keeps the base still wins; one that turns the base is kept in case
+        none does - it swings the whole arm round to aim the head where it
+        already was, with the wrist turning back. Seeds: where the arm is,
+        the wrist-only goal and HOME, because LMA from a level head cannot
+        find a downward one by itself: from the level pose the real arm's
+        HOME took, every tip position failed seeded from there alone
+        (2026-10-15).
+        """
+        tip = self._fk(self.q_cmd)
+        rot = cf.slew_toward_lock(tip.M, elevation, self.frame_yaw, math.pi)
+        head = rot.UnitZ()
+        azimuth = (self.frame_yaw if cf.is_near_vertical(head)
+                   else cf.azimuth(head))
+        ahead = kdl.Vector(math.cos(azimuth), math.sin(azimuth), 0.0)
+        seeds = [q for q in (self.q_cmd, wrist, self.home_q) if q]
+        limit = max(BODY_SKIN,
+                    self._body_violation(self.q_cmd)[0] + BODY_TOLERANCE)
+        base = self.head_aim[AXIS_HEAD_TURN]
+        offsets = sorted(((along, rise) for along in LOCK_TIP_SHIFTS
+                          for rise in LOCK_TIP_SHIFTS),
+                         key=lambda o: math.hypot(*o))
+        # Path checks are most of the cost (642 of 743 ms in one measured
+        # press, almost all on clear goals that turned the base), so only a
+        # goal that keeps the base still is checked as it is found; the
+        # others wait, in order, for none of those to be clear.
+        turning, why = [], None
+        for along, rise in offsets:
+            where = tip.p + ahead * along + kdl.Vector(0.0, 0.0, rise)
+            if self.enclosure_on and any(
+                    not lo <= where[i] <= hi for i, (lo, hi)
+                    in enumerate(zip(self.ee_min, self.ee_max))):
+                continue
+            for seed in seeds:
+                q = self._solve_lock_pose(kdl.Frame(rot, where), seed,
+                                          elevation)
+                if q is None or (self.enclosure_on
+                                 and self._body_violation(q)[0] > limit):
+                    continue
+                if abs(q[base] - self.q_cmd[base]) > LOCK_BASE_STILL:
+                    turning.append(q)
+                    continue
+                blocked = self._lock_path_blocked(q)
+                if blocked is None:
+                    return q, None
+                why = blocked
+        for q in turning:
+            blocked = self._lock_path_blocked(q)
+            if blocked is None:
+                return q, None
+            why = blocked
+        return None, why
+
+    def _solve_lock_pose(self, target, seed, elevation):
+        """Solve `target`, free about world vertical, within the stops."""
+        q_out = kdl.JntArray(self.n)
+        if self.lock_ik_solver.CartToJnt(self._to_jnt(seed), target,
+                                         q_out) < 0:
+            return None
+        q = [q_out[i] for i in range(self.n)]
+        if any(v < lo - LIMIT_CLAMP_TOL or v > hi + LIMIT_CLAMP_TOL
+               for v, (lo, hi) in zip(q, self.limits)):
+            return None
+        q = [min(max(v, lo), hi) for v, (lo, hi) in zip(q, self.limits)]
+        if abs(cf.elevation(cf.heading(self._fk(q))) - elevation) \
+                > cf.LOCK_ACQUIRE_TOL:
+            return None
+        return q
+
+    def _lock_path_blocked(self, goal):
+        """
+        Why the straight walk from q_cmd to `goal` would meet the box, or None.
+
+        HOME's rule, anchored where the walk starts: a link already outside
+        may stay as far out, never go further. Checked at PLAN_RESOLUTION,
+        the same straight line step_toward walks.
+        """
+        if not self.enclosure_on:
+            return None
+        limit = max(BODY_SKIN,
+                    self._body_violation(self.q_cmd)[0] + BODY_TOLERANCE)
+        found = []
+
+        def valid(q):
+            violation = self._body_violation(q)
+            if violation[0] <= limit:
+                return True
+            found.append(violation)
+            return False
+
+        checker = _segment_is_valid(self.q_cmd, goal, valid)
+        try:
+            while True:
+                next(checker)
+        except StopIteration as done:
+            if done.value:
+                return None
+        over, link, axis, side = found[-1]
+        verb = 'into' if axis == 2 and side < 0 else 'through'
+        return (f'on the way {link} would go {over * 1000:.2f} mm {verb} '
+                f'{surface_name(axis, side)}')
 
     def _publish_heading_lock(self):
         """Announce the lock in force. Latched, so late joiners get it."""
@@ -2275,6 +2477,33 @@ class CartesianTeleop(Node):
         return (self._heading_lock_elevation() is not None
                 and self._lock_error() > LOCK_SETTLED)
 
+    def _moves_levelled(self):
+        """
+        Whether HEAD's moves follow gravity rather than the camera.
+
+        The gravity lock asks for it, and so does Stay upright (the
+        ground-parallel lock): a head held level should go straight up when
+        the stick says up, even with the gripper spun (user, 2026-10-15).
+        Point down keeps the camera's picture, which looking at the floor
+        slides the gripper across it like a claw machine (the user's choice).
+        """
+        return self.levelled or self.heading_lock == HEADING_LOCK_HORIZONTAL
+
+    def _lock_slip_limit(self):
+        """
+        How far, rad, a relaxed IK solve may leave the heading off its lock.
+
+        None with no lock. LOCK_HOLD_TOL, or how far off the commanded pose
+        already is if that is further: a head that is off its lock for some
+        other reason (a contact's hold pose, a stalled arm) can still move,
+        just not further off.
+        """
+        lock = self._heading_lock_elevation()
+        if lock is None or self.q_cmd is None:
+            return None
+        now = abs(cf.elevation(cf.heading(self._fk(self.q_cmd))) - lock)
+        return max(LOCK_HOLD_TOL, now)
+
     def _update_control_frame(self):
         """
         Rebuild this tick's control frame and put it on TF and in RViz.
@@ -2295,9 +2524,10 @@ class CartesianTeleop(Node):
         the direction of travel while it was deciding how far to go.
         """
         tip = self._fk(self.q_cmd)
+        levelled = self._moves_levelled()
         self.frame_yaw = cf.sync_yaw(self.frame_yaw, cf.heading(tip))
-        self.basis = cf.control_basis(tip, self.frame_yaw, self.levelled)
-        self.move_basis = (self.basis if self.levelled
+        self.basis = cf.control_basis(tip, self.frame_yaw, levelled)
+        self.move_basis = (self.basis if levelled
                            else cf.camera_basis(tip, self.tip_to_camera))
         self.frame_origin = tip.p
 
@@ -2345,7 +2575,7 @@ class CartesianTeleop(Node):
     def _control_frame_label(self):
         """One line of RViz text saying what the triad currently means."""
         bits = [self.mode, 'world' if self.mode == MODE_CARTESIAN
-                else 'levelled' if self.levelled
+                else 'levelled' if self._moves_levelled()
                 else 'gripper' if self.camera_is_pretend
                 else 'camera']
         if self.heading_lock != HEADING_LOCK_NONE:
@@ -2948,6 +3178,7 @@ class CartesianTeleop(Node):
         rather than stopping at it.
         """
         seed = self._ik_seed()
+        lock_limit = self._lock_slip_limit()
         blocked = 'no reachable step in the commanded direction'
         # Whether the enclosure clamped or refused ANY attempt. Only read if
         # every attempt fails; an attempt that succeeds answers for itself.
@@ -2989,6 +3220,21 @@ class CartesianTeleop(Node):
                     scale = cap
                     continue
 
+                # Under a heading lock, no rung may tip the head off it - not
+                # even the exact one. A relaxed rung trades wrist angle away
+                # on purpose, and _solve clamps a joint that overshoots its
+                # stop by up to LIMIT_CLAMP_TOL, which bends the exact rung's
+                # answer too: with joint4 on its stop, Stay upright driven
+                # down crept 0.03 deg a tick to 15 deg (2026-10-15). So the
+                # check is on where the joints PUT the head. See LOCK_HOLD_TOL.
+                if lock_limit is not None and abs(
+                        cf.elevation(cf.heading(self._fk(q_new)))
+                        - self._heading_lock_elevation()) > lock_limit:
+                    blocked = (f'it would tip the head off its '
+                               f'{self.heading_lock} lock')
+                    scale = max(scale * 0.5, 0.5 ** (BISECT_ATTEMPTS - 1))
+                    continue
+
                 if rung == 0:
                     # Track the pose we were AIMING for (cand), not FK(q_new).
                     # LMA converges to a tolerance, not exactly, so the two
@@ -3015,7 +3261,6 @@ class CartesianTeleop(Node):
                     blocked = 'would need too much wrist rotation at once'
                     scale = max(scale * 0.5, 0.5 ** (BISECT_ATTEMPTS - 1))
                     continue
-
                 # Keep the commanded POSITION as the target but resync the
                 # orientation to what was actually achieved. Carrying the
                 # missed orientation forward instead would leave a debt the
@@ -3105,24 +3350,32 @@ class CartesianTeleop(Node):
 
         locked = self.heading_lock != HEADING_LOCK_NONE
 
-        # Reaching for the NOD or the SWING under a lock is the operator
-        # saying, in the plainest way available, that they want the head
-        # pointed somewhere else - and elevation is the one thing the lock is
-        # holding. Honour the intent and drop the lock rather than refusing
-        # or reinterpreting the key.
+        # Under a lock, the controls that would tip the head do NOTHING: the
+        # nod and the swing, which jog joints with no IK to put the elevation
+        # back, and the tilt, which the lock would only fight. The user,
+        # 2026-10-15: Point down and Stay upright hold until Free aim is
+        # chosen, and the arm moves normally otherwise.
         #
-        # Both previous attempts at this were wrong in instructive ways.
-        # Refusing them outright read, correctly, as the controls being
-        # missing. Quietly routing the swing into the IK yaw instead kept
-        # elevation but made , and . duplicate j and l - which is not a
-        # swivel at all. These are DIRECT joint jogs, like the turn, and the
-        # end effector is allowed to move when you use them.
-        if locked and (axes[AXIS_HEAD_NOD] or axes[AXIS_HEAD_SWING]):
-            self.get_logger().info(
-                'aiming the head released the heading lock - press 1 or 2 to '
-                'take it again once the head is where you want it.')
-            self._set_heading_lock(HEADING_LOCK_NONE)
-            locked = False
+        # Until then, reaching for the nod or the swing RELEASED the lock, as
+        # the operator asking to point the head somewhere else. On the
+        # gamepad the nod is the Aim stick's up and down, so a lock rarely
+        # outlived its first push (the station's log, 2026-10-15: taken, and
+        # released 4 s later). Refusing the two was the first design, and
+        # read as the controls being missing; what is different now is a
+        # Free aim on every input, the gamepad's X included, and a lit lock
+        # button saying why. Routing the swing into the IK yaw is still wrong
+        # for the reason it always was: it would duplicate the turn.
+        if locked:
+            held = [axis for axis in self.head_aim_tilts + (AXIS_HEAD_TILT,)
+                    if axes[axis]]
+            if held:
+                axes = list(axes)
+                for axis in held:
+                    axes[axis] = 0.0
+                self.get_logger().info(
+                    f'the {self.heading_lock} heading lock is holding the '
+                    'head - choose Free aim (0) to tip it.',
+                    throttle_duration_sec=2.0)
 
         aim = {joint: axes[axis]
                for axis, joint in self.head_aim.items() if axes[axis]}
@@ -3133,19 +3386,32 @@ class CartesianTeleop(Node):
 
         # Same "publish nothing when nothing is commanded" rule as every
         # other mode, with one addition: a heading lock that has drifted off
-        # its elevation IS a command, even with no key held.
+        # its elevation IS a command, even with no key held - while trimming
+        # it gets somewhere. At the edge of reach it cannot: the arm stops
+        # there with the head up to LOCK_HOLD_TOL off, and an idle trim that
+        # never arrived re-sent the same point every tick, or failed a whole
+        # ladder every tick, with nothing held (2026-10-15). So one idle tick
+        # that gets no closer stops the trimming until the next move, which
+        # carries the slew in its own candidate anyway.
         moving = (any(axes[i] for i in AXIS_LINEAR)
                   or axes[AXIS_HEAD_TILT] or axes[AXIS_HEAD_YAW]
                   )
-        if not moving and not self._lock_is_pending():
-            return
+        if not moving:
+            if not self._lock_is_pending() or self.lock_trim_stuck:
+                return
+            before = self._lock_error()
 
-        self._run_ik_ladder(
+        moved = self._run_ik_ladder(
             lambda scale: self._candidate_target_head(axes, scale),
+            'Under a heading lock the head cannot tip to get round it: '
+            'choose Free aim (0) to let it, move the other way, or press h '
+            'to go home.' if locked else
             'Aim the head somewhere else (arrow keys, or , and .) to free '
             'it - those jog joints directly and cannot fail the way an IK '
             'solve can. If that is not enough, TAB into JOINT_EDIT or press '
             'h to go home.')
+        self.lock_trim_stuck = not moving and (
+            not moved or self._lock_error() > before - LOCK_SETTLED)
 
     def _tick_lock_acquire(self):
         """
@@ -3164,7 +3430,7 @@ class CartesianTeleop(Node):
             self._reseed_target()
             self.get_logger().info(
                 f'{self.heading_lock} heading lock acquired - it will hold '
-                'while you drive. Swing turns the head, nod releases it.')
+                'while you drive, until Free aim (0) is chosen.')
             return
 
         q_new = step_toward(self.q_cmd, self.lock_goal, self.max_step)
@@ -3211,11 +3477,12 @@ class CartesianTeleop(Node):
 
         The only difference from _candidate_target: translation is rotated
         through self.move_basis first, so a key means a direction in the
-        wrist camera's picture (or relative to where the tool is LOOKING,
-        with no camera or with Stay upright on) rather than a fixed base
-        axis. The tilt/yaw pair turn about the same frame's left and up
-        (the triad's green and blue arrows) rather than about base y and z -
-        except under a heading lock, where they keep self.basis; see below.
+        wrist camera's picture (or levelled against gravity, with the
+        gravity lock or Stay upright on) rather than a fixed base axis. The
+        tilt/yaw pair turn about the same frame's left and up (the triad's
+        green and blue arrows) rather than about base y and z - except under
+        a heading lock, where there is no tilt and the yaw is about world
+        vertical; see below.
 
         The lock slew rides the same `scale` as everything else on purpose.
         It is a commanded rotation like any other, so when the ladder
@@ -3235,17 +3502,25 @@ class CartesianTeleop(Node):
         lock = self._heading_lock_elevation()
         # Tilt and turn about the move frame too, so they pitch and pan the
         # camera in its own picture (user request, 2026-09-30) - but NOT
-        # under a heading lock. There the lock owns the elevation, and
-        # "turn" about a rolled camera's up would tip the head off it and
-        # fight the lock every tick; turning about self.basis' up, which
-        # stays in the vertical plane, just swings it round under the lock.
-        turn_basis = self.basis if lock is not None else self.move_basis
+        # under a heading lock, which owns the elevation. There the tilt does
+        # nothing (_tick_head zeroes it too) and the turn is about WORLD
+        # vertical, the one axis no rotation about can change an elevation:
+        # under Stay upright it pans the level head, and under Point down it
+        # spins the gripper on the spot. Until 2026-10-15 it turned about
+        # self.basis' up, which is world up for a level head but HORIZONTAL
+        # for one facing down, so under Point down it tipped the head and
+        # the lock slewed it back every tick.
+        if lock is not None:
+            tilt = 0.0
+            up = kdl.Vector(0.0, 0.0, 1.0)
+        else:
+            up = self.move_basis.UnitZ()
         # Pre-multiplied, like _candidate_target's RPY, because these axes
-        # are expressed in base_link - both bases' columns already are.
+        # are expressed in base_link - move_basis' columns already are.
         if tilt:
-            cand.M = kdl.Rotation.Rot(turn_basis.UnitY(), tilt) * cand.M
+            cand.M = kdl.Rotation.Rot(self.move_basis.UnitY(), tilt) * cand.M
         if yaw:
-            cand.M = kdl.Rotation.Rot(turn_basis.UnitZ(), yaw) * cand.M
+            cand.M = kdl.Rotation.Rot(up, yaw) * cand.M
 
         if lock is not None:
             cand.M = cf.slew_toward_lock(cand.M, lock, self.frame_yaw, step)

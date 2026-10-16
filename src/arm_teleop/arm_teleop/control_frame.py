@@ -52,8 +52,10 @@ camera's picture and so DOES roll when joint6 spins - the opposite of the
 guarantee above, on purpose, because the camera rolls too, and controls
 that stayed put no longer matched what the operator was looking at. The
 guarantee above still holds for control_basis, which HEAD's tilt and yaw
-use while a heading lock is on: the lock owns the elevation, and yaw about
-a rolled camera's up would tip the head off it.
+used while a heading lock was on. Since 2026-10-15 a lock has no tilt and
+turns about world vertical instead, because the lock owns the elevation
+and this frame's up is horizontal when the head faces down. The levelled
+variant is also what Stay upright (the ground-parallel lock) moves in.
 
 AND WITH NO CAMERA, A PRETEND ONE ON THE GRIPPER (2026-10-13)
 ------------------------------------------------------------

@@ -232,6 +232,21 @@ def test_the_lock_buttons_are_where_the_arm_applies_them(scheme):
     assert not locks('CARTESIAN')
 
 
+def test_the_head_row_is_stay_upright_point_down_free_aim(panel):
+    """One three-way switch (user, 2026-10-15), and no second "Stay upright".
+
+    The gravity lock's switch was also labelled Stay upright, only changed
+    which way the Move controls went, and nothing lit it. The row's own
+    button now does what the name says.
+    """
+    panel.set_mode('HEAD')
+    row = widgets_of(panel, sch.KIND_CHOICE)[0]
+    assert [b.text() for b in row.buttons.values()] == [
+        'Stay upright', 'Point down', 'Free aim']
+    assert not [w for w in panel.widgets
+                if 'gravity_lock' in getattr(w.control, 'semantics', ())]
+
+
 def test_the_arms_heading_lock_lights_its_button(panel):
     panel.set_mode('HEAD')
     row = widgets_of(panel, sch.KIND_CHOICE)[0]

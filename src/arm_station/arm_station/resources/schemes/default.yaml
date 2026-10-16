@@ -108,13 +108,19 @@ modes:
       semantic: gripper
     # Moved here from CARTESIAN (2026-09-30): the arm applies a heading lock
     # only in HEAD, so in CARTESIAN these buttons did nothing a child could
-    # see. "Point down" is the one that aims the head at the ground.
+    # see. One three-way switch (user, 2026-10-15), lit from the arm's
+    # /arm_teleop/heading_lock: Stay upright holds the head level, and its
+    # moves go by gravity; Point down holds it facing the ground; Free aim
+    # lets it go. A lock holds until another is pressed, and leaving Point
+    # the head lights Free aim.
+    #
+    # There was also a "Stay upright" switch here, the gravity lock. It only
+    # changed which way the Move controls went, the head did not move, and
+    # nothing lit it, so it looked broken; Stay upright in this row does what
+    # the name says. The keyboard's g still has the gravity lock.
     - kind: choice
       label: Keep the head
       semantics: [heading_lock_horizontal, heading_lock_down, heading_lock_free]
-    - kind: switch
-      semantic: gravity_lock
-      label: Stay upright
     # Fly the hand is retired for now (D-041), so this button, which
     # toggled to it, is out. Put it back with the hidden_modes line above:
     # - kind: button

@@ -813,6 +813,12 @@ Tilt already fought a lock before this change and still does.
 about `move_basis`' left or up, and still does after joint6 spins 90 deg.
 Under a lock the turn is about `basis`' up.
 
+**Superseded 2026-10-15** ("A lock holds", below): under a lock there is no
+tilt, and the turn is about world vertical. The heading frame's up is
+horizontal when the head faces down, so under Point down this turn tipped
+the head, and the lock slewed it back every tick: measured on the old code,
+0.296 rad of turn asked and 3e-8 rad turned.
+
 ### The control triad shows each mode's own directions · `DONE 2026-09-30`
 
 The triad is what the station's arm view offers as "which way the controls
@@ -966,6 +972,113 @@ tests now check against the move frame rather than the heading frame, which
 HEAD's moves no longer use with no camera fitted. `arm_teleop` 665 passed,
 1 skipped (`test_camera_frame.py`: 49).
 
+### A lock holds: Stay upright / Point down / Free aim, one three-way switch · `DONE 2026-10-15`
+
+Reported by the user: Point down turned the head to the floor but did not keep
+it there, and Stay upright was "completely wrong". Asked for: Stay upright
+turns the head level and keeps it level, Point down keeps it facing the
+floor, Free aim lets it go, and pressing one switches the other two off. The
+arm moves normally otherwise: up and down, and round on its base.
+
+**Why Point down let go: the Aim stick released it.** Read from the station's
+own teleop log, 2026-10-15 (`~/.ros/log/python3_68457_*.log`; clock times
+converted from its stamps):
+
+```
+18:42:29 heading lock: ground-facing. Taking it by turning joint4 -0.59 and joint5 +0.08 rad; hands off until it arrives.
+18:42:31 ground-facing heading lock acquired - it will hold while you drive. Swing turns the head, nod releases it.
+18:42:35 aiming the head released the heading lock - press 1 or 2 to take it again once the head is where you want it.
+```
+
+Touching nod or swing released a lock by design (the 2026-09-30 entry
+below), and the nod is the Aim stick's up and down. **Why Stay upright was
+wrong:** it was the gravity lock, which only changed which way the Move
+controls went. The head did not move, and nothing lit it.
+
+What changed (`cartesian_teleop`):
+
+- **A lock holds until another is pressed.** Under one, nod, swing and tilt
+  do nothing, and no point is even sent. Turn, spin and Move stay live.
+- **The turn is about world vertical under a lock.** It was about the
+  heading frame's up, which is horizontal for a head facing down, so under
+  Point down the turn tipped the head and the lock slewed it back every
+  tick. Measured on the old code: 0.296 rad of turn asked, 3e-8 rad turned.
+  Now it pans a level head, or spins a downward one on the spot.
+- **Stay upright is the ground-parallel lock, and it levels the moves**:
+  up is world up even with the gripper spun. Point down keeps the camera's
+  picture, which looking at the floor slides the gripper across it like a
+  claw machine (the user's choice). The station's old Stay upright switch
+  is gone; the keyboard's `g` keeps the gravity lock.
+- **At the edge of reach a locked arm stops instead of tipping the head**,
+  more than `LOCK_HOLD_TOL` (1 deg, a judgement) on any IK rung. Two things
+  tipped it, both measured on the way: the relaxed rungs, and `_solve`'s
+  joint-limit clamp, which bends even the exact rung's answer. With `joint4`
+  on its stop, Stay upright driven down crept 0.03 deg a tick to 15.7 deg
+  before the exact rung was held to it as well.
+- **Let go at the edge, the arm stops sending.** The idle trim back onto the
+  lock cannot get there, and it re-sent a point every tick (200 in 200 idle
+  ticks); now it stops after one tick that gets no closer.
+- **Leaving Point the head lights Free aim** (the user's choice): HOME, PARK
+  and One joint move the head on purpose. A lock asked for in another mode
+  is refused, not remembered.
+- **Stay upright is taken from HOME now; it was refused there.** Found by
+  this session's own checks, not reported: with the flexible gripper in the
+  station's enclosure, levelling the head on the wrist alone swung a finger
+  into a wall, through the ceiling from the screen arm's start pose (the
+  walk stopped at -3.5 deg and let go) and through the +x wall from the real
+  arm's HOME after 4 deg. So the button would still have looked broken.
+  Taking a lock now checks the walk's whole path first, and when the
+  wrist's is blocked the whole arm takes it, the tool tip settling nearby
+  (`_plan_lock`, `arm_teleop_README.md`). Nothing moves if no path is clear.
+  From the real HOME this is a big move: tip 12 cm back and 12 cm up, base
+  27 deg, joint2 2.5 rad, by FK. **Not run on the real arm.**
+
+On the station: the "Keep the head" row reads **Stay upright / Point down /
+Free aim** (`joy_contract.yaml` labels) and is the whole switch. The gamepad's
+**X is Free aim** in Point the head (it was held for this rework); A and Y are
+Point down and Stay upright as before. Without X, nothing on the gamepad could
+let go of a lock, now that aiming does not.
+
+**Evidence (2026-10-15, the OptiPlex):**
+
+- `arm_teleop` 759 passed, 1 skipped; `arm_station` 1693 passed (domain 94,
+  localhost). New: `test_head_mode.py` (aiming does nothing under either
+  lock, x3 controls; the turn under Point down; Stay upright up with the
+  gripper spun; the edge of reach in three directions per lock; leaving
+  HEAD three ways; a lock outside HEAD; the station's own arm taking each
+  lock from both homes and switching, never outside the box on the way; a
+  lock with no clear way moving nothing), `test_set_topics.py`,
+  `test_camera_frame.py`, `test_control_panel.py`, `test_gamepad.py`.
+- **Negative control on a copy** (`station-gui-testing.md` s4): HEAD's
+  `cartesian_teleop.py` in an rsync copy failed 34 cases, all of them new or
+  changed tests and nothing else (two only because the method they stub is
+  new); the unbroken copy passed 201 of 201. On the old code a locked head
+  at the edge of reach tipped 5.9, 13.0 and 57.6 deg, and three more cases
+  never came to rest.
+- **The station's own panel against a mock stack** (`robot.launch.xml`,
+  flexible gripper, domain 93 localhost, offscreen `ControlPanel` and
+  `StationBridge`, lock from `/arm_teleop/heading_lock`, elevation from TF
+  `base_link` -> `tcp`; the worst reading during each push, not only after;
+  the third run - see `station-gui-testing.md` s4, "Lessons from the head
+  locks", for what the first two got wrong):
+
+```
+start pose, -55.88 deg       row Stay upright / Point down / Free aim, Free aim lit; no Stay upright switch
+press Stay upright           ground-parallel, lit, +0.00 deg (whole arm: joint2 +1.23 rad)
+  down 2 s, spin 3 s         -50.1 mm, 0.00 mm sideways; gripper spun 32.4 deg; 0.00 deg off level
+  up 2 s, down 2 s (spun)    +51.6 mm, -52.1 mm, 0.00 mm sideways, 0.00 deg off level
+  nod +1, tilt +1, 2 s each  lock kept, 0.00 deg off level
+press Point down             ground-facing, lit, -90.00 deg
+  nod, swing, tilt +-1 2 s   lock kept and lit every time, 0.00 deg off
+  back, left, picture-up     10.3, 6.5, 46.0 mm, 0.00 deg off
+  turn +1 2 s                21.6 deg about vertical, 0.00 deg off
+press Free aim               none, lit; nod +1 2 s: -90.00 -> -68.80 deg
+Point down, then Go home     HOME: lock none; back in HEAD, Free aim lit
+```
+
+**Not yet:** on the real arm, or clicked from the icon. `install/` has it
+(copy build); a station already running keeps the old code until restarted.
+
 ### Point the head gets its lock buttons, and a startup crash is fixed · `DONE 2026-09-30`
 
 Reported: Point the head had no buttons to aim the head at the ground. The
@@ -977,7 +1090,8 @@ only.
 
 **The row could never have lit.** The arm reported its lock nowhere, and the
 lock also releases itself: touching the nod or swing drops it, and so does a
-pose that cannot reach it. `cartesian_teleop` now latches
+pose that cannot reach it. (**Superseded 2026-10-15**, "A lock holds", above:
+nod and swing no longer release it; leaving HEAD does.) `cartesian_teleop` now latches
 `/arm_teleop/heading_lock`, republished on every change including those two,
 and the row lights only from that. The panel also forgot a lit choice on
 relayout, which never showed because nothing had ever lit one. It remembers it
@@ -1512,7 +1626,28 @@ THE SCREEN to turn the cameras window to SIMULATION, on 2026-10-15.
   the simulated cameras' own bodies, 25 mm green boards, each seen by the
   others; from the overhead view they fall outside the floor. The static
   camera macro has no visual now. The wrist camera's board, on the twin's
-  bracket only, is still drawn.
+  bracket only, is still drawn. **Superseded the same evening:** the twin
+  draws neither the bracket nor its board now (`twin_description.HIDDEN_LINKS`).
+- [x] **Three space missions, decorated** (2026-10-15, asked by the user;
+  D-038's addendum). Build the Rocket (`rocket_launch`: a launch site, stages
+  drawn on 30 mm blocks, a launch tower), Astronaut Rescue
+  (`astronaut_rescue`: the arm on a spaceship, Earth and the Moon, stars, an
+  astronaut floating off the hull to bring to the airlock) and Mars Sample
+  Return (`mars_sample`: the arm on a six-wheeled rover, a crater, rocks,
+  hills, a rock with blue crystals for the sample box). New scene format:
+  `parts`, `visible`, `decor`, `ground`, `sky`, and a goal `ring: top`.
+  Seeds with pictures from the twin's views and room lighting.
+  - [x] Each flown to its goal in a private twin (domain 91, its own
+    partition) by a script publishing IK joint states: `goal - capsule on
+    fuel_tank on engine`, `goal - astronaut`, `goal - sample_rock`; the
+    frames looked at, and the launch tower moved after it hid the pad from
+    the front-right camera.
+  - [x] arm_gazebo 132 passed (the reach checks run on every scene);
+    arm_station 1714.
+  - [ ] Flown by a person, from the icon.
+  - [ ] In `install/`: arm_gazebo yes (symlinks, rebuilt); arm_station's
+    seeds need a build (copy install), and a seed appears in a data folder
+    once, at the next station start.
 - [ ] Space decor for the scene (secondary, by the user's word); more scenes
 - [ ] A full simulator (`run_sim.sh`) shows its own world, not the scene: the
   twin, and so `twin_scene`, is not started there. Open
@@ -1703,7 +1838,8 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
     with the station running.
   - [ ] Which way D-pad left spins the gripper, as seen from the station: the
     operator asked for counter-clockwise on the left.
-  - [ ] X: held for the operator's Stay upright rework. The stick clicks are
+  - [x] X: held for the operator's Stay upright rework. **Done 2026-10-15**
+    ("A lock holds"): X is Free aim in Point the head. The stick clicks are
     unassigned.
   - [x] The arm starts in Fly the hand, where the gamepad does nothing, so
     Point the head has to be picked on screen first. **Hit on the first live

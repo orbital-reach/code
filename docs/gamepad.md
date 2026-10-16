@@ -141,7 +141,7 @@ go first.
 | D-pad left / right | Spin, at full speed (the D-pad is on/off) | Spin |
 | D-pad up / down | one speed faster / slower | Speed |
 | LB / RB, held | open / close, gradually | Open and close |
-| A / Y | Point down / Keep level; aiming releases either | Keep the head |
+| A / Y / X | Point down / Stay upright / Free aim: the head's three-way switch. A lock holds until X, or another lock, is pressed (2026-10-15; aiming used to release it) | Keep the head |
 | B | STOP, and again to go on | STOP |
 | BACK | Go home | Go home |
 | START | switch to One joint | |
@@ -157,7 +157,7 @@ the head on screen before the gamepad does anything.
 
 **Going home**: B stops, BACK cancels. **Parking**: only B.
 
-**Unmapped everywhere:** X (to be decided with Stay upright), the stick
+**Unmapped everywhere:** X outside Point the head (it is Free aim there, 2026-10-15), the stick
 clicks, and MODE (section 2).
 
 **Unconfirmed:** whether D-pad left really spins the gripper

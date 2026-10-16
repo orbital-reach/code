@@ -110,9 +110,13 @@ axes:
 # All edge-triggered: a publisher must hold one high for at least one cycle.
 # keyboard_teleop holds for three.
 buttons:
+  # Buttons 0-2 are one three-way switch on the station: whichever was
+  # pressed last is in force, and the arm reports it on
+  # /arm_teleop/heading_lock. A lock holds until another is chosen
+  # (2026-10-15); before, aiming the head let go of it.
   - index: 0
     semantic: heading_lock_horizontal
-    label: Keep level
+    label: Stay upright
 
   - index: 1
     semantic: heading_lock_down
@@ -166,9 +170,12 @@ buttons:
     semantic: head_mode
     label: Head mode
 
+  # Not on the station since 2026-10-15: Stay upright (button 0) levels the
+  # moves itself, and two buttons named for staying upright were one too
+  # many. The keyboard's g still sends it.
   - index: 12
     semantic: gravity_lock
-    label: Keep upright
+    label: Level moves
 
   - index: 13
     semantic: enclosure

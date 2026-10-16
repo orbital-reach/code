@@ -129,7 +129,7 @@ HELP_LINES = [
     ',  .        swing the head sideways (wrist yaw)',
     'u o  spin the gripper (head mode)     i k  tilt   j l  yaw',
     'g  gravity lock: keep forward level',
-    '1  lock heading flat    2  lock facing ground    0  unlock',
+    '1  Stay upright    2  Point down    0  Free aim   (a lock holds)',
     'b  enclosure limits on, off (off = full reach, no guard)',
     '7 8 9  speed: slow, normal, fast',
     '3 4 5  reserved for later modes - no effect yet',
@@ -140,9 +140,9 @@ HELP_LINES = [
 # without this, a key with no visible effect - a reserved one especially -
 # looked exactly like a key that had not been received at all.
 BUTTON_LABELS = {
-    '1': 'heading lock: parallel to the ground',
-    '2': 'heading lock: facing the ground',
-    '0': 'heading lock off',
+    '1': 'Stay upright: the head held level',
+    '2': 'Point down: the head held facing the ground',
+    '0': 'Free aim: heading lock off',
     '3': 'manual / assisted mode (not wired up yet)',
     '4': 'next step (not wired up yet)',
     '5': 'grasp (not wired up yet)',

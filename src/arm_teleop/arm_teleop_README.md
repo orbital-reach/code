@@ -32,9 +32,9 @@ where the basis swivels with the tool:
 
 | index | meaning                          | keyboard |
 |-------|-----------------------------------|----------|
-| 0     | heading_lock_horizontal (parallel to the ground) | `1` |
-| 1     | heading_lock_down (facing the ground)            | `2` |
-| 2     | heading_lock_free (release it)    | `0`      |
+| 0     | heading_lock_horizontal (Stay upright: held parallel to the ground) | `1` |
+| 1     | heading_lock_down (Point down: held facing the ground)              | `2` |
+| 2     | heading_lock_free (Free aim: release it)    | `0`      |
 | 3     | mode_toggle (manual/assisted)     | `3`      |
 | 4     | next_step (assisted mode)         | `4`      |
 | 5     | grasp (assisted mode)             | `5`      |
@@ -44,7 +44,7 @@ where the basis swivels with the tool:
 | 9     | joint_next (select next joint)    | `]`      |
 | 10    | go_home (press again to cancel)   | `h`      |
 | 11    | head_mode_toggle (CARTESIAN <-> HEAD) | `m`  |
-| 12    | gravity_lock (level the control frame) | `g` |
+| 12    | gravity_lock (level the control frame; keyboard only since 2026-10-15) | `g` |
 | 13    | enclosure (workspace limits on/off) | `b` |
 | 14    | **gripper_toggle** (open fully / close fully; `gripper_teleop`) | `f` |
 | 15    | speed_slow                        | `7`      |
@@ -146,11 +146,13 @@ say so.)
 (since 2026-09-30): right is right in the camera image, up is up in it, and
 forward is along its line of sight. So when the head spins (joint6) and the
 picture rolls, the directions roll with it. Without a camera
-(`camera_mount:=none`), or with the gravity lock on, they come from the
-heading as described below. Tilt and yaw turn about the same camera frame's
-left and up, so they pitch and pan the camera in its own picture - except
-while a heading lock is on, when they use the heading-derived frame, because
-yaw about a rolled camera's own up would tip the head off the lock. The camera frame comes from the
+(`camera_mount:=none`), or with the gravity lock or Stay upright on, they
+come from the heading as described below. Tilt and yaw turn about the same
+camera frame's left and up, so they pitch and pan the camera in its own
+picture - except while a heading lock is on: then there is no tilt, and yaw
+turns about world vertical, the one axis that cannot tip the head off the
+lock (2026-10-15; it used the heading-derived frame, whose up is horizontal
+when the head faces down, so under Point down it tipped the head). The camera frame comes from the
 `camera_frame` parameter (default `wrist_optical_frame`), and its rotation
 from the tip is read from the URDF once, at startup. The camera sits rolled
 180 deg from `tcp` with the gripper fitted and 0 deg without it, which is
@@ -207,11 +209,16 @@ likeliest way to misread this mode:
   Off (the default), the keys follow the wrist camera's picture, or with
   no camera, forward is exactly where the head looks, tilt included, so
   forward loses height when the head is looking down. On, forward is the
-  heading flattened to horizontal and up/down is true world up/down. On the
-  station this is the "Stay upright" switch. **The tool does not move when you press it** - only the lens.
-- **heading lock** (`1` / `2`, released with `0`) constrains the arm's
-  actual commanded orientation: `1` holds the heading parallel to the
-  ground, `2` holds it facing the ground.
+  heading flattened to horizontal and up/down is true world up/down. **The tool does not move when you press it** - only the lens.
+  It was the station's "Stay upright" switch until 2026-10-15, and looked
+  broken there for exactly that reason, and because nothing lit it. It is
+  the keyboard's alone now.
+- **heading lock** (`1` Stay upright, `2` Point down, released with `0`
+  Free aim) constrains the arm's actual commanded orientation: `1` holds
+  the heading parallel to the ground, `2` holds it facing the ground. On
+  the station the three are one three-way switch, and Stay upright is what
+  the old switch's name promised: it holds the head level AND reads the
+  keys levelled, as the gravity lock does.
 
 ### Taking a lock is a joint move, not an IK solve
 
@@ -252,17 +259,77 @@ each actually changes elevation, so the wrist does nearly all the work. The
 ladder widens toward the base only when the wrist genuinely cannot get
 there, which over 400 poses was 11 times out of 400.
 
+**When the wrist's walk would meet a wall, the whole arm takes the lock**
+(2026-10-15, `_plan_lock`). All of the above was measured on the bare arm
+with walls that never bind. With the flexible gripper in the station's
+enclosure, levelling the head on the wrist swings the gripper into a wall
+from both places Stay upright is first pressed: a finger 12.8 mm through
+the ceiling from the screen arm's start pose (the walk stopped at -3.5 deg
+and let go), and through the +x wall from the real arm's HOME, which points
+the head straight down, after 4 deg. So Stay upright was refused from HOME
+on both, after moving, and it read as the button not working.
+
+Now the walk's whole path is checked against the box before anything moves
+(HOME's rule: never further outside than where it started). If the wrist's
+is blocked, IK finds a whole-arm pose for the head with the tool tip
+settling nearby, nearest first (`LOCK_TIP_SHIFTS`, up to 16 cm along the
+heading and up or down), free to turn about world vertical so the compass
+direction goes wherever the arm reaches easiest, seeded from where the arm
+is, the wrist-only goal and HOME. A goal that keeps the base still wins over
+one that turns it. If nothing is clear, the lock is refused and **nothing
+moves**. Turning the head about its own tip, the obvious first try, wants
+`joint4` past its stop (3.85 rad of 2.61) from the real HOME.
+
+This is a bigger automatic move than a wrist turn. Measured by FK on
+2026-10-15, Stay upright pressed at HOME moves the tool tip:
+
+| From | Tip moves | Base turns | Largest joint move | Planning |
+|---|---|---|---|---|
+| the screen arm's start pose | 15.8 cm back, 8.0 cm up | 2 deg | 1.23 rad | 45 ms |
+| the real arm's HOME | 12.0 cm back, 12.0 cm up | 27 deg (no clear pose kept it still) | 2.51 rad | 87 ms |
+
+Point down from either stays on the wrist. It walks at the joints' ceiling,
+like HOME, along a path checked against the walls. **Not yet run on the
+real arm.** The slowest press found planned for 117 ms in the `/joy`
+callback (the real arm, switching from Stay upright to Point down), against
+the grid's 423 ms above.
+
 ### While a lock is held
 
-- **Nod or swivel releases the lock.** Both mean "point the head somewhere
-  else", and elevation is the one thing a lock holds, so the intent is
-  honoured rather than refused or reinterpreted. Press `1` or `2` again once
-  the head is where you want it.
-- **Turn, tilt, yaw and gripper spin** all stay live.
+**A lock holds until another is chosen** (user, 2026-10-15). Nothing the
+operator pushes tips the head off it:
 
-Both of the other designs tried here were wrong in instructive ways.
-Refusing nod and swivel outright made both controls look like they did not
-exist - which is exactly how they were reported. Quietly routing the swivel
+- **Nod, swivel and tilt do nothing**, the three controls that change
+  elevation. No point is even sent.
+- **Turn, gripper spin and the translation keys** stay live, and **yaw**
+  turns about world vertical: under Stay upright it pans the level head,
+  under Point down it spins the gripper where it is.
+- **Under Stay upright the translation keys are levelled**, as the gravity
+  lock levels them: up is world up even with the gripper spun. Point down
+  keeps the camera's picture, which looking at the floor slides the gripper
+  across it like a claw machine (the user's choice).
+- **At the edge of reach the arm stops** rather than tip the head more than
+  `LOCK_HOLD_TOL` (1 deg) off the lock. Every IK rung is held to it, the
+  exact one included, because `_solve`'s joint-limit clamp bends its answer
+  too: with `joint4` on its stop, Stay upright driven down crept 0.03 deg a
+  tick to 15.7 deg before that. Let go there, and the trim back onto the
+  lock stops after one idle tick that gets no closer, rather than sending a
+  point every tick.
+- It lets go by itself only when the pose cannot take it, and **when the arm
+  leaves HEAD**: HOME, PARK and JOINT_EDIT all move the head on purpose, so
+  coming back is Free aim. A lock asked for outside HEAD is refused, not
+  remembered.
+
+**Superseded 2026-10-15:** "**Nod or swivel releases the lock.** Both mean
+'point the head somewhere else', and elevation is the one thing a lock
+holds, so the intent is honoured rather than refused or reinterpreted." On
+the gamepad the nod is the Aim stick, so a lock rarely outlived its first
+push: the station's log that day has one taken and released 4 s later.
+
+Refusing nod and swivel was the very first design, and made both controls
+look like they did not exist - which is exactly how they were reported.
+What is different now is a Free aim on every input, the gamepad's X
+included, and a lit button saying a lock is on. Quietly routing the swivel
 into the IK yaw instead kept elevation, but made `,` and `.` do precisely
 what `j` and `l` already do, which is not a swivel at all. **The aim
 controls are direct joint jogs and the end effector is allowed to move when
@@ -337,7 +404,9 @@ ground-perpendicular, against 2.597 m for unpinned. What buys reach is
 
 `TAB` into JOINT_EDIT or `h` to go HOME from HEAD mode, and you come back to
 **HEAD**. Both used to hard-code a return to CARTESIAN however you got
-there, so the arm came home and then silently drove along base axes.
+there, so the arm came home and then silently drove along base axes. A
+heading lock does not come back with you: leaving HEAD releases it
+(2026-10-15).
 
 **JOINT_EDIT is the way out of a tangle.** Cartesian jogging can drive the arm
 into a pose it cannot drive itself back out of (see "Why jogging stops"
@@ -421,7 +490,7 @@ which joint is selected.
 | `/arm_teleop/selected_joint` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative |
 | `/arm_teleop/joint_highlight` | `visualization_msgs/MarkerArray` | `joint_highlight` | latched. In JOINT_EDIT: each link tinted by the joint that moves it, plus a sphere and a ring about the axis of the selected joint. A lone DELETEALL in every other mode. Colors from `config/joint_colors.yaml`, by position in the chain |
 | `/arm_teleop/halted` | `std_msgs/Bool` | `cartesian_teleop` | latched, authoritative; `gripper_teleop` obeys it |
-| `/arm_teleop/heading_lock` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative: `none`, `ground-parallel` or `ground-facing`. Republished whenever the lock changes, including when it releases itself (aiming the head, or a pose that cannot reach it) |
+| `/arm_teleop/heading_lock` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative: `none`, `ground-parallel` or `ground-facing`. Republished whenever the lock changes, including when it releases itself (a pose that cannot reach it, or leaving HEAD; aiming the head released it until 2026-10-15) |
 | `/arm_teleop/speed` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative: `slow`, `normal` or `fast`. The station's speed row is lit from it |
 | `/arm_teleop/set_speed` | `std_msgs/String` | anything | `slow`, `normal` or `fast`, absolute; unknown words ignored with a warning. Same setter as buttons 15-17 |
 | `/arm_teleop/blocked` | `std_msgs/Bool` | `cartesian_teleop` | latched; true when the enclosure refused (or clamped) the last move asked for, and stays true until a move gets through or the enclosure is switched off. The operator station reads it. See `_set_blocked` |

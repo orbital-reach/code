@@ -111,10 +111,23 @@ def test_fly_the_hand_is_not_mapped(layout):
     assert 'CARTESIAN' not in layout.modes
 
 
-def test_x_and_the_stick_clicks_are_not_mapped_anywhere(layout):
+def test_the_stick_clicks_are_not_mapped_anywhere(layout):
     for mode, ml in layout.modes.items():
-        for button in ('x', 'left_stick', 'right_stick'):
+        for button in ('left_stick', 'right_stick'):
             assert button not in ml.press and button not in ml.hold, (mode, button)
+
+
+def test_x_is_free_aim_in_point_the_head_and_nothing_elsewhere(layout):
+    """The head's three-way switch is A / Y / X (2026-10-15).
+
+    A lock holds until Free aim now, and aiming no longer lets go of it, so
+    without X nothing on the gamepad could.
+    """
+    for mode, ml in layout.modes.items():
+        if mode == 'HEAD':
+            assert ml.press['x'] == 'heading_lock_free'
+        else:
+            assert 'x' not in ml.press and 'x' not in ml.hold, mode
 
 
 def test_the_logitech_button_is_the_on_off_switch_and_nothing_else(layout):
@@ -252,16 +265,12 @@ def test_both_bumpers_cancel(mapper, layout):
 @pytest.mark.parametrize('button, semantic', [
     ('a', 'heading_lock_down'),
     ('y', 'heading_lock_horizontal'),
+    ('x', 'heading_lock_free'),
     ('b', 'halt'),
     ('back', 'go_home'),
 ])
 def test_the_face_buttons(mapper, layout, button, semantic):
     assert feed(mapper, layout, **{button: 1}).presses == [semantic]
-
-
-def test_x_does_nothing(mapper, layout):
-    out = feed(mapper, layout, x=1)
-    assert out.presses == [] and out.mode is None and driven(out) == {}
 
 
 def test_a_held_button_presses_once(mapper, layout):

@@ -24,7 +24,8 @@ from arm_teleop.cartesian_teleop import (
     BUTTON_ENCLOSURE, BUTTON_GO_HOME, BUTTON_GRAVITY_LOCK, BUTTON_HEAD_MODE,
     BUTTON_JOINT_EDIT, BUTTON_JOINT_NEXT, BUTTON_LOCK_DOWN, BUTTON_LOCK_FREE,
     BUTTON_LOCK_HORIZONTAL, CartesianTeleop, JOINT_LIMIT_MARGIN,
-    MODE_CARTESIAN, MODE_HEAD, MODE_HOME, MODE_JOINT_EDIT, NUM_AXES,
+    LOCK_HOLD_TOL, MODE_CARTESIAN, MODE_HEAD, MODE_HOME, MODE_JOINT_EDIT,
+    NUM_AXES,
 )
 import numpy as np
 import PyKDL as kdl
@@ -532,25 +533,257 @@ def test_the_swivel_is_direct_joint_control_not_a_yaw(arm):
         'the swivel should be allowed to move the end effector'
 
 
-def test_aiming_the_head_under_a_lock_releases_it(arm):
+@pytest.mark.parametrize('button, lock, want', [
+    (BUTTON_LOCK_DOWN, 'ground-facing', -90.0),
+    (BUTTON_LOCK_HORIZONTAL, 'ground-parallel', 0.0),
+])
+@pytest.mark.parametrize('axis', [AXIS_HEAD_NOD, AXIS_HEAD_SWING, AXIS_HEAD_TILT])
+def test_aiming_the_head_under_a_lock_does_nothing(arm, button, lock, want, axis):
     """
-    Nod or swivel means "point the head somewhere else". Honour it.
+    A lock holds until Free aim (user, 2026-10-15).
 
-    Refusing the keys was the first design, and it made both controls look
-    like they did not exist - which is exactly how it was reported.
+    Nod and swing used to RELEASE it, as the operator asking to point the
+    head elsewhere, and the tilt fought it. On the gamepad the nod is the Aim
+    stick's up and down, so a lock almost never lasted: the station's log
+    that day has one taken and released 4 s later. Now all three do nothing
+    under a lock - not a move, not a published point.
     """
-    for axis in (AXIS_HEAD_NOD, AXIS_HEAD_SWING):
-        arm.node.heading_lock = 'none'
-        arm.node.lock_goal = None
-        if arm.node.mode != MODE_HEAD:
-            arm.press(BUTTON_HEAD_MODE)
-        arm.press(BUTTON_LOCK_DOWN)
-        arm.settle()
-        assert arm.node.heading_lock != 'none'
+    arm.press(BUTTON_HEAD_MODE)
+    arm.press(button)
+    arm.settle()
+    before, sent = list(arm.node.q_cmd), len(arm.sent)
 
-        arm.run(20, {axis: 1.0})
-        assert arm.node.heading_lock == 'none', \
-            f'axis {axis} did not release the lock'
+    arm.run(40, {axis: 1.0})
+    assert arm.node.heading_lock == lock
+    assert arm.elevation_deg() == pytest.approx(want, abs=0.5)
+    assert arm.node.q_cmd == before
+    assert len(arm.sent) == sent, 'a point went out for a control that does nothing'
+
+
+def test_under_point_down_the_turn_spins_the_head_where_it_is(arm):
+    """
+    Tilt-and-turn's turn is about world vertical under a lock.
+
+    It turned about the heading frame's up, which is horizontal when the
+    head faces down, so under Point down it tipped the head and the lock
+    slewed it back: a wobble, and no turn. About world vertical it spins
+    the gripper on the spot, and no rotation about that axis can change
+    an elevation.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    arm.press(BUTTON_LOCK_DOWN)
+    arm.settle()
+    start, side = arm.position(), arm.tool().M.UnitX()
+
+    ticks = 80
+    arm.run(ticks, {AXIS_HEAD_YAW: 1.0})
+    turned = math.acos(max(-1.0, min(1.0, kdl.dot(side, arm.tool().M.UnitX()))))
+    asked = arm.node.angular_scale * arm.node.dt * ticks
+    assert turned > 0.5 * asked, (turned, asked)
+    assert arm.elevation_deg() == pytest.approx(-90.0, abs=0.5)
+    assert np.linalg.norm(arm.position() - start) < 1e-3
+
+
+def test_stay_upright_goes_straight_up_with_the_gripper_spun(arm):
+    """
+    Stay upright levels the moves as well as the head (user, 2026-10-15).
+
+    Up means up and left stays level "while parallel to the ground", even
+    with the gripper spun, where the camera's picture would have rolled the
+    controls with it. Spun through the Spin control, as an operator would.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    arm.press(BUTTON_LOCK_HORIZONTAL)
+    arm.settle()
+    spin = arm.node.head_aim[AXIS_HEAD_SPIN]
+    start_spin = arm.node.q_cmd[spin]
+    for _ in range(arrive(arm, 400)):
+        if abs(arm.node.q_cmd[spin] - start_spin) > 1.2:
+            break
+        arm.run(1, {AXIS_HEAD_SPIN: 1.0})
+    else:
+        raise AssertionError('the gripper did not spin')
+
+    start = arm.position()
+    arm.run(20, {2: 1.0})
+    assert direction(start, arm.position()) == pytest.approx(
+        np.array([0.0, 0.0, 1.0]), abs=1e-3)
+    start = arm.position()
+    arm.run(20, {1: 1.0})
+    assert abs(direction(start, arm.position())[2]) < 1e-3
+    assert arm.node.heading_lock == 'ground-parallel'
+    assert arm.elevation_deg() == pytest.approx(0.0, abs=0.5)
+
+
+@pytest.mark.parametrize('button, want', [
+    (BUTTON_LOCK_DOWN, -90.0), (BUTTON_LOCK_HORIZONTAL, 0.0)])
+@pytest.mark.parametrize('axis, sign', [(1, 1.0), (2, -1.0), (0, 1.0)])
+def test_a_locked_head_stops_at_the_edge_of_reach_instead_of_tipping(
+        arm, button, want, axis, sign):
+    """
+    Out of arm, the lock still holds the head within LOCK_HOLD_TOL.
+
+    Two things used to tip it there. The relaxed IK rungs trade wrist angle
+    for reach, up to 20 deg a tick. And with a joint on its stop, _solve
+    clamps the overshoot and the exact rung accepts the bent answer: Stay
+    upright driven down crept 0.03 deg a tick to 15.7 deg (2026-10-15, this
+    case). Every direction here runs out of arm, on walls that never bind.
+
+    Let go there, it must stop sending: the trim back onto the lock cannot
+    get anywhere at the edge, and it sent a point every idle tick.
+    """
+    arm.press(BUTTON_HEAD_MODE)
+    arm.press(button)
+    arm.settle()
+    worst, still, last = 0.0, 0, arm.position()
+    for _ in range(arrive(arm, 600)):   # measured: 230 to 1260 raw ticks
+        arm.run(1, {axis: sign})
+        worst = max(worst, abs(arm.elevation_deg() - want))
+        still = still + 1 if np.linalg.norm(arm.position() - last) < 1e-6 else 0
+        last = arm.position()
+        if still > 20:
+            break
+    else:
+        raise AssertionError('never reached the edge of reach')
+    assert worst <= math.degrees(LOCK_HOLD_TOL) + 1e-6, worst
+    assert arm.node.heading_lock != 'none'
+
+    sent = len(arm.sent)
+    arm.run(100)
+    assert len(arm.sent) - sent <= 1
+
+
+@pytest.mark.parametrize('leave', [
+    (lambda arm: arm.press(BUTTON_GO_HOME), MODE_HOME),
+    (lambda arm: arm.press(BUTTON_JOINT_EDIT), MODE_JOINT_EDIT),
+    (lambda arm: arm.press(BUTTON_HEAD_MODE), MODE_CARTESIAN),
+], ids=['home', 'one_joint', 'fly_the_hand'])
+def test_leaving_point_the_head_lets_go_of_the_lock(arm, leave):
+    """
+    The user's choice, 2026-10-15: leaving lights Free aim.
+
+    Every other mode moves the head on purpose, so a lock kept through one
+    would be lit over a head that is not where it says - and coming back,
+    the arm would tip the head by itself.
+    """
+    press, mode = leave
+    arm.press(BUTTON_HEAD_MODE)
+    arm.press(BUTTON_LOCK_DOWN)
+    arm.settle()
+    press(arm)
+    assert arm.node.mode == mode
+    assert arm.node.heading_lock == 'none'
+
+
+# ---- taking a lock on the station's own arm (2026-10-15) -----------------
+
+# The screen arm's start pose, as the mock stack reported it on 2026-10-15
+# ("home pose = the pose the arm started in"); the real arm's HOME is read
+# from mycobot_teleop.yaml below.
+SCREEN_ARM_START = [0.0, 0.43, -1.33, -0.08, -0.08, 0.1]
+
+
+@pytest.fixture(params=['screen_arm', 'real_arm'])
+def station(request):
+    """
+    Stand up the station's arm: flexible gripper, tcp, shipped enclosure.
+
+    Started where Stay upright is first pressed: the screen arm's start pose,
+    or the real arm's HOME. Levelling the head on the wrist alone swings the
+    gripper into a wall from both - the ceiling from the first, the +x wall
+    from the second - so these are what the whole-arm plan is for.
+    """
+    share = pathlib.Path(get_package_share_directory('arm_description'))
+    xml = xacro.process_file(str(share / 'urdf' / 'arm.urdf.xacro'), mappings={
+        'robot_model': 'mycobot_280', 'end_effector': 'flexible_gripper',
+        'camera_mount': 'none'}).toxml()
+    bounds = yaml.safe_load((share / 'config' / 'enclosure.yaml').read_text())[
+        'cartesian_teleop']['ros__parameters']
+    if request.param == 'real_arm':
+        hardware = pathlib.Path(get_package_share_directory('arm_hardware'))
+        home = yaml.safe_load(
+            (hardware / 'config' / 'mycobot_teleop.yaml').read_text())[
+            'cartesian_teleop']['ros__parameters']['home_positions']
+    else:
+        home = SCREEN_ARM_START
+    rclpy.init()
+    node = CartesianTeleop(parameter_overrides=[
+        Parameter('robot_description', Parameter.Type.STRING, xml),
+        Parameter('tip_link', Parameter.Type.STRING, 'tcp'),
+        Parameter('home_positions', Parameter.Type.DOUBLE_ARRAY,
+                  [float(v) for v in home]),
+        *[Parameter(name, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in value])
+          for name, value in bounds.items()],
+    ])
+    live = Arm(node)
+    live.feedback(home)
+    live.press(BUTTON_HEAD_MODE)
+    yield live
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+def take(arm, button):
+    """Press a lock and wait until the arm has taken it, or let it go."""
+    arm.press(button)
+    for _ in range(arrive(arm, 3000)):
+        if arm.node.lock_goal is None:
+            break
+        arm.run(1)
+    else:
+        raise AssertionError('the lock was never taken')
+    # Not settle(): the trim onto the lock may stop a hair short, 0.01 deg
+    # once here, where joint4's ceiling will not let it finish, and the idle
+    # trim then stops rather than send a point every tick.
+    arm.run(50)
+
+
+@pytest.mark.parametrize('order', [
+    [(BUTTON_LOCK_HORIZONTAL, 'ground-parallel', 0.0),
+     (BUTTON_LOCK_DOWN, 'ground-facing', -90.0),
+     (BUTTON_LOCK_HORIZONTAL, 'ground-parallel', 0.0)],
+    [(BUTTON_LOCK_DOWN, 'ground-facing', -90.0),
+     (BUTTON_LOCK_HORIZONTAL, 'ground-parallel', 0.0),
+     (BUTTON_LOCK_DOWN, 'ground-facing', -90.0)],
+], ids=['upright_first', 'down_first'])
+def test_the_station_arm_takes_each_lock_from_home_and_switches(station, order):
+    """
+    The three-way switch, pressed round from where it starts.
+
+    Stay upright was refused from both homes until 2026-10-15: the wrist
+    walk met the wall partway, stopped, and let go. And no point sent on
+    the way may be outside the box: the plan checks the whole path first.
+    """
+    for button, lock, want in order:
+        take(station, button)
+        assert station.node.heading_lock == lock
+        assert station.elevation_deg() == pytest.approx(want, abs=0.5)
+    worst = max(station.node._body_violation(list(m.points[0].positions))[0]
+                for m in station.sent)
+    assert worst <= BODY_SKIN, f'{worst * 1000:.2f} mm outside the box on the way'
+
+
+def test_a_lock_with_no_clear_way_moves_nothing(station, monkeypatch):
+    """Refused before moving, not partway: Free aim, and the arm still."""
+    monkeypatch.setattr(station.node, '_lock_path_blocked',
+                        lambda goal: 'a wall in the way')
+    before, sent = list(station.node.q_cmd), len(station.sent)
+    station.press(BUTTON_LOCK_HORIZONTAL)
+    station.run(20)
+    assert station.node.heading_lock == 'none'
+    assert station.node.q_cmd == before
+    assert len(station.sent) == sent
+
+
+def test_a_lock_asked_for_outside_point_the_head_is_refused(arm):
+    """Not remembered for later: it would be lit over a head that is not."""
+    assert arm.node.mode == MODE_CARTESIAN
+    arm.press(BUTTON_LOCK_DOWN)
+    assert arm.node.heading_lock == 'none'
+    arm.press(BUTTON_HEAD_MODE)
+    arm.run(20)
+    assert arm.node.heading_lock == 'none'
+    assert arm.elevation_deg() == pytest.approx(-51.8, abs=0.2)
 
 
 def test_turn_and_spin_still_work_while_the_heading_is_locked(arm):

@@ -1925,6 +1925,42 @@ twin world). `twin_scene` retries building a scene once a second until
 `create` answers; on the OptiPlex the twin's world answered
 0.4-0.75 s after the node started.
 
+### Lessons from the head locks (2026-10-15)
+
+**A rehearsal that acts before the trajectory controller is up moves
+nothing, and open-loop teleop believes it did.** The harness pressed Point
+down 1 s after `cartesian_teleop` seeded, and 7 s before
+`arm_trajectory_controller` was active. Teleop walked its command and logged
+the lock as taken:
+
+```
+ground-facing heading lock acquired - it will hold while you drive, until Free aim (0) is chosen.
+```
+
+while TF said the head never left -55.88 deg, for the whole run. Wait for a
+subscriber on `/arm_trajectory_controller/joint_trajectory` before the first
+press (`count_subscribers`), then act.
+
+**Read the node's log before believing a zero.** The second rehearsal
+measured "turned 0.0 deg" under Point down and "nod moved 0 deg" in Free
+aim, and both were the floor: the script's own Forward push, which under
+Point down is DOWN, had put a finger 1 mm off it, and teleop's log said
+`holding: gripper_finger_left would go 1.01 mm into the floor` every time.
+The first rehearsal labelled a reading "gripper spun" when the ceiling had
+refused the spin; the spin is now measured, not assumed.
+
+**The lock's tests could not see the bug the user would hit.** Every lock
+test ran on the bare arm with walls at +/-10 m, and passed, while Stay
+upright from HOME was refused on the station's own arm (flexible gripper,
+shipped enclosure) from both the screen arm's start pose and the real
+arm's HOME - CLAUDE.md's "a check in a configuration the user does not
+run". `test_head_mode.py`'s `station` fixture now runs both.
+
+**Two edit scripts stopped before writing, both the expectation's fault:**
+`lock_trim_stuck` counted 5 for its 4 uses, and an absence check found a
+removed method's name still in a comment the replacement had not covered.
+`git diff --stat` was unchanged both times.
+
 ## 5. What the Pi actually has
 
 ```
