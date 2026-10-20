@@ -215,9 +215,20 @@
        of it. Hangs off link6 for the same reason a gripper does: link6's
        flange face is measured, ee_mount's 75 mm is not. -->
   <!-- The camera turns with the gripper: a gripper fitted turned on the
-       flange turns the camera by as much (the bracket macro says why). -->
+       flange turns the camera by as much (the bracket macro says why).
+
+       ee_yaw is the gripper's turn on what it sits on. The adaptive
+       gripper's mount_yaw is that already. The flexible gripper's is its
+       turn on link6 itself, from the real arm, which has no bracket; on
+       tool_flange, which the bracket has already turned by its own
+       mount_yaw, it goes on turned by the difference. So the twin, which
+       wears the bracket only for its wrist view, has the gripper the way
+       the real arm does. Until 2026-10-20 the bracket's half turn was added
+       on top, and the twin's gripper sat 180 deg from the station's. -->
+  <xacro:property name="bracket_yaw"
+                  value="${cw['mount_yaw'] if cam_mount != 'none' else 0.0}"/>
   <xacro:property name="ee_yaw"
-                  value="${fg['mount_yaw'] if ee == 'flexible_gripper' else ag['mount_yaw'] if ee == 'adaptive_gripper' else 0.0}"/>
+                  value="${fg['mount_yaw'] - bracket_yaw if ee == 'flexible_gripper' else ag['mount_yaw'] if ee == 'adaptive_gripper' else 0.0}"/>
   <xacro:if value="${cam_mount == 'arducam_wrist'}">
     <xacro:arducam_wrist parent="link6" tool_yaw="${ee_yaw}"/>
   </xacro:if>
@@ -346,7 +357,7 @@
   </xacro:if>
 
   <xacro:if value="${ee == 'flexible_gripper'}">
-    <xacro:flexible_gripper parent="${ee_parent}"/>
+    <xacro:flexible_gripper parent="${ee_parent}" yaw="${ee_yaw}"/>
   </xacro:if>
 
   <xacro:if value="${ee == 'none' and magnet_m == 'none'}">

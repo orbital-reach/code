@@ -233,7 +233,12 @@ def _link_rotation(robot, link, q):
 @pytest.mark.parametrize('spin', [0.0, 0.7, -2.1])
 def test_up_is_square_to_the_flexible_grippers_top(spin):
     """
-    Point up out of the housing's boss face, at any spin (user, 2026-10-13).
+    Point up out of the face away from the housing's boss, at any spin.
+
+    Square to the top of the gripper (user, 2026-10-13), which was then the
+    boss face. On 2026-10-20 the gripper turned out to be fitted half a turn
+    from how it was drawn, and the operator chose for the stick to move the
+    real arm as it did: the opposite face of the housing as now drawn.
 
     Checked against the URDF itself: which side the boss is on comes from
     gripper_base's collision boxes, and the face's direction from a separate
@@ -255,7 +260,7 @@ def test_up_is_square_to_the_flexible_grippers_top(spin):
         made._on_joint_states(msg)
         made._set_mode(MODE_HEAD)
         made._update_control_frame()
-        top = _link_rotation(robot, 'gripper_base', made.q_cmd).UnitY() * side
+        top = _link_rotation(robot, 'gripper_base', made.q_cmd).UnitY() * -side
         assert _vec(made.move_basis.UnitZ()) == pytest.approx(_vec(top), abs=1e-9)
     finally:
         made.destroy_node()

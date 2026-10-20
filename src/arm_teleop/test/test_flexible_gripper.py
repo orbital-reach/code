@@ -231,6 +231,28 @@ def test_tcp_sits_between_the_closed_pads_on_the_mount(gripper, cfg):
     assert cfg['tcp'][0] == 0.0
 
 
+def test_the_housing_is_drawn_as_fitted_and_the_tcp_turned_back(gripper):
+    """
+    The housing 225 deg round on link6; the tcp's axes 45 deg, as before.
+
+    The operator, 2026-10-20: the gripper is fitted half a turn from the
+    +45 deg it was drawn at, "so the camera can see over the hump". The
+    tcp's axes stay where they were, because HEAD's Move controls take up
+    from its -y and the operator kept the stick as it was (tcp_yaw).
+    """
+    robot, _ = gripper
+    q = [0.3, -0.4, 0.5, 0.2, -0.6, 0.7]
+
+    def turn(tip):
+        rel = (_fk(build_chain(robot, 'base_link', 'link6')[0], q).Inverse()
+               * _fk(build_chain(robot, 'base_link', tip)[0], q))
+        assert (rel.M.UnitZ() - kdl.Vector(0, 0, 1)).Norm() < 1e-9
+        return math.degrees(math.atan2(rel.M[1, 0], rel.M[0, 0]))
+
+    assert turn('gripper_base') == pytest.approx(-135.0, abs=0.01)
+    assert turn('tcp') == pytest.approx(45.0, abs=0.01)
+
+
 def test_the_second_jaw_is_a_mimic_not_a_second_command(gripper):
     """One command DOF, like pymycobot's single 0-100 gripper value."""
     robot, xml = gripper

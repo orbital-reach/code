@@ -595,6 +595,18 @@ way). By the guard's own hull, jaws swept across their stroke: the gripper is
 `test_flexible_gripper.py` holds the 10 mm floor; no gripper corner entered
 the base or links 1-4 in the scratch check.
 
+**Changed 2026-10-20: joint6 -25 deg, was 155.** The gripper is really
+fitted half a turn from the +45 deg it was drawn at (the mount, below), and
+with it drawn that way the 155 pose came within 9.8 mm of the table, under
+the test's 10 mm floor. joint6 turns the flange about the same axis as the
+mount, so 155 less 180 rests the gripper exactly where 155 rested the old
+drawing: 17.8 mm at rest, and now >= 17.8 mm all along the line from HOME
+(the wrist spins 25 deg on the way instead of 155). Measured by the guard's
+hull, as above; the base and links 1-4 check was not repeated. On the
+station this pose is the default only: the operator's own rest pose
+(`rest_poses.yaml`, D-035) wins for the real arm, and with the gripper as
+now drawn it clears the table by 29.8 mm at rest and >= 24.3 mm on the way.
+
 **Unknown until run on the arm:** the wrist sits ~10 mm higher than in the
 proven pose, so it may not rest on the table and may drop when power is cut.
 That is the approved run: TURN ARM OFF with the gripper on, watched; then the
@@ -608,6 +620,24 @@ its own: refuses to start.
 the station's RViz camera sits at (0.505, 0.475, 0.852) m looking down at
 HOME, where the flange's +z points away from it (view . z = 0.75), so
 clockwise on screen is +yaw.
+
+**Superseded 2026-10-20: +225 deg.** The operator: "the flexible gripper is
+actually mounted on the arm 180 degrees from what is shown in rviz (this was
+done so the camera can see over the hump on the gripper)". The holes line up
+every half turn, so the 45 deg above never settled which. `mount_yaw` is now
+3.9270, a turn on `link6`. Three things went with it:
+
+- **The stick did not change.** HEAD's up is the tcp's -y on every tool,
+  and that was the face away from the real boss. Asked, the operator chose
+  to keep the stick over "up out of the hump", so the tcp is turned half a
+  turn back on the housing (`tcp_yaw`): its axes sit on `link6` exactly as
+  before. The grasp point moved 5.2 mm across, the fins' own 2.6 mm offset
+  turned round.
+- **The twin was already right**, by accident: the wrist bracket it wears
+  turned its gripper half a turn more than the station's. `arm.urdf.xacro`
+  now fits the flexible gripper on the bracket by `mount_yaw` less the
+  bracket's turn, so both show +225 and the twin's wrist view is unchanged.
+- **PARK's default joint6 is -25 deg** (above).
 
 ## Plan (steps 1-5 built; kept for the reasoning)
 

@@ -258,11 +258,12 @@ def test_the_camera_turns_with_the_gripper(end_effector):
     """
     No angle between the picture and the jaws, whichever gripper is fitted.
 
-    A gripper's own mount_yaw turns it on tool_flange. The flexible gripper's
-    is 45 deg, as fitted, and the camera did not follow: the twin's wrist
-    view sat 45.0 deg off its jaws (measured 2026-10-15, and the user asked
-    for it gone). arm.urdf.xacro now hands the gripper's mount_yaw to the
-    camera's joint as tool_yaw.
+    A gripper fitted turned on tool_flange turns away from the camera unless
+    the camera follows. The flexible gripper sits 45 deg round on it, and
+    the camera did not follow: the twin's wrist view sat 45.0 deg off its
+    jaws (measured 2026-10-15, and the user asked for it gone).
+    arm.urdf.xacro now hands the gripper's turn on tool_flange (ee_yaw) to
+    the camera's joint as tool_yaw.
     """
     robot = _robot(end_effector=end_effector, camera_mount='arducam_wrist')
     camera = _R(_in(robot, 'link6', 'wrist_camera_mount_base'))
@@ -271,6 +272,22 @@ def test_the_camera_turns_with_the_gripper(end_effector):
     off = np.degrees(np.arctan2(turn[1, 0], turn[0, 0]))
     assert np.allclose(turn, np.eye(3), atol=1e-9), (
         'the gripper is turned %.1f deg from the camera' % off)
+
+
+def test_the_bracket_does_not_turn_the_flexible_gripper():
+    """
+    The twin has the flexible gripper the way the real arm does.
+
+    Its mount_yaw is a turn on link6, from the real arm, which has no
+    bracket; the twin wears the bracket only for its wrist view. Until
+    2026-10-20 the bracket's half turn was added on top, and the twin's
+    gripper sat 180 deg from the station's. Out by the plate, yes; turned,
+    no.
+    """
+    station = _robot(end_effector='flexible_gripper', camera_mount='none')
+    twin = _robot(end_effector='flexible_gripper', camera_mount='arducam_wrist')
+    assert np.allclose(_R(_in(twin, 'link6', 'gripper_base')),
+                       _R(_in(station, 'link6', 'gripper_base')), atol=1e-9)
 
 
 def test_the_flexible_grippers_grasp_point_is_in_view_in_the_lower_third(cfg):

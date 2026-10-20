@@ -45,7 +45,10 @@
     </link>
   </xacro:macro>
 
-  <xacro:macro name="flexible_gripper" params="parent">
+  <!-- yaw is the gripper's turn on parent. Not always mount_yaw, which is
+       its turn on link6: arm.urdf.xacro works it out, because the camera
+       bracket's tool_flange is already turned. -->
+  <xacro:macro name="flexible_gripper" params="parent yaw">
 
     <link name="gripper_base">
       <visual>
@@ -65,7 +68,7 @@
     <joint name="gripper_mount_joint" type="fixed">
       <parent link="${parent}"/>
       <child link="gripper_base"/>
-      <origin xyz="0 0 ${fg['mount_offset']}" rpy="0 0 ${fg['mount_yaw']}"/>
+      <origin xyz="0 0 ${fg['mount_offset']}" rpy="0 0 ${yaw}"/>
     </joint>
 
     <xacro:flexible_gripper_jaw name="gripper_finger_left" key="left"/>
@@ -110,14 +113,15 @@
     <!-- The grasp point, halfway up the closed pads. cartesian_teleop's IK tip
          when the gripper is fitted, so rotating the tool pivots about what it
          is holding rather than about the wrist. Token mass for the same
-         sdformat reason ee_mount has one. -->
+         sdformat reason ee_mount has one. Turned half a turn on the housing
+         (tcp_yaw), so its -y, HEAD's up, is the face away from the boss. -->
     <link name="tcp">
       <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
     </link>
     <joint name="tcp_joint" type="fixed">
       <parent link="gripper_base"/>
       <child link="tcp"/>
-      <origin xyz="${fg['tcp'][0]} ${fg['tcp'][1]} ${fg['tcp'][2]}" rpy="0 0 0"/>
+      <origin xyz="${fg['tcp'][0]} ${fg['tcp'][1]} ${fg['tcp'][2]}" rpy="0 0 ${fg['tcp_yaw']}"/>
     </joint>
 
   </xacro:macro>

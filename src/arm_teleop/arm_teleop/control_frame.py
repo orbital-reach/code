@@ -69,10 +69,14 @@ tip's -y. Spin the gripper and the controls roll with it. When a real
 camera is added, its own rotation replaces this one.
 
 Why -y: the user asked for the up arrow to stand square to the top of the
-gripper. The flexible gripper's tcp has the housing's axes (+x across the
-jaws, +y through its thickness), and its top - the face with the
-rectangular boss - is -y. The adaptive gripper and the bare flange follow
-the same convention; neither is on the station.
+gripper. The flexible gripper's tcp lies along the housing's axes (x
+across the jaws, y through its thickness), turned half a turn on it
+(tcp_yaw in its YAML), so its -y is the face AWAY from the rectangular
+boss. It was the boss face until 2026-10-20, when the gripper turned out
+to be fitted half a turn from how it was drawn; the operator chose for the
+stick to move the real arm as it did, so the tcp turned back. The adaptive
+gripper and the bare flange follow the same convention; neither is on the
+station.
 
 Superseded the same day: the first version rolled the pretend camera so
 its picture was upright at HOME. But the station's HOME points the head
@@ -330,8 +334,8 @@ def gripper_camera():
     Returns its tip -> optical rotation: none at all. The tip frame read as
     an optical frame (REP-103: +z looks, +x is image right, +y is image
     down) looks along the heading with the tip's -y as up in its picture,
-    which on the flexible gripper is square to the top of its housing. See
-    the module docstring for why that axis.
+    which on the flexible gripper points out of the face away from its
+    boss. See the module docstring for why that axis.
     """
     return kdl.Rotation()
 

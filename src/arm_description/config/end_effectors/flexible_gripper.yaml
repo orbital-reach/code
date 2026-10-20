@@ -24,6 +24,8 @@
 # fingertips (link6's +z), +x across the jaws, +y through the thickness (the
 # rectangular boss on the housing is on -y). Each jaw's frame sits at its
 # pivot with the same orientation; its mesh and boxes are stored CLOSED.
+# tcp is turned half a turn from gripper_base about z (tcp_yaw), so its -y
+# is the face away from the boss.
 #
 # Control, for the future hardware plugin: pymycobot
 #   set_gripper_value(0-100, speed, gripper_type=4)   100 = open, 0 = closed
@@ -36,12 +38,20 @@ flexible_gripper:
   # gripper's bottom face sits on it - the LEGO pins go INTO both parts, with
   # no gap visible in Elephant's installation photo.
   mount_offset: 0.0017
-  # Turned about the flange axis, as FITTED: +45 deg. MEASURED by the operator
-  # on 2026-10-12 - its mounting holes only line up turned 45 deg clockwise
-  # as seen in the station's RViz view, whose camera looks along the flange's
-  # +z at HOME, so clockwise there is +yaw (docs/gripper-handoff.md). Not from
-  # the STEP, which knows nothing of how it is fitted.
-  mount_yaw: 0.7854
+  # Turned about the flange axis, as FITTED: +225 deg, a turn on link6 itself.
+  # Two observations, both the operator's, on the real arm:
+  #   +45 deg, 2026-10-12: its mounting holes only line up turned 45 deg
+  #   clockwise as seen in the station's RViz view, whose camera looks along
+  #   the flange's +z at HOME, so clockwise there is +yaw
+  #   (docs/gripper-handoff.md). The holes line up every half turn, so that
+  #   settled this only to within one.
+  #   +180 deg more, 2026-10-20: the gripper is fitted half a turn from the
+  #   +45 RViz then drew, "so the camera can see over the hump on the
+  #   gripper" - the rectangular boss, which is now drawn where it really is.
+  # Not from the STEP, which knows nothing of how it is fitted. The real arm
+  # has no camera bracket; on the twin's, arm.urdf.xacro fits it so that it
+  # still sits this way on link6.
+  mount_yaw: 3.9270
 
   housing_mass: 0.074      # ESTIMATED share of the 105 g (servo + gears)
   # CAD, gripper_base frame. Two boxes: the body and the rectangular boss.
@@ -97,6 +107,16 @@ flexible_gripper:
   # A fin-ray finger wraps an object along its length, so there is no single
   # contact point; halfway is where an operator would aim. This is the IK tip.
   tcp: [0.00000, 0.00260, 0.10500]
+
+  # rad about gripper_base z: the tcp frame's turn on the housing. The tcp's
+  # -y is "up" for HEAD's Move controls on every tool
+  # (control_frame.gripper_camera). pi points it out of the face AWAY from
+  # the boss, which is where it pointed before the gripper was found fitted
+  # half a turn round (mount_yaw, 2026-10-20), so the stick moves the real
+  # arm exactly as it did: the operator chose that over "up out of the
+  # hump". The tcp's x still lies across the jaws and its +z along them.
+  # 0 would make up point out of the boss face.
+  tcp_yaw: 3.141592653589793
 
   # Elephant publishes neither. 0.8 rad/s was ESTIMATED; MEASURED 2026-10-13
   # on the real jaws: the 0.785 rad stroke in 1.06-1.20 s, ~0.7 rad/s, at any

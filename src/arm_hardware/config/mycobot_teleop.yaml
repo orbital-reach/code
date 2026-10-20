@@ -39,17 +39,24 @@ cartesian_teleop:
     # docs/gripper-handoff.md). The bare pose above lays the wrist on the
     # table, and a gripper there would hang 40-84 mm into it. This keeps
     # joints 1-3 as the proven pose and turns the wrist: joint4 10, joint5
-    # 150, joint6 155 deg. By FK with the gripper as fitted (mount_yaw +45)
+    # 150, joint6 -25 deg. By FK with the gripper as fitted (mount_yaw +225)
     # and its jaws swept the way the guard sweeps them, the gripper stays
-    # >= 12.5 mm above the table all along PARK's line from HOME (17.8 at
-    # rest; the bare pose would put it 73.5 mm INTO the table), and no corner
-    # enters the base or links 1-4 (test_flexible_gripper.py holds the 10 mm
-    # floor of that). NOT YET RUN ON THE ARM: whether it holds
-    # when power is cut is unmeasured - the wrist sits ~10 mm higher than in
-    # the proven pose and may not rest on the table.
+    # >= 17.8 mm above the table all along PARK's line from HOME (17.8 at
+    # rest; the bare pose would put it 73.5 mm INTO the table);
+    # test_flexible_gripper.py holds a 10 mm floor.
+    # joint6 was 155 deg until 2026-10-20, chosen with the gripper drawn at
+    # +45; it is really fitted half a turn round, which left it 9.8 mm off
+    # the table there. -25 is 155 less that half turn: about the same axis,
+    # so the gripper rests exactly where the 155 pose put the drawn one. A
+    # scratch check found no gripper corner in the base or links 1-4 for the
+    # 155 pose; it was not repeated for the new line from HOME.
+    # On the station the operator's own rest pose (rest_poses.yaml, D-035)
+    # overrides this one for the real arm. NOT YET RUN ON THE ARM: whether it
+    # holds when power is cut is unmeasured - the wrist sits ~10 mm higher
+    # than in the proven pose and may not rest on the table.
     park_positions_flexible_gripper: [-0.04904375198104066, -1.39434353941827,
                                       -1.2822934014402338, 0.17453292519943295,
-                                      2.6179938779914944, 2.705260340591211]
+                                      2.6179938779914944, -0.43633231299858233]
     # PARK with the lidar on the flange (the lidar setup, lidar_mount rplidar_c1,
     # D-031). The gripper's pose above would leave the lidar's corner 2.8 mm
     # INTO the table at rest, and the bare pose 37.4 mm.

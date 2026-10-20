@@ -498,8 +498,10 @@ def test_with_a_gripper_the_park_pose_is_the_grippers_own(tmp_path):
     src = (Path(__file__).resolve().parents[2] / 'arm_hardware' / 'config'
            / 'mycobot_teleop.yaml')
     park = read_park_pose(src, 'flexible_gripper')
+    # joint6 was 155 until 2026-10-20: the gripper is fitted half a turn
+    # from how it was drawn, and -25 rests it where 155 rested the drawing.
     assert [round(math.degrees(v), 2) for v in park] == \
-        [-2.81, -79.89, -73.47, 10.0, 150.0, 155.0]
+        [-2.81, -79.89, -73.47, 10.0, 150.0, -25.0]
     assert read_park_pose(src, 'none') == read_park_pose(src)
     # Fitted, with no pose of its own: None, never the bare pose.
     (tmp_path / 'bare_only.yaml').write_text(

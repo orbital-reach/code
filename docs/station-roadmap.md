@@ -972,6 +972,19 @@ tests now check against the move frame rather than the heading frame, which
 HEAD's moves no longer use with no camera fitted. `arm_teleop` 665 passed,
 1 skipped (`test_camera_frame.py`: 49).
 
+**Superseded 2026-10-20: blue points out of the face AWAY from the boss.**
+The operator: the flexible gripper is fitted half a turn from how RViz drew
+it, "so the camera can see over the hump" (`docs/gripper-handoff.md`, the
+mount). Drawn right, the old rule would have reversed up/down and
+left/right on the real arm; the operator chose to keep the stick as it was.
+So the tcp is turned half a turn back on the housing (`tcp_yaw` in
+`flexible_gripper.yaml`), its axes on `link6` are what they were, and its
+-y, up, is the face away from the boss. By FK, before and after: tcp turn
+on `link6` +45.0 deg, up at azimuth -45.0 deg; the housing -135.0, was
++45.0. `test_up_is_square_to_the_flexible_grippers_top` now holds the
+opposite face, and `test_the_housing_is_drawn_as_fitted_and_the_tcp_turned_back`
+the two turns. Not seen in RViz yet, nor flown.
+
 ### A lock holds: Stay upright / Point down / Free aim, one three-way switch · `DONE 2026-10-15`
 
 Reported by the user: Point down turned the head to the floor but did not keep
@@ -1528,6 +1541,12 @@ stops it. With a full sim running, the sim's own cameras are used instead.
   `test_camera_mount.py`; arm_teleop 722 passed, arm_gazebo 104. Not yet
   seen in the running station: a twin started before the change has the old
   description.
+  **2026-10-20:** the bracket also turned the twin's gripper half a turn
+  more than the station's, which turned out to be the real one's turn (the
+  gripper is fitted +225 deg, not +45). The flexible gripper now goes on
+  the bracket by its `mount_yaw` less the bracket's, and the camera turns
+  by that, so the twin's gripper and wrist view are as they were, and the
+  station's gripper matches them (`test_the_bracket_does_not_turn_the_flexible_gripper`).
 
 **Evidence (2026-09-30, the OptiPlex, domain 77 localhost):**
 

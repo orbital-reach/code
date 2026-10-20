@@ -269,7 +269,11 @@ def test_the_jaws_close_along_the_tcps_x_axis(gripper):
         tcp = kinematics.link_pose('tcp', positions)
         # gripper_base x is the line both grippers' jaws close along
         # (test_the_*_grippers_jaw_width_is_the_urdfs measure along it).
-        assert np.allclose(tcp[:3, 0], base[:3, 0], atol=1e-9), (gripper, q)
+        # A line, so either way along it: the flexible gripper's tcp is
+        # turned half a turn on its housing (tcp_yaw, 2026-10-20), and
+        # _swept_point gives the same point for either sign of the axis.
+        assert abs(float(tcp[:3, 0] @ base[:3, 0])) == pytest.approx(1.0, abs=1e-9), \
+            (gripper, q)
 
 
 def test_jaws_wider_than_the_block_hold_nothing():

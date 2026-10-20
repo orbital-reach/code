@@ -40,12 +40,15 @@
        start pose rather than underneath it; the YAML has the measurement.
 
        tool_yaw TURNS THE CAMERA WITH THE GRIPPER. A gripper fitted turned on
-       the flange (its own mount_yaw: the flexible gripper's 45 deg) adds that
+       tool_flange (the flexible gripper sits 45 deg round on it) adds that
        turn on top of tool_flange, so a camera turned by mount_yaw alone sat
        45 deg off the jaws in its picture (asked to fix 2026-10-15).
-       arm.urdf.xacro passes the end effector's mount_yaw here, and the camera
-       joint adds it: bracket, camera and gripper turn together again. Not
-       tool_flange, which the gripper's own joint already turns.
+       arm.urdf.xacro passes the end effector's turn on tool_flange here
+       (ee_yaw), and the camera joint adds it: bracket, camera and gripper
+       turn together again. Not tool_flange, which the gripper's own joint
+       already turns. For the flexible gripper that turn is its mount_yaw
+       less this bracket's, so the bracket does not turn it on link6
+       (arm.urdf.xacro says why).
 
        CAMERA FRAME CONVENTION. camera_link has +x along the optical axis and
        +z image-up, which is what SDF/Gazebo expect of a camera link.
