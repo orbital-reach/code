@@ -2205,4 +2205,45 @@ two switches above; a mission that needs world-fixed axes, which is the
 case Fly the hand was for.
 
 ### D-042 · Printed tags name and locate the enclosure's objects
-*2026-10-20. Stub: claimed before the code cites it; the entry follows.*
+*2026-10-20. The detector and the size test sheet built and tested on
+synthetic pictures and a private ROS domain; not yet run on a real camera.*
+
+The user: "im thinking of maybe printing out some sort of scannable code
+that i can place on objects in the enclosure to identify them", for a card
+about each object when a student's camera finds it, and "secondarily use
+qr codes to locate objects" for an assisted mode where "all the young
+student needs to do is hold forward/back on the control joystick". Then:
+"start implementing".
+
+**Decided:**
+- **AprilTags of the 36h11 family, not QR codes**, one family for both
+  uses. A QR code carries data the station does not need (it has the
+  table); a tag is 8 cells across against a QR code's 21, so it reads
+  smaller and through more blur, and its four corners give a pose.
+- **Found with OpenCV's `cv2.aruco`, already on the station host, in a
+  Python node**, not `apriltag_ros` (C++, a new apt package).
+- **A new package, `arm_vision`**: `tag_detector`, one per camera,
+  publishing `arm_interfaces/TagDetections` on `/cameras/<id>/tags` for
+  every picture it looks at, empty when none are in view. It knows nothing
+  of missions or of what a tag is on.
+- **`arm_vision/config/tags.yaml` is the only place a tag's size is
+  written.** The sheet printer draws from it and the detector reads it, so
+  a pose is never built on a size the paper does not have.
+- **A pose only with a real calibration and a listed size.** With zeros in
+  camera_info's K the node numbers and outlines tags but does not locate
+  them, and says so once. The real cameras are not calibrated yet.
+- **`ambiguity` in every pose**, because two poses fit a small square seen
+  nearly face on: the better pose's error over the other's, above 0.3 a
+  tilt not to lean on (`docs/fiducial-tags.md` s4).
+- **A size test before any object is tagged**: the sheet's six tags, 15 to
+  60 mm, read by the real overhead camera, says what size the objects need.
+
+**Not decided yet**: where the scan card sits (the plan is the mission
+pane), the object catalog's shape, and everything about assisted mode
+beyond "the overhead camera locates, `/joy` buttons 3-5 drive it".
+`docs/fiducial-tags.md` s6.
+
+**What would overturn it:** OpenCV missing tags on the real camera that
+the AprilTag library finds (the size test, then a side-by-side), or a
+detection rate the station host cannot afford (6.9 ms a 1600x1200 picture,
+synthetic); a need to read codes with phones, which only QR serves.

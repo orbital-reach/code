@@ -5,14 +5,16 @@
   <version>0.1.0</version>
   <description>
     Message types for the arm station where no standard type fits: the lighting
-    the station wants. Created by D-030, which overturned D-003
-    (docs/station-decisions.md).
+    the station wants, and the printed tags its cameras see (D-042).
+    Created by D-030, which overturned D-003 (docs/station-decisions.md).
   </description>
   <maintainer email="bdavis382@gatech.edu">bcdav</maintainer>
   <license>TODO: License declaration</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>rosidl_default_generators</buildtool_depend>
+  <depend>geometry_msgs</depend>
+  <depend>std_msgs</depend>
   <exec_depend>rosidl_default_runtime</exec_depend>
   <member_of_group>rosidl_interface_packages</member_of_group>
 

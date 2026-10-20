@@ -1,0 +1,29 @@
+<launch>
+  <!-- PRINTED TAGS IN ONE CAMERA'S PICTURES (D-042, docs/fiducial-tags.md).
+
+       tag_detector looks at /cameras/<camera>/ pictures, in the transport
+       cameras.yaml gives that camera, and publishes what it finds on
+       /cameras/<camera>/tags; /cameras/<camera>/tags/image shows the
+       outlines while something watches it. Its log says, every few
+       seconds, which size-test tags it saw and how big.
+
+       Not started by the station yet: by hand, on the station host, with the
+       camera publishing:
+           ros2 launch arm_vision tags.launch.xml camera:=overhead
+       and to watch:
+           ros2 run rqt_image_view rqt_image_view /cameras/overhead/tags/image -->
+
+  <arg name="camera" default="overhead"
+       description="A camera id from arm_description's cameras.yaml."/>
+  <arg name="transport" default=""
+       description="raw or compressed; empty takes the camera's own from cameras.yaml."/>
+  <arg name="max_rate_hz" default="10.0"
+       description="At most this many pictures a second are looked at."/>
+
+  <node pkg="arm_vision" exec="tag_detector" name="tag_detector_$(var camera)"
+        output="screen">
+    <param name="camera" value="$(var camera)"/>
+    <param name="transport" value="$(var transport)"/>
+    <param name="max_rate_hz" value="$(var max_rate_hz)"/>
+  </node>
+</launch>

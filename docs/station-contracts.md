@@ -365,6 +365,22 @@ port = logical camera name.
 **Liveness is judged from `camera_info` age, not image age.** Same publisher, same
 rate, ~200 bytes, and no JPEG decode cost on the Pi.
 
+**Printed tags in a camera's pictures (D-042).** `arm_vision`'s `tag_detector`,
+one per camera and started by hand only for now, adds two topics beside the
+camera's own:
+
+```
+/cameras/<id>/tags        arm_interfaces/TagDetections   one per picture looked at, EMPTY when none in view
+/cameras/<id>/tags/image  sensor_msgs/Image (rgb8)       the picture with outlines; drawn only while subscribed
+```
+
+Each `TagDetection` is a tag's number, its corners in printed order, its size
+in pixels and, only with a calibrated `camera_info` and a size in
+`arm_vision/config/tags.yaml`, its pose in `<id>_optical_frame` with
+`reproj_px` and `ambiguity` (above 0.3, do not lean on its tilt). What a tag
+is ON is not in the message: listeners look the number up.
+`docs/fiducial-tags.md`.
+
 ## 6. Where files live
 
 | What | Where | Why |
@@ -468,3 +484,4 @@ on the contents of config files rather than trusting them.
 | `test_log_events.py` | station events (cameras, camera computer, mission steps) reach the MISSION LOG once each, with a time, in the real catalog's words, and never replace the summary line |
 | `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays — **not written**, needs the simulator half |
 | `test_station_launcher.py` | the `.desktop` `Exec` path exists, and `run_station.sh --check` builds its own ROS environment under `env -i` — a desktop icon reads no `~/.bashrc` |
+| `arm_vision/test/test_tag_detector.py` | `/cameras/<id>/tags` gets a message for every picture looked at, empty with no tags; a pose only with a calibration for that picture size and a listed size; the transport comes from `cameras.yaml` |

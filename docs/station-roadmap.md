@@ -2273,6 +2273,37 @@ The real panel:
 - [ ] Every control measured through the driver, one at a time
   (as `gamepad.md` s2-3); latency; unplugged and plugged back in
 
+## Printed tags · `IN PROGRESS` 2026-10-20 (D-042)
+
+AprilTags printed and stuck on objects: a camera that sees one knows which
+it is and, calibrated, where. For scan-to-learn (a card about the object a
+student's camera finds) and, later, assisted mode (the overhead camera
+locates a part; a child holds forward or back). `docs/fiducial-tags.md`.
+
+- [x] `arm_vision`: `tag_detector` on `/cameras/<id>/tags`, the catalog
+  `tags.yaml`, and `make_tag_sheet`'s size test sheet
+- [ ] **The size test on the real overhead camera** (`fiducial-tags.md`
+  s3): print, check the 100 mm bar, lay it on the floor, read the log.
+  Needs the user and the cameras on
+- [ ] Calibrate the overhead camera; its `camera_info_url` on the Pi
+- [ ] Scan-to-learn: an object catalog of pictures and words, the card in
+  the mission pane, a scan step in missions; the wrist camera's bracket
+- [ ] Assisted mode: an anchor tag, an object-poses topic fed by Gazebo
+  first, `/joy` buttons 3-5
+
+**Evidence (2026-10-20, the OptiPlex):** `arm_vision`'s tests, from `src/`
+with the import asserted: `48 passed, 1 skipped` (the skip is
+`test_copyright`, as in every package here). Among them, the PDF rendered by
+`pdftoppm` at 300 dpi gives back all six tags within 1 px of their sizes and
+a 100 mm bar. Negative controls on a copy, after the unbroken copy passed:
+one cell of margin, rows drawn bottom up, corners reordered, no iterative
+pose, and `ambiguity` always 0 were each caught by their own tests. On domain
+87, localhost only, a synthetic `sim_overhead` camera at 10 Hz: the installed
+node placed a face-on tag at (-0.1003, 0.0000, 0.5014) m for (-0.10, 0, 0.5)
+and a 40-degree one at 40.2 degrees, and published its outlined picture when
+`ros2 topic echo` subscribed (`fiducial-tags.md` s5). Not run on a real
+camera.
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

@@ -1,0 +1,262 @@
+# Printed tags
+
+> STATUS: MIXED. **EMPIRICAL** (2026-10-20, the OptiPlex): everything in
+> section 4 and the rehearsal in section 5, measured on synthetic pictures
+> and on a private ROS domain with a synthetic camera. **NOT YET RUN ON A REAL
+> CAMERA**: the size test in section 3 is written and waiting for a printed
+> sheet. **FORWARD-LOOKING INTENT**: scan-to-learn and assisted mode
+> (section 6), which nothing is built for yet beyond the detector.
+
+*D-042, started 2026-10-20.*
+
+Small black-and-white squares, AprilTags of the 36h11 family, printed and
+stuck on things in the enclosure. A camera that sees one knows **which tag**
+it is and, once that camera is calibrated, **where it is and which way it
+faces**. Two uses are planned:
+
+- **scan-to-learn**: a student flies the arm until its camera sees a tag,
+  and the station shows a card about the thing it is on
+- **assisted mode**: the overhead camera locates a tagged part and a drop
+  zone, the arm plans the path, and a child only holds forward or back
+
+## The short version
+
+| | |
+|---|---|
+| Print the size test | `ros2 run arm_vision make_tag_sheet` writes `tag_sheet.pdf` here; `--out`, `--paper a4`, `--ids 500 505` |
+| Run the detector | `ros2 launch arm_vision tags.launch.xml camera:=overhead` on the station host, camera publishing |
+| See what it sees | `ros2 run rqt_image_view rqt_image_view /cameras/overhead/tags/image` |
+| What it publishes | `/cameras/<id>/tags`, `arm_interfaces/TagDetections`, one per picture looked at, empty when none are in view |
+| What each tag is | `src/arm_vision/config/tags.yaml`: number, name, printed size, role. The only place a size is written |
+| Smallest tag that reads | **40 px across** through blur 1.5 and JPEG 80, synthetic (s4). Real camera: section 3 measures it |
+| Smallest tag that locates | **70-100 px**: at 72 px 3 tilts in 103 came out wrong (all flagged), at 100 px none; at 30 px the position can be 4% of the distance out (s4) |
+| Started by the station | no; by hand only |
+
+## 1. Why tags, and why these
+
+**AprilTag 36h11, not QR codes.** A QR code carries its data in the pattern,
+which only helps when something without our table (a phone) has to read it.
+The station has the table. A 36h11 tag is 8 cells across, black border
+included, against 21 for the smallest QR code, so the same printed size
+reads from further off and through more blur, and its four corners give a
+pose. 587 numbers.
+
+**OpenCV, not `apriltag_ros`.** OpenCV 4.6 is already on the station host
+with the 36h11 family in `cv2.aruco`, and Python is preferred here. Its API
+is the older one: `detectMarkers` and `DetectorParameters_create`, no
+`ArucoDetector` class (that is 4.7). What would overturn this is in D-042.
+
+**One node per camera, in `arm_vision`.** It knows nothing about missions or
+what a tag is on, so a camera, the GUI and assisted mode can each change
+without the others.
+
+## 2. The pieces
+
+```
+config/tags.yaml ──> make_tag_sheet ──> tag_sheet.pdf ──> printer ──> objects
+       │
+       └──> tag_detector <── /cameras/<id>/image_raw[/compressed] + camera_info
+                 │
+                 ├──> /cameras/<id>/tags        arm_interfaces/TagDetections
+                 └──> /cameras/<id>/tags/image  outlines, only while watched
+```
+
+- **`arm_vision/tags.py`**: the catalog, finding tags, placing them, and
+  drawing outlines. No ROS, so all of it is tested on plain arrays.
+- **`arm_vision/tag_detector.py`**: the node. Takes the camera's transport
+  from `cameras.yaml` the way the station's registry does, looks at no more
+  than `max_rate_hz` pictures a second (10), and logs a size-test report
+  every `report_period_s` (5 s).
+- **`arm_vision/tag_sheet.py`**: `make_tag_sheet`, a vector PDF written by
+  hand: each black cell a filled rectangle, so the sizes are exact at any
+  printer resolution, and Helvetica, which every PDF reader has built in.
+- **`arm_interfaces/msg/TagDetection(s).msg`**: what a tag is in a picture.
+  Corners in printed order (top-left, top-right, bottom-right, bottom-left
+  of the tag as printed), its size in pixels, and, with a calibration, its
+  pose in the camera's optical frame with `reproj_px` and `ambiguity`.
+
+**A pose needs two things the node does not invent**: a camera_info with a
+real K (zeros mean uncalibrated, and the node then numbers and outlines but
+does not locate; it says so once in its log), and the tag's printed size
+from `tags.yaml` (a tag not listed is numbered, never located). The real
+cameras have no calibration yet: `cameras.launch.py` passes an empty
+`camera_info_url`.
+
+## 3. The size test: what to do with the sheet
+
+The question it answers: how big must a tag be for the **real** overhead
+camera to read it from where it is? Section 4's numbers are synthetic.
+
+1. `ros2 run arm_vision make_tag_sheet --out ~/tag_sheet.pdf`, and print it
+   **at 100% / "Actual size"**. Measure the bar at the bottom: it must be
+   100 mm. If it is not, the printer scaled the page; reprint, do not
+   measure around it.
+2. Lay the sheet flat on the enclosure floor where parts will sit, tags up.
+   Tags 500 to 505 are 15, 20, 25, 30, 40 and 60 mm.
+3. Turn the cameras on (RESTART CAMERAS, or `scripts/pi_wake.sh`), then on
+   the station host:
+
+   ```bash
+   ros2 launch arm_vision tags.launch.xml camera:=overhead
+   ```
+
+4. Every 5 s it logs a line like this one, from the rehearsal (s5):
+
+   ```
+   1600x1200, 5.7 pictures/s, 9 ms each. | #500 15 mm: 0% | #501 20 mm: 0% | #502 25 mm: 0% | #503 30 mm: 100%, 72 px | #504 40 mm: 0% | #505 60 mm: 100%, 78 px
+   ```
+
+   The percentage is how many of the pictures looked at found that tag; the
+   pixels are how big it was. **Write down the smallest size that stays at
+   100%**, and the pixels the 60 mm tag has: from that, any size's pixels at
+   that spot follow by proportion.
+5. Repeat at the far corner of the work area, and with the enclosure lights
+   (D-030) on whatever scene the missions use. Coloured light on black and
+   white is untested.
+
+Nothing in this moves the arm. If no line appears but `no pictures for 5 s -
+is the camera publishing?`, the camera is not; the station's cameras window
+shows the same as STANDBY.
+
+## 4. What was measured, on synthetic pictures
+
+All 2026-10-20 on the OptiPlex, with `test/conftest.py`'s pictures: a tag
+drawn flat and warped to exactly where a camera with fx = fy = 1200 (a
+1600x1200 picture) would see it. So these are the arithmetic's limits, not a
+lens's. Each is held by a test in `src/arm_vision/test`.
+
+**Smallest tag that reads** (JPEG 80, 12 random spins and places each):
+
+| Blur (Gaussian sigma, px) | Every tag read at | Partly |
+|---|---|---|
+| 0 | 20 px | 16 px: 5 of 12 |
+| 1.0 | 32 px | 28 px: 10 of 12 |
+| 1.5 | 40 px | 32 px: 0 of 12 |
+
+JPEG at quality 80 changed nothing measurable. **40 px is the planning
+number for reading a tag's number.** A real camera's blur is unknown until
+section 3 is done.
+
+**Placing a tag**: two poses fit a small square seen nearly face on, tilted
+either way, and a fraction of a pixel of corner noise picks between them.
+Blur 0.8, JPEG 85, tilts 0-35 degrees, random places, about 100 tags a row:
+
+| Across | Tilt more than 5 degrees wrong | Worst position error, share of the distance |
+|---|---|---|
+| 30 px | 44 of 91 | 4.1% |
+| 50 px | 7 of 104 | 1.3% |
+| 72 px | 3 of 103 | 0.8% |
+| 100 px | 0 of 89 | 0.6% |
+
+**`ambiguity` flags the wrong tilts**: the best pose's corner error over that
+of the best other candidate. Above 0.3 it flagged 51 of those 54 wrong tilts,
+and 91 of 333 right ones. When it is high, take the tilt from what the tag
+lies on (a table is flat) and keep the tag's position and its turn in its own
+plane, which hold up better.
+
+**Timing**: finding and placing two tags in a 1600x1200 picture, 6.9 ms;
+placing alone about 0.3 ms a tag. Corner refinement SUBPIX, 6.9 ms a picture
+against 7.1 for none and 20.7 for OpenCV's AprilTag refinement.
+
+**The printed sheet reads back exactly**: rendered from the PDF at 300 dpi by
+`pdftoppm`, every tag was found within 0.2 px of its listed size (0.02 mm),
+and the check bar measures 100 mm. `test_tag_sheet.py` does this each run.
+
+## 5. The rehearsal
+
+2026-10-20, the OptiPlex, ROS domain 87 with
+`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` and the Fast DDS profile unset
+(CLAUDE.md's trap table). A script published a synthetic `sim_overhead`
+picture, raw `rgb8` 1600x1200 with a calibration, at 10 Hz: tag 503 face on
+at (-0.10, 0, 0.5) m, tag 505 tilted 40 degrees at (0.15, 0.05, 0.8) m. The
+installed `tag_detector` ran against it:
+
+- `ros2 topic echo --once /cameras/sim_overhead/tags`: 503 at
+  (-0.1003, 0.0000, 0.5014) face on, ambiguity 3e-5; 505 at (0.1505,
+  0.0500, 0.8021) tilted 40.2 degrees, ambiguity 0.027
+- `/cameras/sim_overhead/tags/image` published `rgb8` once something
+  subscribed
+- the log line in section 3, 9 ms a picture; 16-17 ms while `ros2 topic
+  echo` was also taking the 5.8 MB outlined pictures on the same machine
+
+The first run of it is the third trap in section 7.
+
+## 6. What comes next (not built)
+
+**The size test on the real overhead camera** (section 3). Everything below
+waits on its numbers.
+
+**Scan-to-learn:**
+- the real wrist camera, which does not exist yet: `wrist` in
+  `cameras.yaml` is still `source: sim` because its bracket is not printed.
+  Until then, on the screen arm with `sim_wrist` and tags on the sim's
+  blocks
+- an object catalog for the cards: a picture and a few sentences per tag,
+  teacher content, so under `$ARM_STATION_DATA` with the missions, not
+  under `install/`
+- the card in the mission pane, where pictures and text already are and
+  LISTEN can read it aloud, with a flash on the camera tile at the moment
+  of the scan; a mission step that completes when a given tag is scanned
+- a deliberate scan: the tag held inside a crosshair for about half a
+  second, so waving the camera does not "discover" everything
+
+**Assisted mode** (`/joy` buttons 3, 4 and 5 are reserved for it,
+`station-contracts.md` s2):
+- calibrate the overhead camera (intrinsics) and point its
+  `camera_info_url` at the result; an `anchor` tag at a measured spot so the
+  camera finds its own place relative to `base_link` each start
+- an object-poses topic that Gazebo's truth can feed first (D-038's scenes
+  know where every block is) and the tags later, so the planner never knows
+  which
+- how far off the jaws a located part really is: unmeasured, and the
+  joints already fall about 1 degree short (`mycobot-hardware.md`). The
+  magnet (D-037) forgives a few mm better than the gripper
+
+## 7. Traps
+
+**One cell of white is not enough.** The first sheet drew each tag with one
+cell of white and a grey cut line around it, and not one of its six tags was
+found in its own 300 dpi rendering. The same tag cut out and laid on
+something dark fails the same way. OpenCV drops one of two candidate squares
+closer together than `minMarkerDistanceRate` (0.05 of the perimeter), and
+the one it drops is the tag: with that loosened to 0.02 the same one-cell
+picture reads (measured), at 0 it reads four times over. 1.5 cells read
+both ways in a synthetic test; the sheet draws 2 and the detector keeps
+OpenCV's default. Symptom, for grepping:
+
+```
+make_tag_sheet's PDF looks right, but tag_detector finds no tags in it
+```
+
+**OpenCV 4.6's IPPE_SQUARE fails on a perfect square.** A tag exactly face
+on projects to an exact square, and on those corners `solvePnPGeneric` with
+`SOLVEPNP_IPPE_SQUARE` gave no turn at all with a 51 px error, or a confident
+pose 22 degrees tilted. Wrong 94 times in 100 exact squares, 42 in 100 with
+a millionth of a pixel of noise, none with a thousandth; the iterative
+solver, none. A real camera's corners are far noisier, so this mostly
+threatens drawn pictures (the next trap), but `tags.locate` scores both and
+keeps the better (`test_an_exactly_face_on_square_is_placed_right`).
+Symptom:
+
+```
+a face-on tag is placed 22 degrees tilted with its position right to 1 mm and ambiguity near 0
+```
+
+**A synthetic picture half a pixel off made that case.** The test pictures
+first warped the tag's black square from pixel 40 to 200 rather than 39.5
+to 199.5 (pixel centres are whole numbers). Every "true" corner was then a
+quarter pixel off, and a face-on tag's detected corners an exact square,
+which is what the rehearsal's 22-degree tag was. Fixed in `conftest.py`,
+but first it was misread as the two-pose ambiguity, and a draft docstring
+said so.
+
+**Facing the camera is half a turn about x.** A tag's +z points out of its
+face, the camera's +z out of the lens, so a tag the camera sees face on has
+its +z pointing back at the lens. With no turn the camera sees the back of
+the tag, mirrored, and finds nothing. The first synthetic test found no tags
+at any size for this reason.
+
+**A negative control that breaks its own fixture.** Reordering
+`tags.tag_points` in a copy failed 21 tests, because the test pictures were
+built with it too: caught, but not by the tests about it. `conftest.py` now
+writes the corners out for itself.
