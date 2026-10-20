@@ -2247,3 +2247,8 @@ beyond "the overhead camera locates, `/joy` buttons 3-5 drive it".
 the AprilTag library finds (the size test, then a side-by-side), or a
 detection rate the station host cannot afford (6.9 ms a 1600x1200 picture,
 synthetic); a need to read codes with phones, which only QR serves.
+
+### D-043 · TURN ARM OFF switches the arm off where it is, with a warning
+*2026-10-20*
+
+Stub, claiming the number; the entry follows in the same day's commit.
