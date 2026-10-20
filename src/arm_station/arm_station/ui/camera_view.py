@@ -146,7 +146,17 @@ class CameraTile(QFrame):
         self.picture.setObjectName('cameraPicture')
         self.picture.setAlignment(Qt.AlignCenter)
         self.picture.setMinimumSize(QSize(120, 68))
-        self.picture.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        # Ignored, not Expanding: a label holding a pixmap asks its layout for
+        # the pixmap's size, and _render draws the pixmap at the label's size,
+        # so every tile asked to stay as big as it was last drawn. One that
+        # had been enlarged, or shown two at once, kept that size and squeezed
+        # the others to their minimum; a camera on STANDBY, whose text asks
+        # for little, lost room to the live ones; and cameras of different
+        # shapes asked for different widths. Ignoring the hint makes every
+        # tile in the grid ask for the same thing, so they share it equally.
+        # The tile's own policy keeps it growing to fill its cell.
+        self.picture.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
         self.caption = QLabel(camera.label)
         self.caption.setObjectName('cameraCaption')
@@ -346,7 +356,10 @@ class CamerasPanel(QWidget):
         self.strip = QHBoxLayout(self.strip_frame)
         self.strip.setContentsMargins(6, 6, 6, 6)
         self.strip.setSpacing(8)
-        self.strip_frame.setMaximumHeight(150)
+        # Fixed, not a maximum. The strip used to grow from 140 to 150 the
+        # first time a camera left the grid for it, taking the grid's height
+        # with it; 150 is where it ended up, and the thumbnails fill it.
+        self.strip_frame.setFixedHeight(150)
 
         self.status_label = QLabel(NO_CAMERAS_TEXT)
         self.status_label.setObjectName('missionStatus')

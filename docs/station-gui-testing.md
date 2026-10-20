@@ -2075,6 +2075,29 @@ Six of the fourteen meant were never selected, and `8 passed, 59 deselected`
 read like a verdict on all of them. Count what was selected against what
 you meant to run, before reading what passed.
 
+### Lessons from the cameras window's tiles (2026-10-20)
+
+**A `QLabel` showing a scaled pixmap asks for the size it was last drawn
+at.** The operator's report: "sometimes one view will be bigger or smaller
+than the other views in the main area, especially if they are real camera
+views". `CameraTile._render` scales each frame to the label's size, and a
+label holding a pixmap asks its layout for the pixmap's size, so each live
+tile kept asking to stay as big as it was. Measured offscreen at 1600x1000 in
+the theme, four at once, cameras of the real ones' shapes with one off: after
+enlarging a camera and restoring it, the rows were 621 and 140 px (140 is the
+tile minimum); after switching from four to six, the columns were 618, 485
+and 447 px. A camera on STANDBY shows text, which asks for less, so a
+real-camera grid with one camera off, and cameras of different shapes,
+showed it most. The thumbnail strip did it too: one tap on a thumbnail took
+the strip from 140 to 150 px and the first tile in the grid from 386 to 468
+px tall. The fix is the Qt idiom for a scaled picture: `QSizePolicy.Ignored`
+on the label, so every tile asks for the same room, plus a fixed strip
+height. On a copy of the old file, `test_every_tile_in_the_main_area_is_the_same_size`
+failed 3 of its 5 cases and `test_tapping_a_thumbnail_up_leaves_the_main_area_its_size`
+failed; all pass on the new one. The grow-then-shrink case passed on the
+old code too: the mess needs a tile that was once bigger than its
+neighbours.
+
 ## 5. What the Pi actually has
 
 ```

@@ -17,6 +17,7 @@ from arm_station.cameras import registry as reg
 from arm_station.ui.camera_view import (GRID_SLOTS, STANDBY_TEXT,
                                         STARTING_SIMULATION_TEXT, WAITING_TEXT,
                                         CamerasPanel, CameraTile)
+from arm_station.ui.theme import load_stylesheet
 
 
 def camera(camera_id, label=None):
@@ -486,6 +487,96 @@ def test_enlarging_survives_a_count_change(six):
     assert panel.grid_ids() == ['cam_3'], 'the enlarged camera was lost'
     panel.set_enlarged(None)
     assert len(panel.grid_ids()) == 6
+
+
+# --- every tile in the main area the same size ---------------------------
+
+def settle(qapp):
+    """Three passes: one measures the old layout (station-gui-testing.md s4)."""
+    for _ in range(3):
+        qapp.processEvents()
+
+
+# The shapes the real cameras send (640x480, 1280x720 and 1600x1200 in the
+# camera docs), and one camera off: its STANDBY text asks the layout for less
+# room than a picture does.
+SHAPES = {'cam_0': (640, 480), 'cam_1': (1280, 720), 'cam_2': (1600, 1200),
+          'cam_3': None, 'cam_4': (640, 480), 'cam_5': (1280, 720)}
+
+
+@pytest.fixture
+def shown(six, qapp):
+    """Six cameras shown in the station's theme, set on the panel only."""
+    panel, _ = six
+    panel.setStyleSheet(load_stylesheet())
+    panel.resize(1600, 1000)
+    panel.show()
+    settle(qapp)
+    yield panel
+    panel.close()
+
+
+def feed(panel, qapp):
+    """A few frames from every camera that is on, as live feeds send them."""
+    for _ in range(3):
+        for camera_id, shape in SHAPES.items():
+            if shape is not None:
+                panel.set_frame(camera_id, picture(*shape))
+        settle(qapp)
+
+
+def nothing(panel, qapp):
+    pass
+
+
+def enlarge_and_restore(panel, qapp):
+    panel.set_enlarged('cam_0')
+    feed(panel, qapp)
+    panel.set_enlarged(None)
+
+
+def two_then_four(panel, qapp):
+    panel.set_grid_slots(2)
+    feed(panel, qapp)
+    panel.set_grid_slots(4)
+
+
+def grow_then_shrink(panel, qapp):
+    panel.resize(1920, 1150)
+    feed(panel, qapp)
+    panel.resize(1300, 800)
+
+
+def six_at_once(panel, qapp):
+    panel.set_grid_slots(6)
+
+
+@pytest.mark.parametrize('action', [nothing, enlarge_and_restore,
+                                    two_then_four, grow_then_shrink,
+                                    six_at_once])
+def test_every_tile_in_the_main_area_is_the_same_size(shown, qapp, action):
+    """Each tile used to keep asking for the size its last picture was drawn
+    at, so one that had been big stayed big and squeezed the rest. Within a
+    pixel: an odd pixel left over goes to one row or column."""
+    feed(shown, qapp)
+    action(shown, qapp)
+    feed(shown, qapp)
+    sizes = {c: (shown.tile(c).width(), shown.tile(c).height())
+             for c in shown.grid_ids()}
+    widths = [w for w, _ in sizes.values()]
+    heights = [h for _, h in sizes.values()]
+    assert max(widths) - min(widths) <= 1, sizes
+    assert max(heights) - min(heights) <= 1, sizes
+
+
+def test_tapping_a_thumbnail_up_leaves_the_main_area_its_size(shown, qapp):
+    """The strip used to grow when a camera that had been big moved into it,
+    and the grid shrank by as much."""
+    feed(shown, qapp)
+    before = shown.grid_frame.height()
+    shown.promote('cam_4')
+    feed(shown, qapp)
+    assert shown.grid_frame.height() == before
 
 
 # --- MJPEG: the station decodes, the capture board does not (D-016) --------
