@@ -24,12 +24,21 @@ folded away with an axis still held would leave the arm moving with the
 controls off the screen and nothing to let go of. `set_collapsed` goes through
 `release_all` for exactly that reason, and `test_collapsing_releases_the_sticks`
 pins it.
+
+**Laid out like a game controller** (2026-10-20, the operator found the old
+one "like all the buttons were just dumped in the panel"). The sticks and
+sliders sit on the left, in groups - a stick and the slider straight after
+it in the scheme are one group, as Move and Forward and back are. The
+buttons are a column on the right, at most two to a row, with the always-on
+ones (STOP first) at its top: STOP is in the same place on every screen,
+whatever the mode puts under it. When the window is too narrow for both
+side by side, the column goes under the sticks.
 """
 
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout,
-                             QLabel, QMessageBox, QPushButton, QScrollArea,
-                             QSizePolicy, QVBoxLayout, QWidget)
+from PyQt5.QtCore import QEvent, Qt, pyqtSignal
+from PyQt5.QtWidgets import (QBoxLayout, QComboBox, QFrame, QGridLayout,
+                             QHBoxLayout, QLabel, QMessageBox, QPushButton,
+                             QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 from arm_station.control import scheme as sch
 from arm_station.power import arm_sequence as arm_power
@@ -140,28 +149,90 @@ SPEED_SEMANTICS = {
 CHOICE_FAMILIES = (frozenset(HEADING_LOCK_SEMANTICS.values()),
                    frozenset(SPEED_SEMANTICS.values()))
 
-# How many buttons sit side by side before wrapping.
-COLUMNS = 3
+# How many buttons sit side by side in the button column before wrapping.
+BUTTON_COLUMNS = 2
+# The button column's width, the same in every mode so that STOP is the same
+# size in the same place on every screen. Narrower and three choices do not
+# fit their words; wider and Point the head's sticks no longer fit beside it
+# in the station's default window.
+BUTTONS_WIDTH = 350
+UNLIMITED_WIDTH = 16777215     # QWIDGETSIZE_MAX
+ZONE_SPACING = 12
+# The least space between two groups of sticks; more is shared out evenly.
+GROUP_GAP = 10
+# Wide enough for six joints' buttons to be finger-sized.
+JOINT_PICKER_WIDTH = 360
+CONTROL_SLOT = max(ctl.JOYSTICK_SIZE, ctl.SLIDER_LENGTH)
 
 
-def _captioned(widget, label: str) -> QWidget:
-    """A stick or slider with its words under it.
+def _cell(widget, label=None) -> QWidget:
+    """One control in its group, centred, with its words under it.
 
     Sticks and sliders are drawn shapes with no text of their own, and an
-    unlabelled one is a guess. Buttons carry their own label, so only the
-    axis controls go through here.
+    unlabelled one is a guess. Every control sits in a slot as tall as the
+    tallest kind, with its caption straight under the slot, so a group's
+    captions sit on one line whatever the shapes above them. A joint picker
+    brings its own caption, so it has none here.
     """
+    slot = QWidget()
+    slot.setObjectName('controlCell')
+    slot.setFixedHeight(CONTROL_SLOT)
+    slot_layout = QVBoxLayout(slot)
+    slot_layout.setContentsMargins(0, 0, 0, 0)
+    slot_layout.addWidget(widget, 0, Qt.AlignCenter)
+
     holder = QWidget()
+    holder.setObjectName('controlCell')
     layout = QVBoxLayout(holder)
     layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(3)
-    layout.addWidget(widget, 0, Qt.AlignHCenter)
-    caption = QLabel(label)
-    caption.setObjectName('controlCaption')
-    caption.setAlignment(Qt.AlignHCenter)
-    caption.setWordWrap(True)
-    layout.addWidget(caption)
+    layout.setSpacing(4)
+    layout.addStretch(1)
+    layout.addWidget(slot)
+    if label is not None:
+        caption = QLabel(label)
+        caption.setObjectName('controlCaption')
+        caption.setAlignment(Qt.AlignHCenter)
+        layout.addWidget(caption)
+    layout.addStretch(1)
     return holder
+
+
+def _groups(widgets) -> list:
+    """The sticks and sliders, grouped: a slider straight after a stick is
+    that stick's. Anything else is a group of its own."""
+    groups = []
+    for widget in widgets:
+        kind = widget.control.kind
+        if (kind == sch.KIND_SLIDER and groups and len(groups[-1]) == 1
+                and groups[-1][0].control.kind == sch.KIND_JOYSTICK):
+            groups[-1].append(widget)
+        else:
+            groups.append([widget])
+    return groups
+
+
+def _button_rows(widgets) -> list:
+    """The buttons, BUTTON_COLUMNS to a row, in scheme order.
+
+    A choice row and a danger switch (STOP) take a whole row each, and a
+    button left over before one of them, or at the end, takes the whole of
+    its row rather than leaving half of it empty.
+    """
+    rows, pair = [], []
+    for widget in widgets:
+        if widget.control.kind == sch.KIND_CHOICE or widget.control.danger:
+            if pair:
+                rows.append(pair)
+                pair = []
+            rows.append([widget])
+            continue
+        pair.append(widget)
+        if len(pair) == BUTTON_COLUMNS:
+            rows.append(pair)
+            pair = []
+    if pair:
+        rows.append(pair)
+    return rows
 
 
 class ControlPanel(QFrame):
@@ -265,22 +336,36 @@ class ControlPanel(QFrame):
 
         # Sticks and sliders have FIXED sizes; buttons stretch. Putting both
         # in one grid made the sticks collide with the full-width rows and
-        # get clipped, so they are laid out separately: a row of axis
-        # controls above a grid of everything else.
-        self.axes_row = QHBoxLayout()
-        self.axes_row.setContentsMargins(0, 0, 0, 0)
-        self.axes_row.setSpacing(12)
+        # get clipped, so they are laid out separately: the axis controls
+        # in one zone, the buttons in another (the module docstring).
+        self.sticks_zone = QWidget()
+        self.sticks_zone.setObjectName('controlZone')
+        self.sticks_layout = QHBoxLayout(self.sticks_zone)
+        self.sticks_layout.setContentsMargins(0, 0, 0, 0)
+        self.sticks_layout.setSpacing(GROUP_GAP)
 
-        self.grid = QGridLayout()
-        self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setSpacing(8)
+        self.buttons_zone = QWidget()
+        self.buttons_zone.setObjectName('controlZone')
+        self.buttons_zone.setMinimumWidth(BUTTONS_WIDTH)
+        self.buttons_layout = QVBoxLayout(self.buttons_zone)
+        self.buttons_layout.setContentsMargins(0, 0, 0, 0)
+        self.buttons_layout.setSpacing(12)
+
+        # Side by side, the zones are one row as tall as the taller (the
+        # buttons, usually), and the stick boxes stretch to it: the panel's
+        # contents end on one line instead of a ragged edge. The stretch
+        # under the row keeps it from growing with the panel.
+        self.zones = QBoxLayout(QBoxLayout.LeftToRight)
+        self.zones.setContentsMargins(0, 0, 0, 0)
+        self.zones.setSpacing(ZONE_SPACING)
+        self.zones.addWidget(self.sticks_zone, 1)
+        self.zones.addWidget(self.buttons_zone, 0)
 
         body = QWidget()
+        body.setObjectName('controlBody')
         body_layout = QVBoxLayout(body)
         body_layout.setContentsMargins(2, 2, 2, 2)
-        body_layout.setSpacing(10)
-        body_layout.addLayout(self.axes_row)
-        body_layout.addLayout(self.grid)
+        body_layout.addLayout(self.zones)
         body_layout.addStretch(1)
 
         # The panel shares a window with the mission and the log strip, so it
@@ -295,6 +380,10 @@ class ControlPanel(QFrame):
         # scrolling, and the sticks are drawn with their tops cut off - which
         # a headless test cannot see, only a screenshot can.
         self.scroll.setMinimumHeight(200)
+        # Side by side or stacked is decided by the room the scroll area
+        # actually shows, not by the body's own width: the body is never
+        # made narrower than it asks for, so it could not tell.
+        self.scroll.viewport().installEventFilter(self)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 4, 8, 8)
@@ -674,19 +763,58 @@ class ControlPanel(QFrame):
 
     # --- drawing ----------------------------------------------------------
 
+    @property
+    def side_by_side(self) -> bool:
+        """True when the buttons are beside the sticks, not under them."""
+        return self.zones.direction() == QBoxLayout.LeftToRight
+
+    def eventFilter(self, watched, event):                       # noqa: N802
+        if watched is self.scroll.viewport() and event.type() == QEvent.Resize:
+            self._arrange()
+        return super().eventFilter(watched, event)
+
+    def _arrange(self) -> None:
+        """Buttons beside the sticks when both fit, under them when not.
+
+        No loop: going under brings in the vertical scroll bar, which only
+        narrows the room further, and going beside takes it away.
+        """
+        room = self.scroll.viewport().width() - 4    # the body's margins
+        sticks = (0 if self.sticks_zone.isHidden()
+                  else self.sticks_zone.minimumSizeHint().width() + ZONE_SPACING)
+        beside = room - sticks >= BUTTONS_WIDTH
+        self.zones.setDirection(
+            QBoxLayout.LeftToRight if beside else QBoxLayout.TopToBottom)
+        # Under the sticks, the column has the whole width.
+        self.buttons_zone.setMaximumWidth(
+            BUTTONS_WIDTH if beside else UNLIMITED_WIDTH)
+
     def _clear_grid(self) -> None:
         self.release_all()
         self._widgets = []
         self._switches = {}
         self._choices = []
         self._pickers = []
-        for layout in (self.axes_row, self.grid):
+        # Each zone holds only groups and stretches; a group takes its
+        # controls with it.
+        for layout in (self.sticks_layout, self.buttons_layout):
             while layout.count():
                 item = layout.takeAt(0)
                 widget = item.widget()
                 if widget is not None:
                     widget.setParent(None)
                     widget.deleteLater()
+
+    def _build(self, controls) -> list:
+        built = []
+        for control in controls:
+            widget = ctl.build(control, self._contract)
+            if widget is None:
+                continue
+            self._connect(widget, control)
+            self._widgets.append(widget)
+            built.append(widget)
+        return built
 
     def _render(self) -> None:
         self._clear_grid()
@@ -701,27 +829,67 @@ class ControlPanel(QFrame):
             return
 
         self.status_label.setVisible(False)
-        row = column = 0
-        for control in self._scheme.controls_for(self._mode):
-            widget = ctl.build(control, self._contract)
-            if widget is None:
-                continue
-            self._connect(widget, control)
-            self._widgets.append(widget)
+        # The mode's own first, then the always-on: the order controls_for
+        # gives, and so the order of `widgets`.
+        own = self._build(self._scheme.modes.get(self._mode, ()))
+        shared = self._build(self._scheme.always)
 
-            if control.kind in sch.AXIS_KINDS:
-                self.axes_row.addWidget(_captioned(widget, control.label))
-                continue
+        sticks = [w for w in own if w.control.kind not in sch.BUTTON_KINDS]
+        self._lay_sticks(sticks)
+        self.sticks_zone.setVisible(bool(sticks))
 
-            span = COLUMNS if control.kind in sch.FULL_ROW_KINDS else 1
-            if span == COLUMNS and column != 0:
-                row, column = row + 1, 0
-            self.grid.addWidget(widget, row, column, 1, span)
-            column += span
-            if column >= COLUMNS:
-                row, column = row + 1, 0
+        # The always-on buttons on top, so STOP is in the same place on
+        # every screen; the mode's own under a line.
+        self.buttons_layout.addWidget(self._button_group(
+            [w for w in shared if w.control.kind in sch.BUTTON_KINDS]))
+        mine = [w for w in own if w.control.kind in sch.BUTTON_KINDS]
+        if mine:
+            line = QFrame()
+            line.setObjectName('controlDivider')
+            line.setFrameShape(QFrame.HLine)
+            line.setFixedHeight(1)
+            self.buttons_layout.addWidget(line)
+            self.buttons_layout.addWidget(self._button_group(mine))
+        self.buttons_layout.addStretch(1)
+        self._arrange()
 
-        self.axes_row.addStretch(1)
+    def _lay_sticks(self, widgets) -> None:
+        """Each group in its own box, the boxes spread evenly across."""
+        self.sticks_layout.addStretch(1)
+        for group in _groups(widgets):
+            # Tight on purpose: at the station's default window width (1280)
+            # Point the head's four groups fit beside the buttons by 23 px
+            # (offscreen, 2026-10-20). Wider margins put the buttons under the sticks
+            # there; test_at_the_stations_size_the_buttons_are_beside_the_sticks
+            # says so if they do.
+            box = QFrame()
+            box.setObjectName('controlCluster')
+            row = QHBoxLayout(box)
+            row.setContentsMargins(10, 10, 10, 8)
+            row.setSpacing(10)
+            for widget in group:
+                if widget.control.kind == sch.KIND_JOINT_PICKER:
+                    widget.setMinimumWidth(JOINT_PICKER_WIDTH)
+                    row.addWidget(_cell(widget))
+                else:
+                    row.addWidget(_cell(widget, widget.control.label))
+            self.sticks_layout.addWidget(box)
+            self.sticks_layout.addStretch(1)
+
+    def _button_group(self, widgets) -> QWidget:
+        group = QWidget()
+        group.setObjectName('controlGroup')
+        grid = QGridLayout(group)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(10)
+        for column in range(BUTTON_COLUMNS):
+            grid.setColumnStretch(column, 1)
+        for row, buttons in enumerate(_button_rows(widgets)):
+            span = BUTTON_COLUMNS // len(buttons)
+            for index, widget in enumerate(buttons):
+                grid.addWidget(widget, row, index * span, 1, span)
+        return group
 
     def _connect(self, widget, control) -> None:
         if control.kind == sch.KIND_JOYSTICK:

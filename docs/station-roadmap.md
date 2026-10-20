@@ -1218,6 +1218,41 @@ standalone `rviz2` on the station's config. `arm_station` was rebuilt at 10:00 s
 the icon has it; that package installs as a copy, not a symlink
 (`station-gui-testing.md` section 4).
 
+### The panel laid out like a controller (2026-10-20)
+
+The operator: the buttons looked "like all the buttons were just dumped in
+the panel". Rendered at the station's 1280 x 800 window, that was true: the
+sticks were packed at the left with the right half empty, the button rows
+stretched to 400 px bars, "Keep the head" and "Speed" pushed their rows to
+different starting points, STOP looked like any other button and sat behind
+Done in One joint, and the Speed row was below the fold, needing a scroll.
+
+Now (`ui/control_panel.py`'s docstring): each stick shares a box with the
+slider after it in the scheme, spread evenly on the left; the buttons are a
+350 px column on the right, at most two to a row, captions above their rows,
+the always-on ones at its top under a bigger red STOP; the mode's own buttons
+go under a line. Too narrow for both, the column goes under the sticks.
+Nothing in the scheme or on `/joy` changed.
+
+**Evidence (offscreen, the OptiPlex, 2026-10-20):**
+
+```bash
+cd src/arm_station && python3 -m pytest test/ -q   # snap variables unset, s4
+#   -> 1726 passed   (12 new in test_control_panel.py's "how it is laid out")
+```
+
+The new tests, run against a copy of the old code (`git archive HEAD`), fail
+11 of 12, though 4 of those only because the old panel has no `side_by_side`.
+The 7 real catches: STOP moving between modes and being no bigger than Go
+home, a scroll at 350 px tall in every mode, the ungrouped sticks, and
+captions at different heights. The twelfth, the lit choice being no wider
+than the others, passes on the old full-width rows; it failed on a copy with
+the choice buttons' narrower padding removed (121 px against 110). At 1260 px
+Point the head's sticks need 853 px, and fit beside the column with 23 px
+spare.
+
+**Not yet seen:** on the station's monitor. Rendered offscreen only.
+
 ## P4 — Cameras window · `DONE` 2026-09-29
 
 **All three halves done: station, hardware, simulator.** They are listed separately

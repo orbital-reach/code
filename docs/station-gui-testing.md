@@ -2038,6 +2038,37 @@ CLAUDE.md's "Git across the two machines": the index is shared (stage and
 commit in one call), and HEAD can move under the stage-from-HEAD recipe.
 Both were caught by reading `git show --stat` after the commit, not before.
 
+### Lessons from the control panel's layout (2026-10-20)
+
+**One `processEvents()` after a relayout measures the OLD layout.** After a
+mode change, the panel's scroll bar appeared, and STOP moved down 39 px, on
+the second pass of the loop, not the first. A test that asked "does
+anything need scrolling" after one pass passed on the old panel, which did
+need it. Measured on a copy of the old code, pass by pass:
+`[(False, 245), (True, 284), (True, 284), ...]` (scroll bar shown, STOP's
+y). `test_control_panel.py`'s `settle` runs three passes. Before trusting a
+geometry test, run it on something you know is wrong.
+
+**The test suite's QApplication has no stylesheet.** `conftest.py`'s `qapp`
+is bare, so a widget's size in a test is Qt's default, not the station's:
+other fonts and padding. A test of whether something fits has to apply the
+theme first, and on the widget, not the app, or it reaches every later test
+in the session: `panel.setStyleSheet(load_stylesheet())` (`on_screen`).
+
+**A widget inside a resizable `QScrollArea` cannot choose its layout from
+its own width.** The scroll area never makes it narrower than its minimum
+size, so a body choosing "side by side or stacked" in its own `resizeEvent`
+would always see room for side by side, and scroll sideways instead. The
+panel watches the scroll area's viewport (an event filter on `Resize`) and
+decides from that.
+
+**"STOP never moves" was a comment, not a fact.** `Scheme.controls_for`
+put the always-on controls last so STOP "keeps that corner", but the panel's
+grid flowed the mode's buttons in first: STOP was in the first column in
+Point the head and the second in One joint, after Done. Rendering every
+mode side by side showed it at once.
+`test_stop_is_in_the_same_place_in_every_mode` holds it now.
+
 ## 5. What the Pi actually has
 
 ```

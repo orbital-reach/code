@@ -22,6 +22,9 @@ PALETTE = {
     'ok': '#4ade80',
     'warn': '#fbbf24',
     'danger': '#f87171',
+    # STOP's face while the arm is not halted: red enough to find, dark
+    # enough that the lit (halted) face, full danger, is unmistakable.
+    'danger_dim': '#3b1d26',
 }
 
 

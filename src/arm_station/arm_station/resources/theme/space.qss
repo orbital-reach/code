@@ -565,10 +565,31 @@ QLabel#controlCaption {
 }
 
 QLabel#choiceCaption {
+    background-color: transparent;
     color: $accent;
     font-size: 12px;
     font-weight: bold;
     letter-spacing: 1px;
+}
+
+/* The containers the panel lays its controls out in. Without this each one
+   wears the plain QWidget background, and the panel shows a dark box of a
+   different size behind every stick and caption. */
+QWidget#controlBody, QWidget#controlZone, QWidget#controlGroup,
+QWidget#controlCell, QWidget#choiceRow, QWidget#jointPicker {
+    background-color: transparent;
+}
+
+/* One box per stick-and-slider group (control_panel._groups). */
+QFrame#controlCluster {
+    background-color: $bg;
+    border: 1px solid $border;
+    border-radius: 10px;
+}
+
+QFrame#controlDivider {
+    background-color: $border;
+    border: none;
 }
 
 QComboBox#modeBox {
@@ -602,6 +623,9 @@ QPushButton#virtualButton:hover, QPushButton#virtualSwitch:hover {
 
 QPushButton#virtualButton:pressed { background-color: $accent_dim; }
 
+/* A choice row's buttons (controls.ChoiceRow). */
+QPushButton#virtualSwitch[choice="true"] { padding: 6px 4px; }
+
 /* Lit means THE ARM SAYS SO - never the click. See controls.py. */
 QPushButton#virtualSwitch[lit="true"] {
     background-color: $accent_dim;
@@ -612,16 +636,19 @@ QPushButton#virtualSwitch[lit="true"] {
 
 /* STOP. It has to be findable by a child who is not reading. */
 QPushButton#virtualSwitch[danger="true"] {
+    background-color: $danger_dim;
     color: $danger;
-    border: 1px solid $danger;
+    border: 2px solid $danger;
+    border-radius: 8px;
+    font-size: 18px;
     font-weight: bold;
-    letter-spacing: 2px;
+    letter-spacing: 4px;
 }
 
 QPushButton#virtualSwitch[danger="true"][lit="true"] {
     background-color: $danger;
     color: $bg_deep;
-    border: 1px solid $danger;
+    border: 2px solid $danger;
 }
 
 /* --- Cameras window (P4) ----------------------------------------------- */

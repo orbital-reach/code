@@ -108,10 +108,11 @@ class Scheme:
     def controls_for(self, mode: str) -> list:
         """Everything drawn in `mode`, with the always-on controls last.
 
-        Last rather than first because the always-on group is STOP and the
-        mode switches - the things that must be in the same place on every
-        screen. Putting them after the mode's own controls keeps that corner
-        of the panel fixed while the middle relayouts.
+        The order is only the order of the panel's widgets. WHERE the
+        always-on group (STOP first) is drawn is the panel's choice: the head
+        of its button column, so STOP is in the same place on every screen.
+        Being last here never did that: the panel's old grid flowed the mode's
+        buttons in first, and STOP sat behind One joint's Done (2026-10-20).
         """
         return list(self.modes.get(mode, ())) + list(self.always)
 

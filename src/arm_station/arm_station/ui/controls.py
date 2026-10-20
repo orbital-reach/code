@@ -24,7 +24,8 @@ guard was off - a lie about a safety feature, which is worse than no light.
 
 from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QPainter, QPen
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
+from PyQt5.QtWidgets import (QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+                             QVBoxLayout, QWidget)
 
 from arm_station.control.joints import color_for
 
@@ -36,6 +37,36 @@ DEADZONE = 0.06
 JOYSTICK_SIZE = 130
 SLIDER_LENGTH = 150
 SLIDER_THICKNESS = 42
+
+BUTTON_HEIGHT = 46
+CHOICE_HEIGHT = 40
+# Near square in the control panel's joint box: a big colored target.
+JOINT_BUTTON_HEIGHT = 52
+# STOP, and any other danger switch: bigger than its neighbours, so it is
+# the one a hand finds first.
+DANGER_HEIGHT = 58
+
+
+def _captioned_row(widget, label):
+    """A caption over a row of buttons, which `widget` lays out in the row.
+
+    Returns the row. The caption goes ABOVE rather than beside it, so every
+    row of a column starts at the same edge whatever its caption says - side
+    by side, "Keep the head" and "Speed" pushed their buttons to two
+    different places.
+    """
+    outer = QVBoxLayout(widget)
+    outer.setContentsMargins(0, 0, 0, 0)
+    outer.setSpacing(4)
+    if label:
+        caption = QLabel(label)
+        caption.setObjectName('choiceCaption')
+        outer.addWidget(caption)
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(4)
+    outer.addLayout(row)
+    return row
 
 
 def _clamp(value: float) -> float:
@@ -210,7 +241,7 @@ class VirtualButton(ControlMixin, QPushButton):
         super().__init__(control, control.label, parent)
         self.setObjectName('virtualButton')
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.setMinimumHeight(46)
+        self.setMinimumHeight(BUTTON_HEIGHT)
         self.clicked.connect(lambda: self.fired.emit(self.control.semantic))
 
     def press(self) -> None:
@@ -233,7 +264,7 @@ class VirtualSwitch(ControlMixin, QPushButton):
         super().__init__(control, control.label, parent)
         self.setObjectName('virtualSwitch')
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.setMinimumHeight(46)
+        self.setMinimumHeight(DANGER_HEIGHT if control.danger else BUTTON_HEIGHT)
         self._lit = False
         self.setProperty('danger', bool(control.danger))
         self.setProperty('lit', False)
@@ -273,20 +304,17 @@ class ChoiceRow(ControlMixin, QWidget):
         self._chosen = None
         self.buttons = {}
 
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
-        if control.label:
-            caption = QLabel(control.label)
-            caption.setObjectName('choiceCaption')
-            layout.addWidget(caption)
-
+        layout = _captioned_row(self, control.label)
         for semantic in control.semantics:
             text = contract.label(semantic) if contract else semantic
             button = QPushButton(text or semantic)
             button.setObjectName('virtualSwitch')
             button.setProperty('lit', False)
-            button.setMinimumHeight(40)
+            # Narrower padding (space.qss), so the lit one's bold words still
+            # fit an equal share of the row and it does not grow past the
+            # others.
+            button.setProperty('choice', True)
+            button.setMinimumHeight(CHOICE_HEIGHT)
             button.clicked.connect(
                 lambda _=False, s=semantic: self.fired.emit(s))
             layout.addWidget(button, 1)
@@ -353,13 +381,7 @@ class JointPicker(ControlMixin, QWidget):
         self._selected = None
         self.buttons = {}
 
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
-        if control.label:
-            caption = QLabel(control.label)
-            caption.setObjectName('choiceCaption')
-            layout.addWidget(caption)
+        layout = _captioned_row(self, control.label)
         self.waiting_label = QLabel(JOINT_WAITING_TEXT)
         self.waiting_label.setObjectName('choiceCaption')
         layout.addWidget(self.waiting_label, 1)
@@ -393,7 +415,7 @@ class JointPicker(ControlMixin, QWidget):
             button = QPushButton(str(index + 1))
             button.setObjectName('virtualSwitch')
             button.setToolTip(name)
-            button.setMinimumHeight(40)
+            button.setMinimumHeight(JOINT_BUTTON_HEIGHT)
             button.clicked.connect(lambda _=False, n=name: self.picked.emit(n))
             self._row.addWidget(button, 1)
             self.buttons[name] = button

@@ -16,11 +16,14 @@ from pathlib import Path
 
 import pytest
 import yaml
+from PyQt5.QtCore import QPoint
+from PyQt5.QtWidgets import QFrame, QLabel
 
 from arm_station.control import scheme as sch
 from arm_station.control.contract import JoyContract
 from arm_station.ui import controls as ctl
 from arm_station.ui.control_panel import ControlPanel
+from arm_station.ui.theme import load_stylesheet
 
 TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
                    / 'arm_teleop' / 'config' / 'joy_contract.yaml')
@@ -564,3 +567,127 @@ def test_the_controls_survive_being_folded_away(panel):
     panel.set_collapsed(True)
     panel.set_collapsed(False)
     assert len(panel.widgets) == before
+
+
+# --- how it is laid out (2026-10-20) ---------------------------------------
+#
+# The station's Operations window opens 1280 wide (shell.py), so the panel
+# is 1260 inside its margins, and views.py asks the splitter for 350 of its
+# height.
+
+STATION_WIDTH = 1260
+STATION_HEIGHT = 350
+MODES = ('CARTESIAN', 'HEAD', 'JOINT_EDIT')
+
+
+@pytest.fixture
+def on_screen(panel, qapp):
+    """The panel shown at the station's size, as a person sees it.
+
+    In the station's theme: its fonts and padding are what decide whether
+    the sticks fit beside the buttons. Set on the panel, not the app, so it
+    reaches no other test.
+    """
+    panel.setStyleSheet(load_stylesheet())
+    panel.resize(STATION_WIDTH, STATION_HEIGHT)
+    panel.show()
+    settle(qapp)
+    yield panel
+    panel.close()
+
+
+def settle(qapp):
+    """Let a relayout reach the scroll bars before measuring anything.
+
+    One pass of the loop is not enough: after a mode change, the old grid's
+    scroll bar appeared and STOP moved down 39 px on the SECOND pass
+    (2026-10-20), so a test that measured after one passed on a layout that
+    needed scrolling. Two settled it; three for margin.
+    """
+    for _ in range(3):
+        qapp.processEvents()
+
+
+def show_mode(panel, qapp, mode):
+    panel.set_mode(mode)
+    settle(qapp)
+
+
+def stop_of(panel):
+    return [w for w in widgets_of(panel, sch.KIND_SWITCH) if w.control.danger][0]
+
+
+@pytest.mark.parametrize('mode', MODES)
+def test_at_the_stations_size_the_buttons_are_beside_the_sticks(on_screen, qapp, mode):
+    show_mode(on_screen, qapp, mode)
+    assert on_screen.side_by_side, on_screen.sticks_zone.minimumSizeHint().width()
+
+
+@pytest.mark.parametrize('mode', MODES)
+def test_at_the_stations_size_nothing_needs_scrolling_to(on_screen, qapp, mode):
+    """The old grid put the speed row under the fold at this height."""
+    show_mode(on_screen, qapp, mode)
+    assert not on_screen.scroll.verticalScrollBar().isVisible()
+    assert not on_screen.scroll.horizontalScrollBar().isVisible()
+
+
+def test_stop_is_in_the_same_place_in_every_mode(on_screen, qapp):
+    """The old grid had STOP first in Point the head and second in One joint,
+    after Done. Now the always-on buttons head the button column."""
+    places = set()
+    for mode in MODES:
+        show_mode(on_screen, qapp, mode)
+        stop = stop_of(on_screen)
+        corner = stop.mapTo(on_screen, QPoint(0, 0))
+        places.add((corner.x(), corner.y(), stop.width(), stop.height()))
+    assert len(places) == 1, places
+
+
+def test_stop_is_bigger_than_the_buttons_beside_it(on_screen, qapp):
+    show_mode(on_screen, qapp, 'HEAD')
+    stop = stop_of(on_screen)
+    home = [w for w in widgets_of(on_screen, sch.KIND_BUTTON)
+            if w.control.semantic == 'go_home'][0]
+    assert stop.height() > home.height()
+    assert stop.width() > home.width()
+
+
+def test_a_stick_and_the_slider_after_it_share_a_box(on_screen, qapp):
+    show_mode(on_screen, qapp, 'HEAD')
+    boxes = on_screen.sticks_zone.findChildren(QFrame, 'controlCluster')
+    groups = sorted(
+        sorted(label.text() for label in box.findChildren(QLabel, 'controlCaption'))
+        for box in boxes)
+    assert groups == [['Aim', 'Swing'], ['Forward and back', 'Move'],
+                      ['Open and close'], ['Spin', 'Tilt and turn']], groups
+
+
+def test_a_groups_captions_sit_on_one_line(on_screen, qapp):
+    """A stick is shorter than a slider; their words still line up."""
+    show_mode(on_screen, qapp, 'HEAD')
+    tops = {label.mapTo(on_screen, QPoint(0, 0)).y()
+            for label in on_screen.sticks_zone.findChildren(QLabel, 'controlCaption')}
+    assert len(tops) == 1, tops
+
+
+def test_the_lit_choice_is_no_wider_than_the_others(on_screen, qapp):
+    """Lit is bold, and bold words once pushed Stay upright past its row."""
+    show_mode(on_screen, qapp, 'HEAD')
+    on_screen.set_heading_lock('ground-parallel')
+    on_screen.set_speed('normal')
+    settle(qapp)
+    for row in widgets_of(on_screen, sch.KIND_CHOICE):
+        widths = [button.width() for button in row.buttons.values()]
+        assert max(widths) - min(widths) <= 1, (row.control.label, widths)
+
+
+def test_too_narrow_puts_the_buttons_under_the_sticks(on_screen, qapp):
+    show_mode(on_screen, qapp, 'HEAD')
+    on_screen.resize(900, STATION_HEIGHT)
+    settle(qapp)
+    assert not on_screen.side_by_side
+    assert not on_screen.scroll.horizontalScrollBar().isVisible()
+    # And back, once there is room again.
+    on_screen.resize(STATION_WIDTH, STATION_HEIGHT)
+    settle(qapp)
+    assert on_screen.side_by_side
