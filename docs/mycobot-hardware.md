@@ -3469,6 +3469,11 @@ no restart will help. Power off, then check the gripper's cable and the
 power cord, before anything on the Jetson. Reading `systemctl is-active
 nvgetty` and the relay's log (`/tmp/arm_station_relay.log`) changes nothing.
 
+**The station said ON with nothing connected,** at 10:58:13, 30 s after that
+`FAILED_BOOT`: the idle monitor's "real stack and ping" (Still open
+(2026-10-12), above), seen on the arm. Pressing TURN ARM ON again then
+could not have helped, and the button would not have offered it.
+
 **Still open:** the bridge's message names two causes; this is a third, and
 the message does not mention it.
 

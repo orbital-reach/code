@@ -2069,6 +2069,12 @@ Point the head and the second in One joint, after Done. Rendering every
 mode side by side showed it at once.
 `test_stop_is_in_the_same_place_in_every_mode` holds it now.
 
+**A `-k` filter that misses is silent.** The negative control above ran
+`-k 'station_size or ...'` against tests named `test_at_the_stations_size_*`.
+Six of the fourteen meant were never selected, and `8 passed, 59 deselected`
+read like a verdict on all of them. Count what was selected against what
+you meant to run, before reading what passed.
+
 ## 5. What the Pi actually has
 
 ```
