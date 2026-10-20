@@ -291,6 +291,11 @@ replacement was short, and the check said where.
 Once more on 2026-10-20 (the control panel session), as a printed check,
 not a gate: `settle(qapp)` expected 5 after a replace-all, and read 6, its
 own `def` line. The `rough_line` trap word for word, and the edit was right.
+Twice more on 2026-10-20 (the D-043 session), both stopped before anything
+was written or committed: a test section's 15 tests expected as 14, a plain
+miscount; and `FAILED_SILENT` expected 3 in the check that gated a commit
+message, read 5 - `FAILED_SILENT = 'FAILED_SILENT'`, the
+`CAMERA_RESTART_FAILED` trap again.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 
