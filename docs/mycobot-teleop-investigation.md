@@ -2793,3 +2793,11 @@ desktop icon drives the arm.
     the cases between them. And the drop itself: a gripper command 3 ms
     after an ARM command's reply, the mirror of lesson 54
     (`docs/gripper-handoff.md`, `scripts/relay_log_drops.py`).
+60. **Feel the arm before reading its computer** (2026-10-20). A morning
+    of `FAILED_BOOT`, a stuck `nvgetty` and `return datas: []` was one
+    wire of the gripper's cable out of its socket: the servo bus was down,
+    and the arm was limp with the power on. Two power cycles and a getty
+    stopped by hand changed nothing. The operator found it by looking.
+    Limp with power on is the cheapest test there is
+    (`docs/mycobot-hardware.md` s13, "A dead motor line looks like a slow
+    boot").

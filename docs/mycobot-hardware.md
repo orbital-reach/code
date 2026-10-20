@@ -3413,6 +3413,65 @@ by their recorded PIDs; reopening it started both fresh on a port with no
   the arm**, and its wrist sits ~10 mm higher, so whether IT holds when power
   is cut is the open question (`docs/gripper-handoff.md`).
 
+### A dead motor line looks like a slow boot (2026-10-20)
+
+**Symptoms**, all on one morning, and none of them says "motor line":
+
+```
+[arm_power]: arm power: FAILED_BOOT
+```
+
+```
+[mycobot_bridge-3] Connected to the arm but it did not answer 8 reads, so nothing was commanded. Two causes are known:
+```
+
+```
+2024-06-17 17:18:21,422 - INFO - return datas: []
+```
+
+And at the arm: **limp with power on**, where it is normally stiff.
+
+**What happened.** The station's icon switched the arm on. Both
+`FAILED_BOOT`s (10:30 and 10:35) came exactly 180 s after STARTING: the
+Jetson answered ping, and the port check (s13 above) never said READY,
+because `nvgetty` was still `active`, its `getty -L 115200 ttyTHS1` on the
+port 43 minutes after boot. The desktop's `chmod 777` had run as usual. With
+the operator's pasted approval, `sudo systemctl stop nvgetty` was run by
+hand, shortly before the operator's TURN ARM ON at 10:41:41. That change
+lasts one boot, and later boots undid it. The port then read READY and TURN
+ARM ON connected (ON, 10:42:11). But the bridge died on its first reads, and
+every one of the 19 replies in the relay's log was empty. A clean halt over
+SSH, the plug off (10:49), and TURN ARM ON again changed nothing:
+`FAILED_BOOT` at 10:57:43, 226 s after STARTING, which is the boot and then
+the full 180 s port wait. Unplugging the cord by hand changed nothing either.
+
+**The cause, found by the operator: one wire of the flexible gripper's cable
+was not plugged in.** The gripper's servo is on the same bus as the arm's
+(s1, row 18). With the gripper's whole cable unplugged and the arm restarted,
+the arm was stiff again. After "another few restarts" (the operator's words,
+not timed), the station read the true pose and drove the arm normally. By
+11:23 the relay had logged 3833 replies with data and none empty. As of that
+morning **the gripper's cable is unplugged**: seat every wire, with the
+arm's power OFF, before plugging it back.
+
+**A pattern, not a mechanism.** On the first boot with the bus down,
+`nvgetty` was read still active after 43 minutes. On the second, the port
+check failed the same way: inferred from its timing, `nvgetty` not read. On
+the boot with the bus up, `nvgetty.service: Succeeded.` came 21 s after the
+`chmod`, as on 2026-10-12. The vendor's autostart
+probe is `get_angles()` on that port (`~/.local/bin/probe-ttyTHS.py`).
+Whether the `getty` leaves BECAUSE the board answers was not tested. Either
+way, a `getty` still on the port minutes after boot is worth reading as
+"the board may be silent", not only as "slow".
+
+**Next time, cheapest first:** is the arm limp with the power on? If it is,
+no restart will help. Power off, then check the gripper's cable and the
+power cord, before anything on the Jetson. Reading `systemctl is-active
+nvgetty` and the relay's log (`/tmp/arm_station_relay.log`) changes nothing.
+
+**Still open:** the bridge's message names two causes; this is a third, and
+the message does not mention it.
+
 ## 14. Noticing a collision: what the servos report (2026-10-13)
 
 The operator's question: can the stack tell when the arm is pushing on
