@@ -2203,3 +2203,6 @@ CARTESIAN, and the panel would draw its controls, since the layout is kept.
 **What would overturn it:** the user wanting Fly the hand back, which is the
 two switches above; a mission that needs world-fixed axes, which is the
 case Fly the hand was for.
+
+### D-042 · Printed tags name and locate the enclosure's objects
+*2026-10-20. Stub: claimed before the code cites it; the entry follows.*
