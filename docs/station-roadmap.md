@@ -1869,9 +1869,19 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
   clean. `ARM_PLUG_NODE=2` is in `ros.env`. `mycobot-hardware.md` s13.
 - [ ] **Make TURN ARM ON/OFF's state watch the link**: `arm_power`'s monitor says ON
   from "real stack and ping", so a link that dies after connecting still shows ON.
+- [x] **TURN ARM OFF switches the arm off where it is** (2026-10-20, D-043, asked by
+  the operator): no PARKING. Its confirmation, after the PIN, is a warning box: it
+  may fall if it is not resting, and GO TO REST POSE rests it first. SHUT DOWN's
+  says the same. A silent computer on a live plug is refused as `FAILED_SILENT`.
+  From the screen arm OFF no longer connects the real stack first. Fakes and
+  offscreen only.
+  - [ ] Not run on the arm. How an upright arm falls, and whether the servos let
+    go already at the halt, are not measured (`mycobot-hardware.md` s13).
+  - [ ] The physical panel's key-off (D-040) runs SHUT DOWN with no box to warn
+    in: decide what it does with an arm that is not resting.
 - [x] **SHUT DOWN, built** (2026-10-12, D-025): one red button in the mission
   pane's top-right corner (first in the CONTROLS header; moved at the operator's
-  request) that, after a Yes/No, turns the real arm off (parking first), then the camera
+  request) that, after a Yes/No, turns the real arm off (parking first, until D-043), then the camera
   Pi (halted, plug OFF), then closes the station; opening the icon switches the
   camera Pi back on (`wake_on_start`). Headless, and end to end against fake
   power nodes only. Evidence below.

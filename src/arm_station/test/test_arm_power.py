@@ -1,9 +1,10 @@
 """Turning the myCobot on and off: the order of events, and what never happens.
 
 The sequences run against a fake arm with a stepped clock, so none of these
-sleep, ping, SSH, swap a stack or switch a plug. Every run checks the two
-things that must never happen whatever the path: power cut while the arm's
-computer answers, and power cut without the arm having been seen parked.
+sleep, ping, SSH, swap a stack or switch a plug. Every OFF checks what must
+never happen whatever the path: power cut while the arm's computer answers,
+power cut while the real stack still commands the arm, and OFF parking the
+arm - it switches the arm off where it is (D-043).
 """
 
 import math
@@ -51,7 +52,7 @@ class FakeArm:
         self.calls = []
         self.states = []
         self.cut_while_up = False
-        self.cut_unparked = False
+        self.cut_with_real_stack = False
         self.seen_parked = False
         # PARKING said to an arm already at the park pose: the station
         # presses PARK, which goes HOME first, so the arm LEAVES the pose.
@@ -98,8 +99,8 @@ class FakeArm:
         if not on:
             if self.answers():
                 self.cut_while_up = True
-            if not self.seen_parked:
-                self.cut_unparked = True
+            if self.stack == 'real':
+                self.cut_with_real_stack = True
             self.up, self._up_at, self._port_at = False, None, None
         elif not self.plug_on:
             self._up_at = self.t + self.boots_after
@@ -167,12 +168,13 @@ class FakeArm:
         return self.parked
 
 
-def off(arm, from_screen=False):
-    last = seq.turn_off(arm, arm.report, from_screen=from_screen)
+def off(arm):
+    last = seq.turn_off(arm, arm.report)
     assert not arm.cut_while_up, 'power was cut while the arm computer answered'
-    assert not arm.cut_unparked, 'power was cut without the arm seen parked'
-    assert not arm.parking_said_while_parked, \
-        'PARKING was said to a parked arm: the PARK press would lift it'
+    assert not arm.cut_with_real_stack, \
+        'power was cut with the real stack still commanding the arm'
+    assert seq.PARKING not in arm.states, \
+        'OFF parked the arm: it switches off where it is (D-043)'
     return last
 
 
@@ -184,46 +186,39 @@ def on(arm):
 
 # --- OFF ----------------------------------------------------------------------
 
-def test_off_parks_then_stops_the_stack_then_shuts_down_then_cuts():
-    arm = FakeArm()
+def test_off_stops_the_stack_then_shuts_down_then_cuts_where_the_arm_is():
+    """Nothing parks it first (D-043): the operator chose, 2026-10-20, to be
+    able to switch off an arm standing upright, and to be warned that it may
+    fall, over OFF moving it to its resting pose by itself."""
+    arm = FakeArm()                          # not at the park pose
     assert off(arm) == seq.OFF
-    assert arm.states == [seq.CHECKING, seq.PARKING, seq.STOPPING, seq.OFF]
+    assert arm.states == [seq.CHECKING, seq.STOPPING, seq.OFF]
     assert arm.calls == ['read', 'swap:mock', 'shutdown', 'off']
 
 
-def test_off_lets_go_of_the_tool_once_parked_and_before_the_stack_stops():
+def test_off_lets_go_of_the_tool_before_the_stack_stops():
     """The magnet's OFF needs magnet_driver, which the stack swap ends (D-037)."""
     arm = FakeArm()
     off(arm)
-    assert arm.parked_when_released is True
     assert arm.released_after == ['read']        # no swap, no shutdown yet
-
-
-def test_off_never_lets_go_of_the_tool_when_the_arm_never_parked():
-    arm = FakeArm(park_after=None)
-    assert off(arm) == seq.FAILED_NOT_PARKED
-    assert arm.released_after is None
 
 
 def test_the_cut_waits_for_the_halt_to_settle():
     arm = FakeArm(halts_after=12.0)
-    cut_at = []
-    switch = arm.set_plug
+    shutdown_at, cut_at = [], []
+    halt, switch = arm.shutdown, arm.set_plug
+
+    def shutdown():
+        shutdown_at.append(arm.t)
+        return halt()
 
     def set_plug(on):
         if not on:
             cut_at.append(arm.t)
         return switch(on)
-    arm.set_plug = set_plug
+    arm.shutdown, arm.set_plug = shutdown, set_plug
     off(arm)
-    shutdown_at = 20.0                     # park_after, from PARKING at t=0
-    assert cut_at[0] >= shutdown_at + 12.0 + seq.HALT_SETTLE_S
-
-
-def test_an_arm_never_seen_parked_is_never_stopped():
-    arm = FakeArm(park_after=None)
-    assert off(arm) == seq.FAILED_NOT_PARKED
-    assert arm.calls == ['read']
+    assert cut_at[0] >= shutdown_at[0] + 12.0 + seq.HALT_SETTLE_S
 
 
 def test_a_computer_that_answers_again_is_never_cut():
@@ -264,16 +259,25 @@ def test_a_plug_that_is_not_the_arms_stops_everything():
 
 
 def test_a_silent_computer_on_a_live_plug_is_never_cut():
-    """Halted, hung or booting: nobody knows where the arm is."""
+    """Halted, hung or booting, and which cannot be told from here."""
     arm = FakeArm(up=False)
-    assert off(arm) == seq.FAILED_NOT_PARKED
+    assert off(arm) == seq.FAILED_SILENT
     assert arm.calls == ['read']
 
 
-def test_without_the_real_stack_the_arm_cannot_be_parked():
+def test_with_the_screen_stack_up_nothing_is_swapped_or_let_go():
+    """The mock stack is already what the GUI needs, and no real stack is
+    there to own the tool: the power cut lets go of it."""
     arm = FakeArm(stack='mock')
-    assert off(arm) == seq.FAILED_NOT_PARKED
-    assert arm.calls == ['read']
+    assert off(arm) == seq.OFF
+    assert arm.calls == ['read', 'shutdown', 'off']
+    assert arm.released_after is None
+
+
+def test_with_no_stack_at_all_the_screen_stack_comes_up_first():
+    arm = FakeArm(stack='none')
+    assert off(arm) == seq.OFF
+    assert arm.calls == ['read', 'swap:mock', 'shutdown', 'off']
 
 
 def test_an_arm_already_off_only_makes_sure_the_station_is_on_mock():
@@ -286,7 +290,6 @@ def test_a_plug_that_will_not_switch_off_is_tried_then_reported():
     arm = FakeArm(failing_switches=seq.PLUG_TRIES)
     assert off(arm) == seq.FAILED_NO_PLUG
     assert arm.calls.count('off') == seq.PLUG_TRIES
-
 
 # --- ON ---------------------------------------------------------------------------
 
@@ -464,6 +467,7 @@ def test_every_reported_state_has_a_code():
                      (FakeArm(), screen), (FakeArm(park_after=None), screen),
                      (FakeArm(stack='mock'), real),
                      (FakeArm(refuses=True), off), (FakeArm(plug_reads=False), off),
+                     (FakeArm(up=False), off),
                      (FakeArm(plug_on=False, up=False, stack='mock'), on),
                      (FakeArm(plug_on=False, up=False, stack='mock',
                               swap_codes={'real': 3}), on)):
@@ -527,19 +531,6 @@ def test_the_commands_sent_to_the_arm_are_the_measured_ones():
 @pytest.mark.parametrize('state', sorted(seq.FAILED))
 def test_a_failure_is_never_busy(state):
     assert state not in seq.BUSY
-
-
-# --- an arm already parked (found reading the code, 2026-10-12) -----------------
-
-def test_off_from_an_arm_already_parked_says_no_parking():
-    """PARKING makes the station press PARK, and PARK goes HOME first even
-    from the park pose - so it would lift the arm while this, seeing it
-    parked, stopped the stack and cut the power part way up. After the icon
-    wakes the arm it rests parked (D-026), so this is the usual case."""
-    arm = FakeArm(parked_at_start=True)
-    assert off(arm) == seq.OFF
-    assert arm.states == [seq.CHECKING, seq.STOPPING, seq.OFF]
-    assert arm.calls == ['read', 'swap:mock', 'shutdown', 'off']
 
 
 # --- the arm on the screen while the real one is on (D-028) -----------------------
@@ -611,29 +602,16 @@ def test_back_to_the_real_arm_can_fail_to_connect():
     assert real(arm) == seq.FAILED_CONNECT
 
 
-def test_off_from_the_screen_connects_first_and_parks_nothing():
-    """The arm was parked on the way to the screen, so the real stack finds
-    it there, and nothing is pressed."""
+def test_off_from_the_screen_connects_nothing():
+    """No real stack is running, so there is nothing to connect and nothing
+    to stop: the arm shuts down where it rests."""
     arm = FakeArm()
     screen(arm)
     arm.states.clear()
-    assert off(arm, from_screen=True) == seq.OFF
-    assert arm.states == [seq.CHECKING, seq.CONNECTING, seq.ON_PARKED,
-                          seq.STOPPING, seq.OFF]
-    assert arm.calls[-4:] == ['swap:real', 'swap:mock', 'shutdown', 'off']
-
-
-def test_off_from_the_screen_that_cannot_connect_cuts_nothing():
-    arm = FakeArm(parked_at_start=True, swap_codes={'real': seq.FELL_BACK_TO_MOCK})
-    screen(arm)
-    assert off(arm, from_screen=True) == seq.FAILED_CONNECT
-    assert 'shutdown' not in arm.calls and 'off' not in arm.calls
-
-
-def test_off_not_from_the_screen_still_refuses_without_the_real_stack():
-    arm = FakeArm(stack='mock')
-    assert off(arm) == seq.FAILED_NOT_PARKED
-    assert 'swap:real' not in arm.calls
+    arm.calls.clear()
+    assert off(arm) == seq.OFF
+    assert arm.states == [seq.CHECKING, seq.STOPPING, seq.OFF]
+    assert arm.calls == ['read', 'shutdown', 'off']
 
 
 @pytest.mark.parametrize('screen_flag, stack, answers, expected', [

@@ -1,7 +1,7 @@
 """The page both windows show while SHUT DOWN runs (D-025).
 
 It covers everything else, the controls included, so nothing is pressed while
-the arm parks and the power goes off. It is drawn from a
+the arm and the rest switch off. It is drawn from a
 `power.shutdown.StationShutdown` and nothing else: a line for each device in
 the run, in the words its own panel already uses for each state.
 

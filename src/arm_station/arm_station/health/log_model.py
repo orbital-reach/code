@@ -52,9 +52,8 @@ POWER_EVENTS = {
 # What each arm power state adds to the log, or nothing. CHECKING, CONNECTING
 # and TO_SCREEN are steps a child does not need; ON and ON_PARKED are the
 # same news, and LogModel.note_arm_power says it once. PARKING has its own
-# line because it is not always on the way to OFF: the screen arm parks the
-# real one too (D-028). An arm already parked skips it and goes straight to
-# STOPPING.
+# line: the screen arm parks the real one (D-028), and an arm already parked
+# skips it. OFF never parks (D-043), so it goes straight to STOPPING.
 ARM_POWER_EVENTS = {
     arm_power.ON: (codes.ARM_POWER_ON, codes.OK),
     arm_power.ON_PARKED: (codes.ARM_POWER_ON, codes.OK),

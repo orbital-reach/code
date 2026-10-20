@@ -13,7 +13,7 @@ SSH and the stack swap. A physical control panel can publish the same request.
 With `power_on_start`, which only run_station.sh passes, it also switches an
 arm whose plug is OFF on as it starts: the icon turns the arm on (D-026). The
 station then flies the arm on the screen, ON_SCREEN, with the real arm on and
-resting, until USE THE REAL ARM is pressed (D-039).
+resting, until SWITCH TO REAL ARM is pressed (D-039).
 
     /station/arm/power_request   std_msgs/Bool    in   true = on; volatile, never latched
     /station/arm/screen_request  std_msgs/Bool    in   true = fly the arm on the
@@ -373,7 +373,7 @@ class ArmPower(Node):
             raise RuntimeError(
                 f'no usable {park_key(end_effector)} in {teleop_config}: '
                 'without the park pose this node could never tell that the arm '
-                'is safe to cut')
+                'is resting before the screen arm takes over')
 
         self._stop = threading.Event()
         self._requested = threading.Event()
@@ -473,10 +473,7 @@ class ArmPower(Node):
         if kind == 'power' and on:
             return self._sequence(seq.turn_on, 'turn arm on requested')
         if kind == 'power':
-            screen = self._screen
-            return self._sequence(
-                lambda io, report: seq.turn_off(io, report, from_screen=screen),
-                'turn arm off requested')
+            return self._sequence(seq.turn_off, 'turn arm off requested')
         if on == self._screen:
             self.get_logger().info(
                 'already on the ' + ('screen' if on else 'real') + ' arm')

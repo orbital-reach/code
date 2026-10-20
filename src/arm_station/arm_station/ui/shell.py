@@ -25,8 +25,13 @@ SHUTDOWN_CHECK_MS = 1000
 # What SHUT DOWN's confirmation says, built from what it will switch off.
 SHUTDOWN_TITLE = 'Shut down'
 SHUTDOWN_ASK = 'Shut the station down?'
-SHUTDOWN_ARM = ('The real arm moves to its resting position by itself, then '
-                'switches off. Keep hands clear of it.')
+# Off does not park the arm (D-043), so this is a warning: see the control
+# panel's ARM_OFF_CONFIRM.
+SHUTDOWN_ARM = ('The real arm switches off where it is. It does NOT move to '
+                'its resting position first. With its power off it goes limp, '
+                'so if it is not resting it may fall and damage itself. Keep '
+                'hands clear of it. To rest it first, press No, then GO TO '
+                'REST POSE.')
 SHUTDOWN_CAMERAS = 'The camera computer switches off.'
 SHUTDOWN_LIGHTS = 'The room lights switch off.'
 SHUTDOWN_CLOSES = 'Then the station closes. This takes a minute or two.'
@@ -228,7 +233,9 @@ class ShellController:
         return '\n\n'.join(parts)
 
     def _confirm_shutdown(self, plan) -> bool:
-        answer = QMessageBox.question(
+        # A warning box when the arm is in it: it switches off where it is.
+        ask = QMessageBox.warning if sd.ARM in plan else QMessageBox.question
+        answer = ask(
             self.windows[-1], SHUTDOWN_TITLE, self.shutdown_text(plan),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         return answer == QMessageBox.Yes

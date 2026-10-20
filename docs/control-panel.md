@@ -76,7 +76,7 @@ says: the switch puts its own mode back at once.
 
 | Control | Does | Exists | New |
 |---|---|---|---|
-| Key switch | The machine (user, 2026-10-15; T1 is the station). On: the panel lights up and the host boots. Off: the host shuts down cleanly, then the panel goes dark | nothing | Key off while the station is running (T1 left on) runs SHUT DOWN first, so the arm parks before anything loses power. D-025 stands: SHUT DOWN and T1 leave the host on, and only the key turns it off. Only a turn to off counts: a host started by its own power button with the key off is left alone, which is the maintenance route (user, 2026-10-15). Wiring: section 6 |
+| Key switch | The machine (user, 2026-10-15; T1 is the station). On: the panel lights up and the host boots. Off: the host shuts down cleanly, then the panel goes dark | nothing | Key off while the station is running (T1 left on) runs SHUT DOWN first, so the arm parks before anything loses power (**overtaken 2026-10-20 by D-043**: SHUT DOWN switches the arm off where it is, with no park; what a key-off does with an arm not resting is open). D-025 stands: SHUT DOWN and T1 leave the host on, and only the key turns it off. Only a turn to off counts: a host started by its own power button with the key off is left alone, which is the maintenance route (user, 2026-10-15). Wiring: section 6 |
 | T1 monitors + GUI | On: monitors on, and the station starts once the host is up. Off: SHUT DOWN (user, 2026-10-15) | The icon's command (`run_station.sh`); SHUT DOWN's order (`power/shutdown.py`, D-025) | A SHUT DOWN *request* the `panel` node can send: today only the GUI's button starts it. Monitors: a relay on the panel, or DPMS from the host |
 | T2 camera feed | Shows or hides the feeds in the GUI. The cameras keep running | The camera tiles | A latched enable the GUI obeys, with a tile that says the feed is switched off |
 | T3 lights | An enable (user, 2026-10-15): on, the lights do what the mission or the default white says; off, dark whatever the mission says. A fun control, not a power switch | The `lights` node and `/station/lights/scene` (D-030) | A latched enable. The node keeps the scene, sends dark while off, and re-sends the scene when on |
@@ -264,7 +264,8 @@ from the same board.
 1. **The key is a signal the panel reads, not a switch in the power
    line** (the user, 2026-10-15). Turning it off starts a shutdown that can take a couple
    of minutes: the arm parks and powers off, then the cameras, the lights
-   and the computer. A power cut at the key would pull power from a
+   and the computer. (Since D-043, 2026-10-20, SHUT DOWN no longer parks
+   the arm: a key-off with the arm not resting would drop it. Open.) A power cut at the key would pull power from a
    running computer and leave the arm unparked with nothing to park it
    (and drop it, if the cut reaches the arm's own plug). So the panel needs
    standby power (to see the key turn on again), reports `key=0`, and

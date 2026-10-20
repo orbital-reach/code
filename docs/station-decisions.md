@@ -1054,6 +1054,11 @@ runs on the simulated arm, as it already did with the arm unplugged (D-021).
 again. PARK goes HOME first even from there, so pressing it lifted the arm
 while OFF, seeing it parked, went on to stop the stack and cut the power.
 
+**Changed 2026-10-20 (D-043): Off no longer parks.** It switches the arm off
+where it is, after a warning in the confirmation; the rest of the order above
+is unchanged. A silent computer on a live plug is still refused, now as
+`FAILED_SILENT`.
+
 The operator chose, on 2026-10-12: the rehearsed parking move; the simulated
 arm while the real one is off; the arm left as it is when the icon opens
 (**Superseded 2026-10-12 by D-026**: the icon switches it on, and leaves it at
@@ -1114,6 +1119,9 @@ window always has. Opening the icon again switches the camera Pi back on
 as D-024 already left it (**Superseded the same day by D-026**: the icon
 switches the arm on too). `power/shutdown.py` has the order; it switches
 nothing itself.
+
+**Changed 2026-10-20 (D-043):** the arm is no longer parked first. SHUT
+DOWN's confirmation warns that it switches off where it is, and may fall.
 
 The operator chose, on 2026-10-12: the real arm and the camera computer go
 off, the station host stays on; the icon turns the cameras back on, with no
@@ -2171,7 +2179,9 @@ station host off (the user, later on 2026-10-15: "the first toggle switch
 keyswitch is responsible for shutting the computer down and powering off
 the panel"). SHUT DOWN and T1 still leave it on, as D-025 chose. Key off
 with the station running runs SHUT DOWN first, so the arm parks before
-anything loses power. Only a turn of the key to off counts: a host
+anything loses power (**overtaken 2026-10-20 by D-043**: SHUT DOWN no
+longer parks it, and what a key-off does with an arm not resting is
+open). Only a turn of the key to off counts: a host
 started by its own power button while the key is off is left alone,
 which is the maintenance route (the user, same day). Panel control of the
 arm needs the GUI running, which switch 1 guarantees, and inherits the GUI
@@ -2266,4 +2276,59 @@ synthetic); a need to read codes with phones, which only QR serves.
 ### D-043 · TURN ARM OFF switches the arm off where it is, with a warning
 *2026-10-20*
 
-Stub, claiming the number; the entry follows in the same day's commit.
+The operator asked to turn off the parking that TURN ARM OFF did by itself,
+and to be warned instead: "that gives me the ability to turn it off even when
+it is upright". So `arm_sequence.turn_off` no longer says PARKING or waits for
+the park pose. It lets go of the tool (only while the real stack runs, which
+owns it), swaps the station to the mock stack, shuts the Jetson down, waits
+for ping to stop and 30 s more, and cuts the plug, wherever the arm is. SHUT
+DOWN asks `arm_power` the same way, so it does the same.
+
+**The warning.** TURN ARM OFF's confirmation, after the PIN (D-032), is a
+warning box now, not a question: the arm switches off where it is and does
+not move to its resting position first; with its power off it goes limp, so
+if it is not resting it may fall and damage itself; to rest it first, press
+No, then GO TO REST POSE. From the screen arm it says SWITCH TO REAL ARM
+first, because GO TO REST POSE is shown only while the real arm is
+connected. SHUT DOWN's confirmation says the same whenever the arm is in its
+run. While the arm switches off, its line says to keep hands clear.
+
+**What still refuses, unchanged.** No cut while the Jetson answers ping, and
+no cut of a live plug whose computer is silent (halted, hung or booting).
+That second refusal was `FAILED_NOT_PARKED`; it is `FAILED_SILENT` now,
+because the old name, and its words on the screen ("it did not reach its
+resting position"), named a check that no longer exists.
+
+**From the screen arm** OFF no longer connects the real stack first. That
+was only so the real stack could see the arm parked; with no real stack
+commanding the arm, it shuts down at once. `turn_off` lost its `from_screen`
+argument.
+
+**Not changed:** SWITCH TO SIMULATION (FLY ON THE SCREEN until the same day)
+still parks the real arm first (D-028): the operator asked about turning it
+off. The panel still presses PARK on PARKING, for that.
+
+**Not done, and why:**
+- *A third answer in the box, "rest it, then switch off".* That is the old
+  behaviour one click away, which the operator asked to be rid of; GO TO
+  REST POSE then TURN ARM OFF does it in two presses, a person deciding each.
+- *Warning only when the arm is not at the park pose.* Only `arm_power`
+  can tell, from the real stack's `/joint_states`; on the screen arm nothing
+  can, and the GUI would need a new topic or a copy of the 3 degree check.
+  One warning every time is always true. Worth revisiting if it gets
+  clicked through out of habit.
+
+**Not measured:** how the arm falls from anywhere but the resting pose, and
+whether that harms it; the one data point is 130 degrees at the shoulder on
+2026-10-01. Nor whether the servos keep holding between the Jetson's halt and
+the cut (`mycobot-hardware.md` s13, "Not measured yet"): an upright arm may
+sag during the 30 s wait, not only at the cut, which is why the line while it
+switches off says "may go limp as it does". Nothing of this has run on the
+arm.
+
+**Open:** the physical panel's key-off (D-040) runs SHUT DOWN with no box to
+warn in. What it does with an arm that is not resting is undecided.
+
+**Would be overturned by:** an arm damaged by a fall, or one falling near a
+child. Then OFF should refuse or park an arm that is not resting again,
+perhaps keeping this as a grown-up's override.

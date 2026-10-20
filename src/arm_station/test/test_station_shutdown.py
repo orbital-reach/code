@@ -23,6 +23,7 @@ from arm_station.ui import shutdown_page as page
 from arm_station.ui.control_panel import ARM_OFF_TEXT
 from arm_station.ui.shell import (SHUTDOWN_ARM, SHUTDOWN_CAMERAS,
                                   SHUTDOWN_CLOSES_NOW, ShellController)
+from arm_station.ui.views import REST_GO_TEXT
 
 TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
                    / 'arm_teleop' / 'config' / 'joy_contract.yaml')
@@ -83,12 +84,12 @@ def test_a_device_counts_as_off_only_after_its_node_took_the_request_up():
 def test_a_failure_held_from_before_is_not_this_runs_failure():
     """A node keeps a FAILED_* up for 30 s; a repeat of it is old news."""
     run, asked, _ = make_run()
-    play(run, sd.ARM, arm.FAILED_NOT_PARKED)
+    play(run, sd.ARM, arm.FAILED_SILENT)
     run.start()
-    play(run, sd.ARM, arm.FAILED_NOT_PARKED)
+    play(run, sd.ARM, arm.FAILED_SILENT)
     assert run.running
-    play(run, sd.ARM, arm.CHECKING, arm.FAILED_NOT_PARKED)
-    assert run.failure == (sd.ARM, arm.FAILED_NOT_PARKED)
+    play(run, sd.ARM, arm.CHECKING, arm.FAILED_SILENT)
+    assert run.failure == (sd.ARM, arm.FAILED_SILENT)
 
 
 @pytest.mark.parametrize('state', sorted(arm.FAILED))
@@ -192,7 +193,7 @@ def test_back_to_the_station_asks_nothing_and_can_start_again():
     run, asked, _ = make_run()
     play(run, sd.ARM, arm.ON)
     run.start()
-    play(run, sd.ARM, arm.CHECKING, arm.FAILED_NOT_PARKED)
+    play(run, sd.ARM, arm.CHECKING, arm.FAILED_SILENT)
     run.reset()
     assert not run.running and run.failure is None
     assert run.phase(sd.ARM) is None
@@ -226,7 +227,7 @@ def test_a_device_the_run_never_reached_is_not_said_to_be_waiting():
     play(run, sd.CAMERAS, camera.UP)
     run.start()
     assert page.device_line(run, sd.CAMERAS) == f"Cameras: {page.PHASE_WORDS[sd.WAITING]}"
-    play(run, sd.ARM, arm.CHECKING, arm.FAILED_NOT_PARKED)
+    play(run, sd.ARM, arm.CHECKING, arm.FAILED_SILENT)
     assert page.device_line(run, sd.CAMERAS) == f'Cameras: {page.LEFT_WORDS}'
 
 
@@ -368,7 +369,7 @@ def test_readiness_does_not_lift_the_page(station):
 def test_a_failure_keeps_the_station_open_and_offers_both_ways_out(station):
     station.shell.ops_view.shutdown_button.click()
     station.shell.set_arm_power(arm.CHECKING)
-    station.shell.set_arm_power(arm.FAILED_NOT_PARKED)
+    station.shell.set_arm_power(arm.FAILED_SILENT)
     assert station.cameras_asked == []
     assert station.closed == []
     for window in station.shell.windows:
@@ -434,6 +435,24 @@ def test_the_confirmation_names_only_what_is_on(station):
     assert SHUTDOWN_CAMERAS in station.shell.shutdown_text((sd.ARM, sd.CAMERAS))
     cameras_only = station.shell.shutdown_text((sd.CAMERAS,))
     assert SHUTDOWN_ARM not in cameras_only and SHUTDOWN_CAMERAS in cameras_only
+
+
+def test_the_arm_part_warns_that_it_may_fall():
+    """The arm is switched off where it is: nothing parks it first (D-043)."""
+    assert 'may fall' in SHUTDOWN_ARM and REST_GO_TEXT in SHUTDOWN_ARM
+
+
+def test_a_shutdown_with_the_arm_in_it_asks_in_a_warning_box(station, monkeypatch):
+    from PyQt5.QtWidgets import QMessageBox
+    boxes = []
+    monkeypatch.setattr(QMessageBox, 'warning',
+                        lambda *args: boxes.append('warning') or QMessageBox.No)
+    monkeypatch.setattr(QMessageBox, 'question',
+                        lambda *args: boxes.append('question') or QMessageBox.No)
+    # The class's own confirmation, past the fixture's stand-in.
+    assert not ShellController._confirm_shutdown(station.shell, (sd.ARM, sd.CAMERAS))
+    assert not ShellController._confirm_shutdown(station.shell, (sd.CAMERAS,))
+    assert boxes == ['warning', 'question']
 
 
 # --- the request topic -----------------------------------------------------------

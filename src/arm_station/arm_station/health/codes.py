@@ -82,8 +82,8 @@ ARM_POWER_OFF = 'ARM_POWER_OFF'
 ARM_POWER_STARTING = 'ARM_POWER_STARTING'
 ARM_POWER_STOPPING = 'ARM_POWER_STOPPING'
 ARM_POWER_FAILED = 'ARM_POWER_FAILED'
-# Parking, for TURN ARM OFF or for the screen arm; and the screen arm itself,
-# with the real arm on and resting (D-028).
+# Parking, for the screen arm (TURN ARM OFF does not park, D-043); and the
+# screen arm itself, with the real arm on and resting (D-028).
 ARM_PARKING = 'ARM_PARKING'
 ARM_ON_SCREEN = 'ARM_ON_SCREEN'
 ARM_SCREEN_FAILED = 'ARM_SCREEN_FAILED'

@@ -15,10 +15,13 @@ from arm_station.control.contract import JoyContract
 from arm_station.health import codes
 from arm_station.health.log_model import LogModel
 from arm_station.power import arm_sequence as arm
-from arm_station.ui.control_panel import (ARM_AT_REST_TEXT, ARM_OFF_TEXT,
+from arm_station.ui.control_panel import (ARM_AT_REST_TEXT, ARM_OFF_CONFIRM,
+                                          ARM_OFF_REST_FIRST,
+                                          ARM_OFF_REST_FIRST_SCREEN, ARM_OFF_TEXT,
                                           ARM_ON_TEXT, ARM_POWER_STATUS,
                                           ARM_WAIT_TEXT, ControlPanel)
-from arm_station.ui.views import OpsView, SCREEN_BACK_TEXT, SCREEN_TO_TEXT
+from arm_station.ui.views import (OpsView, REST_GO_TEXT, SCREEN_BACK_TEXT,
+                                  SCREEN_TO_TEXT)
 
 TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
                    / 'arm_teleop' / 'config' / 'joy_contract.yaml')
@@ -117,6 +120,49 @@ def test_the_button_changes_only_on_the_report(panel, monkeypatch):
     assert panel.power_button.text() == ARM_ON_TEXT
 
 
+# --- TURN ARM OFF warns: it does not park the arm (D-043) ----------------------
+
+@pytest.mark.parametrize('state', sorted(arm.POWERED))
+def test_turning_off_warns_that_the_arm_may_fall(panel, state):
+    panel.set_arm_power(state)
+    text = panel.arm_power_confirm_text(False)
+    assert ARM_OFF_CONFIRM in text
+    assert 'may fall' in text and REST_GO_TEXT in text
+
+
+def test_from_the_screen_arm_it_says_to_switch_back_first(panel):
+    """GO TO REST POSE is shown only while the real arm is connected."""
+    panel.set_arm_power(arm.ON_SCREEN)
+    assert ARM_OFF_REST_FIRST_SCREEN in panel.arm_power_confirm_text(False)
+    panel.set_arm_power(arm.ON)
+    text = panel.arm_power_confirm_text(False)
+    assert ARM_OFF_REST_FIRST in text and ARM_OFF_REST_FIRST_SCREEN not in text
+
+
+def test_the_way_to_rest_it_names_the_buttons_as_they_read():
+    assert REST_GO_TEXT in ARM_OFF_REST_FIRST
+    assert SCREEN_BACK_TEXT in ARM_OFF_REST_FIRST_SCREEN
+    assert REST_GO_TEXT in ARM_OFF_REST_FIRST_SCREEN
+
+
+def test_off_asks_in_a_warning_box_and_on_in_a_question(panel, monkeypatch):
+    from PyQt5.QtWidgets import QMessageBox
+    boxes = []
+    monkeypatch.setattr(QMessageBox, 'warning',
+                        lambda *args: boxes.append('warning') or QMessageBox.No)
+    monkeypatch.setattr(QMessageBox, 'question',
+                        lambda *args: boxes.append('question') or QMessageBox.No)
+    assert not panel._confirm_arm_power(False)
+    assert not panel._confirm_arm_power(True)
+    assert boxes == ['warning', 'question']
+
+
+def test_while_it_switches_off_the_line_says_keep_clear(panel):
+    panel.set_arm_power(arm.ON)
+    panel.set_arm_power(arm.STOPPING)
+    assert 'limp' in panel.power_label.text()
+
+
 # --- what it presses on its own ------------------------------------------------
 
 def test_parking_seen_live_presses_park_once(panel, contract):
@@ -176,7 +222,7 @@ def test_asking_to_turn_it_off_then_seeing_it_come_on_presses_nothing(
     panel.set_arm_power(arm.ON)
     monkeypatch.setattr(panel, '_confirm_arm_power', lambda on: True)
     panel.request_arm_power()                          # asked for OFF
-    for state in (arm.CHECKING, arm.FAILED_NOT_PARKED, arm.STARTING,
+    for state in (arm.CHECKING, arm.FAILED_SILENT, arm.STARTING,
                   arm.CONNECTING, arm.ON_PARKED):
         panel.set_arm_power(state)
     assert pressed(panel, contract) == set()

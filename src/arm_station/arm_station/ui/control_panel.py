@@ -76,9 +76,18 @@ ARM_WAIT_TEXT = 'PLEASE WAIT...'
 ARM_ON_CONFIRM = ('Turn the real arm on?\n\n'
                   'It takes about two minutes. Then the arm moves to its home '
                   'position by itself. Keep hands clear of it.')
+# Off does not park the arm (D-043): it goes limp where it stands. So the
+# confirmation is a warning, and says how to rest it first: GO TO REST POSE
+# is in the ARM VIEW only while the real arm is connected, so from the
+# screen arm SWITCH TO REAL ARM comes first.
 ARM_OFF_CONFIRM = ('Turn the real arm off?\n\n'
-                   'The arm moves to its resting position by itself, then '
-                   'switches off. Keep hands clear of it.')
+                   'It switches off where it is. It does NOT move to its '
+                   'resting position first. With its power off it goes limp, '
+                   'so if it is not resting it may fall and damage itself. '
+                   'Keep hands clear of it.')
+ARM_OFF_REST_FIRST = 'To rest it first, press No, then GO TO REST POSE.'
+ARM_OFF_REST_FIRST_SCREEN = ('To rest it first, press No, then SWITCH TO REAL '
+                             'ARM and GO TO REST POSE.')
 # The arm the icon switched on (D-026) comes up in its resting position and
 # stays there: nobody asked for it to move. Said until the arm reports a HOME
 # move, whichever input asked for it.
@@ -94,12 +103,15 @@ ARM_POWER_STATUS = {
     arm_power.TO_SCREEN: 'Switching to the arm on the screen...',
     arm_power.CHECKING: 'Getting ready...',
     arm_power.PARKING: 'The arm is moving to its resting position. Keep hands clear.',
-    arm_power.STOPPING: 'The arm is switching off...',
+    # Whether the servos hold between the halt and the cut is not measured
+    # (mycobot-hardware.md s13), so not "when its power goes".
+    arm_power.STOPPING: ('The arm is switching off. Keep hands clear: it may go '
+                         'limp as it does.'),
     arm_power.STARTING: 'The arm is switching on. This takes about two minutes.',
     arm_power.CONNECTING: 'Connecting to the arm...',
     arm_power.FAILED_NO_PLUG: "Could not switch the arm: its power switch is not answering.",
-    arm_power.FAILED_NOT_PARKED: ('Could not switch the arm off: it did not reach '
-                                  'its resting position. Ask a grown-up.'),
+    arm_power.FAILED_SILENT: ('Could not switch the arm off: its computer is not '
+                              'answering. It may still be starting. Ask a grown-up.'),
     arm_power.FAILED_SHUTDOWN: ('Could not switch the arm off: its computer would '
                                 'not shut down. Ask a grown-up.'),
     arm_power.FAILED_BOOT: 'The arm did not start up. Ask a grown-up.',
@@ -607,10 +619,21 @@ class ControlPanel(QFrame):
         self._screen_asked = True
         self.screen_requested.emit(bool(to_screen))
 
+    def arm_power_confirm_text(self, on) -> str:
+        """What TURN ARM ON / TURN ARM OFF's confirmation says, now."""
+        if on:
+            return ARM_ON_CONFIRM
+        rest_first = (ARM_OFF_REST_FIRST_SCREEN
+                      if self._arm_power == arm_power.ON_SCREEN
+                      else ARM_OFF_REST_FIRST)
+        return f'{ARM_OFF_CONFIRM}\n\n{rest_first}'
+
     def _confirm_arm_power(self, on) -> bool:
-        answer = QMessageBox.question(
+        # Off is a warning box, so it does not read like on's routine question.
+        ask = QMessageBox.question if on else QMessageBox.warning
+        answer = ask(
             self, 'Turn the arm on' if on else 'Turn the arm off',
-            ARM_ON_CONFIRM if on else ARM_OFF_CONFIRM,
+            self.arm_power_confirm_text(on),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         return answer == QMessageBox.Yes
 

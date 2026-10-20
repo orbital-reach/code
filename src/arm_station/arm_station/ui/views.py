@@ -63,15 +63,16 @@ TOOL_CONFIRM = ('Change what is on the arm to: {name}?\n\n'
                 'The station restarts the arm\'s controls with it. The arm '
                 'stays where it is. Only do this with that tool fitted.')
 # The arm's resting pose for the tool fitted (D-035). SET makes it where the
-# arm is now; GO presses PARK, as TURN ARM OFF does. Grown-ups' buttons, in
+# arm is now; GO presses PARK, as SWITCH TO SIMULATION does. Grown-ups' buttons, in
 # the ARM VIEW beside the tool, shown only while the real arm is connected.
 REST_SET_TEXT = 'SET REST POSE'
 REST_SET_TOOLTIP = 'Make where the arm is now its resting pose with this tool'
 REST_GO_TEXT = 'GO TO REST POSE'
 REST_GO_TOOLTIP = 'Send the arm home, then down into its resting pose'
 REST_CONFIRM = ('Make where the arm is now its rest pose with: {name}?\n\n'
-                'GO TO REST POSE, TURN ARM OFF and SHUT DOWN will bring the arm '
-                'here from now on, home first and then straight down. Whether it '
+                'GO TO REST POSE and SWITCH TO SIMULATION will bring the arm '
+                'here from now on, home first and then straight down. TURN ARM '
+                'OFF and SHUT DOWN switch it off wherever it is. Whether it '
                 'stays put here when its power is cut is up to you.')
 REST_TITLE = 'Rest pose'
 REST_TOOL_WORDS = {'flexible_gripper': 'the gripper', 'lidar': 'the lidar',

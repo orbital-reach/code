@@ -6,15 +6,15 @@ power nodes' reports and closes the station when it is done. D-025.
 
 **Nothing here switches anything.** It asks arm_power and camera_pi_power,
 exactly as TURN ARM OFF does, and judges only by their reports. Every rule
-those nodes keep - never cut an arm not seen parked, never cut a computer that
-answers - holds unchanged, because they are the ones keeping it. The PARK
-press that turning the arm off needs is the control panel's, on the PARKING
-it sees, as for TURN ARM OFF.
+those nodes keep - never cut a computer that answers, nor one that is silent
+on a live plug - holds unchanged, because they are the ones keeping it. The
+arm is switched off where it is, as TURN ARM OFF does: nothing parks it
+first (D-043), so the confirmation warns that it may fall.
 
 **One device at a time, the arm first.** Both plugs go through the same
 chip-tool and its state files, and whether two chip-tool runs at once can
 share them has not been tried. The arm goes first because it is the one a
-person has to watch: it moves to its resting position by itself.
+person has to watch: it goes limp where it stands.
 
 **A run is judged by the node's own run, not by its monitor.** A device
 counts as off only after it reported working on the request and then OFF; a
@@ -26,7 +26,7 @@ the cameras after the arm failed would leave someone sorting the arm out with
 the cameras dark.
 
 **The room's lights go last** (D-030), so the room stays lit while the arm
-parks. They are in the run only where lights.toml names their plug: the
+switches off. They are in the run only where lights.toml names their plug: the
 shell feeds their reports only then, and no report means not on this machine.
 
 **A device already off, or not on this machine, is skipped.** With neither,

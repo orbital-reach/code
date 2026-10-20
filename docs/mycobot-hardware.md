@@ -3291,7 +3291,8 @@ Two more things a cold boot showed:
 
 - **Whether the servos keep holding after the Jetson halts and before power
   is cut.** From a resting pose there is nothing to see. It decides whether an
-  arm that is not parked sags during the 30 s wait.
+  arm that is not parked sags during the 30 s wait. Since D-043 (2026-10-20)
+  TURN ARM OFF does cut an arm that is not parked, so this now matters.
 - **Whether power-on twitches a joint that is carrying load.** In the resting
   pose nothing moved; the servos "energise and hold wherever they are"
   (section 6), but that was not watched for a twitch.
@@ -3323,6 +3324,13 @@ then the relay (D-021's order) → `sudo -n shutdown -h now` → ping quiet, the
 30 s more, never cutting a Jetson that answers → plug off. A Jetson that
 cannot be shut down is not cut automatically: that would drop an arm that may
 not be parked.
+
+> **Changed 2026-10-20 (D-043): Off no longer parks.** The operator chose to
+> be able to switch off an arm standing upright, warned in the confirmation
+> that it may fall, over the station parking it first. The rest of the order
+> stands: a Jetson that answers is never cut, nor a silent one on a live plug.
+> How the arm falls from anywhere but the resting pose is NOT MEASURED; the
+> one data point is 130 degrees at the shoulder on 2026-10-01.
 
 **On:** plug on → wait for the serial port, not SSH (about 90 s) → start the
 relay and the bridge → read the pose → only if it is the parked pose, and only

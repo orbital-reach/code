@@ -118,8 +118,8 @@ from it and never from the click. `remote-power.md` section 14 has the details;
 **SHUT DOWN (D-025) adds no topic of its own to the arm.** Since 2026-10-13
 it ends with the room's lights (D-030): `/station/lights/power_request`
 false, judged by `POWERING_OFF` then `OFF`, after the camera Pi is `OFF`. It asks `arm_power`
-on `/station/arm/power_request`, as TURN ARM OFF does, and presses PARK the same
-way; then it asks `camera_pi_power` on `/station/camera_pi/shutdown`, also never
+on `/station/arm/power_request`, as TURN ARM OFF does, which switches the arm
+off where it is (D-043); then it asks `camera_pi_power` on `/station/camera_pi/shutdown`, also never
 latched, which halts the Pi and leaves its plug OFF. It judges both by their
 state topics alone, one device at a time, and closes the GUI when both report
 `OFF`. The other half is a node parameter, not a topic: `run_station.sh` starts
@@ -146,8 +146,8 @@ SCREEN / USE THE REAL ARM, in the CONTROLS'), on the same pattern and never latc
 (PARKING, so the GUI presses PARK as for OFF), swaps the station to mock, and
 reports `ON_SCREEN`. False reports `CONNECTING`, then `ON_PARKED`, and the GUI
 presses nothing. `ON_SCREEN` is in `POWERED` (TURN ARM OFF is offered, and
-SHUT DOWN turns it off) but not in `CONNECTED`. An arm already parked is
-never sent PARKING, by OFF or by the screen.
+SHUT DOWN turns it off) but not in `CONNECTED`. OFF never says PARKING
+(D-043), and the screen never says it to an arm already parked.
 
 **`/station/gamepad/joy` is the gamepad as its reader sees it, never `/joy`**
 (D-027). Its indices are SDL's standard gamepad layout, not the `/joy`
