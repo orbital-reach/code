@@ -14,7 +14,131 @@
 > the arm** - the gripper "randomly stopped responding" because one slow
 > but ANSWERED command switched it off for the run; the bridge now judges a
 > command by its reply, and waits 20 ms after the arm's command.
+> **2026-10-20 section: READ FROM ELEPHANT'S CODE, nothing run on the arm** -
+> only `init_gripper()` writes the gripper's torque cap, in the Atom firmware
+> v6.5 disassembled here (the arm runs 7.3, unpublished), and nothing of
+> Elephant's or ours sends it. Its values (140, 500, 980) are not our 200.
 > Key phrase for a new session: **GRIPPER-HANDOFF-2026-10-12**.
+
+## 2026-10-20: Who sets the gripper's torque cap - Elephant's code, read
+
+*READ FROM CODE, not observed on the arm: pymycobot, the arm's own files
+(the backup), and the Atom firmware v6.5, disassembled. Nothing talked to
+the arm.*
+
+**What the user asked.** "why is servo 7s max torque capped?", then "does
+elephant robotics default code ever do anything to change the gripper
+torque limits? take a little time to explore their code?"
+
+**Answer: only `init_gripper()` does, and nothing sends it.** In the newest
+Atom firmware there is a copy of, one routine writes the gripper servo's
+maximum torque (registers 16/17), into its EEPROM, and it runs only when a
+host sends command 0x38, pymycobot's `init_gripper()`. Not at boot, not on
+a gripper move. Nothing of Elephant's on the arm sends it, and the station
+never has. The values it writes are not the 200 this gripper holds, so who
+set 200 is still unknown: Elephant's factory, or firmware 7.3 choosing
+differently.
+
+**The 200 is the whole number.** The 2026-10-13 read combined both bytes
+(that session's script read `w(16)` as register 16 | register 17 << 8, and
+printed `maxtorque16=200` every time), so register 17 read 0: 200 of 1000,
+about 20%, on the usual Feetech scale.
+
+### The host side: commands, and no callers
+
+- pymycobot 4.0.7 (`~/.venvs/mycobot`) and the arm's 4.0.4b5 define, for
+  the 280 (`common.py`, `mycobot280.py`, ranges checked in `error.py`):
+
+  | call | code | range |
+  |---|---|---|
+  | `set_HTS_gripper_torque` / `get_HTS_gripper_torque` | 0x35 / 0x36 | 150-980 (Elephant's JN docs: 150-900, "adaptive gripper") |
+  | `get_gripper_protect_current` | 0x37 | 1-500 |
+  | `init_gripper` | 0x38 | replies 0 or 1 |
+  | `set_gripper_protect_current` | 0x39 | 1-500 |
+
+  plus an `is_torque` argument on `set_gripper_value` and
+  `set_gripper_state` ("1: Force control"), and `is_torque_gripper()`,
+  which reads servo 7's register 1: "40 - Force control, 9 - Non-force
+  control". Ours is type 4, the flexible gripper; register 1 has never been
+  read on it.
+- **Nothing calls them.** Not `src/` or `scripts/`; and in the arm backup
+  (`~/mycobot-jn-irreplaceable-2026-09-30.tar.gz`) not the factory test
+  tool, not `pymycobot/demo` (its "torque" hits are the 400 server's table
+  of command codes, and a README on switching torque output on and off),
+  not `.bash_history`: every other hit is the library defining them. The
+  test tool's servo-parameter check (`mycobottesttool/main.py`, ~2825)
+  writes 22 addresses on joints 1-6 only - never servo 7, never 16 - and its
+  gripper check only opens and closes (`set_gripper_value(..., 1)`).
+
+### The firmware: one routine writes the cap
+
+The arm reports `get_system_version()` 7.3 (`mycobot-hardware.md` s6),
+which Elephant does not publish (searched 2026-10-20: their myCobot GitHub
+has binaries only, and no release notes). The backup holds two older
+images, `mycobottesttool/ino/MyCobot280_atom_v6.4_2020825.bin` and
+`MyCobot280_atom_v6.5_20231228.bin`. v6.5, read with
+`scripts/atom_firmware_scan.py`:
+
+- **One fixed-address write to register 16 in the whole image**: a
+  set-max-torque method at 0x400e1100 that unlocks the EEPROM (register
+  55), writes 16/17 and locks it again, so it survives a power cut. Servo
+  id and value are its arguments. Its callers, one each (`refs`): 0x400d24d8,
+  a gripper method passing the gripper's own id; then 0x400d2e0c, the
+  gripper init; then the command dispatcher (0x400d6914), behind the compare
+  `movi a3, 0x38; bne` at 0x400d6e6a. Nothing else references the init but
+  its `.eh_frame` record.
+- **The init**, from its disassembly (0x400d2e0c):
+
+  ```
+  ping the gripper servo; reply 0 if it does not answer
+  m = its register 4 (model minor):   4 -> reply 0;   7 -> torque 500;   else 140
+  if its register 3 (model major) == 10:   torque 980
+  write registers 16/17 = torque (EEPROM); read them back; reply 0 if different
+  write registers 28/29 (protection current) = 300, by the method that holds "SetProtectCurrent %d"
+  ```
+
+  980 is the top of the HTS torque range, so model major 10 is presumably
+  the force-control gripper. **None of 140, 500, 980 is 200.**
+- **Every gripper move writes acceleration, never torque.** The firmware
+  uses Feetech's SCServo library: `SMS_STS::WritePosEx` sends acceleration,
+  position and speed as one 7-byte write from register 41 (0x400e2629).
+  That is row 19's "the firmware writes 20 with every gripper command"
+  (`mycobot-hardware.md` s1).
+- The routine printing `GripperInit %d -- %d -- %d` and `GripperInit2 %d`
+  is NOT this one: it writes bus id **10** (packet template
+  `ff ff 0a 05 03 47 00 08`, registers 71 and 73), a value converted with
+  the constants 7.23 and 1455 and clamped to 1455-2048. Some other end
+  effector's, despite the name.
+- **v6.4** has no gripper strings, and no call into its servo library with
+  register 16, 17, 28 or 29 turned up. A rougher scan: its write wrappers
+  were not pinned down as v6.5's were.
+
+### What follows
+
+- **Do not send `init_gripper()` to this arm without an undo row**
+  (`mycobot-hardware.md` s1). It would rewrite servo 7's cap in EEPROM with
+  whatever 7.3 picks - by v6.5's rule possibly 140, weaker than now.
+- **Why a cap at all**, in Elephant's words, on the adaptive gripper
+  (forum, 2022-05-06,
+  https://discourse.openrobotics.org/t/how-to-control-adaptive-gripper-on-mycobot-280/25459):
+  "If the gripper can not be closed normally, and the temperature of gripper increases, it is the parameter error on gripper." and "change the maximum temperature limit from 70 to 80, maximum torque from 1000 to 400."
+  A position-controlled gripper holding something is stalled for as long as
+  it holds: ~65 s at a time on 2026-10-16 (below).
+- **Next, read only, nothing moves:** servo 7's registers 1, 3 and 4 (which
+  branch the init would take) and 28/29. 300 there would mean an init has
+  run on this gripper at some point, and the 200 came after. Needs the
+  relay, so the station closed and the arm free. Not done.
+
+### Redoing it, on 7.3 if a binary turns up
+
+`scripts/atom_firmware_scan.py`, whose docstring has the traps: `writes`
+lists every fixed-register servo access, `refs ADDR` finds what loads,
+calls or lists an address, and `func` and `dis` read one function. Needs
+capstone 6 in a venv outside the repo. The traps, short: linear
+disassembly loses sync silently, so scan every byte offset; a function's
+address found in data is its `.eh_frame` record, not a vtable; a constant
+beside a register is not necessarily a servo id (the 7 beside 41 is a
+length); and `memset(buf, 0, 16)` looks like a register-16 access.
 
 ## 2026-10-16: "randomly stops responding" - a retried command switched it off (read this first)
 
@@ -129,7 +253,8 @@ it hold the measured position. Closed is sent as 1, not 0
 
 - servo 7's maximum torque, registers 16/17, read **200 of 1000** on
   2026-10-13 (the usual Feetech layout, not a datasheet); Elephant's
-  setting, never written by the station;
+  setting, never written by the station (who sets it: the 2026-10-20
+  section above);
 - position control: the push comes from how far the jaws are held short of
   closed, and nothing can aim past closed (value 0; `set_encoder` past it
   releases the servo, above). Unless the torque cap is reached first, a thin

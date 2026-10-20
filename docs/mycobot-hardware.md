@@ -2576,6 +2576,10 @@ controller-startup lunge, D-020's plugin traps, or the streaming-rate problems
 in section 9 - they never built the stack that has them. **Their code is
 evidence about the firmware, not about an architecture like ours.**
 
+The Atom firmware itself was disassembled on 2026-10-20, for what it writes
+to the gripper's servo: `scripts/atom_firmware_scan.py`, and in
+`gripper-handoff.md`, "Who sets the gripper's torque cap".
+
 ### What it confirms
 
 | Decision made here | What Elephant does |
@@ -3968,6 +3972,16 @@ in STS) drops to 20% torque. That protects the servo, not what it is pressing
 on, and 2 s is a long time. Lowering it is a persistent register write
 (section 1). Set too low, it would let joint2 give way while holding the arm
 out.
+
+**Asked 2026-10-20, "does the current arm have torque limiting?"** Not from
+the station: `mycobot_bridge` sends positions and reads nothing while it
+drives (above), and the URDF's effort ceilings are ESTIMATED and enforced
+by neither Gazebo (`gazebo-physics.md`) nor the bridge. What there is: this
+cut-out, and each servo's maximum torque, registers 16/17, which
+`mycobot_servo_params.py` does not read, so joints 1-6's is unknown. The
+gripper's reads 200 of 1000; who sets it, from Elephant's code and its
+disassembled firmware, is in `gripper-handoff.md`,
+"Who sets the gripper's torque cap".
 
 ### Next
 
