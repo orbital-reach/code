@@ -2332,3 +2332,11 @@ warn in. What it does with an arm that is not resting is undecided.
 **Would be overturned by:** an arm damaged by a fall, or one falling near a
 child. Then OFF should refuse or park an arm that is not resting again,
 perhaps keeping this as a grown-up's override.
+
+### D-044 · SET HOME and GO HOME, with the rest pose, in one ARM POSES menu
+*2026-10-20. Claimed; the entry is being written.*
+
+The operator: "just like how there is a go to rest pose and set rest pose
+option in the 3d arm view, can we do the same with home (set home and go to
+home?). with all these buttons, might need a more compact way to represnet
+them (drop down????)"
