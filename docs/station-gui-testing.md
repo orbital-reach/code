@@ -2098,6 +2098,31 @@ failed; all pass on the new one. The grow-then-shrink case passed on the
 old code too: the mess needs a tile that was once bigger than its
 neighbours.
 
+**The first fix shrank the thumbnails, and every test passed.** The strip's
+height had come from the same picture hints, so with them ignored the
+thumbnails fell to their minimum: 102 px tall, where the old code had 126 on
+a fresh start and 136 after a swap. The grid's tests could not see it.
+Measuring the strip and the enlarged view as well, and looking at a `grab()`
+of each beside the old code's, did. A fix to a widget class reaches every
+place that class is used: measure the places the report did not mention.
+
+**A line the fix added did nothing, and its comment said it did.**
+`d63fef0` also set the tile's own policy to Expanding, under a comment
+saying it "keeps it growing to fill its cell". Never measured. A copy
+without the line gave the same size for every tile in every case and
+passed all 80 camera tests, so the next commit removed both. A line written
+"to be safe" is a claim like any other: take it out on a copy and measure.
+
+**A scratch script whose steps build on each other measures its history.**
+The script that found this ran six steps in one window, and its "six at
+once" columns (455, 594 and 201 px) came after the five steps before it,
+the last of which left the window at 1300x800. The first draft of the paragraph above quoted them under
+"1600x1000"; the test, starting fresh at that size, measured 618, 485 and
+447. The same draft said "the grid's rows went from 386 to 468 px", from
+the height of one tile. Both were caught by re-reading the draft against
+the output before the commit. Quote the run that matches the sentence,
+and only as much of it as was read.
+
 ## 5. What the Pi actually has
 
 ```

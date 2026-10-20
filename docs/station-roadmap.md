@@ -1540,6 +1540,38 @@ write that message. A `colcon build --packages-select arm_description` fixed it;
 that package installs `config/` wholesale in CMake, so no new install rule was
 needed.
 
+### Every camera in the main area the same size · `FIXED 2026-10-20`
+
+Reported by the operator: "sometimes one view will be bigger or smaller than
+the other views in the main area, especially if they are real camera views".
+Each tile asked its layout for the size its last picture was drawn at, so a
+tile that had once been big (enlarged, or shown two at once) stayed big and
+squeezed the others. A camera on STANDBY asked for less, and cameras of
+different shapes asked for different widths, which is why the real cameras
+showed it most. The picture label now ignores its picture's size
+(`QSizePolicy.Ignored`), and the thumbnail strip is a fixed 150 px tall, so
+tapping a thumbnail up no longer moves the grid. How it was found, and what
+went wrong on the way, is in `station-gui-testing.md` s4.
+
+**Evidence (2026-10-20, the OptiPlex, offscreen, in the station's theme, at
+1600x1000, test pictures in the real cameras' shapes, one camera off):**
+
+```
+enlarge a camera, then restore     rows 621 and 140 px  ->  every tile within 1 px
+switch from four to six            columns 618/485/447  ->  every tile within 1 px
+tap a thumbnail up                 first tile 386 -> 468 px tall  ->  no change
+```
+
+Six new tests in `test_camera_view.py`; four fail on a copy of the old file.
+All 1732 `arm_station` tests pass, and `install/` was rebuilt from the
+commit's code the same day.
+
+- [ ] Look at it on the trailer's monitor with the real cameras: enlarge one
+      and restore it, and switch between 2, 4 and 6; the tiles should stay even
+- [ ] In the strip, a camera on STANDBY is still wider than the others (200 px
+      against 160) because its caption is longer, as before the fix. One width
+      for every thumbnail was offered, not asked for yet
+
 ### Simulation views · `IN PROGRESS` 2026-09-30 (D-019)
 
 A CAMERAS / SIMULATION switch in the cameras window. The SIMULATION side is six

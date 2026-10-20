@@ -154,9 +154,7 @@ class CameraTile(QFrame):
         # for little, lost room to the live ones; and cameras of different
         # shapes asked for different widths. Ignoring the hint makes every
         # tile in the grid ask for the same thing, so they share it equally.
-        # The tile's own policy keeps it growing to fill its cell.
         self.picture.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
         self.caption = QLabel(camera.label)
         self.caption.setObjectName('cameraCaption')
