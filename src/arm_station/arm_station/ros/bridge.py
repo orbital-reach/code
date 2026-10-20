@@ -129,6 +129,8 @@ class StationBridge(QObject):
     # PARK_RESULTS).
     rest_pose_known = pyqtSignal(bool)
     rest_result = pyqtSignal(str)
+    # What teleop answered SET HOME (D-044; cartesian_teleop's HOME_RESULTS).
+    home_result = pyqtSignal(str)
 
     def __init__(self, node_name: str = 'station_gui', cameras=()):
         super().__init__()
@@ -293,6 +295,13 @@ class StationBridge(QObject):
         self._node.create_subscription(
             String, '/arm_teleop/park_result',
             lambda msg: self.rest_result.emit(str(msg.data)),
+            QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE))
+        # SET HOME (D-044): the same request and answer, for HOME's pose.
+        self._set_home_pub = self._node.create_publisher(
+            Empty, '/arm_teleop/set_home', QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
+        self._node.create_subscription(
+            String, '/arm_teleop/home_result',
+            lambda msg: self.home_result.emit(str(msg.data)),
             QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE))
         # The ARM VIEW's sky: station_arm.rviz shows the arm floating in space
         # (user request, 2026-10-13). LATCHED and sent once: the stars never
@@ -542,6 +551,13 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._set_rest_pub.publish(Empty())
+
+    def request_set_home(self) -> None:
+        """Ask teleop to make where the arm is now its home (D-044).
+        It answers on /arm_teleop/home_result, or not."""
+        if self._node is None:
+            return
+        self._set_home_pub.publish(Empty())
 
     def request_lidar_clear(self) -> None:
         """Ask the lidar's cloud_builder to start its cloud over."""

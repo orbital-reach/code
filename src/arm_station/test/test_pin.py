@@ -213,8 +213,20 @@ def test_setting_the_rest_pose_needs_the_pin(qapp, refused):
     ops.confirm_rest = lambda name: pytest.fail('confirmed')
     sent = []
     ops.rest_set_requested.connect(lambda: sent.append(True))
-    ops.rest_set_button.click()
+    ops.rest_set_action.trigger()
     assert refused == ["set the arm's rest pose"] and sent == []
+
+
+def test_setting_home_needs_the_pin(qapp, refused):
+    from arm_station.ui.views import OpsView
+    ops = OpsView()
+    ops.set_tool('lidar')
+    ops.set_arm_connected(True)
+    ops.confirm_home = lambda name: pytest.fail('confirmed')
+    sent = []
+    ops.home_set_requested.connect(lambda: sent.append(True))
+    ops.home_set_action.trigger()
+    assert refused == ["set the arm's home"] and sent == []
 
 
 @pytest.fixture

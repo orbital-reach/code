@@ -1,9 +1,10 @@
-"""The rest pose in the station (D-035): the store, arm_power's park, the buttons.
+"""The rest pose and home in the station (D-035, D-044): the store, arm_power's park, ARM POSES.
 
 Teleop's side - the check, the save, the answers - is arm_teleop's
-test_set_park.py. Here: that the station and arm_power agree with it on the
-file and its words, that the buttons are drawn from what the arm reports,
-and that SET asks for the PIN and a yes before it asks teleop.
+test_set_park.py and test_set_home.py. Here: that the station and arm_power
+agree with it on the file and its words, that the ARM POSES menu is drawn
+from what the arm reports, and that each SET asks for the PIN and a yes
+before it asks teleop.
 """
 
 from pathlib import Path
@@ -15,7 +16,8 @@ import yaml
 
 from arm_station.power import rest_pose
 from arm_station.power.arm_power import park_pose, read_park_pose
-from arm_station.ui.views import (OpsView, REST_GO_TEXT, REST_RESULTS, REST_SET_TEXT,
+from arm_station.ui.views import (HOME_GO_TEXT, HOME_RESULTS, HOME_SET_TEXT, OpsView,
+                                  POSES_TEXT, REST_GO_TEXT, REST_RESULTS, REST_SET_TEXT,
                                   REST_TOOL_WORDS)
 
 SRC = Path(__file__).resolve().parents[2]
@@ -105,7 +107,7 @@ def test_arm_power_follows_a_set_and_ignores_every_other_answer(tmp_path):
     assert node._link.park == [0.2] * 6
 
 
-# --- the buttons -------------------------------------------------------------------
+# --- ARM POSES (D-044) -------------------------------------------------------------
 
 @pytest.fixture
 def ops(qapp):
@@ -114,51 +116,102 @@ def ops(qapp):
     view.asked = []
     view.rest_set_requested.connect(lambda: view.asked.append('set'))
     view.rest_go_requested.connect(lambda: view.asked.append('go'))
+    view.home_set_requested.connect(lambda: view.asked.append('set home'))
+    view.home_go_requested.connect(lambda: view.asked.append('go home'))
     view.told = []
     view.tell = lambda title, text: view.told.append(text)
     return view
 
 
-def test_no_rest_buttons_until_the_real_arm_is_connected(ops):
-    assert ops.rest_set_button.isHidden() and ops.rest_go_button.isHidden()
+def test_no_arm_poses_until_the_real_arm_is_connected(ops):
+    assert ops.poses_button.isHidden()
 
 
-def test_connected_offers_set_and_go_once_there_is_a_pose(ops):
+def test_connected_offers_them_and_go_to_rest_once_there_is_a_pose(ops):
     ops.set_arm_connected(True)
-    assert not ops.rest_set_button.isHidden() and ops.rest_go_button.isHidden()
+    assert not ops.poses_button.isHidden()
+    assert not ops.rest_go_action.isEnabled()
+    assert all(action.isEnabled() for action in
+               (ops.home_go_action, ops.home_set_action, ops.rest_set_action))
     ops.set_rest_pose_known(True)
-    assert not ops.rest_go_button.isHidden()
+    assert ops.rest_go_action.isEnabled()
     ops.set_arm_connected(False)
-    assert ops.rest_set_button.isHidden() and ops.rest_go_button.isHidden()
+    assert ops.poses_button.isHidden()
 
 
-def test_they_live_in_the_arm_view(ops):
-    assert ops.rest_set_button.text() == REST_SET_TEXT
-    assert ops.rest_go_button.text() == REST_GO_TEXT
-    assert ops.arm_panel.isAncestorOf(ops.rest_set_button)
-    assert ops.arm_panel.isAncestorOf(ops.rest_go_button)
+def test_they_are_one_menu_in_the_arm_view_goes_first(ops):
+    assert ops.poses_button.text().startswith(POSES_TEXT)
+    assert ops.arm_panel.isAncestorOf(ops.poses_button)
+    assert ops.poses_button.menu() is ops.poses_menu
+    items = [action.text() for action in ops.poses_menu.actions()]
+    assert items == [HOME_GO_TEXT, REST_GO_TEXT, '', HOME_SET_TEXT, REST_SET_TEXT]
 
 
 def test_set_asks_for_a_yes_naming_the_tool_then_asks_teleop(ops):
     named = []
     ops.confirm_rest = lambda name: named.append(name) or True
     ops.set_arm_connected(True)
-    ops.rest_set_button.click()
+    ops.rest_set_action.trigger()
     assert named == ['the lidar'] and ops.asked == ['set']
 
 
 def test_set_without_a_yes_asks_nothing(ops):
     ops.confirm_rest = lambda name: False
     ops.set_arm_connected(True)
-    ops.rest_set_button.click()
+    ops.rest_set_action.trigger()
     assert ops.asked == []
 
 
 def test_go_only_asks(ops):
     ops.set_arm_connected(True)
     ops.set_rest_pose_known(True)
-    ops.rest_go_button.click()
+    ops.rest_go_action.trigger()
     assert ops.asked == ['go']
+
+
+def click_in_the_menu(qapp, ops, action):
+    """Click an item of the open ARM POSES menu, as a person would.
+
+    Not action.trigger(), which fires a greyed-out item too (Qt 5.15).
+    """
+    from PyQt5.QtCore import QPoint, Qt
+    from PyQt5.QtTest import QTest
+    ops.poses_menu.popup(QPoint(0, 0))
+    qapp.processEvents()
+    QTest.mouseClick(ops.poses_menu, Qt.LeftButton,
+                     pos=ops.poses_menu.actionGeometry(action).center())
+    qapp.processEvents()
+    ops.poses_menu.hide()
+
+
+def test_go_to_rest_with_no_pose_cannot_be_clicked(qapp, ops):
+    ops.set_arm_connected(True)
+    click_in_the_menu(qapp, ops, ops.rest_go_action)
+    assert ops.asked == []
+    click_in_the_menu(qapp, ops, ops.home_go_action)
+    assert ops.asked == ['go home']
+
+
+def test_set_home_asks_for_a_yes_naming_the_tool_then_asks_teleop(ops):
+    named = []
+    ops.confirm_home = lambda name: named.append(name) or True
+    ops.confirm_rest = lambda name: pytest.fail('the rest pose was asked about')
+    ops.set_arm_connected(True)
+    ops.home_set_action.trigger()
+    assert named == ['the lidar'] and ops.asked == ['set home']
+
+
+def test_set_home_without_a_yes_asks_nothing(ops):
+    ops.confirm_home = lambda name: False
+    ops.set_arm_connected(True)
+    ops.home_set_action.trigger()
+    assert ops.asked == []
+
+
+def test_go_home_only_asks(ops):
+    ops.set_arm_connected(True)
+    ops.home_go_action.trigger()
+    assert ops.asked == ['go home']
 
 
 def test_every_answer_teleop_can_give_has_words():
@@ -167,10 +220,24 @@ def test_every_answer_teleop_can_give_has_words():
     assert codes and codes == set(REST_RESULTS)
 
 
+def test_every_answer_teleop_can_give_set_home_has_words():
+    codes = set(re.findall(r"^HOME_[A-Z_]+ = '([A-Z_]+)'", TELEOP.read_text(encoding='utf-8'),
+                           re.M))
+    assert codes and codes == set(HOME_RESULTS)
+
+
 def test_the_answer_is_told_with_the_tool_named(ops):
     ops.show_rest_result('SET')
     assert ops.told == [REST_RESULTS['SET'].format(name='the lidar')]
     assert 'the lidar' in ops.told[0]
+
+
+def test_the_home_answer_is_told_with_the_tool_named(ops):
+    ops.show_home_result('SET')
+    assert ops.told == [HOME_RESULTS['SET'].format(name='the lidar')]
+    assert 'the lidar' in ops.told[0]
+    ops.show_home_result('SOMETHING_NEW')
+    assert 'SOMETHING_NEW' in ops.told[1]
 
 
 def test_an_answer_this_station_does_not_know_is_still_told(ops):
@@ -234,3 +301,26 @@ def test_set_reaches_teleop_and_its_pose_and_answer_come_back(qapp, ros_context)
     bridge.stop()
     assert arrived, (asked, known, answers)
     assert known[0] is True and answers[0] == 'SET'
+
+
+def test_set_home_reaches_teleop_and_its_answer_comes_back(qapp, ros_context):
+    from rclpy.node import Node
+    from std_msgs.msg import Empty, String
+    from arm_station.ros.bridge import StationBridge
+
+    answers, asked = [], []
+    bridge = StationBridge(node_name='station_gui_home_test')
+    bridge.home_result.connect(answers.append)
+    bridge.start()
+    teleop = Node('fake_teleop_home_test')
+    teleop.create_subscription(Empty, '/arm_teleop/set_home', asked.append, 10)
+    result_pub = teleop.create_publisher(String, '/arm_teleop/home_result', 10)
+
+    def send():
+        bridge.request_set_home()
+        result_pub.publish(String(data='OUTSIDE_WALLS'))
+    arrived = pump(qapp, teleop, lambda: asked and answers, send=send)
+    teleop.destroy_node()
+    bridge.stop()
+    assert arrived, (asked, answers)
+    assert answers[0] == 'OUTSIDE_WALLS'

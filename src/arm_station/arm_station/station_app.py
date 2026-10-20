@@ -422,6 +422,12 @@ def main(argv=None) -> int:
         shell.ops_view.rest_set_requested.connect(bridge.request_set_rest)
         shell.ops_view.rest_go_requested.connect(
             lambda: shell.ops_view.control_panel.press('park'))
+        # Home, the same way, beside it in ARM POSES (D-044): GO is HOME,
+        # which the controls' Go home presses too.
+        bridge.home_result.connect(shell.ops_view.show_home_result)
+        shell.ops_view.home_set_requested.connect(bridge.request_set_home)
+        shell.ops_view.home_go_requested.connect(
+            lambda: shell.ops_view.control_panel.press('go_home'))
         # Step & scan, remembered (lidar_mode.py) and told to the cloud
         # builder, which keeps only still scans while it is on.
         step_on = read_step_mode()

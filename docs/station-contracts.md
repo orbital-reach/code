@@ -253,13 +253,21 @@ Held up by `arm_teleop/test/test_set_topics.py`.
 | `/arm_teleop/set_park` | `std_msgs/Empty` | SET REST POSE (D-035): a **request**, volatile, never latched. Make where the arm is now PARK's pose for what is fitted; answered on `/arm_teleop/park_result` |
 | `/arm_teleop/park` | `sensor_msgs/JointState` | **published by** `cartesian_teleop`, transient-local: PARK's pose in force, by joint name; empty when there is none (mock, Gazebo). GO TO REST POSE is shown only while it has one |
 | `/arm_teleop/park_result` | `std_msgs/String` | **published by** `cartesian_teleop`, volatile: what a `set_park` came to, one word from `PARK_RESULTS` (`SET`, `NO_STORE`, `MOVING`, `NO_POSITION`, `NO_HOME`, `OUTSIDE_LIMITS`, `PATH_TOO_LOW`, `NOT_SAVED`). `arm_power` re-reads its park pose on `SET` |
+| `/arm_teleop/set_home` | `std_msgs/Empty` | SET HOME (D-044): a **request**, volatile, never latched, as `set_park` is. Make where the arm is now HOME's pose for what is fitted; answered on `/arm_teleop/home_result` |
+| `/arm_teleop/home_result` | `std_msgs/String` | **published by** `cartesian_teleop`, volatile: what a `set_home` came to, one word from `HOME_RESULTS` (`SET`, `NO_STORE`, `MOVING`, `NO_POSITION`, `OUTSIDE_LIMITS`, `OUTSIDE_WALLS`, `PATH_TOO_LOW`, `NOT_SAVED`). Nothing else listens: `arm_power` never uses HOME |
 
-**SET REST POSE and GO TO REST POSE** (D-035) are in the ARM VIEW, shown
-while `/station/arm/power` is `ON` or `ON_PARKED`. GO is PARK, `/joy` button
-18, pressed through the panel like every press (invariant 4). SET publishes
-`set_park`; `cartesian_teleop` takes the arm's measured pose, checks PARK's
-way there (it runs without the body guard), saves it and answers. Held up by
-`arm_teleop/test/test_set_park.py` and `test_rest_pose.py`.
+**ARM POSES** (D-044) is one menu in the ARM VIEW, shown while
+`/station/arm/power` is `ON` or `ON_PARKED`: GO HOME, GO TO REST POSE, then
+SET HOME and SET REST POSE (D-035), each SET behind the PIN and a yes that
+names the tool. GO HOME is HOME, `/joy` button 10, and GO TO REST POSE is
+PARK, `/joy` button 18, both pressed through the panel like every press
+(invariant 4); GO TO REST POSE is greyed while `/arm_teleop/park` is empty.
+SET REST POSE publishes `set_park`; `cartesian_teleop` takes the arm's
+measured pose, checks PARK's way there (it runs without the body guard),
+saves it and answers. SET HOME publishes `set_home`, and teleop does the same
+for HOME: the joint limits, every link inside the walls (HOME is guarded),
+and PARK's line from the new home into the rest pose. Held up by
+`arm_teleop/test/test_set_park.py`, `test_set_home.py` and `test_rest_pose.py`.
 
 `/arm_teleop/blocked` is **state, not an event**: it answers "did the enclosure
 stop the last move that was asked for?" and is published only when that answer
@@ -394,7 +402,7 @@ is ON is not in the message: listeners look the number up.
 | Songs for between missions | `$ARM_STATION_DATA/music/` | teacher content; Options adds to it, or a grown-up copies songs in |
 | Which song plays between missions | `~/.config/arm_station/idle_music` | a file NAME in the folder above, or empty for none |
 | Lunar Lander's high scores and Space Cadet count | `$ARM_STATION_DATA/lander/scores.json` | the children's, so it survives a rebuild like the missions; Options clears it behind the PIN, keeping `scores.cleared.json` (D-034) |
-| Rest poses set with SET REST POSE | `~/.config/arm_station/rest_poses.yaml` | per-machine, one per tool, in `mycobot_teleop.yaml`'s shape; wins over it. Written by `cartesian_teleop` (its `park_store`, named by `arm_stack.sh` for the real arm only), read by it and `arm_power` (D-035) |
+| Rest poses and homes set with SET REST POSE and SET HOME | `~/.config/arm_station/rest_poses.yaml` | per-machine, one per tool, in `mycobot_teleop.yaml`'s shape; wins over it. Rest poses under `park_positions*`, homes under `home_positions*` (D-044). Written by `cartesian_teleop` (its `park_store`, named by `arm_stack.sh` for the real arm only), read by it, and the rest poses by `arm_power` (D-035) |
 | Simulation scenes a mission can name | `src/arm_gazebo/config/sim_scenes/<name>.yaml`, installed with `arm_gazebo` | code, not teacher content: a scene's numbers are checked against what the arm can reach (`test_sim_scenes.py`), so a new one goes through the repo (D-038) |
 | LED strip settings | `~/.config/arm_station/lights.toml` | per-machine: which strip is which, and the brightness curve, tuned inside the enclosure. Example: `docs/led-strips/lights.example.toml` |
 | The rviz config the arm view loads | `src/arm_description/rviz/station_arm.rviz`, reached through the install tree's symlink | **src, never install** — see invariant 1. Not `view_arm.rviz`: that one's joint-edit rings drive the arm without `/joy` (invariant 4, D-018) |

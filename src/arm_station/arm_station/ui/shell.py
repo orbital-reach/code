@@ -31,7 +31,7 @@ SHUTDOWN_ARM = ('The real arm switches off where it is. It does NOT move to '
                 'its resting position first. With its power off it goes limp, '
                 'so if it is not resting it may fall and damage itself. Keep '
                 'hands clear of it. To rest it first, press No, then GO TO '
-                'REST POSE.')
+                'REST POSE in ARM POSES.')
 SHUTDOWN_CAMERAS = 'The camera computer switches off.'
 SHUTDOWN_LIGHTS = 'The room lights switch off.'
 SHUTDOWN_CLOSES = 'Then the station closes. This takes a minute or two.'

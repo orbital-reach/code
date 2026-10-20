@@ -1879,6 +1879,14 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
     go already at the halt, are not measured (`mycobot-hardware.md` s13).
   - [ ] The physical panel's key-off (D-040) runs SHUT DOWN with no box to warn
     in: decide what it does with an arm that is not resting.
+- [x] **SET HOME and GO HOME, in one ARM POSES menu** (2026-10-20, D-044, asked by
+  the operator): the ARM VIEW's SET REST POSE and GO TO REST POSE buttons became
+  one menu with GO HOME, GO TO REST POSE, SET HOME and SET REST POSE. SET HOME is
+  per tool, like the rest pose, kept in the same `rest_poses.yaml`, and refused
+  outside the walls or where PARK's way down from it would dip too low. The
+  warnings that said "GO TO REST POSE" now say where it is. Tests and offscreen
+  only.
+  - [ ] Not run on the arm: SET HOME, then GO HOME, PARK and TURN ARM ON from it.
 - [x] **SHUT DOWN, built** (2026-10-12, D-025): one red button in the mission
   pane's top-right corner (first in the CONTROLS header; moved at the operator's
   request) that, after a Yes/No, turns the real arm off (parking first, until D-043), then the camera

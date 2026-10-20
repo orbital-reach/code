@@ -61,6 +61,8 @@ FOUR MODES, ONE NODE
     JOINT_EDIT   one joint at a time, no IK. The way out of a tangle.
     HOME         take the arm back to the pose it started in, planning a
                  way round the enclosure when the straight line hits it.
+                 /arm_teleop/set_home makes where the arm is now the home
+                 pose (D-044): _set_home_here.
     PARK         HOME, then one slow straight line into park_positions, a
                  resting pose that survives a power cut. Only that line runs
                  without the body guard. Unset park_positions: PARK does
@@ -264,6 +266,20 @@ PARK_PATH_TOO_LOW = 'PATH_TOO_LOW'     # PARK's line would go lower; see below
 PARK_NOT_SAVED = 'NOT_SAVED'           # park_store could not be written
 PARK_RESULTS = (PARK_SET, PARK_NO_STORE, PARK_MOVING, PARK_NO_POSITION,
                 PARK_NO_HOME, PARK_OUTSIDE_LIMITS, PARK_PATH_TOO_LOW, PARK_NOT_SAVED)
+
+# SET HOME (D-044, /arm_teleop/set_home): what it answers on
+# /arm_teleop/home_result, in SET REST POSE's words where they mean the same.
+HOME_SET = 'SET'                       # adopted, and saved in park_store
+HOME_NO_STORE = 'NO_STORE'             # no park_store: not the real arm
+HOME_MOVING = 'MOVING'                 # HOME or PARK is under way
+HOME_NO_POSITION = 'NO_POSITION'       # no fresh /joint_states to take
+HOME_OUTSIDE_LIMITS = 'OUTSIDE_LIMITS'  # a joint is past its limit margin
+HOME_OUTSIDE_WALLS = 'OUTSIDE_WALLS'   # a link is outside body_bounds
+HOME_PATH_TOO_LOW = 'PATH_TOO_LOW'     # PARK's line from here would go too low
+HOME_NOT_SAVED = 'NOT_SAVED'           # park_store could not be written
+HOME_RESULTS = (HOME_SET, HOME_NO_STORE, HOME_MOVING, HOME_NO_POSITION,
+                HOME_OUTSIDE_LIMITS, HOME_OUTSIDE_WALLS, HOME_PATH_TOO_LOW,
+                HOME_NOT_SAVED)
 
 # m - how low PARK's line from HOME may take any part of the arm or its
 # tool, above the table (z 0 in the base frame), before it must go no lower
@@ -849,7 +865,8 @@ def load_park_pose(path, key):
     Return the pose saved under `key` in the park store at `path`, or None.
 
     The store is a ROS parameter file, the same shape as mycobot_teleop.yaml,
-    so arm_power reads it with the code it reads that file with. Anything
+    so arm_power reads it with the code it reads that file with. It keeps
+    the homes SET HOME sets too (D-044), under home_positions*. Anything
     unreadable is None: a bad file must cost the saved pose, never the stack.
     """
     try:
@@ -883,8 +900,8 @@ def save_park_pose(path, key, q):
     params[key] = [float(v) for v in q]
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + '.tmp')
-    temp.write_text('# Rest poses set with SET REST POSE in the station (D-035).\n'
-                    '# Radians, joint1 to joint6. They override\n'
+    temp.write_text('# Rest poses and homes set with SET REST POSE and SET HOME\n'
+                    '# in the station (D-035, D-044). Radians, joint1 to joint6. They override\n'
                     '# arm_hardware/config/mycobot_teleop.yaml for the real arm.\n'
                     + yaml.safe_dump(data, default_flow_style=None), encoding='utf-8')
     os.replace(temp, path)
@@ -1334,6 +1351,10 @@ class CartesianTeleop(Node):
         # and it will happily adopt the tangle as home. Set the parameter
         # explicitly if that is a real risk for how you run it.
         #
+        # SET HOME (D-044) saves a home per tool in park_store, under
+        # home_positions_<end_effector> (home_positions with nothing
+        # fitted), which wins over this; _adopt_stored_home.
+        #
         # Declared by TYPE rather than with a [] default, which would be a
         # launch-time trap: rclpy infers an empty list as BYTE_ARRAY, so the
         # override documented above would be rejected as a type mismatch the
@@ -1356,7 +1377,9 @@ class CartesianTeleop(Node):
         # Where SET REST POSE keeps the poses it sets, one per park key
         # (D-035): a ROS parameter file outside the workspace, which arm_stack.sh
         # names for the real arm only. A pose saved there for what is fitted
-        # wins over park_positions*. Empty or 'none' (robot.launch.xml's
+        # wins over park_positions*. SET HOME keeps its homes there too
+        # (D-044), and /arm_teleop/set_home answers NO_STORE the same way
+        # without it. Empty or 'none' (robot.launch.xml's
         # default, the repo's word for nothing): nowhere, and
         # /arm_teleop/set_park answers NO_STORE, which is mock and Gazebo.
         self.declare_parameter('park_store', '')
@@ -1444,6 +1467,10 @@ class CartesianTeleop(Node):
             park = None
         self.park_q = [float(v) for v in (park or [])]
         self.park_param = park_param
+        # The key SET HOME saves under in park_store (D-044). Only there:
+        # unlike PARK, a fitted tool with no home of its own has the arm's.
+        self.home_param = ('home_positions' if self.end_effector == 'none'
+                           else f'home_positions_{self.end_effector}')
 
         robot = URDF.from_xml_string(urdf_xml)
         (self.chain, self.joint_names, urdf_limits,
@@ -1589,6 +1616,8 @@ class CartesianTeleop(Node):
         # turn the base, with the wrist turning back (2026-10-15).
         self.lock_ik_solver = kdl.ChainIkSolverPos_LMA(
             self.chain, np.array([1.0, 1.0, 1.0, w, w, 0.0]), ik_eps)
+        # Only now: SET HOME's check needs the FK solver.
+        self._adopt_stored_home()
 
         # Latest measured joint state, for closed_loop seeding, and a short
         # history of it for telling a stalled arm from a moving one.
@@ -1708,6 +1737,9 @@ class CartesianTeleop(Node):
         # restarted node it would make wherever the arm then is the park pose.
         self.create_subscription(Empty, '/arm_teleop/set_park',
                                  self._on_set_park, 10)
+        # SET HOME (D-044): the same, for HOME's pose.
+        self.create_subscription(Empty, '/arm_teleop/set_home',
+                                 self._on_set_home, 10)
         # Hard contact (D-036). VOLATILE, though the bridge latches it: a
         # restarted node must not act on a HARD from before it started, and
         # command a hold pose the arm may long since have left.
@@ -1768,6 +1800,9 @@ class CartesianTeleop(Node):
         # state: volatile, so a late listener is never told an old one.
         self.park_result_pub = self.create_publisher(
             String, '/arm_teleop/park_result', 10)
+        # What SET HOME came to, one of HOME_RESULTS, the same way (D-044).
+        self.home_result_pub = self.create_publisher(
+            String, '/arm_teleop/home_result', 10)
         self.tf_broadcaster = TransformBroadcaster(self)
 
         self.dt = 1.0 / TICK_RATE_HZ
@@ -2912,7 +2947,7 @@ class CartesianTeleop(Node):
                 return f'{name} is at {v:.4f} rad, outside [{lo:.4f}, {hi:.4f}]'
         return None
 
-    def _park_line_breach(self, q_park):
+    def _park_line_breach(self, q_park, q_home=None):
         """
         How far PARK's line from HOME into `q_park` dips too low, in metres.
 
@@ -2921,12 +2956,14 @@ class CartesianTeleop(Node):
         line may come down to 10 mm off the table freely, and lower only as
         low as the operator's own rest pose goes. Any link or tool corner
         counts, gripper jaws across their range, as for the body guard.
+        From `q_home` instead of HOME's pose when given, for SET HOME.
         """
+        home = self.home_q if q_home is None else q_home
         z_rest, _ = self.hull.lowest(self.fk_solver, self._to_jnt(q_park))
         floor = min(PARK_TABLE_CLEARANCE, z_rest)
         worst = 0.0
         for s in np.linspace(0.0, 1.0, PARK_LINE_SAMPLES):
-            q = [h + s * (p - h) for h, p in zip(self.home_q, q_park)]
+            q = [h + s * (p - h) for h, p in zip(home, q_park)]
             z, _ = self.hull.lowest(self.fk_solver, self._to_jnt(q))
             worst = max(worst, floor - z)
         return worst
@@ -2981,6 +3018,91 @@ class CartesianTeleop(Node):
         log.info(f'SET REST POSE: {self.park_param} is now '
                  f'{[round(v, 4) for v in q]}, saved in {self.park_store}')
         return PARK_SET
+
+    def _home_unusable(self, q):
+        """
+        (one of HOME_RESULTS, why) if `q` cannot be HOME's pose, or None.
+
+        HOME is guarded (_advance_home_plan), so a home with any link outside
+        the walls could never be reached from inside them. And PARK's line,
+        which runs without the guard, starts at HOME: from `q` into the rest
+        pose in force it must pass _park_line_breach, as SET REST POSE's
+        line must from HOME.
+        """
+        why = self._park_unusable(q)
+        if why:
+            return HOME_OUTSIDE_LIMITS, why
+        if self.enforce_body_in_joint_edit:
+            over, link, axis, side = self._body_violation(q)
+            if over > BODY_SKIN:
+                return HOME_OUTSIDE_WALLS, (
+                    f'{link} is {over * 1000:.1f} mm through '
+                    f'{surface_name(axis, side)}')
+        if self.park_q:
+            breach = self._park_line_breach(self.park_q, q)
+            if breach > PARK_LINE_TOLERANCE:
+                return HOME_PATH_TOO_LOW, (
+                    f"PARK's line from it would take the arm "
+                    f'{breach * 1000:.1f} mm lower than both its rest and '
+                    f'{PARK_TABLE_CLEARANCE * 1000:.0f} mm off the table')
+        return None
+
+    def _adopt_stored_home(self):
+        """At start: SET HOME's home for what is fitted, if there is a usable one."""
+        stored = (load_park_pose(self.park_store, self.home_param)
+                  if self.park_store else None)
+        if stored is None:
+            return
+        refusal = self._home_unusable(stored)
+        if refusal:
+            self.get_logger().warn(
+                f'{self.park_store}: its {self.home_param} is not used, as '
+                f'{refusal[1]}; HOME keeps '
+                f'{"the configured pose" if self.home_q else "the pose the arm starts in"}')
+            return
+        self.home_q = stored
+        self.get_logger().info(
+            f'HOME: {self.home_param} from {self.park_store}, set with SET '
+            f'HOME: {[round(v, 4) for v in stored]}')
+
+    def _on_set_home(self, _msg):
+        result = self._set_home_here()
+        self.home_result_pub.publish(String(data=result))
+
+    def _set_home_here(self):
+        """
+        SET HOME (D-044): make where the arm is now HOME's pose.
+
+        For what is fitted (home_param), saved in park_store beside the rest
+        poses and in force at once, as _set_park_here does for PARK; checked
+        by _home_unusable. HOME, PARK's first leg and TURN ARM ON's move
+        out of the rest pose all go to it from then on. Returns one of
+        HOME_RESULTS.
+        """
+        log = self.get_logger()
+        if not self.park_store:
+            log.warn('SET HOME: no park_store, so nowhere to keep it')
+            return HOME_NO_STORE
+        if self.mode in (MODE_HOME, MODE_PARK):
+            log.warn(f'SET HOME: refused while {self.mode} is under way')
+            return HOME_MOVING
+        if self.q_meas is None or self._feedback_is_stale():
+            log.warn('SET HOME: no fresh /joint_states to take the pose from')
+            return HOME_NO_POSITION
+        q = [float(v) for v in self.q_meas]
+        refusal = self._home_unusable(q)
+        if refusal:
+            log.warn(f'SET HOME: refused, {refusal[1]}')
+            return refusal[0]
+        try:
+            save_park_pose(self.park_store, self.home_param, q)
+        except OSError as error:
+            log.error(f'SET HOME: could not write {self.park_store}: {error}')
+            return HOME_NOT_SAVED
+        self.home_q = q
+        log.info(f'SET HOME: {self.home_param} is now '
+                 f'{[round(v, 4) for v in q]}, saved in {self.park_store}')
+        return HOME_SET
 
     def _publish_park(self):
         msg = JointState()

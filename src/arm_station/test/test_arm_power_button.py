@@ -20,7 +20,7 @@ from arm_station.ui.control_panel import (ARM_AT_REST_TEXT, ARM_OFF_CONFIRM,
                                           ARM_OFF_REST_FIRST_SCREEN, ARM_OFF_TEXT,
                                           ARM_ON_TEXT, ARM_POWER_STATUS,
                                           ARM_WAIT_TEXT, ControlPanel)
-from arm_station.ui.views import (OpsView, REST_GO_TEXT, SCREEN_BACK_TEXT,
+from arm_station.ui.views import (OpsView, POSES_TEXT, REST_GO_TEXT, SCREEN_BACK_TEXT,
                                   SCREEN_TO_TEXT)
 
 TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
@@ -140,9 +140,10 @@ def test_from_the_screen_arm_it_says_to_switch_back_first(panel):
 
 
 def test_the_way_to_rest_it_names_the_buttons_as_they_read():
-    assert REST_GO_TEXT in ARM_OFF_REST_FIRST
+    assert REST_GO_TEXT in ARM_OFF_REST_FIRST and POSES_TEXT in ARM_OFF_REST_FIRST
     assert SCREEN_BACK_TEXT in ARM_OFF_REST_FIRST_SCREEN
     assert REST_GO_TEXT in ARM_OFF_REST_FIRST_SCREEN
+    assert POSES_TEXT in ARM_OFF_REST_FIRST_SCREEN
 
 
 def test_off_asks_in_a_warning_box_and_on_in_a_question(panel, monkeypatch):

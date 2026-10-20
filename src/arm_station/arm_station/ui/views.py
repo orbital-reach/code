@@ -6,7 +6,7 @@ what lets the same widgets serve both the two-monitor and one-monitor layouts.
 """
 
 from PyQt5.QtCore import pyqtSignal, Qt
-from PyQt5.QtWidgets import (QCheckBox, QComboBox, QLabel, QMessageBox,
+from PyQt5.QtWidgets import (QCheckBox, QComboBox, QLabel, QMenu, QMessageBox,
                              QPushButton, QSplitter, QVBoxLayout, QWidget)
 
 from arm_station.health import codes
@@ -62,9 +62,44 @@ TOOL_LABEL = 'TOOL'
 TOOL_CONFIRM = ('Change what is on the arm to: {name}?\n\n'
                 'The station restarts the arm\'s controls with it. The arm '
                 'stays where it is. Only do this with that tool fitted.')
+# The arm's poses for the tool fitted, its home and its rest, in one menu
+# (D-044): four buttons did not fit the ARM VIEW's title row beside the
+# others. Grown-ups' items, beside the tool, shown only while the real arm
+# is connected. Named "ARM POSES" wherever the station tells someone to
+# pick one of them.
+POSES_TEXT = 'ARM POSES'
+POSES_TOOLTIP = 'Send the arm home or to rest, or make where it is now one of them'
+# HOME's pose (D-044). SET makes it where the arm is now; GO presses HOME,
+# as the controls' Go home does.
+HOME_SET_TEXT = 'SET HOME'
+HOME_SET_TOOLTIP = 'Make where the arm is now its home with this tool'
+HOME_GO_TEXT = 'GO HOME'
+HOME_GO_TOOLTIP = 'Send the arm to its home'
+HOME_CONFIRM = ('Make where the arm is now its home with: {name}?\n\n'
+                'Every Go home will bring the arm here from now on, and so '
+                'will TURN ARM ON. GO TO REST POSE comes here first, then '
+                'goes straight down into the rest pose.')
+HOME_TITLE = 'Home'
+# What teleop answered (cartesian_teleop.HOME_RESULTS), in words.
+HOME_RESULTS = {
+    'SET': 'Saved. Home with {name} is here from now on.',
+    'NO_STORE': 'Home can only be set on the real arm.',
+    'MOVING': 'The arm is going home or to rest. Wait for it to stop, then try again.',
+    'NO_POSITION': 'The station cannot tell where the arm is right now, so nothing '
+                   'was changed.',
+    'OUTSIDE_LIMITS': 'A joint is at the end of its travel. Move it back a little '
+                      'and try again. Nothing was changed.',
+    'OUTSIDE_WALLS': 'Not saved: part of the arm is outside its invisible walls '
+                     'here, where going home could never take it. Move it back '
+                     'inside and try again.',
+    'PATH_TOO_LOW': 'Not saved: on its way from here down into its rest pose the '
+                    'arm would pass lower than it rests, close to the table. Pick '
+                    'a home more nearly above the rest pose.',
+    'NOT_SAVED': 'Home could not be saved. Nothing was changed.',
+}
 # The arm's resting pose for the tool fitted (D-035). SET makes it where the
-# arm is now; GO presses PARK, as SWITCH TO SIMULATION does. Grown-ups' buttons, in
-# the ARM VIEW beside the tool, shown only while the real arm is connected.
+# arm is now; GO presses PARK, as SWITCH TO SIMULATION does. In ARM POSES
+# since D-044; they were two buttons of their own.
 REST_SET_TEXT = 'SET REST POSE'
 REST_SET_TOOLTIP = 'Make where the arm is now its resting pose with this tool'
 REST_GO_TEXT = 'GO TO REST POSE'
@@ -133,6 +168,9 @@ class OpsView(QWidget):
     # Only ask: teleop answers SET, and GO is a PARK press on /joy.
     rest_set_requested = pyqtSignal()
     rest_go_requested = pyqtSignal()
+    # SET HOME and GO HOME (D-044), the same way: GO is a HOME press.
+    home_set_requested = pyqtSignal()
+    home_go_requested = pyqtSignal()
 
     def __init__(self, arm_view_side='left', mission_store=None,
                  contract=None, scheme=None, arm_body=None, parent=None):
@@ -173,23 +211,34 @@ class OpsView(QWidget):
         self.lidar_clear_button.setVisible(False)
         self.lidar_clear_button.clicked.connect(self.lidar_clear_requested)
         self.arm_panel.add_header_widget(self.lidar_clear_button)
-        # The rest pose (D-035): shown while the real arm is connected, GO
-        # only once teleop has a pose to go to. Both seams below let a test
-        # answer without a dialog.
+        # ARM POSES (D-044): home and rest (D-035), shown while the real arm
+        # is connected, GO TO REST POSE live only once teleop has a pose to
+        # go to. The GOs first, the SETs after a line: they are behind the
+        # PIN. The seams below let a test answer without a dialog.
         self._arm_connected = False
         self._rest_known = False
-        self.rest_set_button = QPushButton(REST_SET_TEXT)
-        self.rest_set_button.setObjectName('restSet')
-        self.rest_set_button.setToolTip(REST_SET_TOOLTIP)
-        self.rest_set_button.clicked.connect(self._on_rest_set)
-        self.rest_go_button = QPushButton(REST_GO_TEXT)
-        self.rest_go_button.setObjectName('restGo')
-        self.rest_go_button.setToolTip(REST_GO_TOOLTIP)
-        self.rest_go_button.clicked.connect(self.rest_go_requested)
-        for button in (self.rest_set_button, self.rest_go_button):
-            button.setVisible(False)
-            self.arm_panel.add_header_widget(button)
+        # The arrow says it opens; Qt's own indicator is hidden (space.qss).
+        self.poses_button = QPushButton(f'{POSES_TEXT} \u25be')
+        self.poses_button.setObjectName('armPoses')
+        self.poses_button.setToolTip(POSES_TOOLTIP)
+        self.poses_menu = QMenu(self.poses_button)
+        self.poses_menu.setToolTipsVisible(True)
+
+        def item(text, tooltip, slot):
+            action = self.poses_menu.addAction(text)
+            action.setToolTip(tooltip)
+            action.triggered.connect(slot)
+            return action
+        self.home_go_action = item(HOME_GO_TEXT, HOME_GO_TOOLTIP, self.home_go_requested)
+        self.rest_go_action = item(REST_GO_TEXT, REST_GO_TOOLTIP, self.rest_go_requested)
+        self.poses_menu.addSeparator()
+        self.home_set_action = item(HOME_SET_TEXT, HOME_SET_TOOLTIP, self._on_home_set)
+        self.rest_set_action = item(REST_SET_TEXT, REST_SET_TOOLTIP, self._on_rest_set)
+        self.poses_button.setMenu(self.poses_menu)
+        self.poses_button.setVisible(False)
+        self.arm_panel.add_header_widget(self.poses_button)
         self.confirm_rest = self._confirm_rest
+        self.confirm_home = self._confirm_home
         self.tell = self._tell
         # SWITCH TO SIMULATION / SWITCH TO REAL ARM (D-028): shown while the
         # real arm is on and nothing is under way. The confirmation is a seam,
@@ -309,21 +358,21 @@ class OpsView(QWidget):
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         return answer == QMessageBox.Yes
 
-    # --- the rest pose (D-035) ----------------------------------------------
+    # --- ARM POSES: home (D-044) and rest (D-035) ---------------------------
 
     def set_arm_connected(self, connected: bool) -> None:
         """arm_power says the real arm is (or is not) connected."""
         self._arm_connected = bool(connected)
-        self._draw_rest()
+        self._draw_poses()
 
     def set_rest_pose_known(self, known: bool) -> None:
         """Teleop has (or has not) a park pose for what is fitted."""
         self._rest_known = bool(known)
-        self._draw_rest()
+        self._draw_poses()
 
-    def _draw_rest(self) -> None:
-        self.rest_set_button.setVisible(self._arm_connected)
-        self.rest_go_button.setVisible(self._arm_connected and self._rest_known)
+    def _draw_poses(self) -> None:
+        self.poses_button.setVisible(self._arm_connected)
+        self.rest_go_action.setEnabled(self._rest_known)
 
     def _tool_name(self) -> str:
         return REST_TOOL_WORDS.get(self._tool, self._tool or 'no tool')
@@ -344,6 +393,23 @@ class OpsView(QWidget):
         """What teleop said to SET REST POSE, in words, to whoever pressed it."""
         words = REST_RESULTS.get(code, f'The arm said: {code}.')
         self.tell(REST_TITLE, words.format(name=self._tool_name()))
+
+    def _on_home_set(self) -> None:
+        if not pin_dialog.require(self, 'set the arm\'s home'):
+            return
+        if self.confirm_home(self._tool_name()):
+            self.home_set_requested.emit()
+
+    def _confirm_home(self, name) -> bool:
+        answer = QMessageBox.question(
+            self, HOME_TITLE, HOME_CONFIRM.format(name=name),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return answer == QMessageBox.Yes
+
+    def show_home_result(self, code) -> None:
+        """What teleop said to SET HOME, in words, to whoever pressed it."""
+        words = HOME_RESULTS.get(code, f'The arm said: {code}.')
+        self.tell(HOME_TITLE, words.format(name=self._tool_name()))
 
     def _tell(self, title, text) -> None:
         QMessageBox.information(self, title, text)

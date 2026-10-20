@@ -2334,9 +2334,62 @@ child. Then OFF should refuse or park an arm that is not resting again,
 perhaps keeping this as a grown-up's override.
 
 ### D-044 · SET HOME and GO HOME, with the rest pose, in one ARM POSES menu
-*2026-10-20. Claimed; the entry is being written.*
+*2026-10-20*
 
 The operator: "just like how there is a go to rest pose and set rest pose
 option in the 3d arm view, can we do the same with home (set home and go to
 home?). with all these buttons, might need a more compact way to represnet
 them (drop down????)"
+
+- **One menu, ARM POSES**, where SET REST POSE and GO TO REST POSE were: GO
+  HOME and GO TO REST POSE, a line, then SET HOME and SET REST POSE. The ARM
+  VIEW's title row was full at 1007 px with the two rest buttons (rendered
+  offscreen, lidar fitted, real arm on); two more would not fit. Shown while
+  the real arm is connected, as the rest buttons were; GO TO REST POSE is
+  greyed, not hidden, while teleop has no rest pose. A `QPushButton` with a
+  `QMenu`, as the mission pane's Options is: a `QComboBox` is for picking a
+  value, and these are actions.
+- **GO HOME is HOME**, `/joy` button 10 through the panel, the same press as
+  the controls' Go home and the gamepad's Back (invariant 4).
+- **SET HOME is SET REST POSE's twin.** `/arm_teleop/set_home` (Empty, a
+  request); `cartesian_teleop` takes its measured pose, checks it, saves it
+  and answers on `/arm_teleop/home_result`. Behind the PIN and a yes that
+  names the tool. Teleop owns it for D-035's reason: it has the model, the
+  walls and the rest pose; the station has none of them.
+- **Per tool, in the same file.** `home_positions_<tool>` (`home_positions`
+  with nothing fitted) in `~/.config/arm_station/rest_poses.yaml`, beside the
+  rest poses, through the same `park_store`, so only the real arm's stack
+  can set one. A tool with no home of its own has the arm's, unlike PARK.
+  Per tool because the checks below are only true of the tool they were made
+  with: a home checked with the gripper says nothing about the lidar's way
+  down.
+- **What is checked:** the joint limits; every link inside the walls,
+  because HOME is guarded (`_advance_home_plan`) and could never reach a home
+  outside them from inside; and PARK's straight line from the new home into
+  the rest pose in force, which runs without the guard, by SET REST POSE's
+  own test (`_park_line_breach`). The shipped home passes with every shipped
+  rest pose. A saved home that fails any of them at start is ignored with a
+  warning, as a saved rest pose is.
+- **The two SETs check each other.** SET HOME checks the line into the rest
+  pose in force, and SET REST POSE the line from the home in force. So moving
+  both far can need an order: whichever is refused, set the other first.
+
+**Rejected:**
+- *One home for every tool.* Teleop can only check the tool fitted; a home
+  set with the gripper could put the lidar's way down into the table, and
+  nothing would know until PARK ran it.
+- *Checking the way from the rest pose to the new home*, TURN ARM ON's move.
+  The planner finds detours, so a straight-line check would refuse homes it
+  can reach, and planning in the request would stall teleop's ticks. HOME
+  stops and says so if it finds no way, as it always has. Tested for one new
+  home (`test_set_home.py`), not searched.
+- *SWITCH TO SIMULATION in the menu too.* The operator put it in the ARM
+  VIEW as its own button the same day; it changes which arm is flown, not a
+  pose.
+
+**Not run on the arm.** Tests, and the header and menu rendered offscreen.
+
+**Would be overturned by:** a fourth or fifth pose (a per-mission start
+pose, say), which would want named poses rather than two fixed ones; or
+operators who never find GO TO REST POSE inside a menu before TURN ARM OFF,
+whose warning now says where it is.

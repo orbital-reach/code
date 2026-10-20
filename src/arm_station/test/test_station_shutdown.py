@@ -23,7 +23,7 @@ from arm_station.ui import shutdown_page as page
 from arm_station.ui.control_panel import ARM_OFF_TEXT
 from arm_station.ui.shell import (SHUTDOWN_ARM, SHUTDOWN_CAMERAS,
                                   SHUTDOWN_CLOSES_NOW, ShellController)
-from arm_station.ui.views import REST_GO_TEXT
+from arm_station.ui.views import POSES_TEXT, REST_GO_TEXT
 
 TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
                    / 'arm_teleop' / 'config' / 'joy_contract.yaml')
@@ -440,6 +440,7 @@ def test_the_confirmation_names_only_what_is_on(station):
 def test_the_arm_part_warns_that_it_may_fall():
     """The arm is switched off where it is: nothing parks it first (D-043)."""
     assert 'may fall' in SHUTDOWN_ARM and REST_GO_TEXT in SHUTDOWN_ARM
+    assert POSES_TEXT in SHUTDOWN_ARM
 
 
 def test_a_shutdown_with_the_arm_in_it_asks_in_a_warning_box(station, monkeypatch):

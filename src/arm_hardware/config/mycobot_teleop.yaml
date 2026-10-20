@@ -27,7 +27,9 @@
 #
 # SET REST POSE in the station (D-035) saves a pose per tool in
 # ~/.config/arm_station/rest_poses.yaml, which wins over the ones below for
-# that tool on that machine. Delete its line there to come back to these.
+# that tool on that machine. SET HOME (D-044) saves a home per tool in the
+# same file, home_positions_<tool>, which wins over home_positions. Delete
+# its line there to come back to these.
 cartesian_teleop:
   ros__parameters:
     home_positions: [0.0, -0.3490658503988659, -0.8726646259971648,

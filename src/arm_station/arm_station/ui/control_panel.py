@@ -78,16 +78,17 @@ ARM_ON_CONFIRM = ('Turn the real arm on?\n\n'
                   'position by itself. Keep hands clear of it.')
 # Off does not park the arm (D-043): it goes limp where it stands. So the
 # confirmation is a warning, and says how to rest it first: GO TO REST POSE
-# is in the ARM VIEW only while the real arm is connected, so from the
-# screen arm SWITCH TO REAL ARM comes first.
+# is in the ARM VIEW's ARM POSES (D-044) only while the real arm is
+# connected, so from the screen arm SWITCH TO REAL ARM comes first.
 ARM_OFF_CONFIRM = ('Turn the real arm off?\n\n'
                    'It switches off where it is. It does NOT move to its '
                    'resting position first. With its power off it goes limp, '
                    'so if it is not resting it may fall and damage itself. '
                    'Keep hands clear of it.')
-ARM_OFF_REST_FIRST = 'To rest it first, press No, then GO TO REST POSE.'
+ARM_OFF_REST_FIRST = ('To rest it first, press No, then GO TO REST POSE '
+                      'in ARM POSES.')
 ARM_OFF_REST_FIRST_SCREEN = ('To rest it first, press No, then SWITCH TO REAL '
-                             'ARM and GO TO REST POSE.')
+                             'ARM and GO TO REST POSE in ARM POSES.')
 # The arm the icon switched on (D-026) comes up in its resting position and
 # stays there: nobody asked for it to move. Said until the arm reports a HOME
 # move, whichever input asked for it.
