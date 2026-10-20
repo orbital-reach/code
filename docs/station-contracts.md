@@ -140,8 +140,9 @@ history replayed from a latched topic and presses nothing. `arm_power` exists
 only where `ros.env` has `ARM_HARDWARE=mycobot` and `ARM_PLUG_NODE`; without
 it the button is not shown.
 
-**`/station/arm/screen_request` is FLY ON THE SCREEN / USE THE REAL ARM**
-(D-028), on the same pattern and never latched either. True parks the real arm
+**`/station/arm/screen_request` is SWITCH TO SIMULATION / SWITCH TO REAL ARM**
+(D-028), in the ARM VIEW's title row since 2026-10-20 (it was FLY ON THE
+SCREEN / USE THE REAL ARM, in the CONTROLS'), on the same pattern and never latched either. True parks the real arm
 (PARKING, so the GUI presses PARK as for OFF), swaps the station to mock, and
 reports `ON_SCREEN`. False reports `CONNECTING`, then `ON_PARKED`, and the GUI
 presses nothing. `ON_SCREEN` is in `POWERED` (TURN ARM OFF is offered, and
@@ -462,7 +463,7 @@ on the contents of config files rather than trusting them.
 | `test_joy_frame.py` | axes are levels and buttons are edges: a held stick re-reports, a press reports exactly once |
 | `test_missions.py` | seed missions validate at the current `schema_version` |
 | `test_sound.py`, `test_sound_station.py` | the song is latched and the requests are not; the node plays only songs inside `$ARM_STATION_DATA`; LISTEN is drawn from `/station/sound/state` alone and a page change stops the reading; GStreamer loaded first does not abort a ROS node (D-033) |
-| `test_sim_scene.py` | a mission's `sim_scene` migrates from version 4 as null, round-trips, survives the editor, and names a scene `arm_gazebo` has; `/station/sim_scene` is latched, `''` while no mission is open; the cameras window turns to SIMULATION when a scene mission opens and when FLY ON THE SCREEN lands, and back on USE THE REAL ARM, only on changes seen live; the twin carries the tool by `arm_stack.sh`'s table (D-038) |
+| `test_sim_scene.py` | a mission's `sim_scene` migrates from version 4 as null, round-trips, survives the editor, and names a scene `arm_gazebo` has; `/station/sim_scene` is latched, `''` while no mission is open; the cameras window turns to SIMULATION when a scene mission opens and when SWITCH TO SIMULATION lands, and back on SWITCH TO REAL ARM, only on changes seen live; the twin carries the tool by `arm_stack.sh`'s table (D-038) |
 | `arm_gazebo/test/test_sim_scenes.py` | the scenes' rules (picked up only by closing jaws, carried, let go upright, stacked, tipped off an edge, a block on the floor sent back); the twin's FK against KDL; each gripper's jaw width against its URDF; every scene file builds, starts its blocks where the arm can take them, and its goal can be reached by IK with the gripper pointing down (D-038) |
 | `test_lander_station.py` | MISSION ACCOMPLISHED sets `/station/attention`, latched, and leaving it clears it, told only on a change; `lander_game` migrates from version 3 as false, round-trips, and shows PLAY LUNAR LANDER only where ticked; clearing the high scores asks for the PIN (D-034) |
 | `test_lander_game.py`, `test_lander_scores.py`, `test_lander_window.py`, `test_lander_launcher.py` | the game's rules, and an autopilot landing every world; the board and the Space Cadet count; a score saved at GAME OVER or on closing mid-game; one game window, brought forward and closed by the station (`docs/lander.md`) |

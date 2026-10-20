@@ -157,12 +157,12 @@ class ShellController:
         self._log.note_power(state)
 
     def set_arm_power(self, state: str) -> None:
-        """arm_power's report: to the TURN ARM ON / OFF button, and the log."""
+        """arm_power's report: to TURN ARM ON / OFF and SWITCH, and the log."""
         panel = self.ops_view.control_panel
         self._shutdown_heard(sd.ARM, state)
         if state == panel.arm_power:
             return
-        panel.set_arm_power(state)
+        self.ops_view.set_arm_power(state)
         self._log.note_arm_power(state)
 
     def set_lights_power(self, state: str) -> None:

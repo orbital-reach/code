@@ -1387,6 +1387,18 @@ gamepad flies.
 - **Children pressing it.** It is a grown-up's button, like TURN ARM OFF, and
   sits with it.
 
+**Moved and renamed 2026-10-20** (the operator: "it makes more sense for it to
+be there"). It is now **SWITCH TO SIMULATION** / **SWITCH TO REAL ARM**, in the
+ARM VIEW's title row beside TOOL and the rest pose, because that view shows
+the arm it changes. "Switch to" names where the button goes, so it cannot be
+read as where the station already is. SIMULATION is the cameras window's word
+for the same arm. It still asks through the control panel (`switch_screen`),
+and that is how the panel knows to press no HOME on the way back. Two things
+changed with the move. It no longer sits with TURN ARM OFF, and it still asks
+for no PIN. And it is out of sight while the ARM VIEW is tucked away, as it is
+at opening (the welcome page), where the CONTROLS' folded title row kept it
+on screen.
+
 ### D-029 · The lidar's views are cameras that a node draws
 *2026-10-12*
 
@@ -2077,6 +2089,9 @@ operator does not know to press USE THE REAL ARM.
 toggle, found on at start-up, connects the real arm. The user: the
 switch set to the physical robot "counts as the user wanted to control
 physical arm immediately".
+
+**Renamed 2026-10-20** (D-028's note): USE THE REAL ARM is now SWITCH TO REAL
+ARM, in the ARM VIEW's title row.
 
 ### D-040 · A physical control panel: a dumb panel, its own driver node, and the gamepad's route to the arm
 *2026-10-15. Planned, nothing built. The plan and the open questions:

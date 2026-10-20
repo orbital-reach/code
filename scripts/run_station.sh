@@ -32,7 +32,7 @@
 #   ARM_HARDWARE=mycobot   the real myCobot 280 at MYCOBOT_HOST. With its plug
 #                          (ARM_PLUG_NODE) the station opens on the arm on the
 #                          screen, the real one on and resting, and connects it
-#                          only when USE THE REAL ARM is pressed (D-039).
+#                          only when SWITCH TO REAL ARM is pressed (D-039).
 #                          Without a plug there is no such button, so this
 #                          script starts its relay over ssh first, and stops it
 #                          last. If the arm cannot be reached, or its relay will
@@ -169,7 +169,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "    dds profile     : ${FASTRTPS_DEFAULT_PROFILES_FILE:-none$([ -n "${ARM_DDS_PROFILE:-}" ] && echo ' (ARM_DDS_PROFILE set, but its address is not up)')}"
   # Reported, never contacted: --check starts nothing and reaches nothing.
   if [ "$ARM_HARDWARE" = mycobot ] && [ -n "${ARM_PLUG_NODE:-}" ]; then
-    echo "    arm             : mycobot at $MYCOBOT_HOST:${MYCOBOT_PORT:-9000} (opens on the arm on the screen; USE THE REAL ARM connects it)"
+    echo "    arm             : mycobot at $MYCOBOT_HOST:${MYCOBOT_PORT:-9000} (opens on the arm on the screen; SWITCH TO REAL ARM connects it)"
   elif [ "$ARM_HARDWARE" = mycobot ]; then
     echo "    arm             : mycobot at $MYCOBOT_HOST:${MYCOBOT_PORT:-9000} (its relay is started over ssh; mock if the arm cannot be reached)"
   fi
@@ -250,8 +250,8 @@ ros2 run arm_station camera_pi_power --ros-args -p wake_on_start:=true \
 # ARM_HARDWARE, so an arm that is off at launch can still be turned on.
 # Elsewhere the button stays unpressable and says so. power_on_start switches
 # an arm whose plug is off on now (D-026), and then says ON_SCREEN: the
-# station flies the arm on the screen, the real one stays at rest, and USE
-# THE REAL ARM connects it (D-039).
+# station flies the arm on the screen, the real one stays at rest, and
+# SWITCH TO REAL ARM connects it (D-039).
 if [ "$ARM_CONFIGURED" = mycobot ] && [ -n "${ARM_PLUG_NODE:-}" ]; then
   echo "starting arm power..."
   ros2 run arm_station arm_power --ros-args \
@@ -281,7 +281,7 @@ ros2 run arm_station sound \
   > "${TMPDIR:-/tmp}/arm_station_sound.log" 2>&1 < /dev/null &
 
 # The station opens on the arm on the screen wherever arm_power runs (D-039):
-# the real arm is switched on and left resting, and only USE THE REAL ARM
+# the real arm is switched on and left resting, and only SWITCH TO REAL ARM
 # connects it, when someone presses it. Without a plug there is no such
 # button, so the arm is connected here, as it always was: start_arm, and the
 # relay it starts, are in arm_stack.sh (sourced above).

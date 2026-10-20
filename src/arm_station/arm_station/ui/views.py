@@ -11,6 +11,7 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QLabel, QMessageBox,
 
 from arm_station.health import codes
 from arm_station.health.log_model import short_name
+from arm_station.power import arm_sequence
 from arm_station.ui import pin_dialog
 from arm_station.ui.arm_view import ArmViewDrawer
 from arm_station.ui.camera_view import DEFAULT_GRID_SLOTS, CamerasPanel
@@ -90,6 +91,26 @@ REST_RESULTS = {
                     'straight down into.',
     'NOT_SAVED': 'The rest pose could not be saved. Nothing was changed.',
 }
+# Which arm the controls fly (D-028): the real one, or the one on the screen
+# while the real one rests, switched on. A grown-up's button like TURN ARM
+# OFF, in the ARM VIEW because that is the arm it changes (the operator's
+# choice, 2026-10-20; it was FLY ON THE SCREEN / USE THE REAL ARM in the
+# CONTROLS title row). It only asks, and what it says follows arm_power's
+# report. "Switch to" says it is where the button goes, not where you are.
+SCREEN_TO_TEXT = 'SWITCH TO SIMULATION'
+SCREEN_BACK_TEXT = 'SWITCH TO REAL ARM'
+SCREEN_TO_TOOLTIP = 'Fly the arm on the screen; the real arm rests, switched on'
+SCREEN_BACK_TOOLTIP = 'Connect the real arm again, where it rests'
+SCREEN_TO_TITLE = 'Switch to simulation'
+SCREEN_BACK_TITLE = 'Switch to the real arm'
+SCREEN_TO_CONFIRM = ('Switch to the simulation?\n\n'
+                     'The controls fly the arm on the screen. The real arm '
+                     'moves to its resting position by itself and stays there, '
+                     'switched on. Keep hands clear of it.')
+SCREEN_BACK_CONFIRM = ('Switch to the real arm?\n\n'
+                       'The station connects to it again, in its resting '
+                       'position. Nothing you flew on the screen is repeated. '
+                       'Press Go home when you are ready to fly it.')
 STEP_MODE_TEXT = 'Step && scan'
 STEP_MODE_TOOLTIP = ('On: the arm moves in short steps and stops to scan, '
                      'and only still scans are kept. Off: it moves normally '
@@ -169,6 +190,16 @@ class OpsView(QWidget):
             self.arm_panel.add_header_widget(button)
         self.confirm_rest = self._confirm_rest
         self.tell = self._tell
+        # SWITCH TO SIMULATION / SWITCH TO REAL ARM (D-028): shown while the
+        # real arm is on and nothing is under way. The confirmation is a seam,
+        # as the rest pose's is.
+        self.screen_button = QPushButton(SCREEN_TO_TEXT)
+        self.screen_button.setObjectName('armPowerButton')
+        self.screen_button.setToolTip(SCREEN_TO_TOOLTIP)
+        self.screen_button.clicked.connect(self.request_screen)
+        self.screen_button.setVisible(False)
+        self.arm_panel.add_header_widget(self.screen_button)
+        self.confirm_screen = self._confirm_screen
         # P2. Takes the store rather than opening one itself, so a test can
         # hand it a tmp_path and station_app can decide what happens when the
         # real data directory is unusable.
@@ -315,6 +346,41 @@ class OpsView(QWidget):
 
     def _tell(self, title, text) -> None:
         QMessageBox.information(self, title, text)
+
+    # --- which arm the controls fly (D-028) ---------------------------------
+
+    def set_arm_power(self, state) -> None:
+        """arm_power reported: to the controls' TURN ARM ON / OFF, and SWITCH.
+
+        SWITCH is drawn from this alone, offering whichever arm the controls
+        are not flying. It asks through the control panel, which keeps the
+        report, because the panel has to know the request was this button's:
+        coming back from the screen, nobody asked the arm to go home.
+        """
+        self.control_panel.set_arm_power(state)
+        on_screen = state == arm_sequence.ON_SCREEN
+        self.screen_button.setVisible(state in arm_sequence.POWERED)
+        self.screen_button.setText(SCREEN_BACK_TEXT if on_screen else SCREEN_TO_TEXT)
+        self.screen_button.setToolTip(
+            SCREEN_BACK_TOOLTIP if on_screen else SCREEN_TO_TOOLTIP)
+
+    def request_screen(self) -> bool:
+        """Ask, after a confirmation, for whatever SWITCH offers."""
+        state = self.control_panel.arm_power
+        if state not in arm_sequence.POWERED:
+            return False
+        to_screen = state != arm_sequence.ON_SCREEN
+        if not self.confirm_screen(to_screen):
+            return False
+        self.control_panel.switch_screen(to_screen)
+        return True
+
+    def _confirm_screen(self, to_screen) -> bool:
+        answer = QMessageBox.question(
+            self, SCREEN_TO_TITLE if to_screen else SCREEN_BACK_TITLE,
+            SCREEN_TO_CONFIRM if to_screen else SCREEN_BACK_CONFIRM,
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return answer == QMessageBox.Yes
 
     def set_lidar_available(self, available: bool) -> None:
         """Show CLEAR SCAN while something publishes the lidar's cloud."""

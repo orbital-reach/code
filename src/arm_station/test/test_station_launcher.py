@@ -1087,13 +1087,13 @@ def launch_choice(configured, plug_node):
 
 def test_with_its_plug_the_real_arm_is_not_connected_at_launch():
     """The user: "if i want to control the real arm, i will press the button
-    myself." USE THE REAL ARM is arm_power's, and arm_power runs where the
+    myself." SWITCH TO REAL ARM is arm_power's, and arm_power runs where the
     plug is named."""
     assert launch_choice('mycobot', '2') == ('mock', ['select_arm:mock'])
 
 
 def test_without_a_plug_the_real_arm_is_still_connected_at_launch():
-    """No arm_power, no USE THE REAL ARM: launch is the only way to it."""
+    """No arm_power, no SWITCH TO REAL ARM: launch is the only way to it."""
     assert launch_choice('mycobot', '') == ('mycobot', ['start_arm'])
 
 

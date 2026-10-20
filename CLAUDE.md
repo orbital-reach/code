@@ -601,6 +601,18 @@ editing. Nothing broke, because it was caught early. Two rules:
 
   Your part also has to go into the working copy, beside theirs. When the
   hunks interleave, this does not apply: ask the user, as above.
+  **Copy in only what you wrote.** On 2026-10-20 a staged copy was built as
+  HEAD plus "my" import block, taken whole from the working copy, and the
+  D-043 session had added two import lines inside that block. Staged, the
+  test file would have imported names only the peer's uncommitted code
+  defines. It showed only as an absence: `diff` between the staged copy and
+  the working copy listed the peer's new tests but not the imports they
+  need. Take your part as explicit old/new pairs, and check that no staged
+  file names anything of theirs that HEAD does not. And the recipe's
+  `100644` is a plain file's mode: the same day it staged
+  `scripts/run_station.sh` as `mode change 100755 => 100644`, seen in
+  `git diff --cached --summary` before the commit. Take the mode from
+  `git ls-files -s <path>`.
   **HEAD can move while you work: take it in the same call as the commit.**
   On 2026-10-15 the `git show HEAD:...` was made, tests ran, and meanwhile
   the peer committed the same file (`87c2bc1`); the commit then put the old

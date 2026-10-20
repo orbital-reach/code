@@ -17,8 +17,8 @@ from arm_station.health.log_model import LogModel
 from arm_station.power import arm_sequence as arm
 from arm_station.ui.control_panel import (ARM_AT_REST_TEXT, ARM_OFF_TEXT,
                                           ARM_ON_TEXT, ARM_POWER_STATUS,
-                                          ARM_WAIT_TEXT, ControlPanel,
-                                          SCREEN_BACK_TEXT, SCREEN_TO_TEXT)
+                                          ARM_WAIT_TEXT, ControlPanel)
+from arm_station.ui.views import OpsView, SCREEN_BACK_TEXT, SCREEN_TO_TEXT
 
 TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
                    / 'arm_teleop' / 'config' / 'joy_contract.yaml')
@@ -225,6 +225,16 @@ def test_every_failure_is_logged_as_an_error(state):
 
 
 # --- the arm on the screen while the real one is on (D-028) -----------------------
+# SWITCH TO SIMULATION / SWITCH TO REAL ARM is in the ARM VIEW (2026-10-20), and
+# asks through the control panel, which has to know the request was the button's.
+
+@pytest.fixture
+def ops(contract, qapp):
+    made = OpsView(contract=contract,
+                   scheme=sch.load(sch.DEFAULT_SCHEME, contract=contract))
+    made.control_panel.set_mode('CARTESIAN')
+    return made
+
 
 def screen_asks(panel):
     asked = []
@@ -235,36 +245,63 @@ def screen_asks(panel):
 @pytest.mark.parametrize('state', [None, arm.UNKNOWN, arm.OFF, arm.CHECKING,
                                    arm.PARKING, arm.TO_SCREEN, arm.CONNECTING,
                                    arm.FAILED_SCREEN, arm.FAILED_CONNECT])
-def test_the_screen_button_shows_only_while_the_real_arm_is_on(panel, state):
+def test_the_screen_button_shows_only_while_the_real_arm_is_on(ops, state):
     if state is not None:
-        panel.set_arm_power(state)
-    assert not panel.screen_button.isVisibleTo(panel)
-    assert not panel.request_screen()
+        ops.set_arm_power(state)
+    assert ops.screen_button.isHidden()
+    assert not ops.request_screen()
 
 
 @pytest.mark.parametrize('state', [arm.ON, arm.ON_PARKED])
-def test_a_connected_arm_offers_the_screen(panel, state):
-    panel.set_arm_power(state)
-    assert panel.screen_button.isVisibleTo(panel)
-    assert panel.screen_button.text() == SCREEN_TO_TEXT
+def test_a_connected_arm_offers_the_screen(ops, state):
+    ops.set_arm_power(state)
+    assert not ops.screen_button.isHidden()
+    assert ops.screen_button.text() == SCREEN_TO_TEXT
 
 
-def test_on_the_screen_it_offers_the_real_arm_and_still_turning_it_off(panel):
-    panel.set_arm_power(arm.ON_SCREEN)
-    assert panel.screen_button.text() == SCREEN_BACK_TEXT
+def test_on_the_screen_it_offers_the_real_arm_and_still_turning_it_off(ops):
+    ops.set_arm_power(arm.ON_SCREEN)
+    panel = ops.control_panel
+    assert ops.screen_button.text() == SCREEN_BACK_TEXT
     assert panel.power_button.text() == ARM_OFF_TEXT
     assert panel.power_label.text() == ARM_POWER_STATUS[arm.ON_SCREEN]
 
 
-def test_the_screen_button_asks_first(panel, monkeypatch):
-    asked = screen_asks(panel)
-    panel.set_arm_power(arm.ON)
-    monkeypatch.setattr(panel, '_confirm_screen', lambda to_screen: False)
-    assert not panel.request_screen() and asked == []
-    monkeypatch.setattr(panel, '_confirm_screen', lambda to_screen: True)
-    assert panel.request_screen() and asked == [True]
-    panel.set_arm_power(arm.ON_SCREEN)
-    assert panel.request_screen() and asked == [True, False]
+def test_the_screen_button_lives_in_the_arm_view(ops):
+    """Not in the CONTROLS title row, where it was until 2026-10-20."""
+    assert ops.arm_panel.isAncestorOf(ops.screen_button)
+    assert not ops.control_panel.isAncestorOf(ops.screen_button)
+
+
+def test_the_screen_button_asks_first(ops):
+    asked = screen_asks(ops.control_panel)
+    ops.set_arm_power(arm.ON)
+    ops.confirm_screen = lambda to_screen: False
+    ops.screen_button.click()
+    assert asked == []
+    ops.confirm_screen = lambda to_screen: True
+    ops.screen_button.click()
+    assert asked == [True]
+    ops.set_arm_power(arm.ON_SCREEN)
+    assert ops.request_screen() and asked == [True, False]
+
+
+def test_back_from_the_screen_by_the_button_presses_nothing(ops, contract):
+    """The button asks through the panel, so the panel knows nobody asked for
+    HOME: the arm comes back where it rests."""
+    panel = ops.control_panel
+    ops.confirm_screen = lambda to_screen: True
+    ops.set_arm_power(arm.OFF)
+    panel.switch_arm(True)                 # TURN ARM ON, which asks for HOME
+    ops.set_arm_power(arm.CONNECTING)
+    ops.set_arm_power(arm.ON_PARKED)
+    assert pressed(panel, contract) == {'go_home'}
+    ops.set_arm_power(arm.ON_SCREEN)
+    ops.screen_button.click()
+    ops.set_arm_power(arm.CONNECTING)
+    ops.set_arm_power(arm.ON_PARKED)
+    assert pressed(panel, contract) == set()
+    assert panel.power_label.text() == ARM_AT_REST_TEXT
 
 
 def test_parking_for_the_screen_presses_park(panel, contract):

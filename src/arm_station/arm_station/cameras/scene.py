@@ -14,9 +14,9 @@ on the change, and never again until the next one: so the operator can turn
 it back to CAMERAS at any time and it stays there.
 
 - When a mission with a scene opens, since its scene is only on the screen.
-- When FLY ON THE SCREEN has switched to the arm on the screen (arm_power
+- When SWITCH TO SIMULATION has switched to the arm on the screen (arm_power
   reports TO_SCREEN, then ON_SCREEN), since the real arm is then resting and
-  the one being flown is in the simulation. And back to CAMERAS when USE THE
+  the one being flown is in the simulation. And back to CAMERAS when SWITCH TO
   REAL ARM has connected the real arm again. Only on a change SEEN, never on
   a first report: that is history replayed from a latched topic to a
   restarted station, as control_panel.set_arm_power treats it. And never on
@@ -66,7 +66,7 @@ class SceneDirector:
 
 
 class ScreenArmViews:
-    """Turns the cameras window with FLY ON THE SCREEN and USE THE REAL ARM."""
+    """Turns the cameras window with SWITCH TO SIMULATION and SWITCH TO REAL ARM."""
 
     def __init__(self, show_simulation, show_cameras):
         self._show_simulation = show_simulation

@@ -6,7 +6,7 @@
   none is open; arm_gazebo's twin_scene.py listens on the same name, and
   every seed's scene is a file arm_gazebo has.
 - The cameras window turns to SIMULATION when a mission with a scene opens
-  and when FLY ON THE SCREEN lands, once each; USE THE REAL ARM turns it
+  and when SWITCH TO SIMULATION lands, once each; SWITCH TO REAL ARM turns it
   back. Only on changes seen live.
 - The twin carries the tool on the real arm (cameras/twin.py), by the same
   table as scripts/arm_stack.sh.
@@ -173,7 +173,7 @@ def test_the_scene_follows_the_panels_own_signals(store, qapp):
     assert d.shown == ['simulation']
 
 
-# --- FLY ON THE SCREEN turns the window -------------------------------------------------
+# --- SWITCH TO SIMULATION turns the window ----------------------------------------------
 
 class Views:
     def __init__(self):
@@ -221,7 +221,7 @@ def test_a_first_report_is_history_and_turns_nothing():
 
 def test_the_station_opening_on_the_screen_arm_turns_nothing():
     # D-039: the arm switched on as the station opens comes up ON_SCREEN
-    # with nobody pressing FLY ON THE SCREEN; USE THE REAL ARM after it
+    # with nobody pressing SWITCH TO SIMULATION; SWITCH TO REAL ARM after it
     # leaves the window where it was too.
     v = Views()
     v.report(arm.UNKNOWN, arm.STARTING, arm.ON_SCREEN, arm.CONNECTING, arm.ON_PARKED)

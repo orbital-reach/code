@@ -369,7 +369,7 @@ def wake(arm):
     last = seq.wake(arm, arm.report)
     assert 'off' not in arm.calls, 'opening the station cut the power'
     assert 'swap:real' not in arm.calls, \
-        'opening the station connected the real arm; only USE THE REAL ARM may'
+        'opening the station connected the real arm; only SWITCH TO REAL ARM may'
     return last
 
 
@@ -383,7 +383,7 @@ def test_wake_powers_an_arm_whose_plug_is_off_and_stays_on_the_screen():
 
 
 def test_wake_waits_for_the_port_before_offering_the_real_arm():
-    """USE THE REAL ARM shows at ON_SCREEN: a relay started on a port still
+    """SWITCH TO REAL ARM shows at ON_SCREEN: a relay started on a port still
     held by nvgetty dies (D-024's cycle-1 bug)."""
     arm = FakeArm(plug_on=False, up=False, stack='mock', boots_after=45.0,
                   port_after=40.0)

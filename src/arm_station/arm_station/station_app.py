@@ -370,9 +370,9 @@ def main(argv=None) -> int:
         bridge.tool_changed.connect(sim_views.set_tool)
 
         # A mission's own simulation scene (D-038): named while the mission
-        # is open, for the twin's twin_scene to build. Opening one, and FLY
-        # ON THE SCREEN, turn the cameras window to SIMULATION once each;
-        # USE THE REAL ARM turns it back. cameras/scene.py has the rules.
+        # is open, for the twin's twin_scene to build. Opening one, and SWITCH
+        # TO SIMULATION, turn the cameras window to SIMULATION once each;
+        # SWITCH TO REAL ARM turns it back. cameras/scene.py has the rules.
         def show_group(group):
             return lambda: cameras_panel.set_group(group)
         scenes = SceneDirector(bridge.publish_sim_scene,
@@ -397,7 +397,8 @@ def main(argv=None) -> int:
         bridge.arm_power_changed.connect(shell.set_arm_power)
         shell.ops_view.control_panel.arm_power_requested.connect(
             bridge.request_arm_power)
-        # FLY ON THE SCREEN / USE THE REAL ARM, the same way (D-028).
+        # SWITCH TO SIMULATION / SWITCH TO REAL ARM, the same way (D-028). The
+        # button is in the ARM VIEW, but it asks through the panel.
         shell.ops_view.control_panel.screen_requested.connect(
             bridge.request_screen)
         # CLEAR SCAN asks the lidar's cloud_builder; the cloud emptying in
