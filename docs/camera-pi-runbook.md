@@ -4,7 +4,9 @@
 > from the OptiPlex over SSH. **Section 0's autostart is DONE and verified by a
 > cold boot**: the Pi was rebooted with nothing typed on it and came up with
 > both cameras publishing at 18.24 fps, `NRestarts=0`. Section 1 remains the
-> way to run it by hand. Section 6 is what remains unmeasured.
+> way to run it by hand. Section 6 is what remains unmeasured. **Section 7 (one
+> camera on the Pi's own monitor, for field-of-view checks) is NOT yet run on
+> the Pi**: written and tested on the OptiPlex 2026-10-22 with the Pi off.
 
 *Written 2026-09-29, as a handover.*
 
@@ -500,3 +502,123 @@ The operator switched the cameras on at the hub, and at 10:10:57 ports 1 and
   after roughly twenty, which is the question that actually matters for an exhibit.
 - **Recovery** (`camera-pipeline.md` section 5c) — unbind/rebind and power-cycling a
   wedged camera are still untested.
+
+## 7. One camera on the Pi's own monitor, away from the station
+
+> **NOT YET RUN ON THE PI.** `scripts/camera_peek.py` was written on 2026-10-22
+> and tested only on the OptiPlex, with the Pi switched off: a moving test
+> pattern stood in for the camera, and a plain file stood in for the screen
+> (1920x1080 at 16 bits a pixel, and 2560x1440 at 32 with padded rows). The
+> picture landed where it should, in the right colours, at 15 fps, and saving,
+> changing size, a missing camera and SIGTERM all behaved. What the Pi itself
+> will do is unknown until `--check` has run on it.
+
+For carrying the Pi, one camera, a monitor and a keyboard to the enclosure, to
+see what the lens covers from where it is mounted. No station, no network, no
+ROS. It is a field test, not part of the camera system.
+
+### What to bring
+
+| Bring | Why |
+|---|---|
+| The Pi and its power brick | |
+| A monitor, with a **micro-HDMI** cable or adapter | The Pi 4 has micro-HDMI ports only. Use the one next to the power socket. |
+| A plain keyboard. **No mouse** | Nothing uses a mouse. Backlit keyboards and mice on the Pi's own ports have helped brown this board out (`camera-pipeline.md` 6a). |
+| The camera | |
+| The hub and its brick, if there is a wall socket | Each camera declares 500 mA (`camera-pipeline.md` 6a). On the hub that comes off the hub's brick; plugged straight into the Pi, it comes off the Pi's supply, which logs under-voltage at every boot (section 5). Straight in has not been tried on this board; if you must, watch the power word on the status line. |
+
+### Before you leave, with the Pi on the network
+
+The script has to be on the Pi: push from the OptiPlex, then on the Pi
+`cd ~/arm_ws && git pull`. Then, from anywhere:
+
+```bash
+ssh orbitalreach@192.168.0.246 '~/arm_ws/scripts/camera_peek.py --check'
+```
+
+It draws nothing and stops nothing. It lists the
+tools, the screen's size and pixel layout, the cameras and their 4:3 sizes, and
+saves one picture per camera to `~/camera_peek/check_*.jpg`. A camera that
+`arm-cameras` holds reads **busy**, which is expected: a second reader cannot
+stream from it (section 0, "Running it by hand"). With a
+camera free, it also measures what the picture costs, in percent of one core.
+(On the OptiPlex, an x86: 17-18% for 640x480 drawn at 1920x1040. That says
+nothing about the Pi.)
+
+### At the enclosure
+
+1. Plug in the monitor, keyboard and camera (hub switched on, and that
+   camera's own switch on: section 5) **before** powering the Pi.
+   Plugging a monitor into a running Pi has not been tried here.
+2. Log in at the text prompt. There is no desktop; that is on purpose (section 0).
+3. Run `~/arm_ws/scripts/camera_peek.py`. It may ask two things first, and yes
+   is the answer to both:
+   - to stop `arm-cameras` until the next boot, since it can hold the cameras;
+   - to let you draw on the screen until the next boot (`sudo setfacl` on
+     `/dev/fb0`), if you are not in the `video` group. sudo asks for your
+     password.
+
+The picture fills the screen, with two lines of status under it:
+
+```
+Camera 1 of 1: USB port 1.1.1 (...)   640x480   15.0 fps on screen   power ok
+s save picture   n next camera   r next size   q quit
+```
+
+| Key | |
+|---|---|
+| `s` | saves the picture to `~/camera_peek/<date>_<time>_port-<port>_<size>.jpg`, as the camera sent it |
+| `r` | the camera's next 4:3 size |
+| `n` | the next camera |
+| `q` | quit; it lists what it saved |
+
+The power word appears only if the script finds the Pi's under-voltage sensor
+(`rpi_volt` in `/sys/class/hwmon`; not yet checked on this Pi). If it says
+`POWER LOW`, unplug whatever is on the Pi's own ports that need not be.
+
+`--test-pattern` shows a moving pattern with no camera, to check the monitor.
+
+**Afterwards:** `arm-cameras` stays stopped until the Pi reboots (or
+`sudo systemctl start arm-cameras`). Get the pictures back with
+`scp 'orbitalreach@192.168.0.246:camera_peek/*.jpg' .` once it is on the
+network again.
+
+### Why it is built this way
+
+The script's header has the full argument. In short:
+
+- **No desktop, so no window.** The picture goes straight into the Linux
+  framebuffer, `/dev/fb0`. `kmssink`, the usual way, is in
+  `gstreamer1.0-plugins-bad`, which the OptiPlex does not have (2026-10-22;
+  the Pi not checked). If a desktop is running, it opens a window instead.
+- **Decoding costs power.** The station never decodes JPEGs on the Pi, and the
+  Pi has hard-crashed while doing it (`camera-pipeline.md` 6a). This has to
+  decode, so it keeps at most 15 frames a second (`--fps`) and drops the rest
+  *before* decoding.
+- **4:3 sizes only.** This sensor's 16:9 modes are crops with a narrower view
+  (`camera-pipeline.md` s7). It starts at 640x480, `camera.launch.xml`'s
+  default, which `arm-cameras` runs.
+
+### A trap: logging in at the screen does not open `/dev/fb0`
+
+Measured on the OptiPlex, 2026-10-22, logged in at its desktop. Logging in at a
+seat gives you the cameras and the GPU through `systemd-logind`'s ACLs, and that
+is how the cameras work for a console login on the Pi (section 5). It does
+**not** give you the framebuffer:
+
+```
+/dev/fb0: crw-rw---- root video, no ACL;  /dev/dri/card1: user:orbitalreach:rw-
+```
+
+Ubuntu 24.04's `70-uaccess.rules` tags `video4linux` and `drm` devices, not
+`graphics`. So drawing on `/dev/fb0` takes the `video` group, and whether the
+Pi's user was ever added to it is not recorded: section 5 says to, nothing says
+it was done. The script asks for a grant until reboot rather than fail.
+
+### Still unknown
+
+- Whether 640x480 shows the same view as 1600x1200 on these cameras. Press
+  `r`, save one of each, and write the answer here.
+- The Pi's framebuffer layout, and what the picture costs there: `--check`
+  prints both.
+- Whether the Pi's user is in the `video` group.
