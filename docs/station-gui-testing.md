@@ -638,6 +638,15 @@ FileNotFoundError: [Errno 2] No such file or directory: '/tmp/.../ctl_b/arm_tele
 
 and the failure `test_the_park_pose_is_the_one_teleop_parks_at` (it reads
 `arm_hardware`'s teleop config). Any mutation run that way reads "caught".
+Seen again 2026-10-20 (the D-043 session), copying the whole
+`src/arm_station`: `test_arm_power.py` alone fails 3 in any copy,
+`test_the_park_pose_is_the_one_teleop_parks_at`,
+`test_with_a_gripper_the_park_pose_is_the_grippers_own` and
+`test_changing_to_the_lidar_saves_it_takes_its_park_and_restarts`. All three
+read `arm_hardware/config/mycobot_teleop.yaml` through `parents[2]` (the
+third by the code: with no file the tool change is refused, so the tool is
+never saved). The unbroken copy failed the same 3; the copy with the old
+`arm_sequence.py` failed those and 13 more, which were the catch.
 Copy the whole `src/arm_station`, symlink every other package in `src/` beside
 it, and **run the unbroken copy first**: it must pass (174 passed), or no catch
 means anything. Then list which tests failed under each mutation, because a
@@ -1230,6 +1239,8 @@ any conftest: `ROS_DOMAIN_ID=97`, `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`,
 and `FASTRTPS_DEFAULT_PROFILES_FILE` unset, with VS Code's snap variables
 removed. That works for any package and needs nothing in the tree; it is
 not a fix, because the next session has to remember it. Still not fixed.
+Run again 2026-10-20 (the D-043 session), the whole suite isolated the same
+way on domain 113: 1739 passed in 88 s. Still not fixed.
 
 ### Two kills that miss a ROS node without saying so (2026-10-01)
 
