@@ -2139,6 +2139,79 @@ the height of one tile. Both were caught by re-reading the draft against
 the output before the commit. Quote the run that matches the sentence,
 and only as much of it as was read.
 
+### Lessons from moving the screen-arm switch (2026-10-20)
+
+`329d46d` moved FLY ON THE SCREEN / USE THE REAL ARM out of the CONTROLS
+title row and into the ARM VIEW's, renamed SWITCH TO SIMULATION / SWITCH TO
+REAL ARM (D-028's note). The D-043 session had uncommitted edits in five of
+the files it touched.
+
+**Test your commit, not the tree, when a peer's work is in it.** Run from
+`src/`, the suite failed in the peer's half-renamed test:
+
+```
+AttributeError: module 'arm_station.power.arm_sequence' has no attribute 'FAILED_NOT_PARKED'
+```
+
+So the files to commit were built as HEAD plus this change only (CLAUDE.md,
+"stage yours alone from HEAD"), and the suite ran on a copy of the whole
+repo with them laid over it:
+
+```bash
+git archive HEAD | tar -x -C "$COPY"      # the whole repo: sibling packages and scripts/ come too
+cp -r "$STAGED"/. "$COPY"/                # HEAD plus your change, nothing of theirs
+ln -s ~/arm_ws/install "$COPY"/install    # not in git, and the launcher tests need it
+cd "$COPY"/src/arm_station
+python3 -c "import arm_station; print(arm_station.__file__)"   # must be the copy
+python3 -m pytest -q -p no:cacheprovider test/
+```
+
+Without the `install` link, 19 of `test_station_launcher.py`'s tests fail,
+every one with this:
+
+```
+error: /tmp/claude-1000/-home-orbitalreach-arm-ws/55975099-4dd6-4279-9ef0-397a4ffccc42/scratchpad/copy/install is missing - run 'colcon build' first.
+```
+
+That is the copy, not the change: with the link, that file gave 84 passed,
+and the suite 1734 passed in all. A whole-repo copy avoids the
+sibling-package trap above (the 2026-10-12 correction), but not this one.
+Read what failed before counting it as yours: 19 failures were one cause.
+
+**A new test can be unable to fail from its first run.**
+`test_back_from_the_screen_by_the_button_presses_nothing` checks that going
+back to the real arm by the ARM VIEW's button sends no HOME. Its first draft
+started at ON_SCREEN with nothing before it. But the panel presses HOME after
+CONNECTING only when TURN ARM ON asked for the arm (`_arm_power_wanted is
+True`), so with nobody having asked, it pressed nothing whatever the button
+did. Read before it ran, it was rewritten to start from TURN ARM ON and
+assert that HOME *was* pressed then: the bad path is shown to be reachable
+before the test says it is not taken. On a copy whose button emitted
+`screen_requested` itself, skipping `switch_screen`, it failed, and nothing
+else in its file did (1 failed, 61 passed). A test of "this does not
+happen" needs a setup where it would.
+
+**A button moved to another panel is on screen at other times.** The ARM
+VIEW is tucked away at opening (the welcome page), so SWITCH is out of sight
+until the drawer is out. In the CONTROLS' folded title row it was always in
+sight. Check when the new place is shown, not only where it is.
+
+**It also takes the new row's width.** Measured offscreen, in the theme,
+with the real arm connected and a rest pose known:
+
+| ARM VIEW title row | at `329d46d` | at `df55209` (D-044's ARM POSES menu) |
+|---|---|---|
+| gripper, 1280x800 | needs 750 px; mission pane 468 (628 when even) | needs 583; fits, 628 and 628 |
+| lidar, 1280x800 | not measured | needs 802; mission pane 416 |
+| lidar, 1680x1050 | not measured | needs 802; drawer 840, mission pane 816 |
+
+On `df55209`, SWITCH TO SIMULATION is 197 px of the lidar row's 802 (193 px
+wide, plus 4 of spacing): hidden, the row needs 605. At an even split the
+drawer's content measured 606 px on `329d46d`, so without SWITCH it would
+just fit (worked out from the two, not rendered). Step & scan and CLEAR
+SCAN are the 219 px the lidar row needs over the gripper's. D-044 changed
+the row between the two measurements, so each describes the commit named.
+
 ### Lessons from SET HOME and ARM POSES (2026-10-20)
 
 **`ps -C python3` cannot see a ROS node, and it said nothing was running
