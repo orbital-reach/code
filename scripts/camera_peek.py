@@ -21,13 +21,14 @@ Why it is built this way (docs/camera-pi-runbook.md section 7):
 - THE PI HAS NO DESKTOP. It boots to a text console (multi-user.target) on
   purpose, so there is no window to open. The picture is written straight
   into the Linux framebuffer, /dev/fb0, which needs nothing installed.
-  kmssink, the usual way, is in gstreamer1.0-plugins-bad, which the
-  OptiPlex does not have (checked 2026-10-22; the Pi not checked). If a
-  desktop IS running, it opens a window instead.
+  kmssink, the usual way, is in gstreamer1.0-plugins-bad, which neither
+  the OptiPlex nor the Pi has (checked 2026-10-22). If a desktop IS
+  running, it opens a window instead.
 - DECODING COSTS POWER, AND THIS BOARD'S SUPPLY HAS NO MARGIN. The Pi has
   hard-crashed while decoding camera JPEGs (camera-pipeline.md section 6a);
   the station never decodes on the Pi. This has to, so it decodes at most
-  --fps frames a second, and drops the rest BEFORE decoding them.
+  --fps frames a second (fewer for big sizes), and drops the rest BEFORE
+  decoding them.
 - 4:3 SIZES ONLY, unless asked. This sensor's 16:9 modes are crops with a
   narrower view (camera-pipeline.md section 7), so they would mislead a
   field-of-view check. The default, 640x480, is camera.launch.xml's
@@ -154,6 +155,21 @@ def area(size):
     return size[0] * size[1]
 
 
+DECODE_BUDGET = 800 * 600   # a frame this big or smaller gets the full --fps
+
+
+def decode_fps(size, fps):
+    """Frames a second to decode and show at this size.
+
+    Decoding is the load that has crashed this Pi, and it grows with the
+    picture's area, so frames bigger than 800x600 get proportionally fewer:
+    1600x1200 gets 3 of 15, and 2592x1944 and the full 3264x2448 sensor get
+    1. A field-of-view check does not need more. The budget is a CHOICE, not
+    a measurement of what the Pi can take.
+    """
+    return max(1, min(fps, fps * DECODE_BUDGET // area(size)))
+
+
 def four_by_three(camera):
     return sorted((s for s in camera.modes if s[0] * 3 == s[1] * 4), key=area)
 
@@ -174,12 +190,12 @@ def next_size(camera, current):
 
 # ---------------------------------------------------------------- pipeline
 
-def source_pipeline(camera, size):
+def source_pipeline(camera, size, test_fps=15):
     w, h = size
     if camera.device is None:
-        # 15 a second, not 30: jpegenc runs before videorate can drop any
+        # only as many as are shown: jpegenc runs before videorate can drop any
         return (f'videotestsrc is-live=true pattern=smpte horizontal-speed=2 '
-                f'! video/x-raw,width={w},height={h},framerate=15/1 '
+                f'! video/x-raw,width={w},height={h},framerate={test_fps}/1 '
                 f'! jpegenc')
     caps = f'image/jpeg,width={w},height={h}'
     rate = max(camera.modes.get(size, []), default=0)
@@ -196,7 +212,7 @@ def picture_pipeline(camera, size, fps, shot_dir, sink):
     the Pi falls behind, so the picture stays current. shot_dir keeps the
     last few JPEGs, undecoded, for s to save.
     """
-    return (f'{source_pipeline(camera, size)} '
+    return (f'{source_pipeline(camera, size, fps)} '
             f'! videorate drop-only=true max-rate={fps} ! tee name=t '
             f't. ! queue leaky=downstream max-size-buffers=1 '
             f'! multifilesink location={shot_dir}/f%06d.jpg max-files=4 '
@@ -478,8 +494,8 @@ def offer_screen_access(path):
     screen does NOT open it to you: Ubuntu 24.04's 70-uaccess.rules tags
     video4linux and drm devices for whoever holds the seat, not the
     framebuffer (read on the OptiPlex 2026-10-22; the Pi has the same
-    release). So it takes the video group, and whether the Pi's user was
-    ever added to it is not recorded (runbook section 5 says to).
+    release). So it takes the video group. The Pi's user is in it (2026-10-22),
+    so this is for another board or user.
     """
     if os.access(path, os.W_OK):
         return True
@@ -621,7 +637,8 @@ class Viewer:
             sink = framebuffer_sink(self.fb.fmt, self.rect)
         else:
             sink = WINDOW_SINK
-        cmd = gst_command(picture_pipeline(camera, self.size, self.fps,
+        cmd = gst_command(picture_pipeline(camera, self.size,
+                                           decode_fps(self.size, self.fps),
                                            self.shot_dir, sink))
         proc = subprocess.Popen(
             cmd, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE,
@@ -704,7 +721,8 @@ class Viewer:
                     redraw = True
                 if redraw and self.screen.vt and not failed:
                     self.screen.status([
-                        f'{where}   {rate:.1f} fps on screen'
+                        f'{where}   {rate:.1f} fps on screen (at most '
+                        f'{decode_fps(self.size, self.fps)} at this size)'
                         f'{power_note(self.alarm)}',
                         KEYS + (f'      {message}' if message else '')])
                     redraw = False
@@ -832,7 +850,8 @@ def measure_cost(grabbed, args, geometry):
     # picture_rect only needs the size; 16 px is the usual console font
     rect = picture_rect(types.SimpleNamespace(xres=xres, yres=yres), yres // 16)
     with tempfile.TemporaryDirectory(prefix='camera_peek_') as tmp:
-        cmd = gst_command(picture_pipeline(camera, size, args.fps, tmp,
+        fps = decode_fps(size, args.fps)
+        cmd = gst_command(picture_pipeline(camera, size, fps, tmp,
                                            framebuffer_sink(fmt, rect)))
         frame = rect.w * rect.h * bits // 8
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
@@ -865,7 +884,7 @@ def measure_cost(grabbed, args, geometry):
     cpu = 100 * (usage.ru_utime + usage.ru_stime) / wall
     print(f'Cost of the picture at {size[0]}x{size[1]}, drawn {rect.w}x{rect.h} '
           f'on {note}: {cpu:.0f}% of one core, {total / frame / wall:.1f} fps '
-          f'(measured {wall:.0f} s, up to {args.fps} fps)')
+          f'(measured {wall:.0f} s, up to {fps} fps)')
 
 
 # ---------------------------------------------------------------- main
@@ -893,8 +912,9 @@ def parse_args(argv):
     p.add_argument('--size', type=parse_size, default=DEFAULT_SIZE,
                    help='starting size, default 640x480, the station\'s')
     p.add_argument('--fps', type=int, default=DEFAULT_FPS,
-                   help='most pictures a second to decode and show '
-                        '(default %(default)s)')
+                   help='most pictures a second to decode and show, at '
+                        '800x600 or smaller; bigger sizes get proportionally '
+                        'fewer (default %(default)s)')
     p.add_argument('--display', choices=('auto', 'console', 'window'),
                    default='auto',
                    help='console draws on the Pi\'s screen with no desktop; '
