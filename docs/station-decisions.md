@@ -2393,3 +2393,11 @@ them (drop down????)"
 pose, say), which would want named poses rather than two fixed ones; or
 operators who never find GO TO REST POSE inside a menu before TURN ARM OFF,
 whose warning now says where it is.
+
+### D-045 · SWITCH TO SIMULATION leaves the real arm where it is, with a warning and the PIN
+*2026-10-22. Claimed; the entry is being written.*
+
+The operator: "when i press "switch to simulation" i dont want the arm to
+either auto home or auto move to rest pose. as with turning the arm off, i
+rather want a warning displayed instead, and maybe also a password (maybe
+also make turning the arm off password protected if it isnt already)"
