@@ -82,9 +82,8 @@ ARM_POWER_OFF = 'ARM_POWER_OFF'
 ARM_POWER_STARTING = 'ARM_POWER_STARTING'
 ARM_POWER_STOPPING = 'ARM_POWER_STOPPING'
 ARM_POWER_FAILED = 'ARM_POWER_FAILED'
-# Parking, for the screen arm (TURN ARM OFF does not park, D-043); and the
-# screen arm itself, with the real arm on and resting (D-028).
-ARM_PARKING = 'ARM_PARKING'
+# The screen arm, with the real arm on, left where it was (D-028, D-045).
+# Nothing parks the arm by itself since D-045, so ARM_PARKING went with it.
 ARM_ON_SCREEN = 'ARM_ON_SCREEN'
 ARM_SCREEN_FAILED = 'ARM_SCREEN_FAILED'
 # The game controller switched on or off with its Logitech button, or gone
@@ -109,7 +108,6 @@ EVENT_CODES = (
     ARM_POWER_STARTING,
     ARM_POWER_STOPPING,
     ARM_POWER_FAILED,
-    ARM_PARKING,
     ARM_ON_SCREEN,
     ARM_SCREEN_FAILED,
     GAMEPAD_ON,

@@ -3293,6 +3293,11 @@ Two more things a cold boot showed:
   is cut.** From a resting pose there is nothing to see. It decides whether an
   arm that is not parked sags during the 30 s wait. Since D-043 (2026-10-20)
   TURN ARM OFF does cut an arm that is not parked, so this now matters.
+- **Whether an arm left standing keeps holding while the station flies the
+  screen arm.** Since D-045 (2026-10-22) SWITCH TO SIMULATION leaves it
+  switched on where it is, with its stack stopped, so nothing reads its
+  joints for as long as the screen arm is flown. Nor is servo heat known for
+  an outstretched arm held that long.
 - **Whether power-on twitches a joint that is carrying load.** In the resting
   pose nothing moved; the servos "energise and hold wherever they are"
   (section 6), but that was not watched for a twitch.

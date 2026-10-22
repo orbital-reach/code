@@ -4,8 +4,9 @@
     change(parent)          change the PIN, after the current one
 
 What asks, today: TURN ARM OFF (control_panel), SHUT DOWN (shell), the TOOL
-dropdown (views), and the mission Options menu's New, Edit and Delete
-(mission_view), which also carries Change PIN. A new protected action is one
+dropdown, SWITCH TO SIMULATION (D-045), SET HOME and SET REST POSE (views),
+and the mission Options menu's New, Edit and Delete and its music and Lunar
+Lander items (mission_view), which also carries Change PIN. A new protected action is one
 `if not pin_dialog.require(self, 'what it does'): return` at its start.
 
 A DIALOG, ON PURPOSE. The station otherwise avoids modal boxes in front of a
@@ -29,7 +30,8 @@ TITLES = {ENTER: 'PIN NEEDED', SET: 'CHOOSE A STATION PIN', CHANGE: 'CHANGE THE 
 ENTER_PROMPT = 'Enter the station PIN to {what}.'
 SET_PROMPT = ('No station PIN is set yet. Choose one to {what}: '
               '4 letters or numbers. Grown-ups will need it to turn the arm '
-              'off, shut the station down, change the tool and edit missions.')
+              'off, switch to the simulation, shut the station down, change '
+              'the tool and edit missions.')
 CHANGE_PROMPT = 'Enter the current PIN, then the new one twice.'
 WRONG = 'That is not the PIN. Try again.'
 INVALID = 'A PIN is 4 letters or numbers.'

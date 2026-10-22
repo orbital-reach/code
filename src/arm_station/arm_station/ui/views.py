@@ -98,17 +98,18 @@ HOME_RESULTS = {
     'NOT_SAVED': 'Home could not be saved. Nothing was changed.',
 }
 # The arm's resting pose for the tool fitted (D-035). SET makes it where the
-# arm is now; GO presses PARK, as SWITCH TO SIMULATION does. In ARM POSES
-# since D-044; they were two buttons of their own.
+# arm is now; GO presses PARK. In ARM POSES since D-044; they were two
+# buttons of their own.
 REST_SET_TEXT = 'SET REST POSE'
 REST_SET_TOOLTIP = 'Make where the arm is now its resting pose with this tool'
 REST_GO_TEXT = 'GO TO REST POSE'
 REST_GO_TOOLTIP = 'Send the arm home, then down into its resting pose'
 REST_CONFIRM = ('Make where the arm is now its rest pose with: {name}?\n\n'
-                'GO TO REST POSE and SWITCH TO SIMULATION will bring the arm '
-                'here from now on, home first and then straight down. TURN ARM '
-                'OFF and SHUT DOWN switch it off wherever it is. Whether it '
-                'stays put here when its power is cut is up to you.')
+                'GO TO REST POSE will bring the arm here from now on, home '
+                'first and then straight down. TURN ARM OFF and SHUT DOWN '
+                'switch it off wherever it is, and SWITCH TO SIMULATION '
+                'leaves it wherever it is. Whether it stays put here when its '
+                'power is cut is up to you.')
 REST_TITLE = 'Rest pose'
 REST_TOOL_WORDS = {'flexible_gripper': 'the gripper', 'lidar': 'the lidar',
                    'magnet': 'the magnet', 'none': 'no tool'}
@@ -128,25 +129,34 @@ REST_RESULTS = {
     'NOT_SAVED': 'The rest pose could not be saved. Nothing was changed.',
 }
 # Which arm the controls fly (D-028): the real one, or the one on the screen
-# while the real one rests, switched on. A grown-up's button like TURN ARM
-# OFF, in the ARM VIEW because that is the arm it changes (the operator's
-# choice, 2026-10-20; it was FLY ON THE SCREEN / USE THE REAL ARM in the
-# CONTROLS title row). It only asks, and what it says follows arm_power's
-# report. "Switch to" says it is where the button goes, not where you are.
+# while the real one stays switched on. In the ARM VIEW because that is the
+# arm it changes (the operator's choice, 2026-10-20; it was FLY ON THE SCREEN
+# / USE THE REAL ARM in the CONTROLS title row). It only asks, and what it
+# says follows arm_power's report. "Switch to" says it is where the button
+# goes, not where you are.
+#
+# To the screen is a grown-up's, like TURN ARM OFF (D-045): the PIN, then a
+# warning, because the real arm is left wherever it is, not parked, and an
+# arm that is not resting falls if its power goes. Back to the real arm asks
+# no PIN, like TURN ARM ON: since D-039 it is how every day reaches the arm.
 SCREEN_TO_TEXT = 'SWITCH TO SIMULATION'
 SCREEN_BACK_TEXT = 'SWITCH TO REAL ARM'
-SCREEN_TO_TOOLTIP = 'Fly the arm on the screen; the real arm rests, switched on'
-SCREEN_BACK_TOOLTIP = 'Connect the real arm again, where it rests'
+SCREEN_TO_TOOLTIP = 'Fly the arm on the screen; the real arm stays on, where it is'
+SCREEN_BACK_TOOLTIP = 'Connect the real arm again, where it is'
 SCREEN_TO_TITLE = 'Switch to simulation'
 SCREEN_BACK_TITLE = 'Switch to the real arm'
 SCREEN_TO_CONFIRM = ('Switch to the simulation?\n\n'
                      'The controls fly the arm on the screen. The real arm '
-                     'moves to its resting position by itself and stays there, '
-                     'switched on. Keep hands clear of it.')
+                     'stays switched on where it is. It does NOT move to its '
+                     'resting position first. If its power goes while it is not '
+                     'resting - TURN ARM OFF, SHUT DOWN or a power cut - it goes '
+                     'limp and may fall and damage itself. Keep hands clear of it.'
+                     '\n\nTo rest it first, press No, then GO TO REST POSE in '
+                     'ARM POSES.')
 SCREEN_BACK_CONFIRM = ('Switch to the real arm?\n\n'
-                       'The station connects to it again, in its resting '
-                       'position. Nothing you flew on the screen is repeated. '
-                       'Press Go home when you are ready to fly it.')
+                       'The station connects to it again, where it is now. It '
+                       'does not move by itself, and nothing you flew on the '
+                       'screen is repeated.')
 STEP_MODE_TEXT = 'Step && scan'
 STEP_MODE_TOOLTIP = ('On: the arm moves in short steps and stops to scan, '
                      'and only still scans are kept. Off: it moves normally '
@@ -432,18 +442,26 @@ class OpsView(QWidget):
             SCREEN_BACK_TOOLTIP if on_screen else SCREEN_TO_TOOLTIP)
 
     def request_screen(self) -> bool:
-        """Ask, after a confirmation, for whatever SWITCH offers."""
+        """Ask, after a confirmation, for whatever SWITCH offers.
+
+        To the screen asks for the PIN first (D-045); back to the real arm
+        does not.
+        """
         state = self.control_panel.arm_power
         if state not in arm_sequence.POWERED:
             return False
         to_screen = state != arm_sequence.ON_SCREEN
+        if to_screen and not pin_dialog.require(self, 'switch to the simulation'):
+            return False
         if not self.confirm_screen(to_screen):
             return False
         self.control_panel.switch_screen(to_screen)
         return True
 
     def _confirm_screen(self, to_screen) -> bool:
-        answer = QMessageBox.question(
+        # To the screen is a warning box, as TURN ARM OFF's is (D-045).
+        ask = QMessageBox.warning if to_screen else QMessageBox.question
+        answer = ask(
             self, SCREEN_TO_TITLE if to_screen else SCREEN_BACK_TITLE,
             SCREEN_TO_CONFIRM if to_screen else SCREEN_BACK_CONFIRM,
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)

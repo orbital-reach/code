@@ -131,23 +131,23 @@ same for the arm (D-026); both start before the stack.
 The two `arm` topics are TURN ARM ON / TURN ARM OFF (D-024), on the same
 pattern: the request is never latched, the state is one code from
 `power/arm_sequence.py`, and the button is drawn from it alone. The GUI does
-two more things on its own, through its `/joy` frame like any press: **PARK**
-(button 18) when the state enters `PARKING`, and **HOME** when `CONNECTING`
-becomes `ON_PARKED`, and only on a transition it saw happen - and HOME only
-when this station asked for ON (D-026: an arm the icon switched on stays at
-rest). A first report is
-history replayed from a latched topic and presses nothing. `arm_power` exists
+one more thing on its own, through its `/joy` frame like any press: **HOME**
+when `CONNECTING` becomes `ON_PARKED`, only on a transition it saw happen,
+and only when this station asked for ON (D-026: an arm the icon switched on
+stays at rest). A first report is history replayed from a latched topic and
+presses nothing. Until 2026-10-22 it also pressed PARK on `PARKING`; nothing
+parks the arm by itself since D-045, and the state is gone. `arm_power` exists
 only where `ros.env` has `ARM_HARDWARE=mycobot` and `ARM_PLUG_NODE`; without
 it the button is not shown.
 
 **`/station/arm/screen_request` is SWITCH TO SIMULATION / SWITCH TO REAL ARM**
 (D-028), in the ARM VIEW's title row since 2026-10-20 (it was FLY ON THE
-SCREEN / USE THE REAL ARM, in the CONTROLS'), on the same pattern and never latched either. True parks the real arm
-(PARKING, so the GUI presses PARK as for OFF), swaps the station to mock, and
-reports `ON_SCREEN`. False reports `CONNECTING`, then `ON_PARKED`, and the GUI
-presses nothing. `ON_SCREEN` is in `POWERED` (TURN ARM OFF is offered, and
-SHUT DOWN turns it off) but not in `CONNECTED`. OFF never says PARKING
-(D-043), and the screen never says it to an arm already parked.
+SCREEN / USE THE REAL ARM, in the CONTROLS'), on the same pattern and never latched either. True swaps the station to
+mock and leaves the real arm switched on where it is (D-045: not parked; the
+GUI asks for the PIN and warns first), and reports `ON_SCREEN`. False
+reports `CONNECTING`, then `ON_PARKED` if the arm is resting or `ON` if not,
+and the GUI presses nothing. `ON_SCREEN` is in `POWERED` (TURN ARM OFF is
+offered, and SHUT DOWN turns it off) but not in `CONNECTED`.
 
 **`/station/gamepad/joy` is the gamepad as its reader sees it, never `/joy`**
 (D-027). Its indices are SDL's standard gamepad layout, not the `/joy`

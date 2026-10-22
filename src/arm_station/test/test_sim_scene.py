@@ -188,7 +188,7 @@ class Views:
 
 def test_flying_on_the_screen_shows_the_simulation_once():
     v = Views()
-    v.report(arm.ON, arm.CHECKING, arm.PARKING, arm.TO_SCREEN, arm.ON_SCREEN)
+    v.report(arm.ON, arm.CHECKING, arm.TO_SCREEN, arm.ON_SCREEN)
     assert v.turned == ['simulation']
     v.report(arm.ON_SCREEN, arm.ON_SCREEN)
     assert v.turned == ['simulation'], 'a repeated report changes nothing'
@@ -202,8 +202,9 @@ def test_using_the_real_arm_again_shows_the_cameras():
 
 def test_turning_the_arm_off_from_the_screen_leaves_the_window_alone():
     v = Views()
-    v.report(arm.ON, arm.TO_SCREEN, arm.ON_SCREEN, arm.CONNECTING, arm.PARKING,
-             arm.STOPPING, arm.OFF)
+    # OFF from the screen connects nothing first (D-043).
+    v.report(arm.ON, arm.TO_SCREEN, arm.ON_SCREEN, arm.CHECKING, arm.STOPPING,
+             arm.OFF)
     assert v.turned == ['simulation']
     v.report(arm.STARTING, arm.CONNECTING, arm.ON_PARKED)
     assert v.turned == ['simulation'], 'TURN ARM ON was never the screen button'

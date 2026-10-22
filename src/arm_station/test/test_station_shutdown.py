@@ -60,7 +60,7 @@ def test_the_arm_goes_off_first_and_the_cameras_only_after():
     assert run.plan() == (sd.ARM, sd.CAMERAS)
     assert run.start()
     assert asked == [sd.ARM]
-    play(run, sd.ARM, arm.CHECKING, arm.PARKING, arm.STOPPING)
+    play(run, sd.ARM, arm.CHECKING, arm.STOPPING)
     assert asked == [sd.ARM], 'the cameras were asked before the arm was off'
     play(run, sd.ARM, arm.OFF)
     assert asked == [sd.ARM, sd.CAMERAS]
@@ -166,10 +166,10 @@ def test_a_node_that_goes_quiet_part_way_is_given_up_on():
     run, _, clock = make_run()
     play(run, sd.ARM, arm.ON)
     run.start()
-    play(run, sd.ARM, arm.CHECKING, arm.PARKING)
+    play(run, sd.ARM, arm.CHECKING, arm.STOPPING)
     clock.t = sd.LIMIT_S[sd.ARM] - 1
     run.check()
-    assert run.running, 'a slow park was cut short'
+    assert run.running, 'a slow shutdown was cut short'
     clock.t = sd.LIMIT_S[sd.ARM] + 1
     run.check()
     assert run.failure == (sd.ARM, sd.NO_ANSWER)
@@ -180,7 +180,7 @@ def test_the_limits_never_cut_a_slow_but_working_node_short():
     The literal timeouts are arm_power.py's subprocess calls (stack_mode 30 s,
     swap_stack 180 s, ssh 30 s) and camera_pi_power.py's ssh (30 s)."""
     chip = plug.CHIP_TOOL_TIMEOUT_S
-    arm_worst = (chip + 30 + arm.PARK_TIMEOUT_S + 180 + 30 + arm.STOP_TIMEOUT_S
+    arm_worst = (chip + 30 + 180 + 30 + arm.STOP_TIMEOUT_S
                  + arm.HALT_SETTLE_S + arm.PLUG_TRIES * chip
                  + 4 * arm.POLL_S)
     camera_worst = (chip + 30 + camera.STOP_TIMEOUT_S + camera.HALT_SETTLE_S
@@ -236,8 +236,8 @@ def test_while_switching_the_line_is_the_nodes_own_words():
     play(run, sd.ARM, arm.ON)
     run.start()
     assert page.device_line(run, sd.ARM) == f'Real arm: {page.SWITCHING_WORDS}'
-    play(run, sd.ARM, arm.CHECKING, arm.PARKING)
-    assert 'resting position' in page.device_line(run, sd.ARM)
+    play(run, sd.ARM, arm.CHECKING, arm.STOPPING)
+    assert 'switching off' in page.device_line(run, sd.ARM)
 
 
 # --- the station -----------------------------------------------------------------
@@ -340,9 +340,8 @@ def test_a_whole_shut_down_from_the_button(station, contract):
     assert station.cameras_asked == []
 
     station.shell.set_arm_power(arm.CHECKING)
-    station.shell.set_arm_power(arm.PARKING)
-    # TURN ARM OFF's own press, under the page: /joy is how the arm parks.
-    assert 'park' in station.pressed(contract)
+    # Nothing is pressed: OFF switches the arm off where it is (D-043).
+    assert 'park' not in station.pressed(contract)
     station.shell.set_arm_power(arm.STOPPING)
     assert station.cameras_asked == []
     station.shell.set_arm_power(arm.OFF)
@@ -564,8 +563,7 @@ def test_a_whole_shut_down_with_the_lights_closes_only_once_they_are_off(station
     station.shell.set_lights_power(lights.ONLINE)
     station.shell.ops_view.shutdown_button.click()
     station.shell.set_arm_power(arm.CHECKING)
-    station.shell.set_arm_power(arm.PARKING)
-    assert 'park' in station.pressed(contract)
+    station.shell.set_arm_power(arm.STOPPING)
     station.shell.set_arm_power(arm.OFF)
     station.shell.set_camera_pi_power(camera.STOPPING)
     assert lights_asked == []

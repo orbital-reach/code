@@ -1879,6 +1879,18 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
     go already at the halt, are not measured (`mycobot-hardware.md` s13).
   - [ ] The physical panel's key-off (D-040) runs SHUT DOWN with no box to warn
     in: decide what it does with an arm that is not resting.
+- [x] **SWITCH TO SIMULATION leaves the real arm where it is** (2026-10-22,
+  D-045, asked by the operator): no PARKING, no HOME. It asks for the PIN, then
+  warns in a box like TURN ARM OFF's: the arm stays switched on where it is,
+  may fall if its power goes while it is not resting, and GO TO REST POSE
+  rests it first. SWITCH TO REAL ARM asks no PIN and comes back ON (or
+  ON_PARKED if resting), pressing nothing. PARKING, its log line and the
+  panel's PARK press on it are gone: nothing sent it any more. Tests and
+  fakes only; the new tests fail against the old code (checked in a copy).
+  - [ ] Not run on the arm: to the screen from an arm standing up, then back.
+    Whether it holds, unwatched, as long as the screen arm is flown is not
+    measured.
+  - [ ] The physical panel's T4 real-arm switch (D-040) has no box to warn in.
 - [x] **SET HOME and GO HOME, in one ARM POSES menu** (2026-10-20, D-044, asked by
   the operator): the ARM VIEW's SET REST POSE and GO TO REST POSE buttons became
   one menu with GO HOME, GO TO REST POSE, SET HOME and SET REST POSE. SET HOME is
@@ -1972,8 +1984,8 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
   - [x] To the screen, from a parked arm, on the arm (2026-10-12, the
     operator): no PARKING, ON_SCREEN in 0.63 s. That is `arm_stack.sh mock`
     returning, with the mock stack still starting in the background.
-  - [ ] On the arm: to the screen from an arm that is not parked (PARKING,
-    then the swap); USE THE REAL ARM; OFF from the screen. The operator
+  - [ ] On the arm: to the screen from an arm that is not parked (no PARKING
+    since D-045: it is left where it is); USE THE REAL ARM; OFF from the screen. The operator
     presses, or an assistant does with the user's pasted approval
     (CLAUDE.md). Time the swap back.
   - [ ] ON_SCREEN is said before the screen arm is up. Measure how long the

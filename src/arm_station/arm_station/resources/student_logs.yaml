@@ -176,22 +176,14 @@ ARM_POWER_STARTING:
 ARM_POWER_STOPPING:
   title: "REAL ARM SWITCHING OFF"
   detail: >-
-    The real arm is in its resting position and is switching off. Keep hands
-    away from it.
-  manual_page: 4
-
-ARM_PARKING:
-  title: "REAL ARM GOING TO REST"
-  detail: >-
-    The real arm is moving to its resting position by itself. Keep hands away
-    from it.
+    The real arm is switching off where it is. Keep hands away from it.
   manual_page: 4
 
 ARM_ON_SCREEN:
   title: "FLYING THE ARM ON THE SCREEN"
   detail: >-
-    The real arm is switched on and resting. What you fly now moves only the
-    arm on the screen.
+    The real arm is switched on, left where it was. What you fly now moves
+    only the arm on the screen.
   manual_page: 4
 
 ARM_SCREEN_FAILED:

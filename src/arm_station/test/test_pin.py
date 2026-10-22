@@ -194,6 +194,32 @@ def test_shut_down_needs_the_pin(qapp, contract, refused, monkeypatch):
     assert refused == ['shut the station down']
 
 
+def test_switch_to_simulation_needs_the_pin(qapp, contract, refused):
+    """It leaves the real arm where it is, not parked (D-045)."""
+    from arm_station.ui.views import OpsView
+    ops = OpsView(contract=contract,
+                  scheme=sch.load(sch.DEFAULT_SCHEME, contract=contract))
+    ops.set_arm_power(arm.ON)
+    ops.confirm_screen = lambda to_screen: pytest.fail('confirmed')
+    sent = []
+    ops.control_panel.screen_requested.connect(sent.append)
+    assert ops.request_screen() is False
+    assert refused == ['switch to the simulation'] and sent == []
+
+
+def test_switch_to_real_arm_does_not_need_the_pin(qapp, contract, refused):
+    """Like TURN ARM ON: it is how every day reaches the real arm (D-039)."""
+    from arm_station.ui.views import OpsView
+    ops = OpsView(contract=contract,
+                  scheme=sch.load(sch.DEFAULT_SCHEME, contract=contract))
+    ops.set_arm_power(arm.ON_SCREEN)
+    ops.confirm_screen = lambda to_screen: True
+    sent = []
+    ops.control_panel.screen_requested.connect(sent.append)
+    assert ops.request_screen() is True
+    assert refused == [] and sent == [False]
+
+
 def test_changing_the_tool_needs_the_pin(qapp, refused):
     from arm_station.ui.views import OpsView
     ops = OpsView()

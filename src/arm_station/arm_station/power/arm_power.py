@@ -372,8 +372,8 @@ class ArmPower(Node):
         if park is None:
             raise RuntimeError(
                 f'no usable {park_key(end_effector)} in {teleop_config}: '
-                'without the park pose this node could never tell that the arm '
-                'is resting before the screen arm takes over')
+                'without the park pose this node could never tell whether the '
+                'arm is resting')
 
         self._stop = threading.Event()
         self._requested = threading.Event()

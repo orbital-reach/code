@@ -2,8 +2,9 @@
 
 All offscreen. The button follows arm_power's report and never the click,
 like RESTART CAMERAS. The part worth more than the rest is WHEN the panel
-presses PARK or HOME on its own: only on a transition it saw happen, never on
-a first report, which is history replayed from a latched topic.
+presses HOME on its own: only on a transition it saw happen, never on a
+first report, which is history replayed from a latched topic. It pressed
+PARK on PARKING too, until D-045 took parking out of SWITCH TO SIMULATION.
 """
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from arm_station.ui.control_panel import (ARM_AT_REST_TEXT, ARM_OFF_CONFIRM,
                                           ARM_ON_TEXT, ARM_POWER_STATUS,
                                           ARM_WAIT_TEXT, ControlPanel)
 from arm_station.ui.views import (OpsView, POSES_TEXT, REST_GO_TEXT, SCREEN_BACK_TEXT,
-                                  SCREEN_TO_TEXT)
+                                  SCREEN_TO_CONFIRM, SCREEN_TO_TEXT)
 
 TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
                    / 'arm_teleop' / 'config' / 'joy_contract.yaml')
@@ -166,21 +167,6 @@ def test_while_it_switches_off_the_line_says_keep_clear(panel):
 
 # --- what it presses on its own ------------------------------------------------
 
-def test_parking_seen_live_presses_park_once(panel, contract):
-    panel.set_arm_power(arm.ON)
-    panel.set_arm_power(arm.CHECKING)
-    panel.set_arm_power(arm.PARKING)
-    assert pressed(panel, contract) == {'park'}
-    panel.set_arm_power(arm.PARKING)                 # a latched repeat
-    assert pressed(panel, contract) == set()
-
-
-def test_a_first_report_of_parking_presses_nothing(panel, contract):
-    """A restarted station must not replay a press from a latched topic."""
-    panel.set_arm_power(arm.PARKING)
-    assert pressed(panel, contract) == set()
-
-
 def test_turn_arm_on_ends_by_pressing_home(panel, contract, monkeypatch):
     """Its confirmation said the arm would move to its home position."""
     panel.set_arm_power(arm.OFF)
@@ -209,9 +195,9 @@ def test_an_arm_the_icon_switched_on_stays_at_rest(panel, contract):
 
 def test_the_at_rest_line_goes_when_the_arm_goes_off(panel):
     for state in (arm.STARTING, arm.CONNECTING, arm.ON_PARKED, arm.CHECKING,
-                  arm.PARKING):
+                  arm.STOPPING):
         panel.set_arm_power(state)
-    assert panel.power_label.text() == ARM_POWER_STATUS[arm.PARKING]
+    assert panel.power_label.text() == ARM_POWER_STATUS[arm.STOPPING]
     panel.set_arm_power(arm.OFF)
     panel.set_arm_power(arm.ON)
     assert panel.power_label.text() != ARM_AT_REST_TEXT
@@ -253,12 +239,11 @@ def test_the_log_says_each_change_once():
     model = LogModel()
     lines = [model.note_arm_power(s) for s in
              (arm.OFF, arm.CHECKING, arm.STARTING, arm.CONNECTING, arm.ON_PARKED,
-              arm.ON, arm.PARKING, arm.STOPPING, arm.OFF)]
+              arm.ON, arm.CHECKING, arm.STOPPING, arm.OFF)]
     said = [entry.code for entry in lines if entry is not None]
-    # Parking has its own line since D-028: it is not always on the way off.
     assert said == [codes.ARM_POWER_OFF, codes.ARM_POWER_STARTING,
-                    codes.ARM_POWER_ON, codes.ARM_PARKING,
-                    codes.ARM_POWER_STOPPING, codes.ARM_POWER_OFF]
+                    codes.ARM_POWER_ON, codes.ARM_POWER_STOPPING,
+                    codes.ARM_POWER_OFF]
 
 
 @pytest.mark.parametrize('state', sorted(arm.FAILED))
@@ -290,7 +275,7 @@ def screen_asks(panel):
 
 
 @pytest.mark.parametrize('state', [None, arm.UNKNOWN, arm.OFF, arm.CHECKING,
-                                   arm.PARKING, arm.TO_SCREEN, arm.CONNECTING,
+                                   arm.TO_SCREEN, arm.CONNECTING,
                                    arm.FAILED_SCREEN, arm.FAILED_CONNECT])
 def test_the_screen_button_shows_only_while_the_real_arm_is_on(ops, state):
     if state is not None:
@@ -351,13 +336,44 @@ def test_back_from_the_screen_by_the_button_presses_nothing(ops, contract):
     assert panel.power_label.text() == ARM_AT_REST_TEXT
 
 
-def test_parking_for_the_screen_presses_park(panel, contract):
-    """The same PARK as TURN ARM OFF's: arm_power says PARKING and waits."""
+def test_to_the_screen_presses_nothing(panel, contract):
+    """The real arm is left where it is (D-045): no PARK, no HOME."""
     panel.set_arm_power(arm.ON)
     panel.switch_screen(True)
-    panel.set_arm_power(arm.CHECKING)
-    panel.set_arm_power(arm.PARKING)
-    assert pressed(panel, contract) == {'park'}
+    for state in (arm.CHECKING, arm.TO_SCREEN, arm.ON_SCREEN):
+        panel.set_arm_power(state)
+        assert pressed(panel, contract) == set()
+
+
+def test_to_the_screen_is_a_warning_and_back_is_a_question(ops, monkeypatch):
+    """As TURN ARM OFF's box is (D-043): the arm is left where it is (D-045)."""
+    from PyQt5.QtWidgets import QMessageBox
+    boxes = []
+    monkeypatch.setattr(QMessageBox, 'warning',
+                        lambda *args: boxes.append('warning') or QMessageBox.No)
+    monkeypatch.setattr(QMessageBox, 'question',
+                        lambda *args: boxes.append('question') or QMessageBox.No)
+    ops.set_arm_power(arm.ON)
+    assert not ops.request_screen()
+    ops.set_arm_power(arm.ON_SCREEN)
+    assert not ops.request_screen()
+    assert boxes == ['warning', 'question']
+
+
+def test_the_screen_warning_says_it_stays_where_it_is_and_how_to_rest_it():
+    assert 'does NOT move to its resting position' in SCREEN_TO_CONFIRM
+    assert 'may fall' in SCREEN_TO_CONFIRM
+    assert REST_GO_TEXT in SCREEN_TO_CONFIRM and POSES_TEXT in SCREEN_TO_CONFIRM
+
+
+def test_back_to_an_arm_left_standing_presses_nothing(panel, contract):
+    """Left where it was, it comes back ON, and nobody asked for HOME."""
+    panel.set_arm_power(arm.ON_SCREEN)
+    panel.switch_screen(False)
+    panel.set_arm_power(arm.CONNECTING)
+    panel.set_arm_power(arm.ON)
+    assert pressed(panel, contract) == set()
+    assert panel.power_label.text() != ARM_AT_REST_TEXT
 
 
 def test_coming_back_from_the_screen_presses_nothing(panel, contract):
@@ -388,11 +404,10 @@ def test_turn_arm_on_still_goes_home_after_a_screen_trip(panel, contract):
 def test_the_screen_trip_is_logged():
     model = LogModel()
     lines = [model.note_arm_power(s) for s in
-             (arm.ON, arm.CHECKING, arm.PARKING, arm.TO_SCREEN, arm.ON_SCREEN,
+             (arm.ON, arm.CHECKING, arm.TO_SCREEN, arm.ON_SCREEN,
               arm.CONNECTING, arm.ON_PARKED)]
     said = [entry.code for entry in lines if entry is not None]
-    assert said == [codes.ARM_POWER_ON, codes.ARM_PARKING, codes.ARM_ON_SCREEN,
-                    codes.ARM_POWER_ON]
+    assert said == [codes.ARM_POWER_ON, codes.ARM_ON_SCREEN, codes.ARM_POWER_ON]
 
 
 # --- a tool change (D-031) ----------------------------------------------------

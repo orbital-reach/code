@@ -99,11 +99,11 @@ ARM_POWER_STATUS = {
     arm_power.ON: '',
     arm_power.ON_PARKED: 'The arm is on. It is moving to its home position.',
     arm_power.OFF: 'The real arm is off. You are flying the arm on the screen.',
-    arm_power.ON_SCREEN: ('The real arm is on, resting. You are flying the arm '
-                          'on the screen.'),
+    # Left where it was, not parked (D-045): it may be standing up.
+    arm_power.ON_SCREEN: ('The real arm is on, left where it was. You are flying '
+                          'the arm on the screen.'),
     arm_power.TO_SCREEN: 'Switching to the arm on the screen...',
     arm_power.CHECKING: 'Getting ready...',
-    arm_power.PARKING: 'The arm is moving to its resting position. Keep hands clear.',
     # Whether the servos hold between the halt and the cut is not measured
     # (mycobot-hardware.md s13), so not "when its power goes".
     arm_power.STOPPING: ('The arm is switching off. Keep hands clear: it may go '
@@ -536,19 +536,17 @@ class ControlPanel(QFrame):
     def set_arm_power(self, state) -> None:
         """arm_power reported. The button and its line are drawn from this alone.
 
-        Two reports also PRESS something, and only when seen happen live:
-        entering PARKING presses PARK (arm_power waits for the arm to reach
-        its resting position, and /joy is the only way to move it), and
+        One report also PRESSES something, and only when seen happen live:
         CONNECTING becoming ON_PARKED presses HOME - but only when this panel
         asked for ON, because that confirmation said the arm would move. An
         arm the icon switched on was asked by nobody, and stays at rest
         (D-026). A FIRST report is history replayed from a latched topic - a
-        restarted station - and never presses anything.
+        restarted station - and never presses anything. Until D-045
+        (2026-10-22) entering PARKING pressed PARK too, for SWITCH TO
+        SIMULATION; nothing parks the arm by itself now.
         """
         previous, self._arm_power = self._arm_power, state
         live = previous is not None
-        if live and state == arm_power.PARKING and previous != arm_power.PARKING:
-            self._on_fired('park')
         if state == arm_power.ON_PARKED:
             asked = (live and previous == arm_power.CONNECTING
                      and self._arm_power_wanted is True

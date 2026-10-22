@@ -1407,6 +1407,11 @@ for no PIN. And it is out of sight while the ARM VIEW is tucked away, as it is
 at opening (the welcome page), where the CONTROLS' folded title row kept it
 on screen.
 
+**Changed 2026-10-22 (D-045), by the operator:** SWITCH TO SIMULATION no
+longer parks the real arm; it leaves it switched on where it is, after the
+PIN and a warning box. The choice to park first, above, is overturned, and
+PARKING is gone from `arm_sequence`. SWITCH TO REAL ARM still asks no PIN.
+
 ### D-029 · The lidar's views are cameras that a node draws
 *2026-10-12*
 
@@ -1593,6 +1598,9 @@ Delete; "maybe more to come", and each is one line to add
 **Rejected:** TURN ARM ON behind the PIN (it only moves the arm home, and a
 station that cannot be started is worse); a PIN in ros.env, readable as
 text.
+
+**2026-10-22 (D-045):** SWITCH TO SIMULATION asks for it too. SWITCH TO
+REAL ARM does not, for TURN ARM ON's reason.
 
 ### D-033 · Sound: a `sound` node owns the speakers; music per mission, LISTEN per page
 *2026-10-13*
@@ -2306,7 +2314,9 @@ argument.
 
 **Not changed:** SWITCH TO SIMULATION (FLY ON THE SCREEN until the same day)
 still parks the real arm first (D-028): the operator asked about turning it
-off. The panel still presses PARK on PARKING, for that.
+off. The panel still presses PARK on PARKING, for that. **Changed
+2026-10-22 by D-045:** the switch no longer parks either, and PARKING and
+the panel's press on it are gone.
 
 **Not done, and why:**
 - *A third answer in the box, "rest it, then switch off".* That is the old
@@ -2395,9 +2405,62 @@ operators who never find GO TO REST POSE inside a menu before TURN ARM OFF,
 whose warning now says where it is.
 
 ### D-045 · SWITCH TO SIMULATION leaves the real arm where it is, with a warning and the PIN
-*2026-10-22. Claimed; the entry is being written.*
+*2026-10-22*
 
 The operator: "when i press "switch to simulation" i dont want the arm to
 either auto home or auto move to rest pose. as with turning the arm off, i
 rather want a warning displayed instead, and maybe also a password (maybe
 also make turning the arm off password protected if it isnt already)"
+
+- **`arm_sequence.to_screen` no longer parks.** It says CHECKING, TO_SCREEN,
+  ON_SCREEN wherever the arm is: the real stack stops, the station swaps to
+  the mock stack, and the real arm stays switched on. SWITCH TO REAL ARM
+  connects a fresh stack from wherever the arm is, ON_PARKED if it is
+  resting and ON if not, and the panel presses nothing either way (D-028's
+  rule, unchanged).
+- **The warning.** After the PIN, SWITCH TO SIMULATION's confirmation is a
+  warning box, as TURN ARM OFF's is (D-043): the real arm stays switched on
+  where it is and does NOT move to its resting position first; if its power
+  goes while it is not resting (TURN ARM OFF, SHUT DOWN or a power cut) it
+  goes limp and may fall; to rest it first, press No, then GO TO REST POSE
+  in ARM POSES. The line under the controls on the screen arm, and its log
+  entry, say the arm was "left where it was", no longer "resting".
+- **The PIN, one way only.** SWITCH TO SIMULATION asks for it. SWITCH TO
+  REAL ARM does not, for TURN ARM ON's reason in D-032: since D-039 it is
+  how every day reaches the real arm. TURN ARM OFF already asked for the PIN
+  (D-032), so nothing changed there.
+- **PARKING is gone.** Nothing said it any more: OFF stopped parking with
+  D-043, and the screen arm was its last user. The state, its log line
+  (REAL ARM GOING TO REST, `ARM_PARKING`), `_park`, `PARK_TIMEOUT_S` and
+  the panel's PARK press on PARKING went with it. A press that moves the
+  arm, waiting on a state nothing sends, would be a trap for whoever adds
+  one back. GO TO REST POSE still presses PARK: a person's press.
+- **Found on the way:** the log's REAL ARM SWITCHING OFF still said the arm
+  "is in its resting position", untrue since D-043. It now says it is
+  switching off where it is.
+
+**Rejected:**
+- *The PIN on SWITCH TO REAL ARM too.* Above. It is one line in
+  `OpsView.request_screen` if wanted.
+- *Warning only when the arm is not resting.* D-043's reason: only
+  `arm_power` can tell, from the real stack's `/joint_states`.
+
+**Not changed:** the tool. `to_screen` never touched it and still does not,
+so a gripper or magnet holding something keeps holding it, in the air now
+rather than at rest. What a magnet that is ON does while its stack is
+stopped is not measured.
+
+**Not measured:**
+- **Whether an arm left standing keeps holding, unwatched, for as long as
+  the screen arm is flown.** Nothing reads its joints while the station is
+  on the screen arm. The bridge's shutdown sends no release (it puts refresh
+  mode back and nothing else; read from the code, `mycobot_bridge.shutdown`),
+  and `docs/` has no record of the arm going limp when only its stack
+  stopped (searched 2026-10-22). Nobody has watched for it either, nor for
+  servo heat while an outstretched arm is held for a long time.
+- Nothing of this has run on the arm. Tests and fakes only.
+
+**Would be overturned by:** an arm found sagged or fallen after a spell on
+the screen arm, or an arm left standing within children's reach. Then the
+switch should park again, or refuse an arm that is not resting, perhaps
+keeping this as a grown-up's override.

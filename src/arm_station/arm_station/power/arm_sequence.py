@@ -18,9 +18,10 @@ that survived two power cuts unmoved. So the warning is the GUI's, in the
 confirmation, and resting the arm first is GO TO REST POSE, pressed by a
 person. Until D-043 OFF waited for the arm to be seen parked.
 
-**Parking is the GUI's to do, not this module's.** `/joy` is the only way
-anything drives the arm (contracts invariant), so the screen arm (below) only
-says PARKING and waits; the station presses PARK when it sees that, live.
+**Nothing here moves the arm.** `/joy` is the only way anything drives it
+(contracts invariant), and since D-045 (2026-10-22) not even the screen arm
+(below) parks it first. Until then it said PARKING and waited, and the
+station pressed PARK when it saw that.
 
 **Power-on starts a whole new stack.** mycobot_bridge has no reconnect, and
 its divergence guard is armed only until its first accepted command; a
@@ -40,19 +41,14 @@ station flying the arm on the screen. An arm that already answers goes
 straight to ON_SCREEN. The station never connects the real arm by itself;
 SWITCH TO REAL ARM does, when someone presses it.
 
-**The arm on the screen while the real one is on (D-028).** `to_screen` parks
-the real arm and swaps the station to the simulated arm, leaving the real one
-powered and resting: ON_SCREEN. `to_real` connects a fresh real-arm stack, as
-TURN ARM ON does, and the arm comes back ON_PARKED. Nothing flown on the
-screen ever reaches the real arm. `turn_off` from the screen connects
-nothing: no real stack is commanding the arm, so it shuts down at once.
-
-**An arm already parked is not parked again.** PARK always goes HOME first,
-even from the park pose, so saying PARKING to an arm that is already there
-makes the station press PARK and lifts it toward HOME - and the sequence,
-seeing it parked at that instant, would swap the station away part way up.
-So when the arm is already at the park pose, nothing says PARKING and
-nothing is pressed.
+**The arm on the screen while the real one is on (D-028).** `to_screen` swaps
+the station to the simulated arm and leaves the real one powered, where it
+is: ON_SCREEN. It does not park it first (D-045, the operator's choice); the
+GUI warns instead. `to_real` connects a fresh real-arm stack, as TURN ARM ON
+does, from wherever the arm is: ON_PARKED if it is resting, ON if not.
+Nothing flown on the screen ever reaches the real arm. `turn_off` from the
+screen connects nothing: no real stack is commanding the arm, so it shuts
+down at once.
 """
 
 from arm_station.power.sequence import ShutdownRefused, Stopped  # noqa: F401
@@ -63,23 +59,22 @@ UNKNOWN = 'UNKNOWN'          # nothing measured yet
 ON = 'ON'                    # the real arm is connected
 ON_PARKED = 'ON_PARKED'      # ...and was found at the park pose just now
 OFF = 'OFF'                  # not connected: the station runs the simulated arm
-ON_SCREEN = 'ON_SCREEN'      # on and resting; the station flies the simulated arm
+ON_SCREEN = 'ON_SCREEN'      # on, left where it was; the station flies the simulated arm
 CHECKING = 'CHECKING'        # reading the plug and the arm's computer
-PARKING = 'PARKING'          # the screen arm: waiting for the station to park the arm
 STOPPING = 'STOPPING'        # stack to mock, shutdown, wait, plug off
 STARTING = 'STARTING'        # plug on; waiting for the computer and its port
 CONNECTING = 'CONNECTING'    # starting the real-arm stack
-TO_SCREEN = 'TO_SCREEN'      # parked; swapping the station to the simulated arm
+TO_SCREEN = 'TO_SCREEN'      # swapping the station to the simulated arm
 FAILED_NO_PLUG = 'FAILED_NO_PLUG'        # unreadable, did not switch, or not the arm's
 FAILED_SILENT = 'FAILED_SILENT'          # plug on, computer silent; nothing cut
 FAILED_SHUTDOWN = 'FAILED_SHUTDOWN'      # would not shut down; nothing cut
 FAILED_BOOT = 'FAILED_BOOT'              # the computer or its port never came up
 FAILED_CONNECT = 'FAILED_CONNECT'        # powered, but the station could not connect
-FAILED_SCREEN = 'FAILED_SCREEN'          # not connected, or never parked: still real
+FAILED_SCREEN = 'FAILED_SCREEN'          # not connected, or the swap failed
 CHANGING_TOOL = 'CHANGING_TOOL'          # restarting the stack with another tool (D-031)
 FAILED_TOOL = 'FAILED_TOOL'              # the stack with the new tool did not come up
 
-BUSY = frozenset({CHECKING, PARKING, STOPPING, STARTING, CONNECTING, TO_SCREEN,
+BUSY = frozenset({CHECKING, STOPPING, STARTING, CONNECTING, TO_SCREEN,
                   CHANGING_TOOL})
 FAILED = frozenset({FAILED_NO_PLUG, FAILED_SILENT, FAILED_SHUTDOWN,
                     FAILED_BOOT, FAILED_CONNECT, FAILED_SCREEN, FAILED_TOOL})
@@ -88,10 +83,6 @@ POWERED = frozenset({ON, ON_PARKED, ON_SCREEN})
 # ...and the station is flying it, rather than the arm on the screen.
 CONNECTED = frozenset({ON, ON_PARKED})
 STATES = frozenset({UNKNOWN, OFF}) | POWERED | BUSY | FAILED
-
-# HOME's planned leg plus the slow line in, for the screen arm. Generous: the
-# station has to see PARKING, press PARK, and the arm has to travel.
-PARK_TIMEOUT_S = 150.0
 
 # The shutdown took the computer off the network in 12.3-12.9 s (s13).
 STOP_TIMEOUT_S = 60.0
@@ -148,19 +139,6 @@ def _switch(io, on) -> bool:
         if io.set_plug(on):
             return True
     return False
-
-
-def _park(io, say) -> bool:
-    """Have the station park the arm, unless it is parked already.
-
-    PARKING is what makes the station press PARK, and PARK goes HOME first
-    even from the park pose. Said to an arm already there, it would lift the
-    arm while the caller - seeing it parked at that instant - went on.
-    """
-    if io.at_park() is True:
-        return True
-    say(PARKING)
-    return _wait_for(lambda: io.at_park() is True, PARK_TIMEOUT_S, io)
 
 
 def _connect(io, say) -> str:
@@ -309,7 +287,10 @@ def _power_up(io, say, plug_on) -> str:
 
 
 def to_screen(io, report) -> str:
-    """Park the real arm, then fly the one on the screen (D-028).
+    """Fly the arm on the screen, leaving the real one where it is (D-028, D-045).
+
+    Nothing moves the real arm: its stack stops, and it stays switched on,
+    where it is. Until D-045 this parked it first.
 
     Returns the last state: ON_SCREEN, or FAILED_SCREEN with the real arm
     still connected. `io` as for turn_off.
@@ -320,10 +301,7 @@ def to_screen(io, report) -> str:
 
     say(CHECKING)
     if not io.answers() or io.stack_mode() != 'real':
-        # Not flying the real arm: there is nothing to park and nothing to
-        # switch away from.
-        return say(FAILED_SCREEN)
-    if not _park(io, say):
+        # Not flying the real arm: there is nothing to switch away from.
         return say(FAILED_SCREEN)
     say(TO_SCREEN)
     if io.swap_stack('mock') != 0:
@@ -332,9 +310,10 @@ def to_screen(io, report) -> str:
 
 
 def to_real(io, report) -> str:
-    """Fly the real arm again: a fresh stack, from where the arm rests.
+    """Fly the real arm again: a fresh stack, from wherever the arm is.
 
-    Returns ON_PARKED (or ON), or FAILED_CONNECT. `io` as for turn_on.
+    Returns ON_PARKED if it is resting, ON if not, or FAILED_CONNECT. `io`
+    as for turn_on.
     """
     def say(state):
         report(state)
