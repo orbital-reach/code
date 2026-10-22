@@ -1241,6 +1241,11 @@ removed. That works for any package and needs nothing in the tree; it is
 not a fix, because the next session has to remember it. Still not fixed.
 Run again 2026-10-20 (the D-043 session), the whole suite isolated the same
 way on domain 113: 1739 passed in 88 s. Still not fixed.
+Run again 2026-10-20 (the D-044 session), the whole suite (1747 passed),
+isolated the same way, after a `ps -C python3` that said nothing was
+running. The operator's station WAS running, on the real arm: no ROS node
+is named `python3` ("Lessons from SET HOME and ARM POSES", below). Only the
+isolation kept the tests' `/joy` off the arm. Still not fixed.
 
 ### Two kills that miss a ROS node without saying so (2026-10-01)
 
@@ -2133,6 +2138,79 @@ the last of which left the window at 1300x800. The first draft of the paragraph 
 the height of one tile. Both were caught by re-reading the draft against
 the output before the commit. Quote the run that matches the sentence,
 and only as much of it as was read.
+
+### Lessons from SET HOME and ARM POSES (2026-10-20)
+
+**`ps -C python3` cannot see a ROS node, and it said nothing was running
+while the station was on the real arm.** Before running `arm_station`'s
+whole suite, `ps -C python3 -o pid,args` came back empty. Later, `ps -eo
+pid,lstart,args` showed the operator's station, started from the icon at
+14:34 with the real arm connected: `arm_power`, `rviz2`, `robot.launch.xml`,
+`mycobot_bridge` and `cartesian_teleop`. Every ROS 2 entry point in
+`install/*/lib/`, and `ros2` itself, is a Python script started through its
+shebang, and such a process runs under its script's name, cut to 15
+characters, not under `python3`. Measured 2026-10-22 with a script named
+`cartesian_teleop_probe`: `/proc/<pid>/comm` read `cartesian_teleo`, and
+`ps -C python3` listed nothing. The run was safe only because the suite was
+isolated anyway (the 2026-10-14 recipe above: private `ROS_DOMAIN_ID`,
+`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, the Fast DDS profile unset), and
+the `/joy` hazard above is still unfixed. Look for the stack by the nodes'
+own names, and isolate whatever that says:
+
+```bash
+ps -C cartesian_teleop,arm_power,mycobot_bridge,rviz2,ros2 -o pid,lstart,args   # exit 1 = none
+```
+
+On the OptiPlex (procps-ng 4.0.4), `ps -C` compares only the first 15
+characters of the name you give it, so the 16-character `cartesian_teleop`
+matches, and so did `cartesian_teleoXXXXXX`; `pgrep -x` with a name that
+long refuses instead. That is not what `camera-pi-runbook.md` s5 measured on
+the Pi, where `ps -C` matched nothing for the long names. It has not been
+re-checked there.
+
+**Qt 5.15's `QAction.trigger()` fires a disabled action.** ARM POSES greys
+out GO TO REST POSE while the arm has no rest pose, and a test that called
+`trigger()` on the greyed item expected nothing to happen, and got:
+
+```
+AssertionError: assert ['go'] == []
+```
+
+A person cannot click a greyed menu item; `trigger()` is not a click. To test
+what a person can do, open the menu and click the item where it is drawn,
+with an enabled item clicked in the same test so a click that misses cannot
+pass for a refusal (`test_rest_pose.py`, `click_in_the_menu`):
+
+```python
+menu.popup(QPoint(0, 0)); qapp.processEvents()
+QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center())
+```
+
+It works offscreen; the plugin's "does not support grabbing the keyboard" is
+harmless.
+
+**Teleop's first joint reading seeds its command; later ones do not move
+it.** In `arm_teleop`'s tests (`test_park.Arm`, open loop), a test that fed
+the new home and then START left the command AT the new home. HOME then had
+nowhere to go, sent nothing, and the test died with an `IndexError` on
+`arm.sent[-1]`. Feed the starting pose first, then the pose you want
+measured (`test_set_home.py`, `set_here_from_start`).
+
+**A test that the old code passes too is not a test.** The first draft of
+"SET REST POSE checks from the new home" set a home turned at the base and a
+rest pose that passes from either home, so it could not fail. It was
+rewritten before it ran: from a home that passes the walls but sends the
+shipped rest pose's way down too low, SET REST POSE must refuse, and in the
+same test the same pose passes from the shipped home.
+
+**The negative-control copy without its siblings, again.** For SET HOME's
+three checks, `src/arm_teleop` was copied on its own, and the UNBROKEN copy
+stopped at collection (`1 error during collection`): `test_park.py` reads
+`arm_hardware`'s config by path. Running the unbroken copy first is what
+showed it, before any mutation ran. With `arm_hardware` beside it the copy
+passed (29), each mutation (no walls check, no check of PARK's way down, no
+saved home at start) failed exactly the 2 tests aimed at it, and the
+restored copy passed again.
 
 ## 5. What the Pi actually has
 

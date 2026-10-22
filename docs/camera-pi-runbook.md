@@ -396,6 +396,12 @@ ps -o pcpu= -p "$(pgrep -f '[g]scam_node' | paste -sd,)"   # CPU, by pid
 Reading that 0 as "nothing is running" is how you conclude a launch failed when it
 did not.
 
+**Not the same on the OptiPlex (2026-10-22, procps-ng 4.0.4):** there `ps -C`
+compares only the first 15 characters of the name it is given, so long names
+match. Measured there, not re-checked on this Pi. And on either host, a ROS
+node started from its Python entry point is named after its script, never
+`python3`: `station-gui-testing.md` s4, "Lessons from SET HOME and ARM POSES".
+
 **And `pgrep -fc` can return a phantom 1 the same way `pkill -f` kills its own shell.**
 `-f` matches the whole command line, and the shell running the pipeline has the pattern
 in *its* command line, so it counts itself:
