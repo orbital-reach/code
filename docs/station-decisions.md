@@ -2404,6 +2404,17 @@ pose, say), which would want named poses rather than two fixed ones; or
 operators who never find GO TO REST POSE inside a menu before TURN ARM OFF,
 whose warning now says where it is.
 
+**Changed 2026-10-22, by the operator:** "go home should also be a button
+in the 3d arm view area, not in the control pane". GO HOME is now its own
+button in the ARM VIEW's title row, before ARM POSES, and is no longer in
+the menu or in the CONTROLS (`default.yaml`'s `always`). It still presses
+HOME, `/joy` button 10 through the panel, and the gamepad's Back still does
+too, with no on-screen button behind it (`ControlPanel.press`). Unlike the
+menu, it is shown on either arm, once teleop has said its mode, as the
+CONTROLS' Go home was. It costs the title row 93 px: 676 px with the
+gripper, 895 with the lidar (`station-gui-testing.md` s4, "Lessons from
+D-045 and GO HOME").
+
 ### D-045 · SWITCH TO SIMULATION leaves the real arm where it is, with a warning and the PIN
 *2026-10-22*
 

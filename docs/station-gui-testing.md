@@ -2285,6 +2285,55 @@ passed (29), each mutation (no walls check, no check of PARK's way down, no
 saved home at start) failed exactly the 2 tests aimed at it, and the
 restored copy passed again.
 
+### Lessons from D-045 and GO HOME (2026-10-22)
+
+D-045 took parking out of SWITCH TO SIMULATION and deleted the PARKING
+state; the same session moved Go home out of the CONTROLS into the ARM
+VIEW's title row as GO HOME (D-044's note).
+
+**A state sequence played by hand in a test keeps the old order after the
+code that makes it changes.** D-043 (2026-10-20) took PARKING out of TURN
+ARM OFF and SHUT DOWN. Two days later, eight tests still played it on the
+way off: five in `test_station_shutdown.py`, two of which asserted that SHUT
+DOWN pressed PARK; one in `test_sim_scene.py`, which also still had OFF from
+the screen connecting first (`CONNECTING, PARKING, STOPPING`), another thing
+D-043 ended; and two in `test_arm_power_button.py`. They passed because the
+GUI takes any sequence it is given, and nothing held them to
+`arm_sequence`. A grep for the state, run before deleting it, found them.
+When a sequence changes, grep the tests for each state it no longer says,
+not only for the function that says it.
+
+**`Control.semantic` raises on a control that has none.** It is
+`semantics[0]`, and the joint picker's `semantics` is empty, so a test
+scanning the whole scheme with `getattr(c, 'semantic', None)` died with
+`IndexError: tuple index out of range`. Scan with `'go_home' in
+c.semantics`.
+
+**Take a button out of a pair, and the one left takes the whole row.**
+`_button_rows` gives a button left over before a choice row the whole of
+its row. Go home sat beside Invisible walls, half a row each; without it,
+Invisible walls is 350 px, STOP's width, and
+`test_stop_is_bigger_than_the_buttons_beside_it` failed with
+`assert 350 > 350`. That is the layout's rule, not a fault: STOP is still
+taller and red, and the test now says so. Look at a render before changing
+a layout test (`ops_controls_*.png` here, from the measuring script below).
+
+**The ARM VIEW's title row, measured again.** The same way as above
+(offscreen, in the theme, real arm connected, a rest pose known, teleop in
+HEAD), from a script that builds the `ShellController`, settles, and reads
+the title row's `QHBoxLayout.minimumSize()`:
+
+| ARM VIEW title row | before GO HOME (on `300cabe`) | with GO HOME |
+|---|---|---|
+| gripper, 1280x800 and 1680x1050 | needs 583 px | needs 676 |
+| lidar, 1280x800 and 1680x1050 | needs 802 | needs 895 |
+
+The "before" column is the 583 and 802 that `df55209` measured, unchanged.
+GO HOME is 93 px of the row, with its spacing. The drawer's content is 16
+px more than the row (its 8 px margins either side): a first draft of the
+script read the drawer's `minimumSizeHint()` and got 599 and 818, which
+matched nothing above until the margins were seen.
+
 ## 5. What the Pi actually has
 
 ```

@@ -132,7 +132,7 @@ def test_connected_offers_them_and_go_to_rest_once_there_is_a_pose(ops):
     assert not ops.poses_button.isHidden()
     assert not ops.rest_go_action.isEnabled()
     assert all(action.isEnabled() for action in
-               (ops.home_go_action, ops.home_set_action, ops.rest_set_action))
+               (ops.home_set_action, ops.rest_set_action))
     ops.set_rest_pose_known(True)
     assert ops.rest_go_action.isEnabled()
     ops.set_arm_connected(False)
@@ -144,7 +144,9 @@ def test_they_are_one_menu_in_the_arm_view_goes_first(ops):
     assert ops.arm_panel.isAncestorOf(ops.poses_button)
     assert ops.poses_button.menu() is ops.poses_menu
     items = [action.text() for action in ops.poses_menu.actions()]
-    assert items == [HOME_GO_TEXT, REST_GO_TEXT, '', HOME_SET_TEXT, REST_SET_TEXT]
+    # GO HOME left the menu for a button of its own (2026-10-22).
+    assert items == [REST_GO_TEXT, '', HOME_SET_TEXT, REST_SET_TEXT]
+    assert HOME_GO_TEXT not in items
 
 
 def test_set_asks_for_a_yes_naming_the_tool_then_asks_teleop(ops):
@@ -188,8 +190,10 @@ def test_go_to_rest_with_no_pose_cannot_be_clicked(qapp, ops):
     ops.set_arm_connected(True)
     click_in_the_menu(qapp, ops, ops.rest_go_action)
     assert ops.asked == []
-    click_in_the_menu(qapp, ops, ops.home_go_action)
-    assert ops.asked == ['go home']
+    # The same click on a live item does go through.
+    ops.confirm_home = lambda name: True
+    click_in_the_menu(qapp, ops, ops.home_set_action)
+    assert ops.asked == ['set home']
 
 
 def test_set_home_asks_for_a_yes_naming_the_tool_then_asks_teleop(ops):
@@ -206,12 +210,6 @@ def test_set_home_without_a_yes_asks_nothing(ops):
     ops.set_arm_connected(True)
     ops.home_set_action.trigger()
     assert ops.asked == []
-
-
-def test_go_home_only_asks(ops):
-    ops.set_arm_connected(True)
-    ops.home_go_action.trigger()
-    assert ops.asked == ['go home']
 
 
 def test_every_answer_teleop_can_give_has_words():

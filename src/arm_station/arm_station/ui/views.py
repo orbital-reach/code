@@ -68,15 +68,19 @@ TOOL_CONFIRM = ('Change what is on the arm to: {name}?\n\n'
 # is connected. Named "ARM POSES" wherever the station tells someone to
 # pick one of them.
 POSES_TEXT = 'ARM POSES'
-POSES_TOOLTIP = 'Send the arm home or to rest, or make where it is now one of them'
-# HOME's pose (D-044). SET makes it where the arm is now; GO presses HOME,
-# as the controls' Go home does.
+POSES_TOOLTIP = ('Send the arm to rest, or make where it is now its home or its '
+                 'rest pose')
+# HOME's pose (D-044). SET makes it where the arm is now, in ARM POSES. GO
+# HOME is its own button in the title row since 2026-10-22, not in the menu:
+# the operator moved it out of the CONTROLS ("go home should also be a button
+# in the 3d arm view area, not in the control pane"). It presses HOME, as
+# the gamepad's Back does, on the screen arm too.
 HOME_SET_TEXT = 'SET HOME'
 HOME_SET_TOOLTIP = 'Make where the arm is now its home with this tool'
 HOME_GO_TEXT = 'GO HOME'
-HOME_GO_TOOLTIP = 'Send the arm to its home'
+HOME_GO_TOOLTIP = 'Send the arm to its home. Press again to stop it on the way.'
 HOME_CONFIRM = ('Make where the arm is now its home with: {name}?\n\n'
-                'Every Go home will bring the arm here from now on, and so '
+                'Every GO HOME will bring the arm here from now on, and so '
                 'will TURN ARM ON. GO TO REST POSE comes here first, then '
                 'goes straight down into the rest pose.')
 HOME_TITLE = 'Home'
@@ -221,10 +225,19 @@ class OpsView(QWidget):
         self.lidar_clear_button.setVisible(False)
         self.lidar_clear_button.clicked.connect(self.lidar_clear_requested)
         self.arm_panel.add_header_widget(self.lidar_clear_button)
-        # ARM POSES (D-044): home and rest (D-035), shown while the real arm
-        # is connected, GO TO REST POSE live only once teleop has a pose to
-        # go to. The GOs first, the SETs after a line: they are behind the
-        # PIN. The seams below let a test answer without a dialog.
+        # GO HOME: HOME on /joy, through the panel like every press. Shown
+        # once the controls are, which is once teleop has said its mode, on
+        # either arm (_draw_go_home). Was Go home in the CONTROLS.
+        self.home_button = QPushButton(HOME_GO_TEXT)
+        self.home_button.setObjectName('goHome')
+        self.home_button.setToolTip(HOME_GO_TOOLTIP)
+        self.home_button.clicked.connect(self.home_go_requested)
+        self.home_button.setVisible(False)
+        self.arm_panel.add_header_widget(self.home_button)
+        # ARM POSES (D-044): rest (D-035) and home's SET, shown while the
+        # real arm is connected, GO TO REST POSE live only once teleop has a
+        # pose to go to. GO first, the SETs after a line: they are behind
+        # the PIN. The seams below let a test answer without a dialog.
         self._arm_connected = False
         self._rest_known = False
         # The arrow says it opens; Qt's own indicator is hidden (space.qss).
@@ -239,7 +252,6 @@ class OpsView(QWidget):
             action.setToolTip(tooltip)
             action.triggered.connect(slot)
             return action
-        self.home_go_action = item(HOME_GO_TEXT, HOME_GO_TOOLTIP, self.home_go_requested)
         self.rest_go_action = item(REST_GO_TEXT, REST_GO_TOOLTIP, self.rest_go_requested)
         self.poses_menu.addSeparator()
         self.home_set_action = item(HOME_SET_TEXT, HOME_SET_TOOLTIP, self._on_home_set)
@@ -271,6 +283,8 @@ class OpsView(QWidget):
         # P3. Added as its own row rather than taking the ARM VIEW slot,
         # which is where the RViz embed lives (D-018).
         self.control_panel = ControlPanel(contract, scheme)
+        self.control_panel.mode_shown.connect(lambda mode: self._draw_go_home())
+        self._draw_go_home()
         self.log_panel = LogStrip()
         # Where a mission is, in the log, so the history reads as a story:
         # which mission, which step, and when it was finished.
@@ -383,6 +397,12 @@ class OpsView(QWidget):
     def _draw_poses(self) -> None:
         self.poses_button.setVisible(self._arm_connected)
         self.rest_go_action.setEnabled(self._rest_known)
+
+    def _draw_go_home(self) -> None:
+        """GO HOME is shown while the controls are: a panel that can send,
+        and an arm that has said its mode."""
+        panel = self.control_panel
+        self.home_button.setVisible(panel.ready and panel.mode is not None)
 
     def _tool_name(self) -> str:
         return REST_TOOL_WORDS.get(self._tool, self._tool or 'no tool')

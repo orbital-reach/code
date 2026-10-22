@@ -162,13 +162,15 @@ def test_the_panel_keeps_sending_when_nothing_is_held(panel):
 # --- buttons are edges -----------------------------------------------------
 
 def test_a_button_press_is_sent_once(panel):
+    # One joint (joint_edit, button 7): Go home was this test's button until
+    # it moved to the ARM VIEW (2026-10-22).
     button = [w for w in panel.widgets
-              if getattr(w.control, 'semantic', None) == 'go_home'][0]
+              if getattr(w.control, 'semantic', None) == 'joint_edit'][0]
     button.press()
     _, first = sent(panel)
     _, second = sent(panel)
-    assert first[10] == 1
-    assert second[10] == 0, 'the press was held down'
+    assert first[7] == 1
+    assert second[7] == 0, 'the press was held down'
 
 
 def test_a_switch_press_sends_an_edge(panel):
@@ -646,10 +648,13 @@ def test_stop_is_in_the_same_place_in_every_mode(on_screen, qapp):
 def test_stop_is_bigger_than_the_buttons_beside_it(on_screen, qapp):
     show_mode(on_screen, qapp, 'HEAD')
     stop = stop_of(on_screen)
-    home = [w for w in widgets_of(on_screen, sch.KIND_BUTTON)
-            if w.control.semantic == 'go_home'][0]
-    assert stop.height() > home.height()
-    assert stop.width() > home.width()
+    # Invisible walls, under it. Go home sat beside it, half a row each,
+    # until it moved to the ARM VIEW (2026-10-22); alone, Invisible walls
+    # takes its whole row (_button_rows), so it is as wide as STOP now.
+    walls = [w for w in widgets_of(on_screen, sch.KIND_SWITCH)
+             if w.control.semantic == 'enclosure'][0]
+    assert stop.height() > walls.height()
+    assert stop.width() >= walls.width()
 
 
 def test_a_stick_and_the_slider_after_it_share_a_box(on_screen, qapp):

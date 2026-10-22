@@ -21,8 +21,8 @@ from arm_station.ui.control_panel import (ARM_AT_REST_TEXT, ARM_OFF_CONFIRM,
                                           ARM_OFF_REST_FIRST_SCREEN, ARM_OFF_TEXT,
                                           ARM_ON_TEXT, ARM_POWER_STATUS,
                                           ARM_WAIT_TEXT, ControlPanel)
-from arm_station.ui.views import (OpsView, POSES_TEXT, REST_GO_TEXT, SCREEN_BACK_TEXT,
-                                  SCREEN_TO_CONFIRM, SCREEN_TO_TEXT)
+from arm_station.ui.views import (HOME_GO_TEXT, OpsView, POSES_TEXT, REST_GO_TEXT,
+                                  SCREEN_BACK_TEXT, SCREEN_TO_CONFIRM, SCREEN_TO_TEXT)
 
 TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
                    / 'arm_teleop' / 'config' / 'joy_contract.yaml')
@@ -297,6 +297,44 @@ def test_on_the_screen_it_offers_the_real_arm_and_still_turning_it_off(ops):
     assert ops.screen_button.text() == SCREEN_BACK_TEXT
     assert panel.power_button.text() == ARM_OFF_TEXT
     assert panel.power_label.text() == ARM_POWER_STATUS[arm.ON_SCREEN]
+
+
+def test_go_home_is_a_button_in_the_arm_view_not_in_the_controls(ops):
+    """The operator moved it, 2026-10-22: out of the CONTROLS and out of the
+    ARM POSES menu, into the ARM VIEW's title row."""
+    assert ops.arm_panel.isAncestorOf(ops.home_button)
+    assert not ops.control_panel.isAncestorOf(ops.home_button)
+    assert ops.home_button.text() == HOME_GO_TEXT
+    scheme = sch.load(sch.DEFAULT_SCHEME)
+    controls = list(scheme.always) + [c for mode in scheme.modes.values() for c in mode]
+    assert not [c for c in controls if 'go_home' in c.semantics]
+    assert not [w for w in ops.control_panel.widgets
+                if 'go_home' in w.control.semantics]
+
+
+def test_go_home_shows_once_the_arm_says_its_mode_on_either_arm(contract, qapp):
+    made = OpsView(contract=contract,
+                   scheme=sch.load(sch.DEFAULT_SCHEME, contract=contract))
+    assert made.home_button.isHidden(), 'shown before teleop said anything'
+    made.control_panel.set_mode('HEAD')
+    assert not made.home_button.isHidden()
+    for state in (arm.ON, arm.ON_SCREEN, arm.OFF):
+        made.set_arm_power(state)
+        assert not made.home_button.isHidden(), state
+
+
+def test_go_home_with_no_controls_is_not_shown(qapp):
+    """No contract, no /joy to press it on: no button that does nothing."""
+    made = OpsView()
+    made.control_panel.set_mode('HEAD')
+    assert made.home_button.isHidden()
+
+
+def test_go_home_only_asks(ops):
+    asked = []
+    ops.home_go_requested.connect(lambda: asked.append('go home'))
+    ops.home_button.click()
+    assert asked == ['go home']
 
 
 def test_the_screen_button_lives_in_the_arm_view(ops):
