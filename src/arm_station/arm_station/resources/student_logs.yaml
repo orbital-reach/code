@@ -99,6 +99,52 @@ CONTROLS_DISCONNECTED:
     is plugged in all the way.
   manual_page: 5
 
+# --- Devices on the network (D-046) ---
+# The station pings each device every few seconds. Silence can mean switched
+# off, unplugged, or cut off from the network; the station cannot tell which,
+# so the words say all three. A line returns by itself once the device answers.
+
+ARM_NETWORK_UP:
+  title: "ARM CONNECTED"
+  detail: >-
+    The station can reach the arm over the network.
+  manual_page: 3
+
+ARM_NETWORK_DOWN:
+  title: "NO CONTACT WITH THE ARM"
+  detail: >-
+    The station cannot reach the arm over the network. The arm may be switched
+    off, or its cable may be unplugged. Ask a grown-up to check the arm's power
+    and cable. The station will reconnect by itself once the arm answers.
+  manual_page: 3
+
+CAMERA_NETWORK_UP:
+  title: "CAMERA COMPUTER CONNECTED"
+  detail: >-
+    The station can reach the computer that runs the cameras.
+  manual_page: 5
+
+CAMERA_NETWORK_DOWN:
+  title: "NO CONTACT: CAMERA COMPUTER"
+  detail: >-
+    The station cannot reach the computer that runs the cameras. It may be
+    switched off, or its cable may be unplugged. RESTART CAMERAS can switch it
+    back on. Ask a grown-up if it stays quiet.
+  manual_page: 5
+
+LIGHTS_NETWORK_UP:
+  title: "LIGHTS CONNECTED"
+  detail: >-
+    The station can reach the room's lights over the network.
+  manual_page: 5
+
+LIGHTS_NETWORK_DOWN:
+  title: "NO CONTACT WITH THE LIGHTS"
+  detail: >-
+    The station cannot reach the room's lights. Their power or network cable
+    may be unplugged. The lights come back by themselves once they answer.
+  manual_page: 5
+
 # --- Station events --------------------------------------------------------
 # Logged by the station itself when it sees something happen (health/codes.py,
 # "station events"). They only ever add a line to the history. {camera},

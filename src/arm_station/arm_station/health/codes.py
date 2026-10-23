@@ -31,6 +31,13 @@ SUBSYSTEM_CONTROLLERS = 'controllers'
 SUBSYSTEM_ARM = 'arm'
 SUBSYSTEM_INPUT = 'input'
 
+# Reported only where the device is configured and has been pinged (D-046).
+# One subsystem each, so the log strip logs a change on each device separately.
+SUBSYSTEM_ARM_NETWORK = 'arm_network'
+SUBSYSTEM_CAMERA_NETWORK = 'camera_network'
+SUBSYSTEM_LIGHTS_NETWORK = 'lights_network'
+
+# The subsystems assess() always reports. The device subsystems are not here.
 SUBSYSTEMS = (SUBSYSTEM_CONTROLLERS, SUBSYSTEM_ARM, SUBSYSTEM_INPUT)
 
 # --- controllers: is the ros2_control stack up and running the arm? ---
@@ -52,6 +59,26 @@ ARM_HIT_HARD = 'ARM_HIT_HARD'
 # --- input: is anything publishing /joy? ---
 CONTROLS_READY = 'CONTROLS_READY'
 CONTROLS_DISCONNECTED = 'CONTROLS_DISCONNECTED'
+
+# --- devices: does each one answer on the network at all? (D-046) ---
+# A device that is silent may be switched off, unplugged, or cut off from the
+# network, and a ping cannot say which. So its silence is a WARN, and the
+# words say all three.
+ARM_NETWORK_UP = 'ARM_NETWORK_UP'
+ARM_NETWORK_DOWN = 'ARM_NETWORK_DOWN'
+CAMERA_NETWORK_UP = 'CAMERA_NETWORK_UP'
+CAMERA_NETWORK_DOWN = 'CAMERA_NETWORK_DOWN'
+LIGHTS_NETWORK_UP = 'LIGHTS_NETWORK_UP'
+LIGHTS_NETWORK_DOWN = 'LIGHTS_NETWORK_DOWN'
+
+DEVICE_CODES = (
+    ARM_NETWORK_UP,
+    ARM_NETWORK_DOWN,
+    CAMERA_NETWORK_UP,
+    CAMERA_NETWORK_DOWN,
+    LIGHTS_NETWORK_UP,
+    LIGHTS_NETWORK_DOWN,
+)
 
 # --- station events: what the station SEES happen, logged by the GUI itself ---
 # Never published by a node and never part of the summary line: each one only
@@ -128,6 +155,7 @@ ALL_CODES = (
     ARM_HIT_HARD,
     CONTROLS_READY,
     CONTROLS_DISCONNECTED,
+    *DEVICE_CODES,
     *EVENT_CODES,
 )
 

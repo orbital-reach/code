@@ -2475,3 +2475,56 @@ stopped is not measured.
 the screen arm, or an arm left standing within children's reach. Then the
 switch should park again, or refuse an arm that is not resting, perhaps
 keeping this as a grown-up's override.
+
+### D-046 · The log says which device is not answering the network
+*2026-10-23*
+
+The request: when things are not working, teachers and students should be
+able to tell why, including whether the arm's network is down or a device is
+off or unresponsive.
+
+- **Three devices are pinged:** the arm (only where `ARM_CONFIGURED` is
+  mycobot, at `MYCOBOT_HOST`), the camera computer (`192.168.0.246`, the same
+  default `camera_pi_power` uses), and the LED controller (the `host` in
+  `lights.toml`). A device with no address on this machine is not pinged, so
+  a mock station never says NO CONTACT.
+- **One line per device,** under its own subsystem (`arm_network`,
+  `camera_network`, `lights_network`): ARM CONNECTED or NO CONTACT WITH THE
+  ARM, and so on. The log strip shows a line only when a device changes, as
+  it does for everything else. The words are in `student_logs.yaml`.
+- **A silent device is a WARN, never an ERROR,** and its words name all three
+  causes (off, unplugged, cut off from the network). A ping cannot say which
+  one it is, and the camera computer is switched off between sessions on
+  purpose.
+- **Readiness does not change.** `is_ready` still follows the controllers
+  alone (D-013's rule, unchanged). A silent device never pulls the splash back.
+- **Pings only, never a TCP connection.** The arm's relay takes one client
+  (`mycobot-hardware.md`, "What the vendor's relay does": `listen(1)`); a probe that connected would lock the station
+  out of the serial port. ICMP never reaches the relay.
+- **The pinging is a thread,** every 5 s with a 1 s timeout per device, so a
+  silent device cannot hold up the supervisor's tick.
+- **Where it lives:** `health/reachability.py` pings; `health/assessment.py`
+  decides what a reading means (the pure rule, as with every other line). The
+  supervisor owns `/station/diagnostics`, so the devices go through it, not
+  through a second publisher whose lines the GUI would overwrite.
+
+**Rejected:** a second diagnostics publisher (the GUI treats each message as
+the whole current state, so the two would fight); TCP probes (above); a log
+file on disk for teachers to read later (not asked for; the strip is what a
+child sees, and a file can be added to the same lines later).
+
+**Known gap:** a device switched off on purpose (the camera computer between
+sessions, or the arm after TURN ARM OFF) also shows NO CONTACT, next to its own
+OFF line. It is true, but it is noise. Would be fixed by holding the device
+line while `camera_pi_power` or `arm_power` reports OFF.
+
+**Evidence:** on 2026-10-23, from the machine that built it, a live ping of
+all three addresses read silent for each, and the station's own assessment
+then showed ARM NOT RESPONDING with NO CONTACT on all three. The `arm_station`
+suite passed in full: 1791 passed. Not yet run on the trailer's network; the
+line's words have not been read off the station's screen.
+
+**Would be overturned by:** teachers reading a NO CONTACT line while the device
+is in fact on and working, which would mean a ping is the wrong test for that
+device, or a device that answers ping and still does not work, which would mean
+the check should ask the device's own service.

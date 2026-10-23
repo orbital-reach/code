@@ -39,6 +39,8 @@ from arm_station.health.assessment import (
     assess,
     is_ready,
 )
+from arm_station.health.reachability import Reachability
+from arm_station.lights.settings import load_settings
 
 LATCHED = QoSProfile(depth=1,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL,
@@ -60,6 +62,20 @@ DEFAULT_RATE_HZ = 2.0
 # belt-and-braces, it is load-bearing.
 CONTROLLER_CALL_TIMEOUT_S = 2.0
 
+# The camera computer's address, the same default camera_pi_power uses for
+# its pi_host. Keep the two equal: the device line and the RESTART CAMERAS
+# button must be asking the same machine.
+DEFAULT_CAMERA_PI_HOST = '192.168.0.246'
+
+
+def _lights_host() -> str:
+    """The LED controller's address, from the lights node's own lights.toml.
+
+    '' on a machine with no lights, which means there is nothing to ping.
+    """
+    settings, _problems = load_settings()
+    return settings.host if settings else ''
+
 
 class Supervisor(Node):
 
@@ -71,12 +87,26 @@ class Supervisor(Node):
         self.declare_parameter('rate_hz', DEFAULT_RATE_HZ)
         self.declare_parameter('joint_states_timeout_s', JOINT_STATES_TIMEOUT_S)
         self.declare_parameter('joy_timeout_s', JOY_TIMEOUT_S)
+        # Empty means "do not ping it" (D-046). run_station.sh passes the arm's
+        # address only where the real arm is configured; the mock arm has no
+        # address to ping, and a mock station must not say NO CONTACT.
+        self.declare_parameter('arm_host', '')
+        self.declare_parameter('camera_pi_host', DEFAULT_CAMERA_PI_HOST)
 
         self._required = tuple(
             self.get_parameter('required_controllers').value)
         self._joint_states_timeout = float(
             self.get_parameter('joint_states_timeout_s').value)
         self._joy_timeout = float(self.get_parameter('joy_timeout_s').value)
+
+        self._reachability = Reachability({
+            name: host for name, host in (
+                ('arm', self.get_parameter('arm_host').value),
+                ('camera_pi', self.get_parameter('camera_pi_host').value),
+                ('lights', _lights_host()),
+            ) if host
+        })
+        self._reachability.start()
 
         # Wall-clock, not the node clock: this measures whether messages are
         # still arriving, which stays a real-time question even when a
@@ -207,6 +237,7 @@ class Supervisor(Node):
                                 else now - self._last_joint_states),
             joy_age_s=(None if self._last_joy is None
                        else now - self._last_joy),
+            devices=self._reachability.snapshot(),
             teleop_publishers=self.count_publishers('/arm_teleop/mode'),
             halted=self._halted,
             blocked=self._blocked,

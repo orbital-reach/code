@@ -309,8 +309,15 @@ echo "starting the gamepad reader..."
 ros2 run joy game_controller_node --ros-args -r joy:=/station/gamepad/joy \
   > "${TMPDIR:-/tmp}/arm_station_gamepad.log" 2>&1 < /dev/null &
 
+# The supervisor pings the arm so the log can say NO CONTACT WITH THE ARM
+# (D-046). Only where the real arm is configured: a mock station has no arm
+# address, and must not report one missing.
+SUPERVISOR_ARGS=()
+if [ "$ARM_CONFIGURED" = mycobot ] && [ -n "${MYCOBOT_HOST:-}" ]; then
+  SUPERVISOR_ARGS=(--ros-args -p arm_host:="$MYCOBOT_HOST")
+fi
 echo "starting the supervisor..."
-ros2 run arm_station station_supervisor \
+ros2 run arm_station station_supervisor "${SUPERVISOR_ARGS[@]}" \
   > "${TMPDIR:-/tmp}/arm_station_supervisor.log" 2>&1 < /dev/null &
 
 echo "starting the station..."

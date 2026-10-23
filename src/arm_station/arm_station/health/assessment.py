@@ -33,6 +33,18 @@ CONTACT_TOUCHING = 'CONTACT'
 CONTACT_HARD = 'HARD'
 JOY_TIMEOUT_S = 2.0
 
+# The devices the station pings (D-046): name, the subsystem its line goes
+# under, and the code for answering and for silent. Only the first name is
+# the key Observation.devices uses, so the supervisor and this table agree.
+DEVICE_LINES = (
+    ('arm', codes.SUBSYSTEM_ARM_NETWORK,
+     codes.ARM_NETWORK_UP, codes.ARM_NETWORK_DOWN),
+    ('camera_pi', codes.SUBSYSTEM_CAMERA_NETWORK,
+     codes.CAMERA_NETWORK_UP, codes.CAMERA_NETWORK_DOWN),
+    ('lights', codes.SUBSYSTEM_LIGHTS_NETWORK,
+     codes.LIGHTS_NETWORK_UP, codes.LIGHTS_NETWORK_DOWN),
+)
+
 
 @dataclass(frozen=True)
 class Observation:
@@ -65,6 +77,11 @@ class Observation:
     required_controllers: tuple = DEFAULT_REQUIRED_CONTROLLERS
     joint_states_timeout_s: float = JOINT_STATES_TIMEOUT_S
     joy_timeout_s: float = JOY_TIMEOUT_S
+
+    devices: dict = field(default_factory=dict)
+    """Device name (one of DEVICE_LINES) -> True if its last ping was
+    answered, False if not. A device missing from the dict is not checked:
+    not configured here, or not probed yet. It gets no line at all (D-046)."""
 
 
 @dataclass(frozen=True)
@@ -155,9 +172,29 @@ def _assess_input(obs: Observation) -> Finding:
                    {'age_s': f'{obs.joy_age_s:.2f}'})
 
 
+def _assess_devices(obs: Observation) -> list[Finding]:
+    """One line per device that is checked here, answering or not (D-046).
+
+    A silent device is a WARN and never an ERROR: the station cannot tell a
+    switched-off device from a dead network, and the camera computer is
+    switched off on purpose between sessions. The line says both.
+    """
+    findings = []
+    for name, subsystem, up, down in DEVICE_LINES:
+        if name not in obs.devices:
+            continue
+        if obs.devices[name]:
+            findings.append(Finding(subsystem, codes.OK, up))
+        else:
+            findings.append(Finding(subsystem, codes.WARN, down))
+    return findings
+
+
 def assess(obs: Observation) -> list[Finding]:
-    """One finding per subsystem, always, in a stable order."""
-    return [_assess_controllers(obs), _assess_arm(obs), _assess_input(obs)]
+    """The controllers, arm and input subsystems, always, in a stable order;
+    then one line for each device that is checked (see _assess_devices)."""
+    return [_assess_controllers(obs), _assess_arm(obs), _assess_input(obs),
+            *_assess_devices(obs)]
 
 
 def is_ready(findings) -> bool:

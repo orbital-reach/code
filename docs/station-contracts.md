@@ -83,7 +83,7 @@ intended to land on button 4 as reserved.
 
 | Topic | Type | QoS | Owner |
 |---|---|---|---|
-| `/station/diagnostics` | `diagnostic_msgs/DiagnosticArray` | reliable, depth 10 | `supervisor` |
+| `/station/diagnostics` | `diagnostic_msgs/DiagnosticArray` | reliable, depth 10 | `supervisor`. Its device lines (D-046) are subsystems `arm_network`, `camera_network` and `lights_network`, sent only for a device the station has an address for and has pinged; a silent device is WARN |
 | `/station/ready` | `std_msgs/Bool` | transient-local, depth 1 | `supervisor` |
 | `/station/mission_event` | `std_msgs/String` | reliable, depth 10 | the GUI |
 | `/station/attention` | `std_msgs/Bool` (true = a finished mission wants the teacher) | transient-local, depth 1 | the GUI (D-034) |
