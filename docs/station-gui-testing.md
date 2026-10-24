@@ -1440,7 +1440,13 @@ Could not determine the type for the passed topic
   left on domain 88 by the previous run. A small rclpy driver that WAITS for
   discovery (and for the gripper command to stop being NaN, i.e. for its
   controller to be active) worked first time. Stop the daemon at the end:
-  `ros2 daemon stop`.
+  `ros2 daemon stop`. **Again on 2026-10-23**, domain 87 with the profile
+  unset and localhost discovery: `ros2 topic echo --once
+  /station/panel/joy` said `does not appear to be published yet` and
+  `Could not determine the type`, and `ros2 topic hz` showed nothing,
+  while `panel_driver` was publishing 50 a second. A waiting rclpy
+  listener counted 330 messages in 8 s. Found the same way without
+  searching for it: grep the message first.
 - **A process-group kill can miss a node.** After `kill -INT` and `kill -KILL`
   to the launch's group, `joint_highlight` was still running on domain 88. It
   was found by reading every `/proc/*/environ` for the private

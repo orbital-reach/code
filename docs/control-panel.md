@@ -599,5 +599,56 @@ being on (D-040 assumes one at a time).
 screen arm, the station's `panel_driver` received 38,397 lines in 12.8
 minutes, 50.0 a second, with none lost and none it could not read. The
 user: "at first glance, it seems to be working so far". Latency from a
-press to the arm
-has not been measured.
+press to the arm has not been measured.
+
+### Lessons (2026-10-23 and 24)
+
+What went wrong, or nearly did, bringing the panel up. Each was found on
+the day; none reached the arm.
+
+- **A silent button in a press test is first a question of which button.**
+  On 2026-10-24 squares 1 and 2, then the big button, logged nothing, and
+  a loose ground looked likely. They had not been pressed: the user asked
+  which squares were 1 and 2 (they count from the bottom), and the big
+  button logged at once when asked for as "the large round one at the top
+  right". Before a press test, name every control by
+  where it is ("the bottom of the three squares"), and when one is silent,
+  ask whether it was pressed before suspecting the wiring.
+- **A person's input number is in their numbering: translate it, do not
+  correct it.** The user said the new buttons were on "inputs 39 and 40".
+  The checker's diagram column said 37 and 38, and the user was told it
+  was not 39 and 40. It was, in the teammate's numbering, which is what
+  the user wires by. Three numberings exist (the "Three numberings" note
+  above); only the chip pin is physics, and the checker prints all three.
+- **The resting state is worth reading before anything is pressed.** The
+  sliders' bottom reading rising with every switch closed pointed at a
+  shared ground; the spare chip reading LOW pointed at missing pull-ups;
+  and on 2026-10-24 two spare inputs reading high said where the new
+  buttons were, with pull-ups, before either was pressed.
+- **The slow read rate was the software, not the chips.** Measuring both
+  ways on the Pi (21 reads a second with gpiozero and sleeps, 1261 with
+  RPi.GPIO and none, the same bits) settled it in one run, and made the
+  knob readable without rewiring it.
+- **The press test worked first time,** and is the checker's docstring:
+  one recorder, controls in named groups, about 2 s between steps and 5 s
+  between groups, and the log split at the pauses afterwards. A turn per
+  group ("done") kept a skipped step from shifting everything after it.
+- **A layout change needs a rebuild AND a station restart.** The GUI reads
+  `panel.yaml` once, at start. Twice on 2026-10-24 the station was already
+  running when a swap was installed, and showed the old layout until
+  restarted.
+- **Building a package installs every commit not yet built, not only
+  yours.** On 2026-10-23 the panel's build of `arm_station` also put D-046
+  and the camera flip into the install for the first time. Compare
+  `log/build_*` with `git log` before building, and say what else goes in.
+- **A new node repeated a written-down trap.** `panel_driver` was written
+  with rclpy's default signal handlers, and every station close ended its
+  log in `publisher's context is invalid` and exit 1, the
+  `mycobot_bridge` failure of `c667965`. Grepping the error found the
+  write-up at once, and the fix is the same (`9115497`). A node that runs a
+  loop of its own needs `SignalHandlerOptions.NO` from the start.
+- **The `ros2` CLI saw nothing on a private domain** (`does not appear to
+  be published yet`, `Could not determine the type`) while the driver was
+  publishing. An rclpy listener that waits for discovery counted every
+  message, which is the workaround `station-gui-testing.md` s4 already
+  gives. It was not searched for first.
