@@ -655,3 +655,14 @@ the day; none reached the arm.
   publishing. An rclpy listener that waits for discovery counted every
   message, which is the workaround `station-gui-testing.md` s4 already
   gives. It was not searched for first.
+- **A listener with default QoS hears nothing from `/station/panel/joy`.**
+  `panel_driver` publishes it best-effort (`qos_profile_sensor_data`), and
+  a plain `create_subscription(Joy, ..., 10)` asks for reliable, so rclpy
+  drops every message and says so once (2026-10-24, on the demo laptop):
+
+  ```
+  [WARN] [1792823602.453865683] [joywatch_tmp]: New publisher discovered on topic '/station/panel/joy', offering incompatible QoS. No messages will be received from it. Last incompatible policy: RELIABILITY
+  ```
+
+  Subscribe with `qos_profile_sensor_data`. `ros2 topic echo` matched it
+  by itself there, on a domain where the station was already running.

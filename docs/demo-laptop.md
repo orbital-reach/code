@@ -228,3 +228,60 @@ Work down this list:
   waiting for: whether the Pi took its fallback address, how long until
   CONTROL PANEL ON, and anything that went wrong, dated. Update this
   file's STATUS banner too. Commit on the laptop; the user pushes.
+
+## 7. Lessons (2026-10-24, the first setup)
+
+What went wrong, or nearly did, setting the laptop up and the Pi on its
+cable. None of it reached the teammate's Pi beyond the two approved
+changes.
+
+- **"The Pi does not answer" was the laptop.** After the Pi's first
+  reboot a timing loop pinged `.73` for ten minutes and got nothing. The
+  Pi had taken `.73` 49 s into its boot (its own log); the laptop had lost `.221`, because
+  the reboot dropped the link and NetworkManager brought up its own
+  profile instead of `panel-direct`. `nmcli device` showed it:
+
+  ```
+  enx00e05c0a2709  ethernet  connecting (getting IP configuration)  Wired connection 1
+  ```
+
+  A connection set not to come up by itself also does not come BACK by
+  itself, and the far end restarting is enough to drop it. Check your own
+  end of the cable before the other one. Fixed with autoconnect at a
+  higher priority (section 3, step 2).
+- **A machine with no address can still be found, and named before it
+  is sent a password.** The Pi had only `169.254.194.57` before its
+  fallback was installed, and the laptop had no `avahi-resolve`.
+  `ping -6 ff02::1%<port>` (every Linux host answers) found its
+  link-local address, and `ip -6 neigh` gave its MAC, `b8:27:eb:...`, the
+  Raspberry Pi Foundation's prefix. Both changes were then made over that
+  address (section 5, last row).
+- **`ssh-copy-id` with no terminal to type the password into.** An
+  assistant's shell has none, and there was no `sshpass`. OpenSSH 8.4 and
+  later take it from a helper: a two-line script that echoes the password,
+  kept in the session's scratchpad (mode 700) and deleted straight after:
+
+  ```bash
+  SSH_ASKPASS=<helper> SSH_ASKPASS_REQUIRE=force DISPLAY=:0 ssh-copy-id -o StrictHostKeyChecking=accept-new pi@<address> </dev/null
+  ```
+
+  Then prove it with `ssh -o BatchMode=yes`, which refuses to ask for a
+  password, and read `authorized_keys` to see what went in.
+- **The Pi's clock is wrong on a direct cable.** It said 2022-01-28 on
+  2026-10-24: no clock battery, and no time server to reach. Its log's
+  dates mean nothing; `journalctl -b -u dhcpcd -o short-monotonic` gives
+  seconds since its kernel started, which is where this file's boot times
+  come from. Those are not times from power-on.
+- **A wait bounded by a count measured nothing.** After the second reboot
+  a loop of 200 pings, meant to time the Pi's return, ran out in about 20
+  s, because the Pi was still shutting down and every ping answered at
+  once. Bound a wait by the clock, and wait for the target to go before
+  timing its return.
+- **"Switch 5 on" was not on.** Told it was done, the topic said `t5` was
+  0 with switches 1-4 at 1; after the user flipped the switches again it
+  was 1. Read `buttons[4]` (section 5) rather than asking, and say which
+  way is on before asking again. The panel's own lessons have the same
+  shape: `docs/control-panel.md` s9, "A silent button".
+- **The doc's own estimates were checked, not trusted.** Section 4 had
+  dhcpcd waiting about 30 s, ESTIMATED; it waited 5 and 11 s. That the
+  line said ESTIMATED is why nothing depended on it.
