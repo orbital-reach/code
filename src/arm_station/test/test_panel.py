@@ -1,0 +1,591 @@
+"""The physical control panel (D-040, D-047): its wiring, what each control
+does, and the link that brings it in.
+
+`MEASURED` below is docs/control-panel.md section 9's table, measured on
+2026-10-23 with the user working each control. The wiring in
+`resources/gamepads/panel.yaml` must agree with it, so a typo there fails
+here, and a rewiring has to change both on purpose - after
+scripts/panel_input_check.py has said where everything went.
+
+Offscreen like the rest. Nothing here reads the panel: a reading is built
+from chip-pin names by `line()`, the way the panel's Pi would send it.
+"""
+
+import importlib.util
+from pathlib import Path
+import socket
+import sys
+import threading
+import types
+
+import pytest
+import yaml
+
+from arm_station.control import gamepad as gp
+from arm_station.control import scheme as sch
+from arm_station.control.contract import JoyContract
+from arm_station.panel import link
+from arm_station.panel import node as panel_node
+from arm_station.panel import wiring as pw
+from arm_station.ui.control_panel import ControlPanel
+from arm_station.ui.gamepad_input import GamepadInput
+from arm_station.ui.shell import ShellController
+
+WS = Path(__file__).resolve().parents[3]
+TELEOP_CONTRACT = WS / 'src' / 'arm_teleop' / 'config' / 'joy_contract.yaml'
+SENDER = WS / 'scripts' / 'panel_sender.py'
+JOINTS = ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6']
+
+# The chain as the teammate's diagram draws it, IR5 nearest the Pi: written
+# out here, not taken from the YAML, so a wrong chain there is caught.
+CHAIN = ['IR5', 'IR4', 'IR3', 'IR2', 'IR1']
+
+# control-panel.md s9, 2026-10-23: which chip pin each control is on.
+MEASURED_BUTTONS = {
+    't1': 'IR4.H', 't2': 'IR4.D', 't3': 'IR4.C', 't4': 'IR4.B', 't5': 'IR4.A',
+    'square_1': 'IR2.B', 'square_2': 'IR2.C', 'square_3': 'IR2.D', 'big': 'IR2.H',
+    'a1': 'IR3.C', 'a2': 'IR3.B', 'a3': 'IR3.H', 'a4': 'IR3.D',
+}
+MEASURED_KNOBS = {   # knob: (turned left, turned right)
+    'head': ('IR3.F', 'IR3.G'),     # S1, the left knob
+    'mode': ('IR2.A', 'IR3.E'),     # S2, the right knob
+}
+MEASURED_STICKS = {  # stick: up, down, left, right
+    'move': ('IR4.E', 'IR5.A', 'IR4.F', 'IR4.G'),   # J1
+    'aim': ('IR5.D', 'IR5.H', 'IR5.C', 'IR5.B'),    # J2
+    'tilt': ('IR5.E', 'IR3.A', 'IR5.G', 'IR5.F'),   # J3
+}
+MEASURED_POTS = {'pot_1': 2, 'pot_2': 1, 'pot_3': 0}   # P1-P3: ADC channel
+
+
+def position(pin):
+    chip, letter = pin.split('.')
+    return CHAIN.index(chip) * 8 + 'HGFEDCBA'.index(letter)
+
+
+def line(*pressed, adc=(400, 400, 400), seq=0):
+    """A RAW line with these pins pressed. At rest every input reads high,
+    except the spare chip's, which read LOW with nothing wired (s9)."""
+    bits = ['1'] * 40
+    for i in range(32, 40):
+        bits[i] = '0'
+    for pin in pressed:
+        bits[position(pin)] = '0'
+    fields = ','.join('-' if v is None else str(v) for v in adc)
+    return f'RAW seq={seq} bits={"".join(bits)} adc={fields}'
+
+
+@pytest.fixture(scope='module')
+def contract():
+    return JoyContract(yaml.safe_load(TELEOP_CONTRACT.read_text(encoding='utf-8')))
+
+
+@pytest.fixture(scope='module')
+def layout(contract):
+    return gp.load('panel', contract=contract)
+
+
+@pytest.fixture(scope='module')
+def wired():
+    return pw.load()
+
+
+@pytest.fixture
+def reader(wired):
+    return pw.PanelReader(*wired)
+
+
+def joy(reader, *pressed, **kw):
+    return reader.joy(pw.parse_line(line(*pressed, **kw)))
+
+
+def held(wired, axes, buttons):
+    """What a message holds: buttons by name, and axes away from zero."""
+    _, axes_index, buttons_index = wired
+    on = {name for name, i in buttons_index.items() if buttons[i]}
+    moved = {name: axes[i] for name, i in axes_index.items()
+             if axes[i] != 0 and not name.startswith('pot_')}
+    return on, moved
+
+
+# Knobs in the middle, and the speed slider at its measured rest (400 mV),
+# which is its first band.
+AT_REST = {'head_middle', 'mode_middle', 'speed_1'}
+
+
+# --- the layout and its wiring ---------------------------------------------------
+
+def test_the_layout_loads_against_the_contract(layout):
+    assert layout.name == 'Control panel'
+    assert layout.on_while == 't5' and layout.on_off is None
+
+
+def test_the_wiring_loads_and_names_every_index(wired):
+    w, axes_index, buttons_index = wired
+    assert w.axis_names() == set(axes_index)
+    assert w.button_names() == set(buttons_index)
+    assert w.inputs == 40
+
+
+def test_the_wiring_is_the_measured_one(wired):
+    w = wired[0]
+    assert w.buttons == {n: position(p) for n, p in MEASURED_BUTTONS.items()}
+    assert w.knobs == {n: (position(a), position(b)) for n, (a, b) in MEASURED_KNOBS.items()}
+    assert w.sticks == {n: dict(zip(('up', 'down', 'left', 'right'), map(position, pins)))
+                        for n, pins in MEASURED_STICKS.items()}
+    assert w.pots == MEASURED_POTS
+    assert w.bands == {'speed': ('pot_2', 3)}
+
+
+def test_at_rest_only_the_knobs_middles_and_a_speed_are_held(wired, reader):
+    """The spare chip's eight LOW inputs mean nothing."""
+    assert held(wired, *joy(reader)) == (AT_REST, {})
+
+
+@pytest.mark.parametrize('name, pin', sorted(MEASURED_BUTTONS.items()))
+def test_each_button_is_its_own(wired, reader, name, pin):
+    assert held(wired, *joy(reader, pin)) == (AT_REST | {name}, {})
+
+
+@pytest.mark.parametrize('knob', sorted(MEASURED_KNOBS))
+def test_each_knob_reads_left_middle_right(wired, reader, knob):
+    left, right = MEASURED_KNOBS[knob]
+    others = AT_REST - {f'{knob}_middle'}
+    assert held(wired, *joy(reader, left))[0] == others | {f'{knob}_left'}
+    assert held(wired, *joy(reader))[0] == others | {f'{knob}_middle'}
+    assert held(wired, *joy(reader, right))[0] == others | {f'{knob}_right'}
+    # Both ends at once is a fault: no position, so no press.
+    assert held(wired, *joy(reader, left, right))[0] == others
+
+
+@pytest.mark.parametrize('stick', sorted(MEASURED_STICKS))
+def test_each_stick_reads_the_joy_contracts_way_round(wired, reader, stick):
+    """Up and left read +1, as on the F310 and in the /joy contract."""
+    up, down, left, right = MEASURED_STICKS[stick]
+    assert held(wired, *joy(reader, up))[1] == {f'{stick}_y': 1.0}
+    assert held(wired, *joy(reader, down))[1] == {f'{stick}_y': -1.0}
+    assert held(wired, *joy(reader, left))[1] == {f'{stick}_x': 1.0}
+    assert held(wired, *joy(reader, right))[1] == {f'{stick}_x': -1.0}
+    assert held(wired, *joy(reader, up, left))[1] == {f'{stick}_x': 1.0, f'{stick}_y': 1.0}
+
+
+def test_the_sliders_are_their_channels_scaled_to_the_3v3_bus(wired, reader):
+    axes, _ = joy(reader, adc=(0, 1650, 3300))
+    index = wired[1]
+    assert axes[index['pot_3']] == 0.0          # P3 is A0
+    assert axes[index['pot_2']] == 0.5          # P2 is A1
+    assert axes[index['pot_1']] == 1.0          # P1 is A2
+    axes, _ = joy(reader, adc=(-20, 1650, 4000))
+    assert axes[index['pot_3']] == 0.0 and axes[index['pot_1']] == 1.0
+
+
+def test_a_failed_slider_read_keeps_the_last_value(wired, reader):
+    joy(reader, adc=(0, 1650, 0))
+    axes, _ = joy(reader, adc=(0, None, 0))
+    assert axes[wired[1]['pot_2']] == 0.5
+
+
+def speed(wired, reader, mv):
+    on = held(wired, *joy(reader, adc=(0, mv, 0)))[0]
+    return sorted(n for n in on if n.startswith('speed_'))
+
+
+def test_the_speed_slider_is_three_bands_with_some_give(wired, reader):
+    third = pw.FULL_SCALE_MV / 3
+    give = pw.BAND_HYSTERESIS * pw.FULL_SCALE_MV
+    assert speed(wired, reader, 400) == ['speed_1']                     # its rest, measured
+    assert speed(wired, reader, int(third + give) - 5) == ['speed_1']   # not far enough
+    assert speed(wired, reader, int(third + give) + 5) == ['speed_2']
+    assert speed(wired, reader, int(third - give) + 5) == ['speed_2']   # back, not far enough
+    assert speed(wired, reader, int(third - give) - 5) == ['speed_1']
+    assert speed(wired, reader, 3300) == ['speed_3']
+    assert speed(wired, reader, 1650) == ['speed_2']
+
+
+def test_no_band_before_the_slider_is_read(wired, reader):
+    assert speed(wired, reader, None) == []
+
+
+def test_lines_that_are_not_raw_lines_are_refused(reader):
+    for text in ('', 'hello', 'AT', 'RAW seq=x bits=0101 adc=1,2,3',
+                 'RAW seq=1 bits=0121 adc=1,2,3', 'RAW seq=1 bits=01 adc=a,b'):
+        assert pw.parse_line(text) is None, text
+    short = pw.parse_line('RAW seq=1 bits=0101 adc=1,2,3')
+    assert short is not None and reader.joy(short) is None
+
+
+def test_a_raw_line_parses(reader):
+    reading = pw.parse_line('RAW seq=7 bits=' + '1' * 40 + ' adc=1,-,3\n')
+    assert reading.seq == 7 and reading.adc_mv == (1, None, 3) and len(reading.bits) == 40
+
+
+def bad_wiring(**changes):
+    data = yaml.safe_load((gp.GAMEPAD_DIR / 'panel.yaml').read_text(encoding='utf-8'))
+    for key, value in changes.items():
+        target = data
+        *path, last = key.split('__')
+        for part in path:
+            target = target[part]
+        if value is None:
+            del target[last]
+        else:
+            target[last] = value
+    with pytest.raises(pw.WiringError) as error:
+        pw.from_dict(data)
+    return str(error.value)
+
+
+def test_a_pin_used_twice_is_refused():
+    assert 'IR4.H is also' in bad_wiring(wiring__buttons__t2='IR4.H')
+
+
+def test_a_pin_off_the_chain_is_refused():
+    assert 'not a pin of a chip' in bad_wiring(wiring__buttons__t2='IR9.A')
+
+
+def test_an_index_nothing_reads_is_refused():
+    assert 'comes out of nothing' in bad_wiring(buttons__extra=30)
+
+
+def test_a_wired_control_with_no_index_is_refused():
+    assert 'which has no index' in bad_wiring(buttons__t1=None)
+
+
+# --- the engine: a switch instead of an on/off button ------------------------------
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture
+def mapper(layout):
+    made = gp.GamepadMapper(layout)
+    made.set_mode('HEAD')
+    made.set_speed('normal')
+    made.set_joints(JOINTS)
+    made.set_selected_joint('joint2')
+    return made
+
+
+def feed(mapper, reader, *pressed, now=0.0, **kw):
+    return mapper.feed(*joy(reader, *pressed, **kw), now)
+
+
+T5 = MEASURED_BUTTONS['t5']
+
+
+def on(mapper, reader):
+    out = feed(mapper, reader, T5)
+    assert out.event == gp.SWITCHED_ON
+    return out
+
+
+def driven(out):
+    return {s: v for s, v in out.levels.items() if v}
+
+
+def test_it_starts_off_and_t5_switches_it_on_and_off(mapper, reader):
+    assert feed(mapper, reader).event is None and not mapper.on
+    up = MEASURED_STICKS['move'][0]
+    assert driven(feed(mapper, reader, up)) == {}
+    on(mapper, reader)
+    assert driven(feed(mapper, reader, T5, up)) == {'linear_z': 1.0}
+    out = feed(mapper, reader, up)
+    assert out.event == gp.SWITCHED_OFF and driven(out) == {}
+
+
+def test_a_stick_held_when_t5_goes_on_waits_to_be_let_go(mapper, reader):
+    up = MEASURED_STICKS['move'][0]
+    feed(mapper, reader, T5, up)
+    assert driven(feed(mapper, reader, T5, up)) == {}
+    feed(mapper, reader, T5)
+    assert driven(feed(mapper, reader, T5, up)) == {'linear_z': 1.0}
+
+
+def test_heard_again_with_t5_still_on_it_comes_back_on(mapper, reader):
+    on(mapper, reader)
+    out = mapper.tick(gp.STALE_AFTER_S + 0.1)
+    assert out.event == gp.LOST and not mapper.on
+    assert feed(mapper, reader, T5, now=5.0).event == gp.SWITCHED_ON
+
+
+def test_a_layout_names_one_switch_not_both(contract):
+    data = yaml.safe_load((gp.GAMEPAD_DIR / 'panel.yaml').read_text(encoding='utf-8'))
+    data['on_off'] = 'big'
+    with pytest.raises(gp.GamepadError, match='not both'):
+        gp.from_dict(data, contract)
+    del data['on_off'], data['on_while']
+    with pytest.raises(gp.GamepadError, match='on_off'):
+        gp.from_dict(data, contract)
+
+
+def test_the_on_while_switch_cannot_also_be_a_control(contract):
+    data = yaml.safe_load((gp.GAMEPAD_DIR / 'panel.yaml').read_text(encoding='utf-8'))
+    data['modes']['HEAD']['press']['t5'] = 'halt'
+    with pytest.raises(gp.GamepadError, match='cannot do anything else'):
+        gp.from_dict(data, contract)
+
+
+def test_triggers_are_needed_only_by_a_layout_with_layers(contract):
+    data = yaml.safe_load((gp.GAMEPAD_DIR / 'panel.yaml').read_text(encoding='utf-8'))
+    gp.from_dict(data, contract)          # no triggers, no layers: fine
+    data['modes']['HEAD']['sticks']['lt'] = {'aim_x': 'head_turn'}
+    with pytest.raises(gp.GamepadError, match='no lt'):
+        gp.from_dict(data, contract)
+
+
+# --- what each control does: Point the head -----------------------------------------
+
+@pytest.mark.parametrize('stick, pin_index, semantic, value', [
+    ('move', 0, 'linear_z', 1.0), ('move', 2, 'linear_y', 1.0),
+    ('aim', 0, 'head_nod', 1.0), ('aim', 3, 'head_turn', -1.0),
+    ('tilt', 1, 'head_tilt', -1.0), ('tilt', 2, 'head_yaw', 1.0),
+])
+def test_point_the_head_sticks(mapper, reader, stick, pin_index, semantic, value):
+    """Move, Aim, and Tilt and turn: the plan's three sticks (s3)."""
+    on(mapper, reader)
+    pin = MEASURED_STICKS[stick][pin_index]
+    assert driven(feed(mapper, reader, T5, pin)) == {semantic: value}
+
+
+@pytest.mark.parametrize('button, semantic, value', [
+    ('square_1', 'linear_x', 1.0), ('square_2', 'linear_x', -1.0),
+    ('a1', 'gripper', 1.0), ('a2', 'gripper', -1.0),
+    ('a3', 'head_swing', 1.0), ('a4', 'head_swing', -1.0),
+])
+def test_point_the_head_held_buttons(mapper, reader, button, semantic, value):
+    on(mapper, reader)
+    assert driven(feed(mapper, reader, T5, MEASURED_BUTTONS[button])) == {semantic: value}
+
+
+@pytest.mark.parametrize('pins, presses', [
+    (('square_3',), ['go_home']),
+    (('big',), ['halt']),
+])
+def test_point_the_head_presses(mapper, reader, pins, presses):
+    on(mapper, reader)
+    out = feed(mapper, reader, T5, *(MEASURED_BUTTONS[p] for p in pins))
+    assert out.presses == presses
+
+
+def test_the_head_knob_sends_a_lock_when_it_moves_and_only_then(mapper, reader):
+    left, right = MEASURED_KNOBS['head']
+    on(mapper, reader)
+    assert feed(mapper, reader, T5, left).presses == ['heading_lock_down']
+    assert feed(mapper, reader, T5, left).presses == []          # held: not again
+    assert feed(mapper, reader, T5).presses == ['heading_lock_free']
+    assert feed(mapper, reader, T5, right).presses == ['heading_lock_horizontal']
+
+
+def test_the_mode_knob_turned_left_is_one_joint(mapper, reader):
+    on(mapper, reader)
+    assert feed(mapper, reader, T5, MEASURED_KNOBS['mode'][0]).mode == 'JOINT_EDIT'
+    # Right is Assisted, which does not exist: nothing.
+    out = feed(mapper, reader, T5, MEASURED_KNOBS['mode'][1])
+    assert out.mode is None and out.presses == []
+
+
+def test_the_speed_slider_asks_for_each_speed_as_it_moves(mapper, reader):
+    on(mapper, reader)
+    feed(mapper, reader, T5, adc=(0, 400, 0))
+    assert feed(mapper, reader, T5, adc=(0, 1650, 0)).presses == ['speed_normal']
+    assert feed(mapper, reader, T5, adc=(0, 3300, 0)).presses == ['speed_fast']
+    assert feed(mapper, reader, T5, adc=(0, 400, 0)).presses == ['speed_slow']
+
+
+def test_t5_off_and_nothing_does_anything(mapper, reader):
+    every = [*MEASURED_BUTTONS.values(), *MEASURED_KNOBS['head'][:1]]
+    every = [p for p in every if p != T5]
+    out = feed(mapper, reader, *every, MEASURED_STICKS['move'][0])
+    assert driven(out) == {} and out.presses == [] and out.mode is None
+
+
+# --- One joint ----------------------------------------------------------------------
+
+@pytest.fixture
+def one_joint(mapper, reader):
+    mapper.set_mode('JOINT_EDIT')
+    on(mapper, reader)
+    return mapper
+
+
+@pytest.mark.parametrize('stick', sorted(MEASURED_STICKS))
+def test_in_one_joint_every_stick_moves_the_joint(one_joint, reader, stick):
+    """All three feed one axis (the plan's s3): the one pushed wins, so a
+    stick at rest does not cancel it, whichever order they are read in."""
+    up, down, left, _ = MEASURED_STICKS[stick]
+    assert driven(feed(one_joint, reader, T5, up)) == {'joint_jog': 1.0}
+    feed(one_joint, reader, T5)
+    assert driven(feed(one_joint, reader, T5, down)) == {'joint_jog': -1.0}
+    feed(one_joint, reader, T5)
+    assert driven(feed(one_joint, reader, T5, left)) == {}
+
+
+def test_in_one_joint_a3_and_a4_pick_the_joint(one_joint, reader):
+    assert feed(one_joint, reader, T5, MEASURED_BUTTONS['a4']).joint == 'joint3'
+    feed(one_joint, reader, T5)
+    assert feed(one_joint, reader, T5, MEASURED_BUTTONS['a3']).joint == 'joint1'
+
+
+def test_in_one_joint_the_mode_knob_middle_goes_back(one_joint, reader):
+    feed(one_joint, reader, T5, MEASURED_KNOBS['mode'][0])
+    assert feed(one_joint, reader, T5).mode == 'HEAD'
+
+
+def test_in_one_joint_the_head_knob_does_nothing(one_joint, reader):
+    out = feed(one_joint, reader, T5, MEASURED_KNOBS['head'][0])
+    assert out.presses == [] and out.mode is None
+
+
+def test_going_home_big_stops_and_square_3_cancels(mapper, reader):
+    mapper.set_mode('HOME')
+    on(mapper, reader)
+    assert feed(mapper, reader, T5, MEASURED_BUTTONS['big']).presses == ['halt']
+    feed(mapper, reader, T5)
+    assert feed(mapper, reader, T5, MEASURED_BUTTONS['square_3']).presses == ['go_home']
+
+
+# --- through the on-screen panel, and the MISSION LOG -------------------------------
+
+@pytest.fixture
+def shell(qapp, tmp_path):
+    from arm_station.missions.store import MissionStore
+    return ShellController(
+        mission_store=MissionStore(tmp_path / 'data', seed_dir=tmp_path / 'none'))
+
+
+def log_titles(shell):
+    strip = shell.ops_view.log_panel
+    rows = [strip.history.item(i).text() for i in range(strip.history.count())]
+    return [row.split('   ', 1)[1] for row in reversed(rows)]
+
+
+def test_it_moves_the_on_screen_controls_and_the_log_says_so(shell, contract, layout, reader, qapp):
+    panel = ControlPanel(contract, sch.load(sch.DEFAULT_SCHEME, contract=contract))
+    panel.set_mode('HEAD')
+    sent = []
+    panel.joy_ready.connect(lambda a, b: sent.append(a))
+    clock = Clock()
+    physical = GamepadInput(panel, layout, clock=clock, on_event=shell.note_panel)
+    physical.set_mode('HEAD')
+    physical.on_joy(*joy(reader, T5))
+    physical.on_joy(*joy(reader, T5, MEASURED_STICKS['aim'][2]))
+    panel.tick()
+    assert sent[-1][contract.axis_index('head_turn', 'HEAD')] == 1.0
+    physical.on_joy(*joy(reader))
+    physical.on_joy(*joy(reader, T5))
+    clock.now += gp.STALE_AFTER_S + 0.1
+    physical.tick()
+    assert log_titles(shell)[-4:] == ['CONTROL PANEL ON', 'CONTROL PANEL OFF',
+                                      'CONTROL PANEL ON', 'CONTROL PANEL DISCONNECTED']
+
+
+# --- the link to the Pi --------------------------------------------------------------
+
+def serve_once(lines):
+    """A one-shot panel on localhost: sends the lines, then hangs up."""
+    server = socket.socket()
+    server.bind(('127.0.0.1', 0))
+    server.listen(1)
+
+    def run():
+        conn, _ = server.accept()
+        with conn:
+            for text in lines:
+                conn.sendall(text.encode('ascii'))
+        server.close()
+    threading.Thread(target=run, daemon=True).start()
+    return server.getsockname()[1]
+
+
+def test_the_link_hands_over_whole_lines_and_says_when_it_drops():
+    port = serve_once(['RAW seq=1 bits=1 ad', 'c=1,2,3\nRAW seq=2 bits=0 adc=-\n', 'tail'])
+    got, states, tries = [], [], []
+
+    def keep_going():
+        return len(tries) < 1
+
+    link.run('127.0.0.1', port, got.append, states.append, keep_going,
+             sleep=tries.append)
+    assert got == ['RAW seq=1 bits=1 adc=1,2,3', 'RAW seq=2 bits=0 adc=-']
+    assert states == [link.CONNECTED, link.OFFLINE]
+    assert tries == [link.RETRY_S]
+
+
+def test_the_link_says_offline_once_while_nobody_answers():
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        port = probe.getsockname()[1]      # bound, never listening: refused
+        states, tries = [], []
+        link.run('127.0.0.1', port, lambda _: None, states.append,
+                 lambda: len(tries) < 3, sleep=tries.append)
+    assert states == [link.OFFLINE] and len(tries) == 3
+
+
+# --- the node's settings and counts --------------------------------------------------
+
+def test_panel_toml_is_per_machine_under_xdg_config(monkeypatch, tmp_path):
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    assert panel_node.panel_path() == tmp_path / 'arm_station' / 'panel.toml'
+
+
+def test_panel_toml_settings(tmp_path):
+    path = tmp_path / 'panel.toml'
+    path.write_text('host = "192.168.0.73"\n', encoding='utf-8')
+    assert panel_node.read_settings(path) == ('192.168.0.73', panel_node.DEFAULT_PORT)
+    path.write_text('host = "x"\nport = 70000\n', encoding='utf-8')
+    with pytest.raises(ValueError, match='port'):
+        panel_node.read_settings(path)
+    path.write_text('port = 9200\n', encoding='utf-8')
+    with pytest.raises(ValueError, match='host'):
+        panel_node.read_settings(path)
+
+
+def test_lost_lines_are_counted_across_the_wrap():
+    counter = panel_node.LineCounter()
+    for seq in (65533, 65534, 1, 2):
+        counter.saw(seq)
+    assert counter.lines == 4 and counter.lost == 2
+    counter.restart()
+    counter.saw(100)
+    assert counter.lost == 2
+
+
+# --- the Pi's end: its line is the one the station reads -----------------------------
+
+@pytest.fixture
+def sender(monkeypatch):
+    """scripts/panel_sender.py, imported with its hardware stubbed out."""
+    rpi = types.ModuleType('RPi')
+    rpi.GPIO = types.ModuleType('RPi.GPIO')
+    monkeypatch.setitem(sys.modules, 'RPi', rpi)
+    monkeypatch.setitem(sys.modules, 'RPi.GPIO', rpi.GPIO)
+    monkeypatch.setitem(sys.modules, 'smbus', types.ModuleType('smbus'))
+    spec = importlib.util.spec_from_file_location('panel_sender', SENDER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_senders_line_is_what_the_station_parses(sender, reader):
+    bits = [1] * 40
+    bits[position(T5)] = 0
+    text = sender.format_line(65535, bits, [400, None, 3300])
+    reading = pw.parse_line(text)
+    assert reading == pw.Reading(seq=65535, bits=tuple(bits), adc_mv=(400, None, 3300))
+    assert reader.joy(reading) is not None
+
+
+def test_the_sender_lets_a_change_count_only_once_it_holds(sender):
+    inputs = sender.Debounced([1, 1])
+    inputs.update([0, 1], 0.000)
+    inputs.update([1, 1], 0.010)         # a bounce
+    inputs.update([0, 1], 0.015)
+    inputs.update([0, 1], 0.030)
+    assert inputs.state == [1, 1]        # held 15 ms since the bounce: not yet
+    inputs.update([0, 1], 0.036)
+    assert inputs.state == [0, 1]

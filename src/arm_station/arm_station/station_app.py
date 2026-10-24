@@ -133,18 +133,20 @@ def open_control_scheme():
         return None, None
 
 
-def open_gamepad_layout(contract):
-    """The gamepad's layout (D-027), or None - the gamepad then does nothing.
+def open_gamepad_layout(contract, name=control_gamepad.DEFAULT_GAMEPAD,
+                        what='gamepad'):
+    """A gamepad's layout (D-027), or None - that gamepad then does nothing.
 
     Soft like the rest: a layout that does not load costs the gamepad, never
-    the station, and the panel still flies the arm.
+    the station, and the panel still flies the arm. The physical control
+    panel is a layout too, 'panel' (D-047).
     """
     if contract is None:
         return None
     try:
-        return control_gamepad.load(contract=contract)
+        return control_gamepad.load(name, contract=contract)
     except control_gamepad.GamepadError as error:
-        print(f'station: gamepad unavailable ({error})', file=sys.stderr)
+        print(f'station: {what} unavailable ({error})', file=sys.stderr)
         return None
 
 
@@ -293,6 +295,21 @@ def main(argv=None) -> int:
             bridge.selected_joint_changed.connect(gamepad.set_selected_joint)
             bridge.gamepad_received.connect(gamepad.on_joy)
 
+        # The physical control panel (D-047): a second layout, fed by
+        # panel_driver on its own topic, and on while its T5 switch is.
+        # D-040: one input device is ON at a time, so no mux yet.
+        physical_panel = None
+        physical_layout = open_gamepad_layout(contract, 'panel', 'control panel')
+        if physical_layout is not None:
+            from arm_station.ui.gamepad_input import GamepadInput
+            physical_panel = GamepadInput(panel, physical_layout,
+                                          on_event=shell.note_panel)
+            bridge.mode_changed.connect(physical_panel.set_mode)
+            bridge.speed_changed.connect(physical_panel.set_speed)
+            bridge.joints_changed.connect(physical_panel.set_joints)
+            bridge.selected_joint_changed.connect(physical_panel.set_selected_joint)
+            bridge.panel_received.connect(physical_panel.on_joy)
+
         # The room's lighting (D-030): dim white at start and whenever a
         # mission closes, a mission's own from the moment it opens, and the
         # editor's TEST LIGHTS. Without lights.toml nothing is published.
@@ -334,6 +351,8 @@ def main(argv=None) -> int:
         joy_timer.timeout.connect(panel.tick)
         if gamepad is not None:
             joy_timer.timeout.connect(gamepad.tick)
+        if physical_panel is not None:
+            joy_timer.timeout.connect(physical_panel.tick)
         joy_timer.start(int(1000 / JOY_RATE_HZ))
 
         # Liveness is judged from camera_info age, so it has to be re-checked

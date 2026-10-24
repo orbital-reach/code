@@ -158,6 +158,8 @@ fi
 # The room's LED strips (D-030) exist only where this machine has a
 # lights.toml saying which strips it has; docs/led-strips/.
 LIGHTS_TOML="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/lights.toml"
+# Likewise the physical control panel (D-047): panel.toml says where its Pi is.
+PANEL_TOML="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/panel.toml"
 
 if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "ok: ROS $(printf '%s' "${ROS_DISTRO:-unknown}") and the workspace both sourced"
@@ -187,6 +189,11 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
     echo "    lights          : $LIGHTS_TOML (the lights node drives the LED strips)"
   else
     echo "    lights          : none (no $LIGHTS_TOML)"
+  fi
+  if [ -f "$PANEL_TOML" ]; then
+    echo "    control panel   : $PANEL_TOML (panel_driver reads its Pi)"
+  else
+    echo "    control panel   : none (no $PANEL_TOML)"
   fi
   echo "    sound           : the default output, headphones when plugged in (music and LISTEN, D-033)"
   exit 0
@@ -308,6 +315,16 @@ fi
 echo "starting the gamepad reader..."
 ros2 run joy game_controller_node --ros-args -r joy:=/station/gamepad/joy \
   > "${TMPDIR:-/tmp}/arm_station_gamepad.log" 2>&1 < /dev/null &
+
+# The physical control panel (D-047), the same way round: panel_driver owns
+# the link to the panel's Pi and publishes /station/panel/joy, never /joy.
+# Only where this machine has a panel.toml. It waits for the Pi, which has
+# to be running scripts/panel_sender.py; docs/control-panel.md s9.
+if [ -f "$PANEL_TOML" ]; then
+  echo "starting the control panel's driver..."
+  ros2 run arm_station panel_driver \
+    > "${TMPDIR:-/tmp}/arm_station_panel.log" 2>&1 < /dev/null &
+fi
 
 # The supervisor pings the arm so the log can say NO CONTACT WITH THE ARM
 # (D-046). Only where the real arm is configured: a mock station has no arm

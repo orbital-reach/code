@@ -48,6 +48,13 @@ GAMEPAD_EVENTS = {
     gp.LOST: (codes.GAMEPAD_DISCONNECTED, codes.WARN),
 }
 
+# The physical control panel says the same three things (D-047).
+PANEL_EVENTS = {
+    gp.SWITCHED_ON: (codes.PANEL_ON, codes.OK),
+    gp.SWITCHED_OFF: (codes.PANEL_OFF, codes.OK),
+    gp.LOST: (codes.PANEL_DISCONNECTED, codes.WARN),
+}
+
 
 class StationWindow(QMainWindow):
     """A window showing its splash until the stack reports ready.
@@ -183,6 +190,12 @@ class ShellController:
         line = GAMEPAD_EVENTS.get(event)
         if line is not None:
             self._log.note(codes.SUBSYSTEM_GAMEPAD, *line)
+
+    def note_panel(self, event: str) -> None:
+        """The physical control panel switched on or off with T5, or went quiet."""
+        line = PANEL_EVENTS.get(event)
+        if line is not None:
+            self._log.note(codes.SUBSYSTEM_PANEL, *line)
 
     def _log_camera(self, camera_id: str, live: bool) -> None:
         tile = self.cameras_view.panel.tile(camera_id)

@@ -36,6 +36,11 @@ usually - so a gamepad plugged back in, perhaps with a stick knocked over,
 does nothing until a person presses the button again. Each change is an
 `Output.event`, which the station writes into the MISSION LOG.
 
+**A layout can name a switch instead, `on_while`:** the physical control
+panel's T5 (D-047). It is on exactly while that switch is on, so a panel
+heard again after going quiet comes back on by itself if T5 still says so;
+anything held then still waits to be let go first, as below.
+
 **A held input waits to be let go after the arm changes under it.** When the
 mode or the selected joint changes - asked for here or anywhere else - any
 stick or button already held stops counting until it has been released. A
@@ -137,6 +142,7 @@ class Layout:
     invert: frozenset    # axis names whose sign the reader has the wrong way
     modes: dict          # arm mode -> ModeLayout
     on_off: str | None = None   # the button that switches the gamepad on/off
+    on_while: str | None = None  # or a switch it is on while on (D-047)
 
 
 @dataclass
@@ -237,9 +243,6 @@ def from_dict(data, contract=None) -> Layout:
         name = ''
     axes = _names(data.get('axes'), 'axes', problems)
     buttons = _names(data.get('buttons'), 'buttons', problems)
-    for trigger in TRIGGER_INPUTS:
-        if axes and trigger not in axes:
-            problems.append(f'axes: no {trigger} - the layers need both triggers')
     invert = frozenset(str(a) for a in (data.get('invert') or []))
     for axis in invert - set(axes):
         problems.append(f'invert: no axis called {axis!r}')
@@ -251,21 +254,36 @@ def from_dict(data, contract=None) -> Layout:
     modes = {str(mode): _mode(mode, raw, axes, buttons, problems)
              for mode, raw in raw_modes.items()}
 
-    # Without it the gamepad could never be switched on, so it is required.
+    # Only a layout that names a trigger layer needs triggers: the control
+    # panel has none, and everything it does is the NO_TRIGGER layer.
+    if any(layer != NO_TRIGGER for ml in modes.values() for layer in ml.sticks):
+        for trigger in TRIGGER_INPUTS:
+            if axes and trigger not in axes:
+                problems.append(f'axes: no {trigger} - the layers need both triggers')
+
+    # Without one the gamepad could never be switched on, so one is required:
+    # a button that toggles (on_off) or a switch it follows (on_while).
     on_off = data.get('on_off')
-    if on_off is None:
-        problems.append('on_off: name the button that switches the gamepad on')
-    elif on_off not in buttons:
-        problems.append(f'on_off: no button called {on_off!r}')
+    on_while = data.get('on_while')
+    if on_off is None and on_while is None:
+        problems.append('on_off: name the button that switches the gamepad on '
+                        '(or on_while, a switch it is on while on)')
+    elif on_off is not None and on_while is not None:
+        problems.append('on_off and on_while: name one, not both')
     else:
-        for mode, ml in modes.items():
-            if on_off in ml.press or on_off in ml.hold:
-                problems.append(f'{mode}: {on_off} is the on/off button and '
-                                'cannot do anything else')
+        key, switch = ('on_off', on_off) if on_off is not None else ('on_while', on_while)
+        if switch not in buttons:
+            problems.append(f'{key}: no button called {switch!r}')
+        else:
+            for mode, ml in modes.items():
+                if switch in ml.press or switch in ml.hold:
+                    problems.append(f'{mode}: {switch} is the on/off button and '
+                                    'cannot do anything else')
 
     layout = Layout(name=name.strip(), axes=axes, buttons=buttons,
                     invert=invert, modes=modes,
-                    on_off=str(on_off) if on_off is not None else None)
+                    on_off=str(on_off) if on_off is not None else None,
+                    on_while=str(on_while) if on_while is not None else None)
     if contract is not None:
         problems.extend(check_against(layout, contract))
     if problems:
@@ -381,7 +399,17 @@ class GamepadMapper:
         down = {name for name in self.layout.buttons if self._button(name)}
         pressed = down - self._prev_buttons
         self._prev_buttons = down
-        if self.layout.on_off in pressed:
+        if self.layout.on_while is not None:
+            wanted = self.layout.on_while in down
+            if wanted != self._on:
+                # As the button below: the switch and nothing else this
+                # message, and whatever is held waits to be let go.
+                self._on = wanted
+                if wanted:
+                    self._hold_off()
+                return Output(levels=self._zeros(),
+                              event=SWITCHED_ON if wanted else SWITCHED_OFF)
+        elif self.layout.on_off in pressed:
             # The switch, and nothing else this message: a button pressed
             # with it is held off, below, until it has been let go.
             self._on = not self._on
@@ -450,7 +478,11 @@ class GamepadMapper:
         levels = self._zeros()
         for stick, semantic in self._layer(ml).items():
             if stick not in self._held_off:
-                levels[semantic] = self._axis(stick)
+                value = self._axis(stick)
+                # Two sticks on one axis (the panel's three in One joint):
+                # the one pushed furthest, whichever is read last.
+                if abs(value) > abs(levels[semantic]):
+                    levels[semantic] = value
         for button, (semantic, value) in ml.hold.items():
             if self._button(button) and button not in self._held_off:
                 # Two held buttons on one axis (open and close) cancel.

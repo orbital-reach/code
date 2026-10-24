@@ -57,6 +57,7 @@ setup(
             'arm_power = arm_station.power.arm_power:main',
             'lights = arm_station.lights.node:main',
             'sound = arm_station.sound.node:main',
+            'panel_driver = arm_station.panel.node:main',
             'lander = arm_station.lander.app:main',
         ],
     },

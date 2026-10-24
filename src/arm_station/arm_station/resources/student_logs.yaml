@@ -269,6 +269,29 @@ GAMEPAD_DISCONNECTED:
     switch it on again.
   manual_page: 4
 
+PANEL_ON:
+  title: "CONTROL PANEL ON"
+  detail: >-
+    The control panel is switched on. Its sticks and buttons fly the arm, and
+    the controls on the screen move with them. The switch that turned it on
+    turns it off again.
+  manual_page: 4
+
+PANEL_OFF:
+  title: "CONTROL PANEL OFF"
+  detail: >-
+    The control panel is switched off, so its sticks and buttons do nothing.
+    The controls on the screen still work.
+  manual_page: 4
+
+PANEL_DISCONNECTED:
+  title: "CONTROL PANEL DISCONNECTED"
+  detail: >-
+    The station stopped hearing the control panel, so its sticks and buttons
+    do nothing. Ask a grown-up to check that the panel is switched on and its
+    cable is plugged in.
+  manual_page: 4
+
 MISSION_STARTED:
   title: "MISSION: {mission}"
   detail: >-

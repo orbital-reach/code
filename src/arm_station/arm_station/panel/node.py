@@ -1,0 +1,141 @@
+"""panel_driver: the one thing that talks to the physical control panel (D-040, D-047).
+
+    ros2 run arm_station panel_driver
+
+The GUI never touches hardware (contracts invariant 5), so this node owns the
+panel. It connects to the panel's Pi over TCP, reads the raw lines its
+`scripts/panel_sender.py` sends, turns each into a sensor_msgs/Joy through
+`resources/gamepads/panel.yaml`'s wiring (`panel/wiring.py`), and publishes
+it on /station/panel/joy, **never /joy**: the GUI turns it into moves of its
+on-screen controls, exactly as it does the F310's /station/gamepad/joy
+(D-027), so the CONTROLS panel stays the one /joy publisher.
+
+Where the panel is comes from ~/.config/arm_station/panel.toml, per machine
+like lights.toml:
+
+    host = "192.168.0.73"
+    port = 9200
+
+Without that file there is no panel on this machine, and the node says so
+and exits; run_station.sh starts it only where the file exists.
+
+It publishes one message per line, so at the sender's rate (50 a second),
+and nothing while the panel is unreachable: the GUI lets go of everything
+after 0.5 s of silence and logs CONTROL PANEL DISCONNECTED. The station half
+of the panel (lights, displays, T1-T4) is the planned `panel` node, not this.
+"""
+
+import os
+from pathlib import Path
+import sys
+import tomllib
+
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Joy
+
+from arm_station.panel import link
+from arm_station.panel import wiring as panel_wiring
+
+TOPIC = '/station/panel/joy'
+DEFAULT_PORT = 9200
+
+
+def panel_path() -> Path:
+    base = os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
+    return Path(base) / 'arm_station' / 'panel.toml'
+
+
+def read_settings(path: Path):
+    """(host, port) from panel.toml. Raises ValueError saying what is wrong."""
+    try:
+        data = tomllib.loads(path.read_text(encoding='utf-8'))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise ValueError(f'{path} cannot be read: {error}') from error
+    host = data.get('host')
+    port = data.get('port', DEFAULT_PORT)
+    if not isinstance(host, str) or not host.strip():
+        raise ValueError(f'{path}: host = "<the panel Pi\'s address>" is missing')
+    if not isinstance(port, int) or isinstance(port, bool) or not 0 < port < 65536:
+        raise ValueError(f'{path}: port must be a number, 1-65535')
+    return host.strip(), port
+
+
+class LineCounter:
+    """What arrived, for the log: lines, lines lost between seqs, bad lines."""
+
+    def __init__(self):
+        self.lines = 0
+        self.lost = 0
+        self.bad = 0
+        self._seq = None
+
+    def saw(self, seq):
+        if self._seq is not None:
+            self.lost += (seq - self._seq - 1) % 65536
+        self._seq = seq
+        self.lines += 1
+
+    def restart(self):
+        self._seq = None
+
+    def __str__(self):
+        return f'{self.lines} lines, {self.lost} lost, {self.bad} not understood'
+
+
+def main(args=None):
+    path = panel_path()
+    if not path.exists():
+        print(f'panel_driver: no {path}, so no control panel on this machine',
+              file=sys.stderr)
+        return 0
+    try:
+        host, port = read_settings(path)
+        wiring, axes_index, buttons_index = panel_wiring.load()
+    except (ValueError, panel_wiring.WiringError) as error:
+        print(f'panel_driver: {error}', file=sys.stderr)
+        return 1
+
+    rclpy.init(args=args)
+    node = Node('panel_driver')
+    log = node.get_logger()
+    publisher = node.create_publisher(Joy, TOPIC, qos_profile_sensor_data)
+    reader = panel_wiring.PanelReader(wiring, axes_index, buttons_index)
+    counter = LineCounter()
+
+    def on_line(text):
+        reading = panel_wiring.parse_line(text)
+        joy = reader.joy(reading) if reading is not None else None
+        if joy is None:
+            if counter.bad == 0:
+                log.warning(f'not a line this wiring understands: {text[:120]!r}')
+            counter.bad += 1
+            return
+        counter.saw(reading.seq)
+        msg = Joy()
+        msg.header.stamp = node.get_clock().now().to_msg()
+        msg.header.frame_id = 'control_panel'
+        msg.axes, msg.buttons = joy
+        publisher.publish(msg)
+
+    def on_state(state):
+        if state == link.CONNECTED:
+            counter.restart()
+            log.info(f'control panel at {host}:{port}: connected')
+        else:
+            log.info(f'control panel at {host}:{port}: not reachable ({counter} so far)')
+
+    log.info(f'reading the control panel at {host}:{port}, publishing {TOPIC}')
+    try:
+        link.run(host, port, on_line, on_state, keep_going=rclpy.ok)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

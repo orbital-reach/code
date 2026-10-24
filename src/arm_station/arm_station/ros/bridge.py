@@ -70,6 +70,8 @@ JOY_QOS = qos_profile_sensor_data
 
 # Where run_station.sh's game_controller_node publishes the gamepad (D-027).
 GAMEPAD_TOPIC = '/station/gamepad/joy'
+# Where panel_driver publishes the physical control panel (D-047).
+PANEL_TOPIC = '/station/panel/joy'
 
 # Camera feeds, same reasoning: the newest frame is the only one worth
 # having, and a retransmitted stale one costs a decode for nothing.
@@ -120,6 +122,8 @@ class StationBridge(QObject):
     # (axes, buttons) from the gamepad's reader (D-027). Raw: what each
     # index means is the gamepad layout's business, not the bridge's.
     gamepad_received = pyqtSignal(list, list)
+    # The same from panel_driver, for the physical control panel (D-047).
+    panel_received = pyqtSignal(list, list)
     # The lights node's state: NOT_CONFIGURED / OFFLINE / ONLINE (D-030).
     lights_state_changed = pyqtSignal(str)
     # The sound node's state, a sound/state.py code (D-033).
@@ -214,6 +218,12 @@ class StationBridge(QObject):
         self._node.create_subscription(
             Joy, GAMEPAD_TOPIC,
             lambda msg: self.gamepad_received.emit(
+                [float(v) for v in msg.axes], [int(v) for v in msg.buttons]),
+            JOY_QOS)
+        # The physical control panel, the same way round (D-047).
+        self._node.create_subscription(
+            Joy, PANEL_TOPIC,
+            lambda msg: self.panel_received.emit(
                 [float(v) for v in msg.axes], [int(v) for v in msg.buttons]),
             JOY_QOS)
 

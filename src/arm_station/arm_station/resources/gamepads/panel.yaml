@@ -1,0 +1,178 @@
+# The physical control panel (D-040, D-047): the teammate's Raspberry Pi 1,
+# read by panel_driver, which publishes it on /station/panel/joy.
+#
+# Two halves, read by two programs:
+#   - `wiring:` is which chip pin each control is on. Only panel_driver reads
+#     it. MEASURED 2026-10-23 (docs/control-panel.md section 9) and held by
+#     test_panel.py. **The panel gets rewired, and inputs move by accident
+#     when it does**: after any rewiring run scripts/panel_input_check.py
+#     again and correct this section from what it logs.
+#   - Everything else is a gamepad layout like f310.yaml, read by the GUI:
+#     what each control does, per arm mode. Every semantic is a name from
+#     arm_teleop/config/joy_contract.yaml.
+#
+# `axes` and `buttons` are the message's indices, and both halves use them:
+# every name below must come out of `wiring:` and nothing else may (the
+# driver refuses a file where they disagree). Names that come out of wiring:
+#   a button          its own name
+#   a 3-way knob K    K_left, K_middle, K_right, exactly one held at a time
+#   a stick S         S_x (left reads +1, the /joy contract's way) and S_y (up +1)
+#   a slider P        P, 0 at the bottom to 1 at the top (of 3.3 V)
+#   a band B of N     B_1 .. B_N, the slider's position in N steps, one held
+#
+# The sticks are digital (four switches each), so every push is full speed.
+# Which control does which job is a first try (2026-10-23), from the plan's
+# list in docs/control-panel.md s1 and s3: it has ten buttons, this panel
+# has eight, so Go to rest has no button and Switch joint is A3/A4 in One
+# joint (previous / next). The knob (encoder) is not set up yet, so the
+# gripper's spin is not here, and nor are T1-T4: they are the station half's
+# (the planned `panel` node), not the arm's.
+
+version: 1
+name: Control panel
+
+axes:
+  move_x: 0
+  move_y: 1
+  aim_x: 2
+  aim_y: 3
+  tilt_x: 4
+  tilt_y: 5
+  pot_1: 6
+  pot_2: 7
+  pot_3: 8
+
+buttons:
+  t1: 0
+  t2: 1
+  t3: 2
+  t4: 3
+  t5: 4
+  head_left: 5
+  head_middle: 6
+  head_right: 7
+  mode_left: 8
+  mode_middle: 9
+  mode_right: 10
+  square_1: 11
+  square_2: 12
+  square_3: 13
+  big: 14
+  a1: 15
+  a2: 16
+  a3: 17
+  a4: 18
+  speed_1: 19
+  speed_2: 20
+  speed_3: 21
+
+invert: []
+
+# T5, "panel input" (the plan's s3): the panel does nothing while it is off.
+# Not yet the plan's whole rule: there, Help still works with T5 off.
+on_while: t5
+
+modes:
+  # Point the head: the plan's three sticks, Move, Aim, and Tilt and turn.
+  HEAD:
+    sticks:
+      none:
+        move_x: linear_y         # Move: left and right
+        move_y: linear_z         #       up and down
+        aim_x: head_turn         # Aim
+        aim_y: head_nod
+        tilt_x: head_yaw         # Tilt and turn
+        tilt_y: head_tilt
+    hold:
+      square_1: {linear_x: 1}    # Forward
+      square_2: {linear_x: -1}   # Backward
+      a1: {gripper: 1}           # Open the gripper, gradually, while held
+      a2: {gripper: -1}          # Close it
+      a3: {head_swing: 1}        # Swing left
+      a4: {head_swing: -1}       # Swing right
+    press:
+      square_3: go_home
+      big: halt                  # STOP, and again to go on: for now the Help button
+      # The head knob (the plan's sw1). Sent when it moves, never re-sent:
+      # a lock re-sent on every refusal loops (control-panel.md s5).
+      head_left: heading_lock_down        # Point down
+      head_middle: heading_lock_free      # Free aim
+      head_right: heading_lock_horizontal # Stay upright
+      # The mode knob (sw2): left One joint, middle here, right Assisted,
+      # which does not exist yet and so does nothing.
+      mode_left: mode JOINT_EDIT
+      # The speed slider (P2), in three bands.
+      speed_1: speed_slow
+      speed_2: speed_normal
+      speed_3: speed_fast
+
+  # One joint: every stick's up and down moves the selected joint.
+  JOINT_EDIT:
+    sticks:
+      none:
+        move_y: joint_jog
+        aim_y: joint_jog
+        tilt_y: joint_jog
+    hold:
+      a1: {gripper: 1}
+      a2: {gripper: -1}
+    press:
+      a3: previous_joint
+      a4: next_joint
+      square_3: go_home
+      big: halt
+      mode_middle: mode HEAD
+      speed_1: speed_slow
+      speed_2: speed_normal
+      speed_3: speed_fast
+
+  # Going home, and parking: nothing to steer. Go home again cancels it, as
+  # on the screen and the gamepad.
+  HOME:
+    press:
+      big: halt
+      square_3: go_home
+  PARK:
+    press:
+      big: halt
+
+wiring:
+  # The order the chips' bits come out: the one wired to the Pi's data pin
+  # first. The teammate's diagram: IR1 -> IR2 -> IR3 -> IR4 -> IR5 -> Pi.
+  chain: [IR5, IR4, IR3, IR2, IR1]
+  # Every input is a pull-up with the switch to ground.
+  pressed: low
+
+  buttons:
+    t1: IR4.H            # switch 1, top of the left column
+    t2: IR4.D
+    t3: IR4.C
+    t4: IR4.B
+    t5: IR4.A            # switch 5, bottom
+    square_1: IR2.B
+    square_2: IR2.C
+    square_3: IR2.D
+    big: IR2.H           # the big round button
+    a1: IR3.C            # top left of the knob
+    a2: IR3.B            # top right
+    a3: IR3.H            # bottom left
+    a4: IR3.D            # bottom right
+
+  # One pin at each end; neither is the middle.
+  three_way:
+    head: {left: IR3.F, right: IR3.G}     # the left knob, S1
+    mode: {left: IR2.A, right: IR3.E}     # the right knob, S2
+
+  sticks:
+    move: {up: IR4.E, down: IR5.A, left: IR4.F, right: IR4.G}   # J1
+    aim: {up: IR5.D, down: IR5.H, left: IR5.C, right: IR5.B}    # J2
+    tilt: {up: IR5.E, down: IR3.A, left: IR5.G, right: IR5.F}   # J3
+
+  # The ADS1115's channel for each slider.
+  pots:
+    pot_1: 2             # P1
+    pot_2: 1             # P2
+    pot_3: 0             # P3
+
+  bands:
+    speed: {pot: pot_2, count: 3}
