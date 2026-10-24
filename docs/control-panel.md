@@ -1,8 +1,9 @@
 # The physical control panel
 
 > **STATUS: MIXED.** Section 9 is EMPIRICAL: the panel as a teammate built
-> it, a Raspberry Pi 1 on the cable network, and every input on it measured
-> once on 2026-10-23. Sections 1-8 are the plan of 2026-10-15, made before
+> it, a Raspberry Pi 1 on the cable network, every input on it measured
+> once on 2026-10-23, and how the station reads it (D-047), run in the GUI
+> on the screen arm the same day. Sections 1-8 are the plan of 2026-10-15, made before
 > the hardware existed, and are still FORWARD-LOOKING INTENT: every topic
 > marked "new" there is a proposal, not a contract. When a part is built,
 > its evidence goes in the roadmap and its seams in `station-contracts.md`,
@@ -462,13 +463,16 @@ again.
 
 - **Not wired:** the five indicator lights, the three 7-segment displays,
   and the key switch.
-- **The knob (encoder) is not set up properly yet.** It has no push
-  switch. And at the teammate's read rate it cannot be read: while it
-  was turned, 26 of the 56 changes seen had both its signals flip between
-  two reads, and then which way it turned is lost. At 511 reads a second
-  it might be readable through the chips after all. That has not been
-  tried. Wiring its two signals to two spare GPIO pins is the usual
-  answer.
+- **The knob (encoder) has no push switch, and its count is not settled.**
+  At the teammate's read rate it could not be read: while it was turned,
+  26 of the 56 changes seen had both its signals flip between two reads,
+  and then which way it turned is lost. Counted on the Pi by
+  `panel_sender.py` at 267-288 reads a second (below), it did better:
+  in the user's first session it counted 124 steps net one way, and
+  missed 7 steps in all, 5 of them in the first turn. Which way is
+  clockwise, and how many steps make a click, are still guesses. If it
+  misses steps a student notices, wiring its two signals to two spare
+  GPIO pins is the usual answer.
 - **The sliders work, but their bottom end reads 0.38-0.46 V, not 0.** The
   top reads 3.27-3.30 V. At the bottom all three read the same and rose
   together as more inputs were closed: 0.33 V with one switch on, 0.40 V
@@ -484,8 +488,11 @@ again.
 by accident (the user, 2026-10-23). Nothing on the station can tell: a
 control on the wrong input still works, it just does something else. So
 after any rewiring, before trusting the station's own map of the panel
-(planned: `resources/gamepads/panel.yaml`), run the checker again and
-compare with the table above:
+(`resources/gamepads/panel.yaml`, its `wiring:` section), run the checker
+again and compare with the table above. Where they differ, correct the
+table, `wiring:`, and the `MEASURED_*` tables in `test_panel.py`, which
+hold the two together, then rebuild `arm_station`. Stop `panel_sender.py`
+first: the two share the chips' pins.
 
 ```bash
 ssh pi@192.168.0.73 'python3 -u - 600' < scripts/panel_input_check.py | tee /tmp/panel_check.log
@@ -495,3 +502,81 @@ It writes nothing on the Pi and stops when the SSH session ends. Its
 docstring says how the 2026-10-23 test was run: one control at a time,
 about 2 s between steps, and the pauses tell the bursts apart. It shares
 GPIO 23-25 with the teammate's scripts, so run one at a time.
+
+### How the station reads it (built 2026-10-23, D-047)
+
+```
+panel's Pi: panel_sender.py --TCP 9200, RAW lines, 50/s--> panel_driver --/station/panel/joy--> GUI: panel.yaml layout -> on-screen controls -> /joy
+                      ^------------- "ENCODER a=25 b=26" on connecting -------+
+```
+
+- **On the Pi, `scripts/panel_sender.py`**, piped over SSH, nothing
+  installed there. It reads the chips 267-288 times a second (its status
+  line, with and without a client), debounces
+  each input 20 ms, counts the knob, and sends one line every 20 ms to
+  one client (a new one replaces the old):
+
+  ```
+  RAW seq=1234 bits=1111111101110000101011111001111100000000 adc=1956,1558,1620 enc=-12 encmiss=0
+  ```
+
+  `bits` in chain order, IR5's H first; `adc` A0-A2 in mV; `enc` and
+  `encmiss` only once the station has said where the knob is.
+- **On the station, `panel_driver`** (`ros2 run arm_station panel_driver`;
+  `run_station.sh` starts it where `~/.config/arm_station/panel.toml`
+  exists, which on the OptiPlex says `host = "192.168.0.73"`, `port =
+  9200`). It maps each line through `panel.yaml`'s `wiring:` and publishes
+  `/station/panel/joy`. Its log is `/tmp/arm_station_panel.log`, and says
+  when the link drops, how many lines arrived and were lost, and the knob's
+  count after each turn.
+- **In the GUI it is a second gamepad layout**, `panel.yaml`, on while
+  switch 5 is on. The MISSION LOG says CONTROL PANEL ON, OFF and
+  DISCONNECTED.
+
+**To start it today**, the Pi must be running the sender; **nothing starts
+it at boot yet**:
+
+```bash
+ssh pi@192.168.0.73 'python3 -u - --port 9200' < scripts/panel_sender.py
+```
+
+It stops when that SSH session ends.
+
+**What each control does**, a first layout (2026-10-23), from the plan's
+sections 1 and 3:
+
+| Control | Point the head | One joint |
+|---|---|---|
+| Switch 5 | The panel on or off | same |
+| Switches 1-4 | Nothing yet: the station half (section 2) is not built | same |
+| J1 / J2 / J3 | Move / Aim / Tilt and turn | Up and down move the selected joint, any stick |
+| Square 1 / 2 | Forward / backward, while held | nothing |
+| Square 3 | Go home (again while going home cancels it) | Go home |
+| Big round button | STOP, and again to go on | same |
+| A1 / A2 | Open / close the gripper, while held | same |
+| A3 / A4 | Swing left / right, while held | Previous / next joint |
+| The knob | Spins the gripper, for 0.15 s a click | nothing |
+| Left 3-way knob | When turned: left Point down, middle Free aim, right Stay upright | nothing |
+| Right 3-way knob | Left: One joint. Right (Assisted) does nothing | Middle: back to Point the head |
+| Slider P2 | Speed, slow / normal / fast | same |
+| Sliders P1, P3 | Nothing yet (the plan: P1 volume, P3 undecided) | same |
+
+**Changing (the user, 2026-10-23):** Forward and Backward are to move to
+two buttons not yet installed, and squares 1 and 2 become Switch joint and
+Go to rest. Run the checker after they go in: the new buttons' pins, then
+`panel.yaml`.
+
+**Not built yet:** anything starting the sender at boot; switches putting
+their positions back when the panel comes on or the arm restarts (mode,
+head and speed act only when moved; section 2's "the switch wins"); Help
+as a latch with the teacher light, and Help working with switch 5 off (the
+big button is plain STOP); switches 1-4, the lights and the displays (the
+`panel` node); a way to keep the game controller and the panel from both
+being on (D-040 assumes one at a time).
+
+**Measured, 2026-10-23:** in the user's first session in the GUI, on the
+screen arm, the station's `panel_driver` received 38,397 lines in 12.8
+minutes, 50.0 a second, with none lost and none it could not read. The
+user: "at first glance, it seems to be working so far". Latency from a
+press to the arm
+has not been measured.

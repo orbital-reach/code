@@ -99,6 +99,7 @@ intended to land on button 4 as reserved.
 | `/station/arm/tool_request` | `std_msgs/String` (`flexible_gripper`, `lidar` or `none`) | reliable, depth 1, **volatile** | the GUI's TOOL dropdown (D-031); `arm_power` answers |
 | `/station/arm/tool` | `std_msgs/String` | transient-local, depth 1 | `arm_power`: the tool the station runs with |
 | `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
+| `/station/panel/joy` | `sensor_msgs/Joy` (9 axes, 24 buttons, named by `resources/gamepads/panel.yaml`) | sensor data (best-effort) | `panel_driver`, started by `run_station.sh` where `~/.config/arm_station/panel.toml` exists (D-047) |
 | `/station/lights/scene` | `arm_interfaces/LightScene` | transient-local, depth 1, **latched on purpose** | the GUI (D-030) |
 | `/station/lights/state` | `std_msgs/String` | transient-local, depth 1 | `lights` |
 | `/station/lights/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI (SHUT DOWN) |
@@ -156,6 +157,17 @@ own on-screen controls, so the panel stays the one `/joy` publisher and
 invariant 4 holds without a second input fighting the first. What each
 control does, per mode, is `resources/gamepads/f310.yaml`; `docs/gamepad.md`
 has the measurements and `test_gamepad.py` holds the layout.
+
+**`/station/panel/joy` is the physical control panel, the same way round**
+(D-047). `panel_driver` reads the panel's Pi over TCP and publishes one
+message per line it sends, 50 a second, and nothing while the Pi is
+unreachable. Its indices are the ones `resources/gamepads/panel.yaml` names,
+and that file's `wiring:` says which chip pin each one comes from. A 3-way
+knob is three buttons and the speed slider's band one button per band, one
+held at a time, so moving them is a press; the turning knob is two buttons,
+each held for a moment after a click. Only the GUI subscribes, and it treats
+the panel as a second gamepad layout. Not `/joy`, for D-027's reason. The
+link from the Pi is not ROS: `docs/control-panel.md` s9 has its lines.
 
 **`/station/lights/scene` is the room's lighting, and the first topic of an
 `arm_interfaces` type** (D-030, which overturned D-003). Unlike the power
@@ -490,6 +502,7 @@ on the contents of config files rather than trusting them.
 | `test_arm_power.py` | turning the arm off parks it first and judges by ping; power is never cut while its computer answers, never without the arm seen parked, never on a live plug with a silent computer; power-on waits for the serial port, not SSH, then starts a whole new stack; the request topic is never latched |
 | `test_arm_power_button.py` | TURN ARM ON / OFF is drawn from `arm_power`'s report, asks before sending, and presses PARK or HOME only on a transition seen live, never on a first (latched) report; HOME only after the operator asked for ON, and an arm the icon switched on is said to be at rest until it goes home |
 | `test_gamepad.py` | the F310 layout names only semantics the contract has, in the modes that use them, and each axis it drives has an on-screen control there; every control does what the operator's layout of 2026-10-12 says, per mode and trigger layer; Fly the hand gets nothing; speed and joint steps come from what the arm reports; a held input waits to be let go after a mode or joint change; it starts off, the Logitech button switches it on and off and the MISSION LOG says so, and 0.5 s of silence lets go of everything and switches it off; and all of it reaches `/joy` only through the panel |
+| `test_panel.py` | the physical panel's wiring in `panel.yaml` is the one measured on 2026-10-23 (`control-panel.md` s9), pin for pin; every control comes out as its own index, sticks up and left positive; knobs, slider bands and the knob's clicks become held buttons; the layout does what s9's table says in each mode; T5 switches it on and off and the MISSION LOG says so; a layout naming both or neither switch is refused; the TCP link hands over whole lines, tells the Pi where the knob is on every connection, and says when it drops; and the line `panel_sender.py` writes is the one the station reads |
 | `test_log_events.py` | station events (cameras, camera computer, mission steps) reach the MISSION LOG once each, with a time, in the real catalog's words, and never replace the summary line |
 | `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays — **not written**, needs the simulator half |
 | `test_station_launcher.py` | the `.desktop` `Exec` path exists, and `run_station.sh --check` builds its own ROS environment under `env -i` — a desktop icon reads no `~/.bashrc` |

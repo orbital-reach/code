@@ -2350,14 +2350,20 @@ lock holds" above). What that means for a switch that re-sends it is in
 `control-panel.md` s3, the head switch's row.
 
 A panel without a panel:
-- [ ] `arm_interfaces` `PanelState` and the outputs message
-- [ ] `panel_driver`: the STATE and SHOW lines over serial or TCP, tested
-  against a fake panel on a pty (as `fake_esp32.py`)
+- [ ] `arm_interfaces` `PanelState` and the outputs message (the arm half
+  went without them: `sensor_msgs/Joy`, D-047; still wanted for the station
+  half)
+- [x] `panel_driver` over TCP, reading the Pi's raw lines rather than
+  section 6's STATE lines (D-047, 2026-10-23); tested against a local
+  server and run against the real panel
+- [ ] The SHOW lines: the station telling the panel its lights and displays
 - [ ] A desk window of switches, sliders and sticks that stands in for the
   panel, so it can be tried before the hardware exists
-- [ ] `resources/gamepads/panel.yaml`, and absolute switches in the gamepad
-  engine: mode, head, speed bands, panel input; re-asserted when the station
-  reports otherwise
+- [x] `resources/gamepads/panel.yaml` (D-047): the wiring and the GUI's
+  layout, switch 5 as the panel's on/off
+- [ ] Absolute switches in the gamepad engine: mode, head, speed bands;
+  re-asserted when the station reports otherwise. Today they act only when
+  moved
 - [ ] Who wins, in Options behind the PIN (proposed, to confirm): PANEL
   FIRST (default), SCREEN FIRST (the screen's settings beat the panel's
   switches), IGNORE THE PANEL (Help and the door still work); kept across
@@ -2395,9 +2401,16 @@ Boot and power:
 The real panel:
 - [x] Every input measured once at the Pi, raw: which chip pin each control
   lands on (2026-10-23, `control-panel.md` s9; `scripts/panel_input_check.py`)
-- [ ] The knob (encoder): no push switch, and it cannot be read at the
-  teammate's ~20 reads a second; try it at the fast read rate, or wire it to
-  two GPIO pins
+- [x] Flown in the GUI on the screen arm through `panel_driver` (the user,
+  2026-10-23: 38,397 lines in 12.8 minutes, none lost)
+- [ ] The knob (encoder): counted on the Pi since D-047 (124 steps, 7
+  missed, in its first session); which way is clockwise and how many steps
+  make a click are guesses, to set from the user turning it. No push switch
+- [ ] The panel's sender started at boot on its Pi, a service there (needs
+  the teammate's OK); today it runs only while an SSH session holds it
+- [ ] Forward and Backward on their own two buttons, not yet installed;
+  squares 1 and 2 then become Switch joint and Go to rest (the user,
+  2026-10-23). Run the checker after
 - [ ] Not wired yet (the user, 2026-10-23): the indicator lights, the
   7-segment displays, the key switch
 - [ ] Re-run the checker after every rewiring: inputs move by accident

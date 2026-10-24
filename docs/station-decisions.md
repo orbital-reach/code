@@ -2530,5 +2530,77 @@ device, or a device that answers ping and still does not work, which would mean
 the check should ask the device's own service.
 
 ### D-047 · The control panel's Pi sends raw readings; the station maps them and feeds the GUI as a gamepad
-*2026-10-23. Claimed while being built; the full entry follows with the
-code.*
+*2026-10-23. Built, and flown by the user in the GUI on the screen arm; never
+on the real arm. How to run it: `docs/control-panel.md` s9, "How the station
+reads it".*
+
+D-040 planned the panel before anyone knew what it would be. It turned out
+to be a teammate's Raspberry Pi 1 on the cable network, reading five shift
+registers and an ADC (`control-panel.md` s9). The user asked for it to fly
+the screen arm in the GUI, and said two things that shaped this: the panel
+gets rewired, and inputs move by accident when it does; and the knob should
+be made to work now.
+
+**Decided:**
+- **The Pi sends raw readings and nothing else**: all 40 inputs in chain
+  order and the three sliders in mV, a line every 20 ms over TCP (port
+  9200, one client, a new one replacing the old). `scripts/panel_sender.py`,
+  piped in over SSH, so nothing of ours is installed on the teammate's Pi.
+  This is dumber than section 6's STATE line, which named toggles, sticks
+  and buttons: **which pin is which control lives in one place, on the
+  station**, `resources/gamepads/panel.yaml`'s `wiring:`, so a rewiring is
+  one edit after `scripts/panel_input_check.py` says where things went.
+- **The Pi debounces (20 ms) and counts the knob**, because it reads the
+  chips 267-288 times a second and the station sees only 50 lines. A
+  bounce caught in one line would be a second press, and the knob's
+  signals change faster than lines arrive. Which bits the knob is on is
+  still the station's to say: `panel_driver` sends `ENCODER a= b=` on
+  every connection.
+- **The arm half is `sensor_msgs/Joy` on `/station/panel/joy`**, because
+  that is what the gamepad engine reads: the GUI treats the panel as a
+  second layout, as D-040 said, and `panel.yaml` is that layout. A 3-way
+  knob is three buttons and the speed slider's band one button per band,
+  one held at a time, so moving them is a press; each knob click holds a
+  button for 0.15 s. D-040's planned `PanelState` is left for the station
+  half (switches 1-4, lights, displays), which this does not do.
+- **Switch 5 is the panel's on/off as a position**, not a press: the engine
+  learned `on_while`. It also learned to take a layout with no triggers,
+  and to let the stick pushed furthest win where several feed one axis
+  (all three sticks drive the joint in One joint). The F310 is unchanged.
+- **The first layout follows the plan's sections 1 and 3**, with eight
+  buttons for its ten jobs: Go to rest has none, and A3/A4 pick the joint
+  in One joint. The user is changing the buttons (s9).
+
+**Rejected:**
+- *Section 6's STATE line*, computed on the panel: the map would live in
+  the teammate's code as well as ours, and a rewiring would need both.
+- *`PanelState` for the arm half now*: the engine reads Joy, so a message
+  carrying the same two lists would add a package build and nothing else.
+- *The teammate's way of reading* (gpiozero, sleeps between clock edges):
+  17-23 reads a second, at which the knob cannot be read. RPi.GPIO with no
+  sleeps read the same bits 1261 times a second.
+- *ROS on the Pi*: armv6, and D-040 had already rejected it.
+
+**Known gaps:** nothing starts the sender at boot; switch positions are not
+put back when the panel comes on or the arm restarts (D-040's "the switch
+wins"); Help is the big button's plain STOP, and switch 5 off stops it too;
+the game controller and the panel can both be on (D-040's one-at-a-time
+assumption, no mux); the Pi's address is by DHCP and its password the
+factory one; the knob's direction and steps per click are guesses. Latency
+from a press to the arm is not measured.
+
+**Evidence (2026-10-23):** the input map, measured with the user (s9). The
+`arm_station` suite from `src/`, private domain: 1890 passed, with
+`test_panel.py` holding the wiring to s9's table pin for pin. On copies, two
+switches' pins swapped, the last stick read winning, a knob click holding
+the wrong way and one step counting as a click were each caught. With the
+real panel and the driver on a private domain: 330 messages in 8 s (the
+first at 1.46 s), the longest gap 26 ms. In the user's GUI session on the
+screen arm: 38,397 lines in 12.8 minutes, none lost, and "at first glance,
+it seems to be working so far". The knob, in its first session: 124 steps
+net one way, 7 missed.
+
+**Would be overturned by:** a panel that cannot be a Pi on the network
+(then the driver reads what it is, and the rest stands); latency a student
+can feel, once measured; the knob missing clicks a student notices (then
+its signals go straight to two GPIO pins).
