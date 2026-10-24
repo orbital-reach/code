@@ -2604,3 +2604,7 @@ net one way, 7 missed.
 (then the driver reads what it is, and the rest stands); latency a student
 can feel, once measured; the knob missing clicks a student notices (then
 its signals go straight to two GPIO pins).
+
+### D-048 · The station starts the control panel's program over SSH, until the panel boots itself
+*2026-10-24. Claimed while being built; the full entry follows with the
+code.*
