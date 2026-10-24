@@ -1,0 +1,168 @@
+# The demo laptop: the control panel and the screen arm, away from the trailer
+
+> **STATUS: FORWARD-LOOKING INTENT**, written 2026-10-24 on the OptiPlex.
+> Nothing here has been done on the laptop yet. What it relies on is built
+> and tested on the OptiPlex: the panel's driver (D-047) and the station
+> starting the panel's program over SSH (D-048, `c2aa30e`). Not yet tested
+> anywhere: a direct cable, the Pi's fallback address, and the station
+> starting the panel with a key installed. When a step here has been run,
+> say so in this banner, with the date and what was seen.
+
+**If you are a Claude session on the spare laptop, the user's request is
+to set this laptop up for the demo below.** Read this whole file first,
+then CLAUDE.md's rules on git and on the user's approval. Section 6 lists
+the ones that matter here.
+
+## 1. What the demo is
+
+Children drive the arm on the screen from the physical control panel, the
+prototype. The real arm, the cameras and the trailer stay behind. The
+whole setup:
+
+- **the spare laptop**: Ubuntu 24.04 and ROS 2 Jazzy, a checkout of this
+  repo at `~/arm_ws`, running the station with a **mock** arm;
+- **the panel's Raspberry Pi 1** (a teammate's, user `pi`, factory
+  password `raspberry`), plugged into the laptop's Ethernet port with one
+  cable. No router.
+
+How the panel reaches the screen arm (`docs/control-panel.md` s9, D-047,
+D-048):
+
+```
+panel Pi: panel_sender.py --TCP 9200--> panel_driver --/station/panel/joy--> station GUI --/joy--> screen arm
+             ^-- piped in over SSH by panel_driver whenever port 9200 does not answer
+```
+
+So the order things are switched on does not matter. The station starts
+the panel's program once both are up, and the log then says CONTROL
+PANEL ON (with switch 5, the bottom one, on).
+
+## 2. Before starting: two things that must already be true
+
+1. **This laptop has the work.** It was committed on the OptiPlex, and
+   only the user can push: an assistant may commit, never push (CLAUDE.md,
+   "Git across the two machines"). Check after `git pull`:
+   ```bash
+   cd ~/arm_ws && git pull && git log --oneline -1 -- src/arm_station/arm_station/panel/starter.py
+   ```
+   No output means the push has not happened: ask the user to push from
+   the OptiPlex. **Never copy files over instead.**
+2. **The Pi has a fallback address.** On a direct cable nothing hands out
+   addresses, so the Pi needs one to use when no DHCP server answers:
+   192.168.0.73, the one the trailer's router gives it. Check on the Pi:
+   ```bash
+   ssh pi@192.168.0.73 'grep -n panel_fallback /etc/dhcpcd.conf'
+   ```
+   On 2026-10-24 this was waiting for the user's approval on the OptiPlex.
+   If it is missing, it is a change to the teammate's Pi (the teammate
+   agreed). Ask the user for approval as pasted text before making it
+   (section 6). The change, its backup and its undo:
+   ```bash
+   sudo cp /etc/dhcpcd.conf /etc/dhcpcd.conf.bak-2026-10-24
+   sudo tee -a /etc/dhcpcd.conf <<'EOF'
+
+   # arm_ws D-048: with no DHCP server (a cable straight to a laptop), take
+   # the address the trailer's router gives. Undo: restore
+   # /etc/dhcpcd.conf.bak-2026-10-24, or delete these lines, and reboot.
+   profile panel_fallback
+   static ip_address=192.168.0.73/24
+
+   interface eth0
+   fallback panel_fallback
+   EOF
+   ```
+   It only applies when no DHCP server answers, so the Pi behaves the same
+   in the trailer. To check this change, plug in the direct cable, reboot
+   the Pi, and ping it.
+
+## 3. Setting up the laptop, once
+
+1. **Build** the station package, in the mode it was built in before:
+   ```bash
+   cd ~/arm_ws && source /opt/ros/jazzy/setup.bash && colcon build --packages-select arm_station
+   ```
+2. **An Ethernet connection for the direct cable.** Find the port's name
+   with `nmcli device` (something like `enp0s31f6` or `eno1`), then:
+   ```bash
+   nmcli connection add type ethernet ifname <port> con-name panel-direct \
+     ipv4.method manual ipv4.addresses 192.168.0.221/24 ipv4.never-default yes \
+     ipv6.method disabled connection.autoconnect no
+   ```
+   It never comes up by itself, so the laptop's Ethernet behaves normally
+   everywhere else, and Wi-Fi keeps the internet. `.221`, not the
+   OptiPlex's `.220`, so it cannot clash if this laptop is ever on the
+   trailer's router. Undo: `nmcli connection delete panel-direct`.
+3. **Where the panel is:** `~/.config/arm_station/panel.toml`:
+   ```toml
+   host = "192.168.0.73"
+   port = 9200
+   ssh_user = "pi"
+   ```
+   `ssh_user` is what lets the station start the panel's program itself.
+4. **This laptop's SSH key on the Pi**, with the cable in, the connection
+   up and the Pi on:
+   ```bash
+   ssh-copy-id pi@192.168.0.73        # the password is raspberry
+   ```
+   It installs a key on the teammate's Pi, so the user runs it, or
+   approves it as pasted text (section 6). Without it, the station's log
+   says `Permission denied (publickey,password)` and the panel stays off.
+   Check: `ssh -o BatchMode=yes pi@192.168.0.73 true && echo KEY OK`.
+5. **The station's own check**, which starts nothing:
+   ```bash
+   ~/arm_ws/scripts/run_station.sh --check
+   ```
+   It must say:
+   - **the `arm` line: `mock`.** The real arm must never be configured on
+     this laptop.
+   - **the `control panel` line: the `panel.toml` above.**
+
+   The `dds profile` line should say none. Even a copy of the OptiPlex's
+   would do no harm: `station_env.sh` uses a profile only while every
+   address it names is up on this machine, and the OptiPlex's `.220` never
+   is here.
+
+## 4. On the day
+
+1. Plug the cable between the Pi and the laptop.
+2. `nmcli connection up panel-direct`.
+3. Power the Pi, and start the station from its icon, in either order.
+4. Switch 5 on. Within about a minute and a half of the Pi getting power,
+   the log says **CONTROL PANEL ON**. ESTIMATED: the Pi takes about a
+   minute to boot, and dhcpcd waits about 30 s for a DHCP server before
+   taking the fallback address. Neither has been timed.
+
+What each control does: `docs/control-panel.md` s9, "What each control
+does".
+
+Afterwards: `nmcli connection down panel-direct`.
+
+## 5. When the panel does nothing
+
+Work down this list:
+
+| Check | What it says |
+|---|---|
+| `ping 192.168.0.73` | No answer: the Pi is off or still booting, the cable is out, `panel-direct` is not up, or the Pi has no fallback address (section 2) |
+| `tail /tmp/arm_station_panel.log` | The driver. `Permission denied`: no key (section 3, step 4). `No route to host`: as for ping. `connected`: the link is fine, so check switch 5 |
+| `tail /tmp/arm_station_panel_pi.log` | What the Pi's program printed, if the station started it. `port 9200 is taken`: another copy is already running there (harmless) |
+| `ps -C panel_driver` | Nothing: there is no `panel.toml`, or the station is not running |
+
+## 6. Rules that matter on this laptop (from CLAUDE.md)
+
+- **Commit, never push.** The user pushes. Never copy source files between
+  machines: git only.
+- **Changes to the teammate's Pi need the user's approval as text they
+  paste,** not a menu click: write out exactly what will change, end the
+  turn, and wait. Installing a key or editing `/etc/dhcpcd.conf` counts.
+  The OptiPlex session's attempt at the key was refused by the permission
+  check until then.
+- **No real arm here.** `--check`'s `arm` line says `mock`, always.
+- **The Pi still has its factory password.** That is fine on a direct
+  cable, but it must change before the Pi joins any network with other
+  people on it.
+- **Write down what happened.** The first rehearsal is the evidence that
+  D-048 (`docs/station-decisions.md`) and `docs/control-panel.md` s9 are
+  waiting for: whether the Pi took its fallback address, how long until
+  CONTROL PANEL ON, and anything that went wrong, dated. Update this
+  file's STATUS banner too. Commit on the laptop; the user pushes.

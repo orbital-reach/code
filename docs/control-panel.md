@@ -542,6 +542,9 @@ panel's Pi: panel_sender.py --TCP 9200, RAW lines, 50/s--> panel_driver --/stati
   switch 5 is on. The MISSION LOG says CONTROL PANEL ON, OFF and
   DISCONNECTED.
 
+**Away from the trailer** (a laptop and the panel on one cable, for a demo
+with the children): `docs/demo-laptop.md`.
+
 **To start it today**, the Pi must be running the sender; **nothing starts
 it at boot yet**:
 
