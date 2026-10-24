@@ -2396,8 +2396,9 @@ Boot and power:
   and the panel goes dark. Only a turn to off counts (a host started by
   its own button with the key off is left alone). The key wired as a
   signal to the panel's board, agreed with the builder. Proposed
-  2026-10-24 (`control-panel.md` s10): the panel's Pi always on, the key a
-  spare input, Wake-on-LAN to start the host
+  2026-10-24 (`control-panel.md` s10): the panel's Pi halts with the key
+  off and the key on GPIO 3 wakes it (the ADC moves to GPIO 20 and 21),
+  Wake-on-LAN starts the host, a master switch cuts the 12 V
 - [ ] The monitors
 
 The real panel:

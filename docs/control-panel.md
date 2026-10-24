@@ -278,7 +278,8 @@ from the same board.
    goes dark once the station goes quiet. Only a turn to off counts: a
    key already off when the computer starts means nothing. Can your
    design give the panel standby power? **Proposed 2026-10-24
-   (section 10): the panel's Pi stays on whenever the 12 V supply is on.**
+   (section 10): the panel's Pi halts while the key is off and the key,
+   on GPIO 3, wakes it; a master switch cuts the 12 V once it is dark.**
 2. How does the panel turn the station computer on: its power-button
    header, or the computer set to start when its power comes back?
    **Proposed 2026-10-24 (section 10): Wake-on-LAN from the panel's Pi;
@@ -981,7 +982,9 @@ plus the lights' supplies.
 | Pi pin | GPIO | Now (the teammate's diagram) | Planned |
 |---|---|---|---|
 | 1 | 3.3 V | 3.3 V bus | Same |
-| 3, 5 | 2, 3 | ADS1115 SDA, SCL | Same |
+| 3 | 2 | ADS1115 SDA | Free: the ADC moves (the key switch, below) |
+| 5 | 3 | ADS1115 SCL | **The key**, which also wakes the halted Pi |
+| 38, 40 | 20, 21 | Nothing | **ADS1115 SDA, SCL**, on a software I2C bus |
 | 6, 39 | GND | GND bus | Same, joined to the one ground point |
 | 11 | 17 | OR1 data | Same: the start of the output chain |
 | 12 | 18 | Nothing | **The outputs' enable** |
@@ -1015,21 +1018,30 @@ route, section 8, question 6). The user's first idea for the power: a
 12 V supply, a buck to 5 V for the Pi, a second buck to 3.3 V, and the key
 switching that 3.3 V onto the Pi's wake pin.
 
-**Proposed instead: two rails, and the Pi never sleeps.**
+**Proposed: the Pi halts with the key off, the key wakes it, and a master
+switch cuts the 12 V.** (First proposed the same day with the Pi always on
+and the key on a spare input. Changed when the user asked what turns the
+12 V off and allowed moving pins: a halted Pi makes cutting the power
+safe, a running one does not.)
 
 - **The wake pin works the other way round.** A halted Pi wakes when
   GPIO 3 is pulled to ground. It already sits at 3.3 V (the Pi's own
   pull-up on it), so 3.3 V from the key would do nothing.
-- **GPIO 3 is taken:** it is the sliders' ADC clock (I2C SCL). A key
-  holding it low stops the sliders; waking with it would need a circuit
-  that turns the key's turn into a short pulse.
-- **So the Pi stays on whenever the 12 V supply is on** (section 6,
-  question 1's standby power), dark while the key is off: the lights'
-  enable high, the displays blank. It is then ready at once, where a Pi 1
-  is slow to start (section 9).
-- **The key is one more input**, wired like every other switch: one side
-  to GND, the other to a spare IR1 input with a 10 kOhm pull-up to 3.3 V.
-  LOW is on.
+- **While it is halted, the Pi's 3.3 V stays live.** Halting stops the
+  processor, not the regulator, as long as 5 V reaches the Pi (not yet
+  measured on this Pi: a meter on pin 1 after `sudo halt` settles it).
+  The pull-up on GPIO 3, and the chips on pin 1, stay powered.
+- **So the key goes on GPIO 3** (pin 5): one side to GND, the other to the
+  pin, and no pull-up of ours. Key on is LOW: it wakes a halted Pi, and a
+  running one reads it as on.
+- **The ADC moves off GPIO 2 and 3**, its I2C pins today: SDA to GPIO 20
+  (pin 38), SCL to GPIO 21 (pin 40), as a software I2C bus (the
+  `i2c-gpio` overlay, a line in the Pi's `config.txt`, with the hardware
+  I2C switched off so that GPIO 3 is free). GPIO 2 and 3 have the Pi's
+  own pull-ups for I2C; 20 and 21 do not, so the ADS1115 board needs its
+  own: most breakout boards carry two, and otherwise 4.7 kOhm from each
+  line to 3.3 V. Every script that reads the ADC changes its bus number:
+  `panel_sender.py` (`smbus.SMBus(1)`) and the teammate's.
 - **No 3.3 V buck.** The logic's 3.3 V stays the Pi's own pin 1, as now:
   it draws a few tens of mA, and chips fed from the Pi go off when the Pi
   does. A second 3.3 V source wired to the Pi's pins can push current into
@@ -1041,16 +1053,32 @@ switching that 3.3 V onto the Pi's wake pin.
 | 5 V | A buck | The Pi (its micro-USB socket), the MAX7219s, the 74AHCT125 |
 | 3.3 V | The Pi's pin 1 | The 165s, 595s, ADS1115, sliders and pull-ups, as now |
 
+**The master switch.** Nothing turns the 12 V off in daily use: the key is
+the everyday switch. For maintenance and long breaks, a switch between the
+12 V supply and everything else, after the fuse, rated for DC at the
+fuse's current; or the supply on a switched power strip, which needs no
+mains wiring of one's own. Somewhere the students do not reach. **The
+rule: key off, wait for the panel to go dark, then the master switch.**
+Dark means the Pi has halted, and then a cut harms nothing, whether the
+master switch, an unplugged panel, or the trailer's power at night. The
+OptiPlex stays plugged in apart from it: Wake-on-LAN needs its standby
+power.
+
 **Who does what:**
-- **Key turned on:** a program on the Pi sends a Wake-on-LAN packet down
-  the cable; the OptiPlex boots, and the station starts (with T1 on,
-  section 3).
+- **Key turned on:** the halted Pi boots, and its program sees the key on
+  and sends a Wake-on-LAN packet down the cable; the OptiPlex boots, and
+  the station starts (with T1 on, section 3).
 - **Key turned off:** the station host sees the key go off in the panel's
   line it already receives, runs SHUT DOWN, then powers itself off. It
   already reads every input 50 times a second and knows when SHUT DOWN
   has finished; for the Pi to tell it, the Pi would need a login on it.
-  Only a turn to off counts, so an OptiPlex started by its own button with
-  the key off stays on.
+  Meanwhile the Pi blinks L1, waits for the host to go, puts the lights
+  and displays out, and halts. Only a turn to off counts, so an OptiPlex
+  started by its own button with the key off stays on.
+- **Power arriving with the key off** (the master switch, or the end of a
+  power cut): a Pi always boots when its power comes. Its program finds
+  the key off and halts again without touching the OptiPlex. With the key
+  on, everything starts.
 - **The relay** is the fallback, if Wake-on-LAN fails. It would go on an
   output, where the enable line keeps it from closing at power-up.
 
@@ -1062,11 +1090,13 @@ switching that 3.3 V onto the Pi's wake pin.
   no station is running to start it over SSH. That is something of ours
   installed on the teammate's Pi, the roadmap item waiting for their OK.
 - The Pi and the OptiPlex on one wired network.
-- **A running Pi loses power whenever the 12 V supply does.** If the
-  panel is unplugged, or the trailer's power cut at night, its SD card can
-  be corrupted. The usual answer is a read-only card (raspi-config has
-  it), which also makes any edit on the Pi vanish at reboot, so it is for
-  when the panel is finished.
+- **The Pi's boot comes first in every start**, then the OptiPlex's. How
+  long a Pi 1 takes to reach its program is not measured (section 9: it is
+  slow).
+- Waking on GPIO 3 has not been tried on this Pi, and what a halted Pi
+  draws over days is not measured.
+- A power cut while the Pi is running (the key on) can still harm its SD
+  card; with the key off it is halted, and safe.
 
 ### What the wiring does not settle
 
