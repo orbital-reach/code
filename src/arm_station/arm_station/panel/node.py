@@ -23,11 +23,17 @@ It publishes one message per line, so at the sender's rate (50 a second),
 and nothing while the panel is unreachable: the GUI lets go of everything
 after 0.5 s of silence and logs CONTROL PANEL DISCONNECTED. The station half
 of the panel (lights, displays, T1-T4) is the planned `panel` node, not this.
+
+On connecting it tells the Pi where the knob is (wiring.hello), and once the
+knob has been still for KNOB_STILL_S after turning it logs the count and the
+steps the Pi missed: whether the Pi reads the knob fast enough is measured
+there.
 """
 
 import os
 from pathlib import Path
 import sys
+import time
 import tomllib
 
 import rclpy
@@ -40,6 +46,7 @@ from arm_station.panel import wiring as panel_wiring
 
 TOPIC = '/station/panel/joy'
 DEFAULT_PORT = 9200
+KNOB_STILL_S = 1.0
 
 
 def panel_path() -> Path:
@@ -103,16 +110,25 @@ def main(args=None):
     publisher = node.create_publisher(Joy, TOPIC, qos_profile_sensor_data)
     reader = panel_wiring.PanelReader(wiring, axes_index, buttons_index)
     counter = LineCounter()
+    hello = panel_wiring.hello(wiring).encode('ascii')
+    knob = {'seen': None, 'logged': None, 'changed_at': 0.0}
 
     def on_line(text):
+        now = time.monotonic()
         reading = panel_wiring.parse_line(text)
-        joy = reader.joy(reading) if reading is not None else None
+        joy = reader.joy(reading, now) if reading is not None else None
         if joy is None:
             if counter.bad == 0:
                 log.warning(f'not a line this wiring understands: {text[:120]!r}')
             counter.bad += 1
             return
         counter.saw(reading.seq)
+        if reading.enc is not None:
+            if reading.enc != knob['seen']:
+                knob.update(seen=reading.enc, changed_at=now)
+            elif knob['seen'] != knob['logged'] and now - knob['changed_at'] >= KNOB_STILL_S:
+                log.info(f'knob: count {reading.enc}, {reading.enc_missed} steps missed')
+                knob['logged'] = knob['seen']
         msg = Joy()
         msg.header.stamp = node.get_clock().now().to_msg()
         msg.header.frame_id = 'control_panel'
@@ -122,13 +138,15 @@ def main(args=None):
     def on_state(state):
         if state == link.CONNECTED:
             counter.restart()
+            reader.restart()
+            knob.update(seen=None, logged=None)
             log.info(f'control panel at {host}:{port}: connected')
         else:
             log.info(f'control panel at {host}:{port}: not reachable ({counter} so far)')
 
     log.info(f'reading the control panel at {host}:{port}, publishing {TOPIC}')
     try:
-        link.run(host, port, on_line, on_state, keep_going=rclpy.ok)
+        link.run(host, port, on_line, on_state, keep_going=rclpy.ok, hello=hello)
     except KeyboardInterrupt:
         pass
     finally:

@@ -27,9 +27,11 @@ CONNECT_TIMEOUT_S = 2.0
 MAX_LINE = 4096
 
 
-def run(host, port, on_line, on_state, keep_going, sleep=time.sleep):
-    """Until keep_going() is false: connect, hand each line to on_line, and
-    tell on_state each time the link changes between CONNECTED and OFFLINE.
+def run(host, port, on_line, on_state, keep_going, sleep=time.sleep, hello=b''):
+    """Until keep_going() is false: connect, send `hello`, hand each line to
+    on_line, and tell on_state each time the link changes between CONNECTED
+    and OFFLINE. `hello` is what the Pi needs to hear on every connection:
+    where the knob is (wiring.hello).
     """
     state = None
 
@@ -43,6 +45,8 @@ def run(host, port, on_line, on_state, keep_going, sleep=time.sleep):
         try:
             with socket.create_connection((host, port), timeout=CONNECT_TIMEOUT_S) as sock:
                 sock.settimeout(SILENT_S)
+                if hello:
+                    sock.sendall(hello)
                 report(CONNECTED)
                 pending = b''
                 while keep_going():

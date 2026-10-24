@@ -13,19 +13,26 @@ rewired and inputs move when it does (docs/control-panel.md s9). The line
     RAW seq=1234 bits=1111111101110000101011111001111100000000 adc=1956,1558,1620
 
 `bits` is every input in the order the chips shift them out; `adc` is the
-three sliders in millivolts, `-` where a read failed.
+three sliders in millivolts, `-` where a read failed. Once told where the
+knob is (`hello()`, sent on connecting), the line ends
+`enc=<count> encmiss=<n>`: the knob's running count of steps, counted on
+the Pi at its scan rate, and how many steps went by unseen.
 
 **Out comes what a gamepad reader would publish**: axes and buttons at the
 indices `panel.yaml` names, so the GUI reads the panel with the same engine
 and the same kind of layout as the F310. A 3-way knob becomes three buttons,
 one held at a time, and a slider's band one held button per band, so that
 moving one is a press the layout can map: the engine acts on presses, and a
-knob's position held for an hour is not one.
+knob's position held for an hour is not one. The turning knob becomes two
+buttons, `_cw` and `_ccw`, each held for KNOB_HOLD_S after a click that way
+(the plan's "each detent holds the spin for a short time", control-panel.md
+s3), so the layout can hold an axis with it like any button.
 """
 
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
+import time
 
 import yaml
 
@@ -36,7 +43,8 @@ PANEL_LAYOUT = 'panel'
 # A 74HC165 shifts its H out first and its A last.
 CHIP_PINS = 'HGFEDCBA'
 PIN_RE = re.compile(r'^(IR\d+)\.([A-H])$')
-LINE_RE = re.compile(r'^RAW seq=(\d+) bits=([01]+) adc=(\S+)$')
+LINE_RE = re.compile(r'^RAW seq=(\d+) bits=([01]+) adc=(\S+)'
+                     r'(?: enc=(-?\d+) encmiss=(\d+))?$')
 
 STICK_PINS = ('up', 'down', 'left', 'right')
 KNOB_PINS = ('left', 'right')
@@ -49,6 +57,15 @@ FULL_SCALE_MV = 3300.0
 # How far past a band's edge a slider must go to change band, as a fraction
 # of its travel, so one resting on an edge does not flick between two.
 BAND_HYSTERESIS = 0.04
+
+# How long one click of the knob holds its button. ESTIMATED, a first try
+# (2026-10-23): long enough that slow clicks each turn the gripper a little,
+# short enough that it stops soon after the knob does.
+KNOB_HOLD_S = 0.15
+
+# A knob count that jumps this far in one line is a restarted count, not a
+# turn: nobody turns a knob 200 steps in 20 ms.
+KNOB_JUMP = 200
 
 
 class WiringError(ValueError):
@@ -66,6 +83,18 @@ class Reading:
     seq: int
     bits: tuple          # 0 or 1, in the order the chips send them
     adc_mv: tuple        # A0, A1, ...; None where the read failed
+    enc: int | None = None         # the knob's running count of steps
+    enc_missed: int | None = None  # steps that went by between two scans
+
+
+@dataclass(frozen=True)
+class Knob:
+    """A turning knob (encoder) on two bits."""
+
+    a: int
+    b: int
+    steps_per_click: int
+    sign: int            # +1 if the count rises when it turns clockwise
 
 
 @dataclass(frozen=True)
@@ -79,6 +108,7 @@ class Wiring:
     sticks: dict = field(default_factory=dict)     # name -> {up/down/left/right: bit}
     pots: dict = field(default_factory=dict)       # name -> ADC channel
     bands: dict = field(default_factory=dict)      # name -> (pot name, count)
+    encoders: dict = field(default_factory=dict)   # name -> Knob
 
     def axis_names(self) -> set:
         return ({f'{s}_{xy}' for s in self.sticks for xy in 'xy'}
@@ -88,7 +118,13 @@ class Wiring:
         return (set(self.buttons)
                 | {f'{k}_{p}' for k in self.knobs for p in KNOB_POSITIONS}
                 | {f'{b}_{i}' for b, (_, n) in self.bands.items()
-                   for i in range(1, n + 1)})
+                   for i in range(1, n + 1)}
+                | {f'{e}_{way}' for e in self.encoders for way in ('cw', 'ccw')})
+
+
+def hello(wiring: Wiring) -> str:
+    """What the driver tells the Pi on connecting: where the knob is."""
+    return ''.join(f'ENCODER a={k.a} b={k.b}\n' for k in wiring.encoders.values())
 
 
 def parse_line(line: str):
@@ -104,9 +140,12 @@ def parse_line(line: str):
             adc.append(int(field_))
         else:
             return None
+    enc, missed = match.group(4), match.group(5)
     return Reading(seq=int(match.group(1)),
                    bits=tuple(int(b) for b in match.group(2)),
-                   adc_mv=tuple(adc))
+                   adc_mv=tuple(adc),
+                   enc=int(enc) if enc is not None else None,
+                   enc_missed=int(missed) if missed is not None else None)
 
 
 # --- reading the map -----------------------------------------------------------
@@ -188,8 +227,30 @@ def from_dict(data) -> tuple:
         else:
             bands[str(name)] = (str(pot), count)
 
+    encoders = {}
+    raw_encoders = raw.get('encoders') or {}
+    if len(raw_encoders) > 1:
+        problems.append('wiring.encoders: panel_sender.py counts one knob')
+    for name, spec in raw_encoders.items():
+        where = f'wiring.encoders.{name}'
+        if not isinstance(spec, dict) or not {'a', 'b'} <= set(spec):
+            problems.append(f'{where}: give its a and b pins')
+            continue
+        steps = spec.get('steps_per_click', 1)
+        if not isinstance(steps, int) or isinstance(steps, bool) or steps < 1:
+            problems.append(f'{where}.steps_per_click: 1 or more')
+            steps = 1
+        sign = {'up': 1, 'down': -1}.get(spec.get('clockwise', 'up'))
+        if sign is None:
+            problems.append(f"{where}.clockwise: 'up' or 'down', the way the count goes")
+            sign = 1
+        encoders[str(name)] = Knob(a=bit(spec['a'], f'{where}.a'),
+                                   b=bit(spec['b'], f'{where}.b'),
+                                   steps_per_click=steps, sign=sign)
+
     wiring = Wiring(inputs=8 * len(chain), pressed=pressed, buttons=buttons,
-                    knobs=knobs, sticks=sticks, pots=pots, bands=bands)
+                    knobs=knobs, sticks=sticks, pots=pots, bands=bands,
+                    encoders=encoders)
 
     axes_index = data.get('axes') if isinstance(data.get('axes'), dict) else {}
     buttons_index = data.get('buttons') if isinstance(data.get('buttons'), dict) else {}
@@ -223,7 +284,8 @@ class PanelReader:
     """Readings in, (axes, buttons) out, as a gamepad's reader would publish.
 
     Keeps what a single line cannot carry: each slider's last good value, for
-    a line whose ADC read failed, and each band's position, for hysteresis.
+    a line whose ADC read failed, each band's position, for hysteresis, and
+    the knob's last count and how long each of its buttons is still held.
     """
 
     def __init__(self, wiring: Wiring, axes_index: dict, buttons_index: dict):
@@ -232,12 +294,19 @@ class PanelReader:
         self._buttons = buttons_index
         self._pot_values = {}
         self._band_at = {}
+        self._knobs = {}
 
-    def joy(self, reading: Reading):
+    def restart(self) -> None:
+        """A new connection: the Pi's knob count starts again from 0."""
+        self._knobs = {}
+
+    def joy(self, reading: Reading, now: float | None = None):
         """(axes, buttons) lists, or None for a line of the wrong length."""
         w = self.wiring
         if len(reading.bits) != w.inputs:
             return None
+        if now is None:
+            now = time.monotonic()
         axes = [0.0] * (max(self._axes.values(), default=-1) + 1)
         buttons = [0] * (max(self._buttons.values(), default=-1) + 1)
 
@@ -270,7 +339,32 @@ class PanelReader:
             at = self._band(name, pot, count)
             for i in range(1, count + 1):
                 buttons[self._buttons[f'{name}_{i}']] = int(i == at)
+
+        for name, knob in w.encoders.items():
+            cw_until, ccw_until = self._turn(name, knob, reading.enc, now)
+            buttons[self._buttons[f'{name}_cw']] = int(now < cw_until)
+            buttons[self._buttons[f'{name}_ccw']] = int(now < ccw_until)
         return axes, buttons
+
+    def _turn(self, name, knob, count, now):
+        """(held clockwise until, held counter-clockwise until) for a knob."""
+        state = self._knobs.setdefault(
+            name, {'count': None, 'steps': 0, 'cw': float('-inf'), 'ccw': float('-inf')})
+        if count is None:
+            state['count'] = None
+            return state['cw'], state['ccw']
+        last, state['count'] = state['count'], count
+        if last is None or abs(count - last) > KNOB_JUMP:
+            state['steps'] = 0
+            return state['cw'], state['ccw']
+        state['steps'] += (count - last) * knob.sign
+        while state['steps'] >= knob.steps_per_click:
+            state['steps'] -= knob.steps_per_click
+            state['cw'], state['ccw'] = now + KNOB_HOLD_S, float('-inf')
+        while state['steps'] <= -knob.steps_per_click:
+            state['steps'] += knob.steps_per_click
+            state['ccw'], state['cw'] = now + KNOB_HOLD_S, float('-inf')
+        return state['cw'], state['ccw']
 
     def _band(self, name, pot, count):
         """1..count, or None before the slider has been read at all."""

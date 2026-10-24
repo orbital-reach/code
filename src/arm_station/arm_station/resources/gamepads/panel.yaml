@@ -19,13 +19,13 @@
 #   a stick S         S_x (left reads +1, the /joy contract's way) and S_y (up +1)
 #   a slider P        P, 0 at the bottom to 1 at the top (of 3.3 V)
 #   a band B of N     B_1 .. B_N, the slider's position in N steps, one held
+#   a turning knob E  E_cw, E_ccw, each held for a moment after a click
 #
 # The sticks are digital (four switches each), so every push is full speed.
 # Which control does which job is a first try (2026-10-23), from the plan's
 # list in docs/control-panel.md s1 and s3: it has ten buttons, this panel
 # has eight, so Go to rest has no button and Switch joint is A3/A4 in One
-# joint (previous / next). The knob (encoder) is not set up yet, so the
-# gripper's spin is not here, and nor are T1-T4: they are the station half's
+# joint (previous / next). T1-T4 are not here: they are the station half's
 # (the planned `panel` node), not the arm's.
 
 version: 1
@@ -65,6 +65,8 @@ buttons:
   speed_1: 19
   speed_2: 20
   speed_3: 21
+  knob_cw: 22
+  knob_ccw: 23
 
 invert: []
 
@@ -90,6 +92,10 @@ modes:
       a2: {gripper: -1}          # Close it
       a3: {head_swing: 1}        # Swing left
       a4: {head_swing: -1}       # Swing right
+      # The knob spins the gripper while it turns, a moment per click (the
+      # plan's s3). + is counter-clockwise, the F310's D-pad wording.
+      knob_cw: {head_spin: -1}
+      knob_ccw: {head_spin: 1}
     press:
       square_3: go_home
       big: halt                  # STOP, and again to go on: for now the Help button
@@ -176,3 +182,11 @@ wiring:
 
   bands:
     speed: {pot: pot_2, count: 3}
+
+  # The knob, counted on the Pi (panel_sender.py), which hears these two pins
+  # from panel_driver on connecting. It has no push switch. steps_per_click
+  # is ESTIMATED: at rest it has read both high and both low, which fits two
+  # steps a click. `clockwise` is which way the count goes turning it
+  # clockwise: a GUESS until someone turns it and says.
+  encoders:
+    knob: {a: IR2.G, b: IR2.F, steps_per_click: 2, clockwise: up}

@@ -15,6 +15,14 @@ because the panel gets rewired and the map has to change with it
 millivolts, `-` for a read that failed. `seq` counts lines, wrapping at
 65536, so the station can see lines lost.
 
+**The knob (encoder) has to be counted here,** at the scan rate: its two
+signals change faster than 50 lines a second can show, and a debounce would
+wreck them. Which two bits it is on is still the station's to say: the
+driver sends `ENCODER a=25 b=26` (bit positions in the line) when it
+connects, and from then on every line ends `enc=<count> encmiss=<n>`: the
+running count of quadrature steps since that line, and how many times both
+signals changed between two scans, which is a step lost and not guessed.
+
 It runs ON THE PANEL'S PI (a Raspberry Pi 1, Python 3.9: nothing newer in
 here), piped in over SSH, and writes no file there:
 
@@ -27,11 +35,11 @@ dead connection still holding the panel. It shares GPIO 23-25 with
 panel_input_check.py and the teammate's scripts: run one at a time.
 
 Each input is debounced here, 20 ms, because the station reads only the 50
-lines a second and a bounce caught in one would be a second press. That
-would wreck the knob's quadrature, which is one reason the knob is not read
-yet (control-panel.md s9).
+lines a second and a bounce caught in one would be a second press. The
+knob's count is taken from the raw bits, before the debounce.
 """
 import argparse
+import re
 import signal
 import socket
 import sys
@@ -76,10 +84,52 @@ def read_millivolts(bus, channel):
     return int(round(raw * 4096 / 32768))
 
 
-def format_line(seq, bits, adc_mv):
+def format_line(seq, bits, adc_mv, encoder=None):
     """The one line format; the station's panel/wiring.py parse_line reads it."""
     adc = ','.join('-' if v is None else str(v) for v in adc_mv)
-    return f'RAW seq={seq} bits={"".join(str(b) for b in bits)} adc={adc}\n'
+    line = f'RAW seq={seq} bits={"".join(str(b) for b in bits)} adc={adc}'
+    if encoder is not None:
+        line += f' enc={encoder.count} encmiss={encoder.missed}'
+    return line + '\n'
+
+
+ENCODER_RE = re.compile(r'^ENCODER a=(\d+) b=(\d+)$')
+
+# Quadrature, as (A, B) before and after. Gray code: one signal changes per
+# step. Both at once means a step went by between two scans.
+STEP = {(0b00, 0b01): 1, (0b01, 0b11): 1, (0b11, 0b10): 1, (0b10, 0b00): 1,
+        (0b00, 0b10): -1, (0b10, 0b11): -1, (0b11, 0b01): -1, (0b01, 0b00): -1}
+
+
+class Encoder:
+    """A knob on two of the bits: a running count of steps, and steps missed."""
+
+    def __init__(self, a, b, raw):
+        self.a, self.b = a, b
+        self.count = 0
+        self.missed = 0
+        self._ab = (raw[a] << 1) | raw[b]
+
+    def update(self, raw):
+        ab = (raw[self.a] << 1) | raw[self.b]
+        if ab != self._ab:
+            step = STEP.get((self._ab, ab))
+            if step is None:
+                self.missed += 1
+            else:
+                self.count += step
+            self._ab = ab
+
+
+def encoder_from(command, raw):
+    """An Encoder for an `ENCODER a= b=` line, or None for anything else."""
+    match = ENCODER_RE.match(command.strip())
+    if match is None:
+        return None
+    a, b = int(match.group(1)), int(match.group(2))
+    if not (0 <= a < INPUTS and 0 <= b < INPUTS and a != b):
+        return None
+    return Encoder(a, b, raw)
 
 
 class Debounced:
@@ -133,7 +183,10 @@ def main():
         print(f'panel_sender: {INPUTS} inputs, {args.rate:g} lines/s, port {args.port}',
               flush=True)
 
-        inputs = Debounced(read_inputs())
+        raw = read_inputs()
+        inputs = Debounced(raw)
+        encoder = None
+        commands = b''
         adc = [None] * ADC_CHANNELS
         period = 1.0 / args.rate
         now = monotonic()
@@ -143,7 +196,10 @@ def main():
         adc_channel = 0
 
         while True:
-            inputs.update(read_inputs(), monotonic())
+            raw = read_inputs()
+            inputs.update(raw, monotonic())
+            if encoder is not None:
+                encoder.update(raw)
             scans += 1
             now = monotonic()
 
@@ -167,9 +223,26 @@ def main():
                     client = joined
                     client.setblocking(False)
                     client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    # Each client says for itself where the knob is.
+                    encoder = None
+                    commands = b''
                     print(f'client {address[0]} connected', flush=True)
                 if client is not None:
-                    line = format_line(seq, inputs.state, adc).encode('ascii')
+                    # What the station says: for now only where the knob is.
+                    try:
+                        commands += client.recv(1024)
+                    except BlockingIOError:
+                        pass
+                    except OSError:
+                        pass                 # the send below finds it gone
+                    *lines, commands = commands.split(b'\n')
+                    commands = commands[-1024:]
+                    for command in lines:
+                        found = encoder_from(command.decode('ascii', 'replace'), raw)
+                        if found is not None:
+                            encoder = found
+                            print(f'knob on bits {found.a} and {found.b}', flush=True)
+                    line = format_line(seq, inputs.state, adc, encoder).encode('ascii')
                     try:
                         whole = client.send(line) == len(line)
                     except OSError:
@@ -184,8 +257,10 @@ def main():
                         print('client gone', flush=True)
 
             if now >= next_status:
+                knob = ('' if encoder is None else
+                        f', knob {encoder.count} steps, {encoder.missed} missed')
                 print(f'STATUS {scans / STATUS_EVERY_S:.0f} scans/s, {sent} lines sent, '
-                      f'client {"yes" if client is not None else "none"}', flush=True)
+                      f'client {"yes" if client is not None else "none"}{knob}', flush=True)
                 next_status = now + STATUS_EVERY_S
                 scans = sent = 0
 

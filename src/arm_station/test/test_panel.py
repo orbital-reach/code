@@ -56,6 +56,7 @@ MEASURED_STICKS = {  # stick: up, down, left, right
     'tilt': ('IR5.E', 'IR3.A', 'IR5.G', 'IR5.F'),   # J3
 }
 MEASURED_POTS = {'pot_1': 2, 'pot_2': 1, 'pot_3': 0}   # P1-P3: ADC channel
+MEASURED_KNOB = ('IR2.G', 'IR2.F')                      # the encoder's CLK and DT
 
 
 def position(pin):
@@ -63,7 +64,7 @@ def position(pin):
     return CHAIN.index(chip) * 8 + 'HGFEDCBA'.index(letter)
 
 
-def line(*pressed, adc=(400, 400, 400), seq=0):
+def line(*pressed, adc=(400, 400, 400), seq=0, enc=None, encmiss=0):
     """A RAW line with these pins pressed. At rest every input reads high,
     except the spare chip's, which read LOW with nothing wired (s9)."""
     bits = ['1'] * 40
@@ -72,7 +73,8 @@ def line(*pressed, adc=(400, 400, 400), seq=0):
     for pin in pressed:
         bits[position(pin)] = '0'
     fields = ','.join('-' if v is None else str(v) for v in adc)
-    return f'RAW seq={seq} bits={"".join(bits)} adc={fields}'
+    knob = '' if enc is None else f' enc={enc} encmiss={encmiss}'
+    return f'RAW seq={seq} bits={"".join(bits)} adc={fields}{knob}'
 
 
 @pytest.fixture(scope='module')
@@ -95,8 +97,8 @@ def reader(wired):
     return pw.PanelReader(*wired)
 
 
-def joy(reader, *pressed, **kw):
-    return reader.joy(pw.parse_line(line(*pressed, **kw)))
+def joy(reader, *pressed, now=None, **kw):
+    return reader.joy(pw.parse_line(line(*pressed, **kw)), now)
 
 
 def held(wired, axes, buttons):
@@ -135,6 +137,9 @@ def test_the_wiring_is_the_measured_one(wired):
                         for n, pins in MEASURED_STICKS.items()}
     assert w.pots == MEASURED_POTS
     assert w.bands == {'speed': ('pot_2', 3)}
+    knob = w.encoders['knob']
+    assert (knob.a, knob.b) == tuple(map(position, MEASURED_KNOB))
+    assert set(w.encoders) == {'knob'}
 
 
 def test_at_rest_only_the_knobs_middles_and_a_speed_are_held(wired, reader):
@@ -217,6 +222,53 @@ def test_lines_that_are_not_raw_lines_are_refused(reader):
 def test_a_raw_line_parses(reader):
     reading = pw.parse_line('RAW seq=7 bits=' + '1' * 40 + ' adc=1,-,3\n')
     assert reading.seq == 7 and reading.adc_mv == (1, None, 3) and len(reading.bits) == 40
+    assert reading.enc is None and reading.enc_missed is None
+    reading = pw.parse_line('RAW seq=7 bits=' + '1' * 40 + ' adc=1,-,3 enc=-12 encmiss=4')
+    assert reading.enc == -12 and reading.enc_missed == 4
+
+
+# --- the knob ------------------------------------------------------------------
+
+def test_the_driver_tells_the_pi_where_the_knob_is(wired):
+    a, b = map(position, MEASURED_KNOB)
+    assert pw.hello(wired[0]) == f'ENCODER a={a} b={b}\n' == 'ENCODER a=25 b=26\n'
+
+
+def knob_held(wired, reader, enc, now):
+    on = held(wired, *joy(reader, enc=enc, now=now))[0]
+    return sorted(n for n in on if n.startswith('knob_'))
+
+
+def test_a_click_holds_its_button_for_a_moment(wired, reader):
+    assert knob_held(wired, reader, 0, 0.0) == []                # the first count is a baseline
+    assert knob_held(wired, reader, 1, 1.0) == []                # one step is half a click
+    assert knob_held(wired, reader, 2, 1.1) == ['knob_cw']       # count up is clockwise, for now
+    assert knob_held(wired, reader, 2, 1.1 + pw.KNOB_HOLD_S - 0.01) == ['knob_cw']
+    assert knob_held(wired, reader, 2, 1.1 + pw.KNOB_HOLD_S + 0.01) == []
+
+
+def test_turning_back_lets_go_at_once(wired, reader):
+    knob_held(wired, reader, 0, 0.0)
+    assert knob_held(wired, reader, 2, 1.0) == ['knob_cw']
+    assert knob_held(wired, reader, 0, 1.02) == ['knob_ccw']
+
+
+def test_a_new_connection_is_a_new_baseline(wired, reader):
+    knob_held(wired, reader, 50, 0.0)
+    reader.restart()
+    assert knob_held(wired, reader, 0, 1.0) == []                # the Pi counts from 0 again
+    assert knob_held(wired, reader, 2, 1.1) == ['knob_cw']
+
+
+def test_a_jump_is_a_restarted_count_not_a_turn(wired, reader):
+    knob_held(wired, reader, 0, 0.0)
+    assert knob_held(wired, reader, pw.KNOB_JUMP + 2, 1.0) == []
+
+
+def test_no_count_means_no_turn(wired, reader):
+    knob_held(wired, reader, 0, 0.0)
+    assert knob_held(wired, reader, None, 1.0) == []
+    assert knob_held(wired, reader, 8, 1.1) == []                # a baseline again
 
 
 def bad_wiring(**changes):
@@ -272,7 +324,7 @@ def mapper(layout):
 
 
 def feed(mapper, reader, *pressed, now=0.0, **kw):
-    return mapper.feed(*joy(reader, *pressed, **kw), now)
+    return mapper.feed(*joy(reader, *pressed, now=now, **kw), now)
 
 
 T5 = MEASURED_BUTTONS['t5']
@@ -370,6 +422,14 @@ def test_point_the_head_presses(mapper, reader, pins, presses):
     on(mapper, reader)
     out = feed(mapper, reader, T5, *(MEASURED_BUTTONS[p] for p in pins))
     assert out.presses == presses
+
+
+def test_the_knob_spins_the_gripper_a_moment_per_click(mapper, reader):
+    on(mapper, reader)
+    feed(mapper, reader, T5, enc=0, now=1.0)
+    assert driven(feed(mapper, reader, T5, enc=2, now=1.1)) == {'head_spin': -1.0}
+    assert driven(feed(mapper, reader, T5, enc=2, now=1.1 + pw.KNOB_HOLD_S + 0.01)) == {}
+    assert driven(feed(mapper, reader, T5, enc=0, now=2.0)) == {'head_spin': 1.0}
 
 
 def test_the_head_knob_sends_a_lock_when_it_moves_and_only_then(mapper, reader):
@@ -516,6 +576,27 @@ def test_the_link_hands_over_whole_lines_and_says_when_it_drops():
     assert tries == [link.RETRY_S]
 
 
+def test_the_link_says_where_the_knob_is_on_every_connection():
+    server = socket.socket()
+    server.bind(('127.0.0.1', 0))
+    server.listen(1)
+    heard = []
+
+    def run():
+        conn, _ = server.accept()
+        with conn:
+            conn.settimeout(2.0)
+            heard.append(conn.recv(100))
+        server.close()
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    tries = []
+    link.run('127.0.0.1', server.getsockname()[1], lambda _: None, lambda _: None,
+             lambda: len(tries) < 1, sleep=tries.append, hello=b'ENCODER a=25 b=26\n')
+    thread.join(2.0)
+    assert heard == [b'ENCODER a=25 b=26\n']
+
+
 def test_the_link_says_offline_once_while_nobody_answers():
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
@@ -578,6 +659,42 @@ def test_the_senders_line_is_what_the_station_parses(sender, reader):
     reading = pw.parse_line(text)
     assert reading == pw.Reading(seq=65535, bits=tuple(bits), adc_mv=(400, None, 3300))
     assert reader.joy(reading) is not None
+
+
+def bits_with(a, b, knob_a=25, knob_b=26):
+    raw = [1] * 40
+    raw[knob_a], raw[knob_b] = a, b
+    return raw
+
+
+def test_the_sender_counts_the_knob_in_both_directions(sender):
+    knob = sender.encoder_from('ENCODER a=25 b=26', bits_with(0, 0))
+    for a, b in ((0, 1), (1, 1), (1, 0), (0, 0)):
+        knob.update(bits_with(a, b))
+    assert (knob.count, knob.missed) == (4, 0)
+    for a, b in ((1, 0), (1, 1), (0, 1), (0, 0)):
+        knob.update(bits_with(a, b))
+    assert (knob.count, knob.missed) == (0, 0)
+
+
+def test_the_sender_counts_a_step_it_missed_and_does_not_guess(sender):
+    knob = sender.encoder_from('ENCODER a=25 b=26', bits_with(0, 0))
+    knob.update(bits_with(1, 1))         # both changed between two scans
+    assert (knob.count, knob.missed) == (0, 1)
+
+
+def test_the_sender_takes_only_a_sensible_encoder_line(sender):
+    raw = bits_with(1, 1)
+    for text in ('ENCODER a=25', 'ENCODER a=25 b=25', 'ENCODER a=25 b=40', 'hello'):
+        assert sender.encoder_from(text, raw) is None, text
+    assert sender.encoder_from('ENCODER a=25 b=26\r', raw) is not None
+
+
+def test_the_senders_knob_count_is_what_the_station_reads(sender, wired):
+    knob = sender.encoder_from(pw.hello(wired[0]), bits_with(1, 1))
+    knob.count, knob.missed = -7, 3
+    reading = pw.parse_line(sender.format_line(5, bits_with(1, 1), [1, 2, 3], knob))
+    assert (reading.enc, reading.enc_missed) == (-7, 3)
 
 
 def test_the_sender_lets_a_change_count_only_once_it_holds(sender):
