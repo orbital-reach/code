@@ -415,8 +415,9 @@ def test_point_the_head_sticks(mapper, reader, stick, pin_index, semantic, value
 
 @pytest.mark.parametrize('button, semantic, value', [
     ('forward', 'linear_x', 1.0), ('backward', 'linear_x', -1.0),
-    ('a1', 'gripper', 1.0), ('a2', 'gripper', -1.0),
-    ('a3', 'head_swing', 1.0), ('a4', 'head_swing', -1.0),
+    # A1 and A4 swapped jobs (the user, 2026-10-24).
+    ('a4', 'gripper', 1.0), ('a2', 'gripper', -1.0),
+    ('a3', 'head_swing', 1.0), ('a1', 'head_swing', -1.0),
 ])
 def test_point_the_head_held_buttons(mapper, reader, button, semantic, value):
     on(mapper, reader)
@@ -502,10 +503,12 @@ def test_in_one_joint_square_1_switches_joint_and_square_2_goes_to_rest(one_join
     assert feed(one_joint, reader, T5, MEASURED_BUTTONS['square_2']).presses == ['park']
 
 
-def test_in_one_joint_a3_and_a4_pick_the_joint(one_joint, reader):
-    assert feed(one_joint, reader, T5, MEASURED_BUTTONS['a4']).joint == 'joint3'
+def test_in_one_joint_a3_and_a1_pick_the_joint_and_a4_opens(one_joint, reader):
+    assert feed(one_joint, reader, T5, MEASURED_BUTTONS['a1']).joint == 'joint3'
     feed(one_joint, reader, T5)
     assert feed(one_joint, reader, T5, MEASURED_BUTTONS['a3']).joint == 'joint1'
+    feed(one_joint, reader, T5)
+    assert driven(feed(one_joint, reader, T5, MEASURED_BUTTONS['a4'])) == {'gripper': 1.0}
 
 
 def test_in_one_joint_the_mode_knob_middle_goes_back(one_joint, reader):

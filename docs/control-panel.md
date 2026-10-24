@@ -564,8 +564,10 @@ user's placing of 2026-10-24:
 | Square 2 | Go to rest: what GO TO REST POSE presses (D-035), nothing without a rest pose for the tool | same |
 | Square 3 | Go home (again while going home cancels it) | Go home |
 | Big round button | STOP, and again to go on | same |
-| A1 / A2 | Open / close the gripper, while held | same |
-| A3 / A4 | Swing left / right, while held | Previous / next joint |
+| A1, top left of the knob | Swing right, while held | Next joint |
+| A2, top right | Close the gripper, while held | same |
+| A3, bottom left | Swing left, while held | Previous joint |
+| A4, bottom right | Open the gripper, while held | same |
 | The knob | Spins the gripper, for 0.15 s a click | nothing |
 | Left 3-way knob | When turned: left Point down, middle Free aim, right Stay upright | nothing |
 | Right 3-way knob | Left: One joint. Right (Assisted) does nothing | Middle: back to Point the head |
@@ -577,7 +579,8 @@ buttons, and squares 1 and 2 became Switch joint and Go to rest. The
 checker found the new buttons on IR1.E and IR1.F, and every other control
 where it was. Squares 1 and 2 and the big button seemed silent at first,
 but they had not been pressed: which square is which (they count from the
-bottom) was the question, not the wiring.
+bottom) was the question, not the wiring. Later the same day the user
+swapped A1's and A4's jobs, in both modes.
 
 **Not built yet:** anything starting the sender at boot; switches putting
 their positions back when the panel comes on or the arm restarts (mode,

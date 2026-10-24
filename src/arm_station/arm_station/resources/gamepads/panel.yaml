@@ -25,7 +25,7 @@
 # Which control does which job follows the plan's ten buttons in
 # docs/control-panel.md s1 and s3, as the user placed them on 2026-10-24:
 # Forward and Backward on their own two new buttons, square 1 Switch joint
-# and square 2 Go to rest. A3/A4 also step the joint in One joint. T1-T4 are
+# and square 2 Go to rest. A3/A1 also step the joint in One joint. T1-T4 are
 # not here: they are the station half's (the planned `panel` node), not the
 # arm's.
 
@@ -91,10 +91,12 @@ modes:
     hold:
       forward: {linear_x: 1}
       backward: {linear_x: -1}
-      a1: {gripper: 1}           # Open the gripper, gradually, while held
+      # A1 (top left) and A4 (bottom right) swapped jobs, here and in One
+      # joint (the user, 2026-10-24).
+      a4: {gripper: 1}           # Open the gripper, gradually, while held
       a2: {gripper: -1}          # Close it
       a3: {head_swing: 1}        # Swing left
-      a4: {head_swing: -1}       # Swing right
+      a1: {head_swing: -1}       # Swing right
       # The knob spins the gripper while it turns, a moment per click (the
       # plan's s3). + is counter-clockwise, the F310's D-pad wording.
       knob_cw: {head_spin: -1}
@@ -126,12 +128,12 @@ modes:
         aim_y: joint_jog
         tilt_y: joint_jog
     hold:
-      a1: {gripper: 1}
+      a4: {gripper: 1}
       a2: {gripper: -1}
     press:
       square_1: next_joint       # Switch joint, wrapping
       a3: previous_joint
-      a4: next_joint
+      a1: next_joint
       square_3: go_home
       square_2: park
       big: halt
