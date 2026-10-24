@@ -39,7 +39,8 @@
 > Pi's log said `client 192.168.0.221 connected`, 50 lines a second.
 > Switch 5 (`t5`, button 4 of `/station/panel/joy`) read 0 until the user
 > flipped the switches again, then 1 (02:35:04 laptop time). The on-screen
-> MISSION LOG line was read by the user, not by the session. Not measured:
+> MISSION LOG said CONTROL PANEL ON, and the user drove the screen arm
+> from the panel (both seen by the user, not the session). Not measured:
 > power-on to CONTROL PANEL ON in one run.
 
 **If you are a Claude session on the spare laptop, the user's request is
