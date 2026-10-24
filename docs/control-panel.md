@@ -802,6 +802,12 @@ apart from it. A light whose minus side is fixed to ground cannot be
 switched by a ULN2803 at all, since that works on the minus side; such a
 light needs a different driver.
 
+**The user's lights (2026-10-24):** "panel lights are individual 12v",
+and the switches' and buttons' lights are sold as 12 V too; on some the
+direction matters, on others it does not. So each light's plus side goes
+to +12 V with no resistor. One that works either way round (most likely
+it has a rectifier inside, not checked) works either way on a ULN2803 too.
+
 ### Which output is which
 
 Any order works. The station will hold the map, as `panel.yaml`'s
@@ -901,6 +907,39 @@ plus the lights' supplies.
 - A MAX7219 starts blank (datasheet), so the displays need nothing like
   the lights' enable line.
 
+### Wiring a display
+
+- **Each MAX7219 sits right behind its display**, so its twelve wires to
+  the display stay short. Between display boards run five: +5 V, GND,
+  CLK, LOAD, and the data on (DOUT to the next DIN).
+- **Ready-made MAX7219 boards** carry the chip, its resistor, its
+  capacitors and the display already: then only their five-pin header is
+  wired, and each board's out header goes to the next one's in.
+- **The display's pins go by segment letter:** MAX7219 SEG A-G and DP to
+  the display's A-G and DP, DIG 0-3 to its digits, left to right. The
+  common 12-pin 4-digit display (face up, decimal points at the bottom,
+  pin 1 bottom left, counted anticlockwise) is usually laid out as below,
+  **but check the datasheet of the one bought; the test below confirms
+  it**:
+
+| MAX7219 pin | 14 A | 16 B | 20 C | 23 D | 21 E | 15 F | 17 G | 22 DP | 2 DIG0 | 11 DIG1 | 6 DIG2 | 7 DIG3 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Display pin, common 12-pin layout | 11 | 7 | 4 | 2 | 1 | 10 | 5 | 3 | 12 (left digit) | 9 | 8 | 6 (right digit) |
+
+- **Test a display before wiring it**, from 5 V through a resistor
+  (220 Ohm-1 kOhm; 10 kOhm works too, glowing faintly): plus on a segment
+  pin and minus on a digit pin lights that segment of that digit. That
+  maps an unknown display and proves it common cathode. If it lights only
+  the other way round it is common anode, and will not work with a
+  MAX7219.
+- **The colon**, if the clock display gives it pins of its own: its minus
+  to DIG 4 (pin 3) of that display's MAX7219, its plus to one segment
+  line; the software lights it as a fifth digit. The same test finds its
+  pins.
+- **A finished display shows nothing until the Pi sends it something**
+  (it starts blank), so its check needs a program on the Pi, like the
+  lights' (not yet written).
+
 ### Power and grounds
 
 - **Two supplies, +12 V and +5 V**, the 5 V from a buck on the 12 V, as the
@@ -997,8 +1036,9 @@ and parts:
 
 ### Questions for the user
 
-1. The lights in the buttons and switches: sold as 12 V, 5 V, or bare
-   LEDs? Does each have two terminals of its own?
+1. ~~The lights in the buttons and switches: sold as 12 V, 5 V, or bare
+   LEDs?~~ **Answered 2026-10-24: 12 V** ("One light", above). Still open:
+   does each have two terminals of its own? The user tests later.
 2. Are the big round button, Forward and Backward lit?
 3. The panel lighting: what is it (a 12 V strip? how long, or how many
    amps), and should it dim? A ULN2803 channel is rated 500 mA, but near
