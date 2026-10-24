@@ -1,7 +1,8 @@
 # The demo laptop: the control panel and the screen arm, away from the trailer
 
-> **STATUS: FORWARD-LOOKING INTENT**, written 2026-10-24 on the OptiPlex.
-> Nothing here has been done on the laptop yet. What it relies on is built
+> **STATUS: EMPIRICAL, from 2026-10-24 on the laptop** (the two dated
+> entries below), except where a line says ESTIMATED. Written the same day
+> on the OptiPlex as intent, before anything had been done on the laptop. What it relies on is built
 > and tested on the OptiPlex: the panel's driver (D-047) and the station
 > starting the panel's program over SSH (D-048, `c2aa30e`). Not yet tested
 > anywhere: a direct cable, the Pi's fallback address, and the station
@@ -28,8 +29,18 @@
 > (`journalctl -b -u dhcpcd`, seconds since its kernel started): carrier
 > 39.3 s, `selected profile panel_fallback` 44.5 s, `using static address
 > 192.168.0.73/24` 49.4 s. So dhcpcd waited about 5 s, not 30. Time from
-> power-on is still not measured. **Found: `panel-direct` does not survive
-> the Pi rebooting** (section 4). Not yet done: CONTROL PANEL ON.
+> power-on is still not measured. **Found: `panel-direct` did not survive
+> the Pi rebooting** (section 4); with the user's choice it now connects
+> by itself, and through a second Pi reboot the adapter stayed on it and
+> `.73` answered 76 s after `sudo systemctl reboot` (shutdown included).
+> Then the station, started from its icon with the Pi already up:
+> `panel_driver` found port 9200 not answering, started `panel_sender.py`
+> over SSH with this laptop's key, and logged `connected` 4.0 s later; the
+> Pi's log said `client 192.168.0.221 connected`, 50 lines a second.
+> Switch 5 (`t5`, button 4 of `/station/panel/joy`) read 0 until the user
+> flipped the switches again, then 1 (02:35:04 laptop time). The on-screen
+> MISSION LOG line was read by the user, not by the session. Not measured:
+> power-on to CONTROL PANEL ON in one run.
 
 **If you are a Claude session on the spare laptop, the user's request is
 to set this laptop up for the demo below.** Read this whole file first,
@@ -114,10 +125,16 @@ PANEL ON (with switch 5, the bottom one, on).
    ```bash
    nmcli connection add type ethernet ifname <port> con-name panel-direct \
      ipv4.method manual ipv4.addresses 192.168.0.221/24 ipv4.never-default yes \
-     ipv6.method link-local connection.autoconnect no
+     ipv6.method link-local connection.autoconnect yes \
+     connection.autoconnect-priority 10
    ```
-   It never comes up by itself, so the laptop's Ethernet behaves normally
-   everywhere else, and Wi-Fi keeps the internet. `.221`, not the
+   It comes up by itself whenever that port has a link, ahead of
+   NetworkManager's own `Wired connection 1` (priority -999), so a Pi
+   reboot cannot knock it off (section 4, the trap). The cost, chosen by
+   the user on 2026-10-24: that port no longer asks for DHCP anywhere, so
+   on an ordinary wired network run `nmcli connection up 'Wired connection
+   1'`. On this laptop the port is a USB adapter, kept for the panel. Wi-Fi
+   keeps the internet. `.221`, not the
    OptiPlex's `.220`, so it cannot clash if this laptop is ever on the
    trailer's router. Undo: `nmcli connection delete panel-direct`.
 3. **Where the panel is:** `~/.config/arm_station/panel.toml`:
@@ -153,7 +170,8 @@ PANEL ON (with switch 5, the bottom one, on).
 ## 4. On the day
 
 1. Plug the cable between the Pi and the laptop.
-2. `nmcli connection up panel-direct`.
+2. Check `nmcli device`: the adapter's line says `panel-direct` (it
+   connects by itself; if not, `nmcli connection up panel-direct`).
 3. Power the Pi, and start the station from its icon, in either order.
 
    **Trap, 2026-10-24:** `panel-direct` goes down whenever the cable's link
@@ -162,17 +180,21 @@ PANEL ON (with switch 5, the bottom one, on).
    (DHCP, stuck at `connecting (getting IP configuration)`) instead, and
    the laptop no longer has `.221`. Seen: a Pi reboot after step 2, then
    ten minutes of no answer from `.73`, until
-   `nmcli connection up panel-direct` again. Check with `nmcli device`:
-   the adapter's line must say `panel-direct`.
-4. Switch 5 on. Within about a minute and a half of the Pi getting power,
-   the log says **CONTROL PANEL ON**. ESTIMATED: the Pi takes about a
-   minute to boot, and dhcpcd waits about 30 s for a DHCP server before
-   taking the fallback address. Neither has been timed.
+   `nmcli connection up panel-direct` again. Fixed the same day by letting
+   `panel-direct` connect by itself at a higher priority (section 3, step
+   2). If it ever happens again, `nmcli device` shows it.
+4. Switch 5 on. The MISSION LOG then says **CONTROL PANEL ON**. How long
+   after the Pi gets power: within about a minute and a half, ESTIMATED.
+   Measured on 2026-10-24 in pieces only: a Pi reboot to `.73` answering,
+   76 s; the Pi's own boot log, the fallback address 50-55 s after its
+   kernel started (dhcpcd waited 5 and 11 s for a DHCP server, two boots);
+   the station starting the panel's program to `connected`, 4.0 s.
 
 What each control does: `docs/control-panel.md` s9, "What each control
 does".
 
-Afterwards: `nmcli connection down panel-direct`.
+Afterwards nothing needs undoing. To use the adapter on another wired
+network: `nmcli connection up 'Wired connection 1'`.
 
 ## 5. When the panel does nothing
 
@@ -182,6 +204,7 @@ Work down this list:
 |---|---|
 | `ping 192.168.0.73` | No answer: the Pi is off or still booting, the cable is out, `panel-direct` is not up, or the Pi has no fallback address (section 2) |
 | `tail /tmp/arm_station_panel.log` | The driver. `Permission denied`: no key (section 3, step 4). `No route to host`: as for ping. `connected`: the link is fine, so check switch 5 |
+| `ros2 topic echo --once /station/panel/joy`, after `source scripts/station_env.sh` and `source install/setup.bash` | `buttons` index 4 is switch 5 (`t5`, `resources/gamepads/panel.yaml`): 0 is off, and the panel does nothing. On 2026-10-24 it read 0 with indices 0-3 at 1, until the user flipped the switches again |
 | `tail /tmp/arm_station_panel_pi.log` | What the Pi's program printed, if the station started it. `port 9200 is taken`: another copy is already running there (harmless) |
 | `ps -C panel_driver` | Nothing: there is no `panel.toml`, or the station is not running |
 | `ping -6 -c3 ff02::1%<port>`, then `ip -6 neigh show dev <port>` | Finds the Pi with no IPv4 address at all: every Linux host answers this. A `b8:27:eb:...` MAC is a Pi; `ssh pi@<fe80 address>%<port>` reaches it. Needs `ipv6.method link-local` on `panel-direct` (section 3, step 2). How the fallback was installed, 2026-10-24 |
