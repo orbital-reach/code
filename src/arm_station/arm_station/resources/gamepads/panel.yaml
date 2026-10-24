@@ -22,11 +22,12 @@
 #   a turning knob E  E_cw, E_ccw, each held for a moment after a click
 #
 # The sticks are digital (four switches each), so every push is full speed.
-# Which control does which job is a first try (2026-10-23), from the plan's
-# list in docs/control-panel.md s1 and s3: it has ten buttons, this panel
-# has eight, so Go to rest has no button and Switch joint is A3/A4 in One
-# joint (previous / next). T1-T4 are not here: they are the station half's
-# (the planned `panel` node), not the arm's.
+# Which control does which job follows the plan's ten buttons in
+# docs/control-panel.md s1 and s3, as the user placed them on 2026-10-24:
+# Forward and Backward on their own two new buttons, square 1 Switch joint
+# and square 2 Go to rest. A3/A4 also step the joint in One joint. T1-T4 are
+# not here: they are the station half's (the planned `panel` node), not the
+# arm's.
 
 version: 1
 name: Control panel
@@ -67,6 +68,8 @@ buttons:
   speed_3: 21
   knob_cw: 22
   knob_ccw: 23
+  forward: 24
+  backward: 25
 
 invert: []
 
@@ -86,8 +89,8 @@ modes:
         tilt_x: head_yaw         # Tilt and turn
         tilt_y: head_tilt
     hold:
-      square_1: {linear_x: 1}    # Forward
-      square_2: {linear_x: -1}   # Backward
+      forward: {linear_x: 1}
+      backward: {linear_x: -1}
       a1: {gripper: 1}           # Open the gripper, gradually, while held
       a2: {gripper: -1}          # Close it
       a3: {head_swing: 1}        # Swing left
@@ -98,6 +101,9 @@ modes:
       knob_ccw: {head_spin: 1}
     press:
       square_3: go_home
+      # Go to rest: what GO TO REST POSE presses (D-035). Does nothing where
+      # teleop has no rest pose for the tool.
+      square_2: park
       big: halt                  # STOP, and again to go on: for now the Help button
       # The head knob (the plan's sw1). Sent when it moves, never re-sent:
       # a lock re-sent on every refusal loops (control-panel.md s5).
@@ -123,9 +129,11 @@ modes:
       a1: {gripper: 1}
       a2: {gripper: -1}
     press:
+      square_1: next_joint       # Switch joint, wrapping
       a3: previous_joint
       a4: next_joint
       square_3: go_home
+      square_2: park
       big: halt
       mode_middle: mode HEAD
       speed_1: speed_slow
@@ -163,6 +171,11 @@ wiring:
     a2: IR3.B            # top right
     a3: IR3.H            # bottom left
     a4: IR3.D            # bottom right
+    # Added 2026-10-24 on the spare chip, measured the same day. The user
+    # wired them to "inputs 39 and 40", the teammate's numbering; the
+    # diagram's printed IN labels for pins E-H run the other way.
+    forward: IR1.E
+    backward: IR1.F
 
   # One pin at each end; neither is the middle.
   three_way:

@@ -2408,9 +2408,9 @@ The real panel:
   make a click are guesses, to set from the user turning it. No push switch
 - [ ] The panel's sender started at boot on its Pi, a service there (needs
   the teammate's OK); today it runs only while an SSH session holds it
-- [ ] Forward and Backward on their own two buttons, not yet installed;
-  squares 1 and 2 then become Switch joint and Go to rest (the user,
-  2026-10-23). Run the checker after
+- [x] Forward and Backward on their own two new buttons (IR1.E, IR1.F),
+  squares 1 and 2 Switch joint and Go to rest (the user, 2026-10-24;
+  measured with the checker the same day, every other control unmoved)
 - [ ] Not wired yet (the user, 2026-10-23): the indicator lights, the
   7-segment displays, the key switch
 - [ ] Re-run the checker after every rewiring: inputs move by accident

@@ -427,6 +427,8 @@ third page.
 | A2, top right | IR3.B | 18 | 17 **Aux 1** |
 | A3, bottom left | IR3.H | 24 | 20 **Aux 4** |
 | A4, bottom right | IR3.D | 20 | 19 **Aux 3** |
+| Forward, a new button (2026-10-24) | IR1.E | 37 | 39, "Unused" in its script |
+| Backward, a new button (2026-10-24) | IR1.F | 38 | 38, "Unused" in its script |
 | The knob (E), turned | IR2.G, IR2.F | 31, 30 | 29 Encoder CLK, 30 Encoder DT |
 | The knob, pushed | none: it has no push | 29 | 31 Encoder SW, never changes |
 | J1 up, right, down, left | IR4.E, IR4.G, IR5.A, IR4.F | 5, 7, 9, 6 | **7 J1 D, 5 J1 L, 8 J1 U, 6 J1 R** |
@@ -435,7 +437,7 @@ third page.
 | Slider P1 | ADC A2 | - | **Potentiometer 3** |
 | Slider P2 | ADC A1 | - | Potentiometer 2 |
 | Slider P3 | ADC A0 | - | **Potentiometer 1** |
-| Nothing (spare) | IR1.A-H | 33-40 | Unused 32-39 |
+| Nothing (spare) | IR1.A-D, G, H | 33-36, 39, 40 | Unused 32-37 |
 
 What that says:
 - **Every control has its own input**, and nothing is dead or doubled.
@@ -449,8 +451,15 @@ What that says:
   stick on IN9-12, where IN9 is J1 and IN10-12 are J2.
 - **The 3-way knobs read one input at each end and neither in the
   middle.** Two inputs per knob, three positions.
-- **The spare chip's eight inputs read LOW**, that is pressed, with
-  nothing wired to them. Anything that reads them has to expect that.
+- **The spare chip's inputs read LOW**, that is pressed, with nothing
+  wired to them. Anything that reads them has to expect that. The two new
+  buttons read high at rest, so they came with pull-ups.
+- **Three numberings, and the user counts in the teammate's.** On
+  2026-10-24 the user wired the new buttons to "inputs 39 and 40". That is
+  the teammate's script's number plus one, and those are chip pins F and
+  E. The diagram's printed labels for pins E-H run the other way, which is
+  why its column here says 37 and 38. The checker prints all three; the
+  chip pin is the one that is physics.
 - **Diagonals on the sticks were not tried.**
 
 Taken on trust, not measured: A1-A4 and P1-P3 are named by the order the
@@ -479,8 +488,8 @@ again.
   with five, 0.46 V while the sticks were pushed. A ground shared with the
   switches' current would do that (ESTIMATED, not traced). The teammate's
   six levels end level 1 at 0.55 V, so that is about 0.1 V of margin.
-- **Eight buttons, not the plan's ten** (section 1). Which two of the
-  plan's buttons go without is open.
+- **Ten buttons since 2026-10-24**, the plan's ten (section 1): Forward
+  and Backward were added on the spare chip.
 
 ### Rewiring moves inputs: check again after any change
 
@@ -542,15 +551,17 @@ ssh pi@192.168.0.73 'python3 -u - --port 9200' < scripts/panel_sender.py
 
 It stops when that SSH session ends.
 
-**What each control does**, a first layout (2026-10-23), from the plan's
-sections 1 and 3:
+**What each control does**, from the plan's sections 1 and 3 and the
+user's placing of 2026-10-24:
 
 | Control | Point the head | One joint |
 |---|---|---|
 | Switch 5 | The panel on or off | same |
 | Switches 1-4 | Nothing yet: the station half (section 2) is not built | same |
 | J1 / J2 / J3 | Move / Aim / Tilt and turn | Up and down move the selected joint, any stick |
-| Square 1 / 2 | Forward / backward, while held | nothing |
+| Forward / Backward | Forward / backward, while held | nothing |
+| Square 1 | nothing | Switch joint: the next one, wrapping |
+| Square 2 | Go to rest: what GO TO REST POSE presses (D-035), nothing without a rest pose for the tool | same |
 | Square 3 | Go home (again while going home cancels it) | Go home |
 | Big round button | STOP, and again to go on | same |
 | A1 / A2 | Open / close the gripper, while held | same |
@@ -561,10 +572,12 @@ sections 1 and 3:
 | Slider P2 | Speed, slow / normal / fast | same |
 | Sliders P1, P3 | Nothing yet (the plan: P1 volume, P3 undecided) | same |
 
-**Changing (the user, 2026-10-23):** Forward and Backward are to move to
-two buttons not yet installed, and squares 1 and 2 become Switch joint and
-Go to rest. Run the checker after they go in: the new buttons' pins, then
-`panel.yaml`.
+**Changed 2026-10-24 (the user):** Forward and Backward moved to two new
+buttons, and squares 1 and 2 became Switch joint and Go to rest. The
+checker found the new buttons on IR1.E and IR1.F, and every other control
+where it was. Squares 1 and 2 and the big button seemed silent at first,
+but they had not been pressed: which square is which (they count from the
+bottom) was the question, not the wiring.
 
 **Not built yet:** anything starting the sender at boot; switches putting
 their positions back when the panel comes on or the arm restarts (mode,

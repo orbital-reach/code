@@ -49,7 +49,12 @@ MEASURED_BUTTONS = {
     't1': 'IR4.H', 't2': 'IR4.D', 't3': 'IR4.C', 't4': 'IR4.B', 't5': 'IR4.A',
     'square_1': 'IR2.B', 'square_2': 'IR2.C', 'square_3': 'IR2.D', 'big': 'IR2.H',
     'a1': 'IR3.C', 'a2': 'IR3.B', 'a3': 'IR3.H', 'a4': 'IR3.D',
+    # Added on the spare chip and measured 2026-10-24.
+    'forward': 'IR1.E', 'backward': 'IR1.F',
 }
+# The spare chip's inputs with nothing wired read LOW (2026-10-24: the six
+# left after Forward and Backward went on E and F).
+SPARE_LOW = ('IR1.A', 'IR1.B', 'IR1.C', 'IR1.D', 'IR1.G', 'IR1.H')
 MEASURED_KNOBS = {   # knob: (turned left, turned right)
     'head': ('IR3.F', 'IR3.G'),     # S1, the left knob
     'mode': ('IR2.A', 'IR3.E'),     # S2, the right knob
@@ -70,10 +75,10 @@ def position(pin):
 
 def line(*pressed, adc=(400, 400, 400), seq=0, enc=None, encmiss=0):
     """A RAW line with these pins pressed. At rest every input reads high,
-    except the spare chip's, which read LOW with nothing wired (s9)."""
+    except the spare chip's unwired ones, which read LOW (s9)."""
     bits = ['1'] * 40
-    for i in range(32, 40):
-        bits[i] = '0'
+    for pin in SPARE_LOW:
+        bits[position(pin)] = '0'
     for pin in pressed:
         bits[position(pin)] = '0'
     fields = ','.join('-' if v is None else str(v) for v in adc)
@@ -409,7 +414,7 @@ def test_point_the_head_sticks(mapper, reader, stick, pin_index, semantic, value
 
 
 @pytest.mark.parametrize('button, semantic, value', [
-    ('square_1', 'linear_x', 1.0), ('square_2', 'linear_x', -1.0),
+    ('forward', 'linear_x', 1.0), ('backward', 'linear_x', -1.0),
     ('a1', 'gripper', 1.0), ('a2', 'gripper', -1.0),
     ('a3', 'head_swing', 1.0), ('a4', 'head_swing', -1.0),
 ])
@@ -420,6 +425,8 @@ def test_point_the_head_held_buttons(mapper, reader, button, semantic, value):
 
 @pytest.mark.parametrize('pins, presses', [
     (('square_3',), ['go_home']),
+    (('square_2',), ['park']),               # Go to rest
+    (('square_1',), []),                     # Switch joint: only in One joint
     (('big',), ['halt']),
 ])
 def test_point_the_head_presses(mapper, reader, pins, presses):
@@ -487,6 +494,12 @@ def test_in_one_joint_every_stick_moves_the_joint(one_joint, reader, stick):
     assert driven(feed(one_joint, reader, T5, down)) == {'joint_jog': -1.0}
     feed(one_joint, reader, T5)
     assert driven(feed(one_joint, reader, T5, left)) == {}
+
+
+def test_in_one_joint_square_1_switches_joint_and_square_2_goes_to_rest(one_joint, reader):
+    assert feed(one_joint, reader, T5, MEASURED_BUTTONS['square_1']).joint == 'joint3'
+    feed(one_joint, reader, T5)
+    assert feed(one_joint, reader, T5, MEASURED_BUTTONS['square_2']).presses == ['park']
 
 
 def test_in_one_joint_a3_and_a4_pick_the_joint(one_joint, reader):
