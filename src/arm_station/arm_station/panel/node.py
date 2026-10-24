@@ -19,6 +19,12 @@ like lights.toml:
 Without that file there is no panel on this machine, and the node says so
 and exits; run_station.sh starts it only where the file exists.
 
+**With `ssh_user = "pi"` in it, the node starts the panel's program
+itself** whenever the port does not answer (D-048, `panel/starter.py`),
+piping in the `sender_script` parameter's file, which run_station.sh sets
+to the repo's `scripts/panel_sender.py`. It needs this machine's SSH key
+in that account on the Pi.
+
 It publishes one message per line, so at the sender's rate (50 a second),
 and nothing while the panel is unreachable: the GUI lets go of everything
 after 0.5 s of silence and logs CONTROL PANEL DISCONNECTED. The station half
@@ -44,6 +50,7 @@ from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import Joy
 
 from arm_station.panel import link
+from arm_station.panel import starter as panel_starter
 from arm_station.panel import wiring as panel_wiring
 
 TOPIC = '/station/panel/joy'
@@ -57,18 +64,22 @@ def panel_path() -> Path:
 
 
 def read_settings(path: Path):
-    """(host, port) from panel.toml. Raises ValueError saying what is wrong."""
+    """(host, port, ssh_user or None) from panel.toml. Raises ValueError
+    saying what is wrong."""
     try:
         data = tomllib.loads(path.read_text(encoding='utf-8'))
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise ValueError(f'{path} cannot be read: {error}') from error
     host = data.get('host')
     port = data.get('port', DEFAULT_PORT)
+    user = data.get('ssh_user')
     if not isinstance(host, str) or not host.strip():
         raise ValueError(f'{path}: host = "<the panel Pi\'s address>" is missing')
     if not isinstance(port, int) or isinstance(port, bool) or not 0 < port < 65536:
         raise ValueError(f'{path}: port must be a number, 1-65535')
-    return host.strip(), port
+    if user is not None and (not isinstance(user, str) or not user.strip()):
+        raise ValueError(f'{path}: ssh_user must be an account name, like "pi"')
+    return host.strip(), port, user.strip() if user is not None else None
 
 
 class LineCounter:
@@ -100,7 +111,7 @@ def main(args=None):
               file=sys.stderr)
         return 0
     try:
-        host, port = read_settings(path)
+        host, port, ssh_user = read_settings(path)
         wiring, axes_index, buttons_index = panel_wiring.load()
     except (ValueError, panel_wiring.WiringError) as error:
         print(f'panel_driver: {error}', file=sys.stderr)
@@ -119,6 +130,18 @@ def main(args=None):
     node = Node('panel_driver')
     log = node.get_logger()
     publisher = node.create_publisher(Joy, TOPIC, qos_profile_sensor_data)
+
+    # D-048: start the panel's program when its port does not answer, where
+    # panel.toml names the account and run_station.sh the script.
+    script = node.declare_parameter('sender_script', '').value
+    starter = None
+    if ssh_user and script and Path(script).is_file():
+        starter = panel_starter.SenderStarter(host, ssh_user, port, script, log.info)
+        log.info(f'will start {script} on {ssh_user}@{host} when the panel does '
+                 f'not answer; its output: {starter.log_path}')
+    elif ssh_user:
+        log.warning(f'ssh_user is set but sender_script is not a file ({script!r}): '
+                    'the panel program has to be started by hand')
     reader = panel_wiring.PanelReader(wiring, axes_index, buttons_index)
     counter = LineCounter()
     hello = panel_wiring.hello(wiring).encode('ascii')
@@ -158,8 +181,11 @@ def main(args=None):
     log.info(f'reading the control panel at {host}:{port}, publishing {TOPIC}')
     try:
         link.run(host, port, on_line, on_state,
-                 keep_going=lambda: not stopping and rclpy.ok(), hello=hello)
+                 keep_going=lambda: not stopping and rclpy.ok(), hello=hello,
+                 on_retry=starter.poke if starter is not None else None)
     finally:
+        if starter is not None:
+            starter.stop()
         node.destroy_node()
         rclpy.try_shutdown()
     return 0

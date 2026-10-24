@@ -318,11 +318,13 @@ ros2 run joy game_controller_node --ros-args -r joy:=/station/gamepad/joy \
 
 # The physical control panel (D-047), the same way round: panel_driver owns
 # the link to the panel's Pi and publishes /station/panel/joy, never /joy.
-# Only where this machine has a panel.toml. It waits for the Pi, which has
-# to be running scripts/panel_sender.py; docs/control-panel.md s9.
+# Only where this machine has a panel.toml. It waits for the Pi, and where
+# panel.toml has ssh_user it starts scripts/panel_sender.py there itself
+# when the panel does not answer (D-048); docs/control-panel.md s9.
 if [ -f "$PANEL_TOML" ]; then
   echo "starting the control panel's driver..."
-  ros2 run arm_station panel_driver \
+  ros2 run arm_station panel_driver --ros-args \
+    -p sender_script:="$SCRIPT_DIR/panel_sender.py" \
     > "${TMPDIR:-/tmp}/arm_station_panel.log" 2>&1 < /dev/null &
 fi
 

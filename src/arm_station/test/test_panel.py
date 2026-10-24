@@ -30,6 +30,7 @@ from arm_station.control import scheme as sch
 from arm_station.control.contract import JoyContract
 from arm_station.panel import link
 from arm_station.panel import node as panel_node
+from arm_station.panel import starter as panel_starter
 from arm_station.panel import wiring as pw
 from arm_station.ui.control_panel import ControlPanel
 from arm_station.ui.gamepad_input import GamepadInput
@@ -597,6 +598,108 @@ def test_the_link_hands_over_whole_lines_and_says_when_it_drops():
     assert tries == [link.RETRY_STEP_S]
 
 
+def test_the_link_calls_back_after_each_failed_attempt():
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        pokes, tries = [], []
+        link.run('127.0.0.1', probe.getsockname()[1], lambda _: None, lambda _: None,
+                 lambda: len(pokes) < 2, sleep=tries.append, on_retry=lambda: pokes.append(1))
+    assert len(pokes) == 2
+
+
+# --- starting the panel's program over ssh (D-048) ---------------------------------
+
+class FakeSsh:
+    """A stand-in for the ssh process: running until told otherwise."""
+
+    def __init__(self, cmd, stdin, stdout, stderr):
+        self.cmd = cmd
+        self.script = stdin.read()
+        self.code = None
+        self.terminated = False
+
+    def poll(self):
+        return self.code
+
+    def terminate(self):
+        self.terminated = True
+        self.code = -15
+
+    def wait(self, timeout=None):
+        return self.code
+
+    def kill(self):
+        self.code = -9
+
+
+@pytest.fixture
+def starter(tmp_path):
+    script = tmp_path / 'panel_sender.py'
+    script.write_text('print("the sender")\n')
+    clock = Clock()
+    said, made = [], []
+
+    def popen(*args, **kw):
+        made.append(FakeSsh(*args, **kw))
+        return made[-1]
+    s = panel_starter.SenderStarter('192.168.0.73', 'pi', 9200, script, said.append,
+                                    log_path=tmp_path / 'pi.log', popen=popen, clock=clock)
+    return s, clock, said, made
+
+
+def test_the_first_poke_starts_the_sender_over_ssh(starter):
+    s, clock, said, made = starter
+    s.poke()
+    assert len(made) == 1
+    assert made[0].cmd[0] == 'ssh' and 'BatchMode=yes' in made[0].cmd
+    assert made[0].cmd[-2:] == ['pi@192.168.0.73', 'python3 -u - --port 9200']
+    assert made[0].script == b'print("the sender")\n'
+    assert said == ['starting the panel program on pi@192.168.0.73 over ssh']
+
+
+def test_a_starting_sender_is_left_to_start(starter):
+    s, clock, said, made = starter
+    s.poke()
+    clock.now += panel_starter.STUCK_S - 1
+    s.poke()
+    assert len(made) == 1
+
+
+def test_an_ended_ssh_says_why_once_and_is_not_restarted_too_soon(starter, tmp_path):
+    s, clock, said, made = starter
+    s.poke()
+    (tmp_path / 'pi.log').write_text('ssh: connect to host 192.168.0.73 port 22: No route to host\n')
+    made[0].code = 255
+    clock.now += 1
+    s.poke()
+    assert len(made) == 1                                    # too soon
+    assert said[-1].endswith('ssh ended (255): ssh: connect to host 192.168.0.73 '
+                             'port 22: No route to host')
+    clock.now = panel_starter.RESTART_S + 0.1
+    s.poke()
+    assert len(made) == 2
+    made[1].code = 255
+    clock.now += panel_starter.RESTART_S + 0.1
+    s.poke()
+    assert len(made) == 3 and len(said) == 2                 # the same reason, not said again
+
+
+def test_a_stuck_sender_is_started_again(starter):
+    s, clock, said, made = starter
+    s.poke()
+    clock.now += panel_starter.STUCK_S + 1
+    s.poke()
+    assert made[0].terminated and len(made) == 2
+
+
+def test_stopping_ends_the_ssh(starter):
+    s, clock, said, made = starter
+    s.poke()
+    s.stop()
+    assert made[0].terminated
+    s.stop()                                                 # twice is fine
+
+
 def test_a_stop_is_noticed_between_steps_of_the_retry_wait():
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
@@ -648,7 +751,12 @@ def test_panel_toml_is_per_machine_under_xdg_config(monkeypatch, tmp_path):
 def test_panel_toml_settings(tmp_path):
     path = tmp_path / 'panel.toml'
     path.write_text('host = "192.168.0.73"\n', encoding='utf-8')
-    assert panel_node.read_settings(path) == ('192.168.0.73', panel_node.DEFAULT_PORT)
+    assert panel_node.read_settings(path) == ('192.168.0.73', panel_node.DEFAULT_PORT, None)
+    path.write_text('host = "192.168.0.73"\nport = 9200\nssh_user = "pi"\n', encoding='utf-8')
+    assert panel_node.read_settings(path) == ('192.168.0.73', 9200, 'pi')
+    path.write_text('host = "x"\nssh_user = ""\n', encoding='utf-8')
+    with pytest.raises(ValueError, match='ssh_user'):
+        panel_node.read_settings(path)
     path.write_text('host = "x"\nport = 70000\n', encoding='utf-8')
     with pytest.raises(ValueError, match='port'):
         panel_node.read_settings(path)
@@ -780,6 +888,18 @@ def test_the_senders_knob_count_is_what_the_station_reads(sender, wired):
     knob.count, knob.missed = -7, 3
     reading = pw.parse_line(sender.format_line(5, bits_with(1, 1), [1, 2, 3], knob))
     assert (reading.enc, reading.enc_missed) == (-7, 3)
+
+
+def test_a_second_sender_leaves_without_touching_the_pins(sender, monkeypatch):
+    """Its port is taken, so it exits before any GPIO call: the stub RPi.GPIO
+    has no functions at all, so touching it would fail differently."""
+    with socket.socket() as taken:
+        taken.bind(('', 0))
+        taken.listen(1)
+        monkeypatch.setattr(sys, 'argv', ['-', '--port', str(taken.getsockname()[1])])
+        with pytest.raises(SystemExit) as stopped:
+            sender.main()
+    assert stopped.value.code == 1
 
 
 def test_the_sender_lets_a_change_count_only_once_it_holds(sender):

@@ -28,8 +28,10 @@ here), piped in over SSH, and writes no file there:
 
     ssh pi@192.168.0.73 'python3 -u - --port 9200' < scripts/panel_sender.py
 
-It prints a status line every 10 s, which is also how it notices the SSH
-session has gone: the print fails and it exits. One client at a time, and a
+It stops soon after its SSH session ends: on 2026-10-24 it was gone at the
+first check, 1.6 s after the session was stopped, most likely by the hang-up
+(SIGHUP) it treats as a stop. A status line every 10 s, which fails on the
+closed pipe, is the slower backstop. One client at a time, and a
 new one replaces the old, so a panel_driver that restarts never finds its own
 dead connection still holding the panel. It shares GPIO 23-25 with
 panel_input_check.py and the teammate's scripts: run one at a time.
@@ -160,6 +162,23 @@ def main():
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGHUP, stop)
+
+    # The port first, the pins only once it is ours. A second sender, started
+    # while one runs (panel_driver starts one when the port does not answer,
+    # D-048), must leave without touching the pins: its GPIO.cleanup() on the
+    # way out would turn the running one's load and clock back into inputs.
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        listener.bind(('', args.port))
+    except OSError as error:
+        listener.close()
+        print(f'panel_sender: port {args.port} is taken ({error}); '
+              'another sender is probably running', flush=True)
+        sys.exit(1)
+    listener.listen(1)
+    listener.setblocking(False)
+
     GPIO.setwarnings(False)
     GPIO.setmode(GPIO.BCM)
     GPIO.setup(LOAD, GPIO.OUT, initial=GPIO.HIGH)
@@ -167,7 +186,6 @@ def main():
     GPIO.setup(DATA, GPIO.IN, pull_up_down=GPIO.PUD_OFF)
 
     bus = None
-    listener = None
     client = None
     try:
         try:
@@ -175,11 +193,6 @@ def main():
         except OSError as error:
             print(f'no ADC ({error}): sliders will read -', flush=True)
 
-        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind(('', args.port))
-        listener.listen(1)
-        listener.setblocking(False)
         print(f'panel_sender: {INPUTS} inputs, {args.rate:g} lines/s, port {args.port}',
               flush=True)
 
