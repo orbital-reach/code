@@ -277,17 +277,20 @@ from the same board.
    standby power (to see the key turn on again), reports `key=0`, and
    goes dark once the station goes quiet. Only a turn to off counts: a
    key already off when the computer starts means nothing. Can your
-   design give the panel standby power?
+   design give the panel standby power? **Proposed 2026-10-24
+   (section 10): the panel's Pi stays on whenever the 12 V supply is on.**
 2. How does the panel turn the station computer on: its power-button
    header, or the computer set to start when its power comes back?
+   **Proposed 2026-10-24 (section 10): Wake-on-LAN from the panel's Pi;
+   a relay on the power button if that fails.**
 3. Who switches the monitors' power: a relay on the panel, or the computer?
 4. Are the joysticks analog or digital (microswitch, 8-way)? Digital means
    full speed or nothing. **Answered 2026-10-23 (section 9): digital, four
    switches per stick.**
 5. Is the door sensor wired to the panel? Is the overhead teacher light?
 6. How many digits does each display have, and is there a colon?
-   **Answered 2026-10-24 (the user): four each, driven by MAX7219s; the
-   colon depends on the displays bought (section 10).**
+   **Answered 2026-10-24 (the user): four each, driven by MAX7219s, and
+   no colon (section 10).**
 7. How many steps per turn does the encoder have?
 8. USB or Ethernet, and which board? **Answered 2026-10-23 (section 9):
    Ethernet, a Raspberry Pi 1 Model B+.**
@@ -858,8 +861,7 @@ plus the lights' supplies.
 - **One MAX7219 per display**, chained: DOUT (pin 24) of one to DIN
   (pin 1) of the next, with CLK (pin 13) and LOAD (pin 12) to all three.
   A MAX7219 can drive 8 digits, so two would cover 12; one each puts every
-  display on its own board, leaves a spare digit line for a colon, and
-  gives each display its own brightness.
+  display on its own board and gives each its own brightness.
 - **From the Pi's SPI pins, all free:** GPIO 10 (pin 19) to DIN, GPIO 11
   (pin 23) to CLK, GPIO 8 (pin 24) to LOAD. The code can drive them as it
   drives the shift registers, which changes nothing on the Pi, or through
@@ -894,7 +896,7 @@ plus the lights' supplies.
 | 24 DOUT | DIN of the next MAX7219; on the last, nothing |
 | 2, 11, 6, 7 (DIG 0-3) | The display's four digit pins, its common cathodes, left to right |
 | 14, 16, 20, 23, 21, 15, 17, 22 (SEG A, B, C, D, E, F, G, DP) | The display's segment pins with the same letters |
-| 3 (DIG 4) | On the clock's chip: the colon's minus side, if the display gives the colon pins of its own, with its plus side on a segment line. Which pins, from the display's datasheet once bought |
+| 3, 10, 5, 8 (DIG 4-7) | Nothing |
 
 **Choosing displays:**
 - **Common cathode.** A MAX7219 drives common-cathode digits;
@@ -902,8 +904,9 @@ plus the lights' supplies.
 - **About 2 V per segment** in the listing. Digits of about an inch and up
   often have two or more LEDs in series per segment (4 V and up), which a
   MAX7219 on 5 V lights dimly or not at all.
-- **A colon on the time display** (section 3, display 1: `12:34`). The
-  other two do not need one.
+- **No colon** (the user, 2026-10-24): the displays have none. The time
+  (section 3, display 1) can light digit 2's decimal point between the
+  hours and the minutes (`12.34`), a choice in software.
 - A MAX7219 starts blank (datasheet), so the displays need nothing like
   the lights' enable line.
 
@@ -932,10 +935,6 @@ plus the lights' supplies.
   maps an unknown display and proves it common cathode. If it lights only
   the other way round it is common anode, and will not work with a
   MAX7219.
-- **The colon**, if the clock display gives it pins of its own: its minus
-  to DIG 4 (pin 3) of that display's MAX7219, its plus to one segment
-  line; the software lights it as a fifth digit. The same test finds its
-  pins.
 - **A finished display shows nothing until the Pi sends it something**
   (it starts blank), so its check needs a program on the Pi, like the
   lights' (not yet written).
@@ -1006,22 +1005,68 @@ from 40 bits to 48. IR1 still has six spare inputs (A-D, G, H), each
 needing a 10 kOhm pull-up like the others: they read LOW with nothing
 wired (section 9).
 
-### The key switch: parked (the user, 2026-10-24)
+### The key switch (proposed, 2026-10-24)
 
-The lights first, the user asked. Two things now, because they decide pins
-and parts:
+**What the user wants:** the key turned on wakes the panel, the panel
+starts the OptiPlex over the Ethernet cable, and the station's GUI starts
+once it is up. The first turn to off starts the shutdown, the OptiPlex's
+included. A key left off does not hold the OptiPlex off (the maintenance
+route, section 8, question 6). The user's first idea for the power: a
+12 V supply, a buck to 5 V for the Pi, a second buck to 3.3 V, and the key
+switching that 3.3 V onto the Pi's wake pin.
 
-- **A halted Pi wakes only when GPIO 3 is pulled to ground, and GPIO 3 is
-  the sliders' I2C clock.** The simplest plan is that the panel's Pi stays
-  powered whenever the 12 V supply is on (the standby power of section 6,
-  question 1) and reads the key as one more input on a spare. A Pi 1 is
-  also slow to start (section 9); a key that powered it up would leave the
-  panel dead for that long.
-- **The station host may not need the relay.** An OptiPlex can usually be
-  switched on over its Ethernet cable (Wake-on-LAN, a setting in its
-  BIOS) and off by a command over the same cable. Not tried on this one.
-  If a relay is used after all, it goes on an output, and the enable line
-  is what keeps it from closing at power-up.
+**Proposed instead: two rails, and the Pi never sleeps.**
+
+- **The wake pin works the other way round.** A halted Pi wakes when
+  GPIO 3 is pulled to ground. It already sits at 3.3 V (the Pi's own
+  pull-up on it), so 3.3 V from the key would do nothing.
+- **GPIO 3 is taken:** it is the sliders' ADC clock (I2C SCL). A key
+  holding it low stops the sliders; waking with it would need a circuit
+  that turns the key's turn into a short pulse.
+- **So the Pi stays on whenever the 12 V supply is on** (section 6,
+  question 1's standby power), dark while the key is off: the lights'
+  enable high, the displays blank. It is then ready at once, where a Pi 1
+  is slow to start (section 9).
+- **The key is one more input**, wired like every other switch: one side
+  to GND, the other to a spare IR1 input with a 10 kOhm pull-up to 3.3 V.
+  LOW is on.
+- **No 3.3 V buck.** The logic's 3.3 V stays the Pi's own pin 1, as now:
+  it draws a few tens of mA, and chips fed from the Pi go off when the Pi
+  does. A second 3.3 V source wired to the Pi's pins can push current into
+  a Pi that is off.
+
+| Rail | From | Feeds |
+|---|---|---|
+| 12 V | The supply | The lights, through the ULN2803s; the 5 V buck |
+| 5 V | A buck | The Pi (its micro-USB socket), the MAX7219s, the 74AHCT125 |
+| 3.3 V | The Pi's pin 1 | The 165s, 595s, ADS1115, sliders and pull-ups, as now |
+
+**Who does what:**
+- **Key turned on:** a program on the Pi sends a Wake-on-LAN packet down
+  the cable; the OptiPlex boots, and the station starts (with T1 on,
+  section 3).
+- **Key turned off:** the station host sees the key go off in the panel's
+  line it already receives, runs SHUT DOWN, then powers itself off. It
+  already reads every input 50 times a second and knows when SHUT DOWN
+  has finished; for the Pi to tell it, the Pi would need a login on it.
+  Only a turn to off counts, so an OptiPlex started by its own button with
+  the key off stays on.
+- **The relay** is the fallback, if Wake-on-LAN fails. It would go on an
+  output, where the enable line keeps it from closing at power-up.
+
+**What it needs, none of it built or tried:**
+- The OptiPlex's BIOS: Wake on LAN on, and Dell's Deep Sleep Control off
+  (it powers the network port down while the PC is off). Then check that
+  it wakes after a power cut as well as after a shutdown.
+- The Pi's program started at the Pi's own boot: when the key turns on,
+  no station is running to start it over SSH. That is something of ours
+  installed on the teammate's Pi, the roadmap item waiting for their OK.
+- The Pi and the OptiPlex on one wired network.
+- **A running Pi loses power whenever the 12 V supply does.** If the
+  panel is unplugged, or the trailer's power cut at night, its SD card can
+  be corrupted. The usual answer is a read-only card (raspi-config has
+  it), which also makes any edit on the Pi vanish at reboot, so it is for
+  when the panel is finished.
 
 ### What the wiring does not settle
 
@@ -1046,4 +1091,5 @@ and parts:
    than a few hundred mA is better on a MOSFET, with a PWM pin of its own
    (GPIO 13, pin 33) to dim it apart from the rest.
 4. The five status lights: which parts, and what colours?
-5. The displays, once chosen: their pin diagram, for the colon.
+5. ~~The displays, once chosen: their pin diagram, for the colon.~~
+   **Answered 2026-10-24: no colon.** The bench test maps the pins.
