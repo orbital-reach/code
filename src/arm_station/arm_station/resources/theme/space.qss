@@ -733,7 +733,7 @@ QPushButton#cameraGroup:checked {
     border: 1px solid $accent;
 }
 
-QPushButton#cameraEnlarge {
+QPushButton#cameraEnlarge, QPushButton#cameraFlip {
     background-color: transparent;
     color: $muted;
     border: none;
@@ -741,7 +741,7 @@ QPushButton#cameraEnlarge {
     padding: 0;
 }
 
-QPushButton#cameraEnlarge:hover { color: $accent; }
+QPushButton#cameraEnlarge:hover, QPushButton#cameraFlip:hover { color: $accent; }
 
 /* The tile a dragged camera is about to land on. */
 QFrame#cameraTile:focus, QFrame#cameraTile[dropTarget="true"] {

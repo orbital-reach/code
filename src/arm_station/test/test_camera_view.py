@@ -287,6 +287,69 @@ def test_the_enlarge_button_toggles(five):
     assert panel.enlarged is None
 
 
+# --- flipping a picture -----------------------------------------------------
+
+def red_over_blue(height=8):
+    """Top half red, bottom half blue: a picture that shows when it is upside down."""
+    image = QImage(8, height, QImage.Format_RGB888)
+    for y in range(height):
+        for x in range(8):
+            image.setPixel(x, y, 0xff0000 if y < height // 2 else 0x0000ff)
+    return image
+
+
+def top_is_red(tile):
+    shown = tile.picture.pixmap().toImage()
+    return shown.pixelColor(shown.width() // 2, 1).red() > 128
+
+
+def test_a_fresh_tile_is_not_flipped(qapp):
+    assert CameraTile(camera('overhead')).flipped is False
+
+
+def test_the_flip_button_turns_the_picture_over(qapp):
+    tile = CameraTile(camera('overhead'))
+    tile.set_frame(red_over_blue())
+    assert top_is_red(tile)
+    tile.flip_button.click()
+    assert tile.flipped is True
+    assert not top_is_red(tile)
+    tile.flip_button.click()
+    assert tile.flipped is False
+    assert top_is_red(tile)
+
+
+def test_flipping_says_how_to_flip_back(qapp):
+    tile = CameraTile(camera('overhead'))
+    before = tile.flip_button.toolTip()
+    tile.set_flipped(True)
+    assert tile.flip_button.toolTip() != before
+
+
+def test_flipping_leaves_the_caption_and_state_alone(qapp):
+    tile = CameraTile(camera('overhead', 'Overhead'))
+    tile.set_frame(red_over_blue())
+    tile.set_flipped(True)
+    assert tile.state == ''
+    assert tile.caption.text() == 'Overhead'
+
+
+def test_a_flipped_tile_stays_flipped_across_a_move(five):
+    """Enlarging re-lays the tiles; the flip belongs to the tile, not the slot."""
+    panel, _ = five
+    panel.tile('cam_2').set_flipped(True)
+    panel.set_enlarged('cam_2')
+    panel.set_enlarged(None)
+    assert panel.tile('cam_2').flipped is True
+
+
+def test_flipping_one_camera_leaves_the_others_alone(five):
+    panel, _ = five
+    panel.tile('cam_1').flip_button.click()
+    assert panel.tile('cam_1').flipped is True
+    assert all(not panel.tile(c).flipped for c in ('cam_0', 'cam_2', 'cam_3', 'cam_4'))
+
+
 def test_enlarging_a_thumbnail_works_too(five):
     """A camera in the strip can go straight to filling the window."""
     panel, _ = five

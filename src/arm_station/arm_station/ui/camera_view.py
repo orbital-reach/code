@@ -33,7 +33,7 @@ nobody is judging a grasp from a 112-pixel thumbnail.
 """
 
 from PyQt5.QtCore import QMimeData, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QDrag, QImage, QPixmap
+from PyQt5.QtGui import QDrag, QImage, QPixmap, QTransform
 from PyQt5.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFrame,
                              QGridLayout, QHBoxLayout, QLabel, QMessageBox,
                              QPushButton, QSizePolicy, QVBoxLayout, QWidget)
@@ -116,6 +116,13 @@ GROUP_TIPS = {
 
 ENLARGE_GLYPH = '\u2922'      # diagonal arrows: grow
 RESTORE_GLYPH = '\u21f2'
+# Up-down arrows: turn the picture over. For a camera mounted upside down.
+# It turns what is drawn and nothing else: no topic, no teleop input and no
+# arm frame changes, so the controls keep matching the real arm.
+FLIP_GLYPH = '\u21c5'
+FLIP_TIP = 'Flip this picture upside down'
+FLIP_BACK_TIP = 'Show this picture the usual way up'
+UPSIDE_DOWN = QTransform().rotate(180)
 
 
 class CameraTile(QFrame):
@@ -137,6 +144,7 @@ class CameraTile(QFrame):
         self.camera = camera
         self._image = None
         self._state = STANDBY_TEXT
+        self._flipped = False
         self._press_at = None
         # Both ends of a drag: every tile can be picked up and every tile can
         # be dropped onto, which is what makes "swap" the only operation.
@@ -168,10 +176,18 @@ class CameraTile(QFrame):
         self.enlarge_button.clicked.connect(
             lambda: self.enlarge_toggled.emit(self.camera_id))
 
+        self.flip_button = QPushButton(FLIP_GLYPH)
+        self.flip_button.setObjectName('cameraFlip')
+        self.flip_button.setFlat(True)
+        self.flip_button.setFixedSize(26, 22)
+        self.flip_button.setToolTip(FLIP_TIP)
+        self.flip_button.clicked.connect(lambda: self.set_flipped(not self._flipped))
+
         footer = QHBoxLayout()
         footer.setContentsMargins(0, 0, 0, 0)
         footer.setSpacing(2)
         footer.addWidget(self.caption, 1)
+        footer.addWidget(self.flip_button)
         footer.addWidget(self.enlarge_button)
 
         layout = QVBoxLayout(self)
@@ -186,6 +202,21 @@ class CameraTile(QFrame):
         self.enlarge_button.setText(RESTORE_GLYPH if enlarged else ENLARGE_GLYPH)
         self.enlarge_button.setToolTip(
             'Show all the cameras' if enlarged else 'Make this one big')
+
+    @property
+    def flipped(self) -> bool:
+        return self._flipped
+
+    def set_flipped(self, flipped: bool) -> None:
+        """Turn the picture over, or back. Only the drawing changes.
+
+        The flag lives on the tile, so it survives a tile moving between the
+        grid and the strip, and a swap. It does not survive a restart: the
+        station does not remember it anywhere.
+        """
+        self._flipped = bool(flipped)
+        self.flip_button.setToolTip(FLIP_BACK_TIP if self._flipped else FLIP_TIP)
+        self._render()
 
     # --- what it is showing ----------------------------------------------
 
@@ -287,6 +318,9 @@ class CameraTile(QFrame):
         else:
             scaled = QPixmap.fromImage(self._image).scaled(
                 self.picture.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            if self._flipped:
+                # A half turn is exact, so no smoothing is wanted.
+                scaled = scaled.transformed(UPSIDE_DOWN, Qt.FastTransformation)
             self.picture.setText('')
             self.picture.setPixmap(scaled)
             self.picture.setProperty('state', self._state)
