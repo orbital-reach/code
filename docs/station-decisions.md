@@ -2528,3 +2528,7 @@ line's words have not been read off the station's screen.
 is in fact on and working, which would mean a ping is the wrong test for that
 device, or a device that answers ping and still does not work, which would mean
 the check should ask the device's own service.
+
+### D-047 · The control panel's Pi sends raw readings; the station maps them and feeds the GUI as a gamepad
+*2026-10-23. Claimed while being built; the full entry follows with the
+code.*
