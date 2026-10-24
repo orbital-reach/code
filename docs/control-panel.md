@@ -821,6 +821,32 @@ Each board can sit beside its lights on its own piece of stripboard.
 Between boards run six wires (3.3 V, GND, data on, clock, latch, enable),
 plus the lights' supplies.
 
+### Building it, a board at a time
+
+- **Sockets for the chips**, so a board can be tested without its 595, and
+  a chip changed without desoldering.
+- **Two grounds on each board, not joined there:** the 595's pin 8 to the
+  logic GND bus, the ULN2803's pin 9 by its own wire to the ground point.
+  They meet at the ground point. **While the Pi runs from its own USB
+  supply, one wire must join its GND bus to the lights' supply ground**,
+  or the ULN2803's inputs have nothing to be measured against and nothing
+  lights. It can stay once the Pi runs from the buck.
+- **Test the lights before the 595 goes in.** With the 595 out of its
+  socket and the lights' supply on, touch a wire from 3.3 V to one
+  ULN2803 input (pins 1-8): that channel's light comes on, and goes off
+  when the wire comes away. The inputs take up to 30 V (datasheet), so
+  3.3 V or 5 V are both safe. A light that never comes on is most often
+  backwards; one lit with nothing touched has its minus side reaching
+  ground some other way.
+- **Check each light's + and - before it goes on 12 V.** A bare LED is
+  typically rated for only 5 V backwards, and a light wired backwards has
+  nearly the whole supply across it whenever its channel is on.
+- **Then the 595 and the chain**, and a check from the Pi that lights one
+  output at a time (not yet written: the input checker's twin for the
+  lights). The teammate's LED tests do not drive the enable (above).
+- **Before the supplies arrive**, 5 V lights can be tried on the Pi's 5 V
+  pin (pin 2), a few at a time.
+
 ### The displays: three MAX7219s
 
 - **One MAX7219 per display**, chained: DOUT (pin 24) of one to DIN
