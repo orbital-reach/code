@@ -3,7 +3,9 @@
 > **STATUS: MIXED.** Section 9 is EMPIRICAL: the panel as a teammate built
 > it, a Raspberry Pi 1 on the cable network, every input on it measured
 > once on 2026-10-23, and how the station reads it (D-047), run in the GUI
-> on the screen arm the same day. Sections 1-8 are the plan of 2026-10-15, made before
+> on the screen arm the same day. Section 10 is FORWARD-LOOKING INTENT: a
+> wiring plan for the lights and displays (2026-10-24), nothing of it built
+> or measured. Sections 1-8 are the plan of 2026-10-15, made before
 > the hardware existed, and are still FORWARD-LOOKING INTENT: every topic
 > marked "new" there is a proposal, not a contract. When a part is built,
 > its evidence goes in the roadmap and its seams in `station-contracts.md`,
@@ -29,6 +31,8 @@ its own.
 | Indicator lights | 5 | L1 station host; L2 cameras; L3 arm; L4 door open; L5 help |
 
 The user is not wiring it. Section 6 is what the station needs from it.
+(Overtaken 2026-10-24: the user wires additions now, the two new buttons
+(section 9) and the lights and displays (section 10).)
 
 ## 2. How it reaches the station
 
@@ -282,6 +286,8 @@ from the same board.
    switches per stick.**
 5. Is the door sensor wired to the panel? Is the overhead teacher light?
 6. How many digits does each display have, and is there a colon?
+   **Answered 2026-10-24 (the user): four each, driven by MAX7219s; the
+   colon depends on the displays bought (section 10).**
 7. How many steps per turn does the encoder have?
 8. USB or Ethernet, and which board? **Answered 2026-10-23 (section 9):
    Ethernet, a Raspberry Pi 1 Model B+.**
@@ -350,6 +356,11 @@ For the user or the teachers. None blocks step 1.
     can be large, section 3), or nothing happens until the switch is
     moved, and the switch and the arm disagree until then (the screen
     lights Free aim). Raised by the head-lock session, 2026-10-15.
+13. **What the button and switch lights show.** Each has an output of its
+    own (section 10), so it is the station's choice and changes without
+    rewiring: a switch's light on with the switch, or blinking while the
+    station acts on it; a button lit only in the modes where it does
+    something; or simply all on. Raised 2026-10-24.
 
 ## 9. The panel as built (EMPIRICAL, 2026-10-23)
 
@@ -471,7 +482,7 @@ again.
 ### Not working yet, or not wired (the user, 2026-10-23)
 
 - **Not wired:** the five indicator lights, the three 7-segment displays,
-  and the key switch.
+  and the key switch. The plan for the lights and displays: section 10.
 - **The knob (encoder) has no push switch, and its count is not settled.**
   At the teammate's read rate it could not be read: while it was turned,
   26 of the 56 changes seen had both its signals flip between two reads,
@@ -666,3 +677,307 @@ the day; none reached the arm.
 
   Subscribe with `qos_profile_sensor_data`. `ros2 topic echo` matched it
   by itself there, on a domain where the station was already running.
+
+## 10. Lights and displays: the wiring plan (FORWARD-LOOKING, 2026-10-24)
+
+Nothing here is built or measured. It is a plan for the user, who is wiring
+the panel's lights, made from the teammate's diagram (section 9) and the
+parts on hand: more 74HC595N and 74HC165N, ULN2803s, 10 kOhm resistors; to
+buy: three MAX7219s, a 12 V supply, and a 5 V supply or a buck from the
+12 V. Figures marked (datasheet) are the makers' published limits;
+ESTIMATED ones are arithmetic, to measure once built.
+
+### What needs lighting (the user, 2026-10-24)
+
+| Light | How many |
+|---|---|
+| Status lights across the top: L1 station host, L2 cameras, L3 arm, L4 door, L5 help (section 3, Outputs) | 5 |
+| One beside each of switches 1-5 | 5 |
+| A1-A4, the buttons round the knob | 4 |
+| Squares 1-3 | 3 |
+| The two 3-way knobs | 2 |
+| Panel lighting | 1 or more, not yet known |
+| The big round button, Forward, Backward: not yet said whether they are lit | 0-3 |
+| **In all** | 19 known, up to 23 |
+
+And three 4-digit 7-segment displays.
+
+**Every light gets an output of its own**, the ones beside the switches
+too, rather than being wired across its switch. What a light means is then
+the station's choice, and can change without rewiring: a switch's light can
+blink while the station acts on it, and a button can be lit only in the
+modes where it does something (section 9's table). Which is section 8,
+question 13.
+
+### The shape
+
+```
+            3.3 V logic, like the rest of the board                       the lights' own supplies
+Pi GPIO 17 data   --> OR1 --QH'--> OR2 --QH'--> OR3 --QH'--> (OR4 later)
+Pi GPIO 27 clock  --> pin 11 of every OR
+Pi GPIO 22 latch  --> pin 12 of every OR
+Pi GPIO 18 enable --> pin 13 of every OR, 10 kOhm up to 3.3 V
+                      each OR's 8 outputs --> its own ULN2803 --> the LEDs' minus sides
+                                                                  the LEDs' plus sides <-- +5 V or +12 V
+
+Pi GPIO 10, 11, 8 --> 74AHCT125 at 5 V --> MAX7219 #1 --DOUT--> #2 --DOUT--> #3, one per display
+```
+
+- **The output chain mirrors the input chain.** One more 595 and ULN2803
+  is eight more lights: the three shared lines, one wire on from the last
+  chip's QH' (pin 9), and the supplies. Nothing on the Pi changes but a
+  count in the code. Three pairs give 24 outputs for the 19-23 above.
+- **The 595 gives the orders; the ULN2803 carries the current.** A
+  74HC595's outputs are meant for a few mA (absolute maximum 35 mA a pin
+  and 70 mA for the whole chip, datasheet), so eight LEDs straight off one
+  are past what the chip may carry. A ULN2803 channel sinks up to 500 mA at
+  up to 50 V (datasheet; far less with all eight on, as the chip heats).
+  It only connects an LED's minus side to ground, so **one chip can switch
+  5 V and 12 V lights side by side**: each light's plus side goes to the
+  supply it is rated for.
+- **The logic stays at 3.3 V, like the rest of the board**, so nothing
+  wired to the Pi ever sees 5 V or 12 V. A ULN2803 input turns on from
+  3.3 V: it needs at most 2.4 V for a channel carrying 200 mA (datasheet),
+  and a light is 10-20 mA.
+- **A 1 lights the light:** 595 output high, ULN2803 channel on.
+- **The enable moves off ground, onto GPIO 18.** OR1's pin 13 is tied to
+  ground today, so its outputs are live from power-up, in whatever state
+  the chip happens to start in (a 595's power-up state is not defined).
+  With the 10 kOhm pull-up, every light stays dark from power-on until the
+  panel's program has shifted in a known pattern and pulls GPIO 18 low, and
+  goes dark again when the program stops. That matters more if a relay
+  ever goes on an output (the key switch, below): a random start could
+  close it. GPIO 18 is also the Pi's hardware PWM pin, so all the lights
+  can later be dimmed together; it shares that hardware with the Pi's
+  headphone sound, which this Pi does not use. **The teammate's
+  `led_test.py` and `button_led_test.py` were written with the enable on
+  ground** (not re-read: the Pi was not on the network on 2026-10-24), so
+  they will light nothing once it moves unless they drive GPIO 18 low.
+
+### A 74HC595 and its ULN2803, pin by pin
+
+Each output board is one of each. Pin 1 is beside the notch or dot.
+
+| 74HC595 pin | Goes to |
+|---|---|
+| 16 VCC | 3.3 V bus, with a 100 nF capacitor to GND beside the chip |
+| 8 GND | GND bus |
+| 14 SER | OR1: Pi GPIO 17, as now. OR2 and on: pin 9 of the 595 before |
+| 9 QH' | Pin 14 of the next 595. On the last: nothing |
+| 11 SRCLK | The out clock bus, GPIO 27, as now |
+| 12 RCLK | The latch, GPIO 22, as now |
+| 13 OE | The enable line, GPIO 18. **New: it was GND.** One 10 kOhm from this line to 3.3 V serves the whole chain |
+| 10 SRCLR | 3.3 V bus, as now |
+| 15, 1, 2, 3, 4, 5, 6, 7 (QA-QH, the diagram's outputs 1-8) | ULN2803 pins 1-8, in that order |
+
+| ULN2803 pin | Goes to |
+|---|---|
+| 1-8, the inputs | The 595's QA-QH: 595 pin 15 to ULN2803 pin 1, then 595 pins 1-7 to ULN2803 pins 2-8 |
+| 18 down to 11, the outputs | The lights' minus sides: input 1 switches pin 18, input 8 pin 11 |
+| 9 GND | Ground, **by its own wire to the supply's ground point**, not along the logic's GND bus ("Power and grounds", below) |
+| 10 COM | **Nothing**, for lights. It is the common side of the chip's built-in diodes for coils. If a relay goes on a channel, COM goes to the relay's supply, which must then be the highest voltage of anything on that chip: a 12 V light on a chip whose COM is at 5 V lights by itself, through the diode |
+
+### One light
+
+```
++5 V or +12 V ---[ R ]---(+ light -)--- ULN2803 output pin
+```
+
+| The light | Its plus side to | Resistor |
+|---|---|---|
+| Sold as 12 V (a lit button or switch sold as 12 V usually has its resistor inside) | +12 V | None |
+| Sold as 5 V | +5 V | None |
+| A bare LED (unmarked, or rated 2 V or 3 V) | +5 V | Red, yellow, older green: 220 Ohm. White, blue, bright green: 120 Ohm |
+
+Those resistors give about 10 mA, plenty for an indicator: ESTIMATED, from
+typical forward voltages of 2 V and 3 V and about 0.8 V across the
+ULN2803. Measure one of each colour. On +12 V a bare LED needs about
+1 kOhm, and the resistor turns the difference into heat, so 5 V suits
+them better.
+
+**Before wiring a lit button or switch, find out whether its light has two
+terminals of its own.** Some join the light to the switch inside, or to a
+ground terminal, so that it lights with the switch and cannot be switched
+apart from it. A light whose minus side is fixed to ground cannot be
+switched by a ULN2803 at all, since that works on the minus side; such a
+light needs a different driver.
+
+### Which output is which
+
+Any order works. The station will hold the map, as `panel.yaml`'s
+`wiring:` does for the inputs, and once wired a check that lights one
+output at a time, with the user naming it, records where each landed (the
+inputs' way, section 9). Name outputs by board and pin (OR2.QC), like the
+inputs (IR4.H): adding a board then moves nothing already named. A
+suggestion that keeps each board near its lights:
+
+| Board | QA | QB | QC | QD | QE | QF | QG | QH |
+|---|---|---|---|---|---|---|---|---|
+| OR1 | L1 | L2 | L3 | L4 | L5 | Left 3-way knob | Right 3-way knob | Spare |
+| OR2 | Switch 1 | Switch 2 | Switch 3 | Switch 4 | Switch 5 | Square 1 | Square 2 | Square 3 |
+| OR3 | A1 | A2 | A3 | A4 | Big round button | Forward | Backward | Panel lighting |
+
+Each board can sit beside its lights on its own piece of stripboard.
+Between boards run six wires (3.3 V, GND, data on, clock, latch, enable),
+plus the lights' supplies.
+
+### The displays: three MAX7219s
+
+- **One MAX7219 per display**, chained: DOUT (pin 24) of one to DIN
+  (pin 1) of the next, with CLK (pin 13) and LOAD (pin 12) to all three.
+  A MAX7219 can drive 8 digits, so two would cover 12; one each puts every
+  display on its own board, leaves a spare digit line for a colon, and
+  gives each display its own brightness.
+- **From the Pi's SPI pins, all free:** GPIO 10 (pin 19) to DIN, GPIO 11
+  (pin 23) to CLK, GPIO 8 (pin 24) to LOAD. The code can drive them as it
+  drives the shift registers, which changes nothing on the Pi, or through
+  the Pi's SPI hardware, which has to be switched on in its settings (a
+  change to the teammate's Pi).
+- **Through a 74AHCT125 powered at 5 V.** A MAX7219 runs on 4.0-5.5 V and
+  needs 3.5 V to see a high (datasheet); the Pi gives 3.3 V. Wired
+  straight, it is outside its specification: it may work, and when it does
+  not, the symptom is wrong digits that come and go. The '125 takes 3.3 V
+  as a high (its threshold is 2.0 V, datasheet) and puts out 5 V. **It
+  must be an HCT or AHCT part:** an HC chip, like the 595s and 165s on
+  hand, has the same 3.5 V threshold at 5 V. Nothing goes from the
+  displays back to the Pi, so one direction is enough.
+
+| 74AHCT125 pin | Goes to |
+|---|---|
+| 14 VCC | +5 V, with 100 nF to GND beside it |
+| 7 GND | GND |
+| 1, 4, 10, 13, the enables (active low) | GND |
+| 2 in, 3 out | GPIO 10 in; MAX7219 #1's DIN out |
+| 5 in, 6 out | GPIO 11 in; all three CLKs out |
+| 9 in, 8 out | GPIO 8 in; all three LOADs out |
+| 12, the unused input | GND |
+
+| MAX7219 pin | Goes to |
+|---|---|
+| 19 V+ | +5 V |
+| 4 and 9 GND | Both to ground; the datasheet requires both |
+| 18 ISET | A resistor to V+, which sets the segments' current. 10 kOhm (about 40 mA peak) is the usual value on ready-made boards; higher gives less; never under 9.53 kOhm (datasheet). Brightness is also set in software, in 16 steps |
+| Across V+ and GND | **10 uF electrolytic and 100 nF ceramic, as close to the chip as they fit** (datasheet). It draws its current in steep steps as it scans the digits; without them the digits flicker or the chip resets |
+| 1 DIN, 13 CLK, 12 LOAD | As above |
+| 24 DOUT | DIN of the next MAX7219; on the last, nothing |
+| 2, 11, 6, 7 (DIG 0-3) | The display's four digit pins, its common cathodes, left to right |
+| 14, 16, 20, 23, 21, 15, 17, 22 (SEG A, B, C, D, E, F, G, DP) | The display's segment pins with the same letters |
+| 3 (DIG 4) | On the clock's chip: the colon's minus side, if the display gives the colon pins of its own, with its plus side on a segment line. Which pins, from the display's datasheet once bought |
+
+**Choosing displays:**
+- **Common cathode.** A MAX7219 drives common-cathode digits;
+  common-anode ones do not work with it wired the usual way.
+- **About 2 V per segment** in the listing. Digits of about an inch and up
+  often have two or more LEDs in series per segment (4 V and up), which a
+  MAX7219 on 5 V lights dimly or not at all.
+- **A colon on the time display** (section 3, display 1: `12:34`). The
+  other two do not need one.
+- A MAX7219 starts blank (datasheet), so the displays need nothing like
+  the lights' enable line.
+
+### Power and grounds
+
+- **Two supplies, +12 V and +5 V**, the 5 V from a buck on the 12 V, as the
+  user plans. The 3.3 V for the chips stays the Pi's own pin 1, as now:
+  the logic draws a few tens of mA at most (ESTIMATED: under 1 mA per lit
+  ULN2803 input, datasheet, and a third of a mA per closed switch through
+  its 10 kOhm).
+- **How big, ESTIMATED, to measure with a meter once built.** On 5 V: the
+  Pi 1, a few hundred mA; the MAX7219s, up to about 330 mA each with every
+  segment lit at full brightness (datasheet); 5 V lights at about 10 mA
+  each. A buck rated 3 A or more covers that with room. On 12 V: the buck's
+  own draw (about 1 A for 2 A out), the 12 V lights, and the panel
+  lighting, not yet known.
+- **The Pi from the buck through its micro-USB socket** (a buck with a USB
+  output, or a short lead), not into the header's 5 V pin, which skips the
+  protection on the Pi's power input.
+- **One ground point, and the light current kept off the logic's wires.**
+  Every ground joins at one point, the buck's or the supply's minus
+  terminal: the Pi, the logic board's GND bus, each ULN2803's pin 9, each
+  MAX7219's pins 4 and 9, the 74AHCT125. The ULN2803s and MAX7219s get
+  their own wires to that point, so their current never runs along the
+  logic board's GND bus or through the Pi. **Why:** the sliders' bottom
+  end already reads 0.33-0.46 V, not 0, rising as more switches close
+  (section 9). A closed switch passes a third of a mA; the lights and
+  displays together can pass an amp. If they share the sliders' ground,
+  the sliders will read the lights.
+- **The check that settles it:** once the lights are wired, read the
+  sliders at their bottom end (the `adc=` field of the RAW line, or the
+  checker) with everything dark, then with every light and segment on. If
+  the readings move, light current is in the sliders' ground.
+- **A fuse after the 12 V supply**, sized once the load is known.
+- **If the lights or digits go wrong now and then**, suspect the clock
+  wires first: a long clock wire can ring, and a chip then counts one
+  clock twice. A 100 Ohm resistor in series at the Pi's end of GPIO 27 (and
+  GPIO 11 for the displays) is the usual cure; a missing 100 nF beside a
+  chip looks the same.
+
+### The Pi's pins, now and planned
+
+| Pi pin | GPIO | Now (the teammate's diagram) | Planned |
+|---|---|---|---|
+| 1 | 3.3 V | 3.3 V bus | Same |
+| 3, 5 | 2, 3 | ADS1115 SDA, SCL | Same |
+| 6, 39 | GND | GND bus | Same, joined to the one ground point |
+| 11 | 17 | OR1 data | Same: the start of the output chain |
+| 12 | 18 | Nothing | **The outputs' enable** |
+| 13 | 27 | Out clock | Every OR |
+| 15 | 22 | Out latch | Every OR |
+| 16 | 23 | IR load | Same |
+| 18 | 24 | IR data | Same |
+| 22 | 25 | IR clock | Same |
+| 19 | 10 | Nothing | **Displays' data**, through the '125 |
+| 23 | 11 | Nothing | **Displays' clock**, through the '125 |
+| 24 | 8 | Nothing | **Displays' LOAD**, through the '125 |
+| 29, 31, 36 | 5, 6, 16 | Labelled on the diagram, nothing wired | Left alone, in case the teammate has a use for them |
+
+### More inputs, the same way
+
+IR1's SER (pin 10) is tied to GND. A sixth 74HC165 goes there: its QH
+(pin 9) to IR1's SER, its own SER to GND, and its LOAD, CLOCK and CLK INH
+wired as the other five. Its eight bits then come out after IR1's, so
+**every input already measured keeps its place**, and the RAW line grows
+from 40 bits to 48. IR1 still has six spare inputs (A-D, G, H), each
+needing a 10 kOhm pull-up like the others: they read LOW with nothing
+wired (section 9).
+
+### The key switch: parked (the user, 2026-10-24)
+
+The lights first, the user asked. Two things now, because they decide pins
+and parts:
+
+- **A halted Pi wakes only when GPIO 3 is pulled to ground, and GPIO 3 is
+  the sliders' I2C clock.** The simplest plan is that the panel's Pi stays
+  powered whenever the 12 V supply is on (the standby power of section 6,
+  question 1) and reads the key as one more input on a spare. A Pi 1 is
+  also slow to start (section 9); a key that powered it up would leave the
+  panel dead for that long.
+- **The station host may not need the relay.** An OptiPlex can usually be
+  switched on over its Ethernet cable (Wake-on-LAN, a setting in its
+  BIOS) and off by a command over the same cable. Not tried on this one.
+  If a relay is used after all, it goes on an output, and the enable line
+  is what keeps it from closing at power-up.
+
+### What the wiring does not settle
+
+- **`panel_sender.py` lights nothing today.** It would take one more line
+  from the station saying which outputs are on and which blink, and blink
+  them itself (section 6). Not built.
+- **L1 is to blink while the station host boots** (section 3). The sender
+  runs only while the station holds it over SSH (section 9), so until the
+  host is up nothing on the Pi can light anything. That needs the sender
+  started at the Pi's own boot: the roadmap item waiting for the
+  teammate's OK.
+
+### Questions for the user
+
+1. The lights in the buttons and switches: sold as 12 V, 5 V, or bare
+   LEDs? Does each have two terminals of its own?
+2. Are the big round button, Forward and Backward lit?
+3. The panel lighting: what is it (a 12 V strip? how long, or how many
+   amps), and should it dim? A ULN2803 channel is rated 500 mA, but near
+   that it drops over a volt and heats (datasheet); a strip drawing more
+   than a few hundred mA is better on a MOSFET, with a PWM pin of its own
+   (GPIO 13, pin 33) to dim it apart from the rest.
+4. The five status lights: which parts, and what colours?
+5. The displays, once chosen: their pin diagram, for the colon.

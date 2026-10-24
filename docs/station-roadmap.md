@@ -2412,7 +2412,8 @@ The real panel:
   squares 1 and 2 Switch joint and Go to rest (the user, 2026-10-24;
   measured with the checker the same day, every other control unmoved)
 - [ ] Not wired yet (the user, 2026-10-23): the indicator lights, the
-  7-segment displays, the key switch
+  7-segment displays, the key switch. The wiring plan for the lights and
+  displays (2026-10-24, nothing built): `control-panel.md` s10
 - [ ] Re-run the checker after every rewiring: inputs move by accident
 - [ ] Every control measured through the driver, one at a time
   (as `gamepad.md` s2-3); latency; unplugged and plugged back in
