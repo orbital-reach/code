@@ -16,9 +16,20 @@
 > whole workspace was rebuilt with `--symlink-install`, the mode found (10
 > packages). The Ethernet port is a USB adapter, `enx00e05c0a2709`; Wi-Fi
 > is on 192.168.1.x, so no clash. `--check` said `arm: mock`, `dds
-> profile: none`, `control panel: .../panel.toml`. Not yet done: section 2
-> step 2 and section 3 step 4, which need the Pi on the cable and the
-> user's approval; nothing has been tried with the Pi.
+> profile: none`, `control panel: .../panel.toml`.
+>
+> **Later the same day, with the Pi on the cable** (user approval pasted):
+> section 2 step 2 and section 3 step 4 done, both over the Pi's IPv6
+> link-local address, since before the change it had only `169.254.194.57`
+> (section 5, last row). The Pi is Raspbian 11 (bullseye) and runs dhcpcd,
+> not NetworkManager. Its `authorized_keys` held no key before this
+> laptop's, so the OptiPlex has none there either. After a reboot on the
+> cable the Pi took the fallback, from its own boot log
+> (`journalctl -b -u dhcpcd`, seconds since its kernel started): carrier
+> 39.3 s, `selected profile panel_fallback` 44.5 s, `using static address
+> 192.168.0.73/24` 49.4 s. So dhcpcd waited about 5 s, not 30. Time from
+> power-on is still not measured. **Found: `panel-direct` does not survive
+> the Pi rebooting** (section 4). Not yet done: CONTROL PANEL ON.
 
 **If you are a Claude session on the spare laptop, the user's request is
 to set this laptop up for the demo below.** Read this whole file first,
@@ -65,7 +76,7 @@ PANEL ON (with switch 5, the bottom one, on).
    ```bash
    ssh pi@192.168.0.73 'grep -n panel_fallback /etc/dhcpcd.conf'
    ```
-   On 2026-10-24 this was waiting for the user's approval on the OptiPlex.
+   Done 2026-10-24 from the laptop, and seen working (the banner above).
    If it is missing, it is a change to the teammate's Pi (the teammate
    agreed). Ask the user for approval as pasted text before making it
    (section 6). The change, its backup and its undo:
@@ -103,7 +114,7 @@ PANEL ON (with switch 5, the bottom one, on).
    ```bash
    nmcli connection add type ethernet ifname <port> con-name panel-direct \
      ipv4.method manual ipv4.addresses 192.168.0.221/24 ipv4.never-default yes \
-     ipv6.method disabled connection.autoconnect no
+     ipv6.method link-local connection.autoconnect no
    ```
    It never comes up by itself, so the laptop's Ethernet behaves normally
    everywhere else, and Wi-Fi keeps the internet. `.221`, not the
@@ -144,6 +155,15 @@ PANEL ON (with switch 5, the bottom one, on).
 1. Plug the cable between the Pi and the laptop.
 2. `nmcli connection up panel-direct`.
 3. Power the Pi, and start the station from its icon, in either order.
+
+   **Trap, 2026-10-24:** `panel-direct` goes down whenever the cable's link
+   drops, and the Pi powering on or rebooting drops it. When the link
+   comes back, NetworkManager brings up its own `Wired connection 1`
+   (DHCP, stuck at `connecting (getting IP configuration)`) instead, and
+   the laptop no longer has `.221`. Seen: a Pi reboot after step 2, then
+   ten minutes of no answer from `.73`, until
+   `nmcli connection up panel-direct` again. Check with `nmcli device`:
+   the adapter's line must say `panel-direct`.
 4. Switch 5 on. Within about a minute and a half of the Pi getting power,
    the log says **CONTROL PANEL ON**. ESTIMATED: the Pi takes about a
    minute to boot, and dhcpcd waits about 30 s for a DHCP server before
@@ -164,6 +184,7 @@ Work down this list:
 | `tail /tmp/arm_station_panel.log` | The driver. `Permission denied`: no key (section 3, step 4). `No route to host`: as for ping. `connected`: the link is fine, so check switch 5 |
 | `tail /tmp/arm_station_panel_pi.log` | What the Pi's program printed, if the station started it. `port 9200 is taken`: another copy is already running there (harmless) |
 | `ps -C panel_driver` | Nothing: there is no `panel.toml`, or the station is not running |
+| `ping -6 -c3 ff02::1%<port>`, then `ip -6 neigh show dev <port>` | Finds the Pi with no IPv4 address at all: every Linux host answers this. A `b8:27:eb:...` MAC is a Pi; `ssh pi@<fe80 address>%<port>` reaches it. Needs `ipv6.method link-local` on `panel-direct` (section 3, step 2). How the fallback was installed, 2026-10-24 |
 
 ## 6. Rules that matter on this laptop (from CLAUDE.md)
 
