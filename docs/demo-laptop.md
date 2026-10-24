@@ -7,6 +7,18 @@
 > anywhere: a direct cable, the Pi's fallback address, and the station
 > starting the panel with a key installed. When a step here has been run,
 > say so in this banner, with the date and what was seen.
+>
+> **2026-10-24, on the laptop (`orbitalreach-latitude`):** section 2 step
+> 1 and section 3 steps 1, 2, 3 and 5 done. The checkout was already at
+> `dc6988d`, level with origin. Step 1 as first written failed (`Failed to
+> find ... arm_interfaces/share/arm_interfaces/package.sh`): the laptop's
+> install dated from 2026-10-07, before `arm_interfaces` existed, so the
+> whole workspace was rebuilt with `--symlink-install`, the mode found (10
+> packages). The Ethernet port is a USB adapter, `enx00e05c0a2709`; Wi-Fi
+> is on 192.168.1.x, so no clash. `--check` said `arm: mock`, `dds
+> profile: none`, `control panel: .../panel.toml`. Not yet done: section 2
+> step 2 and section 3 step 4, which need the Pi on the cable and the
+> user's approval; nothing has been tried with the Pi.
 
 **If you are a Claude session on the spare laptop, the user's request is
 to set this laptop up for the demo below.** Read this whole file first,
@@ -81,6 +93,11 @@ PANEL ON (with switch 5, the bottom one, on).
    ```bash
    cd ~/arm_ws && source /opt/ros/jazzy/setup.bash && colcon build --packages-select arm_station
    ```
+   If it fails with `Failed to find the following files:` naming another
+   package, the laptop's install predates that package: build the whole
+   workspace instead, `colcon build --symlink-install` (2026-10-24). Check
+   the mode first: an `arm-station.egg-link` under
+   `install/arm_station/lib/` means symlink.
 2. **An Ethernet connection for the direct cable.** Find the port's name
    with `nmcli device` (something like `enp0s31f6` or `eno1`), then:
    ```bash
