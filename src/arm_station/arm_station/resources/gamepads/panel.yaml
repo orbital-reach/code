@@ -33,12 +33,12 @@ version: 1
 name: Control panel
 
 axes:
-  move_x: 0
-  move_y: 1
-  aim_x: 2
-  aim_y: 3
-  tilt_x: 4
-  tilt_y: 5
+  j1_x: 0
+  j1_y: 1
+  j2_x: 2
+  j2_y: 3
+  j3_x: 4
+  j3_y: 5
   pot_1: 6
   pot_2: 7
   pot_3: 8
@@ -78,16 +78,18 @@ invert: []
 on_while: t5
 
 modes:
-  # Point the head: the plan's three sticks, Move, Aim, and Tilt and turn.
+  # Point the head: the plan's three sticks, Move, Aim, and Tilt and turn,
+  # with Move on J3 (far right) and Tilt and turn on J1 (far left): the
+  # user swapped them, 2026-10-24.
   HEAD:
     sticks:
       none:
-        move_x: linear_y         # Move: left and right
-        move_y: linear_z         #       up and down
-        aim_x: head_turn         # Aim
-        aim_y: head_nod
-        tilt_x: head_yaw         # Tilt and turn
-        tilt_y: head_tilt
+        j1_x: head_yaw           # Tilt and turn
+        j1_y: head_tilt
+        j2_x: head_turn          # Aim
+        j2_y: head_nod
+        j3_x: linear_y           # Move: left and right
+        j3_y: linear_z           #       up and down
     hold:
       forward: {linear_x: 1}
       backward: {linear_x: -1}
@@ -124,9 +126,9 @@ modes:
   JOINT_EDIT:
     sticks:
       none:
-        move_y: joint_jog
-        aim_y: joint_jog
-        tilt_y: joint_jog
+        j1_y: joint_jog
+        j2_y: joint_jog
+        j3_y: joint_jog
     hold:
       a4: {gripper: 1}
       a2: {gripper: -1}
@@ -185,9 +187,9 @@ wiring:
     mode: {left: IR2.A, right: IR3.E}     # the right knob, S2
 
   sticks:
-    move: {up: IR4.E, down: IR5.A, left: IR4.F, right: IR4.G}   # J1
-    aim: {up: IR5.D, down: IR5.H, left: IR5.C, right: IR5.B}    # J2
-    tilt: {up: IR5.E, down: IR3.A, left: IR5.G, right: IR5.F}   # J3
+    j1: {up: IR4.E, down: IR5.A, left: IR4.F, right: IR4.G}     # far left
+    j2: {up: IR5.D, down: IR5.H, left: IR5.C, right: IR5.B}     # middle
+    j3: {up: IR5.E, down: IR3.A, left: IR5.G, right: IR5.F}     # far right
 
   # The ADS1115's channel for each slider.
   pots:

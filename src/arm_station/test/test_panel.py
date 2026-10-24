@@ -60,9 +60,9 @@ MEASURED_KNOBS = {   # knob: (turned left, turned right)
     'mode': ('IR2.A', 'IR3.E'),     # S2, the right knob
 }
 MEASURED_STICKS = {  # stick: up, down, left, right
-    'move': ('IR4.E', 'IR5.A', 'IR4.F', 'IR4.G'),   # J1
-    'aim': ('IR5.D', 'IR5.H', 'IR5.C', 'IR5.B'),    # J2
-    'tilt': ('IR5.E', 'IR3.A', 'IR5.G', 'IR5.F'),   # J3
+    'j1': ('IR4.E', 'IR5.A', 'IR4.F', 'IR4.G'),     # far left
+    'j2': ('IR5.D', 'IR5.H', 'IR5.C', 'IR5.B'),     # middle
+    'j3': ('IR5.E', 'IR3.A', 'IR5.G', 'IR5.F'),     # far right
 }
 MEASURED_POTS = {'pot_1': 2, 'pot_2': 1, 'pot_3': 0}   # P1-P3: ADC channel
 MEASURED_KNOB = ('IR2.G', 'IR2.F')                      # the encoder's CLK and DT
@@ -351,7 +351,7 @@ def driven(out):
 
 def test_it_starts_off_and_t5_switches_it_on_and_off(mapper, reader):
     assert feed(mapper, reader).event is None and not mapper.on
-    up = MEASURED_STICKS['move'][0]
+    up = MEASURED_STICKS['j3'][0]
     assert driven(feed(mapper, reader, up)) == {}
     on(mapper, reader)
     assert driven(feed(mapper, reader, T5, up)) == {'linear_z': 1.0}
@@ -360,7 +360,7 @@ def test_it_starts_off_and_t5_switches_it_on_and_off(mapper, reader):
 
 
 def test_a_stick_held_when_t5_goes_on_waits_to_be_let_go(mapper, reader):
-    up = MEASURED_STICKS['move'][0]
+    up = MEASURED_STICKS['j3'][0]
     feed(mapper, reader, T5, up)
     assert driven(feed(mapper, reader, T5, up)) == {}
     feed(mapper, reader, T5)
@@ -394,7 +394,7 @@ def test_the_on_while_switch_cannot_also_be_a_control(contract):
 def test_triggers_are_needed_only_by_a_layout_with_layers(contract):
     data = yaml.safe_load((gp.GAMEPAD_DIR / 'panel.yaml').read_text(encoding='utf-8'))
     gp.from_dict(data, contract)          # no triggers, no layers: fine
-    data['modes']['HEAD']['sticks']['lt'] = {'aim_x': 'head_turn'}
+    data['modes']['HEAD']['sticks']['lt'] = {'j2_x': 'head_turn'}
     with pytest.raises(gp.GamepadError, match='no lt'):
         gp.from_dict(data, contract)
 
@@ -402,12 +402,13 @@ def test_triggers_are_needed_only_by_a_layout_with_layers(contract):
 # --- what each control does: Point the head -----------------------------------------
 
 @pytest.mark.parametrize('stick, pin_index, semantic, value', [
-    ('move', 0, 'linear_z', 1.0), ('move', 2, 'linear_y', 1.0),
-    ('aim', 0, 'head_nod', 1.0), ('aim', 3, 'head_turn', -1.0),
-    ('tilt', 1, 'head_tilt', -1.0), ('tilt', 2, 'head_yaw', 1.0),
+    ('j3', 0, 'linear_z', 1.0), ('j3', 2, 'linear_y', 1.0),
+    ('j2', 0, 'head_nod', 1.0), ('j2', 3, 'head_turn', -1.0),
+    ('j1', 1, 'head_tilt', -1.0), ('j1', 2, 'head_yaw', 1.0),
 ])
 def test_point_the_head_sticks(mapper, reader, stick, pin_index, semantic, value):
-    """Move, Aim, and Tilt and turn: the plan's three sticks (s3)."""
+    """Move, Aim, and Tilt and turn: the plan's three sticks (s3), with
+    Move on J3 and Tilt and turn on J1 since the user swapped them."""
     on(mapper, reader)
     pin = MEASURED_STICKS[stick][pin_index]
     assert driven(feed(mapper, reader, T5, pin)) == {semantic: value}
@@ -472,7 +473,7 @@ def test_the_speed_slider_asks_for_each_speed_as_it_moves(mapper, reader):
 def test_t5_off_and_nothing_does_anything(mapper, reader):
     every = [*MEASURED_BUTTONS.values(), *MEASURED_KNOBS['head'][:1]]
     every = [p for p in every if p != T5]
-    out = feed(mapper, reader, *every, MEASURED_STICKS['move'][0])
+    out = feed(mapper, reader, *every, MEASURED_STICKS['j3'][0])
     assert driven(out) == {} and out.presses == [] and out.mode is None
 
 
@@ -553,7 +554,7 @@ def test_it_moves_the_on_screen_controls_and_the_log_says_so(shell, contract, la
     physical = GamepadInput(panel, layout, clock=clock, on_event=shell.note_panel)
     physical.set_mode('HEAD')
     physical.on_joy(*joy(reader, T5))
-    physical.on_joy(*joy(reader, T5, MEASURED_STICKS['aim'][2]))
+    physical.on_joy(*joy(reader, T5, MEASURED_STICKS['j2'][2]))
     panel.tick()
     assert sent[-1][contract.axis_index('head_turn', 'HEAD')] == 1.0
     physical.on_joy(*joy(reader))

@@ -558,7 +558,9 @@ user's placing of 2026-10-24:
 |---|---|---|
 | Switch 5 | The panel on or off | same |
 | Switches 1-4 | Nothing yet: the station half (section 2) is not built | same |
-| J1 / J2 / J3 | Move / Aim / Tilt and turn | Up and down move the selected joint, any stick |
+| J1, far left | Tilt and turn | Up and down move the selected joint |
+| J2, middle | Aim | same |
+| J3, far right | Move | same |
 | Forward / Backward | Forward / backward, while held | nothing |
 | Square 1 | nothing | Switch joint: the next one, wrapping |
 | Square 2 | Go to rest: what GO TO REST POSE presses (D-035), nothing without a rest pose for the tool | same |
@@ -580,7 +582,10 @@ checker found the new buttons on IR1.E and IR1.F, and every other control
 where it was. Squares 1 and 2 and the big button seemed silent at first,
 but they had not been pressed: which square is which (they count from the
 bottom) was the question, not the wiring. Later the same day the user
-swapped A1's and A4's jobs, in both modes.
+swapped A1's and A4's jobs, in both modes, and J1's and J3's: Move went
+to the far right stick. In `panel.yaml` the sticks are now named `j1`-`j3`
+for where they are, like the buttons, so a swap is a change to the modes
+alone.
 
 **Not built yet:** anything starting the sender at boot; switches putting
 their positions back when the panel comes on or the arm restarts (mode,
