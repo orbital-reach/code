@@ -2334,12 +2334,14 @@ Design: D-034. The game: `docs/lander.md`.
 # arm_station suite: 1568 passed
 ```
 
-## Physical control panel · `NOT STARTED` 2026-10-15 (D-040)
+## Physical control panel · `IN PROGRESS` 2026-10-23 (D-040)
 
 A custom panel the students fly the arm from: a key switch, five toggles,
 three joysticks, buttons, an encoder, two 3-position switches, three slide
-pots, three displays and five lights. Someone else is wiring it, and its
-board and connection are not known yet. The plan, each control mapped, the
+pots, three displays and five lights. Someone else is wiring it. **Since
+2026-10-23 it is known to be a teammate's Raspberry Pi 1 on the cable
+network, reading five shift registers and an ADC, with every input
+measured once** (`control-panel.md` s9). The plan, each control mapped, the
 draft interface for its builder and the open questions:
 `docs/control-panel.md`. Design: D-040.
 
@@ -2391,8 +2393,27 @@ Boot and power:
 - [ ] The monitors
 
 The real panel:
+- [x] Every input measured once at the Pi, raw: which chip pin each control
+  lands on (2026-10-23, `control-panel.md` s9; `scripts/panel_input_check.py`)
+- [ ] The knob (encoder): no push switch, and it cannot be read at the
+  teammate's ~20 reads a second; try it at the fast read rate, or wire it to
+  two GPIO pins
+- [ ] Not wired yet (the user, 2026-10-23): the indicator lights, the
+  7-segment displays, the key switch
+- [ ] Re-run the checker after every rewiring: inputs move by accident
 - [ ] Every control measured through the driver, one at a time
   (as `gamepad.md` s2-3); latency; unplugged and plugged back in
+
+**Evidence (2026-10-23, the OptiPlex and the panel's Pi):** a recorder piped
+over SSH logged every input change while the user worked each control in
+turn, about 2 s apart. 31 of the 32 inputs the teammate named changed, each
+for its own control; the 32nd, the knob's push, does not exist. Their names
+are right except A1-A4 (swapped in pairs), the joystick directions (J1 and
+J2 every direction reversed, J3 up and down only) and the sliders (numbered
+the other way round). The 3-way knobs read one input at each end and none in the
+middle. The sliders span 0.38-3.30 V. The teammate's gpiozero reading
+managed 17-23 reads a second; RPi.GPIO with no sleeps 1261, and the same
+bits.
 
 ## Printed tags · `IN PROGRESS` 2026-10-20 (D-042)
 

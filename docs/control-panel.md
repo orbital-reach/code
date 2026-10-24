@@ -1,13 +1,14 @@
 # The physical control panel
 
-> **STATUS: FORWARD-LOOKING INTENT.** Nothing here is built or measured. It
-> is the plan of 2026-10-15, made before the panel's hardware exists and
-> before anyone knows whether it will be a Pi or an Arduino, on USB or on the
-> switch. Every topic marked "new" is a proposal, not a contract. When a part
-> is built, its evidence goes in the roadmap and its seams in
-> `station-contracts.md`, and this banner says which sections became
-> EMPIRICAL. The design: D-040 in `station-decisions.md`. What is next: the
-> roadmap's "Physical control panel" section.
+> **STATUS: MIXED.** Section 9 is EMPIRICAL: the panel as a teammate built
+> it, a Raspberry Pi 1 on the cable network, and every input on it measured
+> once on 2026-10-23. Sections 1-8 are the plan of 2026-10-15, made before
+> the hardware existed, and are still FORWARD-LOOKING INTENT: every topic
+> marked "new" there is a proposal, not a contract. When a part is built,
+> its evidence goes in the roadmap and its seams in `station-contracts.md`,
+> and this banner says which sections became EMPIRICAL. The design: D-040 in
+> `station-decisions.md`. What is next: the roadmap's "Physical control
+> panel" section.
 
 Section 6 is written for whoever wires the panel, and can be handed over on
 its own.
@@ -276,11 +277,13 @@ from the same board.
    header, or the computer set to start when its power comes back?
 3. Who switches the monitors' power: a relay on the panel, or the computer?
 4. Are the joysticks analog or digital (microswitch, 8-way)? Digital means
-   full speed or nothing.
+   full speed or nothing. **Answered 2026-10-23 (section 9): digital, four
+   switches per stick.**
 5. Is the door sensor wired to the panel? Is the overhead teacher light?
 6. How many digits does each display have, and is there a colon?
 7. How many steps per turn does the encoder have?
-8. USB or Ethernet, and which board?
+8. USB or Ethernet, and which board? **Answered 2026-10-23 (section 9):
+   Ethernet, a Raspberry Pi 1 Model B+.**
 
 ## 7. Build order
 
@@ -346,3 +349,149 @@ For the user or the teachers. None blocks step 1.
     can be large, section 3), or nothing happens until the switch is
     moved, and the switch and the arm disagree until then (the screen
     lights Free aim). Raised by the head-lock session, 2026-10-15.
+
+## 9. The panel as built (EMPIRICAL, 2026-10-23)
+
+A teammate built it, outside this repo. Nothing in their setup is
+documented anywhere else, and none of it is ours to change: what follows was
+read off the Pi without changing anything, and measured with the user
+working the controls.
+
+### The board
+
+- **A Raspberry Pi 1 Model B+** (`/proc/device-tree/model`: "Raspberry Pi
+  Model B Plus Rev 1.2", armv6l, 512 MB). Raspberry Pi OS 11 (Bullseye)
+  with the desktop, Python 3.9.2. It cannot run ROS 2, which D-040 never
+  wanted it to.
+- **On the trailer's cable network**, the TP-Link Archer: `192.168.0.73` by
+  DHCP, with no reservation yet, so the address can change. SSH is on,
+  VNC off. User `pi`, hostname `raspberrypi`, **the factory password**,
+  which must change before it goes on any network with other people on it.
+  It logs into its desktop by itself.
+- **Its clock is wrong** (it read 28 January): a Pi 1 has no clock battery
+  and the Archer has no internet. Its file times mean nothing.
+- **Nothing starts at boot.** The teammate's scripts are in `~pi/` and run
+  by hand: `input_test_1023.py` ("October 23 configuration") is the newest
+  and reads every input; `button_led_test.py` and `led_test.py` light LEDs.
+- **A monitor plugged in shows a black screen for a while after the
+  "Welcome to Raspberry Pi Desktop" splash.** The desktop is slow to start
+  on a Pi 1. It came up by itself (the user, 2026-10-23).
+
+### How it reads the controls
+
+From the teammate's wiring diagram (*Capstone Control Board*, a PDF the
+user had) and their scripts:
+
+- **Five 74HC165 shift registers, chained,** read on three GPIO pins:
+  GPIO 23 load, GPIO 25 clock, GPIO 24 data. The chain is IR1 -> IR2 -> IR3
+  -> IR4 -> IR5 -> Pi, so IR5's H comes out first. 40 inputs.
+- **Every input is a 10 kOhm pull-up with the switch to ground:** LOW is
+  pressed or switched on.
+- **An ADS1115 on I2C at 0x48** reads the three sliders (A0, A1, A2).
+- **A 74HC595 for lights** on GPIO 17 data, 27 clock, 22 latch. The
+  teammate's early tests lit LEDs through it; nothing reads it now.
+- **How fast it reads, measured 2026-10-23 on the Pi:** the teammate's way
+  (gpiozero, with sleeps between clock edges) manages 17-23 reads of all
+  40 inputs a second, with gaps up to 145 ms. RPi.GPIO with no sleeps:
+  1261 a second on its own, 511 with the sliders read in between, and the
+  same 40 bits both ways. The chips need no sleeps at all: on a Pi 1 a
+  Python call already takes microseconds. Even the fast way's longest gap
+  in 10 s was 47 ms.
+
+### Which control lands where
+
+Measured 2026-10-23 with `scripts/panel_input_check.py`, the user working
+each control in turn. "Chip pin" is the 74HC165's own letter, so it is
+physics; "Diagram IN" is the teammate's diagram's numbering; the last column
+is the number and name the teammate's `input_test_1023.py` prints, **bold**
+where its name is wrong. Places are from the layout sketch on the diagram's
+third page.
+
+| Control | Chip pin | Diagram IN | Teammate's # and name |
+|---|---|---|---|
+| Switch 1, top of the left column | IR4.H | 8 | 4 Red switch 1 |
+| Switch 2 | IR4.D | 4 | 3 Red switch 2 |
+| Switch 3 | IR4.C | 3 | 2 Red switch 3 |
+| Switch 4 | IR4.B | 2 | 1 Red switch 4 |
+| Switch 5, bottom | IR4.A | 1 | 0 Red switch 5 |
+| Left 3-way knob (S1), turned right | IR3.G | 23 | 21 Selector 1 |
+| Left 3-way knob, turned left | IR3.F | 22 | 22 Selector 2 |
+| Right 3-way knob (S2), turned right | IR3.E | 21 | 23 Selector 3 |
+| Right 3-way knob, turned left | IR2.A | 25 | 24 Selector 4 |
+| Square button 1 | IR2.B | 26 | 25 LED button 1 |
+| Square button 2 | IR2.C | 27 | 26 LED button 2 |
+| Square button 3 | IR2.D | 28 | 27 LED button 3 |
+| Big round button (4) | IR2.H | 32 | 28 Big red button |
+| A1, top left of the knob | IR3.C | 19 | 18 **Aux 2** |
+| A2, top right | IR3.B | 18 | 17 **Aux 1** |
+| A3, bottom left | IR3.H | 24 | 20 **Aux 4** |
+| A4, bottom right | IR3.D | 20 | 19 **Aux 3** |
+| The knob (E), turned | IR2.G, IR2.F | 31, 30 | 29 Encoder CLK, 30 Encoder DT |
+| The knob, pushed | none: it has no push | 29 | 31 Encoder SW, never changes |
+| J1 up, right, down, left | IR4.E, IR4.G, IR5.A, IR4.F | 5, 7, 9, 6 | **7 J1 D, 5 J1 L, 8 J1 U, 6 J1 R** |
+| J2 up, right, down, left | IR5.D, IR5.B, IR5.H, IR5.C | 12, 10, 16, 11 | **11 J2 D, 9 J2 L, 12 J2 U, 10 J2 R** |
+| J3 up, right, down, left | IR5.E, IR5.F, IR3.A, IR5.G | 13, 14, 17, 15 | **15 J3 D**, 14 J3 R, **16 J3 U**, 13 J3 L |
+| Slider P1 | ADC A2 | - | **Potentiometer 3** |
+| Slider P2 | ADC A1 | - | Potentiometer 2 |
+| Slider P3 | ADC A0 | - | **Potentiometer 1** |
+| Nothing (spare) | IR1.A-H | 33-40 | Unused 32-39 |
+
+What that says:
+- **Every control has its own input**, and nothing is dead or doubled.
+- **The teammate's table is right about which control each input belongs
+  to**, apart from three naming errors: A1-A4 are swapped in pairs, J1
+  and J2 name every direction by its opposite, J3 only up and down, and
+  the sliders are numbered the other way round. J3's left and right not
+  being reversed like J1's and J2's means J3 is wired differently from
+  them.
+- **The diagram's joystick arrows on IR5 are out of date:** they put one
+  stick on IN9-12, where IN9 is J1 and IN10-12 are J2.
+- **The 3-way knobs read one input at each end and neither in the
+  middle.** Two inputs per knob, three positions.
+- **The spare chip's eight inputs read LOW**, that is pressed, with
+  nothing wired to them. Anything that reads them has to expect that.
+- **Diagonals on the sticks were not tried.**
+
+Taken on trust, not measured: A1-A4 and P1-P3 are named by the order the
+user worked them in, which followed the sketch's labels; and which end of
+each knob is "right" is the user's memory of where they pointed at the
+start. If the panel's own labels differ from the sketch, check those rows
+again.
+
+### Not working yet, or not wired (the user, 2026-10-23)
+
+- **Not wired:** the five indicator lights, the three 7-segment displays,
+  and the key switch.
+- **The knob (encoder) is not set up properly yet.** It has no push
+  switch. And at the teammate's read rate it cannot be read: while it
+  was turned, 26 of the 56 changes seen had both its signals flip between
+  two reads, and then which way it turned is lost. At 511 reads a second
+  it might be readable through the chips after all. That has not been
+  tried. Wiring its two signals to two spare GPIO pins is the usual
+  answer.
+- **The sliders work, but their bottom end reads 0.38-0.46 V, not 0.** The
+  top reads 3.27-3.30 V. At the bottom all three read the same and rose
+  together as more inputs were closed: 0.33 V with one switch on, 0.40 V
+  with five, 0.46 V while the sticks were pushed. A ground shared with the
+  switches' current would do that (ESTIMATED, not traced). The teammate's
+  six levels end level 1 at 0.55 V, so that is about 0.1 V of margin.
+- **Eight buttons, not the plan's ten** (section 1). Which two of the
+  plan's buttons go without is open.
+
+### Rewiring moves inputs: check again after any change
+
+**Expect a rewired panel to have controls on different inputs**, usually
+by accident (the user, 2026-10-23). Nothing on the station can tell: a
+control on the wrong input still works, it just does something else. So
+after any rewiring, before trusting the station's own map of the panel
+(planned: `resources/gamepads/panel.yaml`), run the checker again and
+compare with the table above:
+
+```bash
+ssh pi@192.168.0.73 'python3 -u - 600' < scripts/panel_input_check.py | tee /tmp/panel_check.log
+```
+
+It writes nothing on the Pi and stops when the SSH session ends. Its
+docstring says how the 2026-10-23 test was run: one control at a time,
+about 2 s between steps, and the pauses tell the bursts apart. It shares
+GPIO 23-25 with the teammate's scripts, so run one at a time.
