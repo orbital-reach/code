@@ -32,6 +32,7 @@ there.
 
 import os
 from pathlib import Path
+import signal
 import sys
 import time
 import tomllib
@@ -39,6 +40,7 @@ import tomllib
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import Joy
 
 from arm_station.panel import link
@@ -104,7 +106,16 @@ def main(args=None):
         print(f'panel_driver: {error}', file=sys.stderr)
         return 1
 
-    rclpy.init(args=args)
+    # A signal only asks the link to stop, at its next line. Under rclpy's
+    # own handlers the SIGTERM kill_sim.sh sends shut the context down, the
+    # next line's publish() failed, and every station close ended this log
+    # in a traceback and exit 1 (2026-10-23; SIGINT got out cleanly, by the
+    # KeyboardInterrupt rclpy also raises). The mycobot_bridge case in
+    # mycobot-teleop-investigation.md was fixed the same way, c667965.
+    rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
+    stopping = []
+    signal.signal(signal.SIGINT, lambda signum, frame: stopping.append(signum))
+    signal.signal(signal.SIGTERM, lambda signum, frame: stopping.append(signum))
     node = Node('panel_driver')
     log = node.get_logger()
     publisher = node.create_publisher(Joy, TOPIC, qos_profile_sensor_data)
@@ -146,9 +157,8 @@ def main(args=None):
 
     log.info(f'reading the control panel at {host}:{port}, publishing {TOPIC}')
     try:
-        link.run(host, port, on_line, on_state, keep_going=rclpy.ok, hello=hello)
-    except KeyboardInterrupt:
-        pass
+        link.run(host, port, on_line, on_state,
+                 keep_going=lambda: not stopping and rclpy.ok(), hello=hello)
     finally:
         node.destroy_node()
         rclpy.try_shutdown()

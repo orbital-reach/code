@@ -13,8 +13,11 @@ CONNECTED = 'CONNECTED'
 OFFLINE = 'OFFLINE'
 
 # Between attempts while the panel cannot be reached. A Pi 1 takes about a
-# minute to boot, so there is no point trying harder.
+# minute to boot, so there is no point trying harder. Waited in steps, with
+# keep_going() asked between them: kill_sim.sh gives 5 s before SIGKILL, and
+# a connect attempt to a Pi that is off already takes CONNECT_TIMEOUT_S.
 RETRY_S = 2.0
+RETRY_STEP_S = 0.1
 
 # A connection with no line for this long is dead. The sender sends 50 lines
 # a second, so a second of nothing is not a pause. The GUI has already let
@@ -62,5 +65,7 @@ def run(host, port, on_line, on_state, keep_going, sleep=time.sleep, hello=b''):
         except OSError:
             pass                       # refused, unreachable, or silent too long
         report(OFFLINE)
-        if keep_going():
-            sleep(RETRY_S)
+        waited = 0.0
+        while waited < RETRY_S and keep_going():
+            sleep(RETRY_STEP_S)
+            waited += RETRY_STEP_S

@@ -12,10 +12,14 @@ from chip-pin names by `line()`, the way the panel's Pi would send it.
 """
 
 import importlib.util
+import os
 from pathlib import Path
+import signal
 import socket
+import subprocess
 import sys
 import threading
+import time
 import types
 
 import pytest
@@ -573,7 +577,17 @@ def test_the_link_hands_over_whole_lines_and_says_when_it_drops():
              sleep=tries.append)
     assert got == ['RAW seq=1 bits=1 adc=1,2,3', 'RAW seq=2 bits=0 adc=-']
     assert states == [link.CONNECTED, link.OFFLINE]
-    assert tries == [link.RETRY_S]
+    assert tries == [link.RETRY_STEP_S]
+
+
+def test_a_stop_is_noticed_between_steps_of_the_retry_wait():
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        tries = []
+        link.run('127.0.0.1', probe.getsockname()[1], lambda _: None, lambda _: None,
+                 lambda: len(tries) < 3, sleep=tries.append)
+    assert tries == [link.RETRY_STEP_S] * 3
+    assert link.RETRY_S / link.RETRY_STEP_S > 3      # so it stopped part way through
 
 
 def test_the_link_says_where_the_knob_is_on_every_connection():
@@ -624,6 +638,60 @@ def test_panel_toml_settings(tmp_path):
     path.write_text('port = 9200\n', encoding='utf-8')
     with pytest.raises(ValueError, match='host'):
         panel_node.read_settings(path)
+
+
+@pytest.mark.parametrize('signum', [signal.SIGINT, signal.SIGTERM])
+def test_the_driver_stops_cleanly_mid_stream(tmp_path, signum):
+    """A real panel_driver, fed lines by a local fake panel, then signalled.
+
+    Under rclpy's own handlers SIGTERM, which kill_sim.sh sends, shut the
+    context down and the next line's publish() raised: a traceback and exit
+    1 at every station close (2026-10-23). Against that code the SIGTERM case
+    fails and the SIGINT one passes (rclpy also raises KeyboardInterrupt,
+    which it caught). Private domain, and the lines have switch 5 off, so
+    even a leak would be a panel switched off.
+    """
+    server = socket.socket()
+    server.bind(('127.0.0.1', 0))
+    server.listen(1)
+    accepted, done = threading.Event(), threading.Event()
+
+    def serve():
+        conn, _ = server.accept()
+        accepted.set()
+        with conn:
+            while not done.is_set():
+                try:
+                    conn.sendall((line() + '\n').encode('ascii'))
+                except OSError:
+                    return
+                time.sleep(0.02)
+    threading.Thread(target=serve, daemon=True).start()
+
+    (tmp_path / 'arm_station').mkdir()
+    (tmp_path / 'arm_station' / 'panel.toml').write_text(
+        f'host = "127.0.0.1"\nport = {server.getsockname()[1]}\n', encoding='utf-8')
+    env = dict(os.environ, XDG_CONFIG_HOME=str(tmp_path), ROS_DOMAIN_ID='87',
+               ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST')
+    env.pop('FASTRTPS_DEFAULT_PROFILES_FILE', None)
+    # From the package's own folder, so the child imports what this test did.
+    import arm_station
+    proc = subprocess.Popen(
+        [sys.executable, '-c', 'import sys; from arm_station.panel import node; sys.exit(node.main())'],
+        cwd=Path(arm_station.__file__).resolve().parents[1], env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert accepted.wait(15), 'the driver never connected'
+        time.sleep(0.5)                       # lines flowing
+        proc.send_signal(signum)
+        _, err = proc.communicate(timeout=5)
+    finally:
+        done.set()
+        server.close()
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == 0, err
+    assert 'Traceback' not in err, err
 
 
 def test_lost_lines_are_counted_across_the_wrap():
