@@ -2608,3 +2608,86 @@ its signals go straight to two GPIO pins).
 ### D-048 · The station starts the control panel's program over SSH, until the panel boots itself
 *2026-10-24. Claimed while being built; the full entry follows with the
 code.*
+
+### D-049 · The panel's lights on 595s and ULN2803s, its displays on MAX7219s, and its Pi halted by the key
+*2026-10-24. Proposed, nothing built or measured: the user is wiring it.
+The wiring, pin by pin: `docs/control-panel.md` s10.*
+
+The user asked how to wire the panel's lights, its three 4-digit 7-segment
+displays and its key switch, so that the arrangement can grow. The lights
+are 19 known and up to 23, all sold as 12 V; the displays have no colon.
+The teammate's board runs every chip on the Pi's 3.3 V, with one 74HC595
+(OR1) on GPIO 17, 27 and 22 and its enable tied to ground (their diagram,
+`control-panel.md` s9).
+
+**Decided (the user's choices):**
+- 74HC595s and ULN2803s for the lights, MAX7219s for the displays, a 12 V
+  supply with a 5 V buck.
+- The key: turned on, it wakes the panel, which starts the OptiPlex over
+  Ethernet, and the GUI follows. The first turn to off shuts everything
+  down, the OptiPlex included. A key left off does not hold the OptiPlex
+  off (D-040's maintenance route).
+
+**Proposed, to confirm as it is built:**
+- **The output chain mirrors the input chain:** 595s chained at 3.3 V,
+  each feeding a ULN2803 that sinks its lights' minus sides, their plus
+  sides on +12 V. Three pairs make 24 outputs; each pair more is eight.
+- **Every light on an output of its own**, so what it shows is the
+  station's choice and changes without rewiring.
+- **The 595s' enable on GPIO 18 with a 10 kOhm pull-up**, not on ground,
+  so nothing lights before the program has latched a known pattern.
+- **One MAX7219 per display**, chained, on the SPI pins (GPIO 10, 11, 8)
+  through a 74AHCT125 at 5 V.
+- **The Pi halts while the key is off, and the key on GPIO 3 wakes it.**
+  The ADC moves to GPIO 20 and 21, a software I2C bus.
+- **Two supplies, 12 V and 5 V;** the logic's 3.3 V stays the Pi's own. A
+  master switch cuts the 12 V, used once the panel is dark.
+- **Wake-on-LAN starts the OptiPlex**, which shuts itself down when the
+  key's line says off.
+- **One ground point**, the light and display current on their own wires.
+
+**Rejected:**
+- *Lights straight off the 595s* (the teammate's early tests): 70 mA for
+  the whole chip (datasheet).
+- *A 74HC595 as the displays' level shifter*: at 5 V an HC chip needs
+  3.5 V for a high, as the MAX7219 does; at 3.3 V it puts out 3.3 V; and as
+  a shift register, every edge the MAX7219 needs would be a full write.
+- *The MAX7219s straight on the Pi's 3.3 V*: outside their specification
+  (3.5 V for a high, datasheet); the failure is wrong digits that come and
+  go.
+- *A spare ULN2803 as an inverting shifter, pull-ups to 5 V*: kept as a
+  stopgap. Its low may sit near the MAX7219's 0.8 V limit (ESTIMATED, not
+  measured).
+- *Two MAX7219s for the 12 digits*: one per display puts each on its own
+  board, with its own brightness.
+- *The user's 3.3 V buck, switched by the key onto the wake pin*: a halted
+  Pi wakes on GPIO 3 pulled to ground, and the pin already sits at 3.3 V;
+  GPIO 3 was the ADC's I2C clock; and a second 3.3 V source on the Pi's
+  pins can feed a Pi that is off.
+- *The Pi always on, the key on a spare input* (this entry's first draft,
+  the same day): every cut of the 12 V, unplugged or at night, would hit a
+  running Pi and its SD card. A read-only card would cure that, and would
+  also wipe the teammate's edits at every reboot.
+- *A pulse circuit to keep the ADC on GPIO 3*: more parts than moving two
+  wires.
+- *The key cutting the Pi's power*: nothing would be left to shut the
+  OptiPlex down (`control-panel.md` s6, question 1).
+- *The Pi shutting the OptiPlex down over SSH*: the OptiPlex already reads
+  the key 50 times a second and knows when SHUT DOWN has finished, with no
+  login from the Pi.
+- *A relay on the OptiPlex's power button*: kept as the fallback if
+  Wake-on-LAN fails.
+
+**Known gaps:** nothing is built. No program drives the lights or the
+displays, and none starts at the Pi's boot, which needs the teammate's OK
+(D-048). The teammate's LED tests do not drive GPIO 18. Whether each light
+has two terminals of its own is unchecked; whether the big button, Forward
+and Backward are lit, and what the panel lighting is, are open. The Pi's
+3.3 V while halted, waking on GPIO 3, the halted Pi's draw and the Pi 1's
+boot time are not measured; Wake-on-LAN on this OptiPlex is untried.
+
+**Would be overturned by:** the Pi's 3.3 V dropping while halted, or GPIO 3
+not waking it (then the Pi stays on, and its card needs protecting); the
+Pi 1's boot making the key's start too slow; Wake-on-LAN failing after a
+power cut (then the relay); the sliders moving with the lights in the
+ground check (then the grounds are redone, not the plan).
