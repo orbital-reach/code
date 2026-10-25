@@ -690,8 +690,10 @@ Nothing here is built or measured. It is a plan for the user, who is wiring
 the panel's lights, made from the teammate's diagram (section 9) and the
 parts on hand: more 74HC595N and 74HC165N, ULN2803s, 10 kOhm resistors.
 What to buy is under "Parts", at the end. The decision, with what was
-rejected: D-049. Figures marked (datasheet) are the makers' published
-limits; ESTIMATED ones are arithmetic, to measure once built.
+rejected: D-049. The printed board the user is drawing in KiCad, and what
+they told that session: `control-panel-pcb.md`. Figures marked
+(datasheet) are the makers' published limits; ESTIMATED ones are
+arithmetic, to measure once built.
 
 ### What needs lighting (the user, 2026-10-24)
 
@@ -828,6 +830,10 @@ and the switches' and buttons' lights are sold as 12 V too; on some the
 direction matters, on others it does not. So each light's plus side goes
 to +12 V with no resistor. One that works either way round (most likely
 it has a rectifier inside, not checked) works either way on a ULN2803 too.
+**Every lit button and switch has its light on two terminals of its own**,
+and there are no LED strips (the user, 2026-10-24, recorded in
+`control-panel-pcb.md`), so every light takes a ULN2803 channel and none
+needs a MOSFET.
 
 ### Which output is which
 
@@ -969,7 +975,8 @@ plus the lights' supplies.
   CLK, LOAD, and the data on (DOUT to the next DIN).
 - **Ready-made MAX7219 boards** carry the chip, its resistor, its
   capacitors and the display already: then only their five-pin header is
-  wired, and each board's out header goes to the next one's in.
+  wired, and each board's out header goes to the next one's in. **Not
+  chosen:** the user uses bare MAX7219 chips (`control-panel-pcb.md`).
 - **The display's pins go by segment letter:** MAX7219 SEG A-G and DP to
   the display's A-G and DP, DIG 0-3 to its digits, left to right. The
   common 12-pin 4-digit display (face up, decimal points at the bottom,
@@ -1171,16 +1178,17 @@ power.
 ### Questions for the user
 
 1. ~~The lights in the buttons and switches: sold as 12 V, 5 V, or bare
-   LEDs?~~ **Answered 2026-10-24: 12 V** ("One light", above). Still open:
-   does each have two terminals of its own? The user tests later.
+   LEDs?~~ **Answered 2026-10-24: 12 V, and each on two terminals of its
+   own** ("One light", above).
 2. Are the big round button, Forward and Backward lit?
 3. The panel lighting: what is it (a 12 V strip? how long, or how many
    amps), and should it dim? A ULN2803 channel is rated 500 mA, but near
    that it drops over a volt and heats (datasheet); a strip drawing more
    than a few hundred mA is better on a MOSFET, with a PWM pin of its own
-   (GPIO 13, pin 33) to dim it apart from the rest. **Partly answered
-   2026-10-24:** "panel lights are individual 12v", so not a strip; how
-   many is open, and "don't worry about rest for now" (the user).
+   (GPIO 13, pin 33) to dim it apart from the rest. **Answered
+   2026-10-24:** "panel lights are individual 12v", and no LED strips
+   (`control-panel-pcb.md`), so no MOSFET. How many is open, and "don't
+   worry about rest for now" (the user).
 4. The five status lights: which parts, and what colours? Sold as 12 V,
    by the same answer, if "panel lights" means them.
 5. ~~The displays, once chosen: their pin diagram, for the colon.~~

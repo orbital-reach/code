@@ -2680,9 +2680,10 @@ The teammate's board runs every chip on the Pi's 3.3 V, with one 74HC595
 
 **Known gaps:** nothing is built. No program drives the lights or the
 displays, and none starts at the Pi's boot, which needs the teammate's OK
-(D-048). The teammate's LED tests do not drive GPIO 18. Whether each light
-has two terminals of its own is unchecked; whether the big button, Forward
-and Backward are lit, and what the panel lighting is, are open. The Pi's
+(D-048). The teammate's LED tests do not drive GPIO 18. Every light has
+two terminals of its own and there are no LED strips (the user, in
+`control-panel-pcb.md`); whether the big button, Forward and Backward are
+lit is open. The Pi's
 3.3 V while halted, waking on GPIO 3, the halted Pi's draw and the Pi 1's
 boot time are not measured; Wake-on-LAN on this OptiPlex is untried.
 
