@@ -1,0 +1,103 @@
+# The control panel's PCB (KiCad)
+
+> **STATUS: FORWARD-LOOKING INTENT, and a session handoff (2026-10-25).**
+> Nothing is ordered, built or measured. The user is learning KiCad by
+> drawing the board, with an assistant walking them through it. It
+> records what the user has said, what was recommended but not yet agreed,
+> and how far the walkthrough has got. The circuit itself is in
+> `control-panel.md`: section 9 is the panel as built and measured,
+> section 10 the plan for the lights, displays and key switch. **Read
+> section 10 fresh each time:** another session was still revising it on
+> 2026-10-24 and 25 (the key switch moved to GPIO 3 and the ADC to GPIO 20
+> and 21, both proposed). Its pin tables are not copied here on purpose.
+
+## What the user wants
+
+A printed circuit board to replace the panel's breadboard, so that it is
+more compact and more durable. It is drawn in KiCad by the user. **The user wants a walkthrough, not
+generated files:** explain each step and review their work; do not write
+`.kicad_*` files unless asked. Screenshots or the project files (text)
+are how to see their work.
+
+## Said by the user (2026-10-24)
+
+- **Every lit button and switch has its light on two terminals of its
+  own**, so every light gets its own ULN2803 channel (answers
+  `control-panel.md` s10, question 1).
+- **No LED strips on the panel.** The panel lights are individual 12 V
+  lights, so no MOSFET channel is needed.
+- **The displays use bare MAX7219 chips**, not ready-made boards. So each
+  display needs a small board of its own with its MAX7219 behind it (s10,
+  "Wiring a display"), plus a 5-wire chain from the main board.
+- **Chips go in sockets**, not soldered. Machined (round-pin) sockets
+  recommended. In KiCad, use the footprints whose names end in `_Socket`.
+
+## Recommended, not yet agreed (ask the user)
+
+1. **Board shape:** one main board with the Pi on a 40-pin ribbon. A HAT
+   (65 x 56 mm) is too small for about a dozen DIP chips plus connectors.
+2. **Parts:** through-hole DIP chips (the 74HC165N and 74HC595N are on
+   hand), with the ADS1115 and the buck as breakout boards on female
+   headers.
+3. **Connectors:** locking JST-XH (needs a crimper or pre-crimped leads), or
+   pluggable screw terminals. Not Dupont leads on bare headers. Use one
+   connector per area of the panel: the left switch column, the two
+   3-way knobs, the squares and sliders, the A1-A4 cluster round the knob,
+   the sticks, and the status lights.
+4. **Input mapping:** either keep today's chip pins, so `panel.yaml`'s
+   `wiring:` is unchanged, or tidy them (for example four pins in a row per
+   stick) and update `panel.yaml` and `test_panel.py`'s `MEASURED_*` once.
+   The assistant leaned towards tidy. Either way, re-run
+   `scripts/panel_input_check.py` on the finished board (s9, "Rewiring
+   moves inputs").
+
+Also suggested: empty footprints for a 6th 74HC165 and a 4th 595/ULN2803
+pair; solder jumpers that can move the encoder onto two free GPIOs (s9's
+fix if it misses steps); GPIO 5, 6 and 16 on a header for the teammate; a
+ground plane, with the sliders' ground going back to the ADS1115 on its
+own wire (the 0.38-0.46 V slider floor, s9, cause ESTIMATED). Tell the
+teammate first: the breadboard is theirs.
+
+Package by part, from the part numbers (the suffix is the package):
+
+| Part | KiCad footprint |
+|---|---|
+| 74HC165N, 74HC595N | `Package_DIP:DIP-16_W7.62mm_Socket` |
+| ULN2803A | `DIP-18_W7.62mm_Socket` |
+| 74AHCT125, DIP version (e.g. SN74AHCT125N) | `DIP-14_W7.62mm_Socket` |
+| MAX7219CNG (the narrow DIP) | `DIP-24_W7.62mm_Socket` |
+
+Check any unfamiliar footprint by printing the layout at 1:1 and pressing
+the real part onto the paper.
+
+## Where the walkthrough is (2026-10-25)
+
+The user's KiCad project is on their design computer. It is not in this
+repo yet. `hardware/control_panel_pcb/` was suggested; ask where it is.
+
+Done, on one schematic sheet, as practice:
+- **IR1:** a 74HC165 with the `DIP-16_W7.62mm_Socket` footprint; `+3V3` on
+  pin 16; GND on 8, 15 (CLK INH) and 10 (SER); a no-connect on 7 (QH');
+  labels `IN_LOAD` (pin 1), `IN_CLK` (pin 2), `IR1_QH` (pin 9); an
+  `R_Network08` 10k pull-up network (common pin 1 to `+3V3`, pins 2-9 to
+  inputs A-H, which are chip pins 11, 12, 13, 14, 3, 4, 5, 6); a practice
+  `Conn_01x09` (8 inputs and GND); a 100 nF capacitor; PWR_FLAGs.
+- **The Pi:** `Connector:Raspberry_Pi_2_3` (the same 40-pin header as the
+  Pi 1 B+), with `IN_LOAD` on GPIO 23, `IN_CLK` on GPIO 25, `+3V3` and GND.
+
+ERC now: the warnings are the Pi's unused pins and `IR1_QH`, which waits
+for IR2. The user chose to leave them for later. If the Pi symbol's 3V3
+pin counts as a power output, the PWR_FLAG on `+3V3` has to go (not yet
+seen).
+
+## Next
+
+1. Get the user's answers to questions 1-4 above.
+2. Organise the schematic: probably hierarchical sheets for inputs,
+   outputs, displays and power. KiCad can reuse one sheet several times,
+   which suits the five identical input registers.
+3. Copy IR1 to IR2-IR5 (and the optional 6th), chained QH to SER as in
+   s9. IR5's QH goes to `IN_DATA` on GPIO 24.
+4. The output chain, ADC, '125 and power, from s10 as it stands then.
+5. Footprints for everything, then layout, DRC, Gerbers, and the bring-up
+   order in s10, "Building it, a board at a time".
