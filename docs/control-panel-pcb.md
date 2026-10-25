@@ -32,10 +32,34 @@ are how to see their work.
 - **Chips go in sockets**, not soldered. Machined (round-pin) sockets
   recommended. In KiCad, use the footprints whose names end in `_Socket`.
 
+## Decided by the user (2026-10-25)
+
+- **The machine: the Hive's LPKF ProtoMat S103**, Georgia Tech's ECE
+  makerspace (from the Hive's own page, which the user pasted). It drills
+  and mills double-sided FR4, 18 or 35 um copper (0.5 or 1 oz), free to
+  trained users. **No plated holes.** The Hive's advice: make each via a
+  1 mm hole (not counting the annular ring) with a header pin soldered
+  through, or design without vias. The Hive publishes a DRC file and a
+  CAM file for the machine; neither is in this repo yet. Questions go to
+  hive-pcb@ece.gatech.edu.
+  - What that means here (the assistant's reading, not the Hive's words):
+    a pin joins the top and bottom copper only where it is soldered on
+    both sides. A socket, a terminal block or a box header sits on its
+    top pads, so those can only be soldered underneath: their pins take
+    bottom-layer traces only.
+- **Board shape:** one main board with the Pi on a 40-pin ribbon
+  (recommendation 1 below).
+- **Connectors:** pluggable screw terminals (recommendation 3). The pitch
+  comes from the parts bought.
+- **Input mapping:** "we'll figure this out later" (recommendation 4).
+- **The user's plan:** put the whole circuit into the schematic from their
+  paper wiring, asking along the way, then share it for review.
+
 ## Recommended, not yet agreed (ask the user)
 
 1. **Board shape:** one main board with the Pi on a 40-pin ribbon. A HAT
    (65 x 56 mm) is too small for about a dozen DIP chips plus connectors.
+   **Agreed 2026-10-25.**
 2. **Parts:** through-hole DIP chips (the 74HC165N and 74HC595N are on
    hand), with the ADS1115 and the buck as breakout boards on female
    headers.
@@ -43,13 +67,13 @@ are how to see their work.
    pluggable screw terminals. Not Dupont leads on bare headers. Use one
    connector per area of the panel: the left switch column, the two
    3-way knobs, the squares and sliders, the A1-A4 cluster round the knob,
-   the sticks, and the status lights.
+   the sticks, and the status lights. **Screw terminals, 2026-10-25.**
 4. **Input mapping:** either keep today's chip pins, so `panel.yaml`'s
    `wiring:` is unchanged, or tidy them (for example four pins in a row per
    stick) and update `panel.yaml` and `test_panel.py`'s `MEASURED_*` once.
    The assistant leaned towards tidy. Either way, re-run
    `scripts/panel_input_check.py` on the finished board (s9, "Rewiring
-   moves inputs").
+   moves inputs"). **Left for later, 2026-10-25.**
 
 Also suggested: empty footprints for a 6th 74HC165 and a 4th 595/ULN2803
 pair; solder jumpers that can move the encoder onto two free GPIOs (s9's
