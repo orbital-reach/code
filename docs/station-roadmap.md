@@ -2396,7 +2396,7 @@ Boot and power:
   and the panel goes dark. Only a turn to off counts (a host started by
   its own button with the key off is left alone). The key wired as a
   signal to the panel's board, agreed with the builder. Proposed
-  2026-10-24 (`control-panel.md` s10): the panel's Pi halts with the key
+  2026-10-24 (`control-panel.md` s10, D-049): the panel's Pi halts with the key
   off and the key on GPIO 3 wakes it (the ADC moves to GPIO 20 and 21),
   Wake-on-LAN starts the host, a master switch cuts the 12 V
 - [ ] The monitors
@@ -2416,7 +2416,23 @@ The real panel:
   measured with the checker the same day, every other control unmoved)
 - [ ] Not wired yet (the user, 2026-10-23): the indicator lights, the
   7-segment displays, the key switch. The wiring plan for the lights and
-  displays (2026-10-24, nothing built): `control-panel.md` s10
+  displays (2026-10-24, nothing built): `control-panel.md` s10, D-049.
+  The user is wiring them:
+  - [ ] Three light boards (a 74HC595 and a ULN2803 each), OR1's enable
+    moved from GND to GPIO 18 with a 10 kOhm pull-up; each light tried
+    from 3.3 V before its 595 goes in
+  - [ ] One light's current measured on 12 V, to size the supply
+  - [ ] Three MAX7219 display boards and the 74AHCT125; each display
+    mapped and proved common cathode on the bench first
+  - [ ] A check that lights each output and display in turn, the user
+    naming them: the input checker's twin, piped over SSH like it
+  - [ ] The ground check: the sliders' bottom readings with every light
+    on, then off
+  - [ ] The halt-and-wake check on the Pi as it is (s10, "The key
+    switch"), before the key goes on GPIO 3 and the ADC moves to GPIO 20
+    and 21
+  - [ ] Wake-on-LAN set in the OptiPlex's BIOS, and tried after a
+    shutdown and after a power cut
 - [ ] Re-run the checker after every rewiring: inputs move by accident
 - [ ] Every control measured through the driver, one at a time
   (as `gamepad.md` s2-3); latency; unplugged and plugged back in

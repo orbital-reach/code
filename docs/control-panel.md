@@ -396,7 +396,9 @@ working the controls.
 ### How it reads the controls
 
 From the teammate's wiring diagram (*Capstone Control Board*, a PDF the
-user had) and their scripts:
+user had; on the OptiPlex it is
+`~/Downloads/Capstone Control Board.pdf_6177.pdf`, outside the repo) and
+their scripts:
 
 - **Five 74HC165 shift registers, chained,** read on three GPIO pins:
   GPIO 23 load, GPIO 25 clock, GPIO 24 data. The chain is IR1 -> IR2 -> IR3
@@ -686,10 +688,10 @@ the day; none reached the arm.
 
 Nothing here is built or measured. It is a plan for the user, who is wiring
 the panel's lights, made from the teammate's diagram (section 9) and the
-parts on hand: more 74HC595N and 74HC165N, ULN2803s, 10 kOhm resistors; to
-buy: three MAX7219s, a 12 V supply, and a 5 V supply or a buck from the
-12 V. Figures marked (datasheet) are the makers' published limits;
-ESTIMATED ones are arithmetic, to measure once built.
+parts on hand: more 74HC595N and 74HC165N, ULN2803s, 10 kOhm resistors.
+What to buy is under "Parts", at the end. The decision, with what was
+rejected: D-049. Figures marked (datasheet) are the makers' published
+limits; ESTIMATED ones are arithmetic, to measure once built.
 
 ### What needs lighting (the user, 2026-10-24)
 
@@ -721,8 +723,8 @@ Pi GPIO 17 data   --> OR1 --QH'--> OR2 --QH'--> OR3 --QH'--> (OR4 later)
 Pi GPIO 27 clock  --> pin 11 of every OR
 Pi GPIO 22 latch  --> pin 12 of every OR
 Pi GPIO 18 enable --> pin 13 of every OR, 10 kOhm up to 3.3 V
-                      each OR's 8 outputs --> its own ULN2803 --> the LEDs' minus sides
-                                                                  the LEDs' plus sides <-- +5 V or +12 V
+                      each OR's 8 outputs --> its own ULN2803 --> the lights' minus sides
+                                                                  the lights' plus sides <-- +12 V
 
 Pi GPIO 10, 11, 8 --> 74AHCT125 at 5 V --> MAX7219 #1 --DOUT--> #2 --DOUT--> #3, one per display
 ```
@@ -761,6 +763,21 @@ Pi GPIO 10, 11, 8 --> 74AHCT125 at 5 V --> MAX7219 #1 --DOUT--> #2 --DOUT--> #3,
 ### A 74HC595 and its ULN2803, pin by pin
 
 Each output board is one of each. Pin 1 is beside the notch or dot.
+
+```
+          74HC595                               ULN2803
+        +----U----+                           +----U----+
+    QB  |1      16| VCC                   in1 |1      18| out1
+    QC  |2      15| QA                    in2 |2      17| out2
+    QD  |3      14| SER (data in)         in3 |3      16| out3
+    QE  |4      13| OE (enable)           in4 |4      15| out4
+    QF  |5      12| RCLK (latch)          in5 |5      14| out5
+    QG  |6      11| SRCLK (clock)         in6 |6      13| out6
+    QH  |7      10| SRCLR                 in7 |7      12| out7
+   GND  |8       9| QH' (data out)        in8 |8      11| out8
+        +---------+                       GND |9      10| COM
+                                              +---------+
+```
 
 | 74HC595 pin | Goes to |
 |---|---|
@@ -854,8 +871,10 @@ plus the lights' supplies.
 - **Then the 595 and the chain**, and a check from the Pi that lights one
   output at a time (not yet written: the input checker's twin for the
   lights). The teammate's LED tests do not drive the enable (above).
-- **Before the supplies arrive**, 5 V lights can be tried on the Pi's 5 V
-  pin (pin 2), a few at a time.
+- **Testing the lights needs the 12 V supply**: they are all sold as 12 V,
+  and on 5 V one glows dimly if at all (ESTIMATED).
+- **Measure one light's current** with the meter in series, on 12 V: the
+  12 V supply's size depends on it, and nothing here knows it yet.
 
 ### The displays: three MAX7219s
 
@@ -875,7 +894,39 @@ plus the lights' supplies.
   as a high (its threshold is 2.0 V, datasheet) and puts out 5 V. **It
   must be an HCT or AHCT part:** an HC chip, like the 595s and 165s on
   hand, has the same 3.5 V threshold at 5 V. Nothing goes from the
-  displays back to the Pi, so one direction is enough.
+  displays back to the Pi, so one direction is enough. A small
+  "bidirectional level shifter" board (BSS138 transistors) does the same
+  job.
+- **Why not a spare 74HC595 as the shifter** (the user asked): powered at
+  5 V it needs 3.5 V for a high too, so the problem moves one chip back;
+  powered at 3.3 V its outputs reach only 3.3 V; and it is a shift
+  register, not a pass-through, so every edge the MAX7219 needs would cost
+  a full 8-clock write and a latch.
+- **A stopgap from parts on hand: a spare ULN2803.** GPIO 10, 11 and 8 to
+  three of its inputs, a 10 kOhm from each of those outputs up to +5 V,
+  and the outputs to DIN, CLK and LOAD. It inverts, which the code can
+  undo because it drives the pins itself. The catch: a ULN2803 output never
+  pulls quite to 0 V, perhaps 0.6-0.7 V at this tiny current (ESTIMATED,
+  not a datasheet figure), against the MAX7219's 0.8 V limit for a low.
+  Measure an output switched on before trusting it.
+
+```
+          MAX7219                                74AHCT125
+        +----U----+                             +----U----+
+   DIN  |1      24| DOUT                   1OE  |1      14| VCC
+  DIG0  |2      23| SEG D                   1A  |2      13| 4OE
+  DIG4  |3      22| SEG DP                  1Y  |3      12| 4A
+   GND  |4      21| SEG E                  2OE  |4      11| 4Y
+  DIG6  |5      20| SEG C                   2A  |5      10| 3OE
+  DIG2  |6      19| V+                      2Y  |6       9| 3A
+  DIG3  |7      18| ISET                   GND  |7       8| 3Y
+  DIG7  |8      17| SEG G                       +---------+
+   GND  |9      16| SEG B
+  DIG5  |10     15| SEG F
+  DIG1  |11     14| SEG A
+  LOAD  |12     13| CLK
+        +---------+
+```
 
 | 74AHCT125 pin | Goes to |
 |---|---|
@@ -939,6 +990,9 @@ plus the lights' supplies.
 - **A finished display shows nothing until the Pi sends it something**
   (it starts blank), so its check needs a program on the Pi, like the
   lights' (not yet written).
+- **Before the 5 V buck arrives**, one display can run from the Pi's 5 V
+  pin (pin 2) for a bench test. All three belong on the buck: each
+  MAX7219 can draw up to about 330 mA (datasheet).
 
 ### Power and grounds
 
@@ -949,10 +1003,10 @@ plus the lights' supplies.
   its 10 kOhm).
 - **How big, ESTIMATED, to measure with a meter once built.** On 5 V: the
   Pi 1, a few hundred mA; the MAX7219s, up to about 330 mA each with every
-  segment lit at full brightness (datasheet); 5 V lights at about 10 mA
-  each. A buck rated 3 A or more covers that with room. On 12 V: the buck's
-  own draw (about 1 A for 2 A out), the 12 V lights, and the panel
-  lighting, not yet known.
+  segment lit at full brightness (datasheet); the 74AHCT125, next to
+  nothing. A buck rated 3 A or more covers that with room. On 12 V: the
+  buck's own draw (about 1 A for 2 A out) and the lights, 19-23 times one
+  light's current, not yet measured ("Building it", above).
 - **The Pi from the buck through its micro-USB socket** (a buck with a USB
   output, or a short lead), not into the header's 5 V pin, which skips the
   protection on the Pi's power input.
@@ -1095,6 +1149,11 @@ power.
   slow).
 - Waking on GPIO 3 has not been tried on this Pi, and what a halted Pi
   draws over days is not measured.
+- **A two-minute check before rewiring anything**, on the Pi as it is:
+  `sudo halt`, and wait for the green light to stop; a meter on pin 1
+  should read 3.3 V; then touch pin 5 (GPIO 3) to pin 6 (GND) for a moment,
+  and the Pi should boot. That settles both assumptions above on this Pi.
+  Waking this way is what the pin is for, so nothing is at risk.
 - A power cut while the Pi is running (the key on) can still harm its SD
   card; with the key off it is halted, and safe.
 
@@ -1119,7 +1178,33 @@ power.
    amps), and should it dim? A ULN2803 channel is rated 500 mA, but near
    that it drops over a volt and heats (datasheet); a strip drawing more
    than a few hundred mA is better on a MOSFET, with a PWM pin of its own
-   (GPIO 13, pin 33) to dim it apart from the rest.
-4. The five status lights: which parts, and what colours?
+   (GPIO 13, pin 33) to dim it apart from the rest. **Partly answered
+   2026-10-24:** "panel lights are individual 12v", so not a strip; how
+   many is open, and "don't worry about rest for now" (the user).
+4. The five status lights: which parts, and what colours? Sold as 12 V,
+   by the same answer, if "panel lights" means them.
 5. ~~The displays, once chosen: their pin diagram, for the colon.~~
    **Answered 2026-10-24: no colon.** The bench test maps the pins.
+6. Does switch 1 still decide whether the GUI starts once the key has
+   started the OptiPlex (section 3)? The user said the GUI launches when
+   the OptiPlex is on; with switch 1 on, that is the same thing.
+
+### Parts
+
+To buy, for the plan as it stands:
+
+| Part | How many | For |
+|---|---|---|
+| MAX7219CNG (the DIP chip), with a 24-pin socket | 3 | The displays |
+| 4-digit 7-segment display, **common cathode**, about 0.56 inch, about 2 V a segment | 3 | The displays |
+| 74AHCT125 (or 74HCT125), with a 14-pin socket | 1 | The displays' level shifter |
+| 10 uF electrolytic capacitor | 3 | One per MAX7219 |
+| 100 nF ceramic capacitor (marked 104) | 10 | One per MAX7219, 595 and the '125, and spares |
+| Sockets: 16-pin for the 595s, 18-pin for the ULN2803s | 3 each | The light boards |
+| 12 V supply, its size from one light's measured current | 1 | Everything |
+| 5 V buck, 3 A or more, a USB output is handy for the Pi | 1 | The Pi, the MAX7219s, the '125 |
+| A fuse and holder for the 12 V | 1 | After the supply |
+| A master switch rated for the 12 V's current as DC, or a switched power strip | 1 | Maintenance and long breaks |
+
+On hand already: 74HC595N, 74HC165N, ULN2803, and 10 kOhm resistors,
+which serve as the 595s' enable pull-up and the MAX7219s' ISET resistors.
