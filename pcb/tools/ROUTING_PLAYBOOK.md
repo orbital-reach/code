@@ -87,9 +87,10 @@ log, not from memory.
    DRC throws errors about" (#523, closed unfixed); the command-line route
    returned a routes file missing a trace while the window app routed the
    same board fully (#433); `-mp` ignored in command-line mode (#376); and
-   in 2.x the multi-threaded optimizer's output is "byte-identical to
-   running no optimizer at all" (#811), which argues against the optimizer
-   as the cause of the missing wires.
+   on one 2.x build (commit 4a0ae4b, not 2.1.0) the multi-threaded
+   optimizer's output was "byte-identical to running no optimizer at all"
+   (#811), which, if 2.1.0 is the same, argues against the optimizer as
+   the cause of the missing wires.
 2. **More room**: the board 175 mm tall to about 195 (the Hive's sheet
    allows about 200 on that side): more space inside the input groups and
    the 595/ULN2803 groups, where run 1 crossed holes most. Re-place with

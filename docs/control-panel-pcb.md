@@ -277,9 +277,10 @@ place the footprints from the netlist, and Freerouting to route. What bit:
   net of three pins, had one wire. Run 1's import had 15 unconnected
   items too, not looked into. The cause is NOT established. The first suspect
   was its post-route optimizer, run on 7 threads in both; but Freerouting's
-  own issue #811 says 2.x's multi-threaded optimizer output is
-  "byte-identical to running no optimizer at all", so it cannot have
-  changed the routes. What fits better, from its issue tracker
+  own issue #811 measured a 2.x build (commit 4a0ae4b, not 2.1.0) whose
+  multi-threaded optimizer output was "byte-identical to running no
+  optimizer at all". If 2.1.0 behaves the same, the optimizer did not
+  change the routes; not checked. What fits better, from its issue tracker
   (2026-10-26): #433, the command-line route returning a routes file
   missing a trace while the window app routed the same board fully; and
   #523, on 2.1.0 exactly, a board that "routes 100%" coming out "littered
