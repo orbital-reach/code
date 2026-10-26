@@ -199,6 +199,60 @@ pads), J4 the ADS1115 breakout, J5-J7 the spare light outputs (OUT 8, 16,
 24). Rebuilt from the user's original and checked the same way: ERC 0, the
 netlist check clean, all 118 board parts with footprints.
 
+### Layout traps (2026-10-26)
+
+The first placement and routing pass was scripted: KiCad 10's own Python
+(`python3.11` inside the AppImage, mounted with `--appimage-mount`) to
+place the footprints from the netlist, and Freerouting to route. What bit:
+
+- **Freerouting 2.5.0's command-line build crashes as routing starts, then
+  hangs.** It ran 10 hours after this, and `timeout`'s SIGTERM did not stop
+  it; `timeout -k 30` kills it. No routes are written.
+
+  ```
+  Exception in thread "Thread-1" com.oracle.svm.core.jdk.UnsupportedFeatureError: SerializationConstructorAccessor class not found for declaringClass: app.freerouting.board.model.items.ComponentOutline (targetConstructorClass: java.lang.Object). Usually adding app.freerouting.board.model.items.ComponentOutline to serialization-config.json fixes the problem.
+  ```
+
+  The 2.5.0 jar needs Java 25, and this machine has 21:
+
+  ```
+  java.lang.UnsupportedClassVersionError: app/freerouting/Freerouting has been compiled by a more recent version of the Java Runtime (class file version 69.0), this version of the Java Runtime only recognizes class file versions up to 65.0
+  ```
+
+  The 2.1.0 jar (class file version 65) runs on Java 21 and routed the
+  board: `java -Djava.awt.headless=true -jar freerouting-2.1.0.jar
+  --gui.enabled=false -de in.dsn -do out.ses -mp 60`.
+- **Freerouting sends usage analytics by default, and checks for new
+  versions online** ("New version available: v2.5.0" in its log). Its
+  settings files said `"disable_analytics": false` and
+  `"allow_telemetry": true`: `/tmp/freerouting/freerouting.json` (2.1.0)
+  and `~/.config/freerouting/freerouting.json` (2.5.0). Both set off on
+  2026-10-26, after one routing run had already gone out with them on.
+  The version check has no setting.
+- **KiCad's Specctra export gives every through-hole pad copper on both
+  layers**, whatever the board file says. The pads were made bottom-only in
+  the board (an unplated board is soldered underneath), but the `.dsn` still
+  let the router reach them on top. The fix is a post-processing step on
+  the `.dsn` that removes each component padstack's `F.Cu` shape.
+- **And once a pad has no top copper, the router cannot see its hole on
+  top**: it ran top traces straight over holes that would be drilled
+  through them. KiCad's DRC shows it as shorts, because it treats the holes
+  as plated:
+
+  ```
+  [shorting_items]: Items shorting two nets (nets /OUT 7 and +12V)
+  ```
+
+  Fixed with a top-layer keepout, the size of the pad, on every pin of
+  every footprint image in the `.dsn`.
+- **The router keeps only its own clearance (0.3 mm) from the board edge**;
+  the Hive asks for 1 mm. The `.dsn` boundary is pulled in 0.75 mm.
+- **KiCad 10's `kicad-cli pcb export pdf` has no
+  `--exclude-drawing-sheet`**; leave it out (the sheet is only drawn with
+  `--ibt`).
+- **The scripts live in the session's scratch folder**, so they go when the
+  session does; copies are kept in `pcb/tools/` (untracked, like `pcb/`).
+
 ## Next
 
 1. Get the user's answers to questions 1-4 above.
