@@ -61,3 +61,6 @@ firmware/**/secrets.yaml
 firmware/**/.esphome/
 # PlatformIO build output (firmware/magnet)
 firmware/**/.pio/
+
+# Claude Code personal settings (permission rules)
+.claude/settings.local.json
