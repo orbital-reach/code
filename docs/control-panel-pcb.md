@@ -144,6 +144,21 @@ Asked of the user, not yet done:
   terminals to land their wires.
 - `IN4` is the one label written without a space (`IN 4` elsewhere).
 
+**All of the above applied by the assistant, at the user's request, the
+same evening.** The user's file is kept in
+`pcb/backup-before-fixes-2026-10-25/`. The edit was made on a copy with
+KiCad closed, then checked with `kicad-cli`: ERC 0 (was 26), and a netlist
+check of every intended connection and of no other net moving. The panel's
+own parts keep their symbols, marked exclude from board, and new screw
+terminals carry their wires: J3-J7 (inputs, one per 74HC165), J8-J10
+(`OUT 1`-`OUT 24`, the lights), J11 sliders, J12 key, J13 master switch,
+J14 buck, J15 the ADS1115 breakout (U5 is its chip). Every part on the
+board has a footprint. Assumed, for the user to check: J15's pin order
+(VDD, GND, SCL, SDA, ADDR, ALRT, A0-A3), 3.5 mm terminals, 5x20 mm fuse
+clips, the generic barrel jack, 5 mm capacitor leads. Not done: the
+displays' own boards (asked where they sit), the three-way ground split,
+the page size.
+
 ## Next
 
 1. Get the user's answers to questions 1-4 above.
