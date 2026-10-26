@@ -229,11 +229,26 @@ place the footprints from the netlist, and Freerouting to route. What bit:
   and `~/.config/freerouting/freerouting.json` (2.5.0). Both set off on
   2026-10-26, after one routing run had already gone out with them on.
   The version check has no setting.
-- **KiCad's Specctra export gives every through-hole pad copper on both
-  layers**, whatever the board file says. The pads were made bottom-only in
-  the board (an unplated board is soldered underneath), but the `.dsn` still
-  let the router reach them on top. The fix is a post-processing step on
-  the `.dsn` that removes each component padstack's `F.Cu` shape.
+- **KiCad puts top copper back on every plated pad when it loads a
+  board**, whatever the file says. The pads were saved bottom-only
+  (`(layers "B.Cu" "B.Mask")`, 593 of them: an unplated board is soldered
+  underneath), and the same board loaded and saved again had all 593 at
+  `(layers "*.Cu" "B.Mask")`. So everything that loads it sees top pads:
+  the Specctra export, DRC, and the Gerbers, where they would have been
+  real shorts against top traces. ~~First written as the export's doing;
+  it is the load's (found 2026-10-26).~~ Two fixes: the `.dsn` padstacks
+  lose their `F.Cu` shape before routing, and after routing every plated
+  pad is set to remove unconnected layers
+  (`SetUnconnectedLayerMode(UNCONNECTED_LAYER_MODE_REMOVE_ALL)`), so it
+  keeps copper only on a layer where something meets it, and no top trace
+  meets any. Not before routing: an unrouted pad would then lose both
+  layers. A pad with nothing connected (a socket's unused pin) has no
+  copper at all, so it cannot be soldered; it does not need to be.
+- **Freerouting 2.1.0 ignores both `-mp` and the `max_passes` in its
+  settings**: a run given 80 reached pass 91, and one with `"max_passes":
+  110` loaded reached pass 112. It stops when every connection is routed,
+  or at its `job_timeout` (12 hours), and writes nothing before then. A
+  board it cannot finish never comes out; three runs were stopped that way.
 - **And once a pad has no top copper, the router cannot see its hole on
   top**: it ran top traces straight over holes that would be drilled
   through them. KiCad's DRC shows it as shorts, because it treats the holes
