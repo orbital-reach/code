@@ -276,7 +276,7 @@ place the footprints from the netlist, and Freerouting to route. What bit:
   one ending at a via whose top side is a zero-length wire, and `/IN 7`, a
   net of three pins, had one wire. Run 1's import had 15 unconnected
   items too, not looked into. The cause is NOT established: both ran its post-route optimizer on 7 threads,
-  which is the suspect, and run 8 (optimizer off) is the test. Whatever the
+  which is the suspect, and run 9 (optimizer off) is the test. Whatever the
   router says, count `unconnected_items` in KiCad's DRC of the imported
   board.
 - **The board's size decided whether it routed at all.** At 210 x 154 mm,
@@ -349,7 +349,8 @@ unless marked; times from its log.
 | 5 | 210 x 175, spread | drill + 0.6 mm | multi-threaded, optimizer 7 threads | All routed at pass 56, 13 min, 173 vias (154 after import). 0 shorts once pads drop unconnected layers; 18 unconnected, missing from its file |
 | 6 | 210 x 175 | drill + 0.6 mm | `multi_threading` off, optimizer 1 thread, 20 passes | Stopped at pass 72, 28 min: best 17 unrouted |
 | 7 | run 5's wires on 146 nets kept, 15 to route | drill + 0.6 mm | multi-threaded, optimizer off | Stopped at pass 63, 7 min: best 5 unrouted |
-| 8 | 210 x 175 | drill + 0.6 mm | multi-threaded, optimizer off | Running when this was written |
+| 8 | 210 x 175 | drill + 0.6 mm | multi-threaded, optimizer off | Cut off at pass 15 (52 unrouted) when the session ended at 13:03: a background job dies with its session. No result |
+| 9 | 210 x 175 | drill + 0.6 mm | multi-threaded, optimizer off: run 8 again | Running when this was written |
 
 ## Next
 
