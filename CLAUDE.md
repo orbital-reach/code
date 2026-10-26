@@ -88,7 +88,7 @@ grep -rn "<distinctive words from the error>" docs/ CLAUDE.md
 ```
 
 The traps live in `docs/station-gui-testing.md` section 4, `docs/camera-pi-runbook.md`
-section 5, `docs/remote-power.md` sections 11 and 13 (ESP32 and its tooling) and 15 (the Matter plug and `chip-tool`), `docs/sound.md` section 5 (GStreamer beside ROS, WirePlumber's remembered volumes), the "Evidence"/"trap" paragraphs throughout `docs/station-roadmap.md`, `docs/fiducial-tags.md` section 7 (printed tags: OpenCV's detector and pose solver, and drawn test pictures), `docs/demo-laptop.md` section 7 (the demo laptop's direct cable to the panel Pi), and, for the myCobot arm, the Lessons at the end of `docs/mycobot-teleop-investigation.md`.
+section 5, `docs/remote-power.md` sections 11 and 13 (ESP32 and its tooling) and 15 (the Matter plug and `chip-tool`), `docs/sound.md` section 5 (GStreamer beside ROS, WirePlumber's remembered volumes), the "Evidence"/"trap" paragraphs throughout `docs/station-roadmap.md`, `docs/fiducial-tags.md` section 7 (printed tags: OpenCV's detector and pose solver, and drawn test pictures), `docs/demo-laptop.md` section 7 (the demo laptop's direct cable to the panel Pi), "Layout traps" in `docs/control-panel-pcb.md` (KiCad, its Python, and Freerouting, for the panel's PCB), and, for the myCobot arm, the Lessons at the end of `docs/mycobot-teleop-investigation.md`.
 
 **This is written here because it has already failed.** On 2026-09-29 a session
 re-derived three traps that were sitting in these files, in one sitting:

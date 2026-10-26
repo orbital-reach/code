@@ -1,7 +1,9 @@
 # The control panel's PCB (KiCad)
 
 > **STATUS: FORWARD-LOOKING INTENT, and a session handoff (2026-10-25).**
-> Nothing is ordered, built or measured. The user is learning KiCad by
+> Nothing is ordered, built or measured. **Except** "Layout traps" and
+> "Routing runs" (2026-10-26), which are EMPIRICAL: what KiCad and
+> Freerouting did, from their logs and DRC reports. The user is learning KiCad by
 > drawing the board, with an assistant walking them through it. It
 > records what the user has said, what was recommended but not yet agreed,
 > and how far the walkthrough has got. The circuit itself is in
@@ -245,28 +247,109 @@ place the footprints from the netlist, and Freerouting to route. What bit:
   layers. A pad with nothing connected (a socket's unused pin) has no
   copper at all, so it cannot be soldered; it does not need to be.
 - **Freerouting 2.1.0 ignores both `-mp` and the `max_passes` in its
-  settings**: a run given 80 reached pass 91, and one with `"max_passes":
-  110` loaded reached pass 112. It stops when every connection is routed,
-  or at its `job_timeout` (12 hours), and writes nothing before then. A
-  board it cannot finish never comes out; three runs were stopped that way.
+  settings**: a run given 80 was at pass 95 when stopped, and one with
+  `"max_passes": 110` loaded was at pass 118. It stops when every
+  connection is routed, or at its `job_timeout` (12 hours), and writes
+  nothing before then. A board it cannot finish never comes out; five runs
+  were stopped that way ("Routing runs", below).
 - **And once a pad has no top copper, the router cannot see its hole on
   top**: it ran top traces straight over holes that would be drilled
-  through them. KiCad's DRC shows it as shorts, because it treats the holes
-  as plated:
+  through them. KiCad's DRC shows it as shorts:
 
   ```
   [shorting_items]: Items shorting two nets (nets /OUT 7 and +12V)
   ```
 
-  Fixed with a top-layer keepout, the size of the pad, on every pin of
-  every footprint image in the `.dsn`.
+  Fixed with a top-layer keepout on every pin of every footprint image in
+  the `.dsn`, **the drill plus 0.6 mm** (1.4 mm for a socket pin), from
+  `drills.json`. Keepouts the size of the pad (2.4 mm on the sockets) shut
+  the top layer out from between neighbouring pins, and that run stalled
+  at 20 unrouted (run 2). The router keeps its 0.3 mm clearance from a
+  keepout too: measured on run 5, no top trace came nearer than 0.60 mm to
+  a hole's edge.
 - **The router keeps only its own clearance (0.3 mm) from the board edge**;
   the Hive asks for 1 mm. The `.dsn` boundary is pulled in 0.75 mm.
+- **Freerouting's "0 unrouted" is not the check: its routes file can be
+  missing wires.** Run 5 reported everything routed, and KiCad's DRC of the
+  imported board found 18 unconnected items. They were in Freerouting's own
+  file, not lost on import: `/IN 31` came out as two pieces 29 mm apart,
+  one ending at a via whose top side is a zero-length wire, and `/IN 7`, a
+  net of three pins, had one wire. Run 1's import had 15 unconnected
+  items too, not looked into. The cause is NOT established: both ran its post-route optimizer on 7 threads,
+  which is the suspect, and run 8 (optimizer off) is the test. Whatever the
+  router says, count `unconnected_items` in KiCad's DRC of the imported
+  board.
+- **The board's size decided whether it routed at all.** At 210 x 154 mm,
+  with the holes kept out on top, the best any run did was 3 unrouted at
+  pass 95, never finishing (runs 3 and 4). At 210 x 175, with the input
+  groups, the 595/ULN2803 pairs and the MAX7219s spread apart, it routed
+  completely by pass 56 (run 5). Where to spread came from run 1, routed
+  with no hole keepouts: of the places its top traces crossed a hole, about
+  60 were in the input groups (pads, resistor networks, 165s), 25 at the
+  595/ULN2803 pairs, 15 at the MAX7219s and the Pi header. Width is the
+  limit, not height: 210 mm is nearly the Hive's 229 mm sheet.
+- **Turning Freerouting's `multi_threading` flag off made routing worse,
+  not just slower**: the same board as run 5 was at 17 unrouted after 72
+  passes and 28 minutes (run 6). One run each way, so a single case.
+- **Re-routing only the broken nets stalled too**: with 146 nets' wires
+  kept and 15 nets to route, its best after 63 passes was 5 unrouted
+  (run 7).
+- **A background run that hangs sends no notification.** The 2.5.0 build
+  sat hung for 10 hours before anyone looked. Wrap every run in
+  `timeout -k 30 <seconds>`.
+- **Freerouting keeps its settings outside the project**:
+  `/tmp/freerouting/freerouting.json` (2.1.0: `router.scoring.via_costs`,
+  `router.max_passes`, `router.optimizer`, `feature_flags.multi_threading`,
+  and the analytics switches) and `~/.config/freerouting/` (2.5.0).
+- **KiCad 10's Python: deleting tracks one by one breaks the board's track
+  list.** After `board.Remove(t)` in a loop, the next `GetTracks()` fails:
+
+  ```
+  TypeError: 'SwigPyObject' object is not iterable
+  ```
+
+  Filter the Freerouting `.ses` file by net instead, then import it.
+- **KiCad 10's Python: `fp.GetFPID().Format()` no longer takes no
+  arguments**:
+
+  ```
+  TypeError: Wrong number or type of arguments for overloaded function 'LIB_ID_Format'.
+  ```
+
+  Use `GetLibNickname()` and `GetLibItemName()`.
+- **`kicad-cli pcb drc --format json` gives every item's uuid**, so a script
+  can remove exactly the dangling vias and tracks KiCad names
+  (`pcb/tools/cleanup.py`).
+- **Copy each symbol's fields onto its footprint** (Description, Datasheet,
+  `Sim.Pins`), and clear the exclude-from-BOM flag KiCad's
+  `Connector_Wire` footprints carry: without both, the schematic parity
+  check gave 183 warnings, and with them 0.
+- **Copper labels near the edge break the 1 mm rule**: fallback positions
+  above the top row of pads fell off the board. Labels are now kept 2.5 mm
+  inside.
+- **`solder_mask_bridge` warnings appear once pads drop their unconnected
+  layers.** The Hive applies no soldermask, so they do not matter here.
 - **KiCad 10's `kicad-cli pcb export pdf` has no
   `--exclude-drawing-sheet`**; leave it out (the sheet is only drawn with
   `--ibt`).
 - **The scripts live in the session's scratch folder**, so they go when the
   session does; copies are kept in `pcb/tools/` (untracked, like `pcb/`).
+
+### Routing runs (2026-10-26)
+
+All Freerouting 2.1.0 on Java 21, from the bottom-only `.dsn`, via cost 50
+unless marked; times from its log.
+
+| Run | Board | Top keepouts | Settings | Result |
+|---|---|---|---|---|
+| 1 | 210 x 154 | none | multi-threaded, optimizer 7 threads | All routed at pass 53, 9 min, 176 vias (157 after import). Traces over holes (88 shorts), 15 unconnected after import |
+| 2 | 210 x 154 | pad size | via cost 150 | Stopped at pass 55, 20 min: best 20 unrouted |
+| 3 | 210 x 154 | drill + 0.6 mm | `-mp 80` | Stopped at pass 95, 16 min: best 3 unrouted |
+| 4 | 210 x 154 | drill + 0.6 mm | `max_passes` 110 | Stopped at pass 118, 25 min: best 8 unrouted |
+| 5 | 210 x 175, spread | drill + 0.6 mm | multi-threaded, optimizer 7 threads | All routed at pass 56, 13 min, 173 vias (154 after import). 0 shorts once pads drop unconnected layers; 18 unconnected, missing from its file |
+| 6 | 210 x 175 | drill + 0.6 mm | `multi_threading` off, optimizer 1 thread, 20 passes | Stopped at pass 72, 28 min: best 17 unrouted |
+| 7 | run 5's wires on 146 nets kept, 15 to route | drill + 0.6 mm | multi-threaded, optimizer off | Stopped at pass 63, 7 min: best 5 unrouted |
+| 8 | 210 x 175 | drill + 0.6 mm | multi-threaded, optimizer off | Running when this was written |
 
 ## Next
 
