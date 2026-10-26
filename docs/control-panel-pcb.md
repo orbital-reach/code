@@ -296,7 +296,11 @@ place the footprints from the netlist, and Freerouting to route. What bit:
   (run 7).
 - **A background run that hangs sends no notification.** The 2.5.0 build
   sat hung for 10 hours before anyone looked. Wrap every run in
-  `timeout -k 30 <seconds>`.
+  `timeout -k 30 <seconds>`. **Nor does one that stalls**: runs 3, 4 and 6
+  were found stuck only because the user asked. Each run now has
+  `pcb/tools/watch_route.sh` under Claude Code's Monitor tool: a line every
+  5 minutes, and a last line (done, ended, dead, or no better for 15
+  minutes) naming the step of `pcb/tools/ROUTING_PLAYBOOK.md` to follow.
 - **Freerouting keeps its settings outside the project**:
   `/tmp/freerouting/freerouting.json` (2.1.0: `router.scoring.via_costs`,
   `router.max_passes`, `router.optimizer`, `feature_flags.multi_threading`,

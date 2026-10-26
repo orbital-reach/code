@@ -1,0 +1,85 @@
+# Routing playbook: what to do when a routing run ends
+
+For the session (or person) running Freerouting on the panel board. Every
+run is watched by `watch_route.sh`, whose last line names a section
+below. Follow it, then start the next run and its watcher, without waiting
+to be asked. The history of every run, and why each setting is what it is,
+is in `docs/control-panel-pcb.md`, "Layout traps" and "Routing runs":
+read those first, and never repeat a run already in that table.
+
+## Starting a run
+
+```bash
+cd <layout dir>      # 2026-10-26: the session scratchpad's layout/ folder
+timeout -k 30 2700 java -Djava.awt.headless=true -jar <freerouting jar> \
+  --gui.enabled=false -de <bottom-only .dsn> -do <out>.ses > <log> 2>&1; echo "EXIT $?" >> <log>
+```
+
+in the background (Bash `run_in_background`), then arm the watcher with
+the Monitor tool, timeout 30 minutes, and re-arm it if it expires first:
+
+```bash
+pcb/tools/watch_route.sh <log> <out>.ses <tag> 15
+```
+
+`timeout -k` matters: one Freerouting build ignored SIGTERM and sat hung
+for 10 hours. Freerouting 2.1.0's settings live in
+`/tmp/freerouting/freerouting.json`; check `disable_analytics` is still
+`true` before each run.
+
+## Done
+
+The routes file exists. Freerouting saying "0 unrouted" proves nothing:
+run 5 said it and its file was missing pieces of 15 nets.
+
+1. `finish_board.py <placed board> <out>.ses <routed board>`: imports the
+   routes, sets every plated pad to remove unconnected layers, labels,
+   pours.
+2. `kicad-cli pcb drc --severity-all --schematic-parity --format json` on a
+   copy beside the project file. Count `unconnected_items`, and the
+   `shorting_items` and `clearance` violations.
+3. **All three 0:** run `cleanup.py` with that report until it removes
+   nothing, DRC again, render a picture, back up `pcb/pcb.kicad_pcb` and
+   install the new one, commit, show the user.
+4. **Unconnected items:** check one broken net in the `.ses` itself (as on
+   2026-10-26: a net in pieces, a via leading nowhere). If the file has the
+   gap, the router wrote it broken: next attempt from the ladder. If the
+   file is whole, the import lost it: that is new, so stop and report.
+
+## Stalled, or No routes
+
+The run will never finish (2.1.0 writes nothing until every connection is
+routed). Stop it (TaskStop on the run's task) and look at the trend in the
+watcher's line:
+
+- **Fell fast, then flat at a handful:** a few connections cannot get
+  through. More room, or a different router, not more time.
+- **Still falling slowly when it stalled:** give the same run longer (a
+  25-minute stall limit) once, then treat it as flat.
+- **Never fell below about 20:** the setup is wrong (keepouts too large,
+  as in run 2): check the `.dsn` before trying anything else.
+
+Then the next attempt from the ladder.
+
+## The ladder
+
+In order; skip any already tried; record each in "Routing runs" from its
+log, not from memory.
+
+1. **Freerouting 1.9.0**, same `.dsn`. Both faults seen so far (missing
+   wires, ignored pass limits) were in 2.x, and 1.9.0 is the version
+   KiCad's own Freerouting plugin used for years. It runs on Java 17 and
+   up; turn its analytics off with `-da`.
+2. **More room**: the board 175 mm tall to about 195 (the Hive's sheet
+   allows about 200 on that side): more space inside the input groups and
+   the 595/ULN2803 groups, where run 1 crossed holes most. Re-place with
+   `make_board.py`, re-export, bottom-only, route with whichever router did
+   best.
+3. **Repair**: take a complete run whose file had gaps, keep its whole nets,
+   and route only the broken ones (run 7 tried this on the 175 mm board and
+   stalled at 5).
+4. **Stop and report** after three new attempts without a clean board:
+   what was tried and what each did, and the two manual ways on: the
+   Freerouting window app (it can save at any point; load the bottom-only
+   `.dsn`, never KiCad's own export), or the last few nets by hand in
+   KiCad's router.
