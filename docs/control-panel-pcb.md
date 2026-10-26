@@ -114,6 +114,36 @@ for IR2. The user chose to leave them for later. If the Pi symbol's 3V3
 pin counts as a power output, the PWR_FLAG on `+3V3` has to go (not yet
 seen).
 
+### The whole schematic, first pass (2026-10-25 evening)
+
+The user drew everything on one sheet in `pcb/` at the repo's root
+(KiCad 10.0.7; untracked; the drawing runs past the edges of its A4
+page). Its `.history/` holds a git repository of KiCad's own: keep it out
+of any commit. Reviewed from a netlist that `kicad-cli` (inside the
+running AppImage) exported from a copy, so nothing in `pcb/` was touched.
+Right, against section 10: both shift-register chains and their Pi pins,
+the enable on GPIO 18, the key on GPIO 3 to GND, the ADC on GPIO 20/21,
+the '125's wiring, and every display's segment and digit pins.
+
+Asked of the user, not yet done:
+- **Duplicate references:** U1 (the ADS1115 and the first ULN2803) and C4
+  (a 100 nF and all five units of the '125). The netlist kept one of
+  each, so that ULN2803 and the whole '125 were missing from it.
+- **The pull-up networks' common pins are on GND**, not +3.3V: every input
+  would read pressed.
+- **The 595s' 100 nF capacitors are in series with VCC** (C1-C3), so the
+  595s get no power; the MAX7219s' 100 uF and 100 nF are in series with
+  each other. The 165s have no 100 nF at all.
+- **The sliders' ends are joined to each other and nothing else.**
+- **The master switch has one side on +12V and the other on nothing**; the
+  jack feeds +12V directly. No fuse, no buck, no source for +5V, and no
+  PWR_FLAG on +12V, +5V or +3.3V.
+- No 10 kOhm pull-up on the enable line (section 10).
+- The ADS1115 is the bare TSSOP-10 chip, not the breakout; the panel's
+  switches, lights, sliders and displays are on-board symbols with no
+  terminals to land their wires.
+- `IN4` is the one label written without a space (`IN 4` elsewhere).
+
 ## Next
 
 1. Get the user's answers to questions 1-4 above.
