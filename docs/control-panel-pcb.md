@@ -17,7 +17,9 @@ A printed circuit board to replace the panel's breadboard, so that it is
 more compact and more durable. It is drawn in KiCad by the user. **The user wants a walkthrough, not
 generated files:** explain each step and review their work; do not write
 `.kicad_*` files unless asked. Screenshots or the project files (text)
-are how to see their work.
+are how to see their work. (On 2026-10-25 the user asked for the
+schematic's fixes to be made, and they were: see "Where the walkthrough
+is".)
 
 ## Said by the user (2026-10-24)
 
@@ -29,6 +31,8 @@ are how to see their work.
 - **The displays use bare MAX7219 chips**, not ready-made boards. So each
   display needs a small board of its own with its MAX7219 behind it (s10,
   "Wiring a display"), plus a 5-wire chain from the main board.
+  **Superseded 2026-10-25:** the MAX7219s stay on the main board, and each
+  display is wired to it by its 12 pins (below).
 - **Chips go in sockets**, not soldered. Machined (round-pin) sockets
   recommended. In KiCad, use the footprints whose names end in `_Socket`.
 
@@ -40,8 +44,25 @@ are how to see their work.
   trained users. **No plated holes.** The Hive's advice: make each via a
   1 mm hole (not counting the annular ring) with a header pin soldered
   through, or design without vias. The Hive publishes a DRC file and a
-  CAM file for the machine; neither is in this repo yet. Questions go to
+  CAM file for the machine. The DRC file is in `pcb/pcb-hive-minimum.dru`
+  (from the user, 2026-10-25): an **Eagle** rules file, which KiCad cannot
+  load, so its values go into KiCad's Board Setup by hand. Questions go to
   hive-pcb@ece.gatech.edu.
+  - **From the Hive's wiki (pasted by the user, 2026-10-25).** Copper is
+    etched by the LPKF ProtoLaser U4; the ProtoMat drills and cuts the
+    board out. FR4 is 1.55 mm. Recommended minimums: trace 0.25 mm,
+    spacing 0.15 mm, isolation round a copper pour 0.75 mm, drill 0.4 mm
+    (the wiki's mil figures beside these disagree with them; the mm ones
+    are the larger). The `.dru` file adds 40 mil (1.02 mm) from copper to
+    the board edge, and says to design above its minimums. Silkscreen and
+    soldermask are not supported: labels have to be copper. "A very large
+    board with lots of copper removed can take over 4 hours", and a
+    non-PI can book 4 hours per tool per day, so a copper pour (less to
+    etch) matters on a big board. The wiki's capabilities paragraph says
+    "fully-plated vias", but its process guide is "Double sided, no
+    plating" and it says the Hive does not support electroplating now.
+    The largest board is not stated; a laser tip mentions 8 x 12 inch
+    sheets. Ask a PI.
   - What that means here (the assistant's reading, not the Hive's words):
     a pin joins the top and bottom copper only where it is soldered on
     both sides. A socket, a terminal block or a box header sits on its
@@ -50,7 +71,15 @@ are how to see their work.
 - **Board shape:** one main board with the Pi on a 40-pin ribbon
   (recommendation 1 below).
 - **Connectors:** pluggable screw terminals (recommendation 3). The pitch
-  comes from the parts bought.
+  comes from the parts bought. **Superseded the same day:** the panel's
+  wires solder straight to the board. Daisy-chaining the returns is not
+  simple, since the buttons differ and some come prewired (the user), and a
+  return screw per control would need about 130 screws of board edge. So
+  every control has its own pads: its signal and its return (GND for an
+  input, +12V for a light).
+- **The displays sit off the board, the MAX7219s on it** (the user,
+  2026-10-25). Each display takes 12 wires (8 segments, 4 digits); how is
+  not settled ("jumper wires maybe").
 - **Input mapping:** "we'll figure this out later" (recommendation 4).
 - **The user's plan:** put the whole circuit into the schematic from their
   paper wiring, asking along the way, then share it for review.
@@ -158,6 +187,17 @@ board has a footprint. Assumed, for the user to check: J15's pin order
 clips, the generic barrel jack, 5 mm capacitor leads. Not done: the
 displays' own boards (asked where they sit), the three-way ground split,
 the page size.
+
+**Then the terminals gave way to solder pads (the user's choice, the same
+evening).** Each panel part's footprint is now the pads its wires solder
+to: switches and lights `SolderWire-0.5sqmm_1x02` (pad 1, the square one,
+is a light's minus side), sliders `_1x03` (1 = +3.3V end, 2 = wiper,
+3 = GND end), displays `PinHeader_1x12_P2.54mm` numbered as the display's
+own pins, so the parts stay where the user drew them and the board gets
+their pads. The screw terminals are gone; what is left: J3 the buck (4
+pads), J4 the ADS1115 breakout, J5-J7 the spare light outputs (OUT 8, 16,
+24). Rebuilt from the user's original and checked the same way: ERC 0, the
+netlist check clean, all 118 board parts with footprints.
 
 ## Next
 
