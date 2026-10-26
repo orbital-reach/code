@@ -303,6 +303,16 @@ place the footprints from the netlist, and Freerouting to route. What bit:
 - **Re-routing only the broken nets stalled too**: with 146 nets' wires
   kept and 15 nets to route, its best after 63 passes was 5 unrouted
   (run 7).
+- **Freerouting 1.9.0 opens a window, and from the VS Code shell it dies
+  at once** (exit 127), like RViz and the station
+  (`docs/station-gui-testing.md` s4, found there by grepping the error):
+
+  ```
+  java: symbol lookup error: /snap/core20/current/lib/x86_64-linux-gnu/libpthread.so.0: undefined symbol: __libc_pthread_init, version GLIBC_PRIVATE
+  ```
+
+  2.1.0 was run headless and never met it. Launch it through `env -i`,
+  as that section says (the playbook's command does).
 - **A background run that hangs sends no notification.** The 2.5.0 build
   sat hung for 10 hours before anyone looked. Wrap every run in
   `timeout -k 30 <seconds>`. **Nor does one that stalls**: runs 3, 4 and 6

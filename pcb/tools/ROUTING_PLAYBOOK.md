@@ -72,12 +72,18 @@ log, not from memory.
    up (its classes are version 61):
 
    ```bash
-   timeout -k 30 2700 java -jar freerouting-1.9.0.jar -de <bottom-only .dsn> \
+   env -i HOME="$HOME" USER="$USER" PATH=/usr/local/bin:/usr/bin:/bin \
+     XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=wayland DISPLAY=:0 \
+     XAUTHORITY="$(systemctl --user show-environment | sed -n 's/^XAUTHORITY=//p')" \
+     timeout -k 30 2700 java -jar freerouting-1.9.0.jar -de <bottom-only .dsn> \
      -do <out>.ses -mp 100 -mt 0 -da -dct 0 > <log> 2>&1; echo "EXIT $?" >> <log>
    ```
 
    No headless flag: 1.9.0 is a window program at heart, and its window
-   opens on the desktop. `-mt 0` turns its optimizer off, `-da` its
+   opens on the desktop. Hence `env -i`: from a VS Code shell a window
+   program dies with `symbol lookup error ... __libc_pthread_init`
+   (`docs/station-gui-testing.md` s4). It still checks online for a newer
+   version; `-da` stops only its analytics. `-mt 0` turns its optimizer off, `-da` its
    analytics, `-dct 0` stops dialogs waiting. Its README does not say it
    exits after saving, so the watcher also counts a routes file unchanged
    for 2 minutes as done.
