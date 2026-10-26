@@ -31,6 +31,12 @@ while true; do
     fi
     exit 0
   fi
+  # Freerouting 1.9.0 is a window app at heart, and its README does not say
+  # it exits after saving: a routes file unchanged for 2 minutes is done.
+  if [ -s "$SES" ] && [ $((now - $(stat -c %Y "$SES"))) -ge 120 ]; then
+    echo "DONE ($TAG): routes written at $pass after $mins min, router still running (stop it); trend of best unrouted every 5 min: $trend $best. ACTION: playbook 'Done'"
+    exit 0
+  fi
   if ! ps -C java -o pid= >/dev/null 2>&1; then
     sleep 10
     grep -q '^EXIT' "$LOG" 2>/dev/null && continue

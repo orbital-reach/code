@@ -275,8 +275,16 @@ place the footprints from the netlist, and Freerouting to route. What bit:
   file, not lost on import: `/IN 31` came out as two pieces 29 mm apart,
   one ending at a via whose top side is a zero-length wire, and `/IN 7`, a
   net of three pins, had one wire. Run 1's import had 15 unconnected
-  items too, not looked into. The cause is NOT established: both ran its post-route optimizer on 7 threads,
-  which is the suspect, and run 9 (optimizer off) is the test. Whatever the
+  items too, not looked into. The cause is NOT established. The first suspect
+  was its post-route optimizer, run on 7 threads in both; but Freerouting's
+  own issue #811 says 2.x's multi-threaded optimizer output is
+  "byte-identical to running no optimizer at all", so it cannot have
+  changed the routes. What fits better, from its issue tracker
+  (2026-10-26): #433, the command-line route returning a routes file
+  missing a trace while the window app routed the same board fully; and
+  #523, on 2.1.0 exactly, a board that "routes 100%" coming out "littered
+  with stubs of tracks that KiCad DRC throws errors about", closed
+  unfixed. Hence 1.9.0 next (`pcb/tools/ROUTING_PLAYBOOK.md`). Whatever the
   router says, count `unconnected_items` in KiCad's DRC of the imported
   board.
 - **The board's size decided whether it routed at all.** At 210 x 154 mm,

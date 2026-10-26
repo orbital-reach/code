@@ -69,7 +69,27 @@ log, not from memory.
 1. **Freerouting 1.9.0**, same `.dsn`. Both faults seen so far (missing
    wires, ignored pass limits) were in 2.x, and 1.9.0 is the version
    KiCad's own Freerouting plugin used for years. It runs on Java 17 and
-   up; turn its analytics off with `-da`.
+   up (its classes are version 61):
+
+   ```bash
+   timeout -k 30 2700 java -jar freerouting-1.9.0.jar -de <bottom-only .dsn> \
+     -do <out>.ses -mp 100 -mt 0 -da -dct 0 > <log> 2>&1; echo "EXIT $?" >> <log>
+   ```
+
+   No headless flag: 1.9.0 is a window program at heart, and its window
+   opens on the desktop. `-mt 0` turns its optimizer off, `-da` its
+   analytics, `-dct 0` stops dialogs waiting. Its README does not say it
+   exits after saving, so the watcher also counts a routes file unchanged
+   for 2 minutes as done.
+
+   Why, from Freerouting's issue tracker (2026-10-26): on 2.1.0 a board
+   that "routes 100%" came out "littered with stubs of tracks that KiCad
+   DRC throws errors about" (#523, closed unfixed); the command-line route
+   returned a routes file missing a trace while the window app routed the
+   same board fully (#433); `-mp` ignored in command-line mode (#376); and
+   in 2.x the multi-threaded optimizer's output is "byte-identical to
+   running no optimizer at all" (#811), which argues against the optimizer
+   as the cause of the missing wires.
 2. **More room**: the board 175 mm tall to about 195 (the Hive's sheet
    allows about 200 on that side): more space inside the input groups and
    the 595/ULN2803 groups, where run 1 crossed holes most. Re-place with
