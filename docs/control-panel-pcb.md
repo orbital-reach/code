@@ -303,6 +303,30 @@ place the footprints from the netlist, and Freerouting to route. What bit:
 - **Re-routing only the broken nets stalled too**: with 146 nets' wires
   kept and 15 nets to route, its best after 63 passes was 5 unrouted
   (run 7).
+- **KiCad's Python reads a board's rules from the project file of the same
+  name.** `LoadBoard('placed.kicad_pcb')` beside only a `pcb.kicad_pro`
+  gets KiCad's defaults (0.2 mm tracks, 0.6 mm vias with 0.3 mm holes, no
+  Power class), and exports them to the `.dsn`; `SaveBoard` then writes a
+  `placed.kicad_pro` holding those defaults. Run 7 and run 11 routed with
+  them. Copy `pcb.kicad_pro` to `<name>.kicad_pro` before loading a
+  renamed board, and check the `.dsn` for `Via[0-1]_2000:1000_um` and
+  `(class Power` before routing.
+- **Nothing fits between the Pi header's pins.** Its pads are 1.7 mm on
+  2.54 mm, which leaves 0.84 mm between neighbours, along a column and
+  across the two; a 0.3 mm track with 0.3 mm clearance either side needs
+  0.90. So each column can only escape to its own side or round the ends.
+  With the header 6 mm from the board edge, the left column's side had
+  room for about five tracks (ESTIMATED, arithmetic: about 3 mm of strip
+  inside the 1 mm edge rule, at 0.6 mm a track) for about a dozen used
+  pins, and the last two
+  connections (runs 10 and 12) were both left-column pins. The sockets'
+  long pads are 1.6 mm along the row, which leaves 0.94 mm: one track
+  fits. Run 13 moves the header 10 mm in.
+- **Freerouting 1.9.0, against 2.1.0 on the same `.dsn` (one run each):**
+  it finished and exited by itself in 16 minutes (run 10), with fewer vias
+  (122 against 154) and no dangling vias or stubs, where both 2.1.0 runs
+  that produced routes (1 and 5) had them. But its log has no pass count and never says what it left
+  unrouted, so only KiCad's DRC tells.
 - **Freerouting 1.9.0 opens a window, and from the VS Code shell it dies
   at once** (exit 127), like RViz and the station
   (`docs/station-gui-testing.md` s4, found there by grepping the error):
@@ -371,9 +395,13 @@ unless marked; times from its log.
 | 4 | 210 x 154 | drill + 0.6 mm | `max_passes` 110 | Stopped at pass 118, 25 min: best 8 unrouted |
 | 5 | 210 x 175, spread | drill + 0.6 mm | multi-threaded, optimizer 7 threads | All routed at pass 56, 13 min, 173 vias (154 after import). 0 shorts once pads drop unconnected layers; 18 unconnected, missing from its file |
 | 6 | 210 x 175 | drill + 0.6 mm | `multi_threading` off, optimizer 1 thread, 20 passes | Stopped at pass 72, 28 min: best 17 unrouted |
-| 7 | run 5's wires on 146 nets kept, 15 to route | drill + 0.6 mm | multi-threaded, optimizer off | Stopped at pass 63, 7 min: best 5 unrouted |
+| 7 | run 5's wires on 146 nets kept, 15 to route | drill + 0.6 mm | multi-threaded, optimizer off | Stopped at pass 63, 7 min: best 5 unrouted. **Not a valid test:** exported from a renamed board, so with KiCad's default rules (0.6 mm vias, 0.2 mm tracks, no Power class), found 2026-10-26 evening |
 | 8 | 210 x 175 | drill + 0.6 mm | multi-threaded, optimizer off | Cut off at pass 15 (52 unrouted) when the session ended at 13:03: a background job dies with its session. No result |
-| 9 | 210 x 175 | drill + 0.6 mm | multi-threaded, optimizer off: run 8 again | Running when this was written |
+| 9 | 210 x 175 | drill + 0.6 mm | multi-threaded, optimizer off: run 8 again | Stopped at pass 79, 38 min: best 5 unrouted, flat for 15 min |
+| 10 | 210 x 175 | drill + 0.6 mm | **Freerouting 1.9.0**, `-mp 100 -mt 0 -da`, through `env -i` | Finished in 15 min 54 s and exited. In KiCad: 122 vias, no dangling items, 0 shorts, 0 clearance, 2 unconnected (Pi GPIO 10 to the '125, and the Pi header's GND pin 25), which its log never mentions |
+| 11 | run 10's routes, 2 to route | drill + 0.6 mm | 1.9.0 | Routed both in 3 s, but with 0.6 mm vias and 0.2 mm tracks: KiCad's default rules again (the renamed-board trap). Not used |
+| 12 | run 10's routes, 2 to route | drill + 0.6 mm | 1.9.0, the board's own rules | 10 s: could not route either |
+| 13 | 210 x 175, Pi header 10 mm in from the edge | drill + 0.6 mm | 1.9.0 | Running when this was written |
 
 ## Next
 
