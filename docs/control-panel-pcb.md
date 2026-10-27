@@ -97,7 +97,9 @@ is".)
   soldered directly to the board"). So the supply, its inline fuse and the
   master switch are wiring; the schematic keeps J2, F1 and SW42 to show
   that path, excluded from the board, and J8 "12V in" takes the wires
-  after the switch (`SolderWire-1sqmm` pads, 1.75 mm holes).
+  after the switch (`SolderWire-1sqmm` pads, 1.75 mm holes). **The fuse
+  part was superseded the same evening**: "maybe add the fuse if its not
+  there already". F1 is on the board now (below).
 - **Size:** "8x6 is fine", "no pressing need for it to be tiny".
 - **Routing:** the assistant does the first pass ("you do a first placement
   and routing pass for me to review"), and "do what you feel is best".
@@ -113,8 +115,22 @@ is".)
   own 0.3 mm track, about 1 A. The whole 12 V supply about 2 A at worst
   (the lights, and the buck feeding three MAX7219s at up to about 0.33 A
   each at full brightness, datasheet, and the Pi): a 3 A (36 W) supply
-  and a 3 A slow-blow inline fuse leave room. Measure one light to
+  and a 3 A slow-blow fuse (F1) leave room. Measure one light to
   replace the 50 mA.
+- **Single resistors, not networks** ("lets do single resisotrs", that
+  evening, on learning that a network is one part): the five 9-pin
+  networks are now 40 10k resistors, R101-R140, R1nn pulling up IN nn. In
+  the schematic each sits where its network pin was, with a bus to +3.3V
+  where the common pin was. On the board they lie flat, 10.16 mm (0.4 in)
+  between holes, eight side by side under each 165's switch pads.
+- **The fuse on the board** ("maybe add the fuse if its not there
+  already"): F1, 5x20 mm clips
+  (`Fuseholder_Clip-5x20mm_Littelfuse_111_Inline_P20.00x5.00mm_D1.05mm_Horizontal`),
+  marked 3A slow-blow, along the bottom edge beside 12V IN. The path is
+  the supply, the master switch (both wiring, off the board), J8 "12V in"
+  (net `12V Switched`), F1, then +12V; the buck's +12 is on the fused
+  side. Switch and fuse traded places from the inline drawing, which in
+  series makes no difference.
 
 ## Recommended, not yet agreed (ask the user)
 
@@ -418,6 +434,25 @@ place the footprints from the netlist, and Freerouting to route. What bit:
 - **KiCad 10's `kicad-cli pcb export pdf` has no
   `--exclude-drawing-sheet`**; leave it out (the sheet is only drawn with
   `--ibt`).
+- **The flat pull-ups did not become crossings: the router joined the
+  groups' +3.3V ends straight across** (2026-10-26, run 16). They lie IN
+  end up and +3.3V end down so that an input's track could run on under
+  the bodies, between the legs, and leave the row at its end, rather than
+  cross the +3.3V line by vias. Freerouting 1.9.0 joined each group's
+  row of +3.3V ends to the next group's in one straight line, which shuts
+  that way out, and the input tracks crossed on top as before: 62 vias in
+  the input band (the top 52 mm) against 61 with the networks (run 15).
+  Routing each group's +3.3V by hand first might change it; not tried.
+- **Which connections 1.9.0 leaves depends on small changes**: three
+  placements differing only in the switch pads' height or the inputs'
+  order left 3, 1 and 1 connections, different ones each time (595 to
+  ULN2803, the 165 chain, the MAX7219 chain) (runs 16-18).
+- **A repair run sometimes finishes what a full run left**
+  (`pcb/tools/repair.sh`): it keeps every wire and routes only what is
+  missing, in seconds. Run 16's routed 1 of its 3 (the 165 chain), run
+  18's its 1 (the same chain), run 17's not its 1 (OR1 to U1). Try it
+  before anything else. `pcb/tools/evaluate.sh` imports any routes file,
+  finishes the board and prints its DRC.
 - **The scripts live in the session's scratch folder**, so they go when the
   session does; copies are kept in `pcb/tools/` (untracked, like `pcb/`).
 
@@ -442,12 +477,15 @@ unless marked; times from its log.
 | 12 | run 10's routes, 2 to route | drill + 0.6 mm | 1.9.0, the board's own rules | 10 s: could not route either |
 | 13 | 210 x 175, Pi header 10 mm in from the edge | drill + 0.6 mm | 1.9.0 | Finished in 4 min 55 s. In KiCad: 138 vias, 0 shorts, 0 clearance, 0 edge, no dangling, no starved thermals, 2 unconnected: +12V in two islands (the power entry, and the light pads), and IN 30 not reaching IR2 pin 5. Nothing at the Pi header |
 | 14 | run 13's routes, 2 to route | drill + 0.6 mm | 1.9.0, the board's own rules | 57 s: neither routed. Its routes file has no wire to IR2 pin 5 at all, and nothing joining the +12V islands. Installed in `pcb/` as the best board so far, then replaced by run 15 |
-| 15 | 210 x 175; jack, fuse and master switch off the board, 12V-in and buck pads at the bottom left beside the light pads; the 165s 3 mm further from their resistor networks | drill + 0.6 mm | 1.9.0 | Finished in 3 min 21 s. **In KiCad: 0 unconnected**, 0 shorts, 0 clearance, 0 edge, no dangling, 0 schematic parity issues, 140 vias, all 87 labels placed; 4 pads with one thermal spoke (allowed, below). **Installed in `pcb/` (2026-10-26)** |
+| 15 | 210 x 175; jack, fuse and master switch off the board, 12V-in and buck pads at the bottom left beside the light pads; the 165s 3 mm further from their resistor networks | drill + 0.6 mm | 1.9.0 | Finished in 3 min 21 s. **In KiCad: 0 unconnected**, 0 shorts, 0 clearance, 0 edge, no dangling, 0 schematic parity issues, 140 vias, all 87 labels placed; 4 pads with one thermal spoke (allowed, below). Installed in `pcb/` (2026-10-26), then replaced by run 18 |
+| 16 | 210 x 175; 40 single pull-ups lying flat under the switch pads (in place of the networks), the fuse on the board, switch pads 1 mm lower | drill + 0.6 mm | 1.9.0 | 3 min 50 s. In KiCad: 134 vias, 0 shorts, 0 clearance, 3 unconnected (OR2 to U2, IR5 to IR4, M1 to M2). Repair: 5 s, 2 left |
+| 17 | run 16 with the switch pads back at run 15's height | drill + 0.6 mm | 1.9.0, alongside run 18, a 15-minute limit and no watcher | 5 min 36 s: 153 vias, 1 unconnected (OR1 to U1). Repair: 0.6 s, still 1 |
+| 18 | run 16 with the inputs in run 15's left-to-right order | drill + 0.6 mm | 1.9.0, alongside run 17 | 2 min 5 s: 153 vias, 1 unconnected (IR5 to IR4). **Repair: 1 s, then in KiCad 0 unconnected**, 0 shorts, 0 clearance, 0 schematic parity issues, 153 vias, all 89 labels placed (after more places to try for IN15's). **Installed in `pcb/` (2026-10-26)** |
 
 ### The board as it stands (2026-10-26)
 
-`pcb/pcb.kicad_pcb`: 210 x 175 mm, two layers, every component pad on
-the bottom only (each plated pad drops its unconnected layers), 140 vias
+`pcb/pcb.kicad_pcb`, run 18 (single pull-ups, the fuse on the board): 210 x 175 mm, two layers, every component pad on
+the bottom only (each plated pad drops its unconnected layers), 153 vias
 (1 mm holes: a header pin soldered top and bottom in each), a GND pour on
 the bottom and an unconnected fill on top, copper labels for every set of
 wire pads. KiCad's DRC with the project's settings: 0 errors, one
@@ -468,16 +506,16 @@ library, on purpose; silkscreen; soldermask), and allows one thermal spoke
 | Shrouded box header, 2 x 20, 2.54 mm, straight | 1 | J1, for the Pi's ribbon |
 | 40-pin IDC ribbon cable, female both ends, 2.54 mm | 1 | Pi GPIO to J1. Short as practical; red stripe on pin 1 at both ends |
 | Female header, 1 x 10, 2.54 mm | 1 | J4, the ADS1115 breakout plugs in |
-| Male pin headers, 2.54 mm, break-apart | 140 pins + spares | One per via, soldered top and bottom; and 3 x 12 if the displays plug in rather than solder |
+| Male pin headers, 2.54 mm, break-apart | 153 pins + spares | One per via, soldered top and bottom; and 3 x 12 if the displays plug in rather than solder |
 | 100 nF ceramic, 5 mm lead spacing | 12 | 16 V or more |
 | 100 uF electrolytic, 6.3 mm can, 2.5 mm leads | 3 | 10 V or more |
-| 10 kOhm, 1/4 W axial | 4 | R1-R3 (MAX7219 ISET), R4 (light enable) |
+| 10 kOhm, 1/4 W axial | 44 | R1-R3 (MAX7219 ISET), R4 (light enable), R101-R140 (input pull-ups). At most 6.3 mm long and 2.5 mm across: the holes are 10.16 mm (0.4 in) apart |
 | 4.7 kOhm, 1/4 W axial | 2 | R5, R6 (I2C) |
-| 10 kOhm bussed resistor network, 9-pin SIP | 5 | Pin 1 common. Or 40 single 10 kOhm resistors, if the board is redrawn for them |
+| 5x20 mm fuse clips for a PCB | 2 | F1. The footprint is Littelfuse's 111 series: two legs a clip, four holes in a line at 0, 5, 15 and 20 mm. Check other clips against a 1:1 print |
+| 5x20 mm fuse, 3 A slow-blow (T3.15A in the IEC series) | 1, and spares | ESTIMATED size, from the 50 mA a light above: measure a light first |
 
 Wires solder straight to their pads, so the panel side needs no
-connectors. The 12 V supply, its 3 A slow-blow inline fuse and the master
-switch are wiring.
+connectors. The 12 V supply and the master switch are wiring.
 
 ## Next
 
@@ -486,7 +524,7 @@ switch are wiring.
 2. **Check footprints against the real parts**: print the bottom layer at
    1:1 and press each part on the paper (the ADS1115 breakout's pin order
    in particular, J4: VDD, GND, SCL, SDA, ADDR, ALRT, A0-A3, assumed).
-3. **Measure one light's current**: it sizes the inline fuse and the 12 V
+3. **Measure one light's current**: it sizes the fuse (F1) and the 12 V
    wire, and checks the Power class's 0.8 mm tracks.
 4. **Ask a Hive PI** the largest board their sheets and fixtures allow,
    and get their CAM file.

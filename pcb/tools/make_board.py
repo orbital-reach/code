@@ -8,6 +8,7 @@ boards every part is soldered underneath, so a top trace could never
 reach it. The top layer is for crossings between vias (1 mm holes, a
 header pin soldered on both sides, as the Hive recommends).
 """
+import re
 import sys
 
 sys.path.insert(0, '/tmp/claude-1000/-home-orbitalreach-arm-ws/0bf533ed-0e2b-49e5-9e71-08518ba88db8/scratchpad')
@@ -60,7 +61,7 @@ for name in nets:
     ni = pcbnew.NETINFO_ITEM(board, name)
     board.Add(ni)
     netinfo[name] = ni
-POWER_NETS = {'GND', '+3.3V', '+5V', '+12V', '/12V Fused'}
+POWER_NETS = {'GND', '+3.3V', '+5V', '+12V', '/12V Switched'}
 pin_net = {}
 for name, nodes in nets.items():
     for r, p, *_ in nodes:
@@ -126,6 +127,12 @@ def sw_on(net):
     return hits[0]
 
 
+def pullup_on(net):
+    hits = [r for r in users_of(net) if re.fullmatch(r'R1\d\d', r)]
+    assert len(hits) == 1, (net, hits)
+    return hits[0]
+
+
 def light_on(net):
     hits = [r for r in users_of(net) if r.startswith('D') or r in ('J5', 'J6', 'J7')]
     assert len(hits) == 1, (net, hits)
@@ -144,26 +151,35 @@ add('R6', 3, 121)
 for k, pot in enumerate(('Pot1', 'Pot2', 'Pot3')):
     add(pot, 3, 128 + 6 * k)
 # power in, next to the light pads it mostly feeds: the 12 V supply's wires
-# (after its inline fuse and the master switch, off the board) and the buck
+# (after the master switch, off the board), the fuse, and the buck
 add('J3', 3, 150)                   # buck pads
 add('J8', 3, 158)                   # 12V in
+add('F1', 12, 170.5)                # fuse clips along the bottom edge, under the lights
 
-# --- top: the five input chips, each under its 8 pad pairs
+# --- top: the five input chips, each under its 8 pad pairs and 8 pull-ups
+# The pull-ups lie flat side by side, IN end up, +3.3V end down. An input's
+# track comes down from its pads to the IN end and runs on under the
+# resistors, between their legs, so their bodies are the crossings; the
+# +3.3V ends join along the bottom and go left to the chip's VCC. Left to
+# right, the order that reaches the chip's pins without crossing: D7-D4
+# through the gaps of the near row, D3-D0 on it (pins 14 to 11).
 IN_PINS = ['11', '12', '13', '14', '6', '5', '4', '3']       # D0-D3, D7-D4: the IN order
+ORDER = [7, 3, 6, 2, 5, 1, 4, 0]                            # IN_PINS indices, left to right
+SW_Y0 = 4.0
+# variants for routing trials: PANEL_SW_Y0=3 (run 15's height), PANEL_ORDER=old (run 15's order)
+import os
+SW_Y0 = float(os.environ.get('PANEL_SW_Y0', SW_Y0))
+if os.environ.get('PANEL_ORDER') == 'old':
+    ORDER = [0, 4, 1, 5, 2, 6, 3, 7]
 for g, ic in enumerate(('IR5', 'IR4', 'IR3', 'IR2', 'IR1')):
     gx = 30 + g * 35
-    sws = [sw_on(pin_net[(ic, p)]) for p in IN_PINS]
-    for i, sw in enumerate(sws):
-        row, col = divmod(i, 4)
-        add(sw, gx + 3 + col * 8 + row * 4, 3 + row * 9.2, 270)   # pad 1 (GND) up, pad 2 (IN) down
-    rn = [r for r in users_of(pin_net[(ic, '11')]) if r.startswith('RN')][0]
-    add(rn, gx + 4, 27)
+    for k, i in enumerate(ORDER):
+        net = pin_net[(ic, IN_PINS[i])]
+        add(sw_on(net), gx + 3 + 4 * k, SW_Y0 + 9.2 * (k % 2), 270)   # pad 1 (GND) up, pad 2 (IN) down
+        add(pullup_on(net), gx + 3 + 3.3 * k, 31.66, 90)          # pad 1 (+3.3V) down, pad 2 (IN) 10.16 up
     add(ic, gx + 8, 50, 90)          # pins 1-8 along the lower row, 16-9 the upper
-add('C15', 30 + 4, 47, 90)
-add('C14', 65 + 4, 47, 90)
-add('C13', 100 + 4, 47, 90)
-add('C12', 135 + 4, 47, 90)
-add('C11', 170 + 4, 47, 90)
+for g, c in enumerate(('C15', 'C14', 'C13', 'C12', 'C11')):
+    add(c, 30 + 35 * g + 4, 42, 270)   # pad 1 (+3.3V) level with the chip's VCC, pad 2 (GND) below
 
 # --- bottom: three 595 + ULN2803 pairs, each above its 8 light pads
 for g, (sr, uln, cap) in enumerate((('OR1', 'U1', 'C1'), ('OR2', 'U2', 'C2'), ('OR3', 'U3', 'C3'))):

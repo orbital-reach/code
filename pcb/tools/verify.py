@@ -47,9 +47,14 @@ for i, o in enumerate(('18', '17', '16', '15', '14', '13', '12', '11')):
     for k, uln in enumerate(('U1', 'U2', 'U3')):
         on_net(uln, o, f'/OUT {8 * k + i + 1}')
         on_net(uln, str(i + 1), f'/Net-(OR{k + 1}-Q{"ABCDEFGH"[i]})'.replace('/Net', 'Net'))
-# 2. pull-ups
-for rn in ('RN1', 'RN2', 'RN3', 'RN4', 'RN5'):
-    on_net(rn, '1', '+3.3V')
+# 2. pull-ups: a single 10k from +3.3V to each input, R1nn on IN nn; no networks
+R_FP = 'Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal'
+check(not [r for r in nc if r.startswith('RN')], f'networks left: {[r for r in nc if r.startswith("RN")]}')
+for n in range(1, 41):
+    r = f'R{100 + n}'
+    on_net(r, '1', '+3.3V'); on_net(r, '2', f'/IN {n}')
+    check(nc.get(r, {}).get('value') == '10k', f'{r} value {nc.get(r, {}).get("value")}')
+    check(nc.get(r, {}).get('footprint') == R_FP, f'{r} footprint {nc.get(r, {}).get("footprint")}')
 # 3. 595s powered, caps across the rail
 for k in (1, 2, 3):
     on_net(f'OR{k}', '16', '+3.3V')
@@ -70,12 +75,12 @@ on_net('Pot1', '2', '/Pot1 A0'); on_net('Pot2', '2', '/Pot2 A0'); on_net('Pot3',
 # 7. pull-up resistors
 for r, net in (('R4', '/Pi GPIO 18 Bus'), ('R5', '/ADC SCL'), ('R6', '/ADC SDA')):
     check({net_of.get((r, '1')), net_of.get((r, '2'))} == {'+3.3V', net}, f'{r}: {net_of.get((r, "1"))}, {net_of.get((r, "2"))}')
-# 8. power in
-on_net('SW42', '1', '+12V')
-fused = same_net(('SW42', '2'), ('F1', '1'))
-check(fused == '/12V Fused', f'fused net {fused}')
-raw = same_net(('J2', '1'), ('F1', '2'))
-check(raw not in ('+12V', '/12V Fused'), f'jack + on {raw}')
+# 8. power in: supply, master switch, J8, then the fuse on the board
+for rp in (('SW42', '1'), ('J8', '1'), ('F1', '1')):
+    on_net(*rp, '/12V Switched')
+on_net('F1', '2', '+12V')
+raw = same_net(('J2', '1'), ('SW42', '2'))
+check(raw not in ('+12V', '/12V Switched'), f'jack + on {raw}')
 check(len(nn.get(raw, [])) == 2, f'jack net has {nn.get(raw)}')
 on_net('J2', '2', 'GND')
 for p_, net in zip('1234', ('+12V', 'GND', 'GND', '+5V')):
@@ -93,9 +98,10 @@ on_net('IR4', '14', '/IN 4')
 # the panel parts are their own pads: on the board, with wire pads
 W2 = 'Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm'
 W3 = 'Connector_Wire:SolderWire-0.5sqmm_1x03_P4.6mm_D0.9mm_OD2.1mm'
-for r in ('J2', 'F1', 'SW42'):             # wiring off the board: no pads
+for r in ('J2', 'SW42'):                   # wiring off the board: no pads
     check(r in nc and nc[r]['footprint'] == '', f'{r} footprint {nc.get(r, {}).get("footprint")}')
-on_net('J8', '1', '+12V'); on_net('J8', '2', 'GND')
+on_net('J8', '2', 'GND')
+check(nc.get('F1', {}).get('footprint') == 'Fuse:Fuseholder_Clip-5x20mm_Littelfuse_111_Inline_P20.00x5.00mm_D1.05mm_Horizontal', 'F1 footprint')
 check(nc.get('J8', {}).get('footprint') == 'Connector_Wire:SolderWire-1sqmm_1x02_P5.4mm_D1.4mm_OD2.7mm', 'J8 footprint')
 for r in [f'SW{i}' for i in range(1, 42)] + [f'D{i}' for i in range(1, 22)]:
     check(r in nc and nc[r]['footprint'] == W2, f'{r} footprint {nc.get(r, {}).get("footprint")}')
@@ -119,7 +125,7 @@ INTENDED = {  # old nets whose nodes were meant to change net
 }
 old_index = {}
 for name, nodes in on.items():
-    rn = {(RENAME.get(r, r), p) for r, p, *_ in nodes}
+    rn = {(RENAME.get(r, r), p) for r, p, *_ in nodes if not r.startswith('RN')}     # the networks are gone
     old_index[name] = rn
     if name in INTENDED:
         continue
@@ -127,7 +133,7 @@ for name, nodes in on.items():
     check(len(nets) == 1 and None not in nets, f'old net {name} split: {nets}')
 # GND, +12V and +5V: only the intended nodes left them
 gnd_left = {x for x in old_index['GND'] if net_of.get(x) != 'GND'}
-check(gnd_left == {(f'RN{i}', '1') for i in range(1, 6)} | {('C6', '2'), ('C8', '2'), ('C10', '2')},
+check(gnd_left == {('C6', '2'), ('C8', '2'), ('C10', '2')},
       f'left GND: {sorted(gnd_left)}')
 p12_left = {x for x in old_index['+12V'] if net_of.get(x) != '+12V'}
 check(p12_left == {('J2', '1'), ('SW42', '2')}, f'left +12V: {sorted(p12_left)}')

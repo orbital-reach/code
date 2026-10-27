@@ -129,7 +129,11 @@ for ref, fp in fps.items():
     cy = (y1 + y2) / 2
     if not label(name, [(x1 + 2.5, cy), (x1 - 2.5, cy), (x1 + 3.2, cy), (x1 - 3.2, cy)], angle=90):
         skipped.pop()
-        label(name, [(x1, y1 - 2.6), (x1, y2 + 2.6), (x1, y1 - 3.2), (x1, y2 + 3.2)], size=1.2)
+        if not label(name, [(x1, y1 - 2.6), (x1, y2 + 2.6), (x1, y1 - 3.2), (x1, y2 + 3.2)], size=1.2):
+            skipped.pop()
+            # beside the pads again, nudged along them, then smaller
+            label(name, [(x1 + dx, cy + dy) for dy in (-1.5, 1.5, -3.0, 3.0) for dx in (2.5, -2.5, 3.2, -3.2)]
+                  + [(x1 + dx, cy) for dx in (2.2, -2.2)], size=1.2, angle=90)
 
 for ref, name in (('SW41', 'KEY'),):          # the master switch is wiring, off the board
     (x1, y1), (x2, y2) = pos(fps[ref], '1'), pos(fps[ref], '2')
@@ -143,12 +147,15 @@ for pad, txt in zip('1234', ('+12', 'G', 'G', '+5')):
     label(txt, [(x, y - 2.4), (x, y + 2.4)], size=1.2)
 x, y = pos(fps['J3'], '4')
 label('BUCK', [(x + 5.5, y)], size=1.2)
-# the 12 V supply's wires, after its inline fuse and the master switch
+# the 12 V supply's wires, after the master switch; then the fuse
 for pad, txt in zip('12', ('+12', 'G')):
     x, y = pos(fps['J8'], pad)
     label(txt, [(x, y + 2.8), (x, y - 2.8)], size=1.2)
 x, y = pos(fps['J8'], '2')
 label('12V IN', [(x + 7.0, y)], size=1.2)
+x1, y = pos(fps['F1'], '1')
+x2 = max(pcbnew.ToMM(p.GetPosition().x) - OX for p in fps['F1'].Pads())
+label('FUSE 3A', [((x1 + x2) / 2, y - 2.4), ((x1 + x2) / 2, y + 2.0), ((x1 + x2) / 2, y)], size=1.2)
 for ref in ('L1', 'L2', 'L3'):
     (x1, y1), (x12, y12) = pos(fps[ref], '1'), pos(fps[ref], '12')
     if not label('DISP' + ref[1], [(x1 - 3.0, (y1 + y12) / 2), (x1 - 4.0, (y1 + y12) / 2),

@@ -45,10 +45,18 @@ run 5 said it and its file was missing pieces of 15 nets.
 3. **All three 0:** run `cleanup.py` with that report until it removes
    nothing, DRC again, render a picture, back up `pcb/pcb.kicad_pcb` and
    install the new one, commit, show the user.
-4. **Unconnected items:** check one broken net in the `.ses` itself (as on
+   `evaluate.sh <placed board> <out>.ses <tag>` does steps 1 and 2 and
+   prints the counts.
+4. **Unconnected items:** first a repair run, `repair.sh <placed board>
+   <out>.ses <tag>`, then `evaluate.sh <placed board> repair<tag>.ses
+   <tag>r`: it keeps every wire and routes only what is missing, in
+   seconds, and finished runs 16 (1 of 3) and 18 (its 1). If some are
+   still left, check one broken net in the `.ses` itself (as on
    2026-10-26: a net in pieces, a via leading nowhere). If the file has the
-   gap, the router wrote it broken: next attempt from the ladder. If the
-   file is whole, the import lost it: that is new, so stop and report.
+   gap, the router wrote it broken: next attempt from the ladder, or the
+   same placement changed a little (runs 17 and 18: which connections
+   1.9.0 leaves moves with small changes). If the file is whole, the
+   import lost it: that is new, so stop and report.
 
 ## Stalled, or No routes
 

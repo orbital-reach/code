@@ -564,7 +564,7 @@
       },
       {
         "netclass": "Power",
-        "pattern": "/12V Fused"
+        "pattern": "/12V Switched"
       }
     ]
   },
