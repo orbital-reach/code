@@ -151,10 +151,14 @@ x, y = pos(fps['J8'], '2')
 label('12V IN', [(x + 7.0, y)], size=1.2)
 for ref in ('L1', 'L2', 'L3'):
     (x1, y1), (x12, y12) = pos(fps[ref], '1'), pos(fps[ref], '12')
-    label('DISP' + ref[1], [(x1 - 3.0, (y1 + y12) / 2), (x1 - 4.0, (y1 + y12) / 2)], angle=90)
+    if not label('DISP' + ref[1], [(x1 - 3.0, (y1 + y12) / 2), (x1 - 4.0, (y1 + y12) / 2),
+                                   (x1 + 2.6, (y1 + y12) / 2), (x1 - 3.0, y1 + 8), (x1 - 3.0, y12 - 8)], angle=90):
+        skipped.pop()
+        label('DISP' + ref[1], [(x1 - 2.0, y1 - 3.2), (x1 - 2.0, y12 + 3.2), (x1 - 6.0, y1 - 3.2), (x1 - 6.0, y12 + 3.2)])
     label('1', [(x1 - 2.4, y1), (x1 + 0.0, y1 - 2.4)], size=1.2)
 x, y = pos(fps['J4'], '1')
-label('ADC', [(x + 3.0, y), (x - 3.5, y)], size=1.2)
+label('ADC', [(x + 3.0, y), (x - 3.5, y), (x, y - 2.6), (x + 3.0, y - 2.6), (x - 3.5, y - 2.6)]
+      + [(x + dx, y + 2.54 * k) for k in range(1, 10) for dx in (3.2, -3.6)], size=1.2)
 x, y = pos(fps['J1'], '1')
 label('PI 1', [(x - 0.5, y - 7.5), (x + 6, y - 7.5)], size=1.2)
 GRID = [(x, y) for y in range(54, 116, 2) for x in range(60, 140, 4)]

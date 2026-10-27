@@ -86,6 +86,22 @@ is".)
 - **The user's plan:** put the whole circuit into the schematic from their
   paper wiring, asking along the way, then share it for review.
 
+## Decided by the user (2026-10-26)
+
+- **Wire pads, not terminals**, one pair per control (above, "Superseded the
+  same day"); **the MAX7219s on the board, the displays off it**, 12 wires
+  each.
+- **No fuse on the board, no DC jack, and the master switch is not on the
+  board** ("we dont technically need the fuse embedded", "instead of dc
+  jack we coudl solder wire directly to board", "master swich wont be
+  soldered directly to the board"). So the supply, its inline fuse and the
+  master switch are wiring; the schematic keeps J2, F1 and SW42 to show
+  that path, excluded from the board, and J8 "12V in" takes the wires
+  after the switch (`SolderWire-1sqmm` pads, 1.75 mm holes).
+- **Size:** "8x6 is fine", "no pressing need for it to be tiny".
+- **Routing:** the assistant does the first pass ("you do a first placement
+  and routing pass for me to review"), and "do what you feel is best".
+
 ## Recommended, not yet agreed (ask the user)
 
 1. **Board shape:** one main board with the Pi on a 40-pin ribbon. A HAT
@@ -411,16 +427,33 @@ unless marked; times from its log.
 | 11 | run 10's routes, 2 to route | drill + 0.6 mm | 1.9.0 | Routed both in 3 s, but with 0.6 mm vias and 0.2 mm tracks: KiCad's default rules again (the renamed-board trap). Not used |
 | 12 | run 10's routes, 2 to route | drill + 0.6 mm | 1.9.0, the board's own rules | 10 s: could not route either |
 | 13 | 210 x 175, Pi header 10 mm in from the edge | drill + 0.6 mm | 1.9.0 | Finished in 4 min 55 s. In KiCad: 138 vias, 0 shorts, 0 clearance, 0 edge, no dangling, no starved thermals, 2 unconnected: +12V in two islands (the power entry, and the light pads), and IN 30 not reaching IR2 pin 5. Nothing at the Pi header |
-| 14 | run 13's routes, 2 to route | drill + 0.6 mm | 1.9.0, the board's own rules | 57 s: neither routed. Its routes file has no wire to IR2 pin 5 at all, and nothing joining the +12V islands. **Installed in `pcb/` (2026-10-26 evening)** as the best board so far |
+| 14 | run 13's routes, 2 to route | drill + 0.6 mm | 1.9.0, the board's own rules | 57 s: neither routed. Its routes file has no wire to IR2 pin 5 at all, and nothing joining the +12V islands. Installed in `pcb/` as the best board so far, then replaced by run 15 |
+| 15 | 210 x 175; jack, fuse and master switch off the board, 12V-in and buck pads at the bottom left beside the light pads; the 165s 3 mm further from their resistor networks | drill + 0.6 mm | 1.9.0 | Finished in 3 min 21 s. **In KiCad: 0 unconnected**, 0 shorts, 0 clearance, 0 edge, no dangling, 0 schematic parity issues, 140 vias, all 87 labels placed; 4 pads with one thermal spoke (allowed, below). **Installed in `pcb/` (2026-10-26)** |
+
+### The board as it stands (2026-10-26)
+
+`pcb/pcb.kicad_pcb`: 210 x 175 mm, two layers, every component pad on
+the bottom only (each plated pad drops its unconnected layers), 140 vias
+(1 mm holes: a header pin soldered top and bottom in each), a GND pour on
+the bottom and an unconnected fill on top, copper labels for every set of
+wire pads. KiCad's DRC with the project's settings: 0 errors, one
+warning, the top fill's isolated copper, which is on purpose. The project
+ignores what cannot matter at the Hive (footprints that differ from the
+library, on purpose; silkscreen; soldermask), and allows one thermal spoke
+(`min_resolved_spokes` 1, in `pcb.kicad_pro`'s board rules: a
+`.kicad_dru` rule saying the same left all four pads reported).
 
 ## Next
 
-1. Get the user's answers to questions 1-4 above.
-2. Organise the schematic: probably hierarchical sheets for inputs,
-   outputs, displays and power. KiCad can reuse one sheet several times,
-   which suits the five identical input registers.
-3. Copy IR1 to IR2-IR5 (and the optional 6th), chained QH to SER as in
-   s9. IR5's QH goes to `IN_DATA` on GPIO 24.
-4. The output chain, ADC, '125 and power, from s10 as it stands then.
-5. Footprints for everything, then layout, DRC, Gerbers, and the bring-up
-   order in s10, "Building it, a board at a time".
+1. **The user reviews the board in KiCad**: placement, what the labels
+   say, where the wires will come in.
+2. **Check footprints against the real parts**: print the bottom layer at
+   1:1 and press each part on the paper (the ADS1115 breakout's pin order
+   in particular, J4: VDD, GND, SCL, SDA, ADDR, ALRT, A0-A3, assumed).
+3. **Measure one light's current**: it sizes the inline fuse and the 12 V
+   wire, and checks the Power class's 0.8 mm tracks.
+4. **Ask a Hive PI** the largest board their sheets and fixtures allow,
+   and get their CAM file.
+5. **Gerbers and drill files** for the Hive (holes all unplated in their
+   process), then the bring-up order in `control-panel.md` s10, "Building
+   it, a board at a time".
