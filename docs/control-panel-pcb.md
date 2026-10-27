@@ -717,6 +717,20 @@ pad and nothing else (`pcb-F_Cu.gbr`), and the same pad written by hand
 in the Eagle CAM style, format 3.4 (`eagle_style_top.gbr`). The other
 user's Gerbers, beside ours, would say the most.
 
+**try4's outline and top copper with no drill files: no crash** (the
+user, 2026-10-27). With the outline and drills alone, no crash either;
+all three together, the crash. So the copper and the holes together set
+it off. What is unusual about them together: no plating, so pads are on
+the bottom only, and on the top 629 of the 782 holes have no copper
+round them (625 part holes and the 4 mounting holes); only the 153 vias
+have a top pad. No hole is as big as its pad: the thinnest ring is
+0.35 mm (1.0 mm holes in the 1.7 mm Pi and ADC pads). `pcb/fab/probe_holes/`
+splits try2's plated holes into `pcb-PTH-vias-only.drl` (153) and
+`pcb-PTH-no-top-copper.drl` (625), beside try2's top copper, outline and
+mounting holes, which carry X2, so CircuitPro assigns their layers
+itself. A workaround to try first: add the fiducials with only the
+outline and drills loaded, and import the copper after.
+
 Lessons:
 
 - **Give a fab shop KiCad's own export, not files renamed to look like
