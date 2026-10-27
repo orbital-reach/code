@@ -683,8 +683,9 @@ fiducials on the outline and drill files alone, then with each copper
 file added, shows which file sets it off.
 
 **The user's tests, the same day:** the outline and drills alone, no
-crash; those with the bottom copper (the top left out), the crash. The
-top alone not yet tried. So the bottom file sets it off. A first
+crash; those with the bottom copper (the top left out), the crash; and
+then those with the top alone, the crash too. So either copper file sets
+it off, and the macro (below) cannot be all of it: the top has none. A first
 guess, that the top fill's one 34,113-point outline overran a 16-bit
 count (32,767; the text's removal had grown it from 31,518), cannot
 explain that: the bottom's biggest is 18,844. ~~The points limit~~
