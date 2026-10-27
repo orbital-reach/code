@@ -1,0 +1,22 @@
+Checks run on this exact board and schematic (2026-10-26), by KiCad 10.0.7
+
+ERC (schematic electrical rules), all severities:
+  ** ERC messages: 0  Errors 0  Warnings 0
+
+DRC (board design rules), all severities, with the schematic parity check:
+  unconnected items: 0
+  schematic parity issues: 0
+  violations: {('isolated_copper', 'warning'): 1}
+  (isolated_copper is the top layer's unconnected fill, left on purpose: copper the mill
+  does not have to remove.)
+  Ignored in the project settings: footprints differing from the library (on purpose),
+  silkscreen and soldermask checks (the Hive applies neither).
+
+Rules the board was routed and checked to (mm):
+  Default net class: track 0.3, clearance 0.3. Power class (GND, +3.3V, +5V, +12V,
+  /12V Switched): track 0.8, clearance 0.3. Vias 2.0 pad, 1.0 hole. Copper to edge 1.0.
+  The Hive's recommended minimums: track 0.25, spacing 0.15, pour isolation 0.75,
+  drill 0.4, copper to edge 1.0. The pours here keep 0.75.
+
+A netlist check against the designer's intended connections (a script, verify.py):
+  0 failures; the same script on the previous schematic reported 168, as it should.

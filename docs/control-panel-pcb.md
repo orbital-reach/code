@@ -517,17 +517,58 @@ library, on purpose; silkscreen; soldermask), and allows one thermal spoke
 Wires solder straight to their pads, so the panel side needs no
 connectors. The 12 V supply and the master switch are wiring.
 
+### Files for the Hive, and for a second opinion (2026-10-26)
+
+- **`pcb/fab/pcb_GERBERS/`** (and `pcb_GERBERS.zip`): `copper_top.gbr`,
+  `copper_bottom.gbr`, `profile.gbr` (the outline) and `drill_1_16.xln`,
+  named as the Hive's CAM job (`pcb/pcb-hive-basic.cam`) names them.
+  Gerber X2 in mm, format 4.6 where the CAM job uses 3.4 (KiCad offers 4.5
+  or 4.6), and one Excellon file in mm with every hole in it; it labels
+  them plated, which the mill ignores. Made from run 18's board with
+  `kicad-cli pcb export gerbers --layers F.Cu,B.Cu,Edge.Cuts
+  --no-protel-ext` and `kicad-cli pcb export drill --format excellon
+  --excellon-units mm --excellon-zeros-format decimal --drill-origin
+  absolute`, then renamed. **Make them again after any change to the
+  board.**
+- **Checked against the board:** 782 holes in the drill file and on the
+  board; the bottom copper flashes 738 (585 pads with copper and 153
+  vias), the top 153 (the vias only, as meant); the outline 210 x 175 mm.
+- **Hole sizes, to check against the Hive's drill bits:** 0.80 mm x 390
+  (sockets, resistors, capacitors), 1.00 x 239 (153 vias, J1, J4 and the
+  display pads), 1.05 x 4 (fuse clips), 1.15 x 143 (the panel's wire
+  pads, for wire up to 0.9 mm across), 1.75 x 2 (J8, wire up to 1.4 mm),
+  3.20 x 4 (mounting holes).
+- **`pcb/fab/print_1to1_letter.pdf`**: the board at 1:1 on US Letter,
+  seen from the parts side: the holes at their real size and each part's
+  outline and reference, no tracks. Print at 100 % ("Actual size"), check
+  its 100 mm bar with a ruler, then push each part through the paper.
+- **`pcb/review/`, zipped as `pcb/review_packet.zip`**: for another model
+  (or person) to check the design. `REVIEW_BRIEF.md` is what to paste;
+  `netlist.txt` lists every net with pin names, generated from the
+  schematic; `design_intent.md` is `control-panel.md` sections 9 and 10,
+  the independent statement of what the panel should do, without
+  section 9's network and login notes; also the schematic PDF, the BOM,
+  copper pictures, `checks.txt`, and the Gerbers. The brief names the
+  open points the designer already knows of: the J4 pin order, the
+  ULN2803s' COM pins left unconnected, one shared ground pour where
+  section 10 asks for the light current kept off the logic's ground, no
+  series resistors on the clocks, and the Pi powered through its own USB.
+
 ## Next
 
 1. **The user reviews the board in KiCad**: placement, what the labels
    say, where the wires will come in.
-2. **Check footprints against the real parts**: print the bottom layer at
-   1:1 and press each part on the paper (the ADS1115 breakout's pin order
-   in particular, J4: VDD, GND, SCL, SDA, ADDR, ALRT, A0-A3, assumed).
-3. **Measure one light's current**: it sizes the fuse (F1) and the 12 V
+2. **Check footprints against the real parts**: print
+   `pcb/fab/print_1to1_letter.pdf` and press each part on the paper (the
+   ADS1115 breakout's pin order in particular, J4: VDD, GND, SCL, SDA,
+   ADDR, ALRT, A0-A3, assumed).
+3. **A second opinion**: `pcb/review_packet.zip` to another model or a
+   person, and its findings checked against `netlist.txt` before acting
+   on any.
+4. **Measure one light's current**: it sizes the fuse (F1) and the 12 V
    wire, and checks the Power class's 0.8 mm tracks.
-4. **Ask a Hive PI** the largest board their sheets and fixtures allow,
-   and get their CAM file.
-5. **Gerbers and drill files** for the Hive (holes all unplated in their
-   process), then the bring-up order in `control-panel.md` s10, "Building
-   it, a board at a time".
+5. **Ask the Hive** for 1 oz copper and whether they have the drill sizes
+   above (the board, 210 x 175 mm, fits their 229 x 305 mm sheet), then
+   look at `pcb/fab/pcb_GERBERS/` in KiCad's Gerber viewer and take them
+   there. Then the bring-up order in `control-panel.md` s10, "Building it,
+   a board at a time".
