@@ -707,6 +707,16 @@ CircuitPro. Two more test sets, by `variant.py ... plain`:
   hole; holes and outline unchanged.
 - `pcb/fab/try4_plain_no_top_fill/`: the same, without the top fill.
 
+Both crashed too (2026-10-27). Plain files carry no X2 `FileFunction`,
+so CircuitPro asks for each file's layer by hand. Another user's board
+took fiducials on the same machine, so CircuitPro is not broken for
+everyone. Not macros, not X2, not the top fill, then. Next, cornering
+it: try4's outline with its top copper and no drill files, then
+`pcb/fab/probe_one_pad/`: KiCad's own top copper holding one 2 mm via
+pad and nothing else (`pcb-F_Cu.gbr`), and the same pad written by hand
+in the Eagle CAM style, format 3.4 (`eagle_style_top.gbr`). The other
+user's Gerbers, beside ours, would say the most.
+
 Lessons:
 
 - **Give a fab shop KiCad's own export, not files renamed to look like
