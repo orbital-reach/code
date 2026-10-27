@@ -93,13 +93,17 @@ on_net('IR4', '14', '/IN 4')
 # the panel parts are their own pads: on the board, with wire pads
 W2 = 'Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm'
 W3 = 'Connector_Wire:SolderWire-0.5sqmm_1x03_P4.6mm_D0.9mm_OD2.1mm'
-for r in [f'SW{i}' for i in range(1, 43)] + [f'D{i}' for i in range(1, 22)]:
+for r in ('J2', 'F1', 'SW42'):             # wiring off the board: no pads
+    check(r in nc and nc[r]['footprint'] == '', f'{r} footprint {nc.get(r, {}).get("footprint")}')
+on_net('J8', '1', '+12V'); on_net('J8', '2', 'GND')
+check(nc.get('J8', {}).get('footprint') == 'Connector_Wire:SolderWire-1sqmm_1x02_P5.4mm_D1.4mm_OD2.7mm', 'J8 footprint')
+for r in [f'SW{i}' for i in range(1, 42)] + [f'D{i}' for i in range(1, 22)]:
     check(r in nc and nc[r]['footprint'] == W2, f'{r} footprint {nc.get(r, {}).get("footprint")}')
 for r in ('Pot1', 'Pot2', 'Pot3'):
     check(r in nc and nc[r]['footprint'] == W3, f'{r} footprint')
 for r in ('L1', 'L2', 'L3'):
     check(r in nc and nc[r]['footprint'] == 'Connector_PinHeader_2.54mm:PinHeader_1x12_P2.54mm_Vertical', f'{r} footprint')
-check(not any(k.startswith('J') and int(k[1:]) > 7 for k in nc if k[1:].isdigit()), 'connectors past J7')
+check(not any(k.startswith('J') and int(k[1:]) > 8 for k in nc if k[1:].isdigit()), 'connectors past J8')
 # 10. lights still on their outputs, +12V on their anodes
 for d in range(1, 22):
     on_net(f'D{d}', '2', '+12V')

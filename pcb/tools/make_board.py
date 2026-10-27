@@ -65,8 +65,8 @@ pin_net = {}
 for name, nodes in nets.items():
     for r, p, *_ in nodes:
         pin_net[(r, p)] = name
-raw = pin_net[('J2', '1')]
-POWER_NETS.add(raw)
+if ('J2', '1') in pin_net:        # the jack's own net, while it was on the board
+    POWER_NETS.add(pin_net[('J2', '1')])
 for n in POWER_NETS:
     ns.SetNetclassPatternAssignment(n, 'Power')
 
@@ -133,10 +133,6 @@ def light_on(net):
 
 
 # --- left column: power in, the key, the Pi, the 125, the ADC
-add('J2', 15.5, 9)                  # barrel jack, its plug from the left edge
-add('F1', 3, 21)
-add('SW42', 4, 27)                  # master switch pads
-add('J3', 4, 32)                    # buck pads
 add('SW41', 4, 38)                  # key switch pads
 add('J1', 16, 56)                   # the Pi's ribbon, 10 mm in: its left column's only way out is left
 add('R4', 26, 69, 90)               # the lights' enable pull-up
@@ -146,7 +142,11 @@ add('J4', 21, 113)                  # ADS1115 breakout socket
 add('R5', 3, 117)
 add('R6', 3, 121)
 for k, pot in enumerate(('Pot1', 'Pot2', 'Pot3')):
-    add(pot, 3, 144 + 6 * k)
+    add(pot, 3, 128 + 6 * k)
+# power in, next to the light pads it mostly feeds: the 12 V supply's wires
+# (after its inline fuse and the master switch, off the board) and the buck
+add('J3', 3, 150)                   # buck pads
+add('J8', 3, 158)                   # 12V in
 
 # --- top: the five input chips, each under its 8 pad pairs
 IN_PINS = ['11', '12', '13', '14', '6', '5', '4', '3']       # D0-D3, D7-D4: the IN order
@@ -158,12 +158,12 @@ for g, ic in enumerate(('IR5', 'IR4', 'IR3', 'IR2', 'IR1')):
         add(sw, gx + 3 + col * 8 + row * 4, 3 + row * 9.2, 270)   # pad 1 (GND) up, pad 2 (IN) down
     rn = [r for r in users_of(pin_net[(ic, '11')]) if r.startswith('RN')][0]
     add(rn, gx + 4, 27)
-    add(ic, gx + 8, 47, 90)          # pins 1-8 along the lower row, 16-9 the upper
-add('C15', 30 + 4, 44, 90)
-add('C14', 65 + 4, 44, 90)
-add('C13', 100 + 4, 44, 90)
-add('C12', 135 + 4, 44, 90)
-add('C11', 170 + 4, 44, 90)
+    add(ic, gx + 8, 50, 90)          # pins 1-8 along the lower row, 16-9 the upper
+add('C15', 30 + 4, 47, 90)
+add('C14', 65 + 4, 47, 90)
+add('C13', 100 + 4, 47, 90)
+add('C12', 135 + 4, 47, 90)
+add('C11', 170 + 4, 47, 90)
 
 # --- bottom: three 595 + ULN2803 pairs, each above its 8 light pads
 for g, (sr, uln, cap) in enumerate((('OR1', 'U1', 'C1'), ('OR2', 'U2', 'C2'), ('OR3', 'U3', 'C3'))):

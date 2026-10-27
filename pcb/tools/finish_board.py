@@ -131,7 +131,7 @@ for ref, fp in fps.items():
         skipped.pop()
         label(name, [(x1, y1 - 2.6), (x1, y2 + 2.6), (x1, y1 - 3.2), (x1, y2 + 3.2)], size=1.2)
 
-for ref, name in (('SW41', 'KEY'), ('SW42', 'MASTER SW')):
+for ref, name in (('SW41', 'KEY'),):          # the master switch is wiring, off the board
     (x1, y1), (x2, y2) = pos(fps[ref], '1'), pos(fps[ref], '2')
     label(name, [(x2 + 3.5 + len(name) * 0.65, y1), ((x1 + x2) / 2, y1 - 2.6)], size=1.2)
 for k, ref in enumerate(('Pot1', 'Pot2', 'Pot3')):
@@ -143,6 +143,12 @@ for pad, txt in zip('1234', ('+12', 'G', 'G', '+5')):
     label(txt, [(x, y - 2.4), (x, y + 2.4)], size=1.2)
 x, y = pos(fps['J3'], '4')
 label('BUCK', [(x + 5.5, y)], size=1.2)
+# the 12 V supply's wires, after its inline fuse and the master switch
+for pad, txt in zip('12', ('+12', 'G')):
+    x, y = pos(fps['J8'], pad)
+    label(txt, [(x, y + 2.8), (x, y - 2.8)], size=1.2)
+x, y = pos(fps['J8'], '2')
+label('12V IN', [(x + 7.0, y)], size=1.2)
 for ref in ('L1', 'L2', 'L3'):
     (x1, y1), (x12, y12) = pos(fps[ref], '1'), pos(fps[ref], '12')
     label('DISP' + ref[1], [(x1 - 3.0, (y1 + y12) / 2), (x1 - 4.0, (y1 + y12) / 2)], angle=90)

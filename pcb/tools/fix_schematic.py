@@ -350,8 +350,8 @@ for j in JUNCS:
     if (j['x'], j['y']) == j2p1:
         edits.append((j['start'], j['end'], ''))
 fuse_ctr = (j2p1[0], j2p1[1] - 7.62)
-f1 = kisch.symbol_block('Device:Fuse', fuse_ctr, 0, 'F1', 'Fuse', ['1', '2'], ROOT,
-                        footprint='Fuse:Fuseholder_Clip-5x20mm_Littelfuse_111_Inline_P20.00x5.00mm_D1.05mm_Horizontal',
+f1 = kisch.symbol_block('Device:Fuse', fuse_ctr, 0, 'F1', 'Fuse (inline, off the board)', ['1', '2'], ROOT,
+                        footprint='', on_board=False,
                         description='Fuse', ref_at=(fuse_ctr[0] + 2.54, fuse_ctr[1] - 1.27),
                         value_at=(fuse_ctr[0] + 2.54, fuse_ctr[1] + 1.27), justify='left')
 new_blocks.append(f1)
@@ -410,6 +410,10 @@ connector('Conn_01x10', 'J4', 'ADS1115 breakout', cols[1], row1,
 for k, out in enumerate((8, 16, 24)):
     connector('Conn_01x02', f'J{5 + k}', 'Spare light', cols[2], row1 - 6 * G + k * 8 * G,
               [('label', f'OUT {out}'), ('power', '+12V')], WIRE2)
+# J8: the supply's two wires, after its inline fuse and the master switch
+connector('Conn_01x02', 'J8', '12V in', cols[2], row1 + 18 * G,
+          [('power', '+12V'), ('power', 'GND')],
+          'Connector_Wire:SolderWire-1sqmm_1x02_P5.4mm_D1.4mm_OD2.7mm')
 # +5V comes from the buck through J3: flag it as driven
 stub_a, stub_b = (cols[0] - 16 * G, row1 + 12 * G), (cols[0] - 8 * G, row1 + 12 * G)
 new_blocks.append(kisch.wire_block(stub_a, stub_b))
@@ -436,6 +440,8 @@ NOTES = [
     ((cols[0] - 25 * G, row1 - 20 * G),
      'WIRES SOLDER STRAIGHT TO THE BOARD. Every switch (SW), light (D), slider (Pot) and display (L)\n'
      'on this sheet is mounted on the panel, not the board: its footprint is the solder pads its wires go to.\n'
+     'The 12 V supply (J2), its inline fuse (F1) and the master switch (SW42) are wiring, off the board:\n'
+     'the wires from the master switch solder to J8.\n'
      'Switches and lights: 2 pads each. Lights: pad 1 (square) is the light\'s minus side, pad 2 is +12V.\n'
      'Sliders: 3 pads (1 = +3.3V end, 2 = wiper, 3 = GND end). Displays: 12 pads, numbered as the display\'s own pins.'),
     ((cols[0] - 25 * G, row3),
@@ -466,10 +472,13 @@ for r in ('C5', 'C7', 'C9'):
 for r in ('R1', 'R2', 'R3'):
     footprint(r, 'Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal')
 footprint('J1', 'Connector_IDC:IDC-Header_2x20_P2.54mm_Vertical')
-footprint('J2', 'Connector_BarrelJack:BarrelJack_Horizontal')
+# the 12 V supply and the master switch are wiring, off the board: J8 takes the wires
+edit_sym(sym('J2'), lambda b: set_prop_value(set_prop_value(set_flag(b, 'on_board', 'no'), 'Footprint', ''),
+                                             'Value', '12V supply (off the board)'))
+edit_sym(sym('SW42'), lambda b: set_flag(b, 'on_board', 'no'))
 # the panel's parts: the pads their wires solder to
 for s in SYMS:
-    if s['lib_id'] in ('Switch:SW_Push', 'Switch:SW_SPST', 'Device:LED'):
+    if s['lib_id'] in ('Switch:SW_Push', 'Device:LED'):
         footprint(s['ref'], WIRE2)
     elif s['lib_id'] == 'Device:R_Potentiometer':
         footprint(s['ref'], WIRE3)
