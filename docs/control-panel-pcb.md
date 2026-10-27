@@ -767,7 +767,17 @@ violations at all, 0 unconnected, 0 parity; against try2's export, the
 same 782 holes, every old pad unchanged in shape and size, the tracks
 the same, 629 top and 44 bottom rings added, and no hole on either
 side without a pad. The test sets and probes are removed from
-`pcb/fab/` (in git at `f8a4136`). Not yet tried in CircuitPro.
+`pcb/fab/` (in git at `f8a4136`). Tried: **it still crashed** (the user, 2026-10-27, CircuitPro showing
+the new files: the bottom in green, the top's tracks and the new rings
+in red). So the bare holes were not it, or not all of it. Tests A and B
+had differed in two ways, not one: A's holes were all 1.0 mm, and B's
+were 0.8, 1.0, 1.05, 1.15 and 1.75 mm. ~~The bare holes are the
+trigger~~ (withdrawn: the rings did not stop it). Next suspect, the
+hole sizes, the in-between ones first. `pcb/fab/probe_sizes/` holds the
+current outline and top copper and the drill file split by size: one
+file per size, and two groups, 0.8 and 1.0 mm (629 holes) and 1.05,
+1.15, 1.75 and 3.2 mm (153). The direct answer is CircuitPro's tool
+library: which drill sizes the Hive has.
 
 Lessons:
 
