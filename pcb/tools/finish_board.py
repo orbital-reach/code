@@ -168,7 +168,8 @@ def pour(layer, netname, islands):
         z.SetNetCode(0)
     ol = z.Outline()
     ol.NewOutline()
-    for x, y in ((0, 0), (W, 0), (W, H), (0, H)):
+    # 1 mm inside the edge: a pour drawn on the edge filled to 0.5 mm of it
+    for x, y in ((1, 1), (W - 1, 1), (W - 1, H - 1), (1, H - 1)):
         ol.Append(mm(OX + x), mm(OY + y))
     z.SetLocalClearance(mm(0.75))
     z.SetMinThickness(mm(0.3))

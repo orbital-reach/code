@@ -23,7 +23,11 @@ pcb/tools/watch_route.sh <log> <out>.ses <tag> 15
 ```
 
 `timeout -k` matters: one Freerouting build ignored SIGTERM and sat hung
-for 10 hours. Freerouting 2.1.0's settings live in
+for 10 hours. **Before every run, check the `.dsn` carries this board's
+rules**: `grep -m1 '(via "' <dsn>` must say `Via[0-1]_2000:1000_um`, and
+`grep '(class Power' <dsn>` must find the Power class. A board loaded
+under any name but `pcb.kicad_pcb` gets KiCad's defaults unless a
+`<name>.kicad_pro` copy sits beside it (runs 7 and 11 were wasted so). Freerouting 2.1.0's settings live in
 `/tmp/freerouting/freerouting.json`; check `disable_analytics` is still
 `true` before each run.
 

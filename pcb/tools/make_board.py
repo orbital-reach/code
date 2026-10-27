@@ -138,10 +138,10 @@ add('F1', 3, 21)
 add('SW42', 4, 27)                  # master switch pads
 add('J3', 4, 32)                    # buck pads
 add('SW41', 4, 38)                  # key switch pads
-add('J1', 6, 56)                    # the Pi's ribbon
-add('R4', 15, 69, 90)               # the lights' enable pull-up
-add('U4', 17, 74)                   # 74AHCT125
-add('C4', 27, 70, 90)
+add('J1', 16, 56)                   # the Pi's ribbon, 10 mm in: its left column's only way out is left
+add('R4', 26, 69, 90)               # the lights' enable pull-up
+add('U4', 32, 74)                   # 74AHCT125
+add('C4', 43, 74, 90)
 add('J4', 21, 113)                  # ADS1115 breakout socket
 add('R5', 3, 117)
 add('R6', 3, 121)
