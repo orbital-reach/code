@@ -474,6 +474,17 @@ place the footprints from the netlist, and Freerouting to route. What bit:
   `ViaDrill`) and `T3C1.000` (the pads, `ComponentDrill`). Counting holes
   into a dict keyed by size merged them, and only the total still matched
   the board (782). Count by tool number. (2026-10-26)
+- **KiCad 10's Python: `pad.GetSize(layer)` returns a live reference, and
+  a padstack's back side reads the front's until it is set** (2026-10-27,
+  `ring_holes.py`). Saving `bsize = p.GetSize(B_Cu)`, switching the pad to
+  `MODE_FRONT_INNER_BACK`, shrinking the front to a ring, and restoring the
+  back with `bsize` left all 585 bottom pads ring-sized, their shapes
+  kept: `bsize` had shrunk with the front. No error. Once a back entry
+  exists it starts as a circle of size 0, so set its shape, size and
+  rounding. Save sizes as plain numbers (`.x`, `.y`). Caught by comparing
+  the Gerbers pad by pad against the last good export, after the board
+  had been installed because the check and the install shared one
+  command; put back from git at once.
 - **The scripts live in the session's scratch folder**, so they go when the
   session does; copies are kept in `pcb/tools/`, committed with the board.
 
@@ -508,10 +519,13 @@ unless marked; times from its log.
 `pcb/pcb.kicad_pcb`, run 18 (single pull-ups, the fuse on the board): 210 x 175 mm, two layers, every component pad on
 the bottom only (each plated pad drops its unconnected layers), 153 vias
 (1 mm holes: a header pin soldered top and bottom in each), a GND pour on
-the bottom and an unconnected fill on top, labels for every set of
+the bottom and ~~an unconnected fill on top~~ (removed 2026-10-27; and
+every hole now has a copper ring on any side its pad lacked, for
+CircuitPro: "At the Hive", below), labels for every set of
 wire pads (on Cmts.User since 2026-10-27, a printed map rather than
-copper: "At the Hive", below). KiCad's DRC with the project's settings: 0 errors, one
-warning, the top fill's isolated copper, which is on purpose. The project
+copper: "At the Hive", below). KiCad's DRC with the project's settings: 0 errors, ~~one
+warning, the top fill's isolated copper, which is on purpose~~ (no
+warnings since the top fill went). The project
 ignores what cannot matter at the Hive (footprints that differ from the
 library, on purpose; silkscreen; soldermask), and allows one thermal spoke
 (`min_resolved_spokes` 1, in `pcb.kicad_pro`'s board rules: a
@@ -546,10 +560,13 @@ connectors. The 12 V supply and the master switch are wiring.
   layers of the board's saved plot settings (`pcb-F_Cu.gbr`,
   `pcb-B_Cu.gbr`, `pcb-Edge_Cuts.gbr`, and masks, paste and silkscreen,
   which the Hive does not use), `pcb-job.gbrjob`, and the holes in
-  `pcb-PTH.drl` (778) and `pcb-NPTH.drl` (the 4 mounting holes). Made with
+  `pcb-PTH.drl`, all 782 since the rings (the mounting holes are plated
+  pads now, so KiCad's `pcb-NPTH.drl` comes out empty and is left out).
+  Coordinates from the drill/place origin at the lower-left corner, so
+  all positive. Made with
   `kicad-cli pcb export gerbers --board-plot-params` and `kicad-cli pcb
   export drill --excellon-separate-th --excellon-units mm
-  --excellon-zeros-format decimal --drill-origin absolute`. **Make them
+  --excellon-zeros-format decimal --drill-origin plot`. **Make them
   again after any change to the board.**
 - ~~**`pcb/fab/pcb_GERBERS/`** (and `pcb_GERBERS.zip`)~~ (**Superseded
   2026-10-27** and removed: the PI found them unfamiliar, and their top
@@ -730,6 +747,27 @@ splits try2's plated holes into `pcb-PTH-vias-only.drl` (153) and
 mounting holes, which carry X2, so CircuitPro assigns their layers
 itself. A workaround to try first: add the fiducials with only the
 outline and drills loaded, and import the copper after.
+
+**Found (the user, 2026-10-27): the via holes alone with the top copper
+took fiducials; the 625 holes with no top copper crashed.** So a hole
+with no copper round it on a copper layer, loaded with that layer, is
+what CircuitPro's fiducial step cannot take. The bottom file has 44 of
+its own (40 unused socket pins, which an unplated board leaves bare, and
+the 4 mounting holes), which fits its crash too.
+
+**The fix, `pcb/tools/ring_holes.py`, installed in `pcb/pcb.kicad_pcb`:**
+every hole now has copper on both sides. 625 top rings, 40 bottom rings
+and the 4 mounting holes (made plated, on no net, so all 782 holes are in
+`pcb-PTH.drl` and `pcb-NPTH.drl` is empty and left out), each its hole
+plus 0.5 mm (a 0.25 mm ring; the nearest other top copper was 0.60 mm
+from these holes' edges). Every pad that had copper on a side keeps it
+exactly. The top fill is gone, as in the files that worked, and the
+drill/place origin is at the lower-left corner. Checked: DRC no
+violations at all, 0 unconnected, 0 parity; against try2's export, the
+same 782 holes, every old pad unchanged in shape and size, the tracks
+the same, 629 top and 44 bottom rings added, and no hole on either
+side without a pad. The test sets and probes are removed from
+`pcb/fab/` (in git at `f8a4136`). Not yet tried in CircuitPro.
 
 Lessons:
 

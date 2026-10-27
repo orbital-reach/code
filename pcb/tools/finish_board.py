@@ -4,9 +4,9 @@ $M/bin/python3.11 finish_board.py placed.kicad_pcb routes.ses out.kicad_pcb
 
 - B.Cu: a GND pour, 0.75 mm from everything (the Hive's recommended
   isolation), islands removed.
-- F.Cu: a pour on no net. Every bit of copper left in place is copper the
-  laser does not have to etch away, and the top layer carries only
-  crossings between vias.
+- ~~F.Cu: a pour on no net~~ (dropped 2026-10-27: not needed, and run
+  ring_holes.py after this script, or CircuitPro crashes on the holes
+  with no top copper; see its docstring).
 - Labels beside every set of wire pads, each moved aside if a top trace
   is in the way. On Cmts.User, a wiring map to print, not copper: they
   were F.Cu until 2026-10-27, when the Hive's machine had trouble with
@@ -203,7 +203,6 @@ def pour(layer, netname, islands):
 
 
 pour(pcbnew.B_Cu, 'GND', pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
-pour(pcbnew.F_Cu, None, pcbnew.ISLAND_REMOVAL_MODE_NEVER)
 filler = pcbnew.ZONE_FILLER(board)
 filler.Fill(board.Zones())
 pcbnew.SaveBoard(OUT, board)
