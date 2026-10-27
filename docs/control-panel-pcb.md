@@ -682,6 +682,30 @@ Not yet tried (2026-10-27). The cheapest test is CircuitPro itself:
 fiducials on the outline and drill files alone, then with each copper
 file added, shows which file sets it off.
 
+**The user's tests, the same day:** the outline and drills alone, no
+crash; those with the bottom copper (the top left out), the crash. The
+top alone not yet tried. So the bottom file sets it off. A first
+guess, that the top fill's one 34,113-point outline overran a 16-bit
+count (32,767; the text's removal had grown it from 31,518), cannot
+explain that: the bottom's biggest is 18,844. ~~The points limit~~
+(withdrawn as the explanation for the bottom).
+
+What only the copper files hold: X2 object attributes (net and part
+names), which the outline does not carry; and, in the bottom file only,
+KiCad's `RoundRect` aperture macro, which builds each of 91 rounded pads
+from a polygon, four circles and four lines, with arithmetic in its
+parameters (`1,1,$1+$1,$2,$3*`). The crash's log mentioned circle
+creation. Many CAM programs read aperture macros badly (KiCad's
+people, in a forum thread on JLCPCB's CAM), and KiCad's "Disable
+aperture macros" plot option exists for them. Not confirmed for
+CircuitPro. Two more test sets, by `variant.py ... plain`:
+
+- `pcb/fab/try3_plain/`: try1, plotted with no aperture macros, no X2
+  and no netlist attributes. The 91 macro pads become regions (bottom:
+  647 flashes and 118 regions, from 738 and 27), each centred on its
+  hole; holes and outline unchanged.
+- `pcb/fab/try4_plain_no_top_fill/`: the same, without the top fill.
+
 Lessons:
 
 - **Give a fab shop KiCad's own export, not files renamed to look like
