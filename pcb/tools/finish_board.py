@@ -92,7 +92,7 @@ def label(text, candidates, size=1.5, angle=0):
         t.SetText(text)
         t.SetLayer(pcbnew.F_Cu)
         t.SetTextSize(pcbnew.VECTOR2I(mm(size), mm(size)))
-        t.SetTextThickness(mm(0.3 if size >= 1.5 else 0.25))
+        t.SetTextThickness(mm(max(0.3, size * 0.15) if size >= 1.5 else 0.25))
         t.SetTextAngleDegrees(angle)
         t.SetPosition(V(x, y))
         if not collides(t):
@@ -162,6 +162,7 @@ label('ADC', [(x + 3.0, y), (x - 3.5, y), (x, y - 2.6), (x + 3.0, y - 2.6), (x -
 x, y = pos(fps['J1'], '1')
 label('PI 1', [(x - 0.5, y - 7.5), (x + 6, y - 7.5)], size=1.2)
 GRID = [(x, y) for y in range(54, 116, 2) for x in range(60, 140, 4)]
+label('ORBITAL REACH', GRID, size=5.0)      # the team
 label('SQUARE PAD = GND, OR A LIGHT\'S MINUS SIDE', GRID, size=1.5)
 label('SLIDERS: 1 = +3.3V  2 = WIPER  3 = GND', GRID, size=1.2)
 label('ARM CONTROL PANEL  REV A  2026-10', GRID, size=2.0)

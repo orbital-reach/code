@@ -101,6 +101,20 @@ is".)
 - **Size:** "8x6 is fine", "no pressing need for it to be tiny".
 - **Routing:** the assistant does the first pass ("you do a first placement
   and routing pass for me to review"), and "do what you feel is best".
+- **The team's name on the board**: "ORBITAL REACH" in 5 mm copper letters
+  on the top, since the Hive makes no silkscreen (its wiki: chemicals and
+  a process exist, "we do not recommend attempting this process"). A logo
+  needs an image file, which KiCad's image converter turns into copper.
+- **"assume each light takes no more than 50ma of current"** (not
+  measured). What follows from it, ESTIMATED (IPC-2221 for the tracks, a
+  10 C rise): 21 lights take 1.05 A, 1.20 A with the 3 spare outputs used;
+  the Power class's 0.8 mm tracks carry about 2.0 A on 1 oz copper but
+  only 1.23 A on 0.5 oz, so **ask the Hive for the 1 oz board**; a light's
+  own 0.3 mm track, about 1 A. The whole 12 V supply about 2 A at worst
+  (the lights, and the buck feeding three MAX7219s at up to about 0.33 A
+  each at full brightness, datasheet, and the Pi): a 3 A (36 W) supply
+  and a 3 A slow-blow inline fuse leave room. Measure one light to
+  replace the 50 mA.
 
 ## Recommended, not yet agreed (ask the user)
 
@@ -442,6 +456,28 @@ ignores what cannot matter at the Hive (footprints that differ from the
 library, on purpose; silkscreen; soldermask), and allows one thermal spoke
 (`min_resolved_spokes` 1, in `pcb.kicad_pro`'s board rules: a
 `.kicad_dru` rule saying the same left all four pads reported).
+
+### What to buy for the board (2026-10-26, from its footprints)
+
+| What | How many | Note |
+|---|---|---|
+| DIP socket, 16 pins, 0.3 in (7.62 mm) rows | 8 | 74HC165 x 5, 74HC595 x 3. Machined (round-pin) ones grip best |
+| DIP socket, 18 pins, 0.3 in | 3 | ULN2803A |
+| DIP socket, 14 pins, 0.3 in | 1 | 74AHCT125 |
+| DIP socket, 24 pins, **0.3 in (narrow)** | 3 | MAX7219CNG. 24-pin sockets also come 0.6 in wide, which will not fit |
+| Shrouded box header, 2 x 20, 2.54 mm, straight | 1 | J1, for the Pi's ribbon |
+| 40-pin IDC ribbon cable, female both ends, 2.54 mm | 1 | Pi GPIO to J1. Short as practical; red stripe on pin 1 at both ends |
+| Female header, 1 x 10, 2.54 mm | 1 | J4, the ADS1115 breakout plugs in |
+| Male pin headers, 2.54 mm, break-apart | 140 pins + spares | One per via, soldered top and bottom; and 3 x 12 if the displays plug in rather than solder |
+| 100 nF ceramic, 5 mm lead spacing | 12 | 16 V or more |
+| 100 uF electrolytic, 6.3 mm can, 2.5 mm leads | 3 | 10 V or more |
+| 10 kOhm, 1/4 W axial | 4 | R1-R3 (MAX7219 ISET), R4 (light enable) |
+| 4.7 kOhm, 1/4 W axial | 2 | R5, R6 (I2C) |
+| 10 kOhm bussed resistor network, 9-pin SIP | 5 | Pin 1 common. Or 40 single 10 kOhm resistors, if the board is redrawn for them |
+
+Wires solder straight to their pads, so the panel side needs no
+connectors. The 12 V supply, its 3 A slow-blow inline fuse and the master
+switch are wiring.
 
 ## Next
 
