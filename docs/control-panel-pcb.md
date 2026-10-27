@@ -596,11 +596,13 @@ connectors. The 12 V supply and the master switch are wiring.
 - **Checked against the board:** 782 holes in the drill file and on the
   board; the bottom copper flashes 738 (585 pads with copper and 153
   vias), the top 153 (the vias only, as meant); the outline 210 x 175 mm.
-- **Hole sizes, to check against the Hive's drill bits:** 0.80 mm x 390
-  (sockets, resistors, capacitors), 1.00 x 239 (153 vias, J1, J4 and the
-  display pads), 1.05 x 4 (fuse clips), 1.15 x 143 (the panel's wire
-  pads, for wire up to 0.9 mm across), 1.75 x 2 (J8, wire up to 1.4 mm),
-  3.20 x 4 (mounting holes).
+- **Hole sizes** (since 2026-10-27, all in the Hive's 0.1 mm steps:
+  "At the Hive", below): 0.80 mm x 390 (sockets, resistors, capacitors),
+  1.00 x 243 (153 vias, J1, J4, the display pads, and the 4 mounting
+  holes as pilots, to drill out to 3.2 by hand), 1.10 x 4 (fuse clips),
+  1.20 x 143 (the panel's wire pads, for wire up to 0.9 mm across), 1.80
+  x 2 (J8, wire up to 1.4 mm). Were 1.05, 1.15, 1.75 and 3.20. The 1:1
+  print (`print_1to1_letter.pdf`) shows the old sizes.
 - **What to ask the Hive** (2026-10-27, drafted for the user to send to
   hive-pcb@ece.gatech.edu, or to ask a PI):
   - The board, 210 x 175 mm: does it fit, and how long will it take (a
@@ -616,7 +618,8 @@ connectors. The 12 V supply and the master switch are wiring.
     only whether their set covers 1.05, 1.15 and 1.75 mm. Where it does
     not, round up, never down: a part's legs may not fit a smaller hole.
     Rounding those three to 1.1, 1.2 and 1.8 mm on the board takes the
-    question away (offered to the user 2026-10-27, not done).
+    question away (offered to the user 2026-10-27; done the same day,
+    when the odd sizes turned out to crash CircuitPro: "At the Hive").
   - The files' format: 4.6 where their CAM job writes 3.4, and the plated
     labels. (Answered 2026-10-27, in part: the PI expected KiCad's own
     export.)
@@ -788,6 +791,24 @@ CircuitPro would mill as a circle, but B says at least one of the
 others counts too. Next: each size alone (`size_*.drl`), and the
 Hive's tool library.
 
+**The tool library (the user, 2026-10-27): drills in 0.1 mm steps, and
+no 3.2 mm (3.0 at most, the user believes).** So a hole that matches no
+bit is what CircuitPro's fiducial step cannot take, with copper loaded:
+0.8 and 1.0 match, 1.05, 1.15 and 1.75 do not, and 3.2 is past the
+largest. (Why only with copper loaded, and only at fiducials, is not
+known.) **The fix, `pcb/tools/round_holes.py`, installed:** 1.05 -> 1.1
+(fuse clips, 4), 1.15 -> 1.2 (wire pads, 143), 1.75 -> 1.8 (J8, 2),
+rounded up so the parts still fit; their top rings grow with them. The
+4 mounting holes become 1.0 mm pilots (the user's idea: drill them out
+to 3.2 mm by hand), with 1.5 mm rings and a 2.0 mm pad clearance that
+keeps the GND pour 2.75 mm from each centre, off the drilled hole. The
+rings (`ring_holes.py`) stay: they cost nothing. Checked: DRC no
+violations, 0 unconnected, 0 parity; against the previous export, the
+same 782 positions, only those size changes, every other pad and every
+track unchanged, every hole with a pad on both sides. The drill sizes
+are now 0.8, 1.0, 1.1, 1.2 and 1.8 mm. `pcb/fab/probe_sizes/` is
+removed. Not yet tried in CircuitPro.
+
 Lessons:
 
 - **Give a fab shop KiCad's own export, not files renamed to look like
@@ -867,5 +888,7 @@ Lessons:
    229 x 305 mm sheet), then
    look at `pcb/fab/gerbers/` in KiCad's Gerber viewer and take them
    there. If the top copper file still gives the machine trouble, get the
-   message's exact words ("At the Hive", above). Then the bring-up order in `control-panel.md` s10, "Building it,
+   message's exact words ("At the Hive", above). **Drill the 4 corner
+   mounting holes out from their 1.0 mm pilots to 3.2 mm by hand**
+   before mounting. Then the bring-up order in `control-panel.md` s10, "Building it,
    a board at a time".
