@@ -29,7 +29,12 @@ ribbon to J1) reads and drives the panel through this board:
   with the Pi's 3.3 V signals raised to 5 V by a 74AHCT125 (U4). R1-R3 set
   the segment current. C5-C10 decouple them.
 - **Three sliders** (pads Pot1-Pot3) read by an ADS1115 breakout that
-  plugs into J4, on I2C at GPIO 20/21 with pull-ups R5/R6.
+  plugs into J4 (U5 in `netlist.txt` is the breakout's own chip, drawn
+  for clarity and marked OFF BOARD), on I2C at GPIO 20/21 with pull-ups
+  R5/R6. GPIO 20/21 rather than the Pi's own I2C pins (GPIO 2/3) is
+  deliberate: the key is on GPIO 3, the Pi's wake-from-halt pin
+  (`design_intent.md`, "So the key goes on GPIO 3"), and the ADC runs as a
+  software I2C bus (the `i2c-gpio` overlay).
 - **Power:** a 12 V supply (J2) and master switch (SW42), both wiring off
   the board, land on J8 as net `12V Switched`; fuse F1 on the board makes
   it +12V. A buck module off the board (J3) turns +12V into +5V. +3.3 V
@@ -74,7 +79,8 @@ via is a 1 mm hole with a header pin soldered on both sides. Board 210 x
    pull-ups and their values; decoupling; MAX7219 segment current from
    R1-R3; the fuse rating and the 0.8 mm power tracks, given the
    assumption that each light draws at most 50 mA (not measured); I2C on
-   GPIO 20/21 rather than the Pi's default pins; GPIO 3's other roles.
+   GPIO 20/21 as a software bus (deliberate, see above: check that it
+   works, not whether to move it); GPIO 3's other roles.
 3. **Points the designer already knows are open; say whether they
    matter:**
    - The ADS1115 breakout's pin order on J4 (VDD, GND, SCL, SDA, ADDR,

@@ -3,7 +3,9 @@
 > **STATUS: FORWARD-LOOKING INTENT, and a session handoff (2026-10-25).**
 > Nothing is ordered, built or measured. **Except** "Layout traps" and
 > "Routing runs" (2026-10-26), which are EMPIRICAL: what KiCad and
-> Freerouting did, from their logs and DRC reports. The user is learning KiCad by
+> Freerouting did, from their logs and DRC reports; and "A second
+> opinion" (2026-10-27), an outside review's findings, each checked
+> against the netlist. The user is learning KiCad by
 > drawing the board, with an assistant walking them through it. It
 > records what the user has said, what was recommended but not yet agreed,
 > and how far the walkthrough has got. The circuit itself is in
@@ -453,8 +455,24 @@ place the footprints from the netlist, and Freerouting to route. What bit:
   18's its 1 (the same chain), run 17's not its 1 (OR1 to U1). Try it
   before anything else. `pcb/tools/evaluate.sh` imports any routes file,
   finishes the board and prints its DRC.
+- **A `Connector_Wire` footprint's name gives the wire, not the hole**
+  (2026-10-26). `SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm` is for a
+  wire 0.9 mm across its copper and 2.1 mm over its insulation; its hole
+  is 1.15 mm. J8's `SolderWire-1sqmm_1x02_P5.4mm_D1.4mm_OD2.7mm` drills
+  1.75 mm. The user was told "0.9 and 1.4 mm holes", read off the names,
+  and corrected once the drill file said otherwise. Take a hole's size
+  from the pad (`pad.GetDrillSize()`) or from the drill file.
+- **Checking the Gerbers by script: a bare `X(\d+)Y(\d+)` also matches the
+  format line** `%FSLAX46Y46*%`, as a point near 0, 0. The outline then
+  read 240 x 205 mm, the origin to the board's far corner, where the board
+  is 210 x 175 (its first corner is at 30, 30). Skip the `%` lines.
+  (2026-10-26)
+- **The drill file has two tools of one size**: `T2C1.000` (the vias,
+  `ViaDrill`) and `T3C1.000` (the pads, `ComponentDrill`). Counting holes
+  into a dict keyed by size merged them, and only the total still matched
+  the board (782). Count by tool number. (2026-10-26)
 - **The scripts live in the session's scratch folder**, so they go when the
-  session does; copies are kept in `pcb/tools/` (untracked, like `pcb/`).
+  session does; copies are kept in `pcb/tools/`, committed with the board.
 
 ### Routing runs (2026-10-26)
 
@@ -524,12 +542,26 @@ connectors. The 12 V supply and the master switch are wiring.
   named as the Hive's CAM job (`pcb/pcb-hive-basic.cam`) names them.
   Gerber X2 in mm, format 4.6 where the CAM job uses 3.4 (KiCad offers 4.5
   or 4.6), and one Excellon file in mm with every hole in it; it labels
-  them plated, which the mill ignores. Made from run 18's board with
+  every hole plated but the four mounting holes (`NonPlated`), which
+  should not matter where nothing is plated (a question for the Hive,
+  below). Made from run 18's board with
   `kicad-cli pcb export gerbers --layers F.Cu,B.Cu,Edge.Cuts
   --no-protel-ext` and `kicad-cli pcb export drill --format excellon
   --excellon-units mm --excellon-zeros-format decimal --drill-origin
   absolute`, then renamed. **Make them again after any change to the
   board.**
+- **The same export from KiCad's windows**, for the user if the Hive asks
+  for it again (2026-10-27; written from KiCad's usual dialogs, not yet
+  tried in KiCad 10's): File, Fabrication Outputs, Gerbers; tick F.Cu,
+  B.Cu and Edge.Cuts only, untick "Use Protel filename extensions", Plot.
+  Then Generate Drill Files: Excellon, PTH and NPTH in a single file,
+  origin Absolute, units Millimeters, zeros Decimal. Rename `pcb-F_Cu.gbr`,
+  `pcb-B_Cu.gbr`, `pcb-Edge_Cuts.gbr` and `pcb.drl` to `copper_top.gbr`,
+  `copper_bottom.gbr`, `profile.gbr` and `drill_1_16.xln`. The board's
+  saved plot settings put no layer on every layer
+  (`plot_on_all_layers_selection` 0), so the outline stays off the copper,
+  as in the command-line export. Open both sets in KiCad's Gerber Viewer
+  to compare.
 - **Checked against the board:** 782 holes in the drill file and on the
   board; the bottom copper flashes 738 (585 pads with copper and 153
   vias), the top 153 (the vias only, as meant); the outline 210 x 175 mm.
@@ -538,6 +570,28 @@ connectors. The 12 V supply and the master switch are wiring.
   display pads), 1.05 x 4 (fuse clips), 1.15 x 143 (the panel's wire
   pads, for wire up to 0.9 mm across), 1.75 x 2 (J8, wire up to 1.4 mm),
   3.20 x 4 (mounting holes).
+- **What to ask the Hive** (2026-10-27, drafted for the user to send to
+  hive-pcb@ece.gatech.edu, or to ask a PI):
+  - The board, 210 x 175 mm: does it fit, and how long will it take (a
+    non-PI books 4 hours per tool per day)? Is the copper done on the
+    ProtoLaser and the drilling on the ProtoMat, as their wiki says?
+  - **1 oz copper**: the foil already on the blank, 35 um, against 18 um
+    for 0.5 oz. ESTIMATED (IPC-2221, outer layer): a 0.8 mm track rises
+    about 10 C at the 2 A worst case and 24 C at the fuse's full 3 A on
+    1 oz, and 30 C and 76 C on 0.5 oz. If only 0.5 oz is offered, widen
+    the 12 V tracks before cutting.
+  - **The hole sizes above.** The S103 changes its own bits (an automatic
+    tool changer for up to 15 tools, LPKF's brochure), so the question is
+    only whether their set covers 1.05, 1.15 and 1.75 mm. Where it does
+    not, round up, never down: a part's legs may not fit a smaller hole.
+    Rounding those three to 1.1, 1.2 and 1.8 mm on the board takes the
+    question away (offered to the user 2026-10-27, not done).
+  - The files' format: 4.6 where their CAM job writes 3.4, and the plated
+    labels.
+  - The top layer is mostly an unconnected fill, on purpose: less copper
+    to remove. Pour clearance 0.75 mm (their figure), tracks and gaps
+    0.3 mm, copper 1 mm from the edge.
+  - Training first, or does a PI run the job?
 - **`pcb/fab/print_1to1_letter.pdf`**: the board at 1:1 on US Letter,
   seen from the parts side: the holes at their real size and each part's
   outline and reference, no tracks. Print at 100 % ("Actual size"), check
@@ -554,6 +608,56 @@ connectors. The 12 V supply and the master switch are wiring.
   section 10 asks for the light current kept off the logic's ground, no
   series resistors on the clocks, and the Pi powered through its own USB.
 
+### A second opinion (2026-10-27)
+
+The user gave `pcb/review_packet.zip` and its brief to ChatGPT (the free
+model) and pasted its answer back. Each finding was checked against
+`netlist.txt` and `design_intent.md`:
+
+- **Its netlist quotes were right** (spot-checked: IN 1 and IN 40 with
+  their pull-ups and switches, M1.14 to L1.11, M1.2 to L1.12), so it read
+  the files.
+- **Its first finding was wrong for this panel**: move the ADC to GPIO 2
+  and 3, the Pi's own I2C. The ADC was moved off them so that the key can
+  sit on GPIO 3, the Pi's wake pin, and that reason was in the packet
+  (`design_intent.md`, "So the key goes on GPIO 3"). It then found the key
+  on GPIO 3 clashing with its own fix. Its fallback, keep GPIO 20 and 21
+  and set up the software, is the plan already.
+- **One was false**: that U5 is not marked OFF BOARD. `netlist.txt` marks
+  it (line 157).
+- **One did not apply**: that spare inputs read LOW on the breadboard.
+  Each of the 40 has its own pull-up here, and IR1's serial input (DS) is
+  on GND.
+- **A slip**: R5 and R6 called the sliders' pull-ups; they are the I2C
+  lines'.
+- **Fair, and no board change**: the lights must be 12 V modules with
+  their own current limit, since a bare LED on a D pad pair has none (tell
+  whoever wires them); check the bought displays' datasheet before wiring
+  L1-L3, which are wire pads, so a wrong map is a rewire; bring the board
+  up a stage at a time.
+- **The rest repeated the brief's open points** (the ground, the COM pins,
+  the clocks, the Pi's 5 V) or was general advice. Nothing in it changed
+  the board.
+
+Lessons:
+
+- **A check item without its reason reads as a suspected fault.** The
+  brief asked for "I2C on GPIO 20/21 rather than the Pi's default pins" to
+  be checked and did not say why; the reviewer recommended undoing it,
+  though the reason was in another file of the packet. The brief now
+  gives the reason beside the item, and names U5 as OFF BOARD.
+- **Check each finding before acting on any.** A long, orderly review
+  held one false finding and one that would undo a decision. The brief's
+  demand for exact refs and pins made each a minute's check against
+  `netlist.txt`; keep it.
+- **Copied from ChatGPT's page, an answer carries invisible characters.**
+  The Claude Code box in VS Code said 4 hidden symbols were removed on
+  paste, and the answer's two formulas came through doubled
+  (`I=3.3 V10 000 Ω=0.33 mA`), the look of copied rendered math and the
+  likely source. Not confirmed: the removed characters never reached the
+  session. A new VS Code file shows each invisible character boxed, with
+  its name on hover.
+
 ## Next
 
 1. **The user reviews the board in KiCad**: placement, what the labels
@@ -562,13 +666,14 @@ connectors. The 12 V supply and the master switch are wiring.
    `pcb/fab/print_1to1_letter.pdf` and press each part on the paper (the
    ADS1115 breakout's pin order in particular, J4: VDD, GND, SCL, SDA,
    ADDR, ALRT, A0-A3, assumed).
-3. **A second opinion**: `pcb/review_packet.zip` to another model or a
-   person, and its findings checked against `netlist.txt` before acting
-   on any.
+3. **A second opinion**: done once, with ChatGPT ("A second opinion",
+   above), and no board change came of it. A person (a Hive PI, an EE
+   friend) looking at the schematic would still be the stronger review.
 4. **Measure one light's current**: it sizes the fuse (F1) and the 12 V
    wire, and checks the Power class's 0.8 mm tracks.
-5. **Ask the Hive** for 1 oz copper and whether they have the drill sizes
-   above (the board, 210 x 175 mm, fits their 229 x 305 mm sheet), then
+5. **Ask the Hive** ("What to ask the Hive", above): 1 oz copper, and
+   whether they have the drill sizes (the board, 210 x 175 mm, fits their
+   229 x 305 mm sheet), then
    look at `pcb/fab/pcb_GERBERS/` in KiCad's Gerber viewer and take them
    there. Then the bring-up order in `control-panel.md` s10, "Building it,
    a board at a time".
