@@ -779,6 +779,15 @@ file per size, and two groups, 0.8 and 1.0 mm (629 holes) and 1.05,
 1.15, 1.75 and 3.2 mm (153). The direct answer is CircuitPro's tool
 library: which drill sizes the Hive has.
 
+**The groups (the user, 2026-10-27): 0.8 and 1.0 mm took fiducials,
+part holes and all; 1.05, 1.15, 1.75 and 3.2 mm crashed.** So one or
+more of those sizes sets it off, with any copper layer loaded; test B,
+which crashed, held 1.05, 1.15 and 1.75 but no 3.2. The 3.2 mm mounting
+holes are probably past the largest drill bit (not checked), which
+CircuitPro would mill as a circle, but B says at least one of the
+others counts too. Next: each size alone (`size_*.drl`), and the
+Hive's tool library.
+
 Lessons:
 
 - **Give a fab shop KiCad's own export, not files renamed to look like
