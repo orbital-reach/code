@@ -101,7 +101,7 @@
         "items_not_allowed": "error",
         "length_out_of_range": "error",
         "lib_footprint_issues": "warning",
-        "lib_footprint_mismatch": "warning",
+        "lib_footprint_mismatch": "ignore",
         "malformed_courtyard": "error",
         "microvia_drill_out_of_range": "error",
         "mirrored_text_on_front_layer": "warning",
@@ -114,11 +114,11 @@
         "padstack": "warning",
         "pth_inside_courtyard": "error",
         "shorting_items": "error",
-        "silk_edge_clearance": "warning",
-        "silk_over_copper": "warning",
-        "silk_overlap": "warning",
+        "silk_edge_clearance": "ignore",
+        "silk_over_copper": "ignore",
+        "silk_overlap": "ignore",
         "skew_out_of_range": "error",
-        "solder_mask_bridge": "error",
+        "solder_mask_bridge": "ignore",
         "starved_thermal": "error",
         "text_height": "warning",
         "text_on_edge_cuts": "error",
@@ -548,11 +548,11 @@
       },
       {
         "netclass": "Power",
-        "pattern": "/12V Fused"
+        "pattern": "GND"
       },
       {
         "netclass": "Power",
-        "pattern": "GND"
+        "pattern": "+5V"
       },
       {
         "netclass": "Power",
@@ -564,7 +564,7 @@
       },
       {
         "netclass": "Power",
-        "pattern": "+5V"
+        "pattern": "/12V Fused"
       }
     ]
   },

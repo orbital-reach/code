@@ -303,6 +303,15 @@ place the footprints from the netlist, and Freerouting to route. What bit:
 - **Re-routing only the broken nets stalled too**: with 146 nets' wires
   kept and 15 nets to route, its best after 63 passes was 5 unrouted
   (run 7).
+- **1.9.0 leaves connections unrouted without saying so, and does not
+  break the ones it routes.** In run 13's and run 14's routes files, IN 30
+  is a complete path from its switch pad to RN2 pin 3 (two wires meeting
+  at a point in run 13's, one in run 14's) and nothing to IR2 pin 5; KiCad's DRC is the only thing that reports it. (2.1.0's run 5, by
+  contrast, wrote nets in pieces.)
+- **Moving the Pi header in fixed the header and cut the route from 16
+  minutes to 5** (run 13 against run 10): what was left moved elsewhere,
+  the +12V link between the power entry (top left) and the light pads
+  (bottom edge) at the Power class's 0.8 mm.
 - **KiCad's Python reads a board's rules from the project file of the same
   name.** `LoadBoard('placed.kicad_pcb')` beside only a `pcb.kicad_pro`
   gets KiCad's defaults (0.2 mm tracks, 0.6 mm vias with 0.3 mm holes, no
@@ -401,7 +410,8 @@ unless marked; times from its log.
 | 10 | 210 x 175 | drill + 0.6 mm | **Freerouting 1.9.0**, `-mp 100 -mt 0 -da`, through `env -i` | Finished in 15 min 54 s and exited. In KiCad: 122 vias, no dangling items, 0 shorts, 0 clearance, 2 unconnected (Pi GPIO 10 to the '125, and the Pi header's GND pin 25), which its log never mentions |
 | 11 | run 10's routes, 2 to route | drill + 0.6 mm | 1.9.0 | Routed both in 3 s, but with 0.6 mm vias and 0.2 mm tracks: KiCad's default rules again (the renamed-board trap). Not used |
 | 12 | run 10's routes, 2 to route | drill + 0.6 mm | 1.9.0, the board's own rules | 10 s: could not route either |
-| 13 | 210 x 175, Pi header 10 mm in from the edge | drill + 0.6 mm | 1.9.0 | Running when this was written |
+| 13 | 210 x 175, Pi header 10 mm in from the edge | drill + 0.6 mm | 1.9.0 | Finished in 4 min 55 s. In KiCad: 138 vias, 0 shorts, 0 clearance, 0 edge, no dangling, no starved thermals, 2 unconnected: +12V in two islands (the power entry, and the light pads), and IN 30 not reaching IR2 pin 5. Nothing at the Pi header |
+| 14 | run 13's routes, 2 to route | drill + 0.6 mm | 1.9.0, the board's own rules | 57 s: neither routed. Its routes file has no wire to IR2 pin 5 at all, and nothing joining the +12V islands. **Installed in `pcb/` (2026-10-26 evening)** as the best board so far |
 
 ## Next
 
