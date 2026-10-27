@@ -807,7 +807,15 @@ violations, 0 unconnected, 0 parity; against the previous export, the
 same 782 positions, only those size changes, every other pad and every
 track unchanged, every hole with a pad on both sides. The drill sizes
 are now 0.8, 1.0, 1.1, 1.2 and 1.8 mm. `pcb/fab/probe_sizes/` is
-removed. Not yet tried in CircuitPro.
+removed. Tried: **still crashed** (the user,
+2026-10-27). So 1.1, 1.2 and 1.8 mm fail as 1.05, 1.15 and 1.75 did,
+or size was never it: group 2 differs from group 1 in place as well as
+size (the wire pads, fuse clips, J8 and mounting holes, mostly near the
+edges, where fiducials go; group 1 is sockets, resistors and vias, mostly
+inside). `pcb/fab/probe_place/group2_places_at_1.0mm.drl` holds group
+2's 153 holes in their places, all at 1.0 mm, beside the current top
+copper and outline. Works: size, and every hole goes to 0.8 or 1.0 mm.
+Crashes: place.
 
 Lessons:
 
