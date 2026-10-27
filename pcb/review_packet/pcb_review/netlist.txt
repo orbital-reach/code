@@ -1,0 +1,1001 @@
+# Parts (ref, value, footprint; OFF BOARD = drawn for clarity, not on the PCB)
+
+C1       100nF                              Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm
+C2       100nF                              Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm
+C3       100nF                              Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm
+C4       100nF                              Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm
+C5       100uF                              Capacitor_THT:CP_Radial_D6.3mm_P2.50mm
+C6       100nF                              Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm
+C7       100uF                              Capacitor_THT:CP_Radial_D6.3mm_P2.50mm
+C8       100nF                              Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm
+C9       100uF                              Capacitor_THT:CP_Radial_D6.3mm_P2.50mm
+C10      100nF                              Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm
+C11      100nF                              Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm
+C12      100nF                              Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm
+C13      100nF                              Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm
+C14      100nF                              Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm
+C15      100nF                              Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm
+D1       LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D2       LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D3       LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D4       LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D5       LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D6       LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D7       LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D8       LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D9       LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D10      LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D11      LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D12      LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D13      LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D14      LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D15      LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D16      LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D17      LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D18      LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D19      LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D20      LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+D21      LED                                Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+F1       3A slow-blow, 5x20mm               Fuse:Fuseholder_Clip-5x20mm_Littelfuse_111_Inline_P20.00x5.00mm_D1.05mm_Horizontal
+IR1      74HC165                            Package_DIP:DIP-16_W7.62mm_Socket_LongPads
+IR2      74HC165                            Package_DIP:DIP-16_W7.62mm_Socket_LongPads
+IR3      74HC165                            Package_DIP:DIP-16_W7.62mm_Socket_LongPads
+IR4      74HC165                            Package_DIP:DIP-16_W7.62mm_Socket_LongPads
+IR5      74HC165                            Package_DIP:DIP-16_W7.62mm_Socket_LongPads
+J1       Raspberry_Pi_2_3                   Connector_IDC:IDC-Header_2x20_P2.54mm_Vertical
+J2       12V supply                         -                                                                      OFF BOARD
+J3       Buck                               Connector_Wire:SolderWire-0.5sqmm_1x04_P4.6mm_D0.9mm_OD2.1mm
+J4       ADS1115 breakout                   Connector_PinSocket_2.54mm:PinSocket_1x10_P2.54mm_Vertical
+J5       Spare light                        Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+J6       Spare light                        Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+J7       Spare light                        Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+J8       12V in                             Connector_Wire:SolderWire-1sqmm_1x02_P5.4mm_D1.4mm_OD2.7mm
+L1       CC56-12EWA                         Connector_PinHeader_2.54mm:PinHeader_1x12_P2.54mm_Vertical
+L2       CC56-12EWA                         Connector_PinHeader_2.54mm:PinHeader_1x12_P2.54mm_Vertical
+L3       CC56-12EWA                         Connector_PinHeader_2.54mm:PinHeader_1x12_P2.54mm_Vertical
+M1       MAX7219                            Package_DIP:DIP-24_W7.62mm_Socket_LongPads
+M2       MAX7219                            Package_DIP:DIP-24_W7.62mm_Socket_LongPads
+M3       MAX7219                            Package_DIP:DIP-24_W7.62mm_Socket_LongPads
+OR1      74HC595                            Package_DIP:DIP-16_W7.62mm_Socket_LongPads
+OR2      74HC595                            Package_DIP:DIP-16_W7.62mm_Socket_LongPads
+OR3      74HC595                            Package_DIP:DIP-16_W7.62mm_Socket_LongPads
+Pot1     10k                                Connector_Wire:SolderWire-0.5sqmm_1x03_P4.6mm_D0.9mm_OD2.1mm
+Pot2     10k                                Connector_Wire:SolderWire-0.5sqmm_1x03_P4.6mm_D0.9mm_OD2.1mm
+Pot3     10k                                Connector_Wire:SolderWire-0.5sqmm_1x03_P4.6mm_D0.9mm_OD2.1mm
+R1       10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R2       10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R3       10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R4       10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R5       4.7k                               Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R6       4.7k                               Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R101     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R102     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R103     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R104     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R105     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R106     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R107     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R108     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R109     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R110     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R111     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R112     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R113     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R114     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R115     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R116     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R117     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R118     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R119     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R120     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R121     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R122     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R123     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R124     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R125     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R126     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R127     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R128     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R129     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R130     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R131     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R132     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R133     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R134     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R135     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R136     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R137     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R138     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R139     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+R140     10k                                Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal
+SW1      SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW2      SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW3      SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW4      SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW5      SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW6      SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW7      SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW8      SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW9      SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW10     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW11     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW12     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW13     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW14     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW15     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW16     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW17     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW18     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW19     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW20     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW21     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW22     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW23     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW24     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW25     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW26     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW27     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW28     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW29     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW30     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW31     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW32     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW33     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW34     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW35     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW36     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW37     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW38     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW39     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW40     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW41     SW_Push                            Connector_Wire:SolderWire-0.5sqmm_1x02_P4.6mm_D0.9mm_OD2.1mm
+SW42     SW_SPST                            -                                                                      OFF BOARD
+U1       ULN2803A                           Package_DIP:DIP-18_W7.62mm_Socket_LongPads
+U2       ULN2803A                           Package_DIP:DIP-18_W7.62mm_Socket_LongPads
+U3       ULN2803A                           Package_DIP:DIP-18_W7.62mm_Socket_LongPads
+U4       74AHCT125                          Package_DIP:DIP-14_W7.62mm_Socket_LongPads
+U5       ADS1115IDGS                        -                                                                      OFF BOARD
+
+# Nets: every connection, as ref.pin (pin name) [part value]
+
+NET +12V  (26 pins)
+    D1.2 (A_2) [LED]
+    D2.2 (A_2) [LED]
+    D3.2 (A_2) [LED]
+    D4.2 (A_2) [LED]
+    D5.2 (A_2) [LED]
+    D6.2 (A_2) [LED]
+    D7.2 (A_2) [LED]
+    D8.2 (A_2) [LED]
+    D9.2 (A_2) [LED]
+    D10.2 (A_2) [LED]
+    D11.2 (A_2) [LED]
+    D12.2 (A_2) [LED]
+    D13.2 (A_2) [LED]
+    D14.2 (A_2) [LED]
+    D15.2 (A_2) [LED]
+    D16.2 (A_2) [LED]
+    D17.2 (A_2) [LED]
+    D18.2 (A_2) [LED]
+    D19.2 (A_2) [LED]
+    D20.2 (A_2) [LED]
+    D21.2 (A_2) [LED]
+    F1.2 [3A slow-blow, 5x20mm]
+    J3.1 (Pin_1_1) [Buck]
+    J5.2 (Pin_2_2) [Spare light]
+    J6.2 (Pin_2_2) [Spare light]
+    J7.2 (Pin_2_2) [Spare light]
+NET +3.3V  (69 pins)
+    C1.1 [100nF]
+    C2.1 [100nF]
+    C3.1 [100nF]
+    C11.1 [100nF]
+    C12.1 [100nF]
+    C13.1 [100nF]
+    C14.1 [100nF]
+    C15.1 [100nF]
+    IR1.16 (VCC_16) [74HC165]
+    IR2.16 (VCC_16) [74HC165]
+    IR3.16 (VCC_16) [74HC165]
+    IR4.16 (VCC_16) [74HC165]
+    IR5.16 (VCC_16) [74HC165]
+    J1.1 (3V3_1) [Raspberry_Pi_2_3]
+    J1.17 (3V3_17) [Raspberry_Pi_2_3]
+    J4.1 (Pin_1_1) [ADS1115 breakout]
+    OR1.10 (~{SRCLR}_10) [74HC595]
+    OR1.16 (VCC_16) [74HC595]
+    OR2.10 (~{SRCLR}_10) [74HC595]
+    OR2.16 (VCC_16) [74HC595]
+    OR3.10 (~{SRCLR}_10) [74HC595]
+    OR3.16 (VCC_16) [74HC595]
+    Pot1.1 (1_1) [10k]
+    Pot2.1 (1_1) [10k]
+    Pot3.1 (1_1) [10k]
+    R4.1 [10k]
+    R5.1 [4.7k]
+    R6.1 [4.7k]
+    R101.1 [10k]
+    R102.1 [10k]
+    R103.1 [10k]
+    R104.1 [10k]
+    R105.1 [10k]
+    R106.1 [10k]
+    R107.1 [10k]
+    R108.1 [10k]
+    R109.1 [10k]
+    R110.1 [10k]
+    R111.1 [10k]
+    R112.1 [10k]
+    R113.1 [10k]
+    R114.1 [10k]
+    R115.1 [10k]
+    R116.1 [10k]
+    R117.1 [10k]
+    R118.1 [10k]
+    R119.1 [10k]
+    R120.1 [10k]
+    R121.1 [10k]
+    R122.1 [10k]
+    R123.1 [10k]
+    R124.1 [10k]
+    R125.1 [10k]
+    R126.1 [10k]
+    R127.1 [10k]
+    R128.1 [10k]
+    R129.1 [10k]
+    R130.1 [10k]
+    R131.1 [10k]
+    R132.1 [10k]
+    R133.1 [10k]
+    R134.1 [10k]
+    R135.1 [10k]
+    R136.1 [10k]
+    R137.1 [10k]
+    R138.1 [10k]
+    R139.1 [10k]
+    R140.1 [10k]
+    U5.8 (VDD_8) [ADS1115IDGS]
+NET +5V  (15 pins)
+    C4.1 [100nF]
+    C5.1 [100uF]
+    C6.2 [100nF]
+    C7.1 [100uF]
+    C8.2 [100nF]
+    C9.1 [100uF]
+    C10.2 [100nF]
+    J3.4 (Pin_4_4) [Buck]
+    M1.19 (V+_19) [MAX7219]
+    M2.19 (V+_19) [MAX7219]
+    M3.19 (V+_19) [MAX7219]
+    R1.2 [10k]
+    R2.2 [10k]
+    R3.2 [10k]
+    U4.14 (VCC_14) [74AHCT125]
+NET /12V Switched  (3 pins)
+    F1.1 [3A slow-blow, 5x20mm]
+    J8.1 (Pin_1_1) [12V in]
+    SW42.1 (A_1) [SW_SPST]
+NET /ADC SCL  (4 pins)
+    J1.40 (GPIO21/SCLK1_40) [Raspberry_Pi_2_3]
+    J4.3 (Pin_3_3) [ADS1115 breakout]
+    R5.2 [4.7k]
+    U5.10 (SCL_10) [ADS1115IDGS]
+NET /ADC SDA  (4 pins)
+    J1.38 (GPIO20/MOSI1_38) [Raspberry_Pi_2_3]
+    J4.4 (Pin_4_4) [ADS1115 breakout]
+    R6.2 [4.7k]
+    U5.9 (SDA_9) [ADS1115IDGS]
+NET /IN 1  (3 pins)
+    IR4.11 (D0_11) [74HC165]
+    R101.2 [10k]
+    SW9.2 (2_2) [SW_Push]
+NET /IN 10  (3 pins)
+    IR5.12 (D1_12) [74HC165]
+    R110.2 [10k]
+    SW34.2 (2_2) [SW_Push]
+NET /IN 11  (3 pins)
+    IR5.13 (D2_13) [74HC165]
+    R111.2 [10k]
+    SW35.2 (2_2) [SW_Push]
+NET /IN 12  (3 pins)
+    IR5.14 (D3_14) [74HC165]
+    R112.2 [10k]
+    SW36.2 (2_2) [SW_Push]
+NET /IN 13  (3 pins)
+    IR5.6 (D7_6) [74HC165]
+    R113.2 [10k]
+    SW40.2 (2_2) [SW_Push]
+NET /IN 14  (3 pins)
+    IR5.5 (D6_5) [74HC165]
+    R114.2 [10k]
+    SW39.2 (2_2) [SW_Push]
+NET /IN 15  (3 pins)
+    IR5.4 (D5_4) [74HC165]
+    R115.2 [10k]
+    SW38.2 (2_2) [SW_Push]
+NET /IN 16  (3 pins)
+    IR5.3 (D4_3) [74HC165]
+    R116.2 [10k]
+    SW37.2 (2_2) [SW_Push]
+NET /IN 17  (3 pins)
+    IR3.11 (D0_11) [74HC165]
+    R117.2 [10k]
+    SW25.2 (2_2) [SW_Push]
+NET /IN 18  (3 pins)
+    IR3.12 (D1_12) [74HC165]
+    R118.2 [10k]
+    SW26.2 (2_2) [SW_Push]
+NET /IN 19  (3 pins)
+    IR3.13 (D2_13) [74HC165]
+    R119.2 [10k]
+    SW27.2 (2_2) [SW_Push]
+NET /IN 2  (3 pins)
+    IR4.12 (D1_12) [74HC165]
+    R102.2 [10k]
+    SW10.2 (2_2) [SW_Push]
+NET /IN 20  (3 pins)
+    IR3.14 (D3_14) [74HC165]
+    R120.2 [10k]
+    SW28.2 (2_2) [SW_Push]
+NET /IN 21  (3 pins)
+    IR3.6 (D7_6) [74HC165]
+    R121.2 [10k]
+    SW32.2 (2_2) [SW_Push]
+NET /IN 22  (3 pins)
+    IR3.5 (D6_5) [74HC165]
+    R122.2 [10k]
+    SW31.2 (2_2) [SW_Push]
+NET /IN 23  (3 pins)
+    IR3.4 (D5_4) [74HC165]
+    R123.2 [10k]
+    SW30.2 (2_2) [SW_Push]
+NET /IN 24  (3 pins)
+    IR3.3 (D4_3) [74HC165]
+    R124.2 [10k]
+    SW29.2 (2_2) [SW_Push]
+NET /IN 25  (3 pins)
+    IR2.11 (D0_11) [74HC165]
+    R125.2 [10k]
+    SW17.2 (2_2) [SW_Push]
+NET /IN 26  (3 pins)
+    IR2.12 (D1_12) [74HC165]
+    R126.2 [10k]
+    SW18.2 (2_2) [SW_Push]
+NET /IN 27  (3 pins)
+    IR2.13 (D2_13) [74HC165]
+    R127.2 [10k]
+    SW19.2 (2_2) [SW_Push]
+NET /IN 28  (3 pins)
+    IR2.14 (D3_14) [74HC165]
+    R128.2 [10k]
+    SW20.2 (2_2) [SW_Push]
+NET /IN 29  (3 pins)
+    IR2.6 (D7_6) [74HC165]
+    R129.2 [10k]
+    SW24.2 (2_2) [SW_Push]
+NET /IN 3  (3 pins)
+    IR4.13 (D2_13) [74HC165]
+    R103.2 [10k]
+    SW11.2 (2_2) [SW_Push]
+NET /IN 30  (3 pins)
+    IR2.5 (D6_5) [74HC165]
+    R130.2 [10k]
+    SW23.2 (2_2) [SW_Push]
+NET /IN 31  (3 pins)
+    IR2.4 (D5_4) [74HC165]
+    R131.2 [10k]
+    SW22.2 (2_2) [SW_Push]
+NET /IN 32  (3 pins)
+    IR2.3 (D4_3) [74HC165]
+    R132.2 [10k]
+    SW21.2 (2_2) [SW_Push]
+NET /IN 33  (3 pins)
+    IR1.11 (D0_11) [74HC165]
+    R133.2 [10k]
+    SW1.2 (2_2) [SW_Push]
+NET /IN 34  (3 pins)
+    IR1.12 (D1_12) [74HC165]
+    R134.2 [10k]
+    SW2.2 (2_2) [SW_Push]
+NET /IN 35  (3 pins)
+    IR1.13 (D2_13) [74HC165]
+    R135.2 [10k]
+    SW3.2 (2_2) [SW_Push]
+NET /IN 36  (3 pins)
+    IR1.14 (D3_14) [74HC165]
+    R136.2 [10k]
+    SW4.2 (2_2) [SW_Push]
+NET /IN 37  (3 pins)
+    IR1.6 (D7_6) [74HC165]
+    R137.2 [10k]
+    SW8.2 (2_2) [SW_Push]
+NET /IN 38  (3 pins)
+    IR1.5 (D6_5) [74HC165]
+    R138.2 [10k]
+    SW7.2 (2_2) [SW_Push]
+NET /IN 39  (3 pins)
+    IR1.4 (D5_4) [74HC165]
+    R139.2 [10k]
+    SW6.2 (2_2) [SW_Push]
+NET /IN 4  (3 pins)
+    IR4.14 (D3_14) [74HC165]
+    R104.2 [10k]
+    SW12.2 (2_2) [SW_Push]
+NET /IN 40  (3 pins)
+    IR1.3 (D4_3) [74HC165]
+    R140.2 [10k]
+    SW5.2 (2_2) [SW_Push]
+NET /IN 5  (3 pins)
+    IR4.6 (D7_6) [74HC165]
+    R105.2 [10k]
+    SW16.2 (2_2) [SW_Push]
+NET /IN 6  (3 pins)
+    IR4.5 (D6_5) [74HC165]
+    R106.2 [10k]
+    SW15.2 (2_2) [SW_Push]
+NET /IN 7  (3 pins)
+    IR4.4 (D5_4) [74HC165]
+    R107.2 [10k]
+    SW14.2 (2_2) [SW_Push]
+NET /IN 8  (3 pins)
+    IR4.3 (D4_3) [74HC165]
+    R108.2 [10k]
+    SW13.2 (2_2) [SW_Push]
+NET /IN 9  (3 pins)
+    IR5.11 (D0_11) [74HC165]
+    R109.2 [10k]
+    SW33.2 (2_2) [SW_Push]
+NET /IR ALL pin 1  (6 pins)
+    IR1.1 (~{PL}_1) [74HC165]
+    IR2.1 (~{PL}_1) [74HC165]
+    IR3.1 (~{PL}_1) [74HC165]
+    IR4.1 (~{PL}_1) [74HC165]
+    IR5.1 (~{PL}_1) [74HC165]
+    J1.16 (GPIO23_16) [Raspberry_Pi_2_3]
+NET /IR2 pin 10  (2 pins)
+    IR1.9 (Q7_9) [74HC165]
+    IR2.10 (DS_10) [74HC165]
+NET /IR3 pin 10  (2 pins)
+    IR2.9 (Q7_9) [74HC165]
+    IR3.10 (DS_10) [74HC165]
+NET /IR4 pin 10  (2 pins)
+    IR3.9 (Q7_9) [74HC165]
+    IR4.10 (DS_10) [74HC165]
+NET /IR5 pin 10  (2 pins)
+    IR4.9 (Q7_9) [74HC165]
+    IR5.10 (DS_10) [74HC165]
+NET /In Clock Bus  (6 pins)
+    IR1.2 (CP_2) [74HC165]
+    IR2.2 (CP_2) [74HC165]
+    IR3.2 (CP_2) [74HC165]
+    IR4.2 (CP_2) [74HC165]
+    IR5.2 (CP_2) [74HC165]
+    J1.22 (GPIO25_22) [Raspberry_Pi_2_3]
+NET /M ALL pin 12  (4 pins)
+    M1.12 (LOAD_12) [MAX7219]
+    M2.12 (LOAD_12) [MAX7219]
+    M3.12 (LOAD_12) [MAX7219]
+    U4.8 [74AHCT125]
+NET /M ALL pin 13  (4 pins)
+    M1.13 (CLK_13) [MAX7219]
+    M2.13 (CLK_13) [MAX7219]
+    M3.13 (CLK_13) [MAX7219]
+    U4.6 [74AHCT125]
+NET /M1 pin 1  (2 pins)
+    M1.1 (DIN_1) [MAX7219]
+    U4.3 [74AHCT125]
+NET /M2 pin 1  (2 pins)
+    M1.24 (DOUT_24) [MAX7219]
+    M2.1 (DIN_1) [MAX7219]
+NET /M3 pin 1  (2 pins)
+    M2.24 (DOUT_24) [MAX7219]
+    M3.1 (DIN_1) [MAX7219]
+NET /OR1 pin 14  (2 pins)
+    J1.11 (GPIO17_11) [Raspberry_Pi_2_3]
+    OR1.14 (SER_14) [74HC595]
+NET /OR2 pin 14  (2 pins)
+    OR1.9 (QH'_9) [74HC595]
+    OR2.14 (SER_14) [74HC595]
+NET /OR3 pin 14  (2 pins)
+    OR2.9 (QH'_9) [74HC595]
+    OR3.14 (SER_14) [74HC595]
+NET /OUT 1  (2 pins)
+    D1.1 (K_1) [LED]
+    U1.18 (O1_18) [ULN2803A]
+NET /OUT 10  (2 pins)
+    D9.1 (K_1) [LED]
+    U2.17 (O2_17) [ULN2803A]
+NET /OUT 11  (2 pins)
+    D10.1 (K_1) [LED]
+    U2.16 (O3_16) [ULN2803A]
+NET /OUT 12  (2 pins)
+    D11.1 (K_1) [LED]
+    U2.15 (O4_15) [ULN2803A]
+NET /OUT 13  (2 pins)
+    D12.1 (K_1) [LED]
+    U2.14 (O5_14) [ULN2803A]
+NET /OUT 14  (2 pins)
+    D13.1 (K_1) [LED]
+    U2.13 (O6_13) [ULN2803A]
+NET /OUT 15  (2 pins)
+    D14.1 (K_1) [LED]
+    U2.12 (O7_12) [ULN2803A]
+NET /OUT 16  (2 pins)
+    J6.1 (Pin_1_1) [Spare light]
+    U2.11 (O8_11) [ULN2803A]
+NET /OUT 17  (2 pins)
+    D15.1 (K_1) [LED]
+    U3.18 (O1_18) [ULN2803A]
+NET /OUT 18  (2 pins)
+    D16.1 (K_1) [LED]
+    U3.17 (O2_17) [ULN2803A]
+NET /OUT 19  (2 pins)
+    D17.1 (K_1) [LED]
+    U3.16 (O3_16) [ULN2803A]
+NET /OUT 2  (2 pins)
+    D2.1 (K_1) [LED]
+    U1.17 (O2_17) [ULN2803A]
+NET /OUT 20  (2 pins)
+    D18.1 (K_1) [LED]
+    U3.15 (O4_15) [ULN2803A]
+NET /OUT 21  (2 pins)
+    D19.1 (K_1) [LED]
+    U3.14 (O5_14) [ULN2803A]
+NET /OUT 22  (2 pins)
+    D20.1 (K_1) [LED]
+    U3.13 (O6_13) [ULN2803A]
+NET /OUT 23  (2 pins)
+    D21.1 (K_1) [LED]
+    U3.12 (O7_12) [ULN2803A]
+NET /OUT 24  (2 pins)
+    J7.1 (Pin_1_1) [Spare light]
+    U3.11 (O8_11) [ULN2803A]
+NET /OUT 3  (2 pins)
+    D3.1 (K_1) [LED]
+    U1.16 (O3_16) [ULN2803A]
+NET /OUT 4  (2 pins)
+    D4.1 (K_1) [LED]
+    U1.15 (O4_15) [ULN2803A]
+NET /OUT 5  (2 pins)
+    D5.1 (K_1) [LED]
+    U1.14 (O5_14) [ULN2803A]
+NET /OUT 6  (2 pins)
+    D6.1 (K_1) [LED]
+    U1.13 (O6_13) [ULN2803A]
+NET /OUT 7  (2 pins)
+    D7.1 (K_1) [LED]
+    U1.12 (O7_12) [ULN2803A]
+NET /OUT 8  (2 pins)
+    J5.1 (Pin_1_1) [Spare light]
+    U1.11 (O8_11) [ULN2803A]
+NET /OUT 9  (2 pins)
+    D8.1 (K_1) [LED]
+    U2.18 (O1_18) [ULN2803A]
+NET /Pi GPIO 10  (2 pins)
+    J1.19 (MOSI0/GPIO10_19) [Raspberry_Pi_2_3]
+    U4.2 [74AHCT125]
+NET /Pi GPIO 11  (2 pins)
+    J1.23 (SCLK0/GPIO11_23) [Raspberry_Pi_2_3]
+    U4.5 [74AHCT125]
+NET /Pi GPIO 18 Bus  (5 pins)
+    J1.12 (GPIO18/PWM0_12) [Raspberry_Pi_2_3]
+    OR1.13 (~{OE}_13) [74HC595]
+    OR2.13 (~{OE}_13) [74HC595]
+    OR3.13 (~{OE}_13) [74HC595]
+    R4.2 [10k]
+NET /Pi GPIO 22 Bus  (4 pins)
+    J1.15 (GPIO22_15) [Raspberry_Pi_2_3]
+    OR1.12 (RCLK_12) [74HC595]
+    OR2.12 (RCLK_12) [74HC595]
+    OR3.12 (RCLK_12) [74HC595]
+NET /Pi GPIO 24  (2 pins)
+    IR5.9 (Q7_9) [74HC165]
+    J1.18 (GPIO24_18) [Raspberry_Pi_2_3]
+NET /Pi GPIO 27 Bus  (4 pins)
+    J1.13 (GPIO27_13) [Raspberry_Pi_2_3]
+    OR1.11 (SRCLK_11) [74HC595]
+    OR2.11 (SRCLK_11) [74HC595]
+    OR3.11 (SRCLK_11) [74HC595]
+NET /Pi GPIO 3  (2 pins)
+    J1.5 (SCL/GPIO3_5) [Raspberry_Pi_2_3]
+    SW41.1 (1_1) [SW_Push]
+NET /Pi GPIO 8  (2 pins)
+    J1.24 (~{CE0}/GPIO8_24) [Raspberry_Pi_2_3]
+    U4.9 [74AHCT125]
+NET /Pot1 A0  (3 pins)
+    J4.7 (Pin_7_7) [ADS1115 breakout]
+    Pot1.2 (2_2) [10k]
+    U5.4 (AIN0_4) [ADS1115IDGS]
+NET /Pot2 A0  (3 pins)
+    J4.8 (Pin_8_8) [ADS1115 breakout]
+    Pot2.2 (2_2) [10k]
+    U5.5 (AIN1_5) [ADS1115IDGS]
+NET /Pot3 A0  (3 pins)
+    J4.9 (Pin_9_9) [ADS1115 breakout]
+    Pot3.2 (2_2) [10k]
+    U5.6 (AIN2_6) [ADS1115IDGS]
+NET GND  (103 pins)
+    C1.2 [100nF]
+    C2.2 [100nF]
+    C3.2 [100nF]
+    C4.2 [100nF]
+    C5.2 [100uF]
+    C6.1 [100nF]
+    C7.2 [100uF]
+    C8.1 [100nF]
+    C9.2 [100uF]
+    C10.1 [100nF]
+    C11.2 [100nF]
+    C12.2 [100nF]
+    C13.2 [100nF]
+    C14.2 [100nF]
+    C15.2 [100nF]
+    IR1.10 (DS_10) [74HC165]
+    IR1.15 (~{CE}_15) [74HC165]
+    IR1.8 (GND_8) [74HC165]
+    IR2.15 (~{CE}_15) [74HC165]
+    IR2.8 (GND_8) [74HC165]
+    IR3.15 (~{CE}_15) [74HC165]
+    IR3.8 (GND_8) [74HC165]
+    IR4.15 (~{CE}_15) [74HC165]
+    IR4.8 (GND_8) [74HC165]
+    IR5.15 (~{CE}_15) [74HC165]
+    IR5.8 (GND_8) [74HC165]
+    J1.14 (GND_14) [Raspberry_Pi_2_3]
+    J1.20 (GND_20) [Raspberry_Pi_2_3]
+    J1.25 (GND_25) [Raspberry_Pi_2_3]
+    J1.30 (GND_30) [Raspberry_Pi_2_3]
+    J1.34 (GND_34) [Raspberry_Pi_2_3]
+    J1.39 (GND_39) [Raspberry_Pi_2_3]
+    J1.6 (GND_6) [Raspberry_Pi_2_3]
+    J1.9 (GND_9) [Raspberry_Pi_2_3]
+    J2.2 [12V supply]
+    J3.2 (Pin_2_2) [Buck]
+    J3.3 (Pin_3_3) [Buck]
+    J4.2 (Pin_2_2) [ADS1115 breakout]
+    J4.5 (Pin_5_5) [ADS1115 breakout]
+    J8.2 (Pin_2_2) [12V in]
+    M1.4 (GND_4) [MAX7219]
+    M1.9 (GND_9) [MAX7219]
+    M2.4 (GND_4) [MAX7219]
+    M2.9 (GND_9) [MAX7219]
+    M3.4 (GND_4) [MAX7219]
+    M3.9 (GND_9) [MAX7219]
+    OR1.8 (GND_8) [74HC595]
+    OR2.8 (GND_8) [74HC595]
+    OR3.8 (GND_8) [74HC595]
+    Pot1.3 (3_3) [10k]
+    Pot2.3 (3_3) [10k]
+    Pot3.3 (3_3) [10k]
+    SW1.1 (1_1) [SW_Push]
+    SW2.1 (1_1) [SW_Push]
+    SW3.1 (1_1) [SW_Push]
+    SW4.1 (1_1) [SW_Push]
+    SW5.1 (1_1) [SW_Push]
+    SW6.1 (1_1) [SW_Push]
+    SW7.1 (1_1) [SW_Push]
+    SW8.1 (1_1) [SW_Push]
+    SW9.1 (1_1) [SW_Push]
+    SW10.1 (1_1) [SW_Push]
+    SW11.1 (1_1) [SW_Push]
+    SW12.1 (1_1) [SW_Push]
+    SW13.1 (1_1) [SW_Push]
+    SW14.1 (1_1) [SW_Push]
+    SW15.1 (1_1) [SW_Push]
+    SW16.1 (1_1) [SW_Push]
+    SW17.1 (1_1) [SW_Push]
+    SW18.1 (1_1) [SW_Push]
+    SW19.1 (1_1) [SW_Push]
+    SW20.1 (1_1) [SW_Push]
+    SW21.1 (1_1) [SW_Push]
+    SW22.1 (1_1) [SW_Push]
+    SW23.1 (1_1) [SW_Push]
+    SW24.1 (1_1) [SW_Push]
+    SW25.1 (1_1) [SW_Push]
+    SW26.1 (1_1) [SW_Push]
+    SW27.1 (1_1) [SW_Push]
+    SW28.1 (1_1) [SW_Push]
+    SW29.1 (1_1) [SW_Push]
+    SW30.1 (1_1) [SW_Push]
+    SW31.1 (1_1) [SW_Push]
+    SW32.1 (1_1) [SW_Push]
+    SW33.1 (1_1) [SW_Push]
+    SW34.1 (1_1) [SW_Push]
+    SW35.1 (1_1) [SW_Push]
+    SW36.1 (1_1) [SW_Push]
+    SW37.1 (1_1) [SW_Push]
+    SW38.1 (1_1) [SW_Push]
+    SW39.1 (1_1) [SW_Push]
+    SW40.1 (1_1) [SW_Push]
+    SW41.2 (2_2) [SW_Push]
+    U1.9 (GND_9) [ULN2803A]
+    U2.9 (GND_9) [ULN2803A]
+    U3.9 (GND_9) [ULN2803A]
+    U4.1 [74AHCT125]
+    U4.10 [74AHCT125]
+    U4.12 [74AHCT125]
+    U4.13 [74AHCT125]
+    U4.4 [74AHCT125]
+    U4.7 (GND_7) [74AHCT125]
+    U5.3 (GND_3) [ADS1115IDGS]
+NET Net-(L1-CC1)  (2 pins)
+    L1.12 (CC1_12) [CC56-12EWA]
+    M1.2 (DIG_0_2) [MAX7219]
+NET Net-(L1-CC2)  (2 pins)
+    L1.9 (CC2_9) [CC56-12EWA]
+    M1.11 (DIG_1_11) [MAX7219]
+NET Net-(L1-CC3)  (2 pins)
+    L1.8 (CC3_8) [CC56-12EWA]
+    M1.6 (DIG_2_6) [MAX7219]
+NET Net-(L1-CC4)  (2 pins)
+    L1.6 (CC4_6) [CC56-12EWA]
+    M1.7 (DIG_3_7) [MAX7219]
+NET Net-(L1-DPX)  (2 pins)
+    L1.3 (DPX_3) [CC56-12EWA]
+    M1.22 (SEG_DP_22) [MAX7219]
+NET Net-(L1-a)  (2 pins)
+    L1.11 (a_11) [CC56-12EWA]
+    M1.14 (SEG_A_14) [MAX7219]
+NET Net-(L1-b)  (2 pins)
+    L1.7 (b_7) [CC56-12EWA]
+    M1.16 (SEG_B_16) [MAX7219]
+NET Net-(L1-c)  (2 pins)
+    L1.4 (c_4) [CC56-12EWA]
+    M1.20 (SEG_C_20) [MAX7219]
+NET Net-(L1-d)  (2 pins)
+    L1.2 (d_2) [CC56-12EWA]
+    M1.23 (SEG_D_23) [MAX7219]
+NET Net-(L1-e)  (2 pins)
+    L1.1 (e_1) [CC56-12EWA]
+    M1.21 (SEG_E_21) [MAX7219]
+NET Net-(L1-f)  (2 pins)
+    L1.10 (f_10) [CC56-12EWA]
+    M1.15 (SEG_F_15) [MAX7219]
+NET Net-(L1-g)  (2 pins)
+    L1.5 (g_5) [CC56-12EWA]
+    M1.17 (SEG_G_17) [MAX7219]
+NET Net-(L2-CC1)  (2 pins)
+    L2.12 (CC1_12) [CC56-12EWA]
+    M2.2 (DIG_0_2) [MAX7219]
+NET Net-(L2-CC2)  (2 pins)
+    L2.9 (CC2_9) [CC56-12EWA]
+    M2.11 (DIG_1_11) [MAX7219]
+NET Net-(L2-CC3)  (2 pins)
+    L2.8 (CC3_8) [CC56-12EWA]
+    M2.6 (DIG_2_6) [MAX7219]
+NET Net-(L2-CC4)  (2 pins)
+    L2.6 (CC4_6) [CC56-12EWA]
+    M2.7 (DIG_3_7) [MAX7219]
+NET Net-(L2-DPX)  (2 pins)
+    L2.3 (DPX_3) [CC56-12EWA]
+    M2.22 (SEG_DP_22) [MAX7219]
+NET Net-(L2-a)  (2 pins)
+    L2.11 (a_11) [CC56-12EWA]
+    M2.14 (SEG_A_14) [MAX7219]
+NET Net-(L2-b)  (2 pins)
+    L2.7 (b_7) [CC56-12EWA]
+    M2.16 (SEG_B_16) [MAX7219]
+NET Net-(L2-c)  (2 pins)
+    L2.4 (c_4) [CC56-12EWA]
+    M2.20 (SEG_C_20) [MAX7219]
+NET Net-(L2-d)  (2 pins)
+    L2.2 (d_2) [CC56-12EWA]
+    M2.23 (SEG_D_23) [MAX7219]
+NET Net-(L2-e)  (2 pins)
+    L2.1 (e_1) [CC56-12EWA]
+    M2.21 (SEG_E_21) [MAX7219]
+NET Net-(L2-f)  (2 pins)
+    L2.10 (f_10) [CC56-12EWA]
+    M2.15 (SEG_F_15) [MAX7219]
+NET Net-(L2-g)  (2 pins)
+    L2.5 (g_5) [CC56-12EWA]
+    M2.17 (SEG_G_17) [MAX7219]
+NET Net-(L3-CC1)  (2 pins)
+    L3.12 (CC1_12) [CC56-12EWA]
+    M3.2 (DIG_0_2) [MAX7219]
+NET Net-(L3-CC2)  (2 pins)
+    L3.9 (CC2_9) [CC56-12EWA]
+    M3.11 (DIG_1_11) [MAX7219]
+NET Net-(L3-CC3)  (2 pins)
+    L3.8 (CC3_8) [CC56-12EWA]
+    M3.6 (DIG_2_6) [MAX7219]
+NET Net-(L3-CC4)  (2 pins)
+    L3.6 (CC4_6) [CC56-12EWA]
+    M3.7 (DIG_3_7) [MAX7219]
+NET Net-(L3-DPX)  (2 pins)
+    L3.3 (DPX_3) [CC56-12EWA]
+    M3.22 (SEG_DP_22) [MAX7219]
+NET Net-(L3-a)  (2 pins)
+    L3.11 (a_11) [CC56-12EWA]
+    M3.14 (SEG_A_14) [MAX7219]
+NET Net-(L3-b)  (2 pins)
+    L3.7 (b_7) [CC56-12EWA]
+    M3.16 (SEG_B_16) [MAX7219]
+NET Net-(L3-c)  (2 pins)
+    L3.4 (c_4) [CC56-12EWA]
+    M3.20 (SEG_C_20) [MAX7219]
+NET Net-(L3-d)  (2 pins)
+    L3.2 (d_2) [CC56-12EWA]
+    M3.23 (SEG_D_23) [MAX7219]
+NET Net-(L3-e)  (2 pins)
+    L3.1 (e_1) [CC56-12EWA]
+    M3.21 (SEG_E_21) [MAX7219]
+NET Net-(L3-f)  (2 pins)
+    L3.10 (f_10) [CC56-12EWA]
+    M3.15 (SEG_F_15) [MAX7219]
+NET Net-(L3-g)  (2 pins)
+    L3.5 (g_5) [CC56-12EWA]
+    M3.17 (SEG_G_17) [MAX7219]
+NET Net-(M1-ISET)  (2 pins)
+    M1.18 (ISET_18) [MAX7219]
+    R1.1 [10k]
+NET Net-(M2-ISET)  (2 pins)
+    M2.18 (ISET_18) [MAX7219]
+    R2.1 [10k]
+NET Net-(M3-ISET)  (2 pins)
+    M3.18 (ISET_18) [MAX7219]
+    R3.1 [10k]
+NET Net-(OR1-QA)  (2 pins)
+    OR1.15 (QA_15) [74HC595]
+    U1.1 (I1_1) [ULN2803A]
+NET Net-(OR1-QB)  (2 pins)
+    OR1.1 (QB_1) [74HC595]
+    U1.2 (I2_2) [ULN2803A]
+NET Net-(OR1-QC)  (2 pins)
+    OR1.2 (QC_2) [74HC595]
+    U1.3 (I3_3) [ULN2803A]
+NET Net-(OR1-QD)  (2 pins)
+    OR1.3 (QD_3) [74HC595]
+    U1.4 (I4_4) [ULN2803A]
+NET Net-(OR1-QE)  (2 pins)
+    OR1.4 (QE_4) [74HC595]
+    U1.5 (I5_5) [ULN2803A]
+NET Net-(OR1-QF)  (2 pins)
+    OR1.5 (QF_5) [74HC595]
+    U1.6 (I6_6) [ULN2803A]
+NET Net-(OR1-QG)  (2 pins)
+    OR1.6 (QG_6) [74HC595]
+    U1.7 (I7_7) [ULN2803A]
+NET Net-(OR1-QH)  (2 pins)
+    OR1.7 (QH_7) [74HC595]
+    U1.8 (I8_8) [ULN2803A]
+NET Net-(OR2-QA)  (2 pins)
+    OR2.15 (QA_15) [74HC595]
+    U2.1 (I1_1) [ULN2803A]
+NET Net-(OR2-QB)  (2 pins)
+    OR2.1 (QB_1) [74HC595]
+    U2.2 (I2_2) [ULN2803A]
+NET Net-(OR2-QC)  (2 pins)
+    OR2.2 (QC_2) [74HC595]
+    U2.3 (I3_3) [ULN2803A]
+NET Net-(OR2-QD)  (2 pins)
+    OR2.3 (QD_3) [74HC595]
+    U2.4 (I4_4) [ULN2803A]
+NET Net-(OR2-QE)  (2 pins)
+    OR2.4 (QE_4) [74HC595]
+    U2.5 (I5_5) [ULN2803A]
+NET Net-(OR2-QF)  (2 pins)
+    OR2.5 (QF_5) [74HC595]
+    U2.6 (I6_6) [ULN2803A]
+NET Net-(OR2-QG)  (2 pins)
+    OR2.6 (QG_6) [74HC595]
+    U2.7 (I7_7) [ULN2803A]
+NET Net-(OR2-QH)  (2 pins)
+    OR2.7 (QH_7) [74HC595]
+    U2.8 (I8_8) [ULN2803A]
+NET Net-(OR3-QA)  (2 pins)
+    OR3.15 (QA_15) [74HC595]
+    U3.1 (I1_1) [ULN2803A]
+NET Net-(OR3-QB)  (2 pins)
+    OR3.1 (QB_1) [74HC595]
+    U3.2 (I2_2) [ULN2803A]
+NET Net-(OR3-QC)  (2 pins)
+    OR3.2 (QC_2) [74HC595]
+    U3.3 (I3_3) [ULN2803A]
+NET Net-(OR3-QD)  (2 pins)
+    OR3.3 (QD_3) [74HC595]
+    U3.4 (I4_4) [ULN2803A]
+NET Net-(OR3-QE)  (2 pins)
+    OR3.4 (QE_4) [74HC595]
+    U3.5 (I5_5) [ULN2803A]
+NET Net-(OR3-QF)  (2 pins)
+    OR3.5 (QF_5) [74HC595]
+    U3.6 (I6_6) [ULN2803A]
+NET Net-(OR3-QG)  (2 pins)
+    OR3.6 (QG_6) [74HC595]
+    U3.7 (I7_7) [ULN2803A]
+NET Net-(OR3-QH)  (2 pins)
+    OR3.7 (QH_7) [74HC595]
+    U3.8 (I8_8) [ULN2803A]
+NET Net-(SW42-B)  (2 pins)
+    J2.1 [12V supply]
+    SW42.2 (B_2) [SW_SPST]
+NET unconnected-(IR1-~{Q7}-Pad7)  (1 pins)
+    IR1.7 (~{Q7}_7) [74HC165]
+NET unconnected-(IR2-~{Q7}-Pad7)  (1 pins)
+    IR2.7 (~{Q7}_7) [74HC165]
+NET unconnected-(IR3-~{Q7}-Pad7)  (1 pins)
+    IR3.7 (~{Q7}_7) [74HC165]
+NET unconnected-(IR4-~{Q7}-Pad7)  (1 pins)
+    IR4.7 (~{Q7}_7) [74HC165]
+NET unconnected-(IR5-~{Q7}-Pad7)  (1 pins)
+    IR5.7 (~{Q7}_7) [74HC165]
+NET unconnected-(J1-5V-Pad2)  (2 pins)
+    J1.2 (5V_2) [Raspberry_Pi_2_3]
+    J1.4 (5V_4) [Raspberry_Pi_2_3]
+NET unconnected-(J1-GCLK0{slash}GPIO4-Pad7)  (1 pins)
+    J1.7 (GCLK0/GPIO4_7) [Raspberry_Pi_2_3]
+NET unconnected-(J1-GCLK1{slash}GPIO5-Pad29)  (1 pins)
+    J1.29 (GCLK1/GPIO5_29) [Raspberry_Pi_2_3]
+NET unconnected-(J1-GCLK2{slash}GPIO6-Pad31)  (1 pins)
+    J1.31 (GCLK2/GPIO6_31) [Raspberry_Pi_2_3]
+NET unconnected-(J1-GPIO14{slash}TXD-Pad8)  (1 pins)
+    J1.8 (GPIO14/TXD_8) [Raspberry_Pi_2_3]
+NET unconnected-(J1-GPIO15{slash}RXD-Pad10)  (1 pins)
+    J1.10 (GPIO15/RXD_10) [Raspberry_Pi_2_3]
+NET unconnected-(J1-GPIO16-Pad36)  (1 pins)
+    J1.36 (GPIO16_36) [Raspberry_Pi_2_3]
+NET unconnected-(J1-GPIO19{slash}MISO1-Pad35)  (1 pins)
+    J1.35 (GPIO19/MISO1_35) [Raspberry_Pi_2_3]
+NET unconnected-(J1-GPIO26-Pad37)  (1 pins)
+    J1.37 (GPIO26_37) [Raspberry_Pi_2_3]
+NET unconnected-(J1-ID_SC{slash}GPIO1-Pad28)  (1 pins)
+    J1.28 (ID_SC/GPIO1_28) [Raspberry_Pi_2_3]
+NET unconnected-(J1-ID_SD{slash}GPIO0-Pad27)  (1 pins)
+    J1.27 (ID_SD/GPIO0_27) [Raspberry_Pi_2_3]
+NET unconnected-(J1-MISO0{slash}GPIO9-Pad21)  (1 pins)
+    J1.21 (MISO0/GPIO9_21) [Raspberry_Pi_2_3]
+NET unconnected-(J1-PWM0{slash}GPIO12-Pad32)  (1 pins)
+    J1.32 (PWM0/GPIO12_32) [Raspberry_Pi_2_3]
+NET unconnected-(J1-PWM1{slash}GPIO13-Pad33)  (1 pins)
+    J1.33 (PWM1/GPIO13_33) [Raspberry_Pi_2_3]
+NET unconnected-(J1-SDA{slash}GPIO2-Pad3)  (1 pins)
+    J1.3 (SDA/GPIO2_3) [Raspberry_Pi_2_3]
+NET unconnected-(J1-~{CE1}{slash}GPIO7-Pad26)  (1 pins)
+    J1.26 (~{CE1}/GPIO7_26) [Raspberry_Pi_2_3]
+NET unconnected-(J4-Pin_10-Pad10)  (1 pins)
+    J4.10 (Pin_10_10) [ADS1115 breakout]
+NET unconnected-(J4-Pin_6-Pad6)  (1 pins)
+    J4.6 (Pin_6_6) [ADS1115 breakout]
+NET unconnected-(M1-DIG_4-Pad3)  (1 pins)
+    M1.3 (DIG_4_3) [MAX7219]
+NET unconnected-(M1-DIG_5-Pad10)  (1 pins)
+    M1.10 (DIG_5_10) [MAX7219]
+NET unconnected-(M1-DIG_6-Pad5)  (1 pins)
+    M1.5 (DIG_6_5) [MAX7219]
+NET unconnected-(M1-DIG_7-Pad8)  (1 pins)
+    M1.8 (DIG_7_8) [MAX7219]
+NET unconnected-(M2-DIG_4-Pad3)  (1 pins)
+    M2.3 (DIG_4_3) [MAX7219]
+NET unconnected-(M2-DIG_5-Pad10)  (1 pins)
+    M2.10 (DIG_5_10) [MAX7219]
+NET unconnected-(M2-DIG_6-Pad5)  (1 pins)
+    M2.5 (DIG_6_5) [MAX7219]
+NET unconnected-(M2-DIG_7-Pad8)  (1 pins)
+    M2.8 (DIG_7_8) [MAX7219]
+NET unconnected-(M3-DIG_4-Pad3)  (1 pins)
+    M3.3 (DIG_4_3) [MAX7219]
+NET unconnected-(M3-DIG_5-Pad10)  (1 pins)
+    M3.10 (DIG_5_10) [MAX7219]
+NET unconnected-(M3-DIG_6-Pad5)  (1 pins)
+    M3.5 (DIG_6_5) [MAX7219]
+NET unconnected-(M3-DIG_7-Pad8)  (1 pins)
+    M3.8 (DIG_7_8) [MAX7219]
+NET unconnected-(M3-DOUT-Pad24)  (1 pins)
+    M3.24 (DOUT_24) [MAX7219]
+NET unconnected-(OR3-QH'-Pad9)  (1 pins)
+    OR3.9 (QH'_9) [74HC595]
+NET unconnected-(U1-COM-Pad10)  (1 pins)
+    U1.10 (COM_10) [ULN2803A]
+NET unconnected-(U2-COM-Pad10)  (1 pins)
+    U2.10 (COM_10) [ULN2803A]
+NET unconnected-(U3-COM-Pad10)  (1 pins)
+    U3.10 (COM_10) [ULN2803A]
+NET unconnected-(U4-Pad11)  (1 pins)
+    U4.11 [74AHCT125]
+NET unconnected-(U5-ADDR-Pad1)  (1 pins)
+    U5.1 (ADDR_1) [ADS1115IDGS]
+NET unconnected-(U5-AIN3-Pad7)  (1 pins)
+    U5.7 (AIN3_7) [ADS1115IDGS]
+NET unconnected-(U5-ALERT{slash}RDY-Pad2)  (1 pins)
+    U5.2 (ALERT/RDY_2) [ADS1115IDGS]
