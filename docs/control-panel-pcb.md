@@ -5,7 +5,8 @@
 > "Routing runs" (2026-10-26), which are EMPIRICAL: what KiCad and
 > Freerouting did, from their logs and DRC reports; and "A second
 > opinion" (2026-10-27), an outside review's findings, each checked
-> against the netlist. The user is learning KiCad by
+> against the netlist; and "At the Hive" (2026-10-27), the change made
+> for the Hive's PI, checked on the files. The user is learning KiCad by
 > drawing the board, with an assistant walking them through it. It
 > records what the user has said, what was recommended but not yet agreed,
 > and how far the walkthrough has got. The circuit itself is in
@@ -105,7 +106,9 @@ is".)
 - **Size:** "8x6 is fine", "no pressing need for it to be tiny".
 - **Routing:** the assistant does the first pass ("you do a first placement
   and routing pass for me to review"), and "do what you feel is best".
-- **The team's name on the board**: "ORBITAL REACH" in 5 mm copper letters
+- **The team's name on the board** (**Superseded 2026-10-27**: every
+  copper text, this one too, moved off the copper; "At the Hive", below):
+  "ORBITAL REACH" in 5 mm copper letters
   on the top, since the Hive makes no silkscreen (its wiki: chemicals and
   a process exist, "we do not recommend attempting this process"). A logo
   needs an image file, which KiCad's image converter turns into copper.
@@ -505,8 +508,9 @@ unless marked; times from its log.
 `pcb/pcb.kicad_pcb`, run 18 (single pull-ups, the fuse on the board): 210 x 175 mm, two layers, every component pad on
 the bottom only (each plated pad drops its unconnected layers), 153 vias
 (1 mm holes: a header pin soldered top and bottom in each), a GND pour on
-the bottom and an unconnected fill on top, copper labels for every set of
-wire pads. KiCad's DRC with the project's settings: 0 errors, one
+the bottom and an unconnected fill on top, labels for every set of
+wire pads (on Cmts.User since 2026-10-27, a printed map rather than
+copper: "At the Hive", below). KiCad's DRC with the project's settings: 0 errors, one
 warning, the top fill's isolated copper, which is on purpose. The project
 ignores what cannot matter at the Hive (footprints that differ from the
 library, on purpose; silkscreen; soldermask), and allows one thermal spoke
@@ -537,7 +541,19 @@ connectors. The 12 V supply and the master switch are wiring.
 
 ### Files for the Hive, and for a second opinion (2026-10-26)
 
-- **`pcb/fab/pcb_GERBERS/`** (and `pcb_GERBERS.zip`): `copper_top.gbr`,
+- **`pcb/fab/gerbers/`** (and `gerbers.zip`), since 2026-10-27: KiCad's
+  own export, as the Hive's PI expected ("At the Hive", below): the nine
+  layers of the board's saved plot settings (`pcb-F_Cu.gbr`,
+  `pcb-B_Cu.gbr`, `pcb-Edge_Cuts.gbr`, and masks, paste and silkscreen,
+  which the Hive does not use), `pcb-job.gbrjob`, and the holes in
+  `pcb-PTH.drl` (778) and `pcb-NPTH.drl` (the 4 mounting holes). Made with
+  `kicad-cli pcb export gerbers --board-plot-params` and `kicad-cli pcb
+  export drill --excellon-separate-th --excellon-units mm
+  --excellon-zeros-format decimal --drill-origin absolute`. **Make them
+  again after any change to the board.**
+- ~~**`pcb/fab/pcb_GERBERS/`** (and `pcb_GERBERS.zip`)~~ (**Superseded
+  2026-10-27** and removed: the PI found them unfamiliar, and their top
+  copper held the text): `copper_top.gbr`,
   `copper_bottom.gbr`, `profile.gbr` (the outline) and `drill_1_16.xln`,
   named as the Hive's CAM job (`pcb/pcb-hive-basic.cam`) names them.
   Gerber X2 in mm, format 4.6 where the CAM job uses 3.4 (KiCad offers 4.5
@@ -550,18 +566,16 @@ connectors. The 12 V supply and the master switch are wiring.
   --excellon-units mm --excellon-zeros-format decimal --drill-origin
   absolute`, then renamed. **Make them again after any change to the
   board.**
-- **The same export from KiCad's windows**, for the user if the Hive asks
-  for it again (2026-10-27; written from KiCad's usual dialogs, not yet
-  tried in KiCad 10's): File, Fabrication Outputs, Gerbers; tick F.Cu,
-  B.Cu and Edge.Cuts only, untick "Use Protel filename extensions", Plot.
-  Then Generate Drill Files: Excellon, PTH and NPTH in a single file,
-  origin Absolute, units Millimeters, zeros Decimal. Rename `pcb-F_Cu.gbr`,
-  `pcb-B_Cu.gbr`, `pcb-Edge_Cuts.gbr` and `pcb.drl` to `copper_top.gbr`,
-  `copper_bottom.gbr`, `profile.gbr` and `drill_1_16.xln`. The board's
-  saved plot settings put no layer on every layer
-  (`plot_on_all_layers_selection` 0), so the outline stays off the copper,
-  as in the command-line export. Open both sets in KiCad's Gerber Viewer
-  to compare.
+- **The same export from KiCad's windows** makes the same files:
+  `pcb/outputs/` held a set made from KiCad's window at 11:16 on
+  2026-10-27, from the board before the text moved, and the command-line
+  export of that same board matched it (same 12 names; drills and job
+  file identical but for dates; Gerbers differing only in a few points
+  of the fills' edges, the largest move seen about 0.1 mm, from KiCad
+  refilling). ~~Rename them to the CAM job's names~~ (superseded the same
+  day: do not rename). The board's saved plot settings put no layer on
+  every layer (`plot_on_all_layers_selection` 0), so the outline stays
+  off the copper.
 - **Checked against the board:** 782 holes in the drill file and on the
   board; the bottom copper flashes 738 (585 pads with copper and 153
   vias), the top 153 (the vias only, as meant); the outline 210 x 175 mm.
@@ -587,7 +601,8 @@ connectors. The 12 V supply and the master switch are wiring.
     Rounding those three to 1.1, 1.2 and 1.8 mm on the board takes the
     question away (offered to the user 2026-10-27, not done).
   - The files' format: 4.6 where their CAM job writes 3.4, and the plated
-    labels.
+    labels. (Answered 2026-10-27, in part: the PI expected KiCad's own
+    export.)
   - The top layer is mostly an unconnected fill, on purpose: less copper
     to remove. Pour clearance 0.75 mm (their figure), tracks and gaps
     0.3 mm, copper 1 mm from the edge.
@@ -607,6 +622,49 @@ connectors. The 12 V supply and the master switch are wiring.
   ULN2803s' COM pins left unconnected, one shared ground pour where
   section 10 asks for the light current kept off the logic's ground, no
   series resistors on the clocks, and the Pi powered through its own USB.
+  Its Gerbers and top copper picture are from before the text moved off
+  the copper (2026-10-27).
+
+### At the Hive (2026-10-27)
+
+The user took the files to the Hive. Their PI said the top copper file
+was giving the ProtoMat problems, and suspected the text in the copper.
+What the problem was, in the machine's or the software's words, did not
+reach this session. She also expected KiCad's own export (`pcb/outputs/`,
+made from KiCad's window: KiCad's file names, every layer, a job file,
+and `.drl` files), not the set renamed to the Hive's CAM job.
+
+Done the same day:
+
+- **The 89 copper texts moved from F.Cu to Cmts.User** (the labels, the
+  team's name, the notes), in `pcb/pcb.kicad_pcb` and in
+  `pcb/tools/finish_board.py`, so a re-run keeps them off the copper; the
+  fills refilled. Outside the fills, the board's only change is those 89
+  layer lines. DRC as before: 0 errors, one warning (the top fill's
+  isolated copper), 0 unconnected, 0 schematic parity issues.
+- **In the new top copper file the text is gone**: the old one drew it
+  with three `NonConductor` apertures, round, 0.25, 0.30 and 0.75 mm (the
+  labels' stroke widths), and the new one has none of them. The bottom
+  copper moved only by the refill, 0.006 mm at most; the drill files and
+  the outline are identical but for dates. Still 782 holes, 153 pads on
+  top (the vias) and 738 on the bottom.
+- **`pcb/fab/gerbers/` is KiCad's own export** (above), and `pcb/outputs/`
+  (untracked, the user's) now holds the same 12 files. The 11:16 set can
+  be made again from commit `682fd19`'s board.
+
+Not known: whether the text was the cause. If the top file still fails,
+get the message's exact words first.
+
+Lessons:
+
+- **Give a fab shop KiCad's own export, not files renamed to look like
+  their CAM job's.** The Hive's `.cam` file describes what Eagle writes;
+  their staff load KiCad files every day and found the renamed set
+  unfamiliar.
+- **`NonConductor` in a KiCad Gerber is not a text count.** The
+  unconnected top fill is `NonConductor` too (129 of them in the new
+  file, against 158 in the old), so counting the word said the text was
+  only partly gone. Count the apertures with the text's stroke widths.
 
 ### A second opinion (2026-10-27)
 
@@ -674,6 +732,7 @@ Lessons:
 5. **Ask the Hive** ("What to ask the Hive", above): 1 oz copper, and
    whether they have the drill sizes (the board, 210 x 175 mm, fits their
    229 x 305 mm sheet), then
-   look at `pcb/fab/pcb_GERBERS/` in KiCad's Gerber viewer and take them
-   there. Then the bring-up order in `control-panel.md` s10, "Building it,
+   look at `pcb/fab/gerbers/` in KiCad's Gerber viewer and take them
+   there. If the top copper file still gives the machine trouble, get the
+   message's exact words ("At the Hive", above). Then the bring-up order in `control-panel.md` s10, "Building it,
    a board at a time".

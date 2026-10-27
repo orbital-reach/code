@@ -7,8 +7,10 @@ $M/bin/python3.11 finish_board.py placed.kicad_pcb routes.ses out.kicad_pcb
 - F.Cu: a pour on no net. Every bit of copper left in place is copper the
   laser does not have to etch away, and the top layer carries only
   crossings between vias.
-- F.Cu labels beside every set of wire pads (silkscreen is not something
-  the Hive makes), each moved aside if a top trace is in the way.
+- Labels beside every set of wire pads, each moved aside if a top trace
+  is in the way. On Cmts.User, a wiring map to print, not copper: they
+  were F.Cu until 2026-10-27, when the Hive's machine had trouble with
+  the top copper file and their PI suspected the text (not confirmed).
 """
 import sys
 
@@ -90,7 +92,7 @@ def label(text, candidates, size=1.5, angle=0):
             continue                 # the Hive wants 1 mm from copper to edge
         t = pcbnew.PCB_TEXT(board)
         t.SetText(text)
-        t.SetLayer(pcbnew.F_Cu)
+        t.SetLayer(pcbnew.Cmts_User)
         t.SetTextSize(pcbnew.VECTOR2I(mm(size), mm(size)))
         t.SetTextThickness(mm(max(0.3, size * 0.15) if size >= 1.5 else 0.25))
         t.SetTextAngleDegrees(angle)
