@@ -655,6 +655,33 @@ Done the same day:
 Not known: whether the text was the cause. If the top file still fails,
 get the message's exact words first.
 
+**Then adding fiducials in CircuitPro failed** (the alignment marks for a
+two-sided board), the user reporting this message, with a log that
+mentioned circle creation:
+
+```
+attempted to read or write protected memory
+```
+
+That is a program crashing inside itself, not a check on the data. The
+holes were checked and are clean: 782, no zero sizes, slots, duplicates
+or overlaps (the closest edges 1.18 mm apart), every pad within
+0.0006 mm of its hole, and no arcs in the copper or the outline. Two
+things in the files are unusual: every Y coordinate is negative (KiCad's
+page origin), and the top copper is one large unconnected fill with
+about 900 cut-outs. So two test sets, made from copies of the board by
+`pcb/tools/variant.py` (`pcb/pcb.kicad_pcb` unchanged):
+
+- `pcb/fab/try1_positive/`: the drill/place origin at the board's
+  lower-left corner, so the outline runs 0 to 210 by 0 to 175 mm.
+- `pcb/fab/try2_positive_no_top_fill/`: that, and the top fill removed,
+  leaving the jumper tracks and via pads. The fill had no net, so the
+  circuit is the same.
+
+Not yet tried (2026-10-27). The cheapest test is CircuitPro itself:
+fiducials on the outline and drill files alone, then with each copper
+file added, shows which file sets it off.
+
 Lessons:
 
 - **Give a fab shop KiCad's own export, not files renamed to look like
