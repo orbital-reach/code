@@ -2486,11 +2486,14 @@ enclosure. The direction agreed with the user: an offline Scratch editor
 (TurboWarp Desktop, its own window) with an extension of our blocks, which
 talks over localhost to a new `block_bridge` node; the bridge feeds the GUI
 as a gamepad-like `/station/code/joy`, so `/joy` stays the only way in.
-Nothing is built or tried. **Next:** the no-arm feasibility test in
-`docs/block-coding.md` s6, on the OptiPlex. The plan, the open questions and
+Nothing is built. The no-arm feasibility test in `docs/block-coding.md`
+s6 passed on the OptiPlex on 2026-10-28, over HTTP. **Next:** WebSocket,
+the decision entry, then the build (s7). The plan, the open questions and
 the safety rules are in that file.
 
-- [ ] s6 test: one TurboWarp block reaches a Python listener on 127.0.0.1
+- [x] s6 test: one TurboWarp block reaches a Python listener on 127.0.0.1
+  (2026-10-28, HTTP, TurboWarp Desktop 1.17.0; the stop sign reaches it
+  too; `block-coding.md` s6.1). WebSocket not tried yet
 - [ ] Decision entry for the bridge (a localhost server), stub committed first
 - [ ] `block_bridge`, the extension, and a CODE MODE button (s7)
 

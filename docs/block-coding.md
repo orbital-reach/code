@@ -1,10 +1,12 @@
 # Block coding: Scratch blocks that drive the arm
 
-> **STATUS: FORWARD-LOOKING INTENT.** Nothing here is built or tested. The
-> direction was agreed with the user on 2026-10-28; the tool facts in
-> section 3 come from a web search that day, **not** from trying the tools.
-> Section 6 is the first test to run, on the OptiPlex, and it decides
-> whether the rest is worth building. No decision number is claimed yet
+> **STATUS: FORWARD-LOOKING INTENT, except section 6.1, which is
+> EMPIRICAL.** Nothing of the design is built. The direction was agreed
+> with the user on 2026-10-28; the tool facts in section 3 come from a web
+> search that day, **not** from trying the tools. The section 6 test then
+> ran on the OptiPlex the same day and **passed** over HTTP (6.1): a
+> TurboWarp block reaches a Python listener on 127.0.0.1, and so does the
+> stop sign. WebSocket is not tried yet. No decision number is claimed yet
 > (section 8).
 
 ## 1. What was asked
@@ -210,6 +212,47 @@ Python program on the same machine, and gets an answer back.
 
 If step 4 fails, the fallbacks are, in order: a different load route for
 the extension, Snap! in a browser, then a native step editor in the GUI.
+
+### 6.1 Result, 2026-10-28, OptiPlex 5060 (EMPIRICAL): HTTP passes
+
+TurboWarp Desktop **1.17.0**, the `.deb` from TurboWarp's apt repository
+(`/opt/TurboWarp/turbowarp-desktop`), Ubuntu 24.04. The user loaded
+the extension from a file, unsandboxed, and clicked the blocks. The
+files were kept outside the repo in `~/block_test/`: the step 2
+listener, with GET and a log of each request's `Origin` added, and the
+step 3 extension, plus an *arm answer* reporter that shows the reply.
+
+- **The hello block reached Python and got its answer back.** The
+  listener logged 5 `POST /hello b'hi'`, and the reporter in TurboWarp
+  showed `arm said ok`. So Desktop on Linux **does** allow a custom
+  unsandboxed extension's `fetch` to `127.0.0.1`. The failure reported
+  in TurboWarp/extensions issue 222 (section 3) did not happen here.
+- **The stop sign reaches the extension.**
+  `Scratch.vm.runtime.on('PROJECT_STOP_ALL', ...)` fired on each press:
+  4 `POST /stop` (how many presses there were was not counted).
+- **The requests' Origin is `tw-editor://.`**. The bridge can check for
+  it to refuse requests from a browser page.
+- **No CORS preflight was sent.** The log has no `OPTIONS` line, because
+  a POST with a plain-text body is a "simple" request. The listener sent
+  `Access-Control-Allow-Origin: *` throughout; whether TurboWarp needs it
+  to read the answer was **not tested** (it was never removed).
+  A JSON body (`Content-Type: application/json`) would trigger a
+  preflight, so either keep the bodies plain text or keep the
+  `do_OPTIONS` answer.
+- **Not tested:** WebSocket (step 5), a block that waits for a long
+  move, what happens when the listener is down mid-click (the
+  extension's `catch` is meant to say `no arm: ...`), and TurboWarp
+  started from the station.
+
+**Install trap, cause unknown.** The site's one-line key install
+(`wget ... | gpg --dearmor | sudo tee /usr/share/keyrings/turbowarp.gpg`)
+failed for the user with a message about a broken key, and wrote no
+file. The exact text was not captured. The key itself was fine: the
+same download converted cleanly in the assistant's shell (rsa4096,
+fingerprint `168EE1EBE4023F875F35A5797E0FEA84B8AFB1D6`). What worked:
+convert the key first, without sudo, then
+`sudo install -m 644 <converted key> /usr/share/keyrings/turbowarp.gpg`,
+and then the site's remaining three lines unchanged.
 
 ## 7. After the test passes, the build
 
