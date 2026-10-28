@@ -23,9 +23,12 @@ gripper). The user's rules for it, 2026-10-28:
   no input source gets a private channel to the arm.
 - **The GUI never touches hardware** (invariant 5) stands too.
 
-Who writes the programs (elementary students, the robotics team, or both)
-is still open, and so is whether the real arm is allowed from the start or
-only the screen arm.
+The user's answers to the two open questions, 2026-10-28:
+
+- **Who writes programs: not known yet, so plan for both** elementary
+  students and the robotics team (section 8).
+- **Real arm: not decided. Start with the screen arm only.** The real
+  arm stays out until the user allows it (section 8).
 
 ## 2. The idea in one picture
 
@@ -263,7 +266,8 @@ and then the site's remaining three lines unchanged.
 3. The real extension: section 4's blocks, one request per block.
 4. The GUI: a CODE MODE button that enables the bridge and starts
    TurboWarp (as a child process, the way the station starts its other
-   programs), screen arm by default, PIN for the real arm.
+   programs), on the screen arm only (section 8); a PIN for the real arm
+   later, if the user allows it.
 5. Lights, sound and other enclosure blocks: **open question.** Those
    topics are the GUI's, and a latched one (`/station/lights/scene`) with
    two publishers fights. Probably route them through the GUI as well,
@@ -271,9 +275,18 @@ and then the site's remaining three lines unchanged.
 
 ## 8. Open, and who answers
 
-- Who writes programs: elementary students, the robotics team, or both
-  (the user; it decides how many blocks, and whether a Python view matters).
-- Real arm from the start, or screen arm only at first (the user).
+- ~~Who writes programs.~~ **Answered 2026-10-28: unknown, plan for
+  both.** So the first block set must make sense to an elementary
+  student (a few plain move, gripper and enclosure blocks, distances in
+  cm), and nothing in the bridge should stop the robotics team getting
+  more later (numbers from Scratch variables, reporters, perhaps a
+  second extension with more blocks). Whether a Python view matters is
+  still open.
+- ~~Real arm from the start, or screen arm only.~~ **Answered
+  2026-10-28: screen arm only to start; the real arm is not decided.**
+  So the first build's CODE MODE puts the station on the screen arm and
+  the bridge refuses to run while it is on the real arm. The PIN path in
+  section 7 step 4 is for later, if the user allows it.
 - **The bridge is a server**, which the station's "no server" rule never
   pictured; that rule was about the GUI itself. Write a decision entry
   before building, and claim its number by committing the stub first
