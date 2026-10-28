@@ -1,0 +1,178 @@
+# Elephant's own gamepad script on our arm: a smoothness comparison
+
+> **STATUS: FORWARD-LOOKING INTENT, written 2026-10-28 on the WSL2 dev
+> machine, which cannot reach the arm.** Nothing here has been run. What is
+> EMPIRICAL is only what was read: the vendor script's source (fetched from
+> GitHub 2026-10-28 and read in full) and our own notes on the arm. Every
+> "expected" below is a guess until the OptiPlex checks it.
+
+## 1. Why, and what the result can and cannot say
+
+The group asked: does the arm jitter when driven by the control scheme that
+comes with the myCobot? If it does not, the jitter is in how WE command it. If
+it does, it is the arm.
+
+The vendor's script is `demo/handle_control/myCobot280_handle_control.py` in
+`https://github.com/elephantrobotics/pymycobot`. It moves the arm with the
+firmware's own `jog_coord` and ends the move with `stop()`. It never streams
+setpoints, which is what `mycobot_bridge` does. Our notes already name this
+untried path (`mycobot-hardware.md` s10, "Paths this opens", item 3).
+
+**The trap in the comparison: speed.** `docs/mycobot-teleop-investigation.md`
+(2026-10-08) measured that roughness is set by each joint's speed: fast joints
+are smooth, joints commanded below ~2 deg/s stall ~60% of the time. The
+operator drove it and said faster looked smoother. The vendor script jogs at
+speed 50 (ours: speed 20 at the station). **A smooth vendor run at 50 would
+say little**, because a fast joint is smooth either way. So:
+
+| Run | What it is | Answers |
+|---|---|---|
+| A | the script as shipped, speed 50 | what Elephant's own scheme looks like |
+| B | the same script, the `50` in each `jog_coord` changed to `20` (see 5) | the like-for-like with ours; the number that bears on the group's question |
+| C | our station, same moves, same pose, same eye | the thing being compared |
+
+What the speed number means in deg/s for `jog_coord` is **not measured**. Do
+not write one down until it is.
+
+Whatever the outcome, it is a visual comparison unless someone records it.
+A phone video of the arm, as the bench stage did, is enough to compare runs
+side by side.
+
+## 2. What was changed in their script, and why
+
+The copy is `scripts/mycobot_vendor_handle_f310.py`. Every change is tagged
+`ARM_WS EDIT n` in the file; the rest is byte for byte the vendor's. Check with
+a fresh download and `diff` (section 3).
+
+| # | Change | Why |
+|---|---|---|
+| 1 | the `RPi.GPIO` block removed; the pump buttons print instead | it drives a Raspberry Pi's header for a vacuum pump. The Jetson arm has neither, and the import fails |
+| 2 | serial port `/dev/ttyTHS1` at 1000000, not the Pi's `/dev/ttyAMA0` | that is the port this arm has (`mycobot-hardware.md`). The `get_port_list` import is dropped with it |
+| 3 | `RELEASE_AXIS` and `POWER_AXIS` set to -1 | on the F310 under Linux, axes 2 and 5 are the triggers. Squeezed fully, the vendor code calls `release_all_servos()`: **the arm goes limp** |
+| 4 | `mc.stop()` in a `finally` at exit | their loop has no exit path. Ctrl-C mid-jog would leave the firmware jogging |
+
+**Not changed on purpose:** the jog and stop logic, the speed 50, the D-pad,
+the gripper buttons, and their busy loop (no sleep, so it spins a core of the
+Jetson; recorded, not fixed).
+
+**The Linux axis map already suits the F310.** `AXIS_MAP` for Linux
+(x=1, y=0, z=4, rz=3, triggers 2 and 5) is the kernel joystick order in
+`docs/gamepad.md` s2: left stick 0/1, left trigger 2, right stick 3/4, right
+trigger 5. An earlier note in this session called it the Elephant handle's;
+that was wrong. It is a guess that pygame reports the same order here, and
+step 4b below checks it.
+
+## 3. On the OptiPlex, before the arm (nothing here touches it)
+
+1. `git pull`, then confirm the script is the vendor's plus four edits:
+   ```bash
+   curl -sSfL -o /tmp/orig.py https://raw.githubusercontent.com/elephantrobotics/pymycobot/main/demo/handle_control/myCobot280_handle_control.py
+   diff /tmp/orig.py scripts/mycobot_vendor_handle_f310.py
+   ```
+   Every differing hunk should sit next to an `ARM_WS EDIT`. If upstream has
+   changed since 2026-10-28, say so and re-diff before trusting section 2.
+2. **Does the arm's pymycobot have what the script calls?** The arm runs
+   4.0.4b5, a beta. The wheel is inside
+   `~/mycobot-jn-irreplaceable-2026-09-30.tar.gz` on the OptiPlex
+   (`mycobot-hardware.md` s1). Unpack it into a scratch folder and grep the
+   wheel for `class MyCobot280`, `def jog_coord`, `def stop` and
+   `def set_gripper_state`. A missing name changes the plan; read the result
+   before going on.
+3. **Build pygame without internet on the arm.** The arm has none by design
+   (`mycobot-hardware.md` s1 bans `pip` and `apt` there). Download the wheel
+   on the OptiPlex for the arm's interpreter (Python 3.8, aarch64) straight
+   into a folder for a FAT32 stick (exFAT cannot be read there, s11):
+   ```bash
+   pip download --only-binary=:all: --no-deps --python-version 3.8 --implementation cp --abi cp38 --platform manylinux2014_aarch64 -d /tmp/pygame_wheel pygame==2.5.2
+   pip install --only-binary=:all: --no-deps --python-version 3.8 --implementation cp --abi cp38 --platform manylinux2014_aarch64 --target /media/$USER/ARMTEST/pylib pygame==2.5.2
+   ```
+   Both are expectations: whether a wheel with those tags exists for this
+   version is exactly what the first command finds out. If it does not, use the
+   newest version that has one. Copy `scripts/mycobot_vendor_handle_f310.py`
+   onto the same stick.
+
+With the stick approach **nothing is installed on the arm at all**; pygame
+lives on the stick and goes home with it. That is the reason for the choice,
+not a doubt about the operator's permission to install.
+
+## 4. On the arm
+
+**Read-only checks first** (SSH as `er`; moves nothing, writes nothing):
+
+```bash
+ls -l /dev/input/                      # does a pad show up once it is plugged in?
+zcat /proc/config.gz | grep -E 'XPAD|JOYDEV'
+python3 --version                      # expected 3.8
+ps -C jetson_relay,python3 -o pid,comm # is anything holding the port? names truncate at 15 chars
+```
+
+- **4a. Does the kernel know the F310?** The arm's kernel is `4.9.253-tegra`.
+  Whether it has the `xpad` driver is **unknown**. With the F310's switch on
+  **X** (`gamepad.md` s2) plug it into the arm and look for `js0` in
+  `/dev/input`. If there is none, the switch on **D** makes it a generic HID
+  joystick, but its layout changes (triggers become buttons): the axis map
+  must be re-read with pygame before anything is run.
+- **4b. Read the pad before commanding anything.** Run a ten-line pygame
+  script that prints axes, buttons and the hat, move each control, and check
+  the numbers against the script's `AXIS_MAP`. Its file stays on the stick.
+  This needs no motion and no serial port.
+
+**Then the run**, only after the operator's pasted approval (section 6):
+
+1. Stop our relay (Ctrl-C in the session that started it) and the station
+   stack (`scripts/kill_sim.sh`), because the script opens `/dev/ttyTHS1`
+   itself and the relay takes one client.
+2. The arm must be powered and its port ready: after a power-on the port is
+   unusable for ~90 s (`mycobot-hardware.md` s13).
+3. ```bash
+   PYTHONPATH=/media/er/ARMTEST/pylib python3 -B /media/er/ARMTEST/mycobot_vendor_handle_f310.py
+   ```
+   `-B` keeps bytecode off the stick and the card. Over SSH with no display,
+   prefix `SDL_VIDEODRIVER=dummy`. If the stick events never arrive, add
+   `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1`; both are guesses.
+4. **Start with the vendor's own first step**: Right 1 on the Elephant handle
+   goes to the initial pose. On this script the equivalent buttons are
+   BUTTON_MAP 5 (to_init, joint angles `[0,0,-90,0,0,0]`) and 4 (to_home, all
+   zeros). Both are slews at speed 50 to a fixed pose from wherever the arm
+   is. **Do not press them unless the path is clear.** The first jog is the
+   safer first move.
+5. Quit with Ctrl-C. EDIT 4 sends `stop()`. If the arm is still moving, the
+   power switch is the stop (the same sentence as the bench stage).
+
+**Hazards worth knowing, all read from the code:**
+- There is no workspace limit, no enclosure and no joint-limit check in this
+  script. The firmware's own limits are all there is. Our enclosure bounds do
+  not apply.
+- Only an exact full-deflection reading (`== 1.00`) starts a jog, and the
+  stick must fall back under 0.1 to stop it. Easing from 1.0 to 0.5 does not
+  stop it.
+- `stop()` is global: releasing one stick stops every jog.
+- The D-pad diagonal does nothing, but leaves any running jog running.
+
+## 5. Run B: matching our speed
+
+For run B, copy the script to a second file and change each
+`jog_coord(..., 50)` to `jog_coord(..., 20)`. That is 12 calls; count them
+with `re.findall`, not by eye. Keep the original on the stick untouched for
+run A. This is a change to what is compared, so write it down in the results.
+
+## 6. The approval text (to be pasted by the operator, never a menu)
+
+Write it fresh at the arm with the real numbers. It must say: what moves
+(Cartesian jogs and, if pressed, the two pose buttons), how far (not limited
+by the script: the operator's hand is the limit), speed 50 or 20, for how
+long, that the arm is free and the operator is watching with a hand by the
+power switch, that the relay and station are stopped, and what is excluded
+(servo registers, the trigger release, the pump). Then wait for the paste.
+
+## 7. What to write down afterwards
+
+- The results of 3.2 (names present in 4.0.4b5), 4a (does `js0` appear), 4b
+  (the axis numbers actually seen).
+- Per run: speed, which controls, what was seen, and whether a video exists.
+- Whether `jog_coord` with two sticks held does anything useful.
+- If anything was installed on the arm after all (the plan avoids it), a row
+  in the undo table of `mycobot-hardware.md` s1, **committed as PLANNED before
+  the change** and its number quoted afterwards, with an undo (for a
+  `--target` or `--user` install: remove the folder or `pip uninstall`).
+- Update this file's STATUS banner from FORWARD-LOOKING to what happened.
