@@ -2479,6 +2479,21 @@ and a 40-degree one at 40.2 degrees, and published its outlined picture when
 `ros2 topic echo` subscribed (`fiducial-tags.md` s5). Not run on a real
 camera.
 
+## Block coding · `PROPOSED 2026-10-28`
+
+The robotics team asked for block coding to drive the arm and the
+enclosure. The direction agreed with the user: an offline Scratch editor
+(TurboWarp Desktop, its own window) with an extension of our blocks, which
+talks over localhost to a new `block_bridge` node; the bridge feeds the GUI
+as a gamepad-like `/station/code/joy`, so `/joy` stays the only way in.
+Nothing is built or tried. **Next:** the no-arm feasibility test in
+`docs/block-coding.md` s6, on the OptiPlex. The plan, the open questions and
+the safety rules are in that file.
+
+- [ ] s6 test: one TurboWarp block reaches a Python listener on 127.0.0.1
+- [ ] Decision entry for the bridge (a localhost server), stub committed first
+- [ ] `block_bridge`, the extension, and a CODE MODE button (s7)
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN
