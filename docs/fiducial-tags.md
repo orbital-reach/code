@@ -260,3 +260,52 @@ at any size for this reason.
 `tags.tag_points` in a copy failed 21 tests, because the test pictures were
 built with it too: caught, but not by the tests about it. `conftest.py` now
 writes the corners out for itself.
+
+## 8. Where it stands, 2026-10-28
+
+Written after a planning talk, NOT after any measurement: everything below
+marked ESTIMATED is general computer-vision knowledge, not run in this repo.
+
+**Decision: tags first.** The next step is the size test (section 3) on the
+real overhead camera. Nothing else waits on a different answer.
+
+To pick it up on the station host (the OptiPlex), which has the camera:
+
+```bash
+cd ~/arm_ws && git pull
+colcon build --packages-up-to arm_vision      # not built on the WSL machine
+source install/setup.bash
+ros2 run arm_vision make_tag_sheet --out ~/tag_sheet.pdf   # print at 100%, bar = 100 mm
+ros2 launch arm_vision tags.launch.xml camera:=overhead     # cameras on first
+```
+
+Run `git status` before building: `colcon build` installs whatever is in
+`src/`, other sessions' uncommitted files included.
+
+**Lighting is the open risk.** ESTIMATED, not measured: the detector works on
+grayscale with a local threshold, so slow lighting changes matter little and
+what matters is the contrast between the black and white cells. Saturated
+blue or red enclosure light (D-030) darkens the white in grayscale and could
+cut that contrast; glossy paper can glare; the arm's shadow and the camera's
+auto-exposure can both swing it. Section 3 step 5 is the test: repeat the
+size test under each scene the missions use. If it fails, things to try, none
+tried yet: lock the camera's exposure, detect on the brightest of R, G and B
+rather than plain grayscale, equalise contrast first, print on matte stock.
+
+**A tag gives the tag's pose, not the object's.** Each object needs a fixed,
+measured offset from its tag to its own origin (and grasp point). A tag
+centred on a block's top face makes that trivial; an odd shape needs its CAD
+or a ruler. `tags.yaml` has only the size-test tags (role `test`); object
+tags (role `object`) are not added yet.
+
+**Alternatives talked through, not built** (ESTIMATED costs):
+
+| Option | For | Against |
+|---|---|---|
+| Colour-blob marker | no new library, about a day | thresholds shift under the coloured lights; no distance without a calibrated camera and a known floor; few distinct colours; a single square leaves yaw ambiguous by 90 degrees |
+| White-on-black (inverted) tag | looks less like a tag | OpenCV's `detectInvertedMarker` exists but is not tried here; needs a dark margin as the normal tag needs a white one (section 7's first trap should apply); needs its own size test |
+| Trained object detector | no marker on the object; a few hundred photos per object, taken under every light scene, with brightness and colour jitter, is the lighting answer | gives a box, not a pose: still needs calibration, a known floor and a size table; orientation is harder; labelling and training about one to two days; frame rate on the OptiPlex unknown; the popular ultralytics package is AGPL |
+
+The tag stays the first choice unless the size test says the readable size is
+too large to look acceptable (a rough rule from the talk: 25-30 mm is cheap,
+60 mm is not). Then revisit the table.
