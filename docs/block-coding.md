@@ -1,13 +1,12 @@
 # Block coding: Scratch blocks that drive the arm
 
-> **STATUS: FORWARD-LOOKING INTENT, except section 6.1, which is
-> EMPIRICAL.** Nothing of the design is built. The direction was agreed
+> **STATUS: FORWARD-LOOKING INTENT, except sections 6.1 and 6.2, which
+> are EMPIRICAL.** Nothing of the design is built. The direction was agreed
 > with the user on 2026-10-28; the tool facts in section 3 come from a web
 > search that day, **not** from trying the tools. The section 6 test then
-> ran on the OptiPlex the same day and **passed** over HTTP (6.1): a
-> TurboWarp block reaches a Python listener on 127.0.0.1, and so does the
-> stop sign. WebSocket is not tried yet. No decision number is claimed yet
-> (section 8).
+> ran on the OptiPlex the same day and **passed**, over HTTP (6.1) and
+> WebSocket (6.2): a TurboWarp block reaches a Python listener on
+> 127.0.0.1, and so does the stop sign. The decision is D-050 (section 8).
 
 ## 1. What was asked
 
@@ -256,6 +255,36 @@ fingerprint `168EE1EBE4023F875F35A5797E0FEA84B8AFB1D6`). What worked:
 convert the key first, without sudo, then
 `sudo install -m 644 <converted key> /usr/share/keyrings/turbowarp.gpg`,
 and then the site's remaining three lines unchanged.
+
+### 6.2 Result, 2026-10-28, the same machine (EMPIRICAL): WebSocket passes
+
+`~/block_test/listen_ws.py` (`websockets` 10.4, from `python3-websockets`,
+server pings every 1 s) and `arm_ws_extension.js`, which keeps one
+WebSocket open and has a *slow move* block whose answer the listener holds
+back 3 s. The user clicked each block, pressed the stop sign during a
+slow move, then quit TurboWarp. The listener's log:
+
+```
+19:34:32 CONNECT ('127.0.0.1', 60978) origin= tw-editor://.
+19:34:32 GOT 'hello'
+19:34:45 GOT 'slow'
+19:34:54 GOT 'slow'
+19:34:57 GOT 'stop'
+19:35:02 DISCONNECT code= 1001 reason= ''
+```
+
+- **TurboWarp may open a WebSocket to `127.0.0.1`**, with the same Origin
+  as `fetch`, `tw-editor://.`.
+- **Quitting TurboWarp closes the socket at once, cleanly** (1001, "going
+  away"). A crash or a hung TurboWarp was not tried; the server's ping
+  is there for those.
+- **The listener read the stop only once the slow answer had gone**: the
+  'stop' is logged at 19:34:57, exactly 3 s after the second 'slow'. The
+  test listener read one message at a time (`async for`, and the sleep
+  inside it), so a stop sent during a move waited behind the move. When
+  the user pressed it is not known. **The bridge must keep reading while a
+  block runs**: the move is a task of its own, and a stop cancels it.
+
 
 ## 7. After the test passes, the build
 

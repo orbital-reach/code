@@ -2692,3 +2692,7 @@ not waking it (then the Pi stays on, and its card needs protecting); the
 Pi 1's boot making the key's start too slow; Wake-on-LAN failing after a
 power cut (then the relay); the sliders moving with the lights in the
 ground check (then the grounds are redone, not the plan).
+
+### D-050 · Block coding: TurboWarp's blocks reach a localhost bridge, which feeds the GUI as a gamepad
+*2026-10-28. Claimed while being built; the full entry follows with the
+code. Plan and tests: `docs/block-coding.md`.*
