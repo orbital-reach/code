@@ -47,9 +47,16 @@ NOTE = ('Click the green flag to run this program.\n\n'
         'More blocks are in Robot arm, at the bottom of the list on the left. '
         'The red stop sign stops the arm.')
 
-# The program: (opcode, its arguments). 'move' takes a direction and cm,
-# 'gripper' open or close. Every move fits inside the walls from HOME:
-# 'forward 5' after 'up 5' did not, stopped at 4.7 cm (2026-10-28).
+TOWER_NOTE = ('Block Tower Training: open that mission, and show the '
+              'SIMULATION views in the camera window. Then click the robot '
+              'to run this program. It builds the tower in the simulation.\n\n'
+              'Click "put the blocks back" to start again.')
+
+# The programs: (the extension's opcode, its arguments). 'move' takes a
+# direction and cm, 'gripper' and 'point' a menu word, 'moveAbove' a thing's
+# name, 'say' words.
+# Every move of the first fits inside the walls from HOME: 'forward 5'
+# after 'up 5' did not, stopped at 4.7 cm (2026-10-28).
 PROGRAM = (
     ('home', None),
     ('move', ('up', 5)),
@@ -57,6 +64,29 @@ PROGRAM = (
     ('gripper', 'close'),
     ('gripper', 'open'),
     ('home', None),
+)
+
+# Block Tower Training's scene (arm_gazebo/config/sim_scenes/block_stacking.yaml):
+# each block onto the gold pad, red first.
+TOWER = (
+    ('point', 'down'),
+    ('gripper', 'open'),
+) + tuple(step for colour in ('red', 'green', 'blue') for step in (
+    ('moveAbove', f'{colour}_block'),
+    ('moveDown', None),
+    ('gripper', 'close'),
+    ('moveAbove', 'pad'),
+    ('gripper', 'open'),
+)) + (
+    ('home', None),
+    ('say', 'The tower is built!'),
+)
+
+# (hat, where in the code area, program, the note beside it and where).
+SCRIPTS = (
+    ('event_whenflagclicked', (40, 40), PROGRAM, (NOTE, (330, 40, 280, 260))),
+    ('event_whenthisspriteclicked', (40, 520), TOWER,
+     (TOWER_NOTE, (330, 520, 280, 220))),
 )
 
 
@@ -68,39 +98,57 @@ def _asset(name, svg, centre):
              'rotationCenterY': centre[1]}, data)
 
 
+def _step(blocks, me, opcode, args):
+    """One block of a program, and any shadow block its menu needs."""
+    block = {'opcode': f'{EXTENSION_ID}_{opcode}', 'inputs': {}, 'fields': {},
+             'shadow': False, 'topLevel': False}
+
+    def menu(name, value, field, input_name):
+        # A menu that takes reporters is a shadow block of its own.
+        shadow = f'{me}_{input_name.lower()}'
+        blocks[shadow] = {'opcode': f'{EXTENSION_ID}_menu_{name}', 'next': None,
+                          'parent': me, 'inputs': {}, 'fields': {field: [value, None]},
+                          'shadow': True, 'topLevel': False}
+        block['inputs'][input_name] = [1, shadow]
+
+    if opcode == 'move':
+        direction, cm = args
+        menu('directions', direction, 'directions', 'DIRECTION')
+        block['inputs']['CM'] = [1, [4, str(cm)]]
+    elif opcode == 'moveAbove':
+        menu('things', args, 'things', 'THING')
+    elif opcode in ('gripper', 'point'):
+        # One that does not take reporters is a field on the block.
+        block['fields'] = {'TO': [args, None]}
+    elif opcode == 'say':
+        block['inputs']['TEXT'] = [1, [10, args]]
+    return block
+
+
 def _blocks():
-    """The green-flag script, in project.json's block format."""
-    blocks = {}
-    ids = ['flag'] + [f'step{i}' for i in range(len(PROGRAM))]
-    blocks['flag'] = {'opcode': 'event_whenflagclicked', 'next': ids[1],
-                      'parent': None, 'inputs': {}, 'fields': {},
-                      'shadow': False, 'topLevel': True, 'x': 40, 'y': 40}
-    for i, (opcode, args) in enumerate(PROGRAM):
-        me = ids[i + 1]
-        block = {'opcode': f'{EXTENSION_ID}_{opcode}',
-                 'next': ids[i + 2] if i + 2 < len(ids) else None,
-                 'parent': ids[i], 'inputs': {}, 'fields': {},
-                 'shadow': False, 'topLevel': False}
-        if opcode == 'move':
-            direction, cm = args
-            menu = f'{me}_direction'
-            # A menu that takes reporters is a shadow block of its own.
-            blocks[menu] = {'opcode': f'{EXTENSION_ID}_menu_directions',
-                            'next': None, 'parent': me, 'inputs': {},
-                            'fields': {'directions': [direction, None]},
-                            'shadow': True, 'topLevel': False}
-            block['inputs'] = {'DIRECTION': [1, menu], 'CM': [1, [4, str(cm)]]}
-        elif opcode == 'gripper':
-            # One that does not is a field on the block.
-            block['fields'] = {'TO': [args, None]}
-        blocks[me] = block
-    return blocks
+    """The programs and their notes, in project.json's format."""
+    blocks, comments = {}, {}
+    for n, (hat, (x, y), program, (note, (nx, ny, width, height))) in enumerate(SCRIPTS):
+        ids = [f's{n}hat'] + [f's{n}step{i}' for i in range(len(program))]
+        blocks[ids[0]] = {'opcode': hat, 'next': ids[1], 'parent': None,
+                          'inputs': {}, 'fields': {}, 'shadow': False,
+                          'topLevel': True, 'x': x, 'y': y}
+        for i, (opcode, args) in enumerate(program):
+            me = ids[i + 1]
+            block = _step(blocks, me, opcode, args)
+            block['next'] = ids[i + 2] if i + 2 < len(ids) else None
+            block['parent'] = ids[i]
+            blocks[me] = block
+        comments[f'note{n}'] = {'blockId': None, 'x': nx, 'y': ny, 'width': width,
+                                'height': height, 'minimized': False, 'text': note}
+    return blocks, comments
 
 
 def build():
     """(project.json as a dict, {file name: bytes} of its pictures)."""
     backdrop, backdrop_data = _asset('space', BACKDROP_SVG, (240, 180))
     helper, helper_data = _asset('helper', HELPER_SVG, (32, 32))
+    blocks, comments = _blocks()
     stage = {
         'isStage': True, 'name': 'Stage', 'variables': {}, 'lists': {},
         'broadcasts': {}, 'blocks': {}, 'comments': {}, 'currentCostume': 0,
@@ -110,10 +158,7 @@ def build():
     }
     sprite = {
         'isStage': False, 'name': 'Helper', 'variables': {}, 'lists': {},
-        'broadcasts': {}, 'blocks': _blocks(),
-        'comments': {'note': {'blockId': None, 'x': 330, 'y': 40,
-                              'width': 280, 'height': 260,
-                              'minimized': False, 'text': NOTE}},
+        'broadcasts': {}, 'blocks': blocks, 'comments': comments,
         'currentCostume': 0, 'costumes': [helper], 'sounds': [], 'volume': 100,
         'layerOrder': 1, 'visible': True, 'x': -200, 'y': -140, 'size': 70,
         'direction': 90, 'draggable': False, 'rotationStyle': 'all around',

@@ -57,7 +57,13 @@ The protocol, one JSON object per WebSocket text message:
     -> {"do": "stop"}
     <- {"id": 7, "ok": true, "said": "Moved 5.0 cm.", "moved_cm": 5.0}
     <- {"status": {"ready": false, "said": "Switch on BLOCK CODE on the station."}}
+    -> {"id": 10, "do": "to", "forward": 15, "left": 0, "up": 20}
+    -> {"id": 11, "do": "above", "thing": "red_block"}
+    -> {"id": 12, "do": "down_until"}, {"do": "speed", "to": "slow"},
+       {"do": "point", "to": "down"}, {"do": "say", "text": "Hello"},
+       {"do": "reset"}
     <- {"model": {"visuals": [...]}}
+    <- {"scene": {...} or null}     blocks/scene.py's message(), when it changes
     <- {"picture": {"chain": [...], "jaws": [...], "tool": [...], "box": ...,
                     "links": {...}}}
 
@@ -82,12 +88,13 @@ from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
 from rclpy.signals import SignalHandlerOptions
 from rclpy.time import Time
 from sensor_msgs.msg import JointState, Joy
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Empty, String
 import tf2_ros
 import websockets
 
 from arm_station.blocks import picture
 from arm_station.blocks import runner as br
+from arm_station.blocks import scene
 from arm_station.blocks.launcher import EXTENSION
 
 TOPIC = '/station/code/joy'
@@ -137,6 +144,37 @@ SAID_NO_TELEOP = "The arm's controls are not running on the station."
 SAID_GATE_CLOSED = 'Block code was switched off on the station.'
 SAID_REPLACED = 'Another program connected to the arm.'
 SAID_DISCONNECTED = 'The program disconnected.'
+SAID_NO_SOUND = "The station's sound is not running."
+SAID_NO_VOICE = 'The station has no voice.'
+SAID_SAID = 'Said it.'
+SAID_RESET = 'The blocks are back where they started.'
+SAID_NO_RESET = "The simulation didn't put the blocks back."
+
+# The simulation scene (blocks/scene.py) and its reset; arm_gazebo's
+# twin_scene owns both.
+SCENE_STATE_TOPIC = '/station/sim_scene/state'
+SCENE_RESET_TOPIC = '/station/sim_scene/reset'
+RESET_TIMEOUT_S = 10.0
+# The station's voice (sound/node.py): what to say, its state, and quiet.
+SAY_TOPIC = '/station/sound/say'
+SOUND_STATE_TOPIC = '/station/sound/state'
+SOUND_STOP_TOPIC = '/station/sound/stop'
+MAX_SAY_CHARS = 200
+# s. How long the voice may take to start, and the most it may take to
+# finish: sound/node.py's own SPEECH_LIMIT_S and its per-character time.
+SAY_START_S = 2.0
+SAY_LIMIT_S = 10.0
+SAY_PER_CHAR_S = 0.15
+# Volatile, depth 1: a request, not a state (station-contracts.md).
+REQUEST = QoSProfile(depth=1, durability=DurabilityPolicy.VOLATILE,
+                     reliability=ReliabilityPolicy.RELIABLE)
+
+# Optional, as in twin_scene: an arm_interfaces built before SceneState
+# leaves the scene blocks saying there is no simulation, nothing worse.
+try:
+    from arm_interfaces.msg import SceneState
+except ImportError:
+    SceneState = None
 
 
 class ArmState:
@@ -155,6 +193,15 @@ class ArmState:
         self.homes = 0
         self.description = None     # the URDF text, and how often it changed
         self.descriptions = 0
+        self.heading_lock = None
+        self.speed = None
+        self.scene = None           # scene.View, the last SceneState heard
+        self.sound = None           # /station/sound/state
+
+    def on_scene(self, msg):
+        view = scene.from_msg(msg, time.monotonic())
+        with self.lock:
+            self.scene = view
 
     def on_description(self, msg):
         with self.lock:
@@ -245,6 +292,18 @@ class BlockBridge:
         self.tf = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf, node)
         self.pub = node.create_publisher(Joy, TOPIC, qos_profile_sensor_data)
+        node.create_subscription(String, '/arm_teleop/heading_lock',
+                                 self.state.setter('heading_lock', str), LATCHED)
+        node.create_subscription(String, '/arm_teleop/speed',
+                                 self.state.setter('speed', str), LATCHED)
+        node.create_subscription(String, SOUND_STATE_TOPIC,
+                                 self.state.setter('sound', str), LATCHED)
+        if SceneState is not None:
+            node.create_subscription(SceneState, SCENE_STATE_TOPIC,
+                                     self.state.on_scene, LATCHED)
+        self.reset_pub = node.create_publisher(Empty, SCENE_RESET_TOPIC, REQUEST)
+        self.say_pub = node.create_publisher(String, SAY_TOPIC, REQUEST)
+        self.quiet_pub = node.create_publisher(Empty, SOUND_STOP_TOPIC, REQUEST)
 
         self.runner = br.BlockRunner()
         self.client = None          # the one connected WebSocket
@@ -252,6 +311,8 @@ class BlockBridge:
         self.last_status = None
         self.ready_since = None
         self.stopping = asyncio.Event()
+        self.side = set()           # the running say and reset blocks (tasks)
+        self.last_scene = None      # the scene text last sent
         self.chain = None           # (drawn frames, jaw frames found)
         self.chain_at = None
         self.last_picture = None    # the text last sent
@@ -276,7 +337,9 @@ class BlockBridge:
             return br.World(now=time.monotonic(), tool=tool, move_basis=basis,
                             mode=self.state.mode, halted=self.state.halted,
                             blocked=self.state.blocked, gripper=self.state.gripper,
-                            homes=self.state.homes)
+                            homes=self.state.homes,
+                            heading_lock=self.state.heading_lock,
+                            speed=self.state.speed)
 
     # --- the picture, for the stage --------------------------------------------
 
@@ -392,6 +455,7 @@ class BlockBridge:
                     await self._answer(result)
             self.publish(feed, ready)
             await self._send_picture()
+            await self._send_scene()
             await asyncio.sleep(period)
         # Let go, once, before going.
         self.publish(br.Feed(), False)
@@ -435,6 +499,7 @@ class BlockBridge:
         ready, said = gate(self.state, True, self.real_arm_possible)
         await self._status(ready, said, force=True)
         await self._send_picture(force=True)
+        await self._send_scene(force=True)
         try:
             async for text in client:
                 await self._on_message(client, text)
@@ -460,8 +525,23 @@ class BlockBridge:
             # The stop sign: let go now. The block it stopped is answered,
             # though Scratch has already given up on it.
             await self._answer(self.runner.cancel())
+            for task in list(self.side):
+                task.cancel()
             return
         request_id = request.get('id')
+        if request.get('do') in ('say', 'reset'):
+            # Not the arm's: these run beside a move, and the bridge answers
+            # them itself once they are done.
+            ready, said = gate(self.state, True, self.real_arm_possible)
+            if not ready:
+                await self._send(client, {'id': request_id, 'ok': False, 'said': said})
+                return
+            job = (self._say(request.get('text')) if request.get('do') == 'say'
+                   else self._reset())
+            task = asyncio.ensure_future(self._side(client, request_id, job))
+            self.side.add(task)
+            task.add_done_callback(self.side.discard)
+            return
         if self.runner.busy:
             await self._send(client, {'id': request_id, 'ok': False,
                                       'said': br.SAID_BUSY_MODE})
@@ -472,12 +552,91 @@ class BlockBridge:
             return
         try:
             kind, args = br.parse(request)
-        except br.CommandError as error:
+            if kind == 'above':
+                with self.state.lock:
+                    view = self.state.scene
+                kind, args = 'to', scene.above(scene.usable(view, time.monotonic()), args)
+        except (br.CommandError, scene.SceneError) as error:
             await self._send(client, {'id': request_id, 'ok': False, 'said': str(error)})
             return
         self.pending = (client, request_id)
         self.log.info(f'block {request_id}: {kind} {args}')
         await self._answer(self.runner.start(kind, args, self.world()))
+
+    # --- the blocks the bridge answers itself -----------------------------------
+
+    async def _side(self, client, request_id, job) -> None:
+        try:
+            ok, said = await job
+        except asyncio.CancelledError:
+            ok, said = False, br.SAID_CANCELLED
+        self.log.info(f'block {request_id}: {said}')
+        await self._send(client, {'id': request_id, 'ok': ok, 'said': said})
+
+    async def _say(self, text):
+        """The station's voice reads it out; done when it has finished."""
+        text = ' '.join(str(text if text is not None else '').split())[:MAX_SAY_CHARS]
+        if not text:
+            return True, SAID_SAID
+        with self.state.lock:
+            sound = self.state.sound
+        if sound is None:
+            return False, SAID_NO_SOUND
+        if sound == 'NO_VOICE':
+            return False, SAID_NO_VOICE
+        self.say_pub.publish(String(data=text))
+        started = time.monotonic()
+        limit = SAY_LIMIT_S + SAY_PER_CHAR_S * len(text) + SAY_START_S
+        speaking = False
+        try:
+            while True:
+                await asyncio.sleep(0.05)
+                with self.state.lock:
+                    sound = self.state.sound
+                waited = time.monotonic() - started
+                if sound == 'SPEAKING':
+                    speaking = True
+                elif speaking or waited > SAY_START_S:
+                    # Finished; or never heard to start, and it cannot be
+                    # told apart from words too short to see.
+                    return True, SAID_SAID
+                if waited > limit:
+                    return True, SAID_SAID
+        except asyncio.CancelledError:
+            self.quiet_pub.publish(Empty())
+            raise
+
+    async def _reset(self):
+        """The scene's blocks back where they started; done once rebuilt."""
+        with self.state.lock:
+            view = self.state.scene
+        try:
+            before = scene.usable(view, time.monotonic()).generation
+        except scene.SceneError as error:
+            return False, str(error)
+        self.reset_pub.publish(Empty())
+        started = time.monotonic()
+        while time.monotonic() - started < RESET_TIMEOUT_S:
+            await asyncio.sleep(0.1)
+            with self.state.lock:
+                view = self.state.scene
+            if view is not None and view.generation > before:
+                return True, SAID_RESET
+        return False, SAID_NO_RESET
+
+    async def _send_scene(self, force=False) -> None:
+        if self.client is None:
+            return
+        with self.state.lock:
+            view = self.state.scene
+        text = json.dumps(scene.message(view, time.monotonic()))
+        if text == self.last_scene and not force:
+            return
+        self.last_scene = text
+        try:
+            await self.client.send(text)
+        except websockets.ConnectionClosed:
+            pass
 
     async def serve(self) -> None:
         # 'localhost', not the IPv4 loopback alone: TurboWarp's address for

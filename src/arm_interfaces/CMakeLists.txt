@@ -13,6 +13,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ArmContact.msg"
   "msg/TagDetection.msg"
   "msg/TagDetections.msg"
+  "msg/SceneState.msg"
   DEPENDENCIES geometry_msgs std_msgs
 )
 

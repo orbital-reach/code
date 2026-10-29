@@ -2500,8 +2500,9 @@ use it, and what was measured: `docs/block-coding.md` s9.
 - [x] The user loads `arm_blocks.js` in TurboWarp and flies the screen arm with it (2026-10-28)
 - [x] The arm on TurboWarp's stage, and a starter project with the blocks in it (s9.1, s9.6)
 - [x] The stage's arm in 3D: RViz's models through three.js (s9.2, s9.3 third round)
+- [x] Mission blocks: move above a thing, down until it stops, point the gripper, speed, holding?, tower built (hat too), put the blocks back, say out loud; the starter builds Block Tower Training's tower (s9.1, s9.3 fourth round)
 - [ ] The user sees both from the icon: restart, BLOCK CODE, green flag
-- [ ] Lights, sound and enclosure blocks (s7 step 5)
+- [ ] Lights and enclosure blocks (s7 step 5); sound is done ("say ... out loud")
 - [ ] The real arm: the user's decision (s8)
 
 ## Open questions, not blocking P0/P1

@@ -2759,6 +2759,20 @@ one more input that ends on `/joy`; the screen arm only to start.
   runs only while the cameras window shows SIMULATION and costs over a
   core) and over moving TurboWarp's window into a station pane (not
   ruled out; the user's to ask for).
+- **Amended again 2026-10-28 (the user: "flesh out the things you can do
+  ... with some of our simulated missions in gazebo"): blocks for the
+  missions' simulation scenes**, plus moves to a point, down until it
+  stops, pointing the gripper, the speed row, and the station's voice.
+  The twin's `twin_scene` now says how its scene stands
+  (`arm_interfaces/SceneState` on `/station/sim_scene/state`) and takes a
+  reset; the bridge turns "move above the red block" into a point from it.
+  Pointing and speed press the CONTROLS' own buttons, so the panel shows
+  what a program did, and the speed a program sets is the station's.
+  *Rejected:* the bridge working out the scene itself from the scene file
+  (the blocks move by the twin's rules, and only the twin knows where);
+  a speed as a stick level (measured to do almost nothing,
+  `block-coding.md` s9.5); light blocks (they would fight the mission's
+  lighting, D-030).
 
 **Rejected:**
 - *Blockly in the GUI*: we would build the editor TurboWarp already is,

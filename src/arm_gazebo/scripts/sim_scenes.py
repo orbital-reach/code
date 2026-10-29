@@ -834,6 +834,34 @@ class SceneWorld:
         goal = self.scene.goal
         return goal is not None and len(self.tower()) >= goal.count
 
+    def snapshot(self) -> dict:
+        """
+        Return the scene as it is now, for /station/sim_scene/state (D-050).
+
+        Every thing, platforms first, with its centre, turn, size and colour;
+        what is held; and the goal. Block code reads it to find things and
+        to tell a program whether its tower is built; the stage draws it.
+        """
+        things = [{'name': p.name, 'kind': 'platform', 'shape': p.shape,
+                   'centre': (p.xy[0], p.xy[1], p.z + p.height / 2.0),
+                   'yaw': p.yaw, 'size': tuple(p.size), 'rgba': tuple(p.rgba),
+                   'visible': p.visible}
+                  for p in self.scene.platforms]
+        for block in self.blocks.values():
+            thing = block.thing
+            things.append({'name': thing.name, 'kind': 'block', 'shape': thing.shape,
+                           'centre': tuple(float(v) for v in block.pose[:3, 3]),
+                           'yaw': yaw_of(block.pose), 'size': tuple(thing.size),
+                           'rgba': tuple(thing.rgba), 'visible': thing.visible})
+        goal = self.scene.goal
+        held = self.held
+        return {'things': things,
+                'held': held.thing.name if held is not None else '',
+                'has_goal': goal is not None, 'goal_met': self.goal_met,
+                'goal_platform': goal.platform if goal is not None else '',
+                'goal_count': goal.count if goal is not None else 0,
+                'tower': self.tower()}
+
     # --- the jaws ---------------------------------------------------------
 
     def hold_position(self, jaws):

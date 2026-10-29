@@ -638,6 +638,37 @@ def test_the_goal_can_be_met_by_the_rules(name):
     assert len(p.world.tower()) == scene.goal.count
 
 
+def test_the_snapshot_says_where_everything_is_and_what_is_held():
+    """What twin_scene publishes for block code (D-050), through a pick and a stack."""
+    scene = ss.load_scene(SCENES, 'block_stacking')
+    pad = next(p for p in scene.platforms if p.name == scene.goal.platform)
+    p = Player(scene)
+    shot = p.world.snapshot()
+    assert [t['name'] for t in shot['things']] == (
+        [t.name for t in scene.platforms] + [t.name for t in scene.blocks])
+    assert {t['kind'] for t in shot['things'][:len(scene.platforms)]} == {'platform'}
+    first = scene.blocks[0]
+    start = next(t for t in shot['things'] if t['name'] == first.name)
+    # A block's centre: on its pedestal, half its height up.
+    assert start['centre'][:2] == pytest.approx(first.xy)
+    assert start['centre'][2] == pytest.approx(PAD_TOP + first.height / 2)
+    assert shot['held'] == '' and shot['has_goal'] and not shot['goal_met']
+    assert shot['goal_platform'] == scene.goal.platform
+    assert shot['goal_count'] == scene.goal.count and shot['tower'] == []
+
+    p.move(first.xy[0], first.xy[1], 0.3)
+    p.move(first.xy[0], first.xy[1], EE_MIN[2])
+    p.grip()
+    assert p.world.snapshot()['held'] == first.name
+    p.move(pad.xy[0], pad.xy[1], 0.2)
+    carried = next(t for t in p.world.snapshot()['things'] if t['name'] == first.name)
+    assert carried['centre'][:2] == pytest.approx(pad.xy, abs=0.01)
+    p.release()
+    p.wait(0.6)
+    shot = p.world.snapshot()
+    assert shot['held'] == '' and shot['tower'] == [first.name]
+
+
 def test_every_model_is_well_formed_sdf():
     scene = ss.load_scene(SCENES, 'block_stacking')
     light = ss.beacon(scene)

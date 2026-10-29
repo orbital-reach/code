@@ -22,6 +22,13 @@ buttons:
   running: 0
   home: 1
   head: 2
+  lock_level: 3
+  lock_down: 4
+  lock_free: 5
+  speed_slow: 6
+  speed_normal: 7
+  speed_fast: 8
+  speed_fastest: 9
 
 invert: []
 
@@ -42,6 +49,15 @@ modes:
         gripper: gripper
     press:
       home: go_home
+      # "Point the gripper": the CONTROLS' three-way head lock.
+      lock_level: heading_lock_horizontal
+      lock_down: heading_lock_down
+      lock_free: heading_lock_free
+      # "Set arm speed": the CONTROLS' speed row.
+      speed_slow: speed_slow
+      speed_normal: speed_normal
+      speed_fast: speed_fast
+      speed_fastest: speed_fastest
 
   # One joint: a move block first switches to Point the head, as a person
   # would. The gripper works here as on the CONTROLS.
@@ -52,6 +68,10 @@ modes:
     press:
       head: mode HEAD
       home: go_home
+      speed_slow: speed_slow
+      speed_normal: speed_normal
+      speed_fast: speed_fast
+      speed_fastest: speed_fastest
 
   # HOME is not mapped: nothing to steer, and go_home again would cancel
   # it. A program waits for it to finish, and STOP on the station still

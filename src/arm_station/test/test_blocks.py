@@ -372,6 +372,236 @@ def test_home_that_never_starts_fails():
     assert result.said == br.SAID_HOME_DIDNT_START
 
 
+# --- moves to a point, down until stopped, speed, pointing --------------------
+
+def test_parse_the_new_blocks():
+    assert br.parse({'do': 'to', 'forward': 18, 'left': -3, 'up': 20.5}) == (
+        'to', (0.18, -0.03, 0.205))
+    assert br.parse({'do': 'above', 'thing': ' red_block '}) == ('above', 'red_block')
+    assert br.parse({'do': 'down_until'}) == ('down_until', None)
+    assert br.parse({'do': 'speed', 'to': 'slow'}) == ('speed', 'slow')
+    assert br.parse({'do': 'point', 'to': 'down'}) == ('point', 'down')
+    for bad in ({'do': 'to', 'forward': 18, 'left': 0},
+                {'do': 'to', 'forward': 61, 'left': 0, 'up': 10},
+                {'do': 'to', 'forward': True, 'left': 0, 'up': 10},
+                {'do': 'above', 'thing': ''}, {'do': 'speed', 'to': 'ludicrous'},
+                {'do': 'point', 'to': 'sideways'}):
+        with pytest.raises(br.CommandError):
+            br.parse(bad)
+
+
+@pytest.mark.parametrize('basis', [IDENTITY, rotation(0.8, -0.6)])
+def test_a_move_to_a_point_goes_there_in_a_straight_line(basis):
+    runner, arm = br.BlockRunner(), Arm(basis=basis)
+    target = (0.15, 0.04, 0.12)
+    assert runner.start('to', target, arm.world) is None
+    start = arm.world.tool
+    worst = [0.0]
+
+    def off_line(arm, feed):
+        # Distance from the straight line start -> target.
+        d = [t - s for t, s in zip(target, start)]
+        n = math.hypot(*d)
+        u = [v / n for v in d]
+        rel = [p - s for p, s in zip(arm.world.tool, start)]
+        along = sum(r * v for r, v in zip(rel, u))
+        worst[0] = max(worst[0], math.dist(rel, [along * v for v in u]))
+    result, _ = run(runner, arm, each=off_line)
+    assert result.ok and result.said == 'Got there.', result
+    assert math.dist(arm.world.tool, target) <= br.THERE_M
+    assert worst[0] < 1e-6
+
+
+def test_a_move_to_where_it_already_is_is_done_at_once():
+    runner, arm = br.BlockRunner(), Arm()
+    assert runner.start('to', arm.world.tool, arm.world) == br.Result(
+        True, 'Already there.', 0.0)
+
+
+def test_move_down_until_it_stops_is_done_when_it_stops():
+    runner, arm = br.BlockRunner(), Arm()
+    assert runner.start('down_until', None, arm.world) is None
+    move = arm.advance
+
+    def advance(feed):
+        # The teleop floor: the tool goes no lower than 5 cm.
+        move(feed)
+        x, y, z = arm.world.tool
+        arm.world.tool = (x, y, max(z, 0.05))
+    arm.advance = advance
+    result, _ = run(runner, arm)
+    assert result.ok and result.said == 'Stopped 5.0 cm up.', result
+    assert result.moved_cm == pytest.approx(15.0, abs=0.2)
+
+
+def test_speed_presses_the_speed_row_and_waits_for_the_arm():
+    runner, arm = br.BlockRunner(), Arm()
+    arm.world.speed = 'normal'
+    assert runner.start('speed', 'slow', arm.world) is None
+    pressed = []
+
+    def teleop(arm, feed):
+        pressed.extend(b for b in feed.buttons if b.startswith('speed_'))
+        if 'speed_slow' in feed.buttons:
+            arm.world.speed = 'slow'
+    result, feeds = run(runner, arm, each=teleop)
+    assert result == br.Result(True, 'Speed: slow.')
+    assert pressed and set(pressed) == {'speed_slow'}
+    # Nothing else moved.
+    assert all(not any(f.levels.values()) for f in feeds)
+
+
+def test_speed_already_set_is_done_at_once_and_one_unheard_fails():
+    runner, arm = br.BlockRunner(), Arm()
+    arm.world.speed = 'fast'
+    assert runner.start('speed', 'fast', arm.world) == br.Result(True, 'Speed: fast.')
+    assert runner.start('speed', 'fastest', arm.world) is None
+    result, _ = run(runner, arm)
+    assert not result.ok and arm.world.now <= br.SPEED_START_S + 0.2
+
+
+def test_every_speed_is_a_button_in_the_feed():
+    for word, button in br.SPEEDS.items():
+        assert button in br.BUTTONS and button == f'speed_{word}'
+
+
+class PointingArm(Arm):
+    """An arm that takes a head lock when its button is pressed, turning for a while."""
+
+    def __init__(self, turn_s=1.0, refuse_after=None, **kw):
+        super().__init__(**kw)
+        self.world.heading_lock = 'none'
+        self.turn_until = None
+        self.turn_s = turn_s
+        self.refuse_after = refuse_after
+        self.presses = []
+
+    def teleop(self, arm, feed):
+        w = self.world
+        for button, wanted in br.LOCKS.values():
+            if button in feed.buttons:
+                self.presses.append(button)
+                if w.heading_lock != wanted:
+                    w.heading_lock = wanted
+                    self.turn_until = w.now + self.turn_s
+        if self.turn_until is not None and w.now < self.turn_until:
+            x, y, z = w.tool
+            w.tool = (x + 0.0005, y, z)      # the wrist turning moves the tool
+            if self.refuse_after is not None and \
+                    w.now > self.turn_until - self.turn_s + self.refuse_after:
+                w.heading_lock = 'none'       # gave up partway
+                self.turn_until = None
+
+
+def test_point_down_presses_the_lock_and_waits_for_the_turn():
+    runner, arm = br.BlockRunner(), PointingArm()
+    runner.start('point', 'down', arm.world)
+    result, _ = run(runner, arm, each=arm.teleop)
+    assert result == br.Result(True, br.SAID_POINTED['down'])
+    assert set(arm.presses) == {'lock_down'}
+    assert len(arm.presses) == br.PRESS_TICKS
+    assert arm.world.now >= 1.0 + br.POINT_STILL_S
+
+
+def test_point_down_that_is_given_up_partway_says_so():
+    runner, arm = br.BlockRunner(), PointingArm(turn_s=3.0, refuse_after=0.5)
+    runner.start('point', 'down', arm.world)
+    result, _ = run(runner, arm, each=arm.teleop)
+    assert result == br.Result(False, br.SAID_CANT_POINT)
+
+
+def test_point_that_the_arm_never_takes_fails():
+    runner, arm = br.BlockRunner(), PointingArm()
+    runner.start('point', 'level', arm.world)
+    result, _ = run(runner, arm)            # nobody answers the press
+    assert result == br.Result(False, br.SAID_CANT_POINT)
+    assert arm.world.now <= br.POINT_START_S + 0.5
+
+
+def test_point_from_one_joint_switches_to_point_the_head_first():
+    runner, arm = br.BlockRunner(), PointingArm(mode=br.JOINT_EDIT)
+    runner.start('point', 'down', arm.world)
+    order = []
+
+    def teleop(arm, feed):
+        order.extend(sorted(feed.buttons))
+        if 'head' in feed.buttons:
+            arm.world.mode = br.HEAD
+        arm.teleop(arm, feed)
+    result, _ = run(runner, arm, each=teleop)
+    assert result.ok
+    assert order.index('head') < order.index('lock_down')
+
+
+# --- the simulation scene ------------------------------------------------------
+
+def _view(**kw):
+    from arm_station.blocks import scene
+    things = [
+        scene.Thing('pad', 'platform', 'cylinder', (0.17, -0.11, 0.0175), 0.0,
+                    (0.07, 0.07, 0.035), (1, 0.8, 0.2, 1)),
+        scene.Thing('red_block', 'block', 'box', (0.17, -0.11, 0.05), 0.3,
+                    (0.03, 0.03, 0.03), (1, 0, 0, 1)),
+        scene.Thing('green_block', 'block', 'box', (0.15, 0.13, 0.05), 0.7,
+                    (0.03, 0.03, 0.03), (0, 1, 0, 1)),
+        scene.Thing('pedestal_green', 'platform', 'cylinder', (0.15, 0.13, 0.0175),
+                    0.0, (0.044, 0.044, 0.035), (0.5, 0.5, 0.5, 1)),
+    ]
+    values = dict(scene='block_stacking', label='Block stacking', generation=1,
+                  things=things, has_goal=True, goal_platform='pad', goal_count=3,
+                  tower=['red_block'], heard_at=100.0)
+    values.update(kw)
+    return scene.View(**values)
+
+
+def test_above_a_thing_clears_whatever_is_stacked_there():
+    from arm_station.blocks import scene
+    view = _view()
+    # The pad has the red block on it: above the block's top, not the pad's.
+    x, y, z = scene.above(view, 'pad')
+    assert (x, y) == (0.17, -0.11)
+    assert z == pytest.approx(0.065 + scene.CLEARANCE_M)
+    assert scene.above(view, 'Green Block')[2] == pytest.approx(0.065 + scene.CLEARANCE_M)
+    # A held block is not in the way of where it is being carried.
+    held = _view(held='red_block')
+    assert scene.above(held, 'pad')[2] == pytest.approx(0.035 + scene.CLEARANCE_M)
+    with pytest.raises(scene.SceneError, match='holding the red block'):
+        scene.above(held, 'red_block')
+    with pytest.raises(scene.SceneError, match='no purple block'):
+        scene.above(view, 'purple_block')
+
+
+def test_the_scene_is_only_there_while_the_twin_sends_it():
+    from arm_station.blocks import scene
+    view = _view()
+    assert scene.usable(view, 100.0 + scene.STALE_S - 0.1) is view
+    with pytest.raises(scene.SceneError, match='SIMULATION views'):
+        scene.usable(view, 100.0 + scene.STALE_S + 0.1)
+    with pytest.raises(scene.SceneError, match='SIMULATION views'):
+        scene.usable(None, 0.0)
+    with pytest.raises(scene.SceneError, match='Block Tower Training'):
+        scene.usable(_view(scene='', things=[]), 100.0)
+    assert scene.message(view, 200.0) == {'scene': None}
+    body = scene.message(view, 100.0)['scene']
+    assert [t['label'] for t in body['things']][:2] == ['pad', 'red block']
+    assert body['goal_platform'] == 'pad' and body['tower'] == ['red_block']
+
+
+def test_a_scene_message_is_read_into_a_view():
+    from types import SimpleNamespace as N
+    from arm_station.blocks import scene
+    msg = N(scene='block_stacking', label='Block stacking', generation=4,
+            names=['pad'], kinds=['platform'], shapes=['cylinder'],
+            centres=[N(x=0.17, y=-0.11, z=0.0175)], yaws=[0.0],
+            sizes=[N(x=0.07, y=0.07, z=0.035)], colors=[N(r=1.0, g=0.8, b=0.2, a=1.0)],
+            visible=[True], held='', has_goal=True, goal_met=False,
+            goal_platform='pad', goal_count=3, tower=[])
+    view = scene.from_msg(msg, 5.0)
+    assert view.generation == 4 and view.heard_at == 5.0
+    assert view.things[0].top == pytest.approx(0.035)
+    assert view.things[0].label == 'pad'
+
+
 # --- the layout the GUI reads ----------------------------------------------
 
 def test_the_code_layout_loads_against_the_contract(contract):
@@ -435,6 +665,17 @@ def test_home_and_point_the_head_reach_the_controls_as_presses(contract):
     mapper.feed(*_feed_to_joy(br.Feed()), now=0.1)
     head = br.Feed(buttons={'head'})
     assert mapper.feed(*_feed_to_joy(head), now=0.15).mode == br.HEAD
+
+
+@pytest.mark.parametrize('button,semantic', [
+    ('lock_down', 'heading_lock_down'), ('lock_level', 'heading_lock_horizontal'),
+    ('lock_free', 'heading_lock_free'), ('speed_slow', 'speed_slow'),
+    ('speed_fastest', 'speed_fastest')])
+def test_locks_and_speeds_reach_the_controls_as_presses(contract, button, semantic):
+    mapper = gp.GamepadMapper(gp.load('code', contract=contract))
+    mapper.set_mode(br.HEAD)
+    mapper.feed(*_feed_to_joy(br.Feed()), now=0.0)
+    assert mapper.feed(*_feed_to_joy(br.Feed(buttons={button})), now=0.05).presses == [semantic]
 
 
 # --- BLOCK CODE, the GUI's switch ------------------------------------------
@@ -593,32 +834,44 @@ def test_the_starter_project_loads_the_blocks_from_the_bridge():
     assert project['extensionURLs']['armblocks'].startswith('http://localhost:8000/')
 
 
-def test_the_starter_program_uses_only_blocks_the_extension_has():
+def test_the_starter_programs_use_only_blocks_the_extension_has():
     from arm_station.blocks import starter
     _, opcodes, menus = _extension_info()
+    scene_file = WS / 'src' / 'arm_gazebo' / 'config' / 'sim_scenes' / 'block_stacking.yaml'
+    scene_data = yaml.safe_load(scene_file.read_text())['scene']
+    in_scene = {t['name'] for t in scene_data['platforms'] + scene_data['blocks']}
     project, _ = starter.build()
     blocks = project['targets'][1]['blocks']
-    used = [b for b in blocks.values() if b['opcode'].startswith('armblocks_')]
-    assert len(used) == 2 * 1 + len(starter.PROGRAM)   # 2 moves' menus
-    for block in used:
+    for block in blocks.values():
+        if not block['opcode'].startswith('armblocks_'):
+            continue
         opcode = block['opcode'][len('armblocks_'):]
         if opcode.startswith('menu_'):
             menu = opcode[len('menu_'):]
             value = block['fields'][menu][0]
-            assert value in menus[menu] and value in br.DIRECTIONS, value
-            assert block['shadow'] and blocks[block['parent']]['inputs'][
-                'DIRECTION'][1] in blocks
+            assert block['shadow'] and block['parent'] in blocks
+            if menu == 'directions':
+                assert value in menus[menu] and value in br.DIRECTIONS, value
+            else:
+                assert menu == 'things', menu
+                # The tower program names Block Tower Training's own things.
+                assert value in in_scene, value
             continue
         assert opcode in opcodes, opcode
         if opcode == 'gripper':
             assert block['fields']['TO'][0] in menus['gripper']
-    # One script, in order, from the green flag.
-    chain, at = [], 'flag'
-    while at is not None:
-        chain.append(blocks[at]['opcode'])
-        at = blocks[at]['next']
-    assert chain == ['event_whenflagclicked'] + [
-        'armblocks_' + op for op, _ in starter.PROGRAM]
+        if opcode == 'point':
+            assert block['fields']['TO'][0] in menus['pointing']
+    # Each script, in order, from its hat.
+    hats = [k for k, b in blocks.items() if b['topLevel']]
+    assert len(hats) == len(starter.SCRIPTS)
+    for hat_id, (hat, _, program, _) in zip(sorted(hats), starter.SCRIPTS):
+        chain, at = [], hat_id
+        while at is not None:
+            chain.append(blocks[at]['opcode'])
+            at = blocks[at]['next']
+        assert chain == [hat] + ['armblocks_' + op for op, _ in program]
+    assert len(project['targets'][1]['comments']) == len(starter.SCRIPTS)
 
 
 # --- the bridge serves the blocks -------------------------------------------
@@ -808,8 +1061,13 @@ def test_the_extension_ships_and_uses_the_bridges_port():
     # It loads exactly the files the bridge serves, in that order.
     from arm_station.blocks import node as bridge
     assert f"const THREE_FILES = {list(bridge.VENDOR_FILES)!r}".replace('"', "'") in text
-    for request in ("do: 'move'", "do: 'gripper'", "do: 'home'", "do: 'stop'"):
+    for request in ("do: 'move'", "do: 'gripper'", "do: 'home'", "do: 'stop'",
+                    "do: 'to'", "do: 'above'", "do: 'down_until'", "do: 'speed'",
+                    "do: 'point'", "do: 'say'", "do: 'reset'"):
         assert request in text, request
+    _, _, menus = _extension_info()
+    assert set(menus['speeds']) == set(br.SPEEDS)
+    assert set(menus['pointing']) == set(br.LOCKS)
     assert set(br.DIRECTIONS) == set(
         ['forward', 'back', 'left', 'right', 'up', 'down'])
     for direction in br.DIRECTIONS:

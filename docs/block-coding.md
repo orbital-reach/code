@@ -374,15 +374,49 @@ take blocks, an orange band says why. Sprites are drawn over it.
 
 The blocks:
 
+In four groups in TurboWarp's list. Every command block waits until it
+is done.
+
 | Block | Does |
 |---|---|
-| move [forward/back/left/right/up/down] (5) cm | moves the tool that far along the **room's** axes (base_link: forward +x, left +y, up +z), and waits until it is there |
-| [open/close] the gripper | until the jaws stop: at the end of their travel, or on something |
+| **Move the arm** | |
+| move [forward/back/left/right/up/down] (5) cm | moves the tool that far along the **room's** axes (base_link: forward +x, left +y, up +z) |
+| move to forward (18) left (0) up (20) cm | to that point from the base, in a straight line |
+| move above the [thing] | over a thing in the mission's simulation, 5 cm above the top of whatever is stacked there |
+| move down until the arm stops | straight down until the floor of the invisible walls, or 30 cm; stopping is the point, so it is not a failure |
+| point the gripper [down/level/free] | the CONTROLS' Point down / Stay upright / Free aim, and waits for the wrist to finish turning |
 | go home | GO HOME, and waits for it to finish |
+| set arm speed to [slow/normal/fast/fastest] | the CONTROLS' speed row, which lights up as if pressed: it is the station's speed, kept after the program |
+| **Gripper** | |
+| [open/close] the gripper | until the jaws stop: at the end of their travel, or on something |
+| holding something? | true while a block of the simulation is in the jaws |
+| what the gripper holds | that block's name ("red block"), or nothing |
+| **Mission in the simulation** | |
+| when the mission's tower is built | a hat: starts its script when the mission's goal is met (the twin's green light) |
+| tower built? | the same, as a true/false |
+| blocks in the tower | how many stand on the goal's platform, one on another |
+| [thing] [forward/left/up] cm | where a thing in the simulation is from the base |
+| put the blocks back | the mission's blocks back where they started |
+| **Station** | |
+| say [Hello!] out loud | the station's voice reads it (the one LISTEN uses), and the block waits until it has |
 | arm ready? | true while a program may drive |
 | arm message | the last thing the arm said: "Moved 5.0 cm.", "The arm can't go there.", ... |
 | tool [forward/left/up] cm | where the tool point is from the base, signed (right and down are negative) |
 | [show/hide] the arm picture | the stage picture; shown again when a project is loaded |
+
+**The simulation blocks need a mission with a simulation scene open, and
+the cameras window on SIMULATION**, because the scene lives in the twin,
+which runs only then (D-038). Block Tower Training is the one with a goal;
+the space missions' scenes work with the other scene blocks. The
+"[thing]" lists fill themselves from the open mission. Without a scene the
+blocks say what to do ("show the SIMULATION views in the camera window
+first", or "open a mission that has one"). The stage draws the scene's
+things too, and lights the goal's platform green once the tower is built.
+
+The starter project has a second program, under "when this sprite
+clicked": with Block Tower Training open, clicking the robot builds the
+tower - point down, then for each block: move above it, down until the arm
+stops, close, move above the pad, open - and says so out loud.
 
 A block that cannot finish makes the sprite say why and stops the program:
 STOP on, the invisible walls, a pose the arm cannot reach, BLOCK CODE
@@ -532,9 +566,42 @@ a real TurboWarp 1.17.0 with no window, recipe in 9.5):
   check that the path stays inside it; the unbroken copy passed.
   `arm_station` suite, domain 94: 2020 passed.
 
+**Fourth round, the mission blocks** (the same night, the same setup
+with a private twin: `twin.launch.xml` in its own Gazebo partition, the
+scene named as opening Block Tower Training does, and `arm_interfaces`
+and `arm_teleop` from a private overlay, not `install/`):
+
+- The stage drew the scene: three blocks on their stands and the gold
+  pad. "red block forward" read 19 cm and "up" 5, "pad left" -11, the
+  scene file's numbers.
+- The starter's tower program ran from a click on the sprite, start to
+  finish: The gripper points down. / Opened. / Got there. / Stopped 5.4 cm
+  up. / Closed. / Got there. / Opened. ... three times, then Home. The twin
+  logged each pick-up and let-go and "goal - blue_block on green_block on
+  red_block"; "blocks in the tower" read 3 and "tower built?" true. "Move
+  above the pad" rose with the tower: 8.5, 11.5 and 14.5 cm. The first
+  run of it was cut off by a disconnect: lessons, below.
+- "put the blocks back": "The blocks are back where they started." and
+  the twin rebuilt the scene.
+- The hat fired: a project of only "when the mission's tower is built:
+  say ..." loaded with the tower built, and the sprite said it.
+- "say": against a stand-in for the sound node (it played nothing), the
+  block answered "Said it." 1.53 s after the 1.5 s of speaking began; the
+  stop sign half a second into another answered "Stopped." and the voice
+  was told to stop. Without a sound node: "The station's sound is not
+  running."
+- "set arm speed", 4 cm down from the same place each time: slow 5.67 s,
+  normal 3.03, fast 2.34, fastest 1.99, and teleop logged each change;
+  this run used a Python client on another port (lessons).
+- "move to forward 15 left 5 up 18": Got there, the tool read 15.1, 5.0
+  and 17.8 cm. "point the gripper free" and "level" answered as they
+  should; "move above the nothing_here" said there is none.
+- `test_blocks.py`: 103; `arm_station` suite 2042 and `arm_gazebo` 133,
+  with the overlay's `arm_interfaces`.
+
 ### 9.4 Not tried yet
 
-- **Anything a person has seen of the second and third rounds**: the 3D
+- **Anything a person has seen of the second to fourth rounds**: the 3D
   arm on the trailer's monitor, how smooth it is there, the starter
   project opening from the icon, the sprite's bubble. All of it was seen
   only in screenshots of a TurboWarp with no window.
@@ -547,7 +614,13 @@ a real TurboWarp 1.17.0 with no window, recipe in 9.5):
   description, so a new model message) was not tried.
 - The real arm: refused by design.
 - Two programs at once: the second replaces the first.
-- Lights, sound and enclosure blocks (section 7 step 5).
+- The mission blocks on a person's station: the twin there is started by
+  the cameras window, and the voice is the real one.
+- The space missions' scenes with the scene blocks; only Block stacking
+  was run.
+- Lights and enclosure blocks (section 7 step 5): a program setting the
+  room's lights would fight the mission's own lighting, which the GUI
+  owns as one latched scene (D-030); not designed yet.
 
 ### 9.5 Lessons
 
@@ -643,6 +716,47 @@ a real TurboWarp 1.17.0 with no window, recipe in 9.5):
   elbow. `strings /opt/ros/jazzy/lib/librviz_rendering.so` holds
   `IMPORT_COLLADA_IGNORE_UP_DIRECTION`, and the URDF's origins were written
   against RViz. The extension undoes the loader's turn.
+
+- **Drawing on every message fell behind, and the bridge hung up.**
+  The stage was redrawn for each picture and scene message, up to 20 a
+  second, and under software rendering one draw took 112-119 ms (timed
+  five times in the page). TurboWarp, busy drawing, read the WebSocket too
+  late for the bridge's 2 s ping, and the bridge closed it between two
+  blocks; the next block said "Not connected to the station." and the
+  program stopped. Messages now only ask for a draw, done at most every
+  50 ms from the newest state, and the tower program then ran to the end.
+  How long a draw takes on the station's GPU is not measured.
+- **A stick held at 35% moved the arm about as fast as a full one.**
+  Teleop caps each tick's joint motion by the speed row's level, and at
+  this arm's speeds both hit the cap: 4 cm took 4.6 s at 0.35 and 4.4 s at
+  1.0, with `/joy` checked carrying 0.35 and 1.00. The first "set arm
+  speed" scaled the stick; it now presses the speed row.
+- **A TurboWarp test takes port 8000 from the operator's station.** The
+  starter project's address is `http://localhost:8000/`, so a test bridge
+  for TurboWarp has to sit there - and the operator restarted the station
+  during one: its `block_bridge` logged
+
+  ```
+  [ERROR] [block_bridge]: cannot listen on localhost:8000: [Errno 98] error while attempting to bind on address ('127.0.0.1', 8000): address already in use
+  ```
+
+  and exited, so BLOCK CODE did nothing until the station was restarted
+  again. The same restart ended the test stack's own `cartesian_teleop`
+  (why was not looked into). Run TurboWarp tests only while the station is
+  closed, and everything else on another port (`-p port:=8010`) with a
+  Python client.
+- **A symlink-installed node is live before its message is built.**
+  `twin_scene.py` is installed as a link, so the first version, importing
+  `SceneState` before `arm_interfaces` was rebuilt, would have failed to
+  start in the operator's next twin: no blocks in any mission. Caught
+  minutes later, with no twin running; the import is optional now, and
+  the bridge's too.
+- **The installed `arm_teleop` predates `src/`.** A peer's Fastest
+  (`00eac10`) put `speed_fastest` in the station's scheme and teleop's
+  contract in `src/`, and only `src/`: a station from `src/` with the
+  installed contract said `control panel unavailable (always:
+  'speed_fastest' is not a button)` and had no CONTROLS. Build
+  `arm_teleop` with `arm_station`, or the icon gets the same.
 
 ### 9.6 TurboWarp loads `http://localhost:8000/` extensions without asking
 

@@ -34,6 +34,7 @@
   let ready = false;
   let message = 'Not connected to the station.';
   let arm = null;              // the last picture: chain, jaws, tool, box
+  let scene = null;            // the simulation scene (blocks/scene.py), or null
 
   function connect() {
     if (socket !== null) return;
@@ -49,15 +50,21 @@
         arm3d.setModel(reply.model.visuals || []);
         return;
       }
+      if ('scene' in reply) {
+        scene = reply.scene;
+        arm3d.setScene(scene);
+        picture.request();
+        return;
+      }
       if (reply.picture) {
         arm = reply.picture;
-        picture.draw();
+        picture.request();
         return;
       }
       if (reply.status) {
         ready = !!reply.status.ready;
         message = reply.status.said;
-        picture.draw();
+        picture.request();
         return;
       }
       if (typeof reply.said === 'string') message = reply.said;
@@ -71,12 +78,13 @@
       socket = null;
       ready = false;
       arm = null;
+      scene = null;
       message = 'Not connected to the station.';
       for (const resolve of waiting.values()) {
         resolve({ok: false, said: 'The station stopped answering.'});
       }
       waiting.clear();
-      picture.draw();
+      picture.request();
       setTimeout(connect, RETRY_MS);
     };
   }
@@ -109,6 +117,7 @@
   const VIEW = {yaw: Math.PI / 4, pitch: Math.PI / 4, distance: 0.95,
                 focal: [0.03, 0.0, 0.18], fovY: Math.PI / 4};
   const SCALE = 2;              // canvas pixels per stage pixel: sharp lines
+  const DRAW_EVERY_MS = 50;     // the stage is drawn at most this often
   const LINK_M = 0.034;         // how thick a link is drawn, metres
   const JAW_M = 0.012;
   const BASE_M = 0.065;         // the base's radius on the floor
@@ -176,6 +185,12 @@
   const BASE_URL = 'http://localhost:8000';
   const THREE_FILES = ['three.min.js', 'ColladaLoader.js', 'STLLoader.js'];
 
+  // A URDF or scene colour (0-1, as RViz and Gazebo take it) for three.js,
+  // which works in linear light and shows it as sRGB.
+  function colour(rgba) {
+    return new window.THREE.Color(rgba[0], rgba[1], rgba[2]).convertSRGBToLinear();
+  }
+
   function loadScript(url) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
@@ -206,11 +221,12 @@
         this.build();
         this.state = 'ready';
         if (this.visuals) this.setModel(this.visuals);
-        picture.draw();
+        this.setScene(scene);
+        picture.request();
       }).catch((error) => {
         console.warn('Robot arm: no 3D picture, drawing sticks.', error);
         this.state = 'failed';
-        picture.draw();
+        picture.request();
       });
     }
 
@@ -244,7 +260,7 @@
       this.camera.up.set(0, 0, 1);
       // Textures arrive after their models: draw again when they have.
       this.manager = new T.LoadingManager();
-      this.manager.onLoad = () => picture.draw();
+      this.manager.onLoad = () => picture.request();
     }
 
     setModel(visuals) {
@@ -268,7 +284,7 @@
         holder.rotation.set(v.rpy[0], v.rpy[1], v.rpy[2], 'ZYX');
         group.add(holder);
         const material = v.rgba ? new T.MeshStandardMaterial({
-          color: new T.Color(v.rgba[0], v.rgba[1], v.rgba[2]),
+          color: colour(v.rgba),
           roughness: 0.6, metalness: 0.05,
           transparent: v.rgba[3] < 1, opacity: v.rgba[3]}) : null;
         const plain = () => material || new T.MeshStandardMaterial({color: 0xcfd6e0});
@@ -279,7 +295,7 @@
             if (material) part.material = material;
           });
           holder.add(object);
-          picture.draw();
+          picture.request();
         };
         const failed = (error) => console.warn('Robot arm: no model', v.url, error);
         if (v.shape === 'mesh') {
@@ -314,9 +330,52 @@
       }
     }
 
+    // The simulation's things, as boxes and cylinders in their own colours,
+    // made again whenever the scene is (a reset, another mission).
+    setScene(state) {
+      if (this.state !== 'ready') return;
+      const T = window.THREE;
+      const key = state ? `${state.name}#${state.generation}#` +
+                          state.things.map((thing) => thing.name).join(',') : '';
+      if (key === this.sceneKey) return;
+      this.sceneKey = key;
+      if (this.sceneGroup) this.scene.remove(this.sceneGroup);
+      this.sceneGroup = new T.Group();
+      this.sceneMeshes = new Map();
+      this.scene.add(this.sceneGroup);
+      for (const thing of state ? state.things : []) {
+        if (thing.visible === false) continue;
+        const [sx, sy, sz] = thing.size;
+        const geometry = thing.shape === 'cylinder'
+          ? new T.CylinderGeometry(sx / 2, sx / 2, sz, 32).rotateX(Math.PI / 2)
+          : new T.BoxGeometry(sx, sy, sz);
+        const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({
+          color: colour(thing.rgba), roughness: 0.5,
+          transparent: thing.rgba[3] < 1, opacity: thing.rgba[3]}));
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        this.sceneGroup.add(mesh);
+        this.sceneMeshes.set(thing.name, mesh);
+      }
+    }
+
     // The arm drawn on its own canvas, or null where the sticks must do.
     render(width, height, cam, floor) {
       if (this.state !== 'ready' || !arm || !arm.links) return null;
+      if (this.sceneGroup) {
+        this.sceneGroup.visible = !!scene;
+        for (const thing of scene ? scene.things : []) {
+          const mesh = this.sceneMeshes.get(thing.name);
+          if (!mesh) continue;
+          mesh.position.set(thing.centre[0], thing.centre[1], thing.centre[2]);
+          mesh.rotation.set(0, 0, thing.yaw);
+          // The goal's platform glows once its tower is built, as the
+          // twin's green light does.
+          const glow = scene.goal_met && thing.name === scene.goal_platform;
+          mesh.material.emissive.setHex(glow ? 0x22ff55 : 0x000000);
+          mesh.material.emissiveIntensity = glow ? 0.7 : 0;
+        }
+      }
       let shown = 0;
       for (const [name, group] of this.links) {
         const pose = arm.links[name];
@@ -353,6 +412,20 @@
       return this.shown && this.inProject;
     }
 
+    // Draw soon, once, from whatever is newest then. Messages only ask:
+    // drawing on each one fell behind where a draw takes longer than the
+    // messages' 50 ms - 115 ms under software rendering (2026-10-28) - and
+    // TurboWarp, busy drawing, stopped reading the bridge's WebSocket,
+    // which closed it for a missed ping mid-program.
+    request() {
+      if (this.timer) return;
+      const wait = Math.max(0, (this.drawnAt || 0) + DRAW_EVERY_MS - performance.now());
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        this.draw();
+      }, wait);
+    }
+
     // The stage keeps its picture when another project is loaded, so it
     // shows only while the project has an arm block in it.
     checkProject() {
@@ -379,6 +452,7 @@
       if (this.canvas.width !== width) this.canvas.width = width;
       if (this.canvas.height !== height) this.canvas.height = height;
       paint(this.canvas.getContext('2d'), width, height);
+      this.drawnAt = performance.now();
       if (this.skin === null) {
         this.skin = renderer.createBitmapSkin(this.canvas, SCALE);
         this.drawable = renderer.createDrawable('video');
@@ -622,6 +696,23 @@
   const arm3d = new Arm3D();
   const picture = new Picture();
 
+  const AXIS_NAMES = ['forward', 'left', 'up'];
+
+  // The things in the open mission's simulation, for the menus: their
+  // labels to read, their names to send.
+  function thingItems(kind) {
+    const things = (scene && scene.things || []).filter((t) =>
+      t.visible !== false && (!kind || t.kind === kind));
+    if (!things.length) return [{text: '(nothing in the simulation)', value: ''}];
+    return things.map((t) => ({text: t.label, value: t.name}));
+  }
+
+  function findThing(wanted) {
+    const key = String(wanted).replace(/_/g, ' ').trim().toLowerCase();
+    return (scene && scene.things || []).find((t) =>
+      t.name.toLowerCase() === String(wanted).toLowerCase() || t.label.toLowerCase() === key);
+  }
+
   class ArmBlocks {
     getInfo() {
       return {
@@ -629,6 +720,7 @@
         name: 'Robot arm',
         color1: '#3d7fd6',
         blocks: [
+          {blockType: Scratch.BlockType.LABEL, text: 'Move the arm'},
           {
             opcode: 'move',
             blockType: Scratch.BlockType.COMMAND,
@@ -640,6 +732,53 @@
             },
           },
           {
+            opcode: 'moveTo',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'move to forward [F] left [L] up [U] cm',
+            arguments: {
+              F: {type: Scratch.ArgumentType.NUMBER, defaultValue: 18},
+              L: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+              U: {type: Scratch.ArgumentType.NUMBER, defaultValue: 20},
+            },
+          },
+          {
+            opcode: 'moveAbove',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'move above the [THING]',
+            arguments: {
+              THING: {type: Scratch.ArgumentType.STRING, menu: 'things'},
+            },
+          },
+          {
+            opcode: 'moveDown',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'move down until the arm stops',
+          },
+          {
+            opcode: 'point',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'point the gripper [TO]',
+            arguments: {
+              TO: {type: Scratch.ArgumentType.STRING, menu: 'pointing',
+                   defaultValue: 'down'},
+            },
+          },
+          {
+            opcode: 'home',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'go home',
+          },
+          {
+            opcode: 'speed',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'set arm speed to [SPEED]',
+            arguments: {
+              SPEED: {type: Scratch.ArgumentType.STRING, menu: 'speeds',
+                      defaultValue: 'normal'},
+            },
+          },
+          {blockType: Scratch.BlockType.LABEL, text: 'Gripper'},
+          {
             opcode: 'gripper',
             blockType: Scratch.BlockType.COMMAND,
             text: '[TO] the gripper',
@@ -649,11 +788,56 @@
             },
           },
           {
-            opcode: 'home',
-            blockType: Scratch.BlockType.COMMAND,
-            text: 'go home',
+            opcode: 'isHolding',
+            blockType: Scratch.BlockType.BOOLEAN,
+            text: 'holding something?',
           },
-          '---',
+          {
+            opcode: 'holding',
+            blockType: Scratch.BlockType.REPORTER,
+            text: 'what the gripper holds',
+          },
+          {blockType: Scratch.BlockType.LABEL, text: 'Mission in the simulation'},
+          {
+            opcode: 'whenGoal',
+            blockType: Scratch.BlockType.HAT,
+            text: 'when the mission’s tower is built',
+            isEdgeActivated: true,
+          },
+          {
+            opcode: 'goalMet',
+            blockType: Scratch.BlockType.BOOLEAN,
+            text: 'tower built?',
+          },
+          {
+            opcode: 'towerHeight',
+            blockType: Scratch.BlockType.REPORTER,
+            text: 'blocks in the tower',
+          },
+          {
+            opcode: 'thingAt',
+            blockType: Scratch.BlockType.REPORTER,
+            text: '[THING] [AXIS] cm',
+            arguments: {
+              THING: {type: Scratch.ArgumentType.STRING, menu: 'things'},
+              AXIS: {type: Scratch.ArgumentType.STRING, menu: 'axes',
+                     defaultValue: 'forward'},
+            },
+          },
+          {
+            opcode: 'resetScene',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'put the blocks back',
+          },
+          {blockType: Scratch.BlockType.LABEL, text: 'Station'},
+          {
+            opcode: 'say',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'say [TEXT] out loud',
+            arguments: {
+              TEXT: {type: Scratch.ArgumentType.STRING, defaultValue: 'Hello!'},
+            },
+          },
           {
             opcode: 'isReady',
             blockType: Scratch.BlockType.BOOLEAN,
@@ -673,7 +857,6 @@
                      defaultValue: 'up'},
             },
           },
-          '---',
           {
             opcode: 'showPicture',
             blockType: Scratch.BlockType.COMMAND,
@@ -695,19 +878,61 @@
           },
           axes: {
             acceptReporters: false,
-            items: ['forward', 'left', 'up'],
+            items: AXIS_NAMES,
           },
           show: {
             acceptReporters: false,
             items: ['show', 'hide'],
           },
+          pointing: {
+            acceptReporters: false,
+            items: ['down', 'level', 'free'],
+          },
+          speeds: {
+            acceptReporters: false,
+            items: ['slow', 'normal', 'fast', 'fastest'],
+          },
+          things: {
+            acceptReporters: true,
+            items: 'thingMenu',
+          },
         },
       };
+    }
+
+    thingMenu() {
+      return thingItems();
     }
 
     move(args, util) {
       return send({do: 'move', direction: String(args.DIRECTION),
                    cm: Scratch.Cast.toNumber(args.CM)})
+        .then((reply) => finish(util, reply));
+    }
+
+    moveTo(args, util) {
+      return send({do: 'to', forward: Scratch.Cast.toNumber(args.F),
+                   left: Scratch.Cast.toNumber(args.L),
+                   up: Scratch.Cast.toNumber(args.U)})
+        .then((reply) => finish(util, reply));
+    }
+
+    moveAbove(args, util) {
+      return send({do: 'above', thing: String(args.THING)})
+        .then((reply) => finish(util, reply));
+    }
+
+    moveDown(args, util) {
+      return send({do: 'down_until'}).then((reply) => finish(util, reply));
+    }
+
+    point(args, util) {
+      return send({do: 'point', to: String(args.TO)})
+        .then((reply) => finish(util, reply));
+    }
+
+    speed(args, util) {
+      return send({do: 'speed', to: String(args.SPEED)})
         .then((reply) => finish(util, reply));
     }
 
@@ -720,6 +945,44 @@
       return send({do: 'home'}).then((reply) => finish(util, reply));
     }
 
+    isHolding() {
+      return !!(scene && scene.held);
+    }
+
+    holding() {
+      const held = scene && scene.held ? findThing(scene.held) : null;
+      return held ? held.label : '';
+    }
+
+    whenGoal() {
+      return !!(scene && scene.goal_met);
+    }
+
+    goalMet() {
+      return !!(scene && scene.goal_met);
+    }
+
+    towerHeight() {
+      return scene && scene.tower ? scene.tower.length : 0;
+    }
+
+    // Where a thing in the simulation is from the arm's base, in cm.
+    thingAt(args) {
+      const thing = findThing(args.THING);
+      const i = AXIS_NAMES.indexOf(String(args.AXIS));
+      if (!thing || i < 0) return '';
+      return Math.round(thing.centre[i] * 1000) / 10;
+    }
+
+    resetScene(args, util) {
+      return send({do: 'reset'}).then((reply) => finish(util, reply));
+    }
+
+    say(args, util) {
+      return send({do: 'say', text: String(args.TEXT)})
+        .then((reply) => finish(util, reply));
+    }
+
     isReady() {
       return ready;
     }
@@ -730,7 +993,7 @@
 
     // Where the tool point is from the base, in cm: forward, left or up.
     tool(args) {
-      const i = ['forward', 'left', 'up'].indexOf(String(args.AXIS));
+      const i = AXIS_NAMES.indexOf(String(args.AXIS));
       if (i < 0 || !arm || !arm.tool) return '';
       return Math.round(arm.tool[i] * 1000) / 10;
     }

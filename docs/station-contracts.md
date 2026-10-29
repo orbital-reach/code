@@ -100,16 +100,18 @@ intended to land on button 4 as reserved.
 | `/station/arm/tool` | `std_msgs/String` | transient-local, depth 1 | `arm_power`: the tool the station runs with |
 | `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
 | `/station/panel/joy` | `sensor_msgs/Joy` (9 axes, 24 buttons, named by `resources/gamepads/panel.yaml`) | sensor data (best-effort) | `panel_driver`, started by `run_station.sh` where `~/.config/arm_station/panel.toml` exists (D-047) |
-| `/station/code/joy` | `sensor_msgs/Joy` (4 axes, 3 buttons, named by `resources/gamepads/code.yaml`) | sensor data (best-effort), 20 Hz | `block_bridge`, started by `run_station.sh` (D-050) |
+| `/station/code/joy` | `sensor_msgs/Joy` (4 axes, 10 buttons, named by `resources/gamepads/code.yaml`) | sensor data (best-effort), 20 Hz | `block_bridge`, started by `run_station.sh` (D-050) |
 | `/station/code/enabled` | `std_msgs/Bool` (true = BLOCK CODE on) | transient-local, depth 1 | the GUI (D-050); `block_bridge` lets no program drive without it |
 | `/station/lights/scene` | `arm_interfaces/LightScene` | transient-local, depth 1, **latched on purpose** | the GUI (D-030) |
 | `/station/lights/state` | `std_msgs/String` | transient-local, depth 1 | `lights` |
 | `/station/lights/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI (SHUT DOWN) |
 | `/station/sound/music` | `std_msgs/String` (a song's absolute path; `''` = silence) | transient-local, depth 1, **latched on purpose** | the GUI (D-033) |
-| `/station/sound/say` | `std_msgs/String` (the words to read aloud) | reliable, depth 1, **volatile** | the GUI's LISTEN (D-033) |
-| `/station/sound/stop` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI's STOP, and every page change after LISTEN |
+| `/station/sound/say` | `std_msgs/String` (the words to read aloud) | reliable, depth 1, **volatile** | the GUI's LISTEN (D-033); `block_bridge`'s "say ... out loud" (D-050) |
+| `/station/sound/stop` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI's STOP, and every page change after LISTEN; `block_bridge`, when the stop sign cuts a "say" short |
 | `/station/sound/state` | `std_msgs/String` | transient-local, depth 1 | `sound` |
 | `/station/sim_scene` | `std_msgs/String` (a scene's name, a file stem in `arm_gazebo/config/sim_scenes`; `''` = the twin's default world) | transient-local, depth 1, **latched on purpose** | the GUI (D-038); `arm_gazebo`'s `twin_scene` subscribes |
+| `/station/sim_scene/state` | `arm_interfaces/SceneState` (every thing's place, what is held, the goal) | transient-local, depth 1; on change and once a second; nothing while no twin runs | `twin_scene` (D-050); `block_bridge` reads it |
+| `/station/sim_scene/reset` | `std_msgs/Empty` (put the blocks back) | reliable, depth 1, **volatile** | `block_bridge`'s "put the blocks back" (D-050); `twin_scene` builds the scene again |
 
 The two `camera_pi` topics are the RESTART CAMERAS button (invariant 5: the GUI
 asks, a node owns the SSH and the power plug). **The request is never latched**,
@@ -247,6 +249,16 @@ starts the scene over, because closing in between published `''`. Nothing
 else subscribes. A full simulator (`run_sim.sh`) shows its own world, not
 the scene: the twin is not started there. `test_sim_scene.py` holds the
 GUI's side, `arm_gazebo/test/test_sim_scenes.py` the scenes and their rules.
+
+**`/station/sim_scene/state` is that scene as it stands** (D-050), for
+block code: `twin_scene` sends an `arm_interfaces/SceneState` - each
+platform's and block's centre, turn, size and colour, the held block, the
+goal and its tower - whenever any of it changes and at least once a
+second, so a reader can tell a twin that has gone (`block_bridge` gives up
+on one after 3 s). Structured, so a message, not a string (invariant 2).
+`/station/sim_scene/reset` asks `twin_scene` to build the scene again,
+which puts the blocks back; `SceneState.generation` counts the builds, so
+the asker can see it done.
 
 `DiagnosticStatus` field usage, which is the whole reason no custom message was needed for health:
 

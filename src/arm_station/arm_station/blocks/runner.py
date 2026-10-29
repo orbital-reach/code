@@ -31,6 +31,13 @@ measured on the mock stack in docs/block-coding.md, not promised.
 **A block that cannot finish says why and stops.** STOP pressed, the arm
 going somewhere else, the walls refusing or nothing moving at all each end
 the block with a sentence a student can read. Nothing waits forever.
+
+**Every move is a straight line**: a direction and how far ("move up 5 cm"),
+or to a point ("move to", and "move above" a thing in the simulation, which
+the node turns into a point from the scene, `blocks/scene.py`). "Move down
+until it stops" is the same line, where stopping is what it is for. Pointing
+the gripper presses the CONTROLS' head locks and waits for the arm to have
+turned.
 """
 
 from dataclasses import dataclass, field
@@ -39,7 +46,8 @@ import math
 # The feed's names, which resources/gamepads/code.yaml maps to /joy
 # semantics. Held here so the node and the layout agree on one list.
 AXES = ('forward', 'left', 'up', 'gripper')
-BUTTONS = ('running', 'home', 'head')
+BUTTONS = ('running', 'home', 'head', 'lock_level', 'lock_down', 'lock_free',
+           'speed_slow', 'speed_normal', 'speed_fast', 'speed_fastest')
 
 # direction -> a unit vector in base_link. The Move axes, in the control
 # frame, are forward, left, up - x, y, z - in that order (control_frame.py).
@@ -53,6 +61,33 @@ MOVE_AXES = ('forward', 'left', 'up')
 # The longest single move a block may ask for. The enclosure stops the arm
 # long before this; it is here so a typo of 500 is refused, not attempted.
 MAX_MOVE_CM = 30.0
+# "Move to": how far from the base a point may be asked for, each way. The
+# enclosure is 30 cm each side and 45 high (arm_description's enclosure.yaml).
+MAX_POINT_CM = 60.0
+# "Move down until it stops" goes at most this far.
+MAX_DOWN_M = 0.30
+# "Got there" within this of the point; further, it says how far it got.
+THERE_M = 0.005
+
+# Speeds a program may pick: the CONTROLS' speed row, as /arm_teleop/speed
+# names each level, and the feed's button that asks for it. Not the stick's
+# level: teleop caps each tick's joint motion by the row's level, and a stick
+# at 0.35 hit that cap as a full one did - 4 cm took 4.6 s against 4.4 s on
+# the mock stack (2026-10-28, docs/block-coding.md s9.5).
+SPEEDS = {'slow': 'speed_slow', 'normal': 'speed_normal', 'fast': 'speed_fast',
+          'fastest': 'speed_fastest'}
+SPEED_START_S = 2.0
+
+# Pointing the gripper: (the feed's button, what /arm_teleop/heading_lock
+# then says), from arm_teleop's joy_contract.yaml buttons 0-2.
+LOCKS = {'level': ('lock_level', 'ground-parallel'),
+         'down': ('lock_down', 'ground-facing'),
+         'free': ('lock_free', 'none')}
+# How long the arm may take to take up a lock, and to say it has.
+POINT_START_S = 2.0
+POINT_TIMEOUT_S = 20.0
+# Done once the tool has been still this long after the lock was taken.
+POINT_STILL_S = 0.5
 # Close enough to let go. The arm's lag carries it a little further, so a
 # move then waits for the tool to come to rest - still to within SETTLED_M
 # for SETTLED_S, or SETTLE_MAX_S at most - and answers with where it
@@ -106,6 +141,11 @@ SAID_NO_GRIPPER = 'There is no gripper on the arm.'
 SAID_HOME_DIDNT_START = "The arm didn't start going home."
 SAID_TOO_SLOW = 'The arm took too long.'
 SAID_CANCELLED = 'Stopped.'
+SAID_CANT_POINT = ("The arm can't point the gripper that way here. "
+                   'Move it somewhere with more room first.')
+SAID_POINTED = {'level': 'The gripper is level.',
+                'down': 'The gripper points down.',
+                'free': 'The gripper can turn freely.'}
 
 
 @dataclass
@@ -126,6 +166,8 @@ class World:
     # sampling the mode at 20 Hz missed: the starter project's first "go home"
     # failed with SAID_HOME_DIDNT_START (docs/block-coding.md s9.5).
     homes: int = 0
+    heading_lock: str | None = None  # /arm_teleop/heading_lock
+    speed: str | None = None         # /arm_teleop/speed
 
 
 @dataclass
@@ -152,8 +194,10 @@ class CommandError(ValueError):
 def parse(request: dict):
     """A request from the extension, checked. Raises CommandError.
 
-    Returns (kind, args): ('move', (direction, metres)), ('gripper', open?)
-    or ('home', None).
+    Returns (kind, args): ('move', (direction, metres)), ('gripper', open?),
+    ('home', None), ('to', (x, y, z) metres), ('above', thing name),
+    ('down_until', None), ('speed', name) or ('point', 'level' | 'down' |
+    'free'). 'above' is the node's to turn into 'to', from the scene.
     """
     if not isinstance(request, dict):
         raise CommandError('That is not a block the arm knows.')
@@ -180,6 +224,36 @@ def parse(request: dict):
         return 'gripper', to == 'open'
     if kind == 'home':
         return 'home', None
+    if kind == 'to':
+        point = []
+        for axis in MOVE_AXES:
+            cm = request.get(axis)
+            if isinstance(cm, bool) or not isinstance(cm, (int, float)) \
+                    or not math.isfinite(cm):
+                raise CommandError(f'Where to? Put a number of centimetres '
+                                   f'in "{axis}".')
+            if abs(cm) > MAX_POINT_CM:
+                raise CommandError(f'{cm:g} cm {axis} is outside where the arm can '
+                                   f'go. Use {MAX_POINT_CM:g} cm or less.')
+            point.append(cm / 100.0)
+        return 'to', tuple(point)
+    if kind == 'above':
+        thing = request.get('thing')
+        if not isinstance(thing, str) or not thing.strip():
+            raise CommandError('Above what? Pick a thing from the list.')
+        return 'above', thing.strip()
+    if kind == 'down_until':
+        return 'down_until', None
+    if kind == 'speed':
+        speed = request.get('to')
+        if speed not in SPEEDS:
+            raise CommandError('The speed can be slow, normal, fast or fastest.')
+        return 'speed', speed
+    if kind == 'point':
+        lock = request.get('to')
+        if lock not in LOCKS:
+            raise CommandError('The gripper can point down, stay level, or turn freely.')
+        return 'point', lock
     raise CommandError('That is not a block the arm knows.')
 
 
@@ -215,7 +289,16 @@ class BlockRunner:
             return Result(False, SAID_BUSY_MODE)
         if world.halted:
             return Result(False, SAID_STOPPED)
-        job = {'move': _Move, 'gripper': _Gripper, 'home': _Home}[kind](args, world)
+        if kind == 'move':
+            direction, metres = args
+            job = _Move((DIRECTIONS[direction], metres, False), world)
+        elif kind == 'to':
+            job = _MoveTo(args, world)
+        elif kind == 'down_until':
+            job = _Move((DIRECTIONS['down'], MAX_DOWN_M, True), world)
+        else:
+            job = {'gripper': _Gripper, 'home': _Home, 'point': _Point,
+                   'speed': _Speed}[kind](args, world)
         early = job.check_start(world)
         if early is not None:
             return early
@@ -249,9 +332,36 @@ class _Job:
     def __init__(self, args, world):
         self.started = world.now
         self.press = None          # (button, ticks left)
+        self.mode_asked = None
 
     def check_start(self, world):
         return None
+
+    def _into_head(self, world, feed):
+        """Get the arm into Point the head first, as a person would switch.
+
+        (in HEAD now, Result or None): from One joint it presses the CONTROLS'
+        Point the head and waits for the arm to say HEAD.
+        """
+        if world.mode == JOINT_EDIT:
+            if self.mode_asked is None:
+                self.mode_asked = world.now
+                self.press = ('head', PRESS_TICKS)
+                self._pressing(feed)
+                return False, None
+            if world.now - self.mode_asked > MODE_SWITCH_S:
+                return False, Result(False, SAID_BUSY_MODE)
+            return False, None
+        if world.mode != HEAD:
+            return False, Result(False, SAID_MODE_CHANGED)
+        if self.mode_asked is not None:
+            # The block's clock starts in HEAD, not when it was asked for.
+            self.mode_asked = None
+            self._restart(world)
+        return True, None
+
+    def _restart(self, world):
+        self.started = world.now
 
     def _pressing(self, feed) -> bool:
         """Hold the current press for its ticks. True while it is held."""
@@ -264,15 +374,22 @@ class _Job:
 
 
 class _Move(_Job):
+    """A straight line: (unit direction in base_link, metres, until_stopped).
+
+    until_stopped: the move is "until it stops", so stopping is the answer
+    it wanted, not a failure.
+    """
+
     def __init__(self, args, world):
         super().__init__(args, world)
-        direction, self.target = args
-        self.direction = DIRECTIONS[direction]
+        self.direction, self.target, self.until_stopped = args
         self.origin = world.tool
         self.best = 0.0
         self.best_at = world.now
-        self.mode_asked = None
         self.let_go = None          # (when, where) the axes were let go
+
+    def _restart(self, world):
+        self.started = self.best_at = world.now
 
     def check_start(self, world):
         if world.tool is None or world.move_basis is None:
@@ -287,23 +404,9 @@ class _Move(_Job):
         feed = Feed()
         if self._pressing(feed):
             return feed, None
-        if world.mode == JOINT_EDIT:
-            # One joint first: the CONTROLS' Point the head, as a person
-            # would switch, and the move starts once the arm says HEAD.
-            if self.mode_asked is None:
-                self.mode_asked = world.now
-                self.press = ('head', PRESS_TICKS)
-                self._pressing(feed)
-                return feed, None
-            if world.now - self.mode_asked > MODE_SWITCH_S:
-                return feed, Result(False, SAID_BUSY_MODE)
-            return feed, None
-        if world.mode != HEAD:
-            return feed, Result(False, SAID_MODE_CHANGED)
-        if self.mode_asked is not None:
-            # The move's clock starts in HEAD, not when it was asked for.
-            self.mode_asked = None
-            self.started = self.best_at = world.now
+        in_head, failed = self._into_head(world, feed)
+        if not in_head:
+            return feed, failed
         if world.tool is None or world.move_basis is None:
             return feed, Result(False, SAID_NO_POSITION)
 
@@ -318,6 +421,9 @@ class _Move(_Job):
             self.best, self.best_at = moved, world.now
         elif world.now - self.started > START_GRACE_S \
                 and world.now - self.best_at > STALL_S:
+            if self.until_stopped:
+                return feed, Result(True, f'Stopped {world.tool[2] * 100:.1f} cm up.',
+                                    moved * 100)
             said = SAID_WALLS if world.blocked else SAID_CANT_GO
             return feed, Result(False, f'{said} (moved {moved * 100:.1f} cm)', moved * 100)
         level = max(MIN_LEVEL, min(1.0, left / RAMP_M))
@@ -331,8 +437,113 @@ class _Move(_Job):
             self.let_go = (since, world.tool, world.now)
             still_since = world.now
         if world.now - still_since >= SETTLED_S or world.now - since >= SETTLE_MAX_S:
-            return Result(True, f'Moved {moved * 100:.1f} cm.', moved * 100)
+            return self._done(world, moved)
         return None
+
+    def _done(self, world, moved):
+        if self.until_stopped:
+            return Result(True, f'Went down {moved * 100:.1f} cm without stopping.',
+                          moved * 100)
+        return Result(True, f'Moved {moved * 100:.1f} cm.', moved * 100)
+
+
+class _MoveTo(_Move):
+    """A straight line to a point in base_link, metres."""
+
+    def __init__(self, point, world):
+        self.point = tuple(point)
+        direction, distance = (1.0, 0.0, 0.0), 0.0
+        if world.tool is not None:
+            offset = [p - t for p, t in zip(self.point, world.tool)]
+            distance = math.hypot(*offset)
+            if distance > 1e-9:
+                direction = tuple(v / distance for v in offset)
+        super().__init__((direction, distance, False), world)
+
+    def check_start(self, world):
+        if world.tool is not None and self.target <= THERE_M \
+                and world.move_basis is not None and world.mode in (HEAD, JOINT_EDIT):
+            return Result(True, 'Already there.', 0.0)
+        return super().check_start(world)
+
+    def _done(self, world, moved):
+        miss = math.dist(self.point, world.tool)
+        if miss <= THERE_M:
+            return Result(True, 'Got there.', moved * 100)
+        return Result(True, f'Got within {miss * 100:.1f} cm.', moved * 100)
+
+
+class _Speed(_Job):
+    """The CONTROLS' speed row: press the level, wait for the arm to say it."""
+
+    def __init__(self, speed, world):
+        super().__init__(speed, world)
+        self.speed = speed
+        self.press = (SPEEDS[speed], PRESS_TICKS)
+
+    def check_start(self, world):
+        if world.speed == self.speed:
+            return Result(True, f'Speed: {self.speed}.')
+        if world.mode not in (HEAD, JOINT_EDIT):
+            return Result(False, SAID_BUSY_MODE)
+        return None
+
+    def step(self, world):
+        feed = Feed()
+        if self._pressing(feed):
+            return feed, None
+        if world.speed == self.speed:
+            return feed, Result(True, f'Speed: {self.speed}.')
+        if world.now - self.started > SPEED_START_S:
+            return feed, Result(False, "The arm didn't change its speed.")
+        return feed, None
+
+
+class _Point(_Job):
+    """Point the gripper: the CONTROLS' head lock, then wait for the turn."""
+
+    def __init__(self, lock, world):
+        super().__init__(lock, world)
+        self.lock = lock
+        self.button, self.wanted = LOCKS[lock]
+        self.pressed_at = None
+        self.seen = False
+        self.last = world.tool
+        self.still_since = world.now
+
+    def check_start(self, world):
+        if world.tool is None:
+            return Result(False, SAID_NO_POSITION)
+        if world.mode not in (HEAD, JOINT_EDIT):
+            return Result(False, SAID_BUSY_MODE)
+        return None
+
+    def step(self, world):
+        feed = Feed()
+        if self._pressing(feed):
+            return feed, None
+        in_head, failed = self._into_head(world, feed)
+        if not in_head:
+            return feed, failed
+        if self.pressed_at is None:
+            self.pressed_at = world.now
+            self.press = (self.button, PRESS_TICKS)
+            self._pressing(feed)
+            return feed, None
+        if world.heading_lock == self.wanted:
+            self.seen = True
+        elif self.seen or world.now - self.pressed_at > POINT_START_S:
+            # Taken and then let go: the arm stopped turning partway.
+            return feed, Result(False, SAID_CANT_POINT)
+        if world.tool is not None and (
+                self.last is None or math.dist(self.last, world.tool) > SETTLED_M):
+            self.last, self.still_since = world.tool, world.now
+        if self.seen and world.now - self.still_since >= POINT_STILL_S \
+                and world.now - self.pressed_at >= POINT_STILL_S:
+            return feed, Result(True, SAID_POINTED[self.lock])
+        if world.now - self.pressed_at > POINT_TIMEOUT_S:
+            return feed, Result(False, SAID_TOO_SLOW)
+        return feed, None
 
 
 class _Gripper(_Job):

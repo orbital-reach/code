@@ -20,7 +20,14 @@ the magnet, a bare flange - picks nothing up; its scene is still shown.
 
 Talks to Gazebo over its own transport, as twin_follower does: the
 `/world/arm_world/create`, `remove` and `set_pose_vector` services, and
-HOLD_TOPIC for the jaws. Puts nothing on the ROS graph.
+HOLD_TOPIC for the jaws.
+
+**On the ROS graph it says how the scene stands** (D-050), for block code:
+`arm_interfaces/SceneState` on STATE_TOPIC - every thing's place, what is
+held, the goal - whenever that changes and once a second besides, and an
+empty one while the twin shows its default world. And it puts the blocks
+back where they started on an `std_msgs/Empty` on RESET_TOPIC, by building
+the scene again.
 """
 
 import dataclasses
@@ -32,13 +39,30 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from geometry_msgs.msg import Point, Vector3
 from sensor_msgs.msg import JointState
 import sim_scenes
-from std_msgs.msg import String
+from std_msgs.msg import ColorRGBA, Empty, String
+
+# Optional: an arm_interfaces built before SceneState (D-050) still plays the
+# scene, it just cannot say how it stands. arm_gazebo is symlink-installed,
+# so this file goes live the moment it is saved, before arm_interfaces is
+# rebuilt (CLAUDE.md, "A symlink-installed file goes live before what it
+# needs is built").
+try:
+    from arm_interfaces.msg import SceneState
+except ImportError:
+    SceneState = None
 
 from twin_description import HOLD_TOPIC
 
 SCENE_TOPIC = '/station/sim_scene'
+# The scene as it stands, and the request to start it again (D-050).
+STATE_TOPIC = '/station/sim_scene/state'
+RESET_TOPIC = '/station/sim_scene/reset'
+# s. The state is sent at least this often, so a reader can tell a twin
+# that is running from one that has gone.
+STATE_EVERY_S = 1.0
 WORLD = '/world/arm_world'
 
 # Fast enough that a carried block keeps up with the jaws on the twin's
@@ -97,8 +121,17 @@ class TwinScene(Node):
         self._hold = None
         self._hold_sent_at = -math.inf
         self._missed = None          # the world's last miss, once logged
+        self._generation = 0         # scenes built, for SceneState
+        self._state_sent = None      # (what, when) the state was last sent
 
         self.create_subscription(String, SCENE_TOPIC, self._on_scene, LATCHED)
+        self.create_subscription(Empty, RESET_TOPIC, self._on_reset, 10)
+        self._state_pub = (self.create_publisher(SceneState, STATE_TOPIC, LATCHED)
+                           if SceneState is not None else None)
+        if self._state_pub is None:
+            self.get_logger().warn(
+                'twin_scene: this arm_interfaces has no SceneState; block code '
+                'will not see the scene until it is rebuilt')
         self.create_subscription(JointState, '/joint_states', self._on_states, 10)
         self.create_timer(1.0 / TICK_HZ, self._tick)
         self.get_logger().info(
@@ -111,6 +144,12 @@ class TwinScene(Node):
     def _on_scene(self, msg) -> None:
         self._wanted = msg.data.strip()
         self._next_try = 0.0
+
+    def _on_reset(self, _msg) -> None:
+        # Built again at the next tick: the blocks go back where they began.
+        self._built = None
+        self._next_try = 0.0
+        self.get_logger().info('twin_scene: reset asked for')
 
     def _on_states(self, msg) -> None:
         self._positions.update(zip(msg.name, msg.position))
@@ -205,6 +244,7 @@ class TwinScene(Node):
                 self._next_try = now + RETRY_S
                 return
         self._world, self._built = world, name
+        self._generation += 1
         self.get_logger().info(
             f'twin_scene: {scene.label} ({name}): {len(scene.platforms)} platforms, '
             f'{len(scene.blocks)} blocks')
@@ -233,6 +273,7 @@ class TwinScene(Node):
             self._build(self._wanted, now)
         world = self._world
         if world is None:
+            self._send_state(None, now)
             return
         tcp, gap = self._tcp_and_gap()
         held_before = world.held
@@ -259,6 +300,51 @@ class TwinScene(Node):
         self._set_hold(world.hold_position(self._jaws), now)
         if world.goal_met != self._beacon_on:
             self._show_beacon(world.goal_met)
+        self._send_state(world, now)
+
+    def _send_state(self, world, now) -> None:
+        """SceneState, when it changed or STATE_EVERY_S has gone by."""
+        if self._state_pub is None:
+            return
+        found = world.snapshot() if world is not None else None
+        # Millimetres and centiradians: finer is jitter, and a still scene
+        # must compare equal from tick to tick.
+        key = (self._generation, None if found is None else (
+            tuple((t['name'], tuple(round(v, 3) for v in t['centre']),
+                   round(t['yaw'], 2)) for t in found['things']),
+            found['held'], found['goal_met']))
+        if self._state_sent is not None and self._state_sent[0] == key \
+                and now - self._state_sent[1] < STATE_EVERY_S:
+            return
+        self._state_sent = (key, now)
+        msg = SceneState()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = 'base_link'
+        msg.generation = self._generation
+        if found is not None:
+            msg.scene = self._built or ''
+            msg.label = world.scene.label
+            for thing in found['things']:
+                msg.names.append(thing['name'])
+                msg.kinds.append(thing['kind'])
+                msg.shapes.append(thing['shape'])
+                msg.centres.append(Point(x=float(thing['centre'][0]),
+                                         y=float(thing['centre'][1]),
+                                         z=float(thing['centre'][2])))
+                msg.yaws.append(float(thing['yaw']))
+                msg.sizes.append(Vector3(x=float(thing['size'][0]),
+                                         y=float(thing['size'][1]),
+                                         z=float(thing['size'][2])))
+                r, g, b, a = (float(v) for v in thing['rgba'])
+                msg.colors.append(ColorRGBA(r=r, g=g, b=b, a=a))
+                msg.visible.append(bool(thing['visible']))
+            msg.held = found['held']
+            msg.has_goal = found['has_goal']
+            msg.goal_met = found['goal_met']
+            msg.goal_platform = found['goal_platform']
+            msg.goal_count = int(found['goal_count'])
+            msg.tower = list(found['tower'])
+        self._state_pub.publish(msg)
 
     def _show_beacon(self, on) -> None:
         name = sim_scenes.MODEL_PREFIX + sim_scenes.BEACON_NAME
