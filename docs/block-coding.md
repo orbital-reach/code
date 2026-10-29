@@ -1079,14 +1079,73 @@ switch** (2026-10-29, the private rig and a headless TurboWarp).
   then `vm.loadProject(bytes)`. The Deny leaves a red "Could not load
   project" box over the stage, which every screenshot shows as a red wash
   until `.ReactModalPortal` is removed. A block is run with
-  `vm.runtime._primitives['armblocks_<opcode>'](args, util)`, and a
+  `vm.runtime._primitives['<group>_<opcode>'](args, util)`, `<group>`
+  being its group's id since the five groups (the tenth round), and a
   dynamic menu read from `vm.runtime._blockInfo`'s `menuInfo`.
+  **With the groups, the project asks once per address**: keep clicking
+  Deny until no prompt is left, or the later `loadProject` waits behind
+  the prompts still queued and never returns. And the red box is not
+  always the Deny's: check `vm.runtime.targets` is not empty before taking
+  a load as good.
 - **`a && cmd &` again.** `cd <kit> && source env.sh && setsid python3
   ... &` backgrounded the whole list: the shell stayed in
   `src/arm_station`, so the next line's headless TurboWarp put its
   profile there, and the PID files named a wrapper. Found in
   `git status` and with `ps --ppid`, before anything was signalled; the
   files were removed. The CLAUDE.md row, re-hit with it in context.
+- **One file, several extensions: TurboWarp runs it once per address,
+  one at a time, and each run must register something.** Read from its
+  code (`app.asar`): the unsandboxed loader is a queue of one, adding a
+  `<script>` per load, and a load is done when the script registers. Two
+  ways it failed, the second worse:
+
+  ```
+  Could not load project: You may be able to recover an older version of the project from automatic restore points or other backups.
+  ```
+
+  With one address for all five groups, the loads all started before the
+  first had finished, so the "already loaded" check missed, and the file
+  ran five times: 25 categories, five connections taking turns with the
+  bridge's one. A guard making later runs register nothing stopped the
+  project loading at all: the box above, and no targets. What works: an address per group (`?group=`), each run
+  registering only its group, the first one building the shared state
+  (`window.armBlocksCore`), and each run using its OWN `Scratch` (the
+  first run's refuses registrations once loaded: "Too late to register
+  new extensions"). The list's order is the order the project's blocks
+  first use the groups.
+- **A name the file defines hides the browser's.** The extension's own
+  `const URL` (the bridge's WebSocket address) made `new URL(...)` throw,
+  and the `try` around it quietly answered "every group", so the first
+  run took all five and the other four hung. `window.URL`. Found from
+  `vm.extensionManager.workerURLs` (one address loaded of five),
+  `_loadedExtensions` (all five ids from run 0) and
+  `loadingAsyncExtensions` (4).
+- **Search `app.asar` (about 70 MB) by fixed string and offset.** A
+  `grep -o '.{0,300}word.{0,900}'` ran past two minutes; `grep -a -b -o -F
+  'extensions.register='` gave the offsets in seconds, and `dd` around
+  them showed the code.
+- **A private rig shares the station's process names.** The station's
+  scripts find stacks by name (`lib_sim_procs.sh`), on every domain:
+  `kill_sim.sh` (the station's close) reaps them, and `run_robot.sh`
+  (the station's start, TURN ARM ON/OFF) refuses to start beside another
+  stack's publishers. On 2026-10-29 the rig on domain 93 lost its teleop,
+  controllers and launch at 18:59:47, no line in its log, while the
+  operator's station was being started; the station's stack log, written
+  over at each start, held only its 19:09:56 start, so whether an earlier
+  start was refused because of the rig is not known. The rig then went on
+  failing quietly: every move "can't go there (moved 0 squares)", "go
+  home" did not start, and `/arm_teleop/mode` was not heard, which is
+  what showed it. Check `/arm_teleop/mode` on the rig's domain before
+  blaming a block, and ask the operator before running a rig while they
+  use the station.
+- **The tests' domain is the rig's.** `test_blocks.py`'s station tests and
+  the rig both used domain 93; one full run in three, made while the rig
+  ran, had one failure, and none with it stopped (not looked into). Run
+  the suites with the rig stopped, or give the rig another domain.
+- **An interrupted call may have done part of its work.** The tool reported
+  a call rejected, and its edit to the rig's `reload.sh` had gone in: the
+  next run's assert, finding the new text instead of the old, said so.
+  Read the file before running an edit again.
 
 ### 9.6 TurboWarp loads `http://localhost:8000/` extensions without asking
 
