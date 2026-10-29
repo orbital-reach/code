@@ -292,6 +292,8 @@ def test_start_asks_for_one_joint(mapper, layout):
     ('normal', 'dpad_up', 'speed_fast'),
     ('normal', 'dpad_down', 'speed_slow'),
     ('fast', 'dpad_down', 'speed_normal'),
+    ('fast', 'dpad_up', 'speed_fastest'),
+    ('fastest', 'dpad_down', 'speed_fast'),
 ])
 def test_the_d_pad_asks_for_the_speed_next_to_the_arms(mapper, layout,
                                                        reported, button, wanted):
@@ -300,7 +302,7 @@ def test_the_d_pad_asks_for_the_speed_next_to_the_arms(mapper, layout,
 
 
 @pytest.mark.parametrize('reported, button', [
-    ('fast', 'dpad_up'), ('slow', 'dpad_down'), (None, 'dpad_up'), ('warp', 'dpad_up')])
+    ('fastest', 'dpad_up'), ('slow', 'dpad_down'), (None, 'dpad_up'), ('warp', 'dpad_up')])
 def test_no_speed_past_the_ends_or_from_a_speed_never_reported(mapper, layout,
                                                               reported, button):
     mapper.set_speed(reported)

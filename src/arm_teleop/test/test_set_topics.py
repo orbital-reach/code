@@ -23,10 +23,12 @@ from ament_index_python.packages import get_package_share_directory
 from arm_teleop.cartesian_teleop import (
     AXIS_JOINT_JOG, AXIS_LINEAR,
     BUTTON_ENCLOSURE, BUTTON_GRAVITY_LOCK, BUTTON_HALT, BUTTON_HEAD_MODE,
-    BUTTON_LOCK_HORIZONTAL, BUTTON_SPEED_FAST, BUTTON_SPEED_NORMAL,
+    BUTTON_LOCK_HORIZONTAL, BUTTON_SPEED_FAST, BUTTON_SPEED_FASTEST,
+    BUTTON_SPEED_NORMAL,
     BUTTON_SPEED_SLOW, CartesianTeleop, HEADING_LOCK_DOWN,
     HEADING_LOCK_HORIZONTAL, HEADING_LOCK_NONE, MODE_CARTESIAN, MODE_HEAD,
-    MODE_HOME, MODE_JOINT_EDIT, NUM_AXES, SPEED_FAST, SPEED_NORMAL, SPEED_SLOW,
+    MODE_HOME, MODE_JOINT_EDIT, NUM_AXES, SPEED_FAST, SPEED_FASTEST,
+    SPEED_NORMAL, SPEED_SLOW,
     TICK_RATE_HZ,
 )
 import pytest
@@ -36,7 +38,7 @@ from sensor_msgs.msg import JointState, Joy
 from std_msgs.msg import Bool, String
 import xacro
 
-NUM_BUTTONS = 18
+NUM_BUTTONS = 20
 HOME = [0.0, 0.11, -2.02, 1.00, -0.10, -0.10]
 
 
@@ -485,7 +487,7 @@ def test_every_start_is_at_normal_speed(arm):
 
 
 def test_every_speed_in_the_contract_can_be_set_and_is_published(arm):
-    for level in (SPEED_SLOW, SPEED_FAST, SPEED_NORMAL):
+    for level in (SPEED_SLOW, SPEED_FAST, SPEED_FASTEST, SPEED_NORMAL):
         arm.set_speed(level)
         assert arm.node.speed == level
         assert arm.speeds[-1] == level
@@ -514,6 +516,7 @@ def test_each_speed_button_picks_its_own_level(arm):
     """Absolute, like the heading-lock trio: a press says which level."""
     for button, level in ((BUTTON_SPEED_SLOW, SPEED_SLOW),
                           (BUTTON_SPEED_FAST, SPEED_FAST),
+                          (BUTTON_SPEED_FASTEST, SPEED_FASTEST),
                           (BUTTON_SPEED_NORMAL, SPEED_NORMAL)):
         arm.press(button)
         assert arm.node.speed == level
@@ -542,6 +545,20 @@ def test_fast_stays_within_what_the_slowest_joint_was_timed_at(arm):
     assert min(ceiling_rad_s(arm)) > 0.6 * 0.37, 'FAST is no faster than NORMAL'
 
 
+def test_fastest_is_faster_than_fast_and_the_bridge_never_trims_it(arm):
+    """
+    Stay under mycobot_bridge's 21 deg/s slew ceiling (MEASURED_DEGPS).
+
+    A level past it would be cut back there, and released sticks would coast.
+    """
+    arm.set_speed(SPEED_FAST)
+    fast = max(ceiling_rad_s(arm))
+    arm.set_speed(SPEED_FASTEST)
+    assert max(ceiling_rad_s(arm)) == pytest.approx(1.2 * fast)
+    assert max(ceiling_rad_s(arm)) < math.radians(21.0)
+    assert max(ceiling_rad_s(arm)) <= 0.503, "past the slowest joint's timed speed"
+
+
 def test_slow_halves_the_inputs_and_the_ceiling_together(arm):
     normal = (ceiling_rad_s(arm), arm.node.linear_scale, arm.node.joint_jog_scale)
     arm.set_speed(SPEED_SLOW)
@@ -553,7 +570,7 @@ def test_slow_halves_the_inputs_and_the_ceiling_together(arm):
 def test_a_joint_jog_moves_at_its_levels_rate(arm):
     """No IK in JOINT_EDIT, so the step is exactly scale x dt."""
     arm.set_mode(MODE_JOINT_EDIT)
-    for level in (SPEED_SLOW, SPEED_NORMAL, SPEED_FAST):
+    for level in (SPEED_SLOW, SPEED_NORMAL, SPEED_FAST, SPEED_FASTEST):
         arm.set_speed(level)
         steps = arm.hold({AXIS_JOINT_JOG: 1.0}, 5)
         assert [s[arm.node.selected] for s in steps] == pytest.approx(

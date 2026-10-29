@@ -37,14 +37,15 @@ always:
   # view area, not in the control pane"). It presses the same go_home, and
   # the gamepad's Back still does too.
 
-  # Slow / Normal / Fast, last so STOP keeps its place. Lit from
+  # Slow / Normal / Fast / Fastest, last so STOP keeps its place. Lit from
   # /arm_teleop/speed like the switches above: the arm says which speed it is
   # at, and a press only asks. Every start is Normal, the speed the operator
-  # chose on 2026-10-01. Fast is the most the arm is ever driven, 0.6 of what
-  # its slowest joint was timed at (cartesian_teleop's SPEED_SHARES).
+  # chose on 2026-10-01. Fast is 0.6 of what its slowest joint was timed at;
+  # Fastest (2026-10-28) is 1.2x Fast, the most the arm is ever driven, just
+  # under mycobot_bridge's slew ceiling (cartesian_teleop's SPEED_SHARES).
   - kind: choice
     label: Speed
-    semantics: [speed_slow, speed_normal, speed_fast]
+    semantics: [speed_slow, speed_normal, speed_fast, speed_fastest]
 
 # Fly the hand (CARTESIAN) is retired for now (D-041, 2026-10-15): the user
 # asked for Point the head as the default and Fly the hand removed, but kept

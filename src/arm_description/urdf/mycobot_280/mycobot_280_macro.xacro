@@ -106,8 +106,10 @@
          section 0).
 
          WHAT USES IT. cartesian_teleop commands a joint at most 0.6 of this
-         (JOINT_SPEED_HEADROOM): 0.30 rad/s, 17.2 deg/s, and only at the
-         station's Fast speed. Normal uses 0.74 of that ceiling, which is the
+         (JOINT_SPEED_HEADROOM): 0.30 rad/s, 17.2 deg/s, at the station's
+         Fast speed. Fastest (2026-10-28) is 1.2 times that, 0.36 rad/s or
+         20.6 deg/s, the most teleop ever commands, held under the bridge's
+         21 deg/s slew ceiling. Normal uses 0.74 of that ceiling, which is the
          0.222 rad/s (12.7 deg/s) teleop ran at while this value was 0.37, the
          speed the operator chose on 2026-10-01. So Normal is coupled to this
          number; SPEED_SHARES in cartesian_teleop.py says how, and

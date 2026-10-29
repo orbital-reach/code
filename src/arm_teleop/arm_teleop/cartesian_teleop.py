@@ -437,6 +437,7 @@ BUTTON_SPEED_SLOW = 15    # 7
 BUTTON_SPEED_NORMAL = 16  # 8
 BUTTON_SPEED_FAST = 17    # 9
 BUTTON_PARK = 18          # p - HOME, then the slow line into park_positions
+BUTTON_SPEED_FASTEST = 19  # - (minus) - one past Fast, appended after park
 
 # Per-tick joint step ceiling, rad. DERIVED per joint from the URDF's own
 # <limit velocity=...> (step = velocity / TICK_RATE_HZ), not hardcoded.
@@ -509,8 +510,18 @@ def joint_step_ceilings(velocities):
 # not yet watched on the arm.
 SPEED_SLOW = 'slow'
 SPEED_NORMAL = 'normal'
+#
+# FASTEST is 1.2x FAST, added 2026-10-28 when the operator asked for "a
+# little faster". It is the most this ladder can give without raising
+# anything else: 1.2 x 0.6 x 0.50 = 0.36 rad/s, 20.6 deg/s, under
+# mycobot_bridge's 21 deg/s slew ceiling (MEASURED_DEGPS), so the bridge
+# still never trims a teleop stream, and under the 28.8 deg/s the slowest
+# joint was timed at. Anything faster needs that ceiling raised first.
+# Whether it is smoother or rougher on the arm than FAST is not yet seen.
 SPEED_FAST = 'fast'
-SPEED_SHARES = {SPEED_SLOW: 0.37, SPEED_NORMAL: 0.74, SPEED_FAST: 1.0}
+SPEED_FASTEST = 'fastest'
+SPEED_SHARES = {SPEED_SLOW: 0.37, SPEED_NORMAL: 0.74, SPEED_FAST: 1.0,
+                SPEED_FASTEST: 1.2}
 
 
 # When the full per-tick step doesn't fit under the step ceiling, retry at
@@ -1786,7 +1797,7 @@ class CartesianTeleop(Node):
         # cannot reach it drops it, and so does leaving HEAD.
         self.heading_lock_pub = self.create_publisher(
             String, '/arm_teleop/heading_lock', latched)
-        # The speed level in force: 'slow', 'normal' or 'fast', the words
+        # The speed level in force: 'slow', 'normal', 'fast' or 'fastest', the words
         # /arm_teleop/set_speed takes. Latched state, so the station lights
         # its speed row from the arm, never from its own click.
         self.speed_pub = self.create_publisher(
@@ -1909,6 +1920,8 @@ class CartesianTeleop(Node):
             self._set_speed(SPEED_NORMAL)
         if self._pressed(msg, BUTTON_SPEED_FAST):
             self._set_speed(SPEED_FAST)
+        if self._pressed(msg, BUTTON_SPEED_FASTEST):
+            self._set_speed(SPEED_FASTEST)
 
         self.prev_buttons = list(msg.buttons)
 
@@ -2052,8 +2065,8 @@ class CartesianTeleop(Node):
         if wanted not in SPEED_SHARES:
             self.get_logger().warn(
                 f'set_speed: ignoring unknown speed {msg.data!r}. Known '
-                f'speeds are {SPEED_SLOW!r}, {SPEED_NORMAL!r} and '
-                f'{SPEED_FAST!r}.')
+                f'speeds are {SPEED_SLOW!r}, {SPEED_NORMAL!r}, '
+                f'{SPEED_FAST!r} and {SPEED_FASTEST!r}.')
             return
         self._set_speed(wanted)
 

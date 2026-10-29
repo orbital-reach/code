@@ -142,6 +142,7 @@ SPEED_SEMANTICS = {
     'slow': 'speed_slow',
     'normal': 'speed_normal',
     'fast': 'speed_fast',
+    'fastest': 'speed_fastest',
 }
 
 # Every family of choice buttons the arm reports on. Each choice row is lit

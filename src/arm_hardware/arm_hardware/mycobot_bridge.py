@@ -38,8 +38,8 @@ to:
      is still working through the gap. The ceiling is 21 deg/s, and every
      joint does 28.8-31.2 deg/s at speed 20 - all six timed on 2026-10-07;
      the 21 was an earlier joint1 measurement that read low - so the ceiling
-     sits safely under each of them, and above the 17.2 deg/s that teleop's
-     Fast speed commands, so it never trims a teleop stream.
+     sits safely under each of them, and above the 20.6 deg/s that teleop's
+     Fastest speed commands (Fast: 17.2), so it never trims a teleop stream.
   3. It was the standing hypothesis for the jitter the operator reported: with
      the step matched to what the servo covers in one period, the arm should
      neither finish early and wait nor fall behind. It is NOT matched now - at
@@ -91,8 +91,9 @@ from sensor_msgs.msg import JointState
 # motion, joint1 does about 30 deg/s at speed 20 (scripts/mycobot_speed.py,
 # docs/mycobot-hardware.md section 0), and on 2026-10-07 every joint did
 # 28.8-31.2. The value stays 21 on purpose. The operator's speed is chosen in
-# cartesian_teleop (SPEED_SHARES: slow, normal, fast), whose fastest level
-# commands a joint at most 17.2 deg/s, so this ceiling never trims teleop and
+# cartesian_teleop (SPEED_SHARES: slow, normal, fast, fastest), whose Fastest
+# level commands a joint at most 20.6 deg/s (since 2026-10-28; Fast is 17.2),
+# so this ceiling never trims teleop and
 # only shapes the startup ramp. Teleop past 21 deg/s would need this raised
 # too, and joint_velocity in mycobot_280_macro.xacro with it.
 MEASURED_SPEED = 20

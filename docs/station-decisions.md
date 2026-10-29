@@ -986,6 +986,18 @@ limit sits above Fast, so it never trims a teleop stream.
 - A reason for speed to persist across restarts, such as the youngest groups
   always starting slow. Then a `default_speed` parameter, set per machine.
 
+**Amended 2026-10-28: a fourth level, Fastest.** The operator, after the
+vendor-gamepad comparison (`docs/vendor-gamepad-test.md`): "can we add
+another speed mode for our current setup that makes the arm go a little
+faster?" Fastest is 1.2x Fast: 0.36 rad/s, **20.6 deg/s** per joint, on
+`/joy` button 19 (appended after park, so no index moved; keyboard `-`),
+last in the station's Speed row and one D-pad step past Fast. 1.2 is the
+most the ladder gives without raising anything else: the bridge's 21 deg/s
+slew limit still sits above it, so it still never trims a teleop stream, and
+it is 72% of the slowest joint's timed 28.8 deg/s. The control panel's
+speed slider keeps its three bands and cannot reach it. **Not yet driven on
+the arm**, and its tool speed has not been replayed as the table's were.
+
 ### D-023 · The camera Pi is restarted by a Matter smart plug, not the ESP32
 *2026-10-11*
 

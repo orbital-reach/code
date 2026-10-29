@@ -69,6 +69,7 @@ BUTTON_OWNERS = {
     'speed_slow': ct.BUTTON_SPEED_SLOW,
     'speed_normal': ct.BUTTON_SPEED_NORMAL,
     'speed_fast': ct.BUTTON_SPEED_FAST,
+    'speed_fastest': ct.BUTTON_SPEED_FASTEST,
     'park': ct.BUTTON_PARK,
 }
 

@@ -76,7 +76,8 @@ CENTRED = 0.1
 # control_panel.SPEED_SEMANTICS.
 SPEED_LEVELS = (('slow', 'speed_slow'),
                 ('normal', 'speed_normal'),
-                ('fast', 'speed_fast'))
+                ('fast', 'speed_fast'),
+                ('fastest', 'speed_fastest'))
 
 # Presses that are not a contract button: steps the gamepad works out from
 # what the arm reports, and the mode switch.

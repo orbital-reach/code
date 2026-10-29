@@ -30,7 +30,7 @@ KEY_TO_CHAR = {
     pygame.K_j: 'j', pygame.K_l: 'l',
     pygame.K_1: '1', pygame.K_2: '2', pygame.K_0: '0',
     pygame.K_3: '3', pygame.K_4: '4', pygame.K_5: '5',
-    pygame.K_7: '7', pygame.K_8: '8', pygame.K_9: '9',
+    pygame.K_7: '7', pygame.K_8: '8', pygame.K_9: '9', pygame.K_MINUS: '-',
     pygame.K_SPACE: ' ',
     pygame.K_TAB: 'tab',
     pygame.K_LEFTBRACKET: '[', pygame.K_RIGHTBRACKET: ']',
@@ -91,10 +91,11 @@ BUTTON_KEYS = {
     '8': 16,  # speed_normal - the speed every start begins at
     '9': 17,  # speed_fast
     'p': 18,  # park - HOME, then the slow line into park_positions
+    '-': 19,  # speed_fastest - one past fast
 }
 
 NUM_AXES = 10
-NUM_BUTTONS = 19
+NUM_BUTTONS = 20
 TICK_RATE_HZ = 20.0
 
 # Publishes a button stays high per key press, 150 ms at 20 Hz. /joy is
@@ -131,7 +132,7 @@ HELP_LINES = [
     'g  gravity lock: keep forward level',
     '1  Stay upright    2  Point down    0  Free aim   (a lock holds)',
     'b  enclosure limits on, off (off = full reach, no guard)',
-    '7 8 9  speed: slow, normal, fast',
+    '7 8 9 -  speed: slow, normal, fast, fastest',
     '3 4 5  reserved for later modes - no effect yet',
 ]
 
@@ -158,6 +159,7 @@ BUTTON_LABELS = {
     '7': 'speed: slow',
     '8': 'speed: normal',
     '9': 'speed: fast',
+    '-': 'speed: fastest',
 }
 LAST_KEY_SHOW_S = 2.0
 

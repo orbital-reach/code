@@ -111,7 +111,7 @@ class StationBridge(QObject):
     selected_joint_changed = pyqtSignal(str)
     # 'none', 'ground-parallel' or 'ground-facing', from the arm.
     heading_lock_changed = pyqtSignal(str)
-    # 'slow', 'normal' or 'fast', from the arm.
+    # 'slow', 'normal', 'fast' or 'fastest', from the arm.
     speed_changed = pyqtSignal(str)
     # (camera id, QImage) and (camera id,). Liveness is judged from the
     # second, never the first - contracts section 5.

@@ -156,7 +156,7 @@ def test_the_panel_keeps_sending_when_nothing_is_held(panel):
     """Going quiet would read as CONTROLS UNPLUGGED in the log strip."""
     axes, buttons = sent(panel)
     assert axes == [0.0] * 10
-    assert buttons == [0] * 19
+    assert buttons == [0] * 20
 
 
 # --- buttons are edges -----------------------------------------------------
@@ -306,7 +306,7 @@ def test_the_speed_row_is_on_every_screen(panel):
     for mode in ('CARTESIAN', 'HEAD', 'JOINT_EDIT'):
         panel.set_mode(mode)
         assert speed_row(panel).semantics == (
-            'speed_slow', 'speed_normal', 'speed_fast'), mode
+            'speed_slow', 'speed_normal', 'speed_fast', 'speed_fastest'), mode
 
 
 def test_stop_is_still_first_of_the_always_on_controls(scheme):
@@ -323,6 +323,8 @@ def test_the_arms_speed_lights_its_button(panel):
     assert row.chosen == 'speed_fast'
     panel.set_speed('slow')
     assert row.chosen == 'speed_slow'
+    panel.set_speed('fastest')
+    assert row.chosen == 'speed_fastest'
     panel.set_speed('ludicrous')
     assert row.chosen is None
 
@@ -368,8 +370,10 @@ def test_the_speed_words_are_the_arms_and_the_contracts(contract):
     from arm_station.ui.control_panel import SPEED_SEMANTICS
     assert set(SPEED_SEMANTICS) == set(ct.SPEED_SHARES)
     assert [contract.button_index(SPEED_SEMANTICS[level]) for level in
-            (ct.SPEED_SLOW, ct.SPEED_NORMAL, ct.SPEED_FAST)] == [
-        ct.BUTTON_SPEED_SLOW, ct.BUTTON_SPEED_NORMAL, ct.BUTTON_SPEED_FAST]
+            (ct.SPEED_SLOW, ct.SPEED_NORMAL, ct.SPEED_FAST,
+             ct.SPEED_FASTEST)] == [
+        ct.BUTTON_SPEED_SLOW, ct.BUTTON_SPEED_NORMAL, ct.BUTTON_SPEED_FAST,
+        ct.BUTTON_SPEED_FASTEST]
 
 
 # --- the mode dropdown -----------------------------------------------------
@@ -544,7 +548,7 @@ def test_a_collapsed_panel_still_sends(panel):
     panel.set_collapsed(True)
     axes, buttons = sent(panel)
     assert axes == [0.0] * 10
-    assert buttons == [0] * 19
+    assert buttons == [0] * 20
 
 
 def test_collapsing_is_announced(panel):
@@ -679,11 +683,16 @@ def test_the_lit_choice_is_no_wider_than_the_others(on_screen, qapp):
     """Lit is bold, and bold words once pushed Stay upright past its row."""
     show_mode(on_screen, qapp, 'HEAD')
     on_screen.set_heading_lock('ground-parallel')
-    on_screen.set_speed('normal')
-    settle(qapp)
-    for row in widgets_of(on_screen, sch.KIND_CHOICE):
-        widths = [button.width() for button in row.buttons.values()]
-        assert max(widths) - min(widths) <= 1, (row.control.label, widths)
+    # Every level: Fastest, the longest word, joined the row on 2026-10-28.
+    for level in ('slow', 'normal', 'fast', 'fastest'):
+        on_screen.set_speed(level)
+        settle(qapp)
+        for row in widgets_of(on_screen, sch.KIND_CHOICE):
+            widths = [button.width() for button in row.buttons.values()]
+            assert max(widths) - min(widths) <= 1, (row.control.label, level, widths)
+            for button in row.buttons.values():
+                assert button.sizeHint().width() <= button.width(), (
+                    button.text(), level, button.sizeHint().width(), button.width())
 
 
 def test_too_narrow_puts_the_buttons_under_the_sticks(on_screen, qapp):

@@ -66,7 +66,7 @@ These already exist and are **not** ours to change. Source of truth is
 | `/arm_teleop/enclosure` | `std_msgs/Bool` | transient-local, depth 1 | workspace guard on/off |
 | `/arm_teleop/selected_joint` | `std_msgs/String` | transient-local, depth 1 | JOINT_EDIT selection. Lights the "Pick a joint" buttons |
 | `/arm_teleop/heading_lock` | `std_msgs/String` | transient-local, depth 1 | `none` / `ground-parallel` / `ground-facing`, the words `set_heading_lock` takes. Lights the "Keep the head" row (Stay upright / Point down / Free aim). Added 2026-09-30; before it the row could never light. **Since 2026-10-15 a lock holds**: it changes only on a set, when the pose cannot take it (back to `none`), or when the arm leaves HEAD (`none`). Aiming no longer releases it |
-| `/arm_teleop/speed` | `std_msgs/String` | transient-local, depth 1 | `slow` / `normal` / `fast`, the words `set_speed` takes. Lights the "Speed" row. Added 2026-10-07 |
+| `/arm_teleop/speed` | `std_msgs/String` | transient-local, depth 1 | `slow` / `normal` / `fast` / `fastest` (since 2026-10-28), the words `set_speed` takes. Lights the "Speed" row. Added 2026-10-07 |
 | `/robot_description` | `std_msgs/String` | transient-local, depth 1 | the URDF, latched by `robot_state_publisher`. The station walks `base_link` -> `tcp` for the joint buttons (`control/joints.py`) |
 | `/arm_teleop/joint_highlight` | `visualization_msgs/MarkerArray` | transient-local, depth 1 | `joint_highlight`'s coloring, drawn in the ARM VIEW. Markers only, so invariant 4 allows it there |
 
@@ -273,7 +273,7 @@ Held up by `arm_teleop/test/test_set_topics.py`.
 | `/arm_teleop/set_gravity_lock` | `std_msgs/Bool` | Nothing on the station sends it since 2026-10-15: its "Stay upright" switch is gone, and `ground-parallel` levels the moves itself. The keyboard's `g` still toggles it |
 | `/arm_teleop/set_enclosure` | `std_msgs/Bool` | |
 | `/arm_teleop/set_halted` | `std_msgs/Bool` | |
-| `/arm_teleop/set_speed` | `std_msgs/String` | `slow` / `normal` / `fast`. The station's "Speed" row sends `/joy` buttons 15-17 instead, as the lock row sends 0-2; this is for scripts and missions. Added 2026-10-07 |
+| `/arm_teleop/set_speed` | `std_msgs/String` | `slow` / `normal` / `fast` / `fastest`. The station's "Speed" row sends `/joy` buttons 15-17, and 19 for Fastest (2026-10-28), instead, as the lock row sends 0-2; this is for scripts and missions. Added 2026-10-07 |
 | `/arm_teleop/select_joint` | `std_msgs/String` | a joint name, a **request**. Existed before the station for `joint_edit_markers`; the "Pick a joint" buttons use it too. Also switches the arm into JOINT_EDIT. Unknown names are ignored with a warning. Answered on `/arm_teleop/selected_joint` |
 | `/arm_teleop/blocked` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local; true when the enclosure guard refuses a move — see below |
 | `/arm_teleop/set_park` | `std_msgs/Empty` | SET REST POSE (D-035): a **request**, volatile, never latched. Make where the arm is now PARK's pose for what is fitted; answered on `/arm_teleop/park_result` |

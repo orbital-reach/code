@@ -32,7 +32,7 @@ version: 1
 # working and simply never asks for the ones it lacks. See _on_joy's padding
 # and _pressed's out-of-range default.
 num_axes: 10
-num_buttons: 19
+num_buttons: 20
 
 # --- axes ------------------------------------------------------------------
 # `modes` maps a mode name to the semantic that index carries in that mode.
@@ -209,3 +209,9 @@ buttons:
   - index: 18
     semantic: park
     label: Park
+
+  # One past Fast (2026-10-28, the operator: "a little faster"). Appended after
+  # park so no index moves; a station draws it at the end of the speed row.
+  - index: 19
+    semantic: speed_fastest
+    label: Fastest

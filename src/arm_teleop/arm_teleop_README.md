@@ -64,8 +64,10 @@ scales and the per-joint ceiling that HOME, ring drags and the IK ladder step
 by - so Slow is slower and Fast is faster in every mode and every direction.
 Normal is the speed the operator chose on 2026-10-01, unchanged. Fast is the
 whole ceiling, 0.6 of what the myCobot's slowest joint was timed at on
-2026-10-07 (17.2 deg/s per joint). `SPEED_SHARES` in `cartesian_teleop.py`
-has the reasoning and the measurements.
+2026-10-07 (17.2 deg/s per joint). Fastest, added 2026-10-28 on button 19
+(key `-`), is 1.2x Fast, 20.6 deg/s, just under `mycobot_bridge`'s 21 deg/s
+slew ceiling. `SPEED_SHARES` in `cartesian_teleop.py` has the reasoning and
+the measurements.
 
 Buttons 0-2 were reserved for the orientation-lock work described in
 `CLAUDE.md` and are now claimed by it, on exactly the indices and keys they
