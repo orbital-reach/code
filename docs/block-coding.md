@@ -760,11 +760,20 @@ found they could not pick up what they had added.
   can't reach the floor." Then a satellite added with no stand was moved
   above, moved down onto, closed on and carried, held throughout. Every
   pickable kind is picked up that way in `test_sim_scenes.py`.
+  **Superseded the same day**: the operator asked for the stand to go, and
+  the grab below now reaches the floor, so there is no stand and no
+  warning.
 - **Close is enough to grab** (asked the same day): the twin's grab
   counted the grasp point within 8 mm of a thing's box; now 20 mm
-  sideways and 30 mm along the tool, so the operator's close 33 mm over a
-  satellite's centre is a grab and one 60 mm over is not
-  (`test_sim_scenes.py`). A thing grabbed off to one side is pulled onto
+  sideways and 45 mm along the tool, so the operator's close 33 mm over a
+  satellite's centre is a grab and one 80 mm over is not
+  (`test_sim_scenes.py`). 45 mm, first 30, so that a thing on the floor
+  can be picked up: pointing down, the guard stopped the grasp point at
+  61 mm over the floor on the mock stack, 46 mm over a 30 mm block's
+  centre. From TurboWarp: a satellite added on the floor, "move down"
+  stopped at 5.4 cm, the close took it, and it was held 10 cm up. Every
+  pickable kind is picked off the floor at 65 mm in the tests. A thing
+  grabbed off to one side is pulled onto
   the jaws' line across them too; a copy without that line failed its
   test. Of things close together, the nearest is taken, as before. The
   twin only: the real gripper still has to close on the thing.

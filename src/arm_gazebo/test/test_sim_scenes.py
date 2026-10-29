@@ -193,7 +193,7 @@ def test_close_above_a_block_counts_but_well_above_does_not():
     p.grip()
     assert p.world.held is p.block('a')
     p = Player(small_scene())
-    p.move(0.2, 0.1, centre + 0.06)
+    p.move(0.2, 0.1, centre + 0.08)
     p.grip()
     assert p.world.held is None
 
@@ -773,20 +773,19 @@ def test_every_pickable_thing_can_be_picked_up_off_a_stand(kind):
     assert p.world.tower() == [thing.name]
 
 
+# m. Where teleop's guard stopped the grasp point, pointing down, over the
+# floor: 61 mm on the mock stack (2026-10-29), and 65 for a little room.
+LOWEST_OVER_FLOOR = 0.065
+
+
 @pytest.mark.parametrize('kind', [k for k in KINDS if KINDS[k].pickable])
-def test_every_pickable_thing_added_on_the_floor_gets_a_stand_and_can_be_picked(kind):
-    """The floor is out of the gripper's reach (2026-10-29): a stand goes under."""
+def test_every_pickable_thing_can_be_picked_up_off_the_floor(kind):
+    """As low as the guard lets the gripper go is close enough (2026-10-29)."""
     p = Player(ss.load_scene(SCENES, 'block_stacking'))
     thing = p.world.add(KINDS[kind], None, (0.22, 0.0), '')
     assert p.world.blocks[thing.name].state == ss.ON_FLOOR
-    stand = p.world.stand_under(thing.name, KINDS['stand'])
-    assert stand is not None and stand.xy == pytest.approx((0.22, 0.0))
-    p.wait(0.3)
-    assert p.world.blocks[thing.name].support == stand.name
-    # Once on it, there is nothing more to add.
-    assert p.world.stand_under(thing.name, KINDS['stand']) is None
     p.move(0.22, 0.0, 0.3)
-    p.move(0.22, 0.0, EE_MIN[2])
+    p.move(0.22, 0.0, LOWEST_OVER_FLOOR)
     p.grip()
     assert p.world.held is not None and p.world.held.thing.name == thing.name
 

@@ -79,11 +79,13 @@ BEACON_NAME = 'goal_beacon'
 # adaptive gripper open 13 mm wider than a 30 mm block, the flexible
 # gripper's far more. Widened from 8 mm both ways on 2026-10-29, when the
 # operator closed three times 18 mm over a satellite's top and missed:
-# "it just has to get close". Along the tool (z) most, as the flexible
-# gripper's tips reach 35 mm past the tcp, so a thing that far below it is
-# still between them.
+# "it just has to get close". Along the tool (z) most, and enough for a
+# thing on the floor: teleop's guard holds every link 20 mm off it, which
+# stopped the grasp point, pointing down, at 61 mm (measured on the mock
+# stack, 2026-10-29), 46 mm over a 30 mm block's centre. 45 mm past the box
+# takes up to 60 mm; the flexible gripper's tips reach 35 mm past the tcp.
 GRAB_TOLERANCE_XY = 0.02
-GRAB_TOLERANCE_Z = 0.03
+GRAB_TOLERANCE_Z = 0.045
 # The jaws count as closed on a block once they are this close to its width,
 # and as let go once they are this much wider. The gap between the two is
 # hysteresis: a gripper resting on the threshold must not grab and drop
@@ -1091,18 +1093,6 @@ class SceneWorld:
             self.blocks[name] = block
             self._settle_at_start(block, self._now())
         return thing
-
-    def stand_under(self, name, stand_kind) -> Thing | None:
-        """A stand under a pickable thing left on the floor, which lifts it
-        onto the stand: the gripper cannot reach the floor, as teleop holds
-        every link, its tips too, 20 mm above it (2026-10-29, a satellite
-        added on the floor and closed on 33 mm too high, three times). The
-        stand added, or None where the thing is not on the floor."""
-        block = self.blocks.get(name)
-        if block is None or block.state != ON_FLOOR:
-            return None
-        xy = (float(block.pose[0, 3]), float(block.pose[1, 3]))
-        return self.add(stand_kind, None, xy)
 
     def remove(self, name) -> Thing:
         thing = self.thing(name)
