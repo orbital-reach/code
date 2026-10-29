@@ -102,7 +102,7 @@ intended to land on button 4 as reserved.
 | `/station/arm/tool` | `std_msgs/String` | transient-local, depth 1 | `arm_power`: the tool the station runs with |
 | `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
 | `/station/panel/joy` | `sensor_msgs/Joy` (9 axes, 24 buttons, named by `resources/gamepads/panel.yaml`) | sensor data (best-effort) | `panel_driver`, started by `run_station.sh` where `~/.config/arm_station/panel.toml` exists (D-047) |
-| `/station/code/joy` | `sensor_msgs/Joy` (4 axes, 10 buttons, named by `resources/gamepads/code.yaml`) | sensor data (best-effort), 20 Hz | `block_bridge`, started by `run_station.sh` (D-050) |
+| `/station/code/joy` | `sensor_msgs/Joy` (4 axes, 11 buttons, named by `resources/gamepads/code.yaml`; button 10, the invisible walls block, since 2026-10-29) | sensor data (best-effort), 20 Hz | `block_bridge`, started by `run_station.sh` (D-050) |
 | `/station/code/enabled` | `std_msgs/Bool` (true = BLOCK CODE on) | transient-local, depth 1 | the GUI (D-050); `block_bridge` lets no program drive without it |
 | `/station/lights/scene` | `arm_interfaces/LightScene` | transient-local, depth 1, **latched on purpose** | the GUI (D-030) |
 | `/station/lights/state` | `std_msgs/String` | transient-local, depth 1 | `lights` |

@@ -134,9 +134,11 @@
   const BASE_M = 0.065;         // the base's radius on the floor
   const FLOOR = [[-0.3, -0.3, 0], [0.3, 0.3, 0]];   // without walls
   // The same colours as RViz's axes, which the ARM VIEW shows.
-  const AXES = [['forward', [1, 0, 0], '#ff4d6a'],
-                ['left', [0, 1, 0], '#3fd46a'],
-                ['up', [0, 0, 1], '#4c97ff']];
+  // Labelled x, y and z, as base_link's (the operator's choice, 2026-10-29):
+  // x forward, y left, z up.
+  const AXES = [['x', [1, 0, 0], '#ff4d6a'],
+                ['y', [0, 1, 0], '#3fd46a'],
+                ['z', [0, 0, 1], '#4c97ff']];
   const FONT = 'Helvetica, Arial, sans-serif';
 
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -176,15 +178,10 @@
     }
   }
 
+  // Where the tool is, in x, y and z, as the corner's axes name them.
   function words(tool) {
-    const part = (value, plus, minus) => {
-      const cm = Math.round(Math.abs(value) * 100);
-      return cm === 0 ? null : `${cm} cm ${value >= 0 ? plus : minus}`;
-    };
-    const parts = [part(tool[0], 'forward', 'back'),
-                   part(tool[1], 'left', 'right'),
-                   part(tool[2], 'up', 'down')].filter((p) => p !== null);
-    return 'Tool: ' + (parts.length ? parts.join(' · ') : 'at the base');
+    const cm = (value) => Math.round(value * 100);
+    return `Tool: x ${cm(tool[0])} cm · y ${cm(tool[1])} cm · z ${cm(tool[2])} cm`;
   }
 
   // --- the arm in 3D ----------------------------------------------------------
@@ -985,7 +982,7 @@
           {
             opcode: 'moveTo',
             blockType: Scratch.BlockType.COMMAND,
-            text: 'move to forward [F] left [L] up [U] cm',
+            text: 'move to x [F] y [L] z [U] cm',
             arguments: {
               F: {type: Scratch.ArgumentType.NUMBER, defaultValue: 18},
               L: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
@@ -1136,6 +1133,15 @@
             },
           },
           {
+            opcode: 'invisibleWalls',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'turn the invisible walls [ON]',
+            arguments: {
+              ON: {type: Scratch.ArgumentType.STRING, menu: 'onOff',
+                   defaultValue: 'off'},
+            },
+          },
+          {
             opcode: 'grid',
             blockType: Scratch.BlockType.COMMAND,
             text: '[SHOW] the floor grid',
@@ -1147,7 +1153,7 @@
           {
             opcode: 'addThing',
             blockType: Scratch.BlockType.COMMAND,
-            text: 'add a [COLOUR] [KIND] at forward [F] left [L] cm',
+            text: 'add a [COLOUR] [KIND] at x [F] y [L] cm',
             arguments: {
               COLOUR: {type: Scratch.ArgumentType.STRING, menu: 'colours',
                        defaultValue: 'normal'},
@@ -1160,7 +1166,7 @@
           {
             opcode: 'moveThing',
             blockType: Scratch.BlockType.COMMAND,
-            text: 'move the [THING] to forward [F] left [L] cm',
+            text: 'move the [THING] to x [F] y [L] cm',
             arguments: {
               THING: {type: Scratch.ArgumentType.STRING, menu: 'things'},
               F: {type: Scratch.ArgumentType.NUMBER, defaultValue: 20},
@@ -1241,9 +1247,12 @@
             acceptReporters: false,
             items: ['open', 'close'],
           },
+          // Shown as x, y and z; the values stay the words, so a saved
+          // program still reads the same axis.
           axes: {
             acceptReporters: false,
-            items: AXIS_NAMES,
+            items: [{text: 'x', value: 'forward'}, {text: 'y', value: 'left'},
+                    {text: 'z', value: 'up'}],
           },
           show: {
             acceptReporters: false,
@@ -1379,6 +1388,19 @@
     }
 
     // The simulation's world: twin_scene's SimEdit, through the bridge.
+    // The arm's own invisible walls (teleop's enclosure), not just their
+    // drawing: the CONTROLS' Invisible walls button. Their drawing in the
+    // simulation goes and comes with them, as walls drawn where nothing
+    // stops the arm would mislead (cartesian_teleop's _set_enclosure).
+    invisibleWalls(args, util) {
+      const on = String(args.ON) !== 'off';
+      return send({do: 'walls', on}).then((reply) => {
+        if (!reply.ok) return finish(util, reply);
+        if (!scene) return undefined;
+        return send({do: 'sim', action: 'walls', on}).then(() => undefined);
+      });
+    }
+
     sim(util, request) {
       request.do = 'sim';
       return send(request).then((reply) => {

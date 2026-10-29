@@ -29,6 +29,7 @@ buttons:
   speed_normal: 7
   speed_fast: 8
   speed_fastest: 9
+  walls: 10
 
 invert: []
 
@@ -58,6 +59,8 @@ modes:
       speed_normal: speed_normal
       speed_fast: speed_fast
       speed_fastest: speed_fastest
+      # "Turn the invisible walls": the CONTROLS' Invisible walls button.
+      walls: enclosure
 
   # One joint: a move block first switches to Point the head, as a person
   # would. The gripper works here as on the CONTROLS.
@@ -72,6 +75,7 @@ modes:
       speed_normal: speed_normal
       speed_fast: speed_fast
       speed_fastest: speed_fastest
+      walls: enclosure
 
   # HOME is not mapped: nothing to steer, and go_home again would cancel
   # it. A program waits for it to finish, and STOP on the station still

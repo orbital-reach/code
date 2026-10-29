@@ -160,6 +160,7 @@ SAID_NO_RESET = "The simulation didn't put the blocks back."
 # twin_scene owns both.
 SCENE_STATE_TOPIC = '/station/sim_scene/state'
 SCENE_LOOK_TOPIC = '/station/sim_scene/look'
+SET_ENCLOSURE_TOPIC = '/arm_teleop/set_enclosure'
 SCENE_RESET_TOPIC = '/station/sim_scene/reset'
 SCENE_EDIT_SERVICE = '/station/sim_scene/edit'
 RESET_TIMEOUT_S = 10.0
@@ -207,7 +208,7 @@ class ArmState:
         self.gripper = None
         self.enabled = False
         self.power = None
-        self.walls = False
+        self.walls = None           # /arm_teleop/enclosure; None until heard
         self.homes = 0
         self.description = None     # the URDF text, and how often it changed
         self.descriptions = 0
@@ -334,6 +335,12 @@ class BlockBridge:
         self.reset_pub = node.create_publisher(Empty, SCENE_RESET_TOPIC, REQUEST)
         self.say_pub = node.create_publisher(String, SAY_TOPIC, REQUEST)
         self.quiet_pub = node.create_publisher(Empty, SOUND_STOP_TOPIC, REQUEST)
+        # The invisible walls back on when the program that turned them off
+        # goes: the next program, or person, expects them. A request topic
+        # teleop already takes (station-contracts.md s4), as the /joy button
+        # may not be pressed once the gate has closed.
+        self.enclosure_pub = node.create_publisher(Bool, SET_ENCLOSURE_TOPIC, 10)
+        self.walls_off_by_program = False
 
         self.runner = br.BlockRunner()
         self.client = None          # the one connected WebSocket
@@ -372,7 +379,7 @@ class BlockBridge:
                             blocked=self.state.blocked, gripper=self.state.gripper,
                             homes=self.state.homes,
                             heading_lock=self.state.heading_lock,
-                            speed=self.state.speed)
+                            speed=self.state.speed, walls=self.state.walls)
 
     # --- the picture, for the stage --------------------------------------------
 
@@ -480,6 +487,8 @@ class BlockBridge:
             now = time.monotonic()
             if not ready:
                 self.ready_since = None
+                # BLOCK CODE switched off, or the real arm switched in.
+                self.walls_back()
                 if self.runner.busy:
                     await self._answer(self.runner.cancel(
                         SAID_GATE_CLOSED if self.client is not None else said))
@@ -549,6 +558,16 @@ class BlockBridge:
                     self.runner.cancel()
                     self.pending = None
                 self.log.info('program disconnected')
+                self.walls_back()
+
+    def walls_back(self) -> None:
+        """The invisible walls on again, if a program turned them off."""
+        if not self.walls_off_by_program:
+            return
+        self.walls_off_by_program = False
+        self.enclosure_pub.publish(Bool(data=True))
+        self.log.info('the program that turned the invisible walls off has gone: '
+                      'they are on again')
 
     async def _on_message(self, client, text) -> None:
         try:
@@ -597,6 +616,8 @@ class BlockBridge:
         except (br.CommandError, scene.SceneError) as error:
             await self._send(client, {'id': request_id, 'ok': False, 'said': str(error)})
             return
+        if kind == 'walls':
+            self.walls_off_by_program = not args
         self.pending = (client, request_id)
         self.log.info(f'block {request_id}: {kind} {args}')
         await self._answer(self.runner.start(kind, args, self.world()))

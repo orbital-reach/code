@@ -749,6 +749,24 @@ def test_every_pickable_thing_can_be_picked_up_off_a_stand(kind):
     assert p.world.tower() == [thing.name]
 
 
+@pytest.mark.parametrize('kind', [k for k in KINDS if KINDS[k].pickable])
+def test_every_pickable_thing_added_on_the_floor_gets_a_stand_and_can_be_picked(kind):
+    """The floor is out of the gripper's reach (2026-10-29): a stand goes under."""
+    p = Player(ss.load_scene(SCENES, 'block_stacking'))
+    thing = p.world.add(KINDS[kind], None, (0.22, 0.0), '')
+    assert p.world.blocks[thing.name].state == ss.ON_FLOOR
+    stand = p.world.stand_under(thing.name, KINDS['stand'])
+    assert stand is not None and stand.xy == pytest.approx((0.22, 0.0))
+    p.wait(0.3)
+    assert p.world.blocks[thing.name].support == stand.name
+    # Once on it, there is nothing more to add.
+    assert p.world.stand_under(thing.name, KINDS['stand']) is None
+    p.move(0.22, 0.0, 0.3)
+    p.move(0.22, 0.0, EE_MIN[2])
+    p.grip()
+    assert p.world.held is not None and p.world.held.thing.name == thing.name
+
+
 @pytest.mark.parametrize('kind', list(KINDS))
 def test_every_thing_makes_well_formed_sdf(kind):
     thing = ss._tinted(KINDS[kind].thing, ss.COLOURS['green'])

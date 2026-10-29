@@ -1085,6 +1085,18 @@ class SceneWorld:
             self._settle_at_start(block, self._now())
         return thing
 
+    def stand_under(self, name, stand_kind) -> Thing | None:
+        """A stand under a pickable thing left on the floor, which lifts it
+        onto the stand: the gripper cannot reach the floor, as teleop holds
+        every link, its tips too, 20 mm above it (2026-10-29, a satellite
+        added on the floor and closed on 33 mm too high, three times). The
+        stand added, or None where the thing is not on the floor."""
+        block = self.blocks.get(name)
+        if block is None or block.state != ON_FLOOR:
+            return None
+        xy = (float(block.pose[0, 3]), float(block.pose[1, 3]))
+        return self.add(stand_kind, None, xy)
+
     def remove(self, name) -> Thing:
         thing = self.thing(name)
         if name in self.blocks:

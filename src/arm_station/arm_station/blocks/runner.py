@@ -47,7 +47,7 @@ import math
 # semantics. Held here so the node and the layout agree on one list.
 AXES = ('forward', 'left', 'up', 'gripper')
 BUTTONS = ('running', 'home', 'head', 'lock_level', 'lock_down', 'lock_free',
-           'speed_slow', 'speed_normal', 'speed_fast', 'speed_fastest')
+           'speed_slow', 'speed_normal', 'speed_fast', 'speed_fastest', 'walls')
 
 # direction -> a unit vector in base_link. The Move axes, in the control
 # frame, are forward, left, up - x, y, z - in that order (control_frame.py).
@@ -57,6 +57,8 @@ DIRECTIONS = {
     'up': (0.0, 0.0, 1.0), 'down': (0.0, 0.0, -1.0),
 }
 MOVE_AXES = ('forward', 'left', 'up')
+# As the blocks and the stage's corner name them: base_link's x, y and z.
+AXIS_LETTERS = {'forward': 'x', 'left': 'y', 'up': 'z'}
 
 # The longest single move a block may ask for. The enclosure stops the arm
 # long before this; it is here so a typo of 500 is refused, not attempted.
@@ -136,6 +138,10 @@ SAID_NO_POSITION = "The station can't see where the arm is."
 SAID_CANT_GO = "The arm can't go there."
 SAID_WALLS = "The arm can't go there: it would hit the invisible walls."
 SAID_BUSY_MODE = 'The arm is busy. Wait for it to finish.'
+SAID_WALLS_OFF = ('The invisible walls are off. The arm can go anywhere it can '
+                  'reach, even into the floor.')
+SAID_WALLS_ON = 'The invisible walls are on.'
+SAID_WALLS_UNKNOWN = "The station can't tell whether the invisible walls are on."
 SAID_MODE_CHANGED = 'The arm was switched to something else.'
 SAID_NO_GRIPPER = 'There is no gripper on the arm.'
 SAID_HOME_DIDNT_START = "The arm didn't start going home."
@@ -168,6 +174,7 @@ class World:
     homes: int = 0
     heading_lock: str | None = None  # /arm_teleop/heading_lock
     speed: str | None = None         # /arm_teleop/speed
+    walls: bool | None = None        # /arm_teleop/enclosure: the invisible walls hold
 
 
 @dataclass
@@ -231,10 +238,10 @@ def parse(request: dict):
             if isinstance(cm, bool) or not isinstance(cm, (int, float)) \
                     or not math.isfinite(cm):
                 raise CommandError(f'Where to? Put a number of centimetres '
-                                   f'in "{axis}".')
+                                   f'in "{AXIS_LETTERS[axis]}".')
             if abs(cm) > MAX_POINT_CM:
-                raise CommandError(f'{cm:g} cm {axis} is outside where the arm can '
-                                   f'go. Use {MAX_POINT_CM:g} cm or less.')
+                raise CommandError(f'{AXIS_LETTERS[axis]} {cm:g} cm is outside where the '
+                                   f'arm can go. Use {MAX_POINT_CM:g} cm or less.')
             point.append(cm / 100.0)
         return 'to', tuple(point)
     if kind == 'above':
@@ -249,6 +256,11 @@ def parse(request: dict):
         if speed not in SPEEDS:
             raise CommandError('The speed can be slow, normal, fast or fastest.')
         return 'speed', speed
+    if kind == 'walls':
+        on = request.get('on')
+        if not isinstance(on, bool):
+            raise CommandError('The invisible walls can be on or off.')
+        return 'walls', on
     if kind == 'point':
         lock = request.get('to')
         if lock not in LOCKS:
@@ -298,7 +310,7 @@ class BlockRunner:
             job = _Move((DIRECTIONS['down'], MAX_DOWN_M, True), world)
         else:
             job = {'gripper': _Gripper, 'home': _Home, 'point': _Point,
-                   'speed': _Speed}[kind](args, world)
+                   'speed': _Speed, 'walls': _Walls}[kind](args, world)
         early = job.check_start(world)
         if early is not None:
             return early
@@ -496,6 +508,38 @@ class _Speed(_Job):
             return feed, Result(True, f'Speed: {self.speed}.')
         if world.now - self.started > SPEED_START_S:
             return feed, Result(False, "The arm didn't change its speed.")
+        return feed, None
+
+
+class _Walls(_Job):
+    """The CONTROLS' Invisible walls button, a toggle: pressed only when the
+    walls are not already as asked, then wait for teleop to say so."""
+
+    def __init__(self, on, world):
+        super().__init__(on, world)
+        self.on = on
+        self.press = ('walls', PRESS_TICKS)
+
+    def _done(self):
+        return Result(True, SAID_WALLS_ON if self.on else SAID_WALLS_OFF)
+
+    def check_start(self, world):
+        if world.walls is None:
+            return Result(False, SAID_WALLS_UNKNOWN)
+        if world.walls == self.on:
+            return self._done()
+        if world.mode not in (HEAD, JOINT_EDIT):
+            return Result(False, SAID_BUSY_MODE)
+        return None
+
+    def step(self, world):
+        feed = Feed()
+        if self._pressing(feed):
+            return feed, None
+        if world.walls == self.on:
+            return feed, self._done()
+        if world.now - self.started > SPEED_START_S:
+            return feed, Result(False, "The invisible walls didn't change.")
         return feed, None
 
 

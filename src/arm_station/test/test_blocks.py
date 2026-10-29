@@ -460,6 +460,39 @@ def test_speed_already_set_is_done_at_once_and_one_unheard_fails():
     assert not result.ok and arm.world.now <= br.SPEED_START_S + 0.2
 
 
+def test_the_walls_block_presses_the_walls_button_and_waits_for_teleop():
+    """Invisible walls is a toggle: pressed only when they are not as asked."""
+    runner, arm = br.BlockRunner(), Arm()
+    arm.world.walls = True
+    assert runner.start('walls', False, arm.world) is None
+    pressed = []
+
+    def teleop(arm, feed):
+        pressed.extend(feed.buttons)
+        if 'walls' in feed.buttons:
+            arm.world.walls = False
+    result, feeds = run(runner, arm, each=teleop)
+    assert result == br.Result(True, br.SAID_WALLS_OFF)
+    assert set(pressed) == {'walls'} and len(pressed) == br.PRESS_TICKS
+    assert all(not any(f.levels.values()) for f in feeds)
+    # Already off: done at once, nothing pressed, or a second press would
+    # turn them back on.
+    assert runner.start('walls', False, arm.world) == br.Result(True, br.SAID_WALLS_OFF)
+    # Not heard yet, or a teleop that never answers.
+    arm.world.walls = None
+    assert not runner.start('walls', True, arm.world).ok
+    arm.world.walls = False
+    assert runner.start('walls', True, arm.world) is None
+    result, _ = run(runner, arm)
+    assert not result.ok and arm.world.now <= br.SPEED_START_S + 0.2
+
+
+def test_the_walls_block_wants_on_or_off():
+    assert br.parse({'do': 'walls', 'on': False}) == ('walls', False)
+    with pytest.raises(br.CommandError, match='on or off'):
+        br.parse({'do': 'walls', 'on': 'off'})
+
+
 def test_every_speed_is_a_button_in_the_feed():
     for word, button in br.SPEEDS.items():
         assert button in br.BUTTONS and button == f'speed_{word}'
@@ -776,7 +809,7 @@ def test_home_and_point_the_head_reach_the_controls_as_presses(contract):
 @pytest.mark.parametrize('button,semantic', [
     ('lock_down', 'heading_lock_down'), ('lock_level', 'heading_lock_horizontal'),
     ('lock_free', 'heading_lock_free'), ('speed_slow', 'speed_slow'),
-    ('speed_fastest', 'speed_fastest')])
+    ('speed_fastest', 'speed_fastest'), ('walls', 'enclosure')])
 def test_locks_and_speeds_reach_the_controls_as_presses(contract, button, semantic):
     mapper = gp.GamepadMapper(gp.load('code', contract=contract))
     mapper.set_mode(br.HEAD)

@@ -489,8 +489,20 @@ class TwinScene(Node):
                 world.remove(thing.name)
                 return False, "The simulation couldn't add it.", ''
             said = f'Added the {sim_scenes.label(thing.name)}.'
+            stand = None
+            if 'stand' in kinds:
+                try:
+                    stand = world.stand_under(thing.name, kinds['stand'])
+                except sim_scenes.EditError:
+                    stand = None        # too many things already: say so below
+            if stand is not None and not self._make_thing(stand):
+                world.remove(stand.name)
+                stand = None
             block = world.blocks.get(thing.name)
-            if block is not None and block.state == sim_scenes.ON_FLOOR:
+            if stand is not None:
+                said = (f'Added the {sim_scenes.label(thing.name)}, on a stand: the '
+                        "gripper can't reach the floor.")
+            elif block is not None and block.state == sim_scenes.ON_FLOOR:
                 said += " It is on the floor, where the gripper can't reach it: put a stand there."
             return True, said, thing.name
         if r.action == 'remove':

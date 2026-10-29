@@ -726,6 +726,44 @@ but its grass less than the twin's. TurboWarp's block list had all 33
 blocks, walls and grid among them, and the KIND menu offered all 22 things,
 with and without a twin. `arm_gazebo` 201, `arm_station` 2082.
 
+**Ninth round, x y z, the invisible walls, and stands** (2026-10-29,
+isolated as before, headless TurboWarp). The operator asked for x, y and z
+on the stage, and for walls that can be switched off, not only hidden; and
+found they could not pick up what they had added.
+
+- The corner axes, the tool's caption and the axis menu say x, y and z, and
+  so do the blocks that take a place: "move to x [] y [] z []", "add ... at
+  x [] y []", "move the ... to x [] y []". Only the words: a saved program
+  sends what it did. Checked that the axes and the places agree: blocks
+  added at x 20 y 0, x 0 y 20 and x 10 y -15 sat on the red line, the green
+  line and where they should, in the twin's overhead camera and on the
+  stage.
+- **"turn the invisible walls [off]"** presses the CONTROLS' Invisible
+  walls button (`/joy` 13, through block code's button 10), only when they
+  are not already as asked, as it is a toggle. With the walls on, "move
+  down 25" from HOME stopped at z 6.1 cm; with them off, the next one went
+  to z -18.8 cm, under the floor, on the screen arm. Their drawing in the
+  twin goes and comes with them. They come back on by themselves when the
+  program that turned them off disconnects or the gate closes (BLOCK CODE
+  off, the real arm switched in): the bridge publishes
+  `/arm_teleop/set_enclosure`, as the `/joy` button may no longer be
+  pressed by then; seen in the bridge's log and on `/arm_teleop/enclosure`.
+  The real arm gets a new stack, with teleop's walls on, whatever a
+  program did (`scripts/arm_stack.sh`, D-024).
+- **Nothing on the floor can be picked up with the walls on.** The
+  operator's twin log: a satellite added on the floor ("where the gripper
+  can't reach it: put a stand there"), the arm driven down until the walls
+  stopped it, and three closes, each 33 mm above the satellite's centre.
+  Teleop holds every link, the gripper's tips too, 20 mm off the floor. A
+  pickable thing added on the floor now gets a stand under it
+  (`SceneWorld.stand_under`): "Added the satellite, on a stand: the gripper
+  can't reach the floor." Then a satellite added with no stand was moved
+  above, moved down onto, closed on and carried, held throughout. Every
+  pickable kind is picked up that way in `test_sim_scenes.py`.
+- `arm_gazebo` 215, `arm_station` 2085 (one run in three had one failure,
+  while the private rig ran on the tests' own domain 93; not seen with it
+  stopped, not looked into).
+
 ### 9.4 Not tried yet
 
 - **The world blocks from a person's TurboWarp**: the eighth round ran
