@@ -293,9 +293,10 @@ class MissionPanel(QFrame):
                      self.step_page, self.complete_page, self.editor):
             self.stack.addWidget(page)
 
-        # The title row's right-hand end is a corner for something that is
-        # not a mission's: the station's SHUT DOWN (D-025), which OpsView puts
-        # there. Outside the stack, so it stays put on every page.
+        # The title row's right-hand end is a corner for things that are not
+        # a mission's: the station's SHUT DOWN (D-025), which OpsView puts
+        # there, and BLOCK CODE (D-050) beside it, which station_app does.
+        # Outside the stack, so they stay put on every page.
         self._header = QHBoxLayout()
         self._header.setContentsMargins(0, 0, 0, 0)
         self._header.setSpacing(6)
@@ -312,6 +313,11 @@ class MissionPanel(QFrame):
     def set_corner(self, widget) -> None:
         """Put `widget` at the right-hand end of the title row."""
         self._header.addWidget(widget)
+
+    def add_beside_corner(self, widget) -> None:
+        """Put `widget` in the title row just left of the corner's, which
+        keeps its end of the row."""
+        self._header.insertWidget(self._header.indexOf(self.title_label) + 1, widget)
 
     # --- where we are -----------------------------------------------------
 

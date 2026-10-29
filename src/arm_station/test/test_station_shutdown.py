@@ -314,6 +314,25 @@ def test_the_button_is_red_and_in_the_mission_panes_top_right_corner(station):
     assert button.isVisibleTo(missions) and button.isEnabled()
 
 
+def test_block_code_sits_beside_it_and_it_keeps_the_corner(station):
+    """BLOCK CODE went to the mission pane's title row, next to SHUT DOWN
+    (the operator, 2026-10-29). SHUT DOWN stays at the right-hand end."""
+    from arm_station.ui.block_code import BlockCode
+    ops = station.shell.ops_view
+    missions = ops.mission_panel
+    code = BlockCode(real_arm_possible=False)
+    missions.add_beside_corner(code.button)
+    header = missions.layout().itemAt(0).layout()
+    assert header.indexOf(missions.title_label) == 0
+    assert header.indexOf(code.button) == header.count() - 2
+    assert header.indexOf(ops.shutdown_button) == header.count() - 1
+    assert not ops.arm_panel.isAncestorOf(code.button)
+    for show in (missions.show_welcome, missions.create_mission,
+                 missions.back_to_select):
+        show()
+        assert code.button.isVisibleTo(missions)
+
+
 def test_the_red_is_the_themes_danger_colour():
     from arm_station.ui.theme import PALETTE, load_stylesheet
     sheet = load_stylesheet()

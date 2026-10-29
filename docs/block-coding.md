@@ -342,9 +342,11 @@ differs from this plan.*
 
 1. The station opens on the screen arm (D-039). If it is on the real arm,
    press **SWITCH TO SIMULATION** first: BLOCK CODE refuses the real arm.
-2. Open the **ARM VIEW** (CHOOSE A MISSION, or its tab). Press **BLOCK
-   CODE** at the right of its title row. It turns into STOP BLOCK CODE, the
-   MISSION LOG should say BLOCK CODE ON, and TurboWarp opens.
+2. Press **BLOCK CODE** at the top of the mission pane, just left of SHUT
+   DOWN (it was at the right of the ARM VIEW's title row until 2026-10-29).
+   It turns into STOP BLOCK CODE, the MISSION LOG should say BLOCK CODE ON,
+   and TurboWarp opens. Open the **ARM VIEW** (CHOOSE A MISSION, or its tab)
+   to watch the screen arm.
 3. TurboWarp opens on the starter project, **Robot arm**: the blocks are
    already in the list (blue **Robot arm**, at the bottom), the stage shows
    the arm, and a short program waits under a green flag with a note

@@ -332,7 +332,9 @@ def main(argv=None) -> int:
                 TurboWarpLauncher(project=write_starter))
             block_code.tell = lambda text: QMessageBox.information(
                 shell.ops_view, block_code_ui.TITLE, text)
-            shell.ops_view.arm_panel.add_header_widget(block_code.button)
+            # In the mission pane's title row, beside SHUT DOWN (the operator,
+            # 2026-10-29); it was at the right of the ARM VIEW's.
+            shell.ops_view.mission_panel.add_beside_corner(block_code.button)
             code_input = GamepadInput(panel, code_layout, on_event=shell.note_code)
             bridge.mode_changed.connect(code_input.set_mode)
             bridge.speed_changed.connect(code_input.set_speed)
