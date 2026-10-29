@@ -144,7 +144,7 @@ def _step(blocks, me, opcode, args):
     elif opcode == 'addThing':
         colour, kind, forward, left = args
         menu('colours', colour, 'colours', 'COLOUR')
-        block['fields'] = {'KIND': [kind, None]}
+        menu('kinds', kind, 'kinds', 'KIND')
         block['inputs']['F'] = [1, [4, str(forward)]]
         block['inputs']['L'] = [1, [4, str(left)]]
     elif opcode == 'say':

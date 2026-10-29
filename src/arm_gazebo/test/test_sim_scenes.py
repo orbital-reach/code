@@ -671,16 +671,87 @@ def test_the_snapshot_says_where_everything_is_and_what_is_held():
 
 # --- block code's changes (D-050) ------------------------------------------------
 
+KINDS = ss.load_catalogue(PKG / 'config' / 'things.yaml')
+
+
 def _world(name='block_stacking'):
     return ss.SceneWorld(ss.load_scene(SCENES, name))
 
 
+def test_every_thing_in_the_catalogue_belongs_somewhere_real():
+    assert ss.catalogue_file(PKG) == PKG / 'config' / 'things.yaml'
+    scenes = set(SCENE_NAMES)
+    for kind in KINDS.values():
+        assert set(kind.missions) <= scenes, kind.name
+        if kind.pickable:
+            assert kind.thing.shape == 'box'
+            assert kind.thing.grip_width <= ss.MAX_GRIP_WIDTH
+    everyday = [k.name for k in KINDS.values() if not k.missions]
+    assert everyday == ['block', 'ball', 'crate', 'stand', 'pad']
+    # Each mission with a scene of its own has something of its own to add.
+    for name in ('astronaut_rescue', 'mars_sample', 'rocket_launch'):
+        own = [k.name for k in ss.kinds_for(KINDS, name)][:-len(everyday)]
+        assert own, name
+
+
+def test_a_catalogue_with_a_bad_thing_is_refused():
+    with pytest.raises(ss.SceneError, match='more than the jaws take'):
+        ss.parse_catalogue({'things': [{'name': 'boulder', 'size': [0.06, 0.06, 0.06]}]})
+    with pytest.raises(ss.SceneError, match='two things are called'):
+        ss.parse_catalogue({'things': [{'name': 'a', 'size': [0.03, 0.03, 0.03]}] * 2})
+    with pytest.raises(ss.SceneError):
+        ss.parse_catalogue({'stuff': []})
+
+
+def test_a_colour_tints_only_the_parts_marked_for_it():
+    w = _world('astronaut_rescue')
+    plain = w.add(KINDS['astronaut'], None, (0.2, -0.1), '')
+    blue = w.add(KINDS['astronaut'], ss.COLOURS['blue'], (0.2, 0.1), 'blue')
+    assert (plain.name, blue.name) == ('astronaut_2', 'blue_astronaut')
+    tinted = [p for p in blue.parts if p.tint]
+    assert tinted and all(p.rgba == ss.COLOURS['blue'] for p in tinted)
+    assert [p.rgba for p in blue.parts if not p.tint] == [
+        p.rgba for p in plain.parts if not p.tint]
+    assert plain.parts == KINDS['astronaut'].thing.parts
+    # Recolouring keeps to the same parts.
+    red = w.recolour('blue_astronaut', ss.COLOURS['red'])
+    assert all(p.rgba == ss.COLOURS['red'] for p in red.parts if p.tint)
+    assert all(p.rgba != ss.COLOURS['red'] for p in red.parts if not p.tint)
+
+
+@pytest.mark.parametrize('kind', [k for k in KINDS if KINDS[k].pickable])
+def test_every_pickable_thing_can_be_picked_up_off_a_stand(kind):
+    scene = ss.load_scene(SCENES, 'block_stacking')
+    pad = next(p for p in scene.platforms if p.name == 'pad')
+    p = Player(scene)
+    p.world.add(KINDS['stand'], None, (0.22, 0.0), '')
+    thing = p.world.add(KINDS[kind], None, (0.22, 0.0), '')
+    p.wait(0.3)
+    assert p.world.blocks[thing.name].support == 'stand'
+    p.move(0.22, 0.0, 0.3)
+    p.move(0.22, 0.0, EE_MIN[2])
+    p.grip()
+    assert p.world.held is not None and p.world.held.thing.name == thing.name
+    p.move(pad.xy[0], pad.xy[1], 0.2)
+    p.release()
+    p.wait(0.6)
+    assert p.world.tower() == [thing.name]
+
+
+@pytest.mark.parametrize('kind', list(KINDS))
+def test_every_thing_makes_well_formed_sdf(kind):
+    thing = ss._tinted(KINDS[kind].thing, ss.COLOURS['green'])
+    model = ET.fromstring(ss.model_sdf(ss.MODEL_PREFIX + kind, thing,
+                                       static=not KINDS[kind].pickable)).find('model')
+    assert model.get('name') == ss.MODEL_PREFIX + kind
+
+
 def test_a_block_added_on_the_floor_is_lifted_by_a_stand_added_under_it():
     w = _world()
-    block = w.add('block', ss.COLOURS['purple'], (0.22, 0.0), 'purple')
+    block = w.add(KINDS['block'], ss.COLOURS['purple'], (0.22, 0.0), 'purple')
     assert block.name == 'purple_block' and block.size == (0.03, 0.03, 0.03)
     assert w.blocks['purple_block'].state == ss.ON_FLOOR
-    stand = w.add('stand', ss.COLOURS['grey'], (0.22, 0.0), 'grey')
+    stand = w.add(KINDS['stand'], ss.COLOURS['grey'], (0.22, 0.0), 'grey')
     assert stand.name == 'grey_stand'
     for i in range(20):
         w.step(0.05 * (i + 1))
@@ -697,26 +768,24 @@ def test_a_block_added_on_the_floor_is_lifted_by_a_stand_added_under_it():
 
 def test_added_names_never_repeat_and_places_are_checked():
     w = _world()
-    names = [w.add('block', ss.COLOURS['red'], (0.22, 0.1 * i - 0.1), 'red').name
+    names = [w.add(KINDS['block'], ss.COLOURS['red'], (0.22, 0.1 * i - 0.1), 'red').name
              for i in range(3)]
     # The scene already has a red_block.
     assert names == ['red_block_2', 'red_block_3', 'red_block_4']
     for where, words in (((0.4, 0.0), 'outside the walls'), ((0.03, 0.02), 'base'),
                          ((math.nan, 0.0), 'outside the walls')):
         with pytest.raises(ss.EditError, match=words):
-            w.add('block', ss.COLOURS['red'], where, 'red')
-    with pytest.raises(ss.EditError, match='can add'):
-        w.add('dragon', ss.COLOURS['red'], (0.2, 0.0), 'red')
+            w.add(KINDS['block'], ss.COLOURS['red'], where, 'red')
 
 
 def test_there_is_a_limit_on_things_added():
     w = _world()
     for i in range(ss.MAX_ADDED):
-        w.add('stand', ss.COLOURS['grey'], (0.25, -0.25 + 0.025 * i), 'grey')
+        w.add(KINDS['stand'], ss.COLOURS['grey'], (0.25, -0.25 + 0.025 * i), 'grey')
     with pytest.raises(ss.EditError, match='added already'):
-        w.add('stand', ss.COLOURS['grey'], (0.1, 0.25), 'grey')
+        w.add(KINDS['stand'], ss.COLOURS['grey'], (0.1, 0.25), 'grey')
     w.remove('grey_stand')
-    w.add('stand', ss.COLOURS['grey'], (0.1, 0.25), 'grey')
+    w.add(KINDS['stand'], ss.COLOURS['grey'], (0.1, 0.25), 'grey')
 
 
 def test_removing_lets_what_stood_on_it_fall_and_spares_the_goal():

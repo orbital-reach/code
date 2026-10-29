@@ -36,6 +36,7 @@ With no mission open, the first thing added starts a scene of its own.
 
 import dataclasses
 import math
+from pathlib import Path
 import sys
 import time
 
@@ -367,6 +368,11 @@ class TwinScene(Node):
             ok, said, name = self._edit(request)
         except sim_scenes.EditError as error:
             ok, said, name = False, str(error), ''
+        except Exception as error:                     # noqa: BLE001
+            # An edit never takes the node down with it: the mission's scene
+            # goes on. A missing catalogue once killed it (2026-10-29).
+            self.get_logger().error(f'twin_scene: edit {request.action} failed: {error!r}')
+            ok, said, name = False, "The simulation couldn't do that.", ''
         response.ok, response.said, response.name = ok, said, name
         self.get_logger().info(f'twin_scene: edit {request.action} {request.name}: {said}')
         return response
@@ -390,7 +396,22 @@ class TwinScene(Node):
                 return False, "The simulation isn't ready yet.", ''
         world = self._world
         if r.action == 'add':
-            thing = world.add(r.name, rgba, (r.x, r.y), r.colour_name)
+            # The catalogue is read at each add: an edit to config/things.yaml
+            # counts at once. A colour with alpha 0: the thing's own colours.
+            try:
+                kinds = sim_scenes.load_catalogue(sim_scenes.catalogue_file(
+                    Path(self._dir).parent.parent))
+            except (OSError, sim_scenes.SceneError) as error:
+                self.get_logger().error(f'twin_scene: no catalogue of things: {error}')
+                raise sim_scenes.EditError("The simulation's list of things to add "
+                                           'is missing.') from error
+            kind = kinds.get(r.name)
+            if kind is None:
+                offered = sim_scenes.kinds_for(kinds, world.scene.name)
+                raise sim_scenes.EditError(
+                    'The simulation can add: ' + ', '.join(k.label for k in offered) + '.')
+            thing = world.add(kind, rgba if r.color.a > 0 else None, (r.x, r.y),
+                              r.colour_name)
             if not self._make_thing(thing):
                 world.remove(thing.name)
                 return False, "The simulation couldn't add it.", ''

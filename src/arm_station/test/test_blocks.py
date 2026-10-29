@@ -605,10 +605,18 @@ def test_the_bridge_names_colours_as_the_simulation_does():
     from arm_station.blocks import scene
     assert scene.COLOURS == sim.COLOURS
     _, _, menus = _extension_info()
-    assert menus['colours'] == list(sim.COLOURS)
+    assert menus['colours'] == [scene.NORMAL] + list(sim.COLOURS)
     assert menus['backgrounds'] == list(sim.BACKGROUNDS)
     assert menus['lights'] == list(sim.LIGHTS)
-    assert menus['kinds'] == list(sim.NEW_THINGS)
+    # The kinds the bridge reads are the simulation's catalogue, and its
+    # fallback is the catalogue's everyday ones.
+    catalogue = sim.load_catalogue(WS / 'src' / 'arm_gazebo' / 'config' / 'things.yaml')
+    kinds = scene.read_kinds(WS / 'src' / 'arm_gazebo' / 'config' / 'things.yaml')
+    assert [k[0] for k in kinds] == list(catalogue)
+    assert scene.EVERYDAY == [(k.name, k.label) for k in catalogue.values() if not k.missions]
+    for name in ('astronaut_rescue', 'mars_sample', 'rocket_launch', 'block_stacking', 'own'):
+        assert [n for n, _ in scene.kinds_for(kinds, name)] == [
+            k.name for k in sim.kinds_for(catalogue, name)]
 
 
 def test_the_view_carries_how_the_scene_looks():
@@ -883,6 +891,7 @@ def test_the_starter_project_loads_the_blocks_from_the_bridge():
 
 
 def test_the_starter_programs_use_only_blocks_the_extension_has():
+    from arm_station.blocks import scene as scene_mod
     from arm_station.blocks import starter
     _, opcodes, menus = _extension_info()
     scene_file = WS / 'src' / 'arm_gazebo' / 'config' / 'sim_scenes' / 'block_stacking.yaml'
@@ -900,8 +909,8 @@ def test_the_starter_programs_use_only_blocks_the_extension_has():
             assert block['shadow'] and block['parent'] in blocks
             if menu == 'directions':
                 assert value in menus[menu] and value in br.DIRECTIONS, value
-            elif menu == 'colours':
-                assert value in menus[menu], value
+            elif menu in ('colours', 'kinds'):
+                assert menu == 'kinds' or value in menus[menu], value
             else:
                 assert menu == 'things', menu
                 # The tower program names Block Tower Training's own things.
@@ -919,7 +928,8 @@ def test_the_starter_programs_use_only_blocks_the_extension_has():
         if opcode == 'flashlight':
             assert block['fields']['ON'][0] in menus['onOff']
         if opcode == 'addThing':
-            assert block['fields']['KIND'][0] in menus['kinds']
+            assert blocks[block['inputs']['KIND'][1]]['fields']['kinds'][0] in (
+                n for n, _ in scene_mod.EVERYDAY)
     # Each script, in order, from its hat.
     hats = [k for k, b in blocks.items() if b['topLevel']]
     assert len(hats) == len(starter.SCRIPTS)

@@ -283,6 +283,7 @@ class BlockBridge:
         self.jaw_length = node.declare_parameter('jaw_length', JAW_LENGTH_M).value
         self.box = picture.read_enclosure(node.declare_parameter(
             'enclosure_file', default_enclosure_file()).value)
+        self.kinds_file = node.declare_parameter('things_file', default_things_file()).value
 
         node.create_subscription(String, '/arm_teleop/mode',
                                  self.state.on_mode, LATCHED)
@@ -326,6 +327,8 @@ class BlockBridge:
         self.stopping = asyncio.Event()
         self.side = set()           # the running say and reset blocks (tasks)
         self.last_scene = None      # the scene text last sent
+        self.last_scene_view = None
+        self.kinds = []
         self.chain = None           # (drawn frames, jaw frames found)
         self.chain_at = None
         self.last_picture = None    # the text last sent
@@ -622,7 +625,10 @@ class BlockBridge:
                 edit.name = scene.find(found, str(request.get('thing', ''))).name
             elif action in ('background', 'light'):
                 edit.name = str(request.get('to', ''))
-            if action in ('add', 'colour', 'sky', 'ground') or (
+            if action == 'add' and str(request.get('colour', '')).strip().lower() \
+                    == scene.NORMAL:
+                pass        # its own colours: alpha 0
+            elif action in ('add', 'colour', 'sky', 'ground') or (
                     action == 'light' and edit.name == 'colour'):
                 rgba, word = scene.colour(request.get('colour', ''))
                 edit.color = ColorRGBA(r=rgba[0], g=rgba[1], b=rgba[2], a=rgba[3])
@@ -708,7 +714,13 @@ class BlockBridge:
             return
         with self.state.lock:
             view = self.state.scene
-        text = json.dumps(scene.message(view, time.monotonic()))
+        # Read each time: an edit to things.yaml shows in the list at once,
+        # and it is a small file, read only when the scene changed or a
+        # second went by (twin_scene's state).
+        if self.last_scene_view is not view:
+            self.last_scene_view = view
+            self.kinds = scene.read_kinds(self.kinds_file)
+        text = json.dumps(scene.message(view, time.monotonic(), self.kinds))
         if text == self.last_scene and not force:
             return
         self.last_scene = text
@@ -804,6 +816,19 @@ def serve_file(path, request_headers, share=share_dir):
     return HTTPStatus.OK, [('Content-Type', kind),
                            ('Access-Control-Allow-Origin', '*'),
                            ('Cache-Control', 'no-store')], body
+
+
+def default_things_file() -> str:
+    """arm_gazebo's config/things.yaml, or '' where it is not installed."""
+    try:
+        from ament_index_python.packages import (PackageNotFoundError,
+                                                 get_package_share_directory)
+    except ImportError:
+        return ''
+    try:
+        return get_package_share_directory('arm_gazebo') + '/config/things.yaml'
+    except PackageNotFoundError:
+        return ''
 
 
 def default_enclosure_file() -> str:

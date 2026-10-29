@@ -14,6 +14,7 @@ older than STALE_S means the twin has gone, and the blocks say so.
 """
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 # s. A state older than this is a twin that has gone (it sends every 1 s).
 STALE_S = 3.0
@@ -92,6 +93,37 @@ class View:
 def label(name: str) -> str:
     """A thing's name as a student reads it: red_block -> red block."""
     return name.replace('_', ' ').strip()
+
+
+# The colour that means a thing's own colours, for things added.
+NORMAL = 'normal'
+# Offered when the catalogue cannot be read: config/things.yaml's everyday ones.
+EVERYDAY = [('block', 'block'), ('ball', 'ball'), ('crate', 'crate'),
+            ('stand', 'stand'), ('pad', 'pad')]
+
+
+def read_kinds(path):
+    """[(name, label, missions)] from arm_gazebo's config/things.yaml, in order.
+    [] where it cannot be read."""
+    import yaml
+    try:
+        data = yaml.safe_load(Path(path).read_text())
+        out = []
+        for raw in data['things']:
+            name = str(raw['name'])
+            out.append((name, str(raw.get('label', label(name))),
+                        tuple(raw.get('missions') or ())))
+        return out
+    except (OSError, KeyError, TypeError, yaml.YAMLError):
+        return []
+
+
+def kinds_for(kinds, scene_name):
+    """[(name, label)] to offer in a scene: its own first, then the everyday ones."""
+    if not kinds:
+        return list(EVERYDAY)
+    own = [(n, lab) for n, lab, missions in kinds if scene_name in missions]
+    return own + [(n, lab) for n, lab, missions in kinds if not missions]
 
 
 def colour(value):
@@ -187,12 +219,14 @@ def above(view: View, wanted: str):
     return (x, y, top + CLEARANCE_M)
 
 
-def message(view, now: float) -> dict:
-    """What the extension gets: the scene for its stage and menus, or None."""
+def message(view, now: float, kinds=()) -> dict:
+    """What the extension gets: the scene for its stage and menus, or None.
+    `kinds` is read_kinds(): what the "add" block offers in this scene."""
     found = current(view, now)
     if found is None:
         return {'scene': None}
     return {'scene': {
+        'kinds': [{'name': n, 'label': lab} for n, lab in kinds_for(kinds, found.scene)],
         'name': found.scene, 'label': found.label, 'generation': found.generation,
         'things': [{'name': t.name, 'label': t.label, 'kind': t.kind,
                     'shape': t.shape, 'visible': t.visible,

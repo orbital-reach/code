@@ -187,6 +187,8 @@ class Part:
     rpy: tuple = (0.0, 0.0, 0.0)
     rgba: tuple = (0.8, 0.8, 0.8, 1.0)
     glow: bool = False
+    # Takes the colour block code gives the thing it belongs to (D-050).
+    tint: bool = False
 
 
 @dataclass(frozen=True)
@@ -323,13 +325,13 @@ def _part(raw, label, problems, rgba) -> Part | None:
     if not _numbers(colour, 4) or not all(0.0 <= v <= 1.0 for v in colour):
         problems.append(f'{label}: rgba must be four numbers from 0 to 1')
         return None
-    glow = raw.get('glow', False)
-    if not isinstance(glow, bool):
-        problems.append(f'{label}: glow must be true or false')
+    glow, tint = raw.get('glow', False), raw.get('tint', False)
+    if not isinstance(glow, bool) or not isinstance(tint, bool):
+        problems.append(f'{label}: glow and tint must be true or false')
         return None
     return Part(shape=shape, size=size, xyz=tuple(float(v) for v in xyz),
                 rpy=tuple(float(v) for v in rpy),
-                rgba=tuple(float(v) for v in colour), glow=glow)
+                rgba=tuple(float(v) for v in colour), glow=glow, tint=tint)
 
 
 def _parts(raw, owner, problems, rgba) -> tuple:
@@ -1024,28 +1026,27 @@ class SceneWorld:
                 block.state, block.support, block.speed = FALLING, None, 0.0
 
     def add(self, kind, rgba, xy, colour_name='') -> Thing:
-        """A new block, stand or pad (NEW_THINGS) at xy, dropped onto what is there."""
-        if kind not in NEW_THINGS:
-            raise EditError(f'The simulation can add a {", a ".join(NEW_THINGS)}.')
+        """A new thing of a Kind (config/things.yaml) at xy, dropped onto what is
+        there; in its own colours where rgba is None."""
         self._check_place(xy)
         added = [t for t in self.scene.platforms + self.scene.blocks
                  if t.name in self.added]
         if len(added) >= MAX_ADDED:
             raise EditError(f'That is {MAX_ADDED} things added already. '
                             'Remove some, or start the scene over.')
-        stem = f'{colour_name}_{kind}' if colour_name else kind
+        stem = f'{colour_name}_{kind.name}' if colour_name else kind.name
         name, n = stem, 1
         while name in self._names() or name in (SKY_NAME, GROUND_NAME, BEACON_NAME):
             n += 1
             name = f'{stem}_{n}'
-        shape, size, platform = NEW_THINGS[kind]
         # Turned to face the arm, as the scenes' own blocks are, so the
         # gripper meets a flat side.
-        yaw = math.atan2(xy[1], xy[0]) if kind == 'block' else 0.0
-        thing = Thing(name=name, shape=shape, size=size, xy=(float(xy[0]), float(xy[1])),
-                      yaw=yaw, rgba=tuple(float(v) for v in rgba))
+        yaw = math.atan2(xy[1], xy[0]) if kind.pickable else 0.0
+        thing = replace(kind.thing, name=name, xy=(float(xy[0]), float(xy[1])), yaw=yaw)
+        if rgba is not None:
+            thing = _tinted(thing, rgba)
         self.added.add(name)
-        if platform:
+        if not kind.pickable:
             self.scene = replace(self.scene, platforms=self.scene.platforms + (thing,))
             support = _Support(name, thing, thing.xy[0], thing.xy[1], 0.0, 0.0, thing.height)
             self._platforms.append(support)
@@ -1117,7 +1118,7 @@ class SceneWorld:
         return moved, sorted(carried)
 
     def recolour(self, name, rgba) -> Thing:
-        thing = replace(self.thing(name), rgba=tuple(float(v) for v in rgba))
+        thing = _tinted(self.thing(name), rgba)
         if name in self.blocks:
             self.blocks[name].thing = thing
             self.scene = replace(self.scene, blocks=tuple(
@@ -1226,13 +1227,9 @@ BACKGROUNDS = {
 BACKGROUND_SCENES = {'space': 'astronaut_rescue', 'mars': 'mars_sample',
                      'earth': 'rocket_launch'}
 
-# What block code can add: (shape, size, a platform?). A block is the
-# scenes' 30 mm cube, a stand their pedestal, a pad the tower pad.
-NEW_THINGS = {
-    'block': ('box', (0.03, 0.03, 0.03), False),
-    'stand': ('cylinder', (0.044, 0.044, 0.035), True),
-    'pad': ('cylinder', (0.07, 0.07, 0.035), True),
-}
+# m. The widest a pickable thing may be across: the adaptive gripper opens
+# to 43 mm (block_stacking.yaml's notes), with room to spare.
+MAX_GRIP_WIDTH = 0.036
 # Colours by name, for things added and recoloured by name.
 COLOURS = {
     'red': (0.90, 0.15, 0.15, 1.0), 'orange': (1.0, 0.55, 0.1, 1.0),
@@ -1241,6 +1238,77 @@ COLOURS = {
     'pink': (1.0, 0.5, 0.75, 1.0), 'white': (0.95, 0.95, 0.95, 1.0),
     'black': (0.12, 0.12, 0.14, 1.0), 'grey': (0.55, 0.57, 0.62, 1.0),
 }
+@dataclass(frozen=True)
+class Kind:
+    """Something block code can add (config/things.yaml): a block the gripper
+    can pick up, or a platform things stand on, drawn as its parts."""
+
+    name: str
+    label: str
+    pickable: bool
+    thing: Thing              # its shape, size, colour and parts, at the origin
+    missions: tuple = ()      # the scenes it belongs to; () for every scene
+
+
+def catalogue_file(share_dir=None) -> Path:
+    """config/things.yaml, beside the scenes."""
+    return scene_dir(share_dir).parent / 'things.yaml'
+
+
+def parse_catalogue(data) -> dict:
+    """{name: Kind} from things.yaml's contents. Raises SceneError."""
+    problems = []
+    raw_kinds = data.get('things') if isinstance(data, dict) else None
+    if not isinstance(raw_kinds, list) or not raw_kinds:
+        raise SceneError(['things.yaml: no "things:" list'])
+    kinds = {}
+    for i, raw in enumerate(raw_kinds):
+        if not isinstance(raw, dict):
+            problems.append(f'thing {i + 1} is not a mapping')
+            continue
+        pickable = raw.get('pickable', True)
+        if not isinstance(pickable, bool):
+            problems.append(f'thing {i + 1}: pickable must be true or false')
+            continue
+        shapes = ('box',) if pickable else SHAPES
+        thing = _thing(dict(raw, xy=[0.0, 0.0]), f'thing {i + 1}', problems, shapes)
+        if thing is None:
+            continue
+        if pickable and thing.grip_width > MAX_GRIP_WIDTH:
+            problems.append(f'{thing.name}: {thing.grip_width * 1000:.0f} mm across is '
+                            f'more than the jaws take ({MAX_GRIP_WIDTH * 1000:.0f} mm)')
+        missions = raw.get('missions', [])
+        if not isinstance(missions, list) or not all(isinstance(m, str) for m in missions):
+            problems.append(f'{thing.name}: missions must be a list of scene names')
+            missions = []
+        label_ = raw.get('label', label(thing.name))
+        if thing.name in kinds:
+            problems.append(f'two things are called {thing.name}')
+        kinds[thing.name] = Kind(thing.name, str(label_), pickable, thing, tuple(missions))
+    if problems:
+        raise SceneError(problems)
+    return kinds
+
+
+def load_catalogue(path=None) -> dict:
+    path = Path(path) if path is not None else catalogue_file()
+    with open(path, encoding='utf-8') as source:
+        return parse_catalogue(yaml.safe_load(source))
+
+
+def kinds_for(catalogue: dict, scene_name: str) -> list:
+    """The kinds to offer in a scene: its own first, then the everyday ones."""
+    own = [k for k in catalogue.values() if scene_name in k.missions]
+    everyday = [k for k in catalogue.values() if not k.missions]
+    return own + everyday
+
+
+def _tinted(thing, rgba):
+    """The thing in a colour: itself, and its parts marked tint."""
+    parts = tuple(replace(p, rgba=tuple(rgba)) if p.tint else p for p in thing.parts)
+    return replace(thing, rgba=tuple(float(v) for v in rgba), parts=parts)
+
+
 # m. Where things may go: inside the walls (enclosure.yaml's interior is
 # +/-0.30), and off the arm's base.
 EDIT_REACH = 0.27

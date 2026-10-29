@@ -1,0 +1,200 @@
+# ======================================================================
+# Things block code can add to the simulation (D-050): "add a [colour]
+# [thing] at forward () left () cm". sim_scenes.py's parse_catalogue reads
+# it; test_sim_scenes.py checks every one is well formed and can be picked
+# up or stood on as it says.
+#
+# Each is written the way a scene file writes its things (sim_scenes.py's
+# docstring): a shape and size the rules read, and `parts` that draw it.
+#
+#   pickable   true: a block the gripper can pick up - a box, at most
+#              MAX_GRIP_WIDTH across, 30 mm like the scenes' own; false: a
+#              platform things stand on
+#   rgba       its own colour, when a program asks for "normal"
+#   parts      `tint: true` on a part: it takes the colour a program picks;
+#              the rest keep theirs
+#   missions   the scenes it belongs to, offered first there; none: offered
+#              everywhere
+#
+# Several are the missions' own things, copied from their scene files, so a
+# program can add another astronaut or engine; keep the two alike by hand.
+# ======================================================================
+things:
+  # --- everywhere ----------------------------------------------------------
+  - name: block
+    size: [0.03, 0.03, 0.03]
+    rgba: [0.90, 0.15, 0.15, 1.0]
+
+  - name: ball
+    size: [0.03, 0.03, 0.03]
+    rgba: [0.15, 0.40, 0.95, 1.0]
+    visible: false
+    parts:
+      - {shape: sphere, radius: 0.015, tint: true}
+
+  - name: crate
+    size: [0.03, 0.03, 0.03]
+    rgba: [0.62, 0.42, 0.22, 1.0]
+    parts:
+      - {shape: box, size: [0.031, 0.031, 0.004], xyz: [0, 0, 0.009], rgba: [0.40, 0.26, 0.13, 1]}
+      - {shape: box, size: [0.031, 0.031, 0.004], xyz: [0, 0, -0.009], rgba: [0.40, 0.26, 0.13, 1]}
+
+  - name: stand
+    pickable: false
+    shape: cylinder
+    radius: 0.022
+    height: 0.035
+    rgba: [0.55, 0.57, 0.62, 1.0]
+
+  - name: pad
+    pickable: false
+    shape: cylinder
+    radius: 0.035
+    height: 0.035
+    rgba: [0.95, 0.75, 0.15, 1.0]
+
+  # --- the Moon and space: Astronaut rescue -----------------------------------
+  - name: moon_rock
+    label: moon rock
+    size: [0.03, 0.03, 0.03]
+    rgba: [0.62, 0.62, 0.60, 1.0]
+    visible: false
+    missions: [astronaut_rescue]
+    parts:
+      - {shape: sphere, radius: 0.015, xyz: [0.003, 0.002, -0.002], tint: true}
+      - {shape: sphere, radius: 0.012, xyz: [-0.007, -0.005, 0.004], rgba: [0.5, 0.5, 0.49, 1]}
+      - {shape: sphere, radius: 0.010, xyz: [0.001, -0.008, 0.008], tint: true}
+      - {shape: sphere, radius: 0.004, xyz: [0.012, 0.007, 0.007], rgba: [0.35, 0.35, 0.35, 1]}
+
+  - name: satellite
+    size: [0.03, 0.03, 0.03]
+    rgba: [0.85, 0.65, 0.2, 1.0]
+    visible: false
+    missions: [astronaut_rescue]
+    parts:
+      # A gold body, two blue solar panels out to the sides, a dish on top.
+      - {shape: box, size: [0.022, 0.022, 0.026], tint: true}
+      - {shape: box, size: [0.004, 0.034, 0.002], xyz: [0, 0.028, 0.002], rgba: [0.6, 0.6, 0.62, 1]}
+      - {shape: box, size: [0.004, 0.034, 0.002], xyz: [0, -0.028, 0.002], rgba: [0.6, 0.6, 0.62, 1]}
+      - {shape: box, size: [0.018, 0.026, 0.001], xyz: [0, 0.03, 0.002], rgba: [0.15, 0.3, 0.75, 1]}
+      - {shape: box, size: [0.018, 0.026, 0.001], xyz: [0, -0.03, 0.002], rgba: [0.15, 0.3, 0.75, 1]}
+      - {shape: cylinder, radius: 0.008, length: 0.002, xyz: [0, 0, 0.016], rgba: [0.92, 0.92, 0.92, 1]}
+      - {shape: sphere, radius: 0.002, xyz: [0, 0, 0.019], rgba: [1, 0.3, 0.2, 1], glow: true}
+
+  - name: astronaut
+    size: [0.03, 0.03, 0.03]
+    rgba: [0.96, 0.96, 0.96, 1]
+    visible: false
+    missions: [astronaut_rescue]
+    parts:
+      - {shape: box, size: [0.0165, 0.024, 0.021], xyz: [0, 0, 0.0015], rgba: [0.96, 0.96, 0.96, 1]}
+      - {shape: box, size: [0.0105, 0.0225, 0.0225], xyz: [-0.0128, 0, 0.003], rgba: [0.78, 0.79, 0.82, 1]}
+      - {shape: sphere, radius: 0.0102, xyz: [0, 0, 0.0203], rgba: [0.96, 0.96, 0.96, 1]}
+      - {shape: sphere, radius: 0.0072, xyz: [0.0051, 0, 0.0205], rgba: [0.85, 0.6, 0.12, 1], glow: true}
+      - {shape: box, size: [0.0067, 0.0067, 0.0195], xyz: [0, 0.0173, 0.009], rpy: [-0.7, 0, 0], rgba: [0.96, 0.96, 0.96, 1]}
+      - {shape: box, size: [0.0067, 0.0067, 0.0195], xyz: [0, -0.0173, 0.009], rpy: [0.7, 0, 0], rgba: [0.96, 0.96, 0.96, 1]}
+      - {shape: box, size: [0.0075, 0.0075, 0.018], xyz: [0, 0.0067, -0.0173], rpy: [-0.15, 0, 0], rgba: [0.96, 0.96, 0.96, 1]}
+      - {shape: box, size: [0.0075, 0.0075, 0.018], xyz: [0, -0.0067, -0.0173], rpy: [0.15, 0, 0], rgba: [0.96, 0.96, 0.96, 1]}
+      # The badge takes the colour: an astronaut of each team.
+      - {shape: box, size: [0.0006, 0.006, 0.0045], xyz: [0.0087, 0.0075, 0.006], rgba: [0.85, 0.15, 0.12, 1], tint: true}
+
+  - name: crater
+    pickable: false
+    shape: cylinder
+    radius: 0.035
+    height: 0.035
+    rgba: [0.55, 0.55, 0.53, 1.0]
+    missions: [astronaut_rescue, mars_sample]
+    parts:
+      # A rim round a dark floor.
+      - {shape: cylinder, radius: 0.036, length: 0.004, xyz: [0, 0, 0.0185], rgba: [0.68, 0.68, 0.66, 1]}
+      - {shape: cylinder, radius: 0.026, length: 0.001, xyz: [0, 0, 0.0205], rgba: [0.3, 0.3, 0.3, 1]}
+
+  # --- Mars: Mars sample return --------------------------------------------------
+  - name: mars_rock
+    label: mars rock
+    size: [0.03, 0.03, 0.03]
+    rgba: [0.55, 0.27, 0.16, 1.0]
+    visible: false
+    missions: [mars_sample]
+    parts:
+      - {shape: sphere, radius: 0.0155, xyz: [0.003, 0.002, -0.002], tint: true}
+      - {shape: sphere, radius: 0.012, xyz: [-0.008, -0.005, 0.004], rgba: [0.45, 0.22, 0.14, 1]}
+      - {shape: sphere, radius: 0.0105, xyz: [0.001, -0.009, 0.008], tint: true}
+
+  - name: crystal_rock
+    label: crystal rock
+    size: [0.03, 0.03, 0.03]
+    rgba: [0.42, 0.2, 0.14, 1.0]
+    visible: false
+    missions: [mars_sample]
+    parts:
+      - {shape: sphere, radius: 0.0163, xyz: [0.0039, 0.0026, -0.0026], rgba: [0.42, 0.2, 0.14, 1]}
+      - {shape: sphere, radius: 0.0137, xyz: [-0.0078, -0.0052, 0.0039], rgba: [0.36, 0.18, 0.14, 1]}
+      - {shape: sphere, radius: 0.0117, xyz: [0.0013, -0.0091, 0.0078], rgba: [0.47, 0.25, 0.17, 1]}
+      # The crystals take the colour.
+      - {shape: box, size: [0.0078, 0.0052, 0.0117], xyz: [0.0091, 0.0078, 0.0117], rpy: [0.5, 0.3, 0.7], rgba: [0.3, 0.85, 0.95, 1], glow: true, tint: true}
+      - {shape: box, size: [0.0052, 0.0039, 0.0078], xyz: [-0.0052, 0.0117, 0.013], rpy: [-0.4, 0.6, 0.1], rgba: [0.3, 0.85, 0.95, 1], glow: true, tint: true}
+
+  - name: sample_box
+    label: sample box
+    pickable: false
+    size: [0.05, 0.05, 0.065]
+    rgba: [0.86, 0.86, 0.84, 1.0]
+    missions: [mars_sample]
+    parts:
+      - {shape: box, size: [0.046, 0.046, 0.001], xyz: [0, 0, 0.0328], rgba: [0.83, 0.62, 0.22, 1], tint: true}
+      - {shape: box, size: [0.032, 0.032, 0.0006], xyz: [0, 0, 0.0334], rgba: [0.14, 0.14, 0.16, 1]}
+      - {shape: sphere, radius: 0.0025, xyz: [0.024, 0.018, 0.026], rgba: [0.2, 1, 0.3, 1], glow: true}
+
+  # --- Earth: Build the rocket ---------------------------------------------------
+  - name: engine
+    size: [0.03, 0.03, 0.03]
+    rgba: [0.3, 0.3, 0.32, 1]
+    visible: false
+    missions: [rocket_launch]
+    parts:
+      - {shape: cylinder, radius: 0.0145, length: 0.022, xyz: [0, 0, 0.004], rgba: [0.3, 0.3, 0.32, 1]}
+      - {shape: cylinder, radius: 0.009, length: 0.008, xyz: [0, 0, -0.011], rgba: [0.12, 0.12, 0.13, 1]}
+      - {shape: box, size: [0.01, 0.002, 0.016], xyz: [0.0134, 0.0134, -0.006], rpy: [0, 0, 0.7854], rgba: [0.82, 0.13, 0.1, 1], tint: true}
+      - {shape: box, size: [0.01, 0.002, 0.016], xyz: [-0.0134, 0.0134, -0.006], rpy: [0, 0, 2.3562], rgba: [0.82, 0.13, 0.1, 1], tint: true}
+      - {shape: box, size: [0.01, 0.002, 0.016], xyz: [-0.0134, -0.0134, -0.006], rpy: [0, 0, 3.927], rgba: [0.82, 0.13, 0.1, 1], tint: true}
+      - {shape: box, size: [0.01, 0.002, 0.016], xyz: [0.0134, -0.0134, -0.006], rpy: [0, 0, 5.4978], rgba: [0.82, 0.13, 0.1, 1], tint: true}
+
+  - name: fuel_tank
+    label: fuel tank
+    size: [0.03, 0.03, 0.03]
+    rgba: [0.94, 0.94, 0.92, 1]
+    visible: false
+    missions: [rocket_launch]
+    parts:
+      - {shape: cylinder, radius: 0.0145, length: 0.03, xyz: [0, 0, 0], rgba: [0.94, 0.94, 0.92, 1]}
+      - {shape: cylinder, radius: 0.0148, length: 0.003, xyz: [0, 0, 0.01], rgba: [0.08, 0.08, 0.08, 1]}
+      - {shape: cylinder, radius: 0.0148, length: 0.003, xyz: [0, 0, -0.01], rgba: [0.08, 0.08, 0.08, 1]}
+      - {shape: box, size: [0.0008, 0.008, 0.006], xyz: [0.0146, 0, 0], rgba: [0.15, 0.25, 0.65, 1], tint: true}
+
+  - name: capsule
+    size: [0.03, 0.03, 0.03]
+    rgba: [0.86, 0.87, 0.89, 1.0]
+    visible: false
+    missions: [rocket_launch]
+    parts:
+      - {shape: cylinder, radius: 0.0145, length: 0.01, xyz: [0, 0, -0.01], rgba: [0.86, 0.87, 0.89, 1]}
+      - {shape: cylinder, radius: 0.012, length: 0.008, xyz: [0, 0, -0.001], rgba: [0.86, 0.87, 0.89, 1]}
+      - {shape: cylinder, radius: 0.0085, length: 0.008, xyz: [0, 0, 0.007], rgba: [0.86, 0.87, 0.89, 1]}
+      - {shape: cylinder, radius: 0.005, length: 0.006, xyz: [0, 0, 0.0135], rgba: [0.86, 0.87, 0.89, 1]}
+      - {shape: sphere, radius: 0.004, xyz: [0, 0, 0.018], rgba: [0.82, 0.13, 0.1, 1], tint: true}
+      - {shape: cylinder, radius: 0.0012, length: 0.016, xyz: [0, 0, 0.029], rgba: [0.82, 0.13, 0.1, 1], tint: true}
+      - {shape: box, size: [0.001, 0.005, 0.004], xyz: [0.0121, 0, 0], rgba: [0.55, 0.85, 1, 1], glow: true}
+
+  - name: landing_pad
+    label: landing pad
+    pickable: false
+    shape: cylinder
+    radius: 0.035
+    height: 0.035
+    rgba: [0.55, 0.55, 0.53, 1.0]
+    missions: [rocket_launch, astronaut_rescue]
+    parts:
+      - {shape: cylinder, radius: 0.0356, length: 0.006, xyz: [0, 0, 0.008], rgba: [0.96, 0.78, 0.12, 1], tint: true}
+      - {shape: cylinder, radius: 0.0357, length: 0.004, xyz: [0, 0, 0.002], rgba: [0.08, 0.08, 0.08, 1]}

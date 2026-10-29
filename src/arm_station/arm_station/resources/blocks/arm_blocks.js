@@ -350,9 +350,14 @@
       this.sceneMeshes = new Map();
       this.scene.add(this.sceneGroup);
       for (const thing of state ? state.things : []) {
-        if (thing.visible === false) continue;
+        // Drawn only by its parts in the simulation (a rock, an astronaut):
+        // a rounded lump of its size here, as the stage has no parts. A
+        // hidden platform (a stand under decoration) is not drawn at all.
+        const lump = thing.visible === false;
+        if (lump && thing.kind !== 'block') continue;
         const [sx, sy, sz] = thing.size;
-        const geometry = thing.shape === 'cylinder'
+        const geometry = lump ? new T.IcosahedronGeometry(Math.max(sx, sy, sz) / 2, 1)
+          : thing.shape === 'cylinder'
           ? new T.CylinderGeometry(sx / 2, sx / 2, sz, 32).rotateX(Math.PI / 2)
           : new T.BoxGeometry(sx, sy, sz);
         const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({
@@ -973,7 +978,7 @@
             text: 'add a [COLOUR] [KIND] at forward [F] left [L] cm',
             arguments: {
               COLOUR: {type: Scratch.ArgumentType.STRING, menu: 'colours',
-                       defaultValue: 'red'},
+                       defaultValue: 'normal'},
               KIND: {type: Scratch.ArgumentType.STRING, menu: 'kinds',
                      defaultValue: 'block'},
               F: {type: Scratch.ArgumentType.NUMBER, defaultValue: 20},
@@ -1102,12 +1107,14 @@
           },
           colours: {
             acceptReporters: true,
-            items: ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink',
-                    'white', 'black', 'grey'],
+            items: ['normal', 'red', 'orange', 'yellow', 'green', 'blue', 'purple',
+                    'pink', 'white', 'black', 'grey'],
           },
+          // What the open mission offers first, then the everyday things
+          // (arm_gazebo's config/things.yaml, through the bridge).
           kinds: {
-            acceptReporters: false,
-            items: ['block', 'stand', 'pad'],
+            acceptReporters: true,
+            items: 'kindMenu',
           },
         },
       };
@@ -1115,6 +1122,14 @@
 
     thingMenu() {
       return thingItems();
+    }
+
+    kindMenu() {
+      const kinds = scene && scene.kinds && scene.kinds.length ? scene.kinds
+        : [{name: 'block', label: 'block'}, {name: 'ball', label: 'ball'},
+           {name: 'crate', label: 'crate'}, {name: 'stand', label: 'stand'},
+           {name: 'pad', label: 'pad'}];
+      return kinds.map((k) => ({text: k.label, value: k.name}));
     }
 
     move(args, util) {

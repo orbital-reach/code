@@ -403,7 +403,7 @@ is done.
 | set the light to [day/sunset/night/dark] | the twin's sun and fill light; night is dark enough to need the flashlight |
 | set the light colour to (colour) | a light of any colour |
 | turn the flashlight [on/off] | a spotlight in the gripper, shining where it points |
-| add a [red/...] [block/stand/pad] at forward (20) left (5) cm | a new thing, dropped onto whatever is there; named for its colour ("red block 2") |
+| add a [normal/red/...] [thing] at forward (20) left (5) cm | a new thing from the catalogue, dropped onto whatever is there; named for its colour ("red block 2"), "normal" keeps its own colours |
 | move the [thing] to forward () left () cm | a block or stand to a new place; a stand takes what is on it along |
 | make the [thing] colour (colour) | any thing a new colour |
 | remove the [thing] | not a held block, nor the goal's platform |
@@ -431,6 +431,27 @@ tower - point down, then for each block: move above it, down until the arm
 stops, close, move above the pad, open - and says so out loud. A third,
 under "when space key pressed", makes a night in space: the light down,
 the flashlight on, and a yellow block added on a stand to find.
+
+**What can be added** is `arm_gazebo/config/things.yaml`, one entry per
+thing, written as a scene file writes its things (a shape the rules read,
+parts that draw it). The list offers the open mission's own first, then
+the everyday ones; any can be added anywhere by name. A part marked
+`tint` takes the colour a program picks: a satellite's body, an
+astronaut's badge, a crystal rock's crystals.
+
+| Thing | Picked up? | Offered first in |
+|---|---|---|
+| block, ball, crate | yes | everywhere |
+| stand, pad | no: things stand on them | everywhere |
+| moon rock, satellite, astronaut | yes | Astronaut rescue |
+| crater | no | Astronaut rescue, Mars sample return |
+| landing pad | no | Build the rocket, Astronaut rescue |
+| mars rock, crystal rock | yes | Mars sample return |
+| sample box | no | Mars sample return |
+| engine, fuel tank, capsule | yes | Build the rocket |
+
+The astronaut, the crystal rock, the sample box, the rocket stages and the
+landing pad are copies of the missions' own; keep them alike by hand.
 
 **The world blocks work with no mission open too**: the first thing added
 starts a scene of the program's own. Everything they change - things,
@@ -654,6 +675,17 @@ TurboWarp on 8000.)
   The starter project, loaded with the extension, has its three programs.
 - `test_blocks.py` 106, `arm_gazebo` 148 (with the overlay's interfaces).
 
+**Sixth round, things to add** (2026-10-29, the same isolated setup):
+in Astronaut rescue a moon rock, satellite, astronaut ("astronaut 2": the
+mission has one), crater and ball, each on a new stand; in Mars sample
+return a Mars rock, crystal rock, engine, fuel tank and capsule. Each
+answered "Added the ..." and shows in the twin's frames as drawn. The
+list offered each mission's own first; "dragon" was refused with the
+list. `test_sim_scenes.py`: every pickable thing added on a stand, picked
+up, carried and stacked on the pad by the rules; every thing makes
+well-formed SDF; tint colours only the marked parts. `arm_gazebo` 178,
+`arm_station` 2045.
+
 ### 9.4 Not tried yet
 
 - **The world blocks from TurboWarp with the 3D stage** - only through a
@@ -840,6 +872,14 @@ TurboWarp on 8000.)
   failed setting fields the old message lacks. Caught before any twin ran;
   the imports are separate and the look fields set only where the message
   has them.
+- **A missing file killed the mission's scene.** The first catalogue
+  version read `config/things.yaml` from `install/`, where it did not yet
+  exist (a new file needs a build even in a symlinked package), and the
+  error went up through the service callback and ended `twin_scene` - the
+  scene with it, and every later block said there was no simulation. As
+  `twin_scene` is live from `src/`, the operator's next twin had the same
+  bug until `arm_gazebo` was built. An edit now never ends the node: any
+  error is answered as a sentence.
 - **A test client that blocks misses pings.** The world client took twin
   frames with a blocking subprocess, and the bridge closed it for a
   missed ping, as it would a hung TurboWarp. The frames are taken in an
