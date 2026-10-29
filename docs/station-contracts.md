@@ -436,8 +436,10 @@ port = logical camera name.
 rate, ~200 bytes, and no JPEG decode cost on the Pi.
 
 **Printed tags in a camera's pictures (D-042).** `arm_vision`'s `tag_detector`,
-one per camera and started by hand only for now, adds two topics beside the
-camera's own:
+one per camera, adds two topics beside the camera's own. Since D-052
+`run_station.sh` starts one for each `usb` or `net` camera in the `cameras`
+group, and the GUI subscribes to `tags` with that camera's pictures, to
+outline them on its tile:
 
 ```
 /cameras/<id>/tags        arm_interfaces/TagDetections   one per picture looked at, EMPTY when none in view

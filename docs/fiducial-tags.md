@@ -5,8 +5,12 @@
 > and on a private ROS domain with a synthetic camera. **EMPIRICAL**
 > (2026-10-29, the real overhead camera): the size test in section 9, one
 > hand-held run in a dim room, with no calibration, so tags read but are not
-> yet located. **FORWARD-LOOKING INTENT**: scan-to-learn and assisted mode
-> (sections 6 and 9), which nothing is built for yet beyond the detector.
+> yet located. **EMPIRICAL** (2026-10-29): the overhead camera's calibration
+> (section 10), and the camera tiles' outlines and scan card (section 11),
+> tested offscreen and on one real overhead picture with tags pasted in; not
+> yet seen on the station's own screen with a real tag. **FORWARD-LOOKING
+> INTENT**: the arm camera's calibration and mount, the card's words and
+> pictures, and assisted mode (sections 6 and 9).
 
 *D-042, started 2026-10-20.*
 
@@ -31,7 +35,8 @@ faces**. Two uses are planned:
 | What each tag is | `src/arm_vision/config/tags.yaml`: number, name, printed size, role. The only place a size is written |
 | Smallest tag that reads | **40 px across** through blur 1.5 and JPEG 80, synthetic (s4). Real camera: section 3 measures it |
 | Smallest tag that locates | **70-100 px**: at 72 px 3 tilts in 103 came out wrong (all flagged), at 100 px none; at 30 px the position can be 4% of the distance out (s4) |
-| Started by the station | no; by hand only |
+| Started by the station | **yes, since D-052**: `run_station.sh`, one per real camera (`wrist`, `overhead`, `side_left`), each logging to `/tmp/arm_station_tags_<id>.log` |
+| On the camera tiles | yellow outline: seen; green: big enough and still, tap it to scan; the card opens above the grid (s11) |
 
 ## 1. Why tags, and why these
 
@@ -353,7 +358,7 @@ What it says:
 - **Lighting is still untested**: the enclosure's coloured scenes (section
   8) are the next run of this table.
 
-### The plan this led to (operator, 2026-10-29). INTENT, nothing built
+### The plan this led to (operator, 2026-10-29). INTENT; steps 3 and 4 built the same day (s11, D-052)
 
 1. The fixed cameras find tags and their numbers, roughly.
 2. The arm takes its own camera close to each, **stops**, and reads the pose
@@ -430,8 +435,11 @@ up to 49 deg). Refitted on 20 resamplings of those 35: **fx 1323.0 +/- 5.9
 px (0.45%)**, cx +/- 4.4, cy +/- 3.0. fx 1322 at 1600 px wide is a 62.3
 degree horizontal view; the simulated camera assumes 62.2.
 
-**Not yet checked against a known distance.** The next test is the cube's
-tag at a measured distance from the lens, read with `tag_detector`.
+**Checked against a tape measure, by eye**: the operator put the cube's tag
+under the camera, compared the detector's "mm from the lens" with a
+measurement, and judged it "pretty accurate" (2026-10-29). No numbers were
+written down, so the error is still unmeasured; for assisted mode it wants a
+recorded test at several distances and across the picture.
 
 To redo it better: **stop and hold at each pose** (it is the blur, not the
 coverage, that cost run 2 its captures), and keep run 2's spread.
@@ -446,3 +454,65 @@ Two snags on the way, for whoever does the arm camera next:
 - **The tool wants raw images**; the cameras publish only JPEG, hence the
   `republish` above. That decode runs on the OptiPlex, which D-016 allows; it
   is the Pi that must not decode.
+
+## 11. On the camera tiles (D-052), 2026-10-29
+
+The operator's plan, step 3 (section 9), built. **What a student sees:** a
+tag in a camera's picture gets an outline on that camera's tile, with its
+name from `tags.yaml` above it ("Test cube"). **Yellow** while it is too
+small or moving; **green**, with "TAP TO SCAN", once it is at least 70 px
+across and its centre has stayed within a quarter of its own size for half
+a second. Tapping the green box opens a card above the camera grid: the
+name, and "Found by the Overhead camera, 23 cm away" (the distance only
+from a calibrated camera). CLOSE hides it. A tap on a thumbnail's tag brings
+that camera up into the grid first, as any tap on a thumbnail does.
+
+**Where it lives:** `arm_station/cameras/tags.py` (the view the bridge
+hands over, and `ScanJudge`, the yellow-or-green rule), the outlines and
+tap in `CameraTile`, the card and `scan()` in `CamerasPanel`
+(`ui/camera_view.py`). The bridge subscribes to `/cameras/<id>/tags` with
+the camera's pictures. `run_station.sh` starts one `tag_detector` per
+`usb`/`net` camera in the `cameras` group.
+
+**Why 70 px:** it is where the real overhead camera placed every tag it saw
+(section 9: 70 to 100 px). A tag the overhead camera sees from 3 ft is
+about 45 px, so it shows yellow there, as the plan has it: the fixed
+cameras find, the arm camera comes close and scans. `SCAN_MIN_PX` is the
+one number to change if that turns out wrong.
+
+**What it costs:** one detector on the real overhead camera, 1600x1200,
+about 8.8 pictures a second, used **29% of one core** of the OptiPlex's 6
+(20 s, from `/proc/<pid>/stat`, 2026-10-29). Three cameras, ESTIMATED at
+three times that.
+
+**Tested:** `arm_station/test/test_camera_tags.py`, 22 tests, offscreen:
+the rule, the message's translation, the names, green and yellow pixels
+where the tags are, the outlines turning with a flipped picture, going when
+the detector falls silent or the camera to STANDBY, which taps land, and
+the card. Negative controls on a copy, after the unbroken copy passed: no
+flip, no picture offset in the tap test, no wait for stillness, no
+stillness check, no staleness, and scanning an unready tag were each
+caught. The offset one at first was not, because the test tile was the
+picture's own shape; it is wider now. Then one real overhead picture with
+two tags pasted in (110 px and 50 px), the real detector, and the new panel
+rendered offscreen: the big one green, the small one yellow, and the card.
+**Not yet seen on the station's screen with a real tag**, and the arm
+camera, which the plan scans with, has no calibration, so its cards give no
+distance.
+
+**A trap re-hit on the way**, the rclpy signal one (CLAUDE.md's table): the
+detector, stopped with SIGINT while a picture was in hand, ended its log in
+
+```
+rclpy._rclpy_pybind11.RCLError: Failed to publish: publisher's context is invalid, at ./src/rcl/publisher.c:423
+```
+
+and exit 1. The station stops its detectors with SIGTERM at every close.
+`tag_detector` now takes the signals itself (`SignalHandlerOptions.NO`, as
+`panel_driver` does). `test_the_detector_stops_cleanly_while_pictures_arrive`
+signals a real one mid-stream; against the old code its SIGTERM case failed
+in 6 runs of 7. A race: a pass is likely, not certain, proof.
+
+**Next:** the arm camera's calibration and mount (section 9); then the card's
+own words and pictures, teacher content under `$ARM_STATION_DATA`
+(section 6); a mission step that completes on a scan.

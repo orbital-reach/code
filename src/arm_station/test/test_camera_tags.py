@@ -1,0 +1,315 @@
+"""Printed tags on the camera tiles (D-052): judged, drawn, tapped, carded.
+
+The judge is pure and takes the time as an argument; the tiles and panel step
+a clock rather than sleeping, as test_camera_view.py does. Pictures are plain
+colour, with the detector's view handed straight in: what the detector finds
+is arm_vision's business and its own tests'.
+"""
+
+from pathlib import Path
+
+import pytest
+from PyQt5.QtCore import QPoint, Qt
+from PyQt5.QtGui import QColor, QImage
+from PyQt5.QtTest import QTest
+
+from arm_station.cameras import registry as reg
+from arm_station.cameras import tags as tv
+from arm_station.ui.camera_view import (TAG_READY_COLOUR, TAG_SEEN_COLOUR,
+                                        CamerasPanel, CameraTile)
+
+TAGS_YAML = Path(__file__).resolve().parents[2] / 'arm_vision' / 'config' / 'tags.yaml'
+WIDTH, HEIGHT = 320, 240
+
+
+class Clock:
+    def __init__(self):
+        self.now = 500.0
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += seconds
+
+
+def square(tag_id, x, y, side, distance=None):
+    corners = ((x, y), (x + side, y), (x + side, y + side), (x, y + side))
+    return tv.SeenTag(id=tag_id, corners=corners, side_px=float(side),
+                      distance_m=distance)
+
+
+def view(*tags):
+    return tv.TagView(width=WIDTH, height=HEIGHT, tags=tuple(tags))
+
+
+def picture():
+    image = QImage(WIDTH, HEIGHT, QImage.Format_RGB888)
+    image.fill(0x202020)
+    return image
+
+
+def settle(qapp, widget):
+    # Twice: a layout measured after one pass reads the old one
+    # (station-gui-testing.md s4).
+    widget.show()
+    for _ in range(3):
+        qapp.processEvents()
+
+
+def coloured(pixmap, colour, where=None):
+    """Count the pixels of `colour` in a pixmap, or in one (x0, y0, x1, y1) part of it."""
+    image = pixmap.toImage()
+    x0, y0, x1, y1 = where or (0, 0, image.width(), image.height())
+    want = QColor(colour)
+    n = 0
+    for y in range(y0, y1, 2):
+        for x in range(x0, x1, 2):
+            c = QColor(image.pixel(x, y))
+            if (abs(c.red() - want.red()) < 30 and abs(c.green() - want.green()) < 30
+                    and abs(c.blue() - want.blue()) < 30):
+                n += 1
+    return n
+
+
+# --- the judge --------------------------------------------------------------
+
+def feed(judge, frames, start=0.0):
+    """Views ten a second, the detector's rate; returns each answer."""
+    return [judge.update(v, start + 0.1 * n) for n, v in enumerate(frames)]
+
+
+def test_a_big_still_tag_is_ready_after_half_a_second_and_not_before():
+    answers = feed(tv.ScanJudge(), [view(square(501, 100, 80, 80))] * 6)
+    assert answers[:5] == [frozenset()] * 5          # 0.0 to 0.4 s
+    assert answers[5] == {501}                        # 0.5 s
+
+
+def test_a_small_tag_is_never_ready():
+    judge = tv.ScanJudge()
+    tag = square(501, 100, 80, 50)
+    for step in range(20):
+        assert judge.update(view(tag), step * 0.1) == frozenset()
+
+
+def test_a_moving_tag_is_not_ready():
+    judge = tv.ScanJudge()
+    for step in range(20):
+        # 30 px a tenth of a second: a camera swept past it.
+        tag = square(501, 10 + 30 * (step % 7), 80, 80)
+        assert judge.update(view(tag), step * 0.1) == frozenset()
+
+
+def test_a_little_wobble_is_still():
+    judge = tv.ScanJudge()
+    for step in range(6):
+        ready = judge.update(view(square(501, 100 + (step % 2) * 5, 80, 80)), step * 0.1)
+    assert ready == {501}
+
+
+def test_one_missed_picture_does_not_start_over_and_a_long_gap_does():
+    judge = tv.ScanJudge()
+    tag = square(501, 100, 80, 80)
+    missed = [view(tag), view(tag), view(), view(tag), view(tag), view(tag)]
+    assert feed(judge, missed)[-1] == {501}
+    gone = [view()] * 10 + [view(tag)] * 6
+    answers = feed(judge, gone, start=0.6)
+    assert answers[10] == frozenset()                 # back after 1 s: from scratch
+    assert answers[15] == {501}
+
+
+def test_each_tag_is_judged_on_its_own():
+    big, small = square(501, 10, 10, 90), square(503, 200, 100, 40)
+    assert feed(tv.ScanJudge(), [view(big, small)] * 7)[-1] == {501}
+
+
+# --- from the message, and the names ------------------------------------------
+
+def test_a_detector_message_becomes_a_view_with_distances():
+    from arm_interfaces.msg import TagDetection, TagDetections
+    msg = TagDetections()
+    msg.width, msg.height = 1600, 1200
+    placed, bare = TagDetection(), TagDetection()
+    placed.id, placed.side_px, placed.has_pose = 501, 88.0, True
+    placed.corners_x, placed.corners_y = [1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]
+    placed.pose.position.x, placed.pose.position.y, placed.pose.position.z = 0.12, 0.0, 0.16
+    bare.id = 7
+    msg.tags = [placed, bare]
+    out = tv.view_from_msg(msg)
+    assert (out.width, out.height) == (1600, 1200)
+    first, second = out.tags
+    assert first.id == 501 and first.side_px == 88.0
+    assert first.corners == ((1.0, 5.0), (2.0, 6.0), (3.0, 7.0), (4.0, 8.0))
+    assert first.distance_m == pytest.approx(0.20)
+    assert second.distance_m is None
+
+
+def test_the_topic_is_beside_the_cameras_own():
+    assert tv.tags_topic(reg.Camera(id='wrist', label='Wrist')) == '/cameras/wrist/tags'
+
+
+def test_names_come_from_arm_visions_catalog():
+    names = tv.load_names(TAGS_YAML)
+    assert names[501] == 'test cube'
+    assert tv.label(501, names) == 'Test cube'
+    assert tv.label(9, names) == 'Tag 9'
+
+
+def test_a_missing_catalog_costs_only_the_names(tmp_path):
+    assert tv.load_names(tmp_path / 'nowhere.yaml') == {}
+    (tmp_path / 'bad.yaml').write_text('tags: [unclosed')
+    assert tv.load_names(tmp_path / 'bad.yaml') == {}
+
+
+# --- one tile ---------------------------------------------------------------
+
+@pytest.fixture
+def tile(qapp):
+    tile = CameraTile(reg.Camera(id='wrist', label='Wrist'))
+    tile._clock = Clock()
+    # Wider than the picture, so it is centred with room each side and a
+    # tap test that forgot that offset would miss.
+    tile.resize(WIDTH * 3, HEIGHT * 2 + 40)
+    settle(qapp, tile)
+    tile.set_frame(picture())
+    return tile
+
+
+def test_a_ready_tag_is_outlined_green_and_a_seen_one_yellow(tile):
+    tile.set_tags(view(square(501, 20, 20, 80), square(503, 200, 120, 60)), {501})
+    assert tile.shown_tags() == {501: True, 503: False}
+    drawn = tile.picture.pixmap()
+    w, h = drawn.width(), drawn.height()
+    # 501 is in the top-left quarter, 503 in the bottom-right.
+    assert coloured(drawn, TAG_READY_COLOUR, (0, 0, w // 2, h // 2)) > 20
+    assert coloured(drawn, TAG_SEEN_COLOUR, (w // 2, h // 2, w, h)) > 20
+    assert coloured(drawn, TAG_READY_COLOUR, (w // 2, h // 2, w, h)) == 0
+
+
+def test_the_outlines_turn_with_a_flipped_picture(tile):
+    tile.set_flipped(True)
+    tile.set_tags(view(square(501, 20, 20, 80)), {501})
+    drawn = tile.picture.pixmap()
+    w, h = drawn.width(), drawn.height()
+    assert coloured(drawn, TAG_READY_COLOUR, (0, 0, w // 2, h // 2)) == 0
+    assert coloured(drawn, TAG_READY_COLOUR, (w // 2, h // 2, w, h)) > 20
+
+
+def test_outlines_go_when_the_detector_falls_silent(tile):
+    tile.set_tags(view(square(501, 20, 20, 80)), {501})
+    tile._clock.advance(tv.TAGS_STALE_S + 0.1)
+    tile.set_frame(picture())
+    assert tile.shown_tags() == {}
+    assert coloured(tile.picture.pixmap(), TAG_READY_COLOUR) == 0
+
+
+def test_standby_forgets_the_tags(tile):
+    tile.set_tags(view(square(501, 20, 20, 80)), {501})
+    tile.set_standby()
+    tile.set_frame(picture())
+    assert tile.shown_tags() == {}
+
+
+def where_on_tile(tile, x, y):
+    """A picture pixel's place in the tile, unflipped."""
+    drawn = tile.picture.pixmap()
+    scale = drawn.width() / WIDTH
+    ox = (tile.picture.width() - drawn.width()) / 2
+    oy = (tile.picture.height() - drawn.height()) / 2
+    return QPoint(int(tile.picture.x() + ox + x * scale),
+                  int(tile.picture.y() + oy + y * scale))
+
+
+def test_only_a_green_box_answers_a_tap(tile):
+    tile.set_tags(view(square(501, 20, 20, 80), square(503, 200, 120, 60)), {501})
+    assert tile.tag_at(where_on_tile(tile, 60, 60)) == 501
+    assert tile.tag_at(where_on_tile(tile, 230, 150)) is None
+    assert tile.tag_at(where_on_tile(tile, 160, 200)) is None
+
+
+def test_tapping_a_green_box_says_which_tag_and_elsewhere_is_a_plain_click(tile):
+    tile.set_tags(view(square(501, 20, 20, 80)), {501})
+    tags, clicks = [], []
+    tile.tag_clicked.connect(lambda cid, tid: tags.append((cid, tid)))
+    tile.clicked.connect(clicks.append)
+    QTest.mouseClick(tile, Qt.LeftButton, pos=where_on_tile(tile, 60, 60))
+    QTest.mouseClick(tile, Qt.LeftButton, pos=where_on_tile(tile, 250, 200))
+    assert tags == [('wrist', 501)]
+    assert clicks == ['wrist']
+
+
+# --- the panel and its card ---------------------------------------------------
+
+@pytest.fixture
+def panel(qapp):
+    cams = [reg.Camera(id=f'cam_{n}', label=f'Cam {n}') for n in range(4)]
+    cams.append(reg.Camera(id='wrist', label='Wrist'))
+    panel = CamerasPanel(cams, tag_names={501: 'test cube'})
+    panel._clock = Clock()
+    return panel
+
+
+def hold(panel, camera_id, *tags, seconds=0.6):
+    """Send the same view for `seconds`, ten a second, the detector's rate."""
+    for _ in range(int(seconds * 10) + 1):
+        panel.set_tags(camera_id, view(*tags))
+        panel._clock.advance(0.1)
+
+
+def test_a_held_tag_can_be_scanned_and_its_card_says_what_and_where(panel):
+    hold(panel, 'cam_0', square(501, 20, 20, 80, distance=0.412))
+    seen = []
+    panel.tag_scanned.connect(lambda cid, tid: seen.append((cid, tid)))
+    assert panel.scan('cam_0', 501)
+    assert seen == [('cam_0', 501)]
+    assert panel.scanned == ('cam_0', 501)
+    assert not panel.scan_card.isHidden()
+    assert panel.scan_title.text() == 'Test cube'
+    assert panel.scan_text.text() == 'Found by the Cam 0 camera, 41 cm away.'
+
+
+def test_without_a_calibration_the_card_gives_no_distance(panel):
+    hold(panel, 'cam_0', square(501, 20, 20, 80))
+    assert panel.scan('cam_0', 501)
+    assert panel.scan_text.text() == 'Found by the Cam 0 camera.'
+
+
+def test_a_tag_not_yet_ready_cannot_be_scanned(panel):
+    panel.set_tags('cam_0', view(square(501, 20, 20, 80)))
+    assert not panel.scan('cam_0', 501)
+    assert not panel.scan('cam_0', 77)
+    assert panel.scan_card.isHidden()
+
+
+def test_close_hides_the_card(panel):
+    hold(panel, 'cam_0', square(501, 20, 20, 80))
+    panel.scan('cam_0', 501)
+    panel.scan_close.click()
+    assert panel.scan_card.isHidden()
+    assert panel.scanned is None
+
+
+def test_a_tap_on_a_thumbnails_tag_brings_it_up_rather_than_scanning(panel):
+    assert 'wrist' in panel.strip_ids()
+    hold(panel, 'wrist', square(501, 20, 20, 80))
+    panel._on_tag_clicked('wrist', 501)
+    assert panel.grid_ids()[0] == 'wrist'
+    assert panel.scanned is None
+    panel._on_tag_clicked('wrist', 501)
+    assert panel.scanned == ('wrist', 501)
+
+
+def test_a_camera_going_to_standby_starts_its_tags_over(panel):
+    hold(panel, 'cam_0', square(501, 20, 20, 80))
+
+    class AllDead:
+        def is_live(self, _):
+            return False
+
+        def is_stalled(self, _):
+            return False
+
+    panel.apply_liveness(AllDead())
+    assert not panel.scan('cam_0', 501)
+    panel.set_tags('cam_0', view(square(501, 20, 20, 80)))
+    assert not panel.scan('cam_0', 501)

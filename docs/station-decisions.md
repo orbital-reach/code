@@ -2913,8 +2913,36 @@ after a wait has run a while).
 ### D-052 · Printed tags on the camera tiles: outlined, and a green one is a button that opens its card
 *2026-10-29*
 
-STUB, to claim the number: the entry follows with the build. The operator's
-plan (`fiducial-tags.md` s9): the camera tiles outline each tag they see,
-yellow while too small or moving, green once it can be scanned; a green box
-is a button, labelled with the tag's name, that opens that object's card.
-The station starts one `tag_detector` per real camera.
+The operator, after the overhead camera's size test and calibration: "can we
+incorporate into gui now?", on their plan (`fiducial-tags.md` s9): the
+camera tiles outline each tag they see, yellow while too far or moving,
+green when it can be scanned, each green box its own button labelled with
+its name, and a scan opens that object's card.
+
+- **The station starts the detectors.** `run_station.sh` starts one
+  `tag_detector` per `usb` or `net` camera in the `cameras` group of
+  `cameras.yaml`, and `kill_sim.sh` reaps them by name. Not the simulation
+  views: nothing in the sims carries a tag yet.
+- **The tiles draw what `/cameras/<id>/tags` says**, on the scaled picture
+  after the flip, and stop drawing 1 s after the detector's last word.
+- **Green is 70 px across and still for half a second**
+  (`cameras/tags.py`, `ScanJudge`): where the real overhead camera placed
+  every tag (s9), and long enough that a camera swept past does not light
+  one. A missed picture does not start a tag over; gone for over 0.3 s does.
+- **A scan is a tap on a green box**, `CamerasPanel.scan()` the plain method
+  behind it. The card opens above the camera grid, where the tap was, not in
+  the mission pane, which may not be open. It says the name and which camera
+  found it, and how far, from a calibrated camera.
+
+**Rejected:** a card in the mission pane for now (s6's idea, with LISTEN),
+because the mission pane is shut on the welcome page and a tap has to
+answer where the child is looking; scanning any tag in view (a camera waved
+round the room would "discover" everything, s6); the detector inside the
+GUI (it is a node with its own topic, so missions and assisted mode can use
+the same findings).
+
+**Would be overturned by:** green coming too late or too early on the arm
+camera (then `SCAN_MIN_PX` or `STEADY_S`); the station host short of CPU
+with three detectors (one is 29% of a core; then a lower `max_rate_hz`, or
+detectors only for the cameras on screen); cards wanted in the mission pane
+once missions use scans.

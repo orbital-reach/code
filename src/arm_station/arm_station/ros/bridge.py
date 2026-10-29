@@ -20,8 +20,9 @@ from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState, Joy
 from std_msgs.msg import Bool, Empty, String
 from visualization_msgs.msg import MarkerArray
 
-from arm_interfaces.msg import LightScene
+from arm_interfaces.msg import LightScene, TagDetections
 from arm_station.cameras import registry as camera_registry
+from arm_station.cameras import tags as tag_views
 from arm_station.cameras.scene import SIM_SCENE_TOPIC
 from arm_station.control import joints as arm_joints
 from arm_station.health import codes
@@ -117,6 +118,9 @@ class StationBridge(QObject):
     # second, never the first - contracts section 5.
     camera_frame = pyqtSignal(str, object)
     camera_info = pyqtSignal(str)
+    # (camera id, cameras.tags.TagView): what tag_detector found in one of
+    # that camera's pictures (D-052). Empty views too: they clear the boxes.
+    camera_tags = pyqtSignal(str, object)
     # A code from power/sequence.py, as camera_pi_power reports it.
     camera_pi_power_changed = pyqtSignal(str)
     # A code from power/arm_sequence.py, as arm_power reports it.
@@ -401,7 +405,15 @@ class StationBridge(QObject):
             CameraInfo, camera.info_topic,
             lambda msg, cid=camera.id: self.camera_info.emit(cid),
             CAMERA_QOS)
-        return image, info
+        # tag_detector's findings (D-052). Subscribed and dropped with the
+        # camera's group like its pictures; a tags subscription costs Gazebo
+        # nothing, since no sensor is behind it.
+        found = self._node.create_subscription(
+            TagDetections, tag_views.tags_topic(camera),
+            lambda msg, cid=camera.id:
+                self.camera_tags.emit(cid, tag_views.view_from_msg(msg)),
+            CAMERA_QOS)
+        return image, info, found
 
     def _spin(self) -> None:
         try:

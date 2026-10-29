@@ -2470,12 +2470,18 @@ locates a part; a child holds forward or back). `docs/fiducial-tags.md`.
 
 - [x] `arm_vision`: `tag_detector` on `/cameras/<id>/tags`, the catalog
   `tags.yaml`, and `make_tag_sheet`'s size test sheet
-- [ ] **The size test on the real overhead camera** (`fiducial-tags.md`
-  s3): print, check the 100 mm bar, lay it on the floor, read the log.
-  Needs the user and the cameras on
-- [ ] Calibrate the overhead camera; its `camera_info_url` on the Pi
-- [ ] Scan-to-learn: an object catalog of pictures and words, the card in
-  the mission pane, a scan step in missions; the wrist camera's bracket
+- [x] The size test on the real overhead camera (`fiducial-tags.md` s9,
+  2026-10-29)
+- [x] Calibrate the overhead camera, at 1600x1200; its file found by
+  `cameras.launch.py` per camera and size (s10, 2026-10-29)
+- [x] **The camera tiles (D-052)**: yellow and green outlines, a tap on a
+  green one opens its card above the grid; the station starts a detector
+  per real camera (s11, 2026-10-29). Offscreen-tested; not yet seen on the
+  station's screen with a real tag
+- [ ] The arm camera: calibrate it, and its mount on the flange in the
+  description (s9's measurements)
+- [ ] Scan-to-learn's content: an object catalog of pictures and words for
+  the card, under `$ARM_STATION_DATA`; a scan step in missions
 - [ ] Assisted mode: an anchor tag, an object-poses topic fed by Gazebo
   first, `/joy` buttons 3-5
 

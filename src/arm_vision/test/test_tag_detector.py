@@ -6,6 +6,13 @@ so nothing joins a ROS graph (the way arm_lidar's tests run cloud_builder).
 Pictures come from conftest: a tag warped to where a camera with CAMERA_K
 would see it, so its true distance is known.
 """
+import os
+import random
+import signal
+import subprocess
+import sys
+import time
+
 from conftest import CAMERA_K, facing, HEIGHT, load, picture, PKG, WIDTH
 import cv2
 import numpy as np
@@ -275,3 +282,70 @@ def test_the_transport_comes_from_cameras_yaml(det):
     assert det.camera_transport(CAMERAS_YAML, 'sim_overhead') == 'raw'
     with pytest.raises(ValueError, match='no camera'):
         det.camera_transport(CAMERAS_YAML, 'nowhere')
+
+
+# --- stopping ----------------------------------------------------------------
+
+FEEDER = """
+import sys, time
+import numpy as np
+import rclpy
+from sensor_msgs.msg import Image
+rclpy.init()
+node = rclpy.create_node('fake_sim_overhead')
+pub = node.create_publisher(Image, '/cameras/sim_overhead/image_raw', 1)
+img = np.load(sys.argv[1])
+msg = Image()
+msg.height, msg.width = img.shape
+msg.encoding, msg.step, msg.data = 'mono8', img.shape[1], img.tobytes()
+while True:
+    pub.publish(msg)
+    time.sleep(0.005)
+"""
+
+
+@pytest.mark.parametrize('signum', ['SIGINT', 'SIGTERM'])
+def test_the_detector_stops_cleanly_while_pictures_arrive(tmp_path, tags, signum):
+    """A real tag_detector from src/, looking at pictures, then signalled.
+
+    Under rclpy's own handlers the signal shut the context down mid-picture
+    and its publish() raised "publisher's context is invalid": a traceback
+    and exit 1. Seen once with SIGINT on the real overhead camera
+    (2026-10-29); against that code this test's SIGTERM case, the signal the
+    station stops its detectors with (D-052), failed in 6 runs of 7 and its
+    SIGINT case passed in all 7. A race, so a pass here is likely, not
+    certain, proof. Private domain, localhost only.
+    """
+    img, _ = picture(tags, 503, 0.030, facing(), [0.0, 0.0, 0.5])
+    np.save(tmp_path / 'pic.npy', img)
+    (tmp_path / 'feeder.py').write_text(FEEDER)
+    env = dict(os.environ, ROS_DOMAIN_ID=str(random.randint(150, 200)),
+               ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST',
+               PYTHONPATH=f'{PKG}:{os.environ.get("PYTHONPATH", "")}')
+    env.pop('FASTRTPS_DEFAULT_PROFILES_FILE', None)
+    feeder = subprocess.Popen([sys.executable, str(tmp_path / 'feeder.py'),
+                               str(tmp_path / 'pic.npy')], env=env)
+    log = tmp_path / 'detector.log'
+    try:
+        with open(log, 'w') as out:
+            detector = subprocess.Popen(
+                [sys.executable, '-c',
+                 'import arm_vision.tag_detector as d; '
+                 f'assert {str(PKG)!r} in d.__file__, d.__file__; d.main()',
+                 '--ros-args', '-p', 'camera:=sim_overhead', '-p', 'report_period_s:=1.0',
+                 # No rate cap, and pictures faster than it can look: always
+                 # mid-picture when the signal lands, where the race was.
+                 '-p', 'max_rate_hz:=0.0'],
+                env=env, stdout=out, stderr=subprocess.STDOUT)
+        deadline = time.monotonic() + 30
+        while '#503 30 mm: 1' not in log.read_text() and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert '#503 30 mm: 1' in log.read_text(), log.read_text()
+        detector.send_signal(getattr(signal, signum))
+        code = detector.wait(timeout=10)
+    finally:
+        feeder.kill()
+        feeder.wait()
+    text = log.read_text()
+    assert code == 0, text
+    assert 'Traceback' not in text, text

@@ -516,6 +516,19 @@ def test_the_reaper_knows_the_stations_own_processes(tmp_path, executable):
         node.wait()
 
 
+def test_the_reaper_knows_the_tag_detectors(tmp_path):
+    """run_station.sh starts one per camera with `ros2 run` (D-052), the same trap."""
+    node_path = tmp_path / 'install' / 'arm_vision' / 'lib' / 'arm_vision' / 'tag_detector'
+    node_path.parent.mkdir(parents=True)
+    node_path.write_text('import time\ntime.sleep(60)\n')
+    node = subprocess.Popen(['python3', str(node_path)])
+    try:
+        assert node.pid in reaper_matches()
+    finally:
+        node.kill()
+        node.wait()
+
+
 def test_closing_the_terminal_window_still_reaps(tmp_path):
     """THE teardown test. Closing the window is how a session usually ends.
 

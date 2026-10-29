@@ -30,16 +30,28 @@ cameras on the side being shown.
 whatever rate frames arrive. Four live feeds scaled and blitted every frame is
 the most expensive thing this station does, and the strip is peripheral vision -
 nobody is judging a grasp from a 112-pixel thumbnail.
+
+**Printed tags are outlined on the tiles (D-052)**: yellow while a tag is too
+small or moving, green once it can be scanned (`cameras/tags.py` has the
+rule). A tap on a green one is a scan, and opens that object's card above
+the grid. `scan()` is the plain method, and the tap is one caller of it, as
+with `swap()`. The outlines are drawn on the scaled copy, after the flip, so
+they turn with the picture.
 """
 
-from PyQt5.QtCore import QMimeData, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QDrag, QImage, QPixmap, QTransform
+import time
+
+from PyQt5.QtCore import QMimeData, QPointF, QRectF, QSize, Qt, pyqtSignal
+from PyQt5.QtGui import (QColor, QDrag, QFont, QImage, QPainter, QPen, QPixmap,
+                         QPolygonF, QTransform)
 from PyQt5.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFrame,
                              QGridLayout, QHBoxLayout, QLabel, QMessageBox,
                              QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
+from arm_station.cameras import tags as tag_views
 from arm_station.cameras.registry import GROUP_CAMERAS, GROUP_SIMULATION
 from arm_station.power import sequence as power
+from arm_station.ui.theme import PALETTE
 
 STANDBY_TEXT = 'STANDBY'
 WAITING_TEXT = 'WAITING'
@@ -124,6 +136,19 @@ FLIP_TIP = 'Flip this picture upside down'
 FLIP_BACK_TIP = 'Show this picture the usual way up'
 UPSIDE_DOWN = QTransform().rotate(180)
 
+# Printed tags (D-052). Yellow: seen, not yet scannable. Green: tap to scan.
+# The theme's warn and ok, painted rather than styled, as icons.py does.
+TAG_SEEN_COLOUR = QColor(PALETTE['warn'])
+TAG_READY_COLOUR = QColor(PALETTE['ok'])
+TAG_LABEL_BACK = QColor(PALETTE['bg_deep'])
+TAG_LABEL_BACK.setAlpha(190)
+TAG_READY_SUFFIX = '  -  TAP TO SCAN'
+# Below this width a tile is a thumbnail: outlines, but no words.
+TAG_LABEL_MIN_WIDTH = 240
+# Slack round a green box for a finger, in screen pixels.
+TAG_HIT_SLACK = 12
+SCAN_CLOSE_TEXT = 'CLOSE'
+
 
 class CameraTile(QFrame):
     """One camera: its picture, or why there is no picture.
@@ -134,6 +159,8 @@ class CameraTile(QFrame):
     """
 
     clicked = pyqtSignal(str)
+    # (camera id, tag number): a tap landed on a green tag's box.
+    tag_clicked = pyqtSignal(str, int)
     enlarge_toggled = pyqtSignal(str)
     # (dragged camera id, the camera it was dropped on)
     dropped_on = pyqtSignal(str, str)
@@ -146,6 +173,14 @@ class CameraTile(QFrame):
         self._state = STANDBY_TEXT
         self._flipped = False
         self._press_at = None
+        # The detector's last view, which of its tags are ready, their names,
+        # and when it came; and where the green boxes were last drawn.
+        self._tags = None
+        self._ready = frozenset()
+        self._names = {}
+        self._tags_at = None
+        self._clock = time.monotonic
+        self._hits = []
         # Both ends of a drag: every tile can be picked up and every tile can
         # be dropped onto, which is what makes "swap" the only operation.
         self.setAcceptDrops(True)
@@ -248,7 +283,35 @@ class CameraTile(QFrame):
         """
         self._image = None
         self._state = STANDBY_TEXT
+        self._tags = None
         self._render()
+
+    def set_tags(self, view, ready=frozenset(), names=None) -> None:
+        """The detector's latest view of this camera, and which tags are ready."""
+        self._tags = view
+        self._ready = frozenset(ready)
+        if names is not None:
+            self._names = names
+        self._tags_at = self._clock()
+        self._render()
+
+    def shown_tags(self) -> dict:
+        """Tag number -> True if drawn green, False if yellow. What is on screen."""
+        if not self._tags_fresh():
+            return {}
+        return {tag.id: tag.id in self._ready for tag in self._tags.tags}
+
+    def tag_at(self, pos):
+        """The green tag under a point in the tile, or None."""
+        here = QPointF(pos) - QPointF(self.picture.pos())
+        for rect, tag_id in self._hits:
+            if rect.contains(here):
+                return tag_id
+        return None
+
+    def _tags_fresh(self) -> bool:
+        return (self._tags is not None and self._image is not None
+                and self._clock() - self._tags_at <= tag_views.TAGS_STALE_S)
 
     def set_waiting(self) -> None:
         """Info is arriving, pictures are not. Keeps the last frame."""
@@ -281,7 +344,11 @@ class CameraTile(QFrame):
     def mouseReleaseEvent(self, event):                          # noqa: N802
         if self._press_at is not None:
             self._press_at = None
-            self.clicked.emit(self.camera_id)
+            tag_id = self.tag_at(event.pos())
+            if tag_id is not None:
+                self.tag_clicked.emit(self.camera_id, tag_id)
+            else:
+                self.clicked.emit(self.camera_id)
 
     def _start_drag(self) -> None:
         payload = QMimeData()
@@ -311,6 +378,7 @@ class CameraTile(QFrame):
         self.dropped_on.emit(dragged, self.camera_id)
 
     def _render(self) -> None:
+        self._hits = []
         if self._image is None:
             self.picture.setPixmap(QPixmap())
             self.picture.setText(self._state or STANDBY_TEXT)
@@ -321,6 +389,7 @@ class CameraTile(QFrame):
             if self._flipped:
                 # A half turn is exact, so no smoothing is wanted.
                 scaled = scaled.transformed(UPSIDE_DOWN, Qt.FastTransformation)
+            self._draw_tags(scaled)
             self.picture.setText('')
             self.picture.setPixmap(scaled)
             self.picture.setProperty('state', self._state)
@@ -330,6 +399,58 @@ class CameraTile(QFrame):
         self.caption.setText(
             self.camera.label if not self._state
             else f'{self.camera.label}  -  {self._state}')
+
+    def _draw_tags(self, pixmap) -> None:
+        """Outline each tag on the scaled picture, and note where the green ones are."""
+        if not self._tags_fresh() or not self._tags.tags or not self._tags.width:
+            return
+        sw, sh = pixmap.width(), pixmap.height()
+        sx, sy = sw / self._tags.width, sh / max(self._tags.height, 1)
+        # QLabel centres its pixmap; the hit boxes are kept in label pixels.
+        ox = (self.picture.width() - sw) / 2.0
+        oy = (self.picture.height() - sh) / 2.0
+        words = sw >= TAG_LABEL_MIN_WIDTH
+
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        font = QFont(painter.font())
+        font.setPixelSize(13)
+        font.setBold(True)
+        painter.setFont(font)
+        for tag in self._tags.tags:
+            ready = tag.id in self._ready
+            colour = TAG_READY_COLOUR if ready else TAG_SEEN_COLOUR
+            points = []
+            for x, y in tag.corners:
+                x, y = x * sx, y * sy
+                if self._flipped:
+                    x, y = sw - x, sh - y
+                points.append(QPointF(x, y))
+            outline = QPolygonF(points)
+            painter.setPen(QPen(colour, 3 if ready else 2))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawPolygon(outline)
+            box = outline.boundingRect()
+            if words:
+                text = tag_views.label(tag.id, self._names)
+                if ready:
+                    text += TAG_READY_SUFFIX
+                metrics = painter.fontMetrics()
+                tw, th = metrics.horizontalAdvance(text) + 8, metrics.height() + 4
+                left = min(max(box.center().x() - tw / 2, 0), max(sw - tw, 0))
+                top = box.top() - th - 4
+                if top < 0:
+                    top = min(box.bottom() + 4, sh - th)
+                back = QRectF(left, top, tw, th)
+                painter.fillRect(back, TAG_LABEL_BACK)
+                painter.setPen(colour)
+                painter.drawText(back, Qt.AlignCenter, text)
+                box = box.united(back)
+            if ready:
+                hit = box.adjusted(-TAG_HIT_SLACK, -TAG_HIT_SLACK,
+                                   TAG_HIT_SLACK, TAG_HIT_SLACK)
+                self._hits.append((hit.translated(ox, oy), tag.id))
+        painter.end()
 
 
 class CamerasPanel(QWidget):
@@ -350,12 +471,22 @@ class CamerasPanel(QWidget):
     # The group now on screen. station_app subscribes to a group's feeds only
     # while it is shown, which is what lets Gazebo render nothing for it.
     group_changed = pyqtSignal(str)
+    # (camera id, tag number) when a tag is scanned and its card opens (D-052).
+    tag_scanned = pyqtSignal(str, int)
 
-    def __init__(self, cameras=(), grid_slots=DEFAULT_GRID_SLOTS, parent=None):
+    def __init__(self, cameras=(), grid_slots=DEFAULT_GRID_SLOTS, parent=None,
+                 tag_names=None):
         super().__init__(parent)
         self.setObjectName('camerasPanel')
         self._power = None
         self._live = {}
+        # Printed tags (D-052): names from arm_vision's tags.yaml, one judge
+        # per camera, and the last view each camera's detector sent.
+        self._tag_names = dict(tag_names or {})
+        self._judges = {c.id: tag_views.ScanJudge() for c in cameras}
+        self._tag_views = {}
+        self._clock = time.monotonic
+        self._scanned = None
 
         self._grid_slots = (grid_slots if grid_slots in GRID_LAYOUTS
                             else DEFAULT_GRID_SLOTS)
@@ -373,6 +504,7 @@ class CamerasPanel(QWidget):
         for camera in cameras:
             tile = CameraTile(camera)
             tile.clicked.connect(self._on_tile_clicked)
+            tile.tag_clicked.connect(self._on_tag_clicked)
             tile.enlarge_toggled.connect(self.toggle_enlarged)
             tile.dropped_on.connect(self._on_dropped)
             self._tiles[camera.id] = tile
@@ -441,10 +573,32 @@ class CamerasPanel(QWidget):
         header.addWidget(self.count_label)
         header.addWidget(self.count_box)
 
+        # The card a scan opens, above the grid (D-052). Hidden until then.
+        self.scan_card = QFrame()
+        self.scan_card.setObjectName('scanCard')
+        self.scan_title = QLabel('')
+        self.scan_title.setObjectName('scanTitle')
+        self.scan_text = QLabel('')
+        self.scan_text.setObjectName('scanText')
+        self.scan_text.setWordWrap(True)
+        self.scan_close = QPushButton(SCAN_CLOSE_TEXT)
+        self.scan_close.setObjectName('scanClose')
+        self.scan_close.clicked.connect(self.close_card)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        words.addWidget(self.scan_title)
+        words.addWidget(self.scan_text)
+        card = QHBoxLayout(self.scan_card)
+        card.setContentsMargins(12, 8, 12, 8)
+        card.addLayout(words, 1)
+        card.addWidget(self.scan_close, 0, Qt.AlignTop)
+        self.scan_card.setVisible(False)
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
         layout.addLayout(header)
+        layout.addWidget(self.scan_card)
         layout.addWidget(self.grid_frame, 1)
         layout.addWidget(self.strip_frame)
         layout.addWidget(self.status_label)
@@ -640,6 +794,54 @@ class CamerasPanel(QWidget):
         """A tile was dropped on another one. Dragging IS swapping."""
         self.swap(dragged, target)
 
+    # --- printed tags (D-052) --------------------------------------------
+
+    def set_tag_names(self, names) -> None:
+        """Tag number -> name, from arm_vision's tags.yaml (cameras/tags.load_names)."""
+        self._tag_names = dict(names or {})
+
+    def set_tags(self, camera_id: str, view) -> None:
+        """The detector's latest view of one camera: judge it and draw it."""
+        tile, judge = self._tiles.get(camera_id), self._judges.get(camera_id)
+        if tile is None:
+            return
+        ready = judge.update(view, self._clock())
+        self._tag_views[camera_id] = (view, ready)
+        tile.set_tags(view, ready, self._tag_names)
+
+    def scan(self, camera_id: str, tag_id: int) -> bool:
+        """Open a tag's card, if that camera has it ready. The tap is one caller."""
+        view, ready = self._tag_views.get(camera_id, (None, frozenset()))
+        if tag_id not in ready:
+            return False
+        tag = next(t for t in view.tags if t.id == tag_id)
+        camera = self._tiles[camera_id].camera
+        self.scan_title.setText(tag_views.label(tag_id, self._tag_names))
+        found = f'Found by the {camera.label} camera'
+        if tag.distance_m is not None:
+            found += f', {100 * tag.distance_m:.0f} cm away'
+        self.scan_text.setText(found + '.')
+        self.scan_card.setVisible(True)
+        self._scanned = (camera_id, tag_id)
+        self.tag_scanned.emit(camera_id, tag_id)
+        return True
+
+    @property
+    def scanned(self):
+        """(camera id, tag number) of the card on show, or None."""
+        return self._scanned
+
+    def close_card(self) -> None:
+        self.scan_card.setVisible(False)
+        self._scanned = None
+
+    def _on_tag_clicked(self, camera_id: str, tag_id: int) -> None:
+        """A thumbnail's tap brings it up, as ever; a grid tile's is a scan."""
+        if camera_id in self.strip_ids():
+            self.promote(camera_id)
+        else:
+            self.scan(camera_id, tag_id)
+
     # --- one camera filling the window -----------------------------------
 
     @property
@@ -680,6 +882,8 @@ class CamerasPanel(QWidget):
             live = liveness.is_live(camera_id)
             if not live:
                 tile.set_standby()
+                self._judges[camera_id].reset()
+                self._tag_views.pop(camera_id, None)
             elif liveness.is_stalled(camera_id):
                 tile.set_waiting()
             if live and tile.camera.group == self._group:

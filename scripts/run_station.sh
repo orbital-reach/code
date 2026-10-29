@@ -346,6 +346,22 @@ ros2 run arm_station block_bridge --ros-args \
   -p real_arm_possible:=$REAL_ARM_POSSIBLE \
   > "${TMPDIR:-/tmp}/arm_station_blocks.log" 2>&1 < /dev/null &
 
+# Printed tags on the camera tiles (D-052): one tag_detector per real camera
+# in cameras.yaml (usb or net, in the cameras group), each on its own
+# /cameras/<id>/tags. A camera that is unplugged costs nothing: its detector
+# waits for pictures. Each logs a line every 5 s of what it saw, and how far
+# away, into its own file. Skipped where arm_vision is not built.
+if ros2 pkg prefix arm_vision >/dev/null 2>&1; then
+  TAG_CAMERAS=$(python3 -c 'from arm_station.cameras import registry as r
+print(" ".join(c.id for c in r.load() if c.group == r.GROUP_CAMERAS and c.source in (r.SOURCE_USB, r.SOURCE_NET)))' 2>/dev/null || true)
+  for cam in $TAG_CAMERAS; do
+    echo "starting the tag detector for $cam..."
+    ros2 run arm_vision tag_detector --ros-args -p camera:="$cam" \
+      -r __node:="tag_detector_$cam" \
+      > "${TMPDIR:-/tmp}/arm_station_tags_$cam.log" 2>&1 < /dev/null &
+  done
+fi
+
 # The supervisor pings the arm so the log can say NO CONTACT WITH THE ARM
 # (D-046). Only where the real arm is configured: a mock station has no arm
 # address, and must not report one missing.

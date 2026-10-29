@@ -35,6 +35,7 @@ so the size test and a tape-measure check of the calibration
 shows the outlines, drawn only while something watches it.
 """
 import pathlib
+import signal
 import sys
 import time
 
@@ -47,6 +48,7 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
+from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 import yaml
 
@@ -308,17 +310,27 @@ class TagDetector(Node):
 
 
 def main(args=None):
-    """Spin until shut down."""
-    rclpy.init(args=args if args is not None else sys.argv)
+    """Spin until SIGINT or SIGTERM."""
+    # A signal only asks the loop to stop. Under rclpy's own handlers it shut
+    # the context down while a picture was being processed, and that
+    # picture's publish() raised "publisher's context is invalid": a
+    # traceback and exit 1 at every stop, SIGINT included (2026-10-29), and
+    # the station stops its detectors with SIGTERM at every close (D-052).
+    # panel_driver's fix, 9115497, the same way.
+    rclpy.init(args=args if args is not None else sys.argv,
+               signal_handler_options=SignalHandlerOptions.NO)
+    stopping = []
+    signal.signal(signal.SIGINT, lambda signum, frame: stopping.append(signum))
+    signal.signal(signal.SIGTERM, lambda signum, frame: stopping.append(signum))
     node = TagDetector()
     try:
-        rclpy.spin(node)
-    except (KeyboardInterrupt, ExternalShutdownException):
+        while not stopping and rclpy.ok():
+            rclpy.spin_once(node, timeout_sec=0.2)
+    except ExternalShutdownException:
         pass
     finally:
         node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':

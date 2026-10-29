@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import QApplication
 
 from arm_station.config import ARM_VIEW_SIDES, LAYOUTS, load_config
 from arm_station.cameras import registry as camera_registry
+from arm_station.cameras import tags as tag_views
 from arm_station.cameras.scene import SceneDirector, ScreenArmViews
 from arm_station.cameras.twin import SimTwin, SimulationViews, twin_available
 from arm_station.control import gamepad as control_gamepad
@@ -405,6 +406,10 @@ def main(argv=None) -> int:
         bridge.camera_frame.connect(
             lambda cid, image: (liveness.saw_image(cid),
                                 shell.cameras_view.set_frame(cid, image)))
+        # Printed tags on the tiles (D-052): tag_detector's findings, named
+        # from arm_vision's tags.yaml. run_station.sh starts the detectors.
+        shell.cameras_view.panel.set_tag_names(tag_views.load_names())
+        bridge.camera_tags.connect(shell.cameras_view.panel.set_tags)
         # The simulation views (D-019). Offered wherever Gazebo is installed;
         # shown from a running simulator if there is one, and otherwise from
         # a twin the station starts on the flip and stops on the flip back -
