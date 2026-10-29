@@ -72,6 +72,11 @@ JOY_QOS = qos_profile_sensor_data
 GAMEPAD_TOPIC = '/station/gamepad/joy'
 # Where panel_driver publishes the physical control panel (D-047).
 PANEL_TOPIC = '/station/panel/joy'
+# Where block_bridge publishes a Scratch program's feed, and BLOCK CODE on
+# or off, which the bridge waits for before a program may drive (D-050).
+# LATCHED: it is state, and a bridge restarted after the GUI must find it.
+CODE_TOPIC = '/station/code/joy'
+CODE_ENABLED_TOPIC = '/station/code/enabled'
 
 # Camera feeds, same reasoning: the newest frame is the only one worth
 # having, and a retransmitted stale one costs a decode for nothing.
@@ -124,6 +129,8 @@ class StationBridge(QObject):
     gamepad_received = pyqtSignal(list, list)
     # The same from panel_driver, for the physical control panel (D-047).
     panel_received = pyqtSignal(list, list)
+    # The same from block_bridge, for a Scratch program (D-050).
+    code_received = pyqtSignal(list, list)
     # The lights node's state: NOT_CONFIGURED / OFFLINE / ONLINE (D-030).
     lights_state_changed = pyqtSignal(str)
     # The sound node's state, a sound/state.py code (D-033).
@@ -226,6 +233,15 @@ class StationBridge(QObject):
             lambda msg: self.panel_received.emit(
                 [float(v) for v in msg.axes], [int(v) for v in msg.buttons]),
             JOY_QOS)
+        # A Scratch program, the same way round again (D-050).
+        self._node.create_subscription(
+            Joy, CODE_TOPIC,
+            lambda msg: self.code_received.emit(
+                [float(v) for v in msg.axes], [int(v) for v in msg.buttons]),
+            JOY_QOS)
+        self._code_enabled_pub = self._node.create_publisher(
+            Bool, CODE_ENABLED_TOPIC, LATCHED)
+        self._code_enabled_pub.publish(Bool(data=False))
 
         self._joy_pub = self._node.create_publisher(Joy, '/joy', JOY_QOS)
         # Volatile, never latched: a latched request would be replayed to a
@@ -548,6 +564,12 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._attention_pub.publish(Bool(data=bool(wanted)))
+
+    def publish_code_enabled(self, on: bool) -> None:
+        """BLOCK CODE on or off (D-050), latched for block_bridge."""
+        if self._node is None:
+            return
+        self._code_enabled_pub.publish(Bool(data=bool(on)))
 
     def publish_sim_scene(self, name: str) -> None:
         """The open mission's simulation scene, by name; '' for none (D-038)."""

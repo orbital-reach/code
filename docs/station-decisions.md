@@ -2694,5 +2694,67 @@ power cut (then the relay); the sliders moving with the lights in the
 ground check (then the grounds are redone, not the plan).
 
 ### D-050 · Block coding: TurboWarp's blocks reach a localhost bridge, which feeds the GUI as a gamepad
-*2026-10-28. Claimed while being built; the full entry follows with the
-code. Plan and tests: `docs/block-coding.md`.*
+*2026-10-28. Built and installed; run end to end on the mock stack
+offscreen, with a Python client standing in for TurboWarp. TurboWarp has
+not loaded the real extension yet, and no person has seen it on screen.
+Never on the real arm, which it refuses. `docs/block-coding.md` s9.*
+
+The robotics team asked for block coding to drive the arm, for students
+and perhaps for the team itself (the user: plan for both). The user's
+rules: nothing that needs the internet; not necessarily our own window;
+one more input that ends on `/joy`; the screen arm only to start.
+
+**Decided:**
+- **TurboWarp Desktop is the editor**, an offline Scratch 3, with our
+  extension (`resources/blocks/arm_blocks.js`) loaded unsandboxed. Its
+  `fetch` and WebSocket reach `127.0.0.1` and its stop sign reaches the
+  extension, measured before anything was built (`block-coding.md` s6).
+- **`block_bridge` is a localhost WebSocket server** (`127.0.0.1:9300`,
+  TurboWarp's Origin `tw-editor://.` only). The station's "no server" rule
+  was about the GUI, which this leaves alone. WebSocket rather than HTTP,
+  so a closed or crashed TurboWarp is noticed (a clean close at once, a
+  hung one by the 1 s ping).
+- **A program is a third gamepad layout**, `/station/code/joy` through
+  `resources/gamepads/code.yaml`, as D-027 and D-047 did: the CONTROLS stay
+  the one `/joy` publisher, and STOP, the walls, the speed row and the
+  locks apply with no new code.
+- **Blocks wait, and say why they fail.** A command block returns when
+  the arm has finished; a move is measured from TF, not timed. One that
+  cannot finish ends with a sentence and stops the program.
+- **Moves are along the room's axes** (base_link), not Point the head's
+  Move axes, which follow the gripper. The runner reads teleop's
+  `control_frame` from TF and holds the mix of axes that goes that way.
+- **BLOCK CODE in the ARM VIEW is the only way in**, latched on
+  `/station/code/enabled`, and it switches on only on the screen arm, and
+  off when the station leaves it. It never switches the station to the
+  simulation itself: SWITCH TO SIMULATION keeps its PIN (D-045).
+
+**Rejected:**
+- *Blockly in the GUI*: we would build the editor TurboWarp already is,
+  inside a browser engine in the Qt app.
+- *Scratch Desktop*: no Linux build and no custom extensions. *Snap!*:
+  needs a browser open; kept as the fallback.
+- *The bridge publishing `/joy`*: a second publisher fights the panel
+  (D-027).
+- *Moves along the Move axes as teleop has them*: "up" was not up
+  (`block-coding.md` s9.5).
+- *HTTP only*: cannot tell that TurboWarp went away mid-move.
+
+**Known gaps:** TurboWarp has not loaded `arm_blocks.js`; the extension is
+loaded by hand each time TurboWarp opens (no starter project); no lights,
+sound or enclosure blocks; one program at a time; the real arm is refused
+and its distances are not measured; the title row's room for the button
+was measured offscreen only.
+
+**Evidence (2026-10-28):** `block-coding.md` s6.1 and s6.2 (TurboWarp
+1.17.0 on the OptiPlex) and s9.3: on the mock stack, moves of 1-10 cm
+ended within 0.6 mm of the target along the room axis, off-axis at most
+0.5 mm; the stop sign ended a move with "Stopped.", and after a
+disconnect the tool went 0.9 mm further; every refusal answered with its
+sentence. `arm_station` suite: 2000 passed.
+
+**Would be overturned by:** TurboWarp refusing the extension unsandboxed,
+or a future TurboWarp blocking localhost (then Snap!, or a step editor in
+the GUI); the real arm's lag making measured moves useless (then timed or
+joint moves); the team wanting a Python view (then a second front end on
+the same bridge).

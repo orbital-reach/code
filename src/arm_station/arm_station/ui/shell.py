@@ -55,6 +55,13 @@ PANEL_EVENTS = {
     gp.LOST: (codes.PANEL_DISCONNECTED, codes.WARN),
 }
 
+# And a block program, through block_bridge (D-050).
+CODE_EVENTS = {
+    gp.SWITCHED_ON: (codes.CODE_ON, codes.OK),
+    gp.SWITCHED_OFF: (codes.CODE_OFF, codes.OK),
+    gp.LOST: (codes.CODE_DISCONNECTED, codes.WARN),
+}
+
 
 class StationWindow(QMainWindow):
     """A window showing its splash until the stack reports ready.
@@ -196,6 +203,17 @@ class ShellController:
         line = PANEL_EVENTS.get(event)
         if line is not None:
             self._log.note(codes.SUBSYSTEM_PANEL, *line)
+
+    def note_code(self, event: str) -> None:
+        """A block program began or stopped driving, or block_bridge went quiet."""
+        line = CODE_EVENTS.get(event)
+        if line is not None:
+            self._log.note(codes.SUBSYSTEM_CODE, *line)
+
+    def note_code_mode(self, on: bool) -> None:
+        """BLOCK CODE was switched on or off (D-050)."""
+        self._log.note(codes.SUBSYSTEM_CODE,
+                       codes.CODE_MODE_ON if on else codes.CODE_MODE_OFF, codes.OK)
 
     def _log_camera(self, camera_id: str, live: bool) -> None:
         tile = self.cameras_view.panel.tile(camera_id)

@@ -292,6 +292,42 @@ PANEL_DISCONNECTED:
     cable is plugged in.
   manual_page: 4
 
+CODE_MODE_ON:
+  title: "BLOCK CODE ON"
+  detail: >-
+    Block code is switched on. A program made of blocks in TurboWarp can fly
+    the arm on the screen. Press STOP BLOCK CODE to switch it off.
+  manual_page: 4
+
+CODE_MODE_OFF:
+  title: "BLOCK CODE OFF"
+  detail: >-
+    Block code is switched off, so programs cannot move the arm. The controls
+    on the screen still work.
+  manual_page: 4
+
+CODE_ON:
+  title: "PROGRAM CONNECTED"
+  detail: >-
+    A block program is connected and can move the arm. Its moves show on the
+    controls on the screen. Press the red stop sign in TurboWarp, or STOP, to
+    stop it.
+  manual_page: 4
+
+CODE_OFF:
+  title: "PROGRAM NOT DRIVING"
+  detail: >-
+    The block program is not moving the arm: TurboWarp was closed, or block
+    code was switched off. The controls on the screen still work.
+  manual_page: 4
+
+CODE_DISCONNECTED:
+  title: "BLOCK CODE DISCONNECTED"
+  detail: >-
+    The station stopped hearing the part that runs block programs, so they
+    cannot move the arm. Ask a grown-up to restart the station.
+  manual_page: 4
+
 MISSION_STARTED:
   title: "MISSION: {mission}"
   detail: >-

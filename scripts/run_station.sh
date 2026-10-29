@@ -328,6 +328,23 @@ if [ -f "$PANEL_TOML" ]; then
     > "${TMPDIR:-/tmp}/arm_station_panel.log" 2>&1 < /dev/null &
 fi
 
+# Block code (D-050): block_bridge listens on 127.0.0.1 for TurboWarp's
+# arm blocks and publishes /station/code/joy, never /joy; the GUI's BLOCK
+# CODE button lets a program drive, on the screen arm only. Where the real
+# arm is configured it must also hear arm_power say ON_SCREEN.
+# docs/block-coding.md.
+# The GUI's BLOCK CODE button is told the same, by name: ARM_HARDWARE is no
+# use to it, since D-039 sets it to mock above on the machine with the arm.
+REAL_ARM_POSSIBLE=false
+if [ "$ARM_CONFIGURED" = mycobot ]; then
+  REAL_ARM_POSSIBLE=true
+fi
+export ARM_STATION_REAL_ARM="$REAL_ARM_POSSIBLE"
+echo "starting the block code bridge..."
+ros2 run arm_station block_bridge --ros-args \
+  -p real_arm_possible:=$REAL_ARM_POSSIBLE \
+  > "${TMPDIR:-/tmp}/arm_station_blocks.log" 2>&1 < /dev/null &
+
 # The supervisor pings the arm so the log can say NO CONTACT WITH THE ARM
 # (D-046). Only where the real arm is configured: a mock station has no arm
 # address, and must not report one missing.

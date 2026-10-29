@@ -2479,23 +2479,27 @@ and a 40-degree one at 40.2 degrees, and published its outlined picture when
 `ros2 topic echo` subscribed (`fiducial-tags.md` s5). Not run on a real
 camera.
 
-## Block coding · `PROPOSED 2026-10-28`
+## Block coding · `BUILT 2026-10-28` (D-050)
 
 The robotics team asked for block coding to drive the arm and the
-enclosure. The direction agreed with the user: an offline Scratch editor
-(TurboWarp Desktop, its own window) with an extension of our blocks, which
-talks over localhost to a new `block_bridge` node; the bridge feeds the GUI
-as a gamepad-like `/station/code/joy`, so `/joy` stays the only way in.
-Nothing is built. The no-arm feasibility test in `docs/block-coding.md`
-s6 passed on the OptiPlex on 2026-10-28, over HTTP. **Next:** WebSocket,
-the decision entry, then the build (s7). The plan, the open questions and
-the safety rules are in that file.
+enclosure. Built: TurboWarp Desktop (an offline Scratch, its own window)
+with our extension of arm blocks talks over localhost to `block_bridge`,
+which feeds the GUI as a gamepad-like `/station/code/joy`, so `/joy` stays
+the only way in. BLOCK CODE in the ARM VIEW's title row switches it on,
+on the screen arm only. Installed, and run end to end on the mock stack
+offscreen with a stand-in client; **TurboWarp has not loaded the real
+extension yet.** How to use it, and what was measured:
+`docs/block-coding.md` s9.
 
 - [x] s6 test: one TurboWarp block reaches a Python listener on 127.0.0.1
-  (2026-10-28, HTTP, TurboWarp Desktop 1.17.0; the stop sign reaches it
-  too; `block-coding.md` s6.1). WebSocket not tried yet
-- [ ] Decision entry for the bridge (a localhost server), stub committed first
-- [ ] `block_bridge`, the extension, and a CODE MODE button (s7)
+  (2026-10-28, HTTP and WebSocket, TurboWarp Desktop 1.17.0; the stop sign
+  reaches it too; `block-coding.md` s6.1, s6.2)
+- [x] Decision entry for the bridge (a localhost server), stub committed first (D-050)
+- [x] `block_bridge`, the extension, and a BLOCK CODE button (s9), in `install/`
+- [ ] The user loads `arm_blocks.js` in TurboWarp and flies the screen arm with it (s9.1)
+- [ ] Lights, sound and enclosure blocks (s7 step 5)
+- [ ] A starter project, so the extension need not be loaded by hand
+- [ ] The real arm: the user's decision (s8)
 
 ## Open questions, not blocking P0/P1
 

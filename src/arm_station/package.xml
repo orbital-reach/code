@@ -32,6 +32,10 @@
   <exec_depend>arm_hardware</exec_depend>
   <!-- run_station.sh reads the gamepad with joy's game_controller_node. D-027. -->
   <exec_depend>joy</exec_depend>
+  <!-- block_bridge (D-050): TurboWarp's WebSocket, and the tool's position
+       from TF for a move block's distance. -->
+  <exec_depend>python3-websockets</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
 
   <test_depend>python3-pytest</test_depend>

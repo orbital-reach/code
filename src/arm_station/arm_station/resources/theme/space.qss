@@ -696,7 +696,7 @@ QLabel#cameraCaption {
    anything (camera_view.RESTART_CONFIRM). TURN ARM ON / OFF in the control
    panel is the same kind of control, asks the same way, and looks the same. */
 QPushButton#cameraRestart, QPushButton#armPowerButton, QPushButton#lidarClear,
-QPushButton#armPoses, QPushButton#goHome {
+QPushButton#armPoses, QPushButton#goHome, QPushButton#blockCode {
     background-color: $panel_light;
     color: $muted;
     border: 1px solid $border;
@@ -708,7 +708,8 @@ QPushButton#armPoses, QPushButton#goHome {
 }
 
 QPushButton#cameraRestart:hover, QPushButton#armPowerButton:hover, QPushButton#lidarClear:hover,
-QPushButton#armPoses:hover, QPushButton#goHome:hover { color: $text; border: 1px solid $accent_dim; }
+QPushButton#armPoses:hover, QPushButton#goHome:hover,
+QPushButton#blockCode:hover { color: $text; border: 1px solid $accent_dim; }
 QPushButton#armPoses::menu-indicator { width: 0px; }
 /* Still legible when it cannot be pressed: PLEASE WAIT... is the message. */
 QPushButton#cameraRestart:disabled, QPushButton#armPowerButton:disabled { background-color: transparent; color: $muted; }

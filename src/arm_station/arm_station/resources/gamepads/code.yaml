@@ -1,0 +1,58 @@
+# Block code (D-050): what block_bridge's /station/code/joy means.
+#
+# A program drives the CONTROLS the way the F310 (f310.yaml) and the control
+# panel (panel.yaml) do, so the GUI stays the one /joy publisher and every
+# guard the panel has applies to a program too. The names below are the
+# bridge's own (blocks/runner.py, AXES and BUTTONS) and the indices are the
+# order it publishes them in; test_blocks.py holds the two together.
+#
+# Every semantic is a name from arm_teleop/config/joy_contract.yaml, checked
+# by the same check_against as the other layouts.
+
+version: 1
+name: Block code
+
+axes:
+  forward: 0
+  left: 1
+  up: 2
+  gripper: 3
+
+buttons:
+  running: 0
+  home: 1
+  head: 2
+
+invert: []
+
+# On exactly while the bridge says a program may drive: TurboWarp connected,
+# BLOCK CODE on in the GUI, and the station on the screen arm. Off, the
+# feed does nothing and lets go of everything it held.
+on_while: running
+
+modes:
+  # Point the head: a move block holds one of the three Move axes until the
+  # tool has gone that far.
+  HEAD:
+    sticks:
+      none:
+        forward: linear_x
+        left: linear_y
+        up: linear_z
+        gripper: gripper
+    press:
+      home: go_home
+
+  # One joint: a move block first switches to Point the head, as a person
+  # would. The gripper works here as on the CONTROLS.
+  JOINT_EDIT:
+    sticks:
+      none:
+        gripper: gripper
+    press:
+      head: mode HEAD
+      home: go_home
+
+  # HOME is not mapped: nothing to steer, and go_home again would cancel
+  # it. A program waits for it to finish, and STOP on the station still
+  # works.

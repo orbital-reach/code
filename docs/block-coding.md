@@ -1,12 +1,14 @@
 # Block coding: Scratch blocks that drive the arm
 
-> **STATUS: FORWARD-LOOKING INTENT, except sections 6.1 and 6.2, which
-> are EMPIRICAL.** Nothing of the design is built. The direction was agreed
-> with the user on 2026-10-28; the tool facts in section 3 come from a web
-> search that day, **not** from trying the tools. The section 6 test then
-> ran on the OptiPlex the same day and **passed**, over HTTP (6.1) and
-> WebSocket (6.2): a TurboWarp block reaches a Python listener on
-> 127.0.0.1, and so does the stop sign. The decision is D-050 (section 8).
+> **STATUS: EMPIRICAL for sections 6.1, 6.2 and 9; sections 1-5, 7 and 8
+> are the plan they were built from.** Agreed with the user on 2026-10-28;
+> the tool facts in section 3 come from a web search that day. The same
+> day the feasibility tests passed (6.1 HTTP, 6.2 WebSocket), and the first
+> version was built and installed (section 9, D-050): `block_bridge`, the
+> TurboWarp extension and a BLOCK CODE button, run end to end against the
+> mock stack offscreen. **Not yet tried: TurboWarp loading the real
+> extension, and anything a person has seen on screen** (9.4). Never run on
+> the real arm, which it refuses.
 
 ## 1. What was asked
 
@@ -288,6 +290,9 @@ slow move, then quit TurboWarp. The listener's log:
 
 ## 7. After the test passes, the build
 
+*Done 2026-10-28, except step 5: section 9 is what was built, and where it
+differs from this plan.*
+
 1. A decision entry (section 8), then a contract row for
    `/station/code/joy` and the CODE MODE topic in `station-contracts.md`.
 2. `block_bridge` node: server, CODE MODE gate, distance moves closed on
@@ -313,11 +318,183 @@ slow move, then quit TurboWarp. The listener's log:
   still open.
 - ~~Real arm from the start, or screen arm only.~~ **Answered
   2026-10-28: screen arm only to start; the real arm is not decided.**
-  So the first build's CODE MODE puts the station on the screen arm and
-  the bridge refuses to run while it is on the real arm. The PIN path in
-  section 7 step 4 is for later, if the user allows it.
+  So BLOCK CODE switches on only while the station is on the screen arm
+  (it never switches the station itself: that is SWITCH TO SIMULATION,
+  with its PIN), and the bridge refuses to run while it is on the real
+  arm. The PIN path in section 7 step 4 is for later, if the user allows
+  it.
 - **The bridge is a server**, which the station's "no server" rule never
   pictured; that rule was about the GUI itself. Write a decision entry
   before building, and claim its number by committing the stub first
-  (CLAUDE.md, "Claim a decision number"). D-049 was the last on
-  2026-10-28.
+  (CLAUDE.md, "Claim a decision number"). **Done: D-050**, stub committed
+  before the code.
+- Lights, sound and other enclosure blocks (section 7 step 5): still open.
+- A starter project that loads the blocks by itself, so nobody has to
+  load the extension by hand each time TurboWarp opens (9.4).
+
+## 9. What was built, 2026-10-28 (D-050)
+
+### 9.1 How to use it (on the station, from the desktop icon)
+
+1. The station opens on the screen arm (D-039). If it is on the real arm,
+   press **SWITCH TO SIMULATION** first: BLOCK CODE refuses the real arm.
+2. Open the **ARM VIEW** (CHOOSE A MISSION, or its tab). Press **BLOCK
+   CODE** at the right of its title row. It turns into STOP BLOCK CODE, the
+   MISSION LOG should say BLOCK CODE ON, and TurboWarp opens.
+3. A box says where the blocks are: `~/Documents/Robot arm/arm_blocks.js`,
+   copied there each time BLOCK CODE is switched on. In TurboWarp:
+   **Extensions** (bottom left), **Custom Extension**, **Files**, pick that
+   file, tick **Run without sandbox**, **Load**. A blue **Robot arm**
+   category appears.
+4. Build a program and click it, or use the green flag. The MISSION LOG
+   should say PROGRAM CONNECTED once TurboWarp's blocks have connected
+   (not yet seen, 9.4), and the on-screen controls move as the program
+   drives.
+5. The red stop sign lets go at once, and so do STOP and STOP BLOCK CODE on
+   the station. Closing TurboWarp lets go too.
+
+The blocks:
+
+| Block | Does |
+|---|---|
+| move [forward/back/left/right/up/down] (5) cm | moves the tool that far along the **room's** axes (base_link: forward +x, left +y, up +z), and waits until it is there |
+| [open/close] the gripper | until the jaws stop: at the end of their travel, or on something |
+| go home | GO HOME, and waits for it to finish |
+| arm ready? | true while a program may drive |
+| arm message | the last thing the arm said: "Moved 5.0 cm.", "The arm can't go there.", ... |
+
+A block that cannot finish makes the sprite say why and stops the program:
+STOP on, the invisible walls, a pose the arm cannot reach, BLOCK CODE
+switched off, the station on the real arm, or more than 30 cm in one block.
+
+### 9.2 How it is put together
+
+```
+TurboWarp + resources/blocks/arm_blocks.js
+   |  WebSocket, 127.0.0.1:9300, Origin tw-editor://. only, JSON per block
+   v
+block_bridge (arm_station/blocks/node.py; the logic is blocks/runner.py)
+   |  /station/code/joy: axes forward, left, up, gripper; buttons running, home, head
+   v
+station GUI: resources/gamepads/code.yaml, the same engine as the F310 and the panel
+   |  /joy, from the CONTROLS panel, still its only publisher
+   v
+cartesian_teleop, gripper_teleop
+```
+
+- **The gate.** The feed's `running` button is held only while TurboWarp
+  is connected, BLOCK CODE is on (`/station/code/enabled`, latched, from
+  the GUI), teleop has said its mode, and, where `run_station.sh` says the
+  real arm is possible, `arm_power` says `ON_SCREEN`. The GUI checks BLOCK
+  CODE and the screen too, and feeds the layout "all let go" otherwise.
+- **Room axes, not the head's.** In Point the head the Move axes follow a
+  frame carried by the gripper (`arm_teleop/control_frame.py`), so on the
+  mock stack, in the first run, "forward" went mostly down and "up"
+  mostly sideways (9.5). teleop broadcasts that frame
+  on TF as `control_frame`, its rotation being where each Move axis goes,
+  so the runner holds `R^T d`: the mix of the three axes that moves along
+  the room direction `d`. On the CONTROLS the Move stick sits off-centre,
+  as a person's would.
+- **Distance from TF**, base_link to tcp, projected on the direction. It
+  slows over the last 1.5 cm, lets go 1 mm short, then waits for the tool
+  to be still (0.3 mm for 0.2 s, at most 1 s) and answers with where it
+  stopped.
+- **One block at a time.** A second one while the first runs is refused
+  ("The arm is busy"). A block in One joint first presses Point the head.
+- **Stall = can't go there.** No progress of 2 mm in 1.5 s (after a 1 s
+  grace) ends the move; with `/arm_teleop/blocked` true it says the walls.
+
+### 9.3 Measured (EMPIRICAL, 2026-10-28, OptiPlex, private domain 93)
+
+The mock stack (`robot.launch.xml`, flexible gripper, no camera), the
+station offscreen (`station_app.main`, BLOCK CODE clicked by a timer,
+TurboWarp's start stubbed out), `block_bridge`, and a Python client
+standing in for TurboWarp with its own TF listener. The last run was all
+from `install/`, after the build:
+
+| Block | Answer | TF, moved |
+|---|---|---|
+| up 3 | Moved 3.0 cm (2.96) | 2.96 cm, all in z |
+| forward 5 | the invisible walls, moved 4.3 cm | 4.29 cm, all in x |
+| left 4 | can't go there, moved 3.7 cm | 3.72 cm |
+| down 3 | Moved 3.0 cm (2.96) | 2.96 cm |
+| right 4 | Moved 4.0 cm (3.96) | 3.96 cm |
+| back 5 | Moved 5.0 cm (4.98) | 4.98 cm |
+| up 1 | Moved 0.9 cm (0.94) | 0.94 cm |
+| down 10 | Moved 10.0 cm (9.98) | 9.98 cm |
+| close / open the gripper | Closed. / Opened. | 2.1 s each |
+| go home | Home. | 5.0 s |
+
+- The answer agrees with an independent TF reading to 0.01 cm. Off-axis
+  drift was at most 0.05 cm. Short by up to 0.06 cm (0.6 mm) on the
+  mock; **the real arm lags and steps, and is not measured.**
+- Stop sign 0.6 s into a 10 cm move: answered "Stopped.", 0.77 cm moved.
+  Disconnecting 0.6 s into a move: 0.09 cm more in the next second.
+- Refused, each with its sentence: Origins `http://example.com`, `null`
+  and none (HTTP 403); BLOCK CODE off; and, with `real_arm_possible`,
+  `/station/arm/power` at `ON` and at `CONNECTING`; `ON_SCREEN` let it
+  drive. 31 cm: "too far for one block".
+- `block_bridge` exits 0 on SIGINT and on SIGTERM. It was added to
+  `kill_sim.sh`'s list (`lib_sim_procs.sh`); that teardown was not run.
+- `arm_station` suite from `src/`, domain 94: 2000 passed. `test_blocks.py`
+  (68) holds the runner, the layout against the contract, and the BLOCK
+  CODE switch. On copies, a transposed rotation failed 12 (every tilted
+  frame) and a move answering before it was still failed 1; their
+  unbroken copies passed.
+- The button, rendered offscreen at 1280x800 with the most the title row
+  holds (TOOL, GO HOME, ARM POSES, SWITCH TO SIMULATION, STOP BLOCK CODE):
+  the row needs 833 px of the 849 it gets. Not seen on the trailer's
+  monitor.
+
+### 9.4 Not tried yet
+
+- **TurboWarp loading `arm_blocks.js`.** Its blocks, menus, the sprite
+  saying why a block failed (`runtime.emit('SAY', ...)`) and the stop
+  sign were written to TurboWarp's documented extension format but never
+  loaded. The user's check, next.
+- The MISSION LOG's BLOCK CODE and PROGRAM lines: wired and in the log
+  catalog (`test_student_logs.py` passes), never read off a running
+  station.
+- The real arm: refused by design.
+- Two programs, or TurboWarp's own project-loading of an extension:
+  a starter project would save loading it by hand; not built.
+- Lights, sound and enclosure blocks (section 7 step 5).
+
+### 9.5 Lessons
+
+- **A feed that switches on with a stick already pushed never moves the
+  arm.** The layout engine holds off any input already pushed when a feed
+  switches on until it is let go (`control/gamepad.py`), on purpose, for a
+  gamepad plugged in with a stick knocked over. The first e2e program sent
+  its block the instant it connected, so the first `running` frame already
+  carried the axis, and the move went nowhere for 1.5 s and failed as
+  "can't go there". The bridge now holds the feed at rest for 0.3 s after
+  the gate opens (`SETTLE_S`). Any new feed into that engine needs the same.
+- **ARM_HARDWARE is mock on the machine with the arm.** `run_station.sh`
+  sets it to mock before the GUI starts (D-039: the station opens on the
+  screen arm), so the GUI cannot learn from it whether a real arm exists.
+  The first wiring read it, and would have let BLOCK CODE stay on after
+  SWITCH TO REAL ARM (the bridge would still have refused). Caught reading
+  `run_station.sh`, before any run. `run_station.sh` now exports
+  `ARM_STATION_REAL_ARM`, and the GUI assumes a real arm where nothing
+  says.
+- **A harness that clicks a button clicks what it starts, too.** Twice in
+  this session a test opened TurboWarp on the operator's display: once by
+  running `turbowarp-desktop --help` (it has no help: it opens the
+  editor), and once because the offscreen harness's click of BLOCK CODE
+  really launched it, `QT_QPA_PLATFORM=offscreen` being Qt's alone. Both
+  were closed by PID. Stub the launcher in a harness.
+- **A spin thread left running at exit aborts the process:**
+
+  ```
+  terminate called without an active exception
+  ```
+
+  The bridge's first version spun its executor in a thread and did not
+  join it, and its SIGINT stop ended in that line (its exit code was not
+  read). `executor.shutdown()` then `spinner.join()` before
+  `destroy_node()` fixed it: SIGINT and SIGTERM both exit 0, no line.
+- **"Up" on the Move stick is not up.** Point the head's Move axes are in
+  the gripper's frame, so a block that held the plain `up` axis moved the
+  mock tool 0.43 cm forward, 0.67 cm right and 0.35 cm up for "up 1".
+  Measuring with TF, not trusting the axis name, is what showed it.

@@ -100,6 +100,8 @@ intended to land on button 4 as reserved.
 | `/station/arm/tool` | `std_msgs/String` | transient-local, depth 1 | `arm_power`: the tool the station runs with |
 | `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
 | `/station/panel/joy` | `sensor_msgs/Joy` (9 axes, 24 buttons, named by `resources/gamepads/panel.yaml`) | sensor data (best-effort) | `panel_driver`, started by `run_station.sh` where `~/.config/arm_station/panel.toml` exists (D-047) |
+| `/station/code/joy` | `sensor_msgs/Joy` (4 axes, 3 buttons, named by `resources/gamepads/code.yaml`) | sensor data (best-effort), 20 Hz | `block_bridge`, started by `run_station.sh` (D-050) |
+| `/station/code/enabled` | `std_msgs/Bool` (true = BLOCK CODE on) | transient-local, depth 1 | the GUI (D-050); `block_bridge` lets no program drive without it |
 | `/station/lights/scene` | `arm_interfaces/LightScene` | transient-local, depth 1, **latched on purpose** | the GUI (D-030) |
 | `/station/lights/state` | `std_msgs/String` | transient-local, depth 1 | `lights` |
 | `/station/lights/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI (SHUT DOWN) |
@@ -168,6 +170,17 @@ held at a time, so moving them is a press; the turning knob is two buttons,
 each held for a moment after a click. Only the GUI subscribes, and it treats
 the panel as a second gamepad layout. Not `/joy`, for D-027's reason. The
 link from the Pi is not ROS: `docs/control-panel.md` s9 has its lines.
+
+**`/station/code/joy` is a Scratch program, the same way round again**
+(D-050). `block_bridge` takes TurboWarp's blocks over a WebSocket on
+`127.0.0.1:9300`, from TurboWarp's Origin only, and publishes what each
+block holds: the Move axes, the gripper, and GO HOME and Point the head as
+presses. Its `running` button is held only while TurboWarp is connected,
+`/station/code/enabled` is true and, where the real arm is possible,
+`/station/arm/power` is `ON_SCREEN`; the GUI also ignores it unless its
+BLOCK CODE is on and the controls fly the screen arm. Only the GUI
+subscribes, as a third gamepad layout. Not `/joy`, for D-027's reason. The
+WebSocket's messages are in `blocks/node.py`'s docstring; it is not ROS.
 
 **`/station/lights/scene` is the room's lighting, and the first topic of an
 `arm_interfaces` type** (D-030, which overturned D-003). Unlike the power

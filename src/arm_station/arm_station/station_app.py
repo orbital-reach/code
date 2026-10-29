@@ -310,6 +310,43 @@ def main(argv=None) -> int:
             bridge.selected_joint_changed.connect(physical_panel.set_selected_joint)
             bridge.panel_received.connect(physical_panel.on_joy)
 
+        # BLOCK CODE (D-050): a Scratch program, fed by block_bridge on its
+        # own topic and a third layout, the same way again. Only while BLOCK
+        # CODE is on and the controls fly the arm on the screen; otherwise
+        # its feed reaches the layout as all let go, so a program dropped
+        # mid-move lets go at once and the log says it stopped.
+        code_input = None
+        code_layout = open_gamepad_layout(contract, 'code', 'block code')
+        if code_layout is not None:
+            from PyQt5.QtWidgets import QMessageBox
+            from arm_station.blocks.launcher import TurboWarpLauncher, place_extension
+            from arm_station.ui import block_code as block_code_ui
+            from arm_station.ui.gamepad_input import GamepadInput
+            # Whether this machine can have the real arm: run_station.sh says,
+            # and anything else is assumed to, so block code waits for
+            # arm_power's ON_SCREEN. Not ARM_HARDWARE, which D-039 sets to
+            # mock on the machine that has the arm.
+            block_code = block_code_ui.BlockCode(
+                os.environ.get('ARM_STATION_REAL_ARM') != 'false', TurboWarpLauncher(),
+                place_extension)
+            block_code.tell = lambda text: QMessageBox.information(
+                shell.ops_view, block_code_ui.TITLE, text)
+            shell.ops_view.arm_panel.add_header_widget(block_code.button)
+            code_input = GamepadInput(panel, code_layout, on_event=shell.note_code)
+            bridge.mode_changed.connect(code_input.set_mode)
+            bridge.speed_changed.connect(code_input.set_speed)
+            bridge.joints_changed.connect(code_input.set_joints)
+            bridge.selected_joint_changed.connect(code_input.set_selected_joint)
+
+            def on_code(axes, buttons):
+                if not block_code.accepts():
+                    axes, buttons = [0.0] * len(axes), [0] * len(buttons)
+                code_input.on_joy(axes, buttons)
+            bridge.code_received.connect(on_code)
+            bridge.arm_power_changed.connect(block_code.set_arm_power)
+            block_code.enabled_changed.connect(bridge.publish_code_enabled)
+            block_code.enabled_changed.connect(shell.note_code_mode)
+
         # The room's lighting (D-030): dim white at start and whenever a
         # mission closes, a mission's own from the moment it opens, and the
         # editor's TEST LIGHTS. Without lights.toml nothing is published.
@@ -353,6 +390,8 @@ def main(argv=None) -> int:
             joy_timer.timeout.connect(gamepad.tick)
         if physical_panel is not None:
             joy_timer.timeout.connect(physical_panel.tick)
+        if code_input is not None:
+            joy_timer.timeout.connect(code_input.tick)
         joy_timer.start(int(1000 / JOY_RATE_HZ))
 
         # Liveness is judged from camera_info age, so it has to be re-checked

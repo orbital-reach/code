@@ -1,0 +1,515 @@
+"""Block code (D-050): the runner's blocks, the code layout, and the bridge's gate.
+
+No ROS and no TurboWarp: the runner is fed a World by hand, the way
+block_bridge builds one from TF and the arm's latched topics. The bridge's
+end-to-end run against a mock stack is in docs/block-coding.md.
+"""
+
+import math
+from pathlib import Path
+
+import pytest
+import yaml
+
+from arm_station.blocks import runner as br
+from arm_station.control import gamepad as gp
+from arm_station.control.contract import JoyContract
+
+WS = Path(__file__).resolve().parents[3]
+TELEOP_CONTRACT = WS / 'src' / 'arm_teleop' / 'config' / 'joy_contract.yaml'
+CODE_LAYOUT = gp.GAMEPAD_DIR / 'code.yaml'
+DT = 1.0 / 20
+IDENTITY = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+
+
+def rotation(yaw, pitch):
+    """Rows of Rz(yaw) * Ry(pitch): a head turned and tilted."""
+    cy, sy, cp, sp = math.cos(yaw), math.sin(yaw), math.cos(pitch), math.sin(pitch)
+    rz = ((cy, -sy, 0.0), (sy, cy, 0.0), (0.0, 0.0, 1.0))
+    ry = ((cp, 0.0, sp), (0.0, 1.0, 0.0), (-sp, 0.0, cp))
+    return tuple(tuple(sum(rz[i][k] * ry[k][j] for k in range(3)) for j in range(3))
+                 for i in range(3))
+
+
+@pytest.fixture
+def contract():
+    return JoyContract(yaml.safe_load(TELEOP_CONTRACT.read_text(encoding="utf-8")))
+
+
+class Arm:
+    """A pretend arm: moves its tool along whatever axis the feed holds."""
+
+    def __init__(self, mode=br.HEAD, speed=0.05, gripper=0.0, basis=IDENTITY):
+        self.world = br.World(now=0.0, tool=(0.2, 0.0, 0.2), move_basis=basis,
+                              mode=mode, gripper=gripper)
+        self.speed = speed          # m/s at a level of 1
+        self.wall = None            # (axis index, limit) the tool cannot pass
+        self.gripper_range = (-0.5, 0.5)
+
+    def advance(self, feed):
+        w = self.world
+        w.now += DT
+        if feed is None:
+            return
+        # As teleop does: a push on the Move axes goes through the control
+        # frame's rotation into base_link.
+        push = [feed.levels[a] for a in br.MOVE_AXES]
+        r = w.move_basis
+        tool = [w.tool[i] + sum(r[i][j] * push[j] for j in range(3)) * self.speed * DT
+                for i in range(3)]
+        if self.wall is not None:
+            i, limit = self.wall
+            tool[i] = min(tool[i], limit)
+        w.tool = tuple(tool)
+        if w.gripper is not None:
+            lo, hi = self.gripper_range
+            w.gripper = max(lo, min(hi, w.gripper + feed.levels['gripper'] * 0.5 * DT))
+
+
+def run(runner, arm, limit_s=30.0, each=None):
+    """Step until the block ends. (Result, feeds seen)."""
+    feeds = []
+    while arm.world.now < limit_s:
+        feed, result = runner.step(arm.world)
+        feeds.append(feed)
+        if each is not None:
+            each(arm, feed)
+        if result is not None:
+            return result, feeds
+        arm.advance(feed)
+    raise AssertionError('the block never ended')
+
+
+# --- parsing ---------------------------------------------------------------
+
+def test_parse_move_in_metres():
+    assert br.parse({'do': 'move', 'direction': 'up', 'cm': 5}) == ('move', ('up', 0.05))
+
+
+@pytest.mark.parametrize('request_, words', [
+    ({'do': 'move', 'direction': 'sideways', 'cm': 5}, 'cannot move'),
+    ({'do': 'move', 'direction': 'up', 'cm': 'five'}, 'number'),
+    ({'do': 'move', 'direction': 'up', 'cm': True}, 'number'),
+    ({'do': 'move', 'direction': 'up', 'cm': float('nan')}, 'number'),
+    ({'do': 'move', 'direction': 'up', 'cm': -3}, 'positive'),
+    ({'do': 'move', 'direction': 'up', 'cm': 31}, 'too far'),
+    ({'do': 'gripper', 'to': 'half'}, 'open or close'),
+    ({'do': 'dance'}, 'not a block'),
+    ('move', 'not a block'),
+])
+def test_parse_refuses_with_a_sentence(request_, words):
+    with pytest.raises(br.CommandError, match=words):
+        br.parse(request_)
+
+
+# --- moves -----------------------------------------------------------------
+
+@pytest.mark.parametrize('basis', [IDENTITY, rotation(0.7, 0.9), rotation(-2.0, -0.4)],
+                         ids=['level', 'turned-and-tilted-down', 'turned-and-tilted-up'])
+@pytest.mark.parametrize('direction, axis, sign', [
+    ('forward', 0, 1), ('back', 0, -1), ('left', 1, 1),
+    ('right', 1, -1), ('up', 2, 1), ('down', 2, -1),
+])
+def test_a_move_goes_that_far_that_way_in_the_room(direction, axis, sign, basis):
+    """Whatever way the head's frame is turned, up is up."""
+    runner, arm = br.BlockRunner(), Arm(basis=basis)
+    start = arm.world.tool
+    assert runner.start('move', (direction, 0.05), arm.world) is None
+    result, _ = run(runner, arm)
+    assert result.ok, result
+    moved = [b - a for a, b in zip(start, arm.world.tool)]
+    assert moved[axis] * sign == pytest.approx(0.05, abs=br.DONE_M)
+    assert math.dist(start, arm.world.tool) == pytest.approx(0.05, abs=br.DONE_M)
+    assert result.moved_cm == pytest.approx(5.0, abs=0.2)
+
+
+def test_axis_levels_never_pass_the_level():
+    for basis in (IDENTITY, rotation(0.7, 0.9), rotation(-2.0, -0.4)):
+        for direction in br.DIRECTIONS.values():
+            levels = br.axis_levels(basis, direction, 1.0)
+            assert max(abs(v) for v in levels.values()) <= 1.0 + 1e-9
+            assert math.hypot(*levels.values()) == pytest.approx(1.0)
+
+
+def test_no_control_frame_refuses():
+    runner, arm = br.BlockRunner(), Arm()
+    arm.world.move_basis = None
+    assert runner.start('move', ('up', 0.05), arm.world).said == br.SAID_NO_POSITION
+
+
+def test_a_move_answers_with_where_the_arm_came_to_rest():
+    """The arm coasts after the axes let go; the answer waits for it."""
+    runner, arm = br.BlockRunner(), Arm()
+    start = arm.world.tool
+    pushes = []
+
+    def laggy(arm, feed):
+        pushes.append(feed)
+    real = arm.advance
+    arm.advance = lambda feed: real(pushes[-4] if len(pushes) >= 4 else None)
+    runner.start('move', ('up', 0.05), arm.world)
+    result, feeds = run(runner, arm, each=laggy)
+    # Then let it coast out whatever was still on its way.
+    for _ in range(10):
+        pushes.append(br.Feed())
+        arm.advance(None)
+    assert result.ok
+    assert result.moved_cm == pytest.approx((arm.world.tool[2] - start[2]) * 100, abs=0.03)
+
+
+def test_a_move_slows_for_its_last_stretch():
+    runner, arm = br.BlockRunner(), Arm()
+    runner.start('move', ('forward', 0.05), arm.world)
+    _, feeds = run(runner, arm)
+    levels = [f.levels['forward'] for f in feeds if f.levels['forward']]
+    assert levels[0] == 1.0
+    assert min(levels) >= br.MIN_LEVEL
+    assert levels[-1] < 1.0
+
+
+def test_a_move_against_a_wall_fails_and_says_so():
+    runner, arm = br.BlockRunner(), Arm()
+    arm.wall = (0, 0.22)        # 2 cm of room
+    arm.world.blocked = True
+    runner.start('move', ('forward', 0.10), arm.world)
+    result, feeds = run(runner, arm)
+    assert not result.ok
+    assert result.said.startswith(br.SAID_WALLS)
+    assert result.moved_cm == pytest.approx(2.0, abs=0.1)
+    assert feeds[-1].levels['forward'] == 0.0
+
+
+def test_a_stall_without_the_walls_says_cant_go_there():
+    runner, arm = br.BlockRunner(), Arm()
+    arm.wall = (0, 0.2)
+    runner.start('move', ('forward', 0.05), arm.world)
+    result, _ = run(runner, arm)
+    assert result.said.startswith(br.SAID_CANT_GO)
+
+
+def test_a_slow_start_is_not_a_stall():
+    """The arm's lag: nothing moves for a moment after the axis goes on."""
+    runner, arm = br.BlockRunner(), Arm()
+    real = arm.advance
+
+    def laggy(feed):
+        if arm.world.now < 0.9:
+            arm.world.now += DT
+        else:
+            real(feed)
+    arm.advance = laggy
+    runner.start('move', ('up', 0.03), arm.world)
+    result, _ = run(runner, arm)
+    assert result.ok, result
+
+
+def test_stop_pressed_mid_move_ends_it():
+    runner, arm = br.BlockRunner(), Arm()
+    runner.start('move', ('forward', 0.10), arm.world)
+
+    def press_stop(arm, feed):
+        if arm.world.now > 0.5:
+            arm.world.halted = True
+    result, feeds = run(runner, arm, each=press_stop)
+    assert result == br.Result(False, br.SAID_STOP_PRESSED)
+    assert feeds[-1].levels == {a: 0.0 for a in br.AXES}
+
+
+def test_nothing_starts_while_stopped():
+    runner, arm = br.BlockRunner(), Arm()
+    arm.world.halted = True
+    assert runner.start('move', ('up', 0.05), arm.world) == br.Result(False, br.SAID_STOPPED)
+    assert not runner.busy
+
+
+def test_no_tool_position_refuses():
+    runner, arm = br.BlockRunner(), Arm()
+    arm.world.tool = None
+    assert runner.start('move', ('up', 0.05), arm.world).said == br.SAID_NO_POSITION
+
+
+def test_one_block_at_a_time():
+    runner, arm = br.BlockRunner(), Arm()
+    runner.start('move', ('up', 0.05), arm.world)
+    assert runner.start('move', ('up', 0.05), arm.world).said == br.SAID_BUSY_MODE
+
+
+def test_cancel_lets_go_and_answers_once():
+    runner, arm = br.BlockRunner(), Arm()
+    runner.start('move', ('up', 0.05), arm.world)
+    runner.step(arm.world)
+    assert runner.cancel('bye') == br.Result(False, 'bye')
+    assert runner.cancel() is None
+    feed, result = runner.step(arm.world)
+    assert result is None and feed.levels == {a: 0.0 for a in br.AXES}
+
+
+def test_a_move_from_one_joint_switches_to_point_the_head_first():
+    runner, arm = br.BlockRunner(), Arm(mode=br.JOINT_EDIT)
+    runner.start('move', ('up', 0.02), arm.world)
+    pressed = []
+
+    def teleop(arm, feed):
+        if 'head' in feed.buttons:
+            pressed.append(arm.world.now)
+            arm.world.mode = br.HEAD
+        assert feed.levels['up'] == 0.0 or arm.world.mode == br.HEAD
+    result, _ = run(runner, arm, each=teleop)
+    assert result.ok, result
+    assert len(pressed) == br.PRESS_TICKS
+
+
+def test_a_move_gives_up_if_one_joint_will_not_switch():
+    runner, arm = br.BlockRunner(), Arm(mode=br.JOINT_EDIT)
+    runner.start('move', ('up', 0.02), arm.world)
+    result, _ = run(runner, arm)
+    assert result.said == br.SAID_BUSY_MODE
+
+
+def test_a_move_refuses_while_going_home():
+    runner, arm = br.BlockRunner(), Arm(mode=br.HOME)
+    assert runner.start('move', ('up', 0.02), arm.world).said == br.SAID_BUSY_MODE
+
+
+def test_a_mode_change_mid_move_ends_it():
+    runner, arm = br.BlockRunner(), Arm()
+    runner.start('move', ('up', 0.10), arm.world)
+
+    def go_home(arm, feed):
+        if arm.world.now > 0.3:
+            arm.world.mode = br.HOME
+    result, _ = run(runner, arm, each=go_home)
+    assert result.said == br.SAID_MODE_CHANGED
+
+
+# --- the gripper -----------------------------------------------------------
+
+@pytest.mark.parametrize('opening, end', [(True, 0.5), (False, -0.5)])
+def test_the_gripper_goes_until_it_stops(opening, end):
+    runner, arm = br.BlockRunner(), Arm()
+    runner.start('gripper', opening, arm.world)
+    result, feeds = run(runner, arm)
+    assert result.ok and result.said == ('Opened.' if opening else 'Closed.')
+    assert arm.world.gripper == pytest.approx(end)
+    assert feeds[0].levels['gripper'] == (1.0 if opening else -1.0)
+
+
+def test_the_gripper_closing_on_something_is_done():
+    runner, arm = br.BlockRunner(), Arm()
+    arm.gripper_range = (-0.1, 0.5)     # jaws stop on a block
+    runner.start('gripper', False, arm.world)
+    result, _ = run(runner, arm)
+    assert result.ok and arm.world.gripper == pytest.approx(-0.1)
+
+
+def test_no_gripper_refuses():
+    runner, arm = br.BlockRunner(), Arm(gripper=None)
+    assert runner.start('gripper', True, arm.world).said == br.SAID_NO_GRIPPER
+
+
+# --- home ------------------------------------------------------------------
+
+def test_home_presses_once_and_waits_for_the_arm():
+    runner, arm = br.BlockRunner(), Arm()
+    runner.start('home', None, arm.world)
+    presses = []
+
+    def teleop(arm, feed):
+        if 'home' in feed.buttons:
+            presses.append(arm.world.now)
+            arm.world.mode = br.HOME
+            arm.home_until = arm.world.now + 2.0
+        elif arm.world.mode == br.HOME and arm.world.now > arm.home_until:
+            arm.world.mode = br.HEAD
+    result, _ = run(runner, arm, each=teleop)
+    assert result == br.Result(True, 'Home.')
+    assert len(presses) == br.PRESS_TICKS
+    assert arm.world.now > 2.0
+
+
+def test_home_already_under_way_is_waited_for_not_pressed():
+    runner, arm = br.BlockRunner(), Arm(mode=br.HOME)
+    runner.start('home', None, arm.world)
+
+    def teleop(arm, feed):
+        assert 'home' not in feed.buttons
+        if arm.world.now > 1.0:
+            arm.world.mode = br.HEAD
+    result, _ = run(runner, arm, each=teleop)
+    assert result.ok
+
+
+def test_home_that_never_starts_fails():
+    runner, arm = br.BlockRunner(), Arm()
+    runner.start('home', None, arm.world)
+    result, _ = run(runner, arm)
+    assert result.said == br.SAID_HOME_DIDNT_START
+
+
+# --- the layout the GUI reads ----------------------------------------------
+
+def test_the_code_layout_loads_against_the_contract(contract):
+    layout = gp.load('code', contract=contract)
+    assert layout.on_while == 'running'
+
+
+def test_the_code_layout_names_the_bridges_feed_in_its_order():
+    data = yaml.safe_load(CODE_LAYOUT.read_text())
+    assert list(data['axes']) == list(br.AXES)
+    assert list(data['axes'].values()) == list(range(len(br.AXES)))
+    assert list(data['buttons']) == list(br.BUTTONS)
+    assert list(data['buttons'].values()) == list(range(len(br.BUTTONS)))
+
+
+def _feed_to_joy(feed, running=True):
+    """What block_bridge publishes for a feed (node.publish, without ROS)."""
+    axes = [feed.levels[a] if running else 0.0 for a in br.AXES]
+    buttons = [int(running)] + [int(running and b in feed.buttons) for b in br.BUTTONS[1:]]
+    return axes, buttons
+
+
+@pytest.mark.parametrize('direction, semantic, value', [
+    ('forward', 'linear_x', 1.0), ('back', 'linear_x', -1.0),
+    ('left', 'linear_y', 1.0), ('right', 'linear_y', -1.0),
+    ('up', 'linear_z', 1.0), ('down', 'linear_z', -1.0),
+])
+def test_a_move_reaches_the_controls_as_that_move(contract, direction, semantic, value):
+    """The runner's feed, through the GUI's mapper, is the CONTROLS' Move."""
+    mapper = gp.GamepadMapper(gp.load('code', contract=contract))
+    mapper.set_mode(br.HEAD)
+    mapper.feed(*_feed_to_joy(br.Feed()), now=0.0)      # switched on, at rest
+    assert mapper.on
+    runner, arm = br.BlockRunner(), Arm()
+    runner.start('move', (direction, 0.05), arm.world)
+    feed, _ = runner.step(arm.world)
+    out = mapper.feed(*_feed_to_joy(feed), now=0.05)
+    assert out.levels[semantic] == value
+    assert all(v == 0.0 for s, v in out.levels.items() if s != semantic)
+
+
+def test_running_off_lets_go_of_everything(contract):
+    mapper = gp.GamepadMapper(gp.load('code', contract=contract))
+    mapper.set_mode(br.HEAD)
+    mapper.feed(*_feed_to_joy(br.Feed()), now=0.0)
+    held = br.Feed()
+    held.levels['up'] = 1.0
+    assert mapper.feed(*_feed_to_joy(held), now=0.05).levels['linear_z'] == 1.0
+    out = mapper.feed(*_feed_to_joy(held, running=False), now=0.1)
+    assert out.event == gp.SWITCHED_OFF
+    assert all(v == 0.0 for v in out.levels.values())
+
+
+def test_home_and_point_the_head_reach_the_controls_as_presses(contract):
+    mapper = gp.GamepadMapper(gp.load('code', contract=contract))
+    mapper.set_mode(br.HEAD)
+    mapper.feed(*_feed_to_joy(br.Feed()), now=0.0)
+    home = br.Feed(buttons={'home'})
+    assert mapper.feed(*_feed_to_joy(home), now=0.05).presses == ['go_home']
+    mapper.set_mode(br.JOINT_EDIT)
+    mapper.feed(*_feed_to_joy(br.Feed()), now=0.1)
+    head = br.Feed(buttons={'head'})
+    assert mapper.feed(*_feed_to_joy(head), now=0.15).mode == br.HEAD
+
+
+# --- BLOCK CODE, the GUI's switch ------------------------------------------
+
+class FakeLauncher:
+    def __init__(self, installed=True):
+        self.installed = installed
+        self.starts = 0
+        self.up = False
+
+    def running(self):
+        return self.up
+
+    def start(self):
+        # As TurboWarpLauncher: an open one is left alone.
+        if self.up:
+            return True
+        if not self.installed:
+            return False
+        self.starts += 1
+        self.up = True
+        return True
+
+
+def block_code(qapp, real_arm_possible=True, launcher=None):
+    from arm_station.ui.block_code import BlockCode
+    code = BlockCode(real_arm_possible, launcher if launcher is not None else FakeLauncher())
+    told, emitted = [], []
+    code.tell = told.append
+    code.enabled_changed.connect(emitted.append)
+    return code, told, emitted
+
+
+def test_block_code_refuses_the_real_arm(qapp):
+    from arm_station.ui import block_code as ui
+    code, told, emitted = block_code(qapp)
+    code.set_arm_power('ON')
+    code.button.click()
+    assert not code.on and emitted == [] and told == [ui.SAID_SCREEN_ONLY]
+    assert code.launcher.starts == 0
+    assert code.button.text() == ui.ON_TEXT
+
+
+def test_block_code_on_the_screen_arm_starts_turbowarp_once(qapp):
+    from arm_station.ui import block_code as ui
+    code, told, emitted = block_code(qapp)
+    code.set_arm_power('ON_SCREEN')
+    code.button.click()
+    assert code.on and code.accepts() and emitted == [True]
+    assert code.button.text() == ui.OFF_TEXT
+    assert code.launcher.starts == 1 and 'arm_blocks.js' in told[-1]
+    code.button.click()
+    assert not code.on and not code.accepts() and emitted == [True, False]
+    code.button.click()
+    # Still open: no second window, and no instructions again.
+    assert code.launcher.starts == 1 and len(told) == 1
+
+
+def test_leaving_the_screen_switches_block_code_off(qapp):
+    code, told, emitted = block_code(qapp)
+    code.set_arm_power('ON_SCREEN')
+    code.button.click()
+    code.set_arm_power('CONNECTING')
+    assert not code.on and not code.accepts() and emitted == [True, False]
+
+
+def test_a_mock_station_has_no_real_arm_to_refuse(qapp):
+    code, told, emitted = block_code(qapp, real_arm_possible=False)
+    code.button.click()
+    assert code.on and emitted == [True]
+
+
+def test_no_turbowarp_is_said_but_block_code_still_switches_on(qapp):
+    from arm_station.ui import block_code as ui
+    code, told, emitted = block_code(qapp, real_arm_possible=False,
+                                     launcher=FakeLauncher(installed=False))
+    code.button.click()
+    assert code.on and told == [ui.SAID_NO_TURBOWARP]
+
+
+def test_block_code_says_where_it_put_the_blocks(qapp, tmp_path):
+    from arm_station.blocks import launcher
+    from arm_station.ui.block_code import BlockCode
+    placed = tmp_path / 'Robot arm'
+    code = BlockCode(False, FakeLauncher(),
+                     lambda: launcher.place_extension(placed))
+    told = []
+    code.tell = told.append
+    code.button.click()
+    copy = placed / 'arm_blocks.js'
+    assert copy.read_text() == launcher.EXTENSION.read_text()
+    assert str(copy) in told[0]
+
+
+def test_the_extension_ships_and_uses_the_bridges_port():
+    from arm_station.blocks import launcher, node
+    text = launcher.EXTENSION.read_text()
+    assert f"ws://127.0.0.1:{node.DEFAULT_PORT}" in text
+    for request in ("do: 'move'", "do: 'gripper'", "do: 'home'", "do: 'stop'"):
+        assert request in text, request
+    assert set(br.DIRECTIONS) == set(
+        ['forward', 'back', 'left', 'right', 'up', 'down'])
+    for direction in br.DIRECTIONS:
+        assert f"'{direction}'" in text, direction
