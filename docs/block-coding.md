@@ -396,7 +396,19 @@ is done.
 | tower built? | the same, as a true/false |
 | blocks in the tower | how many stand on the goal's platform, one on another |
 | [thing] [forward/left/up] cm | where a thing in the simulation is from the base |
-| put the blocks back | the mission's blocks back where they started |
+| put the blocks back | the blocks back where they started - keeping what a program added or changed |
+| **The simulation's world** | |
+| set the background to [plain/space/mars/earth] | the missions' own skies and grounds, or none |
+| set the [sky/ground] colour to (colour) | a sky, or ground, of any colour |
+| set the light to [day/sunset/night/dark] | the twin's sun and fill light; night is dark enough to need the flashlight |
+| set the light colour to (colour) | a light of any colour |
+| turn the flashlight [on/off] | a spotlight in the gripper, shining where it points |
+| add a [red/...] [block/stand/pad] at forward (20) left (5) cm | a new thing, dropped onto whatever is there; named for its colour ("red block 2") |
+| move the [thing] to forward () left () cm | a block or stand to a new place; a stand takes what is on it along |
+| make the [thing] colour (colour) | any thing a new colour |
+| remove the [thing] | not a held block, nor the goal's platform |
+| the last thing added | its name, for the blocks above |
+| start the scene over | the mission's scene as its file has it: nothing added, nothing changed |
 | **Station** | |
 | say [Hello!] out loud | the station's voice reads it (the one LISTEN uses), and the block waits until it has |
 | arm ready? | true while a program may drive |
@@ -416,7 +428,16 @@ things too, and lights the goal's platform green once the tower is built.
 The starter project has a second program, under "when this sprite
 clicked": with Block Tower Training open, clicking the robot builds the
 tower - point down, then for each block: move above it, down until the arm
-stops, close, move above the pad, open - and says so out loud.
+stops, close, move above the pad, open - and says so out loud. A third,
+under "when space key pressed", makes a night in space: the light down,
+the flashlight on, and a yellow block added on a stand to find.
+
+**The world blocks work with no mission open too**: the first thing added
+starts a scene of the program's own. Everything they change - things,
+colours, sky, ground, light - lasts until the mission changes or "start
+the scene over"; "put the blocks back" keeps it, as an edited scene. The
+flashlight goes off when the mission changes. None of it touches the
+room's real lights, nor the real arm.
 
 A block that cannot finish makes the sprite say why and stops the program:
 STOP on, the invisible walls, a pose the arm cannot reach, BLOCK CODE
@@ -599,8 +620,46 @@ and `arm_teleop` from a private overlay, not `install/`):
 - `test_blocks.py`: 103; `arm_station` suite 2042 and `arm_gazebo` 133,
   with the overlay's `arm_interfaces`.
 
+**Fifth round, the simulation's world** (2026-10-28 into the 29th. The
+operator's station was running, so: test domain 93, the twin in its own
+Gazebo partition on a world generated from today's `twin_description.py`,
+the bridge on port 8010 with a Python client in TurboWarp's place, and no
+TurboWarp on 8000.)
+
+- First, whether a night could be dark. Gazebo's ambient light cannot be
+  changed while it runs, and at its default (0.4, confirmed by setting it
+  explicitly: the same 188.3 average brightness in a twin camera frame)
+  the sun turned down only took the picture from 188 to 99. The twin's
+  world now has ambient 0.02 and a fill light beside the sun: 208 by day
+  with a 0.55 fill, 32 at night; the fill is 0.45 for a day nearer today's.
+- A spotlight inside a model of its own, moved with `set_pose`, moved its
+  pool of light from the red block to the blue one: so the flashlight is a
+  model `twin_scene` carries at the grasp point.
+- Every world change, through the bridge, answered: the space background;
+  a purple block added on bare floor ("It is on the floor, where the
+  gripper can't reach it: put a stand there.") then a grey stand added
+  under it, which lifted it; the pad recoloured; the green block moved
+  onto the pad; the blue block removed; night; the flashlight on, its spot
+  moving when the arm moved 8 cm left; an orange light; a blue sky; the
+  flashlight off. Refused with their sentences: removing the goal's pad,
+  and a pad at 50 cm. Frames from a twin camera show each; the blue sky
+  only in the scene state, as every sim camera looks down at the floor.
+- "put the blocks back" kept the edits; "start the scene over" brought the
+  mission back as its file has it, and the camera's average with it
+  (201.2 before, 201.2 after).
+- The stage, against a stand-in bridge on port 8011 (canned messages, the
+  real files): Mars's and Earth's skies and grounds, sunset dimmed and
+  tinted, night with the flashlight's spot. Drawn as sticks: the stand-in
+  sent no link poses, so the 3D arm and the scene's things were not drawn.
+  The starter project, loaded with the extension, has its three programs.
+- `test_blocks.py` 106, `arm_gazebo` 148 (with the overlay's interfaces).
+
 ### 9.4 Not tried yet
 
+- **The world blocks from TurboWarp with the 3D stage** - only through a
+  Python client, and the stage only as sticks.
+- **The station's own twin on the new world and interfaces**: they are not
+  installed yet (they need the station closed).
 - **Anything a person has seen of the second to fourth rounds**: the 3D
   arm on the trailer's monitor, how smooth it is there, the starter
   project opening from the icon, the sprite's bubble. All of it was seen
@@ -618,9 +677,22 @@ and `arm_teleop` from a private overlay, not `install/`):
   the cameras window, and the voice is the real one.
 - The space missions' scenes with the scene blocks; only Block stacking
   was run.
-- Lights and enclosure blocks (section 7 step 5): a program setting the
-  room's lights would fight the mission's own lighting, which the GUI
-  owns as one latched scene (D-030); not designed yet.
+- The room's real lights from block code: a program setting them would
+  fight the mission's own lighting, which the GUI owns as one latched
+  scene (D-030); not designed yet. The simulation's light is done.
+
+### 9.4a Mission ideas the world blocks make possible (not built)
+
+- **Night shift**: a scene with `light: night` (a scene file can start in
+  the dark now); find and stack the blocks by flashlight.
+- **Build it yourself**: an empty scene and a goal written as a program -
+  add stands, add blocks, then fly them into a tower.
+- **Colour sorting**: blocks of mixed colours; put each on the stand of
+  its colour, checked with "[thing] [forward/left/up] cm".
+- **Moving target**: the teacher's program moves the pad every 20 s;
+  the students' program must find it ("pad forward cm") and deliver.
+- **Day and night**: a program that turns the light down as a timer runs,
+  the flashlight the only way to finish.
 
 ### 9.5 Lessons
 
@@ -751,6 +823,27 @@ and `arm_teleop` from a private overlay, not `install/`):
   start in the operator's next twin: no blocks in any mission. Caught
   minutes later, with no twin running; the import is optional now, and
   the bridge's too.
+- **Gazebo's ambient light is fixed while it runs**, and at its default
+  of 0.4 a "night" with the sun off was still half as bright as day. The
+  dark had to be built into the twin's world: almost no ambient, a fill
+  light to keep the day.
+- **A backgrounded `ros2 launch` left its nodes running again** (the
+  trap in CLAUDE.md): SIGINT to the prototype twin's launch left its
+  `gzserver`, bridge and nodes up, and the next two trials read frames
+  from that old Gazebo, every number wrong. Found because two different
+  worlds gave the same brightness to the decimal. Trials now stop every
+  process in the launch's session, by PID.
+- **The symlink trap, from the other side.** `twin_scene.py` is live from
+  `src/`, and the installed `arm_interfaces` has neither `SimEdit` nor the
+  look fields: the first version imported both in one `try` and would
+  have stopped publishing the scene for the operator's next twin, then
+  failed setting fields the old message lacks. Caught before any twin ran;
+  the imports are separate and the look fields set only where the message
+  has them.
+- **A test client that blocks misses pings.** The world client took twin
+  frames with a blocking subprocess, and the bridge closed it for a
+  missed ping, as it would a hung TurboWarp. The frames are taken in an
+  asyncio subprocess now.
 - **The installed `arm_teleop` predates `src/`.** A peer's Fastest
   (`00eac10`) put `speed_fastest` in the station's scheme and teleop's
   contract in `src/`, and only `src/`: a station from `src/` with the

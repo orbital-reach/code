@@ -14,6 +14,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/TagDetection.msg"
   "msg/TagDetections.msg"
   "msg/SceneState.msg"
+  "srv/SimEdit.srv"
   DEPENDENCIES geometry_msgs std_msgs
 )
 

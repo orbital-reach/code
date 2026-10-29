@@ -43,6 +43,7 @@ def _load(name):
 
 
 twin = _load('twin_description')
+ss = _load('sim_scenes')
 follower = _load('twin_follower')
 
 
@@ -124,6 +125,27 @@ def test_the_world_has_no_gravity_and_a_coarse_step(world):
     # Still the same enclosure: its walls, and the system that renders.
     assert 'gz-sim-sensors-system' in plugins
     assert any(m.get('name') == 'enclosure' for m in root.iter('model'))
+
+
+def test_the_world_is_lit_so_block_code_can_make_it_dark(world):
+    # D-050: almost no ambient light, and a fill light beside the sun, so
+    # turning the two lights down makes a night.
+    root = ET.fromstring(world)
+    scene = root.find('.//world/scene')
+    ambient = [float(v) for v in scene.find('ambient').text.split()]
+    assert ambient[:3] == [twin.TWIN_AMBIENT] * 3
+    lights = {light.get('name'): light for light in root.iter('light')}
+    assert set(lights) == {'sun', 'fill'}
+    fill = lights['fill']
+    assert [float(v) for v in fill.find('diffuse').text.split()][:3] == [twin.FILL_LEVEL] * 3
+    assert tuple(float(v) for v in fill.find('direction').text.split()) == twin.FILL_DIRECTION
+    # sim_scenes' day is these two lights as the world has them.
+    sun = lights['sun']
+    day_sun, day_fill = ss.LIGHTS['day']
+    assert tuple(float(v) for v in sun.find('diffuse').text.split()[:3]) == day_sun
+    assert day_fill == (twin.FILL_LEVEL,) * 3
+    assert tuple(float(v) for v in sun.find('direction').text.split()) == ss.SUN_DIRECTION
+    assert ss.FILL_DIRECTION == twin.FILL_DIRECTION
 
 
 def test_a_world_that_changed_shape_is_refused():

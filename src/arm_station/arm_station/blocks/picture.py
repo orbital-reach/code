@@ -88,10 +88,11 @@ def jaw_line(pivot, z_axis, length: float):
     return [pivot, [p + length * a for p, a in zip(pivot, z_axis)]]
 
 
-def message(chain_points, jaw_lines, tool, box, links=None):
+def message(chain_points, jaw_lines, tool, box, links=None, tool_axis=None):
     """The picture message, rounded so a still arm sends the same text.
 
-    `links` is {link: link_pose(...)} for the links with something to draw.
+    `links` is {link: link_pose(...)} for the links with something to draw;
+    `tool_axis` the tool's +z in base_link, which way the flashlight shines.
     """
     return {'picture': {
         'chain': [_round(p) for p in thin(chain_points)],
@@ -99,6 +100,7 @@ def message(chain_points, jaw_lines, tool, box, links=None):
         'tool': _round(tool) if tool is not None else None,
         'box': [_round(box[0]), _round(box[1])] if box is not None else None,
         'links': links or {},
+        'tool_axis': _round(tool_axis) if tool_axis is not None else None,
     }}
 
 

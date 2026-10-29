@@ -111,7 +111,8 @@ intended to land on button 4 as reserved.
 | `/station/sound/state` | `std_msgs/String` | transient-local, depth 1 | `sound` |
 | `/station/sim_scene` | `std_msgs/String` (a scene's name, a file stem in `arm_gazebo/config/sim_scenes`; `''` = the twin's default world) | transient-local, depth 1, **latched on purpose** | the GUI (D-038); `arm_gazebo`'s `twin_scene` subscribes |
 | `/station/sim_scene/state` | `arm_interfaces/SceneState` (every thing's place, what is held, the goal) | transient-local, depth 1; on change and once a second; nothing while no twin runs | `twin_scene` (D-050); `block_bridge` reads it |
-| `/station/sim_scene/reset` | `std_msgs/Empty` (put the blocks back) | reliable, depth 1, **volatile** | `block_bridge`'s "put the blocks back" (D-050); `twin_scene` builds the scene again |
+| `/station/sim_scene/reset` | `std_msgs/Empty` (put the blocks back) | reliable, depth 1, **volatile** | `block_bridge`'s "put the blocks back" (D-050); `twin_scene` builds the scene again, as edited |
+| `/station/sim_scene/edit` | service `arm_interfaces/SimEdit` (add, remove, move, colour, background, sky, ground, light, flashlight, restart) | service | `twin_scene` serves it (D-050); `block_bridge` calls it |
 
 The two `camera_pi` topics are the RESTART CAMERAS button (invariant 5: the GUI
 asks, a node owns the SSH and the power plug). **The request is never latched**,
@@ -258,7 +259,11 @@ second, so a reader can tell a twin that has gone (`block_bridge` gives up
 on one after 3 s). Structured, so a message, not a string (invariant 2).
 `/station/sim_scene/reset` asks `twin_scene` to build the scene again,
 which puts the blocks back; `SceneState.generation` counts the builds, so
-the asker can see it done.
+the asker can see it done. **`/station/sim_scene/edit` changes the scene as
+it plays**: block code's world blocks. An edit changes the scene itself,
+so a reset builds the edited one; `restart` reads the file again. With no
+mission open, the first `add` starts a scene called `own`. Light and
+flashlight are the twin's alone: nothing here reaches the room's lights.
 
 `DiagnosticStatus` field usage, which is the whole reason no custom message was needed for health:
 

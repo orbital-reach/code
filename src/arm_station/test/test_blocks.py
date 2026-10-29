@@ -587,15 +587,63 @@ def test_the_scene_is_only_there_while_the_twin_sends_it():
     assert body['goal_platform'] == 'pad' and body['tower'] == ['red_block']
 
 
+def test_colours_are_names_or_the_colour_pickers_hex():
+    from arm_station.blocks import scene
+    assert scene.colour('Red') == (scene.COLOURS['red'], 'red')
+    assert scene.colour('#ff8000') == ((1.0, 128 / 255, 0.0, 1.0), '')
+    for bad in ('mauve', '#ff80', '#gg0000', 7):
+        with pytest.raises(scene.SceneError, match='colours are'):
+            scene.colour(bad)
+
+
+def test_the_bridge_names_colours_as_the_simulation_does():
+    import importlib.util
+    path = WS / 'src' / 'arm_gazebo' / 'scripts' / 'sim_scenes.py'
+    spec = importlib.util.spec_from_file_location('sim_scenes_for_test', path)
+    sim = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sim)
+    from arm_station.blocks import scene
+    assert scene.COLOURS == sim.COLOURS
+    _, _, menus = _extension_info()
+    assert menus['colours'] == list(sim.COLOURS)
+    assert menus['backgrounds'] == list(sim.BACKGROUNDS)
+    assert menus['lights'] == list(sim.LIGHTS)
+    assert menus['kinds'] == list(sim.NEW_THINGS)
+
+
+def test_the_view_carries_how_the_scene_looks():
+    from types import SimpleNamespace as N
+    from arm_station.blocks import scene
+    none = N(r=0.0, g=0.0, b=0.0, a=0.0)
+    msg = N(scene='own', label='Your own scene', generation=2, names=[], kinds=[],
+            shapes=[], centres=[], yaws=[], sizes=[], colors=[], visible=[], held='',
+            has_goal=False, goal_met=False, goal_platform='', goal_count=0, tower=[],
+            sky=N(r=0.0, g=0.0, b=0.01, a=1.0), ground=none, light='colour',
+            light_colour=N(r=1.0, g=0.5, b=0.0, a=1.0), flashlight=True)
+    view = scene.from_msg(msg, 1.0)
+    assert view.sky == (0.0, 0.0, 0.01, 1.0) and view.ground is None
+    assert view.light == 'colour' and view.light_colour == (1.0, 0.5, 0.0, 1.0)
+    assert view.flashlight
+    body = scene.message(view, 1.0)['scene']
+    assert body['flashlight'] and body['sky'] == [0.0, 0.0, 0.01, 1.0]
+    assert body['ground'] is None
+    # A twin with no scene of its own still runs, and can be changed.
+    assert scene.running(view, 1.0) is view
+    with pytest.raises(scene.SceneError, match='SIMULATION views'):
+        scene.running(view, 1.0 + scene.STALE_S + 1)
+
+
 def test_a_scene_message_is_read_into_a_view():
     from types import SimpleNamespace as N
     from arm_station.blocks import scene
+    none = N(r=0.0, g=0.0, b=0.0, a=0.0)
     msg = N(scene='block_stacking', label='Block stacking', generation=4,
             names=['pad'], kinds=['platform'], shapes=['cylinder'],
             centres=[N(x=0.17, y=-0.11, z=0.0175)], yaws=[0.0],
             sizes=[N(x=0.07, y=0.07, z=0.035)], colors=[N(r=1.0, g=0.8, b=0.2, a=1.0)],
             visible=[True], held='', has_goal=True, goal_met=False,
-            goal_platform='pad', goal_count=3, tower=[])
+            goal_platform='pad', goal_count=3, tower=[], sky=none, ground=none,
+            light='day', light_colour=none, flashlight=False)
     view = scene.from_msg(msg, 5.0)
     assert view.generation == 4 and view.heard_at == 5.0
     assert view.things[0].top == pytest.approx(0.035)
@@ -852,6 +900,8 @@ def test_the_starter_programs_use_only_blocks_the_extension_has():
             assert block['shadow'] and block['parent'] in blocks
             if menu == 'directions':
                 assert value in menus[menu] and value in br.DIRECTIONS, value
+            elif menu == 'colours':
+                assert value in menus[menu], value
             else:
                 assert menu == 'things', menu
                 # The tower program names Block Tower Training's own things.
@@ -862,6 +912,14 @@ def test_the_starter_programs_use_only_blocks_the_extension_has():
             assert block['fields']['TO'][0] in menus['gripper']
         if opcode == 'point':
             assert block['fields']['TO'][0] in menus['pointing']
+        if opcode == 'background':
+            assert block['fields']['TO'][0] in menus['backgrounds']
+        if opcode == 'light':
+            assert block['fields']['TO'][0] in menus['lights']
+        if opcode == 'flashlight':
+            assert block['fields']['ON'][0] in menus['onOff']
+        if opcode == 'addThing':
+            assert block['fields']['KIND'][0] in menus['kinds']
     # Each script, in order, from its hat.
     hats = [k for k, b in blocks.items() if b['topLevel']]
     assert len(hats) == len(starter.SCRIPTS)
@@ -1063,7 +1121,7 @@ def test_the_extension_ships_and_uses_the_bridges_port():
     assert f"const THREE_FILES = {list(bridge.VENDOR_FILES)!r}".replace('"', "'") in text
     for request in ("do: 'move'", "do: 'gripper'", "do: 'home'", "do: 'stop'",
                     "do: 'to'", "do: 'above'", "do: 'down_until'", "do: 'speed'",
-                    "do: 'point'", "do: 'say'", "do: 'reset'"):
+                    "do: 'point'", "do: 'say'", "do: 'reset'", "request.do = 'sim'"):
         assert request in text, request
     _, _, menus = _extension_info()
     assert set(menus['speeds']) == set(br.SPEEDS)

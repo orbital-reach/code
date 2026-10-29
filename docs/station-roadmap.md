@@ -2502,7 +2502,9 @@ use it, and what was measured: `docs/block-coding.md` s9.
 - [x] The stage's arm in 3D: RViz's models through three.js (s9.2, s9.3 third round)
 - [x] Mission blocks: move above a thing, down until it stops, point the gripper, speed, holding?, tower built (hat too), put the blocks back, say out loud; the starter builds Block Tower Training's tower (s9.1, s9.3 fourth round)
 - [ ] The user sees both from the icon: restart, BLOCK CODE, green flag
-- [ ] Lights and enclosure blocks (s7 step 5); sound is done ("say ... out loud")
+- [x] The simulation's world: background, sky and ground colours, light (day to dark, any colour), flashlight, add/move/recolour/remove things, start the scene over (s9.1, s9.3 fifth round; mission ideas s9.4a)
+- [ ] Install it: `arm_interfaces`, `arm_gazebo`, `arm_station` with the station closed
+- [ ] The room's real lights from block code (s7 step 5): not designed; sound is done ("say ... out loud")
 - [ ] The real arm: the user's decision (s8)
 
 ## Open questions, not blocking P0/P1

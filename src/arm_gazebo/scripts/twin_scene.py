@@ -24,10 +24,14 @@ HOLD_TOPIC for the jaws.
 
 **On the ROS graph it says how the scene stands** (D-050), for block code:
 `arm_interfaces/SceneState` on STATE_TOPIC - every thing's place, what is
-held, the goal - whenever that changes and once a second besides, and an
-empty one while the twin shows its default world. And it puts the blocks
-back where they started on an `std_msgs/Empty` on RESET_TOPIC, by building
-the scene again.
+held, the goal, the sky, ground, light and flashlight - whenever that
+changes and once a second besides, and an empty one while the twin shows
+its default world. It puts the blocks back where they started on an
+`std_msgs/Empty` on RESET_TOPIC, by building the scene again - as block code
+has edited it. And it takes `arm_interfaces/SimEdit` on EDIT_SERVICE: add,
+remove, move and recolour things, change the sky, ground and light, turn
+the gripper's flashlight on and off, start the scene over from its file.
+With no mission open, the first thing added starts a scene of its own.
 """
 
 import dataclasses
@@ -53,6 +57,13 @@ try:
     from arm_interfaces.msg import SceneState
 except ImportError:
     SceneState = None
+try:
+    from arm_interfaces.srv import SimEdit
+except ImportError:
+    SimEdit = None
+# The look fields came after the first SceneState: one built between the two
+# still says where everything is.
+LOOK_FIELDS = SceneState is not None and 'flashlight' in SceneState.get_fields_and_field_types()
 
 from twin_description import HOLD_TOPIC
 
@@ -60,6 +71,9 @@ SCENE_TOPIC = '/station/sim_scene'
 # The scene as it stands, and the request to start it again (D-050).
 STATE_TOPIC = '/station/sim_scene/state'
 RESET_TOPIC = '/station/sim_scene/reset'
+EDIT_SERVICE = '/station/sim_scene/edit'
+# The scene block code builds when no mission's is open.
+OWN_SCENE = sim_scenes.Scene(name='own', label='Your own scene')
 # s. The state is sent at least this often, so a reader can tell a twin
 # that is running from one that has gone.
 STATE_EVERY_S = 1.0
@@ -104,10 +118,11 @@ class TwinScene(Node):
         from gz.msgs10.double_pb2 import Double
         from gz.msgs10.entity_factory_pb2 import EntityFactory
         from gz.msgs10.entity_pb2 import Entity
+        from gz.msgs10.light_pb2 import Light
         from gz.msgs10.pose_v_pb2 import Pose_V
         from gz.transport13 import Node as GzNode
         self._msgs = {'Boolean': Boolean, 'Double': Double, 'EntityFactory': EntityFactory,
-                      'Entity': Entity, 'Pose_V': Pose_V}
+                      'Entity': Entity, 'Light': Light, 'Pose_V': Pose_V}
         self._gz = GzNode()
         self._hold_pub = self._gz.advertise(HOLD_TOPIC, Double)
 
@@ -123,6 +138,9 @@ class TwinScene(Node):
         self._missed = None          # the world's last miss, once logged
         self._generation = 0         # scenes built, for SceneState
         self._state_sent = None      # (what, when) the state was last sent
+        self._rebuild = False        # build the edited scene again (a reset)
+        self._light = None           # the (sun, fill) levels Gazebo has
+        self._flashlight = False
 
         self.create_subscription(String, SCENE_TOPIC, self._on_scene, LATCHED)
         self.create_subscription(Empty, RESET_TOPIC, self._on_reset, 10)
@@ -132,6 +150,12 @@ class TwinScene(Node):
             self.get_logger().warn(
                 'twin_scene: this arm_interfaces has no SceneState; block code '
                 'will not see the scene until it is rebuilt')
+        if SimEdit is not None:
+            self.create_service(SimEdit, EDIT_SERVICE, self._on_edit)
+        else:
+            self.get_logger().warn(
+                'twin_scene: this arm_interfaces has no SimEdit; block code '
+                'cannot change the scene until it is rebuilt')
         self.create_subscription(JointState, '/joint_states', self._on_states, 10)
         self.create_timer(1.0 / TICK_HZ, self._tick)
         self.get_logger().info(
@@ -142,12 +166,17 @@ class TwinScene(Node):
     # --- input --------------------------------------------------------------
 
     def _on_scene(self, msg) -> None:
-        self._wanted = msg.data.strip()
+        wanted = msg.data.strip()
+        if wanted != self._wanted:
+            # Another mission: the flashlight it was lent goes off.
+            self._set_flashlight(False)
+        self._wanted = wanted
         self._next_try = 0.0
 
     def _on_reset(self, _msg) -> None:
-        # Built again at the next tick: the blocks go back where they began.
-        self._built = None
+        # Built again at the next tick, as edited: the blocks go back where
+        # they began, and what block code added comes back too.
+        self._rebuild = True
         self._next_try = 0.0
         self.get_logger().info('twin_scene: reset asked for')
 
@@ -209,29 +238,41 @@ class TwinScene(Node):
         On a world that is not up yet, leave `_built` alone, so the next try
         starts over.
         """
-        for model in list(self._spawned):
-            self._remove(model)
-        self._world, self._beacon_on = None, False
-        self._set_hold(None, now)
         if not name:
+            self._take_down(now)
             self._built = ''
+            self._apply_light(sim_scenes.LIGHTS['day'])
             self.get_logger().info('twin_scene: the default scene')
             return
         try:
             scene = sim_scenes.load_scene(self._dir, name)
         except sim_scenes.SceneError as error:
             # Shown as the default, and not tried again until the name changes.
+            self._take_down(now)
             self._built = name
+            self._apply_light(sim_scenes.LIGHTS['day'])
             self.get_logger().error(f'twin_scene: {error}; showing the default scene')
             return
-        world = sim_scenes.SceneWorld(scene, now)
+        if self._put_up(scene, now):
+            self._built = name
+
+    def _take_down(self, now) -> None:
+        for model in list(self._spawned):
+            if model != self._flashlight_model():
+                self._remove(model)
+        self._world, self._beacon_on = None, False
+        self._set_hold(None, now)
+
+    def _put_up(self, scene, now, added=()) -> bool:
+        """Put up a scene - from its file, or as block code edited it. False
+        on a world that is not up yet, to be tried again."""
+        self._take_down(now)
+        world = sim_scenes.SceneWorld(scene, now, added)
         # The scenery first, so the things are drawn in front of their sky.
         for decor in scene.decor:
-            name_in_gz = sim_scenes.MODEL_PREFIX + decor.name
-            if not self._spawn(name_in_gz, sim_scenes.decor_sdf(name_in_gz, decor),
-                               *decor.xyz, decor.yaw):
+            if not self._spawn_decor(decor):
                 self._next_try = now + RETRY_S
-                return
+                return False
         things = [(p, True) for p in scene.platforms]
         for block in world.blocks.values():
             x, y, z = block.pose[:3, 3]
@@ -242,12 +283,163 @@ class TwinScene(Node):
         for thing, static in things:
             if not self._create(sim_scenes.MODEL_PREFIX + thing.name, thing, static):
                 self._next_try = now + RETRY_S
-                return
-        self._world, self._built = world, name
+                return False
+        self._world = world
         self._generation += 1
+        self._apply_light(sim_scenes.light_levels(scene))
         self.get_logger().info(
-            f'twin_scene: {scene.label} ({name}): {len(scene.platforms)} platforms, '
+            f'twin_scene: {scene.label} ({scene.name}): {len(scene.platforms)} platforms, '
             f'{len(scene.blocks)} blocks')
+        return True
+
+    def _spawn_decor(self, decor) -> bool:
+        name = sim_scenes.MODEL_PREFIX + decor.name
+        return self._spawn(name, sim_scenes.decor_sdf(name, decor), *decor.xyz, decor.yaw)
+
+    def _make_thing(self, thing) -> bool:
+        """A thing's model, where the world has it now."""
+        name = sim_scenes.MODEL_PREFIX + thing.name
+        block = self._world.blocks.get(thing.name)
+        if block is None:
+            return self._create(name, thing, static=True)
+        x, y, z = block.pose[:3, 3]
+        return self._create(name, dataclasses.replace(
+            thing, xy=(x, y), yaw=sim_scenes.yaw_of(block.pose),
+            z=z - thing.height / 2.0), static=False)
+
+    # --- light and the flashlight -------------------------------------------------
+
+    def _apply_light(self, levels) -> None:
+        """The twin's sun and fill light at (sun rgb, fill rgb)."""
+        if levels == self._light:
+            return
+        m = self._msgs
+        ok = True
+        for (name, direction), rgb in zip(
+                ((sim_scenes.SUN_NAME, sim_scenes.SUN_DIRECTION),
+                 (sim_scenes.FILL_NAME, sim_scenes.FILL_DIRECTION)), levels):
+            # The whole light: Gazebo replaces it with what is sent.
+            light = m['Light'](name=name, type=m['Light'].DIRECTIONAL,
+                               cast_shadows=False, intensity=1.0)
+            light.pose.position.z = 10.0
+            light.diffuse.r, light.diffuse.g, light.diffuse.b = rgb
+            light.diffuse.a = 1.0
+            light.specular.r = light.specular.g = light.specular.b = 0.25 * max(rgb)
+            light.specular.a = 1.0
+            light.direction.x, light.direction.y, light.direction.z = direction
+            ok = self._request('light_config', light, m['Light'], m['Boolean']) and ok
+        if ok:
+            self._light = levels
+
+    def _flashlight_model(self) -> str:
+        return sim_scenes.MODEL_PREFIX + sim_scenes.FLASHLIGHT_NAME
+
+    def _set_flashlight(self, on) -> bool:
+        if on == self._flashlight:
+            return True
+        name = self._flashlight_model()
+        if on:
+            if not self._spawn(name, sim_scenes.flashlight_sdf(name), 0.0, 0.0, -1.0, 0.0):
+                return False
+        else:
+            self._remove(name)
+        self._flashlight = on
+        return True
+
+    def _carry_flashlight(self, tcp) -> None:
+        """The flashlight at the grasp point, shining along the tool's +z."""
+        if not self._flashlight or tcp is None:
+            return
+        m = self._msgs
+        poses = m['Pose_V']()
+        pose = poses.pose.add()
+        pose.name = self._flashlight_model()
+        pose.position.x, pose.position.y, pose.position.z = (float(v) for v in tcp[:3, 3])
+        qx, qy, qz, qw = sim_scenes.quaternion(tcp[:3, :3])
+        pose.orientation.x, pose.orientation.y = qx, qy
+        pose.orientation.z, pose.orientation.w = qz, qw
+        self._request('set_pose_vector', poses, m['Pose_V'], m['Boolean'])
+
+    # --- block code's changes (D-050) ------------------------------------------------
+
+    def _on_edit(self, request, response):
+        try:
+            ok, said, name = self._edit(request)
+        except sim_scenes.EditError as error:
+            ok, said, name = False, str(error), ''
+        response.ok, response.said, response.name = ok, said, name
+        self.get_logger().info(f'twin_scene: edit {request.action} {request.name}: {said}')
+        return response
+
+    def _edit(self, r):
+        prefix = sim_scenes.MODEL_PREFIX
+        rgba = (r.color.r, r.color.g, r.color.b, r.color.a)
+        if r.action == 'flashlight':
+            if not self._set_flashlight(r.on):
+                return False, "The simulation isn't ready yet.", ''
+            return True, f'The flashlight is {"on" if r.on else "off"}.', ''
+        if r.action == 'restart':
+            self._built = None
+            self._next_try = 0.0
+            return True, 'Starting the scene over.', ''
+        if self._world is None:
+            if self._wanted != self._built:
+                return False, "The simulation is still starting. Try again.", ''
+            # No mission's scene: block code starts one of its own.
+            if not self._put_up(OWN_SCENE, time.monotonic()):
+                return False, "The simulation isn't ready yet.", ''
+        world = self._world
+        if r.action == 'add':
+            thing = world.add(r.name, rgba, (r.x, r.y), r.colour_name)
+            if not self._make_thing(thing):
+                world.remove(thing.name)
+                return False, "The simulation couldn't add it.", ''
+            said = f'Added the {sim_scenes.label(thing.name)}.'
+            block = world.blocks.get(thing.name)
+            if block is not None and block.state == sim_scenes.ON_FLOOR:
+                said += " It is on the floor, where the gripper can't reach it: put a stand there."
+            return True, said, thing.name
+        if r.action == 'remove':
+            thing = world.remove(r.name)
+            self._remove(prefix + thing.name)
+            return True, f'Removed the {sim_scenes.label(thing.name)}.', ''
+        if r.action == 'move':
+            thing, carried = world.move(r.name, (r.x, r.y))
+            if thing.name in world.blocks:
+                self._send_poses([thing.name])
+            else:
+                self._remove(prefix + thing.name)
+                self._make_thing(thing)
+                if carried:
+                    self._send_poses(carried)
+            return True, f'Moved the {sim_scenes.label(thing.name)}.', ''
+        if r.action == 'colour':
+            thing = world.recolour(r.name, rgba)
+            self._remove(prefix + thing.name)
+            self._make_thing(thing)
+            return True, f'The {sim_scenes.label(thing.name)} has a new colour.', ''
+        if r.action in ('background', 'sky', 'ground'):
+            if r.action == 'background':
+                changed = zip((sim_scenes.SKY_NAME, sim_scenes.GROUND_NAME),
+                              world.set_background(r.name))
+                said = f'The background is {r.name}.'
+            else:
+                which = sim_scenes.SKY_NAME if r.action == 'sky' else sim_scenes.GROUND_NAME
+                settings = (rgba, 0, 1) if r.color.a > 0 else None
+                changed = [(which, world.set_decor(which, settings))]
+                said = f'The {r.action} has a new colour.'
+            for which, decor in changed:
+                self._remove(prefix + which)
+                if decor is not None:
+                    self._spawn_decor(decor)
+            return True, said, ''
+        if r.action == 'light':
+            if r.name == 'colour':
+                self._apply_light(world.set_light(colour=rgba))
+                return True, 'The light has a new colour.', ''
+            self._apply_light(world.set_light(r.name))
+            return True, f'The light is {r.name}.', ''
+        return False, 'The simulation cannot do that.', ''
 
     # --- each tick ----------------------------------------------------------------
 
@@ -271,11 +463,17 @@ class TwinScene(Node):
         now = time.monotonic()
         if self._wanted != self._built and now >= self._next_try:
             self._build(self._wanted, now)
+        elif self._rebuild and now >= self._next_try:
+            if self._world is None:
+                self._rebuild = False
+            elif self._put_up(self._world.scene, now, self._world.added):
+                self._rebuild = False
+        tcp, gap = self._tcp_and_gap()
+        self._carry_flashlight(tcp)
         world = self._world
         if world is None:
             self._send_state(None, now)
             return
-        tcp, gap = self._tcp_and_gap()
         held_before = world.held
         moved = world.step(now, tcp, gap)
         held = world.held
@@ -309,10 +507,11 @@ class TwinScene(Node):
         found = world.snapshot() if world is not None else None
         # Millimetres and centiradians: finer is jitter, and a still scene
         # must compare equal from tick to tick.
-        key = (self._generation, None if found is None else (
+        key = (self._generation, self._flashlight, None if found is None else (
             tuple((t['name'], tuple(round(v, 3) for v in t['centre']),
-                   round(t['yaw'], 2)) for t in found['things']),
-            found['held'], found['goal_met']))
+                   round(t['yaw'], 2), t['rgba']) for t in found['things']),
+            found['held'], found['goal_met'], found['sky'], found['ground'],
+            found['light'], found['light_colour']))
         if self._state_sent is not None and self._state_sent[0] == key \
                 and now - self._state_sent[1] < STATE_EVERY_S:
             return
@@ -321,8 +520,11 @@ class TwinScene(Node):
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = 'base_link'
         msg.generation = self._generation
+        if LOOK_FIELDS:
+            msg.flashlight = self._flashlight
+            msg.light = 'day'
         if found is not None:
-            msg.scene = self._built or ''
+            msg.scene = world.scene.name
             msg.label = world.scene.label
             for thing in found['things']:
                 msg.names.append(thing['name'])
@@ -344,6 +546,13 @@ class TwinScene(Node):
             msg.goal_platform = found['goal_platform']
             msg.goal_count = int(found['goal_count'])
             msg.tower = list(found['tower'])
+            if LOOK_FIELDS:
+                for field, rgba in (('sky', found['sky']), ('ground', found['ground']),
+                                    ('light_colour', found['light_colour'])):
+                    if rgba is not None:
+                        r, g, b = (float(v) for v in rgba[:3])
+                        setattr(msg, field, ColorRGBA(r=r, g=g, b=b, a=1.0))
+                msg.light = found['light']
         self._state_pub.publish(msg)
 
     def _show_beacon(self, on) -> None:

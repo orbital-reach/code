@@ -32,6 +32,16 @@ SAID_NO_TWIN = ("The blocks are in the simulation: show the SIMULATION views "
 SAID_NO_SCENE = ("This mission has nothing in the simulation. Open a mission "
                  "that does, like Block Tower Training.")
 
+# Colours by name, as arm_gazebo's sim_scenes.COLOURS has them (test_blocks.py
+# holds the two together): a thing added by name is named for its colour.
+COLOURS = {
+    'red': (0.90, 0.15, 0.15, 1.0), 'orange': (1.0, 0.55, 0.1, 1.0),
+    'yellow': (0.95, 0.85, 0.15, 1.0), 'green': (0.15, 0.75, 0.25, 1.0),
+    'blue': (0.15, 0.40, 0.95, 1.0), 'purple': (0.6, 0.25, 0.85, 1.0),
+    'pink': (1.0, 0.5, 0.75, 1.0), 'white': (0.95, 0.95, 0.95, 1.0),
+    'black': (0.12, 0.12, 0.14, 1.0), 'grey': (0.55, 0.57, 0.62, 1.0),
+}
+
 
 class SceneError(ValueError):
     """Why a scene block cannot be done, in the student's words."""
@@ -72,11 +82,37 @@ class View:
     goal_count: int = 0
     tower: list = field(default_factory=list)
     heard_at: float = 0.0
+    sky: tuple | None = None          # rgba, or None for the world's own grey
+    ground: tuple | None = None
+    light: str = 'day'
+    light_colour: tuple | None = None
+    flashlight: bool = False
 
 
 def label(name: str) -> str:
     """A thing's name as a student reads it: red_block -> red block."""
     return name.replace('_', ' ').strip()
+
+
+def colour(value):
+    """(rgba, its word) for a colour's name or a '#rrggbb' (Scratch's colour
+    picker). SceneError if it is neither."""
+    text = str(value).strip().lower()
+    if text in COLOURS:
+        return COLOURS[text], text
+    if len(text) == 7 and text.startswith('#'):
+        try:
+            rgb = [int(text[i:i + 2], 16) / 255.0 for i in (1, 3, 5)]
+        except ValueError:
+            rgb = None
+        if rgb is not None:
+            return (*rgb, 1.0), ''
+    raise SceneError(f'The colours are {", ".join(COLOURS)}.')
+
+
+def _rgba(c):
+    """A ColorRGBA as rgba, or None where its alpha says there is none."""
+    return (c.r, c.g, c.b, c.a) if c.a > 0 else None
 
 
 def from_msg(msg, now: float) -> View:
@@ -92,7 +128,10 @@ def from_msg(msg, now: float) -> View:
     return View(scene=msg.scene, label=msg.label, generation=msg.generation,
                 things=things, held=msg.held, has_goal=msg.has_goal,
                 goal_met=msg.goal_met, goal_platform=msg.goal_platform,
-                goal_count=msg.goal_count, tower=list(msg.tower), heard_at=now)
+                goal_count=msg.goal_count, tower=list(msg.tower), heard_at=now,
+                sky=_rgba(msg.sky), ground=_rgba(msg.ground), light=msg.light or 'day',
+                light_colour=_rgba(msg.light_colour) if msg.light == 'colour' else None,
+                flashlight=msg.flashlight)
 
 
 def current(view, now: float):
@@ -100,6 +139,14 @@ def current(view, now: float):
     if view is None or now - view.heard_at > STALE_S:
         return None
     return view
+
+
+def running(view, now: float) -> View:
+    """The view of a twin that is running, scene or not; SceneError if none."""
+    found = current(view, now)
+    if found is None:
+        raise SceneError(SAID_NO_TWIN)
+    return found
 
 
 def usable(view, now: float) -> View:
@@ -156,4 +203,11 @@ def message(view, now: float) -> dict:
                    for t in found.things],
         'held': found.held, 'has_goal': found.has_goal,
         'goal_met': found.goal_met, 'goal_platform': found.goal_platform,
-        'goal_count': found.goal_count, 'tower': list(found.tower)}}
+        'goal_count': found.goal_count, 'tower': list(found.tower),
+        'sky': _round(found.sky), 'ground': _round(found.ground),
+        'light': found.light, 'light_colour': _round(found.light_colour),
+        'flashlight': found.flashlight}}
+
+
+def _round(rgba):
+    return [round(v, 3) for v in rgba] if rgba is not None else None

@@ -28,3 +28,10 @@ bool goal_met               # the goal's tower is built: the twin's green light 
 string goal_platform        # where the goal's tower goes; '' without a goal
 uint32 goal_count           # how many blocks high it must be
 string[] tower              # the goal's tower as it stands, bottom first
+
+# How the scene looks (D-050): what block code can change.
+std_msgs/ColorRGBA sky      # a = 0: no sky, the world's own grey
+std_msgs/ColorRGBA ground   # a = 0: no ground sheet
+string light                # sim_scenes.LIGHTS: day, sunset, night, dark; or 'colour'
+std_msgs/ColorRGBA light_colour   # the colour, when light is 'colour'
+bool flashlight             # the gripper's flashlight is on

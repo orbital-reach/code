@@ -2773,6 +2773,17 @@ one more input that ends on `/joy`; the screen arm only to start.
   a speed as a stick level (measured to do almost nothing,
   `block-coding.md` s9.5); light blocks (they would fight the mission's
   lighting, D-030).
+- **Amended again 2026-10-29 (the user: lighting, background, a flashlight,
+  spawning things, altering the missions' scenes): the simulation's world
+  from block code.** `twin_scene` takes `arm_interfaces/SimEdit`; edits
+  change the playing scene, so "put the blocks back" keeps them and "start
+  the scene over" reads the file. The twin's world is lit for it: almost
+  no ambient light and a fill light, because Gazebo cannot change its
+  ambient light while running (measured, `block-coding.md` s9.3 fifth
+  round). Backgrounds are the missions' own skies and grounds; a scene
+  file may start at `light: night`. *Rejected:* the room's real LED strips
+  (D-030 owns them); a scene's ambient changed by restarting the twin
+  (seconds of blank cameras for a light switch).
 
 **Rejected:**
 - *Blockly in the GUI*: we would build the editor TurboWarp already is,

@@ -53,7 +53,7 @@ Usage, to list the installed scenes:
     sim_scenes.py
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 from pathlib import Path
 import re
@@ -207,6 +207,9 @@ class Scene:
     blocks: tuple = ()
     goal: Goal | None = None
     decor: tuple = ()
+    # The twin's lighting (D-050): a LIGHTS preset, or a colour of light.
+    light: str = 'day'
+    light_colour: tuple | None = None
 
 
 # --- scene files ------------------------------------------------------------
@@ -462,10 +465,13 @@ def parse_scene(name: str, data) -> Scene:
         else:
             goal = Goal(platform=raw_goal['platform'], count=raw_goal['count'],
                         ring=raw_goal.get('ring', 'floor'))
+    light = data.get('light', 'day')
+    if light not in LIGHTS:
+        problems.append(f'{name}: light must be one of {", ".join(LIGHTS)}')
     if problems:
         raise SceneError(problems)
     return Scene(name=name, label=label.strip(), platforms=tuple(platforms),
-                 blocks=tuple(blocks), goal=goal, decor=tuple(decor))
+                 blocks=tuple(blocks), goal=goal, decor=tuple(decor), light=light)
 
 
 # --- poses --------------------------------------------------------------------
@@ -733,8 +739,10 @@ class SceneWorld:
     Gazebo. Times are seconds on any monotonic clock.
     """
 
-    def __init__(self, scene: Scene, now: float = 0.0):
+    def __init__(self, scene: Scene, now: float = 0.0, added=()):
         self.scene = scene
+        # The names block code added (D-050), counted against MAX_ADDED.
+        self.added = set(added)
         self._platforms = [
             _Support(p.name, p, p.xy[0], p.xy[1], p.yaw, 0.0, p.height)
             for p in scene.platforms]
@@ -855,7 +863,12 @@ class SceneWorld:
                            'rgba': tuple(thing.rgba), 'visible': thing.visible})
         goal = self.scene.goal
         held = self.held
+        decor = {d.name: d for d in self.scene.decor}
+        look = {which: (decor[which].parts[0].rgba if which in decor else None)
+                for which in (SKY_NAME, GROUND_NAME)}
         return {'things': things,
+                'sky': look[SKY_NAME], 'ground': look[GROUND_NAME],
+                'light': self.scene.light, 'light_colour': self.scene.light_colour,
                 'held': held.thing.name if held is not None else '',
                 'has_goal': goal is not None, 'goal_met': self.goal_met,
                 'goal_platform': goal.platform if goal is not None else '',
@@ -965,6 +978,180 @@ class SceneWorld:
                 moved.add(block.thing.name)
         return sorted(moved)
 
+    # --- changing it as it plays (D-050) -----------------------------------
+    #
+    # Block code edits the scene a mission brought, or builds one from
+    # nothing. Each edit changes `scene` too, so the edited scene is what
+    # "put the blocks back" builds again; the file is only read afresh by
+    # starting the scene over. Each returns what Gazebo needs told, and
+    # raises EditError with a sentence for a student.
+
+    def _now(self):
+        return self._last_time
+
+    def _names(self):
+        return {t.name for t in self.scene.platforms + self.scene.blocks}
+
+    def thing(self, name):
+        """A platform or block of the scene by name, or EditError."""
+        for thing in self.scene.platforms + self.scene.blocks:
+            if thing.name == name:
+                return thing
+        raise EditError(f'There is no {label(name)} in the simulation.')
+
+    def _check_place(self, xy):
+        x, y = xy
+        if not (math.isfinite(x) and math.isfinite(y)) \
+                or abs(x) > EDIT_REACH or abs(y) > EDIT_REACH:
+            raise EditError(f'That is outside the walls. Use {EDIT_REACH * 100:g} cm '
+                            'or less forward, back, left or right.')
+        if math.hypot(x, y) < BASE_CLEAR:
+            raise EditError("That is on the arm's own base. Put it further out.")
+
+    def _drop_onto(self, support):
+        """Blocks overlapping a new or moved platform come up onto it."""
+        for block in self.blocks.values():
+            if block.state == HELD:
+                continue
+            half = block.thing.grip_width / 2.0
+            if support.under(block.pose[0, 3], block.pose[1, 3], margin=half) \
+                    and block.bottom < support.top - HEIGHT_EPS:
+                block.state, block.speed = FALLING, 0.0
+
+    def _let_fall_from(self, name):
+        for block in self.blocks.values():
+            if block.support == name and block.state == RESTING:
+                block.state, block.support, block.speed = FALLING, None, 0.0
+
+    def add(self, kind, rgba, xy, colour_name='') -> Thing:
+        """A new block, stand or pad (NEW_THINGS) at xy, dropped onto what is there."""
+        if kind not in NEW_THINGS:
+            raise EditError(f'The simulation can add a {", a ".join(NEW_THINGS)}.')
+        self._check_place(xy)
+        added = [t for t in self.scene.platforms + self.scene.blocks
+                 if t.name in self.added]
+        if len(added) >= MAX_ADDED:
+            raise EditError(f'That is {MAX_ADDED} things added already. '
+                            'Remove some, or start the scene over.')
+        stem = f'{colour_name}_{kind}' if colour_name else kind
+        name, n = stem, 1
+        while name in self._names() or name in (SKY_NAME, GROUND_NAME, BEACON_NAME):
+            n += 1
+            name = f'{stem}_{n}'
+        shape, size, platform = NEW_THINGS[kind]
+        # Turned to face the arm, as the scenes' own blocks are, so the
+        # gripper meets a flat side.
+        yaw = math.atan2(xy[1], xy[0]) if kind == 'block' else 0.0
+        thing = Thing(name=name, shape=shape, size=size, xy=(float(xy[0]), float(xy[1])),
+                      yaw=yaw, rgba=tuple(float(v) for v in rgba))
+        self.added.add(name)
+        if platform:
+            self.scene = replace(self.scene, platforms=self.scene.platforms + (thing,))
+            support = _Support(name, thing, thing.xy[0], thing.xy[1], 0.0, 0.0, thing.height)
+            self._platforms.append(support)
+            self._drop_onto(support)
+        else:
+            self.scene = replace(self.scene, blocks=self.scene.blocks + (thing,))
+            block = Block(thing, upright(thing.xy[0], thing.xy[1], 0.0, yaw))
+            self.blocks[name] = block
+            self._settle_at_start(block, self._now())
+        return thing
+
+    def remove(self, name) -> Thing:
+        thing = self.thing(name)
+        if name in self.blocks:
+            if self.blocks[name].state == HELD:
+                raise EditError(f'The gripper is holding the {label(name)}. '
+                                'Let go of it first.')
+            del self.blocks[name]
+            self.scene = replace(self.scene, blocks=tuple(
+                t for t in self.scene.blocks if t.name != name))
+        else:
+            if self.scene.goal is not None and self.scene.goal.platform == name:
+                raise EditError(f"The mission's tower goes on the {label(name)}, "
+                                'so it stays.')
+            self._platforms = [s for s in self._platforms if s.name != name]
+            self.scene = replace(self.scene, platforms=tuple(
+                t for t in self.scene.platforms if t.name != name))
+        self._let_fall_from(name)
+        self.added.discard(name)
+        return thing
+
+    def move(self, name, xy):
+        """(the thing, its new place) and the blocks carried along with a platform."""
+        thing = self.thing(name)
+        self._check_place(xy)
+        moved = replace(thing, xy=(float(xy[0]), float(xy[1])))
+        carried = []
+        if name in self.blocks:
+            block = self.blocks[name]
+            if block.state == HELD:
+                raise EditError(f'The gripper is holding the {label(name)}. '
+                                'Let go of it first.')
+            self.scene = replace(self.scene, blocks=tuple(
+                moved if t.name == name else t for t in self.scene.blocks))
+            block.thing = moved
+            self._settle_at_start(block, self._now())
+            return moved, carried
+        dx, dy = moved.xy[0] - thing.xy[0], moved.xy[1] - thing.xy[1]
+        # Whatever stands on it, and on that, goes with it.
+        on = {name}
+        grew = True
+        while grew:
+            grew = False
+            for block in self.blocks.values():
+                if block.state == RESTING and block.support in on \
+                        and block.thing.name not in on:
+                    on.add(block.thing.name)
+                    grew = True
+        for other in on - {name}:
+            self.blocks[other].pose[0, 3] += dx
+            self.blocks[other].pose[1, 3] += dy
+            carried.append(other)
+        self.scene = replace(self.scene, platforms=tuple(
+            moved if t.name == name else t for t in self.scene.platforms))
+        support = _Support(name, moved, moved.xy[0], moved.xy[1], moved.yaw, 0.0,
+                           moved.height)
+        self._platforms = [support if s.name == name else s for s in self._platforms]
+        self._drop_onto(support)
+        return moved, sorted(carried)
+
+    def recolour(self, name, rgba) -> Thing:
+        thing = replace(self.thing(name), rgba=tuple(float(v) for v in rgba))
+        if name in self.blocks:
+            self.blocks[name].thing = thing
+            self.scene = replace(self.scene, blocks=tuple(
+                thing if t.name == name else t for t in self.scene.blocks))
+        else:
+            self.scene = replace(self.scene, platforms=tuple(
+                thing if t.name == name else t for t in self.scene.platforms))
+            self._platforms = [replace(s, thing=thing) if s.name == name else s
+                               for s in self._platforms]
+        return thing
+
+    def set_decor(self, which, settings):
+        """The sky or the ground (SKY_NAME, GROUND_NAME): (rgba, stars, seed), or
+        None for none. Returns the Decor now there, or None."""
+        make = {SKY_NAME: sky_decor, GROUND_NAME: ground_decor}[which]
+        decor = make(*settings) if settings is not None else None
+        kept = tuple(d for d in self.scene.decor if d.name != which)
+        self.scene = replace(self.scene, decor=((decor,) if decor else ()) + kept)
+        return decor
+
+    def set_background(self, name):
+        """A BACKGROUNDS preset: (sky Decor or None, ground Decor or None)."""
+        if name not in BACKGROUNDS:
+            raise EditError(f'The background can be {", ".join(BACKGROUNDS)}.')
+        sky, ground = BACKGROUNDS[name]
+        return self.set_decor(SKY_NAME, sky), self.set_decor(GROUND_NAME, ground)
+
+    def set_light(self, light='day', colour=None):
+        if colour is None and light not in LIGHTS:
+            raise EditError(f'The light can be {", ".join(LIGHTS)}.')
+        self.scene = replace(self.scene, light=light if colour is None else 'colour',
+                             light_colour=tuple(colour) if colour is not None else None)
+        return light_levels(self.scene)
+
     def _sunk_from_under(self, block) -> bool:
         under = self.blocks[block.support]
         return under.state != RESTING or abs(under.top - block.bottom) > HEIGHT_EPS
@@ -987,6 +1174,100 @@ class SceneWorld:
         block.speed, block.support = 0.0, support
         block.state = RESTING if support is not None else ON_FLOOR
         block.since = now
+
+
+# --- light, background, new things and the flashlight (D-050) ---------------------
+
+class EditError(ValueError):
+    """Why a change to the scene cannot be made, in a student's words."""
+
+
+def label(name: str) -> str:
+    """A thing's name as a student reads it: red_block_2 -> red block 2."""
+    return name.replace('_', ' ')
+
+
+# The twin's world has two lights, the sim's sun and a fill light from the
+# other side (twin_description.FILL_*), and almost no ambient light, so that
+# a night can be dark: Gazebo's ambient light cannot change while it runs,
+# and at its default of 0.4 "night" only halved the picture's brightness
+# (2026-10-28, docs/block-coding.md s9.5). Each preset sets both, as (sun
+# rgb, fill rgb). 'day' is the world's own.
+LIGHTS = {
+    'day': ((0.8, 0.8, 0.8), (0.45, 0.45, 0.45)),
+    'sunset': ((0.95, 0.55, 0.3), (0.3, 0.2, 0.3)),
+    'night': ((0.06, 0.07, 0.14), (0.025, 0.03, 0.06)),
+    'dark': ((0.01, 0.01, 0.016), (0.005, 0.005, 0.008)),
+}
+SUN_NAME = 'sun'
+SUN_DIRECTION = (-0.5, 0.1, -0.9)       # arm_world.sdf.xacro's sun
+FILL_NAME = 'fill'
+FILL_DIRECTION = (0.6, -0.3, -0.75)     # twin_description's fill light
+
+
+def light_levels(scene: Scene):
+    """(sun rgb, fill rgb) for a scene's light: its preset, or its colour."""
+    if scene.light_colour is not None:
+        sun, fill = LIGHTS['day']
+        return (tuple(s * c for s, c in zip(sun, scene.light_colour[:3])),
+                tuple(f * c for f, c in zip(fill, scene.light_colour[:3])))
+    return LIGHTS.get(scene.light, LIGHTS['day'])
+
+
+# Backgrounds a program can pick: the missions' own skies and grounds, as
+# (sky (rgba, stars, seed), ground (rgba, stars, seed)), None for none.
+# test_sim_scenes.py holds each against the scene file it came from.
+BACKGROUNDS = {
+    'plain': (None, None),
+    'space': (((0.0, 0.0, 0.01, 1.0), 120, 4), ((0.0, 0.0, 0.015, 1.0), 220, 3)),
+    'mars': (((0.86, 0.64, 0.45, 1.0), 0, 1), ((0.66, 0.33, 0.17, 1.0), 0, 1)),
+    'earth': (((0.55, 0.76, 0.97, 1.0), 0, 1), ((0.36, 0.5, 0.27, 1.0), 0, 1)),
+}
+BACKGROUND_SCENES = {'space': 'astronaut_rescue', 'mars': 'mars_sample',
+                     'earth': 'rocket_launch'}
+
+# What block code can add: (shape, size, a platform?). A block is the
+# scenes' 30 mm cube, a stand their pedestal, a pad the tower pad.
+NEW_THINGS = {
+    'block': ('box', (0.03, 0.03, 0.03), False),
+    'stand': ('cylinder', (0.044, 0.044, 0.035), True),
+    'pad': ('cylinder', (0.07, 0.07, 0.035), True),
+}
+# Colours by name, for things added and recoloured by name.
+COLOURS = {
+    'red': (0.90, 0.15, 0.15, 1.0), 'orange': (1.0, 0.55, 0.1, 1.0),
+    'yellow': (0.95, 0.85, 0.15, 1.0), 'green': (0.15, 0.75, 0.25, 1.0),
+    'blue': (0.15, 0.40, 0.95, 1.0), 'purple': (0.6, 0.25, 0.85, 1.0),
+    'pink': (1.0, 0.5, 0.75, 1.0), 'white': (0.95, 0.95, 0.95, 1.0),
+    'black': (0.12, 0.12, 0.14, 1.0), 'grey': (0.55, 0.57, 0.62, 1.0),
+}
+# m. Where things may go: inside the walls (enclosure.yaml's interior is
+# +/-0.30), and off the arm's base.
+EDIT_REACH = 0.27
+BASE_CLEAR = 0.08
+# Things block code may have added at once.
+MAX_ADDED = 20
+
+FLASHLIGHT_NAME = 'flashlight'
+
+
+def flashlight_sdf(name: str) -> str:
+    """A spot light in a model of its own, shining along its +z.
+
+    Moved to the grasp point every tick, so it shines where the gripper
+    points. A light inside a model moves with it when the model is moved
+    (tried in a twin, 2026-10-28).
+    """
+    return (f'<?xml version="1.0"?><sdf version="1.9"><model name="{name}">'
+            '<static>false</static><link name="link"><gravity>false</gravity>'
+            '<light type="spot" name="beam"><cast_shadows>true</cast_shadows>'
+            '<diffuse>1 0.95 0.8 1</diffuse><specular>0.3 0.3 0.3 1</specular>'
+            '<attenuation><range>2</range><constant>0.3</constant>'
+            '<linear>0.5</linear><quadratic>2</quadratic></attenuation>'
+            '<direction>0 0 1</direction>'
+            '<spot><inner_angle>0.25</inner_angle><outer_angle>0.45</outer_angle>'
+            '<falloff>1</falloff></spot><intensity>1</intensity></light>'
+            '</link></model></sdf>')
 
 
 # --- SDF for Gazebo ----------------------------------------------------------------

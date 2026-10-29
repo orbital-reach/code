@@ -62,6 +62,10 @@ The protocol, one JSON object per WebSocket text message:
     -> {"id": 12, "do": "down_until"}, {"do": "speed", "to": "slow"},
        {"do": "point", "to": "down"}, {"do": "say", "text": "Hello"},
        {"do": "reset"}
+    -> {"id": 13, "do": "sim", "action": "add", "kind": "block", "colour": "red",
+        "forward": 15, "left": 5}       and remove, move, colour, background,
+       sky, ground, light, flashlight, restart: blocks/node.py's _sim
+    <- {"id": 13, "ok": true, "said": "Added the red block.", "name": "red_block"}
     <- {"model": {"visuals": [...]}}
     <- {"scene": {...} or null}     blocks/scene.py's message(), when it changes
     <- {"picture": {"chain": [...], "jaws": [...], "tool": [...], "box": ...,
@@ -73,6 +77,7 @@ A status is sent on connecting and whenever the gate opens or closes.
 import asyncio
 from http import HTTPStatus
 import json
+import math
 import os
 from pathlib import Path
 import signal
@@ -88,7 +93,7 @@ from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
 from rclpy.signals import SignalHandlerOptions
 from rclpy.time import Time
 from sensor_msgs.msg import JointState, Joy
-from std_msgs.msg import Bool, Empty, String
+from std_msgs.msg import Bool, ColorRGBA, Empty, String
 import tf2_ros
 import websockets
 
@@ -154,7 +159,12 @@ SAID_NO_RESET = "The simulation didn't put the blocks back."
 # twin_scene owns both.
 SCENE_STATE_TOPIC = '/station/sim_scene/state'
 SCENE_RESET_TOPIC = '/station/sim_scene/reset'
+SCENE_EDIT_SERVICE = '/station/sim_scene/edit'
 RESET_TIMEOUT_S = 10.0
+# s. A change to the scene answers in well under this: a model or two made.
+EDIT_TIMEOUT_S = 5.0
+SIM_ACTIONS = ('add', 'remove', 'move', 'colour', 'background', 'sky', 'ground',
+               'light', 'flashlight', 'restart')
 # The station's voice (sound/node.py): what to say, its state, and quiet.
 SAY_TOPIC = '/station/sound/say'
 SOUND_STATE_TOPIC = '/station/sound/state'
@@ -173,8 +183,9 @@ REQUEST = QoSProfile(depth=1, durability=DurabilityPolicy.VOLATILE,
 # leaves the scene blocks saying there is no simulation, nothing worse.
 try:
     from arm_interfaces.msg import SceneState
+    from arm_interfaces.srv import SimEdit
 except ImportError:
-    SceneState = None
+    SceneState = SimEdit = None
 
 
 class ArmState:
@@ -298,9 +309,11 @@ class BlockBridge:
                                  self.state.setter('speed', str), LATCHED)
         node.create_subscription(String, SOUND_STATE_TOPIC,
                                  self.state.setter('sound', str), LATCHED)
+        self.edit_client = None
         if SceneState is not None:
             node.create_subscription(SceneState, SCENE_STATE_TOPIC,
                                      self.state.on_scene, LATCHED)
+            self.edit_client = node.create_client(SimEdit, SCENE_EDIT_SERVICE)
         self.reset_pub = node.create_publisher(Empty, SCENE_RESET_TOPIC, REQUEST)
         self.say_pub = node.create_publisher(String, SAY_TOPIC, REQUEST)
         self.quiet_pub = node.create_publisher(Empty, SOUND_STOP_TOPIC, REQUEST)
@@ -387,8 +400,12 @@ class BlockBridge:
                 continue
             p, q = t.translation, t.rotation
             links[link] = picture.link_pose((p.x, p.y, p.z), (q.x, q.y, q.z, q.w))
+        try:
+            axis = [row[2] for row in self._where(self.tip_frame)[1]]
+        except tf2_ros.TransformException:
+            axis = None
         return picture.message(points, lines, tool, self.box if walls else None,
-                               links)
+                               links, axis)
 
     def _model(self):
         """The visuals, parsed again whenever the description changed."""
@@ -529,15 +546,16 @@ class BlockBridge:
                 task.cancel()
             return
         request_id = request.get('id')
-        if request.get('do') in ('say', 'reset'):
+        if request.get('do') in ('say', 'reset', 'sim'):
             # Not the arm's: these run beside a move, and the bridge answers
             # them itself once they are done.
             ready, said = gate(self.state, True, self.real_arm_possible)
             if not ready:
                 await self._send(client, {'id': request_id, 'ok': False, 'said': said})
                 return
-            job = (self._say(request.get('text')) if request.get('do') == 'say'
-                   else self._reset())
+            job = {'say': lambda: self._say(request.get('text')),
+                   'reset': self._reset,
+                   'sim': lambda: self._sim(request)}[request.get('do')]()
             task = asyncio.ensure_future(self._side(client, request_id, job))
             self.side.add(task)
             task.add_done_callback(self.side.discard)
@@ -566,12 +584,73 @@ class BlockBridge:
     # --- the blocks the bridge answers itself -----------------------------------
 
     async def _side(self, client, request_id, job) -> None:
+        extra = {}
         try:
-            ok, said = await job
+            answer = await job
+            ok, said = answer[0], answer[1]
+            if len(answer) > 2:
+                extra = answer[2]
         except asyncio.CancelledError:
             ok, said = False, br.SAID_CANCELLED
         self.log.info(f'block {request_id}: {said}')
-        await self._send(client, {'id': request_id, 'ok': ok, 'said': said})
+        await self._send(client, {'id': request_id, 'ok': ok, 'said': said, **extra})
+
+    async def _sim(self, request):
+        """A change to the simulation's scene: twin_scene's SimEdit."""
+        action = request.get('action')
+        if action not in SIM_ACTIONS:
+            return False, 'The simulation cannot do that.'
+        if self.edit_client is None:
+            # An arm_interfaces built before SimEdit.
+            return False, scene.SAID_NO_TWIN
+        with self.state.lock:
+            view = self.state.scene
+        now = time.monotonic()
+        try:
+            found = scene.running(view, now)
+            edit = SimEdit.Request(action=action)
+            if action in ('add', 'move'):
+                for axis, field in (('forward', 'x'), ('left', 'y')):
+                    cm = request.get(axis)
+                    if isinstance(cm, bool) or not isinstance(cm, (int, float)) \
+                            or not math.isfinite(cm):
+                        return False, f'Where? Put a number of centimetres in "{axis}".'
+                    setattr(edit, field, cm / 100.0)
+            if action == 'add':
+                edit.name = str(request.get('kind', ''))
+            elif action in ('remove', 'move', 'colour'):
+                edit.name = scene.find(found, str(request.get('thing', ''))).name
+            elif action in ('background', 'light'):
+                edit.name = str(request.get('to', ''))
+            if action in ('add', 'colour', 'sky', 'ground') or (
+                    action == 'light' and edit.name == 'colour'):
+                rgba, word = scene.colour(request.get('colour', ''))
+                edit.color = ColorRGBA(r=rgba[0], g=rgba[1], b=rgba[2], a=rgba[3])
+                edit.colour_name = word
+            edit.on = bool(request.get('on', False))
+        except scene.SceneError as error:
+            return False, str(error)
+        if self.edit_client is None or not self.edit_client.service_is_ready():
+            return False, scene.SAID_NO_TWIN
+        future = self.edit_client.call_async(edit)
+        started = time.monotonic()
+        while not future.done():
+            if time.monotonic() - started > EDIT_TIMEOUT_S:
+                future.cancel()
+                return False, "The simulation didn't answer."
+            await asyncio.sleep(0.02)
+        answer = future.result()
+        if action == 'restart' and answer.ok:
+            # Done once the twin has built it again.
+            before = found.generation
+            while time.monotonic() - started < RESET_TIMEOUT_S:
+                await asyncio.sleep(0.1)
+                with self.state.lock:
+                    view = self.state.scene
+                if view is not None and view.generation > before:
+                    return True, 'The scene is back as the mission had it.'
+            return False, SAID_NO_RESET
+        return answer.ok, answer.said, ({'name': answer.name} if answer.name else {})
 
     async def _say(self, text):
         """The station's voice reads it out; done when it has finished."""

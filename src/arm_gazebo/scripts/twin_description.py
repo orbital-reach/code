@@ -127,8 +127,34 @@ def twin_urdf(urdf: str) -> str:
     return ET.tostring(root, encoding='unicode')
 
 
+# The twin's lighting (D-050): almost no ambient light and a fill light
+# opposite the sun, in place of Gazebo's default ambient of 0.4, so block
+# code can make a night that is dark - the ambient light cannot be changed
+# while Gazebo runs, the two lights can (sim_scenes.LIGHTS). Chosen by
+# frames from a twin camera, 2026-10-28: the default world averaged 188 by
+# day; ambient 0.02 with a 0.55 fill, 208 by day and 32 at night (0.4 ambient
+# with the sun dimmed: still 99). 0.45 here, for a day nearer today's.
+TWIN_AMBIENT = 0.02
+FILL_LEVEL = 0.45
+FILL_DIRECTION = (0.6, -0.3, -0.75)
+TWIN_LIGHTING = f'''
+    <scene>
+      <ambient>{TWIN_AMBIENT} {TWIN_AMBIENT} {TWIN_AMBIENT} 1</ambient>
+      <background>0.7 0.7 0.7 1</background>
+    </scene>
+    <light type="directional" name="fill">
+      <cast_shadows>false</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>{FILL_LEVEL} {FILL_LEVEL} {FILL_LEVEL} 1</diffuse>
+      <specular>0 0 0 1</specular>
+      <direction>{' '.join(f'{v:g}' for v in FILL_DIRECTION)}</direction>
+    </light>
+'''
+
+
 def twin_world(world: str) -> str:
-    """The sim's world - walls and all - without gravity or contact reports."""
+    """The sim's world - walls and all - without gravity or contact reports,
+    lit for block code's day and night (TWIN_LIGHTING)."""
     world, gravity = re.subn(r'<gravity>[^<]*</gravity>',
                              '<gravity>0 0 0</gravity>', world)
     world, step = re.subn(r'<max_step_size>[^<]*</max_step_size>',
@@ -138,6 +164,13 @@ def twin_world(world: str) -> str:
         # over, or costs ten times what it should - quietly.
         raise ValueError(f'arm_world changed shape: {gravity} gravity and '
                          f'{step} max_step_size elements, expected one each')
+    # Either order: xacro writes the attributes sorted, the source does not.
+    world, suns = re.subn(r'(\s*<light (?:name="sun" type="directional"|'
+                          r'type="directional" name="sun")>)',
+                          lambda m: TWIN_LIGHTING + m.group(1), world)
+    if suns != 1 or '<scene>' in world.replace(TWIN_LIGHTING, ''):
+        raise ValueError(f'arm_world changed shape: {suns} suns, expected one, '
+                         'and no <scene> of its own')
     return re.sub(r'\s*<plugin filename="gz-sim-contact-system"[^>]*?(/>|>.*?</plugin>)',
                   '', world, flags=re.S)
 

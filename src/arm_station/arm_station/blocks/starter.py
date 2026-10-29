@@ -82,12 +82,31 @@ TOWER = (
     ('say', 'The tower is built!'),
 )
 
+WORLD_NOTE = ('Press the space key, with the SIMULATION views on, for a night '
+              'in space: the light goes down, the flashlight comes on, and a '
+              'yellow block appears to find.\n\n'
+              '"start the scene over" puts the mission back as it was.')
+
+# The simulation's world (D-050): night in space, and something to find.
+WORLD = (
+    ('background', 'space'),
+    ('light', 'night'),
+    ('flashlight', 'on'),
+    ('addThing', ('yellow', 'stand', 22, 8)),
+    ('addThing', ('yellow', 'block', 22, 8)),
+    ('say', 'Find the yellow block with the flashlight!'),
+)
+
 # (hat, where in the code area, program, the note beside it and where).
 SCRIPTS = (
     ('event_whenflagclicked', (40, 40), PROGRAM, (NOTE, (330, 40, 280, 260))),
     ('event_whenthisspriteclicked', (40, 520), TOWER,
      (TOWER_NOTE, (330, 520, 280, 220))),
+    # Its own column: the tower program below the first runs past y 1300.
+    ('event_whenkeypressed', (680, 40), WORLD, (WORLD_NOTE, (1000, 40, 280, 200))),
 )
+# A hat's own fields.
+HAT_FIELDS = {'event_whenkeypressed': {'KEY_OPTION': ['space', None]}}
 
 
 def _asset(name, svg, centre):
@@ -117,9 +136,17 @@ def _step(blocks, me, opcode, args):
         block['inputs']['CM'] = [1, [4, str(cm)]]
     elif opcode == 'moveAbove':
         menu('things', args, 'things', 'THING')
-    elif opcode in ('gripper', 'point'):
+    elif opcode in ('gripper', 'point', 'background', 'light'):
         # One that does not take reporters is a field on the block.
         block['fields'] = {'TO': [args, None]}
+    elif opcode == 'flashlight':
+        block['fields'] = {'ON': [args, None]}
+    elif opcode == 'addThing':
+        colour, kind, forward, left = args
+        menu('colours', colour, 'colours', 'COLOUR')
+        block['fields'] = {'KIND': [kind, None]}
+        block['inputs']['F'] = [1, [4, str(forward)]]
+        block['inputs']['L'] = [1, [4, str(left)]]
     elif opcode == 'say':
         block['inputs']['TEXT'] = [1, [10, args]]
     return block
@@ -131,7 +158,8 @@ def _blocks():
     for n, (hat, (x, y), program, (note, (nx, ny, width, height))) in enumerate(SCRIPTS):
         ids = [f's{n}hat'] + [f's{n}step{i}' for i in range(len(program))]
         blocks[ids[0]] = {'opcode': hat, 'next': ids[1], 'parent': None,
-                          'inputs': {}, 'fields': {}, 'shadow': False,
+                          'inputs': {}, 'fields': dict(HAT_FIELDS.get(hat, {})),
+                          'shadow': False,
                           'topLevel': True, 'x': x, 'y': y}
         for i, (opcode, args) in enumerate(program):
             me = ids[i + 1]

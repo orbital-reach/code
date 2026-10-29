@@ -35,6 +35,7 @@
   let message = 'Not connected to the station.';
   let arm = null;              // the last picture: chain, jaws, tool, box
   let scene = null;            // the simulation scene (blocks/scene.py), or null
+  let lastAdded = '';          // the name of the last thing a program added
 
   function connect() {
     if (socket !== null) return;
@@ -241,9 +242,10 @@
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = T.PCFSoftShadowMap;
       this.scene = new T.Scene();
-      this.scene.add(new T.HemisphereLight(0xe8eeff, 0x404858, 0.85));
+      this.hemisphere = new T.HemisphereLight(0xe8eeff, 0x404858, 0.85);
+      this.scene.add(this.hemisphere);
       // The sun high over the front left, so the shadow falls back and right.
-      const sun = new T.DirectionalLight(0xffffff, 0.8);
+      const sun = this.sun = new T.DirectionalLight(0xffffff, 0.8);
       sun.position.set(0.5, 0.4, 1.6);
       sun.castShadow = true;
       sun.shadow.mapSize.set(2048, 2048);
@@ -252,6 +254,10 @@
       sun.shadow.bias = -0.0005;
       this.scene.add(sun);
       this.scene.add(sun.target);
+      // The gripper's flashlight, when the simulation's is on.
+      this.torch = new T.SpotLight(0xfff4d2, 0, 2.0, 0.45, 0.5, 1.5);
+      this.scene.add(this.torch);
+      this.scene.add(this.torch.target);
       this.floor = new T.Mesh(new T.PlaneGeometry(1, 1),
                               new T.ShadowMaterial({opacity: 0.4}));
       this.floor.receiveShadow = true;
@@ -375,6 +381,23 @@
           mesh.material.emissive.setHex(glow ? 0x22ff55 : 0x000000);
           mesh.material.emissiveIntensity = glow ? 0.7 : 0;
         }
+      }
+      // The simulation's light and flashlight.
+      const look = scene || {};
+      const level = lightLevel(look);
+      const tint = look.light === 'colour' && look.light_colour ? look.light_colour
+        : look.light === 'sunset' ? [1, 0.7, 0.5] : [1, 1, 1];
+      this.hemisphere.intensity = 0.85 * Math.max(0.12, level);
+      this.sun.intensity = 0.8 * level;
+      this.sun.color.setRGB(tint[0], tint[1], tint[2]);
+      const torchOn = !!(look.flashlight && arm.tool && arm.tool_axis);
+      this.torch.intensity = torchOn ? 3 : 0;
+      if (torchOn) {
+        const [x, y, z] = arm.tool;
+        const [ax, ay, az] = arm.tool_axis;
+        this.torch.position.set(x, y, z);
+        this.torch.target.position.set(x + ax, y + ay, z + az);
+        this.torch.target.updateMatrixWorld();
       }
       let shown = 0;
       for (const [name, group] of this.links) {
@@ -522,6 +545,38 @@
     }
   }
 
+  // An rgba of 0-1 numbers as a CSS colour, scaled.
+  function css(rgba, scale) {
+    const c = (v) => Math.round(Math.max(0, Math.min(1, v * scale)) * 255);
+    return `rgb(${c(rgba[0])}, ${c(rgba[1])}, ${c(rgba[2])})`;
+  }
+
+  function brightness(rgba) {
+    return 0.3 * rgba[0] + 0.59 * rgba[1] + 0.11 * rgba[2];
+  }
+
+  // How bright the simulation's light is, 0-1, as its presets set the twin's
+  // sun (arm_gazebo's sim_scenes.LIGHTS).
+  const LIGHT_LEVELS = {day: 1, sunset: 0.7, night: 0.2, dark: 0.06};
+  function lightLevel(look) {
+    if (look.light === 'colour' && look.light_colour) {
+      return Math.max(0.06, brightness(look.light_colour));
+    }
+    return LIGHT_LEVELS[look.light] !== undefined ? LIGHT_LEVELS[look.light] : 1;
+  }
+
+  // The flashlight's spot on the floor: where the tool's +z meets it, and how
+  // wide its cone (the twin's beam opens 0.45 rad) is there. Null when off,
+  // or pointing at nothing below.
+  function flashlightSpot(look, fz) {
+    if (!look.flashlight || !arm || !arm.tool || !arm.tool_axis) return null;
+    const [ax, ay, az] = arm.tool_axis;
+    if (az > -0.15) return null;
+    const t = (fz - arm.tool[2]) / az;
+    return {at: [arm.tool[0] + ax * t, arm.tool[1] + ay * t, fz],
+            radius: Math.max(0.01, t * Math.tan(0.45))};
+  }
+
   function paint(g, width, height) {
     const cam = new Camera(width, height);
     const box = arm && arm.box;
@@ -529,14 +584,21 @@
                          [box[1][0], box[1][1], box[0][2]]] : FLOOR;
     const fz = floor[0][2];
 
-    // Space, as the ARM VIEW has it.
+    // Space, as the ARM VIEW has it; or the simulation's own sky, when a
+    // mission or a program has given it one.
     const sky = g.createLinearGradient(0, 0, 0, height);
-    sky.addColorStop(0, '#060914');
-    sky.addColorStop(1, '#141c38');
+    const look = scene || {};
+    if (look.sky) {
+      sky.addColorStop(0, css(look.sky, 0.75));
+      sky.addColorStop(1, css(look.sky, 1));
+    } else {
+      sky.addColorStop(0, '#060914');
+      sky.addColorStop(1, '#141c38');
+    }
     g.fillStyle = sky;
     g.fillRect(0, 0, width, height);
     g.fillStyle = 'rgba(255, 255, 255, 0.7)';
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < (look.sky && brightness(look.sky) > 0.3 ? 0 : 70); i++) {
       const x = (i * 7919 % 997) / 997 * width;
       const y = (i * 104729 % 991) / 991 * height;
       g.fillRect(x, y, SCALE * (i % 3 === 0 ? 1.5 : 1), SCALE * (i % 3 === 0 ? 1.5 : 1));
@@ -556,7 +618,7 @@
     // The floor, with a line every 10 cm.
     path([corner(lo[0], lo[1], fz), corner(hi[0], lo[1], fz),
           corner(hi[0], hi[1], fz), corner(lo[0], hi[1], fz)], true);
-    g.fillStyle = 'rgba(70, 100, 170, 0.35)';
+    g.fillStyle = look.ground ? css(look.ground, 1) : 'rgba(70, 100, 170, 0.35)';
     g.fill();
     g.strokeStyle = 'rgba(150, 180, 240, 0.35)';
     g.lineWidth = SCALE;
@@ -594,6 +656,36 @@
     }
 
     const onFloor = (p) => [p[0], p[1], fz];
+    // The simulation's light: everything behind the arm darkens with it.
+    const light = lightLevel(look);
+    if (light < 0.99) {
+      g.fillStyle = `rgba(0, 0, 8, ${(0.92 * (1 - light)).toFixed(3)})`;
+      g.fillRect(0, 0, width, height);
+    }
+    // A coloured light, or the sunset, tints what it lights.
+    const tint = look.light === 'colour' && look.light_colour ? look.light_colour
+      : look.light === 'sunset' ? [1, 0.6, 0.35] : null;
+    if (tint) {
+      g.save();
+      g.globalCompositeOperation = 'multiply';
+      g.fillStyle = css(tint, 1);
+      g.globalAlpha = 0.55;
+      g.fillRect(0, 0, width, height);
+      g.restore();
+    }
+    // Where the flashlight's beam meets the floor.
+    const beam = flashlightSpot(look, fz);
+    if (beam) {
+      const [bx, by, bz] = cam.at(beam.at);
+      const r = cam.size(beam.radius, bz);
+      const glow = g.createRadialGradient(bx, by, 0, bx, by, r);
+      glow.addColorStop(0, 'rgba(255, 244, 210, 0.75)');
+      glow.addColorStop(1, 'rgba(255, 244, 210, 0)');
+      g.fillStyle = glow;
+      g.beginPath();
+      g.ellipse(bx, by, r, r * 0.6, 0, 0, 2 * Math.PI);
+      g.fill();
+    }
     // The arm: RViz's own models in 3D where three.js loaded, sticks where not.
     const solid = arm3d.render(width, height, cam, floor);
     if (solid !== null) {
@@ -829,6 +921,102 @@
             blockType: Scratch.BlockType.COMMAND,
             text: 'put the blocks back',
           },
+          {blockType: Scratch.BlockType.LABEL, text: 'The simulation\u2019s world'},
+          {
+            opcode: 'background',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'set the background to [TO]',
+            arguments: {
+              TO: {type: Scratch.ArgumentType.STRING, menu: 'backgrounds',
+                   defaultValue: 'space'},
+            },
+          },
+          {
+            opcode: 'skyColour',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'set the [WHICH] colour to [COLOUR]',
+            arguments: {
+              WHICH: {type: Scratch.ArgumentType.STRING, menu: 'skyGround',
+                      defaultValue: 'sky'},
+              COLOUR: {type: Scratch.ArgumentType.COLOR, defaultValue: '#3366cc'},
+            },
+          },
+          {
+            opcode: 'light',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'set the light to [TO]',
+            arguments: {
+              TO: {type: Scratch.ArgumentType.STRING, menu: 'lights',
+                   defaultValue: 'night'},
+            },
+          },
+          {
+            opcode: 'lightColour',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'set the light colour to [COLOUR]',
+            arguments: {
+              COLOUR: {type: Scratch.ArgumentType.COLOR, defaultValue: '#ffaa66'},
+            },
+          },
+          {
+            opcode: 'flashlight',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'turn the flashlight [ON]',
+            arguments: {
+              ON: {type: Scratch.ArgumentType.STRING, menu: 'onOff',
+                   defaultValue: 'on'},
+            },
+          },
+          {
+            opcode: 'addThing',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'add a [COLOUR] [KIND] at forward [F] left [L] cm',
+            arguments: {
+              COLOUR: {type: Scratch.ArgumentType.STRING, menu: 'colours',
+                       defaultValue: 'red'},
+              KIND: {type: Scratch.ArgumentType.STRING, menu: 'kinds',
+                     defaultValue: 'block'},
+              F: {type: Scratch.ArgumentType.NUMBER, defaultValue: 20},
+              L: {type: Scratch.ArgumentType.NUMBER, defaultValue: 5},
+            },
+          },
+          {
+            opcode: 'moveThing',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'move the [THING] to forward [F] left [L] cm',
+            arguments: {
+              THING: {type: Scratch.ArgumentType.STRING, menu: 'things'},
+              F: {type: Scratch.ArgumentType.NUMBER, defaultValue: 20},
+              L: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
+            },
+          },
+          {
+            opcode: 'colourThing',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'make the [THING] colour [COLOUR]',
+            arguments: {
+              THING: {type: Scratch.ArgumentType.STRING, menu: 'things'},
+              COLOUR: {type: Scratch.ArgumentType.COLOR, defaultValue: '#9933cc'},
+            },
+          },
+          {
+            opcode: 'removeThing',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'remove the [THING]',
+            arguments: {
+              THING: {type: Scratch.ArgumentType.STRING, menu: 'things'},
+            },
+          },
+          {
+            opcode: 'lastAdded',
+            blockType: Scratch.BlockType.REPORTER,
+            text: 'the last thing added',
+          },
+          {
+            opcode: 'restartScene',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'start the scene over',
+          },
           {blockType: Scratch.BlockType.LABEL, text: 'Station'},
           {
             opcode: 'say',
@@ -895,6 +1083,31 @@
           things: {
             acceptReporters: true,
             items: 'thingMenu',
+          },
+          backgrounds: {
+            acceptReporters: false,
+            items: ['plain', 'space', 'mars', 'earth'],
+          },
+          skyGround: {
+            acceptReporters: false,
+            items: ['sky', 'ground'],
+          },
+          lights: {
+            acceptReporters: false,
+            items: ['day', 'sunset', 'night', 'dark'],
+          },
+          onOff: {
+            acceptReporters: false,
+            items: ['on', 'off'],
+          },
+          colours: {
+            acceptReporters: true,
+            items: ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink',
+                    'white', 'black', 'grey'],
+          },
+          kinds: {
+            acceptReporters: false,
+            items: ['block', 'stand', 'pad'],
           },
         },
       };
@@ -972,6 +1185,66 @@
       const i = AXIS_NAMES.indexOf(String(args.AXIS));
       if (!thing || i < 0) return '';
       return Math.round(thing.centre[i] * 1000) / 10;
+    }
+
+    // The simulation's world: twin_scene's SimEdit, through the bridge.
+    sim(util, request) {
+      request.do = 'sim';
+      return send(request).then((reply) => {
+        if (reply.ok && reply.name) lastAdded = reply.name;
+        finish(util, reply);
+      });
+    }
+
+    background(args, util) {
+      return this.sim(util, {action: 'background', to: String(args.TO)});
+    }
+
+    skyColour(args, util) {
+      return this.sim(util, {action: String(args.WHICH) === 'ground' ? 'ground' : 'sky',
+                             colour: String(args.COLOUR)});
+    }
+
+    light(args, util) {
+      return this.sim(util, {action: 'light', to: String(args.TO)});
+    }
+
+    lightColour(args, util) {
+      return this.sim(util, {action: 'light', to: 'colour', colour: String(args.COLOUR)});
+    }
+
+    flashlight(args, util) {
+      return this.sim(util, {action: 'flashlight', on: String(args.ON) === 'on'});
+    }
+
+    addThing(args, util) {
+      return this.sim(util, {action: 'add', kind: String(args.KIND),
+                             colour: String(args.COLOUR),
+                             forward: Scratch.Cast.toNumber(args.F),
+                             left: Scratch.Cast.toNumber(args.L)});
+    }
+
+    moveThing(args, util) {
+      return this.sim(util, {action: 'move', thing: String(args.THING),
+                             forward: Scratch.Cast.toNumber(args.F),
+                             left: Scratch.Cast.toNumber(args.L)});
+    }
+
+    colourThing(args, util) {
+      return this.sim(util, {action: 'colour', thing: String(args.THING),
+                             colour: String(args.COLOUR)});
+    }
+
+    removeThing(args, util) {
+      return this.sim(util, {action: 'remove', thing: String(args.THING)});
+    }
+
+    lastAdded() {
+      return lastAdded;
+    }
+
+    restartScene(args, util) {
+      return this.sim(util, {action: 'restart'});
     }
 
     resetScene(args, util) {

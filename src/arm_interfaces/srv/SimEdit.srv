@@ -1,0 +1,28 @@
+# A change to the simulation's scene, asked for by block code (D-050).
+# arm_gazebo's twin_scene answers it on /station/sim_scene/edit, while the twin
+# runs. Lengths in metres, in base_link.
+#
+# action:
+#   add         a new thing: name is the kind (block, stand, pad), color its
+#               colour, colour_name its colour's word (for its name), x and y
+#               where it goes; it drops onto whatever is there
+#   remove      the thing called name
+#   move        the thing called name to x, y
+#   colour      the thing called name, to color
+#   background  name is a preset: plain, space, mars, earth
+#   sky, ground color; a = 0 for none
+#   light       name is a preset (day, sunset, night, dark), or 'colour' for color
+#   flashlight  on or off
+#   restart     the scene as its file has it, with nothing added or changed
+
+string action
+string name
+string colour_name
+std_msgs/ColorRGBA color
+float64 x
+float64 y
+bool on
+---
+bool ok
+string said     # what happened, for a student to read
+string name     # add: what the new thing is called

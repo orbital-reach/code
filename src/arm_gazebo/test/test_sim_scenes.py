@@ -669,6 +669,161 @@ def test_the_snapshot_says_where_everything_is_and_what_is_held():
     assert shot['held'] == '' and shot['tower'] == [first.name]
 
 
+# --- block code's changes (D-050) ------------------------------------------------
+
+def _world(name='block_stacking'):
+    return ss.SceneWorld(ss.load_scene(SCENES, name))
+
+
+def test_a_block_added_on_the_floor_is_lifted_by_a_stand_added_under_it():
+    w = _world()
+    block = w.add('block', ss.COLOURS['purple'], (0.22, 0.0), 'purple')
+    assert block.name == 'purple_block' and block.size == (0.03, 0.03, 0.03)
+    assert w.blocks['purple_block'].state == ss.ON_FLOOR
+    stand = w.add('stand', ss.COLOURS['grey'], (0.22, 0.0), 'grey')
+    assert stand.name == 'grey_stand'
+    for i in range(20):
+        w.step(0.05 * (i + 1))
+    lifted = w.blocks['purple_block']
+    assert lifted.state == ss.RESTING and lifted.support == 'grey_stand'
+    assert lifted.bottom == pytest.approx(PAD_TOP)
+    # In the scene, so a reset builds it again.
+    names = {t.name for t in w.scene.platforms + w.scene.blocks}
+    assert {'purple_block', 'grey_stand'} <= names
+    again = ss.SceneWorld(w.scene, 0.0, w.added)
+    assert again.blocks['purple_block'].support == 'grey_stand'
+    assert again.added == {'purple_block', 'grey_stand'}
+
+
+def test_added_names_never_repeat_and_places_are_checked():
+    w = _world()
+    names = [w.add('block', ss.COLOURS['red'], (0.22, 0.1 * i - 0.1), 'red').name
+             for i in range(3)]
+    # The scene already has a red_block.
+    assert names == ['red_block_2', 'red_block_3', 'red_block_4']
+    for where, words in (((0.4, 0.0), 'outside the walls'), ((0.03, 0.02), 'base'),
+                         ((math.nan, 0.0), 'outside the walls')):
+        with pytest.raises(ss.EditError, match=words):
+            w.add('block', ss.COLOURS['red'], where, 'red')
+    with pytest.raises(ss.EditError, match='can add'):
+        w.add('dragon', ss.COLOURS['red'], (0.2, 0.0), 'red')
+
+
+def test_there_is_a_limit_on_things_added():
+    w = _world()
+    for i in range(ss.MAX_ADDED):
+        w.add('stand', ss.COLOURS['grey'], (0.25, -0.25 + 0.025 * i), 'grey')
+    with pytest.raises(ss.EditError, match='added already'):
+        w.add('stand', ss.COLOURS['grey'], (0.1, 0.25), 'grey')
+    w.remove('grey_stand')
+    w.add('stand', ss.COLOURS['grey'], (0.1, 0.25), 'grey')
+
+
+def test_removing_lets_what_stood_on_it_fall_and_spares_the_goal():
+    w = _world()
+    w.remove('pedestal_red')
+    w.step(0.05)
+    assert w.blocks['red_block'].state == ss.FALLING
+    with pytest.raises(ss.EditError, match="tower goes on"):
+        w.remove('pad')
+    w.remove('green_block')
+    assert 'green_block' not in w.blocks
+    assert 'green_block' not in {t.name for t in w.scene.blocks}
+    with pytest.raises(ss.EditError, match='no purple block'):
+        w.remove('purple_block')
+
+
+def test_a_held_block_cannot_be_moved_or_removed():
+    w = _world()
+    w.blocks['red_block'].state = ss.HELD
+    with pytest.raises(ss.EditError, match='holding the red block'):
+        w.remove('red_block')
+    with pytest.raises(ss.EditError, match='holding the red block'):
+        w.move('red_block', (0.2, 0.0))
+
+
+def test_moving_a_block_drops_it_at_its_new_place_and_a_platform_carries_its_load():
+    scene = ss.load_scene(SCENES, 'block_stacking')
+    pad = next(p for p in scene.platforms if p.name == 'pad')
+    w = _world()
+    moved, carried = w.move('red_block', pad.xy)
+    assert carried == [] and moved.xy == pad.xy
+    assert w.blocks['red_block'].support == 'pad'
+    # The pad goes, the red block on it with it.
+    moved, carried = w.move('pad', (0.2, -0.2))
+    assert carried == ['red_block']
+    block = w.blocks['red_block'].pose
+    assert (block[0, 3], block[1, 3]) == pytest.approx((0.2, -0.2))
+    for i in range(10):
+        w.step(0.05 * (i + 1))
+    assert w.blocks['red_block'].support == 'pad'
+    assert w.tower() == ['red_block']
+
+
+def test_recolouring_changes_the_thing_everywhere():
+    w = _world()
+    w.recolour('pad', ss.COLOURS['blue'])
+    w.recolour('green_block', ss.COLOURS['pink'])
+    shot = {t['name']: t for t in w.snapshot()['things']}
+    assert shot['pad']['rgba'] == ss.COLOURS['blue']
+    assert shot['green_block']['rgba'] == ss.COLOURS['pink']
+    assert next(t for t in w.scene.platforms if t.name == 'pad').rgba == ss.COLOURS['blue']
+
+
+@pytest.mark.parametrize('preset', [k for k in ss.BACKGROUNDS if k != 'plain'])
+def test_each_background_is_a_missions_own(preset):
+    """The presets are the space missions' skies and grounds, as their files have them."""
+    source = ss.load_scene(SCENES, ss.BACKGROUND_SCENES[preset])
+    theirs = {d.name: d for d in source.decor}
+    w = _world()
+    sky, ground = w.set_background(preset)
+    assert sky.parts == theirs[ss.SKY_NAME].parts
+    assert ground.parts == theirs[ss.GROUND_NAME].parts
+    shot = w.snapshot()
+    assert shot['sky'] == theirs[ss.SKY_NAME].parts[0].rgba
+
+
+def test_a_plain_background_takes_the_sky_away_and_colours_put_one_back():
+    w = _world('mars_sample')
+    assert w.snapshot()['sky'] is not None
+    assert w.set_background('plain') == (None, None)
+    assert w.snapshot()['sky'] is None and w.snapshot()['ground'] is None
+    w.set_decor(ss.SKY_NAME, ((0.2, 0.4, 0.8, 1.0), 0, 1))
+    assert w.snapshot()['sky'] == (0.2, 0.4, 0.8, 1.0)
+    with pytest.raises(ss.EditError, match='background can be'):
+        w.set_background('jungle')
+
+
+def test_lights_are_presets_or_a_colour_of_day():
+    w = _world()
+    assert w.set_light('night') == ss.LIGHTS['night']
+    assert w.snapshot()['light'] == 'night'
+    sun, fill = w.set_light(colour=(1.0, 0.5, 0.0, 1.0))
+    assert sun == pytest.approx((0.8, 0.4, 0.0)) and fill == pytest.approx((0.45, 0.225, 0.0))
+    assert w.snapshot()['light'] == 'colour'
+    with pytest.raises(ss.EditError):
+        w.set_light('disco')
+    # Night is darker than day, in every channel of both lights.
+    for a, b in zip(ss.LIGHTS['night'], ss.LIGHTS['day']):
+        assert all(x < y for x, y in zip(a, b))
+
+
+def test_a_scene_file_can_start_in_the_dark():
+    data = yaml.safe_load((SCENES / 'block_stacking.yaml').read_text())
+    data['scene']['light'] = 'night'
+    assert ss.parse_scene('dark_tower', data).light == 'night'
+    data['scene']['light'] = 'disco'
+    with pytest.raises(ss.SceneError, match='light must be'):
+        ss.parse_scene('dark_tower', data)
+
+
+def test_the_flashlight_is_a_spot_light_shining_along_z():
+    sdf = ss.flashlight_sdf(ss.MODEL_PREFIX + ss.FLASHLIGHT_NAME)
+    light = ET.fromstring(sdf).find('model/link/light')
+    assert light.get('type') == 'spot'
+    assert [float(v) for v in light.find('direction').text.split()] == [0, 0, 1]
+
+
 def test_every_model_is_well_formed_sdf():
     scene = ss.load_scene(SCENES, 'block_stacking')
     light = ss.beacon(scene)
