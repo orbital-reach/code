@@ -34,7 +34,10 @@ Listens on localhost only, and accepts only TurboWarp's Origin
 cannot drive the arm.
 
 **It also serves the blocks**, on the same port, to a plain GET of
-`/arm_blocks.js`. TurboWarp loads an extension from `http://localhost:8000/`
+`/arm_blocks.js` - and what the stage's 3D picture needs: three.js from
+`resources/blocks/vendor/` at `/vendor/<name>`, and the arm's models at
+`/mesh/<package>/<path>`, the robot description's `package://` files (only
+models and pictures, only from inside that package's share folder). TurboWarp loads an extension from `http://localhost:8000/`
 without asking and without its sandbox (its rule for extension developers,
 read from TurboWarp 1.17.0's own code, docs/block-coding.md s9.6), so a
 project that names that address opens with the arm's blocks already there:
@@ -42,7 +45,9 @@ the starter project (`blocks/starter.py`), and any project saved from it.
 They always get the installed blocks, never a copy saved inside the project.
 
 **And it sends the arm's picture** to the connected program, for the stage
-(`blocks/picture.py`): whenever it changes, at most at the tick's rate.
+(`blocks/picture.py`): the models RViz draws, from /robot_description, when
+they change; and each link's pose, whenever it changes, at most at the
+tick's rate.
 
 The protocol, one JSON object per WebSocket text message:
 
@@ -52,7 +57,9 @@ The protocol, one JSON object per WebSocket text message:
     -> {"do": "stop"}
     <- {"id": 7, "ok": true, "said": "Moved 5.0 cm.", "moved_cm": 5.0}
     <- {"status": {"ready": false, "said": "Switch on BLOCK CODE on the station."}}
-    <- {"picture": {"chain": [...], "jaws": [...], "tool": [...], "box": ...}}
+    <- {"model": {"visuals": [...]}}
+    <- {"picture": {"chain": [...], "jaws": [...], "tool": [...], "box": ...,
+                    "links": {...}}}
 
 A status is sent on connecting and whenever the gate opens or closes.
 """
@@ -60,6 +67,8 @@ A status is sent on connecting and whenever the gate opens or closes.
 import asyncio
 from http import HTTPStatus
 import json
+import os
+from pathlib import Path
 import signal
 import sys
 import threading
@@ -87,8 +96,14 @@ ENABLED_TOPIC = '/station/code/enabled'
 # unsandboxed and without a prompt (docs/block-coding.md s9.6). It was 9300,
 # for the WebSocket alone, until the starter project.
 DEFAULT_PORT = 8000
-# The one file served over plain HTTP, at /<its name>.
+# The blocks, served over plain HTTP at /<its name>.
 EXTENSION_PATH = '/' + EXTENSION.name
+# three.js, for the 3D picture (resources/blocks/vendor/README.md).
+VENDOR_DIR = EXTENSION.parent / 'vendor'
+VENDOR_FILES = ('three.min.js', 'ColladaLoader.js', 'STLLoader.js')
+# What /mesh/ serves, by suffix: the arm's models and their pictures.
+MESH_TYPES = {'.dae': 'model/vnd.collada+xml', '.stl': 'model/stl',
+              '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg'}
 # TurboWarp Desktop's Origin, measured 2026-10-28 (docs/block-coding.md s6.1).
 TURBOWARP_ORIGIN = 'tw-editor://.'
 TICK_HZ = 20.0
@@ -138,6 +153,14 @@ class ArmState:
         self.power = None
         self.walls = False
         self.homes = 0
+        self.description = None     # the URDF text, and how often it changed
+        self.descriptions = 0
+
+    def on_description(self, msg):
+        with self.lock:
+            if msg.data != self.description:
+                self.description = msg.data
+                self.descriptions += 1
 
     def on_mode(self, msg):
         with self.lock:
@@ -215,6 +238,8 @@ class BlockBridge:
                                  self.state.setter('power', str), LATCHED)
         node.create_subscription(Bool, '/arm_teleop/enclosure',
                                  self.state.setter('walls', bool), LATCHED)
+        node.create_subscription(String, '/robot_description',
+                                 self.state.on_description, LATCHED)
         node.create_subscription(JointState, '/joint_states',
                                  self.state.on_joints, qos_profile_sensor_data)
         self.tf = tf2_ros.Buffer()
@@ -230,6 +255,9 @@ class BlockBridge:
         self.chain = None           # (drawn frames, jaw frames found)
         self.chain_at = None
         self.last_picture = None    # the text last sent
+        self.visuals = []           # picture.urdf_visuals() of the description
+        self.visuals_from = 0       # which description they came from
+        self.model_sent = None      # (client, description) last sent the model
 
     # --- the world, as the runner sees it ------------------------------------
 
@@ -288,11 +316,36 @@ class BlockBridge:
             return None
         with self.state.lock:
             walls = self.state.walls
-        return picture.message(points, lines, tool, self.box if walls else None)
+        links = {}
+        for link in {v['link'] for v in self.visuals}:
+            try:
+                t = self.tf.lookup_transform(self.base_frame, link, Time()).transform
+            except tf2_ros.TransformException:
+                continue
+            p, q = t.translation, t.rotation
+            links[link] = picture.link_pose((p.x, p.y, p.z), (q.x, q.y, q.z, q.w))
+        return picture.message(points, lines, tool, self.box if walls else None,
+                               links)
+
+    def _model(self):
+        """The visuals, parsed again whenever the description changed."""
+        with self.state.lock:
+            text, version = self.state.description, self.state.descriptions
+        if version != self.visuals_from and text is not None:
+            self.visuals = picture.urdf_visuals(text)
+            self.visuals_from = version
+        return self.visuals_from
 
     async def _send_picture(self, force=False) -> None:
         if self.client is None:
             return
+        version = self._model()
+        if version and self.model_sent != (self.client, version):
+            self.model_sent = (self.client, version)
+            try:
+                await self.client.send(json.dumps({'model': {'visuals': self.visuals}}))
+            except websockets.ConnectionClosed:
+                return
         found = self.picture()
         if found is None:
             return
@@ -431,11 +484,12 @@ class BlockBridge:
         # the blocks is http://localhost:8000/, which may resolve to ::1 first.
         async with websockets.serve(self.handle, 'localhost', self.port,
                                     origins=self.origins,
-                                    process_request=serve_extension,
+                                    process_request=serve_file,
                                     ping_interval=1.0, ping_timeout=2.0,
                                     close_timeout=1.0) as server:
             self.log.info(f'listening on localhost:{self.port} for TurboWarp, '
-                          f'serving {EXTENSION_PATH}, publishing {TOPIC}')
+                          f'serving {EXTENSION_PATH}, /vendor/ and /mesh/, '
+                          f'publishing {TOPIC}')
             await self.tick()
             # Close every connection before the server goes. websockets 10.4
             # waits for the listening server to finish before it closes the
@@ -446,21 +500,70 @@ class BlockBridge:
                 await connection.close(1001, 'the station is closing')
 
 
-def serve_extension(path, request_headers):
-    """A plain GET of the blocks gets the installed file; anything else is
-    left to the WebSocket handshake (which refuses it unless it is TurboWarp).
+def share_dir(package):
+    """A package's share folder, or None where there is no such package."""
+    from ament_index_python.packages import (PackageNotFoundError,
+                                             get_package_share_directory)
+    try:
+        return get_package_share_directory(package)
+    except (PackageNotFoundError, ValueError):
+        return None
+
+
+def mesh_file(path, share=share_dir):
+    """The file /mesh/<package>/<path> names, or None if it may not be served.
+
+    Only a model or a picture (MESH_TYPES), and only inside the package's
+    share folder as the path is written: no '..'. Links in it are followed,
+    since colcon makes them: a package built with --symlink-install, as
+    arm_description is here, installs every model as a link into src/, and a
+    first version that refused links outside the share folder served none
+    (2026-10-28).
+    """
+    parts = path[len('/mesh/'):].split('/', 1)
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        return None
+    if '..' in parts[1].split('/') or parts[1].startswith('/'):
+        return None
+    if Path(parts[1]).suffix.lower() not in MESH_TYPES:
+        return None
+    root = share(parts[0])
+    if root is None:
+        return None
+    root = os.path.normpath(root)
+    found = os.path.normpath(os.path.join(root, parts[1]))
+    if not found.startswith(root + os.sep) or not os.path.isfile(found):
+        return None
+    return Path(found)
+
+
+def serve_file(path, request_headers, share=share_dir):
+    """A plain GET of the blocks, three.js or a model gets the installed file;
+    anything else is left to the WebSocket handshake (which refuses it unless
+    it is TurboWarp).
 
     Read at each request, so a rebuilt station serves its new blocks.
     """
-    if path.split('?', 1)[0] != EXTENSION_PATH:
+    path = path.split('?', 1)[0]
+    if path == EXTENSION_PATH:
+        found, kind = EXTENSION, 'application/javascript; charset=utf-8'
+    elif path.startswith('/vendor/') and path[len('/vendor/'):] in VENDOR_FILES:
+        found = VENDOR_DIR / path[len('/vendor/'):]
+        kind = 'application/javascript; charset=utf-8'
+    elif path.startswith('/mesh/'):
+        found = mesh_file(path, share)
+        if found is None:
+            return HTTPStatus.NOT_FOUND, [], b''
+        kind = MESH_TYPES[found.suffix.lower()]
+    else:
         return None
     try:
-        body = EXTENSION.read_bytes()
+        body = found.read_bytes()
     except OSError:
         return HTTPStatus.NOT_FOUND, [], b''
-    # Any origin may read it: it is the published extension, and reading it
-    # moves nothing. Never cached, so TurboWarp always gets this build's.
-    return HTTPStatus.OK, [('Content-Type', 'application/javascript; charset=utf-8'),
+    # Any origin may read them: published files, and reading one moves
+    # nothing. Never cached, so TurboWarp always gets this build's.
+    return HTTPStatus.OK, [('Content-Type', kind),
                            ('Access-Control-Allow-Origin', '*'),
                            ('Cache-Control', 'no-store')], body
 

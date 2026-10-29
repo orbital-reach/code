@@ -1,16 +1,21 @@
 """The arm, as block_bridge sends it to TurboWarp's stage (D-050).
 
-The extension draws a stick picture of the arm on the stage, from the ARM
-VIEW's viewpoint. This module says what goes into it, from TF: the chain of
-frames from the base to the tool, each jaw as a line, the tool point, and the
-enclosure while its walls are on. No ROS here, so it is tested on plain data.
+The extension draws the arm on the stage, from the ARM VIEW's viewpoint: the
+same 3D models RViz draws, placed where TF says each link is, and a stick
+picture where it cannot draw 3D. This module says what goes into it: the
+models, from the robot description; each link's pose, the chain of frames
+from the base to the tool, each jaw as a line and the tool point, from TF;
+and the enclosure while its walls are on. No ROS here, so it is tested on
+plain data.
 
-One message, metres in base_link (x forward, y left, z up):
+Two messages, metres in base_link (x forward, y left, z up):
 
+    {"model": {"visuals": [...]}}       urdf_visuals(), when it changes
     {"picture": {"chain": [[x, y, z], ...],     base first
                  "jaws": [[[x, y, z], [x, y, z]], ...],   pivot, tip
                  "tool": [x, y, z],
-                 "box": [[x, y, z], [x, y, z]] or null}}  interior min, max
+                 "box": [[x, y, z], [x, y, z]] or null,   interior min, max
+                 "links": {link: [x, y, z, qx, qy, qz, qw]}}}
 """
 
 from pathlib import Path
@@ -83,14 +88,100 @@ def jaw_line(pivot, z_axis, length: float):
     return [pivot, [p + length * a for p, a in zip(pivot, z_axis)]]
 
 
-def message(chain_points, jaw_lines, tool, box):
-    """The picture message, rounded so a still arm sends the same text."""
+def message(chain_points, jaw_lines, tool, box, links=None):
+    """The picture message, rounded so a still arm sends the same text.
+
+    `links` is {link: link_pose(...)} for the links with something to draw.
+    """
     return {'picture': {
         'chain': [_round(p) for p in thin(chain_points)],
         'jaws': [[_round(a), _round(b)] for a, b in jaw_lines],
         'tool': _round(tool) if tool is not None else None,
         'box': [_round(box[0]), _round(box[1])] if box is not None else None,
+        'links': links or {},
     }}
+
+
+def mesh_url(filename: str):
+    """'package://pkg/a/b.dae' as the bridge serves it, '/mesh/pkg/a/b.dae'.
+
+    None for anything else: the picture has no use for a file path on disk,
+    and the bridge serves only from packages' share folders.
+    """
+    prefix = 'package://'
+    if not filename.startswith(prefix):
+        return None
+    rest = filename[len(prefix):]
+    if '/' not in rest or '..' in rest.split('/'):
+        return None
+    return '/mesh/' + rest
+
+
+def _floats(text, count, default):
+    try:
+        values = [float(v) for v in (text or '').split()]
+    except ValueError:
+        return list(default)
+    return values if len(values) == count else list(default)
+
+
+def urdf_visuals(text: str):
+    """What RViz draws for each link, from the robot description's URDF.
+
+    [{'link', 'shape' ('mesh', 'box', 'cylinder' or 'sphere'), 'url' or
+    'size', 'xyz', 'rpy', 'scale', 'rgba'}]; rgba None where the mesh brings
+    its own colours. Empty if the URDF cannot be read.
+    """
+    import xml.etree.ElementTree as ET
+    try:
+        robot = ET.fromstring(text)
+    except ET.ParseError:
+        return []
+    named = {}
+    for material in robot.findall('material'):
+        colour = material.find('color')
+        if colour is not None:
+            named[material.get('name')] = colour.get('rgba')
+    visuals = []
+    for link in robot.findall('link'):
+        for visual in link.findall('visual'):
+            geometry = visual.find('geometry')
+            if geometry is None or len(geometry) == 0:
+                continue
+            shape = geometry[0]
+            found = {'link': link.get('name'), 'shape': shape.tag}
+            if shape.tag == 'mesh':
+                url = mesh_url(shape.get('filename', ''))
+                if url is None:
+                    continue
+                found['url'] = url
+                found['scale'] = _floats(shape.get('scale'), 3, (1, 1, 1))
+            elif shape.tag == 'box':
+                found['size'] = _floats(shape.get('size'), 3, (0, 0, 0))
+            elif shape.tag in ('cylinder', 'sphere'):
+                found['size'] = [float(shape.get('radius', 0)),
+                                 float(shape.get('length', 0))]
+            else:
+                continue
+            origin = visual.find('origin')
+            found['xyz'] = _floats(origin.get('xyz') if origin is not None else None,
+                                   3, (0, 0, 0))
+            found['rpy'] = _floats(origin.get('rpy') if origin is not None else None,
+                                   3, (0, 0, 0))
+            rgba = None
+            material = visual.find('material')
+            if material is not None:
+                colour = material.find('color')
+                rgba = colour.get('rgba') if colour is not None else named.get(
+                    material.get('name'))
+            found['rgba'] = _floats(rgba, 4, (0, 0, 0, 0)) if rgba else None
+            visuals.append(found)
+    return visuals
+
+
+def link_pose(position, quaternion):
+    """[x, y, z, qx, qy, qz, qw], rounded like the rest of the picture."""
+    return _round(list(position) + list(quaternion))
 
 
 def read_enclosure(path):

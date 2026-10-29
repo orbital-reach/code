@@ -2488,8 +2488,8 @@ which feeds the GUI as a gamepad-like `/station/code/joy`, so `/joy` stays
 the only way in. BLOCK CODE in the ARM VIEW's title row switches it on,
 on the screen arm only. Installed, run end to end on the mock stack
 offscreen, and flown by the user in TurboWarp. Since the same evening the
-stage shows the arm and TurboWarp opens on a starter project with the
-blocks in it, **seen so far only in a TurboWarp with no window.** How to
+stage shows the arm in 3D and TurboWarp opens on a starter project with
+the blocks in it, **seen so far only in a TurboWarp with no window.** How to
 use it, and what was measured: `docs/block-coding.md` s9.
 
 - [x] s6 test: one TurboWarp block reaches a Python listener on 127.0.0.1
@@ -2499,6 +2499,7 @@ use it, and what was measured: `docs/block-coding.md` s9.
 - [x] `block_bridge`, the extension, and a BLOCK CODE button (s9), in `install/`
 - [x] The user loads `arm_blocks.js` in TurboWarp and flies the screen arm with it (2026-10-28)
 - [x] The arm on TurboWarp's stage, and a starter project with the blocks in it (s9.1, s9.6)
+- [x] The stage's arm in 3D: RViz's models through three.js (s9.2, s9.3 third round)
 - [ ] The user sees both from the icon: restart, BLOCK CODE, green flag
 - [ ] Lights, sound and enclosure blocks (s7 step 5)
 - [ ] The real arm: the user's decision (s8)

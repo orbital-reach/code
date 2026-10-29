@@ -9,9 +9,10 @@
 > mock stack offscreen. The user then loaded it by hand in TurboWarp and
 > flew the screen arm ("nothing seems buggy"). The same evening the arm's
 > picture on the stage and the starter project were added and run in a
-> real TurboWarp with no window (9.3, second round). **Not yet seen by a
-> person: the picture and the starter project** (9.4). Never run on the
-> real arm, which it refuses.
+> real TurboWarp with no window (9.3, second round), and the stick picture
+> became RViz's own 3D models (third round). **Not yet seen by a person:
+> the 3D picture and the starter project** (9.4). Never run on the real
+> arm, which it refuses.
 
 ## 1. What was asked
 
@@ -362,9 +363,11 @@ blocks again, and always gets the station's current blocks, not a copy.
 The first version's `~/Documents/Robot arm/arm_blocks.js` is no longer
 written or used (it knows the old port) and can be deleted.
 
-**The stage shows the arm**, from the ARM VIEW's viewpoint: its links, the
-jaws in orange, the tool point with a dashed line down to the floor, its
-shadow, the walls behind it as glass while they are on, arrows in the
+**The stage shows the arm**, from the ARM VIEW's viewpoint: the same 3D
+models RViz draws, with whatever tool is on, and their shadow on the floor
+(a stick picture until they have loaded, or where 3D cannot be drawn), the
+tool point with a dashed line down to the floor, the walls behind it as
+glass while they are on, arrows in the
 corner for forward, left and up (RViz's red, green and blue), and the
 tool's place in the blocks' words along the top. While the arm will not
 take blocks, an orange band says why. Sprites are drawn over it.
@@ -424,13 +427,21 @@ cartesian_teleop, gripper_teleop
   ("The arm is busy"). A block in One joint first presses Point the head.
 - **Stall = can't go there.** No progress of 2 mm in 1.5 s (after a 1 s
   grace) ends the move; with `/arm_teleop/blocked` true it says the walls.
-- **The picture is TF's chain** from base_link to tcp (worked out again
-  every 2 s, for a TOOL change), ending where the jaw frames hang from;
-  each jaw a line 10.7 cm along its own z; the walls from
-  `arm_description/config/enclosure.yaml` while `/arm_teleop/enclosure` is
-  true. Sent when it changes, rounded to 0.1 mm so a still arm sends
-  nothing. The extension draws it on a 960x720 canvas, a bitmap skin on
-  the stage's video layer, shown only while the project has an arm block.
+- **The picture is RViz's models, placed by TF.** The bridge parses
+  `/robot_description` (a new one on a TOOL change) into each link's
+  visuals, sends them once, and then each link's pose from TF; it serves
+  the `package://` models at `/mesh/...` and three.js 0.147.0 (kept in
+  `resources/blocks/vendor/`, see its README) at `/vendor/...`. The
+  extension loads three.js from there, builds the links as RViz does, and
+  draws them with a shadow on a canvas of its own, laid over the 2D sky,
+  floor and walls. The stick picture stays as the fallback: TF's chain
+  from base_link to tcp (worked out again every 2 s), ending where the jaw
+  frames hang from, each jaw a line 10.7 cm along its own z. The walls
+  come from `arm_description/config/enclosure.yaml` while
+  `/arm_teleop/enclosure` is true. Poses are sent when they change,
+  rounded to 0.1 mm, so a still arm sends nothing. All of it is a 960x720
+  bitmap skin on the stage's video layer, shown only while the project has
+  an arm block.
 
 ### 9.3 Measured (EMPIRICAL, 2026-10-28, OptiPlex, private domain 93)
 
@@ -502,18 +513,38 @@ a real TurboWarp 1.17.0 with no window, recipe in 9.5):
   from home failed its test, and a server handing out any path failed its;
   the unbroken copy passed.
 
+**Third round, the 3D arm** (the same evening, the same setup):
+
+- three.js loaded from the bridge (`THREE.REVISION` 147, the loaders
+  there); the arm drawn from the mock stack's description with the
+  flexible gripper: the myCobot's seven textured `.dae` links, the
+  gripper's `.stl` models and its boxes, a shadow on the floor. The
+  starter program ran again (Home., Moved 5.0 cm, Moved 4.9 cm, Closed.,
+  Opened., ...) with the 3D arm following it in the screenshots.
+- The first two tries were wrong, and both are lessons in 9.5: no `.dae`
+  or `.stl` was served (404) and only the URDF's boxes were drawn; then
+  the wrist hung apart from the elbow.
+- Under software rendering (SwiftShader, no GPU) the models were drawn
+  within about 25 s of TurboWarp starting (screenshots 15 and 25 s
+  after; not timed closer). **Not measured on the OptiPlex's GPU.**
+- `test_blocks.py`: 83. On a copy, refusing links out of the share folder
+  (the first version) failed the serving test, and so did serving with no
+  check that the path stays inside it; the unbroken copy passed.
+  `arm_station` suite, domain 94: 2020 passed.
+
 ### 9.4 Not tried yet
 
-- **Anything a person has seen of the second round**: the picture on the
-  trailer's monitor, the starter project opening from the icon, the
-  sprite's bubble. All of it was seen only in screenshots of a TurboWarp
-  with no window.
+- **Anything a person has seen of the second and third rounds**: the 3D
+  arm on the trailer's monitor, how smooth it is there, the starter
+  project opening from the icon, the sprite's bubble. All of it was seen
+  only in screenshots of a TurboWarp with no window.
 - The MISSION LOG's BLOCK CODE and PROGRAM lines: wired and in the log
   catalog (`test_student_logs.py` passes), never read off a running
   station.
-- The picture with the adaptive gripper or the magnet: drawn from
-  whatever frames TF has, jaws only where `gripper_finger_left` and
-  `_right` exist; only the flexible gripper was run.
+- The picture with the adaptive gripper, the magnet, or a camera or lidar
+  mount: drawn from whatever the description holds; only the flexible
+  gripper was run. A TOOL change while TurboWarp is open (a new
+  description, so a new model message) was not tried.
 - The real arm: refused by design.
 - Two programs at once: the second replaces the first.
 - Lights, sound and enclosure blocks (section 7 step 5).
@@ -599,6 +630,19 @@ a real TurboWarp 1.17.0 with no window, recipe in 9.5):
 
   The first round's "exits 0 on SIGINT" was measured with nobody
   connected. The bridge now closes its connections itself first.
+- **A symlink-installed package's files live in `src/`.** The first mesh
+  server refused any file whose real path left the package's share
+  folder, and `arm_description` here is built with `--symlink-install`:
+  every model is a link into `src/`, so every model got 404, and the
+  stage showed only the URDF's boxes, which looked like a broken gripper.
+  `curl` on one URL showed it. The check is now on the path as written
+  (no `..`, inside the share folder).
+- **RViz ignores a `.dae` file's up axis; three.js does not.** The
+  myCobot's link4 is its one `Z_UP` file. three.js's ColladaLoader turned
+  it a quarter turn, as Collada says to, and the wrist hung apart from the
+  elbow. `strings /opt/ros/jazzy/lib/librviz_rendering.so` holds
+  `IMPORT_COLLADA_IGNORE_UP_DIRECTION`, and the URDF's origins were written
+  against RViz. The extension undoes the loader's turn.
 
 ### 9.6 TurboWarp loads `http://localhost:8000/` extensions without asking
 

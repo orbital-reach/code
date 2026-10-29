@@ -12,9 +12,11 @@
 // that returns a Promise holds its script until it resolves. A block that
 // cannot finish makes the sprite say why and stops the program.
 //
-// The stage shows the arm: a picture drawn from what the bridge sends
-// (arm_station/blocks/picture.py), from the ARM VIEW's own viewpoint, on the
-// stage's video layer - above the backdrop, under the pen and the sprites.
+// The stage shows the arm: RViz's own 3D models, placed from what the bridge
+// sends (arm_station/blocks/picture.py) and drawn with three.js, which the
+// bridge serves too; sticks where 3D cannot be drawn. From the ARM VIEW's
+// own viewpoint, on the stage's video layer - above the backdrop, under the
+// pen and the sprites.
 (function (Scratch) {
   'use strict';
   if (!Scratch.extensions.unsandboxed) {
@@ -41,6 +43,10 @@
       try {
         reply = JSON.parse(event.data);
       } catch (e) {
+        return;
+      }
+      if (reply.model) {
+        arm3d.setModel(reply.model.visuals || []);
         return;
       }
       if (reply.picture) {
@@ -161,6 +167,179 @@
     return 'Tool: ' + (parts.length ? parts.join(' · ') : 'at the base');
   }
 
+  // --- the arm in 3D ----------------------------------------------------------
+
+  // RViz's own models, placed where TF says each link is, drawn by three.js
+  // (resources/blocks/vendor/, served by the bridge) on a canvas of its own
+  // with a shadow on the floor, and laid over the 2D floor and walls. Until it
+  // has loaded, or where it cannot (no WebGL), the stick picture stands in.
+  const BASE_URL = 'http://localhost:8000';
+  const THREE_FILES = ['three.min.js', 'ColladaLoader.js', 'STLLoader.js'];
+
+  function loadScript(url) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = url;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('could not load ' + url));
+      document.head.appendChild(script);
+    });
+  }
+
+  class Arm3D {
+    constructor() {
+      this.state = 'off';       // off, loading, ready, failed
+      this.visuals = null;
+      this.links = new Map();   // link name -> THREE.Group at the link's pose
+    }
+
+    start() {
+      if (this.state !== 'off') return;
+      this.state = 'loading';
+      let loaded = Promise.resolve();
+      if (!(window.THREE && window.THREE.ColladaLoader && window.THREE.STLLoader)) {
+        for (const name of THREE_FILES) {
+          loaded = loaded.then(() => loadScript(`${BASE_URL}/vendor/${name}`));
+        }
+      }
+      loaded.then(() => {
+        this.build();
+        this.state = 'ready';
+        if (this.visuals) this.setModel(this.visuals);
+        picture.draw();
+      }).catch((error) => {
+        console.warn('Robot arm: no 3D picture, drawing sticks.', error);
+        this.state = 'failed';
+        picture.draw();
+      });
+    }
+
+    build() {
+      const T = window.THREE;
+      this.canvas = document.createElement('canvas');
+      this.renderer = new T.WebGLRenderer({canvas: this.canvas, antialias: true,
+                                           alpha: true, preserveDrawingBuffer: true});
+      this.renderer.setPixelRatio(1);
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.outputEncoding = T.sRGBEncoding;
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = T.PCFSoftShadowMap;
+      this.scene = new T.Scene();
+      this.scene.add(new T.HemisphereLight(0xe8eeff, 0x404858, 0.85));
+      // The sun high over the front left, so the shadow falls back and right.
+      const sun = new T.DirectionalLight(0xffffff, 0.8);
+      sun.position.set(0.5, 0.4, 1.6);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(2048, 2048);
+      Object.assign(sun.shadow.camera, {left: -0.6, right: 0.6, top: 0.6,
+                                        bottom: -0.6, near: 0.2, far: 4});
+      sun.shadow.bias = -0.0005;
+      this.scene.add(sun);
+      this.scene.add(sun.target);
+      this.floor = new T.Mesh(new T.PlaneGeometry(1, 1),
+                              new T.ShadowMaterial({opacity: 0.4}));
+      this.floor.receiveShadow = true;
+      this.scene.add(this.floor);
+      this.camera = new T.PerspectiveCamera(VIEW.fovY * 180 / Math.PI, 4 / 3, 0.01, 10);
+      this.camera.up.set(0, 0, 1);
+      // Textures arrive after their models: draw again when they have.
+      this.manager = new T.LoadingManager();
+      this.manager.onLoad = () => picture.draw();
+    }
+
+    setModel(visuals) {
+      this.visuals = visuals;
+      if (this.state === 'off') this.start();
+      if (this.state !== 'ready') return;
+      const T = window.THREE;
+      for (const group of this.links.values()) this.scene.remove(group);
+      this.links.clear();
+      for (const v of visuals) {
+        let group = this.links.get(v.link);
+        if (!group) {
+          group = new T.Group();
+          group.visible = false;
+          this.links.set(v.link, group);
+          this.scene.add(group);
+        }
+        // The visual's origin in its link: URDF's rpy is Rz(y) Ry(p) Rx(r).
+        const holder = new T.Group();
+        holder.position.set(v.xyz[0], v.xyz[1], v.xyz[2]);
+        holder.rotation.set(v.rpy[0], v.rpy[1], v.rpy[2], 'ZYX');
+        group.add(holder);
+        const material = v.rgba ? new T.MeshStandardMaterial({
+          color: new T.Color(v.rgba[0], v.rgba[1], v.rgba[2]),
+          roughness: 0.6, metalness: 0.05,
+          transparent: v.rgba[3] < 1, opacity: v.rgba[3]}) : null;
+        const plain = () => material || new T.MeshStandardMaterial({color: 0xcfd6e0});
+        const add = (object) => {
+          object.traverse((part) => {
+            if (!part.isMesh) return;
+            part.castShadow = true;
+            if (material) part.material = material;
+          });
+          holder.add(object);
+          picture.draw();
+        };
+        const failed = (error) => console.warn('Robot arm: no model', v.url, error);
+        if (v.shape === 'mesh') {
+          holder.scale.set(v.scale[0], v.scale[1], v.scale[2]);
+          const url = BASE_URL + v.url;
+          if (/\.dae$/i.test(url)) {
+            // As RViz draws it: its loader ignores a file's up axis
+            // (librviz_rendering sets IMPORT_COLLADA_IGNORE_UP_DIRECTION), and
+            // ColladaLoader turns a Z_UP file over, which put the myCobot's
+            // link4 - its one Z_UP file - a quarter turn off, the wrist apart
+            // from the elbow (2026-10-28). Undo that turn; keep its units.
+            new T.ColladaLoader(this.manager).load(url, (dae) => {
+              dae.scene.quaternion.identity();
+              add(dae.scene);
+            }, undefined, failed);
+          } else if (/\.stl$/i.test(url)) {
+            new T.STLLoader(this.manager).load(url, (geometry) => {
+              geometry.computeVertexNormals();
+              add(new T.Mesh(geometry, plain()));
+            }, undefined, failed);
+          }
+        } else if (v.shape === 'box') {
+          add(new T.Mesh(new T.BoxGeometry(v.size[0], v.size[1], v.size[2]), plain()));
+        } else if (v.shape === 'cylinder') {
+          // three's cylinders stand along y, URDF's along z.
+          const geometry = new T.CylinderGeometry(v.size[0], v.size[0], v.size[1], 32);
+          geometry.rotateX(Math.PI / 2);
+          add(new T.Mesh(geometry, plain()));
+        } else if (v.shape === 'sphere') {
+          add(new T.Mesh(new T.SphereGeometry(v.size[0], 32, 16), plain()));
+        }
+      }
+    }
+
+    // The arm drawn on its own canvas, or null where the sticks must do.
+    render(width, height, cam, floor) {
+      if (this.state !== 'ready' || !arm || !arm.links) return null;
+      let shown = 0;
+      for (const [name, group] of this.links) {
+        const pose = arm.links[name];
+        group.visible = !!pose && group.children.some((h) => h.children.length);
+        if (!group.visible) continue;
+        group.position.set(pose[0], pose[1], pose[2]);
+        group.quaternion.set(pose[3], pose[4], pose[5], pose[6]);
+        shown++;
+      }
+      if (shown === 0) return null;
+      const [lo, hi] = floor;
+      this.floor.position.set((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] + 0.0005);
+      this.floor.scale.set(hi[0] - lo[0], hi[1] - lo[1], 1);
+      this.renderer.setSize(width, height, false);
+      this.camera.aspect = width / height;
+      this.camera.position.set(cam.eye[0], cam.eye[1], cam.eye[2]);
+      this.camera.lookAt(VIEW.focal[0], VIEW.focal[1], VIEW.focal[2]);
+      this.camera.updateProjectionMatrix();
+      this.renderer.render(this.scene, this.camera);
+      return this.canvas;
+    }
+  }
+
   class Picture {
     constructor() {
       this.canvas = null;
@@ -193,6 +372,7 @@
         }
         return;
       }
+      arm3d.start();
       const width = runtime.stageWidth * SCALE;
       const height = runtime.stageHeight * SCALE;
       if (this.canvas === null) this.canvas = document.createElement('canvas');
@@ -208,6 +388,63 @@
       }
       renderer.updateDrawableVisible(this.drawable, true);
       runtime.requestRedraw();
+    }
+  }
+
+  // The arm as sticks: where three.js or WebGL is not there, and the
+  // picture before the 3D models have loaded.
+  function paintSticks(g, cam, fz, path) {
+    // The base, a disc on the floor.
+    const disc = [];
+    for (let i = 0; i < 32; i++) {
+      const t = i / 32 * 2 * Math.PI;
+      disc.push([BASE_M * Math.cos(t), BASE_M * Math.sin(t), fz]);
+    }
+    path(disc, true);
+    g.fillStyle = '#5b6578';
+    g.fill();
+
+    if (!arm || !arm.chain || !arm.chain.length) return;
+    const onFloor = (p) => [p[0], p[1], fz];
+    const line = (a, b, metres, colour, edge) => {
+      const pa = cam.at(a);
+      const pb = cam.at(b);
+      const w = cam.size(metres, (pa[2] + pb[2]) / 2);
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(pa[0], pa[1]);
+      g.lineTo(pb[0], pb[1]);
+      if (edge) {
+        g.strokeStyle = edge;
+        g.lineWidth = w + 3 * SCALE;
+        g.stroke();
+      }
+      g.strokeStyle = colour;
+      g.lineWidth = w;
+      g.stroke();
+    };
+
+    // Its shadow, straight down: where it is over the floor.
+    for (let i = 0; i + 1 < arm.chain.length; i++) {
+      line(onFloor(arm.chain[i]), onFloor(arm.chain[i + 1]), LINK_M,
+           'rgba(0, 0, 0, 0.35)');
+    }
+    for (const [pivot, tip] of arm.jaws || []) {
+      line(onFloor(pivot), onFloor(tip), JAW_M, 'rgba(0, 0, 0, 0.35)');
+    }
+
+    for (let i = 0; i + 1 < arm.chain.length; i++) {
+      line(arm.chain[i], arm.chain[i + 1], LINK_M, '#e9eef7', '#2a3550');
+    }
+    for (const p of arm.chain.slice(1)) {
+      const [x, y, z] = cam.at(p);
+      g.beginPath();
+      g.arc(x, y, cam.size(LINK_M * 0.45, z), 0, 2 * Math.PI);
+      g.fillStyle = '#3d7fd6';
+      g.fill();
+    }
+    for (const [pivot, tip] of arm.jaws || []) {
+      line(pivot, tip, JAW_M, '#ffab19', '#7a4a00');
     }
   }
 
@@ -282,82 +519,37 @@
       }
     }
 
-    // The base, a disc on the floor.
-    const disc = [];
-    for (let i = 0; i < 32; i++) {
-      const t = i / 32 * 2 * Math.PI;
-      disc.push([BASE_M * Math.cos(t), BASE_M * Math.sin(t), fz]);
+    const onFloor = (p) => [p[0], p[1], fz];
+    // The arm: RViz's own models in 3D where three.js loaded, sticks where not.
+    const solid = arm3d.render(width, height, cam, floor);
+    if (solid !== null) {
+      g.drawImage(solid, 0, 0, width, height);
+    } else {
+      paintSticks(g, cam, fz, path);
     }
-    path(disc, true);
-    g.fillStyle = '#5b6578';
-    g.fill();
 
-    if (arm && arm.chain && arm.chain.length) {
-      const line = (a, b, metres, colour, edge) => {
-        const pa = cam.at(a);
-        const pb = cam.at(b);
-        const w = cam.size(metres, (pa[2] + pb[2]) / 2);
-        g.lineCap = 'round';
-        g.beginPath();
-        g.moveTo(pa[0], pa[1]);
-        g.lineTo(pb[0], pb[1]);
-        if (edge) {
-          g.strokeStyle = edge;
-          g.lineWidth = w + 3 * SCALE;
-          g.stroke();
-        }
-        g.strokeStyle = colour;
-        g.lineWidth = w;
-        g.stroke();
-      };
-      const onFloor = (p) => [p[0], p[1], fz];
-
-      // Its shadow, straight down: where it is over the floor.
-      for (let i = 0; i + 1 < arm.chain.length; i++) {
-        line(onFloor(arm.chain[i]), onFloor(arm.chain[i + 1]), LINK_M,
-             'rgba(0, 0, 0, 0.35)');
-      }
-      for (const [pivot, tip] of arm.jaws || []) {
-        line(onFloor(pivot), onFloor(tip), JAW_M, 'rgba(0, 0, 0, 0.35)');
-      }
-
-      for (let i = 0; i + 1 < arm.chain.length; i++) {
-        line(arm.chain[i], arm.chain[i + 1], LINK_M, '#e9eef7', '#2a3550');
-      }
-      for (const p of arm.chain.slice(1)) {
-        const [x, y, z] = cam.at(p);
-        g.beginPath();
-        g.arc(x, y, cam.size(LINK_M * 0.45, z), 0, 2 * Math.PI);
-        g.fillStyle = '#3d7fd6';
-        g.fill();
-      }
-      for (const [pivot, tip] of arm.jaws || []) {
-        line(pivot, tip, JAW_M, '#ffab19', '#7a4a00');
-      }
-
-      // The tool point, and a dashed line down to the floor under it.
-      if (arm.tool) {
-        const top = cam.at(arm.tool);
-        const under = cam.at(onFloor(arm.tool));
-        g.setLineDash([4 * SCALE, 4 * SCALE]);
-        g.strokeStyle = 'rgba(255, 230, 120, 0.8)';
-        g.lineWidth = 1.5 * SCALE;
-        g.beginPath();
-        g.moveTo(top[0], top[1]);
-        g.lineTo(under[0], under[1]);
-        g.stroke();
-        g.setLineDash([]);
-        g.beginPath();
-        g.ellipse(under[0], under[1], 6 * SCALE, 3 * SCALE, 0, 0, 2 * Math.PI);
-        g.stroke();
-        g.beginPath();
-        g.arc(top[0], top[1], 4.5 * SCALE, 0, 2 * Math.PI);
-        g.fillStyle = '#ffe680';
-        g.fill();
-        g.strokeStyle = '#7a5a00';
-        g.lineWidth = 1.5 * SCALE;
-        g.stroke();
-      }
+    // The tool point, and a dashed line down to the floor under it.
+    if (arm && arm.tool) {
+      const top = cam.at(arm.tool);
+      const under = cam.at(onFloor(arm.tool));
+      g.setLineDash([4 * SCALE, 4 * SCALE]);
+      g.strokeStyle = 'rgba(255, 230, 120, 0.8)';
+      g.lineWidth = 1.5 * SCALE;
+      g.beginPath();
+      g.moveTo(top[0], top[1]);
+      g.lineTo(under[0], under[1]);
+      g.stroke();
+      g.setLineDash([]);
+      g.beginPath();
+      g.ellipse(under[0], under[1], 6 * SCALE, 3 * SCALE, 0, 0, 2 * Math.PI);
+      g.stroke();
+      g.beginPath();
+      g.arc(top[0], top[1], 4.5 * SCALE, 0, 2 * Math.PI);
+      g.fillStyle = '#ffe680';
+      g.fill();
+      g.strokeStyle = '#7a5a00';
+      g.lineWidth = 1.5 * SCALE;
+      g.stroke();
     }
 
     // The walls' edges in front of the arm, faint, so they hide nothing.
@@ -427,6 +619,7 @@
     }
   }
 
+  const arm3d = new Arm3D();
   const picture = new Picture();
 
   class ArmBlocks {

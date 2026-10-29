@@ -626,13 +626,61 @@ def test_the_starter_program_uses_only_blocks_the_extension_has():
 def test_the_bridge_serves_the_installed_blocks_and_nothing_else():
     from http import HTTPStatus
     from arm_station.blocks import launcher, node
-    status, headers, body = node.serve_extension('/arm_blocks.js', {})
+    status, headers, body = node.serve_file('/arm_blocks.js', {})
     assert status == HTTPStatus.OK
     assert body == launcher.EXTENSION.read_bytes()
     assert ('Content-Type', 'application/javascript; charset=utf-8') in headers
-    assert node.serve_extension('/arm_blocks.js?x=1', {})[0] == HTTPStatus.OK
+    assert node.serve_file('/arm_blocks.js?x=1', {})[0] == HTTPStatus.OK
     for other in ('/', '/arm_blocks.jsx', '/../setup.py', '/index.html'):
-        assert node.serve_extension(other, {}) is None, other
+        assert node.serve_file(other, {}) is None, other
+
+
+def test_the_bridge_serves_three_js_as_vendored():
+    from http import HTTPStatus
+    from arm_station.blocks import node
+    readme = (node.VENDOR_DIR / 'README.md').read_text()
+    for name in node.VENDOR_FILES:
+        status, _, body = node.serve_file('/vendor/' + name, {})
+        assert status == HTTPStatus.OK, name
+        # The README's checksum is the file's: nothing edited by hand.
+        assert hashlib.sha256(body).hexdigest() in readme, name
+    assert (node.VENDOR_DIR / 'LICENSE-three.js').is_file()
+    for other in ('/vendor/README.md', '/vendor/../arm_blocks.js',
+                  '/vendor/TGALoader.js'):
+        assert node.serve_file(other, {}) is None, other
+
+
+def test_the_bridge_serves_models_from_a_share_folder_only(tmp_path):
+    from http import HTTPStatus
+    from arm_station.blocks import node
+    share = tmp_path / 'share' / 'arm_description'
+    (share / 'meshes').mkdir(parents=True)
+    (share / 'meshes' / 'link1.dae').write_text('<COLLADA/>')
+    (share / 'meshes' / 'link1.png').write_bytes(b'png')
+    (share / 'config.yaml').write_text('secret: 1')
+    # colcon's --symlink-install: a link out of the share folder, into src/.
+    outside = tmp_path / 'src' / 'base.dae'
+    outside.parent.mkdir()
+    outside.write_text('<COLLADA id="base"/>')
+    (share / 'meshes' / 'base.dae').symlink_to(outside)
+    (tmp_path / 'elsewhere.png').write_bytes(b'not yours')
+    roots = {'arm_description': str(share)}
+
+    def serve(path):
+        return node.serve_file(path, {}, share=roots.get)
+    status, headers, body = serve('/mesh/arm_description/meshes/link1.dae')
+    assert status == HTTPStatus.OK and body == b'<COLLADA/>'
+    assert ('Content-Type', 'model/vnd.collada+xml') in headers
+    assert serve('/mesh/arm_description/meshes/link1.png')[2] == b'png'
+    assert serve('/mesh/arm_description/meshes/base.dae')[2] == outside.read_bytes()
+    for refused in ('/mesh/arm_description/config.yaml',
+                    '/mesh/arm_description/../../elsewhere.png',
+                    '/mesh/arm_description/meshes/../../../elsewhere.png',
+                    '/mesh/arm_description//etc/x.png',
+                    '/mesh/no_such_package/meshes/link1.dae',
+                    '/mesh/arm_description/meshes/missing.dae',
+                    '/mesh/arm_description'):
+        assert serve(refused)[0] == HTTPStatus.NOT_FOUND, refused
 
 
 def test_the_bridge_counts_every_home_it_hears():
@@ -687,6 +735,61 @@ def test_the_picture_message_is_steady_for_a_still_arm():
     assert picture.message(points, [], None, None)['picture']['box'] is None
 
 
+URDF = """<robot name="arm">
+  <material name="white"><color rgba="1 1 1 1"/></material>
+  <link name="base_link">
+    <visual><origin xyz="0 0 0" rpy="0 0 -1.5708"/>
+      <geometry><mesh filename="package://arm_description/meshes/base.dae"/></geometry>
+    </visual>
+  </link>
+  <link name="finger">
+    <visual><geometry><mesh filename="package://arm_description/meshes/f.stl" scale="0.001 0.001 0.001"/></geometry>
+      <material name="cyan"><color rgba="0.3 0.76 0.82 1"/></material></visual>
+    <visual><origin xyz="0 0.002 0.07"/><geometry><box size="0.006 0.019 0.065"/></geometry>
+      <material name="white"/></visual>
+  </link>
+  <link name="pole"><visual><geometry><cylinder radius="0.01" length="0.2"/></geometry></visual></link>
+  <link name="ghost"><visual><geometry><mesh filename="file:///tmp/x.dae"/></geometry></visual></link>
+  <link name="tcp"/>
+</robot>"""
+
+
+def test_the_picture_has_what_rviz_draws_from_the_description():
+    from arm_station.blocks import picture
+    visuals = picture.urdf_visuals(URDF)
+    assert [(v['link'], v['shape']) for v in visuals] == [
+        ('base_link', 'mesh'), ('finger', 'mesh'), ('finger', 'box'),
+        ('pole', 'cylinder')]
+    base, stl, box, pole = visuals
+    assert base['url'] == '/mesh/arm_description/meshes/base.dae'
+    assert base['rpy'] == [0, 0, -1.5708] and base['rgba'] is None
+    assert stl['scale'] == [0.001] * 3 and stl['rgba'] == [0.3, 0.76, 0.82, 1]
+    # A material named, not given: the robot's own colour by that name.
+    assert box['rgba'] == [1, 1, 1, 1] and box['xyz'] == [0, 0.002, 0.07]
+    assert box['size'] == [0.006, 0.019, 0.065]
+    assert pole['size'] == [0.01, 0.2]
+    assert picture.urdf_visuals('<robot') == []
+    for bad in ('file:///x.dae', 'package://no_path', 'package://p/../x.dae'):
+        assert picture.mesh_url(bad) is None, bad
+
+
+def test_the_installed_description_has_models_the_bridge_can_serve():
+    import subprocess
+    from arm_station.blocks import node, picture
+    xacro = WS / 'src' / 'arm_description' / 'urdf' / 'arm.urdf.xacro'
+    try:
+        text = subprocess.run(['xacro', str(xacro), 'end_effector:=flexible_gripper'],
+                              check=True, capture_output=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip('xacro not available')
+    visuals = picture.urdf_visuals(text)
+    meshes = [v for v in visuals if v['shape'] == 'mesh']
+    assert len(meshes) >= 7, len(meshes)
+    src = {'arm_description': str(WS / 'src' / 'arm_description')}
+    for v in meshes:
+        assert node.mesh_file(v['url'], share=src.get) is not None, v['url']
+
+
 def test_the_picture_reads_the_enclosure_teleop_uses():
     from arm_station.blocks import picture
     box = picture.read_enclosure(
@@ -699,8 +802,12 @@ def test_the_extension_ships_and_uses_the_bridges_port():
     from arm_station.blocks import launcher, node
     text = launcher.EXTENSION.read_text()
     assert f"ws://localhost:{node.DEFAULT_PORT}" in text
-    for key in ("reply.picture", "createBitmapSkin", "'video'"):
+    for key in ("reply.picture", "reply.model", "createBitmapSkin", "'video'",
+                "http://localhost:8000"):
         assert key in text, key
+    # It loads exactly the files the bridge serves, in that order.
+    from arm_station.blocks import node as bridge
+    assert f"const THREE_FILES = {list(bridge.VENDOR_FILES)!r}".replace('"', "'") in text
     for request in ("do: 'move'", "do: 'gripper'", "do: 'home'", "do: 'stop'"):
         assert request in text, request
     assert set(br.DIRECTIONS) == set(

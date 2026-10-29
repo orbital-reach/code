@@ -2697,8 +2697,8 @@ ground check (then the grounds are redone, not the plan).
 *2026-10-28. Built and installed; run end to end on the mock stack
 offscreen, with a Python client standing in for TurboWarp; then flown by
 the user in TurboWarp, the extension loaded by hand. Amended the same
-evening: the arm's picture on the stage and a starter project, run in a
-real TurboWarp with no window, not yet seen by a person. Never on the
+evening: the arm in 3D on the stage and a starter project, run in a real
+TurboWarp with no window, not yet seen by a person. Never on the
 real arm, which it refuses. `docs/block-coding.md` s9.*
 
 The robotics team asked for block coding to drive the arm, for students
@@ -2739,6 +2739,14 @@ one more input that ends on `/joy`; the screen arm only to start.
   and unsandboxed (`block-coding.md` s9.6), and the starter project,
   written over at each start in `~/.cache`, names that address. Saved
   projects keep the address, not a copy of the blocks.
+- **Amended again 2026-10-28 (the user: "just a 2d arm"): the stage draws
+  RViz's own models in 3D**, with three.js 0.147.0 kept in the package
+  (MIT) and served by the bridge with the models, placed by TF from the
+  robot description, so it follows the TOOL like RViz. The stick picture
+  stays as the fallback. Chosen over a sim camera's picture (the twin
+  runs only while the cameras window shows SIMULATION and costs over a
+  core) and over moving TurboWarp's window into a station pane (not
+  ruled out; the user's to ask for).
 
 **Rejected:**
 - *Blockly in the GUI*: we would build the editor TurboWarp already is,
