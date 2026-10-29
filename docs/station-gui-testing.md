@@ -2388,6 +2388,82 @@ was left to after it, so Fastest was committed but NOT built into the
 install that day. Check `ps -C cartesian_teleop,ros2` as well as
 `git status` before a build.
 
+### Lessons from GO HOME's return, BLOCK CODE's move and D-051 (2026-10-29)
+
+GO HOME went back into ARM POSES (`ba83b0a`), BLOCK CODE moved to the
+mission pane's title row beside SHUT DOWN (`aa2f886`), and SHUT DOWN stopped
+greying out: a busy station is waited for or forced off (D-051, `77f7507`).
+
+**A control moved into a container takes the container's visibility rule.**
+ARM POSES was shown only while the real arm is connected; GO HOME, as its
+own button, was shown on either arm once teleop had said its mode. Put back
+into the menu as it was, GO HOME would have vanished from the screen arm,
+where the students fly, and no test would have said so: the menu's tests
+all connect the real arm first. The menu is now shown when either has
+something, its rest and SET items hidden off the real arm, and
+`test_on_the_screen_arm_the_menu_holds_go_home_alone` pins it. Before
+moving a control, write down when it is shown, and when its new home is.
+
+**A pane's width follows its title row's size hint, not only its minimum.**
+BLOCK CODE in the mission pane's title row, measured offscreen in the theme
+with a fresh `ShellController` per row, the ARM VIEW out and the CONTROLS
+open, the button reading STOP BLOCK CODE (its longer text):
+
+| Layout, window | mission pane without | with STOP BLOCK CODE |
+|---|---|---|
+| two windows, 1280x800 | 650 px | 707 |
+| two windows, 1680x1050 | 857 | 933 |
+| one window, 1280x800 | 359 | 410 |
+| one window, 1680x1050 | 476 | 518 |
+
+So the mission pane takes 51-76 px from the ARM VIEW whenever BLOCK CODE is
+there, and at one window and 1280x800 it sits at its new minimum (410; 341
+without, 368 reading BLOCK CODE). **The first run of that script said the
+button changed nothing**: it measured the station as it opens, with the ARM
+VIEW tucked to its tab and the mission pane 668-1630 px wide, where a 410 px
+minimum cannot bind. The ARM VIEW comes out at CHOOSE A MISSION, which is
+how the station is used. A layout check in the start state is a check of
+the start state: measure the state the operator flies in too.
+
+**A greyed-out button hides why.** SHUT DOWN was grey for about the first
+two minutes of every session, because the icon switches the arm and the
+camera Pi on (D-026) and each power node ignores a request while it runs
+one. The reason was only in a tooltip, which shows on hover and says
+nothing to a press. The nodes' rule was right; turning it into a dead button was not. A button
+that has to refuse should say why when it is pressed, and offer the ways
+on (D-051).
+
+**A power node's request loop can be tested without ROS.** Build the node
+with `object.__new__(ArmPower)`, set the attributes `_run` reads, give it a
+`_pub` that records and a link whose `sleep` raises `Stopped` on the
+interrupt event as `ArmLink.sleep` does, set `node._worker` (or `stop()`
+has nothing to join), and run the real `_run` on a thread with the
+sequences monkeypatched to slow fakes. `test_a_forced_off_interrupts_the_power_on_and_cuts`
+does it for `arm_power`, and `test_camera_pi_power.py` for the Pi; each
+runs in under a second. On a copy, treating the force's interrupt as the
+node quitting failed it, which the sequence tests could never have caught.
+The camera file's `QuietLog` had no `warning`, which the node's new log line
+calls: a fake logger needs every level the node uses.
+
+**Write the worst-case test before choosing the limit.** `FORCE_LIMIT_S` was
+first 360 s for the camera Pi and 120 for the lights. Writing the test that
+holds each above its node's worst case (the one blocking call it may have to
+finish, then every timeout in `force_off`) gave 409 and 315: both limits
+would have given up on a slow but working force. They are 480 and 360.
+
+**A failing test can be a peer's half-written file.** Mid-session,
+`test_blocks.py::test_the_bridge_names_colours_as_the_simulation_does`
+failed on a list of backgrounds; `git status` showed another session's
+uncommitted `arm_gazebo` work adding them (CLAUDE.md, "Your test run
+includes their half-finished files"). The commit said so instead of
+"fixing" the test, and the whole suite passed once that session committed
+(`12191ae`).
+
+**The new busy box keeps the dialog rules above.** It is a `QMessageBox`,
+Qt's own and never native, on `self.windows[-1]`, a top-level
+`StationWindow`, as SHUT DOWN's confirmation already was. Seen offscreen
+only; how it sits over RViz on the trailer monitor is not yet seen.
+
 ## 5. What the Pi actually has
 
 ```
