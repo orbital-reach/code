@@ -442,3 +442,53 @@ def test_the_registry_entry_still_binds_by_port_path(spawned):
     for started in spawned:
         assert started['device'].startswith(reg.PORT_PATH_PREFIX)
         assert '/dev/video' not in started['device']
+
+
+# --- each camera's own calibration ------------------------------------------
+
+def _share_with(tmp_path, *names):
+    folder = tmp_path / 'config' / 'cameras' / 'calibration'
+    folder.mkdir(parents=True)
+    for name in names:
+        (folder / name).write_text('image_width: 1\n', encoding='utf-8')
+    return str(tmp_path)
+
+
+def test_a_camera_gets_its_own_calibration_at_its_size(tmp_path):
+    share = _share_with(tmp_path, 'overhead_1600x1200.yaml')
+    big = dict(OPTIONS, image_width=1600, image_height=1200)
+    url = cams_launch.camera_info_url({'id': 'overhead'}, big, share)
+    assert url == f'file://{share}/config/cameras/calibration/overhead_1600x1200.yaml'
+
+
+def test_a_calibration_made_at_another_size_is_not_used(tmp_path):
+    """A lens calibration only holds at its own size: none beats a wrong one."""
+    share = _share_with(tmp_path, 'overhead_1600x1200.yaml')
+    assert cams_launch.camera_info_url({'id': 'overhead'}, OPTIONS, share) == ''
+
+
+def test_another_cameras_calibration_is_not_used(tmp_path):
+    share = _share_with(tmp_path, 'overhead_1600x1200.yaml')
+    big = dict(OPTIONS, image_width=1600, image_height=1200)
+    assert cams_launch.camera_info_url({'id': 'side_left'}, big, share) == ''
+
+
+def test_a_camera_info_url_on_the_command_line_still_wins(tmp_path):
+    share = _share_with(tmp_path, 'overhead_640x480.yaml')
+    given = dict(OPTIONS, camera_info_url='file:///elsewhere.yaml')
+    assert cams_launch.camera_info_url({'id': 'overhead'}, given, share) == \
+        'file:///elsewhere.yaml'
+
+
+def test_the_shipped_overhead_calibration_is_for_the_size_in_its_name():
+    """The tag detector refuses a calibration whose size is not the picture's."""
+    import yaml
+    folder = SRC / 'arm_description' / 'config' / 'cameras' / 'calibration'
+    files = sorted(folder.glob('*.yaml'))
+    assert files, folder
+    for path in files:
+        data = yaml.safe_load(path.read_text(encoding='utf-8'))
+        camera_id, size = path.stem.rsplit('_', 1)
+        assert data['camera_name'] == camera_id, path
+        assert f'{data["image_width"]}x{data["image_height"]}' == size, path
+        assert len(data['camera_matrix']['data']) == 9, path

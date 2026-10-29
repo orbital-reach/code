@@ -388,3 +388,61 @@ tag cut out with its white margin. Its black square measured 18.71 mm, and
 white each side it is 28.1 mm across, inside the 30 mm face. 20 mm is the
 largest tag that fits a 30 mm face with that margin (8 cells plus 2 each
 side is 12 cells; 30 / 12 x 8 = 20).
+
+## 10. The overhead camera's calibration, 2026-10-29
+
+**EMPIRICAL.** In `src/arm_description/config/cameras/calibration/overhead_1600x1200.yaml`.
+`cameras.launch.py` gives each camera `<id>_<width>x<height>.yaml` from that
+folder as its `camera_info_url` when one exists for the size it runs at, and
+none otherwise, so a camera switched to another size goes back to K = zeros
+(tags numbered, not placed) rather than a wrong lens. A `camera_info_url` given
+on the command line still overrides it for every camera.
+
+How it was made, on the OptiPlex, with the overhead camera hand-held:
+
+```bash
+sudo apt install ros-jazzy-camera-calibration        # was not installed
+ros2 run image_transport republish --ros-args -p in_transport:=compressed -p out_transport:=raw -r in/compressed:=/cameras/overhead/image_raw/compressed -r out:=/calib/overhead/image
+ros2 run camera_calibration cameracalibrator --size 8x6 --square 0.01675 --no-service-check --ros-args -r image:=/calib/overhead/image -p camera:=/cameras/overhead
+```
+
+The board was a 7 x 9 checkerboard (8 x 6 inner corners) shown full screen on
+a laptop, its squares measured with a ruler at 16.75 mm. The square size does
+not enter the lens numbers (K and D are in pixels). SAVE writes
+`/tmp/calibrationdata.tar.gz`: every capture as a PNG, and the tool's `ost.yaml`.
+
+| | Run 1 | Run 2 (used) |
+|---|---|---|
+| Captures | 57 | 57 found of 58 |
+| Board reached | x 441-1232, y 310-897 | x 47-1525, y 70-1092 |
+| Distance, tilt | 17-35 cm, up to 29 deg (median 8) | 19-89 cm, up to 49 deg (median 18) |
+| RMS, all captures (refitted with OpenCV) | 2.08 px | 2.28 px |
+| fx | 1353-1395, moving with which captures are kept | 1322.3 from the 35 sharp captures |
+
+**Run 1 was not used**: with the board always close, focal length and
+distance trade off against each other, and fx moved 3% depending on which
+captures were kept. **Run 2's high RMS was motion blur**: the tool grabs
+frames on its own, mid-move too (its worst capture, at 6.8 px, is smeared
+sideways), and blurrier captures had more error (correlation -0.45 against
+image sharpness). So the file is OpenCV's refit of the **35 captures within
+1 px**: RMS 0.51 px, coverage kept (corners x 54-1478, y 70-1090; 19-88 cm;
+up to 49 deg). Refitted on 20 resamplings of those 35: **fx 1323.0 +/- 5.9
+px (0.45%)**, cx +/- 4.4, cy +/- 3.0. fx 1322 at 1600 px wide is a 62.3
+degree horizontal view; the simulated camera assumes 62.2.
+
+**Not yet checked against a known distance.** The next test is the cube's
+tag at a measured distance from the lens, read with `tag_detector`.
+
+To redo it better: **stop and hold at each pose** (it is the blur, not the
+coverage, that cost run 2 its captures), and keep run 2's spread.
+
+Two snags on the way, for whoever does the arm camera next:
+
+- **`ros2 run` does not take its child with it.** `ros2 run` starts the tool
+  as a child process; SIGTERM to the `ros2 run` PID ended it and left the
+  calibrator running, so the next start showed two camera windows. Stop the
+  child's PID (`ps --ppid <ros2 run pid>`), as for `ros2 launch` (CLAUDE.md
+  traps table).
+- **The tool wants raw images**; the cameras publish only JPEG, hence the
+  `republish` above. That decode runs on the OptiPlex, which D-016 allows; it
+  is the Pi that must not decode.

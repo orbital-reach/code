@@ -1,0 +1,32 @@
+# The overhead camera's lens, at 1600x1200 MJPEG: its calibration only holds
+# at that size. cameras.launch.py hands it to the camera's driver as
+# camera_info_url when the camera runs at this size (docs/fiducial-tags.md s10).
+#
+# 2026-10-29, ROS camera_calibration: an 8x6-corner board of 16.75 mm squares
+# shown on a laptop screen, the camera hand-held. 57 captures; the 35 sharp
+# ones (each within 1 px of the fit; the rest were motion-blurred) refitted
+# with OpenCV: RMS 0.51 px, corners reaching x 54-1478 and y 70-1090, board
+# 19-88 cm away and up to 49 degrees tilted. Refitted on 20 resamplings of
+# those 35: fx +/- 5.9 px, cx +/- 4.4, cy +/- 3.0. The square size does not
+# enter K or D. rectification is identity (one camera); the projection is
+# OpenCV's optimal new camera matrix, alpha 0.
+image_width: 1600
+image_height: 1200
+camera_name: overhead
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [1322.342892, 0.000000, 830.112101, 0.000000, 1322.738972, 619.358122, 0.000000, 0.000000, 1.000000]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [0.143728, -0.256326, -0.000183, 0.001729, -0.028038]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [1343.859009, 0.000000, 833.155505, 0.000000, 0.000000, 1348.704468, 618.698211, 0.000000, 0.000000, 0.000000, 1.000000, 0.000000]

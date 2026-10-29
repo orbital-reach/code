@@ -58,6 +58,30 @@ def registry_path(share_dir=None):
     return os.path.join(share_dir, REGISTRY_RELATIVE)
 
 
+CALIBRATION_RELATIVE = os.path.join('config', 'cameras', 'calibration')
+
+
+def camera_info_url(camera, options, share_dir=None):
+    """
+    Return the calibration a camera's driver should load, as a file:// URL.
+
+    One camera_info_url given on the command line is the override and goes to
+    every camera, as it always has. Otherwise each camera gets its own file,
+    `<id>_<width>x<height>.yaml` in arm_description's config/cameras/
+    calibration, if there is one: named by size because a lens calibration
+    only holds at the size it was made at, so a camera run at another size
+    gets none rather than a wrong one. None means K is zeros, and
+    tag_detector then numbers tags without placing them.
+    """
+    if options['camera_info_url']:
+        return options['camera_info_url']
+    if share_dir is None:
+        share_dir = get_package_share_directory(REGISTRY_PACKAGE)
+    name = f'{camera["id"]}_{options["image_width"]}x{options["image_height"]}.yaml'
+    path = os.path.join(share_dir, CALIBRATION_RELATIVE, name)
+    return f'file://{path}' if os.path.isfile(path) else ''
+
+
 def usb_cameras(path=None):
     """
     Return every `source: usb` camera, in declaration order.
@@ -121,7 +145,7 @@ def raw_params(camera, options):
         'pixel_format': options['pixel_format'],
         'image_size': [options['image_width'], options['image_height']],
         'camera_frame_id': f'{camera["id"]}_optical_frame',
-        'camera_info_url': options['camera_info_url'],
+        'camera_info_url': camera_info_url(camera, options),
         # Exposure. Defaults are what was measured working on 2026-09-28,
         # NOT what camera-pipeline.md section 6a recommends: 6a pins
         # auto_exposure to 1 (manual) to stop the sensor trading frame rate
@@ -184,7 +208,7 @@ def compressed_params(camera, options):
         'gscam_config': gst_pipeline(camera, options),
         'image_encoding': 'jpeg',
         'camera_name': camera['id'],
-        'camera_info_url': options['camera_info_url'],
+        'camera_info_url': camera_info_url(camera, options),
         'frame_id': f'{camera["id"]}_optical_frame',
         'sync_sink': True,
         'use_gst_timestamps': True,
