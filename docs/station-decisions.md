@@ -2909,3 +2909,12 @@ the cut failed the tests aimed at it.
 (then a longer halt wait, or no force for the camera Pi); or operators
 reaching for FORCE when WAIT would have done (then FORCE only on the page,
 after a wait has run a while).
+
+### D-052 · Printed tags on the camera tiles: outlined, and a green one is a button that opens its card
+*2026-10-29*
+
+STUB, to claim the number: the entry follows with the build. The operator's
+plan (`fiducial-tags.md` s9): the camera tiles outline each tag they see,
+yellow while too small or moving, green once it can be scanned; a green box
+is a button, labelled with the tag's name, that opens that object's card.
+The station starts one `tag_detector` per real camera.
