@@ -5,12 +5,12 @@
 > and on a private ROS domain with a synthetic camera. **EMPIRICAL**
 > (2026-10-29, the real overhead camera): the size test in section 9, one
 > hand-held run in a dim room, with no calibration, so tags read but are not
-> yet located. **EMPIRICAL** (2026-10-29): the overhead camera's calibration
-> (section 10), and the camera tiles' outlines, the card window and
+> yet located. **EMPIRICAL** (2026-10-29): the overhead and arm cameras'
+> calibrations (section 10), and the camera tiles' outlines, the card window and
 > teachers' objects (section 11), tested offscreen and on one real overhead
 > picture with tags pasted in; the outlines seen by the operator on the
 > station with the real cube, the card window and OBJECTS AND TAGS not yet.
-> **FORWARD-LOOKING INTENT**: the arm camera's calibration and mount, and
+> **FORWARD-LOOKING INTENT**: the arm camera's mount on the flange, and
 > assisted mode (sections 6 and 9).
 
 *D-042, started 2026-10-20.*
@@ -86,9 +86,10 @@ config/tags.yaml ──> make_tag_sheet ──> tag_sheet.pdf ──> printer �
 **A pose needs two things the node does not invent**: a camera_info with a
 real K (zeros mean uncalibrated, and the node then numbers and outlines but
 does not locate; it says so once in its log), and the tag's printed size
-from `tags.yaml` (a tag not listed is numbered, never located). The real
-cameras have no calibration yet: `cameras.launch.py` passes an empty
-`camera_info_url`.
+from `tags.yaml` (a tag not listed is numbered, never located). Since
+2026-10-29 the overhead and arm cameras are calibrated at 1600x1200
+(section 10), and `cameras.launch.py` finds each one's file; `side_left` is
+not, and passes an empty `camera_info_url`.
 
 ## 3. The size test: what to do with the sheet
 
@@ -460,6 +461,46 @@ Two snags on the way, for whoever does the arm camera next:
   `republish` above. That decode runs on the OptiPlex, which D-016 allows; it
   is the Pi that must not decode.
 
+### The arm camera, the same evening
+
+In `wrist_1600x1200.yaml`, beside the overhead camera's. The same recipe
+with `wrist` for `overhead`, the laptop's board held in front of the camera
+on the arm, the arm not moved; the laptop's squares were 15.36 mm this time.
+
+| | All 39 boards (40 captures) | The 36 within 1 px (used) |
+|---|---|---|
+| RMS (OpenCV refit) | 0.89 px | **0.42 px** |
+| fx, fy | 1338.0, 1338.9 | **1337.1, 1338.2**; 20 resamplings: fx +/- 8.1 px (0.6%) |
+| cx, cy | 823.9, 643.1 | 816.9, 635.9 (+/- 3.2, +/- 1.8) |
+| Board | 16-71 cm, tilted up to 57 deg (median 12) | the same |
+| Corners reached | x 137-1539, y 22-1127 | the same |
+
+The three left out were at 4.35, 2.04 and 1.22 px. Their error did not follow
+sharpness this time (correlation -0.11), so they were not clearly blur. The
+tool's own answer, fx 1355, included them. The left edge, from x 137, was
+reached less than the rest, which weighs on the distortion out there most.
+61.8 degrees across; the simulated camera assumes 62.2. **Not yet checked
+against a known distance**, and its mount on the flange is still not in the
+description, so its distances are from the lens, not from the arm.
+
+Two snags, both known:
+
+- **The calibrator died at once** when started from the assistant's VS Code
+  shell with only two snap variables unset:
+
+  ```
+  (python3:159927): GLib-GIO-ERROR **: 18:59:34.164: Settings schema 'org.gnome.settings-daemon.plugins.xsettings' does not contain a key named 'antialiasing'
+  ```
+
+  It is the snap trap (`station-gui-testing.md` s4): `GSETTINGS_SCHEMA_DIR`
+  points at the snap's own schemas. Started through `env -i`, as that
+  section says for anything with a window, it ran.
+- **Its window was very laggy with the station running**: load average 36
+  on the OptiPlex's 6 cores, from the station decoding three cameras, two
+  tag detectors, a peer session's test twin and a crash report, besides the
+  5.8 MB raw pictures the calibrator takes. The operator: calibrate with the
+  station off next time.
+
 ## 11. On the camera tiles (D-052), 2026-10-29
 
 The operator's plan, step 3 (section 9), built. **What a student sees:** a
@@ -558,9 +599,9 @@ caught. The offset one at first was not, because the test tile was the
 picture's own shape; it is wider now. Then one real overhead picture with
 two tags pasted in (110 px and 50 px), the real detector, and the new panel
 rendered offscreen: the big one green, the small one yellow, and the card.
-**Not yet seen on the station's screen with a real tag**, and the arm
-camera, which the plan scans with, has no calibration, so its cards give no
-distance.
+**Not yet seen on the station's screen with a real tag.** The arm camera,
+which the plan scans with, was calibrated the same evening (section 10);
+before that its cards gave no distance.
 
 **A trap re-hit on the way**, the rclpy signal one (CLAUDE.md's table): the
 detector, stopped with SIGINT while a picture was in hand, ended its log in

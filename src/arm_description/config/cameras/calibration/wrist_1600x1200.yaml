@@ -1,0 +1,34 @@
+# The arm (wrist) camera's lens, at 1600x1200 MJPEG: its calibration only
+# holds at that size. cameras.launch.py hands it to the camera's driver as
+# camera_info_url when the camera runs at this size (docs/fiducial-tags.md s10).
+#
+# 2026-10-29, ROS camera_calibration: an 8x6-corner board of 15.36 mm squares
+# shown on a laptop screen and held in front of the camera on the arm, the
+# arm not moved. 40 captures, a board found in 39; the 36 within 1 px of the
+# fit refitted with OpenCV: RMS 0.42 px, corners reaching x 137-1539 and
+# y 22-1127, board 16-71 cm away and up to 58 degrees tilted. Refitted on 20
+# resamplings of those 36: fx +/- 8.1 px, cx +/- 3.2, cy +/- 1.8. The square
+# size does not enter K or D. The camera is mounted upside down; this is the
+# picture as it comes off the sensor, which is what the detector reads.
+# rectification is identity (one camera); the projection is OpenCV's
+# optimal new camera matrix, alpha 0.
+image_width: 1600
+image_height: 1200
+camera_name: wrist
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [1337.109968, 0.000000, 816.925304, 0.000000, 1338.154335, 635.874357, 0.000000, 0.000000, 1.000000]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [0.160386, -0.357979, -0.001029, -0.000586, 0.164411]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [1362.358643, 0.000000, 815.915157, 0.000000, 0.000000, 1364.895020, 634.479231, 0.000000, 0.000000, 0.000000, 1.000000, 0.000000]
