@@ -3,7 +3,7 @@
     ros2 run arm_station block_bridge
 
 TurboWarp Desktop, with the station's extension (`resources/blocks/
-arm_blocks.js`), opens a WebSocket to this node on 127.0.0.1 and sends one
+arm_blocks.js`), opens a WebSocket to this node on localhost and sends one
 JSON request per block. The node turns each into a feed of axes and buttons
 (`blocks/runner.py`) and publishes it on /station/code/joy, **never /joy**:
 the GUI moves its own on-screen controls from it through
@@ -29,9 +29,20 @@ Messages keep being read while a block runs - the WebSocket test showed a
 stop queued behind a move (docs/block-coding.md s6.2) - so a stop cancels
 the move it interrupts.
 
-Listens on 127.0.0.1 only, and accepts only TurboWarp's Origin
+Listens on localhost only, and accepts only TurboWarp's Origin
 (`tw-editor://.`, measured s6.1), so a web page in a browser on this machine
 cannot drive the arm.
+
+**It also serves the blocks**, on the same port, to a plain GET of
+`/arm_blocks.js`. TurboWarp loads an extension from `http://localhost:8000/`
+without asking and without its sandbox (its rule for extension developers,
+read from TurboWarp 1.17.0's own code, docs/block-coding.md s9.6), so a
+project that names that address opens with the arm's blocks already there:
+the starter project (`blocks/starter.py`), and any project saved from it.
+They always get the installed blocks, never a copy saved inside the project.
+
+**And it sends the arm's picture** to the connected program, for the stage
+(`blocks/picture.py`): whenever it changes, at most at the tick's rate.
 
 The protocol, one JSON object per WebSocket text message:
 
@@ -41,11 +52,13 @@ The protocol, one JSON object per WebSocket text message:
     -> {"do": "stop"}
     <- {"id": 7, "ok": true, "said": "Moved 5.0 cm.", "moved_cm": 5.0}
     <- {"status": {"ready": false, "said": "Switch on BLOCK CODE on the station."}}
+    <- {"picture": {"chain": [...], "jaws": [...], "tool": [...], "box": ...}}
 
 A status is sent on connecting and whenever the gate opens or closes.
 """
 
 import asyncio
+from http import HTTPStatus
 import json
 import signal
 import sys
@@ -64,11 +77,18 @@ from std_msgs.msg import Bool, String
 import tf2_ros
 import websockets
 
+from arm_station.blocks import picture
 from arm_station.blocks import runner as br
+from arm_station.blocks.launcher import EXTENSION
 
 TOPIC = '/station/code/joy'
 ENABLED_TOPIC = '/station/code/enabled'
-DEFAULT_PORT = 9300
+# Not any port: TurboWarp loads extensions from http://localhost:8000/
+# unsandboxed and without a prompt (docs/block-coding.md s9.6). It was 9300,
+# for the WebSocket alone, until the starter project.
+DEFAULT_PORT = 8000
+# The one file served over plain HTTP, at /<its name>.
+EXTENSION_PATH = '/' + EXTENSION.name
 # TurboWarp Desktop's Origin, measured 2026-10-28 (docs/block-coding.md s6.1).
 TURBOWARP_ORIGIN = 'tw-editor://.'
 TICK_HZ = 20.0
@@ -83,6 +103,13 @@ CONTROL_FRAME = 'control_frame'
 # Matched to what the arm's nodes publish them with: latched state.
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                      reliability=ReliabilityPolicy.RELIABLE)
+# How often the picture's chain is worked out again from TF's tree: a TOOL
+# change swaps the frames under the flange.
+CHAIN_EVERY_S = 2.0
+# Where the jaws' lines end, along each jaw frame's z: the flexible gripper's
+# tips are at 0.140 in gripper_base and its pivots at about 0.033
+# (arm_description/config/end_effectors/flexible_gripper.yaml).
+JAW_LENGTH_M = 0.107
 # arm_power's word for "the controls fly the arm on the screen"
 # (power/arm_sequence.py; not imported, to keep this node off the GUI's).
 ON_SCREEN = 'ON_SCREEN'
@@ -109,6 +136,14 @@ class ArmState:
         self.gripper = None
         self.enabled = False
         self.power = None
+        self.walls = False
+        self.homes = 0
+
+    def on_mode(self, msg):
+        with self.lock:
+            if msg.data == br.HOME and self.mode != br.HOME:
+                self.homes += 1
+            self.mode = str(msg.data)
 
     def on_joints(self, msg):
         try:
@@ -162,9 +197,14 @@ class BlockBridge:
         self.tip_frame = node.declare_parameter('tip_frame', 'tcp').value
         self.state = ArmState(node.declare_parameter(
             'gripper_joint', 'gripper_joint').value)
+        self.jaw_frames = list(node.declare_parameter(
+            'jaw_frames', ['gripper_finger_left', 'gripper_finger_right']).value)
+        self.jaw_length = node.declare_parameter('jaw_length', JAW_LENGTH_M).value
+        self.box = picture.read_enclosure(node.declare_parameter(
+            'enclosure_file', default_enclosure_file()).value)
 
         node.create_subscription(String, '/arm_teleop/mode',
-                                 self.state.setter('mode', str), LATCHED)
+                                 self.state.on_mode, LATCHED)
         node.create_subscription(Bool, '/arm_teleop/halted',
                                  self.state.setter('halted', bool), LATCHED)
         node.create_subscription(Bool, '/arm_teleop/blocked',
@@ -173,6 +213,8 @@ class BlockBridge:
                                  self.state.setter('enabled', bool), LATCHED)
         node.create_subscription(String, '/station/arm/power',
                                  self.state.setter('power', str), LATCHED)
+        node.create_subscription(Bool, '/arm_teleop/enclosure',
+                                 self.state.setter('walls', bool), LATCHED)
         node.create_subscription(JointState, '/joint_states',
                                  self.state.on_joints, qos_profile_sensor_data)
         self.tf = tf2_ros.Buffer()
@@ -185,6 +227,9 @@ class BlockBridge:
         self.last_status = None
         self.ready_since = None
         self.stopping = asyncio.Event()
+        self.chain = None           # (drawn frames, jaw frames found)
+        self.chain_at = None
+        self.last_picture = None    # the text last sent
 
     # --- the world, as the runner sees it ------------------------------------
 
@@ -202,7 +247,63 @@ class BlockBridge:
         with self.state.lock:
             return br.World(now=time.monotonic(), tool=tool, move_basis=basis,
                             mode=self.state.mode, halted=self.state.halted,
-                            blocked=self.state.blocked, gripper=self.state.gripper)
+                            blocked=self.state.blocked, gripper=self.state.gripper,
+                            homes=self.state.homes)
+
+    # --- the picture, for the stage --------------------------------------------
+
+    def _frames(self, now):
+        if self.chain_at is not None and now - self.chain_at < CHAIN_EVERY_S:
+            return self.chain
+        self.chain_at = now
+        parents = picture.parents_from_yaml(self.tf.all_frames_as_yaml())
+        chain = picture.chain_to(parents, self.base_frame, self.tip_frame)
+        if chain is None:
+            self.chain = None
+        else:
+            jaws = [j for j in self.jaw_frames if j in parents]
+            self.chain = (picture.drawn_chain(chain, parents, jaws), jaws)
+        return self.chain
+
+    def _where(self, frame):
+        t = self.tf.lookup_transform(self.base_frame, frame, Time()).transform
+        p, q = t.translation, t.rotation
+        return [p.x, p.y, p.z], rotation_rows(q.x, q.y, q.z, q.w)
+
+    def picture(self):
+        """The picture message, or None until TF has the arm."""
+        frames = self._frames(time.monotonic())
+        if frames is None:
+            return None
+        chain, jaws = frames
+        try:
+            points = [self._where(frame)[0] for frame in chain]
+            lines = []
+            for jaw in jaws:
+                pivot, rows = self._where(jaw)
+                lines.append(picture.jaw_line(pivot, [r[2] for r in rows],
+                                              self.jaw_length))
+            tool = self._where(self.tip_frame)[0]
+        except tf2_ros.TransformException:
+            return None
+        with self.state.lock:
+            walls = self.state.walls
+        return picture.message(points, lines, tool, self.box if walls else None)
+
+    async def _send_picture(self, force=False) -> None:
+        if self.client is None:
+            return
+        found = self.picture()
+        if found is None:
+            return
+        text = json.dumps(found)
+        if text == self.last_picture and not force:
+            return
+        self.last_picture = text
+        try:
+            await self.client.send(text)
+        except websockets.ConnectionClosed:
+            pass
 
     # --- the feed ------------------------------------------------------------
 
@@ -237,6 +338,7 @@ class BlockBridge:
                 if result is not None:
                     await self._answer(result)
             self.publish(feed, ready)
+            await self._send_picture()
             await asyncio.sleep(period)
         # Let go, once, before going.
         self.publish(br.Feed(), False)
@@ -279,6 +381,7 @@ class BlockBridge:
                       f'origin {client.request_headers.get("Origin")}')
         ready, said = gate(self.state, True, self.real_arm_possible)
         await self._status(ready, said, force=True)
+        await self._send_picture(force=True)
         try:
             async for text in client:
                 await self._on_message(client, text)
@@ -324,12 +427,55 @@ class BlockBridge:
         await self._answer(self.runner.start(kind, args, self.world()))
 
     async def serve(self) -> None:
-        async with websockets.serve(self.handle, '127.0.0.1', self.port,
+        # 'localhost', not the IPv4 loopback alone: TurboWarp's address for
+        # the blocks is http://localhost:8000/, which may resolve to ::1 first.
+        async with websockets.serve(self.handle, 'localhost', self.port,
                                     origins=self.origins,
-                                    ping_interval=1.0, ping_timeout=2.0):
-            self.log.info(f'listening on 127.0.0.1:{self.port} for TurboWarp, '
-                          f'publishing {TOPIC}')
+                                    process_request=serve_extension,
+                                    ping_interval=1.0, ping_timeout=2.0,
+                                    close_timeout=1.0) as server:
+            self.log.info(f'listening on localhost:{self.port} for TurboWarp, '
+                          f'serving {EXTENSION_PATH}, publishing {TOPIC}')
             await self.tick()
+            # Close every connection before the server goes. websockets 10.4
+            # waits for the listening server to finish before it closes the
+            # connections itself, and Python 3.12's wait_closed() waits for
+            # the connections: with TurboWarp connected, the bridge never
+            # exited (measured 2026-10-28, docs/block-coding.md s9.5).
+            for connection in list(server.websockets):
+                await connection.close(1001, 'the station is closing')
+
+
+def serve_extension(path, request_headers):
+    """A plain GET of the blocks gets the installed file; anything else is
+    left to the WebSocket handshake (which refuses it unless it is TurboWarp).
+
+    Read at each request, so a rebuilt station serves its new blocks.
+    """
+    if path.split('?', 1)[0] != EXTENSION_PATH:
+        return None
+    try:
+        body = EXTENSION.read_bytes()
+    except OSError:
+        return HTTPStatus.NOT_FOUND, [], b''
+    # Any origin may read it: it is the published extension, and reading it
+    # moves nothing. Never cached, so TurboWarp always gets this build's.
+    return HTTPStatus.OK, [('Content-Type', 'application/javascript; charset=utf-8'),
+                           ('Access-Control-Allow-Origin', '*'),
+                           ('Cache-Control', 'no-store')], body
+
+
+def default_enclosure_file() -> str:
+    """arm_description's enclosure.yaml, or '' where it is not installed."""
+    try:
+        from ament_index_python.packages import (PackageNotFoundError,
+                                                 get_package_share_directory)
+    except ImportError:
+        return ''
+    try:
+        return get_package_share_directory('arm_description') + '/config/enclosure.yaml'
+    except PackageNotFoundError:
+        return ''
 
 
 def main(args=None):
@@ -350,7 +496,7 @@ def main(args=None):
     try:
         loop.run_until_complete(bridge.serve())
     except OSError as error:
-        node.get_logger().error(f'cannot listen on 127.0.0.1:{bridge.port}: {error}')
+        node.get_logger().error(f'cannot listen on localhost:{bridge.port}: {error}')
         return 1
     finally:
         loop.close()

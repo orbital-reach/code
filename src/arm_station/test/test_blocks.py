@@ -5,8 +5,12 @@ block_bridge builds one from TF and the arm's latched topics. The bridge's
 end-to-end run against a mock stack is in docs/block-coding.md.
 """
 
+import hashlib
+import json
 import math
 from pathlib import Path
+import re
+import zipfile
 
 import pytest
 import yaml
@@ -339,6 +343,28 @@ def test_home_already_under_way_is_waited_for_not_pressed():
     assert result.ok
 
 
+def test_home_from_home_is_done_though_home_was_too_short_to_see():
+    # Teleop's HOME, with the arm already there, ends within a tick: the
+    # runner never sees the mode, only the count of HOMEs heard.
+    runner, arm = br.BlockRunner(), Arm()
+    runner.start('home', None, arm.world)
+
+    def teleop(arm, feed):
+        if 'home' in feed.buttons and arm.world.homes == 0:
+            arm.world.homes += 1        # HOME, then straight back to HEAD
+    result, _ = run(runner, arm, each=teleop)
+    assert result == br.Result(True, 'Home.')
+    assert arm.world.now < 1.0
+
+
+def test_home_counts_only_the_homes_after_the_block_started():
+    runner, arm = br.BlockRunner(), Arm()
+    arm.world.homes = 3
+    runner.start('home', None, arm.world)
+    result, _ = run(runner, arm)
+    assert result.said == br.SAID_HOME_DIDNT_START
+
+
 def test_home_that_never_starts_fails():
     runner, arm = br.BlockRunner(), Arm()
     runner.start('home', None, arm.world)
@@ -459,12 +485,13 @@ def test_block_code_on_the_screen_arm_starts_turbowarp_once(qapp):
     code.button.click()
     assert code.on and code.accepts() and emitted == [True]
     assert code.button.text() == ui.OFF_TEXT
-    assert code.launcher.starts == 1 and 'arm_blocks.js' in told[-1]
+    # The starter project brings the blocks: nothing to tell anyone.
+    assert code.launcher.starts == 1 and told == []
     code.button.click()
     assert not code.on and not code.accepts() and emitted == [True, False]
     code.button.click()
-    # Still open: no second window, and no instructions again.
-    assert code.launcher.starts == 1 and len(told) == 1
+    # Still open: no second window.
+    assert code.launcher.starts == 1 and told == []
 
 
 def test_leaving_the_screen_switches_block_code_off(qapp):
@@ -489,24 +516,191 @@ def test_no_turbowarp_is_said_but_block_code_still_switches_on(qapp):
     assert code.on and told == [ui.SAID_NO_TURBOWARP]
 
 
-def test_block_code_says_where_it_put_the_blocks(qapp, tmp_path):
+class FakePopen:
+    def __init__(self):
+        self.commands = []
+
+    def __call__(self, command, **kwargs):
+        self.commands.append(command)
+        return self
+
+    def poll(self):
+        return None
+
+
+def test_turbowarp_opens_on_the_project_it_is_given(tmp_path):
+    from arm_station.blocks import launcher, starter
+    popen = FakePopen()
+    tw = launcher.TurboWarpLauncher(
+        program='/opt/tw', popen=popen,
+        project=lambda: starter.write_starter(tmp_path))
+    assert tw.start() and tw.running()
+    assert popen.commands == [['/opt/tw', str(tmp_path / starter.NAME)]]
+    assert (tmp_path / starter.NAME).is_file()
+    # Up already: not started again.
+    assert tw.start() and len(popen.commands) == 1
+
+
+def test_turbowarp_still_opens_where_the_project_cannot_be_written():
     from arm_station.blocks import launcher
-    from arm_station.ui.block_code import BlockCode
-    placed = tmp_path / 'Robot arm'
-    code = BlockCode(False, FakeLauncher(),
-                     lambda: launcher.place_extension(placed))
-    told = []
-    code.tell = told.append
-    code.button.click()
-    copy = placed / 'arm_blocks.js'
-    assert copy.read_text() == launcher.EXTENSION.read_text()
-    assert str(copy) in told[0]
+
+    def cannot():
+        raise PermissionError('read-only')
+    popen = FakePopen()
+    tw = launcher.TurboWarpLauncher(program='/opt/tw', popen=popen, project=cannot)
+    assert tw.start()
+    assert popen.commands == [['/opt/tw']]
+
+
+# --- the starter project ----------------------------------------------------
+
+def _extension_info():
+    """The opcodes and menus arm_blocks.js declares, read from its text."""
+    from arm_station.blocks import launcher
+    text = launcher.EXTENSION.read_text()
+    opcodes = set(re.findall(r"opcode: '(\w+)'", text))
+    menus = {}
+    for name, items in re.findall(r"(\w+): \{\s*acceptReporters: \w+,\s*"
+                                  r"items: \[([^\]]*)\]", text):
+        menus[name] = re.findall(r"'(\w+)'", items)
+    return text, opcodes, menus
+
+
+def test_the_starter_project_is_a_whole_sb3(tmp_path):
+    from arm_station.blocks import starter
+    path = starter.write_starter(tmp_path)
+    with zipfile.ZipFile(path) as sb3:
+        names = set(sb3.namelist())
+        project = json.loads(sb3.read('project.json'))
+        for target in project['targets']:
+            for costume in target['costumes']:
+                data = sb3.read(costume['md5ext'])
+                assert hashlib.md5(data).hexdigest() == costume['assetId']
+    assert names == {'project.json'} | {
+        c['md5ext'] for t in project['targets'] for c in t['costumes']}
+    assert [t['isStage'] for t in project['targets']] == [True, False]
+    # Written over each time: the same bytes again.
+    assert starter.write_starter(tmp_path).read_bytes() == path.read_bytes()
+
+
+def test_the_starter_project_loads_the_blocks_from_the_bridge():
+    from arm_station.blocks import node, starter
+    project, _ = starter.build()
+    assert project['extensions'] == ['armblocks']
+    assert project['extensionURLs'] == {
+        'armblocks': f'http://localhost:{node.DEFAULT_PORT}{node.EXTENSION_PATH}'}
+    # TurboWarp's rule: this prefix, and only it, loads without asking.
+    assert project['extensionURLs']['armblocks'].startswith('http://localhost:8000/')
+
+
+def test_the_starter_program_uses_only_blocks_the_extension_has():
+    from arm_station.blocks import starter
+    _, opcodes, menus = _extension_info()
+    project, _ = starter.build()
+    blocks = project['targets'][1]['blocks']
+    used = [b for b in blocks.values() if b['opcode'].startswith('armblocks_')]
+    assert len(used) == 2 * 1 + len(starter.PROGRAM)   # 2 moves' menus
+    for block in used:
+        opcode = block['opcode'][len('armblocks_'):]
+        if opcode.startswith('menu_'):
+            menu = opcode[len('menu_'):]
+            value = block['fields'][menu][0]
+            assert value in menus[menu] and value in br.DIRECTIONS, value
+            assert block['shadow'] and blocks[block['parent']]['inputs'][
+                'DIRECTION'][1] in blocks
+            continue
+        assert opcode in opcodes, opcode
+        if opcode == 'gripper':
+            assert block['fields']['TO'][0] in menus['gripper']
+    # One script, in order, from the green flag.
+    chain, at = [], 'flag'
+    while at is not None:
+        chain.append(blocks[at]['opcode'])
+        at = blocks[at]['next']
+    assert chain == ['event_whenflagclicked'] + [
+        'armblocks_' + op for op, _ in starter.PROGRAM]
+
+
+# --- the bridge serves the blocks -------------------------------------------
+
+def test_the_bridge_serves_the_installed_blocks_and_nothing_else():
+    from http import HTTPStatus
+    from arm_station.blocks import launcher, node
+    status, headers, body = node.serve_extension('/arm_blocks.js', {})
+    assert status == HTTPStatus.OK
+    assert body == launcher.EXTENSION.read_bytes()
+    assert ('Content-Type', 'application/javascript; charset=utf-8') in headers
+    assert node.serve_extension('/arm_blocks.js?x=1', {})[0] == HTTPStatus.OK
+    for other in ('/', '/arm_blocks.jsx', '/../setup.py', '/index.html'):
+        assert node.serve_extension(other, {}) is None, other
+
+
+def test_the_bridge_counts_every_home_it_hears():
+    from types import SimpleNamespace
+    from arm_station.blocks import node
+    state = node.ArmState('gripper_joint')
+    for mode in ('HEAD', 'HOME', 'HOME', 'HEAD', 'HOME', 'JOINT_EDIT'):
+        state.on_mode(SimpleNamespace(data=mode))
+    assert state.homes == 2 and state.mode == 'JOINT_EDIT'
+
+
+# --- the picture on the stage -----------------------------------------------
+
+TF_YAML = """
+link1: {parent: 'base_link', broadcaster: 'default_authority'}
+link2: {parent: 'link1', broadcaster: 'default_authority'}
+gripper_base: {parent: 'link2', broadcaster: 'default_authority'}
+gripper_finger_left: {parent: 'gripper_base', broadcaster: 'default_authority'}
+gripper_finger_right: {parent: 'gripper_base', broadcaster: 'default_authority'}
+tcp: {parent: 'gripper_base', broadcaster: 'default_authority'}
+camera_link: {parent: 'link2', broadcaster: 'default_authority'}
+"""
+
+
+def test_the_picture_follows_the_chain_from_base_to_tool():
+    from arm_station.blocks import picture
+    parents = picture.parents_from_yaml(TF_YAML)
+    chain = picture.chain_to(parents, 'base_link', 'tcp')
+    assert chain == ['base_link', 'link1', 'link2', 'gripper_base', 'tcp']
+    # With jaws, the line stops where they hang from; the tool is a dot.
+    jaws = ['gripper_finger_left', 'gripper_finger_right']
+    assert picture.drawn_chain(chain, parents, jaws) == chain[:-1]
+    assert picture.drawn_chain(chain, parents, []) == chain
+    assert picture.chain_to(parents, 'base_link', 'nowhere') is None
+    assert picture.chain_to({'a': 'b', 'b': 'a'}, 'base_link', 'a') is None
+    assert picture.parents_from_yaml(': not yaml : [') == {}
+
+
+def test_the_picture_message_is_steady_for_a_still_arm():
+    from arm_station.blocks import picture
+    points = [[0, 0, 0], [0, 0, 0.001], [0, 0, 0.13], [0.1, 0, 0.2]]
+    one = picture.message(points, [picture.jaw_line([0.1, 0, 0.2], [0, 0, -1], 0.1)],
+                          [0.1, 0, 0.15], ([-0.3, -0.3, 0], [0.3, 0.3, 0.45]))
+    jitter = [[v + 0.00001 for v in p] for p in points]
+    two = picture.message(jitter, [picture.jaw_line([0.1, 0, 0.2], [0, 0, -1], 0.1)],
+                          [0.1, 0, 0.15], ([-0.3, -0.3, 0], [0.3, 0.3, 0.45]))
+    assert json.dumps(one) == json.dumps(two)
+    body = one['picture']
+    # The frame 1 mm above the base is the same point in the picture.
+    assert body['chain'] == [[0, 0, 0], [0, 0, 0.13], [0.1, 0, 0.2]]
+    assert body['jaws'] == [[[0.1, 0, 0.2], [0.1, 0, 0.1]]]
+    assert picture.message(points, [], None, None)['picture']['box'] is None
+
+
+def test_the_picture_reads_the_enclosure_teleop_uses():
+    from arm_station.blocks import picture
+    box = picture.read_enclosure(
+        WS / 'src' / 'arm_description' / 'config' / 'enclosure.yaml')
+    assert box == ([-0.30, -0.30, 0.00], [0.30, 0.30, 0.45])
+    assert picture.read_enclosure('/nonexistent/enclosure.yaml') is None
 
 
 def test_the_extension_ships_and_uses_the_bridges_port():
     from arm_station.blocks import launcher, node
     text = launcher.EXTENSION.read_text()
-    assert f"ws://127.0.0.1:{node.DEFAULT_PORT}" in text
+    assert f"ws://localhost:{node.DEFAULT_PORT}" in text
+    for key in ("reply.picture", "createBitmapSkin", "'video'"):
+        assert key in text, key
     for request in ("do: 'move'", "do: 'gripper'", "do: 'home'", "do: 'stop'"):
         assert request in text, request
     assert set(br.DIRECTIONS) == set(

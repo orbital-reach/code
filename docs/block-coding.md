@@ -6,9 +6,12 @@
 > day the feasibility tests passed (6.1 HTTP, 6.2 WebSocket), and the first
 > version was built and installed (section 9, D-050): `block_bridge`, the
 > TurboWarp extension and a BLOCK CODE button, run end to end against the
-> mock stack offscreen. **Not yet tried: TurboWarp loading the real
-> extension, and anything a person has seen on screen** (9.4). Never run on
-> the real arm, which it refuses.
+> mock stack offscreen. The user then loaded it by hand in TurboWarp and
+> flew the screen arm ("nothing seems buggy"). The same evening the arm's
+> picture on the stage and the starter project were added and run in a
+> real TurboWarp with no window (9.3, second round). **Not yet seen by a
+> person: the picture and the starter project** (9.4). Never run on the
+> real arm, which it refuses.
 
 ## 1. What was asked
 
@@ -341,17 +344,30 @@ differs from this plan.*
 2. Open the **ARM VIEW** (CHOOSE A MISSION, or its tab). Press **BLOCK
    CODE** at the right of its title row. It turns into STOP BLOCK CODE, the
    MISSION LOG should say BLOCK CODE ON, and TurboWarp opens.
-3. A box says where the blocks are: `~/Documents/Robot arm/arm_blocks.js`,
-   copied there each time BLOCK CODE is switched on. In TurboWarp:
-   **Extensions** (bottom left), **Custom Extension**, **Files**, pick that
-   file, tick **Run without sandbox**, **Load**. A blue **Robot arm**
-   category appears.
-4. Build a program and click it, or use the green flag. The MISSION LOG
-   should say PROGRAM CONNECTED once TurboWarp's blocks have connected
-   (not yet seen, 9.4), and the on-screen controls move as the program
-   drives.
+3. TurboWarp opens on the starter project, **Robot arm**: the blocks are
+   already in the list (blue **Robot arm**, at the bottom), the stage shows
+   the arm, and a short program waits under a green flag with a note
+   beside it. Nothing is loaded by hand (9.6).
+4. Click the green flag, or build a program and click it. The MISSION LOG
+   should say PROGRAM CONNECTED once TurboWarp's blocks have connected,
+   and the on-screen controls move as the program drives.
 5. The red stop sign lets go at once, and so do STOP and STOP BLOCK CODE on
    the station. Closing TurboWarp lets go too.
+
+**The starter project is written over each time TurboWarp is opened**
+(`~/.cache/arm_station/blocks/Robot arm.sb3`), so every class starts from
+the same one. To keep a program, **File, Save to your computer**, under
+another name and somewhere else; a project saved that way opens with the
+blocks again, and always gets the station's current blocks, not a copy.
+The first version's `~/Documents/Robot arm/arm_blocks.js` is no longer
+written or used (it knows the old port) and can be deleted.
+
+**The stage shows the arm**, from the ARM VIEW's viewpoint: its links, the
+jaws in orange, the tool point with a dashed line down to the floor, its
+shadow, the walls behind it as glass while they are on, arrows in the
+corner for forward, left and up (RViz's red, green and blue), and the
+tool's place in the blocks' words along the top. While the arm will not
+take blocks, an orange band says why. Sprites are drawn over it.
 
 The blocks:
 
@@ -362,6 +378,8 @@ The blocks:
 | go home | GO HOME, and waits for it to finish |
 | arm ready? | true while a program may drive |
 | arm message | the last thing the arm said: "Moved 5.0 cm.", "The arm can't go there.", ... |
+| tool [forward/left/up] cm | where the tool point is from the base, signed (right and down are negative) |
+| [show/hide] the arm picture | the stage picture; shown again when a project is loaded |
 
 A block that cannot finish makes the sprite say why and stops the program:
 STOP on, the invisible walls, a pose the arm cannot reach, BLOCK CODE
@@ -370,10 +388,13 @@ switched off, the station on the real arm, or more than 30 cm in one block.
 ### 9.2 How it is put together
 
 ```
-TurboWarp + resources/blocks/arm_blocks.js
-   |  WebSocket, 127.0.0.1:9300, Origin tw-editor://. only, JSON per block
+TurboWarp, opened by BLOCK CODE on blocks/starter.py's project
+   |  GET http://localhost:8000/arm_blocks.js  (the blocks, any origin)
+   |  WebSocket localhost:8000, Origin tw-editor://. only:
+   |    JSON per block ->, <- answers, status and the arm's picture
    v
-block_bridge (arm_station/blocks/node.py; the logic is blocks/runner.py)
+block_bridge (arm_station/blocks/node.py; the logic is blocks/runner.py,
+   the picture blocks/picture.py)
    |  /station/code/joy: axes forward, left, up, gripper; buttons running, home, head
    v
 station GUI: resources/gamepads/code.yaml, the same engine as the F310 and the panel
@@ -403,6 +424,13 @@ cartesian_teleop, gripper_teleop
   ("The arm is busy"). A block in One joint first presses Point the head.
 - **Stall = can't go there.** No progress of 2 mm in 1.5 s (after a 1 s
   grace) ends the move; with `/arm_teleop/blocked` true it says the walls.
+- **The picture is TF's chain** from base_link to tcp (worked out again
+  every 2 s, for a TOOL change), ending where the jaw frames hang from;
+  each jaw a line 10.7 cm along its own z; the walls from
+  `arm_description/config/enclosure.yaml` while `/arm_teleop/enclosure` is
+  true. Sent when it changes, rounded to 0.1 mm so a still arm sends
+  nothing. The extension draws it on a 960x720 canvas, a bitmap skin on
+  the stage's video layer, shown only while the project has an arm block.
 
 ### 9.3 Measured (EMPIRICAL, 2026-10-28, OptiPlex, private domain 93)
 
@@ -446,18 +474,48 @@ from `install/`, after the build:
   the row needs 833 px of the 849 it gets. Not seen on the trailer's
   monitor.
 
+**Second round, the picture and the starter project** (the same evening,
+domain 93, the same mock stack and offscreen station from `src/`, BLOCK
+CODE clicked by a timer, and this time the station's own launcher starting
+a real TurboWarp 1.17.0 with no window, recipe in 9.5):
+
+- The launcher wrote `Robot arm.sb3` and opened TurboWarp on it. With
+  nobody to click anything, the blocks were loaded
+  (`isExtensionLoaded('armblocks')` true), the project was called Robot
+  arm with its Stage and Helper, and the bridge logged
+  `program connected ..., origin tw-editor://.` then `Ready.`: no prompt.
+- The green flag ran the starter program: Home. / Moved 5.0 cm. / Moved
+  4.9 cm. / Closed. / Opened. / Home. The first version of it said
+  "forward 5" second, which stopped at the walls after 4.7 cm; now "left 5".
+- A one-block project, "move up 30 cm": the walls, after 13.6 cm, and the
+  sprite said so in a bubble, read back from the sprite and seen in a
+  screenshot. The stop sign 1.5 s into "down 20": "Stopped.".
+- The picture followed the arm in screenshots taken mid-program and after;
+  "tool" read 17.5, -7.9 and 34 cm with the readout saying 18 forward, 8
+  right, 34 up; "hide the arm picture" left the backdrop's colour
+  (11, 16, 32) and the sprite, "show" brought the arm back.
+- `block_bridge` with a client connected, before the fix in 9.5: still up
+  8 s after SIGINT, at HEAD (installed) and in `src/`. After: exit 0 on
+  SIGINT and on SIGTERM, the client closed with 1001 within 0.06 s.
+- `test_blocks.py`: 79; the `arm_station` suite from `src/`, domain 94:
+  2011 passed. On a copy, without the count of HOMEs a "go home"
+  from home failed its test, and a server handing out any path failed its;
+  the unbroken copy passed.
+
 ### 9.4 Not tried yet
 
-- **TurboWarp loading `arm_blocks.js`.** Its blocks, menus, the sprite
-  saying why a block failed (`runtime.emit('SAY', ...)`) and the stop
-  sign were written to TurboWarp's documented extension format but never
-  loaded. The user's check, next.
+- **Anything a person has seen of the second round**: the picture on the
+  trailer's monitor, the starter project opening from the icon, the
+  sprite's bubble. All of it was seen only in screenshots of a TurboWarp
+  with no window.
 - The MISSION LOG's BLOCK CODE and PROGRAM lines: wired and in the log
   catalog (`test_student_logs.py` passes), never read off a running
   station.
+- The picture with the adaptive gripper or the magnet: drawn from
+  whatever frames TF has, jaws only where `gripper_finger_left` and
+  `_right` exist; only the flexible gripper was run.
 - The real arm: refused by design.
-- Two programs, or TurboWarp's own project-loading of an extension:
-  a starter project would save loading it by hand; not built.
+- Two programs at once: the second replaces the first.
 - Lights, sound and enclosure blocks (section 7 step 5).
 
 ### 9.5 Lessons
@@ -498,3 +556,66 @@ from `install/`, after the build:
   the gripper's frame, so a block that held the plain `up` axis moved the
   mock tool 0.43 cm forward, 0.67 cm right and 0.35 cm up for "up 1".
   Measuring with TF, not trusting the axis name, is what showed it.
+- **`turbowarp-desktop` with ANY argument opens the editor**, on the
+  operator's display. A third time, the second round: `--version`. It
+  takes every argument as a file to open. Start it only with `env -i` and
+  no `DISPLAY` or `WAYLAND_DISPLAY`, below, and then nothing can appear.
+- **TurboWarp runs with no window, for tests:**
+
+  ```
+  env -i HOME=$HOME PATH=/usr/bin:/bin /opt/TurboWarp/turbowarp-desktop --ozone-platform=headless --user-data-dir=<scratch>/profile --remote-debugging-port=9223 --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader [project.sb3]
+  ```
+
+  Its own profile keeps it off a TurboWarp already open: TurboWarp keeps
+  one instance and a second start hands its files to the first, on screen
+  (`second-instance` in its `src-main/index.js`); that the lock is per
+  profile is Electron's rule, and was not tested against an open one. The
+  stage renders, WebGL and all. Drive it over the DevTools protocol:
+  `Runtime.evaluate` with the page's `vm`, `Page.captureScreenshot`.
+  **The window is 1x1** until `Emulation.setDeviceMetricsOverride`, and
+  the override lasts only as long as that DevTools connection: a later
+  connection's screenshot was all black, which looked like a bug in the
+  picture and was the harness.
+- **A "go home" from home was missed.** With the arm already home,
+  teleop is in HOME for a tick or two; the bridge read the mode at 20 Hz
+  and never saw it, so the starter project's first block failed with "The
+  arm didn't start going home." The bridge now counts every HOME it hears
+  (`World.homes`). The offscreen Python client of the first round never
+  sent "go home" from home.
+- **Stopping clears speech bubbles.** The extension made the sprite say
+  why, then stopped the program, and Scratch's stop resets every bubble:
+  nothing was said. Stop first, then say.
+- **block_bridge never exited while TurboWarp was connected.** No error,
+  no log line: SIGINT closed the listening port and the process stayed,
+  holding TurboWarp's connection, until killed. websockets 10.4's server
+  waits for the listening server to close before closing its connections,
+  and Python 3.12's `Server.wait_closed()` waits for the connections. A
+  task dump (an asyncio `all_tasks()` stack print on SIGUSR2) showed it
+  parked at:
+
+  ```
+  File "/usr/lib/python3/dist-packages/websockets/legacy/server.py", line 767, in _close
+  ```
+
+  The first round's "exits 0 on SIGINT" was measured with nobody
+  connected. The bridge now closes its connections itself first.
+
+### 9.6 TurboWarp loads `http://localhost:8000/` extensions without asking
+
+Read from TurboWarp Desktop 1.17.0's own code (`app.asar`,
+`dist-renderer-webpack/editor/gui/index.js`), 2026-10-28: an extension
+URL is loaded automatically and unsandboxed when
+
+```
+e.startsWith("https://extensions.turbowarp.org/")||e.startsWith("http://localhost:8000/")||II.has(e)
+```
+
+(the last being ones the person allowed this session). `localhost:8000`
+is its extension developers' test server. Any other URL in a project gets
+a prompt; a `data:` URL, as "Files" makes, gets a prompt with an
+unsandboxed tick box. So `block_bridge` serves the blocks there, on its
+WebSocket's port (moved from 9300), and the starter project names that
+address. **Would break if** a later TurboWarp drops the rule: the starter
+project would then ask to load the blocks, which is the first version's
+one click, not a failure. Nothing else on the station host uses port 8000
+(`ss -ltn`, 2026-10-28).

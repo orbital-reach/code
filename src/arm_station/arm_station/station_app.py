@@ -319,7 +319,8 @@ def main(argv=None) -> int:
         code_layout = open_gamepad_layout(contract, 'code', 'block code')
         if code_layout is not None:
             from PyQt5.QtWidgets import QMessageBox
-            from arm_station.blocks.launcher import TurboWarpLauncher, place_extension
+            from arm_station.blocks.launcher import TurboWarpLauncher
+            from arm_station.blocks.starter import write_starter
             from arm_station.ui import block_code as block_code_ui
             from arm_station.ui.gamepad_input import GamepadInput
             # Whether this machine can have the real arm: run_station.sh says,
@@ -327,8 +328,8 @@ def main(argv=None) -> int:
             # arm_power's ON_SCREEN. Not ARM_HARDWARE, which D-039 sets to
             # mock on the machine that has the arm.
             block_code = block_code_ui.BlockCode(
-                os.environ.get('ARM_STATION_REAL_ARM') != 'false', TurboWarpLauncher(),
-                place_extension)
+                os.environ.get('ARM_STATION_REAL_ARM') != 'false',
+                TurboWarpLauncher(project=write_starter))
             block_code.tell = lambda text: QMessageBox.information(
                 shell.ops_view, block_code_ui.TITLE, text)
             shell.ops_view.arm_panel.add_header_widget(block_code.button)

@@ -2486,19 +2486,21 @@ enclosure. Built: TurboWarp Desktop (an offline Scratch, its own window)
 with our extension of arm blocks talks over localhost to `block_bridge`,
 which feeds the GUI as a gamepad-like `/station/code/joy`, so `/joy` stays
 the only way in. BLOCK CODE in the ARM VIEW's title row switches it on,
-on the screen arm only. Installed, and run end to end on the mock stack
-offscreen with a stand-in client; **TurboWarp has not loaded the real
-extension yet.** How to use it, and what was measured:
-`docs/block-coding.md` s9.
+on the screen arm only. Installed, run end to end on the mock stack
+offscreen, and flown by the user in TurboWarp. Since the same evening the
+stage shows the arm and TurboWarp opens on a starter project with the
+blocks in it, **seen so far only in a TurboWarp with no window.** How to
+use it, and what was measured: `docs/block-coding.md` s9.
 
 - [x] s6 test: one TurboWarp block reaches a Python listener on 127.0.0.1
   (2026-10-28, HTTP and WebSocket, TurboWarp Desktop 1.17.0; the stop sign
   reaches it too; `block-coding.md` s6.1, s6.2)
 - [x] Decision entry for the bridge (a localhost server), stub committed first (D-050)
 - [x] `block_bridge`, the extension, and a BLOCK CODE button (s9), in `install/`
-- [ ] The user loads `arm_blocks.js` in TurboWarp and flies the screen arm with it (s9.1)
+- [x] The user loads `arm_blocks.js` in TurboWarp and flies the screen arm with it (2026-10-28)
+- [x] The arm on TurboWarp's stage, and a starter project with the blocks in it (s9.1, s9.6)
+- [ ] The user sees both from the icon: restart, BLOCK CODE, green flag
 - [ ] Lights, sound and enclosure blocks (s7 step 5)
-- [ ] A starter project, so the extension need not be loaded by hand
 - [ ] The real arm: the user's decision (s8)
 
 ## Open questions, not blocking P0/P1

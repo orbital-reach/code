@@ -328,8 +328,9 @@ if [ -f "$PANEL_TOML" ]; then
     > "${TMPDIR:-/tmp}/arm_station_panel.log" 2>&1 < /dev/null &
 fi
 
-# Block code (D-050): block_bridge listens on 127.0.0.1 for TurboWarp's
-# arm blocks and publishes /station/code/joy, never /joy; the GUI's BLOCK
+# Block code (D-050): block_bridge listens on localhost:8000 for TurboWarp's
+# arm blocks, serves the blocks file there for the starter project, and
+# publishes /station/code/joy, never /joy; the GUI's BLOCK
 # CODE button lets a program drive, on the screen arm only. Where the real
 # arm is configured it must also hear arm_power say ON_SCREEN.
 # docs/block-coding.md.

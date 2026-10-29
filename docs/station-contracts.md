@@ -173,7 +173,8 @@ link from the Pi is not ROS: `docs/control-panel.md` s9 has its lines.
 
 **`/station/code/joy` is a Scratch program, the same way round again**
 (D-050). `block_bridge` takes TurboWarp's blocks over a WebSocket on
-`127.0.0.1:9300`, from TurboWarp's Origin only, and publishes what each
+`localhost:8000`, from TurboWarp's Origin only (and serves the blocks
+file itself there over plain HTTP, `block-coding.md` s9.6), and publishes what each
 block holds: the Move axes, the gripper, and GO HOME and Point the head as
 presses. Its `running` button is held only while TurboWarp is connected,
 `/station/code/enabled` is true and, where the real arm is possible,

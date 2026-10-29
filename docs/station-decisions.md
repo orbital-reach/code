@@ -2695,9 +2695,11 @@ ground check (then the grounds are redone, not the plan).
 
 ### D-050 · Block coding: TurboWarp's blocks reach a localhost bridge, which feeds the GUI as a gamepad
 *2026-10-28. Built and installed; run end to end on the mock stack
-offscreen, with a Python client standing in for TurboWarp. TurboWarp has
-not loaded the real extension yet, and no person has seen it on screen.
-Never on the real arm, which it refuses. `docs/block-coding.md` s9.*
+offscreen, with a Python client standing in for TurboWarp; then flown by
+the user in TurboWarp, the extension loaded by hand. Amended the same
+evening: the arm's picture on the stage and a starter project, run in a
+real TurboWarp with no window, not yet seen by a person. Never on the
+real arm, which it refuses. `docs/block-coding.md` s9.*
 
 The robotics team asked for block coding to drive the arm, for students
 and perhaps for the team itself (the user: plan for both). The user's
@@ -2709,8 +2711,8 @@ one more input that ends on `/joy`; the screen arm only to start.
   extension (`resources/blocks/arm_blocks.js`) loaded unsandboxed. Its
   `fetch` and WebSocket reach `127.0.0.1` and its stop sign reaches the
   extension, measured before anything was built (`block-coding.md` s6).
-- **`block_bridge` is a localhost WebSocket server** (`127.0.0.1:9300`,
-  TurboWarp's Origin `tw-editor://.` only). The station's "no server" rule
+- **`block_bridge` is a localhost WebSocket server** (`localhost:8000`,
+  TurboWarp's Origin `tw-editor://.` only; 9300 until the amendment). The station's "no server" rule
   was about the GUI, which this leaves alone. WebSocket rather than HTTP,
   so a closed or crashed TurboWarp is noticed (a clean close at once, a
   hung one by the 1 s ping).
@@ -2728,6 +2730,15 @@ one more input that ends on `/joy`; the screen arm only to start.
   `/station/code/enabled`, and it switches on only on the screen arm, and
   off when the station leaves it. It never switches the station to the
   simulation itself: SWITCH TO SIMULATION keeps its PIN (D-045).
+- **Amended 2026-10-28 (the user: the stage "seems kinda purposeless",
+  and a project that needs no loading by hand): the stage shows the arm,
+  and TurboWarp opens on a starter project.** The bridge sends the arm's
+  TF chain, jaws, tool and walls; the extension draws them on the stage
+  from the ARM VIEW's viewpoint. The bridge also serves the blocks at
+  `http://localhost:8000/arm_blocks.js`, which TurboWarp loads unprompted
+  and unsandboxed (`block-coding.md` s9.6), and the starter project,
+  written over at each start in `~/.cache`, names that address. Saved
+  projects keep the address, not a copy of the blocks.
 
 **Rejected:**
 - *Blockly in the GUI*: we would build the editor TurboWarp already is,
@@ -2739,9 +2750,14 @@ one more input that ends on `/joy`; the screen arm only to start.
 - *Moves along the Move axes as teleop has them*: "up" was not up
   (`block-coding.md` s9.5).
 - *HTTP only*: cannot tell that TurboWarp went away mid-move.
+- *The blocks saved inside the project* (a `data:` URL, as Files makes):
+  a prompt on every open, and each saved project keeps its own old blocks.
+- *The ARM VIEW's own picture on the stage* (RViz frames, or the screen
+  arm's camera): a picture stream for a drawing the extension makes from
+  a few points.
 
-**Known gaps:** TurboWarp has not loaded `arm_blocks.js`; the extension is
-loaded by hand each time TurboWarp opens (no starter project); no lights,
+**Known gaps:** the picture and the starter project seen only in a
+TurboWarp with no window; no lights,
 sound or enclosure blocks; one program at a time; the real arm is refused
 and its distances are not measured; the title row's room for the button
 was measured offscreen only.
@@ -2755,6 +2771,7 @@ sentence. `arm_station` suite: 2000 passed.
 
 **Would be overturned by:** TurboWarp refusing the extension unsandboxed,
 or a future TurboWarp blocking localhost (then Snap!, or a step editor in
-the GUI); the real arm's lag making measured moves useless (then timed or
+the GUI); a TurboWarp without the `localhost:8000` rule (then the starter
+project asks once per open, still no file to find); the real arm's lag making measured moves useless (then timed or
 joint moves); the team wanting a Python view (then a second front end on
 the same bridge).

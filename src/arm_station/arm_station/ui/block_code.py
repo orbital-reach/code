@@ -13,8 +13,9 @@ the simulation itself: that is SWITCH TO SIMULATION, behind its PIN and
 warning (D-045).
 
 Switching it on also starts TurboWarp, where it is installed and not
-already open. Switching it off leaves TurboWarp open, so nothing a student
-made is lost; the bridge simply stops listening to it.
+already open, on the starter project with the arm's blocks in it
+(blocks/starter.py). Switching it off leaves TurboWarp open, so nothing a
+student made is lost; the bridge simply stops listening to it.
 """
 
 from PyQt5.QtCore import QObject, pyqtSignal
@@ -33,11 +34,6 @@ SAID_SCREEN_ONLY = ('Block code flies the arm on the screen only.\n\n'
 SAID_NO_TURBOWARP = ('Block code is on, but TurboWarp is not installed on '
                      'this computer, so there is nothing to make programs in.'
                      '\n\ndocs/block-coding.md says how to install it.')
-SAID_HOW = ('Block code is on.\n\n'
-            'In TurboWarp: Extensions (bottom left), Custom Extension, Files, '
-            'and pick arm_blocks.js. Tick "Run without sandbox", then Load. '
-            'The Robot arm blocks appear in the list.\n\n'
-            'The file is: {path}')
 
 
 class BlockCode(QObject):
@@ -47,14 +43,10 @@ class BlockCode(QObject):
     # and the MISSION LOG.
     enabled_changed = pyqtSignal(bool)
 
-    def __init__(self, real_arm_possible: bool, launcher=None,
-                 place_extension=None, parent=None):
+    def __init__(self, real_arm_possible: bool, launcher=None, parent=None):
         super().__init__(parent)
         self.real_arm_possible = bool(real_arm_possible)
         self.launcher = launcher
-        # Copies the blocks somewhere findable and returns where (a seam:
-        # tests pass their own, which writes nothing).
-        self.place_extension = place_extension
         self.on = False
         self.arm_power = None
         self.button = QPushButton(ON_TEXT)
@@ -85,22 +77,8 @@ class BlockCode(QObject):
             self.tell(SAID_SCREEN_ONLY)
             return
         self._set(True)
-        # How to load the blocks, only when TurboWarp has just been opened:
-        # an open one has them loaded already, or is being used.
-        was_open = self.launcher is not None and self.launcher.running()
         if self.launcher is None or not self.launcher.start():
             self.tell(SAID_NO_TURBOWARP)
-        elif not was_open:
-            self.tell(SAID_HOW.format(path=self._extension_path()))
-
-    def _extension_path(self):
-        from arm_station.blocks import launcher
-        if self.place_extension is None:
-            return launcher.EXTENSION
-        try:
-            return self.place_extension()
-        except OSError:
-            return launcher.EXTENSION
 
     def accepts(self) -> bool:
         """Whether the program's feed should reach the controls at all."""

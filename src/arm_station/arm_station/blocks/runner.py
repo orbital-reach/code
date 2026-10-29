@@ -121,6 +121,11 @@ class World:
     halted: bool = False
     blocked: bool = False           # /arm_teleop/blocked
     gripper: float | None = None    # the gripper joint's position, rad
+    # How many times teleop's mode has turned to HOME, counted as each mode
+    # is heard. An arm already home is in HOME for a tick or two only, which
+    # sampling the mode at 20 Hz missed: the starter project's first "go home"
+    # failed with SAID_HOME_DIDNT_START (docs/block-coding.md s9.5).
+    homes: int = 0
 
 
 @dataclass
@@ -363,6 +368,7 @@ class _Home(_Job):
         # Already on its way home (GO HOME on the station): wait for it,
         # because a second press of the toggle would cancel it.
         self.seen_home = world.mode == HOME
+        self.homes_before = world.homes
         if not self.seen_home:
             self.press = ('home', PRESS_TICKS)
 
@@ -375,6 +381,8 @@ class _Home(_Job):
         feed = Feed()
         if self._pressing(feed):
             return feed, None
+        if world.homes > self.homes_before:
+            self.seen_home = True
         if world.mode == HOME:
             self.seen_home = True
             if world.now - self.started > HOME_TIMEOUT_S:
