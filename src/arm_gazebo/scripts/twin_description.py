@@ -175,6 +175,21 @@ def twin_world(world: str) -> str:
                   '', world, flags=re.S)
 
 
+ENCLOSURE_MODEL = 'enclosure'
+
+
+def enclosure_sdf(world: str) -> str:
+    """The world's enclosure as an SDF document of its own (D-050), for
+    twin_scene to put back after block code took the walls away. '' if the
+    world has none."""
+    match = re.search(r'<model name="%s">.*?</model>' % ENCLOSURE_MODEL, world, re.S)
+    version = re.search(r'<sdf version="([^"]+)"', world)
+    if match is None:
+        return ''
+    return (f'<?xml version="1.0"?><sdf version="{version.group(1) if version else "1.9"}">'
+            f'{match.group(0)}</sdf>')
+
+
 def _share(package: str) -> str:
     from ament_index_python.packages import get_package_share_directory
     return get_package_share_directory(package)

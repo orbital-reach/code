@@ -66,7 +66,7 @@ except ImportError:
 # still says where everything is.
 LOOK_FIELDS = SceneState is not None and 'flashlight' in SceneState.get_fields_and_field_types()
 
-from twin_description import HOLD_TOPIC
+from twin_description import ENCLOSURE_MODEL, HOLD_TOPIC, enclosure_sdf
 
 SCENE_TOPIC = '/station/sim_scene'
 # The scene as it stands, and the request to start it again (D-050).
@@ -140,8 +140,19 @@ class TwinScene(Node):
         self._generation = 0         # scenes built, for SceneState
         self._state_sent = None      # (what, when) the state was last sent
         self._rebuild = False        # build the edited scene again (a reset)
+        self._gz_names = {}          # thing or decor -> its Gazebo model, if remade
+        self._remakes = 0
         self._light = None           # the (sun, fill) levels Gazebo has
         self._flashlight = False
+        # The walls: in the world as it starts, taken away and put back as
+        # a scene or a program asks (D-050), from the world file's own model.
+        self._walls = True
+        self._walls_model = ENCLOSURE_MODEL
+        world_file = Path(self._dir).parent.parent / 'worlds' / 'arm_world_twin.sdf'
+        try:
+            self._enclosure = enclosure_sdf(world_file.read_text(encoding='utf-8'))
+        except OSError:
+            self._enclosure = ''
 
         self.create_subscription(String, SCENE_TOPIC, self._on_scene, LATCHED)
         self.create_subscription(Empty, RESET_TOPIC, self._on_reset, 10)
@@ -222,7 +233,7 @@ class TwinScene(Node):
         for name in names:
             block = self._world.blocks[name]
             pose = poses.pose.add()
-            pose.name = sim_scenes.MODEL_PREFIX + name
+            pose.name = self._gz_name(name)
             x, y, z = block.pose[:3, 3]
             pose.position.x, pose.position.y, pose.position.z = x, y, z
             qx, qy, qz, qw = sim_scenes.quaternion(block.pose[:3, :3])
@@ -242,7 +253,12 @@ class TwinScene(Node):
         if not name:
             self._take_down(now)
             self._built = ''
+            # A build too: "start the scene over" with no mission open waits
+            # for the count to go up (it did not, and the block said the
+            # simulation had not put the blocks back, 2026-10-29).
+            self._generation += 1
             self._apply_light(sim_scenes.LIGHTS['day'])
+            self._set_walls(True)
             self.get_logger().info('twin_scene: the default scene')
             return
         try:
@@ -252,6 +268,7 @@ class TwinScene(Node):
             self._take_down(now)
             self._built = name
             self._apply_light(sim_scenes.LIGHTS['day'])
+            self._set_walls(True)
             self.get_logger().error(f'twin_scene: {error}; showing the default scene')
             return
         if self._put_up(scene, now):
@@ -262,6 +279,7 @@ class TwinScene(Node):
             if model != self._flashlight_model():
                 self._remove(model)
         self._world, self._beacon_on = None, False
+        self._gz_names = {}
         self._set_hold(None, now)
 
     def _put_up(self, scene, now, added=()) -> bool:
@@ -282,24 +300,45 @@ class TwinScene(Node):
                 block.thing, xy=(x, y), yaw=sim_scenes.yaw_of(block.pose),
                 z=z - block.thing.height / 2.0), False))
         for thing, static in things:
-            if not self._create(sim_scenes.MODEL_PREFIX + thing.name, thing, static):
+            if not self._create(self._gz_name(thing.name), thing, static):
                 self._next_try = now + RETRY_S
                 return False
         self._world = world
         self._generation += 1
         self._apply_light(sim_scenes.light_levels(scene))
+        self._set_walls(scene.walls)
         self.get_logger().info(
             f'twin_scene: {scene.label} ({scene.name}): {len(scene.platforms)} platforms, '
             f'{len(scene.blocks)} blocks')
         return True
 
-    def _spawn_decor(self, decor) -> bool:
-        name = sim_scenes.MODEL_PREFIX + decor.name
+    # Gazebo removes a model a moment after it is asked to, and refuses a new
+    # model by a name still in use: a sky taken away and put back under the
+    # same name was refused, every other background (2026-10-29). So a thing
+    # or decor made again gets a fresh name, and this says which it has.
+
+    def _gz_name(self, name) -> str:
+        """The Gazebo model a thing or decor of the scene is now."""
+        return self._gz_names.get(name, sim_scenes.MODEL_PREFIX + name)
+
+    def _fresh(self, name) -> str:
+        self._remakes += 1
+        self._gz_names[name] = f'{sim_scenes.MODEL_PREFIX}{name}__{self._remakes}'
+        return self._gz_names[name]
+
+    def _spawn_decor(self, decor, fresh=False) -> bool:
+        name = self._fresh(decor.name) if fresh else self._gz_name(decor.name)
         return self._spawn(name, sim_scenes.decor_sdf(name, decor), *decor.xyz, decor.yaw)
 
-    def _make_thing(self, thing) -> bool:
+    def _replace_decor(self, which, decor) -> bool:
+        """Take away the decor called `which`, and put up `decor` if not None."""
+        self._remove(self._gz_name(which))
+        self._gz_names.pop(which, None)
+        return decor is None or self._spawn_decor(decor, fresh=True)
+
+    def _make_thing(self, thing, fresh=False) -> bool:
         """A thing's model, where the world has it now."""
-        name = sim_scenes.MODEL_PREFIX + thing.name
+        name = self._fresh(thing.name) if fresh else self._gz_name(thing.name)
         block = self._world.blocks.get(thing.name)
         if block is None:
             return self._create(name, thing, static=True)
@@ -331,6 +370,31 @@ class TwinScene(Node):
             ok = self._request('light_config', light, m['Light'], m['Boolean']) and ok
         if ok:
             self._light = levels
+
+    def _set_walls(self, on) -> bool:
+        """The enclosure's walls in the twin, or not. The arm's invisible walls
+        (teleop's bounds) are not these, and stand either way."""
+        if on == self._walls:
+            return True
+        m = self._msgs
+        if on:
+            if not self._enclosure:
+                return False
+            self._remakes += 1
+            name = f'{ENCLOSURE_MODEL}__{self._remakes}'
+            sdf = self._enclosure.replace(f'<model name="{ENCLOSURE_MODEL}">',
+                                          f'<model name="{name}">', 1)
+            ok = self._request('create', m['EntityFactory'](sdf=sdf),
+                               m['EntityFactory'], m['Boolean'])
+            if ok:
+                self._walls_model = name
+        else:
+            ok = self._request('remove', m['Entity'](name=self._walls_model,
+                                                     type=m['Entity'].MODEL),
+                               m['Entity'], m['Boolean'])
+        if ok:
+            self._walls = on
+        return ok
 
     def _flashlight_model(self) -> str:
         return sim_scenes.MODEL_PREFIX + sim_scenes.FLASHLIGHT_NAME
@@ -378,7 +442,6 @@ class TwinScene(Node):
         return response
 
     def _edit(self, r):
-        prefix = sim_scenes.MODEL_PREFIX
         rgba = (r.color.r, r.color.g, r.color.b, r.color.a)
         if r.action == 'flashlight':
             if not self._set_flashlight(r.on):
@@ -422,27 +485,39 @@ class TwinScene(Node):
             return True, said, thing.name
         if r.action == 'remove':
             thing = world.remove(r.name)
-            self._remove(prefix + thing.name)
+            self._remove(self._gz_name(thing.name))
+            self._gz_names.pop(thing.name, None)
             return True, f'Removed the {sim_scenes.label(thing.name)}.', ''
         if r.action == 'move':
             thing, carried = world.move(r.name, (r.x, r.y))
             if thing.name in world.blocks:
                 self._send_poses([thing.name])
             else:
-                self._remove(prefix + thing.name)
-                self._make_thing(thing)
+                self._remove(self._gz_name(thing.name))
+                self._make_thing(thing, fresh=True)
                 if carried:
                     self._send_poses(carried)
             return True, f'Moved the {sim_scenes.label(thing.name)}.', ''
         if r.action == 'colour':
             thing = world.recolour(r.name, rgba)
-            self._remove(prefix + thing.name)
-            self._make_thing(thing)
+            self._remove(self._gz_name(thing.name))
+            self._make_thing(thing, fresh=True)
             return True, f'The {sim_scenes.label(thing.name)} has a new colour.', ''
+        if r.action == 'walls':
+            world.set_walls(r.on)
+            if not self._set_walls(r.on):
+                return False, "The simulation couldn't change its walls.", ''
+            return True, ('The walls are up.' if r.on else
+                          'The walls are gone. The invisible walls still stop the arm.'), ''
+        if r.action == 'grid':
+            grid = world.set_grid(r.on)
+            if not self._replace_decor(sim_scenes.GRID_NAME, grid):
+                return False, "The simulation couldn't draw the grid.", ''
+            return True, 'The floor grid is on.' if r.on else 'The floor grid is off.', ''
         if r.action in ('background', 'sky', 'ground'):
             if r.action == 'background':
-                changed = zip((sim_scenes.SKY_NAME, sim_scenes.GROUND_NAME),
-                              world.set_background(r.name))
+                changed = world.set_background(r.name)
+                self._set_walls(world.scene.walls)
                 said = f'The background is {r.name}.'
             else:
                 which = sim_scenes.SKY_NAME if r.action == 'sky' else sim_scenes.GROUND_NAME
@@ -450,9 +525,7 @@ class TwinScene(Node):
                 changed = [(which, world.set_decor(which, settings))]
                 said = f'The {r.action} has a new colour.'
             for which, decor in changed:
-                self._remove(prefix + which)
-                if decor is not None:
-                    self._spawn_decor(decor)
+                self._replace_decor(which, decor)
             return True, said, ''
         if r.action == 'light':
             if r.name == 'colour':

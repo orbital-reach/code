@@ -973,6 +973,24 @@
             },
           },
           {
+            opcode: 'walls',
+            blockType: Scratch.BlockType.COMMAND,
+            text: '[SHOW] the walls',
+            arguments: {
+              SHOW: {type: Scratch.ArgumentType.STRING, menu: 'show',
+                     defaultValue: 'hide'},
+            },
+          },
+          {
+            opcode: 'grid',
+            blockType: Scratch.BlockType.COMMAND,
+            text: '[SHOW] the floor grid',
+            arguments: {
+              SHOW: {type: Scratch.ArgumentType.STRING, menu: 'show',
+                     defaultValue: 'show'},
+            },
+          },
+          {
             opcode: 'addThing',
             blockType: Scratch.BlockType.COMMAND,
             text: 'add a [COLOUR] [KIND] at forward [F] left [L] cm',
@@ -1091,7 +1109,10 @@
           },
           backgrounds: {
             acceptReporters: false,
-            items: ['plain', 'space', 'mars', 'earth'],
+            items: [{text: 'plain', value: 'plain'}, {text: 'space', value: 'space'},
+                    {text: 'the Moon', value: 'moon'}, {text: 'Mars', value: 'mars'},
+                    {text: 'Earth', value: 'earth'},
+                    {text: 'a spaceship bay', value: 'bay'}],
           },
           skyGround: {
             acceptReporters: false,
@@ -1226,6 +1247,14 @@
 
     lightColour(args, util) {
       return this.sim(util, {action: 'light', to: 'colour', colour: String(args.COLOUR)});
+    }
+
+    walls(args, util) {
+      return this.sim(util, {action: 'walls', on: String(args.SHOW) !== 'hide'});
+    }
+
+    grid(args, util) {
+      return this.sim(util, {action: 'grid', on: String(args.SHOW) !== 'hide'});
     }
 
     flashlight(args, util) {

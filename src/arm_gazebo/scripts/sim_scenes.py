@@ -212,6 +212,9 @@ class Scene:
     # The twin's lighting (D-050): a LIGHTS preset, or a colour of light.
     light: str = 'day'
     light_colour: tuple | None = None
+    # The enclosure's walls drawn in the twin (D-050). The arm's own
+    # invisible walls - teleop's bounds - stand either way.
+    walls: bool = True
 
 
 # --- scene files ------------------------------------------------------------
@@ -452,6 +455,9 @@ def parse_scene(name: str, data) -> Scene:
         problems.append(f'{name}: two things are called {duplicate}')
     if BEACON_NAME in names:
         problems.append(f"{name}: {BEACON_NAME} is the goal beacon's name")
+    for reserved in (SCENERY_NAME, GRID_NAME):
+        if reserved in names:
+            problems.append(f'{name}: {reserved} is a name block code uses')
 
     goal = None
     raw_goal = data.get('goal')
@@ -470,10 +476,14 @@ def parse_scene(name: str, data) -> Scene:
     light = data.get('light', 'day')
     if light not in LIGHTS:
         problems.append(f'{name}: light must be one of {", ".join(LIGHTS)}')
+    walls = data.get('walls', True)
+    if not isinstance(walls, bool):
+        problems.append(f'{name}: walls must be true or false')
     if problems:
         raise SceneError(problems)
     return Scene(name=name, label=label.strip(), platforms=tuple(platforms),
-                 blocks=tuple(blocks), goal=goal, decor=tuple(decor), light=light)
+                 blocks=tuple(blocks), goal=goal, decor=tuple(decor), light=light,
+                 walls=walls is not False)
 
 
 # --- poses --------------------------------------------------------------------
@@ -1139,12 +1149,33 @@ class SceneWorld:
         self.scene = replace(self.scene, decor=((decor,) if decor else ()) + kept)
         return decor
 
+    def _put_decor(self, which, decor):
+        kept = tuple(d for d in self.scene.decor if d.name != which)
+        self.scene = replace(self.scene, decor=((decor,) if decor else ()) + kept)
+        return decor
+
     def set_background(self, name):
-        """A BACKGROUNDS preset: (sky Decor or None, ground Decor or None)."""
+        """A whole backdrop (backdrops.py): its sky, ground and scenery, and
+        whether the walls show. [(decor name, Decor or None)] changed."""
         if name not in BACKGROUNDS:
             raise EditError(f'The background can be {", ".join(BACKGROUNDS)}.')
-        sky, ground = BACKGROUNDS[name]
-        return self.set_decor(SKY_NAME, sky), self.set_decor(GROUND_NAME, ground)
+        import backdrops
+        found = backdrops.backdrop(name)
+        scenery = Decor(SCENERY_NAME, (0.0, 0.0, 0.0), 0.0, found.scenery) \
+            if found.scenery else None
+        self.scene = replace(self.scene, walls=found.walls)
+        return [(SKY_NAME, self.set_decor(SKY_NAME, found.sky)),
+                (GROUND_NAME, self.set_decor(GROUND_NAME, found.ground)),
+                (SCENERY_NAME, self._put_decor(SCENERY_NAME, scenery))]
+
+    def set_walls(self, on: bool) -> None:
+        self.scene = replace(self.scene, walls=bool(on))
+
+    def set_grid(self, on: bool):
+        """The floor grid and axes (backdrops.grid), or none. The Decor or None."""
+        import backdrops
+        grid = Decor(GRID_NAME, (0.0, 0.0, 0.0), 0.0, backdrops.grid()) if on else None
+        return self._put_decor(GRID_NAME, grid)
 
     def set_light(self, light='day', colour=None):
         if colour is None and light not in LIGHTS:
@@ -1215,17 +1246,15 @@ def light_levels(scene: Scene):
     return LIGHTS.get(scene.light, LIGHTS['day'])
 
 
-# Backgrounds a program can pick: the missions' own skies and grounds, as
-# (sky (rgba, stars, seed), ground (rgba, stars, seed)), None for none.
-# test_sim_scenes.py holds each against the scene file it came from.
-BACKGROUNDS = {
-    'plain': (None, None),
-    'space': (((0.0, 0.0, 0.01, 1.0), 120, 4), ((0.0, 0.0, 0.015, 1.0), 220, 3)),
-    'mars': (((0.86, 0.64, 0.45, 1.0), 0, 1), ((0.66, 0.33, 0.17, 1.0), 0, 1)),
-    'earth': (((0.55, 0.76, 0.97, 1.0), 0, 1), ((0.36, 0.5, 0.27, 1.0), 0, 1)),
-}
+# Backgrounds a program can pick: whole backdrops, made in backdrops.py
+# (its MAKERS, in this order; test_sim_scenes.py holds the two together).
+# The space, Mars and Earth ones keep the missions' own skies and grounds.
+BACKGROUNDS = ('plain', 'space', 'moon', 'mars', 'earth', 'bay')
 BACKGROUND_SCENES = {'space': 'astronaut_rescue', 'mars': 'mars_sample',
                      'earth': 'rocket_launch'}
+# Decor names block code uses, which a scene's own things may not take.
+SCENERY_NAME = 'scenery'
+GRID_NAME = 'grid'
 
 # m. The widest a pickable thing may be across: the adaptive gripper opens
 # to 43 mm (block_stacking.yaml's notes), with room to spare.
@@ -1300,6 +1329,10 @@ def kinds_for(catalogue: dict, scene_name: str) -> list:
     """The kinds to offer in a scene: its own first, then the everyday ones."""
     own = [k for k in catalogue.values() if scene_name in k.missions]
     everyday = [k for k in catalogue.values() if not k.missions]
+    if not own:
+        # No mission's things (a scene of a program's own, Block stacking):
+        # everything, everyday first.
+        return everyday + [k for k in catalogue.values() if k.missions]
     return own + everyday
 
 

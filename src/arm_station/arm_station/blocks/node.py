@@ -164,7 +164,7 @@ RESET_TIMEOUT_S = 10.0
 # s. A change to the scene answers in well under this: a model or two made.
 EDIT_TIMEOUT_S = 5.0
 SIM_ACTIONS = ('add', 'remove', 'move', 'colour', 'background', 'sky', 'ground',
-               'light', 'flashlight', 'restart')
+               'light', 'flashlight', 'walls', 'grid', 'restart')
 # The station's voice (sound/node.py): what to say, its state, and quiet.
 SAY_TOPIC = '/station/sound/say'
 SOUND_STATE_TOPIC = '/station/sound/state'
@@ -654,7 +654,7 @@ class BlockBridge:
                 with self.state.lock:
                     view = self.state.scene
                 if view is not None and view.generation > before:
-                    return True, 'The scene is back as the mission had it.'
+                    return True, 'The scene is back as it began.'
             return False, SAID_NO_RESET
         return answer.ok, answer.said, ({'name': answer.name} if answer.name else {})
 

@@ -123,7 +123,11 @@ def kinds_for(kinds, scene_name):
     if not kinds:
         return list(EVERYDAY)
     own = [(n, lab) for n, lab, missions in kinds if scene_name in missions]
-    return own + [(n, lab) for n, lab, missions in kinds if not missions]
+    everyday = [(n, lab) for n, lab, missions in kinds if not missions]
+    if not own:
+        # No mission's things: everything, everyday first (as sim_scenes).
+        return everyday + [(n, lab) for n, lab, missions in kinds if missions]
+    return own + everyday
 
 
 def colour(value):

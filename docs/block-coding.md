@@ -400,7 +400,9 @@ is done.
 | [thing] [forward/left/up] cm | where a thing in the simulation is from the base |
 | put the blocks back | the blocks back where they started - keeping what a program added or changed |
 | **The simulation's world** | |
-| set the background to [plain/space/mars/earth] | the missions' own skies and grounds, or none |
+| set the background to [plain/space/the Moon/Mars/Earth/a spaceship bay] | a whole landscape round the arm: sky, ground and scenery out to a few metres (`arm_gazebo/scripts/backdrops.py`); outdoors the enclosure's walls go, the bay is a room |
+| [show/hide] the walls | the enclosure's walls in the simulation; the invisible walls that stop the arm stand either way |
+| [show/hide] the floor grid | lines every 5 cm (stronger every 10), forward red and left green ticked every 10 cm, a forward/left/up marker in a corner: to see where things will go |
 | set the [sky/ground] colour to (colour) | a sky, or ground, of any colour |
 | set the light to [day/sunset/night/dark] | the twin's sun and fill light; night is dark enough to need the flashlight |
 | set the light colour to (colour) | a light of any colour |
@@ -451,6 +453,12 @@ astronaut's badge, a crystal rock's crystals.
 | mars rock, crystal rock | yes | Mars sample return |
 | sample box | no | Mars sample return |
 | engine, fuel tank, capsule | yes | Build the rocket |
+| docking module, fuel cell | yes | Astronaut rescue (the fuel cell: Build the rocket too) |
+| docking port, spaceship | no: dock a module on the port, load the spaceship's deck | Astronaut rescue |
+| rover | yes | Mars sample return |
+| lander | no: land things on its deck | Mars sample return, Build the rocket |
+
+With no mission open, or in Block stacking, everything is offered.
 
 The astronaut, the crystal rock, the sample box, the rocket stages and the
 landing pad are copies of the missions' own; keep them alike by hand.
@@ -688,6 +696,19 @@ up, carried and stacked on the pad by the rules; every thing makes
 well-formed SDF; tint colours only the marked parts. `arm_gazebo` 178,
 `arm_station` 2045.
 
+**Seventh round, landscapes, walls and the grid** (2026-10-29, isolated
+as before, no mission open): the grid shown; a spaceship, docking port with
+a docking module on it, lander with an orange rover on it, and a fuel cell
+added; then each background in turn, with a corner and an overhead frame.
+The Moon grey, Mars rust with its rocks and craters beyond the arm, Earth
+green with trees and hills, space black with stars, the bay a room with its
+hazard border, crates and door. Walls off and on, and "start the scene
+over", answered. Every backdrop's scenery stands outside the walls (only
+flat floor marks inside), is the same each time, and is at most 400 parts
+(`test_sim_scenes.py`); the Moon is 325. `arm_gazebo` 200, `arm_station`
+2076. The far scenery - hills, the Earth in the Moon's sky, the ringed
+planet - is mostly out of the sim cameras' view, which look down.
+
 ### 9.4 Not tried yet
 
 - **The world blocks from TurboWarp with the 3D stage** - only through a
@@ -882,6 +903,18 @@ well-formed SDF; tint colours only the marked parts. `arm_gazebo` 178,
   `twin_scene` is live from `src/`, the operator's next twin had the same
   bug until `arm_gazebo` was built. An edit now never ends the node: any
   error is answered as a sentence.
+- **Gazebo refuses a new model under a name it is still removing.**
+  `remove` takes effect a moment later, so a sky taken away and put back
+  under the same name in the same instant was refused - every other
+  background came up without its ground and scenery, alternating, which is
+  what gave it away. Things and decor made again now get a fresh name, and
+  `twin_scene` keeps which name each has. The walls too.
+- **A method named like an attribute is never called.** The helper for
+  those names was `_gz`, and `self._gz` is the node's Gazebo connection:
+  every edit said `TypeError("'Node' object is not callable")`, and the
+  first pose sent each tick ended the node. Live from `src/` for the
+  operator's twin until renamed; none was running. `test_twin.py` now
+  fails if a `TwinScene` method shares a name with an attribute it sets.
 - **A test client that blocks misses pings.** The world client took twin
   frames with a blocking subprocess, and the bridge closed it for a
   missed ping, as it would a hung TurboWarp. The frames are taken in an

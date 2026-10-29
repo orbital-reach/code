@@ -209,3 +209,18 @@ def test_a_joint_nobody_reported_is_left_where_it_is(robot):
     out = follower.targets({'joint1': 0.5}, twin.movable_joints(robot),
                            twin.mimics(robot))
     assert out == {'joint1': 0.5}
+
+
+def test_no_twin_scene_method_is_hidden_by_an_attribute():
+    """A method named like an attribute the node sets is never called: the
+    attribute wins. `_gz`, a helper beside the Gazebo node `self._gz`, broke
+    every edit and then the node's tick (2026-10-29)."""
+    import ast
+    tree = ast.parse((SCRIPTS / 'twin_scene.py').read_text())
+    node = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'TwinScene')
+    methods = {f.name for f in node.body if isinstance(f, ast.FunctionDef)}
+    attributes = {t.attr for n in ast.walk(node) if isinstance(n, ast.Assign)
+                  for t in n.targets
+                  if isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name)
+                  and t.value.id == 'self'}
+    assert not methods & attributes, methods & attributes

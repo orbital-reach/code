@@ -678,6 +678,13 @@ def _world(name='block_stacking'):
     return ss.SceneWorld(ss.load_scene(SCENES, name))
 
 
+def _world_xml():
+    import xacro
+    doc = xacro.process_file(str(PKG / 'worlds' / 'arm_world.sdf.xacro'), mappings={
+        'enclosure_config': str(PKG.parent / 'arm_description' / 'config' / 'enclosure.yaml')})
+    return doc.toxml()
+
+
 def test_every_thing_in_the_catalogue_belongs_somewhere_real():
     assert ss.catalogue_file(PKG) == PKG / 'config' / 'things.yaml'
     scenes = set(SCENE_NAMES)
@@ -692,6 +699,10 @@ def test_every_thing_in_the_catalogue_belongs_somewhere_real():
     for name in ('astronaut_rescue', 'mars_sample', 'rocket_launch'):
         own = [k.name for k in ss.kinds_for(KINDS, name)][:-len(everyday)]
         assert own, name
+    # A scene with nothing of its own - a program's own, Block stacking -
+    # is offered everything, everyday first.
+    assert [k.name for k in ss.kinds_for(KINDS, 'own')][:len(everyday)] == everyday
+    assert len(ss.kinds_for(KINDS, 'own')) == len(KINDS)
 
 
 def test_a_catalogue_with_a_bad_thing_is_refused():
@@ -839,28 +850,105 @@ def test_recolouring_changes_the_thing_everywhere():
     assert next(t for t in w.scene.platforms if t.name == 'pad').rgba == ss.COLOURS['blue']
 
 
-@pytest.mark.parametrize('preset', [k for k in ss.BACKGROUNDS if k != 'plain'])
-def test_each_background_is_a_missions_own(preset):
-    """The presets are the space missions' skies and grounds, as their files have them."""
+bd = _load('backdrops')
+
+
+def test_the_backgrounds_are_the_backdrops_in_order():
+    assert tuple(bd.MAKERS) == ss.BACKGROUNDS
+
+
+@pytest.mark.parametrize('preset', sorted(ss.BACKGROUND_SCENES))
+def test_a_missions_background_keeps_its_sky_and_ground(preset):
+    """Space, Mars and Earth: the missions' own skies and grounds, and scenery."""
     source = ss.load_scene(SCENES, ss.BACKGROUND_SCENES[preset])
     theirs = {d.name: d for d in source.decor}
     w = _world()
-    sky, ground = w.set_background(preset)
-    assert sky.parts == theirs[ss.SKY_NAME].parts
-    assert ground.parts == theirs[ss.GROUND_NAME].parts
-    shot = w.snapshot()
-    assert shot['sky'] == theirs[ss.SKY_NAME].parts[0].rgba
+    changed = dict(w.set_background(preset))
+    assert changed[ss.SKY_NAME].parts == theirs[ss.SKY_NAME].parts
+    assert changed[ss.GROUND_NAME].parts == theirs[ss.GROUND_NAME].parts
+    assert changed[ss.SCENERY_NAME].parts
+    assert w.snapshot()['sky'] == theirs[ss.SKY_NAME].parts[0].rgba
 
 
-def test_a_plain_background_takes_the_sky_away_and_colours_put_one_back():
+@pytest.mark.parametrize('name', list(bd.MAKERS))
+def test_scenery_stands_outside_the_walls_and_is_the_same_each_time(name):
+    first, again = bd.backdrop(name), bd.backdrop(name)
+    assert first == again
+    assert len(first.scenery) <= 400, len(first.scenery)
+    for part in first.scenery:
+        x, y, z = part.xyz
+        top = z + part.size[2] / 2
+        inside = max(abs(x), abs(y)) < bd.OUTSIDE_M
+        # Inside the walls only flat marks on the floor (or a room's ceiling).
+        if inside:
+            assert top <= bd.FLAT_M + 0.002 or z > 0.6, (name, part)
+
+
+def test_outdoor_backgrounds_take_the_walls_away_and_rooms_keep_them():
+    walls = {n: bd.backdrop(n).walls for n in bd.MAKERS}
+    assert walls == {'plain': True, 'space': False, 'moon': False, 'mars': False,
+                     'earth': False, 'bay': True}
+    w = _world()
+    w.set_background('moon')
+    assert not w.scene.walls
+    w.set_walls(True)
+    assert w.scene.walls
+    # A reset builds the edited scene: its walls with it.
+    assert ss.SceneWorld(w.scene).scene.walls
+
+
+def test_a_scene_file_can_go_without_walls():
+    data = yaml.safe_load((SCENES / 'block_stacking.yaml').read_text())
+    assert ss.parse_scene('x', data).walls
+    data['scene']['walls'] = False
+    assert not ss.parse_scene('x', data).walls
+    data['scene']['walls'] = 'no'
+    with pytest.raises(ss.SceneError, match='walls must be'):
+        ss.parse_scene('x', data)
+
+
+def test_a_plain_background_takes_the_scenery_away_and_colours_put_one_back():
     w = _world('mars_sample')
-    assert w.snapshot()['sky'] is not None
-    assert w.set_background('plain') == (None, None)
+    w.set_background('mars')
+    assert any(d.name == ss.SCENERY_NAME for d in w.scene.decor)
+    assert dict(w.set_background('plain')) == {ss.SKY_NAME: None, ss.GROUND_NAME: None,
+                                               ss.SCENERY_NAME: None}
+    assert not any(d.name == ss.SCENERY_NAME for d in w.scene.decor)
     assert w.snapshot()['sky'] is None and w.snapshot()['ground'] is None
     w.set_decor(ss.SKY_NAME, ((0.2, 0.4, 0.8, 1.0), 0, 1))
     assert w.snapshot()['sky'] == (0.2, 0.4, 0.8, 1.0)
     with pytest.raises(ss.EditError, match='background can be'):
         w.set_background('jungle')
+
+
+def test_the_floor_grid_lies_flat_over_the_work_area_and_glows():
+    w = _world()
+    grid = w.set_grid(True)
+    assert grid.name == ss.GRID_NAME and grid in w.scene.decor
+    for part in grid.parts:
+        x, y, z = part.xyz
+        assert max(abs(x), abs(y)) <= 0.31 and part.glow
+    flat = [p for p in grid.parts if p.size[2] < 0.002]
+    assert len(flat) >= 26          # 13 lines each way, every 5 cm
+    assert w.set_grid(False) is None and grid not in w.scene.decor
+
+
+def test_a_scenes_own_things_may_not_take_block_codes_names():
+    data = yaml.safe_load((SCENES / 'block_stacking.yaml').read_text())
+    data['scene']['blocks'][0]['name'] = 'grid'
+    with pytest.raises(ss.SceneError, match='a name block code uses'):
+        ss.parse_scene('x', data)
+
+
+def test_the_enclosure_can_be_cut_out_of_the_twin_world():
+    world = (PKG / 'worlds' / 'arm_world.sdf.xacro')
+    text = twin.twin_world(_quiet(_world_xml))
+    sdf = twin.enclosure_sdf(text)
+    model = ET.fromstring(sdf).find('model')
+    assert model.get('name') == twin.ENCLOSURE_MODEL
+    assert {link.get('name') for link in model.findall('link')} >= {'wall_xp', 'wall_xn'}
+    assert twin.enclosure_sdf('<sdf version="1.9"><world/></sdf>') == ''
+    del world
 
 
 def test_lights_are_presets_or_a_colour_of_day():

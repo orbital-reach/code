@@ -859,7 +859,9 @@ def _extension_info():
     menus = {}
     for name, items in re.findall(r"(\w+): \{\s*acceptReporters: \w+,\s*"
                                   r"items: \[([^\]]*)\]", text):
-        menus[name] = re.findall(r"'(\w+)'", items)
+        # Plain words, or {text, value} pairs: the values.
+        values = re.findall(r"value: '(\w+)'", items)
+        menus[name] = values or re.findall(r"'(\w+)'", items)
     return text, opcodes, menus
 
 

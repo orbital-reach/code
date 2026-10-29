@@ -106,6 +106,7 @@ install(DIRECTORY worlds launch config DESTINATION share/${PROJECT_NAME})
 # is by twin_follower, so it goes in the same place. Scene files are under
 # config/sim_scenes/, installed with config/ above.
 install(PROGRAMS
+  scripts/backdrops.py
   scripts/scene_object_markers.py
   scripts/sim_scenes.py
   scripts/twin_description.py
