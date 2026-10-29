@@ -267,37 +267,30 @@ def hold(panel, camera_id, *tags, seconds=0.6):
         panel._clock.advance(0.1)
 
 
-def test_a_held_tag_can_be_scanned_and_its_card_says_what_and_where(panel):
+def test_a_held_tag_can_be_scanned_and_the_scan_says_what_and_where(panel):
     hold(panel, 'cam_0', square(501, 20, 20, 80, distance=0.412))
     seen = []
-    panel.tag_scanned.connect(lambda cid, tid: seen.append((cid, tid)))
+    panel.scan_made.connect(seen.append)
     assert panel.scan('cam_0', 501)
-    assert seen == [('cam_0', 501)]
-    assert panel.scanned == ('cam_0', 501)
-    assert not panel.scan_card.isHidden()
-    assert panel.scan_title.text() == 'Test cube'
-    assert panel.scan_text.text() == 'Found by the Cam 0 camera, 41 cm away.'
+    want = tv.Scan(camera_id='cam_0', camera_label='Cam 0', tag_id=501,
+                   name='Test cube', distance_m=0.412)
+    assert seen == [want]
+    assert panel.scanned == want
 
 
-def test_without_a_calibration_the_card_gives_no_distance(panel):
+def test_without_a_calibration_the_scan_has_no_distance(panel):
     hold(panel, 'cam_0', square(501, 20, 20, 80))
     assert panel.scan('cam_0', 501)
-    assert panel.scan_text.text() == 'Found by the Cam 0 camera.'
+    assert panel.scanned.distance_m is None
 
 
 def test_a_tag_not_yet_ready_cannot_be_scanned(panel):
+    seen = []
+    panel.scan_made.connect(seen.append)
     panel.set_tags('cam_0', view(square(501, 20, 20, 80)))
     assert not panel.scan('cam_0', 501)
     assert not panel.scan('cam_0', 77)
-    assert panel.scan_card.isHidden()
-
-
-def test_close_hides_the_card(panel):
-    hold(panel, 'cam_0', square(501, 20, 20, 80))
-    panel.scan('cam_0', 501)
-    panel.scan_close.click()
-    assert panel.scan_card.isHidden()
-    assert panel.scanned is None
+    assert seen == [] and panel.scanned is None
 
 
 def test_a_tap_on_a_thumbnails_tag_brings_it_up_rather_than_scanning(panel):
@@ -307,7 +300,7 @@ def test_a_tap_on_a_thumbnails_tag_brings_it_up_rather_than_scanning(panel):
     assert panel.grid_ids()[0] == 'wrist'
     assert panel.scanned is None
     panel._on_tag_clicked('wrist', 501)
-    assert panel.scanned == ('wrist', 501)
+    assert (panel.scanned.camera_id, panel.scanned.tag_id) == ('wrist', 501)
 
 
 def test_a_camera_going_to_standby_starts_its_tags_over(panel):
@@ -334,7 +327,6 @@ def test_a_tag_missed_for_a_moment_can_still_be_scanned(panel):
         panel._clock.advance(0.1)
     assert panel.tiles['cam_0'].shown_tags() == {501: True}
     assert panel.scan('cam_0', 501)
-    panel.close_card()
     for _ in range(6):                       # past the hold
         panel.set_tags('cam_0', view())
         panel._clock.advance(0.1)

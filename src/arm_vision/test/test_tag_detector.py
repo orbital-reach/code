@@ -51,7 +51,10 @@ class FakeLogger:
 
 def bare_node(det, tags, watched=False):
     node = det.TagDetector.__new__(det.TagDetector)
-    node.catalog = tags.load_catalog(PKG / 'config' / 'tags.yaml')
+    node.catalog = node.base_catalog = tags.load_catalog(PKG / 'config' / 'tags.yaml')
+    # No teachers' objects, and already looked for, so report() logs nothing more.
+    node.objects_dir = PKG / 'test' / 'no-objects-here'
+    node.objects_seen = ()
     node.finder = tags.Finder(node.catalog.dictionary)
     node.min_period_s = 0.0
     node.last_look = None
@@ -273,6 +276,75 @@ def test_a_quiet_camera_is_reported_once_until_pictures_come_back(det, tags):
     lines = [text for _, text in node.get_logger().lines]
     assert len(lines) == 3, lines
     assert 'no pictures' in lines[0] and '#503' in lines[1] and 'no pictures' in lines[2]
+
+
+# --- teachers' objects (D-052) ---------------------------------------------------
+
+def write_object(folder, tag_id, size_mm, name='satellite', **extra):
+    import json
+    path = folder / f'tag_{tag_id:03d}'
+    path.mkdir(parents=True, exist_ok=True)
+    (path / 'object.json').write_text(json.dumps(
+        dict(tag=tag_id, size_mm=size_mm, name=name, **extra)))
+    return path / 'object.json'
+
+
+def test_teachers_objects_are_added_with_their_measured_size(tags, tmp_path):
+    base = tags.load_catalog(PKG / 'config' / 'tags.yaml')
+    write_object(tmp_path, 12, 18.98, kind='weather satellite')
+    catalog, problems = tags.with_objects(base, tmp_path)
+    assert problems == []
+    added = catalog.get(12)
+    assert (added.name, added.size_mm, added.role) == ('satellite', 18.98, 'object')
+    assert catalog.get(501) == base.get(501)
+
+
+def test_a_bad_or_clashing_object_costs_only_itself(tags, tmp_path):
+    base = tags.load_catalog(PKG / 'config' / 'tags.yaml')
+    write_object(tmp_path, 12, 20.0)
+    write_object(tmp_path, 501, 20.0)                  # tags.yaml's test cube
+    write_object(tmp_path, 13, 0)
+    (tmp_path / 'tag_014').mkdir()
+    (tmp_path / 'tag_014' / 'object.json').write_text('{not json')
+    (tmp_path / '.staging-tag_015-ab12').mkdir()        # the store's scratch
+    write_object(tmp_path / '.staging-tag_015-ab12', 15, 20.0)
+    catalog, problems = tags.with_objects(base, tmp_path)
+    assert catalog.get(12) is not None and catalog.get(13) is None
+    assert catalog.get(501) == base.get(501) and catalog.get(15) is None
+    assert len(problems) == 3, problems
+    assert any('already listed' in p for p in problems)
+
+
+def test_no_objects_folder_is_no_objects(tags, tmp_path):
+    base = tags.load_catalog(PKG / 'config' / 'tags.yaml')
+    assert tags.with_objects(base, tmp_path / 'nowhere') == (base, [])
+
+
+def test_a_new_object_is_picked_up_at_the_next_report(det, tags, tmp_path):
+    node = bare_node(det, tags)
+    node.objects_dir, node.objects_seen = tmp_path, None
+    node.report()
+    assert node.catalog.get(12) is None
+    write_object(tmp_path, 12, 30.0)
+    node.report()
+    assert node.catalog.get(12).size_mm == 30.0
+    said = [t for _, t in node.get_logger().lines if "teachers' objects" in t]
+    assert said == [f"0 teachers' objects from {tmp_path}", f"1 teachers' objects from {tmp_path}"]
+    node.report()                                         # unchanged: not reloaded
+    assert len([t for _, t in node.get_logger().lines if "teachers' objects" in t]) == 2
+
+
+def test_an_objects_size_places_its_tag(det, tags, tmp_path):
+    node = bare_node(det, tags)
+    write_object(tmp_path, 12, 30.0)
+    node.objects_dir, node.objects_seen = tmp_path, None
+    node.load_objects()
+    node.on_info(info_msg())
+    img, _ = picture(tags, 12, 0.030, facing(), [0.0, 0.0, 0.5])
+    node.on_image(image_msg(img))
+    (d,) = node.pub.sent[0].tags
+    assert d.id == 12 and d.has_pose
+    assert d.pose.position.z == pytest.approx(0.5, abs=0.005)
 
 
 # --- which topic -----------------------------------------------------------------

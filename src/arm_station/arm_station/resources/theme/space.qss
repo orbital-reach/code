@@ -744,24 +744,27 @@ QPushButton#cameraEnlarge, QPushButton#cameraFlip {
 
 QPushButton#cameraEnlarge:hover, QPushButton#cameraFlip:hover { color: $accent; }
 
-/* A scanned tag's card, above the camera grid (D-052). */
-QFrame#scanCard {
-    background-color: $panel_light;
-    border: 2px solid $ok;
-    border-radius: 6px;
-}
-QLabel#scanTitle { background: transparent; color: $ok; font-size: 20px; font-weight: bold; }
-QLabel#scanText { background: transparent; color: $text; font-size: 14px; }
-QPushButton#scanClose {
+/* A scanned tag's card, a window of its own (D-052, ui/object_card.py). */
+QWidget#objectCard { background-color: $bg; }
+QFrame#objectCardFrame {
     background-color: $panel;
+    border: 2px solid $ok;
+    border-radius: 8px;
+}
+QLabel#objectName { background: transparent; color: $ok; font-size: 30px; font-weight: bold; }
+QLabel#objectKind { background: transparent; color: $accent; font-size: 18px; font-weight: bold; }
+QLabel#objectFacts { background: transparent; color: $text; font-size: 17px; }
+QLabel#objectFound { background: transparent; color: $muted; font-size: 13px; }
+QPushButton#objectSpeak, QPushButton#objectClose {
+    background-color: $panel_light;
     color: $text;
     border: 1px solid $border;
-    border-radius: 4px;
-    padding: 6px 14px;
-    font-size: 12px;
+    border-radius: 6px;
+    padding: 8px 18px;
+    font-size: 15px;
     font-weight: bold;
 }
-QPushButton#scanClose:hover { border: 1px solid $ok; }
+QPushButton#objectSpeak:hover, QPushButton#objectClose:hover { border: 1px solid $ok; }
 
 /* The tile a dragged camera is about to land on. */
 QFrame#cameraTile:focus, QFrame#cameraTile[dropTarget="true"] {

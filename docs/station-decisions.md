@@ -2935,13 +2935,27 @@ its name, and a scan opens that object's card.
   cube's tag was found in only 29-86% of pictures, and the first rule,
   which forgot a tag after about 0.3 s, kept dropping it.
 - **A scan is a tap on a green box**, `CamerasPanel.scan()` the plain method
-  behind it. The card opens above the camera grid, where the tap was, not in
-  the mission pane, which may not be open. It says the name and which camera
-  found it, and how far, from a calibrated camera.
+  behind it. The card is **a window of its own over the cameras**
+  (`ui/object_card.py`; the operator's choice, the same evening: at first it
+  was a strip above the camera grid): the name, what kind of thing it is, a
+  picture, the facts, which camera found it and how far, and LISTEN.
+- **Teachers make the objects in the station**: OBJECTS AND TAGS, in the
+  mission list's OPTIONS, behind the PIN (`ui/objects_editor.py`), stored
+  like missions under `$ARM_STATION_DATA/objects/` (`objects/store.py`).
+  It picks the tag number (1-499; trashed numbers are not reused, as their
+  paper may still be about) and PRINT TAG writes and opens its PDF, from
+  arm_vision's own sheet.
+- **A tag's real size comes from the measured 100 mm bar** on its page (the
+  operator's choice): the teacher types it, and `size_mm` is the drawn size
+  times that over 100. 80 to 120 mm is believed; anything else asks for a
+  reprint at actual size. `tag_detector` reads the objects' sizes and picks
+  up a new one within a report period, without a restart.
 
-**Rejected:** a card in the mission pane for now (s6's idea, with LISTEN),
-because the mission pane is shut on the welcome page and a tap has to
-answer where the child is looking; scanning any tag in view (a camera waved
+**Rejected:** a card in the mission pane for now (s6's idea), because the
+mission pane is shut on the welcome page and a tap has to answer where the
+child is looking; trusting the printer's scale, or typing the black
+square's width (the bar is longer, so a millimetre's error is a smaller
+share of it); scanning any tag in view (a camera waved
 round the room would "discover" everything, s6); the detector inside the
 GUI (it is a node with its own topic, so missions and assisted mode can use
 the same findings).

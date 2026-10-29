@@ -26,6 +26,7 @@ of the tag as it came off the printer, however it is turned in the picture.
 OpenCV gives them that way, and `locate` relies on it.
 """
 from dataclasses import dataclass
+import json
 import math
 import pathlib
 
@@ -157,6 +158,51 @@ def load_catalog(path):
     except (OSError, yaml.YAMLError) as e:
         raise CatalogError(f'{path}: {e}') from e
     return parse_catalog(data, where=str(path))
+
+
+# Teachers' objects (D-052): the station's OBJECTS AND TAGS writes one
+# folder per object, and its object.json carries the tag's number and its
+# real, measured size. Only those two (and the name) are read here; the
+# rest is the station's (arm_station/objects/model.py). An object whose tag
+# tags.yaml already lists is ignored and reported: tags.yaml is the
+# station's own and is not a teacher's to override.
+OBJECT_FILE = 'object.json'
+
+
+def object_files(folder):
+    """Return the object.json under each object folder in `folder`, sorted."""
+    folder = pathlib.Path(folder)
+    if not folder.is_dir():
+        return []
+    return sorted(p / OBJECT_FILE for p in folder.iterdir()
+                  if p.is_dir() and not p.name.startswith('.')
+                  and (p / OBJECT_FILE).is_file())
+
+
+def with_objects(catalog, folder):
+    """Return (catalog with the teachers' objects added, problems)."""
+    added, problems = [], []
+    count = family_size(catalog.dictionary)
+    for path in object_files(folder):
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+            tag_id, size = data['tag'], data['size_mm']
+            name = str(data.get('name') or '').strip() or f'object {tag_id}'
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            problems.append(f'{path}: {e}')
+            continue
+        if (not isinstance(tag_id, int) or isinstance(tag_id, bool)
+                or not 0 <= tag_id < count):
+            problems.append(f'{path}: tag {tag_id!r} is not a {catalog.dictionary} number')
+        elif not isinstance(size, (int, float)) or isinstance(size, bool) or not size > 0:
+            problems.append(f'{path}: size_mm {size!r} must be a positive number')
+        elif catalog.get(tag_id) is not None or any(t.id == tag_id for t in added):
+            problems.append(f'{path}: tag {tag_id} is already listed; ignored')
+        else:
+            added.append(Tag(id=tag_id, name=name, size_mm=float(size), role='object'))
+    return (Catalog(dictionary=catalog.dictionary,
+                    tags=tuple(sorted(catalog.tags + tuple(added), key=lambda t: t.id))),
+            problems)
 
 
 # --- drawing a tag -----------------------------------------------------------

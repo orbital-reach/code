@@ -28,10 +28,14 @@ from arm_station.lidar_mode import read_step_mode, save_step_mode, StepGate
 from arm_station.lights.director import LightingDirector
 from arm_station.lights.settings import load_settings as load_light_settings
 from arm_station.missions.store import MissionStore, data_root
+from arm_station.objects.library import ObjectLibrary
+from arm_station.objects.store import ObjectStore
 from arm_station.power import arm_sequence
 from arm_station.power.tool import read_tool
 from arm_station.sound import library as sound_library
 from arm_station.sound.director import SoundDirector
+from arm_station.ui.object_card import ObjectCard
+from arm_station.ui.objects_editor import ObjectsEditor
 from arm_station.ui.shell import ShellController
 from arm_station.ui.theme import load_stylesheet
 
@@ -92,6 +96,15 @@ def open_mission_store():
         return store
     except (OSError, ValueError) as error:
         print(f'station: missions unavailable ({error})', file=sys.stderr)
+        return None
+
+
+def open_object_store():
+    """The teachers' tagged objects (D-052), or None, softly as missions are."""
+    try:
+        return ObjectStore(data_root())
+    except (OSError, ValueError) as error:
+        print(f'station: tagged objects unavailable ({error})', file=sys.stderr)
         return None
 
 
@@ -229,6 +242,37 @@ def main(argv=None) -> int:
     missions.editor.set_light_strips(
         [(s.id, s.label) for s in light_settings.strips] if light_settings else (),
         can_test=light_settings is not None and not args.no_ros)
+
+    # Printed tags (D-052): names for the camera tiles' outlines, the card a
+    # scan opens over the cameras, and OBJECTS AND TAGS for a teacher (from
+    # the mission list's OPTIONS, behind the PIN). ROS or not: the editor
+    # needs none, and without it the tiles simply see no tags.
+    object_store = open_object_store()
+    objects = ObjectLibrary(object_store, tag_views.load_names())
+    cameras_panel = shell.cameras_view.panel
+    cameras_panel.set_tag_names(objects.names())
+    card = ObjectCard(shell.cameras_view)
+    cameras_panel.scan_made.connect(
+        lambda scan: card.show_scan(scan, objects.object(scan.tag_id),
+                                    objects.picture(scan.tag_id)))
+    objects_editor = []
+
+    def objects_changed():
+        objects.reload()
+        cameras_panel.set_tag_names(objects.names())
+
+    def open_objects_editor():
+        if object_store is None:
+            return
+        if not objects_editor:
+            objects_editor.append(ObjectsEditor(object_store, objects.reserved,
+                                                parent=shell.ops_view))
+            objects_editor[0].changed.connect(objects_changed)
+        objects_editor[0].refresh()
+        objects_editor[0].show()
+        objects_editor[0].raise_()
+        objects_editor[0].activateWindow()
+    missions.select_view.objects_requested.connect(open_objects_editor)
 
     # PLAY LUNAR LANDER (D-034): the game's own window, in its own process.
     # Closed with the mission, so a game left open never covers the next
@@ -376,6 +420,10 @@ def main(argv=None) -> int:
         missions.speak_requested.connect(bridge.request_speech)
         missions.stop_speaking_requested.connect(bridge.request_speech_stop)
         bridge.sound_state_changed.connect(missions.set_sound_state)
+        # A scanned object's card reads aloud the same way (D-052).
+        card.speak_requested.connect(bridge.request_speech)
+        card.stop_speaking_requested.connect(bridge.request_speech_stop)
+        bridge.sound_state_changed.connect(card.set_sound_state)
         # A finished mission calls the teacher (D-034): /station/attention,
         # latched, true from MISSION ACCOMPLISHED until it is left.
         missions.attention_changed.connect(bridge.publish_attention)
@@ -407,9 +455,8 @@ def main(argv=None) -> int:
             lambda cid, image: (liveness.saw_image(cid),
                                 shell.cameras_view.set_frame(cid, image)))
         # Printed tags on the tiles (D-052): tag_detector's findings, named
-        # from arm_vision's tags.yaml. run_station.sh starts the detectors.
-        shell.cameras_view.panel.set_tag_names(tag_views.load_names())
-        bridge.camera_tags.connect(shell.cameras_view.panel.set_tags)
+        # above. run_station.sh starts the detectors.
+        bridge.camera_tags.connect(cameras_panel.set_tags)
         # The simulation views (D-019). Offered wherever Gazebo is installed;
         # shown from a running simulator if there is one, and otherwise from
         # a twin the station starts on the flip and stops on the flip back -

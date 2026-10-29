@@ -70,6 +70,17 @@ class TagView:
     tags: tuple = ()
 
 
+@dataclass(frozen=True)
+class Scan:
+    """A student scanned a tag: which, by which camera, and how far away."""
+
+    camera_id: str
+    camera_label: str
+    tag_id: int
+    name: str                 # the label the tile drew
+    distance_m: float = None  # None when the camera is not calibrated
+
+
 def tags_topic(camera) -> str:
     return f'{camera.namespace}/{TAGS_SUFFIX}'
 

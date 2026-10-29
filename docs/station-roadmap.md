@@ -2480,8 +2480,10 @@ locates a part; a child holds forward or back). `docs/fiducial-tags.md`.
   station's screen with a real tag
 - [ ] The arm camera: calibrate it, and its mount on the flange in the
   description (s9's measurements)
-- [ ] Scan-to-learn's content: an object catalog of pictures and words for
-  the card, under `$ARM_STATION_DATA`; a scan step in missions
+- [x] The card in its own window, and OBJECTS AND TAGS for teachers: new
+  objects, their tags printed and measured (s11, 2026-10-29).
+  Offscreen-tested; not yet used on the station
+- [ ] A scan step in missions
 - [ ] Assisted mode: an anchor tag, an object-poses topic fed by Gazebo
   first, `/joy` buttons 3-5
 

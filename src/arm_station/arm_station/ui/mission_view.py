@@ -80,6 +80,8 @@ IDLE_NONE_TEXT = 'No music plays between missions now.'
 # Lunar Lander's high scores (D-034): children type names, and a grown-up
 # needs a way to wipe a board full of silly ones.
 CLEAR_SCORES_TEXT = 'Clear the Lunar Lander high scores'
+# The teachers' window for things with printed tags on them (D-052).
+OBJECTS_TEXT = 'Objects and tags...'
 SCORES_CLEARED_TEXT = 'The Lunar Lander high scores were cleared.'
 SCORES_NOT_CLEARED_TEXT = 'The Lunar Lander high scores could not be cleared.'
 
@@ -127,6 +129,8 @@ class MissionView(QWidget):
     back_requested = pyqtSignal()
     library_changed = pyqtSignal()
     new_requested = pyqtSignal()
+    # OBJECTS AND TAGS, after the PIN (D-052).
+    objects_requested = pyqtSignal()
     edit_requested = pyqtSignal(object)
     # The song for between missions was changed in Options (D-033).
     idle_music_changed = pyqtSignal()
@@ -187,6 +191,8 @@ class MissionView(QWidget):
         self.music_menu.aboutToShow.connect(self.fill_music_menu)
         self.clear_scores_action = self.options_menu.addAction(CLEAR_SCORES_TEXT)
         self.clear_scores_action.triggered.connect(self.clear_lander_scores)
+        self.objects_action = self.options_menu.addAction(OBJECTS_TEXT)
+        self.objects_action.triggered.connect(self.request_objects)
         # The PIN that guards the three above, and the station's other
         # grown-up actions (D-032). Changing it asks for it first.
         self.options_menu.addSeparator()
@@ -416,6 +422,10 @@ class MissionView(QWidget):
     def _request_new(self) -> None:
         if pin_dialog.require(self, 'make a new mission'):
             self.new_requested.emit()
+
+    def request_objects(self) -> None:
+        if pin_dialog.require(self, 'change the objects and their tags'):
+            self.objects_requested.emit()
 
     def _request_edit(self) -> None:
         mission = self.selected_mission

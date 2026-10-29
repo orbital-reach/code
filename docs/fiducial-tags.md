@@ -6,11 +6,12 @@
 > (2026-10-29, the real overhead camera): the size test in section 9, one
 > hand-held run in a dim room, with no calibration, so tags read but are not
 > yet located. **EMPIRICAL** (2026-10-29): the overhead camera's calibration
-> (section 10), and the camera tiles' outlines and scan card (section 11),
-> tested offscreen and on one real overhead picture with tags pasted in; not
-> yet seen on the station's own screen with a real tag. **FORWARD-LOOKING
-> INTENT**: the arm camera's calibration and mount, the card's words and
-> pictures, and assisted mode (sections 6 and 9).
+> (section 10), and the camera tiles' outlines, the card window and
+> teachers' objects (section 11), tested offscreen and on one real overhead
+> picture with tags pasted in; the outlines seen by the operator on the
+> station with the real cube, the card window and OBJECTS AND TAGS not yet.
+> **FORWARD-LOOKING INTENT**: the arm camera's calibration and mount, and
+> assisted mode (sections 6 and 9).
 
 *D-042, started 2026-10-20.*
 
@@ -36,7 +37,8 @@ faces**. Two uses are planned:
 | Smallest tag that reads | **40 px across** through blur 1.5 and JPEG 80, synthetic (s4). Real camera: section 3 measures it |
 | Smallest tag that locates | **70-100 px**: at 72 px 3 tilts in 103 came out wrong (all flagged), at 100 px none; at 30 px the position can be 4% of the distance out (s4) |
 | Started by the station | **yes, since D-052**: `run_station.sh`, one per real camera (`wrist`, `overhead`, `side_left`), each logging to `/tmp/arm_station_tags_<id>.log` |
-| On the camera tiles | yellow outline: seen; green: big enough and still, tap it to scan; the card opens above the grid (s11) |
+| On the camera tiles | yellow outline: seen; green: big enough and still, tap it to scan; a dashed one was missed, for up to a second; a scan opens the object's card in its own window (s11) |
+| Make a new tagged thing | mission list, OPTIONS, Objects and tags... (PIN): NEW OBJECT, fill it in, PRINT TAG, print at 100%, measure the 100 mm bar, type it in, SAVE (s11) |
 
 ## 1. Why tags, and why these
 
@@ -192,7 +194,10 @@ The first run of it is the third trap in section 7.
 **The size test on the real overhead camera** (section 3). Everything below
 waits on its numbers.
 
-**Scan-to-learn:**
+**Scan-to-learn:** (written 2026-10-20. **Superseded by section 11** for the
+wrist camera, which is real since 2026-10-29, the object catalog, which is
+OBJECTS AND TAGS, the card, which is a window of its own, and the deliberate
+scan, which is a tap on a green box. The mission step is still to do.)
 - the real wrist camera, which does not exist yet: `wrist` in
   `cameras.yaml` is still `source: sim` because its bracket is not printed.
   Until then, on the screen arm with `sim_wrist` and tags on the sim's
@@ -465,15 +470,36 @@ across and has been still for half a second (moving under a quarter of its
 own size per half second, sighting to sighting, or under a tenth between
 two sightings, for a hand's tremor). A tag the detector misses stays on
 screen for a second, **dashed**, where it was last seen, and keeps its
-green. Tapping the green box opens a card above the camera grid: the
-name, and "Found by the Overhead camera, 23 cm away" (the distance only
-from a calibrated camera). CLOSE hides it. A tap on a thumbnail's tag brings
-that camera up into the grid first, as any tap on a thumbnail does.
+green. Tapping the green box opens the object's card in a window of its
+own over the cameras: its name, what kind of thing it is, its picture, the
+facts a teacher wrote, and "Found by the Overhead camera, 23 cm away" (the
+distance only from a calibrated camera); LISTEN reads it aloud, CLOSE shuts
+it. A tag nobody has written about gets a card saying so. A tap on a
+thumbnail's tag brings that camera up into the grid first, as any tap on a
+thumbnail does.
+
+**Teachers make the objects (OBJECTS AND TAGS).** In the mission list's
+OPTIONS, behind the PIN, a window of its own: a list of objects, and a form
+for one. NEW OBJECT takes the lowest free tag number from 1 to 499 (500 up
+are `tags.yaml`'s; a deleted object's number is not given out again, since
+its paper may still be stuck to something). Name, what it is, facts one per
+line, a picture, and the size its tag prints at (20, 30, 40 or 60 mm; 20 fits
+a 30 mm cube face). PRINT TAG saves, writes `tag.pdf` beside the object and
+opens it to print: the same page as the size test, with the 100 mm bar.
+The teacher measures the bar and types it in, and the tag's real size is the
+drawn size times that over 100 (80-120 mm believed). `tag_detector` reads
+each object's `object.json` for `tag` and `size_mm`, and notices a new or
+changed one within a report period (5 s), with no restart (checked live,
+2026-10-29: 0 objects, then 1, about 10 s after the file was written).
+Stored as missions are: `$ARM_STATION_DATA/objects/tag_<NNN>/`, atomic
+saves, trash, copyable on a USB stick.
 
 **Where it lives:** `arm_station/cameras/tags.py` (the view the bridge
 hands over, and `ScanJudge`, the yellow-or-green rule), the outlines and
-tap in `CameraTile`, the card and `scan()` in `CamerasPanel`
-(`ui/camera_view.py`). The bridge subscribes to `/cameras/<id>/tags` with
+tap in `CameraTile`, `scan()` in `CamerasPanel` (`ui/camera_view.py`), the
+card in `ui/object_card.py`, the teachers' window in `ui/objects_editor.py`,
+and the objects in `objects/` (model, store, printing, and the library that
+names tiles and fills cards). The bridge subscribes to `/cameras/<id>/tags` with
 the camera's pictures. `run_station.sh` starts one `tag_detector` per
 `usb`/`net` camera in the `cameras` group.
 
@@ -526,6 +552,14 @@ and exit 1. The station stops its detectors with SIGTERM at every close.
 signals a real one mid-stream; against the old code its SIGTERM case failed
 in 6 runs of 7. A race: a pass is likely, not certain, proof.
 
-**Next:** the arm camera's calibration and mount (section 9); then the card's
-own words and pictures, teacher content under `$ARM_STATION_DATA`
-(section 6); a mission step that completes on a scan.
+**Tested (objects):** `arm_station/test/test_objects.py`, 28 tests: the size
+from the bar, the store, a printed tag rendered at 300 dpi by `pdftoppm`
+and read back by the real detector as its number at 30.0 mm (+/- 0.3), the
+editor's buttons, the PIN in OPTIONS, the card and LISTEN. Negative controls
+on a copy, each caught: no bar scaling, trashed numbers reused, a size
+change keeping its old measurement, the PDF at the wrong size, tiles not
+using teachers' names, delete without asking, and the card not stopping
+speech when shut.
+
+**Next:** the arm camera's calibration and mount (section 9); a mission step
+that completes on a scan.

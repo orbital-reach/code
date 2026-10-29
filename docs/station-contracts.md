@@ -446,6 +446,10 @@ outline them on its tile:
 /cameras/<id>/tags/image  sensor_msgs/Image (rgb8)       the picture with outlines; drawn only while subscribed
 ```
 
+Its catalog is `tags.yaml` plus the teachers' objects (section 6), re-read
+whenever an `object.json` changes. Teachers' tags are 1-499; `tags.yaml`'s
+are 500 up, and win a clash.
+
 Each `TagDetection` is a tag's number, its corners in printed order, its size
 in pixels and, only with a calibrated `camera_info` and a size in
 `arm_vision/config/tags.yaml`, its pose in `<id>_optical_frame` with
@@ -459,6 +463,7 @@ is ON is not in the message: listeners look the number up.
 |---|---|---|
 | Teacher-authored missions | `${ARM_STATION_DATA:-$HOME/.local/share/arm_station}/missions/<id>/` | survives `colcon build`; one dir per mission so edit/delete are atomic and a corrupt mission cannot take out the list; copyable to another trailer on a USB stick |
 | Deleted missions | `$ARM_STATION_DATA/trash/` | children plus a delete button |
+| Teachers' tagged objects (D-052) | `$ARM_STATION_DATA/objects/tag_<NNN>/object.json`, its `picture.<ext>` and its `tag.pdf` | teacher content, made in OBJECTS AND TAGS; one folder per object, saved atomically as missions are. `tag_detector` reads each `object.json`'s `tag` and `size_mm` (the measured size) and nothing else; its other fields are the station's. Deleted ones go to `trash/object-tag_<NNN>-<stamp>/`, and their numbers are not given out again |
 | Seed missions | `src/arm_station/arm_station/missions_seed/` | **copied out** on first run, never read in place |
 | Window layout prefs | `~/.config/arm_station/station.toml` | per-machine, not per-checkout |
 | A mission's song | `$ARM_STATION_DATA/missions/<id>/music/<name>` | copied in by the editor, one per mission (D-033) |

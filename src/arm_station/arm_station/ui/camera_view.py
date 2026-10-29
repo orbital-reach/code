@@ -33,9 +33,9 @@ nobody is judging a grasp from a 112-pixel thumbnail.
 
 **Printed tags are outlined on the tiles (D-052)**: yellow while a tag is too
 small or moving, green once it can be scanned (`cameras/tags.py` has the
-rule). A tap on a green one is a scan, and opens that object's card above
-the grid. `scan()` is the plain method, and the tap is one caller of it, as
-with `swap()`. The outlines are drawn on the scaled copy, after the flip, so
+rule). A tap on a green one is a scan: `scan_made` carries it to the card
+window (`ui/object_card.py`). `scan()` is the plain method, and the tap is
+one caller of it, as with `swap()`. The outlines are drawn on the scaled copy, after the flip, so
 they turn with the picture.
 """
 
@@ -147,7 +147,6 @@ TAG_READY_SUFFIX = '  -  TAP TO SCAN'
 TAG_LABEL_MIN_WIDTH = 240
 # Slack round a green box for a finger, in screen pixels.
 TAG_HIT_SLACK = 12
-SCAN_CLOSE_TEXT = 'CLOSE'
 
 
 class CameraTile(QFrame):
@@ -480,8 +479,8 @@ class CamerasPanel(QWidget):
     # The group now on screen. station_app subscribes to a group's feeds only
     # while it is shown, which is what lets Gazebo render nothing for it.
     group_changed = pyqtSignal(str)
-    # (camera id, tag number) when a tag is scanned and its card opens (D-052).
-    tag_scanned = pyqtSignal(str, int)
+    # A cameras.tags.Scan when a student scans a tag; its card opens (D-052).
+    scan_made = pyqtSignal(object)
 
     def __init__(self, cameras=(), grid_slots=DEFAULT_GRID_SLOTS, parent=None,
                  tag_names=None):
@@ -582,32 +581,10 @@ class CamerasPanel(QWidget):
         header.addWidget(self.count_label)
         header.addWidget(self.count_box)
 
-        # The card a scan opens, above the grid (D-052). Hidden until then.
-        self.scan_card = QFrame()
-        self.scan_card.setObjectName('scanCard')
-        self.scan_title = QLabel('')
-        self.scan_title.setObjectName('scanTitle')
-        self.scan_text = QLabel('')
-        self.scan_text.setObjectName('scanText')
-        self.scan_text.setWordWrap(True)
-        self.scan_close = QPushButton(SCAN_CLOSE_TEXT)
-        self.scan_close.setObjectName('scanClose')
-        self.scan_close.clicked.connect(self.close_card)
-        words = QVBoxLayout()
-        words.setSpacing(2)
-        words.addWidget(self.scan_title)
-        words.addWidget(self.scan_text)
-        card = QHBoxLayout(self.scan_card)
-        card.setContentsMargins(12, 8, 12, 8)
-        card.addLayout(words, 1)
-        card.addWidget(self.scan_close, 0, Qt.AlignTop)
-        self.scan_card.setVisible(False)
-
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
         layout.addLayout(header)
-        layout.addWidget(self.scan_card)
         layout.addWidget(self.grid_frame, 1)
         layout.addWidget(self.strip_frame)
         layout.addWidget(self.status_label)
@@ -819,30 +796,22 @@ class CamerasPanel(QWidget):
         tile.set_tags(judged.view, judged.ready, self._tag_names, judged.held)
 
     def scan(self, camera_id: str, tag_id: int) -> bool:
-        """Open a tag's card, if that camera has it ready. The tap is one caller."""
+        """Scan a tag, if that camera has it ready. The tap is one caller."""
         view, ready = self._tag_views.get(camera_id, (None, frozenset()))
         if tag_id not in ready:
             return False
         tag = next(t for t in view.tags if t.id == tag_id)
-        camera = self._tiles[camera_id].camera
-        self.scan_title.setText(tag_views.label(tag_id, self._tag_names))
-        found = f'Found by the {camera.label} camera'
-        if tag.distance_m is not None:
-            found += f', {100 * tag.distance_m:.0f} cm away'
-        self.scan_text.setText(found + '.')
-        self.scan_card.setVisible(True)
-        self._scanned = (camera_id, tag_id)
-        self.tag_scanned.emit(camera_id, tag_id)
+        self._scanned = tag_views.Scan(
+            camera_id=camera_id, camera_label=self._tiles[camera_id].camera.label,
+            tag_id=tag_id, name=tag_views.label(tag_id, self._tag_names),
+            distance_m=tag.distance_m)
+        self.scan_made.emit(self._scanned)
         return True
 
     @property
     def scanned(self):
-        """(camera id, tag number) of the card on show, or None."""
+        """The last Scan made, or None."""
         return self._scanned
-
-    def close_card(self) -> None:
-        self.scan_card.setVisible(False)
-        self._scanned = None
 
     def _on_tag_clicked(self, camera_id: str, tag_id: int) -> None:
         """A thumbnail's tap brings it up, as ever; a grid tile's is a scan."""

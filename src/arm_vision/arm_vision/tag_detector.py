@@ -27,6 +27,13 @@ are numbered and outlined but not located, and the log says so once. The
 real cameras have no calibration yet: cameras.launch.py passes an empty
 camera_info_url (2026-10-20).
 
+TEACHERS' OBJECTS TOO (D-052): the station's OBJECTS AND TAGS keeps one
+folder per tagged object under `objects_dir`
+(${ARM_STATION_DATA:-~/.local/share/arm_station}/objects by default), each
+object.json with the tag's measured size. They are added to tags.yaml's
+list, and looked at again each report period, so a teacher's new object is
+located within seconds without restarting anything.
+
 TO MEASURE WITH (report_period_s, 5 s): a log line per period with each
 listed size-test tag, how often it was seen and how big, and, once the
 camera is calibrated, how far from the lens it was (straight line, median),
@@ -34,6 +41,7 @@ so the size test and a tape-measure check of the calibration
 (docs/fiducial-tags.md) need nothing but this node. /cameras/<id>/tags/image
 shows the outlines, drawn only while something watches it.
 """
+import os
 import pathlib
 import signal
 import sys
@@ -154,7 +162,12 @@ class TagDetector(Node):
         self.report_period_s = float(
             self.declare_parameter('report_period_s', 5.0).value)
 
-        self.catalog = tags.load_catalog(catalog)
+        objects = self.declare_parameter('objects_dir', '').value or default_objects_dir()
+        self.base_catalog = tags.load_catalog(catalog)
+        self.catalog = self.base_catalog
+        self.objects_dir = pathlib.Path(objects).expanduser()
+        self.objects_seen = None
+        self.load_objects()
         self.finder = tags.Finder(self.catalog.dictionary)
         transport = transport or camera_transport(cameras_file, camera)
         if transport not in TRANSPORTS:
@@ -291,8 +304,25 @@ class TagDetector(Node):
         img.data = rgb.tobytes()
         return img
 
+    def load_objects(self):
+        """Add the teachers' objects to the catalog, if their files changed."""
+        files = tags.object_files(self.objects_dir)
+        try:
+            stamp = tuple((str(f), f.stat().st_mtime_ns) for f in files)
+        except OSError:
+            stamp = None
+        if stamp == self.objects_seen:
+            return
+        self.objects_seen = stamp
+        self.catalog, problems = tags.with_objects(self.base_catalog, self.objects_dir)
+        added = len(self.catalog.tags) - len(self.base_catalog.tags)
+        self.get_logger().info(f"{added} teachers' objects from {self.objects_dir}")
+        for problem in problems:
+            self.get_logger().warning(problem)
+
     def report(self):
         """Log the period's tally; a stretch with no pictures, once."""
+        self.load_objects()
         if self.tally.pictures:
             self.said.discard('no pictures')
             self.get_logger().info(
@@ -307,6 +337,13 @@ class TagDetector(Node):
         if key not in self.said:
             self.said.add(key)
             self.get_logger().warning(text)
+
+
+def default_objects_dir():
+    """Where the station keeps teachers' objects (arm_station/objects/store.py)."""
+    data = os.environ.get('ARM_STATION_DATA')
+    root = pathlib.Path(data) if data else pathlib.Path.home() / '.local' / 'share' / 'arm_station'
+    return str(root / 'objects')
 
 
 def main(args=None):
