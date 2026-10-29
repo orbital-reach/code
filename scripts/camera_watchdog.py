@@ -47,6 +47,14 @@ THE RESTART POLICY, and why it is asymmetric:
 
 So this never restarts anything on its own. It exits, and whatever started it
 decides - systemd's Restart=always in the usual case.
+
+WITH --camera IT WATCHES ONE CAMERA, and that is how the service runs it since
+2026-10-28. run_cameras.sh starts one launch and one watchdog per camera, so an
+exit here retries that camera alone, and the asymmetry above stops mattering:
+there are no working cameras to take down. So in that mode a camera that never
+publishes is a failure too, retried after its grace. The change was asked for
+because switching one camera off at the hub restarted the whole stack and
+blacked out every tile; RESTART CAMERAS is the button for a full reset.
 """
 
 import argparse
@@ -147,10 +155,16 @@ def info_topic(camera_id):
 class Watchdog(Node):
     """Tracks when each camera last published, and rules on it."""
 
-    def __init__(self, camera_ids, grace_s, stale_s):
-        super().__init__('camera_watchdog')
+    def __init__(self, camera_ids, grace_s, stale_s, exit_on_never=False):
+        # One node name per camera when watching one: two watchdogs on one
+        # graph with the same name would make every `ros2 node` answer ambiguous.
+        name = 'camera_watchdog'
+        if exit_on_never and len(camera_ids) == 1:
+            name = f'camera_watchdog_{camera_ids[0]}'
+        super().__init__(name)
         self._grace_s = grace_s
         self._stale_s = stale_s
+        self._exit_on_never = exit_on_never
         self._started = time.monotonic()
         self._last = {camera_id: None for camera_id in camera_ids}
         self._nagged = {camera_id: 0.0 for camera_id in camera_ids}
@@ -183,6 +197,14 @@ class Watchdog(Node):
         for camera_id, last in self._last.items():
             ruling = verdict(last, now, self._started,
                              self._grace_s, self._stale_s)
+            if ruling == VERDICT_NEVER and self._exit_on_never:
+                self.dead = camera_id
+                self.get_logger().error(
+                    f'{camera_id}: no camera_info after '
+                    f'{now - self._started:.0f}s - it has never published. '
+                    'Exiting so this camera alone is retried. Check the cable, '
+                    'and journalctl for the driver error.')
+                return False
             if ruling == VERDICT_NEVER:
                 # Complain, but do NOT take the working cameras down with it.
                 if now - self._nagged[camera_id] >= NAG_EVERY_S:
@@ -196,10 +218,11 @@ class Watchdog(Node):
                         'for the driver error.')
             elif ruling == VERDICT_DEAD:
                 self.dead = camera_id
+                what = ('this camera alone is retried' if self._exit_on_never
+                        else 'the supervisor restarts the stack')
                 self.get_logger().error(
                     f'{camera_id}: was publishing, silent for '
-                    f'{now - last:.1f}s. Exiting so the supervisor restarts '
-                    'the stack.')
+                    f'{now - last:.1f}s. Exiting so {what}.')
                 return False
         return True
 
@@ -212,6 +235,9 @@ def parse_args(argv):
                         help='seconds to allow for a camera to first publish')
     parser.add_argument('--stale', type=float, default=DEFAULT_STALE_S,
                         help='seconds of silence that counts as dead')
+    parser.add_argument('--camera', default=None,
+                        help='watch this camera only, and exit if it never '
+                             'publishes as well as if it stops')
     parser.add_argument('--once', action='store_true',
                         help='check and exit, for tests')
     return parser.parse_args(argv)
@@ -225,6 +251,12 @@ def main(argv=None):
         print('camera_watchdog: no usb cameras declared, nothing to watch',
               flush=True)
         return 0
+    if args.camera is not None:
+        if args.camera not in camera_ids:
+            print(f'camera_watchdog: {args.camera} is not a usb camera in '
+                  'cameras.yaml', flush=True)
+            return 2
+        camera_ids = [args.camera]
 
     # SIGTERM is how systemd stops this. Exit 0 for it: a deliberate stop is
     # not a failure, and Restart=always would otherwise fight `systemctl stop`.
@@ -237,7 +269,8 @@ def main(argv=None):
     signal.signal(signal.SIGINT, on_term)
 
     rclpy.init()
-    node = Watchdog(camera_ids, args.grace, args.stale)
+    node = Watchdog(camera_ids, args.grace, args.stale,
+                    exit_on_never=args.camera is not None)
     healthy = True
     try:
         while rclpy.ok() and not stopping['now']:

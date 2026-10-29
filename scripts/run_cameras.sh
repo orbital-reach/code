@@ -14,12 +14,19 @@
 #      anywhere, just a third of the video going the slow way (measured
 #      2026-09-28). At boot that race is the normal case, not the rare one.
 #
-#   2. THE CAMERAS MUST BE PLUGGED IN AND POWERED. /dev/v4l/by-path/ entries
-#      appear on plug, so a Pi that boots before its powered hub is switched on
-#      has no devices at all. gscam does not treat that as fatal: it logs
-#      "Failed to initialize gscam stream!" and then runs forever, publishing
-#      nothing. So waiting here, and failing if they never arrive, is what
-#      turns "silently dead" into "systemd retries until the hub is on".
+#   2. A CAMERA MUST BE PLUGGED IN AND POWERED BEFORE ITS DRIVER STARTS.
+#      /dev/v4l/by-path/ entries appear on plug, so a Pi that boots before its
+#      powered hub is switched on has no devices at all. gscam does not treat
+#      that as fatal: it logs "Failed to initialize gscam stream!" and then
+#      runs forever, publishing nothing. So each camera's driver starts only
+#      once its own device is there.
+#
+# EACH CAMERA IS RUN AND RETRIED ON ITS OWN (2026-10-28). One loop per camera:
+# wait for its device, start its launch and a watchdog for it, and when either
+# stops, stop that camera and go round again. The others are not touched. It
+# used to be one launch for every camera, and any one camera stopping, or
+# missing at start, restarted or held up all of them: switching one camera off
+# at the hub blacked out every tile. A full reset is RESTART CAMERAS's job.
 #
 #   3. NOTHING IS SOURCED FOR A SERVICE. No ROS_DISTRO, no overlay, no
 #      ~/.bashrc - the same trap run_station.sh documents for a desktop icon.
@@ -51,7 +58,9 @@ SERVICE_PATH="/etc/systemd/system/$SERVICE_NAME"
 # hidden inside it: each attempt leaves a dated line in the journal saying what
 # was missing, and `systemctl status` shows the failure instead of "running".
 WAIT_ADDRESS_S="${ARM_WAIT_ADDRESS_S:-45}"
-WAIT_DEVICES_S="${ARM_WAIT_DEVICES_S:-30}"
+# A camera's own retry, after it stops. Not bounded: a camera switched off at
+# the hub is waited for as long as it is off, and says so once in the journal.
+RETRY_S="${ARM_CAMERA_RETRY_S:-5}"
 
 CHECK_ONLY=0
 WITH_WATCHDOG=1
@@ -167,12 +176,12 @@ wait_for_addresses() {
   done
 }
 
-# --- 2. wait for the cameras ------------------------------------------------
+# --- 2. the cameras ---------------------------------------------------------
 
-# Asks cameras.launch.py itself which devices it will open, rather than parsing
+# Asks cameras.launch.py itself which cameras it will open, rather than parsing
 # cameras.yaml a second time here. One parser, so this cannot drift from what
-# actually gets launched.
-camera_devices() {
+# actually gets launched. One "id device" line per camera.
+camera_list() {
   PYTHONDONTWRITEBYTECODE=1 python3 - "$LAUNCH_FILE" <<'PY'
 import importlib.util
 import sys
@@ -181,40 +190,98 @@ spec = importlib.util.spec_from_file_location('cameras_launch', sys.argv[1])
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 for camera in module.usb_cameras():
-    print(camera['device'])
+    print(camera['id'], camera['device'])
 PY
 }
 
-wait_for_devices() {
-  local devices missing deadline
-  devices="$(camera_devices)" || die 'could not read the camera list from cameras.launch.py'
-  if [ -z "$devices" ]; then
-    say 'no usb cameras declared in cameras.yaml; nothing to start'
-    exit 0
-  fi
-  deadline=$(( $(date +%s) + WAIT_DEVICES_S ))
-  while :; do
-    missing=''
-    for device in $devices; do
-      [ -e "$device" ] || missing="$missing $device"
-    done
-    if [ -z "$missing" ]; then
-      say "all cameras present: $(echo "$devices" | tr '\n' ' ')"
-      # Present is not the same as openable, and the difference is invisible
-      # in gscam's error. /dev/video* is root:video 0660 and access on a
-      # desktop install comes from a logind ACL for the active seat, so a
-      # service at a login prompt is denied while the same path works by hand
-      # from a logged-in session. Say which it is, here, once.
-      for device in $devices; do
-        [ -r "$device" ] && [ -w "$device" ] && continue
-        die "cannot open $device: Permission denied. /dev/video* is root:video 0660 and $(id -un) is not in the video group, so access depends on a logind ACL for whoever holds the local seat. Fix it for good with: sudo usermod -aG video $(id -un)"
-      done
-      return 0
+# Present is not the same as openable, and the difference is invisible in
+# gscam's error. /dev/video* is root:video 0660 and access on a desktop install
+# comes from a logind ACL for the active seat, so a service at a login prompt is
+# denied while the same path works by hand from a logged-in session.
+openable() {
+  local device="$1"
+  [ -r "$device" ] && [ -w "$device" ]
+}
+
+denied() {
+  echo "cannot open $1: Permission denied. /dev/video* is root:video 0660 and $(id -un) is not in the video group, so access depends on a logind ACL for whoever holds the local seat. Fix it for good with: sudo usermod -aG video $(id -un)"
+}
+
+# --check: every camera present and openable, right now.
+check_cameras() {
+  local id device bad=0
+  while read -r id device; do
+    if [ ! -e "$device" ]; then
+      say "$id: MISSING $device - is it plugged in, and its hub port switched on?"
+      bad=1
+    elif ! openable "$device"; then
+      say "$id: $(denied "$device")"
+      bad=1
+    else
+      say "$id: present, $device"
     fi
-    [ "$(date +%s)" -ge "$deadline" ] && \
-      die "camera device missing after ${WAIT_DEVICES_S}s:$missing - is the powered hub switched on? Exiting so the supervisor retries; gscam would sit there publishing nothing."
-    sleep 2
+  done <<< "$CAMERAS"
+  return "$bad"
+}
+
+# One camera, forever: wait for its device, run it, and when its launch or its
+# watchdog stops, stop the other and go round again.
+#
+# set -m PUTS EACH LAUNCH IN A PROCESS GROUP OF ITS OWN, led by $!, so the
+# whole group can be signalled. SIGTERM to `ros2 launch` alone ends it without
+# stopping its node (mycobot-teleop-investigation.md lesson 33), which would
+# leave a gscam holding the camera for the next round to collide with.
+camera_loop() {
+  local id="$1" device="$2" told=0 status
+  launch_pid=
+  watchdog_pid=
+  set -m
+  trap 'stop_camera; exit 0' TERM INT
+  while :; do
+    if [ ! -e "$device" ]; then
+      [ "$told" = 1 ] || say "$id: waiting for $device - is it plugged in, and its hub port switched on? The other cameras carry on."
+      told=1
+      sleep 2
+      continue
+    fi
+    told=0
+    if ! openable "$device"; then
+      say "$id: $(denied "$device")"
+      sleep 30
+      continue
+    fi
+    say "$id: starting"
+    ros2 launch arm_bringup camera.launch.xml source:=usb camera:="$id" < /dev/null &
+    launch_pid=$!
+    "$WATCHDOG" --camera "$id" < /dev/null &
+    watchdog_pid=$!
+    set +e
+    wait -n "$launch_pid" "$watchdog_pid"
+    status=$?
+    set -e
+    stop_camera
+    say "$id: stopped ($status); retrying in ${RETRY_S}s. The other cameras are not touched."
+    sleep "$RETRY_S"
   done
+}
+
+stop_camera() {
+  local i
+  if [ -n "$watchdog_pid" ]; then
+    kill "$watchdog_pid" 2>/dev/null || true
+  fi
+  if [ -n "$launch_pid" ]; then
+    kill -TERM -- "-$launch_pid" 2>/dev/null || true
+    # Up to 10 s for the group to go, then KILL whatever is left of it.
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      kill -0 -- "-$launch_pid" 2>/dev/null || break
+      sleep 1
+    done
+    kill -KILL -- "-$launch_pid" 2>/dev/null || true
+  fi
+  wait 2>/dev/null || true
+  launch_pid=
+  watchdog_pid=
 }
 
 # --- 3. the environment -----------------------------------------------------
@@ -242,47 +309,55 @@ say "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-unset} profile=${FASTRTPS_DEFAULT_PROFILES_F
 [ -n "${FASTRTPS_DEFAULT_PROFILES_FILE:-}" ] || \
   say 'WARNING: no DDS profile applied - ROS will use every interface, Wi-Fi included'
 
-wait_for_devices
+CAMERAS="$(camera_list)" || die 'could not read the camera list from cameras.launch.py'
+if [ -z "$CAMERAS" ]; then
+  say 'no usb cameras declared in cameras.yaml; nothing to start'
+  exit 0
+fi
 
 if [ "$CHECK_ONLY" = 1 ]; then
+  check_cameras || die 'check failed: a camera is missing or cannot be opened (above)'
   say 'check passed; starting nothing'
   exit 0
 fi
 
 # --- 4. run -----------------------------------------------------------------
 
-LAUNCH_PID=
-WATCHDOG_PID=
-
-cleanup() {
-  trap - TERM INT EXIT
-  [ -n "$WATCHDOG_PID" ] && kill "$WATCHDOG_PID" 2>/dev/null || true
-  [ -n "$LAUNCH_PID" ] && kill "$LAUNCH_PID" 2>/dev/null || true
-  wait 2>/dev/null || true
-}
-trap cleanup TERM INT EXIT
-
-say 'starting the cameras'
-ros2 launch arm_bringup camera.launch.xml source:=usb &
-LAUNCH_PID=$!
-
 if [ "$WITH_WATCHDOG" = 0 ]; then
-  wait "$LAUNCH_PID"
-  exit $?
+  # Debugging only: every camera in one launch, nothing retried.
+  say 'starting every camera in one launch, no watchdog'
+  exec ros2 launch arm_bringup camera.launch.xml source:=usb
 fi
 
-"$WATCHDOG" &
-WATCHDOG_PID=$!
+LOOP_PIDS=
 
-# Whichever stops first ends the unit, and systemd starts it again. The launch
-# exiting is the ordinary crash; the watchdog exiting means the launch is still
-# up but has stopped producing frames, which is the case nothing else catches.
-# set +e around it: `wait -n` returns the exited job's status, and under
-# `set -e` a non-zero one would kill this script before STATUS is ever read -
-# losing the exit code that tells systemd what happened.
+cleanup() {
+  local pid
+  trap - TERM INT EXIT
+  for pid in $LOOP_PIDS; do
+    kill "$pid" 2>/dev/null || true
+  done
+  wait 2>/dev/null || true
+}
+# A stop is not a failure: exit 0 straight from the trap, or the `wait -n`
+# below returns and reports the loops it just stopped as a bug.
+trap 'cleanup; exit 0' TERM INT
+trap cleanup EXIT
+
+while read -r id device; do
+  camera_loop "$id" "$device" < /dev/null &
+  LOOP_PIDS="$LOOP_PIDS $!"
+done <<< "$CAMERAS"
+say "running $(echo "$CAMERAS" | wc -l) camera(s), each retried on its own"
+
+# A camera loop never ends by itself, so one that does is a bug in this script:
+# exit, and systemd starts everything again. set +e around it: `wait -n`
+# returns the exited job's status, and under `set -e` a non-zero one would kill
+# this script before STATUS is ever read.
 set +e
-wait -n "$LAUNCH_PID" "$WATCHDOG_PID"
+# shellcheck disable=SC2086
+wait -n $LOOP_PIDS
 STATUS=$?
 set -e
-say "exiting with $STATUS so the supervisor restarts the stack"
-exit "$STATUS"
+say "a camera loop ended ($STATUS), which it never should; exiting so the supervisor restarts the stack"
+exit 1

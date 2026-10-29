@@ -165,6 +165,81 @@ def test_grace_outlasts_a_cold_start(watchdog):
     assert watchdog.DEFAULT_GRACE_S >= 30.0
 
 
+def _ruling_on(watchdog, last, exit_on_never):
+    """Run Watchdog.check on a stand-in, without a ROS graph."""
+    import time
+
+    class Logger:
+        def info(self, _text):
+            pass
+
+        error = info
+
+    now = time.monotonic()
+    stand_in = types.SimpleNamespace(
+        _grace_s=45.0, _stale_s=8.0, _started=now - 60.0,
+        _last={'overhead': last}, _nagged={'overhead': 0.0},
+        _exit_on_never=exit_on_never, dead=None,
+        get_logger=Logger)
+    keep_going = watchdog.Watchdog.check(stand_in)
+    return keep_going, stand_in.dead
+
+
+def test_watching_all_cameras_a_never_seen_one_does_not_exit(watchdog):
+    """The asymmetry still holds when one watchdog watches every camera."""
+    assert _ruling_on(watchdog, None, exit_on_never=False) == (True, None)
+
+
+def test_watching_one_camera_a_never_seen_one_exits(watchdog):
+    """
+    With --camera, a camera that never publishes is retried too.
+
+    The asymmetry protected the working cameras from a restart. Since
+    2026-10-28 each camera has its own launch and watchdog, so an exit here
+    retries that camera alone and there is nothing else to protect.
+    """
+    assert _ruling_on(watchdog, None, exit_on_never=True) == (False, 'overhead')
+
+
+def test_watching_one_camera_a_stopped_one_exits(watchdog):
+    import time
+    stopped = time.monotonic() - 20.0
+    assert _ruling_on(watchdog, stopped, exit_on_never=True) == (False, 'overhead')
+
+
+# --- one camera per launch --------------------------------------------------
+
+def test_the_launch_file_can_start_one_camera_alone(launch):
+    cameras = launch.usb_cameras(str(REAL_REGISTRY))
+    first = cameras[0]['id']
+    assert [c['id'] for c in launch.only_camera(cameras, first)] == [first]
+
+
+def test_an_unknown_camera_starts_nothing_rather_than_everything(launch):
+    """A typo must not fall back to every camera, which is the old behaviour."""
+    cameras = launch.usb_cameras(str(REAL_REGISTRY))
+    assert launch.only_camera(cameras, 'no_such_camera') == []
+
+
+def test_the_launch_file_declares_the_camera_argument(launch):
+    names = [getattr(entity, 'name', None)
+             for entity in launch.generate_launch_description().entities]
+    assert 'camera' in names
+
+
+def test_the_xml_wrapper_passes_the_camera_through():
+    """run_cameras.sh calls camera.launch.xml, so the argument must reach the .py."""
+    import xml.dom.minidom
+    wrapper = SRC / 'arm_bringup' / 'launch' / 'camera.launch.xml'
+    dom = xml.dom.minidom.parse(str(wrapper))
+    declared = [a.getAttribute('name') for a in dom.getElementsByTagName('arg')
+                if a.hasAttribute('default')]
+    forwarded = [a.getAttribute('name') for a in dom.getElementsByTagName('arg')
+                 if a.getAttribute('value') == '$(var camera)']
+    assert 'camera' in declared
+    assert forwarded == ['camera']
+
+
 # --- the wrapper script -----------------------------------------------------
 
 def test_run_cameras_waits_for_the_address_before_sourcing_station_env():
@@ -217,6 +292,42 @@ def test_the_unit_grants_the_video_group():
     initialize its stream. Measured on the Pi 2026-09-29.
     """
     assert 'SupplementaryGroups=video' in RUN_CAMERAS.read_text(encoding='utf-8')
+
+
+def test_run_cameras_runs_one_launch_and_one_watchdog_per_camera():
+    """
+    Each camera has its own launch and watchdog, so one stopping stops only it.
+
+    The old script ran every camera in one launch and exited when any one
+    stopped, so switching one camera off at the hub blacked out every tile
+    (2026-10-28).
+    """
+    text = RUN_CAMERAS.read_text(encoding='utf-8')
+    assert 'camera.launch.xml source:=usb camera:="$id"' in text
+    assert '"$WATCHDOG" --camera "$id"' in text
+    assert 'camera_loop "$id" "$device" < /dev/null &' in text
+
+
+def test_run_cameras_does_not_wait_for_every_camera_before_starting_any():
+    """A camera missing at start used to hold every other camera back."""
+    text = RUN_CAMERAS.read_text(encoding='utf-8')
+    assert 'wait_for_devices' not in text
+    assert 'missing after' not in text
+
+
+def test_run_cameras_stops_a_camera_by_its_process_group():
+    """
+    SIGTERM to a backgrounded `ros2 launch` ends it without stopping its node.
+
+    mycobot-teleop-investigation.md lesson 33. Signalling the launch alone
+    leaves the old gscam holding the camera when the next round starts it.
+    Rehearsed 2026-10-28 with a stand-in launch: a copy signalling the PID
+    instead of the group left the old driver running.
+    """
+    text = RUN_CAMERAS.read_text(encoding='utf-8')
+    assert 'set -m' in text
+    assert 'kill -TERM -- "-$launch_pid"' in text
+    assert 'kill -KILL -- "-$launch_pid"' in text
 
 
 def test_run_cameras_checks_the_devices_are_openable_not_merely_present():

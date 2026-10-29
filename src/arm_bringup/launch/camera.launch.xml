@@ -64,6 +64,10 @@
   <arg name="pixel_format" default="YUYV"/>
   <arg name="output_encoding" default="rgb8"/>
   <arg name="camera_info_url" default=""/>
+  <!-- usb only: one camera's id starts that camera alone. Empty starts all.
+       scripts/run_cameras.sh runs one launch per camera, so a camera that
+       drops out is retried without stopping the others. -->
+  <arg name="camera" default=""/>
 
   <!-- SIM: the Gazebo bridge, which lives in arm_gazebo and is reached
        through an <include> rather than written out here.
@@ -121,6 +125,7 @@
     <arg name="pixel_format" value="$(var pixel_format)"/>
     <arg name="output_encoding" value="$(var output_encoding)"/>
     <arg name="camera_info_url" value="$(var camera_info_url)"/>
+    <arg name="camera" value="$(var camera)"/>
   </include>
 
   <node pkg="rqt_image_view" exec="rqt_image_view" name="wrist_camera_view"

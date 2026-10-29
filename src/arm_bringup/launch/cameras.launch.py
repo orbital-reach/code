@@ -336,7 +336,27 @@ def _spawn(context, *_args, **_kwargs):
         print('cameras.launch.py: no camera in cameras.yaml has source: usb, '
               'so nothing is started. This is not an error - it is what the '
               'shipped registry says until real cameras are bound to ports.')
+    wanted = value('camera')
+    if wanted:
+        cameras = only_camera(cameras, wanted)
     return [camera_node(camera, options) for camera in cameras]
+
+
+def only_camera(cameras, camera_id):
+    """
+    Keep just one camera, for run_cameras.sh's one-launch-per-camera loop.
+
+    ONE LAUNCH PER CAMERA IS WHAT KEEPS A DROPPED CAMERA FROM TAKING THE OTHERS
+    DOWN. The service used to run every camera in one launch and restart all of
+    it when any one stopped, so switching one off at the hub blacked out every
+    tile (2026-10-28). An id that is not a usb camera starts nothing, loudly,
+    rather than falling back to all of them.
+    """
+    kept = [camera for camera in cameras if camera['id'] == camera_id]
+    if not kept:
+        print(f'cameras.launch.py: camera:={camera_id} is not a usb camera in '
+              'cameras.yaml, so nothing is started.')
+    return kept
 
 
 def generate_launch_description():
@@ -363,5 +383,7 @@ def generate_launch_description():
         DeclareLaunchArgument('exposure_time_absolute', default_value='157'),
         DeclareLaunchArgument('exposure_dynamic_framerate',
                               default_value='false'),
+        # Empty starts every usb camera; an id starts that one only.
+        DeclareLaunchArgument('camera', default_value=''),
         OpaqueFunction(function=_spawn),
     ])

@@ -61,7 +61,7 @@ From then on it starts at boot, and restarts if it stops.
 | USB hub (cameras) | Any time — the service waits for the cameras, and keeps retrying until they appear. |
 | Station GUI | Any time. It tolerates publishers appearing and vanishing. |
 
-**The hub may be switched on before or after the Pi.** `/dev/v4l/by-path/` entries are created on plug and are the same strings either way (verified 2026-09-29 with the Pi up 3 minutes before the hub). `run_cameras.sh` waits up to 30 s for every device `cameras.yaml` names, then exits so systemd tries again 5 s later — so a hub switched on ten minutes late just means the feed starts ten minutes late.
+**The hub may be switched on before or after the Pi.** `/dev/v4l/by-path/` entries are created on plug and are the same strings either way (verified 2026-09-29 with the Pi up 3 minutes before the hub). Since 2026-10-28 `run_cameras.sh` waits for each camera on its own, as long as it takes, and starts each one as soon as its device appears, so a hub switched on ten minutes late just means the feed starts ten minutes late. (Before that it waited up to 30 s for **every** device, then exited and tried again, so one camera switched off at the hub held all of them back.)
 
 ### What the service does that `ros2 launch` alone cannot
 
@@ -84,12 +84,19 @@ ssh orbitalreach@192.168.0.246 'journalctl -u arm-cameras -n 50 --no-pager'
 
 **`systemctl status` alone is not enough, and this is the important part.** `gscam` does **not** exit when its camera is missing: it logs `[FATAL] Failed to initialize gscam stream!` and then runs forever publishing nothing, and `ros2 launch` does not exit when one of its nodes dies either (both measured on this board, 2026-09-29). A supervisor watching processes would call that healthy while the screen is black. So the unit also runs `scripts/camera_watchdog.py`, which watches for `camera_info` — the same signal the GUI judges liveness with, so the two can never disagree.
 
-The watchdog treats two failures differently, on purpose:
+**Each camera is run and retried on its own (2026-10-28).** `run_cameras.sh` runs one loop per camera: wait for its device, start its own `ros2 launch` (`camera:=<id>`) and its own watchdog (`--camera <id>`), and when either stops, stop that camera's whole process group and go round again 5 s later. The other cameras are not touched. A camera that stops publishing, or never starts within 45 s, is retried the same way.
 
-- **A camera that was publishing and stops** → it exits, and systemd restarts the stack. That is a USB reset or a yanked cable, and a restart usually fixes it.
-- **A camera that never publishes at all** → it logs the failure every 60 s and keeps running. A restart does not fix a camera that never worked, and exiting would take the *working* cameras down every few seconds. One dead tile beats every tile flickering.
+It used to be one launch for every camera, and the watchdog restarted the whole stack when any one camera stopped. Switching one camera off at the hub then blacked out every tile, because the restart also waited for the camera that was off. Seen in the journal on 2026-10-28:
 
-So a tile stuck on STANDBY while the others are live means **check the journal** — the watchdog has decided not to thrash on your behalf, and has written down why.
+```
+camera_watchdog: side_left: was publishing, silent for 8.0s. Exiting so the supervisor restarts the stack.
+```
+
+followed by `camera device missing after 30s` every 38 s, with no camera streaming. The operator's verdict: one camera going down should not reset everything, and a full reset is what RESTART CAMERAS is for (it power-cycles the Pi, `remote-power.md` s15).
+
+So a tile stuck on STANDBY while the others are live means **check the journal**: each retry of that camera leaves a line naming it (`<id>: waiting for ...`, `<id>: stopped (...); retrying`).
+
+Rehearsed on the OptiPlex 2026-10-28 with stand-ins (fake devices, a fake launch that leaves its child running on SIGTERM as the real one does, a fake watchdog): one camera unplugged and its watchdog fired, then replugged, and one launch killed outright; each time only that camera restarted and the other kept its PIDs, and a stop left nothing running. A copy that signalled the launch's PID instead of its process group left the old driver running. **Not yet run on the camera Pi.**
 
 ### Triage, cheapest first
 
