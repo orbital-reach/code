@@ -93,7 +93,7 @@ ARM_OFF_REST_FIRST_SCREEN = ('To rest it first, press No, then SWITCH TO REAL '
 # stays there: nobody asked for it to move. Said until the arm reports a HOME
 # move, whichever input asked for it.
 ARM_AT_REST_TEXT = ('The arm is on, in its resting position. Press GO HOME '
-                    'in the ARM VIEW when you are ready to fly.')
+                    'in ARM POSES when you are ready to fly.')
 ARM_POWER_STATUS = {
     arm_power.UNKNOWN: '',
     arm_power.ON: '',
@@ -256,9 +256,9 @@ class ControlPanel(QFrame):
     # again (False), with the ARM VIEW's SWITCH button, and said yes. It
     # asks through switch_screen, below.
     screen_requested = pyqtSignal(bool)
-    # The arm reported a new mode, and its controls are drawn. The ARM VIEW's
-    # GO HOME shows from the first one, as the Go home button here did until
-    # 2026-10-22.
+    # The arm reported a new mode, and its controls are drawn. GO HOME in the
+    # ARM VIEW's ARM POSES is offered from the first one, as the Go home
+    # button here was until 2026-10-22.
     mode_shown = pyqtSignal(str)
 
     def __init__(self, contract=None, scheme=None, parent=None):

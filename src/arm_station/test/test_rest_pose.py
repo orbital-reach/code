@@ -144,9 +144,8 @@ def test_they_are_one_menu_in_the_arm_view_goes_first(ops):
     assert ops.arm_panel.isAncestorOf(ops.poses_button)
     assert ops.poses_button.menu() is ops.poses_menu
     items = [action.text() for action in ops.poses_menu.actions()]
-    # GO HOME left the menu for a button of its own (2026-10-22).
-    assert items == [REST_GO_TEXT, '', HOME_SET_TEXT, REST_SET_TEXT]
-    assert HOME_GO_TEXT not in items
+    # GO HOME was a button of its own 2026-10-22 to 2026-10-29.
+    assert items == [HOME_GO_TEXT, REST_GO_TEXT, '', HOME_SET_TEXT, REST_SET_TEXT]
 
 
 def test_set_asks_for_a_yes_naming_the_tool_then_asks_teleop(ops):

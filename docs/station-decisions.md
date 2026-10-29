@@ -2427,6 +2427,15 @@ CONTROLS' Go home was. It costs the title row 93 px: 676 px with the
 gripper, 895 with the lidar (`station-gui-testing.md` s4, "Lessons from
 D-045 and GO HOME").
 
+**Changed back 2026-10-29, by the operator:** "go home should be with go to
+rest pose under that drop down. it does not make sense for it to get its own
+button when the rest pose doesnt either". GO HOME is the first item of ARM
+POSES again, before GO TO REST POSE, and its title-row button is gone. Still
+not in the CONTROLS. It keeps what the button had: offered on either arm once
+teleop has said its mode, the same HOME press. So ARM POSES is now shown
+whenever GO HOME is offered or the real arm is connected; on the screen arm it
+holds GO HOME alone, because the rest pose and the SETs are the real arm's.
+
 ### D-045 · SWITCH TO SIMULATION leaves the real arm where it is, with a warning and the PIN
 *2026-10-22*
 

@@ -5,7 +5,7 @@ teacher can put it up again between groups. It decides nothing: CHOOSE A
 MISSION only says it was pressed, and `MissionPanel` does the navigating.
 
 **Called "welcome", never "home".** HOME is already the arm's home pose
-(GO HOME in the ARM VIEW), and a mission-pane button with that word on it
+(GO HOME in the ARM VIEW's ARM POSES), and a mission-pane button with that word on it
 would read as one that moves the arm.
 
 The logo is the operator's (2026-10-15), cut from their 1672 x 940 picture

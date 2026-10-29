@@ -32,10 +32,11 @@ always:
     label: Invisible walls
     lit_by: enclosure
 
-  # Go home is not here: it is GO HOME in the ARM VIEW's title row since
+  # Go home is not here: it is GO HOME in the ARM VIEW's ARM POSES since
   # 2026-10-22 (the operator: "go home should also be a button in the 3d arm
-  # view area, not in the control pane"). It presses the same go_home, and
-  # the gamepad's Back still does too.
+  # view area, not in the control pane"; a button of its own there until
+  # 2026-10-29). It presses the same go_home, and the gamepad's Back still
+  # does too.
 
   # Slow / Normal / Fast / Fastest, last so STOP keeps its place. Lit from
   # /arm_teleop/speed like the switches above: the arm says which speed it is

@@ -481,9 +481,9 @@ def main(argv=None) -> int:
         shell.ops_view.rest_set_requested.connect(bridge.request_set_rest)
         shell.ops_view.rest_go_requested.connect(
             lambda: shell.ops_view.control_panel.press('park'))
-        # Home, the same way (D-044): SET in ARM POSES, and GO HOME, its own
-        # button in the ARM VIEW since 2026-10-22, presses HOME, as the
-        # gamepad's Back does. The CONTROLS no longer carry a Go home.
+        # Home, the same way (D-044): SET and GO HOME in ARM POSES. GO HOME
+        # presses HOME, as the gamepad's Back does. The CONTROLS no longer
+        # carry a Go home.
         bridge.home_result.connect(shell.ops_view.show_home_result)
         shell.ops_view.home_set_requested.connect(bridge.request_set_home)
         shell.ops_view.home_go_requested.connect(

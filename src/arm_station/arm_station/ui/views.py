@@ -64,17 +64,17 @@ TOOL_CONFIRM = ('Change what is on the arm to: {name}?\n\n'
                 'stays where it is. Only do this with that tool fitted.')
 # The arm's poses for the tool fitted, its home and its rest, in one menu
 # (D-044): four buttons did not fit the ARM VIEW's title row beside the
-# others. Grown-ups' items, beside the tool, shown only while the real arm
-# is connected. Named "ARM POSES" wherever the station tells someone to
-# pick one of them.
+# others. GO HOME is offered on either arm, once the controls are; the rest
+# and the SETs, grown-ups' items, only while the real arm is connected.
+# Named "ARM POSES" wherever the station tells someone to pick one of them.
 POSES_TEXT = 'ARM POSES'
-POSES_TOOLTIP = ('Send the arm to rest, or make where it is now its home or its '
-                 'rest pose')
-# HOME's pose (D-044). SET makes it where the arm is now, in ARM POSES. GO
-# HOME is its own button in the title row since 2026-10-22, not in the menu:
-# the operator moved it out of the CONTROLS ("go home should also be a button
-# in the 3d arm view area, not in the control pane"). It presses HOME, as
-# the gamepad's Back does, on the screen arm too.
+POSES_TOOLTIP = ('Send the arm home or to rest, or make where it is now its '
+                 'home or its rest pose')
+# HOME's pose (D-044). SET makes it where the arm is now; GO presses HOME,
+# as the gamepad's Back does, on the screen arm too. Both in ARM POSES: GO
+# HOME was a button of its own in the title row from 2026-10-22 to
+# 2026-10-29, when the operator put it back ("it does not make sense for it
+# to get its own button when the rest pose doesnt either").
 HOME_SET_TEXT = 'SET HOME'
 HOME_SET_TOOLTIP = 'Make where the arm is now its home with this tool'
 HOME_GO_TEXT = 'GO HOME'
@@ -225,19 +225,13 @@ class OpsView(QWidget):
         self.lidar_clear_button.setVisible(False)
         self.lidar_clear_button.clicked.connect(self.lidar_clear_requested)
         self.arm_panel.add_header_widget(self.lidar_clear_button)
-        # GO HOME: HOME on /joy, through the panel like every press. Shown
-        # once the controls are, which is once teleop has said its mode, on
-        # either arm (_draw_go_home). Was Go home in the CONTROLS.
-        self.home_button = QPushButton(HOME_GO_TEXT)
-        self.home_button.setObjectName('goHome')
-        self.home_button.setToolTip(HOME_GO_TOOLTIP)
-        self.home_button.clicked.connect(self.home_go_requested)
-        self.home_button.setVisible(False)
-        self.arm_panel.add_header_widget(self.home_button)
-        # ARM POSES (D-044): rest (D-035) and home's SET, shown while the
-        # real arm is connected, GO TO REST POSE live only once teleop has a
-        # pose to go to. GO first, the SETs after a line: they are behind
-        # the PIN. The seams below let a test answer without a dialog.
+        # ARM POSES (D-044): home and rest (D-035). GO HOME is HOME on /joy,
+        # through the panel like every press, offered once the controls are,
+        # which is once teleop has said its mode, on either arm. The rest and
+        # the SETs only while the real arm is connected, GO TO REST POSE live
+        # only once teleop has a pose to go to. The GOs first, the SETs after
+        # a line: they are behind the PIN. The seams below let a test answer
+        # without a dialog.
         self._arm_connected = False
         self._rest_known = False
         # The arrow says it opens; Qt's own indicator is hidden (space.qss).
@@ -252,8 +246,9 @@ class OpsView(QWidget):
             action.setToolTip(tooltip)
             action.triggered.connect(slot)
             return action
+        self.home_go_action = item(HOME_GO_TEXT, HOME_GO_TOOLTIP, self.home_go_requested)
         self.rest_go_action = item(REST_GO_TEXT, REST_GO_TOOLTIP, self.rest_go_requested)
-        self.poses_menu.addSeparator()
+        self.poses_separator = self.poses_menu.addSeparator()
         self.home_set_action = item(HOME_SET_TEXT, HOME_SET_TOOLTIP, self._on_home_set)
         self.rest_set_action = item(REST_SET_TEXT, REST_SET_TOOLTIP, self._on_rest_set)
         self.poses_button.setMenu(self.poses_menu)
@@ -283,8 +278,8 @@ class OpsView(QWidget):
         # P3. Added as its own row rather than taking the ARM VIEW slot,
         # which is where the RViz embed lives (D-018).
         self.control_panel = ControlPanel(contract, scheme)
-        self.control_panel.mode_shown.connect(lambda mode: self._draw_go_home())
-        self._draw_go_home()
+        self.control_panel.mode_shown.connect(lambda mode: self._draw_poses())
+        self._draw_poses()
         self.log_panel = LogStrip()
         # Where a mission is, in the log, so the history reads as a story:
         # which mission, which step, and when it was finished.
@@ -395,14 +390,17 @@ class OpsView(QWidget):
         self._draw_poses()
 
     def _draw_poses(self) -> None:
-        self.poses_button.setVisible(self._arm_connected)
-        self.rest_go_action.setEnabled(self._rest_known)
-
-    def _draw_go_home(self) -> None:
-        """GO HOME is shown while the controls are: a panel that can send,
-        and an arm that has said its mode."""
+        """GO HOME is offered while the controls are: a panel that can send,
+        and an arm that has said its mode. The rest of the menu while the
+        real arm is connected. The button while either has anything."""
         panel = self.control_panel
-        self.home_button.setVisible(panel.ready and panel.mode is not None)
+        can_go_home = panel.ready and panel.mode is not None
+        self.home_go_action.setVisible(can_go_home)
+        for action in (self.rest_go_action, self.poses_separator,
+                       self.home_set_action, self.rest_set_action):
+            action.setVisible(self._arm_connected)
+        self.rest_go_action.setEnabled(self._rest_known)
+        self.poses_button.setVisible(can_go_home or self._arm_connected)
 
     def _tool_name(self) -> str:
         return REST_TOOL_WORDS.get(self._tool, self._tool or 'no tool')

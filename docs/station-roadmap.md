@@ -513,7 +513,7 @@ music between missions and the teacher call are left alone
 the method `/joy` button 4 is reserved for, does nothing on it.
 
 **Called "welcome", never "home".** The controls already say "Go home" for
-the arm's home pose (GO HOME in the ARM VIEW since 2026-10-22), and a HOME
+the arm's home pose (GO HOME in the ARM VIEW's ARM POSES), and a HOME
 button in the mission pane would read as one that moves the arm.
 
 The logo is `resources/branding/orbital_reach_logo.png`, cut from the user's
@@ -1904,6 +1904,11 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
     before ARM POSES. Shown on either arm once teleop says its mode. The same
     HOME press; the gamepad's Back is unchanged. Costs the title row 93 px (676
     with the gripper, 895 with the lidar). Tests and offscreen renders only.
+  - [x] **GO HOME back in ARM POSES** (2026-10-29, asked by the operator: "it
+    does not make sense for it to get its own button when the rest pose doesnt
+    either"): first in the menu again, its own button gone. Still offered on
+    either arm once teleop says its mode, so on the screen arm the menu holds
+    GO HOME alone. Tests only; not rendered, not built into install.
 - [x] **SHUT DOWN, built** (2026-10-12, D-025): one red button in the mission
   pane's top-right corner (first in the CONTROLS header; moved at the operator's
   request) that, after a Yes/No, turns the real arm off (parking first, until D-043), then the camera
