@@ -13,6 +13,8 @@ from PyQt5.QtWidgets import (QMainWindow, QMessageBox, QSplitter,
 from arm_station.control import gamepad as gp
 from arm_station.health import codes
 from arm_station.lights import plan as lights_plan
+from arm_station.power import arm_sequence as arm_states
+from arm_station.power import sequence as camera_states
 from arm_station.power import shutdown as sd
 from arm_station.ui import pin_dialog
 from arm_station.ui.shutdown_page import ShutdownPage
@@ -39,6 +41,63 @@ SHUTDOWN_CLOSES_NOW = 'The station closes.'
 # The icon switches the arm and the camera Pi back on (D-026).
 SHUTDOWN_NEXT_TIME = ('Opening the station next time switches them back on '
                       'by itself.')
+
+# When something is busy as SHUT DOWN is pressed (D-051): what each one is
+# doing, and the two ways on. A busy node would ignore a plain request, so
+# SHUT DOWN either waits for it or forces it.
+BUSY_TITLE = 'Shut down: something is still busy'
+BUSY_INTRO = 'Something is still busy, so SHUT DOWN cannot start straight away:'
+BUSY_WORDS = {
+    sd.ARM: {
+        arm_states.UNKNOWN: 'The real arm has not said yet whether it is on.',
+        arm_states.CHECKING: 'The real arm is checking its power.',
+        arm_states.STOPPING: 'The real arm is switching off.',
+        arm_states.STARTING: ('The real arm is switching on. This takes about '
+                              'two minutes.'),
+        arm_states.CONNECTING: 'The station is connecting to the real arm.',
+        arm_states.TO_SCREEN: 'The station is switching to the arm on the screen.',
+        arm_states.CHANGING_TOOL: 'The real arm is changing its tool.',
+    },
+    sd.CAMERAS: {
+        camera_states.UNKNOWN: 'The camera computer has not said yet whether it is on.',
+        camera_states.CHECKING: 'The camera computer is getting ready to restart.',
+        camera_states.STOPPING: 'The camera computer is shutting down.',
+        camera_states.WAKING: 'The camera computer is switching on.',
+        camera_states.BOOTING: ('The camera computer is starting up. This takes '
+                                'about a minute.'),
+    },
+    sd.LIGHTS: {
+        lights_plan.UNKNOWN: 'The room lights have not said yet whether they are on.',
+        lights_plan.POWERING_ON: 'The room lights are switching on.',
+        lights_plan.POWERING_OFF: 'The room lights are switching off.',
+    },
+}
+BUSY_SOMETHING = 'Something is switching.'
+WAIT_TEXT = 'WAIT, THEN SHUT DOWN'
+FORCE_TEXT = 'FORCE SHUT DOWN'
+CANCEL_TEXT = 'Cancel'
+BUSY_WAIT = (f'{WAIT_TEXT}: the station shuts each one down as soon as it '
+             'has finished. Nothing is cut short.')
+BUSY_FORCE = (f'{FORCE_TEXT}: stops what they are doing and switches their '
+              'power off now.')
+# SHUT DOWN has asked for the PIN since D-032, whichever way it goes.
+BUSY_PIN = 'Either way, the station PIN comes next.'
+# The choices the busy box returns.
+CHOSE_WAIT = 'wait'
+CHOSE_FORCE = 'force'
+
+# A forced shut down's confirmation (D-051).
+FORCE_TITLE = 'Force shut down'
+FORCE_ASK = 'Force the station off now?'
+FORCE_WHAT = ('Whatever the arm, the camera computer and the lights are doing '
+              'is stopped, and their power is switched off. Each computer is '
+              'still asked to shut down first, for up to a minute and a '
+              'half; if it cannot, its power is cut anyway, which can damage '
+              'its memory card.')
+FORCE_ARM = ('The real arm goes limp where it is: if it is not resting it may '
+             'fall and damage itself. Keep hands clear of it.')
+FORCE_CLOSES = ('Then the station closes. Whatever could not be switched off '
+                'is shown first.')
 
 # The game controller's on/off events (D-027), as MISSION LOG lines. Going
 # quiet while on is a WARN: someone was flying with it.
@@ -130,12 +189,20 @@ class ShellController:
         # TURN ARM OFF asks, and the cameras through their panel's signal.
         # The lights (D-030) have no panel: station_app points
         # ask_lights_off at the bridge where lights.toml names their plug.
+        # A forced SHUT DOWN (D-051) asks each power node for its forced off;
+        # station_app points these at the bridge. The lights have none: their
+        # node takes a request whenever it comes, so they are asked as ever.
         panel = self.ops_view.control_panel
         self.ask_lights_off = lambda: None
+        self.ask_arm_force_off = lambda: None
+        self.ask_cameras_force_off = lambda: None
         self.shutdown = sd.StationShutdown({
             sd.ARM: lambda: panel.switch_arm(False),
             sd.CAMERAS: self.cameras_view.panel.power_off_requested.emit,
             sd.LIGHTS: lambda: self.ask_lights_off(),
+        }, force={
+            sd.ARM: lambda: self.ask_arm_force_off(),
+            sd.CAMERAS: lambda: self.ask_cameras_force_off(),
         })
         self._on_closed = on_closed or (lambda: None)
         self._closed = False
@@ -146,6 +213,8 @@ class ShellController:
         for window in self.windows:
             window.shutdown_page.back_requested.connect(self._back_from_shutdown)
             window.shutdown_page.close_requested.connect(self._close)
+            window.shutdown_page.force_requested.connect(
+                lambda: self.force_shutdown())
 
     def _build(self, layout: str) -> list[StationWindow]:
         if layout == 'single_window':
@@ -230,23 +299,88 @@ class ShellController:
     # --- SHUT DOWN (D-025) -----------------------------------------------------
 
     def request_shutdown(self) -> bool:
-        """Ask, then switch off what is on, then close. False if not started."""
+        """Ask, then switch off what is on, then close. False if not started.
+
+        Something busy is never a reason to refuse (D-051): the operator is
+        told what, and chooses to wait for it or to force it.
+        """
         if not self.shutdown.can_start():
             return False
+        blockers = self.shutdown.blockers()
+        choice = CHOSE_WAIT
+        if blockers:
+            choice = self._ask_when_busy(self.busy_text(blockers))
+            if choice not in (CHOSE_WAIT, CHOSE_FORCE):
+                return False
+        force = choice == CHOSE_FORCE
         if not pin_dialog.require(self.windows[0] if self.windows else None,
-                                  'shut the station down'):
+                                  'force the station off' if force
+                                  else 'shut the station down'):
             return False
-        if not self._confirm_shutdown(self.shutdown.plan()):
+        confirmed = (self._confirm_force(self.shutdown.plan()) if force
+                     else self._confirm_shutdown(self.shutdown.plan()))
+        if not confirmed:
             return False
-        # The box ran the event loop, so a node may have got busy while it
-        # was up: then nothing starts, and no page is left with no run.
-        if not self.shutdown.start():
+        # A node may have got busy while the boxes were up: a plain run then
+        # waits for it, which is what it would have been told.
+        if not self.shutdown.start(force=force):
             return False
         for window in self.windows:
             window.set_shutting_down(True)
         self._shutdown_timer.start(SHUTDOWN_CHECK_MS)
         self._draw_shutdown()
         return True
+
+    def force_shutdown(self) -> bool:
+        """FORCE SHUT DOWN on the page: the run under way, or the one that
+        failed, made a forced one. PIN and a yes first. False if not."""
+        if not self.shutdown.phase_any() or self.shutdown.forced:
+            return False
+        if not pin_dialog.require(self.windows[0] if self.windows else None,
+                                  'force the station off'):
+            return False
+        if not self._confirm_force(self.shutdown.plan_left()):
+            return False
+        if not self.shutdown.force():
+            return False
+        self._shutdown_timer.start(SHUTDOWN_CHECK_MS)
+        self._draw_shutdown()
+        return True
+
+    def busy_text(self, blockers) -> str:
+        """The busy box: what each busy one is doing, and the two ways on."""
+        lines = [BUSY_INTRO]
+        for device in blockers:
+            words = BUSY_WORDS[device].get(self.shutdown.report(device), BUSY_SOMETHING)
+            lines.append(f'  \u2022 {words}')
+        return '\n\n'.join(['\n'.join(lines), BUSY_WAIT, BUSY_FORCE, BUSY_PIN])
+
+    def force_text(self, plan) -> str:
+        """A forced shut down's confirmation."""
+        parts = [FORCE_ASK, FORCE_WHAT]
+        if sd.ARM in plan:
+            parts.append(FORCE_ARM)
+        parts += [FORCE_CLOSES, SHUTDOWN_NEXT_TIME]
+        return '\n\n'.join(parts)
+
+    def _ask_when_busy(self, text) -> str:
+        box = QMessageBox(QMessageBox.Warning, BUSY_TITLE, text,
+                          parent=self.windows[-1])
+        wait = box.addButton(WAIT_TEXT, QMessageBox.AcceptRole)
+        force = box.addButton(FORCE_TEXT, QMessageBox.DestructiveRole)
+        cancel = box.addButton(CANCEL_TEXT, QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec_()
+        clicked = box.clickedButton()
+        return (CHOSE_WAIT if clicked is wait
+                else CHOSE_FORCE if clicked is force else None)
+
+    def _confirm_force(self, plan) -> bool:
+        answer = QMessageBox.warning(
+            self.windows[-1], FORCE_TITLE, self.force_text(plan),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return answer == QMessageBox.Yes
 
     def shutdown_text(self, plan) -> str:
         """The confirmation, saying only what this station will switch off."""
@@ -288,7 +422,8 @@ class ShellController:
             window.shutdown_page.draw(self.shutdown)
         if not self.shutdown.running:
             self._shutdown_timer.stop()
-        if self.shutdown.finished:
+        # A forced run that could not switch everything off says so first.
+        if self.shutdown.finished and self.shutdown.failure is None:
             self._close()
 
     def _back_from_shutdown(self) -> None:

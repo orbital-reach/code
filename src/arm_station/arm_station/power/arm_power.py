@@ -19,6 +19,10 @@ resting, until SWITCH TO REAL ARM is pressed (D-039).
     /station/arm/screen_request  std_msgs/Bool    in   true = fly the arm on the
                                                        screen, false = the real arm
                                                        again (D-028); volatile too
+    /station/arm/force_off       std_msgs/Empty   in   SHUT DOWN's forced off
+                                                       (D-051): interrupts what
+                                                       runs, cuts the plug;
+                                                       volatile too
     /station/arm/tool_request    std_msgs/String  in   a tool from power/tool.py:
                                                        restart the stack with it on
                                                        the flange (D-031); volatile
@@ -29,7 +33,9 @@ resting, until SWITCH TO REAL ARM is pressed (D-039).
 
 **The request topic must never be latched**, for the camera node's reason: a
 latched request would be replayed to every new subscriber, so restarting this
-node would switch the arm. A request that arrives while one runs is ignored.
+node would switch the arm. A request that arrives while one runs is ignored,
+except the forced off, which interrupts it at its next wait (D-051): a call
+already blocking - a stack swap, a chip-tool run - finishes first.
 
 What it does and why is in power/arm_sequence.py; the decision is D-024; the
 measurements are docs/mycobot-hardware.md section 13.
@@ -49,7 +55,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Empty, String
 import yaml
 
 from arm_station.health.assessment import DEFAULT_REQUIRED_CONTROLLERS
@@ -189,7 +195,8 @@ class ArmLink:
         node.create_subscription(Bool, '/magnet/state', self._on_magnet_state,
                                  LATCHED)
 
-    # --- time, interruptible so the node can quit mid-sequence ---------------
+    # --- time, interruptible so the node can quit, or force the arm off,
+    # mid-sequence (`stop_event` is the node's interrupt, D-051) ------------
 
     def now(self) -> float:
         return time.monotonic()
@@ -376,15 +383,21 @@ class ArmPower(Node):
                 'arm is resting')
 
         self._stop = threading.Event()
+        # Set by stop() and by a forced off: the sequence running stops at
+        # its next wait (ArmLink.sleep raises Stopped).
+        self._interrupt = threading.Event()
         self._requested = threading.Event()
         # ('power', on) or ('screen', on): the latest request, run next.
         self._wanted = None
+        # SHUT DOWN's forced off (D-051): asked, and running.
+        self._force_wanted = False
+        self._forcing = False
         # Whether this node put the station on the screen arm (D-028).
         self._screen = False
         plug = MatterPlug(plug_node, plug_endpoint, self.get_logger(),
                           name="the arm's plug")
         self._link = ArmLink(self, plug, host, user, stack_script, park,
-                             math.radians(tolerance_deg), self._stop)
+                             math.radians(tolerance_deg), self._interrupt)
         self._link.tool = end_effector
         self._state = None
         self._failed_at = None
@@ -395,6 +408,8 @@ class ArmPower(Node):
                                  self._on_request, REQUEST)
         self.create_subscription(Bool, '/station/arm/screen_request',
                                  self._on_screen_request, REQUEST)
+        self.create_subscription(Empty, '/station/arm/force_off',
+                                 self._on_force_off, REQUEST)
         self._tool_pub = self.create_publisher(String, '/station/arm/tool', LATCHED)
         self.create_subscription(String, '/station/arm/tool_request',
                                  self._on_tool_request, REQUEST)
@@ -420,6 +435,15 @@ class ArmPower(Node):
 
     def _on_tool_request(self, msg) -> None:
         self._ask(('tool', str(msg.data)))
+
+    def _on_force_off(self, msg) -> None:
+        if self._forcing:
+            self.get_logger().info('arm power: already forcing off')
+            return
+        self.get_logger().warning('arm power: FORCED OFF requested')
+        self._force_wanted = True
+        self._interrupt.set()
+        self._requested.set()
 
     def _on_park_result(self, msg) -> None:
         if msg.data != 'SET':
@@ -459,7 +483,10 @@ class ArmPower(Node):
                 self._requested.clear()
                 if self._stop.is_set():
                     return
-                if not self._serve(self._wanted):
+                if self._force_wanted:
+                    if not self._force_off():
+                        return
+                elif not self._serve(self._wanted):
                     return
             else:
                 self._monitor()
@@ -514,12 +541,27 @@ class ArmPower(Node):
             lambda io, report: seq.change_tool(io, report, screen=screen),
             f'the tool changed to {tool}')
 
+    def _force_off(self) -> bool:
+        """SHUT DOWN's forced off (D-051). False if the node is quitting."""
+        self._forcing = True
+        self._force_wanted = False
+        self._interrupt.clear()
+        try:
+            return self._sequence(seq.force_off, 'forcing the arm off')
+        finally:
+            self._forcing = False
+
     def _sequence(self, run, what) -> bool:
         """Run one of arm_sequence's sequences. False if the node is quitting."""
         self.get_logger().info(what)
         try:
             last = run(self._link, self._report)
         except seq.Stopped:
+            if not self._stop.is_set():
+                # A forced off interrupted it; _run starts that next.
+                self.get_logger().warning(
+                    f'interrupted during {self._state} for a forced off')
+                return True
             if self._state in seq.BUSY:
                 self.get_logger().error(
                     f'stopped during {self._state}; the arm may be left '
@@ -546,6 +588,7 @@ class ArmPower(Node):
 
     def stop(self) -> None:
         self._stop.set()
+        self._interrupt.set()
         self._requested.set()
         self._worker.join(timeout=3.0)
 

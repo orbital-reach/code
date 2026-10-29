@@ -259,6 +259,14 @@ class StationBridge(QObject):
         self._arm_power_pub = self._node.create_publisher(
             Bool, '/station/arm/power_request',
             QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
+        # SHUT DOWN's forced offs (D-051), volatile for the same reason: a
+        # replay would cut a plug whenever its node restarted.
+        self._arm_force_pub = self._node.create_publisher(
+            Empty, '/station/arm/force_off',
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
+        self._camera_force_pub = self._node.create_publisher(
+            Empty, '/station/camera_pi/force_off',
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
         # The arm on the screen while the real one stays on (D-028). Volatile
         # for the same reason: a replay would move the real arm to rest.
         self._screen_pub = self._node.create_publisher(
@@ -493,6 +501,20 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._arm_power_pub.publish(Bool(data=bool(on)))
+
+    def request_arm_force_off(self) -> None:
+        """Ask arm_power to force the real arm off (D-051): it interrupts
+        what it is doing and cuts the plug. It answers on /station/arm/power."""
+        if self._node is None:
+            return
+        self._arm_force_pub.publish(Empty())
+
+    def request_camera_pi_force_off(self) -> None:
+        """Ask camera_pi_power to force the camera Pi off (D-051). It answers
+        on /station/camera_pi/power, or not."""
+        if self._node is None:
+            return
+        self._camera_force_pub.publish(Empty())
 
     def request_screen(self, to_screen: bool) -> None:
         """Ask arm_power for the arm on the screen (True) or the real arm

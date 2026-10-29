@@ -52,6 +52,7 @@ down at once.
 """
 
 from arm_station.power.sequence import ShutdownRefused, Stopped  # noqa: F401
+from arm_station.power.sequence import try_halt
 
 # The states this reports, which are also what /station/arm/power carries.
 # Stable codes, never words: the GUI looks up what to say (contracts s3).
@@ -122,6 +123,11 @@ PLUG_TRIES = 3
 FELL_BACK_TO_MOCK = 3
 
 POLL_S = 2.0
+
+# How long SHUT DOWN's forced off waits for the arm's computer, told to
+# halt, to go quiet before cutting it anyway (D-051). The shutdown took it
+# off the network in 12.3-12.9 s (s13); this is that with a margin.
+FORCE_STOP_TIMEOUT_S = 30.0
 
 
 def _wait_for(condition, timeout_s, io) -> bool:
@@ -213,6 +219,39 @@ def turn_off(io, report) -> str:
     if not _switch(io, False):
         # Halted with its servos still powered and holding: harmless, but
         # say so, because the plug is not doing what it was asked.
+        return say(FAILED_NO_PLUG)
+    return say(OFF)
+
+
+def force_off(io, report) -> str:
+    """SHUT DOWN's forced off (D-051): the arm's plug cut, whatever the arm is doing.
+
+    The node interrupts whatever it was running first: a power-on half way,
+    a stack swap, a plain off. Nothing moves the arm, and it falls where it
+    is if it is not resting. Unlike turn_off, the station's stack is left
+    as it is: the station closes after a SHUT DOWN, and that stops it. A
+    computer that answers is asked to halt, with FORCE_STOP_TIMEOUT_S and
+    the settle to do it, after the tool lets go; then the plug is cut
+    whether it halted or not. A silent one, booting or hung, is cut at once:
+    the cases turn_off refuses as FAILED_SILENT. Never cut is a plug that
+    cannot be read, or one that is off while the computer answers. `io` as
+    for turn_off.
+    """
+    def say(state):
+        report(state)
+        return state
+
+    say(STOPPING)
+    plug_on = io.plug_is_on()
+    if plug_on is None:
+        return say(FAILED_NO_PLUG)
+    if not plug_on:
+        return say(FAILED_NO_PLUG if io.answers() else OFF)
+    if io.answers():
+        if io.stack_mode() == 'real':
+            io.release_tool()
+        try_halt(io, FORCE_STOP_TIMEOUT_S, HALT_SETTLE_S)
+    if not _switch(io, False):
         return say(FAILED_NO_PLUG)
     return say(OFF)
 

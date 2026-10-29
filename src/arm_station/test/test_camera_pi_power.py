@@ -416,7 +416,7 @@ class QuietLog:
     def info(self, *_):
         pass
 
-    warn = error = info
+    warn = warning = error = info
 
 
 def test_one_chip_tool_at_a_time_and_it_never_holds_the_lock(tmp_path, monkeypatch):
@@ -510,3 +510,103 @@ def test_the_click_asks_first(panel, monkeypatch):
     monkeypatch.setattr(panel, '_confirm_restart', lambda: True)
     panel.restart_button.click()
     assert asked == [True]
+
+
+# --- SHUT DOWN's forced off (D-051) ------------------------------------------
+
+def test_force_halts_a_pi_that_answers_then_cuts():
+    pi = FakePi()
+    last, states = run_with(power.force_off, pi)
+    assert last == power.OFF and states[0] == power.STOPPING
+    assert pi.calls == ['read', 'shutdown', 'off']
+
+
+def test_force_cuts_a_pi_that_will_not_halt():
+    for pi in (FakePi(refuses=True), FakePi(halts_after=1e9)):
+        states = []
+        assert power.force_off(pi, states.append) == power.OFF
+        assert pi.calls[-1] == 'off'
+        assert pi.t < power.STOP_TIMEOUT_S + power.HALT_SETTLE_S
+
+
+def test_force_cuts_a_silent_pi_at_once():
+    pi = FakePi(up=False)
+    last, _ = run_with(power.force_off, pi)
+    assert last == power.OFF and pi.calls == ['read', 'off']
+
+
+def test_force_never_cuts_a_plug_it_cannot_read_or_one_powering_nothing():
+    for pi, last in ((FakePi(plug_reads=False), power.FAILED_NO_WAKER),
+                     (FakePi(plug_on=False), power.FAILED_NO_WAKER),
+                     (FakePi(plug_on=False, up=False), power.OFF)):
+        states = []
+        assert power.force_off(pi, states.append) == last
+        assert 'off' not in pi.calls
+        assert set(states) <= power.STATES
+
+
+def test_force_reports_a_plug_that_will_not_switch():
+    pi = FakePi(up=False, failing_switches=power.PLUG_TRIES)
+    assert power.force_off(pi, [].append) == power.FAILED_NO_WAKER
+
+
+def test_a_forced_off_interrupts_the_boot_and_cuts(monkeypatch):
+    """CameraPiPower's real loop, with no ROS: built without Node.__init__."""
+    import time
+    from arm_station.power import camera_pi_power as node_module
+
+    class Link:
+        def __init__(self, interrupt):
+            self._interrupt = interrupt
+
+        def sleep(self, seconds):
+            if self._interrupt.wait(seconds):
+                raise power.Stopped()
+
+        def answers(self):
+            return False
+
+    def slow_wake(io, report):
+        report(power.BOOTING)
+        io.sleep(1000)
+        report(power.UP)
+
+    def force_off(io, report):
+        io.sleep(0.01)
+        report(power.STOPPING)
+        return report(power.OFF)
+
+    monkeypatch.setattr(power, 'wake', slow_wake)
+    monkeypatch.setattr(power, 'force_off', force_off)
+    node = object.__new__(node_module.CameraPiPower)
+    node.get_logger = lambda: QuietLog()
+    node._wake_on_start = True
+    node._stop = threading.Event()
+    node._interrupt = threading.Event()
+    node._requested = threading.Event()
+    node._wanted = power.restart
+    node._force_wanted = False
+    node._forcing = False
+    node._state = None
+    node._failed_at = None
+    node._lock = threading.Lock()
+    states = []
+    node._pub = type('Pub', (), {'publish': lambda _, msg: states.append(msg.data)})()
+    node._link = Link(node._interrupt)
+    worker = threading.Thread(target=node._run, daemon=True)
+    node._worker = worker
+    worker.start()
+
+    def wait_until(condition):
+        end = time.monotonic() + 5.0
+        while time.monotonic() < end and not condition():
+            time.sleep(0.01)
+        return condition()
+    try:
+        assert wait_until(lambda: node._state == power.BOOTING)
+        node._on_force_off()
+        assert wait_until(lambda: node._state == power.OFF), states
+        assert power.UP not in states
+    finally:
+        node.stop()
+    assert not worker.is_alive()

@@ -824,3 +824,173 @@ def test_any_other_tool_sends_nothing(tool):
     node, link = _link(tool)
     link.release_tool()
     assert node.published == []
+
+
+# --- SHUT DOWN's forced off (D-051) ------------------------------------------
+
+def forced(arm):
+    last = seq.force_off(arm, arm.report)
+    assert set(arm.states) <= seq.STATES
+    return last
+
+
+def test_force_halts_a_computer_that_answers_then_cuts():
+    arm = FakeArm()
+    assert forced(arm) == seq.OFF
+    assert arm.calls == ['read', 'shutdown', 'off']
+    assert not arm.cut_while_up, 'cut before the halt it asked for settled'
+    assert arm.released_after == ['read'], 'the tool did not let go first'
+
+
+def test_force_cuts_a_computer_that_will_not_halt():
+    arm = FakeArm(refuses=True)
+    assert forced(arm) == seq.OFF
+    assert arm.calls[-1] == 'off'
+
+
+def test_force_cuts_one_that_never_goes_quiet_after_its_wait():
+    arm = FakeArm(halts_after=1e9)
+    assert forced(arm) == seq.OFF
+    assert arm.t >= seq.FORCE_STOP_TIMEOUT_S
+    assert arm.t < seq.STOP_TIMEOUT_S + seq.HALT_SETTLE_S
+
+
+def test_force_cuts_a_silent_computer_on_a_live_plug_at_once():
+    """What turn_off refuses as FAILED_SILENT: booting or hung."""
+    arm = FakeArm(up=False)
+    assert forced(arm) == seq.OFF
+    assert arm.calls == ['read', 'off']
+
+
+def test_force_never_cuts_a_plug_it_cannot_read_or_one_powering_nothing():
+    arm = FakeArm(plug_reads=False)
+    assert forced(arm) == seq.FAILED_NO_PLUG and 'off' not in arm.calls
+    arm = FakeArm(plug_on=False)
+    assert forced(arm) == seq.FAILED_NO_PLUG and 'off' not in arm.calls
+    arm = FakeArm(plug_on=False, up=False)
+    assert forced(arm) == seq.OFF and 'off' not in arm.calls
+
+
+def test_force_reports_a_plug_that_will_not_switch():
+    arm = FakeArm(up=False, failing_switches=seq.PLUG_TRIES)
+    assert forced(arm) == seq.FAILED_NO_PLUG
+
+
+def test_force_leaves_the_stack_alone():
+    """The station closes after a SHUT DOWN; that stops it."""
+    arm = FakeArm()
+    forced(arm)
+    assert not [c for c in arm.calls if c.startswith('swap:')]
+
+
+class InterruptibleLink:
+    """Just enough of ArmLink for the node's loop: a sleep that honours the
+    interrupt, as ArmLink.sleep does, and an idle arm for the monitor."""
+
+    def __init__(self, interrupt):
+        self._interrupt = interrupt
+
+    def sleep(self, seconds):
+        if self._interrupt.wait(seconds):
+            raise seq.Stopped()
+
+    def stack_mode(self):
+        return 'mock'
+
+    def answers(self):
+        return False
+
+
+class QuietLog:
+    def info(self, *_):
+        pass
+
+    warning = warn = error = info
+
+
+def bare_node(monkeypatch, power_on_start):
+    """An ArmPower with its real loop and request handling, and no ROS: built
+    without Node.__init__, so nothing is published or pinged."""
+    import threading
+    from arm_station.power import arm_power as node_module
+    node = object.__new__(node_module.ArmPower)
+    node.get_logger = lambda: QuietLog()
+    node._power_on_start = power_on_start
+    node._stop = threading.Event()
+    node._interrupt = threading.Event()
+    node._requested = threading.Event()
+    node._wanted = None
+    node._force_wanted = False
+    node._forcing = False
+    node._screen = False
+    node._state = None
+    node._failed_at = None
+    node._lock = threading.Lock()
+    node.states = []
+    node._pub = type('Pub', (), {'publish': lambda _, msg: node.states.append(msg.data)})()
+    node._link = InterruptibleLink(node._interrupt)
+    return node
+
+
+def wait_until(condition, timeout=5.0):
+    import time
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if condition():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def test_a_forced_off_interrupts_the_power_on_and_cuts(monkeypatch):
+    import threading
+
+    def slow_wake(io, report):
+        report(seq.STARTING)
+        io.sleep(1000)
+        report(seq.ON_SCREEN)
+
+    forced = []
+
+    def force_off(io, report):
+        forced.append(True)
+        io.sleep(0.01)          # its own waits work: the interrupt was cleared
+        report(seq.STOPPING)
+        return report(seq.OFF)
+
+    monkeypatch.setattr(seq, 'wake', slow_wake)
+    monkeypatch.setattr(seq, 'force_off', force_off)
+    node = bare_node(monkeypatch, power_on_start=True)
+    worker = threading.Thread(target=node._run, daemon=True)
+    node._worker = worker
+    worker.start()
+    try:
+        assert wait_until(lambda: node._state == seq.STARTING)
+        node._on_request(type('Msg', (), {'data': False})())
+        assert node._wanted is None, 'a plain request was taken while busy'
+        node._on_force_off(None)
+        assert wait_until(lambda: node._state == seq.OFF), node.states
+        assert forced == [True]
+        assert seq.ON_SCREEN not in node.states, 'the power-on carried on'
+    finally:
+        node.stop()
+    assert not worker.is_alive()
+
+
+def test_stopping_the_node_is_not_taken_for_a_forced_off(monkeypatch):
+    import threading
+
+    def slow_wake(io, report):
+        report(seq.STARTING)
+        io.sleep(1000)
+
+    forced = []
+    monkeypatch.setattr(seq, 'wake', slow_wake)
+    monkeypatch.setattr(seq, 'force_off', lambda io, report: forced.append(True))
+    node = bare_node(monkeypatch, power_on_start=True)
+    worker = threading.Thread(target=node._run, daemon=True)
+    node._worker = worker
+    worker.start()
+    assert wait_until(lambda: node._state == seq.STARTING)
+    node.stop()
+    assert not worker.is_alive() and forced == []

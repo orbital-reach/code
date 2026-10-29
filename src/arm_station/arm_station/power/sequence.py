@@ -81,6 +81,11 @@ PLUG_TRIES = 3
 
 POLL_S = 2.0
 
+# How long SHUT DOWN's forced off waits for a Pi told to halt to go quiet,
+# before cutting it anyway (D-051). ESTIMATED: a clean shutdown took 8 s on
+# 2026-10-11, so this is a margin, not a measurement.
+FORCE_STOP_TIMEOUT_S = 30.0
+
 
 class ShutdownRefused(Exception):
     """The shutdown was definitely not carried out: SSH or sudo said no.
@@ -225,3 +230,47 @@ def wake(io, report) -> str:
     if _wait_for(io.answers, BOOT_TIMEOUT_S, io):
         return say(UP)
     return say(FAILED_BOOT)
+
+
+def try_halt(io, stop_timeout_s, settle_s) -> bool:
+    """Ask a computer that answers to halt, and give it `stop_timeout_s` to
+    go quiet and `settle_s` more to finish. True if it went quiet and stayed
+    so; False if it refused, never went quiet, or came back. Never fails:
+    a forced off cuts either way, and this is only its last courtesy."""
+    try:
+        io.shutdown()
+    except ShutdownRefused:
+        return False
+    if not _wait_for(lambda: not io.answers(), stop_timeout_s, io):
+        return False
+    io.sleep(settle_s)
+    return not io.answers()
+
+
+def force_off(io, report) -> str:
+    """SHUT DOWN's forced off (D-051): the camera Pi off, whatever it is doing.
+
+    The node interrupts whatever it was running before this starts. A Pi
+    that answers is still asked to halt, and given FORCE_STOP_TIMEOUT_S and
+    the settle to do it, because a clean halt is its card's best chance;
+    then the plug is cut whether it halted or not. A silent Pi, booting
+    or hung, is cut at once. What is never cut is a plug that cannot be
+    read, or one that is off while the Pi answers: it is powered from
+    somewhere else, and cutting would do nothing. `io` and `report` as for
+    restart().
+    """
+    def say(state):
+        report(state)
+        return state
+
+    say(STOPPING)
+    plug_on = io.plug_is_on()
+    if plug_on is None:
+        return say(FAILED_NO_WAKER)
+    if not plug_on:
+        return say(FAILED_NO_WAKER if io.answers() else OFF)
+    if io.answers():
+        try_halt(io, FORCE_STOP_TIMEOUT_S, HALT_SETTLE_S)
+    if not _switch(io, False):
+        return say(FAILED_NO_WAKER)
+    return say(OFF)

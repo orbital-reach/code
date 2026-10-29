@@ -13,12 +13,16 @@ off (D-025).
 
     /station/camera_pi/restart   std_msgs/Empty   in   volatile, never latched
     /station/camera_pi/shutdown  std_msgs/Empty   in   volatile, never latched
+    /station/camera_pi/force_off std_msgs/Empty   in   SHUT DOWN's forced off
+                                                        (D-051); volatile too
     /station/camera_pi/power     std_msgs/String  out  transient-local; a code
                                                         from power/sequence.py
 
 **The request topics must never be latched.** A latched request would be
 replayed to every new subscriber, so restarting this node would restart the
-Pi, or turn it off. A request that arrives while one is running is ignored.
+Pi, or turn it off. A request that arrives while one is running is ignored,
+except the forced off, which interrupts it at its next wait (D-051): a call
+already blocking - an ssh, a chip-tool run - finishes first.
 
 What the restart does and why is in power/sequence.py. What it needs outside
 this repo, once per machine, is in docs/remote-power.md sections 14 and 15:
@@ -71,7 +75,8 @@ class PiLink:
         self._stop = stop_event
         self._log = log
 
-    # --- time, interruptible so the node can quit mid-restart --------------
+    # --- time, interruptible so the node can quit, or force the Pi off,
+    # mid-restart (`stop_event` is the node's interrupt, D-051) -------------
 
     def now(self) -> float:
         return time.monotonic()
@@ -138,11 +143,17 @@ class CameraPiPower(Node):
             self.declare_parameter('wake_on_start', False).value)
 
         self._stop = threading.Event()
+        # Set by stop() and by a forced off: the sequence running stops at
+        # its next wait (PiLink.sleep raises Stopped).
+        self._interrupt = threading.Event()
         self._requested = threading.Event()
+        # SHUT DOWN's forced off (D-051): asked, and running.
+        self._force_wanted = False
+        self._forcing = False
         # What the last request asked for: sequence.restart or shut_down.
         self._wanted = sequence.restart
         self._link = PiLink(pi_host, f'{pi_user}@{pi_host}', plug_node,
-                            plug_endpoint, self._stop, self.get_logger())
+                            plug_endpoint, self._interrupt, self.get_logger())
         self._state = None
         self._failed_at = None
         self._lock = threading.Lock()
@@ -154,6 +165,8 @@ class CameraPiPower(Node):
         self.create_subscription(Empty, '/station/camera_pi/shutdown',
                                  lambda msg: self._on_request(sequence.shut_down),
                                  REQUEST)
+        self.create_subscription(Empty, '/station/camera_pi/force_off',
+                                 lambda msg: self._on_force_off(), REQUEST)
         self._report(sequence.UNKNOWN)
 
         # Pings and SSH block for seconds, so they run here rather than in a
@@ -167,6 +180,15 @@ class CameraPiPower(Node):
             self.get_logger().info('already under way; ignoring a request')
             return
         self._wanted = run
+        self._requested.set()
+
+    def _on_force_off(self) -> None:
+        if self._forcing:
+            self.get_logger().info('already forcing the camera Pi off')
+            return
+        self.get_logger().warning('camera Pi: FORCED OFF requested')
+        self._force_wanted = True
+        self._interrupt.set()
         self._requested.set()
 
     def _report(self, state) -> None:
@@ -188,11 +210,24 @@ class CameraPiPower(Node):
                 # again here so that quitting can never start a restart.
                 if self._stop.is_set():
                     return
-                if not self._sequence(self._wanted):
+                if self._force_wanted:
+                    if not self._force_off():
+                        return
+                elif not self._sequence(self._wanted):
                     return
             else:
                 self._monitor()
             self._requested.wait(MONITOR_S)
+
+    def _force_off(self) -> bool:
+        """SHUT DOWN's forced off (D-051). False if the node is quitting."""
+        self._forcing = True
+        self._force_wanted = False
+        self._interrupt.clear()
+        try:
+            return self._sequence(sequence.force_off)
+        finally:
+            self._forcing = False
 
     def _sequence(self, run) -> bool:
         """Run one of power/sequence.py's sequences. False if the node is quitting."""
@@ -200,6 +235,11 @@ class CameraPiPower(Node):
         try:
             run(self._link, self._report)
         except sequence.Stopped:
+            if not self._stop.is_set():
+                # A forced off interrupted it; _run starts that next.
+                self.get_logger().warning(
+                    f'interrupted during {self._state} for a forced off')
+                return True
             if self._state in (sequence.STOPPING, sequence.WAKING):
                 self.get_logger().error(
                     f'stopped during {run.__name__}; the camera Pi may be left '
@@ -215,6 +255,7 @@ class CameraPiPower(Node):
 
     def stop(self) -> None:
         self._stop.set()
+        self._interrupt.set()
         self._requested.set()
         self._worker.join(timeout=3.0)
 

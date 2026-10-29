@@ -453,6 +453,9 @@ def main(argv=None) -> int:
         # the control panel's arm_power_requested, below.
         shell.cameras_view.panel.power_off_requested.connect(
             bridge.request_camera_pi_shutdown)
+        # And SHUT DOWN's forced offs (D-051), which only the shell asks for.
+        shell.ask_arm_force_off = bridge.request_arm_force_off
+        shell.ask_cameras_force_off = bridge.request_camera_pi_force_off
         # TURN ARM ON / OFF the same way: the panel asks, arm_power answers,
         # and the button is drawn from the answer (D-024).
         bridge.arm_power_changed.connect(shell.set_arm_power)

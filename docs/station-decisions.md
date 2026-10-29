@@ -2838,4 +2838,74 @@ that explains what is going on and gives the option to either way for the
 processes to finish, or force shutdown, which maybe requires the password if
 pressed".
 
-*Stub: claims the number. The entry follows with the change.*
+**What greyed it out:** `StationShutdown.can_start` refused while any power
+node (arm, camera Pi, lights) was in a busy state or had not reported yet,
+because `arm_power` and `camera_pi_power` ignore a request that arrives
+while they run one. The icon switches the arm and the camera Pi on as it
+opens (D-026), so SHUT DOWN was grey for about the first two minutes of
+every session; when something hung, until that node's own timeouts ran
+out; and for good if a node died before its first report, leaving its
+state UNKNOWN.
+
+- **Never greyed.** Pressed with nothing busy, it is as before: the PIN,
+  the Yes/No, the run. Pressed with something busy, a box first says what
+  each busy one is doing, in plain words (`shell.BUSY_WORDS`), and offers
+  three buttons: WAIT, THEN SHUT DOWN, FORCE SHUT DOWN and Cancel (the
+  default). Then the PIN either way, which SHUT DOWN has asked for since
+  D-032, then its own confirmation.
+- **WAIT holds, it does not refuse.** A plain run asks each device in turn
+  as before; a device whose node is busy when its turn comes is HOLDING,
+  shown as "Waiting for it to finish first" plus the node's own words, and
+  is asked the moment its node reports anything not busy. One that finishes
+  OFF is skipped. A hold waits as long as a switching device may
+  (`LIMIT_S`), the node's own worst case. A plain run's first failure still
+  stops it.
+- **FORCE asks each node for a forced off**, on new volatile topics
+  `/station/arm/force_off` and `/station/camera_pi/force_off`
+  (`std_msgs/Empty`). The node interrupts what it is running at its next
+  wait (`Stopped`, as when it quits) and runs `force_off`: the plug is read;
+  a computer that answers is still asked to halt (the ssh has 30 s), with
+  30 s to go quiet and the usual 30 s settle, after the magnet lets go:
+  90 s at most. Then the plug is cut
+  whether it halted or not. A silent computer on a live plug, booting or
+  hung, is cut at once: the case plain off refuses as `FAILED_SILENT`
+  (D-024's rule, overridden here on purpose, behind the PIN and a warning).
+  Never cut: a plug that cannot be read, or one that is off while the
+  computer answers. The arm's stack is left alone: the station closes after
+  and that stops it. The lights have no forced off: their node takes a
+  request whenever it comes.
+- **A forced run goes on past a failure**, so as much as can be is off, and
+  each device has a limit above its node's worst case (`FORCE_LIMIT_S`:
+  600, 480 and 360 s, held by `test_station_shutdown.py`), including the
+  one blocking call a node may have to finish before it notices the
+  interrupt: a stack swap (180 s) or a plug switch's three `chip-tool`
+  tries. It closes the station only if everything went off; otherwise its
+  page says what did not, with BACK TO THE STATION and CLOSE ANYWAY.
+- **The page offers it too.** While a plain run waits or switches, and
+  after its failure, the shutdown page shows FORCE SHUT DOWN (the PIN and
+  the force warning again), which forces what is not yet off. While a
+  forced run runs, CLOSE ANYWAY, so nothing can trap the operator on the
+  page.
+
+**Rejected:**
+- *Forcing without the PIN.* The operator suggested it "maybe" needs it,
+  and SHUT DOWN already asks for it on every press; a force is the harsher
+  of the two.
+- *Cutting every plug at once, with no halt.* A computer cut while it
+  writes can corrupt its card, and the halt costs 90 s at most.
+- *Killing the blocking call the node is in.* Killing `arm_stack.sh`
+  mid-swap or `chip-tool` mid-command could leave a plug or the stack half
+  done; waiting for it costs at most about three minutes (the swap's 180 s
+  timeout), inside the limit.
+
+**Not run on the hardware.** Tests (the run, the page, both `force_off`
+sequences against the fake arm and Pi, and both nodes' real request loops
+interrupted mid-boot without ROS) and an offscreen render of the box and
+the page. Negative controls on a copy: each of an interrupt taken as
+quitting, a forced run stopping at a failure, no hold, and no halt before
+the cut failed the tests aimed at it.
+
+**Would be overturned by:** a forced off that damages a card in practice
+(then a longer halt wait, or no force for the camera Pi); or operators
+reaching for FORCE when WAIT would have done (then FORCE only on the page,
+after a wait has run a while).

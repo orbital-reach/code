@@ -1915,6 +1915,14 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
   Pi (halted, plug OFF), then closes the station; opening the icon switches the
   camera Pi back on (`wake_on_start`). Headless, and end to end against fake
   power nodes only. Evidence below.
+  - [x] **Never greyed out: wait or force** (2026-10-29, D-051, asked by the
+    operator): pressed while something is busy, a box says what and offers
+    WAIT, THEN SHUT DOWN or FORCE SHUT DOWN, then the PIN. WAIT holds each busy
+    device until its node finishes; FORCE interrupts the nodes, tries a halt
+    for up to a minute, and cuts the plugs. The page offers FORCE while it
+    waits. Tests and offscreen renders; not built into install.
+  - [ ] Not run on the hardware: SHUT DOWN pressed while the icon is still
+    switching the arm on, both ways.
 - [x] **The icon switches the arm and the camera Pi on as it is clicked**
   (2026-10-12, D-026): both power nodes start before the relay and the stack;
   each touches only a plug that reads OFF; the arm then stays at rest until

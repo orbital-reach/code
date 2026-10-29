@@ -90,9 +90,11 @@ intended to land on button 4 as reserved.
 | `/station/starfield` | `visualization_msgs/MarkerArray` (the ARM VIEW's stars, ns `starfield`, in `base_link`) | transient-local, depth 1, sent once | the GUI's bridge (`ros/starfield.py`); only `station_arm.rviz` subscribes. A look on trial, user request 2026-10-13 |
 | `/station/camera_pi/restart` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI |
 | `/station/camera_pi/shutdown` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (SHUT DOWN) |
+| `/station/camera_pi/force_off` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (FORCE SHUT DOWN, D-051) |
 | `/station/camera_pi/power` | `std_msgs/String` | transient-local, depth 1 | `camera_pi_power` |
 | `/station/arm/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI; later a physical control panel |
 | `/station/arm/screen_request` | `std_msgs/Bool` (true = fly the arm on the screen, false = the real arm) | reliable, depth 1, **volatile** | the GUI (D-028) |
+| `/station/arm/force_off` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (FORCE SHUT DOWN, D-051) |
 | `/station/arm/power` | `std_msgs/String` | transient-local, depth 1 | `arm_power` |
 | `/station/lidar/clear` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (CLEAR SCAN); `arm_lidar`'s `cloud_builder` answers by emptying `/lidar/cloud` |
 | `/station/lidar/step_mode` | `std_msgs/Bool` (true = Step & scan) | transient-local, depth 1 | the GUI (D-031); `cloud_builder` keeps only still scans while true |
@@ -133,6 +135,15 @@ state topics alone, one device at a time, and closes the GUI when both report
 its plug is OFF, and `arm_power` with `power_on_start:=true`, which does the
 same for the arm (D-026); both start before the stack.
 `test_station_shutdown.py` holds the order and the rules.
+
+**Since D-051 (2026-10-29) a busy node is waited for or forced**, never a
+reason to grey SHUT DOWN out. A plain run holds a device whose node is busy
+and asks it once its state is anything not busy. FORCE SHUT DOWN asks
+`/station/arm/force_off` and `/station/camera_pi/force_off` instead, also
+never latched, because a replay would cut a plug whenever its node
+restarted. Each node takes it even while it runs something else,
+interrupts that, and reports as ever on its state topic; a forced run
+counts `OFF` however it was reached. The lights are asked the plain way.
 
 The two `arm` topics are TURN ARM ON / TURN ARM OFF (D-024), on the same
 pattern: the request is never latched, the state is one code from
