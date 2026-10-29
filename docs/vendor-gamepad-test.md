@@ -278,3 +278,32 @@ Tested 2026-10-28: the argument checks (99, 0, `x`, a missing number, an
 unknown flag: each refused, exit 2), and `--check` on the arm, which with
 the F310 on the OptiPlex reported only the missing gamepad. **Not yet tried:**
 a full run through this launcher, and the refusal for a busy serial port.
+
+## 10. Lessons (2026-10-28)
+
+- **The OptiPlex has no `pip`**, so section 3's `pip download` cannot run
+  there (`/usr/bin/python3: No module named pip`). A wheel is a zip file:
+  fetch it from PyPI's JSON API with `curl`, check its sha256 against the
+  same JSON, and `unzip` it into the stick's `pylib/`. That is what
+  `pip install --target` does for a wheel, and nothing touches the arm.
+- **pygame over SSH needed only `SDL_VIDEODRIVER=dummy`.** The pad's events
+  arrived with no window and without
+  `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS`.
+- **Every run ends in a traceback, and that is the clean ending.** Under
+  `timeout -s INT 180` both runs printed the line below and exit 124, and no
+  `stop on exit failed` after it, which is EDIT 4's `stop()` succeeding:
+  ```
+  KeyboardInterrupt
+  ```
+- **Read the registers before writing them back.** The doc said joint1 was
+  P 40 / D 64 and joint2 D 64 (rows 13-14), and the full read agreed. It
+  also showed registers 13 and 38 off the factory table on joints 4-6, which
+  neither hardware doc nor the investigation notebook mentioned (`mycobot-hardware.md` s12). Untouched; only a full
+  read would have shown them.
+- **Ask for the observations before the next change, not after.** The runs
+  on the old gains have no per-run notes because the gains were changed
+  before anyone wrote down what A, B and C looked like. Once the registers
+  move, those runs cannot be repeated as they were.
+- **Hold the pad and the stick to one machine per step.** The F310 has to be
+  in the arm for A and B and in the OptiPlex for C. Say which at every
+  step; `--check` (section 9) names a missing pad.

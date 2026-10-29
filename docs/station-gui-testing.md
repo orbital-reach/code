@@ -2340,6 +2340,54 @@ px more than the row (its 8 px margins either side): a first draft of the
 script read the drawer's `minimumSizeHint()` and got 599 and 818, which
 matched nothing above until the margins were seen.
 
+### Lessons from the Fastest speed level (2026-10-28)
+
+Fastest (D-022, amended) added `/joy` button 19, past the contract's
+`num_buttons: 19`.
+
+**The button count is written down in eight places, and the contract is
+only one of them.** Adding index 19 meant changing `num_buttons` in
+`joy_contract.yaml`, `NUM_BUTTONS` in `keyboard_teleop.py`, the test
+harness's own `NUM_BUTTONS` in `test_set_topics.py`, two `[0] * 19` in
+`test_control_panel.py`, and three `19`s in `test_joy_frame.py`. The harness
+one was the surprise: it was **18**, sized to what that file pressed, so
+pressing button 19 died in the harness, not in the node:
+
+```
+IndexError: array assignment index out of range
+```
+
+`test_head_mode.py` (14) and `test_park.py` (19) build their own too, and
+are fine only because they never press past their size. Before adding a
+button, list them all, with the count as it is now (20 since Fastest):
+`grep -rnE "NUM_BUTTONS|num_buttons|\* 20\b|== 20\b" src`. It also lists
+unrelated 20s (the arm's speed 20, test data); read the list, do not count it.
+
+**A cross-package test reads the OTHER package's installed copy.**
+`test_control_panel.py::test_the_speed_words_are_the_arms_and_the_contracts`
+imports `arm_teleop.cartesian_teleop`, and run from `src/arm_station` that is
+`install/arm_teleop`, which did not have Fastest yet. It failed on a correct
+change. The same trap as "Your shell and the icon can import different
+copies" above, across a package line: for a change that spans `arm_teleop`
+and `arm_station`, run the station's tests with
+`PYTHONPATH=<ws>/src/arm_teleop:$PYTHONPATH` until both are built, and check
+`arm_teleop.__file__` once.
+
+**A layout test that lights one level checks one level.**
+`test_the_lit_choice_is_no_wider_than_the_others` lit Normal only, and the
+risk was "Fastest" lit, the longest word in bold. Measured offscreen at the
+station's 1260x350, in the theme: "Fastest" needs 68 px of its 84. The test
+now lights every level and also asserts each button's `sizeHint()` fits its
+width. Negative control: the same measurement with the label made "Fastest
+of all the speeds" read 194 px needed against 204 given, CLIPPED.
+
+**A peer's private stack runs from `install/` too.** At the end, another
+session had a `robot.launch` and a private twin (`claude_probe_93`) running
+from `install/`, and uncommitted `arm_station` files in the tree. The build
+was left to after it, so Fastest was committed but NOT built into the
+install that day. Check `ps -C cartesian_teleop,ros2` as well as
+`git status` before a build.
+
 ## 5. What the Pi actually has
 
 ```

@@ -3209,6 +3209,12 @@ hunts. Every setting starts from `--pose` (before 2026-10-08 each started where 
 `fe fe 05 52 <servo> <register> <value> fa` → `fe fe 03 52 01 fa`.
 `scripts/mycobot_servo_params.py` exits 2 whenever any register differs from
 the factory table (address 81 always does), so its exit code is not a failure.
+**Two more differ from the table, read 2026-10-28** (the full read before
+rows 13-14 were undone): register 13 reads 80 on joints 4 and 5 (table 70),
+and register 38 reads 200 on joints 4, 5 and 6 (table 1). Register 81 reads
+10 on all six (table 1). Nobody here has written any of them; whether they
+came that way or the table is wrong for these servos is not known. Left as
+they are.
 
 ## 13. Power from a Matter plug, and what a cold boot does (2026-10-11)
 

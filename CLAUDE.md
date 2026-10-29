@@ -303,6 +303,14 @@ check that CLAUDE.md held 13 changed lines read 12. The edit had
 lengthened an added line rather than added one. It stopped before
 staging, and the staged insertions total, still 184, showed nothing
 had gone in.
+Three more on 2026-10-28 (the vendor-gamepad session). Two stopped before
+writing: `', 50)' not in` a run-B copy fired on the two `send_angles(..., 50)`
+pose buttons the edit meant to keep (forbid the call you changed, not the
+number), and `SPEED_FASTEST` counted 6 for 4, a comment's "FASTEST" taken for
+the token. The third wrote: `t.rstrip('\\n') + '\\n' + add` in a quoted
+heredoc put a line holding a literal `\n` into `vendor-gamepad-test.md`.
+The quoted-heredoc trap above, in a string rather than a pattern, and no
+assert stood in its way; `cat -A` on the join caught it before the commit.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 
