@@ -1,7 +1,9 @@
 # Elephant's own gamepad script on our arm: a smoothness comparison
 
 > **STATUS: FORWARD-LOOKING INTENT, written 2026-10-28 on the WSL2 dev
-> machine, which cannot reach the arm.** Nothing here has been run. What is
+> machine, which cannot reach the arm.** Section 3 (nothing on the arm) was
+> done on the OptiPlex the same evening: results in section 8. Nothing on the
+> arm has been run. What is
 > EMPIRICAL is only what was read: the vendor script's source (fetched from
 > GitHub 2026-10-28 and read in full) and our own notes on the arm. Every
 > "expected" below is a guess until the OptiPlex checks it.
@@ -176,3 +178,32 @@ power switch, that the relay and station are stopped, and what is excluded
   the change** and its number quoted afterwards, with an undo (for a
   `--target` or `--user` install: remove the folder or `pip uninstall`).
 - Update this file's STATUS banner from FORWARD-LOOKING to what happened.
+
+## 8. Results so far
+
+**Section 3, on the OptiPlex, 2026-10-28 (evening). Nothing touched the arm.**
+
+- **3.1, the diff.** Upstream `main` fetched again: every differing hunk is
+  the header comment or an `ARM_WS EDIT` (1 to 4). Section 2 holds. The
+  triggers' `-1` is safe: `RELEASE_AXIS` and `POWER_AXIS` are only compared
+  with `event.axis`, never passed to `get_axis`.
+- **3.2, the arm's pymycobot.** The 4.0.4b5 wheel from the backup tarball,
+  imported on its own path (`pymycobot.__version__` read `4.0.4b5`):
+  `MyCobot280` has every method the script calls, namely `jog_coord`, `stop`,
+  `send_angles`, `set_gripper_state`, `set_basic_output`, `power_on` and
+  `release_all_servos`. They come from `CommandGenerator` (`generate.py`),
+  where `jog_coord` takes speed 1 to 100.
+- **3.3, pygame.** The OptiPlex has no `pip` (`/usr/bin/python3: No module
+  named pip`), so the commands in 3.3 do not run here. PyPI does have
+  `pygame-2.5.2-cp38-cp38-manylinux_2_17_aarch64.manylinux2014_aarch64.whl`
+  (and 2.6.1). It was fetched with `curl`, checked against PyPI's sha256, and
+  unzipped into a `pylib` folder, which is the same as `pip install --target`
+  for a wheel. That folder is 42 MB. The wheel needs glibc 2.17; the arm is
+  Ubuntu 20.04 (2.31). Whether it actually imports on the arm is **not yet
+  known**.
+- **Staged for the stick** (FAT32, label ARMTEST; it was not plugged in, so
+  everything sits in a scratch folder on the OptiPlex, outside the repo):
+  `pylib/`, the script, a run-B copy `mycobot_vendor_handle_f310_speed20.py`
+  (all 12 `jog_coord` speeds 50 changed to 20, counted; the two
+  `send_angles(..., 50)` pose buttons left at 50), and `pad_read.py` for 4b
+  (prints axes, buttons and hat, opens no serial port).
