@@ -1,9 +1,9 @@
 # Elephant's own gamepad script on our arm: a smoothness comparison
 
-> **STATUS: FORWARD-LOOKING INTENT, written 2026-10-28 on the WSL2 dev
-> machine, which cannot reach the arm.** Section 3 (nothing on the arm) was
-> done on the OptiPlex the same evening: results in section 8. Nothing on the
-> arm has been run. What is
+> **STATUS: MIXED.** Sections 1-7 are the plan, written 2026-10-28 on the
+> WSL2 dev machine. Section 8 is EMPIRICAL: everything in it was run on the
+> OptiPlex and the arm the same evening, and the comparison's result is the
+> operator's, by eye. Section 9 is how to show the vendor scheme again. What is
 > EMPIRICAL is only what was read: the vendor script's source (fetched from
 > GitHub 2026-10-28 and read in full) and our own notes on the arm. Every
 > "expected" below is a guess until the OptiPlex checks it.
@@ -30,7 +30,7 @@ say little**, because a fast joint is smooth either way. So:
 | Run | What it is | Answers |
 |---|---|---|
 | A | the script as shipped, speed 50 | what Elephant's own scheme looks like |
-| B | the same script, the `50` in each `jog_coord` changed to `20` (see 5) | the like-for-like with ours; the number that bears on the group's question |
+| B | the same script, the `50` in each `jog_coord` changed to `20` (see 5) | the nearest to ours; the number that bears on the group's question. **Not like-for-like (corrected 2026-10-28):** our 20 is the speed byte `mycobot_bridge` sends with every `send_angles` (about 30 deg/s per joint), and the station's Slow/Normal/Fast change the step per tick, not that byte; the vendor's 20 is `jog_coord`'s firmware jog rate, never measured. Equal numbers, not equal motion |
 | C | our station, same moves, same pose, same eye | the thing being compared |
 
 What the speed number means in deg/s for `jog_coord` is **not measured**. Do
@@ -52,6 +52,7 @@ a fresh download and `diff` (section 3).
 | 2 | serial port `/dev/ttyTHS1` at 1000000, not the Pi's `/dev/ttyAMA0` | that is the port this arm has (`mycobot-hardware.md`). The `get_port_list` import is dropped with it |
 | 3 | `RELEASE_AXIS` and `POWER_AXIS` set to -1 | on the F310 under Linux, axes 2 and 5 are the triggers. Squeezed fully, the vendor code calls `release_all_servos()`: **the arm goes limp** |
 | 4 | `mc.stop()` in a `finally` at exit | their loop has no exit path. Ctrl-C mid-jog would leave the firmware jogging |
+| 5 | `--speed N` (1-50, default 50) for every `jog_coord`; added 2026-10-28 after the runs | to show the scheme at other speeds (section 9). The pose buttons keep 50 |
 
 **Not changed on purpose:** the jog and stop logic, the speed 50, the D-pad,
 the gripper buttons, and their busy loop (no sleep, so it spins a core of the
@@ -66,7 +67,7 @@ step 4b below checks it.
 
 ## 3. On the OptiPlex, before the arm (nothing here touches it)
 
-1. `git pull`, then confirm the script is the vendor's plus four edits:
+1. `git pull`, then confirm the script is the vendor's plus its marked edits (four then, five since section 9):
    ```bash
    curl -sSfL -o /tmp/orig.py https://raw.githubusercontent.com/elephantrobotics/pymycobot/main/demo/handle_control/myCobot280_handle_control.py
    diff /tmp/orig.py scripts/mycobot_vendor_handle_f310.py
@@ -228,3 +229,52 @@ from the OptiPlex. Nothing was sent to the servo bus.**
   WOULD have released every servo: EDIT 3 is needed. What was not recorded
   is which physical stick direction gave which axis; the order is the
   kernel's (`gamepad.md` s2), and the first jog of run A shows it.
+
+**The runs, 2026-10-28 (evening), on the operator's pasted approvals.**
+
+- **A** (speed 50) and **B** (speed 20): the vendor script, started from the
+  OptiPlex over SSH with `timeout -s INT 180`, the F310 in the arm. Each ran
+  its full 180 s and ended on the interrupt with no `stop on exit failed`
+  line, and the port was free afterwards. The servo gains were then joint1
+  P 40 / D 64 and joint2 D 64 (`mycobot-hardware.md` s1, rows 13-14).
+- **C**: the station, SWITCH TO REAL ARM, the F310 on the OptiPlex, Point
+  the head. Same gains.
+- **The gains back to factory** (rows 13-14 undone; a full read of all six
+  joints before and after differed in those three registers only), and the
+  station driven again.
+- **The result, the operator's words:** "the factory gains worked the best",
+  and "with factory gains, [our control scheme] performs at similar jitter to
+  the vendor control scheme". So, to the group's question: **on factory gains
+  our scheme jitters about as much as Elephant's own; the jitter is not
+  something our streaming adds.** By eye, not recorded per run: no
+  per-run notes on A, B and C were taken, the vendor script was not re-run on
+  factory gains, and which station speed level was used is not written down.
+- **Kept:** the factory gains, "for now" (the operator, 2026-10-28).
+
+## 9. Showing the vendor scheme again
+
+```bash
+scripts/vendor_gamepad_demo.sh               # jog speed 50, the vendor's
+scripts/vendor_gamepad_demo.sh --speed 20    # any whole number 1-50
+scripts/vendor_gamepad_demo.sh --check       # the checks only; nothing runs
+```
+
+Before it: the ARMTEST stick and the F310 (switch on X) in the **arm's**
+USB, and the station closed or on SWITCH TO SIMULATION. It checks those over
+SSH and says which is missing, copies this checkout's
+`scripts/mycobot_vendor_handle_f310.py` onto the stick, and runs it there.
+**Ctrl-C stops it**, and the script sends `stop()` as it exits. Driving: push
+a stick all the way to start a jog, and let it back to centre to stop.
+Section 4's hazards all apply: no enclosure, and LB/RB swing the arm at 50 to
+a fixed pose from wherever it is.
+
+`--speed` is `ARM_WS EDIT 5` in the script: every `jog_coord` uses it. It
+stops at 50, the vendor's own, because what the numbers mean in mm/s or
+deg/s has never been measured. The pose buttons stay at 50. The stick's
+`mycobot_vendor_handle_f310_speed20.py` (run B) is superseded by
+`--speed 20`.
+
+Tested 2026-10-28: the argument checks (99, 0, `x`, a missing number, an
+unknown flag: each refused, exit 2), and `--check` on the arm, which with
+the F310 on the OptiPlex reported only the missing gamepad. **Not yet tried:**
+a full run through this launcher, and the refusal for a busy serial port.

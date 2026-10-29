@@ -6,6 +6,19 @@
 # It is meant to run ON the arm's Jetson (python3.8, pymycobot 4.0.4b5),
 # with the Logitech F310 (switch on X) in the arm's USB port, and with our
 # relay and the station stack stopped: it opens /dev/ttyTHS1 itself.
+# ARM_WS EDIT 5: --speed N, the jog speed every jog_coord below is sent at
+# (the vendor's is a fixed 50). Read before anything else, so a bad value
+# never opens the serial port. 1-50: 50 is the vendor's own, and what
+# jog_coord's numbers mean in mm/s or deg/s has never been measured, so
+# nothing above it is offered. The two pose buttons stay at the vendor's 50.
+import argparse
+_args = argparse.ArgumentParser(description="Elephant's F310 jog script, ARM_WS copy")
+_args.add_argument('--speed', type=int, default=50, help='jog speed, 1-50 (vendor: 50)')
+JOG_SPEED = _args.parse_args().speed
+if not 1 <= JOG_SPEED <= 50:
+    _args.error('--speed must be 1-50, got %d' % JOG_SPEED)
+print("jog speed %d" % JOG_SPEED)
+
 import pygame
 import sys
 import time
@@ -128,21 +141,21 @@ def joy_handler():
             flag = True
             previous_state[axis] = value
             if axis == AXIS_MAP['y'] and value == -1.00:
-                mc.jog_coord(2, 1, 50)
+                mc.jog_coord(2, 1, JOG_SPEED)
             elif axis == AXIS_MAP['y'] and value == 1.00:
-                mc.jog_coord(2, 0, 50)
+                mc.jog_coord(2, 0, JOG_SPEED)
             if axis == AXIS_MAP['x'] and value == 1.00:
-                mc.jog_coord(1, 0, 50)
+                mc.jog_coord(1, 0, JOG_SPEED)
             elif axis == AXIS_MAP['x'] and value == -1.00:
-                mc.jog_coord(1, 1, 50)
+                mc.jog_coord(1, 1, JOG_SPEED)
             if axis == AXIS_MAP['z'] and value == 1.00:
-                mc.jog_coord(3, 1, 50)
+                mc.jog_coord(3, 1, JOG_SPEED)
             elif axis == AXIS_MAP['z'] and value == -1.00:
-                mc.jog_coord(3, 0, 50)
+                mc.jog_coord(3, 0, JOG_SPEED)
             if axis == AXIS_MAP['rz'] and value == 1.00:
-                mc.jog_coord(6, 1, 50)
+                mc.jog_coord(6, 1, JOG_SPEED)
             elif axis == AXIS_MAP['rz'] and value == -1.00:
-                mc.jog_coord(6, 0, 50)
+                mc.jog_coord(6, 0, JOG_SPEED)
             # Axis RELEASE_AXIS for servo release
             elif axis == RELEASE_AXIS and value == 1.00:
                 mc.release_all_servos()
@@ -176,13 +189,13 @@ def joy_handler():
     elif event.type == pygame.JOYHATMOTION:
         hat_value = joystick.get_hat(0)
         if hat_value == (0, -1):
-            mc.jog_coord(4, 0, 50)
+            mc.jog_coord(4, 0, JOG_SPEED)
         elif hat_value == (0, 1):
-            mc.jog_coord(4, 1, 50)
+            mc.jog_coord(4, 1, JOG_SPEED)
         elif hat_value == (-1, 0):
-            mc.jog_coord(5, 1, 50)
+            mc.jog_coord(5, 1, JOG_SPEED)
         elif hat_value == (1, 0):
-            mc.jog_coord(5, 0, 50)
+            mc.jog_coord(5, 0, JOG_SPEED)
         if hat_value != (0, 0):
             hat_pressed = True
         else:
