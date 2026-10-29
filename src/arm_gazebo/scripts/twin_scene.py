@@ -484,7 +484,7 @@ class TwinScene(Node):
                 raise sim_scenes.EditError(
                     'The simulation can add: ' + ', '.join(k.label for k in offered) + '.')
             thing = world.add(kind, rgba if r.color.a > 0 else None, (r.x, r.y),
-                              r.colour_name)
+                              r.colour_name, z=float(getattr(r, 'z', 0.0)))
             if not self._make_thing(thing):
                 world.remove(thing.name)
                 return False, "The simulation couldn't add it.", ''

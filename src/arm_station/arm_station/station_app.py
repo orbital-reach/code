@@ -361,6 +361,7 @@ def main(argv=None) -> int:
         # its feed reaches the layout as all let go, so a program dropped
         # mid-move lets go at once and the log says it stopped.
         code_input = None
+        block_code = None
         code_layout = open_gamepad_layout(contract, 'code', 'block code')
         if code_layout is not None:
             from PyQt5.QtWidgets import QMessageBox
@@ -495,6 +496,11 @@ def main(argv=None) -> int:
         scenes.station_started()
         screen_views = ScreenArmViews(show_group(camera_registry.GROUP_SIMULATION),
                                       show_group(camera_registry.GROUP_CAMERAS))
+        if block_code is not None:
+            # BLOCK CODE switches to the simulation itself, through SWITCH TO
+            # SIMULATION's own PIN and warning, and shows its views (D-050).
+            block_code.ask_screen = shell.ops_view.request_screen
+            block_code.show_simulation = show_group(camera_registry.GROUP_SIMULATION)
         bridge.arm_power_changed.connect(screen_views.arm_power_changed)
         # The restart button asks; camera_pi_power answers with a state, and
         # the button is drawn from that answer alone.

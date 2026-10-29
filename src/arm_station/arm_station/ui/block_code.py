@@ -8,9 +8,16 @@ program's feed while it is off.
 s8). On a station that can have the real arm (run_station.sh's
 ARM_STATION_REAL_ARM; assumed where nothing says), it switches on only
 while arm_power reports ON_SCREEN, and switches itself off
-the moment the station leaves the screen. It never switches the station to
-the simulation itself: that is SWITCH TO SIMULATION, behind its PIN and
-warning (D-045).
+the moment the station leaves the screen.
+
+**Pressed with the real arm connected, it switches to the simulation
+first** (the operator, 2026-10-29: "clicking block code should
+automatically switch to sim view as necessary - even if it requires a
+passcode"). It asks exactly as SWITCH TO SIMULATION does, its PIN and its
+warning (D-045), and once arm_power reports ON_SCREEN it comes on by
+itself. Refused, nothing changes. **Coming on, it turns the cameras window
+to SIMULATION**: the program's scene, the grid and the things are in the
+twin, which runs only while those views show.
 
 Switching it on also starts TurboWarp, where it is installed and not
 already open, on the starter project with the arm's blocks in it
@@ -31,6 +38,8 @@ TOOLTIP_OFF = 'Stop block programs moving the arm'
 TITLE = 'Block code'
 SAID_SCREEN_ONLY = ('Block code flies the arm on the screen only.\n\n'
                     'Press SWITCH TO SIMULATION first, then BLOCK CODE.')
+# While SWITCH TO SIMULATION, asked for by this button, is under way.
+WAITING_TEXT = 'STARTING BLOCK CODE'
 SAID_NO_TURBOWARP = ('Block code is on, but TurboWarp is not installed on '
                      'this computer, so there is nothing to make programs in.'
                      '\n\ndocs/block-coding.md says how to install it.')
@@ -49,6 +58,12 @@ class BlockCode(QObject):
         self.launcher = launcher
         self.on = False
         self.arm_power = None
+        # Seams, set by station_app: SWITCH TO SIMULATION's own ask (PIN,
+        # warning; True if it went ahead), and the cameras window turned to
+        # SIMULATION. None: neither is done.
+        self.ask_screen = None
+        self.show_simulation = None
+        self.waiting = False        # for the screen arm this button asked for
         self.button = QPushButton(ON_TEXT)
         self.button.setObjectName('blockCode')
         self.button.clicked.connect(self.toggle)
@@ -67,15 +82,35 @@ class BlockCode(QObject):
         self.arm_power = state
         if self.on and not self.on_screen():
             self._set(False)
+        if self.waiting:
+            if self.on_screen():
+                self.waiting = False
+                self._start()
+            elif state != arm_sequence.TO_SCREEN:
+                # The switch did not happen (it failed, or another button
+                # took the arm elsewhere): stop waiting for it.
+                self.waiting = False
         self._draw()
 
     def toggle(self) -> None:
         if self.on:
             self._set(False)
             return
+        if self.waiting:
+            return
         if not self.on_screen():
+            if self.ask_screen is not None and self.arm_power in arm_sequence.POWERED:
+                if self.ask_screen():
+                    self.waiting = True
+                    self._draw()
+                return
             self.tell(SAID_SCREEN_ONLY)
             return
+        self._start()
+
+    def _start(self) -> None:
+        if self.show_simulation is not None:
+            self.show_simulation()
         self._set(True)
         if self.launcher is None or not self.launcher.start():
             self.tell(SAID_NO_TURBOWARP)
@@ -92,5 +127,6 @@ class BlockCode(QObject):
         self.enabled_changed.emit(on)
 
     def _draw(self) -> None:
-        self.button.setText(OFF_TEXT if self.on else ON_TEXT)
+        self.button.setText(OFF_TEXT if self.on else WAITING_TEXT if self.waiting
+                            else ON_TEXT)
         self.button.setToolTip(TOOLTIP_OFF if self.on else TOOLTIP_ON)

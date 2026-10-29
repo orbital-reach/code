@@ -781,6 +781,51 @@ found they could not pick up what they had added.
   while the private rig ran on the tests' own domain 93; not seen with it
   stopped, not looked into).
 
+**Tenth round, squares, numbers, heights, groups, and BLOCK CODE's
+switch** (2026-10-29, the private rig and a headless TurboWarp).
+
+- **Squares, not cm.** One square is the grid's 5 cm (`runner.SQUARE_M`,
+  `sim_scenes.GRID_SQUARE_M` and the extension's `SQUARE_M`, held together
+  by `test_blocks.py`). "move up 2 squares", "move to x 4 y 0 z 4", "add
+  ... at x 4 y 1 height 3"; reporters and answers in squares ("Moved 1
+  square."). Measured: "move to x 4 y 1 z 4" said "Got there" with the
+  tool at x 4; a block added at height 3 reported 3.3 (its centre).
+- **The grid is numbered**: a line every square, all alike, and -6 to 6
+  in seven-segment digits along all four edges, each row upright from
+  outside its edge, so each corner camera reads two. Seen in the stage,
+  the overhead and a corner camera; the first digits (2.5 mm strokes, pale)
+  were too faint on the light grey floor and were made bolder and deeper
+  (not looked at again after that).
+- **Heights**: a thing added at a height stays there until picked up and
+  let go of, then falls as anything does; "put the blocks back" puts it
+  back in the air. A platform at a height holds what lands on it. 0 to 8
+  squares. `SimEdit` gained `z`: `arm_interfaces` needs building, with the
+  station closed.
+- **Five groups**, each its own colour. TurboWarp runs one file once per
+  address, one load at a time, and each load must register something, or
+  the project does not load. With one address for all five groups it ran
+  the file five times (every group five times, five connections); with a
+  run that registered nothing, "Could not load project". So each group has
+  its own address (`?group=`), the first run builds the shared state and
+  later ones register their group on it. The file's own `const URL` (the
+  bridge's address) hid the browser's: `new URL()` threw, every run thought
+  it was for all groups, and four hung. `window.URL` now. The list's order
+  is the project's first use, so the starter puts its blocks in group
+  order. A program saved before the groups loses the blocks that moved.
+- **BLOCK CODE switches to the simulation itself** (D-050 amended): the
+  PIN and warning of SWITCH TO SIMULATION, then on by itself at
+  ON_SCREEN, the cameras window turned to SIMULATION. Unit-tested only:
+  not pressed on a station with the real arm.
+- **From the HOME saved now, one square is too far most ways.** The tool
+  at x 3.5, y -1.6, z 4.1 squares: up stopped after 0.7, left after 0,
+  right 0.4, back 0.3, forward 0.8 (the walls); only down went its whole
+  square. The starter's first program is now "go home, down 1, close,
+  open, go home". Why the other moves stop was not looked into.
+- The rig's stack was stopped at 18:59:47 by something outside it, with no
+  line in its log, while the operator's station was being started
+  (19:03-19:10). Not looked into; the rig was started again.
+- `arm_gazebo` 221, `arm_station` 2156.
+
 ### 9.4 Not tried yet
 
 - **The world blocks from a person's TurboWarp**: the eighth round ran

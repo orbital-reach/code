@@ -184,6 +184,43 @@ def test_a_little_off_centre_still_counts():
     assert p.world.held is p.block('a')
 
 
+def test_a_thing_added_at_a_height_stays_there_until_let_go():
+    """Block code's "add ... at height" (2026-10-29): it floats where put."""
+    p = Player(small_scene())
+    floating = p.world.add(KINDS['satellite'], None, (0.22, -0.05), '', z=0.10)
+    p.wait(1.0)
+    block = p.world.blocks[floating.name]
+    assert block.bottom == pytest.approx(0.10) and block.state == ss.RESTING
+    # Picked up and let go of, it falls like anything else.
+    p.move(0.22, -0.05, block.pose[2, 3])
+    p.grip()
+    assert p.world.held is block
+    p.release()
+    p.wait(1.0)
+    assert block.bottom == pytest.approx(0.0, abs=1e-6)
+    # Put the blocks back: up in the air again, where it was put.
+    again = ss.SceneWorld(p.world.scene)
+    assert again.blocks[floating.name].bottom == pytest.approx(0.10)
+
+
+def test_a_platform_added_at_a_height_holds_what_lands_on_it():
+    w = _world()
+    shelf = w.add(KINDS['pad'], None, (0.22, 0.05), '', z=0.08)
+    block = w.add(KINDS['block'], None, (0.22, 0.05), '')
+    assert w.blocks[block.name].support == shelf.name
+    assert w.blocks[block.name].bottom == pytest.approx(0.08 + shelf.height)
+    # Something under a height that reaches higher: it sits on that instead.
+    low = w.add(KINDS['block'], None, (0.22, 0.05), 'red', z=0.02)
+    assert w.blocks[low.name].support != ss.IN_THE_AIR
+
+
+def test_a_height_is_from_zero_to_eight_squares():
+    w = _world()
+    for z in (-0.01, ss.EDIT_HEIGHT + 0.01, float('nan')):
+        with pytest.raises(ss.EditError, match='0 to 8 squares'):
+            w.add(KINDS['block'], None, (0.22, 0.05), '', z=z)
+
+
 def test_close_above_a_block_counts_but_well_above_does_not():
     """The operator's satellite (2026-10-29): closed 33 mm over its centre,
     with teleop's guard holding the gripper up, and missed. Close is enough."""
@@ -968,10 +1005,25 @@ def test_the_floor_grid_lies_flat_over_the_work_area_and_glows():
     assert grid.name == ss.GRID_NAME and grid in w.scene.decor
     for part in grid.parts:
         x, y, z = part.xyz
-        assert max(abs(x), abs(y)) <= 0.31 and part.glow
-    flat = [p for p in grid.parts if p.size[2] < 0.002]
-    assert len(flat) >= 26          # 13 lines each way, every 5 cm
+        # The lines over the work area, the numbers just outside it, and
+        # nothing out where the scenery starts.
+        assert max(abs(x), abs(y)) < bd.OUTSIDE_M and part.glow
+    lines = [p for p in grid.parts if max(p.size[:2]) >= 0.6 and p.size[2] < 0.002]
+    assert len(lines) == 2 * 13 + 2          # a line at every square, and the axes
+    assert ss.GRID_SQUARE_M == 0.05
     assert w.set_grid(False) is None and grid not in w.scene.decor
+
+
+def test_the_grids_numbers_are_every_square_on_every_edge():
+    parts = bd.grid()
+    numbers = [p for p in parts if max(abs(p.xyz[0]), abs(p.xyz[1])) > 0.31]
+    # Each number's segments, twice for x (two edges) and twice for y.
+    per_edge = sum(len(bd.SEGMENTS[ch]) for i in range(-6, 7) for ch in str(i))
+    assert len(numbers) == 4 * per_edge
+    # A 3 on the x edge sits over x = 3 squares.
+    three = [p for p in numbers if abs(p.xyz[1] - bd.LABEL_AT) < 0.02
+             and abs(p.xyz[0] - 0.15) < 0.01]
+    assert len(three) == len(bd.SEGMENTS['3'])
 
 
 def test_the_look_lists_everything_the_twin_draws_by_its_owner():

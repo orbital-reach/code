@@ -115,7 +115,7 @@ intended to land on button 4 as reserved.
 | `/station/sim_scene/state` | `arm_interfaces/SceneState` (every thing's place, what is held, the goal) | transient-local, depth 1; on change and once a second; nothing while no twin runs | `twin_scene` (D-050); `block_bridge` reads it |
 | `/station/sim_scene/look` | `arm_interfaces/SceneLook` (the background, the walls, every scenery, sky, ground and grid part, and each thing's own parts) | transient-local, depth 1; only when it changes | `twin_scene` (D-050); `block_bridge` reads it for TurboWarp's stage |
 | `/station/sim_scene/reset` | `std_msgs/Empty` (put the blocks back) | reliable, depth 1, **volatile** | `block_bridge`'s "put the blocks back" (D-050); `twin_scene` builds the scene again, as edited |
-| `/station/sim_scene/edit` | service `arm_interfaces/SimEdit` (add, remove, move, colour, background, sky, ground, light, flashlight, restart) | service | `twin_scene` serves it (D-050); `block_bridge` calls it |
+| `/station/sim_scene/edit` | service `arm_interfaces/SimEdit` (add, remove, move, colour, background, sky, ground, light, flashlight, walls, grid, restart; `z`, a height for add, since 2026-10-29) | service | `twin_scene` serves it (D-050); `block_bridge` calls it |
 
 The two `camera_pi` topics are the RESTART CAMERAS button (invariant 5: the GUI
 asks, a node owns the SSH and the power plug). **The request is never latched**,

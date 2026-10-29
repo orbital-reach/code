@@ -51,19 +51,19 @@ tick's rate.
 
 The protocol, one JSON object per WebSocket text message:
 
-    -> {"id": 7, "do": "move", "direction": "forward", "cm": 5}
+    -> {"id": 7, "do": "move", "direction": "forward", "squares": 1}
     -> {"id": 8, "do": "gripper", "to": "open"}
     -> {"id": 9, "do": "home"}
     -> {"do": "stop"}
     <- {"id": 7, "ok": true, "said": "Moved 5.0 cm.", "moved_cm": 5.0}
     <- {"status": {"ready": false, "said": "Switch on BLOCK CODE on the station."}}
-    -> {"id": 10, "do": "to", "forward": 15, "left": 0, "up": 20}
+    -> {"id": 10, "do": "to", "x": 3, "y": 0, "z": 4}     in grid squares
     -> {"id": 11, "do": "above", "thing": "red_block"}
     -> {"id": 12, "do": "down_until"}, {"do": "speed", "to": "slow"},
        {"do": "point", "to": "down"}, {"do": "say", "text": "Hello"},
        {"do": "reset"}
     -> {"id": 13, "do": "sim", "action": "add", "kind": "block", "colour": "red",
-        "forward": 15, "left": 5}       and remove, move, colour, background,
+        "x": 3, "y": 1, "z": 0}         in grid squares; and remove, move, colour, background,
        sky, ground, light, flashlight, restart: blocks/node.py's _sim
     <- {"id": 13, "ok": true, "said": "Added the red block.", "name": "red_block"}
     <- {"model": {"visuals": [...]}}
@@ -651,12 +651,20 @@ class BlockBridge:
             found = scene.running(view, now)
             edit = SimEdit.Request(action=action)
             if action in ('add', 'move'):
-                for axis, field in (('forward', 'x'), ('left', 'y')):
-                    cm = request.get(axis)
-                    if isinstance(cm, bool) or not isinstance(cm, (int, float)) \
-                            or not math.isfinite(cm):
-                        return False, f'Where? Put a number of centimetres in "{axis}".'
-                    setattr(edit, field, cm / 100.0)
+                # In grid squares (runner.SQUARE_M); a height only for add,
+                # and 0, on the floor, when the block has none.
+                axes = ('x', 'y', 'z') if action == 'add' else ('x', 'y')
+                for axis in axes:
+                    n = request.get(axis, 0 if axis == 'z' else None)
+                    if isinstance(n, bool) or not isinstance(n, (int, float)) \
+                            or not math.isfinite(n):
+                        return False, f'Where? Put a number of squares in "{axis}".'
+                    if axis == 'z' and not hasattr(edit, 'z'):
+                        if n:
+                            return False, ('This station cannot put things at a '
+                                           'height yet: it needs rebuilding.')
+                        continue
+                    setattr(edit, axis, n * br.SQUARE_M)
             if action == 'add':
                 edit.name = str(request.get('kind', ''))
             elif action in ('remove', 'move', 'colour'):

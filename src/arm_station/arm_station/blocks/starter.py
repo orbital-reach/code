@@ -22,6 +22,27 @@ import zipfile
 
 EXTENSION_ID = 'armblocks'
 BLOCKS_URL = 'http://localhost:8000/arm_blocks.js'
+# The block list's groups, each an extension of its own from the one file
+# (arm_blocks.js's GROUPS; test_blocks.py holds the two together): a block's
+# opcode starts with its group's id.
+GROUPS = {
+    EXTENSION_ID: ('move', 'moveTo', 'moveAbove', 'moveDown', 'point', 'home', 'speed',
+                   'tool', 'isReady', 'said', 'showPicture'),
+    'armgripper': ('gripper', 'isHolding', 'holding'),
+    'armthings': ('addThing', 'moveThing', 'colourThing', 'removeThing', 'lastAdded',
+                  'thingAt'),
+    'armworld': ('background', 'skyColour', 'light', 'lightColour', 'flashlight',
+                 'walls', 'invisibleWalls', 'grid', 'restartScene'),
+    'armmission': ('whenGoal', 'goalMet', 'towerHeight', 'resetScene', 'say'),
+}
+GROUP_OF = {opcode: group for group, opcodes in GROUPS.items() for opcode in opcodes}
+
+
+def group_url(group) -> str:
+    """A group's own address for the one file: TurboWarp runs the file once
+    per address, and a run registers only the groups its address names
+    (arm_blocks.js, "Which groups"). The bridge ignores the query."""
+    return f'{BLOCKS_URL}?group={group}'
 NAME = 'Robot arm.sb3'
 
 BACKDROP_SVG = (
@@ -43,9 +64,10 @@ HELPER_SVG = (
     '</svg>')
 
 NOTE = ('Click the green flag to run this program.\n\n'
-        'The arm moves on the station\'s screen, and on the stage here.\n\n'
-        'More blocks are in Robot arm, at the bottom of the list on the left. '
-        'The red stop sign stops the arm.')
+        'The arm moves on the station\'s screen, and on the stage here. '
+        'Moves and places count the squares of the floor grid.\n\n'
+        'More blocks are in Arm, Gripper, Things, World and Mission, at the '
+        'bottom of the list on the left. The red stop sign stops the arm.')
 
 TOWER_NOTE = ('Block Tower Training: open that mission, and show the '
               'SIMULATION views in the camera window. Then click the robot '
@@ -53,14 +75,15 @@ TOWER_NOTE = ('Block Tower Training: open that mission, and show the '
               'Click "put the blocks back" to start again.')
 
 # The programs: (the extension's opcode, its arguments). 'move' takes a
-# direction and cm, 'gripper' and 'point' a menu word, 'moveAbove' a thing's
-# name, 'say' words.
+# direction and grid squares, 'gripper' and 'point' a menu word, 'moveAbove'
+# a thing's name, 'say' words.
 # Every move of the first fits inside the walls from HOME: 'forward 5'
-# after 'up 5' did not, stopped at 4.7 cm (2026-10-28).
+# after 'up 5' did not, stopped at 4.7 cm (2026-10-28); and on 2026-10-29,
+# from the HOME then saved, only "down 1 square" of the six went its whole
+# way (up stopped after 0.7, left after 0).
 PROGRAM = (
     ('home', None),
-    ('move', ('up', 5)),
-    ('move', ('left', 5)),
+    ('move', ('down', 1)),
     ('gripper', 'close'),
     ('gripper', 'open'),
     ('home', None),
@@ -84,7 +107,7 @@ TOWER = (
 
 WORLD_NOTE = ('Press the space key, with the SIMULATION views on, for a night '
               'in space: the light goes down, the flashlight comes on, and a '
-              'yellow block appears to find.\n\n'
+              'yellow block appears to find, 4 squares forward and 2 left.\n\n'
               '"start the scene over" puts the mission back as it was.')
 
 # The simulation's world (D-050): night in space, and something to find.
@@ -92,8 +115,7 @@ WORLD = (
     ('background', 'space'),
     ('light', 'night'),
     ('flashlight', 'on'),
-    ('addThing', ('yellow', 'stand', 22, 8)),
-    ('addThing', ('yellow', 'block', 22, 8)),
+    ('addThing', ('yellow', 'block', 4, 2, 0)),
     ('say', 'Find the yellow block with the flashlight!'),
 )
 
@@ -119,21 +141,22 @@ def _asset(name, svg, centre):
 
 def _step(blocks, me, opcode, args):
     """One block of a program, and any shadow block its menu needs."""
-    block = {'opcode': f'{EXTENSION_ID}_{opcode}', 'inputs': {}, 'fields': {},
+    group = GROUP_OF[opcode]
+    block = {'opcode': f'{group}_{opcode}', 'inputs': {}, 'fields': {},
              'shadow': False, 'topLevel': False}
 
     def menu(name, value, field, input_name):
         # A menu that takes reporters is a shadow block of its own.
         shadow = f'{me}_{input_name.lower()}'
-        blocks[shadow] = {'opcode': f'{EXTENSION_ID}_menu_{name}', 'next': None,
+        blocks[shadow] = {'opcode': f'{group}_menu_{name}', 'next': None,
                           'parent': me, 'inputs': {}, 'fields': {field: [value, None]},
                           'shadow': True, 'topLevel': False}
         block['inputs'][input_name] = [1, shadow]
 
     if opcode == 'move':
-        direction, cm = args
+        direction, n = args
         menu('directions', direction, 'directions', 'DIRECTION')
-        block['inputs']['CM'] = [1, [4, str(cm)]]
+        block['inputs']['N'] = [1, [4, str(n)]]
     elif opcode == 'moveAbove':
         menu('things', args, 'things', 'THING')
     elif opcode in ('gripper', 'point', 'background', 'light'):
@@ -142,11 +165,12 @@ def _step(blocks, me, opcode, args):
     elif opcode == 'flashlight':
         block['fields'] = {'ON': [args, None]}
     elif opcode == 'addThing':
-        colour, kind, forward, left = args
+        colour, kind, x, y, z = args
         menu('colours', colour, 'colours', 'COLOUR')
         menu('kinds', kind, 'kinds', 'KIND')
-        block['inputs']['F'] = [1, [4, str(forward)]]
-        block['inputs']['L'] = [1, [4, str(left)]]
+        block['inputs']['F'] = [1, [4, str(x)]]
+        block['inputs']['L'] = [1, [4, str(y)]]
+        block['inputs']['Z'] = [1, [4, str(z)]]
     elif opcode == 'say':
         block['inputs']['TEXT'] = [1, [10, args]]
     return block
@@ -169,7 +193,16 @@ def _blocks():
             blocks[me] = block
         comments[f'note{n}'] = {'blockId': None, 'x': nx, 'y': ny, 'width': width,
                                 'height': height, 'minimized': False, 'text': note}
-    return blocks, comments
+    # TurboWarp lists the groups in the order the project's blocks first use
+    # them: so the blocks go in GROUPS' order (they are linked by id, so the
+    # order is nothing else), and the list reads Arm, Gripper, Things, World,
+    # Mission as arm_blocks.js has it.
+    rank = {group: i for i, group in enumerate(GROUPS)}
+
+    def group_rank(item):
+        group = item[1]['opcode'].split('_', 1)[0]
+        return rank.get(group, len(rank))
+    return dict(sorted(blocks.items(), key=group_rank)), comments
 
 
 def build():
@@ -193,8 +226,8 @@ def build():
     }
     project = {
         'targets': [stage, sprite], 'monitors': [],
-        'extensions': [EXTENSION_ID],
-        'extensionURLs': {EXTENSION_ID: BLOCKS_URL},
+        'extensions': list(GROUPS),
+        'extensionURLs': {group: group_url(group) for group in GROUPS},
         'meta': {'semver': '3.0.0', 'vm': '0.2.0', 'agent': 'arm_station'},
     }
     return project, {backdrop['md5ext']: backdrop_data,

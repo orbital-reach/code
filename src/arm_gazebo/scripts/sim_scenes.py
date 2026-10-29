@@ -158,6 +158,9 @@ class Thing:
     # Decoration (module docstring): drawn with it, never read by the rules.
     parts: tuple = ()
     visible: bool = True
+    # A block that stays at `z` in the air, until picked up and let go of
+    # (block code's "add ... at height", D-050). Platforms always stay put.
+    floats: bool = False
 
     @property
     def height(self) -> float:
@@ -699,6 +702,8 @@ RESTING = 'resting'
 FALLING = 'falling'
 HELD = 'held'
 ON_FLOOR = 'on_floor'
+# What a floating block rests on: nothing, so nothing can fall from under it.
+IN_THE_AIR = '(in the air)'
 
 
 @dataclass
@@ -765,7 +770,7 @@ class SceneWorld:
         # The names block code added (D-050), counted against MAX_ADDED.
         self.added = set(added)
         self._platforms = [
-            _Support(p.name, p, p.xy[0], p.xy[1], p.yaw, 0.0, p.height)
+            _Support(p.name, p, p.xy[0], p.xy[1], p.yaw, p.z, p.z + p.height)
             for p in scene.platforms]
         self.blocks = {}
         for thing in scene.blocks:
@@ -787,6 +792,10 @@ class SceneWorld:
         """Where `thing` starts: dropped onto whatever is under its xy."""
         probe = Block(thing, upright(thing.xy[0], thing.xy[1], 10.0, thing.yaw))
         top, support = self._landing(probe, exclude=thing.name)
+        if thing.floats and thing.z > top + HEIGHT_EPS:
+            # In the air where it was put, over whatever is under it.
+            return upright(thing.xy[0], thing.xy[1], thing.z + thing.height / 2.0,
+                           thing.yaw), IN_THE_AIR
         return upright(thing.xy[0], thing.xy[1], top + thing.height / 2.0,
                        thing.yaw), support
 
@@ -1041,8 +1050,8 @@ class SceneWorld:
         x, y = xy
         if not (math.isfinite(x) and math.isfinite(y)) \
                 or abs(x) > EDIT_REACH or abs(y) > EDIT_REACH:
-            raise EditError(f'That is outside the walls. Use {EDIT_REACH * 100:g} cm '
-                            'or less forward, back, left or right.')
+            raise EditError(f'That is outside the walls. Use {EDIT_REACH / GRID_SQUARE_M:g} '
+                            'squares or less for x and y.')
         if math.hypot(x, y) < BASE_CLEAR:
             raise EditError("That is on the arm's own base. Put it further out.")
 
@@ -1061,10 +1070,14 @@ class SceneWorld:
             if block.support == name and block.state == RESTING:
                 block.state, block.support, block.speed = FALLING, None, 0.0
 
-    def add(self, kind, rgba, xy, colour_name='') -> Thing:
+    def add(self, kind, rgba, xy, colour_name='', z=0.0) -> Thing:
         """A new thing of a Kind (config/things.yaml) at xy, dropped onto what is
-        there; in its own colours where rgba is None."""
+        there; in its own colours where rgba is None. With `z` (m, its
+        bottom) above that, it stays there in the air instead."""
         self._check_place(xy)
+        if not math.isfinite(z) or z < 0.0 or z > EDIT_HEIGHT:
+            raise EditError(f'The height can be 0 to {EDIT_HEIGHT / GRID_SQUARE_M:g} '
+                            'squares.')
         added = [t for t in self.scene.platforms + self.scene.blocks
                  if t.name in self.added]
         if len(added) >= MAX_ADDED:
@@ -1078,13 +1091,15 @@ class SceneWorld:
         # Turned to face the arm, as the scenes' own blocks are, so the
         # gripper meets a flat side.
         yaw = math.atan2(xy[1], xy[0]) if kind.pickable else 0.0
-        thing = replace(kind.thing, name=name, xy=(float(xy[0]), float(xy[1])), yaw=yaw)
+        thing = replace(kind.thing, name=name, xy=(float(xy[0]), float(xy[1])), yaw=yaw,
+                        z=float(z), floats=kind.pickable and z > HEIGHT_EPS)
         if rgba is not None:
             thing = _tinted(thing, rgba)
         self.added.add(name)
         if not kind.pickable:
             self.scene = replace(self.scene, platforms=self.scene.platforms + (thing,))
-            support = _Support(name, thing, thing.xy[0], thing.xy[1], 0.0, 0.0, thing.height)
+            support = _Support(name, thing, thing.xy[0], thing.xy[1], 0.0, thing.z,
+                               thing.z + thing.height)
             self._platforms.append(support)
             self._drop_onto(support)
         else:
@@ -1147,8 +1162,8 @@ class SceneWorld:
             carried.append(other)
         self.scene = replace(self.scene, platforms=tuple(
             moved if t.name == name else t for t in self.scene.platforms))
-        support = _Support(name, moved, moved.xy[0], moved.xy[1], moved.yaw, 0.0,
-                           moved.height)
+        support = _Support(name, moved, moved.xy[0], moved.xy[1], moved.yaw, moved.z,
+                           moved.z + moved.height)
         self._platforms = [support if s.name == name else s for s in self._platforms]
         self._drop_onto(support)
         return moved, sorted(carried)
@@ -1281,6 +1296,10 @@ BACKGROUND_SCENES = {'space': 'astronaut_rescue', 'mars': 'mars_sample',
 # Decor names block code uses, which a scene's own things may not take.
 SCENERY_NAME = 'scenery'
 GRID_NAME = 'grid'
+# m. One square of the floor grid: block code counts its moves and places
+# in these (D-050, the operator, 2026-10-29). arm_station's blocks/runner.py
+# holds the same number (test_blocks.py checks the two).
+GRID_SQUARE_M = 0.05
 
 # m. The widest a pickable thing may be across: the adaptive gripper opens
 # to 43 mm (block_stacking.yaml's notes), with room to spare.
@@ -1370,8 +1389,10 @@ def _tinted(thing, rgba):
 
 # m. Where things may go: inside the walls (enclosure.yaml's interior is
 # +/-0.30), and off the arm's base.
-EDIT_REACH = 0.27
+EDIT_REACH = 0.275          # 5.5 grid squares
 BASE_CLEAR = 0.08
+# m. How high a thing may be put: 8 squares, under the walls' 45 cm.
+EDIT_HEIGHT = 0.40
 # Things block code may have added at once.
 MAX_ADDED = 20
 

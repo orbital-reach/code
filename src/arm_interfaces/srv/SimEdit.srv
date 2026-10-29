@@ -21,6 +21,7 @@ string colour_name
 std_msgs/ColorRGBA color
 float64 x
 float64 y
+float64 z       # add: a height for its bottom, m; 0 = dropped onto what is there
 bool on
 ---
 bool ok

@@ -87,16 +87,20 @@ def run(runner, arm, limit_s=30.0, each=None):
 # --- parsing ---------------------------------------------------------------
 
 def test_parse_move_in_metres():
-    assert br.parse({'do': 'move', 'direction': 'up', 'cm': 5}) == ('move', ('up', 0.05))
+    """Moves count the floor grid's squares (2026-10-29): 1 square is 5 cm."""
+    assert br.parse({'do': 'move', 'direction': 'up', 'squares': 1}) == ('move', ('up', 0.05))
+    assert br.parse({'do': 'move', 'direction': 'up', 'squares': 2.5})[1][1] == \
+        pytest.approx(0.125)
 
 
 @pytest.mark.parametrize('request_, words', [
-    ({'do': 'move', 'direction': 'sideways', 'cm': 5}, 'cannot move'),
-    ({'do': 'move', 'direction': 'up', 'cm': 'five'}, 'number'),
-    ({'do': 'move', 'direction': 'up', 'cm': True}, 'number'),
-    ({'do': 'move', 'direction': 'up', 'cm': float('nan')}, 'number'),
-    ({'do': 'move', 'direction': 'up', 'cm': -3}, 'positive'),
-    ({'do': 'move', 'direction': 'up', 'cm': 31}, 'too far'),
+    ({'do': 'move', 'direction': 'sideways', 'squares': 1}, 'cannot move'),
+    ({'do': 'move', 'direction': 'up', 'squares': 'five'}, 'number'),
+    ({'do': 'move', 'direction': 'up', 'squares': True}, 'number'),
+    ({'do': 'move', 'direction': 'up', 'squares': float('nan')}, 'number'),
+    ({'do': 'move', 'direction': 'up', 'squares': -3}, 'positive'),
+    ({'do': 'move', 'direction': 'up', 'squares': 7}, 'too far'),
+    ({'do': 'move', 'direction': 'up', 'cm': 5}, 'number'),
     ({'do': 'gripper', 'to': 'half'}, 'open or close'),
     ({'do': 'dance'}, 'not a block'),
     ('move', 'not a block'),
@@ -375,15 +379,15 @@ def test_home_that_never_starts_fails():
 # --- moves to a point, down until stopped, speed, pointing --------------------
 
 def test_parse_the_new_blocks():
-    assert br.parse({'do': 'to', 'forward': 18, 'left': -3, 'up': 20.5}) == (
-        'to', (0.18, -0.03, 0.205))
+    point = br.parse({'do': 'to', 'x': 3.6, 'y': -0.6, 'z': 4.1})
+    assert point[0] == 'to' and point[1] == pytest.approx((0.18, -0.03, 0.205))
     assert br.parse({'do': 'above', 'thing': ' red_block '}) == ('above', 'red_block')
     assert br.parse({'do': 'down_until'}) == ('down_until', None)
     assert br.parse({'do': 'speed', 'to': 'slow'}) == ('speed', 'slow')
     assert br.parse({'do': 'point', 'to': 'down'}) == ('point', 'down')
-    for bad in ({'do': 'to', 'forward': 18, 'left': 0},
-                {'do': 'to', 'forward': 61, 'left': 0, 'up': 10},
-                {'do': 'to', 'forward': True, 'left': 0, 'up': 10},
+    for bad in ({'do': 'to', 'x': 4, 'y': 0},
+                {'do': 'to', 'x': 13, 'y': 0, 'z': 2},
+                {'do': 'to', 'x': True, 'y': 0, 'z': 2},
                 {'do': 'above', 'thing': ''}, {'do': 'speed', 'to': 'ludicrous'},
                 {'do': 'point', 'to': 'sideways'}):
         with pytest.raises(br.CommandError):
@@ -430,7 +434,7 @@ def test_move_down_until_it_stops_is_done_when_it_stops():
         arm.world.tool = (x, y, max(z, 0.05))
     arm.advance = advance
     result, _ = run(runner, arm)
-    assert result.ok and result.said == 'Stopped 5.0 cm up.', result
+    assert result.ok and result.said == 'Stopped 1 square up.', result
     assert result.moved_cm == pytest.approx(15.0, abs=0.2)
 
 
@@ -874,6 +878,45 @@ def test_block_code_on_the_screen_arm_starts_turbowarp_once(qapp):
     assert code.launcher.starts == 1 and told == []
 
 
+def test_block_code_on_the_real_arm_switches_to_the_simulation_itself(qapp):
+    """The operator, 2026-10-29: BLOCK CODE switches to the simulation, PIN
+    and all, then comes on by itself and shows the SIMULATION views."""
+    from arm_station.ui import block_code as ui
+    code, told, emitted = block_code(qapp)
+    asked, shown = [], []
+    code.ask_screen = lambda: asked.append(1) or True
+    code.show_simulation = lambda: shown.append(1)
+    code.set_arm_power('ON')
+    code.button.click()
+    assert asked == [1] and not code.on and code.button.text() == ui.WAITING_TEXT
+    code.button.click()                 # pressed again while it switches
+    assert asked == [1]
+    code.set_arm_power('TO_SCREEN')
+    assert not code.on
+    code.set_arm_power('ON_SCREEN')
+    assert code.on and emitted == [True] and shown == [1]
+    assert code.launcher.starts == 1 and told == []
+
+
+def test_block_code_refused_the_switch_stays_off(qapp):
+    from arm_station.ui import block_code as ui
+    code, told, emitted = block_code(qapp)
+    code.ask_screen = lambda: False      # the PIN or the warning said no
+    code.set_arm_power('ON')
+    code.button.click()
+    assert not code.on and not code.waiting and code.button.text() == ui.ON_TEXT
+    # A switch that went ahead and failed: back on the real arm, not waiting.
+    code.ask_screen = lambda: True
+    code.button.click()
+    code.set_arm_power('TO_SCREEN')
+    code.set_arm_power('ON')
+    assert not code.waiting and not code.on and emitted == []
+    # And with nothing to switch (the arm off), it says what to do.
+    code.set_arm_power('OFF')
+    code.button.click()
+    assert told == [ui.SAID_SCREEN_ONLY]
+
+
 def test_leaving_the_screen_switches_block_code_off(qapp):
     code, told, emitted = block_code(qapp)
     code.set_arm_power('ON_SCREEN')
@@ -968,9 +1011,13 @@ def test_the_starter_project_is_a_whole_sb3(tmp_path):
 def test_the_starter_project_loads_the_blocks_from_the_bridge():
     from arm_station.blocks import node, starter
     project, _ = starter.build()
-    assert project['extensions'] == ['armblocks']
+    # Every group of blocks, from the one file, which TurboWarp loads once.
+    assert project['extensions'] == list(starter.GROUPS) and project['extensions'][0] == 'armblocks'
+    # Each its own address (the same file): TurboWarp runs it once per address.
     assert project['extensionURLs'] == {
-        'armblocks': f'http://localhost:{node.DEFAULT_PORT}{node.EXTENSION_PATH}'}
+        group: f'http://localhost:{node.DEFAULT_PORT}{node.EXTENSION_PATH}?group={group}'
+        for group in starter.GROUPS}
+    assert len(set(project['extensionURLs'].values())) == len(starter.GROUPS)
     # TurboWarp's rule: this prefix, and only it, loads without asking.
     assert project['extensionURLs']['armblocks'].startswith('http://localhost:8000/')
 
@@ -985,9 +1032,11 @@ def test_the_starter_programs_use_only_blocks_the_extension_has():
     project, _ = starter.build()
     blocks = project['targets'][1]['blocks']
     for block in blocks.values():
-        if not block['opcode'].startswith('armblocks_'):
+        group = block['opcode'].split('_', 1)[0]
+        if group not in starter.GROUPS:
             continue
-        opcode = block['opcode'][len('armblocks_'):]
+        opcode = block['opcode'][len(group) + 1:]
+        assert opcode.startswith('menu_') or starter.GROUP_OF[opcode] == group, opcode
         if opcode.startswith('menu_'):
             menu = opcode[len('menu_'):]
             value = block['fields'][menu][0]
@@ -1023,8 +1072,35 @@ def test_the_starter_programs_use_only_blocks_the_extension_has():
         while at is not None:
             chain.append(blocks[at]['opcode'])
             at = blocks[at]['next']
-        assert chain == [hat] + ['armblocks_' + op for op, _ in program]
+        assert chain == [hat] + [f'{starter.GROUP_OF[op]}_{op}' for op, _ in program]
     assert len(project['targets'][1]['comments']) == len(starter.SCRIPTS)
+
+
+def test_the_starters_groups_are_the_extensions():
+    """starter.GROUPS and arm_blocks.js's GROUPS: the same blocks in each."""
+    from arm_station.blocks import starter
+    text, opcodes, _ = _extension_info()
+    groups = {}
+    for gid, items in re.findall(
+            r"\{id: (EXTENSION_ID|'\w+'), name: '[^']+', colours: \[[^\]]*\],\s*"
+            r"items: \[([^\]]*)\]\}", text):
+        gid = 'armblocks' if gid == 'EXTENSION_ID' else gid.strip("'")
+        groups[gid] = tuple(i for i in re.findall(r"'([^']+)'", items) if i in opcodes)
+    assert groups == starter.GROUPS
+    # Every block is in exactly one group.
+    assert sorted(o for g in groups.values() for o in g) == sorted(opcodes)
+
+
+def test_a_square_is_the_same_everywhere():
+    """The blocks, the stage and the twin's grid all count 5 cm squares."""
+    from arm_station.blocks import launcher
+    text = launcher.EXTENSION.read_text()
+    sim = (WS / 'src' / 'arm_gazebo' / 'scripts' / 'sim_scenes.py').read_text()
+    js = float(re.search(r'const SQUARE_M = ([0-9.]+);', text).group(1))
+    gz = float(re.search(r'^GRID_SQUARE_M = ([0-9.]+)$', sim, re.M).group(1))
+    assert br.SQUARE_M == js == gz == 0.05
+    assert br.squares(0.05) == '1 square' and br.squares(0.125) == '2.5 squares'
+    assert br.squares(0.0) == '0 squares'
 
 
 # --- the bridge serves the blocks -------------------------------------------

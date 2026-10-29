@@ -22,6 +22,28 @@
   if (!Scratch.extensions.unsandboxed) {
     throw new Error('The arm blocks must run without the sandbox.');
   }
+  // Which groups of blocks (GROUPS, below) this run is for: the address's
+  // ?group=, or every group. A project names each group with an address of
+  // its own (blocks/starter.py), and TurboWarp runs the file once for each,
+  // one after another, each run having to register something. With one
+  // address for all five, it started all five loads before the first had
+  // finished, missed that they were the same, and ran the file five times:
+  // every group listed five times, five connections fighting over the
+  // bridge's one; and a later run that registered nothing failed the
+  // project's loading (2026-10-29). So the first run sets everything up,
+  // and a later one only registers its group, on the first run's state.
+  let asked = null;
+  try {
+    // window's: this file's own URL, below, is the bridge's address.
+    const group = new window.URL(document.currentScript.src).searchParams.get('group');
+    if (group) asked = group.split(',');
+  } catch (e) {
+    asked = null;
+  }
+  if (window.armBlocksCore) {
+    window.armBlocksCore.register(asked, Scratch);
+    return;
+  }
 
   const URL = 'ws://localhost:8000';
   const RETRY_MS = 2000;
@@ -178,10 +200,11 @@
     }
   }
 
-  // Where the tool is, in x, y and z, as the corner's axes name them.
+  // Where the tool is, in x, y and z, as the corner's axes name them, in
+  // the floor grid's squares (5 cm each).
   function words(tool) {
-    const cm = (value) => Math.round(value * 100);
-    return `Tool: x ${cm(tool[0])} cm · y ${cm(tool[1])} cm · z ${cm(tool[2])} cm`;
+    const sq = (value) => Math.round(value / 0.05 * 10) / 10;
+    return `Tool: x ${sq(tool[0])} · y ${sq(tool[1])} · z ${sq(tool[2])} squares`;
   }
 
   // --- the arm in 3D ----------------------------------------------------------
@@ -603,7 +626,7 @@
     checkProject() {
       this.inProject = runtime.targets.some((target) =>
         Object.values(target.blocks._blocks).some((block) =>
-          block.opcode.startsWith(EXTENSION_ID + '_')));
+          GROUP_IDS.some((id) => block.opcode.startsWith(id + '_'))));
       this.draw();
     }
 
@@ -946,6 +969,13 @@
 
   const AXIS_NAMES = ['forward', 'left', 'up'];
 
+  // m. One square of the floor grid, which the blocks count in (arm_gazebo's
+  // sim_scenes.GRID_SQUARE_M; test_blocks.py checks the two).
+  const SQUARE_M = 0.05;
+  function inSquares(metres) {
+    return Math.round(metres / SQUARE_M * 10) / 10;
+  }
+
   // The things in the open mission's simulation, for the menus: their
   // labels to read, their names to send.
   function thingItems(kind) {
@@ -962,7 +992,8 @@
   }
 
   class ArmBlocks {
-    getInfo() {
+    // Every block, as one list; each group below shows its own (ArmGroup).
+    allInfo() {
       return {
         id: EXTENSION_ID,
         name: 'Robot arm',
@@ -972,21 +1003,21 @@
           {
             opcode: 'move',
             blockType: Scratch.BlockType.COMMAND,
-            text: 'move [DIRECTION] [CM] cm',
+            text: 'move [DIRECTION] [N] squares',
             arguments: {
               DIRECTION: {type: Scratch.ArgumentType.STRING, menu: 'directions',
                           defaultValue: 'up'},
-              CM: {type: Scratch.ArgumentType.NUMBER, defaultValue: 5},
+              N: {type: Scratch.ArgumentType.NUMBER, defaultValue: 1},
             },
           },
           {
             opcode: 'moveTo',
             blockType: Scratch.BlockType.COMMAND,
-            text: 'move to x [F] y [L] z [U] cm',
+            text: 'move to x [F] y [L] z [U]',
             arguments: {
-              F: {type: Scratch.ArgumentType.NUMBER, defaultValue: 18},
+              F: {type: Scratch.ArgumentType.NUMBER, defaultValue: 4},
               L: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
-              U: {type: Scratch.ArgumentType.NUMBER, defaultValue: 20},
+              U: {type: Scratch.ArgumentType.NUMBER, defaultValue: 4},
             },
           },
           {
@@ -1065,7 +1096,7 @@
           {
             opcode: 'thingAt',
             blockType: Scratch.BlockType.REPORTER,
-            text: '[THING] [AXIS] cm',
+            text: '[THING] [AXIS]',
             arguments: {
               THING: {type: Scratch.ArgumentType.STRING, menu: 'things'},
               AXIS: {type: Scratch.ArgumentType.STRING, menu: 'axes',
@@ -1153,23 +1184,24 @@
           {
             opcode: 'addThing',
             blockType: Scratch.BlockType.COMMAND,
-            text: 'add a [COLOUR] [KIND] at x [F] y [L] cm',
+            text: 'add a [COLOUR] [KIND] at x [F] y [L] height [Z]',
             arguments: {
               COLOUR: {type: Scratch.ArgumentType.STRING, menu: 'colours',
                        defaultValue: 'normal'},
               KIND: {type: Scratch.ArgumentType.STRING, menu: 'kinds',
                      defaultValue: 'block'},
-              F: {type: Scratch.ArgumentType.NUMBER, defaultValue: 20},
-              L: {type: Scratch.ArgumentType.NUMBER, defaultValue: 5},
+              F: {type: Scratch.ArgumentType.NUMBER, defaultValue: 4},
+              L: {type: Scratch.ArgumentType.NUMBER, defaultValue: 1},
+              Z: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
             },
           },
           {
             opcode: 'moveThing',
             blockType: Scratch.BlockType.COMMAND,
-            text: 'move the [THING] to x [F] y [L] cm',
+            text: 'move the [THING] to x [F] y [L]',
             arguments: {
               THING: {type: Scratch.ArgumentType.STRING, menu: 'things'},
-              F: {type: Scratch.ArgumentType.NUMBER, defaultValue: 20},
+              F: {type: Scratch.ArgumentType.NUMBER, defaultValue: 4},
               L: {type: Scratch.ArgumentType.NUMBER, defaultValue: 0},
             },
           },
@@ -1222,7 +1254,7 @@
           {
             opcode: 'tool',
             blockType: Scratch.BlockType.REPORTER,
-            text: 'tool [AXIS] cm',
+            text: 'tool [AXIS]',
             arguments: {
               AXIS: {type: Scratch.ArgumentType.STRING, menu: 'axes',
                      defaultValue: 'up'},
@@ -1319,14 +1351,14 @@
 
     move(args, util) {
       return send({do: 'move', direction: String(args.DIRECTION),
-                   cm: Scratch.Cast.toNumber(args.CM)})
+                   squares: Scratch.Cast.toNumber(args.N)})
         .then((reply) => finish(util, reply));
     }
 
     moveTo(args, util) {
-      return send({do: 'to', forward: Scratch.Cast.toNumber(args.F),
-                   left: Scratch.Cast.toNumber(args.L),
-                   up: Scratch.Cast.toNumber(args.U)})
+      return send({do: 'to', x: Scratch.Cast.toNumber(args.F),
+                   y: Scratch.Cast.toNumber(args.L),
+                   z: Scratch.Cast.toNumber(args.U)})
         .then((reply) => finish(util, reply));
     }
 
@@ -1379,12 +1411,12 @@
       return scene && scene.tower ? scene.tower.length : 0;
     }
 
-    // Where a thing in the simulation is from the arm's base, in cm.
+    // Where a thing in the simulation is from the arm's base, in squares.
     thingAt(args) {
       const thing = findThing(args.THING);
       const i = AXIS_NAMES.indexOf(String(args.AXIS));
       if (!thing || i < 0) return '';
-      return Math.round(thing.centre[i] * 1000) / 10;
+      return inSquares(thing.centre[i]);
     }
 
     // The simulation's world: twin_scene's SimEdit, through the bridge.
@@ -1441,14 +1473,15 @@
     addThing(args, util) {
       return this.sim(util, {action: 'add', kind: String(args.KIND),
                              colour: String(args.COLOUR),
-                             forward: Scratch.Cast.toNumber(args.F),
-                             left: Scratch.Cast.toNumber(args.L)});
+                             x: Scratch.Cast.toNumber(args.F),
+                             y: Scratch.Cast.toNumber(args.L),
+                             z: Scratch.Cast.toNumber(args.Z)});
     }
 
     moveThing(args, util) {
       return this.sim(util, {action: 'move', thing: String(args.THING),
-                             forward: Scratch.Cast.toNumber(args.F),
-                             left: Scratch.Cast.toNumber(args.L)});
+                             x: Scratch.Cast.toNumber(args.F),
+                             y: Scratch.Cast.toNumber(args.L)});
     }
 
     colourThing(args, util) {
@@ -1485,11 +1518,11 @@
       return message;
     }
 
-    // Where the tool point is from the base, in cm: forward, left or up.
+    // Where the tool point is from the base, in squares: x, y or z.
     tool(args) {
       const i = AXIS_NAMES.indexOf(String(args.AXIS));
       if (i < 0 || !arm || !arm.tool) return '';
-      return Math.round(arm.tool[i] * 1000) / 10;
+      return inSquares(arm.tool[i]);
     }
 
     showPicture(args) {
@@ -1513,7 +1546,61 @@
     if (!picture.inProject) picture.checkProject();
   });
 
+  // The blocks in groups, each its own colour in the block list (the
+  // operator, 2026-10-29: "all dumped at the bottom in a single color").
+  // One file registers them all, and TurboWarp loads the file once
+  // (extension-manager's isExtensionURLLoaded). Each group's id prefixes its
+  // blocks' opcodes, so a program saved before the split loses the
+  // blocks that moved out of 'armblocks'.
+  const GROUPS = [
+    {id: EXTENSION_ID, name: 'Arm', colours: ['#3d7fd6', '#2f69b8', '#1e4f99'],
+     items: ['move', 'moveTo', 'moveAbove', 'moveDown', 'point', 'home', 'speed',
+             'Where the arm is', 'tool', 'isReady', 'said', 'showPicture']},
+    {id: 'armgripper', name: 'Gripper', colours: ['#e08a2c', '#c27420', '#9c5c14'],
+     items: ['gripper', 'isHolding', 'holding']},
+    {id: 'armthings', name: 'Things', colours: ['#2e9e5b', '#23854b', '#18693a'],
+     items: ['addThing', 'moveThing', 'colourThing', 'removeThing', 'lastAdded',
+             'thingAt']},
+    {id: 'armworld', name: 'World', colours: ['#8458c9', '#6f45b0', '#56338e'],
+     items: ['background', 'skyColour', 'light', 'lightColour', 'flashlight',
+             'Walls and grid', 'walls', 'invisibleWalls', 'grid', 'restartScene']},
+    {id: 'armmission', name: 'Mission', colours: ['#c9518f', '#ad4079', '#8a2f5f'],
+     items: ['whenGoal', 'goalMet', 'towerHeight', 'resetScene', 'say']},
+  ];
+  const GROUP_IDS = GROUPS.map((g) => g.id);
+
+  class ArmGroup extends ArmBlocks {
+    constructor(group) {
+      super();
+      this.group = group;
+    }
+
+    getInfo() {
+      const all = this.allInfo();
+      const byOpcode = new Map(all.blocks.filter((b) => b.opcode).map((b) => [b.opcode, b]));
+      const [color1, color2, color3] = this.group.colours;
+      return {
+        id: this.group.id, name: this.group.name, color1, color2, color3,
+        blocks: this.group.items.map((item) => byOpcode.get(item)
+          || {blockType: Scratch.BlockType.LABEL, text: item}),
+        menus: all.menus,
+      };
+    }
+  }
+
+  // `api` is the run's own Scratch: TurboWarp gives each run one, and the
+  // first run's stops taking registrations once that run has loaded.
+  const registered = new Set();
+  function register(wanted, api) {
+    for (const group of GROUPS) {
+      if (wanted ? !wanted.includes(group.id) : registered.has(group.id)) continue;
+      registered.add(group.id);
+      api.extensions.register(new ArmGroup(group));
+    }
+  }
+  window.armBlocksCore = {register};
+
   connect();
-  Scratch.extensions.register(new ArmBlocks());
+  register(asked, Scratch);
   picture.checkProject();
 })(Scratch);

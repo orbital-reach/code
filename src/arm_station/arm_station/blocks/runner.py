@@ -32,7 +32,7 @@ measured on the mock stack in docs/block-coding.md, not promised.
 going somewhere else, the walls refusing or nothing moving at all each end
 the block with a sentence a student can read. Nothing waits forever.
 
-**Every move is a straight line**: a direction and how far ("move up 5 cm"),
+**Every move is a straight line**: a direction and how far ("move up 2 squares"),
 or to a point ("move to", and "move above" a thing in the simulation, which
 the node turns into a point from the scene, `blocks/scene.py`). "Move down
 until it stops" is the same line, where stopping is what it is for. Pointing
@@ -60,12 +60,26 @@ MOVE_AXES = ('forward', 'left', 'up')
 # As the blocks and the stage's corner name them: base_link's x, y and z.
 AXIS_LETTERS = {'forward': 'x', 'left': 'y', 'up': 'z'}
 
-# The longest single move a block may ask for. The enclosure stops the arm
-# long before this; it is here so a typo of 500 is refused, not attempted.
-MAX_MOVE_CM = 30.0
-# "Move to": how far from the base a point may be asked for, each way. The
-# enclosure is 30 cm each side and 45 high (arm_description's enclosure.yaml).
-MAX_POINT_CM = 60.0
+# m. One square of the floor grid, which the blocks count in: "move up 2
+# squares", "move to x 4 y 0 z 3" (the operator, 2026-10-29). arm_gazebo's
+# sim_scenes.GRID_SQUARE_M is the same (test_blocks.py checks the two).
+SQUARE_M = 0.05
+
+# The longest single move a block may ask for, in squares. The enclosure
+# stops the arm long before this; it is here so a typo of 500 is refused,
+# not attempted.
+MAX_MOVE_SQUARES = 6
+# "Move to": how far from the base a point may be asked for, each way, in
+# squares. The enclosure is 6 squares (30 cm) each side and 9 high
+# (arm_description's enclosure.yaml).
+MAX_POINT_SQUARES = 12
+
+
+def squares(metres) -> str:
+    """A length as a student reads it: '1 square', '2.5 squares'."""
+    n = round(metres / SQUARE_M, 1)
+    n = 0.0 if n == 0 else n
+    return f'{n:g} square' + ('' if n == 1 else 's')
 # "Move down until it stops" goes at most this far.
 MAX_DOWN_M = 0.30
 # "Got there" within this of the point; further, it says how far it got.
@@ -213,17 +227,17 @@ def parse(request: dict):
         direction = request.get('direction')
         if direction not in DIRECTIONS:
             raise CommandError(f'The arm cannot move {direction!r}.')
-        cm = request.get('cm')
-        if isinstance(cm, bool) or not isinstance(cm, (int, float)) \
-                or not math.isfinite(cm):
-            raise CommandError('How far? Put a number of centimetres in the block.')
-        if cm < 0:
-            raise CommandError('Use a positive number of centimetres, and pick '
+        n = request.get('squares')
+        if isinstance(n, bool) or not isinstance(n, (int, float)) \
+                or not math.isfinite(n):
+            raise CommandError('How far? Put a number of squares in the block.')
+        if n < 0:
+            raise CommandError('Use a positive number of squares, and pick '
                                'the direction from the list.')
-        if cm > MAX_MOVE_CM:
+        if n > MAX_MOVE_SQUARES:
             raise CommandError(f'That is too far for one block. '
-                               f'Move at most {MAX_MOVE_CM:g} cm at a time.')
-        return 'move', (direction, cm / 100.0)
+                               f'Move at most {MAX_MOVE_SQUARES:g} squares at a time.')
+        return 'move', (direction, n * SQUARE_M)
     if kind == 'gripper':
         to = request.get('to')
         if to not in ('open', 'close'):
@@ -234,15 +248,15 @@ def parse(request: dict):
     if kind == 'to':
         point = []
         for axis in MOVE_AXES:
-            cm = request.get(axis)
-            if isinstance(cm, bool) or not isinstance(cm, (int, float)) \
-                    or not math.isfinite(cm):
-                raise CommandError(f'Where to? Put a number of centimetres '
-                                   f'in "{AXIS_LETTERS[axis]}".')
-            if abs(cm) > MAX_POINT_CM:
-                raise CommandError(f'{AXIS_LETTERS[axis]} {cm:g} cm is outside where the '
-                                   f'arm can go. Use {MAX_POINT_CM:g} cm or less.')
-            point.append(cm / 100.0)
+            letter = AXIS_LETTERS[axis]
+            n = request.get(letter)
+            if isinstance(n, bool) or not isinstance(n, (int, float)) \
+                    or not math.isfinite(n):
+                raise CommandError(f'Where to? Put a number of squares in "{letter}".')
+            if abs(n) > MAX_POINT_SQUARES:
+                raise CommandError(f'{letter} {n:g} is outside where the arm can go. '
+                                   f'Use {MAX_POINT_SQUARES:g} squares or less.')
+            point.append(n * SQUARE_M)
         return 'to', tuple(point)
     if kind == 'above':
         thing = request.get('thing')
@@ -409,7 +423,7 @@ class _Move(_Job):
         if world.mode not in (HEAD, JOINT_EDIT):
             return Result(False, SAID_BUSY_MODE)
         if self.target <= DONE_M:
-            return Result(True, 'Moved 0 cm.', 0.0)
+            return Result(True, 'Moved 0 squares.', 0.0)
         return None
 
     def step(self, world):
@@ -434,10 +448,10 @@ class _Move(_Job):
         elif world.now - self.started > START_GRACE_S \
                 and world.now - self.best_at > STALL_S:
             if self.until_stopped:
-                return feed, Result(True, f'Stopped {world.tool[2] * 100:.1f} cm up.',
+                return feed, Result(True, f'Stopped {squares(world.tool[2])} up.',
                                     moved * 100)
             said = SAID_WALLS if world.blocked else SAID_CANT_GO
-            return feed, Result(False, f'{said} (moved {moved * 100:.1f} cm)', moved * 100)
+            return feed, Result(False, f'{said} (moved {squares(moved)})', moved * 100)
         level = max(MIN_LEVEL, min(1.0, left / RAMP_M))
         feed.levels.update(axis_levels(world.move_basis, self.direction, level))
         return feed, None
@@ -454,9 +468,9 @@ class _Move(_Job):
 
     def _done(self, world, moved):
         if self.until_stopped:
-            return Result(True, f'Went down {moved * 100:.1f} cm without stopping.',
+            return Result(True, f'Went down {squares(moved)} without stopping.',
                           moved * 100)
-        return Result(True, f'Moved {moved * 100:.1f} cm.', moved * 100)
+        return Result(True, f'Moved {squares(moved)}.', moved * 100)
 
 
 class _MoveTo(_Move):
@@ -482,7 +496,7 @@ class _MoveTo(_Move):
         miss = math.dist(self.point, world.tool)
         if miss <= THERE_M:
             return Result(True, 'Got there.', moved * 100)
-        return Result(True, f'Got within {miss * 100:.1f} cm.', moved * 100)
+        return Result(True, f'Got within {squares(miss)}.', moved * 100)
 
 
 class _Speed(_Job):

@@ -271,27 +271,75 @@ def backdrop(name: str) -> Backdrop:
     return MAKERS[name]()
 
 
+# Seven-segment digits, for the grid's numbers: which segments each lights.
+# a top, b top right, c bottom right, d bottom, e bottom left, f top left,
+# g middle.
+SEGMENTS = {'0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc',
+            '5': 'afgcd', '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg',
+            '-': 'g'}
+DIGIT_H = 0.026         # m, a digit's height on the floor
+DIGIT_W = 0.014
+DIGIT_T = 0.004         # a segment's width: 2.5 mm was too faint to read (2026-10-29)
+DIGIT_GAP = 0.005       # between two characters
+# m. Where the numbers stand: just outside the grid's edge, inside OUTSIDE_M.
+LABEL_AT = 0.33
+
+
+def _text(text, x, y, z, up, rgba):
+    """Flat seven-segment characters centred on (x, y), read with `up` (a
+    unit vector on the floor) pointing up the characters."""
+    ux, uy = up
+    rx, ry = uy, -ux                    # to the reader's right
+    yaw = math.atan2(ry, rx)
+    width = len(text) * DIGIT_W + (len(text) - 1) * DIGIT_GAP
+    w, h, s = DIGIT_W, DIGIT_H, DIGIT_T
+    where = {'a': (0, h / 2, True), 'd': (0, -h / 2, True), 'g': (0, 0, True),
+             'f': (-w / 2, h / 4, False), 'b': (w / 2, h / 4, False),
+             'e': (-w / 2, -h / 4, False), 'c': (w / 2, -h / 4, False)}
+    parts = []
+    for n, ch in enumerate(text):
+        cu = -width / 2 + w / 2 + n * (w + DIGIT_GAP)
+        for seg in SEGMENTS[ch]:
+            su, sv, flat = where[seg]
+            u, v = cu + su, sv
+            size = (w, s, 0.0008) if flat else (s, h / 2, 0.0008)
+            parts.append(_box(x + u * rx + v * ux, y + u * ry + v * uy, z,
+                              size, rgba, yaw=yaw, glow=True))
+    return parts
+
+
 def grid() -> tuple:
     """The floor grid and axes, flat over the work area, glowing.
 
-    Lines every 5 cm, stronger every 10; forward (+x) red and left (+y)
-    green from the base, ticked every 10 cm; and a small forward/left/up
-    marker in the back right corner. The colours are RViz's and the stage's.
+    A line at every square (ss.GRID_SQUARE_M, 5 cm), all alike so they can
+    be counted; x (forward) red and y (left) green through the base; the
+    squares numbered along all four edges, -6 to 6, each row upright to
+    someone outside its edge, so every corner camera reads two; and a small
+    x/y/z marker in the back right corner. The colours are RViz's and the
+    stage's. Block code's moves and places count these squares (D-050).
     """
-    line, strong = (0.7, 0.75, 0.85, 1), (0.85, 0.9, 1.0, 1)
+    line = (0.8, 0.85, 0.95, 1)
+    square = ss.GRID_SQUARE_M
+    n = int(round(0.3 / square))
+    edge = n * square
     z = ss.GROUND_TOP + 0.0012
     parts = []
-    for i in range(-6, 7):
-        v = 0.05 * i
-        c, w = (strong, 0.003) if i % 2 == 0 else (line, 0.0015)
-        parts.append(_box(v, 0, z, (w, 0.6, 0.0008), c, glow=True))
-        parts.append(_box(0, v, z, (0.6, w, 0.0008), c, glow=True))
+    for i in range(-n, n + 1):
+        v = square * i
+        parts.append(_box(v, 0, z, (0.002, 2 * edge, 0.0008), line, glow=True))
+        parts.append(_box(0, v, z, (2 * edge, 0.002, 0.0008), line, glow=True))
     red, green, blue = (1, 0.3, 0.4, 1), (0.25, 0.85, 0.4, 1), (0.3, 0.6, 1, 1)
-    parts.append(_box(0.15, 0, z + 0.0005, (0.3, 0.005, 0.001), red, glow=True))
-    parts.append(_box(0, 0.15, z + 0.0005, (0.005, 0.3, 0.001), green, glow=True))
-    for i in range(1, 4):
-        parts.append(_sphere(0.1 * i, 0, z, 0.005, red, glow=True))
-        parts.append(_sphere(0, 0.1 * i, z, 0.005, green, glow=True))
+    parts.append(_box(0, 0, z + 0.0005, (2 * edge, 0.005, 0.001), red, glow=True))
+    parts.append(_box(0, 0, z + 0.0005, (0.005, 2 * edge, 0.001), green, glow=True))
+    # The numbers: x along the two edges the x lines end on, y along the
+    # others. Deeper than the axes, as glowing pale strokes washed out on the
+    # twin's light grey floor.
+    number_x, number_y = (0.85, 0.1, 0.15, 1), (0.05, 0.55, 0.2, 1)
+    for i in range(-n, n + 1):
+        label, v = str(i), square * i
+        for side in (1, -1):
+            parts += _text(label, v, side * LABEL_AT, z, (0.0, -side), number_x)
+            parts += _text(label, side * LABEL_AT, v, z, (-side, 0.0), number_y)
     cx, cy = -0.26, -0.26
     parts.append(_box(cx + 0.03, cy, 0.004, (0.06, 0.006, 0.006), red, glow=True))
     parts.append(_box(cx, cy + 0.03, 0.004, (0.006, 0.06, 0.006), green, glow=True))

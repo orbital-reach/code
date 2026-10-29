@@ -2830,6 +2830,17 @@ project asks once per open, still no file to find); the real arm's lag making me
 joint moves); the team wanting a Python view (then a second front end on
 the same bridge).
 
+**Amended 2026-10-29 (the operator):** BLOCK CODE, pressed while the real
+arm is connected, switches to the simulation itself, through SWITCH TO
+SIMULATION's own PIN and warning (D-045 unchanged), and comes on once
+arm_power says ON_SCREEN; coming on, it turns the cameras window to
+SIMULATION. It used to say "Press SWITCH TO SIMULATION first". Moves and
+places count the floor grid's 5 cm squares, not cm; the blocks come in
+five coloured groups (Arm, Gripper, Things, World, Mission), each its own
+extension from the one file with an address of its own. `block-coding.md`
+s9, tenth round. **Would be overturned by:** a teacher wanting BLOCK CODE
+never to move the station off the real arm (then the old refusal).
+
 ### D-051 · SHUT DOWN is never greyed out: wait for what is busy, or force it off
 *2026-10-29*
 
