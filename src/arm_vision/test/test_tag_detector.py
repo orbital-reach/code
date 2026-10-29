@@ -234,6 +234,28 @@ def test_the_report_lists_every_size_test_tag_even_unseen(det, tags):
     assert node.tally.pictures == 0
 
 
+def test_with_a_calibration_the_report_says_how_far_each_tag_is(det, tags):
+    # What a tape-measure check of a calibration reads (docs/fiducial-tags.md).
+    node = bare_node(det, tags)
+    node.on_info(info_msg())
+    node.on_image(image_msg(tag_503(tags, z=0.4)))
+    node.get_logger().lines.clear()
+    node.report()
+    (_, line), = node.get_logger().lines
+    # Measured 401 here: the drawn picture puts it a millimetre out.
+    assert '#503 30 mm: 100%, 90 px, ' in line, line
+    mm = int(line.split('90 px, ')[1].split(' mm from the lens')[0])
+    assert mm == pytest.approx(400, abs=3), line
+
+
+def test_without_a_calibration_the_report_gives_no_distance(det, tags):
+    node = bare_node(det, tags)
+    node.on_image(image_msg(tag_503(tags)))
+    node.report()
+    (_, line), = node.get_logger().lines
+    assert 'from the lens' not in line, line
+
+
 def test_a_quiet_camera_is_reported_once_until_pictures_come_back(det, tags):
     node = bare_node(det, tags)
     node.report()

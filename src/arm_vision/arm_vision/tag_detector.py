@@ -28,8 +28,10 @@ real cameras have no calibration yet: cameras.launch.py passes an empty
 camera_info_url (2026-10-20).
 
 TO MEASURE WITH (report_period_s, 5 s): a log line per period with each
-listed size-test tag, how often it was seen and how big, so the size test
-(docs/fiducial-tags.md) needs nothing but this node. /cameras/<id>/tags/image
+listed size-test tag, how often it was seen and how big, and, once the
+camera is calibrated, how far from the lens it was (straight line, median),
+so the size test and a tape-measure check of the calibration
+(docs/fiducial-tags.md) need nothing but this node. /cameras/<id>/tags/image
 shows the outlines, drawn only while something watches it.
 """
 import pathlib
@@ -95,12 +97,16 @@ class Tally:
         self.pictures = 0
         self.ms = []
         self.sides = {}
+        self.distances = {}
 
-    def add(self, seen, ms):
+    def add(self, seen, ms, distances=None):
+        """Count one picture; `distances` maps a placed tag's id to metres."""
         self.pictures += 1
         self.ms.append(ms)
         for s in seen:
             self.sides.setdefault(s.id, []).append(s.side_px)
+        for tag_id, metres in (distances or {}).items():
+            self.distances.setdefault(tag_id, []).append(metres)
 
     def line(self, catalog, size, period_s):
         """
@@ -123,6 +129,8 @@ class Tally:
             text = f'{label}: {share:.0f}%'
             if sides:
                 text += f', {np.median(sides):.0f} px'
+            if tag_id in self.distances:
+                text += f', {1000 * np.median(self.distances[tag_id]):.0f} mm from the lens'
             out.append(text)
         return ' | '.join(out)
 
@@ -242,6 +250,7 @@ class TagDetector(Node):
         out = TagDetections()
         out.header = header
         out.height, out.width = gray.shape
+        distances = {}
         for s in seen:
             d = TagDetection()
             d.id = s.id
@@ -260,12 +269,13 @@ class TagDetector(Node):
                      d.pose.orientation.z, d.pose.orientation.w) = q
                     d.reproj_px = placed.reproj_px
                     d.ambiguity = placed.ambiguity
+                    distances[s.id] = float(np.linalg.norm(p))
             out.tags.append(d)
         ms = (time.perf_counter() - start) * 1000.0
         out.detect_ms = ms
         self.pub.publish(out)
         self.size = (out.width, out.height)
-        self.tally.add(seen, ms)
+        self.tally.add(seen, ms, distances)
         if self.image_pub.get_subscription_count() > 0:
             self.image_pub.publish(self.drawn(gray, seen, header))
 
