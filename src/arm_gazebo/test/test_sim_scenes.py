@@ -184,6 +184,30 @@ def test_a_little_off_centre_still_counts():
     assert p.world.held is p.block('a')
 
 
+def test_close_above_a_block_counts_but_well_above_does_not():
+    """The operator's satellite (2026-10-29): closed 33 mm over its centre,
+    with teleop's guard holding the gripper up, and missed. Close is enough."""
+    centre = PAD_TOP + BLOCK / 2
+    p = Player(small_scene())
+    p.move(0.2, 0.1, centre + 0.033)
+    p.grip()
+    assert p.world.held is p.block('a')
+    p = Player(small_scene())
+    p.move(0.2, 0.1, centre + 0.06)
+    p.grip()
+    assert p.world.held is None
+
+
+def test_a_block_grabbed_off_to_one_side_comes_into_line_with_the_jaws():
+    p = Player(small_scene())
+    p.move(0.2, 0.1 + 0.025, PAD_TOP + BLOCK / 2)
+    p.grip()
+    held = p.world.held
+    assert held is p.block('a')
+    # Its centre on the tcp's line across the jaws, as closing jaws push it.
+    assert held.pose[1, 3] == pytest.approx(0.125, abs=1e-6)
+
+
 # --- anywhere between the open jaws (2026-10-15) ---------------------------------
 
 # The flexible gripper fully open, at the tcp (sim_scenes.JAWS).

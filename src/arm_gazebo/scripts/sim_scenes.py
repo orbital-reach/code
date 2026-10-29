@@ -77,9 +77,13 @@ BEACON_NAME = 'goal_beacon'
 # Generous on purpose: these are for children, and on the real arm the jaws
 # themselves would centre a block that is a little off. The jaws of the
 # adaptive gripper open 13 mm wider than a 30 mm block, the flexible
-# gripper's far more.
-GRAB_TOLERANCE_XY = 0.008
-GRAB_TOLERANCE_Z = 0.008
+# gripper's far more. Widened from 8 mm both ways on 2026-10-29, when the
+# operator closed three times 18 mm over a satellite's top and missed:
+# "it just has to get close". Along the tool (z) most, as the flexible
+# gripper's tips reach 35 mm past the tcp, so a thing that far below it is
+# still between them.
+GRAB_TOLERANCE_XY = 0.02
+GRAB_TOLERANCE_Z = 0.03
 # The jaws count as closed on a block once they are this close to its width,
 # and as let go once they are this much wider. The gap between the two is
 # hysteresis: a gripper resting on the threshold must not grab and drop
@@ -977,10 +981,13 @@ class SceneWorld:
             if closing:
                 grab = min(closing, key=lambda b: np.linalg.norm(
                     b.pose[:3, 3] - tcp[:3, 3]))
-                # Onto the jaws' line, as closing jaws push it.
+                # Onto the jaws' line, as closing jaws push it: along it, and
+                # across it too, now that a grab may start off to one side.
                 along = self._swept_point(grab, tcp)[1]
                 grab.pose = grab.pose.copy()
                 grab.pose[:3, 3] -= along * tcp[:3, 0]
+                across = float((grab.pose[:3, 3] - tcp[:3, 3]) @ tcp[:3, 1])
+                grab.pose[:3, 3] -= across * tcp[:3, 1]
                 grab.state, grab.support, grab.speed = HELD, None, 0.0
                 grab.grip = np.linalg.inv(tcp) @ grab.pose
                 moved.add(grab.thing.name)

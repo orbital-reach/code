@@ -760,6 +760,14 @@ found they could not pick up what they had added.
   can't reach the floor." Then a satellite added with no stand was moved
   above, moved down onto, closed on and carried, held throughout. Every
   pickable kind is picked up that way in `test_sim_scenes.py`.
+- **Close is enough to grab** (asked the same day): the twin's grab
+  counted the grasp point within 8 mm of a thing's box; now 20 mm
+  sideways and 30 mm along the tool, so the operator's close 33 mm over a
+  satellite's centre is a grab and one 60 mm over is not
+  (`test_sim_scenes.py`). A thing grabbed off to one side is pulled onto
+  the jaws' line across them too; a copy without that line failed its
+  test. Of things close together, the nearest is taken, as before. The
+  twin only: the real gripper still has to close on the thing.
 - `arm_gazebo` 215, `arm_station` 2085 (one run in three had one failure,
   while the private rig ran on the tests' own domain 93; not seen with it
   stopped, not looked into).
