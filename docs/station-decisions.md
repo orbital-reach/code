@@ -2928,7 +2928,12 @@ its name, and a scan opens that object's card.
 - **Green is 70 px across and still for half a second**
   (`cameras/tags.py`, `ScanJudge`): where the real overhead camera placed
   every tag (s9), and long enough that a camera swept past does not light
-  one. A missed picture does not start a tag over; gone for over 0.3 s does.
+  one. Still is a speed, sighting to sighting, so a slow drift stays green.
+- **A tag stays on screen 1 s after it was last seen**, dashed, where it
+  was, and stays green and tappable (an afterimage, the operator's idea).
+  Added the same day: held in the hand close to the overhead camera, the
+  cube's tag was found in only 29-86% of pictures, and the first rule,
+  which forgot a tag after about 0.3 s, kept dropping it.
 - **A scan is a tap on a green box**, `CamerasPanel.scan()` the plain method
   behind it. The card opens above the camera grid, where the tap was, not in
   the mission pane, which may not be open. It says the name and which camera

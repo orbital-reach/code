@@ -75,52 +75,63 @@ def coloured(pixmap, colour, where=None):
 # --- the judge --------------------------------------------------------------
 
 def feed(judge, frames, start=0.0):
-    """Views ten a second, the detector's rate; returns each answer."""
+    """Views ten a second, the detector's rate; returns each judgement."""
     return [judge.update(v, start + 0.1 * n) for n, v in enumerate(frames)]
 
 
 def test_a_big_still_tag_is_ready_after_half_a_second_and_not_before():
     answers = feed(tv.ScanJudge(), [view(square(501, 100, 80, 80))] * 6)
-    assert answers[:5] == [frozenset()] * 5          # 0.0 to 0.4 s
-    assert answers[5] == {501}                        # 0.5 s
+    assert [a.ready for a in answers[:5]] == [frozenset()] * 5    # 0.0 to 0.4 s
+    assert answers[5].ready == {501}                              # 0.5 s
 
 
 def test_a_small_tag_is_never_ready():
-    judge = tv.ScanJudge()
-    tag = square(501, 100, 80, 50)
-    for step in range(20):
-        assert judge.update(view(tag), step * 0.1) == frozenset()
+    answers = feed(tv.ScanJudge(), [view(square(501, 100, 80, 50))] * 20)
+    assert all(a.ready == frozenset() for a in answers)
 
 
 def test_a_moving_tag_is_not_ready():
-    judge = tv.ScanJudge()
-    for step in range(20):
-        # 30 px a tenth of a second: a camera swept past it.
-        tag = square(501, 10 + 30 * (step % 7), 80, 80)
-        assert judge.update(view(tag), step * 0.1) == frozenset()
+    # 30 px a tenth of a second: a camera swept past it.
+    frames = [view(square(501, 10 + 30 * (n % 7), 80, 80)) for n in range(20)]
+    assert all(a.ready == frozenset() for a in feed(tv.ScanJudge(), frames))
 
 
-def test_a_little_wobble_is_still():
-    judge = tv.ScanJudge()
-    for step in range(6):
-        ready = judge.update(view(square(501, 100 + (step % 2) * 5, 80, 80)), step * 0.1)
-    assert ready == {501}
+def test_a_hands_tremor_is_still():
+    frames = [view(square(501, 100 + (n % 2) * 6, 80, 80)) for n in range(6)]
+    assert feed(tv.ScanJudge(), frames)[-1].ready == {501}
 
 
-def test_one_missed_picture_does_not_start_over_and_a_long_gap_does():
+def test_a_slow_drift_stays_green():
+    # 3 px a tenth of a second for three seconds: 90 px in all, more than the
+    # tag's own size, which a rule anchored where it began would have refused.
+    frames = [view(square(501, 100 + 3 * n, 80, 80)) for n in range(31)]
+    answers = feed(tv.ScanJudge(), frames)
+    assert all(a.ready == {501} for a in answers[5:])
+
+
+def test_missed_pictures_keep_the_tag_held_and_green():
     judge = tv.ScanJudge()
     tag = square(501, 100, 80, 80)
-    missed = [view(tag), view(tag), view(), view(tag), view(tag), view(tag)]
-    assert feed(judge, missed)[-1] == {501}
-    gone = [view()] * 10 + [view(tag)] * 6
-    answers = feed(judge, gone, start=0.6)
-    assert answers[10] == frozenset()                 # back after 1 s: from scratch
-    assert answers[15] == {501}
+    assert feed(judge, [view(tag)] * 6)[-1].ready == {501}
+    gap = feed(judge, [view()] * 9, start=0.6)        # 0.6 to 1.4 s: none seen
+    assert all(a.ready == {501} and a.held == {501} for a in gap)
+    assert all([t.id for t in a.view.tags] == [501] for a in gap)
+    back = judge.update(view(tag), 1.5)
+    assert back.ready == {501} and back.held == frozenset()
+
+
+def test_a_tag_gone_longer_than_the_hold_is_forgotten():
+    judge = tv.ScanJudge()
+    tag = square(501, 100, 80, 80)
+    feed(judge, [view(tag)] * 6)
+    gone = judge.update(view(), 0.5 + tv.HOLD_S + 0.1)
+    assert gone.view.tags == () and gone.ready == frozenset()
+    assert judge.update(view(tag), 2.0).ready == frozenset()   # from scratch
 
 
 def test_each_tag_is_judged_on_its_own():
     big, small = square(501, 10, 10, 90), square(503, 200, 100, 40)
-    assert feed(tv.ScanJudge(), [view(big, small)] * 7)[-1] == {501}
+    assert feed(tv.ScanJudge(), [view(big, small)] * 7)[-1].ready == {501}
 
 
 # --- from the message, and the names ------------------------------------------
@@ -313,3 +324,27 @@ def test_a_camera_going_to_standby_starts_its_tags_over(panel):
     assert not panel.scan('cam_0', 501)
     panel.set_tags('cam_0', view(square(501, 20, 20, 80)))
     assert not panel.scan('cam_0', 501)
+
+
+def test_a_tag_missed_for_a_moment_can_still_be_scanned(panel):
+    panel.set_frame('cam_0', picture())      # outlines are drawn on a picture
+    hold(panel, 'cam_0', square(501, 20, 20, 80))
+    for _ in range(5):                       # half a second of misses
+        panel.set_tags('cam_0', view())
+        panel._clock.advance(0.1)
+    assert panel.tiles['cam_0'].shown_tags() == {501: True}
+    assert panel.scan('cam_0', 501)
+    panel.close_card()
+    for _ in range(6):                       # past the hold
+        panel.set_tags('cam_0', view())
+        panel._clock.advance(0.1)
+    assert panel.tiles['cam_0'].shown_tags() == {}
+    assert not panel.scan('cam_0', 501)
+
+
+def test_a_held_tag_is_drawn_dashed(tile):
+    tile.set_tags(view(square(501, 20, 20, 80)), {501})
+    solid = coloured(tile.picture.pixmap(), TAG_READY_COLOUR)
+    tile.set_tags(view(square(501, 20, 20, 80)), {501}, held={501})
+    dashed = coloured(tile.picture.pixmap(), TAG_READY_COLOUR)
+    assert 0 < dashed < 0.85 * solid, (dashed, solid)

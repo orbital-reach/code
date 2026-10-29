@@ -9,15 +9,18 @@ decides which tags in it are ready to scan.
 (docs/fiducial-tags.md s9): yellow while a tag is too far or moving, green
 once it can be scanned. Big enough is `SCAN_MIN_PX` across in the picture,
 which is where the real overhead camera placed every tag it saw on
-2026-10-29 (s9: 70 to 100 px). Still is its centre staying within
-`STILL_FRACTION` of its own size for `STEADY_S`, so a camera swept past a
-tag does not light it, and a tag that is held is green in half a second.
+2026-10-29 (s9: 70 to 100 px). Still is moving slower than `STILL_FRACTION`
+of its own size per `STEADY_S`, sighting to sighting, for `STEADY_S`: a
+camera swept past a tag does not light it, a tag that is held is green in
+half a second, and a hand drifting slowly does not turn it yellow again.
 
-**A TAG MAY BE MISSED FOR A PICTURE** without starting over: the detector
-looks at about nine pictures a second on the overhead camera (8.8 measured,
-2026-10-29), and one blurred one should not turn a held tag yellow again.
-Gone for longer than `GAP_S`, which two missed pictures in a row are, it is
-forgotten.
+**A TAG STAYS ON SCREEN FOR `HOLD_S` AFTER IT WAS LAST SEEN**, where it was
+last seen, drawn dashed, and keeps its green: an afterimage (D-052,
+2026-10-29). Held in the operator's hand 20-34 cm from the overhead camera,
+70-127 px across, the cube's tag was found in only 29-86% of pictures, five
+seconds at a time (the detector's log), so a rule that forgot it after one
+or two misses dropped the lock all the time. Gone longer than `HOLD_S`, it
+is forgotten.
 
 **NAMES COME FROM arm_vision's tags.yaml**, the one place a tag is written
 down. A station without arm_vision installed still draws every outline,
@@ -36,7 +39,8 @@ TAGS_SUFFIX = 'tags'
 SCAN_MIN_PX = 70.0
 STEADY_S = 0.5
 STILL_FRACTION = 0.25
-GAP_S = 0.3
+JITTER_FRACTION = 0.1
+HOLD_S = 1.0
 # A tile stops drawing outlines this long after the detector's last word:
 # a stopped detector must not leave boxes over a moving picture.
 TAGS_STALE_S = 1.0
@@ -85,34 +89,57 @@ def view_from_msg(msg) -> TagView:
     return TagView(width=int(msg.width), height=int(msg.height), tags=tuple(seen))
 
 
+@dataclass(frozen=True)
+class Judgement:
+    """What to draw for one camera: tags seen now and held ones, and which are green."""
+
+    view: TagView
+    ready: frozenset = frozenset()
+    held: frozenset = frozenset()   # not in this picture: drawn where last seen
+
+
 class ScanJudge:
     """Which tags in one camera's view are ready to scan. Pure: the clock is passed in."""
 
     def __init__(self, min_px=SCAN_MIN_PX, steady_s=STEADY_S,
-                 still_fraction=STILL_FRACTION, gap_s=GAP_S):
+                 still_fraction=STILL_FRACTION, hold_s=HOLD_S):
         self.min_px = min_px
         self.steady_s = steady_s
         self.still_fraction = still_fraction
-        self.gap_s = gap_s
-        # tag id -> (centre the still run started at, when it started, last seen)
+        self.hold_s = hold_s
+        # tag id -> (the tag as last seen, when, when its still run began)
         self._runs = {}
 
-    def update(self, view: TagView, now: float) -> frozenset:
-        """Take one view; return the ids in it that are ready."""
-        ready = set()
+    def update(self, view: TagView, now: float) -> Judgement:
+        """Take one view; return what to draw, held tags included."""
+        seen = set()
         for tag in view.tags:
-            anchor, since, last = self._runs.get(tag.id, (None, now, now))
-            cx, cy = tag.center
-            if (anchor is None or now - last > self.gap_s
-                    or math.hypot(cx - anchor[0], cy - anchor[1])
-                    > self.still_fraction * max(tag.side_px, 1.0)):
-                anchor, since = (cx, cy), now
-            self._runs[tag.id] = (anchor, since, now)
-            if tag.side_px >= self.min_px and now - since >= self.steady_s:
-                ready.add(tag.id)
-        for tag_id in [t for t, run in self._runs.items() if now - run[2] > self.gap_s]:
+            seen.add(tag.id)
+            last, last_at, since = self._runs.get(tag.id, (None, now, now))
+            if last is None or now - last_at > self.hold_s or self._fast(last, last_at, tag, now):
+                since = now
+            self._runs[tag.id] = (tag, now, since)
+        for tag_id in [t for t, run in self._runs.items() if now - run[1] > self.hold_s]:
             del self._runs[tag_id]
-        return frozenset(ready)
+        ready = frozenset(
+            tag_id for tag_id, (tag, _, since) in self._runs.items()
+            if tag.side_px >= self.min_px and now - since >= self.steady_s)
+        held = [run[0] for tag_id, run in self._runs.items() if tag_id not in seen]
+        shown = TagView(view.width, view.height, tuple(view.tags) + tuple(held))
+        return Judgement(view=shown, ready=ready,
+                         held=frozenset(t.id for t in held))
+
+    def _fast(self, last, last_at, tag, now) -> bool:
+        """Faster than STILL_FRACTION of its size per STEADY_S, since its last sighting.
+
+        A step under JITTER_FRACTION of its size is still whatever the time:
+        a hand's tremor flips a few pixels each way between pictures.
+        """
+        (x0, y0), (x1, y1) = last.center, tag.center
+        side = max(tag.side_px, 1.0)
+        allowed = max(JITTER_FRACTION * side,
+                      self.still_fraction * side * (now - last_at) / self.steady_s)
+        return math.hypot(x1 - x0, y1 - y0) > allowed
 
     def reset(self) -> None:
         self._runs.clear()

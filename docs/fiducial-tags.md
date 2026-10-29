@@ -461,8 +461,11 @@ The operator's plan, step 3 (section 9), built. **What a student sees:** a
 tag in a camera's picture gets an outline on that camera's tile, with its
 name from `tags.yaml` above it ("Test cube"). **Yellow** while it is too
 small or moving; **green**, with "TAP TO SCAN", once it is at least 70 px
-across and its centre has stayed within a quarter of its own size for half
-a second. Tapping the green box opens a card above the camera grid: the
+across and has been still for half a second (moving under a quarter of its
+own size per half second, sighting to sighting, or under a tenth between
+two sightings, for a hand's tremor). A tag the detector misses stays on
+screen for a second, **dashed**, where it was last seen, and keeps its
+green. Tapping the green box opens a card above the camera grid: the
 name, and "Found by the Overhead camera, 23 cm away" (the distance only
 from a calibrated camera). CLOSE hides it. A tap on a thumbnail's tag brings
 that camera up into the grid first, as any tap on a thumbnail does.
@@ -473,6 +476,16 @@ tap in `CameraTile`, the card and `scan()` in `CamerasPanel`
 (`ui/camera_view.py`). The bridge subscribes to `/cameras/<id>/tags` with
 the camera's pictures. `run_station.sh` starts one `tag_detector` per
 `usb`/`net` camera in the `cameras` group.
+
+**Why the afterimage (added the same evening):** the operator found the
+lock dropping with the cube held in the hand. The station's own detector
+log for that session, five seconds a line, had the cube 20-34 cm from the
+overhead camera at 70-127 px, big enough, but found in only 29, 48, 64,
+77, 79, 84 and 86% of pictures. The first rule forgot a tag after 0.3 s
+unseen, and started its half second of stillness again from a tag's
+first place, so a slow hand drift turned it yellow too. Most likely motion
+blur from a long exposure in a dim room (not measured). Tracking the tag
+between detections with optical flow was the other option; not built.
 
 **Why 70 px:** it is where the real overhead camera placed every tag it saw
 (section 9: 70 to 100 px). A tag the overhead camera sees from 3 ft is

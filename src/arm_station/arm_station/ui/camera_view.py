@@ -177,6 +177,7 @@ class CameraTile(QFrame):
         # and when it came; and where the green boxes were last drawn.
         self._tags = None
         self._ready = frozenset()
+        self._held = frozenset()
         self._names = {}
         self._tags_at = None
         self._clock = time.monotonic
@@ -286,10 +287,15 @@ class CameraTile(QFrame):
         self._tags = None
         self._render()
 
-    def set_tags(self, view, ready=frozenset(), names=None) -> None:
-        """The detector's latest view of this camera, and which tags are ready."""
+    def set_tags(self, view, ready=frozenset(), names=None, held=frozenset()) -> None:
+        """The latest view of this camera: which tags are ready, and which held.
+
+        Held tags were not in the latest picture; they are drawn dashed, where
+        they were last seen (cameras/tags.py, HOLD_S).
+        """
         self._tags = view
         self._ready = frozenset(ready)
+        self._held = frozenset(held)
         if names is not None:
             self._names = names
         self._tags_at = self._clock()
@@ -427,7 +433,10 @@ class CameraTile(QFrame):
                     x, y = sw - x, sh - y
                 points.append(QPointF(x, y))
             outline = QPolygonF(points)
-            painter.setPen(QPen(colour, 3 if ready else 2))
+            pen = QPen(colour, 3 if ready else 2)
+            if tag.id in self._held:
+                pen.setStyle(Qt.DashLine)
+            painter.setPen(pen)
             painter.setBrush(Qt.NoBrush)
             painter.drawPolygon(outline)
             box = outline.boundingRect()
@@ -805,9 +814,9 @@ class CamerasPanel(QWidget):
         tile, judge = self._tiles.get(camera_id), self._judges.get(camera_id)
         if tile is None:
             return
-        ready = judge.update(view, self._clock())
-        self._tag_views[camera_id] = (view, ready)
-        tile.set_tags(view, ready, self._tag_names)
+        judged = judge.update(view, self._clock())
+        self._tag_views[camera_id] = (judged.view, judged.ready)
+        tile.set_tags(judged.view, judged.ready, self._tag_names, judged.held)
 
     def scan(self, camera_id: str, tag_id: int) -> bool:
         """Open a tag's card, if that camera has it ready. The tap is one caller."""
