@@ -2925,10 +2925,12 @@ its name, and a scan opens that object's card.
   views: nothing in the sims carries a tag yet.
 - **The tiles draw what `/cameras/<id>/tags` says**, on the scaled picture
   after the flip, and stop drawing 1 s after the detector's last word.
-- **Green is 70 px across and still for half a second**
-  (`cameras/tags.py`, `ScanJudge`): where the real overhead camera placed
-  every tag (s9), and long enough that a camera swept past does not light
-  one. Still is a speed, sighting to sighting, so a slow drift stays green.
+- **Green is seen 3 times in roughly one spot** (`cameras/tags.py`,
+  `ScanJudge`; the operator, the same evening, replacing "70 px across and
+  still for half a second"): a camera swept past does not light one, and
+  a decoded number is right at any size. Roughly one spot is a speed,
+  sighting to sighting, so a slow drift stays green. The tile writes the
+  distance beside the name, from a calibrated camera.
 - **A tag stays on screen 1 s after it was last seen**, dashed, where it
   was, and stays green and tappable (an afterimage, the operator's idea).
   Added the same day: held in the hand close to the overhead camera, the
@@ -2943,8 +2945,14 @@ its name, and a scan opens that object's card.
   mission list's OPTIONS, behind the PIN (`ui/objects_editor.py`), stored
   like missions under `$ARM_STATION_DATA/objects/` (`objects/store.py`).
   It picks the tag number (1-499; trashed numbers are not reused, as their
-  paper may still be about) and PRINT TAG writes and opens its PDF, from
-  arm_vision's own sheet.
+  paper may still be about, until none are left: then the oldest deleted
+  one is offered, with a warning to bin its old prints). SAVE TAG AS...
+  writes its PDF, from arm_vision's own sheet, where the teacher chooses:
+  the station host has no printer (the operator).
+- **An optional 3D model** per object, STL or OBJ from a CAD program, with
+  its units, its size and the face the tag is on, kept for assisted mode
+  (the operator: "so that the software knows the dimensions of the object
+  that it has scanned"). Not STEP: no geometry kernel here.
 - **A tag's real size comes from the measured 100 mm bar** on its page (the
   operator's choice): the teacher types it, and `size_mm` is the drawn size
   times that over 100. 80 to 120 mm is believed; anything else asks for a
@@ -2961,7 +2969,7 @@ GUI (it is a node with its own topic, so missions and assisted mode can use
 the same findings).
 
 **Would be overturned by:** green coming too late or too early on the arm
-camera (then `SCAN_MIN_PX` or `STEADY_S`); the station host short of CPU
+camera (then `READY_SIGHTINGS` or `STILL_FRACTION`); the station host short of CPU
 with three detectors (one is 29% of a core; then a lower `max_rate_hz`, or
 detectors only for the cameras on screen); cards wanted in the mission pane
 once missions use scans.

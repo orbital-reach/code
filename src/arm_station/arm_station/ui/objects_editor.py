@@ -6,34 +6,47 @@ edited: its tag number (picked for it, and never changed: it is on paper),
 name, what kind of thing it is, facts (one per line), a picture, and the
 size its tag prints at.
 
-**PRINT TAG, THEN MEASURE THE BAR.** Printing saves the object, writes its
-tag's PDF beside it (objects/store.py) and opens it in the desktop's PDF
-viewer to print. The page has a 100 mm bar; the teacher measures it and
-types the number in, and the tag's real size follows (objects/model.py).
-Changing the print size forgets the measurement: it was of another page.
+**SAVE TAG AS, PRINT IT ELSEWHERE, THEN MEASURE THE BAR.** The station host
+has no printer (no internet in the trailer; the operator, 2026-10-29), so
+SAVE TAG AS... saves the object and writes its tag's PDF wherever the
+teacher chooses, a USB stick most likely, and keeps a copy beside the
+object (objects/store.py) to save again later. The page has a 100 mm bar;
+the teacher prints it on another computer, measures the bar and types the
+number in, and the tag's real size follows (objects/model.py). Changing the
+print size forgets the measurement: it was of another page.
 
-The file picker, the PDF opener and the delete confirmation are injected,
-as in mission_editor.py: a modal is the one thing a headless test cannot
-drive.
+**WHEN THE NUMBERS RUN OUT** (499, 1 to 499), NEW OBJECT offers the number
+of the object deleted longest ago, with a warning that its old printed tags
+would now open the new card, so they go in the bin. If every number belongs
+to a live object, it says to delete one first. Deleted numbers are not
+otherwise reused (objects/store.py).
+
+**A 3D MODEL IS OPTIONAL**: an STL or OBJ exported from a CAD program, for
+assisted mode later (objects/shape.py). The form shows its size in mm in the
+units chosen, so a teacher can see a units mistake against the real thing,
+and asks which face of it the tag is centred on.
+
+The file pickers, the confirmations and the reuse question are injected, as
+in mission_editor.py: a modal is the one thing a headless test cannot drive.
 """
 
 from pathlib import Path
 import tempfile
 
-from PyQt5.QtCore import pyqtSignal, Qt, QUrl
-from PyQt5.QtGui import QDesktopServices
+from PyQt5.QtCore import pyqtSignal, Qt
 from PyQt5.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout,
                              QLabel, QLineEdit, QListWidget, QListWidgetItem,
                              QMessageBox, QPlainTextEdit, QPushButton,
                              QVBoxLayout, QWidget)
 
-from arm_station.objects import model, printing
+from arm_station.objects import model, printing, shape
+from arm_station.objects.store import TagsUsedUp
 from arm_station.ui.pictures import PictureError, PictureLabel, import_picture
 
 WINDOW_TITLE = 'Objects and tags'
 NEW_TEXT = 'NEW OBJECT'
 SAVE_TEXT = 'SAVE'
-PRINT_TEXT = 'PRINT TAG'
+SAVE_TAG_TEXT = 'SAVE TAG AS...'
 DELETE_TEXT = 'DELETE'
 CHOOSE_PICTURE_TEXT = 'Choose a picture'
 REMOVE_PICTURE_TEXT = 'Remove picture'
@@ -46,6 +59,13 @@ MEASURED = 'Its tag really is {size:.2f} mm across; distances use that.'
 NOTHING_CHOSEN = 'Choose an object on the left, or make a NEW OBJECT.'
 SAVED = 'Saved.'
 PICTURE_FILTER = 'Pictures (*.png *.jpg *.jpeg *.gif *.bmp)'
+PDF_FILTER = 'PDF (*.pdf)'
+MODEL_FILTER = '3D models (*.stl *.STL *.obj *.OBJ)'
+CHOOSE_MODEL_TEXT = 'Choose a 3D model'
+REMOVE_MODEL_TEXT = 'Remove model'
+NO_MODEL = 'None (optional: an STL or OBJ from a CAD program, for assisted mode)'
+ALL_USED = ('Every tag number from 1 to 499 belongs to an object. Delete one '
+            'you no longer use, then make the new one.')
 
 
 def pick_picture(parent):
@@ -54,8 +74,32 @@ def pick_picture(parent):
     return path or None
 
 
-def open_in_viewer(path) -> bool:
-    return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+def pick_model(parent):
+    path, _ = QFileDialog.getOpenFileName(parent, CHOOSE_MODEL_TEXT, str(Path.home()),
+                                          MODEL_FILTER)
+    return path or None
+
+
+def save_pdf_as(parent, suggested):
+    path, _ = QFileDialog.getSaveFileName(parent, SAVE_TAG_TEXT,
+                                          str(Path.home() / suggested), PDF_FILTER)
+    return path or None
+
+
+def confirm_reuse(parent, tag, old_name) -> bool:
+    answer = QMessageBox.question(
+        parent, 'All tag numbers are used',
+        f'Every tag number has been used. Tag {tag} belonged to "{old_name}", '
+        f'which was deleted.\n\nUse tag {tag} for the new object? Any old printed '
+        f'copies of tag {tag} would open the new card, so throw them away.',
+        QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+    return answer == QMessageBox.Yes
+
+
+def suggested_name(obj) -> str:
+    """'weather_satellite_tag_12.pdf': what the save box starts with."""
+    stem = ''.join(c if c.isalnum() else '_' for c in obj.name.lower()).strip('_')
+    return f'{stem or "object"}_tag_{obj.tag}.pdf'
 
 
 def confirm_delete(parent, obj) -> bool:
@@ -77,23 +121,28 @@ class ObjectsEditor(QWidget):
     # After any save or delete: the station re-reads names and cards.
     changed = pyqtSignal()
 
-    def __init__(self, store, reserved=(), pick_file=pick_picture, open_file=open_in_viewer,
-                 confirm=confirm_delete, parent=None):
+    def __init__(self, store, reserved=(), pick_file=pick_picture, save_as=save_pdf_as,
+                 confirm=confirm_delete, reuse=confirm_reuse, pick_model=pick_model,
+                 parent=None):
         super().__init__(parent, Qt.Window)
         self.setObjectName('objectsEditor')
         self.setWindowTitle(WINDOW_TITLE)
-        self.resize(980, 640)
+        self.resize(980, 780)
         self._store = store
         self._reserved = tuple(reserved)
         self._pick_file = pick_file
-        self._open_file = open_file
+        self._save_as = save_as
         self._confirm = confirm
+        self._reuse = reuse
+        self._pick_model = pick_model
         # Removed with the editor, as mission_editor's is.
         self._scratch = tempfile.TemporaryDirectory(prefix='arm_station_objects_')
         self._object = None          # the one being edited, as last saved
         self._new = False
         self._new_picture = None     # a shrunk copy waiting for SAVE
         self._remove_picture = False
+        self._new_model = None       # a chosen model file, waiting for SAVE
+        self._remove_model = False
 
         self.list_widget = QListWidget()
         self.list_widget.setObjectName('objectsList')
@@ -130,6 +179,29 @@ class ObjectsEditor(QWidget):
         pictures.addWidget(self.choose_picture)
         pictures.addWidget(self.remove_picture)
         pictures.addStretch(1)
+        self.model_label = QLabel(NO_MODEL)
+        self.model_label.setObjectName('editorCaption')
+        self.model_label.setWordWrap(True)
+        self.choose_model = QPushButton(CHOOSE_MODEL_TEXT)
+        self.choose_model.setObjectName('editorPictureButton')
+        self.choose_model.clicked.connect(self._on_choose_model)
+        self.remove_model = QPushButton(REMOVE_MODEL_TEXT)
+        self.remove_model.setObjectName('editorPictureButton')
+        self.remove_model.clicked.connect(self._on_remove_model)
+        self.units_box = QComboBox()
+        self.units_box.setObjectName('editorDifficulty')
+        for key, words in shape.UNIT_NAMES.items():
+            self.units_box.addItem(f'its units: {words}', key)
+        self.units_box.activated.connect(lambda _: self._show_model())
+        self.face_box = QComboBox()
+        self.face_box.setObjectName('editorDifficulty')
+        for key, axis in shape.FACES.items():
+            self.face_box.addItem(f'the tag is on its {key} ({axis})', key)
+        models = QHBoxLayout()
+        models.addWidget(self.choose_model)
+        models.addWidget(self.remove_model)
+        models.addWidget(self.units_box)
+        models.addStretch(1)
         self.size_box = QComboBox()
         self.size_box.setObjectName('editorDifficulty')
         for size in model.PRINT_SIZES_MM:
@@ -154,6 +226,9 @@ class ObjectsEditor(QWidget):
         self.form.addRow('Tag prints at', self.size_box)
         self.form.addRow('The 100 mm bar measured', self.bar_edit)
         self.form.addRow('', self.size_status)
+        self.form.addRow('3D model', self.model_label)
+        self.form.addRow('', models)
+        self.form.addRow('', self.face_box)
 
         self.problems_label = QLabel('')
         self.problems_label.setObjectName('editorProblems')
@@ -162,15 +237,15 @@ class ObjectsEditor(QWidget):
         self.save_button = QPushButton(SAVE_TEXT)
         self.save_button.setObjectName('missionGoButton')
         self.save_button.clicked.connect(self.save)
-        self.print_button = QPushButton(PRINT_TEXT)
-        self.print_button.setObjectName('missionGoButton')
-        self.print_button.clicked.connect(self.print_tag)
+        self.save_tag_button = QPushButton(SAVE_TAG_TEXT)
+        self.save_tag_button.setObjectName('missionGoButton')
+        self.save_tag_button.clicked.connect(self.save_tag)
         self.delete_button = QPushButton(DELETE_TEXT)
         self.delete_button.setObjectName('missionBackButton')
         self.delete_button.clicked.connect(self.delete)
         buttons = QHBoxLayout()
         buttons.addWidget(self.save_button)
-        buttons.addWidget(self.print_button)
+        buttons.addWidget(self.save_tag_button)
         buttons.addStretch(1)
         buttons.addWidget(self.delete_button)
 
@@ -216,17 +291,28 @@ class ObjectsEditor(QWidget):
         if 0 <= row < len(self._objects):
             self._edit(self._objects[row], new=False)
 
-    def new_object(self) -> None:
-        tag = self._store.next_free_tag(self._reserved)
+    def new_object(self) -> bool:
+        try:
+            tag = self._store.next_free_tag(self._reserved)
+        except TagsUsedUp as used:
+            if not used.reusable:
+                self._edit(None)
+                self.empty_label.setText(ALL_USED)
+                return False
+            tag, old_name, _ = used.reusable[0]
+            if not self._reuse(self, tag, old_name or f'tag {tag}'):
+                return False
         self.list_widget.clearSelection()
         self._edit(model.ScanObject(tag=tag, name=''), new=True)
         self.name_edit.setFocus()
+        return True
 
     # --- the form -----------------------------------------------------------
 
     def _edit(self, obj, new=False) -> None:
         self._object, self._new = obj, new
         self._new_picture, self._remove_picture = None, False
+        self._new_model, self._remove_model = None, False
         self._say('')
         self.editor.setVisible(obj is not None)
         self.empty_label.setVisible(obj is None)
@@ -239,8 +325,11 @@ class ObjectsEditor(QWidget):
         self.picture.set_path(self._store.picture_file(obj) if obj.picture else None)
         self.size_box.setCurrentIndex(model.PRINT_SIZES_MM.index(obj.printed_mm))
         self.bar_edit.setText('' if obj.bar_mm is None else f'{obj.bar_mm:g}')
+        self.units_box.setCurrentIndex(list(shape.UNITS_MM).index(obj.model_units))
+        self.face_box.setCurrentIndex(list(shape.FACES).index(obj.tag_face))
         self.delete_button.setEnabled(not new)
         self._show_size()
+        self._show_model()
 
     def _say(self, text: str) -> None:
         """The line under the form: what went wrong, or what just happened."""
@@ -284,6 +373,49 @@ class ObjectsEditor(QWidget):
         self._remove_picture = False
         self.picture.set_path(self._new_picture)
 
+    def _model_path(self):
+        """The model the form would save: chosen now, or already kept, or None."""
+        if self._new_model is not None:
+            return self._new_model
+        if self._remove_model or self._object is None:
+            return None
+        return self._store.model_file(self._object)
+
+    def _show_model(self) -> None:
+        path = self._model_path()
+        has = path is not None
+        self.remove_model.setEnabled(has)
+        self.units_box.setEnabled(has)
+        self.face_box.setEnabled(has)
+        if not has:
+            self.model_label.setText(NO_MODEL)
+            return
+        try:
+            x, y, z = shape.size_mm(path, self.units_box.currentData())
+        except shape.ShapeError as error:
+            self.model_label.setText(str(error))
+            return
+        words = f'{Path(path).name}: {x:g} x {y:g} x {z:g} mm'
+        problem = shape.check_size((x, y, z))
+        self.model_label.setText(f'{words}. Check: {problem}.' if problem
+                                 else f'{words}. Does that match the real thing?')
+
+    def _on_choose_model(self) -> None:
+        path = self._pick_model(self)
+        if not path:
+            return
+        try:
+            shape.bounds(path)
+        except shape.ShapeError as error:
+            self._say(str(error))
+            return
+        self._new_model, self._remove_model = path, False
+        self._show_model()
+
+    def _on_remove_model(self) -> None:
+        self._new_model, self._remove_model = None, True
+        self._show_model()
+
     def _on_remove_picture(self) -> None:
         self._new_picture, self._remove_picture = None, True
         self.picture.set_path(None)
@@ -299,6 +431,8 @@ class ObjectsEditor(QWidget):
             tag=self._object.tag, name=self.name_edit.text().strip(),
             kind=self.kind_edit.text().strip(), facts=facts,
             picture=self._object.picture, printed_mm=self._printed(), bar_mm=bar,
+            model_file=self._object.model_file, model_units=self.units_box.currentData(),
+            model_size_mm=self._object.model_size_mm, tag_face=self.face_box.currentData(),
             created=self._object.created, extra=self._object.extra)
         problems = ([problem] if problem else []) + model.validate(obj)
         if problems:
@@ -314,7 +448,9 @@ class ObjectsEditor(QWidget):
             return False
         try:
             saved = self._store.save(obj, self._new_picture, new=self._new,
-                                     remove_picture=self._remove_picture)
+                                     remove_picture=self._remove_picture,
+                                     new_model=self._new_model,
+                                     remove_model=self._remove_model)
         except (model.ObjectError, OSError) as error:
             self._say(f'Could not save: {error}')
             return False
@@ -323,19 +459,27 @@ class ObjectsEditor(QWidget):
         self.changed.emit()
         return True
 
-    def print_tag(self) -> bool:
-        """Save, write the tag's PDF beside it, and open it to print."""
+    def save_tag(self) -> bool:
+        """Save the object, then its tag's PDF where the teacher chooses."""
         if not self.save():
             return False
-        try:
-            path = self._store.write_tag_pdf(self._object.tag, printing.tag_pdf(self._object))
-        except (printing.PrintError, OSError, ValueError) as error:
-            self._say(f'Could not make the tag: {error}')
+        chosen = self._save_as(self, suggested_name(self._object))
+        if not chosen:
+            self._say('Saved. The tag was not saved anywhere.')
             return False
-        self._open_file(path)
+        target = Path(chosen)
+        if target.suffix.lower() != '.pdf':
+            target = target.with_name(target.name + '.pdf')
+        try:
+            pdf = printing.tag_pdf(self._object)
+            self._store.write_tag_pdf(self._object.tag, pdf)
+            target.write_bytes(pdf)
+        except (printing.PrintError, OSError, ValueError) as error:
+            self._say(f'Could not save the tag: {error}')
+            return False
         self._say(
-            f'Its tag is in {path}. Print it at 100% ("Actual size"), cut along the '
-            'grey line, then measure the bar and type it in above.')
+            f'Its tag is saved as {target}. Print it at 100% ("Actual size"), cut '
+            'along the grey line, then measure the bar and type it in above.')
         return True
 
     def delete(self) -> bool:

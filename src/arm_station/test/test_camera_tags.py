@@ -79,15 +79,16 @@ def feed(judge, frames, start=0.0):
     return [judge.update(v, start + 0.1 * n) for n, v in enumerate(frames)]
 
 
-def test_a_big_still_tag_is_ready_after_half_a_second_and_not_before():
-    answers = feed(tv.ScanJudge(), [view(square(501, 100, 80, 80))] * 6)
-    assert [a.ready for a in answers[:5]] == [frozenset()] * 5    # 0.0 to 0.4 s
-    assert answers[5].ready == {501}                              # 0.5 s
+def test_a_tag_seen_three_times_in_one_spot_is_ready_and_not_before():
+    answers = feed(tv.ScanJudge(), [view(square(501, 100, 80, 80))] * 4)
+    assert [a.ready for a in answers[:2]] == [frozenset()] * 2
+    assert answers[2].ready == answers[3].ready == {501}
 
 
-def test_a_small_tag_is_never_ready():
-    answers = feed(tv.ScanJudge(), [view(square(501, 100, 80, 50))] * 20)
-    assert all(a.ready == frozenset() for a in answers)
+def test_a_small_tag_is_ready_too():
+    # Its number decoded; size only matters for the distance (the operator,
+    # 2026-10-29). 30 px is about what the cube's tag is from 3 ft, or less.
+    assert feed(tv.ScanJudge(), [view(square(501, 100, 80, 30))] * 3)[-1].ready == {501}
 
 
 def test_a_moving_tag_is_not_ready():
@@ -130,8 +131,9 @@ def test_a_tag_gone_longer_than_the_hold_is_forgotten():
 
 
 def test_each_tag_is_judged_on_its_own():
-    big, small = square(501, 10, 10, 90), square(503, 200, 100, 40)
-    assert feed(tv.ScanJudge(), [view(big, small)] * 7)[-1].ready == {501}
+    still = square(501, 10, 10, 90)
+    frames = [view(still, square(503, 150 + 40 * (n % 2), 100, 40)) for n in range(6)]
+    assert feed(tv.ScanJudge(), frames)[-1].ready == {501}
 
 
 # --- from the message, and the names ------------------------------------------
@@ -219,6 +221,16 @@ def test_standby_forgets_the_tags(tile):
     tile.set_standby()
     tile.set_frame(picture())
     assert tile.shown_tags() == {}
+
+
+def test_the_label_says_the_name_the_distance_and_tap_once_green(tile):
+    tile.set_tags(view(square(501, 20, 20, 80, distance=0.234)), set(), names={501: 'test cube'})
+    (seen,) = tile._tags.tags
+    assert tile.tag_text(seen) == 'Test cube  23 cm'
+    tile.set_tags(view(square(501, 20, 20, 80, distance=0.234)), {501})
+    assert tile.tag_text(seen) == 'Test cube  23 cm  -  TAP TO SCAN'
+    tile.set_tags(view(square(7, 20, 20, 80)), set())
+    assert tile.tag_text(tile._tags.tags[0]) == 'Tag 7'          # no calibration
 
 
 def where_on_tile(tile, x, y):

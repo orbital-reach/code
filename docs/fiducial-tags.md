@@ -38,7 +38,7 @@ faces**. Two uses are planned:
 | Smallest tag that locates | **70-100 px**: at 72 px 3 tilts in 103 came out wrong (all flagged), at 100 px none; at 30 px the position can be 4% of the distance out (s4) |
 | Started by the station | **yes, since D-052**: `run_station.sh`, one per real camera (`wrist`, `overhead`, `side_left`), each logging to `/tmp/arm_station_tags_<id>.log` |
 | On the camera tiles | yellow outline: seen; green: big enough and still, tap it to scan; a dashed one was missed, for up to a second; a scan opens the object's card in its own window (s11) |
-| Make a new tagged thing | mission list, OPTIONS, Objects and tags... (PIN): NEW OBJECT, fill it in, PRINT TAG, print at 100%, measure the 100 mm bar, type it in, SAVE (s11) |
+| Make a new tagged thing | mission list, OPTIONS, Objects and tags... (PIN): NEW OBJECT, fill it in, SAVE TAG AS... (to a USB stick: the station host has no printer), print it elsewhere at 100%, measure the 100 mm bar, type it in, SAVE (s11) |
 
 ## 1. Why tags, and why these
 
@@ -464,11 +464,13 @@ Two snags on the way, for whoever does the arm camera next:
 
 The operator's plan, step 3 (section 9), built. **What a student sees:** a
 tag in a camera's picture gets an outline on that camera's tile, with its
-name from `tags.yaml` above it ("Test cube"). **Yellow** while it is too
-small or moving; **green**, with "TAP TO SCAN", once it is at least 70 px
-across and has been still for half a second (moving under a quarter of its
-own size per half second, sighting to sighting, or under a tenth between
-two sightings, for a hand's tremor). A tag the detector misses stays on
+name above it, and its distance from the lens from a calibrated camera
+("Test cube  23 cm"). **Yellow** until it has been seen **3 times in
+roughly one spot**, then **green**, with "TAP TO SCAN" (roughly one spot:
+moving under a quarter of its own size per half second, sighting to
+sighting, or under a tenth between two, for a hand's tremor). Any size: the
+first rule also wanted 70 px across, and the operator asked for "detected
+in roughly one spot for a couple of times" instead. A tag the detector misses stays on
 screen for a second, **dashed**, where it was last seen, and keeps its
 green. Tapping the green box opens the object's card in a window of its
 own over the cameras: its name, what kind of thing it is, its picture, the
@@ -484,9 +486,11 @@ for one. NEW OBJECT takes the lowest free tag number from 1 to 499 (500 up
 are `tags.yaml`'s; a deleted object's number is not given out again, since
 its paper may still be stuck to something). Name, what it is, facts one per
 line, a picture, and the size its tag prints at (20, 30, 40 or 60 mm; 20 fits
-a 30 mm cube face). PRINT TAG saves, writes `tag.pdf` beside the object and
-opens it to print: the same page as the size test, with the 100 mm bar.
-The teacher measures the bar and types it in, and the tag's real size is the
+a 30 mm cube face). SAVE TAG AS... saves the object and its tag's PDF where
+the teacher chooses (a USB stick: the station host has no printer, no
+internet in the trailer), keeping a copy as `tag.pdf` beside the object:
+the same page as the size test, with the 100 mm bar. Printed elsewhere at
+100%, the teacher measures the bar and types it in, and the tag's real size is the
 drawn size times that over 100 (80-120 mm believed). `tag_detector` reads
 each object's `object.json` for `tag` and `size_mm`, and notices a new or
 changed one within a report period (5 s), with no restart (checked live,
@@ -513,11 +517,30 @@ first place, so a slow hand drift turned it yellow too. Most likely motion
 blur from a long exposure in a dim room (not measured). Tracking the tag
 between detections with optical flow was the other option; not built.
 
-**Why 70 px:** it is where the real overhead camera placed every tag it saw
-(section 9: 70 to 100 px). A tag the overhead camera sees from 3 ft is
-about 45 px, so it shows yellow there, as the plan has it: the fixed
-cameras find, the arm camera comes close and scans. `SCAN_MIN_PX` is the
-one number to change if that turns out wrong.
+**Why there is no size limit any more:** the first rule wanted 70 px,
+where the real overhead camera placed every tag it saw (section 9: 70 to
+100 px), so from 3 ft (about 45 px) a tag stayed yellow. The operator asked
+instead for a tag "detected in roughly one spot for a couple of times" to
+be clickable: a decoded 36h11 number is right at any size. The size still
+decides how good the distance is (section 4: at 30 px the position can be
+4% out), and the tile shows that distance. `READY_SIGHTINGS` (3) is the
+number to change.
+
+**When the tag numbers run out** (1 to 499 are teachers'): NEW OBJECT offers
+the number of the object deleted longest ago, saying its old printed tags
+would open the new card and should be thrown away; with every number on a
+live object, it says to delete one first.
+
+**A 3D model, optional, for assisted mode:** an STL or OBJ exported from a
+CAD program (every one exports one or the other; STEP and the programs' own
+files need a geometry kernel the station has not got). The editor shows its
+size in mm in the units chosen (STL has none; millimetres by default), so a
+units mistake shows against the real thing, and refuses anything under 1 mm
+or over 600 mm across. It also asks which face of the model's bounding box
+the tag is centred on (top +Z, bottom, front -Y, back, left -X, right).
+`object.json` keeps `model_file`, `model_units`, `model_size_mm` and
+`tag_face`; nothing reads them yet. With them, assisted mode can turn a
+located tag into where the object is and how big. `objects/shape.py`.
 
 **What it costs:** one detector on the real overhead camera, 1600x1200,
 about 8.8 pictures a second, used **29% of one core** of the OptiPlex's 6

@@ -16,6 +16,7 @@ from PyQt5.QtCore import QSize, Qt, pyqtSignal
 from PyQt5.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
                              QSizePolicy, QVBoxLayout, QWidget)
 
+from arm_station.cameras import tags as tag_views
 from arm_station.objects import model
 from arm_station.sound import state as sound_state
 from arm_station.ui.icons import ICON_SIZE, speaker_icon, stop_icon
@@ -33,7 +34,7 @@ def found_line(scan) -> str:
     """'Found by the Wrist camera, 23 cm away.' The distance only when measured."""
     words = f'Found by the {scan.camera_label} camera'
     if scan.distance_m is not None:
-        words += f', {100 * scan.distance_m:.0f} cm away'
+        words += f', {tag_views.distance_text(scan.distance_m)} away'
     return words + '.'
 
 

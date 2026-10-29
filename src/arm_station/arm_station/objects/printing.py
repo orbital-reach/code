@@ -2,7 +2,8 @@
 
 The same vector page as the size test (arm_vision/tag_sheet.py): the tag
 with its two cells of white and a grey cut line, and the 100 mm bar a
-teacher measures and types back into OBJECTS AND TAGS, which is how the
+teacher measures and types back into OBJECTS AND TAGS (after SAVE TAG AS
+and a printer elsewhere: the station host has none), which is how the
 detector learns the size the paper really has (objects/model.py).
 """
 

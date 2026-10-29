@@ -2,7 +2,7 @@
 
 A student scans the tag (the camera tiles, `cameras/tags.py`) and its card
 opens: the name, what kind of thing it is, a few facts, a picture. A teacher
-makes one in OBJECTS AND TAGS, which also prints its tag.
+makes one in OBJECTS AND TAGS, which also saves its tag to print.
 
 **THE TAG'S REAL SIZE IS MEASURED, NOT TRUSTED.** The detector turns a tag's
 size into a distance, and a printer that scales the page makes every
@@ -17,12 +17,18 @@ editor says so.
 square of print is likeliest to decode as it. `store.ObjectStore` picks
 the lowest free one.
 
+**A 3D MODEL IS OPTIONAL** (objects/shape.py): an STL or OBJ from a CAD
+program, its units, its size in mm, and which face the tag is centred on.
+For assisted mode, later; nothing reads it yet.
+
 **json, like a mission** (missions/model.py), with `size_mm` written out:
 arm_vision's tag_detector reads `tag` and `size_mm` from the same file
 (contracts section 5), and never needs this module.
 """
 
 from dataclasses import dataclass, field
+
+from arm_station.objects import shape
 
 SCHEMA_VERSION = 1
 FIRST_TAG, LAST_TAG = 1, 499
@@ -59,6 +65,10 @@ class ScanObject:
     picture: str = ''                 # relative to its folder, '' for none
     printed_mm: float = DEFAULT_PRINT_MM
     bar_mm: float = None              # the check bar as measured; None if not yet
+    model_file: str = ''              # relative to its folder, '' for none
+    model_units: str = 'mm'
+    model_size_mm: tuple = ()         # (x, y, z), worked out by the store
+    tag_face: str = 'top'             # shape.FACES
     created: str = ''
     modified: str = ''
     extra: dict = field(default_factory=dict, compare=False)
@@ -99,6 +109,14 @@ def validate(obj: ScanObject) -> list:
             f'a check bar of {obj.bar_mm:g} mm is not believable: it is 100 mm '
             f'printed at actual size. Reprint at 100% ("Actual size") and measure '
             f'again')
+    if obj.model_units not in shape.UNITS_MM:
+        problems.append(f'its model units must be one of {", ".join(shape.UNITS_MM)}')
+    if obj.tag_face not in shape.FACES:
+        problems.append(f'its tag face must be one of {", ".join(shape.FACES)}')
+    if obj.model_file and len(obj.model_size_mm) == 3:
+        problem = shape.check_size(obj.model_size_mm)
+        if problem:
+            problems.append(problem)
     return problems
 
 
@@ -115,6 +133,12 @@ def to_dict(obj: ScanObject) -> dict:
         'bar_mm': obj.bar_mm,
         # Written out for tag_detector, which reads only this and `tag`.
         'size_mm': round(obj.size_mm, 3),
+        # For assisted mode (objects/shape.py): the object's shape, and where
+        # on it the tag is.
+        'model_file': obj.model_file,
+        'model_units': obj.model_units,
+        'model_size_mm': list(obj.model_size_mm),
+        'tag_face': obj.tag_face,
         'created': obj.created,
         'modified': obj.modified,
     })
@@ -122,7 +146,8 @@ def to_dict(obj: ScanObject) -> dict:
 
 
 KNOWN_KEYS = ('schema_version', 'tag', 'name', 'kind', 'facts', 'picture',
-              'printed_mm', 'bar_mm', 'size_mm', 'created', 'modified')
+              'printed_mm', 'bar_mm', 'size_mm', 'model_file', 'model_units',
+              'model_size_mm', 'tag_face', 'created', 'modified')
 
 
 def from_dict(data) -> ScanObject:
@@ -154,10 +179,18 @@ def from_dict(data) -> ScanObject:
     if bar is not None and (not isinstance(bar, (int, float)) or isinstance(bar, bool)):
         problems.append('bar_mm must be a number or null')
         bar = None
+    model_size = data.get('model_size_mm', [])
+    if (not isinstance(model_size, list) or len(model_size) not in (0, 3)
+            or not all(isinstance(v, (int, float)) for v in model_size)):
+        problems.append('model_size_mm must be three numbers, or empty')
+        model_size = []
     obj = ScanObject(
         tag=tag, name=text('name'), kind=text('kind'),
         facts=tuple(facts), picture=text('picture'),
         printed_mm=float(printed), bar_mm=None if bar is None else float(bar),
+        model_file=text('model_file'), model_units=data.get('model_units', 'mm'),
+        model_size_mm=tuple(float(v) for v in model_size),
+        tag_face=data.get('tag_face', 'top'),
         created=text('created'), modified=text('modified'),
         extra={k: v for k, v in data.items() if k not in KNOWN_KEYS})
     if problems:

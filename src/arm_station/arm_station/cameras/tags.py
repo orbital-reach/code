@@ -5,14 +5,16 @@ picture (contracts section 5). The bridge turns each message into a
 `TagView` here, so nothing in ui/ imports a message type, and `ScanJudge`
 decides which tags in it are ready to scan.
 
-**READY MEANS BIG ENOUGH AND STILL.** The operator's plan
-(docs/fiducial-tags.md s9): yellow while a tag is too far or moving, green
-once it can be scanned. Big enough is `SCAN_MIN_PX` across in the picture,
-which is where the real overhead camera placed every tag it saw on
-2026-10-29 (s9: 70 to 100 px). Still is moving slower than `STILL_FRACTION`
-of its own size per `STEADY_S`, sighting to sighting, for `STEADY_S`: a
-camera swept past a tag does not light it, a tag that is held is green in
-half a second, and a hand drifting slowly does not turn it yellow again.
+**READY MEANS SEEN `READY_SIGHTINGS` TIMES IN ROUGHLY ONE SPOT.** The
+operator, 2026-10-29: "if the object has been detected in roughly one spot
+for a couple of times, it becomes clickable". Yellow until then, green
+after. Roughly one spot is moving slower than `STILL_FRACTION` of its own
+size per `STEADY_S`, sighting to sighting (or under `JITTER_FRACTION`
+between two, for a hand's tremor): a camera swept past a tag does not light
+it, and a hand drifting slowly does not turn it yellow again. No size
+limit: a tag whose number decoded is the right number at any size (the
+first rule wanted 70 px, and from 3 ft the cube's tag is about 45); size
+only matters for the distance, which the tile shows beside the name.
 
 **A TAG STAYS ON SCREEN FOR `HOLD_S` AFTER IT WAS LAST SEEN**, where it was
 last seen, drawn dashed, and keeps its green: an afterimage (D-052,
@@ -36,7 +38,7 @@ import yaml
 # Topic suffix beside the camera's own, contracts section 5.
 TAGS_SUFFIX = 'tags'
 
-SCAN_MIN_PX = 70.0
+READY_SIGHTINGS = 3
 STEADY_S = 0.5
 STILL_FRACTION = 0.25
 JITTER_FRACTION = 0.1
@@ -112,13 +114,13 @@ class Judgement:
 class ScanJudge:
     """Which tags in one camera's view are ready to scan. Pure: the clock is passed in."""
 
-    def __init__(self, min_px=SCAN_MIN_PX, steady_s=STEADY_S,
+    def __init__(self, sightings=READY_SIGHTINGS, steady_s=STEADY_S,
                  still_fraction=STILL_FRACTION, hold_s=HOLD_S):
-        self.min_px = min_px
+        self.sightings = sightings
         self.steady_s = steady_s
         self.still_fraction = still_fraction
         self.hold_s = hold_s
-        # tag id -> (the tag as last seen, when, when its still run began)
+        # tag id -> (the tag as last seen, when, sightings in its still run)
         self._runs = {}
 
     def update(self, view: TagView, now: float) -> Judgement:
@@ -126,15 +128,14 @@ class ScanJudge:
         seen = set()
         for tag in view.tags:
             seen.add(tag.id)
-            last, last_at, since = self._runs.get(tag.id, (None, now, now))
+            last, last_at, count = self._runs.get(tag.id, (None, now, 0))
             if last is None or now - last_at > self.hold_s or self._fast(last, last_at, tag, now):
-                since = now
-            self._runs[tag.id] = (tag, now, since)
+                count = 0
+            self._runs[tag.id] = (tag, now, count + 1)
         for tag_id in [t for t, run in self._runs.items() if now - run[1] > self.hold_s]:
             del self._runs[tag_id]
-        ready = frozenset(
-            tag_id for tag_id, (tag, _, since) in self._runs.items()
-            if tag.side_px >= self.min_px and now - since >= self.steady_s)
+        ready = frozenset(tag_id for tag_id, (_, _, count) in self._runs.items()
+                          if count >= self.sightings)
         held = [run[0] for tag_id, run in self._runs.items() if tag_id not in seen]
         shown = TagView(view.width, view.height, tuple(view.tags) + tuple(held))
         return Judgement(view=shown, ready=ready,
@@ -188,6 +189,11 @@ def load_names(path=None) -> dict:
         if isinstance(entry, dict) and 'id' in entry:
             names[int(entry['id'])] = str(entry.get('name') or '').strip()
     return names
+
+
+def distance_text(metres: float) -> str:
+    """'23 cm' from the lens, as the tile and the card both say it."""
+    return f'{100 * metres:.0f} cm'
 
 
 def label(tag_id: int, names: dict) -> str:

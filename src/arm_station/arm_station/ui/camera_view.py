@@ -314,6 +314,15 @@ class CameraTile(QFrame):
                 return tag_id
         return None
 
+    def tag_text(self, tag) -> str:
+        """What is written over a tag: its name, its distance, and TAP TO SCAN once green."""
+        text = tag_views.label(tag.id, self._names)
+        if tag.distance_m is not None:
+            text += f'  {tag_views.distance_text(tag.distance_m)}'
+        if tag.id in self._ready:
+            text += TAG_READY_SUFFIX
+        return text
+
     def _tags_fresh(self) -> bool:
         return (self._tags is not None and self._image is not None
                 and self._clock() - self._tags_at <= tag_views.TAGS_STALE_S)
@@ -440,9 +449,7 @@ class CameraTile(QFrame):
             painter.drawPolygon(outline)
             box = outline.boundingRect()
             if words:
-                text = tag_views.label(tag.id, self._names)
-                if ready:
-                    text += TAG_READY_SUFFIX
+                text = self.tag_text(tag)
                 metrics = painter.fontMetrics()
                 tw, th = metrics.horizontalAdvance(text) + 8, metrics.height() + 4
                 left = min(max(box.center().x() - tw / 2, 0), max(sw - tw, 0))
