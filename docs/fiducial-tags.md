@@ -2,10 +2,11 @@
 
 > STATUS: MIXED. **EMPIRICAL** (2026-10-20, the OptiPlex): everything in
 > section 4 and the rehearsal in section 5, measured on synthetic pictures
-> and on a private ROS domain with a synthetic camera. **NOT YET RUN ON A REAL
-> CAMERA**: the size test in section 3 is written and waiting for a printed
-> sheet. **FORWARD-LOOKING INTENT**: scan-to-learn and assisted mode
-> (section 6), which nothing is built for yet beyond the detector.
+> and on a private ROS domain with a synthetic camera. **EMPIRICAL**
+> (2026-10-29, the real overhead camera): the size test in section 9, one
+> hand-held run in a dim room, with no calibration, so tags read but are not
+> yet located. **FORWARD-LOOKING INTENT**: scan-to-learn and assisted mode
+> (sections 6 and 9), which nothing is built for yet beyond the detector.
 
 *D-042, started 2026-10-20.*
 
@@ -309,3 +310,81 @@ tags (role `object`) are not added yet.
 The tag stays the first choice unless the size test says the readable size is
 too large to look acceptable (a rough rule from the talk: 25-30 mm is cheap,
 60 mm is not). Then revisit the table.
+
+## 9. The size test on the real camera, 2026-10-29
+
+**EMPIRICAL, one run.** The overhead Arducam held by hand above the sheet in a
+dim room (the operator's, not the enclosure), at 1600x1200 MJPEG, 8.8
+pictures/s through `tag_detector`. No calibration. **The printer scaled the
+sheet to 94.92%** (bar 94.92 mm, and it could not be told not to), so every
+tag is 94.92% of its label; the sizes below are the real ones. Distances are
+the operator's "about 3 ft, 2, 1"; by the 60 mm tag's pixels the last two
+were nearer 1.7 and 0.8 ft (pixels go as one over distance), so treat them
+as rough.
+
+| Real size (label) | ~3 ft | ~2 ft | ~1 ft |
+|---|---|---|---|
+| 14.2 mm (15) | 0% | 68%, 36 px | 91%, 70 px |
+| 19.0 mm (20) | 55%, 27 px | 98%, 48 px | 98%, 95 px |
+| 23.7 mm (25) | 77%, 34 px | 98%, 59 px | 100%, 123 px |
+| 28.5 mm (30) | 86%, 42 px | 98%, 71 px | 100%, 154 px |
+| 38.0 mm (40) | 95%, 56 px | 100%, 99 px | 100%, 198 px |
+| 57.0 mm (60) | 100%, 85 px | 100%, 149 px | 98%, 315 px |
+
+The same test at 640x480, at about 3 ft, had **no tag** at 100% in the dim
+room, and the 15 mm one near 0%; with a phone torch on it the 15 mm one was
+still low (operator's report; no lines kept). That is what
+moved the cameras to 1600x1200 (`camera-pi-runbook.md`, the size in
+`ros.env`).
+
+What it says:
+
+- **Reliable reading starts at about 45-50 px across**, in this light. Below
+  that it falls off: 42 px read 86%, 27 px 55%. Section 4's synthetic 40 px
+  was close.
+- **Moving costs about a third.** In the two 5 s reports taken while the
+  camera moved between heights, even the 60 mm tag at 150 px read 73-77%.
+  Motion blur is the likely cause, not separated from the lighting; the
+  gscam pipeline sets no exposure, so the camera's own auto-exposure chose
+  it. A scan has to be taken with the camera still.
+- **A low percentage is not useless.** At 55%, 9 pictures a second still see
+  the tag about five times a second, with its number. Far cameras can find
+  and name tags; it is the pose that needs pixels (70-100 px, section 4).
+- **Lighting is still untested**: the enclosure's coloured scenes (section
+  8) are the next run of this table.
+
+### The plan this led to (operator, 2026-10-29). INTENT, nothing built
+
+1. The fixed cameras find tags and their numbers, roughly.
+2. The arm takes its own camera close to each, **stops**, and reads the pose
+   from close up, where every size here is 70 px or more.
+3. The camera tiles outline each tag they see: yellow while too far or
+   moving, green when it can be scanned. Each green box is its own button,
+   labelled with its name, so several in view each get one.
+4. A scan opens that object's card.
+
+Needed first: **each camera's calibration** (intrinsics, at 1600x1200, the
+size it will be used at), and for the arm camera, **where it sits on the
+flange**. As the operator measured it, 2026-10-29:
+
+- the top of the camera bump is 3.3 + 7.75 + 4.55 = 15.6 mm out from the
+  flange face; the lens's optical centre is a few mm behind that
+- the camera's centre is 38.89 mm from the flange's centre, on the same side
+  as the simulated camera's (`arducam_wrist.yaml`, camera_xyz +y, under
+  mount_yaw pi)
+- it looks straight out along the flange axis ("as straight as I could get
+  it"), unlike the simulated bracket, which tilts toward a point 0.3 m out
+- it is mounted upside down, its cable forcing it: a half turn about the
+  lens axis, which the camera tile's flip button (a 180 degree rotation, not
+  a mirror) undoes on screen. The detector reads the unflipped picture, so
+  the half turn belongs in the mount's frame, not in the image
+
+These are hand measurements, and a tag placed at a known spot and looked at
+from several arm poses is what checks them.
+
+**The test cube**: a 3D-printed 30 mm cube carrying #501, the sheet's "20 mm"
+tag cut out with its white margin. Its black square measured 18.71 mm, and
+`tags.yaml` says so (role `object`, "test cube"). With its two cells of
+white each side it is 28.1 mm across, inside the 30 mm face. 20 mm is the
+largest tag that fits a 30 mm face with that margin (8 cells plus 2 each
+side is 12 cells; 30 / 12 x 8 = 20).

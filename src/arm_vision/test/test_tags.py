@@ -19,10 +19,18 @@ def test_the_shipped_catalog_loads_and_its_size_test_is_one_tag_per_size(tags):
     catalog = tags.load_catalog(PKG / 'config' / 'tags.yaml')
     assert catalog.dictionary == FAMILY
     test = catalog.with_role('test')
-    assert len(test) == 6, test
+    # Five since 2026-10-29: 501 was cut off the sheet for the test cube.
+    assert len(test) == 5, test
     assert len({t.size_mm for t in test}) == len(test)
     assert catalog.get(503).size_m == pytest.approx(0.030)
     assert catalog.get(7) is None
+
+
+def test_the_test_cube_has_the_size_measured_on_its_paper(tags):
+    """The sheet printed at 94.92%; a pose built on 20 mm would be 7% too far."""
+    cube = tags.load_catalog(PKG / 'config' / 'tags.yaml').get(501)
+    assert (cube.role, cube.name) == ('object', 'test cube')
+    assert cube.size_mm == pytest.approx(18.71)
 
 
 def test_every_problem_in_a_catalog_is_reported_at_once(tags):
