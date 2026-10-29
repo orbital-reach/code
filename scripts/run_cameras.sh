@@ -251,7 +251,8 @@ camera_loop() {
       continue
     fi
     say "$id: starting"
-    ros2 launch arm_bringup camera.launch.xml source:=usb camera:="$id" < /dev/null &
+    # shellcheck disable=SC2086
+    ros2 launch arm_bringup camera.launch.xml source:=usb camera:="$id" $SIZE_ARGS < /dev/null &
     launch_pid=$!
     "$WATCHDOG" --camera "$id" < /dev/null &
     watchdog_pid=$!
@@ -306,6 +307,20 @@ set +u
 set -u
 
 say "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-unset} profile=${FASTRTPS_DEFAULT_PROFILES_FILE:-none}"
+
+# The picture size, from this machine's ros.env, so trying another is an edit
+# there and a restart rather than a code change. Unset, the launch default
+# (640x480) applies. Whole numbers only: anything else is ignored, loudly,
+# rather than handed to the driver.
+SIZE_ARGS=
+if [ -n "${ARM_CAMERA_WIDTH:-}${ARM_CAMERA_HEIGHT:-}" ]; then
+  if [[ "${ARM_CAMERA_WIDTH:-}" =~ ^[1-9][0-9]*$ && "${ARM_CAMERA_HEIGHT:-}" =~ ^[1-9][0-9]*$ ]]; then
+    SIZE_ARGS="image_width:=$ARM_CAMERA_WIDTH image_height:=$ARM_CAMERA_HEIGHT"
+    say "picture size from ros.env: ${ARM_CAMERA_WIDTH}x${ARM_CAMERA_HEIGHT}"
+  else
+    say "WARNING: ARM_CAMERA_WIDTH and ARM_CAMERA_HEIGHT must both be whole numbers; ignoring them, launch default size"
+  fi
+fi
 [ -n "${FASTRTPS_DEFAULT_PROFILES_FILE:-}" ] || \
   say 'WARNING: no DDS profile applied - ROS will use every interface, Wi-Fi included'
 

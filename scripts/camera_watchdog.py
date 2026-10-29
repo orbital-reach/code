@@ -66,6 +66,7 @@ import time
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.signals import SignalHandlerOptions
 
 from sensor_msgs.msg import CameraInfo
 
@@ -268,7 +269,10 @@ def main(argv=None):
     signal.signal(signal.SIGTERM, on_term)
     signal.signal(signal.SIGINT, on_term)
 
-    rclpy.init()
+    # rclpy's own handlers would replace on_term above and shut the context
+    # down under spin_once, which raised ExternalShutdownException into the
+    # journal at every stop of the service (seen 2026-10-28).
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = Watchdog(camera_ids, args.grace, args.stale,
                     exit_on_never=args.camera is not None)
     healthy = True

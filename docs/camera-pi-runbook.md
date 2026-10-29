@@ -96,7 +96,16 @@ followed by `camera device missing after 30s` every 38 s, with no camera streami
 
 So a tile stuck on STANDBY while the others are live means **check the journal**: each retry of that camera leaves a line naming it (`<id>: waiting for ...`, `<id>: stopped (...); retrying`).
 
-Rehearsed on the OptiPlex 2026-10-28 with stand-ins (fake devices, a fake launch that leaves its child running on SIGTERM as the real one does, a fake watchdog): one camera unplugged and its watchdog fired, then replugged, and one launch killed outright; each time only that camera restarted and the other kept its PIDs, and a stop left nothing running. A copy that signalled the launch's PID instead of its process group left the old driver running. **Not yet run on the camera Pi.**
+Rehearsed on the OptiPlex 2026-10-28 with stand-ins (fake devices, a fake launch that leaves its child running on SIGTERM as the real one does, a fake watchdog): one camera unplugged and its watchdog fired, then replugged, and one launch killed outright; each time only that camera restarted and the other kept its PIDs, and a stop left nothing running. A copy that signalled the launch's PID instead of its process group left the old driver running. On the camera Pi the same evening: overhead started and published with side_left switched off at the hub, side_left joined by itself when switched on (`side_left: starting`, 23:51:14), and when it was switched off again its watchdog retried it alone (`side_left: was publishing, silent for 8.0s. Exiting so this camera alone is retried.`, 23:51:59) while overhead, last started 23:45:44, kept running. Read from the journal.
+
+**The picture size comes from the Pi's `~/.config/arm_station/ros.env`** (2026-10-29), as two lines:
+
+```
+ARM_CAMERA_WIDTH=1600
+ARM_CAMERA_HEIGHT=1200
+```
+
+then `sudo systemctl restart arm-cameras`. The journal says `picture size from ros.env: 1600x1200`. Unset, the launch default (640x480) applies; both must be whole numbers or neither is used. It applies to every camera. These modules' MJPEG modes are listed in `camera-pipeline.md` s6a.
 
 ### Triage, cheapest first
 

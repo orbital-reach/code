@@ -330,6 +330,31 @@ def test_run_cameras_stops_a_camera_by_its_process_group():
     assert 'kill -KILL -- "-$launch_pid"' in text
 
 
+def test_run_cameras_takes_the_picture_size_from_ros_env():
+    """
+    The size is per-machine config, so trying another is a ros.env edit.
+
+    Unset, the launch default applies. Both must be whole numbers, or neither
+    is passed: a half-set or mistyped size must not reach the driver's caps.
+    """
+    text = RUN_CAMERAS.read_text(encoding='utf-8')
+    assert 'image_width:=$ARM_CAMERA_WIDTH image_height:=$ARM_CAMERA_HEIGHT' in text
+    assert '=~ ^[1-9][0-9]*$' in text
+    assert 'camera:="$id" $SIZE_ARGS' in text
+
+
+def test_the_watchdog_keeps_its_own_signal_handlers():
+    """
+    rclpy's handlers would shut the context down under spin_once.
+
+    That raised ExternalShutdownException into the journal at every stop of
+    the service, and exited 1 for a deliberate stop (2026-10-28, measured on
+    the OptiPlex against the previous version).
+    """
+    assert 'signal_handler_options=SignalHandlerOptions.NO' in \
+        WATCHDOG.read_text(encoding='utf-8')
+
+
 def test_run_cameras_checks_the_devices_are_openable_not_merely_present():
     """
     Present and openable are different, and gscam's error does not say which.
