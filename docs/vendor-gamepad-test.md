@@ -207,3 +207,24 @@ power switch, that the relay and station are stopped, and what is excluded
   (all 12 `jog_coord` speeds 50 changed to 20, counted; the two
   `send_angles(..., 50)` pose buttons left at 50), and `pad_read.py` for 4b
   (prints axes, buttons and hat, opens no serial port).
+
+**Section 4, read-only checks on the arm, 2026-10-28 (evening), over SSH
+from the OptiPlex. Nothing was sent to the servo bus.**
+
+- **4a.** The F310 (switch on X) is `046d:c21d Logitech, Inc. F310 Gamepad
+  [XInput Mode]` in `lsusb`, and `/dev/input/js0` exists. The kernel
+  (`4.9.253-tegra`) has `CONFIG_JOYSTICK_XPAD=y` and `CONFIG_INPUT_JOYDEV=y`.
+  Python is 3.8.10. Nothing held `/dev/ttyTHS1` (`fuser` empty).
+- **pygame runs from the stick:** `PYTHONPATH=/media/er/ARMTEST/pylib
+  python3 -B` with `SDL_VIDEODRIVER=dummy`, run over SSH, imported
+  `pygame 2.5.2 (SDL 2.28.3, Python 3.8.10)` and saw `Logitech Gamepad F310`,
+  6 axes, 11 buttons, 1 hat. At rest, axes 2 and 5 read -1.0: the triggers.
+  `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS` was not needed.
+- **4b.** A 120 s recorder (extremes only, rounded as the script rounds)
+  while the operator worked every control: every axis 0 to 5 reached both
+  -1.0 and 1.0, so the `== 1.00` full-deflection test can fire on each
+  stick. Buttons 0 to 5 and all four hat directions arrived. **The triggers
+  reach 1.0 too**, so on the vendor's unmodified Linux map a full squeeze
+  WOULD have released every servo: EDIT 3 is needed. What was not recorded
+  is which physical stick direction gave which axis; the order is the
+  kernel's (`gamepad.md` s2), and the first jog of run A shows it.
