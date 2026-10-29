@@ -581,7 +581,7 @@ def test_the_scene_is_only_there_while_the_twin_sends_it():
         scene.usable(None, 0.0)
     with pytest.raises(scene.SceneError, match='Block Tower Training'):
         scene.usable(_view(scene='', things=[]), 100.0)
-    assert scene.message(view, 200.0) == {'scene': None}
+    assert scene.message(view, 200.0)['scene'] is None
     body = scene.message(view, 100.0)['scene']
     assert [t['label'] for t in body['things']][:2] == ['pad', 'red block']
     assert body['goal_platform'] == 'pad' and body['tower'] == ['red_block']
@@ -656,6 +656,56 @@ def test_a_scene_message_is_read_into_a_view():
     assert view.generation == 4 and view.heard_at == 5.0
     assert view.things[0].top == pytest.approx(0.035)
     assert view.things[0].label == 'pad'
+
+
+def test_with_no_twin_the_whole_catalogue_is_still_offered():
+    """A menu opened before the twin is up offered five things (2026-10-29)."""
+    from arm_station.blocks import scene
+    kinds = scene.read_kinds(Path(__file__).resolve().parents[2] / 'arm_gazebo'
+                             / 'config' / 'things.yaml')
+    body = scene.message(None, 1.0, kinds)
+    assert body['scene'] is None
+    names = [k['name'] for k in body['kinds']]
+    assert len(names) == len(kinds) and {'spaceship', 'moon_rock', 'satellite'} <= set(names)
+
+
+def test_the_look_message_carries_every_group_and_part():
+    from types import SimpleNamespace as N
+    from arm_station.blocks import scene
+    part = N(owner='spaceship', shape='cylinder', size=N(x=0.05, y=0.05, z=0.1),
+             xyz=N(x=0.0, y=0.0, z=0.012345), rpy=N(x=1.5708, y=0.0, z=0.0),
+             rgba=N(r=0.2, g=0.6, b=1.0, a=1.0), glow=True)
+    msg = N(background='moon', walls=False, groups=['sky', 'grid'],
+            group_xyz=[N(x=0.0, y=0.0, z=0.0), N(x=0.0, y=0.0, z=0.001)],
+            group_yaws=[0.0, 0.5], parts=[part])
+    body = scene.look_message(msg)['look']
+    assert body['background'] == 'moon' and body['walls'] is False
+    assert body['groups'] == [{'name': 'sky', 'xyz': [0.0, 0.0, 0.0], 'yaw': 0.0},
+                              {'name': 'grid', 'xyz': [0.0, 0.0, 0.001], 'yaw': 0.5}]
+    assert body['parts'] == [{'owner': 'spaceship', 'shape': 'cylinder',
+                              'size': [0.05, 0.05, 0.1], 'xyz': [0.0, 0.0, 0.0123],
+                              'rpy': [1.5708, 0.0, 0.0], 'rgba': [0.2, 0.6, 1.0, 1.0],
+                              'glow': True}]
+
+
+def test_the_look_messages_fields_are_the_ones_both_sides_use():
+    """SceneLook and ScenePart, as twin_scene fills them and scene.py reads them."""
+    root = Path(__file__).resolve().parents[2] / 'arm_interfaces' / 'msg'
+
+    def fields(name):
+        out = []
+        for line in (root / name).read_text().splitlines():
+            line = line.split('#')[0].strip()
+            if line:
+                out.append(line.split()[1])
+        return out
+    assert fields('SceneLook.msg') == ['header', 'background', 'walls', 'groups',
+                                       'group_xyz', 'group_yaws', 'parts']
+    assert fields('ScenePart.msg') == ['owner', 'shape', 'size', 'xyz', 'rpy', 'rgba', 'glow']
+    js = (Path(__file__).resolve().parents[1] / 'arm_station' / 'resources' / 'blocks'
+          / 'arm_blocks.js').read_text()
+    # The stage takes the look, and hangs a thing's parts on the thing.
+    assert 'reply.look' in js and 'this.thingParts.get(thing.name)' in js
 
 
 # --- the layout the GUI reads ----------------------------------------------

@@ -65,12 +65,19 @@ except ImportError:
 # The look fields came after the first SceneState: one built between the two
 # still says where everything is.
 LOOK_FIELDS = SceneState is not None and 'flashlight' in SceneState.get_fields_and_field_types()
+# And SceneLook after those: without it block code's stage draws the things
+# but none of the scenery, grid or walls.
+try:
+    from arm_interfaces.msg import SceneLook, ScenePart
+except ImportError:
+    SceneLook = ScenePart = None
 
 from twin_description import ENCLOSURE_MODEL, HOLD_TOPIC, enclosure_sdf
 
 SCENE_TOPIC = '/station/sim_scene'
 # The scene as it stands, and the request to start it again (D-050).
 STATE_TOPIC = '/station/sim_scene/state'
+LOOK_TOPIC = '/station/sim_scene/look'
 RESET_TOPIC = '/station/sim_scene/reset'
 EDIT_SERVICE = '/station/sim_scene/edit'
 # The scene block code builds when no mission's is open.
@@ -158,6 +165,9 @@ class TwinScene(Node):
         self.create_subscription(Empty, RESET_TOPIC, self._on_reset, 10)
         self._state_pub = (self.create_publisher(SceneState, STATE_TOPIC, LATCHED)
                            if SceneState is not None else None)
+        self._look_pub = (self.create_publisher(SceneLook, LOOK_TOPIC, LATCHED)
+                          if SceneLook is not None else None)
+        self._look_sent = None       # the look last published
         if self._state_pub is None:
             self.get_logger().warn(
                 'twin_scene: this arm_interfaces has no SceneState; block code '
@@ -567,6 +577,7 @@ class TwinScene(Node):
         world = self._world
         if world is None:
             self._send_state(None, now)
+            self._send_look(None)
             return
         held_before = world.held
         moved = world.step(now, tcp, gap)
@@ -593,6 +604,38 @@ class TwinScene(Node):
         if world.goal_met != self._beacon_on:
             self._show_beacon(world.goal_met)
         self._send_state(world, now)
+        self._send_look(world)
+
+    def _send_look(self, world) -> None:
+        """SceneLook, when it changed: latched, so it is sent once."""
+        if self._look_pub is None:
+            return
+        found = world.look() if world is not None else {
+            'background': '', 'walls': self._walls, 'groups': [], 'parts': []}
+        # Frozen dataclasses: equal unless something really changed, and fast
+        # to compare, as nearly every part is the same object as last time.
+        if found == self._look_sent:
+            return
+        self._look_sent = found
+        msg = SceneLook()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = 'base_link'
+        msg.background = found['background']
+        msg.walls = bool(found['walls'])
+        for name, (x, y, z), yaw in found['groups']:
+            msg.groups.append(name)
+            msg.group_xyz.append(Point(x=float(x), y=float(y), z=float(z)))
+            msg.group_yaws.append(float(yaw))
+        for owner, part in found['parts']:
+            r, g, b, a = (float(v) for v in part.rgba)
+            size = tuple(float(v) for v in part.size) + (0.0, 0.0, 0.0)
+            msg.parts.append(ScenePart(
+                owner=owner, shape=part.shape,
+                size=Vector3(x=size[0], y=size[1], z=size[2]),
+                xyz=Point(x=float(part.xyz[0]), y=float(part.xyz[1]), z=float(part.xyz[2])),
+                rpy=Vector3(x=float(part.rpy[0]), y=float(part.rpy[1]), z=float(part.rpy[2])),
+                rgba=ColorRGBA(r=r, g=g, b=b, a=a), glow=bool(part.glow)))
+        self._look_pub.publish(msg)
 
     def _send_state(self, world, now) -> None:
         """SceneState, when it changed or STATE_EVERY_S has gone by."""

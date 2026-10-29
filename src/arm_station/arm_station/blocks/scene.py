@@ -228,7 +228,11 @@ def message(view, now: float, kinds=()) -> dict:
     `kinds` is read_kinds(): what the "add" block offers in this scene."""
     found = current(view, now)
     if found is None:
-        return {'scene': None}
+        # The whole catalogue still, for the "add" block's menu: a menu
+        # opened before the twin is up offered the five everyday things
+        # only, and none of the spaceships or rocks (2026-10-29).
+        return {'scene': None,
+                'kinds': [{'name': n, 'label': lab} for n, lab in kinds_for(kinds, '')]}
     return {'scene': {
         'kinds': [{'name': n, 'label': lab} for n, lab in kinds_for(kinds, found.scene)],
         'name': found.scene, 'label': found.label, 'generation': found.generation,
@@ -249,3 +253,22 @@ def message(view, now: float, kinds=()) -> dict:
 
 def _round(rgba):
     return [round(v, 3) for v in rgba] if rgba is not None else None
+
+
+def look_message(msg) -> dict:
+    """What the extension gets of an arm_interfaces/SceneLook: the scenery,
+    sky, ground, grid and each thing's parts, for its stage to draw."""
+    def xyz(p):
+        return [round(p.x, 4), round(p.y, 4), round(p.z, 4)]
+    return {'look': {
+        'background': msg.background, 'walls': bool(msg.walls),
+        'groups': [{'name': name, 'xyz': xyz(msg.group_xyz[i]),
+                    'yaw': round(msg.group_yaws[i], 4)}
+                   for i, name in enumerate(msg.groups)],
+        'parts': [{'owner': part.owner, 'shape': part.shape,
+                   'size': xyz(part.size), 'xyz': xyz(part.xyz),
+                   'rpy': xyz(part.rpy),
+                   'rgba': [round(part.rgba.r, 3), round(part.rgba.g, 3),
+                            round(part.rgba.b, 3), round(part.rgba.a, 3)],
+                   'glow': bool(part.glow)}
+                  for part in msg.parts]}}

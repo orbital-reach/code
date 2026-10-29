@@ -215,6 +215,9 @@ class Scene:
     # The enclosure's walls drawn in the twin (D-050). The arm's own
     # invisible walls - teleop's bounds - stand either way.
     walls: bool = True
+    # The last background block code asked for (BACKGROUNDS); '' = the
+    # scene's own look.
+    background: str = ''
 
 
 # --- scene files ------------------------------------------------------------
@@ -887,6 +890,20 @@ class SceneWorld:
                 'goal_count': goal.count if goal is not None else 0,
                 'tower': self.tower()}
 
+    def look(self) -> dict:
+        """
+        Return what the twin draws besides the things' own shapes, for
+        /station/sim_scene/look (D-050): the background, the walls, every
+        decor model as a group, and every part, by owner - a group's name or
+        a thing's, as snapshot() names it. Block code's stage draws the same.
+        """
+        groups = [(d.name, tuple(d.xyz), d.yaw) for d in self.scene.decor]
+        parts = [(d.name, part) for d in self.scene.decor for part in d.parts]
+        things = list(self.scene.platforms) + [b.thing for b in self.blocks.values()]
+        parts += [(thing.name, part) for thing in things for part in thing.parts]
+        return {'background': self.scene.background, 'walls': self.scene.walls,
+                'groups': groups, 'parts': parts}
+
     # --- the jaws ---------------------------------------------------------
 
     def hold_position(self, jaws):
@@ -1163,7 +1180,7 @@ class SceneWorld:
         found = backdrops.backdrop(name)
         scenery = Decor(SCENERY_NAME, (0.0, 0.0, 0.0), 0.0, found.scenery) \
             if found.scenery else None
-        self.scene = replace(self.scene, walls=found.walls)
+        self.scene = replace(self.scene, walls=found.walls, background=name)
         return [(SKY_NAME, self.set_decor(SKY_NAME, found.sky)),
                 (GROUND_NAME, self.set_decor(GROUND_NAME, found.ground)),
                 (SCENERY_NAME, self._put_decor(SCENERY_NAME, scenery))]

@@ -68,6 +68,7 @@ The protocol, one JSON object per WebSocket text message:
     <- {"id": 13, "ok": true, "said": "Added the red block.", "name": "red_block"}
     <- {"model": {"visuals": [...]}}
     <- {"scene": {...} or null}     blocks/scene.py's message(), when it changes
+    <- {"look": {...}}              blocks/scene.py's look_message(), when it changes
     <- {"picture": {"chain": [...], "jaws": [...], "tool": [...], "box": ...,
                     "links": {...}}}
 
@@ -158,6 +159,7 @@ SAID_NO_RESET = "The simulation didn't put the blocks back."
 # The simulation scene (blocks/scene.py) and its reset; arm_gazebo's
 # twin_scene owns both.
 SCENE_STATE_TOPIC = '/station/sim_scene/state'
+SCENE_LOOK_TOPIC = '/station/sim_scene/look'
 SCENE_RESET_TOPIC = '/station/sim_scene/reset'
 SCENE_EDIT_SERVICE = '/station/sim_scene/edit'
 RESET_TIMEOUT_S = 10.0
@@ -186,6 +188,11 @@ try:
     from arm_interfaces.srv import SimEdit
 except ImportError:
     SceneState = SimEdit = None
+# And SceneLook, newer still: without it the stage draws no scenery.
+try:
+    from arm_interfaces.msg import SceneLook
+except ImportError:
+    SceneLook = None
 
 
 class ArmState:
@@ -207,12 +214,18 @@ class ArmState:
         self.heading_lock = None
         self.speed = None
         self.scene = None           # scene.View, the last SceneState heard
+        self.look = None            # the last SceneLook, as the text to send
         self.sound = None           # /station/sound/state
 
     def on_scene(self, msg):
         view = scene.from_msg(msg, time.monotonic())
         with self.lock:
             self.scene = view
+
+    def on_look(self, msg):
+        text = json.dumps(scene.look_message(msg))
+        with self.lock:
+            self.look = text
 
     def on_description(self, msg):
         with self.lock:
@@ -315,6 +328,9 @@ class BlockBridge:
             node.create_subscription(SceneState, SCENE_STATE_TOPIC,
                                      self.state.on_scene, LATCHED)
             self.edit_client = node.create_client(SimEdit, SCENE_EDIT_SERVICE)
+        if SceneLook is not None:
+            node.create_subscription(SceneLook, SCENE_LOOK_TOPIC,
+                                     self.state.on_look, LATCHED)
         self.reset_pub = node.create_publisher(Empty, SCENE_RESET_TOPIC, REQUEST)
         self.say_pub = node.create_publisher(String, SAY_TOPIC, REQUEST)
         self.quiet_pub = node.create_publisher(Empty, SOUND_STOP_TOPIC, REQUEST)
@@ -327,7 +343,8 @@ class BlockBridge:
         self.stopping = asyncio.Event()
         self.side = set()           # the running say and reset blocks (tasks)
         self.last_scene = None      # the scene text last sent
-        self.last_scene_view = None
+        self.last_scene_view = ()      # never a view: the catalogue is read at once
+        self.look_sent = None       # (client, look text) last sent
         self.kinds = []
         self.chain = None           # (drawn frames, jaw frames found)
         self.chain_at = None
@@ -721,6 +738,16 @@ class BlockBridge:
             self.last_scene_view = view
             self.kinds = scene.read_kinds(self.kinds_file)
         text = json.dumps(scene.message(view, time.monotonic(), self.kinds))
+        with self.state.lock:
+            look = self.state.look
+        if look is not None and self.look_sent != (self.client, look):
+            # Before the scene that may name its things: the stage hangs
+            # each thing's parts on it as it makes it.
+            self.look_sent = (self.client, look)
+            try:
+                await self.client.send(look)
+            except websockets.ConnectionClosed:
+                return
         if text == self.last_scene and not force:
             return
         self.last_scene = text

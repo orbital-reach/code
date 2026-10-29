@@ -933,6 +933,38 @@ def test_the_floor_grid_lies_flat_over_the_work_area_and_glows():
     assert w.set_grid(False) is None and grid not in w.scene.decor
 
 
+def test_the_look_lists_everything_the_twin_draws_by_its_owner():
+    """What block code's stage draws to match the SIMULATION views (D-050)."""
+    w = _world()
+    assert w.look()['background'] == '' and w.look()['walls']
+    w.set_background('moon')
+    w.set_grid(True)
+    ship = w.add(KINDS['spaceship'], (0.2, 0.6, 1.0, 1.0), (0.2, -0.1), 'blue')
+    look = w.look()
+    assert look['background'] == 'moon' and not look['walls']
+    groups = [g[0] for g in look['groups']]
+    assert groups == [d.name for d in w.scene.decor]
+    assert {ss.SKY_NAME, ss.GROUND_NAME, ss.SCENERY_NAME, ss.GRID_NAME} <= set(groups)
+    owners = {}
+    for owner, part in look['parts']:
+        owners.setdefault(owner, []).append(part)
+    for decor in w.scene.decor:
+        assert owners[decor.name] == list(decor.parts)
+    # The ship is drawn by its parts only, tinted as the twin tints them.
+    assert not ship.visible and owners[ship.name] == list(ship.parts)
+    assert any(part.tint and part.rgba == (0.2, 0.6, 1.0, 1.0) for part in ship.parts)
+    # Nothing that is not a decor model or a thing owns a part.
+    names = {t['name'] for t in w.snapshot()['things']}
+    assert set(owners) <= set(groups) | names
+    # Recoloured, the look changes with it; still, it compares equal.
+    before = w.look()
+    assert w.look() == before
+    w.recolour(ship.name, (1.0, 0.2, 0.2, 1.0))
+    assert w.look() != before
+    # A reset keeps the background's name with the scene it built.
+    assert ss.SceneWorld(w.scene).look()['background'] == 'moon'
+
+
 def test_a_scenes_own_things_may_not_take_block_codes_names():
     data = yaml.safe_load((SCENES / 'block_stacking.yaml').read_text())
     data['scene']['blocks'][0]['name'] = 'grid'

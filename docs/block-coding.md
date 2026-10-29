@@ -709,12 +709,34 @@ flat floor marks inside), is the same each time, and is at most 400 parts
 2076. The far scenery - hills, the Earth in the Moon's sky, the ringed
 planet - is mostly out of the sim cameras' view, which look down.
 
+**Eighth round, the stage matches the twin** (2026-10-29, isolated as
+before, no mission open, and this time from a headless TurboWarp running
+the blocks unsandboxed, 9.5): the operator found TurboWarp's stage did not
+match the SIMULATION views. It drew the sky and ground as colours and the
+things as boxes, skipped anything made only of parts (the spaceship,
+lander and rover), and drew the walls whatever the twin did. `twin_scene`
+now sends every part it draws on `/station/sim_scene/look`
+(`arm_interfaces/SceneLook`), and the stage builds the same shapes. Seen
+in stage shots beside twin frames: the Moon with the grid, a spaceship, a
+moon rock and a satellite; the bay with its border, crates and back wall
+(and its glass walls going and coming with the walls block); a spaceship
+recoloured orange; Earth's trees and rocks at sunset; and after "start the
+scene over", the twin's plain light grey. The sunset warms the stage's arm,
+but its grass less than the twin's. TurboWarp's block list had all 33
+blocks, walls and grid among them, and the KIND menu offered all 22 things,
+with and without a twin. `arm_gazebo` 201, `arm_station` 2082.
+
 ### 9.4 Not tried yet
 
-- **The world blocks from TurboWarp with the 3D stage** - only through a
-  Python client, and the stage only as sticks.
-- **The station's own twin on the new world and interfaces**: they are not
-  installed yet (they need the station closed).
+- **The world blocks from a person's TurboWarp**: the eighth round ran
+  them from a headless one, through the same block functions a script
+  calls, not by clicking.
+- **Why the operator saw no grid or walls blocks** (2026-10-29): the bridge
+  their TurboWarp loaded from was serving the file with both, byte for
+  byte, and a fresh TurboWarp listed both. Not found; to be looked at
+  again on the next start. Their missing spaceships and rocks are
+  explained: the first blocks ran before the twin was up, and until it
+  is, the menu fell back to the five everyday things (fixed).
 - **Anything a person has seen of the second to fourth rounds**: the 3D
   arm on the trailer's monitor, how smooth it is there, the starter
   project opening from the icon, the sprite's bubble. All of it was seen
@@ -925,6 +947,46 @@ planet - is mostly out of the sim cameras' view, which look down.
   installed contract said `control panel unavailable (always:
   'speed_fastest' is not a button)` and had no CONTROLS. Build
   `arm_teleop` with `arm_station`, or the icon gets the same.
+
+- **The stage drew a summary of the scene, and it showed.** Colours for
+  the sky and ground, boxes for things, nothing at all for a thing made
+  only of parts, and walls from teleop's setting rather than the twin's.
+  Each was a fair stand-in while the twin's world was plain; the
+  landscapes made every one visible at once. The stage now draws from the
+  twin's own part list, so a new background or thing needs nothing on
+  the stage's side.
+- **A room seen from above is its roof.** The stage's camera sits at
+  0.85 m; the bay's ceiling is at 0.75 m, and the first bay shot was
+  nothing but grey. The twin's cameras are inside the room. The stage
+  leaves out scenery starting above 0.55 m within 1.5 m of the arm, which
+  takes the ceiling and its lights and keeps the planets and the Earth,
+  all over 3 m away.
+- **A menu reads the scene as it is when it opens.** With no twin yet the
+  KIND menu had no scene to read, and offered the five everyday things.
+  The operator's first 35 blocks that day ran before their twin was up.
+  The bridge now sends the whole catalogue while no twin runs.
+- **TurboWarp on another port runs the blocks sandboxed.** Only
+  `localhost:8000` is trusted (9.6); `localhost:8010` gets a prompt, and
+  "Allow" runs the extension in a worker, with no page, so no 3D stage.
+  For a test on 8010, while the station holds 8000: click Deny over
+  DevTools, then make the VM's security manager say yes, and load the
+  project again:
+
+  ```
+  const s = vm.extensionManager.securityManager; s.getSandboxMode = () => Promise.resolve('unsandboxed'); s.canLoadExtensionFromProject = () => Promise.resolve(true);
+  ```
+
+  then `vm.loadProject(bytes)`. The Deny leaves a red "Could not load
+  project" box over the stage, which every screenshot shows as a red wash
+  until `.ReactModalPortal` is removed. A block is run with
+  `vm.runtime._primitives['armblocks_<opcode>'](args, util)`, and a
+  dynamic menu read from `vm.runtime._blockInfo`'s `menuInfo`.
+- **`a && cmd &` again.** `cd <kit> && source env.sh && setsid python3
+  ... &` backgrounded the whole list: the shell stayed in
+  `src/arm_station`, so the next line's headless TurboWarp put its
+  profile there, and the PID files named a wrapper. Found in
+  `git status` and with `ps --ppid`, before anything was signalled; the
+  files were removed. The CLAUDE.md row, re-hit with it in context.
 
 ### 9.6 TurboWarp loads `http://localhost:8000/` extensions without asking
 

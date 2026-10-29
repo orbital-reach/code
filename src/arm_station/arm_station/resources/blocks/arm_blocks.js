@@ -35,7 +35,9 @@
   let message = 'Not connected to the station.';
   let arm = null;              // the last picture: chain, jaws, tool, box
   let scene = null;            // the simulation scene (blocks/scene.py), or null
+  let look = null;             // its scenery, grid, walls and parts (scene.py's look_message)
   let lastAdded = '';          // the name of the last thing a program added
+  let allKinds = [];           // the whole catalogue, while no twin runs
 
   function connect() {
     if (socket !== null) return;
@@ -51,8 +53,15 @@
         arm3d.setModel(reply.model.visuals || []);
         return;
       }
+      if (reply.look) {
+        look = reply.look;
+        arm3d.setLook(look);
+        picture.request();
+        return;
+      }
       if ('scene' in reply) {
         scene = reply.scene;
+        if (reply.kinds) allKinds = reply.kinds;
         arm3d.setScene(scene);
         picture.request();
         return;
@@ -80,6 +89,7 @@
       ready = false;
       arm = null;
       scene = null;
+      look = null;
       message = 'Not connected to the station.';
       for (const resolve of waiting.values()) {
         resolve({ok: false, said: 'The station stopped answering.'});
@@ -202,6 +212,46 @@
     });
   }
 
+  // The twin's walls are drawn, unless its look says a program or a
+  // background took them away (the invisible walls stand either way).
+  function wallsShown() {
+    return !(scene && look && look.walls === false);
+  }
+
+  // A room's ceiling and what hangs from it: the twin's cameras are inside
+  // the spaceship bay (its ceiling at 0.75 m), the stage's eye is above it,
+  // at 0.85 m, and saw nothing but the roof (2026-10-29). So scenery starting
+  // above CUTAWAY_M near the arm is left out, as a dollhouse leaves its lid
+  // off; the sky's planets and the Earth, over 3 m away, are not near.
+  const CUTAWAY_M = 0.55;
+  const CUTAWAY_NEAR_M = 1.5;
+  function overhead(part, group) {
+    const c = Math.cos(group.rotation.z), s = Math.sin(group.rotation.z);
+    const x = group.position.x + c * part.xyz[0] - s * part.xyz[1];
+    const y = group.position.y + s * part.xyz[0] + c * part.xyz[1];
+    const bottom = group.position.z + part.xyz[2] - part.size[2] / 2;
+    return bottom > CUTAWAY_M && Math.hypot(x, y) < CUTAWAY_NEAR_M;
+  }
+
+  // One part of the twin's scenery or of a thing (arm_interfaces/ScenePart),
+  // as Gazebo makes it from SDF: a sphere's and a cylinder's radius from
+  // the size's x alone, SDF's roll, pitch and yaw about fixed axes.
+  function partMesh(part) {
+    const T = window.THREE;
+    const [sx, sy, sz] = part.size;
+    const geometry = part.shape === 'box' ? new T.BoxGeometry(sx, sy, sz)
+      : part.shape === 'sphere' ? new T.SphereGeometry(sx / 2, 16, 12)
+      : new T.CylinderGeometry(sx / 2, sx / 2, sz, 24).rotateX(Math.PI / 2);
+    const c = colour(part.rgba);
+    const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({
+      color: c, roughness: 0.7, emissive: part.glow ? c : 0x000000,
+      emissiveIntensity: part.glow ? 1 : 0,
+      transparent: part.rgba[3] < 1, opacity: part.rgba[3]}));
+    mesh.position.set(part.xyz[0], part.xyz[1], part.xyz[2]);
+    mesh.rotation.set(part.rpy[0], part.rpy[1], part.rpy[2], 'ZYX');
+    return mesh;
+  }
+
   class Arm3D {
     constructor() {
       this.state = 'off';       // off, loading, ready, failed
@@ -222,7 +272,7 @@
         this.build();
         this.state = 'ready';
         if (this.visuals) this.setModel(this.visuals);
-        this.setScene(scene);
+        this.setLook(look);
         picture.request();
       }).catch((error) => {
         console.warn('Robot arm: no 3D picture, drawing sticks.', error);
@@ -336,13 +386,49 @@
       }
     }
 
-    // The simulation's things, as boxes and cylinders in their own colours,
-    // made again whenever the scene is (a reset, another mission).
+    // The twin's scenery, sky, ground and grid, each a group of parts, and
+    // the parts each thing carries: drawn as Gazebo draws them, from the
+    // same list (arm_interfaces/SceneLook), so the stage looks like the
+    // SIMULATION views. Made again whenever the look changes.
+    setLook(state) {
+      if (this.state !== 'ready') return;
+      const T = window.THREE;
+      if (this.lookGroup) this.scene.remove(this.lookGroup);
+      this.lookGroup = new T.Group();
+      this.scene.add(this.lookGroup);
+      this.thingParts = new Map();
+      const groups = new Map();
+      for (const g of state ? state.groups : []) {
+        const group = new T.Group();
+        group.position.set(g.xyz[0], g.xyz[1], g.xyz[2]);
+        group.rotation.set(0, 0, g.yaw);
+        groups.set(g.name, group);
+        this.lookGroup.add(group);
+      }
+      for (const part of state ? state.parts : []) {
+        const group = groups.get(part.owner);
+        if (group) {
+          if (overhead(part, group)) continue;
+          const mesh = partMesh(part);
+          mesh.receiveShadow = true;
+          group.add(mesh);
+        } else {
+          if (!this.thingParts.has(part.owner)) this.thingParts.set(part.owner, []);
+          this.thingParts.get(part.owner).push(part);
+        }
+      }
+      this.lookVersion = (this.lookVersion || 0) + 1;
+      this.setScene(scene);
+    }
+
+    // The simulation's things, in their own shapes and colours with the
+    // parts they carry, made again whenever the scene or its look is (a
+    // reset, another mission, a thing added or recoloured).
     setScene(state) {
       if (this.state !== 'ready') return;
       const T = window.THREE;
-      const key = state ? `${state.name}#${state.generation}#` +
-                          state.things.map((thing) => thing.name).join(',') : '';
+      const key = state ? `${this.lookVersion}#${state.name}#${state.generation}#` +
+                          state.things.map((t) => t.name + t.rgba.join(':')).join(',') : '';
       if (key === this.sceneKey) return;
       this.sceneKey = key;
       if (this.sceneGroup) this.scene.remove(this.sceneGroup);
@@ -350,24 +436,72 @@
       this.sceneMeshes = new Map();
       this.scene.add(this.sceneGroup);
       for (const thing of state ? state.things : []) {
-        // Drawn only by its parts in the simulation (a rock, an astronaut):
-        // a rounded lump of its size here, as the stage has no parts. A
-        // hidden platform (a stand under decoration) is not drawn at all.
-        const lump = thing.visible === false;
-        if (lump && thing.kind !== 'block') continue;
-        const [sx, sy, sz] = thing.size;
-        const geometry = lump ? new T.IcosahedronGeometry(Math.max(sx, sy, sz) / 2, 1)
-          : thing.shape === 'cylinder'
-          ? new T.CylinderGeometry(sx / 2, sx / 2, sz, 32).rotateX(Math.PI / 2)
-          : new T.BoxGeometry(sx, sy, sz);
-        const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({
-          color: colour(thing.rgba), roughness: 0.5,
-          transparent: thing.rgba[3] < 1, opacity: thing.rgba[3]}));
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        this.sceneGroup.add(mesh);
-        this.sceneMeshes.set(thing.name, mesh);
+        const group = new T.Group();
+        let body = null;
+        // Drawn only by its parts in the simulation (a rock, a spaceship):
+        // its own shape is the rules' box, and not drawn.
+        if (thing.visible !== false) {
+          const [sx, sy, sz] = thing.size;
+          const geometry = thing.shape === 'cylinder'
+            ? new T.CylinderGeometry(sx / 2, sx / 2, sz, 32).rotateX(Math.PI / 2)
+            : new T.BoxGeometry(sx, sy, sz);
+          body = new T.Mesh(geometry, new T.MeshStandardMaterial({
+            color: colour(thing.rgba), roughness: 0.5,
+            transparent: thing.rgba[3] < 1, opacity: thing.rgba[3]}));
+          body.castShadow = true;
+          body.receiveShadow = true;
+          group.add(body);
+        }
+        for (const part of (this.thingParts && this.thingParts.get(thing.name)) || []) {
+          const mesh = partMesh(part);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          group.add(mesh);
+        }
+        this.sceneGroup.add(group);
+        this.sceneMeshes.set(thing.name, {group, body});
       }
+    }
+
+    // The enclosure's walls, as the 2D picture drew them: glass behind the
+    // arm, faint edges in front. In 3D, or the scenery would cover them.
+    setWalls(box) {
+      const T = window.THREE;
+      const key = box ? JSON.stringify(box) : '';
+      if (key === this.wallsKey) return;
+      this.wallsKey = key;
+      if (this.wallGroup) this.scene.remove(this.wallGroup);
+      this.wallGroup = new T.Group();
+      this.walls = [];
+      this.scene.add(this.wallGroup);
+      if (!box) return;
+      const [a, b] = box;
+      const sides = [
+        {n: [-1, 0, 0], p: [[a[0], a[1], a[2]], [a[0], b[1], a[2]], [a[0], b[1], b[2]], [a[0], a[1], b[2]]]},
+        {n: [1, 0, 0], p: [[b[0], a[1], a[2]], [b[0], b[1], a[2]], [b[0], b[1], b[2]], [b[0], a[1], b[2]]]},
+        {n: [0, -1, 0], p: [[a[0], a[1], a[2]], [b[0], a[1], a[2]], [b[0], a[1], b[2]], [a[0], a[1], b[2]]]},
+        {n: [0, 1, 0], p: [[a[0], b[1], a[2]], [b[0], b[1], a[2]], [b[0], b[1], b[2]], [a[0], b[1], b[2]]]},
+      ];
+      for (const side of sides) {
+        const corners = side.p.map((c) => new T.Vector3(c[0], c[1], c[2]));
+        const glass = new T.Mesh(
+          new T.BufferGeometry().setFromPoints([corners[0], corners[1], corners[2],
+                                                corners[0], corners[2], corners[3]]),
+          new T.MeshBasicMaterial({color: 0x3d7fd6, transparent: true, opacity: 0.16,
+                                   side: T.DoubleSide, depthWrite: false}));
+        const edges = new T.LineLoop(
+          new T.BufferGeometry().setFromPoints(corners),
+          new T.LineBasicMaterial({color: 0x78aaff, transparent: true, opacity: 0.6}));
+        this.wallGroup.add(glass);
+        this.wallGroup.add(edges);
+        const centre = corners.reduce((s, c) => s.add(c), new T.Vector3()).multiplyScalar(0.25);
+        this.walls.push({n: side.n, c: centre, glass, edges});
+      }
+    }
+
+    // Whether render() will draw the walls, so the 2D picture leaves them out.
+    drawsWalls() {
+      return this.state === 'ready' && !!arm && !!arm.links;
     }
 
     // The arm drawn on its own canvas, or null where the sticks must do.
@@ -376,16 +510,26 @@
       if (this.sceneGroup) {
         this.sceneGroup.visible = !!scene;
         for (const thing of scene ? scene.things : []) {
-          const mesh = this.sceneMeshes.get(thing.name);
-          if (!mesh) continue;
-          mesh.position.set(thing.centre[0], thing.centre[1], thing.centre[2]);
-          mesh.rotation.set(0, 0, thing.yaw);
+          const made = this.sceneMeshes.get(thing.name);
+          if (!made) continue;
+          made.group.position.set(thing.centre[0], thing.centre[1], thing.centre[2]);
+          made.group.rotation.set(0, 0, thing.yaw);
+          if (!made.body) continue;
           // The goal's platform glows once its tower is built, as the
           // twin's green light does.
           const glow = scene.goal_met && thing.name === scene.goal_platform;
-          mesh.material.emissive.setHex(glow ? 0x22ff55 : 0x000000);
-          mesh.material.emissiveIntensity = glow ? 0.7 : 0;
+          made.body.material.emissive.setHex(glow ? 0x22ff55 : 0x000000);
+          made.body.material.emissiveIntensity = glow ? 0.7 : 0;
         }
+      }
+      // The scenery only while the twin runs: its look outlasts it.
+      if (this.lookGroup) this.lookGroup.visible = !!scene;
+      this.setWalls(wallsShown() ? arm.box : null);
+      for (const wall of this.walls) {
+        const behind = (wall.n[0] * (cam.eye[0] - wall.c.x) + wall.n[1] * (cam.eye[1] - wall.c.y)
+                        + wall.n[2] * (cam.eye[2] - wall.c.z)) < 0;
+        wall.glass.visible = behind;
+        wall.edges.material.opacity = behind ? 0.6 : 0.35;
       }
       // The simulation's light and flashlight.
       const look = scene || {};
@@ -393,6 +537,8 @@
       const tint = look.light === 'colour' && look.light_colour ? look.light_colour
         : look.light === 'sunset' ? [1, 0.7, 0.5] : [1, 1, 1];
       this.hemisphere.intensity = 0.85 * Math.max(0.12, level);
+      // Tinted too: the scenery is 3D now, over the 2D picture's tint.
+      this.hemisphere.color.setRGB(0.91 * tint[0], 0.93 * tint[1], tint[2]);
       this.sun.intensity = 0.8 * level;
       this.sun.color.setRGB(tint[0], tint[1], tint[2]);
       const torchOn = !!(look.flashlight && arm.tool && arm.tool_axis);
@@ -415,7 +561,8 @@
       }
       if (shown === 0) return null;
       const [lo, hi] = floor;
-      this.floor.position.set((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] + 0.0005);
+      // Above the twin's ground sheet (its top at 0.5 mm), or the two flicker.
+      this.floor.position.set((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2] + 0.0012);
       this.floor.scale.set(hi[0] - lo[0], hi[1] - lo[1], 1);
       this.renderer.setSize(width, height, false);
       this.camera.aspect = width / height;
@@ -590,12 +737,17 @@
     const fz = floor[0][2];
 
     // Space, as the ARM VIEW has it; or the simulation's own sky, when a
-    // mission or a program has given it one.
+    // mission or a program has given it one; or, with neither, the twin's
+    // own light grey world (about 200-212 of 255 in its cameras, 2026-10-29).
     const sky = g.createLinearGradient(0, 0, 0, height);
     const look = scene || {};
+    const plainTwin = !!scene && !look.sky;
     if (look.sky) {
       sky.addColorStop(0, css(look.sky, 0.75));
       sky.addColorStop(1, css(look.sky, 1));
+    } else if (plainTwin) {
+      sky.addColorStop(0, '#d4d4d4');
+      sky.addColorStop(1, '#c6c6c6');
     } else {
       sky.addColorStop(0, '#060914');
       sky.addColorStop(1, '#141c38');
@@ -603,7 +755,8 @@
     g.fillStyle = sky;
     g.fillRect(0, 0, width, height);
     g.fillStyle = 'rgba(255, 255, 255, 0.7)';
-    for (let i = 0; i < (look.sky && brightness(look.sky) > 0.3 ? 0 : 70); i++) {
+    const starry = !plainTwin && !(look.sky && brightness(look.sky) > 0.3);
+    for (let i = 0; i < (starry ? 70 : 0); i++) {
       const x = (i * 7919 % 997) / 997 * width;
       const y = (i * 104729 % 991) / 991 * height;
       g.fillRect(x, y, SCALE * (i % 3 === 0 ? 1.5 : 1), SCALE * (i % 3 === 0 ? 1.5 : 1));
@@ -623,9 +776,10 @@
     // The floor, with a line every 10 cm.
     path([corner(lo[0], lo[1], fz), corner(hi[0], lo[1], fz),
           corner(hi[0], hi[1], fz), corner(lo[0], hi[1], fz)], true);
-    g.fillStyle = look.ground ? css(look.ground, 1) : 'rgba(70, 100, 170, 0.35)';
+    g.fillStyle = look.ground ? css(look.ground, 1)
+      : plainTwin ? '#cccccc' : 'rgba(70, 100, 170, 0.35)';
     g.fill();
-    g.strokeStyle = 'rgba(150, 180, 240, 0.35)';
+    g.strokeStyle = plainTwin ? 'rgba(90, 100, 120, 0.35)' : 'rgba(150, 180, 240, 0.35)';
     g.lineWidth = SCALE;
     for (let x = Math.ceil(lo[0] * 10) / 10; x <= hi[0] + 1e-9; x += 0.1) {
       path([corner(x, lo[1], fz), corner(x, hi[1], fz)]);
@@ -638,7 +792,7 @@
 
     // The walls behind the arm, as glass; the ones in front, as edges only.
     const walls = [];
-    if (box) {
+    if (box && wallsShown() && !arm3d.drawsWalls()) {
       const [a, b] = box;
       walls.push({n: [-1, 0, 0], c: [a[0], (a[1] + b[1]) / 2, (a[2] + b[2]) / 2],
                   p: [[a[0], a[1], a[2]], [a[0], b[1], a[2]], [a[0], b[1], b[2]], [a[0], a[1], b[2]]]});
@@ -1147,6 +1301,7 @@
 
     kindMenu() {
       const kinds = scene && scene.kinds && scene.kinds.length ? scene.kinds
+        : allKinds.length ? allKinds
         : [{name: 'block', label: 'block'}, {name: 'ball', label: 'ball'},
            {name: 'crate', label: 'crate'}, {name: 'stand', label: 'stand'},
            {name: 'pad', label: 'pad'}];
