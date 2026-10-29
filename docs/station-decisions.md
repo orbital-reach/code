@@ -2829,3 +2829,13 @@ the GUI); a TurboWarp without the `localhost:8000` rule (then the starter
 project asks once per open, still no file to find); the real arm's lag making measured moves useless (then timed or
 joint moves); the team wanting a Python view (then a second front end on
 the same bridge).
+
+### D-051 · SHUT DOWN is never greyed out: wait for what is busy, or force it off
+*2026-10-29*
+
+The operator: "pressing shutdown when it is blocking should open a dialog
+that explains what is going on and gives the option to either way for the
+processes to finish, or force shutdown, which maybe requires the password if
+pressed".
+
+*Stub: claims the number. The entry follows with the change.*
