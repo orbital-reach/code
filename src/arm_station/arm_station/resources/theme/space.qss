@@ -796,7 +796,10 @@ QListWidget#waypointsList {
     font-size: 15px;
 }
 QListWidget#waypointsList::item { padding: 8px 6px; border-bottom: 1px solid $panel; }
-QListWidget#waypointsList::item:selected { background-color: $accent_dim; color: $text; }
+/* Selected is only for up, down and DELETE: an outline, so the step the arm
+   goes to next (bold, with GO TO beside it) is the row that stands out. */
+QListWidget#waypointsList::item:selected { background-color: transparent; color: $text;
+    border: 1px solid $accent; }
 QPushButton#waypointsGo, QPushButton#waypointsReached, QPushButton#waypointsStep,
 QPushButton#waypointsEdit {
     background-color: $panel_light;

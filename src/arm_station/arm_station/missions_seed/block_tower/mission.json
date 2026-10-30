@@ -56,27 +56,27 @@
   "waypoints": [
     {
       "object": "red_block",
-      "action": "pick_up"
+      "action": "move_to"
     },
     {
       "object": "pad",
-      "action": "put_down"
+      "action": "move_to"
     },
     {
       "object": "green_block",
-      "action": "pick_up"
+      "action": "move_to"
     },
     {
       "object": "red_block",
-      "action": "put_down"
+      "action": "move_to"
     },
     {
       "object": "blue_block",
-      "action": "pick_up"
+      "action": "move_to"
     },
     {
       "object": "green_block",
-      "action": "put_down"
+      "action": "move_to"
     }
   ]
 }

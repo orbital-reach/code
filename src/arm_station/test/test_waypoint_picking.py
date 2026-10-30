@@ -152,28 +152,28 @@ def entries(cameras, name, kind):
     return [text for text, _ in cameras.menu_entries(name, kind)]
 
 
-def test_the_menu_offers_what_the_thing_can_be(cameras):
-    assert entries(cameras, 'red_block', 'object') == ['Move to Red block', 'Pick up Red block']
-    assert entries(cameras, 'pad', 'place') == ['Move to Pad']
-    assert entries(cameras, 'tag_12', 'object') == ['Move to Weather satellite',
-                                                    'Pick up Weather satellite']
+def test_the_menu_offers_go_to_only(cameras):
+    """Picking up is by hand since 2026-10-30 (assist/waypoints.py)."""
+    assert entries(cameras, 'red_block', 'object') == ['Go to Red block']
+    assert entries(cameras, 'pad', 'place') == ['Go to Pad']
+    assert entries(cameras, 'tag_12', 'object') == ['Go to Weather satellite']
 
 
 def test_choosing_adds_it_to_path_and_opens_path(cameras):
-    dict(cameras.menu_entries('red_block', 'object'))['Pick up Red block']()
-    assert [(w.object, w.action) for w in cameras.waypoints.list.items] == [('red_block', 'pick_up')]
+    dict(cameras.menu_entries('red_block', 'object'))['Go to Red block']()
+    assert [(w.object, w.action) for w in cameras.waypoints.list.items] == [('red_block', 'move_to')]
     assert not cameras.waypoints.isHidden()
-    assert entries(cameras, 'pad', 'place') == ['Move to Pad', 'Put down on Pad']
+    assert entries(cameras, 'pad', 'place') == ['Go to Pad']
 
 
 def test_a_thing_with_waypoints_offers_to_remove_them_and_wears_their_numbers(cameras):
     cameras.add_waypoint('red_block', 'move_to')
     cameras.add_waypoint('red_block', 'pick_up')
     texts = entries(cameras, 'red_block', 'object')
-    assert texts[-2:] == ['Remove waypoint 1 (move to)', 'Remove waypoint 2 (pick up)']
+    assert texts[-2:] == ['Remove step 1', 'Remove step 2']
     assert cameras.panel.tile('sim_overhead')._badges == {
         'red_block': ((1, 'move_to'), (2, 'pick_up'))}
-    dict(cameras.menu_entries('red_block', 'object'))['Remove waypoint 1 (move to)']()
+    dict(cameras.menu_entries('red_block', 'object'))['Remove step 1']()
     assert [w.action for w in cameras.waypoints.list.items] == ['pick_up']
     assert cameras.panel.tile('sim_overhead')._badges == {'red_block': ((1, 'pick_up'),)}
 

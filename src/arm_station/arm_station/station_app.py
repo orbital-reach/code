@@ -474,6 +474,11 @@ def main(argv=None) -> int:
         bridge.assist_state.connect(path.set_state)
         path.plan_changed.connect(bridge.publish_assist_plan)
         path.press_requested.connect(panel.press)
+        # Follow a path in the mode list opens PATH, picked or as the arm
+        # reports it; EXIT PATH puts the arm in Point the head (2026-10-30).
+        panel.mode_requested.connect(shell.cameras_view.mode_chosen)
+        panel.mode_shown.connect(shell.cameras_view.mode_chosen)
+        path.exit_requested.connect(lambda: panel.request_mode('HEAD'))
         # Right-clicking a thing in a view (D-053, stage 3): what each SIMULATION
         # view shows, from the twin.
         bridge.camera_things.connect(cameras_panel.set_things)

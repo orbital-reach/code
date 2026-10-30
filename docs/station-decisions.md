@@ -3017,3 +3017,13 @@ gone by leaving it out).
 **Would be overturned by:** a feeder that cannot know a whole list at once
 (then per-object updates with an expiry); objects that are not boxes in any
 useful sense (then a grasp point in the message, not only a box).
+
+**Amended 2026-10-30, after the operator's first flights**
+(`assisted-mode.md` s11): the station offers only GO TO; picking up and
+putting down are the child's, by hand ("maybe just traveling close enough
+to switch to manual control to pick them up is fine"), after the jaws
+pushed the twin's blocks on every PICK UP. A GO TO the arm cannot point
+straight down over is gone to tilted, from nearer the base. ASSIST is
+Follow a path in the mode list, and PATH's EXIT PATH ends it. Teleop keeps
+PICK UP and PUT DOWN, unoffered. **Would be overturned by:** a grasp that
+holds up in the twin and on the real arm (then offer PICK UP again).

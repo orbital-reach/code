@@ -1,25 +1,41 @@
-"""PATH: the assisted-mode waypoints, beside the cameras (D-053, stage 2).
+"""PATH: the assisted-mode steps, beside the cameras (D-053, stage 2).
 
-The list a child makes: numbered, in visiting order, each one a thing to
-MOVE TO, PICK UP or PUT DOWN ON, its colour its purpose. Up and down move a
-waypoint in the order, which is its number; DELETE and CLEAR ALL take them
-away. Every change sends the whole list to teleop (bridge.publish_assist_plan),
-and teleop says how each stands: the current one, the reached ones, and the
-ones it cannot reach and why, which is what the rows are drawn from.
+The list a child makes, STEPS ALONG THE PATH: numbered in visiting order,
+each a thing to GO TO (the only kind offered since 2026-10-30,
+assist/waypoints.py). Up and down move a step in the order, which is its
+number; DELETE and CLEAR ALL take them away. Every change sends the whole
+list to teleop (bridge.publish_assist_plan), and teleop says how each
+stands: the one it is going to, the reached ones, and the ones it cannot
+reach and why, which is what the rows are drawn from.
 
-**The four buttons are /joy buttons**, pressed through the control panel's
-own frame, so they are peers of the gamepad and the physical panel and never
-a private channel (contracts section 1): FOLLOW THE PATH / FLY BY HAND
-(assisted_toggle), REACHED (next_step), PREVIOUS and NEXT (assist_prev,
-assist_next). They are drawn from teleop's state, never from the click.
+**GO TO ➜ sits beside the step the arm goes to next** (the operator,
+2026-10-30: "there should be something that somehow implies that the
+current selected waypoint is the next destination to head towards -- maybe
+like have a "go to ->" caption that moves to be next to each of the
+selected waypoints"). It is each row's icon, one width on every row, so it
+moves down the list as steps are reached, and with PREVIOUS and NEXT. ✓
+marks a step reached, ✗ one the arm cannot reach, with why in its tooltip.
 
-**Until the camera views can be clicked (stage 3)** a thing is added from
-the row at the bottom: what is on /objects, and only the purposes it can
-have there (waypoints.WaypointList.actions_for).
+**Its buttons are /joy buttons**, pressed through the control panel's own
+frame, peers of the gamepad and the physical panel and never a private
+channel (contracts section 1): FOLLOW THE PATH (assisted_toggle), shown
+only while the arm is not following it; REACHED (next_step); PREVIOUS and
+NEXT (assist_prev, assist_next). They are drawn from teleop's state, never
+from the click. There is no FLY BY HAND (the operator, 2026-10-30: "not
+necessary in the path pane"): the controls' mode list leaves Follow a path
+as it enters it, and keeps the steps.
+
+**EXIT PATH ends it** (the operator: "an exit button for this path/waypoint
+mode that closes the path panel and switches to the point head mode as
+default. note that this gets rid of waypoints"): it clears the list and
+asks (exit_requested) for PATH shut and the arm in Point the head.
+
+A thing is added by right-clicking it in a camera view (stage 3), or from
+the row at the bottom: what is on /objects.
 """
 
-from PyQt5.QtCore import QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QIcon, QPainter, QPixmap
+from PyQt5.QtCore import QRect, QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget,
                              QListWidgetItem, QProgressBar, QPushButton, QVBoxLayout)
 
@@ -27,8 +43,9 @@ from arm_station.assist import waypoints as wp
 from arm_station.ui.theme import PALETTE
 
 TITLE = 'PATH'
+EXIT_TEXT = 'EXIT PATH'
+STEPS_CAPTION = 'STEPS ALONG THE PATH'
 FOLLOW_TEXT = 'FOLLOW THE PATH'
-BY_HAND_TEXT = 'FLY BY HAND'
 REACHED_TEXT = 'REACHED'
 PREVIOUS_TEXT = '◀ PREVIOUS'
 NEXT_TEXT = 'NEXT ▶'
@@ -37,7 +54,8 @@ DOWN_TEXT = '▼'
 DELETE_TEXT = 'DELETE'
 CLEAR_TEXT = 'CLEAR ALL'
 ADD_TEXT = 'ADD'
-EMPTY_TEXT = 'No waypoints yet. Pick something below and ADD it.'
+EMPTY_TEXT = ('No steps yet. Right-click something in a camera view, '
+              'or pick it below and ADD it.')
 NOTHING_SEEN = 'Nothing to go to: no simulation scene or tagged thing is in view.'
 
 # The /joy buttons, by contract semantic.
@@ -46,35 +64,41 @@ REACHED = 'next_step'
 PREVIOUS = 'assist_prev'
 NEXT = 'assist_next'
 
-# A waypoint's colour is its purpose: the theme's accent, warn and ok.
-PURPOSE_COLOURS = {wp.MOVE_TO: PALETTE['accent'], wp.PICK_UP: PALETTE['warn'],
-                   wp.PUT_DOWN: PALETTE['ok']}
-STATUS_MARKS = {wp.CURRENT: '▶ ', wp.REACHED: '✓ ', wp.UNREACHABLE: '✗ '}
+# Beside each row, by teleop's word for it: the caption that moves to the
+# step gone to next, and the marks of the rest.
+MARKERS = {wp.CURRENT: ('GO TO ➜', 'accent'), wp.REACHED: ('✓', 'ok'),
+           wp.UNREACHABLE: ('✗', 'danger')}
+MARKER_SIZE = QSize(78, 18)
 
 
-def purpose_icon(action, size=14) -> QIcon:
-    pixmap = QPixmap(size, size)
+def marker_icon(status) -> QIcon:
+    """Return a row's icon: its marker's words in its colour, or blank, all one size."""
+    pixmap = QPixmap(MARKER_SIZE)
     pixmap.fill(Qt.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.setBrush(QColor(PURPOSE_COLOURS.get(action, PALETTE['muted'])))
-    painter.setPen(Qt.NoPen)
-    painter.drawEllipse(1, 1, size - 2, size - 2)
-    painter.end()
+    text, colour = MARKERS.get(status, ('', None))
+    if text:
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.TextAntialiasing)
+        font = QFont()
+        font.setBold(True)
+        font.setPixelSize(13)
+        painter.setFont(font)
+        painter.setPen(QColor(PALETTE[colour]))
+        painter.drawText(QRect(0, 0, MARKER_SIZE.width(), MARKER_SIZE.height()),
+                         int(Qt.AlignLeft | Qt.AlignVCenter), text)
+        painter.end()
     return QIcon(pixmap)
 
 
-def row_text(number, waypoint, status) -> str:
-    return f'{STATUS_MARKS.get(status, "")}{number}. {wp.describe(waypoint)}'
-
-
 class WaypointsPanel(QFrame):
-    """The waypoint list and the four assisted-mode buttons."""
+    """The steps along the path, and the assisted-mode buttons."""
 
     # The whole list, as waypoints.Waypoint, every time it changes.
     plan_changed = pyqtSignal(object)
     # A /joy button semantic for the control panel to press.
     press_requested = pyqtSignal(str)
+    # EXIT PATH: shut PATH and put the arm in Point the head.
+    exit_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -87,6 +111,13 @@ class WaypointsPanel(QFrame):
 
         title = QLabel(TITLE)
         title.setObjectName('controlCaption')
+        self.exit_button = QPushButton(EXIT_TEXT)
+        self.exit_button.setObjectName('waypointsEdit')
+        self.exit_button.clicked.connect(self.exit_path)
+        title_row = QHBoxLayout()
+        title_row.addWidget(title)
+        title_row.addStretch(1)
+        title_row.addWidget(self.exit_button)
         self.status_label = QLabel('')
         self.status_label.setObjectName('waypointsStatus')
         self.status_label.setWordWrap(True)
@@ -107,9 +138,11 @@ class WaypointsPanel(QFrame):
         step_row.addWidget(self.previous_button)
         step_row.addWidget(self.next_button)
 
+        steps_caption = QLabel(STEPS_CAPTION)
+        steps_caption.setObjectName('controlCaption')
         self.list_widget = QListWidget()
         self.list_widget.setObjectName('waypointsList')
-        self.list_widget.setIconSize(QSize(14, 14))
+        self.list_widget.setIconSize(MARKER_SIZE)
         self.list_widget.currentRowChanged.connect(lambda _: self._draw_buttons())
         self.empty_label = QLabel(EMPTY_TEXT)
         self.empty_label.setObjectName('missionStatus')
@@ -130,15 +163,11 @@ class WaypointsPanel(QFrame):
 
         self.object_box = QComboBox()
         self.object_box.setObjectName('waypointsObject')
-        self.object_box.currentIndexChanged.connect(lambda _: self._fill_actions())
-        self.action_box = QComboBox()
-        self.action_box.setObjectName('waypointsAction')
         self.add_button = QPushButton(ADD_TEXT)
         self.add_button.setObjectName('waypointsEdit')
         self.add_button.clicked.connect(self.add_chosen)
         add_row = QHBoxLayout()
-        add_row.addWidget(self.object_box, 2)
-        add_row.addWidget(self.action_box, 2)
+        add_row.addWidget(self.object_box, 3)
         add_row.addWidget(self.add_button, 1)
         self.nothing_label = QLabel(NOTHING_SEEN)
         self.nothing_label.setObjectName('missionStatus')
@@ -147,11 +176,12 @@ class WaypointsPanel(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(6)
-        layout.addWidget(title)
+        layout.addLayout(title_row)
         layout.addWidget(self.status_label)
         layout.addWidget(self.progress)
         layout.addLayout(go_row)
         layout.addLayout(step_row)
+        layout.addWidget(steps_caption)
         layout.addWidget(self.list_widget, 1)
         layout.addWidget(self.empty_label)
         layout.addLayout(edit_row)
@@ -194,17 +224,17 @@ class WaypointsPanel(QFrame):
         self._changed()
         return True
 
-    def add(self, obj, action, at=None):
-        """Add a waypoint (stage 3's right-click calls this too)."""
+    def add(self, obj, action=wp.MOVE_TO, at=None):
+        """Add a step (stage 3's right-click calls this too)."""
         w = self.list.add(obj, action, at)
         self._changed(w.id)
         return w
 
     def add_chosen(self) -> bool:
-        obj, action = self.object_box.currentData(), self.action_box.currentData()
-        if not obj or not action:
+        obj = self.object_box.currentData()
+        if not obj:
             return False
-        self.add(obj[0], action)
+        self.add(obj[0], wp.MOVE_TO)
         return True
 
     def selected_id(self):
@@ -225,14 +255,14 @@ class WaypointsPanel(QFrame):
         return True
 
     def renumber(self, waypoint_id, number) -> bool:
-        """Give a waypoint number `number` (1 is first): the order follows."""
+        """Give a step number `number` (1 is first): the order follows."""
         if not self.list.move_to(waypoint_id, number - 1):
             return False
         self._changed(waypoint_id)
         return True
 
     def remove(self, waypoint_id) -> bool:
-        """Take one waypoint away, by id (a tile's right-click calls this)."""
+        """Take one step away, by id (a tile's right-click calls this)."""
         if not self.list.remove(waypoint_id):
             return False
         self._changed(self.selected_id())
@@ -254,6 +284,13 @@ class WaypointsPanel(QFrame):
         self._changed()
         return True
 
+    def exit_path(self) -> None:
+        """EXIT PATH: the steps go, a mission's too, and PATH asks to be shut."""
+        self.source = None
+        self.list.clear()
+        self._changed()
+        self.exit_requested.emit()
+
     # --- from teleop and /objects -----------------------------------------------
 
     def set_state(self, state) -> None:
@@ -272,16 +309,7 @@ class WaypointsPanel(QFrame):
         if chosen in self._objects:
             self.object_box.setCurrentIndex(list(sorted(self._objects)).index(chosen))
         self.object_box.blockSignals(False)
-        self._fill_actions()
         self._draw_add()
-
-    def _fill_actions(self) -> None:
-        chosen = self.object_box.currentData()
-        self.action_box.clear()
-        if chosen:
-            name, kind = chosen
-            for action in self.list.actions_for(kind, name):
-                self.action_box.addItem(purpose_icon(action), wp.ACTION_WORDS[action], action)
 
     # --- drawing --------------------------------------------------------------
 
@@ -290,14 +318,18 @@ class WaypointsPanel(QFrame):
         out = []
         for n, w in enumerate(self.list.items, start=1):
             status, why = self._state.status_of(w.id)
-            out.append((row_text(n, w, status), status, why))
+            out.append((wp.step_text(n, w), status, why))
         return out
+
+    def row_markers(self):
+        """Return the words beside each row: GO TO ➜ by the next step, ✓, ✗ or nothing."""
+        return [MARKERS.get(status, ('', None))[0] for _, status, _ in self.row_states()]
 
     def _redraw(self, select_id=None) -> None:
         self.list_widget.blockSignals(True)
         self.list_widget.clear()
         for w, (text, status, why) in zip(self.list.items, self.row_states()):
-            item = QListWidgetItem(purpose_icon(w.action), text)
+            item = QListWidgetItem(marker_icon(status), text)
             item.setData(Qt.UserRole, w.id)
             if status == wp.UNREACHABLE:
                 item.setForeground(QColor(PALETTE['danger']))
@@ -319,11 +351,10 @@ class WaypointsPanel(QFrame):
         self.progress.setValue(int(round(100 * self._state.progress)) if self._state.active else 0)
         self.progress.setVisible(self._state.active)
         self._draw_buttons()
-        self._fill_actions()
 
     def _draw_buttons(self) -> None:
         have = bool(self.list.items)
-        self.toggle_button.setText(BY_HAND_TEXT if self._state.active else FOLLOW_TEXT)
+        self.toggle_button.setVisible(not self._state.active)
         self.toggle_button.setEnabled(have)
         self.reached_button.setEnabled(self._state.active and self._state.phase == 'arrived')
         self.previous_button.setEnabled(len(self.list) > 1)
@@ -336,6 +367,6 @@ class WaypointsPanel(QFrame):
 
     def _draw_add(self) -> None:
         seen = bool(self._objects)
-        for w in (self.object_box, self.action_box, self.add_button):
+        for w in (self.object_box, self.add_button):
             w.setEnabled(seen)
         self.nothing_label.setVisible(not seen)

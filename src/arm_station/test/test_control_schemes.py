@@ -98,8 +98,9 @@ def test_the_default_can_reach_every_mode_it_draws():
 def test_the_default_hides_fly_the_hand_and_keeps_its_layout():
     """D-041: retired for now, written down in case it comes back."""
     loaded = sch.load(sch.DEFAULT_SCHEME)
-    assert loaded.hidden == ('CARTESIAN', 'ASSIST')    # ASSIST: by its button (D-053)
-    assert loaded.offered == ['HEAD', 'JOINT_EDIT']
+    assert loaded.hidden == ('CARTESIAN',)
+    # Follow a path is in the list since 2026-10-30 (D-053).
+    assert loaded.offered == ['HEAD', 'ASSIST', 'JOINT_EDIT']
     assert loaded.controls_for('CARTESIAN'), 'the kept layout is empty'
 
 

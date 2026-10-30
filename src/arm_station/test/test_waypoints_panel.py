@@ -36,17 +36,19 @@ def test_a_new_number_moves_a_waypoint_and_the_rest_close_up():
     assert not lst.move_to(999, 0)
 
 
-def test_only_the_purposes_a_thing_can_have_are_offered():
+def test_only_go_to_is_offered():
+    """Picking up is by hand since 2026-10-30; a list may still hold the others."""
     lst = wp.WaypointList()
-    assert lst.actions_for('object', 'red_block') == [wp.MOVE_TO, wp.PICK_UP]
+    assert lst.actions_for('object', 'red_block') == [wp.MOVE_TO]
     assert lst.actions_for('place', 'pad') == [wp.MOVE_TO]
     lst.add('red_block', wp.PICK_UP)
-    assert lst.actions_for('place', 'pad') == [wp.MOVE_TO, wp.PUT_DOWN]
-    assert lst.actions_for('object', 'green_block') == [wp.MOVE_TO, wp.PUT_DOWN]  # a tower
-    assert lst.actions_for('object', 'red_block') == [wp.MOVE_TO]   # not onto itself
-    lst.add('pad', wp.PUT_DOWN)
-    assert lst.actions_for('object', 'green_block') == [wp.MOVE_TO, wp.PICK_UP]
-    assert lst.actions_for('place', 'pad', at=1) == [wp.MOVE_TO, wp.PUT_DOWN]
+    assert lst.actions_for('place', 'pad') == [wp.MOVE_TO]
+    assert wp.ACTION_WORDS[wp.MOVE_TO] == 'Go to'
+
+
+def test_a_row_is_a_step_along_the_path():
+    assert wp.step_text(2, wp.Waypoint(7, 'pad', wp.MOVE_TO)) == 'Step 2: Pad'
+    assert wp.step_text(1, wp.Waypoint(3, 'red_block', wp.PICK_UP)) == 'Step 1: pick up Red block'
 
 
 def test_teleops_state_is_read_by_id():
@@ -77,27 +79,20 @@ def panel(qapp):
 
 
 def test_adding_sends_the_whole_list(panel):
-    panel.add('red_block', wp.PICK_UP)
-    panel.add('pad', wp.PUT_DOWN)
+    panel.add('red_block')
+    panel.add('pad')
     assert [(w.object, w.action) for w in panel.plans[-1]] == [
-        ('red_block', wp.PICK_UP), ('pad', wp.PUT_DOWN)]
-    assert [t for t, _, _ in panel.row_states()] == ['1. Pick up Red block', '2. Put down on Pad']
+        ('red_block', wp.MOVE_TO), ('pad', wp.MOVE_TO)]
+    assert [t for t, _, _ in panel.row_states()] == ['Step 1: Red block', 'Step 2: Pad']
     assert panel.empty_label.isHidden()
 
 
-def test_the_add_row_offers_what_is_seen_with_what_it_can_be(panel):
+def test_the_add_row_offers_what_is_seen_to_go_to(panel):
     names = [panel.object_box.itemText(i) for i in range(panel.object_box.count())]
     assert names == ['Green block', 'Pad', 'Red block']
-    panel.object_box.setCurrentIndex(names.index('Pad'))
-    actions = [panel.action_box.itemData(i) for i in range(panel.action_box.count())]
-    assert actions == [wp.MOVE_TO]
     panel.object_box.setCurrentIndex(names.index('Red block'))
-    panel.action_box.setCurrentIndex(1)
     assert panel.add_chosen()
-    assert panel.plans[-1][-1].action == wp.PICK_UP
-    panel.object_box.setCurrentIndex(names.index('Pad'))
-    actions = [panel.action_box.itemData(i) for i in range(panel.action_box.count())]
-    assert actions == [wp.MOVE_TO, wp.PUT_DOWN]
+    assert (panel.plans[-1][-1].object, panel.plans[-1][-1].action) == ('red_block', wp.MOVE_TO)
 
 
 def test_with_nothing_seen_nothing_can_be_added(panel):
@@ -115,14 +110,36 @@ def test_rows_show_what_teleop_says(panel):
                                  status=(wp.REACHED, wp.CURRENT, wp.UNREACHABLE),
                                  reasons=('', '', 'the arm cannot reach pad pointing down')))
     rows = panel.row_states()
-    assert [t for t, _, _ in rows] == ['✓ 1. Pick up Red block', '▶ 2. Move to Green block',
-                                       '✗ 3. Move to Pad']
+    assert [t for t, _, _ in rows] == ['Step 1: pick up Red block', 'Step 2: Green block',
+                                       'Step 3: Pad']
+    assert panel.row_markers() == ['✓', 'GO TO ➜', '✗']
     assert panel.list_widget.item(2).toolTip() == 'the arm cannot reach pad pointing down'
     assert panel.status_label.text() == 'on the way to green_block'
     assert panel.progress.value() == 40 and not panel.progress.isHidden()
 
 
-def test_the_four_buttons_are_joy_presses_drawn_from_teleop(panel):
+def test_go_to_moves_down_the_list_with_the_step_gone_to_next(panel):
+    a, b, c = (panel.add(o) for o in ('red_block', 'pad', 'green_block'))
+    ids = (a.id, b.id, c.id)
+
+    def state(*status):
+        panel.set_state(wp.PlanState(ids=ids, status=status, reasons=('', '', '')))
+        return panel.row_markers()
+
+    assert state(wp.CURRENT, wp.PENDING, wp.PENDING) == ['GO TO ➜', '', '']
+    assert state(wp.REACHED, wp.CURRENT, wp.PENDING) == ['✓', 'GO TO ➜', '']
+    assert state(wp.CURRENT, wp.REACHED, wp.PENDING) == ['GO TO ➜', '✓', '']   # PREVIOUS
+    # Drawn: one width on every row, so the words line up, and blank where none.
+    assert panel.list_widget.iconSize() == wpp.MARKER_SIZE
+
+    def inked(status):
+        image = wpp.marker_icon(status).pixmap(wpp.MARKER_SIZE).toImage()
+        return any(image.pixelColor(x, y).alpha() for x in range(image.width())
+                   for y in range(image.height()))
+    assert inked(wp.CURRENT) and not inked(wp.PENDING)
+
+
+def test_the_buttons_are_joy_presses_drawn_from_teleop(panel):
     assert not panel.toggle_button.isEnabled()          # no waypoints
     panel.add('red_block', wp.MOVE_TO)
     panel.add('pad', wp.MOVE_TO)
@@ -132,9 +149,21 @@ def test_the_four_buttons_are_joy_presses_drawn_from_teleop(panel):
         button.click()
     assert panel.presses == ['assisted_toggle', 'assist_prev', 'assist_next']
     panel.set_state(wp.PlanState(active=True, phase='arrived'))
-    assert panel.toggle_button.text() == wpp.BY_HAND_TEXT and panel.reached_button.isEnabled()
+    # No FLY BY HAND (2026-10-30): following, the mode list is the way out.
+    assert panel.toggle_button.isHidden() and panel.reached_button.isEnabled()
     panel.reached_button.click()
     assert panel.presses[-1] == 'next_step'
+
+
+def test_exit_path_clears_the_steps_and_asks_to_go(panel):
+    exits = []
+    panel.exit_requested.connect(lambda: exits.append(True))
+    panel.load((('red_block', wp.MOVE_TO), ('pad', wp.MOVE_TO)), source='tower')
+    panel.exit_button.click()
+    assert panel.list.items == () and panel.plans[-1] == () and exits == [True]
+    assert panel.source is None and not panel.unload('tower')
+    panel.exit_button.click()                          # empty: still shuts it
+    assert exits == [True, True]
 
 
 def test_up_down_delete_and_clear(panel):
@@ -195,13 +224,28 @@ def test_path_in_the_cameras_header_shows_and_hides_the_list(qapp):
     assert view.waypoints.isHidden()
 
 
-def test_the_scheme_has_an_assist_layout_reached_only_by_its_button():
+def test_follow_a_path_opens_path_and_exit_shuts_it(qapp):
+    from arm_station.ui.views import CamerasView
+    view = CamerasView()
+    view.mode_chosen('HEAD')
+    assert view.waypoints.isHidden()
+    view.mode_chosen('ASSIST')
+    assert not view.waypoints.isHidden() and view.panel.path_button.isChecked()
+    view.waypoints.add('red_block')
+    view.mode_chosen('HEAD')                           # another mode keeps it all
+    assert not view.waypoints.isHidden() and len(view.waypoints.list) == 1
+    view.waypoints.exit_button.click()
+    assert view.waypoints.isHidden() and not view.panel.path_button.isChecked()
+    assert len(view.waypoints.list) == 0
+
+
+def test_the_scheme_has_an_assist_layout_offered_in_the_mode_list():
     from arm_station.control import scheme
     s = scheme.load()
     assist = {c.semantic for c in s.modes['ASSIST'] if getattr(c, 'semantic', None)}
     assert {'assist_along', 'next_step', 'assisted_toggle'} <= assist
     assert 'gripper' in {getattr(c, 'semantic', None) for c in s.modes['ASSIST']}
-    assert 'ASSIST' in s.hidden
+    assert 'ASSIST' in s.offered and 'ASSIST' not in s.hidden
 
 
 def test_the_f310_drives_assisted_mode():

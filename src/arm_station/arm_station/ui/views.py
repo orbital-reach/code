@@ -51,6 +51,8 @@ class CamerasView(QWidget):
         # things wear the list's numbers.
         self.panel.object_menu_requested.connect(self._on_object_menu)
         self.waypoints.plan_changed.connect(self.panel.set_waypoints)
+        # EXIT PATH shuts it; the station puts the arm in Point the head.
+        self.waypoints.exit_requested.connect(lambda: self.show_path(False))
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -61,6 +63,11 @@ class CamerasView(QWidget):
     def show_path(self, shown=True) -> None:
         """Open (or shut) PATH, as its button does, and light the button."""
         self.panel.path_button.setChecked(shown)
+
+    def mode_chosen(self, mode: str) -> None:
+        """Follow a path, picked from the mode list or reported by the arm, opens PATH (2026-10-30)."""
+        if mode == 'ASSIST':
+            self.show_path(True)
 
     def mission_opened(self, mission) -> None:
         """A mission that brings waypoints (D-053, stage 4) puts them in PATH, and opens it."""
@@ -88,8 +95,7 @@ class CamerasView(QWidget):
                for action in self.waypoints.list.actions_for(kind, name)]
         for number, w in enumerate(self.waypoints.list.items, start=1):
             if w.object == name:
-                out.append((f'Remove waypoint {number} ({wp.ACTION_WORDS[w.action].lower()})',
-                            lambda i=w.id: self.waypoints.remove(i)))
+                out.append((f'Remove step {number}', lambda i=w.id: self.waypoints.remove(i)))
         return out
 
     def add_waypoint(self, name: str, action: str):

@@ -63,6 +63,7 @@ MODE_LABELS = {
     'JOINT_EDIT': 'One joint',
     'HOME': 'Going home',
     'PARK': 'Parking',
+    'ASSIST': 'Follow a path',
 }
 
 # The real arm's power, as arm_power reports it (D-024). Like the camera

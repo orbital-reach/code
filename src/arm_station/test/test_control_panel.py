@@ -414,7 +414,17 @@ def test_every_mode_the_scheme_offers_is_in_the_list(panel, scheme):
 def test_fly_the_hand_is_not_in_the_list(panel):
     """Retired for now (D-041): its layout is kept, it is not offered."""
     offered = [panel.mode_box.itemData(i) for i in range(panel.mode_box.count())]
-    assert offered == ['HEAD', 'JOINT_EDIT']
+    assert offered == ['HEAD', 'ASSIST', 'JOINT_EDIT']
+
+
+def test_follow_a_path_is_in_the_list_by_its_name(panel):
+    """The operator, 2026-10-30: assisted mode its own mode in the dropdown."""
+    asked = []
+    panel.mode_requested.connect(asked.append)
+    i = panel.mode_box.findData('ASSIST')
+    assert panel.mode_box.itemText(i) == 'Follow a path'
+    panel._on_mode_picked(i)
+    assert asked == ['ASSIST']
 
 
 def test_point_the_head_has_no_fly_mode_button(panel):

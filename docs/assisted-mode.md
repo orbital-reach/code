@@ -14,8 +14,14 @@
 > offscreen-tested. Stages 2 to 4 **not yet used from the desktop icon**.
 > And the tag-fed `/objects` for the real arm (section 10): placement
 > tested on drawn pictures, the node on a private domain with fake tags.
-> **Not yet run on a real camera picture.** **FORWARD-LOOKING INTENT**:
-> stage 5, and the overhead camera's anchor tag.
+> **Not yet run on a real camera picture.** And 2026-10-30 (section 11),
+> after the operator flew Block Tower Training and the real arm: every
+> step a GO TO, Follow a path in the mode list, EXIT PATH, GO TO ➜ by the
+> next step, and a GO TO that tilts towards what pointing straight down
+> cannot reach. Offscreen-tested and probed on the URDF; **not yet used
+> from the desktop icon or on the real arm.** **FORWARD-LOOKING INTENT**:
+> stage 5, the overhead camera's anchor tag, and the real arm's tagged
+> things in the SIMULATION views.
 
 *D-053, started 2026-10-29.*
 
@@ -105,6 +111,9 @@ In the operator's words, cut to the requirements:
   another object, and the confirm opens them). Pick-and-place needs the
   third. A purpose is offered only where it can apply: PICK UP on things
   narrower than the open jaws, PUT DOWN while the plan holds something.
+  **Superseded 2026-10-30 (section 11)**: the station offers only GO TO,
+  and the child picks up and puts down by hand. Teleop still does all
+  three.
 - **One leg at a time.** The plan is the waypoint list; the arm travels one
   LEG, from wherever it is to the current waypoint: up to a travel height,
   across, down. Forward on the stick goes along the leg, back goes back
@@ -258,7 +267,9 @@ DOWN ON). Select a row for **up / down / DELETE**, or **CLEAR ALL**. Then
   `test_control_panel.py` now holds ASSIST to the same no-scroll and
   STOP-in-one-place rules as the other modes. ASSIST is not in the mode
   list; Follow the path is PATH's (a button in Point the head made that
-  layout scroll too).
+  layout scroll too). **Superseded 2026-10-30 (section 11)**: ASSIST is
+  Follow a path in the mode list, which opens PATH; PATH has no FLY BY
+  HAND, and EXIT PATH ends it. The controls keep Fly by hand.
 - **The F310 in ASSIST**: left stick forward/back along the path, A
   Reached, d-pad left/right Previous/Next, LB/RB the jaws, B STOP, d-pad
   up/down speed. **Going in and pausing are on the screen only**, for now:
@@ -348,7 +359,8 @@ PATH as it was.
   must be one of ..."), as the editor shows any problem.
 - **The seeds**: Block Tower Training brings its tower: pick up the red
   block, put it down on the pad, the green onto the red, the blue onto the
-  green. The others bring none.
+  green. The others bring none. **Superseded 2026-10-30 (section 11)**:
+  the same six things, each a GO TO.
 - **A station seeded before this has its own copy**: seeds are copied out
   once, ever (`missions/store.py`, `seeded.txt`), so the OptiPlex's Block
   Tower Training, copied long ago, brings no waypoints. Add the six in the
@@ -534,3 +546,152 @@ and the test cube, tag up, under the arm camera; it needs no motion, only
 the log. Then the arm camera's mount checked with a tag at a measured spot,
 the overhead camera's anchor tag, and the first assisted motion on the real
 arm, each with the operator's written go-ahead (s5).
+
+## 11. Close enough, and Follow a path in the mode list (2026-10-30)
+
+The operator flew Block Tower Training on the screen arm, then the test
+cube on the real arm, the night of 2026-10-29, and asked for these:
+
+- "like there is a joint control and head mode, assisted should be its own
+  mode in that drop down as well. when clicked, it should automatically
+  open the path panel in teh views window"
+- "the fly by the hand button is not necessary in the path pane, but maybe
+  an exit button for this path/waypoint mode that closes the path panel and
+  switches to the point head mode as default. note that this gets rid of
+  waypoints, but leaving panel open and changeing dropdown in control pane
+  to a new mode does not get rid of waypoints"
+- "the arm seems to get stuck anytime it tries to pick up blocks in
+  simulation. in hind sight, maybe dont make picking up objects a waypoint
+  option -- maybe just traveling close enough to switch to manual control
+  to pick them up is fine"
+- "there should be something that somehow implies that the current selected
+  waypoint is the next destination to head towards -- maybe like have a "go
+  to ->" caption that moves to be next to each of the selected waypoints",
+  and "the list of waypoints should be labeled intuitively -- ... something
+  that implies steps in a path"
+- "the test cube shows up in the 3d sim view when i wave it in front of the
+  arm camera, but the arm does not move toward it when i add it as a
+  waypoint", and "the cube does not show up in teh sim views in teh views
+  window"
+
+**How to use it now:**
+
+1. In CONTROLS, pick **Follow a path** in the mode list. PATH opens beside
+   the cameras.
+2. Add the steps: right-click a thing in a camera view, **Go to ...**; or
+   pick it at the bottom of PATH and **ADD**. A mission may bring them.
+3. Push "Along the path" forward. The arm goes to the step marked
+   **GO TO ➜** and stops near it: above it, pointing down, or, where it
+   cannot point straight down over it, tilted towards it from nearer.
+4. To pick it up, choose **Point the head** in the mode list and fly the
+   rest by hand. The steps stay. Choose **Follow a path** again: the arm
+   carries what it holds to the next step. **REACHED** says a step is done;
+   **PREVIOUS** and **NEXT** at any time.
+5. **EXIT PATH** takes the steps away, shuts PATH, and puts the arm in
+   Point the head.
+
+**What the logs said.** The screen arm's teleop, 2026-10-29 23:47 to
+00:03 (`~/.ros/log/python3_275449_1793331799166.log`): five plans again in
+about 5 s as the jaws went down to the red block, and the last of them:
+
+```
+[INFO] [1793332098.462154482] [cartesian_teleop]: assisted mode: red_block is 12 mm from where its leg was planned; planning again from here
+[WARN] [1793332099.676419176] [cartesian_teleop]: assisted mode: no way to red_block: the jaws cannot get low enough round red_block inside the enclosure
+[WARN] [1793332384.183058336] [cartesian_teleop]: assisted mode: no way to blue_block: the arm cannot point straight down above blue_block
+```
+
+Each block moved 5 to 12 mm while the jaws came down to it, pushed by
+them as far as the log can say (the twin's own log was not read), and each
+move planned the leg again from lower, until none was left. The real arm,
+00:07, the walls switched off since 00:05:49
+(`~/.ros/log/python3_283704_1793333045703.log`): `tag_objects` placed the
+cube at (0.287, -0.070, 0.003) +/-1 mm, steadily from 00:06:48 to at least
+00:11:13 (its log, since cleared from `/tmp`), and teleop said
+
+```
+[WARN] [1793333236.074344519] [cartesian_teleop]: assisted mode: no way to tag_501: the arm cannot point straight down above tag_501
+```
+
+**Measured on the URDF** (the station's description: flexible gripper, the
+arm camera, tcp; offscreen, 2026-10-30): the heights the tcp reaches
+pointing straight down, tried at 0.03, 0.05 ... 0.15 m, walls on or off
+alike:
+
+```
+0.200 m out: 0.03-0.15      0.260 m out: 0.03-0.07
+0.220 m out: 0.03-0.13      0.280 m out: 0.03
+0.240 m out: 0.03-0.11      0.295 m out: none
+```
+
+The cube was 0.295 m out.
+
+**Changed** (`99e6c55` in teleop):
+
+- **A GO TO the arm cannot point straight down over looks at it from
+  nearer the base** (`assist.py`, its docstring): the head tipped out 15,
+  30, 45 or 60 deg towards it, 60, 90 or 120 mm back along its axis from
+  the thing's top centre, the closest first. The way there keeps the tcp
+  over the things as before, to a point back along that axis, then
+  straight in. PICK UP and PUT DOWN still point straight down or are
+  refused. Probed on the same description, from the screen arm's start:
+
+  ```
+  the cube, (0.287, -0.070, 0.003)   walls on : 45 deg, 60 mm from its top, planned in 0.25 s
+                                     walls off: 15 deg, 60 mm, 0.12 s
+  (0.32, 0, 0.015)                   walls on : 60 deg, 90 mm, 0.39 s;  off: 15 deg, 60 mm
+  (0.26, 0.10, 0.015)                either   : 15 deg, 60 mm, 0.13 s
+  (0.45, 0, 0.015)                   walls on : refused, "tag_501 is out of the arm's reach"
+                                     walls off: 60 deg, 90 mm, 0.28 s
+  ```
+
+  Each arrival's tool axis passed within 0.1 mm of the top centre.
+- **`set_mode` takes ASSIST**, with or without steps; a list cleared in
+  ASSIST leaves the arm there with nothing to do. Button 3 still wants a
+  list.
+- **A thing picked up by hand is carried**: the one `/objects` says is held
+  (the twin's truth), or an object whose box the tcp is inside (a cube the
+  arm camera places round the jaws). It is left out of what a leg flies
+  round, and how far it hangs is measured from where it is. A step to the
+  thing in the jaws is refused as such.
+
+**Changed in the station**: Follow a path in the mode list
+(`default.yaml`'s `hidden_modes`, `control_panel.MODE_LABELS`), which opens
+PATH whether picked or reported by the arm (`CamerasView.mode_chosen`);
+PATH (`ui/waypoints_panel.py`): EXIT PATH, no FLY BY HAND, FOLLOW THE PATH
+shown only while not following, STEPS ALONG THE PATH, rows "Step 2: Pad",
+GO TO ➜ beside the step teleop is going to (each row's icon, one width, so
+it moves down the list), ✓ and ✗, and the list's own selection (for ▲ ▼
+DELETE) an outline, not a fill, so it does not read as the destination;
+GO TO only, in PATH, the right-click menus ("Go to Red block", "Remove step
+1") and the mission editor (`assist/waypoints.py`'s `OFFERED`); Block Tower
+Training's six steps as GO TOs.
+
+**What this does not do yet:**
+
+- **The real arm's tagged things are not in the SIMULATION views.** The
+  twin draws its mission scene only; `/objects` from the tags reaches the
+  ARM VIEW and PATH, not the twin's Gazebo. Copying them into the twin, as
+  things nothing collides with, would put them in those views and their
+  right-click menus. Not built.
+- **A cube picked up out of the arm camera's sight stays where it was
+  last seen** for 300 s, as an obstacle: `tag_objects` knows nothing of the
+  jaws. Only a cube seen in the jaws, placed round the tcp, counts as held.
+- **A step can show no ✗ until it is tried**: the check of every step
+  (`reachable`) ignores the walls, as it did before; the leg's plan does
+  not.
+- **Two things seen in the logs, not looked into**: the arm camera's
+  pictures came stamped about 1 h 49 min before the OptiPlex's clock
+  (`tag_objects`' first warning, 00:05:08), so every
+  sighting was placed with the arm's latest pose (the warning in s10: off
+  by however far the arm moved since the picture); and if the cube stood
+  on the table, its centre belonged at 0.015 m, not 0.003 m, which would
+  put the arm camera's placing 12 mm low (the mount check of s5).
+- Not yet used from the desktop icon, nor on the real arm.
+
+**Tests**: `arm_teleop`'s `test_assist.py` 38 (8 new, 1 rewritten) and the
+mode list in `test_set_topics.py`; the station's `test_waypoints_panel.py`,
+`test_waypoint_picking.py`, `test_mission_waypoints.py`,
+`test_control_panel.py` and `test_control_schemes.py`. Negative controls on
+copies: nine in teleop, each caught after two tests were tightened (an
+arrival left back along the axis, and the held flag read from `/objects`);
+twelve in the station, each caught.

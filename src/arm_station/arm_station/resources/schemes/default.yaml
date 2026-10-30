@@ -55,9 +55,10 @@ always:
 # list. To bring it back, delete this line, put HEAD's "Fly mode" button back
 # (commented out below), and start teleop with fly_the_hand true (the arm
 # refuses the mode until then).
-# ASSIST is reached by its button (Follow the path), never from the list:
-# the arm will not enter it from there either (cartesian_teleop's set_mode).
-hidden_modes: [CARTESIAN, ASSIST]
+# ASSIST, Follow a path, is in the list since 2026-10-30 (the operator: "like
+# there is a joint control and head mode, assisted should be its own mode in
+# that drop down as well"); picking it opens PATH beside the cameras.
+hidden_modes: [CARTESIAN]
 
 modes:
   # --- flying the tip around: Fly the hand, RETIRED for now (D-041) ------
@@ -131,13 +132,14 @@ modes:
     # - kind: button
     #   semantic: head_mode
     #   label: Fly mode
-    # Assisted mode (D-053) is entered from PATH, beside the cameras: its
+    # Assisted mode (D-053) is Follow a path in the mode list, or PATH's
     # FOLLOW THE PATH. A button here as well made this layout scroll at the
     # station's size, and moved STOP (test_control_panel.py).
 
   # --- along the waypoints (D-053, docs/assisted-mode.md) -----------------
-  # The stick goes along the path and back; the arm stops at each waypoint
-  # until Reached. Fly by hand pauses it to put something right by hand.
+  # The stick goes along the path and back; the arm stops at each step
+  # until Reached. Fly by hand, or another mode in the list, pauses it to
+  # pick something up by hand; the steps are kept. PATH's EXIT PATH ends it.
   ASSIST:
     - kind: slider
       label: Along the path

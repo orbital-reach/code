@@ -11,11 +11,16 @@ already reached (AssistWaypoint.msg). The counter lives as long as the
 station does; a teleop restarted with it loses nothing it needs, since its
 statuses start again from the latched plan.
 
-**Which purposes a thing offers** follows its kind on /objects and what
-teleop's planner accepts: MOVE TO anything; PICK UP only an `object`; PUT
-DOWN onto anything, as long as something earlier in the list is picked up
-and not yet put down. The planner refuses the rest anyway, with a reason;
-offering only what can work saves a child the refusal.
+**Every step is a GO TO** (2026-10-30). PICK UP and PUT DOWN were offered
+until the operator, testing Block Tower Training: "the arm seems to get
+stuck anytime it tries to pick up blocks in simulation. in hind sight,
+maybe dont make picking up objects a waypoint option -- maybe just
+traveling close enough to switch to manual control to pick them up is
+fine". Teleop's log that evening: each block moved 5-12 mm as the jaws
+came down to it, and every move planned the leg again until it was refused
+(docs/assisted-mode.md s11). So the station offers only GO TO (OFFERED).
+Teleop still does the other two, and a list or mission that names them
+still sends them; nothing in the station makes one any more.
 """
 
 from dataclasses import dataclass, replace
@@ -24,7 +29,9 @@ MOVE_TO = 'move_to'
 PICK_UP = 'pick_up'
 PUT_DOWN = 'put_down'
 ACTIONS = (MOVE_TO, PICK_UP, PUT_DOWN)
-ACTION_WORDS = {MOVE_TO: 'Move to', PICK_UP: 'Pick up', PUT_DOWN: 'Put down on'}
+# What the station offers a child or a teacher (the module docstring).
+OFFERED = (MOVE_TO,)
+ACTION_WORDS = {MOVE_TO: 'Go to', PICK_UP: 'Pick up', PUT_DOWN: 'Put down on'}
 
 # AssistState.status words, as teleop sends them.
 PENDING = 'pending'
@@ -105,6 +112,14 @@ def describe(waypoint) -> str:
     return f'{ACTION_WORDS.get(waypoint.action, waypoint.action)} {label(waypoint.object)}'
 
 
+def step_text(number, waypoint, name=None) -> str:
+    """Return a row of PATH, 'Step 2: Pad'; a step that is not a GO TO says what it does."""
+    thing = name or label(waypoint.object)
+    if waypoint.action == MOVE_TO:
+        return f'Step {number}: {thing}'
+    return f'Step {number}: {ACTION_WORDS.get(waypoint.action, waypoint.action).lower()} {thing}'
+
+
 class WaypointList:
     """The waypoints in visiting order. Every change returns True if it changed anything."""
 
@@ -169,23 +184,6 @@ class WaypointList:
         self._items[i] = replace(self._items[i], action=action)
         return True
 
-    def holding_before(self, index: int) -> str:
-        """What the list has picked up and not put down before `index`; '' if nothing."""
-        held = ''
-        for w in self._items[:max(0, index)]:
-            if w.action == PICK_UP:
-                held = w.object
-            elif w.action == PUT_DOWN:
-                held = ''
-        return held
-
     def actions_for(self, kind: str, obj: str, at=None) -> list:
-        """The purposes worth offering for `obj`, if added at `at` (default the end)."""
-        at = len(self._items) if at is None else at
-        held = self.holding_before(at)
-        out = [MOVE_TO]
-        if kind == 'object' and not held:
-            out.append(PICK_UP)
-        if held and held != obj:
-            out.append(PUT_DOWN)
-        return out
+        """Return the purposes offered for `obj`, added at `at` (default the end): GO TO only."""
+        return list(OFFERED)

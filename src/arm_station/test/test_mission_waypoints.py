@@ -16,8 +16,10 @@ from arm_station.missions import model
 from arm_station.missions.store import MISSION_FILE, SEED_DIR, MissionStore
 
 GAZEBO_SHARE = pathlib.Path(__file__).resolve().parents[2] / 'arm_gazebo'
-TOWER = [('red_block', 'pick_up'), ('pad', 'put_down'), ('green_block', 'pick_up'),
-         ('red_block', 'put_down'), ('blue_block', 'pick_up'), ('green_block', 'put_down')]
+# Block Tower Training's: go to each block, and to where it goes; the child
+# picks up and puts down by hand (2026-10-30).
+TOWER = [('red_block', 'move_to'), ('pad', 'move_to'), ('green_block', 'move_to'),
+         ('red_block', 'move_to'), ('blue_block', 'move_to'), ('green_block', 'move_to')]
 
 
 def minimal(**overrides) -> dict:
@@ -97,9 +99,10 @@ def seed_id(mission):
     return getattr(mission, 'id', 'none')
 
 
-def test_block_tower_brings_the_tower_in_three_lifts():
+def test_block_tower_brings_the_tower_in_three_lifts_as_go_tos():
     (tower,) = [m for m in seeds_with_waypoints() if m.id == 'block_tower']
     assert tower.waypoints == tuple(TOWER)
+    assert {action for _, action in tower.waypoints} == set(wp.OFFERED)
 
 
 @pytest.mark.parametrize('mission', seeds_with_waypoints(), ids=seed_id)
@@ -156,8 +159,7 @@ def saved_tower(store):
 def test_the_editor_shows_a_missions_waypoints_and_keeps_them(editor, store):
     editor.load(saved_tower(store))
     rows = editor.waypoints.rows
-    assert [(r.action_box.currentData(), r.thing_box.currentText()) for r in rows] == [
-        ('pick_up', 'Red block'), ('put_down', 'Pad')]
+    assert [r.thing_box.currentText() for r in rows] == ['Red block', 'Pad']
     offered = [rows[0].thing_box.itemData(i) for i in range(rows[0].thing_box.count())]
     assert 'blue_block' in offered and 'pad' in offered
     assert editor.save()
@@ -168,13 +170,20 @@ def test_a_waypoint_can_be_added_typed_and_removed(editor, store):
     editor.load(saved_tower(store))
     row = editor.waypoints.add_row()
     row.thing_box.setEditText('Tag 12')
-    row.action_box.setCurrentIndex(wp.ACTIONS.index(wp.MOVE_TO))
     editor.waypoints.rows[0].remove_button.click()
     blank = editor.waypoints.add_row()
     assert blank.thing_box.currentData() == 'red_block'   # a new row starts on the scene's first
     blank.thing_box.setEditText('  ')                     # emptied: not saved
     assert editor.save()
-    assert store.load('tower').waypoints == (('pad', 'put_down'), ('tag_12', 'move_to'))
+    assert store.load('tower').waypoints == (('pad', 'move_to'), ('tag_12', 'move_to'))
+
+
+def test_an_older_pick_up_is_saved_as_a_go_to(editor, store):
+    older = store.save(model.from_dict(minimal(id='older', waypoints=as_json(
+        [('red_block', 'pick_up'), ('pad', 'put_down')]))), new=True)
+    editor.load(older)
+    assert editor.save()
+    assert store.load('older').waypoints == (('red_block', 'move_to'), ('pad', 'move_to'))
 
 
 def test_a_new_mission_starts_with_none(editor):

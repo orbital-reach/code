@@ -2531,8 +2531,20 @@ holds a button to go along it. In the simulation first. `docs/assisted-mode.md`.
   tag is on its 3D model in OBJECTS AND TAGS: its face, which way its top
   points, its offset (s10). Tested on drawn pictures and a private domain;
   not yet on a real camera picture
-- [ ] The test cube under the real arm camera, read from the log (no
-  motion); the overhead camera's anchor tag; then the real arm, with the
+- [x] The test cube under the real arm camera (the operator, 2026-10-29):
+  placed by `tag_objects`, +/-1 mm by its own estimate, and drawn in the
+  ARM VIEW; the arm would not go to it, 0.295 m out, past where it can
+  point straight down (s11)
+- [x] 2026-10-30, after the operator's first flights (s11): every step a GO
+  TO, Follow a path in the mode list, EXIT PATH, GO TO ➜ beside the next
+  step, a GO TO that tilts towards what pointing straight down cannot
+  reach, and a thing grabbed by hand carried. Offscreen-tested; not yet
+  used from the icon or on the real arm
+- [ ] The real arm's tagged things in the SIMULATION views, copied into the
+  twin (the operator asked, 2026-10-30): not built
+- [ ] The arm camera's pictures stamped about 1 h 49 min behind the
+  OptiPlex's clock (s11): not looked into
+- [ ] The overhead camera's anchor tag; then the real arm, with the
   operator's go-ahead
 
 ## Block coding · `BUILT 2026-10-28` (D-050)
