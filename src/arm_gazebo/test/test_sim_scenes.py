@@ -1014,6 +1014,24 @@ def test_the_floor_grid_lies_flat_over_the_work_area_and_glows():
     assert w.set_grid(False) is None and grid not in w.scene.decor
 
 
+def test_block_code_starts_a_scene_with_the_grid_and_no_walls_drawn():
+    """While block code controls the simulation (2026-10-29)."""
+    scene = ss.load_scene(SCENES, 'astronaut_rescue')
+    looked = ss.block_code_look(scene)
+    assert scene.walls and not looked.walls
+    names = [d.name for d in looked.decor]
+    assert names.count(ss.GRID_NAME) == 1
+    # Everything else as the mission has it.
+    assert [d for d in looked.decor if d.name != ss.GRID_NAME] == list(scene.decor)
+    assert looked.platforms == scene.platforms and looked.blocks == scene.blocks
+    # Twice is once: no second grid.
+    again = ss.block_code_look(looked)
+    assert [d.name for d in again.decor].count(ss.GRID_NAME) == 1
+    # And a world built from it has the grid in its look.
+    w = ss.SceneWorld(looked)
+    assert ss.GRID_NAME in [g[0] for g in w.look()['groups']] and not w.look()['walls']
+
+
 def test_the_grids_numbers_are_every_square_on_every_edge():
     parts = bd.grid()
     numbers = [p for p in parts if max(abs(p.xyz[0]), abs(p.xyz[1])) > 0.31]

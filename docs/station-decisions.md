@@ -2841,6 +2841,13 @@ extension from the one file with an address of its own. `block-coding.md`
 s9, tenth round. **Would be overturned by:** a teacher wanting BLOCK CODE
 never to move the station off the real arm (then the old refusal).
 
+**Amended 2026-10-30 (the operator):** while BLOCK CODE is on, the twin
+starts its scenes with the numbered grid on and the walls not drawn;
+teleop's invisible walls stay on, as "move down until the arm stops" needs
+the floor's. `block-coding.md` s9, twelfth round. **Would be overturned
+by:** missions whose walls are part of the task (then a scene-file key to
+keep them).
+
 ### D-051 · SHUT DOWN is never greyed out: wait for what is busy, or force it off
 *2026-10-29*
 

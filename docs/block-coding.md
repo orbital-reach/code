@@ -848,6 +848,26 @@ the offscreen station died at start (`ImportError: cannot import name
 on BLOCK CODE on the station" on the stage. Rebuild it before each rig
 run.
 
+**Twelfth round, block code's own look** (2026-10-30). The operator
+asked for the numbered grid by default, and the walls off, while block
+code controls the simulation. `twin_scene` reads `/station/code/enabled`:
+while it is true, a scene built anew - a mission opening, "start the
+scene over", or no mission at all, which then builds block code's own
+scene - starts with the grid on and the walls not drawn
+(`sim_scenes.block_code_look`). Switching BLOCK CODE on or off with a
+scene up sets the two in place and puts them back, leaving what a program
+added; "put the blocks back" keeps what a program changed. **Only the
+walls' drawing**: teleop's invisible walls stay on, because "move down
+until the arm stops" stops on them, and with them off it would go through
+a thing and the floor (the starter's tower program uses it); "turn the
+invisible walls off" still turns them off. Tested on `twin_scene`'s own
+`_build` and `_show_code_look` with Gazebo stubbed out (no mission, on then
+off; on before the first build; on mid-scene, a grid hidden and the blocks
+put back, then started over), and `test_sim_scenes.py` 237 passed. Not run
+in a Gazebo: the operator's station was running, so no private rig (s9.5,
+"A private rig shares the station's process names"). `arm_gazebo` is
+symlink-installed, so it was live for the station's next twin when saved.
+
 ### 9.4 Not tried yet
 
 - **The world blocks from a person's TurboWarp**: the eighth round ran

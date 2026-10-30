@@ -47,7 +47,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from geometry_msgs.msg import Point, Vector3
 from sensor_msgs.msg import JointState
 import sim_scenes
-from std_msgs.msg import ColorRGBA, Empty, String
+from std_msgs.msg import Bool, ColorRGBA, Empty, String
 
 # Optional: an arm_interfaces built before SceneState (D-050) still plays the
 # scene, it just cannot say how it stands. arm_gazebo is symlink-installed,
@@ -82,6 +82,10 @@ RESET_TOPIC = '/station/sim_scene/reset'
 EDIT_SERVICE = '/station/sim_scene/edit'
 # The scene block code builds when no mission's is open.
 OWN_SCENE = sim_scenes.Scene(name='own', label='Your own scene')
+# BLOCK CODE on or off (latched, from the GUI). While on, a scene built
+# anew starts as sim_scenes.block_code_look has it: the grid on, the walls
+# not drawn (D-050).
+CODE_ENABLED_TOPIC = '/station/code/enabled'
 # s. The state is sent at least this often, so a reader can tell a twin
 # that is running from one that has gone.
 STATE_EVERY_S = 1.0
@@ -162,6 +166,10 @@ class TwinScene(Node):
             self._enclosure = ''
 
         self.create_subscription(String, SCENE_TOPIC, self._on_scene, LATCHED)
+        self._code_on = False
+        self._code_changed = False   # BLOCK CODE switched, not yet shown
+        self._walls_before_code = None   # the scene's walls, to put back
+        self.create_subscription(Bool, CODE_ENABLED_TOPIC, self._on_code, LATCHED)
         self.create_subscription(Empty, RESET_TOPIC, self._on_reset, 10)
         self._state_pub = (self.create_publisher(SceneState, STATE_TOPIC, LATCHED)
                            if SceneState is not None else None)
@@ -194,6 +202,11 @@ class TwinScene(Node):
             self._set_flashlight(False)
         self._wanted = wanted
         self._next_try = 0.0
+
+    def _on_code(self, msg) -> None:
+        if bool(msg.data) != self._code_on:
+            self._code_on = bool(msg.data)
+            self._code_changed = True
 
     def _on_reset(self, _msg) -> None:
         # Built again at the next tick, as edited: the blocks go back where
@@ -260,6 +273,17 @@ class TwinScene(Node):
         On a world that is not up yet, leave `_built` alone, so the next try
         starts over.
         """
+        # Built now, the scene shows whether block code is on: nothing left
+        # for _show_code_look, which would otherwise take block code's own
+        # look for the scene's walls to put back.
+        self._code_changed = False
+        if not name and self._code_on:
+            # No mission's scene, and block code controls the simulation:
+            # its own scene, with the grid to place things by.
+            self._walls_before_code = True
+            if self._put_up(sim_scenes.block_code_look(OWN_SCENE), now):
+                self._built = ''
+            return
         if not name:
             self._take_down(now)
             self._built = ''
@@ -281,6 +305,9 @@ class TwinScene(Node):
             self._set_walls(True)
             self.get_logger().error(f'twin_scene: {error}; showing the default scene')
             return
+        if self._code_on:
+            self._walls_before_code = scene.walls
+            scene = sim_scenes.block_code_look(scene)
         if self._put_up(scene, now):
             self._built = name
 
@@ -561,8 +588,35 @@ class TwinScene(Node):
             value = math.nan if hold is None else float(hold)
             self._hold_pub.publish(self._msgs['Double'](data=value))
 
+    def _show_code_look(self) -> None:
+        """BLOCK CODE switched on or off with a scene up: the grid and the
+        walls' drawing as block_code_look has them, or as they were. The rest
+        of the scene, and what a program added, stays as it is."""
+        self._code_changed = False
+        world = self._world
+        if world is None:
+            if self._code_on:
+                self._built = None          # the default world: build block code's own
+                self._next_try = 0.0
+            return
+        if self._code_on:
+            self._walls_before_code = world.scene.walls
+            grid = world.set_grid(True)
+            world.set_walls(False)
+        else:
+            grid = world.set_grid(False)
+            world.set_walls(True if self._walls_before_code is None
+                            else self._walls_before_code)
+        self._replace_decor(sim_scenes.GRID_NAME, grid)
+        self._set_walls(world.scene.walls)
+        self.get_logger().info(
+            f'twin_scene: block code {"on" if self._code_on else "off"}: grid '
+            f'{"on" if grid else "off"}, walls {"drawn" if world.scene.walls else "not drawn"}')
+
     def _tick(self) -> None:
         now = time.monotonic()
+        if self._code_changed and self._wanted == self._built:
+            self._show_code_look()
         if self._wanted != self._built and now >= self._next_try:
             self._build(self._wanted, now)
         elif self._rebuild and now >= self._next_try:

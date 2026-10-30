@@ -1301,6 +1301,17 @@ GRID_NAME = 'grid'
 # holds the same number (test_blocks.py checks the two).
 GRID_SQUARE_M = 0.05
 
+
+def block_code_look(scene):
+    """`scene` as it starts while block code controls the simulation (the
+    operator, 2026-10-29): the numbered floor grid on, and the walls not
+    drawn. Only their drawing: teleop's invisible walls are another matter
+    (block code's "turn the invisible walls" block)."""
+    import backdrops
+    grid = Decor(GRID_NAME, (0.0, 0.0, 0.0), 0.0, backdrops.grid())
+    kept = tuple(d for d in scene.decor if d.name != GRID_NAME)
+    return replace(scene, walls=False, decor=(grid,) + kept)
+
 # m. The widest a pickable thing may be across: the adaptive gripper opens
 # to 43 mm (block_stacking.yaml's notes), with room to spare.
 MAX_GRIP_WIDTH = 0.036
