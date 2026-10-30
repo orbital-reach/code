@@ -1,0 +1,57 @@
+# The REAL arm camera, as fitted 2026-10-29: an Arducam on the flange beside
+# the gripper, looking straight out along the tool axis. Not the printed
+# bracket arducam_wrist.yaml describes (that bracket was never made; the twin
+# still wears it for its sim_wrist view). docs/fiducial-tags.md s9.
+#
+# A BRANCH OFF link6 AND NOTHING ELSE. It adds wrist_camera_link and
+# wrist_optical_frame (contracts section 5: `<id>_optical_frame`) and moves
+# no other frame: the gripper, the tcp, the enclosure guard and teleop see
+# the same robot with it fitted or not. test_flange_camera.py holds that.
+# So it is its own description arg, wrist_camera, beside camera_mount.
+#
+# Labels as in arducam_wrist.yaml: MEASURED, ESTIMATED, DERIVED.
+arducam_flange:
+
+  # MEASURED (arducam_wrist.yaml): link6's flange face is 1.7 mm out along
+  # link6 +z. Everything below is measured from that face.
+  flange_offset: 0.0017
+
+  # MEASURED by the operator, 2026-10-29, with a ruler: the lens's centre is
+  # 38.89 mm from the flange's centre...
+  radius: 0.03889
+
+  # ...in the direction the simulated camera sits ("camera sits as shown in
+  # the sim mount"): with the flexible gripper on, the sim bracket's half
+  # turn (arducam_wrist mount_yaw, pi) plus the gripper's further 45 deg on
+  # it, which comes to the flexible gripper's own mount_yaw, 3.9270 rad, 225
+  # deg about link6 +z from link6 +y. test_flange_camera.py checks it against
+  # the twin's camera, so a change to either is seen. In link6's frame:
+  # (-radius sin a, radius cos a).
+  angle: 3.9270
+
+  # MEASURED by the operator: the top of the lens bump is 3.3 + 7.75 + 4.55
+  # = 15.6 mm out from the flange face, and the operator gives that as where
+  # the lens is. The optical centre may be a few mm behind the glass; nothing
+  # here can tell, and the hand-eye check will.
+  lens_out: 0.0156
+
+  # MEASURED by the operator: it looks straight out along the tool axis ("as
+  # straight as I could get it"). No tilt is stored: the camera link's +x is
+  # link6 +z.
+  #
+  # Upside down, its cable forcing it: the TOP of its picture is the side
+  # nearer the claw, where the sim camera's picture has the claw along the
+  # bottom. pi about the optical axis. The station's flip button turns the
+  # picture back on screen only; the detector reads the picture as it comes
+  # off the sensor, which is what this frame describes.
+  image_roll: 3.141592653589793
+
+  # ESTIMATED, for drawing only: the 38 mm board and its lens barrel, in
+  # camera_link, whose origin is the lens (+x along the optical axis, so
+  # both lie behind it, toward the flange). Visual only, no collision, so
+  # the enclosure guard is unchanged by it; the board reaches 38.89 + 19 mm
+  # from the axis, which the guard does not know.
+  board_box_min: [-0.012, -0.019, -0.019]
+  board_box_max: [-0.006, 0.019, 0.019]
+  lens_box_min: [-0.006, -0.008, -0.008]
+  lens_box_max: [0.000, 0.008, 0.008]

@@ -47,6 +47,11 @@ tool_args() {
     magnet) TOOL_ARGS=(end_effector:=none camera_mount:=none magnet_mount:=adafruit_3872) ;;
     *) arm_die "ARM_END_EFFECTOR=$1 is not a tool the station knows. Use none, flexible_gripper, lidar or magnet." ;;
   esac
+  # The real arm camera stays on the flange whatever tool is on it
+  # (arm_description/config/camera_mounts/arducam_flange.yaml): its frames
+  # only, so tags it sees are placed relative to the arm. ARM_WRIST_CAMERA
+  # in ros.env, none to leave it out.
+  TOOL_ARGS+=(wrist_camera:="${ARM_WRIST_CAMERA:-arducam_flange}")
 }
 
 # Which arm. ONE knob still selects the backend: robot.launch.xml derives the

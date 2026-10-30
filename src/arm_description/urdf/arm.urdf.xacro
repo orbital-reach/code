@@ -50,6 +50,20 @@
        and the launcher chooses. -->
   <xacro:arg name="camera_mount" default="none"/>
 
+  <!-- A camera on the flange BESIDE the tool, not between (2026-10-29).
+
+         arducam_flange - the real arm camera: an Arducam looking straight
+                          out along the tool axis, upside down. See
+                          config/camera_mounts/arducam_flange.yaml.
+         none           - no such camera.
+
+       A branch off link6 that moves nothing else, so the gripper and every
+       frame teleop uses are the same with it or without. Refuses
+       camera_mount arducam_wrist beside it: both are the wrist camera and
+       would name the same frames. DEFAULTS TO none for camera_mount's
+       reason; arm_stack.sh, the station's, passes it. -->
+  <xacro:arg name="wrist_camera" default="none"/>
+
   <!-- A lidar ON the flange, instead of a gripper (D-031).
 
          rplidar_c1 - the RPLIDAR C1, a box of its listed size, with
@@ -147,6 +161,7 @@
   <xacro:property name="model" value="$(arg robot_model)"/>
   <xacro:property name="ee" value="$(arg end_effector)"/>
   <xacro:property name="cam_mount" value="$(arg camera_mount)"/>
+  <xacro:property name="wrist_cam" value="$(arg wrist_camera)"/>
   <xacro:property name="lidar_m" value="$(arg lidar_mount)"/>
   <xacro:property name="magnet_m" value="$(arg magnet_mount)"/>
   <xacro:property name="sim_cams" value="$(arg sim_cameras)"/>
@@ -179,6 +194,9 @@
   <!-- Defines adafruit_3872 and nothing else; instantiated below. -->
   <xacro:include
     filename="$(find arm_description)/urdf/magnet_mounts/adafruit_3872_macro.xacro"/>
+  <!-- Defines arducam_flange and nothing else; instantiated below. -->
+  <xacro:include
+    filename="$(find arm_description)/urdf/camera_mounts/arducam_flange_macro.xacro"/>
   <!-- Defines arducam_static and nothing else; instantiated below. -->
   <xacro:include
     filename="$(find arm_description)/urdf/camera_mounts/arducam_static_macro.xacro"/>
@@ -240,6 +258,18 @@
   <xacro:unless value="${cam_mount in ('arducam_wrist', 'none')}">
     <link name="${camera_mount_must_be_arducam_wrist_or_none}"/>
   </xacro:unless>
+
+  <!-- The real arm camera, beside the tool. The same aborts: a misspelling,
+       and the sim bracket's wrist camera fitted too. -->
+  <xacro:if value="${wrist_cam == 'arducam_flange'}">
+    <xacro:arducam_flange parent="link6"/>
+  </xacro:if>
+  <xacro:unless value="${wrist_cam in ('arducam_flange', 'none')}">
+    <link name="${wrist_camera_must_be_arducam_flange_or_none}"/>
+  </xacro:unless>
+  <xacro:if value="${wrist_cam != 'none' and cam_mount != 'none'}">
+    <link name="${wrist_camera_and_camera_mount_are_both_the_wrist_camera_fit_one}"/>
+  </xacro:if>
 
   <!-- ==================== Enclosure cameras (sim) ==================== -->
   <!-- POSES ARE IN base_link, and the numbers come from config/enclosure.yaml:

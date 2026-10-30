@@ -17,6 +17,10 @@
   <!-- An electromagnet on the flange instead of a gripper: adafruit_3872 or
        none (D-037; arm_description/urdf/arm.urdf.xacro). -->
   <arg name="magnet_mount" default="none"/>
+  <!-- The real arm camera on the flange, beside the tool: arducam_flange or
+       none (arm_description/config/camera_mounts/arducam_flange.yaml). A
+       branch that moves nothing else; arm_stack.sh passes it. -->
+  <arg name="wrist_camera" default="none"/>
   <!-- RViz is the only viewport this stack has, so it defaults on - but it is
        also the most expensive process in the graph, and on the Raspberry Pi it
        is the difference between a responsive stack and a sluggish one. Set
@@ -26,7 +30,7 @@
 
   <let name="urdf_path" value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
-       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount) lidar_mount:=$(var lidar_mount) magnet_mount:=$(var magnet_mount)')"/>
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount) lidar_mount:=$(var lidar_mount) magnet_mount:=$(var magnet_mount) wrist_camera:=$(var wrist_camera)')"/>
   <!-- Single source of truth for controller config, shared with the teleop
        bringup (robot.launch.xml, which includes this file) and with the Gazebo
        stack, so none of them can drift out of sync again. -->

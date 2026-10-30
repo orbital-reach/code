@@ -393,6 +393,39 @@ flange**. As the operator measured it, 2026-10-29:
 These are hand measurements, and a tag placed at a known spot and looked at
 from several arm poses is what checks them.
 
+**In the description since 2026-10-29**, as `wrist_camera:=arducam_flange`
+(`config/camera_mounts/arducam_flange.yaml`, `urdf/camera_mounts/arducam_flange_macro.xacro`),
+which `scripts/arm_stack.sh` passes for every tool (`ARM_WRIST_CAMERA=none`
+in ros.env leaves it out). Two links off link6, `wrist_camera_link` and
+`wrist_optical_frame`, and nothing else moved: the operator settled the
+two open questions ("camera sits as shown in the sim mount, just the camera
+view itself is upside down ... the top of its picture is technically closer
+to the claw"). So: 225 deg round link6 from +y, where the twin's camera sits
+with the flexible gripper on; 38.89 mm from the axis; the lens 15.6 mm out
+from the flange face, as the operator gave it; looking straight along
+link6 +z; image up toward the claw. Read back from TF on the station's own
+mock stack (private domain): link6 to `wrist_optical_frame` at
+(27.5, -27.5, 17.3) mm. `arm_teleop/test/test_flange_camera.py` (13 tests,
+four mutations of a copied install each caught) and
+`arm_bringup/test/test_wrist_camera_launch.py` hold it.
+
+**Found on the way, and handled: the frame would have changed the stick.**
+`cartesian_teleop` steers HEAD by its `camera_frame` parameter,
+`wrist_optical_frame` by default, whenever the description has that frame;
+without it, by a pretend camera on the gripper, which is what the station's
+stick directions were set against (2026-10-20). The first live run with the
+new frame logged
+
+```
+[cartesian_teleop]: HEAD moves follow the wrist_optical_frame picture: right on the stick is right in that image
+```
+
+which with an upside-down picture would have reversed the stick. So
+`robot.launch.xml` passes `camera_frame` empty when `wrist_camera` is
+fitted, and the run then logged "HEAD moves follow the gripper, as a camera
+fixed to it would see them: camera_frame is empty". Steering by the real
+camera's picture is a choice for later, not a side effect.
+
 **The test cube**: a 3D-printed 30 mm cube carrying #501, the sheet's "20 mm"
 tag cut out with its white margin. Its black square measured 18.71 mm, and
 `tags.yaml` says so (role `object`, "test cube"). With its two cells of

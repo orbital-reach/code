@@ -1,0 +1,61 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- ==================================================================
+       The real arm camera: an Arducam on link6's flange beside the gripper,
+       looking straight out along the tool axis, mounted upside down.
+       Numbers and where each came from: config/camera_mounts/arducam_flange.yaml.
+
+       A BRANCH, AND ONLY A BRANCH. One fixed joint off link6 to the camera
+       link, one to the optical frame. No tool_flange, nothing reparented:
+       the gripper, the tcp and every frame teleop reasons with are where
+       they are without it. That is why it is the description arg
+       wrist_camera and not a camera_mount (a camera_mount sits BETWEEN the
+       flange and the tool).
+
+       The camera link's orientation, in URDF's rpy (Rz yaw . Ry pitch . Rx
+       roll), is three turns read left to right:
+         Rz(angle - pi/2) . Ry(-pi/2)  puts +x along link6 +z, and +z (image
+           up) pointing away from the tool axis, as the sim camera's does;
+         Rx(image_roll)  turns it upside down about its own axis, so image
+           up points back toward the claw, as the real picture's does.
+       pitch -pi/2 is a gimbal angle, and the triple is still exact as a
+       product; test_flange_camera.py checks the axes, not the numbers.
+
+       Frames follow the same naming rule as every camera in the robot:
+       wrist_camera_link (+x the optical axis, +z image up) and
+       wrist_optical_frame (REP-103: +z forward, +x right, +y down), which
+       the real camera's camera_info is stamped with.
+       ================================================================== -->
+  <xacro:property name="cf"
+    value="${xacro.load_yaml('$(find arm_description)/config/camera_mounts/arducam_flange.yaml')['arducam_flange']}"/>
+
+  <xacro:macro name="arducam_flange" params="parent id:='wrist'">
+    <link name="${id}_camera_link">
+      <visual>
+        <xacro:corner_box lo="${cf['board_box_min']}" hi="${cf['board_box_max']}"/>
+        <material name="camera_board"><color rgba="0.10 0.35 0.15 1.0"/></material>
+      </visual>
+      <visual>
+        <xacro:corner_box lo="${cf['lens_box_min']}" hi="${cf['lens_box_max']}"/>
+        <material name="camera_lens"><color rgba="0.05 0.05 0.05 1.0"/></material>
+      </visual>
+      <!-- Token mass: sdformat drops a massless link and its joint. -->
+      <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
+    </link>
+    <joint name="${id}_camera_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${id}_camera_link"/>
+      <origin xyz="${-cf['radius'] * sin(cf['angle'])} ${cf['radius'] * cos(cf['angle'])} ${cf['flange_offset'] + cf['lens_out']}"
+              rpy="${cf['image_roll']} ${-pi/2} ${cf['angle'] - pi/2}"/>
+    </joint>
+    <!-- REP-103, the same fixed turn every camera here uses. -->
+    <link name="${id}_optical_frame">
+      <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
+    </link>
+    <joint name="${id}_optical_joint" type="fixed">
+      <parent link="${id}_camera_link"/>
+      <child link="${id}_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+  </xacro:macro>
+</robot>

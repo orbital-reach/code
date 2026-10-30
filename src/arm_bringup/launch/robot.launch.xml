@@ -101,6 +101,11 @@
                     start with this stack - the driver on the arm's Jetson
                     on the real arm, a stand-in otherwise - and PARK uses
                     park_positions_magnet."/>
+  <arg name="wrist_camera" default="none"
+       description="The real arm camera on the flange, beside the tool:
+                    arducam_flange or none. Only adds its frames, so tags it
+                    sees can be placed relative to the arm; moves nothing
+                    else (arm_description/config/camera_mounts/arducam_flange.yaml)."/>
   <arg name="park_store" default="none"
        description="Where SET REST POSE saves the rest poses it sets (D-035):
                     a ROS parameter file. none: nowhere."/>
@@ -148,6 +153,7 @@
     <arg name="camera_mount" value="$(var camera_mount)"/>
     <arg name="lidar_mount" value="$(var lidar_mount)"/>
     <arg name="magnet_mount" value="$(var magnet_mount)"/>
+    <arg name="wrist_camera" value="$(var wrist_camera)"/>
     <arg name="rviz" value="$(var rviz)"/>
   </include>
 
@@ -157,6 +163,7 @@
     <arg name="camera_mount" value="$(var camera_mount)"/>
     <arg name="lidar_mount" value="$(var lidar_mount)"/>
     <arg name="magnet_mount" value="$(var magnet_mount)"/>
+    <arg name="wrist_camera" value="$(var wrist_camera)"/>
     <arg name="rviz" value="$(var rviz)"/>
   </include>
 
@@ -176,7 +183,7 @@
   <let name="urdf_path"
        value="$(find-pkg-share arm_description)/urdf/arm.urdf.xacro"/>
   <let name="robot_description"
-       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount) lidar_mount:=$(var lidar_mount) magnet_mount:=$(var magnet_mount)')"/>
+       value="$(command 'xacro $(var urdf_path) hardware_plugin:=$(var hardware_plugin) end_effector:=$(var end_effector) camera_mount:=$(var camera_mount) lidar_mount:=$(var lidar_mount) magnet_mount:=$(var magnet_mount) wrist_camera:=$(var wrist_camera)')"/>
 
   <!-- NOTHING in this file sets use_sim_time, and that is the point. Every
        node here runs on wall time because there is no /clock publisher
@@ -195,6 +202,15 @@
   <let name="teleop_hardware_config"
        value="$(if $(var real_arm) $(find-pkg-share arm_hardware)/config/mycobot_teleop.yaml $(var enclosure_config))"/>
 
+  <!-- HEAD's stick follows the camera_frame picture when the description has
+       it (cartesian_teleop). The real arm camera's frames (wrist_camera) are
+       there for placing tags, NOT to steer by: the station's stick
+       directions were set against the pretend camera on the gripper
+       (2026-10-20), and the real camera's picture is upside down. So with
+       wrist_camera fitted teleop is told none, and steers as it did. The
+       sim bracket's camera (camera_mount) still steers, as before. -->
+  <let name="teleop_camera_frame"
+       value="$(eval '\'\' if \'$(var wrist_camera)\' != \'none\' else \'wrist_optical_frame\'')"/>
   <node pkg="arm_teleop" exec="cartesian_teleop" name="cartesian_teleop"
         output="screen">
     <!-- The workspace guard. While enclosure.yaml lived in arm_gazebo this
@@ -211,6 +227,7 @@
     <param name="fly_the_hand" value="$(var fly_the_hand)"/>
     <param name="tip_link" value="$(var tip_link)"/>
     <param name="enforce_enclosure" value="$(var enclosure)"/>
+    <param name="camera_frame" type="str" value="$(var teleop_camera_frame)"/>
     <!-- Picks PARK's pose: park_positions_<end_effector> when one is fitted,
          park_positions_lidar when the lidar is (park_tool, above). -->
     <param name="end_effector" value="$(var park_tool)"/>
