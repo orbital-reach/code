@@ -479,6 +479,9 @@ def main(argv=None) -> int:
         panel.mode_requested.connect(shell.cameras_view.mode_chosen)
         panel.mode_shown.connect(shell.cameras_view.mode_chosen)
         path.exit_requested.connect(lambda: panel.request_mode('HEAD'))
+        # And the controls' Going to says the step the arm is going to.
+        path.target_changed.connect(lambda text: panel.set_readout('assist_target', text))
+        panel.set_readout('assist_target', path.target_text())
         # Right-clicking a thing in a view (D-053, stage 3): what each SIMULATION
         # view shows, from the twin.
         bridge.camera_things.connect(cameras_panel.set_things)

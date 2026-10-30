@@ -137,26 +137,38 @@ modes:
     # station's size, and moved STOP (test_control_panel.py).
 
   # --- along the waypoints (D-053, docs/assisted-mode.md) -----------------
-  # The stick goes along the path and back; the arm stops at each step
-  # until Reached. Fly by hand, or another mode in the list, pauses it to
-  # pick something up by hand; the steps are kept. PATH's EXIT PATH ends it.
+  # The stick goes along the path and back; the arm stops near each step.
+  # Forward and back then goes closer along the head's own axis, as in
+  # Point the head, to get the jaws round it; another mode in the list
+  # pauses to pick it up by hand, and keeps the steps. NEXT at a step the
+  # arm has reached marks it done. PATH's EXIT PATH ends it.
+  #
+  # 2026-10-30, the operator: no Fly by hand here (the mode list does it),
+  # and "instead of having "reached" maybe show next and previous waypoint
+  # buttons, along with current target". Going to is beside the sliders:
+  # a second row of buttons made this layout scroll at the station's size
+  # by 15 px (2026-10-29), and Previous and Next take the row Reached and
+  # Fly by hand had.
   ASSIST:
     - kind: slider
       label: Along the path
       semantic: assist_along
-    # The jaws by hand too, so a grab that missed can be opened again.
+    - kind: slider
+      label: Forward and back
+      semantic: assist_approach
+    # The jaws by hand too, to pick up what the arm has gone to.
     - kind: slider
       label: Open and close
       semantic: gripper
+    - kind: readout
+      label: Going to
+      shows: assist_target
     - kind: button
-      semantic: next_step
-      label: Reached
+      semantic: assist_prev
+      label: ◀ Previous
     - kind: button
-      semantic: assisted_toggle
-      label: Fly by hand
-    # Previous and Next waypoint are PATH's (and the gamepad's d-pad): a
-    # second row of buttons here made the layout scroll at the station's
-    # size by 15 px (2026-10-29).
+      semantic: assist_next
+      label: Next ▶
 
   # --- untangling one joint at a time ------------------------------------
   JOINT_EDIT:

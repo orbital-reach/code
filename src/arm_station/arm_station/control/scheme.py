@@ -41,12 +41,17 @@ KIND_CHOICE = 'choice'         # several buttons, one at a time
 # the set_* ones, which selects rather than drives - and is lit from
 # /arm_teleop/selected_joint, like a switch.
 KIND_JOINT_PICKER = 'joint_picker'
+# Words the station fills in, beside the sticks: `shows` names what, and the
+# panel's set_readout(name, text) says it. It sends nothing. The first is
+# assisted mode's "Going to" (2026-10-30, the operator: "show next and
+# previous waypoint buttons, along with current target").
+KIND_READOUT = 'readout'
 
 AXIS_KINDS = (KIND_JOYSTICK, KIND_SLIDER)
 BUTTON_KINDS = (KIND_BUTTON, KIND_SWITCH, KIND_CHOICE)
 # Kinds that fill a whole row of the button grid.
 FULL_ROW_KINDS = (KIND_CHOICE, KIND_JOINT_PICKER)
-KINDS = AXIS_KINDS + BUTTON_KINDS + (KIND_JOINT_PICKER,)
+KINDS = AXIS_KINDS + BUTTON_KINDS + (KIND_JOINT_PICKER, KIND_READOUT)
 
 # How many semantics each kind takes. None means "one or more".
 ARITY = {
@@ -56,6 +61,7 @@ ARITY = {
     KIND_SWITCH: 1,
     KIND_CHOICE: None,
     KIND_JOINT_PICKER: 0,
+    KIND_READOUT: 0,
 }
 
 
@@ -78,6 +84,8 @@ class Control:
     # semantic's own name. Only meaningful for KIND_SWITCH.
     lit_by: str | None = None
     danger: bool = False
+    # What a readout shows (KIND_READOUT only).
+    shows: str = ''
 
     @property
     def semantic(self) -> str:
@@ -157,11 +165,17 @@ def _parse_control(raw, where, problems):
             f'{where}: a {kind} takes {wanted} semantic(s), got {len(semantics)}')
         return None
 
+    shows = raw.get('shows', '')
+    if kind == KIND_READOUT and (not isinstance(shows, str) or not shows):
+        problems.append(f'{where}: a readout must say what it shows')
+        return None
+
     return Control(kind=kind,
                    semantics=tuple(semantics),
                    label=str(raw.get('label', '')),
                    lit_by=raw.get('lit_by'),
-                   danger=bool(raw.get('danger', False)))
+                   danger=bool(raw.get('danger', False)),
+                   shows=shows if kind == KIND_READOUT else '')
 
 
 def from_dict(data, contract=None) -> Scheme:

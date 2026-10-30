@@ -417,6 +417,31 @@ def test_fly_the_hand_is_not_in_the_list(panel):
     assert offered == ['HEAD', 'ASSIST', 'JOINT_EDIT']
 
 
+def test_assisted_mode_says_where_it_is_going_and_keeps_it(panel):
+    """Going to, beside the sliders (2026-10-30), kept across a relayout."""
+    panel.set_readout('assist_target', 'Step 2 of 6: Pad')
+    panel.set_mode('ASSIST')
+    (going,) = widgets_of(panel, sch.KIND_READOUT)
+    assert going.text() == 'Step 2 of 6: Pad'
+    panel.set_readout('assist_target', 'Step 3 of 6: Green block')
+    assert going.text() == 'Step 3 of 6: Green block'
+    panel.set_mode('HEAD')
+    panel.set_mode('ASSIST')
+    (going,) = widgets_of(panel, sch.KIND_READOUT)
+    assert going.text() == 'Step 3 of 6: Green block'
+
+
+def test_assisted_mode_has_previous_and_next_for_reached_and_fly_by_hand(panel, contract):
+    panel.set_mode('ASSIST')
+    labels = [w.control.label for w in widgets_of(panel, sch.KIND_BUTTON)]
+    assert labels[:2] == ['\u25c0 Previous', 'Next \u25b6']
+    assert 'Reached' not in labels and 'Fly by hand' not in labels
+    (nxt,) = [w for w in widgets_of(panel, sch.KIND_BUTTON) if w.control.label == 'Next \u25b6']
+    nxt.press()
+    _, buttons = sent(panel)
+    assert buttons[contract.button_index('assist_next')] == 1
+
+
 def test_follow_a_path_is_in_the_list_by_its_name(panel):
     """The operator, 2026-10-30: assisted mode its own mode in the dropdown."""
     asked = []

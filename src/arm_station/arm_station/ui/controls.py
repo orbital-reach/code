@@ -40,6 +40,8 @@ SLIDER_THICKNESS = 42
 
 BUTTON_HEIGHT = 46
 CHOICE_HEIGHT = 40
+# A readout's words wrap in this width, beside the sliders.
+READOUT_WIDTH = 170
 # Near square in the control panel's joint box: a big colored target.
 JOINT_BUTTON_HEIGHT = 52
 # STOP, and any other danger switch: bigger than its neighbours, so it is
@@ -458,6 +460,17 @@ class JointPicker(ControlMixin, QWidget):
             button.style().polish(button)
 
 
+class Readout(ControlMixin, QLabel):
+    """Words the station fills in (set_text), beside the sticks; it sends nothing."""
+
+    def __init__(self, control, parent=None):
+        super().__init__(control, '', parent)
+        self.setObjectName('controlReadout')
+        self.setWordWrap(True)
+        self.setAlignment(Qt.AlignCenter)
+        self.setFixedWidth(READOUT_WIDTH)
+
+
 def build(control, contract=None, parent=None):
     """The widget for one scheme control. Unknown kinds return None."""
     from arm_station.control import scheme as sch
@@ -474,4 +487,6 @@ def build(control, contract=None, parent=None):
         return ChoiceRow(control, contract, parent)
     if control.kind == sch.KIND_JOINT_PICKER:
         return JointPicker(control, parent)
+    if control.kind == sch.KIND_READOUT:
+        return Readout(control, parent)
     return None

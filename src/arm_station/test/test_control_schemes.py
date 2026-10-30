@@ -206,6 +206,17 @@ def test_an_unknown_kind_is_refused():
             {'kind': 'trackball', 'semantic': 'linear_x'}]}})
 
 
+def test_a_readout_must_say_what_it_shows():
+    with pytest.raises(sch.SchemeError, match='what it shows'):
+        sch.from_dict({'name': 'x', 'modes': {'ASSIST': [{'kind': 'readout', 'label': 'Going to'}]}})
+    with pytest.raises(sch.SchemeError, match='sends no /joy semantic'):
+        sch.from_dict({'name': 'x', 'modes': {'ASSIST': [
+            {'kind': 'readout', 'shows': 'assist_target', 'semantic': 'next_step'}]}})
+    ok = sch.from_dict({'name': 'x', 'modes': {'ASSIST': [
+        {'kind': 'readout', 'shows': 'assist_target', 'label': 'Going to'}]}})
+    assert ok.modes['ASSIST'][0].shows == 'assist_target'
+
+
 def test_a_nameless_scheme_is_refused():
     with pytest.raises(sch.SchemeError):
         sch.from_dict({'modes': {}})

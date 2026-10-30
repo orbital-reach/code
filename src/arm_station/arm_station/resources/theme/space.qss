@@ -564,6 +564,12 @@ QLabel#controlCaption {
     letter-spacing: 1px;
 }
 
+QLabel#controlReadout {
+    color: $text;
+    font-size: 15px;
+    font-weight: bold;
+}
+
 QLabel#choiceCaption {
     background-color: transparent;
     color: $accent;
@@ -800,8 +806,7 @@ QListWidget#waypointsList::item { padding: 8px 6px; border-bottom: 1px solid $pa
    goes to next (bold, with GO TO beside it) is the row that stands out. */
 QListWidget#waypointsList::item:selected { background-color: transparent; color: $text;
     border: 1px solid $accent; }
-QPushButton#waypointsGo, QPushButton#waypointsReached, QPushButton#waypointsStep,
-QPushButton#waypointsEdit {
+QPushButton#waypointsGo, QPushButton#waypointsStep, QPushButton#waypointsEdit {
     background-color: $panel_light;
     color: $text;
     border: 1px solid $border;
@@ -811,10 +816,9 @@ QPushButton#waypointsEdit {
     font-weight: bold;
 }
 QPushButton#waypointsGo { background-color: $accent_dim; font-size: 14px; }
-QPushButton#waypointsReached { border: 1px solid $ok; }
-QPushButton#waypointsGo:hover, QPushButton#waypointsReached:hover, QPushButton#waypointsStep:hover,
+QPushButton#waypointsGo:hover, QPushButton#waypointsStep:hover,
 QPushButton#waypointsEdit:hover { border: 1px solid $accent; }
-QPushButton#waypointsGo:disabled, QPushButton#waypointsReached:disabled,
+QPushButton#waypointsGo:disabled,
 QPushButton#waypointsStep:disabled, QPushButton#waypointsEdit:disabled {
     background-color: transparent; color: $muted; border: 1px solid $panel_light;
 }

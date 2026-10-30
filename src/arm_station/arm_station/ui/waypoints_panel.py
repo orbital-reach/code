@@ -19,11 +19,15 @@ marks a step reached, ✗ one the arm cannot reach, with why in its tooltip.
 **Its buttons are /joy buttons**, pressed through the control panel's own
 frame, peers of the gamepad and the physical panel and never a private
 channel (contracts section 1): FOLLOW THE PATH (assisted_toggle), shown
-only while the arm is not following it; REACHED (next_step); PREVIOUS and
-NEXT (assist_prev, assist_next). They are drawn from teleop's state, never
-from the click. There is no FLY BY HAND (the operator, 2026-10-30: "not
-necessary in the path pane"): the controls' mode list leaves Follow a path
-as it enters it, and keeps the steps.
+only while the arm is not following it; PREVIOUS and NEXT (assist_prev,
+assist_next), and NEXT at a step the arm has reached marks it done, so
+there is no REACHED (2026-10-30). They are drawn from teleop's state,
+never from the click. There is no FLY BY HAND (the operator, 2026-10-30:
+"not necessary in the path pane"): the controls' mode list leaves Follow
+a path as it enters it, and keeps the steps.
+
+**It says where the arm is going** (target_changed, target_text): "Step 3
+of 6: Green block", for the controls' Going to beside the sliders.
 
 **EXIT PATH ends it** (the operator: "an exit button for this path/waypoint
 mode that closes the path panel and switches to the point head mode as
@@ -46,7 +50,6 @@ TITLE = 'PATH'
 EXIT_TEXT = 'EXIT PATH'
 STEPS_CAPTION = 'STEPS ALONG THE PATH'
 FOLLOW_TEXT = 'FOLLOW THE PATH'
-REACHED_TEXT = 'REACHED'
 PREVIOUS_TEXT = '◀ PREVIOUS'
 NEXT_TEXT = 'NEXT ▶'
 UP_TEXT = '▲'
@@ -57,10 +60,11 @@ ADD_TEXT = 'ADD'
 EMPTY_TEXT = ('No steps yet. Right-click something in a camera view, '
               'or pick it below and ADD it.')
 NOTHING_SEEN = 'Nothing to go to: no simulation scene or tagged thing is in view.'
+NO_STEPS_TARGET = 'No steps yet'
+ALL_DONE_TARGET = 'Every step is done'
 
 # The /joy buttons, by contract semantic.
 TOGGLE = 'assisted_toggle'
-REACHED = 'next_step'
 PREVIOUS = 'assist_prev'
 NEXT = 'assist_next'
 
@@ -99,6 +103,8 @@ class WaypointsPanel(QFrame):
     press_requested = pyqtSignal(str)
     # EXIT PATH: shut PATH and put the arm in Point the head.
     exit_requested = pyqtSignal()
+    # Where the arm is going, in words, whenever that changes (target_text).
+    target_changed = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -108,6 +114,7 @@ class WaypointsPanel(QFrame):
         self.source = None
         self._state = wp.PlanState()
         self._objects = ()
+        self._target = None
 
         title = QLabel(TITLE)
         title.setObjectName('controlCaption')
@@ -128,12 +135,10 @@ class WaypointsPanel(QFrame):
         self.progress.setFixedHeight(8)
 
         self.toggle_button = self._button(FOLLOW_TEXT, 'waypointsGo', TOGGLE)
-        self.reached_button = self._button(REACHED_TEXT, 'waypointsReached', REACHED)
         self.previous_button = self._button(PREVIOUS_TEXT, 'waypointsStep', PREVIOUS)
         self.next_button = self._button(NEXT_TEXT, 'waypointsStep', NEXT)
         go_row = QHBoxLayout()
-        go_row.addWidget(self.toggle_button, 2)
-        go_row.addWidget(self.reached_button, 1)
+        go_row.addWidget(self.toggle_button)
         step_row = QHBoxLayout()
         step_row.addWidget(self.previous_button)
         step_row.addWidget(self.next_button)
@@ -321,6 +326,19 @@ class WaypointsPanel(QFrame):
             out.append((wp.step_text(n, w), status, why))
         return out
 
+    def target_text(self) -> str:
+        """'Step 3 of 6: Green block', the step teleop is going to; or none, or all done."""
+        items = self.list.items
+        if not items:
+            return NO_STEPS_TARGET
+        states = self.row_states()
+        for n, (w, (_, status, _)) in enumerate(zip(items, states), start=1):
+            if status == wp.CURRENT:
+                return f'Step {n} of {len(items)}: {wp.label(w.object)}'
+        if all(status == wp.REACHED for _, status, _ in states):
+            return ALL_DONE_TARGET
+        return ''
+
     def row_markers(self):
         """Return the words beside each row: GO TO ➜ by the next step, ✓, ✗ or nothing."""
         return [MARKERS.get(status, ('', None))[0] for _, status, _ in self.row_states()]
@@ -351,12 +369,15 @@ class WaypointsPanel(QFrame):
         self.progress.setValue(int(round(100 * self._state.progress)) if self._state.active else 0)
         self.progress.setVisible(self._state.active)
         self._draw_buttons()
+        target = self.target_text()
+        if target != self._target:
+            self._target = target
+            self.target_changed.emit(target)
 
     def _draw_buttons(self) -> None:
         have = bool(self.list.items)
         self.toggle_button.setVisible(not self._state.active)
         self.toggle_button.setEnabled(have)
-        self.reached_button.setEnabled(self._state.active and self._state.phase == 'arrived')
         self.previous_button.setEnabled(len(self.list) > 1)
         self.next_button.setEnabled(len(self.list) > 1)
         selected = self.selected_id() is not None

@@ -18,8 +18,9 @@
 > after the operator flew Block Tower Training and the real arm: every
 > step a GO TO, Follow a path in the mode list, EXIT PATH, GO TO ➜ by the
 > next step, and a GO TO that tilts towards what pointing straight down
-> cannot reach. Offscreen-tested and probed on the URDF; **not yet used
-> from the desktop icon or on the real arm.** **FORWARD-LOOKING INTENT**:
+> cannot reach; and Forward and back, Previous, Next and Going to in the
+> controls (section 12). Offscreen-tested and probed on the URDF; **not yet
+> used from the desktop icon or on the real arm.** **FORWARD-LOOKING INTENT**:
 > stage 5, the overhead camera's anchor tag, and the real arm's tagged
 > things in the SIMULATION views.
 
@@ -695,3 +696,47 @@ mode list in `test_set_topics.py`; the station's `test_waypoints_panel.py`,
 copies: nine in teleop, each caught after two tests were tightened (an
 arrival left back along the axis, and the held flag read from `/objects`);
 twelve in the station, each caught.
+
+## 12. Forward and back, and Previous and Next in the controls (2026-10-30)
+
+The operator, after trying section 11 in the simulation: "i dont like the
+fly by teh hand button in the assisted mode control panel - please
+remove. also, instead of having "reached" maybe show next and previous
+waypoint buttons, along with current target. also, in the sim, when going
+to a specific target, the arm stops in front of it, which is good. can we
+add a forward/backward joystick like in point the head to the assisted
+pane so , once the arm has moved to its position along the path, the user
+can jus direct the arm forward until they are in gripping distance with
+the block."
+
+**The controls in Follow a path now**: Along the path, **Forward and
+back**, Open and close, **Going to** ("Step 3 of 6: Green block"), and
+**◀ Previous** and **Next ▶** under STOP. No Reached, no Fly by hand.
+PATH lost its REACHED as well, for the same reason.
+
+- **Forward and back** (`/joy` axis 1 in ASSIST, `assist_approach`) moves
+  the tool along its own axis, as Point the head's does, at the stick's
+  speed or what the joints' step ceiling allows of it, and only once the
+  arm has arrived at the step. Going straight down over a block the elbow
+  limits it: the full step at Normal needs joint 3 at 2.8 times its
+  ceiling (measured offscreen, 2026-10-30), so it goes about a third as
+  fast as Point the head's would in the open. Each pose goes on the end of
+  the leg, so Along the path back retraces it, and a leg gone closer on no
+  longer follows its target, or a closer look would pull the arm back out.
+  The tcp's floor and the body guard stop it, whichever comes first; over
+  the red block the body guard did, at 0.054 m.
+- **Next at a step the arm has reached marks it done** (✓ in PATH) and
+  goes on to the next; before arriving it only moves the target, as
+  before. Previous moves it back.
+- **A step whose thing is in the jaws is done** when the arm sets off, so
+  picking a block up by hand and choosing Follow a path again goes on to
+  where it goes, with no Next needed.
+- **Going to** is a new control kind, `readout` (`scheme.py`), words the
+  station fills in (`ControlPanel.set_readout`), from PATH's
+  `target_text`. It stands beside the sliders: a second row of buttons made
+  this layout scroll before (s7).
+
+**Tests**: `test_assist.py` 42 (4 new), the contract's new axis; the
+station's control panel (2 new), the scheme (1 new), PATH (1 new).
+Negative controls on copies: five in teleop and six in the station, each
+caught.

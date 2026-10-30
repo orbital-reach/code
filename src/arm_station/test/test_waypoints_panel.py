@@ -144,15 +144,30 @@ def test_the_buttons_are_joy_presses_drawn_from_teleop(panel):
     panel.add('red_block', wp.MOVE_TO)
     panel.add('pad', wp.MOVE_TO)
     assert panel.toggle_button.isEnabled() and panel.toggle_button.text() == wpp.FOLLOW_TEXT
-    assert not panel.reached_button.isEnabled()
     for button in (panel.toggle_button, panel.previous_button, panel.next_button):
         button.click()
     assert panel.presses == ['assisted_toggle', 'assist_prev', 'assist_next']
     panel.set_state(wp.PlanState(active=True, phase='arrived'))
     # No FLY BY HAND (2026-10-30): following, the mode list is the way out.
-    assert panel.toggle_button.isHidden() and panel.reached_button.isEnabled()
-    panel.reached_button.click()
-    assert panel.presses[-1] == 'next_step'
+    # No REACHED either: NEXT at a step reached marks it done.
+    assert panel.toggle_button.isHidden() and not hasattr(panel, 'reached_button')
+
+
+def test_it_says_which_step_the_arm_is_going_to(panel):
+    said = []
+    panel.target_changed.connect(said.append)
+    assert panel.target_text() == wpp.NO_STEPS_TARGET
+    a, b = panel.add('red_block'), panel.add('pad')
+    panel.set_state(wp.PlanState(ids=(a.id, b.id), status=(wp.REACHED, wp.CURRENT),
+                                 reasons=('', '')))
+    assert panel.target_text() == 'Step 2 of 2: Pad' and said[-1] == 'Step 2 of 2: Pad'
+    panel.set_state(wp.PlanState(ids=(a.id, b.id), status=(wp.REACHED, wp.REACHED),
+                                 reasons=('', '')))
+    assert said[-1] == wpp.ALL_DONE_TARGET
+    count = len(said)
+    panel.set_state(wp.PlanState(ids=(a.id, b.id), status=(wp.REACHED, wp.REACHED),
+                                 reasons=('', ''), message='again'))
+    assert len(said) == count                          # only when it changes
 
 
 def test_exit_path_clears_the_steps_and_asks_to_go(panel):
@@ -240,11 +255,13 @@ def test_follow_a_path_opens_path_and_exit_shuts_it(qapp):
 
 
 def test_the_scheme_has_an_assist_layout_offered_in_the_mode_list():
+    """2026-10-30: Forward and back, Previous, Next and Going to; no Reached, no Fly by hand."""
     from arm_station.control import scheme
     s = scheme.load()
-    assist = {c.semantic for c in s.modes['ASSIST'] if getattr(c, 'semantic', None)}
-    assert {'assist_along', 'next_step', 'assisted_toggle'} <= assist
-    assert 'gripper' in {getattr(c, 'semantic', None) for c in s.modes['ASSIST']}
+    assist = {sem for c in s.modes['ASSIST'] for sem in c.semantics}
+    assert assist == {'assist_along', 'assist_approach', 'gripper', 'assist_prev', 'assist_next'}
+    (going,) = [c for c in s.modes['ASSIST'] if c.kind == scheme.KIND_READOUT]
+    assert going.shows == 'assist_target' and going.label == 'Going to'
     assert 'ASSIST' in s.offered and 'ASSIST' not in s.hidden
 
 

@@ -275,6 +275,9 @@ class ControlPanel(QFrame):
         self._switches = {}
         self._choices = []
         self._pickers = []
+        self._readouts = {}
+        # What each readout says, kept across a relayout as the choices are.
+        self._readout_texts = {}
         # The lit choice per family (CHOICE_FAMILIES), kept for the same
         # reason as the joints below: a relayout rebuilds the rows, and the
         # new ones must come up lit - including a row that was not on screen
@@ -483,6 +486,12 @@ class ControlPanel(QFrame):
             self.mode_box.setCurrentIndex(index)
             self.mode_box.blockSignals(False)
         self.mode_shown.emit(mode)
+
+    def set_readout(self, name: str, text: str) -> None:
+        """What the readouts showing `name` say, now and when next drawn."""
+        self._readout_texts[name] = text
+        for widget in self._readouts.get(name, ()):
+            widget.setText(text)
 
     def set_state(self, semantic: str, on: bool) -> None:
         """Light a switch from a latched state topic. Never from a click."""
@@ -792,6 +801,7 @@ class ControlPanel(QFrame):
         self._switches = {}
         self._choices = []
         self._pickers = []
+        self._readouts = {}
         # Each zone holds only groups and stretches; a group takes its
         # controls with it.
         for layout in (self.sticks_layout, self.buttons_layout):
@@ -902,6 +912,9 @@ class ControlPanel(QFrame):
                 if family & set(widget.semantics):
                     widget.set_chosen(semantic)
             self._choices.append(widget)
+        elif control.kind == sch.KIND_READOUT:
+            widget.setText(self._readout_texts.get(control.shows, ''))
+            self._readouts.setdefault(control.shows, []).append(widget)
         elif control.kind == sch.KIND_JOINT_PICKER:
             widget.picked.connect(self._on_joint_picked)
             widget.set_joints(self._joints, self._joint_palette)
