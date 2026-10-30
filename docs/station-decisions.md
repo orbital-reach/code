@@ -2984,3 +2984,14 @@ camera (then `READY_SIGHTINGS` or `STILL_FRACTION`); the station host short of C
 with three detectors (one is 29% of a core; then a lower `max_rate_hz`, or
 detectors only for the cameras on screen); cards wanted in the mission pane
 once missions use scans.
+
+### D-053 · Assisted mode: one object-pose topic, fed by the sim's truth first and the tags later
+*2026-10-29*
+
+STUB, to claim the number: the entry follows with the build. The operator:
+"we should prob do assisted in sim first to test and then move to arm".
+Every object the arm may pick up or put something on is published on
+`/objects` (`arm_interfaces/SceneObjects`, base_link), by the twin's truth in
+the simulation and by the cameras' tags on the real arm, so the planner
+never knows which. Drawn in ARM VIEW. The planner, driven only through
+`/joy` (buttons 3-5, contracts section 2), comes after.
