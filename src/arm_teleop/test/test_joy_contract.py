@@ -51,6 +51,7 @@ AXIS_OWNERS = {
     'head_nod': ct.AXIS_HEAD_NOD,
     'head_swing': ct.AXIS_HEAD_SWING,
     'gripper': gt.AXIS_GRIPPER,
+    'assist_along': ct.AXIS_ASSIST,
 }
 
 BUTTON_OWNERS = {
@@ -71,11 +72,16 @@ BUTTON_OWNERS = {
     'speed_fast': ct.BUTTON_SPEED_FAST,
     'speed_fastest': ct.BUTTON_SPEED_FASTEST,
     'park': ct.BUTTON_PARK,
+    'assisted_toggle': ct.BUTTON_ASSIST_TOGGLE,
+    'next_step': ct.BUTTON_ASSIST_CONFIRM,
+    'assist_prev': ct.BUTTON_ASSIST_PREV,
+    'assist_next': ct.BUTTON_ASSIST_NEXT,
 }
 
-# Reserved for assisted mode long before the station existed, so they have no
-# constant yet. Listed in the YAML so nothing else claims them.
-RESERVED_BUTTONS = {'assisted_toggle': 3, 'next_step': 4, 'grasp': 5}
+# Reserved for assisted mode long before the station existed. 3 and 4 are its
+# own since D-053; 5 stays reserved (the confirm is the grasp), listed in the
+# YAML so nothing else claims it.
+RESERVED_BUTTONS = {'grasp': 5}
 
 
 @pytest.fixture(scope='module')
@@ -152,7 +158,8 @@ def test_the_aim_axes_are_head_only(axes):
 
 
 def test_every_mode_named_is_a_mode_the_node_has(axes):
-    known = {ct.MODE_CARTESIAN, ct.MODE_HEAD, ct.MODE_JOINT_EDIT, ct.MODE_HOME}
+    known = {ct.MODE_CARTESIAN, ct.MODE_HEAD, ct.MODE_JOINT_EDIT, ct.MODE_HOME,
+             ct.MODE_ASSIST}
     for entry in axes.values():
         assert set(entry.get('modes', {})) <= known, entry
 
@@ -171,8 +178,8 @@ def test_every_button_semantic_in_the_contract_is_real_or_reserved(buttons):
 
 
 @pytest.mark.parametrize('semantic,index', sorted(RESERVED_BUTTONS.items()))
-def test_the_assisted_mode_buttons_stay_reserved(semantic, index, buttons):
-    """Buttons 3-5 were spoken for before this project. Nothing may claim them."""
+def test_the_still_reserved_buttons_stay_reserved(semantic, index, buttons):
+    """Button 5 is assisted mode's, still unclaimed: nothing else may take it."""
     assert buttons[index]['semantic'] == semantic
     assert buttons[index]['reserved'] is True
 

@@ -1,0 +1,448 @@
+"""
+Assisted mode in cartesian_teleop (D-053, assist.py, docs/assisted-mode.md).
+
+The pieces on their own (the leg's stepping, the waypoint bookkeeping, the
+jaws' turn), then a live CartesianTeleop on the station's own description
+(flexible gripper, the real arm camera, tcp, the enclosure on) with
+Block Tower Training's things where the twin reports them, and a perfect
+plant: the plan in, button 3, the stick forward, the confirm.
+"""
+import math
+import pathlib
+
+from ament_index_python.packages import get_package_share_directory
+from arm_interfaces.msg import AssistPlan, AssistWaypoint, SceneObject, SceneObjects
+from arm_teleop import assist
+from arm_teleop.cartesian_teleop import (
+    AXIS_ASSIST, BODY_SKIN, BUTTON_ASSIST_CONFIRM, BUTTON_ASSIST_NEXT, BUTTON_ASSIST_PREV,
+    BUTTON_ASSIST_TOGGLE, CartesianTeleop, MODE_ASSIST, MODE_HEAD, NUM_AXES,
+)
+import numpy as np
+import pytest
+import rclpy
+from rclpy.parameter import Parameter
+from sensor_msgs.msg import JointState, Joy
+import xacro
+import yaml
+
+SHARE = pathlib.Path(get_package_share_directory('arm_description'))
+NUM_BUTTONS = 22
+# The screen arm's start pose (initial_positions.yaml).
+START = [yaml.safe_load((SHARE / 'config' / 'mycobot_280' / 'initial_positions.yaml')
+                        .read_text())['initial_positions'][f'joint{i}'] for i in range(1, 7)]
+TICKS = 3000
+
+# Block Tower Training as the twin reported it on 2026-10-29 (docs/assisted-mode.md s1).
+SCENE = [
+    ('red_block', 'object', 'box', (0.190, 0.060, 0.050), (0.03, 0.03, 0.03)),
+    ('green_block', 'object', 'box', (0.150, 0.130, 0.050), (0.03, 0.03, 0.03)),
+    ('blue_block', 'object', 'box', (0.080, 0.180, 0.050), (0.03, 0.03, 0.03)),
+    ('pad', 'place', 'cylinder', (0.170, -0.110, 0.018), (0.07, 0.07, 0.035)),
+    ('pedestal_red', 'place', 'cylinder', (0.190, 0.060, 0.018), (0.044, 0.044, 0.035)),
+]
+
+
+# --- the pieces -------------------------------------------------------------
+
+def test_a_step_along_a_leg_keeps_every_joint_within_its_ceiling():
+    leg = assist.Leg(path=[np.zeros(2), np.array([0.1, 0.0]), np.array([0.1, 0.3])], waypoint_id=1)
+    ceilings = [0.01, 0.02]
+    seen = [leg.at(0.0)]
+    while not leg.arrived:
+        seen.append(assist.advance(leg, +1.0, ceilings))
+    steps = np.abs(np.diff(np.array(seen), axis=0))
+    assert (steps <= np.array(ceilings) + 1e-12).all()
+    assert seen[-1] == pytest.approx([0.1, 0.3])
+    assert len(seen) - 1 == 10 + 15                    # 0.1/0.01 then 0.3/0.02
+    while leg.s > 0:
+        assist.advance(leg, -1.0, ceilings)
+    assert leg.at(leg.s) == pytest.approx([0.0, 0.0]) and leg.progress == 0.0
+
+
+def test_forward_stops_at_the_waypoint_and_back_at_the_start():
+    leg = assist.Leg(path=[np.zeros(1), np.ones(1)], waypoint_id=1)
+    for _ in range(50):
+        assist.advance(leg, +1.0, [0.3])
+    assert leg.arrived and leg.at(leg.s) == pytest.approx([1.0])
+    for _ in range(50):
+        assist.advance(leg, -1.0, [0.3])
+    assert leg.s == 0.0
+
+
+def plan_of(*actions):
+    return [assist.Waypoint(i + 1, obj, act) for i, (obj, act) in enumerate(actions)]
+
+
+def test_the_current_waypoint_follows_its_id_through_a_reorder():
+    seq = assist.Sequencer()
+    seq.set_plan(plan_of(('a', 'move_to'), ('b', 'pick_up'), ('c', 'put_down')))
+    assert seq.target == 0
+    seq.step(+1)
+    assert seq.current.object == 'b'
+    seq.set_plan([seq.plan[2], seq.plan[1], seq.plan[0]])
+    assert seq.current.object == 'b' and seq.target == 1
+
+
+def test_a_confirm_moves_on_and_says_what_the_jaws_do():
+    seq = assist.Sequencer()
+    seq.set_plan(plan_of(('a', 'move_to'), ('b', 'pick_up'), ('c', 'put_down')))
+    assert seq.confirm() is None and seq.current.object == 'b'
+    assert seq.confirm() == assist.GRIP_CLOSE and seq.held == 'b'
+    assert seq.confirm() == assist.GRIP_OPEN and seq.held == ''
+    assert seq.done and seq.current is None
+    assert seq.statuses() == [assist.STATUS_REACHED] * 3
+
+
+def test_previous_and_next_stop_at_the_ends():
+    seq = assist.Sequencer()
+    seq.set_plan(plan_of(('a', 'move_to'), ('b', 'move_to')))
+    assert not seq.step(-1) and seq.target == 0
+    assert seq.step(+1) and not seq.step(+1) and seq.target == 1
+
+
+def test_a_removed_waypoint_takes_its_status_with_it():
+    seq = assist.Sequencer()
+    seq.set_plan(plan_of(('a', 'move_to'), ('b', 'move_to')))
+    seq.confirm()
+    seq.unreachable[2] = 'far'
+    seq.set_plan(seq.plan[1:])
+    assert seq.reached == set() and seq.unreachable == {2: 'far'}
+
+
+def test_pointing_down_is_tcp_z_to_the_floor_and_the_jaws_turn_to_a_face():
+    rot = assist.down_rotation(0.3)
+    assert [rot.UnitZ()[i] for i in range(3)] == pytest.approx([0.0, 0.0, -1.0])
+    assert math.atan2(rot.UnitX()[1], rot.UnitX()[0]) == pytest.approx(0.3)
+    assert np.linalg.det(np.array([[rot[i, j] for j in range(3)] for i in range(3)])) \
+        == pytest.approx(1.0)
+    box = assist.Thing('b', 'object', 0, 0, 0, 0.1, 0.03, 0.03, 0.03)
+    assert assist.choose_theta(1.6, box) == pytest.approx(0.1 + math.pi / 2)
+    can = assist.Thing('c', 'object', 0, 0, 0, 0.1, 0.03, 0.03, 0.03, 'cylinder')
+    assert assist.choose_theta(1.6, can) == 1.6
+
+
+# --- a live node --------------------------------------------------------------
+
+@pytest.fixture(scope='module')
+def urdf():
+    return xacro.process_file(str(SHARE / 'urdf' / 'arm.urdf.xacro'), mappings={
+        'robot_model': 'mycobot_280', 'end_effector': 'flexible_gripper',
+        'camera_mount': 'none', 'wrist_camera': 'arducam_flange'}).toxml()
+
+
+@pytest.fixture(scope='module')
+def bounds():
+    return yaml.safe_load((SHARE / 'config' / 'enclosure.yaml').read_text())[
+        'cartesian_teleop']['ros__parameters']
+
+
+@pytest.fixture
+def ros():
+    rclpy.init()
+    yield
+    rclpy.shutdown()
+
+
+class Arm:
+    """A live CartesianTeleop with a perfect plant, recording what it sends."""
+
+    def __init__(self, node):
+        self.node = node
+        self.sent, self.states, self.grips = [], [], []
+        node.traj_pub.publish = lambda msg: self.sent.append(list(msg.points[0].positions))
+        node.assist_state_pub.publish = self.states.append
+        node.gripper_command_pub.publish = lambda msg: self.grips.append(msg.data)
+
+    def joy(self, buttons=(), along=0.0):
+        msg = Joy()
+        msg.header.stamp = self.node.get_clock().now().to_msg()
+        msg.axes = [0.0] * NUM_AXES
+        msg.axes[AXIS_ASSIST] = along
+        msg.buttons = [0] * NUM_BUTTONS
+        for index in buttons:
+            msg.buttons[index] = 1
+        self.node._on_joy(msg)
+
+    def press(self, *buttons):
+        self.joy(buttons)
+        self.joy()
+
+    def feedback(self, q):
+        msg = JointState()
+        msg.name = list(self.node.joint_names)
+        msg.position = [float(v) for v in q]
+        self.node._on_joint_states(msg)
+
+    def run(self, ticks=1, along=0.0):
+        for _ in range(ticks):
+            self.joy(along=along)
+            self.feedback(self.node.q_cmd)
+            self.node._tick()
+
+    def until(self, done, along=0.0, ticks=TICKS):
+        for _ in range(ticks):
+            if done():
+                return
+            self.run(1, along)
+        raise AssertionError(f'not done after {ticks} ticks: {self.node.assist_message}')
+
+    @property
+    def state(self):
+        return self.states[-1]
+
+    def tcp(self):
+        return self.node._fk(self.node.q_cmd)
+
+
+def scene(things=SCENE):
+    msg = SceneObjects()
+    msg.header.frame_id = 'base_link'
+    for name, kind, shape, (x, y, z), (sx, sy, sz) in things:
+        o = SceneObject(name=name, kind=kind, shape=shape, tag_id=-1, source='sim')
+        o.pose.position.x, o.pose.position.y, o.pose.position.z = x, y, z
+        o.pose.orientation.w = 1.0
+        o.size.x, o.size.y, o.size.z = sx, sy, sz
+        msg.objects.append(o)
+    return msg
+
+
+def plan(*steps):
+    msg = AssistPlan()
+    msg.waypoints = [AssistWaypoint(id=i + 1, object=o, action=a)
+                     for i, (o, a) in enumerate(steps)]
+    return msg
+
+
+@pytest.fixture
+def arm(ros, urdf, bounds):
+    params = [Parameter('robot_description', Parameter.Type.STRING, urdf),
+              Parameter('tip_link', Parameter.Type.STRING, 'tcp'),
+              Parameter('default_mode', Parameter.Type.STRING, 'HEAD')]
+    params += [Parameter(n, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in value])
+               for n, value in bounds.items()]
+    node = CartesianTeleop(parameter_overrides=params)
+    live = Arm(node)
+    live.feedback(START)
+    node._on_objects(scene())
+    yield live
+    node.destroy_node()
+
+
+def go(arm, *steps):
+    """Send the plan, press assisted, and wait for the leg to be planned."""
+    arm.node._on_assist_plan(plan(*steps))
+    arm.press(BUTTON_ASSIST_TOGGLE)
+    assert arm.node.mode == MODE_ASSIST
+    arm.until(lambda: arm.node.assist_planning is None)
+
+
+def travel(arm):
+    arm.until(lambda: arm.node.assist_leg is not None and arm.node.assist_leg.arrived, along=1.0)
+
+
+def pointing_down(frame, tol_deg=3.0):
+    return assist.pointing_error(frame) <= math.radians(tol_deg)
+
+
+def test_move_to_hovers_over_the_block_pointing_down(arm):
+    go(arm, ('red_block', 'move_to'))
+    assert arm.state.phase == assist.PHASE_TRAVELLING, arm.state.message
+    sent_before = len(arm.sent)
+    travel(arm)
+    tcp = arm.tcp()
+    assert (tcp.p[0], tcp.p[1]) == pytest.approx((0.19, 0.06), abs=0.002)
+    assert tcp.p[2] == pytest.approx(0.065 + assist.HOVER_CLEAR, abs=0.002)
+    assert pointing_down(tcp)
+    assert arm.state.phase == assist.PHASE_ARRIVED and arm.state.progress == pytest.approx(1.0)
+    q = np.array(arm.sent[sent_before - 1:] if sent_before else arm.sent)
+    assert (np.abs(np.diff(q, axis=0)) <= np.array(arm.node.max_step) + 1e-9).all()
+
+
+def test_nothing_moves_without_the_stick_and_forward_stops_at_the_waypoint(arm):
+    go(arm, ('red_block', 'move_to'))
+    before = len(arm.sent)
+    arm.run(100)
+    assert len(arm.sent) == before
+    travel(arm)
+    at = len(arm.sent)
+    arm.run(50, along=1.0)
+    assert len(arm.sent) == at
+
+
+def test_back_on_the_stick_goes_back_along_the_leg(arm):
+    go(arm, ('red_block', 'move_to'))
+    start = list(arm.node.q_cmd)
+    travel(arm)
+    arm.until(lambda: arm.node.assist_leg.s == 0.0, along=-1.0)
+    assert arm.node.q_cmd == pytest.approx(start, abs=1e-9)
+
+
+def test_the_confirm_is_needed_and_moves_on(arm):
+    go(arm, ('red_block', 'move_to'), ('green_block', 'move_to'))
+    arm.press(BUTTON_ASSIST_CONFIRM)              # not there yet: nothing
+    assert arm.node.assist.target == 0
+    travel(arm)
+    arm.press(BUTTON_ASSIST_CONFIRM)
+    assert arm.node.assist.target == 1
+    assert list(arm.state.status) == [assist.STATUS_REACHED, assist.STATUS_CURRENT]
+    arm.until(lambda: arm.node.assist_planning is None)
+    travel(arm)
+    tcp = arm.tcp()
+    assert (tcp.p[0], tcp.p[1]) == pytest.approx((0.15, 0.13), abs=0.002)
+
+
+def test_pick_up_and_put_down_close_and_open_the_jaws(arm):
+    go(arm, ('red_block', 'pick_up'), ('pad', 'put_down'))
+    travel(arm)
+    tcp = arm.tcp()
+    assert (tcp.p[0], tcp.p[1]) == pytest.approx((0.19, 0.06), abs=0.002)
+    # Inside the block, at least MIN_GRIP_DEPTH under its top: the guard
+    # stops the jaws before its centre (assist.MIN_GRIP_DEPTH).
+    assert 0.035 <= tcp.p[2] <= 0.065 - assist.MIN_GRIP_DEPTH and pointing_down(tcp)
+    arm.press(BUTTON_ASSIST_CONFIRM)
+    assert arm.grips == [assist.GRIP_CLOSE] and arm.node.assist.held == 'red_block'
+    arm.until(lambda: arm.node.assist_planning is None)
+    assert arm.state.phase == assist.PHASE_TRAVELLING, arm.state.message
+    travel(arm)
+    tcp = arm.tcp()
+    assert (tcp.p[0], tcp.p[1]) == pytest.approx((0.17, -0.11), abs=0.002)
+    final = 0.035 + assist.PUT_GAP + 0.015
+    assert final - 0.002 <= tcp.p[2] <= final + assist.MAX_DROP
+    arm.press(BUTTON_ASSIST_CONFIRM)
+    assert arm.grips == [assist.GRIP_CLOSE, assist.GRIP_OPEN] and arm.node.assist.held == ''
+    assert arm.state.phase == assist.PHASE_DONE
+
+
+def test_every_pose_on_a_leg_is_inside_the_walls(arm):
+    go(arm, ('red_block', 'pick_up'))
+    start_over = arm.node._body_violation(arm.node.q_cmd)[0]
+    for q in arm.node.assist_leg.path:
+        assert arm.node._body_violation(list(q))[0] <= max(1e-3, start_over + 1e-6)
+
+
+def test_pause_gives_the_arm_back_and_resume_plans_from_where_it_is(arm):
+    go(arm, ('red_block', 'move_to'))
+    arm.run(60, along=1.0)
+    arm.press(BUTTON_ASSIST_TOGGLE)
+    assert arm.node.mode == MODE_HEAD and arm.state.paused
+    moved = list(arm.node.q_cmd)
+    moved[0] += 0.1
+    arm.node.q_cmd = moved
+    arm.press(BUTTON_ASSIST_TOGGLE)
+    assert arm.node.mode == MODE_ASSIST and not arm.state.paused
+    arm.until(lambda: arm.node.assist_planning is None)
+    assert list(arm.node.assist_leg.path[0]) == pytest.approx(moved)
+    travel(arm)
+    assert (arm.tcp().p[0], arm.tcp().p[1]) == pytest.approx((0.19, 0.06), abs=0.002)
+
+
+def test_next_and_previous_change_the_target_at_any_time(arm):
+    arm.node._on_assist_plan(plan(('red_block', 'move_to'), ('blue_block', 'move_to')))
+    arm.press(BUTTON_ASSIST_NEXT)                     # not in assisted mode yet
+    assert arm.node.assist.target == 1
+    arm.press(BUTTON_ASSIST_TOGGLE)
+    arm.until(lambda: arm.node.assist_planning is None)
+    assert arm.node.assist_leg.waypoint_id == 2
+    arm.press(BUTTON_ASSIST_PREV)
+    arm.until(lambda: arm.node.assist_planning is None)
+    assert arm.node.assist_leg.waypoint_id == 1
+
+
+def test_a_thing_out_of_reach_is_marked_and_says_why(arm):
+    far = SCENE + [('far_block', 'object', 'box', (0.24, 0.24, 0.05), (0.03, 0.03, 0.03))]
+    arm.node._on_objects(scene(far))
+    arm.node._on_assist_plan(plan(('red_block', 'move_to'), ('far_block', 'move_to'),
+                                  ('ghost', 'move_to')))
+    status, reasons = list(arm.state.status), list(arm.state.reasons)
+    assert status[0] == assist.STATUS_CURRENT and reasons[0] == ''
+    assert status[2] == assist.STATUS_UNREACHABLE and 'not where anything can see' in reasons[2]
+
+
+def test_pick_up_is_refused_for_a_place_and_put_down_with_nothing_held(arm):
+    go(arm, ('pad', 'pick_up'))
+    assert arm.state.phase == assist.PHASE_BLOCKED
+    assert 'not something to pick up' in arm.state.message
+    arm.press(BUTTON_ASSIST_TOGGLE)
+    go(arm, ('pad', 'put_down'))
+    assert arm.state.phase == assist.PHASE_BLOCKED and 'nothing in the jaws' in arm.state.message
+
+
+def test_clearing_the_plan_leaves_assisted_mode(arm):
+    go(arm, ('red_block', 'move_to'))
+    arm.node._on_assist_plan(plan())
+    assert arm.node.mode == MODE_HEAD and arm.state.phase == assist.PHASE_IDLE
+    arm.press(BUTTON_ASSIST_TOGGLE)
+    assert arm.node.mode == MODE_HEAD                   # no plan: refused
+
+
+def test_halt_stops_a_leg(arm):
+    go(arm, ('red_block', 'move_to'))
+    arm.run(20, along=1.0)
+    arm.node._set_halted(True)
+    before = len(arm.sent)
+    arm.run(50, along=1.0)
+    assert len(arm.sent) == before
+
+
+def test_the_leg_points_down_from_the_top_of_its_rise_on(arm):
+    go(arm, ('red_block', 'pick_up'))
+    leg = arm.node.assist_leg
+    rot_err = [assist.pointing_error(arm.node._fk(list(q))) for q in leg.path]
+    first_down = next(i for i, e in enumerate(rot_err) if e <= math.radians(3))
+    assert all(e <= math.radians(3.5) for e in rot_err[first_down:])
+
+
+# Found by search 2026-10-29: from here the way to above the pad takes the
+# tcp down to 0.0687 m, 1 cm under the tallest top plus half the travel
+# clearance, when the walls are all the planner keeps to; 0.0977 m with the
+# rule. Six decimals on purpose: rounded to three, the same start never
+# dipped (0.0978 m either way) and this test caught nothing.
+DIPPING_START = [2.697556, 0.284078, 2.408529, -1.476591, -1.549184, 2.213324]
+
+
+@pytest.mark.parametrize('start, target, xy', [
+    (START, 'green_block', (0.15, 0.13)),
+    (DIPPING_START, 'pad', (0.17, -0.11)),
+])
+def test_the_way_there_stays_over_the_things(arm, start, target, xy):
+    """The joint-space piece keeps the tcp over the tallest top, not only inside the walls."""
+    arm.node.q_cmd = list(start)
+    go(arm, (target, 'move_to'))
+    leg = arm.node.assist_leg
+    assert leg is not None, arm.state.message
+    tallest = max(z + sz / 2 for _, _, _, (_, _, z), (_, _, sz) in SCENE)
+    for a, b in zip(leg.path[:-1], leg.path[1:]):
+        for f in np.linspace(0.0, 1.0, 20):
+            p = arm.node._fk(list(a + (b - a) * f)).p
+            if math.hypot(p[0] - xy[0], p[1] - xy[1]) < 0.003:
+                return                           # above the waypoint: the descent
+            assert p[2] >= tallest + assist.TRAVEL_CLEAR / 2 - 2e-3, p[2]
+    raise AssertionError('never got above the waypoint')
+
+
+def test_a_thing_the_jaws_cannot_get_far_enough_round_is_refused(arm):
+    """A 60 mm block on the table: the guard stops the jaws 5 mm under its top."""
+    tall = SCENE + [('tall_block', 'object', 'box', (0.19, -0.02, 0.03), (0.03, 0.03, 0.06))]
+    arm.node._on_objects(scene(tall))
+    go(arm, ('tall_block', 'pick_up'))
+    assert arm.state.phase == assist.PHASE_BLOCKED
+    assert 'cannot get low enough round tall_block' in arm.state.message
+
+
+def test_the_guard_still_holds_each_step_of_a_planned_leg(arm):
+    """
+    Walls that move after the plan (here the floor) stop the arm mid-leg.
+
+    Raised just under the arm in a pick up's final drop, where every step
+    goes lower: the "not further outside than now" rule refuses the next.
+    """
+    go(arm, ('red_block', 'pick_up'))
+    arm.until(lambda: arm.tcp().p[2] < 0.11, along=1.0)
+    corners = arm.node.hull.points(arm.node.fk_solver, arm.node._to_jnt(arm.node.q_cmd))
+    lowest = min(p[2] for p in corners)
+    arm.node.body_min = np.array([arm.node.body_min[0], arm.node.body_min[1], lowest + 0.001])
+    over_at_raise = arm.node._body_violation(arm.node.q_cmd)[0]
+    arm.run(200, along=1.0)
+    assert arm.node.blocked and not arm.node.assist_leg.arrived
+    # Never further outside than when the floor came up, beyond the guard's skin.
+    assert arm.node._body_violation(arm.node.q_cmd)[0] <= max(BODY_SKIN, over_at_raise) + 1e-6

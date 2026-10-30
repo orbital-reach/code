@@ -74,10 +74,14 @@ These already exist and are **not** ours to change. Source of truth is
 the real arm's resting pose. No scheme draws it; the station presses it before
 switching the arm off. `joy_contract.yaml` is the authority for every index.
 
-Reserved `/joy` indices worth knowing: **button 3** = manual/assisted toggle,
-**button 4** = next_step, **button 5** = grasp. These were reserved for the
-assisted-mode work long before this project, and the mission step-advance is
-intended to land on button 4 as reserved.
+Assisted mode's `/joy` indices (D-053, `docs/assisted-mode.md` s6): **button
+3** = manual/assisted (into ASSIST, or pause it), **button 4** = the waypoint
+is reached, **buttons 20 and 21** = the previous / next waypoint, **axis 0**
+in ASSIST = along the leg. 3 and 4 were reserved for this long before the
+station and are claimed since 2026-10-29; **button 5** = grasp stays reserved.
+The plan and its state are `/arm_teleop/assist/plan` and
+`/arm_teleop/assist/state` (`arm_interfaces/AssistPlan`, `AssistState`, both
+latched), and the gripper's open/close from it `/arm_teleop/gripper_command`.
 
 ## 3. New contracts the station publishes
 

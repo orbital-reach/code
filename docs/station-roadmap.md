@@ -2509,7 +2509,12 @@ holds a button to go along it. In the simulation first. `docs/assisted-mode.md`.
   (`sim_objects.py`); checked live on a private twin
 - [x] Drawn in the ARM VIEW (`object_markers.py`); offscreen-tested, not
   yet seen in the station's RViz
-- [ ] The planner, on `/joy` buttons 3-5, against the screen arm
+- [x] Stage 1: teleop's ASSIST mode, on `/joy` buttons 3, 4, 20, 21:
+  legs planned and checked, the stick along them, confirm, pause, previous
+  and next, the gripper on the confirm; flown end to end on the mock stack
+  and a private twin (s6). Nothing in the GUI sends a plan yet
+- [ ] Stage 2: the GUI's waypoint list; stage 3: choosing on the camera
+  views; stage 4: missions that bring their waypoints
 - [ ] A tag localiser feeding `/objects` on the real arm; then the real arm,
   with the operator's go-ahead
 

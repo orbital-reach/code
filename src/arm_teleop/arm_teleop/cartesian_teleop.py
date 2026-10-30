@@ -112,7 +112,8 @@ from pathlib import Path
 import random
 import time
 
-from arm_interfaces.msg import ArmContact
+from arm_interfaces.msg import ArmContact, AssistPlan, AssistState, SceneObjects
+from arm_teleop import assist
 from arm_teleop import control_frame as cf
 from control_msgs.msg import JointJog
 from geometry_msgs.msg import TransformStamped
@@ -175,6 +176,9 @@ MODE_JOINT_EDIT = 'JOINT_EDIT'
 MODE_HOME = 'HOME'
 MODE_HEAD = 'HEAD'
 MODE_PARK = 'PARK'
+# Along a planned leg to the station's waypoints, the stick saying how far
+# (D-053, docs/assisted-mode.md). Reached by button 3, from a driving mode.
+MODE_ASSIST = 'ASSIST'
 
 # The level of /arm/contact (arm_interfaces/ArmContact, D-036) on which this
 # node stops the arm: the hardware says it is pushing hard on something.
@@ -438,6 +442,16 @@ BUTTON_SPEED_NORMAL = 16  # 8
 BUTTON_SPEED_FAST = 17    # 9
 BUTTON_PARK = 18          # p - HOME, then the slow line into park_positions
 BUTTON_SPEED_FASTEST = 19  # - (minus) - one past Fast, appended after park
+# Assisted mode (D-053). 3 and 4 were reserved for it before the station was;
+# 5, grasp, stays reserved: here the confirm is the grasp.
+BUTTON_ASSIST_TOGGLE = 3   # go along the plan, or pause it and fly by hand
+BUTTON_ASSIST_CONFIRM = 4  # the current waypoint is reached, as it should be
+BUTTON_ASSIST_PREV = 20    # the previous waypoint becomes the target
+BUTTON_ASSIST_NEXT = 21    # the next waypoint becomes the target
+# In ASSIST the forward/back axis goes along the leg (+) or back along it (-),
+# at up to each joint's step ceiling at full deflection.
+AXIS_ASSIST = 0
+ASSIST_DEADZONE = 0.05
 
 # Per-tick joint step ceiling, rad. DERIVED per joint from the URDF's own
 # <limit velocity=...> (step = velocity / TICK_RATE_HZ), not hardcoded.
@@ -1697,6 +1711,28 @@ class CartesianTeleop(Node):
         self.home_plan_ticks = 0
         self.park_descending = False  # PARK: HOME leg done, on the line in
 
+        # Assisted mode (D-053): the station's plan, the leg being travelled
+        # and the planner making the next one, and the things on /objects it
+        # is all planned against. See assist.py.
+        self.assist = assist.Sequencer()
+        self.assist_leg = None
+        self.assist_planning = None
+        self.assist_phase = assist.PHASE_IDLE
+        self.assist_message = 'no waypoints yet'
+        self.assist_paused = False
+        self.things = {}
+        self._assist_published = None
+        # Full weight on orientation: a leg points the tool straight down,
+        # and the planner refuses an answer more than POINTING_TOL off.
+        self.assist_ik_solver = kdl.ChainIkSolverPos_LMA(
+            self.chain, np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0]), ik_eps)
+        self.assist_planner = assist.LegPlanner(
+            fk=self._fk, ik=self._assist_ik, violation=self._assist_violation,
+            joint_plan=lambda a, b, valid: plan_joint_path(
+                a, b, self.limits, valid, random.Random(0)),
+            ceiling=None, skin=BODY_SKIN, tolerance=BODY_TOLERANCE,
+            limits=self.limits, seeds=[q for q in (self.home_q,) if q])
+
         self.traj_pub = self.create_publisher(
             JointTrajectory, '/arm_trajectory_controller/joint_trajectory', 10)
         # Best-effort, shallow queue. Reliable QoS is wrong for teleop: over a
@@ -1814,6 +1850,16 @@ class CartesianTeleop(Node):
         # What SET HOME came to, one of HOME_RESULTS, the same way (D-044).
         self.home_result_pub = self.create_publisher(
             String, '/arm_teleop/home_result', 10)
+        # Assisted mode (D-053). The plan is the station's, latched, so a node
+        # started after it still has it; the state is this node's, latched as
+        # mode is. The gripper's open/close is a decision each time: volatile.
+        self.create_subscription(AssistPlan, '/arm_teleop/assist/plan',
+                                 self._on_assist_plan, latched)
+        self.create_subscription(SceneObjects, '/objects', self._on_objects, 1)
+        self.assist_state_pub = self.create_publisher(
+            AssistState, '/arm_teleop/assist/state', latched)
+        self.gripper_command_pub = self.create_publisher(
+            String, assist.GRIPPER_COMMAND_TOPIC, 10)
         self.tf_broadcaster = TransformBroadcaster(self)
 
         self.dt = 1.0 / TICK_RATE_HZ
@@ -1856,6 +1902,7 @@ class CartesianTeleop(Node):
                 'effector along the axes of the control frame drawn in RViz, '
                 'not along the base axes.')
         self._publish_state()
+        self._publish_assist_state(force=True)
 
     # ---- helpers ----------------------------------------------------------
 
@@ -1922,6 +1969,14 @@ class CartesianTeleop(Node):
             self._set_speed(SPEED_FAST)
         if self._pressed(msg, BUTTON_SPEED_FASTEST):
             self._set_speed(SPEED_FASTEST)
+        if self._pressed(msg, BUTTON_ASSIST_TOGGLE):
+            self._toggle_assist()
+        if self._pressed(msg, BUTTON_ASSIST_CONFIRM):
+            self._assist_confirm()
+        if self._pressed(msg, BUTTON_ASSIST_PREV):
+            self._assist_step(-1)
+        if self._pressed(msg, BUTTON_ASSIST_NEXT):
+            self._assist_step(+1)
 
         self.prev_buttons = list(msg.buttons)
 
@@ -2114,6 +2169,17 @@ class CartesianTeleop(Node):
         # And a half-finished lock acquisition, which was solved from the
         # pose it was requested in.
         self.lock_goal = None
+        # An assisted leg was planned from where the arm was when it began:
+        # leaving drops it, and coming back plans it again from wherever the
+        # operator has left the arm (D-053).
+        if mode == MODE_ASSIST:
+            self.assist_paused = False
+            self._start_assist_leg()
+        elif previous == MODE_ASSIST:
+            self.assist_leg = self.assist_planning = None
+            self.assist_paused = bool(self.assist.plan) and not self.assist.done
+            self._assist_set(assist.PHASE_IDLE,
+                             'paused: the arm is yours. Press assisted to go on')
         self._publish_state()
         self.get_logger().info(f'mode: {previous} -> {mode}')
         # A heading lock lives in HEAD (user, 2026-10-15). Every other mode
@@ -2829,6 +2895,8 @@ class CartesianTeleop(Node):
             self._tick_park()
         elif self.mode == MODE_HEAD:
             self._tick_head(axes)
+        elif self.mode == MODE_ASSIST:
+            self._tick_assist(axes)
         else:
             self._tick_cartesian(axes)
 
@@ -3223,6 +3291,200 @@ class CartesianTeleop(Node):
                 f'going home by a detour of {len(path) - 1} intermediate '
                 'pose(s) - the straight line would hit the enclosure')
         return True
+
+    # ---- ASSIST (D-053) -----------------------------------------------------
+
+    def _assist_ik(self, frame, seed):
+        """IK for a leg's pose, within the stops, or None. No speed limit: it plans."""
+        q_out = kdl.JntArray(self.n)
+        if self.assist_ik_solver.CartToJnt(self._to_jnt(seed), frame, q_out) < 0:
+            return None
+        q = [q_out[i] for i in range(self.n)]
+        if any(v < lo - LIMIT_CLAMP_TOL or v > hi + LIMIT_CLAMP_TOL
+               for v, (lo, hi) in zip(q, self.limits)):
+            return None
+        return [min(max(v, lo), hi) for v, (lo, hi) in zip(q, self.limits)]
+
+    def _assist_violation(self, q):
+        return self._body_violation(q)[0] if self.enclosure_on else 0.0
+
+    def _held_thing(self):
+        return self.things.get(self.assist.held) if self.assist.held else None
+
+    def _assist_set(self, phase, message):
+        self.assist_phase, self.assist_message = phase, message
+        self._publish_assist_state()
+
+    def _on_objects(self, msg):
+        names = set(self.things)
+        self.things = assist.things_from_msg(msg)
+        if set(self.things) != names and self.assist.plan:
+            # Something came into view or went: say again what can be reached.
+            self._check_assist_plan()
+            self._publish_assist_state()
+
+    def _on_assist_plan(self, msg):
+        def key(w):
+            return None if w is None else (w.id, w.object, w.action)
+        before = key(self.assist.current)
+        self.assist.set_plan([assist.Waypoint(int(w.id), str(w.object), str(w.action))
+                              for w in msg.waypoints])
+        self._check_assist_plan()
+        if self.mode == MODE_ASSIST:
+            if not self.assist.plan:
+                self.get_logger().info('assisted mode: the plan was cleared')
+                self._set_mode(self.base_mode)
+            elif key(self.assist.current) != before:
+                self._start_assist_leg()
+        elif not self.assist.plan:
+            self.assist_paused = False
+            self._assist_set(assist.PHASE_IDLE, 'no waypoints yet')
+        else:
+            self._assist_set(assist.PHASE_IDLE, f'{len(self.assist.plan)} waypoint(s): '
+                             'press assisted to go')
+        self._publish_assist_state(force=True)
+
+    def _check_assist_plan(self):
+        """Mark every waypoint whose end poses no IK answer reaches."""
+        self.assist_planner.ceiling = self.ee_max[2] if self.enclosure_on else None
+        self.assist_planner.floor = self.ee_min[2] if self.enclosure_on else None
+        seeds = [q for q in (self.q_cmd, self.home_q) if q]
+        self.assist.unreachable = {}
+        if not seeds:
+            return
+        for w in self.assist.plan:
+            if w.id in self.assist.reached:
+                continue
+            why = self.assist_planner.reachable(seeds, w, self.things, self._held_thing())
+            if why:
+                self.assist.unreachable[w.id] = why
+
+    def _toggle_assist(self):
+        """Button 3: go along the plan, or pause it and fly by hand."""
+        if self.mode == MODE_ASSIST:
+            self.get_logger().info('assisted mode paused: the arm is yours')
+            self._set_mode(self.base_mode)
+        elif not self.assist.plan:
+            self.get_logger().warn('assisted mode: there are no waypoints to go to')
+        elif self.mode not in (MODE_CARTESIAN, MODE_HEAD) or self.q_cmd is None:
+            self.get_logger().warn(f'assisted mode starts from flying the arm, not {self.mode}')
+        else:
+            self._set_mode(MODE_ASSIST)
+
+    def _start_assist_leg(self):
+        """Plan the leg from where the arm is to the current waypoint."""
+        self.assist_leg = self.assist_planning = None
+        w = self.assist.current
+        if w is None:
+            if self.assist.done:
+                self._assist_set(assist.PHASE_DONE, 'every waypoint is reached')
+            else:
+                self._assist_set(assist.PHASE_IDLE, 'no waypoints yet')
+            return
+        self.assist_planner.ceiling = self.ee_max[2] if self.enclosure_on else None
+        self.assist_planner.floor = self.ee_min[2] if self.enclosure_on else None
+        self.assist_planning = self.assist_planner.plan(
+            list(self.q_cmd), w, self.things, self._held_thing())
+        self._assist_set(assist.PHASE_PLANNING, f'working out the way to {w.object}')
+
+    def _advance_assist_plan(self):
+        """Run the leg planner for up to PLAN_BUDGET_S, as HOME's runs."""
+        deadline = time.monotonic() + PLAN_BUDGET_S
+        try:
+            while time.monotonic() < deadline:
+                next(self.assist_planning)
+            return
+        except StopIteration as done:
+            leg, why = done.value
+        self.assist_planning = None
+        w = self.assist.current
+        if leg is None:
+            self.assist.unreachable[w.id] = why
+            self.get_logger().warn(f'assisted mode: no way to {w.object}: {why}')
+            self._assist_set(assist.PHASE_BLOCKED, f'cannot get to {w.object}: {why}')
+            return
+        self.assist.unreachable.pop(w.id, None)
+        self.assist_leg = leg
+        self._assist_set(assist.PHASE_TRAVELLING, f'push forward to go to {w.object}')
+
+    def _tick_assist(self, axes):
+        """Along the leg as far as the stick says, through the same guard as every move."""
+        if self.assist_planning is not None:
+            self._advance_assist_plan()
+            return
+        leg = self.assist_leg
+        if leg is None:
+            return
+        a = max(-1.0, min(1.0, axes[AXIS_ASSIST]))
+        if abs(a) < ASSIST_DEADZONE:
+            return
+        s_before = leg.s
+        q_new = assist.advance(leg, a, [m * abs(a) for m in self.max_step])
+        if max(abs(x - y) for x, y in zip(q_new, self.q_cmd)) < 1e-12:
+            return
+        ok, why = self._body_ok(q_new, self.q_cmd)
+        if not ok:
+            leg.s = s_before
+            self._set_blocked(True)
+            self.get_logger().warn(f'assisted mode holding: {why}',
+                                   throttle_duration_sec=1.0)
+            return
+        self._set_blocked(False)
+        self._accept(q_new)
+        w = self.assist.current
+        if leg.arrived:
+            self._assist_set(assist.PHASE_ARRIVED,
+                             f'at {w.object}: press confirm if it is right')
+        else:
+            self._assist_set(assist.PHASE_TRAVELLING,
+                             f'on the way to {w.object}' if a > 0
+                             else f'backing away from {w.object}')
+
+    def _assist_confirm(self):
+        """Button 4: the waypoint is reached. A pick up closes the jaws, a put down opens them."""
+        if self.mode != MODE_ASSIST or self.assist_leg is None or not self.assist_leg.arrived:
+            self.get_logger().info('assisted mode: nothing to confirm until a waypoint is reached')
+            return
+        w = self.assist.current
+        grip = self.assist.confirm()
+        if grip:
+            self.gripper_command_pub.publish(String(data=grip))
+        self.get_logger().info(f'assisted mode: {w.action} at {w.object} confirmed'
+                               + (f', gripper {grip}' if grip else ''))
+        self._start_assist_leg()
+
+    def _assist_step(self, delta):
+        """Buttons 20 and 21: the previous or next waypoint becomes the target."""
+        if not self.assist.step(delta):
+            self.get_logger().info(f'assisted mode: no {"next" if delta > 0 else "previous"} '
+                                   'waypoint')
+            return
+        if self.mode == MODE_ASSIST:
+            self._start_assist_leg()
+        else:
+            self._publish_assist_state(force=True)
+
+    def _publish_assist_state(self, force=False):
+        """Announce the plan's state, latched, when any of it has changed."""
+        leg = self.assist_leg
+        msg = AssistState()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.active = self.mode == MODE_ASSIST
+        msg.paused = self.assist_paused
+        msg.target = self.assist.target
+        msg.phase = self.assist_phase
+        msg.progress = float(leg.progress) if leg is not None else 0.0
+        msg.message = self.assist_message
+        msg.ids = [w.id for w in self.assist.plan]
+        msg.status = self.assist.statuses()
+        msg.reasons = [self.assist.unreachable.get(w.id, '') for w in self.assist.plan]
+        msg.held = self.assist.held
+        key = (msg.active, msg.paused, msg.target, msg.phase, round(msg.progress, 2),
+               msg.message, tuple(msg.status), tuple(msg.reasons), msg.held)
+        if not force and key == self._assist_published:
+            return
+        self._assist_published = key
+        self.assist_state_pub.publish(msg)
 
     def _body_violation(self, q):
         """(metres, link, axis, side) of the worst link corner outside body_bounds."""

@@ -29,13 +29,14 @@ Rules, following gripper_teleop's where a magnet has the same question:
     falls back to this node's last command before any report has come.
   - stale /joy needs no rule: nothing here is a rate that could latch.
 """
+from arm_teleop.assist import GRIP_CLOSE, GRIP_OPEN, GRIPPER_COMMAND_TOPIC
 from arm_teleop.gripper_teleop import AXIS_GRIPPER, BUTTON_GRIPPER_TOGGLE
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from sensor_msgs.msg import Joy
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 
 # The axis acts when pushed past ACT and re-arms only back inside REARM, so a
 # trigger resting near a threshold cannot chatter.
@@ -57,6 +58,9 @@ class MagnetTeleop(Node):
                                  latched)
         self.create_subscription(Bool, '/arm_teleop/halted', self._on_halted,
                                  latched)
+        # Assisted mode's grasp step (D-053), as gripper_teleop takes it:
+        # 'close' is the magnet ON, 'open' OFF.
+        self.create_subscription(String, GRIPPER_COMMAND_TOPIC, self._on_command, 10)
         self.reported = None       # what the ESP32 last said, or None
         self.commanded = False     # what this node last asked for
         self.halted = False
@@ -93,6 +97,10 @@ class MagnetTeleop(Node):
         elif self.axis_armed and abs(axis) >= AXIS_ACT:
             self.axis_armed = False
             self._send(axis < 0.0)
+
+    def _on_command(self, msg: String):
+        if msg.data in (GRIP_CLOSE, GRIP_OPEN):
+            self._send(msg.data == GRIP_CLOSE)
 
     def _send(self, on):
         if self.halted:

@@ -350,3 +350,30 @@ def test_a_device_with_fewer_axes_and_buttons_does_nothing(gripper):
         gripper.joy(n_axes=6, n_buttons=7)
         gripper.tick()
     assert gripper.sent == []
+
+
+# --- assisted mode's open and close (D-053) --------------------------------
+
+def _command(gripper, word):
+    from std_msgs.msg import String
+    gripper.node._on_command(String(data=word))
+
+
+def test_assisted_close_and_open_run_the_full_stroke(gripper):
+    from arm_teleop.assist import GRIP_CLOSE, GRIP_OPEN
+    _command(gripper, GRIP_CLOSE)
+    assert gripper.settle()[-1] == pytest.approx(gripper.node.closed)
+    _command(gripper, GRIP_OPEN)
+    assert gripper.settle()[-1] == pytest.approx(gripper.node.open)
+
+
+def test_assisted_commands_obey_halt_and_refuse_other_words(gripper):
+    from arm_teleop.assist import GRIP_CLOSE
+    gripper.node._on_halted(Bool(data=True))
+    _command(gripper, GRIP_CLOSE)
+    assert gripper.node.goal is None
+    gripper.node._on_halted(Bool(data=False))
+    _command(gripper, 'squeeze')
+    assert gripper.node.goal is None
+    gripper.run(20)
+    assert gripper.sent == []

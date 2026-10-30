@@ -38,7 +38,7 @@ def frame(contract):
 
 def test_the_contract_knows_its_own_size(contract):
     assert contract.num_axes == 10
-    assert contract.num_buttons == 20
+    assert contract.num_buttons == 22   # 20 and 21 since D-053
 
 
 def test_an_axis_index_depends_on_the_mode(contract):
@@ -60,9 +60,10 @@ def test_buttons_do_not_depend_on_the_mode(contract):
 
 
 def test_the_reserved_buttons_are_flagged(contract):
-    for semantic in ('assisted_toggle', 'next_step', 'grasp'):
-        assert contract.is_reserved(semantic), semantic
-    assert not contract.is_reserved('halt')
+    assert contract.is_reserved('grasp')
+    # Assisted mode's own since D-053, so a layout may bind them.
+    for semantic in ('assisted_toggle', 'next_step', 'assist_prev', 'assist_next', 'halt'):
+        assert not contract.is_reserved(semantic), semantic
 
 
 def test_the_contract_carries_child_facing_wording(contract):
@@ -153,11 +154,11 @@ def test_pressing_the_same_button_twice_before_a_tick_is_one_press(frame):
 
 def test_an_unknown_button_is_refused(frame):
     assert frame.press('self_destruct') is False
-    assert frame.take_buttons() == [0] * 20
+    assert frame.take_buttons() == [0] * 22
 
 
 def test_a_frame_with_nothing_pressed_is_all_zeros(frame):
-    assert frame.take_buttons() == [0] * 20
+    assert frame.take_buttons() == [0] * 22
 
 
 def test_pending_presses_are_visible_before_the_tick(frame):

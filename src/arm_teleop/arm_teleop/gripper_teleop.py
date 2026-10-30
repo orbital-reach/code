@@ -52,6 +52,7 @@ enforce <effort> on a position-commanded joint (docs/gazebo-physics.md
 section 2), so closing on a rigid object pushes with unbounded force. The
 jaws open and close correctly; grasping a simulated object is follow-up work.
 """
+from arm_teleop.assist import GRIP_CLOSE, GRIP_OPEN, GRIPPER_COMMAND_TOPIC
 from arm_teleop.cartesian_teleop import (DEFAULT_JOINT_VELOCITY, GOAL_REACHED,
                                          JOINT_LIMIT_MARGIN,
                                          JOINT_SPEED_HEADROOM,
@@ -62,7 +63,7 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from sensor_msgs.msg import JointState, Joy
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from urdf_parser_py.urdf import URDF
 
@@ -147,6 +148,12 @@ class GripperTeleop(Node):
                              durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(Bool, '/arm_teleop/halted', self._on_halted,
                                  latched)
+        # Assisted mode's grasp step (D-053): cartesian_teleop says 'close'
+        # when a PICK UP is confirmed and 'open' for a PUT DOWN. The full
+        # stroke, as the toggle's, and halt stops it the same way. Reliable
+        # and volatile: one decision each, and never replayed to a restart.
+        self.create_subscription(String, GRIPPER_COMMAND_TOPIC,
+                                 self._on_command, 10)
 
         self.dt = 1.0 / TICK_RATE_HZ
         self.create_timer(self.dt, self._tick)
@@ -233,6 +240,20 @@ class GripperTeleop(Node):
         """
         if self.g_meas is not None:
             self.g_cmd = self.g_meas
+
+    def _on_command(self, msg: String):
+        """'open' or 'close', fully, from assisted mode (D-053)."""
+        word = str(msg.data)
+        if word not in (GRIP_OPEN, GRIP_CLOSE):
+            self.get_logger().warn(f'{GRIPPER_COMMAND_TOPIC}: "{word}" is not open or close')
+            return
+        if self.halted or self.g_cmd is None:
+            return
+        if self.goal is None and not self.holding:
+            self._reseed()
+        self.goal = self.open if word == GRIP_OPEN else self.closed
+        self.get_logger().info(f'gripper {"opening" if word == GRIP_OPEN else "closing"} '
+                               '(assisted)')
 
     def _toggle(self):
         if self.halted or self.g_cmd is None:

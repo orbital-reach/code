@@ -32,7 +32,7 @@ version: 1
 # working and simply never asks for the ones it lacks. See _on_joy's padding
 # and _pressed's out-of-range default.
 num_axes: 10
-num_buttons: 20
+num_buttons: 22
 
 # --- axes ------------------------------------------------------------------
 # `modes` maps a mode name to the semantic that index carries in that mode.
@@ -44,6 +44,8 @@ axes:
       CARTESIAN: linear_x
       HEAD: linear_x
       JOINT_EDIT: joint_jog
+      # Along the planned leg to the current waypoint (+), or back (-) (D-053).
+      ASSIST: assist_along
 
   - index: 1
     label: Left / right
@@ -127,18 +129,17 @@ buttons:
     label: Free aim
 
   # Buttons 3-5 were reserved for assisted mode long before the station
-  # existed (arm_teleop_README.md), and the mission step-advance is intended
-  # to land on button 4 as reserved. They are listed so that nothing else
-  # claims them, and so a panel can grey them out rather than omit them.
+  # existed (arm_teleop_README.md). 3 and 4 are its own since 2026-10-29
+  # (D-053, docs/assisted-mode.md): 3 goes along the plan or pauses it to fly
+  # by hand, 4 confirms the waypoint reached. 5 stays reserved: there the
+  # confirm is the grasp.
   - index: 3
     semantic: assisted_toggle
     label: Manual / assisted
-    reserved: true
 
   - index: 4
     semantic: next_step
-    label: Next step
-    reserved: true
+    label: Waypoint reached
 
   - index: 5
     semantic: grasp
@@ -215,3 +216,13 @@ buttons:
   - index: 19
     semantic: speed_fastest
     label: Fastest
+
+  # Assisted mode (D-053): the previous or the next waypoint becomes the
+  # target, at any time, in assisted mode or not.
+  - index: 20
+    semantic: assist_prev
+    label: Previous waypoint
+
+  - index: 21
+    semantic: assist_next
+    label: Next waypoint

@@ -156,7 +156,7 @@ def test_the_panel_keeps_sending_when_nothing_is_held(panel):
     """Going quiet would read as CONTROLS UNPLUGGED in the log strip."""
     axes, buttons = sent(panel)
     assert axes == [0.0] * 10
-    assert buttons == [0] * 20
+    assert buttons == [0] * 22
 
 
 # --- buttons are edges -----------------------------------------------------
@@ -548,7 +548,7 @@ def test_a_collapsed_panel_still_sends(panel):
     panel.set_collapsed(True)
     axes, buttons = sent(panel)
     assert axes == [0.0] * 10
-    assert buttons == [0] * 20
+    assert buttons == [0] * 22
 
 
 def test_collapsing_is_announced(panel):

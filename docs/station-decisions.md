@@ -3003,8 +3003,12 @@ move to arm". `docs/assisted-mode.md`.
 - **Drawn in the ARM VIEW** by the station's bridge, as the stars are
   (`ros/object_markers.py`): each message replaces the drawing, 2 s of
   silence clears it.
-- **The planner comes next**, and only through `/joy` (buttons 3-5,
-  reserved for it: contracts section 2).
+- **The motion is teleop's** (stage 1, 2026-10-29): a new ASSIST mode in
+  `cartesian_teleop`, so the arm still has one commander and every step
+  goes through its guard. The station sends the plan; `/joy` 3 and 4,
+  reserved for this, go in and confirm; 20 and 21 are new, for previous and
+  next. The operator's design, and what was filled in: `assisted-mode.md`
+  s3.
 
 **Rejected:** reading `SceneState` in the planner (it is the twin's, and the
 real arm has no twin to say it); one topic per object (a list says what is

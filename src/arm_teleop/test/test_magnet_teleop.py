@@ -103,3 +103,13 @@ def test_a_halt_ignores_presses_and_does_not_switch_it_off(magnet):
 def test_a_short_joy_message_is_not_a_press(magnet):
     magnet.node._on_joy(Joy(buttons=[1, 1], axes=[-1.0]))
     assert magnet.sent == []
+
+
+def test_assisted_close_is_on_and_open_is_off(magnet):
+    """D-053: assisted mode's grasp step, through the same _send as a press."""
+    from arm_teleop.assist import GRIP_CLOSE, GRIP_OPEN
+    from std_msgs.msg import String
+    magnet.node._on_command(String(data=GRIP_CLOSE))
+    magnet.node._on_command(String(data=GRIP_OPEN))
+    magnet.node._on_command(String(data='squeeze'))
+    assert magnet.sent == [True, False]

@@ -4,8 +4,10 @@
 > topic `/objects`, fed by the twin's truth, checked live on a private twin
 > with Block Tower Training; its drawing in the ARM VIEW, tested offscreen
 > (the markers built from a live message), **not yet seen in the station's
-> RViz**. **FORWARD-LOOKING INTENT**: everything from section 3 on, the
-> waypoints and the tag-fed `/objects` for the real arm.
+> RViz**; and stage 1, teleop's ASSIST mode (section 6), flown end to end
+> through `/joy` on the station's mock stack and a private twin. **Nothing
+> in the GUI drives it yet.** **FORWARD-LOOKING INTENT**: stages 2 to 5, and
+> the tag-fed `/objects` for the real arm.
 
 *D-053, started 2026-10-29.*
 
@@ -135,3 +137,68 @@ In the operator's words, cut to the requirements:
 The tag localiser above; the overhead camera's place in the enclosure
 (an anchor tag); the arm camera's mount checked with a tag at a known spot;
 and each first motion only with the operator's written go-ahead.
+
+## 6. Stage 1: teleop's ASSIST mode (built 2026-10-29)
+
+`arm_teleop/assist.py` (the legs and the waypoint bookkeeping, pure, against
+callables) and `cartesian_teleop`'s new `ASSIST` mode, which wires it to
+`/joy`, its IK and its enclosure guard.
+
+| Topic | Type | Who | What |
+|---|---|---|---|
+| `/arm_teleop/assist/plan` | `arm_interfaces/AssistPlan`, latched | the station (stage 2) | the waypoints in visiting order: id, object, `move_to` / `pick_up` / `put_down` |
+| `/arm_teleop/assist/state` | `arm_interfaces/AssistState`, latched | teleop | active, paused, target, phase, progress along the leg, a line for the operator, each waypoint's status and why, what is held |
+| `/arm_teleop/gripper_command` | `std_msgs/String`, volatile | teleop | `close` on a confirmed PICK UP, `open` on a PUT DOWN; gripper_teleop runs the full stroke, magnet_teleop switches ON / OFF; halt stops either |
+| `/joy` button 3 | | | into ASSIST from flying (with a plan), or back out: paused |
+| `/joy` button 4 | | | confirm the waypoint reached (only when arrived) |
+| `/joy` buttons 20, 21 | | | the previous / next waypoint becomes the target, at any time |
+| `/joy` axis 0, in ASSIST | | | forward along the leg, back along it; full deflection is each joint's step ceiling at the speed level |
+
+**A waypoint id is never given to another waypoint**: a reused one
+inherits "reached" (the message says so). Found by a probe that reused id 1.
+
+**How a leg is made, and what it was measured to need** (the station's
+description: flexible gripper, the real arm camera, tcp; the enclosure on):
+
+- **Pointing straight down reaches only so high**: at 0.2 m out, up to
+  about 0.14-0.15 m (measured on the URDF). So the travel height is only
+  what clears the tallest top, and what is carried, by `TRAVEL_CLEAR`
+  (0.03 m), never "as high as the tool started": the screen arm starts with
+  the tcp at 0.207 m, and the first version planned nothing from there.
+- **From a tool aimed forward**, the IK cannot find "pointing down" in one
+  jump from where the arm is: the planner also tries HOME, 16 seeded
+  restarts and the box's four jaw turns, and keeps the answer nearest the
+  arm's joints. From a tool already pointing down (after a grasp), the rise
+  and the crossing are straight lines.
+- **The joint-space way there keeps the tcp over the things**, not only the
+  walls inside: from one start (found by search, `test_assist.py`'s
+  `DIPPING_START`) the walls alone let it sweep down to 0.0687 m; with the
+  rule, 0.0977 m. **Only the tcp and what it carries**: the links and jaws
+  are not checked against the things. On the real arm that wants more.
+- **The final drop goes as far as the guard allows**: the guard takes the
+  jaws' worst case over their swing, so with the tcp at 0.05 m a finger is
+  4.9 mm through the 0.02 m floor. A PICK UP stopped at tcp 0.055 m, inside
+  the block (0.035-0.065 m); one that cannot get `MIN_GRIP_DEPTH` (8 mm,
+  ESTIMATED) inside a thing's top is refused, as a 60 mm block standing on
+  the table is. A PUT DOWN may stop up to `MAX_DROP` (15 mm, ESTIMATED)
+  above exact; it stopped 0.5 mm above.
+
+**Flown end to end** (2026-10-29, `ROS_DOMAIN_ID=94`, localhost only; the
+station's mock stack from `arm_stack.sh`'s tool args with `keyboard:=false`,
+and `twin.launch.xml` in its own partition with Block Tower Training): a
+script that only sent the plan and `/joy`, as a student's controls would.
+Leg 1 planned in 0.4 s and arrived after 6.8 s of full stick; button 4: the
+gripper closed and the twin logged "picked up red_block". Leg 2 arrived
+after 11.8 s; button 4: the gripper opened, the twin logged "let go of
+red_block", and the block stood at (0.170, -0.110, 0.050), on the pad (its
+top is 0.035 m). Both waypoints `reached`, phase `done`. The rig's first run
+toggled button 3 twice: `robot.launch.xml` starts `keyboard_teleop` unless
+told not to, and its all-zero `/joy` interleaved with the script's held
+button, making extra rising edges. Any second `/joy` publisher does that.
+
+**Tests**: `test_assist.py`, 24: the stepping, the bookkeeping, and a live
+node on the station's description with the scene's things. Eight negative
+controls on a copy: seven caught after three new tests (the right start for
+the over-the-things rule, a too-tall block, a floor raised mid-leg); the
+eighth, a second "stop at the waypoint" in the tick, was a duplicate of the
+one in `advance()`, and was removed. Gripper and magnet: 3 more.
