@@ -37,6 +37,12 @@ rule). A tap on a green one is a scan: `scan_made` carries it to the card
 window (`ui/object_card.py`). `scan()` is the plain method, and the tap is
 one caller of it, as with `swap()`. The outlines are drawn on the scaled copy, after the flip, so
 they turn with the picture.
+
+**A right-click on a thing makes it a waypoint (D-053, stage 3).** A
+SIMULATION view outlines what it shows (cameras/things.py, from the twin), a
+real one its printed tags; right-clicking one asks for its menu
+(`object_menu_requested`), which the cameras view builds from PATH's list.
+A thing with waypoints wears their numbers, in their purposes' colours.
 """
 
 import time
@@ -49,6 +55,7 @@ from PyQt5.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFrame,
                              QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 from arm_station.cameras import tags as tag_views
+from arm_station.cameras import things as thing_views
 from arm_station.cameras.registry import GROUP_CAMERAS, GROUP_SIMULATION
 from arm_station.power import sequence as power
 from arm_station.ui.theme import PALETTE
@@ -151,6 +158,15 @@ TAG_READY_SUFFIX = '  -  TAP TO SCAN'
 TAG_LABEL_MIN_WIDTH = 240
 # Slack round a green box for a finger, in screen pixels.
 TAG_HIT_SLACK = 12
+# Things in a SIMULATION view (D-053): a dark dashed outline, until a
+# waypoint colours it; the waypoints' numbers on a disc of the purpose's
+# colour. Dark, not the theme's text: the sim's floor is light grey, and a
+# faint white line on it could not be seen (2026-10-29, a live twin).
+THING_COLOUR = QColor(PALETTE['bg_deep'])
+THING_COLOUR.setAlpha(170)
+PURPOSE_COLOURS = {'move_to': QColor(PALETTE['accent']), 'pick_up': QColor(PALETTE['warn']),
+                   'put_down': QColor(PALETTE['ok'])}
+BADGE_SIZE = 20
 
 
 class CameraTile(QFrame):
@@ -164,6 +180,9 @@ class CameraTile(QFrame):
     clicked = pyqtSignal(str)
     # (camera id, tag number): a tap landed on a green tag's box.
     tag_clicked = pyqtSignal(str, int)
+    # (camera id, thing's /objects name, its kind, the click's global QPoint):
+    # a right-click on a thing or a tag (D-053).
+    object_menu_requested = pyqtSignal(str, str, str, object)
     enlarge_toggled = pyqtSignal(str)
     # (dragged camera id, the camera it was dropped on)
     dropped_on = pyqtSignal(str, str)
@@ -185,6 +204,13 @@ class CameraTile(QFrame):
         self._tags_at = None
         self._clock = time.monotonic
         self._hits = []
+        # What the view shows (cameras/things.py) and when it said so; the
+        # waypoints' numbers on each thing; and where each was drawn, for a
+        # right-click: (polygon in label pixels, name, kind).
+        self._things = None
+        self._things_at = None
+        self._badges = {}
+        self._regions = []
         # Both ends of a drag: every tile can be picked up and every tile can
         # be dropped onto, which is what makes "swap" the only operation.
         self.setAcceptDrops(True)
@@ -288,6 +314,7 @@ class CameraTile(QFrame):
         self._image = None
         self._state = STANDBY_TEXT
         self._tags = None
+        self._things = None
         self._render()
 
     def set_tags(self, view, ready=frozenset(), names=None, held=frozenset()) -> None:
@@ -327,6 +354,35 @@ class CameraTile(QFrame):
             text += TAG_READY_SUFFIX
         return text
 
+    def set_things(self, view) -> None:
+        """What things the view shows, and where (cameras.things.ThingsView)."""
+        self._things = view
+        self._things_at = self._clock()
+        self._render()
+
+    def set_badges(self, badges) -> None:
+        """{thing's name: ((number, action), ...)}: the waypoints at each thing."""
+        self._badges = dict(badges)
+        self._render()
+
+    def shown_things(self) -> tuple:
+        """The names outlined now."""
+        if not self._things_fresh():
+            return ()
+        return tuple(t.name for t in self._things.things)
+
+    def thing_at(self, pos):
+        """(name, kind) of the thing or tag under a point in the tile, or None."""
+        here = QPointF(pos) - QPointF(self.picture.pos())
+        for polygon, name, kind in self._regions:
+            if polygon.containsPoint(here, Qt.OddEvenFill):
+                return name, kind
+        return None
+
+    def _things_fresh(self) -> bool:
+        return (self._things is not None and self._image is not None
+                and self._clock() - self._things_at <= tag_views.TAGS_STALE_S)
+
     def _tags_fresh(self) -> bool:
         return (self._tags is not None and self._image is not None
                 and self._clock() - self._tags_at <= tag_views.TAGS_STALE_S)
@@ -341,7 +397,18 @@ class CameraTile(QFrame):
         self._render()
 
     def mousePressEvent(self, event):                            # noqa: N802
-        self._press_at = event.pos()
+        # The left button only: a right-click is the thing's menu (D-053),
+        # and must not also bring a thumbnail up.
+        if event.button() == Qt.LeftButton:
+            self._press_at = event.pos()
+
+    def contextMenuEvent(self, event):                           # noqa: N802
+        hit = self.thing_at(event.pos())
+        if hit is None:
+            super().contextMenuEvent(event)
+            return
+        event.accept()
+        self.object_menu_requested.emit(self.camera_id, hit[0], hit[1], event.globalPos())
 
     def mouseMoveEvent(self, event):                             # noqa: N802
         """Start a drag once the pointer has actually travelled.
@@ -397,6 +464,7 @@ class CameraTile(QFrame):
 
     def _render(self) -> None:
         self._hits = []
+        self._regions = []
         if self._image is None:
             self.picture.setPixmap(QPixmap())
             self.picture.setText(self._state or STANDBY_TEXT)
@@ -407,6 +475,7 @@ class CameraTile(QFrame):
             if self._flipped:
                 # A half turn is exact, so no smoothing is wanted.
                 scaled = scaled.transformed(UPSIDE_DOWN, Qt.FastTransformation)
+            self._draw_things(scaled)
             self._draw_tags(scaled)
             self.picture.setText('')
             self.picture.setPixmap(scaled)
@@ -469,7 +538,74 @@ class CameraTile(QFrame):
                 hit = box.adjusted(-TAG_HIT_SLACK, -TAG_HIT_SLACK,
                                    TAG_HIT_SLACK, TAG_HIT_SLACK)
                 self._hits.append((hit.translated(ox, oy), tag.id))
+            # Any tag seen can be right-clicked into a waypoint (D-053).
+            name = thing_views.tag_object(tag.id)
+            region = outline.boundingRect().adjusted(-TAG_HIT_SLACK, -TAG_HIT_SLACK,
+                                                     TAG_HIT_SLACK, TAG_HIT_SLACK)
+            self._regions.append((QPolygonF(region.translated(ox, oy)), name, 'object'))
+            self._draw_badges(painter, outline.boundingRect(), self._badges.get(name, ()))
         painter.end()
+
+    def _draw_things(self, pixmap) -> None:
+        """Outline what the view shows, waypoints' numbers on it, and note where for a right-click."""
+        if not self._things_fresh() or not self._things.things or not self._things.width:
+            return
+        sw, sh = pixmap.width(), pixmap.height()
+        sx, sy = sw / self._things.width, sh / max(self._things.height, 1)
+        ox = (self.picture.width() - sw) / 2.0
+        oy = (self.picture.height() - sh) / 2.0
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        font = QFont(painter.font())
+        font.setPixelSize(11)
+        font.setBold(True)
+        painter.setFont(font)
+        # Nearest last, so the nearest thing is drawn over and found first.
+        nearest_first = sorted(self._things.things, key=lambda t: t.distance)
+        for thing in reversed(nearest_first):
+            points = []
+            for u, v in thing.outline:
+                x, y = u * sx, v * sy
+                if self._flipped:
+                    x, y = sw - x, sh - y
+                points.append(QPointF(x, y))
+            outline = QPolygonF(points)
+            badges = self._badges.get(thing.name, ())
+            colour = PURPOSE_COLOURS.get(badges[0][1], THING_COLOUR) if badges else THING_COLOUR
+            pen = QPen(colour, 2 if badges else 1)
+            if not badges:
+                pen.setStyle(Qt.DashLine)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            painter.drawPolygon(outline)
+            self._draw_badges(painter, outline.boundingRect(), badges)
+        painter.end()
+        for thing in nearest_first:
+            points = []
+            for u, v in thing.outline:
+                x, y = u * sx, v * sy
+                if self._flipped:
+                    x, y = sw - x, sh - y
+                points.append(QPointF(x + ox, y + oy))
+            self._regions.append((QPolygonF(points), thing.name, thing.kind))
+
+    def _draw_badges(self, painter, box, badges) -> None:
+        """The waypoints' numbers above a thing, each on its purpose's colour."""
+        if not badges:
+            return
+        left = box.center().x() - len(badges) * (BADGE_SIZE + 2) / 2.0
+        top = max(box.top() - BADGE_SIZE - 3, 0)
+        font = QFont(painter.font())
+        font.setPixelSize(12)
+        font.setBold(True)
+        painter.setFont(font)
+        for k, (number, action) in enumerate(badges):
+            disc = QRectF(left + k * (BADGE_SIZE + 2), top, BADGE_SIZE, BADGE_SIZE)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(PURPOSE_COLOURS.get(action, THING_COLOUR))
+            painter.drawEllipse(disc)
+            painter.setPen(QColor(PALETTE['bg_deep']))
+            painter.drawText(disc, Qt.AlignCenter, str(number))
 
 
 class CamerasPanel(QWidget):
@@ -495,6 +631,8 @@ class CamerasPanel(QWidget):
     # PATH, the assisted-mode waypoints beside the grid, shown or hidden
     # (D-053). The view holds the panel; this only has the button.
     path_toggled = pyqtSignal(bool)
+    # A tile's right-click on a thing (D-053): its CameraTile signal, passed on.
+    object_menu_requested = pyqtSignal(str, str, str, object)
 
     def __init__(self, cameras=(), grid_slots=DEFAULT_GRID_SLOTS, parent=None,
                  tag_names=None):
@@ -527,6 +665,7 @@ class CamerasPanel(QWidget):
             tile = CameraTile(camera)
             tile.clicked.connect(self._on_tile_clicked)
             tile.tag_clicked.connect(self._on_tag_clicked)
+            tile.object_menu_requested.connect(self.object_menu_requested)
             tile.enlarge_toggled.connect(self.toggle_enlarged)
             tile.dropped_on.connect(self._on_dropped)
             self._tiles[camera.id] = tile
@@ -803,6 +942,24 @@ class CamerasPanel(QWidget):
         self.swap(dragged, target)
 
     # --- printed tags (D-052) --------------------------------------------
+
+    def set_things(self, camera_id: str, view) -> None:
+        """What a view shows, and where (cameras.things.ThingsView)."""
+        tile = self._tiles.get(camera_id)
+        if tile is not None:
+            tile.set_things(view)
+
+    def set_waypoints(self, waypoints) -> None:
+        """PATH's list (assist.waypoints.Waypoint): each thing wears its numbers."""
+        badges = {}
+        for number, w in enumerate(waypoints, start=1):
+            badges.setdefault(w.object, []).append((number, w.action))
+        for tile in self._tiles.values():
+            tile.set_badges({k: tuple(v) for k, v in badges.items()})
+
+    @property
+    def tag_names(self) -> dict:
+        return dict(self._tag_names)
 
     def set_tag_names(self, names) -> None:
         """Tag number -> name, from arm_vision's tags.yaml (cameras/tags.load_names)."""

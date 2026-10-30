@@ -15,6 +15,10 @@ cleared, so a stopped feeder does not leave things floating where they were.
 Colours: the object's own; a held one is outlined green; a measured one (a
 tag, error_m > 0) is drawn a little see-through, since its place is a
 measurement and not the truth.
+
+**PATH's waypoints are drawn too** (D-053, stage 3): a disc over each one's
+thing in its purpose's colour, its number on it, stacked when a thing has
+more than one.
 """
 
 from geometry_msgs.msg import Point, Pose, Vector3
@@ -98,6 +102,55 @@ def object_markers(objects):
         label.scale.z = LABEL_HEIGHT
         label.color = LABEL_COLOUR
         out.markers.append(label)
+    return out
+
+
+# PATH's waypoints over their things (D-053), the station's purpose colours.
+WAYPOINT_COLOURS = {'move_to': ColorRGBA(r=0.22, g=0.74, b=0.97, a=1.0),
+                    'pick_up': ColorRGBA(r=0.98, g=0.75, b=0.14, a=1.0),
+                    'put_down': ColorRGBA(r=0.29, g=0.87, b=0.5, a=1.0)}
+WAYPOINT_SIZE = 0.022
+WAYPOINT_GAP = 0.035
+WAYPOINT_NUMBER = ColorRGBA(r=0.02, g=0.03, b=0.06, a=1.0)
+
+
+def waypoint_markers(objects, waypoints):
+    """Markers for PATH's waypoints (assist.waypoints.Waypoint) over their things."""
+    out = []
+    by_name = {o.name: o for o in objects.objects}
+    stacked = {}
+    for number, w in enumerate(waypoints, start=1):
+        obj = by_name.get(w.object)
+        if obj is None:
+            continue
+        k = stacked.get(w.object, 0)
+        stacked[w.object] = k + 1
+        z = (obj.pose.position.z + obj.size.z / 2.0 + LABEL_GAP + LABEL_HEIGHT
+             + WAYPOINT_GAP * (k + 1))
+        disc = Marker()
+        disc.header = objects.header
+        disc.ns = 'waypoints'
+        disc.id = 2 * number
+        disc.action = Marker.ADD
+        disc.type = Marker.SPHERE
+        disc.pose.position.x = obj.pose.position.x
+        disc.pose.position.y = obj.pose.position.y
+        disc.pose.position.z = z
+        disc.pose.orientation.w = 1.0
+        disc.scale = Vector3(x=WAYPOINT_SIZE, y=WAYPOINT_SIZE, z=WAYPOINT_SIZE)
+        disc.color = WAYPOINT_COLOURS.get(w.action, LABEL_COLOUR)
+        label = Marker()
+        label.header = objects.header
+        label.ns = 'waypoints'
+        label.id = 2 * number + 1
+        label.action = Marker.ADD
+        label.type = Marker.TEXT_VIEW_FACING
+        label.text = str(number)
+        label.pose = Pose(position=Point(x=disc.pose.position.x, y=disc.pose.position.y,
+                                         z=z + WAYPOINT_SIZE), orientation=disc.pose.orientation)
+        label.scale.z = LABEL_HEIGHT
+        label.color = LABEL_COLOUR
+        out += [disc, label]
     return out
 
 

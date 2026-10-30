@@ -206,6 +206,13 @@ class WaypointsPanel(QFrame):
         self._changed(waypoint_id)
         return True
 
+    def remove(self, waypoint_id) -> bool:
+        """Take one waypoint away, by id (a tile's right-click calls this)."""
+        if not self.list.remove(waypoint_id):
+            return False
+        self._changed(self.selected_id())
+        return True
+
     def delete_selected(self) -> bool:
         w = self.selected_id()
         if w is None:

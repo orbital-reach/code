@@ -469,6 +469,9 @@ def main(argv=None) -> int:
         bridge.assist_state.connect(path.set_state)
         path.plan_changed.connect(bridge.publish_assist_plan)
         path.press_requested.connect(panel.press)
+        # Right-clicking a thing in a view (D-053, stage 3): what each SIMULATION
+        # view shows, from the twin.
+        bridge.camera_things.connect(cameras_panel.set_things)
         # The simulation views (D-019). Offered wherever Gazebo is installed;
         # shown from a running simulator if there is one, and otherwise from
         # a twin the station starts on the flip and stops on the flip back -

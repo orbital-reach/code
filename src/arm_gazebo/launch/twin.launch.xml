@@ -75,6 +75,13 @@
        turned into /objects, the topic the real arm's cameras will fill. -->
   <node pkg="arm_gazebo" exec="sim_objects.py" name="sim_objects" output="log"/>
 
+  <!-- Where each thing is in each view (D-053, stage 3): what a right-click
+       on a SIMULATION tile lands on. The twin's own URDF, for its views'
+       cameras and lenses. -->
+  <node pkg="arm_gazebo" exec="sim_view_objects.py" name="sim_view_objects" output="log">
+    <param name="robot_description" type="str" value="$(var twin_urdf)"/>
+  </node>
+
   <!-- One bridge process for all six views, not one each as sim.launch.xml
        has: this starts on a click, so the fewer processes it waits on the
        better. LAZY, so a view renders only while the station subscribes. -->

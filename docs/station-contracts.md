@@ -82,6 +82,9 @@ station and are claimed since 2026-10-29; **button 5** = grasp stays reserved.
 The plan and its state are `/arm_teleop/assist/plan` and
 `/arm_teleop/assist/state` (`arm_interfaces/AssistPlan`, `AssistState`, both
 latched), and the gripper's open/close from it `/arm_teleop/gripper_command`.
+Where things are in a camera's picture: `/cameras/<id>/objects`
+(`arm_interfaces/ObjectsInView`), from `arm_gazebo`'s `sim_view_objects` for
+the twin's views (`docs/assisted-mode.md` s8).
 
 ## 3. New contracts the station publishes
 

@@ -54,6 +54,7 @@ Visualization Manager:
     Namespaces:
       object_labels: true
       objects: true
+      waypoints: true
     Topic:
       Depth: 1
       Durability Policy: Volatile

@@ -20,6 +20,8 @@ from arm_station.ui.log_strip import LogStrip
 from arm_station.ui.mission_panel import MissionPanel
 from arm_station.ui.rviz_view import EmbeddedRvizView
 from arm_station.ui.shutdown_page import ShutdownButton
+from arm_station.assist import waypoints as wp
+from arm_station.cameras import things as thing_views
 from arm_station.ui.waypoints_panel import WaypointsPanel
 
 
@@ -45,6 +47,10 @@ class CamerasView(QWidget):
         self.waypoints.setFixedWidth(WAYPOINTS_WIDTH)
         self.waypoints.setVisible(False)
         self.panel.path_toggled.connect(self.waypoints.setVisible)
+        # Right-click a thing to make it a waypoint (D-053, stage 3); the
+        # things wear the list's numbers.
+        self.panel.object_menu_requested.connect(self._on_object_menu)
+        self.waypoints.plan_changed.connect(self.panel.set_waypoints)
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -55,6 +61,38 @@ class CamerasView(QWidget):
     def show_path(self, shown=True) -> None:
         """Open (or shut) PATH, as its button does, and light the button."""
         self.panel.path_button.setChecked(shown)
+
+    def thing_label(self, name: str) -> str:
+        """A thing's name as a child reads it: a tag's from tags.yaml, else its own."""
+        tag = thing_views.tag_of(name)
+        if tag is not None:
+            from arm_station.cameras import tags as tag_views
+            return tag_views.label(tag, self.panel.tag_names)
+        return wp.label(name)
+
+    def menu_entries(self, name: str, kind: str) -> list:
+        """(text, do) for a right-click on `name`: the purposes it can have, and its waypoints to remove."""
+        label = self.thing_label(name)
+        out = [(f'{wp.ACTION_WORDS[action]} {label}',
+                lambda a=action: self.add_waypoint(name, a))
+               for action in self.waypoints.list.actions_for(kind, name)]
+        for number, w in enumerate(self.waypoints.list.items, start=1):
+            if w.object == name:
+                out.append((f'Remove waypoint {number} ({wp.ACTION_WORDS[w.action].lower()})',
+                            lambda i=w.id: self.waypoints.remove(i)))
+        return out
+
+    def add_waypoint(self, name: str, action: str):
+        """Add a waypoint at the end of PATH, and open PATH to show it."""
+        w = self.waypoints.add(name, action)
+        self.show_path(True)
+        return w
+
+    def _on_object_menu(self, camera_id, name, kind, where) -> None:
+        menu = QMenu(self)
+        for text, do in self.menu_entries(name, kind):
+            menu.addAction(text).triggered.connect(lambda _=False, do=do: do())
+        menu.exec_(where)
 
     def set_frame(self, camera_id, image) -> None:
         self.panel.set_frame(camera_id, image)

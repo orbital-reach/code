@@ -7,9 +7,10 @@
 > RViz**; stage 1, teleop's ASSIST mode (section 6), flown end to end
 > through `/joy` on the station's mock stack and a private twin; and stage
 > 2, PATH in the cameras window (section 7), offscreen-tested and checked
-> against a live teleop, **not yet used from the desktop icon**.
-> **FORWARD-LOOKING INTENT**: stages 3 to 5, and the tag-fed `/objects` for
-> the real arm.
+> against a live teleop; and stage 3, right-clicking things in the camera
+> views (section 8), checked against a private twin's own pictures. Stages 2
+> and 3 **not yet used from the desktop icon**. **FORWARD-LOOKING INTENT**:
+> stages 4 and 5, and the tag-fed `/objects` for the real arm.
 
 *D-053, started 2026-10-29.*
 
@@ -268,3 +269,51 @@ Far away" unreachable, "far_away is not where anything can see it".
 **Tests**: `test_waypoints_panel.py`, 15 (the bridge's plan with its
 publisher stubbed: a real latched plan on the station's own domain would
 land in a running station's teleop). The station suite: 2180 passed.
+
+## 8. Stage 3: right-click a thing in a camera view (built 2026-10-29)
+
+**How to use it:** on the cameras window's SIMULATION side, every thing of
+the scene has a dark dashed outline; right-click one for a menu of what it
+can be (Move to, Pick up, Put down on) and, if it has waypoints already,
+"Remove waypoint N". Choosing adds it at the end of PATH and opens PATH. A
+thing with waypoints wears their numbers, on discs of their purposes'
+colours, in every view; so does the ARM VIEW, stacked over the thing. On
+the CAMERAS side the same works on any printed tag a tile has outlined
+(D-052), as the thing `tag_<n>`, named from `tags.yaml`; until a tag
+localiser puts tags on `/objects`, teleop marks such a waypoint unreachable.
+
+- **Where things are in a SIMULATION picture**:
+  `arm_gazebo/scripts/sim_view_objects.py`, started with every twin. From
+  the twin's own description, each view's optical frame and lens (its
+  Gazebo sensor's `horizontal_fov`, width and height: a pinhole with fx =
+  width / (2 tan(hfov / 2))); from `/joint_states`, where the moving arm
+  camera is; from `SceneState`, every thing's box. It publishes
+  `/cameras/<id>/objects` (`arm_interfaces/ObjectsInView`) for each of the
+  six views at 10 Hz: each thing's outline, the hull of its box's corners,
+  and its distance. Nothing hides anything: an outline is drawn through the
+  arm. The lens is the description's, not `camera_info`, which would make
+  Gazebo render a view for nobody.
+- **Checked by eye against Gazebo's own pictures** (2026-10-29, a private
+  twin, domain 95): one frame from the overhead, front-left and arm cameras
+  with the outlines drawn on, and every outline sat on its thing. The arm
+  camera's first frame did not match: it was taken before the twin's arm
+  had reached the pose sent, while the outlines used that pose. After a 6 s
+  wait it matched too.
+- **Then the real cameras window and bridge** on the same twin, switched to
+  SIMULATION: the front-left tile showed all seven things; "Pick up Red
+  block" and "Put down on Pad" from the menu's own entries put 1 (yellow)
+  on the red block and 2 (green) on the pad in all six views, and PATH read
+  "1. Pick up Red block", "2. Put down on Pad". The first outline colour,
+  a faint white, could not be seen on the sim's light floor; it is a dark
+  dashed line now.
+- **A right-click is not a tap**: only the left button starts a press, so a
+  right-click on a thumbnail opens the menu without bringing it up. Where
+  two things overlap the nearer one is found.
+
+**Tests**: `arm_gazebo/test/test_sim_view_objects.py` 8 (the pinhole, the
+hull, the twin's six views, the overhead view's things); the station's
+`test_waypoint_picking.py` 11. Seven negative controls on a copy, each
+caught, one only after its test was made to count the outline's colour
+apart from the badge's. Station suite 2190 + 1 after a fix: the bridge
+kept PATH's plan only from `start()`, so a plan sent before it would have
+raised; it is set in the constructor now.

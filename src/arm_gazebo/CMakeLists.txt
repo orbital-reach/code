@@ -110,6 +110,7 @@ install(PROGRAMS
   scripts/scene_object_markers.py
   scripts/sim_scenes.py
   scripts/sim_objects.py
+  scripts/sim_view_objects.py
   scripts/twin_description.py
   scripts/twin_follower.py
   scripts/twin_scene.py

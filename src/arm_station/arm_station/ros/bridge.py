@@ -22,10 +22,11 @@ from std_msgs.msg import Bool, Empty, String
 from visualization_msgs.msg import MarkerArray
 
 from arm_interfaces.msg import (AssistPlan, AssistState, AssistWaypoint, LightScene,
-                                SceneObjects, TagDetections)
+                                ObjectsInView, SceneObjects, TagDetections)
 from arm_station.cameras import registry as camera_registry
 from arm_station.assist import waypoints as assist_plan
 from arm_station.cameras import tags as tag_views
+from arm_station.cameras import things as thing_views
 from arm_station.cameras.scene import SIM_SCENE_TOPIC
 from arm_station.control import joints as arm_joints
 from arm_station.health import codes
@@ -129,6 +130,9 @@ class StationBridge(QObject):
     # AssistState as an assist.waypoints.PlanState.
     objects_changed = pyqtSignal(object)
     assist_state = pyqtSignal(object)
+    # (camera id, cameras.things.ThingsView): the things a SIMULATION view
+    # shows, and where, from sim_view_objects (D-053, stage 3).
+    camera_things = pyqtSignal(str, object)
     # A code from power/sequence.py, as camera_pi_power reports it.
     camera_pi_power_changed = pyqtSignal(str)
     # A code from power/arm_sequence.py, as arm_power reports it.
@@ -168,6 +172,12 @@ class StationBridge(QObject):
         # Cameras already complained about, so a feed we cannot draw says so
         # once instead of once per frame at 30 Hz.
         self._undrawable = set()
+        # Assisted mode (D-053): the things last on /objects and PATH's plan,
+        # for the ARM VIEW's markers. Here, not in start(): a plan may be sent
+        # before the bridge is up.
+        self._object_names = None
+        self._last_objects = None
+        self._plan = ()
         self._node = None
         self._executor = None
         self._thread = None
@@ -363,7 +373,6 @@ class StationBridge(QObject):
         self._node.create_subscription(
             SceneObjects, object_markers.OBJECTS_TOPIC, self._on_objects, 1)
         self._node.create_timer(0.5, self._check_objects)
-        self._object_names = None
         # Assisted mode's plan (D-053): the station's list, whole, latched so
         # a teleop started after the GUI still has it; teleop's state back.
         self._assist_plan_pub = self._node.create_publisher(
@@ -437,7 +446,14 @@ class StationBridge(QObject):
             lambda msg, cid=camera.id:
                 self.camera_tags.emit(cid, tag_views.view_from_msg(msg)),
             CAMERA_QOS)
-        return image, info, found
+        # What things the view shows (D-053), for right-clicking them. Only
+        # the sim's views have it; a tags-like topic, and no sensor behind it.
+        seen = self._node.create_subscription(
+            ObjectsInView, thing_views.objects_topic(camera),
+            lambda msg, cid=camera.id:
+                self.camera_things.emit(cid, thing_views.view_from_msg(msg)),
+            CAMERA_QOS)
+        return image, info, found, seen
 
     def _spin(self) -> None:
         try:
@@ -481,16 +497,28 @@ class StationBridge(QObject):
 
     def _on_objects(self, msg) -> None:
         self._objects_watch.saw(time.monotonic())
-        self._objects_pub.publish(object_markers.object_markers(msg))
+        self._last_objects = msg
+        self._draw_objects()
         names = tuple((o.name, o.kind) for o in msg.objects)
         if names != self._object_names:
             self._object_names = names
             self.objects_changed.emit(names)
 
+    def _draw_objects(self) -> None:
+        """The ARM VIEW's things and PATH's waypoints over them, from the last /objects."""
+        msg = self._last_objects
+        if msg is None:
+            return
+        markers = object_markers.object_markers(msg)
+        markers.markers += object_markers.waypoint_markers(msg, self._plan)
+        self._objects_pub.publish(markers)
+
     def publish_assist_plan(self, waypoints) -> None:
         """Send the waypoint list (assist.waypoints.Waypoint) to teleop, whole."""
+        self._plan = tuple(waypoints)
         if self._node is None:
             return
+        self._draw_objects()
         msg = AssistPlan()
         msg.header.stamp = self._node.get_clock().now().to_msg()
         msg.waypoints = [AssistWaypoint(id=int(w.id), object=w.object, action=w.action)
@@ -500,6 +528,7 @@ class StationBridge(QObject):
     def _check_objects(self) -> None:
         if self._objects_watch.due_clear(time.monotonic()):
             self._objects_pub.publish(object_markers.cleared())
+            self._last_objects = None
             self._object_names = ()
             self.objects_changed.emit(())
 
