@@ -21,8 +21,10 @@ from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState, Joy
 from std_msgs.msg import Bool, Empty, String
 from visualization_msgs.msg import MarkerArray
 
-from arm_interfaces.msg import LightScene, SceneObjects, TagDetections
+from arm_interfaces.msg import (AssistPlan, AssistState, AssistWaypoint, LightScene,
+                                SceneObjects, TagDetections)
 from arm_station.cameras import registry as camera_registry
+from arm_station.assist import waypoints as assist_plan
 from arm_station.cameras import tags as tag_views
 from arm_station.cameras.scene import SIM_SCENE_TOPIC
 from arm_station.control import joints as arm_joints
@@ -123,6 +125,10 @@ class StationBridge(QObject):
     # (camera id, cameras.tags.TagView): what tag_detector found in one of
     # that camera's pictures (D-052). Empty views too: they clear the boxes.
     camera_tags = pyqtSignal(str, object)
+    # Assisted mode (D-053): ((name, kind), ...) from /objects, and teleop's
+    # AssistState as an assist.waypoints.PlanState.
+    objects_changed = pyqtSignal(object)
+    assist_state = pyqtSignal(object)
     # A code from power/sequence.py, as camera_pi_power reports it.
     camera_pi_power_changed = pyqtSignal(str)
     # A code from power/arm_sequence.py, as arm_power reports it.
@@ -357,6 +363,14 @@ class StationBridge(QObject):
         self._node.create_subscription(
             SceneObjects, object_markers.OBJECTS_TOPIC, self._on_objects, 1)
         self._node.create_timer(0.5, self._check_objects)
+        self._object_names = None
+        # Assisted mode's plan (D-053): the station's list, whole, latched so
+        # a teleop started after the GUI still has it; teleop's state back.
+        self._assist_plan_pub = self._node.create_publisher(
+            AssistPlan, '/arm_teleop/assist/plan', LATCHED)
+        self._node.create_subscription(
+            AssistState, '/arm_teleop/assist/state',
+            lambda msg: self.assist_state.emit(assist_plan.state_from_msg(msg)), LATCHED)
 
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self._node)
@@ -468,10 +482,26 @@ class StationBridge(QObject):
     def _on_objects(self, msg) -> None:
         self._objects_watch.saw(time.monotonic())
         self._objects_pub.publish(object_markers.object_markers(msg))
+        names = tuple((o.name, o.kind) for o in msg.objects)
+        if names != self._object_names:
+            self._object_names = names
+            self.objects_changed.emit(names)
+
+    def publish_assist_plan(self, waypoints) -> None:
+        """Send the waypoint list (assist.waypoints.Waypoint) to teleop, whole."""
+        if self._node is None:
+            return
+        msg = AssistPlan()
+        msg.header.stamp = self._node.get_clock().now().to_msg()
+        msg.waypoints = [AssistWaypoint(id=int(w.id), object=w.object, action=w.action)
+                         for w in waypoints]
+        self._assist_plan_pub.publish(msg)
 
     def _check_objects(self) -> None:
         if self._objects_watch.due_clear(time.monotonic()):
             self._objects_pub.publish(object_markers.cleared())
+            self._object_names = ()
+            self.objects_changed.emit(())
 
     def _on_mode(self, msg) -> None:
         self.mode_changed.emit(str(msg.data))

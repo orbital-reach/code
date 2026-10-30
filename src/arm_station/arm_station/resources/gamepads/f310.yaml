@@ -105,6 +105,25 @@ modes:
       dpad_up: faster
       dpad_down: slower
       start: mode JOINT_EDIT
+  # Along the waypoints (D-053): the left stick forward and back goes along
+  # the path, A says a waypoint is reached, the d-pad's left and right pick
+  # the previous and next. Going into it, and Fly by hand back out, are on
+  # the screen for now: the stick clicks stay unmapped and X stays Free aim's
+  # alone, as above, until the operator picks buttons for them.
+  ASSIST:
+    sticks:
+      none:
+        left_y: assist_along
+    hold:
+      lb: {gripper: 1}
+      rb: {gripper: -1}
+    press:
+      a: next_step
+      dpad_left: assist_prev
+      dpad_right: assist_next
+      b: halt
+      dpad_up: faster
+      dpad_down: slower
 
   # One joint.
   JOINT_EDIT:

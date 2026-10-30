@@ -136,6 +136,10 @@ FLIP_TIP = 'Flip this picture upside down'
 FLIP_BACK_TIP = 'Show this picture the usual way up'
 UPSIDE_DOWN = QTransform().rotate(180)
 
+# Assisted mode's waypoints, beside the grid (D-053).
+PATH_TEXT = 'PATH'
+PATH_TIP = 'Waypoints for the arm to follow'
+
 # Printed tags (D-052). Yellow: seen, not yet scannable. Green: tap to scan.
 # The theme's warn and ok, painted rather than styled, as icons.py does.
 TAG_SEEN_COLOUR = QColor(PALETTE['warn'])
@@ -488,6 +492,9 @@ class CamerasPanel(QWidget):
     group_changed = pyqtSignal(str)
     # A cameras.tags.Scan when a student scans a tag; its card opens (D-052).
     scan_made = pyqtSignal(object)
+    # PATH, the assisted-mode waypoints beside the grid, shown or hidden
+    # (D-053). The view holds the panel; this only has the button.
+    path_toggled = pyqtSignal(bool)
 
     def __init__(self, cameras=(), grid_slots=DEFAULT_GRID_SLOTS, parent=None,
                  tag_names=None):
@@ -576,12 +583,20 @@ class CamerasPanel(QWidget):
         self.power_label = QLabel('')
         self.power_label.setObjectName('controlCaption')
 
+        self.path_button = QPushButton(PATH_TEXT)
+        self.path_button.setObjectName('cameraGroup')
+        self.path_button.setCheckable(True)
+        self.path_button.setToolTip(PATH_TIP)
+        self.path_button.toggled.connect(self.path_toggled)
+
         header = QHBoxLayout()
         header.setContentsMargins(2, 0, 2, 0)
         header.setSpacing(6)
         header.addWidget(self.restart_button)
         header.addWidget(self.power_label)
         header.addStretch(1)
+        header.addWidget(self.path_button)
+        header.addSpacing(12)
         for button in self.group_buttons.values():
             header.addWidget(button)
         header.addSpacing(12)

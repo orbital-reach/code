@@ -55,7 +55,9 @@ always:
 # list. To bring it back, delete this line, put HEAD's "Fly mode" button back
 # (commented out below), and start teleop with fly_the_hand true (the arm
 # refuses the mode until then).
-hidden_modes: [CARTESIAN]
+# ASSIST is reached by its button (Follow the path), never from the list:
+# the arm will not enter it from there either (cartesian_teleop's set_mode).
+hidden_modes: [CARTESIAN, ASSIST]
 
 modes:
   # --- flying the tip around: Fly the hand, RETIRED for now (D-041) ------
@@ -129,6 +131,30 @@ modes:
     # - kind: button
     #   semantic: head_mode
     #   label: Fly mode
+    # Assisted mode (D-053) is entered from PATH, beside the cameras: its
+    # FOLLOW THE PATH. A button here as well made this layout scroll at the
+    # station's size, and moved STOP (test_control_panel.py).
+
+  # --- along the waypoints (D-053, docs/assisted-mode.md) -----------------
+  # The stick goes along the path and back; the arm stops at each waypoint
+  # until Reached. Fly by hand pauses it to put something right by hand.
+  ASSIST:
+    - kind: slider
+      label: Along the path
+      semantic: assist_along
+    # The jaws by hand too, so a grab that missed can be opened again.
+    - kind: slider
+      label: Open and close
+      semantic: gripper
+    - kind: button
+      semantic: next_step
+      label: Reached
+    - kind: button
+      semantic: assisted_toggle
+      label: Fly by hand
+    # Previous and Next waypoint are PATH's (and the gamepad's d-pad): a
+    # second row of buttons here made the layout scroll at the station's
+    # size by 15 px (2026-10-29).
 
   # --- untangling one joint at a time ------------------------------------
   JOINT_EDIT:

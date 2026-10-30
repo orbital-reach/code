@@ -6,8 +6,8 @@ what lets the same widgets serve both the two-monitor and one-monitor layouts.
 """
 
 from PyQt5.QtCore import pyqtSignal, Qt
-from PyQt5.QtWidgets import (QCheckBox, QComboBox, QLabel, QMenu, QMessageBox,
-                             QPushButton, QSplitter, QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QMenu,
+                             QMessageBox, QPushButton, QSplitter, QVBoxLayout, QWidget)
 
 from arm_station.health import codes
 from arm_station.health.log_model import short_name
@@ -20,6 +20,12 @@ from arm_station.ui.log_strip import LogStrip
 from arm_station.ui.mission_panel import MissionPanel
 from arm_station.ui.rviz_view import EmbeddedRvizView
 from arm_station.ui.shutdown_page import ShutdownButton
+from arm_station.ui.waypoints_panel import WaypointsPanel
+
+
+# PATH's width beside the cameras: its buttons' words fit, and the grid keeps
+# the rest.
+WAYPOINTS_WIDTH = 330
 
 
 class CamerasView(QWidget):
@@ -33,11 +39,22 @@ class CamerasView(QWidget):
         # the ownership question in the window.
         self.panel = CamerasPanel(
             cameras, grid_slots if grid_slots is not None else DEFAULT_GRID_SLOTS)
+        # PATH (D-053): the assisted-mode waypoints, right of the cameras, where
+        # the things they name are seen. Hidden until PATH is pressed.
+        self.waypoints = WaypointsPanel()
+        self.waypoints.setFixedWidth(WAYPOINTS_WIDTH)
+        self.waypoints.setVisible(False)
+        self.panel.path_toggled.connect(self.waypoints.setVisible)
 
-        layout = QVBoxLayout(self)
+        layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.panel, 1)
+        layout.addWidget(self.waypoints)
+
+    def show_path(self, shown=True) -> None:
+        """Open (or shut) PATH, as its button does, and light the button."""
+        self.panel.path_button.setChecked(shown)
 
     def set_frame(self, camera_id, image) -> None:
         self.panel.set_frame(camera_id, image)

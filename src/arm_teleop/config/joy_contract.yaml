@@ -107,6 +107,9 @@ axes:
       CARTESIAN: gripper
       HEAD: gripper
       JOINT_EDIT: gripper
+      # gripper_teleop reads it whatever the mode; listed so a panel may
+      # draw it in assisted mode too, to open a grab that missed (D-053).
+      ASSIST: gripper
 
 # --- buttons ---------------------------------------------------------------
 # All edge-triggered: a publisher must hold one high for at least one cycle.

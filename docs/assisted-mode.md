@@ -4,10 +4,12 @@
 > topic `/objects`, fed by the twin's truth, checked live on a private twin
 > with Block Tower Training; its drawing in the ARM VIEW, tested offscreen
 > (the markers built from a live message), **not yet seen in the station's
-> RViz**; and stage 1, teleop's ASSIST mode (section 6), flown end to end
-> through `/joy` on the station's mock stack and a private twin. **Nothing
-> in the GUI drives it yet.** **FORWARD-LOOKING INTENT**: stages 2 to 5, and
-> the tag-fed `/objects` for the real arm.
+> RViz**; stage 1, teleop's ASSIST mode (section 6), flown end to end
+> through `/joy` on the station's mock stack and a private twin; and stage
+> 2, PATH in the cameras window (section 7), offscreen-tested and checked
+> against a live teleop, **not yet used from the desktop icon**.
+> **FORWARD-LOOKING INTENT**: stages 3 to 5, and the tag-fed `/objects` for
+> the real arm.
 
 *D-053, started 2026-10-29.*
 
@@ -217,3 +219,52 @@ controls on a copy: seven caught after three new tests (the right start for
 the over-the-things rule, a too-tall block, a floor raised mid-leg); the
 eighth, a second "stop at the waypoint" in the tick, was a duplicate of the
 one in `advance()`, and was removed. Gripper and magnet: 3 more.
+
+## 7. Stage 2: PATH, the waypoint list (built 2026-10-29)
+
+**How to use it:** the cameras window's header, **PATH** (top right, beside
+CAMERAS AT ONCE). The list opens on the right of the cameras. Pick a thing
+and a purpose in the bottom row and **ADD**; each row is numbered in
+visiting order, coloured by purpose (blue MOVE TO, yellow PICK UP, green PUT
+DOWN ON). Select a row for **up / down / DELETE**, or **CLEAR ALL**. Then
+**FOLLOW THE PATH**, and the stick along the path in the controls
+("Along the path"); **REACHED** when the arm is there; **PREVIOUS** and
+**NEXT** at any time; **FLY BY HAND** to pause.
+
+- **The list is the station's** (`arm_station/assist/waypoints.py`): every
+  change sends it whole to teleop (`publish_assist_plan`), and the rows are
+  drawn from teleop's `AssistState`: `▶` current, `✓` reached, `✗`
+  unreachable with the reason in the row's tooltip, and the leg's progress
+  as a bar. Ids are never reused, not even after CLEAR ALL.
+- **Only the purposes that can work are offered**: PICK UP on an `object`,
+  PUT DOWN ON while something earlier is picked up and not yet put down, and
+  not onto the thing held; MOVE TO on anything.
+- **The four buttons are /joy presses** through the control panel's own
+  frame (`ControlPanel.press`), peers of the gamepad and the physical panel.
+- **The controls in ASSIST** (`resources/schemes/default.yaml`): "Along the
+  path", "Open and close" (to open a grab that missed), **Reached** and
+  **Fly by hand**. Previous and Next are in PATH only: a second row of
+  buttons made the layout scroll at the station's 1260 x 350 by 15 px, and
+  `test_control_panel.py` now holds ASSIST to the same no-scroll and
+  STOP-in-one-place rules as the other modes. ASSIST is not in the mode
+  list; Follow the path is PATH's (a button in Point the head made that
+  layout scroll too).
+- **The F310 in ASSIST**: left stick forward/back along the path, A
+  Reached, d-pad left/right Previous/Next, LB/RB the jaws, B STOP, d-pad
+  up/down speed. **Going in and pausing are on the screen only**, for now:
+  the stick clicks are unmapped in the operator's layout and X is Free
+  aim's alone (`test_gamepad.py`); which gamepad buttons should do it is
+  the operator's call. The physical control panel has no ASSIST layout yet.
+- **On start the station sends its own, empty list**, over any plan a
+  teleop kept latched from an earlier GUI.
+
+**Checked live** (2026-10-29, the private mock stack and twin of section 6,
+domain 94): a real `StationBridge` and `WaypointsPanel`, offscreen. The add
+row filled from `/objects` with the scene's seven things in 0.3 s; three
+waypoints added, and within 0.1 s teleop's state was in the rows: "▶ 1.
+Pick up Red block" current, "2. Put down on Pad" pending, "✗ 3. Move to
+Far away" unreachable, "far_away is not where anything can see it".
+
+**Tests**: `test_waypoints_panel.py`, 15 (the bridge's plan with its
+publisher stubbed: a real latched plan on the station's own domain would
+land in a running station's teleop). The station suite: 2180 passed.

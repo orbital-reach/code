@@ -2513,8 +2513,11 @@ holds a button to go along it. In the simulation first. `docs/assisted-mode.md`.
   legs planned and checked, the stick along them, confirm, pause, previous
   and next, the gripper on the confirm; flown end to end on the mock stack
   and a private twin (s6). Nothing in the GUI sends a plan yet
-- [ ] Stage 2: the GUI's waypoint list; stage 3: choosing on the camera
-  views; stage 4: missions that bring their waypoints
+- [x] Stage 2: PATH, the waypoint list beside the cameras, and ASSIST in
+  the controls and the F310 (s7). Not yet used from the icon
+- [ ] Stage 3: choosing on the camera views; stage 4: missions that bring
+  their waypoints; the gamepad's way in and out of ASSIST (the operator's
+  choice of buttons); the physical panel's ASSIST layout
 - [ ] A tag localiser feeding `/objects` on the real arm; then the real arm,
   with the operator's go-ahead
 

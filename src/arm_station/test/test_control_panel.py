@@ -583,7 +583,7 @@ def test_the_controls_survive_being_folded_away(panel):
 
 STATION_WIDTH = 1260
 STATION_HEIGHT = 350
-MODES = ('CARTESIAN', 'HEAD', 'JOINT_EDIT')
+MODES = ('CARTESIAN', 'HEAD', 'JOINT_EDIT', 'ASSIST')
 
 
 @pytest.fixture

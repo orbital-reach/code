@@ -430,6 +430,9 @@ def main(argv=None) -> int:
         missions.attention_changed.connect(bridge.publish_attention)
 
         bridge.start()
+        # The station's own list, empty, over any plan a teleop kept latched
+        # from a GUI before this one (D-053).
+        bridge.publish_assist_plan(shell.cameras_view.waypoints.list.items)
         lighting.station_started()
         sound.station_started()
         bridge.publish_attention(missions.wants_attention)
@@ -458,6 +461,14 @@ def main(argv=None) -> int:
         # Printed tags on the tiles (D-052): tag_detector's findings, named
         # above. run_station.sh starts the detectors.
         bridge.camera_tags.connect(cameras_panel.set_tags)
+        # PATH, assisted mode's waypoints (D-053): the list goes to teleop
+        # whole on every change; teleop's state comes back to draw it; its
+        # four buttons are /joy presses through the control panel's frame.
+        path = shell.cameras_view.waypoints
+        bridge.objects_changed.connect(path.set_objects)
+        bridge.assist_state.connect(path.set_state)
+        path.plan_changed.connect(bridge.publish_assist_plan)
+        path.press_requested.connect(panel.press)
         # The simulation views (D-019). Offered wherever Gazebo is installed;
         # shown from a running simulator if there is one, and otherwise from
         # a twin the station starts on the flip and stops on the flip back -

@@ -85,7 +85,8 @@ def test_the_default_can_reach_every_mode_it_draws():
     a button, because the list does not offer them as a way back.
     """
     loaded = sch.load(sch.DEFAULT_SCHEME)
-    switching = {'head_mode', 'joint_edit'}
+    # Assisted mode (D-053) leaves by Fly by hand, its assisted_toggle.
+    switching = {'head_mode', 'joint_edit', 'assisted_toggle'}
     for mode in loaded.modes:
         if mode in loaded.offered and len(loaded.offered) > 1 \
                 and mode != 'JOINT_EDIT':
@@ -97,7 +98,7 @@ def test_the_default_can_reach_every_mode_it_draws():
 def test_the_default_hides_fly_the_hand_and_keeps_its_layout():
     """D-041: retired for now, written down in case it comes back."""
     loaded = sch.load(sch.DEFAULT_SCHEME)
-    assert loaded.hidden == ('CARTESIAN',)
+    assert loaded.hidden == ('CARTESIAN', 'ASSIST')    # ASSIST: by its button (D-053)
     assert loaded.offered == ['HEAD', 'JOINT_EDIT']
     assert loaded.controls_for('CARTESIAN'), 'the kept layout is empty'
 
@@ -163,10 +164,10 @@ def test_a_mode_the_arm_does_not_have_is_caught(contract):
 
 
 def test_a_reserved_button_cannot_be_claimed(contract):
-    """Buttons 3-5 belong to assisted mode. A panel must not take them."""
+    """Button 5 is still reserved for assisted mode. A panel must not take it."""
     with pytest.raises(sch.SchemeError) as caught:
         sch.from_dict({'name': 'Greedy',
-                       'always': [{'kind': 'button', 'semantic': 'next_step'}]},
+                       'always': [{'kind': 'button', 'semantic': 'grasp'}]},
                       contract)
     assert any('reserved' in p for p in caught.value.problems)
 

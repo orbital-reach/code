@@ -783,6 +783,39 @@ QPushButton#objectSpeak, QPushButton#objectClose {
 }
 QPushButton#objectSpeak:hover, QPushButton#objectClose:hover { border: 1px solid $ok; }
 
+/* PATH, assisted mode's waypoints beside the cameras (D-053). */
+QFrame#waypointsPanel { background-color: $panel; border-left: 1px solid $border; }
+QLabel#waypointsStatus { background: transparent; color: $text; font-size: 14px; }
+QProgressBar#waypointsProgress { background-color: $bg_deep; border: none; border-radius: 4px; }
+QProgressBar#waypointsProgress::chunk { background-color: $accent; border-radius: 4px; }
+QListWidget#waypointsList {
+    background-color: $bg_deep;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 4px;
+    font-size: 15px;
+}
+QListWidget#waypointsList::item { padding: 8px 6px; border-bottom: 1px solid $panel; }
+QListWidget#waypointsList::item:selected { background-color: $accent_dim; color: $text; }
+QPushButton#waypointsGo, QPushButton#waypointsReached, QPushButton#waypointsStep,
+QPushButton#waypointsEdit {
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 5px;
+    padding: 8px 8px;
+    font-size: 13px;
+    font-weight: bold;
+}
+QPushButton#waypointsGo { background-color: $accent_dim; font-size: 14px; }
+QPushButton#waypointsReached { border: 1px solid $ok; }
+QPushButton#waypointsGo:hover, QPushButton#waypointsReached:hover, QPushButton#waypointsStep:hover,
+QPushButton#waypointsEdit:hover { border: 1px solid $accent; }
+QPushButton#waypointsGo:disabled, QPushButton#waypointsReached:disabled,
+QPushButton#waypointsStep:disabled, QPushButton#waypointsEdit:disabled {
+    background-color: transparent; color: $muted; border: 1px solid $panel_light;
+}
+
 /* The tile a dragged camera is about to land on. */
 QFrame#cameraTile:focus, QFrame#cameraTile[dropTarget="true"] {
     border: 1px solid $accent;
