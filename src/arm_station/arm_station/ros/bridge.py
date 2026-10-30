@@ -7,6 +7,7 @@ beside it so ROS latency never blocks a repaint.
 """
 
 import threading
+import time
 
 import rclpy
 from diagnostic_msgs.msg import DiagnosticArray
@@ -20,7 +21,7 @@ from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState, Joy
 from std_msgs.msg import Bool, Empty, String
 from visualization_msgs.msg import MarkerArray
 
-from arm_interfaces.msg import LightScene, TagDetections
+from arm_interfaces.msg import LightScene, SceneObjects, TagDetections
 from arm_station.cameras import registry as camera_registry
 from arm_station.cameras import tags as tag_views
 from arm_station.cameras.scene import SIM_SCENE_TOPIC
@@ -28,6 +29,7 @@ from arm_station.control import joints as arm_joints
 from arm_station.health import codes
 from arm_station.health.assessment import Finding
 from arm_station.lights.node import POWER_TOPIC, scene_from, SCENE_TOPIC, STATE_TOPIC
+from arm_station.ros import object_markers
 from arm_station.ros.starfield import STARFIELD_TOPIC, starfield_markers
 from arm_station.sound.node import (MUSIC_TOPIC, SAY_TOPIC,
                                     STATE_TOPIC as SOUND_STATE_TOPIC,
@@ -347,6 +349,14 @@ class StationBridge(QObject):
         self._starfield_pub = self._node.create_publisher(
             MarkerArray, STARFIELD_TOPIC, LATCHED)
         self._starfield_pub.publish(starfield_markers())
+        # The objects assisted mode knows of (D-053), drawn in the ARM VIEW:
+        # /objects as markers, cleared when it falls quiet (object_markers).
+        self._objects_pub = self._node.create_publisher(
+            MarkerArray, object_markers.OBJECTS_MARKERS_TOPIC, 1)
+        self._objects_watch = object_markers.ObjectsWatch()
+        self._node.create_subscription(
+            SceneObjects, object_markers.OBJECTS_TOPIC, self._on_objects, 1)
+        self._node.create_timer(0.5, self._check_objects)
 
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self._node)
@@ -454,6 +464,14 @@ class StationBridge(QObject):
                     if compressed else f'encoding {getattr(msg, "encoding", "?")!r}')
             self._node.get_logger().warn(
                 f'{camera_id}: cannot draw {what}; this camera will stay blank')
+
+    def _on_objects(self, msg) -> None:
+        self._objects_watch.saw(time.monotonic())
+        self._objects_pub.publish(object_markers.object_markers(msg))
+
+    def _check_objects(self) -> None:
+        if self._objects_watch.due_clear(time.monotonic()):
+            self._objects_pub.publish(object_markers.cleared())
 
     def _on_mode(self, msg) -> None:
         self.mode_changed.emit(str(msg.data))

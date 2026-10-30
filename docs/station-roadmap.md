@@ -2500,6 +2500,19 @@ and a 40-degree one at 40.2 degrees, and published its outlined picture when
 `ros2 topic echo` subscribed (`fiducial-tags.md` s5). Not run on a real
 camera.
 
+## Assisted mode · `IN PROGRESS` 2026-10-29 (D-053)
+
+The arm plans the path to pick a thing up and put it somewhere; a child
+holds a button to go along it. In the simulation first. `docs/assisted-mode.md`.
+
+- [x] `/objects` (`arm_interfaces/SceneObjects`), fed by the twin's truth
+  (`sim_objects.py`); checked live on a private twin
+- [x] Drawn in the ARM VIEW (`object_markers.py`); offscreen-tested, not
+  yet seen in the station's RViz
+- [ ] The planner, on `/joy` buttons 3-5, against the screen arm
+- [ ] A tag localiser feeding `/objects` on the real arm; then the real arm,
+  with the operator's go-ahead
+
 ## Block coding · `BUILT 2026-10-28` (D-050)
 
 The robotics team asked for block coding to drive the arm and the

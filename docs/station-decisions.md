@@ -2988,10 +2988,28 @@ once missions use scans.
 ### D-053 · Assisted mode: one object-pose topic, fed by the sim's truth first and the tags later
 *2026-10-29*
 
-STUB, to claim the number: the entry follows with the build. The operator:
-"we should prob do assisted in sim first to test and then move to arm".
-Every object the arm may pick up or put something on is published on
-`/objects` (`arm_interfaces/SceneObjects`, base_link), by the twin's truth in
-the simulation and by the cameras' tags on the real arm, so the planner
-never knows which. Drawn in ARM VIEW. The planner, driven only through
-`/joy` (buttons 3-5, contracts section 2), comes after.
+The operator: "we should prob do assisted in sim first to test and then
+move to arm". `docs/assisted-mode.md`.
+
+- **One topic, `/objects`** (`arm_interfaces/SceneObjects`, base_link, the
+  whole list each time): every object the arm may pick up, or put
+  something on, with its box, shape or mesh, whether held, when seen and
+  how far off it may be. Filled by the twin's truth on the screen arm
+  (`arm_gazebo/scripts/sim_objects.py`, from `SceneState`) and, later, by
+  the cameras' tags on the real arm. **The planner reads only this**, so it
+  is written and tried with no camera error, and the move to the real arm
+  changes the feeder, not the planner.
+- **Its own node**, not more of `twin_scene.py`: the two change apart.
+- **Drawn in the ARM VIEW** by the station's bridge, as the stars are
+  (`ros/object_markers.py`): each message replaces the drawing, 2 s of
+  silence clears it.
+- **The planner comes next**, and only through `/joy` (buttons 3-5,
+  reserved for it: contracts section 2).
+
+**Rejected:** reading `SceneState` in the planner (it is the twin's, and the
+real arm has no twin to say it); one topic per object (a list says what is
+gone by leaving it out).
+
+**Would be overturned by:** a feeder that cannot know a whole list at once
+(then per-object updates with an expiry); objects that are not boxes in any
+useful sense (then a grasp point in the message, not only a box).

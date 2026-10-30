@@ -36,7 +36,8 @@ LOOK_ONLY_TOOLS = {'rviz_default_plugins/Interact',
                    'rviz_default_plugins/FocusCamera'}
 # Displays only the station has. The GUI publishes the stars, so the
 # developers' view has nothing to show there.
-STATION_ONLY = {'Starfield'}
+# Objects (D-053): the station's bridge draws /objects, as it does the stars.
+STATION_ONLY = {'Starfield', 'Objects'}
 
 
 def _load(path):

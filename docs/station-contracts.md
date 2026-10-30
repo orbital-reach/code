@@ -294,6 +294,14 @@ The code in `message` is the seam. Kid-facing text is **never** transmitted — 
 looked up locally from `resources/student_logs.yaml`, so wording can change without
 touching a node, and the printed mission manual stays in sync via `manual_page`.
 
+**`/objects`, `arm_interfaces/SceneObjects` (D-053).** Every object the arm
+may pick up or put something on, in base_link, the whole list in each
+message, from whoever knows: `arm_gazebo/scripts/sim_objects.py` from the
+twin's `SceneState` on the screen arm; a tag localiser on the real arm (not
+built). An empty list is nothing known; a quiet topic is no feeder. The
+assisted planner reads only this. The station's bridge draws it on
+`/station/objects/markers` for the ARM VIEW. `docs/assisted-mode.md`.
+
 ## 4. New contracts the station consumes
 
 All implemented in `cartesian_teleop.py` — `blocked` in P1, the `set_*` topics in P3

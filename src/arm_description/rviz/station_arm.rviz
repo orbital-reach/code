@@ -48,6 +48,19 @@ Visualization Manager:
       Reliability Policy: Reliable
       Value: /station/starfield
     Value: true
+  - Class: rviz_default_plugins/MarkerArray
+    Enabled: true
+    Name: Objects
+    Namespaces:
+      object_labels: true
+      objects: true
+    Topic:
+      Depth: 1
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /station/objects/markers
+    Value: true
   - Class: rviz_default_plugins/Axes
     Enabled: false
     Length: 0.3

@@ -71,6 +71,10 @@
     <param name="end_effector" value="$(var end_effector)"/>
   </node>
 
+  <!-- The scene as assisted mode reads it (D-053): twin_scene's SceneState
+       turned into /objects, the topic the real arm's cameras will fill. -->
+  <node pkg="arm_gazebo" exec="sim_objects.py" name="sim_objects" output="log"/>
+
   <!-- One bridge process for all six views, not one each as sim.launch.xml
        has: this starts on a click, so the fewer processes it waits on the
        better. LAZY, so a view renders only while the station subscribes. -->
