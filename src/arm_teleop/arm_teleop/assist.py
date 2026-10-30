@@ -23,11 +23,22 @@ first step:
      held thing's bottom just clear of its top). Straight or nothing: a
      descent that wanders sideways is the one that knocks the tower over.
 
-The travel height is only what clears the tallest thing, and what is held,
-by TRAVEL_CLEAR: pointing straight down, the myCobot reaches no higher than
-about 0.14-0.15 m at 0.2 m out (measured on its URDF, 2026-10-29), so
-"rise to where the tool started" asked the impossible from the screen arm's
-start pose, at 0.207 m.
+The travel height is the HIGHEST the arm can point straight down at over
+the waypoint, searched from the best (the tallest thing, and what hangs
+from the jaws, cleared by TRAVEL_CLEAR; the waypoint's own top by
+HOVER_CLEAR) down to the least (MIN_CLEAR) in HEIGHT_STEPs (over_heights).
+Pointing straight down, the myCobot reaches no higher than about
+0.14-0.15 m at 0.2 m out (measured on its URDF, 2026-10-29): "rise to where
+the tool started" asked the impossible from the screen arm's start pose, at
+0.207 m, and the old fixed hover over a tower did too: 0.155 m for its
+second block, Block Tower Training's fourth waypoint, refused on a private
+twin the same day ("the arm cannot point straight down above red_block").
+The hover is the best, or the travel height if that is lower.
+
+What hangs below the jaws is the held thing's half height plus `grip`, how
+far above its centre they closed: the guard stops a pick up short of the
+centre (MIN_GRIP_DEPTH), and cartesian_teleop notes the shortfall at the
+confirm, so a put down does not press the thing into the one below.
 
 Every pose on a leg is checked with HOME's rule, anchored where the leg
 starts: no link further outside the enclosure than it already was.
@@ -43,7 +54,8 @@ import math
 import numpy as np
 import PyKDL as kdl
 
-ACTIONS = ('move_to', 'pick_up', 'put_down')
+MOVE_TO, PICK_UP, PUT_DOWN = 'move_to', 'pick_up', 'put_down'
+ACTIONS = (MOVE_TO, PICK_UP, PUT_DOWN)
 
 HOVER_CLEAR = 0.06       # m, tcp above the thing's top at the hover
 TRAVEL_CLEAR = 0.03      # m, the carried thing's bottom (or the tcp) above the tallest top
@@ -63,6 +75,12 @@ ARRIVED_EPS = 1e-6
 # thing within MAX_DROP of the surface). ESTIMATED, for 30 mm blocks.
 MIN_GRIP_DEPTH = 0.008
 MAX_DROP = 0.015
+# The least room left over a thing's top when the arm cannot reach the full
+# clearance, and the step the search for a reachable height takes (2026-10-29:
+# Block Tower Training's second put down asked for 0.155 m over the pad, out
+# of reach; ESTIMATED).
+MIN_CLEAR = 0.015
+HEIGHT_STEP = 0.005
 # Random restarts for a pose far from where the arm is: LMA from a tool
 # pointing forward cannot find one pointing down by itself (2026-10-29, the
 # screen arm's start pose). Seeded, so a pose always plans the same way.
@@ -152,24 +170,47 @@ def choose_theta(current, thing):
     return min(options, key=lambda t: abs(wrap(t - current)))
 
 
-def descent_heights(target, action, held):
-    """(hover z, final z or None) for the tcp over `target`."""
+def hanging(held, grip=0.0):
+    """
+    Return how far, m, the held thing's bottom hangs below the tcp; 0 with nothing held.
+
+    `grip` is how far above the thing's centre the jaws closed (teleop notes
+    it at the confirm): the guard stops a pick up short of the centre.
+    """
+    return 0.0 if held is None else held.sz / 2.0 + grip
+
+
+def descent_heights(target, action, held, grip=0.0):
+    """(best hover z, lowest hover z, final z or None) for the tcp over `target`."""
+    below = hanging(held, grip)
     if action == 'put_down':
-        held_height = held.sz if held is not None else 0.0
-        hover = target.top + held_height + HOVER_CLEAR
-        return hover, target.top + PUT_GAP + held_height / 2.0
-    hover = target.top + HOVER_CLEAR
-    if action == 'pick_up':
-        return hover, target.z
-    return hover, None
+        return (target.top + below + HOVER_CLEAR, target.top + below + MIN_CLEAR,
+                target.top + PUT_GAP + below)
+    final = target.z if action == 'pick_up' else None
+    return target.top + HOVER_CLEAR, target.top + 2 * MIN_CLEAR, final
 
 
-def travel_height(things, hover_z, held, ceiling):
-    """Over the tallest thing (and what is held) with room, under the ceiling."""
+def over_heights(things, best_hover, low_hover, held, grip, ceiling):
+    """
+    Return the heights to try for the point above a waypoint, highest first.
+
+    The best clears the tallest thing (and what hangs from the jaws) by
+    TRAVEL_CLEAR and the thing itself by HOVER_CLEAR; the lowest leaves
+    MIN_CLEAR. Pointing straight down the myCobot reaches only so high
+    (about 0.14 m at 0.2 m out), so the leg takes the highest of these it
+    can reach: a tower's third block is put down from lower than its first.
+    """
     tallest = max((t.top for t in things.values()), default=0.0)
-    carried = held.sz if held is not None else 0.0
-    z = max(hover_z, tallest + carried + TRAVEL_CLEAR)
-    return min(z, ceiling) if ceiling is not None else z
+    below = hanging(held, grip)
+    best = max(best_hover, tallest + below + TRAVEL_CLEAR)
+    low = max(low_hover, tallest + below + MIN_CLEAR)
+    if ceiling is not None:
+        best = min(best, ceiling)
+    if low > best + 1e-9:
+        return []
+    steps = int(math.floor((best - low) / HEIGHT_STEP + 1e-9))
+    return [best - k * HEIGHT_STEP for k in range(steps + 1)] + (
+        [low] if best - steps * HEIGHT_STEP > low + 1e-9 else [])
 
 
 def pointing_error(frame):
@@ -281,17 +322,17 @@ class LegPlanner:
         self.skin = skin
         self.tolerance = tolerance
 
-    def _final(self, target, action, held):
-        """(hover z, final z or None, why not) with the floor applied."""
-        hover_z, final_z = descent_heights(target, action, held)
+    def _final(self, target, action, held, grip=0.0):
+        """(best hover z, lowest hover z, final z or None, why not), the floor applied."""
+        best, low, final_z = descent_heights(target, action, held, grip)
         if final_z is not None and self.floor is not None and final_z < self.floor:
             if action == 'pick_up' and self.floor >= target.top:
-                return hover_z, None, (f'{target.name} is too low for the jaws to '
-                                       'reach inside the enclosure')
+                return best, low, None, (f'{target.name} is too low for the jaws to '
+                                         'reach inside the enclosure')
             # Anywhere inside the thing's height still grips it (the twin's
             # rule, sim_scenes.py); a put down stops a little higher.
             final_z = self.floor
-        return hover_z, final_z, None
+        return best, low, final_z, None
 
     # --- pieces -------------------------------------------------------------
 
@@ -358,7 +399,7 @@ class LegPlanner:
 
     # --- a whole leg --------------------------------------------------------
 
-    def plan(self, q0, waypoint, things, held):
+    def plan(self, q0, waypoint, things, held, grip=0.0):
         """
         Plan the leg from q0 to `waypoint`.
 
@@ -386,14 +427,26 @@ class LegPlanner:
         # any (a quarter turn apart, to give the IK room).
         thetas = [theta + k * math.pi / 2.0 for k in (0, 1, -1, 2)]
         rot = down_rotation(theta)
-        hover_z, final_z, why = self._final(target, waypoint.action, held)
+        best_hover, low_hover, final_z, why = self._final(target, waypoint.action, held, grip)
         if why:
             return None, why
         others = {n: t for n, t in things.items() if held is None or n != held.name}
-        z_travel = travel_height(others, hover_z, held, self.ceiling)
-        if self.ceiling is not None and hover_z > self.ceiling:
+        heights = over_heights(others, best_hover, low_hover, held, grip, self.ceiling)
+        if not heights:
             return None, 'it is too tall to get above inside the enclosure'
 
+        # The highest point above it the arm can point straight down at.
+        q_over = None
+        for z in heights:
+            q_over, found = yield from self._solve_any(
+                kdl.Vector(target.x, target.y, z), thetas, q0, valid)
+            if q_over is not None:
+                z_travel, theta = z, found
+                break
+        if q_over is None:
+            return None, f'the arm cannot point straight down above {waypoint.object}'
+        rot = down_rotation(theta)
+        hover_z = min(best_hover, z_travel)
         up = kdl.Vector(start.p[0], start.p[1], z_travel)
         over = kdl.Vector(target.x, target.y, z_travel)
         hover = kdl.Vector(target.x, target.y, hover_z)
@@ -415,16 +468,11 @@ class LegPlanner:
             # alone would let it sweep through a tower on the way. The tcp
             # only; the links and jaws are not checked against the things.
             tallest = max((o.top for o in others.values()), default=0.0)
-            carried = held.sz if held is not None else 0.0
-            keep_above = min(start.p[2], tallest + carried + TRAVEL_CLEAR / 2.0) - 1e-3
+            keep_above = min(start.p[2], tallest + hanging(held, grip) + MIN_CLEAR) - 1e-3
 
             def over_things(q):
                 return valid(q) and self.fk(q).p[2] >= keep_above
 
-            q_over, theta = yield from self._solve_any(over, thetas, q0, valid)
-            if q_over is None:
-                return None, f'the arm cannot point straight down above {waypoint.object}'
-            rot = down_rotation(theta)
             joints = yield from self.joint_plan(q0, q_over, over_things)
             if joints is None:
                 return None, f'no way to above {waypoint.object} stays inside the enclosure'
@@ -433,10 +481,11 @@ class LegPlanner:
         yield None
 
         # 2. Straight down, or nothing.
-        down = self._line(path[-1], over, hover, rot, valid)
-        if down is None:
-            return None, f'the arm cannot come straight down over {waypoint.object}'
-        path += down
+        if hover_z < z_travel - 1e-9:
+            down = self._line(path[-1], over, hover, rot, valid)
+            if down is None:
+                return None, f'the arm cannot come straight down over {waypoint.object}'
+            path += down
         if final_z is not None:
             last = self._line(path[-1], hover, kdl.Vector(target.x, target.y, final_z), rot,
                               valid, partial=True)
@@ -451,20 +500,24 @@ class LegPlanner:
         return Leg(path=[np.array(q, dtype=float) for q in path], waypoint_id=waypoint.id,
                    target_at=(target.x, target.y, target.z)), None
 
-    def reachable(self, q_seeds, waypoint, things, held):
-        """Why `waypoint` cannot be reached at all, or None: its end poses solved."""
+    def reachable(self, q_seeds, waypoint, things, held, grip=0.0):
+        """
+        Say why `waypoint` cannot be reached at all, or None if it can.
+
+        Its lowest hover and its end pose are solved.
+        """
         target = things.get(waypoint.object)
         if target is None:
             return f'{waypoint.object} is not where anything can see it'
         if waypoint.action == 'pick_up' and target.kind != 'object':
             return f'{waypoint.object} is not something to pick up'
-        hover_z, final_z, why = self._final(target, waypoint.action, held)
+        _best, low_hover, final_z, why = self._final(target, waypoint.action, held, grip)
         if why:
             return why
-        if self.ceiling is not None and hover_z > self.ceiling:
+        if self.ceiling is not None and low_hover > self.ceiling:
             return 'it is too tall to get above inside the enclosure'
         seeds = list(q_seeds) + self.seeds + self._restarts()
-        for z in [hover_z] + ([final_z] if final_z is not None else []):
+        for z in [low_hover] + ([final_z] if final_z is not None else []):
             p = kdl.Vector(target.x, target.y, z)
             frames = [kdl.Frame(down_rotation(choose_theta(t, target)), p)
                       for t in (0.0, math.pi / 2.0)]

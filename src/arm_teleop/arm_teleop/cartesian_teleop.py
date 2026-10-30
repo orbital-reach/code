@@ -1733,6 +1733,10 @@ class CartesianTeleop(Node):
         self.things = {}
         self._assist_published = None
         self._assist_replanned = None      # monotonic time of the last follow
+        # How far above the held thing's centre the jaws closed, m: noted at a
+        # PICK UP's confirm, so its PUT DOWN sets it down, not into what is under
+        # it (the guard stops the jaws short of a block's centre).
+        self.assist_grip = 0.0
         # Full weight on orientation: a leg points the tool straight down,
         # and the planner refuses an answer more than POINTING_TOL off.
         self.assist_ik_solver = kdl.ChainIkSolverPos_LMA(
@@ -3322,6 +3326,9 @@ class CartesianTeleop(Node):
     def _held_thing(self):
         return self.things.get(self.assist.held) if self.assist.held else None
 
+    def _assist_grip(self):
+        return self.assist_grip if self.assist.held else 0.0
+
     def _assist_set(self, phase, message):
         self.assist_phase, self.assist_message = phase, message
         self._publish_assist_state()
@@ -3385,7 +3392,8 @@ class CartesianTeleop(Node):
         for w in self.assist.plan:
             if w.id in self.assist.reached:
                 continue
-            why = self.assist_planner.reachable(seeds, w, self.things, self._held_thing())
+            why = self.assist_planner.reachable(seeds, w, self.things, self._held_thing(),
+                                                self._assist_grip())
             if why:
                 self.assist.unreachable[w.id] = why
 
@@ -3414,7 +3422,7 @@ class CartesianTeleop(Node):
         self.assist_planner.ceiling = self.ee_max[2] if self.enclosure_on else None
         self.assist_planner.floor = self.ee_min[2] if self.enclosure_on else None
         self.assist_planning = self.assist_planner.plan(
-            list(self.q_cmd), w, self.things, self._held_thing())
+            list(self.q_cmd), w, self.things, self._held_thing(), self._assist_grip())
         self._assist_set(assist.PHASE_PLANNING, f'working out the way to {w.object}')
 
     def _advance_assist_plan(self):
@@ -3476,7 +3484,12 @@ class CartesianTeleop(Node):
             self.get_logger().info('assisted mode: nothing to confirm until a waypoint is reached')
             return
         w = self.assist.current
+        thing = self.things.get(w.object)
+        if w.action == assist.PICK_UP and thing is not None:
+            self.assist_grip = self._fk(self.q_cmd).p[2] - thing.z
         grip = self.assist.confirm()
+        if not self.assist.held:
+            self.assist_grip = 0.0
         if grip:
             self.gripper_command_pub.publish(String(data=grip))
         self.get_logger().info(f'assisted mode: {w.action} at {w.object} confirmed'

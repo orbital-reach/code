@@ -486,3 +486,52 @@ def test_a_small_shift_does_not_replan_and_follows_are_spaced(arm):
     second = arm.node.assist_leg
     arm.node._on_objects(scene(moved_scene('red_block', 0.020)))      # too soon
     assert arm.node.assist_leg is second and arm.node.assist_planning is None
+
+
+# --- heights that fit the arm's reach (Block Tower Training, stage 4) ---------
+
+def test_the_heights_above_go_from_the_best_down_to_the_least_room():
+    tower = {'red': assist.Thing('red', 'object', 0.17, -0.11, 0.05, 0.0, 0.03, 0.03, 0.03)}
+    held = assist.Thing('blue', 'object', 0.0, 0.0, 0.2, 0.0, 0.03, 0.03, 0.03)
+    best, low, final = assist.descent_heights(tower['red'], assist.PUT_DOWN, held, grip=0.005)
+    assert final == pytest.approx(0.065 + assist.PUT_GAP + 0.015 + 0.005)
+    heights = assist.over_heights(tower, best, low, held, 0.005, ceiling=0.40)
+    assert heights[0] == pytest.approx(best) and heights[-1] == pytest.approx(low)
+    assert all(a - b == pytest.approx(assist.HEIGHT_STEP) for a, b in zip(heights, heights[1:-1]))
+    assert assist.over_heights(tower, best, low, held, 0.005, ceiling=low - 0.01) == []
+
+
+def test_the_third_block_of_a_tower_can_be_put_down(arm):
+    """
+    Put the third block on a two-block tower.
+
+    Red and green already stacked on the pad, blue in the jaws: the full
+    clearance over the tower (0.185 m) is out of reach pointing down, and the
+    leg takes the highest it can (2026-10-29: refused before, with a fixed
+    clearance).
+    """
+    tower = [t for t in SCENE if t[0] not in ('red_block', 'green_block', 'blue_block')] + [
+        ('red_block', 'object', 'box', (0.17, -0.11, 0.05), (0.03, 0.03, 0.03)),
+        ('green_block', 'object', 'box', (0.17, -0.11, 0.08), (0.03, 0.03, 0.03)),
+        ('blue_block', 'object', 'box', (0.10, 0.10, 0.15), (0.03, 0.03, 0.03))]
+    arm.node._on_objects(scene(tower))
+    arm.node.assist.held, arm.node.assist_grip = 'blue_block', 0.005
+    go(arm, ('green_block', 'put_down'))
+    assert arm.state.phase == assist.PHASE_TRAVELLING, arm.state.message
+    zs = [arm.node._fk(list(q)).p[2] for q in arm.node.assist_leg.path]
+    assert max(zs[len(zs) // 2:]) < 0.185                # not the full clearance
+    travel(arm)
+    final = 0.095 + assist.PUT_GAP + 0.015 + 0.005
+    assert final - 0.002 <= arm.tcp().p[2] <= final + assist.MAX_DROP
+
+
+def test_the_grip_is_noted_at_a_pick_up_and_forgotten_at_the_put_down(arm):
+    go(arm, ('red_block', 'pick_up'), ('pad', 'put_down'))
+    travel(arm)
+    z = arm.tcp().p[2]
+    arm.press(BUTTON_ASSIST_CONFIRM)
+    assert arm.node.assist_grip == pytest.approx(z - 0.05)
+    arm.until(lambda: arm.node.assist_planning is None)
+    travel(arm)
+    arm.press(BUTTON_ASSIST_CONFIRM)
+    assert arm.node.assist_grip == 0.0
