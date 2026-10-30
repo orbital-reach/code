@@ -52,6 +52,9 @@ axes:
     modes:
       CARTESIAN: linear_y
       HEAD: linear_y
+      # Once a step is reached, along the tool's own axis, nearer (+) or
+      # back (-), as Point the head's Forward and back (2026-10-30).
+      ASSIST: assist_approach
 
   - index: 2
     label: Up / down

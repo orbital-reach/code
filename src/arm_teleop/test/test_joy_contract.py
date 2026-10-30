@@ -52,6 +52,7 @@ AXIS_OWNERS = {
     'head_swing': ct.AXIS_HEAD_SWING,
     'gripper': gt.AXIS_GRIPPER,
     'assist_along': ct.AXIS_ASSIST,
+    'assist_approach': ct.AXIS_ASSIST_APPROACH,
 }
 
 BUTTON_OWNERS = {

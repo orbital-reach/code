@@ -453,6 +453,11 @@ BUTTON_ASSIST_NEXT = 21    # the next waypoint becomes the target
 # In ASSIST the forward/back axis goes along the leg (+) or back along it (-),
 # at up to each joint's step ceiling at full deflection.
 AXIS_ASSIST = 0
+# And once a step is reached, forward and back along the tool's own axis,
+# as Point the head's Forward and back goes (the operator, 2026-10-30: "once
+# the arm has moved to its position along the path, the user can jus direct
+# the arm forward until they are in gripping distance with the block").
+AXIS_ASSIST_APPROACH = 1
 ASSIST_DEADZONE = 0.05
 # A leg follows its target (the operator, 2026-10-29: "on the real arm,
 # marker position might become more accurate the closer the arm gets to
@@ -3365,7 +3370,7 @@ class CartesianTeleop(Node):
         """Plan the leg again if its target has moved (ASSIST_REPLAN_SHIFT)."""
         w = self.assist.current
         if (self.mode != MODE_ASSIST or self.assist_planning is not None
-                or self.assist_leg is None or w is None):
+                or self.assist_leg is None or w is None or self.assist_leg.approached):
             return
         moved = assist.moved_since_planned(self.assist_leg, self.things.get(w.object))
         if moved <= ASSIST_REPLAN_SHIFT:
@@ -3435,6 +3440,15 @@ class CartesianTeleop(Node):
         """Plan the leg from where the arm is to the current waypoint."""
         self.assist_leg = self.assist_planning = None
         w = self.assist.current
+        # A GO TO whose thing is already in the jaws, picked up by hand, is
+        # done: the next step is where it goes (2026-10-30).
+        held = self._held_thing() if w is not None else None
+        while (w is not None and w.action == assist.MOVE_TO and held is not None
+               and held.name == w.object):
+            self.get_logger().info(f'assisted mode: {w.object} is in the jaws, so that '
+                                   'step is done')
+            self.assist.confirm()
+            w = self.assist.current
         if w is None:
             if self.assist.done:
                 self._assist_set(assist.PHASE_DONE, 'every waypoint is reached')
@@ -3475,6 +3489,10 @@ class CartesianTeleop(Node):
         leg = self.assist_leg
         if leg is None:
             return
+        closer = max(-1.0, min(1.0, axes[AXIS_ASSIST_APPROACH]))
+        if abs(closer) >= ASSIST_DEADZONE and leg.arrived:
+            self._assist_approach(leg, closer)
+            return
         a = max(-1.0, min(1.0, axes[AXIS_ASSIST]))
         if abs(a) < ASSIST_DEADZONE:
             return
@@ -3493,12 +3511,67 @@ class CartesianTeleop(Node):
         self._accept(q_new)
         w = self.assist.current
         if leg.arrived:
-            self._assist_set(assist.PHASE_ARRIVED,
-                             f'at {w.object}: press confirm if it is right')
+            self._assist_set(assist.PHASE_ARRIVED, self._arrived_message(w))
         else:
             self._assist_set(assist.PHASE_TRAVELLING,
                              f'on the way to {w.object}' if a > 0
                              else f'backing away from {w.object}')
+
+    @staticmethod
+    def _arrived_message(w):
+        if w.action == assist.MOVE_TO:
+            return f'at {w.object}: Forward and back goes closer; NEXT when it is done'
+        return f'at {w.object}: press confirm if it is right'
+
+    def _assist_approach(self, leg, amount):
+        """
+        Forward or back along the tool's own axis, once a step is reached.
+
+        As Point the head's Forward and back, at its speed. Each pose goes on
+        the end of the leg, so back along the path retraces it; and the leg
+        stops following its target, or a closer look would pull the arm back
+        out to where it was planned to stop.
+        """
+        here = self._fk(self.q_cmd)
+        step = amount * self.linear_scale * self.dt
+        q, scale = None, 1.0
+        # The stick's speed, or as much of it as the joints' step ceiling
+        # allows, as the IK ladder's velocity rescale does: going straight
+        # down over a block the elbow is the one that limits it (2026-10-30,
+        # joint 3 at 2.8x its ceiling for the full step at Normal).
+        for _ in range(2):
+            goal = here.p + here.M.UnitZ() * (step * scale)
+            if self.enclosure_on:
+                held = clamp_not_further_out([goal[0], goal[1], goal[2]],
+                                             [here.p[0], here.p[1], here.p[2]],
+                                             self.ee_min, self.ee_max)
+                if max(abs(h - g) for h, g in zip(held, goal)) > CLAMP_TOLERANCE:
+                    q = None
+                    break                   # the walls: no further this way
+            q = self._assist_ik(kdl.Frame(here.M, goal), self.q_cmd)
+            if q is None:
+                break
+            over = max(abs(a - b) / m for a, b, m in zip(q, self.q_cmd, self.max_step))
+            if over <= 1.0:
+                break
+            scale *= VELOCITY_RESCALE_MARGIN / over
+            q = None
+        if q is None:
+            self._set_blocked(True)
+            self.get_logger().warn('assisted mode: the arm can go no further that way',
+                                   throttle_duration_sec=1.0)
+            return
+        ok, why = self._body_ok(q, self.q_cmd)
+        if not ok:
+            self._set_blocked(True)
+            self.get_logger().warn(f'assisted mode holding: {why}', throttle_duration_sec=1.0)
+            return
+        self._set_blocked(False)
+        leg.path.append(np.array(q, dtype=float))
+        leg.s = leg.end
+        leg.approached = True
+        self._accept(q)
+        self._assist_set(assist.PHASE_ARRIVED, self._arrived_message(self.assist.current))
 
     def _assist_confirm(self):
         """Button 4: the waypoint is reached. A pick up closes the jaws, a put down opens them."""
@@ -3519,7 +3592,19 @@ class CartesianTeleop(Node):
         self._start_assist_leg()
 
     def _assist_step(self, delta):
-        """Buttons 20 and 21: the previous or next waypoint becomes the target."""
+        """
+        Buttons 20 and 21: the previous or next waypoint becomes the target.
+
+        NEXT at a GO TO the arm has arrived at is that step's Reached too
+        (2026-10-30: the station's controls have PREVIOUS and NEXT where
+        Reached was), so it is marked done.
+        """
+        w = self.assist.current
+        leg = self.assist_leg
+        if (delta > 0 and self.mode == MODE_ASSIST and w is not None
+                and w.action == assist.MOVE_TO and leg is not None and leg.arrived):
+            self._assist_confirm()
+            return
         if not self.assist.step(delta):
             self.get_logger().info(f'assisted mode: no {"next" if delta > 0 else "previous"} '
                                    'waypoint')

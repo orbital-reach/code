@@ -307,6 +307,7 @@ class Leg:
     waypoint_id: int
     s: float = 0.0              # where the arm is along it: 0 .. len(path) - 1
     target_at: tuple = ()       # where the waypoint's thing was when planned
+    approached: bool = False    # gone on along the tool's axis, by hand, once there
 
     @property
     def end(self) -> float:
@@ -655,6 +656,9 @@ class LegPlanner:
         if waypoint.action == 'pick_up' and target.kind != 'object':
             return f'{waypoint.object} is not something to pick up'
         if held is not None and held.name == waypoint.object:
+            # A GO TO to it is done when its leg starts (cartesian_teleop).
+            if waypoint.action == MOVE_TO:
+                return None
             return f'{waypoint.object} is in the jaws already'
         _best, low_hover, final_z, why = self._final(target, waypoint.action, held, grip)
         if why:
