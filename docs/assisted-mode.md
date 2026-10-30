@@ -183,6 +183,21 @@ description: flexible gripper, the real arm camera, tcp; the enclosure on):
   the table is. A PUT DOWN may stop up to `MAX_DROP` (15 mm, ESTIMATED)
   above exact; it stopped 0.5 mm above.
 
+**A leg follows its target.** The operator, the same evening: "on the
+real arm, marker position might become more accurate the closer the arm
+gets to them, so it's okay for the path to update with better position".
+When `/objects` puts the current waypoint's thing more than 5 mm
+(`ASSIST_REPLAN_SHIFT`) from where its leg was planned, the leg is planned
+again from where the arm is, at most once each 0.5 s
+(`ASSIST_REPLAN_EVERY_S`); an arrived leg too, so a closer look while
+hovering becomes a small correction before the confirm. Both numbers are
+ESTIMATED, for a tag estimate's jitter. Back on the stick then goes back
+along the new leg, not the old one. Which estimate to believe (the close
+arm camera's over the far overhead one) is the tag localiser's to decide
+when it is built; teleop follows whatever `/objects` says. In the sim
+nothing moves but what is held, and the end-to-end flight re-planned 0
+times. Tests: 3, and three negative controls each caught.
+
 **Flown end to end** (2026-10-29, `ROS_DOMAIN_ID=94`, localhost only; the
 station's mock stack from `arm_stack.sh`'s tool args with `keyboard:=false`,
 and `twin.launch.xml` in its own partition with Block Tower Training): a

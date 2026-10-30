@@ -452,6 +452,16 @@ BUTTON_ASSIST_NEXT = 21    # the next waypoint becomes the target
 # at up to each joint's step ceiling at full deflection.
 AXIS_ASSIST = 0
 ASSIST_DEADZONE = 0.05
+# A leg follows its target (the operator, 2026-10-29: "on the real arm,
+# marker position might become more accurate the closer the arm gets to
+# them, so it's okay for the path to update with better position"). When
+# /objects puts the current waypoint's thing more than ASSIST_REPLAN_SHIFT
+# from where its leg was planned, the leg is planned again from where the
+# arm is, at most once per ASSIST_REPLAN_EVERY_S: a tag's estimate jitters
+# by a mm or two (ESTIMATED), and a leg replanned on every message would
+# never settle. Arrived too: hovering over it, a closer look may move it.
+ASSIST_REPLAN_SHIFT = 0.005
+ASSIST_REPLAN_EVERY_S = 0.5
 
 # Per-tick joint step ceiling, rad. DERIVED per joint from the URDF's own
 # <limit velocity=...> (step = velocity / TICK_RATE_HZ), not hardcoded.
@@ -1722,6 +1732,7 @@ class CartesianTeleop(Node):
         self.assist_paused = False
         self.things = {}
         self._assist_published = None
+        self._assist_replanned = None      # monotonic time of the last follow
         # Full weight on orientation: a leg points the tool straight down,
         # and the planner refuses an answer more than POINTING_TOL off.
         self.assist_ik_solver = kdl.ChainIkSolverPos_LMA(
@@ -3322,6 +3333,25 @@ class CartesianTeleop(Node):
             # Something came into view or went: say again what can be reached.
             self._check_assist_plan()
             self._publish_assist_state()
+        self._follow_target()
+
+    def _follow_target(self):
+        """Plan the leg again if its target has moved (ASSIST_REPLAN_SHIFT)."""
+        w = self.assist.current
+        if (self.mode != MODE_ASSIST or self.assist_planning is not None
+                or self.assist_leg is None or w is None):
+            return
+        moved = assist.moved_since_planned(self.assist_leg, self.things.get(w.object))
+        if moved <= ASSIST_REPLAN_SHIFT:
+            return
+        now = time.monotonic()
+        if (self._assist_replanned is not None
+                and now - self._assist_replanned < ASSIST_REPLAN_EVERY_S):
+            return
+        self._assist_replanned = now
+        self.get_logger().info(f'assisted mode: {w.object} is {moved * 1000:.0f} mm from where '
+                               'its leg was planned; planning again from here')
+        self._start_assist_leg()
 
     def _on_assist_plan(self, msg):
         def key(w):

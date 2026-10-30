@@ -185,6 +185,7 @@ class Leg:
     path: list
     waypoint_id: int
     s: float = 0.0              # where the arm is along it: 0 .. len(path) - 1
+    target_at: tuple = ()       # where the waypoint's thing was when planned
 
     @property
     def end(self) -> float:
@@ -447,7 +448,8 @@ class LegPlanner:
                 return None, (f'the arm cannot get low enough to put it down on '
                               f'{waypoint.object}')
             path += last
-        return Leg(path=[np.array(q, dtype=float) for q in path], waypoint_id=waypoint.id), None
+        return Leg(path=[np.array(q, dtype=float) for q in path], waypoint_id=waypoint.id,
+                   target_at=(target.x, target.y, target.z)), None
 
     def reachable(self, q_seeds, waypoint, things, held):
         """Why `waypoint` cannot be reached at all, or None: its end poses solved."""
@@ -469,6 +471,14 @@ class LegPlanner:
             if not any(self._solve(f, seed) is not None for seed in seeds for f in frames):
                 return f'the arm cannot reach {waypoint.object} pointing down'
         return None
+
+
+def moved_since_planned(leg, thing):
+    """Return how far, m, `thing` is from where `leg` was planned to it."""
+    if leg is None or thing is None or not leg.target_at:
+        return 0.0
+    x, y, z = leg.target_at
+    return math.sqrt((thing.x - x) ** 2 + (thing.y - y) ** 2 + (thing.z - z) ** 2)
 
 
 @dataclass

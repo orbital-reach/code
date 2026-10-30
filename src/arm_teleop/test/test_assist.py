@@ -446,3 +446,43 @@ def test_the_guard_still_holds_each_step_of_a_planned_leg(arm):
     assert arm.node.blocked and not arm.node.assist_leg.arrived
     # Never further outside than when the floor came up, beyond the guard's skin.
     assert arm.node._body_violation(arm.node.q_cmd)[0] <= max(BODY_SKIN, over_at_raise) + 1e-6
+
+
+# --- a leg follows its target (the operator: closer is more accurate) ---------
+
+def moved_scene(name, dx):
+    return [(n, k, s, (x + dx, y, z) if n == name else (x, y, z), size)
+            for n, k, s, (x, y, z), size in SCENE]
+
+
+def test_a_target_that_moves_is_planned_to_again_from_where_the_arm_is(arm):
+    go(arm, ('red_block', 'move_to'))
+    arm.run(100, along=1.0)
+    here = list(arm.node.q_cmd)
+    arm.node._on_objects(scene(moved_scene('red_block', 0.012)))
+    arm.until(lambda: arm.node.assist_planning is None)
+    assert list(arm.node.assist_leg.path[0]) == pytest.approx(here)
+    travel(arm)
+    assert (arm.tcp().p[0], arm.tcp().p[1]) == pytest.approx((0.202, 0.06), abs=0.002)
+
+
+def test_an_arrived_leg_follows_a_closer_look(arm):
+    go(arm, ('red_block', 'move_to'))
+    travel(arm)
+    arm.node._on_objects(scene(moved_scene('red_block', -0.008)))
+    arm.until(lambda: arm.node.assist_planning is None)
+    assert arm.state.phase == assist.PHASE_TRAVELLING
+    travel(arm)
+    assert arm.tcp().p[0] == pytest.approx(0.182, abs=0.002)
+
+
+def test_a_small_shift_does_not_replan_and_follows_are_spaced(arm):
+    go(arm, ('red_block', 'move_to'))
+    leg = arm.node.assist_leg
+    arm.node._on_objects(scene(moved_scene('red_block', 0.003)))      # jitter
+    assert arm.node.assist_leg is leg and arm.node.assist_planning is None
+    arm.node._on_objects(scene(moved_scene('red_block', 0.010)))      # follows
+    arm.until(lambda: arm.node.assist_planning is None)
+    second = arm.node.assist_leg
+    arm.node._on_objects(scene(moved_scene('red_block', 0.020)))      # too soon
+    assert arm.node.assist_leg is second and arm.node.assist_planning is None
