@@ -19,8 +19,9 @@
 > step a GO TO, Follow a path in the mode list, EXIT PATH, GO TO ➜ by the
 > next step, and a GO TO that tilts towards what pointing straight down
 > cannot reach; and Forward and back, Previous, Next and Going to in the
-> controls (section 12). Offscreen-tested and probed on the URDF; **not yet
-> used from the desktop icon or on the real arm.** **FORWARD-LOOKING INTENT**:
+> controls (section 12); and PLACE THE TAG ON THE MODEL, a tag's square
+> dragged over its 3D model (section 13). Offscreen-tested and probed on
+> the URDF; **not yet used from the desktop icon or on the real arm.** **FORWARD-LOOKING INTENT**:
 > stage 5, the overhead camera's anchor tag, and the real arm's tagged
 > things in the SIMULATION views.
 
@@ -740,3 +741,45 @@ PATH lost its REACHED as well, for the same reason.
 station's control panel (2 new), the scheme (1 new), PATH (1 new).
 Negative controls on copies: five in teleop and six in the station, each
 caught.
+
+## 13. Placing the tag on the model by eye (2026-10-30)
+
+The operator: "in order for the users to determine where the tag is in
+relation to teh obj/stl model, could there be an interactive window where
+a square representing the tag outline is moved over a view of the stl/obj
+to position where it will be on this object?"
+
+**How to use it:** OPTIONS, Objects and tags (the PIN); pick the object,
+choose its 3D model, then **PLACE THE TAG ON THE MODEL...** (under the
+model's buttons; greyed out with no model). Pick the side the tag is on
+(TOP, FRONT, RIGHT, BACK, LEFT, BOTTOM); the model is drawn straight on
+from that side, its box's side dashed. Drag the yellow square to where the
+tag is; **TURN** turns it a quarter clockwise until ▲ points the way the
+printed tag's top does; **CENTRE IT** puts it in the middle. **OK** fills in
+the form's face, turn and offset; SAVE keeps them, as before.
+
+- **The view's up is the side's usual one** (the top for a side, the back
+  for the top, the front for the bottom) and its right what someone
+  looking straight at it sees (`ui/tag_placer.py`). The words under it say
+  where the square is as seen there; the form's boxes keep the tag's own
+  right and up, so with the tag turned the two read differently.
+  `test_tag_placer.py` holds every side and turn against `placement.py`'s
+  own `tag_in_box`: the tag's centre it works out is the point the square
+  was dropped on, and ▲ is the tag's own top.
+- **What is drawn**: the model's triangles (STL, or an OBJ's faces fanned
+  into triangles, `shape.triangles`), nearest on top, lighter the nearer
+  and the more squarely they face you. Shaded by facing alone, a step seen
+  from above was the same grey as the floor under it (seen offscreen).
+  The dashed square round the tag is its white margin.
+- **The tag is taken to be on the box's side itself**, as `placement.py`
+  always has. A tag stuck on a lower step, or in a recess, is as far off
+  as it is below that side; nothing here says how far in it is.
+- Models over 60,000 triangles are drawn from every k-th (ESTIMATED; no
+  big CAD export has been tried).
+- **Not yet used by a teacher**, nor on the station's monitor.
+
+**Tests**: `test_tag_placer.py` 33 (the triangles, the views, the drop and
+the turn against `tag_in_box`, the mouse, the drawing, the editor). Ten
+negative controls on a copy, each caught, after two pixel tests were added
+(the ▲ turned the wrong way, and shading by facing alone, which nothing
+caught before).

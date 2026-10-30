@@ -70,6 +70,54 @@ def centre_mm(path, units='mm'):
     return tuple(round((lo + hi) / 2.0 * UNITS_MM[units], 3) for lo, hi in zip(lows, highs))
 
 
+def triangles(path, units='mm'):
+    """The model's triangles, ((x, y, z) * 3, ...) in mm in its own axes, for drawing it.
+
+    An STL is triangles already; an OBJ's faces are fanned into them, its
+    negative indices counting back from the last point, as the format says.
+    """
+    if units not in UNITS_MM:
+        raise ShapeError(f'unknown units {units!r}')
+    path = Path(path)
+    suffix = path.suffix.lower()
+    if suffix not in EXTENSIONS:
+        raise ShapeError(f'{path.name} is not an STL or OBJ file: export one from '
+                         'the CAD program')
+    try:
+        data = path.read_bytes()
+    except OSError as error:
+        raise ShapeError(f'cannot read {path.name}: {error}') from error
+    scale = UNITS_MM[units]
+    if suffix == '.stl':
+        points = _stl_points(data)
+        corners = [points[i:i + 3] for i in range(0, len(points) - 2, 3)]
+    else:
+        corners = _obj_triangles(data)
+    return [tuple(tuple(v * scale for v in point) for point in tri) for tri in corners]
+
+
+def _obj_triangles(data):
+    points, out = [], []
+    for line in data.decode('utf-8', 'replace').splitlines():
+        parts = line.split()
+        if len(parts) >= 4 and parts[0] == 'v':
+            points.append(tuple(_number(v) for v in parts[1:4]))
+        elif len(parts) >= 4 and parts[0] == 'f':
+            corners = []
+            for item in parts[1:]:
+                try:
+                    index = int(item.split('/')[0])
+                except ValueError as error:
+                    raise ShapeError(f'{item!r} is not a corner of a face') from error
+                index = index - 1 if index > 0 else len(points) + index
+                if not 0 <= index < len(points):
+                    raise ShapeError(f'a face names point {item!r}, which is not there')
+                corners.append(points[index])
+            out.extend((corners[0], corners[k], corners[k + 1])
+                       for k in range(1, len(corners) - 1))
+    return out
+
+
 def check_size(size) -> str:
     """'' if `size` (mm) is believable, else what to say about it."""
     largest = max(size)

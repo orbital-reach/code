@@ -27,6 +27,9 @@ units chosen, so a teacher can see a units mistake against the real thing,
 and asks where on it the tag is: which face, which way the tag's top points
 along that face, and how far its centre is from the face's centre, right
 and up as someone looking at the tag sees them (arm_vision/placement.py).
+PLACE THE TAG ON THE MODEL... (ui/tag_placer.py, 2026-10-30) shows the model
+from that face with the tag's square on it, to drag where it is and turn;
+its OK fills in those three.
 Without a model, assisted mode can go to the tag and put things on it, but
 not pick it up: nobody has said how big the thing is.
 
@@ -46,6 +49,7 @@ from PyQt5.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout
 
 from arm_station.objects import model, printing, shape
 from arm_station.objects.store import TagsUsedUp
+from arm_station.ui import tag_placer
 from arm_station.ui.pictures import PictureError, PictureLabel, import_picture
 
 WINDOW_TITLE = 'Objects and tags'
@@ -68,6 +72,7 @@ PDF_FILTER = 'PDF (*.pdf)'
 MODEL_FILTER = '3D models (*.stl *.STL *.obj *.OBJ)'
 CHOOSE_MODEL_TEXT = 'Choose a 3D model'
 REMOVE_MODEL_TEXT = 'Remove model'
+PLACE_TEXT = 'PLACE THE TAG ON THE MODEL...'
 NO_MODEL = ('None (optional: an STL or OBJ from a CAD program, for assisted mode. '
             'Without one, the arm can go to it but not pick it up)')
 UP_TEXT = "the tag's top points to its {up}"
@@ -133,7 +138,7 @@ class ObjectsEditor(QWidget):
 
     def __init__(self, store, reserved=(), pick_file=pick_picture, save_as=save_pdf_as,
                  confirm=confirm_delete, reuse=confirm_reuse, pick_model=pick_model,
-                 parent=None):
+                 place_tag=tag_placer.ask, parent=None):
         super().__init__(parent, Qt.Window)
         self.setObjectName('objectsEditor')
         self.setWindowTitle(WINDOW_TITLE)
@@ -145,6 +150,7 @@ class ObjectsEditor(QWidget):
         self._confirm = confirm
         self._reuse = reuse
         self._pick_model = pick_model
+        self._place_tag = place_tag
         # Removed with the editor, as mission_editor's is.
         self._scratch = tempfile.TemporaryDirectory(prefix='arm_station_objects_')
         self._object = None          # the one being edited, as last saved
@@ -214,6 +220,9 @@ class ObjectsEditor(QWidget):
         self.up_box.setObjectName('editorDifficulty')
         self.right_box = self._offset_box(' mm right')
         self.up_offset_box = self._offset_box(' mm up')
+        self.place_button = QPushButton(PLACE_TEXT)
+        self.place_button.setObjectName('editorPictureButton')
+        self.place_button.clicked.connect(self._on_place_tag)
         self.offset_label = QLabel(OFFSET_TEXT)
         self.offset_label.setObjectName('editorCaption')
         offsets = QHBoxLayout()
@@ -252,6 +261,7 @@ class ObjectsEditor(QWidget):
         self.form.addRow('', self.size_status)
         self.form.addRow('3D model', self.model_label)
         self.form.addRow('', models)
+        self.form.addRow('', self.place_button)
         self.form.addRow('', self.face_box)
         self.form.addRow('', self.up_box)
         self.form.addRow('', offsets)
@@ -415,7 +425,8 @@ class ObjectsEditor(QWidget):
         has = path is not None
         self.remove_model.setEnabled(has)
         self.units_box.setEnabled(has)
-        for box in (self.face_box, self.up_box, self.right_box, self.up_offset_box):
+        for box in (self.face_box, self.up_box, self.right_box, self.up_offset_box,
+                    self.place_button):
             box.setEnabled(has)
         if not has:
             self.model_label.setText(NO_MODEL)
@@ -460,6 +471,34 @@ class ObjectsEditor(QWidget):
             return
         self._new_model, self._remove_model = path, False
         self._show_model()
+
+    def form_placement(self):
+        """Where the form says the tag is, as placement.py has it."""
+        return placement.Placement(self.face_box.currentData(), self.up_box.currentData() or '',
+                                   (self.right_box.value(), self.up_offset_box.value()))
+
+    def set_placement(self, placed) -> None:
+        """Fill in the face, the tag's turn and its offset."""
+        self.face_box.setCurrentIndex(self.face_box.findData(placed.face))
+        self._fill_ups(choose=placed.up_face)
+        self.right_box.setValue(placed.offset_mm[0])
+        self.up_offset_box.setValue(placed.offset_mm[1])
+
+    def _on_place_tag(self) -> None:
+        path = self._model_path()
+        if path is None:
+            return
+        bar, _ = self._bar()
+        tag_mm = self._printed() * (bar / model.BAR_MM if bar else 1.0)
+        try:
+            placed = self._place_tag(self, self.name_edit.text().strip(), path,
+                                     self.units_box.currentData(), tag_mm,
+                                     self.form_placement())
+        except shape.ShapeError as error:
+            self._say(str(error))
+            return
+        if placed is not None:
+            self.set_placement(placed)
 
     def _on_remove_model(self) -> None:
         self._new_model, self._remove_model = None, True
