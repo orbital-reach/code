@@ -2464,6 +2464,45 @@ Qt's own and never native, on `self.windows[-1]`, a top-level
 `StationWindow`, as SHUT DOWN's confirmation already was. Seen offscreen
 only; how it sits over RViz on the trailer monitor is not yet seen.
 
+### Lessons from BLOCK CODE's colour and the Stage project (2026-10-29)
+
+BLOCK CODE went violet, outlined while off and filled while on (`8599c5e`),
+and the starter project's programs moved onto the Stage (`0e001e3`;
+`block-coding.md` s9, eleventh round).
+
+**A stylesheet reads a dynamic property only when the widget is polished
+again.** The filled face is `QPushButton#blockCode[running="true"]`, and
+`ui/block_code.py` sets `running` with `setProperty`. Measured offscreen
+the same evening: after `setProperty('running', True)` and `update()`,
+the button's face still sampled `#152238`, the off colour (`panel_light`);
+after `style().unpolish(b)` and `style().polish(b)`, `#a78bfa` (`code`).
+The first test written checked only the property, which changes either
+way, so it could not have caught the missing re-polish.
+`test_block_code_is_drawn_filled_while_on` samples the colour shown, and,
+run with `_draw`'s re-polish patched out in memory, failed:
+
+```
+AssertionError: assert '#152238' == '#a78bfa'
+```
+
+Test what the operator sees, not the attribute that is meant to cause it.
+
+**A peer's build may already have installed your commits.** Asked to
+build, `cmp` of each changed file against `install/` showed them all there:
+the other session had built `arm_station` three times after this round's
+last commit (`log/build_2026-10-29_22-*`), and `arm_interfaces`, with
+`SimEdit`'s `z`, had been built at 20:04, 20:43 and 21:55, none of them by
+this session. `arm_gazebo`'s scripts are links into `src/`. Compare
+before building: it saved a build, and a build then would have installed
+that session's uncommitted `arm_teleop` files had `arm_teleop` been in it.
+
+**The full suite's failures can be a peer's half-finished contract.**
+Six failures in `test_joy_frame.py` (`assert 22 == 20`, the button count)
+were another session's `joy_contract.yaml` edit in progress; `git status`
+showed the file. The block tests were run on their own, and nothing was
+built while that session's `arm_station` file was uncommitted (CLAUDE.md,
+"Your test run includes their half-finished files").
+
 ## 5. What the Pi actually has
 
 ```

@@ -932,6 +932,31 @@ def test_block_code_is_violet_and_filled_while_on(qapp):
     assert 'QPushButton#armPoses, QPushButton#blockCode' not in qss
 
 
+def test_block_code_is_drawn_filled_while_on(qapp):
+    """The colour shown, not only the property: a stylesheet reads a dynamic
+    property only when the widget is polished again (measured 2026-10-29:
+    without it, on stayed #152238, the off face)."""
+    from PyQt5.QtWidgets import QApplication
+    from arm_station.ui.theme import PALETTE, load_stylesheet
+    code, _, _ = block_code(qapp, real_arm_possible=False)
+    button = code.button
+    button.setStyleSheet(load_stylesheet())
+    button.resize(160, 30)
+    button.show()
+
+    def face():
+        for _ in range(3):
+            QApplication.processEvents()
+        image = button.grab().toImage()
+        return image.pixelColor(6, image.height() // 2).name()
+    assert face() == PALETTE['panel_light']
+    button.click()
+    assert face() == PALETTE['code']
+    button.click()
+    assert face() == PALETTE['panel_light']
+    button.hide()
+
+
 def test_leaving_the_screen_switches_block_code_off(qapp):
     code, told, emitted = block_code(qapp)
     code.set_arm_power('ON_SCREEN')
