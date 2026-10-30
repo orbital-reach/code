@@ -41,9 +41,11 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLa
                              QLineEdit, QPlainTextEdit, QPushButton,
                              QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
+from arm_station.assist import waypoints as wp
 from arm_station.missions import model
 from arm_station.sound import library
 from arm_station.ui.lighting_editor import LightingEditor
+from arm_station.ui.mission_waypoints import MissionWaypoints
 from arm_station.ui.pictures import PictureError, import_picture
 
 NEW_TITLE = 'NEW MISSION'
@@ -263,6 +265,8 @@ class MissionEditor(QWidget):
         self.complete_picture = self._picture_field(COMPLETE_LABEL)
         self.lander_box = QCheckBox(LANDER_LABEL)
         self.lander_box.setObjectName('editorLanderGame')
+        # Assisted mode's waypoints the mission brings for PATH (D-053).
+        self.waypoints = MissionWaypoints()
 
         # Background music (D-033): one song, or none for a silent mission.
         self.music = PictureField(MUSIC_LABEL, choose_text=CHOOSE_MUSIC_TEXT,
@@ -334,6 +338,7 @@ class MissionEditor(QWidget):
         form.addWidget(self.add_step_button)
         form.addWidget(self.complete_picture)
         form.addWidget(self.lander_box)
+        form.addWidget(self.waypoints)
         form.addWidget(self.music)
         form.addWidget(self.lighting)
         form.addStretch(1)
@@ -372,6 +377,8 @@ class MissionEditor(QWidget):
         self.music.set_relative(mission.music if mission else None)
         self.lander_box.setChecked(bool(mission and mission.lander_game))
         self.lighting.load(mission.lighting if mission else None)
+        self.waypoints.set_things(wp.scene_things(mission.sim_scene if mission else None))
+        self.waypoints.load(mission.waypoints if mission else ())
 
         self._clear_steps()
         for step in (mission.steps if mission else ()):
@@ -526,6 +533,7 @@ class MissionEditor(QWidget):
             # Not on the form (D-038): a pre-made mission's scene survives a
             # teacher's edit, and a new mission has the default.
             sim_scene=self._mission.sim_scene if self._mission else None,
+            waypoints=self.waypoints.value(),
         )
         return mission, new_images, new_music
 

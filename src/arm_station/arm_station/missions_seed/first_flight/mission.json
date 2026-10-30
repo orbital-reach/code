@@ -1,5 +1,5 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "id": "first_flight",
   "name": "First Flight",
   "difficulty": 1,
@@ -42,5 +42,6 @@
   "lighting": null,
   "music": null,
   "lander_game": false,
-  "sim_scene": null
+  "sim_scene": null,
+  "waypoints": []
 }

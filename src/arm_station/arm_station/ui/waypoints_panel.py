@@ -80,6 +80,8 @@ class WaypointsPanel(QFrame):
         super().__init__(parent)
         self.setObjectName('waypointsPanel')
         self.list = wp.WaypointList()
+        # The mission whose waypoints these are, or None (stage 4).
+        self.source = None
         self._state = wp.PlanState()
         self._objects = ()
 
@@ -168,6 +170,29 @@ class WaypointsPanel(QFrame):
     def _changed(self, select_id=None):
         self._redraw(select_id)
         self.plan_changed.emit(self.list.items)
+
+    def load(self, waypoints, source=None) -> None:
+        """Replace the list with ((thing, action), ...), a mission's (stage 4).
+
+        New ids, as any added waypoint gets, so nothing a teleop remembers of
+        an earlier list carries over. `source` (the mission's id) is kept, so
+        closing that mission can take its list away again.
+        """
+        self.list.clear()
+        for obj, action in waypoints:
+            self.list.add(obj, action)
+        self.source = source
+        items = self.list.items
+        self._changed(items[0].id if items else None)
+
+    def unload(self, source) -> bool:
+        """Clear the list if it came from `source` (the mission now closing)."""
+        if source is None or self.source != source:
+            return False
+        self.source = None
+        self.list.clear()
+        self._changed()
+        return True
 
     def add(self, obj, action, at=None):
         """Add a waypoint (stage 3's right-click calls this too)."""

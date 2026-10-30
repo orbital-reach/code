@@ -18,7 +18,7 @@ import re
 from typing import Callable
 import unicodedata
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 MIN_DIFFICULTY = 1
 MAX_DIFFICULTY = 5
@@ -30,6 +30,13 @@ ID_PATTERN = re.compile(r'^[a-z0-9][a-z0-9_]{0,63}$')
 # A simulation scene's name (D-038): a file in arm_gazebo's config/sim_scenes,
 # by its stem, which arm_gazebo's sim_scenes.py names the same way.
 SIM_SCENE_PATTERN = ID_PATTERN
+
+# Assisted mode's waypoints a mission brings (D-053): a thing's name on
+# /objects (a scene's block or platform, or tag_<n>) and what to do there,
+# as assist/waypoints.py and teleop's planner name them.
+WAYPOINT_OBJECT_PATTERN = ID_PATTERN
+WAYPOINT_ACTIONS = ('move_to', 'pick_up', 'put_down')
+MAX_WAYPOINTS = 30
 
 # What Qt5 on the Pi can decode (QImageReader.supportedImageFormats). WebP and
 # HEIC, the formats phones like, are deliberately absent: a picture the Ops
@@ -80,10 +87,18 @@ def _v4_to_v5(data: dict) -> dict:
     return data
 
 
+def _v5_to_v6(data: dict) -> dict:
+    """Version 6 added assisted mode's waypoints (D-053). A version 5 mission brings none."""
+    data['waypoints'] = []
+    data['schema_version'] = 6
+    return data
+
+
 # Old version -> function turning a dict at that version into one at the next.
 # test_missions.py pins that every step is present.
 MIGRATIONS: dict[int, Callable[[dict], dict]] = {1: _v1_to_v2, 2: _v2_to_v3,
-                                                 3: _v3_to_v4, 4: _v4_to_v5}
+                                                 3: _v3_to_v4, 4: _v4_to_v5,
+                                                 5: _v5_to_v6}
 
 
 class MissionError(ValueError):
@@ -160,6 +175,9 @@ class Mission:
     # name (D-038); None for the twin's default world. Pre-made missions
     # only, for now: the editor keeps it but does not offer it.
     sim_scene: str | None = None
+    # Assisted mode's waypoints (D-053), ((thing, action), ...) in visiting
+    # order: PATH takes them when the mission opens, editable as any others.
+    waypoints: tuple[tuple[str, str], ...] = ()
     schema_version: int = SCHEMA_VERSION
 
     read_only: bool = field(default=False, compare=False)
@@ -323,6 +341,8 @@ def from_dict(data, mission_id: str | None = None) -> Mission:
         problems.append(f'sim_scene {sim_scene!r} is not a scene name')
         sim_scene = None
 
+    waypoints = _waypoints(data.get('waypoints', []), problems)
+
     if problems:
         raise MissionError(problems)
 
@@ -341,9 +361,34 @@ def from_dict(data, mission_id: str | None = None) -> Mission:
         music=music,
         lander_game=lander_game,
         sim_scene=sim_scene,
+        waypoints=waypoints,
         schema_version=min(version, SCHEMA_VERSION),
         read_only=version > SCHEMA_VERSION,
     )
+
+
+def _waypoints(raw, problems):
+    """((thing, action), ...) from mission.json's waypoints, problems noted."""
+    if not isinstance(raw, list):
+        problems.append('waypoints must be a list')
+        return ()
+    if len(raw) > MAX_WAYPOINTS:
+        problems.append(f'a mission brings at most {MAX_WAYPOINTS} waypoints')
+    out = []
+    for number, entry in enumerate(raw, start=1):
+        if not isinstance(entry, dict):
+            problems.append(f'waypoint {number} must be an object')
+            continue
+        thing, action = entry.get('object'), entry.get('action')
+        if not isinstance(thing, str) or not WAYPOINT_OBJECT_PATTERN.match(thing):
+            problems.append(f'waypoint {number}: {thing!r} is not a thing\'s name')
+            continue
+        if action not in WAYPOINT_ACTIONS:
+            problems.append(f'waypoint {number}: {action!r} must be one of '
+                            f'{", ".join(WAYPOINT_ACTIONS)}')
+            continue
+        out.append((thing, action))
+    return tuple(out)
 
 
 def _image(value, label, problems):
@@ -447,6 +492,7 @@ def to_dict(mission: Mission) -> dict:
         'music': mission.music,
         'lander_game': mission.lander_game,
         'sim_scene': mission.sim_scene,
+        'waypoints': [{'object': thing, 'action': action} for thing, action in mission.waypoints],
     }
 
 

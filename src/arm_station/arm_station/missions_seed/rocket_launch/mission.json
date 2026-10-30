@@ -1,5 +1,5 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "id": "rocket_launch",
   "name": "Build the Rocket",
   "difficulty": 3,
@@ -60,5 +60,6 @@
   },
   "music": null,
   "lander_game": false,
-  "sim_scene": "rocket_launch"
+  "sim_scene": "rocket_launch",
+  "waypoints": []
 }

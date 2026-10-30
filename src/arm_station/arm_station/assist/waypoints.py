@@ -70,6 +70,31 @@ def state_from_msg(msg) -> PlanState:
                      status=tuple(msg.status), reasons=tuple(msg.reasons), held=str(msg.held))
 
 
+def scene_things(scene, share_dir=None) -> tuple:
+    """((name, kind), ...) of a simulation scene's file (arm_gazebo config/sim_scenes).
+
+    Blocks are `object`s, platforms `place`s, as sim_objects publishes them.
+    () if the scene, or arm_gazebo, is not here: the editor then takes typed
+    names only.
+    """
+    if not scene:
+        return ()
+    import pathlib
+    import yaml
+    try:
+        if share_dir is None:
+            from ament_index_python.packages import get_package_share_directory
+            share_dir = get_package_share_directory('arm_gazebo')
+        data = yaml.safe_load((pathlib.Path(share_dir) / 'config' / 'sim_scenes'
+                               / f'{scene}.yaml').read_text()) or {}
+    except Exception:                               # noqa: BLE001 - soft, as said
+        return ()
+    body = data.get('scene') or {}
+    out = [(str(b.get('name')), 'object') for b in body.get('blocks') or () if b.get('name')]
+    out += [(str(p.get('name')), 'place') for p in body.get('platforms') or () if p.get('name')]
+    return tuple(out)
+
+
 def label(name: str) -> str:
     """'red_block' -> 'Red block', as the tiles name things."""
     words = name.replace('_', ' ').strip()

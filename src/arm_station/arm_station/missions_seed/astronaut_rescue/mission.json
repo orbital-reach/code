@@ -1,5 +1,5 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "id": "astronaut_rescue",
   "name": "Astronaut Rescue",
   "difficulty": 2,
@@ -52,5 +52,6 @@
   },
   "music": null,
   "lander_game": false,
-  "sim_scene": "astronaut_rescue"
+  "sim_scene": "astronaut_rescue",
+  "waypoints": []
 }

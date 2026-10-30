@@ -1,5 +1,5 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "id": "mars_sample",
   "name": "Mars Sample Return",
   "difficulty": 1,
@@ -52,5 +52,6 @@
   },
   "music": null,
   "lander_game": false,
-  "sim_scene": "mars_sample"
+  "sim_scene": "mars_sample",
+  "waypoints": []
 }

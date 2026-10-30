@@ -1,5 +1,5 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "id": "block_tower",
   "name": "Block Tower Training",
   "difficulty": 2,
@@ -52,5 +52,31 @@
   "lighting": null,
   "music": null,
   "lander_game": false,
-  "sim_scene": "block_stacking"
+  "sim_scene": "block_stacking",
+  "waypoints": [
+    {
+      "object": "red_block",
+      "action": "pick_up"
+    },
+    {
+      "object": "pad",
+      "action": "put_down"
+    },
+    {
+      "object": "green_block",
+      "action": "pick_up"
+    },
+    {
+      "object": "red_block",
+      "action": "put_down"
+    },
+    {
+      "object": "blue_block",
+      "action": "pick_up"
+    },
+    {
+      "object": "green_block",
+      "action": "put_down"
+    }
+  ]
 }

@@ -62,6 +62,16 @@ class CamerasView(QWidget):
         """Open (or shut) PATH, as its button does, and light the button."""
         self.panel.path_button.setChecked(shown)
 
+    def mission_opened(self, mission) -> None:
+        """A mission that brings waypoints (D-053, stage 4) puts them in PATH, and opens it."""
+        if mission is not None and mission.waypoints:
+            self.waypoints.load(mission.waypoints, source=mission.id)
+            self.show_path(True)
+
+    def mission_closed(self) -> None:
+        """Closing it takes its waypoints away again, edited or not; a list of the child's own stays."""
+        self.waypoints.unload(self.waypoints.source)
+
     def thing_label(self, name: str) -> str:
         """A thing's name as a child reads it: a tag's from tags.yaml, else its own."""
         tag = thing_views.tag_of(name)

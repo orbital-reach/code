@@ -274,6 +274,11 @@ def main(argv=None) -> int:
         objects_editor[0].activateWindow()
     missions.select_view.objects_requested.connect(open_objects_editor)
 
+    # A mission that brings assisted-mode waypoints (D-053, stage 4) puts them
+    # in PATH as it opens, and takes them away as it closes, with its scene.
+    missions.mission_started.connect(shell.cameras_view.mission_opened)
+    missions.mission_closed.connect(shell.cameras_view.mission_closed)
+
     # PLAY LUNAR LANDER (D-034): the game's own window, in its own process.
     # Closed with the mission, so a game left open never covers the next
     # group's screen; it saves a game in progress as it goes.

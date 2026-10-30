@@ -8,9 +8,12 @@
 > through `/joy` on the station's mock stack and a private twin; and stage
 > 2, PATH in the cameras window (section 7), offscreen-tested and checked
 > against a live teleop; and stage 3, right-clicking things in the camera
-> views (section 8), checked against a private twin's own pictures. Stages 2
-> and 3 **not yet used from the desktop icon**. **FORWARD-LOOKING INTENT**:
-> stages 4 and 5, and the tag-fed `/objects` for the real arm.
+> views (section 8), checked against a private twin's own pictures; and
+> stage 4, missions that bring waypoints (section 9): Block Tower Training's
+> six flown to the end by script on a private twin, the editor and PATH
+> offscreen-tested. Stages 2 to 4 **not yet used from the desktop icon**.
+> **FORWARD-LOOKING INTENT**: stage 5, and the tag-fed `/objects` for the
+> real arm.
 
 *D-053, started 2026-10-29.*
 
@@ -132,7 +135,8 @@ In the operator's words, cut to the requirements:
    objects projected through each sim camera) or a real tile's tag; the
    menu of purposes; numbered waypoint markers on the tiles and in the ARM
    VIEW, coloured by purpose.
-4. **Missions that bring their waypoints**, editable as any others.
+4. **Missions that bring their waypoints**, editable as any others
+   (built, section 9).
 5. **The real arm**: below.
 
 ## 5. To the real arm
@@ -168,6 +172,9 @@ description: flexible gripper, the real arm camera, tcp; the enclosure on):
   what clears the tallest top, and what is carried, by `TRAVEL_CLEAR`
   (0.03 m), never "as high as the tool started": the screen arm starts with
   the tcp at 0.207 m, and the first version planned nothing from there.
+  **Superseded 2026-10-29 (section 9)**: even that was out of reach over a
+  two-block tower, so the height is now searched downward from it, and the
+  leg takes the highest the arm reaches.
 - **From a tool aimed forward**, the IK cannot find "pointing down" in one
   jump from where the arm is: the planner also tries HOME, 16 seeded
   restarts and the box's four jaw turns, and keeps the answer nearest the
@@ -317,3 +324,86 @@ caught, one only after its test was made to count the outline's colour
 apart from the badge's. Station suite 2190 + 1 after a fix: the bridge
 kept PATH's plan only from `start()`, so a plan sent before it would have
 raised; it is set in the constructor now.
+
+## 9. Stage 4: missions that bring their waypoints (built 2026-10-29)
+
+**How to use it:** choose a mission in the list, then Options, Change this
+mission (the PIN). Below "Offer Lunar Lander on the finished page" is
+**Waypoints for assisted mode (PATH)**, rows of a
+purpose (Move to, Pick up, Put down on) and a thing, with Add a waypoint and
+Remove. The things offered are the mission's simulation scene's (its blocks
+and platforms, from `arm_gazebo/config/sim_scenes/<scene>.yaml`); a name can
+be typed instead, "Tag 12" say, which is saved as `tag_12`, for a real-arm
+mission's tagged thing. When a student opens the mission, PATH opens with
+the list in it; the student can change it as any other. Closing the mission
+takes the list away, changed or not. A mission with no waypoints leaves
+PATH as it was.
+
+- **The schema**: version 6 adds `"waypoints": [{"object": ..., "action":
+  ...}]` to `mission.json`, in visiting order, at most 30; the actions are
+  PATH's own (`move_to`, `pick_up`, `put_down`). A version 5 mission reads as
+  bringing none. A bad entry is refused by its number ("waypoint 3: 'throw'
+  must be one of ..."), as the editor shows any problem.
+- **The seeds**: Block Tower Training brings its tower: pick up the red
+  block, put it down on the pad, the green onto the red, the blue onto the
+  green. The others bring none.
+- **A station seeded before this has its own copy**: seeds are copied out
+  once, ever (`missions/store.py`, `seeded.txt`), so the OptiPlex's Block
+  Tower Training, copied long ago, brings no waypoints. Add the six in the
+  editor; or delete the mission and its line in `seeded.txt` to have the
+  new seed copied in at the next start, which loses a teacher's edits to it.
+- **Each opening gets new waypoint ids**, so nothing teleop remembers of an
+  earlier list (a "reached", AssistWaypoint.msg) carries over.
+
+**What the tower took in the planner** (`arm_teleop/assist.py`, its
+module docstring): flown by `drive_tower.py`, the seed's six through `/joy`
+on the mock stack and a private twin (domain 94, 2026-10-29), the first run
+stopped at waypoint 4:
+
+```
+  42.9s  4. put_down red_block: BLOCKED "cannot get to red_block: the arm cannot point straight down above red_block"
+```
+
+The hover over a two-block tower with a block in the jaws was at 0.155 m,
+and pointing straight down the arm does not reach that at 0.2 m out (s6).
+So the point above a waypoint is now searched, from the best height down to
+one that leaves MIN_CLEAR (15 mm) over the tallest thing, in 5 mm steps,
+and the leg takes the highest the arm reaches. With it, the same script:
+
+```
+   8.3s  1. pick_up red_block: arrived "at red_block: press confirm if it is right"
+  10.7s     twin holds "red_block", tower [], goal met False
+  17.7s  2. put_down pad: arrived "at pad: press confirm if it is right"
+  20.0s     twin holds "", tower ['red_block'], goal met False
+  29.6s  3. pick_up green_block: arrived "at green_block: press confirm if it is right"
+  31.9s     twin holds "green_block", tower ['red_block'], goal met False
+  42.5s  4. put_down red_block: arrived "at red_block: press confirm if it is right"
+  44.9s     twin holds "", tower ['red_block', 'green_block'], goal met False
+  56.8s  5. pick_up blue_block: arrived "at blue_block: press confirm if it is right"
+  59.2s     twin holds "blue_block", tower ['red_block', 'green_block'], goal met False
+  69.8s  6. put_down green_block: arrived "at green_block: press confirm if it is right"
+  72.1s     twin holds "", tower ['red_block', 'green_block', 'blue_block'], goal met True
+  72.1s  final: done ['reached', 'reached', 'reached', 'reached', 'reached', 'reached']
+```
+
+The script holds the stick full forward and confirms at once, so 72 s is
+the arm's time, not a child's. The second change: teleop notes at a pick
+up's confirm how far above the thing's centre the jaws closed (the guard
+stops a descent short of it, s6), and a put down allows for it. Without it
+a put down aims the held block's bottom 4 mm (PUT_GAP) over the surface
+while the block hangs lower by that shortfall, which the guard's limit
+makes about as large: calculated, not seen in the twin.
+
+**Tests**: the station's `test_mission_waypoints.py` 18 (the schema, the
+seeds' waypoints against their own scenes and against what PATH's menu
+would offer, the editor, PATH as a mission opens and closes);
+`arm_teleop`'s `test_assist.py` 32, three new (the height search, a tower's
+third block, the grip noted and forgotten). Negative controls on copies:
+eight in the station, each caught, after one test was added (a mission's
+list replacing what PATH held, which nothing tested) and one fixed (with no
+seed bringing waypoints the parametrised tests failed at collection, an
+error and not a catch); two in teleop, both caught. Station suite 2209,
+`arm_teleop` 845 and 1 skipped.
+
+**Not done of stage 4**: the gamepad's way in and out of ASSIST (the
+operator's choice of buttons), and the physical panel's ASSIST layout.

@@ -2518,9 +2518,14 @@ holds a button to go along it. In the simulation first. `docs/assisted-mode.md`.
 - [x] Stage 3: right-click a thing in a camera view (the sim's things via
   `sim_view_objects.py`, real tags), numbered badges in every view and the
   ARM VIEW (s8). Not yet used from the icon
-- [ ] Stage 4: missions that bring their waypoints; the gamepad's way in
-  and out of ASSIST (the operator's choice of buttons); the physical
-  panel's ASSIST layout
+- [x] Stage 4: missions that bring their waypoints (schema 6, the mission
+  editor's waypoint rows, PATH filled as a mission opens); Block Tower
+  Training's six flown to the end by script on a private twin, which took
+  a searched travel height and the grip's shortfall in the planner (s9).
+  Not yet used from the icon, and the station's own copy of Block Tower
+  Training is older than its waypoints: add them in the editor
+- [ ] The gamepad's way in and out of ASSIST (the operator's choice of
+  buttons); the physical panel's ASSIST layout
 - [ ] A tag localiser feeding `/objects` on the real arm; then the real arm,
   with the operator's go-ahead
 
