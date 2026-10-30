@@ -615,6 +615,13 @@ the tag is centred on (top +Z, bottom, front -Y, back, left -X, right).
 `object.json` keeps `model_file`, `model_units`, `model_size_mm` and
 `tag_face`; nothing reads them yet. With them, assisted mode can turn a
 located tag into where the object is and how big. `objects/shape.py`.
+**Superseded 2026-10-29 (`assisted-mode.md` s10):** the face alone said
+where the tag is but not which way it is turned, so the model's heading
+was unknown (the operator: "i dont think we actually made a way to say
+where the tag exists on the model itself"). The editor now also asks which
+way the tag's top points along that face and how far its centre is from
+the face's centre; `object.json` adds `tag_up`, `tag_offset_mm` and
+`model_centre_mm`, and `arm_vision`'s `tag_objects` reads all of them.
 
 **What it costs:** one detector on the real overhead camera, 1600x1200,
 about 8.8 pictures a second, used **29% of one core** of the OptiPlex's 6

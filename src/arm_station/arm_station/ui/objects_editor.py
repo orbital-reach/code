@@ -22,9 +22,13 @@ to a live object, it says to delete one first. Deleted numbers are not
 otherwise reused (objects/store.py).
 
 **A 3D MODEL IS OPTIONAL**: an STL or OBJ exported from a CAD program, for
-assisted mode later (objects/shape.py). The form shows its size in mm in the
+assisted mode (objects/shape.py). The form shows its size in mm in the
 units chosen, so a teacher can see a units mistake against the real thing,
-and asks which face of it the tag is centred on.
+and asks where on it the tag is: which face, which way the tag's top points
+along that face, and how far its centre is from the face's centre, right
+and up as someone looking at the tag sees them (arm_vision/placement.py).
+Without a model, assisted mode can go to the tag and put things on it, but
+not pick it up: nobody has said how big the thing is.
 
 The file pickers, the confirmations and the reuse question are injected, as
 in mission_editor.py: a modal is the one thing a headless test cannot drive.
@@ -34,10 +38,11 @@ from pathlib import Path
 import tempfile
 
 from PyQt5.QtCore import pyqtSignal, Qt
-from PyQt5.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout,
-                             QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                             QMessageBox, QPlainTextEdit, QPushButton,
-                             QVBoxLayout, QWidget)
+from arm_vision import placement
+from PyQt5.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+                             QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                             QListWidgetItem, QMessageBox, QPlainTextEdit,
+                             QPushButton, QVBoxLayout, QWidget)
 
 from arm_station.objects import model, printing, shape
 from arm_station.objects.store import TagsUsedUp
@@ -63,7 +68,12 @@ PDF_FILTER = 'PDF (*.pdf)'
 MODEL_FILTER = '3D models (*.stl *.STL *.obj *.OBJ)'
 CHOOSE_MODEL_TEXT = 'Choose a 3D model'
 REMOVE_MODEL_TEXT = 'Remove model'
-NO_MODEL = 'None (optional: an STL or OBJ from a CAD program, for assisted mode)'
+NO_MODEL = ('None (optional: an STL or OBJ from a CAD program, for assisted mode. '
+            'Without one, the arm can go to it but not pick it up)')
+UP_TEXT = "the tag's top points to its {up}"
+USUAL = ' (the usual way)'
+OFFSET_TEXT = "Its centre from the face's centre, looking at the tag:"
+MAX_OFFSET_MM = 300.0
 ALL_USED = ('Every tag number from 1 to 499 belongs to an object. Delete one '
             'you no longer use, then make the new one.')
 
@@ -197,6 +207,20 @@ class ObjectsEditor(QWidget):
         self.face_box.setObjectName('editorDifficulty')
         for key, axis in shape.FACES.items():
             self.face_box.addItem(f'the tag is on its {key} ({axis})', key)
+        # Any change of face, the form's own on loading too: a turn left from
+        # the last face may not lie along this one.
+        self.face_box.currentIndexChanged.connect(lambda _: self._fill_ups())
+        self.up_box = QComboBox()
+        self.up_box.setObjectName('editorDifficulty')
+        self.right_box = self._offset_box(' mm right')
+        self.up_offset_box = self._offset_box(' mm up')
+        self.offset_label = QLabel(OFFSET_TEXT)
+        self.offset_label.setObjectName('editorCaption')
+        offsets = QHBoxLayout()
+        offsets.addWidget(self.offset_label)
+        offsets.addWidget(self.right_box)
+        offsets.addWidget(self.up_offset_box)
+        offsets.addStretch(1)
         models = QHBoxLayout()
         models.addWidget(self.choose_model)
         models.addWidget(self.remove_model)
@@ -229,6 +253,8 @@ class ObjectsEditor(QWidget):
         self.form.addRow('3D model', self.model_label)
         self.form.addRow('', models)
         self.form.addRow('', self.face_box)
+        self.form.addRow('', self.up_box)
+        self.form.addRow('', offsets)
 
         self.problems_label = QLabel('')
         self.problems_label.setObjectName('editorProblems')
@@ -327,6 +353,9 @@ class ObjectsEditor(QWidget):
         self.bar_edit.setText('' if obj.bar_mm is None else f'{obj.bar_mm:g}')
         self.units_box.setCurrentIndex(list(shape.UNITS_MM).index(obj.model_units))
         self.face_box.setCurrentIndex(list(shape.FACES).index(obj.tag_face))
+        self._fill_ups(obj.placement.up_face)
+        self.right_box.setValue(obj.tag_offset_mm[0])
+        self.up_offset_box.setValue(obj.tag_offset_mm[1])
         self.delete_button.setEnabled(not new)
         self._show_size()
         self._show_model()
@@ -386,7 +415,8 @@ class ObjectsEditor(QWidget):
         has = path is not None
         self.remove_model.setEnabled(has)
         self.units_box.setEnabled(has)
-        self.face_box.setEnabled(has)
+        for box in (self.face_box, self.up_box, self.right_box, self.up_offset_box):
+            box.setEnabled(has)
         if not has:
             self.model_label.setText(NO_MODEL)
             return
@@ -399,6 +429,25 @@ class ObjectsEditor(QWidget):
         problem = shape.check_size((x, y, z))
         self.model_label.setText(f'{words}. Check: {problem}.' if problem
                                  else f'{words}. Does that match the real thing?')
+
+    def _offset_box(self, suffix):
+        box = QDoubleSpinBox()
+        box.setObjectName('editorLightingInterval')
+        box.setRange(-MAX_OFFSET_MM, MAX_OFFSET_MM)
+        box.setDecimals(1)
+        box.setSuffix(suffix)
+        return box
+
+    def _fill_ups(self, choose=None) -> None:
+        """The ways the tag's top can point on the face chosen; keep the one shown if it still can."""
+        face = self.face_box.currentData()
+        keep = choose or self.up_box.currentData()
+        self.up_box.clear()
+        for up in placement.ups(face):
+            usual = USUAL if up == placement.DEFAULT_UP[face] else ''
+            self.up_box.addItem(UP_TEXT.format(up=up) + usual, up)
+        i = self.up_box.findData(keep)
+        self.up_box.setCurrentIndex(i if i >= 0 else self.up_box.findData(placement.DEFAULT_UP[face]))
 
     def _on_choose_model(self) -> None:
         path = self._pick_model(self)
@@ -432,7 +481,10 @@ class ObjectsEditor(QWidget):
             kind=self.kind_edit.text().strip(), facts=facts,
             picture=self._object.picture, printed_mm=self._printed(), bar_mm=bar,
             model_file=self._object.model_file, model_units=self.units_box.currentData(),
-            model_size_mm=self._object.model_size_mm, tag_face=self.face_box.currentData(),
+            model_size_mm=self._object.model_size_mm,
+            model_centre_mm=self._object.model_centre_mm, tag_face=self.face_box.currentData(),
+            tag_up=self.up_box.currentData() or '',
+            tag_offset_mm=(self.right_box.value(), self.up_offset_box.value()),
             created=self._object.created, extra=self._object.extra)
         problems = ([problem] if problem else []) + model.validate(obj)
         if problems:

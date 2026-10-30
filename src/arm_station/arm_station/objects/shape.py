@@ -9,9 +9,11 @@ own files need a geometry kernel this station does not have.
 
 Read here: the model's bounding box, in the file's own units, which the
 teacher names (STL has none; most CAD programs write millimetres). Kept with
-the object: the file itself, its units, its size in mm, and which face of
-the box the tag is centred on, which is how a tag's pose becomes the
-object's. Nothing uses the shape yet; assisted mode will.
+the object: the file itself, its units, its size and its box's centre in
+mm, and where on the box the tag is (arm_vision/placement.py: the face, which
+way the tag's top points, and how far off the face's centre), which is how
+a tag's pose becomes the object's. arm_vision's tag_objects reads them, to
+put the object on /objects for assisted mode (D-053).
 """
 
 from pathlib import Path
@@ -20,8 +22,9 @@ import struct
 EXTENSIONS = ('.stl', '.obj')
 UNITS_MM = {'mm': 1.0, 'cm': 10.0, 'm': 1000.0, 'in': 25.4}
 UNIT_NAMES = {'mm': 'millimetres', 'cm': 'centimetres', 'm': 'metres', 'in': 'inches'}
-# The face of the model's bounding box the tag is stuck on, centred, facing
-# out. In the model's own axes, as the CAD program drew them.
+# The face of the model's bounding box the tag is stuck on, facing out. In
+# the model's own axes, as the CAD program drew them; arm_vision/placement.py
+# has them as vectors, and a test holds the two together.
 FACES = {'top': '+Z', 'bottom': '-Z', 'front': '-Y', 'back': '+Y', 'left': '-X', 'right': '+X'}
 # A model this big or small, in mm, is a units mistake, not an object that
 # fits in the enclosure.
@@ -57,6 +60,14 @@ def size_mm(path, units='mm'):
         raise ShapeError(f'unknown units {units!r}')
     lows, highs = bounds(path)
     return tuple(round((hi - lo) * UNITS_MM[units], 3) for lo, hi in zip(lows, highs))
+
+
+def centre_mm(path, units='mm'):
+    """The centre of the model's box, (x, y, z) in mm in its own axes."""
+    if units not in UNITS_MM:
+        raise ShapeError(f'unknown units {units!r}')
+    lows, highs = bounds(path)
+    return tuple(round((lo + hi) / 2.0 * UNITS_MM[units], 3) for lo, hi in zip(lows, highs))
 
 
 def check_size(size) -> str:

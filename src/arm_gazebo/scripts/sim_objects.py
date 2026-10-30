@@ -5,8 +5,8 @@ twin_scene publishes how the open mission's scene stands
 (`arm_interfaces/SceneState` on /station/sim_scene/state, D-038, D-050):
 every platform and block, its centre, turn and size, and which is held.
 This turns each of those into `arm_interfaces/SceneObjects` on /objects,
-the topic the assisted planner reads, which the real arm's cameras will
-fill from printed tags instead. So the planner is written and tried against
+the topic the assisted planner reads, which the real arm's cameras fill
+from printed tags instead (arm_vision's tag_objects). So the planner is written and tried against
 the simulation's own truth first, with no camera error in it, and does not
 change when the feeder does.
 
@@ -17,6 +17,13 @@ SceneState.
 
 Blocks become kind 'object' (can be picked up), platforms 'place'. Their
 error is 0 and their source 'sim': this is the truth, not a measurement.
+
+**QUIET WHILE THE REAL ARM IS FLOWN.** The twin may run then too (the
+cameras window's SIMULATION side), and its blocks are not on the real
+table: while /station/arm/power (arm_power, latched) is ON or ON_PARKED,
+arm_vision's tag_objects fills /objects from the cameras instead, and this
+publishes nothing. With no arm_power at all (run_sim.sh, a test rig) it
+publishes as before.
 """
 
 import math
@@ -26,13 +33,22 @@ import sys
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import QoSProfile
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.signals import SignalHandlerOptions
 
 STATE_TOPIC = '/station/sim_scene/state'
 OBJECTS_TOPIC = '/objects'
 FRAME = 'base_link'
 KINDS = {'block': 'object', 'platform': 'place'}
+POWER_TOPIC = '/station/arm/power'
+# arm_station/power/arm_sequence.py's ON and ON_PARKED, as arm_vision's
+# tag_objects has them; a test there holds both to arm_sequence.
+REAL_ARM_STATES = ('ON', 'ON_PARKED')
+
+
+def publishes(power):
+    """Whether the twin's truth goes on /objects while the arm's power reads `power`."""
+    return power not in REAL_ARM_STATES
 
 
 def objects_from_state(state, msgs):
@@ -78,10 +94,24 @@ class SimObjects(Node):
         self._msgs = msgs
         self._pub = self.create_publisher(msgs.SceneObjects, OBJECTS_TOPIC, QoSProfile(depth=1))
         self.create_subscription(msgs.SceneState, STATE_TOPIC, self._on_state, 10)
-        self.get_logger().info(f'{STATE_TOPIC} -> {OBJECTS_TOPIC}')
+        from std_msgs.msg import String
+        self._power = ''
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                             reliability=ReliabilityPolicy.RELIABLE)
+        self.create_subscription(String, POWER_TOPIC, self._on_power, latched)
+        self.get_logger().info(f'{STATE_TOPIC} -> {OBJECTS_TOPIC}, but not while '
+                               f'{POWER_TOPIC} is {" or ".join(REAL_ARM_STATES)}')
+
+    def _on_power(self, msg):
+        if publishes(msg.data) != publishes(self._power):
+            self.get_logger().info(f'arm {msg.data}: ' + (
+                'the twin fills /objects again' if publishes(msg.data)
+                else 'leaving /objects to the real arm\'s cameras'))
+        self._power = msg.data
 
     def _on_state(self, state):
-        self._pub.publish(objects_from_state(state, self._msgs))
+        if publishes(self._power):
+            self._pub.publish(objects_from_state(state, self._msgs))
 
 
 def main(args=None):

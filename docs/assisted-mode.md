@@ -12,8 +12,10 @@
 > stage 4, missions that bring waypoints (section 9): Block Tower Training's
 > six flown to the end by script on a private twin, the editor and PATH
 > offscreen-tested. Stages 2 to 4 **not yet used from the desktop icon**.
-> **FORWARD-LOOKING INTENT**: stage 5, and the tag-fed `/objects` for the
-> real arm.
+> And the tag-fed `/objects` for the real arm (section 10): placement
+> tested on drawn pictures, the node on a private domain with fake tags.
+> **Not yet run on a real camera picture.** **FORWARD-LOOKING INTENT**:
+> stage 5, and the overhead camera's anchor tag.
 
 *D-053, started 2026-10-29.*
 
@@ -407,3 +409,128 @@ error and not a catch); two in teleop, both caught. Station suite 2209,
 
 **Not done of stage 4**: the gamepad's way in and out of ASSIST (the
 operator's choice of buttons), and the physical panel's ASSIST layout.
+
+## 10. The tag localiser: printed tags onto /objects (built 2026-10-29)
+
+**How to use it:** nothing to switch on. While the station flies the real
+arm (after TURN ARM ON or SWITCH TO REAL ARM: `/station/arm/power` ON or
+ON_PARKED), the station's `tag_objects` puts every tagged
+thing its cameras can place on `/objects`, as `tag_<n>`, and PATH, the
+right-click menus and the ARM VIEW take them as they take the twin's
+blocks. Its log, `${TMPDIR:-/tmp}/arm_station_tag_objects.log`, says every
+5 s what it has placed, from which camera, and how far off it may be. For
+a teacher's object to be pickable it needs a 3D model, and where its tag
+is on it (below); the test cube, tag 501, has its box in `tags.yaml`
+already: stand it **tag up**.
+
+**Where the tag is on the thing.** The operator, 2026-10-29: "earlier we
+asssociated fiducial tags with cad objects with that dropdown in options --
+but i dont think we actually made a way to say where the tag exists on teh
+model itself so you knowwher the model is relative to the tag". Right: the
+dropdown named a face, and took the tag as centred on it, but said nothing
+of which way the tag was turned, so the model's heading was unknown. OBJECTS
+AND TAGS (OPTIONS, the PIN) now asks three things under the 3D model, in
+the model's own axes as the CAD program drew them (top +Z, back +Y, right
++X):
+
+- **the face** the tag is on, as before;
+- **which way the tag's printed top points**, along that face: one of the
+  four faces beside it, "(the usual way)" marked: towards the top for a
+  tag on a side, the back for one on top, the front for one underneath;
+- **its centre from the face's centre**, mm right and mm up, as someone
+  looking straight at the tag sees them. Usually 0 and 0; one past the
+  face's edge is refused, in those words.
+
+`object.json` gains `tag_up`, `tag_offset_mm` and `model_centre_mm` (the
+model's box centre, which the store works out, so the ARM VIEW can draw the
+mesh on its box); older files read as centred, the usual way. A
+`tags.yaml` entry can say the same (`box_mm`, `face`, `up`, `offset_mm`).
+`arm_vision/placement.py` is the one definition.
+
+**A thing stands upright.** The thing's box is set level, turned as the
+tag says, and placed so the tag's measured centre stays where it was
+seen: the planner takes things as boxes standing on their bottoms and
+turned about the vertical only, and a small square seen nearly face on can
+fit its corners tilted the wrong way (`fiducial-tags.md` s4, the
+`ambiguity`), while its centre and its turn in its own plane hold up. So a
+thing lying on its side, or a model whose bottom is not its -Z, is placed
+wrong.
+
+**Without a model** a teacher's tag is a flat `place` the size of its
+printed square with its white margin, 2 mm high: Move to and Put down on,
+never Pick up, since nobody has said how big the thing is.
+
+**Which cameras.** A camera is used only where TF knows it. On the real
+arm that is the arm camera, `wrist_optical_frame`, which follows the
+joints (the flange mount, `fiducial-tags.md` s9). The overhead camera has
+no place in the description yet: its tags are logged once ("no place for
+'overhead_optical_frame' in base_link") and left out. An anchor tag at a
+measured spot is what would give it one (s5). TF is looked up at the
+picture's own stamp, which comes from the camera Pi's clock; if that has no
+transform, the latest is used, with a warning once, and that is off by as
+much as the arm moved since.
+
+**Which sighting.** A new one replaces the one held if that is older than
+0.5 s or less exact, so close up the arm camera's estimate wins, which is
+the operator's "marker position might become more accurate the closer the
+arm gets", and teleop's legs follow it (s6). A thing out of sight keeps its
+last place for 300 s (ESTIMATED): the arm hides it as it reaches for it.
+`error_m` is the synthetic worst case for the tag's size in pixels times
+its distance (`fiducial-tags.md` s4): ESTIMATED for a real lens, and the
+camera's own place (the mount, the joints' 1 degree) is not in it.
+
+**One feeder at a time.** `/station/arm/power` ON or ON_PARKED:
+`tag_objects` publishes and `sim_objects` falls quiet; anything else (or
+no `arm_power`, as under `run_sim.sh`): the other way round. Without it the
+twin, which also runs while the cameras window shows SIMULATION, would put
+its blocks on `/objects` beside the real ones.
+
+**Checked on drawn pictures** (`conftest.picture`, blur 0.8, JPEG 85; no
+lens, so the arithmetic's limits): a 30 mm cube with tag 501 on top, turned
+and moved, under a camera looking down, found by the detector's own code
+and placed by `tag_objects.sighting`:
+
+```
+yaw   25 lens 0.250 m,  89.6 px: off  0.6 mm (error_m  1.7), heading   25.1, ambiguity 0.01
+yaw  -60 lens 0.250 m,  89.6 px: off  0.6 mm (error_m  1.7), heading  -59.9, ambiguity 0.03
+yaw   10 lens 0.385 m,  58.0 px: off  1.5 mm (error_m  4.4), heading    9.9, ambiguity 0.37
+yaw   80 lens 0.535 m,  41.9 px: off  0.9 mm (error_m 13.1), heading   80.2, ambiguity 0.21
+```
+
+**Checked on a private domain** (96, 2026-10-29): the installed
+`tag_objects` and `sim_objects`, fed tag 501 at 0.2 m from a camera 0.3 m
+up, a one-block scene, and each power state in turn. What `/objects`
+carried in each 3 s:
+
+```
+  4.0s  no power message {('red_block<sim>',): 2014}
+  8.0s  OFF             {('red_block<sim>',): 5049}
+ 12.1s  ON              {('tag_501<wrist>',): 15}
+ 12.1s                  last: tag_501 kind object from wrist at (0.200, 0.000, 0.085) size 0.030 error 1.5 mm
+ 15.3s  ON, tags stop   {('tag_501<wrist>',): 11}
+ 19.3s  ON_SCREEN       {('red_block<sim>',): 5153}
+```
+
+(The block's count is the fake scene's rate, not the twin's.) Its first
+warning, before the TF had arrived, said the camera's tags were "not put on
+/objects" and was never taken back; it now says when the camera is found.
+
+**Tests**: `arm_vision`'s `test_placement.py` 39 (every face and turn, the
+offset, levelling) and `test_tag_objects.py` 18 (the catalog, the specs,
+the sightings, the power gate, the drawn cube); the station's
+`test_object_placement.py` 10 (`object.json`, the store, the editor, read
+back by `arm_vision`) and two in `test_station_launcher.py`; two in
+`arm_gazebo`'s `test_sim_objects.py`. Fourteen negative controls on copies,
+each caught, once the copies' own unbroken runs passed: two tests had
+asserted `/src/arm_station/` in a path, which a copy changes (they now
+assert the path they inserted), and the rig's own first import took the
+installed `arm_vision`. The station's tests now take `arm_vision` from
+`src/` for the whole run (`test/conftest.py`), since `objects/model.py`
+imports it. Suites: station 2221, `arm_vision` 115 and 1 skipped,
+`arm_gazebo` 236.
+
+**Not done**: a real picture. The first real check needs the real arm on
+and the test cube, tag up, under the arm camera; it needs no motion, only
+the log. Then the arm camera's mount checked with a tag at a measured spot,
+the overhead camera's anchor tag, and the first assisted motion on the real
+arm, each with the operator's written go-ahead (s5).

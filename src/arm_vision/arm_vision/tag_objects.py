@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""
+Put the things whose printed tags the cameras see on /objects (D-053).
+
+docs/assisted-mode.md s10. The assisted planner reads only /objects
+(arm_interfaces/SceneObjects, in base_link), and does not know who fills
+it: the twin's truth on the screen arm (arm_gazebo's sim_objects.py), this
+on the real arm. Each camera's tag_detector says where a tag is in that
+camera's optical frame; TF says where the camera is; the tag's catalog entry
+(config/tags.yaml, or a teacher's object.json) says what box it is on and
+where on it (placement.py). Together, where the thing is.
+
+**ONLY ON THE REAL ARM.** /station/arm/power (arm_power, latched) says
+which arm the station flies: ON or ON_PARKED is the real one, and only
+then does this publish; sim_objects publishes the rest of the time. Two
+feeders at once would give the planner the twin's blocks and the real
+ones by turns. `always: true` publishes regardless, for a rig with no
+station.
+
+**A CAMERA IS USED ONLY WHERE TF KNOWS IT.** On the real arm that is the
+arm camera, wrist_optical_frame, which follows the joints (arm_description's
+camera mount). The overhead camera has no place in the description until an
+anchor tag gives it one, so its tags are logged once and not placed.
+
+**THE BEST RECENT SIGHTING WINS, AND THE LAST ONE IS KEPT.** A new sighting
+replaces the one held if that is older than fresh_s (0.5 s) or less exact
+(`error_m`): close up, the arm camera's estimate beats a distant one, which
+is the operator's "marker position might become more accurate the closer
+the arm gets" (2026-10-29), and teleop's legs follow a target that moves
+(ASSIST_REPLAN_SHIFT). A thing out of sight keeps its last place for
+keep_s (300 s, ESTIMATED): the arm hides it from the cameras as it reaches
+for it.
+
+**WHAT A THING IS.** One with a box (tags.yaml's box_mm, or a teacher's 3D
+model) is an `object`, which can be picked up, drawn as its model when it
+has one. One without is a `place` the size of its printed tag with its
+white margin, 2 mm high: the arm can go to it and put things on it, but
+how tall it is nobody said, so it is never offered to be picked up.
+"""
+from dataclasses import dataclass
+import math
+import pathlib
+import signal
+import sys
+
+from ament_index_python.packages import get_package_share_directory
+from arm_interfaces.msg import SceneObject, SceneObjects, TagDetections
+from arm_vision import placement as place
+from arm_vision import tags
+from arm_vision.tag_detector import default_objects_dir
+import numpy as np
+import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.signals import SignalHandlerOptions
+import rclpy.time
+from std_msgs.msg import String
+import yaml
+
+OBJECTS_TOPIC = '/objects'
+POWER_TOPIC = '/station/arm/power'
+# arm_station/power/arm_sequence.py's ON and ON_PARKED, which a test there
+# holds these to: the states in which the station flies the real arm.
+REAL_ARM_STATES = ('ON', 'ON_PARKED')
+REAL_SOURCES = ('usb', 'net')
+# A tag with no box is a flat place: its black square of 8 cells, and the
+# two white cells round it that make_tag_sheet prints.
+MARGIN_SHARE = 12.0 / 8.0
+FLAT_M = 0.002
+
+
+@dataclass(frozen=True)
+class Spec:
+    """What a tag is on, as /objects will carry it."""
+
+    tag_id: int
+    name: str
+    kind: str
+    box_m: tuple
+    placement: place.Placement
+    shape: str = 'box'
+    mesh: str = ''
+    mesh_scale: float = 0.0
+    mesh_centre: tuple = (0.0, 0.0, 0.0)
+
+
+def thing_name(tag_id):
+    """Return the /objects name of a tag's thing, as the station's tiles name it."""
+    return f'tag_{tag_id}'
+
+
+def spec_for(tag):
+    """Return the Spec of a catalog Tag, or None for a tag on nothing (test, anchor)."""
+    if tag.role not in ('object', 'place'):
+        return None
+    if tag.box_mm:
+        box = tuple(v / 1000.0 for v in tag.box_mm)
+        kind = tag.role
+        placed = tag.placement
+    else:
+        side = tag.size_m * MARGIN_SHARE
+        box, kind, placed = (side, side, FLAT_M), 'place', place.Placement()
+    if tag.box_mm and tag.model_path and len(tag.model_centre_mm) == 3:
+        mm = place.UNITS_MM[tag.model_units]
+        return Spec(tag.id, thing_name(tag.id), kind, box, placed, shape='mesh',
+                    mesh=pathlib.Path(tag.model_path).resolve().as_uri(),
+                    mesh_scale=mm / 1000.0,
+                    mesh_centre=tuple(v / mm for v in tag.model_centre_mm))
+    return Spec(tag.id, thing_name(tag.id), kind, box, placed)
+
+
+def specs_for(catalog):
+    """Return tag number -> Spec, for every tag in `catalog` that is on something."""
+    out = {}
+    for tag in catalog.tags:
+        spec = spec_for(tag)
+        if spec is not None:
+            out[tag.id] = spec
+    return out
+
+
+@dataclass(frozen=True)
+class Sighting:
+    """One placing of a thing: its box's pose in base_link, and when and how well."""
+
+    tag_id: int
+    source: str
+    rotation: np.ndarray
+    position: np.ndarray
+    error_m: float
+    at: float               # the node clock's seconds when it came
+    stamp: object = None    # the picture's own stamp, for SceneObject.seen
+
+
+def sighting(spec, detection, camera, source, at, stamp=None):
+    """Return the Sighting one TagDetection (with a pose) gives, through `camera`."""
+    p = detection.pose.position
+    q = detection.pose.orientation
+    tag_pose = (place.rotation_from_quaternion(q.x, q.y, q.z, q.w),
+                np.array([p.x, p.y, p.z]))
+    rotation, position = place.thing_pose(camera, tag_pose, spec.placement, spec.box_m)
+    distance = math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z)
+    return Sighting(spec.tag_id, source, rotation, position,
+                    place.error_share(detection.side_px) * distance, at, stamp)
+
+
+class Tracker:
+    """The best recent sighting of each thing, kept a while after it goes."""
+
+    def __init__(self, fresh_s=0.5, keep_s=300.0):
+        self.fresh_s = fresh_s
+        self.keep_s = keep_s
+        self.best = {}
+
+    def add(self, s) -> bool:
+        """Take `s` if it is better, or the one held is stale; True if taken."""
+        old = self.best.get(s.tag_id)
+        if old is None or s.at - old.at > self.fresh_s or s.error_m <= old.error_m:
+            self.best[s.tag_id] = s
+            return True
+        return False
+
+    def current(self, now):
+        """Return the sightings still kept at `now`, by tag number."""
+        self.best = {k: s for k, s in self.best.items() if now - s.at <= self.keep_s}
+        return [self.best[k] for k in sorted(self.best)]
+
+
+def objects_msg(sightings, specs, frame, stamp):
+    """Return SceneObjects for `sightings` whose tag is still in `specs`."""
+    out = SceneObjects()
+    out.header.frame_id = frame
+    out.header.stamp = stamp
+    for s in sightings:
+        spec = specs.get(s.tag_id)
+        if spec is None:
+            continue
+        o = SceneObject(name=spec.name, tag_id=spec.tag_id, source=s.source, kind=spec.kind,
+                        shape=spec.shape, mesh=spec.mesh, mesh_scale=spec.mesh_scale)
+        o.pose.position.x, o.pose.position.y, o.pose.position.z = (float(v) for v in s.position)
+        (o.pose.orientation.x, o.pose.orientation.y, o.pose.orientation.z,
+         o.pose.orientation.w) = tags.quaternion(s.rotation)
+        o.size.x, o.size.y, o.size.z = spec.box_m
+        o.mesh_centre.x, o.mesh_centre.y, o.mesh_centre.z = spec.mesh_centre
+        if s.stamp is not None:
+            o.seen = s.stamp
+        o.error_m = float(s.error_m)
+        out.objects.append(o)
+    out.objects.sort(key=lambda obj: obj.name)
+    return out
+
+
+def real_cameras(cameras_file):
+    """Return the ids of cameras.yaml's real cameras (usb or net, not the simulation's)."""
+    data = yaml.safe_load(pathlib.Path(cameras_file).read_text()) or {}
+    return [c['id'] for c in data.get('cameras') or []
+            if isinstance(c, dict) and c.get('source') in REAL_SOURCES
+            and c.get('group', 'cameras') == 'cameras' and c.get('id')]
+
+
+def transform_parts(transform):
+    """(rotation, position) of a geometry_msgs/Transform."""
+    q, t = transform.rotation, transform.translation
+    return (place.rotation_from_quaternion(q.x, q.y, q.z, q.w),
+            np.array([t.x, t.y, t.z]))
+
+
+class TagObjects(Node):
+
+    def __init__(self):
+        super().__init__('tag_objects')
+        import tf2_ros
+        catalog = self.declare_parameter('catalog', '').value or str(
+            pathlib.Path(get_package_share_directory('arm_vision')) / 'config' / 'tags.yaml')
+        cameras_file = self.declare_parameter('cameras_file', '').value or str(
+            pathlib.Path(get_package_share_directory('arm_description'))
+            / 'config' / 'cameras' / 'cameras.yaml')
+        cameras = [c for c in self.declare_parameter('cameras', '').value.split() if c]
+        self.frame = self.declare_parameter('frame', 'base_link').value
+        rate = float(self.declare_parameter('rate_hz', 5.0).value)
+        self.always = bool(self.declare_parameter('always', False).value)
+        self.report_period_s = float(self.declare_parameter('report_period_s', 5.0).value)
+        self.tracker = Tracker(float(self.declare_parameter('fresh_s', 0.5).value),
+                               float(self.declare_parameter('keep_s', 300.0).value))
+        objects = self.declare_parameter('objects_dir', '').value or default_objects_dir()
+
+        self.base_catalog = tags.load_catalog(catalog)
+        self.objects_dir = pathlib.Path(objects).expanduser()
+        self.objects_seen = None
+        self.specs = {}
+        self.said = set()
+        self.power = ''
+        self.load_objects()
+
+        self.tf = tf2_ros.Buffer()
+        self.tf_listener = tf2_ros.TransformListener(self.tf, self)
+        self.pub = self.create_publisher(SceneObjects, OBJECTS_TOPIC, QoSProfile(depth=1))
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                             reliability=ReliabilityPolicy.RELIABLE)
+        self.create_subscription(String, POWER_TOPIC, self.on_power, latched)
+        self.cameras = cameras or real_cameras(cameras_file)
+        for camera in self.cameras:
+            self.create_subscription(TagDetections, f'/cameras/{camera}/tags',
+                                     lambda msg, c=camera: self.on_tags(c, msg), 10)
+        self.create_timer(1.0 / rate if rate > 0 else 0.2, self.publish)
+        if self.report_period_s > 0:
+            self.create_timer(self.report_period_s, self.report)
+        self.get_logger().info(
+            f'placing tagged things from {", ".join(self.cameras) or "no cameras"} on '
+            f'{OBJECTS_TOPIC} in {self.frame}, '
+            + ('always' if self.always else f'while {POWER_TOPIC} is '
+               + ' or '.join(REAL_ARM_STATES))
+            + f'; {len(self.specs)} tags are on things')
+
+    @property
+    def active(self) -> bool:
+        return self.always or self.power in REAL_ARM_STATES
+
+    def now_s(self):
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def on_power(self, msg):
+        was = self.active
+        self.power = msg.data
+        if self.active != was:
+            self.get_logger().info(
+                f'arm {self.power}: ' + ('placing tagged things on /objects' if self.active
+                                         else 'leaving /objects to the screen arm'))
+            if self.active:
+                self.publish()
+
+    def on_tags(self, camera, msg):
+        placed = [d for d in msg.tags if d.has_pose and d.id in self.specs]
+        if not placed:
+            return
+        where = self.camera_pose(camera, msg.header)
+        if where is None:
+            return
+        at = self.now_s()
+        for d in placed:
+            self.tracker.add(sighting(self.specs[d.id], d, where, camera, at, msg.header.stamp))
+
+    def camera_pose(self, camera, header):
+        """Return the camera's optical frame in self.frame at the picture's time, or None."""
+        import tf2_ros
+        frame = header.frame_id
+        last = None
+        for when in (rclpy.time.Time.from_msg(header.stamp), rclpy.time.Time()):
+            try:
+                t = self.tf.lookup_transform(self.frame, frame, when)
+            except (tf2_ros.LookupException, tf2_ros.ConnectivityException,
+                    tf2_ros.ExtrapolationException) as error:
+                last = error
+                continue
+            if last is not None:
+                self.once(f'latest {camera}', f"{camera}: no transform at its pictures' "
+                          f'own time ({last}); using the latest, which is off while the '
+                          f'arm moves')
+            if f'none {camera}' in self.said:
+                # TF can come after the first pictures (2026-10-29, a rig):
+                # say so, or the warning below reads as if it still held.
+                self.said.discard(f'none {camera}')
+                self.get_logger().info(f'{camera}: {frame!r} found in {self.frame}; its '
+                                       f'tags are placed now')
+            return transform_parts(t.transform)
+        self.once(f'none {camera}', f'{camera}: no place for {frame!r} in {self.frame} '
+                  f'({last}); its tags are not put on {OBJECTS_TOPIC}')
+        return None
+
+    def publish(self):
+        if not self.active:
+            return
+        current = self.tracker.current(self.now_s())
+        self.pub.publish(objects_msg(current, self.specs, self.frame,
+                                     self.get_clock().now().to_msg()))
+
+    def load_objects(self):
+        """Make the specs again, with the teachers' objects, if their files changed."""
+        files = tags.object_files(self.objects_dir)
+        try:
+            stamp = tuple((str(f), f.stat().st_mtime_ns) for f in files)
+        except OSError:
+            stamp = None
+        if stamp == self.objects_seen:
+            return
+        self.objects_seen = stamp
+        catalog, problems = tags.with_objects(self.base_catalog, self.objects_dir)
+        self.specs = specs_for(catalog)
+        for problem in problems:
+            self.get_logger().warning(problem)
+
+    def report(self):
+        self.load_objects()
+        now = self.now_s()
+        current = self.tracker.current(now)
+        if not current:
+            return
+        self.get_logger().info('; '.join(
+            f'{thing_name(s.tag_id)} from {s.source} {now - s.at:.0f} s ago, '
+            f'+/-{s.error_m * 1000:.0f} mm at ({s.position[0]:.3f}, {s.position[1]:.3f}, '
+            f'{s.position[2]:.3f})' for s in current))
+
+    def once(self, key, text):
+        if key not in self.said:
+            self.said.add(key)
+            self.get_logger().warning(text)
+
+
+def main(args=None):
+    """Spin until SIGINT or SIGTERM."""
+    # A signal only asks the loop to stop: rclpy's own handlers shut the
+    # context down under a publish, as tag_detector's main says.
+    rclpy.init(args=args if args is not None else sys.argv,
+               signal_handler_options=SignalHandlerOptions.NO)
+    stopping = []
+    signal.signal(signal.SIGINT, lambda signum, frame: stopping.append(signum))
+    signal.signal(signal.SIGTERM, lambda signum, frame: stopping.append(signum))
+    node = TagObjects()
+    try:
+        while not stopping and rclpy.ok():
+            rclpy.spin_once(node, timeout_sec=0.2)
+    except ExternalShutdownException:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

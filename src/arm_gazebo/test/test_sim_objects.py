@@ -77,3 +77,19 @@ def test_it_listens_where_twin_scene_speaks():
     assert "STATE_TOPIC = '/station/sim_scene/state'" in text
     launch = (PKG / 'launch' / 'twin.launch.xml').read_text()
     assert 'exec="sim_objects.py"' in launch
+
+
+def test_it_is_quiet_while_the_real_arm_is_flown(sim_objects):
+    assert sim_objects.publishes('') and sim_objects.publishes('OFF')
+    assert sim_objects.publishes('ON_SCREEN') and sim_objects.publishes('CONNECTING')
+    assert not sim_objects.publishes('ON') and not sim_objects.publishes('ON_PARKED')
+
+
+def test_its_real_arm_states_are_arm_powers_own(sim_objects):
+    import sys
+    station = PKG.parents[0] / 'arm_station'
+    if str(station) not in sys.path:
+        sys.path.insert(0, str(station))
+    from arm_station.power import arm_sequence
+    assert str(station) in arm_sequence.__file__, arm_sequence.__file__
+    assert sim_objects.REAL_ARM_STATES == (arm_sequence.ON, arm_sequence.ON_PARKED)

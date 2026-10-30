@@ -188,12 +188,13 @@ class ObjectStore:
         if new_model is not None:
             obj = replace(obj, model_file=MODEL_STEM + Path(new_model).suffix.lower())
         elif remove_model:
-            obj = replace(obj, model_file='', model_size_mm=())
+            obj = replace(obj, model_file='', model_size_mm=(), model_centre_mm=())
         model_source = (Path(new_model) if new_model is not None
                         else self.model_file(obj))
         if model_source is not None:
             try:
-                obj = replace(obj, model_size_mm=shape.size_mm(model_source, obj.model_units))
+                obj = replace(obj, model_size_mm=shape.size_mm(model_source, obj.model_units),
+                              model_centre_mm=shape.centre_mm(model_source, obj.model_units))
             except shape.ShapeError as error:
                 raise model.ObjectError([str(error)]) from error
         problems = model.validate(obj)

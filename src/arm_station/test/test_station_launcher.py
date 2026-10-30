@@ -529,6 +529,24 @@ def test_the_reaper_knows_the_tag_detectors(tmp_path):
         node.wait()
 
 
+def test_the_reaper_knows_the_tag_localiser(tmp_path):
+    """run_station.sh starts it with `ros2 run` too (D-053)."""
+    node_path = tmp_path / 'install' / 'arm_vision' / 'lib' / 'arm_vision' / 'tag_objects'
+    node_path.parent.mkdir(parents=True)
+    node_path.write_text('import time\ntime.sleep(60)\n')
+    node = subprocess.Popen(['python3', str(node_path)])
+    try:
+        assert node.pid in reaper_matches()
+    finally:
+        node.kill()
+        node.wait()
+
+
+def test_the_station_starts_the_tag_localiser_with_the_detectors_cameras():
+    text = (SCRIPTS / 'run_station.sh').read_text()
+    assert 'ros2 run arm_vision tag_objects --ros-args -p cameras:="$TAG_CAMERAS"' in text
+
+
 def test_closing_the_terminal_window_still_reaps(tmp_path):
     """THE teardown test. Closing the window is how a session usually ends.
 

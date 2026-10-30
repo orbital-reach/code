@@ -360,6 +360,15 @@ print(" ".join(c.id for c in r.load() if c.group == r.GROUP_CAMERAS and c.source
       -r __node:="tag_detector_$cam" \
       > "${TMPDIR:-/tmp}/arm_station_tags_$cam.log" 2>&1 < /dev/null &
   done
+  # And the tag localiser (D-053, docs/assisted-mode.md s10): the tagged
+  # things those cameras place, on /objects for assisted mode, only while
+  # the real arm is flown (/station/arm/power ON). Every 5 s its log says
+  # what it has placed and how far off it may be.
+  if [ -n "$TAG_CAMERAS" ]; then
+    echo "starting the tag localiser..."
+    ros2 run arm_vision tag_objects --ros-args -p cameras:="$TAG_CAMERAS" \
+      > "${TMPDIR:-/tmp}/arm_station_tag_objects.log" 2>&1 < /dev/null &
+  fi
 fi
 
 # The supervisor pings the arm so the log can say NO CONTACT WITH THE ARM

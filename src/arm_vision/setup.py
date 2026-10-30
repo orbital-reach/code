@@ -31,6 +31,7 @@ setup(
     entry_points={
         'console_scripts': [
             'tag_detector = arm_vision.tag_detector:main',
+            'tag_objects = arm_vision.tag_objects:main',
             'make_tag_sheet = arm_vision.tag_sheet:main',
         ],
     },

@@ -6,8 +6,18 @@ import, is what makes that true for the whole suite.
 """
 
 import os
+from pathlib import Path
+import sys
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+# arm_vision from this checkout, never the installed copy: arm_station's
+# objects import it (objects/model.py), and it installs as a copy, so the
+# first import would otherwise fix the installed one for the whole run
+# (CLAUDE.md's trap table, the arm_station row).
+VISION_SRC = Path(__file__).resolve().parents[2] / 'arm_vision'
+if str(VISION_SRC) not in sys.path:
+    sys.path.insert(0, str(VISION_SRC))
 
 import pytest  # noqa: E402
 from PyQt5.QtWidgets import QApplication  # noqa: E402

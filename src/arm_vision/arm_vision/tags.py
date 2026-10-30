@@ -30,6 +30,7 @@ import json
 import math
 import pathlib
 
+from arm_vision import placement as place
 import cv2
 import numpy as np
 import yaml
@@ -62,6 +63,15 @@ class Tag:
     name: str
     size_mm: float
     role: str
+    # What it is on, for assisted mode (placement.py): the thing's box in mm,
+    # () if not said, and where on it the tag is.
+    box_mm: tuple = ()
+    placement: place.Placement = place.Placement()
+    # A teacher's 3D model of it (D-052), to draw: its file, the file's
+    # units, and its box's centre in mm in the model's own axes.
+    model_path: str = ''
+    model_units: str = 'mm'
+    model_centre_mm: tuple = ()
 
     @property
     def size_m(self) -> float:
@@ -144,10 +154,27 @@ def parse_catalog(data, where='tags.yaml'):
         if not isinstance(label, str) or not label.strip():
             problems.append(f'{at} needs a name')
             label = ''
-        tags.append(Tag(id=tag_id, name=label, size_mm=float(size), role=role))
+        box, placed = _on_what(raw, at, problems)
+        tags.append(Tag(id=tag_id, name=label, size_mm=float(size), role=role,
+                        box_mm=box, placement=placed))
     if problems:
         raise CatalogError('\n'.join(problems))
     return Catalog(dictionary=name, tags=tuple(sorted(tags, key=lambda t: t.id)))
+
+
+def _on_what(raw, at, problems):
+    """(box_mm, Placement) of a tags.yaml entry: its optional box_mm, face, up, offset_mm."""
+    box = raw.get('box_mm', [])
+    if (not isinstance(box, list) or len(box) not in (0, 3)
+            or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+                       for v in box)):
+        problems.append(f'{at}: box_mm {box!r} must be three positive numbers')
+        box = []
+    offset = raw.get('offset_mm', [0.0, 0.0])
+    placed = place.Placement(face=raw.get('face', 'top'), up=raw.get('up', '') or '',
+                             offset_mm=tuple(offset) if isinstance(offset, list) else offset)
+    problems.extend(f'{at}: {p}' for p in place.problems(placed, box or None))
+    return tuple(float(v) for v in box), placed
 
 
 def load_catalog(path):
@@ -199,10 +226,43 @@ def with_objects(catalog, folder):
         elif catalog.get(tag_id) is not None or any(t.id == tag_id for t in added):
             problems.append(f'{path}: tag {tag_id} is already listed; ignored')
         else:
-            added.append(Tag(id=tag_id, name=name, size_mm=float(size), role='object'))
+            added.append(_teachers_tag(tag_id, name, float(size), data, path, problems))
     return (Catalog(dictionary=catalog.dictionary,
                     tags=tuple(sorted(catalog.tags + tuple(added), key=lambda t: t.id))),
             problems)
+
+
+def _teachers_tag(tag_id, name, size, data, path, problems):
+    """
+    Return the Tag an object.json describes, with its model and placement.
+
+    The station's objects/model.py writes these, and checks them; read
+    softly here, so an object with a placement this cannot use is still
+    seen and named, only not placed as a box.
+    """
+    tag = Tag(id=tag_id, name=name, size_mm=size, role='object')
+    model_file = data.get('model_file') or ''
+    box = data.get('model_size_mm') or []
+    if not model_file or not isinstance(box, list) or len(box) != 3:
+        return tag
+    offset = data.get('tag_offset_mm', [0.0, 0.0])
+    placed = place.Placement(face=data.get('tag_face', 'top'), up=data.get('tag_up', '') or '',
+                             offset_mm=tuple(offset) if isinstance(offset, list) else offset)
+    try:
+        box = tuple(float(v) for v in box)
+    except (TypeError, ValueError):
+        box = ()
+    found = place.problems(placed, box or None) if box and min(box) > 0 else ['no model size']
+    if found:
+        problems.extend(f'{path}: {p}; it is not placed' for p in found)
+        return tag
+    centre = data.get('model_centre_mm') or []
+    units = data.get('model_units', 'mm')
+    return Tag(id=tag_id, name=name, size_mm=size, role='object', box_mm=box,
+               placement=placed, model_path=str(path.parent / model_file),
+               model_units=units if units in place.UNITS_MM else 'mm',
+               model_centre_mm=(tuple(float(v) for v in centre)
+                                if isinstance(centre, list) and len(centre) == 3 else ()))
 
 
 # --- drawing a tag -----------------------------------------------------------

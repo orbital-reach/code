@@ -18,8 +18,11 @@ square of print is likeliest to decode as it. `store.ObjectStore` picks
 the lowest free one.
 
 **A 3D MODEL IS OPTIONAL** (objects/shape.py): an STL or OBJ from a CAD
-program, its units, its size in mm, and which face the tag is centred on.
-For assisted mode, later; nothing reads it yet.
+program, its units, its size and centre in mm, and where on it the tag is:
+the face, which way the tag's top points along it (`tag_up`, '' for the
+usual way), and the tag's centre from the face's centre (`tag_offset_mm`,
+right and up looking at the tag). arm_vision's placement.py says what each
+means, and its tag_objects reads them for assisted mode (D-053).
 
 **json, like a mission** (missions/model.py), with `size_mm` written out:
 arm_vision's tag_detector reads `tag` and `size_mm` from the same file
@@ -27,6 +30,8 @@ arm_vision's tag_detector reads `tag` and `size_mm` from the same file
 """
 
 from dataclasses import dataclass, field
+
+from arm_vision import placement
 
 from arm_station.objects import shape
 
@@ -69,6 +74,9 @@ class ScanObject:
     model_units: str = 'mm'
     model_size_mm: tuple = ()         # (x, y, z), worked out by the store
     tag_face: str = 'top'             # shape.FACES
+    tag_up: str = ''                  # placement.ups(tag_face); '' = the usual
+    tag_offset_mm: tuple = (0.0, 0.0)  # right, up of the face's centre
+    model_centre_mm: tuple = ()       # its box's centre, worked out by the store
     created: str = ''
     modified: str = ''
     extra: dict = field(default_factory=dict, compare=False)
@@ -76,6 +84,11 @@ class ScanObject:
     @property
     def measured(self) -> bool:
         return self.bar_mm is not None
+
+    @property
+    def placement(self):
+        """Where its tag is on its model (arm_vision/placement.py)."""
+        return placement.Placement(self.tag_face, self.tag_up, tuple(self.tag_offset_mm))
 
     @property
     def size_mm(self) -> float:
@@ -111,8 +124,9 @@ def validate(obj: ScanObject) -> list:
             f'again')
     if obj.model_units not in shape.UNITS_MM:
         problems.append(f'its model units must be one of {", ".join(shape.UNITS_MM)}')
-    if obj.tag_face not in shape.FACES:
-        problems.append(f'its tag face must be one of {", ".join(shape.FACES)}')
+    problems.extend(placement.problems(
+        obj.placement, obj.model_size_mm if obj.model_file and len(obj.model_size_mm) == 3
+        else None))
     if obj.model_file and len(obj.model_size_mm) == 3:
         problem = shape.check_size(obj.model_size_mm)
         if problem:
@@ -138,7 +152,10 @@ def to_dict(obj: ScanObject) -> dict:
         'model_file': obj.model_file,
         'model_units': obj.model_units,
         'model_size_mm': list(obj.model_size_mm),
+        'model_centre_mm': list(obj.model_centre_mm),
         'tag_face': obj.tag_face,
+        'tag_up': obj.tag_up,
+        'tag_offset_mm': list(obj.tag_offset_mm),
         'created': obj.created,
         'modified': obj.modified,
     })
@@ -147,7 +164,8 @@ def to_dict(obj: ScanObject) -> dict:
 
 KNOWN_KEYS = ('schema_version', 'tag', 'name', 'kind', 'facts', 'picture',
               'printed_mm', 'bar_mm', 'size_mm', 'model_file', 'model_units',
-              'model_size_mm', 'tag_face', 'created', 'modified')
+              'model_size_mm', 'model_centre_mm', 'tag_face', 'tag_up',
+              'tag_offset_mm', 'created', 'modified')
 
 
 def from_dict(data) -> ScanObject:
@@ -184,13 +202,25 @@ def from_dict(data) -> ScanObject:
             or not all(isinstance(v, (int, float)) for v in model_size)):
         problems.append('model_size_mm must be three numbers, or empty')
         model_size = []
+    centre = data.get('model_centre_mm', [])
+    if (not isinstance(centre, list) or len(centre) not in (0, 3)
+            or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in centre)):
+        problems.append('model_centre_mm must be three numbers, or empty')
+        centre = []
+    offset = data.get('tag_offset_mm', [0.0, 0.0])
+    if (not isinstance(offset, list) or len(offset) != 2
+            or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in offset)):
+        problems.append('tag_offset_mm must be two numbers')
+        offset = [0.0, 0.0]
     obj = ScanObject(
         tag=tag, name=text('name'), kind=text('kind'),
         facts=tuple(facts), picture=text('picture'),
         printed_mm=float(printed), bar_mm=None if bar is None else float(bar),
         model_file=text('model_file'), model_units=data.get('model_units', 'mm'),
         model_size_mm=tuple(float(v) for v in model_size),
-        tag_face=data.get('tag_face', 'top'),
+        model_centre_mm=tuple(float(v) for v in centre),
+        tag_face=data.get('tag_face', 'top'), tag_up=text('tag_up'),
+        tag_offset_mm=tuple(float(v) for v in offset),
         created=text('created'), modified=text('modified'),
         extra={k: v for k, v in data.items() if k not in KNOWN_KEYS})
     if problems:

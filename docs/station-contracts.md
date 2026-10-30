@@ -304,9 +304,12 @@ touching a node, and the printed mission manual stays in sync via `manual_page`.
 **`/objects`, `arm_interfaces/SceneObjects` (D-053).** Every object the arm
 may pick up or put something on, in base_link, the whole list in each
 message, from whoever knows: `arm_gazebo/scripts/sim_objects.py` from the
-twin's `SceneState` on the screen arm; a tag localiser on the real arm (not
-built). An empty list is nothing known; a quiet topic is no feeder. The
-assisted planner reads only this. The station's bridge draws it on
+twin's `SceneState` on the screen arm; `arm_vision`'s `tag_objects` from
+the cameras' printed tags on the real arm. **One at a time, by
+`/station/arm/power`**: while it reads ON or ON_PARKED only `tag_objects`
+publishes, otherwise only `sim_objects` (with no `arm_power` at all, as
+under `run_sim.sh`, `sim_objects`). An empty list is nothing known; a quiet
+topic is no feeder. The assisted planner reads only this. The station's bridge draws it on
 `/station/objects/markers` for the ARM VIEW. `docs/assisted-mode.md`.
 
 ## 4. New contracts the station consumes
@@ -478,7 +481,7 @@ is ON is not in the message: listeners look the number up.
 |---|---|---|
 | Teacher-authored missions | `${ARM_STATION_DATA:-$HOME/.local/share/arm_station}/missions/<id>/` | survives `colcon build`; one dir per mission so edit/delete are atomic and a corrupt mission cannot take out the list; copyable to another trailer on a USB stick |
 | Deleted missions | `$ARM_STATION_DATA/trash/` | children plus a delete button |
-| Teachers' tagged objects (D-052) | `$ARM_STATION_DATA/objects/tag_<NNN>/object.json`, its `picture.<ext>` and its `tag.pdf` | teacher content, made in OBJECTS AND TAGS; one folder per object, saved atomically as missions are. `tag_detector` reads each `object.json`'s `tag` and `size_mm` (the measured size) and nothing else; its other fields are the station's. For assisted mode it may carry a `model.<stl|obj>` and `model_file`, `model_units`, `model_size_mm` (x, y, z) and `tag_face` (which face of the model's bounding box the tag is centred on: top +Z, bottom -Z, front -Y, back +Y, left -X, right +X). Deleted ones go to `trash/object-tag_<NNN>-<stamp>/`, and their numbers are not given out again |
+| Teachers' tagged objects (D-052) | `$ARM_STATION_DATA/objects/tag_<NNN>/object.json`, its `picture.<ext>` and its `tag.pdf` | teacher content, made in OBJECTS AND TAGS; one folder per object, saved atomically as missions are. `tag_detector` reads each `object.json`'s `tag` and `size_mm` (the measured size) and nothing else; its other fields are the station's. For assisted mode it may carry a `model.<stl|obj>` and `model_file`, `model_units`, `model_size_mm` and `model_centre_mm` (x, y, z: the bounding box's size and centre, mm, in the model's own axes), and where the tag is on that box: `tag_face` (top +Z, bottom -Z, front -Y, back +Y, left -X, right +X), `tag_up` (which face beside it the tag's printed top points to; '' for the usual: top for a side, back for the top, front for the bottom) and `tag_offset_mm` (the tag's centre from the face's centre, mm right and up as seen looking at the tag). `arm_vision/placement.py` defines them; `tag_objects` reads them. Files from before 2026-10-29 lack the last three and read as centred, the usual way. Deleted ones go to `trash/object-tag_<NNN>-<stamp>/`, and their numbers are not given out again |
 | Seed missions | `src/arm_station/arm_station/missions_seed/` | **copied out** on first run, never read in place |
 | Window layout prefs | `~/.config/arm_station/station.toml` | per-machine, not per-checkout |
 | A mission's song | `$ARM_STATION_DATA/missions/<id>/music/<name>` | copied in by the editor, one per mission (D-033) |

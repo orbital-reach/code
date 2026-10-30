@@ -1,0 +1,349 @@
+"""
+The tag localiser (tag_objects.py): tags' things onto /objects.
+
+The catalog's boxes and placements, the specs, the tracker's choice of
+sighting, the gate on the arm's power, and one picture taken all the way:
+drawn with a known cube under a known camera, found by the detector,
+placed by this, and compared with the cube. No ROS graph: the node is
+built bare, with TF stubbed.
+"""
+import json
+import math
+
+from conftest import CAMERA_K, load, picture, PKG
+import cv2
+import numpy as np
+import pytest
+
+CAMERAS_YAML = PKG.parents[0] / 'arm_description' / 'config' / 'cameras' / 'cameras.yaml'
+
+
+@pytest.fixture
+def tags():
+    return load('tags')
+
+
+@pytest.fixture
+def to():
+    return load('tag_objects')
+
+
+@pytest.fixture
+def place():
+    return load('placement')
+
+
+def catalog_with(tags, **entry):
+    data = {'dictionary': 'DICT_APRILTAG_36h11',
+            'tags': [dict({'id': 7, 'size_mm': 20, 'role': 'object', 'name': 'thing'}, **entry)]}
+    return tags.parse_catalog(data)
+
+
+# --- the catalog ---------------------------------------------------------------
+
+def test_the_test_cube_has_its_box(tags):
+    cube = tags.load_catalog(PKG / 'config' / 'tags.yaml').get(501)
+    assert cube.box_mm == (30.0, 30.0, 30.0) and cube.placement.face == 'top'
+
+
+def test_a_box_and_where_the_tag_is_on_it_are_read_and_checked(tags):
+    tag = catalog_with(tags, box_mm=[30, 40, 50], face='front', up='left',
+                       offset_mm=[0, 5]).get(7)
+    assert tag.box_mm == (30.0, 40.0, 50.0)
+    assert (tag.placement.face, tag.placement.up, tag.placement.offset_mm) == (
+        'front', 'left', (0, 5))
+    for bad in ({'box_mm': [30, 40]}, {'face': 'lid'}, {'face': 'top', 'up': 'bottom'},
+                {'box_mm': [30, 30, 30], 'offset_mm': [20, 0]}, {'offset_mm': 3}):
+        with pytest.raises(tags.CatalogError):
+            catalog_with(tags, **bad)
+
+
+def write_object(folder, tag, **fields):
+    d = folder / f'{tag:03d}-thing'
+    d.mkdir(parents=True)
+    data = dict({'tag': tag, 'name': 'Satellite', 'size_mm': 19.5}, **fields)
+    (d / 'object.json').write_text(json.dumps(data))
+    return d
+
+
+def test_a_teachers_model_and_placement_come_with_their_object(tags, tmp_path):
+    d = write_object(tmp_path, 12, model_file='model.stl', model_units='cm',
+                     model_size_mm=[40, 30, 20], model_centre_mm=[0, 0, 10],
+                     tag_face='left', tag_up='', tag_offset_mm=[0, 2])
+    base = tags.load_catalog(PKG / 'config' / 'tags.yaml')
+    catalog, problems = tags.with_objects(base, tmp_path)
+    tag = catalog.get(12)
+    assert problems == []
+    assert tag.box_mm == (40.0, 30.0, 20.0) and tag.placement.face == 'left'
+    assert tag.model_path == str(d / 'model.stl') and tag.model_units == 'cm'
+    assert tag.model_centre_mm == (0.0, 0.0, 10.0)
+
+
+def test_a_teachers_object_with_a_bad_placement_is_still_seen_not_placed(tags, tmp_path):
+    write_object(tmp_path, 13, model_file='model.stl', model_size_mm=[30, 30, 30],
+                 tag_face='top', tag_offset_mm=[40, 0])
+    base = tags.load_catalog(PKG / 'config' / 'tags.yaml')
+    catalog, problems = tags.with_objects(base, tmp_path)
+    assert catalog.get(13).box_mm == () and len(problems) == 1, problems
+    assert 'not placed' in problems[0]
+
+
+# --- what a tag's thing is --------------------------------------------------------
+
+def test_a_tag_with_a_box_is_an_object_and_one_without_a_flat_place(tags, to):
+    cube = to.spec_for(tags.load_catalog(PKG / 'config' / 'tags.yaml').get(501))
+    assert (cube.name, cube.kind, cube.shape) == ('tag_501', 'object', 'box')
+    assert cube.box_m == pytest.approx((0.03, 0.03, 0.03))
+    flat = to.spec_for(catalog_with(tags).get(7))
+    assert flat.kind == 'place' and flat.box_m == pytest.approx((0.03, 0.03, 0.002))
+    assert to.spec_for(tags.load_catalog(PKG / 'config' / 'tags.yaml').get(500)) is None
+
+
+def test_a_model_is_drawn_as_its_mesh_in_its_own_units(tags, to, tmp_path):
+    d = write_object(tmp_path, 12, model_file='model.stl', model_units='cm',
+                     model_size_mm=[40, 30, 20], model_centre_mm=[0, 0, 10])
+    catalog, _ = tags.with_objects(tags.load_catalog(PKG / 'config' / 'tags.yaml'), tmp_path)
+    spec = to.spec_for(catalog.get(12))
+    assert (spec.kind, spec.shape) == ('object', 'mesh')
+    assert spec.mesh == (d / 'model.stl').resolve().as_uri()
+    assert spec.mesh_scale == pytest.approx(0.01) and spec.mesh_centre == (0.0, 0.0, 1.0)
+
+
+# --- choosing between sightings -----------------------------------------------------
+
+def seen(to, tag_id=501, error=0.004, at=10.0, source='wrist', x=0.2):
+    return to.Sighting(tag_id, source, np.eye(3), np.array([x, 0.0, 0.05]), error, at)
+
+
+def test_a_closer_sighting_wins_and_a_vaguer_recent_one_does_not(to):
+    tr = to.Tracker(fresh_s=0.5, keep_s=300.0)
+    assert tr.add(seen(to, error=0.004, at=10.0, source='wrist'))
+    assert not tr.add(seen(to, error=0.012, at=10.2, source='overhead'))
+    assert tr.add(seen(to, error=0.003, at=10.3, source='wrist', x=0.21))
+    assert tr.current(10.3)[0].position[0] == 0.21
+
+
+def test_a_stale_sighting_gives_way_and_an_unseen_thing_stays_a_while(to):
+    tr = to.Tracker(fresh_s=0.5, keep_s=300.0)
+    tr.add(seen(to, error=0.004, at=10.0))
+    assert tr.add(seen(to, error=0.012, at=10.6, source='overhead'))
+    assert [s.source for s in tr.current(300.0)] == ['overhead']
+    assert tr.current(311.0) == []
+
+
+def test_the_message_carries_the_box_and_how_far_off_it_may_be(tags, to):
+    from builtin_interfaces.msg import Time
+    specs = to.specs_for(tags.load_catalog(PKG / 'config' / 'tags.yaml'))
+    msg = to.objects_msg([seen(to), seen(to, tag_id=999)], specs, 'base_link', Time())
+    (o,) = msg.objects
+    assert (o.name, o.tag_id, o.source, o.kind, o.shape) == (
+        'tag_501', 501, 'wrist', 'object', 'box')
+    assert (o.size.x, o.size.z) == pytest.approx((0.03, 0.03))
+    assert o.error_m == pytest.approx(0.004) and o.pose.orientation.w == pytest.approx(1.0)
+    assert msg.header.frame_id == 'base_link'
+
+
+def test_the_real_cameras_are_the_usb_and_net_ones():
+    to = load('tag_objects')
+    assert to.real_cameras(CAMERAS_YAML) == ['wrist', 'overhead', 'side_left']
+
+
+# --- the node, bare ---------------------------------------------------------------
+
+class FakePub:
+    def __init__(self):
+        self.sent = []
+
+    def publish(self, msg):
+        self.sent.append(msg)
+
+
+class FakeLogger:
+    def __init__(self):
+        self.lines = []
+
+    def info(self, text, **_):
+        self.lines.append(('info', text))
+
+    def warning(self, text, **_):
+        self.lines.append(('warning', text))
+
+
+class FakeClock:
+    def __init__(self):
+        self.t = 100.0
+
+    def now(self):
+        from rclpy.time import Time
+        return Time(nanoseconds=int(self.t * 1e9))
+
+
+class FakeTF:
+    """A TF buffer that knows one frame, at any time; or, with only_latest, only now."""
+
+    def __init__(self, frames, only_latest=False):
+        self.frames = frames
+        self.only_latest = only_latest
+
+    def lookup_transform(self, target, source, when):
+        import tf2_ros
+        from geometry_msgs.msg import TransformStamped
+        if source not in self.frames:
+            raise tf2_ros.LookupException(f'no {source}')
+        if self.only_latest and when.nanoseconds != 0:
+            raise tf2_ros.ExtrapolationException('in the future')
+        tags = load('tags')
+        r, p = self.frames[source]
+        t = TransformStamped()
+        t.transform.translation.x, t.transform.translation.y, t.transform.translation.z = p
+        (t.transform.rotation.x, t.transform.rotation.y, t.transform.rotation.z,
+         t.transform.rotation.w) = tags.quaternion(r)
+        return t
+
+
+def bare_node(to, tags, frames, power='', always=False, only_latest=False):
+    node = to.TagObjects.__new__(to.TagObjects)
+    node.base_catalog = tags.load_catalog(PKG / 'config' / 'tags.yaml')
+    node.specs = to.specs_for(node.base_catalog)
+    node.objects_dir = PKG / 'test' / 'no-objects-here'
+    node.objects_seen = ()
+    node.frame = 'base_link'
+    node.always = always
+    node.power = power
+    node.said = set()
+    node.tracker = to.Tracker()
+    node.tf = FakeTF(frames, only_latest)
+    node.pub = FakePub()
+    logger, clock = FakeLogger(), FakeClock()
+    node.get_logger = lambda: logger
+    node.get_clock = lambda: clock
+    return node
+
+
+def detections(frame='wrist_optical_frame', **tag):
+    from arm_interfaces.msg import TagDetection, TagDetections
+    msg = TagDetections()
+    msg.header.frame_id = frame
+    msg.header.stamp.sec = 99
+    d = TagDetection(id=tag.get('id', 501), has_pose=True, side_px=tag.get('side_px', 80.0))
+    d.pose.position.x, d.pose.position.y, d.pose.position.z = tag.get('at', (0.0, 0.0, 0.2))
+    # Facing the lens: half a turn about x, as conftest.facing() draws it.
+    d.pose.orientation.x, d.pose.orientation.w = 1.0, 0.0
+    msg.tags = [d]
+    return msg
+
+
+LOOKING_DOWN = (np.diag([1.0, -1.0, -1.0]), np.array([0.2, 0.0, 0.3]))   # optical z down
+
+
+def test_on_the_real_arm_a_seen_tag_becomes_a_thing_under_the_camera(to, tags):
+    node = bare_node(to, tags, {'wrist_optical_frame': LOOKING_DOWN}, power='ON')
+    node.on_tags('wrist', detections())
+    node.publish()
+    (o,) = node.pub.sent[-1].objects
+    # The tag 0.2 m below the lens, at z 0.1; the cube's centre half a cube lower.
+    assert (o.pose.position.x, o.pose.position.y, o.pose.position.z) == pytest.approx(
+        (0.2, 0.0, 0.085))
+    assert o.source == 'wrist' and o.seen.sec == 99
+
+
+def test_on_the_screen_arm_nothing_is_published(to, tags):
+    node = bare_node(to, tags, {'wrist_optical_frame': LOOKING_DOWN}, power='OFF')
+    node.on_tags('wrist', detections())
+    node.publish()
+    assert node.pub.sent == []
+    from std_msgs.msg import String
+    node.on_power(String(data='ON_PARKED'))
+    assert len(node.pub.sent) == 1 and len(node.pub.sent[0].objects) == 1
+
+
+def test_the_real_arm_states_are_arm_powers_own():
+    to = load('tag_objects')
+    import sys
+    station = PKG.parents[0] / 'arm_station'
+    if str(station) not in sys.path:
+        sys.path.insert(0, str(station))
+    from arm_station.power import arm_sequence
+    assert str(station) in arm_sequence.__file__, arm_sequence.__file__
+    assert to.REAL_ARM_STATES == (arm_sequence.ON, arm_sequence.ON_PARKED)
+
+
+def test_a_camera_tf_does_not_know_is_said_once_and_its_tags_left_out(to, tags):
+    node = bare_node(to, tags, {}, always=True)
+    node.on_tags('overhead', detections('overhead_optical_frame'))
+    node.on_tags('overhead', detections('overhead_optical_frame'))
+    node.publish()
+    assert node.pub.sent[-1].objects == []
+    warnings = [t for k, t in node.get_logger().lines if k == 'warning']
+    assert len(warnings) == 1 and "'overhead_optical_frame'" in warnings[0]
+
+
+def test_a_camera_found_later_is_said_to_be_placed_after_all(to, tags):
+    node = bare_node(to, tags, {}, always=True)
+    node.on_tags('wrist', detections())
+    node.tf.frames['wrist_optical_frame'] = LOOKING_DOWN
+    node.on_tags('wrist', detections())
+    node.publish()
+    assert len(node.pub.sent[-1].objects) == 1
+    assert [k for k, t in node.get_logger().lines] == ['warning', 'info']
+    assert 'placed now' in node.get_logger().lines[-1][1]
+
+
+def test_with_no_transform_at_the_pictures_time_the_latest_is_used_and_said(to, tags):
+    node = bare_node(to, tags, {'wrist_optical_frame': LOOKING_DOWN}, always=True,
+                     only_latest=True)
+    node.on_tags('wrist', detections())
+    node.publish()
+    assert len(node.pub.sent[-1].objects) == 1
+    assert any('using the latest' in t for _, t in node.get_logger().lines)
+
+
+def test_a_tag_on_nothing_or_without_a_pose_is_left_out(to, tags):
+    node = bare_node(to, tags, {'wrist_optical_frame': LOOKING_DOWN}, always=True)
+    node.on_tags('wrist', detections(id=503))            # the size test's
+    msg = detections()
+    msg.tags[0].has_pose = False
+    node.on_tags('wrist', msg)
+    node.publish()
+    assert node.pub.sent[-1].objects == []
+
+
+# --- all the way, from a picture ------------------------------------------------------
+
+def test_a_cube_drawn_under_a_camera_is_found_where_it_was(to, tags, place):
+    """
+    A 30 mm cube with tag 501 on top, turned 25 degrees, under a camera 0.25 m above.
+
+    The picture is drawn from the cube's true pose (conftest.picture), found and
+    located by the detector's own code, and placed by this; the cube must come
+    back where it was, within the error the tag's size predicts.
+    """
+    catalog = tags.load_catalog(PKG / 'config' / 'tags.yaml')
+    cube = catalog.get(501)
+    yaw = math.radians(25.0)
+    r_box = np.array([[math.cos(yaw), -math.sin(yaw), 0.0], [math.sin(yaw), math.cos(yaw), 0.0],
+                      [0.0, 0.0, 1.0]])
+    p_box = np.array([0.215, 0.03, 0.05])
+    r_bt, p_bt = place.tag_in_box(cube.placement, (0.03, 0.03, 0.03))
+    r_cam = np.array([[0.0, -1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]])   # optical, down
+    p_cam = np.array([0.2, 0.0, 0.315])
+    r_tag_cam = r_cam.T @ (r_box @ r_bt)
+    p_tag_cam = r_cam.T @ (r_box @ p_bt + p_box - p_cam)
+    img, _ = picture(tags, 501, cube.size_m, cv2.Rodrigues(r_tag_cam)[0].ravel(), p_tag_cam)
+
+    seen_ = tags.Finder(catalog.dictionary).find(img)
+    (s,) = [s for s in seen_ if s.id == 501]
+    placed = tags.locate(s.corners, cube.size_m, CAMERA_K, [0.0] * 5)
+    from arm_interfaces.msg import TagDetection
+    d = TagDetection(id=501, has_pose=True, side_px=s.side_px)
+    d.pose.position.x, d.pose.position.y, d.pose.position.z = placed.position
+    (d.pose.orientation.x, d.pose.orientation.y, d.pose.orientation.z,
+     d.pose.orientation.w) = placed.orientation
+
+    spec = to.spec_for(cube)
+    got = to.sighting(spec, d, (r_cam, p_cam), 'overhead', 0.0)
+    assert np.linalg.norm(got.position - p_box) < max(got.error_m, 0.002), (
+        got.position, p_box, got.error_m)
+    heading = math.atan2(got.rotation[1, 0], got.rotation[0, 0])
+    assert math.degrees(heading) == pytest.approx(25.0, abs=1.5)
+    assert got.rotation[2, 2] == pytest.approx(1.0)

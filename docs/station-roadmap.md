@@ -2526,8 +2526,14 @@ holds a button to go along it. In the simulation first. `docs/assisted-mode.md`.
   Training is older than its waypoints: add them in the editor
 - [ ] The gamepad's way in and out of ASSIST (the operator's choice of
   buttons); the physical panel's ASSIST layout
-- [ ] A tag localiser feeding `/objects` on the real arm; then the real arm,
-  with the operator's go-ahead
+- [x] A tag localiser feeding `/objects` on the real arm (`tag_objects`,
+  started with the station, only while the real arm is on), and where a
+  tag is on its 3D model in OBJECTS AND TAGS: its face, which way its top
+  points, its offset (s10). Tested on drawn pictures and a private domain;
+  not yet on a real camera picture
+- [ ] The test cube under the real arm camera, read from the log (no
+  motion); the overhead camera's anchor tag; then the real arm, with the
+  operator's go-ahead
 
 ## Block coding · `BUILT 2026-10-28` (D-050)
 
