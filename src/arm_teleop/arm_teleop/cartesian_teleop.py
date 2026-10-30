@@ -177,7 +177,9 @@ MODE_HOME = 'HOME'
 MODE_HEAD = 'HEAD'
 MODE_PARK = 'PARK'
 # Along a planned leg to the station's waypoints, the stick saying how far
-# (D-053, docs/assisted-mode.md). Reached by button 3, from a driving mode.
+# (D-053, docs/assisted-mode.md). Reached by button 3, from a driving mode,
+# or by set_mode, the station's mode list (2026-10-30), with or without
+# waypoints yet.
 MODE_ASSIST = 'ASSIST'
 
 # The level of /arm/contact (arm_interfaces/ArmContact, D-036) on which this
@@ -2098,11 +2100,14 @@ class CartesianTeleop(Node):
         the node that is holding the arm up.
         """
         wanted = msg.data.strip().upper()
-        if wanted not in (MODE_CARTESIAN, MODE_HEAD, MODE_JOINT_EDIT, MODE_HOME):
+        if wanted not in (MODE_CARTESIAN, MODE_HEAD, MODE_JOINT_EDIT, MODE_HOME, MODE_ASSIST):
             self.get_logger().warn(
                 f'set_mode: ignoring unknown mode {msg.data!r}. Known modes '
-                f'are {MODE_CARTESIAN}, {MODE_HEAD}, {MODE_JOINT_EDIT} and '
-                f'{MODE_HOME}.')
+                f'are {MODE_CARTESIAN}, {MODE_HEAD}, {MODE_JOINT_EDIT}, '
+                f'{MODE_HOME} and {MODE_ASSIST}.')
+            return
+        if wanted == MODE_ASSIST and self.q_cmd is None:
+            self.get_logger().warn("set_mode: assisted mode needs the arm's pose first")
             return
         self._set_mode(wanted)
 
@@ -3324,10 +3329,24 @@ class CartesianTeleop(Node):
         return self._body_violation(q)[0] if self.enclosure_on else 0.0
 
     def _held_thing(self):
-        return self.things.get(self.assist.held) if self.assist.held else None
+        """Return the thing in the jaws: a PICK UP's, else one grabbed by hand (assist.holding)."""
+        if self.assist.held:
+            return self.things.get(self.assist.held)
+        if self.q_cmd is None:
+            return None
+        tcp = self._fk(self.q_cmd).p
+        w = self.assist.current
+        reaching = w.object if w is not None and w.action == assist.PICK_UP else ''
+        return assist.holding(self.things, (tcp[0], tcp[1], tcp[2]), reaching)
 
     def _assist_grip(self):
-        return self.assist_grip if self.assist.held else 0.0
+        """Return how far above the held thing's centre the jaws are: noted, else measured now."""
+        if self.assist.held:
+            return self.assist_grip
+        held = self._held_thing()
+        if held is None:
+            return 0.0
+        return max(-held.sz / 2.0, self._fk(self.q_cmd).p[2] - held.z)
 
     def _assist_set(self, phase, message):
         self.assist_phase, self.assist_message = phase, message
@@ -3369,8 +3388,11 @@ class CartesianTeleop(Node):
         self._check_assist_plan()
         if self.mode == MODE_ASSIST:
             if not self.assist.plan:
+                # Assisted mode stays chosen with nothing to do (2026-10-30): it
+                # is picked from the station's mode list, and left from there or
+                # by PATH's EXIT, which clears the list and asks for HEAD.
                 self.get_logger().info('assisted mode: the plan was cleared')
-                self._set_mode(self.base_mode)
+                self._start_assist_leg()
             elif key(self.assist.current) != before:
                 self._start_assist_leg()
         elif not self.assist.plan:

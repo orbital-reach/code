@@ -26,7 +26,7 @@ from arm_teleop.cartesian_teleop import (
     BUTTON_LOCK_HORIZONTAL, BUTTON_SPEED_FAST, BUTTON_SPEED_FASTEST,
     BUTTON_SPEED_NORMAL,
     BUTTON_SPEED_SLOW, CartesianTeleop, HEADING_LOCK_DOWN,
-    HEADING_LOCK_HORIZONTAL, HEADING_LOCK_NONE, MODE_CARTESIAN, MODE_HEAD,
+    HEADING_LOCK_HORIZONTAL, HEADING_LOCK_NONE, MODE_ASSIST, MODE_CARTESIAN, MODE_HEAD,
     MODE_HOME, MODE_JOINT_EDIT, NUM_AXES, SPEED_FAST, SPEED_FASTEST,
     SPEED_NORMAL, SPEED_SLOW,
     TICK_RATE_HZ,
@@ -153,7 +153,7 @@ def arm(urdf):
 # --- mode ------------------------------------------------------------------
 
 @pytest.mark.parametrize('mode', [MODE_HEAD, MODE_JOINT_EDIT, MODE_HOME,
-                                  MODE_CARTESIAN])
+                                  MODE_CARTESIAN, MODE_ASSIST])
 def test_every_mode_in_the_contract_can_be_set(arm, mode):
     arm.set_mode(mode)
     assert arm.node.mode == mode

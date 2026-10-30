@@ -40,6 +40,25 @@ far above its centre they closed: the guard stops a pick up short of the
 centre (MIN_GRIP_DEPTH), and cartesian_teleop notes the shortfall at the
 confirm, so a put down does not press the thing into the one below.
 
+**A MOVE TO the arm cannot point straight down over is gone to tilted**
+(2026-10-30). The operator's test cube, set down 0.295 m out on the real
+arm, was refused ("the arm cannot point straight down above tag_501"):
+pointing straight down, the arm reaches 0.28 m out only at 0.03 m up and
+0.295 m at no height (measured on the URDF the same night, walls on or off).
+And the operator: "maybe just traveling close enough to switch to manual
+control to pick them up is fine". So a MOVE TO then looks at the thing's
+top from nearer the base, the head tipped out towards it by TILTS, and
+STANDOFFS from it along the tool's axis: the closest first, then the least
+tipped (tilted_approaches). Its leg is a joint-space plan to a point back
+along that axis high enough to clear the things, then straight in along it.
+A PICK UP and a PUT DOWN still point straight down or are refused.
+
+**What is held is also what /objects says is held** (`held`, the twin's
+truth), or the object whose box the tcp is inside (holding()): a thing
+picked up by hand, in a driving mode, is carried, not flown round as an
+obstacle the next leg starts inside. How far above its centre the jaws
+hold it is then measured from where it is.
+
 Every pose on a leg is checked with HOME's rule, anchored where the leg
 starts: no link further outside the enclosure than it already was.
 
@@ -86,6 +105,14 @@ HEIGHT_STEP = 0.005
 # screen arm's start pose). Seeded, so a pose always plans the same way.
 RESTARTS = 16
 RESTART_SEED = 20261029
+# A MOVE TO the arm cannot point straight down over: how far the head tips
+# out towards the thing, and how far back along its axis the tcp stays from
+# the thing's top (the hover's clearance, then further). ESTIMATED, for the
+# real arm's reach of 0.28-0.3 m (module docstring).
+TILTS = tuple(math.radians(a) for a in (15.0, 30.0, 45.0, 60.0))
+STANDOFFS = (HOVER_CLEAR, 1.5 * HOVER_CLEAR, 2.0 * HOVER_CLEAR)
+# The tcp inside an object's box, grown by this, is holding it (holding()).
+HELD_MARGIN = 0.005
 
 PHASE_IDLE = 'idle'
 PHASE_PLANNING = 'planning'
@@ -120,10 +147,19 @@ class Thing:
     sy: float
     sz: float
     shape: str = 'box'
+    held: bool = False  # /objects says it is between the jaws
 
     @property
     def top(self) -> float:
         return self.z + self.sz / 2.0
+
+    def holds(self, p, margin=HELD_MARGIN) -> bool:
+        """Whether point `p` (x, y, z) is inside this thing's box, grown by `margin`."""
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        dx, dy = p[0] - self.x, p[1] - self.y
+        u, v = c * dx + s * dy, -s * dx + c * dy
+        return (abs(u) <= self.sx / 2.0 + margin and abs(v) <= self.sy / 2.0 + margin
+                and abs(p[2] - self.z) <= self.sz / 2.0 + margin)
 
 
 def things_from_msg(msg) -> dict:
@@ -133,8 +169,27 @@ def things_from_msg(msg) -> dict:
         q = o.pose.orientation
         yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
         out[o.name] = Thing(o.name, o.kind, o.pose.position.x, o.pose.position.y,
-                            o.pose.position.z, yaw, o.size.x, o.size.y, o.size.z, o.shape)
+                            o.pose.position.z, yaw, o.size.x, o.size.y, o.size.z, o.shape,
+                            bool(o.held))
     return out
+
+
+def holding(things, tcp, reaching=''):
+    """
+    Return the thing in the jaws, or None, for a grab nobody confirmed.
+
+    The one /objects says is held, else an `object` whose box the tcp
+    (x, y, z) is inside: a tag localiser does not know what is held, but a
+    cube seen in the jaws is placed round them. Not `reaching`, the thing
+    a PICK UP is going down into, which is round the jaws before it is held.
+    """
+    for t in things.values():
+        if t.held:
+            return t
+    for t in things.values():
+        if t.kind == 'object' and t.name != reaching and t.holds(tcp):
+            return t
+    return None
 
 
 @dataclass
@@ -153,6 +208,31 @@ def down_rotation(theta):
     x = kdl.Vector(math.cos(theta), math.sin(theta), 0.0)
     z = kdl.Vector(0.0, 0.0, -1.0)
     return kdl.Rotation(x, z * x, z)
+
+
+def tilted_rotation(theta, heading, tilt):
+    """
+    Return the tcp pointing down and tipped out by `tilt` towards `heading`.
+
+    down_rotation(theta), turned about the horizontal across `heading`, so
+    its +z leans away from the base: (cos h sin t, sin h sin t, -cos t).
+    """
+    if not tilt:
+        return down_rotation(theta)
+    axis = kdl.Vector(-math.sin(heading), math.cos(heading), 0.0)
+    return kdl.Rotation.Rot(axis, -tilt) * down_rotation(theta)
+
+
+def approach_point(target, heading, tilt, standoff):
+    """Return the tcp `standoff` back along a tool tipped by `tilt` from `target`'s top centre."""
+    back = standoff * math.sin(tilt)
+    return kdl.Vector(target.x - back * math.cos(heading), target.y - back * math.sin(heading),
+                      target.top + standoff * math.cos(tilt))
+
+
+def tilted_approaches():
+    """(tilt, standoff) to try for a MOVE TO, in order: the closest, then the least tipped."""
+    return [(tilt, standoff) for standoff in STANDOFFS for tilt in TILTS]
 
 
 def choose_theta(current, thing):
@@ -355,9 +435,9 @@ class LegPlanner:
         highs = np.array([hi for _, hi in self.limits])
         return [list(lows + (highs - lows) * rng.random(len(lows))) for _ in range(RESTARTS)]
 
-    def _solve_any(self, p, thetas, seed, valid):
+    def _solve_any(self, p, thetas, seed, valid, tilt=0.0, heading=0.0):
         """
-        Solve pointing down at `p`, whichever jaw turn and seed answers.
+        Solve pointing down at `p` (tipped by `tilt`), whichever jaw turn and seed answers.
 
         A generator: tries each turn in `thetas` from `seed`, the extra seeds
         and the restarts, and returns (q, theta) nearest `seed` in the
@@ -366,7 +446,7 @@ class LegPlanner:
         best, best_theta, best_gap = None, None, None
         for k, start in enumerate([list(seed)] + self.seeds + self._restarts()):
             for theta in thetas:
-                q = self._solve(kdl.Frame(down_rotation(theta), p), start)
+                q = self._solve(kdl.Frame(tilted_rotation(theta, heading, tilt), p), start)
                 if q is not None and valid(q):
                     gap = max(abs(a - b) for a, b in zip(q, seed))
                     if best is None or gap < best_gap:
@@ -415,6 +495,8 @@ class LegPlanner:
             return None, 'there is nothing in the jaws to put down'
         if waypoint.action == 'pick_up' and target.kind != 'object':
             return None, f'{waypoint.object} is not something to pick up'
+        if held is not None and held.name == waypoint.object:
+            return None, f'{waypoint.object} is in the jaws already'
 
         limit = max(self.skin, self.violation(q0) + self.tolerance)
 
@@ -444,6 +526,9 @@ class LegPlanner:
                 z_travel, theta = z, found
                 break
         if q_over is None:
+            if waypoint.action == MOVE_TO:
+                return (yield from self._plan_tilted(q0, waypoint, target, others, held, grip,
+                                                     thetas, valid, start))
             return None, f'the arm cannot point straight down above {waypoint.object}'
         rot = down_rotation(theta)
         hover_z = min(best_hover, z_travel)
@@ -500,6 +585,64 @@ class LegPlanner:
         return Leg(path=[np.array(q, dtype=float) for q in path], waypoint_id=waypoint.id,
                    target_at=(target.x, target.y, target.z)), None
 
+    def _plan_tilted(self, q0, waypoint, target, others, held, grip, thetas, valid, start):
+        """
+        Plan a MOVE TO the arm cannot point straight down over: near it, looking at it.
+
+        A generator, as plan(). The first of tilted_approaches() the arm
+        reaches inside the floor and ceiling. The way there is a joint-space
+        plan keeping the tcp over the things, as plan()'s is, to a point back
+        along the tool's axis high enough for that rule, then straight in.
+        """
+        tallest = max((o.top for o in others.values()), default=0.0)
+        keep_above = min(start.p[2], tallest + hanging(held, grip) + MIN_CLEAR) - 1e-3
+        heading = math.atan2(target.y, target.x)
+
+        def over_things(q):
+            return valid(q) and self.fk(q).p[2] >= keep_above
+
+        why = f"{waypoint.object} is out of the arm's reach"
+        for tilt, standoff in tilted_approaches():
+            p = approach_point(target, heading, tilt, standoff)
+            if (self.floor is not None and p[2] < self.floor) or (
+                    self.ceiling is not None and p[2] > self.ceiling):
+                continue
+            rise = max(0.0, keep_above + 1e-3 - p[2])
+            back = approach_point(target, heading, tilt, standoff + rise / math.cos(tilt))
+            if self.ceiling is not None and back[2] > self.ceiling:
+                continue
+            q_back, theta = yield from self._solve_any(back, thetas, q0, valid, tilt, heading)
+            if q_back is None:
+                continue
+            closing = []
+            if rise > 0.0:
+                closing = self._line(q_back, back, p, tilted_rotation(theta, heading, tilt),
+                                     valid)
+                if closing is None:
+                    continue
+            joints = yield from self.joint_plan(q0, q_back, over_things)
+            if joints is None:
+                why = f'no way to near {waypoint.object} stays inside the enclosure'
+                continue
+            path = [list(q0)] + [list(q) for q in joints] + [list(q) for q in closing]
+            return Leg(path=[np.array(q, dtype=float) for q in path], waypoint_id=waypoint.id,
+                       target_at=(target.x, target.y, target.z)), None
+        return None, why
+
+    def _reaches_tilted(self, seeds, target):
+        """Whether any of tilted_approaches() to `target` has an IK answer."""
+        heading = math.atan2(target.y, target.x)
+        for tilt, standoff in tilted_approaches():
+            p = approach_point(target, heading, tilt, standoff)
+            if (self.floor is not None and p[2] < self.floor) or (
+                    self.ceiling is not None and p[2] > self.ceiling):
+                continue
+            frames = [kdl.Frame(tilted_rotation(choose_theta(t, target), heading, tilt), p)
+                      for t in (0.0, math.pi / 2.0)]
+            if any(self._solve(f, seed) is not None for seed in seeds for f in frames):
+                return True
+        return False
+
     def reachable(self, q_seeds, waypoint, things, held, grip=0.0):
         """
         Say why `waypoint` cannot be reached at all, or None if it can.
@@ -511,6 +654,8 @@ class LegPlanner:
             return f'{waypoint.object} is not where anything can see it'
         if waypoint.action == 'pick_up' and target.kind != 'object':
             return f'{waypoint.object} is not something to pick up'
+        if held is not None and held.name == waypoint.object:
+            return f'{waypoint.object} is in the jaws already'
         _best, low_hover, final_z, why = self._final(target, waypoint.action, held, grip)
         if why:
             return why
@@ -522,6 +667,10 @@ class LegPlanner:
             frames = [kdl.Frame(down_rotation(choose_theta(t, target)), p)
                       for t in (0.0, math.pi / 2.0)]
             if not any(self._solve(f, seed) is not None for seed in seeds for f in frames):
+                if waypoint.action == MOVE_TO:
+                    if self._reaches_tilted(seeds, target):
+                        return None
+                    return f"{waypoint.object} is out of the arm's reach"
                 return f'the arm cannot reach {waypoint.object} pointing down'
         return None
 

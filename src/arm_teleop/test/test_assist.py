@@ -7,6 +7,7 @@ jaws' turn), then a live CartesianTeleop on the station's own description
 Block Tower Training's things where the twin reports them, and a perfect
 plant: the plan in, button 3, the stick forward, the confirm.
 """
+import dataclasses
 import math
 import pathlib
 
@@ -22,6 +23,7 @@ import pytest
 import rclpy
 from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState, Joy
+from std_msgs.msg import String
 import xacro
 import yaml
 
@@ -367,12 +369,28 @@ def test_pick_up_is_refused_for_a_place_and_put_down_with_nothing_held(arm):
     assert arm.state.phase == assist.PHASE_BLOCKED and 'nothing in the jaws' in arm.state.message
 
 
-def test_clearing_the_plan_leaves_assisted_mode(arm):
+def test_clearing_the_plan_stays_in_assisted_mode_with_nothing_to_do(arm):
+    """Picked from the station's mode list, it is left from there (2026-10-30)."""
     go(arm, ('red_block', 'move_to'))
     arm.node._on_assist_plan(plan())
-    assert arm.node.mode == MODE_HEAD and arm.state.phase == assist.PHASE_IDLE
+    assert arm.node.mode == MODE_ASSIST and arm.state.phase == assist.PHASE_IDLE
+    assert arm.node.assist_leg is None
+    arm.run(50, along=1.0)
+    assert arm.state.phase == assist.PHASE_IDLE         # nothing to go along
     arm.press(BUTTON_ASSIST_TOGGLE)
-    assert arm.node.mode == MODE_HEAD                   # no plan: refused
+    assert arm.node.mode == MODE_HEAD
+    arm.press(BUTTON_ASSIST_TOGGLE)
+    assert arm.node.mode == MODE_HEAD                   # the button still wants a plan
+
+
+def test_the_mode_list_goes_into_assisted_mode_before_there_are_waypoints(arm):
+    arm.node._on_set_mode(String(data='ASSIST'))
+    assert arm.node.mode == MODE_ASSIST and arm.state.phase == assist.PHASE_IDLE
+    arm.node._on_assist_plan(plan(('red_block', 'move_to')))
+    arm.until(lambda: arm.node.assist_planning is None)
+    assert arm.state.phase == assist.PHASE_TRAVELLING, arm.state.message
+    arm.node._on_set_mode(String(data='HEAD'))
+    assert arm.node.mode == MODE_HEAD and arm.state.paused    # the list is kept
 
 
 def test_halt_stops_a_leg(arm):
@@ -535,3 +553,128 @@ def test_the_grip_is_noted_at_a_pick_up_and_forgotten_at_the_put_down(arm):
     travel(arm)
     arm.press(BUTTON_ASSIST_CONFIRM)
     assert arm.node.assist_grip == 0.0
+
+
+# --- close enough: a MOVE TO tilted, and a grab by hand (2026-10-30) -------------
+
+# The operator's test cube where the real arm's camera put it, 2026-10-30:
+# 0.295 m out, where pointing straight down reaches at no height.
+FAR_CUBE = ('tag_501', 'object', 'box', (0.287, -0.070, 0.003), (0.03, 0.03, 0.03))
+
+
+def matrix(rot):
+    return np.array([[rot[i, j] for j in range(3)] for i in range(3)])
+
+
+def test_a_tilted_tool_leans_out_towards_its_heading():
+    for heading in (0.0, 0.7, -2.0):
+        for tilt in assist.TILTS:
+            rot = assist.tilted_rotation(0.4, heading, tilt)
+            assert [rot.UnitZ()[i] for i in range(3)] == pytest.approx(
+                [math.cos(heading) * math.sin(tilt), math.sin(heading) * math.sin(tilt),
+                 -math.cos(tilt)])
+            assert np.linalg.det(matrix(rot)) == pytest.approx(1.0)
+    assert np.allclose(matrix(assist.tilted_rotation(0.4, 1.0, 0.0)),
+                       matrix(assist.down_rotation(0.4)))
+
+
+def test_the_approach_point_looks_at_the_top_from_nearer_the_base():
+    thing = assist.Thing('c', 'object', 0.3, 0.1, 0.015, 0.0, 0.03, 0.03, 0.03)
+    heading, tilt = math.atan2(0.1, 0.3), math.radians(45.0)
+    p = assist.approach_point(thing, heading, tilt, 0.06)
+    end = p + assist.tilted_rotation(0.0, heading, tilt).UnitZ() * 0.06
+    assert [end[i] for i in range(3)] == pytest.approx([0.3, 0.1, 0.03])
+    assert math.hypot(p[0], p[1]) < math.hypot(0.3, 0.1)
+    order = assist.tilted_approaches()
+    assert order[0] == (assist.TILTS[0], assist.STANDOFFS[0])
+    assert order.index((assist.TILTS[-1], assist.STANDOFFS[0])) < order.index(
+        (assist.TILTS[0], assist.STANDOFFS[1]))             # nearer before less tipped
+
+
+def test_a_move_to_past_pointing_straight_down_tilts_and_looks_at_it(arm):
+    arm.node._on_objects(scene(SCENE + [FAR_CUBE]))
+    arm.node._on_assist_plan(plan(('tag_501', 'move_to')))
+    assert list(arm.state.reasons) == [''], 'marked unreachable before it is tried'
+    go(arm, ('tag_501', 'move_to'))
+    assert arm.state.phase == assist.PHASE_TRAVELLING, arm.state.message
+    travel(arm)
+    tcp = arm.tcp()
+    top = np.array([0.287, -0.070, 0.018])
+    p = np.array([tcp.p[i] for i in range(3)])
+    z = np.array([tcp.M.UnitZ()[i] for i in range(3)])
+    d = np.linalg.norm(top - p)
+    assert np.linalg.norm(p + z * d - top) < 0.002           # looking at its top
+    assert min(abs(d - s) for s in assist.STANDOFFS) < 0.002, d    # in, not left back
+    tilt = assist.pointing_error(tcp)
+    assert assist.TILTS[0] - math.radians(1.0) <= tilt <= assist.TILTS[-1] + math.radians(1.0)
+    assert arm.state.phase == assist.PHASE_ARRIVED
+
+
+def test_pick_up_still_points_straight_down_or_is_refused(arm):
+    # At the twin's blocks' height: on the table it is too low for the jaws
+    # inside the enclosure anyway (the tcp's floor is 0.05 m).
+    raised = ('tag_501', 'object', 'box', (0.287, -0.070, 0.05), (0.03, 0.03, 0.03))
+    arm.node._on_objects(scene(SCENE + [raised]))
+    go(arm, ('tag_501', 'pick_up'))
+    assert arm.state.phase == assist.PHASE_BLOCKED
+    assert 'cannot point straight down' in arm.state.message
+
+
+def test_a_thing_out_of_every_reach_says_so(arm):
+    far = ('tag_9', 'object', 'box', (0.6, 0.0, 0.015), (0.03, 0.03, 0.03))
+    arm.node._on_objects(scene(SCENE + [far]))
+    arm.node._on_assist_plan(plan(('tag_9', 'move_to')))
+    assert "out of the arm's reach" in arm.state.reasons[0]
+
+
+def test_holding_is_what_objects_says_or_the_box_round_the_tcp():
+    a = assist.Thing('a', 'object', 0.2, 0.0, 0.05, 0.5, 0.03, 0.03, 0.03)
+    assert assist.holding({'a': a}, (0.2, 0.0, 0.06)) is a
+    assert assist.holding({'a': a}, (0.2, 0.0, 0.09)) is None       # above it
+    assert assist.holding({'a': a}, (0.2, 0.0, 0.06), reaching='a') is None
+    c, s = math.cos(0.5), math.sin(0.5)
+    corner = (0.2 + 0.018 * (c - s), 0.018 * (s + c), 0.05)        # in the turned box
+    assert assist.holding({'a': a}, corner) is a
+    assert assist.holding({'a': a}, (0.218, 0.018, 0.05)) is None   # in it unturned only
+    pad = assist.Thing('pad', 'place', 0.2, 0.0, 0.05, 0.0, 0.07, 0.07, 0.035, 'cylinder')
+    assert assist.holding({'pad': pad}, (0.2, 0.0, 0.05)) is None   # a place is not held
+    flagged = dataclasses.replace(a, x=0.0, held=True)
+    assert assist.holding({'a': flagged}, (0.2, 0.0, 0.06)) is flagged
+
+
+def test_a_block_picked_up_by_hand_is_carried_not_flown_round(arm):
+    """A grab nobody confirmed: the twin says held, or the jaws are inside it."""
+    go(arm, ('red_block', 'move_to'))
+    travel(arm)
+    tcp = arm.tcp()
+    in_jaws = ('red_block', 'object', 'box', (tcp.p[0], tcp.p[1], tcp.p[2] - 0.01),
+               (0.03, 0.03, 0.03))
+    rest = [t for t in SCENE if t[0] != 'red_block']
+    arm.node._on_objects(scene(rest + [in_jaws]))           # no flag: round the tcp
+    assert arm.node._held_thing().name == 'red_block'
+    msg = scene(rest + [in_jaws])
+    msg.objects[-1].held = True
+    arm.node._on_objects(msg)
+    assert arm.node.things['red_block'].held
+    assert arm.node._held_thing().name == 'red_block'
+    assert arm.node._assist_grip() == pytest.approx(0.01)
+    arm.node._on_assist_plan(plan(('red_block', 'move_to'), ('pad', 'move_to')))
+    assert 'in the jaws already' in arm.state.reasons[0]
+    arm.press(BUTTON_ASSIST_NEXT)
+    arm.until(lambda: arm.node.assist_planning is None)
+    leg = arm.node.assist_leg
+    assert leg is not None, arm.state.message
+    # The travel height is the other blocks' tops cleared with the block
+    # hanging (0.065 + 0.025 + TRAVEL_CLEAR), not the held block's own top
+    # (0.13 + MIN_CLEAR at the least), and the hover the pad's.
+    hanging = 0.015 + 0.01
+    frames = [arm.node._fk(list(q)).p for q in leg.path]
+    over_pad = [p[2] for p in frames if math.hypot(p[0] - 0.17, p[1] + 0.11) < 0.002]
+    assert max(over_pad) == pytest.approx(0.065 + hanging + assist.TRAVEL_CLEAR, abs=0.002)
+    assert frames[-1][2] == pytest.approx(0.035 + assist.HOVER_CLEAR, abs=0.002)
+    # And on the way across the block's bottom stays over the others' tops.
+    first_over = next(i for i, p in enumerate(frames)
+                      if math.hypot(p[0] - 0.17, p[1] + 0.11) < 0.002)
+    across = [leg.at(s / 20.0) for s in range(20 * first_over + 1)]
+    lowest = min(arm.node._fk(q).p[2] for q in across)
+    assert lowest - hanging >= 0.065 + assist.MIN_CLEAR - 0.002
