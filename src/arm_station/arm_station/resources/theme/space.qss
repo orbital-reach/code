@@ -696,7 +696,7 @@ QLabel#cameraCaption {
    anything (camera_view.RESTART_CONFIRM). TURN ARM ON / OFF in the control
    panel is the same kind of control, asks the same way, and looks the same. */
 QPushButton#cameraRestart, QPushButton#armPowerButton, QPushButton#lidarClear,
-QPushButton#armPoses, QPushButton#blockCode {
+QPushButton#armPoses {
     background-color: $panel_light;
     color: $muted;
     border: 1px solid $border;
@@ -708,8 +708,25 @@ QPushButton#armPoses, QPushButton#blockCode {
 }
 
 QPushButton#cameraRestart:hover, QPushButton#armPowerButton:hover, QPushButton#lidarClear:hover,
-QPushButton#armPoses:hover,
-QPushButton#blockCode:hover { color: $text; border: 1px solid $accent_dim; }
+QPushButton#armPoses:hover { color: $text; border: 1px solid $accent_dim; }
+
+/* BLOCK CODE (D-050), beside SHUT DOWN. Violet, its own colour: in the
+   grown-up buttons' quiet grey it looked greyed out (the operator,
+   2026-10-29). Outlined while off, as SHUT DOWN is; filled while it is on
+   and a program may drive (ui/block_code.py sets "running"). */
+QPushButton#blockCode {
+    background-color: $panel_light;
+    color: $code;
+    border: 1px solid $code;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1px;
+}
+QPushButton#blockCode:hover { background-color: $code_dim; }
+QPushButton#blockCode[running="true"] { background-color: $code; color: $bg_deep; }
+QPushButton#blockCode[running="true"]:hover { background-color: $text; color: $bg_deep; }
 QPushButton#armPoses::menu-indicator { width: 0px; }
 /* Still legible when it cannot be pressed: PLEASE WAIT... is the message. */
 QPushButton#cameraRestart:disabled, QPushButton#armPowerButton:disabled { background-color: transparent; color: $muted; }

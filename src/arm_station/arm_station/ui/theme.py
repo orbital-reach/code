@@ -25,6 +25,10 @@ PALETTE = {
     # STOP's face while the arm is not halted: red enough to find, dark
     # enough that the lit (halted) face, full danger, is unmistakable.
     'danger_dim': '#3b1d26',
+    # BLOCK CODE's violet (D-050): a colour of its own, as the quiet grey of
+    # the grown-up buttons read as greyed out (the operator, 2026-10-29).
+    'code': '#a78bfa',
+    'code_dim': '#2c2350',
 }
 
 

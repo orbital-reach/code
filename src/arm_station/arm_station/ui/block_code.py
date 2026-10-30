@@ -129,4 +129,10 @@ class BlockCode(QObject):
     def _draw(self) -> None:
         self.button.setText(OFF_TEXT if self.on else WAITING_TEXT if self.waiting
                             else ON_TEXT)
+        # Filled while on (space.qss, QPushButton#blockCode[running]); a
+        # property the stylesheet reads only once it is polished again.
+        if self.button.property('running') != self.on:
+            self.button.setProperty('running', self.on)
+            self.button.style().unpolish(self.button)
+            self.button.style().polish(self.button)
         self.button.setToolTip(TOOLTIP_OFF if self.on else TOOLTIP_ON)

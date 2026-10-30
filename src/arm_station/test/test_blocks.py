@@ -917,6 +917,21 @@ def test_block_code_refused_the_switch_stays_off(qapp):
     assert told == [ui.SAID_SCREEN_ONLY]
 
 
+def test_block_code_is_violet_and_filled_while_on(qapp):
+    """Its own colour, not the quiet grey that read as greyed out (2026-10-29)."""
+    from arm_station.ui.theme import PALETTE, load_stylesheet
+    code, _, _ = block_code(qapp, real_arm_possible=False)
+    assert code.button.property('running') is False
+    code.button.click()
+    assert code.button.property('running') is True
+    code.button.click()
+    assert code.button.property('running') is False
+    qss = load_stylesheet()
+    assert f'color: {PALETTE["code"]}' in qss
+    assert 'QPushButton#blockCode[running="true"]' in qss
+    assert 'QPushButton#armPoses, QPushButton#blockCode' not in qss
+
+
 def test_leaving_the_screen_switches_block_code_off(qapp):
     code, told, emitted = block_code(qapp)
     code.set_arm_power('ON_SCREEN')
