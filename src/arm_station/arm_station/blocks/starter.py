@@ -3,9 +3,15 @@
 A Scratch 3 project (.sb3: a zip of project.json and its pictures) whose
 extension list names the arm's blocks at http://localhost:8000/arm_blocks.js,
 which block_bridge serves. TurboWarp loads that address without asking
-(docs/block-coding.md s9.6), so the project opens with the Robot arm blocks
-in the list, a helper sprite to say what went wrong, and one short program
-to run.
+(docs/block-coding.md s9.6), so the project opens with the arm's blocks
+in the list and its programs ready to run.
+
+**The programs are on the Stage, and there is no sprite** (2026-10-29).
+With a sprite selected, Scratch's own Motion blocks ("move 10 steps")
+filled the list beside the arm's and moved the sprite, not the arm; with
+the Stage selected there are none, and Looks has only backdrops. The
+Stage has no speech bubble, so a block that fails says why in a banner
+over the arm picture (arm_blocks.js's finish).
 
 Made at each start of TurboWarp, from this code, into the cache - never
 under install/ - and written over each time, so every class starts from the
@@ -48,30 +54,17 @@ NAME = 'Robot arm.sb3'
 BACKDROP_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" '
     'viewBox="0 0 480 360"><rect width="480" height="360" fill="#0b1020"/></svg>')
-# A small robot face, in the blocks' blue: the sprite that says what went wrong.
-HELPER_SVG = (
-    '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" '
-    'viewBox="0 0 64 64">'
-    '<line x1="32" y1="4" x2="32" y2="14" stroke="#3d7fd6" stroke-width="3"/>'
-    '<circle cx="32" cy="4" r="4" fill="#ffab19"/>'
-    '<rect x="8" y="14" width="48" height="40" rx="10" fill="#3d7fd6" '
-    'stroke="#1e4f99" stroke-width="3"/>'
-    '<circle cx="23" cy="32" r="6" fill="#ffffff"/>'
-    '<circle cx="41" cy="32" r="6" fill="#ffffff"/>'
-    '<circle cx="24" cy="33" r="3" fill="#1e2a40"/>'
-    '<circle cx="42" cy="33" r="3" fill="#1e2a40"/>'
-    '<rect x="22" y="44" width="20" height="4" rx="2" fill="#ffffff"/>'
-    '</svg>')
-
 NOTE = ('Click the green flag to run this program.\n\n'
         'The arm moves on the station\'s screen, and on the stage here. '
         'Moves and places count the squares of the floor grid.\n\n'
         'More blocks are in Arm, Gripper, Things, World and Mission, at the '
-        'bottom of the list on the left. The red stop sign stops the arm.')
+        'bottom of the list on the left. The red stop sign stops the arm, '
+        'and if a block cannot be done, the picture says why.')
 
 TOWER_NOTE = ('Block Tower Training: open that mission, and show the '
-              'SIMULATION views in the camera window. Then click the robot '
-              'to run this program. It builds the tower in the simulation.\n\n'
+              'SIMULATION views in the camera window. Then click the picture '
+              'of the arm to run this program. It builds the tower in the '
+              'simulation.\n\n'
               'Click "put the blocks back" to start again.')
 
 # The programs: (the extension's opcode, its arguments). 'move' takes a
@@ -122,7 +115,7 @@ WORLD = (
 # (hat, where in the code area, program, the note beside it and where).
 SCRIPTS = (
     ('event_whenflagclicked', (40, 40), PROGRAM, (NOTE, (330, 40, 280, 260))),
-    ('event_whenthisspriteclicked', (40, 520), TOWER,
+    ('event_whenstageclicked', (40, 520), TOWER,
      (TOWER_NOTE, (330, 520, 280, 220))),
     # Its own column: the tower program below the first runs past y 1300.
     ('event_whenkeypressed', (680, 40), WORLD, (WORLD_NOTE, (1000, 40, 280, 200))),
@@ -208,30 +201,21 @@ def _blocks():
 def build():
     """(project.json as a dict, {file name: bytes} of its pictures)."""
     backdrop, backdrop_data = _asset('space', BACKDROP_SVG, (240, 180))
-    helper, helper_data = _asset('helper', HELPER_SVG, (32, 32))
     blocks, comments = _blocks()
     stage = {
         'isStage': True, 'name': 'Stage', 'variables': {}, 'lists': {},
-        'broadcasts': {}, 'blocks': {}, 'comments': {}, 'currentCostume': 0,
+        'broadcasts': {}, 'blocks': blocks, 'comments': comments, 'currentCostume': 0,
         'costumes': [backdrop], 'sounds': [], 'volume': 100, 'layerOrder': 0,
         'tempo': 60, 'videoTransparency': 50, 'videoState': 'off',
         'textToSpeechLanguage': None,
     }
-    sprite = {
-        'isStage': False, 'name': 'Helper', 'variables': {}, 'lists': {},
-        'broadcasts': {}, 'blocks': blocks, 'comments': comments,
-        'currentCostume': 0, 'costumes': [helper], 'sounds': [], 'volume': 100,
-        'layerOrder': 1, 'visible': True, 'x': -200, 'y': -140, 'size': 70,
-        'direction': 90, 'draggable': False, 'rotationStyle': 'all around',
-    }
     project = {
-        'targets': [stage, sprite], 'monitors': [],
+        'targets': [stage], 'monitors': [],
         'extensions': list(GROUPS),
         'extensionURLs': {group: group_url(group) for group in GROUPS},
         'meta': {'semver': '3.0.0', 'vm': '0.2.0', 'agent': 'arm_station'},
     }
-    return project, {backdrop['md5ext']: backdrop_data,
-                     helper['md5ext']: helper_data}
+    return project, {backdrop['md5ext']: backdrop_data}
 
 
 def sb3_bytes() -> bytes:

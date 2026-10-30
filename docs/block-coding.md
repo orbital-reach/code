@@ -826,6 +826,28 @@ switch** (2026-10-29, the private rig and a headless TurboWarp).
   (19:03-19:10). Not looked into; the rig was started again.
 - `arm_gazebo` 221, `arm_station` 2156.
 
+**Eleventh round, the programs on the Stage** (2026-10-29, the private rig
+and a headless TurboWarp). The operator found Scratch's own blocks beside
+the arm's "don't really apply": with the robot sprite selected, Motion's
+"move 10 steps" moved the sprite. An extension cannot take Scratch's
+categories away, so the starter project now has no sprite: its programs
+and notes are on the Stage, which opens selected, and Motion says "Stage
+selected: no motion blocks". The tower program starts on "when stage
+clicked" (click the arm's picture). The Stage has no speech bubble, so a
+block that fails there says why in a red banner over the picture for 6 s;
+on a sprite a student adds, the sprite still says it. Seen: the project
+opened with the Stage selected and nothing else; "move above the dragon"
+showed its sentence in the banner, wrapped to two lines, and 6 s later
+the banner was gone. `test_blocks.py` 117 passed. The full `arm_station`
+run had 6 failures, all in `test_joy_frame.py`, which another session was
+editing with `arm_teleop`'s contract at the time (22 buttons for 20).
+**A private `arm_interfaces` goes stale**: the rig's own copy, built
+earlier, lacked a message (`SceneObjects`) a peer committed since, and
+the offscreen station died at start (`ImportError: cannot import name
+'SceneObjects' from 'arm_interfaces.msg'`), which showed only as "Switch
+on BLOCK CODE on the station" on the stage. Rebuild it before each rig
+run.
+
 ### 9.4 Not tried yet
 
 - **The world blocks from a person's TurboWarp**: the eighth round ran

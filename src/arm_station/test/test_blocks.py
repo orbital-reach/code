@@ -1003,7 +1003,10 @@ def test_the_starter_project_is_a_whole_sb3(tmp_path):
                 assert hashlib.md5(data).hexdigest() == costume['assetId']
     assert names == {'project.json'} | {
         c['md5ext'] for t in project['targets'] for c in t['costumes']}
-    assert [t['isStage'] for t in project['targets']] == [True, False]
+    # The Stage alone, holding the programs: no sprite whose Motion blocks
+    # could be mistaken for the arm's (2026-10-29).
+    assert [t['isStage'] for t in project['targets']] == [True]
+    assert project['targets'][0]['blocks']
     # Written over each time: the same bytes again.
     assert starter.write_starter(tmp_path).read_bytes() == path.read_bytes()
 
@@ -1030,7 +1033,7 @@ def test_the_starter_programs_use_only_blocks_the_extension_has():
     scene_data = yaml.safe_load(scene_file.read_text())['scene']
     in_scene = {t['name'] for t in scene_data['platforms'] + scene_data['blocks']}
     project, _ = starter.build()
-    blocks = project['targets'][1]['blocks']
+    blocks = project['targets'][0]['blocks']
     for block in blocks.values():
         group = block['opcode'].split('_', 1)[0]
         if group not in starter.GROUPS:
@@ -1073,7 +1076,15 @@ def test_the_starter_programs_use_only_blocks_the_extension_has():
             chain.append(blocks[at]['opcode'])
             at = blocks[at]['next']
         assert chain == [hat] + [f'{starter.GROUP_OF[op]}_{op}' for op, _ in program]
-    assert len(project['targets'][1]['comments']) == len(starter.SCRIPTS)
+    assert len(project['targets'][0]['comments']) == len(starter.SCRIPTS)
+    # A Stage's hats only: a sprite's ("when this sprite clicked") would
+    # never fire.
+    assert {hat for hat, *_ in starter.SCRIPTS} <= {
+        'event_whenflagclicked', 'event_whenstageclicked', 'event_whenkeypressed'}
+    # And a block that fails on the Stage, which has no bubble, says why on
+    # the picture.
+    text, _, _ = _extension_info()
+    assert 'util.target.isStage' in text and 'spoken = {text: reply.said' in text
 
 
 def test_the_starters_groups_are_the_extensions():

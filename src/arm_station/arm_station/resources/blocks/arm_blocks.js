@@ -137,10 +137,24 @@
   // A block that failed: the program stops there, and the sprite says why.
   // In that order: stopping clears every speech bubble, so a sprite that
   // spoke first was silenced at once (seen in TurboWarp, 2026-10-28).
+  //
+  // The starter project's programs are on the Stage (2026-10-29: with the
+  // Stage selected Scratch shows no Motion blocks to mistake for the arm's),
+  // and the Stage has no speech bubble: there, what went wrong is a banner
+  // over the arm picture for SAID_FOR_MS. A program on a sprite still has
+  // the sprite say it.
+  const SAID_FOR_MS = 6000;
+  let spoken = null;           // {text, until}: the Stage's last failure
   function finish(util, reply) {
     if (reply.ok) return;
     runtime.stopAll();
-    runtime.emit('SAY', util.target, 'say', reply.said);
+    if (util.target && !util.target.isStage) {
+      runtime.emit('SAY', util.target, 'say', reply.said);
+      return;
+    }
+    spoken = {text: reply.said, until: Date.now() + SAID_FOR_MS};
+    picture.request();
+    setTimeout(() => picture.request(), SAID_FOR_MS + 100);
   }
 
   // --- the picture on the stage ---------------------------------------------
@@ -961,6 +975,29 @@
       g.fillRect((width - w) / 2, 28 * SCALE, w, 22 * SCALE);
       g.fillStyle = '#1e1400';
       g.fillText(text, width / 2, 33 * SCALE);
+    } else if (spoken && Date.now() < spoken.until) {
+      // A failed block on the Stage: in a red box, wrapped to the picture.
+      g.textAlign = 'center';
+      g.textBaseline = 'top';
+      g.font = `bold ${12 * SCALE}px ${FONT}`;
+      const lines = [];
+      let line = '';
+      for (const word of spoken.text.split(' ')) {
+        const next = line ? `${line} ${word}` : word;
+        if (line && g.measureText(next).width > width - 48 * SCALE) {
+          lines.push(line);
+          line = word;
+        } else {
+          line = next;
+        }
+      }
+      if (line) lines.push(line);
+      const w = Math.max(...lines.map((l) => g.measureText(l).width)) + 20 * SCALE;
+      const h = lines.length * 16 * SCALE + 10 * SCALE;
+      g.fillStyle = 'rgba(214, 52, 64, 0.94)';
+      g.fillRect((width - w) / 2, 28 * SCALE, w, h);
+      g.fillStyle = '#ffffff';
+      lines.forEach((l, i) => g.fillText(l, width / 2, 33 * SCALE + i * 16 * SCALE));
     }
   }
 
