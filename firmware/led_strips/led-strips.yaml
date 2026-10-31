@@ -10,7 +10,11 @@
 # Blinking and power-up dim white (strip.yaml) ran 2026-10-12: after an OTA
 # restart strips 3 and 4 came on white at 38 by themselves, the blink demo
 # looked right (hard blink, fade, and both at 1.5 s in step), and a 0.2 s
-# interval was refused. Strips 1-2 have no strip connected yet.
+# interval was refused.
+# Strips 5-8 (a second decoder) added and flashed over Wi-Fi 2026-10-30:
+# read back over HTTP, all eight lights answered, ON at 38, uptime 4 s. That
+# day the operator had strips on all four outputs of decoder 1, lit, and on
+# outputs 1 and 2 of decoder 2, dark before this flash.
 #
 # Signal chain:
 #   ESP32 TX2 (GPIO17) -> MAX485 module DI
@@ -25,9 +29,11 @@
 #   output 1 = DMX 1-3 (R, G, B)   "Strip 1"
 #   output 2 = DMX 4-6             "Strip 2"
 #   output 3 = DMX 7-9             "Strip 3"
-#   output 4 = DMX 10-12           "Strip 4"   (the only strip connected so far)
-# A second decoder, chained from the first's DMX OUT at address 013, takes
-# DMX 13-24: uncomment strip_5 and strip_6 in packages at the end.
+#   output 4 = DMX 10-12           "Strip 4"
+# Decoder 2, chained from the first's DMX OUT at address 013 (DIP switches 1,
+# 3, 4 down, the rest up), takes DMX 13-24 the same way: its output 1 is
+# "Strip 5" (13-15) ... output 4 is "Strip 8" (22-24). Every frame carries all
+# 512 channels, so the order of the decoders along the cable does not matter.
 #
 # Each strip (strip.yaml) is a light, for colour and brightness, plus blink
 # settings: blink on/off, interval 0.5-10 s, fade on/off.
@@ -135,12 +141,15 @@ substitutions:
   boot_brightness: 15%
 
 # One strip per decoder output: three channels, a light, blink settings
-# (strip.yaml). Decoder 1 at address 001 carries strips 1-4.
+# (strip.yaml). Strip n is on DMX 3n-2, 3n-1, 3n. Decoder 1 at address 001
+# carries strips 1-4.
 packages:
   strip_1: !include {file: strip.yaml, vars: {n: 1, red_ch: 1, green_ch: 2, blue_ch: 3}}
   strip_2: !include {file: strip.yaml, vars: {n: 2, red_ch: 4, green_ch: 5, blue_ch: 6}}
   strip_3: !include {file: strip.yaml, vars: {n: 3, red_ch: 7, green_ch: 8, blue_ch: 9}}
   strip_4: !include {file: strip.yaml, vars: {n: 4, red_ch: 10, green_ch: 11, blue_ch: 12}}
-  # A second decoder at address 013 (DIP switches 1, 3, 4 down) carries 5-8:
-  # strip_5: !include {file: strip.yaml, vars: {n: 5, red_ch: 13, green_ch: 14, blue_ch: 15}}
-  # strip_6: !include {file: strip.yaml, vars: {n: 6, red_ch: 16, green_ch: 17, blue_ch: 18}}
+  # Decoder 2 at address 013 (DIP switches 1, 3, 4 down) carries strips 5-8.
+  strip_5: !include {file: strip.yaml, vars: {n: 5, red_ch: 13, green_ch: 14, blue_ch: 15}}
+  strip_6: !include {file: strip.yaml, vars: {n: 6, red_ch: 16, green_ch: 17, blue_ch: 18}}
+  strip_7: !include {file: strip.yaml, vars: {n: 7, red_ch: 19, green_ch: 20, blue_ch: 21}}
+  strip_8: !include {file: strip.yaml, vars: {n: 8, red_ch: 22, green_ch: 23, blue_ch: 24}}
