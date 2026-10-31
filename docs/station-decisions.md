@@ -1510,6 +1510,18 @@ decoder, all in `docs/led-strips/`; this decision is the station side.
   when a mission is closed; lighting per mission step is a "maybe", so the
   format must leave room for it; a "Test lights" button rather than a
   forced live preview; blink interval and fade now, with room for more.
+- **Lighting between missions** (2026-10-30). The user asked for the room's
+  lighting between missions to be chosen in Options, as the music is
+  (D-033). Options opens the editor's lighting section in a window, behind
+  the PIN, with TEST LIGHTS; CANCEL puts the room back. The choice is kept
+  per machine in `~/.config/arm_station/idle_lighting.json`, in a mission's
+  lighting form, because it names strips by their `lights.toml` ids. Until
+  one is chosen it is the usual dim white, so this changes the first of the
+  2026-10-12 choices above: dim white is now the default between missions,
+  not the rule. **A mission with no lighting of its own still shows the
+  usual dim white**, not the lighting between missions, by the music's rule
+  (a mission with no song is silent); `mission_opened` in
+  `lights/director.py` is the place to change if the other is wanted.
 
 Run on the bench, 2026-10-12: the node, on a private ROS domain, took two
 scenes from `ros2 topic pub` and the ESP32 read back exactly what the node

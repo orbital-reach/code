@@ -475,6 +475,21 @@ def _lighting_dict(lighting: Lighting | None):
             'strips': {strip_id: _strip_lighting_dict(lit) for strip_id, lit in lighting.strips}}
 
 
+def lighting_from_dict(raw) -> tuple[Lighting | None, list[str]]:
+    """Lighting in mission.json's form, read the way a mission's is, and its problems.
+
+    For lighting kept outside a mission: the lighting between missions
+    (lights/idle.py) is stored in the same form, so it is checked the same way.
+    """
+    problems: list[str] = []
+    return _lighting(raw, problems), problems
+
+
+def lighting_to_dict(lighting: Lighting | None):
+    """The mission.json form of `lighting`; None stays None."""
+    return _lighting_dict(lighting)
+
+
 def to_dict(mission: Mission) -> dict:
     """The mission.json form, always at the CURRENT schema version."""
     return {

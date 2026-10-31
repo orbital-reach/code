@@ -2321,7 +2321,8 @@ and blinking. Hardware and firmware: `docs/led-strips/`. Design: D-030.
 - [ ] A drawing of the room in the editor. Deferred: `lights.toml` does not
   say where each strip is, only its name
 - [x] Station start and mission closed: dim white. Mission opened: its
-  lighting (evidence below)
+  lighting (evidence below). Since 2026-10-30 start and closed show the
+  lighting between missions, which is dim white until one is chosen
 - [ ] Check the swatches against the real strips (they were chosen on a screen)
 - [x] A third Linkind Matter plug, **node 3**, for the 24 V supply and the
   ESP32's brick (a surge strip on the plug): paired 2026-10-13, stays off
@@ -2330,7 +2331,19 @@ and blinking. Hardware and firmware: `docs/led-strips/`. Design: D-030.
   answering within 8 s of the plug reporting on (an upper bound). `test_lights.py`, `test_station_shutdown.py`
 - [ ] Inside the enclosure: tune `lights.toml`'s curve; check the station's
   cameras for banding
-- [ ] A second decoder at address 013: strips 5-6
+- [ ] A second decoder at address 013: strips 5-8. In the firmware since
+  2026-10-30 (`3ade45c`): flashed over Wi-Fi, all eight strips read back over
+  HTTP. The OptiPlex's `lights.toml` lists strips 1-6 as `strip_1` to
+  `strip_6` (labels "Strip 1" to "Strip 6", to be renamed for the walls they
+  light). Not yet seen lit on decoder 2, and not yet driven by the lights
+  node with six strips
+- [x] Lighting between missions, in Options beside the music (2026-10-30,
+  D-030): the editor's lighting section in a window, behind the PIN, with
+  TEST LIGHTS, and CANCEL puts the room back. Kept in
+  `~/.config/arm_station/idle_lighting.json`. A mission with no lighting of
+  its own still shows the usual dim white. `test_lights_station.py`
+  (three of its tests checked against broken copies); rendered headless with
+  six strips. Not yet used from the icon
 
 **Evidence — the lights node, 2026-10-12, on the OptiPlex:**
 

@@ -25,6 +25,7 @@ from arm_station.control import scheme as control_scheme
 from arm_station.control.contract import ContractError, JoyContract
 from arm_station.lander.launcher import LanderLauncher
 from arm_station.lidar_mode import read_step_mode, save_step_mode, StepGate
+from arm_station.lights import idle as idle_lights
 from arm_station.lights.director import LightingDirector
 from arm_station.lights.settings import load_settings as load_light_settings
 from arm_station.missions.store import MissionStore, data_root
@@ -239,9 +240,11 @@ def main(argv=None) -> int:
     # up; TEST LIGHTS needs ROS, because the lights node is what shows it.
     light_settings = open_light_settings()
     missions = shell.ops_view.mission_panel
-    missions.editor.set_light_strips(
-        [(s.id, s.label) for s in light_settings.strips] if light_settings else (),
-        can_test=light_settings is not None and not args.no_ros)
+    light_strips = [(s.id, s.label) for s in light_settings.strips] if light_settings else ()
+    can_test_lights = light_settings is not None and not args.no_ros
+    missions.editor.set_light_strips(light_strips, can_test=can_test_lights)
+    # And Options' lighting between missions, the same section in a window.
+    missions.select_view.set_light_strips(light_strips, can_test=can_test_lights)
 
     # Printed tags (D-052): names for the camera tiles' outlines, the card a
     # scan opens over the cameras, and OBJECTS AND TAGS for a teacher (from
@@ -401,13 +404,18 @@ def main(argv=None) -> int:
             block_code.enabled_changed.connect(bridge.publish_code_enabled)
             block_code.enabled_changed.connect(shell.note_code_mode)
 
-        # The room's lighting (D-030): dim white at start and whenever a
-        # mission closes, a mission's own from the moment it opens, and the
-        # editor's TEST LIGHTS. Without lights.toml nothing is published.
-        lighting = LightingDirector(light_settings, bridge.publish_lighting)
+        # The room's lighting (D-030): Options' lighting between missions
+        # (the usual dim white until one is chosen) at start and whenever a
+        # mission closes, a mission's own from the moment it opens, and TEST
+        # LIGHTS in the editor or in Options. Without lights.toml nothing is
+        # published.
+        lighting = LightingDirector(light_settings, bridge.publish_lighting,
+                                    idle_lighting=idle_lights.read_idle_lighting)
         missions.mission_started.connect(lighting.mission_opened)
         missions.mission_closed.connect(lighting.mission_closed)
         missions.editor.test_lights_requested.connect(lighting.test)
+        missions.select_view.idle_lighting_changed.connect(lighting.idle_changed)
+        missions.select_view.idle_lighting_test_requested.connect(lighting.test)
         # SHUT DOWN switches the lights' plug off last, where there is one.
         if light_settings is not None and light_settings.plug_node is not None:
             bridge.lights_state_changed.connect(shell.set_lights_power)

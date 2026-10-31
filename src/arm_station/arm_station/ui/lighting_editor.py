@@ -18,13 +18,17 @@ file, the lights node and the firmware each refuse it as well.
 **Strips this station does not have are kept.** A mission made in a trailer
 with a ceiling strip, edited on a machine without one, still has the
 ceiling's lighting when it goes back.
+
+**The same section sets the lighting between missions**, in a window of its
+own from the mission list's Options (`IdleLightingDialog`, 2026-10-30). Only
+the tick box and the notes are worded differently.
 """
 
 from PyQt5.QtCore import pyqtSignal, Qt
 from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import (QCheckBox, QColorDialog, QDoubleSpinBox, QGridLayout,
-                             QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout,
-                             QWidget)
+from PyQt5.QtWidgets import (QCheckBox, QColorDialog, QDialog, QDialogButtonBox,
+                             QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
+                             QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 
 from arm_station.missions import model
 
@@ -36,9 +40,16 @@ BLINK_TEXT = 'Blink'
 FADE_TEXT = 'Smooth fade'
 CUSTOM_COLOR_TEXT = 'Custom...'
 TEST_TEXT = 'TEST LIGHTS'
-DEFAULT_NOTE = 'Off: the room stays the station\'s usual dim white.'
+DEFAULT_NOTE = 'Off: the room is the station\'s usual dim white during this mission.'
 NO_STRIPS_NOTE = ('This station has no LED strips set up. The lighting is still '
                   'saved, and shown on a station that has them.')
+
+# The lighting between missions, from Options (2026-10-30).
+IDLE_WINDOW_TITLE = 'Lighting between missions'
+IDLE_OWN_TEXT = 'Choose the lighting between missions'
+IDLE_DEFAULT_NOTE = 'Off: the room is the station\'s usual dim white between missions.'
+IDLE_NO_STRIPS_NOTE = ('This station has no LED strips set up, so there is nothing '
+                       'to light between missions.')
 
 # The swatches offered first. ESTIMATED: chosen on a screen, and LEDs show
 # colour differently, so check each on the real strips and adjust.
@@ -200,15 +211,18 @@ class LightingEditor(QWidget):
 
     test_requested = pyqtSignal(object)   # a model.Lighting, or None
 
-    def __init__(self, strips=(), parent=None):
+    def __init__(self, strips=(), parent=None, own_text=OWN_LIGHTING_TEXT,
+                 default_note=DEFAULT_NOTE, no_strips_note=NO_STRIPS_NOTE):
         super().__init__(parent)
         self.pick_color = _ask_for_a_color
         self._strips = ()
         self._other_strips = ()   # in the mission, but not on this station
+        self._default_note = default_note
+        self._no_strips_note = no_strips_note
 
         self.section_caption = QLabel(SECTION_LABEL)
         self.section_caption.setObjectName('editorCaption')
-        self.own_box = QCheckBox(OWN_LIGHTING_TEXT)
+        self.own_box = QCheckBox(own_text)
         self.own_box.setObjectName('editorLightingCheck')
         self.own_box.toggled.connect(self._refresh)
         self.note = QLabel()
@@ -298,11 +312,69 @@ class LightingEditor(QWidget):
     def _refresh(self) -> None:
         own = self.own_box.isChecked()
         same = self.same_box.isChecked()
-        self.note.setText(DEFAULT_NOTE if not own else (
-            NO_STRIPS_NOTE if not self._strips else ''))
+        self.note.setText(self._default_note if not own else (
+            self._no_strips_note if not self._strips else ''))
         self.note.setVisible(bool(self.note.text()))
         self.same_box.setVisible(own and bool(self._strips))
         self.all_row.setVisible(own and (same or not self._strips))
         for row in self.strip_rows.values():
             row.setVisible(own and not same)
         self.test_button.setVisible(self._test_available)
+
+
+class IdleLightingDialog(QDialog):
+    """Options' lighting between missions: the lighting section, SAVE and CANCEL.
+
+    Qt's own window on the top-level window, as every dialog here must be
+    (docs/station-gui-testing.md section 4, "A native dialog hides behind the
+    station"). Scrolls, because six strips each with their own row are taller
+    than a small screen.
+    """
+
+    test_requested = pyqtSignal(object)   # a model.Lighting, or None
+
+    def __init__(self, strips, can_test, lighting, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(IDLE_WINDOW_TITLE)
+        self.editor = LightingEditor(strips, own_text=IDLE_OWN_TEXT,
+                                     default_note=IDLE_DEFAULT_NOTE,
+                                     no_strips_note=IDLE_NO_STRIPS_NOTE)
+        self.editor.set_test_available(can_test)
+        self.editor.load(lighting)
+        self.editor.test_requested.connect(self.test_requested.emit)
+
+        body = QWidget()
+        inner = QVBoxLayout(body)
+        inner.setContentsMargins(12, 12, 12, 12)
+        inner.addWidget(self.editor)
+        inner.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setObjectName('editorScroll')   # the mission editor's look
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(body)
+
+        self.buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        self.save_button = self.buttons.button(QDialogButtonBox.Save)
+        self.save_button.setText('SAVE')
+        self.save_button.setObjectName('missionGoButton')
+        self.cancel_button = self.buttons.button(QDialogButtonBox.Cancel)
+        self.cancel_button.setText('CANCEL')
+        self.cancel_button.setObjectName('missionBackButton')
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(scroll, 1)
+        layout.addWidget(self.buttons)
+        self.resize(720, 640)
+
+    def value(self):
+        """The lighting chosen, or None for the usual dim white."""
+        return self.editor.value()
+
+
+def run_dialog(dialog) -> bool:
+    """Show `dialog` and wait for it: True if saved. Replaced wholesale in tests,
+    because a modal window cannot be clicked headless."""
+    return dialog.exec_() == QDialog.Accepted

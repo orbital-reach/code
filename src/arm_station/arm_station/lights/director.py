@@ -1,9 +1,15 @@
 """Which lighting the room should show, as the station moves between missions.
 
-The user's rules (D-030): dim white when the station starts and whenever a
-mission is closed; a mission's own lighting from the moment it is opened;
-and the editor's TEST LIGHTS shows what is being edited until the editor
-closes, which is a mission closing like any other.
+The user's rules (D-030): the lighting between missions when the station
+starts and whenever a mission is closed; a mission's own lighting from the
+moment it is opened; and the editor's TEST LIGHTS shows what is being edited
+until the editor closes, which is a mission closing like any other.
+
+The lighting between missions is the one chosen in Options (lights/idle.py,
+2026-10-30), and the usual dim white from lights.toml until one is. A
+mission with no lighting of its own shows the usual dim white, not the
+lighting between missions, as a mission with no song of its own is silent
+rather than playing the song between missions (D-033).
 
 No Qt and no ROS: `publish` is handed in, a list of StripRequests per call,
 so test_lights_station.py can watch what would have been sent. A machine
@@ -15,9 +21,13 @@ from arm_station.lights.scene import requests_for
 
 class LightingDirector:
 
-    def __init__(self, settings, publish):
+    def __init__(self, settings, publish, idle_lighting=lambda: None):
         self.settings = settings
         self._publish = publish
+        # () -> the lighting between missions, a model.Lighting, or None for
+        # the usual dim white. Asked each time, so a new choice is used.
+        self._idle_lighting = idle_lighting
+        self._mission_open = False
         self.shown = None   # the last requests published, for tests and the curious
 
     @property
@@ -25,16 +35,28 @@ class LightingDirector:
         return self.settings is not None
 
     def station_started(self) -> None:
-        self._show(None)
+        self._mission_open = False
+        self._show(self._idle_lighting())
 
     def mission_opened(self, mission) -> None:
+        self._mission_open = True
         self._show(mission.lighting)
 
     def mission_closed(self) -> None:
-        self._show(None)
+        self._mission_open = False
+        self._show(self._idle_lighting())
+
+    def idle_changed(self) -> None:
+        """Options' lighting between missions was saved, or its window closed.
+
+        Shown at once unless a mission is open. Also sent after Cancel, so a
+        TEST LIGHTS in that window does not outlast it.
+        """
+        if not self._mission_open:
+            self._show(self._idle_lighting())
 
     def test(self, lighting) -> None:
-        """The editor's TEST LIGHTS: show `lighting` now, saved or not."""
+        """TEST LIGHTS, in the editor or in Options: show `lighting` now, saved or not."""
         self._show(lighting)
 
     def _show(self, lighting) -> None:

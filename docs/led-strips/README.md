@@ -152,7 +152,11 @@ topics; D-030 in `docs/station-decisions.md` the reasoning.
   strip is which, the brightness curve, and the station's dim white. Without
   the file the node reports `NOT_CONFIGURED` and does nothing.
 - **Installed on the OptiPlex 2026-10-12** with the bench strips as
-  `bench_3` and `bench_4`. `run_station.sh` starts the node wherever that
+  `bench_3` and `bench_4`. **Since 2026-10-30** it lists strips 1-6 as
+  `strip_1` to `strip_6`, labelled "Strip 1" to "Strip 6" until someone
+  writes down which wall each one lights: decoder 1's four, and decoder 2's
+  outputs 1 and 2 (firmware strips 5 and 6). The old file is beside it as
+  `lights.toml.bak-2026-10-30`. `run_station.sh` starts the node wherever that
   file exists; by hand it is `ros2 run arm_station lights`.
 - **The station's side** (2026-10-12): dim white when the GUI starts and
   whenever a mission closes, the mission's own lighting from the moment it is
@@ -160,6 +164,13 @@ topics; D-030 in `docs/station-decisions.md` the reasoning.
   own lighting", then one setting for all strips or one per strip (colour
   swatches or "Custom...", brightness %, blink with interval and smooth fade),
   and TEST LIGHTS to see it on the strips before saving.
+- **Between missions** (2026-10-30): the mission list's Options,
+  "Lighting between missions...", sets what the room shows while no mission
+  is open. It is the editor's lighting section in a window, behind the PIN,
+  with TEST LIGHTS; CANCEL puts the room back. Kept in
+  `~/.config/arm_station/idle_lighting.json`; the usual dim white until one
+  is chosen. A mission with no lighting of its own shows the usual dim
+  white, not this (D-030).
 - **Brightness is 0-1 as the eye sees it**, mapped to DMX through the file's
   curve (min_level 1, gamma 2.2 to start: 0.4 is DMX 35, 0.6 is 84). **Colours
   are converted** from screen sRGB: `#FF8000` goes out as (255, 56, 0).

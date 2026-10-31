@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from arm_station.lights import idle
 from arm_station.lights.director import LightingDirector
 from arm_station.lights.node import requests_from, scene_from
 from arm_station.lights.plan import StripRequest
@@ -17,9 +18,13 @@ from arm_station.lights.scene import default_requests, requests_for
 from arm_station.lights.settings import LightSettings, Strip
 from arm_station.missions import model
 from arm_station.missions.store import MissionStore
-from arm_station.ui.lighting_editor import PRESETS
+from arm_station.ui import lighting_editor
+from arm_station.ui.lighting_editor import (IDLE_DEFAULT_NOTE, IDLE_NO_STRIPS_NOTE,
+                                          IDLE_OWN_TEXT, IdleLightingDialog, PRESETS)
 from arm_station.ui.mission_editor import MissionEditor
 from arm_station.ui.mission_panel import MissionPanel
+from arm_station.ui.mission_view import (IDLE_LIGHTING_NONE_TEXT, IDLE_LIGHTING_SAVED_TEXT,
+                                         IDLE_LIGHTING_TEXT, MissionView)
 
 RED = model.StripLighting(color=(255, 0, 0), brightness=1.0)
 BLUE_BLINK = model.StripLighting(color=(0, 0, 255), brightness=0.5,
@@ -291,3 +296,211 @@ def test_the_colour_picker_is_qts_own_on_the_top_level_window(editor, monkeypatc
     assert _ask_for_a_color(row, (0, 0, 0)) == (1, 2, 3)
     assert seen['parent'] is row.window() and seen['parent'].isWindow()
     assert seen['options'] & QColorDialog.DontUseNativeDialog
+
+
+# --- the lighting between missions (Options, 2026-10-30) ---------------------------
+
+@pytest.fixture
+def config_home(tmp_path, monkeypatch):
+    """Options' choice goes to tmp_path, never the real ~/.config."""
+    home = tmp_path / 'config'
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(home))
+    return home
+
+
+def test_no_choice_is_the_usual_dim_white(config_home):
+    assert not idle.idle_file().exists()
+    assert idle.read_idle_lighting() is None
+
+
+def test_the_lighting_between_missions_survives_a_save_and_load(config_home):
+    lighting = model.Lighting(same_for_all=False, all=RED,
+                              strips=(('ceiling', BLUE_BLINK), ('floor', RED)))
+    path = idle.save_idle_lighting(lighting)
+    assert path == config_home / 'arm_station' / 'idle_lighting.json'
+    assert idle.read_idle_lighting() == lighting
+    idle.save_idle_lighting(None)
+    assert idle.read_idle_lighting() is None
+
+
+@pytest.mark.parametrize('text', ['', 'not json', '[1, 2]', '{"lighting": 7}'])
+def test_a_broken_choice_file_is_the_usual_dim_white(config_home, text):
+    path = idle.idle_file()
+    path.parent.mkdir(parents=True)
+    path.write_text(text)
+    assert idle.read_idle_lighting() is None
+
+
+def test_a_bad_value_in_the_choice_is_read_as_a_missions_would_be(config_home):
+    """The same checks as a mission's lighting: a bad colour becomes white,
+    a too-fast blink the default interval, never an exception."""
+    path = idle.idle_file()
+    path.parent.mkdir(parents=True)
+    path.write_text('{"lighting": {"same_for_all": true, "all": {"color": "red", '
+                    '"brightness": 0.5, "blink": {"enabled": true, "interval_s": 0.1}}}}')
+    lit = idle.read_idle_lighting().all
+    assert lit.color == (255, 255, 255) and lit.brightness == 0.5
+    assert lit.blink.enabled and lit.blink.interval_s == 1.0
+
+
+def test_between_missions_shows_the_options_choice_and_a_plain_mission_dim_white():
+    """The music's rule (D-033) for the lights: a mission with no lighting of
+    its own gets the usual dim white, not the lighting between missions."""
+    sent = Published()
+    chosen = [model.Lighting(all=BLUE_BLINK)]
+    director = LightingDirector(settings(), sent, idle_lighting=lambda: chosen[0])
+    director.station_started()
+    director.mission_opened(model.Mission(id='m', name='M', steps=(model.Step('go'),)))
+    director.mission_opened(model.Mission(id='r', name='R', steps=(model.Step('go'),),
+                                          lighting=model.Lighting(all=RED)))
+    director.mission_closed()
+    assert [(r.rgb, r.blink) for r in sent[0]] == [((0, 0, 255), True)] * 2
+    assert [(r.rgb, r.brightness) for r in sent[1]] == [DIM_WHITE] * 2
+    assert [r.rgb for r in sent[2]] == [(255, 0, 0)] * 2
+    assert sent[3] == sent[0]
+
+
+def test_a_new_choice_shows_at_once_but_never_over_an_open_mission():
+    sent = Published()
+    chosen = [None]
+    director = LightingDirector(settings(), sent, idle_lighting=lambda: chosen[0])
+    director.station_started()
+    chosen[0] = model.Lighting(all=RED)
+    director.idle_changed()
+    assert [r.rgb for r in sent[-1]] == [(255, 0, 0)] * 2
+    director.mission_opened(model.Mission(id='b', name='B', steps=(model.Step('go'),),
+                                          lighting=model.Lighting(all=BLUE_BLINK)))
+    count = len(sent)
+    director.idle_changed()
+    assert len(sent) == count
+    director.mission_closed()
+    assert [r.rgb for r in sent[-1]] == [(255, 0, 0)] * 2
+
+
+def test_a_director_with_no_choice_given_starts_dim_white():
+    sent = Published()
+    LightingDirector(settings(), sent).station_started()
+    assert [(r.rgb, r.brightness) for r in sent[0]] == [DIM_WHITE] * 2
+
+
+@pytest.fixture
+def view(store, qapp, config_home):
+    view = MissionView(store)
+    view.set_light_strips([('ceiling', 'Ceiling'), ('floor', 'Floor')], can_test=True)
+    view.changes, view.tested = [], []
+    view.idle_lighting_changed.connect(lambda: view.changes.append(True))
+    view.idle_lighting_test_requested.connect(view.tested.append)
+    return view
+
+
+def answer(view, fill, save=True):
+    """Stand in for the person at the lighting window: `fill` sets it, then
+    SAVE or CANCEL. Keeps the window, for the test to look at."""
+    def run(dialog):
+        view.dialog = dialog
+        fill(dialog)
+        return save
+    view.run_lighting_dialog = run
+
+
+def test_options_has_lighting_between_missions(view):
+    assert IDLE_LIGHTING_TEXT in [a.text() for a in view.options_menu.actions()]
+
+
+def test_saving_a_lighting_keeps_it_and_shows_it(view):
+    def fill(dialog):
+        dialog.editor.own_box.setChecked(True)
+        preset(dialog.editor.all_row, 'Red')
+    answer(view, fill)
+    view.lighting_action.trigger()
+    assert idle.read_idle_lighting().all.color == (255, 0, 0)
+    assert view.changes == [True]
+    assert view.undo_label.text() == IDLE_LIGHTING_SAVED_TEXT
+
+
+def test_each_strip_can_have_its_own_between_missions(view):
+    def fill(dialog):
+        dialog.editor.own_box.setChecked(True)
+        dialog.editor.same_box.setChecked(False)
+        preset(dialog.editor.strip_rows['ceiling'], 'Blue')
+        preset(dialog.editor.strip_rows['floor'], 'Green')
+    answer(view, fill)
+    view.choose_idle_lighting()
+    saved = idle.read_idle_lighting()
+    assert not saved.same_for_all
+    assert saved.for_strip('ceiling').color == (0, 0, 255)
+    assert saved.for_strip('floor').color == (0, 200, 0)
+
+
+def test_the_window_opens_on_what_is_saved(view):
+    idle.save_idle_lighting(model.Lighting(all=BLUE_BLINK))
+    answer(view, lambda dialog: None, save=False)
+    view.choose_idle_lighting()
+    assert view.dialog.editor.own_box.isChecked()
+    assert view.dialog.editor.all_row.value() == BLUE_BLINK
+
+
+def test_unticking_goes_back_to_the_usual_dim_white(view):
+    idle.save_idle_lighting(model.Lighting(all=RED))
+    answer(view, lambda dialog: dialog.editor.own_box.setChecked(False))
+    view.choose_idle_lighting()
+    assert idle.read_idle_lighting() is None
+    assert view.undo_label.text() == IDLE_LIGHTING_NONE_TEXT
+
+
+def test_cancel_keeps_the_old_choice_and_undoes_a_test(view):
+    """CANCEL after TEST LIGHTS: nothing saved, and the room is asked to go
+    back to what is (idle_lighting_changed), or the test would stay up."""
+    idle.save_idle_lighting(model.Lighting(all=RED))
+
+    def fill(dialog):
+        preset(dialog.editor.all_row, 'Blue')
+        dialog.editor.test_button.click()
+    answer(view, fill, save=False)
+    view.choose_idle_lighting()
+    assert view.tested[-1].all.color == (0, 0, 255)
+    assert idle.read_idle_lighting().all.color == (255, 0, 0)
+    assert view.changes == [True]
+
+
+def test_a_wrong_pin_opens_nothing_and_changes_nothing(view, monkeypatch):
+    from arm_station.ui import pin_dialog
+    monkeypatch.setattr(pin_dialog, 'require', lambda parent, what: False)
+    answer(view, lambda dialog: pytest.fail('the window opened'))
+    view.choose_idle_lighting()
+    assert idle.read_idle_lighting() is None and view.changes == []
+
+
+def test_the_window_has_no_test_button_on_a_station_without_lights(store, qapp, config_home):
+    view = MissionView(store)
+    view.set_light_strips((), can_test=False)
+    notes = []
+
+    def fill(dialog):
+        notes.append(dialog.editor.note.text())
+        dialog.editor.own_box.setChecked(True)
+        notes.append(dialog.editor.note.text())
+    answer(view, fill, save=False)
+    view.choose_idle_lighting()
+    assert view.dialog.editor.test_button.isHidden()
+    assert notes == [IDLE_DEFAULT_NOTE, IDLE_NO_STRIPS_NOTE]
+
+
+def test_the_window_is_qts_own_on_the_top_level_window(view):
+    """docs/station-gui-testing.md section 4: a dialog on an inner panel can
+    hide behind the station and freeze it."""
+    answer(view, lambda dialog: None, save=False)
+    view.choose_idle_lighting()
+    parent = view.dialog.parentWidget()
+    assert parent is view.window() and parent.isWindow()
+    assert view.dialog.editor.own_box.text() == IDLE_OWN_TEXT
+
+
+def test_the_real_runner_waits_on_the_window(monkeypatch, qapp):
+    """run_dialog is the one line tests replace; it must treat SAVE as True."""
+    from PyQt5.QtWidgets import QDialog
+    dialog = IdleLightingDialog((), False, None)
+    monkeypatch.setattr(dialog, 'exec_', lambda: QDialog.Accepted)
+    assert lighting_editor.run_dialog(dialog)
+    monkeypatch.setattr(dialog, 'exec_', lambda: QDialog.Rejected)
+    assert not lighting_editor.run_dialog(dialog)

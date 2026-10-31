@@ -30,11 +30,12 @@ from PyQt5.QtWidgets import (QAbstractItemView, QActionGroup, QCheckBox,
                              QVBoxLayout, QWidget)
 
 from arm_station.lander.scores import Board as LanderBoard
+from arm_station.lights import idle as idle_lights
 from arm_station.missions import search
 from arm_station.missions.model import (MAX_DIFFICULTY, MIN_DIFFICULTY,
                                         MissionError)
 from arm_station.sound import library
-from arm_station.ui import pin_dialog
+from arm_station.ui import lighting_editor, pin_dialog
 from arm_station.ui.mission_editor import ask_for_music
 
 # In the order the dropdown lists them, which is search.SORTS' order so the
@@ -76,6 +77,13 @@ ADD_SONG_TEXT = 'Add a song from a file...'
 SONGS_FOLDER_TEMPLATE = 'Songs are kept in {folder}'
 IDLE_CHOSEN_TEMPLATE = '“{title}” now plays between missions.'
 IDLE_NONE_TEXT = 'No music plays between missions now.'
+
+# The lighting between missions (D-030, 2026-10-30): the mission editor's
+# lighting section, in a window of its own.
+IDLE_LIGHTING_TEXT = 'Lighting between missions...'
+IDLE_LIGHTING_SAVED_TEXT = 'The new lighting now shows between missions.'
+IDLE_LIGHTING_NONE_TEXT = 'The usual dim white now shows between missions.'
+IDLE_LIGHTING_FAILED_TEMPLATE = 'The lighting between missions could not be saved ({error}).'
 
 # Lunar Lander's high scores (D-034): children type names, and a grown-up
 # needs a way to wipe a board full of silly ones.
@@ -134,6 +142,10 @@ class MissionView(QWidget):
     edit_requested = pyqtSignal(object)
     # The song for between missions was changed in Options (D-033).
     idle_music_changed = pyqtSignal()
+    # The lighting between missions: saved, or its window closed without
+    # saving (so a TEST LIGHTS there is undone); and its TEST LIGHTS.
+    idle_lighting_changed = pyqtSignal()
+    idle_lighting_test_requested = pyqtSignal(object)
 
     def __init__(self, store=None, parent=None):
         super().__init__(parent)
@@ -142,6 +154,11 @@ class MissionView(QWidget):
         # The file picker for "Add a song", replaced in tests as the
         # editor's is: a modal dialog is the one thing they cannot drive.
         self.pick_music = ask_for_music
+        # The lighting window, shown and waited for; True if saved. Replaced
+        # in tests for the same reason. The strips come from set_light_strips.
+        self.run_lighting_dialog = lighting_editor.run_dialog
+        self._light_strips = ()
+        self._can_test_lights = False
         self._missions = ()
         self._problems = ()
         self._shown = []
@@ -189,12 +206,14 @@ class MissionView(QWidget):
         self.options_menu.addSeparator()
         self.music_menu = self.options_menu.addMenu(IDLE_MUSIC_TEXT)
         self.music_menu.aboutToShow.connect(self.fill_music_menu)
+        self.lighting_action = self.options_menu.addAction(IDLE_LIGHTING_TEXT)
+        self.lighting_action.triggered.connect(self.choose_idle_lighting)
         self.clear_scores_action = self.options_menu.addAction(CLEAR_SCORES_TEXT)
         self.clear_scores_action.triggered.connect(self.clear_lander_scores)
         self.objects_action = self.options_menu.addAction(OBJECTS_TEXT)
         self.objects_action.triggered.connect(self.request_objects)
-        # The PIN that guards the three above, and the station's other
-        # grown-up actions (D-032). Changing it asks for it first.
+        # The PIN that guards the grown-up actions above, and the station's
+        # others (D-032). Changing it asks for it first.
         self.options_menu.addSeparator()
         self.pin_action = self.options_menu.addAction(CHANGE_PIN_TEXT)
         self.pin_action.triggered.connect(lambda: pin_dialog.change(self))
@@ -515,6 +534,37 @@ class MissionView(QWidget):
         self._show_undo(None, IDLE_CHOSEN_TEMPLATE.format(title=song_title(added)))
         self.fill_music_menu()
         self.idle_music_changed.emit()
+
+    # --- lighting between missions (D-030, 2026-10-30) ----------------------
+
+    def set_light_strips(self, strips, can_test: bool) -> None:
+        """This station's strips as (id, label), from lights.toml, and whether
+        TEST LIGHTS can show anything (the lights node needs ROS)."""
+        self._light_strips = tuple(strips)
+        self._can_test_lights = bool(can_test)
+
+    def choose_idle_lighting(self) -> None:
+        """Set the lighting between missions, in a window like the editor's section."""
+        if not pin_dialog.require(self, 'change the lighting between missions'):
+            return
+        dialog = lighting_editor.IdleLightingDialog(
+            self._light_strips, self._can_test_lights, idle_lights.read_idle_lighting(),
+            self.window())
+        dialog.test_requested.connect(self.idle_lighting_test_requested.emit)
+        if self.run_lighting_dialog(dialog):
+            chosen = dialog.value()
+            try:
+                idle_lights.save_idle_lighting(chosen)
+            except OSError as error:
+                self._show_undo(None, IDLE_LIGHTING_FAILED_TEMPLATE.format(
+                    error=error.strerror or error))
+            else:
+                self._show_undo(None, IDLE_LIGHTING_SAVED_TEXT if chosen is not None
+                                else IDLE_LIGHTING_NONE_TEXT)
+        dialog.deleteLater()
+        # After CANCEL too: the room goes back to what is saved, so a TEST
+        # LIGHTS in the window does not outlast it.
+        self.idle_lighting_changed.emit()
 
     # --- Lunar Lander's high scores (D-034) --------------------------------
 
