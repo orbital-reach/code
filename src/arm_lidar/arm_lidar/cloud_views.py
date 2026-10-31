@@ -289,11 +289,11 @@ def nearest_keys(view, u, v, depth, radii, index):
 
 class Layer:
     """
-    A view's cloud, drawn: its nearest-dot image and each dot's colour.
+    A view's cloud, drawn: its nearest-dot image and its picture.
 
-    Kept between pictures, so a new live slice (ten a second) redraws only
-    the slice; the cloud is redrawn when it changes (twice a second at most,
-    cloud_builder's publish_period).
+    Kept between pictures, so a new live slice (ten a second) costs a copy
+    and the slice's few hundred dots; the cloud is redrawn only when it
+    changes (twice a second at most, cloud_builder's publish_period).
     """
 
     def __init__(self, view, cloud, voxel_m=0.01):
@@ -305,40 +305,55 @@ class Layer:
             self.keys = nearest_keys(view, u, v, depth,
                                      dot_radii(view, depth, voxel_m),
                                      np.arange(self.count, dtype=np.int64))
-            self.colours = shade(height_colours(cloud[:, 2]),
-                                 np.nan_to_num(depth, nan=FAR_M))
+            colours = shade(height_colours(cloud[:, 2]),
+                            np.nan_to_num(depth, nan=FAR_M))
         else:
             self.keys = np.full((view.height, view.width), np.inf)
-            self.colours = np.zeros((0, 3), np.uint8)
+            colours = np.zeros((0, 3), np.uint8)
+        # One lookup for the whole picture: a pixel no dot reaches points at
+        # the background, one row past the dots. A masked assignment of only
+        # the lit pixels cost 11 ms of a 17 ms picture (profiled 2026-10-31).
+        table = np.vstack([colours, np.uint8(BACKGROUND).reshape(1, 3)])
+        flat = np.where(np.isfinite(self.keys), self.keys, float(len(colours))).ravel()
+        idx = flat.astype(np.int64) & ((1 << INDEX_BITS) - 1)
+        self.picture = table[idx].reshape(view.height, view.width, 3)
+        # Each pixel's nearest dot's depth, in DEPTH_STEP_M, for the live
+        # slice to be tested against: inf where no dot reaches.
+        self.depth_steps = np.floor(self.keys / float(1 << INDEX_BITS))
+
+
+def _square(radius):
+    span = np.arange(-radius, radius + 1)
+    dx, dy = np.meshgrid(span, span)
+    return dx.ravel(), dy.ravel()
 
 
 def compose(view, layer, live=None, lidar=None):
     """
     Return the picture: `layer`'s cloud, the live slice, the lidar's dot.
 
-    The live slice (Nx3, base_link) is green, dots of LIVE_RADIUS_PX, and
-    wins a tie with the cloud where they meet: it is where the lidar is
-    looking now. `lidar` is the lidar's position, or None.
+    The live slice (Nx3, base_link) is green, squares of LIVE_RADIUS_PX,
+    painted wherever it is nearer than the cloud, and winning a tie, 1 cm's
+    worth: it is where the lidar is looking now. `lidar` is the lidar's
+    position, or None. The cloud's picture is the layer's, copied, not drawn
+    again: composing it afresh cost 9.4 ms a picture at 32,000 points, for
+    five views five times a second (measured 2026-10-31).
     """
-    keys = layer.keys
-    colours = layer.colours
+    img = layer.picture.copy()
     live = (np.zeros((0, 3)) if live is None
             else np.asarray(live, float).reshape(-1, 3))
     if len(live):
         u, v, depth = view.project(live)
-        live_keys = nearest_keys(
-            view, u, v, depth - 0.01,
-            np.full(len(live), LIVE_RADIUS_PX, np.int64),
-            layer.count + np.arange(len(live), dtype=np.int64))
-        keys = np.minimum(keys, live_keys)
-        colours = np.vstack([colours, np.tile(np.uint8(LIVE), (len(live), 1))])
-    # One lookup for the whole picture: a pixel no dot reaches points at the
-    # background, one row past the dots. A masked assignment of only the lit
-    # pixels cost 11 ms of a 17 ms picture (profiled 2026-10-31).
-    table = np.vstack([colours, np.uint8(BACKGROUND).reshape(1, 3)])
-    flat = np.where(np.isfinite(keys), keys, float(len(colours))).ravel()
-    idx = flat.astype(np.int64) & ((1 << INDEX_BITS) - 1)
-    img = table[idx].reshape(view.height, view.width, 3)
+        ok = np.isfinite(u) & np.isfinite(v)
+        steps = np.rint((depth[ok] - 0.01) / DEPTH_STEP_M)
+        dx, dy = _square(LIVE_RADIUS_PX)
+        us = (np.rint(u[ok]).astype(np.int64)[:, None] + dx).ravel()
+        vs = (np.rint(v[ok]).astype(np.int64)[:, None] + dy).ravel()
+        steps = np.repeat(steps, len(dx))
+        inside = (us >= 0) & (us < view.width) & (vs >= 0) & (vs < view.height)
+        us, vs, steps = us[inside], vs[inside], steps[inside]
+        nearer = steps < layer.depth_steps[vs, us]
+        img[vs[nearer], us[nearer]] = LIVE
 
     if lidar is not None:
         u, v, _ = view.project(np.asarray(lidar, float).reshape(1, 3))

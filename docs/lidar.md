@@ -526,15 +526,41 @@ no lidar. A picture is drawn only for a watched view, when something
 changed, at most 5 a second.
 
 **Cost, measured on the OptiPlex 2026-10-31**, one 640x480 view, synthetic
-clouds: redrawing the cloud's layer 10-13 ms at 5,000-20,000 points and
-49 ms at 200,000 (the builder's limit); each picture after, with the live
-slice, 7 ms. The layer is redrawn only when the cloud changes (twice a
-second at most), the picture at up to 5 Hz. Two things found on the way,
-by profiling: OpenCV's round min-filter took 12.7 ms of a 27 ms picture
-(four dot sizes, 3.2 ms each), and a square one is 1.5-5 times cheaper
-(0.46-1.15 ms against 0.67-5.83 at radius 1-4); and painting only the lit
-pixels cost 11 of a 17 ms picture, against one lookup for the whole
-picture.
+clouds, best of three: redrawing the cloud's layer 12-14 ms at 5,000-32,000
+points and 41 ms at 200,000 (the builder's limit), only when the cloud
+changes (twice a second at most); each picture after it, with a 360-point
+live slice, 0.30-0.40 ms, at up to 5 Hz. Found on the way, by profiling: OpenCV's
+round min-filter took 12.7 ms of a 27 ms picture (four dot sizes, 3.2 ms
+each), and a square one is 1.5-5 times cheaper (0.46-1.15 ms against
+0.67-5.83 at radius 1-4); painting only the lit pixels cost 11 of a 17 ms
+picture, against one lookup for the whole picture; and composing every
+picture from the layer's nearest-dot image cost 9.4 ms at 32,000 points,
+against 0.3-0.4 for copying the layer's own picture and testing only the
+live slice's dots against its depths.
+
+**End to end, without teleop, 2026-10-31.** A private twin carrying the
+lidar and `lidar_views` with driver `sim` (domain 94, localhost only), and
+a probe in the arm's place: SCAN's 61 stops on `/joint_states` (0.2 s moves
+of 4 deg, 1.0 s holds) and the lidar's pose on `/tf` from FK, all six LIDAR
+tiles subscribed. Teleop was not in the loop: a private arm stack trips the
+station's preflight, which finds stacks by process name on any domain
+(CLAUDE.md), so that run waits for the user's go-ahead.
+
+| | run 1 | run 2 (after the cached picture, cloud cleared first) |
+|---|---|---|
+| cloud over the sweep | 2,908 -> 32,638 points | 1,463 -> 31,328 (after stops 10, 30, 61: 6,189, 17,298, 30,447) |
+| sweep | 79.0 s | 79.6 s |
+| pictures a second | 4.73-4.90 a view; slice tile 9.57 | 4.75-4.96; slice tile 9.85 |
+| `cloud_views` | 56.4% of a core | **33.3%** |
+| `cloud_builder` | 13.2% | 18.9% |
+| `slice_view` | 5.6% | 8.1% |
+| the twin's `gzserver` (its lidar read, no SIMULATION view watched) | 17.3% | 23.7% |
+
+The pictures came out as they should: before the sweep each corner view
+held one standing slice of the enclosure; after it, the walls, the table,
+the scene's things, the live slice, and a dark patch on the table where the
+arm shadows it. SIGTERM to `cloud_views`: exit 0, no traceback. The two
+`ros2 launch`es ignored SIGINT (s6, re-hit) and were stopped by PID.
 
 **Trap, found by the first render:** OpenCV's turbo colour map starts near
 black, and the table, the lowest thing there is, came out the background's
@@ -543,8 +569,9 @@ colour. The palette now starts at turbo's 40th entry.
 ### Unknown, 2026-10-31
 
 - The whole chain from the icon on the screen arm, SCAN THE ROOM to a
-  filled LIDAR side: every piece ran, not yet together on the station.
-- The twin's CPU with the lidar and five LIDAR views watched.
+  filled LIDAR side: teleop's SCAN ran in tests, the rest end to end
+  above, not yet together on the station.
+- The twin's CPU with the lidar and its SIMULATION views watched at once.
 - Whether the twin's `gpu_lidar` renders with nothing subscribed.
 - SCAN on the real arm, and whether 1.0 s holds are enough for its servos
   to settle.
