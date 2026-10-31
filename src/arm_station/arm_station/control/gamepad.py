@@ -105,7 +105,7 @@ LOST = 'lost'          # it was on, and its reader went quiet
 
 # Modes that are not in the contract's axis table, because nothing can be
 # steered in them, but that the arm reports and a layout may give buttons.
-BUTTON_ONLY_MODES = ('HOME', 'PARK')
+BUTTON_ONLY_MODES = ('HOME', 'PARK', 'SCAN')
 
 
 class GamepadError(ValueError):

@@ -457,7 +457,8 @@
       position_proportional_gain="$(arg position_proportional_gain)"
       hold_joints="$(arg hold_joints)"
       end_effector="${ee}"
-      camera_mount="${cam_mount}"/>
+      camera_mount="${cam_mount}"
+      lidar_mount="${lidar_m}"/>
   </xacro:if>
 
 </robot>

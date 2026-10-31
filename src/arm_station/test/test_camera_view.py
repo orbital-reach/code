@@ -16,6 +16,7 @@ from PyQt5.QtGui import QImage
 from arm_station.cameras import registry as reg
 from arm_station.ui.camera_view import (GRID_SLOTS, STANDBY_TEXT,
                                         STARTING_SIMULATION_TEXT, WAITING_TEXT,
+                                        WAITING_LIDAR_TEXT,
                                         CamerasPanel, CameraTile)
 from arm_station.ui.theme import load_stylesheet
 
@@ -769,7 +770,10 @@ def test_no_switch_until_the_station_says_the_views_can_be_shown(both):
 def test_a_running_simulator_offers_the_switch(both):
     panel, _, _ = both
     panel.set_simulation_available(True)
-    assert all(b.isVisibleTo(panel) for b in panel.group_buttons.values())
+    for group in (reg.GROUP_CAMERAS, reg.GROUP_SIMULATION):
+        assert panel.group_buttons[group].isVisibleTo(panel), group
+    # No lidar running: its side is not offered (D-054).
+    assert not panel.group_buttons[reg.GROUP_LIDAR].isVisibleTo(panel)
 
 
 def test_the_switch_shows_only_the_simulation_views(both):
@@ -895,3 +899,84 @@ def test_the_cameras_side_never_says_it_is_starting(both):
     panel, real, _ = both
     panel.apply_liveness(reg.Liveness(real, clock=Clock()))
     assert not panel.status_label.isVisibleTo(panel)
+
+
+# --- the LIDAR side (D-054) ---------------------------------------------------
+
+def lidar_camera(camera_id):
+    return reg.Camera(id=camera_id, label=camera_id.title(),
+                      source=reg.SOURCE_RENDER, group=reg.GROUP_LIDAR)
+
+
+@pytest.fixture
+def three(qapp):
+    """Five exhibit cameras, six simulation views and six lidar views."""
+    real = [camera(f'cam_{n}') for n in range(5)]
+    sims = [sim_camera(f'sim_{n}') for n in range(6)]
+    lidar = [lidar_camera(f'lidar_{n}') for n in range(6)]
+    return CamerasPanel(real + sims + lidar), real, sims, lidar
+
+
+def _shown_sides(panel):
+    return {g for g, b in panel.group_buttons.items() if b.isVisibleTo(panel)}
+
+
+def test_the_lidar_side_is_offered_only_while_the_lidar_runs(three):
+    panel, _, _, lidar = three
+    assert not panel.set_group(reg.GROUP_LIDAR)
+    assert _shown_sides(panel) == set()            # one side: no switch
+    panel.set_lidar_available(True)
+    assert _shown_sides(panel) == {reg.GROUP_CAMERAS, reg.GROUP_LIDAR}
+    panel.set_simulation_available(True)
+    assert _shown_sides(panel) == {reg.GROUP_CAMERAS, reg.GROUP_SIMULATION,
+                                   reg.GROUP_LIDAR}
+    assert panel.set_group(reg.GROUP_LIDAR)
+    assert panel.grid_ids() + panel.strip_ids() == ids(lidar)
+
+
+def test_losing_the_lidar_puts_the_cameras_back(three):
+    panel, real, _, _ = three
+    panel.set_lidar_available(True)
+    panel.set_group(reg.GROUP_LIDAR)
+    panel.set_lidar_available(False)
+    assert panel.group == reg.GROUP_CAMERAS
+    assert panel.grid_ids() + panel.strip_ids() == ids(real)
+
+
+def test_clear_scan_is_on_the_lidar_side_only_and_only_asks(three):
+    panel, _, _, _ = three
+    asked = []
+    panel.lidar_clear_requested.connect(lambda: asked.append(1))
+    panel.set_lidar_available(True)
+    panel.set_simulation_available(True)
+    assert not panel.lidar_clear_button.isVisibleTo(panel)
+    panel.set_group(reg.GROUP_LIDAR)
+    assert panel.lidar_clear_button.isVisibleTo(panel)
+    panel.lidar_clear_button.click()
+    assert asked == [1]
+    panel.set_group(reg.GROUP_SIMULATION)
+    assert not panel.lidar_clear_button.isVisibleTo(panel)
+
+
+def test_the_lidar_side_says_it_is_waiting(three):
+    panel, real, sims, lidar = three
+    liveness = reg.Liveness(real + sims + lidar, clock=Clock())
+    panel.set_lidar_available(True)
+    panel.set_group(reg.GROUP_LIDAR)
+    panel.apply_liveness(liveness)
+    assert panel.status_label.text() == WAITING_LIDAR_TEXT
+    assert panel.status_label.isVisibleTo(panel)
+    liveness.saw_info(lidar[0].id)
+    panel.apply_liveness(liveness)
+    assert not panel.status_label.isVisibleTo(panel)
+
+
+def test_a_lidar_view_coming_and_going_is_not_announced(three):
+    """Subscribed only while shown, like the simulation views: no log noise."""
+    panel, real, sims, lidar = three
+    said = []
+    panel.camera_live_changed.connect(lambda cid, live: said.append(cid))
+    liveness = reg.Liveness(real + sims + lidar, clock=Clock())
+    liveness.saw_info(lidar[0].id)
+    panel.apply_liveness(liveness)
+    assert lidar[0].id not in said

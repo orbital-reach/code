@@ -18,7 +18,7 @@ from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
                        qos_profile_sensor_data)
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState, Joy
-from std_msgs.msg import Bool, Empty, String
+from std_msgs.msg import Bool, Empty, Float32, String
 from visualization_msgs.msg import MarkerArray
 
 from arm_interfaces.msg import (AssistPlan, AssistState, AssistWaypoint, LightScene,
@@ -92,9 +92,10 @@ CAMERA_QOS = qos_profile_sensor_data
 # cloud_builder owns both (docs/lidar.md section 10).
 LIDAR_CLOUD_TOPIC = '/lidar/cloud'
 LIDAR_CLEAR_TOPIC = '/station/lidar/clear'
-# Step & scan on or off (D-031): the GUI's choice, LATCHED so a cloud
-# builder started after the GUI still learns it.
-LIDAR_STEP_MODE_TOPIC = '/station/lidar/step_mode'
+# How far the lidar's automatic scan has got, 0 to 1 (D-054): teleop's,
+# latched, for the STOP SCAN button. D-031's /station/lidar/step_mode is gone:
+# every scanning mode keeps still scans only, so the GUI has nothing to say.
+SCAN_PROGRESS_TOPIC = '/arm_teleop/scan/progress'
 
 # True while a finished mission wants the teacher (D-034). LATCHED: it is
 # state, and the teacher's light, whatever node ends up owning it, has to
@@ -109,6 +110,8 @@ class StationBridge(QObject):
     # The arm's own reports, which are what the control panel is drawn from.
     # Never what the panel asked for - see control_panel's docstring.
     mode_changed = pyqtSignal(str)
+    # How far a lidar SCAN has got, 0 to 1 (D-054).
+    scan_progress = pyqtSignal(float)
     halted_changed = pyqtSignal(bool)
     enclosure_changed = pyqtSignal(bool)
     # The arm's joints in chain order, from /robot_description, and which
@@ -203,6 +206,9 @@ class StationBridge(QObject):
         # routinely started after the stack.
         self._node.create_subscription(
             String, '/arm_teleop/mode', self._on_mode, LATCHED)
+        self._node.create_subscription(
+            Float32, SCAN_PROGRESS_TOPIC,
+            lambda msg: self.scan_progress.emit(float(msg.data)), LATCHED)
         self._node.create_subscription(
             Bool, '/arm_teleop/halted', self._on_halted, LATCHED)
         self._node.create_subscription(
@@ -301,8 +307,6 @@ class StationBridge(QObject):
         self._tool_pub = self._node.create_publisher(
             String, '/station/arm/tool_request',
             QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
-        self._step_mode_pub = self._node.create_publisher(
-            Bool, LIDAR_STEP_MODE_TOPIC, LATCHED)
         self._lidar_clear_pub = self._node.create_publisher(
             Empty, LIDAR_CLEAR_TOPIC,
             QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
@@ -637,12 +641,6 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._tool_pub.publish(String(data=str(tool)))
-
-    def publish_step_mode(self, on: bool) -> None:
-        """Tell the cloud builder whether only still scans count."""
-        if self._node is None:
-            return
-        self._step_mode_pub.publish(Bool(data=bool(on)))
 
     def request_lights_power(self, on: bool) -> None:
         """Ask the lights node to switch its plug. It answers on

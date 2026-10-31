@@ -174,12 +174,49 @@ def test_the_twin_never_bridges_a_clock():
     assert 'gz.msgs.Clock' not in text
 
 
-def test_the_twin_bridges_only_simulation_views(simulation_views):
+# The simulated lidar's topic (D-054): its own, never the real lidar's.
+SIM_SCAN_TOPIC = '/lidar/sim/scan'
+
+
+def test_the_twin_bridges_only_simulation_views_and_its_lidar(simulation_views):
     topics = _bridged(LAUNCH.read_text(encoding='utf-8'))
     assert topics, 'no bridged topics found - has the launch file changed?'
     expected = {f'/cameras/{c}/{t}' for c in simulation_views
                 for t in ('image_raw', 'camera_info')}
-    assert set(topics) == expected
+    assert set(topics) == expected | {SIM_SCAN_TOPIC}
+
+
+def test_the_twin_never_publishes_the_real_lidars_topic():
+    """The twin shares the station's graph with the real lidar: a second
+    /lidar/scan would build one cloud out of two rooms (D-054)."""
+    assert '/lidar/scan' not in _bridged(LAUNCH.read_text(encoding='utf-8'))
+
+
+def _lidar_sensor(root):
+    found = [g for g in root.findall('gazebo')
+             if g.find('sensor') is not None
+             and g.find('sensor').get('type') == 'gpu_lidar']
+    return found
+
+
+def test_a_lidar_twin_carries_a_simulated_lidar_on_lidar_link():
+    root = ET.fromstring(twin.twin_urdf(sim_urdf(
+        end_effector='none', lidar_mount='rplidar_c1')))
+    found = _lidar_sensor(root)
+    assert len(found) == 1, len(found)
+    gazebo = found[0]
+    assert gazebo.get('reference') == 'lidar_link'
+    sensor = gazebo.find('sensor')
+    assert sensor.findtext('topic') == SIM_SCAN_TOPIC.lstrip('/')
+    assert int(sensor.findtext('lidar/scan/horizontal/samples')) == 360
+    # Lumped, lidar_link would be gone and the sensor never made, silently.
+    kept = {g.get('reference') for g in root.findall('gazebo')
+            if g.findtext('preserveFixedJoint') == 'true'}
+    assert {'lidar_mount_joint', 'lidar_scan_joint'} <= kept
+
+
+def test_a_twin_without_the_lidar_has_no_lidar_sensor(robot):
+    assert _lidar_sensor(robot) == []
 
 
 def test_the_twin_bridges_lazily():

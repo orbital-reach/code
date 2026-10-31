@@ -7,7 +7,7 @@
        out with no <gazebo> element and no extra links at all. -->
   <xacro:macro name="arm_gazebo_system"
                params="controllers_file position_proportional_gain hold_joints
-                       end_effector:=none camera_mount:=none">
+                       end_effector:=none camera_mount:=none lidar_mount:=none">
 
     <gazebo>
       <plugin filename="gz_ros2_control-system"
@@ -201,6 +201,70 @@
               <far>${cw['sensor']['far']}</far>
             </clip>
           </camera>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+    <!-- ==================== The lidar (D-054) ====================
+         A simulated RPLIDAR C1, so the screen arm builds a cloud from the
+         simulated scene as the real arm does from the room. The numbers are
+         config/lidar_mounts/rplidar_c1.yaml's sim section.
+
+         Lumping again, as for the wrist camera: lidar_link is a fixed child
+         of lidar_body, itself a fixed child of the flange, and a lumped
+         lidar_link would leave the sensor nowhere to attach, silently. Both
+         joints are kept.
+
+         Its OWN topic, lidar/sim/scan, never lidar/scan: the twin runs on
+         the station's ROS graph beside the real lidar, and one topic with
+         two sensors on it would build one cloud out of two rooms.
+         arm_lidar's lidar_views takes it in with its sim driver.
+
+         gz renders it along lidar_link's +x, the arrow, counter-clockwise
+         about +z: the real driver's convention (docs/lidar.md s4), so the
+         cloud builder and slice view need nothing different for it.
+         always_on 0, as the cameras have it; for the cameras that means no
+         rendering without a subscriber (measured), for this sensor it is
+         not measured. -->
+    <xacro:if value="${lidar_mount == 'rplidar_c1'}">
+      <gazebo reference="lidar_mount_joint">
+        <preserveFixedJoint>true</preserveFixedJoint>
+      </gazebo>
+      <gazebo reference="lidar_scan_joint">
+        <preserveFixedJoint>true</preserveFixedJoint>
+      </gazebo>
+      <gazebo reference="lidar_link">
+        <sensor name="lidar" type="gpu_lidar">
+          <topic>lidar/sim/scan</topic>
+          <update_rate>${lc1['sim']['update_rate']}</update_rate>
+          <always_on>0</always_on>
+          <visualize>false</visualize>
+          <lidar>
+            <scan>
+              <horizontal>
+                <samples>${lc1['sim']['samples']}</samples>
+                <resolution>1</resolution>
+                <min_angle>${-pi}</min_angle>
+                <max_angle>${pi - 2 * pi / lc1['sim']['samples']}</max_angle>
+              </horizontal>
+              <vertical>
+                <samples>1</samples>
+                <resolution>1</resolution>
+                <min_angle>0</min_angle>
+                <max_angle>0</max_angle>
+              </vertical>
+            </scan>
+            <range>
+              <min>${lc1['sim']['range_min']}</min>
+              <max>${lc1['sim']['range_max']}</max>
+              <resolution>0.001</resolution>
+            </range>
+            <noise>
+              <type>gaussian</type>
+              <mean>0</mean>
+              <stddev>${lc1['sim']['noise_stddev']}</stddev>
+            </noise>
+          </lidar>
         </sensor>
       </gazebo>
     </xacro:if>

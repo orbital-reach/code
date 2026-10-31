@@ -203,7 +203,7 @@ QComboBox#missionSort QAbstractItemView, QComboBox#toolChoice QAbstractItemView 
     selection-background-color: $accent_dim;
 }
 
-QCheckBox#missionHidden, QCheckBox#lidarStepMode {
+QCheckBox#missionHidden {
     color: $muted;
     font-size: 13px;
     spacing: 5px;
@@ -212,7 +212,7 @@ QCheckBox#missionHidden, QCheckBox#lidarStepMode {
 /* Qt draws no indicator of its own once a QCheckBox is styled, and an
    unstyled one is dark-on-dark here anyway. A teacher has to be able to see
    whether hidden missions are showing, so the box is drawn explicitly. */
-QCheckBox#missionHidden::indicator, QCheckBox#lidarStepMode::indicator {
+QCheckBox#missionHidden::indicator {
     width: 14px;
     height: 14px;
     border: 1px solid $border;
@@ -220,12 +220,12 @@ QCheckBox#missionHidden::indicator, QCheckBox#lidarStepMode::indicator {
     background-color: $bg_deep;
 }
 
-QCheckBox#missionHidden::indicator:checked, QCheckBox#lidarStepMode::indicator:checked {
+QCheckBox#missionHidden::indicator:checked {
     border: 1px solid $accent;
     background-color: $accent;
 }
 
-QCheckBox#missionHidden::indicator:hover, QCheckBox#lidarStepMode::indicator:hover {
+QCheckBox#missionHidden::indicator:hover {
     border: 1px solid $accent;
 }
 
@@ -702,7 +702,7 @@ QLabel#cameraCaption {
    anything (camera_view.RESTART_CONFIRM). TURN ARM ON / OFF in the control
    panel is the same kind of control, asks the same way, and looks the same. */
 QPushButton#cameraRestart, QPushButton#armPowerButton, QPushButton#lidarClear,
-QPushButton#armPoses {
+QPushButton#armPoses, QPushButton#lidarMenu, QPushButton#lidarScanRoom {
     background-color: $panel_light;
     color: $muted;
     border: 1px solid $border;
@@ -714,7 +714,8 @@ QPushButton#armPoses {
 }
 
 QPushButton#cameraRestart:hover, QPushButton#armPowerButton:hover, QPushButton#lidarClear:hover,
-QPushButton#armPoses:hover { color: $text; border: 1px solid $accent_dim; }
+QPushButton#armPoses:hover, QPushButton#lidarMenu:hover,
+QPushButton#lidarScanRoom:hover { color: $text; border: 1px solid $accent_dim; }
 
 /* BLOCK CODE (D-050), beside SHUT DOWN. Violet, its own colour: in the
    grown-up buttons' quiet grey it looked greyed out (the operator,
@@ -733,7 +734,7 @@ QPushButton#blockCode {
 QPushButton#blockCode:hover { background-color: $code_dim; }
 QPushButton#blockCode[running="true"] { background-color: $code; color: $bg_deep; }
 QPushButton#blockCode[running="true"]:hover { background-color: $text; color: $bg_deep; }
-QPushButton#armPoses::menu-indicator { width: 0px; }
+QPushButton#armPoses::menu-indicator, QPushButton#lidarMenu::menu-indicator { width: 0px; }
 /* Still legible when it cannot be pressed: PLEASE WAIT... is the message. */
 QPushButton#cameraRestart:disabled, QPushButton#armPowerButton:disabled { background-color: transparent; color: $muted; }
 

@@ -301,11 +301,16 @@
         output="screen" if="$(var keyboard)"/>
 
   <!-- The lidar tool setup (D-031): its slice view, cloud builder and its
-       driver on the camera Pi, for as long as this stack runs. The
-       description carries lidar_link, so no stopgap mount. -->
+       views, for as long as this stack runs. The description carries
+       lidar_link, so no stopgap mount. Where the scans come from follows
+       the arm (D-054): the real lidar on the camera Pi for the real arm,
+       and for the arm on the screen the twin's simulated one, which sees
+       the simulated scene where the screen arm is. Before D-054 the screen
+       arm ran the real lidar too, and placed what the room looked like from
+       the real arm wherever the screen arm happened to be. -->
   <include file="$(find-pkg-share arm_lidar)/launch/lidar_views.launch.xml"
            unless="$(equals $(var lidar_mount) none)">
-    <arg name="driver" value="pi"/>
+    <arg name="driver" value="$(eval '\'pi\' if \'$(var real_arm)\' == \'true\' else \'sim\'')"/>
   </include>
 
   <!-- Camera source. usb or none here; the sim branch needs Gazebo running

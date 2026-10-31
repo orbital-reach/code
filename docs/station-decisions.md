@@ -3077,8 +3077,64 @@ holds up in the twin and on the real arm (then offer PICK UP again).
 ### D-054 · Lidar scanning: Manual, Semi-auto and Automatic; a simulated lidar in the twin; a LIDAR side in the cameras window
 *2026-10-31*
 
-STUB, claiming the number; the entry is filled in by the commit that
-builds it. The user: manual, semi-automatic and automatic scanning for the
-lidar tool only; a simulated lidar that builds a cloud from the simulated
-scene; and corner and overhead views that are dark until the cloud fills
-them, with a reset.
+The user: "in order for the lidar to get good readings, it seems that you
+need to move slightly, and then stop ... is there some way we could have a
+manual, semi-automatic, and automatic control mode for this scanning
+routine (that only applies to lidar)"; "maybe the arm moves itself
+relatively upright and then swivels joint 5 around so that the lidar scans
+the whole room"; a simulated lidar "that can generate a simulated point
+cloud from the simulated environment"; and views "like the corner and
+overhead views, but are dark until filled with the point cloud ... (and a
+reset button maybe)". `docs/lidar.md` s12.
+
+- **Three scanning modes, one rule for what is kept.** Manual (the operator
+  stops), Semi-auto (D-031's Step & scan: the station cuts a held push into
+  0.4 s moves and 1.0 s holds) and Automatic (the arm scans the room by
+  itself), three ticks in a LIDAR menu beside TOOL, shown only with the
+  lidar, remembered in `~/.config/arm_station/lidar_scan_mode`. The ARM
+  VIEW's CLEAR SCAN button moved into the same menu, as Clear scan: a
+  dropdown, SCAN THE ROOM and CLEAR SCAN side by side made the title row
+  need 775 px where it needed 605 before (measured offscreen, SWITCH TO
+  SIMULATION not showing; `lidar.md` s12). In all three
+  `cloud_builder`
+  keeps only scans taken still. **Superseded:** D-031's unticked box, under
+  which every scan with a fresh pose was kept; `/station/lidar/step_mode` is
+  retired, and an old on or off is read once as Semi-auto or Manual.
+- **Automatic is teleop's, a mode called SCAN**, entered by `/joy` button
+  22 (`lidar_scan`) from SCAN THE ROOM, as HOME and PARK are: one commander,
+  every step through its guard. HOME's planner takes the arm to joints 2-4
+  at +30, -60, +30 deg, where joint 5's axis is vertical and the lidar's
+  slice stands on edge (the operator's idea, checked by FK), then joint 5
+  goes -120 to +120 deg by 4, settling and holding 1 s at each stop, and
+  back to 0. Every stop is checked against the body guard before anything
+  moves. Joints 1 and 6 stay put. Straight up was rejected: the lidar's
+  body goes 9 mm through `body_bounds`' ceiling.
+- **The simulated lidar is a Gazebo `gpu_lidar` on `lidar_link`**, in any
+  Gazebo description with the lidar mount, so the twin carries it. It
+  publishes `/lidar/sim/scan`, never `/lidar/scan`: the twin shares the
+  station's graph with the real lidar. The screen arm's stack reads it
+  (`lidar_views` driver `sim`, chosen in `robot.launch.xml` from
+  `real_arm`); the real arm's reads the real one. Before this the screen
+  arm ran the real lidar and placed its scans at the screen arm's pose.
+  **The twin then runs whenever the lidar is fitted and the screen arm
+  flown**, whichever side the cameras window shows.
+- **A LIDAR side in the cameras window**, a third registry group, `lidar`:
+  `arm_lidar`'s `cloud_views` draws `/lidar/cloud` from each SIMULATION
+  view's place and lens, read from the same description, dark with "Nothing
+  scanned yet" until scans arrive, plus the live slice in green and the
+  lidar as a yellow dot. The slice view's tile moved there from CAMERAS.
+  Offered while `/lidar/cloud` has a publisher; its own CLEAR SCAN asks on
+  `/station/lidar/clear`, as the ARM VIEW's does.
+
+**Rejected:** a separate node publishing `/joy` for the sweep (a second
+`/joy` writer, invariant 4); turning joint 1 instead of joint 5 (the same
+sweep, swinging the whole arm); a Python ray-caster against the scene's
+boxes instead of Gazebo (the scenes' meshes, and the arm itself, would be
+missing from what the twin's views show); RViz in a tile for the views
+(D-019, D-029: tiles take frames).
+
+**Would be overturned by:** scans taken moving being trusted (then Manual
+may keep them again, `still_only` false); the real lidar mount (its
+geometry decides the scan pose, and the sweep needs a watched run on the
+arm, which it has not had); the twin's load with the lidar (a quarter core
+idle, D-019) slowing the screen arm.

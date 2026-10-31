@@ -61,7 +61,8 @@ These already exist and are **not** ours to change. Source of truth is
 |---|---|---|---|
 | `/joy` | `sensor_msgs/Joy` | best-effort, depth 5 | 10 axes, 15 buttons, 20 Hz. Buttons edge-triggered — a publisher must hold one high for ≥1 cycle (keyboard holds 3) |
 | `/joint_states` | `sensor_msgs/JointState` | best-effort | 100 Hz on the mock stack |
-| `/arm_teleop/mode` | `std_msgs/String` | **transient-local**, depth 1 | `CARTESIAN` / `HEAD` / `JOINT_EDIT` / `HOME` |
+| `/arm_teleop/mode` | `std_msgs/String` | **transient-local**, depth 1 | `CARTESIAN` / `HEAD` / `JOINT_EDIT` / `HOME`, and `PARK`, `ASSIST`, and `SCAN` (the lidar's automatic scan, D-054) |
+| `/arm_teleop/scan/progress` | `std_msgs/Float32` (0 to 1) | transient-local, depth 1 | how far a `SCAN` has got: the share of its stops scanned (D-054). The ARM VIEW's STOP SCAN says it as a percentage |
 | `/arm_teleop/halted` | `std_msgs/Bool` | transient-local, depth 1 | latching stop |
 | `/arm_teleop/enclosure` | `std_msgs/Bool` | transient-local, depth 1 | workspace guard on/off |
 | `/arm_teleop/selected_joint` | `std_msgs/String` | transient-local, depth 1 | JOINT_EDIT selection. Lights the "Pick a joint" buttons |
@@ -69,6 +70,10 @@ These already exist and are **not** ours to change. Source of truth is
 | `/arm_teleop/speed` | `std_msgs/String` | transient-local, depth 1 | `slow` / `normal` / `fast` / `fastest` (since 2026-10-28), the words `set_speed` takes. Lights the "Speed" row. Added 2026-10-07 |
 | `/robot_description` | `std_msgs/String` | transient-local, depth 1 | the URDF, latched by `robot_state_publisher`. The station walks `base_link` -> `tcp` for the joint buttons (`control/joints.py`) |
 | `/arm_teleop/joint_highlight` | `visualization_msgs/MarkerArray` | transient-local, depth 1 | `joint_highlight`'s coloring, drawn in the ARM VIEW. Markers only, so invariant 4 allows it there |
+
+`/joy` **button 22** is `lidar_scan` (D-054, 2026-10-31): into teleop's `SCAN`,
+the lidar's automatic scan, or out of it. Only with the lidar on the flange; the
+ARM VIEW's SCAN THE ROOM presses it, and no scheme draws it.
 
 `/joy` **button 18** is `park` (since 2026-10-12): HOME, then one slow line into
 the real arm's resting pose. No scheme draws it; the station presses it before
@@ -103,8 +108,8 @@ the twin's views (`docs/assisted-mode.md` s8).
 | `/station/arm/screen_request` | `std_msgs/Bool` (true = fly the arm on the screen, false = the real arm) | reliable, depth 1, **volatile** | the GUI (D-028) |
 | `/station/arm/force_off` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (FORCE SHUT DOWN, D-051) |
 | `/station/arm/power` | `std_msgs/String` | transient-local, depth 1 | `arm_power` |
-| `/station/lidar/clear` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (CLEAR SCAN); `arm_lidar`'s `cloud_builder` answers by emptying `/lidar/cloud` |
-| `/station/lidar/step_mode` | `std_msgs/Bool` (true = Step & scan) | transient-local, depth 1 | the GUI (D-031); `cloud_builder` keeps only still scans while true |
+| `/station/lidar/clear` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (CLEAR SCAN, in the ARM VIEW and, since D-054, on the cameras window's LIDAR side); `arm_lidar`'s `cloud_builder` answers by emptying `/lidar/cloud` |
+| ~~`/station/lidar/step_mode`~~ | ~~`std_msgs/Bool`~~ | | **Retired 2026-10-31 (D-054).** Was the Step & scan box (D-031). Every scanning mode now keeps still scans only, so the GUI no longer publishes it and `cloud_builder` no longer listens |
 | `/station/arm/tool_request` | `std_msgs/String` (`flexible_gripper`, `lidar` or `none`) | reliable, depth 1, **volatile** | the GUI's TOOL dropdown (D-031); `arm_power` answers |
 | `/station/arm/tool` | `std_msgs/String` | transient-local, depth 1 | `arm_power`: the tool the station runs with |
 | `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
@@ -429,8 +434,10 @@ forever — "coming back on its own" — rather than STANDBY.
 **`/dev/v4l/by-path/` port path**.
 
 Each camera also has a **`group`**: `cameras` (the default, the exhibit's own
-cameras, real or stand-in) or `simulation` (views that exist only inside Gazebo,
-D-019). A `simulation` camera must be `source: sim`, and it gets its own `sim_`
+cameras, real or stand-in), `simulation` (views that exist only inside Gazebo,
+D-019) or `lidar` (what the lidar has measured, D-054: `arm_lidar`'s drawings,
+which must be `source: render`, subscribed only while the cameras window shows
+that side). A `simulation` camera must be `source: sim`, and it gets its own `sim_`
 id rather than sharing a real camera's. The sim and the camera Pi share a ROS
 domain, so a shared id would put two cameras' frames on one topic. The group
 changes nothing about the topics; the station uses it to choose which feeds to

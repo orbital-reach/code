@@ -4,6 +4,9 @@
 > powered camera hub, 2026-10-12, and the slice view and point cloud on the
 > OptiPlex (sections 9 and 10). Section 7 lists what is still unknown. The
 > lidar's taped mount was checked on the arm (yaw -90 deg, section 10).
+> Section 12 (2026-10-31, D-054): the scanning modes, the simulated lidar and
+> the LIDAR views, measured in tests, offscreen and in a private twin;
+> **the automatic scan has not been run on the arm.**
 
 A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
 around a single flat circle, ten times a second. It is here to try an idea
@@ -21,7 +24,9 @@ enclosure and build up a 3D picture of it.
 | Publishes | `/lidar/scan`, `sensor_msgs/LaserScan`, frame `lidar_link`, 360 beams |
 | Which way | the arrow on its lid is forward (0°, +x), its left is +90°; the cord is behind |
 | Measured | 10.13 Hz, every revolution; node 14.5% of one Pi core |
-| On screen | camera `lidar` ("Lidar" tile): `ros2 launch arm_lidar lidar_views.launch.xml` on the station host, D-029 |
+| On screen | camera `lidar` ("Lidar" tile): `ros2 launch arm_lidar lidar_views.launch.xml` on the station host, D-029; since D-054 on the cameras window's LIDAR side, with the cloud from five places (s12) |
+| Scanning | Manual, Semi-auto (the old Step & scan) or Automatic, in the ARM VIEW's LIDAR menu; Automatic is teleop's SCAN (s12, D-054) |
+| Simulated | the twin's `gpu_lidar`, `/lidar/sim/scan`, 10.00 Hz, 360 beams; the screen arm scans with it (s12) |
 
 ## 1. Power and the hub
 
@@ -374,6 +379,8 @@ gripper's pose would leave the lidar 2.8 mm into the table.
 **Step & scan** (on by default): a held push moves 0.4 s, then holds 1.0 s
 for the cloud builder's 0.5 s still wait and a scan, and repeats. Off, the
 panel drives normally and every scan with a fresh pose is kept.
+**Superseded 2026-10-31 (D-054, s12):** it is Semi-auto now, one of three
+ways to scan, and with it off (Manual) only still scans are kept.
 
 **Checked, not on the arm:** `lidar_remote` against the real Pi (9.98 Hz;
 SIGTERM to it left the lidar silent, its port free and nothing on the Pi);
@@ -385,3 +392,159 @@ stopped with the stack).
 Pi: a background job in a bash with no job control gets `/dev/null` for its
 stdin, so a watch on the link's stdin saw it close at once; and that watch's
 `cat` then held the link's output open after the driver had gone.
+
+## 12. Three ways to scan, a simulated lidar, and the LIDAR views (built 2026-10-31, D-054)
+
+**To switch it on, from the icon:**
+
+1. ARM VIEW, **TOOL**: Lidar (it asks for the PIN).
+2. Beside it, **LIDAR ▾**: Manual scan, Semi-auto scan or Automatic scan.
+   Semi-auto is ticked until something else is (it was D-031's default).
+3. With Automatic ticked, **SCAN THE ROOM** appears beside LIDAR ▾. While
+   the arm scans it reads **STOP SCAN n%**, and pressing it stops the arm.
+4. In the cameras window, **LIDAR** appears beside CAMERAS and SIMULATION
+   once the lidar's nodes run; that side has its own **CLEAR SCAN**.
+
+On the arm on the screen the scans come from the simulated lidar, on the
+real arm from the real one. Nothing else to set.
+
+### The three ways
+
+The lidar reads well only stopped (the operator: "you need to move slightly,
+and then stop"), so in every mode `cloud_builder` keeps a scan only once the
+arm has held still 0.5 s. The modes differ in who stops it:
+
+| Mode | Who stops the arm | How |
+|---|---|---|
+| Manual | the operator | the panel drives normally; stop, and the scans after are kept |
+| Semi-auto | the station | D-031's Step & scan: a held push goes out as 0.4 s moves and 1.0 s holds (`lidar_mode.StepGate`) |
+| Automatic | the arm | SCAN THE ROOM presses `/joy` 22; teleop's SCAN does the rest (below) |
+
+Before D-054 the unticked Step & scan box kept every scan, moving or not;
+`/station/lidar/step_mode` is retired. The choice is kept in
+`~/.config/arm_station/lidar_scan_mode`; an old `lidar_step_mode` file is
+read once, on as Semi-auto and off as Manual.
+
+**Why a menu.** The first build put a dropdown, SCAN THE ROOM and CLEAR
+SCAN on the ARM VIEW's title row. Measured offscreen in the theme at
+1280x800, without SWITCH TO SIMULATION showing (which adds about 197 px,
+`station-gui-testing.md` s4), the lidar row needed 605 px at HEAD and 775 in
+Automatic with that build. With the LIDAR ▾ menu: 466 in Manual and
+Semi-auto, 609 in Automatic, 619 with STOP SCAN 100%.
+
+### Automatic: teleop's SCAN
+
+A mode of `cartesian_teleop`, as HOME and PARK are, so the arm keeps one
+commander and every step goes through its guard (`_tick_scan`).
+
+1. HOME's planner takes the arm to joints 2-4 at +30, -60, +30 deg. Joints
+   2-4 then sum to zero, joint 5's axis is vertical and the flange points
+   sideways, so the lidar's circle stands on edge: the operator's idea,
+   checked by FK. Joints 1 and 6 stay where they were.
+2. Joint 5 goes from -120 to +120 deg by 4, 61 stops. At each it waits for
+   the measured joints to come within 0.02 rad of the command (2 s at
+   most), then holds 1.0 s, for the cloud builder's 0.5 s and about five
+   revolutions.
+3. Joint 5 goes back to 0, and teleop returns to the mode it came from.
+
+**Checked by FK and teleop's own body guard, 2026-10-31**, the lidar's
+description: straight up (all zero) puts the lidar's body 9 mm through
+`body_bounds`' ceiling at the end of the sweep. The zigzag keeps the highest
+point 19 mm under it at every stop and, with joint 1 at 0, every link at
+least 81 mm off the walls; at 1.5 rad no stop broke the guard either. The
+scan plane is 77 mm off joint 5's axis, so 240 deg sees everything more
+than 155 mm from it (half a turn would leave a wedge unseen), and 4 deg a
+step is 28 mm between slices at a wall 0.4 m off. The step, the range and
+the hold are ESTIMATED: chosen, not tuned.
+
+Before anything moves, every stop is checked against the limits and the
+body guard from the real joint 1, so a scan that would meet a wall refuses
+at the start instead of stopping halfway. STOP (halt) pauses it; SCAN again
+or TAB stops it. Without the lidar fitted the button does nothing.
+`/arm_teleop/scan/progress` (latched, 0 to 1) drives STOP SCAN's
+percentage.
+
+`test_lidar_scan.py`, 10 tests on the PARK harness. Four negative controls,
+each on a copy of `arm_teleop` with its unbroken copy run first (9 passed,
+before the tenth, TAB, was added):
+no hold, no lidar check, no up-front stop check and no settling wait were
+caught by 2, 1, 1 and 1 failures, each by the test written for it.
+
+**NOT RUN ON THE ARM.** Before it is: the cord, since joint 5 turns 240
+deg; and a watched run, asked for as text (CLAUDE.md).
+
+### The simulated lidar
+
+A Gazebo `gpu_lidar` on `lidar_link` (`arm.gazebo.xacro`), in any Gazebo
+description with the lidar mount, numbers in `rplidar_c1.yaml`'s `sim`:
+360 beams, 10 Hz, 0.05-12 m, 0.01 m of noise (ESTIMATED, a third of the
+listed +-30 mm). `lidar_mount_joint` and `lidar_scan_joint` are kept from
+lumping, or the sensor would have nowhere to attach.
+
+**Its own topic, `/lidar/sim/scan`**, bridged by the twin: the twin is on
+the station's graph beside the real lidar, and one topic with two sensors
+would build one cloud out of two rooms. `robot.launch.xml` gives
+`lidar_views` driver `sim` on the screen arm (remapping the slice view and
+cloud builder onto it) and `pi` on the real arm. Before D-054 the screen
+arm ran the real lidar and placed the room's scans at the screen arm's pose.
+
+**The twin runs whenever the lidar is fitted and the screen arm flown**,
+whatever the cameras window shows (`SimulationViews.lidar_needs_twin`); it
+is the only source of scans then. Its views are still subscribed only while
+shown.
+
+**Measured 2026-10-31**, a private twin (domain 94, localhost only, its own
+partition) with the lidar, its arm held at HOME by a stand-in
+`/joint_states`: the first scan 1.3 s after subscribing, then **60 in 6.0 s =
+10.00 Hz**, 360 beams, angle_min -3.1416, increment 0.01745, all 360 finite
+(0.069-0.615 m: it sees the enclosure's walls, translucent as they are).
+Frame id `arm/lidar_link/lidar`, Gazebo's own; nothing here reads it.
+
+### The LIDAR views
+
+`arm_lidar`'s `cloud_views`: one picture per SIMULATION corner view and the
+top-down, `lidar_front_left` ... `lidar_overhead`, `source: render`, group
+`lidar`. Each view's place and lens are read from the twin's own Gazebo
+description, built with xacro at start, so a LIDAR tile and its SIMULATION
+twin look from the same spot; `test_cloud_views.py` holds the projection to
+`sim_view_objects`' model of the twin's cameras. Drawn at 640x480 with the
+same field of view (Gazebo's are 320x240).
+
+What is drawn: the cloud, coloured by height from the table (blue) to the
+ceiling (red), dimmed with distance, each point a square about 0.7 of a
+voxel's apparent size (1-4 px), nearest wins; the live slice in green on
+top; the lidar as a yellow dot; and "Nothing scanned yet" while the cloud is
+empty. The slice view's `lidar` tile moved here from CAMERAS.
+
+The window's title row, with a third switch button and CLEAR SCAN, needs
+882 px on the LIDAR side, against 688 before (SIMULATION offered, camera Pi
+up; measured offscreen in the theme, 2026-10-31): inside a 1280 px window.
+
+camera_info goes out twice a second for every view while `/lidar/cloud` has
+a publisher, so the tiles are live but dark before a scan, and STANDBY with
+no lidar. A picture is drawn only for a watched view, when something
+changed, at most 5 a second.
+
+**Cost, measured on the OptiPlex 2026-10-31**, one 640x480 view, synthetic
+clouds: redrawing the cloud's layer 10-13 ms at 5,000-20,000 points and
+49 ms at 200,000 (the builder's limit); each picture after, with the live
+slice, 7 ms. The layer is redrawn only when the cloud changes (twice a
+second at most), the picture at up to 5 Hz. Two things found on the way,
+by profiling: OpenCV's round min-filter took 12.7 ms of a 27 ms picture
+(four dot sizes, 3.2 ms each), and a square one is 1.5-5 times cheaper
+(0.46-1.15 ms against 0.67-5.83 at radius 1-4); and painting only the lit
+pixels cost 11 of a 17 ms picture, against one lookup for the whole
+picture.
+
+**Trap, found by the first render:** OpenCV's turbo colour map starts near
+black, and the table, the lowest thing there is, came out the background's
+colour. The palette now starts at turbo's 40th entry.
+
+### Unknown, 2026-10-31
+
+- The whole chain from the icon on the screen arm, SCAN THE ROOM to a
+  filled LIDAR side: every piece ran, not yet together on the station.
+- The twin's CPU with the lidar and five LIDAR views watched.
+- Whether the twin's `gpu_lidar` renders with nothing subscribed.
+- SCAN on the real arm, and whether 1.0 s holds are enough for its servos
+  to settle.

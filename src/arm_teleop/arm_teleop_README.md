@@ -51,6 +51,10 @@ where the basis swivels with the tool:
 | 16    | speed_normal (every start is normal) | `8`   |
 | 17    | speed_fast                        | `9`      |
 | 18    | park (HOME, then the slow line into `park_positions`; press again to cancel) | `p` |
+| 19    | speed_fastest (one past Fast, 2026-10-28) | `-` |
+| 20    | assist_prev (assisted mode's previous waypoint, D-053) | - |
+| 21    | assist_next (assisted mode's next waypoint, D-053) | - |
+| 22    | lidar_scan (the lidar's automatic scan, `SCAN`; press again to stop. Only with the lidar fitted, D-054) | - |
 
 Halt latches: press once to stop, again to resume. It stops **every** mode,
 HOME included. It is not a hold-to-run deadman - that is the safer pattern
@@ -124,7 +128,8 @@ the arm acts on stale input. For both topics only the newest sample matters.
 
 ## Modes: CARTESIAN, HEAD, JOINT_EDIT, HOME
 
-`cartesian_teleop` runs one of four modes at a time:
+`cartesian_teleop` runs one of these modes at a time (PARK, ASSIST and SCAN
+came later than the heading says):
 
 | mode | what drives the arm | IK? |
 |---|---|---|
@@ -132,6 +137,7 @@ the arm acts on stale input. For both topics only the newest sample matters.
 | `HEAD` | axes 0-5 move it along the axes of a frame that **swivels with the tool**, and axes 6-8 aim that tool | translation yes, aiming **no** |
 | `JOINT_EDIT` | one selected joint at a time, from `w`/`s` or an RViz ring | **no** |
 | `HOME` | the arm goes back to the home pose by a path that stays inside the enclosure, then returns to whichever driving mode you came from | no |
+| `SCAN` | the lidar's automatic scan (D-054, button 22): HOME's planner takes the arm to joints 2-4 at +30, -60, +30 deg (joint 5's axis vertical, the lidar's slice on edge), then joint 5 goes -120 to +120 deg by 4, settling and holding still 1 s at each stop, and back to 0. Joints 1 and 6 stay put. Every stop is checked against the body guard before anything moves; the planner's rule guards each step. Halt pauses it; the button again, or TAB, stops it. Only with the lidar fitted (`end_effector` lidar). `_tick_scan` | no |
 
 ## HEAD mode
 
@@ -495,6 +501,7 @@ which joint is selected.
 | `/arm_teleop/heading_lock` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative: `none`, `ground-parallel` or `ground-facing`. Republished whenever the lock changes, including when it releases itself (a pose that cannot reach it, or leaving HEAD; aiming the head released it until 2026-10-15) |
 | `/arm_teleop/speed` | `std_msgs/String` | `cartesian_teleop` | latched, authoritative: `slow`, `normal` or `fast`. The station's speed row is lit from it |
 | `/arm_teleop/set_speed` | `std_msgs/String` | anything | `slow`, `normal` or `fast`, absolute; unknown words ignored with a warning. Same setter as buttons 15-17 |
+| `/arm_teleop/scan/progress` | `std_msgs/Float32` | `cartesian_teleop` | latched: how far a `SCAN` has got, 0 to 1, the share of its stops scanned (D-054). The station's STOP SCAN shows it |
 | `/arm_teleop/blocked` | `std_msgs/Bool` | `cartesian_teleop` | latched; true when the enclosure refused (or clamped) the last move asked for, and stays true until a move gets through or the enclosure is switched off. The operator station reads it. See `_set_blocked` |
 | `/arm/contact` | `arm_interfaces/ArmContact` | `mycobot_bridge` | latched there, read VOLATILE here (D-036): on the change into `HARD`, `cartesian_teleop` commands the message's hold pose - where the arm measured, so the servos stop pushing - then latches the halt. Not in PARK; a hold more than 10 deg from the command is not sent. See `_on_contact` |
 | `/gripper_controller/joint_trajectory` | `trajectory_msgs/JointTrajectory` | `gripper_teleop` | one point, one tick out, as for the arm |

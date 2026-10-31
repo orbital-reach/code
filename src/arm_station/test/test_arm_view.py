@@ -230,18 +230,23 @@ def test_the_drawer_takes_a_header_widget_beside_its_title(qapp):
         drawer.title_label)
 
 
-def test_clear_scan_is_hidden_until_there_is_a_cloud(qapp):
-    # With no lidar it would be a button that does nothing.
+def test_the_lidar_menu_is_hidden_with_no_lidar_and_no_cloud(qapp):
+    # With no lidar it would be a menu that does nothing.
     ops = OpsView()
-    assert ops.lidar_clear_button.isHidden()
+    assert ops.lidar_button.isHidden()
+    ops.set_tool('flexible_gripper')
+    assert ops.lidar_button.isHidden()
 
 
 def test_clear_scan_comes_and_goes_with_the_cloud(qapp):
+    """A lidar run by hand builds a cloud with no lidar tool: Clear scan only."""
     ops = OpsView()
     ops.set_lidar_available(True)
-    assert not ops.lidar_clear_button.isHidden()
+    assert not ops.lidar_button.isHidden()
+    assert ops.lidar_clear_action.isEnabled()
+    assert not any(a.isEnabled() for a in ops.scan_mode_actions.values())
     ops.set_lidar_available(False)
-    assert ops.lidar_clear_button.isHidden()
+    assert ops.lidar_button.isHidden()
 
 
 def test_clear_scan_only_asks(qapp):
@@ -249,18 +254,27 @@ def test_clear_scan_only_asks(qapp):
     ops.set_lidar_available(True)
     asked = []
     ops.lidar_clear_requested.connect(lambda: asked.append(True))
-    ops.lidar_clear_button.click()
+    ops.lidar_clear_action.trigger()
     assert asked == [True]
 
 
-def test_clear_scan_lives_in_the_arm_view(qapp):
+def test_clear_scan_lives_in_the_arm_views_lidar_menu(qapp):
     from arm_station.ui.views import LIDAR_CLEAR_TEXT
     ops = OpsView()
-    assert ops.lidar_clear_button.text() == LIDAR_CLEAR_TEXT
-    assert ops.arm_panel.isAncestorOf(ops.lidar_clear_button)
+    assert ops.lidar_clear_action.text() == LIDAR_CLEAR_TEXT
+    assert ops.lidar_clear_action in ops.lidar_button.menu().actions()
+    assert ops.arm_panel.isAncestorOf(ops.lidar_button)
 
 
-# --- the TOOL dropdown and Step & scan (D-031) -------------------------------
+def test_with_the_lidar_fitted_and_no_cloud_yet_clear_scan_waits(qapp):
+    ops = OpsView()
+    ops.set_tool('lidar')
+    assert not ops.lidar_button.isHidden()
+    assert not ops.lidar_clear_action.isEnabled()
+    assert all(a.isEnabled() for a in ops.scan_mode_actions.values())
+
+
+# --- the TOOL dropdown (D-031) and how the lidar scans (D-054) ---------------
 
 def test_the_tool_dropdown_waits_for_arm_power(qapp):
     """With nobody to ask, there is no dropdown."""
@@ -273,15 +287,24 @@ def test_arm_powers_report_draws_the_dropdown(qapp):
     ops.set_tool('flexible_gripper')
     assert not ops.tool_box.isHidden()
     assert ops.tool_box.currentData() == 'flexible_gripper'
-    assert ops.step_mode_box.isHidden()          # not the lidar
+    assert ops.lidar_button.isHidden()          # not the lidar
 
 
-def test_step_and_scan_shows_only_with_the_lidar(qapp):
+def test_the_scanning_choice_shows_only_with_the_lidar(qapp):
     ops = OpsView()
     ops.set_tool('lidar')
-    assert not ops.step_mode_box.isHidden()
+    assert not ops.lidar_button.isHidden()
     ops.set_tool('none')
-    assert ops.step_mode_box.isHidden()
+    assert ops.lidar_button.isHidden()
+
+
+def test_there_are_three_ways_to_scan_one_ticked_semi_auto_first(qapp):
+    ops = OpsView()
+    assert list(ops.scan_mode_actions) == ['manual', 'semi', 'auto']
+    assert ops.scan_mode() == 'semi'       # Step & scan was on by default
+    ops.set_scan_mode('auto')
+    ticked = [m for m, a in ops.scan_mode_actions.items() if a.isChecked()]
+    assert ticked == ['auto']
 
 
 def test_picking_a_tool_asks_then_sends_and_snaps_back(qapp):
@@ -325,24 +348,62 @@ def test_the_dropdown_waits_while_arm_power_is_busy(qapp):
     assert ops.tool_box.isEnabled()
 
 
-def test_steps_only_with_the_lidar_and_the_box_ticked(qapp):
+def test_steps_only_with_the_lidar_in_semi_auto(qapp):
     ops = OpsView()
     ops.set_tool('lidar')
-    ops.set_step_mode(True)
+    ops.set_scan_mode('semi')
     assert ops.step_active()
-    ops.set_step_mode(False)
-    assert not ops.step_active()
-    ops.set_step_mode(True)
+    for mode in ('manual', 'auto'):
+        ops.set_scan_mode(mode)
+        assert not ops.step_active(), mode
+    ops.set_scan_mode('semi')
     ops.set_tool('flexible_gripper')
     assert not ops.step_active()
 
 
 def test_showing_the_saved_choice_is_not_a_change(qapp):
     ops = OpsView()
+    ops.set_tool('lidar')
     changed = []
-    ops.step_mode_changed.connect(changed.append)
-    ops.set_step_mode(True)
+    ops.scan_mode_changed.connect(changed.append)
+    ops.set_scan_mode('auto')
     assert changed == []
-    ops.step_mode_box.click()
-    assert changed == [False]
+    ops.scan_mode_actions['manual'].trigger()
+    assert changed == ['manual']
+    assert ops.scan_mode() == 'manual'
+
+
+def test_scan_the_room_shows_in_automatic_only(qapp):
+    ops = OpsView()
+    ops.set_tool('lidar')
+    for mode, shown in (('manual', False), ('semi', False), ('auto', True)):
+        ops.set_scan_mode(mode)
+        assert ops.scan_room_button.isHidden() is not shown, mode
+    ops.set_tool('flexible_gripper')
+    assert ops.scan_room_button.isHidden()
+
+
+def test_scan_the_room_only_asks(qapp):
+    ops = OpsView()
+    ops.set_tool('lidar')
+    ops.set_scan_mode('auto')
+    asked = []
+    ops.scan_room_requested.connect(lambda: asked.append(1))
+    ops.scan_room_button.click()
+    assert asked == [1]
+    assert ops.scan_room_button.text() == 'SCAN THE ROOM'   # until teleop says
+
+
+def test_while_scanning_the_button_stops_it_and_says_how_far(qapp):
+    ops = OpsView()
+    ops.set_tool('lidar')
+    ops.set_scan_mode('auto')
+    ops.set_scanning(True, 0.4)
+    assert ops.scan_room_button.text() == 'STOP SCAN  40%'
+    # Picking another mode mid-scan leaves the way to stop it.
+    ops.set_scan_mode('manual')
+    assert not ops.scan_room_button.isHidden()
+    ops.set_scanning(False)
+    assert ops.scan_room_button.isHidden()
+    assert ops.scan_room_button.text() == 'SCAN THE ROOM'
 

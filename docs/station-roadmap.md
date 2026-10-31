@@ -1862,7 +1862,7 @@ block sits in the jaws the cameras show. The flown arm's grasp point and
 the twin's then differ by those 8 mm, which the grab tolerance (8 mm) and
 the cube's height cover.
 
-### Lidar views · `IN PROGRESS` 2026-10-12 (D-029)
+### Lidar views · `IN PROGRESS` 2026-10-12 (D-029, D-031, D-054)
 
 The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
 
@@ -1886,10 +1886,27 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
   NOT RUN ON THE ARM). Its numbers become the real bracket's when there is one
 - [x] TOOL dropdown in the ARM VIEW (D-031): remembered, switched by arm_power
   at any time; with the lidar the stack runs it, its driver on the Pi included
-- [x] Step & scan (D-031): stepped driving and still-only scans, or neither
+- [x] Step & scan (D-031): stepped driving and still-only scans, or neither.
+  **Superseded 2026-10-31 by D-054's Semi-auto**, below
 - [x] A PIN before grown-ups' actions (D-032)
 - [ ] Run on the arm: a tool switch, and PARK with the lidar, watched
-- [ ] Later, maybe: a cameras-window tab given over to an RViz with the cloud
+- [x] ~~Later, maybe: a cameras-window tab given over to an RViz with the
+  cloud~~ Done otherwise, by D-054's LIDAR side, below
+- [x] Three ways to scan (D-054, 2026-10-31): Manual, Semi-auto, Automatic,
+  in a LIDAR menu beside TOOL with Clear scan (the ARM VIEW's CLEAR SCAN
+  button, moved: the title row did not fit); still scans only in all three
+- [x] Automatic: teleop's SCAN, `/joy` 22, SCAN THE ROOM / STOP SCAN n%:
+  stand up (joints 2-4 at +30, -60, +30), joint 5 -120 to +120 deg by 4,
+  1 s still at each. Guarded and tested; **NOT RUN ON THE ARM**
+- [x] A simulated lidar: the twin's `gpu_lidar` on `/lidar/sim/scan`, which
+  the screen arm's stack reads; the twin runs while the lidar is fitted and
+  the screen arm flown
+- [x] The cameras window's LIDAR side: `cloud_views` draws the cloud from
+  the SIMULATION views' places, dark until scanned, with its own CLEAR SCAN;
+  the slice tile moved there
+- [ ] Seen from the icon on the station: Automatic on the screen arm
+- [ ] SCAN on the real arm, watched: needs the user's approval, as text
+  (CLAUDE.md), and the cord checked for the 240 deg turn of joint 5
 
 ## P5 — Deployment + hardware seams · `IN PROGRESS`
 

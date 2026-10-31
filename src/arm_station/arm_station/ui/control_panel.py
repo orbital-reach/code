@@ -64,6 +64,7 @@ MODE_LABELS = {
     'HOME': 'Going home',
     'PARK': 'Parking',
     'ASSIST': 'Follow a path',
+    'SCAN': 'Scanning the room',
 }
 
 # The real arm's power, as arm_power reports it (D-024). Like the camera

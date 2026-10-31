@@ -18,10 +18,12 @@ short of headroom. A feed whose pictures stall while its info keeps arriving is
 a rendering problem, not a dead camera, so it says WAITING rather than STANDBY:
 it is coming back on its own, and telling a child otherwise would be wrong.
 
-**CAMERAS / SIMULATION is a switch between two sets of tiles**, the
-registry's `group`. The simulation views exist only inside Gazebo, so the
-switch is only there where one can run (`set_simulation_available`) - the
-station starts its own when nothing else is (`cameras/twin.py`). Each side
+**CAMERAS / SIMULATION / LIDAR is a switch between sets of tiles**, the
+registry's `group`. The simulation views exist only inside Gazebo, so that
+side is only there where one can run (`set_simulation_available`) - the
+station starts its own when nothing else is (`cameras/twin.py`). LIDAR, what
+the lidar has measured (D-054), is only there while the lidar's nodes run
+(`set_lidar_available`), and carries its own CLEAR SCAN. Each side
 keeps its own arrangement - flipping over and back puts every
 tile where it was. Dragging never crosses the switch: a swap is between two
 cameras on the side being shown.
@@ -56,7 +58,7 @@ from PyQt5.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFrame,
 
 from arm_station.cameras import tags as tag_views
 from arm_station.cameras import things as thing_views
-from arm_station.cameras.registry import GROUP_CAMERAS, GROUP_SIMULATION
+from arm_station.cameras.registry import GROUP_CAMERAS, GROUP_LIDAR, GROUP_SIMULATION
 from arm_station.power import sequence as power
 from arm_station.ui.theme import PALETTE
 
@@ -67,6 +69,13 @@ NO_CAMERAS_TEXT = 'No cameras are set up on this station.'
 # twin takes about four and a half seconds on the OptiPlex, and six STANDBY
 # tiles with no explanation read as broken.
 STARTING_SIMULATION_TEXT = 'Starting the simulation...'
+# The LIDAR side until its views arrive: the lidar's nodes start with the
+# stack, and the views draw only once the cloud builder is up.
+WAITING_LIDAR_TEXT = 'Waiting for the lidar...'
+# The LIDAR side's own CLEAR SCAN, the ARM VIEW's twin: both ask on
+# /station/lidar/clear, and every view goes dark again.
+LIDAR_CLEAR_TEXT = 'CLEAR SCAN'
+LIDAR_CLEAR_TIP = 'Forget the lidar\'s points and start a new scan'
 COUNT_LABEL = 'CAMERAS AT ONCE'
 
 # How many tiles the main grid holds, and how they are arranged. Four is the
@@ -126,11 +135,13 @@ POWER_STATUS = {
     power.FAILED_BOOT: 'The camera computer did not come back on. Ask a grown-up.',
 }
 
-# The switch's two sides, in the registry's group names.
-GROUP_TEXT = {GROUP_CAMERAS: 'CAMERAS', GROUP_SIMULATION: 'SIMULATION'}
+# The switch's sides, in the registry's group names.
+GROUP_TEXT = {GROUP_CAMERAS: 'CAMERAS', GROUP_SIMULATION: 'SIMULATION',
+              GROUP_LIDAR: 'LIDAR'}
 GROUP_TIPS = {
     GROUP_CAMERAS: 'The cameras watching the arm',
     GROUP_SIMULATION: 'Views from inside the simulation',
+    GROUP_LIDAR: 'What the lidar has scanned, from the same places',
 }
 
 ENLARGE_GLYPH = '\u2922'      # diagonal arrows: grow
@@ -633,6 +644,9 @@ class CamerasPanel(QWidget):
     path_toggled = pyqtSignal(bool)
     # A tile's right-click on a thing (D-053): its CameraTile signal, passed on.
     object_menu_requested = pyqtSignal(str, str, str, object)
+    # The LIDAR side's CLEAR SCAN (D-054). Only asks: the views going dark is
+    # the answer.
+    lidar_clear_requested = pyqtSignal()
 
     def __init__(self, cameras=(), grid_slots=DEFAULT_GRID_SLOTS, parent=None,
                  tag_names=None):
@@ -657,6 +671,7 @@ class CamerasPanel(QWidget):
         self._orders = {group: [c.id for c in cameras if c.group == group]
                         for group in GROUP_TEXT}
         self._simulation_available = False
+        self._lidar_available = False
 
         # Which camera is filling the grid on its own, or None for four-up.
         self._enlarged = None
@@ -728,12 +743,19 @@ class CamerasPanel(QWidget):
         self.path_button.setToolTip(PATH_TIP)
         self.path_button.toggled.connect(self.path_toggled)
 
+        self.lidar_clear_button = QPushButton(LIDAR_CLEAR_TEXT)
+        self.lidar_clear_button.setObjectName('lidarClear')
+        self.lidar_clear_button.setToolTip(LIDAR_CLEAR_TIP)
+        self.lidar_clear_button.setVisible(False)
+        self.lidar_clear_button.clicked.connect(self.lidar_clear_requested)
+
         header = QHBoxLayout()
         header.setContentsMargins(2, 0, 2, 0)
         header.setSpacing(6)
         header.addWidget(self.restart_button)
         header.addWidget(self.power_label)
         header.addStretch(1)
+        header.addWidget(self.lidar_clear_button)
         header.addWidget(self.path_button)
         header.addSpacing(12)
         for button in self.group_buttons.values():
@@ -840,12 +862,37 @@ class CamerasPanel(QWidget):
             self.set_group(GROUP_CAMERAS)
         self._show_switch()
 
+    @property
+    def lidar_available(self) -> bool:
+        return self._lidar_available
+
+    def set_lidar_available(self, available: bool) -> None:
+        """Offer LIDAR only while the lidar's views can draw (D-054).
+
+        That is while its cloud builder runs - with the lidar tool fitted,
+        on the real arm or the screen arm. Anywhere else the side would be
+        six STANDBY tiles. Losing it while shown puts the cameras back.
+        """
+        self._lidar_available = bool(available)
+        if not self._lidar_available and self._group == GROUP_LIDAR:
+            self.set_group(GROUP_CAMERAS)
+        self._show_switch()
+
+    def _offered(self, group: str) -> bool:
+        if not self._orders.get(group):
+            return False
+        if group == GROUP_SIMULATION:
+            return self._simulation_available
+        if group == GROUP_LIDAR:
+            return self._lidar_available
+        return True
+
     def set_group(self, group: str) -> bool:
         """Show one side of the switch. False if it is not on offer."""
         if group not in self._orders or group == self._group:
             self._check_group_button()
             return False
-        if group == GROUP_SIMULATION and not self._simulation_available:
+        if not self._offered(group):
             self._check_group_button()
             return False
         self._group = group
@@ -853,6 +900,7 @@ class CamerasPanel(QWidget):
         # screen. Coming back shows the side as it was arranged, four-up.
         self._enlarged = None
         self._check_group_button()
+        self._show_switch()
         self._relayout()
         self.group_changed.emit(group)
         self.layout_changed.emit()
@@ -862,10 +910,12 @@ class CamerasPanel(QWidget):
         self.group_buttons[self._group].setChecked(True)
 
     def _show_switch(self) -> None:
-        shown = (self._simulation_available
-                 and bool(self._orders[GROUP_SIMULATION]))
-        for button in self.group_buttons.values():
-            button.setVisible(shown)
+        # A switch with one side is no switch: shown only when there is
+        # somewhere else to go, and then each side that is on offer.
+        offered = {g for g in self.group_buttons if self._offered(g)}
+        for group, button in self.group_buttons.items():
+            button.setVisible(len(offered) > 1 and group in offered)
+        self.lidar_clear_button.setVisible(self._group == GROUP_LIDAR)
 
     @property
     def grid_slots(self) -> int:
@@ -1108,6 +1158,9 @@ class CamerasPanel(QWidget):
             self.status_label.setVisible(True)
         elif self._group == GROUP_SIMULATION and not any_live:
             self.status_label.setText(STARTING_SIMULATION_TEXT)
+            self.status_label.setVisible(True)
+        elif self._group == GROUP_LIDAR and not any_live:
+            self.status_label.setText(WAITING_LIDAR_TEXT)
             self.status_label.setVisible(True)
         else:
             self.status_label.setVisible(False)

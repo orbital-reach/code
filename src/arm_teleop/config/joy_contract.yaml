@@ -32,7 +32,7 @@ version: 1
 # working and simply never asks for the ones it lacks. See _on_joy's padding
 # and _pressed's out-of-range default.
 num_axes: 10
-num_buttons: 22
+num_buttons: 23
 
 # --- axes ------------------------------------------------------------------
 # `modes` maps a mode name to the semantic that index carries in that mode.
@@ -232,3 +232,10 @@ buttons:
   - index: 21
     semantic: assist_next
     label: Next waypoint
+
+  # The lidar's automatic scan (D-054): stand up and sweep the room, holding
+  # still at each step; a second press stops it. Only with the lidar on the
+  # flange. No scheme draws it: the station's SCAN THE ROOM presses it.
+  - index: 22
+    semantic: lidar_scan
+    label: Scan the room

@@ -1,21 +1,30 @@
-"""Step & scan: the arm moves in short steps and holds still between them (D-031).
+"""How the lidar scans: Manual, Semi-auto or Automatic (D-054).
 
-With the lidar on the flange, the cloud builder keeps only scans taken while
-the arm holds still (arm_lidar/cloud_builder.py), and the arm's motion is not
-smooth enough yet to trust scans taken on the move (the operator,
-2026-10-12). So in step mode a held direction is let through for STEP_MOVE_S,
-then held back for STEP_PAUSE_S, and again, for as long as it is held:
-move, stop, scan, move. Let go and the cycle starts over, so the next push
-moves at once.
+The lidar reads well only while the arm holds still (the operator: "it seems
+that you need to move slightly, and then stop"), and the cloud builder keeps
+only scans taken still (arm_lidar/cloud_builder.py), whichever mode. The
+three modes differ only in who does the stopping:
+
+- **Manual**: the operator. The panel drives normally; stop, and the scans
+  that follow are kept.
+- **Semi-auto**: the station. A held direction is let through for
+  STEP_MOVE_S, then held back for STEP_PAUSE_S, and again, for as long as it
+  is held: move, stop, scan, move (StepGate, D-031's Step & scan). Let go
+  and the cycle starts over, so the next push moves at once.
+- **Automatic**: the arm. SCAN THE ROOM presses /joy's lidar_scan, and
+  cartesian_teleop's SCAN stands the arm up and turns its wrist in steps,
+  holding still at each (arm_teleop, _tick_scan). The panel drives as in
+  Manual otherwise.
 
 The gate works on the /joy frame the panel sends, axes only: buttons (PARK,
 Go home, a mode change) always pass. It is the station's own input, not a
 second publisher: invariant 4 holds, /joy has one writer.
 
-The checkbox's choice is one word in ~/.config/arm_station/lidar_step_mode,
-on or off, remembered between restarts. With the box off, the cloud builder
-keeps every scan with a fresh pose instead, and the panel drives normally;
-/station/lidar/step_mode tells it which.
+The choice is one word in ~/.config/arm_station/lidar_scan_mode, manual,
+semi or auto, remembered between restarts. Before D-054 it was the Step &
+scan box's on or off in lidar_step_mode; that file is still read when the
+new one is missing, on as semi and off as manual, so nobody's setting is
+lost.
 """
 
 import os
@@ -61,26 +70,52 @@ class StepGate:
         return (now - self.started) % (self.move_s + self.pause_s) < self.move_s
 
 
-def step_mode_file(config_home=None) -> Path:
-    """Return where the checkbox's choice is kept."""
+SCAN_MANUAL = 'manual'
+SCAN_SEMI = 'semi'
+SCAN_AUTO = 'auto'
+SCAN_MODES = (SCAN_MANUAL, SCAN_SEMI, SCAN_AUTO)
+# Step & scan was on by default (D-031), so the default is still the station
+# stopping the arm for you.
+DEFAULT_SCAN_MODE = SCAN_SEMI
+
+
+def _config(config_home=None) -> Path:
     base = config_home or os.environ.get('XDG_CONFIG_HOME') \
         or str(Path.home() / '.config')
-    return Path(base) / 'arm_station' / 'lidar_step_mode'
+    return Path(base) / 'arm_station'
 
 
-def read_step_mode(config_home=None) -> bool:
-    """Return the saved choice; step mode ON unless it says off."""
+def scan_mode_file(config_home=None) -> Path:
+    """Return where the choice is kept."""
+    return _config(config_home) / 'lidar_scan_mode'
+
+
+def old_step_mode_file(config_home=None) -> Path:
+    """Return where D-031's Step & scan box kept its on or off."""
+    return _config(config_home) / 'lidar_step_mode'
+
+
+def read_scan_mode(config_home=None) -> str:
+    """Return the saved mode: the new file, else the old box's, else semi."""
     try:
-        word = step_mode_file(config_home).read_text(encoding='utf-8').strip()
+        word = scan_mode_file(config_home).read_text(encoding='utf-8').strip()
+        if word in SCAN_MODES:
+            return word
     except OSError:
-        return True
-    return word != 'off'
+        pass
+    try:
+        old = old_step_mode_file(config_home).read_text(encoding='utf-8').strip()
+    except OSError:
+        return DEFAULT_SCAN_MODE
+    return SCAN_MANUAL if old == 'off' else SCAN_SEMI
 
 
-def save_step_mode(on, config_home=None) -> None:
-    """Save the choice, all at once."""
-    path = step_mode_file(config_home)
+def save_scan_mode(mode, config_home=None) -> None:
+    """Save the choice, all at once. An unknown mode is refused."""
+    if mode not in SCAN_MODES:
+        raise ValueError(f'not a scan mode: {mode!r}')
+    path = scan_mode_file(config_home)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + '.tmp')
-    tmp.write_text(('on' if on else 'off') + '\n', encoding='utf-8')
+    tmp.write_text(mode + '\n', encoding='utf-8')
     os.replace(tmp, path)

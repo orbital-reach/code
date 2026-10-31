@@ -13,8 +13,9 @@
        platforms of the scene the station names on /station/sim_scene, and
        plays them; with no mission open the world is left as it is.
 
-       WHAT IT PUTS ON THE ROS GRAPH: the six simulation views' topics, and
-       nothing else. In particular NO /clock bridge. Gazebo's clock here is
+       WHAT IT PUTS ON THE ROS GRAPH: the six simulation views' topics, the
+       simulated lidar's /lidar/sim/scan when it carries the lidar (D-054),
+       and nothing else. In particular NO /clock bridge. Gazebo's clock here is
        the twin's own, and a /clock publisher is how the station and its
        RViz decide they are looking at a simulator (D-018) - one from the
        twin would put the arm view on sim time with the real arm.
@@ -121,6 +122,14 @@
            direction="GZ_TO_ROS" lazy="True"/>
     <topic ros_topic_name="/cameras/sim_wrist/camera_info" gz_topic_name="/cameras/sim_wrist/camera_info"
            ros_type_name="sensor_msgs/msg/CameraInfo" gz_type_name="gz.msgs.CameraInfo"
+           direction="GZ_TO_ROS" lazy="True"/>
+    <!-- The simulated lidar (D-054), there only when the twin carries the
+         lidar tool. Its own topic, beside the real lidar's /lidar/scan:
+         the screen arm's lidar_views reads it (driver sim). Lazy like the
+         views: with no reader on the ROS side, the bridge does not
+         subscribe in Gazebo. -->
+    <topic ros_topic_name="/lidar/sim/scan" gz_topic_name="/lidar/sim/scan"
+           ros_type_name="sensor_msgs/msg/LaserScan" gz_type_name="gz.msgs.LaserScan"
            direction="GZ_TO_ROS" lazy="True"/>
   </ros_gz_bridge>
 </launch>

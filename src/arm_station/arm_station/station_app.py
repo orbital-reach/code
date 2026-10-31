@@ -24,7 +24,7 @@ from arm_station.control import joints as arm_joints
 from arm_station.control import scheme as control_scheme
 from arm_station.control.contract import ContractError, JoyContract
 from arm_station.lander.launcher import LanderLauncher
-from arm_station.lidar_mode import read_step_mode, save_step_mode, StepGate
+from arm_station.lidar_mode import read_scan_mode, save_scan_mode, StepGate
 from arm_station.lights import idle as idle_lights
 from arm_station.lights.director import LightingDirector
 from arm_station.lights.settings import load_settings as load_light_settings
@@ -342,8 +342,9 @@ def main(argv=None) -> int:
         bridge.joints_changed.connect(panel.set_joints)
         bridge.selected_joint_changed.connect(panel.set_selected_joint)
         panel.joint_requested.connect(bridge.request_joint)
-        # Step & scan (D-031): with the lidar fitted and step mode on, a held
-        # push goes out in steps with pauses to scan. Buttons always pass.
+        # Semi-auto scanning (D-031's Step & scan, D-054): with the lidar
+        # fitted and Semi-auto picked, a held push goes out in steps with
+        # pauses to scan. Buttons always pass.
         step_gate = StepGate()
 
         def send_joy(axes, buttons):
@@ -532,6 +533,17 @@ def main(argv=None) -> int:
         # close as the arm's do: the saved choice until arm_power says (D-038).
         twin.tool = read_tool()
         bridge.tool_changed.connect(sim_views.set_tool)
+        # The screen arm's lidar is the twin's simulated one (D-054), so with
+        # the lidar fitted and the screen arm flown the twin runs whatever the
+        # window shows; sim_views.tick starts it.
+        bridge.arm_power_changed.connect(sim_views.arm_power_changed)
+        # The LIDAR side (D-054): what the lidar has measured, drawn by
+        # arm_lidar. Subscribed only while shown, as SIMULATION is, and with
+        # its own CLEAR SCAN, the ARM VIEW's twin.
+        cameras_panel.group_changed.connect(
+            lambda group: bridge.watch_group(
+                camera_registry.GROUP_LIDAR, group == camera_registry.GROUP_LIDAR))
+        cameras_panel.lidar_clear_requested.connect(bridge.request_lidar_clear)
 
         # A mission's own simulation scene (D-038): named while the mission
         # is open, for the twin's twin_scene to build. Opening one turns the
@@ -599,23 +611,36 @@ def main(argv=None) -> int:
         shell.ops_view.home_set_requested.connect(bridge.request_set_home)
         shell.ops_view.home_go_requested.connect(
             lambda: shell.ops_view.control_panel.press('go_home'))
-        # Step & scan, remembered (lidar_mode.py) and told to the cloud
-        # builder, which keeps only still scans while it is on.
-        step_on = read_step_mode()
-        shell.ops_view.set_step_mode(step_on)
-        bridge.publish_step_mode(step_on)
+        # How the lidar scans (D-054), remembered (lidar_mode.py). Nothing
+        # else needs telling: the cloud builder keeps still scans whichever.
+        # Semi-auto gates the panel's /joy (send_joy, above); Automatic shows
+        # SCAN THE ROOM, a press of /joy's lidar_scan through the panel like
+        # every press, and the button follows teleop's SCAN and its progress.
+        shell.ops_view.set_scan_mode(read_scan_mode())
+        shell.ops_view.scan_mode_changed.connect(save_scan_mode)
+        shell.ops_view.scan_room_requested.connect(
+            lambda: shell.ops_view.control_panel.press('lidar_scan'))
+        scan_state = {'mode': None, 'progress': 0.0}
 
-        def on_step_mode(on):
-            save_step_mode(on)
-            bridge.publish_step_mode(on)
-        shell.ops_view.step_mode_changed.connect(on_step_mode)
+        def show_scanning(mode=None, progress=None):
+            if mode is not None:
+                scan_state['mode'] = mode
+            if progress is not None:
+                scan_state['progress'] = progress
+            shell.ops_view.set_scanning(scan_state['mode'] == 'SCAN',
+                                        scan_state['progress'])
+        bridge.mode_changed.connect(lambda mode: show_scanning(mode=mode))
+        bridge.scan_progress.connect(lambda done: show_scanning(progress=done))
 
+        def check_cameras():
+            shell.cameras_view.apply_liveness(liveness)
+            sim_views.tick()
+            # CLEAR SCAN, and the LIDAR side, while something builds a cloud.
+            lidar = bridge.lidar_cloud_published()
+            shell.ops_view.set_lidar_available(lidar)
+            cameras_panel.set_lidar_available(lidar)
         camera_timer = QTimer()
-        camera_timer.timeout.connect(
-            lambda: (shell.cameras_view.apply_liveness(liveness),
-                     sim_views.tick(),
-                     shell.ops_view.set_lidar_available(
-                         bridge.lidar_cloud_published())))
+        camera_timer.timeout.connect(check_cameras)
         camera_timer.start(int(1000 / CAMERA_CHECK_HZ))
         timers.append(camera_timer)
 

@@ -108,16 +108,6 @@ cameras:
     port_path: ''
     description: The whole trailer, for finding where everything is.
 
-  # What the RPLIDAR C1 sees right now, drawn from above. Not a lens:
-  # arm_lidar's slice_view draws each /lidar/scan on the station host and
-  # publishes it on this camera's topics (docs/lidar.md). With the lidar
-  # off nothing is published, so the tile reads STANDBY like an unplugged
-  # camera.
-  - id: lidar
-    label: Lidar
-    source: render
-    description: What the lidar sees around itself right now, from above.
-
   # ---- Simulation views -------------------------------------------------
   # Cameras that exist only inside Gazebo, on the other side of the cameras
   # window's CAMERAS / SIMULATION switch. They are not stand-ins for hardware
@@ -170,3 +160,53 @@ cameras:
     source: sim
     group: simulation
     description: Rides on the arm and looks where the gripper points.
+
+  # ---- The lidar's views (D-054) ------------------------------------------
+  # Everything the lidar has measured, on the third side of the cameras
+  # window's switch, LIDAR, offered while the lidar tool's nodes run. None is
+  # a lens: each is a picture arm_lidar draws on the station host from
+  # /lidar/scan or /lidar/cloud, from the real lidar or the twin's simulated
+  # one alike (docs/lidar.md). With no lidar nothing is published, and the
+  # tiles read STANDBY like unplugged cameras.
+
+  # What the RPLIDAR C1 sees right now, drawn from above: slice_view. On the
+  # CAMERAS side from 2026-10-12 until D-054 gave the lidar a side of its own.
+  - id: lidar
+    label: Lidar
+    source: render
+    group: lidar
+    description: What the lidar sees around itself right now, from above.
+
+  # The built cloud from where each SIMULATION view looks, with the same lens:
+  # cloud_views reads their places from the description, so a LIDAR tile and
+  # its SIMULATION twin show the same thing from the same spot, the scene in
+  # one and what the scan made of it in the other. Dark until scanned.
+  - id: lidar_front_left
+    label: Front-left corner
+    source: render
+    group: lidar
+    description: The lidar's points, from high in the front-left corner.
+
+  - id: lidar_front_right
+    label: Front-right corner
+    source: render
+    group: lidar
+    description: The lidar's points, from high in the front-right corner.
+
+  - id: lidar_back_left
+    label: Back-left corner
+    source: render
+    group: lidar
+    description: The lidar's points, from high in the back-left corner.
+
+  - id: lidar_back_right
+    label: Back-right corner
+    source: render
+    group: lidar
+    description: The lidar's points, from high in the back-right corner.
+
+  - id: lidar_overhead
+    label: Top down
+    source: render
+    group: lidar
+    description: The lidar's points, from straight above the arm.

@@ -61,13 +61,29 @@ def test_the_pause_outlasts_what_the_cloud_builder_waits_for():
 
 # --- the remembered choice --------------------------------------------------
 
-def test_step_mode_is_on_until_it_is_turned_off(tmp_path):
-    assert lm.read_step_mode(str(tmp_path)) is True
+def test_scanning_is_semi_auto_until_something_else_is_picked(tmp_path):
+    assert lm.read_scan_mode(str(tmp_path)) == lm.SCAN_SEMI
 
 
 def test_the_choice_is_remembered(tmp_path):
-    lm.save_step_mode(False, str(tmp_path))
-    assert lm.read_step_mode(str(tmp_path)) is False
-    lm.save_step_mode(True, str(tmp_path))
-    assert lm.read_step_mode(str(tmp_path)) is True
-    assert [p.name for p in (tmp_path / 'arm_station').iterdir()] == ['lidar_step_mode']
+    for mode in (lm.SCAN_MANUAL, lm.SCAN_AUTO, lm.SCAN_SEMI):
+        lm.save_scan_mode(mode, str(tmp_path))
+        assert lm.read_scan_mode(str(tmp_path)) == mode
+    assert [p.name for p in (tmp_path / 'arm_station').iterdir()] == ['lidar_scan_mode']
+
+
+def test_an_unknown_mode_is_not_saved(tmp_path):
+    with pytest.raises(ValueError):
+        lm.save_scan_mode('sideways', str(tmp_path))
+    assert not (tmp_path / 'arm_station' / 'lidar_scan_mode').exists()
+
+
+@pytest.mark.parametrize('old, mode', [('on', lm.SCAN_SEMI), ('off', lm.SCAN_MANUAL)])
+def test_the_old_step_and_scan_box_is_read_once_and_kept(tmp_path, old, mode):
+    """D-031's box, on or off, becomes Semi-auto or Manual (D-054)."""
+    folder = tmp_path / 'arm_station'
+    folder.mkdir()
+    (folder / 'lidar_step_mode').write_text(old + '\n', encoding='utf-8')
+    assert lm.read_scan_mode(str(tmp_path)) == mode
+    lm.save_scan_mode(lm.SCAN_AUTO, str(tmp_path))
+    assert lm.read_scan_mode(str(tmp_path)) == lm.SCAN_AUTO   # the new file wins

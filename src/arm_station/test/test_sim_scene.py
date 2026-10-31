@@ -392,11 +392,58 @@ def test_a_tool_change_starts_a_shown_twin_again_with_the_new_tool(twin):
 
 
 def test_a_tool_change_while_hidden_waits_for_the_next_show(twin):
+    """On the real arm, whose own lidar scans: the twin is only for views."""
+    from arm_station.power import arm_sequence
     sim_twin, views, spawned = twin
+    views.arm_power_changed(arm_sequence.ON)
     views.set_tool('lidar')
     assert spawned == []
     views.show(True)
     assert spawned[-1][-2:] == ['end_effector:=none', 'lidar_mount:=rplidar_c1']
+
+
+# --- the simulated lidar (D-054) -------------------------------------------------
+
+def test_the_screen_arms_lidar_keeps_the_twin_running_while_hidden(twin):
+    """The twin's simulated lidar is the screen arm's only source of scans."""
+    sim_twin, views, spawned = twin
+    views.set_tool('lidar')                   # the station opens on the screen arm
+    assert spawned[-1][-2:] == ['end_effector:=none', 'lidar_mount:=rplidar_c1']
+    assert sim_twin.running and not views.shown
+    views.show(True)
+    views.show(False)
+    assert sim_twin.running, 'hiding the views stopped the lidar'
+
+
+def test_connecting_the_real_arm_lets_a_hidden_twin_go(twin):
+    from arm_station.power import arm_sequence
+    sim_twin, views, spawned = twin
+    views.set_tool('lidar')
+    assert sim_twin.running
+    views.arm_power_changed(arm_sequence.CONNECTING)     # on the way: no change
+    assert sim_twin.running
+    views.arm_power_changed(arm_sequence.ON)
+    assert not sim_twin.running
+    views.arm_power_changed(arm_sequence.ON_SCREEN)
+    assert sim_twin.running
+
+
+def test_without_the_lidar_a_hidden_twin_stays_off(twin):
+    sim_twin, views, spawned = twin
+    for tool in ('flexible_gripper', 'magnet', 'none'):
+        views.set_tool(tool)
+        assert spawned == [], tool
+    views.tick()
+    assert spawned == []
+
+
+def test_a_dead_twin_the_lidar_needs_is_started_again(twin):
+    sim_twin, views, spawned = twin
+    views.set_tool('lidar')
+    sim_twin._process.poll = lambda: 1                   # it died
+    sim_twin._last_start = 100.0 - twin_mod.RESTART_AFTER_S - 1
+    views.tick()
+    assert len(spawned) == 2
 
 
 # --- /station/sim_scene -------------------------------------------------------------------

@@ -68,9 +68,15 @@ TRANSPORTS = (TRANSPORT_RAW, TRANSPORT_COMPRESSED)
 # runs on the OptiPlex, which shares its ROS domain with the camera Pi, so a
 # sim view published as /cameras/overhead/* would interleave its frames with
 # the real overhead camera's on the one topic.
+#
+# `lidar` is what the lidar has measured (D-054): the cloud, drawn from where
+# the simulation views look, and the slice it sees now, all pictures a node
+# draws (`source: render`). The same whether the scans come from the real
+# lidar or the twin's simulated one.
 GROUP_CAMERAS = 'cameras'
 GROUP_SIMULATION = 'simulation'
-GROUPS = (GROUP_CAMERAS, GROUP_SIMULATION)
+GROUP_LIDAR = 'lidar'
+GROUPS = (GROUP_CAMERAS, GROUP_SIMULATION, GROUP_LIDAR)
 
 # Ids become topic names and frame ids, so they have to be plain.
 ID_CHARS = set('abcdefghijklmnopqrstuvwxyz0123456789_')
@@ -217,6 +223,11 @@ def from_dict(data) -> tuple:
             # vanish from the window whenever no simulator is running.
             problems.append(
                 f'{camera_id}: a {group!r} camera must be source sim, not {source!r}')
+        elif group == GROUP_LIDAR and source != SOURCE_RENDER:
+            # The lidar's side is drawings of what it measured. A lens there
+            # would be a camera in the wrong group.
+            problems.append(
+                f'{camera_id}: a {group!r} camera must be source render, not {source!r}')
 
         port_path = raw.get('port_path', '') or ''
         if source == SOURCE_USB and not port_path:

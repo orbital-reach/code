@@ -39,3 +39,20 @@ rplidar_c1:
   # resolved - the table seen through it tilted ~6 deg whatever the wrist
   # did, so not in the tape - and are left flat.
   mount_yaw: -1.5708
+  # THE SIMULATED C1 (D-054): a Gazebo gpu_lidar on lidar_link, built into
+  # any Gazebo description with this mount, the station's twin among them.
+  # It publishes the real driver's shape - one LaserScan a revolution, 360
+  # one-degree beams, counter-clockwise from the arrow - on its own topic,
+  # /lidar/sim/scan, so a twin and the real lidar on one ROS graph never mix.
+  sim:
+    # MEASURED on the real C1: 10.13 Hz, 360 bins (docs/lidar.md s5).
+    update_rate: 10
+    samples: 360
+    # LISTED: the 0.05 m minimum range (docs/lidar.md s8). The 12 m maximum
+    # is the retail listings' figure, not re-checked here; nothing in the
+    # enclosure is a metre away, so it changes nothing that can be seen.
+    range_min: 0.05
+    range_max: 12.0
+    # ESTIMATED: a third of the listed +-30 mm accuracy, as one standard
+    # deviation, so the simulated cloud is about as blurry as the real one.
+    noise_stddev: 0.01

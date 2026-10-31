@@ -34,6 +34,7 @@ setup(
             'lidar_mount = arm_lidar.lidar_mount:main',
             'cloud_builder = arm_lidar.cloud_builder:main',
             'lidar_remote = arm_lidar.lidar_remote:main',
+            'cloud_views = arm_lidar.cloud_views:main',
         ],
     },
 )

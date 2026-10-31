@@ -290,12 +290,25 @@ def test_a_render_camera_needs_no_port_and_gets_the_same_topics():
     assert camera.frame_id == 'lidar_optical_frame'
 
 
-def test_the_lidar_view_is_one_of_the_exhibits_cameras(cameras):
-    """arm_lidar's slice_view publishes raw rgb8 on /cameras/lidar/*."""
+def test_the_lidar_view_is_on_the_lidars_own_side(cameras):
+    """arm_lidar's slice_view publishes raw rgb8 on /cameras/lidar/*; since
+    D-054 on the LIDAR side, with the cloud's views."""
     (lidar,) = [c for c in cameras if c.id == 'lidar']
     assert lidar.source == reg.SOURCE_RENDER
     assert lidar.transport == reg.TRANSPORT_RAW
-    assert lidar.group == reg.GROUP_CAMERAS
+    assert lidar.group == reg.GROUP_LIDAR
+
+
+def test_the_lidar_side_is_drawings_only(cameras):
+    lidar = [c for c in cameras if c.group == reg.GROUP_LIDAR]
+    assert len(lidar) == 6, [c.id for c in lidar]
+    assert {c.source for c in lidar} == {reg.SOURCE_RENDER}
+
+
+def test_a_lens_on_the_lidar_side_is_refused():
+    with pytest.raises(reg.RegistryError, match='must be source render'):
+        reg.from_dict({'cameras': [{'id': 'oops', 'source': 'sim',
+                                    'group': 'lidar'}]})
 
 
 def test_the_shipped_registry_declares_a_transport_we_understand(cameras):

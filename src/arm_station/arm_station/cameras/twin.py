@@ -47,6 +47,7 @@ import time
 from pathlib import Path
 
 from arm_station.children import die_with_parent
+from arm_station.power import arm_sequence
 
 TWIN_PACKAGE = 'arm_gazebo'
 TWIN_LAUNCH = 'twin.launch.xml'
@@ -231,10 +232,16 @@ class SimulationViews:
     """What the CAMERAS / SIMULATION switch does, apart from drawing tiles.
 
     Shown: the views come from a simulator if one is running, and from the
-    twin if not; either way they are subscribed. Hidden: the twin is stopped
-    and the views are dropped, so neither Gazebo renders for nobody.
+    twin if not; either way they are subscribed. Hidden: the views are
+    dropped, and the twin is stopped, so neither Gazebo renders for nobody.
 
-    `tick` restarts a twin that died while shown (no faster than
+    UNLESS THE LIDAR NEEDS IT (D-054). With the lidar fitted and the arm on
+    the screen flown, the twin's simulated lidar is where the scans come from
+    (arm_lidar's lidar_views, driver sim), so the twin runs whichever side
+    the cameras window shows. Its views are still subscribed only while
+    shown: an unwatched view renders nothing.
+
+    `tick` restarts a twin that died while wanted (no faster than
     RESTART_AFTER_S) and finishes stopping old ones. `sim_running` is asked
     each time rather than once, so a simulator started or stopped under a
     running station is noticed at the next flip or tick.
@@ -245,30 +252,62 @@ class SimulationViews:
         self._watch = watch
         self._sim_running = sim_running
         self._shown = False
+        # D-039: the station opens on the arm on the screen.
+        self._screen_arm = True
 
     @property
     def shown(self) -> bool:
         return self._shown
 
-    def show(self, shown: bool) -> None:
-        self._shown = bool(shown)
-        if self._shown:
+    @property
+    def lidar_needs_twin(self) -> bool:
+        """The lidar is fitted and the screen arm flown: scans come from the twin."""
+        return self._twin.tool == 'lidar' and self._screen_arm
+
+    @property
+    def wanted(self) -> bool:
+        return self._shown or self.lidar_needs_twin
+
+    def _apply(self) -> None:
+        if self.wanted:
             if not self._sim_running():
                 self._twin.start()
         else:
             self._twin.stop()
+
+    def show(self, shown: bool) -> None:
+        self._shown = bool(shown)
+        self._apply()
         self._watch(self._shown)
 
     def tick(self) -> None:
-        if self._shown and not self._twin.running and not self._sim_running():
+        if self.wanted and not self._twin.running and not self._sim_running():
             self._twin.start()
         self._twin.reap()
 
     def set_tool(self, tool) -> None:
-        """The tool on the real arm changed: a twin shown is started again with it."""
+        """The tool on the real arm changed: a running twin is started again with it."""
         if tool == self._twin.tool:
             return
         self._twin.tool = tool
         if self._twin.running:
             self._twin.stop()
-            self._twin.start()
+        self._apply()
+
+    def arm_power_changed(self, state) -> None:
+        """Follow which arm is flown, from arm_power's report (D-028, D-039).
+
+        The real arm connected: its own lidar scans, and the twin is only for
+        the views. The screen arm, or the real arm off: the twin's lidar.
+        Anything on the way changes nothing until it lands.
+        """
+        if state in arm_sequence.CONNECTED:
+            screen = False
+        elif state in (arm_sequence.ON_SCREEN, arm_sequence.OFF):
+            screen = True
+        else:
+            return
+        if screen == self._screen_arm:
+            return
+        self._screen_arm = screen
+        self._apply()

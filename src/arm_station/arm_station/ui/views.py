@@ -6,11 +6,12 @@ what lets the same widgets serve both the two-monitor and one-monitor layouts.
 """
 
 from PyQt5.QtCore import pyqtSignal, Qt
-from PyQt5.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QMenu,
+from PyQt5.QtWidgets import (QActionGroup, QComboBox, QHBoxLayout, QLabel, QMenu,
                              QMessageBox, QPushButton, QSplitter, QVBoxLayout, QWidget)
 
 from arm_station.health import codes
 from arm_station.health.log_model import short_name
+from arm_station import lidar_mode
 from arm_station.power import arm_sequence
 from arm_station.ui import pin_dialog
 from arm_station.ui.arm_view import ArmViewDrawer
@@ -121,8 +122,12 @@ class CamerasView(QWidget):
 
 
 # The lidar's point cloud is in the ARM VIEW (docs/lidar.md section 10), so
-# the button that starts it over is too.
-LIDAR_CLEAR_TEXT = 'CLEAR SCAN'
+# the way to start it over is too: in the LIDAR menu since D-054, beside how
+# the lidar scans, because three buttons for the lidar did not fit the title
+# row (docs/lidar.md s12). The cameras window's LIDAR side has its own.
+LIDAR_MENU_TEXT = 'LIDAR'
+LIDAR_MENU_TOOLTIP = 'How the lidar scans, and starting its scan over'
+LIDAR_CLEAR_TEXT = 'Clear scan'
 LIDAR_CLEAR_TOOLTIP = 'Forget the lidar\'s points and start a new scan'
 
 # What is on the flange (D-031): the station's words for arm_power's tools
@@ -232,10 +237,23 @@ SCREEN_BACK_CONFIRM = ('Switch to the real arm?\n\n'
                        'The station connects to it again, where it is now. It '
                        'does not move by itself, and nothing you flew on the '
                        'screen is repeated.')
-STEP_MODE_TEXT = 'Step && scan'
-STEP_MODE_TOOLTIP = ('On: the arm moves in short steps and stops to scan, '
-                     'and only still scans are kept. Off: it moves normally '
-                     'and every scan is kept.')
+# How the lidar scans (D-054), beside TOOL while the lidar is fitted. The
+# lidar reads well only while the arm is still, and only still scans are
+# kept whichever is picked: they differ in who does the stopping.
+SCAN_MODE_CHOICES = (
+    ('Manual scan', lidar_mode.SCAN_MANUAL,
+     'You move the arm and stop it. Each time it stops, the lidar scans.'),
+    ('Semi-auto scan', lidar_mode.SCAN_SEMI,
+     'You move the arm, and it stops by itself every little while to scan.'),
+    ('Automatic scan', lidar_mode.SCAN_AUTO,
+     'Press SCAN THE ROOM: the arm stands up and turns its wrist round, '
+     'stopping to scan as it goes.'),
+)
+SCAN_ROOM_TEXT = 'SCAN THE ROOM'
+SCAN_ROOM_TOOLTIP = ('The arm stands up and turns its wrist round, stopping '
+                     'to scan as it goes. Keep hands clear of it.')
+# While teleop's SCAN runs: the same button stops it, and says how far it is.
+SCAN_STOP_TEXT = 'STOP SCAN  {percent}%'
 
 
 class OpsView(QWidget):
@@ -246,9 +264,12 @@ class OpsView(QWidget):
     # Asks arm_power to restart with another tool on the flange (D-031).
     # Only asks: the dropdown moves when arm_power says the tool did.
     tool_requested = pyqtSignal(str)
-    # Step & scan on or off: the operator's choice, saved and published by
-    # station_app.
-    step_mode_changed = pyqtSignal(bool)
+    # Manual, Semi-auto or Automatic scanning (lidar_mode.SCAN_MODES): the
+    # operator's choice, saved by station_app (D-054).
+    scan_mode_changed = pyqtSignal(str)
+    # SCAN THE ROOM, or STOP SCAN while one runs. Only asks: it is a press of
+    # /joy's lidar_scan, and the button follows teleop's mode.
+    scan_room_requested = pyqtSignal()
     # SET REST POSE (after the PIN and a yes) and GO TO REST POSE (D-035).
     # Only ask: teleop answers SET, and GO is a PARK press on /joy.
     rest_set_requested = pyqtSignal()
@@ -281,21 +302,46 @@ class OpsView(QWidget):
         for name, tool in TOOL_CHOICES:
             self.tool_box.addItem(name, tool)
         self.tool_box.activated.connect(self._on_tool_picked)
-        self.step_mode_box = QCheckBox(STEP_MODE_TEXT)
-        self.step_mode_box.setObjectName('lidarStepMode')
-        self.step_mode_box.setToolTip(STEP_MODE_TOOLTIP)
-        self.step_mode_box.toggled.connect(self.step_mode_changed)
-        for widget in (self.tool_label, self.tool_box, self.step_mode_box):
+        # LIDAR (D-054): how it scans, three ticks of which one is on, and
+        # Clear scan under a line. Shown with the lidar fitted, or while
+        # anything builds a cloud (a lidar run by hand); the modes only with
+        # the lidar fitted, Clear scan only while there is a cloud.
+        self._lidar_available = False
+        self.lidar_button = QPushButton(f'{LIDAR_MENU_TEXT} \u25be')
+        self.lidar_button.setObjectName('lidarMenu')
+        self.lidar_button.setToolTip(LIDAR_MENU_TOOLTIP)
+        self.lidar_menu = QMenu(self.lidar_button)
+        self.lidar_menu.setToolTipsVisible(True)
+        self._scan_mode_group = QActionGroup(self.lidar_menu)
+        self._scan_mode_group.setExclusive(True)
+        self.scan_mode_actions = {}
+        for name, mode, tip in SCAN_MODE_CHOICES:
+            action = self.lidar_menu.addAction(name)
+            action.setCheckable(True)
+            action.setToolTip(tip)
+            action.setActionGroup(self._scan_mode_group)
+            action.triggered.connect(
+                lambda _=False, m=mode: self._on_scan_mode_picked(m))
+            self.scan_mode_actions[mode] = action
+        self.scan_mode_actions[lidar_mode.DEFAULT_SCAN_MODE].setChecked(True)
+        self.lidar_menu.addSeparator()
+        self.lidar_clear_action = self.lidar_menu.addAction(LIDAR_CLEAR_TEXT)
+        self.lidar_clear_action.setToolTip(LIDAR_CLEAR_TOOLTIP)
+        self.lidar_clear_action.triggered.connect(self.lidar_clear_requested)
+        self.lidar_button.setMenu(self.lidar_menu)
+        # SCAN THE ROOM in Automatic, STOP SCAN n% while one runs: the one
+        # lidar control on the row itself, since it is the one pressed often.
+        self.scan_room_button = QPushButton(SCAN_ROOM_TEXT)
+        self.scan_room_button.setObjectName('lidarScanRoom')
+        self.scan_room_button.setToolTip(SCAN_ROOM_TOOLTIP)
+        self.scan_room_button.clicked.connect(self.scan_room_requested)
+        self._scanning = False
+        for widget in (self.tool_label, self.tool_box, self.lidar_button,
+                       self.scan_room_button):
             widget.setVisible(False)
             self.arm_panel.add_header_widget(widget)
         # The confirmation, a seam: tests answer it without a dialog.
         self.confirm_tool = self._confirm_tool
-        self.lidar_clear_button = QPushButton(LIDAR_CLEAR_TEXT)
-        self.lidar_clear_button.setObjectName('lidarClear')
-        self.lidar_clear_button.setToolTip(LIDAR_CLEAR_TOOLTIP)
-        self.lidar_clear_button.setVisible(False)
-        self.lidar_clear_button.clicked.connect(self.lidar_clear_requested)
-        self.arm_panel.add_header_widget(self.lidar_clear_button)
         # ARM POSES (D-044): home and rest (D-035). GO HOME is HOME on /joy,
         # through the panel like every press, offered once the controls are,
         # which is once teleop has said its mode, on either arm. The rest and
@@ -411,21 +457,53 @@ class OpsView(QWidget):
         self.tool_box.setCurrentIndex(index)
         self.tool_label.setVisible(True)
         self.tool_box.setVisible(True)
-        self.step_mode_box.setVisible(tool == 'lidar')
+        self._show_scan_controls()
+
+    def scan_mode(self) -> str:
+        """Return the scanning mode picked (lidar_mode.SCAN_MODES)."""
+        for mode, action in self.scan_mode_actions.items():
+            if action.isChecked():
+                return mode
+        return lidar_mode.DEFAULT_SCAN_MODE
 
     def step_active(self) -> bool:
-        """Return True when held motion should go out in steps (D-031)."""
-        return self._tool == 'lidar' and self.step_mode_box.isChecked()
+        """Return True when held motion should go out in steps: Semi-auto."""
+        return (self._tool == 'lidar'
+                and self.scan_mode() == lidar_mode.SCAN_SEMI)
+
+    def _show_scan_controls(self) -> None:
+        lidar = self._tool == 'lidar'
+        self.lidar_button.setVisible(lidar or self._lidar_available)
+        for action in self.scan_mode_actions.values():
+            action.setEnabled(lidar)
+        self.lidar_clear_action.setEnabled(self._lidar_available)
+        # A scan already running stays stoppable whatever mode is picked.
+        self.scan_room_button.setVisible(
+            lidar and (self.scan_mode() == lidar_mode.SCAN_AUTO or self._scanning))
+
+    def _on_scan_mode_picked(self, mode: str) -> None:
+        self._show_scan_controls()
+        self.scan_mode_changed.emit(mode)
+
+    def set_scanning(self, scanning: bool, progress: float = 0.0) -> None:
+        """Teleop's SCAN runs or not: the button stops it, and says how far."""
+        self._scanning = bool(scanning)
+        self.scan_room_button.setText(
+            SCAN_STOP_TEXT.format(percent=int(round(100 * max(0.0, min(1.0, progress)))))
+            if self._scanning else SCAN_ROOM_TEXT)
+        self._show_scan_controls()
 
     def set_tool_busy(self, busy: bool) -> None:
         """No picking while arm_power is changing something already."""
         self.tool_box.setEnabled(not busy)
 
-    def set_step_mode(self, on: bool) -> None:
+    def set_scan_mode(self, mode: str) -> None:
         """Show the saved choice, without announcing it as a change."""
-        self.step_mode_box.blockSignals(True)
-        self.step_mode_box.setChecked(bool(on))
-        self.step_mode_box.blockSignals(False)
+        action = self.scan_mode_actions.get(mode)
+        if action is None:
+            return
+        action.setChecked(True)          # setChecked does not trigger
+        self._show_scan_controls()
 
     def _on_tool_picked(self, index: int) -> None:
         tool = self.tool_box.itemData(index)
@@ -557,8 +635,9 @@ class OpsView(QWidget):
         return answer == QMessageBox.Yes
 
     def set_lidar_available(self, available: bool) -> None:
-        """Show CLEAR SCAN while something publishes the lidar's cloud."""
-        self.lidar_clear_button.setVisible(bool(available))
+        """Offer Clear scan while something publishes the lidar's cloud."""
+        self._lidar_available = bool(available)
+        self._show_scan_controls()
 
     def _on_arm_view_retracted(self, retracted: bool) -> None:
         """Give the freed width to the mission panel, and take it back.
