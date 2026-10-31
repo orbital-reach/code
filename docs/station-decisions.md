@@ -2133,6 +2133,22 @@ physical arm immediately".
 **Renamed 2026-10-20** (D-028's note): USE THE REAL ARM is now SWITCH TO REAL
 ARM, in the ARM VIEW's title row.
 
+**Amended 2026-10-31 (the operator):** "whenever the station loads, it
+automatically begins with the sim view ... whenever it switches to real
+view, it also switches to cameras in the views window, and whenever it
+switches to sim view, it switches to sim views". The cameras window now
+follows the arm flown: SIMULATION once the stack first says ready, CAMERAS
+whenever the real arm is connected (SWITCH TO REAL ARM or TURN ARM ON),
+SIMULATION whenever SWITCH TO SIMULATION lands, once each on the change,
+so the window's own switch still turns it back. This replaces "turns to
+SIMULATION only after TO_SCREEN" above: under it the day's first SWITCH TO
+REAL ARM turned nothing, since the opening ON_SCREEN was nobody's switch.
+Turning the real arm off still turns nothing: SHUT DOWN does it, and the
+twin would start as the station closes. `cameras/scene.py`; roadmap,
+Simulation views. **Would be overturned by:** the twin's load at the
+opening (D-019: over a core with six views watched) slowing the station,
+then open on CAMERAS again and keep only the turns on the switches.
+
 ### D-040 · A physical control panel: a dumb panel, its own driver node, and the gamepad's route to the arm
 *2026-10-15. Planned, nothing built. The plan and the open questions:
 `docs/control-panel.md`.*

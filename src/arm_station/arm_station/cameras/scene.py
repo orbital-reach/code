@@ -9,19 +9,25 @@ every mission made in Options, has the default. The topic is latched, so a
 twin started after the mission opened - the SIMULATION switch flipped
 later - builds the scene too.
 
-**The cameras window turns to SIMULATION twice by itself**, each time once,
-on the change, and never again until the next one: so the operator can turn
-it back to CAMERAS at any time and it stays there.
+**The cameras window turns by itself**, each time once, on the change, and
+never again until the next one: so the operator can turn it back with its
+own switch at any time and it stays there.
 
-- When a mission with a scene opens, since its scene is only on the screen.
-- When SWITCH TO SIMULATION has switched to the arm on the screen (arm_power
-  reports TO_SCREEN, then ON_SCREEN), since the real arm is then resting and
-  the one being flown is in the simulation. And back to CAMERAS when SWITCH TO
-  REAL ARM has connected the real arm again. Only on a change SEEN, never on
-  a first report: that is history replayed from a latched topic to a
-  restarted station, as control_panel.set_arm_power treats it. And never on
-  an ON_SCREEN nobody switched to: the station opening on the screen arm
-  (D-039), or a tool changed there.
+- To SIMULATION when a mission with a scene opens, since its scene is only
+  on the screen.
+- And it follows the arm the controls fly (the operator, 2026-10-31; D-039's
+  amendment). SIMULATION when the station opens, since it opens on the arm
+  on the screen (D-039): once the stack first says ready, the splash's own
+  signal, by when `clock_published` can tell a running simulator from none,
+  so a twin is not started beside one. CAMERAS whenever the real arm is
+  connected, by SWITCH TO REAL ARM or TURN ARM ON (arm_power reports ON or
+  ON_PARKED). SIMULATION again whenever SWITCH TO SIMULATION lands
+  (ON_SCREEN). Turning the real arm OFF leaves the window alone, as SHUT
+  DOWN does it and the twin would start as the station closes; a tool
+  changed, a switch that failed, and the states on the way turn nothing.
+  Until 2026-10-31 the window opened on CAMERAS and only a SWITCH TO
+  SIMULATION seen live armed the turn back, so the day's first SWITCH TO
+  REAL ARM, from the screen arm the station opened on, turned nothing.
 
 No Qt and no ROS, like sound/director.py: what to publish and how to turn
 the window are handed in, so test_sim_scene.py watches both.
@@ -65,26 +71,49 @@ class SceneDirector:
         self._publish(name)
 
 
+REAL_ARM = 'real'
+SCREEN_ARM = 'screen'
+
+
 class ScreenArmViews:
-    """Turns the cameras window with SWITCH TO SIMULATION and SWITCH TO REAL ARM."""
+    """Turns the cameras window to follow the arm the controls fly. See above."""
 
     def __init__(self, show_simulation, show_cameras):
         self._show_simulation = show_simulation
         self._show_cameras = show_cameras
-        self._state = None
-        self._was_on_screen = False
+        # D-039: the station opens on the arm on the screen.
+        self.arm = SCREEN_ARM
+        self._opened = False
+
+    def station_ready(self, ready=True) -> None:
+        """The stack said ready. The first time, open on SIMULATION.
+
+        Not on a later ready: a stack swapped by SWITCH TO REAL ARM says it
+        again, and arm_power's report turns the window then. Not either if
+        the real arm is already flown, as D-040's panel toggle can have it.
+        """
+        if not ready or self._opened:
+            return
+        self._opened = True
+        if self.arm == SCREEN_ARM:
+            self._show_simulation()
 
     def arm_power_changed(self, state) -> None:
-        previous, self._state = self._state, state
-        if previous is None or state == previous:
-            return
-        if state == arm_sequence.ON_SCREEN and previous == arm_sequence.TO_SCREEN:
-            self._was_on_screen = True
-            self._show_simulation()
-        elif state in arm_sequence.CONNECTED and self._was_on_screen:
-            self._was_on_screen = False
-            self._show_cameras()
+        if state in arm_sequence.CONNECTED:
+            arm = REAL_ARM
+        elif state == arm_sequence.ON_SCREEN:
+            arm = SCREEN_ARM
         elif state == arm_sequence.OFF:
-            # TURN ARM OFF from the screen: the screen arm is still the one
-            # flown, so the window stays where it is.
-            self._was_on_screen = False
+            # The real arm switched off: the screen arm is flown now, but the
+            # window stays (above). TURN ARM ON after it turns it to CAMERAS.
+            self.arm = SCREEN_ARM
+            return
+        else:
+            return                  # on the way, failed, or not known yet
+        if arm == self.arm:
+            return
+        self.arm = arm
+        if arm == REAL_ARM:
+            self._show_cameras()
+        else:
+            self._show_simulation()

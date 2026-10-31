@@ -304,6 +304,25 @@ def main(argv=None) -> int:
         bridge.ready_changed.connect(
             lambda ready: ready and arm_view.start(
                 sim_time=bridge.clock_published()))
+        # The cameras window's SIMULATION side (D-019): offered wherever
+        # Gazebo is installed, or a simulator runs. And the window follows
+        # the arm flown (cameras/scene.py, 2026-10-31): SIMULATION at the
+        # first ready, since the station opens on the arm on the screen
+        # (D-039), CAMERAS once the real arm is connected, SIMULATION on
+        # SWITCH TO SIMULATION. Connected before bridge.start(), which
+        # subscribes: /station/ready is latched and said only on a change,
+        # so a ready that came first would turn nothing all day. And in
+        # this order, as Qt calls them: the side offered, then turned to.
+        has_twin = twin_available()
+        cameras_panel.set_simulation_available(has_twin)
+        bridge.ready_changed.connect(
+            lambda ready: ready and cameras_panel.set_simulation_available(
+                has_twin or bridge.clock_published()))
+        screen_views = ScreenArmViews(
+            lambda: cameras_panel.set_group(camera_registry.GROUP_SIMULATION),
+            lambda: cameras_panel.set_group(camera_registry.GROUP_CAMERAS))
+        bridge.ready_changed.connect(screen_views.station_ready)
+        bridge.arm_power_changed.connect(screen_views.arm_power_changed)
         bridge.diagnostics_received.connect(shell.apply_findings)
 
         panel = shell.ops_view.control_panel
@@ -498,18 +517,14 @@ def main(argv=None) -> int:
         # a twin the station starts on the flip and stops on the flip back -
         # cameras/twin.py. Subscribed only while shown, so neither Gazebo
         # renders for nobody.
-        cameras_panel = shell.cameras_view.panel
-        has_twin = twin_available()
+        # Offered, and turned to as the station opens, before bridge.start():
+        # see there.
         twin = SimTwin()
         sim_views = SimulationViews(
             twin,
             watch=lambda shown: bridge.watch_group(
                 camera_registry.GROUP_SIMULATION, shown),
             sim_running=bridge.clock_published)
-        cameras_panel.set_simulation_available(has_twin)
-        bridge.ready_changed.connect(
-            lambda ready: ready and cameras_panel.set_simulation_available(
-                has_twin or bridge.clock_published()))
         cameras_panel.group_changed.connect(
             lambda group: sim_views.show(
                 group == camera_registry.GROUP_SIMULATION))
@@ -519,9 +534,10 @@ def main(argv=None) -> int:
         bridge.tool_changed.connect(sim_views.set_tool)
 
         # A mission's own simulation scene (D-038): named while the mission
-        # is open, for the twin's twin_scene to build. Opening one, and SWITCH
-        # TO SIMULATION, turn the cameras window to SIMULATION once each;
-        # SWITCH TO REAL ARM turns it back. cameras/scene.py has the rules.
+        # is open, for the twin's twin_scene to build. Opening one turns the
+        # cameras window to SIMULATION once; SWITCH TO SIMULATION and SWITCH
+        # TO REAL ARM turn it too (screen_views, before bridge.start()).
+        # cameras/scene.py has the rules.
         def show_group(group):
             return lambda: cameras_panel.set_group(group)
         scenes = SceneDirector(bridge.publish_sim_scene,
@@ -529,14 +545,11 @@ def main(argv=None) -> int:
         missions.mission_started.connect(scenes.mission_opened)
         missions.mission_closed.connect(scenes.mission_closed)
         scenes.station_started()
-        screen_views = ScreenArmViews(show_group(camera_registry.GROUP_SIMULATION),
-                                      show_group(camera_registry.GROUP_CAMERAS))
         if block_code is not None:
             # BLOCK CODE switches to the simulation itself, through SWITCH TO
             # SIMULATION's own PIN and warning, and shows its views (D-050).
             block_code.ask_screen = shell.ops_view.request_screen
             block_code.show_simulation = show_group(camera_registry.GROUP_SIMULATION)
-        bridge.arm_power_changed.connect(screen_views.arm_power_changed)
         # The restart button asks; camera_pi_power answers with a state, and
         # the button is drawn from that answer alone.
         bridge.camera_pi_power_changed.connect(shell.set_camera_pi_power)

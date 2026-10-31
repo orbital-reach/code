@@ -1614,6 +1614,22 @@ stops it. With a full sim running, the sim's own cameras are used instead.
   the bracket by its `mount_yaw` less the bracket's, and the camera turns
   by that, so the twin's gripper and wrist view are as they were, and the
   station's gripper matches them (`test_the_bracket_does_not_turn_the_flexible_gripper`).
+- [x] **The window follows the arm flown** (2026-10-31, asked by the
+  operator; D-039's amendment). It opens on SIMULATION once the stack first
+  says ready, turns to CAMERAS whenever the real arm is connected (SWITCH
+  TO REAL ARM, TURN ARM ON) and to SIMULATION whenever SWITCH TO
+  SIMULATION lands. Once each, so its own switch still turns it back.
+  Turning the arm off turns nothing. Until now the day's first SWITCH TO
+  REAL ARM turned nothing: the station opens ON_SCREEN with no switch seen,
+  and only a switch seen armed the turn back (`cameras/scene.py`,
+  `ScreenArmViews`). Its ready is connected before `bridge.start()` now, as
+  a slot connected after a latched ready never hears it (measured with a
+  thread and a plain Qt loop). `test_sim_scene.py`: 34 passed; the old class
+  fails 10 of the 11 new behaviour tests (the 11th, a tool change, is
+  unchanged); arm_station 2325 passed. Offscreen
+  only: not yet built into the install, nor seen from the icon. The twin
+  now runs from the station's opening, which D-019 measured at a quarter of
+  a core idle and over a core with six views watched.
 
 **Evidence (2026-09-30, the OptiPlex, domain 77 localhost):**
 
@@ -1693,6 +1709,8 @@ THE SCREEN to turn the cameras window to SIMULATION, on 2026-10-15.
 - [x] Opening a mission with a scene turns the cameras window to
   SIMULATION; so does FLY ON THE SCREEN on reaching ON_SCREEN; USE THE REAL
   ARM turns it back to CAMERAS. Once each, on changes seen live
+  **Superseded 2026-10-31** for the switches: the window follows the arm
+  flown, and opens on SIMULATION (Simulation views, above)
 - [x] Flown by a person, from the icon, on the screen arm (2026-10-15, the
   user): the tower was built (`twin_scene: goal - blue_block on red_block
   on green_block` in the twin's log). Not on the real arm.

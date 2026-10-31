@@ -5,9 +5,10 @@
 - `/station/sim_scene` names the open mission's scene, latched, '' when
   none is open; arm_gazebo's twin_scene.py listens on the same name, and
   every seed's scene is a file arm_gazebo has.
-- The cameras window turns to SIMULATION when a mission with a scene opens
-  and when SWITCH TO SIMULATION lands, once each; SWITCH TO REAL ARM turns it
-  back. Only on changes seen live.
+- The cameras window turns to SIMULATION when a mission with a scene opens.
+  And it follows the arm flown (2026-10-31): SIMULATION at the station's
+  first ready and when SWITCH TO SIMULATION lands, CAMERAS when the real arm
+  is connected. Once each, on the change.
 - The twin carries the tool on the real arm (cameras/twin.py), by the same
   table as scripts/arm_stack.sh.
 """
@@ -179,7 +180,7 @@ def test_the_scene_follows_the_panels_own_signals(store, qapp):
     assert d.shown == ['simulation']
 
 
-# --- SWITCH TO SIMULATION turns the window ----------------------------------------------
+# --- the window follows the arm flown (2026-10-31) ---------------------------------------
 
 class Views:
     def __init__(self):
@@ -192,59 +193,137 @@ class Views:
             self.views.arm_power_changed(state)
 
 
-def test_flying_on_the_screen_shows_the_simulation_once():
+def test_the_station_opens_on_the_simulation_at_the_first_ready():
     v = Views()
-    v.report(arm.ON, arm.CHECKING, arm.TO_SCREEN, arm.ON_SCREEN)
+    v.views.station_ready(False)
+    assert v.turned == [], 'not before the stack is ready'
+    v.views.station_ready(True)
     assert v.turned == ['simulation']
-    v.report(arm.ON_SCREEN, arm.ON_SCREEN)
-    assert v.turned == ['simulation'], 'a repeated report changes nothing'
+    # A stack swapped by either SWITCH says NOT ready, then ready again
+    # (the supervisor's log, 2026-10-30 22:36): that turns nothing.
+    v.views.station_ready(False)
+    v.views.station_ready(True)
+    assert v.turned == ['simulation']
 
 
-def test_using_the_real_arm_again_shows_the_cameras():
+def test_the_screen_arm_the_station_opens_on_turns_nothing_more():
+    # D-039: wake comes up ON_SCREEN with nobody pressing anything, after
+    # STARTING if the plug was off, or OFF if the arm's computer was silent.
+    for states in ((arm.UNKNOWN, arm.STARTING, arm.ON_SCREEN),
+                   (arm.UNKNOWN, arm.ON_SCREEN),
+                   (arm.UNKNOWN, arm.OFF)):
+        v = Views()
+        v.views.station_ready(True)
+        v.report(*states)
+        assert v.turned == ['simulation'], states
+
+
+def test_switch_to_real_arm_shows_the_cameras():
+    # The first SWITCH TO REAL ARM of the day: until 2026-10-31 it turned
+    # nothing, since the station opened ON_SCREEN with no switch seen.
     v = Views()
-    v.report(arm.ON, arm.TO_SCREEN, arm.ON_SCREEN, arm.CONNECTING, arm.ON_PARKED)
+    v.views.station_ready(True)
+    v.report(arm.UNKNOWN, arm.ON_SCREEN, arm.CONNECTING, arm.ON_PARKED)
+    assert v.turned == ['simulation', 'cameras']
+    v.report(arm.ON, arm.ON, arm.ON_PARKED)
+    assert v.turned == ['simulation', 'cameras'], 'parked or not, the same arm'
+
+
+def test_switch_to_simulation_shows_the_simulation_each_time():
+    v = Views()
+    v.views.station_ready(True)
+    v.report(arm.ON_SCREEN, arm.CONNECTING, arm.ON,
+             arm.CHECKING, arm.TO_SCREEN, arm.ON_SCREEN,
+             arm.CONNECTING, arm.ON_PARKED,
+             arm.CHECKING, arm.TO_SCREEN, arm.ON_SCREEN)
+    assert v.turned == ['simulation', 'cameras', 'simulation', 'cameras', 'simulation']
+    v.report(arm.ON_SCREEN, arm.ON_SCREEN)
+    assert v.turned[-1] == 'simulation' and len(v.turned) == 5, \
+        'a repeated report changes nothing'
+
+
+def test_the_operators_own_switch_holds_until_the_arm_changes():
+    # The window is turned on a change only, so a turn back by hand stays:
+    # nothing here is called again until another arm is flown.
+    v = Views()
+    v.views.station_ready(True)
+    v.report(arm.ON_SCREEN)
+    # (the operator turns the window to CAMERAS here)
+    v.report(arm.ON_SCREEN, arm.CHANGING_TOOL, arm.ON_SCREEN)
+    assert v.turned == ['simulation']
+
+
+def test_turn_arm_on_from_off_shows_the_cameras():
+    v = Views()
+    v.views.station_ready(True)
+    v.report(arm.OFF, arm.CHECKING, arm.STARTING, arm.CONNECTING, arm.ON_PARKED)
     assert v.turned == ['simulation', 'cameras']
 
 
-def test_turning_the_arm_off_from_the_screen_leaves_the_window_alone():
+def test_turning_the_arm_off_leaves_the_window_alone():
+    # TURN ARM OFF and SHUT DOWN: a twin started as the station closes
+    # would be no use to anyone. From the screen arm too (D-043).
     v = Views()
-    # OFF from the screen connects nothing first (D-043).
-    v.report(arm.ON, arm.TO_SCREEN, arm.ON_SCREEN, arm.CHECKING, arm.STOPPING,
-             arm.OFF)
+    v.views.station_ready(True)
+    v.report(arm.ON_SCREEN, arm.CONNECTING, arm.ON,
+             arm.CHECKING, arm.STOPPING, arm.OFF)
+    assert v.turned == ['simulation', 'cameras']
+    v = Views()
+    v.views.station_ready(True)
+    v.report(arm.ON_SCREEN, arm.CHECKING, arm.STOPPING, arm.OFF)
     assert v.turned == ['simulation']
-    v.report(arm.STARTING, arm.CONNECTING, arm.ON_PARKED)
-    assert v.turned == ['simulation'], 'TURN ARM ON was never the screen button'
 
 
-def test_a_first_report_is_history_and_turns_nothing():
-    # A restarted station hears the latched state; nobody pressed anything.
+def test_turn_arm_on_after_off_shows_the_cameras_again():
+    # Whatever the operator turned the window to while the arm was off.
     v = Views()
-    v.report(arm.ON_SCREEN)
-    assert v.turned == []
-    v = Views()
-    v.report(arm.ON_PARKED)
-    assert v.turned == []
+    v.views.station_ready(True)
+    v.report(arm.ON_SCREEN, arm.CONNECTING, arm.ON, arm.STOPPING, arm.OFF,
+             arm.CHECKING, arm.STARTING, arm.CONNECTING, arm.ON)
+    assert v.turned == ['simulation', 'cameras', 'cameras']
 
 
-def test_the_station_opening_on_the_screen_arm_turns_nothing():
-    # D-039: the arm switched on as the station opens comes up ON_SCREEN
-    # with nobody pressing SWITCH TO SIMULATION; SWITCH TO REAL ARM after it
-    # leaves the window where it was too.
-    v = Views()
-    v.report(arm.UNKNOWN, arm.STARTING, arm.ON_SCREEN, arm.CONNECTING, arm.ON_PARKED)
-    assert v.turned == []
-
-
-def test_a_tool_change_on_the_screen_turns_nothing_again():
-    v = Views()
-    v.report(arm.ON, arm.TO_SCREEN, arm.ON_SCREEN, arm.CHANGING_TOOL, arm.ON_SCREEN)
-    assert v.turned == ['simulation']
+def test_a_tool_change_turns_nothing():
+    for arm_up in (arm.ON_SCREEN, arm.ON):
+        v = Views()
+        v.report(arm_up)
+        before = list(v.turned)
+        v.report(arm.CHANGING_TOOL, arm_up)
+        assert v.turned == before, arm_up
 
 
 def test_a_failed_switch_turns_nothing():
     v = Views()
+    v.views.station_ready(True)
+    v.report(arm.ON_SCREEN, arm.CONNECTING, arm.FAILED_CONNECT, arm.ON_SCREEN)
+    assert v.turned == ['simulation']
+    v = Views()
     v.report(arm.ON, arm.CHECKING, arm.FAILED_SCREEN, arm.ON)
-    assert v.turned == []
+    assert v.turned == ['cameras']
+
+
+def test_a_real_arm_flown_before_the_ready_keeps_the_cameras():
+    # D-040's panel toggle can connect the real arm at start-up.
+    v = Views()
+    v.report(arm.UNKNOWN, arm.CONNECTING, arm.ON_PARKED)
+    v.views.station_ready(True)
+    assert v.turned == ['cameras']
+
+
+def test_the_station_listens_for_the_ready_before_it_subscribes():
+    # /station/ready is latched and said only on a change, and bridge.start()
+    # subscribes to it: a slot connected after start() can miss it, and then
+    # the window would never open on SIMULATION. The side is offered first.
+    text = (Path(__file__).resolve().parents[1] / 'arm_station' / 'station_app.py'
+            ).read_text(encoding='utf-8')
+    # The call, not the comments that name it.
+    calls = [m.start() for m in re.finditer(r'^\s*bridge\.start\(\)$', text, re.M)]
+    assert len(calls) == 1, calls
+    start = calls[0]
+    offered = text.index('ready and cameras_panel.set_simulation_available(')
+    turned = text.index('bridge.ready_changed.connect(screen_views.station_ready)')
+    assert offered < turned < start, (offered, turned, start)
+    assert text.count('screen_views.station_ready') == 1
 
 
 # --- the twin carries the tool -----------------------------------------------------------
