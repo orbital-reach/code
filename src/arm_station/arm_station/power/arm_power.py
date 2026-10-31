@@ -394,6 +394,10 @@ class ArmPower(Node):
         self._forcing = False
         # Whether this node put the station on the screen arm (D-028).
         self._screen = False
+        # Whether came_up has run since the arm last answered: once per time
+        # it comes up, so a port that never opens is not waited on again and
+        # again, holding the node busy, until the arm has gone and come back.
+        self._came_up_tried = False
         plug = MatterPlug(plug_node, plug_endpoint, self.get_logger(),
                           name="the arm's plug")
         self._link = ArmLink(self, plug, host, user, stack_script, park,
@@ -488,8 +492,8 @@ class ArmPower(Node):
                         return
                 elif not self._serve(self._wanted):
                     return
-            else:
-                self._monitor()
+            elif not self._monitor():
+                return
             self._requested.wait(MONITOR_S)
 
     def _serve(self, wanted) -> bool:
@@ -576,15 +580,24 @@ class ArmPower(Node):
             self._screen = False
         return True
 
-    def _monitor(self) -> None:
+    def _monitor(self) -> bool:
+        """The idle check. False if the node is quitting."""
         if (self._failed_at is not None
                 and time.monotonic() - self._failed_at < FAILURE_HOLD_S):
-            return
-        state = monitored_state(self._screen, self._link.stack_mode(),
-                                self._link.answers())
+            return True
+        stack, answers = self._link.stack_mode(), self._link.answers()
+        state = monitored_state(self._screen, stack, answers)
         if state != seq.ON_SCREEN:
             self._screen = False
+        if not answers:
+            self._came_up_tried = False
+        elif state == seq.OFF and stack == 'mock' and not self._came_up_tried:
+            # An arm that answers is not OFF: arm_sequence.came_up.
+            self._came_up_tried = True
+            return self._sequence(
+                seq.came_up, 'the arm answers on the screen arm\'s stack')
         self._report(state)
+        return True
 
     def stop(self) -> None:
         self._stop.set()

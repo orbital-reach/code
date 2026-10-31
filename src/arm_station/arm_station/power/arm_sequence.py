@@ -39,7 +39,10 @@ it out.
 for a plug that reads OFF, then ON_SCREEN: the real arm on and resting, the
 station flying the arm on the screen. An arm that already answers goes
 straight to ON_SCREEN. The station never connects the real arm by itself;
-SWITCH TO REAL ARM does, when someone presses it.
+SWITCH TO REAL ARM does, when someone presses it. An arm silent at the
+opening and answering later - plugged in late, still booting, or a missed
+ping - is put ON_SCREEN the same way when the node's idle check sees it
+(`came_up`, 2026-10-31); before that it read OFF all day.
 
 **The arm on the screen while the real one is on (D-028).** `to_screen` swaps
 the station to the simulated arm and leaves the real one powered, where it
@@ -304,6 +307,40 @@ def wake(io, report):
     if not _wait_for(lambda: io.stack_mode() == 'mock', SCREEN_STACK_TIMEOUT_S, io):
         # No screen stack to fly: the monitor says what there is.
         return None
+    return say(ON_SCREEN)
+
+
+def came_up(io, report):
+    """An arm that answers while the node calls it OFF beside the screen
+    arm's stack: what wake would have done, done late (2026-10-31).
+
+    The station opened while the arm's computer was silent on a live plug,
+    and wake left it alone (D-039). On 2026-10-31 the arm was unplugged as
+    the station opened and plugged in once it was open. Or a ping went
+    unanswered later, which drops ON_SCREEN to OFF (monitored_state). Until
+    this the node then said OFF for as long as the station ran, and SHUT
+    DOWN, which skips what is off, left the arm and its plug on.
+
+    It ends where wake ends: the port waited for, then ON_SCREEN. The plug
+    is read but never switched. One that reads OFF while the computer
+    answers is not this arm's plug (turn_off's FAILED_NO_PLUG), and one that
+    cannot be read cannot be cut either: for both the monitor's OFF stands.
+    Returns the last state said, or None when it said nothing. `io` as for
+    wake; the caller has just seen the computer answer beside a mock stack.
+    """
+    def say(state):
+        report(state)
+        return state
+
+    if io.plug_is_on() is not True:
+        return None
+    if not io.port_ready():
+        say(STARTING)
+        if not _wait_for(io.port_ready, PORT_TIMEOUT_S, io):
+            return say(FAILED_BOOT)
+        io.sleep(PORT_SETTLE_S)
+    if io.stack_mode() != 'mock':
+        return None                    # the monitor says what there is
     return say(ON_SCREEN)
 
 

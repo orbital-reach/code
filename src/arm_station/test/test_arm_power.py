@@ -446,6 +446,116 @@ def test_wake_reports_a_plug_that_will_not_switch_on():
     assert 'swap:real' not in arm.calls
 
 
+# --- an arm that answers after the opening (came_up, 2026-10-31) ---------------------------
+
+def came_up(arm):
+    last = seq.came_up(arm, arm.report)
+    assert 'on' not in arm.calls and 'off' not in arm.calls, 'came_up switched the plug'
+    assert not [c for c in arm.calls if c.startswith('swap:')], 'came_up swapped the stack'
+    return last
+
+
+def test_an_arm_plugged_in_after_the_opening_is_put_on_the_screen():
+    """2026-10-31: unplugged as the station opened, plugged in once it was."""
+    arm = FakeArm(plug_on=True, up=False, stack='mock')
+    assert wake(arm) is None
+    arm._up_at = arm.t + 75.0                # plugged in; it boots
+    arm.sleep(80.0)
+    assert arm.answers()
+    port_at = arm._port_at
+    assert came_up(arm) == seq.ON_SCREEN
+    assert arm.states == [seq.STARTING, seq.ON_SCREEN]
+    assert arm.t >= port_at + seq.PORT_SETTLE_S, 'SWITCH TO REAL ARM before the port'
+    # And SHUT DOWN's off now has an arm to switch off, and cuts its plug.
+    arm.calls.clear()
+    assert off(arm) == seq.OFF
+    assert arm.calls == ['read', 'shutdown', 'off']
+
+
+def test_came_up_of_an_arm_with_its_port_ready_says_on_screen_at_once():
+    arm = FakeArm(stack='mock')
+    assert came_up(arm) == seq.ON_SCREEN
+    assert arm.states == [seq.ON_SCREEN]
+    assert arm.calls == ['read']
+
+
+@pytest.mark.parametrize('plug_on, plug_reads', [(False, True), (True, False)])
+def test_came_up_claims_no_arm_its_plug_cannot_cut(plug_on, plug_reads):
+    """A plug that reads OFF while the arm answers is not the arm's; one that
+    cannot be read cannot be cut. The monitor's OFF stands."""
+    arm = FakeArm(plug_on=plug_on, plug_reads=plug_reads, stack='mock')
+    assert came_up(arm) is None
+    assert arm.states == [] and arm.calls == ['read']
+
+
+def test_came_up_says_so_when_the_port_never_opens():
+    arm = FakeArm(stack='mock')
+    arm._port_at = 10 * seq.PORT_TIMEOUT_S
+    assert came_up(arm) == seq.FAILED_BOOT
+    assert arm.states == [seq.STARTING, seq.FAILED_BOOT]
+
+
+def monitored_node(monkeypatch, arm):
+    """The node's own idle check over a fake arm, called by hand."""
+    node = bare_node(monkeypatch, power_on_start=False)
+    node._link = arm
+    return node
+
+
+def test_the_idle_check_notices_an_arm_that_comes_up(monkeypatch):
+    arm = FakeArm(plug_on=True, up=False, stack='mock')
+    node = monitored_node(monkeypatch, arm)
+    assert node._monitor() is True
+    assert node.states == [seq.OFF]
+    arm._up_at = arm.t                       # plugged in, and booted
+    assert node._monitor() is True
+    assert node.states == [seq.OFF, seq.STARTING, seq.ON_SCREEN]
+    assert node._screen, 'the next check would say OFF again'
+    assert node._monitor() is True
+    assert node.states[-1] == seq.ON_SCREEN and len(node.states) == 3
+    assert 'on' not in arm.calls and 'off' not in arm.calls
+
+
+def test_the_idle_check_puts_back_a_screen_arm_after_a_missed_ping(monkeypatch):
+    arm = FakeArm(stack='mock')
+    node = monitored_node(monkeypatch, arm)
+    node._screen = True
+    node._monitor()
+    arm.up = False                           # one ping unanswered
+    node._monitor()
+    arm.up = True
+    node._monitor()
+    assert node.states == [seq.ON_SCREEN, seq.OFF, seq.ON_SCREEN]
+
+
+def test_the_idle_check_tries_once_each_time_the_arm_comes_up(monkeypatch):
+    """A port that never opens holds the node busy for PORT_TIMEOUT_S, when
+    TURN ARM OFF is not taken: not again until the arm has gone and come back."""
+    arm = FakeArm(stack='mock')
+    arm._port_at = 10 * seq.PORT_TIMEOUT_S
+    node = monitored_node(monkeypatch, arm)
+    node._monitor()
+    assert node.states == [seq.STARTING, seq.FAILED_BOOT]
+    node._failed_at = None                   # FAILURE_HOLD_S has passed
+    node._monitor()
+    node._monitor()
+    assert node.states == [seq.STARTING, seq.FAILED_BOOT, seq.OFF]
+    assert arm.calls.count('read') == 1
+    arm.up = False
+    node._monitor()
+    arm.up = True
+    node._monitor()
+    assert arm.calls.count('read') == 2, 'the arm came back: tried again'
+
+
+def test_the_idle_check_leaves_a_real_stack_and_no_stack_to_the_table(monkeypatch):
+    for stack, expected in (('real', seq.ON), ('none', seq.OFF)):
+        arm = FakeArm(stack=stack)
+        node = monitored_node(monkeypatch, arm)
+        node._monitor()
+        assert node.states == [expected] and arm.calls == [], stack
+
+
 def test_every_reported_state_has_a_code():
     for arm, run in ((FakeArm(), off), (FakeArm(parked_at_start=True), off),
                      (FakeArm(), screen), (FakeArm(parked_at_start=True), screen),
@@ -923,6 +1033,7 @@ def bare_node(monkeypatch, power_on_start):
     node._force_wanted = False
     node._forcing = False
     node._screen = False
+    node._came_up_tried = False
     node._state = None
     node._failed_at = None
     node._lock = threading.Lock()

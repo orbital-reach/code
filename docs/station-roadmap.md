@@ -2096,6 +2096,22 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
     and a live one does at once; then USE THE REAL ARM connects it with
     nothing moving, and Go home flies it. Needs the user's pasted approval
     (CLAUDE.md).
+  - [x] **An arm that answers after the opening is noticed** (2026-10-31,
+    the operator: "i accidently started my system with the arm unplugged ...
+    the gui never figured that out and always assumed the arm was off so a
+    shutdown command never shutdown the wifi plug"). The arm's computer was
+    silent at 09:42:17, so `wake` left it alone; it booted at 09:43:31 (its
+    `/proc/uptime`, read at 09:50:38), and the idle check said OFF until the
+    station closed at 09:57, because only a node that had put the station on
+    the screen arm says ON_SCREEN. SHUT DOWN skips what is OFF: the arm and
+    its plug were still on afterwards. Now the idle check runs
+    `arm_sequence.came_up` when the arm answers beside the mock stack while
+    it says OFF: the plug read (never switched; one reading OFF or unreadable
+    leaves it OFF), the port waited for as `wake` waits, then ON_SCREEN. Once
+    each time the arm comes up. The same puts the screen arm back after one
+    missed ping, which also left it OFF all day. `test_arm_power.py`: 9 new;
+    HEAD's `_monitor` fails the 3 that are this bug; arm_station 2334 passed.
+    Fakes only: not yet run with the arm plugged in late.
 - [ ] `/station/mission_event` stub
 - [x] `/station/attention`: true while MISSION ACCOMPLISHED shows (D-034,
   2026-10-13). Nothing subscribes yet; see "Teacher call and Lunar Lander"
