@@ -3138,3 +3138,14 @@ may keep them again, `still_only` false); the real lidar mount (its
 geometry decides the scan pose, and the sweep needs a watched run on the
 arm, which it has not had); the twin's load with the lidar (a quarter core
 idle, D-019) slowing the screen arm.
+
+### D-055 · A POWER SWITCHES icon: the plugs read and switched from a window of their own, without the station
+*2026-10-31*
+
+STUB, claiming the number; the entry is filled in by the commit that
+builds it. The user: "can we add a home screen icon or something that
+launches separately from the gui that we can launch to see the status of
+the wifi smart plug's on state and turn them off (and on i guess)
+remotely -- in the case that we force quit the gui and want an easy way to
+turn off the plugs without hunting them down and clicking their buttons
+manually".
