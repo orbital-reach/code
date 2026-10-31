@@ -2149,6 +2149,17 @@ Simulation views. **Would be overturned by:** the twin's load at the
 opening (D-019: over a core with six views watched) slowing the station,
 then open on CAMERAS again and keep only the turns on the switches.
 
+**Amended 2026-10-31 (a bug the operator found):** "A silent computer on
+a live plug is still left alone" left it alone for good. Started with the
+arm unplugged and plugged in once the station was open, the node said OFF
+until the station closed, so SWITCH TO REAL ARM never showed and SHUT DOWN,
+which skips what is off, left the arm and its plug on. `wake` still leaves
+it alone, but the idle check now finishes the job when the arm answers
+beside the screen arm's stack: `came_up` reads the plug without switching
+it, waits for the port, and says ON_SCREEN, once each time the arm comes
+up. Roadmap, P5. **Would be overturned by:** an arm that answers on our
+plug but must not be shut down by SHUT DOWN (none is known).
+
 ### D-040 · A physical control panel: a dumb panel, its own driver node, and the gamepad's route to the arm
 *2026-10-15. Planned, nothing built. The plan and the open questions:
 `docs/control-panel.md`.*
@@ -3062,3 +3073,12 @@ straight down over is gone to tilted, from nearer the base. ASSIST is
 Follow a path in the mode list, and PATH's EXIT PATH ends it. Teleop keeps
 PICK UP and PUT DOWN, unoffered. **Would be overturned by:** a grasp that
 holds up in the twin and on the real arm (then offer PICK UP again).
+
+### D-054 · Lidar scanning: Manual, Semi-auto and Automatic; a simulated lidar in the twin; a LIDAR side in the cameras window
+*2026-10-31*
+
+STUB, claiming the number; the entry is filled in by the commit that
+builds it. The user: manual, semi-automatic and automatic scanning for the
+lidar tool only; a simulated lidar that builds a cloud from the simulated
+scene; and corner and overhead views that are dark until the cloud fills
+them, with a reset.
