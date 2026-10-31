@@ -1,0 +1,57 @@
+{
+  "schema_version": 6,
+  "id": "space_telescope",
+  "name": "Space Telescope",
+  "difficulty": 1,
+  "visible": true,
+  "created": "2026-10-30T00:00:00+00:00",
+  "modified": "2026-10-30T00:00:00+00:00",
+  "briefing": {
+    "image": "images/briefing.png",
+    "text": "A new satellite is ready to look at faraway galaxies, but its TELESCOPE is still in our spaceship's cargo cradle. Lift the telescope out and fit it into the ring on top of the gold satellite. This mission happens in the simulation, so watch the SIMULATION views while you fly."
+  },
+  "steps": [
+    {
+      "images": [
+        "images/steps/scene.png"
+      ],
+      "text": "Find the white telescope standing in the orange cargo cradle on the left, and the gold satellite with blue solar wings on the right."
+    },
+    {
+      "images": [],
+      "text": "Open the gripper. Fly the gripper until it is right above the telescope."
+    },
+    {
+      "images": [],
+      "text": "Lower the arm slowly. It stops by itself near the bottom of the telescope. Close the gripper to grab it, then lift it up. The telescope is tall, so lift it high."
+    },
+    {
+      "images": [],
+      "text": "Fly over the satellite and open the gripper. The telescope drops into the ring on top. If it falls into space, it floats back to the cradle, so you can try again."
+    },
+    {
+      "images": [],
+      "text": "When the telescope is on the satellite, a green light shines around it. Press Go home to bring the arm back."
+    }
+  ],
+  "complete": {
+    "image": "images/complete.png"
+  },
+  "lighting": {
+    "same_for_all": true,
+    "all": {
+      "color": "#7040D0",
+      "brightness": 0.45,
+      "blink": {
+        "enabled": false,
+        "interval_s": 1.0,
+        "fade": false
+      }
+    },
+    "strips": {}
+  },
+  "music": null,
+  "lander_game": false,
+  "sim_scene": "space_telescope",
+  "waypoints": []
+}

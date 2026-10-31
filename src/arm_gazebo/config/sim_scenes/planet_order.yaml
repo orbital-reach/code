@@ -1,0 +1,302 @@
+# ======================================================================
+# Planet order: the arm is in a space observatory, the Sun blazing off to the
+# left. Four planets have been mixed up; put each one back on its own orbit,
+# in order out from the Sun: Mercury, Venus, Earth, Mars. 2026-10-30.
+#
+# The scene format, and what decoration may and may not do, is in
+# scripts/sim_scenes.py. This is the first scene whose goal is PLACES, not a
+# tower: each planet has its own spot, and the done lights come on only when
+# every planet is on its own one.
+#
+# The observatory is decor round the arm's base, 21 mm tall. The planets are
+# 30 mm blocks drawn as spheres of their own sizes, resting on the spot. The
+# four orbit spots are in a row 0.19 m out, 80 mm apart, nearest the Sun
+# first, with dotted orbit lines round the Sun through them and 1 to 4
+# glowing dots on each. The planets start on rocks at the arm's sides, each
+# on the other side of the arm from its own spot.
+# ======================================================================
+scene:
+  label: Planet order
+
+  ground: {rgba: [0.0, 0.0, 0.015, 1.0], stars: 220, seed: 63}
+  sky: {rgba: [0.0, 0.0, 0.01, 1.0], stars: 120, seed: 64}
+
+  decor:
+    - name: observatory
+      parts:
+        - {shape: cylinder, radius: 0.085, length: 0.02, xyz: [0, 0, 0.01], rgba: [0.3, 0.32, 0.4, 1]}
+        - {shape: cylinder, radius: 0.088, length: 0.003, xyz: [0, 0, 0.0195], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: sphere, radius: 0.003, xyz: [0.086, 0, 0.012], rgba: [0.5, 0.7, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.003, xyz: [0.0745, 0.043, 0.012], rgba: [0.5, 0.7, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.003, xyz: [0.043, 0.0745, 0.012], rgba: [0.5, 0.7, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.003, xyz: [0, 0.086, 0.012], rgba: [0.5, 0.7, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.003, xyz: [-0.043, 0.0745, 0.012], rgba: [0.5, 0.7, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.003, xyz: [-0.0745, 0.043, 0.012], rgba: [0.5, 0.7, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.003, xyz: [-0.086, 0, 0.012], rgba: [0.5, 0.7, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.003, xyz: [-0.0745, -0.043, 0.012], rgba: [0.5, 0.7, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.003, xyz: [-0.043, -0.0745, 0.012], rgba: [0.5, 0.7, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.003, xyz: [0, -0.086, 0.012], rgba: [0.5, 0.7, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.003, xyz: [0.043, -0.0745, 0.012], rgba: [0.5, 0.7, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.003, xyz: [0.0745, -0.043, 0.012], rgba: [0.5, 0.7, 1, 1], glow: true}
+
+    # The Sun, off to the left, beyond the walls.
+    - name: sun
+      xyz: [0.19, 1.08, 0.2]
+      parts:
+        - {shape: sphere, radius: 0.32, xyz: [0, 0, 0], rgba: [1, 0.78, 0.2, 1], glow: true}
+        - {shape: sphere, radius: 0.36, xyz: [0, 0, 0], rgba: [1, 0.6, 0.15, 0.3], glow: true}
+        - {shape: sphere, radius: 0.42, xyz: [0, 0, 0], rgba: [1, 0.5, 0.1, 0.12], glow: true}
+
+    # Dotted orbit lines, round the Sun, through each planet's spot.
+    - name: orbits
+      parts:
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2698, 0.2487, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2567, 0.2415, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2434, 0.2346, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.23, 0.2279, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2165, 0.2213, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2028, 0.215, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1891, 0.2089, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1753, 0.2031, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1614, 0.1974, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1475, 0.192, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1334, 0.1867, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1193, 0.1817, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.105, 0.177, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.0907, 0.1724, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.0764, 0.1681, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.0619, 0.164, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.0475, 0.1602, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.0329, 0.1565, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.0183, 0.1531, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.0036, 0.1499, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.0111, 0.147, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.0258, 0.1443, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.0406, 0.1418, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.0555, 0.1396, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.0703, 0.1376, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.0852, 0.1358, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.1001, 0.1343, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.1151, 0.133, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.13, 0.1319, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.145, 0.1311, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.235, 0.1311, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.25, 0.1319, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.2649, 0.133, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.2799, 0.1343, 0.001], rgba: [0.75, 0.72, 0.7, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2755, 0.1612, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2621, 0.1545, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2485, 0.148, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2349, 0.1417, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2212, 0.1356, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2074, 0.1298, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1935, 0.1241, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1796, 0.1186, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1655, 0.1133, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1514, 0.1082, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1372, 0.1034, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.123, 0.0987, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1086, 0.0942, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.0943, 0.09, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.0798, 0.086, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.0653, 0.0821, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.0971, 0.0542, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.1121, 0.053, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.127, 0.0519, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.142, 0.0511, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.157, 0.0505, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.232, 0.0509, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.247, 0.0516, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.2619, 0.0525, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.2769, 0.0537, 0.001], rgba: [0.95, 0.85, 0.55, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.267, 0.0684, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2533, 0.0624, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2395, 0.0565, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2256, 0.0507, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2117, 0.0452, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1977, 0.0399, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1836, 0.0347, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1694, 0.0298, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1552, 0.025, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1409, 0.0205, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1265, 0.0161, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1121, 0.0119, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.1091, -0.027, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.124, -0.028, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.139, -0.0288, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.154, -0.0294, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.229, -0.0293, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.244, -0.0287, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.259, -0.0279, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.2739, -0.0268, 0.001], rgba: [0.4, 0.65, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2716, -0.0168, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2577, -0.0226, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2438, -0.0281, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2298, -0.0335, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2157, -0.0387, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.2016, -0.0437, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1874, -0.0486, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1731, -0.0532, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1588, -0.0577, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1444, -0.062, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.13, -0.0662, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.1155, -0.0701, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.101, -0.0739, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.0865, -0.0774, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.0718, -0.0808, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [-0.0572, -0.084, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.0315, -0.0994, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.0464, -0.1013, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.0613, -0.103, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.0762, -0.1045, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.0911, -0.1059, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.1061, -0.107, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.121, -0.108, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.136, -0.1088, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.151, -0.1094, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.226, -0.1095, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.241, -0.1089, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.256, -0.1082, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+        - {shape: sphere, radius: 0.0018, xyz: [0.2709, -0.1072, 0.001], rgba: [1, 0.5, 0.35, 1], glow: true}
+
+  platforms:
+    # The orbit spots, 1 nearest the Sun. Each has that many dots on
+    # its edge toward the arm.
+    - name: orbit_1
+      shape: cylinder
+      radius: 0.022
+      height: 0.035
+      xy: [0.19, 0.13]
+      rgba: [0.18, 0.2, 0.3, 1]
+      parts:
+        - {shape: cylinder, radius: 0.0225, length: 0.002, xyz: [0, 0, 0.0165], rgba: [0.75, 0.72, 0.7, 1]}
+        - {shape: sphere, radius: 0.0022, xyz: [-0.016, 0, 0.0175], rgba: [1, 1, 1, 1], glow: true}
+
+    - name: orbit_2
+      shape: cylinder
+      radius: 0.022
+      height: 0.035
+      xy: [0.19, 0.05]
+      rgba: [0.18, 0.2, 0.3, 1]
+      parts:
+        - {shape: cylinder, radius: 0.0225, length: 0.002, xyz: [0, 0, 0.0165], rgba: [0.95, 0.85, 0.55, 1]}
+        - {shape: sphere, radius: 0.0022, xyz: [-0.016, -0.0037, 0.0175], rgba: [1, 1, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0022, xyz: [-0.016, 0.0037, 0.0175], rgba: [1, 1, 1, 1], glow: true}
+
+    - name: orbit_3
+      shape: cylinder
+      radius: 0.022
+      height: 0.035
+      xy: [0.19, -0.03]
+      rgba: [0.18, 0.2, 0.3, 1]
+      parts:
+        - {shape: cylinder, radius: 0.0225, length: 0.002, xyz: [0, 0, 0.0165], rgba: [0.4, 0.65, 1, 1]}
+        - {shape: sphere, radius: 0.0022, xyz: [-0.016, -0.0075, 0.0175], rgba: [1, 1, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0022, xyz: [-0.016, 0, 0.0175], rgba: [1, 1, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0022, xyz: [-0.016, 0.0075, 0.0175], rgba: [1, 1, 1, 1], glow: true}
+
+    - name: orbit_4
+      shape: cylinder
+      radius: 0.022
+      height: 0.035
+      xy: [0.19, -0.11]
+      rgba: [0.18, 0.2, 0.3, 1]
+      parts:
+        - {shape: cylinder, radius: 0.0225, length: 0.002, xyz: [0, 0, 0.0165], rgba: [1, 0.5, 0.35, 1]}
+        - {shape: sphere, radius: 0.0022, xyz: [-0.016, -0.0112, 0.0175], rgba: [1, 1, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0022, xyz: [-0.016, -0.0037, 0.0175], rgba: [1, 1, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0022, xyz: [-0.016, 0.0037, 0.0175], rgba: [1, 1, 1, 1], glow: true}
+        - {shape: sphere, radius: 0.0022, xyz: [-0.016, 0.0112, 0.0175], rgba: [1, 1, 1, 1], glow: true}
+
+    # Asteroid rocks the planets start on, mixed up.
+    - name: rock_1
+      shape: cylinder
+      radius: 0.02
+      height: 0.035
+      xy: [0.07, 0.19]
+      rgba: [0.4, 0.38, 0.35, 1]
+      parts:
+        - {shape: sphere, radius: 0.011, xyz: [0.012, 0.006, -0.009], rgba: [0.38, 0.36, 0.34, 1]}
+        - {shape: sphere, radius: 0.009, xyz: [-0.011, 0.01, -0.011], rgba: [0.42, 0.4, 0.37, 1]}
+        - {shape: sphere, radius: 0.008, xyz: [0.002, -0.014, -0.012], rgba: [0.36, 0.34, 0.32, 1]}
+
+    - name: rock_2
+      shape: cylinder
+      radius: 0.02
+      height: 0.035
+      xy: [-0.03, 0.2]
+      rgba: [0.4, 0.38, 0.35, 1]
+      parts:
+        - {shape: sphere, radius: 0.011, xyz: [0.012, 0.006, -0.009], rgba: [0.38, 0.36, 0.34, 1]}
+        - {shape: sphere, radius: 0.009, xyz: [-0.011, 0.01, -0.011], rgba: [0.42, 0.4, 0.37, 1]}
+        - {shape: sphere, radius: 0.008, xyz: [0.002, -0.014, -0.012], rgba: [0.36, 0.34, 0.32, 1]}
+
+    - name: rock_3
+      shape: cylinder
+      radius: 0.02
+      height: 0.035
+      xy: [-0.02, -0.2]
+      rgba: [0.4, 0.38, 0.35, 1]
+      parts:
+        - {shape: sphere, radius: 0.011, xyz: [0.012, 0.006, -0.009], rgba: [0.38, 0.36, 0.34, 1]}
+        - {shape: sphere, radius: 0.009, xyz: [-0.011, 0.01, -0.011], rgba: [0.42, 0.4, 0.37, 1]}
+        - {shape: sphere, radius: 0.008, xyz: [0.002, -0.014, -0.012], rgba: [0.36, 0.34, 0.32, 1]}
+
+    - name: rock_4
+      shape: cylinder
+      radius: 0.02
+      height: 0.035
+      xy: [0.08, -0.19]
+      rgba: [0.4, 0.38, 0.35, 1]
+      parts:
+        - {shape: sphere, radius: 0.011, xyz: [0.012, 0.006, -0.009], rgba: [0.38, 0.36, 0.34, 1]}
+        - {shape: sphere, radius: 0.009, xyz: [-0.011, 0.01, -0.011], rgba: [0.42, 0.4, 0.37, 1]}
+        - {shape: sphere, radius: 0.008, xyz: [0.002, -0.014, -0.012], rgba: [0.36, 0.34, 0.32, 1]}
+
+  blocks:
+    - name: mars
+      size: [0.03, 0.03, 0.03]
+      xy: [0.07, 0.19]
+      rgba: [0.8, 0.8, 0.8, 1]
+      visible: false
+      parts:
+        - {shape: sphere, radius: 0.011, xyz: [0, 0, -0.004], rgba: [0.8, 0.33, 0.18, 1]}
+        - {shape: sphere, radius: 0.0035, xyz: [0, 0, 0.0045], rgba: [0.95, 0.92, 0.9, 1]}
+        - {shape: sphere, radius: 0.005, xyz: [0.006, -0.005, -0.004], rgba: [0.6, 0.24, 0.13, 1]}
+
+    - name: earth
+      size: [0.03, 0.03, 0.03]
+      xy: [-0.03, 0.2]
+      rgba: [0.8, 0.8, 0.8, 1]
+      visible: false
+      parts:
+        - {shape: sphere, radius: 0.0135, xyz: [0, 0, -0.0015], rgba: [0.12, 0.33, 0.78, 1]}
+        - {shape: sphere, radius: 0.0075, xyz: [0.006, 0.004, 0.0035], rgba: [0.2, 0.6, 0.25, 1]}
+        - {shape: sphere, radius: 0.0065, xyz: [-0.006, -0.005, 0.0015], rgba: [0.2, 0.6, 0.25, 1]}
+        - {shape: sphere, radius: 0.006, xyz: [0, 0, 0.0075], rgba: [1, 1, 1, 1]}
+
+    - name: mercury
+      size: [0.03, 0.03, 0.03]
+      xy: [-0.02, -0.2]
+      rgba: [0.8, 0.8, 0.8, 1]
+      visible: false
+      parts:
+        - {shape: sphere, radius: 0.009, xyz: [0, 0, -0.006], rgba: [0.62, 0.6, 0.58, 1]}
+        - {shape: sphere, radius: 0.0025, xyz: [0.004, 0.006, -0.003], rgba: [0.45, 0.44, 0.42, 1]}
+        - {shape: sphere, radius: 0.002, xyz: [-0.005, -0.004, -0.002], rgba: [0.45, 0.44, 0.42, 1]}
+
+    - name: venus
+      size: [0.03, 0.03, 0.03]
+      xy: [0.08, -0.19]
+      rgba: [0.8, 0.8, 0.8, 1]
+      visible: false
+      parts:
+        - {shape: sphere, radius: 0.013, xyz: [0, 0, -0.002], rgba: [0.93, 0.82, 0.55, 1]}
+        - {shape: cylinder, radius: 0.0128, length: 0.003, xyz: [0, 0, 0.002], rgba: [0.98, 0.9, 0.7, 1]}
+
+  goal:
+    places:
+      - {platform: orbit_1, block: mercury}
+      - {platform: orbit_2, block: venus}
+      - {platform: orbit_3, block: earth}
+      - {platform: orbit_4, block: mars}

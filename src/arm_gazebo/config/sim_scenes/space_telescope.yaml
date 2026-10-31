@@ -1,0 +1,105 @@
+# ======================================================================
+# Space telescope: the arm is on a servicing spaceship beside a new
+# satellite. Its telescope waits in the ship's cargo cradle; fit it into the
+# ring on top of the satellite, so it can look out at faraway galaxies.
+# 2026-10-30.
+#
+# The scene format, and what decoration may and may not do, is in
+# scripts/sim_scenes.py. The ship is decor round the arm's base, 30 mm tall,
+# under the 50 mm the gripper stops at. The telescope is a block 60 mm tall,
+# twice the others: the gripper stops 50 mm up, 15 mm into it from its foot,
+# and the rules carry it by where it was gripped.
+#
+# PLACES: the cradle 0.20 m out on the left; the satellite 0.18 m out on the
+# right, its body 50 mm tall, its solar wings spread out to its sides.
+# ======================================================================
+scene:
+  label: Space telescope
+
+  ground: {rgba: [0.0, 0.0, 0.015, 1.0], stars: 220, seed: 53}
+  sky: {rgba: [0.0, 0.0, 0.01, 1.0], stars: 120, seed: 54}
+
+  decor:
+    - name: ship
+      parts:
+        - {shape: box, size: [0.26, 0.18, 0.03], xyz: [-0.03, 0, 0.015], rgba: [0.92, 0.93, 0.94, 1]}
+        - {shape: box, size: [0.26, 0.18, 0.001], xyz: [-0.03, 0, 0.0305], rgba: [0.85, 0.86, 0.88, 1]}
+        - {shape: box, size: [0.05, 0.18, 0.03], xyz: [-0.185, 0, 0.015], rgba: [0.14, 0.15, 0.18, 1]}
+        - {shape: cylinder, radius: 0.012, length: 0.02, xyz: [-0.22, -0.05, 0.015], rpy: [0, 1.5708, 0], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: cylinder, radius: 0.009, length: 0.002, xyz: [-0.231, -0.05, 0.015], rpy: [0, 1.5708, 0], rgba: [0.35, 0.6, 1, 1], glow: true}
+        - {shape: cylinder, radius: 0.012, length: 0.02, xyz: [-0.22, 0, 0.015], rpy: [0, 1.5708, 0], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: cylinder, radius: 0.009, length: 0.002, xyz: [-0.231, 0, 0.015], rpy: [0, 1.5708, 0], rgba: [0.35, 0.6, 1, 1], glow: true}
+        - {shape: cylinder, radius: 0.012, length: 0.02, xyz: [-0.22, 0.05, 0.015], rpy: [0, 1.5708, 0], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: cylinder, radius: 0.009, length: 0.002, xyz: [-0.231, 0.05, 0.015], rpy: [0, 1.5708, 0], rgba: [0.35, 0.6, 1, 1], glow: true}
+        - {shape: box, size: [0.012, 0.008, 0.0008], xyz: [-0.13, -0.08, 0.0313], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: box, size: [0.012, 0.008, 0.0008], xyz: [-0.105, -0.08, 0.0313], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: box, size: [0.012, 0.008, 0.0008], xyz: [-0.08, -0.08, 0.0313], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: box, size: [0.012, 0.008, 0.0008], xyz: [-0.055, -0.08, 0.0313], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: box, size: [0.012, 0.008, 0.0008], xyz: [-0.03, -0.08, 0.0313], rgba: [1, 0.88, 0.55, 1], glow: true}
+
+    # Faraway galaxies: what the telescope is for.
+    - name: galaxies
+      parts:
+        - {shape: cylinder, radius: 0.16, length: 0.004, xyz: [-2, 1.4, 1.2], rpy: [0.9, 0.3, 0], rgba: [0.85, 0.6, 1, 0.45], glow: true}
+        - {shape: sphere, radius: 0.04, xyz: [-2, 1.4, 1.2], rgba: [1, 1, 0.9, 1], glow: true}
+        - {shape: cylinder, radius: 0.12, length: 0.004, xyz: [1.6, 2.2, 1.6], rpy: [0.9, 0.3, 1], rgba: [0.6, 0.8, 1, 0.45], glow: true}
+        - {shape: sphere, radius: 0.03, xyz: [1.6, 2.2, 1.6], rgba: [1, 1, 0.9, 1], glow: true}
+        - {shape: cylinder, radius: 0.2, length: 0.004, xyz: [2.6, -1, 1], rpy: [0.9, 0.3, 2], rgba: [1, 0.8, 0.6, 0.45], glow: true}
+        - {shape: sphere, radius: 0.05, xyz: [2.6, -1, 1], rgba: [1, 1, 0.9, 1], glow: true}
+        - {shape: cylinder, radius: 0.14, length: 0.004, xyz: [-1.4, -2.4, 1.4], rpy: [0.9, 0.3, 3], rgba: [0.6, 1, 0.9, 0.45], glow: true}
+        - {shape: sphere, radius: 0.035, xyz: [-1.4, -2.4, 1.4], rgba: [1, 1, 0.9, 1], glow: true}
+
+  platforms:
+    # Where the telescope rides: a cradle on the ship's left.
+    - name: cargo_cradle
+      size: [0.04, 0.04, 0.035]
+      xy: [0.13, 0.15]
+      rgba: [0.7, 0.7, 0.72, 1]
+      parts:
+        - {shape: box, size: [0.041, 0.006, 0.045], xyz: [0, 0.018, 0.005], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.041, 0.006, 0.045], xyz: [0, -0.018, 0.005], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.041, 0.041, 0.002], xyz: [0, 0, 0.0165], rgba: [0.95, 0.55, 0.1, 1]}
+
+    # The goal: the satellite, gold, its docking ring on top for the telescope.
+    - name: satellite
+      size: [0.05, 0.05, 0.05]
+      xy: [0.17, -0.07]
+      rgba: [0.83, 0.62, 0.22, 1]
+      parts:
+        - {shape: box, size: [0.051, 0.051, 0.002], xyz: [0, 0, -0.012], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: cylinder, radius: 0.019, length: 0.004, xyz: [0, 0, 0.026], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: cylinder, radius: 0.0155, length: 0.001, xyz: [0, 0, 0.0283], rgba: [0.14, 0.15, 0.18, 1]}
+        - {shape: box, size: [0.006, 0.08, 0.004], xyz: [0, 0, 0], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: cylinder, radius: 0.003, length: 0.03, xyz: [-0.026, 0.015, 0.03], rpy: [0, -0.5, 0], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: cylinder, radius: 0.009, length: 0.002, xyz: [-0.034, 0.015, 0.044], rpy: [0, -0.5, 0], rgba: [0.92, 0.93, 0.94, 1]}
+        - {shape: sphere, radius: 0.0025, xyz: [0.0258, 0.016, 0.012], rgba: [0.2, 1, 0.3, 1], glow: true}
+        - {shape: box, size: [0.04, 0.11, 0.003], xyz: [0, 0.095, 0], rgba: [0.1, 0.16, 0.42, 1]}
+        - {shape: box, size: [0.0012, 0.11, 0.0005], xyz: [0, 0.095, 0.0017], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.04, 0.0012, 0.0005], xyz: [0, 0.0767, 0.0017], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.04, 0.0012, 0.0005], xyz: [0, 0.1133, 0.0017], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.04, 0.11, 0.003], xyz: [0, -0.095, 0], rgba: [0.1, 0.16, 0.42, 1]}
+        - {shape: box, size: [0.0012, 0.11, 0.0005], xyz: [0, -0.095, 0.0017], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.04, 0.0012, 0.0005], xyz: [0, -0.1133, 0.0017], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.04, 0.0012, 0.0005], xyz: [0, -0.0767, 0.0017], rgba: [0.55, 0.6, 0.7, 1]}
+
+  blocks:
+    # The telescope: a white tube, a gold mirror inside, its lid open.
+    - name: telescope
+      size: [0.03, 0.03, 0.06]
+      xy: [0.13, 0.15]
+      rgba: [0.92, 0.93, 0.94, 1]
+      visible: false
+      parts:
+        - {shape: cylinder, radius: 0.0145, length: 0.05, xyz: [0, 0, 0.002], rgba: [0.88, 0.89, 0.9, 1]}
+        - {shape: cylinder, radius: 0.0152, length: 0.006, xyz: [0, 0, -0.026], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: cylinder, radius: 0.0148, length: 0.002, xyz: [0, 0, -0.016], rgba: [0.2, 0.4, 0.85, 1]}
+        - {shape: cylinder, radius: 0.0122, length: 0.001, xyz: [0, 0, 0.0265], rgba: [0.14, 0.15, 0.18, 1]}
+        - {shape: cylinder, radius: 0.009, length: 0.001, xyz: [0, 0, 0.0255], rgba: [1, 0.8, 0.3, 1], glow: true}
+        - {shape: box, size: [0.002, 0.026, 0.022], xyz: [-0.019, 0, 0.034], rpy: [0, 0.6, 0], rgba: [0.88, 0.89, 0.9, 1]}
+        - {shape: box, size: [0.004, 0.004, 0.012], xyz: [0.0155, 0, -0.008], rgba: [0.14, 0.15, 0.18, 1]}
+
+  goal:
+    platform: satellite
+    count: 1
+    # Its wings hide the floor round it: the done-light rings its top.
+    ring: top

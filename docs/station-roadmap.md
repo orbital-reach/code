@@ -1734,6 +1734,61 @@ THE SCREEN to turn the cameras window to SIMULATION, on 2026-10-15.
   - [ ] In `install/`: arm_gazebo yes (symlinks, rebuilt); arm_station's
     seeds need a build (copy install), and a seed appears in a data folder
     once, at the next station start.
+- [x] **Five more space missions** (2026-10-30; the user picked them from a
+  list and asked for one that attaches a telescope). Moon Base Builder
+  (`moon_base`: the arm on a lunar lander, stack bottom room, middle room
+  and glass dome on the building site), Space Station Resupply
+  (`station_resupply`: three crates from a docked cargo ship's open bay into
+  the station's cargo hatch), Comet Catcher (`comet_catcher`: two floating
+  chunks of comet ice into the probe's freezer, the comet and its tail
+  beyond the walls), Space Telescope (`space_telescope`: a 60 mm telescope
+  from a cradle into the ring on top of a satellite) and Planet Order
+  (`planet_order`: Mercury, Venus, Earth and Mars back on their own orbit
+  spots, in order out from the Sun). Scenes written by a one-off generator,
+  as on 2026-10-15; the YAML is the source now.
+  - [x] **A goal of places**, for Planet Order: `goal: {places: [{platform,
+    block}, ...]}` is met when every named block stands on its own
+    platform, so a wrong planet in a place does not count. One done light
+    round each place, `goal_beacon_1` on, all on together.
+    `tower()` lists the blocks in place, so block code's `tower` and the
+    twin's log (`goal - mercury, venus, earth, mars in place`) say so too.
+    Block code cannot remove a block or platform the goal names.
+  - [x] Each flown to its goal in a private twin (domain 91, partition
+    `claude_probe_91`) by a script publishing IK joint states, on the
+    code committed: `goal - glass_dome on middle_room on base_room`,
+    `goal - science_crate on water_crate on food_crate`,
+    `goal - ice_chunk_2 on ice_chunk_1`, `goal - telescope`,
+    `goal - mercury, venus, earth, mars in place`. Frames from all six
+    views looked at. Two changes came of them: the comet, at first only a
+    dark edge at the top of one view, was moved to where the front-right
+    camera shows it with its tail, and the
+    cargo ship 20 mm nearer the arm, after the script could not lift the
+    last crate from its far shelf over a two-crate stack (it reached the
+    hatch, not that shelf at that height).
+  - [x] **Fixed: going straight from one scene to another lost the new
+    scene's sky and ground.** Space Station Resupply came up with the last
+    scene's ground and no stars three times, after Moon Base Builder twice
+    and Planet Order once, and on leaving it Gazebo said the sky had never
+    been made:
+    `Entity named [scene_sky] of type [2] not found, so not removed.`
+    It is the trap in `block-coding.md` s9.5 ("Gazebo refuses a new model
+    under a name it is still removing"), on a whole scene: every space
+    scene has a `sky` and a `ground`. `_put_up` now gives a fresh name to
+    anything named as a model it has just taken down. After: the same
+    switch, once, black with stars. It is a race: before the fix, a
+    switch to it from Comet Catcher, and one through the default scene,
+    came up right, and the 2026-10-15 flights never met it.
+  - [x] arm_gazebo 268 passed (the reach checks and a scripted flight run
+    on every scene; new tests for places, with a negative control: a rule
+    accepting any planet on any spot fails them). arm_station 2299 passed,
+    1 failed: `test_p2_demo`'s search for "moon" now also finds Moon Base
+    Builder; it searches "moon collect" now, and passed with its
+    neighbours (150 passed).
+  - [x] In `install/`: arm_gazebo rebuilt (symlinks; the new YAML files
+    needed it); arm_station built 2026-10-30 20:11 (copy).
+  - [ ] Flown by a person, from the icon. The seeds appear at the next
+    station start; the running twin needs a restart for the scene-switch
+    fix (`twin_scene` imports `sim_scenes` once).
 - [ ] Space decor for the scene (secondary, by the user's word); more scenes
 - [ ] A full simulator (`run_sim.sh`) shows its own world, not the scene: the
   twin, and so `twin_scene`, is not started there. Open

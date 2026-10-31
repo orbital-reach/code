@@ -1072,7 +1072,12 @@ symlink-installed, so it was live for the station's next twin when saved.
   under the same name in the same instant was refused - every other
   background came up without its ground and scenery, alternating, which is
   what gave it away. Things and decor made again now get a fresh name, and
-  `twin_scene` keeps which name each has. The walls too.
+  `twin_scene` keeps which name each has. The walls too. **And a whole
+  scene** (2026-10-30): a mission's scene put up straight after another's
+  reused `scene_sky` and `scene_ground` and lost them, leaving the last
+  scene's ground. Seen as Gazebo's `Entity named [scene_sky] of type [2] not found, so not removed.` on leaving it; `_put_up` now renames
+  anything named as a model it has just taken down (`station-roadmap.md`,
+  "Five more space missions").
 - **A method named like an attribute is never called.** The helper for
   those names was `_gz`, and `self._gz` is the node's Gazebo connection:
   every edit said `TypeError("'Node' object is not callable")`, and the

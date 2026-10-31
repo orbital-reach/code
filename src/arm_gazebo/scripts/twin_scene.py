@@ -322,7 +322,18 @@ class TwinScene(Node):
     def _put_up(self, scene, now, added=()) -> bool:
         """Put up a scene - from its file, or as block code edited it. False
         on a world that is not up yet, to be tried again."""
+        spawned_before = set(self._spawned)
         self._take_down(now)
+        # Gazebo is still taking those away, and refuses a model by a name
+        # in use (below, _gz_name): anything of the new scene named as one
+        # just taken down gets a fresh name. Every space scene has a sky and
+        # a ground, and going straight from Moon base builder to Space
+        # station resupply left the Moon's grey ground up and no stars
+        # (2026-10-30, seen in a private twin).
+        for name in ([d.name for d in scene.decor] + [p.name for p in scene.platforms]
+                     + [b.name for b in scene.blocks]):
+            if sim_scenes.MODEL_PREFIX + name in spawned_before:
+                self._fresh(name)
         world = sim_scenes.SceneWorld(scene, now, added)
         # The scenery first, so the things are drawn in front of their sky.
         for decor in scene.decor:
@@ -745,18 +756,25 @@ class TwinScene(Node):
         self._state_pub.publish(msg)
 
     def _show_beacon(self, on) -> None:
-        name = sim_scenes.MODEL_PREFIX + sim_scenes.BEACON_NAME
+        # One light for a tower, one per place for a goal of places.
+        scene = self._world.scene
+        lights = [(sim_scenes.MODEL_PREFIX + name, thing, lift)
+                  for name, thing, lift in sim_scenes.beacons(scene)]
         if on:
-            thing = sim_scenes.beacon(self._world.scene)
-            if not self._create(name, thing, static=True,
-                                sdf=sim_scenes.beacon_sdf(
-                                    name, thing,
-                                    sim_scenes.beacon_ring_lift(self._world.scene))):
-                return
-            self.get_logger().info(
-                f'twin_scene: goal - {" on ".join(reversed(self._world.tower()))}')
+            for name, thing, lift in lights:
+                if name in self._spawned:
+                    continue
+                if not self._create(name, thing, static=True,
+                                    sdf=sim_scenes.beacon_sdf(name, thing, lift)):
+                    return
+            done = self._world.tower()
+            said = (', '.join(done) + ' in place' if scene.goal.places
+                    else ' on '.join(reversed(done)))
+            self.get_logger().info(f'twin_scene: goal - {said}')
         else:
-            self._remove(name)
+            for name, _, _ in lights:
+                if name in self._spawned:
+                    self._remove(name)
         self._beacon_on = on
 
 

@@ -1,0 +1,200 @@
+# ======================================================================
+# Space station resupply: the arm is on a space station, Earth beside it. A
+# cargo ship has docked on the station's left with three crates in its open
+# bay: food, water and science. Stack them in the station's cargo hatch.
+# 2026-10-30.
+#
+# The scene format, and what decoration may and may not do, is in
+# scripts/sim_scenes.py. The station is decor round the arm's base: its truss
+# and modules stand 30 mm tall at most near the arm, under the 50 mm the
+# gripper stops at. The cargo ship's bay walls rise to 45 mm round the crates,
+# open on top, so the gripper comes down into the bay and never into a wall.
+#
+# PLACES: the crates in a row 0.15 m to the left, on the bay's shelves; the
+# hatch 0.20 m out, 33 deg right, where block_stacking's pad is.
+# ======================================================================
+scene:
+  label: Space station resupply
+
+  ground: {rgba: [0.0, 0.0, 0.015, 1.0], stars: 220, seed: 31}
+  sky: {rgba: [0.0, 0.0, 0.01, 1.0], stars: 120, seed: 32}
+
+  decor:
+    - name: station
+      parts:
+        - {shape: box, size: [0.05, 1.3, 0.024], xyz: [-0.05, 0, 0.012], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, -0.65, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, -0.6, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, -0.55, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, -0.5, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, -0.45, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, -0.4, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, -0.35, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, -0.3, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, -0.25, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, -0.2, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, -0.15, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, -0.1, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, -0.05, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, 0, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, 0.05, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, 0.1, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, 0.15, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, 0.2, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, 0.25, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, 0.3, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, 0.35, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, 0.4, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, 0.45, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, 0.5, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, 0.55, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, 0.6, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.052, 0.003, 0.003], xyz: [-0.05, 0.65, 0.0255], rgba: [0.45, 0.46, 0.5, 1]}
+        - {shape: box, size: [0.18, 0.4, 0.003], xyz: [-0.16, 0.9, 0.012], rgba: [0.1, 0.16, 0.42, 1]}
+        - {shape: box, size: [0.0012, 0.4, 0.0005], xyz: [-0.19, 0.9, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.0012, 0.4, 0.0005], xyz: [-0.13, 0.9, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.0012, 0.0005], xyz: [-0.16, 0.8, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.0012, 0.0005], xyz: [-0.16, 0.9, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.0012, 0.0005], xyz: [-0.16, 1, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.4, 0.003], xyz: [0.06, 0.9, 0.012], rgba: [0.1, 0.16, 0.42, 1]}
+        - {shape: box, size: [0.0012, 0.4, 0.0005], xyz: [0.03, 0.9, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.0012, 0.4, 0.0005], xyz: [0.09, 0.9, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.0012, 0.0005], xyz: [0.06, 0.8, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.0012, 0.0005], xyz: [0.06, 0.9, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.0012, 0.0005], xyz: [0.06, 1, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.4, 0.003], xyz: [-0.16, -0.9, 0.012], rgba: [0.1, 0.16, 0.42, 1]}
+        - {shape: box, size: [0.0012, 0.4, 0.0005], xyz: [-0.19, -0.9, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.0012, 0.4, 0.0005], xyz: [-0.13, -0.9, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.0012, 0.0005], xyz: [-0.16, -1, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.0012, 0.0005], xyz: [-0.16, -0.9, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.0012, 0.0005], xyz: [-0.16, -0.8, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.4, 0.003], xyz: [0.06, -0.9, 0.012], rgba: [0.1, 0.16, 0.42, 1]}
+        - {shape: box, size: [0.0012, 0.4, 0.0005], xyz: [0.03, -0.9, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.0012, 0.4, 0.0005], xyz: [0.09, -0.9, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.0012, 0.0005], xyz: [0.06, -1, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.0012, 0.0005], xyz: [0.06, -0.9, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.18, 0.0012, 0.0005], xyz: [0.06, -0.8, 0.0137], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: cylinder, radius: 0.015, length: 0.22, xyz: [-0.19, 0, 0.015], rpy: [0, 1.5708, 0], rgba: [0.92, 0.93, 0.94, 1]}
+        - {shape: cylinder, radius: 0.015, length: 0.18, xyz: [-0.41, 0, 0.015], rpy: [0, 1.5708, 0], rgba: [0.92, 0.93, 0.94, 1]}
+        - {shape: sphere, radius: 0.02, xyz: [-0.31, 0, 0.015], rgba: [0.92, 0.93, 0.94, 1]}
+        - {shape: box, size: [0.012, 0.004, 0.006], xyz: [-0.12, 0.0145, 0.016], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: box, size: [0.012, 0.004, 0.006], xyz: [-0.15, 0.0145, 0.016], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: box, size: [0.012, 0.004, 0.006], xyz: [-0.18, 0.0145, 0.016], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: box, size: [0.012, 0.004, 0.006], xyz: [-0.21, 0.0145, 0.016], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: box, size: [0.012, 0.004, 0.006], xyz: [-0.24, 0.0145, 0.016], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: box, size: [0.012, 0.004, 0.006], xyz: [-0.27, 0.0145, 0.016], rgba: [1, 0.88, 0.55, 1], glow: true}
+        - {shape: cylinder, radius: 0.015, length: 0.12, xyz: [0.06, -0.06, 0.015], rpy: [0, 1.5708, -0.55], rgba: [0.92, 0.93, 0.94, 1]}
+
+    # The cargo ship, docked, its bay open beside the arm.
+    - name: cargo_ship
+      xyz: [-0.02, 0, 0]
+      parts:
+        - {shape: box, size: [0.22, 0.07, 0.004], xyz: [0.09, 0.15, 0.002], rgba: [0.85, 0.86, 0.88, 1]}
+        - {shape: box, size: [0.22, 0.004, 0.045], xyz: [0.09, 0.187, 0.0225], rgba: [0.92, 0.93, 0.94, 1]}
+        - {shape: box, size: [0.22, 0.004, 0.045], xyz: [0.09, 0.113, 0.0225], rgba: [0.92, 0.93, 0.94, 1]}
+        - {shape: box, size: [0.004, 0.07, 0.045], xyz: [0.202, 0.15, 0.0225], rgba: [0.92, 0.93, 0.94, 1]}
+        - {shape: box, size: [0.004, 0.07, 0.045], xyz: [-0.022, 0.15, 0.0225], rgba: [0.92, 0.93, 0.94, 1]}
+        - {shape: box, size: [0.22, 0.005, 0.004], xyz: [0.09, 0.187, 0.046], rgba: [0.2, 0.4, 0.85, 1]}
+        - {shape: box, size: [0.22, 0.005, 0.004], xyz: [0.09, 0.113, 0.046], rgba: [0.2, 0.4, 0.85, 1]}
+        - {shape: cylinder, radius: 0.04, length: 0.12, xyz: [0.09, 0.25, 0.04], rpy: [0, 1.5708, 0], rgba: [0.92, 0.93, 0.94, 1]}
+        - {shape: cylinder, radius: 0.042, length: 0.008, xyz: [0.15, 0.25, 0.04], rpy: [0, 1.5708, 0], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: sphere, radius: 0.004, xyz: [0.157, 0.25, 0.04], rgba: [0.35, 0.6, 1, 1], glow: true}
+        - {shape: cylinder, radius: 0.016, length: 0.03, xyz: [0, 0.24, 0.03], rpy: [0, 1.5708, 0], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.07, 0.16, 0.003], xyz: [0.09, 0.4, 0.04], rgba: [0.1, 0.16, 0.42, 1]}
+        - {shape: box, size: [0.0012, 0.16, 0.0005], xyz: [0.09, 0.4, 0.0417], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.07, 0.0012, 0.0005], xyz: [0.09, 0.3733, 0.0417], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.07, 0.0012, 0.0005], xyz: [0.09, 0.4267, 0.0417], rgba: [0.55, 0.6, 0.7, 1]}
+        - {shape: box, size: [0.006, 0.08, 0.004], xyz: [0.09, 0.31, 0.04], rgba: [0.6, 0.62, 0.66, 1]}
+
+    # Earth, big, off to the right.
+    - name: earth
+      xyz: [0.6, -1.6, 0.1]
+      parts:
+        - {shape: sphere, radius: 0.45, xyz: [0, 0, 0], rgba: [0.12, 0.33, 0.78, 1]}
+        - {shape: sphere, radius: 0.18, xyz: [-0.0584, 0.1167, 0.3258], rgba: [0.2, 0.55, 0.25, 1]}
+        - {shape: sphere, radius: 0.1485, xyz: [-0.0608, -0.0847, 0.3533], rgba: [0.2, 0.55, 0.25, 1]}
+        - {shape: sphere, radius: 0.135, xyz: [-0.2184, -0.0501, 0.3017], rgba: [0.2, 0.55, 0.25, 1]}
+        - {shape: sphere, radius: 0.1215, xyz: [0.259, 0.0988, 0.2645], rgba: [1, 1, 1, 1]}
+        - {shape: sphere, radius: 0.1035, xyz: [0.2521, 0.0605, 0.2954], rgba: [1, 1, 1, 1]}
+        - {shape: sphere, radius: 0.09, xyz: [0.1102, 0.0517, 0.3815], rgba: [1, 1, 1, 1]}
+
+  platforms:
+    - name: shelf_1
+      size: [0.04, 0.05, 0.035]
+      xy: [0, 0.15]
+      rgba: [0.72, 0.73, 0.76, 1]
+      parts:
+        - {shape: box, size: [0.041, 0.051, 0.002], xyz: [0, 0, 0.0165], rgba: [0.45, 0.46, 0.5, 1]}
+
+    - name: shelf_2
+      size: [0.04, 0.05, 0.035]
+      xy: [0.07, 0.15]
+      rgba: [0.72, 0.73, 0.76, 1]
+      parts:
+        - {shape: box, size: [0.041, 0.051, 0.002], xyz: [0, 0, 0.0165], rgba: [0.45, 0.46, 0.5, 1]}
+
+    - name: shelf_3
+      size: [0.04, 0.05, 0.035]
+      xy: [0.14, 0.15]
+      rgba: [0.72, 0.73, 0.76, 1]
+      parts:
+        - {shape: box, size: [0.041, 0.051, 0.002], xyz: [0, 0, 0.0165], rgba: [0.45, 0.46, 0.5, 1]}
+
+    # The goal: the station's cargo hatch, at the end of its module.
+    - name: cargo_hatch
+      shape: cylinder
+      radius: 0.03
+      height: 0.035
+      xy: [0.17, -0.11]
+      rgba: [0.62, 0.64, 0.68, 1]
+      parts:
+        - {shape: cylinder, radius: 0.0305, length: 0.004, xyz: [0, 0, 0.0155], rgba: [0.95, 0.55, 0.1, 1]}
+        - {shape: cylinder, radius: 0.022, length: 0.001, xyz: [0, 0, 0.0178], rgba: [0.14, 0.15, 0.18, 1]}
+        - {shape: sphere, radius: 0.0025, xyz: [0.0187, 0.0187, 0.018], rgba: [0.2, 1, 0.3, 1], glow: true}
+        - {shape: sphere, radius: 0.0025, xyz: [-0.0187, 0.0187, 0.018], rgba: [0.2, 1, 0.3, 1], glow: true}
+        - {shape: sphere, radius: 0.0025, xyz: [-0.0187, -0.0187, 0.018], rgba: [0.2, 1, 0.3, 1], glow: true}
+        - {shape: sphere, radius: 0.0025, xyz: [0.0187, -0.0187, 0.018], rgba: [0.2, 1, 0.3, 1], glow: true}
+
+  blocks:
+    # Green, with an apple on it: food.
+    - name: food_crate
+      size: [0.03, 0.03, 0.03]
+      xy: [0, 0.15]
+      rgba: [0.8, 0.8, 0.82, 1]
+      visible: false
+      parts:
+        - {shape: box, size: [0.0305, 0.0305, 0.004], xyz: [0, 0, 0.011], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.0305, 0.0305, 0.004], xyz: [0, 0, -0.011], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.031, 0.012, 0.012], xyz: [0, 0, 0], rgba: [0.2, 0.7, 0.3, 1]}
+        - {shape: sphere, radius: 0.005, xyz: [0.0158, 0, 0], rgba: [0.9, 0.2, 0.15, 1]}
+        - {shape: box, size: [0.001, 0.002, 0.004], xyz: [0.0158, 0, 0.006], rgba: [0.2, 0.5, 0.2, 1]}
+
+    # Blue, with a drop on it: water.
+    - name: water_crate
+      size: [0.03, 0.03, 0.03]
+      xy: [0.07, 0.15]
+      rgba: [0.8, 0.8, 0.82, 1]
+      visible: false
+      parts:
+        - {shape: box, size: [0.0305, 0.0305, 0.004], xyz: [0, 0, 0.011], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.0305, 0.0305, 0.004], xyz: [0, 0, -0.011], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.031, 0.012, 0.012], xyz: [0, 0, 0], rgba: [0.2, 0.5, 0.95, 1]}
+        - {shape: sphere, radius: 0.004, xyz: [0.0158, 0, -0.001], rgba: [0.6, 0.85, 1, 1]}
+        - {shape: box, size: [0.001, 0.004, 0.004], xyz: [0.0158, 0, 0.002], rpy: [0.785, 0, 0], rgba: [0.6, 0.85, 1, 1]}
+
+    # Orange, with a test tube on it: science experiments.
+    - name: science_crate
+      size: [0.03, 0.03, 0.03]
+      xy: [0.14, 0.15]
+      rgba: [0.8, 0.8, 0.82, 1]
+      visible: false
+      parts:
+        - {shape: box, size: [0.0305, 0.0305, 0.004], xyz: [0, 0, 0.011], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.0305, 0.0305, 0.004], xyz: [0, 0, -0.011], rgba: [0.6, 0.62, 0.66, 1]}
+        - {shape: box, size: [0.031, 0.012, 0.012], xyz: [0, 0, 0], rgba: [0.95, 0.55, 0.1, 1]}
+        - {shape: cylinder, radius: 0.002, length: 0.009, xyz: [0.0158, 0, 0], rgba: [0.95, 0.95, 0.95, 1]}
+        - {shape: sphere, radius: 0.003, xyz: [0.0158, 0, -0.004], rgba: [0.6, 1, 0.5, 1], glow: true}
+
+  goal:
+    platform: cargo_hatch
+    count: 3

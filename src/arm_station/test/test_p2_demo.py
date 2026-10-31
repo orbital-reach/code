@@ -73,7 +73,9 @@ def test_the_p2_demo(data_root, chosen_picture, qapp):
 
     # --- search it -------------------------------------------------------
     # 'moon', not 'rock': the space seeds (2026-10-15) say rock and Rocket.
-    view.search_box.setText('moon')
+    # And 'collect' with it: Moon Base Builder (2026-10-30) says moon too,
+    # and only Comet Catcher says collect.
+    view.search_box.setText('moon collect')
     assert [m.id for m in view.missions_shown] == ['moon_rock_grab']
 
     # A word that appears only in a step. `satellite_panel` says "gripper"

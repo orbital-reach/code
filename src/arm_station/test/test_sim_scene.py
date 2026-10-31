@@ -94,7 +94,13 @@ def test_every_seeds_scene_is_one_arm_gazebo_has():
                      # The space missions (2026-10-15).
                      'rocket_launch': 'rocket_launch',
                      'astronaut_rescue': 'astronaut_rescue',
-                     'mars_sample': 'mars_sample'}
+                     'mars_sample': 'mars_sample',
+                     # The second set (2026-10-30).
+                     'moon_base': 'moon_base',
+                     'station_resupply': 'station_resupply',
+                     'comet_catcher': 'comet_catcher',
+                     'space_telescope': 'space_telescope',
+                     'planet_order': 'planet_order'}
 
 
 def test_the_block_tower_seed_loads():

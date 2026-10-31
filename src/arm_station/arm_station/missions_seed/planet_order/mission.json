@@ -1,0 +1,61 @@
+{
+  "schema_version": 6,
+  "id": "planet_order",
+  "name": "Planet Order",
+  "difficulty": 3,
+  "visible": true,
+  "created": "2026-10-30T00:00:00+00:00",
+  "modified": "2026-10-30T00:00:00+00:00",
+  "briefing": {
+    "image": "images/briefing.png",
+    "text": "Oh no, the planets are all mixed up! Four planets are sitting on space rocks: MERCURY, VENUS, EARTH and MARS. Put each one back on its own orbit, in order from the Sun: Mercury is closest, then Venus, then Earth, then Mars. This mission happens in the simulation, so watch the SIMULATION views while you fly."
+  },
+  "steps": [
+    {
+      "images": [
+        "images/steps/scene.png"
+      ],
+      "text": "Find the bright Sun off to the side, and the four orbit spots in a row in front of the arm. Spot 1, with one dot, is nearest the Sun. Spot 4, with four dots, is farthest away."
+    },
+    {
+      "images": [],
+      "text": "Find the four planets on the rocks. MERCURY is small and grey. VENUS is pale yellow. EARTH is blue and green. MARS is red."
+    },
+    {
+      "images": [],
+      "text": "Open the gripper. Fly the gripper until it is right above Mercury. Lower the arm slowly. It stops by itself at the right height. Close the gripper to grab it, then lift it up."
+    },
+    {
+      "images": [],
+      "text": "Fly over spot 1, nearest the Sun, and open the gripper. Mercury drops onto its orbit. If a planet falls, it goes back to its rock, so you can try again."
+    },
+    {
+      "images": [],
+      "text": "Now Venus on spot 2, Earth on spot 3, and Mars on spot 4, farthest from the Sun."
+    },
+    {
+      "images": [],
+      "text": "When every planet is on its own orbit, green lights shine around all four. If they do not, check the order! Press Go home to bring the arm back."
+    }
+  ],
+  "complete": {
+    "image": "images/complete.png"
+  },
+  "lighting": {
+    "same_for_all": true,
+    "all": {
+      "color": "#FFB020",
+      "brightness": 0.5,
+      "blink": {
+        "enabled": false,
+        "interval_s": 1.0,
+        "fade": false
+      }
+    },
+    "strips": {}
+  },
+  "music": null,
+  "lander_game": false,
+  "sim_scene": "planet_order",
+  "waypoints": []
+}

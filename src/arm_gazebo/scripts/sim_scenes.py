@@ -35,6 +35,12 @@ out here each tick and shown by moving the blocks:
 - **A block on the floor goes back where it started** after RESPAWN_S. The
   arm cannot reach the floor (teleop stops the `tcp` 50 mm above it), and a
   mission must never be left with a block nobody can get.
+- **A goal is a tower or a set of places.** `goal: {platform, count}`
+  is met when that many blocks stand stacked on the platform, any of
+  them in any order. `goal: {places: [{platform, block}, ...]}`
+  (2026-10-30, Planet Order) is met when every named block stands on
+  its own platform, so a wrong one in a place does not count. The done
+  lights come on round every place at once, when the last one is right.
 
 **Decoration is drawn, never touched** (2026-10-15, the space missions).
 A platform or block may carry `parts`: extra boxes, cylinders and spheres
@@ -180,6 +186,15 @@ class Goal:
     # a collar just under its top edge, for a goal standing in decor that
     # would hide the floor (a rover's deck, a ship's hull).
     ring: str = 'floor'
+    # A goal of places instead of a tower (2026-10-30, Planet Order): pairs
+    # of (platform, block), met when every block stands on its own platform.
+    # Then `platform` is the first place's and `count` the number of places.
+    places: tuple = ()
+
+    @property
+    def platforms(self) -> tuple:
+        """Every platform the goal puts something on."""
+        return tuple(p for p, _ in self.places) if self.places else (self.platform,)
 
 
 @dataclass(frozen=True)
@@ -433,6 +448,33 @@ def sky_decor(rgba, stars=0, seed=1) -> Decor:
     return Decor(SKY_NAME, (0.0, 0.0, 0.0), 0.0, tuple(parts))
 
 
+def _places_goal(name, raw, platforms, blocks, problems) -> Goal | None:
+    """A goal of places: `places: [{platform: p, block: b}, ...]`."""
+    places, raw_places = [], raw.get('places')
+    if not isinstance(raw_places, list) or not raw_places:
+        problems.append(f'{name}: the goal places must be a list of platform and block')
+        return None
+    if 'platform' in raw or 'count' in raw:
+        problems.append(f'{name}: a goal of places has no platform or count of its own')
+        return None
+    platform_names, block_names = [p.name for p in platforms], [b.name for b in blocks]
+    for i, place in enumerate(raw_places):
+        if (not isinstance(place, dict) or place.get('platform') not in platform_names
+                or place.get('block') not in block_names):
+            problems.append(f'{name}: goal place {i + 1} must name a platform and a block')
+            return None
+        places.append((place['platform'], place['block']))
+    for which, used in (('platform', [p for p, _ in places]), ('block', [b for _, b in places])):
+        if len(set(used)) != len(used):
+            problems.append(f'{name}: each goal place needs a {which} of its own')
+            return None
+    ring = raw.get('ring', 'floor')
+    if ring not in GOAL_RINGS:
+        problems.append(f'{name}: the goal ring must be one of {", ".join(GOAL_RINGS)}')
+        return None
+    return Goal(platform=places[0][0], count=len(places), ring=ring, places=tuple(places))
+
+
 def parse_scene(name: str, data) -> Scene:
     """Build a Scene from a scene file's contents. Raises SceneError."""
     if not isinstance(data, dict) or not isinstance(data.get('scene'), dict):
@@ -465,15 +507,17 @@ def parse_scene(name: str, data) -> Scene:
     names = [t.name for t in platforms + blocks] + [d.name for d in decor]
     for duplicate in sorted({n for n in names if names.count(n) > 1}):
         problems.append(f'{name}: two things are called {duplicate}')
-    if BEACON_NAME in names:
-        problems.append(f"{name}: {BEACON_NAME} is the goal beacon's name")
+    if any(n == BEACON_NAME or n.startswith(BEACON_NAME + '_') for n in names):
+        problems.append(f"{name}: names starting {BEACON_NAME} are the goal beacons'")
     for reserved in (SCENERY_NAME, GRID_NAME):
         if reserved in names:
             problems.append(f'{name}: {reserved} is a name block code uses')
 
     goal = None
     raw_goal = data.get('goal')
-    if raw_goal is not None:
+    if isinstance(raw_goal, dict) and 'places' in raw_goal:
+        goal = _places_goal(name, raw_goal, platforms, blocks, problems)
+    elif raw_goal is not None:
         if (not isinstance(raw_goal, dict)
                 or raw_goal.get('platform') not in [p.name for p in platforms]):
             problems.append(f'{name}: the goal must name one of the platforms')
@@ -858,6 +902,11 @@ class SceneWorld:
         goal = self.scene.goal
         if goal is None:
             return []
+        if goal.places:
+            # No tower: the blocks standing in their places, in the goal's order.
+            return [b for p, b in goal.places
+                    if b in self.blocks and self.blocks[b].state == RESTING
+                    and self.blocks[b].support == p]
         stack, base = [], goal.platform
         resting = [b for b in self.blocks.values() if b.state == RESTING]
         while True:
@@ -1115,11 +1164,14 @@ class SceneWorld:
             if self.blocks[name].state == HELD:
                 raise EditError(f'The gripper is holding the {label(name)}. '
                                 'Let go of it first.')
+            goal = self.scene.goal
+            if goal is not None and name in [b for _, b in goal.places]:
+                raise EditError(f'The mission needs the {label(name)}, so it stays.')
             del self.blocks[name]
             self.scene = replace(self.scene, blocks=tuple(
                 t for t in self.scene.blocks if t.name != name))
         else:
-            if self.scene.goal is not None and self.scene.goal.platform == name:
+            if self.scene.goal is not None and name in self.scene.goal.platforms:
                 raise EditError(f"The mission's tower goes on the {label(name)}, "
                                 'so it stays.')
             self._platforms = [s for s in self._platforms if s.name != name]
@@ -1515,13 +1567,41 @@ def beacon(scene: Scene) -> Thing | None:
 GOAL_RINGS = ('floor', 'top')
 
 
-def beacon_ring_lift(scene: Scene) -> float:
+def beacon_ring_lift(scene: Scene, platform: str | None = None) -> float:
     """How far up the ring sits, m: 0 on the floor, else just under the goal's top."""
     goal = scene.goal
     if goal is None or goal.ring == 'floor':
         return 0.0
-    pad = next(p for p in scene.platforms if p.name == goal.platform)
+    name = platform if platform is not None else goal.platform
+    pad = next(p for p in scene.platforms if p.name == name)
     return pad.height - BEACON_RING_HEIGHT - 0.001
+
+
+def beacons(scene: Scene) -> list:
+    """
+    Return every 'done' light as (model name, Thing, ring lift): [] with no goal.
+
+    A tower's goal has one, `beacon`. A goal of places has one round each
+    place, named goal_beacon_1 on, each as tall as its own block and a
+    little more, and all come on together when the last block is in place.
+    """
+    goal = scene.goal
+    if goal is None:
+        return []
+    if not goal.places:
+        return [(BEACON_NAME, beacon(scene), beacon_ring_lift(scene))]
+    pads = {p.name: p for p in scene.platforms}
+    blocks = {b.name: b for b in scene.blocks}
+    out = []
+    for i, (platform, block) in enumerate(goal.places):
+        pad = pads[platform]
+        radius = max(pad.size[0], pad.size[1]) / 2.0 + 0.012
+        thing = Thing(name=f'{BEACON_NAME}_{i + 1}', shape='cylinder',
+                      size=(2.0 * radius, 2.0 * radius,
+                            pad.height + blocks[block].height + 0.03),
+                      xy=pad.xy, yaw=0.0, rgba=(0.2, 1.0, 0.35, 0.15))
+        out.append((thing.name, thing, beacon_ring_lift(scene, platform)))
+    return out
 
 
 # The ring at the beacon's foot, m. Glowing and solid, so it reads as "on"

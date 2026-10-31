@@ -668,8 +668,19 @@ def test_the_goals_tower_can_be_built_with_the_gripper_pointing_down(name, reach
     scene = ss.load_scene(SCENES, name)
     if scene.goal is None:
         pytest.skip('no goal')
-    pad = next(p for p in scene.platforms if p.name == scene.goal.platform)
     tallest = max(b.height for b in scene.blocks)
+    if scene.goal.places:
+        # A goal of places: each block, held by its middle just clear of its
+        # own platform, over that platform and over where it starts.
+        pads = {p.name: p for p in scene.platforms}
+        blocks = {b.name: b for b in scene.blocks}
+        for platform, block in scene.goal.places:
+            pad, thing = pads[platform], blocks[block]
+            carry = pad.height + thing.height / 2.0 + 0.005
+            assert reach(pad.xy[0], pad.xy[1], carry), f'over {platform}'
+            assert reach(thing.xy[0], thing.xy[1], carry), f'lifting {block}'
+        return
+    pad = next(p for p in scene.platforms if p.name == scene.goal.platform)
     # The last block carried in, held by its middle, just clear of the one
     # below: over the pad, and lifted that high off where every block starts.
     carry = pad.height + (scene.goal.count - 1) * tallest + tallest / 2.0 + 0.005
@@ -685,9 +696,16 @@ def test_the_goal_can_be_met_by_the_rules(name):
     scene = ss.load_scene(SCENES, name)
     if scene.goal is None:
         pytest.skip('no goal')
-    pad = next(p for p in scene.platforms if p.name == scene.goal.platform)
+    pads = {p.name: p for p in scene.platforms}
+    blocks = {b.name: b for b in scene.blocks}
+    if scene.goal.places:
+        trips = [(blocks[b], pads[pl]) for pl, b in scene.goal.places]
+    else:
+        trips = [(thing, pads[scene.goal.platform])
+                 for thing in scene.blocks[:scene.goal.count]]
     p = Player(scene)
-    for thing in scene.blocks[:scene.goal.count]:
+    for thing, pad in trips:
+        assert not p.world.goal_met
         p.move(thing.xy[0], thing.xy[1], 0.3)
         p.move(thing.xy[0], thing.xy[1], EE_MIN[2])
         p.grip()
@@ -697,6 +715,105 @@ def test_the_goal_can_be_met_by_the_rules(name):
         p.wait(0.6)
     assert p.world.goal_met
     assert len(p.world.tower()) == scene.goal.count
+
+
+def places_scene(**goal):
+    """Two blocks on shelves, and a goal of places: a on spot_a, b on spot_b."""
+    data = {'scene': {
+        'label': 'Places',
+        'platforms': [
+            {'name': 'shelf_a', 'size': [0.04, 0.04, PAD_TOP], 'xy': [0.1, 0.18]},
+            {'name': 'shelf_b', 'size': [0.04, 0.04, PAD_TOP], 'xy': [0.1, -0.18]},
+            {'name': 'spot_a', 'shape': 'cylinder', 'radius': 0.022, 'height': PAD_TOP,
+             'xy': [0.19, 0.05]},
+            {'name': 'spot_b', 'shape': 'cylinder', 'radius': 0.022, 'height': PAD_TOP,
+             'xy': [0.19, -0.05]},
+        ],
+        'blocks': [
+            {'name': 'a', 'size': [BLOCK] * 3, 'xy': [0.1, 0.18]},
+            {'name': 'b', 'size': [BLOCK] * 3, 'xy': [0.1, -0.18]},
+        ],
+        'goal': goal or {'places': [{'platform': 'spot_a', 'block': 'a'},
+                                    {'platform': 'spot_b', 'block': 'b'}]},
+    }}
+    return ss.parse_scene('places', data)
+
+
+def carry(p, name, xy):
+    x, y, _ = centre(p.block(name))
+    p.move(x, y, 0.3)
+    p.move(x, y, EE_MIN[2])
+    p.grip()
+    assert p.world.held is not None and p.world.held.thing.name == name
+    p.move(xy[0], xy[1], 0.2)
+    p.release()
+    p.wait(0.6)
+
+
+def test_a_goal_of_places_wants_each_block_on_its_own_platform():
+    scene = places_scene()
+    assert scene.goal.places == (('spot_a', 'a'), ('spot_b', 'b'))
+    assert scene.goal.platforms == ('spot_a', 'spot_b') and scene.goal.count == 2
+    p = Player(scene)
+    # Swapped: both on a spot, neither on its own, and nothing counts.
+    carry(p, 'a', (0.19, -0.05))
+    carry(p, 'b', (0.19, 0.05))
+    assert p.block('a').support == 'spot_b' and p.block('b').support == 'spot_a'
+    assert p.world.tower() == [] and not p.world.goal_met
+    # Put right, one at a time: a's place first, through a shelf.
+    carry(p, 'a', (0.1, 0.18))
+    carry(p, 'b', (0.19, -0.05))
+    assert p.world.tower() == ['b'] and not p.world.goal_met
+    carry(p, 'a', (0.19, 0.05))
+    assert p.world.tower() == ['a', 'b'] and p.world.goal_met
+    shot = p.world.snapshot()
+    assert shot['goal_met'] and shot['goal_count'] == 2 and shot['goal_platform'] == 'spot_a'
+
+
+def test_a_goal_of_places_has_a_light_round_each_place():
+    scene = places_scene(places=[{'platform': 'spot_a', 'block': 'a'},
+                                 {'platform': 'spot_b', 'block': 'b'}], ring='top')
+    lights = ss.beacons(scene)
+    assert [name for name, _, _ in lights] == ['goal_beacon_1', 'goal_beacon_2']
+    assert [thing.xy for _, thing, _ in lights] == [(0.19, 0.05), (0.19, -0.05)]
+    for _, thing, lift in lights:
+        assert thing.height == pytest.approx(PAD_TOP + BLOCK + 0.03)
+        assert lift == pytest.approx(PAD_TOP - ss.BEACON_RING_HEIGHT - 0.001)
+    # A tower's goal keeps its one light, under its old name.
+    assert [name for name, _, _ in ss.beacons(small_scene())] == [ss.BEACON_NAME]
+
+
+@pytest.mark.parametrize('goal, words', [
+    ({'places': []}, 'list of platform and block'),
+    ({'places': [{'platform': 'spot_a', 'block': 'z'}]}, 'place 1 must name'),
+    ({'places': [{'platform': 'nowhere', 'block': 'a'}]}, 'place 1 must name'),
+    ({'places': [{'platform': 'spot_a', 'block': 'a'},
+                 {'platform': 'spot_a', 'block': 'b'}]}, 'a platform of its own'),
+    ({'places': [{'platform': 'spot_a', 'block': 'a'},
+                 {'platform': 'spot_b', 'block': 'a'}]}, 'a block of its own'),
+    ({'places': [{'platform': 'spot_a', 'block': 'a'}], 'count': 1}, 'no platform or count'),
+    ({'places': [{'platform': 'spot_a', 'block': 'a'}], 'ring': 'sideways'}, 'ring must be'),
+])
+def test_a_bad_goal_of_places_is_refused(goal, words):
+    with pytest.raises(ss.SceneError, match=words):
+        places_scene(**goal)
+
+
+def test_a_thing_may_not_take_a_beacons_name():
+    data = {'scene': {'platforms': [{'name': 'goal_beacon_2', 'size': [0.04, 0.04, 0.035],
+                                     'xy': [0.2, 0.0]}]}}
+    with pytest.raises(ss.SceneError, match='goal beacons'):
+        ss.parse_scene('x', data)
+
+
+def test_block_code_cannot_remove_what_a_goal_of_places_needs():
+    w = ss.SceneWorld(places_scene())
+    with pytest.raises(ss.EditError, match='mission needs the'):
+        w.remove('a')
+    with pytest.raises(ss.EditError, match='stays'):
+        w.remove('spot_b')
+    w.remove('shelf_a')
+    assert w.blocks['a'].state != ss.HELD
 
 
 def test_the_snapshot_says_where_everything_is_and_what_is_held():
@@ -1224,17 +1341,15 @@ def test_every_model_of_every_scene_is_well_formed_sdf(name):
     models = [(thing, ss.model_sdf(ss.MODEL_PREFIX + thing.name, thing, static=False))
               for thing in scene.platforms + scene.blocks]
     models += [(decor, ss.decor_sdf(ss.MODEL_PREFIX + decor.name, decor)) for decor in scene.decor]
-    if scene.goal is not None:
-        light = ss.beacon(scene)
-        models.append((light, ss.beacon_sdf(ss.MODEL_PREFIX + light.name, light,
-                                             ss.beacon_ring_lift(scene))))
+    for model_name, light, lift in ss.beacons(scene):
+        models.append((light, ss.beacon_sdf(ss.MODEL_PREFIX + model_name, light, lift)))
     for owner, sdf in models:
         model = ET.fromstring(sdf).find('model')
         assert model.find('link/collision') is None
         visuals = model.findall('link/visual')
         names = [v.get('name') for v in visuals]
         assert len(names) == len(set(names)), owner.name
-        if isinstance(owner, ss.Thing) and owner.name != ss.BEACON_NAME:
+        if isinstance(owner, ss.Thing) and not owner.name.startswith(ss.BEACON_NAME):
             assert ('visual' in names) == owner.visible, owner.name
             assert len(visuals) == len(owner.parts) + owner.visible, owner.name
         # Only an undrawn thing with no parts may draw nothing: a stand that
@@ -1245,3 +1360,6 @@ def test_every_model_of_every_scene_is_well_formed_sdf(name):
 
 def test_the_space_scenes_are_shipped():
     assert {'rocket_launch', 'astronaut_rescue', 'mars_sample'} <= set(SCENE_NAMES)
+    # And the second set (2026-10-30).
+    assert {'moon_base', 'station_resupply', 'comet_catcher', 'space_telescope',
+            'planet_order'} <= set(SCENE_NAMES)
