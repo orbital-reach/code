@@ -8,7 +8,7 @@ force-quit or frozen: it needs no ROS graph and no station node. What it
 does and the rules it keeps are in switches.py; this file draws them.
 
 The plugs are read when the window opens, after every switch, and on
-REFRESH, never on a timer: each read holds the chip-tool lock for 2.3 s,
+READ THE PLUGS AGAIN, never on a timer: each read holds the chip-tool lock for 2.3 s,
 and a station that is still up uses the same lock for its own sequences.
 The computers are pinged every few seconds, which touches no plug.
 
