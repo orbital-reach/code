@@ -2622,6 +2622,77 @@ it was taken on: re-count after adding a test, before committing the doc
 that quotes it. CLAUDE.md's "expectation" row has the other three from this
 session, all caught before the commit.
 
+### Lessons from the lidar's scanning modes (2026-10-31, D-054)
+
+**A config symlinked into `install/` goes live before the copied code that
+reads it.** `arm_description` is symlink-installed and `arm_station` is a
+copy, so a new camera group saved in `cameras.yaml` was in the installed
+registry at once, while the installed station still knew two groups. HEAD's
+`arm_station`, loading the new file:
+
+```
+arm_station.cameras.registry.RegistryError: lidar: unknown group 'lidar' - one of cameras, simulation; lidar_front_left: unknown group 'lidar' - one of cameras, simulation; lidar_front_right: unknown group 'lidar' - one of cameras, simulation; lidar_back_left: unknown group 'lidar' - one of cameras, simulation; lidar_back_right: unknown group 'lidar' - one of cameras, simulation; lidar_overhead: unknown group 'lidar' - one of cameras, simulation
+```
+
+That window lasted 15 minutes, 10:24 to 10:38 by the session's transcript,
+from the save to `colcon build --packages-select arm_station arm_teleop`.
+Nobody is known to have opened the icon then, and what the station does
+with that error was not tried; the error itself was reproduced afterwards
+from a copy of HEAD. CLAUDE.md's symlink row the other way round: there the
+symlinked file needed something not yet built; here the copied code was too
+old for the symlinked file. Change the reader first and build it, then save
+the file it reads.
+
+**A width probe of the ARM VIEW must open the drawer first.** `OpsView`
+starts with the ARM VIEW retracted, and a retracted drawer's header widgets
+are hidden, so the title row's `sizeHint()` counted the title alone: 122 px
+for the gripper and the lidar, at HEAD and with the change, every case
+alike. A number that cannot tell apart cases that must differ is measuring
+something else. With `ops.arm_panel.set_retracted(False)` first, HEAD gave
+386 (gripper) and 605 (lidar), and 605 plus SWITCH's 197 is the 802 in the
+table above. Print the visible widgets beside the number, so the probe says
+what it counted.
+
+**`pytest.approx` does not compare a list of tuples, and its message says
+nothing was wrong:**
+
+```
+E             comparison failed. Mismatched elements: 0 / 3:
+```
+
+`test_the_lens_is_the_simulation_views_with_more_pixels` failed that way with
+every pixel right. `np.allclose` on arrays did it.
+
+**A node-less launch file tests a substitution in seconds, and no preflight
+sees it.** `$(equals ...)` gives the words `true` and `false`, and `$(eval)`
+reads its text as Python, where both are undefined names. Written into
+`robot.launch.xml` as `$(eval '\'pi\' if $(var real_arm) else \'sim\'')`,
+caught on re-reading; the same expression in a file of only `<let>` and
+`<log>`:
+
+```
+[ERROR] [launch]: Caught exception in launch (see debug for traceback): name 'false' is not defined
+```
+
+Quoted, `'$(var real_arm)' == 'true'`. The shipped expressions, copied by a
+script out of `robot.launch.xml` and `lidar_views.launch.xml` into such a
+file, gave `driver=sim scan_topic=/lidar/sim/scan` with the mock plugin and
+`driver=pi scan_topic=/lidar/scan` with the real arm's. It starts no node,
+and `ros2 launch <a scratch file>` matches none of `lib_sim_procs.sh`'s names.
+
+**A private rig that leaves out the preflight's names does not block the
+station.** `run_robot.sh` refuses while anything matches
+`STACK_PUBLISHER_EXES` or `STACK_PUBLISHER_PY` (`scripts/lib_sim_procs.sh`):
+`robot_state_publisher`, `static_transform_publisher`, `ros2_control_node`,
+teleop's nodes, `mycobot_bridge`, and `ros2 launch arm_bringup` or
+`arm_hardware`. D-054's end-to-end run (`lidar.md` s12) was a twin,
+`ros2 launch arm_lidar lidar_views.launch.xml` and a probe that published
+`/joint_states` and the lidar's `/tf` itself, from FK: none of those.
+`kill_sim.sh`'s wider lists do name the twin's processes (`gzserver`, the
+bridge, `twin_follower.py`), so the station may reap such a rig, which loses
+the run, not the station. With teleop in it, it is a stack again, and needs
+the user's go-ahead (CLAUDE.md).
+
 ## 5. What the Pi actually has
 
 ```

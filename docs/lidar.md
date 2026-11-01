@@ -487,6 +487,9 @@ would build one cloud out of two rooms. `robot.launch.xml` gives
 `lidar_views` driver `sim` on the screen arm (remapping the slice view and
 cloud builder onto it) and `pi` on the real arm. Before D-054 the screen
 arm ran the real lidar and placed the room's scans at the screen arm's pose.
+Checked 2026-10-31 with both expressions copied into a launch file holding
+no node: the mock plugin gives driver `sim` and `/lidar/sim/scan`, the real
+arm's plugin `pi` and `/lidar/scan` (`station-gui-testing.md` s4, D-054).
 
 **The twin runs whenever the lidar is fitted and the screen arm flown**,
 whatever the cameras window shows (`SimulationViews.lidar_needs_twin`); it
