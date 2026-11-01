@@ -2503,6 +2503,66 @@ showed the file. The block tests were run on their own, and nothing was
 built while that session's `arm_station` file was uncommitted (CLAUDE.md,
 "Your test run includes their half-finished files").
 
+### Lessons from five more space missions (2026-10-30)
+
+**A mutation patched into a second copy of a module is no control.**
+`test_sim_scenes.py` loads `sim_scenes` by its file path (`_load`, with
+`spec_from_file_location`), so a probe that says `import sim_scenes` gets a
+second, separate module. A rule that let any planet count on any spot was
+patched into that second copy, and the new places test still passed:
+`NOT CAUGHT`. `test_sim_scenes.ss is sim_scenes` printed `False`. Patched
+into `test_sim_scenes.ss`, the object the tests use, the unbroken test passed
+first and the mutation was `CAUGHT`. Patch what the test holds, and print
+that it is the same object before reading the result.
+
+**Grey frames were blamed on time, and time was not the cause.** Space
+Station Resupply's frames came out with the last scene's grey ground and no
+stars. The user was told, mid-task, that they had been taken "before the
+background had finished drawing", and the flight script's wait went from 6 s
+to 14 s. The frames were grey again. The one grab that had come out right
+had also followed a different scene (Comet Catcher, not Moon Base Builder),
+so two things had changed, and the wrong one got the credit. The cause was
+Gazebo refusing a model under a name it was still removing (`block-coding.md`
+s9.5), fixed in `e935482`. When a rerun works, list everything that differed
+before crediting one of them.
+
+**That error comes one scene late, and not as you would grep it.** Gazebo
+says nothing when it refuses the new `scene_sky`. It complains when that
+scene is taken DOWN, about a model it never made:
+
+```
+Entity named [scene_sky] of type [2] not found, so not removed.
+```
+
+In the raw launch log the name is wrapped in colour codes, so that whole
+line does not match. Grep for `not found, so not removed`, and read the
+twin's log past the next scene change.
+
+**A clear sent just before the real scene may never arrive.** The flight
+script published `''` on `/station/sim_scene`, held 1 s, then published the
+scene's name, both on one new latched publisher (TRANSIENT_LOCAL, depth 1).
+In the first two flights from Moon Base Builder to Space Station Resupply,
+the twin's log has no `the default scene` line between the two scenes (the
+third, after the fix, was not searched for it). A probe that sent
+`''` from its own process and held it 1 s did get one. Why the script's
+`''` was lost is NOT measured. Do not count on a `''` step to separate
+scenes in a scripted flight.
+
+**A new seed changes other tests' search results.** `test_p2_demo` searched
+the missions for "moon" and expected only its own; Moon Base Builder matched
+too. A seed's words go into every mission search, so run the whole
+`arm_station` suite after adding one, from `src/arm_station` (CLAUDE.md, the
+copy-install row: from `~/arm_ws` this run read the installed seeds).
+
+**Scratch scripts go with their session.** On 2026-10-30 the 2026-10-15
+session's flight, montage and picture scripts were gone with its scratchpad.
+They were rebuilt from the Bash calls that wrote them in its transcript,
+`~/.claude/projects/-home-orbitalreach-arm-ws/00974623-2dc3-4f37-9dc1-3624b0ac5c2e.jsonl`.
+By 2026-10-31 the rebuilt scripts, the scene generator and the twin's logs
+had gone with the next session's scratchpad too. They are now only in
+`cd88e810-22ff-4b51-9ba6-cf65d508c626.jsonl`, beside the first transcript. A
+script a later session will need belongs in `scripts/`, not in a scratchpad.
+
 ### Lessons from POWER SWITCHES (2026-10-31)
 
 **VS Code's snap breaks `gio` too, so `--install-launcher` cannot mark an icon
