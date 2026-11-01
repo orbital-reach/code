@@ -2693,6 +2693,82 @@ bridge, `twin_follower.py`), so the station may reap such a rig, which loses
 the run, not the station. With teleop in it, it is a stack again, and needs
 the user's go-ahead (CLAUDE.md).
 
+### Lessons from assisted mode's controls and the tag placer (2026-10-30)
+
+**`QTest.mouseMove` made no move event offscreen.** `test_tag_placer.py`'s
+drag pressed, moved and released with `QTest`, and the square never moved:
+
+```
+E       assert (0.0, 0.0) == approx((8.0 ±....0 ± 5.0e-01))
+```
+
+Sending the three events to the widget did it, through its own handlers:
+`QApplication.sendEvent(view, QMouseEvent(QEvent.MouseMove, at, Qt.NoButton,
+Qt.LeftButton, Qt.NoModifier))`, the press and release the same way (the
+test's `mouse`). Why `QTest` sent nothing was not looked into. A drag test
+that calls the widget's own method (`place_at`) instead would pass with the
+mouse code broken; this one presses where the square is drawn.
+
+**A colour set in code was not drawn, and only a grab said so.** PATH's GO
+TO row was given a tint with `QListWidgetItem.setBackground`. In a grab
+under `space.qss`, whose `QListWidget#waypointsList::item` rule sets padding
+and a border but no background, the row had no tint. The line came out,
+rather than staying "to be safe" (CLAUDE.md's expectation row). Whether
+that rule is what stops it was not checked. Look at the picture before
+describing a colour.
+
+**A search cut off with `| head` said a log did not exist.** The operator
+reported the real arm jittering as it neared a tagged cube. The station's
+own logs were gone: `/tmp/arm_station_*.log` goes with a restart (`uptime
+-s`: 2026-10-30 19:07:34). A search of `~/.ros/log` for teleop's
+assisted-mode lines, piped through `| head`, printed ten files, all test
+runs, since pytest leaves a log for each node it makes (24 to 30 a run,
+counted 2026-10-31), and the next searches looked only from 12:00 on. So
+the operator was told no log had survived, and given a cause argued from
+the code. The run was there all along:
+`python3_40201_1793366375459.log`, 43 re-plans. It came up the next day
+only because a draft of this paragraph said "the only ones were test runs",
+and checking that summary word meant listing them all by process. A
+search's silence is a finding only if the search was whole: count first
+(`| wc -l`), and tell the station's teleop from a test's by `camera_frame
+is empty` in its log. `tag_objects`' log did go with `/tmp`, and with it
+where the cube was placed, which is what would have said why it moved.
+And `~/.ros/log` holds too many files for a glob:
+
+```
+/bin/bash: line 1: /usr/bin/ls: Argument list too long
+```
+
+`find ~/.ros/log -maxdepth 1 -name 'python3_*' -newermt '2026-10-30 12:00'`
+lists them.
+
+**Read the state the arm was in before naming the cause.** The refusal
+"the arm cannot point straight down above tag_501" came 88 s after a
+`holding: gripper_finger_left would go 21.89 mm through the +x wall`
+warning, so the walls looked like the cause. The same log said the
+operator had switched the enclosure OFF in between. A probe on the
+station's URDF, walls on and walls off, gave the same answer both ways:
+reach. Pointing straight down, the tcp reaches nothing 0.295 m out
+(`assisted-mode.md` s11).
+
+**A fixed ladder of fallbacks hides how far over the limit a step is.**
+Forward and back first tried each step at 1, 1/2 and 1/4, and moved at a
+quarter of the stick's speed. An offscreen probe printed each try's joint
+steps: the full step wanted joint 3 at 2.8 times its ceiling, so 1/2 failed
+too and 1/4 was the first to pass. Scaling the step by the ceiling over the
+worst joint, as the IK ladder's velocity rescale does, gives about 0.35 of
+it. Compute the scale from the limit; a ladder only says which rung passed.
+
+**A measure the input can move by itself proves nothing.** The first probe
+of that jitter (`assisted-mode.md` s14) counted how far the tcp moved away
+from its stop: 204 mm with a target shifting +/-6 mm, 0 with a steady one.
+But a stop that shifts sideways makes any arm "move away" from where the
+stop was. A sideways shift cannot move the height, so the second probe
+counted upward motion: 3 mm in all going straight down, which threw out the
+explanation behind the probe for that case, and 60 mm on the tilted
+approach, which kept it. Choose the quantity the cause under test moves and
+the input does not.
+
 ## 5. What the Pi actually has
 
 ```

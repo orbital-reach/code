@@ -2706,6 +2706,10 @@ holds a button to go along it. In the simulation first. `docs/assisted-mode.md`.
   twin (the operator asked, 2026-10-30): not built
 - [ ] The arm camera's pictures stamped about 1 h 49 min behind the
   OptiPlex's clock (s11): not looked into
+- [ ] Jitter near a tagged thing on the real arm with Along the path held
+  (the operator, 2026-10-30; s14): 43 re-plans in 88 s in teleop's log,
+  reproduced offscreen; four fixes proposed, waiting for the operator's
+  go-ahead
 - [ ] The overhead camera's anchor tag; then the real arm, with the
   operator's go-ahead
 

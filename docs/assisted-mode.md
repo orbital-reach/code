@@ -21,7 +21,10 @@
 > cannot reach; and Forward and back, Previous, Next and Going to in the
 > controls (section 12); and PLACE THE TAG ON THE MODEL, a tag's square
 > dragged over its 3D model (section 13). Offscreen-tested and probed on
-> the URDF; **not yet used from the desktop icon or on the real arm.** **FORWARD-LOOKING INTENT**:
+> the URDF; **not yet used from the desktop icon or on the real arm.**
+> Section 14: the operator's report of jitter near a tagged thing on the
+> real arm, its log read and the back and forth reproduced offscreen. Why
+> the estimate moved is not known, and nothing is fixed yet. **FORWARD-LOOKING INTENT**:
 > stage 5, the overhead camera's anchor tag, and the real arm's tagged
 > things in the SIMULATION views.
 
@@ -783,3 +786,68 @@ the turn against `tag_in_box`, the mouse, the drawing, the editor). Ten
 negative controls on a copy, each caught, after two pixel tests were added
 (the ▲ turned the wrong way, and shading by facing alone, which nothing
 caught before).
+
+## 14. Jitter near a tagged thing on the real arm (2026-10-30)
+
+The operator: "for the assisted mode on teh real arm, when an object is
+approached, once the arm gets close enough, it begins to jitter back and
+forth as the move along path joystick is held, which i presume is because
+there is a little bit of ambiguity with where the actual fiducial tag is
+located, and so the software has to keep updating where "close" is. can we
+solve this? one idea i had was to maybe create a small sphere region of
+"close enough" in front of teh object where if the arm end is anywhere in
+this sphere is considered close enough and the arm does not need to move
+more?"
+
+**The run, from teleop's log** (`~/.ros/log/python3_40201_1793366375459.log`,
+2026-10-30 09:20 to 09:22, the 08:54 build, so before Forward and back): the
+leg was planned again 43 times in 87.6 s. 24 of the 42 gaps are at the rate
+limit, 0.6 s, which fits `ASSIST_REPLAN_EVERY_S` (0.5 s) rounded up to
+`tag_objects`' next message at 5 Hz. The shifts: median 9 mm, up to 18 mm,
+and one of 73 mm. The operator switched the walls off partway, and it went
+on. At rest the night before, the same cube's estimate held within about
+1 mm (s11), so the estimate moved far more than its resting wobble, and
+the leg chased it.
+
+**Not in any log**: the stick, the arm's pose, and where `tag_objects` put
+the cube (its log went with `/tmp`). So neither why the estimate moved, nor
+whether this leg was straight down or tilted, is known.
+
+**Reproduced offscreen** (2026-10-31: the station's description, a perfect
+plant, the stick held full from 80% along a leg for 30 s, and a thing at
+block height shifted sideways +/-6 mm every 0.6 s, about the log's size and
+rhythm):
+
+```
+                            steady target      target shifting
+straight down, 0.20 m out   arrives, 0 mm up   not there after 30 s; 3 mm up, 235 tiny up/down reversals, 50 plans
+tilted, 0.295 m out         arrives, 0 mm up   60 mm up in all, 47 up/down reversals, 48 plans
+```
+
+So the shifts alone make the back and forth, whatever causes them: the
+tilted leg reverses about once per plan, and the straight-down one chases
+its target and never settles. A first probe's "204 mm moved away" was
+mostly the stop itself moving (`station-gui-testing.md` s4).
+
+**Why the estimate moved is not known. One candidate, ESTIMATED**: the arm
+camera's pictures are stamped about 1 h 49 min behind the OptiPlex's clock
+(s11), so `tag_objects` places each sighting with the arm's pose now, not
+when the picture was taken (s10's warning). While the arm moves, a sighting
+is off by how far the camera moved since its picture. Nothing has measured
+that. The operator's own idea, the tag's pose being uncertain close up, is
+not ruled out either.
+
+**Proposed to the operator (2026-10-30), waiting for their go-ahead:**
+
+1. their "close enough" sphere: within about 3 cm (ESTIMATED) of the leg's
+   end the target is frozen, and Forward and back does the rest. It works
+   whatever moves the estimate, since it stops the re-planning this run
+   shows;
+2. `tag_objects` keeps the last sighting taken while the camera was still,
+   so a moving arm cannot move the thing;
+3. a leg planned again keeps the tilt and distance it had chosen;
+4. later, the camera Pi's clock: looked at first, and changed only with the
+   operator's say.
+
+The first check, whichever is built: keep `tag_objects`' log from such an
+approach, out of `/tmp`, beside teleop's "planning again" lines.
