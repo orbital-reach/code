@@ -2364,7 +2364,8 @@ moved:
 ```bash
 python3 -m pytest test/ -q        # in src/arm_station, snap env stripped
 #   -> 2404 passed, 1 skipped before the build (the launcher check, which runs
-#      the installed copy); test_power_switches.py alone is 52 after it
+#      the installed copy); test_power_switches.py alone is 53 at the
+#      commit (this said 52, counted before the last test was added)
 env -i HOME="$HOME" PATH=/usr/bin:/bin scripts/run_power_switches.sh --check
 #   -> real arm: Matter plug node 2, computer 192.168.50.2; cameras: node 1,
 #      computer 192.168.0.246; room lights: node 3

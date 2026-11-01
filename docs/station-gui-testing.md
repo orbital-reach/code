@@ -2534,6 +2534,34 @@ tests failed in the unbroken copy and again under each mutation; running the
 unbroken copy first is what showed they were not catches. Count them as the
 baseline, and read each mutation's catches as the tests beyond it.
 
+**A colour test catches a missing re-polish only when the state changes after
+the window is first drawn.** `test_a_plug_on_is_drawn_green_and_one_that_did_not_answer_amber`
+was run with `_restyle`'s re-polish patched out in memory. Its first two
+checks still passed (the arm's plug green, the lights' amber), because those
+properties were set before the window's first polish, and a first polish
+reads whatever is set. Only the third, the arm switched OFF after a
+`processEvents()`, failed:
+
+```
+AssertionError: assert '#4ade80' == '#8296b0'
+```
+
+BLOCK CODE's lesson above says to test the colour shown; this says when:
+draw first, then change the state, then read. A label's colour needs no grab
+and no pixel sample: after a polish, `label.palette().color(QPalette.WindowText)`
+is the stylesheet's colour. Measured offscreen: `#8296b0` unread, `#4ade80`
+ON, `#fbbf24` no answer, and still `#8296b0` after ON was set with the
+re-polish skipped.
+
+**A test count written into the roadmap went stale before the commit, and
+shipped.** The evidence said "test_power_switches.py alone is 52". That was
+true when it was written. A 53rd test, for the station's teardown, was added
+afterwards, and `23a46c4`'s message, written later still, said 53. It was
+found while writing these lessons and corrected. A count describes the file
+it was taken on: re-count after adding a test, before committing the doc
+that quotes it. CLAUDE.md's "expectation" row has the other three from this
+session, all caught before the commit.
+
 ## 5. What the Pi actually has
 
 ```
