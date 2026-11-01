@@ -1626,8 +1626,11 @@ stops it. With a full sim running, the sim's own cameras are used instead.
   a slot connected after a latched ready never hears it (measured with a
   thread and a plain Qt loop). `test_sim_scene.py`: 34 passed; the old class
   fails 10 of the 11 new behaviour tests (the 11th, a tool change, is
-  unchanged); arm_station 2325 passed. Offscreen
-  only: not yet built into the install, nor seen from the icon. The twin
+  unchanged); arm_station 2325 passed. Seen from
+  the icon on the real arm that night: `/station/ready` at 22:17:26 and the
+  twin's launch in the same second; SWITCH TO REAL ARM reached ON at
+  22:20:09 and the twin's log ends at 22:20:10 with its SIGINT.
+  SWITCH TO SIMULATION was not pressed on that run: tests only. The twin
   now runs from the station's opening, which D-019 measured at a quarter of
   a core idle and over a core with six views watched.
 

@@ -2769,6 +2769,103 @@ explanation behind the probe for that case, and 60 mm on the tilted
 approach, which kept it. Choose the quantity the cause under test moves and
 the input does not.
 
+### Lessons from the cameras window following the arm (2026-10-31)
+
+**A Qt slot connected after a cross-thread emit never hears it.** The bridge's
+signals are emitted on the executor's thread, and `bridge.start()` is what
+subscribes, so a latched message can be emitted while `station_app` is still
+connecting slots. An emit reaches only the slots connected at that moment.
+Measured with a thread and a `QCoreApplication`: a slot connected before the
+emit ran on the main thread once the event loop started, and one connected
+after it never ran. `/station/ready` is latched and the supervisor says it
+only on a change, so `ScreenArmViews` is connected before `bridge.start()`,
+and `test_the_station_listens_for_the_ready_before_it_subscribes` keeps it
+there. Connect a new latched slot above that line.
+
+**That looked like why buttons go missing, and where it was measured it is
+not.** Six latched signals are still connected after `start()`:
+`tool_changed`, `arm_power_changed`, `camera_pi_power_changed`,
+`rest_pose_known`, `rest_result` and `assist_state`. They draw TOOL, TURN ARM
+ON / OFF, SWITCH and ARM POSES, the very buttons the operator asked about. So
+the real `station_app.main()` was started 8 times, offscreen, on domain 91
+with localhost discovery and no Fast DDS profile, against a stand-in holding
+latched `/station/arm/tool` and `/station/arm/power`:
+
+```
+wiring finished           140-154 ms after bridge.start() was called, all 8
+latched messages arrived  574, 846, 1187, 1550 ms after it, in 4 starts
+                          not within about 1.65 s, when the run ended, in 4
+```
+
+Every message that arrived found its slot. The margin is wide here, but the
+station's own `ARM_DDS_PROFILE` was not measured, and why the arrivals grew
+run on run was not looked into. What the operator saw has plainer causes:
+`mycobot-hardware.md` s13, "What the station shows while it opens".
+
+**How to time a station's start without a stack.** Subclass `StationBridge`
+and, in `start()`, connect recorders with `Qt.DirectConnection`: they run in
+the executor's thread at the emit itself, where a normal connection would
+report when the event loop got to it. Subclass `ShellController` to keep the
+instance. Patch `QApplication.exec_` to note the time and schedule the quit
+from inside, since a `singleShot` made before the app never fires (`sound.md`
+s5). `exec_` is static in PyQt5, so the saved one takes no arguments:
+
+```
+TypeError: exec_(): too many arguments
+```
+
+**A negative control's harness can break its own unbroken run.** To load the
+old `ScreenArmViews` it gave the class a do-nothing `station_ready`, and did
+so whichever class it had loaded. The "unbroken" run therefore had the new
+class with its method overwritten, and passed 2 of 11. Running the unbroken
+side first is what showed it; patched only where the method is missing, it
+passed 11, and the old class failed 10. Patch what is absent, not everything.
+
+**A truncating write during a commit can ship the file EMPTY.** On 2026-10-31
+the shared index was found holding `docs/station-decisions.md` as the empty
+blob (`e69de29`), neither session having staged it. By the transcripts, an
+edit script ending in `Path.write_text` on that file was started 130 ms before
+the peer's `git commit --only` of it. `write_text` truncates, then writes. Reproduced in a
+scratch repo with a 178 KB file, one rewrite within 12 ms of one commit
+starting, 600 trials each way:
+
+| Outcome | `write_text` | temp file + `os.replace` |
+|---|---|---|
+| commit has the old text | 398 | 415 |
+| commit has the new text, index agrees | 57 | 78 |
+| commit has the new text, index differs | 5 | 107 |
+| commit has the new text, index EMPTY (2026-10-31's result) | 6 | 0 |
+| **commit holds an EMPTY file** | **26** | **0** |
+| git killed by SIGBUS | 108 | 0 |
+
+So that morning's cause is very likely this, though one instance cannot be
+proved after the fact. The right column shows why it can happen at all: with only
+two versions of the file, 107 commits held the new one and an index the old, so
+git reads the path twice in an `--only` commit, once for the shared index and
+once for the commit. A truncate under it can also kill git, with signal 7
+(SIGBUS, presumably from a mapped read; not looked into), and what that leaves
+blocks the next command:
+
+```
+Bus error               (core dumped) git -c user.name=t -c user.email=t@t commit -q --only f.md -m "c$i"
+```
+
+```
+fatal: Unable to create '.../gitrace/.git/index.lock': File exists.
+```
+
+Whether the Edit tool truncates was not measured. CLAUDE.md, "Two sessions
+can share one checkout", has the rule.
+
+**Race one event at a time.** The first two runs of that experiment had a
+writer going flat out against a loop of commits. In the first, one crash left
+an `index.lock` that stopped every commit after it. In the second, 272 of 300
+commits failed for a reason nobody read, and the counts meant nothing.
+One rewrite per commit, the outcome classified, and the repo put back between
+trials gave the table above. A crash also leaves `_usr_bin_git.1000.crash` in
+`/var/crash`, which can raise Ubuntu's problem-report box on the operator's
+desktop: remove the one you made, having checked its `ProcCwd`.
+
 ## 5. What the Pi actually has
 
 ```

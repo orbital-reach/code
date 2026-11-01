@@ -3500,6 +3500,50 @@ could not have helped, and the button would not have offered it.
 **Still open:** the bridge's message names two causes; this is a third, and
 the message does not mention it.
 
+### What the station shows while it opens (2026-10-31)
+
+*From `arm_power`'s logs of the 49 starts since D-039 that read the plug
+(`grep -l "switching the arm on as the station opens" ~/.ros/log/*.log`). The
+operator asked why ARM VIEW's buttons are sometimes missing at start-up.*
+
+**Each item waits for something different:**
+
+| In the ARM VIEW | Shown when |
+|---|---|
+| SWITCH TO REAL ARM / SIMULATION | `arm_power` says ON, ON_PARKED or ON_SCREEN. Hidden at UNKNOWN, STARTING and OFF |
+| TOOL ("Gripper") | `arm_power` has said the tool, which it does as it starts. Greyed while it is busy, which STARTING is |
+| ARM POSES, GO HOME | the controls are ready and teleop has said its mode |
+| ARM POSES, GO TO REST POSE and the SETs | only while the real arm is connected, so never at the opening (D-039) |
+| GO TO REST POSE, live | as above, and teleop has a rest pose for the tool fitted |
+
+**How long each stage took:**
+
+| Stage | Measured |
+|---|---|
+| Reading the plug (state UNKNOWN) | about 47 s in 34 of 49 starts (47.2-47.7), 3-5 s in 12, 23-24 s in 2, 179 s once (2026-10-20). Why so many land on 47 s was not looked into |
+| Plug OFF, as SHUT DOWN leaves it: STARTING to ON_SCREEN | 111-126 s in 11 of 13 starts, 157 and 164 s in the others |
+| Plug ON, port not yet ready: STARTING to ON_SCREEN | 48 s, one start |
+| Plug ON, computer silent | OFF, 3 starts (2026-10-20, 10-28, 10-31) |
+
+So "sometimes" is which of those a start takes, and an operator looking in the
+first minutes after a cold start sees a greyed TOOL and no SWITCH.
+
+**An arm that answered late read OFF for the rest of the session.** On
+2026-10-31 the station opened with the arm unplugged from a plug that read ON.
+Its computer was silent at 09:42:17, `wake` left it alone, and it booted at
+09:43:31. The idle check said OFF until the station closed at 09:57, because
+it says ON_SCREEN only if this node put the station there (`monitored_state`).
+SWITCH never showed, and SHUT DOWN, which skips what is off, left the arm and
+its plug on. Since `cc2fdd6` the idle check runs `arm_sequence.came_up` once
+each time the arm comes up: the plug read and never switched, the port waited
+for, then ON_SCREEN. A single missed ping had the same effect, and is covered
+the same way. Fakes only so far: no log holds its line, `the arm answers on
+the screen arm's stack`.
+
+`uptime -s` on the arm is no help for a question like this: its clock resets
+to 2024-06-17 (s2). `/proc/uptime` against the station's own clock gave the
+09:43:31 above.
+
 ## 14. Noticing a collision: what the servos report (2026-10-13)
 
 The operator's question: can the stack tell when the arm is pushing on

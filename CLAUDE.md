@@ -111,7 +111,8 @@ re-derived three traps that were sitting in these files, in one sitting:
 | A backgrounded `ros2 launch` ignores SIGINT, and SIGTERM ends it without stopping its node | `mycobot-teleop-investigation.md` lesson 33, `lidar.md` s6 | 4: 2026-10-29, a private twin's launch and `gzserver` outlived the SIGINT sent to every PID in its session and were TERMed by PID, checked gone with `ps -p`; 2026-10-12, the lidar's node was orphaned holding its port, found and stopped by its PID; 2026-10-13, a scratch launch's test node, the same way; 2026-10-28, a prototype twin's `gzserver` and nodes, and two trials after it read their camera frames from that old Gazebo (`block-coding.md` s9.5). Stop everything in the launch's session (`ps -eo pid=,sid=`), by PID |
 | The shell's Fast DDS profile stops localhost processes discovering each other | `station-gui-testing.md` s4 | 1: 2026-10-13, a private-domain rehearsal: nothing crossed, and the launch's own spawner could not reach `/controller_manager`. `env -u FASTRTPS_DEFAULT_PROFILES_FILE` with `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` |
 | A private test stack on the station host is reaped by the operator's station, and can stop it starting | `block-coding.md` s9.5, "A private rig shares the station's process names" | 1: 2026-10-29, a test stack on domain 93 lost its teleop, controllers and launch at 18:59:47 with no line in its log, as the operator's station was being started; `run_robot.sh` and `kill_sim.sh` find stacks by process NAME (`lib_sim_procs.sh`), whatever the domain. And `run_robot.sh` refuses to start while another stack's publishers run. Ask the user before running one there, and stop it before they start or close the station |
-| `git commit --only <path>` carries a peer's edits to that path: it commits the working copy, not your hunks | this file, "Two sessions can share one checkout" | 2: 2026-10-15, `87c2bc1` (head locks) shipped the missions session's 21-line roadmap entry, written into the file between the hunk check and the commit. List hunks in the same call as the commit. And 2026-10-31, `7bdb0b3` (D-054's stub): `git diff --stat` read 9 lines, and the commit, in the next call, carried 20: the arm_power session's D-039 amendment, written in between. Left in, with the peer's agreement; its own commit says so. Seen in the same minute and NOT explained: the shared index held `docs/station-decisions.md` as the empty blob (`e69de29`), which a commit would have shipped as the whole log deleted. The peer said it had not staged it; `git reset -q -- <path>` put it back. Read `git diff --cached --stat` before every commit |
+| `git commit --only <path>` carries a peer's edits to that path: it commits the working copy, not your hunks | this file, "Two sessions can share one checkout" | 2: 2026-10-15, `87c2bc1` (head locks) shipped the missions session's 21-line roadmap entry, written into the file between the hunk check and the commit. List hunks in the same call as the commit. And 2026-10-31, `7bdb0b3` (D-054's stub): `git diff --stat` read 9 lines, and the commit, in the next call, carried 20: the arm_power session's D-039 amendment, written in between. Left in, with the peer's agreement; its own commit says so. Seen in the same minute: the shared index held `docs/station-decisions.md` as the empty blob (`e69de29`), which a commit would have shipped as the whole log deleted. Neither session had staged it; the next row is very likely why. `git reset -q -- <path>` put it back. Read `git diff --cached --stat` before every commit |
+| A `Path.write_text` (or a shell `>`) on a file while someone commits it can ship the file EMPTY | `station-gui-testing.md` s4, "Lessons from the cameras window following the arm" | 1: 2026-10-31, the empty blob above: an edit script ending in `write_text`, started 130 ms before a peer's `git commit --only` of that file. Reproduced in a scratch repo, one rewrite during one commit, 600 trials: 26 commits of an EMPTY file, 6 of the index alone empty, 108 git crashes (`Bus error`); by temp file and `os.replace`, none of the three |
 | A PyKDL solver outlives the chain it was built on: no error, wrong answers | `station-gui-testing.md` s4, "A PyKDL solver built on a temporary chain" | 1: 2026-10-15, a pytest fixture's IK called reachable points unreachable. Keep the chain referenced as long as the solver |
 | A `QTimer.singleShot` made before the QApplication never fires | `sound.md` s5 | 1: 2026-10-15, an offscreen station harness ran 40 s doing nothing it was told. Schedule from inside the app |
 | The myCobot limp with power on is a dead servo bus, whatever its computer says | `mycobot-hardware.md` s13, "A dead motor line looks like a slow boot" | 1: 2026-10-20, `FAILED_BOOT`, a stuck `nvgetty` and `return datas: []` took a getty stopped by hand and two power cycles before the operator found one gripper wire out of its socket. Ask whether the arm is stiff before touching its computer |
@@ -327,6 +328,11 @@ writing, `git diff --stat` empty: `"'forward', 'back'" not in t`, to prove
 the tool caption's old words gone, fired on the move block's directions
 menu, which keeps them. Forbid exact names, not words, a fourth time; the
 check became `'part(tool[0]' not in t`, the call the edit removed.
+Once more on 2026-10-31 (the cameras-window session), in a test and not an
+edit: a source-order check took `text.index('bridge.start()')`, and it found
+the comment written above the code to explain that very order, and the test
+failed on correct code. Anchor to the statement, `re.finditer(r'^\s*bridge\.start\(\)$', t,
+re.M)`, and assert there is one.
 Once more on 2026-10-31 (the block-code look session), across files: one
 script edited `docs/block-coding.md` and CLAUDE.md, wrote the first, then
 its assertion on the second fired (the row it named had grown since, under
@@ -417,6 +423,7 @@ bring-up, and twice after:
 | "Measured, both locks now come out under 0.9 rad on either joint and arrive in 1-2 s" (`arm_teleop_README.md`, 2026-09-30: the bare arm, walls at +/-10 m, which every lock test also used) | on the station's own arm (flexible gripper, shipped enclosure), 2026-10-15: Stay upright from HOME was refused on both the screen arm and the real arm - the wrist walk met the ceiling or the +x wall partway, stopped and let go | the operator's Stay upright never worked from HOME, and the session that fixed the lock found it only by probing the station's configuration after its fix passed every test. A check in a configuration the user does not run is not a finding about theirs, again |
 | "the motor board gave no reply to any of the station's 27 requests" (2026-10-20, told to the operator: the relay's 19 empty replies plus the bridge's 8 reads) | the relay's log held 19, and they ARE the bridge's 8 reads and pymycobot's retries of them: the bridge reads through the relay, which logged only during the bridge's 10 s | nothing: the write-up says 19, from re-reading the log before the commit. Two counts of one stream, added. Know which log is downstream of which before summing them |
 | "after showing six, the columns were 455, 594 and 201 px", in a paragraph saying 1600x1000 (2026-10-20, first draft of the cameras-window lesson, `station-gui-testing.md` s4) | the sixth step of a scratch script, after five others had left the window at 1300x800; the test, fresh at 1600x1000, measured 618, 485 and 447. The same draft's "the grid's rows went from 386 to 468 px" was one tile's height | nothing: re-reading the draft against the script's output before the commit caught both. A script whose steps build on each other measures its history: quote the run that matches the sentence |
+| "the plug read takes 3 to 48 seconds" (2026-10-31, told to the operator, from the tail of a printed list of starts) | 49 reads: about 47 s in 34, 3-5 s in 12, 23-24 s in 2, and 179 s once, above the part of the list that had been read. "About 2 minutes" for a cold start held: 111-164 s | a wrong range said to the operator, corrected in the next message; the recount for the write-up caught it. A range read off part of a list is a claim about that part: compute it from all of them |
 
 **The second one is the lesson, because the arithmetic was right.** Ping really
 is ~1 ms. The model was incomplete — the relay's own single-threaded
@@ -633,6 +640,14 @@ editing. Nothing broke, because it was caught early. Two rules:
   staging session's side of the same incident is "The index is shared
   too", below: `--only` protects the committer, staging and committing
   in one call protects the stager.
+- **Write a shared file by rename, never by truncating it.** `Path.write_text`, and a
+  shell `>`, empty the file before filling it, and a peer's commit reading it then
+  ships it empty (the trap table has the numbers). An edit script here ends:
+
+  ```python
+  tmp = p.with_name(p.name + '.tmp'); tmp.write_text(t, encoding='utf-8'); os.replace(tmp, p)
+  ```
+
 - **It works the other way too: commit your own doc edits promptly.** On
   2026-10-12 a session left a note in `docs/gripper-handoff.md` uncommitted
   while it ran a test; a peer staged the whole file and shipped the note
@@ -714,6 +729,10 @@ editing. Nothing broke, because it was caught early. Two rules:
   commit, and commit only if the count is yours (or stage it from HEAD,
   as above). Then compare `git show <commit> -- <file> | grep '^@@'`
   with what you listed.
+  **Count those hunks against HEAD: `git diff HEAD -U0 -- <file>`.** Plain
+  `git diff` compares with the index, and on 2026-10-31 an index holding the
+  empty blob made the whole of `station-decisions.md` read as "1 hunk", the
+  number expected, with nothing of the session's own left in it.
 
 A symlink-installed package makes this worse: a saved edit is live at once for
 every session and for the desktop icon. `docs/station-gui-testing.md` section
