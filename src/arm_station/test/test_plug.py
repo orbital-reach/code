@@ -67,6 +67,16 @@ def test_a_plug_that_answers_is_read_once(chip_tool):
     assert not [line for line in log.lines if line[0] != 'info']
 
 
+def test_one_try_is_one_run_and_no_wait(chip_tool, waits):
+    """POWER SWITCHES' display read (D-055): a busy plug costs it one run."""
+    make, runs = chip_tool
+    make(plug.READ_TRIES + 5)
+    log = Log()
+    assert plug.MatterPlug(2, 1, log).is_on(tries=1) is None
+    assert runs() == 1 and waits == []
+    assert 'read 1 of 1' in log.lines[0][1]
+
+
 def test_a_missed_read_is_tried_again(chip_tool):
     make, runs = chip_tool
     make(plug.READ_TRIES - 1)

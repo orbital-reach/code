@@ -2347,6 +2347,48 @@ beside that argument so the next reader does not "fix" this.
 (Those ROS keys are absent from `rosdep keys` output on this machine only
 because rosdep omits keys it can already satisfy locally.)
 
+### POWER SWITCHES: the plugs without the station · `BUILT 2026-10-31` (D-055)
+
+A second icon, **Power Switches**, beside the station's on the desktop and in
+the menu: one window showing each smart plug (REAL ARM, CAMERAS, ROOM LIGHTS),
+whether it is on, whether its computer answers, and TURN ON / TURN OFF for
+each, with TURN EVERYTHING OFF under them. For when the station has been
+force-quit or will not respond, which leaves every plug on. Each off goes the
+SHUT DOWN way: the computer shut down over SSH first, its plug cut only once
+it is quiet. `scripts/run_power_switches.sh`, `power/switches.py` (the rules),
+`power/switches_app.py` (the window); `remote-power.md` s15 has how to use it.
+
+**Evidence, on the station host 2026-10-31.** No plug was switched and nothing
+moved:
+
+```bash
+python3 -m pytest test/ -q        # in src/arm_station, snap env stripped
+#   -> 2404 passed, 1 skipped before the build (the launcher check, which runs
+#      the installed copy); test_power_switches.py alone is 52 after it
+env -i HOME="$HOME" PATH=/usr/bin:/bin scripts/run_power_switches.sh --check
+#   -> real arm: Matter plug node 2, computer 192.168.50.2; cameras: node 1,
+#      computer 192.168.0.246; room lights: node 3
+```
+
+The installed window, run offscreen under `env -i` for 25 s with nothing
+pressed, read the three real plugs (all OFF, answered 19:55:15, :18 and :20)
+and pinged both computers (silent, as their plugs were off). Negative
+controls, six of them a rule broken in a copy of the package: the arm's silent
+computer cut, a refused or unfinished shutdown cut anyway, TURN EVERYTHING OFF
+going on past a failure, the arm switched off without asking, the display
+reading with every try, and CUT POWER NOW switching an unreadable plug; and the
+plug colour not re-polished, patched in memory. 7 of 7 caught, each by the
+test written for it.
+
+**Not yet tried:** any switch through the window, on any plug; its icon
+clicked from the desktop; and how it shows a station that is still running,
+which was tested only against a fake `ps`.
+
+**The icon was marked trusted only on a second try.** `--install-launcher`,
+run from VS Code's terminal, could not: the snap breaks `gio`
+(`station-gui-testing.md` s4, Lessons from POWER SWITCHES). It was marked by
+hand with `gio set` under `env -i`, and read back as trusted.
+
 ---
 
 ## Mission lighting · `IN PROGRESS` 2026-10-12 (D-030)

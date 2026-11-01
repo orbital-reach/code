@@ -3140,12 +3140,67 @@ arm, which it has not had); the twin's load with the lidar (a quarter core
 idle, D-019) slowing the screen arm.
 
 ### D-055 · A POWER SWITCHES icon: the plugs read and switched from a window of their own, without the station
-*2026-10-31*
+*2026-10-31. Built and installed, with its icon on the station host's desktop.
+The installed window read all three real plugs; nothing has been switched
+through it yet.*
 
-STUB, claiming the number; the entry is filled in by the commit that
-builds it. The user: "can we add a home screen icon or something that
-launches separately from the gui that we can launch to see the status of
-the wifi smart plug's on state and turn them off (and on i guess)
-remotely -- in the case that we force quit the gui and want an easy way to
-turn off the plugs without hunting them down and clicking their buttons
-manually".
+The user: "can we add a home screen icon or something that launches
+separately from the gui that we can launch to see the status of the wifi
+smart plug's on state and turn them off (and on i guess) remotely -- in the
+case that we force quit the gui and want an easy way to turn off the plugs
+without hunting them down and clicking their buttons manually".
+
+- **Its own icon, process and window, and no ROS graph.**
+  `scripts/run_power_switches.sh` runs the `power_switches` entry point
+  (`power/switches_app.py`); what it does is `power/switches.py`, with no Qt
+  and no ROS. It has to work with the station force-quit, because that is
+  the case it is for: `run_station.sh`'s cleanup stops the power nodes with
+  everything else, and the arm, the camera Pi and the lights stay on.
+- **So it switches the plugs itself.** That is not an exception to
+  invariant 5: the station's GUI still touches no hardware. This is a
+  separate program whose only job is the plugs, as `camera_pi_power`'s is.
+  It goes through the same `MatterPlug` and the same chip-tool lock, so it
+  never runs chip-tool beside a station that is still up.
+- **SHUT DOWN's rules, unchanged, because they protect the machines.** A
+  computer that answers is shut down over SSH first, and its plug cut only
+  once it has gone quiet and stayed quiet for the 30 s settle. A refused or
+  unfinished shutdown cuts nothing. An unreadable plug is not switched, nor
+  one that reads OFF while its computer answers. The arm's computer silent
+  on a live plug is left (D-024's FAILED_SILENT); the camera Pi's is cut
+  (D-023, as `shut_down` does). The arm is switched off where it stands,
+  with the station's own warning (D-043).
+- **Three ways to switch off.** TURN OFF, per plug, asks first for the arm
+  and the cameras, not for the lights. CUT POWER NOW is D-051's forced off,
+  offered only after a refusal: one more request to shut down, then the
+  plug. TURN EVERYTHING OFF is the arm, then the cameras, then the lights,
+  stopping at the first that fails, as SHUT DOWN does (D-025), so the
+  lights stay on while someone sorts it out.
+- **TURN ON is the plug on, nothing more.** The computers start by
+  themselves, and the station's next opening finds them on (the arm goes
+  ON_SCREEN, D-039).
+- **The plugs are read when the window opens, after each switch, and on
+  READ THE PLUGS AGAIN, never on a timer.** Every read holds the shared
+  lock for 2.3 s. The display reads once (`MatterPlug.is_on(tries=1)`), so
+  a busy plug costs it one run; every off reads with all four tries, as
+  the sequences do. The computers are pinged every 3 s, which touches no
+  plug.
+- **It says when the station is still running**, found by process name
+  (`station`, `arm_power`, `camera_pi_power`, `lights`), and still switches
+  when asked.
+- **`Terminal=false`, unlike the station's icon.** Closing a terminal hangs
+  up what runs in it, and this may be halfway through shutting a computer
+  down. A failure to start is shown in a box; the log is appended to
+  `$TMPDIR/arm_station_power_switches.log`, never emptied by the next
+  click. One window at a time (a lock file).
+
+**Rejected:** a window that sends requests to the power nodes (they are
+gone after a force-quit, the case this is for); a way into the station's
+own GUI (the station is what has stopped answering); cutting every plug at
+once, as pressing the plugs' own buttons does (a computer cut while it
+writes can damage its card: `remote-power.md` s15, the interrupted dpkg);
+reading the plugs every few seconds (it would hold the lock the station's
+sequences need, and the plugs have refused reads as "busy" for over half a
+minute, 2026-10-13).
+
+**Would be overturned by:** a part of the station that outlives a
+force-quit and owns the plugs (then this window would ask it instead).

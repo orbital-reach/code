@@ -1,0 +1,26 @@
+[Desktop Entry]
+# POWER SWITCHES (D-055): the station's smart plugs, read and switched with
+# the station closed. @WS_ROOT@ is substituted with this workspace's absolute
+# path by `scripts/run_power_switches.sh --install-launcher`: a .desktop file
+# has no working directory, and a relative Exec silently does nothing.
+#
+# Terminal=false, unlike the station's icon. Closing a terminal hangs up
+# what runs in it, and this window may be part way through shutting a
+# computer down when someone tidies the screen. A failure to start is shown
+# in a box instead, and everything it does goes to its log
+# (run_power_switches.sh says where).
+Type=Application
+Version=1.0
+Name=Power Switches
+GenericName=Smart plug switches
+Comment=See and switch the arm station's smart plugs, with the station closed
+Exec=@WS_ROOT@/scripts/run_power_switches.sh
+Path=@WS_ROOT@
+# An absolute path, as for the station's icon: a theme name that is not in
+# the icon cache falls back to a generic picture.
+Icon=@WS_ROOT@/scripts/power-switches.svg
+Terminal=false
+# One main category only (desktop-file-validate warns about two).
+Categories=Utility;
+Keywords=power;plug;switch;off;arm;station;
+StartupNotify=false

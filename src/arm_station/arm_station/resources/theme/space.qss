@@ -983,3 +983,132 @@ QPushButton#landerClose {
 }
 
 QPushButton#landerClose:hover { color: $text; border: 1px solid $accent_dim; }
+
+/* ---- Power Switches (D-055) ---------------------------------------------- */
+
+/* Its own window and icon (power/switches_app.py), for grown-ups, when the
+   station is closed. Plug ON is green and OFF grey, as a power light reads;
+   a plug that did not answer is amber. */
+
+QWidget#switchesWindow { background-color: $bg_deep; }
+
+QLabel#switchesTitle {
+    color: $accent;
+    font-size: 22px;
+    font-weight: bold;
+    letter-spacing: 5px;
+    background-color: transparent;
+}
+
+QLabel#switchesNote, QLabel#switchesDetail {
+    color: $muted;
+    font-size: 13px;
+    background-color: transparent;
+}
+
+QLabel#switchesWarning {
+    color: $warn;
+    font-size: 14px;
+    background-color: $panel_light;
+    border-left: 3px solid $warn;
+    border-radius: 3px;
+    padding: 8px 10px;
+}
+
+QFrame#switchesDevice {
+    background-color: $panel;
+    border: 1px solid $border;
+    border-radius: 8px;
+}
+
+QFrame#switchesDevice QLabel { background-color: transparent; }
+
+QLabel#switchesName {
+    color: $text;
+    font-size: 18px;
+    font-weight: bold;
+    letter-spacing: 3px;
+}
+
+QLabel#switchesPlug {
+    color: $muted;
+    font-size: 16px;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+QLabel#switchesPlug[plug="on"]   { color: $ok; }
+QLabel#switchesPlug[plug="none"] { color: $warn; }
+
+QLabel#switchesComputer {
+    color: $muted;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 1px;
+}
+
+QLabel#switchesComputer[answers="yes"] { color: $text; }
+
+QLabel#switchesLine { color: $text; font-size: 14px; }
+QLabel#switchesLine[level="busy"]  { color: $accent; }
+QLabel#switchesLine[level="ok"]    { color: $ok; }
+QLabel#switchesLine[level="warn"]  { color: $warn; }
+QLabel#switchesLine[level="error"] { color: $danger; }
+
+QPushButton#switchesOn, QPushButton#switchesOff, QPushButton#switchesForce,
+QPushButton#switchesRefresh {
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 6px;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+QPushButton#switchesOn:hover, QPushButton#switchesRefresh:hover { border: 1px solid $accent; }
+
+QPushButton#switchesOff { color: $danger; border: 1px solid $danger; }
+QPushButton#switchesOff:hover { background-color: $danger; color: $bg_deep; }
+
+QPushButton#switchesForce { background-color: $danger; color: $bg_deep; border: 1px solid $danger; }
+QPushButton#switchesForce:hover { background-color: $danger_dim; color: $danger; }
+
+QPushButton#switchesAllOff {
+    background-color: $danger_dim;
+    color: $danger;
+    border: 2px solid $danger;
+    border-radius: 8px;
+    padding: 12px;
+    font-size: 17px;
+    font-weight: bold;
+    letter-spacing: 4px;
+}
+
+QPushButton#switchesAllOff:hover { background-color: $danger; color: $bg_deep; }
+
+QPushButton#switchesOn:disabled, QPushButton#switchesOff:disabled,
+QPushButton#switchesForce:disabled, QPushButton#switchesRefresh:disabled,
+QPushButton#switchesAllOff:disabled {
+    background-color: transparent;
+    color: $muted;
+    border: 1px solid $border;
+}
+
+QLabel#switchesLogTitle {
+    color: $accent;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 3px;
+    background-color: transparent;
+}
+
+QPlainTextEdit#switchesLog {
+    background-color: $bg;
+    color: $muted;
+    border: 1px solid $border;
+    border-radius: 6px;
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 12px;
+}

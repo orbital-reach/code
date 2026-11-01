@@ -60,6 +60,7 @@ setup(
             'panel_driver = arm_station.panel.node:main',
             'block_bridge = arm_station.blocks.node:main',
             'lander = arm_station.lander.app:main',
+            'power_switches = arm_station.power.switches_app:main',
         ],
     },
 )

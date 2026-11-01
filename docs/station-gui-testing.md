@@ -2503,6 +2503,37 @@ showed the file. The block tests were run on their own, and nothing was
 built while that session's `arm_station` file was uncommitted (CLAUDE.md,
 "Your test run includes their half-finished files").
 
+### Lessons from POWER SWITCHES (2026-10-31)
+
+**VS Code's snap breaks `gio` too, so `--install-launcher` cannot mark an icon
+trusted from its terminal.** The installer said:
+
+```
+installed /home/orbitalreach/Desktop/power-switches.desktop (could not mark trusted - right-click it and choose Allow Launching)
+```
+
+and `gio set` by hand said why:
+
+```
+gio: Setting attribute metadata::trusted not supported
+```
+
+The snap's `GIO_MODULE_DIR` is the whole cause: `env -u GIO_MODULE_DIR gio
+info -a metadata::trusted` read the station's icon as trusted, and plain `gio
+info` from the same shell listed no `metadata::trusted` at all, for an icon
+that has it. So from VS Code's terminal, reading the flag says nothing either.
+The new icon was marked with `gio set` under `env -i` (with
+`XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`), and read back as `true`.
+The trap table's snap row in CLAUDE.md has the others.
+
+**Tests that read `scripts/` fail in the package copy, under every
+mutation.** The negative-control recipe above copies `src/arm_station` into a
+scratch folder, and a test that finds the workspace as `parents[1]` of the
+package then finds the scratch folder, with no `scripts/` in it. Six such
+tests failed in the unbroken copy and again under each mutation; running the
+unbroken copy first is what showed they were not catches. Count them as the
+baseline, and read each mutation's catches as the tests beyond it.
+
 ## 5. What the Pi actually has
 
 ```

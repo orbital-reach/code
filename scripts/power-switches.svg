@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
+  <!-- POWER SWITCHES' icon (D-055): a power symbol over a plug's two pins.
+
+       The <svg> tag stays in the first lines: gdk-pixbuf, which draws desktop
+       icons, picks its loader by sniffing the start of the file, and a long
+       comment above the tag makes it reject the file (arm-station.svg has the
+       story). Colours are the station's palette (ui/theme.py): deep space
+       background, the danger red its off buttons use, the cyan accent. Thick
+       strokes, so it still reads at 24 px. -->
+  <rect x="1" y="1" width="62" height="62" rx="12" fill="#0a0f1c" stroke="#1e2d45" stroke-width="2"/>
+  <path d="M 22.5 17.5 A 15 15 0 1 0 41.5 17.5" fill="none" stroke="#f87171"
+        stroke-width="5.5" stroke-linecap="round"/>
+  <line x1="32" y1="9" x2="32" y2="30" stroke="#f87171" stroke-width="5.5" stroke-linecap="round"/>
+  <rect x="24.5" y="50" width="4" height="9" rx="1.5" fill="#38bdf8"/>
+  <rect x="35.5" y="50" width="4" height="9" rx="1.5" fill="#38bdf8"/>
+</svg>

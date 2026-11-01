@@ -917,6 +917,37 @@ the plug OFF, switched it on, and the Pi answered 41 s later; `shut_down` cut
 the plug 45 s after its request, with the Pi halted first (station-decisions.md
 D-025 has the times).
 
+### POWER SWITCHES: the plugs with the station closed (2026-10-31, D-055)
+
+> **Status:** reading EMPIRICAL (the installed window read all three plugs
+> on 2026-10-31); switching through it NOT YET TRIED on any plug.
+
+If the station was force-quit or will not respond, its power nodes are gone
+and every plug is left on. Double-click **Power Switches** on the desktop (or
+find it in the menu). It reads each plug (REAL ARM node 2, CAMERAS node 1,
+ROOM LIGHTS node 3) and pings the two computers, and offers:
+
+- **TURN OFF** per plug. The arm and the camera Pi are shut down over SSH
+  first, and their plug is cut once they have gone quiet and stayed quiet
+  for 30 s: about 45 s each, as SHUT DOWN takes. The arm falls where it
+  stands if it is not resting; the window warns before.
+- **CUT POWER NOW**, offered only when a computer would not shut down, or
+  its plug is on while it does not answer: one more shutdown request, then
+  the plug, whatever the computer did.
+- **TURN EVERYTHING OFF**: the arm, the cameras, then the lights, stopping
+  at the first that fails.
+- **TURN ON**: the plug on. The computer starts by itself; the station finds
+  it on when it next opens.
+
+It uses the station's chip-tool lock, so it can share the machine with a
+running station, but the station is not told what changes; the window says
+when the station is still running. Starting or closing the station does
+not close it: `kill_sim.sh`'s list does not name it. Its log is appended to
+`$TMPDIR/arm_station_power_switches.log` (`/tmp/...` on the station host).
+Installed on a new machine with `scripts/run_power_switches.sh
+--install-launcher`; `--check` lists the plugs it would show. Rules and
+reasons: `arm_station/power/switches.py` and D-055.
+
 ### Measured
 
 **By hand** (a throwaway script, the same steps), 2026-10-11 22:10, times from

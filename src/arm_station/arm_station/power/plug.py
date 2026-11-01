@@ -115,14 +115,17 @@ class MatterPlug:
             return ''
         return result.stdout + result.stderr
 
-    def is_on(self):
+    def is_on(self, tries=READ_TRIES):
         """The plug's state: True, False, or None when it cannot be read.
 
-        Tried READ_TRIES times, READ_WAITS_S apart; each miss is logged with
-        chip-tool's last lines (its reason is the last of them), and only the
-        last miss is an error.
+        Tried `tries` times (READ_TRIES at most), READ_WAITS_S apart; each
+        miss is logged with chip-tool's last lines (its reason is the last of
+        them), and only the last miss is an error. POWER SWITCHES reads its
+        display with one try, so a busy plug costs it one run, not a minute
+        (D-055); every sequence reads with all of them.
         """
-        for attempt in range(1, READ_TRIES + 1):
+        tries = max(1, min(int(tries), READ_TRIES))
+        for attempt in range(1, tries + 1):
             if attempt > 1:
                 _wait(READ_WAITS_S[attempt - 2])
             output = self._chip_tool('onoff', 'read', 'on-off',
@@ -132,7 +135,7 @@ class MatterPlug:
                 self._log.info(f'{self.name} reads {"ON" if state else "OFF"}')
                 return state
             self._log.warn(f'{self.name} (Matter node {self.node}): no answer to '
-                           f'read {attempt} of {READ_TRIES}: {tail(output)}')
+                           f'read {attempt} of {tries}: {tail(output)}')
         self._log.error(f'{self.name} (Matter node {self.node}) did not answer')
         return None
 
