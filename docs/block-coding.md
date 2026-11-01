@@ -863,10 +863,18 @@ a thing and the floor (the starter's tower program uses it); "turn the
 invisible walls off" still turns them off. Tested on `twin_scene`'s own
 `_build` and `_show_code_look` with Gazebo stubbed out (no mission, on then
 off; on before the first build; on mid-scene, a grid hidden and the blocks
-put back, then started over), and `test_sim_scenes.py` 237 passed. Not run
-in a Gazebo: the operator's station was running, so no private rig (s9.5,
-"A private rig shares the station's process names"). `arm_gazebo` is
-symlink-installed, so it was live for the station's next twin when saved.
+put back, then started over), and `test_sim_scenes.py` 237 passed. No
+private rig: the operator's station was running (s9.5, "A private rig
+shares the station's process names"). `arm_gazebo` is symlink-installed,
+so it was live for the station's next twin when saved, and **the station's
+own twin ran it that evening** (its `twin_scene` log, read 2026-10-31; the
+`block_bridge` beside it on port 8000, the station's): Block stacking
+built at 22:42:51; BLOCK CODE on at 22:44:31, `block code on: grid on,
+walls not drawn`, in place; block code's own scene at 22:47:38, with no
+mission open; Block stacking again at 22:47:59, built with BLOCK CODE on;
+`block code off: grid off, walls drawn` at 22:50:33. That the code ran in
+Gazebo, in the operator's configuration; not how the picture looked,
+which nobody has reported.
 
 ### 9.4 Not tried yet
 
@@ -1193,6 +1201,32 @@ symlink-installed, so it was live for the station's next twin when saved.
   a call rejected, and its edit to the rig's `reload.sh` had gone in: the
   next run's assert, finding the new text instead of the old, said so.
   Read the file before running an edit again.
+
+- **`twin_scene`'s logic can be run without Gazebo.** Make the node with
+  `object.__new__(twin_scene.TwinScene)` (no `Node.__init__`), set the
+  attributes `_build` reads (`_dir`, `_world`, `_built`, `_wanted`,
+  `_spawned`, `_gz_names`, `_generation`, ...), and stub the methods that
+  talk to Gazebo: `_spawn_decor`, `_replace_decor`, `_create` and `_remove`,
+  `_apply_light`, `_set_hold`, `_set_walls` (record its argument) and
+  `get_logger`. Then `_build`, `_put_up`, `_on_code` and `_show_code_look`
+  run for real on real scene files. On 2026-10-30 that stepped block
+  code's look through three cases while the operator's station was
+  running, with no process of the station's names started.
+- **A latched flag can arrive before the first build, and a state applied
+  twice remembers itself.** `/station/code/enabled` is latched; if its
+  `true` came before the twin's first build, the build applied block
+  code's look and the next tick, still holding the change, applied it
+  again - recording the walls it had just hidden as "the scene's own", so
+  switching BLOCK CODE off would have left them hidden. Caught on reading,
+  before any run: a fresh build reflects the flag, so `_build` clears the
+  pending change. Anything that saves "what to put back" must save it
+  once, from the state before it acted.
+- **Log every change of state, and the operator's machine answers later.**
+  `_show_code_look` logs each switch ("block code on: grid on, walls not
+  drawn"). Written for debugging, it is what showed, the next morning,
+  that the station's own twin had run the change in the operator's
+  configuration, with times, though no session watched it happen
+  (`~/.ros/log`, found by grepping that line).
 
 ### 9.6 TurboWarp loads `http://localhost:8000/` extensions without asking
 
