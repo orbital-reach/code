@@ -1,12 +1,12 @@
 # The flashlight
 
 > STATUS: MIXED, 2026-11-02. EMPIRICAL: the wiring lit the real flashlight
-> from a test sketch (section 2); the firmware compiles (section 3); the
-> relay, the driver and the GUI pass their tests, and the installed driver
-> ran end to end against a fake board (section 8). **NOT YET DONE: the
-> firmware flashed onto the board, the real light driven from the station,
-> and the twin's spotlight seen dimming in a running Gazebo.** Decision:
-> D-056 in `station-decisions.md`.
+> from a test sketch (section 2); the firmware is on the board and answered
+> the repo's relay on the OptiPlex (section 3); the relay, the driver and
+> the GUI pass their tests, and the installed driver ran end to end against
+> a fake board (section 8). **NOT YET DONE: the driver through the Jetson,
+> the real light driven from the station, and the twin's spotlight seen
+> dimming in a running Gazebo.** Decision: D-056 in `station-decisions.md`.
 
 ## 0. Switching it on
 
@@ -21,7 +21,7 @@ device = "auto"
 ```
 
 Then restart the station. `run_station.sh --check` says whether it found the
-file. Without it, the slider is still there and still lights the screen
+file. **The station host has one since 2026-11-02, with `board = "jetson"`.** Without it, the slider is still there and still lights the screen
 arm's spotlight (section 6), and nothing says the flashlight is missing.
 
 ## 1. What it is
@@ -100,12 +100,16 @@ OptiPlex, at 115200 as for the magnet. Serial at 115200, one line each way:
 | (at start) | `FLASHLIGHT BOOT`, then `LIGHT 0 <ms>` |
 
 20 kHz, 8 bits, on GPIO27. GPIO25 and 26, the magnet's L298N inputs on
-this board, are held low. Compiled 2026-11-02 (276049 bytes of flash);
-**not yet flashed**: the board went before the upload. Until it is, the
-test sketch is on the board and the driver says it does not answer
-(`did not answer STATE - is the flashlight firmware (firmware/flashlight)
-on it?`). The magnet firmware is not on this board any more either
+this board, are held low. The magnet firmware is not on this board any more
 (`electromagnet.md` s0).
+
+**Flashed 2026-11-02, on the OptiPlex, on the second try** (the first:
+section 9), all four regions' hashes verified. Then the repo's relay, run on
+the OptiPlex against it: `RELAY READY`, then `LIGHT 255`, `LIGHT 64`,
+`LIGHT 0` and `LIGHT 200` each answered at once with the board's uptime
+(13607 ms at the first), `AT+CMEE=1` refused and never sent, and the relay
+exiting 0 when its stdin closed. Whether the light did what the answers say
+was the user's to see.
 
 ## 4. The driver and the relay
 
@@ -234,6 +238,23 @@ new one finds it.
   relay never saw its port fail, and a "lost board" test waited for an
   OFFLINE that never came. A lost link is tested by killing the relay, which
   is what a dropped ssh looks like.
+- **The first upload after the test sketch failed in esptool's stub, at
+  115200**, and the same command a minute later wrote and verified all four
+  regions. Not seen before on this board (its known failure is reading at
+  460800, `electromagnet.md` s5):
+
+  ```
+  A fatal error occurred: Failed to write to target RAM (result was 0107: Checksum error)
+  ```
+
+  Retried once, unchanged, and it went. Cause not known.
+- **A burst on the first open after flashing, again.** The relay's first
+  read got about 70 `FLASHLIGHT BOOT` / `LIGHT 0 35` pairs within 0.1 s, all
+  with the same 35 ms uptime, so not real restarts. `electromagnet.md` s5
+  records the same after flashing the magnet firmware on this board (about
+  110 pairs), and section 2 above a larger backlog on the Jetson. Harmless
+  to the driver, which takes a BOOT as "send the level again"; it does log
+  "the ESP32 restarted" for each.
 - **Count expectations were wrong twice, the files right both times**, each
   stopped before writing: `arm_hardware/mycobot_(state_)?bridge` is in two
   publisher patterns in `lib_sim_procs.sh`, not one; and a new attribute's

@@ -2782,10 +2782,10 @@ ends.
 - [x] The wiring lit the real flashlight from a test sketch (the user, 2026-11-02)
 - [x] Decision entry, stub committed first (D-056)
 - [x] Firmware, relay, driver, the slider, the log lines, the twin's spotlight; tested
-- [ ] `firmware/flashlight` flashed onto the board (it was unplugged before the upload)
-- [ ] `flashlight.toml` on the station host, and the real light from the slider
+- [x] `firmware/flashlight` flashed onto the board, and answering the repo's relay on the OptiPlex (2026-11-02, `flashlight.md` s3)
+- [x] `flashlight.toml` on the station host, `board = "jetson"` (2026-11-02)
+- [ ] The driver through the Jetson, and the real light from the slider
 - [ ] The twin's spotlight seen dimming in a running Gazebo (`flashlight.md` s6)
-- [ ] The board on the arm's Jetson (`board = "jetson"`)
 - [ ] One of the physical panel's sliders driving it (which one: open)
 - [ ] Its mount in the GUI, with the camera mount (the user: "more details to come")
 
