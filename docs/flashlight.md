@@ -4,9 +4,10 @@
 > from a test sketch (section 2); the firmware is on the board and answered
 > the repo's relay on the OptiPlex (section 3); the relay, the driver and
 > the GUI pass their tests, and the installed driver ran end to end against
-> a fake board (section 8). **NOT YET DONE: the driver through the Jetson,
-> the real light driven from the station, and the twin's spotlight seen
-> dimming in a running Gazebo.** Decision: D-056 in `station-decisions.md`.
+> a fake board (section 8); the station's driver reached it through the
+> Jetson (section 4). **NOT YET DONE: the real light seen following the
+> slider, and the twin's spotlight seen dimming in a running Gazebo.**
+> Decision: D-056 in `station-decisions.md`.
 
 ## 0. Switching it on
 
@@ -138,7 +139,11 @@ it where `flashlight.toml` exists, with `-p config:=` that file, and
 - **With `board = "jetson"`**, every try fails while the arm is off, so it is
   OFFLINE until the arm is on. Nothing is written on the Jetson: the relay
   runs from memory, as the magnet's does; `er` is in `dialout` already
-  (`mycobot-hardware.md` undo row 21). Not yet run there.
+  (`mycobot-hardware.md` undo row 21). **Ran there 2026-11-02**: the
+  station's first start with `board = "jetson"` logged `RELAY READY
+  /dev/serial/by-id/usb-Silicon_Labs_CP2102_..._0001-if00-port0` and
+  ONLINE 1.1 s after the driver started (18:49:03). That session's twin
+  could not start (section 9), so nothing else in it is evidence.
 
 ## 5. In the GUI
 

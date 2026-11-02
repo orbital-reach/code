@@ -2784,7 +2784,8 @@ ends.
 - [x] Firmware, relay, driver, the slider, the log lines, the twin's spotlight; tested
 - [x] `firmware/flashlight` flashed onto the board, and answering the repo's relay on the OptiPlex (2026-11-02, `flashlight.md` s3)
 - [x] `flashlight.toml` on the station host, `board = "jetson"` (2026-11-02)
-- [ ] The driver through the Jetson, and the real light from the slider
+- [x] The driver through the Jetson: `RELAY READY` and ONLINE on the station's first start (2026-11-02 18:49:03)
+- [ ] The real light seen following the slider
 - [ ] The twin's spotlight seen dimming in a running Gazebo (`flashlight.md` s6)
 - [ ] One of the physical panel's sliders driving it (which one: open)
 - [ ] Its mount in the GUI, with the camera mount (the user: "more details to come")
