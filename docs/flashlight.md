@@ -74,6 +74,19 @@ dim, a fade) flashed 2026-11-02 and read on its serial port stepping
 through the pattern; the user: "seems to be working". The board was
 unplugged at 17:30:58 (kernel log), before the real firmware went on.
 
+**On the arm's Jetson, the same evening** (the user moved it there; still
+the test sketch). Over ssh, read only: a CP2102 at `/dev/ttyUSB0`, behind a
+VIA USB hub (`1-2.2`), enumerated cleanly at boot with no USB error in that
+boot's kernel log; `er` in `dialout`; ModemManager looked at it and left it
+("not supported by any plugin"; `mmcli -L`: no modems). Read for 25 s with
+DTR and RTS left alone, the port at 115200, raw: the sketch's lines came in
+real time and clean. **But the first second after opening delivered a
+backlog of 121,093 bytes**: 11,010 copies of `OFF (0)` and one 28-byte junk
+block repeated. The sketch prints `OFF (0)` a few times a cycle and cannot
+have sent that; nothing found explains it. The relay skips anything before
+a `LIGHT` answer, so it should not matter; if the relay misses answers on
+the Jetson, start here.
+
 ## 3. Firmware - `firmware/flashlight/`
 
 A PlatformIO project; `platformio.ini` says how to flash it from the
