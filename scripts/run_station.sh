@@ -160,6 +160,8 @@ fi
 LIGHTS_TOML="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/lights.toml"
 # Likewise the physical control panel (D-047): panel.toml says where its Pi is.
 PANEL_TOML="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/panel.toml"
+# And the flashlight (D-056): flashlight.toml says where its ESP32 is plugged in.
+FLASHLIGHT_TOML="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/flashlight.toml"
 
 if [ "$CHECK_ONLY" -eq 1 ]; then
   echo "ok: ROS $(printf '%s' "${ROS_DISTRO:-unknown}") and the workspace both sourced"
@@ -194,6 +196,11 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
     echo "    control panel   : $PANEL_TOML (panel_driver reads its Pi)"
   else
     echo "    control panel   : none (no $PANEL_TOML)"
+  fi
+  if [ -f "$FLASHLIGHT_TOML" ]; then
+    echo "    flashlight      : $FLASHLIGHT_TOML (flashlight_driver lights it)"
+  else
+    echo "    flashlight      : none (no $FLASHLIGHT_TOML)"
   fi
   echo "    sound           : the default output, headphones when plugged in (music and LISTEN, D-033)"
   exit 0
@@ -326,6 +333,19 @@ if [ -f "$PANEL_TOML" ]; then
   ros2 run arm_station panel_driver --ros-args \
     -p sender_script:="$SCRIPT_DIR/panel_sender.py" \
     > "${TMPDIR:-/tmp}/arm_station_panel.log" 2>&1 < /dev/null &
+fi
+
+# The flashlight (D-056). flashlight_driver owns its ESP32 - the GUI never
+# touches hardware - and lights it to the level the CONTROLS panel's slider
+# publishes on /station/flashlight/level. Only where this machine has a
+# flashlight.toml, which says where the ESP32 is plugged in: board = "local"
+# for this machine's USB, "jetson" for the arm's (MYCOBOT_HOST, from
+# ros.env). docs/flashlight.md.
+if [ -f "$FLASHLIGHT_TOML" ]; then
+  echo "starting the flashlight's driver..."
+  ros2 run arm_hardware flashlight_driver --ros-args \
+    -p config:="$FLASHLIGHT_TOML" \
+    > "${TMPDIR:-/tmp}/arm_station_flashlight.log" 2>&1 < /dev/null &
 fi
 
 # Block code (D-050): block_bridge listens on localhost:8000 for TurboWarp's

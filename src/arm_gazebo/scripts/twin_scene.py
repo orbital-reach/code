@@ -47,7 +47,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from geometry_msgs.msg import Point, Vector3
 from sensor_msgs.msg import JointState
 import sim_scenes
-from std_msgs.msg import Bool, ColorRGBA, Empty, String
+from std_msgs.msg import Bool, ColorRGBA, Empty, Float32, String
 
 # Optional: an arm_interfaces built before SceneState (D-050) still plays the
 # scene, it just cannot say how it stands. arm_gazebo is symlink-installed,
@@ -86,6 +86,12 @@ OWN_SCENE = sim_scenes.Scene(name='own', label='Your own scene')
 # anew starts as sim_scenes.block_code_look has it: the grid on, the walls
 # not drawn (D-050).
 CODE_ENABLED_TOPIC = '/station/code/enabled'
+# The station's flashlight slider (D-056): Float32, 0 dark to 1 full,
+# latched, from the GUI; the real light's driver follows the same topic.
+FLASHLIGHT_LEVEL_TOPIC = '/station/flashlight/level'
+# s. A slider being dragged is followed this often, not on every tick: each
+# change is a Gazebo request.
+BEAM_EVERY_S = 0.2
 # s. The state is sent at least this often, so a reader can tell a twin
 # that is running from one that has gone.
 STATE_EVERY_S = 1.0
@@ -154,7 +160,13 @@ class TwinScene(Node):
         self._gz_names = {}          # thing or decor -> its Gazebo model, if remade
         self._remakes = 0
         self._light = None           # the (sun, fill) levels Gazebo has
-        self._flashlight = False
+        self._flashlight = False     # the spotlight's model is in the world
+        # How bright the spotlight should be and is, 0 to 1: the slider's
+        # level, or block code's on (full) or off, whichever came last.
+        self._slider_level = 0.0
+        self._beam_wanted = 0.0
+        self._beam_shown = 0.0
+        self._beam_next_try = 0.0
         # The walls: in the world as it starts, taken away and put back as
         # a scene or a program asks (D-050), from the world file's own model.
         self._walls = True
@@ -171,6 +183,8 @@ class TwinScene(Node):
         self._walls_before_code = None   # the scene's walls, to put back
         self.create_subscription(Bool, CODE_ENABLED_TOPIC, self._on_code, LATCHED)
         self.create_subscription(Empty, RESET_TOPIC, self._on_reset, 10)
+        self.create_subscription(Float32, FLASHLIGHT_LEVEL_TOPIC,
+                                 self._on_flashlight_level, LATCHED)
         self._state_pub = (self.create_publisher(SceneState, STATE_TOPIC, LATCHED)
                            if SceneState is not None else None)
         self._look_pub = (self.create_publisher(SceneLook, LOOK_TOPIC, LATCHED)
@@ -198,8 +212,9 @@ class TwinScene(Node):
     def _on_scene(self, msg) -> None:
         wanted = msg.data.strip()
         if wanted != self._wanted:
-            # Another mission: the flashlight it was lent goes off.
-            self._set_flashlight(False)
+            # Another mission: a flashlight block code lent it goes back to
+            # the station's slider (D-056), dark unless that says otherwise.
+            self._beam_wanted = self._slider_level
         self._wanted = wanted
         self._next_try = 0.0
 
@@ -207,6 +222,11 @@ class TwinScene(Node):
         if bool(msg.data) != self._code_on:
             self._code_on = bool(msg.data)
             self._code_changed = True
+
+    def _on_flashlight_level(self, msg) -> None:
+        """The station's flashlight slider moved (D-056): the spotlight follows."""
+        self._slider_level = max(0.0, min(1.0, float(msg.data)))
+        self._beam_wanted = self._slider_level
 
     def _on_reset(self, _msg) -> None:
         # Built again at the next tick, as edited: the blocks go back where
@@ -447,17 +467,58 @@ class TwinScene(Node):
     def _flashlight_model(self) -> str:
         return sim_scenes.MODEL_PREFIX + sim_scenes.FLASHLIGHT_NAME
 
-    def _set_flashlight(self, on) -> bool:
+    def _set_flashlight(self, on, level=1.0) -> bool:
         if on == self._flashlight:
             return True
         name = self._flashlight_model()
         if on:
-            if not self._spawn(name, sim_scenes.flashlight_sdf(name), 0.0, 0.0, -1.0, 0.0):
+            if not self._spawn(name, sim_scenes.flashlight_sdf(name, level),
+                               0.0, 0.0, -1.0, 0.0):
                 return False
         else:
             self._remove(name)
         self._flashlight = on
         return True
+
+    def _dim_flashlight(self, level) -> bool:
+        """The spotlight's brightness changed in place, as the sun's is: the
+        whole light, since Gazebo replaces it with what it is sent."""
+        m = self._msgs
+        s = sim_scenes.FLASHLIGHT_SPOT
+        diffuse, specular = sim_scenes.flashlight_colours(level)
+        light = m['Light'](name=sim_scenes.FLASHLIGHT_LIGHT, type=m['Light'].SPOT,
+                           cast_shadows=True, intensity=1.0, range=s['range'],
+                           attenuation_constant=s['constant'],
+                           attenuation_linear=s['linear'],
+                           attenuation_quadratic=s['quadratic'],
+                           spot_inner_angle=s['inner_angle'],
+                           spot_outer_angle=s['outer_angle'],
+                           spot_falloff=s['falloff'])
+        light.direction.z = 1.0
+        light.diffuse.r, light.diffuse.g, light.diffuse.b = diffuse
+        light.diffuse.a = 1.0
+        light.specular.r, light.specular.g, light.specular.b = specular
+        light.specular.a = 1.0
+        return self._request('light_config', light, m['Light'], m['Boolean'])
+
+    def _show_beam(self, now) -> bool:
+        """The spotlight as last asked for: put up, dimmed or taken away.
+        True once it shows that, or while it waits to try again."""
+        level = self._beam_wanted
+        if level == self._beam_shown:
+            return True
+        if now < self._beam_next_try:
+            return True
+        on = level > 0.0
+        if on != self._flashlight:
+            ok = self._set_flashlight(on, level)
+        else:
+            ok = self._dim_flashlight(level)
+        if ok:
+            self._beam_shown = level
+        # A world that is not up yet is tried as a scene is.
+        self._beam_next_try = now + (BEAM_EVERY_S if ok else RETRY_S)
+        return ok
 
     def _carry_flashlight(self, tcp) -> None:
         """The flashlight at the grasp point, shining along the tool's +z."""
@@ -492,7 +553,11 @@ class TwinScene(Node):
     def _edit(self, r):
         rgba = (r.color.r, r.color.g, r.color.b, r.color.a)
         if r.action == 'flashlight':
-            if not self._set_flashlight(r.on):
+            # Block code's on (full) or off, at once. The slider's next move,
+            # or the next mission, takes it back (D-056).
+            self._beam_wanted = 1.0 if r.on else 0.0
+            self._beam_next_try = 0.0
+            if not self._show_beam(time.monotonic()):
                 return False, "The simulation isn't ready yet.", ''
             return True, f'The flashlight is {"on" if r.on else "off"}.', ''
         if r.action == 'restart':
@@ -635,6 +700,7 @@ class TwinScene(Node):
                 self._rebuild = False
             elif self._put_up(self._world.scene, now, self._world.added):
                 self._rebuild = False
+        self._show_beam(now)
         tcp, gap = self._tcp_and_gap()
         self._carry_flashlight(tcp)
         world = self._world

@@ -1,0 +1,227 @@
+# The flashlight
+
+> STATUS: MIXED, 2026-11-02. EMPIRICAL: the wiring lit the real flashlight
+> from a test sketch (section 2); the firmware compiles (section 3); the
+> relay, the driver and the GUI pass their tests, and the installed driver
+> ran end to end against a fake board (section 8). **NOT YET DONE: the
+> firmware flashed onto the board, the real light driven from the station,
+> and the twin's spotlight seen dimming in a running Gazebo.** Decision:
+> D-056 in `station-decisions.md`.
+
+## 0. Switching it on
+
+It is off until this machine has `~/.config/arm_station/flashlight.toml`:
+
+```toml
+# Where the flashlight's ESP32 is plugged in (D-056):
+# "local" for this machine's USB, "jetson" for the arm's (MYCOBOT_HOST, ros.env).
+board = "local"
+# The serial port. "auto" finds the one CP210x; with two, name it (section 7).
+device = "auto"
+```
+
+Then restart the station. `run_station.sh --check` says whether it found the
+file. Without it, the slider is still there and still lights the screen
+arm's spotlight (section 6), and nothing says the flashlight is missing.
+
+## 1. What it is
+
+A cheap three-AAA flashlight, its batteries out, wired to an ESP32 that dims
+it, for a mount on the arm (the user: it will be part of the camera mount,
+not yet in the GUI). The user asked for a slider in the GUI and "the usual
+log that says whether the flashlight is connected", and said one of the
+physical control panel's sliders will drive it too.
+
+```
+CONTROLS slider --/station/flashlight/level--> flashlight_driver --> flashlight_relay
+ (ui/flashlight.py)  Float32 0..1, latched          |              (here, or on the
+        |                                           |               Jetson over ssh)
+        +--> twin_scene's spotlight                 |                     |
+                                                    |                USB serial
+   MISSION LOG <--/station/flashlight/state---------+                     |
+                  String ONLINE / OFFLINE, latched         ESP32 -> 2N3904 -> LED
+```
+
+## 2. Wiring - EMPIRICAL (the user, 2026-11-02)
+
+The board is the ESP32 DevKit that was the magnet's (`88:57:21:b3:5c:84`,
+`ESP32-D0WD-V3` rev 3.1, read by esptool 2026-11-02). Labels as printed on
+the board (`docs/pinouts/README.md`): **D27**, **VIN** (the 5 V pin, not
+printed "5V") and **GND**, all on the edge with D25 and D26.
+
+| # | From | To |
+|---|---|---|
+| 1 | ESP32 **VIN** | flashlight + (centre contact) |
+| 2 | flashlight - (spring/case) | 2N3904 **C** |
+| 3 | 2N3904 **E** | ESP32 **GND** |
+| 4 | ESP32 **D27** | 4.7 kOhm, then 2N3904 **B** |
+| 5 | 10 kOhm | 2N3904 B to E (off while the board boots) |
+
+2N3904 legs, flat face toward you, legs down: E, B, C. The flashlight's own
+switch is left clicked on. Its - is **not** ground: if its case touches
+anything grounded, the light stays on whatever the PWM says.
+
+Why these: a low-side NPN switch; about 0.55 mA of base current from
+3.3 V through 4.7 kOhm, for an LED the user measured at 4.9 mA. **That 4.9 mA
+is suspect** - low for a flashlight, and a meter's mA range can hold an LED
+with no resistor of its own down. If the real current is tens of mA or
+more, the base resistor changes, and past about 150 mA the 2N3904 does too.
+VIN is USB's 5 V, not the batteries' 4.5 V, so the current may be higher
+than measured.
+
+**Seen working:** a test sketch (20 kHz PWM on GPIO27: full, off, half,
+dim, a fade) flashed 2026-11-02 and read on its serial port stepping
+through the pattern; the user: "seems to be working". The board was
+unplugged at 17:30:58 (kernel log), before the real firmware went on.
+
+## 3. Firmware - `firmware/flashlight/`
+
+A PlatformIO project; `platformio.ini` says how to flash it from the
+OptiPlex, at 115200 as for the magnet. Serial at 115200, one line each way:
+
+| In | Out |
+|---|---|
+| `LIGHT <0-255>` | `LIGHT <n> <ms>`, the PWM duty and the board's uptime |
+| `STATE` | the same, changing nothing |
+| anything else | nothing: ModemManager may probe a new port with `AT` |
+| (at start) | `FLASHLIGHT BOOT`, then `LIGHT 0 <ms>` |
+
+20 kHz, 8 bits, on GPIO27. GPIO25 and 26, the magnet's L298N inputs on
+this board, are held low. Compiled 2026-11-02 (276049 bytes of flash);
+**not yet flashed**: the board went before the upload. Until it is, the
+test sketch is on the board and the driver says it does not answer
+(`did not answer STATE - is the flashlight firmware (firmware/flashlight)
+on it?`). The magnet firmware is not on this board any more either
+(`electromagnet.md` s0).
+
+## 4. The driver and the relay
+
+`arm_hardware`'s `flashlight_driver` is the only thing that talks to the
+ESP32, through `flashlight_relay.py`, the same shape as the magnet's pair
+(D-037) and reusing its `RelayLink` and ssh command. `run_station.sh` starts
+it where `flashlight.toml` exists, with `-p config:=` that file, and
+`kill_sim.sh` stops it by name (`lib_sim_procs.sh`).
+
+- **ONLINE only once the ESP32 has answered, OFFLINE when a try fails or the
+  link is lost, and nothing before the first try ends.** So the log does not
+  say "no contact" at every start. A failure's reason goes to its log once,
+  not every retry (5 s): `${TMPDIR:-/tmp}/arm_station_flashlight.log`.
+- **The level is kept, unlike the magnet's command.** A magnet that switched
+  on when its link came back would surprise what is under it; a light coming
+  back to where its slider is surprises nobody. So after a lost link or a
+  board restart, the last level is sent again.
+- **Only the latest level goes**, at most every 50 ms: a dragged slider sends
+  dozens a second, and the board needs only where it stopped.
+- **The slider's level is not the duty.** duty = 255 x level^2.2, and
+  anything above 0 is at least 1. The 2.2 is ESTIMATED: the usual display
+  gamma, not measured on this LED.
+- **When the relay ends, the light goes out**, whatever ended it: stdin
+  closed (the driver stopping), its starter gone, or SIGTERM, SIGHUP or
+  SIGINT. Section 9 has why the relay, not the driver.
+- **With `board = "jetson"`**, every try fails while the arm is off, so it is
+  OFFLINE until the arm is on. Nothing is written on the Jetson: the relay
+  runs from memory, as the magnet's does; `er` is in `dialout` already
+  (`mycobot-hardware.md` undo row 21). Not yet run there.
+
+## 5. In the GUI
+
+**The slider** is under the sticks in the CONTROLS panel, in every mode,
+the full width of the stick column: "Flashlight", the bar, its level (OFF
+or a percentage), and "not connected" while the driver says OFFLINE.
+Unlike every stick and slider there, **it holds its value**: theirs centre
+because a stick left pushed leaves the arm moving, and a light left on
+moves nothing. So it is not in the scheme and **sends nothing on /joy**. No
+relayout, release, fold or hide changes it.
+
+**The MISSION LOG** says FLASHLIGHT CONNECTED (OK) and NO CONTACT WITH THE
+FLASHLIGHT (WARN), once per change (`health/codes.py`,
+`resources/student_logs.yaml`).
+
+**The physical control panel's slider**, when there is one: the seam is
+`ControlPanel.flashlight.set_level(level)`, which is what the mouse calls.
+Which of the panel's sliders is not decided (`control-panel.md`).
+
+Measured offscreen at the station's size (1260 x 350), Fly the hand, Point
+the head, One joint, Follow a path and Going home: the buttons stay beside
+the sticks and nothing scrolls; the slider's box is 876 x 46.
+
+## 6. The screen arm's spotlight
+
+`twin_scene` follows the same topic: a level above 0 puts the twin's
+spotlight up at that level, a change dims it in place, 0 takes it away. A
+dragged slider is followed at most five times a second (`BEAM_EVERY_S`).
+Block code's "turn the flashlight on/off" is full or dark, and **whichever
+came last wins**; a new mission gives the spotlight back to the slider (it
+used to switch the light off).
+
+It is dimmed by its colour, as the twin's sun is, through Gazebo's
+`light_config`, which replaces the whole light: so the light carries a name
+of its own (`scene_flashlight_beam`), and its shape is one table
+(`sim_scenes.FLASHLIGHT_SPOT`) that the SDF and the message both read. A
+test holds the message against the SDF. **Not yet seen in a running
+Gazebo**: whether `light_config` finds a light inside a model by its name.
+If it does not, the spotlight shows the level it was put up at and ignores
+changes until it is taken away and put up again.
+
+## 7. Known consequences, and open
+
+- **Two CP210x boards on one machine.** Both relays' `auto` take the one
+  CP210x, and refuse when there are two. The two boards' `/dev/serial/by-id`
+  names are the same (both `..._0001-if00-port0`), so `device` would have to
+  be a `/dev/serial/by-path` name. Only matters if the magnet's new board
+  shares a machine with this one.
+- **The magnet and the flashlight on this board together:** not possible
+  now. The magnet's firmware is not on it, and if Magnet is the TOOL while
+  `flashlight.toml` says this board, both relays open one port and read
+  each other's answers. The user: the magnet may get a board of its own,
+  "we will deal with that later".
+- The station closing puts the light out; SHUT DOWN does too (it closes the
+  station). Chosen by the session; the operator can overturn it. Tried with
+  the teardown's signals (section 8), not yet by closing a real station.
+
+## 8. Evidence (2026-11-02, the station host)
+
+```bash
+# in src/arm_hardware, snap env stripped
+python3 -m pytest -q test/          # -> 229 passed, 1 skipped
+# in src/arm_station, offscreen
+python3 -m pytest -v test/          # -> 2433 passed
+# in src/arm_gazebo
+python3 -m pytest -q test/          # -> 277 passed
+```
+
+The arm_station run came before the relay's going-dark change, which
+touched only arm_hardware.
+
+The installed `flashlight_driver`, started with `ros2 run ... -p config:=`
+a `flashlight.toml` naming a fake board's pty, on domain 91, localhost
+only: ONLINE heard; a published 0.5 reached the board as `LIGHT 55` within
+0.05 s, 1.0 as `LIGHT 255`; and after SIGTERM, both to the whole session and
+to the node alone (what `kill_sim.sh` sends), the board's last line was
+`LIGHT 0`.
+
+Negative controls, each a rule broken in a copy, its unbroken copy run
+first: every level sent at once, no resend after a board restart, the
+relay exiting without going dark (5 tests caught it), the dimmed light
+missing a field, and a new mission keeping block code's light: all caught.
+And `lib_sim_procs.sh` from HEAD misses a running `flashlight_driver`; the
+new one finds it.
+
+## 9. Lessons
+
+- **The end-to-end run found what the unit tests could not.** The driver put
+  the light out on its way down, and its test passed. Then the installed
+  node, stopped by SIGTERM to its whole session, left the light on: the
+  relay was killed in the same instant and the driver's `LIGHT 0` had
+  nowhere to go. A closed terminal's SIGHUP would reach both the same way
+  (not tried). The rule moved into the relay, which goes dark however it
+  ends.
+- **Closing a pty's master does not end it while a thread is blocked
+  reading it.** The fake board's reader thread kept the file open, so the
+  relay never saw its port fail, and a "lost board" test waited for an
+  OFFLINE that never came. A lost link is tested by killing the relay, which
+  is what a dropped ssh looks like.
+- **Count expectations were wrong twice, the files right both times**, each
+  stopped before writing: `arm_hardware/mycobot_(state_)?bridge` is in two
+  publisher patterns in `lib_sim_procs.sh`, not one; and a new attribute's
+  uses were miscounted. CLAUDE.md's rule held: suspect the count first.

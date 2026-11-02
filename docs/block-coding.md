@@ -406,7 +406,7 @@ is done.
 | set the [sky/ground] colour to (colour) | a sky, or ground, of any colour |
 | set the light to [day/sunset/night/dark] | the twin's sun and fill light; night is dark enough to need the flashlight |
 | set the light colour to (colour) | a light of any colour |
-| turn the flashlight [on/off] | a spotlight in the gripper, shining where it points |
+| turn the flashlight [on/off] | a spotlight in the gripper, shining where it points. Since D-056 (2026-11-02) the station's Flashlight slider lights the same spotlight: on is full, and whichever came last wins; a new mission goes back to the slider's level |
 | add a [normal/red/...] [thing] at forward (20) left (5) cm | a new thing from the catalogue, dropped onto whatever is there; named for its colour ("red block 2"), "normal" keeps its own colours |
 | move the [thing] to forward () left () cm | a block or stand to a new place; a stand takes what is on it along |
 | make the [thing] colour (colour) | any thing a new colour |

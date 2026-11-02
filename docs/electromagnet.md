@@ -9,6 +9,12 @@
 > been run from the icon on the real arm, and no magnet has been connected.**
 > Decision: D-037 in `station-decisions.md`.
 
+**2026-11-02: this board is the flashlight's now (D-056).** The ESP32
+named in section 1 (`88:57:21:b3:5c:84`) was flashed with a flashlight test
+sketch and is meant for `firmware/flashlight/`; the magnet firmware is not
+on it. The user: the magnet may get a board of its own, "we will deal with
+that later". `docs/flashlight.md`.
+
 ## 0. The ESP32 route is the BACKUP (2026-10-14)
 
 > **ON HOLD, the same night** - the user: "lets hold off on this for now".

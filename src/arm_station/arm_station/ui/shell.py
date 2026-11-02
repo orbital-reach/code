@@ -10,6 +10,7 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (QMainWindow, QMessageBox, QSplitter,
                              QStackedWidget, QWidget)
 
+from arm_station import flashlight
 from arm_station.control import gamepad as gp
 from arm_station.health import codes
 from arm_station.lights import plan as lights_plan
@@ -121,6 +122,13 @@ CODE_EVENTS = {
     gp.LOST: (codes.CODE_DISCONNECTED, codes.WARN),
 }
 
+# The flashlight's ESP32 answering or not (D-056). Not answering is a WARN,
+# as the lights' silence is: its slider does nothing to the real light.
+FLASHLIGHT_EVENTS = {
+    flashlight.ONLINE: (codes.FLASHLIGHT_CONNECTED, codes.OK),
+    flashlight.OFFLINE: (codes.FLASHLIGHT_DISCONNECTED, codes.WARN),
+}
+
 
 class StationWindow(QMainWindow):
     """A window showing its splash until the stack reports ready.
@@ -184,6 +192,8 @@ class ShellController:
         # MISSION LOG that says so is on the ops window.
         self._log = self.ops_view.log_panel
         self.cameras_view.panel.camera_live_changed.connect(self._log_camera)
+        # What flashlight_driver last said, so a latched repeat is not logged.
+        self._flashlight_state = None
 
         # SHUT DOWN (D-025). The arm is asked through the control panel, as
         # TURN ARM OFF asks, and the cameras through their panel's signal.
@@ -278,6 +288,16 @@ class ShellController:
         line = CODE_EVENTS.get(event)
         if line is not None:
             self._log.note(codes.SUBSYSTEM_CODE, *line)
+
+    def note_flashlight(self, state: str) -> None:
+        """The flashlight's ESP32 began or stopped answering: to its slider,
+        and to the log when it changed."""
+        self.ops_view.control_panel.flashlight.set_state(state)
+        line = FLASHLIGHT_EVENTS.get(state)
+        if line is None or state == self._flashlight_state:
+            return
+        self._flashlight_state = state
+        self._log.note(codes.SUBSYSTEM_FLASHLIGHT, *line)
 
     def note_code_mode(self, on: bool) -> None:
         """BLOCK CODE was switched on or off (D-050)."""

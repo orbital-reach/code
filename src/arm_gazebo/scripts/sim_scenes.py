@@ -1460,24 +1460,48 @@ EDIT_HEIGHT = 0.40
 MAX_ADDED = 20
 
 FLASHLIGHT_NAME = 'flashlight'
+# The light's own name. twin_scene dims it in place by this name (Gazebo's
+# light_config), so no other name in the world may be the same; the model's
+# is not enough.
+FLASHLIGHT_LIGHT = MODEL_PREFIX + 'flashlight_beam'
+# Full brightness. The station's flashlight slider (D-056) scales the
+# colour, as the twin's sun is dimmed, by its colour.
+FLASHLIGHT_COLOUR = (1.0, 0.95, 0.8)
+FLASHLIGHT_SPECULAR = 0.3
+# The beam's shape: the SDF below and twin_scene's light_config both send
+# these, because Gazebo replaces the whole light with what it is sent.
+FLASHLIGHT_SPOT = {'range': 2.0, 'constant': 0.3, 'linear': 0.5,
+                   'quadratic': 2.0, 'inner_angle': 0.25, 'outer_angle': 0.45,
+                   'falloff': 1.0}
 
 
-def flashlight_sdf(name: str) -> str:
+def flashlight_colours(level: float) -> tuple:
+    """The beam's diffuse and specular rgb at a level from 0 to 1."""
+    level = max(0.0, min(1.0, float(level)))
+    return (tuple(level * c for c in FLASHLIGHT_COLOUR),
+            (level * FLASHLIGHT_SPECULAR,) * 3)
+
+
+def flashlight_sdf(name: str, level: float = 1.0) -> str:
     """A spot light in a model of its own, shining along its +z.
 
     Moved to the grasp point every tick, so it shines where the gripper
     points. A light inside a model moves with it when the model is moved
     (tried in a twin, 2026-10-28).
     """
+    diffuse, specular = flashlight_colours(level)
+    s = FLASHLIGHT_SPOT
     return (f'<?xml version="1.0"?><sdf version="1.9"><model name="{name}">'
             '<static>false</static><link name="link"><gravity>false</gravity>'
-            '<light type="spot" name="beam"><cast_shadows>true</cast_shadows>'
-            '<diffuse>1 0.95 0.8 1</diffuse><specular>0.3 0.3 0.3 1</specular>'
-            '<attenuation><range>2</range><constant>0.3</constant>'
-            '<linear>0.5</linear><quadratic>2</quadratic></attenuation>'
+            f'<light type="spot" name="{FLASHLIGHT_LIGHT}"><cast_shadows>true</cast_shadows>'
+            f'<diffuse>{_colour(diffuse + (1.0,))}</diffuse>'
+            f'<specular>{_colour(specular + (1.0,))}</specular>'
+            f'<attenuation><range>{s["range"]:g}</range><constant>{s["constant"]:g}</constant>'
+            f'<linear>{s["linear"]:g}</linear><quadratic>{s["quadratic"]:g}</quadratic></attenuation>'
             '<direction>0 0 1</direction>'
-            '<spot><inner_angle>0.25</inner_angle><outer_angle>0.45</outer_angle>'
-            '<falloff>1</falloff></spot><intensity>1</intensity></light>'
+            f'<spot><inner_angle>{s["inner_angle"]:g}</inner_angle>'
+            f'<outer_angle>{s["outer_angle"]:g}</outer_angle>'
+            f'<falloff>{s["falloff"]:g}</falloff></spot><intensity>1</intensity></light>'
             '</link></model></sdf>')
 
 

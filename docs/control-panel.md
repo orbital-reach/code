@@ -105,6 +105,7 @@ says: the switch puts its own mode back at once.
 | Pot 1 | The station host's output volume | The `sound` node owns the speakers (D-033) | A volume request the sound node applies to the output device (`wpctl set-volume @DEFAULT_AUDIO_SINK@`), never to its own streams: WirePlumber remembers stream volumes (`sound.md`) |
 | Pot 2 | Speed, in three bands with some hysteresis | Absolute buttons 15-17 (D-022) | Re-asserted after a restart, because every start is Normal. D-022 rejected a continuous slider; three bands that press absolute buttons is what it chose |
 | Pot 3 | Undecided | none | Read and published, used by nothing yet |
+| A slider (which: open) | The flashlight's brightness (the user, 2026-11-02: "there is gonna be a slider on the control panel that controls flashlight brightness") | `ControlPanel.flashlight.set_level`, the on-screen slider's own call (D-056) | Not on `/joy`: the on-screen slider holds its level and publishes `/station/flashlight/level`. Not built |
 | Door sensor | L4 on, and the real arm freezes while the door is open (user, 2026-10-15); the screen arm keeps working. Works even when the panel is ignored | none | DOOR SENSOR OFF, a setting behind the PIN, switches its effect off when the sensor breaks (user, 2026-10-15). Wiring is a builder question. Call it `door`: "enclosure" already means the virtual walls (`/arm_teleop/enclosure`) |
 
 ### Outputs

@@ -2753,6 +2753,42 @@ use it, and what was measured: `docs/block-coding.md` s9.
 - [ ] The room's real lights from block code (s7 step 5): not designed; sound is done ("say ... out loud")
 - [ ] The real arm: the user's decision (s8)
 
+## The flashlight · `IN PROGRESS` 2026-11-02 (D-056)
+
+A flashlight for the arm, dimmed by an ESP32 through a 2N3904: a Flashlight
+slider under the sticks in CONTROLS, in every mode, that holds its level;
+FLASHLIGHT CONNECTED and NO CONTACT WITH THE FLASHLIGHT in the MISSION LOG;
+and the screen arm's spotlight following the same slider. Off until the
+station host has `~/.config/arm_station/flashlight.toml`. How to use it, the
+wiring, and what was measured: `docs/flashlight.md`.
+
+**Evidence, on the station host 2026-11-02**, with no real light driven by
+the station (`flashlight.md` s8 has the rest):
+
+```bash
+# snap env stripped, each from its package in src/
+python3 -m pytest -q test/   # arm_hardware -> 229 passed, 1 skipped
+python3 -m pytest -v test/   # arm_station, offscreen -> 2433 passed
+python3 -m pytest -q test/   # arm_gazebo -> 277 passed
+```
+
+The installed `flashlight_driver`, started as `run_station.sh` starts it,
+against a fake board on a private domain: ONLINE, a level of 0.5 reached the
+board as `LIGHT 55` within 0.05 s, and SIGTERM, to the session or to the node
+alone, left its last line `LIGHT 0`. That run found the light left on when
+the relay was killed with the driver; the relay now goes dark however it
+ends.
+
+- [x] The wiring lit the real flashlight from a test sketch (the user, 2026-11-02)
+- [x] Decision entry, stub committed first (D-056)
+- [x] Firmware, relay, driver, the slider, the log lines, the twin's spotlight; tested
+- [ ] `firmware/flashlight` flashed onto the board (it was unplugged before the upload)
+- [ ] `flashlight.toml` on the station host, and the real light from the slider
+- [ ] The twin's spotlight seen dimming in a running Gazebo (`flashlight.md` s6)
+- [ ] The board on the arm's Jetson (`board = "jetson"`)
+- [ ] One of the physical panel's sliders driving it (which one: open)
+- [ ] Its mount in the GUI, with the camera mount (the user: "more details to come")
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

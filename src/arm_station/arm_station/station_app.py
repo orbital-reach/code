@@ -353,6 +353,12 @@ def main(argv=None) -> int:
             bridge.publish_joy(axes, buttons)
         panel.joy_ready.connect(send_joy)
 
+        # The flashlight (D-056): its slider asks for a level, latched, which
+        # flashlight_driver and the twin's spotlight both follow; the driver
+        # says whether its ESP32 answers, to the slider and the MISSION LOG.
+        panel.flashlight.level_changed.connect(bridge.publish_flashlight_level)
+        bridge.flashlight_state_changed.connect(shell.note_flashlight)
+
         # The gamepad drives the panel, never /joy itself (D-027). It is told
         # what the arm reports exactly as the panel is.
         gamepad = None

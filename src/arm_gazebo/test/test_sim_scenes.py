@@ -1241,6 +1241,25 @@ def test_the_flashlight_is_a_spot_light_shining_along_z():
     assert [float(v) for v in light.find('direction').text.split()] == [0, 0, 1]
 
 
+def test_the_flashlight_is_dimmed_by_its_colour():
+    """The station's slider (D-056) scales the beam's colour, as the sun's is."""
+    assert ss.flashlight_colours(0.0) == ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    assert ss.flashlight_colours(1.0)[0] == ss.FLASHLIGHT_COLOUR
+    half = ss.flashlight_colours(0.5)[0]
+    assert half == pytest.approx(tuple(0.5 * c for c in ss.FLASHLIGHT_COLOUR))
+    assert ss.flashlight_colours(4.0) == ss.flashlight_colours(1.0)
+    light = ET.fromstring(ss.flashlight_sdf('m', 0.5)).find('model/link/light')
+    assert [float(v) for v in light.find('diffuse').text.split()][:3] == pytest.approx(half)
+
+
+def test_the_flashlights_light_has_a_name_of_its_own():
+    """twin_scene dims it by its name (light_config), so not the model's."""
+    sdf = ss.flashlight_sdf(ss.MODEL_PREFIX + ss.FLASHLIGHT_NAME)
+    light = ET.fromstring(sdf).find('model/link/light')
+    assert light.get('name') == ss.FLASHLIGHT_LIGHT
+    assert ss.FLASHLIGHT_LIGHT != ss.MODEL_PREFIX + ss.FLASHLIGHT_NAME
+
+
 def test_every_model_is_well_formed_sdf():
     scene = ss.load_scene(SCENES, 'block_stacking')
     light = ss.beacon(scene)

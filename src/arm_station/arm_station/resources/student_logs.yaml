@@ -328,6 +328,23 @@ CODE_DISCONNECTED:
     cannot move the arm. Ask a grown-up to restart the station.
   manual_page: 4
 
+FLASHLIGHT_CONNECTED:
+  title: "FLASHLIGHT CONNECTED"
+  detail: >-
+    The flashlight on the arm is answering. Slide Flashlight in the controls
+    to make it brighter or dimmer, or all the way to the left to switch it
+    off.
+  manual_page: 4
+
+FLASHLIGHT_DISCONNECTED:
+  title: "NO CONTACT WITH THE FLASHLIGHT"
+  detail: >-
+    The station cannot reach the flashlight on the arm, so the Flashlight
+    slider does not light it. Ask a grown-up to check its cable; if it is
+    plugged into the arm, the arm has to be switched on. It comes back by
+    itself once it answers.
+  manual_page: 4
+
 MISSION_STARTED:
   title: "MISSION: {mission}"
   detail: >-

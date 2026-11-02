@@ -29,6 +29,7 @@ from arm_station.cameras import tags as tag_views
 from arm_station.cameras import things as thing_views
 from arm_station.cameras.scene import SIM_SCENE_TOPIC
 from arm_station.control import joints as arm_joints
+from arm_station import flashlight
 from arm_station.health import codes
 from arm_station.health.assessment import Finding
 from arm_station.lights.node import POWER_TOPIC, scene_from, SCENE_TOPIC, STATE_TOPIC
@@ -154,6 +155,9 @@ class StationBridge(QObject):
     lights_state_changed = pyqtSignal(str)
     # The sound node's state, a sound/state.py code (D-033).
     sound_state_changed = pyqtSignal(str)
+    # flashlight_driver's: ONLINE / OFFLINE (D-056). Nothing where it does
+    # not run, which is wherever there is no flashlight.toml.
+    flashlight_state_changed = pyqtSignal(str)
     # The rest pose (D-035): whether teleop has a park pose for what is
     # fitted, and what it answered SET REST POSE (cartesian_teleop's
     # PARK_RESULTS).
@@ -341,6 +345,14 @@ class StationBridge(QObject):
             String, SOUND_STATE_TOPIC,
             lambda msg: self.sound_state_changed.emit(str(msg.data)), LATCHED)
         self._attention_pub = self._node.create_publisher(Bool, ATTENTION_TOPIC, LATCHED)
+        # The flashlight (D-056). The level is LATCHED, for the lights'
+        # reason: it is state, and a driver or twin started later must find
+        # the slider where it is.
+        self._flashlight_pub = self._node.create_publisher(
+            Float32, flashlight.LEVEL_TOPIC, LATCHED)
+        self._node.create_subscription(
+            String, flashlight.STATE_TOPIC,
+            lambda msg: self.flashlight_state_changed.emit(str(msg.data)), LATCHED)
         # The open mission's simulation scene (D-038). LATCHED, like the
         # song: it is state, and a twin started later has to find it.
         self._sim_scene_pub = self._node.create_publisher(String, SIM_SCENE_TOPIC, LATCHED)
@@ -673,6 +685,12 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._attention_pub.publish(Bool(data=bool(wanted)))
+
+    def publish_flashlight_level(self, level: float) -> None:
+        """How bright the flashlight should be, 0 dark to 1 full (D-056)."""
+        if self._node is None:
+            return
+        self._flashlight_pub.publish(Float32(data=float(level)))
 
     def publish_code_enabled(self, on: bool) -> None:
         """BLOCK CODE on or off (D-050), latched for block_bridge."""

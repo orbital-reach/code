@@ -1,0 +1,220 @@
+"""
+flashlight_relay, run as the real subprocess against a fake ESP32 on a pty.
+
+The relay may run on the arm's Jetson, so two of these guard promises made
+about that machine rather than behaviour, as test_magnet_relay.py's do: that
+it writes nothing (docs/mycobot-hardware.md section 1) and that it parses as
+Python 3.8, the Jetson's /usr/bin/python3. And a third, that it imports
+nothing of this package's: over ssh it is the whole program.
+"""
+import ast
+import pathlib
+import queue
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+from fake_flashlight import FakeFlashlight
+import pytest
+
+RELAY = pathlib.Path(__file__).resolve().parents[1] / 'arm_hardware' \
+    / 'flashlight_relay.py'
+
+
+class Relay:
+    """The relay as a child process, its stdout read into a queue."""
+
+    def __init__(self, *args):
+        self.proc = subprocess.Popen(
+            [sys.executable, '-u', str(RELAY), *args],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+            bufsize=1)
+        self.lines = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for line in self.proc.stdout:
+            self.lines.put(line.rstrip('\n'))
+        self.proc.stdout.close()
+
+    def next_line(self, timeout=5.0):
+        try:
+            return self.lines.get(timeout=timeout)
+        except queue.Empty:
+            raise AssertionError(f'no line from the relay in {timeout} s')
+
+    def expect(self, prefix, timeout=5.0):
+        line = self.next_line(timeout)
+        assert line.startswith(prefix), (prefix, line)
+        return line
+
+    def send(self, text):
+        self.proc.stdin.write(text + '\n')
+        self.proc.stdin.flush()
+
+    def stop(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait(timeout=5)
+        try:
+            self.proc.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
+
+
+@pytest.fixture
+def board():
+    fake = FakeFlashlight()
+    yield fake
+    fake.close()
+
+
+@pytest.fixture
+def relay(board):
+    live = Relay('--device', board.device)
+    live.expect('RELAY READY')
+    live.expect('LIGHT 0 ')
+    yield live
+    live.stop()
+
+
+def test_it_says_ready_only_after_the_esp32_answered(board, relay):
+    assert board.received[0] == 'STATE'
+
+
+def test_a_level_reaches_the_board_and_its_answer_comes_back(board, relay):
+    relay.send('LIGHT 128')
+    relay.expect('LIGHT 128 ')
+    assert board.level == 128
+    relay.send('LIGHT 0')
+    relay.expect('LIGHT 0 ')
+    assert board.level == 0
+
+
+@pytest.mark.parametrize('command', ['AT+CMEE=1', 'LIGHT 256', 'LIGHT -1',
+                                     'LIGHT', 'LIGHT 12 3', 'ON'])
+def test_anything_but_a_level_or_state_is_refused_not_passed_on(board, relay,
+                                                                command):
+    relay.send(command)
+    relay.expect('RELAY ERROR refused')
+    relay.send('STATE')
+    relay.expect('LIGHT 0 ')
+    assert command not in board.received
+
+
+def test_a_reboot_is_passed_on(board, relay):
+    relay.send('LIGHT 200')
+    relay.expect('LIGHT 200 ')
+    board.reboot()
+    relay.expect('FLASHLIGHT BOOT')
+    relay.expect('LIGHT 0 ')
+
+
+def test_it_exits_when_stdin_closes(relay):
+    relay.proc.stdin.close()
+    assert relay.proc.wait(timeout=5) == 0
+
+
+def wait_for(condition, timeout=5.0):
+    end = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < end, f'not true within {timeout} s'
+        time.sleep(0.02)
+
+
+def test_it_puts_the_light_out_when_stdin_closes(board, relay):
+    relay.send('LIGHT 200')
+    relay.expect('LIGHT 200 ')
+    relay.proc.stdin.close()
+    assert relay.proc.wait(timeout=5) == 0
+    wait_for(lambda: board.level == 0)
+
+
+@pytest.mark.parametrize('signum', [signal.SIGTERM, signal.SIGHUP, signal.SIGINT])
+def test_it_puts_the_light_out_when_signalled(board, relay, signum):
+    """
+    The station's teardown may reach the relay before the driver.
+
+    SIGTERM to the whole session did, end to end (2026-11-02); a closed
+    terminal's SIGHUP would reach both too, not tried.
+    """
+    relay.send('LIGHT 200')
+    relay.expect('LIGHT 200 ')
+    relay.proc.send_signal(signum)
+    assert relay.proc.wait(timeout=5) == 0
+    wait_for(lambda: board.level == 0)
+
+
+def test_a_board_that_never_answers_is_named_not_waited_on_forever():
+    fake = FakeFlashlight(silent=True)
+    try:
+        live = Relay('--device', fake.device, '--answer-timeout', '0.5')
+        line = live.expect('RELAY ERROR')
+        assert 'did not answer' in line and 'firmware/flashlight' in line
+        assert live.proc.wait(timeout=5) == 4
+    finally:
+        fake.close()
+
+
+def test_a_missing_port_says_so_and_exits():
+    live = Relay('--device', '/dev/no-such-flashlight')
+    assert 'cannot open the ESP32' in live.expect('RELAY ERROR')
+    assert live.proc.wait(timeout=5) == 3
+
+
+def test_it_writes_nothing():
+    """No file is opened or logged to: the Jetson must be left as it was."""
+    tree = ast.parse(RELAY.read_text())
+    calls = [node.func for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    builtin_opens = [f for f in calls
+                     if isinstance(f, ast.Name) and f.id == 'open']
+    assert builtin_opens == []
+    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+    for forbidden in ('logging', 'tempfile', 'shutil'):
+        assert forbidden not in names, forbidden
+    attributes = {f.attr for f in calls if isinstance(f, ast.Attribute)}
+    for forbidden in ('remove', 'unlink', 'makedirs', 'mkdir', 'rename',
+                      'write_text', 'write_bytes'):
+        assert forbidden not in attributes, forbidden
+
+
+def test_it_imports_only_the_standard_library_and_pyserial():
+    """Sent over ssh it is the whole program: nothing of arm_hardware's."""
+    tree = ast.parse(RELAY.read_text())
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name.split('.')[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            imported.add((node.module or '').split('.')[0])
+    assert imported <= {'argparse', 'glob', 'os', 're', 'signal', 'sys',
+                        'threading', 'time', 'serial'}, imported
+
+
+def test_opening_the_port_leaves_dtr_and_rts_alone():
+    """Clearing them reset the magnet's board on every open (2026-10-13)."""
+    sys.path.insert(0, str(RELAY.parent))
+    import flashlight_relay
+
+    class Recorder:
+        def __init__(self):
+            object.__setattr__(self, 'set', {})
+
+        def __setattr__(self, name, value):
+            self.set[name] = value
+
+        def open(self):                    # noqa: A003 - pyserial's name
+            self.set['opened'] = True
+
+    class FakeSerialModule:
+        Serial = Recorder
+
+    port = flashlight_relay.open_port('/dev/ttyUSB9', FakeSerialModule)
+    assert port.set.get('opened')
+    assert 'dtr' not in port.set and 'rts' not in port.set, port.set
+
+
+def test_it_parses_as_python_3_8():
+    ast.parse(RELAY.read_text(), feature_version=(3, 8))

@@ -46,15 +46,15 @@ BACKENDS = ('fake', 'jetson', 'local')
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
-def relay_source():
-    """Return the relay's own text, as sent to the Jetson."""
-    with open(magnet_relay.__file__, 'rb') as f:
+def relay_source(relay=magnet_relay):
+    """Return a relay's own text, as sent to the Jetson; the magnet's unless named."""
+    with open(relay.__file__, 'rb') as f:
         return f.read()
 
 
-def jetson_argv(user, host, device, connect_timeout=5):
+def jetson_argv(user, host, device, connect_timeout=5, relay=magnet_relay):
     """Return the ssh command that runs the relay on the Jetson, writing nothing."""
-    code = base64.b64encode(relay_source()).decode('ascii')
+    code = base64.b64encode(relay_source(relay)).decode('ascii')
     remote = ("/usr/bin/python3 -u -c 'import base64,sys;"
               "exec(base64.b64decode(sys.argv.pop(1)))' "
               f'{code} --device {shlex.quote(device)}')
@@ -66,9 +66,9 @@ def jetson_argv(user, host, device, connect_timeout=5):
             f'{user}@{host}', remote]
 
 
-def local_argv(device):
+def local_argv(device, relay=magnet_relay):
     """Return the command that runs the relay on this machine."""
-    return [sys.executable, '-u', magnet_relay.__file__, '--device', device]
+    return [sys.executable, '-u', relay.__file__, '--device', device]
 
 
 def parse_state(line):

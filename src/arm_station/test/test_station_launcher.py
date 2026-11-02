@@ -529,6 +529,20 @@ def test_the_reaper_knows_the_tag_detectors(tmp_path):
         node.wait()
 
 
+def test_the_reaper_knows_the_flashlight_driver(tmp_path):
+    """run_station.sh starts it with `ros2 run` too (D-056), from arm_hardware."""
+    node_path = (tmp_path / 'install' / 'arm_hardware' / 'lib' / 'arm_hardware'
+                 / 'flashlight_driver')
+    node_path.parent.mkdir(parents=True)
+    node_path.write_text('import time\ntime.sleep(60)\n')
+    node = subprocess.Popen(['python3', str(node_path)])
+    try:
+        assert node.pid in reaper_matches()
+    finally:
+        node.kill()
+        node.wait()
+
+
 def test_the_reaper_knows_the_tag_localiser(tmp_path):
     """run_station.sh starts it with `ros2 run` too (D-053)."""
     node_path = tmp_path / 'install' / 'arm_vision' / 'lib' / 'arm_vision' / 'tag_objects'

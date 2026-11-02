@@ -44,6 +44,7 @@ from arm_station.control import scheme as sch
 from arm_station.power import arm_sequence as arm_power
 from arm_station.control.contract import JoyFrame
 from arm_station.ui import controls as ctl
+from arm_station.ui.flashlight import FlashlightControl
 from arm_station.ui import pin_dialog
 from arm_station.ui.expandable import UNLIMITED_HEIGHT
 
@@ -358,6 +359,19 @@ class ControlPanel(QFrame):
         self.buttons_layout.setContentsMargins(0, 0, 0, 0)
         self.buttons_layout.setSpacing(12)
 
+        # The flashlight's slider (D-056), under the sticks in every mode.
+        # Not from the scheme and not on /joy: it holds its level where the
+        # sticks centre (ui/flashlight.py), so no relayout touches it. A
+        # mode with no sticks hides the sticks zone, not this column.
+        self.flashlight = FlashlightControl()
+        self.left_zone = QWidget()
+        self.left_zone.setObjectName('controlZone')
+        left_layout = QVBoxLayout(self.left_zone)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(GROUP_GAP)
+        left_layout.addWidget(self.sticks_zone, 1)
+        left_layout.addWidget(self.flashlight, 0, Qt.AlignTop)
+
         # Side by side, the zones are one row as tall as the taller (the
         # buttons, usually), and the stick boxes stretch to it: the panel's
         # contents end on one line instead of a ragged edge. The stretch
@@ -365,7 +379,7 @@ class ControlPanel(QFrame):
         self.zones = QBoxLayout(QBoxLayout.LeftToRight)
         self.zones.setContentsMargins(0, 0, 0, 0)
         self.zones.setSpacing(ZONE_SPACING)
-        self.zones.addWidget(self.sticks_zone, 1)
+        self.zones.addWidget(self.left_zone, 1)
         self.zones.addWidget(self.buttons_zone, 0)
 
         body = QWidget()
@@ -787,8 +801,8 @@ class ControlPanel(QFrame):
         narrows the room further, and going beside takes it away.
         """
         room = self.scroll.viewport().width() - 4    # the body's margins
-        sticks = (0 if self.sticks_zone.isHidden()
-                  else self.sticks_zone.minimumSizeHint().width() + ZONE_SPACING)
+        # The sticks, or with none in this mode the flashlight alone.
+        sticks = self.left_zone.minimumSizeHint().width() + ZONE_SPACING
         beside = room - sticks >= BUTTONS_WIDTH
         self.zones.setDirection(
             QBoxLayout.LeftToRight if beside else QBoxLayout.TopToBottom)

@@ -261,3 +261,115 @@ def test_no_twin_scene_method_is_hidden_by_an_attribute():
                   if isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name)
                   and t.value.id == 'self'}
     assert not methods & attributes, methods & attributes
+
+
+# --- the spotlight follows the station's flashlight slider (D-056) ---------
+
+ts = _load('twin_scene')
+
+
+class Beam:
+    """A TwinScene with only the spotlight's parts: its real methods, and
+    Gazebo's put up, dim and take away recorded instead of sent."""
+
+    _show_beam = ts.TwinScene._show_beam
+    _on_flashlight_level = ts.TwinScene._on_flashlight_level
+    _on_scene = ts.TwinScene._on_scene
+
+    def __init__(self):
+        self._flashlight = False
+        self._slider_level = 0.0
+        self._beam_wanted = 0.0
+        self._beam_shown = 0.0
+        self._beam_next_try = 0.0
+        self._wanted = ''
+        self._next_try = 0.0
+        self.calls = []
+
+    def _set_flashlight(self, on, level=1.0):
+        self.calls.append(('put up', level) if on else ('take away',))
+        self._flashlight = on
+        return True
+
+    def _dim_flashlight(self, level):
+        self.calls.append(('dim', level))
+        return True
+
+    def slide(self, level):
+        from std_msgs.msg import Float32
+        self._on_flashlight_level(Float32(data=level))
+
+
+def test_the_slider_puts_the_spotlight_up_dims_it_and_takes_it_away():
+    beam = Beam()
+    beam.slide(0.4)
+    beam._show_beam(0.0)
+    beam.slide(0.6)
+    beam._show_beam(1.0)
+    beam.slide(0.0)
+    beam._show_beam(2.0)
+    assert beam.calls == [('put up', pytest.approx(0.4)), ('dim', pytest.approx(0.6)),
+                          ('take away',)]
+
+
+def test_a_dragged_slider_is_followed_a_few_times_a_second_to_where_it_stops():
+    beam = Beam()
+    beam.slide(0.2)
+    beam._show_beam(0.0)
+    for i, level in enumerate((0.3, 0.4, 0.5, 0.6)):
+        beam.slide(level)
+        beam._show_beam(0.01 * (i + 1))      # all inside BEAM_EVERY_S
+    beam._show_beam(ts.BEAM_EVERY_S)
+    assert beam.calls == [('put up', pytest.approx(0.2)), ('dim', pytest.approx(0.6))]
+
+
+def test_another_mission_gives_the_spotlight_back_to_the_slider():
+    """Block code's on is full; leaving its mission goes back to the slider."""
+    from std_msgs.msg import String
+    beam = Beam()
+    beam.slide(0.3)
+    beam._beam_wanted = 1.0                  # what block code's on sets
+    beam._show_beam(0.0)
+    beam._on_scene(String(data='another_mission'))
+    beam._show_beam(1.0)
+    assert beam.calls == [('put up', 1.0), ('dim', pytest.approx(0.3))]
+
+
+def test_the_spotlight_is_dimmed_as_the_light_it_was_put_up_as():
+    """light_config replaces the whole light, so what twin_scene sends must
+    be the spawned SDF's light at the new level, its name and shape too."""
+    from gz.msgs10.light_pb2 import Light
+    sent = []
+
+    class Stand:
+        _msgs = {'Light': Light, 'Boolean': None}
+
+        def _request(self, service, message, request_type, response_type):
+            sent.append((service, message))
+            return True
+
+    assert ts.TwinScene._dim_flashlight(Stand(), 0.5)
+    service, light = sent[0]
+    assert service == 'light_config'
+    sdf = ET.fromstring(ts.sim_scenes.flashlight_sdf('m', 0.5)).find('model/link/light')
+
+    def numbers(element):
+        return [float(v) for v in element.text.split()]
+
+    assert light.name == sdf.get('name')
+    assert light.type == Light.SPOT and sdf.get('type') == 'spot'
+    assert light.cast_shadows == (sdf.find('cast_shadows').text == 'true')
+    assert [light.diffuse.r, light.diffuse.g, light.diffuse.b,
+            light.diffuse.a] == pytest.approx(numbers(sdf.find('diffuse')))
+    assert [light.specular.r, light.specular.g, light.specular.b,
+            light.specular.a] == pytest.approx(numbers(sdf.find('specular')))
+    assert [light.direction.x, light.direction.y,
+            light.direction.z] == pytest.approx(numbers(sdf.find('direction')))
+    att, spot = sdf.find('attenuation'), sdf.find('spot')
+    assert [light.range, light.attenuation_constant, light.attenuation_linear,
+            light.attenuation_quadratic] == pytest.approx(
+        [float(att.find(k).text) for k in ('range', 'constant', 'linear', 'quadratic')])
+    assert [light.spot_inner_angle, light.spot_outer_angle,
+            light.spot_falloff] == pytest.approx(
+        [float(spot.find(k).text) for k in ('inner_angle', 'outer_angle', 'falloff')])
+    assert light.intensity == pytest.approx(float(sdf.find('intensity').text))

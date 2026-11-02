@@ -3206,4 +3206,66 @@ minute, 2026-10-13).
 force-quit and owns the plugs (then this window would ask it instead).
 
 ### D-056 · A flashlight on the arm: its own ESP32 and driver, a brightness slider in CONTROLS, and the twin's spotlight following it
-*2026-11-02. Stub, claimed before the code cites it; the entry follows.*
+*2026-11-02. Built and tested against a fake board, and the installed driver
+run end to end against it; the wiring lit the real flashlight from a test
+sketch. Not yet: the firmware on the board, the real light from the station,
+the twin's spotlight dimming in a running Gazebo. `docs/flashlight.md` is the
+working record.*
+
+The user: "i think there is gonna be a slider on the control panel that
+controls flashlight brightness -- keep that in mind. for now, can you add a
+slider in the gui that controls the flashlight brightness, as well as the
+usual log that says whether the flashlight is connected/online or not".
+The flashlight is a cheap one, its LED dimmed through a 2N3904 by an ESP32
+(the magnet's board, D-037), for a mount that "will be a part of the camera
+mount. more details to come".
+
+**Decided:**
+- **Its own firmware, relay and driver, not the magnet's.** The user: "dont
+  count on this board being used for the magnet later -- my group member
+  might be using another baord for magnet later. we will deal with that
+  later." `firmware/flashlight/`, `arm_hardware`'s `flashlight_relay.py`
+  and `flashlight_driver`, the same shape as the magnet's and reusing its
+  link and ssh command.
+- **Where the board is, a setting per machine.** The user: "i think plugged
+  into jetson, but i could be wrong." `~/.config/arm_station/flashlight.toml`
+  says `board = "local"` or `"jetson"`; without it nothing starts.
+- **Not tied to the TOOL.** Its mount is not in the GUI yet; it runs
+  whatever is on the flange.
+- **A slider in the CONTROLS panel**, under the sticks in every mode (the
+  user's pick of three places). **It holds its level and is not on /joy**:
+  the sticks centre because a stick left pushed moves the arm, and a light
+  moves nothing. So it publishes `/station/flashlight/level` itself,
+  latched. Invariant 4 (the /joy rule) is about driving the arm; this is
+  not that.
+- **The physical panel's slider will move the on-screen one**, through
+  `ControlPanel.flashlight.set_level`, the panel feeding the GUI as it does
+  for everything else (D-047). Which slider is not decided.
+- **The log**: FLASHLIGHT CONNECTED and NO CONTACT WITH THE FLASHLIGHT, once
+  per change, from the driver's ONLINE / OFFLINE, which is only ever what
+  the ESP32 answered or failed to.
+- **The level is kept and sent again** after a lost link or a restart, where
+  the magnet drops a command: a light coming back where its slider is
+  surprises nobody. Chosen by the session.
+- **The light goes out when the station closes**, by the relay going dark
+  however it ends. Chosen by the session.
+- **The screen arm's spotlight follows the slider too** (the user: yes).
+  Block code's on/off shares it, whichever came last winning; a new mission
+  gives it back to the slider.
+
+**Rejected:**
+- A `/joy` axis: every input there is read as a level the source re-sends,
+  and the panel releases its axes on every relayout, fold and hide, which
+  would put the light out each time.
+- One firmware for the magnet and the flashlight on this board: the user
+  expects the magnet to move to another board.
+
+**Known consequence:** two CP210x boards on one machine need `device` named
+by path (their by-id names are the same), and Magnet as the TOOL with this
+board in `flashlight.toml` would have two relays on one port.
+
+**Would be overturned by:** the physical panel wanting the flashlight on a
+button rather than a slider; the camera mount (or the magnet's new board)
+taking the flashlight's ESP32 for something else; Gazebo's `light_config`
+not finding a light inside a model, which would mean dimming the twin's
+spotlight by putting it up again.
