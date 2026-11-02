@@ -67,6 +67,119 @@ def test_returns_outside_the_lidars_range_are_dropped(cb):
     assert len(pts) == 1
 
 
+# --- the beams, for students to see ------------------------------------------
+
+def beams(cb, m, ray_every=1, fan_every=1):
+    """Return beam_geometry's (rays, fan) for a LaserScan."""
+    return cb.beam_geometry(m.ranges, m.angle_min, m.angle_increment,
+                            m.range_min, m.range_max, ray_every, fan_every)
+
+
+def every_beam(r=1.0, count=360):
+    """Return a scan where every beam came back at `r`."""
+    return scan(*[(i * 360 / count - 180, r) for i in range(count)],
+                count=count)
+
+
+def test_each_ray_runs_from_the_lidar_to_its_return(cb):
+    rays, _ = beams(cb, scan((0, 1.0), (90, 0.5)))
+    got = sorted(tuple(map(tuple, np.round(rays[i:i + 2], 6)))
+                 for i in range(0, len(rays), 2))
+    assert got == [((0, 0, 0), (0.0, 0.5, 0.0)), ((0, 0, 0), (1.0, 0.0, 0.0))]
+
+
+def test_rays_are_counted_from_straight_ahead(cb):
+    rays, _ = beams(cb, every_beam(), ray_every=10)
+    ends = rays[1::2]
+    assert len(ends) == 36
+    assert any(np.allclose(e, (1.0, 0.0, 0.0)) for e in ends)
+
+
+def test_ray_every_zero_draws_no_rays_but_keeps_the_fan(cb):
+    rays, fan = beams(cb, every_beam(), ray_every=0)
+    assert len(rays) == 0 and len(fan) == 3 * 360
+
+
+def test_the_fan_wraps_round_a_whole_circle(cb):
+    _, fan = beams(cb, every_beam())
+    assert len(fan) == 3 * 360
+    # The last beam (179 deg) and the first (-180) make the triangle behind.
+    last = (math.cos(math.radians(179)), math.sin(math.radians(179)), 0)
+    assert any(np.allclose(fan[i + 1], last) and np.allclose(fan[i + 2], (-1, 0, 0))
+               for i in range(0, len(fan), 3))
+
+
+def test_a_part_circle_does_not_wrap(cb):
+    m = every_beam()
+    m.ranges = m.ranges[:180]
+    _, fan = beams(cb, m)
+    assert len(fan) == 3 * 179
+
+
+def test_a_beam_with_nothing_back_leaves_a_gap(cb):
+    m = every_beam()
+    m.ranges[180] = math.inf       # straight ahead
+    rays, fan = beams(cb, m)
+    assert len(fan) == 3 * 358 and len(rays) == 2 * 359
+    assert not any(np.allclose(e, (1.0, 0.0, 0.0)) for e in rays[1::2])
+
+
+def test_a_coarser_fan_joins_every_other_beam_from_straight_ahead(cb):
+    _, fan = beams(cb, every_beam(), fan_every=2)
+    assert len(fan) == 3 * 180
+    assert any(np.allclose(e, (1.0, 0.0, 0.0)) for e in fan[1::3])
+    m = every_beam()
+    m.ranges[181] = math.inf       # a beam the fan skips: no gap
+    assert len(beams(cb, m, fan_every=2)[1]) == 3 * 180
+    m.ranges[180] = math.inf       # one it joins: the two either side go
+    assert len(beams(cb, m, fan_every=2)[1]) == 3 * 178
+
+
+def test_a_coarser_fan_that_cannot_meet_itself_does_not_wrap(cb):
+    _, fan = beams(cb, every_beam(), fan_every=7)   # 360 is not 7s
+    assert len(fan) == 3 * (len(range(180 % 7, 360, 7)) - 1)
+
+
+def test_the_fan_lies_in_the_scan_plane_out_to_the_returns(cb):
+    m = scan((0, 1.0), (1, 0.5), (2, 0.8), (40, 2.0))
+    rays, fan = beams(cb, m)
+    assert len(fan) == 3 * 2                   # 0-1 and 1-2; 40 stands alone
+    assert np.allclose(fan[0::3], 0) and np.allclose(fan[:, 2], 0)
+    assert np.isclose(np.linalg.norm(fan, axis=1).max(), 1.0)
+    assert np.isclose(np.linalg.norm(rays, axis=1).max(), 2.0)
+
+
+def test_the_beam_markers_follow_the_lidar_and_fade_when_scans_stop(cb):
+    rays, fan = beams(cb, scan((0, 1.0), (1, 1.0)))
+    sent = cb.beam_markers(rays, fan, 'lidar_link', 0.5)
+    by_ns = {m.ns: m for m in sent.markers}
+    assert set(by_ns) == {'lidar_fan', 'lidar_rays'}
+    for m in sent.markers:
+        assert m.header.frame_id == 'lidar_link'
+        assert m.header.stamp.sec == 0 and m.header.stamp.nanosec == 0
+        assert m.frame_locked
+        assert (m.lifetime.sec, m.lifetime.nanosec) == (0, 500000000)
+    assert 0 < by_ns['lidar_fan'].color.a < 1  # see-through
+
+
+def test_the_fan_shows_from_either_side(cb):
+    # RViz draws a triangle from one side only; the fan goes out both ways.
+    _, fan = beams(cb, scan((0, 1.0), (1, 1.0)))
+    (sent,) = [m for m in cb.beam_markers(np.zeros((0, 3)), fan,
+                                          'lidar_link', 0.5).markers
+               if m.ns == 'lidar_fan']
+    pts = [(p.x, p.y, p.z) for p in sent.points]
+    assert len(pts) == 6
+    assert np.allclose(pts[3:], pts[2::-1])
+
+
+def test_nothing_back_deletes_the_markers_rather_than_send_them_empty(cb):
+    from visualization_msgs.msg import Marker
+    rays, fan = beams(cb, scan())
+    sent = cb.beam_markers(rays, fan, 'lidar_link', 0.5)
+    assert [m.action for m in sent.markers] == [Marker.DELETE] * 2
+
+
 # --- placing it ---------------------------------------------------------------
 
 def test_no_rotation_is_the_identity(cb):
@@ -264,6 +377,9 @@ def bare_node(cb, buffer, still=True, fresh=True):
                                        fresh_s=1.0)
     node.tf_buffer = buffer
     node.cloud_pub, node.live_pub = FakePub(), FakePub()
+    node.beams_pub = FakePub()
+    node.ray_every, node.fan_every, node.beam_lifetime_s = 10, 2, 0.6
+    node.beam_period_s, node.beams_sent_at = 0.2, None
     node.said_full = False
     node.still_only = True
     logger = FakeLogger()
@@ -309,6 +425,31 @@ def test_a_stale_pose_places_nothing_not_even_live(cb):
     node.on_scan(scan((0, 1.0)))
     assert node.live_pub.sent == [] and len(node.cloud.array()) == 0
     assert '/joint_states' in node.get_logger().warnings[0]
+
+
+def test_a_scan_draws_its_beams_in_the_lidars_frame(cb):
+    node = bare_node(cb, FakeBuffer((0.2, 0.0, 0.3)), still=False)
+    node.on_scan(scan((0, 1.0)))
+    (sent,) = node.beams_pub.sent
+    assert {m.header.frame_id for m in sent.markers} == {'lidar_link'}
+    (rays,) = [m for m in sent.markers if m.ns == 'lidar_rays']
+    assert np.allclose([(p.x, p.y, p.z) for p in rays.points],
+                       [(0, 0, 0), (1.0, 0, 0)])
+
+
+def test_beams_go_out_at_most_once_a_beam_period(cb):
+    node = bare_node(cb, FakeBuffer((0.0, 0.0, 0.0)))
+    for now in (10.0, 10.1, 10.19, 10.21, 10.3, 10.45):
+        node.send_beams(scan((0, 1.0)), now)
+    assert len(node.beams_pub.sent) == 3      # 10.0, 10.21 and 10.45
+
+
+def test_no_mount_or_a_stale_pose_draws_no_beams(cb):
+    # The cloud's rules, so beams never point from a lidar nobody can place.
+    for node in (bare_node(cb, FakeBuffer(None)),
+                 bare_node(cb, FakeBuffer((0.0, 0.0, 0.0)), fresh=False)):
+        node.on_scan(scan((0, 1.0)))
+        assert node.beams_pub.sent == []
 
 
 def test_with_still_only_off_a_scan_while_moving_is_kept(cb):

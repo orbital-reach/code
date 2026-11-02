@@ -40,6 +40,17 @@ rule holds either way.
 /lidar/live is placed with the latest pose even while the arm moves, so it
 lags a fast move. It is for seeing where the lidar is looking, not for
 keeping.
+
+/lidar/beams DRAWS THE BEAMS THEMSELVES, for students to see what the lidar
+does (user request, 2026-11-02): a see-through fan from the lidar out to
+the returns of every fan_every-th beam, and a thin line along every
+ray_every-th beam. Each stops where its beam came back, and a beam that came
+back with nothing leaves a gap. They are in lidar_link, locked to it, so
+RViz carries them wherever the lidar is mounted, on the screen arm or the
+real one, and they follow the arm between sends. A scan the cloud would
+refuse, for a stale pose or no mount, draws none, and they vanish
+beam_lifetime_s after the last send, so a lidar that stops leaves nothing
+behind.
 """
 import sys
 import time
@@ -52,6 +63,13 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from rclpy.time import Time
 from sensor_msgs.msg import JointState, LaserScan, PointCloud2, PointField
+
+# The beams' look. Red, the colour everyone draws a laser, though the C1's
+# own is infrared and invisible. The fan is faint so the cloud and the arm
+# show through it.
+FAN_RGBA = (1.0, 0.25, 0.2, 0.18)
+RAY_RGBA = (1.0, 0.35, 0.3, 0.8)
+RAY_WIDTH_M = 0.002
 
 
 def scan_to_points(ranges, angle_min, angle_increment, range_min, range_max):
@@ -67,6 +85,92 @@ def scan_to_points(ranges, angle_min, angle_increment, range_min, range_max):
         keep = np.isfinite(r) & (r >= range_min) & (r <= range_max)
     r, a = r[keep], a[keep]
     return np.column_stack([r * np.cos(a), r * np.sin(a), np.zeros(len(r))])
+
+
+def beam_geometry(ranges, angle_min, angle_increment, range_min, range_max,
+                  ray_every, fan_every=1):
+    """
+    Return the beams that came back as (rays, fan), in the lidar's own frame.
+
+    Both count beams from the one straight ahead, so the arrow always has
+    one. rays: 2Mx3, a (lidar, return) pair for every ray_every-th beam; 0
+    draws none. fan: 3Kx3, a (lidar, return, next return) triangle between
+    each two fan_every-th beams that both came back, so a beam that came
+    back with nothing leaves a gap. They wrap round when the scan is a whole
+    circle, as the C1's and the simulated one's are. Returns are kept as
+    scan_to_points keeps them.
+    """
+    r = np.asarray(ranges, dtype=float)
+    n = len(r)
+    if n == 0:
+        return np.zeros((0, 3)), np.zeros((0, 3))
+    with np.errstate(invalid='ignore'):
+        ok = np.isfinite(r) & (r >= range_min) & (r <= range_max)
+    a = angle_min + angle_increment * np.arange(n)
+    r = np.where(ok, r, 0.0)
+    ends = np.column_stack([r * np.cos(a), r * np.sin(a), np.zeros(n)])
+    ahead = int(round(-angle_min / angle_increment))
+
+    picked = np.zeros(0, dtype=int)
+    if ray_every > 0:
+        picked = np.flatnonzero(ok & ((np.arange(n) - ahead) % ray_every == 0))
+    rays = np.zeros((2 * len(picked), 3))
+    rays[1::2] = ends[picked]
+
+    first = np.arange(ahead % fan_every, n, fan_every)
+    second = np.roll(first, -1)
+    whole = abs(n * angle_increment - 2 * np.pi) < angle_increment / 2
+    if not (whole and n % fan_every == 0):
+        first, second = first[:-1], second[:-1]
+    keep = ok[first] & ok[second]
+    fan = np.zeros((3 * int(keep.sum()), 3))
+    fan[1::3] = ends[first[keep]]
+    fan[2::3] = ends[second[keep]]
+    return rays, fan
+
+
+def beam_markers(rays, fan, frame_id, lifetime_s):
+    """
+    Return the MarkerArray drawing rays and fan in `frame_id`.
+
+    Stamped zero, so RViz places them with the latest pose it has, and
+    frame-locked, so it keeps moving them with the frame until the next
+    scan. A part with nothing in it is deleted rather than sent empty, which
+    RViz would call an error.
+
+    The fan goes out with every triangle twice, once each way round. RViz
+    draws a triangle from one side only, and the lidar is seen from both:
+    at the station's HOME it faces down, and the first preview, looking
+    down on it, showed the rays and no fan at all (2026-11-02).
+    """
+    from builtin_interfaces.msg import Duration as DurationMsg
+    from geometry_msgs.msg import Point
+    from visualization_msgs.msg import Marker, MarkerArray
+    life = DurationMsg(sec=int(lifetime_s),
+                       nanosec=int(round((lifetime_s % 1) * 1e9)))
+    out = MarkerArray()
+    both_faces = np.concatenate(
+        [fan, fan.reshape(-1, 3, 3)[:, ::-1].reshape(-1, 3)])
+    for ns, kind, points, rgba in (
+            ('lidar_fan', Marker.TRIANGLE_LIST, both_faces, FAN_RGBA),
+            ('lidar_rays', Marker.LINE_LIST, rays, RAY_RGBA)):
+        m = Marker()
+        m.header.frame_id = frame_id
+        m.ns, m.id, m.type = ns, 0, kind
+        if len(points) == 0:
+            m.action = Marker.DELETE
+            out.markers.append(m)
+            continue
+        m.action = Marker.ADD
+        m.pose.orientation.w = 1.0
+        m.scale.x = RAY_WIDTH_M if kind == Marker.LINE_LIST else 1.0
+        m.scale.y = m.scale.z = 1.0
+        m.color.r, m.color.g, m.color.b, m.color.a = rgba
+        m.lifetime = life
+        m.frame_locked = True
+        m.points = [Point(x=x, y=y, z=z) for x, y, z in points.tolist()]
+        out.markers.append(m)
+    return out
 
 
 def quaternion_matrix(x, y, z, w):
@@ -191,7 +295,7 @@ def xyz_cloud(points, frame_id, stamp):
 
 
 class CloudBuilder(Node):
-    """Turns /lidar/scan and TF into /lidar/cloud and /lidar/live."""
+    """Turns /lidar/scan and TF into /lidar/cloud, /lidar/live and /lidar/beams."""
 
     def __init__(self):
         """Read parameters and wire everything."""
@@ -208,6 +312,11 @@ class CloudBuilder(Node):
                                float(p('still_s', 0.5).value),
                                float(p('fresh_s', 1.0).value))
         period = float(p('publish_period', 0.5).value)
+        self.ray_every = int(p('ray_every', 10).value)
+        self.fan_every = int(p('fan_every', 2).value)
+        self.beam_period_s = float(p('beam_period_s', 0.2).value)
+        self.beam_lifetime_s = float(p('beam_lifetime_s', 0.6).value)
+        self.beams_sent_at = None
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -216,6 +325,8 @@ class CloudBuilder(Node):
         self.cloud_pub = self.create_publisher(PointCloud2, '/lidar/cloud',
                                                latched)
         self.live_pub = self.create_publisher(PointCloud2, '/lidar/live', 1)
+        from visualization_msgs.msg import MarkerArray
+        self.beams_pub = self.create_publisher(MarkerArray, '/lidar/beams', 1)
         self.create_subscription(LaserScan, '/lidar/scan', self.on_scan,
                                  qos_profile_sensor_data)
         self.create_subscription(JointState, '/joint_states', self.on_joints,
@@ -262,6 +373,7 @@ class CloudBuilder(Node):
             (t.x, t.y, t.z), (q.x, q.y, q.z, q.w))
         stamp = self.get_clock().now().to_msg()
         self.live_pub.publish(xyz_cloud(points, self.fixed_frame, stamp))
+        self.send_beams(msg, arrived)
         if self.still_only and not self.still.is_still(arrived):
             return
         self.cloud.add(points)
@@ -270,6 +382,25 @@ class CloudBuilder(Node):
             self.get_logger().warning(
                 'cloud is full at %d points; clear it to keep scanning'
                 % self.cloud.max_points)
+
+    def send_beams(self, msg, now):
+        """
+        Draw the scan's beams, at most once a beam_period_s.
+
+        Not every scan: the markers are thousands of points, and sending all
+        ten a second took the node from 3.4% of a core to about 15%
+        (measured 2026-11-02, docs/lidar.md s13). Locked to the lidar, they
+        follow the arm between sends.
+        """
+        if (self.beams_sent_at is not None
+                and now - self.beams_sent_at < self.beam_period_s):
+            return
+        self.beams_sent_at = now
+        self.beams_pub.publish(beam_markers(
+            *beam_geometry(msg.ranges, msg.angle_min, msg.angle_increment,
+                           msg.range_min, msg.range_max, self.ray_every,
+                           self.fan_every),
+            self.lidar_frame, self.beam_lifetime_s))
 
     def publish_cloud(self, force=False):
         """Publish the cloud if it changed since last time."""

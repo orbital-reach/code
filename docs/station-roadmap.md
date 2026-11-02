@@ -1910,6 +1910,12 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
 - [ ] Seen from the icon on the station: Automatic on the screen arm
 - [ ] SCAN on the real arm, watched: needs the user's approval, as text
   (CLAUDE.md), and the cord checked for the 240 deg turn of joint 5
+- [x] The beams in the ARM VIEW (user request, 2026-11-02): `cloud_builder`'s
+  `/lidar/beams`, a see-through fan and 36 rays from `lidar_link` to the
+  returns, so students see what the lidar does; display LidarBeams.
+  Previewed in a scratch RViz (`docs/lidar.md` s13)
+- [ ] The beams seen from the icon, on the screen arm and the real arm, and
+  their colours judged on the trailer's monitor
 
 ## P5 — Deployment + hardware seams · `IN PROGRESS`
 

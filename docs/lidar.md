@@ -7,6 +7,8 @@
 > Section 12 (2026-10-31, D-054): the scanning modes, the simulated lidar and
 > the LIDAR views, measured in tests, offscreen and in a private twin;
 > **the automatic scan has not been run on the arm.**
+> Section 13 (2026-11-02): the beams drawn in the ARM VIEW, measured in a
+> scratch RViz with a stand-in scan; not yet seen from the icon.
 
 A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
 around a single flat circle, ten times a second. It is here to try an idea
@@ -27,6 +29,7 @@ enclosure and build up a 3D picture of it.
 | On screen | camera `lidar` ("Lidar" tile): `ros2 launch arm_lidar lidar_views.launch.xml` on the station host, D-029; since D-054 on the cameras window's LIDAR side, with the cloud from five places (s12) |
 | Scanning | Manual, Semi-auto (the old Step & scan) or Automatic, in the ARM VIEW's LIDAR menu; Automatic is teleop's SCAN (s12, D-054) |
 | Simulated | the twin's `gpu_lidar`, `/lidar/sim/scan`, 10.00 Hz, 360 beams; the screen arm scans with it (s12) |
+| Beams | a see-through fan and 36 rays from the lidar to its returns, in the ARM VIEW, `/lidar/beams` (s13) |
 
 ## 1. Power and the hub
 
@@ -578,3 +581,97 @@ colour. The palette now starts at turbo's 40th entry.
 - Whether the twin's `gpu_lidar` renders with nothing subscribed.
 - SCAN on the real arm, and whether 1.0 s holds are enough for its servos
   to settle.
+
+## 13. The beams, in the ARM VIEW (built 2026-11-02)
+
+The user: "show in the 3d view what the lidar rays would look like being
+projected out from the lidar ... either a translucent plane or individual
+beams ... i want the students to be able to visualize the lidar beams".
+Both are drawn, because each says something the other does not:
+
+- **The fan**: a see-through red sheet from the lidar out to where every
+  second beam (2 deg) came back. It is the shape of what the lidar sees: it
+  stops at the walls and at anything in the way, and leaves a gap, a shadow,
+  behind each thing and wherever a beam got nothing back.
+- **The rays**: a thin red line along every tenth beam (36 of the 360),
+  from the lidar to its return, counted from the beam straight ahead, so
+  the arrow on the lid always has one.
+- The green dots (LidarLive, s10) are where the beams came back, as before.
+
+Red because everyone draws a laser red. The C1's own laser is infrared and
+cannot be seen, which is worth telling the students.
+
+**To see them, from the icon:** TOOL: Lidar, as for the cloud. They show as
+soon as scans arrive: the simulated lidar's on the screen arm, the real
+one's on the real arm. Nothing to switch on. The station reads its RViz
+config when it starts, so it has to be closed and opened once after this
+change; `arm_lidar` and the RViz configs are symlink-installed, so nothing
+needs building.
+
+**How.** `cloud_builder` publishes `/lidar/beams`, a `MarkerArray` with
+namespaces `lidar_fan` (a triangle list) and `lidar_rays` (a line list), in
+`lidar_link`, stamped zero and frame-locked: RViz places them with the
+latest pose it has and keeps moving them with the lidar between sends. So
+they sit wherever the description (or `lidar_mount`'s stopgap) puts
+`lidar_link`, and need no TF in the node. Only a scan the cloud would place
+draws any (fresh `/joint_states`, the mount on TF), and they vanish 0.6 s
+after the last send, so a lidar that stops leaves no beams behind. The
+display is **LidarBeams**, after LidarLive, in `station_arm.rviz` and
+`view_arm.rviz` alike.
+
+| Parameter | Default | |
+|---|---|---|
+| `ray_every` | 10 | a ray every this many beams; 0 for none |
+| `fan_every` | 2 | the fan joins every this many beams |
+| `beam_period_s` | 0.2 | at most one send per this many seconds |
+| `beam_lifetime_s` | 0.6 | how long RViz keeps a send |
+
+The colours are `FAN_RGBA` and `RAY_RGBA` at the top of `cloud_builder.py`.
+They are a first choice, not tuned on the trailer's monitor.
+
+**Trap: RViz draws a triangle list from one side only.** At the station's
+HOME the lidar faces straight down, and the first preview, looking down on
+it, showed the rays and no fan at all, and RViz logged nothing about it.
+The fan now goes out with every triangle twice, once each way round.
+
+**Cost, measured on the OptiPlex 2026-11-02.** A private domain (localhost
+only), a scratch node ray-casting a 360-beam scan at 10 Hz from HOME
+against the enclosure and two blocks, `cloud_builder` and a scratch RViz on
+`station_arm.rviz`; `cloud_builder`'s CPU from `/proc` over 20 s, each case
+twice, against HEAD's file in the same rig:
+
+| `cloud_builder` | % of a core |
+|---|---|
+| before the beams | 3.4, 3.4, 3.5, 3.5 |
+| beams on every scan, a 1 deg fan: 2,232 points, 54,053 bytes a send | 14.7, 15.3 |
+| as built: a 2 deg fan, at most 5 sends a second: 1,152 points, 28,133 bytes | 6.1, 6.1 |
+
+The first version's markers took 2.50 ms to build and 1.33 ms to serialize
+a send, which predicted about 4% of a core at 10 a second; the node
+measured 11.3 and 11.9 points more than before. Where the rest went was not
+measured. As built, a send takes 1.34 ms to work out and build and 0.71 ms
+to serialize. The still scene keeps the
+cloud at one slice, so these are the beams' share, not a sweep's whole
+cost (s12 has those).
+
+**Previewed, not on the station.** In the same rig, captured with `xwd`
+(`station-gui-testing.md` s4): at HOME, `lidar_link` at (0.201, -0.065,
+0.191) m facing down, a level fan out to the four walls, stopping at both
+blocks with their shadows on the walls behind; at SCAN's stance (joint 5 at
+30 deg), `lidar_link` at (0.060, -0.026, 0.384) m, a standing fan meeting
+the ceiling, the table and both walls. The stand-in scan ignores the arm's
+own body, so its beams passed through the arm; the real and simulated
+lidars see it. Stopping the scans: 1.5 s later the beams were gone and the
+built cloud was still there.
+
+`test_cloud_builder.py`, 15 new tests. Six negative controls, each on a
+copy of `arm_lidar` with its unbroken copy run first (48 passed): one face
+only, a fan that never wraps, a fan with no gaps, not frame-locked, no rate
+cap, and beams sent before the cloud's checks, caught by 1, 4, 5, 1, 1 and 1
+failures.
+
+### Unknown, 2026-11-02
+
+- How the beams look from the icon, on the screen arm and the real arm, and
+  on the trailer's monitor; whether the colours suit.
+- RViz's own cost with them.

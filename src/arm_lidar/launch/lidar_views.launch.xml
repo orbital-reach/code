@@ -7,7 +7,8 @@
 
        cloud_builder places every scan taken while the arm holds still in
        base_link and publishes the result, /lidar/cloud, with the slice it
-       sees right now, /lidar/live. The ARM VIEW shows both. It needs the
+       sees right now, /lidar/live, and the beams themselves, /lidar/beams.
+       The ARM VIEW shows all three. It needs the
        lidar's place on the arm: lidar_link in the description, with the
        lidar tool setup (D-031), or else lidar_mount's stopgap from
        config/mounts.yaml when `mount` names one. With neither, nothing

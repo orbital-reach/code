@@ -257,6 +257,19 @@ Visualization Manager:
       Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
+      Name: LidarBeams
+      Namespaces:
+        lidar_fan: true
+        lidar_rays: true
+      Topic:
+        Depth: 1
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /lidar/beams
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
       Name: JointHighlight
       Namespaces:
         links: true
