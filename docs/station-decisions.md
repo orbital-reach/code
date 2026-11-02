@@ -3204,3 +3204,6 @@ minute, 2026-10-13).
 
 **Would be overturned by:** a part of the station that outlives a
 force-quit and owns the plugs (then this window would ask it instead).
+
+### D-056 · A flashlight on the arm: its own ESP32 and driver, a brightness slider in CONTROLS, and the twin's spotlight following it
+*2026-11-02. Stub, claimed before the code cites it; the entry follows.*
