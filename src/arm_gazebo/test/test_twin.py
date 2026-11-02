@@ -248,6 +248,22 @@ def test_a_joint_nobody_reported_is_left_where_it_is(robot):
     assert out == {'joint1': 0.5}
 
 
+def test_every_installed_program_is_executable():
+    """A program installed without its x bit is not found, and its launch
+    fails: on 2026-11-02 an edit written through a temporary file dropped
+    twin_scene.py's, and the station retried the twin every 5 s, starting a
+    Gazebo each time, until the machine crawled (docs/flashlight.md s9).
+    With --symlink-install the installed file IS this one."""
+    import os
+    cmake = (PKG / 'CMakeLists.txt').read_text()
+    block = re.search(r'install\(PROGRAMS(.*?)DESTINATION', cmake, re.S)
+    assert block, 'CMakeLists.txt has lost its install(PROGRAMS ...)'
+    programs = block.group(1).split()
+    assert 'scripts/twin_scene.py' in programs, programs
+    stuck = [name for name in programs if not os.access(PKG / name, os.X_OK)]
+    assert not stuck, stuck
+
+
 def test_no_twin_scene_method_is_hidden_by_an_attribute():
     """A method named like an attribute the node sets is never called: the
     attribute wins. `_gz`, a helper beside the Gazebo node `self._gz`, broke

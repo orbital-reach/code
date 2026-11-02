@@ -255,6 +255,22 @@ new one finds it.
   110 pairs), and section 2 above a larger backlog on the Jetson. Harmless
   to the driver, which takes a BOOT as "send the level again"; it does log
   "the ESP32 restarted" for each.
+- **The commit that added all this broke the screen arm, and the user
+  felt it as the GUI lagging.** Its edit scripts wrote `twin_scene.py` and
+  `sim_scenes.py` by rename (CLAUDE.md's recipe for shared files), and a
+  file made new is 664: `7039ad9` carries `mode change 100755 => 100644`
+  for both, unread. The twin's launch then failed every time:
+
+  ```
+  executable 'twin_scene.py' not found on the libexec directory '/home/orbitalreach/arm_ws/install/arm_gazebo/lib/arm_gazebo'
+  ```
+
+  The station retries the twin every 5 s, and each try started a Gazebo
+  server before failing (24 `gzserver_*.log` in 3 minutes, some alive
+  10-15 s). The load average reached 74.7, and the 100 Hz controller logged
+  81 overrun lines, where the eleven sessions before had 0-2 each. The x
+  bits were put back, a test now fails on any `arm_gazebo` program without
+  one, and CLAUDE.md's recipe now keeps the mode.
 - **Count expectations were wrong twice, the files right both times**, each
   stopped before writing: `arm_hardware/mycobot_(state_)?bridge` is in two
   publisher patterns in `lib_sim_procs.sh`, not one; and a new attribute's

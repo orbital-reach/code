@@ -113,6 +113,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | A private test stack on the station host is reaped by the operator's station, and can stop it starting | `block-coding.md` s9.5, "A private rig shares the station's process names" | 1: 2026-10-29, a test stack on domain 93 lost its teleop, controllers and launch at 18:59:47 with no line in its log, as the operator's station was being started; `run_robot.sh` and `kill_sim.sh` find stacks by process NAME (`lib_sim_procs.sh`), whatever the domain. And `run_robot.sh` refuses to start while another stack's publishers run. Ask the user before running one there, and stop it before they start or close the station |
 | `git commit --only <path>` carries a peer's edits to that path: it commits the working copy, not your hunks | this file, "Two sessions can share one checkout" | 2: 2026-10-15, `87c2bc1` (head locks) shipped the missions session's 21-line roadmap entry, written into the file between the hunk check and the commit. List hunks in the same call as the commit. And 2026-10-31, `7bdb0b3` (D-054's stub): `git diff --stat` read 9 lines, and the commit, in the next call, carried 20: the arm_power session's D-039 amendment, written in between. Left in, with the peer's agreement; its own commit says so. Seen in the same minute: the shared index held `docs/station-decisions.md` as the empty blob (`e69de29`), which a commit would have shipped as the whole log deleted. Neither session had staged it; the next row is very likely why. `git reset -q -- <path>` put it back. Read `git diff --cached --stat` before every commit |
 | A `Path.write_text` (or a shell `>`) on a file while someone commits it can ship the file EMPTY | `station-gui-testing.md` s4, "Lessons from the cameras window following the arm" | 1: 2026-10-31, the empty blob above: an edit script ending in `write_text`, started 130 ms before a peer's `git commit --only` of that file. Reproduced in a scratch repo, one rewrite during one commit, 600 trials: 26 commits of an EMPTY file, 6 of the index alone empty, 108 git crashes (`Bus error`); by temp file and `os.replace`, none of the three |
+| Writing a file by rename (the recipe under "Two sessions can share one checkout") drops its mode: a script becomes 644, and its launch says it is not there | `flashlight.md` s9 | 1: 2026-11-02, `7039ad9` shipped `twin_scene.py` and `sim_scenes.py` as `mode change 100755 => 100644`, unseen until the user said the GUI had begun to lag. The station retried the twin every 5 s, each try starting a Gazebo before failing on `executable 'twin_scene.py' not found on the libexec directory`; load average 74, 81 controller overrun lines where earlier sessions had 0-2. `arm_gazebo`'s `test_every_installed_program_is_executable` holds it now |
 | A PyKDL solver outlives the chain it was built on: no error, wrong answers | `station-gui-testing.md` s4, "A PyKDL solver built on a temporary chain" | 1: 2026-10-15, a pytest fixture's IK called reachable points unreachable. Keep the chain referenced as long as the solver |
 | A `QTimer.singleShot` made before the QApplication never fires | `sound.md` s5 | 1: 2026-10-15, an offscreen station harness ran 40 s doing nothing it was told. Schedule from inside the app |
 | The myCobot limp with power on is a dead servo bus, whatever its computer says | `mycobot-hardware.md` s13, "A dead motor line looks like a slow boot" | 1: 2026-10-20, `FAILED_BOOT`, a stuck `nvgetty` and `return datas: []` took a getty stopped by hand and two power cycles before the operator found one gripper wire out of its socket. Ask whether the arm is stiff before touching its computer |
@@ -645,8 +646,14 @@ editing. Nothing broke, because it was caught early. Two rules:
   ships it empty (the trap table has the numbers). An edit script here ends:
 
   ```python
-  tmp = p.with_name(p.name + '.tmp'); tmp.write_text(t, encoding='utf-8'); os.replace(tmp, p)
+  tmp = p.with_name(p.name + '.tmp'); tmp.write_text(t, encoding='utf-8'); os.chmod(tmp, p.stat().st_mode); os.replace(tmp, p)
   ```
+
+  **The `chmod` is not optional.** The new file is made 664, and without it
+  a script loses its x bit: on 2026-11-02 this recipe, as first written
+  here, shipped `twin_scene.py` as 644 in `7039ad9`, and the twin could not
+  start (the trap table). `git diff --cached --summary` shows a
+  `mode change` line: read it before committing.
 
 - **It works the other way too: commit your own doc edits promptly.** On
   2026-10-12 a session left a note in `docs/gripper-handoff.md` uncommitted
