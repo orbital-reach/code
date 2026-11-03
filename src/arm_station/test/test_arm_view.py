@@ -373,6 +373,13 @@ def test_showing_the_saved_choice_is_not_a_change(qapp):
     assert ops.scan_mode() == 'manual'
 
 
+def test_the_menu_says_scan_options(qapp):
+    """The operator, 2026-11-02: "scan mode or scan options", not LIDAR."""
+    ops = OpsView()
+    ops.set_tool('lidar')
+    assert ops.lidar_button.text() == 'SCAN OPTIONS ▾'
+
+
 def test_scan_the_room_shows_in_automatic_only(qapp):
     ops = OpsView()
     ops.set_tool('lidar')

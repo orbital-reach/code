@@ -122,10 +122,14 @@ class CamerasView(QWidget):
 
 
 # The lidar's point cloud is in the ARM VIEW (docs/lidar.md section 10), so
-# the way to start it over is too: in the LIDAR menu since D-054, beside how
+# the way to start it over is too: in the SCAN OPTIONS menu since D-054, beside how
 # the lidar scans, because three buttons for the lidar did not fit the title
 # row (docs/lidar.md s12). The cameras window's LIDAR side has its own.
-LIDAR_MENU_TEXT = 'LIDAR'
+# Its words, SCAN OPTIONS since 2026-11-02: the operator asked for "scan
+# mode or scan options" in place of LIDAR, and it holds Clear scan as well
+# as the modes. It costs the title row 63 px over LIDAR, which the station's
+# 1920x1080 monitor has to spare (docs/lidar.md s16).
+LIDAR_MENU_TEXT = 'SCAN OPTIONS'
 LIDAR_MENU_TOOLTIP = 'How the lidar scans, and starting its scan over'
 LIDAR_CLEAR_TEXT = 'Clear scan'
 LIDAR_CLEAR_TOOLTIP = 'Forget the lidar\'s points and start a new scan'
@@ -333,7 +337,7 @@ class OpsView(QWidget):
         for name, tool in TOOL_CHOICES:
             self.tool_box.addItem(name, tool)
         self.tool_box.activated.connect(self._on_tool_picked)
-        # LIDAR (D-054): how it scans, three ticks of which one is on, and
+        # SCAN OPTIONS (D-054): how it scans, three ticks of which one is on, and
         # Clear scan under a line. Shown with the lidar fitted, or while
         # anything builds a cloud (a lidar run by hand); the modes only with
         # the lidar fitted, Clear scan only while there is a cloud.

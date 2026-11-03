@@ -76,6 +76,14 @@ rplidar_c1:
     # enclosure is a metre away, so it changes nothing that can be seen.
     range_min: 0.05
     range_max: 12.0
-    # ESTIMATED: a third of the listed +-30 mm accuracy, as one standard
-    # deviation, so the simulated cloud is about as blurry as the real one.
-    noise_stddev: 0.01
+    # MEASURED 2026-11-02 on the real C1, held still on the arm (the hand
+    # test's baseline, docs/lidar.md s16): each beam's scan-to-scan standard
+    # deviation, median 1.04 mm over the 42 beams under 1 m, the enclosure's
+    # distances (2.4 mm at 1-2 m). So the simulated cloud is about as blurry
+    # as the real one. Gazebo's is the same at every range.
+    #
+    # Superseded 2026-11-02: 0.01, ESTIMATED as a third of the listed +-30 mm
+    # accuracy. Measured, the twin's beams then scattered 9.9 mm, and 19 s of
+    # its still scans kept 1,513 voxels where the same scans with the real
+    # C1's scatter kept 429: "so thick and granular", the operator said.
+    noise_stddev: 0.001

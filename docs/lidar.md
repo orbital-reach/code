@@ -15,6 +15,8 @@
 > Section 15 (2026-11-02): the simulated lidar was turned 180 deg from where
 > the station placed its scans, measured on the station's own scans; fixed
 > in the description, not yet seen live.
+> Section 16 (2026-11-02): the real C1's scatter measured (about 1 mm), the
+> simulated lidar's noise set to it, and the LIDAR menu renamed SCAN OPTIONS.
 
 A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
 around a single flat circle, ten times a second. It is here to try an idea
@@ -33,7 +35,7 @@ enclosure and build up a 3D picture of it.
 | Which way | the arrow on its lid is forward (0°, +x), its left is +90°; the cord is behind |
 | Measured | 10.13 Hz, every revolution; node 14.5% of one Pi core |
 | On screen | camera `lidar` ("Lidar" tile): `ros2 launch arm_lidar lidar_views.launch.xml` on the station host, D-029; since D-054 on the cameras window's LIDAR side, with the cloud from five places (s12) |
-| Scanning | Manual, Semi-auto (the old Step & scan) or Automatic, in the ARM VIEW's LIDAR menu; Automatic is teleop's SCAN (s12, D-054) |
+| Scanning | Manual, Semi-auto (the old Step & scan) or Automatic, in the ARM VIEW's SCAN OPTIONS menu (LIDAR until 2026-11-02, s16); Automatic is teleop's SCAN (s12, D-054) |
 | Simulated | the twin's `gpu_lidar`, `/lidar/sim/scan`, 10.00 Hz, 360 beams; the screen arm scans with it (s12); turned 180 deg until 2026-11-02 (s15) |
 | Beams | a see-through fan and 36 rays from the lidar to its returns, in the ARM VIEW, `/lidar/beams` (s13) |
 
@@ -409,9 +411,10 @@ stdin, so a watch on the link's stdin saw it close at once; and that watch's
 **To switch it on, from the icon:**
 
 1. ARM VIEW, **TOOL**: Lidar (it asks for the PIN).
-2. Beside it, **LIDAR ▾**: Manual scan, Semi-auto scan or Automatic scan.
+2. Beside it, **SCAN OPTIONS ▾** (LIDAR ▾ until 2026-11-02, s16): Manual
+   scan, Semi-auto scan or Automatic scan.
    Semi-auto is ticked until something else is (it was D-031's default).
-3. With Automatic ticked, **SCAN THE ROOM** appears beside LIDAR ▾. While
+3. With Automatic ticked, **SCAN THE ROOM** appears beside SCAN OPTIONS ▾. While
    the arm scans it reads **STOP SCAN n%**, and pressing it stops the arm.
 4. In the cameras window, **LIDAR** appears beside CAMERAS and SIMULATION
    once the lidar's nodes run; that side has its own **CLEAR SCAN**.
@@ -440,7 +443,8 @@ read once, on as Semi-auto and off as Manual.
 SCAN on the ARM VIEW's title row. Measured offscreen in the theme at
 1280x800, without SWITCH TO SIMULATION showing (which adds about 197 px,
 `station-gui-testing.md` s4), the lidar row needed 605 px at HEAD and 775 in
-Automatic with that build. With the LIDAR ▾ menu: 466 in Manual and
+Automatic with that build. With the menu, then named LIDAR ▾ (SCAN
+OPTIONS ▾ since s16 is 63 px wider): 466 in Manual and
 Semi-auto, 609 in Automatic, 619 with STOP SCAN 100%.
 
 ### Automatic: teleop's SCAN
@@ -488,8 +492,8 @@ deg; and a watched run, asked for as text (CLAUDE.md).
 
 A Gazebo `gpu_lidar` on `lidar_link` (`arm.gazebo.xacro`), in any Gazebo
 description with the lidar mount, numbers in `rplidar_c1.yaml`'s `sim`:
-360 beams, 10 Hz, 0.05-12 m, 0.01 m of noise (ESTIMATED, a third of the
-listed +-30 mm). `lidar_mount_joint` and `lidar_scan_joint` are kept from
+360 beams, 10 Hz, 0.05-12 m, 0.001 m of noise (measured on the real C1,
+s16; 0.01 m, ESTIMATED as a third of the listed +-30 mm, until then). `lidar_mount_joint` and `lidar_scan_joint` are kept from
 lumping, or the sensor would have nowhere to attach.
 
 **Its own topic, `/lidar/sim/scan`**, bridged by the twin: the twin is on
@@ -823,8 +827,8 @@ elements, and only the lidar's differs at all, in a comment's text. On the
 twin, the lidar and the magnet are now turned as the station draws them,
 and still 6 mm out, on the bracket's plate, as the gripper has been. So the
 twin's scan plane is 6 mm further along the spin axis than the station
-places it: under the cloud's 1 cm voxel and the simulated 10 mm of noise,
-and left.
+places it: under the cloud's 1 cm voxel (and, until s16, under the
+simulated 10 mm of noise), and left.
 
 **To see it**, close the station and open it again from the icon. The twin
 builds its description each time it starts, and every changed file is
@@ -855,3 +859,56 @@ does.
   the old description, and was left alone.
 - Whether the magnet's half turn showed anywhere: its box is square and its
   tool point on the axis.
+
+## 16. How thick the simulated cloud is, and SCAN OPTIONS (2026-11-02)
+
+The operator, once s15's fix showed: "why are the points so thick and
+granular for the simulation?" And: "the button that says lidar for the scan
+modes should say scan mode or scan options instead".
+
+**The simulated lidar scattered ten times as much as the real one.** Each
+beam's scan-to-scan standard deviation, with the lidar held still:
+
+| | Scans | Beams used (a return in 90% of scans) | Their ranges | Per-beam std, median |
+|---|---|---|---|---|
+| the twin, `noise_stddev` 0.01 (s15's recording, on the station) | 194 | 360 | 0.066-0.568 m | 9.9 mm |
+| the real C1 on the arm (s14's hand test, before the hand came, t < 50 s) | 434 | 331 | 0.334-2.600 m | 2.3 mm |
+| the real C1, its beams under 1 m | | 42 | | 1.04 mm |
+| the real C1, its beams at 1-2 m | | 264 | | 2.4 mm |
+
+What that does to the cloud, worked out from s15's recording (the arm
+still, one 1 cm voxel kept per return, as `cloud_builder` does): the twin's
+scans as recorded, against the same beams' medians with the real C1's 1.04
+mm of scatter added, and with none:
+
+| Still scans | The twin's noise | Real C1's scatter | None |
+|---|---|---|---|
+| 1 (0.1 s) | 283 voxels | 250 | 244 |
+| 10 (1 s, one of Semi-auto's holds) | 911 | 362 | 244 |
+| 194 (19 s) | 1,513 | 429 | 244 |
+
+Each kept voxel is drawn as an 8 mm square (`station_arm.rviz`'s
+LidarCloud), so after 19 s the twin's walls were drawn with 6.2 times the
+squares the same scans give with no noise, scattered through a slab. `rplidar_c1.yaml`'s `sim.noise_stddev` is now 0.001, the real C1's
+under 1 m. Gazebo's noise is the same at every range, the real C1's grows
+with it; nothing in the enclosure is a metre off. Every file involved is
+symlink-installed: a twin started after the change has it, so close the
+station and open it again. Not yet seen.
+
+**SCAN OPTIONS.** The ARM VIEW's LIDAR ▾ is now SCAN OPTIONS ▾ (the menu
+holds Clear scan as well as the modes; `views.py`'s `LIDAR_MENU_TEXT`, and
+`test_arm_view.py`'s `test_the_menu_says_scan_options`). The cameras
+window's LIDAR side keeps its name: it is a different button. Measured
+offscreen in the theme, the title row at its widest (the lidar fitted,
+Automatic, STOP SCAN 100%, SWITCH showing), `arm_station` imported from
+`src/`, the drawer opened first (`station-gui-testing.md` s4):
+
+| Window | Row needs, LIDAR / SCAN MODE / SCAN OPTIONS | Mission pane beside it |
+|---|---|---|
+| 1920x1080 (the station's monitor, DP-2) | 697 / 738 / 760 px, with SWITCH TO SIMULATION; 16 less with SWITCH TO REAL ARM | 948 px in every case |
+| 1680x1050 | the same | 828 px in every case |
+| 1280x800 | the same | 521 / 480 / 458 px with SWITCH TO SIMULATION |
+
+At 1280x800 the row is wider than half the window, and the ARM VIEW takes
+the difference from the mission pane; at the station's 1920x1080 it fits
+with 150 px over.
