@@ -1512,6 +1512,9 @@ died on its first line of ROS:
 
 Source `/opt/ros/jazzy/setup.bash` and `install/setup.bash` first, then
 `set -u`.
+Re-hit 2026-11-02 by the lidar hand test's wrapper (`lidar.md` s14,
+Lessons): nothing had started, and it was fixed from the message, not found
+by a grep.
 
 **A script kept outside `src/` imports the installed `arm_station`**, even
 run from inside `src/arm_station`: Python puts the script's own folder first

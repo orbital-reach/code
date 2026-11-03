@@ -781,6 +781,92 @@ placed by eye, so this settles which reading, not the yaw to a few degrees.
 Afterwards `lidar_remote` stopped on SIGTERM, the driver exited 0, and
 nothing was left running on the Pi. Nothing was run on the arm.
 
+### Lessons (s14)
+
+**"Up" beside an upside-down camera has two meanings, 180 deg apart.** The
+wrist camera's picture comes off the sensor upside down and the tile's flip
+button turns it back, so "looking the way the camera looks, the arrow points
+right, 90 degrees clockwise from up" fitted an arrow at +45 deg and one at
+225 deg. The rule for directions given against a view (work them out from
+the view) needs the view's up; nothing said which, so it was asked, in words
+that did not lean on "up": toward the lidar's middle, or away from it. The
+answer, "from lidar center to camera center", matched neither option's label
+and settled it anyway. Both readings put the box's corners in the same
+places (a square turned half a turn), so PARK's clearance was measured
+before the answer came; only the scans depended on it.
+
+**A hand at the arrow cannot test the arrow's turn.** A scan's angles are
+counted from the arrow, so a hand where the arrow points shows at 0 deg
+whatever `mount_yaw` says. The operator offered the arrow side alone; what
+told the readings apart was a second thing whose place the description
+already knew, the camera: a hand on its side shows at -90 deg one way and
++90 the other. CLAUDE.md's "verifying with the wrong tool" in another form:
+a check that reads the same for every candidate measures nothing.
+
+**A run with no hand first is three checks in one.** The hand test's 15 s
+run before it showed that scans reached the station on a private domain,
+that stopping `lidar_remote` by its PID left nothing on the Pi, and what was
+already near the lidar (something 0.21-0.50 m off at +90 to +135 deg, never
+identified). A hand was then any return under 0.45 m and at least 0.08 m
+nearer than that run's nearest on the same beam, so the fixed thing never
+counted. The recipe, for the next check of a mount (the scripts were
+scratch, not kept):
+
+- the station closed, so nothing else holds the lidar's port;
+- `ROS_DOMAIN_ID=94` set, then `/opt/ros/jazzy/setup.bash`,
+  `install/setup.bash` and `scripts/station_env.sh` sourced, in that order:
+  the domain is kept and the wired DDS profile applied;
+- `install/arm_lidar/lib/arm_lidar/lidar_remote` run directly in the
+  background, its `$!` kept (not `ros2 run`, which does not pass a stop
+  signal on, s10);
+- an rclpy recorder on `/lidar/scan` with `qos_profile_sensor_data`, every
+  scan to a JSON-lines file; the first scan came 6.6 and 6.8 s after the
+  start;
+- `kill -TERM` that PID, then on the Pi `ps -eo pid=,comm=` for a `python3`
+  or `timeout` left over: none, both times.
+
+**Moving a tool moves its negative tests.** The standoff raised the lidar at
+rest (16.1 to 35.0 mm by FK) and made a negative case false: the gripper's
+park no longer sinks it (17.6 mm up). And the magnet's borrowed park leant
+on "the magnet's box is inside the lidar's", false once the lidar stood off
+the face. The first showed in a scratch FK run on a patched URDF, using the
+test's own hull code, before any file was edited; the second by grepping
+for every file that reads the lidar's numbers.
+
+**The twin's different parent was seen and not checked.** Making s14's edit,
+the session saw that the twin hangs the lidar off the bracket's
+`tool_flange`, not `link6`, and set it aside as an old offset. The bracket
+also turns half a turn, and the twin's lidar had faced the other way since
+D-054 (s15, found by the operator's "the lidar scans look wierd" and fixed
+by a peer session the same afternoon). Where the twin and the station hang
+one thing off different frames, compare FK of both descriptions, turn as
+well as offset, as s15 did.
+
+**The `set -u` trap, re-hit** (`station-gui-testing.md` s4, "Lessons from
+mission lighting"). The hand test's first wrapper began with `set -u` and
+died sourcing ROS. Nothing had started, and the Pi showed no driver. Fixed
+from the message, without the grep that would have found it written up:
+
+```
+/opt/ros/jazzy/setup.bash: line 8: AMENT_TRACE_SETUP_FILES: unbound variable
+```
+
+**"A copy", written for a patch in memory.** s14's draft said "a copy with
+the arrow at 225 deg" failed the new test; the URDF had been patched in
+memory, through the test module's own `_expand`. CLAUDE.md's trap table has
+the same slip from 2026-10-31. Caught on re-reading the draft against the
+script, before the commit.
+
+### Unknown, 2026-11-02 (s14)
+
+- The yaw to a few degrees: the hand settles the reading only. s10's other
+  check, the slice landing on the arm's own column, would.
+- Whether the lidar's base is parallel to the flange (the operator thinks it
+  may not be), and whether it is centred on it.
+- Whether the wrist camera sees the lidar's side, as the box sizes suggest
+  (ESTIMATED above).
+- What the fixed thing 0.21-0.50 m off at +90 to +135 deg was.
+
 ## 15. The simulated lidar was turned half a turn (found and fixed 2026-11-02)
 
 The operator: "the lidar scans match what my room looks like for the real
