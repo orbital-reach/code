@@ -123,7 +123,8 @@ the twin's views (`docs/assisted-mode.md` s8).
 | `/station/sound/say` | `std_msgs/String` (the words to read aloud) | reliable, depth 1, **volatile** | the GUI's LISTEN (D-033); `block_bridge`'s "say ... out loud" (D-050) |
 | `/station/sound/stop` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI's STOP, and every page change after LISTEN; `block_bridge`, when the stop sign cuts a "say" short |
 | `/station/sound/state` | `std_msgs/String` | transient-local, depth 1 | `sound` |
-| `/station/flashlight/level` | `std_msgs/Float32` (0 dark to 1 full, as bright as it should LOOK) | transient-local, depth 1, **latched on purpose** | the GUI's Flashlight slider in CONTROLS (D-056); `flashlight_driver` and `twin_scene` follow it. Not on `/joy`: the slider holds its level, where every stick centres |
+| `/station/flashlight/level` | `std_msgs/Float32` (0 dark to 1 full, as bright as it should LOOK) | transient-local, depth 1, **latched on purpose** | the GUI's Flashlight slider in CONTROLS (D-056); `twin_scene`'s spotlight follows it, whichever arm is flown. Not on `/joy`: the slider holds its level, where every stick centres |
+| `/station/flashlight/real_level` | `std_msgs/Float32` (the same scale) | transient-local, depth 1, **latched on purpose** | the GUI (D-056): the slider's level while `/station/arm/power` is `ON` or `ON_PARKED`, 0 otherwise; nothing before arm_power has reported. `flashlight_driver` follows it |
 | `/station/flashlight/state` | `std_msgs/String` (`ONLINE` / `OFFLINE`) | transient-local, depth 1 | `arm_hardware`'s `flashlight_driver` (D-056), only where `flashlight.toml` exists; ONLINE only once its ESP32 has answered, nothing before the first try ends. The MISSION LOG logs each change |
 | `/station/sim_scene` | `std_msgs/String` (a scene's name, a file stem in `arm_gazebo/config/sim_scenes`; `''` = the twin's default world) | transient-local, depth 1, **latched on purpose** | the GUI (D-038); `arm_gazebo`'s `twin_scene` subscribes |
 | `/station/sim_scene/state` | `arm_interfaces/SceneState` (every thing's place, what is held, the goal) | transient-local, depth 1; on change and once a second; nothing while no twin runs | `twin_scene` (D-050); `block_bridge` reads it |
@@ -407,11 +408,13 @@ so (D-037). `docs/electromagnet.md` section 7; held up by
 `test_magnet_teleop.py`, `test_magnet_driver.py` and `test_magnet_relay.py`.
 
 **The flashlight (D-056)** is the GUI's, not `/joy`'s: it moves nothing, and
-its slider holds its level. `/station/flashlight/level` is the one request,
-which `flashlight_driver` (the only owner of its ESP32) and `twin_scene` (the
-screen arm's spotlight) both follow; block code's flashlight on/off, through
-`/station/sim_scene/edit`, shares that spotlight, whichever came last
-winning. `docs/flashlight.md`; held up by `test_flashlight.py`,
+its slider holds its level. `/station/flashlight/level` is the slider's,
+which `twin_scene` (the screen arm's spotlight) follows whichever arm is
+flown; `/station/flashlight/real_level` is what the real light should show,
+the same while the real arm is flown and dark otherwise (the user,
+2026-11-02), which `flashlight_driver` (the only owner of its ESP32)
+follows. Block code's flashlight on/off, through `/station/sim_scene/edit`,
+shares the spotlight, whichever came last winning. `docs/flashlight.md`; held up by `test_flashlight.py`,
 `test_flashlight_driver.py`, `test_flashlight_relay.py` and `test_twin.py`'s
 spotlight section.
 

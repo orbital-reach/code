@@ -16,13 +16,15 @@ from arm_station.control import scheme as sch
 from arm_station.control.contract import JoyContract
 from arm_station.ui.control_panel import ControlPanel
 from arm_station.ui.flashlight import (FlashlightControl, level_text,
-                                       NOT_CONNECTED_TEXT)
+                                       NOT_CONNECTED_TEXT, SCREEN_ONLY_TEXT)
 from arm_station.ui.shell import ShellController
 
 TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
                    / 'arm_teleop' / 'config' / 'joy_contract.yaml')
 DRIVER = (Path(__file__).resolve().parents[2]
           / 'arm_hardware' / 'arm_hardware' / 'flashlight_driver.py')
+TWIN = (Path(__file__).resolve().parents[2]
+        / 'arm_gazebo' / 'scripts' / 'twin_scene.py')
 
 
 @pytest.fixture(scope='module')
@@ -46,16 +48,68 @@ def sent(panel):
 
 # --- the two copies of the topics and words --------------------------------
 
-def test_the_gui_names_the_drivers_topics_and_words():
-    """arm_station imports nothing from arm_hardware, so it keeps its own
-    copy; read from the driver's source, not an installed copy of it."""
-    driver = {}
-    for node in ast.parse(DRIVER.read_text(encoding='utf-8')).body:
+def constants(path):
+    """The module-level string and number constants in a source file."""
+    found = {}
+    for node in ast.parse(path.read_text(encoding='utf-8')).body:
         if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant):
             for target in node.targets:
-                driver[target.id] = node.value.value
-    for name in ('LEVEL_TOPIC', 'STATE_TOPIC', 'ONLINE', 'OFFLINE'):
+                found[target.id] = node.value.value
+    return found
+
+
+def test_the_gui_names_the_drivers_topics_and_words():
+    """arm_station imports nothing from arm_hardware, so it keeps its own
+    copy; read from the driver's source, not an installed copy of it. The
+    driver follows the REAL light's level."""
+    driver = constants(DRIVER)
+    assert fl.REAL_LEVEL_TOPIC == driver['LEVEL_TOPIC']
+    for name in ('STATE_TOPIC', 'ONLINE', 'OFFLINE'):
         assert getattr(fl, name) == driver[name], name
+
+
+def test_the_twins_spotlight_follows_the_sliders_own_level():
+    assert fl.LEVEL_TOPIC == constants(TWIN)['FLASHLIGHT_LEVEL_TOPIC']
+    assert fl.LEVEL_TOPIC != fl.REAL_LEVEL_TOPIC
+
+
+# --- the real light follows only the real arm (the user, 2026-11-02) --------
+
+def real_light():
+    sent = []
+    return fl.RealLight(sent.append), sent
+
+
+def test_nothing_goes_to_the_real_light_until_the_arm_is_known():
+    light, sent = real_light()
+    light.set_level(0.5)
+    assert sent == []
+
+
+def test_the_real_light_follows_the_slider_while_the_real_arm_is_flown():
+    light, sent = real_light()
+    light.set_flown(True)
+    light.set_level(0.5)
+    light.set_level(0.8)
+    assert sent == [0.0, 0.5, 0.8]
+
+
+def test_the_real_light_is_dark_while_the_screen_arm_is_flown():
+    light, sent = real_light()
+    light.set_flown(False)
+    light.set_level(0.5)
+    light.set_level(0.9)
+    assert sent == [0.0]
+
+
+def test_switching_arms_puts_the_real_light_out_and_back():
+    light, sent = real_light()
+    light.set_flown(True)
+    light.set_level(0.6)
+    light.set_flown(False)          # SWITCH TO SIMULATION
+    light.set_level(0.3)            # moved while on the screen
+    light.set_flown(True)           # SWITCH TO REAL ARM
+    assert sent == [0.0, 0.6, 0.0, 0.3]
 
 
 # --- the slider -------------------------------------------------------------
@@ -86,6 +140,20 @@ def test_it_says_not_connected_only_while_the_driver_says_so(qapp):
     assert control.status_label.text() == NOT_CONNECTED_TEXT
     control.set_state(fl.ONLINE)
     assert control.status_label.isHidden()
+
+
+def test_it_says_on_the_screen_only_while_the_screen_arm_is_flown(qapp):
+    control = FlashlightControl()
+    control.set_real_arm(False)
+    assert control.status_label.isHidden()       # no real flashlight here
+    control.set_state(fl.OFFLINE)
+    assert control.status_label.text() == SCREEN_ONLY_TEXT
+    control.set_state(fl.ONLINE)
+    assert control.status_label.text() == SCREEN_ONLY_TEXT
+    control.set_real_arm(True)
+    assert control.status_label.isHidden()
+    control.set_state(fl.OFFLINE)
+    assert control.status_label.text() == NOT_CONNECTED_TEXT
 
 
 # --- in the panel -----------------------------------------------------------

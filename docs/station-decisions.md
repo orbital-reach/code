@@ -3264,6 +3264,16 @@ mount. more details to come".
 by path (their by-id names are the same), and Magnet as the TOOL with this
 board in `flashlight.toml` would have two relays on one port.
 
+**Amended 2026-11-02, the same day (the user):** "the real flashlight should
+only be controlled when controlling the real arm (but the sim flashlight
+should be controlled in both scenarios - real and sim)". The slider's own
+level still goes to the twin's spotlight always; the GUI publishes a second,
+`/station/flashlight/real_level`, which is the slider's while arm_power says
+`ON` or `ON_PARKED` and 0 otherwise, and the driver follows only that. The
+slider says "on the screen only" while the screen arm is flown. Decided in
+the GUI, not the driver, because the GUI already knows which arm is flown
+(the ARM POSES menu reads the same report) and the driver need not.
+
 **Would be overturned by:** the physical panel wanting the flashlight on a
 button rather than a slider; the camera mount (or the magnet's new board)
 taking the flashlight's ESP32 for something else; Gazebo's `light_config`

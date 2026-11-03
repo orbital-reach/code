@@ -34,14 +34,30 @@ log that says whether the flashlight is connected", and said one of the
 physical control panel's sliders will drive it too.
 
 ```
-CONTROLS slider --/station/flashlight/level--> flashlight_driver --> flashlight_relay
- (ui/flashlight.py)  Float32 0..1, latched          |              (here, or on the
-        |                                           |               Jetson over ssh)
-        +--> twin_scene's spotlight                 |                     |
-                                                    |                USB serial
+CONTROLS slider --/station/flashlight/level--> twin_scene's spotlight (either arm)
+ (ui/flashlight.py)  Float32 0..1, latched
+        |
+     RealLight: the slider's level while the real arm is flown, else 0
+        |
+        +--/station/flashlight/real_level--> flashlight_driver --> flashlight_relay
+                    Float32 0..1, latched           |              (here, or on the
+                                                    |               Jetson over ssh)
    MISSION LOG <--/station/flashlight/state---------+                     |
-                  String ONLINE / OFFLINE, latched         ESP32 -> 2N3904 -> LED
+                  String ONLINE / OFFLINE, latched                   USB serial
+                                                                          |
+                                                           ESP32 -> 2N3904 -> LED
 ```
+
+**The real light follows only the real arm.** The user, 2026-11-02: "the
+real flashlight should only be controlled when controlling the real arm (but
+the sim flashlight should be controlled in both scenarios - real and sim)".
+So the GUI sends the real light the slider's level only while arm_power says
+the real arm is flown (`ON` or `ON_PARKED`, the `CONNECTED` the ARM POSES menu
+uses), and dark otherwise: switching to the screen arm puts it out, and
+switching back brings it to where the slider is. The screen arm's spotlight
+follows the slider either way. Where there is no `arm_power` (no plug in
+`ros.env`), nothing says which arm is flown, so the real light is never sent
+a level.
 
 ## 2. Wiring - EMPIRICAL (the user, 2026-11-02)
 
@@ -149,7 +165,8 @@ it where `flashlight.toml` exists, with `-p config:=` that file, and
 
 **The slider** is under the sticks in the CONTROLS panel, in every mode,
 the full width of the stick column: "Flashlight", the bar, its level (OFF
-or a percentage), and "not connected" while the driver says OFFLINE.
+or a percentage), and, where a driver runs, "on the screen only" while the
+screen arm is flown, or "not connected" while the driver says OFFLINE.
 Unlike every stick and slider there, **it holds its value**: theirs centre
 because a stick left pushed leaves the arm moving, and a light left on
 moves nothing. So it is not in the scheme and **sends nothing on /joy**. No

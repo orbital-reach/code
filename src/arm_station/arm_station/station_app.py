@@ -14,6 +14,7 @@ import time
 from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QApplication
 
+from arm_station import flashlight
 from arm_station.config import ARM_VIEW_SIDES, LAYOUTS, load_config
 from arm_station.cameras import registry as camera_registry
 from arm_station.cameras import tags as tag_views
@@ -353,10 +354,20 @@ def main(argv=None) -> int:
             bridge.publish_joy(axes, buttons)
         panel.joy_ready.connect(send_joy)
 
-        # The flashlight (D-056): its slider asks for a level, latched, which
-        # flashlight_driver and the twin's spotlight both follow; the driver
-        # says whether its ESP32 answers, to the slider and the MISSION LOG.
+        # The flashlight (D-056): the twin's spotlight follows the slider
+        # whichever arm is flown; the real light only while the real arm is
+        # (the user, 2026-11-02), which RealLight decides from arm_power's
+        # report, as the ARM POSES menu does. The driver says whether its
+        # ESP32 answers, to the slider and the MISSION LOG.
+        real_light = flashlight.RealLight(bridge.publish_real_flashlight_level)
         panel.flashlight.level_changed.connect(bridge.publish_flashlight_level)
+        panel.flashlight.level_changed.connect(real_light.set_level)
+
+        def arm_flown(state):
+            flown = state in arm_sequence.CONNECTED
+            real_light.set_flown(flown)
+            panel.flashlight.set_real_arm(flown)
+        bridge.arm_power_changed.connect(arm_flown)
         bridge.flashlight_state_changed.connect(shell.note_flashlight)
 
         # The gamepad drives the panel, never /joy itself (D-027). It is told

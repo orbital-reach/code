@@ -2,11 +2,11 @@
 """
 The flashlight's one owner (D-056).
 
-  the GUI --/station/flashlight/level--> flashlight_driver --> flashlight_relay
-           (Float32, 0 dark to 1 full,          |              here, or on the
-            latched)                            |              Jetson over ssh
-                                                |                    |
-          <--/station/flashlight/state----------+               USB serial
+  the GUI --/station/flashlight/real_level--> flashlight_driver --> flashlight_relay
+           (Float32, 0 dark to 1 full,               |              here, or on the
+            latched; dark unless the real            |              Jetson over ssh
+            arm is flown)                            |                    |
+          <--/station/flashlight/state---------------+               USB serial
              (String ONLINE / OFFLINE, latched)                      |
                                                        ESP32 -> 2N3904 -> LED
 
@@ -49,7 +49,9 @@ import tomllib
 BACKENDS = ('local', 'jetson')
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
-LEVEL_TOPIC = '/station/flashlight/level'
+# The real light's level, which the GUI keeps dark unless the real arm is
+# flown; the slider's own, which the twin follows, is another topic.
+LEVEL_TOPIC = '/station/flashlight/real_level'
 STATE_TOPIC = '/station/flashlight/state'
 ONLINE = 'ONLINE'
 OFFLINE = 'OFFLINE'

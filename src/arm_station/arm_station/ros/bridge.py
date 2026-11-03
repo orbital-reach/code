@@ -345,11 +345,14 @@ class StationBridge(QObject):
             String, SOUND_STATE_TOPIC,
             lambda msg: self.sound_state_changed.emit(str(msg.data)), LATCHED)
         self._attention_pub = self._node.create_publisher(Bool, ATTENTION_TOPIC, LATCHED)
-        # The flashlight (D-056). The level is LATCHED, for the lights'
-        # reason: it is state, and a driver or twin started later must find
-        # the slider where it is.
+        # The flashlight (D-056). Both levels are LATCHED, for the lights'
+        # reason: they are state, and a driver or twin started later must
+        # find them. The slider's goes to the twin's spotlight; the real
+        # light's, dark unless the real arm is flown, to flashlight_driver.
         self._flashlight_pub = self._node.create_publisher(
             Float32, flashlight.LEVEL_TOPIC, LATCHED)
+        self._flashlight_real_pub = self._node.create_publisher(
+            Float32, flashlight.REAL_LEVEL_TOPIC, LATCHED)
         self._node.create_subscription(
             String, flashlight.STATE_TOPIC,
             lambda msg: self.flashlight_state_changed.emit(str(msg.data)), LATCHED)
@@ -687,10 +690,16 @@ class StationBridge(QObject):
         self._attention_pub.publish(Bool(data=bool(wanted)))
 
     def publish_flashlight_level(self, level: float) -> None:
-        """How bright the flashlight should be, 0 dark to 1 full (D-056)."""
+        """The flashlight slider's level, 0 dark to 1 full (D-056)."""
         if self._node is None:
             return
         self._flashlight_pub.publish(Float32(data=float(level)))
+
+    def publish_real_flashlight_level(self, level: float) -> None:
+        """What the real flashlight should show, 0 dark to 1 full (D-056)."""
+        if self._node is None:
+            return
+        self._flashlight_real_pub.publish(Float32(data=float(level)))
 
     def publish_code_enabled(self, on: bool) -> None:
         """BLOCK CODE on or off (D-050), latched for block_bridge."""

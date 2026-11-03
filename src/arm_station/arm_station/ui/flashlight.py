@@ -23,6 +23,10 @@ OFF_TEXT = 'OFF'
 # Shown beside the slider while flashlight_driver says its ESP32 is not
 # answering; the MISSION LOG says so too. Nothing while nobody has said.
 NOT_CONNECTED_TEXT = 'not connected'
+# Shown while the screen arm is flown, where there is a real flashlight: it
+# follows the slider only while the real arm is flown (the user,
+# 2026-11-02), and the screen arm's spotlight always does.
+SCREEN_ONLY_TEXT = 'on the screen only'
 
 TRACK_MIN_WIDTH = 160
 TRACK_HEIGHT = 32
@@ -131,6 +135,7 @@ class FlashlightControl(QFrame):
         row.addWidget(self.status_label)
 
         self._state = None
+        self._real_arm = None
         self.slider.moved.connect(self._on_moved)
 
     @property
@@ -149,9 +154,25 @@ class FlashlightControl(QFrame):
     def set_state(self, state: str) -> None:
         """flashlight_driver's report: ONLINE, OFFLINE."""
         self._state = state
-        offline = state == fl.OFFLINE
-        self.status_label.setText(NOT_CONNECTED_TEXT if offline else '')
-        self.status_label.setVisible(offline)
+        self._draw_status()
+
+    def set_real_arm(self, flown: bool) -> None:
+        """The real arm is (True) or is not (False) the one being flown."""
+        self._real_arm = bool(flown)
+        self._draw_status()
+
+    def _draw_status(self) -> None:
+        # Nothing where no driver has spoken: no real flashlight here.
+        if self._state is None:
+            text = ''
+        elif self._real_arm is False:
+            text = SCREEN_ONLY_TEXT
+        elif self._state == fl.OFFLINE:
+            text = NOT_CONNECTED_TEXT
+        else:
+            text = ''
+        self.status_label.setText(text)
+        self.status_label.setVisible(bool(text))
 
     def _on_moved(self, level: float) -> None:
         self.value_label.setText(level_text(level))
