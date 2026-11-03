@@ -11,7 +11,8 @@
 > the LIDAR views, measured in tests, offscreen and in a private twin;
 > **the automatic scan has not been run on the arm.**
 > Section 13 (2026-11-02): the beams drawn in the ARM VIEW, measured in a
-> scratch RViz with a stand-in scan; not yet seen from the icon.
+> scratch RViz with a stand-in scan, and counted on 1,736 real scans; not
+> yet seen from the icon.
 > Section 15 (2026-11-02): the simulated lidar was turned 180 deg from where
 > the station placed its scans, measured on the station's own scans; fixed
 > in the description, not yet seen live.
@@ -628,8 +629,9 @@ namespaces `lidar_fan` (a triangle list) and `lidar_rays` (a line list), in
 latest pose it has and keeps moving them with the lidar between sends. So
 they sit wherever the description (or `lidar_mount`'s stopgap) puts
 `lidar_link`, and need no TF in the node. Only a scan the cloud would place
-draws any (fresh `/joint_states`, the mount on TF), and they vanish 0.6 s
-after the last send, so a lidar that stops leaves no beams behind. The
+draws any (fresh `/joint_states`, the mount on TF), and each send asks RViz
+to drop it 0.6 s later (`beam_lifetime_s`), so a lidar that stops leaves no
+beams behind: checked once, gone 1.5 s after the scans stopped (below). The
 display is **LidarBeams**, after LidarLive, in `station_arm.rviz` and
 `view_arm.rviz` alike.
 
@@ -678,11 +680,67 @@ own body, so its beams passed through the arm; the real and simulated
 lidars see it. Stopping the scans: 1.5 s later the beams were gone and the
 built cloud was still there.
 
+**On the real C1's own scans (2026-11-02, later the same evening).** The
+preview's stand-in scan, cast in a closed box, had all 360 beams back
+(0.099-0.619 m at HOME). The real driver puts about 444 samples a turn into
+360 bins (`rplidar_c1.py`), and an empty bin is "nothing back", so a real
+fan has holes the preview could not show. `beam_geometry(ranges, ...,
+0.05, 12.0, 10, 2)`, the node's defaults and the driver's range limits, run
+over the 1,736 real scans s14's hand test recorded (a scratch file, not
+kept):
+
+| Per scan | Of | min / median / max |
+|---|---|---|
+| beams back | 360 | 332 / 347 / 355 |
+| fan triangles | 180 | 153 / 169 / 178 |
+| rays | 36 | 33 / 35 / 36 |
+
+So at the median 11 of the fan's 180 triangles are missing. On 2026-10-12,
+on the Pi, 262-302 beams of 360 came back (s5), which would leave more;
+inside the enclosure, not measured. The simulated lidar returned all 360
+from inside the box (s12).
+
 `test_cloud_builder.py`, 15 new tests. Six negative controls, each on a
 copy of `arm_lidar` with its unbroken copy run first (48 passed): one face
 only, a fan that never wraps, a fan with no gaps, not frame-locked, no rate
 cap, and beams sent before the cloud's checks, caught by 1, 4, 5, 1, 1 and 1
 failures.
+
+### Lessons (s13)
+
+- **Read a recipe to the end of its section.** The preview's capture script
+  was written from `station-gui-testing.md` s4's `xwd` recipe, read as far
+  as its decoder, just short of "Mutter's frame window has the client's
+  title", there since 2026-09-29. It took the first window with RViz's
+  title and captured Mutter's frame (`0x1000004`, 1228x912, decorations and
+  all) rather than RViz (`0xa00013`, 1168x756). Matching `("rviz2"
+  "rviz2")`, as that paragraph says, fixed it in the next run. The two
+  windows also came back at different depths, 24 and 32 bits per pixel; s4
+  now says so.
+- **Time the node, not its functions.** The first version's build (2.50 ms)
+  and serialization (1.33 ms), timed alone, predicted about 4% of a core at
+  ten sends a second; `/proc` gave 11.3 and 11.9 points. It was measured
+  before the send rate was chosen, so it cost a second pass, not a slow
+  station. Where the rest went was not measured.
+- **A stand-in input is a claim about the real one.** The preview's scan
+  had a return on every beam; the real driver's empty bins make holes no
+  preview showed, and s5 had said since 2026-10-12 that 58 to 98 of a
+  turn's 360 beams came back empty. Counted on a real recording only while
+  writing these lessons (above), from s14's hand test, made after
+  `5738c19`. Before calling a preview the real thing's look, check its
+  input against what the real thing sends.
+- **A parameter was said as a measurement.** The session's closing message
+  told the user the beams "disappear within about half a second if the
+  lidar stops", and this section said they "vanish 0.6 s after the last
+  send", shipped in `5738c19`. Both are `beam_lifetime_s`, what each send
+  asks of RViz, and both were written before the only check, which looked
+  once, 1.5 s after the stop. Found while writing these lessons; the
+  section now says what was measured.
+- **Test either side of a boundary, never on it.** The rate cap's test sent
+  at 10.0 and 10.2 with a 0.2 s period and counted 10.2 as a send. In
+  floating point 10.2 - 10.0 is 0.1999999999999993, under the period, so
+  that send was refused and the test failed on correct code. It now sends
+  at 10.19 and 10.21.
 
 ### Unknown, 2026-11-02
 
