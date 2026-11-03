@@ -386,6 +386,14 @@ the 7 was wrong as well. **The dotted-path anchor cannot count an
 attribute.** And an anchor typed from memory, "is read by" where this
 file's row says "was read by": both files were checked before either
 was written, and neither was.
+Three more the same day (the D-057 session), all stopped before writing
+(an unchanged mtime for the first, `git diff --stat` empty for the other
+two): `self._has_magnet` expected 5 and
+`self._drop_screen_tool()` expected 5, each 4, plain miscounts; and
+`screen_tool_request` expected twice in `arm_power.py`, counted 4, because
+the handler `_on_screen_tool_request` holds it twice more. A name inside a
+longer name once more: the check became the quoted topic,
+`'/station/arm/screen_tool_request'`, once.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 
