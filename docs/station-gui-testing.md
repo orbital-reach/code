@@ -447,6 +447,9 @@ pixel, `[12]` bytes per line, `[19]` colour count), then `ncolors * 12` bytes,
 then rows. Here it was **24 bits per pixel, 3 bytes**, little-endian BGR. A
 decoder that assumes 4 bytes gives diagonal colour fringes and a black band
 down the right quarter, which looks like a rendering bug and is not one.
+Not always 24: on 2026-11-02 one session's captures came back at 24 bits
+per pixel for Mutter's frame and 32 for RViz's own window (`lidar.md`
+s13, Lessons). Read `[11]` on every capture.
 
 **A window moved inside ours is destroyed along with ours.** Adopt an RViz, let
 the adopting process exit, and the `rviz2` process keeps running with **no
@@ -459,7 +462,10 @@ parent. This is why the station starts its own RViz (with
 **Mutter's frame window has the client's title.** Searching the X tree for
 RViz's title finds the frame first (`WM_CLASS "mutter-x11-frames"`), and
 adopting that moves Mutter's decorations into the panel. Match on `WM_CLASS
-"rviz2"` too; `ui/x11.py` does.
+"rviz2"` too; `ui/x11.py` does. Re-hit 2026-11-02 by a preview script that
+took the first window with RViz's title and captured the frame,
+decorations and all (`lidar.md` s13, Lessons): the recipe above had been
+read only as far as the decoder.
 
 **Reparent a managed window and Mutter takes it back.** The window moves, and
 then shows up under a *new* Mutter frame id: Mutter's unmanage step puts it
