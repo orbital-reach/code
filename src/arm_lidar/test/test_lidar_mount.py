@@ -42,10 +42,16 @@ def test_its_flange_face_is_the_one_arm_description_measured(taped):
     assert taped['flange_offset'] == wrist['flange_offset']
 
 
-def test_its_yaw_is_the_one_checked_on_the_arm(taped):
-    # Checked two ways on 2026-10-12 (mounts.yaml, docs/lidar.md s10). Change
-    # it only with a new check: every point in the cloud turns with it.
-    assert taped['yaw'] == pytest.approx(-math.pi / 2, abs=1e-4)
+def test_its_yaw_is_the_one_the_operator_gave(taped):
+    # The operator's mount of 2026-11-02, from their words against the wrist
+    # camera (mounts.yaml, docs/lidar.md s14); the taped mount's -90 deg was
+    # checked two ways (s10). Change it only with a new check: every point in
+    # the cloud turns with it.
+    assert taped['yaw'] == pytest.approx(math.pi / 4, abs=1e-4)
+
+
+def test_its_standoff_is_the_one_the_operator_measured(taped):
+    assert taped['standoff'] == pytest.approx(0.02066)
 
 
 def test_the_body_is_slamtecs_listed_size(taped):
@@ -59,13 +65,21 @@ def test_the_scan_plane_is_inside_the_body(taped):
 def test_lidar_link_sits_in_the_scan_plane_above_the_face(lm, taped):
     (x, y, z), _ = lm.mount_pose(taped)
     assert (x, y) == (0.0, 0.0)
-    assert z == pytest.approx(taped['flange_offset'] + taped['scan_height'])
+    assert z == pytest.approx(taped['flange_offset'] + taped['standoff']
+                              + taped['scan_height'])
 
 
-def test_the_body_box_rests_on_the_flange_face(lm, taped):
+def test_the_body_box_sits_the_standoff_out_from_the_flange_face(lm, taped):
     (_, _, z), _ = lm.mount_pose(taped)
     bottom = z + lm.body_centre_z(taped) - taped['body'][2] / 2
-    assert bottom == pytest.approx(taped['flange_offset'])
+    assert bottom == pytest.approx(taped['flange_offset'] + taped['standoff'])
+
+
+def test_a_mount_with_no_standoff_rests_on_the_flange_face(lm, taped):
+    entry = {k: v for k, v in taped.items() if k != 'standoff'}
+    (_, _, z), _ = lm.mount_pose(entry)
+    bottom = z + lm.body_centre_z(entry) - entry['body'][2] / 2
+    assert bottom == pytest.approx(entry['flange_offset'])
 
 
 @pytest.mark.parametrize('yaw_deg', [0, 90, -45, 180])

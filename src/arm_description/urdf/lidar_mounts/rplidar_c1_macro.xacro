@@ -38,13 +38,14 @@
       <xacro:box_inertial mass="${lc1['mass']}"
                           x="${lc1['body'][0]}" y="${lc1['body'][1]}" z="${lc1['body'][2]}"/>
     </link>
-    <!-- The box's centre is half its height off the flange face, so its
-         bottom rests on the face. Turned by mount_yaw, so its +x is the
-         arrow on the lid. -->
+    <!-- The box's bottom is standoff out from the flange face (the
+         operator's mount since 2026-11-02; taped on the face before), and
+         its centre half its height past that. Turned by mount_yaw, so its
+         +x is the arrow on the lid. -->
     <joint name="lidar_mount_joint" type="fixed">
       <parent link="${parent}"/>
       <child link="lidar_body"/>
-      <origin xyz="0 0 ${lc1['flange_offset'] + lc1['body'][2] / 2}"
+      <origin xyz="0 0 ${lc1['flange_offset'] + lc1['standoff'] + lc1['body'][2] / 2}"
               rpy="0 0 ${lc1['mount_yaw']}"/>
     </joint>
 

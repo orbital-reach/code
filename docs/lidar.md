@@ -4,6 +4,9 @@
 > powered camera hub, 2026-10-12, and the slice view and point cloud on the
 > OptiPlex (sections 9 and 10). Section 7 lists what is still unknown. The
 > lidar's taped mount was checked on the arm (yaw -90 deg, section 10).
+> Section 14 (2026-11-02): the operator's new mount, 20.66 mm off the flange
+> beside the wrist camera and the flashlight; its arrow (+45 deg) is from the
+> operator's words, **not yet checked against scans**.
 > Section 12 (2026-10-31, D-054): the scanning modes, the simulated lidar and
 > the LIDAR views, measured in tests, offscreen and in a private twin;
 > **the automatic scan has not been run on the arm.**
@@ -303,7 +306,8 @@ domain:
 | `cloud_builder` CPU | 7.6% of one OptiPlex core |
 
 **Where the lidar really is: the yaw is -90 deg, checked 2026-10-12 two
-ways.** The first guess was 0 ("the way the GPIO pins face" could not be
+ways.** (That was the taped mount. Its successor, section 14, has not had
+these two checks yet.) The first guess was 0 ("the way the GPIO pins face" could not be
 tied to `link6`). The arm was pointing the lidar straight down, its scan
 plane level 0.186 m up, joints (deg) 1 -0.5, 2 -2.2, 3 -76.6, 4 -9.3,
 5 1.4, 6 0.9.
@@ -377,7 +381,8 @@ operator's own resting pose, read from the real arm's `/joint_states`:
 [-2.10, -83.40, -73.56, 28.12, 155.12, 151.78] degrees; by FK the lidar stays
 >= 16.1 mm off the table all the way down, closest at rest. Superseded: the
 first pose, joint4 at 25 deg, >= 23.6 mm by FK and never run on the arm. The
-gripper's pose would leave the lidar 2.8 mm into the table.
+gripper's pose would leave the lidar 2.8 mm into the table. (All with the
+lidar taped on the face; on the mount of section 14, 35.0 mm and 17.6 mm up.)
 
 **Step & scan** (on by default): a held push moves 0.4 s, then holds 1.0 s
 for the cloud builder's 0.5 s still wait and a scan, and repeats. Off, the
@@ -675,3 +680,78 @@ failures.
 - How the beams look from the icon, on the screen arm and the real arm, and
   on the trailer's monitor; whether the colours suit.
 - RViz's own cost with them.
+
+## 14. On the operator's mount, beside the camera and the flashlight (2026-11-02)
+
+The operator moved the lidar off the tape onto a mount of their own, with
+the wrist camera and the flashlight (D-056) beside it. Their words:
+
+- "the base of the lidar is now 20.66mm away from teh face of teh end of teh
+  arm"
+- "i added the camera in the same position as on the gripper"
+- "if i am lookng in the direction the camera is looking, the front arrow of
+  the lidar points to the right (90 degrees clockwise from up)", and, asked
+  which way up was: "up points from lidar center to camera center"
+- the flashlight is on it too, "but the precise where does not matter"
+- "the lidar is not super well attached, so its base might not be perfectly
+  parallel to the end of the arm"
+
+**What changed.** `rplidar_c1.yaml` gained `standoff: 0.02066`, and the
+stopgap's `c1_flange_temp` the same (an optional key, 0 when absent, in
+`lidar_mount.py`). The body's bottom is now 22.4 mm out along link6 +z, the
+scan plane 52.4 mm, the lid 63.7 mm. Centred on the flange axis is
+ESTIMATED: no side offset was given.
+
+**The arrow, +45 deg about link6 +z from link6 +x (`mount_yaw` 0.7854, was
+-1.5708). UNVERIFIED.** The wrist camera sits at -45 deg
+(`arducam_flange.yaml`), so up, from the lidar's centre to the camera's, is
+-45 deg, and 90 deg clockwise from it, looking the way the camera looks, is
++45. In the camera's picture that is to the right once the tile is flipped,
+and to the left as it comes off the sensor. `test_lidar_mount_urdf.py` holds
+the arrow against the camera's frames. Run with the generated URDF patched
+in memory, it passed unpatched and at +45 deg, and failed at 225 deg (the
+other reading of up) and at -90 (the tape's). **Not
+checked against scans**: section 10's two checks (a hand on a known side,
+and the slice landing on the arm's column at 0.051 m) are how to.
+
+**Tilt: not measured, left flat** in both files. The stopgap's roll and
+pitch experiment (section 10) was the tape's and is set back to 0.
+
+**The camera** needed nothing: `arm_stack.sh` fits `wrist_camera:=arducam_flange`
+whatever the tool. ESTIMATED from the box sizes, not seen: the lidar's
+nearest side is about 11 mm from the camera's axis, toward the flange
+centre, from 5 mm to 46 mm in front of the lens, so it may fill the edge of
+the picture nearer the flange centre (the top as it comes off the sensor),
+from about 13 deg off centre.
+
+**The flashlight is not in the description.** The twin's spotlight rides on
+`tcp`, which with the lidar is `ee_mount`, on the axis 75 mm out from link6
+(itself UNVERIFIED, `kinematics.yaml`), 11.3 mm past the lidar's lid. The
+body guard sees the lidar's box and nothing under it: not the mount, the
+camera board or the flashlight.
+
+**PARK, by FK** (a scratch script using the test's own hull, the standoff and
+yaw patched into the generated URDF, before the edit): the lidar's lowest
+corner at rest is 35.0 mm above the table on `park_positions_lidar` and 34.9
+on the operator's saved rest pose (`rest_poses.yaml`), its lowest on the
+line from HOME both times; taped, it was 16.1. The same at 225 deg, as a
+square box would be. The gripper's pose would now leave it 17.6 mm up (was
+2.8 mm into the table), so `test_the_other_parks_would_put_the_lidar_into_the_table`
+lost that case and is now `test_the_bare_park_would_put_the_lidar_into_the_table`
+(46.3 mm in, was 37.4). The magnet borrows this pose: it now sits under
+the lidar rather than inside its box, so its own clearance test, not the
+containment, is what holds it (`mycobot_teleop.yaml`).
+
+**Evidence**, on the station host, snap env stripped (`env -i`):
+
+```bash
+# in src/arm_teleop: the lidar, magnet, flange camera, park, home, scan,
+# camera mount and gripper tests, and the lint tests
+python3 -m pytest -q test/test_lidar_mount_urdf.py ... test/test_pep257.py   # -> 148 passed
+# in src/arm_lidar
+python3 -m pytest -q test/                  # -> 119 passed, 1 skipped
+# in src/arm_gazebo
+python3 -m pytest -q test/test_twin.py      # -> 24 passed
+```
+
+Nothing was run on the arm, and the lidar was not started.

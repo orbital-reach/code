@@ -20,13 +20,19 @@ mounts:
   # Taped to the arm for testing, 2026-10-12. The operator: "the bottom of the
   # lidar is stuck to the bottom of the mounting face of the arm, and the
   # lidar is pointing in the same direction that the gpio pins on the top of
-  # the arm are facing."
+  # the arm are facing." Since 2026-11-02 it is the operator's own mount
+  # instead, beside the wrist camera and the flashlight: the same lidar as
+  # arm_description's rplidar_c1.yaml, which says where each number came
+  # from (docs/lidar.md s14). The name stays, as the launch file uses it.
   c1_flange_temp:
     parent: link6
     # MEASURED, the number both grippers and the wrist camera use: link6.dae
     # spans z 0..13.7 mm and link6's visual origin is z -12 mm, so the flange
-    # face is 1.7 mm out along link6 +z. The lidar's bottom face is on it.
+    # face is 1.7 mm out along link6 +z.
     flange_offset: 0.0017
+    # MEASURED by the operator, 2026-11-02: the lidar's bottom face is
+    # 20.66 mm out from the flange face. Optional; 0 is on the face.
+    standoff: 0.02066
     # ESTIMATED: the scan plane's height above the lidar's bottom face. The
     # body is 41.3 mm tall (LISTED) and the window is in its upper part; no
     # sheet seen gives the plane itself.
@@ -34,22 +40,26 @@ mounts:
     # ESTIMATED: centred on the flange axis.
     x: 0.0
     y: 0.0
-    # CHECKED 2026-10-12, two ways, with the arm pointing the lidar straight
-    # down (docs/lidar.md section 10). The operator's hand, really toward
-    # base -x, showed at base +y under yaw 0: off by -90 deg. And the returns
-    # nearest the lidar, re-placed under each candidate, land on the arm's own
-    # column (0.051 m from its axis) only at -90; at 0, +90 and 180 they sit
-    # 0.21-0.33 m out in empty space.
-    yaw: -1.5708
-    # EXPERIMENT 2026-10-12, at the operator's request: the lidar may not sit
-    # flat on the tape. This is the smallest tilt that levels the table strip
-    # seen with the head tilted forward and the wrist at 0.6 deg (9.5 deg
-    # about the lidar-frame axis 14 deg from its arrow). PREDICTED, from the
-    # same recording at other wrist angles, to hold only near that wrist
-    # angle: -5.5 deg at -78, -2.2 at +48, -7.1 at +96 (docs/lidar.md s10). If
-    # the live test agrees, the tilt is in the arm, not the tape: set both
-    # back to 0.0.
-    roll: 0.1610
-    pitch: 0.0399
+    # UNVERIFIED, 2026-11-02: +45 deg, from the operator's words against the
+    # wrist camera (rplidar_c1.yaml's mount_yaw has them). Not yet checked
+    # against scans.
+    #
+    # Superseded: -1.5708, the taped mount's, CHECKED 2026-10-12 two ways,
+    # with the arm pointing the lidar straight down (docs/lidar.md section
+    # 10). The operator's hand, really toward base -x, showed at base +y under
+    # yaw 0: off by -90 deg. And the returns nearest the lidar, re-placed under
+    # each candidate, land on the arm's own column (0.051 m from its axis) only
+    # at -90; at 0, +90 and 180 they sit 0.21-0.33 m out in empty space.
+    yaw: 0.7854
+    # Flat: not measured on the new mount, which the operator says may not
+    # sit parallel to the flange.
+    #
+    # Superseded: roll 0.1610, pitch 0.0399, an EXPERIMENT on the taped mount
+    # (2026-10-12, at the operator's request): the smallest tilt that levelled
+    # the table strip seen with the head tilted forward and the wrist at 0.6
+    # deg, PREDICTED to hold only near that wrist angle (docs/lidar.md s10).
+    # It was the tape's, so it does not carry over.
+    roll: 0.0
+    pitch: 0.0
     # LISTED by Slamtec: 55.6 x 55.6 x 41.3 mm.
     body: [0.0556, 0.0556, 0.0413]

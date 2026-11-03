@@ -52,9 +52,12 @@ def mount_pose(entry):
 
     Turned by yaw about the flange axis, then pitched about the lidar's own
     y and rolled about its own x (Z-Y-X, as URDF rpy). roll and pitch are
-    optional and 0 by default: a lidar sitting flat on the flange.
+    optional and 0 by default: a lidar sitting flat on the flange. So is
+    standoff, the gap from the flange face to the lidar's bottom: 0 is a
+    lidar on the face.
     """
-    z = float(entry['flange_offset']) + float(entry['scan_height'])
+    z = (float(entry['flange_offset']) + float(entry.get('standoff', 0.0))
+         + float(entry['scan_height']))
     roll = float(entry.get('roll', 0.0)) / 2
     pitch = float(entry.get('pitch', 0.0)) / 2
     yaw = float(entry['yaw']) / 2
@@ -69,7 +72,7 @@ def mount_pose(entry):
 
 
 def body_centre_z(entry):
-    """Return the body box's centre height in lidar_link: bottom on the face."""
+    """Return the body box's centre height in lidar_link: scan_height under it is the bottom."""
     return float(entry['body'][2]) / 2.0 - float(entry['scan_height'])
 
 

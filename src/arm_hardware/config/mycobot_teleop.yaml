@@ -60,8 +60,12 @@ cartesian_teleop:
                                       -1.2822934014402338, 0.17453292519943295,
                                       2.6179938779914944, -0.43633231299858233]
     # PARK with the lidar on the flange (the lidar setup, lidar_mount rplidar_c1,
-    # D-031). The gripper's pose above would leave the lidar's corner 2.8 mm
-    # INTO the table at rest, and the bare pose 37.4 mm.
+    # D-031). The bare pose above would leave the lidar's corner 46.3 mm INTO
+    # the table at rest. By FK, on the operator's mount of 2026-11-02 (20.66 mm
+    # off the flange, docs/lidar.md s14), this pose keeps it 35.0 mm up, and
+    # the operator's saved one 34.9; the gripper's pose would leave it 17.6 mm
+    # up. Taped on the face before: 16.1 mm up here, the gripper's pose 2.8 mm
+    # into the table and the bare pose 37.4 mm.
     #
     # Since 2026-10-13: the operator's own rest pose, "set the arm's current
     # position as its new rest position". Read from the real arm's
@@ -80,9 +84,11 @@ cartesian_teleop:
                            2.707354735693604, 2.6490607386769933]
     # PARK with the electromagnet on the flange (the magnet setup,
     # magnet_mount adafruit_3872, D-037): the lidar's pose. The magnet's box
-    # (20 x 20 x 15 mm, centred on the flange) lies inside the lidar's
-    # (55.6 x 55.6 x 41.3 mm, centred the same way), so whatever keeps the
-    # lidar's corners off the table keeps the magnet's off too.
+    # (20 x 20 x 15 mm, centred on the flange) lay inside the lidar's
+    # (55.6 x 55.6 x 41.3 mm, centred the same way), so whatever kept the
+    # lidar's corners off the table kept the magnet's off too. Since the
+    # lidar's standoff (2026-11-02) it sits under the lidar instead, and that
+    # argument no longer holds alone: the magnet's own clearance, below, does.
     # By FK, the bare magnet's lowest corner is 33.6 mm above the table at
     # rest, its lowest point on PARK's line from HOME; the bare pose would put
     # it 18.2 mm into the table. test_magnet_mount_urdf.py holds the 10 mm

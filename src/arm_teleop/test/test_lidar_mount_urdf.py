@@ -5,11 +5,13 @@ The lidar is a box of its listed size with lidar_link in its scan plane,
 from config/lidar_mounts/rplidar_c1.yaml. What the rest of the stack relies
 on, checked against the GENERATED URDF:
 
-  - lidar_link is where arm_lidar's stopgap put it, checked on the arm
-    (yaw -90 deg), so a cloud built either way lands in the same place;
+  - lidar_link is where arm_lidar's stopgap puts it, so a cloud built
+    either way lands in the same place;
+  - the mount is the operator's of 2026-11-02: 20.66 mm off the flange
+    face, its arrow where they said it points from the wrist camera;
   - the body guard sees the lidar, so teleop cannot drive it into the table;
   - PARK's pose for this setup keeps it off the table all the way down,
-    which the gripper's pose does not (the negative case is held too);
+    which the bare pose does not (the negative case is held too);
   - a lidar beside a gripper is refused, not drawn.
 """
 import math
@@ -56,8 +58,8 @@ def _jnt(q):
     return a
 
 
-def _in_link6(robot, child):
-    """Return (xyz, rpy) of `child` in link6, walking the fixed joints."""
+def _frame_in_link6(robot, child):
+    """Return `child`'s kdl.Frame in link6, walking the fixed joints."""
     joints = {j.child: j for j in robot.joints}
     f = kdl.Frame()
     link = child
@@ -66,7 +68,17 @@ def _in_link6(robot, child):
         o = j.origin
         f = kdl.Frame(kdl.Rotation.RPY(*o.rpy), kdl.Vector(*o.xyz)) * f
         link = j.parent
+    return f
+
+
+def _in_link6(robot, child):
+    """Return (xyz, rpy) of `child` in link6, walking the fixed joints."""
+    f = _frame_in_link6(robot, child)
     return [f.p[0], f.p[1], f.p[2]], list(f.M.GetRPY())
+
+
+def _xyz(v):
+    return [v[0], v[1], v[2]]
 
 
 # --- the description ---------------------------------------------------------
@@ -77,25 +89,51 @@ def test_the_lidar_setup_has_a_body_and_a_scan_frame_and_no_gripper(lidar):
     assert not {n for n in names if n.startswith('gripper')}
 
 
-def test_the_body_is_the_listed_size_resting_on_the_flange_face(lidar):
+def test_the_body_is_the_listed_size_the_standoff_out_from_the_flange_face(lidar):
     body = next(link for link in lidar.links if link.name == 'lidar_body')
     assert list(body.collisions[0].geometry.size) == LIDAR['body']
     (x, y, z), _ = _in_link6(lidar, 'lidar_body')
     assert (x, y) == pytest.approx((0.0, 0.0))
-    assert z - LIDAR['body'][2] / 2 == pytest.approx(LIDAR['flange_offset'])
+    assert z - LIDAR['body'][2] / 2 == pytest.approx(LIDAR['flange_offset']
+                                                     + LIDAR['standoff'])
 
 
 def test_lidar_link_is_where_the_stopgap_put_it(lidar):
     # The same lidar, described twice until the stopgap goes: they must agree.
     (x, y, z), (roll, pitch, yaw) = _in_link6(lidar, 'lidar_link')
     assert (x, y) == pytest.approx((STOPGAP['x'], STOPGAP['y']))
-    assert z == pytest.approx(STOPGAP['flange_offset'] + STOPGAP['scan_height'])
+    assert z == pytest.approx(STOPGAP['flange_offset'] + STOPGAP['standoff']
+                              + STOPGAP['scan_height'])
     assert yaw == pytest.approx(STOPGAP['yaw'], abs=1e-4)
     assert (roll, pitch) == pytest.approx((0.0, 0.0), abs=1e-9)
 
 
-def test_the_mount_turn_is_the_one_checked_on_the_arm():
-    assert LIDAR['mount_yaw'] == pytest.approx(-math.pi / 2, abs=1e-4)
+def test_the_mount_is_the_operators_of_2026_11_02():
+    assert LIDAR['standoff'] == pytest.approx(0.02066)
+    assert LIDAR['mount_yaw'] == pytest.approx(math.pi / 4, abs=1e-4)
+
+
+def test_the_arrow_points_where_the_operator_said_from_the_camera():
+    """
+    The arrow points where the operator said, seen from the wrist camera.
+
+    "if i am lookng in the direction the camera is looking, the front arrow
+    of the lidar points to the right (90 degrees clockwise from up)", with up
+    "from lidar center to camera center" (2026-11-02).
+    """
+    robot = URDF.from_xml_string(_expand(lidar_mount='rplidar_c1',
+                                         wrist_camera='arducam_flange'))
+    camera = _frame_in_link6(robot, 'wrist_camera_link')
+    lidar = _frame_in_link6(robot, 'lidar_link')
+    look = np.array(_xyz(camera.M.UnitX()))
+    up = np.array([camera.p[0] - lidar.p[0], camera.p[1] - lidar.p[1], 0.0])
+    up /= np.linalg.norm(up)
+    assert _xyz(lidar.M.UnitX()) == pytest.approx(list(np.cross(look, up)), abs=1e-4)
+    # So in the camera's picture (REP-103: +x right, +y down) the arrow points
+    # left as it comes off the sensor, and right once the tile flips it.
+    optical = _frame_in_link6(robot, 'wrist_optical_frame')
+    in_picture = optical.M.Inverse() * lidar.M.UnitX()
+    assert _xyz(in_picture) == pytest.approx([-1.0, 0.0, 0.0], abs=1e-4)
 
 
 def test_the_body_guard_sees_the_lidar(lidar):
@@ -160,11 +198,15 @@ def test_the_lidar_park_keeps_the_lidar_off_the_table_all_the_way(lidar):
         f'the lidar comes within {min(lows) * 1000:.1f} mm of the table'
 
 
-@pytest.mark.parametrize('other, into_mm', [('park_positions', 30),
-                                            ('park_positions_flexible_gripper', 1)])
-def test_the_other_parks_would_put_the_lidar_into_the_table(lidar, other, into_mm):
-    """Why the lidar needs a park of its own: the gripper's is not enough."""
-    assert _lidar_lowest(lidar, REAL_ARM[other]) < -into_mm / 1000
+def test_the_bare_park_would_put_the_lidar_into_the_table(lidar):
+    """
+    Why the lidar needs a park of its own: the bare one lays it in the table.
+
+    The gripper's did too, 2.8 mm, with the lidar taped on the face. On the
+    standoff since 2026-11-02 the gripper's leaves it 17.6 mm up at rest, so
+    that case is no longer held.
+    """
+    assert _lidar_lowest(lidar, REAL_ARM['park_positions']) < -0.030
 
 
 def test_the_lidar_park_stays_near_the_proven_shoulder_and_elbow():

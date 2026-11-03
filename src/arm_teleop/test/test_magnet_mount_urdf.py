@@ -176,13 +176,20 @@ def test_the_bare_park_would_put_the_magnet_into_the_table(magnet):
     assert _lowest(magnet, 'magnet_body', REAL_ARM['park_positions']) < 0.0
 
 
-def test_the_magnets_box_lies_inside_the_lidars():
-    """The reason mycobot_teleop.yaml gives for borrowing the lidar's park."""
-    half = [b / 2 for b in MAGNET['body'][:2]]
-    lidar_half = [b / 2 for b in LIDAR['body'][:2]]
-    assert all(m <= li for m, li in zip(half, lidar_half))
+def test_the_magnets_box_lies_inside_the_lidars_column():
+    """
+    Part of the reason mycobot_teleop.yaml gives for borrowing the lidar's park.
+
+    Inside the lidar's footprint however either box is turned (its corners
+    inside the circle the lidar's sides touch), and no further out than the
+    lidar's lid. Since the lidar's standoff (2026-11-02) the magnet sits
+    under it, not inside its box, and its own clearance test above is what
+    holds the park.
+    """
+    magnet_corner = float(np.hypot(*(b / 2 for b in MAGNET['body'][:2])))
+    assert magnet_corner <= min(LIDAR['body'][:2]) / 2
     magnet_top = MAGNET['flange_offset'] + MAGNET['mount_thickness'] + MAGNET['body'][2]
-    lidar_top = LIDAR['flange_offset'] + LIDAR['body'][2]
+    lidar_top = LIDAR['flange_offset'] + LIDAR['standoff'] + LIDAR['body'][2]
     assert magnet_top <= lidar_top, 'a bracket this long needs its own PARK pose'
 
 
