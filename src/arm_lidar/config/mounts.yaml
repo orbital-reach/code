@@ -40,9 +40,9 @@ mounts:
     # ESTIMATED: centred on the flange axis.
     x: 0.0
     y: 0.0
-    # UNVERIFIED, 2026-11-02: +45 deg, from the operator's words against the
-    # wrist camera (rplidar_c1.yaml's mount_yaw has them). Not yet checked
-    # against scans.
+    # CHECKED 2026-11-02: +45 deg, from the operator's words against the
+    # wrist camera (rplidar_c1.yaml's mount_yaw has them), then a hand held on
+    # the camera's side, seen at about -80 deg (docs/lidar.md s14).
     #
     # Superseded: -1.5708, the taped mount's, CHECKED 2026-10-12 two ways,
     # with the arm pointing the lidar straight down (docs/lidar.md section

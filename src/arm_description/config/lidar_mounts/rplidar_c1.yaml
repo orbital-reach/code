@@ -46,15 +46,16 @@ rplidar_c1:
   # ESTIMATED: the scan plane's height above the body's bottom face. The
   # window is in the upper part of the 41.3 mm body; no sheet seen gives it.
   scan_height: 0.030
-  # UNVERIFIED, the operator's words, 2026-11-02: "if i am lookng in the
+  # CHECKED 2026-11-02 by a hand at its sides (docs/lidar.md s14), first
+  # taken from the operator's words: "if i am lookng in the
   # direction the camera is looking, the front arrow of the lidar points to
   # the right (90 degrees clockwise from up)", with up "from lidar center to
   # camera center". The camera sits -45 deg about link6 +z from link6's +x
   # (arducam_flange.yaml's angle), so up is -45 deg and the arrow +45 deg. In
   # the camera's picture that is right once flipped, left as it comes off
   # the sensor; test_lidar_mount_urdf.py holds it against the camera's
-  # frames. Not yet checked against scans, as the taped mount's was
-  # (docs/lidar.md s10). Its pitch and roll are not measured either, and are
+  # frames. A hand on the camera's side showed at about -80 deg, never at
+  # the other reading's +90. Its pitch and roll are not measured, and are
   # left flat.
   #
   # Superseded 2026-11-02: -1.5708, CHECKED 2026-10-12 on the taped mount

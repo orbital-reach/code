@@ -5,8 +5,8 @@
 > OptiPlex (sections 9 and 10). Section 7 lists what is still unknown. The
 > lidar's taped mount was checked on the arm (yaw -90 deg, section 10).
 > Section 14 (2026-11-02): the operator's new mount, 20.66 mm off the flange
-> beside the wrist camera and the flashlight; its arrow (+45 deg) is from the
-> operator's words, **not yet checked against scans**.
+> beside the wrist camera and the flashlight; its arrow (+45 deg), from the
+> operator's words, checked by a hand held at its sides.
 > Section 12 (2026-10-31, D-054): the scanning modes, the simulated lidar and
 > the LIDAR views, measured in tests, offscreen and in a private twin;
 > **the automatic scan has not been run on the arm.**
@@ -703,16 +703,14 @@ scan plane 52.4 mm, the lid 63.7 mm. Centred on the flange axis is
 ESTIMATED: no side offset was given.
 
 **The arrow, +45 deg about link6 +z from link6 +x (`mount_yaw` 0.7854, was
--1.5708). UNVERIFIED.** The wrist camera sits at -45 deg
+-1.5708). CHECKED by a hand test, below.** The wrist camera sits at -45 deg
 (`arducam_flange.yaml`), so up, from the lidar's centre to the camera's, is
 -45 deg, and 90 deg clockwise from it, looking the way the camera looks, is
 +45. In the camera's picture that is to the right once the tile is flipped,
 and to the left as it comes off the sensor. `test_lidar_mount_urdf.py` holds
 the arrow against the camera's frames. Run with the generated URDF patched
 in memory, it passed unpatched and at +45 deg, and failed at 225 deg (the
-other reading of up) and at -90 (the tape's). **Not
-checked against scans**: section 10's two checks (a hand on a known side,
-and the slice landing on the arm's column at 0.051 m) are how to.
+other reading of up) and at -90 (the tape's).
 
 **Tilt: not measured, left flat** in both files. The stopgap's roll and
 pitch experiment (section 10) was the tape's and is set back to 0.
@@ -754,4 +752,22 @@ python3 -m pytest -q test/                  # -> 119 passed, 1 skipped
 python3 -m pytest -q test/test_twin.py      # -> 24 passed
 ```
 
-Nothing was run on the arm, and the lidar was not started.
+**The hand test (2026-11-02, the same evening).** The lidar alone, through
+`lidar_remote` run by hand on private domain 94 with the station closed,
+recorded on the station host for 180 s: 1,736 scans. The operator held a
+hand at the arrow's side, then at the camera's side, moving it in and out.
+Counted as the hand: a return under 0.45 m and at least 0.08 m nearer than
+the nearest on that beam in a 15 s run just before, with no hand test
+running. In 2-second windows:
+
+| | When | Mean angle, per window | Every hand return | Range |
+|---|---|---|---|---|
+| Arrow side | 52.8-74.8 s | 0.0 to 5.0 deg | -33 to 36 deg | 0.087-0.254 m |
+| Camera side | 76.8-108.8 s | -70.9 to -88.6 deg | -118 to -28 deg | 0.079-0.449 m |
+
+The window between (74.8-76.8 s) held both, as the hand moved. Expected on
+the camera side: -90 deg if the reading of up was right, +90 if not; no
+hand return in that phase was at a positive angle. A hand is wide and was
+placed by eye, so this settles which reading, not the yaw to a few degrees.
+Afterwards `lidar_remote` stopped on SIGTERM, the driver exited 0, and
+nothing was left running on the Pi. Nothing was run on the arm.
