@@ -2908,6 +2908,59 @@ was written: a flow layout for the row, so its buttons go to a second line
 when the ARM VIEW is dragged narrower, and its floor becomes the widest
 single button. Not built, not measured.
 
+### Lessons from the missing TOOL dropdown (2026-11-02)
+
+*Not solved; what was measured is marked.* The operator, with the station
+opened at 19:29 on the screen arm: "the toggle for changing the arms end
+effector is gone". TOOL is hidden as the ARM VIEW is built and shown by
+`OpsView.set_tool` alone (`views.py`), from arm_power's latched
+`/station/arm/tool`.
+
+**Measured, from outside the GUI, between 19:33 and 19:40:** arm_power held
+`flexible_gripper` on `/station/arm/tool`, and `station_gui` was subscribed
+to it, TRANSIENT_LOCAL (a waiting rclpy listener on domain 16, and
+`get_subscriptions_info_by_topic`). So the tool was there to be had. Whether
+that GUI ever passed it to `set_tool`, nobody can say now:
+
+- the GUI keeps no log. Its stdout is the terminal that started it, and its
+  ROS log file (`~/.ros/log/python3_<pid>_*.log`, found through
+  `/proc/<pid>/fd`) was 0 bytes;
+- whether TOOL was back after the station was reopened at 19:44:40 was not
+  asked;
+- which code it ran was half checked: the tree was clean when this session
+  started, about 19:32, and `station_app.py` in `install/` matched `src/`
+  before 19:40, but `views.py` was not compared before a peer's build
+  replaced `install/` at 20:42.
+
+**The latched-slot race was taken for the cause, and told to the operator as
+"very likely", before the lesson that had measured it was read.**
+`bridge.tool_changed` is still connected after `bridge.start()`
+(`station_app.py` lines 552 and 609, `start()` at 482), and so are
+`camera_pi_power_changed`, `rest_pose_known`, `assist_state`,
+`scan_progress`, one slot of `mode_changed` and four of `arm_power_changed`.
+"Lessons from the cameras window following the arm", above, measured that
+race on 2026-10-31 against this very dropdown: wiring done 140-154 ms after
+`start()`, the latched messages 574 ms or later, every one heard. This
+session read `station_app.py`'s own comment on the rule, grepped the tests
+and the roadmap, wrote a reproduction (never run), and found the measurement
+only while writing these lessons. `grep -rn "bridge.start()" docs/` finds
+it. What that measurement left open is still open: the station's own
+`ARM_DDS_PROFILE`, and a start on a host busy starting the rest of the
+station. Measure those before moving `bridge.start()` for this.
+
+**Re-sending the tool on the live graph was refused.** A `flexible_gripper`
+request on `/station/arm/tool_request` makes arm_power log "already the
+tool" and publish it again (`_change_tool`), moving and restarting nothing,
+and TOOL appearing on it would have shown that the GUI had missed the first.
+The permission check refused it:
+
+```
+Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Modify Shared Resources].
+```
+
+Listening on the same graph was allowed. Ask the operator, in text, before
+publishing anything on the station's domain, a no-op included.
+
 ## 5. What the Pi actually has
 
 ```

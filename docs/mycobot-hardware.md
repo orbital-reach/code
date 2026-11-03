@@ -2593,6 +2593,22 @@ words for it were the CONTROLS' line, "The arm is on, but the station could
 not connect to it", folded away; since the same day they are also under the
 ARM VIEW's title row (D-028).
 
+**Then arm_power said ON, with the controller still off.** At 19:35:03.6,
+30.1 s after `FAILED_CONNECT` (its log), with `arm_trajectory_controller`
+deactivated: the supervisor's last line, read at 19:39:54, was still
+19:33:00's `Stack NOT ready - splash held`. That is the idle check: a FAILED
+state is held for `FAILURE_HOLD_S` (30 s), then `monitored_state` says ON for
+a real stack and an arm that answers one ping (`arm_power.py`). It asks no
+controller; `arm_ready()`, which does, is used only by the sequences
+(`arm_sequence.py`). ON is in `arm_sequence.CONNECTED`, so after a failed
+connect the station is told the real arm is connected. What the GUI showed
+from 19:35 to the reopening was not seen.
+
+**Which way is back.** Joint 1 turns about `base_link`'s z (`mc_joint`'s
+axis, and no rotation between the base and joint 1 in `kinematics.yaml`), so
+taking it down from 169.9 deg is clockwise seen from above. From the URDF;
+not checked on the arm.
+
 ## 10. What Elephant's own control code does, read 2026-10-01
 
 *EMPIRICAL - read from the vendor's code on the arm, not inferred.*
