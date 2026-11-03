@@ -74,11 +74,20 @@ class ArmViewDrawer(QFrame):
         header.addStretch(1)
         self._header = header
 
+        # A line under the title row, for whoever fills the drawer to say
+        # something about the controls they put in it - why one is greyed,
+        # say. Hidden while there is nothing to say.
+        self.notice_label = QLabel('')
+        self.notice_label.setObjectName('armViewNotice')
+        self.notice_label.setWordWrap(True)
+        self.notice_label.setVisible(False)
+
         self.content = QWidget()
         content_layout = QVBoxLayout(self.content)
         content_layout.setContentsMargins(8, 4, 8, 8)
         content_layout.setSpacing(6)
         content_layout.addLayout(header)
+        content_layout.addWidget(self.notice_label)
         content_layout.addWidget(self.body, 1)
 
         # The tab is OUTSIDE the content, so hiding the content leaves it.
@@ -119,6 +128,11 @@ class ArmViewDrawer(QFrame):
         brings their own controls, as the station does with CLEAR SCAN.
         """
         self._header.addWidget(widget)
+
+    def set_notice(self, text: str) -> None:
+        """Say `text` under the title row; an empty one hides the line."""
+        self.notice_label.setText(text)
+        self.notice_label.setVisible(bool(text))
 
     def set_body(self, body) -> None:
         """Swap what is inside, without touching the drawer around it."""

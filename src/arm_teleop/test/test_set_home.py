@@ -193,6 +193,19 @@ def test_none_is_no_store_as_the_launch_file_passes_it(ros, urdf, bounds):
         node.destroy_node()
 
 
+def test_a_read_only_store_sets_nothing(ros, urdf, bounds, store):
+    """The station's screen arm, as for SET REST POSE (test_set_park.py)."""
+    node = make(urdf, bounds, store, read_only=True, home_positions=HOME,
+                park_positions=PARK)
+    try:
+        Arm(node).feedback(HERE)
+        assert node._set_home_here() == HOME_NO_STORE
+        assert node.home_q == pytest.approx(HOME)
+        assert not store.exists()
+    finally:
+        node.destroy_node()
+
+
 def test_no_position_yet_is_refused(arm, store):
     refused(arm, store, HOME_NO_POSITION)
 
@@ -280,6 +293,16 @@ def test_the_shipped_home_would_be_accepted_with_every_tool(ros, bounds, mapping
 def test_a_saved_home_wins_at_start(ros, urdf, bounds, store):
     save_park_pose(store, 'home_positions', HERE)
     node = make(urdf, bounds, store, home_positions=HOME, park_positions=PARK)
+    try:
+        assert node.home_q == pytest.approx(HERE)
+    finally:
+        node.destroy_node()
+
+
+def test_a_read_only_store_still_gives_its_home(ros, urdf, bounds, store):
+    save_park_pose(store, 'home_positions', HERE)
+    node = make(urdf, bounds, store, read_only=True, home_positions=HOME,
+                park_positions=PARK)
     try:
         assert node.home_q == pytest.approx(HERE)
     finally:

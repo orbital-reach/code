@@ -21,9 +21,11 @@ from arm_station.ui.control_panel import (ARM_AT_REST_TEXT, ARM_OFF_CONFIRM,
                                           ARM_OFF_REST_FIRST_SCREEN, ARM_OFF_TEXT,
                                           ARM_ON_TEXT, ARM_POWER_STATUS,
                                           ARM_WAIT_TEXT, ControlPanel)
-from arm_station.ui.views import (HOME_GO_TEXT, HOME_SET_TEXT, OpsView, POSES_TEXT,
-                                  REST_GO_TEXT, REST_SET_TEXT, SCREEN_BACK_TEXT,
-                                  SCREEN_TO_CONFIRM, SCREEN_TO_TEXT)
+from arm_station.ui.views import (HOME_GO_TEXT, HOME_SET_TEXT, OpsView, POSES_REAL_ONLY,
+                                  POSES_REAL_ONLY_TEXT, POSES_REAL_ONLY_WAIT,
+                                  POSES_TEXT, REST_GO_TEXT, REST_SET_TEXT,
+                                  SCREEN_BACK_TEXT, SCREEN_BACK_TOOLTIP,
+                                  SCREEN_TO_CONFIRM, SCREEN_TO_TEXT, SCREEN_WAIT)
 from PyQt5.QtWidgets import QPushButton
 
 TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
@@ -276,21 +278,60 @@ def screen_asks(panel):
     return asked
 
 
-@pytest.mark.parametrize('state', [None, arm.UNKNOWN, arm.OFF, arm.CHECKING,
-                                   arm.TO_SCREEN, arm.CONNECTING,
-                                   arm.FAILED_SCREEN, arm.FAILED_CONNECT])
-def test_the_screen_button_shows_only_while_the_real_arm_is_on(ops, state):
-    if state is not None:
-        ops.set_arm_power(state)
+def test_with_no_arm_power_node_there_is_no_screen_button(ops):
+    """A station without the real arm shows nothing it cannot do."""
     assert ops.screen_button.isHidden()
+    assert ops.arm_panel.notice_label.isHidden()
     assert not ops.request_screen()
+
+
+@pytest.mark.parametrize('state', sorted(arm.STATES - arm.POWERED))
+def test_while_the_real_arm_is_not_on_the_screen_button_is_greyed_with_why(ops, state):
+    """Shown, not hidden, since 2026-11-02. The operator: "there should still
+    be the button to switch to real arm, but it should have some sort of
+    inidcation that it cant be chosen because the real arm is not up yet"."""
+    ops.set_arm_power(state)
+    why = SCREEN_WAIT.get(state, ARM_POWER_STATUS[state])
+    assert why
+    assert not ops.screen_button.isHidden()
+    assert not ops.screen_button.isEnabled()
+    assert ops.screen_button.toolTip() == why
+    assert ops.arm_panel.notice_label.text() == why
+    assert not ops.arm_panel.notice_label.isHidden()
+    assert ops.arm_panel.isAncestorOf(ops.arm_panel.notice_label)
+    assert not ops.request_screen()
+
+
+def test_as_the_station_opens_it_offers_the_real_arm_greyed_until_it_is_up(ops):
+    """What the 2026-11-02 report was about: the station opens on the screen
+    arm while the real one is checked and switched on (D-039)."""
+    for state in (arm.UNKNOWN, arm.STARTING):
+        ops.set_arm_power(state)
+        assert ops.screen_button.text() == SCREEN_BACK_TEXT, state
+        assert not ops.screen_button.isEnabled(), state
+    assert 'two minutes' in ops.arm_panel.notice_label.text()
+    ops.set_arm_power(arm.ON_SCREEN)
+    assert ops.screen_button.isEnabled()
+    assert ops.screen_button.toolTip() == SCREEN_BACK_TOOLTIP
+    assert ops.arm_panel.notice_label.isHidden()
+
+
+def test_while_busy_it_keeps_offering_the_arm_it_offered(ops):
+    ops.set_arm_power(arm.ON)
+    ops.set_arm_power(arm.CHANGING_TOOL)
+    assert ops.screen_button.text() == SCREEN_TO_TEXT
+    ops.set_arm_power(arm.ON_SCREEN)
+    ops.set_arm_power(arm.CONNECTING)
+    assert ops.screen_button.text() == SCREEN_BACK_TEXT
 
 
 @pytest.mark.parametrize('state', [arm.ON, arm.ON_PARKED])
 def test_a_connected_arm_offers_the_screen(ops, state):
     ops.set_arm_power(state)
     assert not ops.screen_button.isHidden()
+    assert ops.screen_button.isEnabled()
     assert ops.screen_button.text() == SCREEN_TO_TEXT
+    assert ops.arm_panel.notice_label.isHidden()
 
 
 def test_on_the_screen_it_offers_the_real_arm_and_still_turning_it_off(ops):
@@ -329,17 +370,53 @@ def test_go_home_is_offered_once_the_arm_says_its_mode_on_either_arm(contract, q
         assert made.home_go_action.isVisible(), state
 
 
-def test_on_the_screen_arm_the_menu_holds_go_home_alone(contract, qapp):
-    """The rest pose and the SETs are the real arm's."""
+def test_on_the_screen_arm_both_gos_work_and_the_sets_are_greyed_with_why(contract, qapp):
+    """The screen arm has the real arm's poses since 2026-11-02, so both GOs
+    work there. A pose is set on the real arm only (D-035), and the operator
+    chose to see the SETs greyed, with the reason, rather than not at all."""
     made = OpsView(contract=contract,
                    scheme=sch.load(sch.DEFAULT_SCHEME, contract=contract))
     made.control_panel.set_mode('HEAD')
+    made.set_rest_pose_known(True)
+    made.set_arm_power(arm.ON_SCREEN)
     made.set_arm_connected(False)
-    shown = [a for a in made.poses_menu.actions() if a.isVisible()]
-    assert shown == [made.home_go_action]
+    shown = [a.text() for a in made.poses_menu.actions() if a.isVisible()]
+    assert shown == [HOME_GO_TEXT, REST_GO_TEXT, '', POSES_REAL_ONLY[arm.ON_SCREEN],
+                     HOME_SET_TEXT, REST_SET_TEXT]
+    live = [a.text() for a in made.poses_menu.actions()
+            if a.isVisible() and a.isEnabled() and a.text()]
+    assert live == [HOME_GO_TEXT, REST_GO_TEXT]
+    made.set_arm_power(arm.ON)
     made.set_arm_connected(True)
     shown = [a.text() for a in made.poses_menu.actions() if a.isVisible()]
     assert shown == [HOME_GO_TEXT, REST_GO_TEXT, '', HOME_SET_TEXT, REST_SET_TEXT]
+    assert all(a.isEnabled() for a in made.poses_menu.actions() if a.isVisible())
+
+
+@pytest.mark.parametrize('state, words', [
+    (arm.ON_SCREEN, POSES_REAL_ONLY[arm.ON_SCREEN]),
+    (arm.OFF, POSES_REAL_ONLY[arm.OFF]),
+    (arm.UNKNOWN, POSES_REAL_ONLY_WAIT),
+    (arm.STARTING, POSES_REAL_ONLY_WAIT),
+    (arm.CONNECTING, POSES_REAL_ONLY_WAIT),
+    (arm.FAILED_CONNECT, POSES_REAL_ONLY_TEXT),
+])
+def test_the_line_over_the_sets_says_why_they_are_greyed(ops, state, words):
+    ops.set_arm_power(state)
+    assert ops.poses_note.text() == words
+    assert ops.poses_note.isVisible() and not ops.poses_note.isEnabled()
+
+
+def test_a_greyed_set_asks_nothing_even_when_triggered(ops):
+    """trigger() fires a greyed item too (Qt 5.15), so the SETs check."""
+    asked = []
+    ops.rest_set_requested.connect(lambda: asked.append('set'))
+    ops.home_set_requested.connect(lambda: asked.append('set home'))
+    ops.confirm_rest = ops.confirm_home = lambda name: True
+    ops.set_arm_power(arm.ON_SCREEN)
+    ops.rest_set_action.trigger()
+    ops.home_set_action.trigger()
+    assert asked == []
 
 
 def test_go_home_with_no_controls_is_not_offered(qapp):

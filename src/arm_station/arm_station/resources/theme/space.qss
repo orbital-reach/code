@@ -1006,6 +1006,14 @@ QLabel#switchesNote, QLabel#switchesDetail {
     background-color: transparent;
 }
 
+/* Under the ARM VIEW's title row: why SWITCH TO REAL ARM is greyed. */
+QLabel#armViewNotice {
+    color: $warn;
+    font-size: 13px;
+    border-left: 3px solid $warn;
+    padding: 2px 8px;
+}
+
 QLabel#switchesWarning {
     color: $warn;
     font-size: 14px;

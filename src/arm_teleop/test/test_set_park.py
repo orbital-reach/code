@@ -55,10 +55,12 @@ def ros():
     rclpy.shutdown()
 
 
-def make(urdf, bounds, store=None, end_effector=None, **arrays):
+def make(urdf, bounds, store=None, end_effector=None, read_only=None, **arrays):
     params = [Parameter('robot_description', Parameter.Type.STRING, urdf)]
     if store is not None:
         params.append(Parameter('park_store', Parameter.Type.STRING, str(store)))
+    if read_only is not None:
+        params.append(Parameter('park_store_read_only', Parameter.Type.BOOL, read_only))
     if end_effector is not None:
         params.append(Parameter('end_effector', Parameter.Type.STRING, end_effector))
     params += [Parameter(name, Parameter.Type.DOUBLE_ARRAY, [float(v) for v in value])
@@ -189,6 +191,23 @@ def test_none_is_no_store_as_the_launch_file_passes_it(ros, urdf, bounds):
         node.destroy_node()
 
 
+def test_a_read_only_store_sets_nothing(ros, urdf, bounds, store):
+    """
+    The station's screen arm: a pose set on it never becomes the real one's.
+
+    robot.launch.xml makes the store read only off the real arm (D-035).
+    """
+    node = make(urdf, bounds, store, read_only=True, home_positions=HOME,
+                park_positions=PARK)
+    try:
+        Arm(node).feedback(HERE)
+        assert node._set_park_here() == PARK_NO_STORE
+        assert node.park_q == pytest.approx(PARK)
+        assert not store.exists()
+    finally:
+        node.destroy_node()
+
+
 def test_no_position_yet_is_refused(arm, store):
     refused(arm, store, PARK_NO_POSITION)
 
@@ -251,6 +270,17 @@ def test_every_shipped_rest_pose_would_be_accepted(ros, bounds, mappings, key):
 def test_a_saved_pose_wins_at_start(ros, urdf, bounds, store):
     save_park_pose(store, 'park_positions', HERE)
     node = make(urdf, bounds, store, home_positions=HOME, park_positions=PARK)
+    try:
+        assert node.park_q == pytest.approx(HERE)
+    finally:
+        node.destroy_node()
+
+
+def test_a_read_only_store_still_gives_its_pose(ros, urdf, bounds, store):
+    """Its PARK still goes where the real arm's would (2026-11-02)."""
+    save_park_pose(store, 'park_positions', HERE)
+    node = make(urdf, bounds, store, read_only=True, home_positions=HOME,
+                park_positions=PARK)
     try:
         assert node.park_q == pytest.approx(HERE)
     finally:

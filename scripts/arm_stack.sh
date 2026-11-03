@@ -63,11 +63,17 @@ select_arm() {
   case "$ARM_HARDWARE" in
     mock)
       # The arm on the screen carries whatever the station says is on the
-      # flange (D-031), so a tool switch shows on it too. With nothing
-      # said - a development machine - robot.launch.xml's own defaults.
+      # flange (D-031), so a tool switch shows on it too. It stands in for
+      # the real arm, so GO HOME and GO TO REST POSE take it where the real
+      # arm's would: the real arm's poses, and the ones SET HOME and SET
+      # REST POSE saved for it, read only - robot.launch.xml lets only the
+      # real arm's stack write them (D-035; 2026-11-02). With nothing said
+      # - a development machine - robot.launch.xml's own defaults.
       if [ -n "${ARM_END_EFFECTOR:-}" ]; then
         tool_args "$ARM_END_EFFECTOR"
-        ROBOT_ARGS=("${TOOL_ARGS[@]}")
+        ROBOT_ARGS=("${TOOL_ARGS[@]}"
+                    real_arm_poses:=true
+                    park_store:="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/rest_poses.yaml")
       fi
       ;;
     mycobot)
@@ -82,8 +88,9 @@ select_arm() {
       ARM_END_EFFECTOR="${ARM_END_EFFECTOR:-none}"
       tool_args "$ARM_END_EFFECTOR"
       # Where SET REST POSE keeps the rest poses it sets, one per tool
-      # (D-035). The real arm's only: a pose set on the screen arm would
-      # otherwise become the real one's. power/rest_pose.py names the same file.
+      # (D-035). Only this stack writes it; the screen arm's (mock, above)
+      # reads it, so a pose set on the screen arm never becomes the real
+      # one's. power/rest_pose.py names the same file.
       ROBOT_ARGS=(hardware_plugin:=joint_state_topic_hardware_interface/JointStateTopicSystem
                   "${TOOL_ARGS[@]}"
                   park_store:="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/rest_poses.yaml")

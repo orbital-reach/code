@@ -20,12 +20,13 @@ from arm_station.power import plug
 from arm_station.power import sequence as camera
 from arm_station.power import shutdown as sd
 from arm_station.ui import shutdown_page as page
-from arm_station.ui.control_panel import ARM_OFF_TEXT
+from arm_station.ui.control_panel import (ARM_OFF_REST_FIRST, ARM_OFF_REST_FIRST_SCREEN,
+                                          ARM_OFF_TEXT)
 from arm_station.ui.shell import (BUSY_FORCE, BUSY_WAIT, BUSY_WORDS, CHOSE_FORCE,
                                   CHOSE_WAIT, FORCE_ARM, SHUTDOWN_ARM,
                                   SHUTDOWN_CAMERAS, SHUTDOWN_CLOSES_NOW,
                                   ShellController)
-from arm_station.ui.views import POSES_TEXT, REST_GO_TEXT
+from arm_station.ui.views import POSES_TEXT, REST_GO_TEXT, SCREEN_BACK_TEXT
 
 TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
                    / 'arm_teleop' / 'config' / 'joy_contract.yaml')
@@ -592,10 +593,18 @@ def test_the_confirmation_names_only_what_is_on(station):
     assert SHUTDOWN_ARM not in cameras_only and SHUTDOWN_CAMERAS in cameras_only
 
 
-def test_the_arm_part_warns_that_it_may_fall():
-    """The arm is switched off where it is: nothing parks it first (D-043)."""
-    assert 'may fall' in SHUTDOWN_ARM and REST_GO_TEXT in SHUTDOWN_ARM
-    assert POSES_TEXT in SHUTDOWN_ARM
+def test_the_arm_part_warns_that_it_may_fall_and_says_how_to_rest_it(station):
+    """The arm is switched off where it is: nothing parks it first (D-043).
+    GO TO REST POSE rests the arm the controls fly, so from the screen arm,
+    where it works too since 2026-11-02, SWITCH TO REAL ARM comes first."""
+    assert 'may fall' in SHUTDOWN_ARM
+    flown = station.shell.shutdown_text((sd.ARM,))
+    assert f'{SHUTDOWN_ARM} {ARM_OFF_REST_FIRST}' in flown
+    assert REST_GO_TEXT in flown and POSES_TEXT in flown
+    station.shell.set_arm_power(arm.ON_SCREEN)
+    on_screen = station.shell.shutdown_text((sd.ARM,))
+    assert f'{SHUTDOWN_ARM} {ARM_OFF_REST_FIRST_SCREEN}' in on_screen
+    assert SCREEN_BACK_TEXT in on_screen
 
 
 def test_a_shutdown_with_the_arm_in_it_asks_in_a_warning_box(station, monkeypatch):

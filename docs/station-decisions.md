@@ -1424,6 +1424,19 @@ longer parks the real arm; it leaves it switched on where it is, after the
 PIN and a warning box. The choice to park first, above, is overturned, and
 PARKING is gone from `arm_sequence`. SWITCH TO REAL ARM still asks no PIN.
 
+**Changed 2026-11-02, by the operator:** "there should still be the button
+to switch to real arm, but it should have some sort of inidcation that it
+cant be chosen because the real arm is not up yet". SWITCH is shown whenever
+arm_power has reported, and can be pressed only while the real arm is on
+(`POWERED`), as before. Otherwise it is greyed, and an amber line under the
+ARM VIEW's title row says why (`views.SCREEN_WAIT`; a failure says what the
+CONTROLS' line says). Until then it was hidden, and the CONTROLS' line that
+says why is folded away as the station opens. While something is under way
+it keeps offering the arm it offered. That evening the opening said nothing
+for 47.3 s: `UNKNOWN`, while arm_power read the arm's plug, had no words at
+all, and now says "Checking whether the real arm is on...". Tested and
+rendered offscreen; not yet seen from the icon.
+
 ### D-029 · The lidar's views are cameras that a node draws
 *2026-10-12*
 
@@ -1845,6 +1858,22 @@ operators discretion".
 **What would overturn it:** a rest pose the arm cannot hold, if droop turns
 out to matter more than the operator expects, which points at measuring
 the pose after a power cut, as 2026-10-11 did for the bare one.
+
+**Changed 2026-11-02, by the operator:** the station's screen arm reads the
+store too, read only. Asked whether a pose set on the screen arm should
+become the real arm's, the operator chose that GO HOME and GO TO REST POSE
+there go where the real arm's would, and that only the real arm sets one.
+`arm_stack.sh mock` passes `real_arm_poses:=true` (`mycobot_teleop.yaml`'s
+home and rest poses) and `park_store`, but only with `ARM_END_EFFECTOR` set,
+which is the station: a development machine keeps the mock's defaults.
+`robot.launch.xml` sets teleop's `park_store_read_only` on every arm but the
+real one, and both SETs answer `NO_STORE` there. So a pose set on the screen
+arm still never becomes the real one's, now by that parameter rather than
+by the screen arm having no file. Two consequences. GO HOME on the screen
+arm, block coding's "go home" too, goes to the real arm's ready pose (or a
+SET HOME) instead of the mock's start pose (`initial_positions.yaml`). And
+SHUT DOWN's warning, like TURN ARM OFF's, says SWITCH TO REAL ARM first on
+the screen arm, since GO TO REST POSE there rests the arm on the screen.
 
 ### D-036 · The arm says when it hits something: a red notice, and a halt when hard
 *2026-10-13. Built, rehearsed, run on the arm - and **switched OFF** the same
@@ -2474,6 +2503,17 @@ not in the CONTROLS. It keeps what the button had: offered on either arm once
 teleop has said its mode, the same HOME press. So ARM POSES is now shown
 whenever GO HOME is offered or the real arm is connected; on the screen arm it
 holds GO HOME alone, because the rest pose and the SETs are the real arm's.
+
+**Changed 2026-11-02, by the operator:** "some controls also seem to be
+missing... like set rest pose... which doesnt make snese if the sim view is
+the one automatically loaded". On the screen arm ARM POSES holds all four:
+GO HOME and GO TO REST POSE live, as the screen arm has the real arm's poses
+now (D-035, the same day), and SET HOME and SET REST POSE greyed under a
+line saying why: "Real arm only: SWITCH TO REAL ARM first", "TURN ARM ON
+first" with the arm off, "it is not ready yet" while it is checked, switched
+on or connected. The SETs also check for a connected arm themselves, since
+`trigger()` fires a greyed item (Qt 5.15). Tested and rendered offscreen;
+not yet seen from the icon.
 
 ### D-045 · SWITCH TO SIMULATION leaves the real arm where it is, with a warning and the PIN
 *2026-10-22*

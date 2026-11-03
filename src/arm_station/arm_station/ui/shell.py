@@ -18,6 +18,7 @@ from arm_station.power import arm_sequence as arm_states
 from arm_station.power import sequence as camera_states
 from arm_station.power import shutdown as sd
 from arm_station.ui import pin_dialog
+from arm_station.ui.control_panel import ARM_OFF_REST_FIRST, ARM_OFF_REST_FIRST_SCREEN
 from arm_station.ui.shutdown_page import ShutdownPage
 from arm_station.ui.splash import SplashScreen
 from arm_station.ui.views import CamerasView, OpsView
@@ -33,8 +34,7 @@ SHUTDOWN_ASK = 'Shut the station down?'
 SHUTDOWN_ARM = ('The real arm switches off where it is. It does NOT move to '
                 'its resting position first. With its power off it goes limp, '
                 'so if it is not resting it may fall and damage itself. Keep '
-                'hands clear of it. To rest it first, press No, then GO TO '
-                'REST POSE in ARM POSES.')
+                'hands clear of it.')
 SHUTDOWN_CAMERAS = 'The camera computer switches off.'
 SHUTDOWN_LIGHTS = 'The room lights switch off.'
 SHUTDOWN_CLOSES = 'Then the station closes. This takes a minute or two.'
@@ -406,7 +406,11 @@ class ShellController:
         """The confirmation, saying only what this station will switch off."""
         parts = [SHUTDOWN_ASK]
         if sd.ARM in plan:
-            parts.append(SHUTDOWN_ARM)
+            # GO TO REST POSE rests the arm the controls fly: on the screen
+            # arm, that is the one on the screen (2026-11-02).
+            on_screen = self.ops_view.control_panel.arm_power == arm_states.ON_SCREEN
+            parts.append(f'{SHUTDOWN_ARM} '
+                         f'{ARM_OFF_REST_FIRST_SCREEN if on_screen else ARM_OFF_REST_FIRST}')
         if sd.CAMERAS in plan:
             parts.append(SHUTDOWN_CAMERAS)
         if sd.LIGHTS in plan:

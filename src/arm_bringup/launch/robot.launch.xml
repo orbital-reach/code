@@ -108,7 +108,13 @@
                     else (arm_description/config/camera_mounts/arducam_flange.yaml)."/>
   <arg name="park_store" default="none"
        description="Where SET REST POSE saves the rest poses it sets (D-035):
-                    a ROS parameter file. none: nowhere."/>
+                    a ROS parameter file. none: nowhere. Read only on every
+                    arm but the real one."/>
+  <arg name="real_arm_poses" default="false"
+       description="Give an arm that is not the real one the real myCobot's
+                    HOME and PARK poses (arm_hardware/config/mycobot_teleop.yaml):
+                    the station's screen arm, which stands in for it
+                    (arm_stack.sh mock). The real arm always has them."/>
   <arg name="camera" default="none"
        description="Where wrist-camera images come from: usb (a UVC camera on
                     this machine) or none. NOT sim - that branch needs a
@@ -198,9 +204,12 @@
        ready pose (arm_hardware/config/mycobot_teleop.yaml): without it HOME
        means wherever the arm was when teleop started, which after a power
        cycle is the parked pose. Mock and Gazebo get the enclosure file again,
-       which is already loaded, so for them nothing changes. -->
+       which is already loaded, so for them nothing changes - unless
+       real_arm_poses says they stand in for the real arm, as the station's
+       screen arm does (2026-11-02): then GO HOME and GO TO REST POSE there go
+       where the real arm's would. -->
   <let name="teleop_hardware_config"
-       value="$(if $(var real_arm) $(find-pkg-share arm_hardware)/config/mycobot_teleop.yaml $(var enclosure_config))"/>
+       value="$(if $(or $(var real_arm) $(var real_arm_poses)) $(find-pkg-share arm_hardware)/config/mycobot_teleop.yaml $(var enclosure_config))"/>
 
   <!-- HEAD's stick follows the camera_frame picture when the description has
        it (cartesian_teleop). The real arm camera's frames (wrist_camera) are
@@ -234,6 +243,9 @@
     <!-- Where SET REST POSE keeps the rest poses it sets (D-035). arm_stack.sh
          names a file for the real arm; none, the default, is nowhere. -->
     <param name="park_store" type="str" value="$(var park_store)"/>
+    <!-- Only the real arm's stack writes it: a pose set on the screen arm
+         never becomes the real one's (D-035). The others only read it. -->
+    <param name="park_store_read_only" value="$(if $(var real_arm) false true)"/>
   </node>
 
   <!-- The walls, drawn. Same node and same YAML as under Gazebo. Without this

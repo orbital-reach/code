@@ -448,11 +448,18 @@ def test_real_arm_home_is_usable(description, body):
     assert np.all(tool >= EE_MIN) and np.all(tool <= EE_MAX), tool
 
 
-def test_only_the_real_arm_loads_that_home():
-    """Mock and Gazebo keep HOME as their startup pose; only real_arm swaps."""
+def test_only_the_real_arm_and_its_stand_in_load_that_home():
+    """
+    Mock and Gazebo keep HOME as their startup pose, unless told otherwise.
+
+    real_arm_poses says they stand in for the real arm, as the station's
+    screen arm does (arm_stack.sh mock, 2026-11-02).
+    """
     launch = (SRC / 'arm_bringup' / 'launch' / 'robot.launch.xml').read_text()
+    assert '<arg name="real_arm_poses" default="false"' in launch
     assert re.search(
-        r'<let name="teleop_hardware_config"\s+value="\$\(if \$\(var real_arm\) '
+        r'<let name="teleop_hardware_config"\s+value="\$\(if \$\(or \$\(var real_arm\) '
+        r'\$\(var real_arm_poses\)\) '
         r'\$\(find-pkg-share arm_hardware\)/config/mycobot_teleop\.yaml '
         r'\$\(var enclosure_config\)\)"/>', launch)
     node = launch[launch.index('exec="cartesian_teleop"'):]

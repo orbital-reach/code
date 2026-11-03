@@ -81,8 +81,9 @@ ARM_ON_CONFIRM = ('Turn the real arm on?\n\n'
                   'position by itself. Keep hands clear of it.')
 # Off does not park the arm (D-043): it goes limp where it stands. So the
 # confirmation is a warning, and says how to rest it first: GO TO REST POSE
-# is in the ARM VIEW's ARM POSES (D-044) only while the real arm is
-# connected, so from the screen arm SWITCH TO REAL ARM comes first.
+# in the ARM VIEW's ARM POSES (D-044) rests the arm the controls fly, so
+# from the screen arm, where it rests the arm on the screen, SWITCH TO REAL
+# ARM comes first.
 ARM_OFF_CONFIRM = ('Turn the real arm off?\n\n'
                    'It switches off where it is. It does NOT move to its '
                    'resting position first. With its power off it goes limp, '
@@ -98,7 +99,9 @@ ARM_OFF_REST_FIRST_SCREEN = ('To rest it first, press No, then SWITCH TO REAL '
 ARM_AT_REST_TEXT = ('The arm is on, in its resting position. Press GO HOME '
                     'in ARM POSES when you are ready to fly.')
 ARM_POWER_STATUS = {
-    arm_power.UNKNOWN: '',
+    # As the station opens, reading the arm's plug: 47 s on 2026-11-02
+    # (arm_power's log, UNKNOWN to "plug reads ON"). Said nothing until then.
+    arm_power.UNKNOWN: 'Checking whether the real arm is on...',
     arm_power.ON: '',
     arm_power.ON_PARKED: 'The arm is on. It is moving to its home position.',
     arm_power.OFF: 'The real arm is off. You are flying the arm on the screen.',

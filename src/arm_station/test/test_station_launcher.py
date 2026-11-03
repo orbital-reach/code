@@ -1097,6 +1097,15 @@ def test_a_screen_arm_told_nothing_keeps_its_defaults():
     assert _robot_args('mock') == []
 
 
+def test_the_stations_screen_arm_has_the_real_arms_poses():
+    """GO HOME and GO TO REST POSE on it go where the real arm's would
+    (2026-11-02); robot.launch.xml keeps its store read only (D-035)."""
+    args = _robot_args('mock', 'flexible_gripper')
+    assert 'real_arm_poses:=true' in args
+    stores = [a for a in args if a.startswith('park_store:=')]
+    assert len(stores) == 1 and stores[0].endswith('/arm_station/rest_poses.yaml')
+
+
 # --- the station opens on the arm on the screen (D-039) ---------------------
 #
 # The launch-time choice of arm, lifted out of run_station.sh and run with

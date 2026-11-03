@@ -16,7 +16,7 @@ from arm_station.power import arm_sequence
 from arm_station.ui import pin_dialog
 from arm_station.ui.arm_view import ArmViewDrawer
 from arm_station.ui.camera_view import DEFAULT_GRID_SLOTS, CamerasPanel
-from arm_station.ui.control_panel import ControlPanel
+from arm_station.ui.control_panel import ARM_POWER_STATUS, ControlPanel
 from arm_station.ui.log_strip import LogStrip
 from arm_station.ui.mission_panel import MissionPanel
 from arm_station.ui.rviz_view import EmbeddedRvizView
@@ -179,7 +179,8 @@ HOME_RESULTS = {
 }
 # The arm's resting pose for the tool fitted (D-035). SET makes it where the
 # arm is now; GO presses PARK. In ARM POSES since D-044; they were two
-# buttons of their own.
+# buttons of their own. GO works on the screen arm too since 2026-11-02,
+# which has the real arm's poses; the SETs are the real arm's alone.
 REST_SET_TEXT = 'SET REST POSE'
 REST_SET_TOOLTIP = 'Make where the arm is now its resting pose with this tool'
 REST_GO_TEXT = 'GO TO REST POSE'
@@ -193,6 +194,16 @@ REST_CONFIRM = ('Make where the arm is now its rest pose with: {name}?\n\n'
 REST_TITLE = 'Rest pose'
 REST_TOOL_WORDS = {'flexible_gripper': 'the gripper', 'lidar': 'the lidar',
                    'magnet': 'the magnet', 'none': 'no tool'}
+# Above SET HOME and SET REST POSE while they cannot be pressed: a pose is
+# set on the real arm only, so one set on the screen arm never becomes the
+# real one's (D-035). The operator, 2026-11-02, chose to see them greyed
+# with the reason on the screen arm rather than not at all.
+POSES_REAL_ONLY = {
+    arm_sequence.ON_SCREEN: 'Real arm only: SWITCH TO REAL ARM first',
+    arm_sequence.OFF: 'Real arm only: TURN ARM ON first',
+}
+POSES_REAL_ONLY_WAIT = 'Real arm only: it is not ready yet'
+POSES_REAL_ONLY_TEXT = 'Real arm only'
 # What teleop answered (cartesian_teleop.PARK_RESULTS), in words.
 REST_RESULTS = {
     'SET': 'Saved. The arm will rest here with {name} from now on.',
@@ -237,6 +248,26 @@ SCREEN_BACK_CONFIRM = ('Switch to the real arm?\n\n'
                        'The station connects to it again, where it is now. It '
                        'does not move by itself, and nothing you flew on the '
                        'screen is repeated.')
+# Why SWITCH is greyed, under the ARM VIEW's title row and as its tooltip.
+# Until 2026-11-02 the button was hidden whenever it could not be pressed,
+# and the CONTROLS' line saying why is folded away as the station opens.
+# The operator: "there should still be the button to switch to real arm,
+# but it should have some sort of inidcation that it cant be chosen because
+# the real arm is not up yet". A state not here (a failure) says what the
+# CONTROLS' line says.
+SCREEN_WAIT = {
+    arm_sequence.UNKNOWN: 'Checking whether the real arm is on...',
+    arm_sequence.CHECKING: 'Checking the real arm...',
+    arm_sequence.STARTING: ('The real arm is switching on. This takes about '
+                            'two minutes. Until then you fly the arm on the '
+                            'screen.'),
+    arm_sequence.CONNECTING: 'Connecting to the real arm...',
+    arm_sequence.TO_SCREEN: 'Switching to the arm on the screen...',
+    arm_sequence.STOPPING: 'The real arm is switching off.',
+    arm_sequence.CHANGING_TOOL: 'Changing what is on the arm...',
+    arm_sequence.OFF: ('The real arm is off. TURN ARM ON, in CONTROLS, '
+                       'switches it on.'),
+}
 # How the lidar scans (D-054), beside TOOL while the lidar is fitted. The
 # lidar reads well only while the arm is still, and only still scans are
 # kept whichever is picked: they differ in who does the stopping.
@@ -342,15 +373,19 @@ class OpsView(QWidget):
             self.arm_panel.add_header_widget(widget)
         # The confirmation, a seam: tests answer it without a dialog.
         self.confirm_tool = self._confirm_tool
-        # ARM POSES (D-044): home and rest (D-035). GO HOME is HOME on /joy,
-        # through the panel like every press, offered once the controls are,
-        # which is once teleop has said its mode, on either arm. The rest and
-        # the SETs only while the real arm is connected, GO TO REST POSE live
-        # only once teleop has a pose to go to. The GOs first, the SETs after
-        # a line: they are behind the PIN. The seams below let a test answer
-        # without a dialog.
+        # ARM POSES (D-044): home and rest (D-035). The GOs are HOME and PARK
+        # on /joy, through the panel like every press, offered once the
+        # controls are, which is once teleop has said its mode, on either
+        # arm: the screen arm has the real arm's poses (2026-11-02). GO TO
+        # REST POSE is live only once teleop has a pose to go to. The SETs
+        # after a line: they are behind the PIN, and live only while the real
+        # arm is connected, greyed under a line saying why otherwise. The
+        # seams below let a test answer without a dialog.
         self._arm_connected = False
         self._rest_known = False
+        # Which arm SWITCH offers, kept through a busy state: the one the
+        # controls are not flying (set_arm_power).
+        self._flying_real = False
         # The arrow says it opens; Qt's own indicator is hidden (space.qss).
         self.poses_button = QPushButton(f'{POSES_TEXT} \u25be')
         self.poses_button.setObjectName('armPoses')
@@ -366,6 +401,9 @@ class OpsView(QWidget):
         self.home_go_action = item(HOME_GO_TEXT, HOME_GO_TOOLTIP, self.home_go_requested)
         self.rest_go_action = item(REST_GO_TEXT, REST_GO_TOOLTIP, self.rest_go_requested)
         self.poses_separator = self.poses_menu.addSeparator()
+        # Not an item to press: why the SETs below it are greyed.
+        self.poses_note = self.poses_menu.addAction(POSES_REAL_ONLY_TEXT)
+        self.poses_note.setEnabled(False)
         self.home_set_action = item(HOME_SET_TEXT, HOME_SET_TOOLTIP, self._on_home_set)
         self.rest_set_action = item(REST_SET_TEXT, REST_SET_TOOLTIP, self._on_rest_set)
         self.poses_button.setMenu(self.poses_menu)
@@ -374,9 +412,10 @@ class OpsView(QWidget):
         self.confirm_rest = self._confirm_rest
         self.confirm_home = self._confirm_home
         self.tell = self._tell
-        # SWITCH TO SIMULATION / SWITCH TO REAL ARM (D-028): shown while the
-        # real arm is on and nothing is under way. The confirmation is a seam,
-        # as the rest pose's is.
+        # SWITCH TO SIMULATION / SWITCH TO REAL ARM (D-028): shown once
+        # arm_power has said anything, pressable while the real arm is on and
+        # nothing is under way, greyed with the reason under the title row
+        # otherwise. The confirmation is a seam, as the rest pose's is.
         self.screen_button = QPushButton(SCREEN_TO_TEXT)
         self.screen_button.setObjectName('armPowerButton')
         self.screen_button.setToolTip(SCREEN_TO_TOOLTIP)
@@ -539,22 +578,39 @@ class OpsView(QWidget):
         self._draw_poses()
 
     def _draw_poses(self) -> None:
-        """GO HOME is offered while the controls are: a panel that can send,
-        and an arm that has said its mode. The rest of the menu while the
-        real arm is connected. The button while either has anything."""
+        """The GOs are offered while the controls are: a panel that can send,
+        and an arm that has said its mode, on either arm. The SETs whenever
+        the menu is, live only while the real arm is connected, and greyed
+        under a line saying why otherwise. The button while either has
+        anything."""
         panel = self.control_panel
         can_go_home = panel.ready and panel.mode is not None
-        self.home_go_action.setVisible(can_go_home)
-        for action in (self.rest_go_action, self.poses_separator,
-                       self.home_set_action, self.rest_set_action):
-            action.setVisible(self._arm_connected)
+        for action in (self.home_go_action, self.rest_go_action,
+                       self.poses_separator):
+            action.setVisible(can_go_home)
         self.rest_go_action.setEnabled(self._rest_known)
+        for action in (self.home_set_action, self.rest_set_action):
+            action.setEnabled(self._arm_connected)
+        self.poses_note.setText(self._real_only_text())
+        self.poses_note.setVisible(not self._arm_connected)
         self.poses_button.setVisible(can_go_home or self._arm_connected)
+
+    def _real_only_text(self) -> str:
+        """Why the SETs cannot be pressed, from arm_power's last report."""
+        state = self.control_panel.arm_power
+        if state in POSES_REAL_ONLY:
+            return POSES_REAL_ONLY[state]
+        if state == arm_sequence.UNKNOWN or state in arm_sequence.BUSY:
+            return POSES_REAL_ONLY_WAIT
+        return POSES_REAL_ONLY_TEXT
 
     def _tool_name(self) -> str:
         return REST_TOOL_WORDS.get(self._tool, self._tool or 'no tool')
 
     def _on_rest_set(self) -> None:
+        # A greyed item still fires on trigger() (Qt 5.15).
+        if not self._arm_connected:
+            return
         if not pin_dialog.require(self, 'set the arm\'s rest pose'):
             return
         if self.confirm_rest(self._tool_name()):
@@ -572,6 +628,8 @@ class OpsView(QWidget):
         self.tell(REST_TITLE, words.format(name=self._tool_name()))
 
     def _on_home_set(self) -> None:
+        if not self._arm_connected:
+            return
         if not pin_dialog.require(self, 'set the arm\'s home'):
             return
         if self.confirm_home(self._tool_name()):
@@ -594,19 +652,33 @@ class OpsView(QWidget):
     # --- which arm the controls fly (D-028) ---------------------------------
 
     def set_arm_power(self, state) -> None:
-        """arm_power reported: to the controls' TURN ARM ON / OFF, and SWITCH.
+        """arm_power reported: to the controls' TURN ARM ON / OFF, SWITCH,
+        and why ARM POSES' SETs are greyed.
 
         SWITCH is drawn from this alone, offering whichever arm the controls
-        are not flying. It asks through the control panel, which keeps the
-        report, because the panel has to know the request was this button's:
-        coming back from the screen, nobody asked the arm to go home.
+        are not flying - the one they flew last while something is under
+        way. It can be pressed while the real arm is on, and is greyed
+        otherwise, with the reason under the ARM VIEW's title row. It asks
+        through the control panel, which keeps the report, because the
+        panel has to know the request was this button's: coming back from
+        the screen, nobody asked the arm to go home.
         """
         self.control_panel.set_arm_power(state)
-        on_screen = state == arm_sequence.ON_SCREEN
-        self.screen_button.setVisible(state in arm_sequence.POWERED)
-        self.screen_button.setText(SCREEN_BACK_TEXT if on_screen else SCREEN_TO_TEXT)
-        self.screen_button.setToolTip(
-            SCREEN_BACK_TOOLTIP if on_screen else SCREEN_TO_TOOLTIP)
+        if state in arm_sequence.CONNECTED or state == arm_sequence.FAILED_SCREEN:
+            self._flying_real = True
+        elif state not in arm_sequence.BUSY:
+            self._flying_real = False
+        usable = state in arm_sequence.POWERED
+        why = ('' if usable or state is None
+               else SCREEN_WAIT.get(state, ARM_POWER_STATUS.get(state, '')))
+        self.screen_button.setVisible(state is not None)
+        self.screen_button.setEnabled(usable)
+        self.screen_button.setText(
+            SCREEN_TO_TEXT if self._flying_real else SCREEN_BACK_TEXT)
+        self.screen_button.setToolTip(why or (
+            SCREEN_TO_TOOLTIP if self._flying_real else SCREEN_BACK_TOOLTIP))
+        self.arm_panel.set_notice(why)
+        self._draw_poses()
 
     def request_screen(self) -> bool:
         """Ask, after a confirmation, for whatever SWITCH offers.

@@ -16,14 +16,17 @@ import yaml
 
 from arm_station.power import rest_pose
 from arm_station.power.arm_power import park_pose, read_park_pose
+from arm_station.control import scheme as sch
+from arm_station.control.contract import JoyContract
 from arm_station.ui.views import (HOME_GO_TEXT, HOME_RESULTS, HOME_SET_TEXT, OpsView,
-                                  POSES_TEXT, REST_GO_TEXT, REST_RESULTS, REST_SET_TEXT,
-                                  REST_TOOL_WORDS)
+                                  POSES_REAL_ONLY_TEXT, POSES_TEXT, REST_GO_TEXT,
+                                  REST_RESULTS, REST_SET_TEXT, REST_TOOL_WORDS)
 
 SRC = Path(__file__).resolve().parents[2]
 REPO = SRC.parent
 TELEOP = SRC / 'arm_teleop' / 'arm_teleop' / 'cartesian_teleop.py'
 ARM_CONFIG = SRC / 'arm_hardware' / 'config' / 'mycobot_teleop.yaml'
+TELEOP_CONTRACT = SRC / 'arm_teleop' / 'config' / 'joy_contract.yaml'
 
 
 def store_with(path, key, pose):
@@ -47,12 +50,19 @@ def test_arm_stack_hands_teleop_the_same_file():
             + rest_pose.FILE_NAME + '"') in text
 
 
-def test_only_the_real_arms_stack_gets_a_store():
-    """A pose set on the screen arm must not become the real one's."""
+def test_both_stacks_get_the_store_and_only_the_real_arms_writes_it():
+    """A pose set on the screen arm must not become the real one's (D-035).
+    Since 2026-11-02 the screen arm reads the real arm's poses, so its GO
+    HOME and GO TO REST POSE go where the real arm's would."""
     text = (REPO / 'scripts' / 'arm_stack.sh').read_text(encoding='utf-8')
-    mycobot = text.index('    mycobot)')
-    assert text.index('park_store:=') > mycobot
-    assert text.count('park_store:=') == 1
+    mock, mycobot = text.index('    mock)'), text.index('    mycobot)')
+    stores = [m.start() for m in re.finditer(r'park_store:=', text)]
+    assert len(stores) == 2, stores
+    assert mock < stores[0] < mycobot < stores[1]
+    assert 'real_arm_poses:=true' in text[mock:mycobot]
+    launch = (SRC / 'arm_bringup' / 'launch' / 'robot.launch.xml').read_text(encoding='utf-8')
+    assert ('<param name="park_store_read_only" '
+            'value="$(if $(var real_arm) false true)"/>') in launch
 
 
 def test_the_launch_file_passes_it_on_and_defaults_to_none():
@@ -123,11 +133,24 @@ def ops(qapp):
     return view
 
 
+def with_controls(ops):
+    """Controls that can send, and a mode said: the GOs are in the menu.
+
+    Without them the GOs are hidden, and a hidden QAction says isEnabled()
+    False whatever it was set to (Qt 5.15).
+    """
+    contract = JoyContract(yaml.safe_load(TELEOP_CONTRACT.read_text(encoding='utf-8')))
+    ops.control_panel.set_scheme(contract, sch.load(sch.DEFAULT_SCHEME, contract=contract))
+    ops.control_panel.set_mode('HEAD')
+    return ops
+
+
 def test_no_arm_poses_until_the_real_arm_is_connected(ops):
     assert ops.poses_button.isHidden()
 
 
 def test_connected_offers_them_and_go_to_rest_once_there_is_a_pose(ops):
+    with_controls(ops)
     ops.set_arm_connected(True)
     assert not ops.poses_button.isHidden()
     assert not ops.rest_go_action.isEnabled()
@@ -135,8 +158,11 @@ def test_connected_offers_them_and_go_to_rest_once_there_is_a_pose(ops):
                (ops.home_set_action, ops.rest_set_action))
     ops.set_rest_pose_known(True)
     assert ops.rest_go_action.isEnabled()
+    # Off the real arm the SETs are greyed, and the GOs still work there.
     ops.set_arm_connected(False)
-    assert ops.poses_button.isHidden()
+    assert not any(action.isEnabled() for action in
+                   (ops.home_set_action, ops.rest_set_action))
+    assert ops.rest_go_action.isEnabled() and ops.home_go_action.isEnabled()
 
 
 def test_they_are_one_menu_in_the_arm_view_goes_first(ops):
@@ -144,8 +170,10 @@ def test_they_are_one_menu_in_the_arm_view_goes_first(ops):
     assert ops.arm_panel.isAncestorOf(ops.poses_button)
     assert ops.poses_button.menu() is ops.poses_menu
     items = [action.text() for action in ops.poses_menu.actions()]
-    # GO HOME was a button of its own 2026-10-22 to 2026-10-29.
-    assert items == [HOME_GO_TEXT, REST_GO_TEXT, '', HOME_SET_TEXT, REST_SET_TEXT]
+    # GO HOME was a button of its own 2026-10-22 to 2026-10-29. The line
+    # over the SETs says why they are greyed, when they are (2026-11-02).
+    assert items == [HOME_GO_TEXT, REST_GO_TEXT, '', POSES_REAL_ONLY_TEXT,
+                     HOME_SET_TEXT, REST_SET_TEXT]
 
 
 def test_set_asks_for_a_yes_naming_the_tool_then_asks_teleop(ops):
@@ -173,10 +201,13 @@ def test_go_only_asks(ops):
 def click_in_the_menu(qapp, ops, action):
     """Click an item of the open ARM POSES menu, as a person would.
 
-    Not action.trigger(), which fires a greyed-out item too (Qt 5.15).
+    Not action.trigger(), which fires a greyed-out item too (Qt 5.15). A
+    hidden item has no place in the menu, so a click "on" it would land on
+    whatever is at the menu's corner, maybe a SET and its real dialog.
     """
     from PyQt5.QtCore import QPoint, Qt
     from PyQt5.QtTest import QTest
+    assert action.isVisible(), action.text()
     ops.poses_menu.popup(QPoint(0, 0))
     qapp.processEvents()
     QTest.mouseClick(ops.poses_menu, Qt.LeftButton,
@@ -186,6 +217,7 @@ def click_in_the_menu(qapp, ops, action):
 
 
 def test_go_to_rest_with_no_pose_cannot_be_clicked(qapp, ops):
+    with_controls(ops)
     ops.set_arm_connected(True)
     click_in_the_menu(qapp, ops, ops.rest_go_action)
     assert ops.asked == []

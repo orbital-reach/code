@@ -612,8 +612,9 @@ def main(argv=None) -> int:
         shell.ops_view.tool_requested.connect(bridge.request_tool)
         # The rest pose for the tool fitted (D-035). SET asks teleop, which
         # checks PARK's way there, saves it and answers; GO is PARK, pressed on
-        # /joy through the panel like every other press. Shown only while the
-        # real arm is connected, GO only once teleop has a pose to go to.
+        # /joy through the panel like every other press. SET live only while
+        # the real arm is connected; GO on either arm, once teleop has a pose
+        # to go to (the screen arm has the real arm's, 2026-11-02).
         bridge.arm_power_changed.connect(
             lambda state: shell.ops_view.set_arm_connected(state in arm_sequence.CONNECTED))
         bridge.rest_pose_known.connect(shell.ops_view.set_rest_pose_known)

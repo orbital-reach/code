@@ -1470,13 +1470,18 @@ class CartesianTeleop(Node):
         self.declare_parameter('end_effector', 'none')
         # Where SET REST POSE keeps the poses it sets, one per park key
         # (D-035): a ROS parameter file outside the workspace, which arm_stack.sh
-        # names for the real arm only. A pose saved there for what is fitted
-        # wins over park_positions*. SET HOME keeps its homes there too
-        # (D-044), and /arm_teleop/set_home answers NO_STORE the same way
-        # without it. Empty or 'none' (robot.launch.xml's
+        # names for the real arm and, read only, for the screen arm. A pose
+        # saved there for what is fitted wins over park_positions*. SET HOME
+        # keeps its homes there too (D-044), and /arm_teleop/set_home answers
+        # NO_STORE the same way without it. Empty or 'none' (robot.launch.xml's
         # default, the repo's word for nothing): nowhere, and
         # /arm_teleop/set_park answers NO_STORE, which is mock and Gazebo.
         self.declare_parameter('park_store', '')
+        # The poses in park_store are used, and both SETs answer NO_STORE:
+        # the station's screen arm goes to the real arm's home and rest pose,
+        # and a pose set on it never becomes the real one's (D-035;
+        # robot.launch.xml sets this for every arm but the real one).
+        self.declare_parameter('park_store_read_only', False)
         # Whether JOINT_EDIT and HOME honour body_bounds. On by default. The
         # guard already allows any move that does not go further out, so it
         # cannot trap an arm that starts outside; this is for when the guard
@@ -1606,6 +1611,8 @@ class CartesianTeleop(Node):
         self.park_store = str(self.get_parameter('park_store').value or '')
         if self.park_store == 'none':
             self.park_store = ''
+        self.park_store_read_only = bool(
+            self.get_parameter('park_store_read_only').value)
         stored = (load_park_pose(self.park_store, self.park_param)
                   if self.park_store else None)
         if stored is not None:
@@ -3171,6 +3178,10 @@ class CartesianTeleop(Node):
         if not self.park_store:
             log.warn('SET REST POSE: no park_store, so nowhere to keep it')
             return PARK_NO_STORE
+        if self.park_store_read_only:
+            log.warn('SET REST POSE: park_store is read only here; only the '
+                     'real arm sets its rest pose')
+            return PARK_NO_STORE
         if self.mode in (MODE_HOME, MODE_PARK, MODE_SCAN):
             log.warn(f'SET REST POSE: refused while {self.mode} is under way')
             return PARK_MOVING
@@ -3266,6 +3277,10 @@ class CartesianTeleop(Node):
         log = self.get_logger()
         if not self.park_store:
             log.warn('SET HOME: no park_store, so nowhere to keep it')
+            return HOME_NO_STORE
+        if self.park_store_read_only:
+            log.warn('SET HOME: park_store is read only here; only the real '
+                     'arm sets its home')
             return HOME_NO_STORE
         if self.mode in (MODE_HOME, MODE_PARK, MODE_SCAN):
             log.warn(f'SET HOME: refused while {self.mode} is under way')

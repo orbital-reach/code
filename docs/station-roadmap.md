@@ -2138,6 +2138,23 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
     missed ping, which also left it OFF all day. `test_arm_power.py`: 9 new;
     HEAD's `_monitor` fails the 3 that are this bug; arm_station 2334 passed.
     Fakes only: not yet run with the arm plugged in late.
+  - [x] **SWITCH stays in sight, greyed with why; ARM POSES works on the
+    screen arm** (2026-11-02, the operator: "when the arm is still
+    connecting ... some controls also seem to be missing... like set rest
+    pose", and SWITCH TO REAL ARM should be there with "some sort of
+    inidcation that it cant be chosen"). D-028, D-035 and D-044's
+    2026-11-02 notes have what changed. SWITCH is greyed with an amber line
+    under the ARM VIEW's title row unless the real arm is on; the screen arm
+    gets the real arm's home and rest poses read only, so its GO HOME and GO
+    TO REST POSE work and its SETs are greyed under "Real arm only: ...";
+    UNKNOWN, 47.3 s of silence at that evening's opening, now says
+    "Checking whether the real arm is on...". Offscreen tests and a render
+    with the station's stylesheet; a negative control (the read-only guard
+    taken out of a copy) failed both read-only tests. Built into install
+    19:58:57; the station running then was started before it.
+  - [ ] From the icon after a restart: SWITCH greyed with its line while the
+    arm is checked or switched on, then live; on the screen arm GO TO REST
+    POSE moving the arm on the screen into the rest pose, and the SETs greyed.
 - [ ] `/station/mission_event` stub
 - [x] `/station/attention`: true while MISSION ACCOMPLISHED shows (D-034,
   2026-10-13). Nothing subscribes yet; see "Teacher call and Lunar Lander"
