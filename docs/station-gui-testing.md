@@ -2869,6 +2869,45 @@ trials gave the table above. A crash also leaves `_usr_bin_git.1000.crash` in
 `/var/crash`, which can raise Ubuntu's problem-report box on the operator's
 desktop: remove the one you made, having checked its `ProcCwd`.
 
+### Lessons from SCAN OPTIONS and the ARM VIEW's floor (2026-11-02)
+
+**A splitter child's title row is its floor.** The ARM VIEW and the mission
+pane share a `QSplitter`, which will not drag a child narrower than its
+`minimumSizeHint()`, and the ARM VIEW's is its title row of buttons. So a
+wider button is paid for in how far the operator can shrink the ARM VIEW,
+long before it stops fitting. Renaming LIDAR ▾ to SCAN OPTIONS ▾
+(`502d6af`, the operator's request) added 63 px to the row, and after a
+restart the operator said: "now the window for the 3d arm view cannot be
+manually shrunk". Measured afterwards offscreen, `OpsView` alone at
+1920x1080 in the theme, the drawer opened, the lidar fitted, Automatic, on
+the screen arm (SWITCH TO REAL ARM):
+
+| Title row | ARM VIEW at an even split | Smallest it drags to | Room to shrink |
+|---|---|---|---|
+| LIDAR ▾, ARM POSES hidden (as before `56f003e`) | 948 px | 709 px | 239 px |
+| LIDAR ▾, ARM POSES shown | 948 | 828 | 120 |
+| SCAN OPTIONS ▾, ARM POSES shown (the station now) | 948 | 891 | 57 |
+
+SCAN MODE ▾ with ARM POSES shown: 869. The mission pane's own floor is 341.
+
+**The width probe measured a state the operator was not in.** `502d6af`
+said the new row "fits with 150 px over" at 1920x1080, in a code comment,
+`lidar.md` s16 and its commit message. Its probe set the tool, the mode,
+the scan and the arm, and never made the control panel ready, so ARM POSES,
+which shows on the screen arm since `56f003e` (another session's, committed
+earlier that evening and already in the install), stayed hidden. The probe
+printed the visible widgets, as the 2026-10-31 lesson above says to, and
+ARM POSES's absence was there in the printout, unread: the list was checked
+against what the change touched, not against the operator's screen. Read a
+probe's printout against what the operator sees, and when another session
+has just changed the same row, start from their commit. And for a splitter
+child "fits" is the wrong question: ask how far it still shrinks.
+
+**Open, FORWARD-LOOKING: let the title row wrap.** The fix in hand when this
+was written: a flow layout for the row, so its buttons go to a second line
+when the ARM VIEW is dragged narrower, and its floor becomes the widest
+single button. Not built, not measured.
+
 ## 5. What the Pi actually has
 
 ```

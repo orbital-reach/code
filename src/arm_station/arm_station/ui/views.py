@@ -127,8 +127,9 @@ class CamerasView(QWidget):
 # row (docs/lidar.md s12). The cameras window's LIDAR side has its own.
 # Its words, SCAN OPTIONS since 2026-11-02: the operator asked for "scan
 # mode or scan options" in place of LIDAR, and it holds Clear scan as well
-# as the modes. It costs the title row 63 px over LIDAR, which the station's
-# 1920x1080 monitor has to spare (docs/lidar.md s16).
+# as the modes. It makes the title row 63 px wider, and the title row is how
+# narrow the ARM VIEW can be dragged: with ARM POSES showing, 57 px under an
+# even split at 1920x1080, from 120 (docs/station-gui-testing.md s4).
 LIDAR_MENU_TEXT = 'SCAN OPTIONS'
 LIDAR_MENU_TOOLTIP = 'How the lidar scans, and starting its scan over'
 LIDAR_CLEAR_TEXT = 'Clear scan'

@@ -999,7 +999,11 @@ Automatic, STOP SCAN 100%, SWITCH showing), `arm_station` imported from
 
 At 1280x800 the row is wider than half the window, and the ARM VIEW takes
 the difference from the mission pane; at the station's 1920x1080 it fits
-with 150 px over.
+with 150 px over. **Superseded the same evening:** that probe had ARM POSES
+hidden. With it showing, as on the screen arm since `56f003e`, the ARM
+VIEW cannot be dragged narrower than 891 px, since its title row is its
+floor: 57 px below an even split, from 120 with LIDAR
+(`station-gui-testing.md` s4, "Lessons from SCAN OPTIONS").
 
 ## 17. Drawn as it looks (2026-11-02)
 
@@ -1050,3 +1054,42 @@ skipped; `arm_gazebo` 281; `arm_station`'s `test_blocks.py` 119.
 - Whether the twin's `gpu_lidar` still sees out from inside the cylinder,
   as it did from inside the box (s12: all 360 beams finite). Check the
   first simulated scans after the restart.
+
+### Lessons, 2026-11-02 (s15-s17)
+
+- **A fix to a frame is a fix to everything on it.** `5b22a52` took the
+  wrist bracket's half turn off the flexible gripper by name. The lidar and
+  the magnet, on the same `tool_flange`, kept it for 13 more days, and the
+  lidar's showed in every simulated scan since D-054. `test_twin.py`'s
+  `TWIN_TOOLS` lists each tool the twin puts on the bracket: a new tool on
+  `ee_parent` goes in it.
+- **Place the twin's scans with the station's own TF**, as the cloud does.
+  One 19 s recording, placed with each candidate pose and scored by distance
+  to the enclosure's faces, told the two apart (5.4% against 93.1% within 2
+  cm of a wall) before any code was read for a cause. D-054's end-to-end run
+  had placed them with a probe's own FK.
+- **Prove "the station is unchanged" on the expanded description.** The
+  station's URDF for every tool, with the mock plugin and Gazebo's, before
+  and after, compared element by element. It caught `${-bracket_yaw}`
+  writing `rpy="0 0 -0.0"` where HEAD has `0 0 0`: equal as a number, not as
+  text. `${-bracket_yaw if bracket_yaw else 0}` writes `0`.
+- **A listed accuracy is not a noise figure.** The simulated noise was a
+  third of the C1's listed +-30 mm, 10 mm. The real C1's scan-to-scan
+  scatter, held still, is about 1 mm under 1 m. Accuracy bounds the error
+  against the truth, offsets included; what thickens a cloud is the scatter
+  between scans, measured by holding still (s16). The estimate stood two
+  days, until the operator called the cloud "so thick and granular".
+- **Another session's recording may already hold the measurement.** The
+  real C1's scatter came from the hand test's 1,736 scans, still in that
+  session's scratchpad (found with `find /tmp/claude-1000/-home-orbitalreach-arm-ws/
+  -newermt <date> -name '*.jsonl'`), without spinning the lidar up beside a
+  running station. Scratchpads do not last: the numbers are in s16.
+- **A datasheet drawing WebFetch cannot read can still be measured.** The
+  PDF's text is compressed. The saved file, rendered with `pdftoppm -r 600`
+  and read as a picture, gave the dimensions, and an undimensioned width
+  came from its pixels against a dimensioned one on the same axis, the scale
+  checked on a second dimension (s17). Thin grey drawing lines need a
+  threshold of 200-225 out of 255: at 128 the outlines were not found.
+- **s16's width claim was wrong for the operator's screen:**
+  `station-gui-testing.md` s4, "Lessons from SCAN OPTIONS and the ARM VIEW's
+  floor".
