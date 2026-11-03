@@ -2559,6 +2559,40 @@ revisiting only if the relay is ever replaced by something fast.
 which is how a benign warning reads as a failure in a log scan - the same shape
 as "had stderr output is not a failed build" in `station-gui-testing.md`.
 
+### A joint past the URDF's limit: SWITCH TO REAL ARM fails (2026-11-02)
+
+*EMPIRICAL, from the station's logs; the arm was not touched.* The operator
+pressed SWITCH TO REAL ARM at 19:32:57. The new real-arm stack came up, the
+bridge read the arm at 15 Hz and every spawner finished cleanly, and at
+19:34:33, 95.6 s later, arm_power said `FAILED_CONNECT`. In
+`/tmp/arm_station_stack.log`, at 19:33:16, as `arm_trajectory_controller`
+was activated:
+
+```
+[ros2_control_node-2] [ERROR] [1793665996.658342647] [joint_limiter_interface]: Joint position is out of bounds for the joint : 'joint1' actual position: 2.9651398662131663 limits: [-2.87979, 2.87979]. This could be due to a hardware failure (or) the physical limits of the joint being larger than the ones defined in the URDF. Please recheck the URDF and the hardware to verify the joint limits.
+```
+
+```
+[ros2_control_node-2] [ERROR] [1793665996.658522018] [controller_manager]: Deactivating controllers : [ arm_trajectory_controller ] as their update resulted in an error!
+```
+
+The spawner still printed `Configured and activated arm_trajectory_controller`
+1.7 ms later, and finished cleanly. arm_power's `arm_ready()` wants the
+controllers active, so it waited out `CONNECT_TIMEOUT_S` (90 s) after the
+swap.
+
+Joint 1 read 169.89 deg; the URDF allows 165.0 and the firmware 168 (section
+0). **Not known:** how joint 1 got there (teleop keeps every joint
+`JOINT_LIMIT_MARGIN` inside the URDF's limits; what else may have moved it was
+not looked into), and whether turning it back by hand inside 165 deg lets the
+next SWITCH TO REAL ARM connect. Neither was tried here. The station was
+reopened at 19:44:40, and its next SWITCH TO REAL ARM, at 19:48:19,
+connected in 19.9 s (arm_power's log); what was done to joint 1 in between
+is not recorded. The GUI's
+words for it were the CONTROLS' line, "The arm is on, but the station could
+not connect to it", folded away; since the same day they are also under the
+ARM VIEW's title row (D-028).
+
 ## 10. What Elephant's own control code does, read 2026-10-01
 
 *EMPIRICAL - read from the vendor's code on the arm, not inferred.*
