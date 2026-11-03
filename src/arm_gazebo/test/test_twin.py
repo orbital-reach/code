@@ -335,6 +335,18 @@ def test_every_installed_program_is_executable():
     assert not stuck, stuck
 
 
+def test_the_twins_scene_is_told_when_the_tool_is_the_magnet():
+    """twin_scene picks blocks up with the magnet (D-057) only if the launch
+    passes the twin's magnet mount on, as it passes the end effector."""
+    root = ET.parse(LAUNCH).getroot()
+    scene = next(n for n in root.iter('node') if n.get('exec') == 'twin_scene.py')
+    params = {p.get('name'): p.get('value') for p in scene.iter('param')}
+    assert params['magnet_mount'] == '$(var magnet_mount)'
+    assert params['end_effector'] == '$(var end_effector)'
+    text = (SCRIPTS / 'twin_scene.py').read_text()
+    assert "declare_parameter('magnet_mount', 'none')" in text
+
+
 def test_no_twin_scene_method_is_hidden_by_an_attribute():
     """A method named like an attribute the node sets is never called: the
     attribute wins. `_gz`, a helper beside the Gazebo node `self._gz`, broke

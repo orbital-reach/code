@@ -66,10 +66,12 @@
   </node>
 
   <!-- The open mission's scene (D-038). The twin's URDF, so a block sits in
-       the jaws the cameras see; the end effector, for how wide they are. -->
+       the jaws the cameras see; the end effector, for how wide they are;
+       and the magnet, which picks blocks up too (D-057). -->
   <node pkg="arm_gazebo" exec="twin_scene.py" name="twin_scene" output="log">
     <param name="robot_description" type="str" value="$(var twin_urdf)"/>
     <param name="end_effector" value="$(var end_effector)"/>
+    <param name="magnet_mount" value="$(var magnet_mount)"/>
   </node>
 
   <!-- The scene as assisted mode reads it (D-053): twin_scene's SceneState

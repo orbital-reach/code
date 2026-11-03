@@ -25,6 +25,11 @@ out here each tick and shown by moving the blocks:
   block" alone missed blocks plainly between its jaws. Jaws open less than
   twice the block's width change nothing: there a jaw would come down on
   the block, not beside it.
+- **A magnet takes a block by its top** (D-057, 2026-11-02). With the
+  magnet on, the nearest block whose top its face (the `tcp`) is over - in
+  the block's upper half, or up to MAGNET_REACH above it - comes up against
+  the face and moves with it; switched off, it falls as below. Only a face
+  turned down onto the top takes one (MAGNET_FACING_COS). Unknown is off.
 - **A close on nothing is recorded** (`missed`): the nearest block, where it
   was from the `tcp`, and how wide the jaws had been, so a miss can be
   measured rather than guessed.
@@ -98,6 +103,14 @@ GRAB_TOLERANCE_Z = 0.045
 # every tick.
 GRAB_SLACK = 0.002
 RELEASE_SLACK = 0.006
+# The magnet (D-057): switched on, it takes the nearest block whose top its
+# face is over - inside the block's upper half, or up to this far above its
+# top, m - and lifts it up against the face. Chosen, not measured: the
+# jaws' "it just has to get close" (above), for a toy magnet.
+MAGNET_REACH = 0.02
+# And only facing the block's top: the face's normal within 60 degrees of
+# straight down into it. A magnet turned up or sideways takes nothing.
+MAGNET_FACING_COS = 0.5
 
 # m/s^2. Earth's: the blocks are toy blocks, and the twin has no gravity of
 # its own to borrow.
@@ -1003,30 +1016,66 @@ class SceneWorld:
 
     # --- one tick ---------------------------------------------------------
 
-    def step(self, now: float, tcp=None, gap=None) -> list:
+    def _under_magnet(self, block, tcp) -> bool:
+        """Whether the magnet's face, at the tcp, is over `block`'s top."""
+        local = (np.linalg.inv(block.pose) @ np.append(tcp[:3, 3], 1.0))[:3]
+        size = block.thing.size
+        facing = -float(block.pose[:3, 2] @ tcp[:3, 2])
+        return (abs(local[0]) <= size[0] / 2.0 + GRAB_TOLERANCE_XY
+                and abs(local[1]) <= size[1] / 2.0 + GRAB_TOLERANCE_XY
+                and 0.0 <= local[2] <= size[2] / 2.0 + MAGNET_REACH
+                and facing >= MAGNET_FACING_COS)
+
+    def _let_go(self, held) -> None:
+        held.state, held.grip, held.speed = FALLING, None, 0.0
+        # Let go upright, turned as it was about the vertical.
+        p = held.pose[:3, 3].copy()
+        held.pose = upright(p[0], p[1], p[2], yaw_of(held.pose))
+
+    def step(self, now: float, tcp=None, gap=None, magnet=None) -> list:
         """
         Advance to `now`, and return the names of the blocks that moved.
 
         `tcp` is the grasp point's 4x4 pose, `gap` how far apart the jaws
         are; either None when unknown, and then nothing is picked up or let
-        go of.
+        go of. `magnet` is whether a magnet at the tcp is on (D-057): None
+        where the tool is not a magnet, False while its state is unknown.
         """
         dt = max(0.0, now - self._last_time)
         self._last_time = now
         moved = set()
 
         held = self.held
-        if held is not None and tcp is not None and gap is not None \
+        if held is not None and magnet is False:
+            self._let_go(held)
+            moved.add(held.thing.name)
+            held = None
+        elif held is not None and tcp is not None and gap is not None \
                 and gap > held.thing.grip_width + RELEASE_SLACK:
-            held.state, held.grip, held.speed = FALLING, None, 0.0
-            # Let go upright, turned as it was about the vertical.
-            p = held.pose[:3, 3].copy()
-            held.pose = upright(p[0], p[1], p[2], yaw_of(held.pose))
+            self._let_go(held)
             moved.add(held.thing.name)
             held = None
         elif held is not None and tcp is not None:
             held.pose = tcp @ held.grip
             moved.add(held.thing.name)
+
+        if magnet and held is None and tcp is not None:
+            near = [b for b in self.blocks.values()
+                    if b.state != HELD and self._under_magnet(b, tcp)]
+            if near:
+                grab = min(near, key=lambda b: np.linalg.norm(
+                    b.pose[:3, 3] - tcp[:3, 3]))
+                # Up against the face, along the block's own up, if the face
+                # is above its top; a face inside it holds it where it is.
+                local = (np.linalg.inv(grab.pose) @ np.append(tcp[:3, 3], 1.0))[:3]
+                lift = float(local[2]) - grab.thing.size[2] / 2.0
+                grab.pose = grab.pose.copy()
+                if lift > 0.0:
+                    grab.pose[:3, 3] += lift * grab.pose[:3, 2]
+                grab.state, grab.support, grab.speed = HELD, None, 0.0
+                grab.grip = np.linalg.inv(tcp) @ grab.pose
+                moved.add(grab.thing.name)
+                held = grab
 
         if gap is not None and (self._last_gap is None or gap >= self._last_gap):
             # Opening, or still: a close from here sweeps this wide.

@@ -466,6 +466,106 @@ def test_nothing_is_picked_up_without_jaws():
     assert p.world.held is None
 
 
+# --- the magnet (D-057) ---------------------------------------------------------------
+
+class MagnetPlayer(Player):
+    """A Player with a magnet at the tcp instead of jaws."""
+
+    def __init__(self, scene):
+        super().__init__(scene)
+        self.magnet = False
+
+    def tick(self, n=1):
+        for _ in range(n):
+            self.t += self.dt
+            self.world.step(self.t, self.tcp, None, self.magnet)
+
+    def switch(self, on):
+        self.magnet = on
+        self.tick()
+
+
+A_TOP = PAD_TOP + BLOCK     # block a's top, on the shelf
+
+
+def test_a_magnet_switched_on_over_a_block_lifts_it_and_carries_it():
+    p = MagnetPlayer(small_scene())
+    p.move(0.2, 0.1, A_TOP + 0.01)
+    assert p.world.held is None
+    p.switch(True)
+    assert p.world.held is p.block('a')
+    # Up against the face: its top where the face is.
+    assert centre(p.block('a')) == pytest.approx([0.2, 0.1, A_TOP + 0.01 - BLOCK / 2])
+    p.move(0.1, 0.0, 0.2)
+    assert centre(p.block('a')) == pytest.approx([0.1, 0.0, 0.2 - BLOCK / 2])
+
+
+def test_a_magnet_already_on_takes_a_block_as_it_comes_down_onto_it():
+    p = MagnetPlayer(small_scene())
+    p.switch(True)
+    for z in np.linspace(0.2, A_TOP - 0.005, 40):
+        p.move(0.2, 0.1, z)
+    assert p.world.held is p.block('a')
+
+
+def test_a_magnet_switched_off_lets_go_and_the_block_falls():
+    p = MagnetPlayer(small_scene())
+    p.move(0.2, 0.1, A_TOP + 0.005)
+    p.switch(True)
+    p.move(0.2, -0.1, 0.2)
+    p.switch(False)
+    assert p.world.held is None
+    p.wait(1.0)
+    # Onto b, on the pad.
+    assert p.block('a').support == 'b'
+    assert p.block('a').bottom == pytest.approx(PAD_TOP + BLOCK)
+
+
+def test_a_magnet_that_is_off_takes_nothing():
+    p = MagnetPlayer(small_scene())
+    p.move(0.2, 0.1, A_TOP + 0.005)
+    p.tick(5)
+    assert p.world.held is None
+
+
+def test_a_magnet_too_far_above_or_below_the_middle_takes_nothing():
+    for z in (A_TOP + ss.MAGNET_REACH + 0.003, PAD_TOP + BLOCK / 2 - 0.003):
+        p = MagnetPlayer(small_scene())
+        p.move(0.2, 0.1, z)
+        p.switch(True)
+        assert p.world.held is None, z
+
+
+def test_a_magnet_inside_a_blocks_top_half_holds_it_where_it_is():
+    p = MagnetPlayer(small_scene())
+    before = centre(p.block('a')).copy()
+    p.move(0.2, 0.1, A_TOP - 0.005)
+    p.switch(True)
+    assert p.world.held is p.block('a')
+    assert centre(p.block('a')) == pytest.approx(before)
+
+
+def test_a_magnet_turned_up_or_sideways_takes_nothing():
+    up = ss.frame(np.eye(3), (0.2, 0.1, A_TOP + 0.005))
+    sideways = ss.frame(np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]]),
+                        (0.2, 0.1, A_TOP + 0.005))
+    for tcp in (up, sideways):
+        p = MagnetPlayer(small_scene())
+        p.tcp = tcp
+        p.switch(True)
+        assert p.world.held is None
+
+
+def test_the_jaws_rules_are_untouched_by_a_magnet_that_is_not_there():
+    """None is no magnet: a held block stays in closed jaws."""
+    p = Player(small_scene())
+    p.move(0.2, 0.1, 0.05)
+    p.grip()
+    p.t += p.dt
+    p.world.step(p.t, p.tcp, p.gap, None)
+    assert p.world.held is p.block('a')
+
+
 # --- the twin's arm and jaws --------------------------------------------------------
 
 def test_the_twins_kinematics_agree_with_kdl(gripper):

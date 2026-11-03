@@ -80,6 +80,7 @@ STATE_TOPIC = '/station/sim_scene/state'
 LOOK_TOPIC = '/station/sim_scene/look'
 RESET_TOPIC = '/station/sim_scene/reset'
 EDIT_SERVICE = '/station/sim_scene/edit'
+MAGNET_STATE_TOPIC = '/magnet/state'
 # The scene block code builds when no mission's is open.
 OWN_SCENE = sim_scenes.Scene(name='own', label='Your own scene')
 # BLOCK CODE on or off (latched, from the GUI). While on, a scene built
@@ -123,12 +124,20 @@ class TwinScene(Node):
         if not description:
             raise RuntimeError('twin_scene needs the twin robot_description')
         end_effector = self.declare_parameter('end_effector', 'none').value
+        # The magnet (D-057): on the flange instead of a gripper, its tcp at
+        # its face. Its state is /magnet/state, magnet_driver's latched
+        # answer: on the arm on the screen the stand-in's echo of the
+        # command, on the real arm the ESP32's. Unknown counts as off.
+        magnet_mount = self.declare_parameter('magnet_mount', 'none').value
         directory = self.declare_parameter('scene_dir', '').value
         self._dir = directory or sim_scenes.scene_dir()
         self._kinematics = sim_scenes.Kinematics(description)
         self._jaws = sim_scenes.JAWS.get(end_effector)
         if not self._kinematics.has_link('tcp'):
             self._jaws = None
+        self._has_magnet = (magnet_mount not in ('', 'none')
+                            and self._kinematics.has_link('tcp'))
+        self._magnet_on = False
 
         # Imported here, as in twin_follower: the one import that only works
         # where Gazebo is installed.
@@ -201,10 +210,14 @@ class TwinScene(Node):
                 'twin_scene: this arm_interfaces has no SimEdit; block code '
                 'cannot change the scene until it is rebuilt')
         self.create_subscription(JointState, '/joint_states', self._on_states, 10)
+        if self._has_magnet:
+            self.create_subscription(Bool, MAGNET_STATE_TOPIC, self._on_magnet,
+                                     LATCHED)
         self.create_timer(1.0 / TICK_HZ, self._tick)
         self.get_logger().info(
             f'twin_scene: scenes from {self._dir}; '
             + (f'{end_effector} picks blocks up' if self._jaws
+               else 'the magnet picks blocks up' if self._has_magnet
                else f'{end_effector} cannot pick anything up'))
 
     # --- input --------------------------------------------------------------
@@ -234,6 +247,9 @@ class TwinScene(Node):
         self._rebuild = True
         self._next_try = 0.0
         self.get_logger().info('twin_scene: reset asked for')
+
+    def _on_magnet(self, msg) -> None:
+        self._magnet_on = bool(msg.data)
 
     def _on_states(self, msg) -> None:
         self._positions.update(zip(msg.name, msg.position))
@@ -709,7 +725,8 @@ class TwinScene(Node):
             self._send_look(None)
             return
         held_before = world.held
-        moved = world.step(now, tcp, gap)
+        moved = world.step(now, tcp, gap,
+                           self._magnet_on if self._has_magnet else None)
         held = world.held
         if held is not held_before:
             if held is not None:
