@@ -3319,3 +3319,12 @@ button rather than a slider; the camera mount (or the magnet's new board)
 taking the flashlight's ESP32 for something else; Gazebo's `light_config`
 not finding a light inside a model, which would mean dimming the twin's
 spotlight by putting it up again.
+
+### D-057 · Block code changes the tool on the arm on the screen, never the real arm's
+*2026-11-02. Claimed here first, before it is built.*
+
+The user asked why block code could not change the gripper, and wanted it.
+A "use the [gripper / magnet / nothing]" block changes what the arm on the
+screen carries, for as long as BLOCK CODE is on, without the PIN; the TOOL
+dropdown still says what is fitted to the real arm, and only the dropdown
+saves it. The twin's magnet picks things up. Details follow when built.
