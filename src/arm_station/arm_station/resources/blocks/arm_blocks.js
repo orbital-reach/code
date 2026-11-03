@@ -1013,11 +1013,22 @@
     return Math.round(metres / SQUARE_M * 10) / 10;
   }
 
+  // Whether a student can see a thing: its own box is drawn, or it is drawn
+  // by its parts alone (the rocket's engine, a satellite, a rock). A thing
+  // with neither, such as the stand a floating astronaut rests on, is the
+  // rules' only and stays out of the menus. Until 2026-11-02 every thing
+  // drawn by its parts was left out too, so once added one could not be
+  // removed, moved or picked in any menu.
+  function seen(thing) {
+    if (thing.visible !== false) return true;
+    return !!(look && (look.parts || []).some((p) => p.owner === thing.name));
+  }
+
   // The things in the open mission's simulation, for the menus: their
   // labels to read, their names to send.
   function thingItems(kind) {
     const things = (scene && scene.things || []).filter((t) =>
-      t.visible !== false && (!kind || t.kind === kind));
+      seen(t) && (!kind || t.kind === kind));
     if (!things.length) return [{text: '(nothing in the simulation)', value: ''}];
     return things.map((t) => ({text: t.label, value: t.name}));
   }
@@ -1582,6 +1593,44 @@
   runtime.on('PROJECT_CHANGED', () => {
     if (!picture.inProject) picture.checkProject();
   });
+
+  // No Looks blocks while the Stage is selected (the user, 2026-11-02:
+  // they "do not seem to apply"). The Stage's Looks change its backdrop,
+  // which the arm's picture covers, so they seemed to do nothing; Motion is
+  // already absent there, the reason the programs live on the Stage
+  // (blocks/starter.py). TurboWarp builds the block list in its GUI, out of
+  // an extension's reach, but hands an unsandboxed one its block editor
+  // (Scratch.gui.getBlockly), and every change of the list goes through
+  // that editor's updateToolbox: the Looks category is cut out there. A
+  // sprite a student adds keeps its Looks.
+  const LOOKS_CATEGORY = /<category\b[^>]*\bid="looks"[\s\S]*?<\/category>/;
+  function withoutLooks(tree) {
+    if (typeof tree === 'string') return tree.replace(LOOKS_CATEGORY, '');
+    if (!tree || !tree.querySelectorAll) return tree;
+    const copy = tree.cloneNode(true);
+    for (const category of Array.from(copy.querySelectorAll('category'))) {
+      if (category.getAttribute('id') === 'looks') category.parentNode.removeChild(category);
+    }
+    return copy;
+  }
+  function hideStageLooks(blockly) {
+    const Workspace = blockly && blockly.WorkspaceSvg;
+    if (!Workspace || Workspace.prototype.armStageLooksHidden) return;
+    const update = Workspace.prototype.updateToolbox;
+    Workspace.prototype.updateToolbox = function (tree) {
+      const target = Scratch.vm.editingTarget;
+      return update.call(this, target && target.isStage ? withoutLooks(tree) : tree);
+    };
+    Workspace.prototype.armStageLooksHidden = true;
+    // The list already drawn, once more through the cut.
+    const workspace = blockly.getMainWorkspace && blockly.getMainWorkspace();
+    if (workspace && workspace.toolbox_ && workspace.options.languageTree) {
+      workspace.updateToolbox(workspace.options.languageTree);
+    }
+  }
+  if (Scratch.gui && Scratch.gui.getBlockly) {
+    Scratch.gui.getBlockly().then(hideStageLooks).catch(() => {});
+  }
 
   // The blocks in groups, each its own colour in the block list (the
   // operator, 2026-10-29: "all dumped at the bottom in a single color").

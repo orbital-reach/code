@@ -374,6 +374,11 @@ corner for forward, left and up (RViz's red, green and blue), and the
 tool's place in the blocks' words along the top. While the arm will not
 take blocks, an orange band says why. Sprites are drawn over it.
 
+With the Stage selected, the block list has no Motion and no Looks blocks
+(Looks since 2026-11-02): they move a sprite, or change a backdrop the
+arm's picture covers, and seemed to do nothing. A sprite a student adds
+has both.
+
 The blocks:
 
 In four groups in TurboWarp's list. Every command block waits until it
@@ -1227,6 +1232,34 @@ which nobody has reported.
   that the station's own twin had run the change in the operator's
   configuration, with times, though no session watched it happen
   (`~/.ros/log`, found by grepping that line).
+
+- **A thing drawn by its parts alone was in no menu** (2026-11-02, the
+  user: "once something is added to a scene ... unless it is a launch pad,
+  it cannot be removed"). Every thing menu (remove, move, colour, "move
+  above", "[thing] x") left out things marked `visible: false`, from
+  before the stage drew parts; in Build the Rocket that is the engine,
+  fuel tank, capsule and their carts, and in the catalogue the satellite,
+  rocks, lander and more. So one added could never be picked again. The
+  twin was not at fault: in a private Gazebo, `twin_scene` from `src/`
+  added and removed a block, a crate, a stand and a pad, and `gz model
+  --list` showed each gone. The bridge's log had no remove at all that
+  day: the block never got a name to send. The menus now list a thing
+  whose box or parts are drawn (`seen` in `arm_blocks.js`, from the look's
+  part owners); the stand under a floating astronaut, which has neither,
+  stays out. Measured in a headless TurboWarp fed Astronaut Rescue by a
+  stand-in bridge: "airlock, astronaut", and "airlock" alone with the old
+  file.
+- **Scratch's categories can be cut after all.** The eleventh round's
+  "an extension cannot take Scratch's categories away" holds for the
+  extension API, but TurboWarp gives an unsandboxed extension its block
+  editor (`Scratch.gui.getBlockly()`), and every change of the block list
+  goes through that editor's `WorkspaceSvg.updateToolbox`. Wrapped, it
+  drops `<category id="looks">` while the Stage is the editing target.
+  Measured in a headless TurboWarp 1.17.0 (2026-11-02): the Stage's list
+  lost Looks and kept Motion's "Stage selected" label, a sprite kept
+  Looks, the starter project opened without them, and switching to the
+  Stage with Looks open on a sprite landed on Motion, no error. Not seen
+  on the station's screen.
 
 ### 9.6 TurboWarp loads `http://localhost:8000/` extensions without asking
 

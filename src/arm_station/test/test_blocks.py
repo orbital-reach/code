@@ -1142,6 +1142,53 @@ def test_the_starters_groups_are_the_extensions():
     assert sorted(o for g in groups.values() for o in g) == sorted(opcodes)
 
 
+def _js_function(text, name):
+    """The body of a top-level function of arm_blocks.js, by its name."""
+    start = text.index(f'  function {name}(')
+    return text[start:text.index('\n  }\n', start)]
+
+
+def test_a_thing_drawn_by_its_parts_alone_is_in_the_menus():
+    """The rocket's engine, a satellite, a rock: their own box is not drawn,
+    their parts are. Every thing menu left them out until 2026-11-02, so
+    one added could not be removed, moved or picked. A thing with neither,
+    like the stand a floating astronaut rests on, stays out. Measured in a
+    headless TurboWarp the same day: Astronaut Rescue's menu read airlock
+    and astronaut, and airlock alone with the old file."""
+    from arm_station.blocks import launcher
+    text = launcher.EXTENSION.read_text()
+    items = _js_function(text, 'thingItems')
+    assert 'seen(t)' in items and 'visible' not in items
+    seen = _js_function(text, 'seen')
+    assert 'thing.visible !== false' in seen
+    assert 'look.parts' in seen and 'p.owner === thing.name' in seen
+    # The parts by owner are what the twin's look carries.
+    from arm_station.blocks import scene
+    assert "'owner': part.owner" in Path(scene.__file__).read_text()
+
+
+def test_the_stage_has_no_looks_blocks():
+    """The Stage's Looks change a backdrop the arm's picture covers, so they
+    seemed to do nothing (the user, 2026-11-02): cut from the block list
+    while the Stage is selected, as Motion already is there. Measured in a
+    headless TurboWarp 1.17.0 the same day: the Stage listed no Looks, a
+    sprite still did, and the starter project opened without them."""
+    from arm_station.blocks import launcher
+    text = launcher.EXTENSION.read_text()
+    pattern = re.search(r'const LOOKS_CATEGORY = /(.+)/;', text).group(1)
+    toolbox = ('<xml><category name="Motion" id="motion"><label text="Stage selected"/>'
+               '</category><category name="Looks" id="looks" colour="#9966FF">'
+               '<block type="looks_switchbackdropto"></block><block type="looks_nextbackdrop">'
+               '</block></category><category name="Sound" id="sound"><block type='
+               '"sound_play"></block></category></xml>')
+    cut = re.sub(pattern.replace('\\/', '/'), '', toolbox, count=1)
+    assert 'looks' not in cut
+    assert 'id="motion"' in cut and 'id="sound"' in cut and 'sound_play' in cut
+    hide = _js_function(text, 'hideStageLooks')
+    assert 'target && target.isStage ? withoutLooks(tree) : tree' in hide
+    assert 'Scratch.gui.getBlockly().then(hideStageLooks)' in text
+
+
 def test_a_square_is_the_same_everywhere():
     """The blocks, the stage and the twin's grid all count 5 cm squares."""
     from arm_station.blocks import launcher
