@@ -2975,6 +2975,157 @@ Permission for this action was denied by the Claude Code auto mode classifier. R
 Listening on the same graph was allowed. Ask the operator, in text, before
 publishing anything on the station's domain, a no-op included.
 
+### Lessons from greying SWITCH and the screen arm's poses (2026-11-02)
+
+`56f003e`: SWITCH TO REAL ARM stays in the ARM VIEW's title row, greyed
+with the reason in an amber line under the row unless the real arm is on,
+and on the screen arm ARM POSES' GOs go to the real arm's poses while its
+SETs are greyed under "Real arm only: ..." (D-028, D-035 and D-044's
+notes). The SCAN OPTIONS lessons above start from it.
+
+**A reason in a folded pane is not on screen, and the station opens with
+two panes folded.** The operator, with the real arm on its way up: "it used
+to say somewhere that the real arm was powering up when it was still
+turning on (or pleas wait or something) but now i dont see that anymore".
+Three things added up to nothing in sight:
+
+- SWITCH was hidden in every state outside POWERED, so the one button about
+  the real arm went away while it came up.
+- The CONTROLS' line about the arm's power (`ARM_POWER_STATUS`) is hidden
+  while they are folded (`ControlPanel.set_collapsed`), and they open folded
+  since `5c064c0` (2026-10-15, the welcome page).
+- UNKNOWN, while arm_power reads the plug as the station opens, had no text
+  there, and adds nothing to the log (`log_model.ARM_POWER_EVENTS`): 47.3 s
+  that evening, from `arm power: UNKNOWN` at 19:28:58.76 to
+  `the arm's plug reads ON` at 19:29:46.06, in
+  `/tmp/arm_station_arm_power.log`.
+
+Which earlier screen the operator remembered was not established. The new
+line is in the ARM VIEW, and the ARM VIEW is tucked away as the station
+opens too. Measured offscreen after the change, `OpsView` from `src/` at
+1600x900:
+
+| Layout, arm state | ARM VIEW's line | CONTROLS' line |
+|---|---|---|
+| as the station opens, UNKNOWN | hidden | hidden |
+| as the station opens, STARTING | hidden | hidden |
+| ARM VIEW out (CHOOSE A MISSION), STARTING | shown | hidden, folded |
+
+So the welcome page still says nothing while the arm is checked (UNKNOWN);
+the roadmap has it open. STARTING does add a log entry, and whether the
+log's one-line strip shows it as the station opens was not checked. It is
+the 2026-10-20 lesson "A button moved to another panel is on screen at
+other times" again, for a line: check when the place you write to is in
+sight, starting from the layout the station opens with.
+
+**"It fits" was the wrong check for the title row.** This session's render,
+in the station's stylesheet at 1600x900 with the lidar fitted on the screen
+arm, read the row as needing 647 of the 691 px it had, and stopped there.
+What showing ARM POSES on the screen arm cost is in the SCAN OPTIONS table
+above, at 1920x1080: the ARM VIEW's smallest drag went from 709 to 828 px,
+before SCAN OPTIONS took it to 891. For a splitter child, ask how far it
+still shrinks.
+
+**A hidden QAction says it is disabled.** Since this change ARM POSES hides
+its GOs until the controls can send and a mode is said. A test from before
+it, that GO TO REST POSE ungreys once a rest pose is known, never readied
+the controls, and failed on code that was right:
+
+```
+E        +  where False = <built-in method isEnabled of QAction object at 0x7f65b6ae45f0>()
+```
+
+Measured afterwards with Qt 5.15.13 and PyQt 5.15.10, offscreen, one
+`QAction` in a `QMenu`:
+
+| Steps | `isEnabled()` |
+|---|---|
+| new | True |
+| `setVisible(False)` | False |
+| then `setEnabled(True)`, still hidden | False |
+| then `setVisible(True)` | True |
+| `setEnabled(False)`, hidden, shown again | False |
+
+Hidden, it reports False whatever it was set to; shown again, it reports
+what it was set to. `test_rest_pose.py`'s `with_controls` readies the
+controls before a test asserts on a GO. And `trigger()` fired the action
+while it was both disabled and hidden (the 2026-10-20 lesson, "Qt 5.15's
+`QAction.trigger()` fires a disabled action", was for one only disabled).
+
+**A click "on" a hidden menu item lands on the first item shown.** A
+hidden item's `actionGeometry()` is at 0,0 and 0x0, and its centre is the
+menu's top-left corner, where the first visible item is. Measured on
+`OpsView`'s ARM POSES with the GOs hidden (controls ready, no mode said):
+on the screen arm, GO HOME's centre is on the greyed "Real arm only: SWITCH
+TO REAL ARM first"; with the real arm connected it is on SET HOME, live,
+which asks for the PIN and then a yes or no, and an offscreen test that
+opens a real modal box waits on it (the `importlib.reload` trap above). So
+`click_in_the_menu` asserts `action.isVisible()` before it clicks.
+
+**A parameter the node does not declare is dropped without a word.**
+CLAUDE.md's "goes live before what it needs is built" row has the incident:
+`robot.launch.xml` (symlinked) and `arm_stack.sh` (run from the tree) were
+live 19.6 minutes before `cartesian_teleop` was built, and the screen-arm
+teleop started at 19:54:45 was given the real arm's `park_store` with
+`park_store_read_only: true`, a parameter its installed code did not have.
+Nothing said so. Measured afterwards on domain 119, localhost: an rclpy
+node that declares only `park_store`, given a params file holding both,
+warned of nothing, exited 0, and its `has_parameter('park_store_read_only')`
+was False. What found it was the running node's own command line:
+
+```bash
+tr '\0' '\n' < /proc/<pid>/cmdline
+```
+
+lists a `/tmp/launch_params_*` file after each `--params-file`, holding what
+the launch gave the node. Read at 20:01, they held the flag, and
+`~/.config/arm_station/rest_poses.yaml` still had its 14:39:48 mtime, so
+nothing had been written. A flag that keeps something
+safe does so only in a node checked to declare it: build the node before
+the launch file that hands it the flag goes live.
+
+**Check a launch substitution without launching.** `robot.launch.xml` now
+chooses the teleop's poses with `$(if $(or ...))`. Evaluated directly, with
+ROS sourced:
+
+```python
+from launch import LaunchContext
+from launch.frontend.parse_substitution import parse_substitution
+
+ctx = LaunchContext()
+for real_arm, poses in (('true', 'false'), ('false', 'true'), ('false', 'false')):
+    ctx.launch_configurations.update(real_arm=real_arm, real_arm_poses=poses)
+    subs = parse_substitution('$(if $(or $(var real_arm) $(var real_arm_poses)) YAML ENCL)')
+    print(real_arm, poses, ''.join(s.perform(ctx) for s in subs))
+```
+
+It printed `true false YAML`, `false true YAML` and `false false ENCL`.
+
+**An existing test held what the change forgot.** The first `arm_stack.sh`
+change gave every mock stack the real arm's poses and store, a development
+machine's too, and `test_station_launcher.py` failed:
+
+```
+E       AssertionError: assert ['real_arm_po...t_poses.yaml'] == []
+```
+
+Its docstring says why: "A development machine with no tool set runs the
+mock stack as before." The poses now go only with `ARM_END_EFFECTOR` set,
+as the station sets it. Read a failing test's docstring before changing
+what it expects.
+
+**Three traps written here, hit again.** `set -u` before sourcing ROS
+(`AMENT_TRACE_SETUP_FILES: unbound variable`, "Lessons from mission
+lighting" above); flake8's D205 fixed into `ament_pep257`'s D213, in the
+order "The linters disagree with each other" describes; and the
+negative-control copy of `arm_teleop` with no sibling packages beside it
+(`FileNotFoundError` at collection, CLAUDE.md's row). The first two were
+fixed from the message without a grep, a re-run each. The third was caught
+as before, by running the unbroken copy first: with the siblings symlinked
+in it passed 4, and with the read-only guard taken out (`if False and
+self.park_store_read_only:`) the same 4 gave 2 failed, 2 passed, the two
+failures the read-only tests.
+
 ## 5. What the Pi actually has
 
 ```

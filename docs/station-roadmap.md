@@ -2155,6 +2155,12 @@ The RPLIDAR C1's pictures as camera tiles (`docs/lidar.md`).
   - [ ] From the icon after a restart: SWITCH greyed with its line while the
     arm is checked or switched on, then live; on the screen arm GO TO REST
     POSE moving the arm on the screen into the rest pose, and the SETs greyed.
+  - [ ] **The opening still says nothing while the arm is checked** (found
+    2026-11-02, offscreen, after `56f003e`): as the station opens the ARM
+    VIEW is tucked and the CONTROLS folded, so neither its line nor theirs
+    is in sight in UNKNOWN or STARTING; the reason shows once CHOOSE A
+    MISSION brings the ARM VIEW out (`station-gui-testing.md` s4,
+    2026-11-02). Where it should go is not decided.
 - [ ] `/station/mission_event` stub
 - [x] `/station/attention`: true while MISSION ACCOMPLISHED shows (D-034,
   2026-10-13). Nothing subscribes yet; see "Teacher call and Lunar Lander"
