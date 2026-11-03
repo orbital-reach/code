@@ -17,6 +17,8 @@
 > in the description, not yet seen live.
 > Section 16 (2026-11-02): the real C1's scatter measured (about 1 mm), the
 > simulated lidar's noise set to it, and the LIDAR menu renamed SCAN OPTIONS.
+> Section 17 (2026-11-02): the lidar drawn as it looks, from Slamtec's
+> drawing, and its scan plane at the drawing's 29.8 mm.
 
 A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
 around a single flat circle, ten times a second. It is here to try an idea
@@ -912,3 +914,53 @@ Automatic, STOP SCAN 100%, SWITCH showing), `arm_station` imported from
 At 1280x800 the row is wider than half the window, and the ARM VIEW takes
 the difference from the mission pane; at the station's 1920x1080 it fits
 with 150 px over.
+
+## 17. Drawn as it looks (2026-11-02)
+
+The operator: "can you make the lidar look like a cylinder with a
+rectangular base like it actually looks".
+
+**From Slamtec's own drawing**, the C1 datasheet v1.0, "Mechanical
+Dimensions" (page 18; units mm, +-0.2): a square base 55.6 x 55.6, 23.1
+tall; the round "Optical Enclosure" on it, 18.2 (41.3 in all); "Laser
+Receiving and Emitting Height (29.8)" from the bottom; four M2.5 holes in
+the bottom, 43 apart each way, screws "no longer than 4mm" into it. The
+enclosure's width is not dimensioned: rendered at 600 dpi and measured row
+by row in the side view, its outline is 600 px wide against the base's 652
+px for 55.6 mm, so 51 mm, to about a millimetre. The drawing is to scale
+(41.3 mm measured 493-494 px tall, 11.95 px/mm, and the line along the
+base's top edge spans rows 276-287, where 23.1 mm puts row 283). Its top edge is chamfered; that is not drawn.
+
+**What changed** (`rplidar_c1.yaml`, `rplidar_c1_macro.xacro`):
+
+- `lidar_body` is drawn as two pieces: a box 55.6 x 55.6 x 23.1 mm on the
+  bottom, and a cylinder 51 mm across and 18.2 mm tall on it, the
+  enclosure a little darker. RViz, the twin's views and the block stage's
+  3D arm (`blocks/picture.py` reads every visual, cylinders included) all
+  draw it from the description, on the screen arm and the real arm alike.
+- **Its collision is still the whole 55.6 x 55.6 x 41.3 box**, so
+  teleop's body guard, PARK's clearance and every number in s14's PARK
+  paragraph are unchanged.
+- `scan_height` 0.0298, the drawing's 29.8 mm (was 0.030, ESTIMATED), in
+  `rplidar_c1.yaml` and the stopgap's `mounts.yaml` alike. The scan plane
+  is now 52.2 mm out along link6 +z, not s14's 52.4, and inside
+  the enclosure, where its window is. The stopgap still draws a box: it
+  runs only for a lidar run by hand (`mount:=c1_flange_temp`), never from
+  the icon.
+
+**Test**: `test_lidar_mount_urdf.py`'s
+`test_it_is_drawn_as_a_square_base_with_a_round_enclosure_on_it`: the base
+the body's width and 23.1 mm on the bottom, the enclosure on it up to the
+lid and narrower than the base, the scan plane inside the enclosure, and
+the collision still the listed box. `arm_teleop`'s lidar, magnet and
+camera-mount tests with its lint, 72 passed; `arm_lidar` 119 passed, 1
+skipped; `arm_gazebo` 281; `arm_station`'s `test_blocks.py` 119.
+
+### Unknown, 2026-11-02 (s16, s17)
+
+- All three changes from the icon: the description's files are symlinked,
+  so a station closed and opened again has them, and `arm_station` was
+  built for SCAN OPTIONS. Not yet seen.
+- Whether the twin's `gpu_lidar` still sees out from inside the cylinder,
+  as it did from inside the box (s12: all 360 beams finite). Check the
+  first simulated scans after the restart.

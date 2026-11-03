@@ -40,12 +40,23 @@ rplidar_c1:
   # gap, and the camera board and flashlight beside it, are not described:
   # the body guard sees the lidar's box and nothing under it.
   standoff: 0.02066
-  # LISTED by Slamtec: 55.6 x 55.6 x 41.3 mm, 110 g.
+  # LISTED by Slamtec: 55.6 x 55.6 x 41.3 mm, 110 g. The collision box, the
+  # one teleop's body guard and PARK's clearance check, is all of it.
   body: [0.0556, 0.0556, 0.0413]
   mass: 0.110
-  # ESTIMATED: the scan plane's height above the body's bottom face. The
-  # window is in the upper part of the 41.3 mm body; no sheet seen gives it.
-  scan_height: 0.030
+  # ITS LOOK, drawn only (2026-11-02, the operator: "a cylinder with a
+  # rectangular base like it actually looks"): a square base the body's
+  # width, and the round optical enclosure on it. LISTED, Slamtec's C1
+  # datasheet v1.0, "Mechanical Dimensions": the base 23.1 mm tall, the
+  # enclosure 18.2 mm (41.3 in all). The enclosure's width is not
+  # dimensioned there: SCALED off the drawing's side view, 600 px against
+  # the base's 652 px for 55.6 mm, so 51 mm, to about a millimetre. Its top
+  # edge is chamfered on the drawing; drawn square here.
+  base_height: 0.0231
+  enclosure_diameter: 0.051
+  # LISTED, the same drawing: "Laser Receiving and Emitting Height (29.8)",
+  # from the bottom face. Superseded 2026-11-02: 0.030, ESTIMATED.
+  scan_height: 0.0298
   # CHECKED 2026-11-02 by a hand at its sides (docs/lidar.md s14), first
   # taken from the operator's words: "if i am lookng in the
   # direction the camera is looking, the front arrow of the lidar points to

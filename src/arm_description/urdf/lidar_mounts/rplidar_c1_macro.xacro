@@ -4,10 +4,11 @@
        The RPLIDAR C1 on the flange: the "lidar" tool setup (D-031).
 
        All numbers live in config/lidar_mounts/rplidar_c1.yaml, which says
-       where each came from. GEOMETRY IS A BOX, the body's listed size, on
-       purpose: cartesian_teleop's body guard checks boxes and drops meshes,
-       and PARK's pose for this setup is held clear of the table by the same
-       corners (test_lidar_mount_urdf.py). The lidar_link frame is where
+       where each came from. ITS COLLISION IS A BOX, the body's listed size,
+       on purpose: cartesian_teleop's body guard checks collision boxes and
+       drops meshes, and PARK's pose for this setup is held clear of the
+       table by the same corners (test_lidar_mount_urdf.py). It is DRAWN as
+       it looks, a square base and a round enclosure on it (2026-11-02). The lidar_link frame is where
        /lidar/scan's points live, so the cloud builder needs no TF of its
        own when this is fitted.
 
@@ -23,13 +24,27 @@
        link6 itself. -->
   <xacro:macro name="rplidar_c1" params="parent bracket_yaw:=0.0">
     <link name="lidar_body">
+      <!-- Drawn as it looks (2026-11-02): the square base, and the round
+           optical enclosure standing on it, its centre half the base's
+           height above the body's. The collision below stays the whole
+           box: nothing that checks for room uses these. -->
       <visual>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <origin xyz="0 0 ${lc1['base_height'] / 2 - lc1['body'][2] / 2}" rpy="0 0 0"/>
         <geometry>
-          <box size="${lc1['body'][0]} ${lc1['body'][1]} ${lc1['body'][2]}"/>
+          <box size="${lc1['body'][0]} ${lc1['body'][1]} ${lc1['base_height']}"/>
         </geometry>
-        <material name="lidar_dark">
+        <material name="lidar_base">
           <color rgba="0.16 0.16 0.18 1.0"/>
+        </material>
+      </visual>
+      <visual>
+        <origin xyz="0 0 ${lc1['base_height'] / 2}" rpy="0 0 0"/>
+        <geometry>
+          <cylinder radius="${lc1['enclosure_diameter'] / 2}"
+                    length="${lc1['body'][2] - lc1['base_height']}"/>
+        </geometry>
+        <material name="lidar_enclosure">
+          <color rgba="0.10 0.10 0.11 1.0"/>
         </material>
       </visual>
       <collision>

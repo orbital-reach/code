@@ -98,6 +98,32 @@ def test_the_body_is_the_listed_size_the_standoff_out_from_the_flange_face(lidar
                                                      + LIDAR['standoff'])
 
 
+def test_it_is_drawn_as_a_square_base_with_a_round_enclosure_on_it(lidar):
+    """
+    As it looks, from Slamtec's drawing; the collision box is all of it.
+
+    The operator, 2026-11-02: "a cylinder with a rectangular base like it
+    actually looks". The base is the body's width and 23.1 mm tall, the
+    enclosure stands on it to the lid, no wider than the base, and the scan
+    plane is inside the enclosure, where its window is.
+    """
+    body = next(link for link in lidar.links if link.name == 'lidar_body')
+    width, depth, height = LIDAR['body']
+    base, enclosure = body.visuals
+    assert list(base.geometry.size) == pytest.approx(
+        [width, depth, LIDAR['base_height']])
+    base_top = base.origin.xyz[2] + LIDAR['base_height'] / 2
+    assert base_top - LIDAR['base_height'] == pytest.approx(-height / 2)
+    assert 2 * enclosure.geometry.radius == pytest.approx(
+        LIDAR['enclosure_diameter'])
+    assert LIDAR['enclosure_diameter'] < min(width, depth)
+    half = enclosure.geometry.length / 2
+    assert enclosure.origin.xyz[2] - half == pytest.approx(base_top)
+    assert enclosure.origin.xyz[2] + half == pytest.approx(height / 2)
+    assert base_top < LIDAR['scan_height'] - height / 2 < height / 2
+    assert list(body.collisions[0].geometry.size) == LIDAR['body']
+
+
 def test_lidar_link_is_where_the_stopgap_put_it(lidar):
     # The same lidar, described twice until the stopgap goes: they must agree.
     (x, y, z), (roll, pitch, yaw) = _in_link6(lidar, 'lidar_link')

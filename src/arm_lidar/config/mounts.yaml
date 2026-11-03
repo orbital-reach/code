@@ -33,10 +33,11 @@ mounts:
     # MEASURED by the operator, 2026-11-02: the lidar's bottom face is
     # 20.66 mm out from the flange face. Optional; 0 is on the face.
     standoff: 0.02066
-    # ESTIMATED: the scan plane's height above the lidar's bottom face. The
-    # body is 41.3 mm tall (LISTED) and the window is in its upper part; no
-    # sheet seen gives the plane itself.
-    scan_height: 0.030
+    # LISTED, Slamtec's C1 datasheet v1.0, "Mechanical Dimensions": the
+    # scan plane 29.8 mm above the lidar's bottom face. Superseded
+    # 2026-11-02: 0.030, ESTIMATED. arm_description's rplidar_c1.yaml says
+    # the same (test_lidar_mount_urdf.py holds the two together).
+    scan_height: 0.0298
     # ESTIMATED: centred on the flange axis.
     x: 0.0
     y: 0.0
