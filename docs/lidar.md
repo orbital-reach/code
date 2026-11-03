@@ -12,6 +12,9 @@
 > **the automatic scan has not been run on the arm.**
 > Section 13 (2026-11-02): the beams drawn in the ARM VIEW, measured in a
 > scratch RViz with a stand-in scan; not yet seen from the icon.
+> Section 15 (2026-11-02): the simulated lidar was turned 180 deg from where
+> the station placed its scans, measured on the station's own scans; fixed
+> in the description, not yet seen live.
 
 A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
 around a single flat circle, ten times a second. It is here to try an idea
@@ -31,7 +34,7 @@ enclosure and build up a 3D picture of it.
 | Measured | 10.13 Hz, every revolution; node 14.5% of one Pi core |
 | On screen | camera `lidar` ("Lidar" tile): `ros2 launch arm_lidar lidar_views.launch.xml` on the station host, D-029; since D-054 on the cameras window's LIDAR side, with the cloud from five places (s12) |
 | Scanning | Manual, Semi-auto (the old Step & scan) or Automatic, in the ARM VIEW's LIDAR menu; Automatic is teleop's SCAN (s12, D-054) |
-| Simulated | the twin's `gpu_lidar`, `/lidar/sim/scan`, 10.00 Hz, 360 beams; the screen arm scans with it (s12) |
+| Simulated | the twin's `gpu_lidar`, `/lidar/sim/scan`, 10.00 Hz, 360 beams; the screen arm scans with it (s12); turned 180 deg until 2026-11-02 (s15) |
 | Beams | a see-through fan and 36 rays from the lidar to its returns, in the ARM VIEW, `/lidar/beams` (s13) |
 
 ## 1. Power and the hub
@@ -771,3 +774,84 @@ hand return in that phase was at a positive angle. A hand is wide and was
 placed by eye, so this settles which reading, not the yaw to a few degrees.
 Afterwards `lidar_remote` stopped on SIGTERM, the driver exited 0, and
 nothing was left running on the Pi. Nothing was run on the arm.
+
+## 15. The simulated lidar was turned half a turn (found and fixed 2026-11-02)
+
+The operator: "the lidar scans match what my room looks like for the real
+arm. however, for the sim, the lidar scans look wierd."
+
+**Cause.** The twin wears the wrist camera's bracket (`camera_mount`
+arducam_wrist, `twin.launch.xml`'s default) only so its `sim_wrist` view has
+somewhere to sit; the station's own description has no bracket
+(`arm_stack.sh`: `camera_mount:=none`). The bracket's `tool_flange` is
+link6's flange moved out by the plate (6 mm) and turned by the bracket's
+`mount_yaw`, half a turn, and the lidar went on top of it turned by its own
+`mount_yaw` as well. So the twin's lidar faced the other way from the one
+the station places scans with, and every simulated scan was put down turned
+180 deg about the lidar's spin axis. The flexible gripper had the same bug,
+fixed on 2026-10-20 (`5b22a52`, `bracket_yaw` in `arm.urdf.xacro`); the lidar
+and the magnet hang off the same frame and never had the turn taken off.
+Worked out from the code, not measured: it has been so since the simulated
+lidar was built (D-054, 2026-10-31); taped, the station's lidar was at -90
+deg and the twin's at +90.
+
+**Measured on the station, 2026-11-02**, the operator's station on the
+screen arm with the lidar fitted, listening only (a scratch rclpy recorder
+on domain 16, subscribing and nothing else): 194 scans in 19.3 s from
+`/lidar/sim/scan`, the arm still at joints 0, 30, -60, 30, 56.3, 5.7 deg,
+each placed with the station's latest `base_link -> lidar_link`, as
+`cloud_builder` does, and scored by the distance to the nearest face of the
+enclosure's inside (`enclosure.yaml`: +-0.30 by +-0.30 m, 0 to 0.45 m up).
+69,840 returns:
+
+| Placed with | Within 2 cm of a wall | Within 1 cm | Median distance | More than 3 cm outside the enclosure |
+|---|---|---|---|---|
+| the station's `lidar_link` (what the cloud and the beams used) | 5.4% | 2.7% | 124.7 mm | 48.2% |
+| that, turned 180 deg about its z and 6 mm out along it (the twin's) | 93.1% | 75.8% | 5.2 mm | 0.0% |
+
+What the second row's other 6.9% hit (the arm, a scene's things) was not
+looked at. FK of both descriptions, the station's from `arm_stack.sh`'s args
+and the twin's from `twin_description.py` with `twin.py`'s: on the twin,
+`lidar_link` 6.0 mm out and turned 180.0 deg; `magnet_body` and the
+magnet's `tcp` the same; the flexible gripper 6.0 mm out and not turned.
+
+**The fix.** `rplidar_c1` and `adafruit_3872` take `bracket_yaw` (0 unless
+given) and go on less it, as the flexible gripper does. On the station
+nothing changes: its descriptions for all four tools, with the mock plugin
+and with Gazebo's, expanded before and after the edit, have the same
+elements, and only the lidar's differs at all, in a comment's text. On the
+twin, the lidar and the magnet are now turned as the station draws them,
+and still 6 mm out, on the bracket's plate, as the gripper has been. So the
+twin's scan plane is 6 mm further along the spin axis than the station
+places it: under the cloud's 1 cm voxel and the simulated 10 mm of noise,
+and left.
+
+**To see it**, close the station and open it again from the icon. The twin
+builds its description each time it starts, and every changed file is
+symlink-installed, so nothing needs building. `cloud_builder` starts empty
+with the station; a twin restarted any other way (a TOOL change) leaves the
+old cloud, so press CLEAR SCAN.
+
+**Test**: `test_twin.py`'s `test_the_twins_tool_is_turned_as_the_station_draws_it`,
+one case per tool the twin puts on the bracket (flexible gripper, lidar,
+magnet): turned on link6 as the station's, and out by exactly the plate.
+Run before the fix, the lidar and the magnet failed at 180.0 deg and the
+gripper passed. After it: `arm_gazebo` 281 passed; `arm_lidar` 119 passed, 1
+skipped; `arm_teleop`'s lidar, magnet and camera-mount tests with its lint
+tests, 71 passed.
+
+**Why it lasted.** The 2026-10-20 fix took the bracket's turn off the
+flexible gripper by name (`ee_yaw`), though the lidar and the magnet, older,
+sat on the same `tool_flange`; a fix to a frame is a fix to everything on
+it. And D-054's end-to-end run (s12) put the lidar's pose on `/tf` from a
+probe's own FK, not from the station's `robot_state_publisher`, and which
+description that FK used was not written down. The check that found it
+places the twin's scans with the station's own TF, which is what the cloud
+does.
+
+### Unknown, 2026-11-02 (s15)
+
+- The fix seen live: the operator's twin running when it was made still had
+  the old description, and was left alone.
+- Whether the magnet's half turn showed anywhere: its box is square and its
+  tool point on the axis.

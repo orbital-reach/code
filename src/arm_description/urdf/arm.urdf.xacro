@@ -242,7 +242,11 @@
        mount_yaw, it goes on turned by the difference. So the twin, which
        wears the bracket only for its wrist view, has the gripper the way
        the real arm does. Until 2026-10-20 the bracket's half turn was added
-       on top, and the twin's gripper sat 180 deg from the station's. -->
+       on top, and the twin's gripper sat 180 deg from the station's. The
+       lidar and the magnet hang on ee_parent too and take bracket_yaw off
+       the same way (below); until 2026-11-02 they did not, and the twin's
+       lidar scanned turned 180 deg from where the station placed its scans
+       (docs/lidar.md s15). -->
   <xacro:property name="bracket_yaw"
                   value="${cw['mount_yaw'] if cam_mount != 'none' else 0.0}"/>
   <xacro:property name="ee_yaw"
@@ -404,9 +408,11 @@
   </xacro:if>
 
   <!-- The lidar setup: on the flange (or the camera bracket, as a gripper
-       would be), never beside a gripper. -->
+       would be), never beside a gripper. Turned on the bracket less the
+       bracket's own turn, as the flexible gripper is (bracket_yaw, above):
+       its mount_yaw is from the real arm, which has no bracket. -->
   <xacro:if value="${lidar_m == 'rplidar_c1'}">
-    <xacro:rplidar_c1 parent="${ee_parent}"/>
+    <xacro:rplidar_c1 parent="${ee_parent}" bracket_yaw="${bracket_yaw}"/>
   </xacro:if>
   <xacro:unless value="${lidar_m in ('rplidar_c1', 'none')}">
     <link name="${lidar_mount_must_be_rplidar_c1_or_none}"/>
@@ -418,7 +424,7 @@
   <!-- The magnet setup (D-037): on the flange (or the camera bracket), never
        beside a gripper or a lidar. -->
   <xacro:if value="${magnet_m == 'adafruit_3872'}">
-    <xacro:adafruit_3872 parent="${ee_parent}"/>
+    <xacro:adafruit_3872 parent="${ee_parent}" bracket_yaw="${bracket_yaw}"/>
   </xacro:if>
   <xacro:unless value="${magnet_m in ('adafruit_3872', 'none')}">
     <link name="${magnet_mount_must_be_adafruit_3872_or_none}"/>

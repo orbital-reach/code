@@ -21,7 +21,11 @@
   <xacro:property name="mg"
     value="${xacro.load_yaml('$(find arm_description)/config/magnet_mounts/adafruit_3872.yaml')['adafruit_3872']}"/>
 
-  <xacro:macro name="adafruit_3872" params="parent">
+  <!-- bracket_yaw is how far parent is already turned on link6: the wrist
+       bracket's half turn when the twin wears it (arm.urdf.xacro), 0 on
+       link6 itself. Taken off again, so the magnet is oriented as link6 on
+       either; until 2026-11-02 the twin's sat half a turn round. -->
+  <xacro:macro name="adafruit_3872" params="parent bracket_yaw:=0.0">
     <link name="magnet_body">
       <visual>
         <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -47,7 +51,7 @@
       <parent link="${parent}"/>
       <child link="magnet_body"/>
       <origin xyz="0 0 ${mg['flange_offset'] + mg['mount_thickness'] + mg['body'][2] / 2}"
-              rpy="0 0 0"/>
+              rpy="0 0 ${-bracket_yaw if bracket_yaw else 0}"/>
     </joint>
 
     <!-- The tool point: the middle of the face. A token inertial, because

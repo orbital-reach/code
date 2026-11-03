@@ -18,7 +18,10 @@
   <xacro:property name="lc1"
     value="${xacro.load_yaml('$(find arm_description)/config/lidar_mounts/rplidar_c1.yaml')['rplidar_c1']}"/>
 
-  <xacro:macro name="rplidar_c1" params="parent">
+  <!-- bracket_yaw is how far parent is already turned on link6: the wrist
+       bracket's half turn when the twin wears it (arm.urdf.xacro), 0 on
+       link6 itself. -->
+  <xacro:macro name="rplidar_c1" params="parent bracket_yaw:=0.0">
     <link name="lidar_body">
       <visual>
         <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -40,13 +43,17 @@
     </link>
     <!-- The box's bottom is standoff out from the flange face (the
          operator's mount since 2026-11-02; taped on the face before), and
-         its centre half its height past that. Turned by mount_yaw, so its
-         +x is the arrow on the lid. -->
+         its centre half its height past that. Turned so its +x, the arrow
+         on the lid, is mount_yaw round on link6: mount_yaw is a turn on the
+         real arm's link6, which has no bracket, so on the twin's bracket it
+         goes on less the bracket's own turn. Until 2026-11-02 the bracket's
+         half turn was added on top, and the twin's lidar scanned 180 deg
+         from where the station placed its scans (docs/lidar.md s15). -->
     <joint name="lidar_mount_joint" type="fixed">
       <parent link="${parent}"/>
       <child link="lidar_body"/>
       <origin xyz="0 0 ${lc1['flange_offset'] + lc1['standoff'] + lc1['body'][2] / 2}"
-              rpy="0 0 ${lc1['mount_yaw']}"/>
+              rpy="0 0 ${lc1['mount_yaw'] - bracket_yaw}"/>
     </joint>
 
     <!-- The scan plane, scan_height above the body's bottom. A link with a

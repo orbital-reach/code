@@ -219,6 +219,77 @@ def test_a_twin_without_the_lidar_has_no_lidar_sensor(robot):
     assert _lidar_sensor(robot) == []
 
 
+def _in_link6(urdf, link):
+    """`link`'s pose in link6, through the fixed joints between them (4x4)."""
+    import numpy as np
+    joints = {j.find('child').get('link'): j
+              for j in ET.fromstring(urdf).findall('joint')}
+    pose = np.eye(4)
+    while link != 'link6':
+        joint = joints[link]
+        assert joint.get('type') == 'fixed', joint.get('name')
+        origin = joint.find('origin')
+        attrs = origin.attrib if origin is not None else {}
+        x, y, z = (float(v) for v in attrs.get('xyz', '0 0 0').split())
+        r, p, w = (float(v) for v in attrs.get('rpy', '0 0 0').split())
+        cr, sr, cp, sp = np.cos(r), np.sin(r), np.cos(p), np.sin(p)
+        cw, sw = np.cos(w), np.sin(w)
+        step = np.eye(4)
+        step[:3, :3] = [[cw * cp, cw * sp * sr - sw * cr, cw * sp * cr + sw * sr],
+                        [sw * cp, sw * sp * sr + cw * cr, sw * sp * cr - cw * sr],
+                        [-sp, cp * sr, cp * cr]]
+        step[:3, 3] = (x, y, z)
+        pose = step @ pose
+        link = joint.find('parent').get('link')
+    return pose
+
+
+# Each tool as the station draws it (scripts/arm_stack.sh's tool_args: no
+# bracket) and as the twin does (arm_station's TWIN_TOOL_ARGS, on the wrist
+# bracket that twin.launch.xml keeps for the sim_wrist view).
+TWIN_TOOLS = [
+    ({'end_effector': 'flexible_gripper'}, ('gripper_base', 'tcp')),
+    ({'end_effector': 'none', 'lidar_mount': 'rplidar_c1'},
+     ('lidar_body', 'lidar_link')),
+    ({'end_effector': 'none', 'magnet_mount': 'adafruit_3872'},
+     ('magnet_body', 'tcp')),
+]
+
+
+@pytest.mark.parametrize('tool, links', TWIN_TOOLS,
+                         ids=[t[0].get('lidar_mount', t[0].get('magnet_mount',
+                              t[0]['end_effector'])) for t in TWIN_TOOLS])
+def test_the_twins_tool_is_turned_as_the_station_draws_it(tool, links):
+    """
+    The bracket moves the twin's tool out by its plate and turns it not at all.
+
+    The station's arm has no bracket; the twin wears one only for its wrist
+    view, and the bracket's tool_flange is turned half a turn on link6.
+    Every tool's turn is measured on link6 of the real arm, so on the bracket
+    it has to go on less that half turn. The flexible gripper has done so
+    since 2026-10-20. The lidar and the magnet did not, and the twin's lidar
+    scanned turned 180 deg from where the station placed its scans: on the
+    station, 2026-11-02, 48% of the simulated returns landed outside the
+    enclosure (docs/lidar.md s15).
+    """
+    import numpy as np
+    station = xacro.process_file(str(URDF), mappings={
+        'camera_mount': 'none', 'wrist_camera': 'arducam_flange',
+        **tool}).toxml()
+    twin_robot = twin.twin_urdf(sim_urdf(**tool))
+    plate = yaml.safe_load((SRC / 'arm_description' / 'config' / 'camera_mounts'
+                            / 'arducam_wrist.yaml').read_text(encoding='utf-8')
+                           )['arducam_wrist']['plate_thickness']
+    for link in links:
+        here, there = _in_link6(station, link), _in_link6(twin_robot, link)
+        turn = here[:3, :3].T @ there[:3, :3]
+        off = np.degrees(np.arctan2(turn[1, 0], turn[0, 0]))
+        assert np.allclose(turn, np.eye(3), atol=1e-9), (
+            f'{link}: the twin has it turned {off:.1f} deg from the station')
+        assert np.allclose(there[:3, 3], here[:3, 3] + (0, 0, plate),
+                           atol=1e-9), (link, here[:3, 3], there[:3, 3])
+
+
 def test_the_twin_bridges_lazily():
     text = LAUNCH.read_text(encoding='utf-8')
     assert text.count('lazy="True"') == len(_bridged(text))
