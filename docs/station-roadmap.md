@@ -2803,6 +2803,7 @@ ends.
 - [x] `flashlight.toml` on the station host, `board = "jetson"` (2026-11-02)
 - [x] The driver through the Jetson: `RELAY READY` and ONLINE on the station's first start (2026-11-02 18:49:03)
 - [x] The real light follows the slider only while the real arm is flown; the screen arm's spotlight always does (the user, 2026-11-02; D-056 amended)
+- [ ] The station without its lag since `dff893d` (the twin's lost x bits, `flashlight.md` s9): the user to say
 - [ ] The real light seen following the slider
 - [ ] The twin's spotlight seen dimming in a running Gazebo (`flashlight.md` s6)
 - [ ] One of the physical panel's sliders driving it (which one: open)

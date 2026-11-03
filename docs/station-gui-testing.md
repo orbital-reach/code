@@ -937,6 +937,20 @@ The session's own expansion check hit it, because `$(find arm_description)`
 resolves to `install/`. Same rule, one step earlier: write the new file and
 build, THEN save the file that includes it.
 
+**The same line, another cause (2026-11-02).** A program that is installed
+but not executable gives the same error:
+
+```
+[ERROR] [launch]: Caught exception in launch (see debug for traceback): executable 'twin_scene.py' not found on the libexec directory '/home/orbitalreach/arm_ws/install/arm_gazebo/lib/arm_gazebo'
+```
+
+`7039ad9` dropped `twin_scene.py`'s x bit (a write by rename), and the file
+under `install/` is a symlink into `src/`, so building again would not have
+fixed it. `ls -lL` on the path in the error tells the two apart: missing,
+build the package; there without `x`, put the bit back and find what took
+it. `flashlight.md` s9 has what it cost: the station retried the twin every
+5 s, and the operator reported the GUI lagging.
+
 ### "had stderr output" is not a failed build (2026-09-30)
 
 Every `colcon build` that includes `arm_station` ends with this line, which

@@ -246,6 +246,13 @@ missing a field, and a new mission keeping block code's light: all caught.
 And `lib_sim_procs.sh` from HEAD misses a running `flashlight_driver`; the
 new one finds it.
 
+After the real light was tied to the real arm (`6c576f4`), from `src/`:
+arm_station 2439 passed; arm_hardware 229 passed, 1 skipped. A copy of
+`arm_station` whose `RealLight` ignores which arm is flown, its unbroken
+copy run first (21 passed): 2 of `test_flashlight.py`'s 21 failed. The
+lines in `station_app.py` that tell `RealLight` which arm is flown have no
+test of their own.
+
 ## 9. Lessons
 
 - **The end-to-end run found what the unit tests could not.** The driver put
@@ -254,7 +261,9 @@ new one finds it.
   relay was killed in the same instant and the driver's `LIGHT 0` had
   nowhere to go. A closed terminal's SIGHUP would reach both the same way
   (not tried). The rule moved into the relay, which goes dark however it
-  ends.
+  ends. The first drafts said the SIGHUP as a finding, in the relay's
+  docstring, a test's ("2026-11-02, end to end") and here; no terminal had
+  been closed. Caught on re-reading before `7039ad9`.
 - **Closing a pty's master does not end it while a thread is blocked
   reading it.** The fake board's reader thread kept the file open, so the
   relay never saw its port fail, and a "lost board" test waited for an
@@ -293,7 +302,47 @@ new one finds it.
   81 overrun lines, where the eleven sessions before had 0-2 each. The x
   bits were put back, a test now fails on any `arm_gazebo` program without
   one, and CLAUDE.md's recipe now keeps the mode.
-- **Count expectations were wrong twice, the files right both times**, each
-  stopped before writing: `arm_hardware/mycobot_(state_)?bridge` is in two
-  publisher patterns in `lib_sim_procs.sh`, not one; and a new attribute's
-  uses were miscounted. CLAUDE.md's rule held: suspect the count first.
+- **An edit script's expectation was wrong three times, the files right
+  every time**, each stopped before writing: `arm_hardware/mycobot_(state_)?bridge`
+  is in two publisher patterns in `lib_sim_procs.sh`, not one; `_beam_wanted`
+  was expected 7 times and is there 5, in a check whose other counts were
+  off too; and, for the real-light change, the driver's docstring diagram
+  was retyped into the script from memory and did not match the file.
+  CLAUDE.md's rule held: suspect the expectation first. And copy a quoted
+  block from the file, never retype it.
+- **The real light was the first device for the real arm whose driver runs
+  outside the real arm's stack, so "only on the real arm" did not come
+  free.** The gripper's and the magnet's nodes are in `robot.launch.xml`,
+  which runs only while the real arm is flown; on the screen arm nothing
+  owns them (`electromagnet.md`, "OFF at the end"). `flashlight_driver` is
+  started by `run_station.sh` beside the GUI, so that the MISSION LOG can
+  say whether the board answers whichever arm is flown, and so it also
+  followed the slider whichever arm was flown. The questions put to the
+  user asked whether the screen arm's spotlight should follow the slider,
+  and not the converse; the user raised it the same day. Until `6c576f4`,
+  moving the slider while flying the screen arm would have lit the real
+  light whenever the arm's computer was on (from the code; not seen). Ask
+  "which arm?" of any new device whose driver lives outside the real arm's
+  stack.
+- **A failed launch's log is not the end of its processes.** The twin's
+  launches logged their failure 0.7-1.8 s after starting (all but one),
+  and from that the user was told the retries cost "about a quarter of one
+  core, not a load of 74". The Gazebo servers' own logs said otherwise,
+  read afterwards by their start stamps: the first twelve logged their last
+  line 2.5-3.5 s after their launch had failed, and the last five 6.9-15.7
+  s after, longer as the load grew. With a retry every 5 s, that is three
+  at once by the end (from those times, not seen in `ps`). Count a
+  failure's cost from the processes' own logs (`~/.ros/log/gzserver_*.log`),
+  not from the launch's.
+- **The same error line has two causes.** `not found on the libexec
+  directory` is in `station-gui-testing.md` s4 as a node not yet built;
+  here the program was installed and had lost its x bit. This session went
+  from the error to `ls -l` without grepping the docs. The grep would have
+  found that entry, and its answer, a rebuild, would not have fixed this:
+  the installed `twin_scene.py` is a symlink into `src/`. `ls -lL` on the
+  path in the error tells the two apart.
+- **`grep -c "[g]zserver"` counted its own shell.** `ps -eo pid,args |
+  grep -c "[g]zserver"` printed 1 in a call that had just `cat`ed
+  `~/.ros/log/gzserver_28517_1793663445584.log`, a name on the call's own
+  command line; `ps -C gzserver` straight after found none. CLAUDE.md's
+  trap, read-only this time.
