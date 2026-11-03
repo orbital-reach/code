@@ -390,13 +390,17 @@ is done.
 | move [forward/back/left/right/up/down] (5) cm | moves the tool that far along the **room's** axes (base_link: forward +x, left +y, up +z) |
 | move to forward (18) left (0) up (20) cm | to that point from the base, in a straight line |
 | move above the [thing] | over a thing in the mission's simulation, 5 cm above the top of whatever is stacked there |
-| move down until the arm stops | straight down until the floor of the invisible walls, or 30 cm; stopping is the point, so it is not a failure |
+| move down until the arm stops | straight down until the floor of the invisible walls, or 30 cm; stopping is the point, so it is not a failure. With the magnet on, it also stops as the magnet catches something (D-057) |
 | point the gripper [down/level/free] | the CONTROLS' Point down / Stay upright / Free aim, and waits for the wrist to finish turning |
 | go home | GO HOME, and waits for it to finish |
 | set arm speed to [slow/normal/fast/fastest] | the CONTROLS' speed row, which lights up as if pressed: it is the station's speed, kept after the program |
-| **Gripper** | |
-| [open/close] the gripper | until the jaws stop: at the end of their travel, or on something |
-| holding something? | true while a block of the simulation is in the jaws |
+| **Tool** (the group was Gripper until 2026-11-02) | |
+| use the [gripper/magnet/nothing] | what the arm on the screen carries, for as long as BLOCK CODE is on (D-057): the station restarts the arm's controls with it, and the block waits for that. The real arm's tool stays the TOOL dropdown's; no program changes it. With the SIMULATION views showing, the simulation starts over with the new tool, so anything a program added is gone: put this block first |
+| tool on the arm | gripper, magnet or nothing |
+| [open/close] the gripper | until the jaws stop: at the end of their travel, or on something. With the magnet on the arm, close turns it on and open turns it off, as the station's own gripper controls do (D-037) |
+| turn the magnet [on/off] | until the magnet says it is |
+| magnet on? | true while the magnet says it is on |
+| holding something? | true while a block of the simulation is in the jaws, or on the magnet |
 | what the gripper holds | that block's name ("red block"), or nothing |
 | **Mission in the simulation** | |
 | when the mission's tower is built | a hat: starts its script when the mission's goal is met (the twin's green light) |
@@ -883,6 +887,15 @@ which nobody has reported.
 
 ### 9.4 Not tried yet
 
+- **"use the" on the station** (D-057, 2026-11-02): tested in pieces only.
+  arm_power's swap is unit-tested with fakes, never run with the real
+  `arm_stack.sh`; how long a change takes is not measured; the twin
+  restarting with the new tool, and the stage's picture getting the new
+  description while TurboWarp is open, were not seen. What was run: the
+  twin's magnet in a private Gazebo (on: "picked up block"; off: "let go
+  of block"), and the new blocks in a headless TurboWarp against a
+  stand-in bridge (the Tool group's seven blocks; "tool on the arm" read
+  "magnet" from the status).
 - **The world blocks from a person's TurboWarp**: the eighth round ran
   them from a headless one, through the same block functions a script
   calls, not by clicking.

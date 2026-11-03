@@ -56,12 +56,16 @@ The protocol, one JSON object per WebSocket text message:
     -> {"id": 9, "do": "home"}
     -> {"do": "stop"}
     <- {"id": 7, "ok": true, "said": "Moved 5.0 cm.", "moved_cm": 5.0}
-    <- {"status": {"ready": false, "said": "Switch on BLOCK CODE on the station."}}
+    <- {"status": {"ready": false, "said": "Switch on BLOCK CODE on the station.",
+                   "tool": "flexible_gripper", "magnet": null}}
     -> {"id": 10, "do": "to", "x": 3, "y": 0, "z": 4}     in grid squares
     -> {"id": 11, "do": "above", "thing": "red_block"}
     -> {"id": 12, "do": "down_until"}, {"do": "speed", "to": "slow"},
        {"do": "point", "to": "down"}, {"do": "say", "text": "Hello"},
        {"do": "reset"}
+    -> {"id": 14, "do": "tool", "to": "magnet"}    gripper, magnet or nothing:
+       the arm on the screen's own tool, through arm_power (D-057); and
+       {"do": "magnet", "to": "on"}
     -> {"id": 13, "do": "sim", "action": "add", "kind": "block", "colour": "red",
         "x": 3, "y": 1, "z": 0}         in grid squares; and remove, move, colour, background,
        sky, ground, light, flashlight, restart: blocks/node.py's _sim
@@ -72,7 +76,8 @@ The protocol, one JSON object per WebSocket text message:
     <- {"picture": {"chain": [...], "jaws": [...], "tool": [...], "box": ...,
                     "links": {...}}}
 
-A status is sent on connecting and whenever the gate opens or closes.
+A status is sent on connecting, whenever the gate opens or closes, and
+whenever the tool flown or the magnet's state changes.
 """
 
 import asyncio
@@ -141,6 +146,8 @@ JAW_LENGTH_M = 0.107
 # arm_power's word for "the controls fly the arm on the screen"
 # (power/arm_sequence.py; not imported, to keep this node off the GUI's).
 ON_SCREEN = 'ON_SCREEN'
+CHANGING_TOOL = 'CHANGING_TOOL'
+FAILED_TOOL = 'FAILED_TOOL'
 
 SAID_READY = 'Ready.'
 SAID_NO_CODE_MODE = 'Switch on BLOCK CODE on the station.'
@@ -155,6 +162,30 @@ SAID_NO_VOICE = 'The station has no voice.'
 SAID_SAID = 'Said it.'
 SAID_RESET = 'The blocks are back where they started.'
 SAID_NO_RESET = "The simulation didn't put the blocks back."
+
+# Block code's tool for the arm on the screen (D-057): the blocks' words for
+# power/tool.py's, asked of arm_power, which answers on TOOL_TOPIC and with
+# its state. The real arm's is the TOOL dropdown's, never a program's.
+TOOL_TOPIC = '/station/arm/tool'
+SCREEN_TOOL_TOPIC = '/station/arm/screen_tool_request'
+MAGNET_STATE_TOPIC = '/magnet/state'
+TOOL_WORDS = {'gripper': 'flexible_gripper', 'magnet': 'magnet', 'nothing': 'none'}
+SAID_TOOL = {'flexible_gripper': 'The arm has the gripper now.',
+             'magnet': 'The arm has the magnet now.',
+             'none': 'The arm has nothing on it now.'}
+SAID_TOOL_WORDS = 'The arm can have the gripper, the magnet or nothing.'
+SAID_NO_TOOLS = "This station can't change the arm's tool."
+SAID_CHANGING_TOOL = 'The arm is changing its tool. Wait for it.'
+SAID_TOOL_REFUSED = "The station didn't change the tool."
+SAID_TOOL_FAILED = "The arm couldn't change its tool."
+SAID_TOOL_SLOW = 'Changing the tool took too long.'
+SAID_SCENE_AGAIN = ' The simulation started over with it.'
+# s. arm_power takes a request at its next check, within a few seconds, and
+# a stack restart takes tens of seconds; the twin starts again beside it,
+# 4-20 s (D-038). ESTIMATED: generous, never measured end to end.
+TOOL_START_S = 10.0
+TOOL_TIMEOUT_S = 120.0
+SCENE_AGAIN_S = 45.0
 
 # The simulation scene (blocks/scene.py) and its reset; arm_gazebo's
 # twin_scene owns both.
@@ -217,6 +248,23 @@ class ArmState:
         self.scene = None           # scene.View, the last SceneState heard
         self.look = None            # the last SceneLook, as the text to send
         self.sound = None           # /station/sound/state
+        self.end_effector = None    # /station/arm/tool: the tool flown (D-057)
+        self.magnet = None          # /magnet/state; None until heard
+        self.changings = 0          # times arm_power has begun CHANGING_TOOL
+
+    def on_power(self, msg):
+        with self.lock:
+            if msg.data == CHANGING_TOOL and self.power != CHANGING_TOOL:
+                self.changings += 1
+            self.power = str(msg.data)
+
+    def on_tool(self, msg):
+        with self.lock:
+            if msg.data != self.end_effector:
+                # Another tool: the old one's answers are not this one's.
+                self.magnet = None
+                self.gripper = None
+            self.end_effector = str(msg.data)
 
     def on_scene(self, msg):
         view = scene.from_msg(msg, time.monotonic())
@@ -244,6 +292,10 @@ class ArmState:
         try:
             value = msg.position[list(msg.name).index(self.gripper_joint)]
         except (ValueError, IndexError):
+            if 'joint1' in msg.name:
+                # The whole arm, and no gripper in it: a tool change took it.
+                with self.lock:
+                    self.gripper = None
             return
         with self.lock:
             self.gripper = float(value)
@@ -268,6 +320,8 @@ def gate(state: ArmState, connected: bool, real_arm_possible: bool):
         enabled, power, mode = state.enabled, state.power, state.mode
     if not enabled:
         return False, SAID_NO_CODE_MODE
+    if real_arm_possible and power == CHANGING_TOOL:
+        return False, SAID_CHANGING_TOOL
     if real_arm_possible and power != ON_SCREEN:
         return False, SAID_REAL_ARM
     if mode is None:
@@ -308,7 +362,11 @@ class BlockBridge:
         node.create_subscription(Bool, ENABLED_TOPIC,
                                  self.state.setter('enabled', bool), LATCHED)
         node.create_subscription(String, '/station/arm/power',
-                                 self.state.setter('power', str), LATCHED)
+                                 self.state.on_power, LATCHED)
+        node.create_subscription(String, TOOL_TOPIC, self.state.on_tool, LATCHED)
+        node.create_subscription(Bool, MAGNET_STATE_TOPIC,
+                                 self.state.setter('magnet', bool), LATCHED)
+        self.tool_pub = node.create_publisher(String, SCREEN_TOOL_TOPIC, REQUEST)
         node.create_subscription(Bool, '/arm_teleop/enclosure',
                                  self.state.setter('walls', bool), LATCHED)
         node.create_subscription(String, '/robot_description',
@@ -379,7 +437,14 @@ class BlockBridge:
                             blocked=self.state.blocked, gripper=self.state.gripper,
                             homes=self.state.homes,
                             heading_lock=self.state.heading_lock,
-                            speed=self.state.speed, walls=self.state.walls)
+                            speed=self.state.speed, walls=self.state.walls,
+                            end_effector=self.state.end_effector,
+                            magnet=self.state.magnet, held=self._held())
+
+    def _held(self):
+        """What the simulation says is held, while it is sending. Under the lock."""
+        view = scene.current(self.state.scene, time.monotonic())
+        return view.held if view is not None and view.held else None
 
     # --- the picture, for the stage --------------------------------------------
 
@@ -528,11 +593,18 @@ class BlockBridge:
         await self._send(client, reply)
 
     async def _status(self, ready, said, force=False) -> None:
-        if (ready, said) == self.last_status and not force:
+        # With the tool flown and the magnet's state, for the "tool on the
+        # arm" and "magnet on?" blocks (D-057).
+        with self.state.lock:
+            tool, magnet = self.state.end_effector, self.state.magnet
+        status = (ready, said, tool, magnet)
+        if status == self.last_status and not force:
             return
-        self.last_status = (ready, said)
-        self.log.info(f'program {"may" if ready else "may not"} drive: {said}')
-        await self._send(self.client, {'status': {'ready': ready, 'said': said}})
+        if self.last_status is None or self.last_status[:2] != (ready, said) or force:
+            self.log.info(f'program {"may" if ready else "may not"} drive: {said}')
+        self.last_status = status
+        await self._send(self.client, {'status': {'ready': ready, 'said': said,
+                                                  'tool': tool, 'magnet': magnet}})
 
     async def handle(self, client, path=None) -> None:
         old = self.client
@@ -585,7 +657,7 @@ class BlockBridge:
                 task.cancel()
             return
         request_id = request.get('id')
-        if request.get('do') in ('say', 'reset', 'sim'):
+        if request.get('do') in ('say', 'reset', 'sim', 'tool'):
             # Not the arm's: these run beside a move, and the bridge answers
             # them itself once they are done.
             ready, said = gate(self.state, True, self.real_arm_possible)
@@ -594,7 +666,8 @@ class BlockBridge:
                 return
             job = {'say': lambda: self._say(request.get('text')),
                    'reset': self._reset,
-                   'sim': lambda: self._sim(request)}[request.get('do')]()
+                   'sim': lambda: self._sim(request),
+                   'tool': lambda: self._use_tool(request.get('to'))}[request.get('do')]()
             task = asyncio.ensure_future(self._side(client, request_id, job))
             self.side.add(task)
             task.add_done_callback(self.side.discard)
@@ -703,6 +776,52 @@ class BlockBridge:
                     return True, 'The scene is back as it began.'
             return False, SAID_NO_RESET
         return answer.ok, answer.said, ({'name': answer.name} if answer.name else {})
+
+    async def _use_tool(self, word):
+        """Block code's tool for the arm on the screen (D-057): asked of
+        arm_power, which restarts the screen arm's stack with it. Done once
+        arm_power has changed it and is back on the screen arm - and, if the
+        simulation was showing, once the twin, restarted with the new tool,
+        is sending again."""
+        wanted = TOOL_WORDS.get(str(word))
+        if wanted is None:
+            return False, SAID_TOOL_WORDS
+        if not self.real_arm_possible:
+            # No arm_power here: nothing can restart the stack with a tool.
+            return False, SAID_NO_TOOLS
+        with self.state.lock:
+            if self.state.end_effector == wanted:
+                return True, SAID_TOOL[wanted]
+            before = self.state.changings
+            showing = scene.current(self.state.scene, time.monotonic()) is not None
+        self.tool_pub.publish(String(data=wanted))
+        self.log.info(f'asked arm_power for the {wanted} on the screen arm')
+        started = time.monotonic()
+        while True:
+            await asyncio.sleep(0.1)
+            now = time.monotonic()
+            with self.state.lock:
+                power, tool = self.state.power, self.state.end_effector
+                begun = self.state.changings > before
+            if begun and power == FAILED_TOOL:
+                return False, SAID_TOOL_FAILED
+            if begun and power == ON_SCREEN and tool == wanted:
+                break
+            if not begun and now - started > TOOL_START_S:
+                return False, SAID_TOOL_REFUSED
+            if now - started > TOOL_TIMEOUT_S:
+                return False, SAID_TOOL_SLOW
+        if not showing:
+            return True, SAID_TOOL[wanted]
+        back = time.monotonic()
+        while time.monotonic() - back < SCENE_AGAIN_S:
+            with self.state.lock:
+                view = self.state.scene
+            if view is not None and view.heard_at > back \
+                    and scene.current(view, time.monotonic()) is not None:
+                break
+            await asyncio.sleep(0.2)
+        return True, SAID_TOOL[wanted] + SAID_SCENE_AGAIN
 
     async def _say(self, text):
         """The station's voice reads it out; done when it has finished."""

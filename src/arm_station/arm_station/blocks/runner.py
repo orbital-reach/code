@@ -129,6 +129,9 @@ START_GRACE_S = 1.0
 GRIPPER_STILL_RAD = 0.002
 GRIPPER_STILL_S = 0.4
 GRIPPER_TIMEOUT_S = 6.0
+# The magnet (D-057): done once /magnet/state says what was asked. The real
+# one answered in about 0.15 s (D-037), the screen arm's stand-in at once.
+MAGNET_TIMEOUT_S = 3.0
 
 # How long a button is held. /joy buttons are edge-triggered and the GUI's
 # mapper presses on the edge; three ticks is what keyboard_teleop holds.
@@ -158,6 +161,9 @@ SAID_WALLS_ON = 'The invisible walls are on.'
 SAID_WALLS_UNKNOWN = "The station can't tell whether the invisible walls are on."
 SAID_MODE_CHANGED = 'The arm was switched to something else.'
 SAID_NO_GRIPPER = 'There is no gripper on the arm.'
+SAID_NO_MAGNET = 'There is no magnet on the arm.'
+SAID_MAGNET = {True: 'The magnet is on.', False: 'The magnet is off.'}
+SAID_MAGNET_SILENT = "The magnet didn't answer."
 SAID_HOME_DIDNT_START = "The arm didn't start going home."
 SAID_TOO_SLOW = 'The arm took too long.'
 SAID_CANCELLED = 'Stopped.'
@@ -189,6 +195,12 @@ class World:
     heading_lock: str | None = None  # /arm_teleop/heading_lock
     speed: str | None = None         # /arm_teleop/speed
     walls: bool | None = None        # /arm_teleop/enclosure: the invisible walls hold
+    # The tool the arm flies with now, power/tool.py's word, from
+    # /station/arm/tool (D-057); the magnet's state, /magnet/state; and
+    # what the simulation says is held, a thing's name.
+    end_effector: str | None = None
+    magnet: bool | None = None
+    held: str | None = None
 
 
 @dataclass
@@ -243,6 +255,11 @@ def parse(request: dict):
         if to not in ('open', 'close'):
             raise CommandError('The gripper can open or close.')
         return 'gripper', to == 'open'
+    if kind == 'magnet':
+        to = request.get('to')
+        if to not in ('on', 'off'):
+            raise CommandError('The magnet can be on or off.')
+        return 'magnet', to == 'on'
     if kind == 'home':
         return 'home', None
     if kind == 'to':
@@ -322,9 +339,13 @@ class BlockRunner:
             job = _MoveTo(args, world)
         elif kind == 'down_until':
             job = _Move((DIRECTIONS['down'], MAX_DOWN_M, True), world)
+        elif kind == 'gripper' and world.end_effector == 'magnet':
+            # The gripper's blocks work the magnet, as its controls do on the
+            # station (D-037): close is on.
+            job = _Magnet(not args, world)
         else:
-            job = {'gripper': _Gripper, 'home': _Home, 'point': _Point,
-                   'speed': _Speed, 'walls': _Walls}[kind](args, world)
+            job = {'gripper': _Gripper, 'magnet': _Magnet, 'home': _Home,
+                   'point': _Point, 'speed': _Speed, 'walls': _Walls}[kind](args, world)
         early = job.check_start(world)
         if early is not None:
             return early
@@ -410,6 +431,10 @@ class _Move(_Job):
         super().__init__(args, world)
         self.direction, self.target, self.until_stopped = args
         self.origin = world.tool
+        # Down until it stops, with the magnet on: catching something stops
+        # it too (D-057), as the magnet would on a real block.
+        self.catch = until_catch(args, world)
+        self.caught = None
         self.best = 0.0
         self.best_at = world.now
         self.let_go = None          # (when, where) the axes were let go
@@ -439,6 +464,10 @@ class _Move(_Job):
         moved = _along(self.origin, world.tool, self.direction)
         if self.let_go is not None:
             return feed, self._settle(world, moved)
+        if self.catch and world.held:
+            self.caught = world.held
+            self.let_go = (world.now, world.tool, world.now)
+            return feed, None
         left = self.target - moved
         if left <= DONE_M:
             self.let_go = (world.now, world.tool, world.now)
@@ -467,10 +496,47 @@ class _Move(_Job):
         return None
 
     def _done(self, world, moved):
+        if self.caught:
+            return Result(True, f'Stopped: the magnet has the {self.caught.replace("_", " ")}.',
+                          moved * 100)
         if self.until_stopped:
             return Result(True, f'Went down {squares(moved)} without stopping.',
                           moved * 100)
         return Result(True, f'Moved {squares(moved)}.', moved * 100)
+
+
+def until_catch(args, world) -> bool:
+    """Whether a move should stop when the magnet catches something: down
+    until it stops, the magnet on, and nothing held yet."""
+    _, _, until_stopped = args
+    return (until_stopped and world.end_effector == 'magnet'
+            and world.magnet is True and not world.held)
+
+
+class _Magnet(_Job):
+    """The magnet on (True) or off (D-057): the gripper's axis pushed the way
+    magnet_teleop reads it, closing for on (D-037), until /magnet/state says
+    so. Once per push: the axis is let go when the block ends."""
+
+    def __init__(self, args, world):
+        super().__init__(args, world)
+        self.on = bool(args)
+
+    def check_start(self, world):
+        if world.end_effector != 'magnet':
+            return Result(False, SAID_NO_MAGNET)
+        return None
+
+    def step(self, world):
+        feed = Feed()
+        if world.end_effector != 'magnet':
+            return feed, Result(False, SAID_NO_MAGNET)
+        if world.magnet is self.on:
+            return feed, Result(True, SAID_MAGNET[self.on])
+        if world.now - self.started > MAGNET_TIMEOUT_S:
+            return feed, Result(False, SAID_MAGNET_SILENT)
+        feed.levels['gripper'] = -1.0 if self.on else 1.0
+        return feed, None
 
 
 class _MoveTo(_Move):

@@ -64,6 +64,9 @@ class BlockCode(QObject):
         self.ask_screen = None
         self.show_simulation = None
         self.waiting = False        # for the screen arm this button asked for
+        # A tool change begun on the screen arm (D-057), which ends there:
+        # block code stays on through it, though nothing drives meanwhile.
+        self.changing_on_screen = False
         self.button = QPushButton(ON_TEXT)
         self.button.setObjectName('blockCode')
         self.button.clicked.connect(self.toggle)
@@ -78,9 +81,14 @@ class BlockCode(QObject):
         return self.arm_power == arm_sequence.ON_SCREEN
 
     def set_arm_power(self, state) -> None:
-        """arm_power reported. Leaving the screen switches block code off."""
+        """arm_power reported. Leaving the screen switches block code off;
+        changing the screen arm's tool does not (D-057): arm_power's
+        change_tool ends ON_SCREEN where it began there."""
+        before = self.arm_power
         self.arm_power = state
-        if self.on and not self.on_screen():
+        self.changing_on_screen = state == arm_sequence.CHANGING_TOOL and (
+            before == arm_sequence.ON_SCREEN or self.changing_on_screen)
+        if self.on and not self.on_screen() and not self.changing_on_screen:
             self._set(False)
         if self.waiting:
             if self.on_screen():

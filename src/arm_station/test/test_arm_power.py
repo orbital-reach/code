@@ -29,6 +29,9 @@ class FakeArm:
     as it started or as it came up.
     """
 
+    # ArmLink's: block code's tool for the screen arm (D-057), none here.
+    screen_tool = None
+
     def __init__(self, plug_on=True, plug_reads=True, up=True, stack='real',
                  parked_at_start=False, refuses=False,
                  halts_after=12.0, comes_back_after=None, boots_after=45.0,
@@ -806,9 +809,11 @@ def _bare_power(tmp_path, monkeypatch, tool='flexible_gripper', screen=False):
     node._rest_store = str(tmp_path / 'arm_station' / 'rest_poses.yaml')   # none saved
     node._tool = tool
     node._screen = screen
-    node._link = types.SimpleNamespace(park=None)
-    node.published, node.ran = [], []
+    node._code_on = screen
+    node._link = types.SimpleNamespace(park=None, screen_tool=None)
+    node.published, node.ran, node.fitted = [], [], []
     node._tool_pub = types.SimpleNamespace(publish=lambda m: node.published.append(m.data))
+    node._fitted_pub = types.SimpleNamespace(publish=lambda m: node.fitted.append(m.data))
     log = _Log()
     node.get_logger = lambda: log
     node._sequence = lambda run, what: node.ran.append(what) or True
@@ -855,6 +860,102 @@ def test_an_unknown_tool_changes_nothing(tmp_path, monkeypatch):
     assert node._change_tool('chainsaw')
     assert node.ran == [] and tools.read_tool() is None
     assert log.lines[0][0] == 'error'
+
+
+# --- block code's tool for the arm on the screen (D-057) ---------------------
+
+def test_block_codes_tool_restarts_the_screen_arm_and_saves_nothing(tmp_path, monkeypatch):
+    from arm_station.power import tool as tools
+    node, _ = _bare_power(tmp_path, monkeypatch, screen=True)
+    assert node._change_screen_tool('magnet')
+    assert node._link.screen_tool == 'magnet'
+    # The tool flown is the magnet; the one fitted is still the gripper.
+    assert node.published[-1] == 'magnet' and node.fitted[-1] == 'flexible_gripper'
+    assert len(node.ran) == 1 and tools.read_tool() is None
+    assert node._tool == 'flexible_gripper' and node._link.park is None
+
+
+def test_the_fitted_tool_back_restarts_the_screen_arm_with_it(tmp_path, monkeypatch):
+    node, _ = _bare_power(tmp_path, monkeypatch, screen=True)
+    node._change_screen_tool('magnet')
+    assert node._change_screen_tool('')
+    assert node._link.screen_tool is None and node.published[-1] == 'flexible_gripper'
+    assert len(node.ran) == 2
+    # Asking for the fitted tool by name is the same as ''.
+    node._change_screen_tool('none')
+    assert node._change_screen_tool('flexible_gripper')
+    assert node._link.screen_tool is None and len(node.ran) == 4
+
+
+def test_the_same_screen_tool_again_restarts_nothing(tmp_path, monkeypatch):
+    node, _ = _bare_power(tmp_path, monkeypatch, screen=True)
+    node._change_screen_tool('magnet')
+    assert node._change_screen_tool('magnet')
+    assert len(node.ran) == 1
+
+
+@pytest.mark.parametrize('screen, code_on', [(False, True), (True, False), (False, False)])
+def test_block_codes_tool_is_refused_off_the_screen_arm_or_without_block_code(
+        tmp_path, monkeypatch, screen, code_on):
+    node, log = _bare_power(tmp_path, monkeypatch, screen=screen)
+    node._code_on = code_on
+    assert node._change_screen_tool('magnet')
+    assert node._link.screen_tool is None and node.ran == []
+    assert node.published[-1] == 'flexible_gripper'
+    assert log.lines[-1][0] == 'warning'
+
+
+def test_an_unknown_screen_tool_changes_nothing(tmp_path, monkeypatch):
+    node, log = _bare_power(tmp_path, monkeypatch, screen=True)
+    assert node._change_screen_tool('chainsaw')
+    assert node._link.screen_tool is None and node.ran == []
+    assert log.lines[-1][0] == 'error'
+
+
+@pytest.mark.parametrize('wanted', [('power', True), ('power', False), ('screen', True),
+                                    ('screen', False), ('tool', 'lidar')])
+def test_any_other_request_drops_the_screen_tool_first(tmp_path, monkeypatch, wanted):
+    node, _ = _bare_power(tmp_path, monkeypatch, screen=True)
+    node._change_screen_tool('magnet')
+    node._screen = wanted != ('screen', True)
+    node._serve(wanted)
+    assert node._link.screen_tool is None
+    assert node.published[-1] == ('lidar' if wanted[0] == 'tool' else 'flexible_gripper')
+
+
+def test_block_code_off_asks_for_the_fitted_tool_back(tmp_path, monkeypatch):
+    from std_msgs.msg import Bool
+    node, _ = _bare_power(tmp_path, monkeypatch, screen=True)
+    node._change_screen_tool('magnet')
+    asked = []
+    node._ask = asked.append
+    node._on_code(Bool(data=True))
+    assert asked == []
+    node._on_code(Bool(data=False))
+    assert asked == [('screen_tool', '')]
+
+
+def test_the_mock_stack_alone_is_started_with_the_screen_tool(monkeypatch):
+    import subprocess
+    import threading
+    import types
+    from arm_station.power import arm_power as ap
+    link = ap.ArmLink.__new__(ap.ArmLink)
+    link._log = _Log()
+    link._lock = threading.Lock()
+    link.stack_script = '/no/arm_stack.sh'
+    link.screen_tool = 'magnet'
+    seen = []
+    monkeypatch.setenv('ARM_END_EFFECTOR', 'flexible_gripper')
+    monkeypatch.setattr(subprocess, 'run', lambda cmd, **kw: seen.append(
+        (cmd[-1], (kw['env'] or __import__('os').environ)['ARM_END_EFFECTOR']))
+        or types.SimpleNamespace(returncode=0, stderr=''))
+    link.swap_stack('mock')
+    link.swap_stack('real')
+    link.screen_tool = None
+    link.swap_stack('mock')
+    assert seen == [('mock', 'magnet'), ('real', 'flexible_gripper'),
+                    ('mock', 'flexible_gripper')]
 
 
 def test_a_tool_park_has_no_pose_for_is_refused_before_anything_changes(
@@ -997,6 +1098,8 @@ class InterruptibleLink:
     """Just enough of ArmLink for the node's loop: a sleep that honours the
     interrupt, as ArmLink.sleep does, and an idle arm for the monitor."""
 
+    screen_tool = None
+
     def __init__(self, interrupt):
         self._interrupt = interrupt
 
@@ -1033,6 +1136,7 @@ def bare_node(monkeypatch, power_on_start):
     node._force_wanted = False
     node._forcing = False
     node._screen = False
+    node._code_on = False
     node._came_up_tried = False
     node._state = None
     node._failed_at = None

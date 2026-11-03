@@ -34,7 +34,8 @@ BLOCKS_URL = 'http://localhost:8000/arm_blocks.js'
 GROUPS = {
     EXTENSION_ID: ('move', 'moveTo', 'moveAbove', 'moveDown', 'point', 'home', 'speed',
                    'tool', 'isReady', 'said', 'showPicture'),
-    'armgripper': ('gripper', 'isHolding', 'holding'),
+    'armgripper': ('useTool', 'toolName', 'gripper', 'magnet', 'magnetOn', 'isHolding',
+                   'holding'),
     'armthings': ('addThing', 'moveThing', 'colourThing', 'removeThing', 'lastAdded',
                   'thingAt'),
     'armworld': ('background', 'skyColour', 'light', 'lightColour', 'flashlight',
@@ -57,7 +58,7 @@ BACKDROP_SVG = (
 NOTE = ('Click the green flag to run this program.\n\n'
         'The arm moves on the station\'s screen, and on the stage here. '
         'Moves and places count the squares of the floor grid.\n\n'
-        'More blocks are in Arm, Gripper, Things, World and Mission, at the '
+        'More blocks are in Arm, Tool, Things, World and Mission, at the '
         'bottom of the list on the left. The red stop sign stops the arm, '
         'and if a block cannot be done, the picture says why.')
 
@@ -188,7 +189,7 @@ def _blocks():
                                 'height': height, 'minimized': False, 'text': note}
     # TurboWarp lists the groups in the order the project's blocks first use
     # them: so the blocks go in GROUPS' order (they are linked by id, so the
-    # order is nothing else), and the list reads Arm, Gripper, Things, World,
+    # order is nothing else), and the list reads Arm, Tool, Things, World,
     # Mission as arm_blocks.js has it.
     rank = {group: i for i, group in enumerate(GROUPS)}
 

@@ -140,6 +140,12 @@ LIDAR_CLEAR_TOOLTIP = 'Forget the lidar\'s points and start a new scan'
 TOOL_CHOICES = (('Gripper', 'flexible_gripper'), ('Lidar', 'lidar'),
                 ('Magnet', 'magnet'), ('Nothing', 'none'))
 TOOL_LABEL = 'TOOL'
+# While block code has given the arm on the screen a tool of its own (D-057),
+# the dropdown still says what the real arm has, and this says why the
+# screen shows something else.
+TOOL_SCREEN_TOOLTIP = ('The real arm has: {fitted}. Block code has given the '
+                       'arm on the screen: {flown}, until BLOCK CODE is '
+                       'switched off.')
 TOOL_CONFIRM = ('Change what is on the arm to: {name}?\n\n'
                 'The station restarts the arm\'s controls with it. The arm '
                 'stays where it is. Only do this with that tool fitted.')
@@ -331,6 +337,9 @@ class OpsView(QWidget):
         # TOOL: hidden until arm_power says what is fitted - with no
         # arm_power there is nobody to ask.
         self._tool = None
+        # What the real arm has (D-057), when arm_power says; None until then,
+        # and the dropdown follows the tool flown, as before it said.
+        self._fitted = None
         self.tool_label = QLabel(TOOL_LABEL)
         self.tool_label.setObjectName('toolLabel')
         self.tool_box = QComboBox()
@@ -493,15 +502,34 @@ class OpsView(QWidget):
             lambda: self.arm_panel.set_retracted(False))
 
     def set_tool(self, tool) -> None:
-        """arm_power reported the tool. The dropdown is drawn from this alone."""
-        index = self.tool_box.findData(tool)
-        if index < 0:
+        """arm_power reported the tool the station flies with now: the scan
+        controls follow it, and the dropdown too until a fitted tool is heard."""
+        if self.tool_box.findData(tool) < 0:
             return
         self._tool = tool
-        self.tool_box.setCurrentIndex(index)
+        self._show_tool()
+        self._show_scan_controls()
+
+    def set_fitted_tool(self, tool) -> None:
+        """arm_power reported the tool on the real arm: the dropdown's (D-057)."""
+        if self.tool_box.findData(tool) < 0:
+            return
+        self._fitted = tool
+        self._show_tool()
+
+    def _fitted_tool(self):
+        return self._fitted if self._fitted is not None else self._tool
+
+    def _show_tool(self) -> None:
+        fitted = self._fitted_tool()
+        self.tool_box.setCurrentIndex(self.tool_box.findData(fitted))
         self.tool_label.setVisible(True)
         self.tool_box.setVisible(True)
-        self._show_scan_controls()
+        names = dict((t, n) for n, t in TOOL_CHOICES)
+        self.tool_box.setToolTip(
+            TOOL_SCREEN_TOOLTIP.format(fitted=names.get(fitted, fitted).lower(),
+                                       flown=names.get(self._tool, self._tool).lower())
+            if self._tool is not None and self._tool != fitted else '')
 
     def scan_mode(self) -> str:
         """Return the scanning mode picked (lidar_mode.SCAN_MODES)."""
@@ -553,10 +581,10 @@ class OpsView(QWidget):
         tool = self.tool_box.itemData(index)
         # Back to what is fitted: it moves when arm_power says so, not when
         # the operator picks, as the mode dropdown does.
-        current = self.tool_box.findData(self._tool)
+        current = self.tool_box.findData(self._fitted_tool())
         if current >= 0:
             self.tool_box.setCurrentIndex(current)
-        if tool is None or tool == self._tool:
+        if tool is None or tool == self._fitted_tool():
             return
         if not pin_dialog.require(self, 'change the tool on the arm'):
             return

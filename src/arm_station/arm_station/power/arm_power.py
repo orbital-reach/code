@@ -26,8 +26,21 @@ resting, until SWITCH TO REAL ARM is pressed (D-039).
     /station/arm/tool_request    std_msgs/String  in   a tool from power/tool.py:
                                                        restart the stack with it on
                                                        the flange (D-031); volatile
+    /station/arm/screen_tool_request
+                                 std_msgs/String  in   block code's tool for the arm
+                                                       on the screen alone (D-057),
+                                                       '' for the fitted one again;
+                                                       volatile
+    /station/code/enabled        std_msgs/Bool    in   transient-local; BLOCK CODE,
+                                                       whose going off puts the
+                                                       fitted tool back
     /station/arm/tool            std_msgs/String  out  transient-local; the tool the
-                                                       station runs with now
+                                                       station runs with now: the
+                                                       screen arm's, while block
+                                                       code has given it one
+    /station/arm/fitted_tool     std_msgs/String  out  transient-local; the tool on
+                                                       the real arm, as the TOOL
+                                                       dropdown last saved it
     /station/arm/power           std_msgs/String  out  transient-local; a code
                                                        from power/arm_sequence.py
 
@@ -188,6 +201,10 @@ class ArmLink:
                                  SENSOR)
         # What is on the flange (power/tool.py's word); ArmPower keeps it.
         self.tool = None
+        # What the arm on the screen carries instead, while block code has
+        # given it something else (D-057): the mock stack is started with it,
+        # never the real one, and it is never saved. None: the fitted tool.
+        self.screen_tool = None
         # The magnet (D-037): one OFF before the power goes, and the ESP32's
         # own answer, latched, from magnet_driver.
         self._magnet_on = None
@@ -268,10 +285,15 @@ class ArmLink:
         self._log.info(f'arm stack -> {mode}')
         with self._lock:
             self._fresh_since_swap = 0
+        # arm_stack.sh reads the tool from ARM_END_EFFECTOR: the fitted one,
+        # from this process's environment, unless the screen arm has its own.
+        env = None
+        if mode == 'mock' and self.screen_tool:
+            env = dict(os.environ, ARM_END_EFFECTOR=self.screen_tool)
         try:
             result = subprocess.run(['bash', self.stack_script, mode],
                                     capture_output=True, stdin=subprocess.DEVNULL,
-                                    text=True, timeout=180, check=False)
+                                    text=True, timeout=180, check=False, env=env)
         except subprocess.TimeoutExpired:
             self._log.error(f'arm_stack.sh {mode} did not finish in 180 s')
             return 124
@@ -415,8 +437,16 @@ class ArmPower(Node):
         self.create_subscription(Empty, '/station/arm/force_off',
                                  self._on_force_off, REQUEST)
         self._tool_pub = self.create_publisher(String, '/station/arm/tool', LATCHED)
+        self._fitted_pub = self.create_publisher(String, '/station/arm/fitted_tool',
+                                                 LATCHED)
         self.create_subscription(String, '/station/arm/tool_request',
                                  self._on_tool_request, REQUEST)
+        # Block code's tool for the arm on the screen (D-057), and BLOCK CODE
+        # itself: the screen tool lasts only while it is on.
+        self._code_on = False
+        self.create_subscription(String, '/station/arm/screen_tool_request',
+                                 self._on_screen_tool_request, REQUEST)
+        self.create_subscription(Bool, '/station/code/enabled', self._on_code, LATCHED)
         # SET REST POSE changed teleop's park pose (D-035): judge 'parked'
         # by the new one from now on, or OFF would wait for the old.
         self.create_subscription(String, '/arm_teleop/park_result',
@@ -440,6 +470,15 @@ class ArmPower(Node):
     def _on_tool_request(self, msg) -> None:
         self._ask(('tool', str(msg.data)))
 
+    def _on_screen_tool_request(self, msg) -> None:
+        self._ask(('screen_tool', str(msg.data)))
+
+    def _on_code(self, msg) -> None:
+        self._code_on = bool(msg.data)
+        if not self._code_on and self._link.screen_tool:
+            # Dropped if busy; the idle check puts it back then.
+            self._ask(('screen_tool', ''))
+
     def _on_force_off(self, msg) -> None:
         if self._forcing:
             self.get_logger().info('arm power: already forcing off')
@@ -460,7 +499,8 @@ class ArmPower(Node):
             f'rest pose set for {self._tool}: {[round(v, 4) for v in park]}')
 
     def _publish_tool(self) -> None:
-        self._tool_pub.publish(String(data=self._tool))
+        self._tool_pub.publish(String(data=self._link.screen_tool or self._tool))
+        self._fitted_pub.publish(String(data=self._tool))
 
     def _ask(self, wanted) -> None:
         if self._state in seq.BUSY:
@@ -499,6 +539,11 @@ class ArmPower(Node):
     def _serve(self, wanted) -> bool:
         """Run what was asked for. False if the node is quitting."""
         kind, on = wanted
+        if kind == 'screen_tool':
+            return self._change_screen_tool(on)
+        # Anything else ends the screen arm's own tool: a new tool, the real
+        # arm, the power, or the screen arm again, all start from the fitted.
+        self._drop_screen_tool()
         if kind == 'tool':
             return self._change_tool(on)
         if kind == 'power' and on:
@@ -545,11 +590,53 @@ class ArmPower(Node):
             lambda io, report: seq.change_tool(io, report, screen=screen),
             f'the tool changed to {tool}')
 
+    def _drop_screen_tool(self) -> None:
+        """Forget block code's tool, without restarting anything: the next
+        stack started has the fitted one."""
+        if self._link.screen_tool:
+            self.get_logger().info(
+                f"the screen arm's {self._link.screen_tool} goes; "
+                f'{self._tool} is on the arm')
+            self._link.screen_tool = None
+            self._publish_tool()
+
+    def _change_screen_tool(self, tool) -> bool:
+        """Block code's tool for the arm on the screen (D-057): restart the
+        screen arm's stack with it, saving nothing. '' puts the fitted tool
+        back. Only on the screen arm, with BLOCK CODE on; never the real arm.
+        """
+        wanted = tool or None
+        if wanted is not None and wanted not in tools.TOOLS:
+            self.get_logger().error(f'not a tool the station knows: {tool!r}')
+            self._publish_tool()
+            return True
+        if wanted == self._tool:
+            wanted = None
+        if wanted is not None and not (self._screen and self._code_on):
+            self.get_logger().warning(
+                f'block code asked for the {wanted} away from the screen arm, '
+                'or with BLOCK CODE off: refused')
+            self._publish_tool()
+            return True
+        if wanted == self._link.screen_tool:
+            self._publish_tool()
+            return True
+        if not self._screen:
+            self._drop_screen_tool()
+            return True
+        self._link.screen_tool = wanted
+        self._publish_tool()
+        return self._sequence(
+            lambda io, report: seq.change_tool(io, report, screen=True),
+            f"the screen arm's tool changed to {wanted or self._tool}"
+            + ('' if wanted else ' (the fitted one)'))
+
     def _force_off(self) -> bool:
         """SHUT DOWN's forced off (D-051). False if the node is quitting."""
         self._forcing = True
         self._force_wanted = False
         self._interrupt.clear()
+        self._drop_screen_tool()
         try:
             return self._sequence(seq.force_off, 'forcing the arm off')
         finally:
@@ -589,6 +676,10 @@ class ArmPower(Node):
         state = monitored_state(self._screen, stack, answers)
         if state != seq.ON_SCREEN:
             self._screen = False
+            self._drop_screen_tool()
+        elif self._link.screen_tool and not self._code_on:
+            # BLOCK CODE went off while something else ran.
+            return self._change_screen_tool('')
         if not answers:
             self._came_up_tried = False
         elif state == seq.OFF and stack == 'mock' and not self._came_up_tried:

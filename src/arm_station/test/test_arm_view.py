@@ -339,6 +339,30 @@ def test_picking_what_is_fitted_asks_nothing(qapp):
     ops.tool_box.activated.emit(ops.tool_box.findData('lidar'))
 
 
+def test_the_dropdown_shows_the_real_arms_tool_while_the_screen_has_another(qapp):
+    """Block code may give the arm on the screen its own tool (D-057): the
+    dropdown still says what the real arm has, and its tooltip says both."""
+    from arm_station.ui.views import TOOL_SCREEN_TOOLTIP
+    ops = OpsView()
+    ops.set_fitted_tool('flexible_gripper')
+    ops.set_tool('magnet')
+    assert ops.tool_box.currentData() == 'flexible_gripper'
+    assert ops.tool_box.toolTip() == TOOL_SCREEN_TOOLTIP.format(
+        fitted='gripper', flown='magnet')
+    ops.set_tool('flexible_gripper')
+    assert ops.tool_box.currentData() == 'flexible_gripper'
+    assert ops.tool_box.toolTip() == ''
+
+
+def test_picking_the_real_arms_tool_asks_nothing_while_the_screen_has_another(qapp):
+    ops = OpsView()
+    ops.set_fitted_tool('flexible_gripper')
+    ops.set_tool('magnet')
+    ops.confirm_tool = lambda tool: pytest.fail('asked about the fitted tool')
+    ops.tool_box.activated.emit(ops.tool_box.findData('flexible_gripper'))
+    assert ops.tool_box.currentData() == 'flexible_gripper'
+
+
 def test_the_dropdown_waits_while_arm_power_is_busy(qapp):
     ops = OpsView()
     ops.set_tool('lidar')

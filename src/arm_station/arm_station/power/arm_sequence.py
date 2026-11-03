@@ -403,8 +403,10 @@ def to_real(io, report) -> str:
 def change_tool(io, report, screen=False) -> str:
     """Restart the station's arm stack with another tool on the flange (D-031).
 
-    The caller saves the new choice first: arm_stack.sh reads it. Returns the
-    last state.
+    The caller saves the new choice first: arm_stack.sh reads it. For block
+    code's tool on the arm on the screen (D-057) it saves nothing and sets
+    `io.screen_tool` instead, which only a mock stack is started with.
+    Returns the last state.
 
     **It never says CONNECTING.** The GUI presses HOME when CONNECTING becomes
     ON_PARKED and its operator once asked for ON - a flag nothing clears - so

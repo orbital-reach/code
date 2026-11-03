@@ -315,6 +315,214 @@ def test_no_gripper_refuses():
     assert runner.start('gripper', True, arm.world).said == br.SAID_NO_GRIPPER
 
 
+# --- the magnet and the tool (D-057) -------------------------------------------
+
+def magnet_arm(on=None):
+    """A pretend arm with the magnet: the gripper's axis, pushed, switches it
+    as magnet_teleop does (closing is on), and the stand-in driver echoes."""
+    arm = Arm(gripper=None)
+    arm.world.end_effector, arm.world.magnet = 'magnet', on
+    return arm
+
+
+def magnet_teleop(arm, feed):
+    if feed.levels['gripper'] <= -0.5:
+        arm.world.magnet = True
+    elif feed.levels['gripper'] >= 0.5:
+        arm.world.magnet = False
+
+
+@pytest.mark.parametrize('on', [True, False])
+def test_the_magnet_is_switched_by_the_grippers_axis_until_it_says_so(on):
+    runner, arm = br.BlockRunner(), magnet_arm()
+    runner.start('magnet', on, arm.world)
+    result, feeds = run(runner, arm, each=magnet_teleop)
+    assert result.ok and result.said == br.SAID_MAGNET[on]
+    assert feeds[0].levels['gripper'] == (-1.0 if on else 1.0)
+    # Let go once it answered: one push, as magnet_teleop counts them.
+    assert feeds[-1].levels['gripper'] == 0.0
+
+
+def test_a_magnet_already_as_asked_is_done_at_once():
+    runner, arm = br.BlockRunner(), magnet_arm(on=True)
+    runner.start('magnet', True, arm.world)
+    result, feeds = run(runner, arm)
+    assert result.ok and len(feeds) == 1 and feeds[0].levels['gripper'] == 0.0
+
+
+def test_a_magnet_that_never_answers_fails():
+    runner, arm = br.BlockRunner(), magnet_arm()
+    runner.start('magnet', True, arm.world)
+    result, _ = run(runner, arm)
+    assert not result.ok and result.said == br.SAID_MAGNET_SILENT
+
+
+def test_no_magnet_refuses():
+    runner, arm = br.BlockRunner(), Arm()
+    arm.world.end_effector = 'flexible_gripper'
+    assert runner.start('magnet', True, arm.world).said == br.SAID_NO_MAGNET
+
+
+@pytest.mark.parametrize('opening', [False, True])
+def test_the_gripper_blocks_work_the_magnet_as_the_controls_do(opening):
+    """D-037: the gripper's controls drive the magnet, closing for on."""
+    runner, arm = br.BlockRunner(), magnet_arm(on=opening)
+    runner.start('gripper', opening, arm.world)
+    result, _ = run(runner, arm, each=magnet_teleop)
+    assert result.ok and result.said == br.SAID_MAGNET[not opening]
+
+
+def test_down_until_it_stops_stops_when_the_magnet_catches_something():
+    runner, arm = br.BlockRunner(), magnet_arm(on=True)
+
+    def catch(arm, feed):
+        if arm.world.tool[2] < 0.15:
+            arm.world.held = 'red_block'
+    runner.start('down_until', None, arm.world)
+    result, _ = run(runner, arm, each=catch)
+    assert result.ok and result.said == 'Stopped: the magnet has the red block.'
+    assert arm.world.tool[2] == pytest.approx(0.15, abs=0.005)
+
+
+def test_down_until_it_stops_with_the_magnet_off_goes_on_down():
+    runner, arm = br.BlockRunner(), magnet_arm(on=False)
+
+    def catch(arm, feed):
+        if arm.world.tool[2] < 0.15:
+            arm.world.held = 'red_block'
+    runner.start('down_until', None, arm.world)
+    result, _ = run(runner, arm, each=catch)
+    # Its whole way down, past where the catch was.
+    assert result.ok and 'magnet' not in result.said
+    assert arm.world.tool[2] == pytest.approx(0.2 - br.MAX_DOWN_M, abs=0.005)
+
+
+def test_changing_the_tool_says_so_and_closes_the_gate():
+    from arm_station.blocks import node
+    state = node.ArmState('gripper_joint')
+    state.enabled, state.mode = True, br.HEAD
+    msg = __import__('types').SimpleNamespace
+    state.on_power(msg(data='ON_SCREEN'))
+    assert node.gate(state, True, True) == (True, node.SAID_READY)
+    state.on_power(msg(data='CHANGING_TOOL'))
+    assert node.gate(state, True, True) == (False, node.SAID_CHANGING_TOOL)
+    assert state.changings == 1
+    state.on_power(msg(data='CHANGING_TOOL'))
+    assert state.changings == 1
+
+
+def test_a_new_tool_forgets_the_old_ones_answers():
+    from arm_station.blocks import node
+    msg = __import__('types').SimpleNamespace
+    state = node.ArmState('gripper_joint')
+    state.on_tool(msg(data='magnet'))
+    state.magnet, state.gripper = True, 0.3
+    state.on_tool(msg(data='magnet'))
+    assert state.magnet is True
+    state.on_tool(msg(data='flexible_gripper'))
+    assert state.magnet is None and state.gripper is None
+    # And joint states with the arm and no gripper in them take the gripper.
+    state.gripper = 0.3
+    state.on_joints(msg(name=['joint1', 'joint2'], position=[0.0, 0.0]))
+    assert state.gripper is None
+
+
+def _tool_bridge(monkeypatch, real_arm_possible=True):
+    """A BlockBridge with no ROS: its state, and what it asked arm_power."""
+    import types
+    from arm_station.blocks import node
+    bridge = node.BlockBridge.__new__(node.BlockBridge)
+    bridge.state = node.ArmState('gripper_joint')
+    bridge.real_arm_possible = real_arm_possible
+    bridge.asked = []
+    bridge.tool_pub = types.SimpleNamespace(publish=lambda m: bridge.asked.append(m.data))
+    bridge.log = types.SimpleNamespace(info=lambda *a, **k: None)
+    msg = types.SimpleNamespace
+    bridge.state.on_power(msg(data='ON_SCREEN'))
+    bridge.state.on_tool(msg(data='flexible_gripper'))
+    return bridge, node, msg
+
+
+def _arm_power(bridge, msg, tool, end='ON_SCREEN', scene_after=None):
+    """arm_power, as the bridge hears it: CHANGING_TOOL, the tool, then `end`."""
+    import asyncio
+    import time
+
+    async def answer():
+        await asyncio.sleep(0.2)
+        bridge.state.on_tool(msg(data=tool))
+        bridge.state.on_power(msg(data='CHANGING_TOOL'))
+        await asyncio.sleep(0.3)
+        bridge.state.on_power(msg(data=end))
+        if scene_after is not None:
+            await asyncio.sleep(scene_after)
+            from arm_station.blocks import scene
+            bridge.state.scene = scene.View(scene='own', heard_at=time.monotonic())
+    return answer()
+
+
+def test_use_the_magnet_asks_arm_power_and_waits_for_it(monkeypatch):
+    import asyncio
+    bridge, node, msg = _tool_bridge(monkeypatch)
+
+    async def both():
+        return (await asyncio.gather(bridge._use_tool('magnet'),
+                                     _arm_power(bridge, msg, 'magnet')))[0]
+    ok, said = asyncio.run(both())
+    assert bridge.asked == ['magnet']
+    assert ok and said == node.SAID_TOOL['magnet']
+
+
+def test_use_the_tool_already_on_asks_nothing(monkeypatch):
+    import asyncio
+    bridge, node, _ = _tool_bridge(monkeypatch)
+    ok, said = asyncio.run(bridge._use_tool('gripper'))
+    assert ok and said == node.SAID_TOOL['flexible_gripper'] and bridge.asked == []
+
+
+def test_use_a_tool_that_fails_to_come_up_says_so(monkeypatch):
+    import asyncio
+    bridge, node, msg = _tool_bridge(monkeypatch)
+
+    async def both():
+        return (await asyncio.gather(bridge._use_tool('nothing'),
+                                     _arm_power(bridge, msg, 'none', end='FAILED_TOOL')))[0]
+    assert asyncio.run(both()) == (False, node.SAID_TOOL_FAILED)
+
+
+def test_use_a_tool_arm_power_never_starts_says_so(monkeypatch):
+    import asyncio
+    bridge, node, _ = _tool_bridge(monkeypatch)
+    monkeypatch.setattr(node, 'TOOL_START_S', 0.3)
+    assert asyncio.run(bridge._use_tool('magnet')) == (False, node.SAID_TOOL_REFUSED)
+
+
+def test_use_a_tool_where_no_arm_power_runs_is_refused(monkeypatch):
+    import asyncio
+    bridge, node, _ = _tool_bridge(monkeypatch, real_arm_possible=False)
+    assert asyncio.run(bridge._use_tool('magnet')) == (False, node.SAID_NO_TOOLS)
+    assert asyncio.run(bridge._use_tool('chainsaw')) == (False, node.SAID_TOOL_WORDS)
+    assert bridge.asked == []
+
+
+def test_use_a_tool_with_the_simulation_showing_waits_for_it_again(monkeypatch):
+    """The twin restarts with the new tool (D-038): its scene comes back from
+    its file, so the block says so, once the twin is sending again."""
+    import asyncio
+    import time
+    from arm_station.blocks import scene
+    bridge, node, msg = _tool_bridge(monkeypatch)
+    bridge.state.scene = scene.View(scene='own', heard_at=time.monotonic())
+
+    async def both():
+        return (await asyncio.gather(bridge._use_tool('magnet'),
+                                     _arm_power(bridge, msg, 'magnet', scene_after=0.5)))[0]
+    started = time.monotonic()
+    ok, said = asyncio.run(both())
+    assert ok and said == node.SAID_TOOL['magnet'] + node.SAID_SCENE_AGAIN
+    assert time.monotonic() - started >= 0.9
+
+
 # --- home ------------------------------------------------------------------
 
 def test_home_presses_once_and_waits_for_the_arm():
@@ -963,6 +1171,27 @@ def test_leaving_the_screen_switches_block_code_off(qapp):
     code.button.click()
     code.set_arm_power('CONNECTING')
     assert not code.on and not code.accepts() and emitted == [True, False]
+
+
+def test_a_tool_change_on_the_screen_arm_leaves_block_code_on(qapp):
+    """D-057: arm_power says CHANGING_TOOL, not ON_SCREEN, while it restarts
+    the screen arm with block code's tool; it ends ON_SCREEN again."""
+    code, told, emitted = block_code(qapp)
+    code.set_arm_power('ON_SCREEN')
+    code.button.click()
+    code.set_arm_power('CHANGING_TOOL')
+    assert code.on and not code.accepts()
+    code.set_arm_power('ON_SCREEN')
+    assert code.on and code.accepts() and emitted == [True]
+
+
+def test_a_tool_change_that_fails_switches_block_code_off(qapp):
+    code, told, emitted = block_code(qapp)
+    code.set_arm_power('ON_SCREEN')
+    code.button.click()
+    code.set_arm_power('CHANGING_TOOL')
+    code.set_arm_power('FAILED_TOOL')
+    assert not code.on and emitted == [True, False]
 
 
 def test_a_mock_station_has_no_real_arm_to_refuse(qapp):

@@ -60,6 +60,10 @@
   let look = null;             // its scenery, grid, walls and parts (scene.py's look_message)
   let lastAdded = '';          // the name of the last thing a program added
   let allKinds = [];           // the whole catalogue, while no twin runs
+  // The tool the arm flies with (power/tool.py's word) and the magnet's
+  // state, from the bridge's status (D-057); null until heard.
+  let flown = null;
+  let magnetState = null;
 
   function connect() {
     if (socket !== null) return;
@@ -96,6 +100,8 @@
       if (reply.status) {
         ready = !!reply.status.ready;
         message = reply.status.said;
+        flown = reply.status.tool || null;
+        magnetState = typeof reply.status.magnet === 'boolean' ? reply.status.magnet : null;
         picture.request();
         return;
       }
@@ -112,6 +118,8 @@
       arm = null;
       scene = null;
       look = null;
+      flown = null;
+      magnetState = null;
       message = 'Not connected to the station.';
       for (const resolve of waiting.values()) {
         resolve({ok: false, said: 'The station stopped answering.'});
@@ -1033,6 +1041,10 @@
     return things.map((t) => ({text: t.label, value: t.name}));
   }
 
+  // The blocks' words for power/tool.py's (D-057).
+  const TOOL_NAMES = {flexible_gripper: 'gripper', magnet: 'magnet', none: 'nothing',
+                      lidar: 'lidar'};
+
   function findThing(wanted) {
     const key = String(wanted).replace(/_/g, ' ').trim().toLowerCase();
     return (scene && scene.things || []).find((t) =>
@@ -1104,7 +1116,7 @@
                       defaultValue: 'normal'},
             },
           },
-          {blockType: Scratch.BlockType.LABEL, text: 'Gripper'},
+          {blockType: Scratch.BlockType.LABEL, text: 'Tool'},
           {
             opcode: 'gripper',
             blockType: Scratch.BlockType.COMMAND,
@@ -1113,6 +1125,36 @@
               TO: {type: Scratch.ArgumentType.STRING, menu: 'gripper',
                    defaultValue: 'open'},
             },
+          },
+          // The arm on the screen's tool, changed by a program (D-057). The
+          // real arm's is the station's TOOL dropdown, never a program's.
+          {
+            opcode: 'useTool',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'use the [TOOL]',
+            arguments: {
+              TOOL: {type: Scratch.ArgumentType.STRING, menu: 'tools',
+                     defaultValue: 'magnet'},
+            },
+          },
+          {
+            opcode: 'magnet',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'turn the magnet [ON]',
+            arguments: {
+              ON: {type: Scratch.ArgumentType.STRING, menu: 'onOff',
+                   defaultValue: 'on'},
+            },
+          },
+          {
+            opcode: 'magnetOn',
+            blockType: Scratch.BlockType.BOOLEAN,
+            text: 'magnet on?',
+          },
+          {
+            opcode: 'toolName',
+            blockType: Scratch.BlockType.REPORTER,
+            text: 'tool on the arm',
           },
           {
             opcode: 'isHolding',
@@ -1369,6 +1411,10 @@
             acceptReporters: false,
             items: ['on', 'off'],
           },
+          tools: {
+            acceptReporters: false,
+            items: ['gripper', 'magnet', 'nothing'],
+          },
           colours: {
             acceptReporters: true,
             items: ['normal', 'red', 'orange', 'yellow', 'green', 'blue', 'purple',
@@ -1432,6 +1478,24 @@
     gripper(args, util) {
       return send({do: 'gripper', to: String(args.TO)})
         .then((reply) => finish(util, reply));
+    }
+
+    useTool(args, util) {
+      return send({do: 'tool', to: String(args.TOOL)})
+        .then((reply) => finish(util, reply));
+    }
+
+    magnet(args, util) {
+      return send({do: 'magnet', to: String(args.ON)})
+        .then((reply) => finish(util, reply));
+    }
+
+    magnetOn() {
+      return magnetState === true;
+    }
+
+    toolName() {
+      return TOOL_NAMES[flown] || '';
     }
 
     home(args, util) {
@@ -1642,8 +1706,9 @@
     {id: EXTENSION_ID, name: 'Arm', colours: ['#3d7fd6', '#2f69b8', '#1e4f99'],
      items: ['move', 'moveTo', 'moveAbove', 'moveDown', 'point', 'home', 'speed',
              'Where the arm is', 'tool', 'isReady', 'said', 'showPicture']},
-    {id: 'armgripper', name: 'Gripper', colours: ['#e08a2c', '#c27420', '#9c5c14'],
-     items: ['gripper', 'isHolding', 'holding']},
+    {id: 'armgripper', name: 'Tool', colours: ['#e08a2c', '#c27420', '#9c5c14'],
+     items: ['useTool', 'toolName', 'gripper', 'magnet', 'magnetOn', 'isHolding',
+             'holding']},
     {id: 'armthings', name: 'Things', colours: ['#2e9e5b', '#23854b', '#18693a'],
      items: ['addThing', 'moveThing', 'colourThing', 'removeThing', 'lastAdded',
              'thingAt']},

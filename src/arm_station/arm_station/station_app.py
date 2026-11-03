@@ -605,8 +605,11 @@ def main(argv=None) -> int:
         shell.ops_view.lidar_clear_requested.connect(
             bridge.request_lidar_clear)
         # The tool on the flange (D-031): the dropdown asks arm_power, is
-        # drawn from its answer, and waits while arm_power is busy.
+        # drawn from its answer, and waits while arm_power is busy. It shows
+        # what the real arm has; the scan controls follow the tool flown,
+        # which block code may change on the screen arm (D-057).
         bridge.tool_changed.connect(shell.ops_view.set_tool)
+        bridge.fitted_tool_changed.connect(shell.ops_view.set_fitted_tool)
         bridge.arm_power_changed.connect(
             lambda state: shell.ops_view.set_tool_busy(state in arm_sequence.BUSY))
         shell.ops_view.tool_requested.connect(bridge.request_tool)

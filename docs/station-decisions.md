@@ -2070,7 +2070,8 @@ session's own, and each can be overturned.
 **Known consequences:** the arm passes through blocks and pedestals; a full
 simulator (`run_sim.sh`) does not show the scene, because no twin runs
 there; the tool on the twin is whatever arm_power last said, so a lidar or
-magnet picks nothing up (its scene is still drawn); the mission's steps are
+magnet picks nothing up (its scene is still drawn; the magnet does since
+D-057); the mission's steps are
 still advanced by NEXT, and only the green ring knows the tower is built.
 
 **What would overturn it:** children who cannot get a cube (tolerances too
@@ -3321,10 +3322,65 @@ not finding a light inside a model, which would mean dimming the twin's
 spotlight by putting it up again.
 
 ### D-057 · Block code changes the tool on the arm on the screen, never the real arm's
-*2026-11-02. Claimed here first, before it is built.*
+*2026-11-02. Built and tested in pieces (unit tests; the twin's magnet in a
+private Gazebo; the blocks in a headless TurboWarp); not yet run end to end
+on the station. `docs/block-coding.md` s9.1 and s9.4.*
 
-The user asked why block code could not change the gripper, and wanted it.
-A "use the [gripper / magnet / nothing]" block changes what the arm on the
-screen carries, for as long as BLOCK CODE is on, without the PIN; the TOOL
-dropdown still says what is fitted to the real arm, and only the dropdown
-saves it. The twin's magnet picks things up. Details follow when built.
+The user asked why block code could not change the gripper, and on hearing
+why the TOOL dropdown was not for programs, asked for a tool the screen arm
+alone would carry. Chosen by the session, each overturnable:
+
+- **Two tools, not one.** The TOOL dropdown is the operator's word for what
+  is bolted to the real arm (D-031), behind the PIN (D-032), and one saved
+  setting feeds both arms. A program changing it would leave the station
+  believing in a magnet on an arm holding a gripper. So arm_power keeps a
+  **screen tool**: started with the mock stack only (`ARM_END_EFFECTOR` in
+  that one swap's environment), never saved, never the real stack's.
+  `/station/arm/tool` says the tool flown, so the twin, the lidar controls
+  and the stage follow it; the new `/station/arm/fitted_tool` says the real
+  arm's, and the dropdown shows that, with a tooltip naming both while
+  they differ. No PIN: nothing a program does reaches the real arm.
+- **It lasts as long as BLOCK CODE.** arm_power honours
+  `/station/arm/screen_tool_request` only on the screen arm with
+  `/station/code/enabled` true, and puts the fitted tool back when BLOCK
+  CODE goes off (or at its next idle check, if busy then). Any other
+  request - power, SWITCH, a TOOL change, SHUT DOWN's force - and the
+  station leaving the screen arm drop it first. Not at each program's end:
+  every change restarts the arm's controls.
+- **The gripper, the magnet or nothing.** Not the lidar: its scan modes,
+  slice view and cloud are a grown-up's setup, not a program's.
+- **BLOCK CODE stays on through the change.** arm_power says CHANGING_TOOL,
+  which switched block code off as "leaving the screen" before; a change
+  begun on the screen arm ends there (`change_tool(screen=True)`), so
+  `ui/block_code.py` waits it out, letting nothing drive meanwhile. A failed
+  change switches it off.
+- **The twin's magnet picks blocks up** (`sim_scenes.py`, D-038's rules):
+  on, it takes the nearest block whose top its face is over, up to 20 mm
+  above or in the block's upper half, face turned down within 60 degrees,
+  and lifts it against the face; off, the block falls. `twin_scene` reads
+  `/magnet/state`, the stand-in driver's echo on the screen arm. Nothing
+  heard counts as off.
+- **The magnet's blocks are the gripper's controls.** "turn the magnet on"
+  pushes the gripper axis to close, as `magnet_teleop` reads it (D-037),
+  and waits for `/magnet/state`; "[open/close] the gripper" does the same
+  with the magnet fitted. "move down until the arm stops" with the magnet
+  on also stops as it catches something.
+- **Where no arm_power runs**, nothing can restart the stack with a tool.
+  Without the real arm configured (the demo laptop, a development machine)
+  "use the" says at once that the station cannot change the tool; with the
+  arm configured but no plug, it waits 10 s for arm_power and says the
+  station did not change it.
+
+**Rejected:** the TOOL dropdown from block code (the reasons above); a
+reset at each program's end (a restart per run); the lidar (above).
+
+**Known consequences:** the twin restarts when the tool changes (D-038),
+4-20 s, and builds the mission's scene from its file again, so what a
+program added before "use the" is gone; the block says so. The magnet takes
+any block, rock or astronaut alike. The real arm's own magnet is untouched
+by any of this: on the screen arm its driver is the stand-in.
+
+**What would overturn it:** the operator wanting programs on the real arm
+(D-050 s8), which would need the PIN back on a tool change; the twin
+changing its arm's model without a restart, which would keep a program's
+scene.
