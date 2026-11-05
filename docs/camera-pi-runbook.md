@@ -49,6 +49,8 @@ cd ~/arm_ws && git pull && colcon build --symlink-install --packages-select arm_
 scripts/run_cameras.sh --install-service      # asks for sudo; enables and starts it
 ```
 
+**That build line fails on this Pi since 2026-10-01**, and an update does not need it: section 5, "A pull needs no build here". To take new camera code, `git pull` and then `sudo systemctl restart arm-cameras`.
+
 From then on it starts at boot, and restarts if it stops.
 
 ### Power-on order
@@ -487,6 +489,34 @@ split on the `FFD8` start-of-image marker.
 **`curl` to `https://packages.ros.org` fails** with a certificate-name mismatch on
 this board's Wi-Fi, though `apt` is fine because it uses plain HTTP. Unresolved;
 suspect interception on that network. It will bite anything doing HTTPS from here.
+
+**A pull needs no build here, and building `arm_bringup` fails (2026-11-05).**
+`arm_bringup` has named `arm_hardware` as an `exec_depend` since `3100260`
+(2026-10-01, for the station's real-arm launch), and this board has never
+built `arm_hardware` or `arm_interfaces`. So the install line in section 0
+stops with:
+
+```
+[5.570s] ERROR:colcon.colcon_cmake.task.cmake.build:Failed to find the following files: - /home/orbitalreach/arm_ws/install/arm_interfaces/share/arm_interfaces/package.sh - /home/orbitalreach/arm_ws/install/arm_hardware/share/arm_hardware/package.sh
+```
+
+(colcon prints it over three lines; joined here so a grep finds it.) It fails
+before writing anything. It does not matter for an update: `arm_bringup` and
+`arm_description` are installed with `--symlink-install`, so the launch files
+and `cameras.yaml` under `install/` are links into `src/`, and a `git pull`
+is live at once. `run_cameras.sh` reads the camera list from `src/` itself.
+Seen 2026-11-05: after the pull to `80949f2`, with the build failed, `run_cameras.sh --check` listed the six new cameras, and a dry
+run of the installed `cameras.launch.py` gave the corners 1920x1080 and the
+Arducams ros.env's 1600x1200. The running service still has the list it
+started with: `sudo systemctl restart arm-cameras` makes it read the new one.
+A build is needed only for a NEW file in either package, and
+`arm_description` builds alone (`--packages-select arm_description`
+finished, the same run). Building `arm_bringup` here would mean building
+`arm_hardware` and `arm_interfaces` first, which has not been tried.
+
+The command that found this chained the build and the restart with `&&`, as
+section 0's line does, so the failed build also skipped the restart. Keep
+the restart its own command.
 
 **apt lists go stale and the failure names the wrong thing.** Installing `gscam`
 failed to fetch `libpciaccess-dev`, an *Ubuntu* package superseded since the lists
