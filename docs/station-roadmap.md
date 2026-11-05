@@ -2871,7 +2871,7 @@ station host. `docs/electromagnet.md` s10.
 - [x] Firmware, relay, both drivers, the launch; tested (`arm_hardware` 243 passed, 1 skipped)
 - [x] The combined firmware flashed, and run on the real board through the installed drivers (2026-11-05, `electromagnet.md` s10)
 - [ ] The voltage at the magnet's leads, a part dropped at OFF, how warm it gets
-- [ ] The board on the Jetson's powered hub, the hub's backfeed checked unplugged first
+- [x] The board on a powered hub on the Jetson, the hub on the arm's plug, and run through it by ssh as the station does (2026-11-05, `electromagnet.md` s10)
 - [ ] From the icon: Magnet as the TOOL on the real arm, switched by Open / close
 
 ## Open questions, not blocking P0/P1

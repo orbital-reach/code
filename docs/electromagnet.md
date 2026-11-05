@@ -395,9 +395,20 @@ relay's hand-on, its unbroken copy run first (27 passed): 21 of
 `test_flashlight_relay.py`'s 27 errored, the magnet's half of the first
 answer never arriving.
 
+**Then through the Jetson, the same evening** (EMPIRICAL): the board on a
+powered USB hub on the Jetson, the hub's own supply on the outlet of the
+arm's plug (the user), so the hub and the arm switch on and off together,
+and a hub feeding power back into a Jetson that is off cannot happen. Read
+over ssh first: one CP2102 at `/dev/ttyUSB0`, `usb 1-2.3.1`, by-path
+`platform-70090000.xusb-usb-0:2.3.1:1.0-port0`, no USB error in the kernel
+log, nothing holding the port. The same run with `flashlight_driver` on
+backend jetson (`192.168.50.2`, device auto), as the station's
+`flashlight.toml` has it: ONLINE 0.86 s after the start, `/magnet/state`
+false at 0.96 s, ON answered 0.102 s after `/magnet/command` and OFF
+0.132 s, five seconds apart, and the light at `LIGHT 18`. Afterwards no
+`python3` on the Jetson, the port free, no new kernel line.
+
 **Not done:** the voltage at the magnet's leads while ON; whether a part
-drops cleanly at OFF; how warm it gets; the board on the Jetson's powered
-hub (the user's plan, with the flashlight and perhaps the lidar), and that
-hub's backfeed test, unplugged, first; the station from the icon with
+drops cleanly at OFF; how warm it gets; the station from the icon with
 Magnet the TOOL on the real arm. With the lidar's CP2102N on the same
 Jetson, `device = "auto"` refuses (`flashlight.md` s7): name the port.
