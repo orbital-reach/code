@@ -96,6 +96,38 @@ def test_fake_backend_reports_whatever_it_is_told(ros):
         live.close()
 
 
+def test_board_backend_says_what_the_board_said_not_what_was_asked(ros):
+    """The real arm's backend since D-058: flashlight_driver owns the board."""
+    live = Driver(backend='board')
+    sent = []
+    live.node.board_pub.get_subscription_count = lambda: 1
+    live.node.board_pub.publish = lambda msg: sent.append(msg.data)
+    try:
+        live.node.on_command(Bool(data=True))
+        assert sent == [True]
+        assert live.states == []
+        live.node.on_board_state(Bool(data=True))
+        assert live.states == [True]
+        live.node.on_command(Bool(data=False))
+        live.node.on_board_state(Bool(data=False))
+        assert sent == [True, False] and live.states == [True, False]
+    finally:
+        live.close()
+
+
+def test_board_backend_with_no_owner_drops_the_command(ros):
+    """With no flashlight_driver (no flashlight.toml), nothing is kept."""
+    live = Driver(backend='board')
+    sent = []
+    live.node.board_pub.get_subscription_count = lambda: 0
+    live.node.board_pub.publish = lambda msg: sent.append(msg.data)
+    try:
+        live.node.on_command(Bool(data=True))
+        assert sent == [] and live.states == []
+    finally:
+        live.close()
+
+
 def test_jetson_without_an_address_is_refused(ros):
     with pytest.raises(RuntimeError, match='host'):
         MagnetDriver(parameter_overrides=[Parameter('backend',

@@ -2857,6 +2857,23 @@ ends.
 - [ ] One of the physical panel's sliders driving it (which one: open)
 - [ ] Its mount in the GUI, with the camera mount (the user: "more details to come")
 
+## The magnet on the flashlight's board · `IN PROGRESS` 2026-11-05 (D-037, D-058)
+
+The electromagnet end effector (D-037), switched by the flashlight's ESP32
+on D25 and D26, through one relay and one driver: `flashlight_driver` owns
+the board, and the real arm's `magnet_driver` hands it the magnet's
+commands. Switched by the gripper's own controls, as since D-037. Live only
+with Magnet the TOOL, on the real arm, and `flashlight.toml` on the
+station host. `docs/electromagnet.md` s10.
+
+- [x] The magnet switched from the ESP32 on the bench: ON, then OFF at the test's 3-minute limit (the user: "magnet was on, and then it just turned off", 2026-11-05)
+- [x] Decision entry, stub committed first (D-058)
+- [x] Firmware, relay, both drivers, the launch; tested (`arm_hardware` 243 passed, 1 skipped)
+- [x] The combined firmware flashed, and run on the real board through the installed drivers (2026-11-05, `electromagnet.md` s10)
+- [ ] The voltage at the magnet's leads, a part dropped at OFF, how warm it gets
+- [ ] The board on the Jetson's powered hub, the hub's backfeed checked unplugged first
+- [ ] From the icon: Magnet as the TOOL on the real arm, switched by Open / close
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

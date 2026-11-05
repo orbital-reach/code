@@ -7,6 +7,9 @@
 > a fake board (section 8); the station's driver reached it through the
 > Jetson (section 4). **NOT YET DONE: the real light seen following the
 > slider, and the twin's spotlight seen dimming in a running Gazebo.**
+> **2026-11-05: the board switches the magnet too (D-058)**: `MAGNET ON` and
+> `MAGNET OFF` in the firmware (section 3), run on the real board through
+> the drivers (`electromagnet.md` s10).
 > Decision: D-056 in `station-decisions.md`.
 
 ## 0. Switching it on
@@ -112,13 +115,14 @@ OptiPlex, at 115200 as for the magnet. Serial at 115200, one line each way:
 | In | Out |
 |---|---|
 | `LIGHT <0-255>` | `LIGHT <n> <ms>`, the PWM duty and the board's uptime |
-| `STATE` | the same, changing nothing |
+| `MAGNET ON`, `MAGNET OFF` | `MAGNET ON <ms>` or `MAGNET OFF <ms>` (D-058, since 2026-11-05) |
+| `STATE` | both lines, changing nothing |
 | anything else | nothing: ModemManager may probe a new port with `AT` |
-| (at start) | `FLASHLIGHT BOOT`, then `LIGHT 0 <ms>` |
+| (at start) | `FLASHLIGHT BOOT`, then `LIGHT 0 <ms>` and `MAGNET OFF <ms>` |
 
-20 kHz, 8 bits, on GPIO27. GPIO25 and 26, the magnet's L298N inputs on
-this board, are held low. The magnet firmware is not on this board any more
-(`electromagnet.md` s0).
+20 kHz, 8 bits, on GPIO27. GPIO25 and 26 are the magnet's L298N inputs,
+IN1 and IN2 (D-058, `electromagnet.md` s10): IN1 high is ON, and IN2 is
+held low. Until 2026-11-05 both were held low.
 
 **Flashed 2026-11-02, on the OptiPlex, on the second try** (the first:
 section 9), all four regions' hashes verified. Then the repo's relay, run on
@@ -209,7 +213,9 @@ changes until it is taken away and put up again.
   names are the same (both `..._0001-if00-port0`), so `device` would have to
   be a `/dev/serial/by-path` name. Only matters if the magnet's new board
   shares a machine with this one.
-- **The magnet and the flashlight on this board together:** not possible
+- **Superseded 2026-11-05 (D-058):** the board carries both now, through
+  one relay (`electromagnet.md` s10). What this said:
+  **The magnet and the flashlight on this board together:** not possible
   now. The magnet's firmware is not on it, and if Magnet is the TOOL while
   `flashlight.toml` says this board, both relays open one port and read
   each other's answers. The user: the magnet may get a board of its own,

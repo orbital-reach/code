@@ -127,6 +127,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | `ament_pep257` wants D213, the summary on the line after the opening `"""`, and flake8's D205 pushes the other way | `station-gui-testing.md` s4, "The linters disagree with each other" | 1: 2026-11-02, two new `arm_teleop` test docstrings: D205 fixed into D213, in the order that section describes, without the grep. A multi-line docstring opens with `"""` alone |
 | A missing button blamed on the latched-slot race | `station-gui-testing.md` s4, "Lessons from the cameras window following the arm", which measured it against the TOOL dropdown itself | 1: 2026-11-02, the TOOL dropdown missing on the operator's station. Told to the operator as "very likely", from `station_app.py`'s own comment on the rule, after grepping the tests and the roadmap; a reproduction was written, and the measurement turned up only while writing the lessons. `grep -rn "bridge.start()" docs/` finds it. Grep the code's own names in `docs/` before reasoning from them, as well as the symptom (`station-gui-testing.md` s4, 2026-11-02) |
 | Mutter's frame window has the client's title: an X search by title finds the frame | `station-gui-testing.md` s4 | 1: 2026-11-02, the beams session's preview capture (`lidar.md` s13, Lessons), from the `xwd` recipe read only as far as its decoder; the paragraph sat just below. Match `("rviz2" "rviz2")` |
+| The first open after flashing an ESP32 delivers a burst of old answers, and a test that takes the first matching line reads one | `electromagnet.md` s5 and s9, `flashlight.md` s9 | 1: 2026-11-05, a magnet hold script's ON "answered" `MAGNET OFF 35` out of 82,852 bytes of backlog, with s5 read that afternoon; redone with a drain until quiet and the answer matched to the command (`electromagnet.md` s9) |
 
 The `pkill` one is the instructive failure. That session **did** grep for it,
 found it, wrote "already documented, I will reference rather than repeat" — and
@@ -394,6 +395,11 @@ two): `self._has_magnet` expected 5 and
 the handler `_on_screen_tool_request` holds it twice more. A name inside a
 longer name once more: the check became the quoted topic,
 `'/station/arm/screen_tool_request'`, once.
+Twice on 2026-11-05 (the D-058 session), both stopped before writing:
+`reportMagnet()` expected 6 in the firmware and there 5, a plain miscount;
+and `(?<![\w.])on_board_state\b` counting 1 of its 2, the `def` and
+`self.on_board_state`: the dotted-path anchor on an attribute, the
+greyed-SWITCH session's trap above, word for word.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 

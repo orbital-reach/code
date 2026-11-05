@@ -16,10 +16,22 @@ nothing is published, so a station can tell "unknown" from "off".
 
 backend:
   fake     no hardware: the state is the last command. Mock and Gazebo.
-  jetson   the ESP32 is on the arm's Jetson. magnet_relay.py is sent over
-           ssh as an argument and runs there in memory; nothing is copied
-           or written (docs/mycobot-hardware.md section 1).
-  local    the ESP32 is on this machine's USB; the relay runs here.
+  board    the magnet shares the flashlight's ESP32 (D-058), whose one
+           owner is flashlight_driver, running beside the station. This
+           node passes /magnet/command to it on /magnet/board/command and
+           its answers from /magnet/board/state on to /magnet/state. The
+           real arm's, since 2026-11-05.
+  jetson   the ESP32 is the magnet's own, on the arm's Jetson.
+           magnet_relay.py is sent over ssh as an argument and runs there
+           in memory; nothing is copied or written
+           (docs/mycobot-hardware.md section 1). The real arm's until D-058.
+  local    the magnet's own ESP32 on this machine's USB; the relay runs here.
+
+**On the board backend this node is what makes the magnet the real arm's.**
+It runs in robot.launch.xml, so only while a stack with the magnet is up,
+and only the real arm's stack runs it on this backend: the arm on the
+screen gets the fake one. So nothing done on the screen arm reaches the
+real magnet, as nothing done there lights the real flashlight (D-056).
 
 When the link fails - the arm switched off, the ESP32 unplugged, ssh timing
 out - it says why once and retries every retry_period seconds. A command
@@ -42,8 +54,13 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool
 
-BACKENDS = ('fake', 'jetson', 'local')
+BACKENDS = ('fake', 'board', 'jetson', 'local')
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+
+# The magnet on the flashlight's board (D-058): flashlight_driver takes
+# commands here and says what the board answered, latched.
+BOARD_COMMAND_TOPIC = '/magnet/board/command'
+BOARD_STATE_TOPIC = '/magnet/board/state'
 
 
 def relay_source(relay=magnet_relay):
@@ -147,7 +164,12 @@ class MagnetDriver(Node):
         self.ready = False
         self.last_error = None
         self.retry_ticks = 0
-        if self.backend != 'fake':
+        if self.backend == 'board':
+            self.board_pub = self.create_publisher(Bool, BOARD_COMMAND_TOPIC,
+                                                   10)
+            self.create_subscription(Bool, BOARD_STATE_TOPIC,
+                                     self.on_board_state, LATCHED)
+        elif self.backend != 'fake':
             self.create_timer(0.05, self.tick)
             self.start_link()
         self.get_logger().info(f'magnet_driver: backend {self.backend}')
@@ -222,12 +244,26 @@ class MagnetDriver(Node):
     def publish_state(self, on):
         self.state_pub.publish(Bool(data=on))
 
+    def on_board_state(self, msg):
+        """Pass on what the shared board said, from flashlight_driver (D-058)."""
+        self.publish_state(bool(msg.data))
+
     # -- commands -----------------------------------------------------------
 
     def on_command(self, msg):
         command = 'ON' if msg.data else 'OFF'
         if self.backend == 'fake':
             self.publish_state(msg.data)
+            return
+        if self.backend == 'board':
+            # flashlight_driver drops it if its link is down, and says so.
+            if self.board_pub.get_subscription_count() == 0:
+                self.get_logger().warning(
+                    f'magnet: {command} dropped - no flashlight_driver owns '
+                    "the magnet's board (is ~/.config/arm_station/"
+                    'flashlight.toml there? docs/flashlight.md section 0)')
+                return
+            self.board_pub.publish(Bool(data=bool(msg.data)))
             return
         if not self.ready or self.link is None or not self.link.send(command):
             self.get_logger().warning(

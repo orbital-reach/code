@@ -11,17 +11,23 @@
 //   LIGHT <n>   n from 0 (off) to 255 (full), the PWM duty
 //   STATE       change nothing, just report
 //
-// Each is answered with "LIGHT <n> <ms>", <ms> being the time since this
-// board started, so a reset shows up as that number going back. At start it
-// prints "FLASHLIGHT BOOT" and then its state: LIGHT 0.
+//   MAGNET ON   the electromagnet on: L298N IN1 high, IN2 low
+//   MAGNET OFF  and off: both low (D-058)
+//
+// A LIGHT is answered with "LIGHT <n> <ms>", a MAGNET with "MAGNET ON <ms>"
+// or "MAGNET OFF <ms>", and STATE with both lines; <ms> is the time since
+// this board started, so a reset shows up as that number going back. At
+// start it prints "FLASHLIGHT BOOT" and then its state: LIGHT 0, MAGNET OFF.
 //
 // Anything else is ignored, on purpose, as the magnet's firmware does: the
 // arm's Jetson, which this board may plug into, runs ModemManager, and that
 // may probe a new serial port with modem commands ("AT...").
 //
-// GPIO25 and 26 are held low. This board was the magnet's (D-037), whose
-// L298N inputs they are; low is that module's off, and nothing else is on
-// them.
+// The magnet (D-058): GPIO25 (D25) to the L298N's IN1 and GPIO26 (D26) to
+// IN2, each with 10k to GND, which keep it off while this board boots; ENA
+// jumpered; OUT1 and OUT2 to the magnet. docs/electromagnet.md has the rest.
+// IN2 stays low: on and off only, as D-037 decided. Reversing, to free a
+// part leftover magnetism holds, would be IN2 high with IN1 low.
 #include <Arduino.h>
 
 const int LIGHT_PIN = 27;
@@ -32,6 +38,7 @@ const int PWM_BITS = 8;
 const size_t MAX_LINE = 16;   // longer than any command; a longer line is junk
 
 int level = 0;
+bool magnetOn = false;
 char line[MAX_LINE + 1];
 size_t lineLength = 0;
 bool lineTooLong = false;
@@ -41,10 +48,21 @@ void setLevel(int value) {
   ledcWrite(PWM_CHANNEL, value);
 }
 
+void setMagnet(bool on) {
+  magnetOn = on;
+  digitalWrite(MAGNET_IN2, LOW);
+  digitalWrite(MAGNET_IN1, on ? HIGH : LOW);
+}
+
 void report() {
   Serial.print("LIGHT ");
   Serial.print(level);
   Serial.print(' ');
+  Serial.println(millis());
+}
+
+void reportMagnet() {
+  Serial.print(magnetOn ? "MAGNET ON " : "MAGNET OFF ");
   Serial.println(millis());
 }
 
@@ -76,23 +94,31 @@ void handle(const char *command) {
   int value;
   if (parseLight(command, &value)) {
     setLevel(value);
-  } else if (strcmp(command, "STATE") != 0) {
-    return;   // not ours: say nothing, change nothing
+    report();
+  } else if (strcmp(command, "MAGNET ON") == 0) {
+    setMagnet(true);
+    reportMagnet();
+  } else if (strcmp(command, "MAGNET OFF") == 0) {
+    setMagnet(false);
+    reportMagnet();
+  } else if (strcmp(command, "STATE") == 0) {
+    report();
+    reportMagnet();
   }
-  report();
+  // Anything else is not ours: say nothing, change nothing.
 }
 
 void setup() {
   pinMode(MAGNET_IN1, OUTPUT);
   pinMode(MAGNET_IN2, OUTPUT);
-  digitalWrite(MAGNET_IN1, LOW);
-  digitalWrite(MAGNET_IN2, LOW);
+  setMagnet(false);
   ledcSetup(PWM_CHANNEL, PWM_HZ, PWM_BITS);
   ledcAttachPin(LIGHT_PIN, PWM_CHANNEL);
   setLevel(0);
   Serial.begin(115200);
   Serial.println("FLASHLIGHT BOOT");
   report();
+  reportMagnet();
 }
 
 void loop() {

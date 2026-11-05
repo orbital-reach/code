@@ -7,13 +7,22 @@
 > LEDs in place of the magnet. Section 7's station side is built into
 > `install/` and was launched on the mock arm (EMPIRICAL there); **it has not
 > been run from the icon on the real arm, and no magnet has been connected.**
-> Decision: D-037 in `station-decisions.md`.
+> **2026-11-05: the magnet is on the flashlight's ESP32 now (D-058), and that
+> board switched the real magnet on and off (section 10, EMPIRICAL); not yet
+> from the icon on the real arm.**
+> Decision: D-037 in `station-decisions.md`, and D-058.
 
 **2026-11-02: this board is the flashlight's now (D-056).** The ESP32
 named in section 1 (`88:57:21:b3:5c:84`) was flashed with a flashlight test
 sketch and is meant for `firmware/flashlight/`; the magnet firmware is not
 on it. The user: the magnet may get a board of its own, "we will deal with
 that later". `docs/flashlight.md`.
+
+**2026-11-05: and it carries the magnet again (D-058).** The flashlight's
+firmware switches the magnet too, on the same D25 and D26, and the real
+arm's `magnet_driver` reaches it through `flashlight_driver`. Section 10.
+Sections 4 to 7 describe the magnet's own board, kept for a magnet that
+gets one again.
 
 ## 0. The ESP32 route is the BACKUP (2026-10-14)
 
@@ -305,3 +314,90 @@ it off but the arm's power. Turn it off first.
   The first approval text for the Jetson change quoted row 20, and a peer
   session committed its own row 20 minutes later; the approval had to be
   pasted again as row 21. Commit the PLANNED row, then quote its number.
+- **The burst after a flash took a test's first answers, with section 5
+  read the same day.** 2026-11-05: the first open after flashing
+  `firmware/magnet` delivered 82,852 bytes of old `MAGNET BOOT` and
+  `MAGNET OFF 35` lines (section 5's "Unexplained", again), and a hold
+  script that took the first `MAGNET` line after each command as its
+  answer printed `sent ON -> MAGNET OFF 35`. Nothing showed whether ON had
+  landed; the run was stopped and redone. Drain until the port is quiet,
+  match the answer to the command (`MAGNET ON` for ON), and read the uptime.
+
+## 10. On the flashlight's board (D-058, 2026-11-05)
+
+The user's group wired the magnet for an STM32 (the same Adafruit 3872,
+L298N and buck); the user asked for the flashlight's ESP32 to drive it
+instead, so the STM32 is not used. The board is the one in section 1,
+`88:57:21:b3:5c:84`, its MAC printed by esptool at each flash that day.
+
+### Wiring (the user: "everything should be wired as youve suggested")
+
+Section 3's table with this board: ESP32 GND to the L298N's GND terminal,
+D25 to IN1, D26 to IN2, a 10 kOhm resistor from each of IN1 and IN2 to GND,
+OUT1 and OUT2 to the magnet, ENA jumpered. The group's own wiring had STM32
+D8 to IN1, no IN2 in the list, and the STM32's GND on the buck's IN-; the
+changes were IN2 (never left floating), the two pull-downs, and the ground
+at the L298N. The buck is set to 5 V (the user); where that was measured,
+and the voltage at the magnet's own leads, are not known. The L298N wants
+at least 5.8 V on its +12V terminal with 3.3 V logic (section 2), and what
+its "+5V" terminal reads was not reported.
+
+### The first test: the magnet firmware (EMPIRICAL)
+
+`firmware/magnet`, flashed for the test over the OptiPlex's USB. A script
+held it ON for at most 3 minutes and then sent OFF: the board answered
+`MAGNET ON` at an uptime of 58932 ms (16:56:36) and `MAGNET OFF` at
+238462 ms (16:59:36), its uptime unbroken between. The user: "magnet was
+on, and then it just turned off". The first try's answers were the
+post-flash burst (section 9), not answers.
+
+### The combined firmware and the path
+
+`firmware/flashlight` answers `MAGNET ON` and `MAGNET OFF` beside `LIGHT`
+(`flashlight.md` s3), and was flashed onto the board the same afternoon.
+One serial port, so one owner, `flashlight_driver`:
+
+    magnet_teleop --/magnet/command--> magnet_driver (backend board)
+        --/magnet/board/command--> flashlight_driver --> flashlight_relay --> ESP32
+    /magnet/state <-- magnet_driver <--/magnet/board/state (what the ESP32 said)
+
+`magnet_driver` is still in `robot.launch.xml`, on backend `board` for the
+real arm now; the screen arm keeps the stand-in. So only the real arm's
+stack, with Magnet the TOOL, lets a command through, and nothing on the
+screen arm reaches the real magnet. D-037's rules hold: the state is only
+what the board said; a command sent while the link is down is dropped and
+never sent again; the relay's end puts the light out and leaves the magnet
+as it is; only SHUT DOWN and TURN ARM OFF switch it off (`arm_power`'s OFF
+goes through `magnet_driver` as before). The controls are the gripper's
+(the user: "just tie magnet button to claw open/close").
+
+The board answers STATE with two lines, and the relay waited for the first
+only, dropping the rest of what it had read with it: the magnet's line.
+It now hands that on.
+
+**The magnet needs `flashlight.toml`** (`flashlight.md` s0): with no
+`flashlight_driver`, `magnet_driver` drops every command and says so in
+its log, nothing more.
+
+**Run on the real board, 2026-11-05** (EMPIRICAL), the ESP32 on the
+OptiPlex's USB: the installed `flashlight_driver` (backend local) and
+`magnet_driver` (backend board) in one process on domain 96, localhost
+only, the station closed. ONLINE 0.21 s after the start; `/magnet/state`
+false at 0.31 s, the board's first answer; `/magnet/command` true was
+answered ON 0.053 s later, and false, five seconds after, OFF 0.083 s
+later; a level of 0.3 went as `LIGHT 18`. These are the board's answers
+read through the drivers, not the magnet seen moving. Afterwards the port
+alone read `LIGHT 0` and `MAGNET OFF` at an uptime of 45949 ms: no reset.
+
+Tests (snap env stripped, from `src/`): `arm_hardware` 243 passed, 1
+skipped; `arm_bringup` 77 passed. A copy of `arm_hardware` without the
+relay's hand-on, its unbroken copy run first (27 passed): 21 of
+`test_flashlight_relay.py`'s 27 errored, the magnet's half of the first
+answer never arriving.
+
+**Not done:** the voltage at the magnet's leads while ON; whether a part
+drops cleanly at OFF; how warm it gets; the board on the Jetson's powered
+hub (the user's plan, with the flashlight and perhaps the lidar), and that
+hub's backfeed test, unplugged, first; the station from the icon with
+Magnet the TOOL on the real arm. With the lidar's CP2102N on the same
+Jetson, `device = "auto"` refuses (`flashlight.md` s7): name the port.

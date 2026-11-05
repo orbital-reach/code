@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """
-Pass brightness commands to the flashlight's ESP32, writing nothing (D-056).
+Pass the flashlight's and the magnet's commands to their ESP32 (D-056, D-058).
+
+It writes nothing. The board dims the flashlight and, since D-058, switches
+the electromagnet too; one serial port, so one relay carries both.
 
 flashlight_driver runs this, as magnet_driver runs magnet_relay, and the
 two are the same shape on purpose. With the ESP32 on the arm's Jetson the
@@ -20,19 +23,24 @@ this package, because over ssh it is the whole program.
 
 The conversation, one line each way:
 
-    stdin   LIGHT <0-255> | STATE                anything else is refused
+    stdin   LIGHT <0-255> | MAGNET ON | MAGNET OFF | STATE
+                                           anything else is refused
     stdout  RELAY READY <device>           the ESP32 answered; commands go now
-            LIGHT <n> <ms>                 the ESP32's own answer
-            FLASHLIGHT BOOT                it restarted, so it is dark again
+            LIGHT <n> <ms>                 the ESP32's own answers; STATE
+            MAGNET ON|OFF <ms>             gets both lines
+            FLASHLIGHT BOOT                it restarted: dark, magnet off
             RELAY ERROR <what went wrong>  then it exits, except for a
                                            refused command
 
 **When it ends, the light goes out first**: stdin closed, the process that
 started it gone, or SIGTERM, SIGHUP or SIGINT. The light is the station's
-and goes with it. Not the magnet relay's rule (a magnet keeps what it holds),
-and here because the station's teardown can signal this before the driver
-has said anything: SIGTERM to the station's whole session did, end to end
-(docs/flashlight.md section 9).
+and goes with it. Here because the station's teardown can signal this
+before the driver has said anything: SIGTERM to the station's whole session
+did, end to end (docs/flashlight.md section 9).
+
+**The magnet is left as it is.** A magnet keeps what it holds: only SHUT
+DOWN and TURN ARM OFF switch it off (D-037), and the power cut after them
+is the backstop.
 """
 import argparse
 import glob
@@ -43,11 +51,14 @@ import sys
 import threading
 import time
 
-COMMAND = re.compile(r'^(STATE|LIGHT (\d{1,3}))$')
+COMMAND = re.compile(r'^(STATE|LIGHT (\d{1,3})|MAGNET (ON|OFF))$')
+# The board's magnet answer; its LIGHT answer is told by its first word.
+ANSWER_MAGNET = re.compile(r'^MAGNET (ON|OFF) \d+$')
 BAUD = 115200
 # The board's USB bridge. /dev/serial/by-id names it, so the right port is
-# found whatever ttyUSB number it lands on. The magnet's board has the same
-# bridge: with both on one machine, pass --device (docs/flashlight.md).
+# found whatever ttyUSB number it lands on. Other boards have a CP210x too
+# (the lidar's adapter, docs/lidar.md, and the LED strips' ESP32): with two
+# on one machine, pass --device (docs/flashlight.md section 7).
 BY_ID_PATTERN = '/dev/serial/by-id/usb-Silicon_Labs_CP210*'
 # The magnet relay's, for the same board: long enough for the ESP32 to boot
 # if opening the port reset it. ESTIMATED there, and not measured here.
@@ -66,7 +77,7 @@ def say(text):
 
 
 def allowed(command):
-    """Return True for STATE, and for LIGHT with a level from 0 to 255."""
+    """Return True for STATE, MAGNET ON or OFF, and LIGHT with 0 to 255."""
     match = COMMAND.match(command)
     return bool(match) and (match.group(2) is None or int(match.group(2)) <= 255)
 
@@ -102,7 +113,12 @@ def open_port(device, serial_module):
 
 
 def wait_for_answer(port, timeout=ANSWER_TIMEOUT_S):
-    """Ask STATE about once a second until a LIGHT line comes back."""
+    """
+    Ask STATE about once a second until a LIGHT line comes back.
+
+    Return that line and whatever was read after it, which holds the rest of
+    the answer (its MAGNET line), or (None, b'') if none came.
+    """
     end = time.monotonic() + timeout
     next_ask = 0.0
     pending = b''
@@ -115,8 +131,8 @@ def wait_for_answer(port, timeout=ANSWER_TIMEOUT_S):
             raw, pending = pending.split(b'\n', 1)
             text = raw.decode('ascii', 'replace').strip()
             if text.startswith('LIGHT '):
-                return text
-    return None
+                return text, pending
+    return None, b''
 
 
 def go_dark_and_exit(*_signal):
@@ -155,14 +171,13 @@ def pass_commands(port):
         if allowed(command):
             port.write((command + '\n').encode('ascii'))
         elif command:
-            say('RELAY ERROR refused %r: only LIGHT <0-255> and STATE'
-                % command[:20])
+            say('RELAY ERROR refused %r: only LIGHT <0-255>, MAGNET ON, '
+                'MAGNET OFF and STATE' % command[:20])
     go_dark_and_exit()
 
 
-def pass_answers(port, device):
-    """Copy the ESP32's LIGHT and BOOT lines to stdout until the port fails."""
-    pending = b''
+def pass_answers(port, device, pending=b''):
+    """Copy the ESP32's LIGHT, MAGNET and BOOT lines out until the port fails."""
     while True:
         try:
             pending += port.read(64)
@@ -172,7 +187,8 @@ def pass_answers(port, device):
         while b'\n' in pending:
             raw, pending = pending.split(b'\n', 1)
             text = raw.decode('ascii', 'replace').strip()
-            if text == 'FLASHLIGHT BOOT' or text.startswith('LIGHT '):
+            if (text == 'FLASHLIGHT BOOT' or text.startswith('LIGHT ')
+                    or ANSWER_MAGNET.match(text)):
                 say(text)
 
 
@@ -204,7 +220,7 @@ def main(argv=None):
         say('RELAY ERROR cannot open the ESP32: %s%s' % (exc, hint))
         return 3
 
-    answer = wait_for_answer(port, args.answer_timeout)
+    answer, rest = wait_for_answer(port, args.answer_timeout)
     if answer is None:
         say('RELAY ERROR %s did not answer STATE - is the flashlight firmware '
             '(firmware/flashlight) on it?' % device)
@@ -217,7 +233,7 @@ def main(argv=None):
 
     threading.Thread(target=pass_commands, args=(port,), daemon=True,
                      name='commands').start()
-    return pass_answers(port, device)
+    return pass_answers(port, device, rest)
 
 
 if __name__ == '__main__':

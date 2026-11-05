@@ -1968,6 +1968,10 @@ to release are later ideas.
   stdin and stdout: nothing copied onto the Jetson, nothing written there,
   no port listening on the network, and the arm's own relay untouched.
   One change to the Jetson is needed, undo row 21 (`er` into `dialout`).
+  **Superseded in part by D-058 (2026-11-05):** the magnet is on the
+  flashlight's ESP32, and `magnet_driver` reaches it through
+  `flashlight_driver`; that board is meant for the Jetson's USB, through a
+  powered hub (the user).
 - **`/magnet/state` is what the ESP32 said**, latched, never what was
   asked; nothing until it has answered, so unknown is not off.
 - **Only SHUT DOWN and TURN ARM OFF switch it off** (the operator's choice
@@ -3386,11 +3390,57 @@ changing its arm's model without a restart, which would keep a program's
 scene.
 
 ### D-058 · The magnet shares the flashlight's ESP32: one board, one owner
-*2026-11-05. Claimed here first; being built. `docs/electromagnet.md` and
-`docs/flashlight.md` are the working record.*
+*2026-11-05. Built, and run on the real board on the OptiPlex's USB through
+the installed drivers; not yet from the icon on the real arm.
+`docs/electromagnet.md` s10 is the working record.*
 
 The user's group wired the magnet (the same Adafruit 3872, L298N and buck)
 for an STM32; the user asked to drive it from the flashlight's ESP32
-instead, on D25 (IN1) and D26 (IN2). The wiring was proven on 2026-11-05:
-the magnet firmware, flashed for the test, switched the real magnet on for
-three minutes and off again. To be filled in as it is built.
+instead, on D25 (IN1) and D26 (IN2), to keep the STM32 free ("not that big
+a deal if we do use both"). The wiring was proven on 2026-11-05: the magnet
+firmware, flashed for the test, switched the real magnet on, and off again
+at the test's 3-minute limit (the user: "magnet was on, and then it just
+turned off").
+
+**Decided:**
+- **One board, one owner.** `firmware/flashlight` answers `MAGNET ON` and
+  `MAGNET OFF` beside `LIGHT`, and `flashlight_driver`, started beside the
+  station where `flashlight.toml` exists, is the only thing on its port.
+  The words name the device, not the magnet firmware's bare `ON`, because
+  the line is shared.
+- **The real arm's `magnet_driver` hands the magnet's commands over**
+  (backend `board`): `/magnet/command` to `/magnet/board/command`, and the
+  board's answers from `/magnet/board/state` to `/magnet/state`. It runs
+  only in the real arm's stack with Magnet the TOOL, and the screen arm
+  keeps the stand-in, so nothing on the screen arm reaches the real
+  magnet: D-056's rule for the light, here by where the node runs.
+- **D-037's rules stand**: the state is what the board said; a command
+  while the link is down is dropped, never kept or sent again; the relay's
+  end puts the light out and leaves the magnet as it is; only SHUT DOWN
+  and TURN ARM OFF switch it off.
+- **The gripper's controls switch it**, as since D-037. Offered a MAGNET
+  button in CONTROLS, the user: "for now, just tie magnet button to claw
+  open/close (which will essentially be a switch on the board)".
+
+**Rejected:**
+- The STM32 beside the ESP32: a second board needing firmware in these
+  words, and a second port on the Jetson.
+- Two relays on one port: they read each other's answers (`flashlight.md`
+  s7).
+- `flashlight_driver` answering `/magnet/command` itself: on the screen arm
+  the stand-in answers that topic, and the real magnet would follow the
+  arm on the screen.
+- A MAGNET button in CONTROLS, for now (above).
+
+**Known consequences:** the magnet needs `flashlight.toml`; without it
+`magnet_driver` drops every command and says so only in its log. With the
+board unreachable the MISSION LOG says NO CONTACT WITH THE FLASHLIGHT,
+which is the magnet's board too, and nothing of the magnet. D-037's TOOL
+change away from Magnet while ON still leaves it ON. `firmware/magnet`,
+`magnet_relay.py` and backends `jetson` and `local` are kept for a magnet
+with a board of its own.
+
+**What would overturn it:** the magnet getting its own board again (backend
+`jetson`, one launch default); the Jetson's USB or its hub proving
+unreliable; the group wanting the reverse pulse, which D26 already reaches
+(firmware only), or a variable strength, which needs ENA wired to a pin.

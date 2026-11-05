@@ -76,12 +76,33 @@ def relay(board):
     live = Relay('--device', board.device)
     live.expect('RELAY READY')
     live.expect('LIGHT 0 ')
+    live.expect('MAGNET OFF ')
     yield live
     live.stop()
 
 
 def test_it_says_ready_only_after_the_esp32_answered(board, relay):
     assert board.received[0] == 'STATE'
+
+
+def test_the_first_answers_magnet_line_is_passed_on_not_lost(board, relay):
+    """
+    The answer to STATE is two lines, and READY waits only for the first.
+
+    The fixture's expect of MAGNET OFF is the check: the second line, read
+    in the same chunk as the first, was dropped until the rest of that
+    chunk was handed on (D-058). Asked once only: no STATE since.
+    """
+    assert board.received == ['STATE']
+
+
+def test_the_magnet_is_switched_and_its_answer_comes_back(board, relay):
+    relay.send('MAGNET ON')
+    relay.expect('MAGNET ON ')
+    assert board.magnet is True
+    relay.send('MAGNET OFF')
+    relay.expect('MAGNET OFF ')
+    assert board.magnet is False
 
 
 def test_a_level_reaches_the_board_and_its_answer_comes_back(board, relay):
@@ -94,9 +115,10 @@ def test_a_level_reaches_the_board_and_its_answer_comes_back(board, relay):
 
 
 @pytest.mark.parametrize('command', ['AT+CMEE=1', 'LIGHT 256', 'LIGHT -1',
-                                     'LIGHT', 'LIGHT 12 3', 'ON'])
-def test_anything_but_a_level_or_state_is_refused_not_passed_on(board, relay,
-                                                                command):
+                                     'LIGHT', 'LIGHT 12 3', 'ON', 'OFF',
+                                     'MAGNET', 'MAGNET on', 'MAGNET BOOT',
+                                     'MAGNET ON 5'])
+def test_anything_else_is_refused_not_passed_on(board, relay, command):
     relay.send(command)
     relay.expect('RELAY ERROR refused')
     relay.send('STATE')
@@ -110,6 +132,7 @@ def test_a_reboot_is_passed_on(board, relay):
     board.reboot()
     relay.expect('FLASHLIGHT BOOT')
     relay.expect('LIGHT 0 ')
+    relay.expect('MAGNET OFF ')
 
 
 def test_it_exits_when_stdin_closes(relay):
@@ -124,12 +147,21 @@ def wait_for(condition, timeout=5.0):
         time.sleep(0.02)
 
 
-def test_it_puts_the_light_out_when_stdin_closes(board, relay):
+def light_and_magnet_on(relay):
     relay.send('LIGHT 200')
     relay.expect('LIGHT 200 ')
+    relay.send('MAGNET ON')
+    relay.expect('MAGNET ON ')
+
+
+def test_it_puts_the_light_out_when_stdin_closes(board, relay):
+    light_and_magnet_on(relay)
     relay.proc.stdin.close()
     assert relay.proc.wait(timeout=5) == 0
     wait_for(lambda: board.level == 0)
+    # The magnet is left as it is: only SHUT DOWN and TURN ARM OFF (D-037).
+    assert board.magnet is True
+    assert board.received[-1] == 'LIGHT 0', board.received
 
 
 @pytest.mark.parametrize('signum', [signal.SIGTERM, signal.SIGHUP, signal.SIGINT])
@@ -140,11 +172,12 @@ def test_it_puts_the_light_out_when_signalled(board, relay, signum):
     SIGTERM to the whole session did, end to end (2026-11-02); a closed
     terminal's SIGHUP would reach both too, not tried.
     """
-    relay.send('LIGHT 200')
-    relay.expect('LIGHT 200 ')
+    light_and_magnet_on(relay)
     relay.proc.send_signal(signum)
     assert relay.proc.wait(timeout=5) == 0
     wait_for(lambda: board.level == 0)
+    assert board.magnet is True
+    assert board.received[-1] == 'LIGHT 0', board.received
 
 
 def test_a_board_that_never_answers_is_named_not_waited_on_forever():

@@ -293,15 +293,18 @@
   </node>
 
   <!-- The magnet setup (D-037): its /joy consumer, which answers to the
-       gripper's own button and axis, and the one owner of its ESP32. On
-       the real arm the ESP32 is on the Jetson's USB and the driver reaches
-       it over ssh, writing nothing there; mock and Gazebo get a stand-in
-       that echoes the command. docs/electromagnet.md. -->
+       gripper's own button and axis, and its driver. On the real arm the
+       magnet shares the flashlight's ESP32 (D-058), so the driver hands
+       its commands to flashlight_driver, the board's one owner, which
+       runs beside the station; this stack running is what lets them
+       through. Mock and Gazebo get a stand-in that echoes the command.
+       Backend jetson is for a magnet with an ESP32 of its own.
+       docs/electromagnet.md. -->
   <node pkg="arm_teleop" exec="magnet_teleop" name="magnet_teleop"
         output="screen" unless="$(equals $(var magnet_mount) none)"/>
   <node pkg="arm_hardware" exec="magnet_driver" name="magnet_driver"
         output="screen" unless="$(equals $(var magnet_mount) none)">
-    <param name="backend" value="$(if $(var real_arm) jetson fake)"/>
+    <param name="backend" value="$(if $(var real_arm) board fake)"/>
     <param name="host" value="$(env MYCOBOT_HOST '')"/>
   </node>
 

@@ -14,12 +14,14 @@ from arm_hardware import flashlight_relay
 from arm_hardware.flashlight_driver import (duty_for, FlashlightDriver,
                                             OFFLINE, ONLINE, parse_light,
                                             read_config)
-from arm_hardware.magnet_driver import jetson_argv, relay_source
+from arm_hardware.magnet_driver import jetson_argv, MagnetDriver, relay_source
 from fake_flashlight import FakeFlashlight
 import pytest
 import rclpy
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.parameter import Parameter
-from std_msgs.msg import Float32
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from std_msgs.msg import Bool, Float32
 
 
 @pytest.fixture
@@ -40,6 +42,9 @@ class Driver:
         self.node = FlashlightDriver(parameter_overrides=overrides)
         self.states = []
         self.node.state_pub.publish = lambda msg: self.states.append(msg.data)
+        self.magnets = []
+        self.node.magnet_pub.publish = \
+            lambda msg: self.magnets.append(msg.data)
 
     def run_until(self, condition, timeout=5.0):
         end = time.monotonic() + timeout
@@ -52,6 +57,9 @@ class Driver:
 
     def level(self, value):
         self.node.on_level(Float32(data=value))
+
+    def magnet(self, on):
+        self.node.on_magnet_command(Bool(data=on))
 
     def close(self):
         self.node.destroy_node()
@@ -232,3 +240,101 @@ def test_the_light_goes_out_when_the_driver_stops(ros, board):
     while board.level != 0 and time.monotonic() < end:
         time.sleep(0.02)
     assert board.level == 0
+
+
+# -- the magnet on the same board (D-058) -----------------------------------
+
+
+def test_the_boards_magnet_answer_is_published(driver, board):
+    driver.run_until(lambda: driver.magnets == [False])
+    driver.magnet(True)
+    driver.run_until(lambda: board.magnet and driver.magnets[-1] is True)
+    driver.magnet(False)
+    driver.run_until(lambda: not board.magnet and driver.magnets[-1] is False)
+    assert driver.magnets == [False, True, False]
+
+
+def test_a_magnet_command_before_the_link_is_up_is_dropped_not_kept(ros,
+                                                                    board):
+    """The light's level is kept for the board; the magnet's command is not."""
+    live = Driver(backend='local', device=board.device)
+    try:
+        assert not live.node.ready
+        live.magnet(True)
+        live.level(1.0)
+        live.run_until(lambda: board.level == 255)
+        assert board.magnet is False
+        assert 'MAGNET ON' not in board.received, board.received
+    finally:
+        live.close()
+
+
+def test_a_board_that_restarts_is_not_sent_the_magnet_again(driver, board):
+    driver.magnet(True)
+    driver.run_until(lambda: board.magnet)
+    driver.level(1.0)
+    board.reboot()
+    # The light comes back, as above; the magnet stays off, and says so.
+    driver.run_until(lambda: board.level == 255)
+    assert board.magnet is False
+    assert driver.magnets[-1] is False
+    assert board.received.count('MAGNET ON') == 1, board.received
+
+
+def test_the_magnet_is_left_as_it_is_when_the_driver_stops(ros, board):
+    """The light goes out; only SHUT DOWN and TURN ARM OFF switch it off."""
+    live = Driver(backend='local', device=board.device)
+    live.run_until(lambda: live.node.ready)
+    live.level(1.0)
+    live.magnet(True)
+    live.run_until(lambda: board.level == 255 and board.magnet)
+    live.close()
+    end = time.monotonic() + 5.0
+    while board.level != 0 and time.monotonic() < end:
+        time.sleep(0.02)
+    assert board.level == 0
+    assert board.magnet is True
+
+
+def test_the_real_arms_magnet_driver_reaches_the_board_end_to_end(ros, board):
+    """
+    magnet_driver on its board backend, as the real arm's stack runs it.
+
+    Real topics, both nodes in one executor: /magnet/command in, the fake
+    board's magnet on, and /magnet/state from what the board answered.
+    """
+    owner = FlashlightDriver(parameter_overrides=[
+        Parameter('backend', value='local'),
+        Parameter('device', value=board.device)])
+    forwarder = MagnetDriver(parameter_overrides=[
+        Parameter('backend', value='board')])
+    probe = rclpy.create_node('magnet_probe')
+    heard = []
+    probe.create_subscription(
+        Bool, '/magnet/state', lambda msg: heard.append(msg.data),
+        QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+    command = probe.create_publisher(Bool, '/magnet/command', 10)
+    executor = SingleThreadedExecutor()
+    for node in (owner, forwarder, probe):
+        executor.add_node(node)
+
+    def spin_until(condition, timeout=10.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            executor.spin_once(timeout_sec=0.05)
+            if condition():
+                return
+        raise AssertionError(f'not true within {timeout} s')
+
+    try:
+        spin_until(lambda: owner.ready and heard == [False])
+        # Until discovery matches the two, magnet_driver drops and says so.
+        spin_until(lambda: forwarder.board_pub.get_subscription_count() > 0)
+        command.publish(Bool(data=True))
+        spin_until(lambda: board.magnet and heard[-1] is True)
+        command.publish(Bool(data=False))
+        spin_until(lambda: not board.magnet and heard[-1] is False)
+    finally:
+        for node in (probe, forwarder, owner):
+            executor.remove_node(node)
+            node.destroy_node()

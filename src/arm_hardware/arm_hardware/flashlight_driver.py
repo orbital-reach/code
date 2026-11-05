@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-The flashlight's one owner (D-056).
+The one owner of the flashlight's ESP32, which carries the magnet too (D-056, D-058).
 
   the GUI --/station/flashlight/real_level--> flashlight_driver --> flashlight_relay
            (Float32, 0 dark to 1 full,               |              here, or on the
@@ -9,6 +9,11 @@ The flashlight's one owner (D-056).
           <--/station/flashlight/state---------------+               USB serial
              (String ONLINE / OFFLINE, latched)                      |
                                                        ESP32 -> 2N3904 -> LED
+                                                         and -> L298N -> magnet
+  magnet_driver --/magnet/board/command--> flashlight_driver, as above:
+   (backend board;  (Bool, True = on)        MAGNET ON / OFF to the ESP32
+    the real arm's <--/magnet/board/state----
+    stack only)      (Bool, latched; what the ESP32 said)
 
 The GUI never touches the device (station invariant): this node is the only
 thing that talks to the ESP32. ONLINE is published only once the ESP32 has
@@ -33,17 +38,26 @@ to where its slider is surprises nobody: the level the GUI last asked for
 is sent again whenever the board comes back, after a lost link or a
 restart. And the light goes out when the relay ends, which this node's
 stopping does: flashlight_relay's docstring.
+
+**The magnet is the other way round, as D-037 has it.** A magnet command
+sent while the link is down is dropped, never kept; one is never sent again
+after a lost link or a restart (the board comes back OFF, and says so); and
+the magnet is left as it is when this node stops. Only magnet_driver on its
+board backend sends these, and only the real arm's stack runs that, so the
+arm on the screen never reaches the real magnet.
 """
 import os
 import queue
 
 from arm_hardware import flashlight_relay
-from arm_hardware.magnet_driver import jetson_argv, local_argv, RelayLink
+from arm_hardware.magnet_driver import (BOARD_COMMAND_TOPIC, BOARD_STATE_TOPIC,
+                                        jetson_argv, local_argv, parse_state,
+                                        RelayLink)
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from std_msgs.msg import Float32, String
+from std_msgs.msg import Bool, Float32, String
 import tomllib
 
 BACKENDS = ('local', 'jetson')
@@ -121,6 +135,10 @@ class FlashlightDriver(Node):
 
         self.state_pub = self.create_publisher(String, STATE_TOPIC, LATCHED)
         self.create_subscription(Float32, LEVEL_TOPIC, self.on_level, LATCHED)
+        self.magnet_pub = self.create_publisher(Bool, BOARD_STATE_TOPIC,
+                                                LATCHED)
+        self.create_subscription(Bool, BOARD_COMMAND_TOPIC,
+                                 self.on_magnet_command, 10)
 
         self.link = None
         self.ready = False
@@ -218,6 +236,10 @@ class FlashlightDriver(Node):
             self.get_logger().warning('flashlight: the ESP32 restarted')
             self.sent = 0
             return
+        magnet = parse_state(line)
+        if magnet is not None:
+            self.magnet_pub.publish(Bool(data=magnet))
+            return
         duty = parse_light(line)
         if duty is not None and self.sent is None:
             # The first answer on a new link: what the board has now.
@@ -228,9 +250,20 @@ class FlashlightDriver(Node):
     def on_level(self, msg):
         self.wanted = duty_for(msg.data)
 
+    # -- the magnet ---------------------------------------------------------
+
+    def on_magnet_command(self, msg):
+        """Send MAGNET ON or OFF at once; drop it if the link is down."""
+        command = 'MAGNET ON' if msg.data else 'MAGNET OFF'
+        if not self.ready or self.link is None or not self.link.send(command):
+            self.get_logger().warning(
+                f'magnet: {command} dropped - no link to the ESP32 '
+                f'({self.last_error or "starting"})')
+
     def destroy_node(self):
         if self.link is not None:
-            # Closing its stdin ends the relay, which puts the light out.
+            # Closing its stdin ends the relay, which puts the light out and
+            # leaves the magnet as it is.
             self.link.close()
         super().destroy_node()
 
