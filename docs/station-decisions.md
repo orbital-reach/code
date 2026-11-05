@@ -3444,3 +3444,14 @@ with a board of its own.
 `jetson`, one launch default); the Jetson's USB or its hub proving
 unreliable; the group wanting the reverse pulse, which D26 already reaches
 (firmware only), or a variable strength, which needs ENA wired to a pin.
+
+### D-059 · The gripper's control as two buttons, whatever the tool
+*2026-11-05. Claimed here first; being built.*
+
+The user: make the gripper's "Open and close" slider in CONTROLS two
+buttons, for every tool. The gripper's are held to open or close; the
+magnet's are pressed once for ON and once for OFF, and CLOSE double-clicked
+reverses it for 2 s (chosen after being told a reversed magnet holds plain
+steel and pushes away only a magnet); with the lidar, CLOSE adds scans to
+the 3D cloud and OPEN pauses it. The words change with the tool. To be
+filled in as it is built.
