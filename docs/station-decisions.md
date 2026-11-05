@@ -3384,3 +3384,13 @@ by any of this: on the screen arm its driver is the stand-in.
 (D-050 s8), which would need the PIN back on a tool change; the twin
 changing its arm's model without a restart, which would keep a program's
 scene.
+
+### D-058 · The magnet shares the flashlight's ESP32: one board, one owner
+*2026-11-05. Claimed here first; being built. `docs/electromagnet.md` and
+`docs/flashlight.md` are the working record.*
+
+The user's group wired the magnet (the same Adafruit 3872, L298N and buck)
+for an STM32; the user asked to drive it from the flashlight's ESP32
+instead, on D25 (IN1) and D26 (IN2). The wiring was proven on 2026-11-05:
+the magnet firmware, flashed for the test, switched the real magnet on for
+three minutes and off again. To be filled in as it is built.
