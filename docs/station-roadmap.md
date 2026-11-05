@@ -1597,8 +1597,13 @@ check skipped as before, `arm_bringup` 77. `ament_flake8` and `ament_pep257`
 find no more in the edited files than at HEAD. A copy of `cameras.launch.py` whose `camera_params` skips the camera's own
 size failed 2 of the new tests (its unbroken copy passed all 46).
 
-- [ ] Push, then on the Pi `git pull` and restart `arm-cameras`
-      (`camera-pi-runbook.md` s0); its journal should name all six cameras
+- [x] `80949f2` pushed; the Pi pulled it and `arm-cameras` was restarted at
+      15:33 the same day (`camera-pi-runbook.md` s5). Its journal: `running
+      6 camera(s)`, `front_left: publishing`, the other five each waiting
+      for its port. On the OptiPlex, `/cameras/front_left/image_raw/compressed`
+      gave 80 frames, 17.3 fps over the last 70, 153.6 KB mean; the last one
+      decoded to 1920x1080, 66489 distinct colours, the most common 1.1%
+      (the Arducams' end-to-end rate is about 17 at 1600x1200, s3 there)
 - [ ] Plug the corners in and check the port table, ASSUMED except port 6
       (`camera-pi-runbook.md` s0, "The hub's ports")
 - [ ] Six cameras streaming at once has never been tried; by arithmetic the

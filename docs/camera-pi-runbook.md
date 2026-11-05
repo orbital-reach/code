@@ -518,6 +518,21 @@ The command that found this chained the build and the restart with `&&`, as
 section 0's line does, so the failed build also skipped the restart. Keep
 the restart its own command.
 
+**The restart needs no password either.** Only `shutdown -h now` is
+password-free for sudo here, but the unit runs as `orbitalreach` with
+`Restart=always` (`--install-service` writes it so), so a TERM to its main
+process from that user is a restart:
+
+```bash
+ssh orbitalreach@192.168.0.246 'kill -TERM "$(systemctl show -p MainPID --value arm-cameras)"'
+```
+
+Done 2026-11-05 at 15:33:25: the old service ended at 15:33:26, systemd
+logged `Scheduled restart job` at 15:33:31, the script said `running 6 camera(s)` at 15:33:34, and
+`front_left: publishing` at 15:33:37. Check `systemctl show -p User -p
+Restart arm-cameras` first; on a unit installed some other way this is a
+stop, not a restart.
+
 **apt lists go stale and the failure names the wrong thing.** Installing `gscam`
 failed to fetch `libpciaccess-dev`, an *Ubuntu* package superseded since the lists
 were built. `sudo apt-get update` first, always.
