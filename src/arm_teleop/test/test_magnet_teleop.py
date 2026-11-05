@@ -92,6 +92,22 @@ def test_the_axis_rearms_only_near_zero(magnet):
     assert magnet.sent == [True, True]
 
 
+def test_swung_to_the_other_side_without_letting_go_it_acts_at_once(magnet):
+    """
+    The user, 2026-11-05: held and swung, the second side waited for a release.
+
+    No reading lands near zero on the way across: a dragged slider or a
+    quick flick can jump the middle between two /joy messages.
+    """
+    magnet.joy(axis=-1.0)
+    magnet.joy(axis=1.0)
+    assert magnet.sent == [True, False]
+    magnet.joy(axis=1.0)
+    assert magnet.sent == [True, False]
+    magnet.joy(axis=-AXIS_ACT)
+    assert magnet.sent == [True, False, True]
+
+
 def test_a_halt_ignores_presses_and_does_not_switch_it_off(magnet):
     magnet.press()
     magnet.node._on_halted(Bool(data=True))

@@ -15,7 +15,10 @@ new /joy index and no change to any input:
 
 Close means ON because closing is how a gripper takes hold. The axis acts
 once per push, as the toggle does per press, so holding it does not repeat:
-it has to come back near zero before it can act again.
+it acts again once it has come back near zero, or at once when pushed to the
+other side. The user, 2026-11-05: held and swung from one side to the
+other, the second side did nothing until it was let go, because no reading
+had landed near zero on the way across.
 
 Only one of this node and gripper_teleop runs, whichever the fitted tool
 needs, so the two never both answer button 14.
@@ -38,8 +41,9 @@ from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from sensor_msgs.msg import Joy
 from std_msgs.msg import Bool, String
 
-# The axis acts when pushed past ACT and re-arms only back inside REARM, so a
-# trigger resting near a threshold cannot chatter.
+# The axis acts when pushed past ACT and re-arms back inside REARM, so a
+# trigger resting near a threshold cannot chatter; past ACT on the other
+# side, it acts at once.
 AXIS_ACT = 0.5
 AXIS_REARM = 0.2
 
@@ -64,7 +68,7 @@ class MagnetTeleop(Node):
         self.reported = None       # what the ESP32 last said, or None
         self.commanded = False     # what this node last asked for
         self.halted = False
-        self.axis_armed = True
+        self.axis_side = 0         # -1 close or +1 open: acted this push
         self.prev_buttons = []
         self.get_logger().info(
             f'magnet_teleop: /joy button {BUTTON_GRIPPER_TOGGLE} toggles, '
@@ -93,10 +97,12 @@ class MagnetTeleop(Node):
             self._send(not current)
 
         if abs(axis) <= AXIS_REARM:
-            self.axis_armed = True
-        elif self.axis_armed and abs(axis) >= AXIS_ACT:
-            self.axis_armed = False
-            self._send(axis < 0.0)
+            self.axis_side = 0
+        elif abs(axis) >= AXIS_ACT:
+            side = -1 if axis < 0.0 else 1
+            if side != self.axis_side:
+                self.axis_side = side
+                self._send(side < 0)
 
     def _on_command(self, msg: String):
         if msg.data in (GRIP_CLOSE, GRIP_OPEN):

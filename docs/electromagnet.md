@@ -222,7 +222,7 @@ order events.
 
 | Node | Package | Does |
 |---|---|---|
-| `magnet_teleop` | `arm_teleop` | button 14 toggles what the ESP32 last reported; axis 9 to close is ON, to open is OFF, once per push; ignores presses while halted, and never switches off on a halt |
+| `magnet_teleop` | `arm_teleop` | button 14 toggles what the ESP32 last reported; axis 9 to close is ON, to open is OFF, once per push, and at once when swung to the other side without letting go (2026-11-05, section 10); ignores presses while halted, and never switches off on a halt |
 | `magnet_driver` | `arm_hardware` | the one owner of the ESP32. Backends `fake` (mock, Gazebo), `jetson`, `local` (the ESP32 on this machine). Publishes `/magnet/state` only from the board's answers; drops a command sent while the link is down |
 
 Tests: `test_magnet_teleop.py`, `test_magnet_driver.py` and
@@ -407,6 +407,17 @@ backend jetson (`192.168.50.2`, device auto), as the station's
 false at 0.96 s, ON answered 0.102 s after `/magnet/command` and OFF
 0.132 s, five seconds apart, and the light at `LIGHT 18`. Afterwards no
 `python3` on the Jetson, the port free, no new kernel line.
+
+**A loose wire, then held and swung (2026-11-05).** From the station the
+magnet did not switch, though the board answered every command; the user
+found a loose wire. Then: holding the gripper control and moving it one
+way and then the other changed the magnet once, and not again until let go. The
+axis re-armed only after a reading within 0.2 of the middle, and a swing
+across can land none there. A push past 0.5 on the other side now acts at
+once; held on one side it still acts once. `test_magnet_teleop.py` has the
+case, and failed on the old rule in a copy (its unbroken copy run first).
+In `install/` since that evening; a running arm stack keeps the old rule
+until its controls restart.
 
 **Not done:** the voltage at the magnet's leads while ON; whether a part
 drops cleanly at OFF; how warm it gets; the station from the icon with
