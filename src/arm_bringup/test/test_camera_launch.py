@@ -148,6 +148,15 @@ def test_every_device_matches_what_the_registry_computes(declared, spawned):
         assert started['device'] == by_id[started['id']].device
 
 
+def test_every_cameras_own_size_matches_the_registry(declared, spawned):
+    """A camera's own size reaches the launch exactly as the registry reads it."""
+    by_id = {c.id: c for c in declared}
+    for started in spawned:
+        camera = by_id[started['id']]
+        assert (started.get('image_width', 0), started.get('image_height', 0)) \
+            == (camera.image_width, camera.image_height), camera.id
+
+
 def test_no_camera_binds_a_device_number(spawned):
     """
     Bind by port path or not at all.
@@ -219,6 +228,66 @@ def test_image_size_reaches_the_driver_as_two_integers():
     params = cams_launch.camera_params({'id': 'x', 'device': '/d'}, OPTIONS)
     assert params['image_size'] == [640, 480]
     assert all(isinstance(v, int) for v in params['image_size'])
+
+
+# --- a camera's own size -----------------------------------------------------
+
+def sized(camera_id='front_left'):
+    return dict(compressed(camera_id), image_width=1920, image_height=1080)
+
+
+def test_a_cameras_own_size_beats_the_launchs():
+    """
+    The Innomaker corners have no 1600x1200, which ros.env gives every camera.
+
+    gscam asked for a mode the camera lacks fails "not-negotiated" (measured
+    on the Pi 2026-11-05), so the camera's own size must reach the caps.
+    """
+    big = dict(OPTIONS, image_width=1600, image_height=1200)
+    config = cams_launch.camera_params(sized(), big)['gscam_config']
+    assert 'image/jpeg,width=1920,height=1080,' in config
+
+
+def test_a_camera_without_its_own_size_keeps_the_launchs():
+    big = dict(OPTIONS, image_width=1600, image_height=1200)
+    config = cams_launch.camera_params(compressed('overhead'), big)['gscam_config']
+    assert 'image/jpeg,width=1600,height=1200,' in config
+
+
+def test_a_raw_camera_gets_its_own_size_too():
+    params = cams_launch.camera_params(
+        dict(raw('x'), image_width=1280, image_height=720), OPTIONS)
+    assert params['image_size'] == [1280, 720]
+
+
+def test_a_cameras_own_size_picks_its_calibration(tmp_path):
+    """A calibration holds at one size, so the lookup must use the one it runs at."""
+    share = _share_with(tmp_path, 'front_left_1920x1080.yaml')
+    options = cams_launch.camera_options(sized(), OPTIONS)
+    assert cams_launch.camera_info_url(sized(), options, share).endswith(
+        '/front_left_1920x1080.yaml')
+
+
+def test_the_registry_size_reaches_the_launch_file(tmp_path):
+    path = tmp_path / 'cameras.yaml'
+    path.write_text('version: 1\ncameras:\n'
+                    '  - id: a\n    source: usb\n    port_path: xyz\n'
+                    '    image_width: 1920\n    image_height: 1080\n')
+    started, = cams_launch.usb_cameras(str(path))
+    assert (started['image_width'], started['image_height']) == (1920, 1080)
+
+
+@pytest.mark.parametrize('size', [
+    '    image_width: 1920\n',
+    '    image_width: 1920\n    image_height: wide\n',
+    '    image_width: 0\n    image_height: 1080\n',
+])
+def test_half_a_size_or_a_bad_one_is_skipped(tmp_path, size):
+    """The registry refuses these; reaching them here means a hand edit past it."""
+    path = tmp_path / 'cameras.yaml'
+    path.write_text('version: 1\ncameras:\n'
+                    '  - id: a\n    source: usb\n    port_path: xyz\n' + size)
+    assert cams_launch.usb_cameras(str(path)) == []
 
 
 # --- the skipping rule --------------------------------------------------

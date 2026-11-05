@@ -145,7 +145,8 @@ def test_the_message_carries_the_box_and_how_far_off_it_may_be(tags, to):
 
 def test_the_real_cameras_are_the_usb_and_net_ones():
     to = load('tag_objects')
-    assert to.real_cameras(CAMERAS_YAML) == ['wrist', 'overhead', 'side_left']
+    assert to.real_cameras(CAMERAS_YAML) == [
+        'wrist', 'overhead', 'front_left', 'front_right', 'back_left', 'back_right']
 
 
 # --- the node, bare ---------------------------------------------------------------

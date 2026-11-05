@@ -5,7 +5,8 @@
 > two-camera case.** Sections 1-5 remain FORWARD-LOOKING INTENT for the five-camera
 > case: nothing above two cameras has been tested, and the isochronous-reservation
 > failure in section 5a has *not* been reproduced or ruled out at five. Section 7
-> is now partly EMPIRICAL (see 6a). Section 8's current budget is **wrong** and is
+> is now partly EMPIRICAL (see 6a), and its Innomaker corner-camera subsection
+> (2026-11-05) is EMPIRICAL except where it says ESTIMATED. Section 8's current budget is **wrong** and is
 > corrected in 6a. Section 4 is EMPIRICAL as of 2026-09-28 — the driver question is
 > settled and its old claim about `compressed_image_transport` is corrected there.
 > Section 5b is EMPIRICAL and now names its hosts; 5a's `quirks=128` note has a
@@ -397,15 +398,75 @@ The modules under consideration are Arducam 8 MP **IMX219** USB 2.0 UVC, metal c
   v4l2-ctl -d /dev/video0 --set-ctrl=focus_absolute=<value>
   ```
   A camera *on the wrist* is the exception — its subject distance genuinely varies.
-- **Stay on 4:3 capture modes.** `camera.launch.xml` already documents this trap for
+- **Stay on 4:3 capture modes** on the Arducam. `camera.launch.xml` already documents this trap for
   this exact sensor: the IMX219's native aspect is 4:3 and its 1080p mode is a 16:9
   **crop** with a different field of view. Choosing a 16:9 mode silently stops sim
-  and hardware agreeing about what is in frame.
+  and hardware agreeing about what is in frame. **The Innomaker corner cameras
+  are the reverse**: their 4:3 modes are the crops (below).
 - **Skip HDR variants.** HDR modes typically halve frame rate for dual exposure, which
   is a bad trade on a bus that is already the binding constraint.
 - **Ask the vendor the lens FOV.** It is usually absent from listings, it determines
   whether a wall-mounted camera sees the whole work area, and it cannot be fixed in
   software.
+
+### The Innomaker U20CAM-1080p-S1, for the four corners (2026-11-05, EMPIRICAL)
+
+Bought because the Arducam's view, 62.3 degrees across at 1600x1200
+(`fiducial-tags.md` s10), was too narrow from a corner; the simulated corner
+views assume 85.9 (`hfov="1.5"`). One module, on the camera Pi's hub port 3
+(`usb-0:1.1.3`), with `arm-cameras` running and not holding it. Read and
+streamed over SSH; nothing on the Pi was changed.
+
+| | |
+|---|---|
+| USB | `0c45:6366`, the Arducams' ID too (lsusb's name for it, "Webcam Vitade AF", is its database's, not the camera's). Product `Innomaker-U20CAM-1080p-S1`, serial `SN0001` like every Arducam, so bind by port path. Bus-powered (`bmAttributes 0x80`), `MaxPower 500mA`, as the Arducams |
+| MJPEG modes, all listed at 30 fps | 1920x1080, 1280x960, 1280x720, 1024x576, 800x600, 640x480, 640x360. **No 1600x1200**: asked for it, `gst-launch-1.0` stops with `streaming stopped, reason not-negotiated (-4)` |
+| YUYV | 640x480 and 640x360 at 30 fps, 1280x720 at 10, 1920x1080 at 5 |
+| Frame rate measured | 27.37-27.55 fps in every MJPEG mode, `v4l2-ctl --stream-mmap`'s last running reading over 90 frames each, a lit room, auto exposure |
+| Focus | **fixed**: no focus control at all |
+| `exposure_dynamic_framerate` | reads 1 although its default is 0: the frame-rate trap of s6a, on this module too. Nothing sets it under gscam |
+| Frame size, room scene with a person moving | 1920x1080 148.2 KB mean (167.3 max), about 33 Mbps at 27.5 fps; 1280x720 93.2 KB (21 Mbps); 1280x960 95.8 KB; 640x480 34.1 KB |
+| USB reservation while streaming | alternate setting 5, `wMaxPacketSize 0x1320` (3 x 800 = 2400 bytes a microframe), at 1920x1080, 1280x720 and 640x480; setting 4 (2 x 800) at 1280x960. Read from `/sys/bus/usb/devices/1-1.1.3:1.1/bAlternateSetting` while a `gst-launch-1.0` streamed |
+
+**The 4:3 modes are crops; every 16:9 mode is the whole view.** Each mode's
+picture was matched against the others (SIFT and a RANSAC similarity fit, on
+the per-pixel median of each mode's last 40-60 frames, which washes out a person
+moving in front of a still camera):
+
+| Fitted | Inliers | Scale | Lands at |
+|---|---|---|---|
+| 640x480 into 640x360 | 94 | 0.7503 | x 79.4-559.6 of 640, full height |
+| 800x600 into 640x360 | 88 | 0.5989 | x 80.4-559.7 of 640, full height |
+| 1280x960 into 1280x720 | 72 | 0.7506 | x 158.5-1119.1 of 1280, full height |
+| 1280x720 into 1920x1080 | 366 | 1.4999 | x 0-1919.9, y 0.1-1079.8: edge to edge |
+| 1920x1080 into 1920x1080, before and after | 926 | 1.0000 | the camera did not move |
+
+So 4:3 keeps the middle 75% of the width (480 of 640), and 1280x720,
+1024x576 and 640x360 all fit edge to edge into each other. The first
+1920x1080 capture, taken while the module was being handled, matched the
+others too little to fit (4 to 8 inliers); the second set above, with the
+camera still, settles it.
+
+**Its field of view in degrees is NOT measured.** Listings disagree: most say
+130 degrees, one says 103, and one buyer says the real view is half of what is
+advertised. A picture of a room shows strong barrel distortion and dark
+corners. A calibration (the `fiducial-tags.md` s10 recipe) gives it, and is
+needed anyway for the tags; with a lens this wide, whether OpenCV's usual
+five-coefficient model fits it is open.
+
+**What follows for the software** (built 2026-11-05): each corner camera runs
+at 1920x1080 from its own `image_width` and `image_height` in `cameras.yaml`,
+which beat the launch's one size (`cameras.launch.py`'s `camera_options`).
+Without that, the Pi's `ros.env` gives it 1600x1200 and its tile reads
+STANDBY.
+
+**ESTIMATED, not tested: six cameras on one bus.** USB 2.0 gives periodic
+transfers at most 80% of a 125 us microframe, about 6000 of its 7500 bytes.
+At 2400 bytes each, two of these fit and a third does not, by that
+arithmetic alone (it leaves out protocol overhead, and the Arducams'
+reservation was never read). If they fail together with `No space left on
+device`, s5a's `quirks=128` is the first thing to try. Six cameras have never
+streamed at once here.
 
 ## 8. Hub notes
 

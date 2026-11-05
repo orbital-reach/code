@@ -15,8 +15,9 @@ to that file, not to this one.
 WHY IT PARSES THE YAML INSTEAD OF IMPORTING arm_station.cameras.registry,
 which already has a tested parser: that import would make arm_bringup depend
 on arm_station, which exec_depends on python3-pyqt5 - installing Qt on the
-capture Pi so a launch file can read a YAML file. The three fields used here
-(id, source, port_path) are held against the registry's own view by
+capture Pi so a launch file can read a YAML file. The fields used here
+(id, source, port_path, transport, and a camera's own image_width and
+image_height) are held against the registry's own view by
 test/test_camera_launch.py, in both directions, the way arm_teleop's
 test_joy_contract.py holds the joy contract. That test is what makes the
 duplication safe; do not drop it.
@@ -86,10 +87,12 @@ def usb_cameras(path=None):
     """
     Return every `source: usb` camera, in declaration order.
 
-    Returns dicts with `id` and `device`. A camera with no port_path is
-    skipped with a warning rather than launched against the wrong device:
-    the registry rejects that combination outright, so reaching it here means
-    the file was edited past its own validation.
+    Returns dicts with `id`, `device` and `transport`, and `image_width` and
+    `image_height` for a camera that gives its own size. A camera with no
+    port_path, or half a size, is skipped with a warning rather than launched
+    against the wrong device or at the wrong size: the registry rejects both
+    outright, so reaching them here means the file was edited past its own
+    validation.
     """
     path = path or registry_path()
     with open(path, encoding='utf-8') as handle:
@@ -110,12 +113,38 @@ def usb_cameras(path=None):
         # SN0001 so by-id holds only one of them (camera-pipeline.md 6a).
         device = port_path if port_path.startswith('/') \
             else PORT_PATH_PREFIX + port_path
-        cameras.append({
+        camera = {
             'id': camera_id,
             'device': device,
             'transport': (entry.get('transport') or TRANSPORT_RAW).strip(),
-        })
+        }
+        width, height = entry.get('image_width'), entry.get('image_height')
+        if width is not None or height is not None:
+            if not all(isinstance(v, int) and not isinstance(v, bool) and v > 0
+                       for v in (width, height)):
+                print(f'cameras.launch.py: skipping {camera_id}: image_width '
+                      'and image_height must both be whole numbers above 0')
+                continue
+            camera['image_width'], camera['image_height'] = width, height
+        cameras.append(camera)
     return cameras
+
+
+def camera_options(camera, options):
+    """
+    Return the options one camera runs with: its own size, if it has one.
+
+    THE CAMERA'S OWN SIZE BEATS THE LAUNCH'S, because it is a fact about the
+    module and the launch's is one number for every camera. The Pi's ros.env
+    gives every camera 1600x1200, which the Innomaker corner cameras do not
+    have at all (gscam fails "not-negotiated"), and their 4:3 modes are crops
+    of a 16:9 view, the reverse of the Arducam (docs/camera-pipeline.md s7).
+    So the size reaches the caps filter and the calibration lookup alike.
+    """
+    if camera.get('image_width') and camera.get('image_height'):
+        return dict(options, image_width=camera['image_width'],
+                    image_height=camera['image_height'])
+    return options
 
 
 def raw_params(camera, options):
@@ -225,6 +254,7 @@ def camera_params(camera, options):
     attributes. This is the half worth pinning - every contract rule
     (namespace, frame_id, device binding, encoding) is visible here.
     """
+    options = camera_options(camera, options)
     if camera.get('transport') == TRANSPORT_COMPRESSED:
         return compressed_params(camera, options)
     return raw_params(camera, options)
@@ -388,7 +418,9 @@ def generate_launch_description():
         # 4:3 to match the simulated camera's framing. The IMX219's native
         # aspect is 4:3 and its 1080p mode is a 16:9 CROP with a different
         # field of view, so a 16:9 choice here would quietly stop sim and
-        # hardware agreeing about what is in frame.
+        # hardware agreeing about what is in frame. A camera that gives its
+        # own image_width and image_height in cameras.yaml runs at those
+        # instead (camera_options): the Innomaker corner cameras do.
         DeclareLaunchArgument('image_width', default_value='640'),
         DeclareLaunchArgument('image_height', default_value='480'),
         # YUYV is all v4l2_camera can capture; see camera_node's docstring.

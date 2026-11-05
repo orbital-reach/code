@@ -95,8 +95,8 @@
 
          enclosure - one camera per `source: sim` entry in
                      config/cameras/cameras.yaml, other than the wrist (which
-                     is camera_mount's job, above). Today: side_right, front,
-                     wide.
+                     is camera_mount's job, above). Today: the SIMULATION
+                     views only, since every CAMERAS-side camera is real.
          none      - no enclosure cameras at all.
 
        WHICH CAMERAS IS NOT DECIDED HERE. cameras.yaml is the single source of
@@ -286,26 +286,13 @@
        of its own. Yaw pi/2 looks along +y, pi along -x, and a positive pitch
        tilts the view down.
 
-       These are not calibrated to anything - there is no physical enclosure
-       camera yet, and when there is, its real pose will be measured rather
-       than taken from here. They are chosen so the three views differ enough
-       to be worth having: a side elevation, a low straight-on, and a high
-       corner that sees the whole box. -->
+       Since 2026-11-05 every camera on the cameras window's CAMERAS side is
+       real (cameras.yaml), so all that is built here is the SIMULATION
+       views. The Gazebo stand-ins that were here for cameras not yet
+       mounted (a right-side elevation, a low front view, a wide shot from
+       the high back-right corner) went with their registry entries, when the
+       four real corner cameras took their places. -->
   <xacro:if value="${sim_cams == 'enclosure'}">
-    <!-- Right wall, looking across the box (+y). Height judged from the side,
-         which is what the registry says this one is for. -->
-    <xacro:arducam_static id="side_right" parent="base_link"
-                          xyz="0 -0.28 0.25" rpy="0 0 ${pi/2}"/>
-    <!-- Front wall, looking back along -x, low: "level with the table". -->
-    <xacro:arducam_static id="front" parent="base_link"
-                          xyz="0.28 0 0.12" rpy="0 0 ${pi}"/>
-    <!-- High back-right corner, aimed down the diagonal at the opposite
-         corner, with a wider lens: this is the "where is everything" view, so
-         it trades detail for coverage. -->
-    <xacro:arducam_static id="wide" parent="base_link"
-                          xyz="-0.28 -0.28 0.42" rpy="0 ${pi/9} ${pi/4}"
-                          hfov="1.5" width="400" height="300"/>
-
     <!-- The SIMULATION views: cameras.yaml's `group: simulation`, which the
          cameras window shows on the other side of its switch. Gazebo-only
          for good, not stand-ins - see the registry.
@@ -313,9 +300,8 @@
          Each top corner, 0.03 under the ceiling, pitched down at a point
          0.10 above the base (0.32 below the camera, 0.28 * sqrt 2 across),
          which puts the arm in the middle of the frame rather than the floor.
-         Front is +x and left is +y, as `front` and `side_right` above
-         already have it. sim_back_right shares its corner with `wide`; the
-         two are never both on screen, and aim differently. -->
+         Front is +x and left is +y. These are not the real corner cameras'
+         poses, which are not measured. -->
     <xacro:property name="corner_pitch" value="${atan2(0.42 - 0.10, 0.28 * sqrt(2))}"/>
     <xacro:arducam_static id="sim_front_left" parent="base_link"
                           xyz="0.28 0.28 0.42" rpy="0 ${corner_pitch} ${-3*pi/4}"

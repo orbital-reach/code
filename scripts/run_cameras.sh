@@ -311,12 +311,14 @@ say "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-unset} profile=${FASTRTPS_DEFAULT_PROFILES_F
 # The picture size, from this machine's ros.env, so trying another is an edit
 # there and a restart rather than a code change. Unset, the launch default
 # (640x480) applies. Whole numbers only: anything else is ignored, loudly,
-# rather than handed to the driver.
+# rather than handed to the driver. A camera that gives its own image_width
+# and image_height in cameras.yaml keeps those (cameras.launch.py's
+# camera_options): the corner cameras have no 1600x1200 at all.
 SIZE_ARGS=
 if [ -n "${ARM_CAMERA_WIDTH:-}${ARM_CAMERA_HEIGHT:-}" ]; then
   if [[ "${ARM_CAMERA_WIDTH:-}" =~ ^[1-9][0-9]*$ && "${ARM_CAMERA_HEIGHT:-}" =~ ^[1-9][0-9]*$ ]]; then
     SIZE_ARGS="image_width:=$ARM_CAMERA_WIDTH image_height:=$ARM_CAMERA_HEIGHT"
-    say "picture size from ros.env: ${ARM_CAMERA_WIDTH}x${ARM_CAMERA_HEIGHT}"
+    say "picture size from ros.env: ${ARM_CAMERA_WIDTH}x${ARM_CAMERA_HEIGHT}, for each camera without its own in cameras.yaml"
   else
     say "WARNING: ARM_CAMERA_WIDTH and ARM_CAMERA_HEIGHT must both be whole numbers; ignoring them, launch default size"
   fi

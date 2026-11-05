@@ -35,8 +35,9 @@ cameras:
   # argument for where it points live in
   # config/camera_mounts/arducam_wrist.yaml and docs/wrist-camera.md.
   #
-  # REAL SINCE 2026-10-29: an Arducam on the arm's flange, on the hub's
-  # second chip, port 3 (the operator's "port 6, second from bottom"). It is
+  # REAL SINCE 2026-10-29: an Arducam on the arm's flange. On hub port 2
+  # since 2026-11-05, to free ports 3-6 for the corner cameras below; it was
+  # on port 6 (the hub's second chip, port 3: `1.1.4.3`). It is
   # NOT the printed bracket arducam_wrist.yaml describes: it looks straight
   # out along the flange axis, about 38.89 mm off its centre on the same side
   # as the sim camera, and is mounted upside down (the cable forced it), which
@@ -50,7 +51,7 @@ cameras:
   - id: wrist
     label: Wrist
     source: usb
-    port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.4.3:1.0-video-index0'
+    port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.2:1.0-video-index0'
     transport: compressed
     # Migrated 2026-09-29: it publishes /cameras/wrist/* like every other
     # camera. It used to be /wrist_camera/*, which predated this file, and
@@ -58,19 +59,22 @@ cameras:
     # sim was running.
     description: Looks along the tool axis at whatever the gripper points at.
 
-  # Static cameras watching the enclosure. Sim-only for now; each becomes a
-  # real USB camera on the trailer by filling in port_path and flipping
-  # source to usb. Nothing downstream changes when that happens.
-  # overhead and side_left are REAL, bound to the two Arducam 8MP modules on
-  # the powered hub on the camera Pi (2026-09-28). The port paths are the Pi's,
-  # not the station's: a by-path string names a bus topology, so the same camera
-  # has a different one on each machine, and these are only meaningful on the
-  # board that opens the device. Re-read them with
-  # `ls -l /dev/v4l/by-path/` on the Pi if a camera moves hub port.
+  # Static cameras watching the enclosure, all real, on the powered hub on
+  # the camera Pi. The hub's ports in the operator's numbering, 1 to 7:
   #
-  # by-id is NOT an alternative: both modules report SerialNumber SN0001, so
-  # /dev/v4l/by-id/ holds one entry pair for whichever enumerated last and the
-  # other camera is silently absent. See docs/camera-pipeline.md section 6a.
+  #     1 overhead   2 wrist   3-6 the four corners   7 the lidar
+  #
+  # The port paths are the Pi's, not the station's: a by-path string names a
+  # bus topology, so the same camera has a different one on each machine,
+  # and these are only meaningful on the board that opens the device. Re-read
+  # them with `ls -l /dev/v4l/by-path/` on the Pi if a camera moves hub port.
+  #
+  # by-id is NOT an alternative: every module here, Arducam and Innomaker
+  # alike, reports SerialNumber SN0001, so /dev/v4l/by-id/ holds one entry
+  # pair for whichever enumerated last and the others are silently absent.
+  # See docs/camera-pipeline.md section 6a.
+  #
+  # overhead is an Arducam 8MP module, real since 2026-09-28.
   - id: overhead
     label: Overhead
     source: usb
@@ -78,41 +82,74 @@ cameras:
     transport: compressed
     description: Looks straight down at the whole work area.
 
-  - id: side_left
-    label: Left side
-    source: usb
-    port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.2:1.0-video-index0'
-    transport: compressed
-    description: Watches from the left so height is easy to judge.
-
-  - id: side_right
-    label: Right side
-    source: sim
-    port_path: ''
-    description: The other side, so a grasp can be lined up from both.
-
-  - id: front
-    label: Front
-    source: sim
-    port_path: ''
-    description: Straight on at the work area, level with the table.
-
+  # The four corners (2026-11-05): Innomaker U20CAM-1080p-S1 modules, wider
+  # than the Arducam's 62 degrees across, which was too narrow from a corner.
+  # They replace side_left (an Arducam on port 2), and side_right, front and
+  # wide, which were Gazebo stand-ins for cameras never mounted. Front is +x,
+  # the way the SIMULATION corner views have it.
+  #
+  # PORTS ARE ASSUMED: only port 6's number is the operator's own (the
+  # second chip's port 3, `1.1.4.3`). `1.1.3` was read with the first module
+  # plugged in, but not which port the operator calls it, and `1.1.4.1` and
+  # `1.1.4.2` (taken for 4 and 5) were never seen. docs/camera-pi-runbook.md
+  # s0, "The hub's ports". A camera in a port that is not its own shows
+  # STANDBY, and the Pi's journal names the path it is waiting for.
+  #
+  # THEIR OWN SIZE, 1920x1080, in place of the launch's one size for every
+  # camera: they have no 1600x1200, the size the Pi's ros.env gives the
+  # others (gscam fails "not-negotiated"), and their 4:3 modes are CROPS, the
+  # middle 75% of the width, the reverse of the Arducam. Every 16:9 mode
+  # shows the whole view. Measured on the Pi 2026-11-05:
+  # docs/camera-pipeline.md s7.
+  #
   # Six cameras on purpose, against four grid slots. Two always live in the
   # thumbnail strip, which is what makes dragging one INTO the grid a thing a
   # person can actually do - with three cameras the strip is empty and the
   # interaction cannot be reached at all. Sizing the registry so the feature
   # is reachable is part of the feature.
-  - id: wide
-    label: Wide shot
-    source: sim
-    port_path: ''
-    description: The whole trailer, for finding where everything is.
+  - id: front_left
+    label: Front-left corner
+    source: usb
+    port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.3:1.0-video-index0'
+    transport: compressed
+    image_width: 1920
+    image_height: 1080
+    description: Watches the arm from the front-left corner.
+
+  - id: front_right
+    label: Front-right corner
+    source: usb
+    port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.4.1:1.0-video-index0'
+    transport: compressed
+    image_width: 1920
+    image_height: 1080
+    description: Watches the arm from the front-right corner.
+
+  - id: back_left
+    label: Back-left corner
+    source: usb
+    port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.4.2:1.0-video-index0'
+    transport: compressed
+    image_width: 1920
+    image_height: 1080
+    description: Watches the arm from the back-left corner.
+
+  - id: back_right
+    label: Back-right corner
+    source: usb
+    port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.4.3:1.0-video-index0'
+    transport: compressed
+    image_width: 1920
+    image_height: 1080
+    description: Watches the arm from the back-right corner.
 
   # ---- Simulation views -------------------------------------------------
   # Cameras that exist only inside Gazebo, on the other side of the cameras
   # window's CAMERAS / SIMULATION switch. They are not stand-ins for hardware
-  # and never become usb: nobody is going to bolt a camera into each top
-  # corner of the enclosure. The station only offers the switch while a
+  # and never become usb, though real cameras now watch from the corners too
+  # (front_left and the rest, above, since 2026-11-05): those have their own
+  # ids, and where they are mounted is not measured, so the views are not
+  # the same. The station only offers the switch while a
   # simulator is running (it asks whether /clock has a publisher), and only
   # subscribes to these while the switch is on SIMULATION - the Gazebo sensors
   # are always_on 0, so an unwatched view renders nothing.

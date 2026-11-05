@@ -48,7 +48,42 @@ def test_the_wrist_camera_is_still_declared(cameras):
 
 
 def test_there_are_static_cameras_to_watch_the_work(cameras):
-    assert len({'overhead', 'side_left'} & {c.id for c in cameras}) == 2
+    """The overhead camera and the four corners (2026-11-05), all real."""
+    real = {c.id for c in cameras
+            if c.group == reg.GROUP_CAMERAS and c.source == reg.SOURCE_USB}
+    assert {'overhead', 'front_left', 'front_right', 'back_left',
+            'back_right'} <= real
+
+
+def test_the_exhibits_cameras_are_all_real(cameras):
+    """Every CAMERAS-side camera is mounted; the Gazebo stand-ins are gone."""
+    for camera in cameras:
+        if camera.group == reg.GROUP_CAMERAS:
+            assert camera.source == reg.SOURCE_USB, camera.id
+
+
+def test_no_two_cameras_share_a_hub_port(cameras):
+    """
+    One port, one camera.
+
+    The port path is the camera's identity, so two entries on one port would
+    put one module's pictures on two topics and leave the other dark.
+    """
+    ports = [c.port_path for c in cameras if c.port_path]
+    assert len(ports) == len(set(ports)), ports
+
+
+def test_the_corner_cameras_run_at_their_whole_view(cameras):
+    """
+    The Innomaker corner cameras run at 1920x1080, their own size.
+
+    They have no 1600x1200, which the Pi's ros.env gives every camera, and
+    their 4:3 modes are crops of the middle 75% of the width: every 16:9 mode
+    shows the whole view (measured 2026-11-05, docs/camera-pipeline.md s7).
+    """
+    for camera in cameras:
+        if camera.id in ('front_left', 'front_right', 'back_left', 'back_right'):
+            assert (camera.image_width, camera.image_height) == (1920, 1080), camera.id
 
 
 def test_every_camera_has_words_a_child_can_read(cameras):
@@ -107,6 +142,48 @@ def test_a_bare_port_path_is_expanded():
 
 def test_a_sim_camera_has_no_device():
     assert one(source=reg.SOURCE_SIM).device == ''
+
+
+# --- a camera's own picture size --------------------------------------------
+
+def usb_with(**size):
+    return dict({'id': 'front_left', 'source': 'usb',
+                 'port_path': 'usb-0:1.1.3:1.0-video-index0'}, **size)
+
+
+def test_a_camera_without_a_size_takes_the_launchs():
+    camera, = reg.from_dict({'cameras': [usb_with()]})
+    assert (camera.image_width, camera.image_height) == (0, 0)
+
+
+def test_a_usb_camera_may_give_its_own_size():
+    camera, = reg.from_dict({'cameras': [
+        usb_with(image_width=1920, image_height=1080)]})
+    assert (camera.image_width, camera.image_height) == (1920, 1080)
+
+
+@pytest.mark.parametrize('size', [
+    {'image_width': 1920},
+    {'image_height': 1080},
+    {'image_width': '1920', 'image_height': 1080},
+    {'image_width': 1920.0, 'image_height': 1080},
+    {'image_width': True, 'image_height': 1080},
+    {'image_width': 0, 'image_height': 1080},
+    {'image_width': 1920, 'image_height': -1080},
+])
+def test_half_a_size_or_a_bad_one_is_refused(size):
+    with pytest.raises(reg.RegistryError) as caught:
+        reg.from_dict({'cameras': [usb_with(**size)]})
+    assert 'whole numbers above 0' in str(caught.value)
+
+
+def test_a_size_on_a_camera_that_is_not_usb_is_refused():
+    """Only the capture Pi's launch reads it; anywhere else it says nothing."""
+    with pytest.raises(reg.RegistryError) as caught:
+        reg.from_dict({'cameras': [
+            {'id': 'sim_x', 'source': 'sim', 'image_width': 640,
+             'image_height': 480}]})
+    assert 'only a usb camera' in str(caught.value)
 
 
 # --- malformed registries --------------------------------------------------

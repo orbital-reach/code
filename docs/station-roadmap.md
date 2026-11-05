@@ -1572,6 +1572,43 @@ commit's code the same day.
       against 160) because its caption is longer, as before the fix. One width
       for every thumbnail was offered, not asked for yet
 
+### Four real corner cameras · `CONFIGURED 2026-11-05`, not yet run
+
+The operator's plan is six cameras: four corners, the overhead and the arm
+camera. The Arducam's 62 degrees across was too narrow from a corner, so the
+corners are Innomaker U20CAM-1080p-S1 modules, one of which was measured on
+the camera Pi (`camera-pipeline.md` s7). In `cameras.yaml`, chosen by the
+operator: `front_left`, `front_right`, `back_left` and `back_right` on hub
+ports 3 to 6, the arm camera moved from port 6 to port 2, and the corners
+replace `side_left` (the Arducam on port 2) and the three Gazebo stand-ins
+`side_right`, `front` and `wide`, whose sensors and bridges went from the
+URDF and `sim.launch.xml`. Every camera on the CAMERAS side is now real.
+
+Each corner runs at 1920x1080 from its own `image_width` and `image_height`
+in `cameras.yaml`, which beat the launch's one size (`cameras.launch.py`'s
+`camera_options`; the registry checks them). The module has no 1600x1200,
+which the Pi's `ros.env` gives every camera, and its 4:3 modes cut the sides
+off.
+
+**Evidence (2026-11-05, the OptiPlex, from `src/`):** the full suites,
+`arm_station` 2508 passed, `arm_gazebo` 290 (`test_sim_cameras.py` holds the
+URDF and the bridges to the registry), `arm_vision` 115 and its copyright
+check skipped as before, `arm_bringup` 77. `ament_flake8` and `ament_pep257`
+find no more in the edited files than at HEAD. A copy of `cameras.launch.py` whose `camera_params` skips the camera's own
+size failed 2 of the new tests (its unbroken copy passed all 46).
+
+- [ ] Push, then on the Pi `git pull` and restart `arm-cameras`
+      (`camera-pi-runbook.md` s0); its journal should name all six cameras
+- [ ] Plug the corners in and check the port table, ASSUMED except port 6
+      (`camera-pi-runbook.md` s0, "The hub's ports")
+- [ ] Six cameras streaming at once has never been tried; by arithmetic the
+      Innomaker's USB reservation lets two fit, not three (`camera-pipeline.md`
+      s7, ESTIMATED)
+- [ ] Calibrate each corner at 1920x1080, which also gives its field of view
+      in degrees; the SIMULATION corner views assume 85.9
+- [ ] `exposure_dynamic_framerate` reads 1 on this module and nothing sets
+      it, so a dim enclosure may halve the frame rate (`camera-pipeline.md` 6a)
+
 ### Simulation views · `IN PROGRESS` 2026-09-30 (D-019)
 
 A CAMERAS / SIMULATION switch in the cameras window. The SIMULATION side is six

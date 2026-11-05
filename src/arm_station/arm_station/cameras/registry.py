@@ -60,9 +60,10 @@ TRANSPORTS = (TRANSPORT_RAW, TRANSPORT_COMPRESSED)
 #
 # `cameras` is the exhibit's own cameras - real ones, and the sim stand-ins for
 # real ones that are not mounted yet. `simulation` is views that only exist
-# inside Gazebo and never will anywhere else: the enclosure's top corners, a
-# camera straight above the arm, a second copy of the wrist camera. They are
-# for looking at the simulated arm, not for standing in for hardware.
+# inside Gazebo: the enclosure's top corners, a camera straight above the
+# arm, a second copy of the wrist camera. They are for looking at the
+# simulated arm, not for standing in for hardware - real corner cameras
+# (2026-11-05) are `cameras` with ids of their own.
 #
 # A SEPARATE ID PER VIEW, never a second source for an existing id. The sim
 # runs on the OptiPlex, which shares its ROS domain with the camera Pi, so a
@@ -107,6 +108,11 @@ class Camera:
     transport: str = TRANSPORT_RAW
     description: str = ''
     group: str = GROUP_CAMERAS
+    # A usb camera's own capture size, read by arm_bringup's cameras.launch.py
+    # in place of the launch's one size. 0 means the launch's. The station
+    # draws whatever size arrives; it checks these, it does not use them.
+    image_width: int = 0
+    image_height: int = 0
 
     @property
     def namespace(self) -> str:
@@ -239,6 +245,25 @@ def from_dict(data) -> tuple:
                 f'{camera_id}: port_path {port_path!r} is a device number, '
                 f'which is not stable across boots')
 
+        # A camera's own size, for a module the launch's one size does not
+        # suit: the corner cameras have no 1600x1200, and their 4:3 modes are
+        # crops (docs/camera-pipeline.md s7). Both or neither - half a size
+        # is a typo - and only for usb, the one source a size here reaches.
+        width, height = raw.get('image_width'), raw.get('image_height')
+        size = (0, 0)
+        if width is not None or height is not None:
+            if not all(isinstance(v, int) and not isinstance(v, bool) and v > 0
+                       for v in (width, height)):
+                problems.append(
+                    f'{camera_id}: image_width and image_height must both be '
+                    f'whole numbers above 0, not {width!r} and {height!r}')
+            elif source != SOURCE_USB:
+                problems.append(
+                    f'{camera_id}: only a usb camera takes image_width and '
+                    f'image_height, not a {source!r} one')
+            else:
+                size = (width, height)
+
         cameras.append(Camera(
             id=camera_id,
             label=str(raw.get('label') or camera_id.replace('_', ' ').title()),
@@ -247,6 +272,8 @@ def from_dict(data) -> tuple:
             transport=str(transport),
             description=str(raw.get('description', '')),
             group=str(group),
+            image_width=size[0],
+            image_height=size[1],
         ))
 
     if problems:

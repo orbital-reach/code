@@ -298,25 +298,11 @@
        Each include needs its own bridge_name: two nodes with the same name
        both start, and the graph then has two of them. -->
   <group if="$(equals $(var sim_cameras) enclosure)">
-    <include file="$(find-pkg-share arm_gazebo)/launch/camera_bridge.launch.xml">
-      <arg name="bridge_name" value="gz_camera_bridge_side_right"/>
-      <arg name="image_topic" value="/cameras/side_right/image_raw"/>
-      <arg name="info_topic" value="/cameras/side_right/camera_info"/>
-    </include>
-    <include file="$(find-pkg-share arm_gazebo)/launch/camera_bridge.launch.xml">
-      <arg name="bridge_name" value="gz_camera_bridge_front"/>
-      <arg name="image_topic" value="/cameras/front/image_raw"/>
-      <arg name="info_topic" value="/cameras/front/camera_info"/>
-    </include>
-    <include file="$(find-pkg-share arm_gazebo)/launch/camera_bridge.launch.xml">
-      <arg name="bridge_name" value="gz_camera_bridge_wide"/>
-      <arg name="image_topic" value="/cameras/wide/image_raw"/>
-      <arg name="info_topic" value="/cameras/wide/camera_info"/>
-    </include>
-
-    <!-- The simulation views (cameras.yaml `group: simulation`). Same lazy
-         bridges: the station only subscribes while its switch is on
-         SIMULATION, so these cost nothing the rest of the time. sim_wrist's
+    <!-- The simulation views (cameras.yaml `group: simulation`), the only
+         enclosure cameras Gazebo has since 2026-11-05: every camera on the
+         CAMERAS side is real. Lazy bridges: the station only subscribes
+         while its switch is on SIMULATION, so these cost nothing the rest
+         of the time. sim_wrist's
          is bridged even with camera_mount:=none - with no sensor behind it,
          it only advertises, and the tile says STANDBY. -->
     <include file="$(find-pkg-share arm_gazebo)/launch/camera_bridge.launch.xml">

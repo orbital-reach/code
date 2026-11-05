@@ -36,7 +36,7 @@ faces**. Two uses are planned:
 | What each tag is | `src/arm_vision/config/tags.yaml`: number, name, printed size, role. The only place a size is written |
 | Smallest tag that reads | **40 px across** through blur 1.5 and JPEG 80, synthetic (s4). Real camera: section 3 measures it |
 | Smallest tag that locates | **70-100 px**: at 72 px 3 tilts in 103 came out wrong (all flagged), at 100 px none; at 30 px the position can be 4% of the distance out (s4) |
-| Started by the station | **yes, since D-052**: `run_station.sh`, one per real camera (`wrist`, `overhead`, `side_left`), each logging to `/tmp/arm_station_tags_<id>.log` |
+| Started by the station | **yes, since D-052**: `run_station.sh`, one per real camera (`wrist`, `overhead`, and since 2026-11-05 the four corners `front_left`, `front_right`, `back_left`, `back_right`, which replaced `side_left`), each logging to `/tmp/arm_station_tags_<id>.log` |
 | On the camera tiles | yellow outline: seen; green: big enough and still, tap it to scan; a dashed one was missed, for up to a second; a scan opens the object's card in its own window (s11) |
 | Make a new tagged thing | mission list, OPTIONS, Objects and tags... (PIN): NEW OBJECT, fill it in, SAVE TAG AS... (to a USB stick: the station host has no printer), print it elsewhere at 100%, measure the 100 mm bar, type it in, SAVE (s11) |
 
@@ -88,8 +88,10 @@ real K (zeros mean uncalibrated, and the node then numbers and outlines but
 does not locate; it says so once in its log), and the tag's printed size
 from `tags.yaml` (a tag not listed is numbered, never located). Since
 2026-10-29 the overhead and arm cameras are calibrated at 1600x1200
-(section 10), and `cameras.launch.py` finds each one's file; `side_left` is
-not, and passes an empty `camera_info_url`.
+(section 10), and `cameras.launch.py` finds each one's file; `side_left` was
+not, and passed an empty `camera_info_url`. The four corner cameras that
+replaced it (2026-11-05) are not either: they run at 1920x1080, and their
+files would be `<id>_1920x1080.yaml`.
 
 ## 3. The size test: what to do with the sheet
 

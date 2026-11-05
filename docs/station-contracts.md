@@ -447,10 +447,12 @@ Getting this wrong is silent, which is why it is spelled out: `camera_info` keep
 arriving either way, so a station subscribed to the wrong topic shows **WAITING**
 forever — "coming back on its own" — rather than STANDBY.
 
-`<id>` is a logical name (`overhead`, `side_left`, `wrist`), declared in
+`<id>` is a logical name (`overhead`, `front_left`, `wrist`), declared in
 `arm_description/config/cameras/cameras.yaml` along with its per-camera `source`
 (`sim` / `usb` / `net` / `render`, the last a picture a node draws from other topics: the lidar's views, `docs/lidar.md`), its **`transport`** (`raw` / `compressed`) and, for USB, its
-**`/dev/v4l/by-path/` port path**.
+**`/dev/v4l/by-path/` port path** and optionally its own **`image_width` and
+`image_height`**, which beat the capture launch's one size for every camera
+(since 2026-11-05: the corner cameras have no 1600x1200, `camera-pipeline.md` s7).
 
 Each camera also has a **`group`**: `cameras` (the default, the exhibit's own
 cameras, real or stand-in), `simulation` (views that exist only inside Gazebo,

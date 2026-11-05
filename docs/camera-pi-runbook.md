@@ -105,7 +105,25 @@ ARM_CAMERA_WIDTH=1600
 ARM_CAMERA_HEIGHT=1200
 ```
 
-then `sudo systemctl restart arm-cameras`. The journal says `picture size from ros.env: 1600x1200`. Unset, the launch default (640x480) applies; both must be whole numbers or neither is used. It applies to every camera. These modules' MJPEG modes are listed in `camera-pipeline.md` s6a.
+then `sudo systemctl restart arm-cameras`. The journal says `picture size from ros.env: 1600x1200` (since 2026-11-05 followed by `, for each camera without its own in cameras.yaml`). Unset, the launch default (640x480) applies; both must be whole numbers or neither is used. It applies to every camera that does not give its own `image_width` and `image_height` in `cameras.yaml`. The Arducams' MJPEG modes are listed in `camera-pipeline.md` s6a.
+
+**The four corner cameras give their own: 1920x1080** (2026-11-05). They are Innomaker U20CAM-1080p-S1 modules, which have no 1600x1200 (asked for it, the stream fails `not-negotiated` and the tile reads STANDBY), and whose 4:3 modes cut the sides off; every 16:9 mode is the whole view. `camera-pipeline.md` s7 has the measurements.
+
+### The hub's ports (2026-11-05)
+
+In the operator's numbering, 1 to 7:
+
+| Port | USB path | What |
+|---|---|---|
+| 1 | `1.1.1` | `overhead` (Arducam) |
+| 2 | `1.1.2` | `wrist` (Arducam), moved from port 6 on 2026-11-05 |
+| 3 | `1.1.3` | `front_left` (Innomaker) |
+| 4 | `1.1.4.1` | `front_right` (Innomaker) |
+| 5 | `1.1.4.2` | `back_left` (Innomaker) |
+| 6 | `1.1.4.3` | `back_right` (Innomaker) |
+| 7 | `1.1.4.4` | the lidar (`docs/lidar.md`), not a camera |
+
+**Only port 6's number is the operator's own** ("port 6, second from bottom", the wrist's, 2026-10-29). The paths `1.1.1`, `1.1.2` (2026-09-28), `1.1.4.4` (2026-10-12) and `1.1.3` (the first Innomaker, 2026-11-05) were read on the Pi, but which number each is was not asked; `1.1.4.1` and `1.1.4.2` were never seen. The table is the order that fits: ports 1 to 3 on the hub's first chip, whose port 4 links to the second chip, which has 4 to 7. **ASSUMED until checked**: with the cameras in, `ls /dev/v4l/by-path/ | grep index0` on the Pi should list all six camera paths above. A camera in a port that is not its own leaves its tile on STANDBY, and the journal names the path it is waiting for (`front_right: waiting for ...`). Front is +x, the same front as the SIMULATION corner views.
 
 ### Triage, cheapest first
 
@@ -119,7 +137,8 @@ ros2 topic list | grep cameras                              # does it cross the 
 
 **If `by-path` has only `platform-bcm2835-*` entries, read the hub's ports
 before anything else.** `not attached` on the cameras' ports (1.1.1 and
-1.1.2) means no camera is electrically there: go to the hub, not the Pi.
+1.1.2 then; since 2026-11-05 also 1.1.3, 1.1.4.1, 1.1.4.2 and 1.1.4.3,
+"The hub's ports" above) means no camera is electrically there: go to the hub, not the Pi.
 `configured` means the camera enumerated and the problem is further up.
 Section 5 has the case that cost a day.
 
@@ -141,8 +160,9 @@ sudo systemctl start arm-cameras
 ros2 launch arm_bringup camera.launch.xml source:=usb
 ```
 
-That starts **one `gscam_node` per `source: usb` camera in `cameras.yaml`** — today
-`overhead` and `side_left` — on the contract topics.
+That starts **one `gscam_node` per `source: usb` camera in `cameras.yaml`** — on
+2026-09-29 `overhead` and `side_left`; since 2026-11-05 `overhead`, `wrist` and
+the four corners (section 0, "The hub's ports") — on the contract topics.
 
 **Verified on this board 2026-09-29**, which closes P4's hardware half through
 committed code rather than a scratch script:
