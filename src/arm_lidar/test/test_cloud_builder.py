@@ -420,6 +420,51 @@ def test_record_and_pause_are_said_on_the_latched_topic(cb):
     assert node.recording is True
 
 
+def test_it_starts_paused_and_says_so(cb, monkeypatch):
+    """
+    Nothing is kept until Record scan asks (2026-11-05, docs/lidar.md s12).
+
+    The twin's arm appears straight up and swings to the screen arm's pose
+    while the screen arm sits still, so a cloud that started recording
+    would keep that swing (worked out, not measured). The node's own
+    __init__, with rclpy's Node stubbed out, so nothing joins a ROS graph.
+    """
+    import tf2_ros.transform_listener
+    pubs = {}
+
+    def create_publisher(self, kind, topic, qos):
+        pubs[topic] = FakePub()
+        return pubs[topic]
+
+    monkeypatch.setattr(cb.Node, '__init__', lambda self, name: None)
+    for name, fn in (
+            ('declare_parameter',
+             lambda self, name, value: types.SimpleNamespace(value=value)),
+            ('create_publisher', create_publisher),
+            ('create_subscription', lambda self, *a, **k: None),
+            ('create_service', lambda self, *a, **k: None),
+            ('create_timer', lambda self, *a, **k: None),
+            ('get_clock', lambda self: types.SimpleNamespace(
+                now=lambda: types.SimpleNamespace(to_msg=_stamp)))):
+        monkeypatch.setattr(cb.CloudBuilder, name, fn, raising=False)
+    monkeypatch.setattr(tf2_ros.transform_listener, 'TransformListener',
+                        lambda buffer, node: None)
+    node = cb.CloudBuilder()
+    assert node.recording is False
+    assert [m.data for m in pubs[cb.RECORDING_TOPIC].sent] == [False]
+
+    from std_msgs.msg import Bool
+    node.tf_buffer = FakeBuffer((0.0, 0.0, 0.0))
+    logger = FakeLogger()
+    node.get_logger = lambda: logger
+    node.on_scan(scan((0, 1.0)))
+    assert len(node.cloud.array()) == 0
+    assert len(pubs['/lidar/live'].sent) == 1
+    node.on_record(Bool(data=True))
+    node.on_scan(scan((0, 1.0)))
+    assert np.allclose(node.cloud.array(), [[1.0, 0.0, 0.0]])
+
+
 def test_a_scan_while_moving_is_shown_live_but_not_kept(cb):
     node = bare_node(cb, FakeBuffer((0.0, 0.0, 0.0)), still=False)
     node.on_scan(scan((0, 1.0)))

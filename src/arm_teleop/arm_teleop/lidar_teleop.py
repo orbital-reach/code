@@ -18,7 +18,8 @@ Recording adds what cloud_builder keeps (still scans, D-054) to the cloud;
 paused, the cloud is kept and nothing is added, while the live slice and the
 beams go on showing what the lidar sees. The station's OPEN and CLOSE
 buttons hold the axis while pressed, so each is pressed once (axis_push.py).
-cloud_builder starts recording, as it always has.
+cloud_builder starts paused since 2026-11-05 (docs/lidar.md s12), so
+nothing goes into the cloud until a CLOSE, a toggle or SCAN THE ROOM.
 
 A halt changes nothing here: recording moves nothing.
 """
@@ -77,9 +78,9 @@ class LidarTeleop(Node):
                 if len(msg.axes) > AXIS_GRIPPER else 0.0)
 
         if toggle:
-            # Record only if it said paused: unknown counts as recording,
+            # Pause only if it said recording: unknown counts as paused,
             # which is how cloud_builder starts.
-            self._send(self.reported is False)
+            self._send(self.reported is not True)
         if scan:
             self._send(True)
         push = self.axis.feed(axis)

@@ -3497,7 +3497,9 @@ input?"
   records: a room scan into a paused cloud would keep nothing) and asks on
   `/lidar/cloud/record`; `cloud_builder` keeps nothing while paused, keeps
   what it has, and goes on showing the live slice and the beams. It starts
-  recording, as it always did.
+  recording, as it always did. **Superseded the same evening:** it starts
+  paused, at the user's request, after "a wierd point cloud" on first
+  fitting the lidar (`lidar.md` s12, "Paused at the start").
 
 **Rejected:**
 - The pair in the button column: it pushed the column 11-24 px past the

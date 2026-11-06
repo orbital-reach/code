@@ -40,8 +40,14 @@ rule holds either way.
 RECORDING OR PAUSED (D-059). /lidar/cloud/record (Bool, from lidar_teleop:
 the station's CLOSE and OPEN with the lidar fitted) records or pauses, and
 /lidar/cloud/recording (latched) says which. Paused, nothing is added and
-the cloud is kept; the live slice and the beams go on. It starts recording,
-as it always did (`recording` true).
+the cloud is kept; the live slice and the beams go on. It STARTS PAUSED
+(`recording` false), on the screen arm and the real arm alike, so nothing
+is kept until Record scan, or SCAN THE ROOM, asks. It started recording
+until 2026-11-05, when the user saw "a wierd point cloud" on first fitting
+the lidar. The likely cause, worked out from the code and the start-up's
+logs and not measured: the twin's arm appears straight up and swings to
+the screen arm's pose while the screen arm sits still, and every scan of
+the swing was kept at the screen arm's pose (docs/lidar.md s12).
 
 /lidar/live is placed with the latest pose even while the arm moves, so it
 lags a fast move. It is for seeing where the lidar is looking, not for
@@ -345,7 +351,7 @@ class CloudBuilder(Node):
                                  10)
         self.create_service(Trigger, '/lidar/cloud/clear', self.on_clear)
         self.still_only = bool(p('still_only', True).value)
-        self.recording = bool(p('recording', True).value)
+        self.recording = bool(p('recording', False).value)
         self.recording_pub = self.create_publisher(Bool, RECORDING_TOPIC,
                                                    latched)
         self.create_subscription(Bool, RECORD_TOPIC, self.on_record, 10)

@@ -65,15 +65,15 @@ def test_swung_across_without_letting_go_acts_at_once(lidar):
 
 
 def test_the_toggle_flips_what_the_cloud_said(lidar):
-    # Nothing heard yet counts as recording, as cloud_builder starts.
-    lidar.joy(toggle=1)
-    lidar.joy(toggle=0)
-    lidar.report(False)
+    # Nothing heard yet counts as paused, as cloud_builder starts.
     lidar.joy(toggle=1)
     lidar.joy(toggle=0)
     lidar.report(True)
     lidar.joy(toggle=1)
-    assert lidar.sent == [False, True, False]
+    lidar.joy(toggle=0)
+    lidar.report(False)
+    lidar.joy(toggle=1)
+    assert lidar.sent == [True, False, True]
 
 
 def test_scan_the_room_records(lidar):

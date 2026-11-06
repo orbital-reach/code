@@ -20,6 +20,9 @@
 > simulated lidar's noise set to it, and the LIDAR menu renamed SCAN OPTIONS.
 > Section 17 (2026-11-02): the lidar drawn as it looks, from Slamtec's
 > drawing, and its scan plane at the drawing's 29.8 mm.
+> Section 12, "Paused at the start" (2026-11-05): the cloud starts paused
+> until Record scan; the twin's start-up swing it answers is worked out
+> from code and logs, **not measured**.
 
 A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
 around a single flat circle, ten times a second. It is here to try an idea
@@ -450,9 +453,56 @@ lidar and the other disables input"). `arm_teleop`'s `lidar_teleop` reads
 them, as `magnet_teleop` does with the magnet fitted, and asks on
 `/lidar/cloud/record`; `cloud_builder` says which on
 `/lidar/cloud/recording`, latched, which lights Record scan. Paused, no scan
-is added and the cloud is kept; the live slice and the beams go on. It
-starts recording, as it always did, and SCAN THE ROOM records too. Tested
-only in unit tests (`test_lidar_teleop.py`, `test_cloud_builder.py`).
+is added and the cloud is kept; the live slice and the beams go on. SCAN
+THE ROOM records too. It starts paused since the same evening (below).
+Tested only in unit tests (`test_lidar_teleop.py`, `test_cloud_builder.py`).
+
+**Paused at the start (2026-11-05, the same evening).** The user: "when
+the lidar is first opened a wierd point cloud is genrated that does not
+resemble the actual environment", and, told the likely cause, asked for
+the cloud not to start "until activated by the gui control". So
+`cloud_builder` starts paused (its `recording` parameter, now false), on
+the screen arm and the real arm alike: after TOOL: Lidar the cloud stays
+empty until **Record scan** (CLOSE, from any input), the toggle or SCAN
+THE ROOM. The beams and the live slice show from the start, as before.
+The toggle (`/joy` 14) now takes "not heard yet" as paused.
+
+The likely cause, worked out from the code and the 21:42 start's logs,
+**NOT MEASURED**. The twin's arm appears with every joint at 0, straight
+up (`twin_description.py`), at 21:41:59.72 that evening, and is driven to
+the screen arm's pose at the joints' 0.5 rad/s, which
+`twin_description.py`'s comment says Gazebo's controller keeps to (only
+the compiled plugin is installed here, so that is unread). The screen
+arm's `joint_state_broadcaster` came up at 21:42:03.25, the arm at its
+starting pose (`initial_positions.yaml`), and it could not move before
+its trajectory controller came up at 21:42:44.33. So `cloud_builder`
+would have counted it still from about 21:42:03.75 and kept every scan of
+the twin's swing, placed at the screen arm's pose. Joint 3 alone had 1.33
+rad to go, about 2.7 s at that limit (ESTIMATED). The cloud was cleared
+at 22:08:10 (1,934 points) and the tool changed to the magnet at
+22:08:35, so it was gone before this session could look at it.
+
+**Tests**, run from `src/` on a private domain: `arm_lidar` 122 passed, 1
+skipped, with `test_it_starts_paused_and_says_so` new (the node's own
+`__init__`, rclpy's `Node` stubbed); `arm_teleop`'s `test_lidar_teleop.py`,
+`test_lidar_scan.py` and its lint tests, 18 passed, 1 skipped. Two
+negative controls, each printing which module it loaded: the new toggle
+test against the installed `arm_teleop`, then identical to HEAD, failed
+(`[False, False, True]`); the new `cloud_builder` test on a copy of
+`arm_lidar` with HEAD's `cloud_builder.py` failed (`recording` True), and
+on an unbroken copy, run first, passed. `arm_teleop` built at 22:25:14;
+`arm_lidar` runs from `src/`. **Not yet seen from the icon**: the next
+TOOL: Lidar starts a stack with both.
+
+**Not covered:** Record scan pressed within those first seconds; and a
+twin started again under a running stack (the station restarts one that
+died while wanted, `cameras/twin.py`), whose arm appears straight up again
+while the cloud may be recording. Either would keep a swing as before.
+What would cover both: the twin holding back its scans until its arm has
+reached the screen arm's pose; offered to the user, not built. Measuring
+the swing needs the screen arm with the lidar fitted while something
+listens, or a private twin with the station closed (`block-coding.md`
+s9.5, "A private rig shares the station's process names").
 
 **Why a menu.** The first build put a dropdown, SCAN THE ROOM and CLEAR
 SCAN on the ARM VIEW's title row. Measured offscreen in the theme at
