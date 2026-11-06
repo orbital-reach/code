@@ -3522,3 +3522,11 @@ while the magnet is not yet what it asks for (`blocks/runner.py`, read
 long for a child's double press (`double_click_s`), or 2 s wrong
 (`reverse_s`); a tool whose control is neither a rate nor a switch; a
 panel width at which the pair does not fit.
+
+### D-060 · The station's sound on the panel Pi's speakers too
+*2026-11-05. Claimed here first; being built.*
+
+The user: USB speakers on the control panel's Pi, playing the GUI's music
+and voice. Sound from both the Pi and the OptiPlex, with the OptiPlex
+muted when it should not be heard. Their speakers draw about 1 A (5 W at
+most). To be filled in as it is built.
