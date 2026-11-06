@@ -160,6 +160,8 @@ fi
 LIGHTS_TOML="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/lights.toml"
 # Likewise the physical control panel (D-047): panel.toml says where its Pi is.
 PANEL_TOML="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/panel.toml"
+# A [speaker] table in it means speakers on that Pi too (D-060).
+PANEL_SPEAKER_TABLE='^[[:space:]]*\[[[:space:]]*speaker[[:space:]]*\]'
 # And the flashlight (D-056): flashlight.toml says where its ESP32 is plugged in.
 FLASHLIGHT_TOML="${XDG_CONFIG_HOME:-$HOME/.config}/arm_station/flashlight.toml"
 
@@ -196,6 +198,11 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
     echo "    control panel   : $PANEL_TOML (panel_driver reads its Pi)"
   else
     echo "    control panel   : none (no $PANEL_TOML)"
+  fi
+  if [ -f "$PANEL_TOML" ] && grep -qE "$PANEL_SPEAKER_TABLE" "$PANEL_TOML"; then
+    echo "    panel speakers  : [speaker] in $PANEL_TOML (panel_speaker sends this machine's sound)"
+  else
+    echo "    panel speakers  : none (no [speaker] in $PANEL_TOML)"
   fi
   if [ -f "$FLASHLIGHT_TOML" ]; then
     echo "    flashlight      : $FLASHLIGHT_TOML (flashlight_driver lights it)"
@@ -333,6 +340,18 @@ if [ -f "$PANEL_TOML" ]; then
   ros2 run arm_station panel_driver --ros-args \
     -p sender_script:="$SCRIPT_DIR/panel_sender.py" \
     > "${TMPDIR:-/tmp}/arm_station_panel.log" 2>&1 < /dev/null &
+fi
+
+# The panel's speakers (D-060): panel_speaker sends a copy of what this
+# machine's output plays to scripts/panel_player.py on the panel's Pi, so
+# the music and the voice come out of both, and muting this machine mutes
+# only this machine. Only where panel.toml has a [speaker] table; where it
+# has ssh_user too, panel_speaker starts panel_player.py there itself, as
+# panel_driver does the sender. docs/sound.md s8.
+if [ -f "$PANEL_TOML" ] && grep -qE "$PANEL_SPEAKER_TABLE" "$PANEL_TOML"; then
+  echo "starting the panel speakers' link..."
+  ros2 run arm_station panel_speaker --player-script "$SCRIPT_DIR/panel_player.py" \
+    > "${TMPDIR:-/tmp}/arm_station_panel_speaker.log" 2>&1 < /dev/null &
 fi
 
 # The flashlight (D-056). flashlight_driver owns its ESP32 - the GUI never

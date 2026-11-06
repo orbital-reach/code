@@ -7,7 +7,9 @@
 > music, twice reported as the voice dimming with the music (section 7: the
 > second report found the real cause). **Not yet confirmed by ear:** that
 > fix (771a60a), and headphones taking over from the speaker. Section 4 is
-> the listening test.
+> the listening test. **Section 8, the panel's speakers (D-060), is
+> FORWARD-LOOKING:** built and rehearsed on the OptiPlex 2026-11-05, never
+> run on the panel's Pi.
 
 *Started 2026-10-13. The decision is D-033 in `station-decisions.md`; the
 topics are in `station-contracts.md` section 3.*
@@ -33,6 +35,9 @@ topics are in `station-contracts.md` section 3.*
 - **Headphones or the speaker:** everything plays to the machine's default
   output. PipeWire's WirePlumber moves it to the headphone jack when
   something is plugged in. Nothing in the station chooses.
+- **The control panel's speakers too**, where `panel.toml` has a
+  `[speaker]` table: a copy of that output goes to speakers on the panel's
+  Pi. Muting this machine mutes only this machine (section 8).
 - Songs: MP3, M4A, OGG, Opus, FLAC or WAV, up to 50 MB.
 
 ## 2. Where things live
@@ -51,6 +56,8 @@ topics are in `station-contracts.md` section 3.*
 | A sample of each voice | `~/.local/share/arm_station_voice/samples/` (First Flight's briefing and step 1) |
 | Which song when, and what a page reads | `sound/director.py` |
 | File checks, the music folder, the choice | `sound/library.py` |
+| The panel's speakers: the station's half | `panel/speaker.py`, `ros2 run arm_station panel_speaker`, log `/tmp/arm_station_panel_speaker.log` (section 8) |
+| The panel's speakers: the Pi's half | `scripts/panel_player.py`, piped to the Pi over SSH; its output in `/tmp/arm_station_panel_speaker_pi.log` |
 
 A teacher can also copy songs into the music folder with the file manager.
 The menu is refilled each time it opens, so no restart is needed. `~/.local`
@@ -391,3 +398,152 @@ WirePlumber saved:    Arm\sstation:\smusic 1.0, Arm\sstation:\svoice 1.0
 Tests hold both players to a gain, never playbin's own volume, and the
 names apart; each failed with the old behaviour put back (a copy). Not yet
 heard by the operator.
+
+## 8. The panel's speakers (D-060)
+
+*Started 2026-11-05. Built and rehearsed on the OptiPlex; **never run on
+the panel's Pi**, which was off the network that evening (`ssh: connect to
+host 192.168.0.73 port 22: No route to host`).*
+
+The music and the voice also come out of speakers plugged into the
+control panel's Pi (a Raspberry Pi 1 B+, `control-panel.md` s9). Both play;
+this machine can be muted alone.
+
+```
+sound node --> this machine's default output --> its speaker or headphones (muted or not)
+                     |  monitor: a copy, taken before the mute
+                     v
+panel_speaker (gst-launch-1.0 pulsesrc @DEFAULT_MONITOR@) --TCP 9201, raw 48 kHz 16-bit stereo--> panel_player.py on the Pi --> aplay --> its speakers
+```
+
+Nothing in the `sound` node changed: it still plays to the default output
+and owns nothing else. `panel_speaker` records only while the Pi is
+connected, so with no Pi this machine records nothing.
+
+### Switching it on
+
+On the station host, in `~/.config/arm_station/panel.toml`, beside what is
+there:
+
+```toml
+ssh_user = "pi"     # the station starts the Pi's half itself; needs this machine's SSH key on the Pi
+
+[speaker]
+port = 9201         # optional
+device = ""         # optional: an output from `aplay -L` on the Pi; empty is its default
+```
+
+`ssh_user` is the panel's own setting (D-048): it also has `panel_driver`
+start `panel_sender.py` when the panel does not answer. Without it, start
+the Pi's half by hand:
+
+```bash
+ssh pi@192.168.0.73 'python3 -u - --port 9201' < scripts/panel_player.py
+```
+
+Then close the station and open it again. `scripts/run_station.sh --check`
+says `panel speakers  : [speaker] in ...` (checked 2026-11-05, with a
+scratch `panel.toml`); without the table it says `none`, and
+`panel_speaker` is not started.
+
+To hear only the panel: mute this machine's output, from the desktop's
+sound menu or `wpctl set-mute @DEFAULT_AUDIO_SINK@ 1`.
+
+### What the logs say
+
+`/tmp/arm_station_panel_speaker.log`: connected, or not reachable (said
+once until it changes), and every 60 s `sent 59.9 s of sound in 60.0 s`.
+`/tmp/arm_station_panel_speaker_pi.log`, where the station started the Pi's
+half: a status line from the Pi every 10 s:
+
+```
+STATUS client 127.0.0.1, 192 kB/s, queue 120 ms (90-100), 0 left out, 0 doubled, 0 cut, 0 gaps, 0 underruns, player playing
+```
+
+- **left out / doubled**: one sample (1/48000 s) each, the correction for
+  the two clocks (below). Steady counts are normal.
+- **cut**: more than 1 s was waiting (the network stalled, then caught up),
+  and the queue was cut back to 120 ms. A jump in the sound.
+- **gaps**: the sound stopped coming and the queue ran dry; it fills again
+  before playing.
+- **underruns**: aplay's own report of running out. A click or a gap heard.
+
+### Two clocks
+
+This machine's sound card sets the pace the sound is recorded at, and the
+speaker's the pace it is played at. No two crystals agree exactly, so
+`panel_player.py` holds about 120 ms waiting: over 180 ms, one sample is
+left out of each 20 ms played; under 60 ms, one is played twice. That is up
+to 50 a second, so it keeps up with clocks up to about 1000 parts per
+million apart (50 / 48,000, arithmetic). How far apart these two run is
+not measured.
+
+### Measured, 2026-11-05 (the OptiPlex only)
+
+- **The copy is taken before the mute.** The station's music playing, its
+  output at `vol: 0.79 MUTED` as it was found, 3 s recorded
+  from the monitor with `pw-record` (`stream.capture.sink=true`): RMS 3623,
+  peak 14483 of 32767. Whether it is taken before the **volume** too was
+  not measured: that needed the operator's volume changed. So whether the
+  panel's planned volume pot (`control-panel.md` s3, Pot 1, which sets this
+  machine's output) reaches the panel's speakers is not known.
+- **The capture command**, `speaker.capture_command()`, read as it came:
+  first bytes 0.09 s after starting, 4.92 s of sound in 5.00 s.
+- **A 65 s rehearsal**, everything but the Pi: the real capture, the real
+  `stream()`, `panel_player.py` on this machine, and a stand-in for aplay
+  that reads at 192,000 bytes a second by the system clock.
+  `sent 59.9 s of sound in 60.0 s`; six status lines, the last five
+  `192 kB/s, queue 120 ms (90-100), 0 left out, 0 doubled, 0 cut, 0 gaps`.
+  Zero corrections in a minute does not say the clocks agree: clocks under
+  1000 ppm apart move the queue less than its 60 ms margin in 60 s.
+  `panel_player.py` used 0.61 s of CPU in those 65 s, on this x86: it says
+  nothing about the Pi 1.
+- **Tests**, `test_panel_speaker.py`. Negative controls, each on a copy of
+  `panel_player.py`, the unbroken copy run first: no clock correction
+  (both drift tests failed), no refilling after a gap (the run-dry test
+  failed), and taking part of a frame. The last passed every test at
+  first; the split-frame test now ends its sound on half a frame, a client
+  gone mid-frame, and catches it.
+
+### Not known until it runs on the Pi
+
+- **What plays the sound there.** Raspberry Pi OS 11 with the desktop;
+  whether PulseAudio runs and owns the USB speakers was not checked.
+  `aplay -L` on the Pi lists the outputs. A `device` that names the card
+  directly (`plughw:...`) can fail as busy if PulseAudio holds it: then
+  leave `device` empty.
+- **The Pi 1's one core,** shared with `panel_sender.py`. Its own status
+  line gives scans a second: compare with `panel_player.py` running and
+  not, and read `panel_player.py`'s underruns and gaps.
+- **The delay** from this machine's speaker to the panel's: 120 ms waiting,
+  aplay's 100 ms, plus the capture and the network. ESTIMATED a quarter of
+  a second or more; not measured. LISTEN turns back from STOP when this
+  machine's copy ends, so the panel goes on speaking for that long.
+
+### Power: speakers on the Pi's USB
+
+The user's speakers draw about 1 A (5 W at most; 5 W at 5 V is 1 A). From
+the Raspberry Pi documentation, not measured on this Pi: a Pi 1 B+'s four
+USB ports share 600 mA unless `max_usb_current=1` is in its
+`/boot/config.txt`, which raises it to 1.2 A and wants a 2 A supply into
+the Pi; and the B+'s red power light goes out or flickers when its supply
+sags. A sag can restart the Pi, and the panel's controls with it. Better:
+a **powered USB hub** between the Pi and the speakers, or speakers with
+their own power plug. `config.txt` is the teammate's Pi: theirs to change.
+If the speakers' USB plug is power only and the sound goes in through a
+3.5 mm plug, the Pi's own headphone jack or a USB sound adapter plays it,
+named by `device`.
+
+### Lessons (2026-11-05)
+
+- **A capture nobody reads stops at 64 KB.** `gst-launch-1.0 ... fdsink
+  fd=1` into a pipe that was read only after a 2 s sleep gave this, which
+  looks like a broken capture:
+
+  ```
+  bytes 59520 = 0.31 s; stderr: none ; exit -15
+  ```
+
+  The pipe was full and GStreamer was waiting. Read as it comes.
+- **`run_station.sh` was running** (the operator's station was open), so it
+  was written by rename: `station-gui-testing.md` s4, 2026-11-05, has why.

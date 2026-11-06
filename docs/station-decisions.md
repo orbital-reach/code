@@ -3524,9 +3524,49 @@ long for a child's double press (`double_click_s`), or 2 s wrong
 panel width at which the pair does not fit.
 
 ### D-060 · The station's sound on the panel Pi's speakers too
-*2026-11-05. Claimed here first; being built.*
+*2026-11-05. Built and rehearsed on the OptiPlex; not yet run on the panel's Pi.*
 
 The user: USB speakers on the control panel's Pi, playing the GUI's music
 and voice. Sound from both the Pi and the OptiPlex, with the OptiPlex
 muted when it should not be heard. Their speakers draw about 1 A (5 W at
-most). To be filled in as it is built.
+most). `docs/sound.md` s8 has how to switch it on and what is measured.
+
+- **A copy of the station host's output, not a second player.**
+  `panel_speaker` records the default output's monitor
+  (`@DEFAULT_MONITOR@`) with `gst-launch-1.0` and sends it raw (48 kHz,
+  16-bit, stereo: 192 kB/s) over TCP 9201 to the Pi. The `sound` node is
+  unchanged (D-033): it still decides what plays, and the Pi plays the same
+  mix at the same levels. The monitor is taken before the mute (measured),
+  so the user's "mute the OptiPlex" needs no code.
+- **Nothing decodes or is installed on the Pi.** `scripts/panel_player.py`,
+  Python 3.9's standard library only, piped in over SSH as
+  `panel_sender.py` is, by the same starter where `panel.toml` has
+  `ssh_user` (D-048), plays through `aplay`. Songs and Piper stay on the
+  OptiPlex; the Pi 1 copies bytes to its sound card.
+- **The two clocks are the Pi's to reconcile:** about 120 ms waits there,
+  and outside 60-180 ms one sample in each 20 ms is left out or doubled.
+- **Off unless `panel.toml` has `[speaker]`.** `run_station.sh` starts
+  `panel_speaker` only then, and it records only while the Pi is
+  connected.
+
+Rejected:
+
+- **PulseAudio's own network sound** (a tunnel output on the OptiPlex, its
+  TCP module on the Pi). It reconciles the clocks itself, but it changes
+  the teammate's Pi's sound setup, and the station's sound would go to the
+  tunnel, with a fallback needed whenever the Pi is off. Not tried. If
+  `panel_player.py`'s corrections are heard, it is the next thing to try.
+- **A player on the Pi fed the songs and the words** (a second `sound`
+  node there). The Pi 1 would decode songs and make the voice that the
+  OptiPlex already makes, and two players would have to keep in step. Not
+  tried.
+- **The speakers on the OptiPlex, by a long USB cable.** The simplest, and
+  still the fallback if the panel stands near enough; the user asked for
+  the Pi.
+
+**What would overturn it:** the Pi 1 unable to play and read the panel at
+once (`panel_sender.py`'s scans a second falling, or underruns in
+`panel_player.py`'s status line); the corrections heard as clicks; the
+delay between the two speakers (ESTIMATED a quarter second or more)
+bothering anyone in the trailer; the speakers' current upsetting the Pi
+(a powered hub first).

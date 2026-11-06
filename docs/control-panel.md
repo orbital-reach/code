@@ -102,7 +102,7 @@ says: the switch puts its own mode back at once.
 | Switch joint | The next joint, wrapping | Gamepad `next_joint` | None |
 | Head switch | Point down / Free aim / Stay upright, and **it holds** (user, 2026-10-15) | `/arm_teleop/set_heading_lock` (`ground-facing`, `none`, `ground-parallel`). Since 87c2bc1 a lock holds: under it nod, swing and tilt do nothing, while turn, spin and Move stay live. It drops to `none` only when the pose cannot take it, or when the arm leaves Point the head (Go home, Go to rest, One joint) | **Not re-asserted on every report**, unlike the other switches. A lock asked for outside Point the head, or before the first joint state, is refused, so send it only in Point the head. A refused lock reports its word and then `none` at once, and each try plans for up to about 120 ms inside teleop's `/joy` callback, so re-sending on every `none` loops. Send it when the switch moves, and perhaps when the arm comes back into Point the head (section 8, question 12), rate-limited. Taking a lock can be a big move by itself: from the real arm's HOME, Stay upright moves the tip about 12 cm back and 12 cm up and turns the base 27 deg (by FK, never run on the arm) |
 | Mode switch | One joint / Point the head / Assisted | `/arm_teleop/set_mode` | Assisted does not exist: there the arm holds still and the log says so. Fly the hand is retired (D-041) |
-| Pot 1 | The station host's output volume | The `sound` node owns the speakers (D-033) | A volume request the sound node applies to the output device (`wpctl set-volume @DEFAULT_AUDIO_SINK@`), never to its own streams: WirePlumber remembers stream volumes (`sound.md`) |
+| Pot 1 | The station host's output volume | The `sound` node owns the speakers (D-033) | A volume request the sound node applies to the output device (`wpctl set-volume @DEFAULT_AUDIO_SINK@`), never to its own streams: WirePlumber remembers stream volumes (`sound.md`). Whether it reaches the panel's own speakers (D-060) is not measured: `sound.md` s8 |
 | Pot 2 | Speed, in three bands with some hysteresis | Absolute buttons 15-17 (D-022) | Re-asserted after a restart, because every start is Normal. D-022 rejected a continuous slider; three bands that press absolute buttons is what it chose |
 | Pot 3 | Undecided | none | Read and published, used by nothing yet |
 | A slider (which: open) | The flashlight's brightness (the user, 2026-11-02: "there is gonna be a slider on the control panel that controls flashlight brightness") | `ControlPanel.flashlight.set_level`, the on-screen slider's own call (D-056) | Not on `/joy`: the on-screen slider holds its level and publishes `/station/flashlight/level`. Not built |
@@ -621,6 +621,23 @@ screen arm, the station's `panel_driver` received 38,397 lines in 12.8
 minutes, 50.0 a second, with none lost and none it could not read. The
 user: "at first glance, it seems to be working so far". Latency from a
 press to the arm has not been measured.
+
+### The panel's speakers (D-060, 2026-11-05: built, never run on the Pi)
+
+The station's music and voice can also play on USB speakers plugged into
+this Pi: `panel_speaker` on the station host sends a copy of what its own
+output plays, raw over TCP 9201, to `scripts/panel_player.py`, piped in
+over SSH like `panel_sender.py` (it uses no pins, so the two can run side
+by side) and writing no file. It plays through `aplay`. Switched on by a `[speaker]`
+table in `panel.toml`; `sound.md` s8 has how, and what is measured. Two
+things to know about this Pi first:
+
+- **Power.** The user's speakers draw about 1 A. The Pi 1 B+'s USB ports
+  share 600 mA by default (the Raspberry Pi documentation, not measured
+  here): use a powered USB hub, or speakers with their own plug.
+- **Its one core** also reads the panel. Whether playing sound slows
+  `panel_sender.py`'s scans is to be measured: its STATUS line, with
+  `panel_player.py` running and not.
 
 ### Lessons (2026-10-23 and 24)
 

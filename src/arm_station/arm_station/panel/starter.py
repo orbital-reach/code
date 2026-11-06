@@ -21,6 +21,10 @@ two started by mistake cannot spoil each other (`panel_sender.py`).
 The ssh, and so the sender, stops with `panel_driver`: on 2026-10-24 the
 sender was gone 1.6 s after its ssh was stopped. What the sender prints, and
 why an ssh ended, go to `${TMPDIR:-/tmp}/arm_station_panel_pi.log`.
+
+`panel_speaker` starts the Pi's half of the panel's speakers the same way
+(D-060, `panel/speaker.py`): `what` names that program in the log, and
+`remote_args` are its arguments in place of `--port <port>`.
 """
 
 import os
@@ -45,8 +49,11 @@ class SenderStarter:
     """Starts the sender over ssh when poked, and keeps one running."""
 
     def __init__(self, host, user, port, script, say, log_path=None,
-                 popen=subprocess.Popen, clock=time.monotonic):
+                 popen=subprocess.Popen, clock=time.monotonic,
+                 what='the panel program', remote_args=None):
         self.host, self.user, self.port = host, user, port
+        self.what = what
+        self.remote_args = remote_args if remote_args is not None else f'--port {port}'
         self.script = Path(script)
         self._say = say
         self.log_path = Path(log_path) if log_path is not None else pi_log_path()
@@ -60,7 +67,7 @@ class SenderStarter:
         return ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5',
                 '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=3',
                 '-o', 'StrictHostKeyChecking=accept-new',
-                f'{self.user}@{self.host}', f'python3 -u - --port {self.port}']
+                f'{self.user}@{self.host}', f'python3 -u - {self.remote_args}']
 
     def poke(self) -> None:
         """The panel's port did not answer: start a sender, if it is time."""
@@ -70,13 +77,13 @@ class SenderStarter:
             if code is None:
                 if now - self._started_at < STUCK_S:
                     return                    # still starting
-                self._say(f'the panel program on {self.host} has not answered for '
+                self._say(f'{self.what} on {self.host} has not answered for '
                           f'{STUCK_S:g} s; starting it again')
                 self.stop()
             else:
                 reason = f'ssh ended ({code}): {self._last_line() or "no output"}'
                 if reason != self._last_reason:
-                    self._say(f'the panel program on {self.host} stopped: {reason}')
+                    self._say(f'{self.what} on {self.host} stopped: {reason}')
                     self._last_reason = reason
                 self._child = None
         if self._started_at is not None and now - self._started_at < RESTART_S:
@@ -96,7 +103,7 @@ class SenderStarter:
 
     def _start(self, now) -> None:
         if self._started_at is None:
-            self._say(f'starting the panel program on {self.user}@{self.host} over ssh')
+            self._say(f'starting {self.what} on {self.user}@{self.host} over ssh')
         self._started_at = now
         with open(self.script, 'rb') as script, open(self.log_path, 'ab') as log:
             self._child = self._popen(self.command(), stdin=script, stdout=log,

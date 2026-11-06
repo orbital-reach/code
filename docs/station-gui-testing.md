@@ -1266,6 +1266,12 @@ isolated the same way, after a `ps -C python3` that said nothing was
 running. The operator's station WAS running, on the real arm: no ROS node
 is named `python3` ("Lessons from SET HOME and ARM POSES", below). Only the
 isolation kept the tests' `/joy` off the arm. Still not fixed.
+Run again 2026-11-05 (the D-060 session): `test_panel.py` and
+`test_station_launcher.py` on the shell's graph (domain 16, SUBNET) while
+the operator's station was open, then checked: neither starts a node on it
+(`test_panel.py`'s one node test sets domain 87 itself). Luck again, caught
+after, not before. The whole suite then isolated on domain 113: 2548
+passed in 106 s. Still not fixed.
 
 ### Two kills that miss a ROS node without saying so (2026-10-01)
 
@@ -3173,6 +3179,33 @@ on a name only `src/` had, until it was built (the copy-install row). And
 minutes before the installed driver knew it (the symlink row); the station
 was closed. The session's second launch change, `lidar_teleop`, was built
 first.
+
+### Lessons from the panel's speakers (2026-11-05, D-060)
+
+**A `run_station.sh` that is running reads an edit made in place.** The
+operator's station was open, from `bash .../scripts/run_station.sh`, and
+that bash held the script open (`ls -l /proc/<pid>/fd`: `255 ->
+.../scripts/run_station.sh`). Bash reads a script as it goes, and resumes
+at a byte offset, so a file rewritten in place under it runs from the
+middle of a line. Measured in a scratch folder: a 4-line script asleep on
+its third line, rewritten with one comment line added above, printed
+
+```
+./inplace.sh: line 4: bove,: command not found
+```
+
+then ran its first `echo` a second time. The same script replaced by
+rename (`os.replace`) ran as it began: the old bash keeps reading the old
+file. So `run_station.sh` (and `lib_sim_procs.sh`) were written by rename,
+the recipe CLAUDE.md gives for shared files, which keeps the mode with its
+`chmod`. The Edit tool's way of writing was not checked: do not use it on
+a script that is running.
+
+**Count what the edit says, comments included.** One gate fired on a
+miscount (`panel_player.py` three times in the new `run_station.sh` text,
+twice in its comment, expected 2) and one on the forbid-check
+`"'the panel program" not in t`, which the new default argument
+`what='the panel program'` holds. Both stopped before writing.
 
 ## 5. What the Pi actually has
 
