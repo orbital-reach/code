@@ -461,6 +461,11 @@ forever — "coming back on its own" — rather than STANDBY.
 **`/dev/v4l/by-path/` port path** and optionally its own **`image_width` and
 `image_height`**, which beat the capture launch's one size for every camera
 (since 2026-11-05: the corner cameras have no 1600x1200, `camera-pipeline.md` s7).
+Both readers ignore keys they do not know. So a station built before then
+reads the new file (the registry at `80949f2~1` loaded all six cameras,
+tried 2026-11-05), and a size misspelled in both names (`width` and
+`height`, say) is ignored too, leaving the camera at the launch's size.
+One name of the two misspelled is refused.
 
 Each camera also has a **`group`**: `cameras` (the default, the exhibit's own
 cameras, real or stand-in), `simulation` (views that exist only inside Gazebo,

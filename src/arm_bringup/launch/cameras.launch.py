@@ -137,8 +137,9 @@ def camera_options(camera, options):
     THE CAMERA'S OWN SIZE BEATS THE LAUNCH'S, because it is a fact about the
     module and the launch's is one number for every camera. The Pi's ros.env
     gives every camera 1600x1200, which the Innomaker corner cameras do not
-    have at all (gscam fails "not-negotiated"), and their 4:3 modes are crops
-    of a 16:9 view, the reverse of the Arducam (docs/camera-pipeline.md s7).
+    have at all (gst-launch-1.0 with these caps stops "not-negotiated"), and
+    their 4:3 modes are crops of a 16:9 view, the reverse of the Arducam
+    (docs/camera-pipeline.md s7).
     So the size reaches the caps filter and the calibration lookup alike.
     """
     if camera.get('image_width') and camera.get('image_height'):

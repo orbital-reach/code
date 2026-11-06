@@ -109,7 +109,7 @@ ARM_CAMERA_HEIGHT=1200
 
 then `sudo systemctl restart arm-cameras`. The journal says `picture size from ros.env: 1600x1200` (since 2026-11-05 followed by `, for each camera without its own in cameras.yaml`). Unset, the launch default (640x480) applies; both must be whole numbers or neither is used. It applies to every camera that does not give its own `image_width` and `image_height` in `cameras.yaml`. The Arducams' MJPEG modes are listed in `camera-pipeline.md` s6a.
 
-**The four corner cameras give their own: 1920x1080** (2026-11-05). They are Innomaker U20CAM-1080p-S1 modules, which have no 1600x1200 (asked for it, the stream fails `not-negotiated` and the tile reads STANDBY), and whose 4:3 modes cut the sides off; every 16:9 mode is the whole view. `camera-pipeline.md` s7 has the measurements.
+**The four corner cameras give their own: 1920x1080** (2026-11-05). They are Innomaker U20CAM-1080p-S1 modules, which have no 1600x1200 (asked for it, `gst-launch-1.0` with the launch's caps stops `not-negotiated`), and whose 4:3 modes cut the sides off; every 16:9 mode is the whole view. `camera-pipeline.md` s7 has the measurements.
 
 ### The hub's ports (2026-11-05)
 
@@ -513,6 +513,9 @@ A build is needed only for a NEW file in either package, and
 `arm_description` builds alone (`--packages-select arm_description`
 finished, the same run). Building `arm_bringup` here would mean building
 `arm_hardware` and `arm_interfaces` first, which has not been tried.
+The same error is in `demo-laptop.md` s3 with the opposite fix, build the
+whole workspace: there the station needs those packages, and here the
+camera service ran without them (15:33, below).
 
 The command that found this chained the build and the restart with `&&`, as
 section 0's line does, so the failed build also skipped the restart. Keep
@@ -532,6 +535,41 @@ logged `Scheduled restart job` at 15:33:31, the script said `running 6 camera(s)
 `front_left: publishing` at 15:33:37. Check `systemctl show -p User -p
 Restart arm-cameras` first; on a unit installed some other way this is a
 stop, not a restart.
+
+**A dry run says what the Pi will ask each camera for, and over SSH it
+needs both setups sourced (2026-11-05).** The installed `cameras.launch.py`,
+loaded by hand, gives each camera's caps and calibration file without
+opening a camera or touching the service. With nothing sourced it stops at
+an import:
+
+```
+ModuleNotFoundError: No module named 'ament_index_python'
+```
+
+and with only `/opt/ros/jazzy/setup.bash` sourced, at the registry:
+
+```
+ament_index_python.packages.PackageNotFoundError: "package 'arm_description' not found, searching: ['/opt/ros/jazzy']"
+```
+
+Sourcing `~/arm_ws/install/setup.bash` as well does it. `opts` stands in for
+the launch's arguments, with `ros.env`'s size:
+
+```bash
+ssh orbitalreach@192.168.0.246 'source /opt/ros/jazzy/setup.bash; source ~/arm_ws/install/setup.bash; cd ~/arm_ws; python3 - install/arm_bringup/share/arm_bringup/launch/cameras.launch.py' <<'PY'
+import sys, importlib.util
+spec = importlib.util.spec_from_file_location('cl', sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+opts = {'image_width': 1600, 'image_height': 1200, 'framerate': 30.0, 'camera_info_url': '', 'output_encoding': 'rgb8', 'pixel_format': 'YUYV', 'auto_exposure': 3, 'exposure_time_absolute': 157, 'exposure_dynamic_framerate': False}
+for c in m.usb_cameras():
+    p = m.camera_params(c, opts)
+    print(f"{c['id']:12s} {p['gscam_config'].split(' ! ')[1]:45s} calib={p['camera_info_url'].rsplit('/', 1)[-1] or 'none'}")
+PY
+```
+
+Run as written at 19:50 that day, it printed `wrist` and `overhead` at
+`image/jpeg,width=1600,height=1200,framerate=30/1` with
+`wrist_1600x1200.yaml` and `overhead_1600x1200.yaml`, and the four corners
+at `image/jpeg,width=1920,height=1080,framerate=30/1` with `calib=none`.
 
 **apt lists go stale and the failure names the wrong thing.** Installing `gscam`
 failed to fetch `libpciaccess-dev`, an *Ubuntu* package superseded since the lists

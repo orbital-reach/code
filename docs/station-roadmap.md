@@ -1572,7 +1572,7 @@ commit's code the same day.
       against 160) because its caption is longer, as before the fix. One width
       for every thumbnail was offered, not asked for yet
 
-### Four real corner cameras · `CONFIGURED 2026-11-05`, not yet run
+### Four real corner cameras · `CONFIGURED 2026-11-05`, one seen publishing
 
 The operator's plan is six cameras: four corners, the overhead and the arm
 camera. The Arducam's 62 degrees across was too narrow from a corner, so the
@@ -1612,7 +1612,10 @@ size failed 2 of the new tests (its unbroken copy passed all 46).
 - [ ] Calibrate each corner at 1920x1080, which also gives its field of view
       in degrees; the SIMULATION corner views assume 85.9
 - [ ] `exposure_dynamic_framerate` reads 1 on this module and nothing sets
-      it, so a dim enclosure may halve the frame rate (`camera-pipeline.md` 6a)
+      it, so a dim enclosure may halve the frame rate (`camera-pipeline.md` 6a).
+      Through ROS, `front_left` gave 17.3 fps at about 15:34 that day, where
+      `v4l2-ctl` had read 27.37-27.55 in every MJPEG mode at about 14:00;
+      why was not looked into
 
 ### Simulation views · `IN PROGRESS` 2026-09-30 (D-019)
 

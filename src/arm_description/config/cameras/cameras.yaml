@@ -97,10 +97,17 @@ cameras:
   #
   # THEIR OWN SIZE, 1920x1080, in place of the launch's one size for every
   # camera: they have no 1600x1200, the size the Pi's ros.env gives the
-  # others (gscam fails "not-negotiated"), and their 4:3 modes are CROPS, the
-  # middle 75% of the width, the reverse of the Arducam. Every 16:9 mode
-  # shows the whole view. Measured on the Pi 2026-11-05:
-  # docs/camera-pipeline.md s7.
+  # others (gst-launch-1.0 with gscam's caps stops "not-negotiated"; gscam
+  # itself was not tried at it), and their 4:3 modes are CROPS, the middle
+  # 75% of the width, the reverse of the Arducam. Every 16:9 mode shows the
+  # whole view. Measured on the Pi 2026-11-05: docs/camera-pipeline.md s7.
+  #
+  # A SIZE MISSPELLED IN BOTH NAMES IS IGNORED, NOT REFUSED. The registry
+  # and cameras.launch.py both skip keys they do not know, so `width` and
+  # `height`, or both names misspelled, leave the camera at the launch's
+  # size. One of the two misspelled is refused by the registry and skipped
+  # by the launch (both tried 2026-11-05). A test holds the four corners
+  # here to 1920x1080; it knows no other camera.
   #
   # Six cameras on purpose, against four grid slots. Two always live in the
   # thumbnail strip, which is what makes dragging one INTO the grid a thing a

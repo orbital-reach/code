@@ -457,8 +457,9 @@ five-coefficient model fits it is open.
 **What follows for the software** (built 2026-11-05): each corner camera runs
 at 1920x1080 from its own `image_width` and `image_height` in `cameras.yaml`,
 which beat the launch's one size (`cameras.launch.py`'s `camera_options`).
-Without that, the Pi's `ros.env` gives it 1600x1200 and its tile reads
-STANDBY.
+Without that, the Pi's `ros.env` gives it 1600x1200, which it does not
+have (above). A size misspelled in both names is ignored rather than
+refused, and leaves it there (`station-contracts.md`).
 
 **ESTIMATED, not tested: six cameras on one bus.** USB 2.0 gives periodic
 transfers at most 80% of a 125 us microframe, about 6000 of its 7500 bytes.

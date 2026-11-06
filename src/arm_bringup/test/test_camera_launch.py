@@ -240,8 +240,9 @@ def test_a_cameras_own_size_beats_the_launchs():
     """
     The Innomaker corners have no 1600x1200, which ros.env gives every camera.
 
-    gscam asked for a mode the camera lacks fails "not-negotiated" (measured
-    on the Pi 2026-11-05), so the camera's own size must reach the caps.
+    A pipeline with these caps, asking for a mode the camera lacks, stops
+    "not-negotiated" (gst-launch-1.0 on the Pi, 2026-11-05), so the
+    camera's own size must reach the caps.
     """
     big = dict(OPTIONS, image_width=1600, image_height=1200)
     config = cams_launch.camera_params(sized(), big)['gscam_config']
