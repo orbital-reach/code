@@ -10,6 +10,7 @@
 //
 //   LIGHT <n>   n from 0 (off) to 255 (full), the PWM duty
 //   STATE       change nothing, just report
+//   DOOR        just the door's line (D-061)
 //
 //   MAGNET ON   the electromagnet on: L298N IN1 high, IN2 low
 //   MAGNET OFF  and off: both low (D-058)
@@ -18,10 +19,12 @@
 //               off by itself (D-059); ON or OFF ends it sooner
 //
 // A LIGHT is answered with "LIGHT <n> <ms>", a MAGNET with "MAGNET ON <ms>",
-// "MAGNET OFF <ms>" or "MAGNET REVERSE <ms>", and STATE with both lines;
-// <ms> is the time since this board started, so a reset shows up as that
-// number going back. A reverse's end is said too, as "MAGNET OFF <ms>". At
-// start it prints "FLASHLIGHT BOOT" and then its state: LIGHT 0, MAGNET OFF.
+// "MAGNET OFF <ms>" or "MAGNET REVERSE <ms>", and STATE with those two lines
+// and "DOOR OPEN <ms>" or "DOOR CLOSED <ms>"; <ms> is the time since this
+// board started, so a reset shows up as that number going back. A reverse's
+// end is said too, as "MAGNET OFF <ms>", and so is every change of the door,
+// unasked. At start it prints "FLASHLIGHT BOOT" and then its state: LIGHT 0,
+// MAGNET OFF, and the door.
 //
 // Anything else is ignored, on purpose, as the magnet's firmware does: the
 // arm's Jetson, which this board may plug into, runs ModemManager, and that
@@ -33,10 +36,18 @@
 // Reversed (D-059) is IN2 high with IN1 low. This board ends a reverse
 // itself, so a lost link cannot leave it reversed; it holds plain steel just
 // as ON does, and pushes away only a magnet.
+//
+// The enclosure door (D-061): a magnetic reed switch from GPIO33 (D33) to
+// GND, read with the internal pull-up. For a switch that is closed while the
+// door's magnet is beside it, a shut door reads LOW, and an open door and a
+// cut wire both read HIGH, OPEN. A reading counts once it has held for
+// DOOR_SETTLE_MS, so the contacts' bounce is not reported.
 #include <Arduino.h>
 
 const int LIGHT_PIN = 27;
 const int MAGNET_IN1 = 25, MAGNET_IN2 = 26;
+const int DOOR_PIN = 33;
+const unsigned long DOOR_SETTLE_MS = 50;
 const int PWM_CHANNEL = 0;
 const int PWM_HZ = 20000;
 const int PWM_BITS = 8;
@@ -48,6 +59,9 @@ const int MAGNET_OFF = 0, MAGNET_ON = 1, MAGNET_REVERSE = 2;
 int level = 0;
 int magnet = MAGNET_OFF;
 unsigned long reverseUntil = 0;
+bool doorOpen = true;         // what was last said
+bool doorReading = true;      // what the pin read last
+unsigned long doorSince = 0;  // when doorReading last changed
 char line[MAX_LINE + 1];
 size_t lineLength = 0;
 bool lineTooLong = false;
@@ -85,6 +99,27 @@ void reportMagnet() {
     Serial.print("MAGNET OFF ");
   }
   Serial.println(millis());
+}
+
+void reportDoor() {
+  Serial.print(doorOpen ? "DOOR OPEN " : "DOOR CLOSED ");
+  Serial.println(millis());
+}
+
+bool readDoor() {
+  return digitalRead(DOOR_PIN) == HIGH;
+}
+
+// Say the door's state once a new reading has held for DOOR_SETTLE_MS.
+void watchDoor() {
+  bool open = readDoor();
+  if (open != doorReading) {
+    doorReading = open;
+    doorSince = millis();
+  } else if (open != doorOpen && millis() - doorSince >= DOOR_SETTLE_MS) {
+    doorOpen = open;
+    reportDoor();
+  }
 }
 
 // `prefix`, then 1 to maxDigits digits making lowest..highest; anything else
@@ -133,6 +168,9 @@ void handle(const char *command) {
   } else if (strcmp(command, "STATE") == 0) {
     report();
     reportMagnet();
+    reportDoor();
+  } else if (strcmp(command, "DOOR") == 0) {
+    reportDoor();
   }
   // Anything else is not ours: say nothing, change nothing.
 }
@@ -144,13 +182,19 @@ void setup() {
   ledcSetup(PWM_CHANNEL, PWM_HZ, PWM_BITS);
   ledcAttachPin(LIGHT_PIN, PWM_CHANNEL);
   setLevel(0);
+  pinMode(DOOR_PIN, INPUT_PULLUP);
+  delay(DOOR_SETTLE_MS);  // the pull-up charges the door's wire first
+  doorOpen = doorReading = readDoor();
+  doorSince = millis();
   Serial.begin(115200);
   Serial.println("FLASHLIGHT BOOT");
   report();
   reportMagnet();
+  reportDoor();
 }
 
 void loop() {
+  watchDoor();
   // A reverse ends here, by this board's own clock, whatever the link does.
   if (magnet == MAGNET_REVERSE && (long)(millis() - reverseUntil) >= 0) {
     setMagnet(MAGNET_OFF);

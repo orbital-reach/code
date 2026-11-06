@@ -479,7 +479,9 @@ start in off state".
 **Not run on the real board:** the firmware with REVERSE is built (compiles
 cleanly) and not flashed; the board still has the one from earlier that day,
 which ignores `MAGNET REVERSE`, so until it is flashed a double-click leaves
-the magnet ON. Flashing needs the ESP32 on the OptiPlex's USB. Tests, from
+the magnet ON. Flashing needs the ESP32 on the OptiPlex's USB. **Flashed
+2026-11-06**, with the door's firmware (D-061, `flashlight.md` s10); no
+reverse has been sent to the board yet. Tests, from
 `src/`, snap env stripped: `arm_hardware` 255 passed, 1 skipped;
 `arm_teleop` 888 passed, 1 skipped; `arm_lidar` 121 passed, 1 skipped;
 `arm_station` 2519 passed (offscreen); `arm_bringup` 77 passed. Negative

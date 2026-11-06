@@ -3574,7 +3574,45 @@ bothering anyone in the trailer; the speakers' current upsetting the Pi
 (a powered hub first).
 
 ### D-061 · The enclosure door's switch on the flashlight's ESP32
-*2026-11-06. Stub, claiming the number; filled in as it is built.*
+*2026-11-06. Built; the door read from the real board through the installed driver, not yet seen in the GUI. Nothing acts on it yet.*
 
 The user's magnetic door switch, wired to D33 of the flashlight's ESP32
-(D-056, D-058) and GND, reported by that board and shown in the GUI.
+(D-056, D-058) and GND, read by that board and shown in the MISSION LOG.
+`docs/flashlight.md` s10 has the wiring, the protocol and the evidence.
+
+- **This board, not the panel.** The user asked whether the flashlight's
+  ESP32 could read it. That board is on the Jetson's hub, on the arm's
+  plug, so it runs exactly while the real arm is on, which is the only
+  time the planned freeze (`control-panel.md` s3) has anything to stop.
+  Its firmware is ours, and D33 is free, quiet at boot, with a pull-up.
+- **A cut wire reads open.** With a switch closed while its magnet is
+  beside it, a shut door is LOW; an open door and a broken wire are HIGH.
+- **Said at each change, and asked every second.** The board says each
+  change unasked, once a reading has held 50 ms, and `flashlight_driver`
+  asks `DOOR` every second too: one change's line never arrived on
+  2026-11-06, unexplained. A `DOOR` command rather than STATE, so the
+  magnet's state is not republished every second.
+- **Three words, not a Bool.** `/station/door/state` is `OPEN`, `CLOSED`
+  or `UNKNOWN`, latched: UNKNOWN on a lost link or 3 s without the door's
+  line, so an old CLOSED never outlives the link that said it.
+- **Shown, not acted on.** THE DOOR IS OPEN (WARN) and THE DOOR IS SHUT
+  (OK) in the MISSION LOG, once per change; UNKNOWN logs nothing, since the
+  flashlight's own line says the board is not answering.
+
+Rejected:
+
+- **The control panel's Pi** (`control-panel.md` s3 and question 5 had a
+  `door` field in its STATE line). It would read the door with the arm
+  off, for L4, but it is a teammate's board and nothing of ours runs on
+  it at boot. Not tried.
+- **Asking with STATE** instead of a new `DOOR` command: every answer
+  would republish the magnet's state and the light's, once a second.
+
+**Open:** whether UNKNOWN freezes the real arm as an open door does. That
+is the safer reading, but then the flashlight's board must answer for the
+real arm to fly, and DOOR SENSOR OFF is the way round it. The freeze
+itself, DOOR SENSOR OFF and L4 wait on it.
+
+**What would overturn it:** unasked lines lost often enough to matter at
+a second's asking; the board's link through the Jetson dropping in use;
+or the door wanted with the arm off (L4 then), which is the panel's.

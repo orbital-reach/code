@@ -10,6 +10,9 @@
 > **2026-11-05: the board switches the magnet too (D-058)**: `MAGNET ON` and
 > `MAGNET OFF` in the firmware (section 3), run on the real board through
 > the drivers (`electromagnet.md` s10).
+> **2026-11-06: and reads the enclosure door's switch (D-061)**: section 10.
+> The door seen from the real board on the OptiPlex's USB, through the
+> repo's relay and the installed driver; not yet seen in the GUI.
 > Decision: D-056 in `station-decisions.md`.
 
 ## 0. Switching it on
@@ -116,14 +119,17 @@ OptiPlex, at 115200 as for the magnet. Serial at 115200, one line each way:
 |---|---|
 | `LIGHT <0-255>` | `LIGHT <n> <ms>`, the PWM duty and the board's uptime |
 | `MAGNET ON`, `MAGNET OFF` | `MAGNET ON <ms>` or `MAGNET OFF <ms>` (D-058, since 2026-11-05) |
-| `MAGNET REVERSE <1-5000>` | `MAGNET REVERSE <ms>`, then at its end, by the board's own clock, `MAGNET OFF <ms>` (D-059; built 2026-11-05, not yet flashed) |
-| `STATE` | both lines, changing nothing |
+| `MAGNET REVERSE <1-5000>` | `MAGNET REVERSE <ms>`, then at its end, by the board's own clock, `MAGNET OFF <ms>` (D-059; flashed 2026-11-06, no reverse sent to the board yet) |
+| `STATE` | all three lines, `LIGHT`, `MAGNET` and `DOOR`, changing nothing |
+| `DOOR` | `DOOR OPEN <ms>` or `DOOR CLOSED <ms>` (D-061, since 2026-11-06; section 10) |
+| (the door moving) | the same line, unasked, once a new reading has held 50 ms |
 | anything else | nothing: ModemManager may probe a new port with `AT` |
-| (at start) | `FLASHLIGHT BOOT`, then `LIGHT 0 <ms>` and `MAGNET OFF <ms>` |
+| (at start) | `FLASHLIGHT BOOT`, then `LIGHT 0 <ms>`, `MAGNET OFF <ms>` and the door's line |
 
 20 kHz, 8 bits, on GPIO27. GPIO25 and 26 are the magnet's L298N inputs,
 IN1 and IN2 (D-058, `electromagnet.md` s10): IN1 high is ON, and IN2 is
-held low. Until 2026-11-05 both were held low.
+held low. Until 2026-11-05 both were held low. GPIO33 (D33) reads the
+door's switch (D-061, section 10).
 
 **Flashed 2026-11-02, on the OptiPlex, on the second try** (the first:
 section 9), all four regions' hashes verified. Then the repo's relay, run on
@@ -360,3 +366,97 @@ test of their own.
   The fake board's `MAGNET OFF`, sent with its BOOT, had not yet been
   drained when the level, re-sent on that BOOT, arrived. Wait for every
   condition in one `run_until`; three runs after the fix, 25 passed each.
+
+## 10. The enclosure door (D-061)
+
+The user's magnetic door switch (a reed switch and its magnet) on the
+enclosure's door, wired 2026-11-06 (the user: "i think esp32 is wired as
+youve suggested"):
+
+| # | From | To |
+|---|---|---|
+| 1 | the switch, one leg | ESP32 **D33** |
+| 2 | the switch, other leg | ESP32 **GND** |
+
+D33 has no activity at boot and has an internal pull-up
+(`docs/pinouts/README.md`); it sits just above D25 on the same edge. The
+firmware reads it with that pull-up. For a long run, 10 kOhm to **3V3** and
+100 nF to GND at the board were suggested; whether they were fitted, and
+how long the wire is, are not known.
+
+**Which way round.** For a switch that is closed while its magnet is beside
+it, a shut door reads LOW (`DOOR CLOSED`), and an open door and a cut wire
+both read HIGH (`DOOR OPEN`): a broken wire shows as an open door, never as
+a shut one. On 2026-11-06 the door the user had shut read `DOOR CLOSED`, so
+the switch is that kind. The cut wire has not been tried.
+
+**The firmware** says the door at start, in STATE's answer, to `DOOR`, and
+at each change, unasked, once a new reading has held 50 ms
+(`DOOR_SETTLE_MS`), so the contacts' bounce is not reported.
+
+**The driver** (`flashlight_driver`) publishes `/station/door/state`,
+`std_msgs/String`, latched: `OPEN`, `CLOSED` or `UNKNOWN`. It asks `DOOR`
+every second as well as taking the unasked lines (why: below), and says
+UNKNOWN when the link is lost, or when the board has not said the door for
+3 s (firmware with no door does that). Nothing before the first try ends,
+as for ONLINE. **With `board = "jetson"` the door is UNKNOWN whenever the
+arm is off**: the board runs from the Jetson's hub, on the arm's plug.
+
+**The GUI** logs THE DOOR IS OPEN (WARN) and THE DOOR IS SHUT (OK) in the
+MISSION LOG, once per change. UNKNOWN logs nothing: the flashlight's NO
+CONTACT line already says the board is not answering. After an UNKNOWN the
+door is logged again when the board answers, moved or not.
+
+**Not built: what the door does.** `control-panel.md` s3 has the plan (the
+user, 2026-10-15): the real arm freezes while the door is open, the screen
+arm keeps working, DOOR SENSOR OFF behind the PIN for a broken switch, and
+L4 on the panel. Whether the board's silence (UNKNOWN) should freeze the
+real arm as an open door does is the user's to say.
+
+### Evidence (2026-11-06, the board on the OptiPlex's USB, the station closed)
+
+`esptool read-mac` gave `88:57:21:b3:5c:84` before the first flash. The
+door firmware was flashed twice, the second time with `DOOR`, all four
+regions' hashes verified each time. Read with a scratch script that opens
+the port leaving DTR and RTS alone (`electromagnet.md` s5) and drains
+until quiet before asking:
+
+- 01:33:50, STATE: `DOOR OPEN 21228`, the board 21 s up (no reset on opening).
+- A reader from 01:34:01 (`DOOR OPEN 31797`) to a few seconds after
+  01:36:39 logged no line after that. The user had shut the door before
+  asking whether it read closed. STATE at 01:36:51: `DOOR CLOSED 201665`,
+  the uptime unbroken.
+- A second reader from 01:37:15 (`DOOR CLOSED 226145`): `DOOR OPEN` at
+  01:38:34.076, `DOOR CLOSED` 01:38:39.489, `DOOR OPEN` 01:38:44.803,
+  `DOOR CLOSED` 01:38:49.719, uptimes 304547 to 320218 ms. The user was
+  asked for three cycles of open, count to 5, shut; two are in the log, and
+  how many were made is not yet confirmed.
+- The repo's relay (from `src/`), after the second flash: `RELAY READY`,
+  then `LIGHT 0`, `MAGNET OFF` and `DOOR CLOSED` at 12941 ms; each `DOOR`
+  answered 34-36 ms after it was sent (three times), STATE with three
+  lines, and exit 0 when its stdin closed.
+- The installed `flashlight_driver`, local backend, on a private domain
+  (95, localhost only) with a listener, 8 s: ONLINE at 0.21 s,
+  `/station/door/state` CLOSED at 0.31 s, and no UNKNOWN after, so the
+  board answered its `DOOR`s.
+
+Tests, from `src/`, snap env stripped: `arm_hardware` 266 passed, 1
+skipped; `arm_station` 2578 passed (offscreen). Negative controls in a
+copy, the unbroken copy run first (68 and 4 passed): the driver never
+asking `DOOR` failed `test_a_change_the_board_never_said_is_found_by_asking`;
+no UNKNOWN on a lost link failed 2; a relay dropping the door's lines
+errored 31 relay tests at their fixture; and a log that forgets an UNKNOWN
+failed `test_unknown_logs_nothing_and_the_door_is_said_again_after_it`.
+
+### A change whose line never came (unexplained)
+
+The door was shut while the first reader had the port open, and that
+reader got no `DOOR CLOSED`; the board's STATE, 12 s after the reader was
+found silent, said CLOSED, and the board had not restarted. Either the line
+was lost between the board and the reader, or the switch closed later than
+the door did, between the reader stopping and that STATE (a magnet at the
+edge of its reach could do that); nothing seen tells the two apart. The
+second reader got each of its four changes. So the driver asks every
+second as well, and a lost line costs at most about a second. If it happens
+again, send STATE at once, read the board's uptime, and ask whether anyone
+touched the door.

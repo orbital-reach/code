@@ -77,6 +77,7 @@ def relay(board):
     live.expect('RELAY READY')
     live.expect('LIGHT 0 ')
     live.expect('MAGNET OFF ')
+    live.expect('DOOR CLOSED ')
     yield live
     live.stop()
 
@@ -87,11 +88,12 @@ def test_it_says_ready_only_after_the_esp32_answered(board, relay):
 
 def test_the_first_answers_magnet_line_is_passed_on_not_lost(board, relay):
     """
-    The answer to STATE is two lines, and READY waits only for the first.
+    The answer to STATE is three lines, and READY waits only for the first.
 
-    The fixture's expect of MAGNET OFF is the check: the second line, read
-    in the same chunk as the first, was dropped until the rest of that
-    chunk was handed on (D-058). Asked once only: no STATE since.
+    The fixture's expects of MAGNET OFF and DOOR CLOSED are the check: the
+    second line, read in the same chunk as the first, was dropped until the
+    rest of that chunk was handed on (D-058). Asked once only: no STATE
+    since.
     """
     assert board.received == ['STATE']
 
@@ -119,13 +121,32 @@ def test_a_level_reaches_the_board_and_its_answer_comes_back(board, relay):
                                      'MAGNET', 'MAGNET on', 'MAGNET BOOT',
                                      'MAGNET ON 5', 'MAGNET REVERSE',
                                      'MAGNET REVERSE 0', 'MAGNET REVERSE 5001',
-                                     'MAGNET REVERSE 12345'])
+                                     'MAGNET REVERSE 12345', 'door',
+                                     'DOOR OPEN', 'DOOR 1'])
 def test_anything_else_is_refused_not_passed_on(board, relay, command):
     relay.send(command)
     relay.expect('RELAY ERROR refused')
     relay.send('STATE')
     relay.expect('LIGHT 0 ')
     assert command not in board.received
+
+
+def test_the_door_is_asked_for_and_its_answer_comes_back(board, relay):
+    relay.send('DOOR')
+    relay.expect('DOOR CLOSED ')
+    board.set_door(True, say=False)
+    relay.send('DOOR')
+    relay.expect('DOOR OPEN ')
+    assert board.received.count('DOOR') == 2
+
+
+def test_a_door_that_moves_is_passed_on_unasked(board, relay):
+    """The board says each change of the door by itself (D-061)."""
+    board.set_door(True)
+    relay.expect('DOOR OPEN ')
+    board.set_door(False)
+    relay.expect('DOOR CLOSED ')
+    assert 'DOOR' not in board.received
 
 
 def test_a_reverse_goes_through_and_its_end_comes_back(board, relay):
@@ -144,6 +165,7 @@ def test_a_reboot_is_passed_on(board, relay):
     relay.expect('FLASHLIGHT BOOT')
     relay.expect('LIGHT 0 ')
     relay.expect('MAGNET OFF ')
+    relay.expect('DOOR CLOSED ')
 
 
 def test_it_exits_when_stdin_closes(relay):

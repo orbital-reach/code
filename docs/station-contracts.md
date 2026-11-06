@@ -129,6 +129,7 @@ the twin's views (`docs/assisted-mode.md` s8).
 | `/station/flashlight/level` | `std_msgs/Float32` (0 dark to 1 full, as bright as it should LOOK) | transient-local, depth 1, **latched on purpose** | the GUI's Flashlight slider in CONTROLS (D-056); `twin_scene`'s spotlight follows it, whichever arm is flown. Not on `/joy`: the slider holds its level, where every stick centres |
 | `/station/flashlight/real_level` | `std_msgs/Float32` (the same scale) | transient-local, depth 1, **latched on purpose** | the GUI (D-056): the slider's level while `/station/arm/power` is `ON` or `ON_PARKED`, 0 otherwise; nothing before arm_power has reported. `flashlight_driver` follows it |
 | `/station/flashlight/state` | `std_msgs/String` (`ONLINE` / `OFFLINE`) | transient-local, depth 1 | `arm_hardware`'s `flashlight_driver` (D-056), only where `flashlight.toml` exists; ONLINE only once its ESP32 has answered, nothing before the first try ends. The MISSION LOG logs each change |
+| `/station/door/state` | `std_msgs/String` (`OPEN` / `CLOSED` / `UNKNOWN`) | transient-local, depth 1 | `arm_hardware`'s `flashlight_driver` (D-061): the enclosure door's switch, on the flashlight's ESP32; only where `flashlight.toml` exists. UNKNOWN when the link is lost or the board has not said the door for 3 s; nothing before the first try ends. The MISSION LOG logs OPEN and CLOSED, each change. Nothing acts on it yet |
 | `/station/sim_scene` | `std_msgs/String` (a scene's name, a file stem in `arm_gazebo/config/sim_scenes`; `''` = the twin's default world) | transient-local, depth 1, **latched on purpose** | the GUI (D-038); `arm_gazebo`'s `twin_scene` subscribes |
 | `/station/sim_scene/state` | `arm_interfaces/SceneState` (every thing's place, what is held, the goal) | transient-local, depth 1; on change and once a second; nothing while no twin runs | `twin_scene` (D-050); `block_bridge` reads it |
 | `/station/sim_scene/look` | `arm_interfaces/SceneLook` (the background, the walls, every scenery, sky, ground and grid part, and each thing's own parts) | transient-local, depth 1; only when it changes | `twin_scene` (D-050); `block_bridge` reads it for TurboWarp's stage |
@@ -431,6 +432,13 @@ shares the spotlight, whichever came last winning. `docs/flashlight.md`; held up
 `test_flashlight_driver.py`, `test_flashlight_relay.py` and `test_twin.py`'s
 spotlight section.
 
+**The enclosure door (D-061)** is read by the flashlight's ESP32 and said by
+`flashlight_driver` on `/station/door/state`. The GUI keeps its own copy of
+the topic and words (`arm_station/door.py`) and logs each change. Nothing
+acts on it yet: the real arm's freeze (`control-panel.md` s3) is not built.
+`docs/flashlight.md` s10; held up by `test_door.py`,
+`test_flashlight_driver.py` and `test_flashlight_relay.py`.
+
 ## 5. Camera contract
 
 Every camera, in every source mode, publishes the same shape. Downstream cannot tell
@@ -619,7 +627,8 @@ on the contents of config files rather than trusting them.
 | `test_gamepad.py` | the F310 layout names only semantics the contract has, in the modes that use them, and each axis it drives has an on-screen control there; every control does what the operator's layout of 2026-10-12 says, per mode and trigger layer; Fly the hand gets nothing; speed and joint steps come from what the arm reports; a held input waits to be let go after a mode or joint change; it starts off, the Logitech button switches it on and off and the MISSION LOG says so, and 0.5 s of silence lets go of everything and switches it off; and all of it reaches `/joy` only through the panel |
 | `test_panel.py` | the physical panel's wiring in `panel.yaml` is the one measured on 2026-10-23 (`control-panel.md` s9), pin for pin; every control comes out as its own index, sticks up and left positive; knobs, slider bands and the knob's clicks become held buttons; the layout does what s9's table says in each mode; T5 switches it on and off and the MISSION LOG says so; a layout naming both or neither switch is refused; the TCP link hands over whole lines, tells the Pi where the knob is on every connection, and says when it drops; and the line `panel_sender.py` writes is the one the station reads |
 | `test_flashlight.py` | the GUI's copy of the flashlight's topics and words matches `flashlight_driver.py`'s source; the slider is in CONTROLS in every mode, holds its level through relayout, release, fold and hide, and sends nothing on `/joy`; the MISSION LOG says connected and not once per change (D-056) |
-| `arm_hardware/test/test_flashlight_driver.py`, `test_flashlight_relay.py` | against a fake board on a pty: ONLINE only once it answers, OFFLINE said once; the level kept and sent again after a lost link or a restart; only the latest level sent; the relay refuses all but `LIGHT <0-255>` and `STATE`, writes nothing, parses as Python 3.8, imports nothing of the package, and puts the light out however it ends |
+| `test_door.py` | the GUI's copy of the door's topic and words matches `flashlight_driver.py`'s source; the MISSION LOG says open and shut once per change, nothing for UNKNOWN, and the door again after an UNKNOWN (D-061) |
+| `arm_hardware/test/test_flashlight_driver.py`, `test_flashlight_relay.py` | against a fake board on a pty: ONLINE only once it answers, OFFLINE said once; the level kept and sent again after a lost link or a restart; only the latest level sent; the relay refuses all but `LIGHT <0-255>`, `MAGNET ON/OFF/REVERSE`, `STATE` and `DOOR`, writes nothing, parses as Python 3.8, imports nothing of the package, and puts the light out however it ends; the door comes from the board's word, is asked for every second, and is UNKNOWN on a lost link or 3 s without it (D-061) |
 | `test_log_events.py` | station events (cameras, camera computer, mission steps) reach the MISSION LOG once each, with a time, in the real catalog's words, and never replace the summary line |
 | `test_camera_consistency.py` | `cameras.yaml` ↔ xacro camera links ↔ `view_arm.rviz` displays — **not written**, needs the simulator half |
 | `test_station_launcher.py` | the `.desktop` `Exec` path exists, and `run_station.sh --check` builds its own ROS environment under `env -i` — a desktop icon reads no `~/.bashrc` |

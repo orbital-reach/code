@@ -2927,7 +2927,8 @@ station host. `docs/electromagnet.md` s10.
 - [x] CONTROLS: the gripper's slider is OPEN and CLOSE, held, their words following the tool (D-059, 2026-11-05; offscreen and unit tests)
 - [x] CLOSE double-clicked reverses the magnet for 2 s; with the lidar, CLOSE records and OPEN pauses its cloud (D-059; unit tests)
 - [x] The magnet OFF whenever the station starts (D-058 amended, 2026-11-05)
-- [ ] The reverse's firmware flashed (the ESP32 on the OptiPlex's USB), and a double-click seen on the real magnet
+- [x] The reverse's firmware flashed (2026-11-06, with the door's, D-061)
+- [ ] A double-click seen on the real magnet
 
 ## The panel's speakers · `BUILT 2026-11-05` (D-060), never run on the Pi
 
@@ -2960,6 +2961,35 @@ The host's output muted, its copy still carried the station's music (RMS
 - [ ] The Pi 1 playing and reading the panel at once (`panel_sender.py`'s scans a second, with and without)
 - [ ] The two clocks measured, and no clicks heard
 - [ ] Whether the host's volume reaches the panel's speakers (decides the panel's Pot 1)
+
+## The enclosure door · `BUILT 2026-11-06` (D-061), shown, not acted on
+
+The user's magnetic switch on the enclosure's door, on D33 of the
+flashlight's ESP32: `flashlight_driver` says `OPEN`, `CLOSED` or `UNKNOWN`
+on `/station/door/state`, and the MISSION LOG says THE DOOR IS OPEN or THE
+DOOR IS SHUT at each change. Like the flashlight it needs `flashlight.toml`,
+and with `board = "jetson"` it reads only while the arm is on.
+`docs/flashlight.md` s10.
+
+**Evidence, on the station host 2026-11-06**, the board on the OptiPlex's
+USB (`flashlight.md` s10 has the rest):
+
+```bash
+# snap env stripped, each from its package in src/
+python3 -m pytest -q test/   # arm_hardware -> 266 passed, 1 skipped
+python3 -m pytest -v test/   # arm_station, offscreen -> 2578 passed
+```
+
+- [x] The switch wired to D33 and GND (the user, 2026-11-06)
+- [x] Decision entry, stub committed first (D-061, `d2675f3`)
+- [x] Firmware, relay, driver, the log lines; tested, with negative controls in a copy
+- [x] Flashed, and the door read from the real board through the repo's relay and the installed driver (2026-11-06)
+- [ ] Seen in the MISSION LOG from the icon
+- [ ] The cut wire reads OPEN (D33's wire pulled with the door shut)
+- [ ] Whether UNKNOWN freezes the real arm as an open door does (the user to say)
+- [ ] The real arm frozen while the door is open, the screen arm not (`control-panel.md` s3)
+- [ ] DOOR SENSOR OFF behind the PIN
+- [ ] L4 on the panel
 
 ## Open questions, not blocking P0/P1
 

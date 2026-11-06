@@ -106,7 +106,7 @@ says: the switch puts its own mode back at once.
 | Pot 2 | Speed, in three bands with some hysteresis | Absolute buttons 15-17 (D-022) | Re-asserted after a restart, because every start is Normal. D-022 rejected a continuous slider; three bands that press absolute buttons is what it chose |
 | Pot 3 | Undecided | none | Read and published, used by nothing yet |
 | A slider (which: open) | The flashlight's brightness (the user, 2026-11-02: "there is gonna be a slider on the control panel that controls flashlight brightness") | `ControlPanel.flashlight.set_level`, the on-screen slider's own call (D-056) | Not on `/joy`: the on-screen slider holds its level and publishes `/station/flashlight/level`. Not built |
-| Door sensor | L4 on, and the real arm freezes while the door is open (user, 2026-10-15); the screen arm keeps working. Works even when the panel is ignored | none | DOOR SENSOR OFF, a setting behind the PIN, switches its effect off when the sensor breaks (user, 2026-10-15). Wiring is a builder question. Call it `door`: "enclosure" already means the virtual walls (`/arm_teleop/enclosure`) |
+| Door sensor | L4 on, and the real arm freezes while the door is open (user, 2026-10-15); the screen arm keeps working. Works even when the panel is ignored | none | DOOR SENSOR OFF, a setting behind the PIN, switches its effect off when the sensor breaks (user, 2026-10-15). Wiring was a builder question; since D-061 (2026-11-06) the switch is on the flashlight's ESP32 instead, said on `/station/door/state` (`OPEN` / `CLOSED` / `UNKNOWN`) and shown in the MISSION LOG. The freeze and DOOR SENSOR OFF are not built. Call it `door`: "enclosure" already means the virtual walls (`/arm_teleop/enclosure`) |
 
 ### Outputs
 
@@ -115,7 +115,7 @@ says: the switch puts its own mode back at once.
 | L1 station host | Blinks while the host boots; solid once it is up | The panel's own firmware: blink until the station's first line, solid while lines arrive | None on the station side beyond sending lines |
 | L2 cameras | Blinks while the camera computer is waking or booting, or is up with a feed missing; solid when up and every feed is live | `/station/camera_pi/power` (`UP`, `WAKING`, `BOOTING`...) | Feed liveness on a topic: today only the GUI knows (`cameras/registry.py`) |
 | L3 arm | Solid whenever an arm is on and ready to fly, **the screen arm included** (user, 2026-10-15): `ON`, `ON_PARKED`, `ON_SCREEN`. Blinks while starting, connecting, parking or swapping; off at `OFF` | `/station/arm/power` | None |
-| L4 door | Door open | The door sensor | None |
+| L4 door | Door open | `/station/door/state` (D-061): UNKNOWN while the arm is off, since the switch's board runs from the arm's plug | None |
 | L5 help | The help latch | The help latch | None |
 | Display 1 | The time of day | The host's clock | None |
 | Display 2 | Runs from the press of START MISSION; stops at MISSION ACCOMPLISHED or on going back to the mission list (user, 2026-10-15). Until the next START MISSION it shows that last time | Only inside the GUI today (`MissionPanel`'s `step_changed(0)`, `mission_completed`, `mission_closed`) | A mission start and stop on a typed topic: the long-planned `/station/mission_event`, never built |
@@ -235,7 +235,7 @@ STATE seq=1234 key=1 tog=11010 sw1=M sw2=R js=512,498,503,511,520,509 btn=000000
 | `btn` | One character per button, 1 = held: Forward, Backward, Swing left, Swing right, Open, Close, Help, Home, Rest, Switch joint |
 | `enc` | The encoder's running count since power-up, signed. A count, not a change, so a lost line loses nothing |
 | `pot` | The three slide pots, raw ADC counts |
-| `door` | 1 = open, if the door sensor is wired to the panel |
+| `door` | 1 = open, if the door sensor is wired to the panel. It is not: D-061 puts it on the flashlight's ESP32 |
 
 At 115200 baud a line this long fits 50 a second with room to spare.
 
@@ -290,6 +290,7 @@ from the same board.
    full speed or nothing. **Answered 2026-10-23 (section 9): digital, four
    switches per stick.**
 5. Is the door sensor wired to the panel? Is the overhead teacher light?
+   **The door answered 2026-11-06 (D-061): no, to the flashlight's ESP32.**
 6. How many digits does each display have, and is there a colon?
    **Answered 2026-10-24 (the user): four each, driven by MAX7219s, and
    no colon (section 10).**

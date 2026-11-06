@@ -2,10 +2,12 @@
 A stand-in for the flashlight's ESP32 on a pseudo-terminal (firmware/flashlight).
 
 It speaks the firmware's protocol - LIGHT <0-255>, MAGNET ON, MAGNET OFF,
-MAGNET REVERSE <1-5000> and STATE in; "LIGHT <n> <ms>" and "MAGNET
-ON|OFF|REVERSE <ms>" out, STATE getting both, and a reverse ending by itself
-with "MAGNET OFF <ms>"; anything else ignored - so flashlight_relay and
+MAGNET REVERSE <1-5000>, STATE and DOOR in; "LIGHT <n> <ms>", "MAGNET
+ON|OFF|REVERSE <ms>" and "DOOR OPEN|CLOSED <ms>" out, STATE getting all
+three, a reverse ending by itself with "MAGNET OFF <ms>", and the door said
+at each change (D-061); anything else ignored - so flashlight_relay and
 flashlight_driver can be tested with no board. `device` is the path to open.
+`door=None` is a board whose firmware has no door: it says nothing about one.
 
 It is a model of firmware/flashlight/src/main.cpp, not that code: a change
 to the firmware's protocol has to be made here too.
@@ -22,7 +24,7 @@ REVERSE = re.compile(r'^MAGNET REVERSE (\d{1,4})$')
 class FakeFlashlight:
     """An ESP32 running the flashlight firmware, on a pty; `silent` never answers."""
 
-    def __init__(self, silent=False):
+    def __init__(self, silent=False, door=False):
         self.master, slave = os.openpty()
         self.device = os.ttyname(slave)
         self._slave = slave
@@ -31,6 +33,7 @@ class FakeFlashlight:
         self.magnet = False
         self.reversed = False
         self.reversals = []         # every reverse's length, in ms
+        self.door_open = door       # None: firmware from before the door
         self._reverse_timer = None
         self.received = []          # every line it was sent, in order
         self.started = time.monotonic()
@@ -53,6 +56,17 @@ class FakeFlashlight:
     def report_magnet(self):
         word = 'REVERSE' if self.reversed else 'ON' if self.magnet else 'OFF'
         self._say(f'MAGNET {word} {self._ms()}')
+
+    def report_door(self):
+        if self.door_open is not None:
+            word = 'OPEN' if self.door_open else 'CLOSED'
+            self._say(f'DOOR {word} {self._ms()}')
+
+    def set_door(self, door_open, say=True):
+        """Move the door; the firmware says so unasked, unless `say` is False."""
+        self.door_open = door_open
+        if say:
+            self.report_door()
 
     def _set_magnet(self, on, reverse_ms=None):
         if self._reverse_timer is not None:
@@ -79,6 +93,7 @@ class FakeFlashlight:
         self._say('FLASHLIGHT BOOT')
         self.report()
         self.report_magnet()
+        self.report_door()
 
     def _run(self):
         pending = b''
@@ -108,6 +123,9 @@ class FakeFlashlight:
                 elif line == 'STATE':
                     self.report()
                     self.report_magnet()
+                    self.report_door()
+                elif line == 'DOOR':
+                    self.report_door()
 
     def close(self):
         self._stop = True

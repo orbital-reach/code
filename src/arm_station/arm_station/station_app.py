@@ -376,6 +376,7 @@ def main(argv=None) -> int:
             panel.flashlight.set_real_arm(flown)
         bridge.arm_power_changed.connect(arm_flown)
         bridge.flashlight_state_changed.connect(shell.note_flashlight)
+        bridge.door_state_changed.connect(shell.note_door)
 
         # The gamepad drives the panel, never /joy itself (D-027). It is told
         # what the arm reports exactly as the panel is.

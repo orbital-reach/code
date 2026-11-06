@@ -345,6 +345,19 @@ FLASHLIGHT_DISCONNECTED:
     itself once it answers.
   manual_page: 4
 
+DOOR_OPEN:
+  title: "THE DOOR IS OPEN"
+  detail: >-
+    The door to the robot arm is open. Keep your hands out of the way while
+    the arm moves, and ask a grown-up to close it.
+  manual_page: 4
+
+DOOR_CLOSED:
+  title: "THE DOOR IS SHUT"
+  detail: >-
+    The door to the robot arm is shut.
+  manual_page: 4
+
 MISSION_STARTED:
   title: "MISSION: {mission}"
   detail: >-

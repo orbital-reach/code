@@ -29,6 +29,7 @@ from arm_station.cameras import tags as tag_views
 from arm_station.cameras import things as thing_views
 from arm_station.cameras.scene import SIM_SCENE_TOPIC
 from arm_station.control import joints as arm_joints
+from arm_station import door
 from arm_station import flashlight
 from arm_station.health import codes
 from arm_station.health.assessment import Finding
@@ -165,6 +166,9 @@ class StationBridge(QObject):
     # flashlight_driver's: ONLINE / OFFLINE (D-056). Nothing where it does
     # not run, which is wherever there is no flashlight.toml.
     flashlight_state_changed = pyqtSignal(str)
+    # The enclosure door, from the same driver: OPEN / CLOSED / UNKNOWN
+    # (D-061). Nothing where it does not run.
+    door_state_changed = pyqtSignal(str)
     # The rest pose (D-035): whether teleop has a park pose for what is
     # fitted, and what it answered SET REST POSE (cartesian_teleop's
     # PARK_RESULTS).
@@ -375,6 +379,9 @@ class StationBridge(QObject):
         self._node.create_subscription(
             String, flashlight.STATE_TOPIC,
             lambda msg: self.flashlight_state_changed.emit(str(msg.data)), LATCHED)
+        self._node.create_subscription(
+            String, door.STATE_TOPIC,
+            lambda msg: self.door_state_changed.emit(str(msg.data)), LATCHED)
         # The open mission's simulation scene (D-038). LATCHED, like the
         # song: it is state, and a twin started later has to find it.
         self._sim_scene_pub = self._node.create_publisher(String, SIM_SCENE_TOPIC, LATCHED)

@@ -11,8 +11,11 @@ import base64
 import time
 
 from arm_hardware import flashlight_relay
-from arm_hardware.flashlight_driver import (duty_for, FlashlightDriver,
-                                            OFFLINE, ONLINE, parse_light,
+from arm_hardware.flashlight_driver import (DOOR_ASK_S, DOOR_CLOSED,
+                                            DOOR_OPEN, DOOR_STALE_S,
+                                            DOOR_UNKNOWN, duty_for,
+                                            FlashlightDriver, OFFLINE, ONLINE,
+                                            parse_door, parse_light,
                                             read_config)
 from arm_hardware.magnet_driver import jetson_argv, MagnetDriver, relay_source
 from fake_flashlight import FakeFlashlight
@@ -45,6 +48,8 @@ class Driver:
         self.magnets = []
         self.node.magnet_pub.publish = \
             lambda msg: self.magnets.append(msg.data)
+        self.doors = []
+        self.node.door_pub.publish = lambda msg: self.doors.append(msg.data)
 
     def run_until(self, condition, timeout=5.0):
         end = time.monotonic() + timeout
@@ -215,6 +220,7 @@ def test_no_board_is_offline_said_once(ros):
     try:
         live.run_until(lambda: len(starts) >= 3, timeout=10.0)
         assert live.states == [OFFLINE]
+        assert live.doors == [DOOR_UNKNOWN]
         assert 'cannot open' in live.node.last_error
     finally:
         live.close()
@@ -226,6 +232,7 @@ def test_nothing_is_said_before_the_first_try_ends(ros):
     try:
         live.node.tick()
         assert live.states == []
+        assert live.doors == []
     finally:
         live.close()
         fake.close()
@@ -374,3 +381,61 @@ def test_the_real_arms_magnet_driver_reaches_the_board_end_to_end(ros, board):
         for node in (probe, forwarder, owner):
             executor.remove_node(node)
             node.destroy_node()
+
+
+# -- the enclosure door on the same board (D-061) ----------------------------
+
+
+def test_the_door_is_read_from_the_esp32s_words():
+    assert parse_door('DOOR OPEN 1234') == DOOR_OPEN
+    assert parse_door('DOOR CLOSED 5') == DOOR_CLOSED
+    assert parse_door('DOOR AJAR 5') is None
+    assert parse_door('DOOR OPEN') is None
+    assert parse_door('LIGHT 0 5') is None
+
+
+def test_the_door_comes_with_the_boards_first_answer(driver):
+    driver.run_until(lambda: driver.doors == [DOOR_CLOSED])
+
+
+def test_a_door_that_moves_is_published_each_time(driver, board):
+    driver.run_until(lambda: driver.doors == [DOOR_CLOSED])
+    board.set_door(True)
+    driver.run_until(lambda: driver.doors[-1] == DOOR_OPEN)
+    board.set_door(False)
+    driver.run_until(lambda: driver.doors[-1] == DOOR_CLOSED)
+    assert driver.doors == [DOOR_CLOSED, DOOR_OPEN, DOOR_CLOSED]
+
+
+def test_a_change_the_board_never_said_is_found_by_asking(driver, board):
+    """
+    Find a change the board never said by asking for the door.
+
+    2026-11-06: a shut door's own line never reached the reader; the
+    board's next STATE said CLOSED. So the driver asks as well.
+    """
+    driver.run_until(lambda: driver.doors == [DOOR_CLOSED])
+    board.set_door(True, say=False)
+    driver.run_until(lambda: driver.doors[-1] == DOOR_OPEN,
+                     timeout=DOOR_ASK_S * 3)
+    assert 'DOOR' in board.received
+
+
+def test_firmware_with_no_door_is_unknown(ros):
+    fake = FakeFlashlight(door=None)
+    live = Driver(backend='local', device=fake.device)
+    try:
+        live.run_until(lambda: live.node.ready)
+        live.run_until(lambda: live.doors == [DOOR_UNKNOWN],
+                       timeout=DOOR_STALE_S + 3)
+        assert live.states == [ONLINE]
+    finally:
+        live.close()
+        fake.close()
+
+
+def test_a_lost_link_makes_the_door_unknown(driver, board):
+    driver.run_until(lambda: driver.doors == [DOOR_CLOSED])
+    driver.node.link.proc.kill()
+    driver.run_until(lambda: driver.doors[-1] == DOOR_UNKNOWN)
+    assert driver.states[-1] == OFFLINE

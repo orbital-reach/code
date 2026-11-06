@@ -10,6 +10,7 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (QMainWindow, QMessageBox, QSplitter,
                              QStackedWidget, QWidget)
 
+from arm_station import door
 from arm_station import flashlight
 from arm_station.control import gamepad as gp
 from arm_station.health import codes
@@ -129,6 +130,14 @@ FLASHLIGHT_EVENTS = {
     flashlight.OFFLINE: (codes.FLASHLIGHT_DISCONNECTED, codes.WARN),
 }
 
+# The enclosure door, as the flashlight's ESP32 reads it (D-061). Open is a
+# WARN: the arm may move with a hand inside. UNKNOWN logs nothing, since the
+# flashlight's own line already says the board is not answering.
+DOOR_EVENTS = {
+    door.OPEN: (codes.DOOR_OPEN, codes.WARN),
+    door.CLOSED: (codes.DOOR_CLOSED, codes.OK),
+}
+
 
 class StationWindow(QMainWindow):
     """A window showing its splash until the stack reports ready.
@@ -194,6 +203,7 @@ class ShellController:
         self.cameras_view.panel.camera_live_changed.connect(self._log_camera)
         # What flashlight_driver last said, so a latched repeat is not logged.
         self._flashlight_state = None
+        self._door_state = None
 
         # SHUT DOWN (D-025). The arm is asked through the control panel, as
         # TURN ARM OFF asks, and the cameras through their panel's signal.
@@ -298,6 +308,21 @@ class ShellController:
             return
         self._flashlight_state = state
         self._log.note(codes.SUBSYSTEM_FLASHLIGHT, *line)
+
+    def note_door(self, state: str) -> None:
+        """The enclosure door opened or shut: to the log when it changed.
+
+        An UNKNOWN in between is remembered, so the door is logged again
+        once the board answers, even if it did not move.
+        """
+        if state not in (door.OPEN, door.CLOSED, door.UNKNOWN):
+            return
+        if state == self._door_state:
+            return
+        self._door_state = state
+        line = DOOR_EVENTS.get(state)
+        if line is not None:
+            self._log.note(codes.SUBSYSTEM_DOOR, *line)
 
     def note_code_mode(self, on: bool) -> None:
         """BLOCK CODE was switched on or off (D-050)."""

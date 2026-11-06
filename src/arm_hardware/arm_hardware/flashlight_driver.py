@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-The one owner of the flashlight's ESP32, which carries the magnet too (D-056, D-058).
+The one owner of the flashlight's ESP32: its light, magnet and door (D-056, D-058, D-061).
 
   the GUI --/station/flashlight/real_level--> flashlight_driver --> flashlight_relay
            (Float32, 0 dark to 1 full,               |              here, or on the
@@ -14,6 +14,8 @@ The one owner of the flashlight's ESP32, which carries the magnet too (D-056, D-
    (backend board;  (Bool, True = on)        MAGNET ON / OFF to the ESP32
     the real arm's <--/magnet/board/state----
     stack only)      (Bool, latched; what the ESP32 said)
+  the GUI <--/station/door/state-- flashlight_driver <-- ESP32 D33 <-- reed
+           (String OPEN / CLOSED / UNKNOWN, latched)                  switch
 
 The GUI never touches the device (station invariant): this node is the only
 thing that talks to the ESP32. ONLINE is published only once the ESP32 has
@@ -52,9 +54,19 @@ node reaches the board, it sends MAGNET OFF. Only the first: a link lost
 and found again mid-mission leaves it as it is, so a held part is not
 dropped by a network blip. A reverse (D-059) comes on
 /magnet/board/reverse, in seconds, and the board ends it by itself.
+
+**The door is what the board said within the last few seconds, or
+UNKNOWN** (D-061). The board says the door at each change, unasked, and
+this node asks it again every DOOR_ASK_S as well: on 2026-11-06 a door shut
+while a reader had the port open never reached it as a line of its own, and
+the board's next STATE said CLOSED (docs/flashlight.md). With no answer for
+DOOR_STALE_S, from firmware with no door or a link gone quiet, and whenever
+the link is lost, it is UNKNOWN. Nothing is published before the first try
+ends, as for ONLINE.
 """
 import os
 import queue
+import time
 
 from arm_hardware import flashlight_relay
 from arm_hardware.flashlight_relay import MAX_REVERSE_MS
@@ -78,6 +90,13 @@ LEVEL_TOPIC = '/station/flashlight/real_level'
 STATE_TOPIC = '/station/flashlight/state'
 ONLINE = 'ONLINE'
 OFFLINE = 'OFFLINE'
+# The enclosure door's switch, on the same board (D-061).
+DOOR_TOPIC = '/station/door/state'
+DOOR_OPEN = 'OPEN'
+DOOR_CLOSED = 'CLOSED'
+DOOR_UNKNOWN = 'UNKNOWN'
+DOOR_ASK_S = 1.0
+DOOR_STALE_S = 3.0
 
 # The slider is how bright the light LOOKS; the ESP32 takes a PWM duty. An
 # LED's duty looks brighter than it is at the low end, so the duty is the
@@ -101,6 +120,14 @@ def parse_light(line):
     words = line.split()
     if len(words) >= 2 and words[0] == 'LIGHT' and words[1].isdigit():
         return int(words[1])
+    return None
+
+
+def parse_door(line):
+    """Read DOOR_OPEN or DOOR_CLOSED from 'DOOR OPEN|CLOSED <ms>', else None."""
+    words = line.split()
+    if len(words) == 3 and words[0] == 'DOOR' and words[2].isdigit():
+        return {'OPEN': DOOR_OPEN, 'CLOSED': DOOR_CLOSED}.get(words[1])
     return None
 
 
@@ -152,6 +179,10 @@ class FlashlightDriver(Node):
                                  self.on_magnet_reverse, 10)
         # Whether the start's MAGNET OFF has gone (see the docstring).
         self.magnet_started_off = False
+        self.door_pub = self.create_publisher(String, DOOR_TOPIC, LATCHED)
+        self.door = None            # what was last published, None for nothing
+        self.door_heard = 0.0       # when the board last said the door
+        self.door_asked = 0.0       # when it was last asked
 
         self.link = None
         self.ready = False
@@ -196,6 +227,13 @@ class FlashlightDriver(Node):
         self.state_pub.publish(String(data=ONLINE if online else OFFLINE))
         self.get_logger().info(f'flashlight: {ONLINE if online else OFFLINE}')
 
+    def set_door(self, word):
+        if word == self.door:
+            return
+        self.door = word
+        self.door_pub.publish(String(data=word))
+        self.get_logger().info(f'door: {word}')
+
     def tick(self):
         """Drain the relay; send a new level; restart a link that ended."""
         if self.link is None or not self.link.alive():
@@ -204,6 +242,7 @@ class FlashlightDriver(Node):
                 self.report_error('lost the link to the ESP32; retrying')
             self.ready = False
             self.set_online(False)
+            self.set_door(DOOR_UNKNOWN)
             self.retry_ticks += 1
             period = self.get_parameter('retry_period').value
             if self.retry_ticks * TICK_S >= period:
@@ -219,6 +258,17 @@ class FlashlightDriver(Node):
                 and self.wanted != self.sent):
             if self.link.send(f'LIGHT {self.wanted}'):
                 self.sent = self.wanted
+        if self.ready:
+            self.watch_door()
+
+    def watch_door(self):
+        """Ask the board for the door now and then; UNKNOWN once it is quiet."""
+        now = time.monotonic()
+        if now - self.door_asked >= DOOR_ASK_S:
+            self.door_asked = now
+            self.link.send('DOOR')
+        if now - self.door_heard > DOOR_STALE_S:
+            self.set_door(DOOR_UNKNOWN)
 
     def drain(self):
         if self.link is None:
@@ -237,6 +287,9 @@ class FlashlightDriver(Node):
             return
         if line.startswith('RELAY READY'):
             self.ready = True
+            # The door's line comes with the answer READY waited for, so the
+            # clock starts here and the first ask waits its turn.
+            self.door_heard = self.door_asked = time.monotonic()
             self.last_error = None
             self.get_logger().info(f'flashlight: {line}')
             self.set_online(True)
@@ -255,6 +308,11 @@ class FlashlightDriver(Node):
         magnet = parse_state(line)
         if magnet is not None:
             self.magnet_pub.publish(Bool(data=magnet))
+            return
+        door = parse_door(line)
+        if door is not None:
+            self.door_heard = time.monotonic()
+            self.set_door(door)
             return
         duty = parse_light(line)
         if duty is not None and self.sent is None:
