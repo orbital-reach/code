@@ -520,6 +520,85 @@ not measured.
   a second or more; not measured. LISTEN turns back from STOP when this
   machine's copy ends, so the panel goes on speaking for that long.
 
+### Bring-up on the Pi, step by step (not done yet)
+
+For the day the Pi is on the network with the speakers plugged in. Each
+step needs only the ones before it: stop at the first that fails. Someone
+at the panel listens, told when each sound should start. Nothing is
+installed on the Pi; Ctrl-C, or closing the station, ends it.
+
+1. **Reach the Pi:** `ssh pi@192.168.0.73 true`. `No route to host` means
+   it is off, or DHCP gave it another address (no reservation yet,
+   `control-panel.md` s9).
+2. **Look, changing nothing:**
+
+   ```bash
+   ssh pi@192.168.0.73 'aplay -l; aplay -L | head -40; ps -C pulseaudio,pipewire -o pid,comm,user; vcgencmd get_throttled; cat /proc/loadavg'
+   ```
+
+   `aplay -l` should list the speakers as a card. If `pulseaudio` runs,
+   try `device` empty first: on a desktop with PulseAudio, aplay's default
+   normally goes through it (not checked on this Pi). In `get_throttled`,
+   `0x10000` set means the supply sagged since boot; whether a Pi 1 B+
+   reports that there was not checked, and its red light is the other sign.
+3. **A tone from the Pi alone,** no station and no network sound. One beep
+   on each side; add `-D <an output from step 2>` to try another:
+
+   ```bash
+   ssh pi@192.168.0.73 'speaker-test -t sine -f 440 -c 2 -l 1'
+   ```
+
+   (`speaker-test` is in alsa-utils, aplay's package.) Silence here is the
+   Pi's sound setup or the speakers' power, not D-060's code.
+4. **The Pi's half by hand,** in a terminal left open. It says
+   `panel_player: port 9201, queue 120 ms, player aplay ...`:
+
+   ```bash
+   ssh pi@192.168.0.73 'python3 -u - --port 9201' < ~/arm_ws/scripts/panel_player.py
+   ```
+
+5. **The station's half by hand, with the station closed:** an open
+   station with `[speaker]` starts its own, and the Pi takes one sender,
+   the newer winning. Add `[speaker]` to `panel.toml` (without `ssh_user`
+   for now), then in a second terminal outside VS Code (its snap variables
+   break Python here; the runs on 2026-11-05 had them removed):
+
+   ```bash
+   source /opt/ros/jazzy/setup.bash; source ~/arm_ws/install/setup.bash
+   ros2 run arm_station panel_speaker --player-script ~/arm_ws/scripts/panel_player.py
+   ```
+
+   and make a sound on the OptiPlex:
+   `pw-play ~/.local/share/arm_station_voice/samples/en_US-ljspeech-high.wav`.
+   It should come out of both. The first terminal says
+   `client <the OptiPlex's address> connected`, then `player started`.
+6. **The station starts both halves.** Stop both terminals. Put
+   `ssh_user = "pi"` in `panel.toml` as well. The station's ssh never asks
+   for a password, so first `ssh -o BatchMode=yes pi@192.168.0.73 true`
+   must work; if it does not, this machine's key is not on the Pi
+   (`ssh-copy-id` puts it there, on the teammate's Pi: ask them). Open the
+   station; its logs are `/tmp/arm_station_panel_speaker.log` and
+   `/tmp/arm_station_panel_speaker_pi.log`.
+7. **Measure what is not known,** each a line of D-060's "What would
+   overturn it":
+   - **The two clocks:** ten minutes of a mission's music, then add up
+     `doubled` minus `left out` over the Pi's status lines. Divided by the
+     seconds and by 48,000, that is how far apart the clocks run, in parts
+     per million. Steady `underruns` or `gaps` are heard as clicks.
+   - **The Pi's core:** `panel_sender.py`'s STATUS scans a second
+     (`/tmp/arm_station_panel_pi.log`) with `panel_player.py` running and
+     not, and `ssh pi@192.168.0.73 'top -bn1 | head -15'`.
+   - **The volume:** change this machine's volume while listening at the
+     panel. Whether the panel's level follows says whether Pot 1 can
+     reach it.
+   - **The power:** `vcgencmd get_throttled` again after some minutes of
+     loud music, and the Pi's red light.
+   - **The delay:** by ear, LISTEN with both speakers on.
+8. **Write it here**, dated, and tick the roadmap's boxes.
+
+To switch it off, take `[speaker]` out of `panel.toml` and reopen the
+station.
+
 ### Power: speakers on the Pi's USB
 
 The user's speakers draw about 1 A (5 W at most; 5 W at 5 V is 1 A). From

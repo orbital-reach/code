@@ -2881,6 +2881,38 @@ station host. `docs/electromagnet.md` s10.
 - [x] The magnet OFF whenever the station starts (D-058 amended, 2026-11-05)
 - [ ] The reverse's firmware flashed (the ESP32 on the OptiPlex's USB), and a double-click seen on the real magnet
 
+## The panel's speakers · `BUILT 2026-11-05` (D-060), never run on the Pi
+
+The station's music and voice on USB speakers at the control panel's Pi as
+well as on the station host: a copy of the host's output, sent to the Pi.
+Mute the host to hear only the panel. Off until the station host's
+`panel.toml` has a `[speaker]` table. How to switch it on, the bring-up
+steps for the Pi, and what is measured: `docs/sound.md` s8. Design: D-060.
+
+**Evidence, on the station host 2026-11-05**, the Pi not reachable
+(`No route to host`), so everything but the Pi:
+
+```bash
+# snap env stripped, ROS isolated on domain 113, from src/arm_station
+python3 -m pytest -q test/   # 2548 passed; test_panel_speaker.py is 28 of them
+```
+
+The host's output muted, its copy still carried the station's music (RMS
+3623). A 65 s rehearsal through the real capture: 59.9 s of sound sent in
+60.0 s, the queue at 90-100 ms, no corrections or gaps. The installed
+`panel_speaker` connected, and left no GStreamer behind on SIGTERM.
+
+- [x] Decision entry, stub committed first (D-060, `d09b4f4`)
+- [x] Both halves, `run_station.sh`, the reaper's list, tests (`fb7105f`); built into install 2026-11-05
+- [x] Muting the host leaves the panel's copy playing (measured)
+- [ ] The speakers' plugs: one USB cable, or USB power and a 3.5 mm plug (the user to say)
+- [ ] Their power: a powered USB hub, or their own plug (about 1 A, against the Pi 1 B+'s 600 mA)
+- [ ] `sound.md` s8 bring-up, steps 1-5: a tone from the Pi, then the host's sound on it
+- [ ] Step 6: `ssh_user` and `[speaker]` in the OptiPlex's `panel.toml`, heard from the icon
+- [ ] The Pi 1 playing and reading the panel at once (`panel_sender.py`'s scans a second, with and without)
+- [ ] The two clocks measured, and no clicks heard
+- [ ] Whether the host's volume reaches the panel's speakers (decides the panel's Pot 1)
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN
