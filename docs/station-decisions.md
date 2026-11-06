@@ -3626,3 +3626,11 @@ the one nearest the arm grows louder and clearer as the arm comes close;
 scanning it plays the sound in full while the card is open, and after the
 card closes it stays quiet until it is scanned again. An Options switch,
 off by default, mutes every object's sound. Simulation first.
+
+### D-063 · The adaptive gripper, a fifth tool in the TOOL dropdown
+*2026-11-06. Stub, claiming the number; filled in as it is built.*
+
+The user bought Elephant Robotics' Adaptive Gripper for the myCobot 280 and
+asked for everything to be ready before it arrives: the screen arm and the
+twin carrying it, its own entry among the tools, and its control, so that it
+can be plugged in and used.
