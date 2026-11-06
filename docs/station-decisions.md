@@ -3616,3 +3616,13 @@ itself, DOOR SENSOR OFF and L4 wait on it.
 **What would overturn it:** unasked lines lost often enough to matter at
 a second's asking; the board's link through the Jetson dropping in use;
 or the door wanted with the arm off (L4 then), which is the panel's.
+
+### D-062 · Sounds on tagged objects: faint once seen, louder near the arm, full on the card
+*2026-11-06. Stub, claiming the number; filled in as it is built.*
+
+A teammate's idea, the user's rules: a teacher's object may carry a sound.
+Once a camera has seen its tag it plays faint and muffled, under static;
+the one nearest the arm grows louder and clearer as the arm comes close;
+scanning it plays the sound in full while the card is open, and after the
+card closes it stays quiet until it is scanned again. An Options switch,
+off by default, mutes every object's sound. Simulation first.
