@@ -10,6 +10,8 @@
 > **2026-11-05: the magnet is on the flashlight's ESP32 now (D-058), and that
 > board switched the real magnet on and off (section 10, EMPIRICAL); not yet
 > from the icon on the real arm.**
+> Its two buttons and 2 s reverse (D-059) are built and tested; the
+> reverse's firmware is not yet on the board.
 > Decision: D-037 in `station-decisions.md`, and D-058.
 
 **2026-11-02: this board is the flashlight's now (D-056).** The ESP32
@@ -423,3 +425,37 @@ until its controls restart.
 drops cleanly at OFF; how warm it gets; the station from the icon with
 Magnet the TOOL on the real arm. With the lidar's CP2102N on the same
 Jetson, `device = "auto"` refuses (`flashlight.md` s7): name the port.
+
+### Two buttons, a reverse, and OFF at the start (D-059, 2026-11-05)
+
+The user asked for the gripper's slider in CONTROLS to become two buttons,
+OPEN and CLOSE, and for the magnet: pressed once for ON, once for OFF, and
+CLOSE double-clicked to "send a repelling pulse for.. 2 seconds". Told that
+a reversed magnet holds plain steel just as ON does and pushes away only a
+magnet, the user kept 2 s. And: "when station boots up, magnet should always
+start in off state".
+
+- **The buttons** hold the gripper axis while pressed, so for the magnet a
+  press is a click: CLOSE is ON, OPEN is OFF. With the magnet fitted they
+  say Magnet on and Magnet off, and Magnet on is lit from `/magnet/state`.
+- **The reverse**: two pushes to close within 0.4 s, no open between, and
+  `magnet_teleop` asks on `/magnet/reverse` for 2 s. `magnet_driver` (board)
+  passes it to `flashlight_driver` on `/magnet/board/reverse`, which sends
+  `MAGNET REVERSE 2000`; the firmware sets IN1 low and IN2 high, answers
+  `MAGNET REVERSE <ms>`, and after 2 s by its own clock goes off and answers
+  `MAGNET OFF <ms>`. `/magnet/state` is true while reversed: it is powered,
+  and holds steel. At most 5000 ms, refused above by the relay and the
+  firmware both.
+- **OFF at the start**: `flashlight_driver` sends MAGNET OFF the first time
+  it reaches the board (D-058, amended), never on a later reconnect.
+
+**Not run on the real board:** the firmware with REVERSE is built (compiles
+cleanly) and not flashed; the board still has the one from earlier that day,
+which ignores `MAGNET REVERSE`, so until it is flashed a double-click leaves
+the magnet ON. Flashing needs the ESP32 on the OptiPlex's USB. Tests, from
+`src/`, snap env stripped: `arm_hardware` 255 passed, 1 skipped;
+`arm_teleop` 888 passed, 1 skipped; `arm_lidar` 121 passed, 1 skipped;
+`arm_station` 2519 passed (offscreen); `arm_bringup` 77 passed. Negative
+controls in a copy, each unbroken copy run first: without the start's OFF,
+without the double-click, without the cloud's pause, and with a hold button
+that does not let go when the panel folds, each failed its test.

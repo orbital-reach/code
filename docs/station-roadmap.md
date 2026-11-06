@@ -2873,6 +2873,10 @@ station host. `docs/electromagnet.md` s10.
 - [ ] The voltage at the magnet's leads, a part dropped at OFF, how warm it gets
 - [x] The board on a powered hub on the Jetson, the hub on the arm's plug, and run through it by ssh as the station does (2026-11-05, `electromagnet.md` s10)
 - [ ] From the icon: Magnet as the TOOL on the real arm, switched by Open / close
+- [x] CONTROLS: the gripper's slider is OPEN and CLOSE, held, their words following the tool (D-059, 2026-11-05; offscreen and unit tests)
+- [x] CLOSE double-clicked reverses the magnet for 2 s; with the lidar, CLOSE records and OPEN pauses its cloud (D-059; unit tests)
+- [x] The magnet OFF whenever the station starts (D-058 amended, 2026-11-05)
+- [ ] The reverse's firmware flashed (the ESP32 on the OptiPlex's USB), and a double-click seen on the real magnet
 
 ## Open questions, not blocking P0/P1
 

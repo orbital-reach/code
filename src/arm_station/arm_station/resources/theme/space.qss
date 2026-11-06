@@ -614,7 +614,7 @@ QComboBox#modeBox QAbstractItemView {
     selection-background-color: $accent_dim;
 }
 
-QPushButton#virtualButton, QPushButton#virtualSwitch {
+QPushButton#virtualButton, QPushButton#virtualSwitch, QPushButton#virtualHold {
     background-color: $panel_light;
     color: $text;
     border: 1px solid $border;
@@ -623,17 +623,20 @@ QPushButton#virtualButton, QPushButton#virtualSwitch {
     font-size: 14px;
 }
 
-QPushButton#virtualButton:hover, QPushButton#virtualSwitch:hover {
+QPushButton#virtualButton:hover, QPushButton#virtualSwitch:hover,
+QPushButton#virtualHold:hover {
     border: 1px solid $accent;
 }
 
-QPushButton#virtualButton:pressed { background-color: $accent_dim; }
+QPushButton#virtualButton:pressed, QPushButton#virtualHold:pressed {
+    background-color: $accent_dim;
+}
 
 /* A choice row's buttons (controls.ChoiceRow). */
 QPushButton#virtualSwitch[choice="true"] { padding: 6px 4px; }
 
 /* Lit means THE ARM SAYS SO - never the click. See controls.py. */
-QPushButton#virtualSwitch[lit="true"] {
+QPushButton#virtualSwitch[lit="true"], QPushButton#virtualHold[lit="true"] {
     background-color: $accent_dim;
     color: $text;
     border: 1px solid $accent;

@@ -11,14 +11,23 @@ button, the keyboard's f, r and v, and a gamepad's trigger all work with no
 new /joy index and no change to any input:
 
   button 14  gripper_toggle   ON if the magnet is off, OFF if it is on
-  axis 9     gripper          pushed to close (-): ON; to open (+): OFF
+  axis 9     gripper          pushed to close (-): ON; to open (+): OFF;
+                              to close twice in double_click_s: REVERSE
 
 Close means ON because closing is how a gripper takes hold. The axis acts
-once per push, as the toggle does per press, so holding it does not repeat:
-it acts again once it has come back near zero, or at once when pushed to the
-other side. The user, 2026-11-05: held and swung from one side to the
-other, the second side did nothing until it was let go, because no reading
-had landed near zero on the way across.
+once per push, as the toggle does per press (axis_push.py), so the station's
+OPEN and CLOSE buttons, which hold it while pressed (D-059), are pressed once
+for ON and once for OFF.
+
+**Close twice quickly reverses it** (D-059): a second push to close within
+double_click_s (0.4 s) of the first, with no push to open between, asks
+magnet_driver for a reverse of reverse_s seconds (2), after which the board
+leaves it off. The first push has switched it ON already: waiting to see
+whether a second comes would hold up every ON. The user chose 2 s after
+being told a reversed magnet holds plain steel just as ON does and pushes
+away only a magnet. Block code cannot set it off by accident: it pushes only
+while the magnet is not yet what it asks for (blocks/runner.py, _Magnet), so
+never to close twice without an open between.
 
 Only one of this node and gripper_teleop runs, whichever the fitted tool
 needs, so the two never both answer button 14.
@@ -32,20 +41,27 @@ Rules, following gripper_teleop's where a magnet has the same question:
     falls back to this node's last command before any report has come.
   - stale /joy needs no rule: nothing here is a rate that could latch.
 """
+import time
+
 from arm_teleop.assist import GRIP_CLOSE, GRIP_OPEN, GRIPPER_COMMAND_TOPIC
+from arm_teleop.axis_push import AxisPushes, CLOSE, OPEN
 from arm_teleop.gripper_teleop import AXIS_GRIPPER, BUTTON_GRIPPER_TOGGLE
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from sensor_msgs.msg import Joy
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Float32, String
 
-# The axis acts when pushed past ACT and re-arms back inside REARM, so a
-# trigger resting near a threshold cannot chatter; past ACT on the other
-# side, it acts at once.
-AXIS_ACT = 0.5
-AXIS_REARM = 0.2
+# Two pushes to close this close together reverse the magnet (D-059): the
+# usual desktop double-click time, ESTIMATED to suit a child's double press.
+DOUBLE_CLICK_S = 0.4
+# How long a reverse lasts: the user's 2 s (2026-11-05). The board ends any
+# reverse by itself, and refuses one over 5 s (firmware/flashlight).
+REVERSE_S = 2.0
+# magnet_driver's (arm_hardware), named here because nothing in this
+# package imports that one; test_magnet_teleop.py holds the two together.
+REVERSE_TOPIC = '/magnet/reverse'
 
 
 class MagnetTeleop(Node):
@@ -65,10 +81,15 @@ class MagnetTeleop(Node):
         # Assisted mode's grasp step (D-053), as gripper_teleop takes it:
         # 'close' is the magnet ON, 'open' OFF.
         self.create_subscription(String, GRIPPER_COMMAND_TOPIC, self._on_command, 10)
+        self.declare_parameter('double_click_s', DOUBLE_CLICK_S)
+        self.declare_parameter('reverse_s', REVERSE_S)
+        self.reverse_pub = self.create_publisher(Float32, REVERSE_TOPIC, 10)
         self.reported = None       # what the ESP32 last said, or None
         self.commanded = False     # what this node last asked for
         self.halted = False
-        self.axis_side = 0         # -1 close or +1 open: acted this push
+        self.axis = AxisPushes()
+        self.last_close = None     # when the last push to close began
+        self.clock = time.monotonic
         self.prev_buttons = []
         self.get_logger().info(
             f'magnet_teleop: /joy button {BUTTON_GRIPPER_TOGGLE} toggles, '
@@ -92,17 +113,36 @@ class MagnetTeleop(Node):
                 if len(msg.axes) > AXIS_GRIPPER else 0.0)
 
         if now and not was:
+            self.last_close = None
             current = self.reported if self.reported is not None \
                 else self.commanded
             self._send(not current)
 
-        if abs(axis) <= AXIS_REARM:
-            self.axis_side = 0
-        elif abs(axis) >= AXIS_ACT:
-            side = -1 if axis < 0.0 else 1
-            if side != self.axis_side:
-                self.axis_side = side
-                self._send(side < 0)
+        push = self.axis.feed(axis)
+        if push == CLOSE:
+            self._close_pushed()
+        elif push == OPEN:
+            self.last_close = None
+            self._send(False)
+
+    def _close_pushed(self):
+        """ON, or the second of two quick pushes to close: REVERSE (D-059)."""
+        now = self.clock()
+        window = float(self.get_parameter('double_click_s').value)
+        if self.last_close is not None and now - self.last_close <= window:
+            self.last_close = None
+            self._reverse()
+            return
+        self.last_close = now
+        self._send(True)
+
+    def _reverse(self):
+        seconds = float(self.get_parameter('reverse_s').value)
+        if self.halted:
+            self.get_logger().warning('HALTED - magnet REVERSE ignored')
+            return
+        self.reverse_pub.publish(Float32(data=seconds))
+        self.get_logger().info(f'magnet REVERSE for {seconds:g} s')
 
     def _on_command(self, msg: String):
         if msg.data in (GRIP_CLOSE, GRIP_OPEN):

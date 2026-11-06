@@ -291,6 +291,65 @@ class VirtualSwitch(ControlMixin, QPushButton):
         self.fired.emit(self.control.semantic)
 
 
+class HoldButton(ControlMixin, QPushButton):
+    """A button that holds its axis at the control's value while pressed.
+
+    The gripper's OPEN and CLOSE (D-059): held, the jaws move; the magnet's
+    and the lidar's nodes read the axis as one push (arm_teleop's
+    axis_push.py), so for them a press is a click. `held(True)` on press,
+    `held(False)` on release, and on `release()`, which the panel calls
+    whenever it lets go of everything, so a relayout, a fold or a hidden
+    panel never leaves the axis held. Lit like a switch, from the latched
+    state the fitted tool names, never from the click.
+    """
+
+    held = pyqtSignal(bool)
+
+    def __init__(self, control, parent=None):
+        super().__init__(control, control.label, parent)
+        self.setObjectName('virtualHold')
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setMinimumHeight(BUTTON_HEIGHT)
+        self._held = False
+        self._lit = False
+        self.setProperty('lit', False)
+        self.pressed.connect(lambda: self._set_held(True))
+        self.released.connect(lambda: self._set_held(False))
+
+    @property
+    def is_held(self) -> bool:
+        return self._held
+
+    def _set_held(self, held: bool) -> None:
+        if held == self._held:
+            return
+        self._held = held
+        self.held.emit(held)
+
+    def release(self) -> None:
+        """Let go, as a release of the mouse would."""
+        if self.isDown():
+            self.setDown(False)
+        self._set_held(False)
+
+    def hideEvent(self, event):                                  # noqa: N802
+        self.release()
+        super().hideEvent(event)
+
+    @property
+    def lit(self) -> bool:
+        return self._lit
+
+    def set_lit(self, lit: bool) -> None:
+        lit = bool(lit)
+        if lit == self._lit:
+            return
+        self._lit = lit
+        self.setProperty('lit', lit)
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+
 class ChoiceRow(ControlMixin, QWidget):
     """Several buttons, one lit at a time. The heading lock, and the speed.
 
@@ -481,6 +540,8 @@ def build(control, contract=None, parent=None):
         return VirtualSlider(control, parent=parent)
     if control.kind == sch.KIND_BUTTON:
         return VirtualButton(control, parent)
+    if control.kind == sch.KIND_HOLD:
+        return HoldButton(control, parent)
     if control.kind == sch.KIND_SWITCH:
         return VirtualSwitch(control, parent)
     if control.kind == sch.KIND_CHOICE:

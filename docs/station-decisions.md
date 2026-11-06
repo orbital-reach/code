@@ -3445,13 +3445,80 @@ with a board of its own.
 unreliable; the group wanting the reverse pulse, which D26 already reaches
 (firmware only), or a variable strength, which needs ENA wired to a pin.
 
-### D-059 · The gripper's control as two buttons, whatever the tool
-*2026-11-05. Claimed here first; being built.*
+**Amended 2026-11-05 (the user: "when station boots up, magnet should
+always start in off state").** The first time `flashlight_driver` reaches
+the board after it starts, which is when the station starts, it sends
+MAGNET OFF. Only the first: a link lost and found again mid-mission leaves
+the magnet as it is, so a held part is not dropped by a network blip.
+`test_flashlight_driver.py` holds both.
 
-The user: make the gripper's "Open and close" slider in CONTROLS two
-buttons, for every tool. The gripper's are held to open or close; the
-magnet's are pressed once for ON and once for OFF, and CLOSE double-clicked
-reverses it for 2 s (chosen after being told a reversed magnet holds plain
-steel and pushes away only a magnet); with the lidar, CLOSE adds scans to
-the 3D cloud and OPEN pauses it. The words change with the tool. To be
-filled in as it is built.
+### D-059 · The gripper's control as two buttons, whatever the tool
+*2026-11-05. Built, tested (unit tests, the CONTROLS panel offscreen) and in
+`install/`. Not yet seen from the icon. The magnet's reverse needs the board
+flashed again, with the ESP32 on the OptiPlex's USB: not done yet, and until
+it is, the board ignores the reverse. `docs/electromagnet.md` s10,
+`docs/lidar.md` (Record and pause).*
+
+The user: "in the gui, can we make the "gripper activate" control two
+buttons rather than a slider? for all grippers? buttons must be held to
+open/close gripper. but simply needs to be pressed once to activate magnet
+and once to deactivate magnet (double clicking close for the magnet one
+should send a repelling pulse for.. 2 seconds?). also, maybe for lidar,
+presing one starts accepting input from lidar and the other disables
+input?"
+
+**Decided:**
+- **OPEN and CLOSE, each held.** A scheme kind of its own, `hold`: a button
+  that holds an axis at its value while pressed (+1 OPEN, -1 CLOSE, the
+  gripper axis), and lets go on release, a fold, a relayout or a hidden
+  panel, as a stick does. It replaces the gripper's slider in all four
+  modes, where the slider was, one above the other in a box of their own.
+- **Nothing downstream changed for the gripper, or for the magnet's on and
+  off.** The buttons hold axis 9 as the physical panel's Open and Close
+  already did: `gripper_teleop` reads it as a rate, `magnet_teleop` as one
+  push per side (`axis_push.py`). So a press of CLOSE is ON and a press of
+  OPEN is OFF, from the screen, the panel, a gamepad or block code alike.
+- **The words follow the tool flown** (`/station/arm/tool`): Open and
+  Close; Magnet off and Magnet on; Pause scan and Record scan, as the user
+  picked from a preview. CLOSE is lit from `/magnet/state` or
+  `/lidar/cloud/recording`.
+- **CLOSE double-clicked reverses the magnet for 2 s**, then it is off: two
+  pushes to close within 0.4 s (the usual desktop double-click time,
+  ESTIMATED to suit a child), with no push to open between. The user chose
+  2 s after being told that a reversed magnet holds plain steel just as ON
+  does and pushes away only a magnet; a short release kick was offered.
+  `magnet_teleop` asks on `/magnet/reverse` (seconds), so every input has
+  it; the firmware's `MAGNET REVERSE <ms>`, at most 5000, is ended by the
+  board's own clock, so a lost link cannot leave it reversed. The stand-in
+  shows it as on for 2 s; the magnet's own board (backends jetson, local)
+  cannot reverse and drops it.
+- **With the lidar, CLOSE records its 3D cloud and OPEN pauses it.** A new
+  `lidar_teleop` reads the same controls (and SCAN THE ROOM, which
+  records: a room scan into a paused cloud would keep nothing) and asks on
+  `/lidar/cloud/record`; `cloud_builder` keeps nothing while paused, keeps
+  what it has, and goes on showing the live slice and the beams. It starts
+  recording, as it always did.
+
+**Rejected:**
+- The pair in the button column: it pushed the column 11-24 px past the
+  panel's 299 px at the station's 1260 x 350 (offscreen, 2026-11-05), and a
+  scroll bar came on.
+- The double-click told apart in the GUI: only the screen's buttons would
+  have had it.
+- Waiting to see whether a second click comes before switching ON: every ON
+  0.4 s late.
+- The short release kick instead of 2 s (offered, above).
+
+**Known consequences:** a double-click is ON for up to 0.4 s, then reversed
+for 2 s, then off; on plain steel the part is held throughout. Point the
+head's controls now need 896 px of width before they scroll sideways, from
+892 (offscreen, in 4 px steps), and fit beside the buttons at the station's
+width by 7 px. Until the board is flashed with the reverse, a double-click
+leaves the magnet ON. Block code cannot set a reverse off: it pushes only
+while the magnet is not yet what it asks for (`blocks/runner.py`, read
+2026-11-05).
+
+**What would overturn it:** the operator finding 0.4 s too short or too
+long for a child's double press (`double_click_s`), or 2 s wrong
+(`reverse_s`); a tool whose control is neither a rate nor a switch; a
+panel width at which the pair does not fit.

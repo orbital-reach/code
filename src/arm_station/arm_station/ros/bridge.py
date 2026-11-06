@@ -147,6 +147,10 @@ class StationBridge(QObject):
     tool_changed = pyqtSignal(str)
     # The tool on the real arm's flange, the TOOL dropdown's (D-057).
     fitted_tool_changed = pyqtSignal(str)
+    # What the magnet's driver says it is (/magnet/state), and whether the
+    # lidar's cloud is recording: what lights CLOSE for each (D-059).
+    magnet_changed = pyqtSignal(bool)
+    lidar_recording_changed = pyqtSignal(bool)
     # (axes, buttons) from the gamepad's reader (D-027). Raw: what each
     # index means is the gamepad layout's business, not the bridge's.
     gamepad_received = pyqtSignal(list, list)
@@ -257,6 +261,14 @@ class StationBridge(QObject):
         self._node.create_subscription(
             String, '/station/arm/fitted_tool',
             lambda msg: self.fitted_tool_changed.emit(str(msg.data)), LATCHED)
+        # Both latched by their nodes, the arm flown's (D-059).
+        self._node.create_subscription(
+            Bool, '/magnet/state',
+            lambda msg: self.magnet_changed.emit(bool(msg.data)), LATCHED)
+        self._node.create_subscription(
+            Bool, '/lidar/cloud/recording',
+            lambda msg: self.lidar_recording_changed.emit(bool(msg.data)),
+            LATCHED)
 
         # The gamepad, as game_controller_node reads it - on its own topic,
         # never /joy: the panel is the one /joy publisher and the gamepad

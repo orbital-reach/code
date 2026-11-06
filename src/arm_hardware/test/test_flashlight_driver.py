@@ -246,12 +246,46 @@ def test_the_light_goes_out_when_the_driver_stops(ros, board):
 
 
 def test_the_boards_magnet_answer_is_published(driver, board):
-    driver.run_until(lambda: driver.magnets == [False])
+    # The first answer's, then the answer to the start's OFF.
+    driver.run_until(lambda: driver.magnets == [False, False])
     driver.magnet(True)
     driver.run_until(lambda: board.magnet and driver.magnets[-1] is True)
     driver.magnet(False)
     driver.run_until(lambda: not board.magnet and driver.magnets[-1] is False)
-    assert driver.magnets == [False, True, False]
+    assert driver.magnets == [False, False, True, False]
+
+
+def test_the_station_starts_with_the_magnet_off(ros, board):
+    """The user, 2026-11-05: "magnet should always start in off state"."""
+    board.magnet = True             # left on by the last station
+    live = Driver(backend='local', device=board.device)
+    try:
+        live.run_until(lambda: not board.magnet)
+        assert board.received.count('MAGNET OFF') == 1
+    finally:
+        live.close()
+
+
+def test_a_link_found_again_leaves_the_magnet_as_it_is(driver, board):
+    """Only the station's start switches it off: a blip must not drop a part."""
+    driver.node.set_parameters([Parameter('retry_period', value=0.2)])
+    driver.magnet(True)
+    driver.run_until(lambda: board.magnet)
+    driver.node.link.proc.kill()
+    driver.run_until(lambda: driver.states[-1] == OFFLINE)
+    driver.run_until(lambda: driver.states[-1] == ONLINE, timeout=10.0)
+    assert board.magnet is True
+    assert board.received.count('MAGNET OFF') == 1, board.received
+
+
+def test_a_reverse_goes_to_the_board_and_is_capped_at_its_five_seconds(driver,
+                                                                       board):
+    driver.node.on_magnet_reverse(Float32(data=0.2))
+    driver.run_until(lambda: board.reversals == [200] and not board.magnet
+                     and driver.magnets[-1] is False)
+    assert True in driver.magnets[2:]       # REVERSE, said as on
+    driver.node.on_magnet_reverse(Float32(data=9.0))
+    driver.run_until(lambda: board.reversals == [200, 5000])
 
 
 def test_a_magnet_command_before_the_link_is_up_is_dropped_not_kept(ros,
@@ -274,10 +308,11 @@ def test_a_board_that_restarts_is_not_sent_the_magnet_again(driver, board):
     driver.run_until(lambda: board.magnet)
     driver.level(1.0)
     board.reboot()
-    # The light comes back, as above; the magnet stays off, and says so.
-    driver.run_until(lambda: board.level == 255)
+    # The light comes back, as above; the magnet stays off, and says so -
+    # its line can arrive just after the light's level has gone back.
+    driver.run_until(lambda: board.level == 255
+                     and driver.magnets[-1] is False)
     assert board.magnet is False
-    assert driver.magnets[-1] is False
     assert board.received.count('MAGNET ON') == 1, board.received
 
 
@@ -327,7 +362,8 @@ def test_the_real_arms_magnet_driver_reaches_the_board_end_to_end(ros, board):
         raise AssertionError(f'not true within {timeout} s')
 
     try:
-        spin_until(lambda: owner.ready and heard == [False])
+        spin_until(lambda: owner.ready and heard and heard[-1] is False
+                   and 'MAGNET OFF' in board.received)
         # Until discovery matches the two, magnet_driver drops and says so.
         spin_until(lambda: forwarder.board_pub.get_subscription_count() > 0)
         command.publish(Bool(data=True))

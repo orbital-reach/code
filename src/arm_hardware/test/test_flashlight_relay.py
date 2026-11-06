@@ -117,13 +117,24 @@ def test_a_level_reaches_the_board_and_its_answer_comes_back(board, relay):
 @pytest.mark.parametrize('command', ['AT+CMEE=1', 'LIGHT 256', 'LIGHT -1',
                                      'LIGHT', 'LIGHT 12 3', 'ON', 'OFF',
                                      'MAGNET', 'MAGNET on', 'MAGNET BOOT',
-                                     'MAGNET ON 5'])
+                                     'MAGNET ON 5', 'MAGNET REVERSE',
+                                     'MAGNET REVERSE 0', 'MAGNET REVERSE 5001',
+                                     'MAGNET REVERSE 12345'])
 def test_anything_else_is_refused_not_passed_on(board, relay, command):
     relay.send(command)
     relay.expect('RELAY ERROR refused')
     relay.send('STATE')
     relay.expect('LIGHT 0 ')
     assert command not in board.received
+
+
+def test_a_reverse_goes_through_and_its_end_comes_back(board, relay):
+    """The board ends a reverse by its own clock, and says MAGNET OFF."""
+    relay.send('MAGNET REVERSE 300')
+    relay.expect('MAGNET REVERSE ')
+    assert board.reversals == [300]
+    relay.expect('MAGNET OFF ', timeout=2.0)
+    assert board.magnet is False
 
 
 def test_a_reboot_is_passed_on(board, relay):

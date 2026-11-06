@@ -116,6 +116,7 @@ OptiPlex, at 115200 as for the magnet. Serial at 115200, one line each way:
 |---|---|
 | `LIGHT <0-255>` | `LIGHT <n> <ms>`, the PWM duty and the board's uptime |
 | `MAGNET ON`, `MAGNET OFF` | `MAGNET ON <ms>` or `MAGNET OFF <ms>` (D-058, since 2026-11-05) |
+| `MAGNET REVERSE <1-5000>` | `MAGNET REVERSE <ms>`, then at its end, by the board's own clock, `MAGNET OFF <ms>` (D-059; built 2026-11-05, not yet flashed) |
 | `STATE` | both lines, changing nothing |
 | anything else | nothing: ModemManager may probe a new port with `AT` |
 | (at start) | `FLASHLIGHT BOOT`, then `LIGHT 0 <ms>` and `MAGNET OFF <ms>` |

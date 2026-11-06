@@ -19,7 +19,7 @@ from fake_esp32 import FakeEsp32
 import pytest
 import rclpy
 from rclpy.parameter import Parameter
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, Float32
 
 
 @pytest.fixture
@@ -73,6 +73,8 @@ def test_states_are_read_from_the_esp32s_words():
     assert parse_state('MAGNET ON 1234') is True
     assert parse_state('MAGNET OFF 0') is False
     assert parse_state('MAGNET BOOT') is None
+    # Reversed is powered: it holds plain steel as on does (D-059).
+    assert parse_state('MAGNET REVERSE 77') is True
     assert parse_state('RELAY READY /dev/ttyUSB0') is None
 
 
@@ -124,6 +126,60 @@ def test_board_backend_with_no_owner_drops_the_command(ros):
     try:
         live.node.on_command(Bool(data=True))
         assert sent == [] and live.states == []
+    finally:
+        live.close()
+
+
+def spin_for(node, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        rclpy.spin_once(node, timeout_sec=0.02)
+
+
+def test_fake_backend_shows_a_reverse_as_on_then_off(ros):
+    """What a reversed magnet does to plain steel: holds it, then lets go."""
+    live = Driver(backend='fake')
+    try:
+        live.node.on_reverse(Float32(data=0.2))
+        assert live.states == [True]
+        spin_for(live.node, 0.6)
+        assert live.states == [True, False]
+    finally:
+        live.close()
+
+
+def test_fake_backend_command_during_a_reverse_ends_it(ros):
+    live = Driver(backend='fake')
+    try:
+        live.node.on_reverse(Float32(data=0.3))
+        live.node.on_command(Bool(data=True))
+        spin_for(live.node, 0.6)
+        assert live.states == [True, True]
+    finally:
+        live.close()
+
+
+def test_board_backend_passes_a_reverse_on(ros):
+    live = Driver(backend='board')
+    sent = []
+    live.node.board_reverse_pub.get_subscription_count = lambda: 1
+    live.node.board_reverse_pub.publish = lambda msg: sent.append(msg.data)
+    try:
+        live.node.on_reverse(Float32(data=2.0))
+        assert sent == [2.0] and live.states == []
+        live.node.board_reverse_pub.get_subscription_count = lambda: 0
+        live.node.on_reverse(Float32(data=2.0))
+        assert sent == [2.0]
+    finally:
+        live.close()
+
+
+def test_the_magnets_own_board_cannot_reverse_so_it_is_dropped(ros):
+    live = Driver(backend='local', device='/dev/no-such-magnet',
+                  retry_period=60.0)
+    try:
+        live.node.on_reverse(Float32(data=2.0))
+        assert live.states == []
     finally:
         live.close()
 

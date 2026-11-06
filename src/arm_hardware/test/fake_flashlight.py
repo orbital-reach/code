@@ -1,10 +1,11 @@
 """
 A stand-in for the flashlight's ESP32 on a pseudo-terminal (firmware/flashlight).
 
-It speaks the firmware's protocol - LIGHT <0-255>, MAGNET ON, MAGNET OFF and
-STATE in; "LIGHT <n> <ms>" and "MAGNET ON|OFF <ms>" out, STATE getting both;
-anything else ignored - so flashlight_relay and flashlight_driver can be
-tested with no board. `device` is the path to open.
+It speaks the firmware's protocol - LIGHT <0-255>, MAGNET ON, MAGNET OFF,
+MAGNET REVERSE <1-5000> and STATE in; "LIGHT <n> <ms>" and "MAGNET
+ON|OFF|REVERSE <ms>" out, STATE getting both, and a reverse ending by itself
+with "MAGNET OFF <ms>"; anything else ignored - so flashlight_relay and
+flashlight_driver can be tested with no board. `device` is the path to open.
 
 It is a model of firmware/flashlight/src/main.cpp, not that code: a change
 to the firmware's protocol has to be made here too.
@@ -15,6 +16,7 @@ import threading
 import time
 
 LIGHT = re.compile(r'^LIGHT (\d{1,3})$')
+REVERSE = re.compile(r'^MAGNET REVERSE (\d{1,4})$')
 
 
 class FakeFlashlight:
@@ -27,6 +29,9 @@ class FakeFlashlight:
         self.silent = silent
         self.level = 0
         self.magnet = False
+        self.reversed = False
+        self.reversals = []         # every reverse's length, in ms
+        self._reverse_timer = None
         self.received = []          # every line it was sent, in order
         self.started = time.monotonic()
         self._stop = False
@@ -46,12 +51,30 @@ class FakeFlashlight:
         self._say(f'LIGHT {self.level} {self._ms()}')
 
     def report_magnet(self):
-        self._say(f'MAGNET {"ON" if self.magnet else "OFF"} {self._ms()}')
+        word = 'REVERSE' if self.reversed else 'ON' if self.magnet else 'OFF'
+        self._say(f'MAGNET {word} {self._ms()}')
+
+    def _set_magnet(self, on, reverse_ms=None):
+        if self._reverse_timer is not None:
+            self._reverse_timer.cancel()
+            self._reverse_timer = None
+        self.magnet, self.reversed = on, reverse_ms is not None
+        if reverse_ms is not None:
+            self.reversals.append(reverse_ms)
+            self._reverse_timer = threading.Timer(reverse_ms / 1000.0,
+                                                  self._end_reverse)
+            self._reverse_timer.daemon = True
+            self._reverse_timer.start()
+
+    def _end_reverse(self):
+        self.magnet, self.reversed = False, False
+        self._reverse_timer = None
+        self.report_magnet()
 
     def reboot(self):
         """Restart as seen from outside: BOOT, then dark with the magnet off."""
         self.level = 0
-        self.magnet = False
+        self._set_magnet(False)
         self.started = time.monotonic()
         self._say('FLASHLIGHT BOOT')
         self.report()
@@ -75,7 +98,12 @@ class FakeFlashlight:
                     self.level = int(match.group(1))
                     self.report()
                 elif line in ('MAGNET ON', 'MAGNET OFF'):
-                    self.magnet = line == 'MAGNET ON'
+                    self._set_magnet(line == 'MAGNET ON')
+                    self.report_magnet()
+                elif (REVERSE.match(line)
+                      and 1 <= int(REVERSE.match(line).group(1)) <= 5000):
+                    # Powered, as ON is, until the board's own clock ends it.
+                    self._set_magnet(True, int(REVERSE.match(line).group(1)))
                     self.report_magnet()
                 elif line == 'STATE':
                     self.report()
@@ -83,6 +111,8 @@ class FakeFlashlight:
 
     def close(self):
         self._stop = True
+        if self._reverse_timer is not None:
+            self._reverse_timer.cancel()
         for fd in (self._slave, self.master):
             try:
                 os.close(fd)

@@ -528,10 +528,18 @@ def test_the_on_screen_stick_moves_with_the_real_one(station):
     assert widget_for(panel, 'head_turn').value == (-1.0, 0.5)
 
 
-def test_a_slider_moves_with_the_bumpers(station):
+def test_the_bumpers_hold_the_gripper_and_show_its_button_pressed(station,
+                                                                   contract):
+    """Its slider moved with them until D-059; OPEN shows pressed now."""
     panel, _, _, send, _, _ = station
-    send(lb=1)
-    assert widget_for(panel, 'gripper').value == 1.0
+    axes, _ = send(lb=1)
+    assert axes[axis(contract, 'gripper')] == 1.0
+    opened = next(w for w in panel.widgets if w.control.kind == sch.KIND_HOLD
+                  and w.control.value == 1.0)
+    assert opened.isDown()
+    axes, _ = send()
+    assert axes[axis(contract, 'gripper')] == 0.0
+    assert not opened.isDown()
 
 
 def test_an_idle_gamepad_leaves_a_finger_alone(station, contract):

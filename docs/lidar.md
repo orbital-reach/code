@@ -442,6 +442,18 @@ Before D-054 the unticked Step & scan box kept every scan, moving or not;
 `~/.config/arm_station/lidar_scan_mode`; an old `lidar_step_mode` file is
 read once, on as Semi-auto and off as Manual.
 
+### Record and pause (D-059, 2026-11-05)
+
+With the lidar fitted, the gripper's OPEN and CLOSE in CONTROLS say Pause
+scan and Record scan (the user: "presing one starts accepting input from
+lidar and the other disables input"). `arm_teleop`'s `lidar_teleop` reads
+them, as `magnet_teleop` does with the magnet fitted, and asks on
+`/lidar/cloud/record`; `cloud_builder` says which on
+`/lidar/cloud/recording`, latched, which lights Record scan. Paused, no scan
+is added and the cloud is kept; the live slice and the beams go on. It
+starts recording, as it always did, and SCAN THE ROOM records too. Tested
+only in unit tests (`test_lidar_teleop.py`, `test_cloud_builder.py`).
+
 **Why a menu.** The first build put a dropdown, SCAN THE ROOM and CLEAR
 SCAN on the ARM VIEW's title row. Measured offscreen in the theme at
 1280x800, without SWITCH TO SIMULATION showing (which adds about 197 px,

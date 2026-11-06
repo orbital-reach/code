@@ -23,7 +23,8 @@ drift and the next session believes the wrong one.
 | Sound | `/station/sound/music` latched; `/station/sound/say`, `/station/sound/stop` requests — D-033 |
 | Calling the teacher | `/station/attention` (`std_msgs/Bool`), latched, true while MISSION ACCOMPLISHED shows — D-034 |
 | The arm hitting something | `/arm/contact` (`arm_interfaces/ArmContact`), latched, from `mycobot_bridge` — D-036 |
-| The magnet end effector | `/magnet/command` (`std_msgs/Bool`, true = on) from `magnet_teleop`; `/magnet/state` (`std_msgs/Bool`), latched, the ESP32's own word, from `magnet_driver` — D-037 |
+| The magnet end effector | `/magnet/command` (`std_msgs/Bool`, true = on) and `/magnet/reverse` (`std_msgs/Float32`, seconds; D-059) from `magnet_teleop`; `/magnet/state` (`std_msgs/Bool`), latched, the ESP32's own word, from `magnet_driver` — D-037. On the real arm `magnet_driver` hands both to `flashlight_driver` on `/magnet/board/command`, `/magnet/board/reverse` and `/magnet/board/state` — D-058 |
+| The lidar's cloud, recording or paused | `/lidar/cloud/record` (`std_msgs/Bool`, true = record) from `lidar_teleop`; `/lidar/cloud/recording` (`std_msgs/Bool`), latched, from `cloud_builder` — D-059 |
 | A mission's simulation scene | `/station/sim_scene` (`std_msgs/String`, a scene's name; `''` = the default), latched, from the GUI; the twin's `twin_scene` builds it — D-038 |
 
 ---
@@ -403,7 +404,8 @@ arrives only through `/joy`; `magnet_driver`, the one owner of the magnet's
 ESP32, publishes `/magnet/state`, transient-local, **only from the board's
 own answers**. Nothing on it means no answer yet, which is not the same as
 off. On mock hardware and in Gazebo its `fake` backend echoes the command.
-Not consumed by the GUI yet. Since D-057 `twin_scene` reads it (a magnet
+Since D-059 the GUI reads it to light CLOSE (Magnet on), and since D-057
+`twin_scene` reads it (a magnet
 that is on picks the simulation's blocks up; nothing heard counts as off)
 and so does `block_bridge` ("turn the magnet on" is done when it says so).
 `arm_power`, the power node, publishes one
@@ -411,6 +413,12 @@ and so does `block_bridge` ("turn the magnet on" is done when it says so).
 parked and before the stack stops, and listens for `/magnet/state` to say
 so (D-037). `docs/electromagnet.md` section 7; held up by
 `test_magnet_teleop.py`, `test_magnet_driver.py` and `test_magnet_relay.py`.
+`/magnet/reverse` (`std_msgs/Float32`, seconds, D-059) is `magnet_teleop`'s
+too, for CLOSE double-clicked; the board ends a reverse by its own clock,
+and `/magnet/state` is true while it lasts. On the real arm (D-058)
+`magnet_driver` hands commands and reverses to `flashlight_driver`, the
+shared ESP32's one owner, on `/magnet/board/command` and
+`/magnet/board/reverse`, and passes `/magnet/board/state` on.
 
 **The flashlight (D-056)** is the GUI's, not `/joy`'s: it moves nothing, and
 its slider holds its level. `/station/flashlight/level` is the slider's,

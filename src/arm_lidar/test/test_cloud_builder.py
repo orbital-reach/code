@@ -382,6 +382,7 @@ def bare_node(cb, buffer, still=True, fresh=True):
     node.beam_period_s, node.beams_sent_at = 0.2, None
     node.said_full = False
     node.still_only = True
+    node.recording, node.recording_pub = True, FakePub()
     logger = FakeLogger()
     node.get_logger = lambda: logger
     node.get_clock = lambda: types.SimpleNamespace(
@@ -393,6 +394,30 @@ def test_a_still_scan_is_kept_where_the_lidar_is(cb):
     node = bare_node(cb, FakeBuffer((0.2, 0.0, 0.3)))
     node.on_scan(scan((0, 1.0)))
     assert np.allclose(node.cloud.array(), [[1.2, 0.0, 0.3]])
+
+
+def test_paused_nothing_is_added_and_what_is_there_is_kept(cb):
+    """D-059: OPEN with the lidar fitted pauses; the slice still shows."""
+    from std_msgs.msg import Bool
+    node = bare_node(cb, FakeBuffer((0.0, 0.0, 0.0)))
+    node.on_scan(scan((0, 1.0)))
+    node.on_record(Bool(data=False))
+    node.on_scan(scan((90, 1.0)))
+    assert np.allclose(node.cloud.array(), [[1.0, 0.0, 0.0]])
+    assert len(node.live_pub.sent) == 2 and len(node.beams_pub.sent) >= 1
+    node.on_record(Bool(data=True))
+    node.on_scan(scan((90, 1.0)))
+    assert len(node.cloud.array()) == 2
+
+
+def test_record_and_pause_are_said_on_the_latched_topic(cb):
+    from std_msgs.msg import Bool
+    node = bare_node(cb, FakeBuffer((0.0, 0.0, 0.0)))
+    node.on_record(Bool(data=False))
+    node.on_record(Bool(data=False))
+    node.on_record(Bool(data=True))
+    assert [m.data for m in node.recording_pub.sent] == [False, False, True]
+    assert node.recording is True
 
 
 def test_a_scan_while_moving_is_shown_live_but_not_kept(cb):

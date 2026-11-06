@@ -46,8 +46,15 @@ KIND_JOINT_PICKER = 'joint_picker'
 # assisted mode's "Going to" (2026-10-30, the operator: "show next and
 # previous waypoint buttons, along with current target").
 KIND_READOUT = 'readout'
+# A button that holds one axis at `value` while it is pressed, and lets it go
+# on release (D-059): the gripper's OPEN and CLOSE, which replaced its slider.
+# An axis to the contract, so it lives under a mode, and drawn where the
+# slider was, with the sticks: holds next to each other share one box. Its
+# words, and the latched state that lights it, can follow the tool on the
+# arm (`tool_labels`, `tool_lit_by`, keyed by the TOOL's word).
+KIND_HOLD = 'hold'
 
-AXIS_KINDS = (KIND_JOYSTICK, KIND_SLIDER)
+AXIS_KINDS = (KIND_JOYSTICK, KIND_SLIDER, KIND_HOLD)
 BUTTON_KINDS = (KIND_BUTTON, KIND_SWITCH, KIND_CHOICE)
 # Kinds that fill a whole row of the button grid.
 FULL_ROW_KINDS = (KIND_CHOICE, KIND_JOINT_PICKER)
@@ -57,6 +64,7 @@ KINDS = AXIS_KINDS + BUTTON_KINDS + (KIND_JOINT_PICKER, KIND_READOUT)
 ARITY = {
     KIND_JOYSTICK: 2,
     KIND_SLIDER: 1,
+    KIND_HOLD: 1,
     KIND_BUTTON: 1,
     KIND_SWITCH: 1,
     KIND_CHOICE: None,
@@ -86,11 +94,24 @@ class Control:
     danger: bool = False
     # What a readout shows (KIND_READOUT only).
     shows: str = ''
+    # KIND_HOLD only: the axis value held while pressed, and per tool the
+    # words and the latched state that lights it, as (tool, text) pairs.
+    value: float = 0.0
+    tool_labels: tuple = ()
+    tool_lit_by: tuple = ()
 
     @property
     def semantic(self) -> str:
         """The only semantic, for the kinds that have exactly one."""
         return self.semantics[0]
+
+    def label_for(self, tool) -> str:
+        """The words for `tool` (the TOOL's word), else the label."""
+        return dict(self.tool_labels).get(tool, self.label)
+
+    def lit_for(self, tool):
+        """The latched state that lights it with `tool` fitted, or None."""
+        return dict(self.tool_lit_by).get(tool)
 
 
 @dataclass(frozen=True)
@@ -170,12 +191,42 @@ def _parse_control(raw, where, problems):
         problems.append(f'{where}: a readout must say what it shows')
         return None
 
+    value, tool_labels, tool_lit_by = 0.0, (), ()
+    if kind == KIND_HOLD:
+        value = raw.get('value')
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or value == 0 or abs(value) > 1):
+            problems.append(
+                f'{where}: a hold needs a value from -1 to 1, not 0')
+            return None
+        tool_labels = _pairs(raw.get('tool_labels'), 'tool_labels', where,
+                             problems)
+        tool_lit_by = _pairs(raw.get('tool_lit_by'), 'tool_lit_by', where,
+                             problems)
+        if tool_labels is None or tool_lit_by is None:
+            return None
+
     return Control(kind=kind,
                    semantics=tuple(semantics),
                    label=str(raw.get('label', '')),
                    lit_by=raw.get('lit_by'),
                    danger=bool(raw.get('danger', False)),
-                   shows=shows if kind == KIND_READOUT else '')
+                   shows=shows if kind == KIND_READOUT else '',
+                   value=float(value),
+                   tool_labels=tool_labels,
+                   tool_lit_by=tool_lit_by)
+
+
+def _pairs(raw, name, where, problems):
+    """A mapping of words to words as sorted (key, value) pairs, or None."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) and k and v
+            for k, v in raw.items()):
+        problems.append(f'{where}: {name} must map tool words to words')
+        return None
+    return tuple(sorted(raw.items()))
 
 
 def from_dict(data, contract=None) -> Scheme:

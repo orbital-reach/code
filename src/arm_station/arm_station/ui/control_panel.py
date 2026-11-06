@@ -25,6 +25,16 @@ controls off the screen and nothing to let go of. `set_collapsed` goes through
 `release_all` for exactly that reason, and `test_collapsing_releases_the_sticks`
 pins it.
 
+**The gripper's control is two buttons, OPEN and CLOSE** (D-059), each
+holding the gripper axis while pressed, so a release, a fold or a relayout
+lets it go as it does a stick. They sit where its slider was, one above the
+other in a box of their own: in the button column they pushed it 11-24 px
+past the panel's 299 px, measured offscreen at the station's 1260 x 350
+(2026-11-05), and a scroll bar came on. Their words follow the tool on the arm
+(`set_tool`, from /station/arm/tool): Open and Close for the gripper,
+Magnet off and Magnet on, Pause scan and Record scan; and CLOSE is lit from
+the state its tool names (`set_state`: magnet_on, lidar_recording).
+
 **Laid out like a game controller** (2026-10-20, the operator found the old
 one "like all the buttons were just dumped in the panel"). The sticks and
 sliders sit on the left, in groups - a stick and the slider straight after
@@ -164,6 +174,10 @@ BUTTON_COLUMNS = 2
 # fit their words; wider and Point the head's sticks no longer fit beside it
 # in the station's default window.
 BUTTONS_WIDTH = 350
+# The gripper's OPEN and CLOSE (D-059): wide enough for their longest words,
+# "Record scan", lit and so bold, which measured 118 px offscreen in the
+# station's theme (2026-11-05). test_control_panel.py checks every one.
+HOLD_WIDTH = 124
 UNLIMITED_WIDTH = 16777215     # QWIDGETSIZE_MAX
 ZONE_SPACING = 12
 # The least space between two groups of sticks; more is shared out evenly.
@@ -207,16 +221,33 @@ def _cell(widget, label=None) -> QWidget:
 
 def _groups(widgets) -> list:
     """The sticks and sliders, grouped: a slider straight after a stick is
-    that stick's. Anything else is a group of its own."""
+    that stick's, and hold buttons next to each other are one group (D-059).
+    Anything else is a group of its own."""
     groups = []
     for widget in widgets:
         kind = widget.control.kind
         if (kind == sch.KIND_SLIDER and groups and len(groups[-1]) == 1
                 and groups[-1][0].control.kind == sch.KIND_JOYSTICK):
             groups[-1].append(widget)
+        elif (kind == sch.KIND_HOLD and groups
+                and groups[-1][-1].control.kind == sch.KIND_HOLD):
+            groups[-1].append(widget)
         else:
             groups.append([widget])
     return groups
+
+
+def _hold_column(widgets) -> QWidget:
+    """Hold buttons one above the other, as wide as their longest words."""
+    column = QWidget()
+    column.setObjectName('controlCell')
+    layout = QVBoxLayout(column)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(10)
+    for widget in widgets:
+        layout.addWidget(widget)
+    column.setFixedWidth(HOLD_WIDTH)
+    return column
 
 
 def _button_rows(widgets) -> list:
@@ -278,6 +309,14 @@ class ControlPanel(QFrame):
         self._widgets = []
         # semantic -> the widgets lit from a latched state topic.
         self._switches = {}
+        # The latest of every latched state, for a widget drawn after it came:
+        # the hold buttons, whose state changes with the tool (D-059).
+        self._lit_states = {}
+        # The hold buttons drawn now, the one holding each axis, and the tool
+        # on the arm, which says their words (D-059).
+        self._holds = []
+        self._holding = {}
+        self._tool = None
         self._choices = []
         self._pickers = []
         self._readouts = {}
@@ -513,8 +552,27 @@ class ControlPanel(QFrame):
 
     def set_state(self, semantic: str, on: bool) -> None:
         """Light a switch from a latched state topic. Never from a click."""
+        self._lit_states[semantic] = bool(on)
         for widget in self._switches.get(semantic, ()):
             widget.set_lit(on)
+        for widget in self._holds:
+            if widget.control.lit_for(self._tool) == semantic:
+                widget.set_lit(on)
+
+    @property
+    def tool(self):
+        return self._tool
+
+    def set_tool(self, tool) -> None:
+        """The tool on the arm (/station/arm/tool): the hold buttons' words."""
+        self._tool = tool or None
+        for widget in self._holds:
+            self._dress_hold(widget)
+
+    def _dress_hold(self, widget) -> None:
+        widget.setText(widget.control.label_for(self._tool))
+        key = widget.control.lit_for(self._tool)
+        widget.set_lit(bool(key) and self._lit_states.get(key, False))
 
     def set_choice(self, semantic) -> None:
         """Light one button of its choice row, from the arm's reported state.
@@ -704,6 +762,16 @@ class ControlPanel(QFrame):
     def _on_axis(self, widget, value: float) -> None:
         self._frame.set_axis(widget.semantic_name, value, self._mode)
 
+    def _on_hold(self, widget, held: bool) -> None:
+        """Hold the axis at the button's value; let go only if it still has it."""
+        semantic = widget.control.semantic
+        if held:
+            self._holding[semantic] = widget
+            self._frame.set_axis(semantic, widget.control.value, self._mode)
+        elif self._holding.get(semantic) is widget:
+            del self._holding[semantic]
+            self._frame.set_axis(semantic, 0.0, self._mode)
+
     def _on_joint_picked(self, name: str) -> None:
         # Centre the sticks first: a jog held while the selection moves would
         # carry straight on into the NEW joint, which nobody asked for.
@@ -739,6 +807,11 @@ class ControlPanel(QFrame):
                 widget.set_value(-left.pop(first, -x), left.pop(second, y))
             elif kind == sch.KIND_SLIDER and widget.control.semantic in left:
                 widget.set_value(left.pop(widget.control.semantic))
+            elif kind == sch.KIND_HOLD and widget.control.semantic in left:
+                # Shown pressed while the gamepad holds its value (D-059);
+                # the value itself goes into the frame below.
+                widget.setDown(left[widget.control.semantic]
+                               == widget.control.value)
         for semantic, value in left.items():
             self._frame.set_axis(semantic, value, self._mode)
 
@@ -778,6 +851,7 @@ class ControlPanel(QFrame):
         for widget in self._widgets:
             if hasattr(widget, 'release'):
                 widget.release()
+        self._holding = {}
         if self._frame is not None:
             self._frame.clear_axes()
 
@@ -817,6 +891,7 @@ class ControlPanel(QFrame):
         self.release_all()
         self._widgets = []
         self._switches = {}
+        self._holds = []
         self._choices = []
         self._pickers = []
         self._readouts = {}
@@ -892,6 +967,17 @@ class ControlPanel(QFrame):
             row = QHBoxLayout(box)
             row.setContentsMargins(10, 10, 10, 8)
             row.setSpacing(10)
+            if group[0].control.kind == sch.KIND_HOLD:
+                # Their own words are on them: no caption under. Narrower
+                # sides than a stick's box: at the default 10, Point the head
+                # needed 908 px before it scrolled sideways, against 892
+                # with the slider; at 4, 896 (offscreen, in 4 px steps,
+                # 2026-11-05).
+                row.setContentsMargins(4, 10, 4, 8)
+                row.addWidget(_cell(_hold_column(group)))
+                self.sticks_layout.addWidget(box)
+                self.sticks_layout.addStretch(1)
+                continue
             for widget in group:
                 if widget.control.kind == sch.KIND_JOINT_PICKER:
                     widget.setMinimumWidth(JOINT_PICKER_WIDTH)
@@ -930,6 +1016,10 @@ class ControlPanel(QFrame):
                 if family & set(widget.semantics):
                     widget.set_chosen(semantic)
             self._choices.append(widget)
+        elif control.kind == sch.KIND_HOLD:
+            widget.held.connect(lambda on, w=widget: self._on_hold(w, on))
+            self._holds.append(widget)
+            self._dress_hold(widget)
         elif control.kind == sch.KIND_READOUT:
             widget.setText(self._readout_texts.get(control.shows, ''))
             self._readouts.setdefault(control.shows, []).append(widget)

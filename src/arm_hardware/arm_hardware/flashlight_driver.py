@@ -45,12 +45,21 @@ after a lost link or a restart (the board comes back OFF, and says so); and
 the magnet is left as it is when this node stops. Only magnet_driver on its
 board backend sends these, and only the real arm's stack runs that, so the
 arm on the screen never reaches the real magnet.
+
+**But the station starts with it OFF** (the user, 2026-11-05: "when station
+boots up, magnet should always start in off state"): the first time this
+node reaches the board, it sends MAGNET OFF. Only the first: a link lost
+and found again mid-mission leaves it as it is, so a held part is not
+dropped by a network blip. A reverse (D-059) comes on
+/magnet/board/reverse, in seconds, and the board ends it by itself.
 """
 import os
 import queue
 
 from arm_hardware import flashlight_relay
-from arm_hardware.magnet_driver import (BOARD_COMMAND_TOPIC, BOARD_STATE_TOPIC,
+from arm_hardware.flashlight_relay import MAX_REVERSE_MS
+from arm_hardware.magnet_driver import (BOARD_COMMAND_TOPIC,
+                                        BOARD_REVERSE_TOPIC, BOARD_STATE_TOPIC,
                                         jetson_argv, local_argv, parse_state,
                                         RelayLink)
 import rclpy
@@ -139,6 +148,10 @@ class FlashlightDriver(Node):
                                                 LATCHED)
         self.create_subscription(Bool, BOARD_COMMAND_TOPIC,
                                  self.on_magnet_command, 10)
+        self.create_subscription(Float32, BOARD_REVERSE_TOPIC,
+                                 self.on_magnet_reverse, 10)
+        # Whether the start's MAGNET OFF has gone (see the docstring).
+        self.magnet_started_off = False
 
         self.link = None
         self.ready = False
@@ -227,6 +240,9 @@ class FlashlightDriver(Node):
             self.last_error = None
             self.get_logger().info(f'flashlight: {line}')
             self.set_online(True)
+            if not self.magnet_started_off and self.link.send('MAGNET OFF'):
+                self.magnet_started_off = True
+                self.get_logger().info('magnet: OFF, as the station starts')
             return
         if line.startswith('RELAY ERROR'):
             self.report_error(line[len('RELAY ERROR '):])
@@ -254,7 +270,16 @@ class FlashlightDriver(Node):
 
     def on_magnet_command(self, msg):
         """Send MAGNET ON or OFF at once; drop it if the link is down."""
-        command = 'MAGNET ON' if msg.data else 'MAGNET OFF'
+        self.send_magnet('MAGNET ON' if msg.data else 'MAGNET OFF')
+
+    def on_magnet_reverse(self, msg):
+        """Send MAGNET REVERSE for msg.data seconds, at most the board's 5."""
+        ms = round(float(msg.data) * 1000.0)
+        if ms < 1:
+            return
+        self.send_magnet(f'MAGNET REVERSE {min(ms, MAX_REVERSE_MS)}')
+
+    def send_magnet(self, command):
         if not self.ready or self.link is None or not self.link.send(command):
             self.get_logger().warning(
                 f'magnet: {command} dropped - no link to the ESP32 '

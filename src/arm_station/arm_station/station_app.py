@@ -334,6 +334,13 @@ def main(argv=None) -> int:
             lambda on: panel.set_state('halted', on))
         bridge.enclosure_changed.connect(
             lambda on: panel.set_state('enclosure', on))
+        # The gripper's OPEN and CLOSE take their words from the tool flown,
+        # and CLOSE is lit from what that tool says (D-059).
+        bridge.tool_changed.connect(panel.set_tool)
+        bridge.magnet_changed.connect(
+            lambda on: panel.set_state('magnet_on', on))
+        bridge.lidar_recording_changed.connect(
+            lambda on: panel.set_state('lidar_recording', on))
         bridge.heading_lock_changed.connect(panel.set_heading_lock)
         bridge.speed_changed.connect(panel.set_speed)
         panel.mode_requested.connect(bridge.request_mode)

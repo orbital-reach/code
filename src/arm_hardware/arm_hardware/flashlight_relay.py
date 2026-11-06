@@ -24,10 +24,11 @@ this package, because over ssh it is the whole program.
 The conversation, one line each way:
 
     stdin   LIGHT <0-255> | MAGNET ON | MAGNET OFF | STATE
-                                           anything else is refused
+            | MAGNET REVERSE <1-5000>      anything else is refused
     stdout  RELAY READY <device>           the ESP32 answered; commands go now
             LIGHT <n> <ms>                 the ESP32's own answers; STATE
-            MAGNET ON|OFF <ms>             gets both lines
+            MAGNET ON|OFF|REVERSE <ms>     gets both lines. A reverse ends
+                                           by itself, said as MAGNET OFF
             FLASHLIGHT BOOT                it restarted: dark, magnet off
             RELAY ERROR <what went wrong>  then it exits, except for a
                                            refused command
@@ -40,7 +41,7 @@ did, end to end (docs/flashlight.md section 9).
 
 **The magnet is left as it is.** A magnet keeps what it holds: only SHUT
 DOWN and TURN ARM OFF switch it off (D-037), and the power cut after them
-is the backstop.
+is the backstop. A reverse (D-059) is the board's to end, by its own clock.
 """
 import argparse
 import glob
@@ -51,9 +52,12 @@ import sys
 import threading
 import time
 
-COMMAND = re.compile(r'^(STATE|LIGHT (\d{1,3})|MAGNET (ON|OFF))$')
+COMMAND = re.compile(
+    r'^(STATE|LIGHT (\d{1,3})|MAGNET (ON|OFF)|MAGNET REVERSE (\d{1,4}))$')
+# The firmware's own limit on a reverse, in ms (firmware/flashlight).
+MAX_REVERSE_MS = 5000
 # The board's magnet answer; its LIGHT answer is told by its first word.
-ANSWER_MAGNET = re.compile(r'^MAGNET (ON|OFF) \d+$')
+ANSWER_MAGNET = re.compile(r'^MAGNET (ON|OFF|REVERSE) \d+$')
 BAUD = 115200
 # The board's USB bridge. /dev/serial/by-id names it, so the right port is
 # found whatever ttyUSB number it lands on. Other boards have a CP210x too
@@ -77,9 +81,15 @@ def say(text):
 
 
 def allowed(command):
-    """Return True for STATE, MAGNET ON or OFF, and LIGHT with 0 to 255."""
+    """Return True for STATE, MAGNET ON/OFF/REVERSE and LIGHT, in range."""
     match = COMMAND.match(command)
-    return bool(match) and (match.group(2) is None or int(match.group(2)) <= 255)
+    if not match:
+        return False
+    if match.group(2) is not None:
+        return int(match.group(2)) <= 255
+    if match.group(4) is not None:
+        return 1 <= int(match.group(4)) <= MAX_REVERSE_MS
+    return True
 
 
 def find_device(device):
@@ -172,7 +182,8 @@ def pass_commands(port):
             port.write((command + '\n').encode('ascii'))
         elif command:
             say('RELAY ERROR refused %r: only LIGHT <0-255>, MAGNET ON, '
-                'MAGNET OFF and STATE' % command[:20])
+                'MAGNET OFF, MAGNET REVERSE <1-5000> and STATE'
+                % command[:24])
     go_dark_and_exit()
 
 

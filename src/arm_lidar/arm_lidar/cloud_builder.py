@@ -37,6 +37,12 @@ off when it was unticked, is gone. `still_only` false keeps every scan with
 a fresh pose, moving or not, for a script that knows better; the fresh-pose
 rule holds either way.
 
+RECORDING OR PAUSED (D-059). /lidar/cloud/record (Bool, from lidar_teleop:
+the station's CLOSE and OPEN with the lidar fitted) records or pauses, and
+/lidar/cloud/recording (latched) says which. Paused, nothing is added and
+the cloud is kept; the live slice and the beams go on. It starts recording,
+as it always did (`recording` true).
+
 /lidar/live is placed with the latest pose even while the arm moves, so it
 lags a fast move. It is for seeing where the lidar is looking, not for
 keeping.
@@ -63,6 +69,12 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from rclpy.time import Time
 from sensor_msgs.msg import JointState, LaserScan, PointCloud2, PointField
+from std_msgs.msg import Bool
+
+# Record or pause (D-059): lidar_teleop's, which test_lidar_teleop.py holds
+# to these.
+RECORD_TOPIC = '/lidar/cloud/record'
+RECORDING_TOPIC = '/lidar/cloud/recording'
 
 # The beams' look. Red, the colour everyone draws a laser, though the C1's
 # own is infrared and invisible. The fan is faint so the cloud and the arm
@@ -333,6 +345,11 @@ class CloudBuilder(Node):
                                  10)
         self.create_service(Trigger, '/lidar/cloud/clear', self.on_clear)
         self.still_only = bool(p('still_only', True).value)
+        self.recording = bool(p('recording', True).value)
+        self.recording_pub = self.create_publisher(Bool, RECORDING_TOPIC,
+                                                   latched)
+        self.create_subscription(Bool, RECORD_TOPIC, self.on_record, 10)
+        self.recording_pub.publish(Bool(data=self.recording))
         # The station's CLEAR SCAN: a request on a topic, as every station
         # button asks (station-contracts.md section 3), never latched.
         from std_msgs.msg import Empty
@@ -374,6 +391,8 @@ class CloudBuilder(Node):
         stamp = self.get_clock().now().to_msg()
         self.live_pub.publish(xyz_cloud(points, self.fixed_frame, stamp))
         self.send_beams(msg, arrived)
+        if not self.recording:
+            return
         if self.still_only and not self.still.is_still(arrived):
             return
         self.cloud.add(points)
@@ -409,6 +428,15 @@ class CloudBuilder(Node):
         self.cloud_pub.publish(xyz_cloud(
             self.cloud.array(), self.fixed_frame,
             self.get_clock().now().to_msg()))
+
+    def on_record(self, msg):
+        """Record or pause the cloud (D-059), and say which."""
+        recording = bool(msg.data)
+        if recording != self.recording:
+            self.recording = recording
+            self.get_logger().info('cloud: %s' % (
+                'recording' if recording else 'paused: nothing is added'))
+        self.recording_pub.publish(Bool(data=self.recording))
 
     def on_clear(self, request, response):
         """Start the cloud over."""

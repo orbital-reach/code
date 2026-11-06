@@ -75,9 +75,32 @@ modes:
     - kind: slider
       label: Roll
       semantic: angular_roll
-    - kind: slider
-      label: Open and close
+    # The gripper's control as two buttons (D-059; the user, 2026-11-05:
+    # "two buttons rather than a slider ... for all grippers"). Each holds
+    # the gripper axis while pressed: held, the jaws move; the magnet and
+    # the lidar take a press as one click (arm_teleop's axis_push), and
+    # CLOSE pressed twice quickly reverses the magnet for 2 s. The words,
+    # and the state that lights CLOSE, follow the tool on the arm. Written
+    # once here and repeated below by name (&open_button, &close_button).
+    - &open_button
+      kind: hold
       semantic: gripper
+      value: 1.0
+      label: Open
+      tool_labels:
+        magnet: Magnet off
+        lidar: Pause scan
+    - &close_button
+      kind: hold
+      semantic: gripper
+      value: -1.0
+      label: Close
+      tool_labels:
+        magnet: Magnet on
+        lidar: Record scan
+      tool_lit_by:
+        magnet: magnet_on
+        lidar: lidar_recording
     - kind: button
       semantic: head_mode
       label: Look mode
@@ -109,9 +132,8 @@ modes:
     - kind: slider
       label: Spin
       semantic: head_spin
-    - kind: slider
-      label: Open and close
-      semantic: gripper
+    - *open_button
+    - *close_button
     # Moved here from CARTESIAN (2026-09-30): the arm applies a heading lock
     # only in HEAD, so in CARTESIAN these buttons did nothing a child could
     # see. One three-way switch (user, 2026-10-15), lit from the arm's
@@ -157,9 +179,8 @@ modes:
       label: Forward and back
       semantic: assist_approach
     # The jaws by hand too, to pick up what the arm has gone to.
-    - kind: slider
-      label: Open and close
-      semantic: gripper
+    - *open_button
+    - *close_button
     - kind: readout
       label: Going to
       shows: assist_target
@@ -181,9 +202,8 @@ modes:
     # chosen. The keyboard's [ and ] still step through them.
     - kind: joint_picker
       label: Pick a joint
-    - kind: slider
-      label: Open and close
-      semantic: gripper
+    - *open_button
+    - *close_button
     - kind: button
       semantic: joint_edit
       label: Done

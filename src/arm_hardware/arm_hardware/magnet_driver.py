@@ -33,6 +33,12 @@ and only the real arm's stack runs it on this backend: the arm on the
 screen gets the fake one. So nothing done on the screen arm reaches the
 real magnet, as nothing done there lights the real flashlight (D-056).
 
+**A reverse** (D-059): /magnet/reverse, a Float32 of seconds, reverses
+the magnet for that long and then leaves it off. Only the shared board's
+firmware can (backend board); the stand-in shows it as on for that long,
+which is what a reversed magnet does to plain steel; the magnet's own
+board refuses it, so the jetson and local backends drop it and say so.
+
 When the link fails - the arm switched off, the ESP32 unplugged, ssh timing
 out - it says why once and retries every retry_period seconds. A command
 sent while it is down is dropped with a warning, never saved for later: a
@@ -52,7 +58,7 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, Float32
 
 BACKENDS = ('fake', 'board', 'jetson', 'local')
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -61,6 +67,10 @@ LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 # commands here and says what the board answered, latched.
 BOARD_COMMAND_TOPIC = '/magnet/board/command'
 BOARD_STATE_TOPIC = '/magnet/board/state'
+# A reverse, in seconds (D-059): magnet_teleop's double-clicked close asks
+# for one here, and the board backend passes it on below.
+REVERSE_TOPIC = '/magnet/reverse'
+BOARD_REVERSE_TOPIC = '/magnet/board/reverse'
 
 
 def relay_source(relay=magnet_relay):
@@ -89,10 +99,16 @@ def local_argv(device, relay=magnet_relay):
 
 
 def parse_state(line):
-    """Read True or False from 'MAGNET ON <ms>' / 'MAGNET OFF <ms>', else None."""
+    """
+    Read True or False from 'MAGNET ON|OFF|REVERSE <ms>', else None.
+
+    REVERSE is True: the magnet is powered, and holds plain steel as it does
+    when on (D-059).
+    """
     words = line.split()
-    if len(words) >= 2 and words[0] == 'MAGNET' and words[1] in ('ON', 'OFF'):
-        return words[1] == 'ON'
+    if (len(words) >= 2 and words[0] == 'MAGNET'
+            and words[1] in ('ON', 'OFF', 'REVERSE')):
+        return words[1] != 'OFF'
     return None
 
 
@@ -159,6 +175,8 @@ class MagnetDriver(Node):
 
         self.state_pub = self.create_publisher(Bool, '/magnet/state', LATCHED)
         self.create_subscription(Bool, '/magnet/command', self.on_command, 10)
+        self.create_subscription(Float32, REVERSE_TOPIC, self.on_reverse, 10)
+        self.fake_reverse_timer = None
 
         self.link = None
         self.ready = False
@@ -167,6 +185,8 @@ class MagnetDriver(Node):
         if self.backend == 'board':
             self.board_pub = self.create_publisher(Bool, BOARD_COMMAND_TOPIC,
                                                    10)
+            self.board_reverse_pub = self.create_publisher(
+                Float32, BOARD_REVERSE_TOPIC, 10)
             self.create_subscription(Bool, BOARD_STATE_TOPIC,
                                      self.on_board_state, LATCHED)
         elif self.backend != 'fake':
@@ -253,6 +273,7 @@ class MagnetDriver(Node):
     def on_command(self, msg):
         command = 'ON' if msg.data else 'OFF'
         if self.backend == 'fake':
+            self.end_fake_reverse()
             self.publish_state(msg.data)
             return
         if self.backend == 'board':
@@ -269,6 +290,39 @@ class MagnetDriver(Node):
             self.get_logger().warning(
                 f'magnet: {command} dropped - no link to the ESP32 '
                 f'({self.last_error or "starting"})')
+
+    def on_reverse(self, msg):
+        """Reverse it for msg.data seconds, then off (D-059)."""
+        seconds = float(msg.data)
+        if not seconds > 0.0:
+            return
+        if self.backend == 'fake':
+            # As a reversed magnet holds plain steel: on, then off.
+            self.end_fake_reverse()
+            self.publish_state(True)
+            self.fake_reverse_timer = self.create_timer(
+                seconds, self.finish_fake_reverse)
+            return
+        if self.backend == 'board':
+            if self.board_reverse_pub.get_subscription_count() == 0:
+                self.get_logger().warning(
+                    'magnet: REVERSE dropped - no flashlight_driver owns the '
+                    "magnet's board")
+                return
+            self.board_reverse_pub.publish(Float32(data=seconds))
+            return
+        self.get_logger().warning(
+            f'magnet: REVERSE dropped - the {self.backend} backend is the '
+            "magnet's own board, whose firmware cannot reverse (D-059)")
+
+    def end_fake_reverse(self):
+        if self.fake_reverse_timer is not None:
+            self.destroy_timer(self.fake_reverse_timer)
+            self.fake_reverse_timer = None
+
+    def finish_fake_reverse(self):
+        self.end_fake_reverse()
+        self.publish_state(False)
 
     def destroy_node(self):
         if self.link is not None:

@@ -323,6 +323,10 @@
        the simulated scene where the screen arm is. Before D-054 the screen
        arm ran the real lidar too, and placed what the room looked like from
        the real arm wherever the screen arm happened to be. -->
+  <!-- With the lidar fitted, the gripper's controls record and pause its
+       cloud (D-059), as they switch the magnet with the magnet fitted. -->
+  <node pkg="arm_teleop" exec="lidar_teleop" name="lidar_teleop"
+        output="screen" unless="$(equals $(var lidar_mount) none)"/>
   <include file="$(find-pkg-share arm_lidar)/launch/lidar_views.launch.xml"
            unless="$(equals $(var lidar_mount) none)">
     <arg name="driver" value="$(eval '\'pi\' if \'$(var real_arm)\' == \'true\' else \'sim\'')"/>

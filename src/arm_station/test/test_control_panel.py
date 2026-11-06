@@ -702,8 +702,10 @@ def test_a_stick_and_the_slider_after_it_share_a_box(on_screen, qapp):
     groups = sorted(
         sorted(label.text() for label in box.findChildren(QLabel, 'controlCaption'))
         for box in boxes)
-    assert groups == [['Aim', 'Swing'], ['Forward and back', 'Move'],
-                      ['Open and close'], ['Spin', 'Tilt and turn']], groups
+    # The gripper's OPEN and CLOSE share a box with no caption: their words
+    # are on them (D-059). Its slider, captioned Open and close, was here.
+    assert groups == [[], ['Aim', 'Swing'], ['Forward and back', 'Move'],
+                      ['Spin', 'Tilt and turn']], groups
 
 
 def test_a_groups_captions_sit_on_one_line(on_screen, qapp):
@@ -740,3 +742,127 @@ def test_too_narrow_puts_the_buttons_under_the_sticks(on_screen, qapp):
     on_screen.resize(STATION_WIDTH, STATION_HEIGHT)
     settle(qapp)
     assert on_screen.side_by_side
+
+
+# --- the gripper's OPEN and CLOSE (D-059) ----------------------------------
+#
+# The user, 2026-11-05: "two buttons rather than a slider ... for all
+# grippers": held to open or close the gripper; with the magnet or the lidar,
+# whose nodes read the axis as one push, a press is a click.
+
+TOOLS = (None, 'flexible_gripper', 'magnet', 'lidar', 'none')
+
+
+def holds_of(panel):
+    """OPEN then CLOSE: the hold buttons, by the value each holds."""
+    return sorted(widgets_of(panel, sch.KIND_HOLD),
+                  key=lambda w: -w.control.value)
+
+
+def gripper_axis(panel, contract):
+    axes, _ = sent(panel)
+    return axes[contract.axis_index('gripper', panel.mode)]
+
+
+@pytest.mark.parametrize('mode', MODES)
+def test_the_gripper_is_two_buttons_in_every_mode(panel, mode):
+    panel.set_mode(mode)
+    opened, closed = holds_of(panel)
+    assert (opened.control.value, closed.control.value) == (1.0, -1.0)
+    assert {opened.control.semantic, closed.control.semantic} == {'gripper'}
+    assert not [w for w in widgets_of(panel, sch.KIND_SLIDER)
+                if w.control.semantic == 'gripper']
+
+
+def test_a_held_button_holds_the_axis_and_letting_go_centres_it(
+        on_screen, qapp, contract):
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtTest import QTest
+    show_mode(on_screen, qapp, 'HEAD')
+    opened, closed = holds_of(on_screen)
+    QTest.mousePress(opened, Qt.LeftButton)
+    assert gripper_axis(on_screen, contract) == 1.0
+    QTest.mouseRelease(opened, Qt.LeftButton)
+    assert gripper_axis(on_screen, contract) == 0.0
+    QTest.mousePress(closed, Qt.LeftButton)
+    assert gripper_axis(on_screen, contract) == -1.0
+    QTest.mouseRelease(closed, Qt.LeftButton)
+    assert gripper_axis(on_screen, contract) == 0.0
+
+
+def test_folding_away_lets_go_of_a_held_button(panel, contract):
+    """As for the sticks: folded with the axis held, nothing would let go."""
+    opened, _ = holds_of(panel)
+    opened.pressed.emit()
+    assert gripper_axis(panel, contract) == 1.0
+    panel.set_collapsed(True)
+    assert gripper_axis(panel, contract) == 0.0
+    assert not opened.is_held
+
+
+def test_a_new_mode_lets_go_of_a_held_button(panel, contract):
+    opened, _ = holds_of(panel)
+    opened.pressed.emit()
+    panel.set_mode('HEAD')
+    assert gripper_axis(panel, contract) == 0.0
+
+
+def test_letting_go_of_one_leaves_the_other_held(panel, contract):
+    """Two fingers on a touch screen: the last pressed holds the axis."""
+    opened, closed = holds_of(panel)
+    opened.pressed.emit()
+    closed.pressed.emit()
+    assert gripper_axis(panel, contract) == -1.0
+    opened.released.emit()
+    assert gripper_axis(panel, contract) == -1.0
+    closed.released.emit()
+    assert gripper_axis(panel, contract) == 0.0
+
+
+def test_the_words_follow_the_tool(panel):
+    words = {}
+    for tool in TOOLS:
+        panel.set_tool(tool)
+        words[tool] = [w.text() for w in holds_of(panel)]
+    assert words == {None: ['Open', 'Close'],
+                     'flexible_gripper': ['Open', 'Close'],
+                     'magnet': ['Magnet off', 'Magnet on'],
+                     'lidar': ['Pause scan', 'Record scan'],
+                     'none': ['Open', 'Close']}
+    # And a relayout keeps them.
+    panel.set_tool('magnet')
+    panel.set_mode('HEAD')
+    assert [w.text() for w in holds_of(panel)] == ['Magnet off', 'Magnet on']
+
+
+def test_close_is_lit_by_its_tools_own_state(panel):
+    opened, closed = holds_of(panel)
+    panel.set_tool('magnet')
+    panel.set_state('magnet_on', True)
+    assert closed.lit and not opened.lit
+    panel.set_state('lidar_recording', False)
+    assert closed.lit
+    panel.set_tool('flexible_gripper')
+    assert not closed.lit
+    # The magnet's state came while the gripper was flown; it lights at once.
+    panel.set_tool('magnet')
+    assert closed.lit
+    panel.set_tool('lidar')
+    assert not closed.lit
+    panel.set_state('lidar_recording', True)
+    assert closed.lit
+
+
+def test_every_word_fits_its_button_lit_or_not(on_screen, qapp):
+    """Lit is bold; "Record scan" lit measured 118 px of HOLD_WIDTH's 124."""
+    from arm_station.ui.control_panel import HOLD_WIDTH
+    show_mode(on_screen, qapp, 'HEAD')
+    for tool in TOOLS:
+        on_screen.set_tool(tool)
+        for lit in (False, True):
+            on_screen.set_state('magnet_on', lit)
+            on_screen.set_state('lidar_recording', lit)
+            settle(qapp)
+            for widget in holds_of(on_screen):
+                assert widget.sizeHint().width() <= HOLD_WIDTH, (
+                    tool, lit, widget.text(), widget.sizeHint().width())

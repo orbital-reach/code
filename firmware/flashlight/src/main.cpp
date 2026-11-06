@@ -13,10 +13,14 @@
 //
 //   MAGNET ON   the electromagnet on: L298N IN1 high, IN2 low
 //   MAGNET OFF  and off: both low (D-058)
+//   MAGNET REVERSE <ms>
+//               reversed, IN1 low and IN2 high, for <ms> (1 to 5000), then
+//               off by itself (D-059); ON or OFF ends it sooner
 //
-// A LIGHT is answered with "LIGHT <n> <ms>", a MAGNET with "MAGNET ON <ms>"
-// or "MAGNET OFF <ms>", and STATE with both lines; <ms> is the time since
-// this board started, so a reset shows up as that number going back. At
+// A LIGHT is answered with "LIGHT <n> <ms>", a MAGNET with "MAGNET ON <ms>",
+// "MAGNET OFF <ms>" or "MAGNET REVERSE <ms>", and STATE with both lines;
+// <ms> is the time since this board started, so a reset shows up as that
+// number going back. A reverse's end is said too, as "MAGNET OFF <ms>". At
 // start it prints "FLASHLIGHT BOOT" and then its state: LIGHT 0, MAGNET OFF.
 //
 // Anything else is ignored, on purpose, as the magnet's firmware does: the
@@ -26,8 +30,9 @@
 // The magnet (D-058): GPIO25 (D25) to the L298N's IN1 and GPIO26 (D26) to
 // IN2, each with 10k to GND, which keep it off while this board boots; ENA
 // jumpered; OUT1 and OUT2 to the magnet. docs/electromagnet.md has the rest.
-// IN2 stays low: on and off only, as D-037 decided. Reversing, to free a
-// part leftover magnetism holds, would be IN2 high with IN1 low.
+// Reversed (D-059) is IN2 high with IN1 low. This board ends a reverse
+// itself, so a lost link cannot leave it reversed; it holds plain steel just
+// as ON does, and pushes away only a magnet.
 #include <Arduino.h>
 
 const int LIGHT_PIN = 27;
@@ -35,10 +40,14 @@ const int MAGNET_IN1 = 25, MAGNET_IN2 = 26;
 const int PWM_CHANNEL = 0;
 const int PWM_HZ = 20000;
 const int PWM_BITS = 8;
-const size_t MAX_LINE = 16;   // longer than any command; a longer line is junk
+const size_t MAX_LINE = 24;   // longer than any command; a longer line is junk
+const long MAX_REVERSE_MS = 5000;
+
+const int MAGNET_OFF = 0, MAGNET_ON = 1, MAGNET_REVERSE = 2;
 
 int level = 0;
-bool magnetOn = false;
+int magnet = MAGNET_OFF;
+unsigned long reverseUntil = 0;
 char line[MAX_LINE + 1];
 size_t lineLength = 0;
 bool lineTooLong = false;
@@ -48,10 +57,16 @@ void setLevel(int value) {
   ledcWrite(PWM_CHANNEL, value);
 }
 
-void setMagnet(bool on) {
-  magnetOn = on;
+void setMagnet(int mode) {
+  magnet = mode;
+  // Both low first, so the two are never high together on the way.
+  digitalWrite(MAGNET_IN1, LOW);
   digitalWrite(MAGNET_IN2, LOW);
-  digitalWrite(MAGNET_IN1, on ? HIGH : LOW);
+  if (mode == MAGNET_ON) {
+    digitalWrite(MAGNET_IN1, HIGH);
+  } else if (mode == MAGNET_REVERSE) {
+    digitalWrite(MAGNET_IN2, HIGH);
+  }
 }
 
 void report() {
@@ -62,28 +77,37 @@ void report() {
 }
 
 void reportMagnet() {
-  Serial.print(magnetOn ? "MAGNET ON " : "MAGNET OFF ");
+  if (magnet == MAGNET_ON) {
+    Serial.print("MAGNET ON ");
+  } else if (magnet == MAGNET_REVERSE) {
+    Serial.print("MAGNET REVERSE ");
+  } else {
+    Serial.print("MAGNET OFF ");
+  }
   Serial.println(millis());
 }
 
-// "LIGHT " and then 1 to 3 digits, 255 at most; anything else is not ours.
-bool parseLight(const char *command, int *value) {
-  if (strncmp(command, "LIGHT ", 6) != 0) {
+// `prefix`, then 1 to maxDigits digits making lowest..highest; anything else
+// is not ours.
+bool parseNumber(const char *command, const char *prefix, size_t maxDigits,
+                 long lowest, long highest, long *value) {
+  size_t length = strlen(prefix);
+  if (strncmp(command, prefix, length) != 0) {
     return false;
   }
-  const char *digits = command + 6;
+  const char *digits = command + length;
   size_t count = strlen(digits);
-  if (count < 1 || count > 3) {
+  if (count < 1 || count > maxDigits) {
     return false;
   }
-  int n = 0;
+  long n = 0;
   for (size_t i = 0; i < count; i++) {
     if (!isdigit((unsigned char)digits[i])) {
       return false;
     }
     n = n * 10 + (digits[i] - '0');
   }
-  if (n > 255) {
+  if (n < lowest || n > highest) {
     return false;
   }
   *value = n;
@@ -91,15 +115,20 @@ bool parseLight(const char *command, int *value) {
 }
 
 void handle(const char *command) {
-  int value;
-  if (parseLight(command, &value)) {
-    setLevel(value);
+  long value;
+  if (parseNumber(command, "LIGHT ", 3, 0, 255, &value)) {
+    setLevel((int)value);
     report();
   } else if (strcmp(command, "MAGNET ON") == 0) {
-    setMagnet(true);
+    setMagnet(MAGNET_ON);
     reportMagnet();
   } else if (strcmp(command, "MAGNET OFF") == 0) {
-    setMagnet(false);
+    setMagnet(MAGNET_OFF);
+    reportMagnet();
+  } else if (parseNumber(command, "MAGNET REVERSE ", 4, 1, MAX_REVERSE_MS,
+                         &value)) {
+    reverseUntil = millis() + (unsigned long)value;
+    setMagnet(MAGNET_REVERSE);
     reportMagnet();
   } else if (strcmp(command, "STATE") == 0) {
     report();
@@ -111,7 +140,7 @@ void handle(const char *command) {
 void setup() {
   pinMode(MAGNET_IN1, OUTPUT);
   pinMode(MAGNET_IN2, OUTPUT);
-  setMagnet(false);
+  setMagnet(MAGNET_OFF);
   ledcSetup(PWM_CHANNEL, PWM_HZ, PWM_BITS);
   ledcAttachPin(LIGHT_PIN, PWM_CHANNEL);
   setLevel(0);
@@ -122,6 +151,11 @@ void setup() {
 }
 
 void loop() {
+  // A reverse ends here, by this board's own clock, whatever the link does.
+  if (magnet == MAGNET_REVERSE && (long)(millis() - reverseUntil) >= 0) {
+    setMagnet(MAGNET_OFF);
+    reportMagnet();
+  }
   while (Serial.available()) {
     char c = Serial.read();
     if (c == '\r') {
