@@ -3572,3 +3572,9 @@ once (`panel_sender.py`'s scans a second falling, or underruns in
 delay between the two speakers (ESTIMATED a quarter second or more)
 bothering anyone in the trailer; the speakers' current upsetting the Pi
 (a powered hub first).
+
+### D-061 · The enclosure door's switch on the flashlight's ESP32
+*2026-11-06. Stub, claiming the number; filled in as it is built.*
+
+The user's magnetic door switch, wired to D33 of the flashlight's ESP32
+(D-056, D-058) and GND, reported by that board and shown in the GUI.
