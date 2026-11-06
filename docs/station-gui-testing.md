@@ -3207,6 +3207,62 @@ twice in its comment, expected 2) and one on the forbid-check
 `"'the panel program" not in t`, which the new default argument
 `what='the panel program'` holds. Both stopped before writing.
 
+### Lessons from the lidar cloud's paused start (2026-11-05)
+
+`f64893f`: `cloud_builder` starts paused until Record scan (`lidar.md`
+s12, "Paused at the start", whose lessons are the lidar's own).
+
+**A negative control against the installed copy, with nothing copied.**
+`arm_teleop` is copy-installed, and its installed `lidar_teleop.py` was
+byte-identical to HEAD; this printed nothing:
+
+```bash
+diff <(git show HEAD:src/arm_teleop/arm_teleop/lidar_teleop.py) install/arm_teleop/lib/python3.12/site-packages/arm_teleop/lidar_teleop.py
+```
+
+So the edited test file, copied alone into a scratch folder and run from
+there, imported the installed module: a run against HEAD. A `conftest.py`
+beside it said which file loaded:
+
+```python
+def pytest_sessionstart(session):
+    import arm_teleop.lidar_teleop as m
+    print('LIDAR_TELEOP_FILE', m.__file__)
+```
+
+Run with `-s`, it printed the `install/` path, and the new toggle test
+failed as it should (`[False, False, True]`). It works only before the
+build, and only for a copy install: `arm_lidar` is egg-linked to `src/`,
+so its control was the copy recipe above, unbroken copy first.
+
+**A node's own `__init__`, with no ROS graph.** `test_cloud_builder.py`
+joins no graph, and its `bare_node` skips `__init__`, so no test held a
+parameter's default. `test_it_starts_paused_and_says_so` runs the real
+`__init__` under pytest's `monkeypatch`: `Node.__init__` a no-op;
+`declare_parameter` (returning its default), `create_publisher`,
+`create_subscription`, `create_service`, `create_timer` and `get_clock`
+set on the node's class; and `tf2_ros.transform_listener.TransformListener`
+replaced in its module, since the node imports it inside `__init__`. A
+callback that logs needs a `get_logger` set on the instance as well;
+without it, measured on a copy:
+
+```
+AttributeError: 'CloudBuilder' object has no attribute '_logger'. Did you mean: 'get_logger'?
+```
+
+`raising=False` is not needed for an inherited method, though the first
+version had it, untried: `monkeypatch.setattr` checks with `getattr`,
+which finds it, and reads the class's own `__dict__` only to know what to
+put back. Taken out on a copy, 51 passed; then out of the test.
+
+**A half-run edit script measured nothing.** One probe script patched two
+scratch copies, writing the first before asserting the second. That
+assert fired (`node.get_logger = lambda: logger` is in `bare_node` too, 2
+for 1), and the second copy's run, unpatched, passed and read for a moment
+as "the line is not needed"; the traceback above the run said otherwise.
+CLAUDE.md's "with two files, assert both before writing either", re-hit on
+copies, and redone with an anchor only the new test holds.
+
 ## 5. What the Pi actually has
 
 ```

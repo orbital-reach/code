@@ -501,8 +501,11 @@ while the cloud may be recording. Either would keep a swing as before.
 What would cover both: the twin holding back its scans until its arm has
 reached the screen arm's pose; offered to the user, not built. Measuring
 the swing needs the screen arm with the lidar fitted while something
-listens, or a private twin with the station closed (`block-coding.md`
-s9.5, "A private rig shares the station's process names").
+listens, or a private twin, with the operator's go-ahead (`block-coding.md`
+s9.5). By reading `run_robot.sh`, a twin is not counted when the station
+starts or swaps its stack, so it would not stop TURN ARM ON/OFF or a TOOL
+change; the station's close reaps one by name (lessons at the end of this
+file; not tried).
 
 **Why a menu.** The first build put a dropdown, SCAN THE ROOM and CLEAR
 SCAN on the ARM VIEW's title row. Measured offscreen in the theme at
@@ -1213,3 +1216,46 @@ skipped; `arm_gazebo` 281; `arm_station`'s `test_blocks.py` 119.
 - **s16's width claim was wrong for the operator's screen:**
   `station-gui-testing.md` s4, "Lessons from SCAN OPTIONS and the ARM VIEW's
   floor".
+
+### Lessons, 2026-11-05 (s12, paused at the start)
+
+- **The still rule watched the arm that does not carry the lidar.** On the
+  screen arm the scans come from the twin's lidar, and "held still" from
+  the screen arm's `/joint_states`: two arms, which agree only once the
+  twin has caught up. s15's lesson, place the twin's scans with the
+  station's own TF, holds only from then on. Where a sensor rides on a
+  copy, a check on the original says nothing about the copy. (The swing
+  itself is worked out, not measured: s12.)
+- **A report that says "first" asks for the start-up order, and the launch
+  logs keep it.** Each `~/.ros/log/<date>-<pid>/launch.log` stamps every
+  process's start and every controller's activation in epoch seconds
+  (`date -d @1793932923.25 '+%H:%M:%S.%2N'` gives 21:42:03.25), and the
+  twin's holds its spawn's `Entity creation successful`. Read in minutes,
+  they gave s12's timeline; `cloud_builder`'s own log held one line,
+  `cleared 1934 points`.
+- **Ask for the cloud to be left alone before reading the code.** It was
+  cleared at 22:08:10 and the tool changed at 22:08:35, while this session
+  read code. A cloud is never saved, so nothing was left to look at, and
+  the cause stayed unmeasured. When a cloud looks wrong, ask first for no
+  CLEAR SCAN and no TOOL change, then read `/lidar/cloud`, which is
+  latched, listening only.
+- **Said to the user, from a comment: that `run_robot.sh` exempts the
+  station's own twin "by its partition".** It was given as the reason a
+  private twin could stop TURN ARM ON/OFF and TOOL changes on the real
+  arm. Under the station (`RUN_ROBOT_STRAYS=stack`, set by `arm_stack.sh`)
+  the check counts `STACK_PUBLISHER_EXES` and `STACK_PUBLISHER_PY`, which
+  name no Gazebo at all: no twin is counted, private or the station's.
+  The words came from `lib_sim_procs.sh`'s comment ("runs a gzserver and a
+  ros_gz_bridge in a private partition, and must not count") read without
+  the `if` in `run_robot.sh` that picks the list. Found writing these
+  lessons. Read the line that chooses, not the comment beside it.
+
+### Unknown, 2026-11-05 (s12)
+
+- Whether the twin's swing is what the user saw, and how long the twin
+  takes to reach the screen arm's pose (its 0.5 rad/s cap is a comment's
+  word).
+- Whether a cloud recorded once the twin has settled looks right from the
+  icon: the paused start has run only in unit tests.
+- How often the station restarts a twin under a running stack, which the
+  paused start does not cover.

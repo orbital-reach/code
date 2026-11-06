@@ -446,7 +446,7 @@ def test_it_starts_paused_and_says_so(cb, monkeypatch):
             ('create_timer', lambda self, *a, **k: None),
             ('get_clock', lambda self: types.SimpleNamespace(
                 now=lambda: types.SimpleNamespace(to_msg=_stamp)))):
-        monkeypatch.setattr(cb.CloudBuilder, name, fn, raising=False)
+        monkeypatch.setattr(cb.CloudBuilder, name, fn)
     monkeypatch.setattr(tf2_ros.transform_listener, 'TransformListener',
                         lambda buffer, node: None)
     node = cb.CloudBuilder()
