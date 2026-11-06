@@ -27,7 +27,7 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (QAbstractItemView, QActionGroup, QCheckBox,
                              QComboBox, QHBoxLayout, QLabel, QLineEdit,
                              QListWidget, QListWidgetItem, QMenu, QPushButton,
-                             QVBoxLayout, QWidget)
+                             QTabBar, QVBoxLayout, QWidget)
 
 from arm_station.lander.scores import Board as LanderBoard
 from arm_station.lights import idle as idle_lights
@@ -47,11 +47,21 @@ SORT_LABELS = {
     search.SORT_NEWEST: 'Newest first',
 }
 
+# The tabs above the list, in search.GROUPS' order for the same reason.
+TAB_LABELS = {
+    search.GROUP_ALL: 'All missions',
+    search.GROUP_SIMULATION: 'Simulation missions',
+}
+SIMULATION_TAB_TIP = 'Missions made for the simulation, each with its own scene.'
+
 FILLED_STAR = '★'
 EMPTY_STAR = '☆'
 
 EMPTY_TEXT = 'No missions yet. Ask a grown-up to make one.'
 NO_MATCH_TEXT = 'No missions match what you typed.'
+# The simulation tab with none at all: a grown-up cannot make one in
+# Options (the editor does not offer a scene), so not EMPTY_TEXT's words.
+NO_SIMULATION_TEXT = 'There are no simulation missions here.'
 NO_STORE_TEXT = 'The mission folder could not be opened.'
 SEARCH_PLACEHOLDER = 'Search missions...'
 HIDDEN_LABEL = 'Hidden'
@@ -171,6 +181,21 @@ class MissionView(QWidget):
         # through is a bigger idea than this panel needs.
         self._last_deleted = None
 
+        # All missions, or only the pre-made ones with a scene of their own
+        # (asked for 2026-11-05). Above the search row, not in it: that row
+        # sets the pane's narrowest width. Search, sort and Hidden all work
+        # inside whichever tab is showing.
+        self.tab_bar = QTabBar()
+        self.tab_bar.setObjectName('missionTabs')
+        self.tab_bar.setDrawBase(False)
+        self.tab_bar.setExpanding(False)
+        for key in search.GROUPS:
+            index = self.tab_bar.addTab(TAB_LABELS[key])
+            self.tab_bar.setTabData(index, key)
+            if key == search.GROUP_SIMULATION:
+                self.tab_bar.setTabToolTip(index, SIMULATION_TAB_TIP)
+        self.tab_bar.currentChanged.connect(self.refresh)
+
         self.search_box = QLineEdit()
         self.search_box.setObjectName('missionSearch')
         self.search_box.setPlaceholderText(SEARCH_PLACEHOLDER)
@@ -268,6 +293,7 @@ class MissionView(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
+        layout.addWidget(self.tab_bar)
         layout.addLayout(controls)
         layout.addWidget(self.list_widget, 1)
         layout.addWidget(self.undo_strip)
@@ -306,7 +332,8 @@ class MissionView(QWidget):
         self._shown = search.select(self._missions,
                                     query=self.search_box.text(),
                                     sort=self.sort_box.currentData(),
-                                    include_hidden=self.hidden_box.isChecked())
+                                    include_hidden=self.hidden_box.isChecked(),
+                                    group=self.group)
 
         self._populating = True
         try:
@@ -349,7 +376,12 @@ class MissionView(QWidget):
         if self._store is None:
             parts.append(NO_STORE_TEXT)
         elif not self._shown:
-            parts.append(EMPTY_TEXT if not self._missions else NO_MATCH_TEXT)
+            if not self._missions:
+                parts.append(EMPTY_TEXT)
+            elif not any(search.in_group(m, self.group) for m in self._missions):
+                parts.append(NO_SIMULATION_TEXT)    # only the simulation tab
+            else:
+                parts.append(NO_MATCH_TEXT)
         if self._problems:
             parts.append(f'{len(self._problems)} mission '
                          f'{"folder" if len(self._problems) == 1 else "folders"} '
@@ -583,6 +615,15 @@ class MissionView(QWidget):
         self._show_undo(None, SCORES_CLEARED_TEXT)
 
     # --- selection --------------------------------------------------------
+
+    @property
+    def group(self) -> str:
+        """The tab showing, one of search.GROUPS."""
+        return self.tab_bar.tabData(self.tab_bar.currentIndex()) or search.GROUP_ALL
+
+    def set_group(self, group: str) -> None:
+        """Show `group`'s tab, which redraws the list."""
+        self.tab_bar.setCurrentIndex(list(search.GROUPS).index(group))
 
     @property
     def missions_shown(self) -> list:

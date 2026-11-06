@@ -10,7 +10,7 @@ from dataclasses import replace
 
 import pytest
 
-from arm_station.missions import model
+from arm_station.missions import model, search
 from arm_station.missions.store import MissionStore
 from arm_station.ui.mission_panel import (PAGE_BRIEFING, PAGE_COMPLETE,
                                           PAGE_EDIT, PAGE_SELECT, PAGE_STEP,
@@ -368,6 +368,37 @@ def test_saving_returns_to_the_list_with_the_new_mission_picked(panel):
     assert panel.page == PAGE_SELECT
     assert 'brand_new' in [m.id for m in panel.select_view.missions_shown]
     assert panel.select_view.selected_mission.id == 'brand_new'
+
+
+def test_a_new_mission_saved_from_the_simulation_tab_is_shown(panel):
+    """It has no scene, so the list turns to All missions to show it."""
+    panel.show_missions()
+    panel.select_view.set_group(search.GROUP_SIMULATION)
+    panel.select_view.new_action.trigger()
+    panel.editor.name_edit.setText('Brand New')
+    panel.editor.step_rows[0].text_edit.setPlainText('do the thing')
+    assert panel.editor.save() is True
+
+    assert panel.select_view.group == search.GROUP_ALL
+    assert panel.select_view.selected_mission.id == 'brand_new'
+
+
+def test_a_simulation_mission_saved_from_its_tab_stays_there(store, qapp):
+    """The editor keeps a mission's scene, so it stays on the tab it was on."""
+    store.save(replace(draft('tower', 'Block Tower Training'),
+                       sim_scene='block_stacking'), new=True)
+    panel = MissionPanel(store)
+    panel.show_missions()
+    panel.select_view.set_group(search.GROUP_SIMULATION)
+    assert [m.id for m in panel.select_view.missions_shown] == ['tower']
+    panel.select_view.select_row(0)
+    panel.select_view.edit_action.trigger()
+    panel.editor.name_edit.setText('Block Tower Practice')
+    assert panel.editor.save() is True
+
+    assert store.load('tower').sim_scene == 'block_stacking'
+    assert panel.select_view.group == search.GROUP_SIMULATION
+    assert panel.select_view.selected_mission.id == 'tower'
 
 
 def test_a_mission_authored_here_can_then_be_flown(panel):

@@ -7,20 +7,24 @@ stays usable when the library is empty, broken or missing entirely.
 """
 
 from dataclasses import replace
+import json
 
 import pytest
 from PyQt5.QtCore import Qt
 
 from arm_station.missions import model, search
-from arm_station.missions.store import MissionStore
+from arm_station.missions.store import SEED_DIR, MissionStore
 from arm_station.ui.mission_view import (EMPTY_TEXT, HIDDEN_MARK, NO_MATCH_TEXT,
-                                         NO_STORE_TEXT, MissionView,
+                                         NO_SIMULATION_TEXT, NO_STORE_TEXT,
+                                         TAB_LABELS, MissionView,
                                          difficulty_stars, mission_line)
 
 
-def draft(mission_id, name='A Mission', difficulty=1, visible=True, text='step one'):
+def draft(mission_id, name='A Mission', difficulty=1, visible=True, text='step one',
+          sim_scene=None):
     return model.Mission(id=mission_id, name=name, difficulty=difficulty,
-                         visible=visible, steps=(model.Step(text=text),))
+                         visible=visible, steps=(model.Step(text=text),),
+                         sim_scene=sim_scene)
 
 
 @pytest.fixture
@@ -95,6 +99,116 @@ def test_every_sort_the_model_offers_is_in_the_dropdown(qapp):
     view = MissionView(None)
     offered = [view.sort_box.itemData(i) for i in range(view.sort_box.count())]
     assert offered == list(search.SORTS), 'the dropdown and search.SORTS drifted'
+
+
+# --- the tabs: all missions, or the simulation's (2026-11-05) -------------
+
+@pytest.fixture
+def scenes(library):
+    """The library, plus two missions that bring their own scene (D-038)."""
+    library.save(draft('tower', name='Block Tower Training', difficulty=2,
+                       text='stack the blocks', sim_scene='block_stacking'), new=True)
+    library.save(draft('rocket', name='Build the Rocket', difficulty=4,
+                       text='build it up', sim_scene='rocket_launch'), new=True)
+    return library
+
+
+def test_every_group_the_model_offers_is_a_tab(qapp):
+    view = MissionView(None)
+    offered = [view.tab_bar.tabData(i) for i in range(view.tab_bar.count())]
+    assert offered == list(search.GROUPS), 'the tabs and search.GROUPS drifted'
+    assert [view.tab_bar.tabText(i) for i in range(view.tab_bar.count())] == \
+        [TAB_LABELS[key] for key in search.GROUPS]
+
+
+def test_the_list_opens_on_all_missions(scenes, qapp):
+    view = MissionView(scenes)
+    assert view.group == search.GROUP_ALL
+    assert [m.id for m in view.missions_shown] == ['alpha', 'tower', 'bravo', 'rocket']
+
+
+def test_the_simulation_tab_lists_only_missions_with_a_scene(scenes, qapp):
+    view = MissionView(scenes)
+    view.set_group(search.GROUP_SIMULATION)
+    assert view.tab_bar.currentIndex() == list(search.GROUPS).index(search.GROUP_SIMULATION)
+    assert [m.id for m in view.missions_shown] == ['tower', 'rocket']
+    assert view.list_widget.count() == 2
+    view.set_group(search.GROUP_ALL)
+    assert len(view.missions_shown) == 4
+
+
+def test_search_sort_and_hidden_work_inside_the_simulation_tab(scenes, qapp):
+    scenes.set_visible('rocket', False)
+    view = MissionView(scenes)
+    view.set_group(search.GROUP_SIMULATION)
+    assert [m.id for m in view.missions_shown] == ['tower']
+    view.hidden_box.setChecked(True)
+    assert [m.id for m in view.missions_shown] == ['tower', 'rocket']
+    view.sort_box.setCurrentIndex(list(search.SORTS).index(search.SORT_HARDEST))
+    assert [m.id for m in view.missions_shown] == ['rocket', 'tower']
+    view.search_box.setText('stack')
+    assert [m.id for m in view.missions_shown] == ['tower']
+
+
+def test_the_tab_survives_a_reload(scenes, qapp):
+    """Leaving a mission reloads the list; the child stays on their tab."""
+    view = MissionView(scenes)
+    view.set_group(search.GROUP_SIMULATION)
+    view.reload()
+    assert view.group == search.GROUP_SIMULATION
+    assert [m.id for m in view.missions_shown] == ['tower', 'rocket']
+
+
+def test_changing_tab_never_picks_a_mission(scenes, qapp):
+    """The selection rule above, across a tab: none rather than another."""
+    view = MissionView(scenes)
+    seen = []
+    view.mission_chosen.connect(seen.append)
+    view.select_row(0)
+    assert view.selected_mission.id == 'alpha'
+    view.set_group(search.GROUP_SIMULATION)
+    assert view.selected_mission is None
+    assert seen == []
+
+
+def test_a_mission_selected_on_both_tabs_stays_selected(scenes, qapp):
+    view = MissionView(scenes)
+    view.select_row([m.id for m in view.missions_shown].index('tower'))
+    view.set_group(search.GROUP_SIMULATION)
+    assert view.selected_mission.id == 'tower'
+
+
+def test_an_empty_simulation_tab_says_so(library, qapp):
+    """Not EMPTY_TEXT: a grown-up cannot make a simulation mission in Options."""
+    view = MissionView(library)
+    view.set_group(search.GROUP_SIMULATION)
+    assert view.missions_shown == []
+    assert view.status_label.text() == NO_SIMULATION_TEXT
+
+
+def test_a_search_matching_nothing_on_the_simulation_tab_says_so(scenes, qapp):
+    view = MissionView(scenes)
+    view.set_group(search.GROUP_SIMULATION)
+    view.search_box.setText('zzzz')
+    assert view.status_label.text() == NO_MATCH_TEXT
+
+
+def test_the_simulation_tab_holds_every_seed_with_a_scene(tmp_path, qapp):
+    """The pre-made missions themselves, read from their own mission.json."""
+    with_scene, without = set(), set()
+    for folder in SEED_DIR.iterdir():
+        if (folder / 'mission.json').is_file():
+            data = json.loads((folder / 'mission.json').read_text(encoding='utf-8'))
+            (with_scene if data.get('sim_scene') else without).add(folder.name)
+    assert with_scene and without, (with_scene, without)
+
+    store = MissionStore(tmp_path / 'data', seed_dir=SEED_DIR)
+    store.ensure_seeded()
+    view = MissionView(store)
+    view.set_group(search.GROUP_SIMULATION)
+    assert {m.id for m in view.missions_shown} == with_scene
+    view.set_group(search.GROUP_ALL)
+    assert {m.id for m in view.missions_shown} == with_scene | without
 
 
 # --- selection -------------------------------------------------------------

@@ -49,6 +49,7 @@ from PyQt5.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
                              QScrollArea, QSizePolicy, QStackedWidget,
                              QVBoxLayout, QWidget)
 
+from arm_station.missions import search
 from arm_station.sound import state as sound_state
 from arm_station.sound.director import page_words
 from arm_station.ui.icons import ICON_SIZE, speaker_icon, stop_icon
@@ -421,8 +422,14 @@ class MissionPanel(QFrame):
         self.stack.setCurrentIndex(PAGE_EDIT)
 
     def _on_saved(self, mission) -> None:
-        """Back to the list, with the saved mission picked out in it."""
+        """Back to the list, with the saved mission picked out in it.
+
+        A mission made in Options has no scene, so the simulation tab would
+        not list it: the list turns to All missions to show it.
+        """
         self.back_to_select()
+        if not search.in_group(mission, self.select_view.group):
+            self.select_view.set_group(search.GROUP_ALL)
         for row, shown in enumerate(self.select_view.missions_shown):
             if shown.id == mission.id:
                 self.select_view.select_row(row)

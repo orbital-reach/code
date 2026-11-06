@@ -592,6 +592,54 @@ that will not load - and the words move up. The same step page serves every
 step, so it hides and shows again as a child steps through
 (`test_only_the_pages_with_a_picture_show_one`). Offscreen tests only.
 
+### Simulation missions get a tab of their own · `BUILT 2026-11-05`
+
+User request: a tab in the mission list that groups the missions made for
+the simulation. The list now opens on two tabs above its search row, **All
+missions** (as before, the default) and **Simulation missions**: the
+missions that bring their own scene into the SIMULATION views (D-038), the
+ones with a `sim_scene` in their `mission.json`. Of the 12 seeds that is 9;
+First Flight, The Invisible Wall and Satellite Panel Pickup have none, and
+are on All missions only. The rule is `search.in_group`, so it stays a
+one-line test like the sort and the search, and search, sort and Hidden all
+work inside whichever tab is showing.
+
+- **A teacher cannot add to the tab from Options.** The editor keeps a
+  mission's scene but does not offer one (D-038), so a mission edited from
+  the tab stays on it, and a new one does not belong there: saving a new
+  mission from the Simulation tab turns the list to All missions, with it
+  picked out. An empty Simulation tab says "There are no simulation missions
+  here.", not "Ask a grown-up to make one".
+- **The tab survives leaving a mission** (the list reloads, the tab is
+  kept), and changing tab never picks a mission: a selection the new tab
+  does not hold becomes none, the search box's rule.
+- **The pane is no wider.** The tabs sit above the search row, which sets
+  the pane's narrowest width (the welcome page's lesson, P2 above). Measured
+  offscreen with the station's theme: the panel's minimum 341 px and the list
+  page's 323 px, before and after; the tab bar asks 317 px. Its bold font is
+  set on the bar, not on `::tab`: with it on `::tab` alone, the tabs were
+  sized for the bar's own font, which is not bold, and drew "imulation
+  mission", clipped. On the bar, they drew whole (comment in `space.qss`).
+
+**Evidence (2026-11-05, the OptiPlex, offscreen):**
+
+```bash
+python3 -m pytest -q -p no:cacheprovider test/   # in src/arm_station
+#   -> 2564 passed   (test_mission_search.py 13, was 9; test_mission_view.py 41,
+#      was 31; test_mission_panel.py 44, was 42)
+```
+
+Negative controls on a copy of the package, its unbroken copy run first
+(98 passed in the three files): `in_group` always true, 10 failed; the list
+not passing the tab to `search.select`, 7; the tab change not connected, 7;
+saving from the Simulation tab not turning to All missions, 1; the empty
+Simulation tab saying `NO_MATCH_TEXT`, 1. Rendered and looked at: the
+Simulation tab at 341 px wide and All missions at 520 px, both whole. Built
+into `install/` (copy mode, as found) and run
+from there: two tabs, 9 missions on the Simulation one. **Not yet seen** on
+the station's monitor: the station running at the build (PID 104111, started
+21:39:57) predates it and shows the tabs from its next start.
+
 ## P3 — Control panel + mode control · `DONE 2026-09-20`
 
 - [x] `/arm_teleop/set_*` absolute-set topics on `cartesian_teleop`

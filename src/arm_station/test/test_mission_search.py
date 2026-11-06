@@ -1,15 +1,17 @@
 """What the mission list shows, and in what order."""
 
 from arm_station.missions.model import Mission, Step
-from arm_station.missions.search import (SORT_EASIEST, SORT_HARDEST, SORT_NAME,
-                                         SORT_NEWEST, SORTS, matches, select)
+from arm_station.missions.search import (GROUP_ALL, GROUP_SIMULATION, GROUPS,
+                                         SORT_EASIEST, SORT_HARDEST, SORT_NAME,
+                                         SORT_NEWEST, SORTS, in_group, matches,
+                                         select)
 
 
 def mission(mid, name, difficulty=1, visible=True, created='2026-09-01T00:00:00+00:00',
-            briefing='', steps=('Do it.',)):
+            briefing='', steps=('Do it.',), sim_scene=None):
     return Mission(id=mid, name=name, difficulty=difficulty, visible=visible,
                    created=created, briefing_text=briefing,
-                   steps=tuple(Step(text=t) for t in steps))
+                   steps=tuple(Step(text=t) for t in steps), sim_scene=sim_scene)
 
 
 SAT = mission('sat', 'Satellite Panel Pickup', 3, created='2026-09-03T00:00:00+00:00',
@@ -67,3 +69,38 @@ def test_search_looks_in_the_briefing_and_the_steps():
 
 def test_an_empty_search_matches_everything():
     assert ids(select(ALL, query='   ')) == ids(select(ALL))
+
+
+# --- the tabs: all missions, or the ones with a scene (2026-11-05) ----------
+
+TOWER = mission('tower', 'Block Tower Training', 2, sim_scene='block_stacking',
+                briefing='Stack the blocks.')
+ROCKET = mission('rocket', 'Build the Rocket', 3, sim_scene='rocket_launch')
+HIDDEN_SCENE = mission('moon', 'Moon Base Builder', 2, visible=False,
+                       sim_scene='moon_base')
+WITH_SCENES = ALL + [TOWER, ROCKET, HIDDEN_SCENE]
+
+
+def test_the_default_group_is_every_mission():
+    assert GROUPS[0] == GROUP_ALL
+    assert ids(select(WITH_SCENES)) == ids(select(WITH_SCENES, group=GROUP_ALL))
+    assert 'flight' in ids(select(WITH_SCENES)) and 'tower' in ids(select(WITH_SCENES))
+
+
+def test_the_simulation_group_is_the_missions_with_a_scene():
+    assert ids(select(WITH_SCENES, group=GROUP_SIMULATION)) == ['tower', 'rocket']
+    assert in_group(TOWER, GROUP_SIMULATION)
+    assert not in_group(FLIGHT, GROUP_SIMULATION)
+
+
+def test_hidden_missions_stay_hidden_in_the_simulation_group_too():
+    assert 'moon' not in ids(select(WITH_SCENES, group=GROUP_SIMULATION))
+    assert 'moon' in ids(select(WITH_SCENES, group=GROUP_SIMULATION,
+                                include_hidden=True))
+
+
+def test_search_and_sort_work_inside_the_simulation_group():
+    assert ids(select(WITH_SCENES, query='blocks', group=GROUP_SIMULATION)) == ['tower']
+    assert ids(select(WITH_SCENES, query='panel', group=GROUP_SIMULATION)) == []
+    assert ids(select(WITH_SCENES, sort=SORT_HARDEST,
+                      group=GROUP_SIMULATION)) == ['rocket', 'tower']
