@@ -325,6 +325,33 @@ it off but the arm's power. Turn it off first.
   landed; the run was stopped and redone. Drain until the port is quiet,
   match the answer to the command (`MAGNET ON` for ON), and read the uptime.
 
+- **Two end-to-end runs passed on the board's word, and could not have
+  failed for a loose wire.** 2026-11-05: the shared board's run on the OptiPlex (17:23) and the
+  one through the Jetson (18:04) read `MAGNET ON` back 0.053 s and 0.102 s
+  after the command, and were written up as the board's answers, not the magnet moving. The
+  user was told each would switch the magnet on, but not asked to watch,
+  and neither run waited. The first presses from the station, at 18:12:50,
+  did nothing. One command found the dividing line: a read-only listener on
+  `/magnet/board/state` and `/magnet/state`, and one ON and, 2 s later, one
+  OFF on the station's own `/magnet/command` (about 18:16:17 and 18:16:19,
+  from the script's clock and the time it ended). The board
+  answered both, so the fault was past D25, and the user found a loose
+  wire; when it came loose is not known. The board says `MAGNET ON` with
+  the magnet's wire out, and so does the lit Magnet on in CONTROLS (D-059):
+  both report the pin, not the magnet. Ask the person at the bench to watch,
+  and say when.
+- **A swing across can jump a re-arm band.** `magnet_teleop` re-armed its
+  axis only after a reading within 0.2 of the middle. The user, holding the
+  control and moving it from one side to the other, got one change and no
+  second until letting go. The tests pushed, released and pushed again, and
+  never swung. Fixed in `a40fd23`: past 0.5 on the other side acts at once;
+  `axis_push.py` since D-059.
+- **A handshake that waits for one line drops what came with it.** The
+  relay's READY waited for STATE's first line (`LIGHT`) and threw away the
+  rest of what it had read, which held the second (`MAGNET`). Nothing
+  failed until a test expected the second line; a copy without the
+  hand-on errored 21 of the relay's 27 tests (section 10).
+
 ## 10. On the flashlight's board (D-058, 2026-11-05)
 
 The user's group wired the magnet for an STM32 (the same Adafruit 3872,

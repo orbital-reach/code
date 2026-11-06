@@ -3132,6 +3132,48 @@ in it passed 4, and with the read-only guard taken out (`if False and
 self.park_store_read_only:`) the same 4 gave 2 failed, 2 passed, the two
 failures the read-only tests.
 
+### Lessons from the gripper's OPEN and CLOSE (2026-11-05, D-059)
+
+`d8b5938`: the gripper's slider in CONTROLS became two hold buttons, OPEN
+and CLOSE, whose words follow the tool (`docs/station-decisions.md` D-059).
+
+**The button column had no room for one more row.** At the station's
+1260 x 350, offscreen in its stylesheet, the pair in the column made it need
+310-323 px against a viewport of 299, and the vertical scroll bar came on
+in every mode; `test_at_the_stations_size_nothing_needs_scrolling_to`
+caught it. Where the slider was, beside the sticks, nothing scrolls, and
+Point the head still fits beside the buttons, by 7 px.
+
+**How narrow before it scrolls sideways, as a probe.** Step the panel's
+width down 4 px at a time and stop at the first width where
+`scroll.horizontalScrollBar().isVisible()`. Point the head: 892 px at HEAD,
+908 with the pair in a stick's box (10 px sides), 896 with 4 px sides.
+`test_too_narrow_puts_the_buttons_under_the_sticks` resizes to 900, between
+the first two, and failed until the sides came in.
+
+**HEAD measured from a copy, not a stash.** The 892 came from
+`git archive HEAD src/arm_station src/arm_teleop/config` unpacked in a
+scratch folder, with the probe's `sys.path` entry, its contract path and its
+`'/src/arm_station/' in arm_station.__file__` assert pointed at the copy.
+The working tree was never touched: CLAUDE.md's "negative control done in
+the tree" row.
+
+**A lit button is bold, and bold is wider.** "Record scan" measured 108 px
+plain and 118 lit, so the pair's width (124) is set by the lit word, and
+`test_every_word_fits_its_button_lit_or_not` tries every tool both ways.
+
+**The lit Magnet on is the board's word, not the magnet's.** The same day
+the board answered every command from the station while the magnet did
+nothing: a loose wire (`electromagnet.md` s9).
+
+**Two rows of CLAUDE.md's trap table, hit again.** `test_magnet_teleop.py`,
+run from `src/arm_teleop`, imported the installed `arm_hardware` and failed
+on a name only `src/` had, until it was built (the copy-install row). And
+`robot.launch.xml`, symlinked, named `magnet_driver`'s new backend about 7
+minutes before the installed driver knew it (the symlink row); the station
+was closed. The session's second launch change, `lidar_teleop`, was built
+first.
+
 ## 5. What the Pi actually has
 
 ```

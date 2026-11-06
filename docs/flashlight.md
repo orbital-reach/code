@@ -353,3 +353,10 @@ test of their own.
   `~/.ros/log/gzserver_28517_1793663445584.log`, a name on the call's own
   command line; `ps -C gzserver` straight after found none. CLAUDE.md's
   trap, read-only this time.
+- **Two lines from one board restart can be drained on two ticks**
+  (2026-11-05). `test_a_board_that_restarts_is_not_sent_the_magnet_again`
+  waited for the light's level to come back, then read the magnet's last
+  state, and failed once in a full run (1 failed, 254 passed): still ON.
+  The fake board's `MAGNET OFF`, sent with its BOOT, had not yet been
+  drained when the level, re-sent on that BOOT, arrived. Wait for every
+  condition in one `run_until`; three runs after the fix, 25 passed each.
