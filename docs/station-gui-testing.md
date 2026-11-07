@@ -3263,6 +3263,52 @@ as "the line is not needed"; the traceback above the run said otherwise.
 CLAUDE.md's "with two files, assert both before writing either", re-hit on
 copies, and redone with an anchor only the new test holds.
 
+### Lessons from the adaptive gripper's TOOL entry (2026-11-06, D-063)
+
+`docs/adaptive-gripper.md` s5 and s6 have the numbers.
+
+**A QComboBox is as wide as its widest item, whatever its size policy.**
+`AdjustToContents` and the default measured the same, to the pixel, in
+every state probed: naming both grippers would have cost the ARM VIEW's
+title row 59 px with every tool, the lidar's included. Only overriding
+`sizeHint` and `minimumSizeHint` changed it (`ToolBox`, `views.py`). And
+`horizontalAdvance` is not what Qt sizes by: the first override came out
+2 px wider than a plain QComboBox holding the same text, unstyled, and the
+test that compared them said so:
+
+```
+E       assert 164 == 162
+```
+
+With `fm.boundingRect(text).width()` and a height of
+`max(ceil(QFontMetricsF.height()), 14) + 2` before the style's
+`sizeFromContents`, which is Qt 5's `recomputeSizeHint` as remembered (its
+source was not re-read), the two agree: the test holds them equal.
+
+**Reproduce the recorded number before measuring a new one.** The probe's
+first lidar row read a 748 px floor at HEAD, against 2026-11-02's 891:
+scan mode was never set, so SCAN THE ROOM, which shows only in Automatic,
+was not in the row. Set, HEAD gave 891 and 57 px to spare, the lesson
+above's numbers, and only then were the new ones read. The probe printed
+the row's visible widgets with their widths beside each number.
+
+**A negative control for a symlink-installed package, with nothing in the
+tree touched.** `arm_description` is symlinked, so the tests read the tree
+whatever is built. A copy of HEAD's description in a scratch prefix, put
+first on `AMENT_PREFIX_PATH`, is what `get_package_share_directory` and
+xacro's `$(find ...)` then find:
+
+```bash
+mkdir -p $S/neg/share/ament_index/resource_index/packages && touch $S/neg/share/ament_index/resource_index/packages/arm_description
+git archive HEAD src/arm_description | tar -x -C $S/neg && mv $S/neg/src/arm_description $S/neg/share/arm_description
+AMENT_PREFIX_PATH=$S/neg:$AMENT_PREFIX_PATH python3 -m pytest -q test/test_adaptive_gripper.py
+```
+
+Print `get_package_share_directory('arm_description')` in the same shell
+first, to be sure which copy loads. Against HEAD the new fitting tests and
+the PARK test failed, 3 of 22. The same prefix, holding an edited copy,
+measured the other fitting (+45 deg) without writing it into the tree.
+
 ## 5. What the Pi actually has
 
 ```
