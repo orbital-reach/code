@@ -3802,3 +3802,6 @@ speakers side by side cannot give.
 (then north up, with the arm's facing drawn as an arrow); the tiles' cost
 with four of them watched; or speakers placed round the enclosure, when a
 pan fixed to the room would fit better than one fixed to the arm.
+
+### D-065 · A vibration sensor on the arm, drawn as an ARM SHAKE view in the cameras window
+*2026-11-07. STUB: the number claimed before the code cites it. Being built; `docs/flashlight.md` s11 has the sensor's bench trial.*
