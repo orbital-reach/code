@@ -5,7 +5,10 @@ a tool and read by scripts/station_env.sh before ros.env, so the choice
 survives a restart and every launcher and node agrees on it. Never under
 install/ (contracts invariant 1): a build would erase it.
 
-    flexible_gripper   the gripper; description end_effector flexible_gripper
+    flexible_gripper   the flexible gripper; description end_effector
+                       flexible_gripper
+    adaptive_gripper   the adaptive gripper (D-063); end_effector
+                       adaptive_gripper
     lidar              the RPLIDAR C1; end_effector none plus lidar_mount
     magnet             the electromagnet (D-037); end_effector none plus
                        magnet_mount
@@ -19,7 +22,7 @@ test_tool.py holds the three lists together.
 import os
 from pathlib import Path
 
-TOOLS = ('flexible_gripper', 'lidar', 'magnet', 'none')
+TOOLS = ('flexible_gripper', 'adaptive_gripper', 'lidar', 'magnet', 'none')
 
 
 def tool_file(config_home=None) -> Path:

@@ -348,7 +348,7 @@ def test_the_dropdown_shows_the_real_arms_tool_while_the_screen_has_another(qapp
     ops.set_tool('magnet')
     assert ops.tool_box.currentData() == 'flexible_gripper'
     assert ops.tool_box.toolTip() == TOOL_SCREEN_TOOLTIP.format(
-        fitted='gripper', flown='magnet')
+        fitted='flexible gripper', flown='magnet')
     ops.set_tool('flexible_gripper')
     assert ops.tool_box.currentData() == 'flexible_gripper'
     assert ops.tool_box.toolTip() == ''
@@ -361,6 +361,53 @@ def test_picking_the_real_arms_tool_asks_nothing_while_the_screen_has_another(qa
     ops.confirm_tool = lambda tool: pytest.fail('asked about the fitted tool')
     ops.tool_box.activated.emit(ops.tool_box.findData('flexible_gripper'))
     assert ops.tool_box.currentData() == 'flexible_gripper'
+
+
+def test_the_dropdown_offers_every_tool_and_names_both_grippers(qapp):
+    """D-063: the adaptive gripper is a tool of its own, and each gripper is
+    named as Elephant names it."""
+    from arm_station.power import tool as tools
+    ops = OpsView()
+    box = ops.tool_box
+    names = {box.itemData(i): box.itemText(i) for i in range(box.count())}
+    assert sorted(names) == sorted(tools.TOOLS)
+    assert names['flexible_gripper'] == 'Flexible gripper'
+    assert names['adaptive_gripper'] == 'Adaptive gripper'
+
+
+def test_the_dropdown_is_as_wide_as_the_tool_it_shows(qapp):
+    """
+    Not as the longest name, which every tool would pay for.
+
+    The box's width is the ARM VIEW title row's, and the row is how narrow
+    the ARM VIEW can be dragged: with the lidar in Automatic it had 57 px to
+    spare, and the longest name would have taken 59 (D-063). Shown whole,
+    as wide as Qt makes a box holding that name alone.
+    """
+    from PyQt5.QtWidgets import QComboBox
+    ops = OpsView()
+    widths = {}
+    for tool in ('lidar', 'adaptive_gripper', 'lidar'):
+        ops.set_tool(tool)
+        widths.setdefault(tool, []).append(ops.tool_box.minimumSizeHint().width())
+    assert widths['lidar'][0] == widths['lidar'][1] < widths['adaptive_gripper'][0]
+    alone = QComboBox()
+    alone.addItem('Adaptive gripper')
+    assert widths['adaptive_gripper'][0] == alone.sizeHint().width()
+
+
+def test_the_dropdowns_list_shows_the_longest_name_whole(qapp):
+    ops = OpsView()
+    ops.set_tool('lidar')
+    ops.show()
+    ops.tool_box.showPopup()
+    try:
+        view = ops.tool_box.view()
+        assert view.width() >= view.sizeHintForColumn(0), \
+            (view.width(), view.sizeHintForColumn(0))
+    finally:
+        ops.tool_box.hidePopup()
+        ops.close()
 
 
 def test_the_dropdown_waits_while_arm_power_is_busy(qapp):

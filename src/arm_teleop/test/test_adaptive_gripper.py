@@ -12,12 +12,16 @@ against the GENERATED URDF:
   - closed and open, the pads are as far apart and as far out as Elephant's
     model puts them, and the fingers stay parallel in between - which only
     happens if the joint origins and multipliers are right;
-  - the mounting face sits on link6's flange, centred on its axis;
+  - the mounting face sits on link6's flange, centred on its axis, and is
+    the flexible gripper's own mounting face, hole for hole, so it is fitted
+    the way that one is and its tcp sits on link6 exactly as that one's does
+    (D-063);
 
 and what the rest of the stack relies on: one command DOF with closed as its
 lower limit, followers that never reach limits of their own, a guard that
-follows the linkage instead of sweeping each link on its own, and a home pose
-that survives the gripper.
+follows the linkage instead of sweeping each link on its own, a home pose
+that survives the gripper, and a PARK pose on the real arm that keeps it off
+the table.
 """
 import math
 import pathlib
@@ -64,15 +68,16 @@ EE_MIN = np.array([-0.25, -0.25, 0.05])
 EE_MAX = np.array([0.25, 0.25, 0.40])
 
 
-def _expand(end_effector):
+def _expand(end_effector, **extra):
     return xacro.process_file(str(SHARE / 'urdf' / 'arm.urdf.xacro'),
                               mappings={'robot_model': 'mycobot_280',
-                                        'end_effector': end_effector}).toxml()
+                                        'end_effector': end_effector,
+                                        **extra}).toxml()
 
 
-def _stl(name):
+def _stl(name, gripper='adaptive_gripper'):
     """Return a binary STL's triangles, (n, 3, 3) metres."""
-    data = (SHARE / 'meshes' / 'adaptive_gripper' / name).read_bytes()
+    data = (SHARE / 'meshes' / gripper / name).read_bytes()
     count = struct.unpack('<I', data[80:84])[0]
     rec = np.frombuffer(data[84:84 + 50 * count],
                         dtype=np.dtype([('n', '<f4', 3), ('v', '<f4', 9), ('a', '<u2')]))
@@ -308,13 +313,16 @@ def test_the_gripper_starts_open_but_not_on_its_limit(gripper, cfg):
         assert follower.limit.lower < initial(name) < follower.limit.upper, name
 
 
-def test_tcp_sits_between_the_closed_pads_facing_like_link6(gripper, cfg):
+def test_tcp_sits_between_the_closed_pads_on_the_mount(gripper, cfg):
     robot, _ = gripper
     q = [0.3, -0.4, 0.5, 0.2, -0.6, 0.7]
     link6 = _fk(build_chain(robot, 'base_link', 'link6')[0], q)
     tcp = _fk(build_chain(robot, 'base_link', 'tcp')[0], q)
     rel = link6.Inverse() * tcp
-    want = np.array(cfg['tcp']) + [0.0, 0.0, cfg['mount_offset']]
+    # The mount turns the gripper about the flange axis (mount_yaw, as fitted).
+    c, s = math.cos(cfg['mount_yaw']), math.sin(cfg['mount_yaw'])
+    tx, ty, tz = cfg['tcp']
+    want = np.array([c * tx - s * ty, s * tx + c * ty, tz + cfg['mount_offset']])
     assert [rel.p[i] for i in range(3)] == pytest.approx(want.tolist(), abs=1e-9)
     assert (rel.M.UnitZ() - kdl.Vector(0, 0, 1)).Norm() < 1e-9
 
@@ -323,6 +331,75 @@ def test_tcp_sits_between_the_closed_pads_facing_like_link6(gripper, cfg):
     assert lx < x < rx
     assert faces[:, 1].min() < y < faces[:, 1].max()
     assert faces[:, 2].min() < z < faces[:, 2].max()
+
+
+def _pin_holes(verts):
+    """Return the LEGO pin holes' centres on a mounting face at z = 0, (n, 2) m, sorted."""
+    face = np.unique(np.round(verts[verts[:, 2] < verts[:, 2].min() + 3e-4][:, :2], 5),
+                     axis=0)
+    lo, hi = face.min(0), face.max(0)
+    inner = face[np.all((face > lo + 0.002) & (face < hi - 0.002), axis=1)]
+    label = -np.ones(len(inner), dtype=int)
+    for i in range(len(inner)):
+        if label[i] >= 0:
+            continue
+        label[i] = i
+        stack = [i]
+        while stack:
+            k = stack.pop()
+            near = np.where((label < 0)
+                            & (np.linalg.norm(inner - inner[k], axis=1) < 0.0015))[0]
+            label[near] = i
+            stack.extend(near.tolist())
+    holes = [inner[label == k] for k in set(label.tolist())]
+    centres = [(h.min(0) + h.max(0)) / 2.0 for h in holes
+               if 0.004 < np.ptp(h, axis=0).max() < 0.006]
+    return np.array(sorted(centres, key=lambda c: (round(c[1], 3), round(c[0], 3)))), lo, hi
+
+
+def test_the_mounting_face_is_the_flexible_grippers_hole_for_hole():
+    """
+    Why mount_yaw is the flexible gripper's (D-063, ESTIMATED until fitted).
+
+    The two grippers' mounting faces, in their own gripper_base frames: the
+    same seven LEGO holes in the same places, on a face of the same size. So
+    the flange takes this gripper exactly the ways it takes the flexible one.
+    """
+    mine, lo, hi = _pin_holes(_mesh('gripper_base'))
+    theirs, flo, fhi = _pin_holes(_stl('gripper_base.stl', 'flexible_gripper').reshape(-1, 3))
+    assert len(mine) == len(theirs) == 7, (len(mine), len(theirs))
+    assert np.abs(mine - theirs).max() < 1e-4
+    assert np.abs(np.concatenate([lo - flo, hi - fhi])).max() < 2e-4
+
+
+@pytest.mark.parametrize('camera_mount, wrist_camera', [
+    ('none', 'arducam_flange'),      # the real arm: its camera beside the tool
+    ('arducam_wrist', 'none'),       # the twin: the wrist bracket under it
+])
+def test_it_sits_on_link6_as_the_flexible_gripper_does(camera_mount, wrist_camera):
+    """
+    The housing and the tcp turned on link6 exactly as the flexible gripper's.
+
+    The housing because it is fitted the same way (mount_yaw, above); the
+    tcp because HEAD's Move controls take up from its -y, and the stick
+    should move the arm the same way whichever gripper is on (tcp_yaw). On
+    the twin's bracket as well, which arm.urdf.xacro turns it back on.
+    """
+    q = [0.3, -0.4, 0.5, 0.2, -0.6, 0.7]
+
+    def turn(robot, tip):
+        rel = (_fk(build_chain(robot, 'base_link', 'link6')[0], q).Inverse()
+               * _fk(build_chain(robot, 'base_link', tip)[0], q))
+        assert (rel.M.UnitZ() - kdl.Vector(0, 0, 1)).Norm() < 1e-9
+        return math.degrees(math.atan2(rel.M[1, 0], rel.M[0, 0]))
+
+    mounts = {'camera_mount': camera_mount, 'wrist_camera': wrist_camera}
+    mine = URDF.from_xml_string(_expand('adaptive_gripper', **mounts))
+    theirs = URDF.from_xml_string(_expand('flexible_gripper', **mounts))
+    for tip in ('gripper_base', 'tcp'):
+        assert turn(mine, tip) == pytest.approx(turn(theirs, tip), abs=0.01), tip
+    assert turn(mine, 'gripper_base') == pytest.approx(-135.0, abs=0.01)
+    assert turn(mine, 'tcp') == pytest.approx(45.0, abs=0.01)
 
 
 def test_a_misspelt_end_effector_aborts_rather_than_building_something():
@@ -409,3 +486,61 @@ def test_home_is_inside_the_enclosure_with_the_gripper_on(gripper):
     assert np.all(p >= EE_MIN) and np.all(p <= EE_MAX), f'tcp starts outside ee_bounds: {p}'
     for name, v, (lo, hi) in zip(names, q, limits):
         assert min(v - lo, hi - v) > 0.5, f'{name} starts {v} - too near a stop'
+
+
+# ---- PARK with the gripper fitted (D-063, docs/adaptive-gripper.md) ---------
+
+REAL_ARM = yaml.safe_load(
+    (pathlib.Path(__file__).resolve().parents[2] / 'arm_hardware' / 'config'
+     / 'mycobot_teleop.yaml').read_text())['cartesian_teleop']['ros__parameters']
+TABLE_CLEARANCE = 0.010   # the gripper never closer to the table than this
+
+
+def _gripper_lowest(robot, q):
+    """Lowest gripper corner, z in base_link, the linkage swept as the guard sweeps it."""
+    hull = LinkHull(robot, 'base_link', 'tcp')
+    # The chain MUST outlive the solver (test_flexible_gripper.py says why).
+    chain = build_chain(robot, 'base_link', 'tcp')[0]
+    fk = kdl.ChainFkSolverPos_recursive(chain)
+    mine = np.isin(hull.owner, [hull.names.index(n) for n in GRIPPER_LINKS])
+    f = kdl.Frame()
+    lowest = np.inf
+    for k, seg in enumerate(hull._fk_segments):
+        assert fk.JntToCart(_jnt(q), f, seg) >= 0
+        rows = mine & (hull._corner_fk == k)
+        if not rows.any():
+            continue
+        rot = np.array([[f.M[i, j] for j in range(3)] for i in range(3)])
+        pts = hull.corners[rows] @ rot.T + np.array([f.p[0], f.p[1], f.p[2]])
+        lowest = min(lowest, pts[:, 2].min())
+    return lowest
+
+
+def test_the_gripper_park_keeps_the_gripper_off_the_table_all_the_way(gripper):
+    """
+    HOME, then PARK's straight joint line: the gripper never nears the table.
+
+    The table is z 0, the underside of the arm's base. 121 points along the
+    line, the linkage swept across its whole stroke. Measured 2026-11-06:
+    17.8 mm at rest, the lowest point of the line.
+    """
+    robot, _ = gripper
+    home = REAL_ARM['home_positions']
+    park = REAL_ARM['park_positions_adaptive_gripper']
+    lows = [_gripper_lowest(robot, [h + s * (p - h) for h, p in zip(home, park)])
+            for s in np.linspace(0.0, 1.0, 121)]
+    assert min(lows) >= TABLE_CLEARANCE, \
+        f'the gripper comes within {min(lows) * 1000:.1f} mm of the table'
+
+
+def test_the_bare_park_would_put_the_gripper_into_the_table(gripper):
+    """Why the gripper needs a park of its own: the negative case, held."""
+    robot, _ = gripper
+    assert _gripper_lowest(robot, REAL_ARM['park_positions']) < -0.030
+
+
+def test_the_gripper_park_is_inside_the_joint_limits(gripper):
+    robot, _ = gripper
+    _, names, limits, _ = build_chain(robot, 'base_link', 'tcp')
+    for name, v, (lo, hi) in zip(names, REAL_ARM['park_positions_adaptive_gripper'], limits):
+        assert lo < v < hi, f'{name} at {v:.4f} outside [{lo:.4f}, {hi:.4f}]'

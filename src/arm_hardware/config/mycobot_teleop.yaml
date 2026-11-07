@@ -59,6 +59,20 @@ cartesian_teleop:
     park_positions_flexible_gripper: [-0.04904375198104066, -1.39434353941827,
                                       -1.2822934014402338, 0.17453292519943295,
                                       2.6179938779914944, -0.43633231299858233]
+    # PARK with the adaptive gripper fitted (end_effector adaptive_gripper,
+    # D-063, docs/adaptive-gripper.md): the flexible gripper's pose. The two
+    # share a housing (one mounting face, the same collision box) and are
+    # fitted the same way (mount_yaw +225, ESTIMATED until it arrives), and
+    # the housing is what comes lowest. By FK, 2026-11-06, the linkage swept
+    # the way the guard sweeps it: >= 17.8 mm above the table all along
+    # PARK's line from HOME, 17.8 at rest, as the flexible gripper; the bare
+    # pose would put it 51.9 mm INTO the table. test_adaptive_gripper.py
+    # holds the 10 mm floor. NOT YET RUN ON THE ARM, and the self-collision
+    # check the flexible gripper's 155 deg pose had was not done for its
+    # fingers.
+    park_positions_adaptive_gripper: [-0.04904375198104066, -1.39434353941827,
+                                      -1.2822934014402338, 0.17453292519943295,
+                                      2.6179938779914944, -0.43633231299858233]
     # PARK with the lidar on the flange (the lidar setup, lidar_mount rplidar_c1,
     # D-031). The bare pose above would leave the lidar's corner 46.3 mm INTO
     # the table at rest. By FK, on the operator's mount of 2026-11-02 (20.66 mm

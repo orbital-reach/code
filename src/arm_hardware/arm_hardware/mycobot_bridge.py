@@ -302,14 +302,38 @@ SEND_EPSILON_DEG = 0.05
 # re-measured gripper cannot drift from what this sends. Type 4 is
 # pymycobot 4.0.7's "Flexible gripper" in MyCobot280Socket. THIS arm's end
 # firmware answers it, reads included (2026-10-13, docs/gripper-handoff.md):
-# see gripper_reading for why the reads once looked like nonsense.
-GRIPPERS = {
-    'flexible_gripper': {'type': 4, 'closed': 0.0, 'open': 0.7854, 'servo': 7},
-}
+# see gripper_reading for why the reads once looked like nonsense. Type 1 is
+# its "Adaptive gripper", and its default type (D-063,
+# docs/adaptive-gripper.md): NOT YET RUN, the gripper had not arrived on
+# 2026-11-06.
+#   servo         the gripper's id on the Atom's servo bus, for the
+#                 acceleration writes. 7 for both: Elephant's own example
+#                 for the adaptive gripper moves it with set_encoder(7, ...).
+#   followers     its URDF <mimic> joints, reported beside gripper_joint at
+#                 multiplier times its angle, so that nothing reading this
+#                 node's topic sees one jaw move and the rest stay put. The
+#                 hardware plugin itself ignores them: JointStateTopicSystem
+#                 1.1.0 skips a mimic joint's state and works it out from
+#                 gripper_joint (its source, read 2026-11-06).
+#   acceleration  what the parameter gripper_acceleration stands for when it
+#                 is left at -1: 100 on the flexible gripper, MEASURED
+#                 (GRIPPER_ACCELERATION); 0, the firmware's own 20, on the
+#                 adaptive gripper until it has been seen on it.
 GRIPPER_JOINT = 'gripper_joint'
-# The other jaw, a URDF <mimic> of gripper_joint. Reported beside it, so
-# nothing that reads /joint_states sees one jaw move and the other stay put.
+# The flexible gripper's other jaw, a URDF <mimic> of gripper_joint.
 GRIPPER_MIRROR_JOINT = 'gripper_mirror_joint'
+GRIPPERS = {
+    'flexible_gripper': {'type': 4, 'closed': 0.0, 'open': 0.7854, 'servo': 7,
+                         'followers': ((GRIPPER_MIRROR_JOINT, -1.0),),
+                         'acceleration': 100},
+    'adaptive_gripper': {'type': 1, 'closed': -0.74, 'open': 0.15, 'servo': 7,
+                         'followers': (('gripper_left_rocker_joint', 1.0),
+                                       ('gripper_left_finger_joint', -1.0),
+                                       ('gripper_right_crank_joint', -1.0),
+                                       ('gripper_right_rocker_joint', -1.0),
+                                       ('gripper_right_finger_joint', 1.0)),
+                         'acceleration': 0},
+}
 # The least time between two sends of a STREAMING gripper command (the
 # parameter gripper_send_gap). gripper_teleop streams a target at 50 Hz while
 # a control is held, and each send is a ~5-10 ms round trip on the
@@ -346,8 +370,9 @@ GRIPPER_SETTLE_S = 1.5
 # single-client relay (MEASURED 2026-10-13), so 2 Hz costs ~3% of its time.
 GRIPPER_READ_S = 0.5
 # The gripper servo's acceleration (register 41), written after every gripper
-# command: the parameter gripper_acceleration, 0 to leave it alone. Elephant's
-# firmware writes 20 with each command, and at 20 the jaws barely move for
+# command: the parameter gripper_acceleration, 0 to leave it alone, -1 (its
+# default) for the gripper's own in GRIPPERS. This is the flexible gripper's.
+# Elephant's firmware writes 20 with each command, and at 20 the jaws barely move for
 # ~0.12 s and take ~0.95 s to close. MEASURED 2026-10-13 (docs/gripper-handoff.md,
 # undo row 19 of mycobot-hardware.md s1): 100, written after the command, held
 # for that move - 3 units moved in 0.14 s instead of 0.20, a full close in 0.48
@@ -477,8 +502,9 @@ class MycobotBridge(Node):
         self.declare_parameter('gripper_speed', GRIPPER_SPEED)
         # Read on every send, so it can be changed on a running bridge.
         self.declare_parameter('gripper_send_gap', GRIPPER_SEND_GAP_S)
-        # Likewise read on every write; 0 leaves the firmware's 20.
-        self.declare_parameter('gripper_acceleration', GRIPPER_ACCELERATION)
+        # Likewise read on every write; 0 leaves the firmware's 20, and -1
+        # is the gripper's own (GRIPPERS' acceleration).
+        self.declare_parameter('gripper_acceleration', -1)
         # Which end of pymycobot's 0-100 scale is OPEN. 100 is what
         # gripper_teleop's percent_open assumes; flip it here if the arm
         # turns out to run the other way, rather than in teleop.
@@ -1011,6 +1037,8 @@ class MycobotBridge(Node):
             return
         self.gripper_acc_due = None
         acc = int(self.get_parameter('gripper_acceleration').value)
+        if acc < 0:
+            acc = int(self.gripper.get('acceleration', 0))
         if acc <= 0:
             return
         acc = min(254, acc)
@@ -1264,8 +1292,10 @@ class MycobotBridge(Node):
         # names never change length under the plugin (D-020's out_of_range).
         if getattr(self, 'gripper', None) is not None:
             grip = self.gripper_radians(self.gripper_shown)
-            msg.name += [GRIPPER_JOINT, GRIPPER_MIRROR_JOINT]
-            msg.position = list(msg.position) + [grip, -grip]
+            followers = self.gripper['followers']
+            msg.name += [GRIPPER_JOINT] + [name for name, _ in followers]
+            msg.position = (list(msg.position) + [grip]
+                            + [m * grip for _, m in followers])
         return msg
 
     def publish_sent(self, degrees):

@@ -84,6 +84,7 @@ def twin_available(share_dir=None) -> bool:
 # machine - gets the launch file's defaults.
 TWIN_TOOL_ARGS = {
     'flexible_gripper': ('end_effector:=flexible_gripper',),
+    'adaptive_gripper': ('end_effector:=adaptive_gripper',),
     'none': ('end_effector:=none',),
     'lidar': ('end_effector:=none', 'lidar_mount:=rplidar_c1'),
     'magnet': ('end_effector:=none', 'magnet_mount:=adafruit_3872'),

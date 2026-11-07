@@ -35,17 +35,18 @@ arm_state_file() { printf '%s/arm_station_%s\n' "${TMPDIR:-/tmp}" "$1"; }
 
 arm_die() { echo "error: $*" >&2; exit 1; }
 
-# What is on the flange, as description args (D-031). none and
-# flexible_gripper are end effectors. lidar is NO end effector plus the lidar
+# What is on the flange, as description args (D-031). none,
+# flexible_gripper and adaptive_gripper (D-063) are end effectors. lidar is
+# NO end effector plus the lidar
 # mount, because every launch file reads "end_effector is not none" as "a
 # gripper to drive", and magnet the same with the magnet mount (D-037).
 # camera_mount none: no wrist bracket is fitted.
 tool_args() {
   case "$1" in
-    none|flexible_gripper) TOOL_ARGS=(end_effector:="$1" camera_mount:=none) ;;
+    none|flexible_gripper|adaptive_gripper) TOOL_ARGS=(end_effector:="$1" camera_mount:=none) ;;
     lidar) TOOL_ARGS=(end_effector:=none camera_mount:=none lidar_mount:=rplidar_c1) ;;
     magnet) TOOL_ARGS=(end_effector:=none camera_mount:=none magnet_mount:=adafruit_3872) ;;
-    *) arm_die "ARM_END_EFFECTOR=$1 is not a tool the station knows. Use none, flexible_gripper, lidar or magnet." ;;
+    *) arm_die "ARM_END_EFFECTOR=$1 is not a tool the station knows. Use none, flexible_gripper, adaptive_gripper, lidar or magnet." ;;
   esac
   # The real arm camera stays on the flange whatever tool is on it
   # (arm_description/config/camera_mounts/arducam_flange.yaml): its frames
@@ -78,12 +79,12 @@ select_arm() {
       ;;
     mycobot)
       # What is on the flange: ARM_END_EFFECTOR in ros.env, none (a bare
-      # flange) unless it says flexible_gripper. It has to match the arm. A
+      # flange) unless it says a gripper. It has to match the arm. A
       # description with a gripper that is not fitted draws one that is not
       # there and moves teleop's tip ~105 mm out from the real flange; a
       # fitted gripper the description does not have is invisible to the
-      # body guard. With flexible_gripper the bridge drives it too
-      # (docs/gripper-handoff.md).
+      # body guard. With either gripper the bridge drives it too
+      # (docs/gripper-handoff.md; the adaptive one, docs/adaptive-gripper.md).
       # lidar (D-031): the lidar on the flange, its own PARK pose.
       ARM_END_EFFECTOR="${ARM_END_EFFECTOR:-none}"
       tool_args "$ARM_END_EFFECTOR"

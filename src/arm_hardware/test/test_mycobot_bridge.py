@@ -1319,7 +1319,30 @@ def test_the_bridge_knows_the_grippers_range_from_its_description(mod):
     macro = (desc / 'urdf' / 'end_effectors'
              / 'flexible_gripper_macro.xacro').read_text()
     assert '<limit lower="0.0" upper="${fg_open_angle}"' in macro
+    assert '<mimic joint="gripper_joint" multiplier="-1.0"' in macro
+    assert g['followers'] == ((mod.GRIPPER_MIRROR_JOINT, -1.0),)
     assert g['type'] == 4
+
+
+def test_the_bridge_knows_the_adaptive_grippers_range_and_linkage(mod):
+    """
+    The adaptive gripper's limits and followers, held against its own YAML.
+
+    D-063. closed and open are gripper_joint's URDF limits; the followers
+    are the five <mimic> joints the macro builds from the YAML's links, each
+    with its multiplier. Type 1 is pymycobot 4.0.7's "Adaptive gripper".
+    """
+    import yaml
+    desc = PKG.parent / 'arm_description'
+    ag = yaml.safe_load((desc / 'config' / 'end_effectors'
+                         / 'adaptive_gripper.yaml').read_text())['adaptive_gripper']
+    g = mod.GRIPPERS['adaptive_gripper']
+    assert (g['closed'], g['open']) == (ag['closed'], ag['open'])
+    want = {link['joint']: link['multiplier'] for link in ag['links'].values()
+            if link['joint'] != 'gripper_joint'}
+    assert dict(g['followers']) == want
+    assert len(g['followers']) == len(want) == 5
+    assert g['type'] == 1 and g['servo'] == 7
 
 
 def test_the_gripper_starts_where_the_arm_says_and_activation_sends_nothing(mod):
@@ -1448,6 +1471,39 @@ def test_every_state_carries_the_gripper_so_its_length_never_changes(mod):
     assert msg.position[7] == pytest.approx(-msg.position[6])
 
 
+ADAPTIVE_FOLLOWERS = ['gripper_left_rocker_joint', 'gripper_left_finger_joint',
+                      'gripper_right_crank_joint', 'gripper_right_rocker_joint',
+                      'gripper_right_finger_joint']
+
+
+def test_the_adaptive_grippers_state_carries_its_five_followers(mod):
+    """Every follower at its multiplier, and never the flexible gripper's jaw."""
+    arm = GripperArm(value=0)
+    node = _gripped(mod, arm, ee='adaptive_gripper')
+    msg = node.joint_state(POSE_DEG)
+    assert msg.name == JOINTS + ['gripper_joint'] + ADAPTIVE_FOLLOWERS
+    assert len(msg.position) == len(msg.name)
+    grip = msg.position[6]
+    assert grip == pytest.approx(mod.GRIPPERS['adaptive_gripper']['closed'])
+    assert msg.position[7:] == pytest.approx([m * grip for m in (1, -1, -1, -1, 1)])
+
+
+def test_an_adaptive_gripper_is_read_and_sent_as_type_1(mod, monkeypatch):
+    """Read at the start as type 1; 0 closed and 100 open, linear, as Elephant's slider."""
+    clock = [100.0]
+    monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
+    arm = GripperArm(value=100)
+    node = _gripped(mod, arm, ee='adaptive_gripper')
+    assert node.gripper_live and arm.read_types[0] == 1
+    names = JOINTS + ['gripper_joint'] + ADAPTIVE_FOLLOWERS
+    g = mod.GRIPPERS['adaptive_gripper']
+    _command(node, g['closed'], names)
+    node.on_write()
+    assert arm.gripper_sent == [(0, mod.GRIPPER_SPEED, 1)]
+    assert node.gripper_value((g['closed'] + g['open']) / 2) == 50
+    assert node.gripper_value(g['open']) == 100
+
+
 def test_without_a_gripper_the_bridge_is_the_six_joint_bridge(mod):
     arm = GripperArm()
     node = _gripped(mod, arm, ee='none')
@@ -1460,7 +1516,7 @@ def test_without_a_gripper_the_bridge_is_the_six_joint_bridge(mod):
 
 def test_an_unknown_end_effector_is_not_driven_and_says_so(mod):
     arm = GripperArm()
-    node = _gripped(mod, arm, ee='adaptive_gripper')
+    node = _gripped(mod, arm, ee='parallel_gripper')
     assert node.gripper is None
     assert any('not a gripper this bridge can drive' in e for e in node.errors)
 
@@ -1636,12 +1692,12 @@ def test_an_unanswered_gripper_read_stops_the_reading_not_the_gripper(mod, monke
     assert _shown(node) == 40
 
 
-def _acc_node(mod, monkeypatch, acc=None):
+def _acc_node(mod, monkeypatch, acc=None, ee='flexible_gripper'):
     """Build a gripped bridge on a controllable clock, its acceleration set."""
     clock = [1000.0]
     monkeypatch.setattr(mod.time, 'monotonic', lambda: clock[0])
     arm = GripperArm(value=100, clock=clock)
-    node = _gripped(mod, arm)
+    node = _gripped(mod, arm, ee=ee)
     if acc is not None:
         old = node.get_parameter
         node.get_parameter = lambda name: (
@@ -1681,6 +1737,34 @@ def test_acceleration_writes_touch_the_gripper_servo_register_41_only(mod, monke
         node.on_write()
     assert len(arm.servo_writes) == len(arm.gripper_sent) == 5
     assert {(s, r) for s, r, _ in arm.servo_writes} == {(7, 41)}
+
+
+def test_left_at_its_default_the_acceleration_is_each_grippers_own(mod, monkeypatch):
+    """
+    Left at -1, its default, the acceleration is each gripper's own.
+
+    100 on the flexible gripper, MEASURED; none on the adaptive gripper,
+    whose servo has not been seen with it (D-063).
+    """
+    node, arm, clock = _acc_node(mod, monkeypatch, acc=-1)
+    _command(node, 0.0)
+    node.on_write()
+    clock[0] += 0.1
+    node.on_write()
+    assert arm.servo_writes == [(7, 41, 100)]
+
+    node, arm, clock = _acc_node(mod, monkeypatch, acc=-1, ee='adaptive_gripper')
+    names = JOINTS + ['gripper_joint'] + ADAPTIVE_FOLLOWERS
+    _command(node, mod.GRIPPERS['adaptive_gripper']['closed'], names)
+    node.on_write()
+    clock[0] += 0.1
+    node.on_write()
+    assert arm.gripper_sent and arm.servo_writes == []
+
+
+def test_the_acceleration_parameter_defaults_to_each_grippers_own(mod):
+    src = SOURCE.read_text()
+    assert "self.declare_parameter('gripper_acceleration', -1)" in src
 
 
 def test_acceleration_0_leaves_the_firmwares_20(mod, monkeypatch):

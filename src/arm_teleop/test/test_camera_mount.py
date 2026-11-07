@@ -148,29 +148,27 @@ def _in(robot, parent, child):
     return _frame(robot, child, q=[], base=parent)
 
 
-def test_the_tool_moves_out_by_the_plate_and_turns_with_the_mount(
-        bare, mounted, cfg):
+@pytest.mark.parametrize('end_effector', ['adaptive_gripper', 'flexible_gripper'])
+def test_the_bracket_moves_the_tool_out_by_the_plate_and_nothing_else(end_effector, cfg):
     """
-    The only two things fitting the bracket is allowed to do to the tool.
+    The only thing fitting the bracket is allowed to do to a gripper.
 
-    A spacer has thickness, so the tcp moves out along link6 +z; and
-    mount_yaw turns the whole assembly about that axis, so the tcp - 10 mm off
-    the axis on the adaptive gripper - swings round with it. Anything beyond
-    exactly that (a sideways shift, a tilt) would mean a pose had leaked into
-    the mount, and every Cartesian target would inherit it.
+    A spacer has thickness, so the tcp moves out along link6 +z. It does not
+    turn it: each gripper's mount_yaw is its turn on link6 on the real arm,
+    which has no bracket, and arm.urdf.xacro takes the bracket's own turn
+    off (the flexible gripper's since 2026-10-20, the adaptive gripper's
+    since D-063, which until then swung round with the bracket). Anything
+    else (a sideways shift, a tilt, a turn) would mean a pose had leaked
+    into the mount, and every Cartesian target would inherit it.
     """
-    yaw = cfg['mount_yaw']
-    rz = np.array([[np.cos(yaw), -np.sin(yaw), 0.0],
-                   [np.sin(yaw), np.cos(yaw), 0.0],
-                   [0.0, 0.0, 1.0]])
-    before = _in(bare, 'link6', 'tcp')
-    after = _in(mounted, 'link6', 'tcp')
-
-    expected = rz @ _p(before) + np.array([0.0, 0.0, cfg['plate_thickness']])
+    before = _in(_robot(end_effector=end_effector, camera_mount='none'), 'link6', 'tcp')
+    after = _in(_robot(end_effector=end_effector, camera_mount='arducam_wrist'),
+                'link6', 'tcp')
+    expected = _p(before) + np.array([0.0, 0.0, cfg['plate_thickness']])
     assert np.allclose(_p(after), expected, atol=1e-12), (
         'tcp is at %s in link6, expected %s' % (_p(after), expected))
-    assert np.allclose(_R(after), rz @ _R(before), atol=1e-12), (
-        'the mount did more to the tool than turn it about link6 +z')
+    assert np.allclose(_R(after), _R(before), atol=1e-12), (
+        'the mount did more to the tool than move it out along link6 +z')
 
 
 def test_the_offsets_are_the_yaml_numbers_and_nothing_else(mounted, cfg):
@@ -190,11 +188,15 @@ def test_the_offsets_are_the_yaml_numbers_and_nothing_else(mounted, cfg):
     assert list(flange.origin.xyz) == [0, 0, cfg['plate_thickness']]
     assert list(flange.origin.rpy) == [0, 0, yaw]
 
-    # The SAME yaw on both, or the lens is aimed at where the gripper is not.
+    # The SAME yaw on both, or the lens is aimed at where the gripper is not,
+    # plus the gripper's own turn on tool_flange, which the camera follows
+    # (test_the_camera_turns_with_the_gripper).
     base = joints['wrist_camera_mount_joint']
     assert base.parent == 'link6'
     assert list(base.origin.xyz) == [0, 0, cfg['flange_offset']]
-    assert list(base.origin.rpy) == [0, 0, yaw]
+    tool_turn = joints['gripper_mount_joint'].origin.rpy[2]
+    assert list(base.origin.rpy[:2]) == [0, 0]
+    assert base.origin.rpy[2] == pytest.approx(yaw + tool_turn, abs=1e-12)
 
     # And the gripper still contributes its own measured flange-face offset on
     # top, unchanged - the reason tool_flange is a shifted link6 rather than
@@ -341,8 +343,7 @@ def test_the_gripper_stays_out_of_the_top_half_of_the_picture(mounted, cfg):
     assert not offenders, 'gripper in the top half of the picture: %s' % offenders
 
 
-def test_the_camera_is_on_top_and_the_picture_is_upright_at_the_start_pose(
-        mounted):
+def test_the_camera_is_on_top_and_the_picture_is_upright_at_the_start_pose():
     """
     The brief was a camera on TOP of the arm, and the first version was not.
 
@@ -352,8 +353,15 @@ def test_the_camera_is_on_top_and_the_picture_is_upright_at_the_start_pose(
     fail alone: the lens sits above the tool axis, and the picture's horizon
     is level with sky at the top. The camera looks steeply down, so image-up
     cannot point straight up; it only has to not point down.
+
+    The bracket's own geometry, so on the bare flange. A gripper turns the
+    camera with it (test_the_camera_turns_with_the_gripper): both are fitted
+    45 deg round on the bracket, and with either the picture's horizon is
+    rolled 54.9 deg at this pose, by FK on 2026-11-06 (-1.4 bare). The
+    adaptive gripper was the tool here until D-063 fitted it as the
+    flexible one is.
     """
-    pose = _link_poses(mounted, START)
+    pose = _link_poses(_robot(end_effector='none', camera_mount='arducam_wrist'), START)
     cam, tcp = pose['wrist_camera_link'], pose['tcp']
     axis = _R(pose['link6'])[:, 2]
     offset = _p(cam) - _p(tcp)

@@ -3031,6 +3031,47 @@ half out of the picture, two things on one tag: each failed its test.
 - [ ] Sound from where the object is, once the speakers are known
 - [ ] The radar of seen objects, and the sound-direction strip
 
+## The adaptive gripper · `BUILT 2026-11-06` (D-063), before it arrived
+
+Elephant's myCobot Adaptive Gripper as a fifth tool: TOOL > Adaptive
+gripper, on the screen arm, the twin and the real arm, with the gripper's
+usual OPEN and CLOSE. Modelled since 2026-09-15; fitted on link6 the way the
+flexible gripper is, its PARK pose, the bridge's type 1 and block code's
+"the gripper" added 2026-11-06. Nothing has run on the arm, and it is not
+yet in `install/`. The arrival steps, and what to check the first time:
+`docs/adaptive-gripper.md`.
+
+**Evidence, on the station host 2026-11-06**, the operator's station
+running, so nothing was built:
+
+```bash
+# snap env stripped, each from its package in src/
+python3 -m pytest test/   # arm_teleop -> 896 passed, 1 skipped
+python3 -m pytest test/   # arm_station, offscreen -> 2641 passed
+python3 -m pytest test/   # arm_hardware -> 271 passed, 1 skipped
+```
+
+`arm_bringup` 77 passed. `arm_gazebo` 301 passed, 2 skipped and 5
+failed, each `'SceneState' object has no attribute 'tags'`: D-062's
+new field, waiting for `arm_interfaces` to be built (that session's
+note); none of the five touches a gripper. Negative controls against a copy of HEAD's description in a
+scratch prefix (`station-gui-testing.md` s4, 2026-11-06): the new fitting
+and PARK tests failed there (3 of 22), and the bracket test's adaptive case.
+
+- [x] Decision entry, stub committed first (D-063, `5a93421`)
+- [x] The model fitted as the flexible gripper is (+225 deg, ESTIMATED from the meshes), its tcp turned like it, the twin's bracket taken off it
+- [x] PARK: the flexible gripper's pose, 17.8 mm above the table by FK; the other fitting's joint 6 worked out (`adaptive-gripper.md` s3)
+- [x] The bridge: pymycobot type 1, servo 7, its five followers, no acceleration written
+- [x] TOOL > Adaptive gripper, both grippers named, the box as wide as its item (offscreen: the lidar row's floor 873 px, from 891)
+- [x] Block code: "use the gripper" means either; the stage draws its fingers
+- [x] `mycobot_gripper_check.py --gripper adaptive`
+- [ ] Built into install (`colcon build --packages-select arm_station arm_hardware`, the station closed)
+- [ ] Seen in Gazebo on the twin since the fitting changed
+- [ ] The gripper here: which way round it fits, its weight
+- [ ] Its first motion, the gripper check under a pasted approval: type 1 answered, 0 closed, the stroke's time
+- [ ] From the icon: TOOL > Adaptive gripper on the real arm, OPEN and CLOSE held
+- [ ] Whether its servo wants the acceleration raised, as the flexible gripper's did
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

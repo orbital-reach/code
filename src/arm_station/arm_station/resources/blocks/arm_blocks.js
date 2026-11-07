@@ -1042,7 +1042,8 @@
   }
 
   // The blocks' words for power/tool.py's (D-057).
-  const TOOL_NAMES = {flexible_gripper: 'gripper', magnet: 'magnet', none: 'nothing',
+  const TOOL_NAMES = {flexible_gripper: 'gripper', adaptive_gripper: 'gripper',
+                      magnet: 'magnet', none: 'nothing',
                       lidar: 'lidar'};
 
   function findThing(wanted) {

@@ -1015,10 +1015,10 @@ def test_the_end_effector_comes_from_ros_env(tmp_path):
 
 def test_an_end_effector_the_real_arm_does_not_know_stops_the_launch(tmp_path):
     env = fake_ssh_env(tmp_path, 'ARM_HARDWARE=mycobot\nMYCOBOT_HOST=192.0.2.1\n'
-                                 'ARM_END_EFFECTOR=adaptive_gripper\n')
+                                 'ARM_END_EFFECTOR=parallel_gripper\n')
     done = check_with(env)
     assert done.returncode != 0
-    assert 'ARM_END_EFFECTOR=adaptive_gripper' in done.stderr
+    assert 'ARM_END_EFFECTOR=parallel_gripper' in done.stderr
 
 
 def test_arm_power_is_told_what_is_on_the_flange():

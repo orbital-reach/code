@@ -5,9 +5,13 @@ panels in. Neither view knows anything about the window containing it, which is
 what lets the same widgets serve both the two-monitor and one-monitor layouts.
 """
 
-from PyQt5.QtCore import pyqtSignal, Qt
+import math
+
+from PyQt5.QtCore import pyqtSignal, QSize, Qt
+from PyQt5.QtGui import QFontMetricsF
 from PyQt5.QtWidgets import (QActionGroup, QComboBox, QHBoxLayout, QLabel, QMenu,
-                             QMessageBox, QPushButton, QSplitter, QVBoxLayout, QWidget)
+                             QMessageBox, QPushButton, QSplitter, QStyle,
+                             QStyleOptionComboBox, QVBoxLayout, QWidget)
 
 from arm_station.health import codes
 from arm_station.health.log_model import short_name
@@ -29,6 +33,38 @@ from arm_station.ui.waypoints_panel import WaypointsPanel
 # PATH's width beside the cameras: its buttons' words fit, and the grid keeps
 # the rest.
 WAYPOINTS_WIDTH = 330
+
+
+class ToolBox(QComboBox):
+    """A dropdown as wide as the item it shows, its list as wide as its longest.
+
+    QComboBox sizes itself to its widest item whatever its size policy, and
+    in the ARM VIEW's title row every pixel of it is a pixel the ARM VIEW
+    can no longer be dragged narrower (TOOL_CHOICES).
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.currentIndexChanged.connect(lambda _index: self.updateGeometry())
+
+    def sizeHint(self) -> QSize:
+        """Qt 5's own hint for the one item shown: test_arm_view holds it
+        equal to a plain QComboBox holding that item alone."""
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        metrics = self.fontMetrics()
+        text = QSize(metrics.boundingRect(self.currentText()).width(),
+                     max(math.ceil(QFontMetricsF(self.font()).height()), 14) + 2)
+        return self.style().sizeFromContents(QStyle.CT_ComboBox, option, text, self)
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+    def showPopup(self) -> None:
+        view = self.view()
+        view.setMinimumWidth(view.sizeHintForColumn(0) + 2 * view.frameWidth()
+                             + self.style().pixelMetric(QStyle.PM_ScrollBarExtent))
+        super().showPopup()
 
 
 class CamerasView(QWidget):
@@ -136,8 +172,14 @@ LIDAR_CLEAR_TEXT = 'Clear scan'
 LIDAR_CLEAR_TOOLTIP = 'Forget the lidar\'s points and start a new scan'
 
 # What is on the flange (D-031): the station's words for arm_power's tools
-# (power/tool.py), in the order the dropdown lists them.
-TOOL_CHOICES = (('Gripper', 'flexible_gripper'), ('Lidar', 'lidar'),
+# (power/tool.py), in the order the dropdown lists them. Two grippers since
+# D-063, so each is named, as Elephant names them. The box is as wide as the
+# one it shows (ToolBox): sized to the longest, it cost the ARM VIEW's title
+# row 59 px with every tool, and with the lidar in Automatic the row's 891
+# px floor would have been 950, past the 948 px of an even split at
+# 1920x1080 (offscreen, 2026-11-06, docs/adaptive-gripper.md).
+TOOL_CHOICES = (('Flexible gripper', 'flexible_gripper'),
+                ('Adaptive gripper', 'adaptive_gripper'), ('Lidar', 'lidar'),
                 ('Magnet', 'magnet'), ('Nothing', 'none'))
 TOOL_LABEL = 'TOOL'
 # While block code has given the arm on the screen a tool of its own (D-057),
@@ -203,7 +245,8 @@ REST_CONFIRM = ('Make where the arm is now its rest pose with: {name}?\n\n'
                 'leaves it wherever it is. Whether it stays put here when its '
                 'power is cut is up to you.')
 REST_TITLE = 'Rest pose'
-REST_TOOL_WORDS = {'flexible_gripper': 'the gripper', 'lidar': 'the lidar',
+REST_TOOL_WORDS = {'flexible_gripper': 'the flexible gripper',
+                   'adaptive_gripper': 'the adaptive gripper', 'lidar': 'the lidar',
                    'magnet': 'the magnet', 'none': 'no tool'}
 # Above SET HOME and SET REST POSE while they cannot be pressed: a pose is
 # set on the real arm only, so one set on the screen arm never becomes the
@@ -342,7 +385,7 @@ class OpsView(QWidget):
         self._fitted = None
         self.tool_label = QLabel(TOOL_LABEL)
         self.tool_label.setObjectName('toolLabel')
-        self.tool_box = QComboBox()
+        self.tool_box = ToolBox()
         self.tool_box.setObjectName('toolChoice')
         for name, tool in TOOL_CHOICES:
             self.tool_box.addItem(name, tool)

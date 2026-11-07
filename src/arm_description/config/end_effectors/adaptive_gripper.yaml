@@ -27,15 +27,22 @@
 # +y. That is Elephant's CAD, not an error here. Each linkage link's frame sits
 # at its pivot with gripper_base's orientation; its mesh is stored at q = 0.
 #
-# Control, for the future hardware plugin - pymycobot, as Elephant's own
+# Control, on the real arm: arm_hardware's mycobot_bridge (its GRIPPERS
+# table, held against this file by test_mycobot_bridge.py), through
+# pymycobot 4.0.7's MyCobot280Socket, as Elephant's own
 # mycobot_280/slider_control_adaptive_gripper.py drives it:
 #   set_gripper_value(round(100 * (q - closed) / (open - closed)), speed, gripper_type=1)
-# 0 = closed, 100 = open, linear in gripper_joint. (The flexible gripper is
-# gripper_type=4.)
+# 0 = closed, 100 = open, linear in gripper_joint. gripper_type 1 is
+# pymycobot 4.0.7's "Adaptive gripper" (the flexible gripper is 4). It is
+# servo 7 on the Atom's bus, as the flexible gripper is: Elephant's own
+# example for this gripper moves it with mc.set_encoder(7, 2048)
+# (discourse.openrobotics.org/t/25459, 2022). NOT YET RUN: the gripper had
+# not arrived on 2026-11-06 (docs/adaptive-gripper.md).
 adaptive_gripper:
   # PUBLISHED: 110 g on the myCobot 280 M5 accessory page, 100 g on the
   # general accessory sheet. The heavier is used. The link masses below plus
-  # tcp's 1 g token add up to it.
+  # tcp's 1 g token add up to it. A retailer lists 88 g (botland.store, read
+  # 2026-11-06). Weigh it on arrival.
   mass: 0.110
 
   # MEASURED, as for the flexible gripper: link6.dae spans z 0..13.7 mm and
@@ -44,9 +51,22 @@ adaptive_gripper:
   # gripper 34 mm out from their flange frame, which puts the mounting face
   # 1.68 mm past it.
   mount_offset: 0.0017
-  # rad about link6 z. 0 is Elephant's own orientation. The LEGO pins also let
-  # it go on turned half a turn - set pi for that.
-  mount_yaw: 0.0
+  # Turned about the flange axis, as it will be FITTED: +225 deg, a turn on
+  # link6 itself, the same as the flexible gripper's (flexible_gripper.yaml),
+  # whose number came from the operator on the real arm. ESTIMATED
+  # 2026-11-06, before the gripper arrived, from the two grippers' meshes:
+  # their mounting faces are one part. The same 7-hole LEGO pattern, hole for
+  # hole (0.00 mm apart in gripper_base), on the same 54.6 x 24.3 mm face, in
+  # a housing of the same bounds with the same hump on -y. So the flange
+  # takes this gripper the two ways it takes the flexible one, +45 and +225
+  # deg, and +225 is the way the operator fitted that one, "so the camera can
+  # see over the hump". Check which way round it goes on
+  # (docs/adaptive-gripper.md); fitted the other way, 0.7854, and tcp_yaw 0.
+  # Like the flexible gripper's, this is its turn on link6, not on what it
+  # sits on: arm.urdf.xacro takes the twin's camera bracket's turn off.
+  # Until 2026-11-06 it was 0, Elephant's own URDF's orientation, which the
+  # flexible gripper's holes, the same holes, do not line up at.
+  mount_yaw: 3.9270
 
   # rad, gripper_joint. CAD: Elephant's on-arm URDF and their driver both use
   # this range (their standalone URDF says -0.70). closed must be the LOWER
@@ -151,3 +171,13 @@ adaptive_gripper:
   # the IK tip. It is 10 mm off the joint6 axis, as on the real gripper, so
   # spinning joint6 swings it round a 10 mm circle.
   tcp: [-0.00061, 0.01005, 0.10751]
+
+  # rad about gripper_base z: the tcp frame's turn on the housing, as the
+  # flexible gripper's tcp_yaw. pi, as it is, so with the same mount_yaw the
+  # tcp sits on link6 exactly as the flexible gripper's does
+  # (test_adaptive_gripper.py holds the two together): HEAD's up, the tcp's
+  # -y (control_frame.gripper_camera), points out of the face away from the
+  # hump, x lies across the jaws and +z along them, and the stick moves the
+  # arm the same way whichever gripper is fitted. Fitted the other way round
+  # (mount_yaw 0.7854), 0 keeps that.
+  tcp_yaw: 3.141592653589793

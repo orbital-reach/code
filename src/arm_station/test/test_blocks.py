@@ -480,6 +480,60 @@ def test_use_the_tool_already_on_asks_nothing(monkeypatch):
     assert ok and said == node.SAID_TOOL['flexible_gripper'] and bridge.asked == []
 
 
+def test_use_the_gripper_with_the_adaptive_one_flown_asks_nothing(monkeypatch):
+    """D-063: either gripper is "the gripper" to a program."""
+    import asyncio
+    bridge, node, msg = _tool_bridge(monkeypatch)
+    bridge.state.on_tool(msg(data='adaptive_gripper'))
+    ok, said = asyncio.run(bridge._use_tool('gripper'))
+    assert ok and said == node.SAID_TOOL['adaptive_gripper'] and bridge.asked == []
+
+
+def test_use_the_gripper_asks_for_the_real_arms_own_gripper(monkeypatch):
+    import asyncio
+    bridge, node, msg = _tool_bridge(monkeypatch)
+    bridge.state.on_tool(msg(data='magnet'))
+    bridge.state.on_fitted(msg(data='adaptive_gripper'))
+
+    async def both():
+        return (await asyncio.gather(bridge._use_tool('gripper'),
+                                     _arm_power(bridge, msg, 'adaptive_gripper')))[0]
+    ok, said = asyncio.run(both())
+    assert bridge.asked == ['adaptive_gripper']
+    assert ok and said == node.SAID_TOOL['adaptive_gripper']
+
+
+def test_use_the_gripper_with_no_gripper_anywhere_is_the_flexible_one(monkeypatch):
+    import asyncio
+    bridge, node, msg = _tool_bridge(monkeypatch)
+    bridge.state.on_tool(msg(data='magnet'))
+    bridge.state.on_fitted(msg(data='lidar'))
+
+    async def both():
+        return (await asyncio.gather(bridge._use_tool('gripper'),
+                                     _arm_power(bridge, msg, 'flexible_gripper')))[0]
+    ok, _ = asyncio.run(both())
+    assert ok and bridge.asked == ['flexible_gripper']
+
+
+def test_every_gripper_has_words_and_jaws_its_description_has():
+    """Each gripper tool: said by name, and its jaw frames real links of its URDF."""
+    import subprocess
+    from arm_station.blocks import node
+    from arm_station.power import tool as tools
+    assert set(node.GRIPPER_TOOLS) == {t for t in tools.TOOLS if t.endswith('_gripper')}
+    xacro = WS / 'src' / 'arm_description' / 'urdf' / 'arm.urdf.xacro'
+    for gripper in node.GRIPPER_TOOLS:
+        assert gripper in node.SAID_TOOL
+        try:
+            text = subprocess.run(['xacro', str(xacro), f'end_effector:={gripper}'],
+                                  check=True, capture_output=True, text=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            pytest.skip('xacro not available')
+        jaws = [frame for frame in node.JAWS if f'<link name="{frame}">' in text]
+        assert len(jaws) == 2, (gripper, jaws)
+
+
 def test_use_a_tool_that_fails_to_come_up_says_so(monkeypatch):
     import asyncio
     bridge, node, msg = _tool_bridge(monkeypatch)

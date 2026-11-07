@@ -3678,9 +3678,85 @@ patchy to hold a sound steady (seen is kept once seen, so only the
 distance could jump); or the sound node's CPU with many objects.
 
 ### D-063 · The adaptive gripper, a fifth tool in the TOOL dropdown
+*2026-11-06. Built and tested before the gripper arrived (unit tests, forward
+kinematics, the GUI offscreen); nothing has run on the arm or touched the
+gripper. `docs/adaptive-gripper.md` has the arrival steps and the evidence.*
+
+The user: "we just bought elephant robotics Adaptive Gripper (light) for
+myCobot 280/myPalletizer/myBuddy. can you go ahead and get everything ready
+so when it arrives i can just plug it in and use it? like model on sim arm,
+own option for control in end effectors, etc." The description has modelled
+this gripper since 2026-09-15, from Elephant's own ROS description, but
+nothing past the description offered it. Chosen by the session, each
+overturnable:
+
+- **A tool of its own, `adaptive_gripper`**, the description's word, beside
+  `flexible_gripper` in `power/tool.py`, `station_env.sh`, `arm_stack.sh`'s
+  `tool_args` and the twin's table. The TOOL dropdown names both, as Elephant
+  does: Flexible gripper, Adaptive gripper.
+- **The dropdown as wide as the tool it shows** (`ToolBox`, `views.py`), its
+  list as wide as its longest name. Sized to the longest, as every QComboBox
+  is whatever its size policy, the names cost the ARM VIEW's title row 59 px
+  with every tool, and with the lidar in Automatic its floor would have been
+  950 px against an even split's 948 (offscreen, 1920x1080). Now 873, from
+  891.
+- **Fitted the way the flexible gripper is, from the meshes:** `mount_yaw`
+  +225 deg on link6, ESTIMATED until it is fitted. The two grippers'
+  mounting faces are one part, the same seven LEGO holes 0.00 mm apart in
+  the same housing, so the flange takes this one the two ways it takes the
+  flexible one, and +225 is the way the operator chose. Its tcp is turned
+  half a turn on the housing, as the flexible's, so both tcps sit at 45 deg
+  on link6 and HEAD's stick moves the arm the same way with either. The
+  twin's camera bracket's turn is taken off it, as off the flexible one.
+  It was at 0 deg, Elephant's own URDF's orientation, which those holes do
+  not line up at.
+- **The flexible gripper's PARK pose.** The shared housing is what comes
+  lowest: 17.8 mm above the table at rest by FK, the lowest point of the
+  line from HOME, as for the flexible gripper. Fitted at +45 instead, joint
+  6 must be 155 deg, not -25: the housing would rest ON the table (0.0 mm).
+  The test fails first.
+- **The bridge drives it as pymycobot's type 1**, its "Adaptive gripper",
+  on servo 7, the flexible gripper's id (Elephant's own example moves this
+  gripper with `set_encoder(7, ...)`). Each gripper's follower joints and
+  acceleration live in `GRIPPERS` beside its type. No acceleration is
+  written to this one: the flexible gripper's 100 was measured on its servo.
+- **Block code's "the gripper" is either**: the one the screen arm has,
+  else the real arm's, else the flexible one, so a program with the
+  adaptive gripper fitted never swaps it for the other. The stage draws its
+  fingers.
+- **The gripper check** takes `--gripper adaptive`, for its first, watched
+  motion with the station closed.
+
+**Rejected:**
+- "Gripper" for the flexible one and a short word for the new: two grippers
+  under one name.
+- Detecting which gripper is fitted, as D-031 rejected detecting any tool:
+  both are servo 7, and whether either answers the other's type has not
+  been tried. The dropdown is the operator's word.
+- `QComboBox.AdjustToContents` for the width: measured the same as the
+  default.
+- Raising its servo's acceleration as the flexible gripper's is: not
+  watched on this servo.
+- A PARK pose of its own: the flexible one's clears it by the same margin,
+  and a new one would be one more pose nobody has seen the arm rest in.
+
+**Known consequences:** with a gripper fitted the ARM VIEW drags 51-59 px
+less narrow than before (floor 656 or 664 px, from 605). Fitted turned the
+other way, three numbers change together (`adaptive-gripper.md` s3). The
+gripper's stroke time and weight are ESTIMATED from the YAML until it is
+here.
+
+**What would overturn it:** the part that arrives having another mounting
+face or fingers; type 1 not answered by this arm's firmware; its jaws
+lagging until the acceleration is raised; the operator fitting it the other
+way, or wanting other names.
+
+### D-064 · A radar of seen objects and a sound finder, drawn views on both sides of the cameras window
 *2026-11-06. Stub, claiming the number; filled in as it is built.*
 
-The user bought Elephant Robotics' Adaptive Gripper for the myCobot 280 and
-asked for everything to be ready before it arrives: the screen arm and the
-twin carrying it, its own entry among the tools, and its control, so that it
-can be plugged in and used.
+The user's aside to D-062: every object a camera has seen becomes a blip on
+a radar-like view, at its last-seen place, labelled with its name once
+scanned and "Unknown" before; and a view of the sounds' directions, the
+loudest straight ahead in its middle, scrolling as the arm turns, each
+spike growing as the arm comes near. Both drawn as camera views from what
+the sound node hears, so they show what the speakers play.

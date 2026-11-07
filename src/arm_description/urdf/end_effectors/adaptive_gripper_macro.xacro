@@ -66,7 +66,9 @@
     </joint>
   </xacro:macro>
 
-  <xacro:macro name="adaptive_gripper" params="parent">
+  <!-- yaw: its turn on parent, which arm.urdf.xacro works out from
+       mount_yaw (a turn on link6) less any camera bracket's own turn. -->
+  <xacro:macro name="adaptive_gripper" params="parent yaw">
 
     <link name="gripper_base">
       <visual>
@@ -83,7 +85,7 @@
     <joint name="gripper_mount_joint" type="fixed">
       <parent link="${parent}"/>
       <child link="gripper_base"/>
-      <origin xyz="0 0 ${ag['mount_offset']}" rpy="0 0 ${ag['mount_yaw']}"/>
+      <origin xyz="0 0 ${ag['mount_offset']}" rpy="0 0 ${yaw}"/>
     </joint>
 
     <xacro:adaptive_gripper_link key="left_crank"/>
@@ -95,14 +97,15 @@
 
     <!-- The grasp point, the centre of the closed pads. cartesian_teleop's IK
          tip when the gripper is fitted. Token mass for the same sdformat
-         reason ee_mount has one. -->
+         reason ee_mount has one. Turned on the housing by tcp_yaw, as the
+         flexible gripper's is, so HEAD's up is the same on both. -->
     <link name="tcp">
       <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
     </link>
     <joint name="tcp_joint" type="fixed">
       <parent link="gripper_base"/>
       <child link="tcp"/>
-      <origin xyz="${ag['tcp'][0]} ${ag['tcp'][1]} ${ag['tcp'][2]}" rpy="0 0 0"/>
+      <origin xyz="${ag['tcp'][0]} ${ag['tcp'][1]} ${ag['tcp'][2]}" rpy="0 0 ${ag['tcp_yaw']}"/>
     </joint>
 
   </xacro:macro>

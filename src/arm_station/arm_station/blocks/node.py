@@ -64,7 +64,9 @@ The protocol, one JSON object per WebSocket text message:
        {"do": "point", "to": "down"}, {"do": "say", "text": "Hello"},
        {"do": "reset"}
     -> {"id": 14, "do": "tool", "to": "magnet"}    gripper, magnet or nothing:
-       the arm on the screen's own tool, through arm_power (D-057); and
+       the arm on the screen's own tool, through arm_power (D-057); the
+       gripper is the one flown, else the real arm's, else the flexible
+       one (D-063); and
        {"do": "magnet", "to": "on"}
     -> {"id": 13, "do": "sim", "action": "add", "kind": "block", "colour": "red",
         "x": 3, "y": 1, "z": 0}         in grid squares; and remove, move, colour, background,
@@ -139,10 +141,17 @@ LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
 # How often the picture's chain is worked out again from TF's tree: a TOOL
 # change swaps the frames under the flange.
 CHAIN_EVERY_S = 2.0
-# Where the jaws' lines end, along each jaw frame's z: the flexible gripper's
-# tips are at 0.140 in gripper_base and its pivots at about 0.033
-# (arm_description/config/end_effectors/flexible_gripper.yaml).
+# Each gripper's jaw frames, and where the jaws' lines end along each one's
+# z. The flexible gripper's tips are at 0.140 in gripper_base and its pivots
+# at about 0.033 (arm_description/config/end_effectors/flexible_gripper.yaml).
+# The adaptive gripper's (D-063) are its fingers, which ride their cranks
+# parallel to gripper_base, and whose tips are 0.053 past their frames
+# (box_max z in adaptive_gripper.yaml: 0.05322 and 0.05359).
 JAW_LENGTH_M = 0.107
+ADAPTIVE_JAW_LENGTH_M = 0.053
+JAWS = {'gripper_finger_left': JAW_LENGTH_M, 'gripper_finger_right': JAW_LENGTH_M,
+        'gripper_left_finger': ADAPTIVE_JAW_LENGTH_M,
+        'gripper_right_finger': ADAPTIVE_JAW_LENGTH_M}
 # arm_power's word for "the controls fly the arm on the screen"
 # (power/arm_sequence.py; not imported, to keep this node off the GUI's).
 ON_SCREEN = 'ON_SCREEN'
@@ -167,10 +176,16 @@ SAID_NO_RESET = "The simulation didn't put the blocks back."
 # power/tool.py's, asked of arm_power, which answers on TOOL_TOPIC and with
 # its state. The real arm's is the TOOL dropdown's, never a program's.
 TOOL_TOPIC = '/station/arm/tool'
+# The real arm's tool, which "use the gripper" picks when it is a gripper.
+FITTED_TOOL_TOPIC = '/station/arm/fitted_tool'
 SCREEN_TOOL_TOPIC = '/station/arm/screen_tool_request'
 MAGNET_STATE_TOPIC = '/magnet/state'
 TOOL_WORDS = {'gripper': 'flexible_gripper', 'magnet': 'magnet', 'nothing': 'none'}
+# Either is "the gripper" to a program (D-063): the one the screen arm has,
+# else the real arm's, else TOOL_WORDS' flexible gripper.
+GRIPPER_TOOLS = ('flexible_gripper', 'adaptive_gripper')
 SAID_TOOL = {'flexible_gripper': 'The arm has the gripper now.',
+             'adaptive_gripper': 'The arm has the gripper now.',
              'magnet': 'The arm has the magnet now.',
              'none': 'The arm has nothing on it now.'}
 SAID_TOOL_WORDS = 'The arm can have the gripper, the magnet or nothing.'
@@ -249,6 +264,7 @@ class ArmState:
         self.look = None            # the last SceneLook, as the text to send
         self.sound = None           # /station/sound/state
         self.end_effector = None    # /station/arm/tool: the tool flown (D-057)
+        self.fitted = None          # /station/arm/fitted_tool: the real arm's
         self.magnet = None          # /magnet/state; None until heard
         self.changings = 0          # times arm_power has begun CHANGING_TOOL
 
@@ -265,6 +281,10 @@ class ArmState:
                 self.magnet = None
                 self.gripper = None
             self.end_effector = str(msg.data)
+
+    def on_fitted(self, msg):
+        with self.lock:
+            self.fitted = str(msg.data)
 
     def on_scene(self, msg):
         view = scene.from_msg(msg, time.monotonic())
@@ -346,9 +366,10 @@ class BlockBridge:
         self.tip_frame = node.declare_parameter('tip_frame', 'tcp').value
         self.state = ArmState(node.declare_parameter(
             'gripper_joint', 'gripper_joint').value)
-        self.jaw_frames = list(node.declare_parameter(
-            'jaw_frames', ['gripper_finger_left', 'gripper_finger_right']).value)
-        self.jaw_length = node.declare_parameter('jaw_length', JAW_LENGTH_M).value
+        # Every gripper's jaws (JAWS); only the frames the arm has are drawn.
+        self.jaws = dict(zip(
+            node.declare_parameter('jaw_frames', list(JAWS)).value,
+            node.declare_parameter('jaw_lengths', list(JAWS.values())).value))
         self.box = picture.read_enclosure(node.declare_parameter(
             'enclosure_file', default_enclosure_file()).value)
         self.kinds_file = node.declare_parameter('things_file', default_things_file()).value
@@ -364,6 +385,7 @@ class BlockBridge:
         node.create_subscription(String, '/station/arm/power',
                                  self.state.on_power, LATCHED)
         node.create_subscription(String, TOOL_TOPIC, self.state.on_tool, LATCHED)
+        node.create_subscription(String, FITTED_TOOL_TOPIC, self.state.on_fitted, LATCHED)
         node.create_subscription(Bool, MAGNET_STATE_TOPIC,
                                  self.state.setter('magnet', bool), LATCHED)
         self.tool_pub = node.create_publisher(String, SCREEN_TOOL_TOPIC, REQUEST)
@@ -457,7 +479,7 @@ class BlockBridge:
         if chain is None:
             self.chain = None
         else:
-            jaws = [j for j in self.jaw_frames if j in parents]
+            jaws = [j for j in self.jaws if j in parents]
             self.chain = (picture.drawn_chain(chain, parents, jaws), jaws)
         return self.chain
 
@@ -478,7 +500,7 @@ class BlockBridge:
             for jaw in jaws:
                 pivot, rows = self._where(jaw)
                 lines.append(picture.jaw_line(pivot, [r[2] for r in rows],
-                                              self.jaw_length))
+                                              self.jaws[jaw]))
             tool = self._where(self.tip_frame)[0]
         except tf2_ros.TransformException:
             return None
@@ -790,6 +812,11 @@ class BlockBridge:
             # No arm_power here: nothing can restart the stack with a tool.
             return False, SAID_NO_TOOLS
         with self.state.lock:
+            if wanted in GRIPPER_TOOLS:
+                for gripper in (self.state.end_effector, self.state.fitted):
+                    if gripper in GRIPPER_TOOLS:
+                        wanted = gripper
+                        break
             if self.state.end_effector == wanted:
                 return True, SAID_TOOL[wanted]
             before = self.state.changings

@@ -3,11 +3,13 @@
 Drive ONLY the gripper through a fixed, timed sequence, for a person to watch.
 
     python3 scripts/mycobot_gripper_check.py --host 192.168.50.2
+    python3 scripts/mycobot_gripper_check.py --host 192.168.50.2 --gripper adaptive
 
 Through the relay (scripts/jetson_relay.py), which takes ONE client: close the
 station first. It needs pymycobot 4.0.7's MyCobot280Socket (gripper_type
-4 = flexible), so run it with the venv the bridge uses:
-~/.venvs/mycobot/bin/python.
+4 = flexible, 1 = adaptive; --gripper picks, flexible unless told), so run it
+with the venv the bridge uses: ~/.venvs/mycobot/bin/python. The adaptive
+gripper (D-063) is docs/adaptive-gripper.md.
 
 WHY IT EXISTS (2026-10-12, docs/gripper-handoff.md). On the arm the station's
 gripper commands reached the arm and were acknowledged within ~4 ms, yet the
@@ -38,44 +40,62 @@ import sys
 import time
 
 GRIPPER_TYPE = 4          # pymycobot 4.0.7: flexible gripper
+GRIPPER_TYPES = {'flexible': 4, 'adaptive': 1}   # --gripper, pymycobot 4.0.7's types
 WATCH_S = 5.0             # each step is watched this long
 COUNTDOWN_S = 3
 
-# (label, what to watch for, call). Calls are (method, args).
-STEPS = [
-    ('OPEN, speed 100', 'how long until it starts to open, and is it fully open?',
-     [('set_gripper_value', (100, 100, GRIPPER_TYPE))]),
-    ('CLOSE, speed 100', 'how long until it starts to close, and is it FULLY closed?',
-     [('set_gripper_value', (0, 100, GRIPPER_TYPE))]),
-    ('OPEN, speed 50 (the station uses 50)', 'slower than step 1?',
-     [('set_gripper_value', (100, 50, GRIPPER_TYPE))]),
-    ('CLOSE, speed 50', 'slower than step 2? fully closed?',
-     [('set_gripper_value', (0, 50, GRIPPER_TYPE))]),
-    ('OPEN as Elephant opens it: set_gripper_state open', 'fully open?',
-     [('set_gripper_state', (0, 100, GRIPPER_TYPE))]),
-    ('CLOSE as Elephant closes it: set_gripper_state close', 'further closed than step 2?',
-     [('set_gripper_state', (1, 100, GRIPPER_TYPE))]),
-    ('OPEN again, speed 100', '(reset for the stream)',
-     [('set_gripper_value', (100, 100, GRIPPER_TYPE))]),
-    ('CLOSE as the station streams it: 100 to 0 in steps of 10, every 0.24 s, speed 50',
-     'does it follow, or wait until the stream ends?',
-     [('set_gripper_value', (v, 50, GRIPPER_TYPE)) for v in range(90, -1, -10)]),
-]
+
+def steps_for(gripper_type):
+    """Return the sequence, every gripper call naming gripper_type.
+
+    Each step is (label, what to watch for, calls); a call is (method, args).
+    """
+    return [
+        ('OPEN, speed 100', 'how long until it starts to open, and is it fully open?',
+         [('set_gripper_value', (100, 100, gripper_type))]),
+        ('CLOSE, speed 100', 'how long until it starts to close, and is it FULLY closed?',
+         [('set_gripper_value', (0, 100, gripper_type))]),
+        ('OPEN, speed 50 (the station uses 50)', 'slower than step 1?',
+         [('set_gripper_value', (100, 50, gripper_type))]),
+        ('CLOSE, speed 50', 'slower than step 2? fully closed?',
+         [('set_gripper_value', (0, 50, gripper_type))]),
+        ('OPEN as Elephant opens it: set_gripper_state open', 'fully open?',
+         [('set_gripper_state', (0, 100, gripper_type))]),
+        ('CLOSE as Elephant closes it: set_gripper_state close', 'further closed than step 2?',
+         [('set_gripper_state', (1, 100, gripper_type))]),
+        ('OPEN again, speed 100', '(reset for the stream)',
+         [('set_gripper_value', (100, 100, gripper_type))]),
+        ('CLOSE as the station streams it: 100 to 0 in steps of 10, every 0.24 s, speed 50',
+         'does it follow, or wait until the stream ends?',
+         [('set_gripper_value', (v, 50, gripper_type)) for v in range(90, -1, -10)]),
+    ]
+
+
+STEPS = steps_for(GRIPPER_TYPE)
 STREAM_GAP_S = 0.24       # what the bridge produced on 2026-10-12
 POLL_S = 0.1              # how often the moving flag is read while watching
-# Read once, before anything moves. Servo 7, register 5 is the servo's own
-# id and 56 its present position (two bytes), in the register layout
-# scripts/mycobot_servo_params.py reads for joints 1-6.
-PROBES = [('is_gripper_moving', ()),
-          ('get_gripper_value', (GRIPPER_TYPE,)),
-          ('get_servo_data', (7, 5)),
-          ('get_servo_data', (7, 56, 1))]
 
 
-def probe(arm, now, out):
+def probes_for(gripper_type):
+    """Return the read-only checks, the gripper's read naming gripper_type.
+
+    Read once, before anything moves. Servo 7, register 5 is the servo's own
+    id and 56 its present position (two bytes), in the register layout
+    scripts/mycobot_servo_params.py reads for joints 1-6.
+    """
+    return [('is_gripper_moving', ()),
+            ('get_gripper_value', (gripper_type,)),
+            ('get_servo_data', (7, 5)),
+            ('get_servo_data', (7, 56, 1))]
+
+
+PROBES = probes_for(GRIPPER_TYPE)
+
+
+def probe(arm, now, out, probes=PROBES):
     """Make the read-only checks. True if the moving flag answered, quickly."""
     flag_ok = False
-    for method, args in PROBES:
+    for method, args in probes:
         t = now()
         try:
             reply = getattr(arm, method)(*args)
@@ -114,13 +134,15 @@ def led(arm, rgb, enabled):
             pass
 
 
-def run(arm, steps=STEPS, watch_s=WATCH_S, countdown_s=COUNTDOWN_S,
-        sleep=time.sleep, now=time.monotonic, out=print, use_led=True):
+def run(arm, steps=None, watch_s=WATCH_S, countdown_s=COUNTDOWN_S,
+        sleep=time.sleep, now=time.monotonic, out=print, use_led=True,
+        gripper_type=GRIPPER_TYPE):
     """Run the sequence on `arm`. Returns [(t, label, call, reply)]."""
+    steps = steps_for(gripper_type) if steps is None else steps
     record = []
-    out('Gripper check: %d steps, %.0f s each. ONLY the gripper moves.'
-        % (len(steps), watch_s))
-    poll = probe(arm, now, out)
+    out('Gripper check: %d steps, %.0f s each, gripper_type %d. ONLY the '
+        'gripper moves.' % (len(steps), watch_s, gripper_type))
+    poll = probe(arm, now, out, probes_for(gripper_type))
     out('  moving flag %s' % ('answers: timed every %.1f s while watching'
                               % POLL_S if poll else 'does not answer: not timed'))
     for i in range(countdown_s, 0, -1):
@@ -153,7 +175,7 @@ def run(arm, steps=STEPS, watch_s=WATCH_S, countdown_s=COUNTDOWN_S,
                     '+%.2f s %r' % (t - t0 - first, flag)
                     for t, flag in changes))
             try:
-                value = arm.get_gripper_value(GRIPPER_TYPE)
+                value = arm.get_gripper_value(gripper_type)
             except Exception as exc:               # noqa: BLE001 - diagnostic
                 value = 'read failed: %s' % exc
             out('  reads back: %r' % (value,))
@@ -169,6 +191,8 @@ def main(argv=None):
     p.add_argument('--host', required=True)
     p.add_argument('--port', type=int, default=9000)
     p.add_argument('--no-led', action='store_true')
+    p.add_argument('--gripper', choices=sorted(GRIPPER_TYPES), default='flexible',
+                   help='which gripper is fitted (default flexible)')
     a = p.parse_args(argv)
     try:
         from pymycobot import MyCobot280Socket
@@ -176,7 +200,7 @@ def main(argv=None):
         sys.exit('pymycobot is missing: run with ~/.venvs/mycobot/bin/python')
     arm = MyCobot280Socket(a.host, a.port)
     time.sleep(0.5)
-    run(arm, use_led=not a.no_led)
+    run(arm, use_led=not a.no_led, gripper_type=GRIPPER_TYPES[a.gripper])
 
 
 if __name__ == '__main__':

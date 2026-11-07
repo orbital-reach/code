@@ -43,12 +43,12 @@ class OnlyGripper:
         return call
 
 
-def _run(mod, arm):
+def _run(mod, arm, **kw):
     clock = [0.0]
 
     def sleep(s):
         clock[0] += s
-    return mod.run(arm, sleep=sleep, now=lambda: clock[0], out=lambda *a: None)
+    return mod.run(arm, sleep=sleep, now=lambda: clock[0], out=lambda *a: None, **kw)
 
 
 def test_it_moves_the_gripper_and_nothing_else(mod):
@@ -65,6 +65,16 @@ def test_every_gripper_call_names_the_flexible_gripper(mod):
     for name, args in arm.calls:
         if name.startswith('set_gripper') or name == 'get_gripper_value':
             assert args[-1] == 4, (name, args)
+
+
+def test_with_the_adaptive_gripper_every_gripper_call_names_type_1(mod):
+    """--gripper adaptive (D-063): the same sequence, pymycobot's type 1."""
+    arm = OnlyGripper()
+    _run(mod, arm, gripper_type=mod.GRIPPER_TYPES['adaptive'])
+    named = [args for name, args in arm.calls
+             if name.startswith('set_gripper') or name == 'get_gripper_value']
+    assert named and all(args[-1] == 1 for args in named), named
+    assert {name for name, _ in arm.calls} <= ALLOWED
 
 
 def test_the_stream_step_is_shaped_like_the_bridges(mod):
