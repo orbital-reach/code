@@ -424,10 +424,14 @@ def test_a_simulation_view_cannot_be_hardware(source):
 
 
 def test_the_shipped_simulation_views_are_the_ones_asked_for(cameras):
-    """Four top corners, straight down, and the arm's own camera."""
+    """Four top corners, straight down, and the arm's own camera, Gazebo's;
+    beside them the radar's two drawings (D-064)."""
     views = {c.id for c in cameras if c.group == reg.GROUP_SIMULATION}
-    assert views == {'sim_front_left', 'sim_front_right', 'sim_back_left',
-                     'sim_back_right', 'sim_overhead', 'sim_wrist'}
+    lenses = {c.id for c in cameras
+              if c.group == reg.GROUP_SIMULATION and c.source == reg.SOURCE_SIM}
+    assert lenses == {'sim_front_left', 'sim_front_right', 'sim_back_left',
+                      'sim_back_right', 'sim_overhead', 'sim_wrist'}
+    assert views - lenses == {'sim_radar', 'sim_sound_finder'}, views - lenses
 
 
 def test_every_simulation_view_says_so_in_its_topic(cameras):

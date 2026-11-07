@@ -83,7 +83,9 @@ HEARD_TOPIC = '/station/sound/heard'
 # Every other tick: five a second, enough for a radar's blips.
 HEARD_EVERY_TICKS = 2
 NO_CARD = -1
-# The camera groups whose tags are heard: the lidar's views are drawings.
+# The camera groups whose tags are heard, lenses only (heard_cameras): a
+# drawing sees no tag. The lidar's group is all drawings, and the radar's
+# views (D-064) are drawings in both of these.
 HEARD_GROUPS = ('cameras', 'simulation')
 ARM_FRAME, TOOL_FRAME = 'base_link', 'tcp'
 # How often the objects' folder is read again for sounds a teacher added.
@@ -110,6 +112,13 @@ TICK_S = 0.1
 # slower than any voice reads (ESTIMATED), so it never cuts one short.
 SPEECH_LIMIT_S = 10.0
 SPEECH_LIMIT_PER_CHAR_S = 0.15
+
+
+def heard_cameras(cameras) -> list:
+    """The ids of the registry's `cameras` whose tags are heard: the lenses in HEARD_GROUPS."""
+    from arm_station.cameras import registry
+    return [c.id for c in cameras
+            if c.group in HEARD_GROUPS and c.source != registry.SOURCE_RENDER]
 
 
 class SoundNode(Node):
@@ -216,9 +225,9 @@ class SoundNode(Node):
         return tool
 
     def _camera_ids(self) -> list:
-        """Whose tags are heard: `object_cameras`, ids split by spaces, or every camera.
+        """Whose tags are heard: `object_cameras`, ids split by spaces, or every lens.
 
-        Every camera by default, the user's rule: seen is seen. In the twin
+        Every camera with a lens by default, the user's rule: seen is seen. In the twin
         the corner and top-down views read every thing of a scene at once
         (sim_view_objects), so all start faint together; `sim_wrist wrist`
         would leave them to the arm's own camera to find.
@@ -228,7 +237,7 @@ class SoundNode(Node):
             return chosen
         from arm_station.cameras import registry
         try:
-            return [c.id for c in registry.load() if c.group in HEARD_GROUPS]
+            return heard_cameras(registry.load())
         except registry.RegistryError as error:
             self.get_logger().warning(f'object sounds: no camera list ({error})')
             return []

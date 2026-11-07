@@ -69,8 +69,18 @@ def world():
 
 @pytest.fixture(scope='module')
 def simulation_views():
+    """The simulation group's lenses, `source: sim`: the drawings there are
+    arm_station's object_radar's, not Gazebo's (D-064)."""
     data = yaml.safe_load(REGISTRY.read_text(encoding='utf-8'))
-    return [c['id'] for c in data['cameras'] if c.get('group') == 'simulation']
+    return [c['id'] for c in data['cameras'] if c.get('group') == 'simulation'
+            and c.get('source', 'sim') == 'sim']
+
+
+@pytest.fixture(scope='module')
+def simulation_drawings():
+    data = yaml.safe_load(REGISTRY.read_text(encoding='utf-8'))
+    return {c['id'] for c in data['cameras'] if c.get('group') == 'simulation'
+            and c.get('source') == 'render'}
 
 
 # --- the twin's robot ---------------------------------------------------------
@@ -184,6 +194,16 @@ def test_the_twin_bridges_only_simulation_views_and_its_lidar(simulation_views):
     expected = {f'/cameras/{c}/{t}' for c in simulation_views
                 for t in ('image_raw', 'camera_info')}
     assert set(topics) == expected | {SIM_SCAN_TOPIC}
+
+
+def test_the_twin_neither_renders_nor_bridges_a_drawing(robot, simulation_drawings):
+    """sim_radar and sim_sound_finder have one publisher, object_radar (D-064)."""
+    assert {'sim_radar', 'sim_sound_finder'} <= simulation_drawings
+    sensors = {s.get('name') for s in robot.iter('sensor')}
+    assert not simulation_drawings & sensors
+    bridged = _bridged(LAUNCH.read_text(encoding='utf-8'))
+    assert not [t for t in bridged
+                if any(t.startswith(f'/cameras/{c}/') for c in simulation_drawings)]
 
 
 def test_the_twin_never_publishes_the_real_lidars_topic():

@@ -3752,7 +3752,7 @@ lagging until the acceleration is raised; the operator fitting it the other
 way, or wanting other names.
 
 ### D-064 · A radar of seen objects and a sound finder, drawn views on both sides of the cameras window
-*2026-11-06. Built and tested offscreen, the pictures looked at as PNGs; not yet on the station's screen, and the SIMULATION side's pair waits for the build. The stub went out in `bba246e`, the D-063 session's commit (`sound.md` s10, Lessons). `docs/sound.md` s10.*
+*2026-11-06. Built and tested offscreen, the pictures looked at as PNGs; not yet on the station's screen. Installed 2026-11-06, and the SIMULATION side's pair added after that build. The stub went out in `bba246e`, the D-063 session's commit (`sound.md` s10, Lessons). `docs/sound.md` s10.*
 
 The user's aside to D-062: every object a camera has seen becomes a blip on
 a radar-like view, at its last-seen place, labelled with its name once

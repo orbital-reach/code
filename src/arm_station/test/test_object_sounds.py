@@ -669,3 +669,19 @@ def test_the_node_says_what_it_heard_with_the_arms_facing_and_the_card(node):
     assert msg.tool_known and msg.tool.z == pytest.approx(0.5)
     topics = {p.topic_name for p in node.publishers}
     assert sound_node.HEARD_TOPIC in topics
+
+
+def test_only_lenses_are_heard_never_a_drawing():
+    """The radar's views on both sides, and the lidar's, see no tag (D-064)."""
+    import yaml
+    from arm_station.cameras import registry as reg
+    from arm_station.sound.node import heard_cameras
+    repo = Path(arm_station.__file__).resolve().parents[3]
+    cameras = reg.from_dict(yaml.safe_load(
+        (repo / 'src' / 'arm_description' / 'config' / 'cameras' / 'cameras.yaml')
+        .read_text(encoding='utf-8')))
+    heard = set(heard_cameras(cameras))
+    drawn = {c.id for c in cameras if c.source == reg.SOURCE_RENDER}
+    assert {'radar', 'sound_finder', 'sim_radar', 'sim_sound_finder', 'lidar'} <= drawn
+    assert not drawn & heard, drawn & heard
+    assert {'wrist', 'overhead', 'front_left', 'sim_wrist', 'sim_overhead'} <= heard, heard

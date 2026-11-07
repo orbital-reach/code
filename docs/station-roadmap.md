@@ -3104,10 +3104,26 @@ looked at as PNGs. Until `arm_interfaces` is built, `arm_gazebo`'s tests
 that read `SceneState.tags` fail against the old install (the D-063
 session counted 5); against the overlay they pass.
 
+**Evidence after the build, 2026-11-06, the station closed.** The user's
+`colcon build --packages-select arm_interfaces arm_gazebo arm_station`
+(`log/build_2026-11-06_22-21-25`, all three rc 0, the installed
+`arm_station` the same as `src/`). The new `cameras.yaml` was loaded by the
+installed registry (22 entries) before it was put in place, and refused by
+`registry.py` as it was before D-064. Then `arm_station` again for
+`heard_cameras` (`log/build_2026-11-06_22-32-14`). Against the real install, isolated on
+domain 113: `arm_gazebo` 307 passed, 2 skipped (the `SceneState.tags`
+tests pass now); `arm_station` 2668 passed; the other readers of
+`cameras.yaml` (`arm_bringup`'s camera tests, `arm_lidar`'s
+`test_cloud_views.py`, `arm_vision`'s tag tests) 132 passed.
+Negative controls in scratch copies, each unbroken copy first:
+`heard_cameras` without its filter failed
+`test_only_lenses_are_heard_never_a_drawing`, and HEAD's `test_twin.py`
+against the new `cameras.yaml` failed 2 (`sound.md` s10, Lessons).
+
 - [x] Decision entry (D-064; its stub went out in `bba246e`, the D-063 session's commit)
 - [x] `/station/sound/heard`, the pan, `object_radar`, the cameras-side pair, the registry's rule, the MISSION LOG left out
-- [ ] Built, with the station closed: `colcon build --packages-select arm_interfaces arm_gazebo arm_station`
-- [ ] Then `sim_radar` and `sim_sound_finder` into `cameras.yaml`, the SIMULATION side's pair (`sound.md` s10)
+- [x] Built, with the station closed: `colcon build --packages-select arm_interfaces arm_gazebo arm_station` (the user's, 2026-11-06 22:21)
+- [x] Then `sim_radar` and `sim_sound_finder` into `cameras.yaml`, the SIMULATION side's pair (`sound.md` s10); the twin's tests take only `source: sim` as Gazebo's views, and the sound node hears only lenses
 - [ ] Seen on the station's screen in Sound Hunt, and the pan heard on the speakers
 - [ ] Whether students read a turning radar rightly
 

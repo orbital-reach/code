@@ -156,7 +156,7 @@ cameras:
   # cameras the way the lidar's are. Live only while /objects arrives, so on
   # STANDBY until the real arm (or the twin) says where things are. The same
   # two pictures stand beside the SIMULATION views as sim_radar and
-  # sim_sound_finder.
+  # sim_sound_finder, at the end of that section.
   - id: radar
     label: Radar
     source: render
@@ -221,6 +221,25 @@ cameras:
     source: sim
     group: simulation
     description: Rides on the arm and looks where the gripper points.
+
+  # The radar and the sound finder again (D-064, above), so they stand
+  # beside the views being flown on the screen arm. Not Gazebo's: the same
+  # pictures object_radar draws for radar and sound_finder. The twin neither
+  # renders nor bridges them; test_twin.py takes only `source: sim` entries
+  # as its views. Here since 2026-11-06, once an arm_station that allows a
+  # drawing in this group was installed: this file is symlink-installed, and
+  # the older registry refused the whole of it for one such entry.
+  - id: sim_radar
+    label: Radar
+    source: render
+    group: simulation
+    description: Every tagged thing a camera has seen, around the arm.
+
+  - id: sim_sound_finder
+    label: Sound finder
+    source: render
+    group: simulation
+    description: Which way the sounds are, straight ahead in the middle.
 
   # ---- The lidar's views (D-054) ------------------------------------------
   # Everything the lidar has measured, on the third side of the cameras

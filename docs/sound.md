@@ -850,16 +850,24 @@ point's bearing from the arm's base. The same bearing pans the sounds.
 
 - **CAMERAS side: Radar and Sound finder**, `radar` and `sound_finder` in
   `cameras.yaml`, there since 2026-11-06.
-- **SIMULATION side**: `sim_radar` and `sim_sound_finder`, the same two
-  pictures beside the views being flown on the screen arm. **Not in
-  `cameras.yaml` yet**, and on purpose: the file is symlink-installed, so an
-  entry is read at once by the copy-installed `arm_station`, and until it is
-  rebuilt that copy refuses a drawing in the simulation group, and with it
-  the whole file (the trap table's "goes live before what it needs is
-  built" row: `RegistryError ... unknown group 'lidar'`, 2026-10-31). They go
-  in after `colcon build --packages-select arm_interfaces arm_gazebo
-  arm_station`, with the station closed. `object_radar` already publishes
-  all four.
+- **SIMULATION side: Radar and Sound finder again**, `sim_radar` and
+  `sim_sound_finder`, the same two pictures beside the views being flown on
+  the screen arm. In `cameras.yaml` since 2026-11-06, after the build that
+  installed an `arm_station` allowing a drawing in the simulation group
+  (`log/build_2026-11-06_22-21-25`), and not before, on purpose: the file is
+  symlink-installed, so an entry is read at once by the copy-installed
+  `arm_station`, and the older registry refuses the whole file for one such
+  entry (the trap table's "goes live before what it needs is built" row).
+  Checked on the new file before it was put in place: the installed
+  registry took all 22 entries, and `registry.py` as it was before D-064
+  refused it:
+
+  ```
+  sim_radar: a 'simulation' camera must be source sim, not 'render'; sim_sound_finder: a 'simulation' camera must be source sim, not 'render'
+  ```
+
+  The twin neither renders nor bridges them: `object_radar` is their one
+  publisher (`test_twin.py`).
 - **Live only while something says where things are**: `camera_info`,
   which a tile's liveness is judged from, goes out only while `/objects`
   arrives (the twin's `sim_objects`, or `tag_objects` on the real arm). With
@@ -912,7 +920,7 @@ mono one does.
 | What it draws from | `/station/sound/heard`, `arm_interfaces/HeardObjects`, five a second from `sound` |
 | The pan | `sound/object_sounds.py` (`heading`, `pan_for`, `pan_gain`), `sound/object_player.py` |
 | Started, and taken down | `run_station.sh` (only where installed), `lib_sim_procs.sh` |
-| The cameras | `cameras.yaml`: `radar`, `sound_finder`; the registry lets a drawing stand in the simulation group |
+| The cameras | `cameras.yaml`: `radar`, `sound_finder`, `sim_radar`, `sim_sound_finder`; the registry lets a drawing stand in the simulation group; the sound node hears only lenses (`heard_cameras` in `sound/node.py`) |
 
 ### Not known, or not done
 
@@ -921,7 +929,6 @@ mono one does.
   muted); the tiles have not shown them.
 - **Not run against a live sound node**: the tests drive each node's
   callbacks with stand-in messages.
-- The SIMULATION side's two entries, after the build (above).
 
 ### Lessons (2026-11-06)
 
@@ -951,3 +958,25 @@ mono one does.
   had not moved. Nothing was lost; the claim stands in `bba246e`. CLAUDE.md's
   trap table has the row (`git commit --only <path>` carries a peer's
   edits).
+- **Letting a group hold a new kind of camera reaches every reader that
+  took the group for one kind.** D-064 let a drawing stand in the
+  simulation group, and the registry's own tests passed. Three other
+  readers took `group: simulation` to mean Gazebo's lenses. `test_twin.py`
+  would have wanted a sensor and a bridge for each drawing: HEAD's copy of
+  it, run in a scratch copy against the new `cameras.yaml`, failed two
+  tests,
+
+  ```
+  AssertionError: the twin cannot show {'sim_sound_finder', 'sim_radar'}
+  ```
+
+  `test_camera_registry.py` listed the simulation group as the six views,
+  and the sound node subscribed to every camera's `tags` in its two groups,
+  drawings included, as it had to `radar`'s and `sound_finder`'s since
+  `ef5c843` (harmless: nothing publishes there). The twin's tests and the
+  sound node were found before the entries went in, by grepping for every
+  reader of `cameras.yaml`. The registry test was found by the suite: that
+  grep's output for its file had been cut with `| head -12`, above the
+  test's line (the trap table's `| head` row, re-hit). Now `test_twin.py`
+  takes `source: sim` as its views, the registry test the six lenses and the
+  two drawings apart, and `heard_cameras` leaves out every `source: render`.

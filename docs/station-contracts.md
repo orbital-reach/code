@@ -22,7 +22,7 @@ drift and the next session believes the wrong one.
 | Room lighting | `/station/lights/scene` (`arm_interfaces/LightScene`), latched — D-030 |
 | Sound | `/station/sound/music` latched; `/station/sound/say`, `/station/sound/stop` requests — D-033 |
 | Tagged objects' sounds | `/station/sound/object_card` (`std_msgs/Int32`, the tag whose card is open; -1 none) and `/station/sound/objects_muted` (`std_msgs/Bool`) latched; `/station/sound/objects_reset` (`std_msgs/Empty`) a request — D-062 |
-| What the sound node hears, and its radar | `/station/sound/heard` (`arm_interfaces/HeardObjects`), five a second from `sound`; `object_radar` draws it as the cameras `radar` and `sound_finder` (and, once built, `sim_radar` and `sim_sound_finder`) — D-064 |
+| What the sound node hears, and its radar | `/station/sound/heard` (`arm_interfaces/HeardObjects`), five a second from `sound`; `object_radar` draws it as the cameras `radar` and `sound_finder`, and `sim_radar` and `sim_sound_finder` — D-064 |
 | Calling the teacher | `/station/attention` (`std_msgs/Bool`), latched, true while MISSION ACCOMPLISHED shows — D-034 |
 | The arm hitting something | `/arm/contact` (`arm_interfaces/ArmContact`), latched, from `mycobot_bridge` — D-036 |
 | The magnet end effector | `/magnet/command` (`std_msgs/Bool`, true = on) and `/magnet/reverse` (`std_msgs/Float32`, seconds; D-059) from `magnet_teleop`; `/magnet/state` (`std_msgs/Bool`), latched, the ESP32's own word, from `magnet_driver` — D-037. On the real arm `magnet_driver` hands both to `flashlight_driver` on `/magnet/board/command`, `/magnet/board/reverse` and `/magnet/board/state` — D-058 |
@@ -551,8 +551,10 @@ camera's printed tag.
 arrives, so the tiles are live exactly while something says where things
 are; a picture is drawn only while subscribed. The simulation group takes
 `render` as well as `sim` for this (the registry's rule), never hardware.
-The `sim_` pair is added to `cameras.yaml` only once an `arm_station` that
-allows it is installed (`sound.md` s10).
+The `sim_` pair went into `cameras.yaml` once an `arm_station` that allows
+it was installed (2026-11-06, `sound.md` s10). A drawing is never Gazebo's:
+the twin neither renders nor bridges one (`test_twin.py`), and the sound
+node hears the tags of lenses only (`heard_cameras`).
 
 Each `TagDetection` is a tag's number, its corners in printed order, its size
 in pixels and, only with a calibrated `camera_info` and a size in

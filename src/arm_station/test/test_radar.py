@@ -229,11 +229,22 @@ def test_the_cameras_side_has_both_pictures_as_drawings():
         assert cams[camera_id].get('group', 'cameras') == 'cameras'
 
 
-def test_every_view_id_the_shipped_list_has_is_one_the_node_draws():
+def test_the_simulation_side_has_the_same_two_pictures():
+    """sim_radar and sim_sound_finder, drawings beside the views of the screen arm."""
+    cams = shipped_cameras()
+    for camera_id in ('radar', 'sound_finder'):
+        sim = cams['sim_' + camera_id]
+        assert sim['source'] == 'render' and sim['group'] == 'simulation'
+        assert sim['label'] == cams[camera_id]['label']
+
+
+def test_the_shipped_list_has_every_view_the_node_draws_and_no_other():
     from arm_station.radar.node import VIEWS
     drawn = {cid for cid, c in shipped_cameras().items()
              if c['source'] == 'render' and ('radar' in cid or 'sound_finder' in cid)}
-    assert drawn <= set(VIEWS) and {'radar', 'sound_finder'} <= drawn
+    assert drawn == set(VIEWS), drawn
+    for camera_id in ('radar', 'sound_finder'):
+        assert VIEWS['sim_' + camera_id] == VIEWS[camera_id]
 
 
 def test_a_simulation_side_may_hold_a_drawing_but_never_hardware():
