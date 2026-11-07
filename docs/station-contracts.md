@@ -21,6 +21,7 @@ drift and the next session believes the wrong one.
 | Teacher content | `$ARM_STATION_DATA`, **never** under `install/` or `src/` |
 | Room lighting | `/station/lights/scene` (`arm_interfaces/LightScene`), latched — D-030 |
 | Sound | `/station/sound/music` latched; `/station/sound/say`, `/station/sound/stop` requests — D-033 |
+| Tagged objects' sounds | `/station/sound/object_card` (`std_msgs/Int32`, the tag whose card is open; -1 none) and `/station/sound/objects_muted` (`std_msgs/Bool`) latched; `/station/sound/objects_reset` (`std_msgs/Empty`) a request — D-062 |
 | Calling the teacher | `/station/attention` (`std_msgs/Bool`), latched, true while MISSION ACCOMPLISHED shows — D-034 |
 | The arm hitting something | `/arm/contact` (`arm_interfaces/ArmContact`), latched, from `mycobot_bridge` — D-036 |
 | The magnet end effector | `/magnet/command` (`std_msgs/Bool`, true = on) and `/magnet/reverse` (`std_msgs/Float32`, seconds; D-059) from `magnet_teleop`; `/magnet/state` (`std_msgs/Bool`), latched, the ESP32's own word, from `magnet_driver` — D-037. On the real arm `magnet_driver` hands both to `flashlight_driver` on `/magnet/board/command`, `/magnet/board/reverse` and `/magnet/board/state` — D-058 |
@@ -126,12 +127,15 @@ the twin's views (`docs/assisted-mode.md` s8).
 | `/station/sound/say` | `std_msgs/String` (the words to read aloud) | reliable, depth 1, **volatile** | the GUI's LISTEN (D-033); `block_bridge`'s "say ... out loud" (D-050) |
 | `/station/sound/stop` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI's STOP, and every page change after LISTEN; `block_bridge`, when the stop sign cuts a "say" short |
 | `/station/sound/state` | `std_msgs/String` | transient-local, depth 1 | `sound` |
+| `/station/sound/object_card` | `std_msgs/Int32` (the tag whose card a scan opened, again at every scan; `-1` once it closes) | transient-local, depth 1, **latched** | the GUI's object card (D-062) |
+| `/station/sound/objects_muted` | `std_msgs/Bool` (true = Options muted every object's sound) | transient-local, depth 1, **latched** | the GUI, at its start and on each change in Options (D-062) |
+| `/station/sound/objects_reset` | `std_msgs/Empty` (a mission opened or closed: nothing heard yet) | reliable, depth 1, **volatile** | the GUI (D-062) |
 | `/station/flashlight/level` | `std_msgs/Float32` (0 dark to 1 full, as bright as it should LOOK) | transient-local, depth 1, **latched on purpose** | the GUI's Flashlight slider in CONTROLS (D-056); `twin_scene`'s spotlight follows it, whichever arm is flown. Not on `/joy`: the slider holds its level, where every stick centres |
 | `/station/flashlight/real_level` | `std_msgs/Float32` (the same scale) | transient-local, depth 1, **latched on purpose** | the GUI (D-056): the slider's level while `/station/arm/power` is `ON` or `ON_PARKED`, 0 otherwise; nothing before arm_power has reported. `flashlight_driver` follows it |
 | `/station/flashlight/state` | `std_msgs/String` (`ONLINE` / `OFFLINE`) | transient-local, depth 1 | `arm_hardware`'s `flashlight_driver` (D-056), only where `flashlight.toml` exists; ONLINE only once its ESP32 has answered, nothing before the first try ends. The MISSION LOG logs each change |
 | `/station/door/state` | `std_msgs/String` (`OPEN` / `CLOSED` / `UNKNOWN`) | transient-local, depth 1 | `arm_hardware`'s `flashlight_driver` (D-061): the enclosure door's switch, on the flashlight's ESP32; only where `flashlight.toml` exists. UNKNOWN when the link is lost or the board has not said the door for 3 s; nothing before the first try ends. The MISSION LOG logs OPEN and CLOSED, each change. Nothing acts on it yet |
 | `/station/sim_scene` | `std_msgs/String` (a scene's name, a file stem in `arm_gazebo/config/sim_scenes`; `''` = the twin's default world) | transient-local, depth 1, **latched on purpose** | the GUI (D-038); `arm_gazebo`'s `twin_scene` subscribes |
-| `/station/sim_scene/state` | `arm_interfaces/SceneState` (every thing's place, what is held, the goal) | transient-local, depth 1; on change and once a second; nothing while no twin runs | `twin_scene` (D-050); `block_bridge` reads it |
+| `/station/sim_scene/state` | `arm_interfaces/SceneState` (every thing's place, what is held, the goal; since D-062 each thing's printed tag, `tags`, -1 for none) | transient-local, depth 1; on change and once a second; nothing while no twin runs | `twin_scene` (D-050); `block_bridge` reads it |
 | `/station/sim_scene/look` | `arm_interfaces/SceneLook` (the background, the walls, every scenery, sky, ground and grid part, and each thing's own parts) | transient-local, depth 1; only when it changes | `twin_scene` (D-050); `block_bridge` reads it for TurboWarp's stage |
 | `/station/sim_scene/reset` | `std_msgs/Empty` (put the blocks back) | reliable, depth 1, **volatile** | `block_bridge`'s "put the blocks back" (D-050); `twin_scene` builds the scene again, as edited |
 | `/station/sim_scene/edit` | service `arm_interfaces/SimEdit` (add, remove, move, colour, background, sky, ground, light, flashlight, walls, grid, restart; `z`, a height for add, since 2026-10-29) | service | `twin_scene` serves it (D-050); `block_bridge` calls it |
@@ -257,6 +261,18 @@ voice reads, the node turns the music down and brings it back after.
 machine's default output, so headphones in the jack take over from the speaker
 with nothing in the station knowing. `test_sound.py` holds the node,
 `test_sound_station.py` the GUI's side; `docs/sound.md` has the rest.
+
+**The same node plays the tagged objects' sounds** (D-062). It hears
+`/cameras/<id>/tags` from every camera (a tag seen once is heard), reads
+where each is from `/objects` by `tag_id`, and where the arm's tool is from
+tf (`tcp` in `base_link`); which objects have a sound it reads straight from
+their `object.json` files (section 6). The GUI says three things: which
+card a scan has open (latched, `-1` once it closes, sent again at every
+scan so a second scan replays the sound), whether Options has muted them
+(latched), and that a mission opened or closed (a request: a restarted node
+has heard nothing anyway). Each is one value, no structure (invariant 2).
+`docs/sound.md` s9 has the rules and the levels; `test_object_sounds.py`
+and `test_object_sounds_station.py` hold them.
 
 **`/station/attention` is the teacher's call** (D-034). The GUI publishes true
 when MISSION ACCOMPLISHED comes up and false when it is left, and false once
@@ -517,6 +533,14 @@ Its catalog is `tags.yaml` plus the teachers' objects (section 6), re-read
 whenever an `object.json` changes. Teachers' tags are 1-499; `tags.yaml`'s
 are 500 up, and win a clash.
 
+**The simulation's views publish `tags` too** (D-062): `arm_gazebo`'s
+`sim_view_objects`, from the twin's truth, for every scene thing that
+carries a tag (`SceneState.tags`), seen whole and at least 1/40 of the
+picture's width across. The corners are the box round its outline, the
+pose its centre in the view's optical frame, `size_m` 0. So a SIMULATION
+tile outlines it and scans it, and the sound node hears it, as a real
+camera's printed tag.
+
 Each `TagDetection` is a tag's number, its corners in printed order, its size
 in pixels and, only with a calibrated `camera_info` and a size in
 `arm_vision/config/tags.yaml`, its pose in `<id>_optical_frame` with
@@ -530,7 +554,9 @@ is ON is not in the message: listeners look the number up.
 |---|---|---|
 | Teacher-authored missions | `${ARM_STATION_DATA:-$HOME/.local/share/arm_station}/missions/<id>/` | survives `colcon build`; one dir per mission so edit/delete are atomic and a corrupt mission cannot take out the list; copyable to another trailer on a USB stick |
 | Deleted missions | `$ARM_STATION_DATA/trash/` | children plus a delete button |
-| Teachers' tagged objects (D-052) | `$ARM_STATION_DATA/objects/tag_<NNN>/object.json`, its `picture.<ext>` and its `tag.pdf` | teacher content, made in OBJECTS AND TAGS; one folder per object, saved atomically as missions are. `tag_detector` reads each `object.json`'s `tag` and `size_mm` (the measured size) and nothing else; its other fields are the station's. For assisted mode it may carry a `model.<stl|obj>` and `model_file`, `model_units`, `model_size_mm` and `model_centre_mm` (x, y, z: the bounding box's size and centre, mm, in the model's own axes), and where the tag is on that box: `tag_face` (top +Z, bottom -Z, front -Y, back +Y, left -X, right +X), `tag_up` (which face beside it the tag's printed top points to; '' for the usual: top for a side, back for the top, front for the bottom) and `tag_offset_mm` (the tag's centre from the face's centre, mm right and up as seen looking at the tag). `arm_vision/placement.py` defines them; `tag_objects` reads them. Files from before 2026-10-29 lack the last three and read as centred, the usual way. Deleted ones go to `trash/object-tag_<NNN>-<stamp>/`, and their numbers are not given out again |
+| Teachers' tagged objects (D-052) | `$ARM_STATION_DATA/objects/tag_<NNN>/object.json`, its `picture.<ext>` and its `tag.pdf` | teacher content, made in OBJECTS AND TAGS; one folder per object, saved atomically as missions are. `tag_detector` reads each `object.json`'s `tag` and `size_mm` (the measured size) and nothing else; its other fields are the station's. For assisted mode it may carry a `model.<stl|obj>` and `model_file`, `model_units`, `model_size_mm` and `model_centre_mm` (x, y, z: the bounding box's size and centre, mm, in the model's own axes), and where the tag is on that box: `tag_face` (top +Z, bottom -Z, front -Y, back +Y, left -X, right +X), `tag_up` (which face beside it the tag's printed top points to; '' for the usual: top for a side, back for the top, front for the bottom) and `tag_offset_mm` (the tag's centre from the face's centre, mm right and up as seen looking at the tag). `arm_vision/placement.py` defines them; `tag_objects` reads them. Files from before 2026-10-29 lack the last three and read as centred, the usual way. Since D-062 it may carry a `sound.<ext>` (a song's kinds) and `sound` and `sound_near` (heard before a scan; true when missing), read by the `sound` node without opening the store. Deleted ones go to `trash/object-tag_<NNN>-<stamp>/`, and their numbers are not given out again |
+| Seed objects (D-062) | `src/arm_station/arm_station/objects_seed/tag_<NNN>/` | **copied out** once each into the objects above, as seed missions are, and never over a number a teacher's object has, live or deleted; `$ARM_STATION_DATA/seeded_objects.txt` remembers them. 497-499: the Sound Hunt scene's three machines, their sounds made by `scripts/make_seed_object_sounds.py` |
+| Whether the objects' sounds are muted | `~/.config/arm_station/object_sounds` | `muted` or `on`; no file is on. Options, behind the PIN (D-062) |
 | Seed missions | `src/arm_station/arm_station/missions_seed/` | **copied out** on first run, never read in place |
 | Window layout prefs | `~/.config/arm_station/station.toml` | per-machine, not per-checkout |
 | A mission's song | `$ARM_STATION_DATA/missions/<id>/music/<name>` | copied in by the editor, one per mission (D-033) |
@@ -605,6 +631,7 @@ on the contents of config files rather than trusting them.
 | `arm_teleop/test/test_joint_highlight.py` | outside JOINT_EDIT only a DELETEALL; every link is tinted by the chain joint that moves it; the selected joint's ring goes around its real axis |
 | `test_joy_frame.py` | axes are levels and buttons are edges: a held stick re-reports, a press reports exactly once |
 | `test_missions.py` | seed missions validate at the current `schema_version` |
+| `test_object_sounds.py`, `test_object_sounds_station.py` | an object's sound is silent until a camera sees its tag, faint far off, only the nearest louder and clearer, in full once on its card with the rest quiet, quiet after the card closes until scanned again, and muted by Options; a card's sound starts over at each scan and ducks the music; the card, the mute and a mission change reach the node, the card and mute latched; seed objects never take a teacher's number (D-062) |
 | `test_sound.py`, `test_sound_station.py` | the song is latched and the requests are not; the node plays only songs inside `$ARM_STATION_DATA`; LISTEN is drawn from `/station/sound/state` alone and a page change stops the reading; GStreamer loaded first does not abort a ROS node (D-033) |
 | `test_sim_scene.py` | a mission's `sim_scene` migrates from version 4 as null, round-trips, survives the editor, and names a scene `arm_gazebo` has; `/station/sim_scene` is latched, `''` while no mission is open; the cameras window turns to SIMULATION when a scene mission opens, and follows the arm flown: SIMULATION at the first ready and when SWITCH TO SIMULATION lands, CAMERAS when the real arm is connected, once each on the change (2026-10-31); the twin carries the tool by `arm_stack.sh`'s table (D-038) |
 | `arm_gazebo/test/test_sim_scenes.py` | the scenes' rules (picked up only by closing jaws, carried, let go upright, stacked, tipped off an edge, a block on the floor sent back); the twin's FK against KDL; each gripper's jaw width against its URDF; every scene file builds, starts its blocks where the arm can take them, and its goal can be reached by IK with the gripper pointing down (D-038) |

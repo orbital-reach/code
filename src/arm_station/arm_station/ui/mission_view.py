@@ -34,7 +34,7 @@ from arm_station.lights import idle as idle_lights
 from arm_station.missions import search
 from arm_station.missions.model import (MAX_DIFFICULTY, MIN_DIFFICULTY,
                                         MissionError)
-from arm_station.sound import library
+from arm_station.sound import library, object_sounds
 from arm_station.ui import lighting_editor, pin_dialog
 from arm_station.ui.mission_editor import ask_for_music
 
@@ -101,6 +101,11 @@ CLEAR_SCORES_TEXT = 'Clear the Lunar Lander high scores'
 # The teachers' window for things with printed tags on them (D-052).
 OBJECTS_TEXT = 'Objects and tags...'
 SCORES_CLEARED_TEXT = 'The Lunar Lander high scores were cleared.'
+# The objects' sounds (D-062): on unless a grown-up mutes them here.
+OBJECT_SOUNDS_MUTE_TEXT = "Mute the objects' sounds"
+OBJECT_SOUNDS_MUTED_TEXT = "The objects' sounds are muted. Untick it in Options to hear them."
+OBJECT_SOUNDS_ON_TEXT = "The objects' sounds are on."
+OBJECT_SOUNDS_FAILED_TEMPLATE = "The objects' sounds could not be changed ({error})."
 SCORES_NOT_CLEARED_TEXT = 'The Lunar Lander high scores could not be cleared.'
 
 
@@ -152,6 +157,8 @@ class MissionView(QWidget):
     edit_requested = pyqtSignal(object)
     # The song for between missions was changed in Options (D-033).
     idle_music_changed = pyqtSignal()
+    # Options muted the objects' sounds, or let them play again (D-062).
+    objects_muted_changed = pyqtSignal(bool)
     # The lighting between missions: saved, or its window closed without
     # saving (so a TEST LIGHTS there is undone); and its TEST LIGHTS.
     idle_lighting_changed = pyqtSignal()
@@ -237,6 +244,11 @@ class MissionView(QWidget):
         self.clear_scores_action.triggered.connect(self.clear_lander_scores)
         self.objects_action = self.options_menu.addAction(OBJECTS_TEXT)
         self.objects_action.triggered.connect(self.request_objects)
+        # Off unless a grown-up ticks it (D-062), and the tick is kept.
+        self.objects_mute_action = self.options_menu.addAction(OBJECT_SOUNDS_MUTE_TEXT)
+        self.objects_mute_action.setCheckable(True)
+        self.objects_mute_action.setChecked(object_sounds.read_muted())
+        self.objects_mute_action.triggered.connect(self.set_objects_muted)
         # The PIN that guards the grown-up actions above, and the station's
         # others (D-032). Changing it asks for it first.
         self.options_menu.addSeparator()
@@ -603,6 +615,22 @@ class MissionView(QWidget):
     def lander_board(self):
         """The game's board, in the same data folder as the missions."""
         return LanderBoard(self._store.root if self._store is not None else None)
+
+    def set_objects_muted(self, muted: bool) -> None:
+        """Mute every object's sound, or let them play (D-062). Asks for the PIN."""
+        muted = bool(muted)
+        if not pin_dialog.require(self, "change the objects' sounds"):
+            self.objects_mute_action.setChecked(not muted)       # the tick goes back
+            return
+        try:
+            object_sounds.save_muted(muted)
+        except OSError as error:
+            self.objects_mute_action.setChecked(not muted)
+            self._show_undo(None, OBJECT_SOUNDS_FAILED_TEMPLATE.format(error=error.strerror))
+            return
+        self.objects_mute_action.setChecked(muted)
+        self._show_undo(None, OBJECT_SOUNDS_MUTED_TEXT if muted else OBJECT_SOUNDS_ON_TEXT)
+        self.objects_muted_changed.emit(muted)
 
     def clear_lander_scores(self) -> None:
         if not pin_dialog.require(self, 'clear the Lunar Lander high scores'):

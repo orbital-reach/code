@@ -18,7 +18,7 @@ from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
                        qos_profile_sensor_data)
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState, Joy
-from std_msgs.msg import Bool, Empty, Float32, String
+from std_msgs.msg import Bool, Empty, Float32, Int32, String
 from visualization_msgs.msg import MarkerArray
 
 from arm_interfaces.msg import (AssistPlan, AssistState, AssistWaypoint, LightScene,
@@ -36,7 +36,8 @@ from arm_station.health.assessment import Finding
 from arm_station.lights.node import POWER_TOPIC, scene_from, SCENE_TOPIC, STATE_TOPIC
 from arm_station.ros import object_markers
 from arm_station.ros.starfield import STARFIELD_TOPIC, starfield_markers
-from arm_station.sound.node import (MUSIC_TOPIC, SAY_TOPIC,
+from arm_station.sound.node import (MUSIC_TOPIC, NO_CARD, OBJECT_CARD_TOPIC,
+                                    OBJECTS_MUTED_TOPIC, OBJECTS_RESET_TOPIC, SAY_TOPIC,
                                     STATE_TOPIC as SOUND_STATE_TOPIC,
                                     STOP_TOPIC as SOUND_STOP_TOPIC)
 
@@ -368,6 +369,14 @@ class StationBridge(QObject):
             String, SOUND_STATE_TOPIC,
             lambda msg: self.sound_state_changed.emit(str(msg.data)), LATCHED)
         self._attention_pub = self._node.create_publisher(Bool, ATTENTION_TOPIC, LATCHED)
+        # The objects' sounds (D-062): which card is open and whether Options
+        # muted them are state, LATCHED; a mission opening or closing is a
+        # request, as a page to read is.
+        self._object_card_pub = self._node.create_publisher(Int32, OBJECT_CARD_TOPIC, LATCHED)
+        self._objects_muted_pub = self._node.create_publisher(
+            Bool, OBJECTS_MUTED_TOPIC, LATCHED)
+        self._objects_reset_pub = self._node.create_publisher(
+            Empty, OBJECTS_RESET_TOPIC, QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
         # The flashlight (D-056). Both levels are LATCHED, for the lights'
         # reason: they are state, and a driver or twin started later must
         # find them. The slider's goes to the twin's spotlight; the real
@@ -708,6 +717,28 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._say_stop_pub.publish(Empty())
+
+    def publish_object_card(self, tag: int) -> None:
+        """A scan opened tag `tag`'s card (D-062): its sound plays in full."""
+        if self._node is None:
+            return
+        self._object_card_pub.publish(Int32(data=int(tag)))
+
+    def publish_object_card_closed(self) -> None:
+        """The card closed: that object is quiet until it is scanned again."""
+        self.publish_object_card(NO_CARD)
+
+    def publish_objects_muted(self, muted: bool) -> None:
+        """Options' switch: every object's sound off, or on (D-062)."""
+        if self._node is None:
+            return
+        self._objects_muted_pub.publish(Bool(data=bool(muted)))
+
+    def request_objects_reset(self) -> None:
+        """A mission opened or closed: no object has been heard yet."""
+        if self._node is None:
+            return
+        self._objects_reset_pub.publish(Empty())
 
     def publish_attention(self, wanted: bool) -> None:
         """Whether a finished mission is calling the teacher (D-034)."""

@@ -35,6 +35,7 @@ from arm_station.objects.store import ObjectStore
 from arm_station.power import arm_sequence
 from arm_station.power.tool import read_tool
 from arm_station.sound import library as sound_library
+from arm_station.sound import object_sounds
 from arm_station.sound.director import SoundDirector
 from arm_station.ui.object_card import ObjectCard
 from arm_station.ui.objects_editor import ObjectsEditor
@@ -102,9 +103,14 @@ def open_mission_store():
 
 
 def open_object_store():
-    """The teachers' tagged objects (D-052), or None, softly as missions are."""
+    """The teachers' tagged objects (D-052), or None, softly as missions are.
+
+    With the station's own seed objects copied out, once each (D-062).
+    """
     try:
-        return ObjectStore(data_root())
+        store = ObjectStore(data_root())
+        store.ensure_seeded()
+        return store
     except (OSError, ValueError) as error:
         print(f'station: tagged objects unavailable ({error})', file=sys.stderr)
         return None
@@ -483,6 +489,14 @@ def main(argv=None) -> int:
         card.speak_requested.connect(bridge.request_speech)
         card.stop_speaking_requested.connect(bridge.request_speech_stop)
         bridge.sound_state_changed.connect(card.set_sound_state)
+        # The objects' sounds (D-062): which card is open, so its object's
+        # sound plays in full; Options' mute; and a mission opening or
+        # closing, when no object has been heard yet.
+        card.shown.connect(bridge.publish_object_card)
+        card.closed.connect(bridge.publish_object_card_closed)
+        missions.select_view.objects_muted_changed.connect(bridge.publish_objects_muted)
+        missions.mission_started.connect(lambda _mission: bridge.request_objects_reset())
+        missions.mission_closed.connect(bridge.request_objects_reset)
         # A finished mission calls the teacher (D-034): /station/attention,
         # latched, true from MISSION ACCOMPLISHED until it is left.
         missions.attention_changed.connect(bridge.publish_attention)
@@ -493,6 +507,7 @@ def main(argv=None) -> int:
         bridge.publish_assist_plan(shell.cameras_view.waypoints.list.items)
         lighting.station_started()
         sound.station_started()
+        bridge.publish_objects_muted(object_sounds.read_muted())
         bridge.publish_attention(missions.wants_attention)
 
         # A Qt timer rather than a ROS one: it fires on the main thread, so

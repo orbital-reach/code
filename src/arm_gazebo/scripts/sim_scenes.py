@@ -57,6 +57,12 @@ lays a coloured sheet over the world's grey floor, and `sky` stands glowing
 walls far out, with stars if asked. The rules above read only the things'
 own shapes, so none of this changes what can be picked up or stacked.
 
+**A thing may carry a printed tag's number** (`tag: 7`, D-062): it then
+stands for the station's object with that tag, as a real thing with the
+tag stuck on it would. The twin's views report it as a tag they see
+(sim_view_objects), so a tap on it opens that object's card and its sound
+plays. Nothing here reads the number; it is passed on in the state.
+
 No ROS and no Gazebo in this file, so all of it is tested on its own
 (`test/test_sim_scenes.py`); `twin_scene.py` is the node around it.
 
@@ -75,6 +81,10 @@ import numpy as np
 import yaml
 
 SCENE_SUFFIX = '.yaml'
+# The numbers a 36h11 tag can carry (docs/fiducial-tags.md s1): 1 to 499
+# are teachers' objects, 500 up arm_vision's tags.yaml. -1 is none.
+FIRST_TAG, LAST_TAG = 1, 586
+NO_TAG = -1
 NAME_PATTERN = re.compile(r'^[a-z0-9][a-z0-9_]{0,63}$')
 SHAPES = ('box', 'cylinder')
 
@@ -180,6 +190,8 @@ class Thing:
     # A block that stays at `z` in the air, until picked up and let go of
     # (block code's "add ... at height", D-050). Platforms always stay put.
     floats: bool = False
+    # The printed tag it stands for (D-062), NO_TAG for none.
+    tag: int = NO_TAG
 
     @property
     def height(self) -> float:
@@ -328,11 +340,16 @@ def _thing(raw, label, problems, shapes=SHAPES) -> Thing | None:
     if not isinstance(visible, bool):
         problems.append(f'{name}: visible must be true or false')
         return None
+    tag = raw.get('tag', NO_TAG)
+    if tag != NO_TAG and (not isinstance(tag, int) or isinstance(tag, bool)
+                          or not FIRST_TAG <= tag <= LAST_TAG):
+        problems.append(f'{name}: tag must be a whole number from {FIRST_TAG} to {LAST_TAG}')
+        return None
     return Thing(name=name, shape=shape, size=size,
                  xy=(float(raw['xy'][0]), float(raw['xy'][1])), yaw=float(yaw),
                  rgba=tuple(float(v) for v in rgba),
                  parts=_parts(raw.get('parts'), name, problems, rgba),
-                 visible=visible)
+                 visible=visible, tag=tag)
 
 
 def _part(raw, label, problems, rgba) -> Part | None:
@@ -520,6 +537,9 @@ def parse_scene(name: str, data) -> Scene:
     names = [t.name for t in platforms + blocks] + [d.name for d in decor]
     for duplicate in sorted({n for n in names if names.count(n) > 1}):
         problems.append(f'{name}: two things are called {duplicate}')
+    tags = [t.tag for t in platforms + blocks if t.tag != NO_TAG]
+    for duplicate in sorted({n for n in tags if tags.count(n) > 1}):
+        problems.append(f'{name}: two things carry tag {duplicate}')
     if any(n == BEACON_NAME or n.startswith(BEACON_NAME + '_') for n in names):
         problems.append(f"{name}: names starting {BEACON_NAME} are the goal beacons'")
     for reserved in (SCENERY_NAME, GRID_NAME):
@@ -945,14 +965,15 @@ class SceneWorld:
         things = [{'name': p.name, 'kind': 'platform', 'shape': p.shape,
                    'centre': (p.xy[0], p.xy[1], p.z + p.height / 2.0),
                    'yaw': p.yaw, 'size': tuple(p.size), 'rgba': tuple(p.rgba),
-                   'visible': p.visible}
+                   'visible': p.visible, 'tag': p.tag}
                   for p in self.scene.platforms]
         for block in self.blocks.values():
             thing = block.thing
             things.append({'name': thing.name, 'kind': 'block', 'shape': thing.shape,
                            'centre': tuple(float(v) for v in block.pose[:3, 3]),
                            'yaw': yaw_of(block.pose), 'size': tuple(thing.size),
-                           'rgba': tuple(thing.rgba), 'visible': thing.visible})
+                           'rgba': tuple(thing.rgba), 'visible': thing.visible,
+                           'tag': thing.tag})
         goal = self.scene.goal
         held = self.held
         decor = {d.name: d for d in self.scene.decor}

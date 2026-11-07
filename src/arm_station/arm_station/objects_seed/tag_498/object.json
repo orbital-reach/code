@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "tag": 498,
+  "name": "Pulsar probe",
+  "kind": "A space probe listening to a pulsar",
+  "facts": [
+    "A pulsar is a tiny, heavy star that spins very fast.",
+    "Its beam of radio waves sweeps past Earth like a lighthouse's light, so we get a pulse each time it spins.",
+    "The first pulsar was found in 1967 by Jocelyn Bell Burnell.",
+    "Some pulsars spin hundreds of times every second."
+  ],
+  "picture": "",
+  "printed_mm": 20.0,
+  "bar_mm": null,
+  "size_mm": 20.0,
+  "model_file": "",
+  "model_units": "mm",
+  "model_size_mm": [],
+  "model_centre_mm": [],
+  "tag_face": "top",
+  "tag_up": "",
+  "tag_offset_mm": [
+    0.0,
+    0.0
+  ],
+  "sound": "sound.wav",
+  "sound_near": true,
+  "created": "2026-11-06T00:00:00+00:00",
+  "modified": "2026-11-06T00:00:00+00:00"
+}

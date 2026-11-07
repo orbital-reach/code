@@ -4,8 +4,10 @@
         objects/tag_<NNN>/object.json
         objects/tag_<NNN>/picture.<ext>    its card's picture, if it has one
         objects/tag_<NNN>/model.<stl|obj>  its 3D model, if it has one
+        objects/tag_<NNN>/sound.<ext>      its sound, if it has one (D-062)
         objects/tag_<NNN>/tag.pdf          its tag, as SAVE TAG AS last wrote it
         trash/object-tag_<NNN>-<stamp>/    deleted objects, restorable by hand
+        seeded_objects.txt                 seed objects already copied out (D-062)
 
 The same rules as missions/store.py, for the same reasons: never under a
 colcon tree, one folder per object so one bad file costs one object, and
@@ -13,6 +15,11 @@ every save built in a staging copy and swapped in with two renames.
 
 **The folder is named by the tag, and a tag never changes.** Its number is
 on paper stuck to something; renumbering the folder would orphan it.
+
+**Seed objects are copied out once each**, as seed missions are
+(missions/store.py): the station's own examples, the things the Sound Hunt
+mission's scene hides (D-062). One whose number a teacher's object already
+has, live or in the trash, is never copied over it.
 """
 
 from dataclasses import dataclass, replace
@@ -31,7 +38,10 @@ OBJECT_FILE = 'object.json'
 TAG_PDF = 'tag.pdf'
 PICTURE_STEM = 'picture'
 MODEL_STEM = 'model'
+SOUND_STEM = 'sound'
 STAGING_PREFIX = '.staging-'
+SEEDED_FILE = 'seeded_objects.txt'
+SEED_DIR = Path(__file__).resolve().parent.parent / 'objects_seed'
 OUTGOING_PREFIX = '.outgoing-'
 
 
@@ -89,6 +99,10 @@ class ObjectStore:
     def model_file(self, obj) -> Path:
         """The 3D model, or None when it has none."""
         return self.folder(obj.tag) / obj.model_file if obj.model_file else None
+
+    def sound_file(self, obj) -> Path:
+        """Its sound (D-062), or None when it has none."""
+        return self.folder(obj.tag) / obj.sound if obj.sound else None
 
     def tag_pdf(self, tag: int) -> Path:
         return self.folder(tag) / TAG_PDF
@@ -171,8 +185,12 @@ class ObjectStore:
     # --- writing ----------------------------------------------------------
 
     def save(self, obj: model.ScanObject, new_picture=None, *, new=False,
-             remove_picture=False, new_model=None, remove_model=False) -> model.ScanObject:
-        """Write `obj`; `new_picture` and `new_model` are files to copy in.
+             remove_picture=False, new_model=None, remove_model=False,
+             new_sound=None, remove_sound=False) -> model.ScanObject:
+        """Write `obj`; `new_picture`, `new_model` and `new_sound` are files to copy in.
+
+        A sound is checked as a song is (sound/library.py) before anything
+        is written, so a file that will not play never reaches the folder.
 
         `new=True` refuses to replace an existing folder, so a new object can
         never take over one that already has its tag. The model's size is
@@ -189,6 +207,15 @@ class ObjectStore:
             obj = replace(obj, model_file=MODEL_STEM + Path(new_model).suffix.lower())
         elif remove_model:
             obj = replace(obj, model_file='', model_size_mm=(), model_centre_mm=())
+        if new_sound is not None:
+            from arm_station.sound import library
+            try:
+                library.check_song(new_sound, what='sounds')
+            except library.SongError as error:
+                raise model.ObjectError([str(error)]) from error
+            obj = replace(obj, sound=SOUND_STEM + Path(new_sound).suffix.lower())
+        elif remove_sound:
+            obj = replace(obj, sound='')
         model_source = (Path(new_model) if new_model is not None
                         else self.model_file(obj))
         if model_source is not None:
@@ -220,6 +247,11 @@ class ObjectStore:
                     old.unlink()
             if new_model is not None:
                 shutil.copyfile(new_model, staging / obj.model_file)
+            for old in staging.glob(SOUND_STEM + '.*'):
+                if new_sound is not None or remove_sound:
+                    old.unlink()
+            if new_sound is not None:
+                shutil.copyfile(new_sound, staging / obj.sound)
             (staging / OBJECT_FILE).write_text(
                 json.dumps(model.to_dict(obj), indent=2, ensure_ascii=False) + '\n',
                 encoding='utf-8')
@@ -228,6 +260,44 @@ class ObjectStore:
             shutil.rmtree(staging, ignore_errors=True)
             raise
         return obj
+
+    def ensure_seeded(self, seed_dir=SEED_DIR) -> list:
+        """Copy out every seed object this data folder has never had; the tags copied.
+
+        Once per seed, ever: SEEDED_FILE remembers them, so one a teacher
+        deleted stays deleted. A seed whose tag is taken, by a live object
+        or a deleted one, is passed over for good: the paper may say that
+        number already.
+        """
+        record = self.root / SEEDED_FILE
+        done = set(record.read_text(encoding='utf-8').split()) if record.exists() else set()
+        seed_dir = Path(seed_dir)
+        if not seed_dir.is_dir():
+            return []
+        taken = set(self._live_tags()) | {tag for tag, _n, _p in self.trashed()}
+        copied = []
+        for seed in sorted(seed_dir.iterdir()):
+            if not (seed / OBJECT_FILE).is_file() or seed.name in done:
+                continue
+            done.add(seed.name)
+            try:
+                tag = int(seed.name.removeprefix('tag_'))
+            except ValueError:
+                continue
+            if tag in taken or self.folder(tag).exists():
+                continue
+            staging = self._scratch(STAGING_PREFIX, seed.name)
+            try:
+                shutil.copytree(seed, staging,
+                                ignore=shutil.ignore_patterns('.*', '__pycache__'))
+                self._swap_in(staging, self.folder(tag))
+            finally:
+                shutil.rmtree(staging, ignore_errors=True)
+            copied.append(tag)
+        temp = record.with_name(record.name + '.tmp')
+        temp.write_text(''.join(f'{name}\n' for name in sorted(done)), encoding='utf-8')
+        os.replace(temp, record)
+        return copied
 
     def write_tag_pdf(self, tag: int, pdf: bytes) -> Path:
         """Keep the printed tag beside its object, so it can be printed again."""

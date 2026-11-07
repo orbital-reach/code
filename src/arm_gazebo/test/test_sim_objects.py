@@ -93,3 +93,14 @@ def test_its_real_arm_states_are_arm_powers_own(sim_objects):
     from arm_station.power import arm_sequence
     assert str(station) in arm_sequence.__file__, arm_sequence.__file__
     assert sim_objects.REAL_ARM_STATES == (arm_sequence.ON, arm_sequence.ON_PARKED)
+
+
+
+def test_a_things_tag_reaches_its_object_and_an_older_twin_gives_none(sim_objects):
+    """D-062: the sound node and the tag's card find a sim thing by its tag."""
+    s = a_state()
+    s.tags = [-1, 7, -1]
+    by = {o.name: o for o in sim_objects.objects_from_state(s, msgs).objects}
+    assert (by['red_block'].tag_id, by['pad'].tag_id, by['can'].tag_id) == (7, -1, -1)
+    s.tags = []                         # a twin_scene built before the field
+    assert {o.tag_id for o in sim_objects.objects_from_state(s, msgs).objects} == {-1}

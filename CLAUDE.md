@@ -421,6 +421,10 @@ names it twice besides the command, a plain miscount; and `"'the panel
 program" not in t`, to prove a starter's old messages gone, fired on the
 new default argument `what='the panel program'`. Forbid exact names, not
 words, once more; the check became the old f-strings themselves.
+Twice on 2026-11-06 (the D-062 session), both stopped before writing,
+`git diff --stat` empty each time: `TAG_FIELD` expected 3 in `twin_scene.py`
+where its definition and its one use make 2, and `SOUND_STEM` 4 for 3 in
+the store: plain miscounts.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 

@@ -101,7 +101,9 @@ def test_every_seeds_scene_is_one_arm_gazebo_has():
                      'station_resupply': 'station_resupply',
                      'comet_catcher': 'comet_catcher',
                      'space_telescope': 'space_telescope',
-                     'planet_order': 'planet_order'}
+                     'planet_order': 'planet_order',
+                     # The objects' sounds (D-062).
+                     'sound_hunt': 'sound_hunt'}
 
 
 def test_the_block_tower_seed_loads():

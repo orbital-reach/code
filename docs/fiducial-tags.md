@@ -574,6 +574,15 @@ changed one within a report period (5 s), with no restart (checked live,
 Stored as missions are: `$ARM_STATION_DATA/objects/tag_<NNN>/`, atomic
 saves, trash, copyable on a USB stick.
 
+**An object may carry a sound (D-062, 2026-11-06).** OBJECTS AND TAGS takes
+a sound file; once any camera has seen the tag it plays faint, louder as
+the arm comes near, and in full when the card opens (`sound.md` s9). And a
+thing in a mission's simulation scene may carry a tag number: the twin's
+views then publish it on their own `/cameras/<sim id>/tags`, so a
+SIMULATION tile outlines it, scans it and opens that object's card, as a
+real camera's tile does. The Sound Hunt mission hides three, the seed
+objects 497-499.
+
 **Where it lives:** `arm_station/cameras/tags.py` (the view the bridge
 hands over, and `ScanJudge`, the yellow-or-green rule), the outlines and
 tap in `CameraTile`, `scan()` in `CamerasPanel` (`ui/camera_view.py`), the

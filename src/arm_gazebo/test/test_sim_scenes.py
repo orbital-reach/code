@@ -1482,3 +1482,45 @@ def test_the_space_scenes_are_shipped():
     # And the second set (2026-10-30).
     assert {'moon_base', 'station_resupply', 'comet_catcher', 'space_telescope',
             'planet_order'} <= set(SCENE_NAMES)
+
+
+# --- a thing's printed tag (D-062) --------------------------------------------
+
+def tagged_scene(tag_a=7, tag_pad=None):
+    data = {'scene': {
+        'label': 'Tagged',
+        'platforms': [{'name': 'pad', 'shape': 'cylinder', 'radius': 0.035,
+                       'height': PAD_TOP, 'xy': [0.2, -0.1]}],
+        'blocks': [{'name': 'a', 'size': [BLOCK] * 3, 'xy': [0.2, 0.1], 'tag': tag_a},
+                   {'name': 'b', 'size': [BLOCK] * 3, 'xy': [0.15, 0.0]}],
+    }}
+    if tag_pad is not None:
+        data['scene']['platforms'][0]['tag'] = tag_pad
+    return ss.parse_scene('tagged', data)
+
+
+def test_a_thing_may_carry_a_tag_and_the_snapshot_passes_it_on():
+    scene = tagged_scene(tag_a=7, tag_pad=499)
+    assert {t.name: t.tag for t in scene.platforms + scene.blocks} == {
+        'pad': 499, 'a': 7, 'b': ss.NO_TAG}
+    shot = {t['name']: t['tag'] for t in ss.SceneWorld(scene, 0.0).snapshot()['things']}
+    assert shot == {'pad': 499, 'a': 7, 'b': -1}
+
+
+@pytest.mark.parametrize('bad', [0, 587, 7.0, True, 'seven'])
+def test_a_tag_that_no_36h11_tag_carries_is_refused(bad):
+    with pytest.raises(ss.SceneError, match='tag must be a whole number from 1 to 586'):
+        tagged_scene(tag_a=bad)
+
+
+def test_two_things_may_not_carry_one_tag():
+    with pytest.raises(ss.SceneError, match='two things carry tag 7'):
+        tagged_scene(tag_a=7, tag_pad=7)
+
+
+def test_a_block_code_thing_and_a_recoloured_one_keep_their_tags():
+    world = ss.SceneWorld(tagged_scene(tag_a=7), 0.0)
+    world.recolour('a', (0.1, 0.2, 0.3, 1.0))
+    added = world.add(KINDS['block'], None, (0.1, -0.15), '')
+    shot = {t['name']: t['tag'] for t in world.snapshot()['things']}
+    assert shot['a'] == 7 and shot[added.name] == ss.NO_TAG

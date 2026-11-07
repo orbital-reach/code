@@ -2991,6 +2991,46 @@ python3 -m pytest -v test/   # arm_station, offscreen -> 2578 passed
 - [ ] DOOR SENSOR OFF behind the PIN
 - [ ] L4 on the panel
 
+## Sounds on tagged objects · `BUILT 2026-11-06` (D-062), not yet heard
+
+A teammate's idea, the user's rules: an object with a printed tag may carry
+a sound, faint once a camera has seen the tag, the nearest louder and
+clearer as the arm comes near, in full when it is scanned, then quiet until
+scanned again; Options can mute them all. Simulation first: a scene thing
+may carry a tag, the twin's views report it as a tag they see, and the
+Simulation mission Sound Hunt hides three seed objects with sounds. How it
+works, how to try it, the levels: `docs/sound.md` s9. Design: D-062.
+
+**Evidence, on the station host 2026-11-06**, the operator's station open,
+so nothing built into `install/`: the new `SceneState` from a scratch
+overlay (`sound.md` s9, Lessons).
+
+```bash
+# snap env stripped, ROS isolated on domain 113, from each package in src/
+python3 -m pytest -q test/   # arm_station -> 2640 passed, 1 failed
+python3 -m pytest -q test/   # arm_gazebo  -> 306 passed, 2 skipped
+```
+
+The one failure is `test_station_launcher.py`'s unknown end effector, on
+the D-063 session's uncommitted tool change, which touches none of these
+files; the two skips are the goal tests, for Sound Hunt, which has none.
+`test_object_sounds.py` and `test_object_sounds_station.py` are 44 of the
+2640. Negative controls in scratch copies, each package's unbroken copy
+run first: a closed card still heard, every heard object as loud as the
+nearest, beacons that do not loop, the music not ducked under a card, a
+seed over a teacher's number, a card that never says it closed, a tag read
+half out of the picture, two things on one tag: each failed its test.
+
+- [x] Decision entry, stub committed first (D-062, `462c5d3`)
+- [x] The rules, the player and the node; the editor's sound, the card's open and closed, Options' mute; the twin's tags; Sound Hunt and its seeds; tests
+- [x] Levels measured through the player's own filter and gain, on each seed sound (`sound.md` s9)
+- [ ] Built into install, with the station closed: `arm_interfaces arm_gazebo arm_station`
+- [ ] Sound Hunt flown from the icon and heard; the levels tuned by ear
+- [ ] Whether only the arm's camera should hear, in the twin (the user to say)
+- [ ] A teacher's object with a sound, its printed tag held up to a real camera
+- [ ] Sound from where the object is, once the speakers are known
+- [ ] The radar of seen objects, and the sound-direction strip
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

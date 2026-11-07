@@ -1,0 +1,74 @@
+# ======================================================================
+# Sound hunt: three lost machines on dark ground, each sending its own
+# sound (D-062). 2026-11-06.
+#
+# Each carries a printed tag's number, `tag:`, and so stands for the
+# station's object with that tag: its card and its sound. 497, 498 and 499
+# are arm_station's seed objects (objects_seed/), copied into a station's
+# objects once, unless a teacher's object already has the number, when the
+# teacher's card and sound answer instead. The twin's views read each one as
+# a tag they see (sim_view_objects): faint once seen, the nearest louder as
+# the arm comes near, in full when scanned.
+#
+# All three are platforms: they stay put, so how near the arm is to one
+# changes only when the arm moves. No goal: the mission ends on the student's
+# NEXT. Each sits 0.20-0.23 m from the arm's base, inside teleop's walls, and
+# is 40-60 mm across, wide enough for the top-down view to read it (13 px
+# or more of its 320).
+#
+# The scene format, and what decoration may and may not do, is in
+# scripts/sim_scenes.py.
+# ======================================================================
+scene:
+  label: Sound hunt
+
+  ground: {rgba: [0.05, 0.05, 0.08, 1.0], stars: 140, seed: 71}
+  sky: {rgba: [0.0, 0.0, 0.02, 1.0], stars: 160, seed: 72}
+
+  platforms:
+    # Gold body, two blue panels, a dish and a blinking antenna.
+    - name: lost_satellite
+      tag: 497
+      shape: box
+      size: [0.04, 0.04, 0.04]
+      xy: [0.20, 0.09]
+      yaw: 0.5
+      rgba: [0.85, 0.68, 0.22, 1.0]
+      parts:
+        - {shape: box, size: [0.055, 0.032, 0.003], xyz: [0.05, 0, 0.004], rgba: [0.12, 0.25, 0.62, 1]}
+        - {shape: box, size: [0.055, 0.032, 0.003], xyz: [-0.05, 0, 0.004], rgba: [0.12, 0.25, 0.62, 1]}
+        - {shape: box, size: [0.02, 0.003, 0.003], xyz: [0.0, 0, 0.004], rgba: [0.6, 0.6, 0.62, 1]}
+        - {shape: cylinder, radius: 0.013, length: 0.003, xyz: [0, 0, 0.022], rgba: [0.9, 0.9, 0.88, 1]}
+        - {shape: cylinder, radius: 0.0015, length: 0.03, xyz: [0.01, 0.01, 0.035], rgba: [0.6, 0.6, 0.62, 1]}
+        - {shape: sphere, radius: 0.003, xyz: [0.01, 0.01, 0.051], rgba: [1.0, 0.2, 0.15, 1], glow: true}
+
+    # A silver can with a glowing cyan ring and a white dome.
+    - name: pulsar_probe
+      tag: 498
+      shape: cylinder
+      radius: 0.022
+      height: 0.05
+      xy: [0.12, -0.18]
+      rgba: [0.75, 0.77, 0.80, 1.0]
+      parts:
+        - {shape: cylinder, radius: 0.0245, length: 0.004, xyz: [0, 0, 0.0], rgba: [0.3, 0.9, 1.0, 1], glow: true}
+        - {shape: sphere, radius: 0.016, xyz: [0, 0, 0.025], rgba: [0.95, 0.95, 0.97, 1]}
+        - {shape: cylinder, radius: 0.0012, length: 0.025, xyz: [0.012, 0, 0.038], rgba: [0.6, 0.6, 0.62, 1]}
+
+    # A white rover on four dark wheels, with a mast and a camera head.
+    - name: moon_rover
+      tag: 499
+      shape: box
+      size: [0.06, 0.04, 0.025]
+      xy: [0.02, 0.22]
+      yaw: -0.3
+      rgba: [0.88, 0.88, 0.86, 1.0]
+      parts:
+        - {shape: cylinder, radius: 0.009, length: 0.006, xyz: [0.021, 0.023, -0.0035], rpy: [1.5708, 0, 0], rgba: [0.16, 0.16, 0.17, 1]}
+        - {shape: cylinder, radius: 0.009, length: 0.006, xyz: [-0.021, 0.023, -0.0035], rpy: [1.5708, 0, 0], rgba: [0.16, 0.16, 0.17, 1]}
+        - {shape: cylinder, radius: 0.009, length: 0.006, xyz: [0.021, -0.023, -0.0035], rpy: [1.5708, 0, 0], rgba: [0.16, 0.16, 0.17, 1]}
+        - {shape: cylinder, radius: 0.009, length: 0.006, xyz: [-0.021, -0.023, -0.0035], rpy: [1.5708, 0, 0], rgba: [0.16, 0.16, 0.17, 1]}
+        - {shape: box, size: [0.05, 0.034, 0.002], xyz: [0, 0, 0.0135], rgba: [0.12, 0.25, 0.62, 1]}
+        - {shape: cylinder, radius: 0.002, length: 0.03, xyz: [0.02, 0, 0.027], rgba: [0.6, 0.6, 0.62, 1]}
+        - {shape: box, size: [0.01, 0.016, 0.008], xyz: [0.02, 0, 0.045], rgba: [0.88, 0.88, 0.86, 1]}
+        - {shape: box, size: [0.0008, 0.004, 0.004], xyz: [0.0254, 0, 0.045], rgba: [0.3, 0.9, 1.0, 1], glow: true}

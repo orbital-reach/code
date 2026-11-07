@@ -3618,7 +3618,7 @@ a second's asking; the board's link through the Jetson dropping in use;
 or the door wanted with the arm off (L4 then), which is the panel's.
 
 ### D-062 · Sounds on tagged objects: faint once seen, louder near the arm, full on the card
-*2026-11-06. Stub, claiming the number; filled in as it is built.*
+*2026-11-06. Built and tested silently: levels measured into a fakesink, nobody has heard it, not run end to end in the twin, untried on the real arm. `docs/sound.md` s9.*
 
 A teammate's idea, the user's rules: a teacher's object may carry a sound.
 Once a camera has seen its tag it plays faint and muffled, under static;
@@ -3626,6 +3626,56 @@ the one nearest the arm grows louder and clearer as the arm comes close;
 scanning it plays the sound in full while the card is open, and after the
 card closes it stays quiet until it is scanned again. An Options switch,
 off by default, mutes every object's sound. Simulation first.
+
+- **Silent until seen, by any camera.** The user: "sound only starts once
+  a qr code has been seen - otherwise, the program has no idea where the
+  sound starts from". Any camera's `/cameras/<id>/tags` counts, so in the
+  twin the corner and top-down views hear a scene's three things at once;
+  `object_cameras` narrows it to the arm's camera if that is wanted.
+- **One "sort of loud" at a time.** The user: "they cant all be sort of
+  loud at the same time - the rest are just faint". Only the one nearest
+  the tool (`tcp` to its centre) grows, from 0.30 m to 0.06 m; louder means
+  more gain, a filter opening from 800 Hz to clear, and the static fading.
+  Every level is ESTIMATED and a node parameter, for tuning by ear.
+- **In full once on the card, then quiet until scanned again.** The user's
+  "after clicking an object and exiting, sound goes off for that object
+  until object is clicked again". A second scan replays it; everything else
+  is quiet while a card is open; the music ducks under it.
+- **The sound node plays it**, beside the music and the voice (invariant
+  5): it hears the tags, `/objects` and tf itself. The GUI says only what
+  it alone knows: which card is open, the mute, a mission changing (three
+  one-value topics, contracts s3).
+- **The simulation's views publish tags**: a scene thing may carry `tag:`,
+  `SceneState.tags` passes it on, and `sim_view_objects` publishes
+  `/cameras/<sim id>/tags` as `tag_detector` does for a real camera. So the
+  station's scan, card and sound work on the screen arm unchanged.
+- **Seed objects** (497-499, `objects_seed/`), copied out once like seed
+  missions, never over a teacher's number, hidden in a new Simulation
+  mission, Sound Hunt, so it can be tried from the icon. Their sounds are
+  synthesized by `scripts/make_seed_object_sounds.py`.
+
+Rejected:
+
+- **The GUI working out the loudness.** It has the tags and the card, but
+  not where the arm's tool is, and a node beside the speakers keeps the
+  levels, the duck and the music in one place.
+- **Printed tag textures on the twin's things, read by `tag_detector`.** The
+  same pipeline as the real arm's, but Sound Hunt's things, 40-60 mm
+  across, are 13-30 px in the twin's 320 px views, and a tag printed on one
+  would be smaller still, under the 40 px the real detector needs; and one
+  detector costs 29% of a core per real camera (fiducial-tags.md s11).
+- **A steeper muffle** (4 poles at 500 Hz): measured, it silenced the seed
+  satellite's beeps at the faint gain (-72.4 dBFS; sound.md s9).
+
+**Open:** the levels, by ear; whether the arm's camera alone should hear
+in the twin; directional sound, once the speakers are known; the radar and
+the sound-direction strip the user described, which can read the same
+loudness.
+
+**What would overturn it:** the faint ones blurring together after all
+(then fewer at once, nearest first); the real arm's tag sightings too
+patchy to hold a sound steady (seen is kept once seen, so only the
+distance could jump); or the sound node's CPU with many objects.
 
 ### D-063 · The adaptive gripper, a fifth tool in the TOOL dropdown
 *2026-11-06. Stub, claiming the number; filled in as it is built.*

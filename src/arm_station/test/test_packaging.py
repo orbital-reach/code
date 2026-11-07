@@ -26,7 +26,7 @@ SOURCE = PACKAGE_ROOT / 'arm_station'
 
 # Directories whose contents are data, not importable modules, and which
 # therefore reach an install only through package_data.
-DATA_DIRS = ('resources', 'missions_seed')
+DATA_DIRS = ('resources', 'missions_seed', 'objects_seed')
 
 
 @pytest.fixture(scope='module')

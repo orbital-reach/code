@@ -10,6 +10,11 @@ replaces it; there is only ever one card.
 **A tag nobody has written about still gets a card**, the name from
 arm_vision's tags.yaml and a line saying so: a scan that answered nothing
 would read as broken.
+
+**Its object's sound plays while it is open** (D-062): `shown` and
+`closed` reach the sound node, which plays it once in full from the start,
+quiets every other object's, and after CLOSE keeps it quiet until it is
+scanned again.
 """
 
 from PyQt5.QtCore import QSize, Qt, pyqtSignal
@@ -43,6 +48,10 @@ class ObjectCard(QWidget):
 
     speak_requested = pyqtSignal(str)
     stop_speaking_requested = pyqtSignal()
+    # A scan put tag N's card up (each scan, even of the one already up),
+    # and the card was closed (D-062).
+    shown = pyqtSignal(int)
+    closed = pyqtSignal()
 
     def __init__(self, parent=None):
         # A window of its own, kept above its parent (the cameras window).
@@ -128,6 +137,7 @@ class ObjectCard(QWidget):
         self.show()
         self.raise_()
         self.activateWindow()
+        self.shown.emit(int(scan.tag_id))
 
     def words(self) -> str:
         """What LISTEN reads."""
@@ -158,4 +168,6 @@ class ObjectCard(QWidget):
     def closeEvent(self, event):                                     # noqa: N802
         if self._sound == sound_state.SPEAKING:
             self.stop_speaking_requested.emit()
+        if self.isVisible():
+            self.closed.emit()
         super().closeEvent(event)

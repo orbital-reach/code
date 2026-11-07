@@ -33,6 +33,11 @@ its OK fills in those three.
 Without a model, assisted mode can go to the tag and put things on it, but
 not pick it up: nobody has said how big the thing is.
 
+**A SOUND IS OPTIONAL TOO** (D-062): any file a mission's song may be. It
+plays in full when the tag is scanned and its card opens. With the box
+ticked (the usual), it is heard before that as well: faint once a camera
+has seen the tag, louder as the arm comes near (sound/object_sounds.py).
+
 The file pickers, the confirmations and the reuse question are injected, as
 in mission_editor.py: a modal is the one thing a headless test cannot drive.
 """
@@ -42,13 +47,14 @@ import tempfile
 
 from PyQt5.QtCore import pyqtSignal, Qt
 from arm_vision import placement
-from PyQt5.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
                              QHBoxLayout, QLabel, QLineEdit, QListWidget,
                              QListWidgetItem, QMessageBox, QPlainTextEdit,
                              QPushButton, QVBoxLayout, QWidget)
 
 from arm_station.objects import model, printing, shape
 from arm_station.objects.store import TagsUsedUp
+from arm_station.sound import library as sound_library
 from arm_station.ui import tag_placer
 from arm_station.ui.pictures import PictureError, PictureLabel, import_picture
 
@@ -81,6 +87,14 @@ OFFSET_TEXT = "Its centre from the face's centre, looking at the tag:"
 MAX_OFFSET_MM = 300.0
 ALL_USED = ('Every tag number from 1 to 499 belongs to an object. Delete one '
             'you no longer use, then make the new one.')
+CHOOSE_SOUND_TEXT = 'Choose a sound'
+REMOVE_SOUND_TEXT = 'Remove sound'
+NO_SOUND = 'None (optional: it plays in full when the tag is scanned)'
+HAS_SOUND = 'Its sound ({kind}). It plays in full when the tag is scanned.'
+CHOSEN_SOUND = '{name}, saved with SAVE. It plays in full when the tag is scanned.'
+SOUND_NEAR_TEXT = ('Heard before it is scanned too: faint once a camera sees its tag, '
+                   'louder as the arm comes near')
+SOUND_FILTER = 'Sounds ({})'.format(' '.join(f'*{e}' for e in model.MUSIC_EXTENSIONS))
 
 
 def pick_picture(parent):
@@ -92,6 +106,12 @@ def pick_picture(parent):
 def pick_model(parent):
     path, _ = QFileDialog.getOpenFileName(parent, CHOOSE_MODEL_TEXT, str(Path.home()),
                                           MODEL_FILTER)
+    return path or None
+
+
+def pick_sound(parent):
+    path, _ = QFileDialog.getOpenFileName(parent, CHOOSE_SOUND_TEXT, str(Path.home()),
+                                          SOUND_FILTER)
     return path or None
 
 
@@ -138,7 +158,7 @@ class ObjectsEditor(QWidget):
 
     def __init__(self, store, reserved=(), pick_file=pick_picture, save_as=save_pdf_as,
                  confirm=confirm_delete, reuse=confirm_reuse, pick_model=pick_model,
-                 place_tag=tag_placer.ask, parent=None):
+                 place_tag=tag_placer.ask, pick_sound=pick_sound, parent=None):
         super().__init__(parent, Qt.Window)
         self.setObjectName('objectsEditor')
         self.setWindowTitle(WINDOW_TITLE)
@@ -151,6 +171,7 @@ class ObjectsEditor(QWidget):
         self._reuse = reuse
         self._pick_model = pick_model
         self._place_tag = place_tag
+        self._pick_sound = pick_sound
         # Removed with the editor, as mission_editor's is.
         self._scratch = tempfile.TemporaryDirectory(prefix='arm_station_objects_')
         self._object = None          # the one being edited, as last saved
@@ -159,6 +180,8 @@ class ObjectsEditor(QWidget):
         self._remove_picture = False
         self._new_model = None       # a chosen model file, waiting for SAVE
         self._remove_model = False
+        self._new_sound = None       # a chosen sound file, waiting for SAVE
+        self._remove_sound = False
 
         self.list_widget = QListWidget()
         self.list_widget.setObjectName('objectsList')
@@ -249,6 +272,22 @@ class ObjectsEditor(QWidget):
         self.size_status.setObjectName('editorCaption')
         self.size_status.setWordWrap(True)
 
+        self.sound_label = QLabel(NO_SOUND)
+        self.sound_label.setObjectName('editorCaption')
+        self.sound_label.setWordWrap(True)
+        self.choose_sound = QPushButton(CHOOSE_SOUND_TEXT)
+        self.choose_sound.setObjectName('editorPictureButton')
+        self.choose_sound.clicked.connect(self._on_choose_sound)
+        self.remove_sound = QPushButton(REMOVE_SOUND_TEXT)
+        self.remove_sound.setObjectName('editorPictureButton')
+        self.remove_sound.clicked.connect(self._on_remove_sound)
+        sound_buttons = QHBoxLayout()
+        sound_buttons.addWidget(self.choose_sound)
+        sound_buttons.addWidget(self.remove_sound)
+        sound_buttons.addStretch(1)
+        self.sound_near_box = QCheckBox(SOUND_NEAR_TEXT)
+        self.sound_near_box.setObjectName('editorCaption')
+
         self.form = QFormLayout()
         self.form.addRow('Tag number', self.tag_label)
         self.form.addRow('Name', self.name_edit)
@@ -256,6 +295,9 @@ class ObjectsEditor(QWidget):
         self.form.addRow('Facts', self.facts_edit)
         self.form.addRow('Picture', self.picture)
         self.form.addRow('', pictures)
+        self.form.addRow('Sound', self.sound_label)
+        self.form.addRow('', sound_buttons)
+        self.form.addRow('', self.sound_near_box)
         self.form.addRow('Tag prints at', self.size_box)
         self.form.addRow('The 100 mm bar measured', self.bar_edit)
         self.form.addRow('', self.size_status)
@@ -349,6 +391,7 @@ class ObjectsEditor(QWidget):
         self._object, self._new = obj, new
         self._new_picture, self._remove_picture = None, False
         self._new_model, self._remove_model = None, False
+        self._new_sound, self._remove_sound = None, False
         self._say('')
         self.editor.setVisible(obj is not None)
         self.empty_label.setVisible(obj is None)
@@ -367,8 +410,10 @@ class ObjectsEditor(QWidget):
         self.right_box.setValue(obj.tag_offset_mm[0])
         self.up_offset_box.setValue(obj.tag_offset_mm[1])
         self.delete_button.setEnabled(not new)
+        self.sound_near_box.setChecked(obj.sound_near)
         self._show_size()
         self._show_model()
+        self._show_sound()
 
     def _say(self, text: str) -> None:
         """The line under the form: what went wrong, or what just happened."""
@@ -508,6 +553,40 @@ class ObjectsEditor(QWidget):
         self._new_picture, self._remove_picture = None, True
         self.picture.set_path(None)
 
+    def _sound_kept(self) -> bool:
+        """Whether the form would save a sound: chosen now, or already kept."""
+        if self._new_sound is not None:
+            return True
+        return bool(self._object is not None and self._object.sound and not self._remove_sound)
+
+    def _show_sound(self) -> None:
+        if self._new_sound is not None:
+            self.sound_label.setText(CHOSEN_SOUND.format(name=Path(self._new_sound).name))
+        elif self._sound_kept():
+            self.sound_label.setText(HAS_SOUND.format(
+                kind=Path(self._object.sound).suffix[1:].upper()))
+        else:
+            self.sound_label.setText(NO_SOUND)
+        has = self._sound_kept()
+        self.remove_sound.setEnabled(has)
+        self.sound_near_box.setEnabled(has)
+
+    def _on_choose_sound(self) -> None:
+        path = self._pick_sound(self)
+        if not path:
+            return
+        try:
+            sound_library.check_song(path, what='sounds')
+        except sound_library.SongError as error:
+            self._say(str(error))
+            return
+        self._new_sound, self._remove_sound = path, False
+        self._show_sound()
+
+    def _on_remove_sound(self) -> None:
+        self._new_sound, self._remove_sound = None, True
+        self._show_sound()
+
     def form_object(self):
         """The object the form describes, or None with the problems shown."""
         if self._object is None:
@@ -524,6 +603,7 @@ class ObjectsEditor(QWidget):
             model_centre_mm=self._object.model_centre_mm, tag_face=self.face_box.currentData(),
             tag_up=self.up_box.currentData() or '',
             tag_offset_mm=(self.right_box.value(), self.up_offset_box.value()),
+            sound=self._object.sound, sound_near=self.sound_near_box.isChecked(),
             created=self._object.created, extra=self._object.extra)
         problems = ([problem] if problem else []) + model.validate(obj)
         if problems:
@@ -541,7 +621,9 @@ class ObjectsEditor(QWidget):
             saved = self._store.save(obj, self._new_picture, new=self._new,
                                      remove_picture=self._remove_picture,
                                      new_model=self._new_model,
-                                     remove_model=self._remove_model)
+                                     remove_model=self._remove_model,
+                                     new_sound=self._new_sound,
+                                     remove_sound=self._remove_sound)
         except (model.ObjectError, OSError) as error:
             self._say(f'Could not save: {error}')
             return False

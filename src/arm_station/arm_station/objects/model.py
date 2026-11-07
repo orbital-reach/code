@@ -24,6 +24,11 @@ usual way), and the tag's centre from the face's centre (`tag_offset_mm`,
 right and up looking at the tag). arm_vision's placement.py says what each
 means, and its tag_objects reads them for assisted mode (D-053).
 
+**A SOUND IS OPTIONAL** (D-062): a file in its folder, of the kinds a
+mission's song may be. Scanned, its card plays it in full. With `sound_near`
+(the usual), it is heard before that too: faint once a camera has seen its
+tag, louder and clearer as the arm comes near (sound/object_sounds.py).
+
 **json, like a mission** (missions/model.py), with `size_mm` written out:
 arm_vision's tag_detector reads `tag` and `size_mm` from the same file
 (contracts section 5), and never needs this module.
@@ -33,6 +38,7 @@ from dataclasses import dataclass, field
 
 from arm_vision import placement
 
+from arm_station.missions.model import MUSIC_EXTENSIONS
 from arm_station.objects import shape
 
 SCHEMA_VERSION = 1
@@ -77,6 +83,8 @@ class ScanObject:
     tag_up: str = ''                  # placement.ups(tag_face); '' = the usual
     tag_offset_mm: tuple = (0.0, 0.0)  # right, up of the face's centre
     model_centre_mm: tuple = ()       # its box's centre, worked out by the store
+    sound: str = ''                   # relative to its folder, '' for none (D-062)
+    sound_near: bool = True           # heard once seen, before it is scanned
     created: str = ''
     modified: str = ''
     extra: dict = field(default_factory=dict, compare=False)
@@ -122,6 +130,9 @@ def validate(obj: ScanObject) -> list:
             f'a check bar of {obj.bar_mm:g} mm is not believable: it is 100 mm '
             f'printed at actual size. Reprint at 100% ("Actual size") and measure '
             f'again')
+    if obj.sound and not obj.sound.lower().endswith(MUSIC_EXTENSIONS):
+        kinds = ', '.join(e[1:].upper() for e in MUSIC_EXTENSIONS)
+        problems.append(f'its sound must be one of {kinds}')
     if obj.model_units not in shape.UNITS_MM:
         problems.append(f'its model units must be one of {", ".join(shape.UNITS_MM)}')
     problems.extend(placement.problems(
@@ -156,6 +167,9 @@ def to_dict(obj: ScanObject) -> dict:
         'tag_face': obj.tag_face,
         'tag_up': obj.tag_up,
         'tag_offset_mm': list(obj.tag_offset_mm),
+        # Its sound (D-062), read by the sound node.
+        'sound': obj.sound,
+        'sound_near': obj.sound_near,
         'created': obj.created,
         'modified': obj.modified,
     })
@@ -165,7 +179,7 @@ def to_dict(obj: ScanObject) -> dict:
 KNOWN_KEYS = ('schema_version', 'tag', 'name', 'kind', 'facts', 'picture',
               'printed_mm', 'bar_mm', 'size_mm', 'model_file', 'model_units',
               'model_size_mm', 'model_centre_mm', 'tag_face', 'tag_up',
-              'tag_offset_mm', 'created', 'modified')
+              'tag_offset_mm', 'sound', 'sound_near', 'created', 'modified')
 
 
 def from_dict(data) -> ScanObject:
@@ -207,6 +221,10 @@ def from_dict(data) -> ScanObject:
             or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in centre)):
         problems.append('model_centre_mm must be three numbers, or empty')
         centre = []
+    sound_near = data.get('sound_near', True)
+    if not isinstance(sound_near, bool):
+        problems.append('sound_near must be true or false')
+        sound_near = True
     offset = data.get('tag_offset_mm', [0.0, 0.0])
     if (not isinstance(offset, list) or len(offset) != 2
             or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in offset)):
@@ -221,6 +239,7 @@ def from_dict(data) -> ScanObject:
         model_centre_mm=tuple(float(v) for v in centre),
         tag_face=data.get('tag_face', 'top'), tag_up=text('tag_up'),
         tag_offset_mm=tuple(float(v) for v in offset),
+        sound=text('sound'), sound_near=sound_near,
         created=text('created'), modified=text('modified'),
         extra={k: v for k, v in data.items() if k not in KNOWN_KEYS})
     if problems:

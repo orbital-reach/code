@@ -49,8 +49,12 @@ def looks_like_music(head: bytes) -> bool:
     return len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0
 
 
-def check_song(path) -> None:
-    """Raise SongError saying why `path` is not a song the station can play."""
+def check_song(path, what='songs') -> None:
+    """Raise SongError saying why `path` is not a song the station can play.
+
+    `what` names them in the size limit's words: an object's sound (D-062)
+    is checked here too.
+    """
     path = Path(path)
     if path.suffix.lower() not in model.MUSIC_EXTENSIONS:
         raise SongError(f'{path.name} is not a kind of music file this station plays '
@@ -62,7 +66,7 @@ def check_song(path) -> None:
     except OSError as error:
         raise SongError(f'{path.name} could not be read ({error.strerror})')
     if size > MAX_SONG_BYTES:
-        raise SongError(f'{path.name} is {size // (1024 * 1024)} MB; songs can be up to '
+        raise SongError(f'{path.name} is {size // (1024 * 1024)} MB; {what} can be up to '
                         f'{MAX_SONG_BYTES // (1024 * 1024)} MB (an MP3 is much smaller)')
     if not looks_like_music(head):
         raise SongError(f'{path.name} does not look like a music file inside, '

@@ -39,7 +39,7 @@ setup(
         ('share/' + package_name, ['package.xml']),
     ],
     package_data={
-        package_name: package_files('resources', 'missions_seed'),
+        package_name: package_files('resources', 'missions_seed', 'objects_seed'),
     },
     include_package_data=True,
     install_requires=['setuptools'],

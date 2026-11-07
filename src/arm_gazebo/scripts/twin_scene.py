@@ -65,6 +65,8 @@ except ImportError:
 # The look fields came after the first SceneState: one built between the two
 # still says where everything is.
 LOOK_FIELDS = SceneState is not None and 'flashlight' in SceneState.get_fields_and_field_types()
+# And a thing's printed tag (D-062) after those.
+TAG_FIELD = SceneState is not None and 'tags' in SceneState.get_fields_and_field_types()
 # And SceneLook after those: without it block code's stage draws the things
 # but none of the scenery, grid or walls.
 try:
@@ -823,6 +825,8 @@ class TwinScene(Node):
                 r, g, b, a = (float(v) for v in thing['rgba'])
                 msg.colors.append(ColorRGBA(r=r, g=g, b=b, a=a))
                 msg.visible.append(bool(thing['visible']))
+                if TAG_FIELD:
+                    msg.tags.append(int(thing.get('tag', -1)))
             msg.held = found['held']
             msg.has_goal = found['has_goal']
             msg.goal_met = found['goal_met']

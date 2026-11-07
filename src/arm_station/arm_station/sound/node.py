@@ -20,6 +20,16 @@ the voice's level all the time, and drops further (ducks) while it reads.
 **The voice is Piper where it is installed** (scripts/install_voice.sh),
 else espeak; voice.py says how one is chosen. If Piper's helper dies, the
 node reads with espeak from then on rather than going quiet.
+
+**And the objects' sounds (D-062).** A teacher's object may carry a sound;
+this hears every camera's tags (/cameras/<id>/tags), where each object is
+(/objects) and where the arm's tool is (tf, `tcp` in base_link), and plays
+what sound/object_sounds.py's rules say: faint once seen, the nearest
+louder and clearer, in full on its card. The GUI says which card is open
+(/station/sound/object_card, latched), whether Options has muted them
+(/station/sound/objects_muted, latched), and when a mission opens or
+closes (/station/sound/objects_reset), when nothing has been heard yet.
+While a card's sound plays the music ducks, as under the voice.
 """
 
 import time
@@ -27,11 +37,14 @@ import time
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from std_msgs.msg import Empty, String
+from rclpy.qos import (DurabilityPolicy, qos_profile_sensor_data, QoSProfile,
+                       ReliabilityPolicy)
+from rclpy.time import Time
+from std_msgs.msg import Bool, Empty, Int32, String
 
+from arm_interfaces.msg import SceneObjects, TagDetections
 from arm_station.missions.store import data_root
-from arm_station.sound import library, state
+from arm_station.sound import library, object_sounds, state
 from arm_station.sound.voice import (DEFAULT_LANGUAGE, DEFAULT_LENGTH_SCALE,
                                     DEFAULT_PIPER_VOICE, DEFAULT_RATE,
                                     DEFAULT_SENTENCE_SILENCE_S, DEFAULT_VOLUME, ESPEAK,
@@ -48,6 +61,18 @@ MUSIC_TOPIC = '/station/sound/music'
 SAY_TOPIC = '/station/sound/say'
 STOP_TOPIC = '/station/sound/stop'
 STATE_TOPIC = '/station/sound/state'
+# The objects' sounds (D-062). The card and the mute are state, latched;
+# a reset is a request.
+OBJECT_CARD_TOPIC = '/station/sound/object_card'
+OBJECTS_MUTED_TOPIC = '/station/sound/objects_muted'
+OBJECTS_RESET_TOPIC = '/station/sound/objects_reset'
+OBJECTS_TOPIC = '/objects'
+NO_CARD = -1
+# The camera groups whose tags are heard: the lidar's views are drawings.
+HEARD_GROUPS = ('cameras', 'simulation')
+ARM_FRAME, TOOL_FRAME = 'base_link', 'tcp'
+# How often the objects' folder is read again for sounds a teacher added.
+SOUNDS_REREAD_S = 5.0
 
 # The music's level, as a share of the song as recorded: always, and while
 # the voice reads. From levels measured 2026-10-13 (docs/sound.md section
@@ -74,9 +99,13 @@ SPEECH_LIMIT_PER_CHAR_S = 0.15
 
 class SoundNode(Node):
 
-    def __init__(self, music=None, voice=None, root=None):
-        """`music` and `voice` replace the real player and voice; the tests'
-        record instead of making a sound. `root` is the data folder."""
+    def __init__(self, music=None, voice=None, root=None, objects=None,
+                 cameras=None, arm=None):
+        """`music`, `voice` and `objects` replace the real players and voice;
+        the tests' record instead of making a sound. `root` is the data
+        folder; `cameras`, camera ids whose tags are heard (the camera list's
+        when None); `arm`, a function giving the tool's (x, y, z) or None
+        (tf when None)."""
         super().__init__('sound')
         # Which voice: '' means ~/.config/arm_station/voice, else the default.
         self._voice_name = str(self.declare_parameter('voice', '').value)
@@ -103,7 +132,140 @@ class SoundNode(Node):
         self.create_subscription(String, MUSIC_TOPIC, self._on_music, LATCHED)
         self.create_subscription(String, SAY_TOPIC, self._on_say, REQUEST)
         self.create_subscription(Empty, STOP_TOPIC, self._on_stop, REQUEST)
+        self._start_objects(objects, cameras, arm)
         self.create_timer(TICK_S, self._tick)
+
+    # --- the objects' sounds (D-062) -----------------------------------------
+
+    def _start_objects(self, objects, cameras, arm) -> None:
+        number = lambda name, default: float(self.declare_parameter(name, default).value)  # noqa: E731
+        self._rules = object_sounds.ObjectSoundRules(
+            faint=number('object_faint_volume', object_sounds.FAINT_VOLUME),
+            near=number('object_near_volume', object_sounds.NEAR_VOLUME),
+            full=number('object_full_volume', object_sounds.FULL_VOLUME),
+            full_under_voice=number('object_full_under_voice',
+                                    object_sounds.FULL_UNDER_VOICE),
+            static=number('object_static_volume', object_sounds.STATIC_VOLUME),
+            voice_duck=number('object_voice_duck', object_sounds.VOICE_DUCK),
+            far_m=number('object_far_m', object_sounds.FAR_M),
+            near_m=number('object_near_m', object_sounds.NEAR_M))
+        self._objects = objects if objects is not None else self._open_objects()
+        self._sounds = {}
+        self._sounds_read = None
+        self._positions = {}
+        self._object_problems = set()
+        self._arm = arm if arm is not None else self._open_tf()
+        if cameras is None:
+            cameras = self._camera_ids()
+        for camera in cameras:
+            self.create_subscription(
+                TagDetections, f'/cameras/{camera}/tags',
+                lambda msg, cid=camera: self._on_tags(cid, msg), qos_profile_sensor_data)
+        self.create_subscription(SceneObjects, OBJECTS_TOPIC, self._on_objects,
+                                 QoSProfile(depth=1))
+        self.create_subscription(Int32, OBJECT_CARD_TOPIC, self._on_card, LATCHED)
+        self.create_subscription(Bool, OBJECTS_MUTED_TOPIC, self._on_muted, LATCHED)
+        self.create_subscription(Empty, OBJECTS_RESET_TOPIC, self._on_reset, REQUEST)
+        self.get_logger().info(
+            f'object sounds: hearing the tags of {len(cameras)} cameras'
+            + ('' if self._objects is not None else ', but nothing can play them'))
+
+    def _open_objects(self):
+        try:
+            from arm_station.sound.object_player import ObjectSoundPlayer
+            return ObjectSoundPlayer()
+        except (ImportError, ValueError, RuntimeError) as error:
+            self.get_logger().warning(f'no object sounds: GStreamer could not start ({error})')
+            return None
+
+    def _open_tf(self):
+        from tf2_ros import TransformException
+        from tf2_ros.buffer import Buffer
+        from tf2_ros.transform_listener import TransformListener
+        buffer = Buffer()
+        self._tf_listener = TransformListener(buffer, self)
+
+        def tool():
+            try:
+                t = buffer.lookup_transform(ARM_FRAME, TOOL_FRAME, Time())
+            except TransformException:
+                return None
+            p = t.transform.translation
+            return (p.x, p.y, p.z)
+        return tool
+
+    def _camera_ids(self) -> list:
+        """Whose tags are heard: `object_cameras`, ids split by spaces, or every camera.
+
+        Every camera by default, the user's rule: seen is seen. In the twin
+        the corner and top-down views read every thing of a scene at once
+        (sim_view_objects), so all start faint together; `sim_wrist wrist`
+        would leave them to the arm's own camera to find.
+        """
+        chosen = str(self.declare_parameter('object_cameras', '').value).split()
+        if chosen:
+            return chosen
+        from arm_station.cameras import registry
+        try:
+            return [c.id for c in registry.load() if c.group in HEARD_GROUPS]
+        except registry.RegistryError as error:
+            self.get_logger().warning(f'object sounds: no camera list ({error})')
+            return []
+
+    def _on_tags(self, camera, msg) -> None:
+        for tag in self._rules.saw([int(d.id) for d in msg.tags], time.monotonic()):
+            self.get_logger().info(f'object sounds: tag {tag} seen first by {camera}')
+
+    def _on_objects(self, msg) -> None:
+        for o in msg.objects:
+            if o.tag_id >= 0:
+                p = o.pose.position
+                self._positions[int(o.tag_id)] = (p.x, p.y, p.z)
+
+    def _on_card(self, msg) -> None:
+        tag = int(msg.data)
+        if tag == NO_CARD:
+            if self._rules.card is not None:
+                self.get_logger().info(f'object sounds: tag {self._rules.card} quiet '
+                                       'until it is scanned again')
+            self._rules.close_card()
+        else:
+            self._rules.show_card(tag)
+            self.get_logger().info(f'object sounds: tag {tag} scanned, its card open')
+
+    def _on_muted(self, msg) -> None:
+        self._rules.muted = bool(msg.data)
+        self.get_logger().info('object sounds: ' + ('muted' if msg.data else 'on'))
+
+    def _on_reset(self, _msg) -> None:
+        self._rules.forget()
+        self._positions.clear()
+        self.get_logger().info('object sounds: a mission opened or closed; nothing heard yet')
+
+    def _tick_objects(self) -> None:
+        now = time.monotonic()
+        if self._sounds_read is None or now - self._sounds_read > SOUNDS_REREAD_S:
+            self._sounds = object_sounds.read_sounds(self._root)
+            self._sounds_read = now
+        if self._objects is None:
+            return
+        mix = self._rules.mix(self._sounds, self._positions, self._arm(),
+                              speaking=self._state == state.SPEAKING)
+        problems = self._objects.apply(mix, self._sounds) + self._objects.poll()
+        for problem in problems:
+            if problem not in self._object_problems:
+                self._object_problems.add(problem)
+                self.get_logger().warning(f'object sounds: {problem}')
+        self._level_music()
+
+    def _level_music(self) -> None:
+        """The music under the voice and under a card's sound; else its own level."""
+        if self._music is None:
+            return
+        card = self._objects is not None and self._objects.card_sounding
+        wanted = self._duck if self._state == state.SPEAKING or card else self._level
+        if wanted != self._music.volume:
+            self._music.set_volume(wanted)
 
     def _open_music(self):
         try:
@@ -176,9 +338,8 @@ class SoundNode(Node):
             self._quiet()
             return
         self._deadline = time.monotonic() + SPEECH_LIMIT_S + SPEECH_LIMIT_PER_CHAR_S * len(text)
-        if self._music is not None:
-            self._music.set_volume(self._duck)
         self._report(state.SPEAKING)
+        self._level_music()
 
     def _on_stop(self, _msg) -> None:
         if self._voice is not None:
@@ -199,6 +360,7 @@ class SoundNode(Node):
                 self._voice.close()
                 self._voice = self._open_system_voice()
                 self._quiet()
+        self._tick_objects()
         if self._state != state.SPEAKING:
             return
         if not self._voice.busy:
@@ -211,9 +373,8 @@ class SoundNode(Node):
     def _quiet(self) -> None:
         """The voice is done: music back up, buttons back to READY."""
         self._deadline = None
-        if self._music is not None:
-            self._music.set_volume(self._level)
         self._report(state.READY if self._voice is not None else state.NO_VOICE)
+        self._level_music()
 
     def _report(self, code: str) -> None:
         if code == self._state:
@@ -222,6 +383,8 @@ class SoundNode(Node):
         self._pub.publish(String(data=code))
 
     def stop(self) -> None:
+        if self._objects is not None:
+            self._objects.close()
         if self._voice is not None:
             self._voice.close()
         if self._music is not None:

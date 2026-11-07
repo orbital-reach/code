@@ -1,0 +1,266 @@
+"""Sounds on tagged objects (D-062): which plays, how loud, and how clear.
+
+A teacher may give an object a sound (objects/model.py). The user's rules,
+2026-11-06:
+
+- **Silent until a camera has seen its tag.** Before that the station has
+  no idea where the sound would come from. Seen once, it keeps playing
+  (until a mission opens or closes, `forget`), wherever the cameras look.
+- **Faint, muffled and under static** while it is far from the arm.
+- **Only the nearest is ever "sort of loud".** It grows louder and clearer
+  as the arm's tool comes near it: from `far_m` off it starts to, and at
+  `near_m` it is at `near` and clear. Every other one stays faint, so they
+  cannot all be loud at once and blur together.
+- **Truly loud only when scanned.** A scan opens the object's card, and
+  its sound plays from the start, once, in full; every other object is
+  quiet while a card is open. Closing the card silences that object until
+  it is scanned again, when it plays in full once more.
+- **An Options switch mutes them all** (off by default): `read_muted`.
+
+`sound_near` false on an object keeps it silent until scanned: then only
+its card plays it.
+
+Distances are the arm's tool point (`tcp`) to the object's centre, both in
+base_link, from /objects: the twin's truth in the simulation (arm_gazebo's
+sim_objects), the tag localiser on the real arm (arm_vision's
+tag_objects). An object a camera has seen but nothing has placed has no
+distance, and stays faint.
+
+No ROS, no Qt and no GStreamer here: the sound node hands in what it heard
+and plays the `Mix` that comes back (sound/object_player.py), so the rules
+are tested on their own (test_object_sounds.py). The levels are gains on
+the file as recorded, as the music's are (sound/node.py), and every one is
+a node parameter. **All of them are ESTIMATED**, chosen before anyone had
+listened: the user is to tune them by ear (docs/sound.md s9).
+"""
+
+from dataclasses import dataclass, field
+import json
+import math
+import os
+from pathlib import Path
+
+# Gains on the sound as recorded. The music plays at 0.5 (sound/node.py).
+FAINT_VOLUME = 0.06         # every heard object, far off
+NEAR_VOLUME = 0.3           # the nearest, at near_m or closer
+FULL_VOLUME = 1.0           # on its card
+FULL_UNDER_VOICE = 0.25     # on its card while LISTEN reads it
+STATIC_VOLUME = 0.025       # the hiss under the faint ones; gone near one
+VOICE_DUCK = 0.3            # the faint ones and the static, while a page is read
+
+# Metres from the tcp to the object's centre. From far_m in, the nearest
+# grows louder and clearer; at near_m it is as loud and clear as it gets.
+# A 30 mm block's centre is 15 mm under the tcp at its closest.
+FAR_M = 0.30
+NEAR_M = 0.06
+
+# The low-pass filter's cutoff, Hz: muffled far off, open close to. 30 kHz
+# is past any file's Nyquist frequency, where the filter changes nothing
+# (measured, object_player.py). Muffled at 800 Hz with a gentle slope, not
+# lower or steeper: measured 2026-11-06, a 4-pole filter at 500 Hz took the
+# seed satellite's 1-1.3 kHz beeps to -72 dBFS at the faint level, silence
+# 28 dB under the static, where this keeps it at -44.6 (-42.4 unfiltered)
+# with its upper harmonics gone. Every seed sound's levels: docs/sound.md s9.
+MUFFLED_HZ = 800.0
+CLEAR_HZ = 30000.0
+
+BEACON = 'beacon'           # loops, faint to sort of loud
+CARD = 'card'               # once from the start, in full
+NO_TAG = -1
+
+SETTINGS_FILE = 'object_sounds'
+MUTED = 'muted'
+
+
+@dataclass(frozen=True)
+class ObjectSound:
+    """One object's sound: its tag, its file, and whether it is heard before a scan."""
+
+    tag: int
+    path: Path
+    near: bool = True
+
+
+@dataclass(frozen=True)
+class Level:
+    """How one object's sound should play now."""
+
+    volume: float
+    clarity: float          # 0 muffled under static, 1 as recorded
+    mode: str = BEACON
+    # Which scan this card is: a new number starts the sound over.
+    scan: int = 0
+
+    @property
+    def cutoff_hz(self) -> float:
+        return cutoff_hz(self.clarity)
+
+
+@dataclass(frozen=True)
+class Mix:
+    """Everything the player should be doing: each tag's level, and the static."""
+
+    sounds: dict = field(default_factory=dict)      # tag -> Level
+    static: float = 0.0
+
+
+def cutoff_hz(clarity: float) -> float:
+    """The filter's cutoff for a clarity: evenly in octaves from muffled to clear."""
+    clarity = min(max(clarity, 0.0), 1.0)
+    return MUFFLED_HZ * (CLEAR_HZ / MUFFLED_HZ) ** clarity
+
+
+def closeness(distance, far_m=FAR_M, near_m=NEAR_M) -> float:
+    """0 at far_m or further (or unknown), 1 at near_m or nearer, straight between."""
+    if distance is None:
+        return 0.0
+    if far_m <= near_m:
+        return 1.0 if distance <= near_m else 0.0
+    return min(max((far_m - distance) / (far_m - near_m), 0.0), 1.0)
+
+
+class ObjectSoundRules:
+    """The rules above, as state. Pure: times and positions are passed in."""
+
+    def __init__(self, faint=FAINT_VOLUME, near=NEAR_VOLUME, full=FULL_VOLUME,
+                 full_under_voice=FULL_UNDER_VOICE, static=STATIC_VOLUME,
+                 voice_duck=VOICE_DUCK, far_m=FAR_M, near_m=NEAR_M):
+        self.faint, self.near, self.full = faint, near, full
+        self.full_under_voice = full_under_voice
+        self.static, self.voice_duck = static, voice_duck
+        self.far_m, self.near_m = far_m, near_m
+        self.seen = {}              # tag -> when a camera first saw it
+        self.silenced = set()       # scanned, card closed: quiet until scanned again
+        self.card = None            # the tag whose card is open, or None
+        self.scans = 0              # +1 at every card shown: its sound starts over
+        self.muted = False
+
+    # --- what happened -----------------------------------------------------
+
+    def saw(self, tags, now: float) -> list:
+        """A camera saw these tags. Returns the ones heard for the first time."""
+        new = [t for t in tags if t != NO_TAG and t not in self.seen]
+        for tag in new:
+            self.seen[tag] = now
+        return new
+
+    def show_card(self, tag) -> None:
+        """A scan opened `tag`'s card, or another scan replaced it.
+
+        The card it replaced was left, so that object goes quiet as a
+        closed one does.
+        """
+        if self.card is not None and self.card != tag:
+            self.silenced.add(self.card)
+        self.card = tag
+        self.scans += 1
+        if tag != NO_TAG:
+            self.seen.setdefault(tag, 0.0)
+
+    def close_card(self) -> None:
+        if self.card is not None:
+            self.silenced.add(self.card)
+        self.card = None
+
+    def forget(self) -> None:
+        """A mission opened or closed: nothing heard yet, nothing silenced."""
+        self.seen.clear()
+        self.silenced.clear()
+
+    # --- what to play ------------------------------------------------------
+
+    def mix(self, sounds: dict, positions: dict, arm=None, speaking=False) -> Mix:
+        """The Mix for now.
+
+        `sounds`: tag -> ObjectSound, every object that has one.
+        `positions`: tag -> (x, y, z), where each is, base_link.
+        `arm`: the tcp's (x, y, z) in base_link, or None if not known.
+        `speaking`: the voice is reading something.
+        """
+        if self.muted:
+            return Mix()
+        if self.card is not None:
+            sound = sounds.get(self.card)
+            if sound is None:
+                return Mix()
+            volume = self.full_under_voice if speaking else self.full
+            return Mix({self.card: Level(volume, 1.0, CARD, self.scans)})
+        heard = [tag for tag, sound in sounds.items()
+                 if sound.near and tag in self.seen and tag not in self.silenced]
+        if not heard:
+            return Mix()
+        distances = {tag: _distance(arm, positions.get(tag)) for tag in heard}
+        placed = [tag for tag in heard if distances[tag] is not None]
+        nearest = min(placed, key=lambda tag: (distances[tag], tag)) if placed else None
+        near = closeness(distances.get(nearest), self.far_m, self.near_m)
+        duck = self.voice_duck if speaking else 1.0
+        levels = {}
+        for tag in heard:
+            if tag == nearest:
+                levels[tag] = Level(duck * (self.faint + (self.near - self.faint) * near), near)
+            else:
+                levels[tag] = Level(duck * self.faint, 0.0)
+        return Mix(levels, duck * self.static * (1.0 - near))
+
+
+def _distance(a, b):
+    if a is None or b is None:
+        return None
+    return math.dist(a, b)
+
+
+# --- which objects have a sound ----------------------------------------------
+
+def read_sounds(root) -> dict:
+    """tag -> ObjectSound for every object in `root`/objects with a playable sound.
+
+    Read only, file by file, never through objects/store.py's ObjectStore:
+    that tidies the folder as it opens, under a teacher's save in progress.
+    A folder that will not parse costs that object, as in the store.
+    """
+    from arm_station.objects import model
+    from arm_station.objects.store import OBJECT_FILE, OBJECTS_DIR
+    from arm_station.sound import library
+    found = {}
+    folder = Path(root) / OBJECTS_DIR
+    try:
+        entries = sorted(folder.iterdir())
+    except OSError:
+        return found
+    for entry in entries:
+        if not entry.is_dir() or not entry.name.startswith('tag_'):
+            continue
+        try:
+            obj = model.from_dict(json.loads((entry / OBJECT_FILE).read_text(encoding='utf-8')))
+        except (OSError, UnicodeDecodeError, ValueError):
+            continue
+        if not obj.sound:
+            continue
+        path = entry / obj.sound
+        if library.playable(path, root):
+            found[obj.tag] = ObjectSound(obj.tag, path, obj.sound_near)
+    return found
+
+
+# --- Options' mute switch ----------------------------------------------------------
+
+def settings_file(config_home=None) -> Path:
+    base = config_home or os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
+    return Path(base) / 'arm_station' / SETTINGS_FILE
+
+
+def read_muted(config_home=None) -> bool:
+    """Whether Options has muted the objects' sounds. No file: not muted."""
+    try:
+        return settings_file(config_home).read_text(encoding='utf-8').split()[:1] == [MUTED]
+    except OSError:
+        return False
+
+
+def save_muted(muted: bool, config_home=None) -> Path:
+    path = settings_file(config_home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + '.tmp')
+    temp.write_text((MUTED if muted else 'on') + '\n', encoding='utf-8')
+    os.replace(temp, path)
+    return path

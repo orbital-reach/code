@@ -13,6 +13,19 @@ beside the view's own topics: each thing's outline in the picture.
 The same shape a real camera's printed tags will give the tiles, so the
 station draws and hit-tests both alike.
 
+**A thing that carries a tag (D-062) is also a tag the view sees**, on
+/cameras/<id>/tags as `arm_interfaces/TagDetections`, the topic
+tag_detector fills for a real camera: so the tile outlines it yellow, then
+green, a tap opens its object's card, and the sound node hears it. Its
+corners are the box round its outline in the picture, its pose its centre
+in the view's optical frame. Seen only whole and at least
+`MIN_TAG_SHARE` of the picture's width across: the real detector's
+smallest readable tag, 40 px in a 1600 px picture (docs/fiducial-tags.md
+s4), taken as a share. A tag is read from any side, through anything in
+front of it, as the outlines are; a printed one would have to face the
+lens. One message per view every tick, empty with no tag in view, as the
+detector's.
+
 **Nothing is hidden behind anything**: an outline is drawn whether or not the
 arm, or another thing, is in front of it. A thing wholly behind a camera is
 left out; one partly behind is outlined by the corners in front.
@@ -41,6 +54,9 @@ import sim_scenes
 
 STATE_TOPIC = '/station/sim_scene/state'
 RATE_HZ = 10.0
+# The smallest a tagged thing may be in a picture and be read (docstring).
+MIN_TAG_SHARE = 40.0 / 1600.0
+NO_TAG = -1
 VIEW_PREFIX = 'sim_'
 CYLINDER_SIDES = 12
 
@@ -162,19 +178,59 @@ def things_in_view(camera, pose, state):
     return out
 
 
+def tags_in_view(camera, pose, state):
+    """(tag, corners, side_px, centre) for each tagged thing the camera reads.
+
+    `corners` are the box round its outline, top-left, top-right,
+    bottom-right, bottom-left, as a printed tag's are; `centre` is the
+    thing's centre in the camera's optical frame, metres.
+    """
+    out = []
+    tags = getattr(state, 'tags', ())
+    inv = np.linalg.inv(pose)
+    for i, name in enumerate(state.names):
+        tag = int(tags[i]) if i < len(tags) else NO_TAG
+        if tag == NO_TAG:
+            continue
+        c, sz = state.centres[i], state.sizes[i]
+        pts = box_points((c.x, c.y, c.z), (sz.x, sz.y, sz.z),
+                         state.yaws[i] if i < len(state.yaws) else 0.0,
+                         state.shapes[i] if i < len(state.shapes) else 'box')
+        local = (inv[:3, :3] @ pts.T).T + inv[:3, 3]
+        if (local[:, 2] <= camera.near).any():
+            continue
+        pixels, _ = project(camera, pose, pts)
+        us, vs = zip(*pixels)
+        left, right, top, bottom = min(us), max(us), min(vs), max(vs)
+        if left < 0 or top < 0 or right > camera.width or bottom > camera.height:
+            continue
+        if min(right - left, bottom - top) < MIN_TAG_SHARE * camera.width:
+            continue
+        corners = ((left, top), (right, top), (right, bottom), (left, bottom))
+        side = ((right - left) + (bottom - top)) / 2.0
+        centre = inv[:3, :3] @ np.array([c.x, c.y, c.z]) + inv[:3, 3]
+        out.append((tag, corners, side, tuple(float(v) for v in centre)))
+    return sorted(out, key=lambda found: found[0])
+
+
 class SimViewObjects(Node):
 
     def __init__(self):
         super().__init__('sim_view_objects')
-        from arm_interfaces.msg import ObjectInView, ObjectsInView, SceneState
+        from arm_interfaces.msg import (ObjectInView, ObjectsInView, SceneState,
+                                        TagDetection, TagDetections)
         from sensor_msgs.msg import JointState
         self._view_msg, self._item_msg = ObjectsInView, ObjectInView
+        self._tags_msg, self._tag_msg = TagDetections, TagDetection
         urdf = self.declare_parameter('robot_description', '').value
         self._kinematics = sim_scenes.Kinematics(urdf)
         self._cameras = [c for c in cameras_from_urdf(urdf)
                          if self._kinematics.has_link(c.frame)]
         self._pubs = {c.id: self.create_publisher(ObjectsInView, f'/cameras/{c.id}/objects', 1)
                       for c in self._cameras}
+        # Depth 1 and reliable, as tag_detector's own (arm_vision).
+        self._tag_pubs = {c.id: self.create_publisher(TagDetections, f'/cameras/{c.id}/tags', 1)
+                          for c in self._cameras}
         self._positions = {}
         self._state = None
         self._showing = False
@@ -194,12 +250,14 @@ class SimViewObjects(Node):
             if self._showing:
                 for c in self._cameras:
                     self._pubs[c.id].publish(self._view(c, []))
+                    self._tag_pubs[c.id].publish(self._tags(c, []))
                 self._showing = False
             return
         self._showing = True
         for c in self._cameras:
             pose = self._kinematics.link_pose(c.frame, self._positions)
             self._pubs[c.id].publish(self._view(c, things_in_view(c, pose, self._state)))
+            self._tag_pubs[c.id].publish(self._tags(c, tags_in_view(c, pose, self._state)))
 
     def _view(self, camera, things):
         msg = self._view_msg()
@@ -211,6 +269,20 @@ class SimViewObjects(Node):
             item.xs = [float(u) for u, _ in outline]
             item.ys = [float(v) for _, v in outline]
             msg.objects.append(item)
+        return msg
+
+    def _tags(self, camera, found):
+        msg = self._tags_msg()
+        msg.header.frame_id = camera.frame
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.width, msg.height = camera.width, camera.height
+        for tag, corners, side, centre in found:
+            item = self._tag_msg(id=int(tag), side_px=float(side), has_pose=True)
+            item.corners_x = [float(u) for u, _ in corners]
+            item.corners_y = [float(v) for _, v in corners]
+            item.pose.position.x, item.pose.position.y, item.pose.position.z = centre
+            item.pose.orientation.w = 1.0
+            msg.tags.append(item)
         return msg
 
 

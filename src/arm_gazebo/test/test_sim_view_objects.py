@@ -124,3 +124,68 @@ def test_it_starts_with_the_twin():
     launch = (PKG / 'launch' / 'twin.launch.xml').read_text()
     assert 'exec="sim_view_objects.py"' in launch
     assert 'scripts/sim_view_objects.py' in (PKG / 'CMakeLists.txt').read_text()
+
+
+
+# --- tagged things, as a tag the view reads (D-062) ----------------------------
+
+def tagged_state(tag=7, centre=(0.0, 0.0, 0.5), size=0.06, yaw=0.0):
+    s = msgs.SceneState()
+    s.names, s.kinds, s.shapes = ['beacon'], ['platform'], ['box']
+    s.centres = [Point(x=centre[0], y=centre[1], z=centre[2])]
+    s.yaws = [yaw]
+    s.sizes = [Vector3(x=size, y=size, z=size)]
+    s.visible = [True]
+    s.tags = [tag]
+    return s
+
+
+def test_a_tagged_thing_in_front_is_read_with_its_box_and_centre():
+    cam = straight_ahead_camera()                 # optical frame = base_link
+    found = views.tags_in_view(cam, np.eye(4), tagged_state())
+    assert len(found) == 1
+    tag, corners, side, centre = found[0]
+    assert tag == 7 and centre == pytest.approx((0.0, 0.0, 0.5))
+    (l, t), (r, t2), (r2, b), (l2, b2) = corners       # printed order: TL TR BR BL
+    assert (t, r, b, l) == (t2, r2, b2, l2) and l < 160 < r and t < 120 < b
+    # Its near face, 0.47 m off, is 0.06 m across.
+    assert side == pytest.approx(cam.fx * 0.06 / 0.47, rel=0.01)
+
+
+def test_an_untagged_thing_is_no_tag_and_neither_is_one_from_an_older_twin():
+    cam = straight_ahead_camera()
+    assert views.tags_in_view(cam, np.eye(4), tagged_state(tag=-1)) == []
+    s = tagged_state()
+    s.tags = []
+    assert views.tags_in_view(cam, np.eye(4), s) == []
+
+
+def test_a_tag_is_read_only_whole_and_big_enough():
+    cam = straight_ahead_camera()                 # 320 px wide: 8 px is the least
+    assert views.MIN_TAG_SHARE * cam.width == pytest.approx(8.0)
+    # Half out of the picture's left edge.
+    half_out = tagged_state(centre=(-(160 / cam.fx) * 0.5, 0.0, 0.5))
+    assert views.tags_in_view(cam, np.eye(4), half_out) == []
+    # Behind the lens.
+    assert views.tags_in_view(cam, np.eye(4), tagged_state(centre=(0.0, 0.0, -0.5))) == []
+    # Far enough off to be under 8 px: fx * 0.06 / d < 8 at d > 2.1 m.
+    assert views.tags_in_view(cam, np.eye(4), tagged_state(centre=(0.0, 0.0, 2.5))) == []
+    assert views.tags_in_view(cam, np.eye(4), tagged_state(centre=(0.0, 0.0, 1.6)))
+
+
+def test_the_overhead_view_reads_a_tagged_block_on_the_table(twin_urdf):
+    cams = {c.id: c for c in views.cameras_from_urdf(twin_urdf)}
+    cam = cams['sim_overhead']
+    pose = scenes.Kinematics(twin_urdf).link_pose(cam.frame, {})
+    s = scene_state()
+    s.tags = [12, -1]
+    found = views.tags_in_view(cam, pose, s)
+    assert [f[0] for f in found] == [12]
+    # Its distance, as the tile shows it, is the outline's: 0.538 m.
+    assert np.linalg.norm(found[0][3]) == pytest.approx(0.538, abs=0.003)
+
+
+def test_the_view_publishes_its_tags_beside_its_outlines():
+    source = (SCRIPTS / 'sim_view_objects.py').read_text()
+    assert "f'/cameras/{c.id}/tags'" in source
+    assert 'tags_in_view(c, pose, self._state)' in source

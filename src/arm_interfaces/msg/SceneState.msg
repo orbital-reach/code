@@ -21,6 +21,8 @@ float64[] yaws              # about z, rad
 geometry_msgs/Vector3[] sizes   # the bounding box; a cylinder's x and y are its diameter
 std_msgs/ColorRGBA[] colors
 bool[] visible              # false: the scene draws it only as decoration parts, or not at all
+int32[] tags                # its printed tag's number, as the station's objects have
+                            # them (D-062): its card and its sound; -1 for none
 
 string held                 # the block between the jaws; '' = none
 bool has_goal

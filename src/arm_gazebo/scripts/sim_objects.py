@@ -63,7 +63,9 @@ def objects_from_state(state, msgs):
     for i in range(count):
         o = msgs.SceneObject()
         o.name = state.names[i]
-        o.tag_id = -1
+        # The printed tag it stands for (D-062), as the tag localiser
+        # gives a real one; -1 for none, and from a twin built before it.
+        o.tag_id = int(state.tags[i]) if i < len(getattr(state, 'tags', ())) else -1
         o.source = 'sim'
         o.kind = KINDS.get(state.kinds[i], 'place')
         o.pose.position.x = state.centres[i].x

@@ -9,7 +9,10 @@
 > fix (771a60a), and headphones taking over from the speaker. Section 4 is
 > the listening test. **Section 8, the panel's speakers (D-060), is
 > FORWARD-LOOKING:** built and rehearsed on the OptiPlex 2026-11-05, never
-> run on the panel's Pi.
+> run on the panel's Pi. **Section 9, the tagged objects' sounds (D-062),
+> is FORWARD-LOOKING too:** built and tested silently 2026-11-06, its levels
+> measured into a fakesink; nobody has heard it, and it has not run end to
+> end in the twin.
 
 *Started 2026-10-13. The decision is D-033 in `station-decisions.md`; the
 topics are in `station-contracts.md` section 3.*
@@ -38,6 +41,9 @@ topics are in `station-contracts.md` section 3.*
 - **The control panel's speakers too**, where `panel.toml` has a
   `[speaker]` table: a copy of that output goes to speakers on the panel's
   Pi. Muting this machine mutes only this machine (section 8).
+- **Sounds on tagged objects** (D-062): a teacher may give an object in
+  OBJECTS AND TAGS a sound. Faint once a camera has seen its tag, louder
+  near the arm, in full when it is scanned (section 9).
 - Songs: MP3, M4A, OGG, Opus, FLAC or WAV, up to 50 MB.
 
 ## 2. Where things live
@@ -626,3 +632,173 @@ named by `device`.
   The pipe was full and GStreamer was waiting. Read as it comes.
 - **`run_station.sh` was running** (the operator's station was open), so it
   was written by rename: `station-gui-testing.md` s4, 2026-11-05, has why.
+
+## 9. Sounds on tagged objects (D-062)
+
+A teammate's idea, the user's rules (2026-11-06): an object with a printed
+tag may carry a sound. Before a scan it should never be loud: "they will
+only ever be truly loud when you click on the code, and sort of loud when
+really close (so they cant all be sort of loud at the same time - the rest
+are just faint)". Simulation first.
+
+### What a student hears
+
+- **Nothing, until a camera has seen the object's tag.** "Otherwise, the
+  program has no idea where the sound starts from." Seen once, it is heard
+  from then on, wherever the cameras look, until a mission opens or closes.
+- **Far off: faint, muffled, under a little static.**
+- **The nearest one, as the arm's tool comes near it, gets louder and
+  clearer**, from 0.30 m off, until at 0.06 m it is "sort of loud" and as
+  recorded, with no static. Every other one stays faint, so no two are ever
+  loud together.
+- **A scan plays it in full**, once, from its start, as the card comes up,
+  and every other object goes quiet while a card is open. LISTEN on the
+  card reads over it, the sound turned down under the voice; the music
+  ducks under the sound as it does under the voice.
+- **Closed, it stays quiet until it is scanned again**, when it plays in
+  full once more. Another scan replacing its card counts as closing it.
+- **An object whose "heard before it is scanned" box is unticked** is
+  silent until scanned, and plays only on its card.
+- **Options can mute them all**: "Mute the objects' sounds", behind the
+  PIN, off unless ticked, and kept across restarts.
+
+### How to try it on the screen arm
+
+Once built (with the station closed: `colcon build --packages-select
+arm_interfaces arm_gazebo arm_station`), open the station from the icon and
+choose **Sound Hunt** in the mission list's Simulation missions. Three
+machines stand on dark ground: a gold satellite (tag 497), a silver pulsar
+probe with a cyan ring (498) and a white moon rover (499). Each is a seed
+object (`objects_seed/`), copied into the station's objects once, unless a
+teacher's object already has its number, when that object's card and sound
+answer for it. They show in OBJECTS AND TAGS like any other, to change or
+delete. Listen for the three faint sounds, fly toward one, then tap its
+green box in a SIMULATION tile.
+
+**All three start faint at once in the twin.** The four corner views and
+the top-down view read every one of them as soon as the scene is up
+(measured 2026-11-06 with the shipped scene, the arm at zero: 13 to 30 px
+across in 320 px pictures, against the 8 px the views need); the arm's own
+view, at the arm's zero pose, read none. That is the rule as given:
+seen by any camera is seen. To leave the finding to the arm's camera, the
+sound node takes `object_cameras:='sim_wrist wrist'`.
+
+### Giving an object a sound
+
+OBJECTS AND TAGS (Options, PIN), the object, **Sound**: Choose a sound (any
+kind a mission's song may be, up to 50 MB, checked by its first bytes as a
+song is), the box "Heard before it is scanned too" (ticked unless
+unticked), SAVE. Kept as `sound.<ext>` in the object's folder; Remove sound
+takes it away on SAVE. The sound node reads the folder again every 5 s, so
+no restart. On the real arm a printed tag is heard once any real camera's
+`tag_detector` sees it; how near the arm is needs `tag_objects` to have
+placed it, which only a calibrated camera can (fiducial-tags.md s2). One
+seen only by a corner camera, uncalibrated since 2026-11-05, stays faint.
+
+### Where it lives
+
+| What | Where |
+|---|---|
+| The rules, the mute's file, which objects have a sound | `sound/object_sounds.py` (no ROS, no GStreamer) |
+| The playing: one playbin each, filter and level, and the static | `sound/object_player.py` |
+| Hearing the tags, the places, the tool; playing the mix | `sound/node.py` (`_start_objects`, `_tick_objects`) |
+| The object's sound | `objects/model.py` (`sound`, `sound_near`), `objects/store.py`, `ui/objects_editor.py` |
+| The card's open and closed | `ui/object_card.py` (`shown`, `closed`) |
+| The mute | `ui/mission_view.py` (`objects_mute_action`), `~/.config/arm_station/object_sounds` |
+| A scene thing's tag | `arm_gazebo`: `sim_scenes.py` (`tag:`), `twin_scene.py` (`SceneState.tags`), `sim_objects.py` (`tag_id`), `sim_view_objects.py` (`/cameras/<sim id>/tags`) |
+| The seed objects and Sound Hunt | `objects_seed/tag_497`-`499`, `missions_seed/sound_hunt/`, `arm_gazebo/config/sim_scenes/sound_hunt.yaml` |
+| The seed sounds | `scripts/make_seed_object_sounds.py`: sine waves and noise, ours to ship |
+
+The node's log, `/tmp/arm_station_sound.log`, says each step:
+
+```
+object sounds: hearing the tags of 12 cameras
+object sounds: tag 497 seen first by sim_overhead
+object sounds: tag 497 scanned, its card open
+object sounds: tag 497 quiet until it is scanned again
+object sounds: a mission opened or closed; nothing heard yet
+```
+
+(The words of each line, from the code; 12 is what `cameras.yaml` lists in
+its cameras and simulation groups on 2026-11-06, six real and six sim.)
+
+### The levels
+
+Every level is a gain on the file as recorded, as the music's are, and
+**every one is ESTIMATED**: chosen before anyone listened, for the user to
+tune by ear. Faint 0.06, near 0.3, full 1.0, full under the voice 0.25,
+static 0.025, the faint ones and the static at 0.3 of themselves while a
+page is read. Muffled is a 2-pole low-pass at 800 Hz; clear is 30 kHz, past
+any file's Nyquist frequency, where the filter changes nothing.
+
+What those produce, **measured** 2026-11-06 on the OptiPlex with
+GStreamer's `level` element over a whole loop of each seed sound, through
+the player's own filter and gain, RMS dBFS:
+
+| | faint | halfway (0.18, 4.9 kHz) | near | full |
+|---|---|---|---|---|
+| satellite (497) | -44.6 | -32.8 | -28.5 | -18.0 |
+| pulsar probe (498) | -44.2 | -34.5 | -30.1 | -19.6 |
+| moon rover (499) | -43.2 | -32.9 | -28.5 | -18.0 |
+
+The static, the player's pink noise at 0.025: -49.8 dBFS. Against the
+music (section 7): the operator's songs measured -16.2 and -15.4 dBFS as
+recorded, so about -22 at 0.5 and -36 ducked (worked out, not measured). A
+faint sound is then 21 to 22 dB under the music, a near one 7 to 8 under
+it, and a card's 2 to 4 over the music's usual level, with the music ducked
+to about -36 under it. How loud any of it is in the trailer depends on the speakers and
+the desktop's volume as well: not measured.
+
+The node's parameters, all with these defaults: `object_faint_volume`,
+`object_near_volume`, `object_full_volume`, `object_full_under_voice`,
+`object_static_volume`, `object_voice_duck`, `object_far_m`,
+`object_near_m`, and `object_cameras` (ids split by spaces; empty is every
+camera). `run_station.sh` starts the node with none set: to try one, add
+`--ros-args -p object_faint_volume:=0.1` to its `ros2 run arm_station
+sound` line.
+
+### Not known, or not done
+
+- **Nobody has heard it.** Every test plays into a fakesink.
+- **Not run end to end in the twin.** Each piece is tested on its own: the
+  views' tag sightings on the twin's own description by geometry, the rules
+  and the node with stand-ins, the player on real files. Whether a
+  SIMULATION tile's green box turns up where the thing is drawn, and the
+  first scan's sound, are the listening test.
+- **The real arm**: untried. The pieces it uses (`tag_detector`,
+  `tag_objects`, tf's `tcp`) are the screen arm's, but no tag has been held
+  up to a camera with a sound on it.
+- **Sound from where the object is** (the user's question about
+  directional speakers) is not built; which speakers is not known yet.
+  Nothing places a sound left or right: each plays as its file is, to the
+  default output.
+- The radar and the sound-direction strip the user described are not
+  built.
+- The panel's speakers (section 8), when switched on, play all of this too:
+  they copy the whole output.
+
+### Lessons (2026-11-06)
+
+- **A muffle can be silence.** The first filter, 4 poles at 500 Hz, took
+  the satellite's 990-1320 Hz beeps to -72.4 dBFS at the faint gain: 28 dB
+  under the -44.3 first measured for the static meant to sit beneath it.
+  The pulsar and the rover, all low notes, read -44.1 and -43.3, so a check
+  on either of them would have passed. A
+  teacher's bird call would have vanished the same way. Measured on all
+  three, 2 poles at 800 Hz kept each within 2.2 dB of unfiltered. Measure
+  a filter on every kind of sound it will get, with the real files.
+- **A source has its own volume.** The static was worked out from pink
+  noise measured with `audiotestsrc volume=1.0`, -16.8 dBFS, as -48.4 at
+  0.025; the player leaves the source at its default, 0.8, and measured
+  -49.8. Measure the chain as built.
+- **The station was open**, with the screen arm's twin, while
+  `SceneState` grew a field. Building `arm_interfaces` into the install
+  then would have handed new processes a type the running ones did not
+  have. The tests ran against a scratch overlay instead:
+  `colcon build --packages-select arm_interfaces --build-base <scratch>/build
+  --install-base <scratch>/install`, then `source <scratch>/install/local_setup.bash`
+  after the workspace's own. `install/` was not touched. And the twin's
+  scripts are symlinks, live at once, so every new line checks for the
+  field first (`TAG_FIELD`, `getattr(state, 'tags', ())`). The tests'
+  "older twin" cases hold that for `sim_objects` and `sim_view_objects`;
+  `twin_scene`'s check was not run against the old message.

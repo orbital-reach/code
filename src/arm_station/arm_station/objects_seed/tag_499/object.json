@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "tag": 499,
+  "name": "Moon rover",
+  "kind": "A little rover exploring the Moon",
+  "facts": [
+    "Rovers are robots on wheels. People on Earth steer them by radio.",
+    "A radio signal takes a little more than one second to reach the Moon.",
+    "The first rover on the Moon, Lunokhod 1, landed in 1970."
+  ],
+  "picture": "",
+  "printed_mm": 20.0,
+  "bar_mm": null,
+  "size_mm": 20.0,
+  "model_file": "",
+  "model_units": "mm",
+  "model_size_mm": [],
+  "model_centre_mm": [],
+  "tag_face": "top",
+  "tag_up": "",
+  "tag_offset_mm": [
+    0.0,
+    0.0
+  ],
+  "sound": "sound.wav",
+  "sound_near": true,
+  "created": "2026-11-06T00:00:00+00:00",
+  "modified": "2026-11-06T00:00:00+00:00"
+}
