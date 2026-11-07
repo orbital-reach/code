@@ -301,6 +301,17 @@ echo "starting sound..."
 ros2 run arm_station sound \
   > "${TMPDIR:-/tmp}/arm_station_sound.log" 2>&1 < /dev/null &
 
+# The radar and the sound finder (D-064): two pictures of what the sound
+# node hears of the tagged objects, published as cameras (cameras.yaml's
+# radar and sound_finder, and their sim_ twins). Live only while /objects
+# arrives. Started only where it is installed: an arm_station built before
+# D-064 has no object_radar, and its tiles then read STANDBY.
+if [ -x "$(ros2 pkg prefix arm_station 2>/dev/null)/lib/arm_station/object_radar" ]; then
+  echo "starting the object radar..."
+  ros2 run arm_station object_radar \
+    > "${TMPDIR:-/tmp}/arm_station_object_radar.log" 2>&1 < /dev/null &
+fi
+
 # The station opens on the arm on the screen wherever arm_power runs (D-039):
 # the real arm is switched on and left resting, and only SWITCH TO REAL ARM
 # connects it, when someone presses it. Without a plug there is no such

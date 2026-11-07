@@ -20,6 +20,14 @@ A teacher may give an object a sound (objects/model.py). The user's rules,
 `sound_near` false on an object keeps it silent until scanned: then only
 its card plays it.
 
+**Left or right by where it is from the arm** (D-064): the station's
+speakers are a stereo pair (the user's, 2026-11-06, on the OptiPlex's
+jack). A heard sound is panned by its bearing from the arm's base against
+the way the arm faces over the table (the tcp's own bearing): one on the
+arm's left plays from the left speaker, one ahead or behind from both. A
+card's sound plays from both. The radar and the sound finder (radar/) use
+the same bearing, so what they show matches what is heard.
+
 Distances are the arm's tool point (`tcp`) to the object's centre, both in
 base_link, from /objects: the twin's truth in the simulation (arm_gazebo's
 sim_objects), the tag localiser on the real arm (arm_vision's
@@ -64,6 +72,14 @@ NEAR_M = 0.06
 MUFFLED_HZ = 800.0
 CLEAR_HZ = 30000.0
 
+# How far to the sides a sound is panned: 1 is all the way into one
+# speaker, 0 is no panning. ESTIMATED: short of all the way, so no sound
+# leaves one speaker silent.
+PAN_WIDTH = 0.8
+# The tcp nearer the base's axis than this has no bearing to face along:
+# the last one is kept.
+MIN_HEADING_RADIUS_M = 0.03
+
 BEACON = 'beacon'           # loops, faint to sort of loud
 CARD = 'card'               # once from the start, in full
 NO_TAG = -1
@@ -90,6 +106,7 @@ class Level:
     mode: str = BEACON
     # Which scan this card is: a new number starts the sound over.
     scan: int = 0
+    pan: float = 0.0        # -1 left speaker, 0 both, 1 right
 
     @property
     def cutoff_hz(self) -> float:
@@ -110,6 +127,42 @@ def cutoff_hz(clarity: float) -> float:
     return MUFFLED_HZ * (CLEAR_HZ / MUFFLED_HZ) ** clarity
 
 
+def heading(arm, last=None):
+    """The way the arm faces over the table, rad from base_link's +x: the tcp's bearing.
+
+    `last` when the tcp is too near the base's axis to say, or unknown.
+    """
+    if arm is None or math.hypot(arm[0], arm[1]) < MIN_HEADING_RADIUS_M:
+        return last
+    return math.atan2(arm[1], arm[0])
+
+
+def relative_bearing(position, facing):
+    """Where `position` is from the arm's base, rad from `facing`, -pi to pi; + is to its left."""
+    if position is None or facing is None:
+        return None
+    turn = math.atan2(position[1], position[0]) - facing
+    return math.atan2(math.sin(turn), math.cos(turn))
+
+
+def pan_for(position, facing, width=PAN_WIDTH) -> float:
+    """-1 the left speaker to 1 the right: a thing on the arm's left is heard on the left."""
+    bearing = relative_bearing(position, facing)
+    return 0.0 if bearing is None else -width * math.sin(bearing)
+
+
+def pan_gain(pan: float) -> float:
+    """What keeps a panned sound as loud as a centred one.
+
+    The player's panner puts (1 - p) / 2 of a mono sound in the left and
+    (1 + p) / 2 in the right (audiopanorama's psychoacoustic method,
+    measured 2026-11-06), so its power is (1 + p^2) / 2 of the mono's. This
+    brings it back to the mono's, whatever the pan, and never raises a peak
+    over the mono's own.
+    """
+    return math.sqrt(2.0 / (1.0 + pan * pan))
+
+
 def closeness(distance, far_m=FAR_M, near_m=NEAR_M) -> float:
     """0 at far_m or further (or unknown), 1 at near_m or nearer, straight between."""
     if distance is None:
@@ -124,12 +177,15 @@ class ObjectSoundRules:
 
     def __init__(self, faint=FAINT_VOLUME, near=NEAR_VOLUME, full=FULL_VOLUME,
                  full_under_voice=FULL_UNDER_VOICE, static=STATIC_VOLUME,
-                 voice_duck=VOICE_DUCK, far_m=FAR_M, near_m=NEAR_M):
+                 voice_duck=VOICE_DUCK, far_m=FAR_M, near_m=NEAR_M, pan_width=PAN_WIDTH):
         self.faint, self.near, self.full = faint, near, full
         self.full_under_voice = full_under_voice
         self.static, self.voice_duck = static, voice_duck
         self.far_m, self.near_m = far_m, near_m
+        self.pan_width = pan_width
+        self.facing = None          # the arm's heading, rad, as last known
         self.seen = {}              # tag -> when a camera first saw it
+        self.scanned = set()        # a card opened, since the mission began
         self.silenced = set()       # scanned, card closed: quiet until scanned again
         self.card = None            # the tag whose card is open, or None
         self.scans = 0              # +1 at every card shown: its sound starts over
@@ -156,6 +212,7 @@ class ObjectSoundRules:
         self.scans += 1
         if tag != NO_TAG:
             self.seen.setdefault(tag, 0.0)
+            self.scanned.add(tag)
 
     def close_card(self) -> None:
         if self.card is not None:
@@ -166,6 +223,7 @@ class ObjectSoundRules:
         """A mission opened or closed: nothing heard yet, nothing silenced."""
         self.seen.clear()
         self.silenced.clear()
+        self.scanned.clear()
 
     # --- what to play ------------------------------------------------------
 
@@ -177,6 +235,7 @@ class ObjectSoundRules:
         `arm`: the tcp's (x, y, z) in base_link, or None if not known.
         `speaking`: the voice is reading something.
         """
+        self.facing = heading(arm, self.facing)
         if self.muted:
             return Mix()
         if self.card is not None:
@@ -196,11 +255,38 @@ class ObjectSoundRules:
         duck = self.voice_duck if speaking else 1.0
         levels = {}
         for tag in heard:
+            pan = pan_for(positions.get(tag), self.facing, self.pan_width)
             if tag == nearest:
-                levels[tag] = Level(duck * (self.faint + (self.near - self.faint) * near), near)
+                levels[tag] = Level(duck * (self.faint + (self.near - self.faint) * near), near,
+                                    pan=pan)
             else:
-                levels[tag] = Level(duck * self.faint, 0.0)
+                levels[tag] = Level(duck * self.faint, 0.0, pan=pan)
         return Mix(levels, duck * self.static * (1.0 - near))
+
+    def heard(self, sounds: dict, positions: dict, mix) -> list:
+        """Every object seen since the mission began, as the radar draws it, by tag."""
+        out = []
+        for tag in sorted(self.seen):
+            level = mix.sounds.get(tag)
+            out.append(Heard(tag=tag, position=positions.get(tag),
+                             scanned=tag in self.scanned, has_sound=tag in sounds,
+                             volume=level.volume if level else 0.0,
+                             clarity=level.clarity if level else 0.0,
+                             pan=level.pan if level else 0.0))
+        return out
+
+
+@dataclass(frozen=True)
+class Heard:
+    """One seen object, for the radar and the sound finder (D-064)."""
+
+    tag: int
+    position: tuple = None      # (x, y, z) base_link, or None if never placed
+    scanned: bool = False
+    has_sound: bool = False
+    volume: float = 0.0
+    clarity: float = 0.0
+    pan: float = 0.0
 
 
 def _distance(a, b):

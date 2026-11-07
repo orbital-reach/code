@@ -22,6 +22,7 @@ drift and the next session believes the wrong one.
 | Room lighting | `/station/lights/scene` (`arm_interfaces/LightScene`), latched — D-030 |
 | Sound | `/station/sound/music` latched; `/station/sound/say`, `/station/sound/stop` requests — D-033 |
 | Tagged objects' sounds | `/station/sound/object_card` (`std_msgs/Int32`, the tag whose card is open; -1 none) and `/station/sound/objects_muted` (`std_msgs/Bool`) latched; `/station/sound/objects_reset` (`std_msgs/Empty`) a request — D-062 |
+| What the sound node hears, and its radar | `/station/sound/heard` (`arm_interfaces/HeardObjects`), five a second from `sound`; `object_radar` draws it as the cameras `radar` and `sound_finder` (and, once built, `sim_radar` and `sim_sound_finder`) — D-064 |
 | Calling the teacher | `/station/attention` (`std_msgs/Bool`), latched, true while MISSION ACCOMPLISHED shows — D-034 |
 | The arm hitting something | `/arm/contact` (`arm_interfaces/ArmContact`), latched, from `mycobot_bridge` — D-036 |
 | The magnet end effector | `/magnet/command` (`std_msgs/Bool`, true = on) and `/magnet/reverse` (`std_msgs/Float32`, seconds; D-059) from `magnet_teleop`; `/magnet/state` (`std_msgs/Bool`), latched, the ESP32's own word, from `magnet_driver` — D-037. On the real arm `magnet_driver` hands both to `flashlight_driver` on `/magnet/board/command`, `/magnet/board/reverse` and `/magnet/board/state` — D-058 |
@@ -130,6 +131,7 @@ the twin's views (`docs/assisted-mode.md` s8).
 | `/station/sound/object_card` | `std_msgs/Int32` (the tag whose card a scan opened, again at every scan; `-1` once it closes) | transient-local, depth 1, **latched** | the GUI's object card (D-062) |
 | `/station/sound/objects_muted` | `std_msgs/Bool` (true = Options muted every object's sound) | transient-local, depth 1, **latched** | the GUI, at its start and on each change in Options (D-062) |
 | `/station/sound/objects_reset` | `std_msgs/Empty` (a mission opened or closed: nothing heard yet) | reliable, depth 1, **volatile** | the GUI (D-062) |
+| `/station/sound/heard` | `arm_interfaces/HeardObjects` (every object seen since the mission began: its place, scanned or not, and its sound's volume, clarity and pan now; the static, the mute, the open card, the arm's facing and tool point) | reliable, depth 1, volatile, five a second | `sound` (D-064); `object_radar` draws it |
 | `/station/flashlight/level` | `std_msgs/Float32` (0 dark to 1 full, as bright as it should LOOK) | transient-local, depth 1, **latched on purpose** | the GUI's Flashlight slider in CONTROLS (D-056); `twin_scene`'s spotlight follows it, whichever arm is flown. Not on `/joy`: the slider holds its level, where every stick centres |
 | `/station/flashlight/real_level` | `std_msgs/Float32` (the same scale) | transient-local, depth 1, **latched on purpose** | the GUI (D-056): the slider's level while `/station/arm/power` is `ON` or `ON_PARKED`, 0 otherwise; nothing before arm_power has reported. `flashlight_driver` follows it |
 | `/station/flashlight/state` | `std_msgs/String` (`ONLINE` / `OFFLINE`) | transient-local, depth 1 | `arm_hardware`'s `flashlight_driver` (D-056), only where `flashlight.toml` exists; ONLINE only once its ESP32 has answered, nothing before the first try ends. The MISSION LOG logs each change |
@@ -541,6 +543,17 @@ pose its centre in the view's optical frame, `size_m` 0. So a SIMULATION
 tile outlines it and scans it, and the sound node hears it, as a real
 camera's printed tag.
 
+**Drawn views of the tagged objects (D-064).** `arm_station`'s
+`object_radar` publishes `/cameras/<id>/image_raw` and `camera_info` for
+`radar` and `sound_finder` (group `cameras`) and `sim_radar` and
+`sim_sound_finder` (group `simulation`), all `source: render`, drawn from
+`/station/sound/heard`. `camera_info` goes out only while `/objects`
+arrives, so the tiles are live exactly while something says where things
+are; a picture is drawn only while subscribed. The simulation group takes
+`render` as well as `sim` for this (the registry's rule), never hardware.
+The `sim_` pair is added to `cameras.yaml` only once an `arm_station` that
+allows it is installed (`sound.md` s10).
+
 Each `TagDetection` is a tag's number, its corners in printed order, its size
 in pixels and, only with a calibrated `camera_info` and a size in
 `arm_vision/config/tags.yaml`, its pose in `<id>_optical_frame` with
@@ -631,7 +644,8 @@ on the contents of config files rather than trusting them.
 | `arm_teleop/test/test_joint_highlight.py` | outside JOINT_EDIT only a DELETEALL; every link is tinted by the chain joint that moves it; the selected joint's ring goes around its real axis |
 | `test_joy_frame.py` | axes are levels and buttons are edges: a held stick re-reports, a press reports exactly once |
 | `test_missions.py` | seed missions validate at the current `schema_version` |
-| `test_object_sounds.py`, `test_object_sounds_station.py` | an object's sound is silent until a camera sees its tag, faint far off, only the nearest louder and clearer, in full once on its card with the rest quiet, quiet after the card closes until scanned again, and muted by Options; a card's sound starts over at each scan and ducks the music; the card, the mute and a mission change reach the node, the card and mute latched; seed objects never take a teacher's number (D-062) |
+| `test_radar.py` | the radar's ahead is the arm's facing and its left the arm's left; scanned blips green and named, the rest amber "Unknown"; the finder's spike in the middle when faced, to the left when on the arm's left, taller nearer and narrower clearer, wrapping behind; the node is live only while `/objects` arrives and draws once, only for subscribers; the simulation group takes a drawing but never hardware (D-064) |
+| `test_object_sounds.py`, `test_object_sounds_station.py` | an object's sound is silent until a camera sees its tag, faint far off, only the nearest louder and clearer, in full once on its card with the rest quiet, quiet after the card closes until scanned again, and muted by Options; a card's sound starts over at each scan and ducks the music; the card, the mute and a mission change reach the node, the card and mute latched; seed objects never take a teacher's number (D-062); a sound on the arm's left is panned left, and the real chain keeps its power at any pan (D-064) |
 | `test_sound.py`, `test_sound_station.py` | the song is latched and the requests are not; the node plays only songs inside `$ARM_STATION_DATA`; LISTEN is drawn from `/station/sound/state` alone and a page change stops the reading; GStreamer loaded first does not abort a ROS node (D-033) |
 | `test_sim_scene.py` | a mission's `sim_scene` migrates from version 4 as null, round-trips, survives the editor, and names a scene `arm_gazebo` has; `/station/sim_scene` is latched, `''` while no mission is open; the cameras window turns to SIMULATION when a scene mission opens, and follows the arm flown: SIMULATION at the first ready and when SWITCH TO SIMULATION lands, CAMERAS when the real arm is connected, once each on the change (2026-10-31); the twin carries the tool by `arm_stack.sh`'s table (D-038) |
 | `arm_gazebo/test/test_sim_scenes.py` | the scenes' rules (picked up only by closing jaws, carried, let go upright, stacked, tipped off an edge, a block on the floor sent back); the twin's FK against KDL; each gripper's jaw width against its URDF; every scene file builds, starts its blocks where the arm can take them, and its goal can be reached by IK with the gripper pointing down (D-038) |

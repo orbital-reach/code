@@ -56,10 +56,17 @@ def test_there_are_static_cameras_to_watch_the_work(cameras):
 
 
 def test_the_exhibits_cameras_are_all_real(cameras):
-    """Every CAMERAS-side camera is mounted; the Gazebo stand-ins are gone."""
+    """Every CAMERAS-side camera is mounted; the Gazebo stand-ins are gone.
+
+    Beside them only drawings (D-064: the radar and the sound finder), which
+    stand in for no lens.
+    """
     for camera in cameras:
         if camera.group == reg.GROUP_CAMERAS:
-            assert camera.source == reg.SOURCE_USB, camera.id
+            assert camera.source in (reg.SOURCE_USB, reg.SOURCE_RENDER), camera.id
+    drawn = {c.id for c in cameras
+             if c.group == reg.GROUP_CAMERAS and c.source == reg.SOURCE_RENDER}
+    assert drawn == {'radar', 'sound_finder'}, drawn
 
 
 def test_no_two_cameras_share_a_hub_port(cameras):

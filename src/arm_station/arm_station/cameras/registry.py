@@ -223,12 +223,17 @@ def from_dict(data) -> tuple:
         if group not in GROUPS:
             problems.append(
                 f'{camera_id}: unknown group {group!r} - one of {", ".join(GROUPS)}')
-        elif group == GROUP_SIMULATION and source != SOURCE_SIM:
+        elif group == GROUP_SIMULATION and source not in (SOURCE_SIM, SOURCE_RENDER):
             # A simulation view is somewhere no camera is mounted. Pointing
             # one at hardware is a camera in the wrong group, and it would
-            # vanish from the window whenever no simulator is running.
+            # vanish from the window whenever no simulator is running. A
+            # drawing may stand there (D-064: the radar and the sound
+            # finder beside the views being flown), so long as it, too, is
+            # live only while the simulation is: theirs only while /objects
+            # arrives, which on the screen arm only the twin sends.
             problems.append(
-                f'{camera_id}: a {group!r} camera must be source sim, not {source!r}')
+                f'{camera_id}: a {group!r} camera must be source sim or render, '
+                f'not {source!r}')
         elif group == GROUP_LIDAR and source != SOURCE_RENDER:
             # The lidar's side is drawings of what it measured. A lens there
             # would be a camera in the wrong group.

@@ -12,7 +12,9 @@
 > run on the panel's Pi. **Section 9, the tagged objects' sounds (D-062),
 > is FORWARD-LOOKING too:** built and tested silently 2026-11-06, its levels
 > measured into a fakesink; nobody has heard it, and it has not run end to
-> end in the twin.
+> end in the twin. **Section 10, the radar and the sound finder (D-064),
+> likewise:** drawn and tested offscreen 2026-11-06, pictures looked at as
+> PNGs, never seen on the station's screen.
 
 *Started 2026-10-13. The decision is D-033 in `station-decisions.md`; the
 topics are in `station-contracts.md` section 3.*
@@ -661,6 +663,9 @@ are just faint)". Simulation first.
   silent until scanned, and plays only on its card.
 - **Options can mute them all**: "Mute the objects' sounds", behind the
   PIN, off unless ticked, and kept across restarts.
+- **Left or right by where it is** (D-064): one on the arm's left plays
+  more from the left speaker, one ahead or behind from both, as the arm
+  faces over the table (section 10). A card's sound plays from both.
 
 ### How to try it on the screen arm
 
@@ -731,7 +736,8 @@ static 0.025, the faint ones and the static at 0.3 of themselves while a
 page is read. Muffled is a 2-pole low-pass at 800 Hz; clear is 30 kHz, past
 any file's Nyquist frequency, where the filter changes nothing.
 
-What those produce, **measured** 2026-11-06 on the OptiPlex with
+**Superseded the same day by panning (D-064), below.** What those produced
+before it, mono, **measured** 2026-11-06 on the OptiPlex with
 GStreamer's `level` element over a whole loop of each seed sound, through
 the player's own filter and gain, RMS dBFS:
 
@@ -749,11 +755,27 @@ it, and a card's 2 to 4 over the music's usual level, with the music ducked
 to about -36 under it. How loud any of it is in the trailer depends on the speakers and
 the desktop's volume as well: not measured.
 
+**With panning (D-064)** every sound is mixed to mono, panned, and raised
+so its two channels together keep the mono's power (section 10). Centred,
+each channel then carries 3 dB under the mono figures. **Measured**
+2026-11-06 through the player's own filter string, per channel, centred:
+
+| | faint | near | full |
+|---|---|---|---|
+| satellite (497) | -47.6 | -31.5 | -21.0 |
+| pulsar probe (498) | -47.2 | -33.1 | -22.6 |
+| moon rover (499) | -46.2 | -31.5 | -21.0 |
+
+Against the music's about -22 a channel at 0.5 (worked out, as above): a
+faint sound 24 to 26 dB under it, a near one 10 to 11 under, and a card's
+at about the music's usual level, with the music ducked to about -36 under
+it.
+
 The node's parameters, all with these defaults: `object_faint_volume`,
 `object_near_volume`, `object_full_volume`, `object_full_under_voice`,
 `object_static_volume`, `object_voice_duck`, `object_far_m`,
-`object_near_m`, and `object_cameras` (ids split by spaces; empty is every
-camera). `run_station.sh` starts the node with none set: to try one, add
+`object_near_m`, `object_pan_width` (0 for no panning; D-064), and
+`object_cameras` (ids split by spaces; empty is every camera). `run_station.sh` starts the node with none set: to try one, add
 `--ros-args -p object_faint_volume:=0.1` to its `ros2 run arm_station
 sound` line.
 
@@ -768,12 +790,15 @@ sound` line.
 - **The real arm**: untried. The pieces it uses (`tag_detector`,
   `tag_objects`, tf's `tcp`) are the screen arm's, but no tag has been held
   up to a camera with a sound on it.
-- **Sound from where the object is** (the user's question about
-  directional speakers) is not built; which speakers is not known yet.
-  Nothing places a sound left or right: each plays as its file is, to the
-  default output.
-- The radar and the sound-direction strip the user described are not
-  built.
+- **Sound from where the object is**: left and right only, since D-064
+  (section 10). The user's speakers are a stereo pair (Amazon Basics
+  Stereo 2.0: USB for power, a 3.5 mm plug for the sound), plugged into
+  the OptiPlex on 2026-11-06, where `wpctl status` shows its default
+  output as "Built-in Audio Analog Stereo", FL and FR. Whether they stay
+  there or go to the panel's Pi is not decided; the copy to the Pi
+  (section 8) is stereo, so the pan would carry. Front and behind cannot
+  be told apart on two speakers side by side. Not heard.
+- The radar and the sound finder: section 10.
 - The panel's speakers (section 8), when switched on, play all of this too:
   they copy the whole output.
 
@@ -802,3 +827,127 @@ sound` line.
   field first (`TAG_FIELD`, `getattr(state, 'tags', ())`). The tests'
   "older twin" cases hold that for `sim_objects` and `sim_view_objects`;
   `twin_scene`'s check was not run against the old message.
+
+## 10. The radar and the sound finder (D-064)
+
+The user's aside to D-062 (2026-11-06): "every object seen by the camera
+becomes added to a radar like screen where blips represent each seen
+object. maybe the scanned ones are labeled with their actual label while
+the unscanned ones are labeled unknown", at their last-seen places; and
+"another camera view that shows like sound intensity. if you are facing
+directly a noisy object, the sound spike will be in the middle of this
+'view' and as you rotate this view scrolls to follow the sound. as you get
+closer, the intensity of the 'spike' grows somehow."
+
+Two pictures, drawn by `object_radar` and published as cameras, as the
+lidar's are: tiles in the cameras window, no new window. Both are drawn
+from what the sound node hears (`/station/sound/heard`), so they show what
+the speakers play, and both turn with the arm: **up on the radar, and the
+middle of the finder, is the way the arm faces over the table**, the tool
+point's bearing from the arm's base. The same bearing pans the sounds.
+
+### Where to see them
+
+- **CAMERAS side: Radar and Sound finder**, `radar` and `sound_finder` in
+  `cameras.yaml`, there since 2026-11-06.
+- **SIMULATION side**: `sim_radar` and `sim_sound_finder`, the same two
+  pictures beside the views being flown on the screen arm. **Not in
+  `cameras.yaml` yet**, and on purpose: the file is symlink-installed, so an
+  entry is read at once by the copy-installed `arm_station`, and until it is
+  rebuilt that copy refuses a drawing in the simulation group, and with it
+  the whole file (the trap table's "goes live before what it needs is
+  built" row: `RegistryError ... unknown group 'lidar'`, 2026-10-31). They go
+  in after `colcon build --packages-select arm_interfaces arm_gazebo
+  arm_station`, with the station closed. `object_radar` already publishes
+  all four.
+- **Live only while something says where things are**: `camera_info`,
+  which a tile's liveness is judged from, goes out only while `/objects`
+  arrives (the twin's `sim_objects`, or `tag_objects` on the real arm). With
+  neither, the tiles read STANDBY, and a SIMULATION side with no twin still
+  says it is starting the simulation. A picture is drawn only while a tile
+  subscribes to it, once for both of its ids.
+
+### Reading them
+
+- **The radar**: the arm's base in the middle, rings every 10 cm, the
+  enclosure's walls (0.30 m each way), the tool point as a blue cross, and
+  a blip for every object seen since the mission began, at its last-seen
+  place: **green with its name once scanned, amber "Unknown" before**, pale
+  gold while its card is open, with rings going out from it while its
+  sound plays, wider the louder. One seen but never placed (a corner camera,
+  uncalibrated) is listed along the bottom. The sweep is for the look of a
+  radar: nothing is measured by it.
+- **The sound finder**: every direction round the arm, ahead in the
+  middle, its left to the left, behind at both ends. Each sound playing is
+  a spike at its object's direction: taller the louder, in decibels (faint
+  about two fifths of the way up, near three quarters, a card all the way),
+  wide while muffled and narrow once clear, labelled "?" until scanned;
+  the line hisses with the static. Turn the arm and the spikes slide.
+
+### Left and right
+
+The pan is -0.8 x sin(the object's bearing from the arm's facing): all the
+way left would be -1, and 0.8 keeps every sound in both speakers
+(`object_pan_width`, ESTIMATED). GStreamer's `audiopanorama`
+(psychoacoustic) splits a mono sound (1 - p) / 2 left and (1 + p) / 2 right,
+**measured** 2026-11-06 with a 440 Hz sine at -4.9 dBFS:
+
+```
+panorama -1.0: L -4.9, R silent    -0.5: L -7.4, R -17.0    0: L -11.0, R -11.0
+```
+
+So a centred sound would be 3 dB quieter than one at a side; the level is
+raised by sqrt(2 / (1 + p^2)) to keep the power, and never above the mono's
+peak. **Measured** through the player's own chain, the rover near: -28.5 /
+-47.6 dBFS at -0.8, -31.5 / -31.5 centred, -47.6 / -28.5 at +0.8, -28.5
+together each time. A stereo file is mixed to mono first, so it pans as a
+mono one does.
+
+### Where it lives
+
+| What | Where |
+|---|---|
+| The pictures, from numbers | `radar/draw.py` (no ROS) |
+| The node, four cameras, live while `/objects` arrives | `radar/node.py`, `ros2 run arm_station object_radar`, log `/tmp/arm_station_object_radar.log` |
+| What it draws from | `/station/sound/heard`, `arm_interfaces/HeardObjects`, five a second from `sound` |
+| The pan | `sound/object_sounds.py` (`heading`, `pan_for`, `pan_gain`), `sound/object_player.py` |
+| Started, and taken down | `run_station.sh` (only where installed), `lib_sim_procs.sh` |
+| The cameras | `cameras.yaml`: `radar`, `sound_finder`; the registry lets a drawing stand in the simulation group |
+
+### Not known, or not done
+
+- **Not seen on the station's screen.** The pictures were drawn offscreen
+  and looked at as PNGs (the Sound Hunt layout, a card open, nothing seen,
+  muted); the tiles have not shown them.
+- **Not run against a live sound node**: the tests drive each node's
+  callbacks with stand-in messages.
+- The SIMULATION side's two entries, after the build (above).
+
+### Lessons (2026-11-06)
+
+- **A Node subclass must not keep anything in `self._clock`**: rclpy keeps
+  its own clock there, and `create_timer` then fails:
+
+  ```
+  AttributeError: 'Clock' object has no attribute 'handle'
+  ```
+
+  `object_radar` stored its time function there; the test's stand-in clock
+  showed it, and in the real node `time.monotonic` would have broken the
+  timer the same way. Checked after: no other attribute either node sets
+  is one a bare `Node` has.
+- **A message field may not be named for a C keyword.** `float32 static`
+  in `HeardObjects.msg` failed the C generator (it is `static_volume`):
+
+  ```
+  heard_objects__struct.h:42:9: error: expected identifier or ‘(’ before ‘static’
+  ```
+
+- **A stub written into a file a peer is about to commit whole goes out
+  under the peer's message.** D-064's stub was appended to
+  `docs/station-decisions.md` while the D-063 session's own entry was half
+  written there; a minute later its commit, `bba246e`, took the whole file.
+  The stub's own commit, staged from HEAD, stopped on its check that HEAD
+  had not moved. Nothing was lost; the claim stands in `bba246e`. CLAUDE.md's
+  trap table has the row (`git commit --only <path>` carries a peer's
+  edits).

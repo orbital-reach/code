@@ -30,6 +30,10 @@ louder and clearer, in full on its card. The GUI says which card is open
 (/station/sound/objects_muted, latched), and when a mission opens or
 closes (/station/sound/objects_reset), when nothing has been heard yet.
 While a card's sound plays the music ducks, as under the voice.
+
+What it has heard goes out on /station/sound/heard (`arm_interfaces/
+HeardObjects`, five a second): every object seen, where, whether scanned,
+and how it sounds now, for the radar and the sound finder (D-064) to draw.
 """
 
 import time
@@ -50,6 +54,14 @@ from arm_station.sound.voice import (DEFAULT_LANGUAGE, DEFAULT_LENGTH_SCALE,
                                     DEFAULT_SENTENCE_SILENCE_S, DEFAULT_VOLUME, ESPEAK,
                                     piper_files, read_voice_choice)
 
+# Softly, as twin_scene takes the newer messages: the GUI's bridge imports
+# this file's topics, and an arm_station built before arm_interfaces must
+# still open the station. Without them nothing is published for the radar.
+try:
+    from arm_interfaces.msg import HeardObject, HeardObjects
+except ImportError:
+    HeardObject = HeardObjects = None
+
 LATCHED = QoSProfile(depth=1,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL,
                      reliability=ReliabilityPolicy.RELIABLE)
@@ -67,6 +79,9 @@ OBJECT_CARD_TOPIC = '/station/sound/object_card'
 OBJECTS_MUTED_TOPIC = '/station/sound/objects_muted'
 OBJECTS_RESET_TOPIC = '/station/sound/objects_reset'
 OBJECTS_TOPIC = '/objects'
+HEARD_TOPIC = '/station/sound/heard'
+# Every other tick: five a second, enough for a radar's blips.
+HEARD_EVERY_TICKS = 2
 NO_CARD = -1
 # The camera groups whose tags are heard: the lidar's views are drawings.
 HEARD_GROUPS = ('cameras', 'simulation')
@@ -138,7 +153,8 @@ class SoundNode(Node):
     # --- the objects' sounds (D-062) -----------------------------------------
 
     def _start_objects(self, objects, cameras, arm) -> None:
-        number = lambda name, default: float(self.declare_parameter(name, default).value)  # noqa: E731
+        def number(name, default):
+            return float(self.declare_parameter(name, default).value)
         self._rules = object_sounds.ObjectSoundRules(
             faint=number('object_faint_volume', object_sounds.FAINT_VOLUME),
             near=number('object_near_volume', object_sounds.NEAR_VOLUME),
@@ -148,7 +164,12 @@ class SoundNode(Node):
             static=number('object_static_volume', object_sounds.STATIC_VOLUME),
             voice_duck=number('object_voice_duck', object_sounds.VOICE_DUCK),
             far_m=number('object_far_m', object_sounds.FAR_M),
-            near_m=number('object_near_m', object_sounds.NEAR_M))
+            near_m=number('object_near_m', object_sounds.NEAR_M),
+            pan_width=number('object_pan_width', object_sounds.PAN_WIDTH))
+        # Volatile: a radar started later has the next one within 0.2 s.
+        self._heard_pub = (self.create_publisher(HeardObjects, HEARD_TOPIC, QoSProfile(depth=1))
+                           if HeardObjects is not None else None)
+        self._ticks = 0
         self._objects = objects if objects is not None else self._open_objects()
         self._sounds = {}
         self._sounds_read = None
@@ -247,16 +268,43 @@ class SoundNode(Node):
         if self._sounds_read is None or now - self._sounds_read > SOUNDS_REREAD_S:
             self._sounds = object_sounds.read_sounds(self._root)
             self._sounds_read = now
+        arm = self._arm()
+        mix = self._rules.mix(self._sounds, self._positions, arm,
+                              speaking=self._state == state.SPEAKING)
+        self._ticks += 1
+        if self._heard_pub is not None and self._ticks % HEARD_EVERY_TICKS == 0:
+            self._heard_pub.publish(self._heard(mix, arm))
         if self._objects is None:
             return
-        mix = self._rules.mix(self._sounds, self._positions, self._arm(),
-                              speaking=self._state == state.SPEAKING)
         problems = self._objects.apply(mix, self._sounds) + self._objects.poll()
         for problem in problems:
             if problem not in self._object_problems:
                 self._object_problems.add(problem)
                 self.get_logger().warning(f'object sounds: {problem}')
         self._level_music()
+
+    def _heard(self, mix, arm) -> HeardObjects:
+        msg = HeardObjects()
+        msg.header.frame_id = ARM_FRAME
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.static_volume = float(mix.static)
+        msg.muted = bool(self._rules.muted)
+        msg.card = int(self._rules.card) if self._rules.card is not None else NO_CARD
+        msg.facing_known = self._rules.facing is not None
+        msg.facing = float(self._rules.facing or 0.0)
+        msg.tool_known = arm is not None
+        if arm is not None:
+            msg.tool.x, msg.tool.y, msg.tool.z = (float(v) for v in arm)
+        for heard in self._rules.heard(self._sounds, self._positions, mix):
+            item = HeardObject(tag=int(heard.tag), placed=heard.position is not None,
+                               scanned=bool(heard.scanned), has_sound=bool(heard.has_sound),
+                               volume=float(heard.volume), clarity=float(heard.clarity),
+                               pan=float(heard.pan))
+            if heard.position is not None:
+                item.position.x, item.position.y, item.position.z = (
+                    float(v) for v in heard.position)
+            msg.objects.append(item)
+        return msg
 
     def _level_music(self) -> None:
         """The music under the voice and under a card's sound; else its own level."""

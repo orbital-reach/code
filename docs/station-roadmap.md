@@ -2954,7 +2954,7 @@ The host's output muted, its copy still carried the station's music (RMS
 - [x] Decision entry, stub committed first (D-060, `d09b4f4`)
 - [x] Both halves, `run_station.sh`, the reaper's list, tests (`fb7105f`); built into install 2026-11-05
 - [x] Muting the host leaves the panel's copy playing (measured)
-- [ ] The speakers' plugs: one USB cable, or USB power and a 3.5 mm plug (the user to say)
+- [x] The speakers' plugs: USB power and a 3.5 mm plug (the user, 2026-11-06: Amazon Basics Stereo 2.0). Plugged into the OptiPlex for now; whether they move to the panel's Pi is not decided
 - [ ] Their power: a powered USB hub, or their own plug (about 1 A, against the Pi 1 B+'s 600 mA)
 - [ ] `sound.md` s8 bring-up, steps 1-5: a tone from the Pi, then the host's sound on it
 - [ ] Step 6: `ssh_user` and `[speaker]` in the OptiPlex's `panel.toml`, heard from the icon
@@ -3028,8 +3028,8 @@ half out of the picture, two things on one tag: each failed its test.
 - [ ] Sound Hunt flown from the icon and heard; the levels tuned by ear
 - [ ] Whether only the arm's camera should hear, in the twin (the user to say)
 - [ ] A teacher's object with a sound, its printed tag held up to a real camera
-- [ ] Sound from where the object is, once the speakers are known
-- [ ] The radar of seen objects, and the sound-direction strip
+- [x] Sound from where the object is: left and right, for the stereo pair (D-064, below)
+- [x] The radar of seen objects, and the sound-direction strip (D-064, below)
 
 ## The adaptive gripper · `BUILT 2026-11-06` (D-063), before it arrived
 
@@ -3071,6 +3071,45 @@ and PARK tests failed there (3 of 22), and the bracket test's adaptive case.
 - [ ] Its first motion, the gripper check under a pasted approval: type 1 answered, 0 closed, the stroke's time
 - [ ] From the icon: TOOL > Adaptive gripper on the real arm, OPEN and CLOSE held
 - [ ] Whether its servo wants the acceleration raised, as the flexible gripper's did
+
+## The radar and the sound finder · `BUILT 2026-11-06` (D-064), not yet on the screen
+
+The user's aside to D-062: every tagged object a camera has seen as a blip
+on a radar, named once scanned and "Unknown" before; and a sound finder,
+the sounds' directions round the arm with the one faced in the middle,
+taller as the arm comes near. Two pictures `object_radar` draws from what
+the sound node hears and publishes as cameras, live only while `/objects`
+arrives. And each object's sound panned left or right by the same bearing,
+for the user's stereo pair on the OptiPlex. How to read them, and what is
+measured: `docs/sound.md` s10. Design: D-064.
+
+**Evidence, on the station host 2026-11-06**, the operator's station open,
+so nothing built; the new messages from the scratch overlay (`sound.md`
+s9, Lessons).
+
+```bash
+# snap env stripped, ROS isolated on domain 113, from src/arm_station
+python3 -m pytest -q test/   # arm_station -> 2666 passed
+```
+
+`test_radar.py`, `test_object_sounds.py` and `test_object_sounds_station.py`
+are 69 of them. Negative controls in scratch copies, the unbroken copy of
+`test_radar.py` first: the pan mirrored, no pan correction, scans not
+remembered, the radar mirrored, the finder mirrored, live without
+`/objects`, drawn for nobody, the simulation side refusing a drawing, and
+the radar logged as a camera: each failed its test. The pan through the
+player's own chain, the rover near: -28.5 / -47.6 dBFS at -0.8, -31.5 /
+-31.5 centred, -28.5 both together each time. Both pictures rendered and
+looked at as PNGs. Until `arm_interfaces` is built, `arm_gazebo`'s tests
+that read `SceneState.tags` fail against the old install (the D-063
+session counted 5); against the overlay they pass.
+
+- [x] Decision entry (D-064; its stub went out in `bba246e`, the D-063 session's commit)
+- [x] `/station/sound/heard`, the pan, `object_radar`, the cameras-side pair, the registry's rule, the MISSION LOG left out
+- [ ] Built, with the station closed: `colcon build --packages-select arm_interfaces arm_gazebo arm_station`
+- [ ] Then `sim_radar` and `sim_sound_finder` into `cameras.yaml`, the SIMULATION side's pair (`sound.md` s10)
+- [ ] Seen on the station's screen in Sound Hunt, and the pan heard on the speakers
+- [ ] Whether students read a turning radar rightly
 
 ## Open questions, not blocking P0/P1
 

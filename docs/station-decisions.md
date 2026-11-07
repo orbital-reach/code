@@ -3752,11 +3752,53 @@ lagging until the acceleration is raised; the operator fitting it the other
 way, or wanting other names.
 
 ### D-064 · A radar of seen objects and a sound finder, drawn views on both sides of the cameras window
-*2026-11-06. Stub, claiming the number; filled in as it is built.*
+*2026-11-06. Built and tested offscreen, the pictures looked at as PNGs; not yet on the station's screen, and the SIMULATION side's pair waits for the build. The stub went out in `bba246e`, the D-063 session's commit (`sound.md` s10, Lessons). `docs/sound.md` s10.*
 
 The user's aside to D-062: every object a camera has seen becomes a blip on
 a radar-like view, at its last-seen place, labelled with its name once
 scanned and "Unknown" before; and a view of the sounds' directions, the
 loudest straight ahead in its middle, scrolling as the arm turns, each
 spike growing as the arm comes near. Both drawn as camera views from what
-the sound node hears, so they show what the speakers play.
+the sound node hears, so they show what the speakers play. And, the user's
+speakers being a stereo pair (Amazon Basics Stereo 2.0, on the OptiPlex's
+jack), each object's sound panned left or right by the same bearing.
+
+- **Cameras, not a window.** `object_radar` draws both and publishes them
+  on the camera contract, as arm_lidar's views are: tiles beside the
+  cameras the students are flying by. Each twice, `radar` and
+  `sound_finder` among the CAMERAS, `sim_radar` and `sim_sound_finder` among
+  the SIMULATION views, so it is beside whichever arm is flown.
+- **A drawing may stand in the simulation group.** The registry refused
+  anything there but a lens, for a reason that still holds: it must not
+  stay live with no simulator. These are live only while `/objects`
+  arrives, which on the screen arm only the twin sends.
+- **Drawn from the sound node's own numbers**: `/station/sound/heard`
+  (`arm_interfaces/HeardObjects`) carries every seen object's place,
+  scanned or not, and its volume, clarity and pan, with the arm's facing
+  and tool point as the pans used them. The pictures cannot disagree with
+  what is heard.
+- **The arm's facing is up, and ahead is the middle**: the tool point's
+  bearing from the base, kept while the tool is over the base's axis.
+- **Panned by that bearing**, -0.8 x sin(bearing): the arm's left is the
+  left speaker, ahead and behind both. Mixed to mono first, and the level
+  raised by the panner's own measured law so the power holds at any pan.
+  A card's sound plays from both.
+
+Rejected:
+
+- **A side of its own on the cameras window** (an OBJECTS side): the radar
+  is wanted while flying, beside the views flown by.
+- **The radar working out its own "seen" and loudness** from the same
+  topics as the sound node: two copies of the rules, free to disagree.
+- **North up** (the enclosure fixed): the user's finder "scrolls to follow
+  the sound" as the arm turns, and the radar turns the same way so the two
+  read alike.
+
+**Open:** how both look on the trailer's screen; whether the arm's camera
+alone should find things in the twin (D-062); front and behind, which two
+speakers side by side cannot give.
+
+**What would overturn it:** students reading the turning radar wrongly
+(then north up, with the arm's facing drawn as an arrow); the tiles' cost
+with four of them watched; or speakers placed round the enclosure, when a
+pan fixed to the room would fit better than one fixed to the arm.

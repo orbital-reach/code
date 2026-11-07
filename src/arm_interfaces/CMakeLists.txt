@@ -24,6 +24,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/AssistState.msg"
   "msg/ObjectInView.msg"
   "msg/ObjectsInView.msg"
+  "msg/HeardObject.msg"
+  "msg/HeardObjects.msg"
   "srv/SimEdit.srv"
   DEPENDENCIES builtin_interfaces geometry_msgs std_msgs
 )

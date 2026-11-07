@@ -57,6 +57,7 @@ setup(
             'arm_power = arm_station.power.arm_power:main',
             'lights = arm_station.lights.node:main',
             'sound = arm_station.sound.node:main',
+            'object_radar = arm_station.radar.node:main',
             'panel_driver = arm_station.panel.node:main',
             'panel_speaker = arm_station.panel.speaker:main',
             'block_bridge = arm_station.blocks.node:main',

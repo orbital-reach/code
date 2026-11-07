@@ -150,6 +150,23 @@ cameras:
     image_height: 1080
     description: Watches the arm from the back-right corner.
 
+  # ---- The radar and the sound finder (D-064) ----------------------------
+  # Not lenses: pictures arm_station's object_radar draws from what the sound
+  # node hears of the tagged objects (/station/sound/heard), published as
+  # cameras the way the lidar's are. Live only while /objects arrives, so on
+  # STANDBY until the real arm (or the twin) says where things are. The same
+  # two pictures stand beside the SIMULATION views as sim_radar and
+  # sim_sound_finder.
+  - id: radar
+    label: Radar
+    source: render
+    description: Every tagged thing a camera has seen, around the arm.
+
+  - id: sound_finder
+    label: Sound finder
+    source: render
+    description: Which way the sounds are, straight ahead in the middle.
+
   # ---- Simulation views -------------------------------------------------
   # Cameras that exist only inside Gazebo, on the other side of the cameras
   # window's CAMERAS / SIMULATION switch. They are not stand-ins for hardware

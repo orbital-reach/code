@@ -318,7 +318,9 @@ def test_a_heard_sound_loops_with_its_level_and_filter(player, tmp_path):
     assert key == (7, os_.BEACON, 0) and voice.loop
     ends = []
     voice._bin.connect('about-to-finish', lambda *_: ends.append(1))
-    assert voice._level.get_property('volume') == pytest.approx(0.06)
+    # Centred, raised by the pan's correction (D-064): the panner halves each side.
+    assert voice._level.get_property('volume') == pytest.approx(0.06 * math.sqrt(2.0))
+    assert voice._pan.get_property('panorama') == 0.0
     assert voice._muffle.get_property('cutoff') == pytest.approx(os_.MUFFLED_HZ)
     assert player.static.playing and player.static.volume == pytest.approx(0.04)
     # Each time the 0.1 s file nears its end it is queued again: it loops.
@@ -328,7 +330,7 @@ def test_a_heard_sound_loops_with_its_level_and_filter(player, tmp_path):
     # Nearer: the same stream, louder and clearer.
     player.apply(os_.Mix({7: os_.Level(0.3, 1.0)}, 0.0), sound)
     assert player.voices[(7, os_.BEACON, 0)] is voice
-    assert voice._level.get_property('volume') == pytest.approx(0.3)
+    assert voice._level.get_property('volume') == pytest.approx(0.3 * math.sqrt(2.0))
     assert voice._muffle.get_property('cutoff') == pytest.approx(os_.CLEAR_HZ)
     assert not player.static.playing
 
@@ -555,3 +557,115 @@ def test_the_seed_sounds_are_made_by_the_script_beside_them():
         with wave.open(str(SEED_DIR / f'tag_{tag:03d}' / 'sound.wav')) as w:
             assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 22050)
             assert 1.0 < w.getnframes() / w.getframerate() < 4.0
+
+
+
+# --- left or right (D-064) ---------------------------------------------------------------
+
+def test_the_arm_faces_where_its_tool_is_and_keeps_that_over_its_base():
+    assert os_.heading((0.2, 0.0, 0.1)) == pytest.approx(0.0)
+    assert os_.heading((0.0, 0.2, 0.1)) == pytest.approx(math.pi / 2)
+    # Over the base's axis there is no bearing: the last is kept.
+    assert os_.heading((0.01, 0.0, 0.3), last=1.0) == 1.0
+    assert os_.heading(None, last=-0.5) == -0.5 and os_.heading(None) is None
+
+
+def test_a_thing_on_the_arms_left_is_heard_on_the_left():
+    facing = 0.0                                    # the arm faces +x
+    assert os_.pan_for((0.0, 0.2), facing, 1.0) == pytest.approx(-1.0)   # +y is its left
+    assert os_.pan_for((0.0, -0.2), facing, 1.0) == pytest.approx(1.0)
+    assert os_.pan_for((0.2, 0.0), facing, 1.0) == pytest.approx(0.0)    # ahead: both
+    assert os_.pan_for((-0.2, 0.0), facing, 1.0) == pytest.approx(0.0, abs=1e-9)  # behind
+    # Turn the arm to face +y, and the same thing is ahead of it.
+    assert os_.pan_for((0.0, 0.2), math.pi / 2, 1.0) == pytest.approx(0.0, abs=1e-9)
+    assert os_.pan_for((0.0, 0.2), facing) == pytest.approx(-os_.PAN_WIDTH)
+    assert os_.pan_for((0.0, 0.2), None) == 0.0 and os_.pan_for(None, facing) == 0.0
+
+
+def test_the_pan_correction_keeps_the_power_whatever_the_pan():
+    for p in (-1.0, -0.8, -0.3, 0.0, 0.5, 1.0):
+        left, right = (1 - p) / 2, (1 + p) / 2      # the panner's split, measured
+        assert (left ** 2 + right ** 2) * os_.pan_gain(p) ** 2 == pytest.approx(1.0)
+        assert max(left, right) * os_.pan_gain(p) <= 1.0 + 1e-9   # no peak raised
+
+
+def test_the_rules_pan_the_heard_ones_and_centre_a_card():
+    rules = os_.ObjectSoundRules()
+    rules.saw([7, 8], 0.0)
+    where = {7: (0.0, 0.2, 0.02), 8: (0.2, 0.0, 0.02)}
+    mix = rules.mix(sounds(7, 8), where, (0.15, 0.0, 0.2))        # facing +x
+    assert mix.sounds[7].pan == pytest.approx(-os_.PAN_WIDTH)      # on its left
+    assert mix.sounds[8].pan == pytest.approx(0.0)
+    assert rules.facing == pytest.approx(0.0)
+    rules.show_card(7)
+    assert rules.mix(sounds(7, 8), where, (0.15, 0.0, 0.2)).sounds[7].pan == 0.0
+    no_pan = os_.ObjectSoundRules(pan_width=0.0)
+    no_pan.saw([7], 0.0)
+    assert no_pan.mix(sounds(7), where, (0.15, 0.0, 0.2)).sounds[7].pan == 0.0
+
+
+def test_what_was_heard_is_every_seen_thing_scanned_or_not():
+    rules = os_.ObjectSoundRules()
+    rules.saw([7, 20, 8], 0.0)
+    rules.show_card(8)
+    rules.close_card()
+    where = {7: (0.2, 0.0, 0.02), 8: (0.1, 0.1, 0.02)}
+    mix = rules.mix(sounds(7, 8), where, (0.2, 0.0, 0.05))
+    heard = {h.tag: h for h in rules.heard(sounds(7, 8), where, mix)}
+    assert sorted(heard) == [7, 8, 20]
+    assert heard[8].scanned and not heard[7].scanned and not heard[20].scanned
+    assert heard[20].position is None and not heard[20].has_sound
+    assert heard[7].volume == pytest.approx(os_.NEAR_VOLUME) and heard[8].volume == 0.0
+    rules.forget()
+    assert rules.heard(sounds(7, 8), where, mix) == [] and rules.scanned == set()
+
+
+def test_the_real_chain_pans_left_and_keeps_the_loudness(tmp_path):
+    """Measured through object_player's own filter string, with GStreamer's level element."""
+    from arm_station.sound import object_player
+    from gi.repository import Gst
+    tone = a_wav(tmp_path / 'tone.wav', seconds=1.0, hz=440.0)
+
+    def rms(pan):
+        chain = object_player.FILTER.format(cutoff=os_.CLEAR_HZ,
+                                            volume=0.25 * os_.pan_gain(pan))
+        chain = chain.replace('panorama=0', f'panorama={pan}')
+        pipe = Gst.parse_launch(f'filesrc location={tone} ! decodebin ! {chain} ! '
+                                'audio/x-raw,channels=2 ! level name=lv interval=2000000000 '
+                                'post-messages=true ! fakesink')
+        pipe.set_state(Gst.State.PLAYING)
+        bus, found = pipe.get_bus(), None
+        while True:
+            msg = bus.timed_pop_filtered(5 * Gst.SECOND,
+                                         Gst.MessageType.ELEMENT | Gst.MessageType.EOS
+                                         | Gst.MessageType.ERROR)
+            assert msg is not None and msg.type != Gst.MessageType.ERROR, msg
+            if msg.type == Gst.MessageType.ELEMENT and msg.get_structure().get_name() == 'level':
+                found = [float(v) for v in msg.get_structure().get_value('rms')]
+            if msg.type == Gst.MessageType.EOS:
+                break
+        pipe.set_state(Gst.State.NULL)
+        return found
+
+    centre, left = rms(0.0), rms(-0.8)
+    assert centre[0] == pytest.approx(centre[1], abs=0.05)
+    assert left[0] > left[1] + 15.0                    # nearly all of it on the left
+    power = lambda db: sum(10 ** (d / 10) for d in db)  # noqa: E731
+    assert 10 * math.log10(power(left) / power(centre)) == pytest.approx(0.0, abs=0.2)
+
+
+def test_the_node_says_what_it_heard_with_the_arms_facing_and_the_card(node):
+    from arm_station.sound import node as sound_node
+    node._on_tags('wrist', detections(7, 12))
+    node._on_objects(placed(7, (0.0, 0.2, 0.02)))
+    node._on_card(Int32(data=12))
+    mix = node._rules.mix(node._sounds, node._positions, node.test_arm['at'])
+    msg = node._heard(mix, node.test_arm['at'])
+    assert [o.tag for o in msg.objects] == [7, 12] and msg.card == 12
+    seven, twelve = msg.objects
+    assert seven.placed and seven.position.y == pytest.approx(0.2) and not seven.scanned
+    assert twelve.scanned and not twelve.placed
+    assert msg.facing_known and msg.facing == pytest.approx(0.0)      # the tool at +x
+    assert msg.tool_known and msg.tool.z == pytest.approx(0.5)
+    topics = {p.topic_name for p in node.publishers}
+    assert sound_node.HEARD_TOPIC in topics

@@ -58,7 +58,8 @@ from PyQt5.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFrame,
 
 from arm_station.cameras import tags as tag_views
 from arm_station.cameras import things as thing_views
-from arm_station.cameras.registry import GROUP_CAMERAS, GROUP_LIDAR, GROUP_SIMULATION
+from arm_station.cameras.registry import (GROUP_CAMERAS, GROUP_LIDAR, GROUP_SIMULATION,
+                                          SOURCE_RENDER)
 from arm_station.power import sequence as power
 from arm_station.ui.theme import PALETTE
 
@@ -1095,10 +1096,12 @@ class CamerasPanel(QWidget):
                 tile.set_waiting()
             if live and tile.camera.group == self._group:
                 any_live = True
-            if tile.camera.group != GROUP_CAMERAS:
+            if tile.camera.group != GROUP_CAMERAS or tile.camera.source == SOURCE_RENDER:
                 # A simulation view comes and goes with the switch, because
                 # its feed is only subscribed while shown. Announcing that
-                # would log six lines every time someone flipped it.
+                # would log six lines every time someone flipped it. A
+                # drawing (D-064's radar) comes and goes with what it draws,
+                # which is no camera fault.
                 continue
             was = self._live.get(camera_id)
             self._live[camera_id] = live
