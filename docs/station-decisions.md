@@ -3804,4 +3804,62 @@ with four of them watched; or speakers placed round the enclosure, when a
 pan fixed to the room would fit better than one fixed to the arm.
 
 ### D-065 · A vibration sensor on the arm, drawn as an ARM SHAKE view in the cameras window
-*2026-11-07. STUB: the number claimed before the code cites it. Being built; `docs/flashlight.md` s11 has the sensor's bench trial.*
+*2026-11-07. Built and tested against a fake board, and installed; the picture looked at as PNGs drawn from the real sensor's bench recording. Not yet seen in the station, not yet on the arm. `docs/flashlight.md` s11.*
+
+A teammate's Phidgets 1104 vibration sensor, "so we can generate a cool
+view that shows the vibration as it moves (cause you know theres jitter on
+our arm lol)". It is wired to D34 of the flashlight's ESP32 and read there
+(the bench trial, `flashlight.md` s11); then the user: "go ahead and do the
+gui integrtion. if its not strong enough of sensor, we can always undo".
+
+- **The flashlight's board, not a new one.** It already rides with the arm
+  (on the Jetson's hub, D-056), its firmware is ours, and D34 is free and
+  input-only. The firmware sums 0.5 ms readings into 10 ms windows (lowest,
+  highest, mean), so its serial link carries about a quarter of its
+  115200 baud, not every reading (arithmetic).
+- **Streamed whenever the board answers.** `flashlight_driver` sends
+  `VIB 20000` on each new link, every 10 s, and after a restart; the board
+  stops by itself 20 s after the last. No subscriber check: the stream is
+  small, and `shake_view` always listens, to judge the tile's liveness.
+- **`arm_interfaces/Vibration`, not a String or a Float32.** Three lists of
+  windows per message (invariant 2). Imported softly in the driver, so an
+  `arm_interfaces` built before it leaves the light, the magnet and the
+  door working.
+- **A camera, as D-064's radar is.** `shake_view` draws a seismograph of the
+  last 10 s, a meter and one word, and publishes it as the camera `shake`,
+  `source: render`, among the CAMERAS: last in their order, so in the strip
+  below the grid, where dragging it onto a grid tile swaps the two; nothing
+  new in the GUI. Not on the
+  SIMULATION side: the twin has no sensor.
+- **The meter is the swing over 0.3 s, not each window's own spread.** The
+  arm's commands go at 25 Hz (`mycobot_bridge`'s default write rate), so a
+  jitter at that pace takes 40 ms a wobble, and a 10 ms window holds a
+  quarter of one. The first draft used the window's spread, and drawn from
+  the bench recording its slow humps stayed green; the swing shows
+  anything faster than about three wobbles a second whole.
+- **STEADY below 150 mV**, above every 0.3 s swing of the sensor left alone
+  on the bench (at most 130 mV in 209 spans, 63 s). **BIG SHAKE from
+  600 mV, and the trace's half height 600 mV: ESTIMATED**, until the
+  sensor is on the arm.
+
+Rejected:
+
+- **A window or widget of its own in the GUI.** The cameras window already
+  shows drawn pictures beside the cameras, and students fly by that
+  window.
+- **Every reading over the link**: 2,000 lines a second of `VIB 1590` is
+  18,000 bytes a second, about 1.6 times what 115200 baud carries
+  (arithmetic), on a link shared with the light, the magnet and the door.
+- **Words or colours from the window's spread**: the slow-wobble problem
+  above.
+
+**Open:** where on the arm it goes; whether the arm's jitter shows above
+the bench's resting swing at all; BIG_MV and the trace's scale from the
+arm; whether the sensor's resting level holds as the arm tilts (a piezo
+answers to change, but the 1104's guide says a ratio of 0.5 "roughly
+corresponds to 0g").
+
+**What would overturn it:** the arm's jitter not showing above the resting
+swing (the user: "we can always undo"); the stream disturbing the
+magnet's or the door's answers on the shared link; or students reading a
+seismograph wrongly.

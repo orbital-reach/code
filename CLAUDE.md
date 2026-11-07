@@ -428,6 +428,11 @@ Twice on 2026-11-06 (the D-062 session), both stopped before writing,
 `git diff --stat` empty each time: `TAG_FIELD` expected 3 in `twin_scene.py`
 where its definition and its one use make 2, and `SOUND_STEM` 4 for 3 in
 the store: plain miscounts.
+Four more on 2026-11-07 (the D-065 session), all stopped before writing,
+`git diff --stat` empty each time: `self._vib_until` 9 for 6 in the fake
+board and `self.vib_windows` 9 for 8 in the driver, plain miscounts;
+`VIB_ASK_MS` 3 for 4, the new docstring naming it twice; and
+`/station/vibration` 4 for 3 in the contracts.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 

@@ -24,13 +24,18 @@ this package, because over ssh it is the whole program.
 The conversation, one line each way:
 
     stdin   LIGHT <0-255> | MAGNET ON | MAGNET OFF | STATE | DOOR
-            | MAGNET REVERSE <1-5000>      anything else is refused
+            | MAGNET REVERSE <1-5000>
+            | VIB <1-60000>                anything else is refused
     stdout  RELAY READY <device>           the ESP32 answered; commands go now
             LIGHT <n> <ms>                 the ESP32's own answers; STATE
             MAGNET ON|OFF|REVERSE <ms>     gets all three lines. A reverse
             DOOR OPEN|CLOSED <ms>          ends by itself, said as MAGNET
                                            OFF; the door (D-061) is said
                                            at each change, and to DOOR
+            VIB <lo> <hi> <mean> <n> <ms>  the vibration sensor (D-065), a
+            VIB END <ms>                   10 ms window's readings in mV,
+                                           a hundred a second while a VIB
+                                           runs
             FLASHLIGHT BOOT                it restarted: dark, magnet off
             RELAY ERROR <what went wrong>  then it exits, except for a
                                            refused command
@@ -55,13 +60,18 @@ import threading
 import time
 
 COMMAND = re.compile(
-    r'^(STATE|DOOR|LIGHT (\d{1,3})|MAGNET (ON|OFF)|MAGNET REVERSE (\d{1,4}))$')
-# The firmware's own limit on a reverse, in ms (firmware/flashlight).
+    r'^(STATE|DOOR|LIGHT (\d{1,3})|MAGNET (ON|OFF)|MAGNET REVERSE (\d{1,4})'
+    r'|VIB (\d{1,5}))$')
+# The firmware's own limits on a reverse and on a VIB, in ms
+# (firmware/flashlight).
 MAX_REVERSE_MS = 5000
+MAX_VIB_MS = 60000
 # The board's magnet and door answers; its LIGHT answer is told by its
 # first word.
 ANSWER_MAGNET = re.compile(r'^MAGNET (ON|OFF|REVERSE) \d+$')
 ANSWER_DOOR = re.compile(r'^DOOR (OPEN|CLOSED) \d+$')
+# The vibration sensor's windows, and the end of a VIB (D-065).
+ANSWER_VIB = re.compile(r'^VIB (\d+ \d+ \d+ \d+|END) \d+$')
 BAUD = 115200
 # The board's USB bridge. /dev/serial/by-id names it, so the right port is
 # found whatever ttyUSB number it lands on. Other boards have a CP210x too
@@ -85,7 +95,7 @@ def say(text):
 
 
 def allowed(command):
-    """Return True for STATE, DOOR, MAGNET ON/OFF/REVERSE and LIGHT, in range."""
+    """Return True for STATE, DOOR, MAGNET ON/OFF/REVERSE, LIGHT and VIB, in range."""
     match = COMMAND.match(command)
     if not match:
         return False
@@ -93,6 +103,8 @@ def allowed(command):
         return int(match.group(2)) <= 255
     if match.group(4) is not None:
         return 1 <= int(match.group(4)) <= MAX_REVERSE_MS
+    if match.group(5) is not None:
+        return 1 <= int(match.group(5)) <= MAX_VIB_MS
     return True
 
 
@@ -186,13 +198,13 @@ def pass_commands(port):
             port.write((command + '\n').encode('ascii'))
         elif command:
             say('RELAY ERROR refused %r: only LIGHT <0-255>, MAGNET ON, '
-                'MAGNET OFF, MAGNET REVERSE <1-5000>, STATE and DOOR'
-                % command[:24])
+                'MAGNET OFF, MAGNET REVERSE <1-5000>, STATE, DOOR and '
+                'VIB <1-60000>' % command[:24])
     go_dark_and_exit()
 
 
 def pass_answers(port, device, pending=b''):
-    """Copy the ESP32's LIGHT, MAGNET, DOOR and BOOT lines out until it fails."""
+    """Copy the ESP32's LIGHT, MAGNET, DOOR, VIB and BOOT lines out until it fails."""
     while True:
         try:
             pending += port.read(64)
@@ -203,7 +215,8 @@ def pass_answers(port, device, pending=b''):
             raw, pending = pending.split(b'\n', 1)
             text = raw.decode('ascii', 'replace').strip()
             if (text == 'FLASHLIGHT BOOT' or text.startswith('LIGHT ')
-                    or ANSWER_MAGNET.match(text) or ANSWER_DOOR.match(text)):
+                    or ANSWER_MAGNET.match(text) or ANSWER_DOOR.match(text)
+                    or ANSWER_VIB.match(text)):
                 say(text)
 
 

@@ -284,3 +284,26 @@ def test_opening_the_port_leaves_dtr_and_rts_alone():
 
 def test_it_parses_as_python_3_8():
     ast.parse(RELAY.read_text(), feature_version=(3, 8))
+
+
+@pytest.mark.parametrize('command', ['VIB', 'VIB 0', 'VIB 60001',
+                                     'VIB 123456', 'vib 5', 'VIB END 5',
+                                     'VIB 1 2 3 4 5'])
+def test_a_vib_out_of_the_boards_range_is_refused(board, relay, command):
+    relay.send(command)
+    relay.expect('RELAY ERROR refused')
+    assert command not in board.received
+
+
+def test_a_vib_streams_the_sensors_windows_until_it_ends(board, relay):
+    """The vibration sensor (D-065): a window every 10 ms, then VIB END."""
+    board.vibration = (100, 900, 500)
+    relay.send('VIB 200')
+    first = relay.expect('VIB 100 900 500 20 ')
+    assert len(first.split()) == 6, first
+    while True:
+        line = relay.next_line(timeout=2.0)
+        if line.startswith('VIB END '):
+            break
+        assert line.startswith('VIB 100 900 500 20 '), line
+    assert 'VIB 200' in board.received

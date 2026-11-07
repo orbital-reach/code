@@ -24,6 +24,7 @@ drift and the next session believes the wrong one.
 | Tagged objects' sounds | `/station/sound/object_card` (`std_msgs/Int32`, the tag whose card is open; -1 none) and `/station/sound/objects_muted` (`std_msgs/Bool`) latched; `/station/sound/objects_reset` (`std_msgs/Empty`) a request — D-062 |
 | What the sound node hears, and its radar | `/station/sound/heard` (`arm_interfaces/HeardObjects`), five a second from `sound`; `object_radar` draws it as the cameras `radar` and `sound_finder`, and `sim_radar` and `sim_sound_finder` — D-064 |
 | Calling the teacher | `/station/attention` (`std_msgs/Bool`), latched, true while MISSION ACCOMPLISHED shows — D-034 |
+| The arm's shake | `/station/vibration` (`arm_interfaces/Vibration`), twenty a second from `flashlight_driver` while its board answers; `shake_view` draws it as the camera `shake` — D-065 |
 | The arm hitting something | `/arm/contact` (`arm_interfaces/ArmContact`), latched, from `mycobot_bridge` — D-036 |
 | The magnet end effector | `/magnet/command` (`std_msgs/Bool`, true = on) and `/magnet/reverse` (`std_msgs/Float32`, seconds; D-059) from `magnet_teleop`; `/magnet/state` (`std_msgs/Bool`), latched, the ESP32's own word, from `magnet_driver` — D-037. On the real arm `magnet_driver` hands both to `flashlight_driver` on `/magnet/board/command`, `/magnet/board/reverse` and `/magnet/board/state` — D-058 |
 | The lidar's cloud, recording or paused | `/lidar/cloud/record` (`std_msgs/Bool`, true = record) from `lidar_teleop`; `/lidar/cloud/recording` (`std_msgs/Bool`), latched, from `cloud_builder` — D-059 |
@@ -136,6 +137,7 @@ the twin's views (`docs/assisted-mode.md` s8).
 | `/station/flashlight/real_level` | `std_msgs/Float32` (the same scale) | transient-local, depth 1, **latched on purpose** | the GUI (D-056): the slider's level while `/station/arm/power` is `ON` or `ON_PARKED`, 0 otherwise; nothing before arm_power has reported. `flashlight_driver` follows it |
 | `/station/flashlight/state` | `std_msgs/String` (`ONLINE` / `OFFLINE`) | transient-local, depth 1 | `arm_hardware`'s `flashlight_driver` (D-056), only where `flashlight.toml` exists; ONLINE only once its ESP32 has answered, nothing before the first try ends. The MISSION LOG logs each change |
 | `/station/door/state` | `std_msgs/String` (`OPEN` / `CLOSED` / `UNKNOWN`) | transient-local, depth 1 | `arm_hardware`'s `flashlight_driver` (D-061): the enclosure door's switch, on the flashlight's ESP32; only where `flashlight.toml` exists. UNKNOWN when the link is lost or the board has not said the door for 3 s; nothing before the first try ends. The MISSION LOG logs OPEN and CLOSED, each change. Nothing acts on it yet |
+| `/station/vibration` | `arm_interfaces/Vibration` (the vibration sensor on the arm: each 10 ms window's lowest, highest and mean reading in mV at the ESP32's pin, those since the last message, oldest first) | reliable, depth 10, volatile, twenty a second | `arm_hardware`'s `flashlight_driver` (D-065), while the flashlight's board answers, only where `flashlight.toml` exists and `arm_interfaces` has `Vibration`; `shake_view` draws it |
 | `/station/sim_scene` | `std_msgs/String` (a scene's name, a file stem in `arm_gazebo/config/sim_scenes`; `''` = the twin's default world) | transient-local, depth 1, **latched on purpose** | the GUI (D-038); `arm_gazebo`'s `twin_scene` subscribes |
 | `/station/sim_scene/state` | `arm_interfaces/SceneState` (every thing's place, what is held, the goal; since D-062 each thing's printed tag, `tags`, -1 for none) | transient-local, depth 1; on change and once a second; nothing while no twin runs | `twin_scene` (D-050); `block_bridge` reads it |
 | `/station/sim_scene/look` | `arm_interfaces/SceneLook` (the background, the walls, every scenery, sky, ground and grid part, and each thing's own parts) | transient-local, depth 1; only when it changes | `twin_scene` (D-050); `block_bridge` reads it for TurboWarp's stage |
@@ -555,6 +557,13 @@ The `sim_` pair went into `cameras.yaml` once an `arm_station` that allows
 it was installed (2026-11-06, `sound.md` s10). A drawing is never Gazebo's:
 the twin neither renders nor bridges one (`test_twin.py`), and the sound
 node hears the tags of lenses only (`heard_cameras`).
+
+**A drawn view of the arm's shake (D-065).** `arm_station`'s `shake_view`
+publishes `/cameras/shake/image_raw` and `camera_info`, group `cameras`,
+`source: render`, drawn from `/station/vibration`. `camera_info` goes out
+only while that arrives, so the tile is live exactly while the
+flashlight's board answers; a picture is drawn only while subscribed. No
+`sim_` twin: the sensor is on the real arm.
 
 Each `TagDetection` is a tag's number, its corners in printed order, its size
 in pixels and, only with a calibrated `camera_info` and a size in

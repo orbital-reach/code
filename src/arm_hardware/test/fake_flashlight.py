@@ -10,9 +10,11 @@ flashlight_driver can be tested with no board. `device` is the path to open.
 `door=None` is a board whose firmware has no door: it says nothing about one.
 
 It is a model of firmware/flashlight/src/main.cpp, not that code: a change
-to the firmware's protocol has to be made here too. VIB, the vibration
-sensor's trial command (docs/flashlight.md s11), is not modelled: the relay
-never sends it.
+to the firmware's protocol has to be made here too.
+
+VIB <1-60000> (D-065) streams "VIB <low> <high> <mean> <n> <ms>" every 10 ms
+for that long, then "VIB END <ms>", as the firmware does; `vibration` sets
+the window it says, (low, high, mean) in mV. A restart stops the stream.
 """
 import os
 import re
@@ -21,6 +23,9 @@ import time
 
 LIGHT = re.compile(r'^LIGHT (\d{1,3})$')
 REVERSE = re.compile(r'^MAGNET REVERSE (\d{1,4})$')
+VIB = re.compile(r'^VIB (\d{1,5})$')
+VIB_WINDOW_S = 0.01
+VIB_READINGS = 20           # the firmware's readings in one window
 
 
 class FakeFlashlight:
@@ -36,12 +41,17 @@ class FakeFlashlight:
         self.reversed = False
         self.reversals = []         # every reverse's length, in ms
         self.door_open = door       # None: firmware from before the door
+        self.vibration = (1560, 1620, 1590)   # a window: low, high, mean
+        self._vib_until = None      # when the VIB running ends; None for none
+        self._vib_lock = threading.Lock()
         self._reverse_timer = None
         self.received = []          # every line it was sent, in order
         self.started = time.monotonic()
         self._stop = False
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
+        self._streamer = threading.Thread(target=self._stream, daemon=True)
+        self._streamer.start()
 
     def _say(self, text):
         try:
@@ -87,10 +97,33 @@ class FakeFlashlight:
         self._reverse_timer = None
         self.report_magnet()
 
+    def _stream(self):
+        """Say a VIB window every 10 ms while a VIB runs, then VIB END."""
+        while not self._stop:
+            time.sleep(VIB_WINDOW_S)
+            with self._vib_lock:
+                until = self._vib_until
+                if until is not None and time.monotonic() >= until:
+                    self._vib_until = None
+            if until is None:
+                continue
+            if time.monotonic() < until:
+                low, high, mean = self.vibration
+                self._say(f'VIB {low} {high} {mean} {VIB_READINGS} {self._ms()}')
+            else:
+                self._say(f'VIB END {self._ms()}')
+
+    @property
+    def streaming(self):
+        """Whether a VIB is running."""
+        return self._vib_until is not None
+
     def reboot(self):
         """Restart as seen from outside: BOOT, then dark with the magnet off."""
         self.level = 0
         self._set_magnet(False)
+        with self._vib_lock:
+            self._vib_until = None  # a restarted board is not streaming
         self.started = time.monotonic()
         self._say('FLASHLIGHT BOOT')
         self.report()
@@ -128,11 +161,20 @@ class FakeFlashlight:
                     self.report_door()
                 elif line == 'DOOR':
                     self.report_door()
+                elif VIB.match(line) and 1 <= int(VIB.match(line).group(1)) <= 60000:
+                    # A new VIB starts over.
+                    with self._vib_lock:
+                        self._vib_until = (time.monotonic()
+                                           + int(VIB.match(line).group(1)) / 1000.0)
 
     def close(self):
         self._stop = True
         if self._reverse_timer is not None:
             self._reverse_timer.cancel()
+        # The streamer must be gone before the pty is: a closed fd's number
+        # is soon the next fake's, and a VIB line written to it then lands
+        # in that fake's pty (2026-11-07, one test failed that way).
+        self._streamer.join(timeout=1.0)
         for fd in (self._slave, self.master):
             try:
                 os.close(fd)

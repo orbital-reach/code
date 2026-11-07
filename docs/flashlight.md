@@ -13,8 +13,9 @@
 > **2026-11-06: and reads the enclosure door's switch (D-061)**: section 10.
 > The door seen from the real board on the OptiPlex's USB, through the
 > repo's relay and the installed driver; not yet seen in the GUI.
-> **2026-11-07: a vibration sensor on D34, on trial**: section 11. Read on
-> the bench only; nothing in the station asks for it.
+> **2026-11-07: a vibration sensor on D34 (D-065)**: section 11. Read on
+> the bench; since D-065 the driver streams it to the ARM SHAKE camera
+> tile, tested against a fake board, not yet seen in the station.
 > Decision: D-056 in `station-decisions.md`.
 
 ## 0. Switching it on
@@ -125,7 +126,7 @@ OptiPlex, at 115200 as for the magnet. Serial at 115200, one line each way:
 | `STATE` | all three lines, `LIGHT`, `MAGNET` and `DOOR`, changing nothing |
 | `DOOR` | `DOOR OPEN <ms>` or `DOOR CLOSED <ms>` (D-061, since 2026-11-06; section 10) |
 | (the door moving) | the same line, unasked, once a new reading has held 50 ms |
-| `VIB <1-60000>` | every 10 ms for that many ms, `VIB <min> <max> <mean> <n> <ms>` (mV, and the readings taken), then `VIB END <ms>`. A trial, section 11: the relay neither sends it nor passes its lines |
+| `VIB <1-60000>` | every 10 ms for that many ms, `VIB <min> <max> <mean> <n> <ms>` (mV, and the readings taken), then `VIB END <ms>`. The vibration sensor (D-065, section 11): the driver keeps one running |
 | anything else | nothing: ModemManager may probe a new port with `AT` |
 | (at start) | `FLASHLIGHT BOOT`, then `LIGHT 0 <ms>`, `MAGNET OFF <ms>` and the door's line |
 
@@ -167,6 +168,13 @@ it where `flashlight.toml` exists, with `-p config:=` that file, and
 - **When the relay ends, the light goes out**, whatever ended it: stdin
   closed (the driver stopping), its starter gone, or SIGTERM, SIGHUP or
   SIGINT. Section 9 has why the relay, not the driver.
+- **The vibration sensor streams while the board answers** (D-065,
+  section 11): the driver sends `VIB 20000` on each new link, every 10 s
+  after, and after a restart, and publishes the windows that came on
+  `/station/vibration` at each 50 ms tick. When the driver stops, the
+  board's VIB runs out by itself within 20 s. With an `arm_interfaces`
+  built before `Vibration`, nothing is asked or published, and the light,
+  the magnet and the door work as before.
 - **With `board = "jetson"`**, every try fails while the arm is off, so it is
   OFFLINE until the arm is on. Nothing is written on the Jetson: the relay
   runs from memory, as the magnet's does; `er` is in `dialout` already
@@ -476,9 +484,11 @@ touched the door.
 
 A teammate's Phidgets 1104, a buffered piezo vibration sensor, for a view
 of the arm's shake as it moves. The user asked whether this board could
-read it. **Read on the bench only. Nothing in the station asks for it, and
-the relay neither sends `VIB` (its `COMMAND` pattern) nor passes `VIB`
-lines back (`pass_answers`).**
+read it. The bench trial below came first, with nothing in the station
+asking for it. **Since D-065, the same day, the station reads it**: the
+relay passes `VIB`, `flashlight_driver` keeps one running, and
+`shake_view` draws it as the ARM SHAKE camera tile ("In the station",
+below).
 
 Wiring, as given to the user, who then said "i think sensor is wired
 correctly". The resistor values fitted were not read back.
@@ -534,3 +544,81 @@ rate is 25 Hz) shows above the 71 mV resting spread;
 whether that spread is the sensor's or the ESP32's ADC's; where on the arm
 to mount it. The next test is the sensor on the arm while it moves, which
 needs the user's go-ahead first (CLAUDE.md).
+
+### In the station (D-065, 2026-11-07)
+
+```
+ESP32 D34 --VIB lines--> flashlight_relay --> flashlight_driver --/station/vibration--> shake_view --/cameras/shake/*--> the ARM SHAKE tile
+ (10 ms windows,          (passes VIB both      (VIB 20000 on each new      (arm_interfaces/Vibration,      (draws while watched; live
+  100 a second)            ways)                 link, every 10 s, after      the windows since the last,     while the windows arrive)
+                                                 a restart)                   20 a second)
+```
+
+**To see it:** the board back on the Jetson's hub with the sensor wired,
+the arm switched on (the board runs from its hub), the station opened, and
+the ARM SHAKE tile, last among the CAMERAS and so in the strip below the
+grid, dragged onto a grid tile. With the board silent the tile reads
+STANDBY; with no sensor on D34 it says "No sensor plugged in".
+
+**The picture** (`arm_station/shake/draw.py`): the last 10 s as a
+seismograph, now at the right, round the sensor's resting level (the
+median of the last 2 s of means); a meter; and one word, STEADY, SHAKING
+or BIG SHAKE. The meter is the **swing**, the highest reading less the
+lowest over the last 0.3 s, and each column of the trace is coloured by
+the swing at that moment.
+
+- **Why the swing, not each window's spread.** The first draft used the
+  window's own spread. Drawn from this section's tap recording, the
+  sensor's slow humps after a tap went far from the middle and stayed
+  green. The arm's commands go at 25 Hz (`mycobot_bridge`'s default write
+  rate), so a jitter at that pace takes 40 ms a wobble and a 10 ms window
+  holds a quarter of one; over 0.3 s, anything faster than about three
+  wobbles a second shows whole.
+- **STEADY below 150 mV**: the swing of the sensor left alone on the
+  bench, from the two recordings above, was at most 130 mV (median 104)
+  in 209 spans of 0.3 s, 63 s in all. **BIG SHAKE from 600 mV, and the
+  trace's half height 600 mV, are ESTIMATED**, to be set from the arm.
+- **"No sensor plugged in"** below 500 mV of resting level: the sensor
+  rested at 1590 mV here, and with it unplugged the 15k pulls D34 to GND.
+  Not tried.
+
+### Evidence (2026-11-07, the station host, the station closed)
+
+- From `src/`, snap env stripped: `arm_hardware` 307 passed, 1 skipped
+  (with its linters; `test_flashlight_driver.py` and
+  `test_flashlight_relay.py` are 82); `arm_station` 2687 passed,
+  offscreen (`test_shake.py` 19).
+- Ten negative controls in a scratch copy of both packages, the unbroken
+  copies first (82 and 19 passed), each caught: no new VIB after a
+  restart; VIB asked only once; windows parsed and never kept; a
+  publisher made with no message type (it errors); the relay not passing
+  VIB lines back (2 tests); the relay passing a VIB above 60000; the meter
+  from each window's spread; the newest column at the left; camera_info
+  with no windows; a picture drawn with no one watching.
+- The picture drawn from this section's tap recording, 10 s cuts: the
+  taps, a quiet stretch (all green, STEADY), the 3.5 s burst, and no
+  sensor. Looked at as PNGs; not yet seen in the station.
+- Built: `arm_interfaces` (`log/build_2026-11-07_01-25-14`), then
+  `arm_hardware arm_station` (`log/build_2026-11-07_01-41-23`); the
+  installed driver, relay and `shake/` files the same as `src/`.
+- **Not run:** the installed driver against the real board. Nothing from
+  the station has read the sensor yet.
+
+### Lessons
+
+- **A picture of real data found what the tests did not.** Every test of
+  the first draft passed; the PNG of the bench recording showed the slow
+  humps green. Draw from a recording before trusting a threshold.
+- **The fake board's new thread, very likely, wrote into the next test's
+  pty.** `test_with_no_vibration_message_the_rest_still_works` failed in
+  both full `arm_hardware` runs and passed when its two files ran alone.
+  With `board.received` printed, the first line that fake "received" was
+  `VIB 1560 1620 1590 20 2325`: a window, the fake's own output, not a
+  command. The explanation, from that and the code, not traced: the
+  previous fake's streamer outlived its `close()` by up to one 10 ms sleep
+  and wrote to its master fd's NUMBER, which the next fake's `openpty` had
+  just been given, and the pty echoed it. `close()` now joins the streamer
+  before closing the pty, and the next full run passed (one run).
+- **Text drawn with anti-aliasing has no pixel of its exact colour**: a
+  test looking for the amber of "No sensor plugged in" failed on correct
+  code; the words drawn are checked instead.

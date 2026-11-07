@@ -315,6 +315,16 @@ if [ -x "$(ros2 pkg prefix arm_station 2>/dev/null)/lib/arm_station/object_radar
     > "${TMPDIR:-/tmp}/arm_station_object_radar.log" 2>&1 < /dev/null &
 fi
 
+# The arm's shake (D-065): a picture of the vibration sensor on the arm,
+# from flashlight_driver's /station/vibration, published as the camera
+# `shake`. Live only while the sensor's readings arrive, which is while the
+# flashlight's board answers. Started only where it is installed.
+if [ -x "$(ros2 pkg prefix arm_station 2>/dev/null)/lib/arm_station/shake_view" ]; then
+  echo "starting the shake view..."
+  ros2 run arm_station shake_view \
+    > "${TMPDIR:-/tmp}/arm_station_shake_view.log" 2>&1 < /dev/null &
+fi
+
 # The station opens on the arm on the screen wherever arm_power runs (D-039):
 # the real arm is switched on and left resting, and only SWITCH TO REAL ARM
 # connects it, when someone presses it. Without a plug there is no such

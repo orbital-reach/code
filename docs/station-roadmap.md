@@ -3127,6 +3127,46 @@ against the new `cameras.yaml` failed 2 (`sound.md` s10, Lessons).
 - [ ] Seen on the station's screen in Sound Hunt, and the pan heard on the speakers
 - [ ] Whether students read a turning radar rightly
 
+## The arm's shake · `BUILT 2026-11-07` (D-065), not yet on the screen
+
+A teammate's Phidgets 1104 vibration sensor on D34 of the flashlight's
+ESP32, and a camera tile, ARM SHAKE, that draws it: the last 10 s as a
+seismograph, a meter and one word (STEADY, SHAKING, BIG SHAKE). The board
+sums its readings into 10 ms windows; `flashlight_driver` keeps them
+streaming and publishes `/station/vibration`; `shake_view` draws the
+camera `shake`. Wiring, protocol and the bench trial: `docs/flashlight.md`
+s11. Design: D-065.
+
+**To see it**: the board back on the Jetson's hub with the sensor wired,
+the arm switched on (the board runs from its hub), the station opened, and
+the ARM SHAKE tile, last in the CAMERAS strip, dragged onto a grid tile.
+
+**Evidence, on the station host 2026-11-07**, the station closed.
+
+```bash
+# snap env stripped, from src/ (arm_station offscreen)
+python3 -m pytest -q test/   # arm_hardware -> 307 passed, 1 skipped
+python3 -m pytest -q test/   # arm_station  -> 2687 passed
+```
+
+`test_flashlight_driver.py` and `test_flashlight_relay.py` are 82 of the
+first, `test_shake.py` 19 of the second. Ten negative controls in a scratch
+copy of both packages, the unbroken copies first: each caught
+(`flashlight.md` s11). The picture drawn from the bench's tap recording and
+looked at as PNGs. Built: `arm_interfaces`
+(`log/build_2026-11-07_01-25-14`), then `arm_hardware arm_station`
+(`log/build_2026-11-07_01-41-23`), the installed files the same as `src/`.
+Not run: the installed driver against the real board; not seen in the
+station.
+
+- [x] Decision entry (D-065; stub `2343b6a`)
+- [x] The firmware's `VIB` (`a25dcff`), flashed and read on the bench
+- [x] The relay passes `VIB`; the driver keeps it streaming and publishes `/station/vibration` (`arm_interfaces/Vibration`)
+- [x] `shake_view` and the `shake` camera in `cameras.yaml`; started by `run_station.sh`, in the reaper's list
+- [x] Built into install, with the station closed: `arm_interfaces arm_hardware arm_station`
+- [ ] Seen in the station, the board on the Jetson
+- [ ] The sensor on the arm: where, and whether the jitter shows above the bench's resting swing; then BIG_MV and the trace's scale
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

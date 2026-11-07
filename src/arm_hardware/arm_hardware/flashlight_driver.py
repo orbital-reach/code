@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-The one owner of the flashlight's ESP32: its light, magnet and door (D-056, D-058, D-061).
+The one owner of the flashlight's ESP32: light, magnet, door, vibration (D-056 to D-065).
 
   the GUI --/station/flashlight/real_level--> flashlight_driver --> flashlight_relay
            (Float32, 0 dark to 1 full,               |              here, or on the
@@ -16,6 +16,8 @@ The one owner of the flashlight's ESP32: its light, magnet and door (D-056, D-05
     stack only)      (Bool, latched; what the ESP32 said)
   the GUI <--/station/door/state-- flashlight_driver <-- ESP32 D33 <-- reed
            (String OPEN / CLOSED / UNKNOWN, latched)                  switch
+  shake_view <--/station/vibration-- flashlight_driver <-- ESP32 D34 <-- sensor
+           (arm_interfaces/Vibration, 20 a second)
 
 The GUI never touches the device (station invariant): this node is the only
 thing that talks to the ESP32. ONLINE is published only once the ESP32 has
@@ -63,6 +65,16 @@ the board's next STATE said CLOSED (docs/flashlight.md). With no answer for
 DOOR_STALE_S, from firmware with no door or a link gone quiet, and whenever
 the link is lost, it is UNKNOWN. Nothing is published before the first try
 ends, as for ONLINE.
+
+**The vibration sensor streams whenever the board answers** (D-065). The
+board says a 10 ms window of its readings a hundred times a second while a
+VIB runs; this node asks VIB_ASK_MS at once on each new link, again every
+VIB_ASK_S, and again after a restart, so the stream never lapses while the
+link lasts and ends by itself within VIB_ASK_MS of it. The windows go out
+on /station/vibration once a tick, as many as came. Firmware without VIB
+says nothing to it, and nothing is published. Nor is anything with an
+arm_interfaces built before Vibration, which is imported softly so the
+light, the magnet and the door still work.
 """
 import os
 import queue
@@ -81,6 +93,11 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, Float32, String
 import tomllib
 
+try:
+    from arm_interfaces.msg import Vibration
+except ImportError:             # an arm_interfaces built before D-065
+    Vibration = None
+
 BACKENDS = ('local', 'jetson')
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
@@ -97,6 +114,12 @@ DOOR_CLOSED = 'CLOSED'
 DOOR_UNKNOWN = 'UNKNOWN'
 DOOR_ASK_S = 1.0
 DOOR_STALE_S = 3.0
+# The vibration sensor (D-065): each VIB lasts this long, and is asked
+# again well before it ends; the board's window is 10 ms.
+VIBRATION_TOPIC = '/station/vibration'
+VIB_ASK_MS = 20000
+VIB_ASK_S = 10.0
+VIB_WINDOW_S = 0.01
 
 # The slider is how bright the light LOOKS; the ESP32 takes a PWM duty. An
 # LED's duty looks brighter than it is at the low end, so the duty is the
@@ -128,6 +151,15 @@ def parse_door(line):
     words = line.split()
     if len(words) == 3 and words[0] == 'DOOR' and words[2].isdigit():
         return {'OPEN': DOOR_OPEN, 'CLOSED': DOOR_CLOSED}.get(words[1])
+    return None
+
+
+def parse_vib(line):
+    """Read (low, high, mean) in mV from 'VIB <low> <high> <mean> <n> <ms>', else None."""
+    words = line.split()
+    if (len(words) == 6 and words[0] == 'VIB'
+            and all(w.isdigit() for w in words[1:])):
+        return float(words[1]), float(words[2]), float(words[3])
     return None
 
 
@@ -183,6 +215,10 @@ class FlashlightDriver(Node):
         self.door = None            # what was last published, None for nothing
         self.door_heard = 0.0       # when the board last said the door
         self.door_asked = 0.0       # when it was last asked
+        self.vib_pub = (self.create_publisher(Vibration, VIBRATION_TOPIC, 10)
+                        if Vibration is not None else None)
+        self.vib_windows = []       # (low, high, mean) since the last publish
+        self.vib_asked = None       # when VIB was last sent; None: ask now
 
         self.link = None
         self.ready = False
@@ -208,6 +244,8 @@ class FlashlightDriver(Node):
     def start_link(self):
         self.ready = False
         self.sent = None
+        self.vib_windows = []
+        self.vib_asked = None
         try:
             self.link = RelayLink(self.argv())
         except OSError as exc:
@@ -260,6 +298,7 @@ class FlashlightDriver(Node):
                 self.sent = self.wanted
         if self.ready:
             self.watch_door()
+            self.watch_vibration()
 
     def watch_door(self):
         """Ask the board for the door now and then; UNKNOWN once it is quiet."""
@@ -269,6 +308,25 @@ class FlashlightDriver(Node):
             self.link.send('DOOR')
         if now - self.door_heard > DOOR_STALE_S:
             self.set_door(DOOR_UNKNOWN)
+
+    def watch_vibration(self):
+        """Keep a VIB running, and publish the windows that came."""
+        if self.vib_pub is None:
+            return
+        now = time.monotonic()
+        if self.vib_asked is None or now - self.vib_asked >= VIB_ASK_S:
+            if self.link.send(f'VIB {VIB_ASK_MS}'):
+                self.vib_asked = now
+        if not self.vib_windows:
+            return
+        msg = Vibration()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.window_s = VIB_WINDOW_S
+        msg.low_mv = [w[0] for w in self.vib_windows]
+        msg.high_mv = [w[1] for w in self.vib_windows]
+        msg.mean_mv = [w[2] for w in self.vib_windows]
+        self.vib_windows = []
+        self.vib_pub.publish(msg)
 
     def drain(self):
         if self.link is None:
@@ -304,6 +362,11 @@ class FlashlightDriver(Node):
             # It restarted dark; the level is sent again on the next tick.
             self.get_logger().warning('flashlight: the ESP32 restarted')
             self.sent = 0
+            self.vib_asked = None   # it restarted with no VIB running
+            return
+        window = parse_vib(line)
+        if window is not None:
+            self.vib_windows.append(window)
             return
         magnet = parse_state(line)
         if magnet is not None:

@@ -167,6 +167,17 @@ cameras:
     source: render
     description: Which way the sounds are, straight ahead in the middle.
 
+  # ---- The arm's shake (D-065) ---------------------------------------------
+  # Not a lens: a picture arm_station's shake_view draws from the vibration
+  # sensor on the real arm (flashlight_driver's /station/vibration, from the
+  # flashlight's ESP32; docs/flashlight.md s11). Live only while that board
+  # answers, so on STANDBY while the arm is off. Not among the SIMULATION
+  # views: the twin has no sensor.
+  - id: shake
+    label: Arm shake
+    source: render
+    description: How hard the arm is shaking, from a sensor on it.
+
   # ---- Simulation views -------------------------------------------------
   # Cameras that exist only inside Gazebo, on the other side of the cameras
   # window's CAMERAS / SIMULATION switch. They are not stand-ins for hardware

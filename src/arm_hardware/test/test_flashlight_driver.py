@@ -10,13 +10,14 @@ reaches a live station.
 import base64
 import time
 
-from arm_hardware import flashlight_relay
+from arm_hardware import flashlight_driver, flashlight_relay
 from arm_hardware.flashlight_driver import (DOOR_ASK_S, DOOR_CLOSED,
                                             DOOR_OPEN, DOOR_STALE_S,
                                             DOOR_UNKNOWN, duty_for,
                                             FlashlightDriver, OFFLINE, ONLINE,
                                             parse_door, parse_light,
-                                            read_config)
+                                            parse_vib, read_config,
+                                            VIB_ASK_MS, VIB_WINDOW_S)
 from arm_hardware.magnet_driver import jetson_argv, MagnetDriver, relay_source
 from fake_flashlight import FakeFlashlight
 import pytest
@@ -50,6 +51,15 @@ class Driver:
             lambda msg: self.magnets.append(msg.data)
         self.doors = []
         self.node.door_pub.publish = lambda msg: self.doors.append(msg.data)
+        self.vibrations = []
+        if self.node.vib_pub is not None:
+            self.node.vib_pub.publish = \
+                lambda msg: self.vibrations.append(msg)
+
+    def windows(self):
+        """Every (low, high, mean) published, in order."""
+        return [w for msg in self.vibrations
+                for w in zip(msg.low_mv, msg.high_mv, msg.mean_mv)]
 
     def run_until(self, condition, timeout=5.0):
         end = time.monotonic() + timeout
@@ -439,3 +449,60 @@ def test_a_lost_link_makes_the_door_unknown(driver, board):
     driver.node.link.proc.kill()
     driver.run_until(lambda: driver.doors[-1] == DOOR_UNKNOWN)
     assert driver.states[-1] == OFFLINE
+
+
+def test_the_sensors_window_is_read_from_the_esp32s_words():
+    assert parse_vib('VIB 1549 1642 1586 20 7401') == (1549.0, 1642.0, 1586.0)
+    assert parse_vib('VIB END 7401') is None
+    assert parse_vib('VIB 1549 1642 1586 20') is None
+    assert parse_vib('VIB 1549 1642 -1 20 7401') is None
+    assert parse_vib('LIGHT 0 5') is None
+
+
+VIB_ASK = f'VIB {VIB_ASK_MS}'
+
+
+def test_the_sensor_is_asked_for_and_its_windows_published(driver, board):
+    """D-065: a VIB on the new link, and the board's windows on the topic."""
+    board.vibration = (100, 900, 500)
+    driver.run_until(lambda: (100.0, 900.0, 500.0) in driver.windows())
+    assert board.received.count(VIB_ASK) == 1
+    for msg in driver.vibrations:
+        assert msg.window_s == pytest.approx(VIB_WINDOW_S)
+        assert len(msg.low_mv) == len(msg.high_mv) == len(msg.mean_mv) > 0
+
+
+def test_the_sensor_is_asked_again_before_its_vib_ends(driver, board,
+                                                       monkeypatch):
+    monkeypatch.setattr(flashlight_driver, 'VIB_ASK_S', 0.3)
+    driver.run_until(lambda: board.received.count(VIB_ASK) >= 3)
+
+
+def test_a_board_that_restarts_is_asked_for_the_sensor_again(driver, board):
+    driver.run_until(lambda: board.streaming)
+    board.reboot()
+    assert not board.streaming
+    driver.run_until(lambda: board.received.count(VIB_ASK) == 2)
+    driver.run_until(lambda: board.streaming)
+
+
+def test_a_lost_link_asks_for_the_sensor_again_with_the_new_one(driver, board):
+    driver.run_until(lambda: board.received.count(VIB_ASK) == 1)
+    driver.node.link.proc.kill()
+    driver.run_until(lambda: board.received.count(VIB_ASK) == 2, timeout=10)
+
+
+def test_with_no_vibration_message_the_rest_still_works(ros, board,
+                                                        monkeypatch):
+    """An arm_interfaces built before D-065: no VIB, the light as ever."""
+    monkeypatch.setattr(flashlight_driver, 'Vibration', None)
+    live = Driver(backend='local', device=board.device)
+    try:
+        live.run_until(lambda: live.node.ready and live.node.sent is not None)
+        live.level(1.0)
+        live.run_until(lambda: board.level == 255)
+        assert live.node.vib_pub is None
+        assert not any(line.startswith('VIB') for line in board.received), \
+            board.received
+    finally:
+        live.close()
