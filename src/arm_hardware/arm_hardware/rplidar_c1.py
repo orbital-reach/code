@@ -341,9 +341,15 @@ def run_session(path, stopping, publish, log, now, stall_s=STALL_S,
 class RplidarC1(Node):
     """Publishes `scan` from one C1 until shut down."""
 
-    def __init__(self):
-        """Read parameters, then start the serial thread."""
-        super().__init__('rplidar_c1')
+    def __init__(self, **kwargs):
+        """
+        Read parameters, then start the serial thread.
+
+        `kwargs` go to Node: with the lidar on the arm's Jetson, lidar_remote
+        runs this in its own process, with the namespace and serial_port
+        given there (docs/lidar.md s18).
+        """
+        super().__init__('rplidar_c1', **kwargs)
         self.port = self.declare_parameter(
             'serial_port', '/dev/ttyUSB0').value
         self.frame_id = self.declare_parameter(

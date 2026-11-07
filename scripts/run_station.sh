@@ -181,6 +181,9 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   fi
   if [ "$ARM_HARDWARE" = mycobot ]; then
     echo "    end effector    : $ARM_END_EFFECTOR (the station's last choice, else ARM_END_EFFECTOR in ros.env)"
+    # Where the real lidar is plugged in (docs/lidar.md s18). Read by
+    # robot.launch.xml, with the lidar as the tool on the real arm.
+    echo "    real lidar      : ${ARM_LIDAR_ON:-jetson} (ARM_LIDAR_ON in ros.env: jetson, pi or none)"
     if [ -n "${ARM_PLUG_NODE:-}" ]; then
       echo "    arm power       : Matter plug node $ARM_PLUG_NODE (TURN ARM ON / OFF)"
     else

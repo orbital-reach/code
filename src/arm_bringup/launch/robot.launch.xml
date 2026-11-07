@@ -318,7 +318,9 @@
   <!-- The lidar tool setup (D-031): its slice view, cloud builder and its
        views, for as long as this stack runs. The description carries
        lidar_link, so no stopgap mount. Where the scans come from follows
-       the arm (D-054): the real lidar on the camera Pi for the real arm,
+       the arm (D-054): the real lidar for the real arm, plugged in where
+       ARM_LIDAR_ON (ros.env) says, jetson (the arm's own hub, since
+       2026-11-06) unless it says pi (the camera Pi's, docs/lidar.md s18),
        and for the arm on the screen the twin's simulated one, which sees
        the simulated scene where the screen arm is. Before D-054 the screen
        arm ran the real lidar too, and placed what the room looked like from
@@ -329,7 +331,7 @@
         output="screen" unless="$(equals $(var lidar_mount) none)"/>
   <include file="$(find-pkg-share arm_lidar)/launch/lidar_views.launch.xml"
            unless="$(equals $(var lidar_mount) none)">
-    <arg name="driver" value="$(eval '\'pi\' if \'$(var real_arm)\' == \'true\' else \'sim\'')"/>
+    <arg name="driver" value="$(eval '\'$(env ARM_LIDAR_ON jetson)\' if \'$(var real_arm)\' == \'true\' else \'sim\'')"/>
   </include>
 
   <!-- Camera source. usb or none here; the sim branch needs Gazebo running

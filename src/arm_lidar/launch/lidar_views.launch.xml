@@ -17,7 +17,8 @@
        Everything runs here, not on the camera Pi: a scan is a few
        kilobytes, a picture most of a megabyte, and the Pi is the box short
        of power. The station starts it with the lidar tool setup, mount
-       none and driver pi. By hand, with no lidar in the description:
+       none and driver jetson (or pi, by ARM_LIDAR_ON) on the real arm.
+       By hand, with no lidar in the description:
            ros2 launch arm_lidar lidar_views.launch.xml mount:=c1_flange_temp driver:=pi
        docs/lidar.md has the rest. -->
 
@@ -26,7 +27,7 @@
   <arg name="mount" default="none"
        description="Where the lidar is on the arm: a name in config/mounts.yaml, or none."/>
   <arg name="driver" default="none"
-       description="Where the scans come from: pi (lidar_remote runs the driver on the camera Pi over SSH), sim (the twin's simulated lidar, /lidar/sim/scan, D-054) or none (whatever publishes /lidar/scan)."/>
+       description="Where the scans come from: jetson (the lidar on the arm's Jetson; lidar_remote runs the driver here and its port over SSH, docs/lidar.md s18), pi (lidar_remote runs the driver on the camera Pi over SSH), sim (the twin's simulated lidar, /lidar/sim/scan, D-054) or none (whatever publishes /lidar/scan)."/>
 
   <!-- The simulated lidar publishes on its own topic, beside the real one's
        (arm.gazebo.xacro says why), so with driver sim everything here reads
@@ -56,9 +57,15 @@
   <node pkg="arm_lidar" exec="cloud_views" name="lidar_cloud_views"
         output="screen"/>
 
-  <!-- The driver on the camera Pi, run from here for as long as this
-       launch runs: closing it stops the lidar (lidar_remote.py). The
-       station passes driver pi with the lidar tool setup (D-031). -->
+  <!-- The real lidar's driver, run from here for as long as this launch
+       runs: closing it stops the lidar (lidar_remote.py). With driver
+       jetson it runs in lidar_remote itself, on the Jetson's port carried
+       over SSH; with driver pi, on the camera Pi. The station passes one
+       of them with the lidar tool setup on the real arm (D-031,
+       ARM_LIDAR_ON in robot.launch.xml). -->
   <node pkg="arm_lidar" exec="lidar_remote" name="lidar_remote"
-        output="screen" if="$(equals $(var driver) pi)"/>
+        output="screen"
+        if="$(eval '\'$(var driver)\' in (\'jetson\', \'pi\')')">
+    <param name="where" value="$(var driver)"/>
+  </node>
 </launch>

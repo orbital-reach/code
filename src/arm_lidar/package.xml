@@ -23,6 +23,9 @@
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>visualization_msgs</exec_depend>
+  <!-- lidar_remote runs rplidar_c1, and with the lidar on the arm's Jetson
+       its lidar_link and lidar_relay too (docs/lidar.md s18). -->
+  <exec_depend>arm_hardware</exec_depend>
 
   <export>
     <build_type>ament_python</build_type>

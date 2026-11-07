@@ -8,6 +8,7 @@ the station went away, so most of these are about stopping.
 """
 import importlib
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -143,3 +144,46 @@ def test_the_runner_stop_ends_a_running_driver(lr, tmp_path):
     runner.stop()
     assert any('got SIGTERM' in t for _, t in logs)
     assert not runner.thread.is_alive()
+
+
+# --- where the lidar is plugged in (docs/lidar.md s18) ----------------------
+
+SRC = PKG.parent
+ROBOT = SRC / 'arm_bringup' / 'launch' / 'robot.launch.xml'
+VIEWS = PKG / 'launch' / 'lidar_views.launch.xml'
+
+
+def launch_eval(quoted, **values):
+    """Run a launch file's $(eval '...') text as Python, with its $(...) filled in."""
+    assert quoted[0] == quoted[-1] == "'", quoted
+    expression = quoted[1:-1].replace("\\'", "'")      # launch's own quoting off
+    for name, value in values.items():
+        expression = expression.replace(name, value)
+    assert '$(' not in expression, expression
+    return eval(expression)
+
+
+def test_the_real_arm_takes_its_lidar_from_ARM_LIDAR_ON_and_jetson_unless_told():
+    args = re.findall(r'<arg name="driver" value="\$\(eval (.*?)\)"/>', ROBOT.read_text())
+    assert len(args) == 1, args
+    for env, real, want in (('jetson', 'true', 'jetson'), ('pi', 'true', 'pi'),
+                            ('jetson', 'false', 'sim'), ('pi', 'false', 'sim')):
+        got = launch_eval(args[0], **{'$(env ARM_LIDAR_ON jetson)': env,
+                                      '$(var real_arm)': real})
+        assert got == want, (env, real, got)
+    assert '$(env ARM_LIDAR_ON jetson)' in args[0]       # jetson when ros.env is silent
+
+
+def test_lidar_remote_runs_for_jetson_and_pi_and_is_told_which():
+    text = VIEWS.read_text()
+    node = text[text.index('exec="lidar_remote"'):]
+    node = node[:node.index('</node>')]
+    cond = re.findall(r'if="\$\(eval (.*?)\)"', node)
+    assert len(cond) == 1, node
+    for driver, runs in (('jetson', True), ('pi', True), ('sim', False), ('none', False)):
+        assert launch_eval(cond[0], **{'$(var driver)': driver}) is runs, driver
+    assert '<param name="where" value="$(var driver)"/>' in node
+
+
+def test_where_names_the_two_places(lr):
+    assert lr.WHERE == ('jetson', 'pi')

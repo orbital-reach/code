@@ -1,8 +1,17 @@
 #!/usr/bin/env python3
 """
-Run the lidar's driver on the camera Pi, from the station, for as long as this runs.
+Run the lidar's driver, wherever the lidar is plugged in, for as long as this runs.
 
-The lidar is plugged into the camera Pi, and the station decides when it is
+`where` says where that is (docs/lidar.md s18):
+
+    jetson  the arm's Jetson, since 2026-11-06, beside the flashlight's
+            ESP32. The Jetson has no ROS, so the driver runs HERE, in this
+            process, on a pty that arm_hardware's lidar_link joins to the
+            lidar's port over ssh. The lidar has power only while the arm
+            does. Everything below is about the Pi.
+    pi      the camera Pi's hub, where it was from 2026-10-12.
+
+The lidar was plugged into the camera Pi, and the station decides when it is
 wanted: with the lidar tool setup (D-031), and not otherwise. So this node,
 on the station host, owns the driver's lifetime the way camera_pi_power owns
 the Pi's power: the GUI never touches hardware or SSH (contracts invariant 5).
@@ -32,8 +41,12 @@ import sys
 import threading
 
 import rclpy
-from rclpy.executors import ExternalShutdownException
+from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
+from rclpy.parameter import Parameter
+
+# Where the lidar can be plugged in (docs/lidar.md s18).
+WHERE = ('jetson', 'pi')
 
 # The longest the driver may run on the Pi in one go, whatever happens to the
 # connection. A station session longer than this restarts it.
@@ -157,20 +170,59 @@ class Runner:
 
 
 class LidarRemote(Node):
-    """Keeps the lidar's driver running on the camera Pi while it runs."""
+    """Keeps the lidar's driver running while it runs, for either place."""
 
     def __init__(self):
         """Read parameters and start the driver."""
         super().__init__('lidar_remote')
+        where = self.declare_parameter('where', 'pi').value
+        if where not in WHERE:
+            raise ValueError('where must be one of %s, not %r'
+                             % (', '.join(WHERE), where))
+        # Empty: the lidar's usual port for `where`.
+        port = self.declare_parameter('serial_port', '').value
+        # The driver, when it runs in this process (where jetson).
+        self.driver = None
+        if where == 'jetson':
+            self._start_on_jetson(port or 'auto')
+            return
         host = self.declare_parameter('pi_host', '192.168.0.246').value
         user = self.declare_parameter('pi_user', 'orbitalreach').value
-        port = self.declare_parameter('serial_port', DEFAULT_PORT).value
         domain = int(os.environ.get('ROS_DOMAIN_ID', '0') or 0)
-        script = remote_script(driver_source(), domain, port)
+        script = remote_script(driver_source(), domain, port or DEFAULT_PORT)
         self.runner = Runner(ssh_command(user, host, script), self.log)
         self.get_logger().info('running the lidar driver on %s@%s, domain %d'
                                % (user, host, domain))
         self.runner.start()
+
+    def _start_on_jetson(self, device):
+        """Join the Jetson's lidar to a pty; run the driver once it answers."""
+        from arm_hardware.lidar_link import JetsonLink, relay_argv
+        host = self.declare_parameter(
+            'jetson_host', os.environ.get('MYCOBOT_HOST', '')).value
+        user = self.declare_parameter('jetson_user', 'er').value
+        if not host:
+            raise RuntimeError('no MYCOBOT_HOST (ros.env) says where the '
+                               "arm's Jetson is")
+        self.runner = JetsonLink(relay_argv(user, host, device), self.log)
+        self.get_logger().info('the lidar on %s@%s (%s), its driver here on %s'
+                               % (user, host, device, self.runner.path))
+        self.runner.start()
+        # Not before: a driver started first asked a link that was not up
+        # yet, and logged "no reply" at every start (2026-11-07).
+        self.ready_timer = self.create_timer(0.2, self._start_driver)
+
+    def _start_driver(self):
+        """Start the driver, on the link's pty, once its relay is ready."""
+        if not self.runner.ready.is_set() or self.driver is not None:
+            return
+        from arm_hardware.rplidar_c1 import RplidarC1
+        self.ready_timer.cancel()
+        self.driver = RplidarC1(
+            namespace='lidar',
+            parameter_overrides=[Parameter('serial_port', value=self.runner.path)])
+        if self.executor is not None:
+            self.executor.add_node(self.driver)
 
     def log(self, level, text):
         """
@@ -188,14 +240,22 @@ class LidarRemote(Node):
 
 
 def main(args=None):
-    """Spin until shut down, then stop the driver on the Pi."""
+    """Spin until shut down, then stop the driver, wherever it runs."""
     rclpy.init(args=args if args is not None else sys.argv)
     node = LidarRemote()
+    # With where jetson, the driver joins this executor once its link is up.
+    executor = SingleThreadedExecutor()
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
+        # The driver first: it sends the lidar STOP on its way out, and
+        # needs the link for that. Then the link, whose relay sends STOP too.
+        if node.driver is not None:
+            node.driver.shut()
+            node.driver.destroy_node()
         node.runner.stop()
         node.destroy_node()
         if rclpy.ok():

@@ -23,6 +23,10 @@
 > Section 12, "Paused at the start" (2026-11-05): the cloud starts paused
 > until Record scan; the twin's start-up swing it answers is worked out
 > from code and logs, **not measured**.
+> Section 18 (2026-11-06): the lidar on the arm's Jetson, beside the
+> flashlight's ESP32, read through a relay piped over ssh. Measured with
+> scratch scripts and the installed `lidar_remote`; **not yet run from the
+> icon.**
 
 A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
 around a single flat circle, ten times a second. It is here to try an idea
@@ -33,19 +37,22 @@ enclosure and build up a 3D picture of it.
 
 | | |
 |---|---|
-| Plugged into | camera Pi, powered camera hub, second chip port 4 (`usb-0:1.1.4.4`) |
-| Device | `/dev/ttyUSB0` today; bind by `/dev/serial/by-path/...1.1.4.4:1.0-port0` |
+| Plugged into | the arm's Jetson, port 2 of the strip that powers the flashlight's ESP32 (`1-2.3.2`), since 2026-11-06 (s18). Before: camera Pi, powered camera hub, second chip port 4 (`usb-0:1.1.4.4`), and `ARM_LIDAR_ON=pi` uses it again |
+| Device | on the Jetson, the one `usb-Silicon_Labs_CP2102N_*` in `/dev/serial/by-id` (s18); on the Pi, `/dev/serial/by-path/...1.1.4.4:1.0-port0` |
 | Driver | **ours**: `arm_hardware`'s `rplidar_c1` (Python). The apt one cannot scan a C1 |
-| Run it | `ros2 launch arm_hardware lidar.launch.xml` (nothing starts it automatically) |
+| Run it | the station, with Lidar as the TOOL on the real arm (`lidar_remote`, s11, s18); by hand on the Pi, `ros2 launch arm_hardware lidar.launch.xml` |
 | Publishes | `/lidar/scan`, `sensor_msgs/LaserScan`, frame `lidar_link`, 360 beams |
 | Which way | the arrow on its lid is forward (0°, +x), its left is +90°; the cord is behind |
-| Measured | 10.13 Hz, every revolution; node 14.5% of one Pi core |
+| Measured | on the Pi 10.13 Hz, every revolution, node 14.5% of one Pi core; on the Jetson 10.05 Hz, every revolution, its relay about 3% of one Jetson core (s18) |
 | On screen | camera `lidar` ("Lidar" tile): `ros2 launch arm_lidar lidar_views.launch.xml` on the station host, D-029; since D-054 on the cameras window's LIDAR side, with the cloud from five places (s12) |
 | Scanning | Manual, Semi-auto (the old Step & scan) or Automatic, in the ARM VIEW's SCAN OPTIONS menu (LIDAR until 2026-11-02, s16); Automatic is teleop's SCAN (s12, D-054) |
 | Simulated | the twin's `gpu_lidar`, `/lidar/sim/scan`, 10.00 Hz, 360 beams; the screen arm scans with it (s12); turned 180 deg until 2026-11-02 (s15) |
 | Beams | a see-through fan and 36 rays from the lidar to its returns, in the ARM VIEW, `/lidar/beams` (s13) |
 
 ## 1. Power and the hub
+
+**Since 2026-11-06 the lidar is on the arm's Jetson (s18).** This
+section is the camera Pi's hub, where it was.
 
 On the hub's second chip, port 4. The hub is self-powered, so the lidar draws
 from the hub's brick, not the Pi's (`camera-pipeline.md` section 8).
@@ -1259,3 +1266,156 @@ skipped; `arm_gazebo` 281; `arm_station`'s `test_blocks.py` 119.
   icon: the paused start has run only in unit tests.
 - How often the station restarts a twin under a running stack, which the
   paused start does not cover.
+
+## 18. On the arm's Jetson (2026-11-06)
+
+**Where it is now.** The user, 2026-11-06: "i plugged lidar into 2nd port of
+usb strip powering flashlight esp32. can we make that be the place where it
+plugs in?" The strip is a hub on the arm's Jetson, "self powered like the
+camera one" (the user). Read on the Jetson over ssh, read only:
+
+| | |
+|---|---|
+| The strip | Genesys `05e3:0610` at `1-2.3`, on the Jetson's VIA hub (`2109:2817`, `1-2`); a second `05e3:0610` on its port 4 (`1-2.3.4`). `bmAttributes` `e0`, which says self-powered |
+| The lidar | `1-2.3.2`: CP2102N, serial `a2621b78ed31f111ac6e8d5f30d20014`, `/dev/ttyUSB1`, `root dialout`, and `er` is in `dialout` |
+| The flashlight's ESP32 | `1-2.3.1`: CP2102, serial `0001`, `/dev/ttyUSB0` |
+| by-id names | `usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_a2621b78ed31f111ac6e8d5f30d20014-if00-port0` and `usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0` |
+
+The user's "2nd port" is the kernel's port 2 of the strip's first chip; what
+the strip's own labels call its other sockets was not read. The Jetson's
+kernel log has no line after the lidar's attach, through every run below.
+
+**How it is read.** The Jetson has no ROS (its `/usr/bin/python3` is 3.8.10,
+with pyserial 3.4), so the driver cannot run there as it does on the Pi:
+
+    rplidar_c1 <-> pty <-> lidar_link <-> ssh <-> lidar_relay <-> /dev/ttyUSB1
+    (on the station, in lidar_remote's own process)                (the Jetson)
+
+- `arm_hardware/lidar_relay.py` is piped over ssh as the flashlight's relay
+  is, writes nothing there, and passes bytes both ways without reading them.
+  It finds the lidar as the one `usb-Silicon_Labs_CP2102N_*` in
+  `/dev/serial/by-id`, which the ESP32's CP2102 does not match, so another
+  socket on the Jetson should do as well (only port 2 tried). It sends the
+  lidar STOP on every way out, as the driver does on its own.
+- `arm_hardware/lidar_link.py` makes a raw pty (a new one echoes, and an
+  echo would go back to the lidar as a request), keeps the relay running
+  (again every 5 s while ssh fails, the reason logged once) and passes bytes.
+- `lidar_remote` with `where` jetson runs the unchanged driver in its own
+  process on that pty, once the relay has first said READY.
+- `robot.launch.xml` takes the real arm's `driver` from `ARM_LIDAR_ON` in
+  `ros.env`: `jetson`, which no line means too; `pi`, the camera Pi as in
+  s1-s5; `none`, no real lidar. The screen arm keeps the twin's (s12).
+  `run_station.sh --check` prints it as `real lidar`. The station host's
+  `ros.env` says `jetson` since 2026-11-07.
+
+**What it costs.** The lidar has power only while the arm does: the strip
+is on the arm's plug. So there are no real scans with the arm off, which is
+also when there is nothing for them to place. Scans are stamped on the
+station host, not the Jetson, whose clock read Jun 17 on 2026-11-06.
+
+**What it would have broken.** The flashlight's relay, with `device =
+"auto"`, takes the one `usb-Silicon_Labs_CP210*` and refuses two
+(`flashlight.md` s7), so with the lidar beside it the next station start
+would have left the light, the magnet and the door unanswered. That is from
+its code; it was not seen. `flashlight.toml` on the station host names the
+ESP32's by-id path since 2026-11-07, and the driver's own reader takes it.
+Not yet run with the station.
+
+### Evidence (2026-11-07, the station closed, the arm on and still)
+
+Scratch scripts on the station host; nothing moved the arm. First the
+driver's session code (`run_session`) read the lidar through the link, in
+20 s windows:
+
+| | as first written | with `BATCH_S` 0.02 |
+|---|---|---|
+| revolutions | 201 in 20.00 s = 10.05 Hz | 201 in 20.00 s = 10.05 Hz |
+| gap min / median / max | 0.096 / 0.100 / 0.103 s | 0.081 / 0.105 / 0.112 s |
+| samples a revolution, min / median / max | 476 / 508 / 520 | 448 / 508 / 532 |
+| finite beams of 360, min / median / max | 269 / 320 / 337 | 312 / 327 / 341 |
+| bytes the link dropped | 0 | 0 |
+| the relay's CPU on the Jetson | 300 ticks, 3.0 s | 62 ticks, 0.62 s |
+
+The CPU is `utime` + `stime` from the relay's `/proc/<pid>/stat`, at 100
+ticks a second, read over ssh just before and just after each window. 3.0 s
+in 20 s is about 15% of one of the Jetson's four cores, and 0.62 s about 3%:
+the first relay woke for every few bytes, hence `BATCH_S`. The Pi gave
+"about 444" samples a revolution (s2); 508 here is unexplained.
+
+Then the installed `lidar_remote`, `where:=jetson`, on a private domain (93,
+localhost only), with a listener on `/lidar/scan`, after the fixes below:
+
+- 121 scans in 12.0 s (10.08 Hz), frame `lidar_link`, 360 beams,
+  `angle_min` -3.1416, finite beams 300 / 324 / 335. Its log held three INFO
+  lines: the link, `LIDAR RELAY READY`, and the lidar's model and health
+  GOOD. SIGINT: exit 0, and no python3 left on the Jetson.
+- In the run before the fixes, the node took 13 ticks of the station host's
+  CPU in 5.01 s, about 2.6% of one core. Not measured after them.
+- With `jetson_host:=192.0.2.1`, where nothing answers, for 18 s: one WARN,
+  no driver started, exit 0:
+
+  ```
+  [lidar_remote]: jetson: ssh: connect to host 192.0.2.1 port 22: Connection timed out
+  ```
+
+- A fresh relay that sent nothing read 0 bytes in 2 s, after the second
+  window and after the last node run: the lidar was not left scanning. A
+  scan left running sent 35,968 bytes in 3.5 s on the Pi (s2).
+
+Tests, from `src/`, snap env stripped: `arm_hardware` 293 passed, 1
+skipped; `arm_lidar` 125 passed, 1 skipped. Negative controls in a copy,
+the unbroken copy run first (22 and 3 passed): the pty left echoing; no STOP
+from the relay on its way out (6 failed); ssh in the node's session;
+`ready` never set; `auto` matching the ESP32's CP2102 too; the real arm
+defaulting to `pi`; and `lidar_remote` never told `where`. Each failed a
+test.
+
+### Lessons (s18)
+
+- **An edit after the build, once more** (CLAUDE.md's copy-install row).
+  `lidar_link.py` changed after `arm_hardware` was built, and the
+  symlink-installed `lidar_remote` imported the installed copy. `arm_lidar`
+  is symlinked and `arm_hardware` copied, so half of one change was live:
+
+  ```
+  AttributeError: 'JetsonLink' object has no attribute 'ready'
+  ```
+
+  Rebuilt, and `diff -q` of each changed file against `install/` before the
+  next run. The crash path cleaned up: no python3 was left on the Jetson.
+- **`timeout(1)` signals the whole process group, not just its child.**
+  `timeout -s INT 30 lidar_remote` reached ssh too, which died at once,
+  before the driver's STOP had crossed:
+
+  ```
+  [lidar_remote] lost the lidar relay on the Jetson (exit 255); trying again every 5 s
+  ```
+
+  The relay's own STOP, on its stdin closing, covered it. Ctrl-C in a
+  terminal does the same. ssh now starts in a session of its own
+  (`start_new_session`), and the next run shut down in order.
+- **A driver started before its link asked into nothing.** The first run's
+  driver started with the node, 0.7 s before the relay said READY, and
+  logged `no reply within 1.0 s; retrying in 1 s` at every start. It now
+  starts on the link's first READY, which also keeps it quiet while the arm
+  is off.
+- **Passing bytes along in Python is not free on the Jetson.** About 25 KB
+  a second (508 samples of 5 bytes, ten times a second) took 15% of a core;
+  a 20 ms wait after each read brought it to 3%. Measure the cheap-looking
+  part on the machine that runs it.
+- **A negative control "caught" by pytest's exit 4.** The control script
+  ran `arm_lidar`'s test file from `arm_bringup`'s folder and printed CAUGHT
+  for `no tests ran in 0.00s`. Run again from the right folder, it failed a
+  test. A catch is a failed test: read the line, not the exit code.
+
+### Unknown, 2026-11-07 (s18)
+
+- Whether the lidar's relay slows the arm's own relay (`jetson_relay.py`)
+  on the same Jetson: the arm's stack was not running.
+- The station from the icon with Lidar as the TOOL on the real arm, and the
+  flashlight's driver with the ESP32's port named: neither run.
+- The first relay after the arm is switched on, with the Jetson booting and
+  the lidar just powered.
+- The strip's brick, and what the lidar and the ESP32 draw from it.
+- Another socket on the strip: only port 2 tried.
+- Why 508 samples a revolution here and about 444 on the Pi.

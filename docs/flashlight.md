@@ -220,6 +220,13 @@ changes until it is taken away and put up again.
   names are the same (both `..._0001-if00-port0`), so `device` would have to
   be a `/dev/serial/by-path` name. Only matters if the magnet's new board
   shares a machine with this one.
+  **It matters since 2026-11-06**: the lidar's own adapter, a CP2102N, is
+  on the Jetson's hub beside this board (`lidar.md` s18), so `auto` would
+  refuse. There the two by-id names differ (`..._CP2102N_..._a2621b78...`
+  and `..._CP2102_..._0001`), and `flashlight.toml` on the station host
+  names the ESP32's since 2026-11-07. Not yet run with the station. The
+  ESP32 is now at `1-2.3.1`, port 1 of a Genesys hub (the strip), not
+  section 2's `1-2.2`.
 - **Superseded 2026-11-05 (D-058):** the board carries both now, through
   one relay (`electromagnet.md` s10). What this said:
   **The magnet and the flashlight on this board together:** not possible
