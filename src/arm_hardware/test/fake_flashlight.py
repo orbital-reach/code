@@ -10,7 +10,9 @@ flashlight_driver can be tested with no board. `device` is the path to open.
 `door=None` is a board whose firmware has no door: it says nothing about one.
 
 It is a model of firmware/flashlight/src/main.cpp, not that code: a change
-to the firmware's protocol has to be made here too.
+to the firmware's protocol has to be made here too. VIB, the vibration
+sensor's trial command (docs/flashlight.md s11), is not modelled: the relay
+never sends it.
 """
 import os
 import re

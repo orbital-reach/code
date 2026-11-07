@@ -42,6 +42,16 @@
 // door's magnet is beside it, a shut door reads LOW, and an open door and a
 // cut wire both read HIGH, OPEN. A reading counts once it has held for
 // DOOR_SETTLE_MS, so the contacts' bounce is not reported.
+//
+// A vibration sensor, on trial (2026-11-07): a Phidgets 1104 powered from
+// VIN, its output through 10k to GPIO34 (D34) and 15k from there to GND, so
+// its 0-5 V reach the pin as 0-3 V. Nothing in the station asks for it yet.
+//
+//   VIB <ms>    for <ms> (1 to 60000), read D34 every VIB_SAMPLE_US, and
+//               every VIB_WINDOW_MS say "VIB <min> <max> <mean> <n> <ms>":
+//               the window's lowest, highest and mean reading in mV, and
+//               how many readings it took. Then "VIB END <ms>". A new VIB
+//               starts over.
 #include <Arduino.h>
 
 const int LIGHT_PIN = 27;
@@ -53,6 +63,10 @@ const int PWM_HZ = 20000;
 const int PWM_BITS = 8;
 const size_t MAX_LINE = 24;   // longer than any command; a longer line is junk
 const long MAX_REVERSE_MS = 5000;
+const int VIB_PIN = 34;
+const unsigned long VIB_SAMPLE_US = 500;
+const unsigned long VIB_WINDOW_MS = 10;
+const long MAX_VIB_MS = 60000;
 
 const int MAGNET_OFF = 0, MAGNET_ON = 1, MAGNET_REVERSE = 2;
 
@@ -65,6 +79,11 @@ unsigned long doorSince = 0;  // when doorReading last changed
 char line[MAX_LINE + 1];
 size_t lineLength = 0;
 bool lineTooLong = false;
+bool vibOn = false;
+unsigned long vibUntil = 0;       // millis()
+unsigned long vibWindowEnd = 0;   // millis()
+unsigned long vibNextSample = 0;  // micros()
+uint32_t vibMin, vibMax, vibSum, vibCount;
 
 void setLevel(int value) {
   level = value;
@@ -122,6 +141,46 @@ void watchDoor() {
   }
 }
 
+void startVibWindow() {
+  vibMin = UINT32_MAX;
+  vibMax = 0;
+  vibSum = 0;
+  vibCount = 0;
+  vibWindowEnd = millis() + VIB_WINDOW_MS;
+}
+
+// Read D34 on time while a VIB runs, and say each window as it closes.
+void watchVibration() {
+  if (!vibOn) {
+    return;
+  }
+  unsigned long now = micros();
+  if ((long)(now - vibNextSample) >= 0) {
+    vibNextSample += VIB_SAMPLE_US;
+    if ((long)(now - vibNextSample) >= 0) {
+      vibNextSample = now + VIB_SAMPLE_US;  // fell a whole step behind
+    }
+    uint32_t mv = analogReadMilliVolts(VIB_PIN);
+    vibMin = min(vibMin, mv);
+    vibMax = max(vibMax, mv);
+    vibSum += mv;
+    vibCount++;
+  }
+  if ((long)(millis() - vibWindowEnd) >= 0) {
+    if (vibCount > 0) {
+      Serial.printf("VIB %u %u %u %u %lu\n", vibMin, vibMax,
+                    vibSum / vibCount, vibCount, millis());
+    }
+    if ((long)(millis() - vibUntil) >= 0) {
+      vibOn = false;
+      Serial.print("VIB END ");
+      Serial.println(millis());
+    } else {
+      startVibWindow();
+    }
+  }
+}
+
 // `prefix`, then 1 to maxDigits digits making lowest..highest; anything else
 // is not ours.
 bool parseNumber(const char *command, const char *prefix, size_t maxDigits,
@@ -171,6 +230,11 @@ void handle(const char *command) {
     reportDoor();
   } else if (strcmp(command, "DOOR") == 0) {
     reportDoor();
+  } else if (parseNumber(command, "VIB ", 5, 1, MAX_VIB_MS, &value)) {
+    vibOn = true;
+    vibUntil = millis() + (unsigned long)value;
+    vibNextSample = micros();
+    startVibWindow();
   }
   // Anything else is not ours: say nothing, change nothing.
 }
@@ -186,6 +250,7 @@ void setup() {
   delay(DOOR_SETTLE_MS);  // the pull-up charges the door's wire first
   doorOpen = doorReading = readDoor();
   doorSince = millis();
+  analogSetPinAttenuation(VIB_PIN, ADC_11db);  // the 0-3 V range
   Serial.begin(115200);
   Serial.println("FLASHLIGHT BOOT");
   report();
@@ -195,6 +260,7 @@ void setup() {
 
 void loop() {
   watchDoor();
+  watchVibration();
   // A reverse ends here, by this board's own clock, whatever the link does.
   if (magnet == MAGNET_REVERSE && (long)(millis() - reverseUntil) >= 0) {
     setMagnet(MAGNET_OFF);

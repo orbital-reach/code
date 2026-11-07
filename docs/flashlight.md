@@ -13,6 +13,8 @@
 > **2026-11-06: and reads the enclosure door's switch (D-061)**: section 10.
 > The door seen from the real board on the OptiPlex's USB, through the
 > repo's relay and the installed driver; not yet seen in the GUI.
+> **2026-11-07: a vibration sensor on D34, on trial**: section 11. Read on
+> the bench only; nothing in the station asks for it.
 > Decision: D-056 in `station-decisions.md`.
 
 ## 0. Switching it on
@@ -123,13 +125,15 @@ OptiPlex, at 115200 as for the magnet. Serial at 115200, one line each way:
 | `STATE` | all three lines, `LIGHT`, `MAGNET` and `DOOR`, changing nothing |
 | `DOOR` | `DOOR OPEN <ms>` or `DOOR CLOSED <ms>` (D-061, since 2026-11-06; section 10) |
 | (the door moving) | the same line, unasked, once a new reading has held 50 ms |
+| `VIB <1-60000>` | every 10 ms for that many ms, `VIB <min> <max> <mean> <n> <ms>` (mV, and the readings taken), then `VIB END <ms>`. A trial, section 11: the relay neither sends it nor passes its lines |
 | anything else | nothing: ModemManager may probe a new port with `AT` |
 | (at start) | `FLASHLIGHT BOOT`, then `LIGHT 0 <ms>`, `MAGNET OFF <ms>` and the door's line |
 
 20 kHz, 8 bits, on GPIO27. GPIO25 and 26 are the magnet's L298N inputs,
 IN1 and IN2 (D-058, `electromagnet.md` s10): IN1 high is ON, and IN2 is
 held low. Until 2026-11-05 both were held low. GPIO33 (D33) reads the
-door's switch (D-061, section 10).
+door's switch (D-061, section 10), and GPIO34 (D34) a vibration sensor on
+trial (section 11).
 
 **Flashed 2026-11-02, on the OptiPlex, on the second try** (the first:
 section 9), all four regions' hashes verified. Then the repo's relay, run on
@@ -467,3 +471,66 @@ second reader got each of its four changes. So the driver asks every
 second as well, and a lost line costs at most about a second. If it happens
 again, send STATE at once, read the board's uptime, and ask whether anyone
 touched the door.
+
+## 11. A vibration sensor, on trial (2026-11-07)
+
+A teammate's Phidgets 1104, a buffered piezo vibration sensor, for a view
+of the arm's shake as it moves. The user asked whether this board could
+read it. **Read on the bench only. Nothing in the station asks for it, and
+the relay neither sends `VIB` (its `COMMAND` pattern) nor passes `VIB`
+lines back (`pass_answers`).**
+
+Wiring, as given to the user, who then said "i think sensor is wired
+correctly". The resistor values fitted were not read back.
+
+| # | From | To |
+|---|---|---|
+| 1 | sensor +5V | ESP32 **VIN** |
+| 2 | sensor GND | ESP32 **GND** |
+| 3 | sensor signal | 10 kOhm, then **D34** |
+| 4 | **D34** | 15 kOhm, then **GND** |
+
+Why: Phidgets' Analog Input Guide gives its sensor ports as +5 V, ground
+and a data line, and the 1104's user guide says a voltage ratio of 0.5
+"roughly corresponds to 0g", so it rests near half its supply and swings
+both ways. The divider makes 5 V into 3.0 V (arithmetic). D34 is
+input-only, so nothing can drive it. The 1104's guide does not give its
+supply range, its part, or its frequency response. The wire colours given
+to the user (red 5 V, black GND, white signal) were from memory, not found
+on Phidgets' site.
+
+**Firmware:** `VIB <ms>` reads D34 with `analogReadMilliVolts` at 11 dB,
+every 500 us, and says each 10 ms window's lowest, highest and mean reading
+(section 3). Summaries rather than every reading: 100 lines a second of
+about 30 bytes is about a quarter of the 115200 link (arithmetic), which
+the light, magnet and door share.
+
+### Evidence (2026-11-07, the board on the OptiPlex's USB, the station closed)
+
+Read with a scratch script that opens the port leaving DTR and RTS alone
+and drains until quiet (section 10's way).
+
+- Before flashing, STATE: `LIGHT 0 144061`, `MAGNET OFF 144062`,
+  `DOOR OPEN 144062`.
+- Flashed on the first try, all four regions' hashes verified, MAC
+  `88:57:21:b3:5c:84`. The first open after flashing drained 0 bytes,
+  unlike section 9's burst; STATE's uptime was 7151 ms.
+- `VIB 3000`, the user not asked to keep still: 300 windows, 5,999
+  readings, lowest 1540 mV, highest 1667 mV, mean of the window means
+  1590 mV. Through 10k and 15k that is 2.65 V at the sensor (arithmetic;
+  VIN not measured).
+- Taps, a 120 s recording from 01:14:58: the user tapped "a bunch", not
+  the sequence asked for, so which burst is which tap is not known. 12,001
+  windows, 240,018 readings (20 a window, 19 in two). A window's spread
+  (highest - lowest): median 71 mV, 99th percentile 658 mV. 18 bursts of
+  windows spread 300 mV or more, all between 24.3 s and 73.0 s: nine
+  0.5-1 s long, eight shorter, one 3.5 s. Lowest reading 142 mV, in 40
+  windows and never below: the reading's floor, so hard taps clipped there. Highest
+  3082 mV, not a repeated value, so whether the top clipped is not known.
+- After, STATE: `LIGHT 0 186892`, the uptime unbroken since the flash.
+
+**Not known:** whether the arm's jitter (`mycobot_bridge`'s default write
+rate is 25 Hz) shows above the 71 mV resting spread;
+whether that spread is the sensor's or the ESP32's ADC's; where on the arm
+to mount it. The next test is the sensor on the arm while it moves, which
+needs the user's go-ahead first (CLAUDE.md).
