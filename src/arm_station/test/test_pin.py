@@ -7,7 +7,11 @@ tests at the bottom put the refusal back, one protected action at a time, and
 check that action then does nothing at all.
 """
 from pathlib import Path
+import re
 
+from PyQt5.QtCore import Qt
+from PyQt5.QtTest import QTest
+from PyQt5.QtWidgets import QApplication
 import pytest
 import yaml
 
@@ -17,7 +21,7 @@ from arm_station.control.contract import JoyContract
 from arm_station.missions import model
 from arm_station.missions.store import MissionStore
 from arm_station.power import arm_sequence as arm
-from arm_station.ui import pin_dialog
+from arm_station.ui import pin_dialog, theme
 from arm_station.ui.pin_dialog import CHANGE, ENTER, PinDialog, SET
 
 TELEOP_CONTRACT = (Path(__file__).resolve().parents[2]
@@ -145,6 +149,96 @@ def test_with_no_pin_set_the_first_protected_action_asks_to_choose_one():
     assert pin_dialog.require_mode() == SET
     pins.set_pin('AB12')
     assert pin_dialog.require_mode() == ENTER
+
+
+# --- the dialog, typed into the way a person does (2026-11-09) ---------------
+# The tests above call submit() and never press a key, so none of them saw a
+# new PIN that could not be set from the keyboard, or by clicking OK.
+
+@pytest.fixture
+def shown(qapp):
+    """Show a dialog with the cursor in its first box; close it afterwards."""
+    dialogs = []
+
+    def show(dialog):
+        dialogs.append(dialog)
+        dialog.show()
+        dialog.activateWindow()
+        QApplication.setActiveWindow(dialog)
+        first = dialog.current if dialog.current is not None else dialog.new
+        first.setFocus()
+        qapp.processEvents()
+        assert QApplication.focusWidget() is first
+        return dialog
+    yield show
+    for dialog in dialogs:
+        dialog.close()
+
+
+def type_and_enter(qapp, text):
+    """Type `text` wherever the cursor is, then press Enter."""
+    QTest.keyClicks(QApplication.focusWidget(), text)
+    QTest.keyClick(QApplication.focusWidget(), Qt.Key_Return)
+    qapp.processEvents()
+
+
+def test_enter_after_each_box_chooses_the_first_pin(qapp, shown):
+    dialog = shown(PinDialog(SET))
+    type_and_enter(qapp, 'cd34')
+    assert QApplication.focusWidget() is dialog.again and not pins.has_pin()
+    type_and_enter(qapp, 'CD34')
+    assert dialog.result() == dialog.Accepted and pins.check_pin('CD34')
+
+
+def test_enter_after_each_box_changes_the_pin(qapp, shown):
+    pins.set_pin('AB12')
+    dialog = shown(PinDialog(CHANGE))
+    for pin in ('AB12', 'CD34', 'CD34'):
+        type_and_enter(qapp, pin)
+    assert dialog.result() == dialog.Accepted
+    assert pins.check_pin('CD34') and not pins.check_pin('AB12')
+
+
+def test_one_enter_is_one_submit(qapp, shown, monkeypatch):
+    submits = []
+    monkeypatch.setattr(PinDialog, 'submit', lambda self: submits.append(1))
+    dialog = shown(PinDialog(SET))
+    dialog.new.setText('CD34')
+    dialog.again.setText('CD34')
+    dialog.again.setFocus()
+    QTest.keyClick(dialog.again, Qt.Key_Return)
+    assert submits == [1]
+
+
+def test_ok_before_the_second_box_points_to_it_and_keeps_the_first(qapp, shown):
+    dialog = shown(PinDialog(SET))
+    QTest.keyClicks(dialog.new, 'CD34')
+    QTest.mouseClick(dialog.ok_button, Qt.LeftButton)
+    assert dialog.message.text() == pin_dialog.AGAIN and not pins.has_pin()
+    assert dialog.new.text() == 'CD34'
+    assert QApplication.focusWidget() is dialog.again
+    QTest.keyClicks(QApplication.focusWidget(), 'CD34')
+    QTest.mouseClick(dialog.ok_button, Qt.LeftButton)
+    assert dialog.result() == dialog.Accepted and pins.check_pin('CD34')
+
+
+def test_two_different_new_pins_start_both_boxes_over(qapp, shown):
+    dialog = shown(PinDialog(SET))
+    type_and_enter(qapp, 'CD34')
+    type_and_enter(qapp, 'CD35')
+    assert dialog.message.text() == pin_dialog.MISMATCH and not pins.has_pin()
+    assert (dialog.new.text(), dialog.again.text()) == ('', '')
+    assert QApplication.focusWidget() is dialog.new
+    type_and_enter(qapp, 'CD34')
+    type_and_enter(qapp, 'CD34')
+    assert dialog.result() == dialog.Accepted and pins.check_pin('CD34')
+
+
+def test_every_pin_box_has_a_border_with_or_without_the_cursor():
+    qss = theme.load_stylesheet()
+    rule = re.search(r'QLineEdit#pinField\s*\{([^}]*)\}', qss)
+    assert rule is not None
+    assert re.search(r'border:\s*1px solid', rule.group(1)), rule.group(1)
 
 
 # --- every protected action stops at a refused PIN --------------------------

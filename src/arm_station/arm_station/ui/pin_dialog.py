@@ -19,6 +19,7 @@ With no PIN set yet, `require` asks for one to be chosen instead: whoever is
 setting the station up is the grown-up it is for.
 """
 
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit,
                              QPushButton, QVBoxLayout)
 
@@ -35,11 +36,20 @@ SET_PROMPT = ('No station PIN is set yet. Choose one to {what}: '
 CHANGE_PROMPT = 'Enter the current PIN, then the new one twice.'
 WRONG = 'That is not the PIN. Try again.'
 INVALID = 'A PIN is 4 letters or numbers.'
-MISMATCH = 'The two new PINs are different.'
+AGAIN = 'Now type the new PIN again, in the box below it.'
+MISMATCH = ('The two new PINs are different. Type the new PIN in both '
+            'boxes again.')
 
 
 class PinDialog(QDialog):
-    """Enter, choose or change the PIN. submit() does the checking."""
+    """
+    Enter, choose or change the PIN. submit() does the checking.
+
+    Enter moves the cursor to the next empty box, and submits once every box
+    is filled. It used to submit from any box, and twice at that (the box's
+    returnPressed and then the dialog's default button), so typing a new PIN
+    and pressing Enter never reached the second box (2026-11-09).
+    """
 
     def __init__(self, mode, what='', parent=None, config_home=None):
         """Build the fields `mode` needs; show nothing yet."""
@@ -65,7 +75,6 @@ class PinDialog(QDialog):
             box.setEchoMode(QLineEdit.Password)
             box.setMaxLength(pins.PIN_LENGTH)
             box.setPlaceholderText(placeholder)
-            box.returnPressed.connect(self.submit)
             layout.addWidget(box)
             return box
 
@@ -93,6 +102,21 @@ class PinDialog(QDialog):
         box.clear()
         box.setFocus()
 
+    def boxes(self) -> list:
+        """Return the PIN boxes this dialog shows, top to bottom."""
+        return [b for b in (self.current, self.new, self.again) if b is not None]
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        """Enter: on to the next empty box, or submit when none is left."""
+        if event.key() not in (Qt.Key_Return, Qt.Key_Enter):
+            super().keyPressEvent(event)
+            return
+        empty = [b for b in self.boxes() if not b.text()]
+        if empty and self.focusWidget() not in empty:
+            empty[0].setFocus()
+        else:
+            self.submit()
+
     def submit(self) -> None:
         """Check what was typed; accept, or say what is wrong and stay."""
         if self.current is not None and not pins.check_pin(
@@ -102,6 +126,11 @@ class PinDialog(QDialog):
         if self.new is not None:
             if pins.normalise(self.new.text()) is None:
                 self._refuse(INVALID, self.new)
+                return
+            if not self.again.text():
+                # Not a mismatch: the second box has not been reached yet.
+                self.message.setText(AGAIN)
+                self.again.setFocus()
                 return
             if pins.normalise(self.new.text()) != pins.normalise(self.again.text()):
                 self.again.clear()
