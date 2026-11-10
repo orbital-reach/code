@@ -16,6 +16,9 @@
 > **2026-11-07: a vibration sensor on D34 (D-065)**: section 11. Read on
 > the bench; since D-065 the driver streams it to the ARM SHAKE camera
 > tile, tested against a fake board, not yet seen in the station.
+> **2026-11-10: on the arm**: section 11, "On the arm". The arm's motion
+> does not show; firm taps do. Three ways on (a bump line in the MISSION
+> LOG, recording the hum, a BNO055), none built.
 > Decision: D-056 in `station-decisions.md`.
 
 ## 0. Switching it on
@@ -622,3 +625,149 @@ the swing at that moment.
 - **Text drawn with anti-aliasing has no pixel of its exact colour**: a
   test looking for the amber of "No sensor plugged in" failed on correct
   code; the words drawn are checked instead.
+
+### On the arm (2026-11-10, the station host) - EMPIRICAL
+
+The user fitted the sensor to the arm and saw nothing in the tile while it
+moved. Where on the arm it sits and how it is fixed were not recorded. The
+board on the Jetson's hub.
+
+**At rest, the station open on the real arm**: a listener on
+`/station/vibration` (publishing nothing), 8 s and then 240 s from
+17:06:07, the arm not moving: 100 windows a second, per-second swing 101 to 139 mV,
+mean 1657 to 1663 mV.
+
+**Driven, the station closed** (by the user, which frees `/joy`): the
+real-arm stack from `scripts/arm_stack.sh real` (the walls on, speed
+NORMAL), `flashlight_driver` started alone, and a scratch script that asks
+for JOINT_EDIT on `/arm_teleop/select_joint` and jogs one joint at a time
+on `/joy` axis 0 at 50 Hz, in closed loop on `/joint_states`, so the arm
+stops 0.2 s after the script does. Each joint: out 10 deg, a wiggle there
+(full stick, reversing every 0.8 s), back to its start, 2 s holds between.
+Before moving, the script checks the walls are on, NORMAL, nothing halted,
+the windows arriving, and every joint within 5 deg of the pose it expects;
+its first check refused, the arm having been flown since that pose was
+read. The plan's poses were checked by FK first (offsets of 4.2 and 10 deg
+each way on all six joints; 4, 10 and 17 deg up on joints 1-3 for the FAST
+run): joints 2-4 only raise the tool, joint 1 swings it level, joints 5
+and 6 move it under 1 cm, and nothing goes past 0.283 m out, the walls at
+0.381 m. The user watched, and gave the go-ahead typed.
+
+"Swing" is the tile's meter: the highest reading less the lowest over
+0.3 s, from the windows' lows and highs. "Means swing" is the same from the
+windows' means, 20 readings each, which averages the converter's noise down
+to about 4 mV (standard deviation). Each phase's first 0.15 s, and the tap
+window at the end of each run, left out. Teleop's full stick is 10.6 deg/s
+at NORMAL and 14.3 at FAST, by its settings, not measured.
+
+| | NORMAL, all six joints, 18:27:42-18:29:19 | FAST, joints 1-3, eight reversals each, 18:37:27-18:38:40 |
+|---|---|---|
+| Swing, median of the phases' medians, still / moving | 99 / 101 mV | 98 / 101 mV |
+| Swing, highest, still / moving | 155 / 155 mV | 133 / 190 mV (joint 1's wiggle) |
+| Means swing, highest, still / moving | 30 / 24 mV | 25 / 24 mV |
+| A window's spread, mean +- s.e., still / moving | 64.41 +- 0.17 / 65.25 +- 0.24 mV | 64.25 +- 0.21 / 65.46 +- 0.27 mV |
+| Spread, 99th percentile, still / moving | 93 / 97 mV | 92 / 108 mV |
+
+- **Only joint 1 at FAST shows at all.** Per phase, whole: its out and
+  back put the swing's median at 126 and 119 mV, against 93 to 98 mV in
+  the holds around them, and its wiggle peaked at 190. Joints 2 and 3 at
+  FAST peaked at 146 and 124. STEADY is below 150.
+- **What motion adds is faster than the windows.** It shows in the lows and
+  highs and in the spread, not in the means. The means' spectrum (0-50 Hz,
+  1.6 Hz bins, 0.64 s Hann segments) has no bin where moving exceeds still
+  by more than both error bars, in either run: nothing at 25 Hz, the
+  bridge's write rate. One rise, at 14-17 Hz (x1.2 to 1.4), in the NORMAL
+  run (the FAST run's full spectrum was not printed), within about 2
+  standard errors. So, very likely, motor or
+  gearbox hum carried through the arm, not the shake a person sees. Very
+  likely, because nothing faster than the 10 ms windows has been recorded.
+- **A firm tap shows; the arm's motion does not.** Taps next to the
+  sensor by the user, the arm still: 30 s from 18:30:03, per-second swing
+  at most 141 mV (median 113); 45 s from 18:32:42, median 234 mV, the top
+  five 391, 412, 455, 956 and 1346 mV, readings from 1157 to 2503 mV. Why
+  the first session was faint (where, or how hard) is not known.
+- Rest on the arm, in the listens above: means 1635 to 1663 mV (the
+  bench's, 1590).
+
+### Three ways on - FORWARD-LOOKING INTENT (2026-11-10, nothing built)
+
+**A. Keep it as a bump sensor, and say a bump plainly.** The user: bumps
+"need to be more obviously indicated, thorugh like text in the log". A
+bump: the 0.3 s swing above `BUMP_MV`, ESTIMATED at 300 mV, above every
+motion measured (190 at FAST; FASTEST has never been driven). It would
+miss many taps: of the second tap session's 45 seconds, 11 went over
+300 mV, 19 gave 170 to 300, and 15 stayed under 170. Lower, it nears motion's 190;
+where to set it is for the arm to say, with harder moves. Then a MISSION LOG line ("BUMP! Something knocked the arm", with
+how hard), the tile's word BUMP for a few seconds, and at most one line
+every 2 s. `shake_view` already sees every window, so it would decide and
+publish an event (`/station/vibration/bump`, the peak swing, never
+latched), which the bridge takes in the way it takes `door.STATE_TOPIC`.
+STEADY's 150 and BIG SHAKE's 600 lose their meaning on the arm; the words
+would be STEADY and BUMP.
+
+**B. Record the hum.** The board reads D34 every 500 us but says only each
+10 ms window's low, high and mean. A new command, `VIBREC <ms>` (at most
+1000), would stop any VIB, read D34 as raw counts at a fixed 10 kHz into
+RAM (1 s is 20 KB), then send it as hex (`VR` lines, about 31 KB, about
+3 s at 115200: arithmetic) with the rate it really kept, then
+`VIBREC END`. The relay would pass it as it passes VIB. One capture with
+the arm still and one during a FAST joint 1 move would give the hum's
+pitch and size, and a 10 kHz WAV to listen to. 10 kHz is ESTIMATED to be
+within `analogRead`'s speed on this core; the board would say what it got.
+If the hum has a band, the live view could take a fourth number per
+window, the power left after taking out the mean, which averages the
+converter's noise instead of reporting its extremes: ESTIMATED at about
+twice as sensitive as the swing, not measured.
+
+**C. The backup: a BNO055 on the same board.** The user has one (which
+breakout is not yet known). Bosch's 9-axis sensor, with its own fusion:
+acceleration with gravity taken out, turn rates, and its orientation, at up
+to 100 Hz (from memory of Bosch's and Adafruit's pages, not re-read). It
+measures the motion itself, including the slow shake the piezo cannot, and
+how the head is tilted.
+
+- Wiring: VIN, GND, SDA to **D21**, SCL to **D22**, the ESP32's usual I2C
+  pair. Both are free: the board uses 25, 26, 27, 33 and 34 (the
+  firmware's pin constants, read). The supply depends on the breakout
+  (Adafruit's takes 3-5 V; a bare module may want 3.3 V): check it before
+  wiring. Address 0x28 or 0x29, by its ADR pin.
+- Firmware: `IMU <ms>`, kept running like VIB: every 10 ms
+  `IMU <ax> <ay> <az> <gx> <gy> <gz>`, acceleration in mm/s^2 and turn
+  rates in mdeg/s, the orientation less often. A known risk, from memory:
+  the BNO055 stretches the I2C clock, which the ESP32 has had trouble with;
+  100 kHz and a longer timeout are the usual answer.
+- Link: VIB and IMU together, about 100 lines a second each at 30-40
+  bytes, are over half of 115200 (arithmetic), shared with the light, the
+  magnet and the door. If that is too much, IMU at 50 a second, or VIB down
+  to bump reports.
+- Driver: `sensor_msgs/Imu` on a new topic, a standard message, so no new
+  interface. View: the ARM SHAKE tile drawing acceleration instead of mV.
+  The piezo stays on D34 as the bump sensor (A).
+
+**Collision detection from where the arm was sent against where it is**
+(the user, 2026-11-10). That is D-036, built from the servos' own
+readings, and switched off by the operator on 2026-10-13: it catches a firm
+hit carried by joints 1 or 3, but joint 2 could not be read while the arm
+moved (`mycobot-hardware.md` s14, where why is a hypothesis), so a push it
+carries goes unseen. 9001 for `mycobot_bridge`'s `contact_port` and the relay's
+`--bus-port` switches it back on; the open steps are that section's. A
+BNO055 on the head would go round joint 2: the commanded joints give the
+head's expected acceleration and turn rate (FK of teleop's points, and its
+Jacobian), the IMU gives what the head did, and a hit is a jolt far above
+anything commanded, or the head not turning while it is told to. Not
+measured. The first thing to measure is whether a soft push stands out from
+the arm's own stick-slip.
+
+### Lessons (2026-11-10)
+
+- **A pose check before moving cost one line and stopped a run.** The
+  drive script refused: joint 1 was 165 deg from the pose read about an
+  hour earlier. The station had been opened again in between (its logs in
+  `/tmp` start at 17:46).
+- **The arm's pose sinks a little with each stack.** After each run joint
+  2 read about 1.5 deg lower than it had been sent and joint 3 about 1 deg
+  (18:29: -37.6 and -48.1 after -36.0 and -47.0; 18:38: -39.0 and -49.2
+  after -37.6 and -48.1), and the next stack seeds from that reading. Over
+  two stacks the tool went from 8.0 to 6.7 cm above the base (teleop's
+  seed line, FK). Whether it is sag under the arm's weight or the servos'
+  reading is not known. A series of runs should lift the arm first.
