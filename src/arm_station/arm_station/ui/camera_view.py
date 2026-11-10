@@ -153,6 +153,13 @@ RESTORE_GLYPH = '\u21f2'
 FLIP_GLYPH = '\u21c5'
 FLIP_TIP = 'Flip this picture upside down'
 FLIP_BACK_TIP = 'Show this picture the usual way up'
+# The radar's tiles (radar/node.py's VIEWS for its RADAR picture) carry a
+# RESET (2026-11-10, the operator's ask): it forgets every object seen,
+# as opening a mission does. One still in a camera's view comes back at once.
+RADAR_IDS = ('radar', 'sim_radar')
+RADAR_RESET_TEXT = 'RESET'
+RADAR_RESET_TIP = ('Forget every object the radar has seen, as a new mission does. '
+                   'Anything a camera still sees comes straight back.')
 UPSIDE_DOWN = QTransform().rotate(180)
 
 # Assisted mode's waypoints, beside the grid (D-053).
@@ -196,6 +203,8 @@ class CameraTile(QFrame):
     # a right-click on a thing or a tag (D-053).
     object_menu_requested = pyqtSignal(str, str, str, object)
     enlarge_toggled = pyqtSignal(str)
+    # A radar tile's RESET (RADAR_IDS).
+    radar_reset_requested = pyqtSignal()
     # (dragged camera id, the camera it was dropped on)
     dropped_on = pyqtSignal(str, str)
 
@@ -264,6 +273,15 @@ class CameraTile(QFrame):
         footer.setContentsMargins(0, 0, 0, 0)
         footer.setSpacing(2)
         footer.addWidget(self.caption, 1)
+        self.reset_button = None
+        if camera.id in RADAR_IDS:
+            self.reset_button = QPushButton(RADAR_RESET_TEXT)
+            self.reset_button.setObjectName('cameraFlip')
+            self.reset_button.setFlat(True)
+            self.reset_button.setFixedHeight(22)
+            self.reset_button.setToolTip(RADAR_RESET_TIP)
+            self.reset_button.clicked.connect(self.radar_reset_requested)
+            footer.addWidget(self.reset_button)
         footer.addWidget(self.flip_button)
         footer.addWidget(self.enlarge_button)
 
@@ -648,6 +666,8 @@ class CamerasPanel(QWidget):
     # The LIDAR side's CLEAR SCAN (D-054). Only asks: the views going dark is
     # the answer.
     lidar_clear_requested = pyqtSignal()
+    # A radar tile's RESET: every object seen forgotten (RADAR_IDS).
+    radar_reset_requested = pyqtSignal()
 
     def __init__(self, cameras=(), grid_slots=DEFAULT_GRID_SLOTS, parent=None,
                  tag_names=None):
@@ -683,6 +703,7 @@ class CamerasPanel(QWidget):
             tile.tag_clicked.connect(self._on_tag_clicked)
             tile.object_menu_requested.connect(self.object_menu_requested)
             tile.enlarge_toggled.connect(self.toggle_enlarged)
+            tile.radar_reset_requested.connect(self.radar_reset_requested)
             tile.dropped_on.connect(self._on_dropped)
             self._tiles[camera.id] = tile
 

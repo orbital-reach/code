@@ -1178,7 +1178,11 @@ def test_leaning_into_the_floor_blocks_until_the_arm_backs_off(enclosed):
     lean, not one per tick.
     """
     enclosed.run(arrive(enclosed, 250), {2: -1.0})
-    assert enclosed.position()[2] == pytest.approx(0.05, abs=1e-3)
+    # On the tool's floor bound, or a few mm over it where a link's own bound
+    # holds first: 24.3 mm over a 20 mm floor, probed 2026-11-10, when the
+    # margins went from 5 and 2 cm to 2 and 1 (it was exactly the bound).
+    floor = enclosed.node.ee_min[2]
+    assert floor - 1e-3 <= enclosed.position()[2] <= floor + 0.006
     assert enclosed.blocked_sent == [True]
 
     enclosed.run(10)

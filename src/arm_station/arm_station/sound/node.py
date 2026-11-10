@@ -148,6 +148,7 @@ class SoundNode(Node):
         self._deadline = None
 
         self._music = music if music is not None else self._open_music()
+        self._loudest = 0.0     # the loudest object sound playing, for the music's dip
         if self._music is not None:
             self._music.set_volume(self._level)
         self._voice = voice if voice is not None else self._open_voice()
@@ -280,6 +281,7 @@ class SoundNode(Node):
         arm = self._arm()
         mix = self._rules.mix(self._sounds, self._positions, arm,
                               speaking=self._state == state.SPEAKING)
+        self._loudest = max((level.volume for level in mix.sounds.values()), default=0.0)
         self._ticks += 1
         if self._heard_pub is not None and self._ticks % HEARD_EVERY_TICKS == 0:
             self._heard_pub.publish(self._heard(mix, arm))
@@ -322,7 +324,12 @@ class SoundNode(Node):
         if self._music is None:
             return
         card = self._objects is not None and self._objects.card_sounding
-        wanted = self._duck if self._state == state.SPEAKING or card else self._level
+        if self._state == state.SPEAKING or card:
+            wanted = self._duck
+        else:
+            # Under a near object's sound too, by how loud it plays (2026-11-10).
+            wanted = round(object_sounds.music_under(
+                self._level, self._duck, self._loudest, self._rules.near), 3)
         if wanted != self._music.volume:
             self._music.set_volume(wanted)
 

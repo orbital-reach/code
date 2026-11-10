@@ -29,8 +29,8 @@ real distance by its name.
 **THE SOUND FINDER**: a strip of every direction round the arm, straight
 ahead in the middle, its left to the left and behind at both ends. Each
 sound playing is a spike at its object's direction, taller the louder
-(in decibels: faint is two fifths of the way up, near three quarters, a card
-all the way), wide while muffled and narrow once clear, over a line that
+(in decibels, with the levels of 2026-11-10: faint is three fifths of the way
+up, near nearly all the way, a card all the way), wide while muffled and narrow once clear, over a line that
 hisses with the static.
 
 Pixels are RGB (the camera contract's rgb8). Colours from the station's

@@ -441,8 +441,13 @@ def test_the_way_there_stays_over_the_things(arm, start, target, xy):
 
 
 def test_a_thing_the_jaws_cannot_get_far_enough_round_is_refused(arm):
-    """A 60 mm block on the table: the guard stops the jaws 5 mm under its top."""
-    tall = SCENE + [('tall_block', 'object', 'box', (0.19, -0.02, 0.03), (0.03, 0.03, 0.06))]
+    """
+    A 40 mm block on the table: the floor bound keeps the jaws from getting round it.
+
+    60 mm until 2026-11-10, when the tool's floor went from 5 cm to 2: then
+    a 60 mm one was picked up, and 25 to 50 mm were refused this way (probed).
+    """
+    tall = SCENE + [('tall_block', 'object', 'box', (0.19, -0.02, 0.02), (0.03, 0.03, 0.04))]
     arm.node._on_objects(scene(tall))
     go(arm, ('tall_block', 'pick_up'))
     assert arm.state.phase == assist.PHASE_BLOCKED

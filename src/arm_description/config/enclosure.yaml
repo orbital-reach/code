@@ -51,8 +51,8 @@ enclosure:
     # Until then it was +-0.30 x 0.45, chosen smaller than the arm's reach
     # (SIZING above) rather than taken from the real box. At this size the
     # bare arm's envelope measured above reaches no wall and not the ceiling
-    # (with a tool fitted, not checked); ee_bounds still stop the tool point
-    # at 0.331 m out, short of the 0.357 m measured.
+    # (with a tool fitted, not checked). ee_bounds stop the tool point at
+    # 0.361 m out with ee_margin 0.02, past the 0.357 m measured.
     interior_min: [-0.381, -0.381, 0.000]
     interior_max: [ 0.381,  0.381, 1.067]
 
@@ -65,7 +65,8 @@ enclosure:
 
     # How far short of a wall the teleop EE target stops. This is the soft
     # limit; the wall collision behind it is the hard one.
-    ee_margin: 0.05
+    # 0.02 since 2026-11-10, at the operator's request; it was 0.05.
+    ee_margin: 0.02
 
     # How far short of a wall (or the floor) every link's collision box
     # must stay. Thinner than ee_margin because it is measured from the
@@ -81,9 +82,11 @@ enclosure:
     # at JOINT_SPEED_HEADROOM in cartesian_teleop.py, not ordinary
     # tracking. With that fixed the measured arm stays exactly on the
     # bound (0.0 mm past it, driven into the floor, ceiling and HOME
-    # detours). 20 mm is kept as headroom for a real arm, whose tracking
-    # error has not been measured yet.
-    body_margin: 0.02
+    # detours). 20 mm was kept as headroom for a real arm, whose tracking
+    # error has not been measured yet. 10 mm since 2026-11-10, at the
+    # operator's request (the finger stopping 2 cm short of the drawn wall
+    # read as a wall that was not there); that error is still unmeasured.
+    body_margin: 0.01
 
     # Alpha here is what makes it translucent. The world xacro also emits
     # <transparency>, because Gazebo honours the two at different points.
@@ -98,7 +101,7 @@ enclosure:
 # a trap. Do not hand-edit one without the other.
 cartesian_teleop:
   ros__parameters:
-    ee_bounds_min: [-0.331, -0.331, 0.050]
-    ee_bounds_max: [ 0.331,  0.331, 1.017]
-    body_bounds_min: [-0.361, -0.361, 0.020]
-    body_bounds_max: [ 0.361,  0.361, 1.047]
+    ee_bounds_min: [-0.361, -0.361, 0.020]
+    ee_bounds_max: [ 0.361,  0.361, 1.047]
+    body_bounds_min: [-0.371, -0.371, 0.010]
+    body_bounds_max: [ 0.371,  0.371, 1.057]

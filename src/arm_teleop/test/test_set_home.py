@@ -230,8 +230,12 @@ def test_a_joint_at_its_limit_is_refused(arm, store):
 
 
 def test_a_home_outside_the_walls_is_refused(arm, store):
-    """The rest pose itself: link5 5.4 cm under the floor bound (s13)."""
-    assert arm.node._body_violation(PARK)[0] > 0.05
+    """
+    The rest pose itself: link5 4.4 cm under the floor bound (s13).
+
+    5.4 cm until 2026-11-10, when the body margin went from 2 cm to 1.
+    """
+    assert arm.node._body_violation(PARK)[0] > 0.04
     arm.feedback(PARK)
     refused(arm, store, HOME_OUTSIDE_WALLS)
 

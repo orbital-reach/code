@@ -650,7 +650,7 @@ are just faint)". Simulation first.
   from then on, wherever the cameras look, until a mission opens or closes.
 - **Far off: faint, muffled, under a little static.**
 - **The nearest one, as the arm's tool comes near it, gets louder and
-  clearer**, from 0.30 m off, until at 0.06 m it is "sort of loud" and as
+  clearer**, from 0.50 m off (0.30 until 2026-11-10), until at 0.06 m it is loud and as
   recorded, with no static. Every other one stays faint, so no two are ever
   loud together.
 - **A scan plays it in full**, once, from its start, as the card comes up,
@@ -731,10 +731,23 @@ its cameras and simulation groups on 2026-11-06, six real and six sim.)
 
 Every level is a gain on the file as recorded, as the music's are, and
 **every one is ESTIMATED**: chosen before anyone listened, for the user to
-tune by ear. Faint 0.06, near 0.3, full 1.0, full under the voice 0.25,
+tune by ear. Faint 0.15, near 0.9 (0.06 and 0.3 until 2026-11-10), full 1.0, full under the voice 0.25,
 static 0.025, the faint ones and the static at 0.3 of themselves while a
 page is read. Muffled is a 2-pole low-pass at 800 Hz; clear is 30 kHz, past
 any file's Nyquist frequency, where the filter changes nothing.
+
+**The first tuning by ear, 2026-11-10.** The operator, on the station:
+
+```
+the sound coming from objects is too faint to be heard over the backgorund music until basically right next to the object
+```
+
+At 0.06 and 0.3 against the music's 0.5, every object sound sat under the
+music, the nearest included. Faint became 0.15 and near 0.9, far_m 0.50
+(the box had grown to +-0.381 m that day), and the music now dips under
+them: `object_sounds.music_under`, from its 0.5 down to the duck's 0.1 as
+the loudest object sound playing reaches near's level. Still ESTIMATED:
+chosen from the report, not yet heard.
 
 **Superseded the same day by panning (D-064), below.** What those produced
 before it, mono, **measured** 2026-11-06 on the OptiPlex with
@@ -899,7 +912,8 @@ point's bearing from the arm's base. The same bearing pans the sounds.
 - **The sound finder**: every direction round the arm, ahead in the
   middle, its left to the left, behind at both ends. Each sound playing is
   a spike at its object's direction: taller the louder, in decibels (faint
-  about two fifths of the way up, near three quarters, a card all the way),
+  about three fifths of the way up, near nearly all the way, a card all the
+  way, with the levels of 2026-11-10),
   wide while muffled and narrow once clear, labelled "?" until scanned;
   the line hisses with the static. Turn the arm and the spikes slide.
 

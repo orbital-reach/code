@@ -49,8 +49,11 @@ import os
 from pathlib import Path
 
 # Gains on the sound as recorded. The music plays at 0.5 (sound/node.py).
-FAINT_VOLUME = 0.06         # every heard object, far off
-NEAR_VOLUME = 0.3           # the nearest, at near_m or closer
+# Raised 2026-11-10 from 0.06 and 0.3, both still ESTIMATED: the operator
+# heard them under the music until the arm was right beside the object.
+# The music now dips under them too (music_under).
+FAINT_VOLUME = 0.15         # every heard object, far off
+NEAR_VOLUME = 0.9           # the nearest, at near_m or closer
 FULL_VOLUME = 1.0           # on its card
 FULL_UNDER_VOICE = 0.25     # on its card while LISTEN reads it
 STATIC_VOLUME = 0.025       # the hiss under the faint ones; gone near one
@@ -58,8 +61,10 @@ VOICE_DUCK = 0.3            # the faint ones and the static, while a page is rea
 
 # Metres from the tcp to the object's centre. From far_m in, the nearest
 # grows louder and clearer; at near_m it is as loud and clear as it gets.
-# A 30 mm block's centre is 15 mm under the tcp at its closest.
-FAR_M = 0.30
+# A 30 mm block's centre is 15 mm under the tcp at its closest. FAR_M was
+# 0.30 until 2026-11-10, when the box grew to +-0.381 m and the operator
+# asked for the sounds to carry: ESTIMATED, as the levels are.
+FAR_M = 0.50
 NEAR_M = 0.06
 
 # s. A tag a camera saw this recently is IN VIEW, for the radar (2026-11-10).
@@ -130,6 +135,17 @@ def cutoff_hz(clarity: float) -> float:
     """The filter's cutoff for a clarity: evenly in octaves from muffled to clear."""
     clarity = min(max(clarity, 0.0), 1.0)
     return MUFFLED_HZ * (CLEAR_HZ / MUFFLED_HZ) ** clarity
+
+
+def music_under(level, duck, loudest, near=NEAR_VOLUME) -> float:
+    """The music's gain under the loudest object sound playing (2026-11-10).
+
+    Its own `level` with none playing, down to `duck` as that one reaches
+    `near`, so an object is heard over the music before the arm is beside
+    it. A card's sound and the voice duck it all the way (sound/node.py).
+    """
+    share = min(max(loudest / near, 0.0), 1.0) if near > 0 else 0.0
+    return level - (level - duck) * share
 
 
 def heading(arm, last=None):

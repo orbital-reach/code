@@ -126,7 +126,8 @@ def test_loudness_is_in_decibels_from_the_line_to_full():
     assert draw.loudness(0.0) == 0.0 and draw.loudness(1.0) == 1.0
     assert draw.loudness(0.01) == 0.0                  # 40 dB under: the line
     faint, near = draw.loudness(os_.FAINT_VOLUME), draw.loudness(os_.NEAR_VOLUME)
-    assert 0.3 < faint < 0.45 and 0.7 < near < 0.8
+    # Two fifths and three quarters until the levels rose, 2026-11-10.
+    assert 0.5 < faint < 0.65 and 0.95 < near < 1.0
 
 
 def test_the_sound_faced_is_in_the_middle_and_one_to_the_left_is_left():
@@ -328,6 +329,27 @@ def test_a_drawing_coming_and_going_is_no_camera_in_the_mission_log(qapp, tmp_pa
     rows = [strip.history.item(i).text() for i in range(strip.history.count())]
     assert any('WRIST' in row for row in rows), rows      # the real one still is
     assert not any('RADAR' in row for row in rows), rows
+
+
+def test_a_radar_tile_has_reset_and_it_asks_for_the_objects_reset(qapp):
+    """The operator, 2026-11-10: a reset on the radar's own view."""
+    from arm_station.cameras import registry as reg
+    from arm_station.radar.node import RADAR, VIEWS
+    from arm_station.ui.camera_view import CamerasPanel, RADAR_IDS
+    assert set(RADAR_IDS) == {cid for cid, kind in VIEWS.items() if kind == RADAR}
+    cameras = (reg.Camera(id='wrist', label='Wrist', source=reg.SOURCE_USB,
+                          port_path='/dev/v4l/by-path/x'),
+               reg.Camera(id='radar', label='Radar', source=reg.SOURCE_RENDER),
+               reg.Camera(id='sound_finder', label='Sound finder', source=reg.SOURCE_RENDER))
+    panel = CamerasPanel(cameras)
+    asked = []
+    panel.radar_reset_requested.connect(lambda: asked.append(1))
+    assert panel._tiles['wrist'].reset_button is None
+    assert panel._tiles['sound_finder'].reset_button is None
+    panel._tiles['radar'].reset_button.click()
+    assert asked == [1]
+    app = (REPO / 'src' / 'arm_station' / 'arm_station' / 'station_app.py').read_text()
+    assert 'cameras_panel.radar_reset_requested.connect(bridge.request_objects_reset)' in app
 
 
 def test_the_station_starts_it_where_installed_and_its_teardown_takes_it():

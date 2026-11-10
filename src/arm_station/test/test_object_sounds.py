@@ -65,7 +65,8 @@ def test_seen_and_far_off_it_is_faint_muffled_and_under_static():
     rules = os_.ObjectSoundRules()
     assert rules.saw([7], 1.0) == [7]
     assert rules.saw([7], 2.0) == []              # heard once is heard
-    mix = rules.mix(sounds(7), {7: (0.2, 0.0, 0.02)}, (0.2, 0.0, 0.5))   # 0.48 m off
+    off = os_.FAR_M + 0.10                                          # past far_m
+    mix = rules.mix(sounds(7), {7: (0.2, 0.0, 0.02)}, (0.2, 0.0, 0.02 + off))
     level = mix.sounds[7]
     assert level.volume == pytest.approx(os_.FAINT_VOLUME) and level.clarity == 0.0
     assert level.mode == os_.BEACON and level.cutoff_hz == pytest.approx(os_.MUFFLED_HZ)
@@ -89,7 +90,8 @@ def test_the_nearest_grows_louder_and_clearer_as_the_arm_comes_near():
     rules.saw([7], 0.0)
     thing = (0.2, 0.0, 0.02)
     levels = []
-    for off in (0.40, 0.30, 0.18, 0.10, 0.06, 0.02):
+    halfway = (os_.FAR_M + os_.NEAR_M) / 2
+    for off in (os_.FAR_M + 0.10, os_.FAR_M, halfway, 0.10, os_.NEAR_M, 0.02):
         mix = rules.mix(sounds(7), {7: thing}, (0.2, 0.0, 0.02 + off))
         levels.append((mix.sounds[7].volume, mix.sounds[7].clarity, mix.static))
     volumes, clarities, statics = zip(*levels)
@@ -224,9 +226,14 @@ def test_closeness_and_cutoff_at_their_ends():
 
 
 def test_the_loud_levels_sit_round_the_musics():
-    """Faint well under the music's 0.5, near under it, full over it (sound/node.py)."""
+    """Faint under the music's 0.5, near over it, full over it (sound/node.py).
+
+    Near was under the music until 2026-11-10, and the operator heard
+    nothing over it until the arm was beside the object.
+    """
     from arm_station.sound.node import MUSIC_VOLUME
-    assert os_.STATIC_VOLUME < os_.FAINT_VOLUME < os_.NEAR_VOLUME < MUSIC_VOLUME < os_.FULL_VOLUME
+    assert (os_.STATIC_VOLUME < os_.FAINT_VOLUME < MUSIC_VOLUME < os_.NEAR_VOLUME
+            <= os_.FULL_VOLUME)
     assert os_.FULL_UNDER_VOICE < os_.FULL_VOLUME
 
 
@@ -456,6 +463,7 @@ def test_seen_heard_nearer_scanned_and_quiet_through_the_node(node):
     assert 7 in objects.mixes[-1][1]                              # but its sound was found
     node._on_tags('sim_overhead', detections(7, 12))
     node._on_objects(placed(7, (0.2, 0.0, 0.02)))
+    node.test_arm['at'] = (0.2, 0.0, 0.02 + os_.FAR_M + 0.10)     # past far_m
     node._tick_objects()
     assert objects.mixes[-1][0].sounds[7].volume == pytest.approx(os_.FAINT_VOLUME)
     node.test_arm['at'] = (0.2, 0.0, 0.05)
@@ -467,6 +475,19 @@ def test_seen_heard_nearer_scanned_and_quiet_through_the_node(node):
     node._on_card(Int32(data=-1))
     node._tick_objects()
     assert objects.mixes[-1][0].sounds == {}
+
+
+def test_the_music_dips_under_a_near_objects_sound_by_how_loud_it_is():
+    """The operator, 2026-11-10: objects were lost under the music till right beside them."""
+    from arm_station.sound.node import DUCK_VOLUME, MUSIC_VOLUME
+    assert os_.music_under(MUSIC_VOLUME, DUCK_VOLUME, 0.0) == pytest.approx(MUSIC_VOLUME)
+    assert os_.music_under(MUSIC_VOLUME, DUCK_VOLUME, os_.NEAR_VOLUME) == pytest.approx(
+        DUCK_VOLUME)
+    faint = os_.music_under(MUSIC_VOLUME, DUCK_VOLUME, os_.FAINT_VOLUME)
+    assert DUCK_VOLUME < faint < MUSIC_VOLUME
+    assert os_.music_under(MUSIC_VOLUME, DUCK_VOLUME, 5.0) == pytest.approx(DUCK_VOLUME)
+    # The nearest at its loudest is no longer under the music.
+    assert os_.NEAR_VOLUME > MUSIC_VOLUME
 
 
 def test_the_music_ducks_under_a_cards_sound_and_comes_back(node):

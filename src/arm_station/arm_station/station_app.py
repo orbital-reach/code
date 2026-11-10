@@ -497,6 +497,8 @@ def main(argv=None) -> int:
         missions.select_view.objects_muted_changed.connect(bridge.publish_objects_muted)
         missions.mission_started.connect(lambda _mission: bridge.request_objects_reset())
         missions.mission_closed.connect(bridge.request_objects_reset)
+        # And a radar tile's RESET, the same request (2026-11-10).
+        cameras_panel.radar_reset_requested.connect(bridge.request_objects_reset)
         # A finished mission calls the teacher (D-034): /station/attention,
         # latched, true from MISSION ACCOMPLISHED until it is left.
         missions.attention_changed.connect(bridge.publish_attention)
