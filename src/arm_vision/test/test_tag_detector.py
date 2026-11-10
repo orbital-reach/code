@@ -302,7 +302,7 @@ def test_teachers_objects_are_added_with_their_measured_size(tags, tmp_path):
 def test_a_bad_or_clashing_object_costs_only_itself(tags, tmp_path):
     base = tags.load_catalog(PKG / 'config' / 'tags.yaml')
     write_object(tmp_path, 12, 20.0)
-    write_object(tmp_path, 501, 20.0)                  # tags.yaml's test cube
+    write_object(tmp_path, 503, 20.0)                  # tags.yaml's size test
     write_object(tmp_path, 13, 0)
     (tmp_path / 'tag_014').mkdir()
     (tmp_path / 'tag_014' / 'object.json').write_text('{not json')
@@ -310,9 +310,22 @@ def test_a_bad_or_clashing_object_costs_only_itself(tags, tmp_path):
     write_object(tmp_path / '.staging-tag_015-ab12', 15, 20.0)
     catalog, problems = tags.with_objects(base, tmp_path)
     assert catalog.get(12) is not None and catalog.get(13) is None
-    assert catalog.get(501) == base.get(501) and catalog.get(15) is None
+    assert catalog.get(503) == base.get(503) and catalog.get(15) is None
     assert len(problems) == 3, problems
     assert any('already listed' in p for p in problems)
+
+
+def test_the_test_cube_takes_a_teachers_name_and_keeps_its_measured_size(tags, tmp_path):
+    """#501's paper is printed: an object gives it a name, never a new size."""
+    base = tags.load_catalog(PKG / 'config' / 'tags.yaml')
+    write_object(tmp_path, 501, 20.0, name='mystery box')
+    catalog, problems = tags.with_objects(base, tmp_path)
+    assert problems == []
+    cube, station = catalog.get(501), base.get(501)
+    assert (cube.name, cube.size_mm, cube.role) == ('mystery box', station.size_mm, 'object')
+    assert (cube.box_mm, cube.placement) == (station.box_mm, station.placement)
+    assert [t.id for t in catalog.tags].count(501) == 1
+    assert len(catalog.tags) == len(base.tags)
 
 
 def test_no_objects_folder_is_no_objects(tags, tmp_path):

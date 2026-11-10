@@ -290,6 +290,23 @@ def test_a_teachers_name_is_used_over_tags_yaml(store, tmp_path):
     assert library.reserved == (501,)
 
 
+def test_the_station_object_tags_are_tags_yamls_objects(vision):
+    """#501 is the test cube's paper; a size-test tag may not take an object."""
+    catalog = vision.tags.load_catalog(TAGS_YAML)
+    assert model.STATION_OBJECT_TAGS == tuple(t.id for t in catalog.with_role('object'))
+
+
+def test_the_test_cube_may_have_an_object_and_no_other_tag_past_499(store):
+    assert model.validate(satellite(501)) == []
+    for tag in (500, 502, 600):
+        assert any('1 to 499, or 501' in p for p in model.validate(satellite(tag))), tag
+    store.save(satellite(501), new=True)
+    objects, problems = store.load_all()
+    assert [o.tag for o in objects] == [501] and problems == ()
+    library = ObjectLibrary(store, {501: 'test cube'})
+    assert library.names() == {501: 'Weather satellite'}
+
+
 def test_the_library_follows_the_editor(store):
     library = ObjectLibrary(store)
     store.save(satellite(12), new=True)
@@ -412,6 +429,18 @@ def test_the_measured_bar_sets_the_real_size(editor, store):
     assert '18.98 mm' in editor.size_status.text()
     assert editor.save()
     assert store.load(1).size_mm == pytest.approx(18.984)
+
+
+def test_the_test_cubes_tag_is_never_printed_again(editor, store):
+    """Its paper's size is tags.yaml's: a new print would not be that size."""
+    store.save(satellite(501, printed_mm=20.0, bar_mm=93.55), new=True)
+    editor.refresh(select=501)
+    assert 'not printed again' in editor.size_status.text()
+    assert not editor.save_tag_button.isEnabled()
+    assert not editor.size_box.isEnabled() and not editor.bar_edit.isEnabled()
+    editor.new_object()
+    assert editor.save_tag_button.isEnabled() and editor.size_box.isEnabled()
+    assert 'Not measured yet' in editor.size_status.text()
 
 
 def test_an_unbelievable_bar_is_refused(editor, store):

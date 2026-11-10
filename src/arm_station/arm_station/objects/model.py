@@ -17,6 +17,12 @@ editor says so.
 square of print is likeliest to decode as it. `store.ObjectStore` picks
 the lowest free one.
 
+**AND #501, THE TEST CUBE, MAY HAVE AN OBJECT TOO** (2026-11-10,
+STATION_OBJECT_TAGS): it is already printed and stuck on a cube, so an
+object on it gives that paper a card and a sound without reprinting
+anything. Its size and box stay tags.yaml's, which measured the paper
+(arm_vision/tags.py `with_objects`); the editor will not print it again.
+
 **A 3D MODEL IS OPTIONAL** (objects/shape.py): an STL or OBJ from a CAD
 program, its units, its size and centre in mm, and where on it the tag is:
 the face, which way the tag's top points along it (`tag_up`, '' for the
@@ -43,6 +49,10 @@ from arm_station.objects import shape
 
 SCHEMA_VERSION = 1
 FIRST_TAG, LAST_TAG = 1, 499
+# tags.yaml's tags with role `object`: printed, measured and on something
+# already, so an object may describe one (its card, name and sound) though
+# it is outside the teachers' numbers. A test holds this to tags.yaml.
+STATION_OBJECT_TAGS = (501,)
 # The black square as drawn. 20 mm, with its two cells of white, is the
 # largest that fits a 30 mm cube face (fiducial-tags.md s9).
 PRINT_SIZES_MM = (20.0, 30.0, 40.0, 60.0)
@@ -109,8 +119,10 @@ class ScanObject:
 def validate(obj: ScanObject) -> list:
     """Every problem with `obj`, in the words the editor shows."""
     problems = []
-    if not isinstance(obj.tag, int) or not FIRST_TAG <= obj.tag <= LAST_TAG:
-        problems.append(f'its tag number must be {FIRST_TAG} to {LAST_TAG}')
+    if not isinstance(obj.tag, int) or not (FIRST_TAG <= obj.tag <= LAST_TAG
+                                            or obj.tag in STATION_OBJECT_TAGS):
+        station = ', '.join(str(t) for t in STATION_OBJECT_TAGS)
+        problems.append(f'its tag number must be {FIRST_TAG} to {LAST_TAG}, or {station}')
     if not obj.name.strip():
         problems.append('it needs a name')
     elif len(obj.name) > MAX_NAME:

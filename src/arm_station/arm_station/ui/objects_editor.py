@@ -71,6 +71,10 @@ NOT_MEASURED = ('Not measured yet: distances assume the tag printed at exactly '
                 '{size:g} mm. Print it, measure the bar along its bottom, and type '
                 'what it measured here.')
 MEASURED = 'Its tag really is {size:.2f} mm across; distances use that.'
+# #501 (model.STATION_OBJECT_TAGS): its paper was printed and measured
+# before it had an object, and arm_vision's tags.yaml holds that size.
+STATION_TAG = ('Tag {tag} is already printed (the size test sheet) and its size '
+               'measured, so it is not printed again here.')
 NOTHING_CHOSEN = 'Choose an object on the left, or make a NEW OBJECT.'
 SAVED = 'Saved.'
 PICTURE_FILTER = 'Pictures (*.png *.jpg *.jpeg *.gif *.bmp)'
@@ -410,6 +414,9 @@ class ObjectsEditor(QWidget):
         self.right_box.setValue(obj.tag_offset_mm[0])
         self.up_offset_box.setValue(obj.tag_offset_mm[1])
         self.delete_button.setEnabled(not new)
+        station = obj.tag in model.STATION_OBJECT_TAGS
+        for widget in (self.save_tag_button, self.size_box, self.bar_edit):
+            widget.setEnabled(not station)
         self.sound_near_box.setChecked(obj.sound_near)
         self._show_size()
         self._show_model()
@@ -439,6 +446,9 @@ class ObjectsEditor(QWidget):
         self._show_size()
 
     def _show_size(self, _text=None) -> None:
+        if self._object is not None and self._object.tag in model.STATION_OBJECT_TAGS:
+            self.size_status.setText(STATION_TAG.format(tag=self._object.tag))
+            return
         bar, _ = self._bar()
         if bar is None:
             self.size_status.setText(NOT_MEASURED.format(size=self._printed()))

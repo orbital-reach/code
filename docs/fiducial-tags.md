@@ -275,6 +275,36 @@ at any size for this reason.
 built with it too: caught, but not by the tests about it. `conftest.py` now
 writes the corners out for itself.
 
+**Two objects with one name, and a tag that "changed".** 2026-11-10, the
+operator's report, in their words:
+
+```
+when i edited an existing tag to add sound, it changed teh tag code! so now the tag i printed out no longer works!
+```
+
+The printed tag was #501, `tags.yaml`'s "test cube", which OBJECTS AND
+TAGS did not list. The editor held a different object also named "test
+cube", on tag 2, made 2026-10-30 and never printed, and the sound went on
+that. No edit can change a number: the folder is named by the tag
+(`objects/store.py`), and a session's printout of its `object.json` on
+2026-11-06 already said tag 2. Read the number the tile or `tag_detector`'s log gives before
+believing a tag changed.
+
+**Held close to the wrist camera, a tag is too blurred to find.** The same
+day:
+
+```
+the wrist camera shows the tag, big and blurred, and tag_detector finds nothing
+```
+
+#501 held about 7 cm from the wrist lens (ESTIMATED: 370 px across, against
+52 px at 484 mm) was found in 0 of 40 frames, though its cells, read off
+one of those pictures at each cell's centre, matched #501 with no error. It had been
+found at 48 cm. The wrist camera's `focus_absolute` read 208 that day
+(`camera-pipeline.md` recorded 1 when it was installed); nothing in this
+repo sets it, and what did, and which distance each setting is sharp at,
+is not known.
+
 ## 8. Where it stands, 2026-10-28
 
 Written after a planning talk, NOT after any measurement: everything below
@@ -434,6 +464,13 @@ tag cut out with its white margin. Its black square measured 18.71 mm, and
 white each side it is 28.1 mm across, inside the 30 mm face. 20 mm is the
 largest tag that fits a 30 mm face with that margin (8 cells plus 2 each
 side is 12 cells; 30 / 12 x 8 = 20).
+
+**Since 2026-11-10 #501 can have an object too** (`objects/model.py`,
+`STATION_OBJECT_TAGS`): a card, a name and a sound, without reprinting the
+paper. Its size and box stay `tags.yaml`'s (`tags.with_objects`), and
+OBJECTS AND TAGS will not print it again. The station's own copy was made
+that day with the operator's `space 2.mp3` as its sound, printed 20 mm with
+a 93.55 mm bar so the editor shows the same 18.71 mm.
 
 ## 10. The overhead camera's calibration, 2026-10-29
 

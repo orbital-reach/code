@@ -25,7 +25,7 @@ CORNERS ARE IN PRINTED ORDER: top-left, top-right, bottom-right, bottom-left
 of the tag as it came off the printer, however it is turned in the picture.
 OpenCV gives them that way, and `locate` relies on it.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import math
 import pathlib
@@ -223,12 +223,25 @@ def with_objects(catalog, folder):
             problems.append(f'{path}: tag {tag_id!r} is not a {catalog.dictionary} number')
         elif not isinstance(size, (int, float)) or isinstance(size, bool) or not size > 0:
             problems.append(f'{path}: size_mm {size!r} must be a positive number')
-        elif catalog.get(tag_id) is not None or any(t.id == tag_id for t in added):
+        elif any(t.id == tag_id for t in added) or (
+                catalog.get(tag_id) is not None and catalog.get(tag_id).role != 'object'):
             problems.append(f'{path}: tag {tag_id} is already listed; ignored')
+        elif catalog.get(tag_id) is not None:
+            # One of this file's own objects (#501, the test cube), described
+            # by a teacher too (2026-11-10): the teacher's name, and model if
+            # it has one, at the size this file gives, because the paper is
+            # already printed and that is its measured size.
+            station = catalog.get(tag_id)
+            tag = _teachers_tag(tag_id, name, station.size_mm, data, path, problems)
+            if not tag.box_mm:
+                tag = replace(tag, box_mm=station.box_mm, placement=station.placement)
+            added.append(tag)
         else:
             added.append(_teachers_tag(tag_id, name, float(size), data, path, problems))
+    replaced = {t.id for t in added}
+    kept = tuple(t for t in catalog.tags if t.id not in replaced)
     return (Catalog(dictionary=catalog.dictionary,
-                    tags=tuple(sorted(catalog.tags + tuple(added), key=lambda t: t.id))),
+                    tags=tuple(sorted(kept + tuple(added), key=lambda t: t.id))),
             problems)
 
 

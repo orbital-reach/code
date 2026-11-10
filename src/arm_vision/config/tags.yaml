@@ -27,6 +27,9 @@ tags:
   # Its box (assisted mode, placement.py): the cube is 30 mm, and the tag is
   # read as on its top, so stand it tag up. A tag on a side puts the box's
   # centre 15 mm below the tag instead of behind it.
+  # A teacher's object may describe it too (2026-11-10, arm_station's
+  # model.STATION_OBJECT_TAGS): its name, card and sound. Its size stays
+  # this one, and its box too unless the object has a model.
   - {id: 501, size_mm: 18.71, role: object, name: test cube, box_mm: [30, 30, 30], face: top}
   - {id: 502, size_mm: 25, role: test, name: size test}
   - {id: 503, size_mm: 30, role: test, name: size test}
