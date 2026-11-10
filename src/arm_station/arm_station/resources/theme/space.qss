@@ -788,6 +788,13 @@ QPushButton#cameraGroup:checked {
     border: 1px solid $accent;
 }
 
+/* SIMULATION while the real arm is flown: unlit, and plainly not a choice. */
+QPushButton#cameraGroup:disabled {
+    background-color: transparent;
+    color: $border;
+    border: 1px dashed $border;
+}
+
 QPushButton#cameraEnlarge, QPushButton#cameraFlip {
     background-color: transparent;
     color: $muted;

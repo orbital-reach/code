@@ -2194,6 +2194,20 @@ it, waits for the port, and says ON_SCREEN, once each time the arm comes
 up. Roadmap, P5. **Would be overturned by:** an arm that answers on our
 plug but must not be shut down by SHUT DOWN (none is known).
 
+**Amended 2026-11-10 (the operator):** "the simulation view should not be
+togglable when the real arm is being controlled". A Mars mission clicked by
+mistake on the real arm had turned the cameras window to SIMULATION (D-038's
+turn on a mission with a scene), which started the twin. Now SIMULATION is
+greyed in place, with a tip naming SWITCH TO SIMULATION, from the real arm
+connected (ON, ON_PARKED) until ON_SCREEN or OFF; nothing turns the window
+to it meanwhile, a click or a mission, and a lock that comes while it shows
+puts the cameras back. This narrows D-038's turn: a mission's scene is still
+named, latched, so SWITCH TO SIMULATION with it open shows it. `ScreenArmViews`
+sets the lock before its turns, so the turn to SIMULATION is never refused.
+Greyed rather than hidden, so the operator can see the side is still there
+and why it cannot be had. Roadmap, Simulation views. **Would be overturned
+by:** a reason to watch the simulation views while the real arm is flown.
+
 ### D-040 · A physical control panel: a dumb panel, its own driver node, and the gamepad's route to the arm
 *2026-10-15. Planned, nothing built. The plan and the open questions:
 `docs/control-panel.md`.*

@@ -859,6 +859,58 @@ def test_no_simulation_views_no_switch(qapp):
     assert not any(b.isVisibleTo(panel) for b in panel.group_buttons.values())
 
 
+# --- SIMULATION locked while the real arm is flown (2026-11-10) --------------
+
+def test_a_locked_simulation_is_greyed_and_says_why(both):
+    panel, _, _ = both
+    panel.set_simulation_available(True)
+    button = panel.group_buttons[reg.GROUP_SIMULATION]
+    assert button.isEnabled() and 'SWITCH TO SIMULATION' not in button.toolTip()
+    panel.set_simulation_locked(True)
+    assert panel.simulation_locked
+    assert button.isVisibleTo(panel), 'greyed, not hidden'
+    assert not button.isEnabled()
+    assert 'SWITCH TO SIMULATION' in button.toolTip()
+    assert panel.group_buttons[reg.GROUP_CAMERAS].isEnabled()
+
+
+def test_nothing_turns_a_locked_window_to_the_simulation(both):
+    panel, real, _ = both
+    panel.set_simulation_available(True)
+    panel.set_simulation_locked(True)
+    changed = []
+    panel.group_changed.connect(changed.append)
+    panel.group_buttons[reg.GROUP_SIMULATION].click()
+    assert panel.set_group(reg.GROUP_SIMULATION) is False
+    assert panel.group == reg.GROUP_CAMERAS and changed == []
+    assert panel.group_buttons[reg.GROUP_CAMERAS].isChecked()
+    assert panel.grid_ids() + panel.strip_ids() == ids(real)
+
+
+def test_locking_while_the_simulation_shows_puts_the_cameras_back(both):
+    panel, real, _ = both
+    panel.set_simulation_available(True)
+    panel.set_group(reg.GROUP_SIMULATION)
+    changed = []
+    panel.group_changed.connect(changed.append)
+    panel.set_simulation_locked(True)
+    assert panel.group == reg.GROUP_CAMERAS and changed == [reg.GROUP_CAMERAS]
+    assert panel.grid_ids() + panel.strip_ids() == ids(real)
+
+
+def test_unlocked_the_simulation_is_a_choice_again(both):
+    panel, _, sims = both
+    panel.set_simulation_available(True)
+    panel.set_simulation_locked(True)
+    panel.set_simulation_locked(False)
+    button = panel.group_buttons[reg.GROUP_SIMULATION]
+    assert button.isEnabled() and 'SWITCH TO SIMULATION' not in button.toolTip()
+    assert panel.group == reg.GROUP_CAMERAS, 'unlocking turns nothing'
+    button.click()
+    assert panel.group == reg.GROUP_SIMULATION
+    assert panel.grid_ids() + panel.strip_ids() == ids(sims)
+
+
 def test_simulation_views_are_not_announced(both):
     """Their feeds follow the switch, so they come and go every flip."""
     panel, real, sims = both

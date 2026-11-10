@@ -8,7 +8,9 @@
 - The cameras window turns to SIMULATION when a mission with a scene opens.
   And it follows the arm flown (2026-10-31): SIMULATION at the station's
   first ready and when SWITCH TO SIMULATION lands, CAMERAS when the real arm
-  is connected. Once each, on the change.
+  is connected. Once each, on the change. SIMULATION is locked while the
+  real arm is flown (2026-11-10), so a scene mission opened then turns
+  nothing.
 - The twin carries the tool on the real arm (cameras/twin.py), by the same
   table as scripts/arm_stack.sh.
 """
@@ -20,6 +22,7 @@ import time
 
 import pytest
 
+from arm_station.cameras import registry as reg
 from arm_station.cameras import scene as scene_mod
 from arm_station.cameras import twin as twin_mod
 from arm_station.cameras.scene import SceneDirector, ScreenArmViews, SIM_SCENE_TOPIC
@@ -28,6 +31,7 @@ from arm_station.missions import model
 from arm_station.missions.store import MissionStore
 from arm_station.power import arm_sequence as arm
 from arm_station.power import tool as tools
+from arm_station.ui.camera_view import CamerasPanel
 from arm_station.ui.mission_editor import MissionEditor
 from arm_station.ui.mission_panel import MissionPanel
 
@@ -187,8 +191,22 @@ def test_the_scene_follows_the_panels_own_signals(store, qapp):
 class Views:
     def __init__(self):
         self.turned = []
-        self.views = ScreenArmViews(lambda: self.turned.append('simulation'),
-                                    lambda: self.turned.append('cameras'))
+        # Every call, turns and SIMULATION's lock alike, in the order made.
+        self.calls = []
+        self.views = ScreenArmViews(lambda: self._turn('simulation'),
+                                    lambda: self._turn('cameras'),
+                                    lambda locked: self.calls.append(
+                                        'locked' if locked else 'free'))
+
+    def _turn(self, side):
+        self.turned.append(side)
+        self.calls.append(side)
+
+    @property
+    def locked(self):
+        """Whether SIMULATION is locked now, by the last lock call."""
+        locks = [c for c in self.calls if c in ('locked', 'free')]
+        return bool(locks) and locks[-1] == 'locked'
 
     def report(self, *states):
         for state in states:
@@ -310,6 +328,88 @@ def test_a_real_arm_flown_before_the_ready_keeps_the_cameras():
     v.report(arm.UNKNOWN, arm.CONNECTING, arm.ON_PARKED)
     v.views.station_ready(True)
     assert v.turned == ['cameras']
+    assert v.locked
+
+
+# --- SIMULATION locked while the real arm is flown (2026-11-10) ----------------------------
+
+def test_the_real_arm_locks_the_simulation_and_the_screen_arm_frees_it():
+    v = Views()
+    v.views.station_ready(True)
+    v.report(arm.UNKNOWN, arm.ON_SCREEN)
+    assert not v.locked
+    v.report(arm.CONNECTING)
+    assert not v.locked, 'not until the real arm is flown'
+    v.report(arm.ON)
+    assert v.locked
+    for state in (arm.ON_PARKED, arm.CHANGING_TOOL, arm.ON, arm.CHECKING,
+                  arm.TO_SCREEN, arm.FAILED_SCREEN, arm.ON):
+        v.report(state)
+        assert v.locked, state
+    v.report(arm.TO_SCREEN, arm.ON_SCREEN)
+    assert not v.locked
+
+
+def test_the_lock_is_lifted_before_switch_to_simulation_shows_the_views():
+    # Locked, the panel would refuse the turn: the order is the feature.
+    v = Views()
+    v.views.station_ready(True)
+    v.report(arm.ON_SCREEN, arm.CONNECTING, arm.ON)
+    del v.calls[:]
+    v.report(arm.CHECKING, arm.TO_SCREEN, arm.ON_SCREEN)
+    assert v.calls == ['free', 'simulation']
+
+
+def test_turning_the_real_arm_off_lifts_the_lock_and_leaves_the_window():
+    v = Views()
+    v.views.station_ready(True)
+    v.report(arm.ON_SCREEN, arm.CONNECTING, arm.ON, arm.CHECKING, arm.STOPPING)
+    assert v.locked
+    v.report(arm.OFF)
+    assert not v.locked
+    assert v.turned == ['simulation', 'cameras']
+
+
+def test_a_scene_mission_opened_on_the_real_arm_leaves_the_cameras(store, qapp):
+    # The operator's report, 2026-11-10: Mars sample return clicked by
+    # mistake while the real arm was flown turned the window to SIMULATION,
+    # which started the twin. With the real pieces wired as station_app does.
+    store.save(draft('mars', sim_scene='mars_sample'), new=True)
+    panel = MissionPanel(store)
+    real = [reg.Camera(id='cam', label='Cam')]
+    sims = [reg.Camera(id='sim', label='Sim', group=reg.GROUP_SIMULATION)]
+    cameras = CamerasPanel(real + sims)
+    cameras.set_simulation_available(True)
+    views = ScreenArmViews(lambda: cameras.set_group(reg.GROUP_SIMULATION),
+                           lambda: cameras.set_group(reg.GROUP_CAMERAS),
+                           cameras.set_simulation_locked)
+    published = []
+    director = SceneDirector(published.append,
+                             lambda: cameras.set_group(reg.GROUP_SIMULATION))
+    panel.mission_started.connect(director.mission_opened)
+    panel.mission_closed.connect(director.mission_closed)
+    views.station_ready(True)
+    for state in (arm.ON_SCREEN, arm.CONNECTING, arm.ON):
+        views.arm_power_changed(state)
+    assert cameras.group == reg.GROUP_CAMERAS
+
+    panel.start_mission({m.id: m for m in panel.select_view.missions_shown}['mars'])
+    assert published == ['mars_sample'], 'still named, for a twin started later'
+    assert cameras.group == reg.GROUP_CAMERAS
+    # SWITCH TO SIMULATION with the mission still open shows its scene.
+    for state in (arm.CHECKING, arm.TO_SCREEN, arm.ON_SCREEN):
+        views.arm_power_changed(state)
+    assert cameras.group == reg.GROUP_SIMULATION
+    panel.back_to_select()
+    assert published == ['mars_sample', '']
+
+
+def test_the_station_hands_the_lock_to_the_views():
+    text = (Path(__file__).resolve().parents[1] / 'arm_station' / 'station_app.py'
+            ).read_text(encoding='utf-8')
+    call = text[text.index('screen_views = ScreenArmViews('):]
+    call = call[:call.index('\n\n')]
+    assert 'cameras_panel.set_simulation_locked)' in call, call
 
 
 def test_the_station_listens_for_the_ready_before_it_subscribes():

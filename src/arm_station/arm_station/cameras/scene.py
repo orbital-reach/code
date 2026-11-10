@@ -14,7 +14,7 @@ never again until the next one: so the operator can turn it back with its
 own switch at any time and it stays there.
 
 - To SIMULATION when a mission with a scene opens, since its scene is only
-  on the screen.
+  on the screen - but not while the real arm is flown, below.
 - And it follows the arm the controls fly (the operator, 2026-10-31; D-039's
   amendment). SIMULATION when the station opens, since it opens on the arm
   on the screen (D-039): once the stack first says ready, the splash's own
@@ -28,6 +28,14 @@ own switch at any time and it stays there.
   Until 2026-10-31 the window opened on CAMERAS and only a SWITCH TO
   SIMULATION seen live armed the turn back, so the day's first SWITCH TO
   REAL ARM, from the screen arm the station opened on, turned nothing.
+- **While the real arm is flown, SIMULATION is locked** (the operator,
+  2026-11-10): greyed in the window, and nothing turns to it, the operator
+  or a mission's scene. A Mars mission opened by mistake on the real arm
+  had turned the window to it, which started the twin. The lock follows the
+  same arm as the turns, and is set before them, so SWITCH TO SIMULATION
+  lifts it and then shows the views. TURN ARM OFF lifts it too: the arm on
+  the screen is flown then, though the window stays on CAMERAS. The open
+  mission's scene is still named, latched, for a twin started later.
 
 No Qt and no ROS, like sound/director.py: what to publish and how to turn
 the window are handed in, so test_sim_scene.py watches both.
@@ -78,9 +86,11 @@ SCREEN_ARM = 'screen'
 class ScreenArmViews:
     """Turns the cameras window to follow the arm the controls fly. See above."""
 
-    def __init__(self, show_simulation, show_cameras):
+    def __init__(self, show_simulation, show_cameras, lock_simulation=None):
         self._show_simulation = show_simulation
         self._show_cameras = show_cameras
+        # bool -> None: SIMULATION locked while the real arm is flown.
+        self._lock_simulation = lock_simulation or (lambda locked: None)
         # D-039: the station opens on the arm on the screen.
         self.arm = SCREEN_ARM
         self._opened = False
@@ -107,9 +117,12 @@ class ScreenArmViews:
             # The real arm switched off: the screen arm is flown now, but the
             # window stays (above). TURN ARM ON after it turns it to CAMERAS.
             self.arm = SCREEN_ARM
+            self._lock_simulation(False)
             return
         else:
             return                  # on the way, failed, or not known yet
+        # Before the turn, so SIMULATION is free by the time it is shown.
+        self._lock_simulation(arm == REAL_ARM)
         if arm == self.arm:
             return
         self.arm = arm

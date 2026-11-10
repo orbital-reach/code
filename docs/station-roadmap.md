@@ -1726,6 +1726,20 @@ stops it. With a full sim running, the sim's own cameras are used instead.
   SWITCH TO SIMULATION was not pressed on that run: tests only. The twin
   now runs from the station's opening, which D-019 measured at a quarter of
   a core idle and over a core with six views watched.
+- [x] **SIMULATION is greyed while the real arm is flown** (2026-11-10,
+  asked by the operator; D-039's amendment). Greyed in place, with a tip
+  saying to press SWITCH TO SIMULATION. Nothing turns the window to it
+  then, neither a click nor a mission with a scene opening, and locking it
+  while it shows puts the cameras back. `ScreenArmViews` sets the lock from
+  the same arm power reports as its turns, before them, so SWITCH TO
+  SIMULATION lifts it and then shows the views; TURN ARM OFF lifts it and
+  leaves the window on CAMERAS. `test_camera_view.py` (4 new) and
+  `test_sim_scene.py` (5 new); 138 passed in the two files, and arm_station
+  2705 passed with a peer's uncommitted radar work in the tree. Three
+  mutations on a scratch copy, before the wiring test was added, its
+  unbroken run first (the 20 tests `-k` picked, passed): no lock
+  from the arm (5 fail), `set_group` ignoring the lock (2 fail), the lock
+  set after the turn (2 fail). Not yet seen on the station's screen.
 
 **Evidence (2026-09-30, the OptiPlex, domain 77 localhost):**
 
@@ -1908,6 +1922,28 @@ THE SCREEN to turn the cameras window to SIMULATION, on 2026-10-15.
   twin, and so `twin_scene`, is not started there. Open
 - [ ] The mission pane knowing the tower is built (today only the green ring
   says so; steps are still NEXT by hand)
+- [ ] **A scene taken down in a twin 3 s old stayed in its views**
+  (2026-11-10, the operator's report; cause not found). On the real arm,
+  Mars Sample Return was opened by mistake, which turned the window to
+  SIMULATION and started the twin; backed out at once, the views kept the
+  Mars scene. The station did its part: the sound log's `a mission opened
+  or closed` lines are at 17:49:06.16 and 17:49:09.69, and the twin's log
+  (`/tmp/arm_station_twin.log`) has its launch at 17:49:06.5, `twin_scene:
+  Mars sample return (mars_sample): 2 platforms, 1 blocks` at 17:49:09.207
+  and `twin_scene: the default scene` at 17:49:09.698. Its gzserver was
+  still creating its own ROS services at 17:49:10.13-10.19, and then logged
+  `Could not find visual for entity: 0` four times (`SceneManager.cc:615`,
+  gz-sim 8.15's `VisualById`); no other twin in that log printed it. No
+  `not found, so not removed` was logged. The twin ran on until its SIGINT
+  at 17:52:30. A GUESS, not reproduced: Gazebo's renderer, still starting,
+  drew models the world had already removed. `twin_scene`'s `_remove`
+  ignores a failed answer, but no failure was logged either way. The path
+  the operator took is closed by the lock above (no twin runs beside the
+  real arm), but on the arm on the screen the same can happen to a scene
+  opened and closed within seconds of the twin starting: after CAMERAS was
+  chosen on the screen arm, or a tool change. Next: reproduce it in a
+  private twin with the station closed (open a scene within ~3 s of the
+  twin's launch, close it 0.5 s later, look at a view).
 
 **Evidence (2026-10-15, the OptiPlex, private domains 87 and 88, localhost):**
 

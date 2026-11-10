@@ -325,9 +325,11 @@ def main(argv=None) -> int:
         bridge.ready_changed.connect(
             lambda ready: ready and cameras_panel.set_simulation_available(
                 has_twin or bridge.clock_published()))
+        # And SIMULATION greyed while the real arm is flown (2026-11-10).
         screen_views = ScreenArmViews(
             lambda: cameras_panel.set_group(camera_registry.GROUP_SIMULATION),
-            lambda: cameras_panel.set_group(camera_registry.GROUP_CAMERAS))
+            lambda: cameras_panel.set_group(camera_registry.GROUP_CAMERAS),
+            cameras_panel.set_simulation_locked)
         bridge.ready_changed.connect(screen_views.station_ready)
         bridge.arm_power_changed.connect(screen_views.arm_power_changed)
         bridge.diagnostics_received.connect(shell.apply_findings)

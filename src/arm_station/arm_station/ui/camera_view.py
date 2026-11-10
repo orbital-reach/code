@@ -26,7 +26,10 @@ the lidar has measured (D-054), is only there while the lidar's nodes run
 (`set_lidar_available`), and carries its own CLEAR SCAN. Each side
 keeps its own arrangement - flipping over and back puts every
 tile where it was. Dragging never crosses the switch: a swap is between two
-cameras on the side being shown.
+cameras on the side being shown. **SIMULATION is greyed while the real arm
+is flown** (`set_simulation_locked`, the operator, 2026-11-10): those views
+show the arm on the screen, and a mission with a scene opened by mistake had
+turned the window to them.
 
 **Thumbnails are deliberately slow.** They repaint at `THUMBNAIL_HZ`, not at
 whatever rate frames arrive. Four live feeds scaled and blitted every frame is
@@ -144,6 +147,10 @@ GROUP_TIPS = {
     GROUP_SIMULATION: 'Views from inside the simulation',
     GROUP_LIDAR: 'What the lidar has scanned, from the same places',
 }
+# SIMULATION's tip while it is greyed: the real arm is flown, and these
+# views show the arm on the screen. The ARM VIEW's button undoes it.
+SIMULATION_LOCKED_TIP = ('The real arm is being flown. '
+                         'Press SWITCH TO SIMULATION in the ARM VIEW to see these views.')
 
 ENLARGE_GLYPH = '\u2922'      # diagonal arrows: grow
 RESTORE_GLYPH = '\u21f2'
@@ -692,6 +699,7 @@ class CamerasPanel(QWidget):
         self._orders = {group: [c.id for c in cameras if c.group == group]
                         for group in GROUP_TEXT}
         self._simulation_available = False
+        self._simulation_locked = False
         self._lidar_available = False
 
         # Which camera is filling the grid on its own, or None for four-up.
@@ -885,6 +893,26 @@ class CamerasPanel(QWidget):
         self._show_switch()
 
     @property
+    def simulation_locked(self) -> bool:
+        return self._simulation_locked
+
+    def set_simulation_locked(self, locked: bool) -> None:
+        """Grey SIMULATION while the real arm is flown (2026-11-10).
+
+        The operator: the simulation view "should not be togglable when the
+        real arm is being controlled". Greyed, not hidden, with a tip that
+        says why, so the side is plainly still there for later. Nothing can
+        turn the window to it meanwhile - a click, a mission with a scene
+        opening (cameras/scene.py) - and locking it while it is shown puts
+        the cameras back, as losing a side does. `ScreenArmViews` sets it
+        from the arm power state.
+        """
+        self._simulation_locked = bool(locked)
+        if self._simulation_locked and self._group == GROUP_SIMULATION:
+            self.set_group(GROUP_CAMERAS)
+        self._show_switch()
+
+    @property
     def lidar_available(self) -> bool:
         return self._lidar_available
 
@@ -914,7 +942,8 @@ class CamerasPanel(QWidget):
         if group not in self._orders or group == self._group:
             self._check_group_button()
             return False
-        if not self._offered(group):
+        if not self._offered(group) or (
+                group == GROUP_SIMULATION and self._simulation_locked):
             self._check_group_button()
             return False
         self._group = group
@@ -937,6 +966,11 @@ class CamerasPanel(QWidget):
         offered = {g for g in self.group_buttons if self._offered(g)}
         for group, button in self.group_buttons.items():
             button.setVisible(len(offered) > 1 and group in offered)
+        # Greyed while the real arm is flown, and still shown (above).
+        simulation = self.group_buttons[GROUP_SIMULATION]
+        simulation.setEnabled(not self._simulation_locked)
+        simulation.setToolTip(SIMULATION_LOCKED_TIP if self._simulation_locked
+                              else GROUP_TIPS[GROUP_SIMULATION])
         self.lidar_clear_button.setVisible(self._group == GROUP_LIDAR)
 
     @property
