@@ -451,14 +451,16 @@ def test_the_sim_wrist_view_is_bridged():
     assert '/cameras/sim_wrist/camera_info' in launch
 
 
-def test_the_overhead_view_looks_through_a_ceiling_it_can_see_through(sim_robot):
+def test_the_overhead_view_is_high_enough_and_sees_through_any_ceiling(sim_robot):
     """
-    Above the ceiling, over the base, and the ceiling translucent.
+    Over the base, 0.55 m up or more, and any ceiling under it translucent.
 
-    It was inside at 0.42 m, where the upright arm filled the picture. Above
-    the ceiling it sees the whole box - but only while the ceiling can be
-    seen through. An opaque ceiling would turn this view into a blue slab
-    with no error anywhere, so the alpha is part of what is asserted.
+    It was at 0.42 m, where the upright arm filled the picture; 0.55 was
+    chosen against 0.42, 0.44 and 0.65 (2026-09-30). That was above the old
+    0.45 m ceiling, and an opaque ceiling would turn this view into a blue
+    slab with no error anywhere, so while the camera is above the ceiling
+    the alpha is part of what is asserted. Since 2026-11-10 the ceiling is
+    1.067 m (enclosure.yaml) and the camera under it.
     """
     enclosure = yaml.safe_load(ENCLOSURE.read_text(
         encoding='utf-8'))['enclosure']['ros__parameters']
@@ -466,9 +468,9 @@ def test_the_overhead_view_looks_through_a_ceiling_it_can_see_through(sim_robot)
     joint = joints['sim_overhead_camera_joint']
     assert joint.find('parent').get('link') == 'base_link'
     x, y, z = (float(v) for v in joint.find('origin').get('xyz').split())
-    ceiling_top = enclosure['interior_max'][2] + enclosure['wall_thickness']
-    assert z > ceiling_top, 'inside, the upright arm fills the picture'
+    assert z >= 0.55, 'so low that the upright arm fills the picture'
     assert abs(x) < 1e-9 and abs(y) < 1e-9, 'not straight over the base'
-    assert enclosure['include_ceiling']
-    assert enclosure['visual_rgba'][3] < 0.5, (
-        'the ceiling is not see-through enough to look down through')
+    ceiling_top = enclosure['interior_max'][2] + enclosure['wall_thickness']
+    if z > ceiling_top and enclosure['include_ceiling']:
+        assert enclosure['visual_rgba'][3] < 0.5, (
+            'the ceiling is not see-through enough to look down through')

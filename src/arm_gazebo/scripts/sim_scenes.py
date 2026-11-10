@@ -152,10 +152,11 @@ SKY_DISTANCE = 4.0
 SKY_HEIGHT = 3.0
 SKY_THICKNESS = 0.05
 # m. Stars: on the sky's walls, and flat on a dark ground outside the
-# enclosure (its walls are at 0.30), out to GROUND_STARS_TO.
+# enclosure (its walls are at 0.381 since 2026-11-10, 0.30 before, when
+# this was 0.34), out to GROUND_STARS_TO.
 SKY_STAR_SIZE = 0.03
 GROUND_STAR_SIZE = 0.007
-GROUND_STARS_FROM = 0.34
+GROUND_STARS_FROM = 0.42
 GROUND_STARS_TO = 2.5
 STAR_RGBA = (1.0, 1.0, 0.95, 1.0)
 
@@ -1520,11 +1521,13 @@ def _tinted(thing, rgba):
     return replace(thing, rgba=tuple(float(v) for v in rgba), parts=parts)
 
 
-# m. Where things may go: inside the walls (enclosure.yaml's interior is
-# +/-0.30), and off the arm's base.
+# m. Where things may go: inside the walls (enclosure.yaml's interior,
+# +/-0.30 when these were set, +/-0.381 since 2026-11-10), and off the
+# arm's base.
 EDIT_REACH = 0.275          # 5.5 grid squares
 BASE_CLEAR = 0.08
-# m. How high a thing may be put: 8 squares, under the walls' 45 cm.
+# m. How high a thing may be put: 8 squares, under the walls' 45 cm as
+# they were (1.067 m since 2026-11-10).
 EDIT_HEIGHT = 0.40
 # Things block code may have added at once.
 MAX_ADDED = 20

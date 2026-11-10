@@ -21,6 +21,8 @@ subscribes to it, and once for both of its ids.
 
 Names: a scanned object's from the teachers' objects (read only, file by
 file, never through the store), else arm_vision's tags.yaml, else "Tag N".
+The walls, and so how far the radar reaches: arm_description's
+enclosure.yaml, read once at start.
 """
 
 import json
@@ -71,6 +73,22 @@ def read_names(root, base=None) -> dict:
     return names
 
 
+def enclosure_walls(path=None):
+    """enclosure.yaml's walls as draw.radar takes them; draw.WALLS if it cannot be read."""
+    from arm_station.blocks import picture
+    if path is None:
+        try:
+            from ament_index_python.packages import get_package_share_directory
+            path = get_package_share_directory('arm_description') + '/config/enclosure.yaml'
+        except (ImportError, LookupError):   # no ament, or PackageNotFoundError
+            return draw.WALLS
+    box = picture.read_enclosure(path)
+    if box is None:
+        return draw.WALLS
+    lo, hi = box
+    return (lo[0], lo[1]), (hi[0], hi[1])
+
+
 def name_of(tag, names) -> str:
     name = names.get(tag)
     return name.strip() if name and name.strip() else f'Tag {tag}'
@@ -81,7 +99,8 @@ def seen_from(msg, names) -> list:
     return [draw.Seen(tag=int(o.tag), name=name_of(int(o.tag), names),
                       position=(o.position.x, o.position.y, o.position.z) if o.placed else None,
                       scanned=bool(o.scanned), has_sound=bool(o.has_sound),
-                      volume=float(o.volume), clarity=float(o.clarity))
+                      volume=float(o.volume), clarity=float(o.clarity),
+                      in_view=bool(o.in_view))
             for o in msg.objects]
 
 
@@ -97,10 +116,11 @@ def image_msg(img, header) -> Image:
 
 class ObjectRadar(Node):
 
-    def __init__(self, root=None, base_names=None, clock=time.monotonic):
+    def __init__(self, root=None, base_names=None, clock=time.monotonic, enclosure_file=None):
         """`root` is the data folder; `base_names` tags.yaml's (loaded when None)."""
         super().__init__('object_radar')
         self._root = root or data_root()
+        self._walls = enclosure_walls(enclosure_file)
         if base_names is None:
             from arm_station.cameras import tags as tag_views
             base_names = tag_views.load_names()
@@ -142,7 +162,8 @@ class ObjectRadar(Node):
         facing = float(msg.facing) if msg.facing_known else None
         tool = (msg.tool.x, msg.tool.y, msg.tool.z) if msg.tool_known else None
         card = int(msg.card) if msg.card != NO_CARD else None
-        return {RADAR: lambda: draw.radar(things, facing, tool, now, card, msg.muted),
+        return {RADAR: lambda: draw.radar(things, facing, tool, now, card, msg.muted,
+                                          walls=self._walls),
                 FINDER: lambda: draw.finder(things, facing, msg.static_volume, now, card,
                                             msg.muted)}
 

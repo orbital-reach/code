@@ -10,3 +10,4 @@ bool has_sound                # its object has a sound
 float32 volume                # the gain its sound plays at now; 0 silent
 float32 clarity               # 0 muffled under static, 1 as recorded
 float32 pan                   # -1 the left speaker, 0 both, 1 the right
+bool in_view                  # a camera has seen its tag within the last second (2026-11-10)

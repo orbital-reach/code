@@ -48,9 +48,36 @@ def test_ahead_is_up_and_the_arms_left_is_left():
     assert u < cx and v == pytest.approx(cy)
     u, v = draw.radar_pixel((0.0, 0.2), math.pi / 2)  # turned to face +y: now ahead
     assert u == pytest.approx(cx) and v < cy
-    # The walls' corner, 0.42 m off, is inside the picture.
-    u, v = draw.radar_pixel((0.30, 0.30), 0.0)
+    # The walls' corner, 0.54 m off, is inside the picture.
+    u, v = draw.radar_pixel(draw.WALLS[1], 0.0)
     assert 0 <= u < draw.WIDTH and 0 <= v < draw.HEIGHT
+
+
+def test_the_walls_are_enclosure_yamls_and_the_radar_reaches_past_them():
+    from arm_station.radar.node import enclosure_walls
+    path = REPO / 'src' / 'arm_description' / 'config' / 'enclosure.yaml'
+    assert enclosure_walls(path) == draw.WALLS
+    assert enclosure_walls(path.with_name('nowhere.yaml')) == draw.WALLS
+    assert draw.RANGE_M > max(abs(v) for corner in draw.WALLS for v in corner)
+    # A smaller box: a shorter reach, so the same thing lands farther out.
+    small = ((-0.30, -0.30), (0.30, 0.30))
+    assert draw.reach(small) < draw.RANGE_M
+
+
+def test_a_thing_past_the_reach_is_pinned_hollow_at_the_edge():
+    """The operator's tag 0.65 m out (2026-11-10) was drawn off the picture."""
+    out = (-0.613, -0.215, 0.35)                    # tag_objects' place for it
+    (x, y), far = draw.on_radar(out)
+    assert far == pytest.approx(math.hypot(-0.613, -0.215))
+    assert math.hypot(x, y) == pytest.approx(draw.RANGE_M)
+    assert math.atan2(y, x) == pytest.approx(math.atan2(-0.215, -0.613))
+    assert draw.on_radar((0.2, 0.0, 0.0)) == ((0.2, 0.0), None)
+    img = draw.radar([seen(7, out, scanned=True)], facing=0.0)
+    u, v = draw.radar_pixel((x, y), 0.0)
+    assert 0 <= u < draw.WIDTH and 0 <= v < draw.HEIGHT
+    assert colour_near(img, u, v, draw.SCANNED, radius=draw.BLIP_PX)
+    centre = img[int(round(v)), int(round(u))]
+    assert tuple(centre) != draw.SCANNED, 'hollow, unlike one inside the reach'
 
 
 def test_scanned_blips_are_green_and_named_and_the_rest_amber():
@@ -63,6 +90,20 @@ def test_scanned_blips_are_green_and_named_and_the_rest_amber():
     assert colour_near(img, *amber, draw.UNKNOWN) and not colour_near(img, *amber, draw.SCANNED)
     assert draw.label(seen(scanned=True)) == 'Lost satellite'
     assert draw.label(seen(scanned=False)) == draw.UNKNOWN_TEXT
+
+
+def test_one_no_camera_sees_now_is_grey_and_says_last_seen():
+    """The operator, 2026-11-10: seen now one colour and label, not seen now another."""
+    gone = seen(7, (0.2, 0.0, 0.02), scanned=True, name='Test cube')
+    gone = draw.Seen(**{**gone.__dict__, 'in_view': False})
+    img = draw.radar([gone, seen(8, (0.0, 0.2, 0.02), scanned=True)], facing=0.0)
+    at_gone = draw.radar_pixel((0.2, 0.0), 0.0)
+    at_seen = draw.radar_pixel((0.0, 0.2), 0.0)
+    assert colour_near(img, *at_gone, draw.GONE) and not colour_near(img, *at_gone, draw.SCANNED)
+    assert colour_near(img, *at_seen, draw.SCANNED)
+    assert draw.radar_label(gone) == 'Test cube (last seen)'
+    assert draw.radar_label(seen(8, scanned=True)) == 'Lost satellite'
+    assert draw.colour(gone, card=True) == draw.CARD     # its card open: the card's colour
 
 
 def test_nothing_seen_draws_no_blip_and_the_tool_is_a_cross():
@@ -212,6 +253,9 @@ def test_names_are_the_teachers_then_tags_yamls_then_the_number(radar, tmp_path)
     things = seen_from(heard_msg((7, (0.2, 0.0, 0.02), True, 0.0), (9, None, False, 0.0)), names)
     assert [(t.name, t.scanned, t.position is None) for t in things] == [
         ('Lost satellite', True, False), ('Tag 9', False, True)]
+    msg = heard_msg((7, (0.2, 0.0, 0.02), True, 0.0), (9, None, False, 0.0))
+    msg.objects[0].in_view = True
+    assert [t.in_view for t in seen_from(msg, names)] == [True, False]
 
 
 # --- where they are shown, and started ---------------------------------------------------

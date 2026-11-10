@@ -878,13 +878,24 @@ point's bearing from the arm's base. The same bearing pans the sounds.
 ### Reading them
 
 - **The radar**: the arm's base in the middle, rings every 10 cm, the
-  enclosure's walls (0.30 m each way), the tool point as a blue cross, and
+  enclosure's walls (read from `enclosure.yaml` at start: 0.381 m each way
+  since 2026-11-10, 0.30 before), the tool point as a blue cross, and
   a blip for every object seen since the mission began, at its last-seen
   place: **green with its name once scanned, amber "Unknown" before**, pale
   gold while its card is open, with rings going out from it while its
-  sound plays, wider the louder. One seen but never placed (a corner camera,
+  sound plays, wider the louder. **Since 2026-11-10, grey with "(last
+  seen)" after its label once no camera has seen its tag for a second**
+  (`HeardObject.in_view`, `object_sounds.IN_VIEW_S`), at the place it was
+  last seen; the operator asked for one look for seen now and another for
+  seen before. One seen but never placed (a corner camera,
   uncalibrated) is listed along the bottom. The sweep is for the look of a
-  radar: nothing is measured by it.
+  radar: nothing is measured by it. **Its distances are from the arm's
+  base; a card's are from the camera's lens.** On 2026-11-10 a tag the
+  operator's card put 10 cm off showed past 30 cm on the radar, and
+  `tag_objects`' log had it 0.28 m from the base. It reaches 2 cm past the farthest wall; anything
+  farther is drawn hollow at the edge, in its direction, with its real
+  distance by its name. Before that day it was drawn off the picture: a
+  tag `tag_objects` placed 0.65 m out was simply missing.
 - **The sound finder**: every direction round the arm, ahead in the
   middle, its left to the left, behind at both ends. Each sound playing is
   a spike at its object's direction: taller the louder, in decibels (faint

@@ -72,6 +72,18 @@ def test_seen_and_far_off_it_is_faint_muffled_and_under_static():
     assert mix.static == pytest.approx(os_.STATIC_VOLUME)
 
 
+def test_in_view_is_seen_within_the_last_second_and_a_mission_forgets_it():
+    rules = os_.ObjectSoundRules()
+    assert not rules.in_view(7, 0.0)                    # never seen
+    rules.saw([7], 10.0)
+    assert rules.in_view(7, 10.0) and rules.in_view(7, 10.0 + os_.IN_VIEW_S)
+    assert not rules.in_view(7, 10.0 + os_.IN_VIEW_S + 0.01)
+    rules.saw([7], 15.0)                                # seen again, not new
+    assert rules.in_view(7, 15.5) and rules.seen[7] == 10.0
+    rules.forget()
+    assert not rules.in_view(7, 15.5)
+
+
 def test_the_nearest_grows_louder_and_clearer_as_the_arm_comes_near():
     rules = os_.ObjectSoundRules()
     rules.saw([7], 0.0)
@@ -665,6 +677,9 @@ def test_the_node_says_what_it_heard_with_the_arms_facing_and_the_card(node):
     seven, twelve = msg.objects
     assert seven.placed and seven.position.y == pytest.approx(0.2) and not seven.scanned
     assert twelve.scanned and not twelve.placed
+    assert seven.in_view and twelve.in_view               # the wrist saw both just now
+    node._rules.last_seen[7] -= 2 * os_.IN_VIEW_S         # 7 not seen for two seconds
+    assert [o.in_view for o in node._heard(mix, node.test_arm['at']).objects] == [False, True]
     assert msg.facing_known and msg.facing == pytest.approx(0.0)      # the tool at +x
     assert msg.tool_known and msg.tool.z == pytest.approx(0.5)
     topics = {p.topic_name for p in node.publishers}

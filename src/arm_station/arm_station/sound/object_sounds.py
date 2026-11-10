@@ -62,6 +62,11 @@ VOICE_DUCK = 0.3            # the faint ones and the static, while a page is rea
 FAR_M = 0.30
 NEAR_M = 0.06
 
+# s. A tag a camera saw this recently is IN VIEW, for the radar (2026-11-10).
+# A held tag is found in some pictures and missed in others, so a second
+# bridges the misses, as the camera tiles' afterimage does (D-052).
+IN_VIEW_S = 1.0
+
 # The low-pass filter's cutoff, Hz: muffled far off, open close to. 30 kHz
 # is past any file's Nyquist frequency, where the filter changes nothing
 # (measured, object_player.py). Muffled at 800 Hz with a gentle slope, not
@@ -185,6 +190,7 @@ class ObjectSoundRules:
         self.pan_width = pan_width
         self.facing = None          # the arm's heading, rad, as last known
         self.seen = {}              # tag -> when a camera first saw it
+        self.last_seen = {}         # tag -> when a camera last saw it
         self.scanned = set()        # a card opened, since the mission began
         self.silenced = set()       # scanned, card closed: quiet until scanned again
         self.card = None            # the tag whose card is open, or None
@@ -198,7 +204,15 @@ class ObjectSoundRules:
         new = [t for t in tags if t != NO_TAG and t not in self.seen]
         for tag in new:
             self.seen[tag] = now
+        for tag in tags:
+            if tag != NO_TAG:
+                self.last_seen[tag] = now
         return new
+
+    def in_view(self, tag, now: float, within=IN_VIEW_S) -> bool:
+        """Whether a camera has seen `tag` in the last `within` seconds."""
+        last = self.last_seen.get(tag)
+        return last is not None and now - last <= within
 
     def show_card(self, tag) -> None:
         """A scan opened `tag`'s card, or another scan replaced it.
@@ -222,6 +236,7 @@ class ObjectSoundRules:
     def forget(self) -> None:
         """A mission opened or closed: nothing heard yet, nothing silenced."""
         self.seen.clear()
+        self.last_seen.clear()
         self.silenced.clear()
         self.scanned.clear()
 

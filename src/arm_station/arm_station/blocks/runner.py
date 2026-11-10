@@ -70,8 +70,8 @@ SQUARE_M = 0.05
 # not attempted.
 MAX_MOVE_SQUARES = 6
 # "Move to": how far from the base a point may be asked for, each way, in
-# squares. The enclosure is 6 squares (30 cm) each side and 9 high
-# (arm_description's enclosure.yaml).
+# squares. The enclosure is 7.6 squares (38.1 cm) each side and 21 high
+# (arm_description's enclosure.yaml, since 2026-11-10).
 MAX_POINT_SQUARES = 12
 
 

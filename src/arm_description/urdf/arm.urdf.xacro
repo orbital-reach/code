@@ -277,10 +277,13 @@
   </xacro:if>
 
   <!-- ==================== Enclosure cameras (sim) ==================== -->
-  <!-- POSES ARE IN base_link, and the numbers come from config/enclosure.yaml:
-       the interior is x,y in [-0.30, 0.30] and z in [0.00, 0.45], with 0.02
-       walls. Each camera sits 0.02 inside its wall - at +/-0.28 - so it is
-       inside the box it is watching rather than buried in the wall.
+  <!-- POSES ARE IN base_link, and the numbers came from config/enclosure.yaml
+       as it was until 2026-11-10: the interior x,y in [-0.30, 0.30] and z in
+       [0.00, 0.45], with 0.02 walls. Each camera sat 0.02 inside its wall - at
+       +/-0.28 - so it was inside the box it watched rather than buried in the
+       wall. The box is now the real one as the operator remembers it,
+       +/-0.381 and 1.067 high, and these were left where they were: inside
+       it, framed on the arm, not in its corners.
 
        AIM IS THE LINK'S OWN ORIENTATION. gz renders along +x with +z up, so
        the rpy here is where the camera looks and the sensor carries no pose
@@ -298,7 +301,7 @@
          cameras window shows on the other side of its switch. Gazebo-only
          for good, not stand-ins - see the registry.
 
-         Each top corner, 0.03 under the ceiling, pitched down at a point
+         Each top corner of the old box, 0.03 under its ceiling, pitched down at a point
          0.10 above the base (0.32 below the camera, 0.28 * sqrt 2 across),
          which puts the arm in the middle of the frame rather than the floor.
          Front is +x and left is +y. These are not the real corner cameras'
@@ -321,10 +324,10 @@
          the picture; the highest it can go inside (0.44) looked the same. At
          0.55 it sees the whole box and the arm at a useful size (compared at
          0.42, 0.44, 0.55 and 0.65 on 2026-09-30, and the user asked for it
-         raised). It looks through the ceiling, which works only because the
-         enclosure's walls are translucent (enclosure.yaml visual_rgba, alpha
-         0.25) - make them opaque and this view is a blue slab.
-         test_sim_cameras.py holds both halves of that.
+         raised). It looked through the old 0.45 ceiling, which worked only
+         because the enclosure's walls are translucent (enclosure.yaml
+         visual_rgba, alpha 0.25); since 2026-11-10 the ceiling is 1.067 and
+         this camera under it. test_sim_cameras.py holds both halves.
 
          A pitch of pi/2 turns the link's +x to -z, and leaves the image's top
          edge facing +x, so the front of the enclosure is at the top of the

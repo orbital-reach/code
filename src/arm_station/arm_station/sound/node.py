@@ -293,6 +293,7 @@ class SoundNode(Node):
         self._level_music()
 
     def _heard(self, mix, arm) -> HeardObjects:
+        now = time.monotonic()
         msg = HeardObjects()
         msg.header.frame_id = ARM_FRAME
         msg.header.stamp = self.get_clock().now().to_msg()
@@ -308,7 +309,8 @@ class SoundNode(Node):
             item = HeardObject(tag=int(heard.tag), placed=heard.position is not None,
                                scanned=bool(heard.scanned), has_sound=bool(heard.has_sound),
                                volume=float(heard.volume), clarity=float(heard.clarity),
-                               pan=float(heard.pan))
+                               pan=float(heard.pan),
+                               in_view=self._rules.in_view(heard.tag, now))
             if heard.position is not None:
                 item.position.x, item.position.y, item.position.z = (
                     float(v) for v in heard.position)

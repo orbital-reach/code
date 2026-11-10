@@ -1274,7 +1274,9 @@ def test_a_joint_edit_the_guard_refuses_is_blocked_too(enclosed):
     JOINT_EDIT jogs joints directly, but the same walls stop it.
 
     Taken to the floor, backed a few millimetres off, then jogging joint 2
-    swings the wrist back down into it.
+    meets the walls again. It jogged +1 until 2026-11-10, when the shipped
+    box grew to +-0.381 m (enclosure.yaml) and +1 met nothing in 800 ticks
+    (probed); -1 was blocked within 100.
     """
     enclosed.run(arrive(enclosed, 250), {2: -1.0})
     enclosed.run(3, {2: 1.0})
@@ -1284,5 +1286,5 @@ def test_a_joint_edit_the_guard_refuses_is_blocked_too(enclosed):
     enclosed.press(BUTTON_JOINT_NEXT)
     enclosed.press(BUTTON_JOINT_NEXT)
     assert enclosed.node.selected == 2
-    enclosed.run(200, {AXIS_JOINT_JOG: 1.0})
+    enclosed.run(200, {AXIS_JOINT_JOG: -1.0})
     assert enclosed.blocked_sent == [True, False, True]

@@ -1023,7 +1023,7 @@ on domain 16, subscribing and nothing else): 194 scans in 19.3 s from
 `/lidar/sim/scan`, the arm still at joints 0, 30, -60, 30, 56.3, 5.7 deg,
 each placed with the station's latest `base_link -> lidar_link`, as
 `cloud_builder` does, and scored by the distance to the nearest face of the
-enclosure's inside (`enclosure.yaml`: +-0.30 by +-0.30 m, 0 to 0.45 m up).
+enclosure's inside (`enclosure.yaml` as it then was: +-0.30 by +-0.30 m, 0 to 0.45 m up; the real box's size since 2026-11-10).
 69,840 returns:
 
 | Placed with | Within 2 cm of a wall | Within 1 cm | Median distance | More than 3 cm outside the enclosure |

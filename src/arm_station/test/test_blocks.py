@@ -1655,9 +1655,13 @@ def test_the_installed_description_has_models_the_bridge_can_serve():
 
 def test_the_picture_reads_the_enclosure_teleop_uses():
     from arm_station.blocks import picture
-    box = picture.read_enclosure(
-        WS / 'src' / 'arm_description' / 'config' / 'enclosure.yaml')
-    assert box == ([-0.30, -0.30, 0.00], [0.30, 0.30, 0.45])
+    path = WS / 'src' / 'arm_description' / 'config' / 'enclosure.yaml'
+    box = picture.read_enclosure(path)
+    # The file's own numbers, not copies: the box changed on 2026-11-10 and
+    # will again once the real one is measured.
+    params = yaml.safe_load(path.read_text())['enclosure']['ros__parameters']
+    assert box == (params['interior_min'], params['interior_max'])
+    assert box[0][:2] == [-v for v in box[1][:2]] and box[0][2] == 0.0
     assert picture.read_enclosure('/nonexistent/enclosure.yaml') is None
 
 

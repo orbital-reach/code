@@ -5,6 +5,8 @@
 #   1. arm_gazebo/worlds/arm_world.sdf.xacro        -> gz collision + visual
 #   2. arm_teleop/cartesian_teleop (ee_bounds_*)    -> clamps the IK target
 #   3. arm_teleop/enclosure_markers                 -> RViz MarkerArray
+#   4. arm_station's radar (radar/node.py) and block coding's picture
+#      (blocks/picture.py)                          -> walls drawn
 #
 # It lives in arm_description, not arm_gazebo, because 2 and 3 are not about
 # simulation: the enclosure is a physical box the real arm stands in, and the
@@ -17,7 +19,8 @@
 # rotate the spawn pose those two diverge and the Gazebo walls silently stop
 # matching the teleop bounds.
 #
-# SIZING: the interior is deliberately SMALLER than the arm can reach, so the
+# SIZING (until 2026-11-10, when the interior became the real box: see
+# interior_min below): the interior is deliberately SMALLER than the arm can reach, so the
 # arm can actually touch every wall and the ceiling. An enclosure the arm
 # cannot reach would not test anything - and that is exactly what these
 # numbers became when the description switched to the myCobot 280.
@@ -42,8 +45,16 @@
 enclosure:
   ros__parameters:
     frame: base_link
-    interior_min: [-0.30, -0.30, 0.00]
-    interior_max: [ 0.30,  0.30, 0.45]
+    # 2026-11-10: the real box as the operator remembers it, 2.5 ft by 2.5 ft
+    # and 3.5 ft tall (0.762 x 0.762 x 1.067 m), centred on the arm's base.
+    # NOT MEASURED: a groupmate is being asked, and the centring is assumed.
+    # Until then it was +-0.30 x 0.45, chosen smaller than the arm's reach
+    # (SIZING above) rather than taken from the real box. At this size the
+    # bare arm's envelope measured above reaches no wall and not the ceiling
+    # (with a tool fitted, not checked); ee_bounds still stop the tool point
+    # at 0.331 m out, short of the 0.357 m measured.
+    interior_min: [-0.381, -0.381, 0.000]
+    interior_max: [ 0.381,  0.381, 1.067]
 
     # 0.02 rather than something thinner: at a 1 ms physics step a fast-moving
     # link can tunnel through a very thin static box, and thin boxes also make
@@ -87,7 +98,7 @@ enclosure:
 # a trap. Do not hand-edit one without the other.
 cartesian_teleop:
   ros__parameters:
-    ee_bounds_min: [-0.25, -0.25, 0.05]
-    ee_bounds_max: [ 0.25,  0.25, 0.40]
-    body_bounds_min: [-0.28, -0.28, 0.02]
-    body_bounds_max: [ 0.28,  0.28, 0.43]
+    ee_bounds_min: [-0.331, -0.331, 0.050]
+    ee_bounds_max: [ 0.331,  0.331, 1.017]
+    body_bounds_min: [-0.361, -0.361, 0.020]
+    body_bounds_max: [ 0.361,  0.361, 1.047]

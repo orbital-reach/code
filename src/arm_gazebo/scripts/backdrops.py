@@ -24,8 +24,9 @@ import numpy as np
 import sim_scenes as ss
 
 # m. Scenery stays at least this far out along x or y: the enclosure's
-# walls are at 0.30 (arm_description's enclosure.yaml).
-OUTSIDE_M = 0.36
+# walls are at 0.381 since 2026-11-10 (arm_description's enclosure.yaml),
+# 0.30 before, when this was 0.36; the same 6 cm past them.
+OUTSIDE_M = 0.44
 # m. Flat marks on the floor may come inside; nothing taller.
 FLAT_M = 0.003
 SCENERY_NAME = 'scenery'

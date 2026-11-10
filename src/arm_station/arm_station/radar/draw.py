@@ -19,7 +19,12 @@ rings every 10 cm, the tool point as a cross, and a blip for every object
 seen since the mission began: green with its name once scanned, amber
 "Unknown" before, with rings round it while its sound plays, wider the
 louder. A sweep goes round, for the look of a radar only: nothing is
-measured by it.
+measured by it. A blip no camera has seen for a second is grey, "(last
+seen)" after its label, where it was last seen (in_view, 2026-11-10).
+Distances are from the arm's BASE, where a scan's card
+says how far the tag is from the camera's lens. A thing farther out than
+the radar reaches is drawn hollow at its edge, in its direction, with its
+real distance by its name.
 
 **THE SOUND FINDER**: a strip of every direction round the arm, straight
 ahead in the middle, its left to the left and behind at both ends. Each
@@ -50,13 +55,20 @@ BASE = (200, 210, 230)
 SCANNED = (96, 240, 140)
 UNKNOWN = (255, 190, 70)
 CARD = (255, 240, 170)
+# Not in view now: at its last-seen place, greyed, labelled so (2026-11-10).
+GONE = (128, 136, 152)
+LAST_SEEN_TEXT = '(last seen)'
 TEXT = (210, 220, 236)
 DIM_TEXT = (120, 134, 160)
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
-# The radar's reach: past the enclosure's walls (enclosure.yaml, +-0.30 m).
-RANGE_M = 0.32
-WALL_M = 0.30
+# The enclosure's walls, base_link (x, y) min and max, m: enclosure.yaml's
+# interior, which the node reads and passes in (radar/node.py). These are its
+# numbers as of 2026-11-10, the real box as the operator remembers it, for a
+# picture drawn without the file. It was +-0.30 until then.
+WALLS = ((-0.381, -0.381), (0.381, 0.381))
+# The radar reaches this far past the farthest wall.
+PAST_WALL_M = 0.02
 RING_STEP_M = 0.10
 MARGIN = 14
 SWEEP_S = 3.0                    # one turn of the sweep, s
@@ -78,6 +90,14 @@ LOUDNESS_RANGE_DB = 40.0
 STATIC_PX = 14.0                 # the line's hiss at the static's loudest
 
 
+def reach(walls=WALLS) -> float:
+    """How far from the base the radar shows, m: just past the farthest wall."""
+    return max(abs(v) for corner in walls for v in corner) + PAST_WALL_M
+
+
+RANGE_M = reach()
+
+
 @dataclass(frozen=True)
 class Seen:
     """One seen object, as draw.py needs it: Heard's fields and its name."""
@@ -89,6 +109,7 @@ class Seen:
     has_sound: bool = False
     volume: float = 0.0
     clarity: float = 0.0
+    in_view: bool = True        # a camera sees it now (HeardObject.in_view)
 
 
 def loudness(volume: float) -> float:
@@ -103,9 +124,16 @@ def label(thing: Seen) -> str:
     return thing.name if thing.scanned else UNKNOWN_TEXT
 
 
+def radar_label(thing: Seen) -> str:
+    """label(), and '(last seen)' after it while no camera sees it."""
+    return label(thing) if thing.in_view else f'{label(thing)} {LAST_SEEN_TEXT}'
+
+
 def colour(thing: Seen, card=False):
     if card:
         return CARD
+    if not thing.in_view:
+        return GONE
     return SCANNED if thing.scanned else UNKNOWN
 
 
@@ -114,6 +142,19 @@ def relative(position, facing):
     x, y = position[0], position[1]
     c, s = math.cos(facing), math.sin(facing)
     return c * x + s * y, -s * x + c * y
+
+
+def on_radar(position, range_m=RANGE_M):
+    """((x, y) to draw it at, how far it really is or None): past the edge, pinned to it.
+
+    Before 2026-11-10 a thing past the edge was drawn off the picture, and
+    the operator's tag 0.65 m out simply was not there.
+    """
+    x, y = position[0], position[1]
+    far = math.hypot(x, y)
+    if far <= range_m:
+        return (x, y), None
+    return (x * range_m / far, y * range_m / far), far
 
 
 def radar_pixel(position, facing, width=WIDTH, height=HEIGHT, range_m=RANGE_M):
@@ -138,13 +179,16 @@ def _fresh(width, height):
 
 
 def radar(things, facing, tool=None, now=0.0, card=None, muted=False,
-          width=WIDTH, height=HEIGHT, range_m=RANGE_M):
+          width=WIDTH, height=HEIGHT, walls=WALLS, range_m=None):
     """The radar picture, (height, width, 3) RGB.
 
     `things`: Seen. `facing`: rad, or None when not known (then base_link's
     +x is up). `tool`: the tcp (x, y[, z]) or None. `now`: seconds, for the
-    sweep and the sound rings. `card`: the tag whose card is open.
+    sweep and the sound rings. `card`: the tag whose card is open. `walls`:
+    as WALLS; the reach follows them unless `range_m` is given.
     """
+    if range_m is None:
+        range_m = reach(walls)
     img = _fresh(width, height)
     up = facing if facing is not None else 0.0
     cx, cy = width / 2.0, height / 2.0
@@ -156,23 +200,24 @@ def radar(things, facing, tool=None, now=0.0, card=None, muted=False,
         # Below the base, clear of AHEAD at the top.
         _text(img, f'{round(k * RING_STEP_M * 100):d} cm', (cx + 4, cy + r - 4), RING_TEXT, 0.35)
         k += 1
+    (x0, y0), (x1, y1) = walls
     corners = [radar_pixel(p, up, width, height, range_m) for p in
-               ((WALL_M, WALL_M), (WALL_M, -WALL_M), (-WALL_M, -WALL_M), (-WALL_M, WALL_M))]
+               ((x1, y1), (x1, y0), (x0, y0), (x0, y1))]
     cv2.polylines(img, [np.array(corners, np.int32).reshape(-1, 1, 2)], True, WALL, 1, cv2.LINE_AA)
     # The sweep: a line and a fading wake behind it, turning clockwise.
     angle = 2.0 * math.pi * ((now / SWEEP_S) % 1.0)
-    reach = range_m * scale
+    reach_px = range_m * scale
     for i in range(12):
         a = angle - i * 0.05
         fade = (12 - i) / 12.0
-        end = (cx + reach * math.sin(a), cy - reach * math.cos(a))
+        end = (cx + reach_px * math.sin(a), cy - reach_px * math.cos(a))
         shade = tuple(int(BACKGROUND[j] + (SWEEP[j] - BACKGROUND[j]) * 0.5 * fade ** 2)
                       for j in range(3))
         cv2.line(img, (int(cx), int(cy)), (int(end[0]), int(end[1])), shade, 1, cv2.LINE_AA)
     # Ahead: a tick at the top of the outer ring.
-    cv2.line(img, (int(cx), int(cy - reach - 2)), (int(cx), int(cy - reach + 8)), TEXT, 2)
+    cv2.line(img, (int(cx), int(cy - reach_px - 2)), (int(cx), int(cy - reach_px + 8)), TEXT, 2)
     if facing is not None:
-        _text(img, 'AHEAD', (cx + 6, cy - reach + 10), DIM_TEXT, 0.35)
+        _text(img, 'AHEAD', (cx + 6, cy - reach_px + 10), DIM_TEXT, 0.35)
     cv2.circle(img, (int(cx), int(cy)), 6, BASE, -1, cv2.LINE_AA)
     if tool is not None:
         u, v = radar_pixel(tool, up, width, height, range_m)
@@ -182,7 +227,8 @@ def radar(things, facing, tool=None, now=0.0, card=None, muted=False,
         if thing.position is None:
             unplaced.append(thing)
             continue
-        u, v = radar_pixel(thing.position, up, width, height, range_m)
+        at, far = on_radar(thing.position, range_m)
+        u, v = radar_pixel(at, up, width, height, range_m)
         shade = colour(thing, card == thing.tag)
         if thing.volume > 0.0:
             # Rings going out from it while its sound plays: wider the louder.
@@ -192,8 +238,13 @@ def radar(things, facing, tool=None, now=0.0, card=None, muted=False,
                 r = int(BLIP_PX + grow * (8 + 30 * size))
                 cv2.circle(img, (int(u), int(v)), r, tuple(int(c * (1 - grow)) for c in shade),
                            1, cv2.LINE_AA)
-        cv2.circle(img, (int(u), int(v)), BLIP_PX, shade, -1, cv2.LINE_AA)
-        _text(img, label(thing), (u, v - BLIP_PX - 5), shade, 0.42, centre=True)
+        # Past the edge: hollow, at the edge, with how far out it really is.
+        cv2.circle(img, (int(u), int(v)), BLIP_PX, shade, -1 if far is None else 2,
+                   cv2.LINE_AA)
+        words = radar_label(thing) if far is None else f'{radar_label(thing)} {far * 100:.0f} cm'
+        above = v - BLIP_PX - 5
+        _text(img, words, (u, above if above > 14 else v + BLIP_PX + 14), shade, 0.42,
+              centre=True)
     _text(img, 'RADAR', (10, 20), TEXT, 0.55, 2)
     scanned = sum(1 for t in things if t.scanned)
     _text(img, f'{len(things)} seen, {scanned} scanned', (width - 150, 20), DIM_TEXT, 0.42)
