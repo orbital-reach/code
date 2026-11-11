@@ -848,6 +848,14 @@ editing. Nothing broke, because it was caught early. Two rules:
   `git diff` compares with the index, and on 2026-10-31 an index holding the
   empty blob made the whole of `station-decisions.md` read as "1 hunk", the
   number expected, with nothing of the session's own left in it.
+  **Or stage your hunks without retyping them**: split `git diff HEAD -U3
+  -- <file>` into hunks at `^@@`, keep those whose changed lines hold a
+  name only you use and none only the peer uses (stop on a hunk holding
+  both), then `git apply --cached --check -v` and `git apply --cached`.
+  Checked with `--check` on 2026-11-11, and used for this paragraph's own
+  commit, but the peer had committed its hunks in this file a moment
+  before (`496474b`), so that commit left nothing out and tested nothing
+  (`station-gui-testing.md` s4, 2026-11-11).
 
 A symlink-installed package makes this worse: a saved edit is live at once for
 every session and for the desktop icon. `docs/station-gui-testing.md` section

@@ -1086,3 +1086,5 @@ the tree (mission songs, the contact-stop switch), before they committed.
   script's gate expected 43 tests, the number section 16 gives, and the
   file has 42 `def`s (one test is parametrized). And `'closer' not in t`
   fired on a test name the edit keeps. Both stopped before writing.
+- More, on the test harness and on staging a shared file's hunks:
+  `station-gui-testing.md` s4, 2026-11-11.

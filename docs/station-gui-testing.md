@@ -3538,6 +3538,76 @@ music, on purpose. The report "too faint to be heard over the background
 music until basically right next to the object" was that design, heard.
 The test changed with the levels and says why.
 
+### Lessons from one Forward and back in Follow a path (2026-11-11)
+
+The sections named here are `docs/assisted-mode.md`'s; its s17 has the
+change and the numbers.
+
+**`-B` after `-m pytest` is pytest's argument, not Python's.** The
+negative-control script ran `python3 -m pytest ... -B` for the unbroken
+copy and eight mutations, and every run printed only
+
+```
+__main__.py: error: unrecognized arguments: -B
+```
+
+The output filter kept lines matching `error`, so each mutation's block
+looked like a result. The unbroken copy, run first, is what showed it: it
+should have said "100 passed". `python3 -B -m pytest` ran all nine, the
+unbroken copy 100 passed and each mutation caught. The rule in this
+section, run the unbroken copy first, caught a broken harness, not only a
+broken copy.
+
+**A peer's hunk went missing while two sessions edited one file.** The
+contact-stop session was in `cartesian_teleop.py` at the same time, and
+one of its five hunks vanished during this session's Edit-tool edits;
+which write lost it is not known. The Edit tool's "the file had been
+modified on disk since you last read it", on the first edit, was the
+first sign of the peer; nothing here counted the peer's names after that
+until the peer reported the loss. CLAUDE.md, "Write a shared file by
+rename", now says to count them after every write.
+
+**A background suite's count describes the code it started on.** The
+full `arm_teleop` run began before a one-line flake8 fix and reported 920
+passed and `test_flake8` failed. The commit cites the rerun on the final
+code, 921 passed, 1 skipped, not 920 plus the fix assumed to pass.
+
+**"Goes as Point the head's does" was a claim about two vectors.** Point
+the head's Forward and back goes along the camera's line of sight
+(`move_basis`), and assisted mode's along the tool's own axis. On the
+station's description they are 0.0 deg apart (measured, `tip_to_camera`),
+so s17 says it as a measurement; on another camera mount it would need
+measuring again.
+
+**The 2026-11-10 rule, "grep every gamepad file for the mode", applied.**
+A grep for `assist_approach` across `src/` found every reader before it
+was removed: the contract, the scheme, `f310.yaml` and four test files.
+`code.yaml` (block code) and `panel.yaml` have no ASSIST at all. And
+`test_in_follow_a_path_the_sticks_are_point_the_heads_with_no_trigger`
+holds the F310's ASSIST sticks to its Point the head LT layer, so a change
+to one fails until the other follows.
+
+**Staging only your hunks without retyping them.** CLAUDE.md's recipe for
+a shared file builds the staged copy as HEAD plus your edits, retyped as
+old/new pairs. Here the shared file's `git diff HEAD -U3` was split into
+hunks at `^@@`, each kept only if its changed lines held a name only this
+session used (`ASSIST`, `_on_leg`, ...) and none only the peer used
+(`contact_stop`), and a hunk holding both would have stopped it: 10 hunks,
+5 and 5, none both. `git apply --cached --check -v` took all five (the
+last three at an offset of -44 lines, the peer's lines above them). **Checked, not used**: the peer
+committed first (`d7eb1e8`), leaving the file all this session's, and
+`git commit --only` went in the same call as a gate on four shared
+files' hunk counts against HEAD, zero `contact_stop` lines and an empty
+index (`9a63ed2`). The lessons' own commit then used it for CLAUDE.md,
+whose working copy held a peer's four hunks when the patch was made, and
+its paragraph first said the commit had left them out. Read back after
+the commit, they were already in HEAD: the peer had committed them
+(`496474b`) between the patch and the commit. The claim was written
+before the commit, an expectation where a finding belongs, and was
+corrected by amending before anyone else committed. After a commit meant
+to leave someone's edits out, `git log -2 -- <file>` says whether they
+were still uncommitted when it ran.
+
 ## 5. What the Pi actually has
 
 ```
