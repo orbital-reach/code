@@ -746,6 +746,11 @@ editing. Nothing broke, because it was caught early. Two rules:
   **The same goes for undo-table rows in `mycobot-hardware.md`**: on
   2026-10-13 an approval text quoted row 20 while a peer committed its own
   row 20, and the operator had to paste the approval again.
+  **And section numbers in a shared doc**: on 2026-11-10 two sessions were
+  both about to append "section 15" to `assisted-mode.md`. A third, which
+  each had told the sections it would add, not only the files, saw it. The
+  written one was committed first (`97b9385`) and the other became 16
+  after it (`ed39403`). Name the section number when you say what you own.
 - **Your test run includes their half-finished files.** pytest from `src/`
   imports the working tree. On 2026-10-13 the whole `arm_station` suite hung
   past ten minutes while another session had uncommitted UI files (a PIN

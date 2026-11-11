@@ -26,7 +26,7 @@
 > real arm, its log read and the back and forth reproduced offscreen. Why
 > the estimate moved is not known; its first proposal is section 16's
 > fix. Section 15 (2026-11-10): a path's first step puts the arm in
-> Follow a path, offscreen-tested only. Section 16 (2026-11-10): Forward
+> Follow a path, offscreen-tested and installed, not yet used. Section 16 (2026-11-10): Forward
 > and back did nothing on the real arm while its leg kept being planned
 > again; within 3 cm of the stop it no longer is. Offscreen-tested,
 > **not yet built or flown**. **FORWARD-LOOKING INTENT**:
@@ -886,7 +886,11 @@ new first step, and it switches again.
   list's own, takes.
 - **Wiring** (`station_app.py`): PATH reads the mode from the panel's
   `mode_shown`, seeded with `panel.mode`, so nothing is missed for being
-  connected after `bridge.start()`.
+  connected after `bridge.start()`. That is argued, not measured: the
+  panel's own slot is connected before `bridge.start()`, and an emit
+  reaches only the slots connected at that moment (`station-gui-testing.md`
+  s4, 2026-10-31, which measured that); the seed covers a report the panel
+  drew before PATH was connected.
 
 **Tests**: `test_waypoints_panel.py`, 12 new (32 in all), one with the
 real CONTROLS and the right-click menu. Negative controls on a scratch
@@ -895,6 +899,26 @@ change, Going home / Parking / a scan included, One joint left out, a
 second path never switching, and the mode sent before the plan; each
 caught. The station suite: 2717 passed. **Not yet used from the desktop
 icon, nor on the real arm.**
+
+**Installed** by a peer's build, `log/build_2026-11-11_00-03-02`
+(`55e0d70`): the installed `waypoints_panel.py` and `station_app.py` are
+the same bytes as `src/` (`cmp`, 2026-11-11).
+
+**Lessons (2026-11-11):**
+
+- **The three lines in `station_app.py` are not under test.**
+  `test_a_right_click_go_to_asks_the_control_panel` wires a real
+  ControlPanel to PATH as `main()` does, by copying those lines, so it
+  tests the copy. Moving or deleting them in `main()` would pass every
+  test. A source-order check like
+  `test_the_station_listens_for_the_ready_before_it_subscribes` would hold
+  them; not written.
+- **Two sessions both meant to append a "section 15" here**, this one and
+  the Forward and back session (section 16). A third session, which each
+  had told what it would add, saw the clash. The section already written
+  was committed first (`97b9385`), and the other went in after it as 16
+  (`ed39403`). CLAUDE.md, "Claim a decision number", now says the same of
+  section numbers.
 
 ## 16. Forward and back did nothing on the real arm (2026-11-10)
 
