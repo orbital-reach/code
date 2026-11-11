@@ -3244,6 +3244,8 @@ installed copies the same as `src/`.
 - [ ] Seen in the station, on the arm; BIG SHAKE and the trace's scale set from it
 - [x] A calibration the board keeps and writes into the chip at each start; `scripts/imu_calibrate.py` (2026-11-10, flashed; `flashlight.md` s12, "Calibration")
 - [ ] A profile saved on the bench, and the chip read straight after a power-on with it
+- [x] Collision detection prepared, not run: `scripts/imu_motion_record.py` and `imu_motion_analyze.py`, and the day's steps (`flashlight.md` s12, "Collision detection")
+- [ ] The sensor on the arm: a labelled run recorded and analysed; then the detector, or the finding that contact does not stand out
 
 ## Open questions, not blocking P0/P1
 

@@ -1177,3 +1177,93 @@ start (try: save one, power the board off and on, `imu_check.py` at once);
 how long the chip takes to reach 3 by the steps above; whether the system
 calibration matters in this mode (Adafruit's rule leaves it out; it read 0
 in every run).
+
+### Collision detection: when the sensor is ready (2026-11-11, PREPARED, not run)
+
+The user: "did you do the collision detection thing with imu yet (in case we
+decide to keep the imu and use it for that?)", then "prepare for when i tell
+you the sensor is ready". Nothing detects collisions from the sensor yet.
+The first step is to measure whether a push or a bump stands out from the
+arm's own motion at all, and two scripts are ready for it. **Neither moves
+the arm**: the operator flies it from the station, and they only listen.
+
+**The idea** (section 11's, refined): compare what the head did with what
+it was told. While the arm moves, the only joint record is what the bridge
+sent (`/joint_states`; reading the arm while it moves freezes the link,
+D-036), so "told" is the commanded pose, and the analysis finds how far the
+head trails it. Two signals:
+
+- **Turn mismatch**: the head's turn speed from the gyro, against the turn
+  speed the commanded joints give through the URDF chain. A turn speed is
+  the same for every point of one link and whichever way the sensor faces,
+  so only the link it is on matters. Comparing speeds, not vectors, gives a
+  lower bound on the difference; with the mount's angle known, it could
+  compare vectors.
+- **Shake**: how hard the head accelerates, the ARM SHAKE meter's signal.
+
+It would cover what D-066 cannot: joint 2, unreadable on the bus while the
+arm moves, and a push while it moves, which D-066's rest check sees only
+once the arm stops.
+
+**On the day:**
+
+1. Calibrate on the bench first (`imu_calibrate.py`, above).
+2. Fix the sensor to the arm. Note which link: past joint 6 (the flange,
+   the head) is `ee_mount`, the default; on another link, pass `--link`.
+3. The board on the Jetson's hub, the station open, flying the real arm.
+4. In a terminal on the station host:
+
+   ```bash
+   source /opt/ros/jazzy/setup.bash; source install/setup.bash; source scripts/station_env.sh
+   python3 scripts/imu_motion_record.py ~/imu_runs/run1
+   ```
+
+   and type a label and Enter at each change. A label stands until the
+   next. One run:
+
+   | Label | What to do | About |
+   |---|---|---|
+   | `still` | hands off the arm and the controls | 10 s |
+   | `drive` | fly normally: each joint, then the head about | 1 min |
+   | `drive fast` | the same at FAST | 30 s |
+   | `push head` | the arm still, push the head gently by hand, a few times | 20 s |
+   | `push moving` | push gently while flying | 20 s |
+   | `bump` | fly the head slowly into something soft and fixed | 3-4 bumps |
+   | `still` | hands off again | 10 s |
+
+   Labels starting push, bump, hit, knock or touch are contact phases;
+   any other is ordinary. **D-066 is installed and on**: a firm bump may
+   stop the arm (HARD), and teleop then waits for STOP, as it should.
+5. Ctrl-C, then `python3 scripts/imu_motion_analyze.py ~/imu_runs/run1 --plot`.
+
+**What it says:** the lag, the gyro's bias, one line per phase (shake's
+median and 0.3 s peak, the measured and told turn speeds, the mismatch,
+and any `/arm/contact` from D-066 in that phase), and for each signal
+SEPARATES (every contact phase above every ordinary one) or OVERLAPS.
+`analysis.png` has the timeline.
+
+**Then:** if either separates, the threshold sits between the two, and the
+detector, with its place beside D-066's watchers, comes from the numbers.
+If both overlap, the sensor is not a collision detector here, and that is
+the finding.
+
+**Evidence (2026-11-11, the station host, the station closed, no arm):**
+
+- `src/arm_teleop/test/test_imu_motion.py`, 13 tests. A single joint
+  turning makes the head turn at exactly that joint's rate, for joints 1,
+  2 and 5 from an arbitrary pose (within 0.01 rad/s). The lag is found
+  again. A made-up run, its sensor turned by an arbitrary fixed rotation,
+  0.15 s behind its command, with a gyro bias, noise and a push: the lag
+  found as 0.15 s, the bias within 0.003 rad/s, and both signals SEPARATE.
+  The recorder's sample times, its joint rows by name, and that it only
+  subscribes.
+- Seven negative controls in a scratch copy with its own `scripts/`, the
+  unbroken copy first (13 passed): no lag searched; the bias left in; the
+  lag not applied; a wrong time step; only "push" taken as contact;
+  samples spaced forward; and the recorder made to publish. Each caught.
+- `arm_teleop` from `src/`, with its linters: 910 passed, 1 skipped, and
+  one lint finding in the new test, fixed; the new test and the linters
+  then 15 passed.
+- The recorder run for 7 s on a private domain with nothing publishing:
+  it said NO IMU SAMPLES YET, took a label, and on SIGINT wrote all six
+  files, which the analysis read and refused for having no samples.

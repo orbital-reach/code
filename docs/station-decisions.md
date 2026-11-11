@@ -4016,3 +4016,14 @@ correct orientation at once.
 Rejected: a calibration screen in the GUI (it is done once, on the bench,
 by whoever fits the sensor, not by students); saving whatever the chip has
 on a timer (the datasheet reads a profile only once fully calibrated).
+
+**Amended 2026-11-11: collision detection from the sensor, measure first.**
+The user: "prepare for when i tell you the sensor is ready". Nothing
+detects yet. `scripts/imu_motion_record.py` only listens while the operator
+flies the real arm and labels phases; `imu_motion_analyze.py` compares the
+head's measured turn speed with the speed the commanded joints give through
+the URDF chain (only the link matters, not the mount's angle), and its
+shake, and says whether pushes and bumps separate from ordinary flying. A
+detector, and its place beside D-066's watchers, waits for those numbers.
+Rejected: a detector with guessed thresholds now, on a sensor not yet on
+the arm (`flashlight.md` s12, "Collision detection").
