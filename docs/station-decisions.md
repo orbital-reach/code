@@ -3992,6 +3992,28 @@ Rejected: commanding the hold without the halt. A false HARD would
 still move the goal to wherever the arm read, which is the finicky
 case the switch is for.
 
+**Amended 2026-11-11: joint 1 watches its current only, not its gap**
+(`d0cda96`). Not built into `install/`, not run on the arm. The operator:
+"sometimes the system will say "collision detected" when no collision is
+actually happening, the arm is just in motion". The morning session's log
+held 39 CONTACTs, every one joint 1 over its gap limit (2.02-3.08 deg,
+current 0-3). D-036 set joint 1's gap limits, 2.0 and 4.0 deg, with joint 1
+at P 40 and D 64; it has been on the factory P 15 and D 20 since 2026-10-28,
+and this decision brought the limits back unchanged. That the softer servo
+is the cause is inferred: no bus recording on factory gains exists.
+
+- **Joint 1's CONTACT is its current over 5, HARD over 15**, three
+  readings in a row as before. Replayed, the 2026-10-13 recordings give
+  the same changes: the desk hit is CONTACT and HARD on joint 1's current
+  at the same times.
+- **What it gives up:** a joint 1 stall that does not draw more than 5.
+
+Rejected: a higher gap limit for joint 1, or one scaled by speed: nothing
+recorded on factory gains to set either from. What would overturn it: a
+firm push on joint 1 that its current does not show, which would call for
+a gap rule set from such a recording. `docs/mycobot-hardware.md` s14,
+"Joint 1's gap test off".
+
 ### D-067 · A BNO055 motion sensor on the flashlight's ESP32, drawn in the ARM SHAKE view
 *2026-11-10. Built and tested against the fake board; the firmware compiles. Flashed 2026-11-10 and read on the bench; built into `install/` 2026-11-11. Not yet seen in the station or on the arm. `docs/flashlight.md` s12.*
 
