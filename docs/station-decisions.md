@@ -3877,3 +3877,9 @@ corresponds to 0g").
 swing (the user: "we can always undo"); the stream disturbing the
 magnet's or the door's answers on the shared link; or students reading a
 seismograph wrongly.
+
+### D-066 · Collision detection back on: each joint's angle against where it was sent, moving and at rest
+*2026-11-10. Stub, claimed before the code. The user: "lets reimplement
+the collision detection thing based on encoder angle". Reopens D-036,
+which was switched off because joint 2 cannot be read while the arm
+moves.*
