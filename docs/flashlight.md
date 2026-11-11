@@ -23,7 +23,7 @@
 > "Recording the hum"): run on the bench with no sensor, not yet on the arm.
 > **2026-11-10: a BNO055 motion sensor (D-067)**: section 12. Firmware,
 > relay, driver and the ARM SHAKE picture BUILT and tested against the
-> fake board; the firmware compiles. **Not yet flashed, wired, or built
+> fake board; the firmware flashed 2026-11-10. **Not yet wired, or built
 > into `install/`.**
 > Decision: D-056 in `station-decisions.md`.
 
@@ -137,7 +137,7 @@ OptiPlex, at 115200 as for the magnet. Serial at 115200, one line each way:
 | (the door moving) | the same line, unasked, once a new reading has held 50 ms |
 | `VIB <1-60000>` | every 10 ms for that many ms, `VIB <min> <max> <mean> <n> <ms>` (mV, and the readings taken), then `VIB END <ms>`. The vibration sensor (D-065, section 11): the driver keeps one running |
 | `VIBREC <1-2000>` | a recording (2026-11-10): D34 read every 100 us for that many ms, then `VIBREC <n> <us> <late> <ms>` (the readings, the time from the first to the last, and how many came a whole step late), the readings as `VR <i> <hex>` lines of 32, three hex digits each, in mV, then `VIBREC END <ms>`. A VIB running meanwhile pauses; a VIBREC while one runs is ignored. Section 11, "Recording the hum" |
-| `IMU <1-60000>` | the BNO055 (D-067, section 12; built 2026-11-10, not yet flashed): every 10 ms for that many ms, `IMU <ax> <ay> <az> <gx> <gy> <gz> <ms>` (acceleration with gravity out, 1/100 m/s^2; turn rates, 1/16 deg/s; the chip's axes), after every tenth `IMUQ <w> <x> <y> <z> <sys> <gyro> <accel> <late> <us> <ms>` (orientation in 1/16384, calibration 0-3, late samples and the longest read in us since the last), then `IMU END <ms>`. No chip, or five failed reads in a row: `IMU NONE <ms>`. A VIBREC pauses it |
+| `IMU <1-60000>` | the BNO055 (D-067, section 12; flashed 2026-11-10, no chip read yet): every 10 ms for that many ms, `IMU <ax> <ay> <az> <gx> <gy> <gz> <ms>` (acceleration with gravity out, 1/100 m/s^2; turn rates, 1/16 deg/s; the chip's axes), after every tenth `IMUQ <w> <x> <y> <z> <sys> <gyro> <accel> <late> <us> <ms>` (orientation in 1/16384, calibration 0-3, late samples and the longest read in us since the last), then `IMU END <ms>`. No chip, or five failed reads in a row: `IMU NONE <ms>`. A VIBREC pauses it |
 | anything else | nothing: ModemManager may probe a new port with `AT` |
 | (at start) | `FLASHLIGHT BOOT`, then `LIGHT 0 <ms>`, `MAGNET OFF <ms>` and the door's line |
 
@@ -866,14 +866,15 @@ runs `esp_adc_cal_characterize` on every call, and `analogReadRaw` runs
   Exactly half late (5000 of 10000) is what a reading taking about 1.5
   steps gives: every other one falls a whole step behind.
 
-## 12. A BNO055 motion sensor (D-067) - BUILT 2026-11-10, never run on a chip
+## 12. A BNO055 motion sensor (D-067) - BUILT and flashed 2026-11-10, never run on a chip
 
 The user, 2026-11-10: "if i was gonna wire up a bno055 imu to flashlight
 esp -- is that doable?", then "could you prepare the relevant scripts?
 like, esp32 flash and gui updates". This is plan C of section 11's "Three
 ways on": the piezo did not show the arm's motion, and the BNO055 measures
 the motion itself. **Nothing here has met a real chip yet.** The firmware
-compiles; everything else is tested against the fake board.
+is on the board (flashed 2026-11-10, below); everything else is tested
+against the fake board.
 
 ### Wiring (the user's breakout)
 
@@ -1006,6 +1007,17 @@ BNO055 --I2C--> ESP32 --IMU lines--> flashlight_relay --> flashlight_driver --/s
 
 - The firmware built (`pio run`, no upload): no warnings; RAM 19.0%,
   flash 23.2%.
+- **Flashed 2026-11-10, about 23:28, on the OptiPlex's USB**
+  (`/dev/ttyUSB0`, the user having moved the board there). Before
+  flashing, the board was told from the LED strips' ESP32, which has the
+  same by-id name, by its answer to the repo's relay: `LIGHT 0 27811`,
+  `MAGNET OFF`, `DOOR OPEN`. esptool then read its MAC,
+  `88:57:21:b3:5c:84`, section 11's; all four regions' hashes verified.
+  After: `STATE` answered; `VIB 200` gave 20 windows and `VIB END`
+  (216-249 mV, no piezo on D34); `LIGHT 0` answered; and `IMU 1000`,
+  three times, and `imu_check.py` each got `IMU NONE`, which is what a
+  board with no chip on D21/D22 says. Whether one was wired then was not
+  asked.
 - From `src/`, snap env stripped, after the last edit: `arm_hardware` 355
   passed, 1 skipped (with its linters); `arm_station` 2732 passed,
   offscreen. Of those, `test_flashlight_relay.py` and

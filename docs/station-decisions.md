@@ -3939,7 +3939,7 @@ readable on the bus when warm (the cold/warm test, still open), which
 would leave the rest check a backstop.
 
 ### D-067 · A BNO055 motion sensor on the flashlight's ESP32, drawn in the ARM SHAKE view
-*2026-11-10. Built and tested against the fake board; the firmware compiles. Not yet flashed, not wired, and `arm_hardware` and `arm_station` not built into `install/`. `docs/flashlight.md` s12.*
+*2026-11-10. Built and tested against the fake board; the firmware compiles. Flashed 2026-11-10; not wired, and `arm_hardware` and `arm_station` not built into `install/`. `docs/flashlight.md` s12.*
 
 D-065's piezo did not show the arm's motion, only firm taps
 (`flashlight.md` s11, "On the arm"). The user, with an Adafruit BNO055
