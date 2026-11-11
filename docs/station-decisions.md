@@ -3966,8 +3966,9 @@ like, esp32 flash and gui updates".
 - **The ARM SHAKE tile draws it when its samples arrive, the piezo
   otherwise.** One tile, where the operator already looks; a caption
   says which sensor. The picture's words and meter come from the
-  strongest acceleration over 0.3 s. STEADY below 0.5 m/s^2 and BIG SHAKE
-  from 3 are ESTIMATED.
+  strongest acceleration over 0.3 s. STEADY below 0.8 m/s^2, above the
+  chip at rest on the bench (0.62 at most in 10 s); BIG SHAKE from 3 is
+  ESTIMATED.
 - **A check script before the station**: `scripts/imu_check.py` says
   whether the chip answered, at what rate, and what it reads still.
 

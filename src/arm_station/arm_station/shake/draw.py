@@ -67,10 +67,12 @@ NO_SENSOR_MV = 500.0
 
 # The motion sensor (D-067): the board's step between samples, and how a
 # shake reads, in m/s^2 with gravity taken out, the strongest over NOW_S.
-# All three ESTIMATED: nothing has been read from the chip yet, on the
-# bench or on the arm. The still chip's own level sets IMU_STEADY.
+# IMU_STEADY is above every such reading of the chip at rest on the bench,
+# 2026-11-10: at most 0.62, median 0.39, in 10 s, its accelerometer's
+# calibration at 1 of 3 (docs/flashlight.md s12). IMU_BIG and
+# IMU_TRACE_HALF are ESTIMATED, to be set on the arm.
 IMU_SAMPLE_S = 0.01
-IMU_STEADY = 0.5
+IMU_STEADY = 0.8
 IMU_BIG = 3.0
 IMU_TRACE_HALF = 3.0             # half the trace's height
 IMU_METER_FULL = 2 * IMU_TRACE_HALF

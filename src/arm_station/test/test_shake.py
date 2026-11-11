@@ -290,6 +290,11 @@ def test_the_motion_sensors_words_change_at_their_strengths():
     assert draw.imu_words(draw.IMU_BIG)[0] == draw.BIG_TEXT
 
 
+def test_steady_is_above_the_chip_at_rest():
+    """Its 0.3 s peak at rest on the bench was at most 0.62 m/s^2 in 10 s (flashlight.md s12)."""
+    assert draw.IMU_STEADY > 0.62
+
+
 def test_a_samples_strength_is_its_length_whichever_way_it_points():
     assert list(draw.strengths([3.0, 0.0, -1.0], [4.0, 0.0, 0.0], [0.0, -2.0, 0.0])) \
         == pytest.approx([5.0, 2.0, 1.0])

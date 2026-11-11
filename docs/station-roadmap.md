@@ -3207,7 +3207,7 @@ station.
 - [ ] Plan A, a bump line in the MISSION LOG (`flashlight.md` s11, "Three ways on")
 - [x] Plan C, a BNO055: built 2026-11-10, the next section (D-067)
 
-## The arm's motion, a BNO055 · `BUILT 2026-11-10` (D-067), flashed, not wired
+## The arm's motion, a BNO055 · `BUILT 2026-11-10` (D-067), read on the bench, not on the arm
 
 The user's Adafruit BNO055 breakout on the flashlight's ESP32 (VIN from
 3V3, SDA D21, SCL D22), because the piezo did not show the arm's motion.
@@ -3237,7 +3237,7 @@ firmware built with no warnings. `imu_check.py` run against the fake board
 - [x] Decision entry (D-067; stub `06b2457`)
 - [x] Firmware `IMU`, compiled; the relay and the driver; `ImuSamples`; the ARM SHAKE picture; `scripts/imu_check.py`
 - [x] Flashed 2026-11-10 on the OptiPlex's USB; it answers `IMU` (`IMU NONE`, no chip read), and its light, `VIB` and `STATE` still answer (`flashlight.md` s12)
-- [ ] Wired, and `imu_check.py` run with the chip still: its level sets STEADY (0.5 m/s^2, ESTIMATED)
+- [x] Wired and read on the bench, 2026-11-10: at rest the meter's highest was 0.62 m/s^2, so STEADY is 0.8 (was 0.5, ESTIMATED); a first run read 17 m/s^2, unexplained (`flashlight.md` s12, "First readings")
 - [ ] Built into install, with the station closed: `arm_hardware arm_station` (an `arm_hardware` build also installs D-066)
 - [ ] Seen in the station, on the arm; BIG SHAKE and the trace's scale set from it
 

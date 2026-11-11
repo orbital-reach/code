@@ -23,7 +23,8 @@
 > "Recording the hum"): run on the bench with no sensor, not yet on the arm.
 > **2026-11-10: a BNO055 motion sensor (D-067)**: section 12. Firmware,
 > relay, driver and the ARM SHAKE picture BUILT and tested against the
-> fake board; the firmware flashed 2026-11-10. **Not yet wired, or built
+> fake board; the firmware flashed 2026-11-10, and the chip read on the
+> bench the same night ("First readings"). **Not yet on the arm, or built
 > into `install/`.**
 > Decision: D-056 in `station-decisions.md`.
 
@@ -866,15 +867,15 @@ runs `esp_adc_cal_characterize` on every call, and `analogReadRaw` runs
   Exactly half late (5000 of 10000) is what a reading taking about 1.5
   steps gives: every other one falls a whole step behind.
 
-## 12. A BNO055 motion sensor (D-067) - BUILT and flashed 2026-11-10, never run on a chip
+## 12. A BNO055 motion sensor (D-067) - BUILT, flashed and read on the bench 2026-11-10
 
 The user, 2026-11-10: "if i was gonna wire up a bno055 imu to flashlight
 esp -- is that doable?", then "could you prepare the relevant scripts?
 like, esp32 flash and gui updates". This is plan C of section 11's "Three
 ways on": the piezo did not show the arm's motion, and the BNO055 measures
-the motion itself. **Nothing here has met a real chip yet.** The firmware
-is on the board (flashed 2026-11-10, below); everything else is tested
-against the fake board.
+the motion itself. The firmware is on the board and has read the chip on
+the bench ("First readings", below); the driver and the picture are tested
+against the fake board, and have not yet seen the chip.
 
 ### Wiring (the user's breakout)
 
@@ -995,10 +996,11 @@ BNO055 --I2C--> ESP32 --IMU lines--> flashlight_relay --> flashlight_driver --/s
 - **The picture:** each column is a band either side of the middle, as
   tall as the strongest sample in it (the length of the acceleration
   vector, gravity already out). The meter and the word come from the
-  strongest over the last 0.3 s. **STEADY below 0.5 m/s^2, BIG SHAKE from
-  3, the band's half height 3: all ESTIMATED.** No reading from a chip is
-  behind any of them. Set them from `imu_check.py` with the chip still,
-  and then on the arm.
+  strongest over the last 0.3 s. **STEADY below 0.8 m/s^2**, above the
+  chip at rest on the bench ("First readings"); first set at 0.5,
+  ESTIMATED, which the chip at rest reached 6% of the time. **BIG SHAKE
+  from 3 and the band's half height 3 are ESTIMATED**, to be set on the
+  arm.
 - **Not yet in it:** the turn rates and the orientation, which are
   published but not drawn. Nothing else reads the topic yet; section 11's
   collision idea (the head's motion against what was commanded) would.
@@ -1047,9 +1049,45 @@ BNO055 --I2C--> ESP32 --IMU lines--> flashlight_relay --> flashlight_driver --/s
 
 ### Not known
 
-- Whether the chip answers on this board at all: nothing is wired yet.
-- Whether the ESP32 copes with its clock stretching at 100 kHz.
-- The still chip's acceleration level, which sets STEADY, and how the
-  arm's motion shows.
+- How the arm's motion shows, and so BIG SHAKE.
 - Where on the arm it goes, and how its axes line up with the arm's.
-- The real read time, and the real `VIB` readings a window beside it.
+- The `VIB` readings a window beside reads of 3.4-7.2 ms (the piezo was
+  not on the board).
+- Why the first run read 17 m/s^2 (below).
+- Whether the chip's calibration rises on the arm, and what that does to
+  its level at rest.
+
+### First readings (2026-11-10, the board on the OptiPlex's USB, the station closed)
+
+The user: "sensor should be connected now", wired as above. Two runs, a
+few minutes apart, the chip set up once, at the first `IMU`.
+
+**The first, `imu_check.py --ms 5000` from 23:35:20, read nonsense:**
+acceleration with gravity "taken out" at a median of 17.0 m/s^2, means
+(+2.7, +6.1, -15.2), and turn rates with spreads of 11-22 deg/s;
+calibration 0, 0, 0 throughout. A mean that size held for 5 s is not
+motion, so the chip's own estimate of where gravity was must have been
+wrong. Its orientation at the end, w 0.975, was about 120 deg from the
+second run's, w 0.378 (arithmetic, from the quaternions). Whether the sensor was being moved,
+or the chip's fusion was still settling straight after its set-up, is not
+known: the user was not asked.
+
+**The second, 10 s, very likely at rest** (each of the quaternion's four
+parts moved under 0.01 over the run):
+
+| | |
+|---|---|
+| samples | 1000 in 10 s, 100.0 a second; steps 8-13 ms, none late by the board's count |
+| longest read, each 100 ms | 3.4-7.1 ms, rising and falling in a repeating pattern (7.2 ms in the first run); the estimate was 2.6 ms |
+| acceleration, mean x y z | +0.10, +0.10, -0.13 m/s^2; s.d. 0.09, 0.10, 0.07 |
+| its strength | median 0.22, 99th percentile 0.46, highest 0.62 m/s^2 |
+| the meter (strongest over 0.3 s) | median 0.39, highest 0.62 m/s^2: at or above 0.5 for 6% of the run |
+| turn rate, mean x y z | +0.04, -0.17, +0.02 deg/s; s.d. 2.3, 1.0, 1.1 |
+| calibration, system gyro accel | 0, 0, 1 throughout |
+
+- **STEADY went from 0.5 to 0.8 m/s^2** on this: at 0.5 the tile would
+  have flickered to SHAKING with the sensor at rest. Drawn from this run,
+  the picture is green throughout and says STEADY.
+- **The read is longer than estimated and still keeps time**: 3.4-7.2
+  ms in the two runs against 2.6, and no sample late. The 100 kHz bus works with this
+  chip; clock stretching very likely makes up the rest (not traced).
