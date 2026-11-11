@@ -4283,3 +4283,30 @@ limits are still ESTIMATED.
 - **A count from a pattern that also matched something else.** The first
   count of these CONTACTs was 41: `CONTACT - .*\(joint` matched the two
   `HARD CONTACT -` lines as well. Anchored on `\]: CONTACT - `, 39.
+- **The bridge's own log line gave the cause.** Each CONTACT line names
+  the joint, its current, its gap and the limit it passed (`over the gap
+  limit`), so one grep of the launch log found it, and
+  `scripts/contact_replay.py` on `~/arm_captures` showed in seconds what
+  dropping the test would cost. What a line cannot give is the episode:
+  it holds only the reading that decided, which is why the two 11:09
+  HARDs stay open. The rest check logs its furthest every 5 s; the bus
+  watcher has no such line, so how far joint 1 lags on factory gains is
+  known only from the readings that tripped it.
+- **Four more claims in the drafts, all caught on re-reading before the
+  commit:** the code comment's "driven normally" (how the arm was driven
+  nobody had said); the test docstring's softer servo as why joint 1
+  lags, which this section calls inferred; "stays under 1.67 deg" over a
+  table whose maximum is 1.67; and the rest check's furthest, drafted as
+  1.49 deg until the 11:09 HOME and 2.10 after, from a grep cut with
+  `| head -60` and one later `sed` window. Listed whole, it peaked at
+  2.54 deg at 11:06:07.
+- **The commit's guard stopped on someone else's staging.** The check
+  that nothing was staged read 3 files, none of this session's, and
+  nothing was committed; `git commit --only`, with the line counts
+  checked in the same call, then committed this session's three alone.
+  The message sent to the peer this session was writing to called them
+  its files; they were a third session's, and that peer had staged
+  nothing. The index does not say who staged a file.
+- **The quoted-heredoc trap, once more** (CLAUDE.md, the edit-script
+  traps): a check typed as `'### Joint 1\\'s gap test off'` in a quoted
+  heredoc was a `SyntaxError`, and nothing was written.
