@@ -52,7 +52,29 @@
 //               the window's lowest, highest and mean reading in mV, and
 //               how many readings it took. Then "VIB END <ms>". A new VIB
 //               starts over.
+//
+//   VIBREC <ms> a recording (2026-11-10): for <ms> (1 to 2000), read D34
+//               every VIBREC_SAMPLE_US (10 kHz) into memory, then say
+//               "VIBREC <n> <us> <late> <ms>": n readings, <us> from the
+//               first to the last, and how many came a whole step late
+//               (the board's own count of whether the rate held). Then the
+//               readings, VR_PER_LINE a line, as "VR <i> <hex>": i is the
+//               first reading's place, and each reading is three hex
+//               digits. Then "VIBREC END <ms>". A VIB running meanwhile
+//               pauses, and goes on after the END; a VIBREC while one runs
+//               is ignored. The light, magnet and door work throughout.
+//
+//               Each reading is adc1_get_raw's, kept raw, and turned into
+//               mV only as it is sent, with the calibration
+//               analogReadMilliVolts uses, worked out once at start. The
+//               Arduino calls were too slow for 10 kHz (esp32-hal-adc.c,
+//               core 2.0.17, measured 2026-11-10): analogReadMilliVolts
+//               works the calibration out again on every call, 4982
+//               readings a second; analogReadRaw sets the pin up again on
+//               every call (pinMode, attenuation), 6439 a second.
 #include <Arduino.h>
+#include <driver/adc.h>
+#include <esp_adc_cal.h>
 
 const int LIGHT_PIN = 27;
 const int MAGNET_IN1 = 25, MAGNET_IN2 = 26;
@@ -67,8 +89,13 @@ const int VIB_PIN = 34;
 const unsigned long VIB_SAMPLE_US = 500;
 const unsigned long VIB_WINDOW_MS = 10;
 const long MAX_VIB_MS = 60000;
+const unsigned long VIBREC_SAMPLE_US = 100;
+const long MAX_VIBREC_MS = 2000;
+const size_t VIBREC_MAX = MAX_VIBREC_MS * 1000 / VIBREC_SAMPLE_US;
+const size_t VR_PER_LINE = 32;
 
 const int MAGNET_OFF = 0, MAGNET_ON = 1, MAGNET_REVERSE = 2;
+const int REC_IDLE = 0, REC_RECORDING = 1, REC_SENDING = 2;
 
 int level = 0;
 int magnet = MAGNET_OFF;
@@ -84,6 +111,14 @@ unsigned long vibUntil = 0;       // millis()
 unsigned long vibWindowEnd = 0;   // millis()
 unsigned long vibNextSample = 0;  // micros()
 uint32_t vibMin, vibMax, vibSum, vibCount;
+uint16_t recReadings[VIBREC_MAX];  // 40 KB
+int recState = REC_IDLE;
+size_t recWanted = 0, recCount = 0, recSent = 0;
+uint32_t recLate = 0;
+unsigned long recNext = 0;                 // micros()
+unsigned long recFirstUs = 0, recLastUs = 0;
+esp_adc_cal_characteristics_t adcCal;      // D34's, at 11 dB and 12 bits
+adc1_channel_t vibChannel;                 // D34's ADC1 channel
 
 void setLevel(int value) {
   level = value;
@@ -151,7 +186,7 @@ void startVibWindow() {
 
 // Read D34 on time while a VIB runs, and say each window as it closes.
 void watchVibration() {
-  if (!vibOn) {
+  if (!vibOn || recState != REC_IDLE) {
     return;
   }
   unsigned long now = micros();
@@ -177,6 +212,66 @@ void watchVibration() {
       Serial.println(millis());
     } else {
       startVibWindow();
+    }
+  }
+}
+
+void startRecording(long ms) {
+  recWanted = (size_t)ms * 1000 / VIBREC_SAMPLE_US;
+  recCount = 0;
+  recSent = 0;
+  recLate = 0;
+  recNext = micros();
+  recState = REC_RECORDING;
+}
+
+// While a VIBREC runs: one reading on time, or, once they are all in, one
+// VR line a pass, so the door and a reverse's end are still seen between.
+void watchRecording() {
+  if (recState == REC_RECORDING) {
+    unsigned long now = micros();
+    if ((long)(now - recNext) < 0) {
+      return;
+    }
+    if (recCount == 0) {
+      recFirstUs = now;
+    }
+    recLastUs = now;
+    recReadings[recCount++] = (uint16_t)adc1_get_raw(vibChannel);
+    recNext += VIBREC_SAMPLE_US;
+    if ((long)(now - recNext) >= 0) {
+      recNext = now + VIBREC_SAMPLE_US;  // fell a whole step behind
+      recLate++;
+    }
+    if (recCount >= recWanted) {
+      recState = REC_SENDING;
+      Serial.printf("VIBREC %u %lu %u %lu\n", (unsigned)recCount,
+                    recLastUs - recFirstUs, recLate, millis());
+    }
+  } else if (recState == REC_SENDING) {
+    if (recSent < recCount) {
+      static const char HEX_DIGITS[] = "0123456789ABCDEF";
+      char text[VR_PER_LINE * 3 + 1];
+      size_t n = min(VR_PER_LINE, recCount - recSent);
+      for (size_t i = 0; i < n; i++) {
+        uint32_t mv = min(esp_adc_cal_raw_to_voltage(recReadings[recSent + i],
+                                                     &adcCal),
+                          (uint32_t)0xFFF);
+        text[i * 3] = HEX_DIGITS[(mv >> 8) & 0xF];
+        text[i * 3 + 1] = HEX_DIGITS[(mv >> 4) & 0xF];
+        text[i * 3 + 2] = HEX_DIGITS[mv & 0xF];
+      }
+      text[n * 3] = '\0';
+      Serial.printf("VR %u %s\n", (unsigned)recSent, text);
+      recSent += n;
+    } else {
+      Serial.print("VIBREC END ");
+      Serial.println(millis());
+      recState = REC_IDLE;
+      if (vibOn) {  // the paused VIB goes on, its end where it was
+        vibNextSample = micros();
+        startVibWindow();
+      }
     }
   }
 }
@@ -235,6 +330,10 @@ void handle(const char *command) {
     vibUntil = millis() + (unsigned long)value;
     vibNextSample = micros();
     startVibWindow();
+  } else if (parseNumber(command, "VIBREC ", 4, 1, MAX_VIBREC_MS, &value)) {
+    if (recState == REC_IDLE) {
+      startRecording(value);
+    }
   }
   // Anything else is not ours: say nothing, change nothing.
 }
@@ -251,6 +350,16 @@ void setup() {
   doorOpen = doorReading = readDoor();
   doorSince = millis();
   analogSetPinAttenuation(VIB_PIN, ADC_11db);  // the 0-3 V range
+  // analogReadMilliVolts' own calibration: ADC1 (D34 is its channel 6),
+  // 11 dB, 12 bits, and its default 1100 mV where the chip has no eFuse
+  // values.
+  // ADC_ATTEN_DB_12 is the SDK's new name for 11 dB (adc_types.h).
+  esp_adc_cal_characterize(ADC_UNIT_1, ADC_ATTEN_DB_12, ADC_WIDTH_BIT_12,
+                           1100, &adcCal);
+  // One Arduino read sets D34 up (ANALOG, its 11 dB, 12 bits), so that a
+  // VIBREC can call adc1_get_raw alone.
+  analogReadRaw(VIB_PIN);
+  vibChannel = (adc1_channel_t)digitalPinToAnalogChannel(VIB_PIN);
   Serial.begin(115200);
   Serial.println("FLASHLIGHT BOOT");
   report();
@@ -259,6 +368,7 @@ void setup() {
 }
 
 void loop() {
+  watchRecording();
   watchDoor();
   watchVibration();
   // A reverse ends here, by this board's own clock, whatever the link does.

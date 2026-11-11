@@ -295,6 +295,52 @@ def test_a_vib_out_of_the_boards_range_is_refused(board, relay, command):
     assert command not in board.received
 
 
+@pytest.mark.parametrize('command', ['VIBREC', 'VIBREC 0', 'VIBREC 2001',
+                                     'VIBREC 12345', 'vibrec 5',
+                                     'VIBREC END 5', 'VR 0 5A1'])
+def test_a_vibrec_out_of_the_boards_range_is_refused(board, relay, command):
+    relay.send(command)
+    relay.expect('RELAY ERROR refused')
+    assert command not in board.received
+
+
+def test_a_recording_comes_back_whole(board, relay):
+    """
+    VIBREC (2026-11-10): the header, every reading in order, then the END.
+
+    50 readings make a line of 32 and one of 18.
+    """
+    board.recording = [0x5A1, 0x63F, 0xFFF]
+    relay.send('VIBREC 5')
+    head = relay.expect('VIBREC 50 ').split()
+    assert head[1:4] == ['50', '4900', '0'], head
+    readings = []
+    while True:
+        line = relay.next_line(timeout=2.0)
+        if line.startswith('VIBREC END '):
+            break
+        word, first, text = line.split(' ')
+        assert word == 'VR' and int(first) == len(readings), line
+        readings += [int(text[i:i + 3], 16) for i in range(0, len(text), 3)]
+    assert readings == [board.recording[i % 3] for i in range(50)]
+    assert 'VIBREC 5' in board.received
+
+
+def test_a_vib_pauses_for_a_recording_and_goes_on_after(board, relay):
+    """No VIB window comes between a recording's header and its END."""
+    relay.send('VIB 1000')
+    relay.expect('VIB 1560 1620 1590 20 ')
+    relay.send('VIBREC 50')
+    while not relay.next_line().startswith('VIBREC 500 '):
+        pass
+    while True:
+        line = relay.next_line(timeout=2.0)
+        if line.startswith('VIBREC END '):
+            break
+        assert line.startswith('VR '), line
+    relay.expect('VIB 1560 1620 1590 20 ', timeout=1.0)
+
+
 def test_a_vib_streams_the_sensors_windows_until_it_ends(board, relay):
     """The vibration sensor (D-065): a window every 10 ms, then VIB END."""
     board.vibration = (100, 900, 500)

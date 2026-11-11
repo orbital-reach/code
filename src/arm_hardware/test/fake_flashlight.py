@@ -15,6 +15,12 @@ to the firmware's protocol has to be made here too.
 VIB <1-60000> (D-065) streams "VIB <low> <high> <mean> <n> <ms>" every 10 ms
 for that long, then "VIB END <ms>", as the firmware does; `vibration` sets
 the window it says, (low, high, mean) in mV. A restart stops the stream.
+
+VIBREC <1-2000> (2026-11-10) waits that long, then says "VIBREC <n> <us> 0
+<ms>", the readings as "VR <i> <hex>" lines of 32, and "VIBREC END <ms>",
+as the firmware does; `recording` is the readings it says, in mV, over and
+over. A VIB running meanwhile says no windows, and a VIBREC while one runs
+is ignored.
 """
 import os
 import re
@@ -26,6 +32,9 @@ REVERSE = re.compile(r'^MAGNET REVERSE (\d{1,4})$')
 VIB = re.compile(r'^VIB (\d{1,5})$')
 VIB_WINDOW_S = 0.01
 VIB_READINGS = 20           # the firmware's readings in one window
+VIBREC = re.compile(r'^VIBREC (\d{1,4})$')
+VIBREC_PER_MS = 10          # the firmware's 10 kHz
+VR_PER_LINE = 32
 
 
 class FakeFlashlight:
@@ -44,6 +53,8 @@ class FakeFlashlight:
         self.vibration = (1560, 1620, 1590)   # a window: low, high, mean
         self._vib_until = None      # when the VIB running ends; None for none
         self._vib_lock = threading.Lock()
+        self.recording = [1590, 1600, 1610]   # a VIBREC's readings, in mV
+        self._recorder = None       # the thread saying a VIBREC, while it runs
         self._reverse_timer = None
         self.received = []          # every line it was sent, in order
         self.started = time.monotonic()
@@ -105,13 +116,35 @@ class FakeFlashlight:
                 until = self._vib_until
                 if until is not None and time.monotonic() >= until:
                     self._vib_until = None
-            if until is None:
+            if until is None or self.recording_busy:
                 continue
             if time.monotonic() < until:
                 low, high, mean = self.vibration
                 self._say(f'VIB {low} {high} {mean} {VIB_READINGS} {self._ms()}')
             else:
                 self._say(f'VIB END {self._ms()}')
+
+    @property
+    def recording_busy(self):
+        """Whether a VIBREC is running."""
+        return self._recorder is not None and self._recorder.is_alive()
+
+    def _record(self, ms):
+        """Wait `ms`, then say the readings as the firmware does."""
+        end = time.monotonic() + ms / 1000.0
+        while time.monotonic() < end:
+            if self._stop:
+                return
+            time.sleep(0.005)
+        n = ms * VIBREC_PER_MS
+        readings = [self.recording[i % len(self.recording)] for i in range(n)]
+        self._say(f'VIBREC {n} {(n - 1) * 100} 0 {self._ms()}')
+        for i in range(0, n, VR_PER_LINE):
+            if self._stop:
+                return
+            text = ''.join(f'{mv:03X}' for mv in readings[i:i + VR_PER_LINE])
+            self._say(f'VR {i} {text}')
+        self._say(f'VIBREC END {self._ms()}')
 
     @property
     def streaming(self):
@@ -166,6 +199,13 @@ class FakeFlashlight:
                     with self._vib_lock:
                         self._vib_until = (time.monotonic()
                                            + int(VIB.match(line).group(1)) / 1000.0)
+                elif (VIBREC.match(line)
+                      and 1 <= int(VIBREC.match(line).group(1)) <= 2000
+                      and not self.recording_busy):
+                    self._recorder = threading.Thread(
+                        target=self._record,
+                        args=(int(VIBREC.match(line).group(1)),), daemon=True)
+                    self._recorder.start()
 
     def close(self):
         self._stop = True
@@ -175,6 +215,8 @@ class FakeFlashlight:
         # is soon the next fake's, and a VIB line written to it then lands
         # in that fake's pty (2026-11-07, one test failed that way).
         self._streamer.join(timeout=1.0)
+        if self._recorder is not None:
+            self._recorder.join(timeout=1.0)
         for fd in (self._slave, self.master):
             try:
                 os.close(fd)

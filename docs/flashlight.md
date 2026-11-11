@@ -18,7 +18,9 @@
 > tile, tested against a fake board, not yet seen in the station.
 > **2026-11-10: on the arm**: section 11, "On the arm". The arm's motion
 > does not show; firm taps do. Three ways on (a bump line in the MISSION
-> LOG, recording the hum, a BNO055), none built.
+> LOG, recording the hum, a BNO055). **Recording the hum is built**
+> (`VIBREC`, flashed 2026-11-10, `scripts/vib_record.py`; section 11,
+> "Recording the hum"): run on the bench with no sensor, not yet on the arm.
 > Decision: D-056 in `station-decisions.md`.
 
 ## 0. Switching it on
@@ -130,6 +132,7 @@ OptiPlex, at 115200 as for the magnet. Serial at 115200, one line each way:
 | `DOOR` | `DOOR OPEN <ms>` or `DOOR CLOSED <ms>` (D-061, since 2026-11-06; section 10) |
 | (the door moving) | the same line, unasked, once a new reading has held 50 ms |
 | `VIB <1-60000>` | every 10 ms for that many ms, `VIB <min> <max> <mean> <n> <ms>` (mV, and the readings taken), then `VIB END <ms>`. The vibration sensor (D-065, section 11): the driver keeps one running |
+| `VIBREC <1-2000>` | a recording (2026-11-10): D34 read every 100 us for that many ms, then `VIBREC <n> <us> <late> <ms>` (the readings, the time from the first to the last, and how many came a whole step late), the readings as `VR <i> <hex>` lines of 32, three hex digits each, in mV, then `VIBREC END <ms>`. A VIB running meanwhile pauses; a VIBREC while one runs is ignored. Section 11, "Recording the hum" |
 | anything else | nothing: ModemManager may probe a new port with `AT` |
 | (at start) | `FLASHLIGHT BOOT`, then `LIGHT 0 <ms>`, `MAGNET OFF <ms>` and the door's line |
 
@@ -705,7 +708,9 @@ latched), which the bridge takes in the way it takes `door.STATE_TOPIC`.
 STEADY's 150 and BIG SHAKE's 600 lose their meaning on the arm; the words
 would be STEADY and BUMP.
 
-**B. Record the hum.** The board reads D34 every 500 us but says only each
+**B. Record the hum.** *Built 2026-11-10, with two changes: up to 2000 ms,
+and the readings sent in mV ("Recording the hum", below). The plan as
+written:* The board reads D34 every 500 us but says only each
 10 ms window's low, high and mean. A new command, `VIBREC <ms>` (at most
 1000), would stop any VIB, read D34 as raw counts at a fixed 10 kHz into
 RAM (1 s is 20 KB), then send it as hex (`VR` lines, about 31 KB, about
@@ -758,6 +763,79 @@ anything commanded, or the head not turning while it is told to. Not
 measured. The first thing to measure is whether a soft push stands out from
 the arm's own stick-slip.
 
+### Recording the hum (`VIBREC`, 2026-11-10) - EMPIRICAL on the bench, not yet on the arm
+
+**What it is.** The board's `VIBREC <ms>` (section 3) reads D34 every
+100 us, 10 kHz, for up to 2 s into memory (40 KB), then sends it, about
+3 s for each second recorded at the link's 115200. The light, the magnet
+and the door go on working, and a VIB running pauses and goes on after.
+The relay passes it both ways. Nothing in the station asks for one:
+`flashlight_driver` never sends it, and passes over its lines.
+
+**To record:** close the station (its `flashlight_driver` has the board,
+and the script refuses while one runs), with the arm on, so that the
+board on its hub has power. Then:
+
+```bash
+source /opt/ros/jazzy/setup.bash; source install/setup.bash; source scripts/station_env.sh
+python3 scripts/vib_record.py ~/vib/still --ms 2000 --count 3
+```
+
+Each recording gives `OUT_<k>.csv` and `OUT_<k>.wav`, 10 kHz, to listen
+to (made as loud as it goes; the factor is in the CSV's first line), and
+a summary: the level, the r.m.s. by band (0.5-50, 50-200, 200-1000 and
+1000-5000 Hz) and the loudest bins, 9.8 Hz wide. It runs the repo's own
+relay text, and takes `RelayLink` and `jetson_argv` from the installed
+`arm_hardware`.
+
+**Evidence: the board on the OptiPlex's USB with no sensor on D34**
+(resting at 230-250 mV), the station open, its driver set to `jetson` and
+so not on this port. Flashed three times, all four
+regions' hashes verified each time. The rate each firmware reported, in a
+1 s recording:
+
+| Each reading | Readings a second | Late, of 10000 |
+|---|---|---|
+| `analogReadMilliVolts` | 4982 | 6775 |
+| `analogReadRaw`, the calibration worked out once | 6439 | 5000 |
+| `adc1_get_raw`, D34 set up once, mV worked out as sent | 10000.1 | 0 |
+
+`esp32-hal-adc.c` (core 2.0.17, read) says why: `analogReadMilliVolts`
+runs `esp_adc_cal_characterize` on every call, and `analogReadRaw` runs
+`pinMode` and the attenuation's setup on every call before
+`adc1_get_raw`. The third is what is on the board.
+
+- A scratch bench script against it, 20 checks, all passed: 10000
+  readings in 1 s and 20000 in 2 s, none late, the lines with no gap;
+  STATE answered mid-recording (that recording 1 reading late); a second
+  VIBREC ignored; six malformed or out-of-range ones answered with
+  nothing; a VIB paused (no window stamped inside the recording) and
+  going on after. A 2 s recording took 7.82 s from the command to its END.
+- `scripts/vib_record.py` on the same board: 20000 readings at 10000.1 Hz,
+  in 7.83 s, its CSV and a WAV of 20000 frames, 16 bits, 10 kHz. It refused
+  while the station's `flashlight_driver` ran (PID 101150).
+- The converter's own noise, with no sensor: s.d. 23.5 mV; by band 2.3,
+  4.2, 9.3 and 20.9 mV r.m.s., which is the same 0.11 mV^2/Hz in each
+  (arithmetic): flat. The loudest bin, 1.32 mV. A hum would show as a bin
+  or a band above these.
+- Tests, from `src/`, snap env stripped: `test_flashlight_relay.py` and
+  `test_flashlight_driver.py` 91 passed, 9 of them new (a VIBREC out of
+  range refused, 7; a recording comes back whole; a VIB pauses for one).
+  Two negative controls in a scratch copy, the unbroken copy first (9
+  passed), each caught: the relay not passing `VR` lines, and its limit
+  raised to 9999.
+
+**Not known:**
+
+- Whether the two ways of reading agree. With no sensor, the recording's
+  mean was below the VIB windows' read just before it: 230.5 against
+  248.1 mV. At the sensor's resting level on the arm (1635-1663 mV) not
+  yet compared: the first recording there should be checked against a VIB.
+- Whether the sensor passes a hum at all, and to what frequency: the
+  1104's guide gives no response.
+- The light's 20 kHz PWM, with the light on, reaching D34: not tried.
+  Record with the light off.
+
 ### Lessons (2026-11-10)
 
 - **A pose check before moving cost one line and stopped a run.** The
@@ -771,3 +849,10 @@ the arm's own stick-slip.
   two stacks the tool went from 8.0 to 6.7 cm above the base (teleop's
   seed line, FK). Whether it is sag under the arm's weight or the servos'
   reading is not known. A series of runs should lift the arm first.
+- **The board's own count of late readings answered what the plan had
+  marked ESTIMATED.** Plan B said 10 kHz was "ESTIMATED to be within
+  `analogRead`'s speed on this core". Neither Arduino call was, and the
+  first line of each recording said so (4982 and 6439 a second) before any
+  analysis. When firmware must keep a rate, have it say whether it did.
+  Exactly half late (5000 of 10000) is what a reading taking about 1.5
+  steps gives: every other one falls a whole step behind.

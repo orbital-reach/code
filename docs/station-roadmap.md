@@ -3201,7 +3201,10 @@ station.
 - [x] `shake_view` and the `shake` camera in `cameras.yaml`; started by `run_station.sh`, in the reaper's list
 - [x] Built into install, with the station closed: `arm_interfaces arm_hardware arm_station`
 - [ ] Seen in the station, the board on the Jetson
-- [ ] The sensor on the arm: where, and whether the jitter shows above the bench's resting swing; then BIG_MV and the trace's scale
+- [x] The sensor on the arm (2026-11-10): at NORMAL the arm's own motion does not show above its resting swing, at FAST only joint 1's, a little; firm taps do (`flashlight.md` s11, "On the arm"). Where it is fixed was not recorded
+- [x] `VIBREC`, a 10 kHz recording of up to 2 s, to look for the hum (2026-11-10): in the firmware, flashed, through the relay, `scripts/vib_record.py`; run on the bench with no sensor (`flashlight.md` s11, "Recording the hum")
+- [ ] A recording on the arm: still, then joint 1 at FAST
+- [ ] Plan A, a bump line in the MISSION LOG; plan C, a BNO055 (`flashlight.md` s11, "Three ways on")
 
 ## Open questions, not blocking P0/P1
 
