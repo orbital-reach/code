@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-The one owner of the flashlight's ESP32: light, magnet, door, vibration (D-056 to D-065).
+The one owner of the flashlight's ESP32: light, magnet, door, vibration, motion (D-056 to D-067).
 
   the GUI --/station/flashlight/real_level--> flashlight_driver --> flashlight_relay
            (Float32, 0 dark to 1 full,               |              here, or on the
@@ -18,6 +18,8 @@ The one owner of the flashlight's ESP32: light, magnet, door, vibration (D-056 t
            (String OPEN / CLOSED / UNKNOWN, latched)                  switch
   shake_view <--/station/vibration-- flashlight_driver <-- ESP32 D34 <-- sensor
            (arm_interfaces/Vibration, 20 a second)
+  shake_view <--/station/imu-------- flashlight_driver <-- ESP32 D21/D22 <-- BNO055
+           (arm_interfaces/ImuSamples, 20 a second)
 
 The GUI never touches the device (station invariant): this node is the only
 thing that talks to the ESP32. ONLINE is published only once the ESP32 has
@@ -75,7 +77,16 @@ on /station/vibration once a tick, as many as came. Firmware without VIB
 says nothing to it, and nothing is published. Nor is anything with an
 arm_interfaces built before Vibration, which is imported softly so the
 light, the magnet and the door still work.
+
+**The motion sensor is asked for the same way** (D-067): IMU_ASK_MS at once
+on each new link, again every IMU_ASK_S, and after a restart. Its samples,
+one every 10 ms, go out on /station/imu once a tick, in SI units, with the
+chip's latest orientation and calibration. A board with no chip on its bus
+says IMU NONE, which is logged once, and nothing is published; it is asked
+again at the next IMU_ASK_S, so a chip plugged in later is found. Firmware
+from before D-067 says nothing to IMU. ImuSamples is imported softly too.
 """
+import math
 import os
 import queue
 import time
@@ -97,6 +108,10 @@ try:
     from arm_interfaces.msg import Vibration
 except ImportError:             # an arm_interfaces built before D-065
     Vibration = None
+try:
+    from arm_interfaces.msg import ImuSamples
+except ImportError:             # an arm_interfaces built before D-067
+    ImuSamples = None
 
 BACKENDS = ('local', 'jetson')
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -120,6 +135,16 @@ VIBRATION_TOPIC = '/station/vibration'
 VIB_ASK_MS = 20000
 VIB_ASK_S = 10.0
 VIB_WINDOW_S = 0.01
+# The motion sensor (D-067), asked for as the vibration sensor is. The
+# board's units are the chip's (Adafruit_BNO055.cpp): 100 to the m/s^2, 16
+# to the deg/s, 16384 to a quaternion's 1.
+IMU_TOPIC = '/station/imu'
+IMU_ASK_MS = 20000
+IMU_ASK_S = 10.0
+IMU_SAMPLE_S = 0.01
+ACCEL_PER_COUNT = 0.01
+TURN_PER_COUNT = math.radians(1.0 / 16.0)
+QUATERNION_PER_COUNT = 1.0 / 16384.0
 
 # The slider is how bright the light LOOKS; the ESP32 takes a PWM duty. An
 # LED's duty looks brighter than it is at the low end, so the duty is the
@@ -161,6 +186,53 @@ def parse_vib(line):
             and all(w.isdigit() for w in words[1:])):
         return float(words[1]), float(words[2]), float(words[3])
     return None
+
+
+def _integers(words):
+    """Return the words as ints, or None if any is not a whole number."""
+    try:
+        return [int(w) for w in words]
+    except ValueError:
+        return None
+
+
+def parse_imu(line):
+    """
+    Read one sample from 'IMU <ax> <ay> <az> <gx> <gy> <gz> <ms>', else None.
+
+    Return ((ax, ay, az) in m/s^2, (gx, gy, gz) in rad/s, the board's ms).
+    """
+    words = line.split()
+    if len(words) != 8 or words[0] != 'IMU':
+        return None
+    numbers = _integers(words[1:])
+    if numbers is None or numbers[6] < 0:
+        return None
+    accel = tuple(n * ACCEL_PER_COUNT for n in numbers[0:3])
+    turn = tuple(n * TURN_PER_COUNT for n in numbers[3:6])
+    return accel, turn, numbers[6]
+
+
+def parse_imuq(line):
+    """
+    Read 'IMUQ <w> <x> <y> <z> <sys> <gyro> <accel> <late> <us> <ms>', else None.
+
+    Return a dict: `orientation` (w, x, y, z), `calibration` (system, gyro,
+    accel), `late`, `read_us` and `ms`.
+    """
+    words = line.split()
+    if len(words) != 11 or words[0] != 'IMUQ':
+        return None
+    numbers = _integers(words[1:])
+    if numbers is None or any(n < 0 for n in numbers[4:]):
+        return None
+    return {
+        'orientation': tuple(n * QUATERNION_PER_COUNT for n in numbers[0:4]),
+        'calibration': tuple(numbers[4:7]),
+        'late': numbers[7],
+        'read_us': numbers[8],
+        'ms': numbers[9],
+    }
 
 
 def read_config(path):
@@ -219,6 +291,13 @@ class FlashlightDriver(Node):
                         if Vibration is not None else None)
         self.vib_windows = []       # (low, high, mean) since the last publish
         self.vib_asked = None       # when VIB was last sent; None: ask now
+        self.imu_pub = (self.create_publisher(ImuSamples, IMU_TOPIC, 10)
+                        if ImuSamples is not None else None)
+        self.imu_samples = []       # (accel, turn) since the last publish
+        self.imu_asked = None       # when IMU was last sent; None: ask now
+        self.imu_orientation = None  # (w, x, y, z), the chip's latest
+        self.imu_calibration = (0, 0, 0)
+        self.imu_found = None       # what was last logged: None, True, False
 
         self.link = None
         self.ready = False
@@ -246,6 +325,9 @@ class FlashlightDriver(Node):
         self.sent = None
         self.vib_windows = []
         self.vib_asked = None
+        self.imu_samples = []
+        self.imu_asked = None
+        self.imu_orientation = None  # until this link's first IMUQ
         try:
             self.link = RelayLink(self.argv())
         except OSError as exc:
@@ -299,6 +381,7 @@ class FlashlightDriver(Node):
         if self.ready:
             self.watch_door()
             self.watch_vibration()
+            self.watch_imu()
 
     def watch_door(self):
         """Ask the board for the door now and then; UNKNOWN once it is quiet."""
@@ -327,6 +410,66 @@ class FlashlightDriver(Node):
         msg.mean_mv = [w[2] for w in self.vib_windows]
         self.vib_windows = []
         self.vib_pub.publish(msg)
+
+    def watch_imu(self):
+        """Keep an IMU running, and publish the samples that came."""
+        if self.imu_pub is None:
+            return
+        now = time.monotonic()
+        if self.imu_asked is None or now - self.imu_asked >= IMU_ASK_S:
+            if self.link.send(f'IMU {IMU_ASK_MS}'):
+                self.imu_asked = now
+        if not self.imu_samples:
+            return
+        msg = ImuSamples()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = 'imu'
+        msg.sample_s = IMU_SAMPLE_S
+        msg.accel_x = [s[0][0] for s in self.imu_samples]
+        msg.accel_y = [s[0][1] for s in self.imu_samples]
+        msg.accel_z = [s[0][2] for s in self.imu_samples]
+        msg.turn_x = [s[1][0] for s in self.imu_samples]
+        msg.turn_y = [s[1][1] for s in self.imu_samples]
+        msg.turn_z = [s[1][2] for s in self.imu_samples]
+        if self.imu_orientation is not None:
+            msg.has_orientation = True
+            (msg.orientation.w, msg.orientation.x, msg.orientation.y,
+             msg.orientation.z) = self.imu_orientation
+        (msg.calibration_system, msg.calibration_gyro,
+         msg.calibration_accel) = self.imu_calibration
+        self.imu_samples = []
+        self.imu_pub.publish(msg)
+
+    def on_imu_line(self, line):
+        """Take a motion-sensor line; return False if it is not one."""
+        sample = parse_imu(line)
+        if sample is not None:
+            self.imu_samples.append(sample[:2])
+            return True
+        slow = parse_imuq(line)
+        if slow is not None:
+            self.imu_orientation = slow['orientation']
+            if self.imu_found is not True:
+                self.imu_found = True
+                self.get_logger().info(
+                    f'imu: the BNO055 is streaming (a read took up to '
+                    f"{slow['read_us']} us)")
+            if slow['calibration'] != self.imu_calibration:
+                self.imu_calibration = slow['calibration']
+                system, gyro, accel = slow['calibration']
+                self.get_logger().info(f'imu: calibration system {system}, '
+                                       f'gyro {gyro}, accel {accel} (of 3)')
+            return True
+        words = line.split()
+        if len(words) == 3 and words[0] == 'IMU' and words[2].isdigit():
+            if words[1] == 'NONE' and self.imu_found is not False:
+                self.imu_found = False
+                self.get_logger().warning(
+                    'imu: no BNO055 answered on the board (D21 SDA, D22 SCL, '
+                    'address 0x28); asking again every '
+                    f'{IMU_ASK_S:.0f} s')
+            return words[1] in ('NONE', 'END')
+        return False
 
     def drain(self):
         if self.link is None:
@@ -363,10 +506,14 @@ class FlashlightDriver(Node):
             self.get_logger().warning('flashlight: the ESP32 restarted')
             self.sent = 0
             self.vib_asked = None   # it restarted with no VIB running
+            self.imu_asked = None   # nor an IMU
+            self.imu_orientation = None
             return
         window = parse_vib(line)
         if window is not None:
             self.vib_windows.append(window)
+            return
+        if self.on_imu_line(line):
             return
         magnet = parse_state(line)
         if magnet is not None:

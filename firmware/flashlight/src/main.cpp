@@ -72,7 +72,38 @@
 //               works the calibration out again on every call, 4982
 //               readings a second; analogReadRaw sets the pin up again on
 //               every call (pinMode, attenuation), 6439 a second.
+//
+// A BNO055 motion sensor (D-067, 2026-11-10): Adafruit's breakout, its VIN
+// from 3V3, SDA to GPIO21 (D21), SCL to GPIO22 (D22), ADR open (address
+// 0x28). I2C at 100 kHz: the chip holds the clock low while it works, and a
+// slow bus is the usual answer on an ESP32 (from memory; not tried faster). The
+// chip runs its own fusion in its IMU mode, accelerometer and gyroscope
+// with no magnetometer, which the electromagnet and the motors beside it
+// would mislead (not measured). Registers and scales from Adafruit's
+// Adafruit_BNO055 library, read 2026-11-10.
+//
+//   IMU <ms>    for <ms> (1 to 60000), read the chip every IMU_SAMPLE_MS
+//               (its fusion's 100 Hz) and say each sample as
+//               "IMU <ax> <ay> <az> <gx> <gy> <gz> <ms>": the acceleration
+//               with gravity taken out, in 1/100 m/s^2, and the turn
+//               rates, in 1/16 deg/s, in the chip's own axes. After every
+//               IMU_SLOW_EVERY-th sample, "IMUQ <w> <x> <y> <z> <sys>
+//               <gyro> <accel> <late> <us> <ms>": its orientation, a
+//               quaternion in 1/16384; its own calibration, 0 to 3 each;
+//               how many samples came a whole step late since the last
+//               IMUQ; and the longest read since then, in us. Then
+//               "IMU END <ms>". A new IMU moves the end to its own.
+//
+//               The first IMU after a start sets the chip up, about 80 ms
+//               during which nothing else here runs. A chip that does not
+//               answer is said as "IMU NONE <ms>", and nothing streams; so
+//               is one that stops answering mid-stream, five reads in a
+//               row. The next IMU tries again. A VIBREC pauses it, as it
+//               pauses a VIB. Each read takes the loop's time, so a VIB
+//               running beside it takes fewer readings a window (it says
+//               how many).
 #include <Arduino.h>
+#include <Wire.h>
 #include <driver/adc.h>
 #include <esp_adc_cal.h>
 
@@ -93,6 +124,23 @@ const unsigned long VIBREC_SAMPLE_US = 100;
 const long MAX_VIBREC_MS = 2000;
 const size_t VIBREC_MAX = MAX_VIBREC_MS * 1000 / VIBREC_SAMPLE_US;
 const size_t VR_PER_LINE = 32;
+const int IMU_SDA = 21, IMU_SCL = 22;
+const uint8_t IMU_ADDRESS = 0x28;           // ADR open; 0x29 with it high
+const uint32_t IMU_I2C_HZ = 100000;
+const uint16_t IMU_I2C_TIMEOUT_MS = 20;
+const unsigned long IMU_SAMPLE_MS = 10;
+const int IMU_SLOW_EVERY = 10;
+const long MAX_IMU_MS = 60000;
+const int IMU_FAILS_TO_LOSE = 5;
+// The BNO055's registers (Adafruit_BNO055.h). One read from BNO_GYRO takes
+// the turn rates (offset 0), the Euler angles (6, not sent), the quaternion
+// (12, w x y z) and the acceleration without gravity (20): 0x14 to 0x2D.
+const uint8_t BNO_CHIP_ID = 0x00, BNO_ID = 0xA0, BNO_PAGE_ID = 0x07;
+const uint8_t BNO_GYRO = 0x14, BNO_CALIB_STAT = 0x35, BNO_UNIT_SEL = 0x3B;
+const uint8_t BNO_OPR_MODE = 0x3D, BNO_PWR_MODE = 0x3E, BNO_SYS_TRIGGER = 0x3F;
+const uint8_t BNO_MODE_CONFIG = 0x00, BNO_MODE_IMUPLUS = 0x08;
+const uint8_t BNO_POWER_NORMAL = 0x00;
+const size_t BNO_BURST = 26;
 
 const int MAGNET_OFF = 0, MAGNET_ON = 1, MAGNET_REVERSE = 2;
 const int REC_IDLE = 0, REC_RECORDING = 1, REC_SENDING = 2;
@@ -119,6 +167,14 @@ unsigned long recNext = 0;                 // micros()
 unsigned long recFirstUs = 0, recLastUs = 0;
 esp_adc_cal_characteristics_t adcCal;      // D34's, at 11 dB and 12 bits
 adc1_channel_t vibChannel;                 // D34's ADC1 channel
+bool imuReady = false;            // the chip set up in its IMU mode
+bool imuOn = false;
+unsigned long imuUntil = 0;       // millis()
+unsigned long imuNext = 0;        // millis()
+int imuFails = 0;                 // reads failed in a row
+uint32_t imuCount = 0;            // samples said in this stream
+uint32_t imuLate = 0;             // since the last IMUQ
+uint32_t imuReadMaxUs = 0;        // since the last IMUQ
 
 void setLevel(int value) {
   level = value;
@@ -276,6 +332,124 @@ void watchRecording() {
   }
 }
 
+bool bnoWrite(uint8_t reg, uint8_t value) {
+  Wire.beginTransmission(IMU_ADDRESS);
+  Wire.write(reg);
+  Wire.write(value);
+  return Wire.endTransmission() == 0;
+}
+
+bool bnoRead(uint8_t reg, uint8_t *buffer, size_t length) {
+  Wire.beginTransmission(IMU_ADDRESS);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) {
+    return false;
+  }
+  if (Wire.requestFrom(IMU_ADDRESS, length, true) != length) {
+    return false;
+  }
+  for (size_t i = 0; i < length; i++) {
+    buffer[i] = Wire.read();
+  }
+  return true;
+}
+
+int16_t bnoWord(const uint8_t *buffer, size_t at) {
+  return (int16_t)((uint16_t)buffer[at] | ((uint16_t)buffer[at + 1] << 8));
+}
+
+// Set the chip up in its IMU mode: Adafruit's begin(), less its reset,
+// after which it waits for the chip to boot again ("can take 850 ms", its
+// comment) with everything here waiting too.
+bool startImu() {
+  uint8_t id = 0;
+  if (!bnoRead(BNO_CHIP_ID, &id, 1) || id != BNO_ID) {
+    return false;
+  }
+  if (!bnoWrite(BNO_OPR_MODE, BNO_MODE_CONFIG)) {
+    return false;
+  }
+  delay(30);
+  uint8_t units = 0;
+  if (!bnoWrite(BNO_PWR_MODE, BNO_POWER_NORMAL)) {
+    return false;
+  }
+  delay(10);
+  if (!bnoWrite(BNO_PAGE_ID, 0) || !bnoRead(BNO_UNIT_SEL, &units, 1)) {
+    return false;
+  }
+  // Bit 0 clear is m/s^2, bit 1 clear is deg/s; the rest left as it is.
+  if (!bnoWrite(BNO_UNIT_SEL, (uint8_t)(units & ~0x03))) {
+    return false;
+  }
+  if (!bnoWrite(BNO_SYS_TRIGGER, 0x00)) {  // its own oscillator
+    return false;
+  }
+  delay(10);
+  if (!bnoWrite(BNO_OPR_MODE, BNO_MODE_IMUPLUS)) {
+    return false;
+  }
+  delay(30);
+  return true;
+}
+
+void sayImuNone() {
+  Serial.print("IMU NONE ");
+  Serial.println(millis());
+}
+
+// Read the chip on time while an IMU runs, and say each sample.
+void watchImu() {
+  if (!imuOn || recState != REC_IDLE) {
+    return;
+  }
+  unsigned long now = millis();
+  if ((long)(now - imuUntil) >= 0) {
+    imuOn = false;
+    Serial.print("IMU END ");
+    Serial.println(now);
+    return;
+  }
+  if ((long)(now - imuNext) < 0) {
+    return;
+  }
+  imuNext += IMU_SAMPLE_MS;
+  if ((long)(now - imuNext) >= 0) {
+    imuNext = now + IMU_SAMPLE_MS;  // fell a whole step behind
+    imuLate++;
+  }
+  uint8_t b[BNO_BURST];
+  uint8_t calib = 0;
+  bool slow = imuCount % IMU_SLOW_EVERY == IMU_SLOW_EVERY - 1;
+  unsigned long start = micros();
+  bool ok = bnoRead(BNO_GYRO, b, BNO_BURST);
+  if (ok && slow) {
+    ok = bnoRead(BNO_CALIB_STAT, &calib, 1);
+  }
+  imuReadMaxUs = max(imuReadMaxUs, (uint32_t)(micros() - start));
+  if (!ok) {
+    if (++imuFails >= IMU_FAILS_TO_LOSE) {
+      imuOn = false;
+      imuReady = false;  // the next IMU sets it up again
+      sayImuNone();
+    }
+    return;
+  }
+  imuFails = 0;
+  Serial.printf("IMU %d %d %d %d %d %d %lu\n", bnoWord(b, 20), bnoWord(b, 22),
+                bnoWord(b, 24), bnoWord(b, 0), bnoWord(b, 2), bnoWord(b, 4),
+                millis());
+  imuCount++;
+  if (slow) {
+    Serial.printf("IMUQ %d %d %d %d %u %u %u %u %u %lu\n", bnoWord(b, 12),
+                  bnoWord(b, 14), bnoWord(b, 16), bnoWord(b, 18),
+                  (calib >> 6) & 0x03, (calib >> 4) & 0x03,
+                  (calib >> 2) & 0x03, imuLate, imuReadMaxUs, millis());
+    imuLate = 0;
+    imuReadMaxUs = 0;
+  }
+}
+
 // `prefix`, then 1 to maxDigits digits making lowest..highest; anything else
 // is not ours.
 bool parseNumber(const char *command, const char *prefix, size_t maxDigits,
@@ -334,6 +508,24 @@ void handle(const char *command) {
     if (recState == REC_IDLE) {
       startRecording(value);
     }
+  } else if (parseNumber(command, "IMU ", 5, 1, MAX_IMU_MS, &value)) {
+    if (!imuReady) {
+      imuReady = startImu();
+    }
+    if (!imuReady) {
+      imuOn = false;
+      sayImuNone();
+    } else {
+      if (!imuOn) {
+        imuNext = millis();
+        imuCount = 0;
+        imuLate = 0;
+        imuReadMaxUs = 0;
+        imuFails = 0;
+      }
+      imuOn = true;
+      imuUntil = millis() + (unsigned long)value;
+    }
   }
   // Anything else is not ours: say nothing, change nothing.
 }
@@ -360,6 +552,9 @@ void setup() {
   // VIBREC can call adc1_get_raw alone.
   analogReadRaw(VIB_PIN);
   vibChannel = (adc1_channel_t)digitalPinToAnalogChannel(VIB_PIN);
+  // The motion sensor's bus; nothing is sent on it until an IMU.
+  Wire.begin(IMU_SDA, IMU_SCL, IMU_I2C_HZ);
+  Wire.setTimeOut(IMU_I2C_TIMEOUT_MS);
   Serial.begin(115200);
   Serial.println("FLASHLIGHT BOOT");
   report();
@@ -371,6 +566,7 @@ void loop() {
   watchRecording();
   watchDoor();
   watchVibration();
+  watchImu();
   // A reverse ends here, by this board's own clock, whatever the link does.
   if (magnet == MAGNET_REVERSE && (long)(millis() - reverseUntil) >= 0) {
     setMagnet(MAGNET_OFF);

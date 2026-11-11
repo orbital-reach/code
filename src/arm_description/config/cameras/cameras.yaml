@@ -170,9 +170,10 @@ cameras:
   # ---- The arm's shake (D-065) ---------------------------------------------
   # Not a lens: a picture arm_station's shake_view draws from the vibration
   # sensor on the real arm (flashlight_driver's /station/vibration, from the
-  # flashlight's ESP32; docs/flashlight.md s11). Live only while that board
-  # answers, so on STANDBY while the arm is off. Not among the SIMULATION
-  # views: the twin has no sensor.
+  # flashlight's ESP32; docs/flashlight.md s11), or, while its samples
+  # arrive, from the BNO055 on the same board (/station/imu, D-067, s12).
+  # Live only while that board answers, so on STANDBY while the arm is off.
+  # Not among the SIMULATION views: the twin has no sensor.
   - id: shake
     label: Arm shake
     source: render

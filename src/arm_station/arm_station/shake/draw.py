@@ -28,6 +28,14 @@ The sensor's reading says THAT it shakes, not how far the arm moves: it is
 a piezo with no units (the 1104's own guide). And its resting level is not
 zero, so the middle is worked out from the recent means.
 
+**THE MOTION SENSOR** (D-067): a BNO055 on the same board, whose chip
+takes gravity out of its acceleration itself. Its picture, imu_picture, is
+the same trace, meter and words, from how hard the arm is accelerating, in
+m/s^2: each column a band either side of the middle as tall as the
+strongest sample in it, and the meter the strongest over the last NOW_S.
+There is no resting level to find: still, it is near zero. shake_view draws
+it in place of the piezo's whenever its samples arrive.
+
 Pixels are RGB (the camera contract's rgb8), colours from radar/draw.py.
 """
 
@@ -57,6 +65,17 @@ METER_FULL_MV = 2 * TRACE_HALF_MV
 # and with it unplugged the 15k pulls the pin to GND (not tried).
 NO_SENSOR_MV = 500.0
 
+# The motion sensor (D-067): the board's step between samples, and how a
+# shake reads, in m/s^2 with gravity taken out, the strongest over NOW_S.
+# All three ESTIMATED: nothing has been read from the chip yet, on the
+# bench or on the arm. The still chip's own level sets IMU_STEADY.
+IMU_SAMPLE_S = 0.01
+IMU_STEADY = 0.5
+IMU_BIG = 3.0
+IMU_TRACE_HALF = 3.0             # half the trace's height
+IMU_METER_FULL = 2 * IMU_TRACE_HALF
+IMU_CAPTION = 'motion sensor, m/s2'
+
 BIG = (255, 92, 80)
 STEADY_TEXT, SHAKING_TEXT, BIG_TEXT = 'STEADY', 'SHAKING', 'BIG SHAKE'
 TITLE_TEXT = 'ARM SHAKE'
@@ -82,6 +101,15 @@ def words(swing: float):
 def colour(swing: float):
     """Return the colour for a swing in mV."""
     return words(swing)[1]
+
+
+def imu_words(strength: float):
+    """Return the word for the motion sensor's strongest shake in m/s^2, and its colour."""
+    if strength < IMU_STEADY:
+        return STEADY_TEXT, SCANNED
+    if strength < IMU_BIG:
+        return SHAKING_TEXT, UNKNOWN
+    return BIG_TEXT, BIG
 
 
 def _last(values, seconds, window_s):
@@ -124,6 +152,15 @@ def sensor_missing(mean, window_s=WINDOW_S) -> bool:
     return len(mean) > 0 and centre(mean, window_s) < NO_SENSOR_MV
 
 
+def _column_of(count, width, step_s, trace_s):
+    """Return each of `count` values' pixel column, newest last, and which fall in the trace."""
+    per_column = (trace_s / step_s) / width
+    age = np.arange(count - 1, -1, -1)                 # steps back from the newest
+    col = width - 1 - np.floor(age / per_column).astype(int)
+    keep = col >= 0
+    return col[keep], keep
+
+
 def columns(low, high, width, window_s=WINDOW_S, trace_s=TRACE_S):
     """
     Return each pixel column's lowest and highest reading, and biggest swing.
@@ -138,11 +175,7 @@ def columns(low, high, width, window_s=WINDOW_S, trace_s=TRACE_S):
     count = len(low)
     if count == 0:
         return lo, hi, swing
-    per_column = (trace_s / window_s) / width
-    age = np.arange(count - 1, -1, -1)                 # windows back from the newest
-    col = width - 1 - np.floor(age / per_column).astype(int)
-    keep = col >= 0
-    col = col[keep]
+    col, keep = _column_of(count, width, window_s, trace_s)
     low_ = np.asarray(low, dtype=float)[keep]
     high_ = np.asarray(high, dtype=float)[keep]
     swing_ = swings(low, high, window_s)[keep]
@@ -157,6 +190,55 @@ def columns(low, high, width, window_s=WINDOW_S, trace_s=TRACE_S):
     return lo, hi, swing
 
 
+def strengths(ax, ay, az) -> np.ndarray:
+    """Return how hard each motion-sensor sample accelerates, m/s^2: its vector's length."""
+    return np.sqrt(np.asarray(ax, dtype=float) ** 2 + np.asarray(ay, dtype=float) ** 2
+                   + np.asarray(az, dtype=float) ** 2)
+
+
+def peaks(strength, sample_s=IMU_SAMPLE_S) -> np.ndarray:
+    """
+    Return the strongest sample over NOW_S to each one, looking back only.
+
+    The first samples, with less than NOW_S before them, take what there is.
+    """
+    strength = np.asarray(strength, dtype=float)
+    if len(strength) == 0:
+        return np.zeros(0)
+    span = max(1, int(round(NOW_S / sample_s)))
+    padded = np.concatenate([np.full(span - 1, -np.inf), strength])
+    return np.lib.stride_tricks.sliding_window_view(padded, span).max(axis=1)
+
+
+def imu_now(strength, sample_s=IMU_SAMPLE_S) -> float:
+    """Return the strongest sample over the last NOW_S, m/s^2; 0 with nothing."""
+    if len(strength) == 0:
+        return 0.0
+    return float(np.max(_last(strength, NOW_S, sample_s)))
+
+
+def imu_columns(strength, width, sample_s=IMU_SAMPLE_S, trace_s=TRACE_S):
+    """
+    Return each pixel column's strongest sample, and strongest over NOW_S.
+
+    Return (top, peak), each `width` long, newest at the right; NaN where
+    no sample falls.
+    """
+    top = np.full(width, np.nan)
+    peak = np.full(width, np.nan)
+    count = len(strength)
+    if count == 0:
+        return top, peak
+    col, keep = _column_of(count, width, sample_s, trace_s)
+    top_fill = np.full(width, -np.inf)
+    peak_fill = np.full(width, -np.inf)
+    np.maximum.at(top_fill, col, np.asarray(strength, dtype=float)[keep])
+    np.maximum.at(peak_fill, col, peaks(strength, sample_s)[keep])
+    seen = np.isfinite(top_fill)
+    top[seen], peak[seen] = top_fill[seen], peak_fill[seen]
+    return top, peak
+
+
 def _text(img, text, xy, colour_, scale=0.45, thick=1, right=False, centre_=False):
     (w, _h), _ = cv2.getTextSize(text, FONT, scale, thick)
     x, y = xy
@@ -166,6 +248,40 @@ def _text(img, text, xy, colour_, scale=0.45, thick=1, right=False, centre_=Fals
         x -= w / 2.0
     cv2.putText(img, text, (int(round(x)), int(round(y))), FONT, scale, colour_, thick,
                 cv2.LINE_AA)
+
+
+def _frame(img, marks, meter_full):
+    """Draw a line a second back, the middle, the time labels, and the meter's frame and marks."""
+    height, width = img.shape[:2]
+    meter_x0 = width - MARGIN - METER_W
+    x0, x1 = MARGIN, meter_x0 - METER_GAP
+    y0, y1 = TOP, height - BOTTOM_GAP
+    mid = (y0 + y1) / 2.0
+    for k in range(int(TRACE_S) + 1):
+        x = x1 - k * (x1 - x0) / TRACE_S
+        cv2.line(img, (int(round(x)), y0), (int(round(x)), y1), RING, 1)
+    cv2.line(img, (x0, int(mid)), (x1, int(mid)), RING, 1)
+    _text(img, f'{int(TRACE_S)} s ago', (x0, height - 10), DIM_TEXT, scale=0.4)
+    _text(img, 'now', (x1, height - 10), DIM_TEXT, scale=0.4, right=True)
+    # The meter's frame, and marks where the words change.
+    cv2.rectangle(img, (meter_x0, y0), (meter_x0 + METER_W, y1), RING, 1)
+    for mark in marks:
+        y = y1 - min(1.0, mark / meter_full) * (y1 - y0)
+        cv2.line(img, (meter_x0 - 5, int(y)), (meter_x0, int(y)), DIM_TEXT, 1)
+
+
+def _meter(img, now, biggest, meter_full, shade):
+    """Fill the meter to `now`, and mark `biggest`, on the same scale."""
+    height, width = img.shape[:2]
+    meter_x0 = width - MARGIN - METER_W
+    y0, y1 = TOP, height - BOTTOM_GAP
+    fill = min(1.0, now / meter_full)
+    if fill > 0:
+        cv2.rectangle(img, (meter_x0 + 2, int(round(y1 - fill * (y1 - y0)))),
+                      (meter_x0 + METER_W - 2, y1 - 1), shade, -1)
+    y = y1 - min(1.0, biggest / meter_full) * (y1 - y0)
+    cv2.line(img, (meter_x0 - 2, int(round(y))), (meter_x0 + METER_W + 2, int(round(y))),
+             TEXT, 2)
 
 
 def picture(low, high, mean, window_s=WINDOW_S, width=WIDTH, height=HEIGHT):
@@ -185,19 +301,7 @@ def picture(low, high, mean, window_s=WINDOW_S, width=WIDTH, height=HEIGHT):
         word, shade = words(now)
         _text(img, word, (width - MARGIN, 30), shade, scale=0.62, thick=2, right=True)
 
-    # One line a second back, and the resting level.
-    for k in range(int(TRACE_S) + 1):
-        x = x1 - k * (x1 - x0) / TRACE_S
-        cv2.line(img, (int(round(x)), y0), (int(round(x)), y1), RING, 1)
-    cv2.line(img, (x0, int(mid)), (x1, int(mid)), RING, 1)
-    _text(img, f'{int(TRACE_S)} s ago', (x0, height - 10), DIM_TEXT, scale=0.4)
-    _text(img, 'now', (x1, height - 10), DIM_TEXT, scale=0.4, right=True)
-
-    # The meter's frame, and marks where the words change.
-    cv2.rectangle(img, (meter_x0, y0), (meter_x0 + METER_W, y1), RING, 1)
-    for mark in (STEADY_MV, BIG_MV):
-        y = y1 - min(1.0, mark / METER_FULL_MV) * (y1 - y0)
-        cv2.line(img, (meter_x0 - 5, int(y)), (meter_x0, int(y)), DIM_TEXT, 1)
+    _frame(img, (STEADY_MV, BIG_MV), METER_FULL_MV)
 
     if len(low) == 0:
         _text(img, WAITING_TEXT, ((x0 + x1) / 2.0, mid - 12), DIM_TEXT, scale=0.55,
@@ -216,12 +320,41 @@ def picture(low, high, mean, window_s=WINDOW_S, width=WIDTH, height=HEIGHT):
         x = x0 + int(i)
         cv2.line(img, (x, int(round(top))), (x, int(round(bottom))), colour(swing[i]), 1)
 
-    fill = min(1.0, now / METER_FULL_MV)
-    if fill > 0:
-        cv2.rectangle(img, (meter_x0 + 2, int(round(y1 - fill * (y1 - y0)))),
-                      (meter_x0 + METER_W - 2, y1 - 1), colour(now), -1)
-    biggest = float(np.nanmax(swing))
-    y = y1 - min(1.0, biggest / METER_FULL_MV) * (y1 - y0)
-    cv2.line(img, (meter_x0 - 2, int(round(y))), (meter_x0 + METER_W + 2, int(round(y))),
-             TEXT, 2)
+    _meter(img, now, float(np.nanmax(swing)), METER_FULL_MV, colour(now))
+    return img
+
+
+def imu_picture(ax, ay, az, sample_s=IMU_SAMPLE_S, width=WIDTH, height=HEIGHT):
+    """Draw the trace, the meter and the word, from the motion sensor's samples (oldest first)."""
+    img = np.empty((height, width, 3), np.uint8)
+    img[:] = BACKGROUND
+    meter_x0 = width - MARGIN - METER_W
+    x0, x1 = MARGIN, meter_x0 - METER_GAP
+    y0, y1 = TOP, height - BOTTOM_GAP
+    mid = (y0 + y1) / 2.0
+    half = (y1 - y0) / 2.0
+
+    _text(img, TITLE_TEXT, (MARGIN, 30), TEXT, scale=0.62, thick=2)
+    strength = strengths(ax, ay, az)
+    now = imu_now(strength, sample_s)
+    if len(strength):
+        word, shade = imu_words(now)
+        _text(img, word, (width - MARGIN, 30), shade, scale=0.62, thick=2, right=True)
+    _frame(img, (IMU_STEADY, IMU_BIG), IMU_METER_FULL)
+    _text(img, IMU_CAPTION, ((x0 + x1) / 2.0, height - 10), DIM_TEXT, scale=0.4,
+          centre_=True)
+
+    if len(strength) == 0:
+        _text(img, WAITING_TEXT, ((x0 + x1) / 2.0, mid - 12), DIM_TEXT, scale=0.55,
+              centre_=True)
+        return img
+
+    top, peak = imu_columns(strength, x1 - x0, sample_s)
+    for i in np.flatnonzero(np.isfinite(top)):
+        reach = min(1.0, top[i] / IMU_TRACE_HALF) * half
+        x = x0 + int(i)
+        cv2.line(img, (x, int(round(mid - reach))), (x, int(round(mid + reach))),
+                 imu_words(peak[i])[1], 1)
+
+    _meter(img, now, float(np.nanmax(peak)), IMU_METER_FULL, imu_words(now)[1])
     return img

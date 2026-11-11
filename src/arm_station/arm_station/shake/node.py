@@ -18,6 +18,12 @@ sensor on it still streams, and the picture then says so.
 
 **DRAWN ONLY WHILE WATCHED**: a picture is made only while some tile
 subscribes to it.
+
+**THE MOTION SENSOR FIRST** (D-067): while the BNO055's samples arrive on
+/station/imu (arm_interfaces/ImuSamples, from the same driver), the
+picture is draw.imu_picture's, from them; otherwise the piezo's, as
+before. Either arriving keeps the tile live. An arm_interfaces built before
+ImuSamples leaves the piezo alone.
 """
 
 from collections import deque
@@ -38,6 +44,7 @@ CAMERA_ID = 'shake'
 # flashlight_driver's (arm_hardware), named here so arm_station needs no
 # import of it: test_shake.py holds the two together.
 VIBRATION_TOPIC = '/station/vibration'
+IMU_TOPIC = '/station/imu'
 RATE_HZ = 10.0
 STALE_S = 1.0
 
@@ -52,10 +59,19 @@ class ShakeView(Node):
         keep = int(round(draw.TRACE_S / draw.WINDOW_S))
         self._low, self._high, self._mean = (deque(maxlen=keep) for _ in range(3))
         self._heard_at = None
+        self._sample_s = draw.IMU_SAMPLE_S
+        self._ax, self._ay, self._az = self._imu_lists(self._sample_s)
+        self._imu_heard_at = None
         base = f'/cameras/{CAMERA_ID}/'
         self._image = self.create_publisher(Image, base + 'image_raw', 5)
         self._info = self.create_publisher(CameraInfo, base + 'camera_info', 5)
         self.create_subscription(Vibration, VIBRATION_TOPIC, self._on_vibration, 10)
+        try:
+            from arm_interfaces.msg import ImuSamples
+        except ImportError:                 # an arm_interfaces built before D-067
+            ImuSamples = None
+        if ImuSamples is not None:
+            self.create_subscription(ImuSamples, IMU_TOPIC, self._on_imu, 10)
         self.create_timer(1.0 / RATE_HZ, self.tick)
         self.get_logger().info(f'shake view: {CAMERA_ID}, from {VIBRATION_TOPIC}')
 
@@ -70,11 +86,36 @@ class ShakeView(Node):
         self._mean.extend(msg.mean_mv)
         self._heard_at = self._now()
 
+    @staticmethod
+    def _imu_lists(sample_s):
+        keep = max(1, int(round(draw.TRACE_S / sample_s)))
+        return tuple(deque(maxlen=keep) for _ in range(3))
+
+    def _on_imu(self, msg) -> None:
+        if msg.sample_s > 0 and abs(msg.sample_s - self._sample_s) > 1e-6:
+            # The board's step changed: what is kept no longer lines up.
+            self._sample_s = float(msg.sample_s)
+            self._ax, self._ay, self._az = self._imu_lists(self._sample_s)
+        self._ax.extend(msg.accel_x)
+        self._ay.extend(msg.accel_y)
+        self._az.extend(msg.accel_z)
+        self._imu_heard_at = self._now()
+
+    def _fresh(self, heard_at) -> bool:
+        return heard_at is not None and self._now() - heard_at < STALE_S
+
+    @property
+    def imu_live(self) -> bool:
+        return self._fresh(self._imu_heard_at)
+
     @property
     def live(self) -> bool:
-        return self._heard_at is not None and self._now() - self._heard_at < STALE_S
+        return self._fresh(self._heard_at) or self.imu_live
 
     def picture(self):
+        if self.imu_live:
+            return draw.imu_picture(list(self._ax), list(self._ay), list(self._az),
+                                    self._sample_s)
         return draw.picture(list(self._low), list(self._high), list(self._mean),
                             self._window_s)
 

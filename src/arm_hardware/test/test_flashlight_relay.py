@@ -353,3 +353,60 @@ def test_a_vib_streams_the_sensors_windows_until_it_ends(board, relay):
             break
         assert line.startswith('VIB 100 900 500 20 '), line
     assert 'VIB 200' in board.received
+
+
+@pytest.mark.parametrize('command', ['IMU', 'IMU 0', 'IMU 60001',
+                                     'IMU 123456', 'imu 5', 'IMU END 5',
+                                     'IMU NONE 5', 'IMUQ 5', 'IMU 1 2'])
+def test_an_imu_out_of_the_boards_range_is_refused(board, relay, command):
+    relay.send(command)
+    relay.expect('RELAY ERROR refused')
+    assert command not in board.received
+
+
+def test_only_whole_motion_sensor_lines_are_passed_back():
+    """D-067: the firmware's three IMU lines, signed where the chip's numbers are."""
+    from arm_hardware import flashlight_relay
+    assert flashlight_relay.__file__ == str(RELAY), 'the installed copy, not src'
+    match = flashlight_relay.ANSWER_IMU.match
+    for good in ['IMU -1 2 -3 4 -5 6 789', 'IMU 0 0 0 0 0 0 0',
+                 'IMUQ 16384 0 -1 0 0 3 3 0 2700 789',
+                 'IMU NONE 5', 'IMU END 5']:
+        assert match(good), good
+    for bad in ['IMU 1 2 3 4 5 6', 'IMU 1 2 3 4 5 6 -7',
+                'IMU 1 2 3 4 5 6 7 8', 'IMUQ 1 2 3 4 5 6 7 8 9',
+                'IMUQ 1 2 3 4 -5 6 7 8 9 10', 'IMU LOST 5', 'IMU 1 2 x 4 5 6 7']:
+        assert not match(bad), bad
+
+
+def test_an_imu_streams_its_samples_and_orientation_until_it_ends(board, relay):
+    """The motion sensor (D-067): a sample every 10 ms, an IMUQ after each tenth, then IMU END."""
+    board.imu = (-981, 5, 12, -16, 0, 32)
+    relay.send('IMU 250')
+    samples, slow = 0, []
+    while True:
+        line = relay.next_line(timeout=2.0)
+        if line.startswith('IMU END '):
+            break
+        if line.startswith('IMUQ '):
+            slow.append(line)
+            continue
+        assert line.startswith('IMU -981 5 12 -16 0 32 '), line
+        samples += 1
+    assert samples >= 10 and slow, (samples, slow)
+    assert slow[0].split()[1:8] == ['16384', '0', '0', '0', '0', '3', '3'], slow[0]
+    assert 'IMU 250' in board.received
+
+
+def test_a_board_with_no_motion_sensor_says_so():
+    fake = FakeFlashlight(imu=None)
+    live = Relay('--device', fake.device)
+    try:
+        live.expect('RELAY READY')
+        live.send('IMU 1000')
+        while not live.next_line().startswith('IMU NONE '):
+            pass
+        assert 'IMU 1000' in fake.received
+    finally:
+        live.stop()
+        fake.close()

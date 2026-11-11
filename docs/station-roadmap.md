@@ -3204,7 +3204,42 @@ station.
 - [x] The sensor on the arm (2026-11-10): at NORMAL the arm's own motion does not show above its resting swing, at FAST only joint 1's, a little; firm taps do (`flashlight.md` s11, "On the arm"). Where it is fixed was not recorded
 - [x] `VIBREC`, a 10 kHz recording of up to 2 s, to look for the hum (2026-11-10): in the firmware, flashed, through the relay, `scripts/vib_record.py`; run on the bench with no sensor (`flashlight.md` s11, "Recording the hum")
 - [ ] A recording on the arm: still, then joint 1 at FAST
-- [ ] Plan A, a bump line in the MISSION LOG; plan C, a BNO055 (`flashlight.md` s11, "Three ways on")
+- [ ] Plan A, a bump line in the MISSION LOG (`flashlight.md` s11, "Three ways on")
+- [x] Plan C, a BNO055: built 2026-11-10, the next section (D-067)
+
+## The arm's motion, a BNO055 · `BUILT 2026-11-10` (D-067), not flashed or wired
+
+The user's Adafruit BNO055 breakout on the flashlight's ESP32 (VIN from
+3V3, SDA D21, SCL D22), because the piezo did not show the arm's motion.
+The firmware's `IMU <ms>` streams the chip's own acceleration with gravity
+taken out and its turn rates, 100 a second; `flashlight_driver` keeps it
+streaming and publishes `/station/imu` (`arm_interfaces/ImuSamples`); the
+ARM SHAKE tile draws it in place of the piezo while it arrives.
+`scripts/imu_check.py` checks the chip with the station closed. Wiring,
+flashing, protocol and what it costs the board: `docs/flashlight.md` s12.
+Design: D-067.
+
+**Evidence, on the station host 2026-11-10**, the station closed, no chip.
+
+```bash
+# snap env stripped, from src/ (arm_station offscreen), after the last edit
+python3 -m pytest -q test/   # arm_hardware -> 355 passed, 1 skipped
+python3 -m pytest -q test/   # arm_station  -> 2732 passed
+```
+
+`test_flashlight_relay.py` and `test_flashlight_driver.py` are 111 of the
+first, 20 new; `test_shake.py` 33 of the second, 14 new. Eleven negative
+controls in a scratch copy, the unbroken copies first: each caught. The
+firmware built with no warnings. `imu_check.py` run against the fake board
+(a chip, none, older firmware). Built: `arm_interfaces` only
+(`log/build_2026-11-10_23-08-23`).
+
+- [x] Decision entry (D-067; stub `06b2457`)
+- [x] Firmware `IMU`, compiled; the relay and the driver; `ImuSamples`; the ARM SHAKE picture; `scripts/imu_check.py`
+- [ ] Flashed (the board on the OptiPlex's USB, `flashlight.md` s12)
+- [ ] Wired, and `imu_check.py` run with the chip still: its level sets STEADY (0.5 m/s^2, ESTIMATED)
+- [ ] Built into install, with the station closed: `arm_hardware arm_station` (an `arm_hardware` build also installs D-066)
+- [ ] Seen in the station, on the arm; BIG SHAKE and the trace's scale set from it
 
 ## Open questions, not blocking P0/P1
 

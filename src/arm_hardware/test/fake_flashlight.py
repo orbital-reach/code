@@ -21,6 +21,13 @@ VIBREC <1-2000> (2026-11-10) waits that long, then says "VIBREC <n> <us> 0
 as the firmware does; `recording` is the readings it says, in mV, over and
 over. A VIB running meanwhile says no windows, and a VIBREC while one runs
 is ignored.
+
+IMU <1-60000> (D-067) streams "IMU <ax> <ay> <az> <gx> <gy> <gz> <ms>"
+every 10 ms for that long, "IMUQ <w> <x> <y> <z> <sys> <gyro> <accel> 0
+<read_us> <ms>" after every tenth, then "IMU END <ms>", as the firmware
+does; `imu` is the sample it says, in the chip's counts, and `imu=None` a
+board with no chip, which answers "IMU NONE <ms>". A VIBREC pauses it, and
+a restart stops it.
 """
 import os
 import re
@@ -35,12 +42,15 @@ VIB_READINGS = 20           # the firmware's readings in one window
 VIBREC = re.compile(r'^VIBREC (\d{1,4})$')
 VIBREC_PER_MS = 10          # the firmware's 10 kHz
 VR_PER_LINE = 32
+IMU = re.compile(r'^IMU (\d{1,5})$')
+IMU_SLOW_EVERY = 10         # the firmware's IMUQ after every tenth sample
+IMU_READ_US = 2700          # what the fake says a read took
 
 
 class FakeFlashlight:
     """An ESP32 running the flashlight firmware, on a pty; `silent` never answers."""
 
-    def __init__(self, silent=False, door=False):
+    def __init__(self, silent=False, door=False, imu=(10, -20, 30, 16, -32, 48)):
         self.master, slave = os.openpty()
         self.device = os.ttyname(slave)
         self._slave = slave
@@ -55,6 +65,11 @@ class FakeFlashlight:
         self._vib_lock = threading.Lock()
         self.recording = [1590, 1600, 1610]   # a VIBREC's readings, in mV
         self._recorder = None       # the thread saying a VIBREC, while it runs
+        self.imu = imu              # a sample in counts; None: no chip
+        self.imu_quaternion = (16384, 0, 0, 0)
+        self.imu_calibration = (0, 3, 3)    # system, gyro, accel
+        self._imu_until = None      # when the IMU running ends; None for none
+        self._imu_count = 0
         self._reverse_timer = None
         self.received = []          # every line it was sent, in order
         self.started = time.monotonic()
@@ -109,20 +124,44 @@ class FakeFlashlight:
         self.report_magnet()
 
     def _stream(self):
-        """Say a VIB window every 10 ms while a VIB runs, then VIB END."""
+        """Every 10 ms, a VIB window and an IMU sample while each runs, then END."""
         while not self._stop:
             time.sleep(VIB_WINDOW_S)
+            if self.recording_busy:
+                continue
             with self._vib_lock:
                 until = self._vib_until
                 if until is not None and time.monotonic() >= until:
                     self._vib_until = None
-            if until is None or self.recording_busy:
-                continue
-            if time.monotonic() < until:
-                low, high, mean = self.vibration
-                self._say(f'VIB {low} {high} {mean} {VIB_READINGS} {self._ms()}')
-            else:
-                self._say(f'VIB END {self._ms()}')
+                imu_until = self._imu_until
+                if imu_until is not None and time.monotonic() >= imu_until:
+                    self._imu_until = None
+            if until is not None:
+                if time.monotonic() < until:
+                    low, high, mean = self.vibration
+                    self._say(f'VIB {low} {high} {mean} {VIB_READINGS} {self._ms()}')
+                else:
+                    self._say(f'VIB END {self._ms()}')
+            if imu_until is not None:
+                if time.monotonic() < imu_until:
+                    self._say_imu_sample()
+                else:
+                    self._say(f'IMU END {self._ms()}')
+
+    def _say_imu_sample(self):
+        sample = ' '.join(str(n) for n in self.imu)
+        self._say(f'IMU {sample} {self._ms()}')
+        self._imu_count += 1
+        if self._imu_count % IMU_SLOW_EVERY == 0:
+            w, x, y, z = self.imu_quaternion
+            system, gyro, accel = self.imu_calibration
+            self._say(f'IMUQ {w} {x} {y} {z} {system} {gyro} {accel} 0 '
+                      f'{IMU_READ_US} {self._ms()}')
+
+    @property
+    def imu_streaming(self):
+        """Whether an IMU is running."""
+        return self._imu_until is not None
 
     @property
     def recording_busy(self):
@@ -157,6 +196,7 @@ class FakeFlashlight:
         self._set_magnet(False)
         with self._vib_lock:
             self._vib_until = None  # a restarted board is not streaming
+            self._imu_until = None
         self.started = time.monotonic()
         self._say('FLASHLIGHT BOOT')
         self.report()
@@ -206,6 +246,15 @@ class FakeFlashlight:
                         target=self._record,
                         args=(int(VIBREC.match(line).group(1)),), daemon=True)
                     self._recorder.start()
+                elif IMU.match(line) and 1 <= int(IMU.match(line).group(1)) <= 60000:
+                    if self.imu is None:
+                        self._say(f'IMU NONE {self._ms()}')
+                        continue
+                    with self._vib_lock:
+                        if self._imu_until is None:
+                            self._imu_count = 0
+                        self._imu_until = (time.monotonic()
+                                           + int(IMU.match(line).group(1)) / 1000.0)
 
     def close(self):
         self._stop = True

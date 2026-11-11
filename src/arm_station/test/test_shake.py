@@ -264,3 +264,149 @@ def test_the_station_starts_it_where_installed_and_its_teardown_takes_it():
     assert '|object_radar|shake_view|' in procs
     setup = (REPO / 'src' / 'arm_station' / 'setup.py').read_text()
     assert "'shake_view = arm_station.shake.node:main'," in setup
+
+
+# ---- The motion sensor (D-067) ----------------------------------------------
+
+def moving(seconds, strength=0.05):
+    """Motion-sensor samples of one strength, along x: (ax, ay, az), oldest first."""
+    n = int(round(seconds / draw.IMU_SAMPLE_S))
+    return ([strength] * n, [0.0] * n, [0.0] * n)
+
+
+def said_by(monkeypatch):
+    """Return the list every drawn text goes into."""
+    said = []
+    real = draw._text
+    monkeypatch.setattr(draw, '_text', lambda img, text, *a, **k: said.append(text)
+                        or real(img, text, *a, **k))
+    return said
+
+
+def test_the_motion_sensors_words_change_at_their_strengths():
+    assert draw.imu_words(0.0)[0] == draw.STEADY_TEXT
+    assert draw.imu_words(draw.IMU_STEADY - 0.01)[0] == draw.STEADY_TEXT
+    assert draw.imu_words(draw.IMU_STEADY)[0] == draw.SHAKING_TEXT
+    assert draw.imu_words(draw.IMU_BIG)[0] == draw.BIG_TEXT
+
+
+def test_a_samples_strength_is_its_length_whichever_way_it_points():
+    assert list(draw.strengths([3.0, 0.0, -1.0], [4.0, 0.0, 0.0], [0.0, -2.0, 0.0])) \
+        == pytest.approx([5.0, 2.0, 1.0])
+
+
+def test_the_motion_sensors_now_is_the_strongest_over_the_last_moment_only():
+    ax, ay, az = joined(moving(2.0), moving(0.1, 4.0), moving(1.0))
+    assert draw.imu_now(draw.strengths(ax, ay, az)) == pytest.approx(0.05)  # 1 s back
+    ax, ay, az = joined(moving(2.0), moving(0.1, 4.0), moving(0.1))
+    assert draw.imu_now(draw.strengths(ax, ay, az)) == pytest.approx(4.0)
+    assert draw.imu_now([]) == 0.0
+
+
+def test_the_peak_at_each_sample_looks_back_only():
+    peak = draw.peaks([0.1] * 100 + [2.0] + [0.1] * 100)
+    span = int(round(draw.NOW_S / draw.IMU_SAMPLE_S))
+    assert peak[99] == pytest.approx(0.1)
+    assert peak[100] == pytest.approx(2.0)
+    assert peak[100 + span - 1] == pytest.approx(2.0)
+    assert peak[100 + span] == pytest.approx(0.1)
+    assert len(draw.peaks([])) == 0
+
+
+def test_motion_columns_put_the_newest_at_the_right():
+    top, peak = draw.imu_columns([0.1] * 500 + [2.5], 100)
+    assert top[-1] == pytest.approx(2.5) and peak[-1] == pytest.approx(2.5)
+    assert np.isnan(top[0]), 'only 5 s of a 10 s trace: the left half is empty'
+    assert top[60] == pytest.approx(0.1)
+    top, peak = draw.imu_columns([], 10)
+    assert np.isnan(top).all() and np.isnan(peak).all()
+
+
+def test_a_still_motion_sensor_is_a_thin_green_line_and_says_steady(monkeypatch):
+    said = said_by(monkeypatch)
+    img = draw.imu_picture(*moving(10.0))
+    assert img.shape == (draw.HEIGHT, draw.WIDTH, 3) and img.dtype == np.uint8
+    assert has(img, SCANNED, trace_area())
+    assert not has(img, draw.BIG, trace_area())
+    assert draw.STEADY_TEXT in said and draw.IMU_CAPTION in said
+
+
+def test_a_big_shake_of_the_motion_sensor_is_red_at_the_right_and_says_so(monkeypatch):
+    said = said_by(monkeypatch)
+    img = draw.imu_picture(*joined(moving(9.9), moving(0.1, 5.0)))
+    rows, cols = trace_area()
+    assert has(img, draw.BIG, (rows, slice(cols.stop - 5, cols.stop)))
+    assert not has(img, draw.BIG, (rows, slice(cols.start, cols.start + 300)))
+    assert draw.BIG_TEXT in said
+
+
+def test_a_motion_picture_with_nothing_yet_says_it_is_waiting(monkeypatch):
+    said = said_by(monkeypatch)
+    draw.imu_picture([], [], [])
+    assert draw.WAITING_TEXT in said
+    assert not any(w in said for w in (draw.STEADY_TEXT, draw.SHAKING_TEXT, draw.BIG_TEXT))
+
+
+def imu_samples(seconds=0.05, strength=0.05, sample_s=draw.IMU_SAMPLE_S):
+    from arm_interfaces.msg import ImuSamples
+    ax, ay, az = moving(seconds, strength)
+    return ImuSamples(sample_s=sample_s, accel_x=ax, accel_y=ay, accel_z=az)
+
+
+def test_the_motion_sensor_alone_keeps_it_live(view, monkeypatch):
+    infos = []
+    monkeypatch.setattr(view._info, 'publish', lambda m: infos.append(m))
+    view.tick()
+    assert infos == []
+    view._on_imu(imu_samples())
+    view.tick()
+    assert len(infos) == 1
+    view.test_clock.t += 1.5                             # the chip gone quiet
+    view.tick()
+    assert len(infos) == 1
+
+
+def test_the_motion_sensors_picture_wins_while_its_samples_arrive(view, monkeypatch):
+    drawn = []
+    monkeypatch.setattr(draw, 'picture', lambda *a, **k: drawn.append('piezo'))
+    monkeypatch.setattr(draw, 'imu_picture', lambda *a, **k: drawn.append('imu'))
+    view._on_vibration(vibration())
+    view.picture()
+    view._on_imu(imu_samples())
+    view.picture()
+    view.test_clock.t += 1.5                             # the chip gone quiet,
+    view._on_vibration(vibration())                      # the piezo not
+    view.picture()
+    assert drawn == ['piezo', 'imu', 'piezo']
+
+
+def test_it_keeps_the_motion_trace_and_no_more(view):
+    for _ in range(300):                                 # 15 s of 50 ms messages
+        view._on_imu(imu_samples(0.05))
+    assert len(view._ax) == int(round(draw.TRACE_S / draw.IMU_SAMPLE_S))
+
+
+def test_a_new_sample_step_starts_the_motion_trace_again(view):
+    view._on_imu(imu_samples(1.0))
+    view._on_imu(imu_samples(0.04, strength=7.0, sample_s=0.02))    # 4 samples
+    assert list(view._ax) == [7.0] * 4 and view._sample_s == pytest.approx(0.02)
+    assert view._ax.maxlen == int(round(draw.TRACE_S / 0.02))
+
+
+def test_its_motion_topic_is_the_flashlight_drivers():
+    from arm_station.shake.node import IMU_TOPIC
+    driver = (REPO / 'src' / 'arm_hardware' / 'arm_hardware' / 'flashlight_driver.py').read_text()
+    assert f"IMU_TOPIC = '{IMU_TOPIC}'" in driver
+
+
+def test_with_no_imu_message_it_is_the_piezo_alone(ros, monkeypatch):
+    """An arm_interfaces built before D-067: no motion subscription, the piezo as ever."""
+    import arm_interfaces.msg
+    from arm_station.shake.node import IMU_TOPIC, ShakeView, VIBRATION_TOPIC
+    monkeypatch.delattr(arm_interfaces.msg, 'ImuSamples')
+    node = ShakeView(clock=Clock())
+    try:
+        topics = [s.topic_name for s in node.subscriptions]
+        assert VIBRATION_TOPIC in topics and IMU_TOPIC not in topics, topics
+    finally:
+        node.destroy_node()

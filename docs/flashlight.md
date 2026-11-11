@@ -21,6 +21,10 @@
 > LOG, recording the hum, a BNO055). **Recording the hum is built**
 > (`VIBREC`, flashed 2026-11-10, `scripts/vib_record.py`; section 11,
 > "Recording the hum"): run on the bench with no sensor, not yet on the arm.
+> **2026-11-10: a BNO055 motion sensor (D-067)**: section 12. Firmware,
+> relay, driver and the ARM SHAKE picture BUILT and tested against the
+> fake board; the firmware compiles. **Not yet flashed, wired, or built
+> into `install/`.**
 > Decision: D-056 in `station-decisions.md`.
 
 ## 0. Switching it on
@@ -133,6 +137,7 @@ OptiPlex, at 115200 as for the magnet. Serial at 115200, one line each way:
 | (the door moving) | the same line, unasked, once a new reading has held 50 ms |
 | `VIB <1-60000>` | every 10 ms for that many ms, `VIB <min> <max> <mean> <n> <ms>` (mV, and the readings taken), then `VIB END <ms>`. The vibration sensor (D-065, section 11): the driver keeps one running |
 | `VIBREC <1-2000>` | a recording (2026-11-10): D34 read every 100 us for that many ms, then `VIBREC <n> <us> <late> <ms>` (the readings, the time from the first to the last, and how many came a whole step late), the readings as `VR <i> <hex>` lines of 32, three hex digits each, in mV, then `VIBREC END <ms>`. A VIB running meanwhile pauses; a VIBREC while one runs is ignored. Section 11, "Recording the hum" |
+| `IMU <1-60000>` | the BNO055 (D-067, section 12; built 2026-11-10, not yet flashed): every 10 ms for that many ms, `IMU <ax> <ay> <az> <gx> <gy> <gz> <ms>` (acceleration with gravity out, 1/100 m/s^2; turn rates, 1/16 deg/s; the chip's axes), after every tenth `IMUQ <w> <x> <y> <z> <sys> <gyro> <accel> <late> <us> <ms>` (orientation in 1/16384, calibration 0-3, late samples and the longest read in us since the last), then `IMU END <ms>`. No chip, or five failed reads in a row: `IMU NONE <ms>`. A VIBREC pauses it |
 | anything else | nothing: ModemManager may probe a new port with `AT` |
 | (at start) | `FLASHLIGHT BOOT`, then `LIGHT 0 <ms>`, `MAGNET OFF <ms>` and the door's line |
 
@@ -692,7 +697,7 @@ at NORMAL and 14.3 at FAST, by its settings, not measured.
 - Rest on the arm, in the listens above: means 1635 to 1663 mV (the
   bench's, 1590).
 
-### Three ways on - FORWARD-LOOKING INTENT (2026-11-10, nothing built)
+### Three ways on - FORWARD-LOOKING INTENT (2026-11-10; B and C since built, A not)
 
 **A. Keep it as a bump sensor, and say a bump plainly.** The user: bumps
 "need to be more obviously indicated, thorugh like text in the log". A
@@ -724,7 +729,10 @@ window, the power left after taking out the mean, which averages the
 converter's noise instead of reporting its extremes: ESTIMATED at about
 twice as sensitive as the swing, not measured.
 
-**C. The backup: a BNO055 on the same board.** The user has one, Adafruit's
+**C. The backup: a BNO055 on the same board.** *Built 2026-11-10 (D-067,
+section 12), with one change: its own batched message,
+`arm_interfaces/ImuSamples`, in place of `sensor_msgs/Imu`. The plan as
+written:* The user has one, Adafruit's
 breakout, its back printed "VIN 3-5V" (the user, 2026-11-10). Bosch's 9-axis sensor, with its own fusion:
 acceleration with gravity taken out, turn rates, and its orientation, at up
 to 100 Hz (from memory of Bosch's and Adafruit's pages, not re-read). It
@@ -857,3 +865,179 @@ runs `esp_adc_cal_characterize` on every call, and `analogReadRaw` runs
   analysis. When firmware must keep a rate, have it say whether it did.
   Exactly half late (5000 of 10000) is what a reading taking about 1.5
   steps gives: every other one falls a whole step behind.
+
+## 12. A BNO055 motion sensor (D-067) - BUILT 2026-11-10, never run on a chip
+
+The user, 2026-11-10: "if i was gonna wire up a bno055 imu to flashlight
+esp -- is that doable?", then "could you prepare the relevant scripts?
+like, esp32 flash and gui updates". This is plan C of section 11's "Three
+ways on": the piezo did not show the arm's motion, and the BNO055 measures
+the motion itself. **Nothing here has met a real chip yet.** The firmware
+compiles; everything else is tested against the fake board.
+
+### Wiring (the user's breakout)
+
+Adafruit's BNO055 breakout. Its back, read by the user: "VIN 3-5V", "3V
+logic", and "3V ok" beside SDA, SCL and RST.
+
+| # | BNO055 breakout | ESP32 |
+|---|---|---|
+| 1 | VIN | **3V3** |
+| 2 | GND | GND |
+| 3 | SDA | **D21** |
+| 4 | SCL | **D22** |
+| - | ADR | not connected: address 0x28 (0x29 if pulled high) |
+
+**3V3, not the ESP32's VIN (5 V).** "3V ok" says the board accepts 3 V
+logic. It does not say what SDA and SCL rest at: if its pull-ups go to its
+VIN, then at 5 V they rest at 5 V, more than an ESP32 pin takes. Its
+schematic was not read. At 3V3 the question does not arise. To use 5 V
+anyway, measure first: VIN at 5 V, SDA and SCL not connected to the ESP32,
+SDA to GND on a meter. About 3.3 V is safe; about 5 V is not.
+
+D21 and D22 were free: the firmware's pins are 25, 26, 27, 33 and 34.
+
+### Flashing it
+
+The station closed, and the board on the OptiPlex's USB, as for the
+flashes in sections 3 and 11. Then `platformio.ini`'s command:
+
+```bash
+V=~/.local/share/esp-tools/venv
+cd firmware/flashlight
+env -u PYTHONPATH PLATFORMIO_CORE_DIR=~/.local/share/esp-tools/platformio \
+    $V/bin/pio run -t upload --upload-port /dev/ttyUSB0
+```
+
+With another CP210x on the OptiPlex, name this board's port: two of
+these ESP32s have the same `/dev/serial/by-id` name, so use its
+`/dev/serial/by-path` name, or unplug the other (section 7). Then put the board back on the arm's hub.
+The first open after a flash can bring a burst of old answers (section 9).
+
+### Checking it, before the station
+
+With the station closed (the script refuses while a `flashlight_driver`
+runs) and the board where `flashlight.toml` says (on the Jetson, the arm
+must be on):
+
+```bash
+source /opt/ros/jazzy/setup.bash; source install/setup.bash; source scripts/station_env.sh
+python3 scripts/imu_check.py --ms 5000
+```
+
+It runs the repo's relay, asks for one `IMU`, and says one of:
+
+- `NO CHIP`: the board said `IMU NONE`. The wiring above.
+- `NOTHING CAME`: older firmware, which ignores `IMU`. Flash it.
+- A summary: samples a second by the board's clock, the late samples and
+  the longest read the board counted, each axis's mean and spread of
+  acceleration and turn rate, the strongest acceleration, the chip's
+  calibration, and its orientation.
+
+**Hold it still for the first run.** Its strongest acceleration still is
+what STEADY has to sit above (below).
+
+### What the firmware does
+
+Section 3's table has the lines. In short, `IMU <ms>` reads the chip every
+10 ms (its fusion runs at 100 Hz) and sends `IMU <ax> <ay> <az> <gx> <gy>
+<gz> <ms>` in the chip's own counts: acceleration with gravity taken out,
+100 to the m/s^2, and turn rates, 16 to the deg/s. After every tenth sample
+it sends `IMUQ`, with the orientation (16384 to 1), the calibration, the
+late count and the longest read. Then `IMU END`. The registers and scales
+are from Adafruit's `Adafruit_BNO055` library (`.h` and `.cpp`, read
+2026-11-10). The chip is set up the way that library's `begin()` does it,
+less its reset.
+
+- **Its IMU mode: accelerometer and gyroscope, no magnetometer.** The
+  electromagnet and the servos sit beside it and would pull a compass
+  about (not measured). The cost is that its heading is measured from
+  where it started, not from north.
+- **I2C at 100 kHz.** The BNO055 holds the clock low while it works, and
+  a slow bus is the usual answer on an ESP32 (from memory, not re-read).
+  400 kHz was not tried.
+- **A chip that does not answer is said, never waited on:** `IMU NONE`
+  when it is first asked, or after five failed reads in a row. The next
+  `IMU` tries again.
+- **What it costs the board.** All of this is ESTIMATED or arithmetic; the
+  board itself says the read time and the late count, so the first run
+  will measure them:
+  - The link: about 35 bytes a sample and 45 an `IMUQ`, so about 4 KB a
+    second; with `VIB`'s 3 KB, about 60% of the 11.5 KB a second that
+    115200 carries.
+  - Each read is 26 bytes (0x14 to 0x2D), about 2.6 ms on a 100 kHz bus
+    (29 bytes of 9 bits). The loop waits for it, so a `VIB` window takes
+    fewer of its 20 readings (each window says how many).
+  - Setting the chip up holds everything else for about 80 ms (its
+    delays), once per start.
+  - A `VIBREC` pauses it, as it pauses a `VIB`.
+
+### In the station
+
+```
+BNO055 --I2C--> ESP32 --IMU lines--> flashlight_relay --> flashlight_driver --/station/imu--> shake_view --/cameras/shake/*--> the ARM SHAKE tile
+                 D21/D22               (passes IMU both    (IMU 20000 on each new   (arm_interfaces/ImuSamples,     (the motion sensor's picture
+                                        ways)               link, every 10 s, after   20 a second, SI units)          while its samples arrive)
+                                                            a restart)
+```
+
+- **The driver** publishes the samples since the last message, the chip's
+  latest orientation and its calibration. A board with no chip is logged
+  once (`imu: no BNO055 answered on the board`, in
+  `${TMPDIR:-/tmp}/arm_station_flashlight.log`) and asked again every 10 s,
+  so a chip plugged in later is found. It also logs the first `IMUQ` after
+  it starts or after a NONE, with its read time, and each change of
+  calibration.
+- **The tile** is the same ARM SHAKE camera. While the chip's samples
+  arrive it draws them; otherwise it draws the piezo, as before. A caption
+  at the bottom, "motion sensor, m/s2", says which you are looking at.
+- **The picture:** each column is a band either side of the middle, as
+  tall as the strongest sample in it (the length of the acceleration
+  vector, gravity already out). The meter and the word come from the
+  strongest over the last 0.3 s. **STEADY below 0.5 m/s^2, BIG SHAKE from
+  3, the band's half height 3: all ESTIMATED.** No reading from a chip is
+  behind any of them. Set them from `imu_check.py` with the chip still,
+  and then on the arm.
+- **Not yet in it:** the turn rates and the orientation, which are
+  published but not drawn. Nothing else reads the topic yet; section 11's
+  collision idea (the head's motion against what was commanded) would.
+
+### Evidence (2026-11-10, the station host, the station closed, no chip)
+
+- The firmware built (`pio run`, no upload): no warnings; RAM 19.0%,
+  flash 23.2%.
+- From `src/`, snap env stripped, after the last edit: `arm_hardware` 355
+  passed, 1 skipped (with its linters); `arm_station` 2732 passed,
+  offscreen. Of those, `test_flashlight_relay.py` and
+  `test_flashlight_driver.py` are 111, 20 of them new, and `test_shake.py`
+  33, 14 new.
+- Eleven negative controls in a scratch copy of both packages, the
+  unbroken copies first (111 and 33 passed, each importing the copy), each
+  caught: the relay not passing IMU lines (2 tests); its limit raised to
+  99999; no new IMU after a restart; IMU asked only once; 0.1 m/s^2 a
+  count; turn rates left in deg/s; the no-chip warning on every NONE; an
+  orientation kept over a restart; the view always drawing the piezo; the
+  tile not live on the motion sensor alone; and the meter over the whole
+  trace.
+- `scripts/imu_check.py` against the fake board: with a chip, 59 samples
+  in 0.59 s (the fake's clock, not a chip's) and the counts converted
+  right; with none, `NO CHIP` and exit 5; with firmware that ignores
+  `IMU`, `NOTHING CAME` and exit 6.
+- `draw.py`'s frame and meter were moved into helpers for the second
+  picture. The piezo's picture is pixel-identical to HEAD's in 5 cases
+  (still, a burst, no sensor, nothing yet, half a second).
+- The motion picture drawn from made-up samples (noise, a 25 Hz jitter of
+  0.8 m/s^2, a tap) and looked at as PNGs: green, amber, red where meant.
+- Built: `arm_interfaces` only (`log/build_2026-11-10_23-08-23`).
+  **`arm_hardware` and `arm_station` are NOT built into `install/`**: an
+  `arm_hardware` build would also install D-066, which is not installed
+  yet either.
+
+### Not known
+
+- Whether the chip answers on this board at all: nothing is wired yet.
+- Whether the ESP32 copes with its clock stretching at 100 kHz.
+- The still chip's acceleration level, which sets STEADY, and how the
+  arm's motion shows.
+- Where on the arm it goes, and how its axes line up with the arm's.
+- The real read time, and the real `VIB` readings a window beside it.

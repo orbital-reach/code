@@ -3939,4 +3939,55 @@ readable on the bus when warm (the cold/warm test, still open), which
 would leave the rest check a backstop.
 
 ### D-067 · A BNO055 motion sensor on the flashlight's ESP32, drawn in the ARM SHAKE view
-*2026-11-10. STUB: being written. `docs/flashlight.md` s12.*
+*2026-11-10. Built and tested against the fake board; the firmware compiles. Not yet flashed, not wired, and `arm_hardware` and `arm_station` not built into `install/`. `docs/flashlight.md` s12.*
+
+D-065's piezo did not show the arm's motion, only firm taps
+(`flashlight.md` s11, "On the arm"). The user, with an Adafruit BNO055
+breakout: "is that doable?", then "could you prepare the relevant scripts?
+like, esp32 flash and gui updates".
+
+- **The flashlight's board again, on its I2C pins.** D21 (SDA) and D22
+  (SCL) were free; the breakout's VIN from the ESP32's 3V3, so its I2C
+  lines cannot rest above what the ESP32's pins take (its schematic not
+  read). `IMU <ms>` streams it as `VIB <ms>` streams the piezo, and the
+  driver keeps it running the same way.
+- **The chip's IMU mode, no magnetometer.** The electromagnet and the
+  servos beside it would pull a compass about (not measured). Heading is
+  then from where it started.
+- **The chip's own acceleration with gravity taken out**, not the raw
+  acceleration high-passed in the station. A joint turning tilts the
+  sensor, and a tilt moves gravity between its axes: at FAST's 14.3 deg/s
+  (teleop's settings), 0.3 s of turning moves up to 0.7 m/s^2
+  (arithmetic), which would read as a shake.
+- **`arm_interfaces/ImuSamples`, not `sensor_msgs/Imu`.** Batched, as
+  `Vibration` is: twenty messages a second, not a hundred, and its
+  acceleration says plainly that gravity is out. A standard `Imu` topic
+  can be added when something needs one.
+- **The ARM SHAKE tile draws it when its samples arrive, the piezo
+  otherwise.** One tile, where the operator already looks; a caption
+  says which sensor. The picture's words and meter come from the
+  strongest acceleration over 0.3 s. STEADY below 0.5 m/s^2 and BIG SHAKE
+  from 3 are ESTIMATED.
+- **A check script before the station**: `scripts/imu_check.py` says
+  whether the chip answered, at what rate, and what it reads still.
+
+Rejected:
+
+- **NDOF, the chip's mode with its compass**: the magnet, above.
+- **The Adafruit library on the board**: a download at build time for a
+  handful of register reads and writes, and its `begin()` resets the chip
+  and waits for it to boot again (its own comment: "can take 850 ms"),
+  with everything else on the board waiting too. Its
+  registers and scales were taken from it instead.
+- **A new tile for it**: two shake views for the operator to choose
+  between.
+
+**Open:** STEADY, BIG SHAKE and the trace's scale, from the chip still and
+then on the arm; whether the ESP32 copes with the chip's clock stretching at
+100 kHz; the real read time and what it costs `VIB`; where on the arm it
+goes, and its axes against the arm's; whether the piezo is still wanted.
+
+**What would overturn it:** the arm's motion not showing above the still
+chip's level either; the board's link or loop not keeping up with both
+sensors (the board says its late samples and its longest read); or the
+chip unreliable on this bus.

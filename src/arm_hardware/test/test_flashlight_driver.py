@@ -8,14 +8,17 @@ The nodes are on domain 97, localhost only, so a level published here never
 reaches a live station.
 """
 import base64
+import math
 import time
 
 from arm_hardware import flashlight_driver, flashlight_relay
 from arm_hardware.flashlight_driver import (DOOR_ASK_S, DOOR_CLOSED,
                                             DOOR_OPEN, DOOR_STALE_S,
                                             DOOR_UNKNOWN, duty_for,
-                                            FlashlightDriver, OFFLINE, ONLINE,
-                                            parse_door, parse_light,
+                                            FlashlightDriver, IMU_ASK_MS,
+                                            IMU_SAMPLE_S, OFFLINE, ONLINE,
+                                            parse_door, parse_imu,
+                                            parse_imuq, parse_light,
                                             parse_vib, read_config,
                                             VIB_ASK_MS, VIB_WINDOW_S)
 from arm_hardware.magnet_driver import jetson_argv, MagnetDriver, relay_source
@@ -55,6 +58,9 @@ class Driver:
         if self.node.vib_pub is not None:
             self.node.vib_pub.publish = \
                 lambda msg: self.vibrations.append(msg)
+        self.imus = []
+        if self.node.imu_pub is not None:
+            self.node.imu_pub.publish = lambda msg: self.imus.append(msg)
 
     def windows(self):
         """Every (low, high, mean) published, in order."""
@@ -503,6 +509,133 @@ def test_with_no_vibration_message_the_rest_still_works(ros, board,
         live.run_until(lambda: board.level == 255)
         assert live.node.vib_pub is None
         assert not any(line.startswith('VIB') for line in board.received), \
+            board.received
+    finally:
+        live.close()
+
+
+def test_a_motion_sample_is_read_from_the_esp32s_words_in_si_units():
+    """D-067: 100 counts to the m/s^2 and 16 to the deg/s, as Adafruit's library has it."""
+    accel, turn, ms = parse_imu('IMU -981 5 100 16 -32 0 7401')
+    assert accel == pytest.approx((-9.81, 0.05, 1.0))
+    assert turn == pytest.approx((math.radians(1.0), math.radians(-2.0), 0.0))
+    assert ms == 7401
+    for bad in ['IMU END 7401', 'IMU NONE 7401', 'IMU 1 2 3 4 5 6',
+                'IMU 1 2 3 4 5 6 -7', 'IMU 1 2 x 4 5 6 7', 'VIB 1 2 3 4 5']:
+        assert parse_imu(bad) is None, bad
+
+
+def test_the_chips_orientation_and_calibration_are_read_from_its_words():
+    slow = parse_imuq('IMUQ 16384 0 -8192 0 1 3 2 4 2650 7410')
+    assert slow['orientation'] == pytest.approx((1.0, 0.0, -0.5, 0.0))
+    assert slow['calibration'] == (1, 3, 2)
+    assert (slow['late'], slow['read_us'], slow['ms']) == (4, 2650, 7410)
+    for bad in ['IMUQ 16384 0 0 0 1 3 2 4 2650', 'IMUQ 1 0 0 0 -1 3 2 4 5 6',
+                'IMU -981 5 100 16 -32 0 7401']:
+        assert parse_imuq(bad) is None, bad
+
+
+IMU_ASK = f'IMU {IMU_ASK_MS}'
+
+
+def samples(driver):
+    """Every (accel, turn) published, in order."""
+    return [((msg.accel_x[i], msg.accel_y[i], msg.accel_z[i]),
+             (msg.turn_x[i], msg.turn_y[i], msg.turn_z[i]))
+            for msg in driver.imus for i in range(len(msg.accel_x))]
+
+
+def test_the_motion_sensor_is_asked_for_and_its_samples_published(driver,
+                                                                  board):
+    """D-067: an IMU on the new link, and the board's samples on the topic, in SI units."""
+    board.imu = (-981, 5, 100, 16, -32, 0)
+    board.imu_quaternion = (0, 16384, 0, 0)
+    board.imu_calibration = (1, 3, 2)
+    driver.run_until(lambda: any(m.has_orientation for m in driver.imus))
+    assert board.received.count(IMU_ASK) == 1
+    accel, turn = samples(driver)[-1]
+    assert accel == pytest.approx((-9.81, 0.05, 1.0), abs=1e-5)
+    assert turn == pytest.approx((math.radians(1.0), math.radians(-2.0), 0.0),
+                                 abs=1e-6)
+    last = [m for m in driver.imus if m.has_orientation][-1]
+    assert (last.orientation.w, last.orientation.x) == (0.0, 1.0)
+    assert (last.calibration_system, last.calibration_gyro,
+            last.calibration_accel) == (1, 3, 2)
+    for msg in driver.imus:
+        assert msg.sample_s == pytest.approx(IMU_SAMPLE_S)
+        assert (len(msg.accel_x) == len(msg.accel_y) == len(msg.accel_z)
+                == len(msg.turn_x) == len(msg.turn_y) == len(msg.turn_z) > 0)
+    assert not driver.imus[0].has_orientation, \
+        'no orientation is said before the chip gave one'
+
+
+def test_the_motion_sensor_is_asked_again_before_its_imu_ends(driver, board,
+                                                              monkeypatch):
+    monkeypatch.setattr(flashlight_driver, 'IMU_ASK_S', 0.3)
+    driver.run_until(lambda: board.received.count(IMU_ASK) >= 3)
+
+
+def test_a_board_that_restarts_is_asked_for_the_motion_sensor_again(driver,
+                                                                    board):
+    driver.run_until(lambda: board.imu_streaming)
+    board.reboot()
+    assert not board.imu_streaming
+    driver.run_until(lambda: board.received.count(IMU_ASK) == 2)
+    driver.run_until(lambda: board.imu_streaming)
+
+
+def test_after_a_restart_no_orientation_is_said_until_the_chip_gives_one(
+        driver, board):
+    """The orientation before a restart is not the chip's now."""
+    driver.run_until(lambda: any(m.has_orientation for m in driver.imus))
+    board.reboot()
+    driver.run_until(lambda: board.received.count(IMU_ASK) == 2)
+    first = len(driver.imus)
+    driver.run_until(lambda: len(driver.imus) > first)
+    assert not driver.imus[first].has_orientation
+    driver.run_until(lambda: driver.imus[-1].has_orientation)
+
+
+def test_a_board_with_no_motion_sensor_publishes_none_and_is_asked_again(
+        ros, monkeypatch):
+    """IMU NONE: nothing on the topic, one warning, the rest as ever, and asked again."""
+    monkeypatch.setattr(flashlight_driver, 'IMU_ASK_S', 0.3)
+    fake = FakeFlashlight(imu=None)
+    live = Driver(backend='local', device=fake.device)
+    warned = []
+    real = live.node.get_logger
+
+    class Logger:
+        def __getattr__(self, name):
+            return getattr(real(), name)
+
+        def warning(self, text):
+            warned.append(text)
+
+    live.node.get_logger = Logger
+    try:
+        live.run_until(lambda: fake.received.count(IMU_ASK) >= 3)
+        live.level(1.0)
+        live.run_until(lambda: fake.level == 255)
+        live.run_until(lambda: live.node.imu_found is False)
+        assert live.imus == []
+        assert len([w for w in warned if 'no BNO055' in w]) == 1, warned
+    finally:
+        live.close()
+        fake.close()
+
+
+def test_with_no_imu_message_the_rest_still_works(ros, board, monkeypatch):
+    """An arm_interfaces built before D-067: no IMU asked for, the light as ever."""
+    monkeypatch.setattr(flashlight_driver, 'ImuSamples', None)
+    live = Driver(backend='local', device=board.device)
+    try:
+        live.run_until(lambda: live.node.ready and live.node.sent is not None)
+        live.level(1.0)
+        live.run_until(lambda: board.level == 255)
+        live.run_until(lambda: board.streaming)
+        assert live.node.imu_pub is None
+        assert not any(line.startswith('IMU') for line in board.received), \
             board.received
     finally:
         live.close()
