@@ -868,6 +868,13 @@ runs `esp_adc_cal_characterize` on every call, and `analogReadRaw` runs
   analysis. When firmware must keep a rate, have it say whether it did.
   Exactly half late (5000 of 10000) is what a reading taking about 1.5
   steps gives: every other one falls a whole step behind.
+- **A line read after a command was not made after it.** The bench
+  check's first form took every `VIB` window read after `VIBREC` was sent
+  as one made during the recording, and failed on one. By the board's own
+  clock (the header's `ms` less its `us`), the window in each later run was
+  stamped just before the recording began: 14607 ms against 14609.4, and
+  19994 against 19995.1. It was already on the wire. Where the board stamps
+  its lines, judge "during" by its stamps, not by when they arrive.
 
 ## 12. A BNO055 motion sensor (D-067) - BUILT, flashed and read on the bench 2026-11-10
 

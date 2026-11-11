@@ -4182,3 +4182,36 @@ is 9001. **Not done:** run on the arm. The live test: drive normally for a few m
 give the spread), then press the gripper down onto something firm and
 stop (joint 2, the rest check), and drive sideways into something firm
 (joint 1, the bus). Approved like the others; the operator drives.
+
+### Lessons (D-066, 2026-11-10)
+
+- **A pause in driving is silence on every joint, not a joint lost.** The
+  bridge polls the board only when it writes, so a rule by time ("no
+  reading for a second while others came") read each pause as loss: 11
+  notes in each probe run, and flapping in the hits and the live test
+  (above). Counted by what the other servos gave since this one's last,
+  the probe runs give none, and the live test's joint 2 still shows. A
+  "no reading for a while" rule is a rule about the traffic: count it
+  against the readings that did come.
+- **Four claims in the drafts were not what their sources said**, all
+  caught on re-reading before the commit:
+  - the detector's comment gave "the highest current any recording holds"
+    as 131, two lines under its own example of 31877 from the live test;
+    the tables above give 0-43, with single glitches of 128-131;
+  - D-066's draft said the board answered joint 2 at rest while warm
+    "600 of 600": those were register reads (joint 2's current, load,
+    position and temperature, joints 1 and 3's current), not the
+    `get_angles` the rest check uses. What bears on it is the bridge's
+    0 bad reads through the live test;
+  - the time-counted notes, drafted as "at 4.0 and 8.0 s in both probe
+    runs" here and "every pause" in D-066, were 11 in each, the first
+    three at 4.0 s, when recounted from the replay's output, and 6 in the
+    hits, which the draft had left out.
+- **The first negative-control copy failed at collection.**
+  `arm_hardware` and `arm_teleop` were copied side by side with no `src/`,
+  and `test_contact_detector.py` reads the live test's bytes from
+  `src/arm_teleop/test/test_jetson_relay_framing.py` by its place in the
+  workspace: `FileNotFoundError`, an error and not a catch. The unbroken
+  copy, run first, said so. Laid out as the workspace (a `src/` and a
+  `scripts` symlink), the unbroken copies passed (38 and 9) before any
+  broken one ran.
