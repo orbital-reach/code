@@ -2871,6 +2871,10 @@ holds a button to go along it. In the simulation first. `docs/assisted-mode.md`.
   (the operator, 2026-10-30; s14): 43 re-plans in 88 s in teleop's log,
   reproduced offscreen; four fixes proposed, waiting for the operator's
   go-ahead
+- [ ] One Forward and back and Point the head's Move in Follow a path (the
+  operator, 2026-11-11; s17): along the path far away, along the head once
+  there, Move to line the jaws up at any time. Offscreen-tested; not built
+  into the install, not flown
 - [ ] The overhead camera's anchor tag; then the real arm, with the
   operator's go-ahead
 

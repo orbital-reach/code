@@ -355,11 +355,18 @@ def test_follow_a_path_opens_path_and_exit_shuts_it(qapp):
 
 
 def test_the_scheme_has_an_assist_layout_offered_in_the_mode_list():
-    """2026-10-30: Forward and back, Previous, Next and Going to; no Reached, no Fly by hand."""
+    """2026-10-30: Previous, Next and Going to; no Reached, no Fly by hand. 2026-11-11: Move."""
     from arm_station.control import scheme
     s = scheme.load()
     assist = {sem for c in s.modes['ASSIST'] for sem in c.semantics}
-    assert assist == {'assist_along', 'assist_approach', 'gripper', 'assist_prev', 'assist_next'}
+    assert assist == {'linear_y', 'linear_z', 'assist_along', 'gripper', 'assist_prev',
+                      'assist_next'}
+    # Point the head's own Move, and one Forward and back (docs/assisted-mode.md s17).
+    (move,) = [c for c in s.modes['ASSIST'] if c.kind == scheme.KIND_JOYSTICK]
+    (head_move,) = [c for c in s.modes['HEAD'] if c.label == 'Move']
+    assert (move.label, move.semantics) == ('Move', head_move.semantics)
+    (along,) = [c for c in s.modes['ASSIST'] if c.semantics == ('assist_along',)]
+    assert along.label == 'Forward and back'
     (going,) = [c for c in s.modes['ASSIST'] if c.kind == scheme.KIND_READOUT]
     assert going.shows == 'assist_target' and going.label == 'Going to'
     assert 'ASSIST' in s.offered and 'ASSIST' not in s.hidden
@@ -369,6 +376,6 @@ def test_the_f310_drives_assisted_mode():
     from arm_station.control import gamepad
     layout = gamepad.load('f310')
     assist = layout.modes['ASSIST']
-    assert assist.sticks['none']['left_y'] == 'assist_along'
+    assert assist.sticks['none']['right_y'] == 'assist_along'
     assert assist.press['a'] == 'next_step' and assist.press['b'] == 'halt'
     assert assist.press['dpad_left'] == 'assist_prev' and assist.press['dpad_right'] == 'assist_next'

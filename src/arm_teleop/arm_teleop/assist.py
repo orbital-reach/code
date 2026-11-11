@@ -307,7 +307,7 @@ class Leg:
     waypoint_id: int
     s: float = 0.0              # where the arm is along it: 0 .. len(path) - 1
     target_at: tuple = ()       # where the waypoint's thing was when planned
-    approached: bool = False    # gone on along the tool's axis, by hand, once there
+    approached: bool = False    # moved by hand once there: it no longer follows its target
 
     @property
     def end(self) -> float:

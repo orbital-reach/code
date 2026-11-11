@@ -508,14 +508,25 @@ SCAN_MOVING = 'moving'
 SCAN_SETTLING = 'settling'
 SCAN_HOLDING = 'holding'
 # In ASSIST the forward/back axis goes along the leg (+) or back along it (-),
-# at up to each joint's step ceiling at full deflection.
+# at up to each joint's step ceiling at full deflection, until the arm gets
+# to the step. From there it goes straight forward and back along the tool's
+# own axis, as Point the head's Forward and back does. Left/right and
+# up/down slide the head as Point the head's Move does, at any time. The
+# operator, 2026-11-11: the claw stopped not quite over the block, so
+# "do fully assisted when far away, but when close do simple forward/back?
+# and then the other joystick always does what the "move" joystick does in
+# point the head" (docs/assisted-mode.md s17). Until then a second axis
+# (1) went along the tool once there, and nothing slid the head.
 AXIS_ASSIST = 0
-# And once a step is reached, forward and back along the tool's own axis,
-# as Point the head's Forward and back goes (the operator, 2026-10-30: "once
-# the arm has moved to its position along the path, the user can jus direct
-# the arm forward until they are in gripping distance with the block").
-AXIS_ASSIST_APPROACH = 1
+AXIS_ASSIST_SIDE = AXIS_LINEAR[1]   # left (+) / right, in the camera's picture
+AXIS_ASSIST_UP = AXIS_LINEAR[2]     # up (+) / down, likewise
 ASSIST_DEADZONE = 0.05
+# The arm is off its leg (slid by hand, or a measurement adopted) when the
+# command is further than this from the leg's pose, rad on any joint; then
+# forward plans the way again from where it is, rather than jump back.
+ASSIST_OFF_LEG = 1e-6
+# A move by hand the walls leave shorter than this, m, is none.
+ASSIST_STILL = 1e-7
 # A leg follows its target (the operator, 2026-10-29: "on the real arm,
 # marker position might become more accurate the closer the arm gets to
 # them, so it's okay for the path to update with better position"). When
@@ -1824,6 +1835,12 @@ class CartesianTeleop(Node):
         self.things = {}
         self._assist_published = None
         self._assist_replanned = None      # monotonic time of the last follow
+        # Where the last leg's planning began: forward re-plans a leg the
+        # arm has left, or a blocked step, only once the arm has moved.
+        self._assist_planned_from = None
+        # Arriving stops the arm: forward and back along the tool begin only
+        # once the stick has been let go (2026-11-11, s17).
+        self.assist_wait_release = False
         # How far above the held thing's centre the jaws closed, m: noted at a
         # PICK UP's confirm, so its PUT DOWN sets it down, not into what is under
         # it (the guard stops the jaws short of a block's centre).
@@ -3780,6 +3797,8 @@ class CartesianTeleop(Node):
     def _start_assist_leg(self):
         """Plan the leg from where the arm is to the current waypoint."""
         self.assist_leg = self.assist_planning = None
+        self.assist_wait_release = False
+        self._assist_planned_from = None if self.q_cmd is None else list(self.q_cmd)
         w = self.assist.current
         # A GO TO whose thing is already in the jaws, picked up by hand, is
         # done: the next step is where it goes (2026-10-30).
@@ -3823,19 +3842,43 @@ class CartesianTeleop(Node):
         self._assist_set(assist.PHASE_TRAVELLING, f'push forward to go to {w.object}')
 
     def _tick_assist(self, axes):
-        """Along the leg as far as the stick says, through the same guard as every move."""
+        """
+        Forward and back along the leg until the step, then along the head; Move at any time.
+
+        Far away (a leg not yet arrived at) the stick goes along the leg and
+        back along it, through the same guard as every move. Arriving stops
+        it; once the stick has been let go, forward and back go straight
+        along the tool's own axis, as Point the head's Forward and back,
+        until NEXT or PREVIOUS plans the next leg. Move (left/right, up/down)
+        slides the head as Point the head's does, at any time but while a
+        leg is being planned. Done before arriving, that takes the arm off
+        its leg, and forward then plans the way again from where the arm is;
+        back does nothing until it has (docs/assisted-mode.md s17).
+        """
         if self.assist_planning is not None:
             self._advance_assist_plan()
             return
-        leg = self.assist_leg
-        if leg is None:
-            return
-        closer = max(-1.0, min(1.0, axes[AXIS_ASSIST_APPROACH]))
-        if abs(closer) >= ASSIST_DEADZONE and leg.arrived:
-            self._assist_approach(leg, closer)
-            return
         a = max(-1.0, min(1.0, axes[AXIS_ASSIST]))
         if abs(a) < ASSIST_DEADZONE:
+            a = 0.0
+            self.assist_wait_release = False
+        side = [max(-1.0, min(1.0, axes[i])) for i in (AXIS_ASSIST_SIDE, AXIS_ASSIST_UP)]
+        side = [v if abs(v) >= ASSIST_DEADZONE else 0.0 for v in side]
+        leg = self.assist_leg
+        if leg is not None and leg.arrived:
+            if self.assist_wait_release:
+                a = 0.0
+            if a or any(side):
+                self._assist_by_hand(leg, a, side)
+            return
+        if any(side):
+            self._assist_by_hand(leg, 0.0, side)
+            return
+        if not a:
+            return
+        if leg is None or not self._on_leg(leg):
+            if a > 0 and self.assist.current is not None and self._moved_since_planned():
+                self._start_assist_leg()
             return
         s_before = leg.s
         q_new = assist.advance(leg, a, [m * abs(a) for m in self.max_step])
@@ -3852,67 +3895,97 @@ class CartesianTeleop(Node):
         self._accept(q_new)
         w = self.assist.current
         if leg.arrived:
+            # Arriving stops it: going on along the tool wants a fresh push.
+            self.assist_wait_release = a > 0
             self._assist_set(assist.PHASE_ARRIVED, self._arrived_message(w))
         else:
             self._assist_set(assist.PHASE_TRAVELLING,
                              f'on the way to {w.object}' if a > 0
                              else f'backing away from {w.object}')
 
+    def _on_leg(self, leg):
+        """Whether the arm is where its leg says, so going along it moves it on, not back."""
+        return max(abs(x - y) for x, y in zip(leg.at(leg.s), self.q_cmd)) <= ASSIST_OFF_LEG
+
+    def _moved_since_planned(self):
+        """Whether the arm has moved since the last leg's planning began."""
+        start = self._assist_planned_from
+        return start is None or max(abs(x - y) for x, y in zip(start, self.q_cmd)) > ASSIST_OFF_LEG
+
     @staticmethod
     def _arrived_message(w):
         if w.action == assist.MOVE_TO:
-            return f'at {w.object}: Forward and back goes closer; NEXT when it is done'
+            return (f'at {w.object}: line up with Move, Forward and back goes closer; '
+                    'NEXT when it is done')
         return f'at {w.object}: press confirm if it is right'
 
-    def _assist_approach(self, leg, amount):
+    def _assist_by_hand(self, leg, forward, side):
         """
-        Forward or back along the tool's own axis, once a step is reached.
+        Move the head by hand in assisted mode: along its own axis, and Move's two ways.
 
-        As Point the head's Forward and back, at its speed. Each pose goes on
-        the end of the leg, so back along the path retraces it; and the leg
-        stops following its target, or a closer look would pull the arm back
-        out to where it was planned to stop.
+        Forward and back go along the tool's own axis, as Point the head's
+        Forward and back; `side` is Point the head's Move, left/right and
+        up/down in the camera's picture (move_basis). The head's angle is
+        held. Each axis at the stick's speed, or as much of it as the
+        joints' step ceiling allows, as the IK ladder's velocity rescale
+        does: going straight down over a block the elbow is the one that
+        limits it (2026-10-30, joint 3 at 2.8x its ceiling for the full step
+        at Normal). The walls stop what would go further out, and the rest
+        of the move goes on, as Point the head's clamp does.
+
+        At a step the arm has got to, the leg then stops following its
+        target (`approached`), or a closer look would pull the arm back out
+        to where it was planned to stop. Before it has got there, the arm is
+        off its leg, and forward plans the way again from here (_tick_assist).
+
+        Forward and Move pushed together that the guard refuses go on as
+        Move alone: held down on a block, the jaws can still be slid along
+        it, and the light says something stopped part of it.
         """
+        q, walled, why = self._assist_hand_step(forward, side)
+        if q is None and forward and any(side):
+            q, walled, _ = self._assist_hand_step(0.0, side)
+            walled = True
+        if q is None:
+            self._set_blocked(True)
+            self.get_logger().warn(f'assisted mode holding: {why}', throttle_duration_sec=1.0)
+            return
+        self._set_blocked(walled)
+        self._accept(q)
+        w = self.assist.current
+        if leg is not None and leg.arrived:
+            leg.approached = True
+            self._assist_set(assist.PHASE_ARRIVED, self._arrived_message(w))
+        elif leg is not None and w is not None:
+            self._assist_set(assist.PHASE_TRAVELLING,
+                             f'moved by hand: push forward to go to {w.object} from here')
+
+    def _assist_hand_step(self, forward, side):
+        """Solve one tick of _assist_by_hand's move: (q or None, walls held part, why not)."""
         here = self._fk(self.q_cmd)
-        step = amount * self.linear_scale * self.dt
-        q, scale = None, 1.0
-        # The stick's speed, or as much of it as the joints' step ceiling
-        # allows, as the IK ladder's velocity rescale does: going straight
-        # down over a block the elbow is the one that limits it (2026-10-30,
-        # joint 3 at 2.8x its ceiling for the full step at Normal).
+        way = (here.M.UnitZ() * forward
+               + self.move_basis * kdl.Vector(0.0, side[0], side[1]))
+        step = self.linear_scale * self.dt
+        scale, walled = 1.0, False
         for _ in range(2):
-            goal = here.p + here.M.UnitZ() * (step * scale)
+            goal = here.p + way * (step * scale)
             if self.enclosure_on:
                 held = clamp_not_further_out([goal[0], goal[1], goal[2]],
                                              [here.p[0], here.p[1], here.p[2]],
                                              self.ee_min, self.ee_max)
-                if max(abs(h - g) for h, g in zip(held, goal)) > CLAMP_TOLERANCE:
-                    q = None
-                    break                   # the walls: no further this way
+                walled = max(abs(h - g) for h, g in zip(held, goal)) > CLAMP_TOLERANCE
+                goal = kdl.Vector(*held)
+            if (goal - here.p).Norm() <= ASSIST_STILL:
+                return None, walled, 'the walls: the arm can go no further that way'
             q = self._assist_ik(kdl.Frame(here.M, goal), self.q_cmd)
             if q is None:
-                break
+                return None, walled, 'the arm can go no further that way'
             over = max(abs(a - b) / m for a, b, m in zip(q, self.q_cmd, self.max_step))
             if over <= 1.0:
-                break
+                ok, why = self._body_ok(q, self.q_cmd)
+                return (q, walled, '') if ok else (None, walled, why)
             scale *= VELOCITY_RESCALE_MARGIN / over
-            q = None
-        if q is None:
-            self._set_blocked(True)
-            self.get_logger().warn('assisted mode: the arm can go no further that way',
-                                   throttle_duration_sec=1.0)
-            return
-        ok, why = self._body_ok(q, self.q_cmd)
-        if not ok:
-            self._set_blocked(True)
-            self.get_logger().warn(f'assisted mode holding: {why}', throttle_duration_sec=1.0)
-            return
-        self._set_blocked(False)
-        leg.path.append(np.array(q, dtype=float))
-        leg.s = leg.end
-        leg.approached = True
-        self._accept(q)
-        self._assist_set(assist.PHASE_ARRIVED, self._arrived_message(self.assist.current))
+        return None, walled, 'the arm can go no further that way'
 
     def _assist_confirm(self):
         """Button 4: the waypoint is reached. A pick up closes the jaws, a put down opens them."""

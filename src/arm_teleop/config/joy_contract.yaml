@@ -44,7 +44,9 @@ axes:
       CARTESIAN: linear_x
       HEAD: linear_x
       JOINT_EDIT: joint_jog
-      # Along the planned leg to the current waypoint (+), or back (-) (D-053).
+      # Along the planned leg to the current waypoint (+), or back (-) (D-053);
+      # once the arm has got there, straight along the tool's own axis, as
+      # Point the head's Forward and back (2026-11-11, assisted-mode.md s17).
       ASSIST: assist_along
 
   - index: 1
@@ -52,15 +54,17 @@ axes:
     modes:
       CARTESIAN: linear_y
       HEAD: linear_y
-      # Once a step is reached, along the tool's own axis, nearer (+) or
-      # back (-), as Point the head's Forward and back (2026-10-30).
-      ASSIST: assist_approach
+      # Point the head's Move, at any time in assisted mode (2026-11-11).
+      # It was assist_approach, along the tool once there, which index 0
+      # now does.
+      ASSIST: linear_y
 
   - index: 2
     label: Up / down
     modes:
       CARTESIAN: linear_z
       HEAD: linear_z
+      ASSIST: linear_z
 
   # In HEAD the orientation trio is re-cut: the request was that the end
   # effector should not ROLL but ROTATE, and on this arm those differ.

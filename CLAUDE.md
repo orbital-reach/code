@@ -444,6 +444,13 @@ Once more on 2026-11-10 (the enclosure session), stopped before writing
 draft, its old and new the same, `    # reaches no wall and not the
 ceiling`, typed as a line of its own where the file has it at the end of
 a longer one. A wrap the file did not have, once more.
+Twice more on 2026-11-11 (the one Forward and back session), in one
+gate, stopped before writing (`git diff --stat` empty): `'closer' not in
+t`, to prove the old keyword gone from `test_assist.py`, fired on a kept
+test name (`..._gone_closer_on_...`) and a comment; forbid exact names,
+not words, once more, and the check became `'closer=' not in t`. And a
+`def test_` count expected 43, pytest's collected number (one test is
+parametrized), where the file has 42 `def` lines.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 
@@ -735,6 +742,14 @@ editing. Nothing broke, because it was caught early. Two rules:
   here, shipped `twin_scene.py` as 644 in `7039ad9`, and the twin could not
   start (the trap table). `git diff --cached --summary` shows a
   `mode change` line: read it before committing.
+
+  **A rename does not save a peer's edit from yours.** Any write of a whole
+  file (the Edit tool's included) is read, change, write, and a peer's
+  edit landing in between is lost. On 2026-11-11 one of five `contact_stop`
+  hunks in `cartesian_teleop.py` vanished during another session's Edit-tool
+  edits of the same file; the peer saw it and put it back (which write lost
+  it is not known). In a file a peer is editing, count one of its names
+  after each of your writes (`grep -c contact_stop`, 13 every time after).
 
 - **It works the other way too: commit your own doc edits promptly.** On
   2026-10-12 a session left a note in `docs/gripper-handoff.md` uncommitted

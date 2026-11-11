@@ -29,7 +29,10 @@
 > Follow a path, offscreen-tested and installed, not yet used. Section 16 (2026-11-10): Forward
 > and back did nothing on the real arm while its leg kept being planned
 > again; within 3 cm of the stop it no longer is. Offscreen-tested and
-> built into the install, **not yet flown**. **FORWARD-LOOKING INTENT**:
+> built into the install, **not yet flown**. Section 17 (2026-11-11): one
+> Forward and back, along the path far away and along the head once
+> there, and Point the head's Move at any time. Offscreen-tested, **not
+> built into the install, not yet flown**. **FORWARD-LOOKING INTENT**:
 > stage 5, the overhead camera's anchor tag, and the real arm's tagged
 > things in the SIMULATION views.
 
@@ -591,7 +594,8 @@ cube on the real arm, the night of 2026-10-29, and asked for these:
    the cameras.
 2. Add the steps: right-click a thing in a camera view, **Go to ...**; or
    pick it at the bottom of PATH and **ADD**. A mission may bring them.
-3. Push "Along the path" forward. The arm goes to the step marked
+3. Push "Along the path" forward (**Superseded 2026-11-11**: Forward and
+   back, section 17). The arm goes to the step marked
    **GO TO ➜** and stops near it: above it, pointing down, or, where it
    cannot point straight down over it, tilted towards it from nearer.
 4. To pick it up, choose **Point the head** in the mode list and fly the
@@ -734,7 +738,9 @@ PATH lost its REACHED as well, for the same reason.
   the leg, so Along the path back retraces it, and a leg gone closer on no
   longer follows its target, or a closer look would pull the arm back out.
   The tcp's floor and the body guard stop it, whichever comes first; over
-  the red block the body guard did, at 0.054 m.
+  the red block the body guard did, at 0.054 m. **Superseded 2026-11-11
+  (section 17)**: one Forward and back on axis 0 does both, and back at a
+  step comes straight out along the head instead of retracing the path.
 - **Next at a step the arm has reached marks it done** (✓ in PATH) and
   goes on to the next; before arriving it only moves the target, as
   before. Previous moves it back.
@@ -952,7 +958,9 @@ ends section 14's back and forth close in was not run.
 **The gamepad had no Forward and back in Follow a path**: `f310.yaml`'s
 ASSIST gave the left stick's up and down to Along the path and nothing to
 `assist_approach`. It is the right stick's up and down now, as in Point
-the head, where LT is held for it.
+the head, where LT is held for it. (**Superseded 2026-11-11**, section 17:
+the left stick is Move and the right stick's up and down the one Forward
+and back.)
 
 **The control panel has no Follow a path at all**: `panel.yaml` has no
 ASSIST layout, so in that mode the panel does nothing. Not changed here.
@@ -971,3 +979,110 @@ uncommitted change to `scripts/jetson_relay.py`. Built into the install
 station closed (`55e0d70`, `log/build_2026-11-11_00-03-02`). **Not yet
 flown on the real arm.** Lessons: `station-gui-testing.md` s4,
 2026-11-10.
+
+## 17. One Forward and back, and Move, in Follow a path (2026-11-11)
+
+The operator: "for the assisted mode, when the gripper gets to a position
+where forward/backward is enabled, the claw is not aligned well enough so
+the gripper cannot move straight down to pick up the object. could we
+maybe have forward/back on the joystick ... do fully assisted when far
+away, but when close do simple forward/back? and then the other joystick
+always does what the "move" joystick does in point the head (that is, up
+down and left right, so the kid can align themselves as necessary?)"
+
+**What the operator sees in Follow a path:**
+
+| | On screen | F310 | Keyboard |
+|---|---|---|---|
+| **Move** (left/right, up/down in the arm camera's picture) | the Move stick, as in Point the head | left stick, no trigger | a/d, q/e |
+| **Forward and back** | the slider beside it | right stick up/down, no trigger | w/s |
+
+The sliders Along the path and the old Forward and back are gone; the
+F310's sticks are Point the head's LT layer, with no trigger to hold.
+Open, Close, Going to, Previous and Next are as they were.
+
+1. **Forward goes along the path** to the step, and back along it, as
+   Along the path did.
+2. **Arriving stops the arm**, even with the stick held. Let go, and from
+   then on Forward and back goes **straight along the head** (the tool's own
+   axis), both ways: back comes straight out past where the leg stopped,
+   no longer back along the path. This lasts until **Next** or **Previous**
+   (or leaving the mode), which plans the next leg from wherever the arm
+   is.
+3. **Move works at any time** except the moment the way is being worked
+   out: it slides the head in the camera's picture, as Point the head's
+   does, holding the head's angle. At a step, that is the lining up the
+   operator asked for, and the leg then stops following a better estimate
+   of the thing, which would otherwise pull the jaws back to the leg's stop
+   (a test slid the jaws more than 3.5 cm from the stop, past section
+   16's 3 cm, then moved the block 10 mm: not planned again).
+4. **Move before arriving takes the arm off its path.** PATH's line says
+   "moved by hand: push forward to go to ... from here"; forward then plans
+   the way again from where the arm is and goes on along it. Back does
+   nothing until then. The same rule covers a blocked step ("cannot get
+   to"): Move still works, and forward tries the plan again once the arm
+   has moved, not on every push.
+5. **Forward held into the floor while Move is pushed** goes on as Move
+   alone, so the jaws can be slid along a block when held down on it;
+   the blocked light stays on.
+
+**Measured on the station's description** (flexible gripper, the arducam
+on the flange, tcp; offscreen, 2026-11-11): the camera's line of sight is
+the tool's axis, 0.0 deg apart, so Forward and back here goes the same way
+as Point the head's, and Move's two ways are square to it. Move's speed is
+Point the head's, or as much of it as the joints' step ceiling allows, as
+Forward and back's has been since section 12; the tests hold each Move
+direction above 0.3 of the stick's speed at the red block's hover.
+
+**Changed** (`arm_teleop`): `cartesian_teleop`'s `_tick_assist`, and
+`_assist_by_hand` in place of `_assist_approach`, which no longer adds its
+poses to the leg; `AXIS_ASSIST_SIDE` and `AXIS_ASSIST_UP` (axes 1 and 2,
+Point the head's own), `ASSIST_OFF_LEG` (1e-6 rad: the command that far
+from the leg's pose is off it), `ASSIST_STILL`. The contract: axis 1 in
+ASSIST is `linear_y`, axis 2 `linear_z`, and `assist_approach` is gone.
+**In the station** (`arm_station`): `default.yaml`'s ASSIST layout and
+`f310.yaml`'s ASSIST sticks.
+
+**One side effect, argued, not measured**: an arm whose command was moved
+under a leg some other way (teleop adopting the measured pose when the arm
+is not following) is off its leg too, so forward plans again from there
+rather than jumping back onto the leg.
+
+**What this does not do yet:**
+
+- **Not built into the install** (both packages are copied in, so the
+  icon runs the old controls until `colcon build --packages-select
+  arm_teleop arm_station`, with the station closed); **not flown** on the
+  screen arm, the twin or the real arm.
+- The physical control panel still has no Follow a path (section 16).
+- Whether a child finds "stop at the step, let go, push again" natural is
+  for the operator to say: the stop is there so a held stick does not
+  carry the jaws on down past where they should be lined up.
+
+**Tests**: `test_assist.py` 47 (43 before; 4 new: Move once there, the
+stop on arriving, Move before arriving, a blocked step; 5 changed, for the
+one stick and back coming straight out); `test_joy_contract.py` 1 new;
+`test_gamepad.py` 1 and `test_waypoints_panel.py` 2 rewritten for the new
+layouts; `test_control_panel.py`'s no-scroll check at the station's size
+covers the new ASSIST page. Negative controls on a scratch copy, the
+unbroken copy passing first (100 passed): no stop on arriving, Move not
+freezing the leg, no off-the-leg check, no Move-alone fallback, a re-plan
+on every push, Move's two axes swapped, Move in the gripper's frame rather
+than the camera's, and back at a step retracing the path: each caught.
+The `arm_teleop` suite on the final code: 921 passed, 1 skipped. The
+`arm_station` suite: 2781 passed, run with peers' uncommitted files in
+the tree (mission songs, the contact-stop switch), before they committed.
+
+**Lessons (2026-11-11):**
+
+- **A peer's hunk went missing in a file both sessions were editing.**
+  The contact-stop session was in `cartesian_teleop.py` at the same time;
+  one of its five hunks vanished during this session's Edit-tool edits,
+  and it put the hunk back. From then on each session counted the other's
+  names after every write. Committed apart: the peer staged HEAD plus its
+  hunks (`d7eb1e8`), and this commit is what was left. CLAUDE.md, "Write
+  a shared file by rename", now says it.
+- **A count from pytest is not a count of `def` lines**: the edit
+  script's gate expected 43 tests, the number section 16 gives, and the
+  file has 42 `def`s (one test is parametrized). And `'closer' not in t`
+  fired on a test name the edit keeps. Both stopped before writing.

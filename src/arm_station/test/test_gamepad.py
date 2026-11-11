@@ -222,11 +222,19 @@ def test_right_trigger_makes_the_left_stick_tilt_and_turn(mapper, layout):
     assert driven(out) == {'head_yaw': 0.6, 'head_tilt': 0.4}
 
 
-def test_in_follow_a_path_the_sticks_go_along_and_closer(mapper, layout):
-    """Left stick along the path, right stick Forward and back (2026-11-10: it had none)."""
+def test_in_follow_a_path_the_sticks_are_point_the_heads_with_no_trigger(mapper, layout):
+    """
+    Left stick Move, right stick's up and down Forward and back (2026-11-11).
+
+    The operator: "the other joystick always does what the "move" joystick
+    does in point the head". Forward and back goes along the path until the
+    arm gets to the step, then along the head (docs/assisted-mode.md s17).
+    """
     mapper.set_mode('ASSIST')
-    out = feed(mapper, layout, left_y=0.6, right_y=-0.4)
-    assert driven(out) == {'assist_along': 0.6, 'assist_approach': -0.4}
+    out = feed(mapper, layout, left_x=0.6, left_y=0.4, right_y=-0.3)
+    assert driven(out) == {'linear_y': 0.6, 'linear_z': 0.4, 'assist_along': -0.3}
+    head = dict(layout.modes['HEAD'].sticks['lt'], right_y='assist_along')
+    assert layout.modes['ASSIST'].sticks['none'] == head
 
 
 def test_both_triggers_make_the_sticks_do_nothing(mapper, layout):

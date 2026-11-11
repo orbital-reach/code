@@ -171,13 +171,21 @@ modes:
   # a second row of buttons made this layout scroll at the station's size
   # by 15 px (2026-10-29), and Previous and Next take the row Reached and
   # Fly by hand had.
+  #
+  # 2026-11-11, the operator: the claw stopped not quite over the block, so
+  # "do fully assisted when far away, but when close do simple forward/back?
+  # and then the other joystick always does what the "move" joystick does in
+  # point the head". So one Forward and back: along the path until the arm
+  # gets to the step, then, once let go, straight along the head. And Move,
+  # Point the head's own, at any time (docs/assisted-mode.md s17). They
+  # were the sliders Along the path and Forward and back.
   ASSIST:
-    - kind: slider
-      label: Along the path
-      semantic: assist_along
+    - kind: joystick
+      label: Move
+      semantics: [linear_y, linear_z]      # left/right, up/down
     - kind: slider
       label: Forward and back
-      semantic: assist_approach
+      semantic: assist_along
     # The jaws by hand too, to pick up what the arm has gone to.
     - *open_button
     - *close_button

@@ -105,20 +105,24 @@ modes:
       dpad_up: faster
       dpad_down: slower
       start: mode JOINT_EDIT
-  # Along the waypoints (D-053): the left stick forward and back goes along
-  # the path, A says a waypoint is reached, the d-pad's left and right pick
-  # the previous and next. Going into it (Follow a path in the mode list,
-  # since 2026-10-30) and back out are on the screen for now: the stick
-  # clicks stay unmapped and X stays Free aim's alone, as above, until the
-  # operator picks buttons for them.
+  # Along the waypoints (D-053): A says a waypoint is reached, the d-pad's
+  # left and right pick the previous and next. Going into it (Follow a path
+  # in the mode list, since 2026-10-30) and back out are on the screen for
+  # now: the stick clicks stay unmapped and X stays Free aim's alone, as
+  # above, until the operator picks buttons for them.
+  #
+  # The sticks are Point the head's with LT held, with no trigger needed
+  # (2026-11-11, docs/assisted-mode.md s17): the left stick is Move, and the
+  # right stick's up and down is Forward and back, which goes along the path
+  # until the arm gets to the step, then straight along the head. Until
+  # then the left stick's up and down went along the path, and the right's
+  # along the head once there (2026-11-10, s16).
   ASSIST:
     sticks:
       none:
-        left_y: assist_along
-        # Forward and back, once a step is reached: the right stick's up and
-        # down, as Point the head's Forward and back is (with LT there). It
-        # was missing (2026-11-10, docs/assisted-mode.md s16).
-        right_y: assist_approach
+        left_x: linear_y         # Move
+        left_y: linear_z
+        right_y: assist_along    # Forward and back
     hold:
       lb: {gripper: 1}
       rb: {gripper: -1}

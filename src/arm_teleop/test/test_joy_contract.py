@@ -52,7 +52,6 @@ AXIS_OWNERS = {
     'head_swing': ct.AXIS_HEAD_SWING,
     'gripper': gt.AXIS_GRIPPER,
     'assist_along': ct.AXIS_ASSIST,
-    'assist_approach': ct.AXIS_ASSIST_APPROACH,
 }
 
 BUTTON_OWNERS = {
@@ -141,6 +140,13 @@ def test_joint_edit_reuses_the_forward_axis(axes):
     """`a mode changes what the sticks MEAN, not how many there are`."""
     assert axes[ct.AXIS_JOINT_JOG]['modes']['JOINT_EDIT'] == 'joint_jog'
     assert axes[ct.AXIS_LINEAR[0]]['modes']['CARTESIAN'] == 'linear_x'
+
+
+def test_assisted_mode_slides_the_head_as_point_the_heads_move(axes):
+    """Left/right and up/down in assisted mode are Point the head's (2026-11-11)."""
+    for index in (ct.AXIS_ASSIST_SIDE, ct.AXIS_ASSIST_UP):
+        assert axes[index]['modes']['ASSIST'] == axes[index]['modes']['HEAD']
+    assert (ct.AXIS_ASSIST_SIDE, ct.AXIS_ASSIST_UP) == ct.AXIS_LINEAR[1:]
 
 
 def test_head_mode_recuts_the_orientation_trio(axes):

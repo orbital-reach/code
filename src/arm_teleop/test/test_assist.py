@@ -15,8 +15,8 @@ from ament_index_python.packages import get_package_share_directory
 from arm_interfaces.msg import AssistPlan, AssistWaypoint, SceneObject, SceneObjects
 from arm_teleop import assist
 from arm_teleop.cartesian_teleop import (
-    AXIS_ASSIST, AXIS_ASSIST_APPROACH, BODY_SKIN, BUTTON_ASSIST_CONFIRM, BUTTON_ASSIST_NEXT,
-    BUTTON_ASSIST_PREV,
+    ASSIST_CLOSE_ENOUGH, AXIS_ASSIST, AXIS_ASSIST_SIDE, AXIS_ASSIST_UP, BODY_SKIN,
+    BUTTON_ASSIST_CONFIRM, BUTTON_ASSIST_NEXT, BUTTON_ASSIST_PREV,
     BUTTON_ASSIST_TOGGLE, CartesianTeleop, MODE_ASSIST, MODE_HEAD, NUM_AXES,
 )
 import numpy as np
@@ -156,12 +156,13 @@ class Arm:
         node.assist_state_pub.publish = self.states.append
         node.gripper_command_pub.publish = lambda msg: self.grips.append(msg.data)
 
-    def joy(self, buttons=(), along=0.0, closer=0.0):
+    def joy(self, buttons=(), along=0.0, side=0.0, up=0.0):
         msg = Joy()
         msg.header.stamp = self.node.get_clock().now().to_msg()
         msg.axes = [0.0] * NUM_AXES
         msg.axes[AXIS_ASSIST] = along
-        msg.axes[AXIS_ASSIST_APPROACH] = closer
+        msg.axes[AXIS_ASSIST_SIDE] = side
+        msg.axes[AXIS_ASSIST_UP] = up
         msg.buttons = [0] * NUM_BUTTONS
         for index in buttons:
             msg.buttons[index] = 1
@@ -177,9 +178,9 @@ class Arm:
         msg.position = [float(v) for v in q]
         self.node._on_joint_states(msg)
 
-    def run(self, ticks=1, along=0.0, closer=0.0):
+    def run(self, ticks=1, along=0.0, side=0.0, up=0.0):
         for _ in range(ticks):
-            self.joy(along=along, closer=closer)
+            self.joy(along=along, side=side, up=up)
             self.feedback(self.node.q_cmd)
             self.node._tick()
 
@@ -274,9 +275,11 @@ def test_nothing_moves_without_the_stick_and_forward_stops_at_the_waypoint(arm):
 
 
 def test_back_on_the_stick_goes_back_along_the_leg(arm):
+    """Before the arm gets to the step; once there, back is along the head (s17)."""
     go(arm, ('red_block', 'move_to'))
     start = list(arm.node.q_cmd)
-    travel(arm)
+    arm.until(lambda: arm.node.assist_leg.progress >= 0.5, along=1.0)
+    assert not arm.node.assist_leg.arrived
     arm.until(lambda: arm.node.assist_leg.s == 0.0, along=-1.0)
     assert arm.node.q_cmd == pytest.approx(start, abs=1e-9)
 
@@ -707,13 +710,20 @@ def tcp_point(arm):
 
 
 def test_forward_and_back_goes_along_the_tool_once_a_step_is_reached(arm):
+    """
+    One Forward and back: along the path, then along the head (2026-11-11).
+
+    The operator: "do fully assisted when far away, but when close do
+    simple forward/back". Arriving stops it; let go and pushed again, it
+    goes straight in along the tool, and back comes straight out, past
+    where the leg stopped, not back along the path (assisted-mode.md s17).
+    """
     go(arm, ('red_block', 'move_to'))
-    arm.run(5, closer=1.0)                             # not there yet: nothing
-    assert arm.node.assist_leg.s == 0.0
     travel(arm)
     start, axis = tcp_point(arm), np.array([arm.tcp().M.UnitZ()[i] for i in range(3)])
     sent = len(arm.sent)
-    arm.run(30, closer=1.0)
+    arm.run(1)                                         # let go
+    arm.run(30, along=1.0)
     moved = tcp_point(arm) - start
     along = np.dot(moved, axis)
     # The stick's speed, or what the joints' ceiling allows of it: going
@@ -724,18 +734,27 @@ def test_forward_and_back_goes_along_the_tool_once_a_step_is_reached(arm):
     assert (steps <= np.array(arm.node.max_step) + 1e-9).all()
     assert np.linalg.norm(moved - along * axis) < 0.001             # straight in
     assert pointing_down(arm.tcp()) and arm.state.phase == assist.PHASE_ARRIVED
-    arm.run(10, closer=-1.0)
+    arm.run(10, along=-1.0)
     assert np.dot(tcp_point(arm) - start, axis) == pytest.approx(along * 20 / 30, rel=0.1)
-    # Back along the path retraces it, the closer part too, to the start.
-    arm.until(lambda: arm.node.assist_leg.s == 0.0, along=-1.0)
-    assert arm.node.q_cmd == pytest.approx(START, abs=1e-9)
+    arm.run(40, along=-1.0)
+    out = tcp_point(arm) - start
+    assert np.dot(out, axis) < -0.003                  # out past the stop
+    assert np.linalg.norm(out - np.dot(out, axis) * axis) < 0.001
+    assert arm.node.assist_leg.arrived and arm.state.phase == assist.PHASE_ARRIVED
 
 
-def test_forward_stops_at_the_floor(arm):
+def test_forward_stops_at_the_floor_and_move_still_slides(arm):
     go(arm, ('red_block', 'move_to'))
     travel(arm)
-    arm.run(300, closer=1.0)                           # 0.22 m asked, 0.075 m there
+    arm.run(1)
+    arm.run(300, along=1.0)                            # 0.22 m asked, 0.075 m there
     # Held by the tcp's floor or the body guard, whichever comes first.
+    assert arm.tcp().p[2] >= arm.node.ee_min[2] - 1e-6
+    assert arm.node.blocked
+    # Still held down, with Move: Move goes on alone, and the light stays on.
+    low = tcp_point(arm)
+    arm.run(10, along=1.0, side=1.0)
+    assert np.linalg.norm(tcp_point(arm) - low) > 0.003
     assert arm.tcp().p[2] >= arm.node.ee_min[2] - 1e-6
     assert arm.node.blocked
 
@@ -743,7 +762,8 @@ def test_forward_stops_at_the_floor(arm):
 def test_a_leg_gone_closer_on_no_longer_follows_its_target(arm):
     go(arm, ('red_block', 'move_to'))
     travel(arm)
-    arm.run(10, closer=1.0)
+    arm.run(1)
+    arm.run(10, along=1.0)
     leg = arm.node.assist_leg
     arm.node._on_objects(scene(moved_scene('red_block', 0.02)))
     assert arm.node.assist_leg is leg and arm.node.assist_planning is None
@@ -764,8 +784,93 @@ def test_forward_and_back_works_while_the_estimate_wobbles(arm):
     start, axis = tcp_point(arm), np.array([arm.tcp().M.UnitZ()[i] for i in range(3)])
     arm.node._on_objects(scene(moved_scene('red_block', 0.008)))
     assert arm.node.assist_leg is leg and arm.node.assist_planning is None
-    arm.run(30, closer=1.0)
+    arm.run(1)
+    arm.run(30, along=1.0)
     assert np.dot(tcp_point(arm) - start, axis) > 0.3 * 30 * arm.node.linear_scale * arm.node.dt
+
+
+# --- Move, Point the head's own, in assisted mode (2026-11-11, s17) -----------
+
+def test_move_slides_the_head_in_the_cameras_picture_once_there(arm):
+    """
+    Move at a step lines the jaws up, and the leg then stays where it is.
+
+    The operator: the claw arrived "not aligned well enough so the gripper
+    cannot move straight down to pick up the object", so "the other
+    joystick always does what the "move" joystick does in point the head".
+    """
+    go(arm, ('red_block', 'move_to'))
+    travel(arm)
+    leg = arm.node.assist_leg
+    stop = arm.tcp().p
+    per_tick = arm.node.linear_scale * arm.node.dt
+    for side, up, column in ((1.0, 0.0, 1), (0.0, -1.0, 2)):
+        start = tcp_point(arm)
+        arm.run(20, side=side, up=up)
+        moved = tcp_point(arm) - start
+        want = np.array([arm.node.move_basis[i, column] for i in range(3)]) * (side or up)
+        assert 0.3 * 20 * per_tick < np.dot(moved, want) <= 20 * per_tick + 1e-9
+        assert np.linalg.norm(moved - np.dot(moved, want) * want) < 0.001
+        assert pointing_down(arm.tcp())
+    assert arm.state.phase == assist.PHASE_ARRIVED
+    # Slid well out of the close-enough sphere, a better estimate of the
+    # block is not followed: the leg would pull the jaws back to its stop.
+    for _ in range(200):
+        if (arm.tcp().p - stop).Norm() > ASSIST_CLOSE_ENOUGH + 0.005:
+            break
+        arm.run(1, side=1.0)
+    assert (arm.tcp().p - stop).Norm() > ASSIST_CLOSE_ENOUGH + 0.005
+    arm.node._assist_replanned = None
+    arm.node._on_objects(scene(moved_scene('red_block', 0.01)))
+    assert arm.node.assist_leg is leg and arm.node.assist_planning is None
+
+
+def test_arriving_stops_forward_until_the_stick_is_let_go(arm):
+    go(arm, ('red_block', 'move_to'))
+    travel(arm)
+    at = len(arm.sent)
+    arm.run(20, along=1.0)                             # still held from the way there
+    assert len(arm.sent) == at
+    arm.run(10, side=1.0)                              # Move is not held up
+    assert len(arm.sent) == at + 10
+    arm.run(1)
+    arm.run(5, along=1.0)
+    assert len(arm.sent) == at + 15
+
+
+def test_move_before_arriving_leaves_the_leg_and_forward_plans_again(arm):
+    go(arm, ('red_block', 'move_to'))
+    arm.until(lambda: arm.node.assist_leg.progress >= 0.7, along=1.0)
+    leg = arm.node.assist_leg
+    assert not leg.arrived
+    arm.run(20, side=1.0)
+    assert arm.node.assist_leg is leg and 'moved by hand' in arm.state.message
+    sent = len(arm.sent)
+    arm.run(20, along=-1.0)                            # back: nothing, not a jump to the leg
+    assert len(arm.sent) == sent and arm.node.assist_planning is None
+    here = list(arm.node.q_cmd)
+    arm.run(1, along=1.0)
+    assert arm.node.assist_planning is not None
+    arm.until(lambda: arm.node.assist_planning is None)
+    assert list(arm.node.assist_leg.path[0]) == pytest.approx(here)
+    travel(arm)
+    assert (arm.tcp().p[0], arm.tcp().p[1]) == pytest.approx((0.19, 0.06), abs=0.002)
+
+
+def test_a_blocked_step_is_planned_again_only_once_the_arm_has_moved(arm):
+    go(arm, ('pad', 'pick_up'))
+    assert arm.state.phase == assist.PHASE_BLOCKED
+    arm.run(5, along=1.0)
+    assert arm.node.assist_planning is None and arm.state.phase == assist.PHASE_BLOCKED
+    before = tcp_point(arm)
+    arm.run(10, side=1.0)                              # Move works with no leg at all
+    assert np.linalg.norm(tcp_point(arm) - before) > 0.002
+    arm.run(1, along=1.0)
+    assert arm.node.assist_planning is not None
+    arm.until(lambda: arm.node.assist_planning is None)
+    assert arm.state.phase == assist.PHASE_BLOCKED
+    arm.run(5, along=1.0)
+    assert arm.node.assist_planning is None
 
 
 def test_next_at_a_step_reached_marks_it_done(arm):
