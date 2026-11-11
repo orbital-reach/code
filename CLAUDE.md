@@ -129,6 +129,7 @@ re-derived three traps that were sitting in these files, in one sitting:
 | A missing button blamed on the latched-slot race | `station-gui-testing.md` s4, "Lessons from the cameras window following the arm", which measured it against the TOOL dropdown itself | 1: 2026-11-02, the TOOL dropdown missing on the operator's station. Told to the operator as "very likely", from `station_app.py`'s own comment on the rule, after grepping the tests and the roadmap; a reproduction was written, and the measurement turned up only while writing the lessons. `grep -rn "bridge.start()" docs/` finds it. Grep the code's own names in `docs/` before reasoning from them, as well as the symptom (`station-gui-testing.md` s4, 2026-11-02) |
 | Mutter's frame window has the client's title: an X search by title finds the frame | `station-gui-testing.md` s4 | 1: 2026-11-02, the beams session's preview capture (`lidar.md` s13, Lessons), from the `xwd` recipe read only as far as its decoder; the paragraph sat just below. Match `("rviz2" "rviz2")` |
 | The first open after flashing an ESP32 delivers a burst of old answers, and a test that takes the first matching line reads one | `electromagnet.md` s5 and s9, `flashlight.md` s9 | 1: 2026-11-05, a magnet hold script's ON "answered" `MAGNET OFF 35` out of 82,852 bytes of backlog, with s5 read that afternoon; redone with a drain until quiet and the answer matched to the command (`electromagnet.md` s9) |
+| The `arm_station` suite runs on the shell's ROS domain, and its `/joy` test holds HALT with axis 0 at 0.5 | `station-gui-testing.md` s4, "Re-checked 2026-10-12" and its list | 4 runs on the station's graph, the 4th on 2026-11-11 while the real arm was being flown: LOCALHOST set and the profile unset, the domain left at 16. Teleop's log shows no HALTED in the suite's 130 s, so the test never reached it; why not is unmeasured (`station-gui-testing.md` s4, 2026-11-11). Set a private `ROS_DOMAIN_ID` too, or `ps -C cartesian_teleop,arm_power,mycobot_bridge,rviz2,ros2` first |
 
 The `pkill` one is the instructive failure. That session **did** grep for it,
 found it, wrote "already documented, I will reference rather than repeat" — and
@@ -864,6 +865,20 @@ editing. Nothing broke, because it was caught early. Two rules:
   caught it. Apply into a copy first (`GIT_INDEX_FILE=<copy of
   .git/index> git apply --cached`), then check, then apply for real
   (`station-gui-testing.md` s4, "Lessons from the finish song").
+  **Or commit from an index of your own.** On 2026-11-11 the shared index
+  held a peer's staged copies of three files the contact-stop session had
+  hunks in too; the peer committed first, when asked, and `d7eb1e8`
+  was then built in one call: `GIT_INDEX_FILE=<scratch> git read-tree
+  HEAD`, `git update-index --cacheinfo` with a HEAD-plus-yours blob for
+  each shared file and `--add` for files only you touched, a check that
+  HEAD had not moved, then `git commit`. **The shared index then holds
+  your commit reversed**: `git diff --cached --stat` read `13 files
+  changed, 9 insertions(+), 485 deletions(-)`, which anyone's plain
+  `git commit` would have shipped. `git reset -q -- <your paths>` straight
+  after put it right. The peer goes first because its staged copies were
+  built on the old HEAD, without your lines. Staged files carry no name:
+  a third session took those three for this one's, and `git diff
+  --cached | grep -c contact_stop` said 0.
 
 A symlink-installed package makes this worse: a saved edit is live at once for
 every session and for the desktop icon. `docs/station-gui-testing.md` section

@@ -1272,6 +1272,14 @@ the operator's station was open, then checked: neither starts a node on it
 (`test_panel.py`'s one node test sets domain 87 itself). Luck again, caught
 after, not before. The whole suite then isolated on domain 113: 2548
 passed in 106 s. Still not fixed.
+Run again 2026-11-11 (the contact-stop session), the whole suite with
+`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` and the Fast DDS profile unset,
+but on the shell's `ROS_DOMAIN_ID=16`, and with no `ps` first: two of the
+2026-10-14 recipe's three parts. It ran from 11:18:39 to 11:20:49 while
+the real arm was being flown on domain 16. The `/joy` test holds HALT,
+and teleop logged no HALTED in that time, so its `/joy` did not reach
+teleop; why not was not measured. Still not fixed ("Lessons from the
+contact-stop switch", below).
 
 ### Two kills that miss a ROS node without saying so (2026-10-01)
 
@@ -3685,6 +3693,70 @@ it.** `station-contracts.md` s6 still said `schema_version: 5` at version
 6, because D-053's waypoints never reached it. It now says 7 and shows both.
 Nothing holds that section to `model.SCHEMA_VERSION`, so a schema bump has
 to update it by hand.
+
+### Lessons from the contact-stop switch (2026-11-11, D-066 amended)
+
+**Half the isolation recipe, with the real arm flying on the same
+domain.** The full `arm_station` suite, `2781 passed, 3 warnings in
+129.63s`, ended at 11:20:49 by its log's mtime, so it ran from 11:18:39.
+It was started with `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` and
+`FASTRTPS_DEFAULT_PROFILES_FILE` unset, copied from the session's narrower
+runs minutes before, and the shell's `ROS_DOMAIN_ID=16`, which is the station's
+(`ros.env`). LOCALHOST keeps discovery on this machine, and the station is
+on this machine. The real arm's stack was up the whole time: the launch
+from 10:57:00 wrote its `launch.log` until 11:21:28, with
+`mycobot_bridge` writing poses in the window (`write 20.9 Hz`), and
+teleop's own log has HOME at 11:20:04 and PARK at 11:20:38, neither a
+button the test presses. `test_bridge.py::test_the_panel_reaches_the_arm_on_joy`
+publishes axis 0 at 0.5 with button 6, HALT, held, and `_set_halted` logs
+every change: the log's only HALTED near then is at 11:21:10, after the
+suite. So the test's `/joy` did not reach teleop. Why not (LOCALHOST
+against the station's SUBNET and wired profile?) was not measured, and
+nothing says it would not the next time. Found only while writing these
+lessons, on reading the warning in "Re-checked 2026-10-12" above. `ps -C cartesian_teleop,arm_power,mycobot_bridge,rviz2,ros2`
+first, or a private domain as well: all three parts, or none of them
+counts. `arm_teleop`'s suite was safe, its conftest setting domain 97 at
+import, which is the fix `arm_station` still lacks.
+
+**Teleop's log is not in `launch.log`.** The launch's log held one line
+from `cartesian_teleop`, "process started with pid [4981]"; what it
+said is in `~/.ros/log/python3_4981_*.log`, the per-node file
+`gripper-handoff.md` already names. Take the PID from `launch.log`, then
+read that file.
+
+**A test that sends a safety setting latched names its own domain.**
+`test_contact_stop.py` sends `set_contact_stop` false, LATCHED: on domain
+16 a running teleop would take it, and no longer stop the arm on a hard
+hit.
+It calls `rclpy.init(domain_id=203)` itself, because the shell is the
+part that gets forgotten (above).
+
+**A peer's lost write showed as an AttributeError on a name just
+added.** All 15 tests in `test_arm_contact.py` errored at the fixture,
+`AttributeError: 'CartesianTeleop' object has no attribute
+'contact_stop_pub'`. The second of five Edit calls, sent in one message,
+was gone, and the other four were there. The tool's note after them said
+the file was changed by a "PostToolUse hook ... (likely a formatter)";
+another session was editing the same file (its side is in the section
+above, and CLAUDE.md's "A rename does not save a peer's edit from
+yours"). A test failing on a name you have just written: look for your
+hunk before looking for a cause.
+
+**`-q` and `-v` together count nothing.** `pytest -q -v ... | grep -c
+PASSED` read 0 for a file of 13 passing tests: the two flags cancel, and
+only `-v` prints PASSED. With `-v` alone, 13. A zero is a finding only
+from a count that could have seen something.
+
+**The latched test was broken on purpose once.** With the bridge's
+`LATCHED` patched to a volatile profile, from a `-p` plugin whose autouse
+fixture printed the patched module's path (the tree's `bridge.py`),
+`test_the_choice_is_latched_for_a_teleop_that_starts_later` failed on
+`assert arrived` (`1 failed in 5.78s`).
+
+**A count stopped an edit before it wrote.** `contact_stop_off_action`
+expected 8 in `mission_view.py` and there 7, four where the action is
+made and three in its handler: a plain miscount, `git diff --stat`
+empty.
 
 ## 5. What the Pi actually has
 
