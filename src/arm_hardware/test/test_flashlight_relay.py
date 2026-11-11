@@ -383,6 +383,7 @@ def test_an_imu_streams_its_samples_and_orientation_until_it_ends(board, relay):
     """The motion sensor (D-067): a sample every 10 ms, an IMUQ after each tenth, then IMU END."""
     board.imu = (-981, 5, 12, -16, 0, 32)
     relay.send('IMU 250')
+    relay.expect('IMUCAL EMPTY ')          # the set-up, with no profile kept
     samples, slow = 0, []
     while True:
         line = relay.next_line(timeout=2.0)
@@ -410,3 +411,43 @@ def test_a_board_with_no_motion_sensor_says_so():
     finally:
         live.stop()
         fake.close()
+
+
+@pytest.mark.parametrize('command', ['IMUCAL SAVED', 'IMUCAL LOAD', 'imucal',
+                                     'IMUCAL SAVE 1', 'IMUCAL STORED 00',
+                                     'IMUCAL CLEARED'])
+def test_only_the_three_calibration_commands_go_through(board, relay, command):
+    relay.send(command)
+    relay.expect('RELAY ERROR refused')
+    assert command not in board.received
+
+
+def test_only_whole_calibration_answers_are_passed_back():
+    from arm_hardware import flashlight_relay
+    match = flashlight_relay.ANSWER_IMUCAL.match
+    profile = '0A' * 22
+    for good in [f'IMUCAL SAVED {profile} 0 3 3 5', f'IMUCAL STORED {profile} 5',
+                 'IMUCAL EMPTY 5', 'IMUCAL LOADED 5', 'IMUCAL CLEARED 5',
+                 'IMUCAL FAILED 5']:
+        assert match(good), good
+    for bad in [f'IMUCAL SAVED {profile} 0 3 5', f'IMUCAL STORED {profile[:-2]} 5',
+                f'IMUCAL STORED {profile.lower()} 5', 'IMUCAL EMPTY', 'IMUCAL GONE 5']:
+        assert not match(bad), bad
+
+
+def test_a_profile_is_saved_read_back_and_cleared_through_it(board, relay):
+    """D-067's calibration: what the board keeps comes back whole, and goes."""
+    board.imu_profile = bytes(range(100, 122))
+    hexed = board.imu_profile.hex().upper()
+    relay.send('IMUCAL')
+    relay.expect('IMUCAL EMPTY ')
+    relay.send('IMUCAL SAVE')
+    relay.expect('IMUCAL EMPTY ')          # the chip set up first
+    saved = relay.expect('IMUCAL SAVED ').split()
+    assert saved[2] == hexed and saved[3:6] == ['0', '3', '3'], saved
+    relay.send('IMUCAL')
+    assert relay.expect('IMUCAL STORED ').split()[2] == hexed
+    relay.send('IMUCAL CLEAR')
+    relay.expect('IMUCAL CLEARED ')
+    relay.send('IMUCAL')
+    relay.expect('IMUCAL EMPTY ')

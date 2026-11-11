@@ -28,6 +28,12 @@ every 10 ms for that long, "IMUQ <w> <x> <y> <z> <sys> <gyro> <accel> 0
 does; `imu` is the sample it says, in the chip's counts, and `imu=None` a
 board with no chip, which answers "IMU NONE <ms>". A VIBREC pauses it, and
 a restart stops it.
+
+The first IMU after a start sets the chip up, as the firmware does, and
+says "IMUCAL LOADED <ms>" if the board keeps a calibration profile
+(`stored_profile`, 22 bytes), which then becomes the chip's
+(`imu_profile`), or "IMUCAL EMPTY <ms>". IMUCAL, IMUCAL SAVE and IMUCAL
+CLEAR answer as the firmware's do.
 """
 import os
 import re
@@ -45,6 +51,7 @@ VR_PER_LINE = 32
 IMU = re.compile(r'^IMU (\d{1,5})$')
 IMU_SLOW_EVERY = 10         # the firmware's IMUQ after every tenth sample
 IMU_READ_US = 2700          # what the fake says a read took
+IMUCAL_COMMANDS = ('IMUCAL', 'IMUCAL SAVE', 'IMUCAL CLEAR')
 
 
 class FakeFlashlight:
@@ -70,6 +77,9 @@ class FakeFlashlight:
         self.imu_calibration = (0, 3, 3)    # system, gyro, accel
         self._imu_until = None      # when the IMU running ends; None for none
         self._imu_count = 0
+        self._imu_ready = False     # the chip set up since the last start
+        self.imu_profile = bytes(range(22))    # the chip's own, as it runs
+        self.stored_profile = None  # what the board keeps in its flash
         self._reverse_timer = None
         self.received = []          # every line it was sent, in order
         self.started = time.monotonic()
@@ -158,6 +168,36 @@ class FakeFlashlight:
             self._say(f'IMUQ {w} {x} {y} {z} {system} {gyro} {accel} 0 '
                       f'{IMU_READ_US} {self._ms()}')
 
+    def _set_imu_up(self):
+        """Set the chip up if it is not, as the firmware does; False with no chip."""
+        if self.imu is None:
+            self._say(f'IMU NONE {self._ms()}')
+            return False
+        if not self._imu_ready:
+            self._imu_ready = True
+            if self.stored_profile is not None:
+                self.imu_profile = self.stored_profile
+                self._say(f'IMUCAL LOADED {self._ms()}')
+            else:
+                self._say(f'IMUCAL EMPTY {self._ms()}')
+        return True
+
+    def _calibration_command(self, line):
+        if line == 'IMUCAL':
+            if self.stored_profile is None:
+                self._say(f'IMUCAL EMPTY {self._ms()}')
+            else:
+                self._say(f'IMUCAL STORED {self.stored_profile.hex().upper()} {self._ms()}')
+        elif line == 'IMUCAL SAVE':
+            if self._set_imu_up():
+                self.stored_profile = bytes(self.imu_profile)
+                system, gyro, accel = self.imu_calibration
+                self._say(f'IMUCAL SAVED {self.stored_profile.hex().upper()} '
+                          f'{system} {gyro} {accel} {self._ms()}')
+        else:
+            self.stored_profile = None
+            self._say(f'IMUCAL CLEARED {self._ms()}')
+
     @property
     def imu_streaming(self):
         """Whether an IMU is running."""
@@ -197,6 +237,7 @@ class FakeFlashlight:
         with self._vib_lock:
             self._vib_until = None  # a restarted board is not streaming
             self._imu_until = None
+        self._imu_ready = False
         self.started = time.monotonic()
         self._say('FLASHLIGHT BOOT')
         self.report()
@@ -246,9 +287,10 @@ class FakeFlashlight:
                         target=self._record,
                         args=(int(VIBREC.match(line).group(1)),), daemon=True)
                     self._recorder.start()
+                elif line in IMUCAL_COMMANDS:
+                    self._calibration_command(line)
                 elif IMU.match(line) and 1 <= int(IMU.match(line).group(1)) <= 60000:
-                    if self.imu is None:
-                        self._say(f'IMU NONE {self._ms()}')
+                    if not self._set_imu_up():
                         continue
                     with self._vib_lock:
                         if self._imu_until is None:

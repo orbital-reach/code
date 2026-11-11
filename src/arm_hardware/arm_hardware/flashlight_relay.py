@@ -26,6 +26,7 @@ The conversation, one line each way:
     stdin   LIGHT <0-255> | MAGNET ON | MAGNET OFF | STATE | DOOR
             | MAGNET REVERSE <1-5000>
             | VIB <1-60000> | VIBREC <1-2000> | IMU <1-60000>
+            | IMUCAL | IMUCAL SAVE | IMUCAL CLEAR
                                            anything else is refused
     stdout  RELAY READY <device>           the ESP32 answered; commands go now
             LIGHT <n> <ms>                 the ESP32's own answers; STATE
@@ -46,6 +47,10 @@ The conversation, one line each way:
             IMU END|NONE <ms>              sample every 10 ms while an IMU
                                            runs, its orientation after
                                            every tenth; NONE: no chip
+            IMUCAL SAVED <hex> <cal x3> <ms>
+            IMUCAL STORED <hex> <ms>       the chip's calibration profile,
+            IMUCAL EMPTY|LOADED|CLEARED|FAILED <ms>
+                                           as the board keeps it (D-067)
             FLASHLIGHT BOOT                it restarted: dark, magnet off
             RELAY ERROR <what went wrong>  then it exits, except for a
                                            refused command
@@ -71,7 +76,7 @@ import time
 
 COMMAND = re.compile(
     r'^(STATE|DOOR|LIGHT (\d{1,3})|MAGNET (ON|OFF)|MAGNET REVERSE (\d{1,4})'
-    r'|VIB (\d{1,5})|VIBREC (\d{1,4})|IMU (\d{1,5}))$')
+    r'|VIB (\d{1,5})|VIBREC (\d{1,4})|IMU (\d{1,5})|IMUCAL(?: SAVE| CLEAR)?)$')
 # The firmware's own limits on a reverse, a VIB, a VIBREC and an IMU, in ms
 # (firmware/flashlight).
 MAX_REVERSE_MS = 5000
@@ -91,6 +96,10 @@ ANSWER_VIBREC = re.compile(
 # absence (D-067).
 ANSWER_IMU = re.compile(
     r'^(IMU (-?\d+ ){6}\d+|IMUQ (-?\d+ ){4}(\d+ ){5}\d+|IMU (END|NONE) \d+)$')
+# Its calibration profile, as the board keeps it: 22 bytes in hex.
+ANSWER_IMUCAL = re.compile(
+    r'^IMUCAL (SAVED [0-9A-F]{44} \d \d \d|STORED [0-9A-F]{44}'
+    r'|EMPTY|LOADED|CLEARED|FAILED) \d+$')
 BAUD = 115200
 # The board's USB bridge. /dev/serial/by-id names it, so the right port is
 # found whatever ttyUSB number it lands on. Other boards have a CP210x too
@@ -114,7 +123,7 @@ def say(text):
 
 
 def allowed(command):
-    """Return True for STATE, DOOR, MAGNET, LIGHT, VIB, VIBREC and IMU, in range."""
+    """Return True for STATE, DOOR, MAGNET, LIGHT, VIB, VIBREC, IMU and IMUCAL, in range."""
     match = COMMAND.match(command)
     if not match:
         return False
@@ -222,13 +231,13 @@ def pass_commands(port):
         elif command:
             say('RELAY ERROR refused %r: only LIGHT <0-255>, MAGNET ON, '
                 'MAGNET OFF, MAGNET REVERSE <1-5000>, STATE, DOOR, '
-                'VIB <1-60000>, VIBREC <1-2000> and IMU <1-60000>'
-                % command[:24])
+                'VIB <1-60000>, VIBREC <1-2000>, IMU <1-60000>, IMUCAL, '
+                'IMUCAL SAVE and IMUCAL CLEAR' % command[:24])
     go_dark_and_exit()
 
 
 def pass_answers(port, device, pending=b''):
-    """Copy the ESP32's LIGHT, MAGNET, DOOR, VIB, VIBREC, IMU and BOOT lines out until it fails."""
+    """Copy the ESP32's answers (LIGHT to IMUCAL, and BOOT) out until it fails."""
     while True:
         try:
             pending += port.read(64)
@@ -241,7 +250,7 @@ def pass_answers(port, device, pending=b''):
             if (text == 'FLASHLIGHT BOOT' or text.startswith('LIGHT ')
                     or ANSWER_MAGNET.match(text) or ANSWER_DOOR.match(text)
                     or ANSWER_VIB.match(text) or ANSWER_VIBREC.match(text)
-                    or ANSWER_IMU.match(text)):
+                    or ANSWER_IMU.match(text) or ANSWER_IMUCAL.match(text)):
                 say(text)
 
 

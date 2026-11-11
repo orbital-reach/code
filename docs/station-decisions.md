@@ -3992,3 +3992,26 @@ goes, and its axes against the arm's; whether the piezo is still wanted.
 chip's level either; the board's link or loop not keeping up with both
 sensors (the board says its late samples and its longest read); or the
 chip unreliable on this bus.
+
+**Amended 2026-11-10: the chip's calibration is kept on the board.** The
+user asked whether there was a calibration routine, and then: "lets do what
+you thin is best". The chip forgets its calibration at every power-on;
+Bosch's datasheet (3.10.4) says a profile written back at the start gives
+correct orientation at once.
+
+- **The board keeps the profile, in its own flash**, and writes it into
+  the chip at every set-up, in CONFIG mode. Only the board knows when it
+  set the chip up: a station-side copy would have to be sent by the driver
+  at a moment the driver cannot see, since a new link does not say whether
+  the board restarted.
+- **`scripts/imu_calibrate.py` saves one, with the station closed**: it
+  waits for the gyroscope and accelerometer both at 3, the datasheet's
+  condition for reading a profile, and reads it back. The driver never
+  saves or clears one.
+- **Calibration before collision detection.** The user offered either;
+  a collision check from the head's motion needs the sensor fixed on the
+  arm with its axes known, and a chip that starts calibrated.
+
+Rejected: a calibration screen in the GUI (it is done once, on the bench,
+by whoever fits the sensor, not by students); saving whatever the chip has
+on a timer (the datasheet reads a profile only once fully calibrated).

@@ -138,7 +138,9 @@ OptiPlex, at 115200 as for the magnet. Serial at 115200, one line each way:
 | (the door moving) | the same line, unasked, once a new reading has held 50 ms |
 | `VIB <1-60000>` | every 10 ms for that many ms, `VIB <min> <max> <mean> <n> <ms>` (mV, and the readings taken), then `VIB END <ms>`. The vibration sensor (D-065, section 11): the driver keeps one running |
 | `VIBREC <1-2000>` | a recording (2026-11-10): D34 read every 100 us for that many ms, then `VIBREC <n> <us> <late> <ms>` (the readings, the time from the first to the last, and how many came a whole step late), the readings as `VR <i> <hex>` lines of 32, three hex digits each, in mV, then `VIBREC END <ms>`. A VIB running meanwhile pauses; a VIBREC while one runs is ignored. Section 11, "Recording the hum" |
-| `IMU <1-60000>` | the BNO055 (D-067, section 12; flashed 2026-11-10, no chip read yet): every 10 ms for that many ms, `IMU <ax> <ay> <az> <gx> <gy> <gz> <ms>` (acceleration with gravity out, 1/100 m/s^2; turn rates, 1/16 deg/s; the chip's axes), after every tenth `IMUQ <w> <x> <y> <z> <sys> <gyro> <accel> <late> <us> <ms>` (orientation in 1/16384, calibration 0-3, late samples and the longest read in us since the last), then `IMU END <ms>`. No chip, or five failed reads in a row: `IMU NONE <ms>`. A VIBREC pauses it |
+| `IMU <1-60000>` | the BNO055 (D-067, section 12; flashed and read 2026-11-10): every 10 ms for that many ms, `IMU <ax> <ay> <az> <gx> <gy> <gz> <ms>` (acceleration with gravity out, 1/100 m/s^2; turn rates, 1/16 deg/s; the chip's axes), after every tenth `IMUQ <w> <x> <y> <z> <sys> <gyro> <accel> <late> <us> <ms>` (orientation in 1/16384, calibration 0-3, late samples and the longest read in us since the last), then `IMU END <ms>`. No chip, or five failed reads in a row: `IMU NONE <ms>`. A VIBREC pauses it |
+| `IMUCAL`, `IMUCAL SAVE`, `IMUCAL CLEAR` | the chip's calibration profile, kept in this board's flash (D-067, section 12, "Calibration"; flashed 2026-11-10): `IMUCAL STORED <44 hex> <ms>` or `IMUCAL EMPTY <ms>`; SAVE reads the chip's profile in CONFIG mode and keeps it, `IMUCAL SAVED <44 hex> <sys> <gyro> <accel> <ms>` (`IMUCAL FAILED <ms>` if the flash would not take it, `IMU NONE` with no chip); CLEAR forgets it, `IMUCAL CLEARED <ms>` |
+| (the chip set up, at the first `IMU` or `IMUCAL SAVE` after a start) | `IMUCAL LOADED <ms>` if a kept profile was written into the chip, else `IMUCAL EMPTY <ms>` |
 | anything else | nothing: ModemManager may probe a new port with `AT` |
 | (at start) | `FLASHLIGHT BOOT`, then `LIGHT 0 <ms>`, `MAGNET OFF <ms>` and the door's line |
 
@@ -1097,3 +1099,78 @@ the quaternion's four parts moved under 0.01 over the run):
 - **The read is longer than estimated and still keeps time**: 3.4-7.2
   ms in the two runs against 2.6, and no sample late. The 100 kHz bus works with this
   chip; clock stretching very likely makes up the rest (not traced).
+
+### Calibration (2026-11-10, BUILT, flashed; no profile saved yet)
+
+The user asked whether there was a calibration routine; there was none. The
+chip calibrates itself as it runs and forgets it all at every power-on,
+which on the arm is every TURN ARM ON. Bosch's datasheet (section 3.10,
+read 2026-11-10, Adafruit's copy, BST-BNO055-DS000-12) says what it needs:
+
+- **Gyroscope** (3.10.2): one stable position for a few seconds.
+- **Accelerometer** (3.10.1): six different stable positions, a few
+  seconds each, moving slowly between them, lying square to each of x, y
+  and z at least once.
+- **A saved profile** (3.10.4), the offsets and radii read in CONFIG mode
+  once fully calibrated and written back in CONFIG mode, "can be reused to
+  get the correct orientation data immediately after 'Power of Reset'".
+  The chip goes on calibrating, and overwrites what was written.
+
+**What was built:** the board keeps one profile, the 22 bytes from 0x55 to
+0x6A, in its own flash (NVS, namespace `imu`), and writes it into the chip
+at every set-up, before its fusion starts. `scripts/imu_calibrate.py`
+makes one: with the station closed, it streams the chip, says what to do
+next from its calibration, and once the gyroscope and accelerometer both
+read 3 for 0.3 s (what Adafruit's library calls fully calibrated in this
+mode), asks the board to keep the chip's profile, then reads it back.
+
+```bash
+source /opt/ros/jazzy/setup.bash; source install/setup.bash; source scripts/station_env.sh
+python3 scripts/imu_calibrate.py           # guided, then saved
+python3 scripts/imu_calibrate.py --show    # what the board keeps
+python3 scripts/imu_calibrate.py --clear   # forget it (the undo)
+```
+
+Add `--board local --device /dev/ttyUSB0` with the board on the OptiPlex's
+USB. **Best done on the bench, before the sensor is fixed to the arm**: six
+positions are easy by hand, and the profile is the chip's wherever it
+sits. The station's driver logs the board's `IMUCAL LOADED` or `EMPTY` at
+each set-up, and never saves or clears one. `imu_check.py` now says whether
+the board keeps a profile.
+
+**Evidence (2026-11-10/11, the station host, the station closed at the
+end):**
+
+- The firmware built with no warnings (RAM 19.0%, flash 24.1%) and was
+  flashed about 23:57 on the OptiPlex's USB, after the board answered the
+  relay as the flashlight's; MAC `88:57:21:b3:5c:84`, all four hashes
+  verified. `imu_calibrate.py --show` then said the board keeps nothing.
+- Its upload writes 0x1000, 0x8000, 0xE000 and 0x10000; the core's default
+  partition table puts NVS at 0x9000, 0x5000 long. So a later flash should
+  leave a kept profile alone: arithmetic, not tried.
+- Against the fake board, its calibration rising over 4 s:
+  `imu_calibrate.py` stepped through the gyroscope and accelerometer lines,
+  saved, read back the same 44 digits; `--show` gave them, `imu_check.py`
+  after a restart said the board wrote them in, `--clear` forgot them.
+- Tests: `arm_hardware` 365 passed, 1 skipped (with its linters), from
+  `src/`; `test_flashlight_relay.py` and `test_flashlight_driver.py` 121, 10
+  new. Four negative controls in a scratch copy, the unbroken copy first
+  (121 passed), each caught: the relay not passing IMUCAL answers; the relay
+  letting any IMUCAL word through; the driver saving on each link; the
+  driver silent on LOADED.
+
+**A third reading, right after that flash** (`imu_check.py --ms 3000`,
+23:57:46, the chip set up in that run; the sensor very likely lying
+still, its gyroscope reaching calibration 3, which needs a stable
+position): 300 samples, 100.0 a second, none late, longest read 7.0 ms;
+acceleration median 0.054 m/s^2, strongest 0.17, s.d. 0.02-0.04 per axis;
+turn rates s.d. 0.17-0.32 deg/s; calibration 0, 3, 0. **No start-up
+nonsense this time**: sane from the first second after a set-up, unlike the
+first run's 17 m/s^2. One run, still, against one run held.
+
+**Not known:** whether a written-back profile does give sane readings at
+once after a power-on, as the datasheet says, and fixes the first run's
+start (try: save one, power the board off and on, `imu_check.py` at once);
+how long the chip takes to reach 3 by the steps above; whether the system
+calibration matters in this mode (Adafruit's rule leaves it out; it read 0
+in every run).

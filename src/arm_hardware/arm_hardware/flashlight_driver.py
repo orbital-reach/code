@@ -85,6 +85,11 @@ chip's latest orientation and calibration. A board with no chip on its bus
 says IMU NONE, which is logged once, and nothing is published; it is asked
 again at the next IMU_ASK_S, so a chip plugged in later is found. Firmware
 from before D-067 says nothing to IMU. ImuSamples is imported softly too.
+
+**The chip's calibration is the board's**: it keeps a profile in its own
+flash and writes it into the chip at each set-up, saying IMUCAL LOADED or
+IMUCAL EMPTY, which this node logs. It never saves or clears one:
+scripts/imu_calibrate.py does, with the station closed.
 """
 import math
 import os
@@ -442,6 +447,17 @@ class FlashlightDriver(Node):
 
     def on_imu_line(self, line):
         """Take a motion-sensor line; return False if it is not one."""
+        words = line.split()
+        if len(words) == 3 and words[0] == 'IMUCAL' and words[2].isdigit():
+            if words[1] == 'LOADED':
+                self.get_logger().info(
+                    'imu: the board wrote its saved calibration into the chip')
+            elif words[1] == 'EMPTY':
+                self.get_logger().info(
+                    'imu: the board keeps no calibration for the chip; '
+                    'scripts/imu_calibrate.py makes one (docs/flashlight.md '
+                    's12)')
+            return True
         sample = parse_imu(line)
         if sample is not None:
             self.imu_samples.append(sample[:2])
@@ -460,7 +476,6 @@ class FlashlightDriver(Node):
                 self.get_logger().info(f'imu: calibration system {system}, '
                                        f'gyro {gyro}, accel {accel} (of 3)')
             return True
-        words = line.split()
         if len(words) == 3 and words[0] == 'IMU' and words[2].isdigit():
             if words[1] == 'NONE' and self.imu_found is not False:
                 self.imu_found = False

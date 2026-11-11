@@ -3240,6 +3240,8 @@ firmware built with no warnings. `imu_check.py` run against the fake board
 - [x] Wired and read on the bench, 2026-11-10: at rest the meter's highest was 0.62 m/s^2, so STEADY is 0.8 (was 0.5, ESTIMATED); a first run, held as steadily, read 17 m/s^2: very likely the chip's fusion still settling after its set-up (`flashlight.md` s12, "First readings")
 - [ ] Built into install, with the station closed: `arm_hardware arm_station` (an `arm_hardware` build also installs D-066)
 - [ ] Seen in the station, on the arm; BIG SHAKE and the trace's scale set from it
+- [x] A calibration the board keeps and writes into the chip at each start; `scripts/imu_calibrate.py` (2026-11-10, flashed; `flashlight.md` s12, "Calibration")
+- [ ] A profile saved on the bench, and the chip read straight after a power-on with it
 
 ## Open questions, not blocking P0/P1
 

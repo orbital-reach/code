@@ -639,3 +639,48 @@ def test_with_no_imu_message_the_rest_still_works(ros, board, monkeypatch):
             board.received
     finally:
         live.close()
+
+
+class Said:
+    """Every info and warning a node logs, kept, the rest passed on."""
+
+    def __init__(self, node):
+        self.lines = []
+        self.real = node.get_logger
+        node.get_logger = lambda: self
+
+    def __getattr__(self, name):
+        return getattr(self.real(), name)
+
+    def info(self, text):
+        self.lines.append(text)
+
+    def warning(self, text):
+        self.lines.append(text)
+
+
+def test_the_boards_calibration_at_set_up_is_logged(ros, board):
+    """D-067: EMPTY says how to make one; LOADED says it went into the chip."""
+    live = Driver(backend='local', device=board.device)
+    said = Said(live.node)
+    try:
+        live.run_until(lambda: any('keeps no calibration' in s for s in said.lines))
+        assert any('imu_calibrate.py' in s for s in said.lines), said.lines
+    finally:
+        live.close()
+    board.stored_profile = bytes(22)
+    board.reboot()
+    live = Driver(backend='local', device=board.device)
+    said = Said(live.node)
+    try:
+        live.run_until(lambda: any('saved calibration into the chip' in s
+                                   for s in said.lines))
+    finally:
+        live.close()
+
+
+def test_the_driver_never_saves_or_clears_a_calibration(driver, board):
+    """Only scripts/imu_calibrate.py does, with the station closed."""
+    driver.run_until(lambda: any(m.has_orientation for m in driver.imus))
+    assert not any(line.startswith('IMUCAL') for line in board.received), \
+        board.received

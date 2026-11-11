@@ -16,6 +16,8 @@ writing nothing there), as vib_record.py does, asks the board for one IMU
     and the spread of each axis, and the strongest sample
   - the chip's calibration at the start and the end, and its last
     orientation
+  - whether the board keeps a calibration profile for the chip
+    (scripts/imu_calibrate.py makes one), and whether it wrote it in
 
 Hold the sensor still for a reading of its resting level, which is what
 the ARM SHAKE view's STEADY should sit above (docs/flashlight.md s12).
@@ -48,9 +50,10 @@ MAX_MS = 60000              # the firmware's MAX_IMU_MS
 
 def gather(link, ms):
     """Ask one IMU of `ms`; return (samples, slow lines, how it ended: NONE, END or None)."""
-    if not link.send(f'IMU {ms}'):
+    if not link.send('IMUCAL') or not link.send(f'IMU {ms}'):
         raise RecordError('the relay is gone')
     samples, slow = [], []
+    answered = False
     deadline = time.monotonic() + ms / 1000.0 + 5.0
     while time.monotonic() < deadline:
         try:
@@ -62,6 +65,19 @@ def gather(link, ms):
         if tag == 'err':
             if line.strip():
                 print(f'ssh: {line.strip()}', file=sys.stderr)
+            continue
+        if line.startswith('IMUCAL '):
+            # The first is the answer to IMUCAL; a later EMPTY or LOADED is
+            # the chip being set up, if this IMU is the first since a start.
+            word = line.split()[1]
+            if not answered and word in ('STORED', 'EMPTY'):
+                answered = True
+                print('the board keeps ' + ('a calibration profile'
+                                            if word == 'STORED' else 'no calibration profile'))
+            elif word == 'LOADED':
+                print('(the board set the chip up and wrote its profile in)')
+            elif word == 'EMPTY':
+                print('(the board set the chip up, with no profile to write in)')
             continue
         if line.startswith('IMU NONE '):
             return samples, slow, 'NONE'

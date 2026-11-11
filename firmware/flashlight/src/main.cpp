@@ -102,7 +102,32 @@
 //               pauses a VIB. Each read takes the loop's time, so a VIB
 //               running beside it takes fewer readings a window (it says
 //               how many).
+//
+// The chip's calibration (D-067, 2026-11-10). The chip calibrates itself as
+// it runs, and forgets it all at every power-on; Bosch's datasheet (3.10)
+// says a saved profile, written back at the start, gives correct
+// orientation at once. This board keeps one in its own flash (NVS) and
+// writes it into the chip at every set-up, in CONFIG mode as the datasheet
+// says (3.10.4). scripts/imu_calibrate.py makes one.
+//
+//   IMUCAL      say what is kept: "IMUCAL STORED <hex> <ms>", the 22 bytes
+//               of offsets and radii (0x55 to 0x6A) as 44 hex digits, or
+//               "IMUCAL EMPTY <ms>"
+//   IMUCAL SAVE read the chip's profile (CONFIG mode for a moment, setting
+//               the chip up first if need be) and keep it: "IMUCAL SAVED
+//               <hex> <sys> <gyro> <accel> <ms>", with the calibration the
+//               chip reported just before. The chip has to be calibrated
+//               first (3.10.4); that is the script's to check, not this
+//               board's. "IMU NONE <ms>" with no chip, "IMUCAL FAILED <ms>"
+//               if the flash would not take it
+//   IMUCAL CLEAR
+//               forget it: "IMUCAL CLEARED <ms>". The chip keeps what it
+//               has until its next set-up.
+//
+// At each set-up the board says "IMUCAL LOADED <ms>" when it wrote a kept
+// profile into the chip, or "IMUCAL EMPTY <ms>" when it had none.
 #include <Arduino.h>
+#include <Preferences.h>
 #include <Wire.h>
 #include <driver/adc.h>
 #include <esp_adc_cal.h>
@@ -141,6 +166,13 @@ const uint8_t BNO_OPR_MODE = 0x3D, BNO_PWR_MODE = 0x3E, BNO_SYS_TRIGGER = 0x3F;
 const uint8_t BNO_MODE_CONFIG = 0x00, BNO_MODE_IMUPLUS = 0x08;
 const uint8_t BNO_POWER_NORMAL = 0x00;
 const size_t BNO_BURST = 26;
+// The calibration profile: accelerometer, magnetometer and gyroscope
+// offsets, then the two radii, 22 registers in a row (Adafruit_BNO055.h and
+// the datasheet's 4.3.67 to 4.3.88).
+const uint8_t BNO_PROFILE = 0x55;
+const size_t BNO_PROFILE_BYTES = 22;
+const char *CAL_SPACE = "imu";      // the NVS namespace, and its one key
+const char *CAL_KEY = "profile";
 
 const int MAGNET_OFF = 0, MAGNET_ON = 1, MAGNET_REVERSE = 2;
 const int REC_IDLE = 0, REC_RECORDING = 1, REC_SENDING = 2;
@@ -175,6 +207,7 @@ int imuFails = 0;                 // reads failed in a row
 uint32_t imuCount = 0;            // samples said in this stream
 uint32_t imuLate = 0;             // since the last IMUQ
 uint32_t imuReadMaxUs = 0;        // since the last IMUQ
+Preferences prefs;
 
 void setLevel(int value) {
   level = value;
@@ -358,6 +391,49 @@ int16_t bnoWord(const uint8_t *buffer, size_t at) {
   return (int16_t)((uint16_t)buffer[at] | ((uint16_t)buffer[at + 1] << 8));
 }
 
+void sayImuNone() {
+  Serial.print("IMU NONE ");
+  Serial.println(millis());
+}
+
+// The profile this board keeps, if it keeps one.
+bool storedProfile(uint8_t *profile) {
+  if (!prefs.begin(CAL_SPACE, true)) {  // no namespace yet: nothing kept
+    return false;
+  }
+  bool kept = prefs.getBytesLength(CAL_KEY) == BNO_PROFILE_BYTES &&
+              prefs.getBytes(CAL_KEY, profile, BNO_PROFILE_BYTES) ==
+                  BNO_PROFILE_BYTES;
+  prefs.end();
+  return kept;
+}
+
+// Write a profile into the chip, one register at a time in order, as
+// Adafruit's setSensorOffsets does. The chip must be in CONFIG mode.
+bool writeProfile(const uint8_t *profile) {
+  for (size_t i = 0; i < BNO_PROFILE_BYTES; i++) {
+    if (!bnoWrite(BNO_PROFILE + i, profile[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void printHex(const uint8_t *bytes, size_t length) {
+  static const char HEX_DIGITS[] = "0123456789ABCDEF";
+  for (size_t i = 0; i < length; i++) {
+    Serial.print(HEX_DIGITS[bytes[i] >> 4]);
+    Serial.print(HEX_DIGITS[bytes[i] & 0x0F]);
+  }
+}
+
+void sayCal(const char *word) {
+  Serial.print("IMUCAL ");
+  Serial.print(word);
+  Serial.print(' ');
+  Serial.println(millis());
+}
+
 // Set the chip up in its IMU mode: Adafruit's begin(), less its reset,
 // after which it waits for the chip to boot again ("can take 850 ms", its
 // comment) with everything here waiting too.
@@ -386,16 +462,75 @@ bool startImu() {
     return false;
   }
   delay(10);
+  // Still in CONFIG mode: the kept profile goes in here (datasheet 3.10.4).
+  uint8_t profile[BNO_PROFILE_BYTES];
+  bool kept = storedProfile(profile);
+  if (kept && !writeProfile(profile)) {
+    return false;
+  }
   if (!bnoWrite(BNO_OPR_MODE, BNO_MODE_IMUPLUS)) {
     return false;
   }
   delay(30);
+  sayCal(kept ? "LOADED" : "EMPTY");
   return true;
 }
 
-void sayImuNone() {
-  Serial.print("IMU NONE ");
+void reportProfile() {
+  uint8_t profile[BNO_PROFILE_BYTES];
+  if (!storedProfile(profile)) {
+    sayCal("EMPTY");
+    return;
+  }
+  Serial.print("IMUCAL STORED ");
+  printHex(profile, BNO_PROFILE_BYTES);
+  Serial.print(' ');
   Serial.println(millis());
+}
+
+// Read the chip's profile in CONFIG mode and keep it (datasheet 3.10.4).
+void saveProfile() {
+  if (!imuReady) {
+    imuReady = startImu();
+  }
+  uint8_t calib = 0;
+  uint8_t profile[BNO_PROFILE_BYTES];
+  bool ok = imuReady && bnoRead(BNO_CALIB_STAT, &calib, 1) &&
+            bnoWrite(BNO_OPR_MODE, BNO_MODE_CONFIG);
+  if (ok) {
+    delay(30);
+    ok = bnoRead(BNO_PROFILE, profile, BNO_PROFILE_BYTES) &&
+         bnoWrite(BNO_OPR_MODE, BNO_MODE_IMUPLUS);
+    delay(30);
+  }
+  if (!ok) {
+    imuReady = false;  // perhaps left in CONFIG mode: set it up again
+    imuOn = false;
+    sayImuNone();
+    return;
+  }
+  bool kept = prefs.begin(CAL_SPACE, false);
+  if (kept) {
+    kept = prefs.putBytes(CAL_KEY, profile, BNO_PROFILE_BYTES) ==
+           BNO_PROFILE_BYTES;
+    prefs.end();
+  }
+  if (!kept) {
+    sayCal("FAILED");
+    return;
+  }
+  Serial.print("IMUCAL SAVED ");
+  printHex(profile, BNO_PROFILE_BYTES);
+  Serial.printf(" %u %u %u %lu\n", (calib >> 6) & 0x03, (calib >> 4) & 0x03,
+                (calib >> 2) & 0x03, millis());
+}
+
+void clearProfile() {
+  if (prefs.begin(CAL_SPACE, false)) {
+    prefs.remove(CAL_KEY);  // false when there was nothing: the same end
+    prefs.end();
+  }
+  sayCal("CLEARED");
 }
 
 // Read the chip on time while an IMU runs, and say each sample.
@@ -526,6 +661,12 @@ void handle(const char *command) {
       imuOn = true;
       imuUntil = millis() + (unsigned long)value;
     }
+  } else if (strcmp(command, "IMUCAL") == 0) {
+    reportProfile();
+  } else if (strcmp(command, "IMUCAL SAVE") == 0) {
+    saveProfile();
+  } else if (strcmp(command, "IMUCAL CLEAR") == 0) {
+    clearProfile();
   }
   // Anything else is not ours: say nothing, change nothing.
 }
