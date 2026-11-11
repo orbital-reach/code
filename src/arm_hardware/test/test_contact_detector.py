@@ -165,6 +165,23 @@ def test_servo_6_current_is_not_watched(cd):
     assert _feed(det, *[status(6, current=500)] * 5) == []
 
 
+def test_servo_1_lagging_with_no_current_is_not_contact(cd):
+    """
+    Servo 1 watches its current only, since 2026-11-11.
+
+    Moving on factory gains it was read 2.02-3.08 deg from its goal at
+    current 0-3 (the 2026-11-11 false CONTACTs), and 4.5 deg is past the
+    old HARD gap. Neither is anything without current; the current still is.
+    """
+    lag = round(4.5 / (360.0 / 4096.0))
+    det = cd.ContactDetector()
+    assert _feed(det, goals(s1=2048 + lag),
+                 *[status(1, current=3)] * 10) == []
+    changes = _feed(det, *[status(1, current=9)] * 3, ms=500.0)
+    assert [(c.level, c.servo, c.why) for c in changes] == \
+        [(cd.CONTACT, 1, 'current')]
+
+
 def test_readings_far_apart_do_not_make_a_streak(cd):
     """Two over, a long pause, one over: not three in a row."""
     det = cd.ContactDetector()

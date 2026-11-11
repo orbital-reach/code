@@ -51,8 +51,17 @@ RANK = {NONE: 0, CONTACT: 1, HARD: 2}
 # current, 0.55 s after contact. Servo 1: drive peak 4; servo 2: 43, almost
 # all of it gravity, which a fixed limit cannot tell from a push; servo 3:
 # 12; servo 6 reports no current. Gaps: 1.67, 3.96, 2.72 and 1.85 deg.
+#
+# Servo 1 watches its current only, since 2026-11-11. Its gap limits were
+# set while it ran at P 40 and D 64; from 2026-10-28 it is back on the
+# factory 15 and 20 (docs/mycobot-hardware.md, undo rows 13 and 14). The
+# 2026-11-11 morning session's log held 39 CONTACTs, every one from servo
+# 1's gap (2.02-3.08 deg, current 0-3), and the operator reported CONTACT
+# with the arm only moving. Its current caught the desk hit at both levels
+# with its gap test or without it (scripts/contact_replay.py, the same
+# times to the hundredth).
 CONTACT_LIMITS = {
-    1: (5, 2.0),
+    1: (5, None),
     2: (45, 4.3),
     3: (14, 3.0),
     6: (None, 2.2),
@@ -63,7 +72,7 @@ CONTACT_LIMITS = {
 # not at all (docs/mycobot-hardware.md section 14). Revisit after the live
 # test.
 HARD_LIMITS = {
-    1: (15, 4.0),
+    1: (15, None),
     2: (135, 8.6),
     3: (42, 6.0),
     6: (None, 4.4),

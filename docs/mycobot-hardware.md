@@ -4221,3 +4221,65 @@ stop (joint 2, the rest check), and drive sideways into something firm
   copy, run first, said so. Laid out as the workspace (a `src/` and a
   `scripts` symlink), the unbroken copies passed (38 and 9) before any
   broken one ran.
+
+### Joint 1's gap test off: false CONTACTs while it moves (2026-11-11)
+
+The operator, after the first sessions with D-066 on the real arm:
+"sometimes the system will say "collision detected" when no collision is
+actually happening, the arm is just in motion".
+
+**What the log says.** The 2026-11-11 morning session
+(`~/.ros/log/2026-11-11-10-57-00-282145-orbitalreach-OptiPlex-5060-4970/launch.log`)
+holds 39 CONTACTs from 10:57:49 to 11:09:39, and the 00:38 session one
+more. Every one is joint 1 and every one says `over the gap limit`: gaps
+2.02-3.08 deg, currents 0 (1 line), 1 (11), 2 (20) and 3 (7, and the 00:38
+one). The bus watcher's, not the rest check's: the rest check's furthest
+in that session was 2.54 deg (joint 4, 11:06:07), under its 3.
+
+**Why, as far as the data goes.** Joint 1's limits, CONTACT 2.0 deg and HARD
+4.0, were set on 2026-10-13 just over the normal drive's 1.67, with joint 1
+at P 40 and D 64 (undo rows 13 and 14). On 2026-10-28 it went back to the
+factory P 15 and D 20, and D-066 put D-036's limits back unchanged. In the
+October recordings joint 1's gap is at most 1.67 deg even at its fastest
+goal speeds (15-25 deg/s: p95 1.67, max 1.67, in the normal drive), and the
+bridge's slew ceiling is 21 deg/s now, so speed alone does not explain
+2-3 deg. A softer servo lagging further does, but **no bus recording on
+factory gains exists**, so that is inferred, not measured.
+
+**Changed:** joint 1 watches its current only, at both levels (`(5, None)`
+and `(15, None)` in `contact_detector.py`). Replayed (`scripts/contact_replay.py`),
+the four recordings give the same changes as before: the desk hit is
+CONTACT at 70.17 s and HARD at 70.69 s, both on joint 1's current, and NONE
+at 71.57; the normal drive, run B (soft) and the live test, none. Joint 1's
+gap test never decided anything in them.
+
+**What it costs:** a stall on joint 1 that does not draw more than 5 for
+three readings. At the desk hit current led the gap by 0.35 s.
+
+**Tests**, from `src/`, snap env stripped: `arm_hardware` 366 passed,
+1 skipped, with its linters, including the new
+`test_servo_1_lagging_with_no_current_is_not_contact`. Negative control:
+with joint 1's old limits put back into the module the test is handed, it
+fails.
+
+**Not done:** built into `install/`; run on the arm. **Open:** the two HARD
+stops at 11:09:25 (gap 4.31 deg, current 13, `gap`) and 11:09:42 (4.48,
+current 16, `current+gap`): whether the arm touched anything. Under the new
+limits the first reading is not HARD; whether the second's current was over
+15 for three readings in a row the log cannot say, since it carries only the
+deciding reading. Joint 2's D went from 64 to 8 on 2026-10-28 too, and its
+gap limits were set at 64; it gave no CONTACT in this log. Joints 3 and 6
+are on the gains they had in October. The rest check came within
+0.46 deg of its 3 deg limit (joint 4, above) in ordinary driving; its
+limits are still ESTIMATED.
+
+**Lessons:**
+
+- **A limit taken from how a servo moves belongs to its gains.** D-036's
+  were measured on joint 1 at P 40 and brought back after it went to P 15,
+  with nothing to say they had been. Anything set from motion is due for
+  re-measurement when the gains change: a recording on the gains the arm
+  runs, the 2026-10-13 normal drive's recipe, replayed.
+- **A count from a pattern that also matched something else.** The first
+  count of these CONTACTs was 41: `CONTACT - .*\(joint` matched the two
+  `HARD CONTACT -` lines as well. Anchored on `\]: CONTACT - `, 39.
