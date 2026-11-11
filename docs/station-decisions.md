@@ -3937,3 +3937,6 @@ point at per-joint limits from the bridge's "rest check: furthest" log
 lines; a firm push at rest that never reaches CONTACT; or joint 2 found
 readable on the bus when warm (the cold/warm test, still open), which
 would leave the rest check a backstop.
+
+### D-067 · A BNO055 motion sensor on the flashlight's ESP32, drawn in the ARM SHAKE view
+*2026-11-10. STUB: being written. `docs/flashlight.md` s12.*
