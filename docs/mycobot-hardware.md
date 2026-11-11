@@ -4173,11 +4173,12 @@ guard applied to rest holds.
 
 **`scripts/jetson_relay.py` is run from the tree** (`arm_stack.sh`), so
 its new default was live on saving: the next relay started opens port
-9001. The installed bridge, until `arm_hardware` is built, has
-`contact_port` 0 and never connects to it, so nothing else changes.
+9001. The installed bridge, until `arm_hardware` was built, had
+`contact_port` 0 and never connected to it.
 
-**Not done:** built into `install/`; run on the arm. The live test, once
-built: drive normally for a few minutes (the "rest check: furthest" lines
+**Built into `install/` 2026-11-11 00:03** (`arm_hardware arm_teleop`, with
+D-067's build, at the user's word: `log/build_2026-11-11_00-03-02`); the installed bridge's default
+is 9001. **Not done:** run on the arm. The live test: drive normally for a few minutes (the "rest check: furthest" lines
 give the spread), then press the gripper down onto something firm and
 stop (joint 2, the rest check), and drive sideways into something firm
 (joint 1, the bus). Approved like the others; the operator drives.

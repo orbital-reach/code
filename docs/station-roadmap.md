@@ -3231,14 +3231,16 @@ python3 -m pytest -q test/   # arm_station  -> 2732 passed
 first, 20 new; `test_shake.py` 33 of the second, 14 new. Eleven negative
 controls in a scratch copy, the unbroken copies first: each caught. The
 firmware built with no warnings. `imu_check.py` run against the fake board
-(a chip, none, older firmware). Built: `arm_interfaces` only
-(`log/build_2026-11-10_23-08-23`).
+(a chip, none, older firmware). Built: `arm_interfaces`
+(`log/build_2026-11-10_23-08-23`); then `arm_hardware arm_station
+arm_teleop` and `arm_gazebo` (`log/build_2026-11-11_00-03-02`), the
+installed copies the same as `src/`.
 
 - [x] Decision entry (D-067; stub `06b2457`)
 - [x] Firmware `IMU`, compiled; the relay and the driver; `ImuSamples`; the ARM SHAKE picture; `scripts/imu_check.py`
 - [x] Flashed 2026-11-10 on the OptiPlex's USB; it answers `IMU` (`IMU NONE`, no chip read), and its light, `VIB` and `STATE` still answer (`flashlight.md` s12)
 - [x] Wired and read on the bench, 2026-11-10: at rest the meter's highest was 0.62 m/s^2, so STEADY is 0.8 (was 0.5, ESTIMATED); a first run, held as steadily, read 17 m/s^2: very likely the chip's fusion still settling after its set-up (`flashlight.md` s12, "First readings")
-- [ ] Built into install, with the station closed: `arm_hardware arm_station` (an `arm_hardware` build also installs D-066)
+- [x] Built into install, with the station closed, 2026-11-11 00:03: `arm_hardware arm_station arm_teleop`, and `arm_gazebo` (`log/build_2026-11-11_00-03-02`); this also installed D-066
 - [ ] Seen in the station, on the arm; BIG SHAKE and the trace's scale set from it
 - [x] A calibration the board keeps and writes into the chip at each start; `scripts/imu_calibrate.py` (2026-11-10, flashed; `flashlight.md` s12, "Calibration")
 - [ ] A profile saved on the bench, and the chip read straight after a power-on with it

@@ -24,8 +24,8 @@
 > **2026-11-10: a BNO055 motion sensor (D-067)**: section 12. Firmware,
 > relay, driver and the ARM SHAKE picture BUILT and tested against the
 > fake board; the firmware flashed 2026-11-10, and the chip read on the
-> bench the same night ("First readings"). **Not yet on the arm, or built
-> into `install/`.**
+> bench the same night ("First readings"). Built into `install/`
+> 2026-11-11 00:03. **Not yet seen in the station or on the arm.**
 > Decision: D-056 in `station-decisions.md`.
 
 ## 0. Switching it on
@@ -1044,10 +1044,13 @@ BNO055 --I2C--> ESP32 --IMU lines--> flashlight_relay --> flashlight_driver --/s
   (still, a burst, no sensor, nothing yet, half a second).
 - The motion picture drawn from made-up samples (noise, a 25 Hz jitter of
   0.8 m/s^2, a tap) and looked at as PNGs: green, amber, red where meant.
-- Built: `arm_interfaces` only (`log/build_2026-11-10_23-08-23`).
-  **`arm_hardware` and `arm_station` are NOT built into `install/`**: an
-  `arm_hardware` build would also install D-066, which is not installed
-  yet either.
+- Built: `arm_interfaces` (`log/build_2026-11-10_23-08-23`); then, at
+  the user's word ("go ahead and rebuld so gui matches current code"),
+  with the station closed, `arm_hardware arm_station arm_teleop`
+  (`log/build_2026-11-11_00-03-02`, copy-installed as found) and `arm_gazebo`
+  (`--symlink-install`, as found). The three installed copies then
+  differed from `src/` in no file. That build also installed D-066 and the
+  assisted-mode commits that had not been.
 
 ### Not known
 

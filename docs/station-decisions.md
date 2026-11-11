@@ -3882,7 +3882,8 @@ seismograph wrongly.
 
 ### D-066 · Collision detection back on: each joint's angle against where it was sent, moving and at rest
 *2026-11-10. Built and tested against the 2026-10-13 recordings and the
-suites; NOT yet built into `install/`, and not yet run on the arm. The
+suites; built into `install/` 2026-11-11 00:03 with D-067's build, at
+the user's word (`log/build_2026-11-11_00-03-02`); not yet run on the arm. The
 user: "lets reimplement the collision detection thing based on encoder
 angle". Reopens D-036, which already compared each joint's angle with its
 goal (and its current) from the servo bus, and was switched off because
@@ -3939,7 +3940,7 @@ readable on the bus when warm (the cold/warm test, still open), which
 would leave the rest check a backstop.
 
 ### D-067 · A BNO055 motion sensor on the flashlight's ESP32, drawn in the ARM SHAKE view
-*2026-11-10. Built and tested against the fake board; the firmware compiles. Flashed 2026-11-10; not wired, and `arm_hardware` and `arm_station` not built into `install/`. `docs/flashlight.md` s12.*
+*2026-11-10. Built and tested against the fake board; the firmware compiles. Flashed 2026-11-10 and read on the bench; built into `install/` 2026-11-11. Not yet seen in the station or on the arm. `docs/flashlight.md` s12.*
 
 D-065's piezo did not show the arm's motion, only firm taps
 (`flashlight.md` s11, "On the arm"). The user, with an Adafruit BNO055
