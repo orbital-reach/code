@@ -3608,6 +3608,84 @@ corrected by amending before anyone else committed. After a commit meant
 to leave someone's edits out, `git log -2 -- <file>` says whether they
 were still uncommitted when it ran.
 
+### Lessons from the finish song (2026-11-11)
+
+The feature is in `sound.md` s1 and D-033's amendment (`f534d47`).
+
+**PyQt holds a bound method's object weakly: an object that is only
+connected is collected.** A test helper made a `SoundDirector`, connected
+its methods to a `MissionPanel`'s signals, and returned the panel. At
+MISSION ACCOMPLISHED nothing arrived, and the test failed as if the code
+were wrong:
+
+```
+E       AssertionError: assert '' == '/tmp/pytest-...a/music/b.mp3'
+```
+
+A probe that kept the director in scope got the finish song. Reproduced
+alone the same day (PyQt5, the OptiPlex): a plain Python object whose
+method was a signal's only hold on it, after `gc.collect()`, read
+`alive=False, received=[]`; kept on the panel, `alive=True,
+received=['x']`. The station is safe because `main` holds `sound` until
+the app exits. A helper that builds and wires an object must keep it
+(`panel.sound = sound` in `test_sound_station.py`'s `flown`).
+
+**`git apply --cached --unidiff-zero` with a peer's hunks left out puts an
+insertion low.** Three files held arm-ws-28's hunks beside this session's.
+This session split `git diff HEAD -U0 -- <file>` into hunks, kept its own
+by their old start line, and applied them to the shared index with
+`--unidiff-zero`. `--check` passed for all three, and two were wrong:
+`station_app.py`'s new `connect` line landed 1 line low, after
+`mission_closed`'s connect instead of before it, and `station-contracts.md`'s
+`complete.music` paragraph 5 lines low, after the `lander_game` paragraph
+instead of after `music`'s. Each is the number of lines the left-out
+hunks had added above it (1; and 2 + 0 + 3). A check after the apply
+caught it: the working copy against the index held 5 hunks in
+`station_app.py`, where the peer's 3 were expected.
+
+Reproduced in a scratch repo: 20 lines, a peer's line added after line 2,
+a change to line 10, and an insertion after line 15. Applied without the
+peer's hunk, the insertion went after line 16, and the change landed
+right. Only the pure insertions moved: every hunk that changed lines,
+in the real files and the scratch one, landed where it belonged, and so
+did `station-decisions.md`'s insertion, with no peer lines above it.
+The three that moved fit
+placement by the hunk's new-side line number, which counts the left-out
+lines, less what the hunks applied before it added. That is arithmetic
+on the results; git's source was not read.
+
+What worked: HEAD's lines, with this session's hunks spliced in by HEAD
+line number, last first. Two checks ran before `git update-index
+--cacheinfo`: HEAD to staged changes exactly this session's lines, and
+staged to working copy exactly the peer's (each a `Counter` of
+`difflib`'s `+`/`-` lines). The `-U3` method above ("Staging only your
+hunks without retyping them") places each hunk by its context. The same
+scratch case, split from `git diff -U3` and applied into a copy of the
+index, said `Hunk #1 succeeded at 7 (offset -1 lines)` and put the
+insertion after line 15. A peer's line within 3 of yours puts both in
+one `-U3` hunk, which that method's stop rule catches.
+
+**The check ran after the write.** It read the index, so it ran after
+`git apply --cached` had written all three entries. That was harmless
+here, since `git reset -q -- <path>` puts an entry back. But a check that
+should gate must come first: `GIT_INDEX_FILE=<copy of .git/index> git
+apply --cached` applies into the copy and leaves the shared index alone
+(tried in the scratch repo, real index empty after).
+
+**HEAD moved between the staging and the commit, and the gate held.**
+A peer's `d0cda96` landed between the first apply and the rebuild.
+`git show --stat d0cda96` named none of this session's files, so
+`station-decisions.md`'s index entry, built on the old HEAD, still held.
+The commit then ran in a shell `if`, only with HEAD at `d0cda96`, the
+index listing exactly the 24 recorded files, and `git diff --cached`
+holding none of the three strings arm-ws-28 had asked about.
+
+**The contracts' mission schema was a version behind, and nothing tests
+it.** `station-contracts.md` s6 still said `schema_version: 5` at version
+6, because D-053's waypoints never reached it. It now says 7 and shows both.
+Nothing holds that section to `model.SCHEMA_VERSION`, so a schema bump has
+to update it by hand.
+
 ## 5. What the Pi actually has
 
 ```
