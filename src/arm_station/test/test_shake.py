@@ -291,7 +291,7 @@ def test_the_motion_sensors_words_change_at_their_strengths():
 
 
 def test_steady_is_above_the_chip_at_rest():
-    """Its 0.3 s peak at rest on the bench was at most 0.62 m/s^2 in 10 s (flashlight.md s12)."""
+    """Its 0.3 s peak, held in a hand, was at most 0.62 m/s^2 in 10 s (flashlight.md s12)."""
     assert draw.IMU_STEADY > 0.62
 
 

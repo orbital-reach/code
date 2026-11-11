@@ -997,8 +997,8 @@ BNO055 --I2C--> ESP32 --IMU lines--> flashlight_relay --> flashlight_driver --/s
   tall as the strongest sample in it (the length of the acceleration
   vector, gravity already out). The meter and the word come from the
   strongest over the last 0.3 s. **STEADY below 0.8 m/s^2**, above the
-  chip at rest on the bench ("First readings"); first set at 0.5,
-  ESTIMATED, which the chip at rest reached 6% of the time. **BIG SHAKE
+  chip held in a hand on the bench ("First readings"); first set at 0.5,
+  ESTIMATED, which the hand-held chip reached 6% of the time. **BIG SHAKE
   from 3 and the band's half height 3 are ESTIMATED**, to be set on the
   arm.
 - **Not yet in it:** the turn rates and the orientation, which are
@@ -1053,7 +1053,8 @@ BNO055 --I2C--> ESP32 --IMU lines--> flashlight_relay --> flashlight_driver --/s
 - Where on the arm it goes, and how its axes line up with the arm's.
 - The `VIB` readings a window beside reads of 3.4-7.2 ms (the piezo was
   not on the board).
-- Why the first run read 17 m/s^2 (below).
+- How long the chip's fusion takes to settle after its set-up: more than
+  5 s, once (below).
 - Whether the chip's calibration rises on the arm, and what that does to
   its level at rest.
 
@@ -1068,12 +1069,17 @@ acceleration with gravity "taken out" at a median of 17.0 m/s^2, means
 calibration 0, 0, 0 throughout. A mean that size held for 5 s is not
 motion, so the chip's own estimate of where gravity was must have been
 wrong. Its orientation at the end, w 0.975, was about 120 deg from the
-second run's, w 0.378 (arithmetic, from the quaternions). Whether the sensor was being moved,
-or the chip's fusion was still settling straight after its set-up, is not
-known: the user was not asked.
+second run's, w 0.378 (arithmetic, from the quaternions). The user,
+asked afterwards: "i was holding it the whole time, mostly steadily", in
+both runs. So that 120 deg was very likely the chip's estimate moving, not
+the sensor: its fusion was still settling through the first 5 s after its
+set-up. How long it takes is not measured. **Until it is, the first
+seconds after the board starts are suspect**: the driver sets the chip up
+at its first `IMU` after each start of the board, and the tile could say
+BIG SHAKE then.
 
-**The second, 10 s, very likely at rest** (each of the quaternion's four
-parts moved under 0.01 over the run):
+**The second, 10 s, held in the user's hand, mostly steadily** (each of
+the quaternion's four parts moved under 0.01 over the run):
 
 | | |
 |---|---|
