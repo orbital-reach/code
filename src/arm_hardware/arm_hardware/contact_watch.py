@@ -35,10 +35,16 @@ class BusWatcher:
 
     def __init__(self, host, port=BUS_PORT, log=None,
                  make_detector=ContactDetector,
-                 connect=socket.create_connection):
-        """Start watching (host, port). log(text) is told what happens."""
+                 connect=socket.create_connection, warn=None):
+        """
+        Start watching (host, port).
+
+        log(text) is told what happens; warn(text), log unless given, a
+        joint that has gone unreadable or come back (D-066).
+        """
         self.address = (host, port)
         self.log = log or (lambda _text: None)
+        self.warn = warn or self.log
         self.make_detector = make_detector
         self.connect = connect
         self.events = collections.deque()
@@ -107,3 +113,5 @@ class BusWatcher:
             for change in detector.feed(ms, data):
                 self.events.append(
                     Event(CHANGE, change, detector.measured_degrees()))
+            for note in detector.take_notes():
+                self.warn(note)

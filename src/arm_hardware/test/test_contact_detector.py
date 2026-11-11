@@ -239,3 +239,179 @@ def test_counts_convert_to_the_angles_the_board_reported(bus, cd, real):
     for servo, angle in measured.items():
         assert angle == pytest.approx(centideg[servo - 1] / 100.0,
                                       abs=bus.STEP_DEG / 2), servo
+
+
+# --- D-066: readings no servo gives, and a servo gone unreadable
+
+def _rounds(det, servos, n, ms=0.0, step=40.0):
+    """Feed n polls, each a reply from every servo named; return the changes."""
+    out = []
+    for i in range(n):
+        for s in servos:
+            out += det.feed(ms + i * step, status(s))
+    return out
+
+
+@pytest.mark.parametrize('packet', [
+    status(1, position=5000), status(1, current=2000)])
+def test_a_reading_no_servo_gives_is_left_out(cd, packet):
+    """A chance checksum pass is not a reading: not counted, not a streak."""
+    det = cd.ContactDetector()
+    assert _feed(det, packet, packet, packet, packet) == []
+    assert det.readings[1] == 0 and det.garbled[1] == 4
+
+
+def test_a_gap_no_servo_gives_is_left_out(cd):
+    """The live test's 202 deg: further from the goal than any push."""
+    det = cd.ContactDetector()
+    det.feed(0.0, goals(s1=2048))
+    far = 2048 + int(91.0 / (360.0 / 4096.0))
+    assert _feed(det, *[status(1, position=far)] * 4) == []
+    assert det.garbled[1] == 4 and det.readings[1] == 0
+
+
+def test_a_servo_that_stops_answering_is_said_once(cd):
+    """Twenty-five polls without joint 2: one note, and only one."""
+    det = cd.ContactDetector()
+    _rounds(det, (1, 2, 3, 6), 5)
+    assert det.take_notes() == []
+    # Servos 3 and 6 answer after 2 in each poll, so their replies in its
+    # last poll already count as one since: 23 more polls is 24.
+    _rounds(det, (1, 3, 6), cd.BLIND_POLLS - 2, ms=1000.0)
+    assert det.take_notes() == []
+    _rounds(det, (1, 3, 6), 1, ms=2000.0)
+    notes = det.take_notes()
+    assert len(notes) == 1 and notes[0].startswith('joint 2: no reading'), notes
+    _rounds(det, (1, 3, 6), 40, ms=3000.0)
+    assert det.take_notes() == []
+    assert det.unreadable == {2}
+
+
+def test_a_pause_in_polling_is_not_a_servo_lost(cd):
+    """The board polls only when a command goes out: a still arm is no loss."""
+    det = cd.ContactDetector()
+    _rounds(det, (1, 2, 3, 6), 5)
+    _rounds(det, (1, 2, 3, 6), 5, ms=60000.0)
+    assert det.take_notes() == [] and det.unreadable == set()
+
+
+def test_a_lone_reply_does_not_bring_a_servo_back(cd):
+    """Back only after BACK_READINGS in a row; one lucky reply is not."""
+    det = cd.ContactDetector()
+    _rounds(det, (1, 2, 3, 6), 2)
+    _rounds(det, (1, 3, 6), cd.BLIND_POLLS + 5, ms=1000.0)
+    det.take_notes()
+    det.feed(5000.0, status(2))
+    _rounds(det, (1, 3, 6), 10, ms=5100.0)
+    assert det.take_notes() == [] and 2 in det.unreadable
+    _rounds(det, (1, 2, 3, 6), cd.BACK_READINGS, ms=9000.0)
+    assert det.take_notes() == [
+        'joint 2 can be read again: contact detection sees it moving']
+    assert det.unreadable == set()
+
+
+def _replay_notes(cd, path):
+    det = cd.ContactDetector()
+    notes = []
+    with open(path) as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) == 3 and parts[0] == 'R':
+                det.feed(float(parts[1]), bytes.fromhex(parts[2]))
+                notes += det.take_notes()
+    return notes, det
+
+
+def test_no_recording_with_joint_2_answering_says_it_was_lost(cd):
+    """The drive, the probe runs and the hits: no note about any servo."""
+    for name in ('normal_drive_tap.log', 'contact_A_dry.txt',
+                 'contact_B_soft.txt', 'hits_tap.log'):
+        notes, det = _replay_notes(cd, _recording(name))
+        assert notes == [], (name, notes)
+        assert sum(det.garbled.values()) == 0, name
+
+
+def test_the_live_test_says_joint_2_was_lost_and_drops_its_chance_passes(cd):
+    """
+    The live test of 2026-10-13, which did not fire: joint 2 said lost, once.
+
+    Of its 27 replies that passed the checksum by chance, 16 are left out
+    as readings no servo gives; 11 look like readings and are kept.
+    """
+    notes, det = _replay_notes(cd, _recording('detector_live_tap.log'))
+    assert len(notes) == 1 and notes[0].startswith('joint 2: no reading'), \
+        notes
+    assert det.garbled[2] == 16 and det.readings[2] == 11, \
+        (dict(det.garbled), dict(det.readings))
+
+
+# --- D-066: the rest check
+
+SENT6 = [0.5, -20.0, -50.0, -21.0, 1.0, 3.0]
+
+
+def _off(joint, by):
+    read = list(SENT6)
+    read[joint - 1] += by
+    return read
+
+
+def test_rest_within_its_limits_says_nothing(cd):
+    """2.9 deg off on joint 2, read after read: inside CONTACT's 3."""
+    rest = cd.RestCheck()
+    assert [rest.feed(i, _off(2, -2.9), SENT6) for i in range(10)] == \
+        [None] * 10
+
+
+def test_one_rest_read_over_decides_nothing(cd):
+    """A single read 4 deg off, then back: nothing."""
+    rest = cd.RestCheck()
+    assert rest.feed(0, _off(2, 4.0), SENT6) is None
+    assert rest.feed(1, SENT6, SENT6) is None
+    assert rest.feed(2, _off(2, 4.0), SENT6) is None
+    assert rest.level == cd.NONE
+
+
+def test_rest_reads_over_make_contact_on_that_joint(cd):
+    """Two reads 4 deg short on joint 3: CONTACT, joint 3, why rest."""
+    rest = cd.RestCheck()
+    rest.feed(0, _off(3, -4.0), SENT6)
+    c = rest.feed(1, _off(3, -4.0), SENT6)
+    assert (c.level, c.servo, c.why, c.current) == (cd.CONTACT, 3, 'rest', 0)
+    assert c.gap_deg == pytest.approx(4.0)
+
+
+def test_rest_hard_and_its_clearing(cd):
+    """Seven deg is HARD; back within limits for two reads is NONE."""
+    rest = cd.RestCheck()
+    levels = [rest.feed(i, _off(5, 7.0), SENT6) for i in range(2)]
+    assert levels[0] is None and levels[1].level == cd.HARD
+    assert rest.feed(2, SENT6, SENT6) is None
+    assert rest.feed(3, SENT6, SENT6).level == cd.NONE
+
+
+def test_a_command_lets_a_rest_contact_go_but_not_a_hard(cd):
+    """
+    Moving again is the bus's to watch; teleop's hold after HARD is a move.
+
+    So moved() lets CONTACT go at once and leaves HARD for the next quiet
+    reads at rest.
+    """
+    rest = cd.RestCheck()
+    rest.feed(0, _off(1, 4.0), SENT6)
+    rest.feed(1, _off(1, 4.0), SENT6)
+    assert rest.moved(2).level == cd.NONE and rest.level == cd.NONE
+    rest.feed(3, _off(1, 8.0), SENT6)
+    rest.feed(4, _off(1, 8.0), SENT6)
+    assert rest.level == cd.HARD
+    assert rest.moved(5) is None and rest.level == cd.HARD
+
+
+def test_rest_reports_its_largest_gap_and_forgets_it(cd):
+    """What a live test reads back: the furthest, and which joint."""
+    rest = cd.RestCheck()
+    rest.feed(0, _off(4, 1.5), SENT6)
+    rest.feed(1, _off(2, -2.5), SENT6)
+    gap, joint = rest.take_largest()
+    assert joint == 2 and gap == pytest.approx(2.5)
+    assert rest.take_largest() == (0.0, None)

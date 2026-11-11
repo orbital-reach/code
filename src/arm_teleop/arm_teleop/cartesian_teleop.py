@@ -201,6 +201,11 @@ CONTACT_HARD = 'HARD'
 # rehearsal against a recording did exactly that, 86 deg on joint 1, before
 # this existed. Past it the halt still happens; only the hold is not sent.
 CONTACT_HOLD_MAX_JUMP = math.radians(10.0)
+# The `why` of a contact from mycobot_bridge's rest check (D-066), whose hold
+# is all six joints as the arm itself read them once stopped. That is where
+# the arm is, however far teleop's goal ran on past it, so the limit above
+# is not for it: a goal driven 20 deg into a wall is exactly the case.
+CONTACT_REST = 'rest'
 
 # Heading-lock states, and the target heading ELEVATION each asks for. These
 # are CLAUDE.md's GROUND_PARALLEL and GROUND_PERP presets, finally wired up.
@@ -2349,7 +2354,8 @@ class CartesianTeleop(Node):
                 and self.q_cmd is not None:
             jump = max(abs(float(hold[name]) - q)
                        for name, q in zip(self.joint_names, self.q_cmd))
-        if jump is not None and jump > CONTACT_HOLD_MAX_JUMP:
+        if (jump is not None and jump > CONTACT_HOLD_MAX_JUMP
+                and msg.why != CONTACT_REST):
             self.get_logger().error(
                 f'hard contact: its hold pose is {math.degrees(jump):.0f} deg '
                 'from the command, too far to be where the arm is - not '

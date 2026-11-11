@@ -61,9 +61,9 @@ import sys
 import threading
 import time
 
-from arm_hardware.contact_detector import CONTACT, HARD, NONE
-from arm_hardware.contact_watch import (BusWatcher, CHANGE, CONNECTED,
-                                        LOST)
+from arm_hardware.contact_detector import CONTACT, HARD, NONE, RestCheck
+from arm_hardware.contact_watch import (BUS_PORT, BusWatcher, CHANGE,
+                                        CONNECTED, LOST)
 # Imported rather than copied, and deliberately NOT refactored into a shared
 # module yet: mycobot_state_bridge is verified against the physical arm, and
 # moving its code while the arm was powered down would have meant shipping an
@@ -226,15 +226,21 @@ SETTLE_S = 0.6
 # CONTACT (D-036). The relay passes the servo bus on (scripts/jetson_relay.py,
 # port 9001) and contact_watch reads it on a thread of its own, so noticing
 # the arm pushing on something costs this node no read and no relay budget.
-# Each change of level goes out latched on CONTACT_TOPIC: OFF until the
-# stream is up and whenever it drops, NONE while it watches and sees nothing,
-# CONTACT and HARD as contact_detector decides. HARD carries the pose to
-# hold, the readable servos as measured, joints 4 and 5 as last sent, for
+# Each change of level goes out latched on CONTACT_TOPIC: OFF when nothing
+# watches, NONE while something watches and sees nothing, CONTACT and HARD
+# as contact_detector decides. HARD carries the pose to hold, for
 # cartesian_teleop to command so the servos stop pushing; it then stops
 # until STOP is pressed. Over serial, on the arm's own Jetson, there is no
-# stream and detection stays OFF.
+# stream.
+#
+# Two things watch (D-066): the servo bus while the arm moves (joints 1, 2,
+# 3 and 6, joint 2 only while its replies arrive; 4 and 5 as last sent in a
+# hold), and RestCheck once it has stopped, from this node's own reads at
+# rest (all six; see SETTLE_S). What goes out is the higher of the two. A
+# rest HARD's hold is all six as read.
 CONTACT_TOPIC = '/arm/contact'
 OFF = 'OFF'
+CONTACT_RANK = {OFF: -1, NONE: 0, CONTACT: 1, HARD: 2}
 CONTACT_HZ = 20.0
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                      reliability=ReliabilityPolicy.RELIABLE)
@@ -509,12 +515,14 @@ class MycobotBridge(Node):
         # gripper_teleop's percent_open assumes; flip it here if the arm
         # turns out to run the other way, rather than in teleop.
         self.declare_parameter('gripper_open_value', 100)
-        # The relay's servo-bus port, for contact detection; 0 switches it
-        # off. See CONTACT_TOPIC. OFF by default, the operator's decision of
-        # 2026-10-13 (D-036): joint 2 cannot be read while the arm moves, so
-        # a push it carries goes unseen. 9001 switches it back on, with the
-        # relay started with --bus-port 9001.
-        self.declare_parameter('contact_port', 0)
+        # The relay's servo-bus port, for contact detection while the arm
+        # moves; 0 switches it off. See CONTACT_TOPIC. Off from 2026-10-13
+        # (D-036: joint 2 cannot be read while the arm moves) and on again
+        # since D-066 (2026-11-10), with the rest check beside it.
+        self.declare_parameter('contact_port', BUS_PORT)
+        # The rest check (D-066): each joint's angle read at rest against
+        # where it was sent. False switches it off.
+        self.declare_parameter('rest_check', True)
 
         self.joint_names = list(
             self.get_parameter('joint_names').value or DEFAULT_JOINTS)
@@ -602,12 +610,21 @@ class MycobotBridge(Node):
 
         self.contact_pub = self.create_publisher(ArmContact, CONTACT_TOPIC,
                                                  LATCHED)
-        self.publish_contact(OFF)
+        self.rest = (RestCheck() if self.get_parameter('rest_check').value
+                     else None)
+        # What each watcher says now, (level, change, measured), and what
+        # went out last; see set_contact.
+        self.contact_from = {'bus': (OFF, None, None),
+                             'rest': (OFF if self.rest is None else NONE,
+                                      None, None)}
+        self.contact_shown = None
+        self.show_contact()
         self.watcher = None
         contact_port = int(self.get_parameter('contact_port').value)
         if self.relay_host and contact_port:
             self.watcher = BusWatcher(self.relay_host, contact_port,
-                                      log=self.get_logger().info)
+                                      log=self.get_logger().info,
+                                      warn=self.get_logger().warning)
             self.create_timer(1.0 / CONTACT_HZ, self.on_contact)
         else:
             self.get_logger().warning(
@@ -1222,6 +1239,10 @@ class MycobotBridge(Node):
         self.aimed_deg = aimed
         self.writes += 1
         self.last_write_time = time.monotonic()
+        if getattr(self, 'rest', None) is not None:
+            change = self.rest.moved(self.last_write_time * 1000.0)
+            if change is not None:
+                self.set_contact('rest', NONE, change)
         self.tr('write', started, 'sent', aimed[0], self.target_deg[0])
         # The path, not the led goal: RViz and the controller see where the
         # arm should be, which with the lead is also where it is.
@@ -1348,6 +1369,7 @@ class MycobotBridge(Node):
         self.measured_deg = list(degrees)
         msg = self.joint_state(degrees)
         self.pub.publish(msg)
+        self.check_rest(degrees)
         self.measured_pub.publish(msg)
         self.reads += 1
         self.report()
@@ -1375,8 +1397,54 @@ class MycobotBridge(Node):
                   self.gripper_retried,
                   'commanded' if self.gripper_live else 'NOT COMMANDED',
                   self.gripper_sent, self.gripper_shown)))
+        if getattr(self, 'rest', None) is not None:
+            gap, joint = self.rest.take_largest()
+            if joint is not None:
+                self.get_logger().info(
+                    'rest check: furthest from where it was sent, %s by '
+                    '%.2f deg' % (self.joint_names[joint - 1], gap))
         self.reads = self.writes = 0
         self.last_report = now
+
+    def check_rest(self, degrees):
+        """Feed one read at rest to the rest check (D-066), and say what it saw."""
+        if getattr(self, 'rest', None) is None or not self.have_command:
+            return
+        change = self.rest.feed(time.monotonic() * 1000.0, degrees,
+                                self.sent_deg)
+        if change is None:
+            return
+        self.set_contact('rest', change.level, change,
+                         {i + 1: d for i, d in enumerate(degrees)})
+        if change.level == NONE:
+            self.get_logger().info('the arm is where it was sent again '
+                                   '(the rest check)')
+            return
+        what = '%s %.1f deg from where it was sent' % (
+            self.joint_names[change.servo - 1], change.gap_deg)
+        if change.level == CONTACT:
+            self.get_logger().error(
+                'CONTACT - the arm has stopped short and is pushing on '
+                'something (%s, the rest check). It keeps going.' % what)
+        else:
+            self.get_logger().error(
+                'HARD CONTACT - the arm has stopped short and is pushing hard '
+                '(%s, the rest check). Teleop holds it where it is and stops '
+                'until STOP is pressed.' % what)
+
+    def set_contact(self, source, level, change=None, measured=None):
+        """Note what one watcher says, and publish if what goes out changes."""
+        self.contact_from[source] = (level, change, measured)
+        self.show_contact()
+
+    def show_contact(self):
+        """Publish the higher of the two watchers' levels, once per change."""
+        level, change, measured = max(
+            self.contact_from.values(), key=lambda s: CONTACT_RANK[s[0]])
+        if (level, change) == self.contact_shown:
+            return
+        self.contact_shown = (level, change)
+        self.publish_contact(level, change, measured)
 
     def publish_contact(self, level, change=None, measured=None):
         """Publish one ArmContact on CONTACT_TOPIC, latched."""
@@ -1399,12 +1467,12 @@ class MycobotBridge(Node):
         """Publish what the servo-bus watcher saw, and say it in the log."""
         for event in self.watcher.take():
             if event.kind == CONNECTED:
-                self.publish_contact(NONE)
+                self.set_contact('bus', NONE)
             elif event.kind == LOST:
-                self.publish_contact(OFF)
+                self.set_contact('bus', OFF)
             elif event.kind == CHANGE:
                 c = event.change
-                self.publish_contact(c.level, c, event.measured)
+                self.set_contact('bus', c.level, c, event.measured)
                 what = '%s: current %d, %s' % (
                     self.joint_names[c.servo - 1], c.current,
                     'gap -' if c.gap_deg is None

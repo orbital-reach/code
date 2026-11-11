@@ -1876,6 +1876,8 @@ SHUT DOWN's warning, like TURN ARM OFF's, says SWITCH TO REAL ARM first on
 the screen arm, since GO TO REST POSE there rests the arm on the screen.
 
 ### D-036 · The arm says when it hits something: a red notice, and a halt when hard
+*2026-11-10: **reopened by D-066**, which switches it back on with a rest
+check beside it. What follows is D-036 as it stood.*
 *2026-10-13. Built, rehearsed, run on the arm - and **switched OFF** the same
 evening by the operator: "lets keep collision detection off for now (or
 this kind anyway. i still like what we had before, with the invisible walls
@@ -3879,7 +3881,59 @@ magnet's or the door's answers on the shared link; or students reading a
 seismograph wrongly.
 
 ### D-066 · Collision detection back on: each joint's angle against where it was sent, moving and at rest
-*2026-11-10. Stub, claimed before the code. The user: "lets reimplement
-the collision detection thing based on encoder angle". Reopens D-036,
-which was switched off because joint 2 cannot be read while the arm
-moves.*
+*2026-11-10. Built and tested against the 2026-10-13 recordings and the
+suites; NOT yet built into `install/`, and not yet run on the arm. The
+user: "lets reimplement the collision detection thing based on encoder
+angle". Reopens D-036, which already compared each joint's angle with its
+goal (and its current) from the servo bus, and was switched off because
+joint 2's replies stop arriving intact once the arm is warm: a push it
+carried went unseen, and nothing said so. `docs/mycobot-hardware.md`
+section 14, "Back on, with a rest check".*
+
+**Decided:**
+- **D-036 goes back on as it was.** `mycobot_bridge`'s `contact_port` and
+  `scripts/jetson_relay.py`'s `--bus-port` default to 9001 again. Its
+  levels, the station's red `ARM_TOUCHING` and `ARM_HIT_HARD`, and
+  teleop's hold and stop on HARD are unchanged.
+- **A second watcher, the rest check.** From 0.6 s after the last command
+  (`SETTLE_S`) the bridge reads all six joints with `get_angles` at 15 Hz,
+  as it always has. A joint more than 3 deg from where it was sent, two
+  reads in a row, is CONTACT; more than 6 deg is HARD (both ESTIMATED, to
+  be set from the arm). It sees joint 2, which the board still answered at
+  rest while warm (2026-10-13: the bridge's `get_angles` had 0 bad reads
+  through the live test, and register reads 600 of 600), and joints 4 and
+  5, which the bus never gives. It sees nothing while the arm moves. Its `why` is `rest`.
+- **What goes out on `/arm/contact` is the higher of the two.** A new
+  command lets a rest CONTACT go, since the bus watches a moving arm. A
+  rest HARD stays until the arm reads close to where it was sent again,
+  because the first command after it is teleop's own hold.
+- **A rest HARD's hold is all six joints as read, and teleop commands it
+  however far its goal had run on.** Teleop's 10 deg guard is against
+  wrong bus readings; a goal driven 20 deg into a wall is exactly what the
+  rest check is for.
+- **Never blind without saying so:** the bridge's log warns when a watched
+  joint has given no reading while another gave 25, and says when it is
+  back, after 10 in a row. Counted in readings, not time: the board polls
+  only when a command goes out.
+- **A reading no servo gives is left out**: a position over 4095, a
+  current over 1000, or a gap over 90 deg.
+
+**Rejected:**
+- Reading `get_angles` while the arm moves: it freezes the link (D-036).
+- Counting a joint unreadable by time: in both probe recordings, whose
+  holds send nothing, it said joints 2, 3 and 6 lost (11 notes in each).
+- A rest HARD let go by the next command: that command is teleop's hold,
+  so the red notice would have lasted one tick.
+
+**Known limits:** the rest check sees a push only once the arm stops. An
+operator holding a key into something keeps the goal moving, and there is
+no rest read until they let go. For joint 2, warm, that is the only check.
+The rest limits are ESTIMATED; a heavy load may sag past 3 deg (not
+measured). The unreadable warning is in the bridge's log, not the
+station's.
+
+**What would overturn it:** false rest CONTACTs in ordinary driving, which
+point at per-joint limits from the bridge's "rest check: furthest" log
+lines; a firm push at rest that never reaches CONTACT; or joint 2 found
+readable on the bus when warm (the cold/warm test, still open), which
+would leave the rest check a backstop.

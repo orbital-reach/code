@@ -61,9 +61,9 @@ def arm(ros, urdf, bounds):
     node.destroy_node()
 
 
-def contact(arm, level, hold=HOLD, joint='joint2'):
+def contact(arm, level, hold=HOLD, joint='joint2', why='current'):
     """Deliver one /arm/contact message to the node."""
-    msg = ArmContact(level=level, joint=joint, why='current')
+    msg = ArmContact(level=level, joint=joint, why=why)
     if hold is not None:
         msg.hold_name = list(arm.node.joint_names)
         msg.hold_position = [float(v) for v in hold]
@@ -152,6 +152,20 @@ def test_a_hold_far_from_the_command_is_not_sent(arm):
     assert arm.node.halted
     assert len(arm.sent) == count
     assert arm.node.q_cmd == pytest.approx(before)
+
+
+def test_a_rest_hold_far_from_the_command_is_sent(arm):
+    """
+    The rest check's hold is where the arm read itself, once stopped (D-066).
+
+    A goal driven 20 deg on into a wall is the case it is for, so the 10 deg
+    guard against wrong bus readings does not refuse it.
+    """
+    far = list(arm.node.q_cmd)
+    far[1] += math.radians(20.0)
+    contact(arm, 'HARD', hold=far, why='rest')
+    assert arm.sent[-1] == pytest.approx(far)
+    assert arm.node.halted
 
 
 def test_a_hold_just_inside_the_limit_is_sent(arm):

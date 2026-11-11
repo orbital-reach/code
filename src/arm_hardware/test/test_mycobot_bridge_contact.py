@@ -67,7 +67,29 @@ def _bridge(mod, events):
     node.contact_pub = rec
     node.get_logger = rec.logger
     node.watcher = types.SimpleNamespace(take=lambda: list(events))
+    node.rest = None
+    node.contact_from = {'bus': ('OFF', None, None),
+                         'rest': ('OFF', None, None)}
+    node.contact_shown = None
     return node, rec
+
+
+def _rest_bridge(mod, events=()):
+    """Build a bridge with the rest check on, a command sent, at SENT."""
+    from arm_hardware.contact_detector import RestCheck
+    node, rec = _bridge(mod, events)
+    node.rest = RestCheck()
+    node.contact_from['rest'] = ('NONE', None, None)
+    node.have_command = True
+    node.show_contact()
+    rec.msgs.clear()
+    return node, rec
+
+
+def _off(joint, by):
+    read = list(SENT)
+    read[joint - 1] += by
+    return read
 
 
 def _change(mod, level, servo=1, why='current', current=9, gap_deg=1.5):
@@ -124,14 +146,74 @@ def test_the_hold_goes_through_the_bridges_sign_and_offset(mod, cw):
         pytest.approx(math.radians(-10.0 + 2.0))
 
 
-def test_contact_detection_is_off_by_default():
+def test_contact_detection_is_on_by_default():
     """
-    Contact detection stays off unless asked for.
+    Both watchers are on unless switched off (D-066).
 
-    The operator switched it off on 2026-10-13 (D-036): joint 2 cannot be
-    read while the arm moves, so a push it carries would go unseen.
-    contact_port 9001 turns it back on, with the relay's --bus-port 9001;
-    test_jetson_relay_bus.py pins the relay's half.
+    Off from 2026-10-13 (D-036), when joint 2 could not be read while the
+    arm moved; on again with the rest check beside the bus.
+    test_jetson_relay_bus.py pins the relay's half, --bus-port 9001.
     """
     source = (PKG / 'arm_hardware' / 'mycobot_bridge.py').read_text()
-    assert "self.declare_parameter('contact_port', 0)" in source
+    assert "self.declare_parameter('contact_port', BUS_PORT)" in source
+    assert "self.declare_parameter('rest_check', True)" in source
+
+
+def test_a_rest_contact_is_published_and_said_in_red(mod):
+    """Two reads 4 deg short on joint 2: CONTACT, why rest, no hold."""
+    node, rec = _rest_bridge(mod)
+    node.check_rest(_off(2, -4.0))
+    assert rec.msgs == []
+    node.check_rest(_off(2, -4.0))
+    (msg,) = rec.msgs
+    assert (msg.level, msg.joint, msg.why) == ('CONTACT', 'joint2', 'rest')
+    assert msg.gap == pytest.approx(math.radians(4.0))
+    assert list(msg.hold_name) == []
+    assert rec.lines[-1][0] == 'error' and 'rest check' in rec.lines[-1][1]
+
+
+def test_a_rest_hard_holds_all_six_as_read(mod):
+    """The rest check reads every joint, 4 and 5 too: all six as read."""
+    node, rec = _rest_bridge(mod)
+    read = _off(4, 9.0)
+    node.check_rest(read)
+    node.check_rest(read)
+    (msg,) = rec.msgs
+    assert msg.level == 'HARD' and msg.joint == 'joint4'
+    assert list(msg.hold_name) == JOINTS
+    assert list(msg.hold_position) == \
+        pytest.approx([math.radians(d) for d in read])
+
+
+def test_nothing_is_checked_before_a_command(mod):
+    """Before anything is sent, where it was sent means nothing."""
+    node, rec = _rest_bridge(mod)
+    node.have_command = False
+    for _ in range(5):
+        node.check_rest(_off(2, -20.0))
+    assert rec.msgs == []
+
+
+def test_the_higher_of_the_two_watchers_goes_out(mod, cw):
+    """
+    The bus says CONTACT, then the rest check HARD, then the rest check NONE.
+
+    Out go CONTACT, HARD, and CONTACT again: what the bus still says.
+    """
+    bus = cw.Event(cw.CHANGE, _change(mod, 'CONTACT'), {1: 2.0})
+    node, rec = _rest_bridge(mod, [bus])
+    node.on_contact()
+    node.check_rest(_off(3, 8.0))
+    node.check_rest(_off(3, 8.0))
+    node.check_rest(SENT)
+    node.check_rest(SENT)
+    assert [(m.level, m.why) for m in rec.msgs] == [
+        ('CONTACT', 'current'), ('HARD', 'rest'), ('CONTACT', 'current')]
+
+
+def test_a_lost_stream_does_not_hide_the_rest_check(mod, cw):
+    """With the rest check on, a dropped bus stream leaves NONE, not OFF."""
+    node, rec = _rest_bridge(mod, [cw.Event(cw.CONNECTED, None, None),
+                                   cw.Event(cw.LOST, None, None)])
+    node.on_contact()
+    assert [m.level for m in rec.msgs] == []

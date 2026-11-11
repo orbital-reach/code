@@ -172,7 +172,7 @@ def test_a_client_that_never_reads_cannot_block_the_relay(relay, stream):
         conn.close()
 
 
-def test_the_bus_port_is_off_by_default():
-    """Off since 2026-10-13 with contact detection (D-036); 9001 is on."""
+def test_the_bus_port_is_on_by_default():
+    """Off from 2026-10-13 (D-036), on again since D-066 (2026-11-10)."""
     source = RELAY.read_text()
-    assert "p.add_argument('--bus-port', type=int, default=0," in source
+    assert "p.add_argument('--bus-port', type=int, default=BUS_PORT," in source

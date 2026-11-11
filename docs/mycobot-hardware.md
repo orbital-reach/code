@@ -4113,3 +4113,71 @@ disassembled firmware, is in `gripper-handoff.md`,
    `contact_port` and the relay's `--bus-port` default to 0; 9001 for both
    turns it back on. If it is ever revisited: the cold/warm idle test of
    joint 2, and the front bytes of its damaged replies, are where to start.
+   **Done 2026-11-10 (D-066)**, below, with contact detection back on.
+
+### Back on, with a rest check (D-066, 2026-11-10)
+
+The user: "lets reimplement the collision detection thing based on encoder
+angle". D-036's gap rule already was that: the board's goal against each
+servo's position, from the bus. What was missing was joint 2 while warm,
+and any word that it was missing. Three changes, then the defaults back to
+9001:
+
+- **The rest check** (`contact_detector.RestCheck`, in `mycobot_bridge`'s
+  reads at rest): each of the six joints read by `get_angles`, from
+  `SETTLE_S` after the last command, against where it was sent. Over
+  3 deg two reads in a row is CONTACT, over 6 deg HARD, `why` `rest`
+  (ESTIMATED). What they have to clear: joint 1 comes to rest within
+  0.05-0.2 deg with the lead (2026-10-07), and after a drive joint 2 has
+  read 1.5 deg below where it was sent, joint 3 1 deg
+  (`flashlight.md` s11, Lessons). Every 5 s the bridge logs the furthest
+  any joint was, so a drive gives the real spread.
+- **A joint said unreadable**, a warning in the bridge's log, once another
+  joint has given 25 readings since its last; back after 10 with fewer
+  than 3 of another's between each.
+- **Readings no servo gives left out**: position over 4095, current over
+  1000, or a gap over 90 deg.
+
+**Replayed through the changed detector** (the recordings above, on the
+OptiPlex):
+
+| recording | readings, servos 1/2/3/6 | left out | unreadable notes | changes |
+|---|---|---|---|---|
+| normal drive | 6279 / 6262 / 6031 / 6117 (as before) | 0 | 0 | none |
+| probe run A, free | 103 / 13 / 95 / 105 | 0 | 0 | none |
+| probe run B, soft | 105 / 51 / 89 / 104 | 0 | 0 | none |
+| hits | 1951 / 1276 / 1859 / 1945 (as before) | 0 | 0 | CONTACT 70.17 s, HARD 70.69, NONE 71.57, as before |
+| live test | 2285 / 11 / 2207 / 2304 | joint 2: 16, joint 1: 2 | 1: joint 2, 2.5 s in, never back | none |
+
+The live test's 27 joint 2 replies that passed the checksum by chance are
+its 16 left out and 11 kept. The first version counted a joint lost by
+time (a second with no reading while others came): it gave 11 notes in
+each probe run, the first three at 4.0 s saying joints 2, 3 and 6 lost,
+where the probe's holds sent nothing and so nothing was polled; and it
+flapped on joint 2 in the hits (6 notes) and the live test (19). Not looked into:
+joint 2's 13 and 51 readings in the probe runs, against joint 1's 103 and
+105.
+
+**Tests**, from `src/`, snap env stripped: `arm_hardware` 335 passed,
+1 skipped, with its linters; `test_contact_detector.py` 28, 14 of them
+new, `test_mycobot_bridge_contact.py` 10, 5 new. `arm_teleop`'s
+`test_arm_contact.py` 9, 1 new (a rest hold 20 deg away is commanded),
+with `test_jetson_relay_bus.py` and the linters, 19 passed; the whole
+`arm_teleop` suite, 898 passed, 1 skipped. Five negative
+controls in a scratch copy laid out as the workspace (the first copy,
+without it, failed at collection: an error, not a catch), the unbroken
+copies first (38 and 9 passed), each caught: the left-out filter removed;
+one rest read enough; a command letting a rest HARD go; the bridge
+publishing the latest watcher rather than the higher; teleop's 10 deg
+guard applied to rest holds.
+
+**`scripts/jetson_relay.py` is run from the tree** (`arm_stack.sh`), so
+its new default was live on saving: the next relay started opens port
+9001. The installed bridge, until `arm_hardware` is built, has
+`contact_port` 0 and never connects to it, so nothing else changes.
+
+**Not done:** built into `install/`; run on the arm. The live test, once
+built: drive normally for a few minutes (the "rest check: furthest" lines
+give the spread), then press the gripper down onto something firm and
+stop (joint 2, the rest check), and drive sideways into something firm
+(joint 1, the bus). Approved like the others; the operator drives.
