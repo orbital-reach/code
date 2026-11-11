@@ -724,8 +724,8 @@ window, the power left after taking out the mean, which averages the
 converter's noise instead of reporting its extremes: ESTIMATED at about
 twice as sensitive as the swing, not measured.
 
-**C. The backup: a BNO055 on the same board.** The user has one (which
-breakout is not yet known). Bosch's 9-axis sensor, with its own fusion:
+**C. The backup: a BNO055 on the same board.** The user has one, Adafruit's
+breakout, its back printed "VIN 3-5V" (the user, 2026-11-10). Bosch's 9-axis sensor, with its own fusion:
 acceleration with gravity taken out, turn rates, and its orientation, at up
 to 100 Hz (from memory of Bosch's and Adafruit's pages, not re-read). It
 measures the motion itself, including the slow shake the piezo cannot, and
@@ -733,9 +733,10 @@ how the head is tilted.
 
 - Wiring: VIN, GND, SDA to **D21**, SCL to **D22**, the ESP32's usual I2C
   pair. Both are free: the board uses 25, 26, 27, 33 and 34 (the
-  firmware's pin constants, read). The supply depends on the breakout
-  (Adafruit's takes 3-5 V; a bare module may want 3.3 V): check it before
-  wiring. Address 0x28 or 0x29, by its ADR pin.
+  firmware's pin constants, read). VIN from the ESP32's **3V3**
+  pin, not its VIN: at 3.3 V nothing on the bus can be above what the
+  ESP32's pins take, whatever the breakout's pull-ups are tied to (its
+  schematic not read). Address 0x28 with ADR left open, 0x29 with it high.
 - Firmware: `IMU <ms>`, kept running like VIB: every 10 ms
   `IMU <ax> <ay> <az> <gx> <gy> <gz>`, acceleration in mm/s^2 and turn
   rates in mdeg/s, the orientation less often. A known risk, from memory:
