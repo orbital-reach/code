@@ -63,11 +63,13 @@ FOUR MODES, ONE NODE
                  way round the enclosure when the straight line hits it.
                  /arm_teleop/set_home makes where the arm is now the home
                  pose (D-044): _set_home_here.
-    PARK         HOME, then one slow straight line into park_positions, a
-                 resting pose that survives a power cut. Only that line runs
-                 without the body guard. Unset park_positions: PARK does
-                 nothing. See _tick_park. /arm_teleop/set_park makes where
-                 the arm is now the park pose (D-035): _set_park_here.
+    PARK         the tool to rest first (jaws closed, magnet off, the
+                 lidar's cloud paused: TOOL_REST_TOPIC), then HOME, then one
+                 slow straight line into park_positions, a resting pose
+                 that survives a power cut. Only that line runs without the
+                 body guard. Unset park_positions: PARK does nothing. See
+                 _tick_park. /arm_teleop/set_park makes where the arm is now
+                 the park pose (D-035): _set_park_here.
     SCAN         the lidar's automatic scan (D-054): stand the arm up, then
                  turn joint 5 in steps, holding still at each so the lidar
                  gets its scans. Only with the lidar on the flange. See
@@ -273,6 +275,34 @@ GOAL_REACHED = 1e-9
 # a rounding error means the descent would start somewhere it was never
 # rehearsed from, and it refuses instead.
 PARK_START_TOLERANCE = 1e-6
+
+# PARK puts the fitted tool to rest before the arm moves (D-035 amended).
+# The operator, 2026-11-11: "when the arm goes to its rest pose, can we make
+# the claw grippers (flexible and adaptive) close first? the magnet obviously
+# should go off, and lidar should stop sending data". So PARK's first live
+# tick asks on TOOL_REST_TOPIC, and each tool's own node puts its tool to
+# rest: gripper_teleop closes the jaws, magnet_teleop switches the magnet
+# off, lidar_teleop pauses the cloud (the operator's choice of "stop
+# sending data", the same day). Only the jaws take time, so only with jaws
+# fitted (JAWS_JOINT in the description) does the arm wait, for
+# gripper_teleop's answer on TOOL_RESTED_TOPIC. Both topics are volatile: a
+# request replayed to a restarted node would close jaws nobody asked to.
+TOOL_REST_TOPIC = '/arm_teleop/tool_rest'
+TOOL_RESTED_TOPIC = '/arm_teleop/tool_rested'
+# The joint whose presence means jaws are fitted: gripper_teleop's default
+# `joint`, and both claws have it.
+JAWS_JOINT = 'gripper_joint'
+# s - the longest PARK waits for the jaws before going on without them,
+# with a warning. A full stroke's command takes 1.1-1.6 s (each claw's URDF
+# velocity at gripper_teleop's speed_share: Gazebo's 0.6, the real arm's
+# 0.8; computed 2026-11-11), and gripper_teleop answers REST_SETTLE_S after
+# it. No answer in time means no gripper_teleop, no /joint_states for it,
+# or the operator's own OPEN or CLOSE holding the jaws.
+JAWS_WAIT_S = 3.0
+# s - how often the request goes again while the arm waits for the jaws.
+# A halt cancels their close, as it cancels any (gripper_teleop), and
+# stops these ticks: the first request after it closes them again.
+TOOL_REST_RESEND_S = 0.5
 
 # SET REST POSE (D-035, /arm_teleop/set_park): what it answers on
 # /arm_teleop/park_result. One word each; the station says them in words.
@@ -1594,6 +1624,8 @@ class CartesianTeleop(Node):
                            else f'home_positions_{self.end_effector}')
 
         robot = URDF.from_xml_string(urdf_xml)
+        # Jaws for PARK to close before the arm moves (TOOL_REST_TOPIC).
+        self.has_jaws = any(j.name == JAWS_JOINT for j in robot.joints)
         (self.chain, self.joint_names, urdf_limits,
          velocities) = build_chain(robot, base, tip)
         # Never command a joint onto its URDF stop - see JOINT_LIMIT_MARGIN.
@@ -1812,6 +1844,11 @@ class CartesianTeleop(Node):
         self.home_valid = None       # the predicate the path was planned with
         self.home_plan_ticks = 0
         self.park_descending = False  # PARK: HOME leg done, on the line in
+        # PARK's first step (_rest_tool): the live ticks spent on it, whether
+        # gripper_teleop has said the jaws are closed, and whether it is done.
+        self.park_rest_ticks = 0
+        self.park_jaws_closed = False
+        self.park_tool_rested = False
         # SCAN (D-054): every pose it stops at, as (q, hold), the next one's
         # index, where it is with that one (SCAN_PLANNING...), ticks spent
         # there, and the planner and waypoints of the way to the first.
@@ -1910,6 +1947,10 @@ class CartesianTeleop(Node):
         # SET HOME (D-044): the same, for HOME's pose.
         self.create_subscription(Empty, '/arm_teleop/set_home',
                                  self._on_set_home, 10)
+        # gripper_teleop's answer to PARK's TOOL_REST_TOPIC: the jaws are
+        # closed. Volatile, as the request is.
+        self.create_subscription(Empty, TOOL_RESTED_TOPIC,
+                                 self._on_tool_rested, 10)
         # Hard contact (D-036). VOLATILE, though the bridge latches it: a
         # restarted node must not act on a HARD from before it started, and
         # command a hold pose the arm may long since have left.
@@ -1979,6 +2020,8 @@ class CartesianTeleop(Node):
         # state: volatile, so a late listener is never told an old one.
         self.park_result_pub = self.create_publisher(
             String, '/arm_teleop/park_result', 10)
+        # PARK's request that the fitted tool be put to rest (_rest_tool).
+        self.tool_rest_pub = self.create_publisher(Empty, TOOL_REST_TOPIC, 10)
         # What SET HOME came to, one of HOME_RESULTS, the same way (D-044).
         self.home_result_pub = self.create_publisher(
             String, '/arm_teleop/home_result', 10)
@@ -2335,6 +2378,10 @@ class CartesianTeleop(Node):
         # that this same PARK completed.
         self.home_planner = self.home_path = self.home_valid = None
         self.park_descending = False
+        # And the tool's rest: every PARK asks again, from its first tick.
+        self.park_rest_ticks = 0
+        self.park_jaws_closed = False
+        self.park_tool_rested = False
         # And a SCAN: _start_scan fills it in again after entering.
         self.scan_stops = []
         self.scan_phase = None
@@ -3386,9 +3433,10 @@ class CartesianTeleop(Node):
 
     def _tick_park(self):
         """
-        PARK: HOME first, then one slow straight line into park_positions.
+        PARK: the tool to rest, then HOME, then one slow straight line into park_positions.
 
-        HOME is guarded as ever; the body guard is off for that line alone.
+        The tool first (_rest_tool): with jaws fitted the arm holds still
+        until they have closed. HOME is guarded as ever; the body guard is off for that line alone.
         The park pose is a resting pose the arm survives a power cut in,
         or the operator's own from SET REST POSE (_set_park_here). On
         the real myCobot it lies OUTSIDE the body guard - link5 5.4 cm under
@@ -3401,6 +3449,8 @@ class CartesianTeleop(Node):
         of a box stays in the box. At SLOW's step whatever the speed level,
         and interruptible like HOME: p again, SPACE or TAB.
         """
+        if not self.park_tool_rested and not self._rest_tool():
+            return
         if not self.park_descending:
             if not self._step_home():
                 return
@@ -3422,6 +3472,37 @@ class CartesianTeleop(Node):
             return
         slow = [s * SPEED_SHARES[SPEED_SLOW] for s in self.full_step]
         self._accept(step_toward(self.q_cmd, self.park_q, slow))
+
+    def _rest_tool(self):
+        """
+        Put the fitted tool to rest, PARK's first step. True once the arm may move.
+
+        Asks on TOOL_REST_TOPIC at PARK's first live tick, and every
+        TOOL_REST_RESEND_S after while it waits. Without jaws that is all,
+        and the arm moves on the same tick: magnet_teleop and lidar_teleop
+        act on the one request. With jaws the arm holds still until
+        gripper_teleop says they are closed, or JAWS_WAIT_S of live ticks
+        have gone by. A halt stops the ticks, so it stops that clock too.
+        """
+        resend = max(1, round(TOOL_REST_RESEND_S * TICK_RATE_HZ))
+        if self.park_rest_ticks % resend == 0:
+            self.tool_rest_pub.publish(Empty())
+        self.park_rest_ticks += 1
+        if self.has_jaws and not self.park_jaws_closed:
+            if self.park_rest_ticks < JAWS_WAIT_S * TICK_RATE_HZ:
+                return False
+            self.get_logger().warn(
+                f'PARK: the jaws did not say they had closed within '
+                f'{JAWS_WAIT_S:g} s; going to the rest pose as they are.')
+        elif self.has_jaws:
+            self.get_logger().info('PARK: jaws closed; going to the rest pose')
+        self.park_tool_rested = True
+        return True
+
+    def _on_tool_rested(self, _msg):
+        """gripper_teleop: the jaws PARK asked to close are closed."""
+        if self.mode == MODE_PARK and not self.park_tool_rested:
+            self.park_jaws_closed = True
 
     def _advance_home_plan(self):
         """

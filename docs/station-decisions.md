@@ -1899,6 +1899,40 @@ SET HOME) instead of the mock's start pose (`initial_positions.yaml`). And
 SHUT DOWN's warning, like TURN ARM OFF's, says SWITCH TO REAL ARM first on
 the screen arm, since GO TO REST POSE there rests the arm on the screen.
 
+**Changed 2026-11-11, by the operator: the tool rests first.** "when the arm
+goes to its rest pose, can we make the claw grippers (flexible and adaptive)
+close first? the magnet obviously should go off, and lidar should stop
+sending data". PARK now begins by asking on `/arm_teleop/tool_rest`
+(`std_msgs/Empty`, volatile), and each tool's own node puts its tool to
+rest: `gripper_teleop` closes the jaws fully, `magnet_teleop` switches the
+magnet off, `lidar_teleop` pauses the cloud. With jaws fitted (a
+`gripper_joint` in the description) the arm holds still until
+`gripper_teleop` answers on `/arm_teleop/tool_rested`, 0.2 s after its
+command reaches closed (the flexible gripper's jaws trail their command by
+0.13-0.2 s, `gripper-handoff.md`; the adaptive's are not measured), or
+until 3 s have gone by, when it goes on with a warning. A full close's
+command takes 1.1-1.6 s, computed from each claw's URDF speed at
+`gripper_teleop`'s speed_share. Without jaws the arm sets off on the same
+tick. A halt stops that 3 s clock and cancels the close, as it cancels any;
+teleop asks again every 0.5 s while it waits, so the jaws close once the
+halt is let go. Asked whether "stop sending data" meant pausing the cloud
+or stopping the lidar itself, the operator chose the pause: the cloud keeps
+what it has and adds nothing, so the scans from the rest pose, looking at
+the table, are not kept; the lidar spins on, and the live slice and beams
+still show. The magnet goes off before the arm moves, not at the rest pose,
+so a part it holds drops where the operator left it rather than under the
+arm. Tested in `test_park_tool_rest.py`, one test wiring a real
+`gripper_teleop` to teleop over the two topics, and in the three tool
+nodes' own test files; eight mutations on a scratch copy were each caught.
+Not yet run on the real arm, nor seen from the icon.
+
+Rejected for it: the tool nodes acting on `/arm_teleop/mode` turning
+`PARK`, which needs no new topic but replays to a restarted node, and is
+not a moment; teleop sending `/arm_teleop/gripper_command`'s words, where
+`close` is the magnet's ON, so teleop would have to know each tool's rest;
+and a fixed wait in teleop, where `gripper_teleop` knows when its own
+command has arrived and the two claws' strokes differ.
+
 ### D-036 · The arm says when it hits something: a red notice, and a halt when hard
 *2026-11-10: **reopened by D-066**, which switches it back on with a rest
 check beside it. What follows is D-036 as it stood.*

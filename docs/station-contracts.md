@@ -83,6 +83,12 @@ ARM VIEW's SCAN THE ROOM presses it, and no scheme draws it.
 `/joy` **button 18** is `park` (since 2026-10-12): HOME, then one slow line into
 the real arm's resting pose. No scheme draws it; the station presses it before
 switching the arm off. `joy_contract.yaml` is the authority for every index.
+**Since 2026-11-11** (D-035 amended) PARK puts the tool to rest first: jaws
+closed, magnet off, the lidar's cloud paused, asked of each tool's node on
+`/arm_teleop/tool_rest` and, for jaws, waited for on `/arm_teleop/tool_rested`
+(both `std_msgs/Empty`, volatile; `arm_teleop_README.md` has them). And since
+D-043 (2026-10-20) TURN ARM OFF no longer presses it: the station's GO TO
+REST POSE does.
 
 Assisted mode's `/joy` indices (D-053, `docs/assisted-mode.md` s6): **button
 3** = manual/assisted (into ASSIST, or pause it), **button 4** = the waypoint

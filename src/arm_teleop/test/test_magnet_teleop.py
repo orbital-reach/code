@@ -187,3 +187,16 @@ def test_assisted_close_is_on_and_open_is_off(magnet):
     magnet.node._on_command(String(data=GRIP_OPEN))
     magnet.node._on_command(String(data='squeeze'))
     assert magnet.sent == [True, False]
+
+
+def test_park_switches_it_off(magnet):
+    """D-035 amended, 2026-11-11: OFF before the arm moves to its rest pose."""
+    from arm_teleop.cartesian_teleop import TOOL_REST_TOPIC
+    from std_msgs.msg import Empty
+    assert TOOL_REST_TOPIC in {s.topic_name for s in magnet.node.subscriptions}
+    magnet.step = 0.1
+    magnet.click(-1.0)                    # ON
+    magnet.node._on_rest(Empty())         # OFF
+    magnet.click(-1.0)                    # ON again: OFF came between, no REVERSE
+    assert magnet.sent == [True, False, True]
+    assert magnet.reversed == []

@@ -446,6 +446,10 @@ Once more on 2026-11-10 (the enclosure session), stopped before writing
 draft, its old and new the same, `    # reaches no wall and not the
 ceiling`, typed as a line of its own where the file has it at the end of
 a longer one. A wrap the file did not have, once more.
+Once more on 2026-11-11 (the tool-rest session), stopped before writing,
+`git diff --stat` showing only the file written earlier:
+`self._cancel_rest()` expected 6 in `gripper_teleop.py` and there 5, a
+plain miscount.
 Twice more on 2026-11-11 (the one Forward and back session), in one
 gate, stopped before writing (`git diff --stat` empty): `'closer' not in
 t`, to prove the old keyword gone from `test_assist.py`, fired on a kept

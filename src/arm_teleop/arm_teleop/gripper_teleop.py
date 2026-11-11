@@ -20,6 +20,13 @@ Two controls, both appended to the /joy contract (arm_teleop_README.md):
                               speed proportional to the deflection - a
                               gamepad trigger. Overrides a toggle in flight.
 
+And PARK (cartesian_teleop, D-035 amended 2026-11-11) closes them before
+the arm moves: it asks on TOOL_REST_TOPIC, they close fully, as a toggle
+does, and once they are there (and REST_SETTLE_S after) this answers on
+TOOL_RESTED_TOPIC, which is what PARK waits for. A halt, a toggle, a hold or
+assisted mode's own command cancels the answer, as each cancels the other's
+stroke; PARK asks again while it waits.
+
 Why not button 5, "grasp": that stays reserved for the assisted-mode
 sequencer's grasp STEP, which will want to decide for itself when to close.
 Same precedent as button 3, which JOINT_EDIT and HEAD also stayed off.
@@ -57,13 +64,14 @@ from arm_teleop.cartesian_teleop import (DEFAULT_JOINT_VELOCITY, GOAL_REACHED,
                                          JOINT_LIMIT_MARGIN,
                                          JOINT_SPEED_HEADROOM,
                                          JOINT_STATE_TIMEOUT, JOY_STALE_TIMEOUT,
-                                         TICK_RATE_HZ)
+                                         TICK_RATE_HZ, TOOL_REST_TOPIC,
+                                         TOOL_RESTED_TOPIC)
 from rcl_interfaces.msg import SetParametersResult
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from sensor_msgs.msg import JointState, Joy
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Empty, String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from urdf_parser_py.urdf import URDF
 
@@ -71,6 +79,11 @@ from urdf_parser_py.urdf import URDF
 # that these are taken, so they are not handed out twice.
 BUTTON_GRIPPER_TOGGLE = 14   # f
 AXIS_GRIPPER = 9             # r opens (+), v closes (-)
+# s - how long after the command reaches closed this tells PARK the jaws
+# are closed. The real flexible gripper's jaws trail every command by
+# 0.13-0.2 s (MEASURED 2026-10-13, docs/gripper-handoff.md, "The jaws, read
+# while they move"); the adaptive gripper's are not measured.
+REST_SETTLE_S = 0.2
 
 
 def gripper_joint_limits(robot, name):
@@ -132,6 +145,10 @@ class GripperTeleop(Node):
         self.holding = False       # whether the hold axis moved them last tick
         self.axis = 0.0
         self.halted = False
+        # PARK's close (TOOL_REST_TOPIC): whether one is under way, and the
+        # ticks left before the answer, once the command is closed.
+        self.resting = False
+        self.rest_settle = None
         self.prev_buttons = []
         self.last_joy_time = None
         self.last_js_time = None
@@ -154,6 +171,10 @@ class GripperTeleop(Node):
         # and volatile: one decision each, and never replayed to a restart.
         self.create_subscription(String, GRIPPER_COMMAND_TOPIC,
                                  self._on_command, 10)
+        # PARK (cartesian_teleop): close before the arm moves, and say when.
+        # Volatile both ways, for the same reason as the line above.
+        self.create_subscription(Empty, TOOL_REST_TOPIC, self._on_rest, 10)
+        self.rested_pub = self.create_publisher(Empty, TOOL_RESTED_TOPIC, 10)
 
         self.dt = 1.0 / TICK_RATE_HZ
         self.create_timer(self.dt, self._tick)
@@ -222,6 +243,7 @@ class GripperTeleop(Node):
             # cartesian_teleop drops a pending ring drag.
             self.goal = None
             self.holding = False
+            self._cancel_rest()
 
     # ---- control ----------------------------------------------------------
 
@@ -251,15 +273,32 @@ class GripperTeleop(Node):
             return
         if self.goal is None and not self.holding:
             self._reseed()
+        self._cancel_rest()
         self.goal = self.open if word == GRIP_OPEN else self.closed
         self.get_logger().info(f'gripper {"opening" if word == GRIP_OPEN else "closing"} '
                                '(assisted)')
+
+    def _on_rest(self, _msg):
+        """PARK: close fully, and answer once the jaws are closed."""
+        if self.halted or self.g_cmd is None or self.resting:
+            return
+        if self.goal is None and not self.holding:
+            self._reseed()
+        self.goal = self.closed
+        self.resting = True
+        self.get_logger().info('gripper closing (rest pose)')
+
+    def _cancel_rest(self):
+        """Something else now decides where the jaws go: no answer to PARK."""
+        self.resting = False
+        self.rest_settle = None
 
     def _toggle(self):
         if self.halted or self.g_cmd is None:
             return
         if self.goal is None and not self.holding:
             self._reseed()
+        self._cancel_rest()
         # Judge by where the jaws are HEADING, so a press mid-stroke
         # reverses them rather than repeating the stroke already under way.
         aim = self.goal if self.goal is not None else self.g_cmd
@@ -278,6 +317,12 @@ class GripperTeleop(Node):
         js_age = self._age(self.last_js_time)
         if js_age is None or js_age > JOINT_STATE_TIMEOUT:
             return
+        if self.rest_settle is not None:
+            self.rest_settle -= 1
+            if self.rest_settle <= 0:
+                self._cancel_rest()
+                self.rested_pub.publish(Empty())
+                self.get_logger().info('gripper closed for the rest pose')
 
         joy_age = self._age(self.last_joy_time)
         axis = self.axis if joy_age is not None and joy_age <= JOY_STALE_TIMEOUT else 0.0
@@ -288,6 +333,7 @@ class GripperTeleop(Node):
                 self._reseed()
             self.holding = True
             self.goal = None                  # the hold overrides a toggle
+            self._cancel_rest()               # and PARK's close
             target = self.open if axis > 0.0 else self.closed
             if (target - self.g_cmd) * axis <= 0.0:
                 # Already at or past that end. The jaws start AT `open` (the
@@ -315,6 +361,8 @@ class GripperTeleop(Node):
             self.goal = None
             self.get_logger().info(
                 'gripper open' if self.g_cmd == self.open else 'gripper closed')
+            if self.resting and self.rest_settle is None:
+                self.rest_settle = max(1, round(REST_SETTLE_S * TICK_RATE_HZ))
 
     def _publish(self, position):
         msg = JointTrajectory()

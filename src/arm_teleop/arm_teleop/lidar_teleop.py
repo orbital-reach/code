@@ -21,20 +21,28 @@ buttons hold the axis while pressed, so each is pressed once (axis_push.py).
 cloud_builder starts paused since 2026-11-05 (docs/lidar.md s12), so
 nothing goes into the cloud until a CLOSE, a toggle or SCAN THE ROOM.
 
+PARK (cartesian_teleop's TOOL_REST_TOPIC, D-035 amended 2026-11-11)
+pauses it before the arm moves, so the scans the lidar takes from the rest
+pose, looking at the table, are not kept. The operator asked that the
+lidar "stop sending data" there, and chose this over stopping the lidar
+itself: the live slice and the beams go on.
+
 A halt changes nothing here: recording moves nothing.
 """
 from arm_teleop.axis_push import AxisPushes, CLOSE, OPEN
+from arm_teleop.cartesian_teleop import TOOL_REST_TOPIC
 from arm_teleop.gripper_teleop import AXIS_GRIPPER, BUTTON_GRIPPER_TOGGLE
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from sensor_msgs.msg import Joy
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, Empty
 
-# cartesian_teleop's SCAN (D-054). Named here rather than imported, because
-# that module brings KDL and the URDF parser with it; test_lidar_teleop.py
-# holds the two, and the contract, together.
+# cartesian_teleop's SCAN (D-054), named here as well; test_lidar_teleop.py
+# holds the two, and the contract, together. (This was once kept from
+# importing cartesian_teleop, for its KDL and URDF parser, but the
+# gripper_teleop import above has always brought it in.)
 BUTTON_LIDAR_SCAN = 22
 
 RECORD_TOPIC = '/lidar/cloud/record'
@@ -53,6 +61,8 @@ class LidarTeleop(Node):
                                  qos_profile_sensor_data)
         self.create_subscription(Bool, RECORDING_TOPIC, self._on_recording,
                                  latched)
+        # PARK: pause before the arm moves. Volatile: a request.
+        self.create_subscription(Empty, TOOL_REST_TOPIC, self._on_rest, 10)
         self.reported = None        # what cloud_builder last said, or None
         self.axis = AxisPushes()
         self.prev_buttons = []
@@ -88,6 +98,10 @@ class LidarTeleop(Node):
             self._send(True)
         elif push == OPEN:
             self._send(False)
+
+    def _on_rest(self, _msg):
+        """PARK: pause, before the arm moves."""
+        self._send(False)
 
     def _send(self, record: bool):
         self.record_pub.publish(Bool(data=record))

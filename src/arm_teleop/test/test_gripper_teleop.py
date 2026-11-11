@@ -377,3 +377,81 @@ def test_assisted_commands_obey_halt_and_refuse_other_words(gripper):
     assert gripper.node.goal is None
     gripper.run(20)
     assert gripper.sent == []
+
+
+# --- PARK's close (D-035 amended, 2026-11-11) ------------------------------
+
+def _rest(gripper):
+    from std_msgs.msg import Empty
+    gripper.node._on_rest(Empty())
+
+
+def _answers(gripper):
+    answers = []
+    gripper.node.rested_pub.publish = lambda msg: answers.append(len(gripper.sent))
+    return answers
+
+
+def _settle_ticks():
+    from arm_teleop.gripper_teleop import REST_SETTLE_S
+    return round(REST_SETTLE_S * TICK_RATE_HZ)
+
+
+def test_park_closes_the_jaws_and_answers_once_settle_after(gripper):
+    """A full stroke, as a toggle's; the answer REST_SETTLE_S after the command arrives."""
+    answers = _answers(gripper)
+    _rest(gripper)
+    gripper.run(5)
+    _rest(gripper)                       # PARK asks again while it waits
+    assert gripper.settle()[-1] == pytest.approx(gripper.node.closed)
+    gripper.run(_settle_ticks() - 1)
+    assert answers == []
+    gripper.run(1)
+    assert len(answers) == 1
+    gripper.run(50)
+    assert len(answers) == 1, 'answered more than once'
+
+
+def test_park_with_the_jaws_already_closed_answers_without_moving_them(gripper):
+    answers = _answers(gripper)
+    gripper.press()
+    gripper.settle()
+    gripper.run(1)                       # the plant reads the last step too
+    count = len(gripper.sent)
+    _rest(gripper)
+    gripper.run(_settle_ticks() + 1)
+    assert len(answers) == 1
+    assert len(gripper.sent) == count
+
+
+def test_a_halt_cancels_parks_close_and_the_next_ask_closes_them(gripper):
+    answers = _answers(gripper)
+    _rest(gripper)
+    gripper.run(5)
+    gripper.node._on_halted(Bool(data=True))
+    gripper.node._on_halted(Bool(data=False))
+    gripper.run(200)
+    assert answers == []
+    assert gripper.node.g_cmd > gripper.node.closed
+    _rest(gripper)
+    gripper.settle()
+    gripper.run(_settle_ticks())
+    assert len(answers) == 1
+
+
+def test_the_operators_own_controls_cancel_the_answer(gripper):
+    """A toggle or a hold decides where the jaws go; PARK's next ask is answered."""
+    answers = _answers(gripper)
+    _rest(gripper)
+    gripper.run(5)
+    gripper.press()                      # reverses them, open again
+    gripper.settle()
+    gripper.run(50)
+    _rest(gripper)
+    gripper.run(5)
+    gripper.run(200, axis=-1.0)          # the hold closes them, its own way
+    gripper.run(50)
+    assert answers == []
+    _rest(gripper)
+    gripper.run(_settle_ticks() + 1)
+    assert len(answers) == 1

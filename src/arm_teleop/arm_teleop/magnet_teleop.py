@@ -40,18 +40,22 @@ Rules, following gripper_teleop's where a magnet has the same question:
   - the toggle flips what the ESP32 last REPORTED (/magnet/state), and only
     falls back to this node's last command before any report has come.
   - stale /joy needs no rule: nothing here is a rate that could latch.
+  - PARK (cartesian_teleop's TOOL_REST_TOPIC, D-035 amended 2026-11-11)
+    switches it OFF before the arm moves, so whatever it holds drops where
+    the operator left it, not under the arm at the rest pose.
 """
 import time
 
 from arm_teleop.assist import GRIP_CLOSE, GRIP_OPEN, GRIPPER_COMMAND_TOPIC
 from arm_teleop.axis_push import AxisPushes, CLOSE, OPEN
+from arm_teleop.cartesian_teleop import TOOL_REST_TOPIC
 from arm_teleop.gripper_teleop import AXIS_GRIPPER, BUTTON_GRIPPER_TOGGLE
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from sensor_msgs.msg import Joy
-from std_msgs.msg import Bool, Float32, String
+from std_msgs.msg import Bool, Empty, Float32, String
 
 # Two pushes to close this close together reverse the magnet (D-059): the
 # usual desktop double-click time, ESTIMATED to suit a child's double press.
@@ -81,6 +85,8 @@ class MagnetTeleop(Node):
         # Assisted mode's grasp step (D-053), as gripper_teleop takes it:
         # 'close' is the magnet ON, 'open' OFF.
         self.create_subscription(String, GRIPPER_COMMAND_TOPIC, self._on_command, 10)
+        # PARK: OFF before the arm moves. Volatile, as the line above.
+        self.create_subscription(Empty, TOOL_REST_TOPIC, self._on_rest, 10)
         self.declare_parameter('double_click_s', DOUBLE_CLICK_S)
         self.declare_parameter('reverse_s', REVERSE_S)
         self.reverse_pub = self.create_publisher(Float32, REVERSE_TOPIC, 10)
@@ -147,6 +153,11 @@ class MagnetTeleop(Node):
     def _on_command(self, msg: String):
         if msg.data in (GRIP_CLOSE, GRIP_OPEN):
             self._send(msg.data == GRIP_CLOSE)
+
+    def _on_rest(self, _msg):
+        """PARK: OFF, before the arm moves."""
+        self.last_close = None
+        self._send(False)
 
     def _send(self, on):
         if self.halted:

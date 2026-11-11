@@ -50,7 +50,7 @@ where the basis swivels with the tool:
 | 15    | speed_slow                        | `7`      |
 | 16    | speed_normal (every start is normal) | `8`   |
 | 17    | speed_fast                        | `9`      |
-| 18    | park (HOME, then the slow line into `park_positions`; press again to cancel) | `p` |
+| 18    | park (the tool to rest, then HOME, then the slow line into `park_positions`; press again to cancel) | `p` |
 | 19    | speed_fastest (one past Fast, 2026-10-28) | `-` |
 | 20    | assist_prev (assisted mode's previous waypoint, D-053) | - |
 | 21    | assist_next (assisted mode's next waypoint, D-053) | - |
@@ -505,6 +505,8 @@ which joint is selected.
 | `/arm_teleop/blocked` | `std_msgs/Bool` | `cartesian_teleop` | latched; true when the enclosure refused (or clamped) the last move asked for, and stays true until a move gets through or the enclosure is switched off. The operator station reads it. See `_set_blocked` |
 | `/arm/contact` | `arm_interfaces/ArmContact` | `mycobot_bridge` | latched there, read VOLATILE here (D-036): on the change into `HARD`, `cartesian_teleop` commands the message's hold pose - where the arm measured, so the servos stop pushing - then latches the halt. Not in PARK; a hold more than 10 deg from the command is not sent. See `_on_contact` |
 | `/gripper_controller/joint_trajectory` | `trajectory_msgs/JointTrajectory` | `gripper_teleop` | one point, one tick out, as for the arm |
+| `/arm_teleop/tool_rest` | `std_msgs/Empty` | `cartesian_teleop` | volatile, a request (D-035 amended, 2026-11-11): PARK's first live tick asks the fitted tool to rest, and again every 0.5 s while it waits for jaws. `gripper_teleop` closes the jaws, `magnet_teleop` switches the magnet off, `lidar_teleop` pauses the cloud. See `_rest_tool` |
+| `/arm_teleop/tool_rested` | `std_msgs/Empty` | `gripper_teleop` | volatile, the answer: the jaws PARK asked to close are closed, 0.2 s after the command got there. With jaws fitted the arm holds still until it comes, or for 3 s at most |
 | `/wrist_camera/image_raw` | `sensor_msgs/Image` | the camera layer | nothing in `arm_teleop` reads it; watch it in RViz's WristCamera panel. See `docs/wrist-camera.md` |
 | `/wrist_camera/camera_info` | `sensor_msgs/CameraInfo` | the camera layer | stamped `camera_optical_frame`, same in sim and on hardware |
 

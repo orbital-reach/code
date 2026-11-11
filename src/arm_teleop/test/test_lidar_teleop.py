@@ -88,3 +88,13 @@ def test_its_numbers_and_names_are_the_others():
     assert BUTTON_LIDAR_SCAN == ct.BUTTON_LIDAR_SCAN
     assert RECORD_TOPIC == cloud_builder.RECORD_TOPIC
     assert RECORDING_TOPIC == cloud_builder.RECORDING_TOPIC
+
+
+def test_park_pauses_the_cloud(lidar):
+    """D-035 amended, 2026-11-11: paused before the arm moves to its rest pose."""
+    from std_msgs.msg import Empty
+    assert ct.TOOL_REST_TOPIC in {s.topic_name for s in lidar.node.subscriptions}
+    lidar.joy(axis=-1.0)
+    lidar.joy()
+    lidar.node._on_rest(Empty())
+    assert lidar.sent == [True, False]
