@@ -1726,6 +1726,30 @@ test in `docs/sound.md` section 4 is the first chance to find out), which
 points at another Piper voice or speed; or a station host whose sound must go somewhere the
 default output is not, which points at choosing a PipeWire sink by name.
 
+**Amended 2026-11-11: a song for the finished page.** The operator: "for
+each mission, can we add an option to do, in addition to the song that
+plays when the mission is on, an option to add a song for when the student
+reaches the congratulations you finished screen". Asked whether it should
+loop until the mission closes, play once then go quiet, or play once then
+give way to the mission's song, the operator chose the loop.
+
+- **`complete.music` in `mission.json`, mission schema 7**, beside the
+  finished page's picture; a version 6 mission migrates to none. Under
+  `music/` with the mission's own song, and pruned with it on save.
+- **The same latched topic and the same looping player.** The GUI
+  publishes the finish song's path from MISSION ACCOMPLISHED, as it
+  publishes the mission's song when it opens; the sound node and its
+  contract are unchanged.
+- **No finish song: the mission's song carries on.** The director sends it
+  again, which the node ignores, so it does not start over. Not silence:
+  a mission made before this would otherwise go quiet at its end.
+- **In the editor, a second row under the background music**, with the same
+  three buttons.
+
+Rejected: playing it once (a short fanfare would suit it better) - the
+operator's choice; it would need the node to be told a second thing about
+the song, so a message rather than a path (invariant 2).
+
 ### D-034 · A finished mission calls the teacher; Lunar Lander while the students wait
 *2026-10-13*
 

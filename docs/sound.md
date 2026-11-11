@@ -14,7 +14,9 @@
 > measured into a fakesink; nobody has heard it, and it has not run end to
 > end in the twin. **Section 10, the radar and the sound finder (D-064),
 > likewise:** drawn and tested offscreen 2026-11-06, pictures looked at as
-> PNGs, never seen on the station's screen.
+> PNGs, never seen on the station's screen. **The finished page's song
+> (2026-11-11)** is built and tested silently, as section 1 says; nobody
+> has heard it or seen its editor row on the station.
 
 *Started 2026-10-13. The decision is D-033 in `station-decisions.md`; the
 topics are in `station-contracts.md` section 3.*
@@ -25,6 +27,14 @@ topics are in `station-contracts.md` section 3.*
   Choose music, Change music, Remove music, like the pictures. The song is
   copied into the mission's folder and plays over and over from the moment
   the mission opens until it closes. A mission with no song is silent.
+- **A song for the finished page** (2026-11-11, D-033 amended). In the
+  mission editor, under the background music: "Music for the finished
+  page", with the same three buttons. From MISSION ACCOMPLISHED it takes
+  over from the mission's song, over and over, until the mission closes
+  (CHOOSE ANOTHER MISSION, or any other way back to the list or the
+  welcome page). A mission without one keeps its own song playing to the end
+  (it does not start over); a silent mission with one is silent until the
+  finish. The operator chose the loop over playing it once.
 - **A song between missions.** Options, then "Music between missions": No
   music, the songs in the music folder A to Z (the playing one ticked), "Add a
   song from a file...", and a greyed line saying where the folder is. Asks
@@ -53,6 +63,7 @@ topics are in `station-contracts.md` section 3.*
 | What | Where |
 |---|---|
 | A mission's song | `$ARM_STATION_DATA/missions/<id>/music/<name>` (`mission.json`'s `music`, schema 3) |
+| Its finished page's song | the same folder (`mission.json`'s `complete.music`, schema 7) |
 | Songs for between missions | `$ARM_STATION_DATA/music/` (default `~/.local/share/arm_station/music/`) |
 | Which one plays between missions | `~/.config/arm_station/idle_music`, a file name or empty |
 | The node | `arm_station/sound/node.py`, `ros2 run arm_station sound`, log `/tmp/arm_station_sound.log` |
@@ -125,7 +136,10 @@ wpctl status | sed -n '/Streams:/,/^$/p'
    should go quiet; unplugged, it should come back to the speaker. If it
    does not, open Settings, then Sound, and look at Output Device.
 4. Edit a mission, Choose music, Save, open it: its song replaces the
-   between-missions song, and BACK brings that one back.
+   between-missions song, and BACK brings that one back. Then edit it
+   again, Choose music under "Music for the finished page", Save, and fly
+   it to the end: at MISSION ACCOMPLISHED that song takes over, and CHOOSE
+   ANOTHER MISSION brings the between-missions song back.
 5. The voice: play the three samples and pick one (section 6 says how to
    switch). Each reads First Flight's briefing and its first step, as LISTEN
    would:

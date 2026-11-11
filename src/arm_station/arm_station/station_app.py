@@ -475,13 +475,18 @@ def main(argv=None) -> int:
             shell.ask_lights_off = lambda: bridge.request_lights_power(False)
 
         # Sound (D-033): the Options song between missions, a mission's own
-        # while it is open, silence in one that has none. LISTEN asks the
-        # sound node to read a page and is drawn from what the node says.
+        # while it is open, silence in one that has none, and its finish
+        # song, where it has one, from MISSION ACCOMPLISHED until it closes.
+        # LISTEN asks the sound node to read a page and is drawn from what
+        # the node says.
         sound = SoundDirector(
             bridge.publish_music,
             music_file=lambda mission: store.music_file(mission) if store else None,
-            idle_song=lambda: sound_library.idle_song(store.root if store else None))
+            idle_song=lambda: sound_library.idle_song(store.root if store else None),
+            complete_music_file=lambda mission: (store.complete_music_file(mission)
+                                                 if store else None))
         missions.mission_started.connect(sound.mission_opened)
+        missions.mission_completed.connect(sound.mission_completed)
         missions.mission_closed.connect(sound.mission_closed)
         missions.select_view.idle_music_changed.connect(sound.idle_changed)
         missions.speak_requested.connect(bridge.request_speech)

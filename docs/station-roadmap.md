@@ -3247,6 +3247,33 @@ installed copies the same as `src/`.
 - [x] Collision detection prepared, not run: `scripts/imu_motion_record.py` and `imu_motion_analyze.py`, and the day's steps (`flashlight.md` s12, "Collision detection")
 - [ ] The sensor on the arm: a labelled run recorded and analysed; then the detector, or the finding that contact does not stand out
 
+## A song for the finished page · `BUILT 2026-11-11` (D-033, amended), not yet heard
+
+Each mission may have a second song, chosen in the editor under its
+background music ("Music for the finished page"). From MISSION
+ACCOMPLISHED it takes over, on a loop, until the mission closes; without
+one the mission's own song carries on. Mission schema 7 (`complete.music`).
+`docs/sound.md` s1, and s4 step 4 for the listening check.
+
+**Evidence, on the station host 2026-11-11**, silent (no sound device):
+
+```bash
+# snap env stripped, ROS isolated on domain 141, from src/arm_station,
+# with two other sessions' uncommitted arm_station edits in the tree
+python3 -m pytest -q test/   # 2781 passed
+```
+
+`test_sound.py` and `test_sound_station.py` held 148 of them. Four
+breaks, each in a scratch copy of the package (the unbroken copy first,
+148 passed), each caught: the finish song not read from `mission.json`
+(8 failed), the old prune that keeps only the mission's song (4), two
+staged songs of one file name given one path (1), and the station not
+connecting MISSION ACCOMPLISHED to the sound (1).
+
+- [x] Model, store, editor row, director, station wiring, seeds at 7, tests
+- [ ] Built into `install/` (the icon runs that)
+- [ ] Heard on the station: a finish song taking over at MISSION ACCOMPLISHED, and the between-missions song back after
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

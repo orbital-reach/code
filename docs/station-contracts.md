@@ -586,7 +586,7 @@ is ON is not in the message: listeners look the number up.
 | Whether the objects' sounds are muted | `~/.config/arm_station/object_sounds` | `muted` or `on`; no file is on. Options, behind the PIN (D-062) |
 | Seed missions | `src/arm_station/arm_station/missions_seed/` | **copied out** on first run, never read in place |
 | Window layout prefs | `~/.config/arm_station/station.toml` | per-machine, not per-checkout |
-| A mission's song | `$ARM_STATION_DATA/missions/<id>/music/<name>` | copied in by the editor, one per mission (D-033) |
+| A mission's song | `$ARM_STATION_DATA/missions/<id>/music/<name>` | copied in by the editor, one per mission (D-033), and one more for its finished page (2026-11-11) |
 | Songs for between missions | `$ARM_STATION_DATA/music/` | teacher content; Options adds to it, or a grown-up copies songs in |
 | Which song plays between missions | `~/.config/arm_station/idle_music` | a file NAME in the folder above, or empty for none |
 | Lunar Lander's high scores and Space Cadet count | `$ARM_STATION_DATA/lander/scores.json` | the children's, so it survives a rebuild like the missions; Options clears it behind the PIN, keeping `scores.cleared.json` (D-034) |
@@ -595,16 +595,16 @@ is ON is not in the message: listeners look the number up.
 | LED strip settings | `~/.config/arm_station/lights.toml` | per-machine: which strip is which, and the brightness curve, tuned inside the enclosure. Example: `docs/led-strips/lights.example.toml` |
 | The rviz config the arm view loads | `src/arm_description/rviz/station_arm.rviz`, reached through the install tree's symlink | **src, never install** — see invariant 1. Not `view_arm.rviz`: that one's joint-edit rings drive the arm without `/joy` (invariant 4, D-018) |
 
-Mission schema, `schema_version: 5` (2026-10-15; version 4 had no
-`sim_scene`, version 3 no `lander_game`, version 2 no `music`, version 1 no
-`lighting`):
+Mission schema, `schema_version: 7` (2026-11-11; version 6 had no
+`complete.music`, version 5 no `waypoints`, version 4 no `sim_scene`,
+version 3 no `lander_game`, version 2 no `music`, version 1 no `lighting`):
 
 ```json
-{"schema_version": 5, "id": "satellite_panel", "name": "...", "difficulty": 3,
+{"schema_version": 7, "id": "satellite_panel", "name": "...", "difficulty": 3,
  "visible": true, "created": "...", "modified": "...",
  "briefing": {"image": "images/briefing.png", "text": "..."},
  "steps": [{"images": ["images/steps/01_a.jpg"], "text": "..."}],
- "complete": {"image": "images/complete.png"},
+ "complete": {"image": "images/complete.png", "music": "music/hooray.mp3"},
  "lighting": {"same_for_all": false,
               "all": {"color": "#FF8000", "brightness": 0.6,
                       "blink": {"enabled": false, "interval_s": 1.0, "fade": false}},
@@ -612,7 +612,8 @@ Mission schema, `schema_version: 5` (2026-10-15; version 4 had no
                                      "blink": {"enabled": true, "interval_s": 2.0, "fade": true}}}},
  "music": "music/space_theme.mp3",
  "lander_game": false,
- "sim_scene": null}
+ "sim_scene": null,
+ "waypoints": [{"object": "red_block", "action": "move_to"}]}
 ```
 
 **`lighting`** (D-030) is `null` unless the teacher gave the mission lighting of
@@ -627,6 +628,13 @@ not have is kept in the file but not lit. Brightness is 0-1 as the eye sees it;
 mission migrates to. Otherwise one file under `music/`, played on a loop from
 the moment the mission opens until it closes: `.mp3`, `.m4a`, `.ogg`, `.oga`,
 `.opus`, `.flac` or `.wav`.
+
+**`complete.music`** (D-033, amended 2026-11-11) is the finished page's
+song, under `music/` with the same rules, or `null`, which is what a
+version 6 mission migrates to. From MISSION ACCOMPLISHED it replaces
+`music` on the same latched topic, looped, until the mission closes; with
+`null`, `music` carries on. It may name the same file as `music`, which the
+folder then holds once.
 
 **`lander_game`** (D-034) is true where the finished page offers PLAY LUNAR
 LANDER for the wait for the teacher. False for a new mission, and for every
@@ -660,7 +668,7 @@ on the contents of config files rather than trusting them.
 | `test_missions.py` | seed missions validate at the current `schema_version` |
 | `test_radar.py` | the radar's ahead is the arm's facing and its left the arm's left; scanned blips green and named, the rest amber "Unknown"; the finder's spike in the middle when faced, to the left when on the arm's left, taller nearer and narrower clearer, wrapping behind; the node is live only while `/objects` arrives and draws once, only for subscribers; the simulation group takes a drawing but never hardware (D-064) |
 | `test_object_sounds.py`, `test_object_sounds_station.py` | an object's sound is silent until a camera sees its tag, faint far off, only the nearest louder and clearer, in full once on its card with the rest quiet, quiet after the card closes until scanned again, and muted by Options; a card's sound starts over at each scan and ducks the music; the card, the mute and a mission change reach the node, the card and mute latched; seed objects never take a teacher's number (D-062); a sound on the arm's left is panned left, and the real chain keeps its power at any pan (D-064) |
-| `test_sound.py`, `test_sound_station.py` | the song is latched and the requests are not; the node plays only songs inside `$ARM_STATION_DATA`; LISTEN is drawn from `/station/sound/state` alone and a page change stops the reading; GStreamer loaded first does not abort a ROS node (D-033) |
+| `test_sound.py`, `test_sound_station.py` | the song is latched and the requests are not; the node plays only songs inside `$ARM_STATION_DATA`; LISTEN is drawn from `/station/sound/state` alone and a page change stops the reading; GStreamer loaded first does not abort a ROS node (D-033); the finished page's song takes over at MISSION ACCOMPLISHED, and without one the mission's song carries on (2026-11-11) |
 | `test_sim_scene.py` | a mission's `sim_scene` migrates from version 4 as null, round-trips, survives the editor, and names a scene `arm_gazebo` has; `/station/sim_scene` is latched, `''` while no mission is open; the cameras window turns to SIMULATION when a scene mission opens, and follows the arm flown: SIMULATION at the first ready and when SWITCH TO SIMULATION lands, CAMERAS when the real arm is connected, once each on the change (2026-10-31); the twin carries the tool by `arm_stack.sh`'s table (D-038) |
 | `arm_gazebo/test/test_sim_scenes.py` | the scenes' rules (picked up only by closing jaws, carried, let go upright, stacked, tipped off an edge, a block on the floor sent back); the twin's FK against KDL; each gripper's jaw width against its URDF; every scene file builds, starts its blocks where the arm can take them, and its goal can be reached by IK with the gripper pointing down (D-038) |
 | `test_lander_station.py` | MISSION ACCOMPLISHED sets `/station/attention`, latched, and leaving it clears it, told only on a change; `lander_game` migrates from version 3 as false, round-trips, and shows PLAY LUNAR LANDER only where ticked; clearing the high scores asks for the PIN (D-034) |

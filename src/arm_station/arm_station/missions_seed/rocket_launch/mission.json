@@ -1,5 +1,5 @@
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "id": "rocket_launch",
   "name": "Build the Rocket",
   "difficulty": 3,
@@ -43,7 +43,8 @@
     }
   ],
   "complete": {
-    "image": "images/complete.png"
+    "image": "images/complete.png",
+    "music": null
   },
   "lighting": {
     "same_for_all": true,

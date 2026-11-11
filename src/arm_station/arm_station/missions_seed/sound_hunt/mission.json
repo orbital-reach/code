@@ -1,5 +1,5 @@
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "id": "sound_hunt",
   "name": "Sound Hunt",
   "difficulty": 1,
@@ -33,7 +33,8 @@
     }
   ],
   "complete": {
-    "image": null
+    "image": null,
+    "music": null
   },
   "lighting": null,
   "music": null,

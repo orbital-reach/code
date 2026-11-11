@@ -185,8 +185,9 @@ def test_a_heading_that_ends_a_sentence_is_left_alone():
 # --- which music plays when ------------------------------------------------------
 
 class Mission:
-    def __init__(self, song=None):
+    def __init__(self, song=None, finish=None):
         self.song = song
+        self.finish = finish
 
 
 @pytest.fixture
@@ -194,7 +195,8 @@ def director():
     sent = []
     idle = {'song': Path('/data/music/idle.mp3')}
     d = SoundDirector(sent.append, music_file=lambda m: m.song,
-                      idle_song=lambda: idle['song'])
+                      idle_song=lambda: idle['song'],
+                      complete_music_file=lambda m: m.finish)
     d.sent, d.idle = sent, idle
     return d
 
@@ -240,6 +242,52 @@ def test_no_options_song_is_silence(director):
     director.idle['song'] = None
     director.station_started()
     assert director.sent == ['']
+
+
+def test_the_finish_song_plays_at_mission_accomplished(director):
+    mission = Mission(Path('/m/theme.mp3'), finish=Path('/m/hooray.mp3'))
+    director.mission_opened(mission)
+    director.mission_completed(mission)
+    assert director.sent == ['/m/theme.mp3', '/m/hooray.mp3']
+
+
+def test_with_no_finish_song_the_missions_own_is_sent_again_not_silence(director):
+    mission = Mission(Path('/m/theme.mp3'))
+    director.mission_opened(mission)
+    director.mission_completed(mission)
+    assert director.sent == ['/m/theme.mp3', '/m/theme.mp3']
+
+
+def test_a_silent_mission_with_no_finish_song_stays_silent(director):
+    director.mission_opened(Mission())
+    director.mission_completed(Mission())
+    assert director.sent == ['', '']
+
+
+def test_closing_after_the_finish_goes_back_to_the_options_song(director):
+    mission = Mission(Path('/m/theme.mp3'), finish=Path('/m/hooray.mp3'))
+    director.mission_opened(mission)
+    director.mission_completed(mission)
+    director.mission_closed()
+    assert director.sent[-1] == '/data/music/idle.mp3'
+
+
+def test_a_new_options_song_waits_on_the_finished_page_too(director):
+    mission = Mission(finish=Path('/m/hooray.mp3'))
+    director.mission_opened(mission)
+    director.mission_completed(mission)
+    director.idle['song'] = Path('/data/music/new.mp3')
+    director.idle_changed()
+    assert director.sent[-1] == '/m/hooray.mp3'
+
+
+def test_a_director_made_without_finish_songs_keeps_the_missions_own():
+    sent = []
+    d = SoundDirector(sent.append, music_file=lambda m: m.song, idle_song=lambda: None)
+    mission = Mission(Path('/m/theme.mp3'), finish=Path('/m/hooray.mp3'))
+    d.mission_opened(mission)
+    d.mission_completed(mission)
+    assert sent == ['/m/theme.mp3', '/m/theme.mp3']
 
 
 # --- the voice ------------------------------------------------------------------

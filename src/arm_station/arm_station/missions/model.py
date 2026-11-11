@@ -18,7 +18,7 @@ import re
 from typing import Callable
 import unicodedata
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 MIN_DIFFICULTY = 1
 MAX_DIFFICULTY = 5
@@ -94,11 +94,24 @@ def _v5_to_v6(data: dict) -> dict:
     return data
 
 
+def _v6_to_v7(data: dict) -> dict:
+    """Version 7 added a song for the finished page (D-033, amended 2026-11-11).
+
+    A version 6 mission has none, so its own song carries on to the end.
+    A `complete` that is not an object is left for from_dict to report.
+    """
+    complete = data.get('complete', {})
+    if isinstance(complete, dict):
+        data['complete'] = {**complete, 'music': None}
+    data['schema_version'] = 7
+    return data
+
+
 # Old version -> function turning a dict at that version into one at the next.
 # test_missions.py pins that every step is present.
 MIGRATIONS: dict[int, Callable[[dict], dict]] = {1: _v1_to_v2, 2: _v2_to_v3,
                                                  3: _v3_to_v4, 4: _v4_to_v5,
-                                                 5: _v5_to_v6}
+                                                 5: _v5_to_v6, 6: _v6_to_v7}
 
 
 class MissionError(ValueError):
@@ -168,6 +181,9 @@ class Mission:
     complete_image: str | None = None
     lighting: Lighting | None = None   # None: the station's dim white
     music: str | None = None           # under music/, played on a loop; None: silence
+    # Under music/ too, looped from MISSION ACCOMPLISHED until the mission
+    # closes; None: `music` carries on (D-033, amended 2026-11-11).
+    complete_music: str | None = None
     # A PLAY LUNAR LANDER button on the finished page, for the wait for the
     # teacher (D-034).
     lander_game: bool = False
@@ -190,6 +206,14 @@ class Mission:
         for path in ([self.briefing_image]
                      + [p for s in self.steps for p in s.images]
                      + [self.complete_image]):
+            if path and path not in seen:
+                seen.append(path)
+        return seen
+
+    def songs(self) -> list[str]:
+        """Every song this mission refers to, each once: its own, then its finish."""
+        seen = []
+        for path in (self.music, self.complete_music):
             if path and path not in seen:
                 seen.append(path)
         return seen
@@ -320,15 +344,11 @@ def from_dict(data, mission_id: str | None = None) -> Mission:
         problems.append('complete must be an object')
         complete = {}
     complete_image = _image(complete.get('image'), 'complete image', problems)
+    complete_music = _music(complete.get('music'), 'complete music', problems)
 
     lighting = _lighting(data.get('lighting'), problems)
 
-    music = data.get('music')
-    if music in (None, ''):
-        music = None
-    elif not is_safe_music_path(music):
-        problems.append(f'music {music!r} is not a sound file inside the mission folder')
-        music = None
+    music = _music(data.get('music'), 'music', problems)
 
     lander_game = data.get('lander_game', False)
     if not isinstance(lander_game, bool):
@@ -359,6 +379,7 @@ def from_dict(data, mission_id: str | None = None) -> Mission:
         complete_image=complete_image,
         lighting=lighting,
         music=music,
+        complete_music=complete_music,
         lander_game=lander_game,
         sim_scene=sim_scene,
         waypoints=waypoints,
@@ -396,6 +417,15 @@ def _image(value, label, problems):
         return None
     if not is_safe_image_path(value):
         problems.append(f'{label} {value!r} is not a picture inside the mission folder')
+        return None
+    return value
+
+
+def _music(value, label, problems):
+    if value is None or value == '':
+        return None
+    if not is_safe_music_path(value):
+        problems.append(f'{label} {value!r} is not a sound file inside the mission folder')
         return None
     return value
 
@@ -502,7 +532,7 @@ def to_dict(mission: Mission) -> dict:
         'modified': mission.modified,
         'briefing': {'image': mission.briefing_image, 'text': mission.briefing_text},
         'steps': [{'images': list(s.images), 'text': s.text} for s in mission.steps],
-        'complete': {'image': mission.complete_image},
+        'complete': {'image': mission.complete_image, 'music': mission.complete_music},
         'lighting': _lighting_dict(mission.lighting),
         'music': mission.music,
         'lander_game': mission.lander_game,

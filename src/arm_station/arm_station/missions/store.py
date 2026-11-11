@@ -108,6 +108,12 @@ class MissionStore:
         """The mission's song, or None when it has none."""
         return self.mission_dir(mission.id) / mission.music if mission.music else None
 
+    def complete_music_file(self, mission) -> Path | None:
+        """The finished page's song, or None when the mission has none."""
+        if not mission.complete_music:
+            return None
+        return self.mission_dir(mission.id) / mission.complete_music
+
     # --- reading ----------------------------------------------------------
 
     def load(self, mission_id: str) -> model.Mission:
@@ -220,7 +226,7 @@ class MissionStore:
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, destination)
             self._prune(staging, IMAGES_DIR, mission.images())
-            self._prune(staging, MUSIC_DIR, [mission.music] if mission.music else [])
+            self._prune(staging, MUSIC_DIR, mission.songs())
             self._write_json(staging / MISSION_FILE, model.to_dict(mission))
             self._swap_in(staging, final)
         finally:

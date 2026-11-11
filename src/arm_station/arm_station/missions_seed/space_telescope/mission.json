@@ -1,5 +1,5 @@
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "id": "space_telescope",
   "name": "Space Telescope",
   "difficulty": 1,
@@ -35,7 +35,8 @@
     }
   ],
   "complete": {
-    "image": "images/complete.png"
+    "image": "images/complete.png",
+    "music": null
   },
   "lighting": {
     "same_for_all": true,

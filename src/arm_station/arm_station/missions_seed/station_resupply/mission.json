@@ -1,5 +1,5 @@
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "id": "station_resupply",
   "name": "Space Station Resupply",
   "difficulty": 2,
@@ -39,7 +39,8 @@
     }
   ],
   "complete": {
-    "image": "images/complete.png"
+    "image": "images/complete.png",
+    "music": null
   },
   "lighting": {
     "same_for_all": true,

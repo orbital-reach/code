@@ -1,4 +1,4 @@
-"""Sound in the station (D-033): a mission's song, LISTEN, and Options' song.
+"""Sound in the station (D-033): a mission's songs, LISTEN, and Options' song.
 
 The station's side only: what is saved, what is drawn, and what would be
 sent to the sound node. test_sound.py has the node, the voice and the
@@ -9,6 +9,7 @@ test points ~/.config at tmp_path, so none reads or writes the real choice.
 from dataclasses import replace
 import json
 from pathlib import Path
+import re
 import time
 
 import pytest
@@ -45,9 +46,11 @@ def store(tmp_path):
     return MissionStore(tmp_path / 'data', seed_dir=tmp_path / 'no_seeds')
 
 
-def draft(mission_id='alpha', name='Alpha Run', steps=('one', 'two'), music=None):
+def draft(mission_id='alpha', name='Alpha Run', steps=('one', 'two'), music=None,
+          complete_music=None):
     return model.Mission(id=mission_id, name=name, briefing_text='Fly the arm to the part.',
-                         steps=tuple(model.Step(text=t) for t in steps), music=music)
+                         steps=tuple(model.Step(text=t) for t in steps), music=music,
+                         complete_music=complete_music)
 
 
 # --- the mission file ----------------------------------------------------------
@@ -64,15 +67,68 @@ def test_a_version_2_mission_has_no_music_and_saves_at_the_current_version():
 
 def test_every_seed_is_at_the_current_version_with_no_music():
     seeds = Path(model.__file__).resolve().parent.parent / 'missions_seed'
-    for path in seeds.glob('*/mission.json'):
+    paths = sorted(seeds.glob('*/mission.json'))
+    assert paths
+    for path in paths:
         data = json.loads(path.read_text(encoding='utf-8'))
         assert data['schema_version'] == model.SCHEMA_VERSION, path
         assert data['music'] is None, path
+        assert data['complete']['music'] is None, path
 
 
 def test_music_survives_a_save_and_load():
     data = model.to_dict(draft(music='music/theme.mp3'))
     assert model.from_dict(data, 'alpha').music == 'music/theme.mp3'
+
+
+# The finished page's song (D-033, amended 2026-11-11): schema 7.
+
+def test_a_version_6_mission_has_no_finish_song_and_saves_at_the_current_version():
+    data = model.to_dict(draft(music='music/theme.mp3'))
+    data['schema_version'] = 6
+    del data['complete']['music']
+    mission = model.from_dict(data, 'alpha')
+    assert mission.complete_music is None and mission.music == 'music/theme.mp3'
+    # The finish song came in at 7; a later version must carry it on.
+    assert model.to_dict(mission)['schema_version'] == model.SCHEMA_VERSION >= 7
+
+
+def test_a_version_6_mission_with_no_complete_at_all_still_loads():
+    data = model.to_dict(draft())
+    data['schema_version'] = 6
+    del data['complete']
+    assert model.from_dict(data, 'alpha').complete_music is None
+
+
+def test_a_version_6_complete_that_is_not_an_object_is_said_not_crashed_on():
+    data = model.to_dict(draft())
+    data['schema_version'] = 6
+    data['complete'] = 'images/done.png'
+    with pytest.raises(model.MissionError, match='complete must be an object'):
+        model.from_dict(data, 'alpha')
+
+
+def test_the_finish_song_is_kept_under_complete_and_survives_a_save_and_load():
+    data = model.to_dict(draft(music='music/theme.mp3', complete_music='music/hooray.mp3'))
+    assert data['complete'] == {'image': None, 'music': 'music/hooray.mp3'}
+    mission = model.from_dict(data, 'alpha')
+    assert mission.complete_music == 'music/hooray.mp3'
+    assert mission.songs() == ['music/theme.mp3', 'music/hooray.mp3']
+
+
+def test_one_file_for_both_songs_is_listed_once():
+    assert draft(music='music/a.mp3', complete_music='music/a.mp3').songs() == ['music/a.mp3']
+    assert draft().songs() == []
+
+
+@pytest.mark.parametrize('bad', ['../hooray.mp3', '/home/x/hooray.mp3', 'music/hooray.txt',
+                                 'music\\hooray.mp3', 'C:/hooray.mp3'])
+def test_a_finish_song_outside_the_mission_or_not_a_song_is_refused(bad):
+    data = model.to_dict(draft())
+    data['complete']['music'] = bad
+    with pytest.raises(model.MissionError,
+                       match='complete music .* is not a sound file inside the mission folder'):
+        model.from_dict(data, 'alpha')
 
 
 @pytest.mark.parametrize('bad', ['../theme.mp3', '/home/x/theme.mp3', 'music/theme.txt',
@@ -109,6 +165,40 @@ def test_removing_the_song_removes_the_file(store, tmp_path):
 def test_the_store_refuses_a_song_path_that_climbs_out(store, tmp_path):
     with pytest.raises(model.MissionError, match='music'):
         store.save(draft(), new=True, new_music={'../evil.mp3': song(tmp_path)})
+
+
+def test_the_store_keeps_both_songs(store, tmp_path):
+    store.save(draft(music='music/a.mp3', complete_music='music/b.mp3'), new=True,
+               new_music={'music/a.mp3': song(tmp_path, 'a.mp3'),
+                          'music/b.mp3': song(tmp_path, 'b.mp3')})
+    mission = store.load('alpha')
+    folder = store.mission_dir('alpha') / 'music'
+    assert sorted(p.name for p in folder.iterdir()) == ['a.mp3', 'b.mp3']
+    assert store.music_file(mission) == folder / 'a.mp3'
+    assert store.complete_music_file(mission) == folder / 'b.mp3'
+
+
+def test_removing_the_finish_song_removes_its_file_and_keeps_the_other(store, tmp_path):
+    store.save(draft(music='music/a.mp3', complete_music='music/b.mp3'), new=True,
+               new_music={'music/a.mp3': song(tmp_path, 'a.mp3'),
+                          'music/b.mp3': song(tmp_path, 'b.mp3')})
+    store.save(draft(music='music/a.mp3'))
+    mission = store.load('alpha')
+    assert [p.name for p in (store.mission_dir('alpha') / 'music').iterdir()] == ['a.mp3']
+    assert store.complete_music_file(mission) is None
+
+
+def test_removing_the_background_song_keeps_the_finish_song(store, tmp_path):
+    store.save(draft(music='music/a.mp3', complete_music='music/b.mp3'), new=True,
+               new_music={'music/a.mp3': song(tmp_path, 'a.mp3'),
+                          'music/b.mp3': song(tmp_path, 'b.mp3')})
+    store.save(draft(complete_music='music/b.mp3'))
+    assert [p.name for p in (store.mission_dir('alpha') / 'music').iterdir()] == ['b.mp3']
+
+
+def test_the_store_refuses_a_finish_song_that_climbs_out(store):
+    with pytest.raises(model.MissionError, match='complete music'):
+        store.save(draft(complete_music='../evil.mp3'), new=True)
 
 
 def test_pictures_are_still_pruned_beside_music(store, tmp_path):
@@ -179,6 +269,74 @@ def test_an_edited_mission_shows_its_song_and_can_drop_it(editor, store, tmp_pat
 def test_cancelling_the_music_picker_changes_nothing(editor):
     editor.music.choose_button.click()
     assert not editor.music.has_picture and not editor.problems
+
+
+def test_a_finish_song_is_saved_beside_the_background_music(editor, store, tmp_path):
+    editor.pick_music = lambda _parent: str(song(tmp_path, 'Rocket Theme.mp3'))
+    fill(editor)
+    editor.music.choose_button.click()
+    editor.pick_music = lambda _parent: str(song(tmp_path, 'Hooray.mp3'))
+    editor.complete_music.choose_button.click()
+    assert editor.save(), editor.problems
+    mission = store.load('satellite_grab')
+    assert mission.music == 'music/rocket_theme.mp3'
+    assert mission.complete_music == 'music/hooray.mp3'
+    assert store.complete_music_file(mission).is_file()
+
+
+def test_a_finish_song_alone_leaves_the_mission_without_background_music(editor, store,
+                                                                         tmp_path):
+    editor.pick_music = lambda _parent: str(song(tmp_path, 'Hooray.mp3'))
+    fill(editor)
+    editor.complete_music.choose_button.click()
+    assert editor.save(), editor.problems
+    mission = store.load('satellite_grab')
+    assert mission.music is None and mission.complete_music == 'music/hooray.mp3'
+
+
+def test_two_songs_with_one_file_name_do_not_land_on_one_path(editor, store, tmp_path):
+    (tmp_path / 'one').mkdir()
+    (tmp_path / 'two').mkdir()
+    first = song(tmp_path / 'one', 'theme.mp3', head=MP3_HEAD)
+    second = song(tmp_path / 'two', 'theme.mp3', head=b'OggS' + b'\x00' * 8)
+    fill(editor)
+    editor.pick_music = lambda _parent: str(first)
+    editor.music.choose_button.click()
+    editor.pick_music = lambda _parent: str(second)
+    editor.complete_music.choose_button.click()
+    assert editor.save(), editor.problems
+    mission = store.load('satellite_grab')
+    assert {mission.music, mission.complete_music} == {'music/theme.mp3', 'music/theme_2.mp3'}
+    assert store.music_file(mission).read_bytes() == first.read_bytes()
+    assert store.complete_music_file(mission).read_bytes() == second.read_bytes()
+
+
+def test_an_edited_mission_shows_its_finish_song_and_can_drop_it(editor, store, tmp_path):
+    store.save(draft(music='music/a.mp3', complete_music='music/b.mp3'), new=True,
+               new_music={'music/a.mp3': song(tmp_path, 'a.mp3'),
+                          'music/b.mp3': song(tmp_path, 'b.mp3')})
+    editor.load(store.load('alpha'))
+    assert editor.complete_music.name_label.text() == 'b.mp3'
+    assert editor.complete_music.choose_button.text() == 'Change music'
+    editor.complete_music.clear_button.click()
+    assert editor.save(), editor.problems
+    mission = store.load('alpha')
+    assert mission.complete_music is None and mission.music == 'music/a.mp3'
+
+
+def test_a_new_mission_has_no_finish_song(editor, store, tmp_path):
+    store.save(draft(complete_music='music/b.mp3'), new=True,
+               new_music={'music/b.mp3': song(tmp_path, 'b.mp3')})
+    editor.load(store.load('alpha'))
+    editor.load(None)
+    assert not editor.complete_music.has_picture
+
+
+def test_a_bad_finish_song_is_said_not_staged(editor, tmp_path):
+    editor.pick_music = lambda _parent: str(song(tmp_path, 'homework.mp3', head=b'%PDF-1.7 abc'))
+    editor.complete_music.choose_button.click()
+    assert not editor.complete_music.has_picture
+    assert any('does not look like a music file' in p for p in editor.problems)
 
 
 def test_the_music_picker_is_qts_own_on_the_top_level_window(editor, monkeypatch):
@@ -319,6 +477,75 @@ def test_listen_keeps_its_width_as_it_becomes_stop(panel, qapp):
     panel.set_sound_state(state.SPEAKING)
     qapp.processEvents()
     assert panel.briefing_back.geometry() == back, 'BACK moved when LISTEN became STOP'
+
+
+# --- which song plays, flown through the panel -------------------------------------
+
+def flown(store, qapp, mission, new_music):
+    """A panel and a SoundDirector wired as station_app wires them."""
+    from arm_station.sound.director import SoundDirector
+    store.save(mission, new=True, new_music=new_music)
+    panel = MissionPanel(store)
+    sent = []
+    sound = SoundDirector(sent.append, music_file=store.music_file,
+                          idle_song=lambda: Path('/data/music/idle.mp3'),
+                          complete_music_file=store.complete_music_file)
+    panel.mission_started.connect(sound.mission_opened)
+    panel.mission_completed.connect(sound.mission_completed)
+    panel.mission_closed.connect(sound.mission_closed)
+    # PyQt holds a bound method's object weakly: without this the director
+    # is collected when this function returns, and the finish is never heard.
+    panel.sound = sound
+    open_mission(panel)
+    return panel, sent
+
+
+def finish(panel):
+    """Briefing, step 1, step 2, then MISSION ACCOMPLISHED."""
+    for _ in range(3):
+        panel.next_step()
+    assert panel.wants_attention, 'not on the finished page'
+
+
+def test_the_finish_song_takes_over_at_mission_accomplished(store, qapp, tmp_path):
+    panel, sent = flown(store, qapp,
+                        draft(music='music/a.mp3', complete_music='music/b.mp3'),
+                        {'music/a.mp3': song(tmp_path, 'a.mp3'),
+                         'music/b.mp3': song(tmp_path, 'b.mp3')})
+    folder = store.mission_dir('alpha') / 'music'
+    panel.next_step()
+    panel.next_step()
+    assert sent == [str(folder / 'a.mp3')], 'the finish song played before the end'
+    panel.next_step()
+    assert sent[-1] == str(folder / 'b.mp3')
+    panel.back_to_select()
+    assert sent[-1] == '/data/music/idle.mp3'
+
+
+def test_without_a_finish_song_the_missions_own_song_carries_on(store, qapp, tmp_path):
+    panel, sent = flown(store, qapp, draft(music='music/a.mp3'),
+                        {'music/a.mp3': song(tmp_path, 'a.mp3')})
+    finish(panel)
+    # Sent again, which the sound node ignores: the song does not start over.
+    assert set(sent) == {str(store.mission_dir('alpha') / 'music' / 'a.mp3')}
+
+
+def test_a_finish_song_plays_in_a_mission_that_was_silent(store, qapp, tmp_path):
+    panel, sent = flown(store, qapp, draft(complete_music='music/b.mp3'),
+                        {'music/b.mp3': song(tmp_path, 'b.mp3')})
+    assert sent == ['']
+    finish(panel)
+    assert sent[-1] == str(store.mission_dir('alpha') / 'music' / 'b.mp3')
+
+
+def test_the_station_connects_the_finished_page_to_the_sound():
+    source = (Path(model.__file__).resolve().parent.parent / 'station_app.py').read_text(
+        encoding='utf-8')
+    wired = re.findall(r'^\s*missions\.mission_completed\.connect\(sound\.mission_completed\)$',
+                       source, re.M)
+    assert len(wired) == 1, wired
+    assert len(re.findall(r'complete_music_file=lambda mission: \(store\.complete_music_file',
+                          source)) == 1
 
 
 # --- Options: the song between missions ------------------------------------------

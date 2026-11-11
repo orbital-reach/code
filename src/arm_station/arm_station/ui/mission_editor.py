@@ -25,6 +25,8 @@ four times to find four mistakes. No dialog, same reason as everywhere else.
 it with here, and the GUI never plays it - the sound node does. It is checked
 on the way in (`sound/library.check_song`) and staged like a picture, under
 the name the teacher's file had, so the mission folder says what it is.
+A mission has two such slots: its background music, and a song for the
+finished page that takes over at MISSION ACCOMPLISHED (amended 2026-11-11).
 
 **Lunar Lander is a tick box** (D-034): ticked, the finished page offers
 PLAY LUNAR LANDER for the wait for the teacher. Off for a new mission, so a
@@ -69,6 +71,9 @@ BRIEFING_PICTURE_LABEL = 'Picture shown with the briefing'
 STEPS_LABEL = 'Steps'
 COMPLETE_LABEL = 'Picture shown when the mission is finished'
 MUSIC_LABEL = 'Background music, played over and over while this mission is open'
+COMPLETE_MUSIC_LABEL = ('Music for the finished page, played over and over from '
+                        'MISSION ACCOMPLISHED until the students choose another '
+                        'mission. With none, the background music carries on')
 LANDER_LABEL = ('Offer Lunar Lander on the finished page, for students '
                 'waiting for the teacher')
 
@@ -109,7 +114,8 @@ class PictureField(QWidget):
 
     Holds either a relative path already inside the mission, or a file staged
     in the editor's scratch directory, and knows which. The editor reads both
-    at Save. The mission's music slot is one too, with its own words.
+    at Save. The mission's two music slots, its own and the finished
+    page's, are ones too, with their own words.
     """
 
     changed = pyqtSignal()
@@ -273,6 +279,14 @@ class MissionEditor(QWidget):
                                   change_text=CHANGE_MUSIC_TEXT,
                                   clear_text=CLEAR_MUSIC_TEXT)
         self.music.choose_button.clicked.connect(lambda: self._choose_music_into(self.music))
+        # And one for the finished page (D-033, amended 2026-11-11): none
+        # leaves the background music playing to the end.
+        self.complete_music = PictureField(COMPLETE_MUSIC_LABEL,
+                                           choose_text=CHOOSE_MUSIC_TEXT,
+                                           change_text=CHANGE_MUSIC_TEXT,
+                                           clear_text=CLEAR_MUSIC_TEXT)
+        self.complete_music.choose_button.clicked.connect(
+            lambda: self._choose_music_into(self.complete_music))
 
         # Room lighting (D-030). Which strips this station has is told to it
         # later, by set_light_strips: the editor does not read lights.toml.
@@ -340,6 +354,7 @@ class MissionEditor(QWidget):
         form.addWidget(self.lander_box)
         form.addWidget(self.waypoints)
         form.addWidget(self.music)
+        form.addWidget(self.complete_music)
         form.addWidget(self.lighting)
         form.addStretch(1)
 
@@ -375,6 +390,7 @@ class MissionEditor(QWidget):
         self.briefing_picture.set_relative(mission.briefing_image if mission else None)
         self.complete_picture.set_relative(mission.complete_image if mission else None)
         self.music.set_relative(mission.music if mission else None)
+        self.complete_music.set_relative(mission.complete_music if mission else None)
         self.lander_box.setChecked(bool(mission and mission.lander_game))
         self.lighting.load(mission.lighting if mission else None)
         self.waypoints.set_things(wp.scene_things(mission.sim_scene if mission else None))
@@ -511,11 +527,22 @@ class MissionEditor(QWidget):
                       for row in self.step_rows)
         complete_image = resolve(self.complete_picture)
 
+        # Two songs may be staged at once, and may share a file name: `taken`
+        # keeps the second from landing on the first's path.
         new_music = {}
-        music = self.music.relative
-        if self.music.staged is not None:
-            music = self._store.new_music_path(mission_id, self.music.staged.name)
-            new_music[music] = self.music.staged
+        songs_taken = set()
+
+        def resolve_song(field):
+            if field.staged is None:
+                return field.relative
+            relative = self._store.new_music_path(
+                mission_id, field.staged.name, songs_taken)
+            songs_taken.add(relative)
+            new_music[relative] = field.staged
+            return relative
+
+        music = resolve_song(self.music)
+        complete_music = resolve_song(self.complete_music)
 
         mission = model.Mission(
             id=mission_id,
@@ -529,6 +556,7 @@ class MissionEditor(QWidget):
             complete_image=complete_image,
             lighting=self.lighting.value(),
             music=music,
+            complete_music=complete_music,
             lander_game=self.lander_box.isChecked(),
             # Not on the form (D-038): a pre-made mission's scene survives a
             # teacher's edit, and a new mission has the default.
