@@ -3356,6 +3356,74 @@ messages and said so; the PATH session committed its s15, and this one
 took s16, before writing a line of the doc. Its code comments already said
 "s15", and were changed before the commit.
 
+### Lessons from greying SIMULATION on the real arm (2026-11-10)
+
+`c82a951`: the cameras window's SIMULATION is greyed while the real arm is
+flown (D-039, amended 2026-11-10). The operator found the gap by a misclick:
+Mars Sample Return, opened on the real arm, turned the window to SIMULATION
+and started the twin.
+
+**Two rules turned the same window, and each was tested alone.** D-038's
+`SceneDirector` turns it to SIMULATION when a mission with a scene opens;
+since 2026-10-31 `ScreenArmViews` turns it to follow the arm flown. Before
+`c82a951`, `test_sim_scene.py` had a fake for each (`Director`, `Views`), and
+no test used both, so no test asked what a scene mission does while the real
+arm is flown. The new test wires the real `MissionPanel`, `CamerasPanel`,
+`SceneDirector` and `ScreenArmViews` the way `station_app.py` does, and it
+fails on a scratch copy with the lock taken out. When a second rule starts
+turning something, test it together with every rule that already turns it.
+
+**A fake that accepts every call cannot see their order.** The real
+`CamerasPanel` refuses SIMULATION while it is locked, so the lock has to come
+off before SWITCH TO SIMULATION's turn. `Views` recorded the turns and refused
+none, so with the lock moved after the turn (mutation C, on the copy) its
+`turned` list came out the same. Two tests caught it, 2 of the 20 that `-k`
+picked: one list that records locks and turns in the order they come
+(`calls == ['free', 'simulation']`), and the test with the real panel. Also,
+the first rewrite of `Views` put the lock calls into `turned` itself, which
+the existing tests compare whole (`v.turned == ['cameras']`). It was rewritten
+before any run. A new kind of call gets its own record.
+
+**`twin_scene: the default scene` in the twin's log does not prove the models
+went.** `twin_scene` logs it after `_take_down`, and `_remove` ignores what
+`_request` returns: Gazebo's answer, False on a refusal or after
+`REQUEST_TIMEOUT_MS` (1 s). So the 17:49:09.698 line says only that the
+removes were asked for. It follows the Mars line by 0.49 s, so no request in
+between waited out its 1 s; that much comes from the code and the log
+together, and the answers themselves were never recorded. A reproduction (the
+roadmap's open item under Mission scenes) has to ask Gazebo directly: log
+`_remove`'s answer, or ask the world which models it still holds after the
+take-down.
+
+**A log line that does not say which.** The roadmap's draft gave the sound
+log's two lines as the mission "opening" at 17:49:06.16 and "closing" at
+17:49:09.69. Both lines read `object sounds: a mission opened or closed`, and
+which is which was inferred from their order. The same draft said "137 passed
+in the two files", from the run before the wiring test was added; the next run
+gave 138. Both were caught on re-reading before the commit (CLAUDE.md's "An
+expectation written where a finding belongs").
+
+**A lint baseline must strip each linter's own line format.** `arm_station`
+runs no linter in its tests, so a new finding shows up only against the old
+file's findings. flake8 prints `file:LINE:COL: CODE` and ament_pep257 prints
+`file:LINE in ...`. Stripping with `s/:[0-9]*:/:/` removed flake8's numbers and
+left pep257's, so every pep257 finding below an added line looked removed and
+added again: 71 changed pep257 lines for `c82a951` against its parent, for one new
+finding. This strips both, from `~/arm_ws`:
+
+```bash
+B=<a scratch folder>; mkdir -p $B/old $B/new
+for f in arm_station/ui/camera_view.py test/test_sim_scene.py; do git show HEAD:src/arm_station/$f > $B/old/$(basename $f); cp src/arm_station/$f $B/new/; done
+for v in old new; do (cd $B/$v && { ament_flake8 *.py; ament_pep257 *.py; } 2>&1 | grep -E ': [A-Z][0-9]{3}' | sed -E 's/:[0-9]+:[0-9]+:/:/; s/:[0-9]+ in / in /' | sort > ../$v.txt); done
+diff $B/old.txt $B/new.txt
+```
+
+The `for f` list is the files changed. With `c82a951`'s five files taken from
+it and its parent by `git show`, the diff showed one new D213 on
+`set_simulation_locked`, in the same style as the file's other docstrings, and
+one I100 reworded: the first out-of-order import is now `registry`, not
+`scene`, so it is the same finding.
+
 ## 5. What the Pi actually has
 
 ```
