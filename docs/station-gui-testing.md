@@ -3309,6 +3309,53 @@ first, to be sure which copy loads. Against HEAD the new fitting tests and
 the PARK test failed, 3 of 22. The same prefix, holding an edited copy,
 measured the other fitting (+45 deg) without writing it into the tree.
 
+### Lessons from Forward and back on the real arm (2026-11-10)
+
+The sections named here are `docs/assisted-mode.md`'s; its s16 has the
+numbers.
+
+**A control that waits for a state needs a test with whatever resets that
+state.** Forward and back (s12, 2026-10-30) acts only at an arrived leg
+(`if leg.arrived`), and following a moved target (s6, 2026-10-29) makes a
+new leg, un-arrived. Each was tested on its own: three tests pushed
+Forward and back, none after a shift, and the one that shifted the target
+after arriving checked that it planned again and went there. In the sim
+nothing moves but what is held (s6: the end-to-end flight planned again
+0 times). On the real arm the leg was planned again 16 times in 41 s and
+Forward and back did nothing. s14 (2026-10-30) had measured the same
+re-planning and proposed the sphere so that "Forward and back does the
+rest", and nowhere says the re-planning already stopped it. Before
+shipping a gate on a state, grep for what writes it (`self.assist_leg =`)
+and test the two together.
+
+**A new axis reached the screen and not the gamepad.** s12 put
+`assist_approach` in `joy_contract.yaml` and the on-screen scheme;
+`f310.yaml` and `panel.yaml` got nothing. `test_gamepad.py`'s
+`test_every_axis_it_drives_has_an_on_screen_control` checks gamepad to
+screen only, so the other direction passes whatever is missing. When a
+semantic goes into a mode, grep every file in `resources/gamepads/` for
+that mode. Nothing checks it yet.
+
+**"Joystick" is the operator's word for the on-screen slider too.** s12's
+request, "add a forward/backward joystick like in point the head to the
+assisted pane", was the CONTROLS slider, and the F310 was plugged in that
+night. The log cannot say which was used; both were broken, so both were
+fixed.
+
+**A negative control's "off" for a `<=` threshold must be a value the
+measure cannot reach.** To bring the old rule back, the radius was
+patched to 0: the probe moved 8.2 mm, as with 3 cm, and the new test
+passed. An arm exactly at its stop is 0.0 m from it, and 0 <= 0. At -1
+the old rule came back: 0.0 mm, phase travelling. Run on its own, the 0
+would have said the fix changed nothing.
+
+**A doc's section number is claimed like a decision number: by committing
+it.** This session and the PATH session both meant to write "section 15"
+of `assisted-mode.md`. The collision session saw both claims in its
+messages and said so; the PATH session committed its s15, and this one
+took s16, before writing a line of the doc. Its code comments already said
+"s15", and were changed before the commit.
+
 ## 5. What the Pi actually has
 
 ```

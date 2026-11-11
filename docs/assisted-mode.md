@@ -28,8 +28,8 @@
 > fix. Section 15 (2026-11-10): a path's first step puts the arm in
 > Follow a path, offscreen-tested and installed, not yet used. Section 16 (2026-11-10): Forward
 > and back did nothing on the real arm while its leg kept being planned
-> again; within 3 cm of the stop it no longer is. Offscreen-tested,
-> **not yet built or flown**. **FORWARD-LOOKING INTENT**:
+> again; within 3 cm of the stop it no longer is. Offscreen-tested and
+> built into the install, **not yet flown**. **FORWARD-LOOKING INTENT**:
 > stage 5, the overhead camera's anchor tag, and the real arm's tagged
 > things in the SIMULATION views.
 
@@ -966,5 +966,8 @@ boundary test; and without the jaws' exception
 `test_a_block_picked_up_by_hand_is_carried_not_flown_round` failed. The
 `arm_teleop` suite: 896 passed, 1 skipped, and 1 failed,
 `test_jetson_relay_bus.py`'s bus-port default, from a peer session's
-uncommitted change to `scripts/jetson_relay.py`. **Not yet built into
-the install, nor flown on the real arm.**
+uncommitted change to `scripts/jetson_relay.py`. Built into the install
+2026-11-11 00:03 by another session, at the user's word, with the
+station closed (`55e0d70`, `log/build_2026-11-11_00-03-02`). **Not yet
+flown on the real arm.** Lessons: `station-gui-testing.md` s4,
+2026-11-10.
