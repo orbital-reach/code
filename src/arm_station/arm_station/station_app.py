@@ -551,6 +551,12 @@ def main(argv=None) -> int:
         panel.mode_requested.connect(shell.cameras_view.mode_chosen)
         panel.mode_shown.connect(shell.cameras_view.mode_chosen)
         path.exit_requested.connect(lambda: panel.request_mode('HEAD'))
+        # And a path's first step asks for Follow a path, from a mode flown by
+        # hand (2026-11-10). From the panel's mode, which is drawn on this
+        # thread, so none is missed for being connected after bridge.start().
+        panel.mode_shown.connect(path.set_mode)
+        path.set_mode(panel.mode)
+        path.mode_wanted.connect(panel.request_mode)
         # And the controls' Going to says the step the arm is going to.
         path.target_changed.connect(lambda text: panel.set_readout('assist_target', text))
         panel.set_readout('assist_target', path.target_text())

@@ -24,7 +24,9 @@
 > the URDF; **not yet used from the desktop icon or on the real arm.**
 > Section 14: the operator's report of jitter near a tagged thing on the
 > real arm, its log read and the back and forth reproduced offscreen. Why
-> the estimate moved is not known, and nothing is fixed yet. **FORWARD-LOOKING INTENT**:
+> the estimate moved is not known, and nothing is fixed yet. Section 15
+> (2026-11-10): a path's first step puts the arm in Follow a path,
+> offscreen-tested only. **FORWARD-LOOKING INTENT**:
 > stage 5, the overhead camera's anchor tag, and the real arm's tagged
 > things in the SIMULATION views.
 
@@ -851,3 +853,41 @@ not ruled out either.
 
 The first check, whichever is built: keep `tag_objects`' log from such an
 approach, out of `/tmp`, beside teleop's "planning again" lines.
+
+## 15. The first step switches Follow a path on (2026-11-10)
+
+The operator: "if a path is selected for the assisted mode gui (like go to
+object x), tehn it should (initially) automatically switch to assisted
+mode, although the user can switch off assisted mode manually".
+
+**What the operator sees:** with the arm in Point the head (or One joint),
+right-click a thing, **Go to ...**: PATH opens with Step 1, and the
+controls change to Follow a path. Pick Point the head again and add more
+steps: the mode stays where it was picked. CLEAR ALL or EXIT PATH, then a
+new first step, and it switches again.
+
+- **The trigger is the list going from no steps to some**
+  (`ui/waypoints_panel.py`, `mode_wanted`): a right-click's Go to, ADD,
+  and a mission that brings its steps (`load`, stage 4) alike. A mission's
+  list replacing another never empty is not a first step.
+- **Only from a mode flown by hand** (`FOLLOW_FROM`: Fly the hand, Point
+  the head, One joint). Going home, Parking and Scanning the room are the
+  arm moving on its own and are left to finish, and with no mode reported
+  yet nothing is asked. A first step added then does not switch later.
+- **It asks as the mode list does** (`ControlPanel.request_mode`,
+  `/arm_teleop/set_mode`), after the plan has been sent, and the controls
+  change only when teleop reports ASSIST. Nothing moves until "Along the
+  path" is pushed. One joint into ASSIST is a door button 3 refuses
+  ("assisted mode starts from flying the arm") and set_mode, the mode
+  list's own, takes.
+- **Wiring** (`station_app.py`): PATH reads the mode from the panel's
+  `mode_shown`, seeded with `panel.mode`, so nothing is missed for being
+  connected after `bridge.start()`.
+
+**Tests**: `test_waypoints_panel.py`, 12 new (32 in all), one with the
+real CONTROLS and the right-click menu. Negative controls on a scratch
+copy, the unbroken copy passing first: no request, a request on every
+change, Going home / Parking / a scan included, One joint left out, a
+second path never switching, and the mode sent before the plan; each
+caught. The station suite: 2717 passed. **Not yet used from the desktop
+icon, nor on the real arm.**

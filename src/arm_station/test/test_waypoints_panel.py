@@ -181,6 +181,106 @@ def test_exit_path_clears_the_steps_and_asks_to_go(panel):
     assert exits == [True, True]
 
 
+def wanted(panel):
+    """Return the modes the panel asks for, from now on."""
+    out = []
+    panel.mode_wanted.connect(out.append)
+    return out
+
+
+def test_a_paths_first_step_asks_for_follow_a_path_once(panel):
+    """2026-11-10: the first step switches it on; one picked by hand after stays."""
+    asked = wanted(panel)
+    panel.set_mode('HEAD')
+    panel.add('red_block')
+    assert asked == ['ASSIST']
+    panel.add('pad')                                   # not the first: no more
+    assert asked == ['ASSIST']
+    panel.set_mode('ASSIST')
+    panel.set_mode('HEAD')                             # switched off by hand
+    panel.add('green_block')
+    assert asked == ['ASSIST']
+    assert panel.clear()
+    panel.add('pad')                                   # a new path's first step
+    assert asked == ['ASSIST', 'ASSIST']
+
+
+def test_the_plan_goes_before_the_mode(panel):
+    """Teleop has the steps when ASSIST comes (it starts a leg either way)."""
+    order = []
+    panel.plan_changed.connect(lambda items: order.append(('plan', len(items))))
+    panel.mode_wanted.connect(lambda mode: order.append(('mode', mode)))
+    panel.set_mode('CARTESIAN')
+    panel.add('red_block')
+    assert order == [('plan', 1), ('mode', 'ASSIST')]
+
+
+@pytest.mark.parametrize('mode', ['HEAD', 'CARTESIAN', 'JOINT_EDIT'])
+def test_every_mode_flown_by_hand_goes_to_follow_a_path(panel, mode):
+    asked = wanted(panel)
+    panel.set_mode(mode)
+    panel.add('red_block')
+    assert asked == ['ASSIST']
+
+
+@pytest.mark.parametrize('mode', [None, 'HOME', 'PARK', 'SCAN', 'ASSIST'])
+def test_no_switch_while_the_arm_moves_itself_or_is_unknown(panel, mode):
+    """Going home, Parking and a scan finish; in ASSIST there is nothing to ask."""
+    asked = wanted(panel)
+    panel.set_mode(mode)
+    panel.add('red_block')
+    assert asked == []
+    panel.set_mode('HEAD')                             # its first step has gone in
+    panel.add('pad')
+    assert asked == []
+
+
+def test_a_missions_steps_are_a_first_step_too(panel):
+    asked = wanted(panel)
+    panel.set_mode('HEAD')
+    panel.load((('red_block', wp.MOVE_TO), ('pad', wp.MOVE_TO)), source='tower')
+    assert asked == ['ASSIST']
+    panel.load((('pad', wp.MOVE_TO),), source='tower')  # a list replaced, never empty
+    assert asked == ['ASSIST']
+    assert panel.unload('tower')
+    panel.load((('pad', wp.MOVE_TO),), source='tower')
+    assert asked == ['ASSIST', 'ASSIST']
+
+
+def test_a_right_click_go_to_asks_the_control_panel(qapp):
+    """Wired as station_app does it, with the real CONTROLS: Go to Red block asks for ASSIST."""
+    from pathlib import Path
+
+    import yaml
+
+    from arm_station.control import scheme as sch
+    from arm_station.control.contract import JoyContract
+    from arm_station.ui.control_panel import ControlPanel
+    from arm_station.ui.views import CamerasView
+    contract = JoyContract(yaml.safe_load(
+        (Path(__file__).resolve().parents[2] / 'arm_teleop' / 'config'
+         / 'joy_contract.yaml').read_text(encoding='utf-8')))
+    controls = ControlPanel(contract, sch.load(sch.DEFAULT_SCHEME, contract=contract))
+    view = CamerasView()
+    path = view.waypoints
+    controls.set_mode('HEAD')
+    controls.mode_shown.connect(path.set_mode)
+    path.set_mode(controls.mode)
+    path.mode_wanted.connect(controls.request_mode)
+    requested = []
+    controls.mode_requested.connect(requested.append)
+    path.set_objects(SCENE)
+    (go_to,) = [do for text, do in view.menu_entries('red_block', 'object')
+                if text == 'Go to Red block']
+    go_to()
+    assert requested == ['ASSIST'] and not path.isHidden()
+    assert controls.mode == 'HEAD'                     # drawn when the arm says so
+    controls.set_mode('ASSIST')
+    controls.set_mode('HEAD')                          # the operator picks it off
+    go_to()
+    assert requested == ['ASSIST'] and len(path.list) == 2
+
+
 def test_up_down_delete_and_clear(panel):
     a = panel.add('red_block', wp.MOVE_TO)
     b = panel.add('green_block', wp.MOVE_TO)

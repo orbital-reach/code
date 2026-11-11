@@ -29,6 +29,15 @@ a path as it enters it, and keeps the steps.
 **It says where the arm is going** (target_changed, target_text): "Step 3
 of 6: Green block", for the controls' Going to beside the sliders.
 
+**The first step puts the arm in Follow a path** (the operator,
+2026-11-10: "if a path is selected for the assisted mode gui (like go to
+object x), tehn it should (initially) automatically switch to assisted
+mode, although the user can switch off assisted mode manually"). When the
+list goes from no steps to some, by a right-click's Go to, ADD or a
+mission's own, it asks (mode_wanted) for ASSIST, but only while the arm is
+flown by hand (FOLLOW_FROM): never over Going home, Parking or a scan.
+Steps added after that leave the mode alone, so one picked by hand stays.
+
 **EXIT PATH ends it** (the operator: "an exit button for this path/waypoint
 mode that closes the path panel and switches to the point head mode as
 default. note that this gets rid of waypoints"): it clears the list and
@@ -62,6 +71,12 @@ EMPTY_TEXT = ('No steps yet. Right-click something in a camera view, '
 NOTHING_SEEN = 'Nothing to go to: no simulation scene or tagged thing is in view.'
 NO_STEPS_TARGET = 'No steps yet'
 ALL_DONE_TARGET = 'Every step is done'
+
+# The arm's modes (teleop's words) a path's first step takes it out of, into
+# Follow a path: the ones the operator flies by hand. Going home, Parking and
+# a scan are the arm moving on its own, and are left to finish.
+FOLLOW_FROM = ('CARTESIAN', 'HEAD', 'JOINT_EDIT')
+FOLLOW_MODE = 'ASSIST'
 
 # The /joy buttons, by contract semantic.
 TOGGLE = 'assisted_toggle'
@@ -105,6 +120,8 @@ class WaypointsPanel(QFrame):
     exit_requested = pyqtSignal()
     # Where the arm is going, in words, whenever that changes (target_text).
     target_changed = pyqtSignal(str)
+    # A mode for the arm: Follow a path, when a path's first step goes in.
+    mode_wanted = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -115,6 +132,10 @@ class WaypointsPanel(QFrame):
         self._state = wp.PlanState()
         self._objects = ()
         self._target = None
+        # The mode the arm reports (set_mode), and whether the list had steps
+        # the last time it changed: the first step is what asks for ASSIST.
+        self._mode = None
+        self._had_steps = False
 
         title = QLabel(TITLE)
         title.setObjectName('controlCaption')
@@ -205,6 +226,11 @@ class WaypointsPanel(QFrame):
     def _changed(self, select_id=None):
         self._redraw(select_id)
         self.plan_changed.emit(self.list.items)
+        started = bool(self.list.items) and not self._had_steps
+        self._had_steps = bool(self.list.items)
+        # After the plan, so teleop has the steps when the mode comes.
+        if started and self._mode in FOLLOW_FROM:
+            self.mode_wanted.emit(FOLLOW_MODE)
 
     def load(self, waypoints, source=None) -> None:
         """Replace the list with ((thing, action), ...), a mission's (stage 4).
@@ -297,6 +323,10 @@ class WaypointsPanel(QFrame):
         self.exit_requested.emit()
 
     # --- from teleop and /objects -----------------------------------------------
+
+    def set_mode(self, mode) -> None:
+        """The mode the arm reports: whether a first step should ask for Follow a path."""
+        self._mode = mode
 
     def set_state(self, state) -> None:
         """Teleop's AssistState (waypoints.PlanState): what the rows and buttons show."""
