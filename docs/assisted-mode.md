@@ -24,9 +24,12 @@
 > the URDF; **not yet used from the desktop icon or on the real arm.**
 > Section 14: the operator's report of jitter near a tagged thing on the
 > real arm, its log read and the back and forth reproduced offscreen. Why
-> the estimate moved is not known, and nothing is fixed yet. Section 15
-> (2026-11-10): a path's first step puts the arm in Follow a path,
-> offscreen-tested only. **FORWARD-LOOKING INTENT**:
+> the estimate moved is not known; its first proposal is section 16's
+> fix. Section 15 (2026-11-10): a path's first step puts the arm in
+> Follow a path, offscreen-tested only. Section 16 (2026-11-10): Forward
+> and back did nothing on the real arm while its leg kept being planned
+> again; within 3 cm of the stop it no longer is. Offscreen-tested,
+> **not yet built or flown**. **FORWARD-LOOKING INTENT**:
 > stage 5, the overhead camera's anchor tag, and the real arm's tagged
 > things in the SIMULATION views.
 
@@ -218,7 +221,8 @@ When `/objects` puts the current waypoint's thing more than 5 mm
 (`ASSIST_REPLAN_SHIFT`) from where its leg was planned, the leg is planned
 again from where the arm is, at most once each 0.5 s
 (`ASSIST_REPLAN_EVERY_S`); an arrived leg too, so a closer look while
-hovering becomes a small correction before the confirm. Both numbers are
+hovering becomes a small correction before the confirm (**Superseded**
+2026-11-10: not within 3 cm of the stop, section 16). Both numbers are
 ESTIMATED, for a tag estimate's jitter. Back on the stick then goes back
 along the new leg, not the old one. Which estimate to believe (the close
 arm camera's over the far overhead one) is the tag localiser's to decide
@@ -844,7 +848,7 @@ not ruled out either.
 1. their "close enough" sphere: within about 3 cm (ESTIMATED) of the leg's
    end the target is frozen, and Forward and back does the rest. It works
    whatever moves the estimate, since it stops the re-planning this run
-   shows;
+   shows; **built 2026-11-10, section 16**;
 2. `tag_objects` keeps the last sighting taken while the camera was still,
    so a moving arm cannot move the thing;
 3. a leg planned again keeps the tilt and distance it had chosen;
@@ -891,3 +895,52 @@ change, Going home / Parking / a scan included, One joint left out, a
 second path never switching, and the mode sent before the plan; each
 caught. The station suite: 2717 passed. **Not yet used from the desktop
 icon, nor on the real arm.**
+
+## 16. Forward and back did nothing on the real arm (2026-11-10)
+
+The operator, on the real arm: "the forward and backward joystick does
+not work in assisted mode..."
+
+**The log** (teleop's `~/.ros/log/python3_113846_1794366834632.log`,
+started 22:13:53 beside `mycobot_bridge`, so the real arm): Follow a path
+from 22:32:06 to 22:35:52, going to tag_501. Its leg was planned again 16
+times by 22:32:47, 41 s in, the estimate 5 to 20 mm from where the leg had
+been planned (median 13 mm), 0.6 to 13.6 s apart, 12 of the 15 gaps 2.0 s or
+less (to 0.1 s); none after that. Not in the log: which input was used (the F310 was
+plugged in), the stick, or whether the arm had arrived.
+
+**Why that stops Forward and back.** It acts only at a step the arm has
+arrived at (section 12), and a leg planned again starts from where the arm
+is, un-arrived ("push forward to go to tag_501"). Offscreen, on the
+station's description: arrived over the red block, the block moved 8 mm,
+then Forward and back held full for 30 ticks: 0.0 mm along the tool, and
+the phase back to travelling. With the fix, 8.2 mm.
+
+**The fix is the operator's "close enough" sphere** (section 14's first
+proposal). Within `ASSIST_CLOSE_ENOUGH`, 3 cm (ESTIMATED), of where its leg
+ends, by the tcp's distance, a leg no longer follows its target, so an
+arrival holds and Forward and back does the rest. Further out it still
+follows a better estimate (section 6). A thing gone into the jaws still
+goes through, so its step is done as before (section 12). Teleop logs "but
+the arm is close: keeping the leg", throttled to 5 s. Whether this also
+ends section 14's back and forth close in was not run.
+
+**The gamepad had no Forward and back in Follow a path**: `f310.yaml`'s
+ASSIST gave the left stick's up and down to Along the path and nothing to
+`assist_approach`. It is the right stick's up and down now, as in Point
+the head, where LT is held for it.
+
+**The control panel has no Follow a path at all**: `panel.yaml` has no
+ASSIST layout, so in that mode the panel does nothing. Not changed here.
+
+**Tests**: `test_assist.py` 43: one new, which failed on the code before
+the fix, and "an arrived leg follows a closer look" replaced by its
+opposite, planned again 3.5 cm out and not 2.5 cm out. `test_gamepad.py`
+89, one new. Negative controls, the radius patched in memory into the
+module the tests ran (its path printed): 4 cm and 2 cm, each caught by the
+boundary test; and without the jaws' exception
+`test_a_block_picked_up_by_hand_is_carried_not_flown_round` failed. The
+`arm_teleop` suite: 896 passed, 1 skipped, and 1 failed,
+`test_jetson_relay_bus.py`'s bus-port default, from a peer session's
+uncommitted change to `scripts/jetson_relay.py`. **Not yet built into
+the install, nor flown on the real arm.**

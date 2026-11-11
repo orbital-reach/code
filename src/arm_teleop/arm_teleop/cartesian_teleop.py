@@ -518,9 +518,15 @@ ASSIST_DEADZONE = 0.05
 # from where its leg was planned, the leg is planned again from where the
 # arm is, at most once per ASSIST_REPLAN_EVERY_S: a tag's estimate jitters
 # by a mm or two (ESTIMATED), and a leg replanned on every message would
-# never settle. Arrived too: hovering over it, a closer look may move it.
+# never settle. Not once the tcp is within ASSIST_CLOSE_ENOUGH of where the
+# leg ends (the operator's "close enough" sphere, 2026-10-30): on the real
+# arm, 2026-11-10, tag_501's leg was planned again 16 times in 41 s, its
+# estimate 5-20 mm off, and a new leg starts un-arrived, so Forward and
+# back, which waits for arrival, did nothing (docs/assisted-mode.md s16).
+# 3 cm is ESTIMATED: above those shifts, small against a leg.
 ASSIST_REPLAN_SHIFT = 0.005
 ASSIST_REPLAN_EVERY_S = 0.5
+ASSIST_CLOSE_ENOUGH = 0.03
 
 # Per-tick joint step ceiling, rad. DERIVED per joint from the URDF's own
 # <limit velocity=...> (step = velocity / TICK_RATE_HZ), not hardcoded.
@@ -3641,7 +3647,7 @@ class CartesianTeleop(Node):
         self._follow_target()
 
     def _follow_target(self):
-        """Plan the leg again if its target has moved (ASSIST_REPLAN_SHIFT)."""
+        """Plan the leg again if its target has moved, unless the arm is close to its stop."""
         w = self.assist.current
         if (self.mode != MODE_ASSIST or self.assist_planning is not None
                 or self.assist_leg is None or w is None or self.assist_leg.approached):
@@ -3649,6 +3655,17 @@ class CartesianTeleop(Node):
         moved = assist.moved_since_planned(self.assist_leg, self.things.get(w.object))
         if moved <= ASSIST_REPLAN_SHIFT:
             return
+        held = self._held_thing()
+        # A thing gone into the jaws still goes through _start_assist_leg,
+        # which says its step is done, however close the arm is.
+        if held is None or held.name != w.object:
+            stop = self._fk(list(self.assist_leg.path[-1])).p
+            if (stop - self._fk(self.q_cmd).p).Norm() <= ASSIST_CLOSE_ENOUGH:
+                self.get_logger().info(
+                    f'assisted mode: {w.object} is {moved * 1000:.0f} mm from where its leg '
+                    'was planned, but the arm is close: keeping the leg',
+                    throttle_duration_sec=5.0)
+                return
         now = time.monotonic()
         if (self._assist_replanned is not None
                 and now - self._assist_replanned < ASSIST_REPLAN_EVERY_S):

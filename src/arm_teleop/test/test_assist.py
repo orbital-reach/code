@@ -491,14 +491,26 @@ def test_a_target_that_moves_is_planned_to_again_from_where_the_arm_is(arm):
     assert (arm.tcp().p[0], arm.tcp().p[1]) == pytest.approx((0.202, 0.06), abs=0.002)
 
 
-def test_an_arrived_leg_follows_a_closer_look(arm):
+def test_a_leg_follows_until_the_arm_is_close_enough(arm):
+    """Planned again 3.5 cm out; not 2.5 cm out (ASSIST_CLOSE_ENOUGH, 2026-11-10)."""
     go(arm, ('red_block', 'move_to'))
-    travel(arm)
+    stop = arm.node._fk(list(arm.node.assist_leg.path[-1])).p
+
+    def out():
+        return (stop - arm.tcp().p).Norm()
+    arm.until(lambda: out() <= 0.035, along=1.0)
+    assert out() > 0.03
     arm.node._on_objects(scene(moved_scene('red_block', -0.008)))
+    assert arm.node.assist_planning is not None             # followed
     arm.until(lambda: arm.node.assist_planning is None)
-    assert arm.state.phase == assist.PHASE_TRAVELLING
+    leg = arm.node.assist_leg
+    stop = arm.node._fk(list(leg.path[-1])).p
+    arm.until(lambda: out() <= 0.025, along=1.0)
+    arm.node._assist_replanned = None                       # not held back by the 0.5 s
+    arm.node._on_objects(scene(moved_scene('red_block', 0.0)))
+    assert arm.node.assist_leg is leg and arm.node.assist_planning is None
     travel(arm)
-    assert arm.tcp().p[0] == pytest.approx(0.182, abs=0.002)
+    assert arm.state.phase == assist.PHASE_ARRIVED
 
 
 def test_a_small_shift_does_not_replan_and_follows_are_spaced(arm):
@@ -735,6 +747,25 @@ def test_a_leg_gone_closer_on_no_longer_follows_its_target(arm):
     leg = arm.node.assist_leg
     arm.node._on_objects(scene(moved_scene('red_block', 0.02)))
     assert arm.node.assist_leg is leg and arm.node.assist_planning is None
+
+
+def test_forward_and_back_works_while_the_estimate_wobbles(arm):
+    """
+    Forward and back works while the thing's estimate moves (2026-11-10).
+
+    The operator: "the forward and backward joystick does not
+    work in assisted mode". On the real arm tag_501's leg was planned again
+    16 times in 41 s, its estimate 5-20 mm off, and a new leg starts
+    un-arrived, so Forward and back was ignored. Close in, it holds.
+    """
+    go(arm, ('red_block', 'move_to'))
+    travel(arm)
+    leg = arm.node.assist_leg
+    start, axis = tcp_point(arm), np.array([arm.tcp().M.UnitZ()[i] for i in range(3)])
+    arm.node._on_objects(scene(moved_scene('red_block', 0.008)))
+    assert arm.node.assist_leg is leg and arm.node.assist_planning is None
+    arm.run(30, closer=1.0)
+    assert np.dot(tcp_point(arm) - start, axis) > 0.3 * 30 * arm.node.linear_scale * arm.node.dt
 
 
 def test_next_at_a_step_reached_marks_it_done(arm):

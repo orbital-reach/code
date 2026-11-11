@@ -222,6 +222,13 @@ def test_right_trigger_makes_the_left_stick_tilt_and_turn(mapper, layout):
     assert driven(out) == {'head_yaw': 0.6, 'head_tilt': 0.4}
 
 
+def test_in_follow_a_path_the_sticks_go_along_and_closer(mapper, layout):
+    """Left stick along the path, right stick Forward and back (2026-11-10: it had none)."""
+    mapper.set_mode('ASSIST')
+    out = feed(mapper, layout, left_y=0.6, right_y=-0.4)
+    assert driven(out) == {'assist_along': 0.6, 'assist_approach': -0.4}
+
+
 def test_both_triggers_make_the_sticks_do_nothing(mapper, layout):
     out = feed(mapper, layout, lt=1.0, rt=1.0, left_x=1.0, left_y=1.0,
                right_x=1.0, right_y=1.0)

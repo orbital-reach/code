@@ -115,6 +115,10 @@ modes:
     sticks:
       none:
         left_y: assist_along
+        # Forward and back, once a step is reached: the right stick's up and
+        # down, as Point the head's Forward and back is (with LT there). It
+        # was missing (2026-11-10, docs/assisted-mode.md s16).
+        right_y: assist_approach
     hold:
       lb: {gripper: 1}
       rb: {gripper: -1}
