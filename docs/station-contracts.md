@@ -360,6 +360,8 @@ Held up by `arm_teleop/test/test_set_topics.py`.
 | `/arm_teleop/set_gravity_lock` | `std_msgs/Bool` | Nothing on the station sends it since 2026-10-15: its "Stay upright" switch is gone, and `ground-parallel` levels the moves itself. The keyboard's `g` still toggles it |
 | `/arm_teleop/set_enclosure` | `std_msgs/Bool` | |
 | `/arm_teleop/set_halted` | `std_msgs/Bool` | |
+| `/arm_teleop/set_contact_stop` | `std_msgs/Bool` | whether a `HARD` on `/arm/contact` holds the arm and latches the halt: true unless the station's Options say otherwise (D-066, amended 2026-11-11). **Transient-local at both ends**, unlike the other `set_*` topics, because every SWITCH TO REAL ARM starts a teleop after the station has sent it. Answered on `/arm_teleop/contact_stop` |
+| `/arm_teleop/contact_stop` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local: the stop in force, true at start. The supervisor reads it to choose `ARM_PUSHING_HARD` over `ARM_HIT_HARD` |
 | `/arm_teleop/set_speed` | `std_msgs/String` | `slow` / `normal` / `fast` / `fastest`. The station's "Speed" row sends `/joy` buttons 15-17, and 19 for Fastest (2026-10-28), instead, as the lock row sends 0-2; this is for scripts and missions. Added 2026-10-07 |
 | `/arm_teleop/select_joint` | `std_msgs/String` | a joint name, a **request**. Existed before the station for `joint_edit_markers`; the "Pick a joint" buttons use it too. Also switches the arm into JOINT_EDIT. Unknown names are ignored with a warning. Answered on `/arm_teleop/selected_joint` |
 | `/arm_teleop/blocked` | `std_msgs/Bool` | **published by** `cartesian_teleop`, transient-local; true when the enclosure guard refuses a move — see below |
@@ -406,9 +408,9 @@ confirmation channel — the GUI never assumes a set took effect, it waits to se
 
 **`/arm/contact`** (`arm_interfaces/ArmContact`, D-036) is not teleop's: the
 real arm's bridge, `mycobot_bridge`, publishes it, transient-local, from the
-servos' own replies. **Since 2026-10-13 detection is OFF by default**, so it
-says `OFF` once and nothing more, and the station shows nothing (D-036 says
-why and how to turn it back on). How it is decided is in
+servos' own replies. It was off by default from 2026-10-13, saying `OFF`
+once and nothing more (D-036), and D-066 switched it back on on
+2026-11-10. How it is decided is in
 `docs/mycobot-hardware.md` section 14. Its `level` is
 `OFF` (no servo-bus stream, so not watching), `NONE`, `CONTACT` or `HARD`;
 `HARD` also carries `hold_name`/`hold_position`. Nothing publishes it on
@@ -416,9 +418,12 @@ mock hardware or in Gazebo. The supervisor reports `CONTACT` as
 `ARM_TOUCHING` and `HARD` as `ARM_HIT_HARD`, both ERROR (red), above
 `ARM_STOPPED` and `ARM_AT_WALL`, and neither while `/arm_teleop/mode` is
 `PARK`. `cartesian_teleop` reads it too, volatile, and on `HARD` holds the
-arm and latches the halt. Held up by `arm_station/test/test_assessment.py`,
-`arm_teleop/test/test_arm_contact.py` and `arm_hardware`'s
-`test_mycobot_bridge_contact.py`.
+arm and latches the halt, unless `/arm_teleop/set_contact_stop` has said
+false (the station's Options, D-066 amended 2026-11-11): then it only logs
+the hit, and the supervisor reports `HARD` as `ARM_PUSHING_HARD`, red,
+with no word of a stop. Held up by `arm_station/test/test_assessment.py`,
+`test_contact_stop.py`, `arm_teleop/test/test_arm_contact.py` and
+`arm_hardware`'s `test_mycobot_bridge_contact.py`.
 
 **`/magnet/command` and `/magnet/state`** (`std_msgs/Bool`, D-037) belong to
 the electromagnet end effector, and neither is the GUI's. `magnet_teleop`

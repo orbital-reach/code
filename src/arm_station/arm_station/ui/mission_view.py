@@ -29,6 +29,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QActionGroup, QCheckBox,
                              QListWidget, QListWidgetItem, QMenu, QPushButton,
                              QTabBar, QVBoxLayout, QWidget)
 
+from arm_station import contact_stop
 from arm_station.lander.scores import Board as LanderBoard
 from arm_station.lights import idle as idle_lights
 from arm_station.missions import search
@@ -107,6 +108,14 @@ OBJECT_SOUNDS_MUTED_TEXT = "The objects' sounds are muted. Untick it in Options 
 OBJECT_SOUNDS_ON_TEXT = "The objects' sounds are on."
 OBJECT_SOUNDS_FAILED_TEMPLATE = "The objects' sounds could not be changed ({error})."
 SCORES_NOT_CLEARED_TEXT = 'The Lunar Lander high scores could not be cleared.'
+# The arm's own stop on a hard hit (D-066, amended 2026-11-11): on unless a
+# grown-up ticks this, for if the detector stops the arm when nothing was
+# hit. The hits still show in red.
+CONTACT_STOP_OFF_TEXT = "Don't stop the arm when it hits hard"
+CONTACT_STOP_OFF_DONE_TEXT = ('The arm will not stop itself when it hits something hard. '
+                              'Hits still show in red.')
+CONTACT_STOP_ON_DONE_TEXT = 'The arm stops itself again when it hits something hard.'
+CONTACT_STOP_FAILED_TEMPLATE = "The arm's stop could not be changed ({error})."
 
 
 def song_title(path) -> str:
@@ -159,6 +168,8 @@ class MissionView(QWidget):
     idle_music_changed = pyqtSignal()
     # Options muted the objects' sounds, or let them play again (D-062).
     objects_muted_changed = pyqtSignal(bool)
+    # Options switched the arm's stop on a hard hit on or off: True is on.
+    contact_stop_changed = pyqtSignal(bool)
     # The lighting between missions: saved, or its window closed without
     # saving (so a TEST LIGHTS there is undone); and its TEST LIGHTS.
     idle_lighting_changed = pyqtSignal()
@@ -249,6 +260,12 @@ class MissionView(QWidget):
         self.objects_mute_action.setCheckable(True)
         self.objects_mute_action.setChecked(object_sounds.read_muted())
         self.objects_mute_action.triggered.connect(self.set_objects_muted)
+        # The arm's stop on a hard hit: ticked is OFF (D-066, amended
+        # 2026-11-11), and the tick is kept.
+        self.contact_stop_off_action = self.options_menu.addAction(CONTACT_STOP_OFF_TEXT)
+        self.contact_stop_off_action.setCheckable(True)
+        self.contact_stop_off_action.setChecked(not contact_stop.read_stop_on())
+        self.contact_stop_off_action.triggered.connect(self.set_contact_stop_off)
         # The PIN that guards the grown-up actions above, and the station's
         # others (D-032). Changing it asks for it first.
         self.options_menu.addSeparator()
@@ -631,6 +648,22 @@ class MissionView(QWidget):
         self.objects_mute_action.setChecked(muted)
         self._show_undo(None, OBJECT_SOUNDS_MUTED_TEXT if muted else OBJECT_SOUNDS_ON_TEXT)
         self.objects_muted_changed.emit(muted)
+
+    def set_contact_stop_off(self, off: bool) -> None:
+        """Switch the arm's stop on a hard hit off, or back on. Asks for the PIN."""
+        off = bool(off)
+        if not pin_dialog.require(self, "change the arm's stop on a hard hit"):
+            self.contact_stop_off_action.setChecked(not off)     # the tick goes back
+            return
+        try:
+            contact_stop.save_stop_on(not off)
+        except OSError as error:
+            self.contact_stop_off_action.setChecked(not off)
+            self._show_undo(None, CONTACT_STOP_FAILED_TEMPLATE.format(error=error.strerror))
+            return
+        self.contact_stop_off_action.setChecked(off)
+        self._show_undo(None, CONTACT_STOP_OFF_DONE_TEXT if off else CONTACT_STOP_ON_DONE_TEXT)
+        self.contact_stop_changed.emit(not off)
 
     def clear_lander_scores(self) -> None:
         if not pin_dialog.require(self, 'clear the Lunar Lander high scores'):

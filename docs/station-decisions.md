@@ -3963,6 +3963,35 @@ lines; a firm push at rest that never reaches CONTACT; or joint 2 found
 readable on the bus when warm (the cold/warm test, still open), which
 would leave the rest check a backstop.
 
+**Amended 2026-11-11: an Options switch for the stop.** Built and tested
+against the suites; not built into `install/`, not run on the arm. The
+user: "can we add an option to toggle off the automatic activation of
+the emergency stop just in case it becomes finicky later down the road?
+collision detection should still work, butit should not automatically
+activate the stop when ticked. obviously password protect this toggle".
+
+- **"Don't stop the arm when it hits hard", in the mission list's
+  Options**, unticked, and behind the PIN both ways, as the objects'
+  mute is. The tick is kept in `~/.config/arm_station/contact_stop`
+  (`off`; no file, or anything else in it, is on).
+- **Ticked, a HARD is a notice.** `cartesian_teleop` neither commands
+  the hold nor latches the halt; it logs the hit. Detection is
+  unchanged: the bridge publishes every level, and the station shows a
+  HARD in red as `ARM_PUSHING_HARD`, "ARM IS PUSHING HARD ON
+  SOMETHING", whose words do not say the arm stopped.
+- **Sent latched on `/arm_teleop/set_contact_stop`, and heard latched**,
+  unlike teleop's other `set_*` topics: every SWITCH TO REAL ARM starts
+  a teleop after the station sent it. Teleop answers on
+  `/arm_teleop/contact_stop`, latched, which the supervisor reads. With
+  no station the stop is on.
+- **A HARD already in force when the stop goes back on is not acted
+  on**; the next one is. Its hold is where the arm was when it was hit,
+  which it may since have been driven away from.
+
+Rejected: commanding the hold without the halt. A false HARD would
+still move the goal to wherever the arm read, which is the finicky
+case the switch is for.
+
 ### D-067 · A BNO055 motion sensor on the flashlight's ESP32, drawn in the ARM SHAKE view
 *2026-11-10. Built and tested against the fake board; the firmware compiles. Flashed 2026-11-10 and read on the bench; built into `install/` 2026-11-11. Not yet seen in the station or on the arm. `docs/flashlight.md` s12.*
 

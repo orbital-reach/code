@@ -29,6 +29,7 @@ from arm_station.cameras import tags as tag_views
 from arm_station.cameras import things as thing_views
 from arm_station.cameras.scene import SIM_SCENE_TOPIC
 from arm_station.control import joints as arm_joints
+from arm_station import contact_stop
 from arm_station import door
 from arm_station import flashlight
 from arm_station.health import codes
@@ -377,6 +378,11 @@ class StationBridge(QObject):
             Bool, OBJECTS_MUTED_TOPIC, LATCHED)
         self._objects_reset_pub = self._node.create_publisher(
             Empty, OBJECTS_RESET_TOPIC, QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
+        # Whether the arm stops itself on a hard hit (D-066, amended
+        # 2026-11-11). LATCHED: every SWITCH TO REAL ARM starts a new
+        # teleop, which must still find the grown-up's choice.
+        self._contact_stop_pub = self._node.create_publisher(
+            Bool, contact_stop.SET_TOPIC, LATCHED)
         # The flashlight (D-056). Both levels are LATCHED, for the lights'
         # reason: they are state, and a driver or twin started later must
         # find them. The slider's goes to the twin's spotlight; the real
@@ -733,6 +739,12 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._objects_muted_pub.publish(Bool(data=bool(muted)))
+
+    def publish_contact_stop(self, on: bool) -> None:
+        """Options' switch: the arm stops itself on a hard hit, or not."""
+        if self._node is None:
+            return
+        self._contact_stop_pub.publish(Bool(data=bool(on)))
 
     def request_objects_reset(self) -> None:
         """A mission opened or closed: no object has been heard yet."""

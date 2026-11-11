@@ -55,6 +55,9 @@ ARM_AT_WALL = 'ARM_AT_WALL'
 # red in the log strip; HARD has also stopped the arm until STOP.
 ARM_TOUCHING = 'ARM_TOUCHING'
 ARM_HIT_HARD = 'ARM_HIT_HARD'
+# A HARD while Options have switched the arm's stop off (D-066, amended
+# 2026-11-11): red as well, and it does not say the arm stopped.
+ARM_PUSHING_HARD = 'ARM_PUSHING_HARD'
 
 # --- input: is anything publishing /joy? ---
 CONTROLS_READY = 'CONTROLS_READY'
@@ -190,6 +193,7 @@ ALL_CODES = (
     ARM_AT_WALL,
     ARM_TOUCHING,
     ARM_HIT_HARD,
+    ARM_PUSHING_HARD,
     CONTROLS_READY,
     CONTROLS_DISCONNECTED,
     *DEVICE_CODES,

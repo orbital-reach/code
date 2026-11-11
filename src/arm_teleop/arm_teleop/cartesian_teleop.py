@@ -1743,6 +1743,10 @@ class CartesianTeleop(Node):
         self.last_js_time = None
         self.halted = False
         self.contact_hard = False      # the last /arm/contact said HARD
+        # Whether a HARD contact stops the arm. On unless the station's
+        # Options say otherwise (D-066, amended 2026-11-11): see
+        # _on_set_contact_stop.
+        self.contact_stop = True
         self.prev_buttons = []
 
         # HEAD mode state. frame_yaw is the azimuth the control frame falls
@@ -1921,6 +1925,15 @@ class CartesianTeleop(Node):
         # step the first time either of them missed a best-effort press.
         self.halted_pub = self.create_publisher(
             Bool, '/arm_teleop/halted', latched)
+        # Whether a HARD contact stops the arm (D-066, amended 2026-11-11).
+        # The station's Options set it, LATCHED as the station sends it, so
+        # a node started after the station - every SWITCH TO REAL ARM - still
+        # has the grown-up's choice; with no station it stays on. Its state
+        # is latched too, for the supervisor's words on a HARD.
+        self.create_subscription(Bool, '/arm_teleop/set_contact_stop',
+                                 self._on_set_contact_stop, latched)
+        self.contact_stop_pub = self.create_publisher(
+            Bool, '/arm_teleop/contact_stop', latched)
         # Whether the enclosure guard refused the last move. Latched state
         # for the operator station, whose log strip is the only place a
         # child can learn the arm stopped at an invisible wall rather than
@@ -1997,6 +2010,7 @@ class CartesianTeleop(Node):
                 '(D-041)')
         self.enclosure_pub.publish(Bool(data=self.enclosure_on))
         self.halted_pub.publish(Bool(data=self.halted))
+        self.contact_stop_pub.publish(Bool(data=self.contact_stop))
         self.blocked_pub.publish(Bool(data=self.blocked))
         self._publish_heading_lock()
         self._publish_park()
@@ -2229,6 +2243,29 @@ class CartesianTeleop(Node):
     def _on_set_halted(self, msg):
         self._set_halted(bool(msg.data))
 
+    def _on_set_contact_stop(self, msg):
+        """
+        Switch the stop on a HARD contact on or off (D-066, amended 2026-11-11).
+
+        Off, a HARD is a notice like CONTACT: the station still shows it in
+        red, and this node neither commands the hold nor halts. For if the
+        detector turns out to stop the arm when nothing was hit. A HARD
+        already in force when it is switched back on is not acted on; the
+        next one is.
+        """
+        wanted = bool(msg.data)
+        if wanted == self.contact_stop:
+            return          # idempotent: no relog, no republish
+        self.contact_stop = wanted
+        self.contact_stop_pub.publish(Bool(data=wanted))
+        if wanted:
+            self.get_logger().info(
+                'contact stop ON: a hard contact holds the arm and stops it.')
+        else:
+            self.get_logger().warn(
+                'contact stop OFF (station Options): a hard contact is shown, '
+                'and the arm is not stopped.')
+
     def _on_set_speed(self, msg):
         """Set the speed level outright. Unknown values ignored with a warning."""
         wanted = msg.data.strip().lower()
@@ -2337,11 +2374,18 @@ class CartesianTeleop(Node):
         Once STOP is pressed again everything carries on from there.
 
         Acts once per HARD, on the change into it. Not in PARK, whose last
-        stretch lays the arm on the table on purpose.
+        stretch lays the arm on the table on purpose. Not while the station's
+        Options have switched the stop off (_on_set_contact_stop).
         """
         hard = msg.level == CONTACT_HARD
         was_hard, self.contact_hard = self.contact_hard, hard
         if not hard or was_hard:
+            return
+        if not self.contact_stop:
+            self.get_logger().warn(
+                f'hard contact on {msg.joint or "a joint"} ({msg.why}) - the '
+                'contact stop is switched off in the station Options, so '
+                'the arm is not stopped.')
             return
         if self.mode == MODE_PARK:
             self.get_logger().warn(

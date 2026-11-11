@@ -70,6 +70,10 @@ class Observation:
     contact: str | None = None
     """Latched /arm/contact level (D-036): NONE, CONTACT, HARD or OFF. None
     when nothing publishes it, as on mock hardware and in Gazebo."""
+    contact_stop: bool = True
+    """Latched /arm_teleop/contact_stop: whether teleop stops the arm on a
+    HARD contact. True when nothing has said so, which is teleop's own
+    default (D-066, amended 2026-11-11)."""
     parking: bool = False
     """/arm_teleop/mode is PARK, whose last stretch lays the arm on the table
     on purpose: contact then is not news."""
@@ -136,11 +140,14 @@ def _assess_arm(obs: Observation) -> Finding:
 
     # Above the stop and the wall (D-036). The arm pushing on something is
     # what the operator asked to see first, in red, whatever else is true. A
-    # HARD contact has also latched the halt, so its text says how to go on.
+    # HARD contact has also latched the halt, so its text says how to go on;
+    # unless Options switched the stop off, when the arm carries on and the
+    # words must not say it stopped.
     if not obs.parking:
         if obs.contact == CONTACT_HARD:
             return Finding(codes.SUBSYSTEM_ARM, codes.ERROR,
-                           codes.ARM_HIT_HARD, {})
+                           codes.ARM_HIT_HARD if obs.contact_stop
+                           else codes.ARM_PUSHING_HARD, {})
         if obs.contact == CONTACT_TOUCHING:
             return Finding(codes.SUBSYSTEM_ARM, codes.ERROR,
                            codes.ARM_TOUCHING, {})

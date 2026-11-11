@@ -18,6 +18,8 @@ from arm_teleop.cartesian_teleop import (BUTTON_HALT, BUTTON_PARK,
                                          MODE_CARTESIAN, MODE_PARK)
 import pytest
 import rclpy
+from rclpy.qos import DurabilityPolicy
+from std_msgs.msg import Bool
 from test_park import Arm, HOME, make, PARK, START
 import xacro
 import yaml
@@ -174,3 +176,85 @@ def test_a_hold_just_inside_the_limit_is_sent(arm):
     near[1] += math.radians(9.0)
     contact(arm, 'HARD', hold=near)
     assert arm.sent[-1] == pytest.approx(near)
+
+
+# --- the station's switch for the stop (D-066, amended 2026-11-11) ----------
+
+def set_contact_stop(arm, on):
+    """Deliver one /arm_teleop/set_contact_stop message to the node."""
+    arm.node._on_set_contact_stop(Bool(data=on))
+
+
+def test_the_stop_is_on_unless_the_station_says_otherwise(arm):
+    """With no station, a HARD stops the arm, as it always has."""
+    assert arm.node.contact_stop is True
+
+
+def test_with_the_stop_off_a_hard_is_only_a_notice(arm):
+    """No hold, no halt: the arm carries on as it does on CONTACT."""
+    set_contact_stop(arm, False)
+    before = list(arm.node.q_cmd)
+    count = len(arm.sent)
+    contact(arm, 'HARD')
+    assert not arm.node.halted
+    assert len(arm.sent) == count
+    assert arm.node.q_cmd == pytest.approx(before)
+
+
+def test_a_rest_hard_is_only_a_notice_too(arm):
+    """The rest check's HARD is let through the same way."""
+    set_contact_stop(arm, False)
+    far = list(arm.node.q_cmd)
+    far[1] += math.radians(20.0)
+    count = len(arm.sent)
+    contact(arm, 'HARD', hold=far, why='rest')
+    assert not arm.node.halted
+    assert len(arm.sent) == count
+
+
+def test_switched_back_on_the_next_hard_stops(arm):
+    """
+    A HARD already in force when it goes back on is not acted on.
+
+    Its hold would be wherever the arm was when it was hit, which the arm
+    may long since have been driven away from. The next HARD stops it.
+    """
+    set_contact_stop(arm, False)
+    contact(arm, 'HARD')
+    set_contact_stop(arm, True)
+    contact(arm, 'HARD')
+    assert not arm.node.halted
+    contact(arm, 'NONE', hold=None)
+    contact(arm, 'HARD')
+    assert arm.node.halted
+    assert arm.sent[-1] == pytest.approx(HOLD)
+
+
+def test_the_switch_is_answered_as_latched_state(arm):
+    """
+    The state goes out once per change, latched, starting on.
+
+    The supervisor chooses the station's words on a HARD from it.
+    """
+    node = arm.node
+    sent = []
+    node.contact_stop_pub.publish = lambda msg: sent.append(msg.data)
+    set_contact_stop(arm, False)
+    set_contact_stop(arm, False)
+    set_contact_stop(arm, True)
+    assert sent == [False, True]
+    assert (node.contact_stop_pub.qos_profile.durability
+            == DurabilityPolicy.TRANSIENT_LOCAL)
+
+
+def test_the_switch_is_heard_latched(arm):
+    """
+    A teleop started after the station still has the grown-up's choice.
+
+    The station sends it latched, and every SWITCH TO REAL ARM starts a new
+    teleop: a volatile subscription would hear nothing and stop again.
+    """
+    subs = [s for s in arm.node.subscriptions
+            if s.topic_name == '/arm_teleop/set_contact_stop']
+    assert len(subs) == 1, subs
+    assert subs[0].qos_profile.durability == DurabilityPolicy.TRANSIENT_LOCAL

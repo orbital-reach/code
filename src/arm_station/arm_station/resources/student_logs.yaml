@@ -78,6 +78,13 @@ ARM_HIT_HARD:
     steer it gently away from what it hit.
   manual_page: 4
 
+ARM_PUSHING_HARD:
+  title: "ARM IS PUSHING HARD ON SOMETHING"
+  detail: >-
+    The arm pushed hard against something. Let go of the controls, then
+    steer it gently back the way it came.
+  manual_page: 4
+
 ARM_AT_WALL:
   title: "ARM AT THE INVISIBLE WALL"
   detail: >-

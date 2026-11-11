@@ -14,6 +14,7 @@ import time
 from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QApplication
 
+from arm_station import contact_stop
 from arm_station import flashlight
 from arm_station.config import ARM_VIEW_SIDES, LAYOUTS, load_config
 from arm_station.cameras import registry as camera_registry
@@ -502,6 +503,9 @@ def main(argv=None) -> int:
         card.shown.connect(bridge.publish_object_card)
         card.closed.connect(bridge.publish_object_card_closed)
         missions.select_view.objects_muted_changed.connect(bridge.publish_objects_muted)
+        # Options' switch for the arm's stop on a hard hit (D-066, amended
+        # 2026-11-11), sent latched for every teleop started after it.
+        missions.select_view.contact_stop_changed.connect(bridge.publish_contact_stop)
         missions.mission_started.connect(lambda _mission: bridge.request_objects_reset())
         missions.mission_closed.connect(bridge.request_objects_reset)
         # And a radar tile's RESET, the same request (2026-11-10).
@@ -517,6 +521,7 @@ def main(argv=None) -> int:
         lighting.station_started()
         sound.station_started()
         bridge.publish_objects_muted(object_sounds.read_muted())
+        bridge.publish_contact_stop(contact_stop.read_stop_on())
         bridge.publish_attention(missions.wants_attention)
 
         # A Qt timer rather than a ROS one: it fires on the main thread, so

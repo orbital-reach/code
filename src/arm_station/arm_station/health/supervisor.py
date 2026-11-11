@@ -116,6 +116,7 @@ class Supervisor(Node):
         self._halted = False
         self._blocked = False
         self._contact = None
+        self._contact_stop = True
         self._parking = False
         self._controller_states = None
         self._pending = None
@@ -132,6 +133,9 @@ class Supervisor(Node):
         # D-036: latched by mycobot_bridge; silent on mock and in Gazebo.
         self.create_subscription(ArmContact, '/arm/contact',
                                  self._on_contact, LATCHED)
+        # Whether teleop stops the arm on HARD (D-066, amended 2026-11-11).
+        self.create_subscription(Bool, '/arm_teleop/contact_stop',
+                                 self._on_contact_stop, LATCHED)
         self.create_subscription(String, '/arm_teleop/mode',
                                  self._on_mode, LATCHED)
 
@@ -169,6 +173,9 @@ class Supervisor(Node):
 
     def _on_contact(self, msg):
         self._contact = msg.level
+
+    def _on_contact_stop(self, msg):
+        self._contact_stop = bool(msg.data)
 
     def _on_mode(self, msg):
         self._parking = msg.data == 'PARK'
@@ -242,6 +249,7 @@ class Supervisor(Node):
             halted=self._halted,
             blocked=self._blocked,
             contact=self._contact,
+            contact_stop=self._contact_stop,
             parking=self._parking,
             required_controllers=self._required,
             joint_states_timeout_s=self._joint_states_timeout,
