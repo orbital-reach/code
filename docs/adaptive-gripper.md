@@ -1,6 +1,11 @@
 # The adaptive gripper: ready for its arrival (D-063)
 
-> STATUS: MIXED. **Built and tested before the gripper arrived (2026-11-06):
+> STATUS: MIXED. **Since 2026-11-10 the gripper is FITTED and has been
+> flown from the station** (7 real-arm launches that day, 16:38 to 23:49,
+> by `~/.ros/log`; how it went is the operator's, not recorded here). Its
+> torque settings were READ on 2026-11-11 (s7). The rest of this banner,
+> and s1 to s6, were written before it arrived:
+> **Built and tested before the gripper arrived (2026-11-06):
 > nothing here has run on the real arm or touched the gripper.** What is
 > EMPIRICAL: the mesh comparison, the forward-kinematics clearances and the
 > offscreen GUI widths below, each with the command or file it came from;
@@ -71,7 +76,7 @@ one.
 
 | Question | Expected (source) | If different |
 |---|---|---|
-| Does it answer `gripper_type` 1, reads included? | yes: pymycobot 4.0.7's type 1, "Adaptive gripper" | the bridge's start-up line says; `GRIPPERS` in `mycobot_bridge.py` |
+| Does it answer `gripper_type` 1, reads included? | yes: pymycobot 4.0.7's type 1, "Adaptive gripper". **Answered** in all 7 real-arm launches of 2026-11-10 (the bridge's start-up line, typed and untyped reads alike) | the bridge's start-up line says; `GRIPPERS` in `mycobot_bridge.py` |
 | 0 closed, 100 open? | yes, by `adaptive_gripper.yaml`, which cites Elephant's `slider_control_adaptive_gripper.py` (not re-read for this) | `gripper_open_value` 0 flips it, in the bridge, not teleop |
 | Closed at 0, or short of it? | unknown. The flexible one stopped ~4.4 deg of servo short and was recalibrated (`gripper-handoff.md`, row 18) | that recalibration is in the FLEXIBLE gripper's servo and leaves with it: this one has its own |
 | The pads apart, closed and open | 3.57 and 43.45 mm (CAD); 20-45 mm clamping range (retailers) | `closed` / `open` in `adaptive_gripper.yaml`, then `test_mycobot_bridge.py` |
@@ -79,7 +84,7 @@ one.
 | A full stroke's time | ~1.1 s at the station's command speed (ESTIMATED: 1.0 rad/s in the YAML) | `velocity` in the YAML; the bridge's `GRIPPER_SETTLE_S` is the flexible gripper's 1.5 s |
 | Weight | 110 g (Elephant's M5 page; 100 g elsewhere; 88 g at one retailer) | `mass` and the link masses in the YAML |
 | A delay before the jaws move | maybe ~0.2 s: the flexible gripper had one from its servo's acceleration (`gripper-handoff.md`, "Raising the acceleration") | the bridge does NOT raise this gripper's acceleration yet (s4); after a watched check, `acceleration` 100 in its `GRIPPERS` entry |
-| Its torque cap, servo 7 registers 16/17 | unknown; the flexible's read 200 | read only, as `gripper-handoff.md` 2026-10-20 says; never `init_gripper()` without an undo row |
+| Its torque cap, servo 7 registers 16/17 | **200 (read 2026-11-11, s7)**, the same as the flexible's | read only, as `gripper-handoff.md` 2026-10-20 says; never `init_gripper()` without an undo row |
 
 ## 3. How it sits on the arm, and why
 
@@ -213,3 +218,41 @@ lesson warns about.
   or their URDF is off was not looked into. The flexible gripper's
   measured fitting, on the same holes, settled it; the mesh comparison is
   what made that transferable.
+
+## 7. Its torque settings, read on the arm (2026-11-11)
+
+*EMPIRICAL, read only: nothing was written and nothing moved.* The user
+asked "is there a torque limit on the new adaptive gripper", with it
+fitted. The station sets none: the bridge sends only
+`set_gripper_value(0-100, speed, 1)`, and nothing in `src/` or `scripts/`
+calls a torque setter or `init_gripper()`. So the limit is whatever the
+gripper's own servo holds, which this read found out.
+
+Approved by the user's pasted text; the station closed, the arm up 2 h 44
+min, port 9000 free. `scripts/jetson_relay.py` piped over SSH, then five
+reads through `MyCobot280Socket` (pymycobot 4.0.7, `~/.venvs/mycobot`),
+three rounds, every answer the same in all three, 8-13 ms each:
+
+| Read | Answer | What it means |
+|---|---|---|
+| `get_servo_data(7, 1)` | 42 | pymycobot's `is_torque_gripper()` reads this register and lists 40 as "Force control", 9 as "Non-force control". 42 is neither; not looked into |
+| `get_servo_data(7, 16)` | 200 | the maximum torque's low byte (the board returns one byte, `mycobot-hardware.md`) |
+| `get_servo_data(7, 17)` | 0 | its high byte: so **200**, of 1000 on the usual Feetech scale, as the flexible gripper's read on 2026-10-13 |
+| `get_HTS_gripper_torque()` | 200 | the firmware's own torque read (0x36), the same number; pymycobot gives its range as 150-980 |
+| `get_gripper_protect_current()` | 1000 | 0x37; pymycobot's docstring says 1-500, so 1000 is outside its own range. Unit not stated |
+
+So yes, it has a torque limit, and it is the flexible gripper's number,
+200. That it is the same number in a different servo hints that 200 is
+the factory's value for both, but nothing here shows who set it. Raising
+it is `set_HTS_gripper_torque` (0x35) or `init_gripper()` (0x38, which
+writes the servo's EEPROM, `gripper-handoff.md` 2026-10-20): either needs
+an undo row in `mycobot-hardware.md` first, and neither has been tried.
+
+The relay was stopped by the ssh's own PID, and `ss -ltn` on the arm then
+showed nothing on 9000 or 9001.
+
+**Lesson.** This doc said "nothing here has run on the real arm" a day
+after the gripper had been flown seven times, and the first answer to the
+user was given as if it had not arrived. `~/.ros/log` had the bridge's
+start-up line for it in every launch. A banner says what was true when it
+was written: before repeating a doc's "not yet", grep the logs for it.
