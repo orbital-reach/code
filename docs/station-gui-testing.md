@@ -3424,6 +3424,120 @@ it and its parent by `git show`, the diff showed one new D213 on
 one I100 reworded: the first out-of-order import is now `registry`, not
 `scene`, so it is the same finding.
 
+### Lessons from the real box's size, the radar and thinner margins (2026-11-10)
+
+The printed tag's lessons are in `fiducial-tags.md` s7 (one name on two
+objects; a tag held too close to the wrist lens), the radar's in
+`sound.md` s10, "Reading them" (its distances are from the base, a card's
+from the lens; a tag past its edge was drawn off the picture), and the
+object sounds' first tuning in `sound.md` s9, "The levels".
+
+**A box's size is copied into numbers that do not name it.**
+`enclosure.yaml` went from +-0.30 m and 0.45 m tall to +-0.381 m and
+1.067 m (`e048ed0`: the operator's recollection of 2.5 x 2.5 x 3.5 ft,
+not measured). What reads the file followed it. Five places held the old
+size as a number instead, and the tests found three of them:
+
+- `radar/draw.py`, whose reach was a constant, 32 cm. The operator found
+  that one ("radar scaling is off"); the radar reads the file now
+  (`radar/node.py`, `enclosure_walls`), and the constant is only its
+  fallback.
+- The twin's scenery, put just outside the old walls: ground stars from
+  0.34 m (`sim_scenes.py`) and backdrops from 0.36 m (`backdrops.py`),
+  which would have stood inside the new box. No test failed for them; a
+  grep of the twin's scripts for `0.3x` and `0.45` found them. Moved to
+  0.42 and 0.44, the same gap.
+- `test_blocks.py`, which copied +-0.30 and 0.45. It reads the file now.
+- `test_sim_cameras.py`, which held the overhead camera above the
+  ceiling. Under a 1.067 m ceiling it is inside; the simulated cameras
+  were left where they were, and the test now asks for 0.55 m or more,
+  and a see-through ceiling only while the camera is above it.
+- `test_head_mode.py`'s JOINT_EDIT wall test, whose jog of joint 2 by +1
+  met a wall only because one was near. At the new size +1 met nothing in
+  800 ticks (probed), and -1 was stopped within 100.
+
+When a size changes, grep for the numbers just past it, not only for the
+file's name. The file is symlink-installed, live at the next station
+start, so the operator was asked not to restart before the copy-installed
+readers were built (the trap table's "goes live before what it needs is
+built").
+
+**A margin sits in tests that never name it.** `d48c457` cut `ee_margin`
+from 0.05 to 0.02 and `body_margin` from 0.02 to 0.01, at the operator's
+ask. Three `arm_teleop` tests failed, and none names a margin: the floor
+lean stopped 24.3 mm up, over the tool point's new 20 mm floor, because a
+link's bound was met first (probed); the rest pose was 4.4 cm under the
+floor bound, not 5.4; and assisted mode picked up the 60 mm block its
+refusal test used. Each new value was probed before its test changed, and
+each test says why.
+
+**Read the rule before choosing a probe's values.** That refusal's first
+probe tried blocks 60 to 120 mm tall, guessing from the old 60 mm that
+taller ones were refused, and none was. `assist.py` refuses a pick-up
+whose lowest reach stays above the thing's top less `MIN_GRIP_DEPTH`
+(8 mm): the jaws cannot get low enough round a SHORT block. Blocks 25 to
+50 mm tall were refused (probed), and the test uses 40 mm.
+
+**`pytest -k` matches a module's name, not only a test's.** That probe,
+`test_probe_tall.py`, star-imported `test_assist` for its fixtures, so its
+module held every `test_assist` test too, and `-k test_probe_tall` chose
+them all, because each test's keywords include its module's name:
+
+```
+FAILED test_probe_tall.py::test_a_thing_the_jaws_cannot_get_far_enough_round_is_refused
+```
+
+```
+1 failed, 47 passed in 10.97s
+```
+
+`'test_probe_tall.py::test_probe_tall'` ran the probe alone. Select a
+probe by its node id, or name its file apart from its test.
+
+**A function added under a name a local already uses.** `draw.py` gained
+`reach(walls)` while `radar()` kept a local `reach`, the sweep's radius
+in pixels. A name assigned anywhere in a function is local in all of it,
+so the new call, above the assignment, failed:
+
+```
+UnboundLocalError: cannot access local variable 'reach' where it is not associated with a value
+```
+
+The radar tests caught it on their first run; the local is `reach_px`
+now. Grep the module for a new name before adding it.
+
+**The wall in teleop's "holding" line is the margin's, not the drawn
+one.** The operator, the same afternoon:
+
+```
+it says arm at invisible wall when i dont see it touching in the 3d view (although it is clsoe)
+```
+
+Since the station's restart the teleop log held 13 stops, all one line:
+
+```
+holding: gripper_left_finger would go 1.32 mm through the +x wall
+```
+
+That wall is the body bound, then 2 cm inside the drawn wall, and nothing
+draws it. The log answered it at once. A line in the ARM VIEW where the
+arm stops was offered and not taken up; the operator asked for thinner
+margins instead (above).
+
+**A feature the log shows working can look missing.** The operator asked
+for the radar to reset "whenever a new mission is clicked". It already
+did: the station's log had the reset eight times, 17:49 to 17:53, and each
+time #501 came back the same second, because the wrist camera still saw
+it. Read the log for a feature asked for before building it again. The
+RESET added that day says in its tooltip that anything a camera still
+sees comes straight back.
+
+**A test that holds a design the operator overturns.**
+`test_the_loud_levels_sit_round_the_musics` kept the near level under the
+music, on purpose. The report "too faint to be heard over the background
+music until basically right next to the object" was that design, heard.
+The test changed with the levels and says why.
+
 ## 5. What the Pi actually has
 
 ```

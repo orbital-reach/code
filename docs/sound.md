@@ -893,7 +893,9 @@ point's bearing from the arm's base. The same bearing pans the sounds.
 - **The radar**: the arm's base in the middle, rings every 10 cm, the
   enclosure's walls (read from `enclosure.yaml` at start: 0.381 m each way
   since 2026-11-10, 0.30 before), the tool point as a blue cross, and
-  a blip for every object seen since the mission began, at its last-seen
+  a blip for every object seen since the mission began or the tile's RESET
+  (2026-11-10: it forgets them all, as a mission does, and anything a
+  camera still sees comes straight back), at its last-seen
   place: **green with its name once scanned, amber "Unknown" before**, pale
   gold while its card is open, with rings going out from it while its
   sound plays, wider the louder. **Since 2026-11-10, grey with "(last

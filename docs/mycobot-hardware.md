@@ -1453,7 +1453,8 @@ to end.
 - **Steady-state error is 0.68–0.97°, and it always undershoots.** Same sign,
   same magnitude, both directions, every leg. This is the first real number for
   the tracking error that `enclosure.yaml` reserves `body_margin: 0.02` — 20 mm
-  — against, with the note that it "has not been measured yet".
+  — against, with the note that it "has not been measured yet". (It is 0.01
+  since 2026-11-10, `d48c457`, at the operator's ask.)
 - **Command-to-first-motion is 0.55–1.16 s** at speed 20. Startlingly long, and
   not yet explained — it may be the servo's own acceleration ramp, or the
   vendor's sequential queue (`get_fresh_mode()` is 0). Worth isolating before
@@ -1687,6 +1688,11 @@ Budget it where tracking error already has a home: `enclosure.yaml` keeps
 joint 1 is about 4 mm of arc at a 250 mm reach, so 20 mm still covers it — with
 the caveat that the Cartesian error compounds across six joints and only J1 and
 J6 have been moved so far.
+
+**Since 2026-11-10 `body_margin` is 0.01 (10 mm)** (`d48c457`, at the
+operator's ask, with the walls widened to +-0.381 m the same day). ~0.9° at
+joint 1 is about 4 mm at 250 mm and about 6 mm at the 361 mm the tool point
+may now reach (arithmetic, not measured): inside 10 mm, with the same caveat.
 
 ### Teleop latency: ~150 ms, not the 556 ms first reported
 
