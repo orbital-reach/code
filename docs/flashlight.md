@@ -1274,3 +1274,46 @@ the finding.
 - The recorder run for 7 s on a private domain with nothing publishing:
   it said NO IMU SAMPLES YET, took a label, and on SIGINT wrote all six
   files, which the analysis read and refused for having no samples.
+
+### The first recording on the arm (2026-11-11, `~/imu_runs/run1`)
+
+The user, after D-066's first day: "specifically, when going down it has a
+hard time dtecting collisions... could the imu need calibrating?" The
+sensor is on the head, behind the wrist camera (link6, the analysis's
+default `ee_mount`). The operator recorded 21:56:28-22:03:39 (431 s:
+41,861 IMU samples, 42,849 `/joint_states` rows), with the table's labels
+plus `drive down` (down and up, touching nothing) and `bump down` (down
+onto something soft and fixed; what was used was not recorded).
+
+- **Calibration is not it.** Gyroscope and accelerometer read 3 in all
+  41,861 samples. The chip had reached 3 by itself on the arm at 20:15
+  (the driver's log); the board keeps no profile, so it is lost at the
+  next power-off.
+- **Both signals OVERLAP**, the script as committed: shake, ordinary
+  phases up to 3.54 m/s^2 (`drive fast`, 0.3 s peak) against contact
+  phases from 2.42 (`push moving`); `bump down` 2.93 against `drive down`
+  2.82. Turn mismatch, ordinary up to 110.43 deg/s, a contact phase only
+  38.86.
+- **The told turn speed has an artifact at the script's 0.1 s average.**
+  In `drive`, `/joint_states` (100 rows a second) changed in 946 of its
+  13,039 rows, about 7 a second, by up to 2.67 deg a joint, so a 0.1 s
+  average makes each step a burst: told peaks 102.7 and 113.4 deg/s in
+  `drive` and `drive fast`, where the gyro measured 26.5 and 27.9. Run
+  again with `SMOOTH_S` patched into a copy loaded by path (the script
+  unchanged): 0.3, 0.5 and 1.0 s give lag correlations of 0.65, 0.72 and
+  0.78, against 0.47, and both signals still OVERLAP at each (turn
+  mismatch at 1.0 s: ordinary up to 11.50 deg/s, a contact phase only
+  7.03). A real command stream needs an average longer than its steps.
+- **Going down, the head is told to turn little**: at 1.0 s, told 5.6 deg/s
+  in `drive down` and 5.5 in `bump down`, measured 6.3 and 7.9. A gyro on
+  the head has little to compare when the head moves without turning.
+  Inferred, not tried: on a link that turns as the arm goes down, the
+  forearm, a stall would show as told turning with none measured
+  (`imu_motion_analyze.py --link`).
+- **D-066 reported nothing in any labelled phase.** The one `/arm/contact`
+  row (HARD, joint1, current 18) is 3 s into the recording, before the
+  first label.
+
+Limits: one run; soft bumps, as the table asked; and phases are compared
+by their peaks, so a short bump competes with the ordinary motion around
+it in the same phase.
