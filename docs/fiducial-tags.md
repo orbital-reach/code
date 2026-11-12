@@ -11,7 +11,9 @@
 > picture with tags pasted in; the outlines seen by the operator on the
 > station with the real cube, the card window and OBJECTS AND TAGS not yet.
 > **FORWARD-LOOKING INTENT**: the arm camera's mount on the flange, and
-> assisted mode (sections 6 and 9).
+> assisted mode (sections 6 and 9); and the fixed cameras' anchor tags
+> (section 12, 2026-11-12), of which only the printed sheets were checked,
+> read back from their PDFs.
 
 *D-042, started 2026-10-20.*
 
@@ -715,3 +717,105 @@ speech when shut.
 
 **Next:** the arm camera's calibration and mount (section 9); a mission step
 that completes on a scan.
+
+## 12. Fixed cameras and anchor tags: the plan, 2026-11-12
+
+**FORWARD-LOOKING INTENT**, except the anchor sheets' read-back. Nothing
+here has been in front of a camera.
+
+**What the operator wants** (2026-11-12): a camera in each corner of the
+enclosure (the Innomakers, `camera-pipeline.md` s7), one overhead (an ELP
+USB fisheye, listed as 180 degrees and 1080p, in place of the Arducam
+there), and the Arducam on the arm. The fixed cameras are to say roughly
+where a tagged thing is, "a general vicinity so that hte arm can know what
+rough direction to turn", and to start its sound at once; the arm camera,
+close up, says exactly. Where the fixed cameras will hang is known only as
+"approximatly overhead and corners", and their mounts sit loosely on rails
+and may slide.
+
+**What is already there.** A sound starts when any camera reads a tag's
+number (D-062), which needs no calibration. `tag_objects` keeps the more
+exact of two sightings, so the arm camera's replaces a far camera's
+(`assisted-mode.md` s10). What is missing is each fixed camera's place:
+`tag_objects` leaves out a camera TF does not know.
+
+**Anchors, not measured mounts.** A few tags at tape-measured spots on the
+floor, role `anchor`. Each fixed camera works out its own place from the
+anchors it sees, and again whenever it sees them, so a mount that slid puts
+itself right. A thing's rough spot then comes from where its tag is in the
+picture, a line from the camera down to the thing's height, so its tag has
+only to be read, not placed. **Not built**: no node reads an anchor, the
+catalog has no field for an anchor's place, and `tag_detector` refuses a
+fisheye's `equidistant` calibration (`DISTORTION_MODELS`).
+
+**The anchor candidates** (`tags.yaml`, 2026-11-12): four spots, A to D, at
+each of three sizes, because which size the fixed cameras read is not
+measured.
+
+| Size | Numbers | Paper, with its margin | File | Pages (letter) |
+|---|---|---|---|---|
+| 50 mm | 510-513 | 75 mm | `~/anchor_tags_50mm.pdf` | 1 |
+| 75 mm | 520-523 | 112.5 mm | `~/anchor_tags_75mm.pdf` | 4 |
+| 100 mm | 530-533 | 150 mm | `~/anchor_tags_100mm.pdf` | 4 |
+
+Made on the OptiPlex, from `src/arm_vision`, with `python3 -m
+arm_vision.tag_sheet --catalog config/tags.yaml --ids 510 511 512 513 --out
+...` (and the 520s, the 530s). Each PDF was rendered at
+300 dpi by `pdftoppm` and read back by `tags.Finder`: all 12 found, each
+within 0.05 mm of its listed size. A size has its own four numbers so that
+the detector knows how big each paper is, and its log says which size it
+read. **The sizes in `tags.yaml` are as drawn**: each page's 100 mm bar is to
+be measured and the sizes corrected (section 9's printer gave 94.92%). The
+two sizes not chosen come out of `tags.yaml` again.
+
+**How big a tag would be in the picture: ESTIMATED.** None of this is
+measured. The fisheye's and the Innomaker's angles are sellers' listings,
+and the Innomaker's disagree (`camera-pipeline.md` s7). The enclosure is
+`enclosure.yaml`'s, 0.762 m square and 1.067 m high, itself the operator's
+recollection, and each camera is taken to hang at that height.
+
+| Camera, and what it looks at | px per mm | 50 mm | 75 mm | 100 mm | Worked from |
+|---|---|---|---|---|---|
+| Arducam overhead, the floor straight below | 1.24 | 62 px | 93 px | 124 px | its calibration's fx, 1322 px (s10) |
+| Fisheye overhead, the floor straight below | 0.57-0.66 | 29-33 px | 43-49 px | 57-66 px | 180 degrees across the picture's 1920 px width, or across its diagonal; an equidistant lens |
+| Innomaker in a top corner, the floor's middle, 1.195 m off | 0.43-0.64 | 22-32 px | 32-48 px | 43-64 px | 130 degrees across the diagonal, or 103 across the width; a tag's tilt to the camera not allowed for |
+
+Against section 9's column at about 3 ft, the Arducam hand-held in a dim
+room: a tag was read in 55% of pictures at 27 px, 77% at 34 px, 86% at
+42 px and 95% at 56 px. By its calibration the Arducam sees 1.29 m by
+0.97 m of floor from 1.067 m, the whole floor if it hangs over the middle;
+by the same arithmetic the fisheye puts that floor's width on 419 to 481 of
+its picture's 1920 px, a fifth to a quarter.
+
+**When the cameras arrive, in this order:**
+
+1. Label each camera with its id: a calibration belongs to the lens, not to
+   the hub port.
+2. All six at once, which has never been tried (the Innomaker's USB
+   reservation, `camera-pipeline.md` s7), and `ls /dev/v4l/by-path/ | grep
+   index0` on the Pi against the runbook's port table, whose ports 4 and 5
+   are assumed.
+3. Each camera's calibration on the bench, before it is mounted, at the size
+   it runs at, by section 10's recipe: the station closed, the calibrator
+   started through `env -i`, stopped and held at each pose, the board taken
+   to every edge of the picture. For the fisheye, the calibrator window's
+   "Camera type" slider at 1 (read in the installed `camera_calibration`
+   package's source, which then names the model `equidistant`; not tried).
+   Saved as
+   `<id>_<width>x<height>.yaml` beside the two there.
+4. `overhead` given its own size in `cameras.yaml`. Without one it is asked
+   for `ros.env`'s 1600x1200, and by section 10's rule a fisheye that has
+   that mode would be handed the Arducam's `overhead_1600x1200.yaml`.
+5. Mounted, the size test (section 3) on the floor under each camera, in
+   the enclosure's light, with the anchor sheets beside the size sheet.
+   `arm_vision` was built with the anchors in its catalog on 2026-11-12
+   (`log/build_2026-11-12_14-52-46`, the station closed; the installed
+   `tags.yaml` then matched the source's). The detector's log lists a
+   size-test tag in every report, at 0% when unseen, and any other tag only
+   in a report in which it was seen (`Tally.line`): no entry for an anchor
+   is its 0%.
+6. The chosen size's four anchors stuck down and measured from the arm's
+   base.
+7. The test cube at a few taped spots, and the numbers written down this
+   time (section 10's check was by eye). The same anchors check the arm
+   camera's hand-measured mount (section 9).

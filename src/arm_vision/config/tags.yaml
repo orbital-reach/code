@@ -8,8 +8,8 @@
 # Reprint a tag after changing its size here, or the detector's distances will
 # be off by the same ratio, silently. Numbers are 0-586, the 36h11 family's.
 #
-# Roles (arm_vision/tags.py ROLES): test, object, place, anchor. Only the size
-# test is printed yet.
+# Roles (arm_vision/tags.py ROLES): test, object, place, anchor. On paper so
+# far: the size test sheet, and 501 cut from it for the test cube.
 
 dictionary: DICT_APRILTAG_36h11
 
@@ -35,3 +35,29 @@ tags:
   - {id: 503, size_mm: 30, role: test, name: size test}
   - {id: 504, size_mm: 40, role: test, name: size test}
   - {id: 505, size_mm: 60, role: test, name: size test}
+
+  # ANCHOR CANDIDATES (2026-11-12, docs/fiducial-tags.md s12). Tags for
+  # measured spots on the enclosure floor, so that a fixed camera (overhead,
+  # the four corners) can work out where it is from the ones it sees, however
+  # its mount has slid. Four spots, A to D, at each of three sizes, because
+  # which size those cameras read from where they hang is NOT MEASURED: the
+  # cameras had not arrived when these were made. Each size has its own four
+  # numbers, so the detector knows how big each paper is and its log says
+  # which size it read. The two sizes not chosen come out of this file again.
+  # Nothing uses the role yet: no node places a camera from an anchor.
+  # The sizes are as drawn. Measure each printed page's 100 mm bar and
+  # correct them here before a pose is built on them (501's printer gave
+  # 94.92%). With its white margin a tag's paper is 1.5 times its size.
+  # Printed with: make_tag_sheet --ids 510 511 512 513 (or the 520s, 530s).
+  - {id: 510, size_mm: 50, role: anchor, name: anchor A 50 mm}
+  - {id: 511, size_mm: 50, role: anchor, name: anchor B 50 mm}
+  - {id: 512, size_mm: 50, role: anchor, name: anchor C 50 mm}
+  - {id: 513, size_mm: 50, role: anchor, name: anchor D 50 mm}
+  - {id: 520, size_mm: 75, role: anchor, name: anchor A 75 mm}
+  - {id: 521, size_mm: 75, role: anchor, name: anchor B 75 mm}
+  - {id: 522, size_mm: 75, role: anchor, name: anchor C 75 mm}
+  - {id: 523, size_mm: 75, role: anchor, name: anchor D 75 mm}
+  - {id: 530, size_mm: 100, role: anchor, name: anchor A 100 mm}
+  - {id: 531, size_mm: 100, role: anchor, name: anchor B 100 mm}
+  - {id: 532, size_mm: 100, role: anchor, name: anchor C 100 mm}
+  - {id: 533, size_mm: 100, role: anchor, name: anchor D 100 mm}

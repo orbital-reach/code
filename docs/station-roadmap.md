@@ -2876,7 +2876,11 @@ holds a button to go along it. In the simulation first. `docs/assisted-mode.md`.
   there, Move to line the jaws up at any time. Offscreen-tested; not built
   into the install, not flown
 - [ ] The overhead camera's anchor tag; then the real arm, with the
-  operator's go-ahead
+  operator's go-ahead. 2026-11-12: anchors planned for all five fixed
+  cameras (the four corners and a fisheye overhead, none on hand yet), and
+  twelve candidate tags, four each at 50, 75 and 100 mm, are in `tags.yaml`
+  and as PDFs for the operator to print (`fiducial-tags.md` s12). No node
+  reads an anchor yet
 
 ## Block coding · `BUILT 2026-10-28` (D-050)
 
