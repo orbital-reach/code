@@ -4273,3 +4273,13 @@ real school laptop (then a view on the graphics card, behind the same
 interface); the stand-in for ROS needs so much of rclpy that it becomes a
 second ROS (then the GUI and teleop are split from ROS by hand instead);
 or the school's IT will only take a web page after all.
+
+### D-070 · A fixed camera finds its own place from anchor tags, and has a rough one without them
+*2026-11-12. Stub: claimed while it is built. `docs/fiducial-tags.md` s12.*
+
+The corner cameras and the overhead one hang on loose mounts nobody has
+measured. Each is to work out where it is from printed anchor tags at
+measured spots on the floor, keep that place while the anchors are covered,
+and, when it has never read one, fall back on the place its name says
+(a ceiling corner, or the middle of the ceiling) with a wide error. A thing
+placed too roughly to act on is kept off `/objects`.
