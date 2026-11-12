@@ -377,19 +377,45 @@ def test_the_path_tab_is_a_labelled_arrow_down_the_right_edge(qapp):
         view.close()
 
 
-def test_follow_a_path_opens_path_and_exit_shuts_it(qapp):
+def test_assisted_mode_picked_opens_path_and_exit_shuts_it(qapp):
     from arm_station.ui.views import CamerasView
     view = CamerasView()
-    view.mode_chosen('HEAD')
+    view.mode_chosen('HEAD')                           # picking another mode: no change
     assert view.waypoints.isHidden()
     view.mode_chosen('ASSIST')
     assert not view.waypoints.isHidden() and view.path_tab.isChecked()
     view.waypoints.add('red_block')
-    view.mode_chosen('HEAD')                           # another mode keeps it all
+    view.mode_chosen('HEAD')                           # asked for, not yet the arm's
     assert not view.waypoints.isHidden() and len(view.waypoints.list) == 1
     view.waypoints.exit_button.click()
     assert view.waypoints.isHidden() and not view.path_tab.isChecked()
     assert len(view.waypoints.list) == 0
+
+
+def test_path_follows_the_arms_mode_and_can_still_be_opened_by_hand(qapp):
+    """The operator, 2026-11-12: "closed by default unless assisted mode is
+    on, then it opens by default, and closes again when at a different mode
+    (obviously it can be opend and closed manually)"."""
+    from arm_station.ui.views import CamerasView
+    view = CamerasView()
+    shut = lambda: view.waypoints.isHidden() and not view.path_tab.isChecked()  # noqa: E731
+    assert shut(), 'PATH starts shut'
+    view.mode_shown('HEAD')
+    assert shut()
+    view.path_tab.click()                              # opened by hand in Manual mode
+    assert not shut()
+    view.mode_shown('JOINT_EDIT')                      # a change of mode shuts it
+    assert shut()
+    view.mode_shown('ASSIST')
+    assert not shut(), 'Assisted mode opens it'
+    view.waypoints.add('red_block')
+    view.path_tab.click()                              # shut by hand in Assisted mode
+    assert shut()
+    view.path_tab.click()
+    view.mode_shown('HOME')                            # leaving Assisted mode shuts it
+    assert shut() and len(view.waypoints.list) == 1, 'the list is kept'
+    view.mode_shown('ASSIST')
+    assert not shut() and len(view.waypoints.list) == 1
 
 
 def test_the_scheme_has_an_assist_layout_offered_in_the_mode_list():

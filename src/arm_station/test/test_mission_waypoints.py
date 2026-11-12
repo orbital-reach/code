@@ -207,12 +207,18 @@ def listed(cameras):
     return [(w.object, w.action) for w in cameras.waypoints.list.items]
 
 
-def test_opening_a_mission_fills_path_and_opens_it(cameras):
+def test_opening_a_mission_fills_path_and_leaves_it_to_the_mode(cameras):
+    """Filled, but shut outside Assisted mode (2026-11-12); open in it."""
     sent = []
     cameras.waypoints.plan_changed.connect(sent.append)
+    cameras.mode_shown('HEAD')
     cameras.mission_opened(tower_mission())
-    assert listed(cameras) == TOWER and not cameras.waypoints.isHidden()
+    assert listed(cameras) == TOWER and cameras.waypoints.isHidden()
     assert [(w.object, w.action) for w in sent[-1]] == TOWER
+    cameras.mode_shown('ASSIST')
+    assert not cameras.waypoints.isHidden()
+    cameras.mission_opened(tower_mission())
+    assert not cameras.waypoints.isHidden(), 'a mission does not shut it either'
 
 
 def test_a_missions_list_replaces_what_path_held(cameras):

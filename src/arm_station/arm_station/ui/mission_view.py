@@ -37,7 +37,7 @@ from arm_station.missions.model import (MAX_DIFFICULTY, MIN_DIFFICULTY,
                                         MissionError)
 from arm_station.sound import library, object_sounds
 from arm_station.ui import lighting_editor, pin_dialog
-from arm_station.ui.icons import checkbox_icon, window_icon
+from arm_station.ui.icons import MenuIconStyle, opens_window_icon, switch_icon
 from arm_station.ui.mission_editor import ask_for_music
 
 # In the order the dropdown lists them, which is search.SORTS' order so the
@@ -73,11 +73,13 @@ HIDDEN_MARK = '(hidden)'
 # never HOME, which is the arm's home pose on the controls.
 BACK_TEXT = 'BACK'
 OPTIONS_TEXT = 'Options'
-# A line that opens a window ends in "...", and wears a small window; one
-# that switches something on or off wears a box, ticked while on; one that
-# does its thing at once wears nothing (2026-11-11, the operator: "some
-# options are just check boxes and some take you to a new screen, but they
-# all just look like words until you click").
+# A line that opens a window ends in "...", and wears a blue window with an
+# arrow coming out of it; one that switches something on or off wears a
+# sliding switch, green and to the right while on; one that does its thing
+# at once wears nothing (2026-11-11, the operator: "some options are just
+# check boxes and some take you to a new screen, but they all just look
+# like words until you click"; then, of a tick box beside a small window,
+# "look very similar"). icons.py draws them.
 CHANGE_PIN_TEXT = 'Change the station PIN...'
 NEW_TEXT = 'Make a new mission...'
 EDIT_TEXT = 'Change this mission...'
@@ -587,17 +589,22 @@ class MissionView(QWidget):
         return self._store.root if self._store is not None else None
 
     def _mark_options(self) -> None:
-        """A window on each line that opens one, a box on each that ticks.
+        """A window on each line that opens one, a switch on each that turns on or off.
 
         The icon is shown whatever the desktop says about icons in menus
-        (setIconVisibleInMenu), as the menu is the only place it says so.
+        (setIconVisibleInMenu), as the menu is the only place it says so,
+        and 24 px across, not a menu's 16 (MenuIconStyle, parented to the
+        menu so it lives as long as the menu does).
         """
-        window, box = window_icon(), checkbox_icon()
+        self._menu_style = MenuIconStyle()
+        self._menu_style.setParent(self.options_menu)
+        self.options_menu.setStyle(self._menu_style)
+        window, switch = opens_window_icon(), switch_icon()
         for action in self.options_menu.actions():
             if action.isSeparator() or action.menu() is not None:
                 continue
             if action.isCheckable():
-                action.setIcon(box)
+                action.setIcon(switch)
             elif action.text().endswith('...'):
                 action.setIcon(window)
             else:

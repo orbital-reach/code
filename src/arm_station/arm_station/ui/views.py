@@ -139,15 +139,32 @@ class CamerasView(QWidget):
         self.path_tab.setChecked(shown)
 
     def mode_chosen(self, mode: str) -> None:
-        """Follow a path, picked from the mode list or reported by the arm, opens PATH (2026-10-30)."""
+        """Assisted mode picked from the mode list opens PATH at once (2026-10-30)."""
         if mode == 'ASSIST':
             self.show_path(True)
 
+    def mode_shown(self, mode: str) -> None:
+        """The arm's mode changed: PATH open in Assisted mode, shut in any other.
+
+        The operator, 2026-11-12: "closed by default unless assisted mode is
+        on, then it opens by default, and closes again when at a different
+        mode (obviously it can be opend and closed manually)". So each
+        change of mode puts PATH back to that mode's default, and its tab
+        opens or shuts it by hand until the next change. Its list is kept
+        either way. Until then PATH opened in Assisted mode and stayed open.
+        """
+        self.show_path(mode == 'ASSIST')
+
     def mission_opened(self, mission) -> None:
-        """A mission that brings waypoints (D-053, stage 4) puts them in PATH, and opens it."""
+        """A mission that brings waypoints (D-053, stage 4) puts them in PATH.
+
+        PATH itself stays as the arm's mode has it (mode_shown): the
+        mission's first path step asks for Assisted mode, which opens it.
+        Until 2026-11-12 opening such a mission opened PATH whatever the
+        mode.
+        """
         if mission is not None and mission.waypoints:
             self.waypoints.load(mission.waypoints, source=mission.id)
-            self.show_path(True)
 
     def mission_closed(self) -> None:
         """Closing it takes its waypoints away again, edited or not; a list of the child's own stays."""

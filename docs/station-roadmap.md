@@ -3353,6 +3353,35 @@ the log with a line explained, the Options menu.
 - [ ] Seen on the station's screen: the tab, RESET, the Options marks, a click on a log line
 - [ ] This station's own mission copies reworded, if the operator wants it
 
+**Second round, 2026-11-12**, the operator again:
+
+- **Options:** "the buttons in the options menu with checkboxes next to
+  them look very similar to the options that open new windows". Both were
+  outlined squares at 16 px. The tick box is now a sliding switch, grey
+  with its knob left while off and green with it right while on, and a
+  line that opens a window wears a blue window with an arrow coming out of
+  it, both drawn 24 px across (`icons.MenuIconStyle` on the Options menu).
+- **PATH follows the mode:** "closed by default unless assisted mode is
+  on, then it opens by default, and closes again when at a different mode
+  (obviously it can be opend and closed manually)". Every change of the
+  arm's mode puts PATH back to that mode's default, open in Assisted mode
+  and shut in any other (`CamerasView.mode_shown`); its tab opens or shuts
+  it by hand in between, and its list is kept. Picking Assisted mode from
+  the list still opens it at once. Opening a mission with waypoints fills
+  PATH and no longer opens it by itself: a list going from no steps to
+  some asks for Assisted mode while the arm is driven by hand
+  (`waypoints_panel.mode_wanted`), and that mode change opens it.
+
+Evidence: `arm_station` 2967 passed (domain 93, localhost only). Negative
+controls on a scratch copy with the sibling packages linked beside it, the
+unbroken copy first (106 passed): no 24 px style, the switch drawn blue,
+and a PATH that only opens, each 1 failed. Rendered offscreen and looked
+at: the Options menu, with one line lit and one greyed.
+
+- [x] Code and tests
+- [ ] Built into `install/`: not yet, as the station is open, and a build of `arm_station` now also installs D-068
+- [ ] Seen on the station's screen
+
 ## What block code may say · `BUILT 2026-11-11` (D-068), not yet on the station
 
 The say block offers only the station's phrases; a grown-up can let it say

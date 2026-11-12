@@ -507,49 +507,69 @@ def test_changing_the_library_is_announced(library, qapp):
 def test_each_options_line_shows_what_kind_it_is(library, qapp):
     """The operator, 2026-11-11: "some options are just check boxes and some
     take you to a new screen, but they all just look like words until you
-    click". A box on each line that ticks, empty or ticked as it is; a window,
-    and "...", on each that opens one; the rest do their thing at once."""
+    click". A switch on each line that turns something on or off, as it is;
+    a window, and "...", on each that opens one; the rest act at once."""
     from PyQt5.QtGui import QIcon
     view = MissionView(library)
     marks = {}
     for action in view.options_menu.actions():
         if action.isSeparator() or action.menu() is not None:
             continue
-        on = action.icon().pixmap(20, 20, QIcon.Normal, QIcon.On).toImage()
-        off = action.icon().pixmap(20, 20, QIcon.Normal, QIcon.Off).toImage()
+        on = action.icon().pixmap(24, 24, QIcon.Normal, QIcon.On).toImage()
+        off = action.icon().pixmap(24, 24, QIcon.Normal, QIcon.Off).toImage()
         if action.icon().isNull():
             marks[action.text()] = 'none'
         elif action.isCheckable():
-            assert on != off, f'{action.text()}: ticked and unticked look the same'
-            marks[action.text()] = 'box'
+            assert on != off, f'{action.text()}: on and off look the same'
+            marks[action.text()] = 'switch'
         else:
             marks[action.text()] = 'window'
         assert action.icon().isNull() or action.isIconVisibleInMenu(), action.text()
     assert marks == {
         mv.NEW_TEXT: 'window', mv.EDIT_TEXT: 'window', mv.DELETE_TEXT: 'none',
         mv.IDLE_LIGHTING_TEXT: 'window', mv.CLEAR_SCORES_TEXT: 'none',
-        mv.OBJECTS_TEXT: 'window', mv.OBJECT_SOUNDS_MUTE_TEXT: 'box',
-        mv.CONTACT_STOP_OFF_TEXT: 'box', mv.CODE_TYPING_TEXT: 'box',
+        mv.OBJECTS_TEXT: 'window', mv.OBJECT_SOUNDS_MUTE_TEXT: 'switch',
+        mv.CONTACT_STOP_OFF_TEXT: 'switch', mv.CODE_TYPING_TEXT: 'switch',
         mv.CHANGE_PIN_TEXT: 'window'}, marks
     assert all(text.endswith('...') == (kind == 'window') for text, kind in marks.items())
 
 
-def test_an_unticked_options_box_is_drawn_not_left_blank(library, qapp):
-    """Qt draws nothing beside an unticked line of its own; the box is ours.
-    Rendered in the station's theme, the unticked line's icon holds the
-    box's colour."""
+def _menu_icon_colours(view, action):
+    """Count the theme colours in the icon column of one line of the rendered menu."""
     from PyQt5.QtGui import QColor
     from arm_station.ui.theme import PALETTE, load_stylesheet
-    view = MissionView(library)
     view.options_menu.setStyleSheet(load_stylesheet())
-    action = view.contact_stop_off_action
-    action.setChecked(False)
     image = view.options_menu.grab().toImage()
     rect = view.options_menu.actionGeometry(action)
-    text = QColor(PALETTE['text'])
-    near = [(x, y) for x in range(rect.left(), rect.left() + 40)
-            for y in range(rect.top(), rect.bottom())
-            if max(abs(image.pixelColor(x, y).red() - text.red()),
-                   abs(image.pixelColor(x, y).green() - text.green()),
-                   abs(image.pixelColor(x, y).blue() - text.blue())) < 40]
-    assert len(near) > 20, len(near)
+
+    def near(colour, pixel):
+        c = QColor(PALETTE[colour])
+        return max(abs(pixel.red() - c.red()), abs(pixel.green() - c.green()),
+                   abs(pixel.blue() - c.blue())) < 30
+    counts = dict.fromkeys(('accent', 'ok', 'muted'), 0)
+    for x in range(rect.left(), rect.left() + 44):
+        for y in range(rect.top(), rect.bottom()):
+            pixel = image.pixelColor(x, y)
+            for colour in counts:
+                counts[colour] += near(colour, pixel)
+    return counts
+
+
+def test_a_switch_and_a_window_are_told_apart_by_colour_and_size(library, qapp):
+    """The operator, 2026-11-12: the tick boxes "look very similar to the
+    options that open new windows". A window line is blue and has no green or
+    grey; a switch is grey while off and green while on, and never blue. Both
+    are drawn 24 px across, not a menu's 16."""
+    from arm_station.ui.icons import MENU_ICON_SIZE
+    from PyQt5.QtWidgets import QStyle
+    view = MissionView(library)
+    style = view.options_menu.style()
+    assert style.pixelMetric(QStyle.PM_SmallIconSize, None, view.options_menu) == MENU_ICON_SIZE == 24
+    window = _menu_icon_colours(view, view.objects_action)
+    view.contact_stop_off_action.setChecked(False)
+    off = _menu_icon_colours(view, view.contact_stop_off_action)
+    view.contact_stop_off_action.setChecked(True)
+    on = _menu_icon_colours(view, view.contact_stop_off_action)
+    assert window['accent'] > 60 and window['ok'] == 0, window
+    assert off['muted'] > 30 and off['accent'] == 0 and off['ok'] == 0, off
+    assert on['ok'] > 60 and on['accent'] == 0, on

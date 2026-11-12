@@ -3967,6 +3967,30 @@ were left: docstring and import-order style that the package uses
 throughout, and no line over 99. Run it with `2>&1`, as "Lessons from
 the Volume slider" says for `ament_pep257`.
 
+**Two icons of one outline read as one kind (2026-11-12).** The tick box
+and the small window were both outlined squares 16 px across, and the
+operator found them "very similar". What tells them apart now is shape and
+colour together: a grey or green switch, wider than tall, against a blue
+window with an arrow. The test reads the rendered menu, not the icons:
+blue pixels only beside window lines, grey or green only beside switches.
+
+**A stylesheet's `icon-size` does not reach a QMenu; a style does.** A
+menu draws its icons at `PM_SmallIconSize`, 16 here. A 64 px test icon
+was drawn 16 px wide with `QMenu { icon-size: 24px; }` in the stylesheet,
+and 24 wide with a `QProxyStyle` answering 24 for that metric set on the
+menu, the stylesheet's look kept (measured offscreen). Qt's documentation
+says a base style handed to a `QProxyStyle` becomes the proxy's to delete,
+so `icons.MenuIconStyle` is made with none, and `_mark_options` parents it
+to the menu, as `setStyle` does not keep it.
+
+**The scratch copy without its siblings, once more.** The negative
+controls' first copy held `arm_station` alone, and the unbroken copy
+failed 8: `FileNotFoundError` for `arm_teleop`'s `joy_contract.yaml`,
+and missions whose scenes had no things (`arm_gazebo`'s). Each break then
+added one failure, which read like a catch and was not yet one. With
+every sibling package symlinked beside the copy, the unbroken copy passed
+106 and each break failed 1.
+
 ### Lessons from the ARM VIEW's scattered labels (2026-11-11)
 
 **A quirk noted and left became the user's bug.** The 2026-10-13 note

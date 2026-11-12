@@ -570,10 +570,12 @@ def main(argv=None) -> int:
         bridge.assist_state.connect(path.set_state)
         path.plan_changed.connect(bridge.publish_assist_plan)
         path.press_requested.connect(panel.press)
-        # Follow a path in the mode list opens PATH, picked or as the arm
-        # reports it; EXIT PATH puts the arm in Point the head (2026-10-30).
+        # Assisted mode picked in the mode list opens PATH at once; then
+        # every change of the arm's mode puts PATH back to that mode's
+        # default, open in Assisted mode and shut in any other (2026-11-12).
+        # EXIT PATH puts the arm in Manual mode (2026-10-30).
         panel.mode_requested.connect(shell.cameras_view.mode_chosen)
-        panel.mode_shown.connect(shell.cameras_view.mode_chosen)
+        panel.mode_shown.connect(shell.cameras_view.mode_shown)
         path.exit_requested.connect(lambda: panel.request_mode('HEAD'))
         # And a path's first step asks for Follow a path, from a mode flown by
         # hand (2026-11-10). From the panel's mode, which is drawn on this

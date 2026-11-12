@@ -8,6 +8,7 @@ rest of the station's.
 
 from PyQt5.QtCore import QPointF, QRectF, Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PyQt5.QtWidgets import QProxyStyle, QStyle
 
 from arm_station.ui.theme import PALETTE
 
@@ -60,14 +61,31 @@ def stop_icon(size: int = ICON_SIZE, color: str = PALETTE['text']) -> QIcon:
     return QIcon(pixmap)
 
 
-# The Options menu's two kinds of line (2026-11-11, the operator: "some
-# options are just check boxes and some take you to a new screen, but they
-# all just look like words until you click"). Drawn on a 16 px grid, the
-# size a menu draws its icons at, with 2 px lines on whole pixels: painted
-# at 20 px and scaled down to 16, the box's lines came out half-grey
-# (#8b94a3 for #e2e8f0, measured offscreen). The larger sizes are for a
-# screen that scales.
-MENU_ICON_SIZES = (16, 20, 24, 32)
+# The Options menu's two kinds of line, as two different SHAPES in two
+# colours. They were a tick box and a small window (2026-11-11), both
+# outlined squares at 16 px, and the operator: "the buttons in the options
+# menu with checkboxes next to them look very similar to the options that
+# open new windows". Now a sliding switch, grey with its knob left while
+# off and green with it right while on, and a blue window with an arrow
+# coming out of it. Drawn on a 24 px grid, the size MenuIconStyle has the
+# menu draw them at: a stylesheet's icon-size does not reach a QMenu
+# (measured offscreen: 16 px with it, 24 through the style). The larger
+# sizes are for a screen that scales.
+MENU_ICON_SIZE = 24
+MENU_ICON_SIZES = (24, 32, 48)
+
+
+class MenuIconStyle(QProxyStyle):
+    """The desktop's style, with a menu's icons MENU_ICON_SIZE across.
+
+    Made with no base style, so it owns nothing of the application's. Set
+    it on a menu and keep it alive: setStyle does not take it.
+    """
+
+    def pixelMetric(self, metric, option=None, widget=None):
+        if metric == QStyle.PM_SmallIconSize:
+            return MENU_ICON_SIZE
+        return super().pixelMetric(metric, option, widget)
 
 
 def _menu_icon(draw, states=((QIcon.Off, False),)) -> QIcon:
@@ -75,7 +93,7 @@ def _menu_icon(draw, states=((QIcon.Off, False),)) -> QIcon:
     for size in MENU_ICON_SIZES:
         for state, on in states:
             pixmap, painter = _canvas(size)
-            painter.scale(size / 16.0, size / 16.0)
+            painter.scale(size / 24.0, size / 24.0)
             draw(painter, on)
             painter.end()
             for mode in (QIcon.Normal, QIcon.Active, QIcon.Selected):
@@ -83,36 +101,50 @@ def _menu_icon(draw, states=((QIcon.Off, False),)) -> QIcon:
     return icon
 
 
-def checkbox_icon(color: str = PALETTE['text'], tick: str = PALETTE['ok']) -> QIcon:
-    """A box, empty while off and ticked while on: "a switch you tick".
+def switch_icon(off: str = PALETTE['muted'], on: str = PALETTE['ok'],
+                knob: str = PALETTE['text']) -> QIcon:
+    """A sliding switch: grey, knob left, while off; green, knob right, while on.
 
     Both states are in the one icon (QIcon.Off and QIcon.On), and a menu
     draws the one its checkable action is in.
     """
-    def draw(painter, ticked):
-        painter.setPen(QPen(QColor(color), 2))
-        painter.setBrush(Qt.NoBrush)
-        painter.drawRoundedRect(QRectF(2, 2, 12, 12), 2, 2)
-        if ticked:
-            pen = QPen(QColor(tick), 2.2)
-            pen.setCapStyle(Qt.RoundCap)
-            pen.setJoinStyle(Qt.RoundJoin)
-            painter.setPen(pen)
-            mark = QPainterPath()
-            mark.moveTo(4.5, 8)
-            mark.lineTo(7, 10.5)
-            mark.lineTo(11.5, 5.5)
-            painter.drawPath(mark)
+    def draw(painter, is_on):
+        track = QRectF(1, 6, 22, 12)
+        if is_on:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(on))
+            painter.drawRoundedRect(track, 6, 6)
+            painter.setBrush(QColor(knob))
+            painter.drawEllipse(QPointF(17, 12), 4.2, 4.2)
+        else:
+            painter.setPen(QPen(QColor(off), 1.6))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRoundedRect(track.adjusted(0.8, 0.8, -0.8, -0.8), 5.2, 5.2)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(off))
+            painter.drawEllipse(QPointF(7, 12), 3.6, 3.6)
     return _menu_icon(draw, ((QIcon.Off, False), (QIcon.On, True)))
 
 
-def window_icon(color: str = PALETTE['text']) -> QIcon:
-    """A small window with its title bar: "this opens a screen of its own"."""
+def opens_window_icon(color: str = PALETTE['accent']) -> QIcon:
+    """A window with an arrow coming out of it: "this opens a screen of its own"."""
     def draw(painter, _on):
-        painter.setPen(QPen(QColor(color), 2))
+        c = QColor(color)
+        painter.setPen(QPen(c, 2))
         painter.setBrush(Qt.NoBrush)
-        painter.drawRoundedRect(QRectF(2, 3, 12, 11), 1.5, 1.5)
+        painter.drawRoundedRect(QRectF(2, 6, 15, 14), 2, 2)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(color))
-        painter.drawRect(QRectF(1, 2, 14, 4))
+        painter.setBrush(c)
+        painter.drawRect(QRectF(1, 5, 17, 4.5))
+        pen = QPen(c, 2.2)
+        pen.setCapStyle(Qt.RoundCap)
+        pen.setJoinStyle(Qt.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawLine(QPointF(12, 14), QPointF(21.5, 4.5))
+        head = QPainterPath()
+        head.moveTo(15, 3.5)
+        head.lineTo(22.5, 3.5)
+        head.lineTo(22.5, 11)
+        painter.drawPath(head)
     return _menu_icon(draw)
