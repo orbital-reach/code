@@ -1393,3 +1393,54 @@ window's mean.
   (`drive`, `drive fast`, `drive down`: 0.46-0.66).
 
 Next: a firm push, flown, with the recorder listening.
+
+### Firm pushes, flown (2026-11-11, `~/imu_runs/run2`)
+
+The operator, flying with the recorder listening (23:19:48-23:22:46,
+17,442 IMU samples, calibration 3/3 throughout): down onto a book, and
+sideways into their own arm ("my arm had some give"). One label was typed
+`psuh push down`; the analysis read a copy with it corrected, the run's
+own files unchanged.
+
+- **The first downward pushes never pressed on the book.** Teleop held the
+  arm: `holding: gripper_right_finger would go 1.02 mm into the floor`
+  (23:20:53-23:21:00), until the operator switched the enclosure off at
+  23:21:02 (`enclosure OFF`).
+- **The two pushes after that were brief.** In each, the commands stopped
+  within about 0.25 s of the head's turning slowing (gyro 9.6 to 6.4 deg/s,
+  then 0.4; 23:21:05.25-05.75): most likely the stick let go (the bridge:
+  0 clamped, 0 REFUSED; teleop logged nothing). So there was no stretch of
+  "told to move, and still".
+- **D-066 caught both, after the release**: the rest check, joint 2 4.5 deg
+  short (23:21:06) and 3.5 deg (23:21:17), CONTACT. The sideways push was
+  HARD on joint 1's current (23:22:10), and teleop stopped.
+- **Seen in the data**: `/joint_states` carries the pose sent while the arm
+  is driven and the pose read once it rests, so the "commanded" pose jumps
+  by the shortfall when it stops (23:21:06.50: joint 2 from -39.42 to
+  -34.89 deg). `imu_steadiness_check.py` counted those jumps as commanded
+  motion: `push down`'s steadiest windows (0.021, 0.069 m/s^2) are rests.
+- Steadiness otherwise: ordinary flying's steadiest window, 0.010 m/s^2 at
+  23:21:40, was mid-move at about 50 mm/s, so smooth fast motion is as
+  steady as a stall. The command comparison (`imu_fusion_check.py`, fit on
+  `base1`): `push down` acceleration residual peak 0.34 against
+  `drive down` 0.36.
+
+- **But the head turned when it was not told to.**
+  `scripts/imu_turn_excess_check.py RUN...`: per commanded move, the
+  head's net rotation from the gyro (to 0.6 s after the move) less the
+  rotation the commands gave, both as magnitudes. Over the three
+  recordings' 103 ordinary moves, at most +4.4 deg (`run1` `drive`,
+  21:58:44), and all but two at 2.3 or less. The firm pushes down: +11.3
+  (23:21:04) and +8.8 (23:21:14), and the back-off after the second +8.5.
+  `run1`'s soft bumps down: +6.8, +4.5, +1.3. Sideways contact, and the
+  head held by hand: +2.8 at most. Inferred, not checked: the book pinned
+  the tool's tip, the rest of the arm went on, and the head pivoted about
+  it. Two firm pushes, a margin of about 2x, and measured after each move
+  ends: a detector would sum the same over a sliding window as the arm
+  moves.
+
+**So far:** every push that reached something in this run was caught by
+D-066, the downward ones once the stick was let go. The head's
+unrequested turn set the two firm downward pushes apart from every
+ordinary move; nothing detects from it yet. Untested: a push held after
+contact.
