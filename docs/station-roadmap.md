@@ -3367,6 +3367,36 @@ a headless TurboWarp against a stand-in bridge.
 - [ ] Seen on the station: the Options line, the menu in TurboWarp, "say my own words" appearing, a phrase heard
 - [ ] The lists mended from what the node's log refuses in use
 
+## Labels in the ARM VIEW keep their words together · `FIXED 2026-11-11`, half built
+
+The user: "there are random words floating around in teh 3d view". Every
+text label in the ARM VIEW (a thing's name, PATH's waypoint numbers,
+teleop's label over its arrows, Single joint mode's joint names) now sets
+its space width, `scale.x`. Without it RViz drew each space as wide as a
+letter A 1 m tall, and a label showed as one word far from its thing:
+`tag 501` as `tag`, `HEAD   gripper` as `gripper` (`station-gui-testing.md`
+s4, "A text marker's spaces", and its lessons). `a70e71b`.
+
+Evidence: the four affected test files, 61 passed, from `src/` on domain
+97; each new test failed against a copy of its module without the
+`scale.x` lines. On the operator's ARM VIEW, a 3 s probe: at `scale.x` 0
+one word, far off; at 0.25, 0.4 and 0.6 of the letter height, whole lines.
+
+- [x] Code and tests
+- [x] `arm_teleop` built into `install/` (`log/build_2026-11-11_23-05-21`,
+  copy mode, as found): teleop's label and the joint names, from the next
+  start of the arm's stack
+- [ ] `arm_station` built into `install/`: the things' names and the
+  waypoint numbers. Held while D-068 was unfinished in the tree; `6312a5d`
+  has committed it, so one build installs both. A station already open
+  runs the old code until it is closed and opened again
+- [ ] Seen on the station: `tag 501` whole over its box, the arrows' label whole
+- [ ] The arrows' label says `HEAD   gripper`: teleop's own mode names, not
+  the names pass's Manual mode. Renamed, removed or kept, as the operator
+  wants (asked 2026-11-11, not yet answered)
+- [ ] 0.4 of the letter height was chosen on a 642x281 px ARM VIEW, where
+  the letters are a few pixels tall; not yet looked at full size
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

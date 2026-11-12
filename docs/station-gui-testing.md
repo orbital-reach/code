@@ -1021,8 +1021,10 @@ further, and not fixed.
 saw it as "random words floating around in the 3d view": in an `xwd` of the
 station's ARM VIEW, `tag 501` showed as `tag` alone, far left of its box,
 and `HEAD   gripper` as `gripper`, far right of the arm. In rviz 14.1.23's
-source (the installed version), `TextViewFacingMarker` builds its
-`MovableText` from the text alone, so at the default letter height of 1.0,
+source (the installed version: `text_view_facing_marker.cpp` and
+`movable_text.cpp` at that tag on GitHub, and the installed
+`movable_text.hpp`), `TextViewFacingMarker` builds its `MovableText` from
+the text alone, so at the header's default letter height of 1.0,
 and the constructor fixes the space width then: `getGlyphAspectRatio('A') *
 char_height_ * effective_char_height_factor`. `setCharacterHeight(scale.z)`
 leaves it alone. Only `scale.x`, when it is not 0, sets it
@@ -3964,6 +3966,50 @@ all from before. Kept to the lines `git diff -U0` adds (each `@@ -a,b
 were left: docstring and import-order style that the package uses
 throughout, and no line over 99. Run it with `2>&1`, as "Lessons from
 the Volume slider" says for `ament_pep257`.
+
+### Lessons from the ARM VIEW's scattered labels (2026-11-11)
+
+**A quirk noted and left became the user's bug.** The 2026-10-13 note
+above gave the symptom exactly ("shows only `gripper`") and stopped at "Not
+investigated further, and not fixed". A month later the user reported it
+as "random words floating around in the 3d view". The cause took two of
+RViz's source files, and the fix was a field the marker message already
+had. When a library misdraws something, read its source at the installed
+version before writing it down as a quirk: `dpkg -l` gives the version,
+GitHub's raw files at that tag give the code, and `nm -DC --undefined-only`
+on the installed library says whether the call is in the build you run
+(`librviz_default_plugins.so` imports `MovableText::setSpaceWidth`).
+
+**"14.1.23's source" was written before 14.1.23's file had been read.**
+`a70e71b`'s message and the first version of the paragraph above said it
+of both files. `text_view_facing_marker.cpp` had been read at the tag,
+`movable_text.cpp` only on the `jazzy` branch. Read at the tag while these
+lessons were written, it says the same (the constructor sets
+`space_width_` from `char_height_`, and `setCharacterHeight` changes only
+`char_height_`), and the installed `movable_text.hpp` gives
+`charHeight = 1.0`. True, but by luck: a branch is not a version. Both
+files were read through WebFetch, whose model quotes excerpts; what
+settled it on this RViz was the probe below.
+
+**A probe in the operator's own view.** The ARM VIEW draws
+`/scene_objects/markers`, and with the real arm flown nothing published
+there (no message in a 10 s listen). Four yellow text markers went there,
+`tag 501 red block` at `scale.x` 0, 0.25, 0.4 and 0.6 of an 18 mm
+`scale.z`, each with a 3 s `lifetime` and a DELETE at the end, and an `xwd`
+of RViz's window (the recipe above, `("rviz2" "rviz2")`; 32 bits per pixel
+here) 2 s in. At 0 it showed `red` alone, far right: the bug, reproduced,
+which is what made the other three whole lines a finding. The user was
+told in the message before it ran, not asked. A second probe, larger, at
+(0.05, 0.22) m and 0.12-0.22 m up, showed nothing at all; why was not
+checked (behind the back wall is a guess). A probe that shows nothing says
+nothing: give it a case known to show.
+
+**The Edit tool's "modified on disk since you last read it", with no
+peer.** It came on this session's first edit of this file, which had been
+read only with `sed` and `grep` in Bash, never with the Read tool, and
+`git diff HEAD -U0` then held one hunk: the 19 lines just written.
+CLAUDE.md calls that note, on a file you have not edited yet, someone
+else's edit; here it was not. Read the diff before deciding whose it is.
 
 ## 5. What the Pi actually has
 
