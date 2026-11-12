@@ -3900,6 +3900,52 @@ test catalogue's short text, which fits one line at 300 px
 fixed code at its own precondition, "the words fit on one line". Give a
 layout test words that need the case, and assert that they do.
 
+**A test's reason for a rule was not the code's.** `test_control_schemes.py`
+let every mode in the mode list leave by the list, except One joint, which
+it said "still need[s] a button, because the list does not offer them as a
+way back". The list does offer Manual mode while in One joint, and
+teleop's `_on_set_mode` takes any of its five modes from any mode (ASSIST
+once the arm's pose is known), and `_set_mode` refuses only CARTESIAN
+without `fly_the_hand`. So Done could
+go, and the exemption with it. What is read and what is tested: JOINT_EDIT
+to CARTESIAN through `/arm_teleop/set_mode` is driven in
+`test_set_topics.py` (`test_a_held_stick_goes_faster_at_each_level_and_never_past_its_ceiling`),
+and HEAD takes the same branch of `_set_mode`; JOINT_EDIT to HEAD through
+the topic has no test of its own, and the station's side
+(`test_single_joint_mode_has_no_done_button`) stops at the panel's
+`mode_requested`. Nobody has left Single joint mode from the list on the
+station yet. Read the handler before keeping a rule a docstring explains.
+
+**The button words live in another package's install.** Head mode's
+Horizontal, Downward and Free are the labels in `arm_teleop`'s
+`joy_contract.yaml`. The `arm_station` tests read the contract from `src/`
+(`contract_path(share_dir)`) and passed with the new words, while the
+icon, which asks ament (`get_package_share_directory`), would have shown
+Stay upright until `arm_teleop` was built. Build every package whose files
+the change touched, not only the one whose tests ran.
+
+**"When was it built" came from the wrong clock, and from a memory.**
+Before building, the installed `joy_contract.yaml` read 11:14 and
+`default.yaml` 11:15, and this session's memory said `9a63ed2` (one
+Forward and back, which changes both packages) was "NOT installed".
+Together they said a lone `arm_station` build would pair a new scheme with
+an old contract. Neither held. An installed file keeps its source's mtime:
+"I can't see the new feature" above says so (2026-10-13), and this
+re-hit it. And `log/` holds `build_2026-11-11_11-47-54`, with
+`arm_station` and `arm_teleop` in it, 18 minutes after `9a63ed2`'s
+11:29:16. The `diff -rq` of each package against its install, run before
+the build, settled it: `arm_teleop`'s code matched `src/`, and only the
+contract differed. What is installed: `diff -rq`. When: the `log/build_*`
+folder names. Not the mtimes, and not a memory.
+
+**Lint in a package that runs none.** `arm_station` has no `ament_flake8`
+test, and on the 17 changed `.py` files it printed 175 findings, nearly
+all from before. Kept to the lines `git diff -U0` adds (each `@@ -a,b
++c,d @@` gives the added range; keep a `path:line:` finding inside it), 23
+were left: docstring and import-order style that the package uses
+throughout, and no line over 99. Run it with `2>&1`, as "Lessons from
+the Volume slider" says for `ament_pep257`.
+
 ## 5. What the Pi actually has
 
 ```
