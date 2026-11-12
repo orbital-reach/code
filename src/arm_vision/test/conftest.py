@@ -97,3 +97,46 @@ def picture(tags, tag_id, size_m, rvec, tvec, blur=0.0, jpeg=None, margin_cells=
         _, buf = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, jpeg])
         img = cv2.imdecode(buf, cv2.IMREAD_GRAYSCALE)
     return img, true
+
+
+# A fisheye like the overhead one planned (D-070): 1920x1080, half a turn
+# across its width with nothing bent (1920 / pi px a radian), then bent a
+# little by four coefficients, which a real lens has. Made up, not any
+# camera's calibration.
+FISHEYE_WIDTH, FISHEYE_HEIGHT = 1920, 1080
+FISHEYE_K = [611.0, 0.0, 960.0, 0.0, 611.0, 540.0, 0.0, 0.0, 1.0]
+FISHEYE_D = [0.05, -0.02, 0.01, -0.003]
+# The pinhole picture this is bent from reaches about 34 degrees off its
+# axis sideways; further out the fisheye picture is left white.
+FISHEYE_DRAWN_RAD = 0.55
+
+
+def fisheye_picture(tags, tag_id, size_m, rvec, tvec, blur=0.0):
+    """
+    Return (grey picture, true corners) of one tag as the fisheye would see it.
+
+    `picture`'s pinhole view of the same pose, bent: each fisheye pixel takes
+    the grey of the spot a lens with no distortion shows in its place. The
+    true corners come from cv2.fisheye's own projection, not from the
+    bending, so the two check each other.
+    """
+    flat, _ = picture(tags, tag_id, size_m, rvec, tvec)
+    k = np.array(FISHEYE_K).reshape(3, 3)
+    d = np.array(FISHEYE_D)
+    us, vs = np.meshgrid(np.arange(FISHEYE_WIDTH, dtype=np.float64),
+                         np.arange(FISHEYE_HEIGHT, dtype=np.float64))
+    pixels = np.column_stack((us.ravel(), vs.ravel())).reshape(-1, 1, 2)
+    ideal = cv2.fisheye.undistortPoints(pixels, k, d).reshape(-1, 2)
+    pinhole = np.array(CAMERA_K).reshape(3, 3)
+    map_x = (ideal[:, 0] * pinhole[0, 0] + pinhole[0, 2]).reshape(us.shape)
+    map_y = (ideal[:, 1] * pinhole[1, 1] + pinhole[1, 2]).reshape(us.shape)
+    off_axis = np.hypot(us - k[0, 2], vs - k[1, 2]) / k[0, 0]
+    map_x[off_axis > FISHEYE_DRAWN_RAD] = -1.0
+    map_y[off_axis > FISHEYE_DRAWN_RAD] = -1.0
+    img = cv2.remap(flat, map_x.astype(np.float32), map_y.astype(np.float32),
+                    cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=255)
+    if blur:
+        img = cv2.GaussianBlur(img, (0, 0), blur)
+    true, _ = cv2.fisheye.projectPoints(tag_corners(size_m).reshape(-1, 1, 3),
+                                        np.float64(rvec), np.float64(tvec), k, d)
+    return img, true.reshape(4, 2)

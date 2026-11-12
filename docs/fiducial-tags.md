@@ -819,3 +819,104 @@ its picture's 1920 px, a fifth to a quarter.
 7. The test cube at a few taped spots, and the numbers written down this
    time (section 10's check was by eye). The same anchors check the arm
    camera's hand-measured mount (section 9).
+
+**Anchors paused (the operator, 2026-11-12):** "put a pause on the anchor
+tags specifically ... the achor tag may or may not be soething i ge tto
+later". The twelve candidates stay in `tags.yaml` and as PDFs; nothing
+reads them. A half-written node that placed a camera from anchors, with
+its synthetic measurements, is set aside outside the repo, in
+`~/arm_ws_parked/anchor-places-2026-11-12/` on the OptiPlex (a patch of
+the tree as it was, and the files). Section 13 is what was built instead.
+
+## 13. A fixed camera's rough place, from where it hangs (D-070), 2026-11-12
+
+**EMPIRICAL on drawn pictures and synthetic numbers only.** No fixed
+camera has been mounted; nothing here has seen a real picture.
+
+**What the operator asked for** (2026-11-12): with no anchors, each
+camera should say roughly "i am in the back left corner ... attached to
+the ceilign which is __ above the floor", "with a wide uncertainty so that
+when distance/direction si reported from these cameras, it is really
+rough". The corner cameras "as much in the cornes as possible", the
+fisheye "as centered as possible".
+
+**What it does.** `src/arm_vision/config/camera_places.yaml` gives each
+fixed camera (`overhead`, `front_left`, `front_right`, `back_left`,
+`back_right`) a corner of the ceiling, or its middle, a spot it aims at,
+and how far off its position and its aim may be. The distances are not
+in that file: the corners and the ceiling's height come from
+`arm_description`'s `enclosure.yaml`, so the cameras move with the
+enclosure. `tag_objects` takes each fixed camera to be there
+(`arm_vision/camera_place.py`), and a tag it sees is placed through that
+place, with its error grown by the place's: `error_m + distance x
+tan(error_deg)`. With the file's 0.10 m and 20 degrees for a corner and
+0.15 m and 15 degrees for the overhead camera, a thing on the floor comes
+out 0.4 to 0.6 m off (`test_the_shipped_places_leave_a_thing_on_the_floor_about_half_a_metre_out`).
+A rough place outside the walls is moved inside them, standing on the
+floor at the lowest.
+
+**Where it goes.** Not on `/objects`, which the assisted planner acts on:
+that topic is as it was, the arm camera's things only. A new topic,
+`/objects/vicinity` (the same `SceneObjects`), carries every thing at its
+best-known place, rough or exact. **Nothing reads it yet**: not the
+radar, not the sound node, not the ARM VIEW. Each 5 s the log
+(`/tmp/arm_station_tag_objects.log`) says, per thing, which camera placed
+it, `(nominal place)` for a fixed camera, and `/objects/vicinity only`
+when it is not on `/objects`; at the start, one line per fixed camera:
+"taken to be at the back-left ceiling corner (...), within 100 mm and
+20 deg".
+
+**Rough, then exact.** The arm camera's measurement wins when it sees the
+thing. After that a fixed camera's rougher sighting replaces it only
+when it says the thing has moved: further from the held place than both
+errors together, or further from where that same camera first saw it
+since than the two tags' own errors together. Its place is out by the
+same amount in both of its own sightings, so their difference holds up
+where neither does. A corner camera that keeps seeing a block where it
+was leaves the arm camera's measurement alone; one that sees it carried
+across the enclosure moves it, on `/objects/vicinity`. A thing any
+camera still sees is not forgotten after `keep_s`.
+
+**The fisheye.** `tag_detector` now locates tags through an `equidistant`
+calibration, the model the ROS calibrator writes for a fisheye
+(`tags.ideal_points`, `tags.locate`), on the pinhole models as before.
+Checked on a drawn fisheye (`conftest.fisheye_picture`, made-up lens, not
+the ELP's): found, its corners within 1 px of the lens's own projection,
+placed within 5 mm at 0.5 m. The same corners taken as a pinhole put a tag
+34 degrees off the axis more than 30 mm wrong. A point more than about 80
+degrees off the axis is not placed (`MAX_TAN`).
+
+**ASSUMED, to set right from the first pictures** (all in
+`camera_places.yaml`): that each camera is in the corner its id names
+(front is +x, left is +y, as the SIMULATION views), that the corner
+cameras aim at a spot 0.2 m over the arm's base and hang the right way
+up, and that the front wall is at the top of the overhead camera's
+picture. A camera upside down, in the wrong corner, or an overhead picture
+turned, puts things on the wrong side of the arm, which no error figure
+covers. And each camera needs its calibration (section 12, step 3), or it
+reads tag numbers and places nothing.
+
+**Tests**: `test_camera_place.py` 13, eleven new in `test_tag_objects.py`
+and nine in `test_tags.py` (with their parametrized cases), two in
+`test_tag_detector.py`; `arm_vision` 152 passed, 1 skipped. 21 breaks of a
+copy (with the sibling packages beside it, the unbroken copy run first, 151
+passed), each caught: a picture upside down, cameras on the floor, the aim
+adding no error, a fixed camera's thing on `/objects`, the old any-stale
+rule, one camera speaking for another, a fisheye solved as a pinhole, its
+coefficients dropped, the detector passing no lens model, front_left and
+front_right swapped, the overhead picture turned, and ten more.
+
+**Lessons.**
+- An array sliced from a matrix product is not laid out whole, and OpenCV
+  4.6's `solvePnPGeneric` refuses it with an assertion that reads as if
+  the points were too few:
+
+  ```
+  cv2.error: OpenCV(4.6.0) ./modules/calib3d/src/solvepnp.cpp:831: error: (-215:Assertion failed) ( (npoints >= 4) || (npoints == 3 && flags == SOLVEPNP_ITERATIVE && useExtrinsicGuess) || (npoints >= 3 && flags == SOLVEPNP_SQPNP) ) && npoints == std::max(ipoints.checkVector(2, CV_32F), ipoints.checkVector(2, CV_64F)) in function 'solvePnPGeneric'
+  ```
+
+  Four corners, sliced: refused; `np.ascontiguousarray` of the same: two
+  poses (checked on its own after the test that hit it).
+- A rough sighting judged by its whole error can never say a thing moved:
+  half a metre covers anywhere the arm reaches. The first rule kept a
+  carried-off block at its old place for good; its test caught it.

@@ -23,9 +23,11 @@ compressed picture is decoded straight to grey, which skips the colour.
 
 A POSE ONLY FROM A CALIBRATION. Without one camera_info's K is zeros (or a
 guess), and a pose from it is a number that means nothing. With zeros, tags
-are numbered and outlined but not located, and the log says so once. The
-real cameras have no calibration yet: cameras.launch.py passes an empty
-camera_info_url (2026-10-20).
+are numbered and outlined but not located, and the log says so once.
+cameras.launch.py gives a camera its calibration file when there is one
+for the size it runs at (docs/fiducial-tags.md s10). A fisheye's
+(`equidistant`, D-070) is used as well as the pinhole models; on no real
+fisheye yet, only on drawn pictures.
 
 TEACHERS' OBJECTS TOO (D-052): the station's OBJECTS AND TAGS keeps one
 folder per tagged object under `objects_dir`
@@ -59,10 +61,6 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 import yaml
-
-# The distortion models `locate` can use as they come; anything else (a
-# fisheye, `equidistant`) needs its own undistortion first.
-DISTORTION_MODELS = ('', 'plumb_bob', 'rational_polynomial')
 
 TRANSPORTS = ('raw', 'compressed')
 
@@ -243,7 +241,7 @@ class TagDetector(Node):
     # --- the work -------------------------------------------------------------
 
     def pose_inputs(self, gray):
-        """Return (K, D) to locate tags with, or None, saying why once."""
+        """Return (K, D, the distortion's name) to locate tags with, or None, saying why once."""
         info = self.info
         if info is None or not tags.calibrated(info.k):
             return None
@@ -252,11 +250,11 @@ class TagDetector(Node):
             self.once('size', f'camera_info is for {info.width}x{info.height} but the '
                               f'pictures are {w}x{h}: tags will not be located')
             return None
-        if info.distortion_model not in DISTORTION_MODELS:
+        if info.distortion_model not in tags.DISTORTION_MODELS:
             self.once('model', f'cannot use {info.distortion_model!r} distortion: '
                                'tags will not be located')
             return None
-        return list(info.k), list(info.d)
+        return list(info.k), list(info.d), info.distortion_model
 
     def process(self, gray, header):
         start = time.perf_counter()

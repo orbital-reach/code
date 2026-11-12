@@ -16,6 +16,8 @@ import numpy as np
 import pytest
 
 CAMERAS_YAML = PKG.parents[0] / 'arm_description' / 'config' / 'cameras' / 'cameras.yaml'
+ENCLOSURE_YAML = PKG.parents[0] / 'arm_description' / 'config' / 'enclosure.yaml'
+PLACES_YAML = PKG / 'config' / 'camera_places.yaml'
 
 
 @pytest.fixture
@@ -123,12 +125,75 @@ def test_a_closer_sighting_wins_and_a_vaguer_recent_one_does_not(to):
     assert tr.current(10.3)[0].position[0] == 0.21
 
 
-def test_a_stale_sighting_gives_way_and_an_unseen_thing_stays_a_while(to):
+def test_a_stale_sighting_gives_way_to_its_own_camera_and_an_unseen_thing_stays_a_while(to):
     tr = to.Tracker(fresh_s=0.5, keep_s=300.0)
     tr.add(seen(to, error=0.004, at=10.0))
-    assert tr.add(seen(to, error=0.012, at=10.6, source='overhead'))
-    assert [s.source for s in tr.current(300.0)] == ['overhead']
+    assert tr.add(seen(to, error=0.012, at=10.6, x=0.21))
+    assert [s.position[0] for s in tr.current(300.0)] == [0.21]
     assert tr.current(311.0) == []
+
+
+def test_another_cameras_rougher_sighting_must_put_the_thing_somewhere_else(to):
+    """
+    Hold the arm camera's measurement against a corner camera's rougher one (D-070).
+
+    A corner camera that still sees a block where the arm camera measured
+    it leaves that measurement alone, however old it is.
+    """
+    tr = to.Tracker(fresh_s=0.5, keep_s=300.0)
+    tr.add(seen(to, error=0.004, at=10.0, x=0.20))
+    # 0.25 m off, by a camera that may be 0.5 m out: it says nothing new.
+    assert not tr.add(seen(to, error=0.5, at=60.0, source='front_left', x=0.45))
+    assert [(s.source, s.position[0]) for s in tr.current(60.0)] == [('wrist', 0.20)]
+    # 0.25 m off, by one good to 0.1 m: the thing has moved.
+    assert tr.add(seen(to, error=0.1, at=61.0, source='overhead', x=0.45))
+    assert [(s.source, s.position[0]) for s in tr.current(61.0)] == [('overhead', 0.45)]
+    # And the arm camera's next look, finer, takes it back.
+    assert tr.add(seen(to, error=0.004, at=62.0, x=0.44))
+
+
+def rough(to, at, x, source='front_left', tag_error=0.01):
+    """Return a fixed camera's sighting: half a metre out in all, its tag's share small."""
+    return to.Sighting(501, source, np.eye(3), np.array([x, 0.0, 0.05]), 0.5, at,
+                       tag_error_m=tag_error)
+
+
+def test_a_rough_camera_that_watches_a_thing_move_takes_over(to):
+    """
+    Take a fixed camera's word that a thing moved, from its own two sightings.
+
+    Its place is out by the same amount in both, so their difference is
+    good to the tag's own error, though neither is.
+    """
+    tr = to.Tracker(fresh_s=0.5, keep_s=300.0)
+    tr.add(seen(to, error=0.004, at=10.0, x=0.20))
+    # Its first look since: 0.25 m from the arm camera's place, which its
+    # half metre covers. Nothing new, but where the thing looks to IT is kept.
+    assert not tr.add(rough(to, 20.0, 0.45))
+    # Still there, to within the tags' own 10 mm each.
+    assert not tr.add(rough(to, 30.0, 0.465))
+    # 50 mm from where it first saw it: more than 10 + 10. It moved.
+    assert tr.add(rough(to, 40.0, 0.50))
+    assert [(s.source, s.position[0]) for s in tr.current(40.0)] == [('front_left', 0.50)]
+
+
+def test_one_rough_camera_cannot_speak_for_what_another_first_saw(to):
+    tr = to.Tracker(fresh_s=0.5, keep_s=300.0)
+    tr.add(seen(to, error=0.004, at=10.0, x=0.20))
+    assert not tr.add(rough(to, 20.0, 0.45, source='front_left'))
+    # Another corner's first look puts it 0.3 m from front_left's: the two
+    # cameras' places differ, so that says nothing about the thing.
+    assert not tr.add(rough(to, 30.0, 0.15, source='back_right'))
+    assert [s.source for s in tr.current(30.0)] == ['wrist']
+
+
+def test_a_thing_another_camera_still_sees_is_not_forgotten(to):
+    tr = to.Tracker(fresh_s=0.5, keep_s=300.0)
+    tr.add(seen(to, error=0.004, at=10.0))
+    assert not tr.add(seen(to, error=0.5, at=305.0, source='front_left', x=0.3))
+    # 10 + 300 has passed, but it was seen at 305: kept, at the finer place.
+    assert [(s.source, s.at) for s in tr.current(320.0)] == [('wrist', 10.0)]
+    assert tr.current(606.0) == []
 
 
 def test_the_message_carries_the_box_and_how_far_off_it_may_be(tags, to):
@@ -213,8 +278,11 @@ def bare_node(to, tags, frames, power='', always=False, only_latest=False):
     node.power = power
     node.said = set()
     node.tracker = to.Tracker()
+    node.rough = to.Tracker()
+    node.cameras = ['wrist']
+    node.box, node.places = None, {}
     node.tf = FakeTF(frames, only_latest)
-    node.pub = FakePub()
+    node.pub, node.vicinity_pub = FakePub(), FakePub()
     logger, clock = FakeLogger(), FakeClock()
     node.get_logger = lambda: logger
     node.get_clock = lambda: clock
@@ -348,3 +416,146 @@ def test_a_cube_drawn_under_a_camera_is_found_where_it_was(to, tags, place):
     heading = math.atan2(got.rotation[1, 0], got.rotation[0, 0])
     assert math.degrees(heading) == pytest.approx(25.0, abs=1.5)
     assert got.rotation[2, 2] == pytest.approx(1.0)
+
+
+# --- fixed cameras: a rough place from where each hangs (D-070) -------------------
+
+def fixed_node(to, tags, power='ON'):
+    """Return a bare node with the shipped fixed cameras, and TF that knows only the arm's."""
+    node = bare_node(to, tags, {'wrist_optical_frame': LOOKING_DOWN}, power=power)
+    node.box, node.places, problem = to.fixed_places(PLACES_YAML, ENCLOSURE_YAML)
+    assert problem == ''
+    node.cameras = ['wrist'] + sorted(node.places)
+    return node
+
+
+def seen_from(node, camera, spot, **tag):
+    """Return tag 501 at `spot` (base_link), as `camera`'s nominal place sees it."""
+    here = node.places[camera]
+    in_camera = here.rotation.T @ (np.asarray(spot, dtype=float) - here.position)
+    return detections(frame=f'{camera}_optical_frame', at=tuple(in_camera), **tag)
+
+
+def last(pub):
+    return {o.name: o for o in pub.sent[-1].objects}
+
+
+def test_the_shipped_fixed_cameras_load_and_a_broken_file_only_costs_them(to, tmp_path):
+    box, places, problem = to.fixed_places(PLACES_YAML, ENCLOSURE_YAML)
+    assert problem == '' and len(places) == 5 and box[1][2] > 1.0
+    broken = tmp_path / 'camera_places.yaml'
+    broken.write_text('cameras: {overhead: {corner: [0, 7]}}')
+    box, places, problem = to.fixed_places(broken, ENCLOSURE_YAML)
+    assert (box, places) == (None, {}) and 'corner' in problem
+
+
+def test_a_fixed_cameras_tag_is_placed_roughly_and_kept_off_objects(to, tags):
+    node = fixed_node(to, tags)
+    node.on_tags('front_left', seen_from(node, 'front_left', (0.10, -0.05, 0.03),
+                                         side_px=40.0))
+    node.publish()
+    assert node.pub.sent[-1].objects == []            # nothing the arm may act on
+    o = last(node.vicinity_pub)['tag_501']
+    # The tag's centre where it was seen; the cube's, half a cube under it.
+    assert (o.pose.position.x, o.pose.position.y, o.pose.position.z) == pytest.approx(
+        (0.10, -0.05, 0.015), abs=1e-6)
+    assert o.source == 'front_left'
+    # From the front-left ceiling corner the tag is 1.2 m off: the place's
+    # 0.10 m and 20 degrees alone leave it half a metre out.
+    assert 0.5 < o.error_m < 0.65
+    # No TF was asked for, so nothing was said about a camera without a place.
+    assert [t for level, t in node.get_logger().lines if level == 'warning'] == []
+
+
+def test_the_overhead_cameras_tag_lands_under_it(to, tags):
+    """Its picture's top is taken to be the front wall, as the file says."""
+    node = fixed_node(to, tags)
+    here = node.places['overhead']
+    # 0.2 m up the picture and 0.1 m to its right, 1 m from the lens.
+    msg = detections(frame='overhead_optical_frame', at=(0.1, -0.2, 1.0))
+    node.on_tags('overhead', msg)
+    node.publish()
+    o = last(node.vicinity_pub)['tag_501']
+    assert (o.pose.position.x, o.pose.position.y) == pytest.approx((0.2, -0.1), abs=1e-6)
+    assert o.pose.position.z == pytest.approx(here.position[2] - 1.0 - 0.015, abs=1e-6)
+    assert o.error_m > 0.4
+
+
+def test_a_rough_place_outside_the_walls_is_moved_inside_them(to, tags):
+    node = fixed_node(to, tags)
+    low, high = node.box
+    node.on_tags('back_right', seen_from(node, 'back_right', (high[0] + 0.3, 0.0, -0.2)))
+    node.publish()
+    o = last(node.vicinity_pub)['tag_501']
+    # At the front wall, and standing on the floor: the cube's centre half
+    # a cube above it.
+    assert o.pose.position.x == pytest.approx(high[0])
+    assert o.pose.position.y == pytest.approx(0.0)
+    assert o.pose.position.z == pytest.approx(low[2] + 0.015)
+
+
+def test_the_arm_cameras_measurement_stands_while_a_fixed_camera_sees_the_thing(to, tags):
+    """The operator, 2026-11-12: rough from the corners, exact once the arm sees it."""
+    node = fixed_node(to, tags)
+    clock = node.get_clock()
+    node.on_tags('front_left', seen_from(node, 'front_left', (0.30, 0.10, 0.10)))
+    node.publish()
+    assert node.pub.sent[-1].objects == []
+    assert last(node.vicinity_pub)['tag_501'].source == 'front_left'
+
+    clock.t += 5.0
+    node.on_tags('wrist', detections())               # under the arm camera: (0.2, 0, 0.1)
+    node.publish()
+    for pub in (node.pub, node.vicinity_pub):
+        o = last(pub)['tag_501']
+        assert o.source == 'wrist' and o.error_m < 0.01
+        assert (o.pose.position.x, o.pose.position.y) == pytest.approx((0.2, 0.0))
+
+    # The arm looks away; the corner camera goes on seeing it 0.14 m off,
+    # well inside its own half metre: both topics keep the arm camera's.
+    clock.t += 30.0
+    node.on_tags('front_left', seen_from(node, 'front_left', (0.30, 0.10, 0.10)))
+    node.publish()
+    for pub in (node.pub, node.vicinity_pub):
+        assert last(pub)['tag_501'].source == 'wrist'
+
+    # The block is carried right across the enclosure, out of the arm
+    # camera's view. /objects still has only what can be acted on; the
+    # vicinity says where it went.
+    clock.t += 30.0
+    far = (-0.36, -0.36, 0.10)
+    node.on_tags('front_left', seen_from(node, 'front_left', far, side_px=30.0))
+    node.on_tags('front_left', seen_from(node, 'front_left', far, side_px=30.0))
+    node.publish()
+    assert last(node.pub)['tag_501'].source == 'wrist'
+    moved = last(node.vicinity_pub)['tag_501']
+    assert moved.source == 'front_left'
+    assert (moved.pose.position.x, moved.pose.position.y) == pytest.approx(
+        (-0.36, -0.36), abs=1e-6)
+
+
+def test_the_report_says_which_things_are_only_roughly_placed(to, tags):
+    node = fixed_node(to, tags)
+    node.on_tags('front_left', seen_from(node, 'front_left', (0.1, 0.0, 0.03)))
+    node.report()
+    (line,) = [t for level, t in node.get_logger().lines if level == 'info']
+    assert 'tag_501 from front_left (nominal place)' in line
+    assert line.endswith('/objects/vicinity only')
+    node.on_tags('wrist', detections())
+    node.report()
+    line = [t for level, t in node.get_logger().lines if level == 'info'][-1]
+    assert 'tag_501 from wrist ' in line and 'vicinity' not in line and 'nominal' not in line
+
+
+def test_a_fixed_cameras_place_is_said_in_words(to):
+    box, places, _ = to.fixed_places(PLACES_YAML, ENCLOSURE_YAML)
+    line = to.place_line(places['back_left'], box)
+    assert 'the back-left ceiling corner' in line and '100 mm and 20 deg' in line
+    assert 'the middle of the ceiling' in to.place_line(places['overhead'], box)
+
+
+def test_on_the_screen_arm_the_vicinity_is_quiet_too(to, tags):
+    node = fixed_node(to, tags, power='ON_SCREEN')
+    node.on_tags('front_left', seen_from(node, 'front_left', (0.1, 0.0, 0.03)))
+    node.publish()
+    assert node.pub.sent == [] and node.vicinity_pub.sent == []

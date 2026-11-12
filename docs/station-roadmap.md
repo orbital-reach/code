@@ -2880,7 +2880,11 @@ holds a button to go along it. In the simulation first. `docs/assisted-mode.md`.
   cameras (the four corners and a fisheye overhead, none on hand yet), and
   twelve candidate tags, four each at 50, 75 and 100 mm, are in `tags.yaml`
   and as PDFs for the operator to print (`fiducial-tags.md` s12). No node
-  reads an anchor yet
+  reads an anchor yet. **Paused** the same day at the operator's word;
+  built instead, D-070: each fixed camera has a rough place from where it
+  hangs, its things on `/objects/vicinity` only, and the fisheye's
+  calibration model (s13). Drawn pictures only; nothing reads
+  `/objects/vicinity` yet
 
 ## Block coding · `BUILT 2026-10-28` (D-050)
 

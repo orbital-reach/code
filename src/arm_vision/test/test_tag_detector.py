@@ -13,7 +13,8 @@ import subprocess
 import sys
 import time
 
-from conftest import CAMERA_K, facing, HEIGHT, load, picture, PKG, WIDTH
+from conftest import (CAMERA_K, facing, FISHEYE_D, FISHEYE_HEIGHT, FISHEYE_K, fisheye_picture,
+                      FISHEYE_WIDTH, HEIGHT, load, picture, PKG, WIDTH)
 import cv2
 import numpy as np
 import pytest
@@ -87,12 +88,12 @@ def image_msg(gray, encoding='rgb8', pad=0):
     return msg
 
 
-def info_msg(k=CAMERA_K, width=WIDTH, height=HEIGHT, model='plumb_bob'):
+def info_msg(k=CAMERA_K, width=WIDTH, height=HEIGHT, model='plumb_bob', d=(0.0,) * 5):
     from sensor_msgs.msg import CameraInfo
     msg = CameraInfo()
     msg.width, msg.height = width, height
     msg.k = list(k)
-    msg.d = [0.0] * 5
+    msg.d = list(d)
     msg.distortion_model = model
     return msg
 
@@ -147,11 +148,29 @@ def test_a_calibration_for_another_picture_size_is_not_used(det, tags):
     assert len(warnings) == 1 and '640x480' in warnings[0]
 
 
-def test_a_fisheye_calibration_is_not_used(det, tags):
+def test_a_calibration_for_a_lens_it_does_not_know_is_not_used(det, tags):
     node = bare_node(det, tags)
-    node.on_info(info_msg(model='equidistant'))
+    node.on_info(info_msg(model='mei'))
+    node.on_image(image_msg(tag_503(tags)))
     node.on_image(image_msg(tag_503(tags)))
     assert not node.pub.sent[0].tags[0].has_pose
+    warnings = [t for level, t in node.get_logger().lines if level == 'warning']
+    assert len(warnings) == 1 and "'mei'" in warnings[0]
+
+
+def test_a_fisheye_calibration_places_a_tag_in_a_fisheyes_picture(det, tags):
+    """D-070: off the picture's middle, where the bend matters."""
+    where = (0.15, 0.08, 0.35)
+    img, _ = fisheye_picture(tags, 503, 0.030, facing(), where)
+    node = bare_node(det, tags)
+    node.on_info(info_msg(k=FISHEYE_K, width=FISHEYE_WIDTH, height=FISHEYE_HEIGHT,
+                          model='equidistant', d=FISHEYE_D))
+    node.on_image(image_msg(img))
+    (d,) = node.pub.sent[0].tags
+    assert d.id == 503 and d.has_pose
+    assert (d.pose.position.x, d.pose.position.y, d.pose.position.z) == pytest.approx(
+        where, abs=0.004)
+    assert any('equidistant' in text for _, text in node.get_logger().lines)
 
 
 def test_a_tag_the_catalog_does_not_list_is_named_but_not_placed(det, tags):

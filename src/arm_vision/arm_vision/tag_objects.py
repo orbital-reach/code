@@ -17,19 +17,41 @@ feeders at once would give the planner the twin's blocks and the real
 ones by turns. `always: true` publishes regardless, for a rig with no
 station.
 
-**A CAMERA IS USED ONLY WHERE TF KNOWS IT.** On the real arm that is the
-arm camera, wrist_optical_frame, which follows the joints (arm_description's
-camera mount). The overhead camera has no place in the description until an
-anchor tag gives it one, so its tags are logged once and not placed.
+**WHERE A CAMERA IS.** The arm camera is where TF says, since it follows
+the joints (wrist_optical_frame, arm_description's camera mount). A fixed
+camera, one that config/camera_places.yaml names, is not in the
+description: its mount is loose and unmeasured (D-070, camera_place.py).
+It has the place its name says, a ceiling corner or the middle of the
+ceiling, with a wide error, and a thing it places is put inside the
+enclosure's walls. Any other camera TF does not know is logged once and
+its tags are not placed.
 
 **THE BEST RECENT SIGHTING WINS, AND THE LAST ONE IS KEPT.** A new sighting
-replaces the one held if that is older than fresh_s (0.5 s) or less exact
-(`error_m`): close up, the arm camera's estimate beats a distant one, which
-is the operator's "marker position might become more accurate the closer
-the arm gets" (2026-10-29), and teleop's legs follow a target that moves
-(ASSIST_REPLAN_SHIFT). A thing out of sight keeps its last place for
-keep_s (300 s, ESTIMATED): the arm hides it from the cameras as it reaches
-for it.
+replaces the one held if it is as exact or more (`error_m`), or, from the
+same camera, if the one held is older than fresh_s (0.5 s): close up, the
+arm camera's estimate beats a distant one, which is the operator's "marker
+position might become more accurate the closer the arm gets" (2026-10-29),
+and teleop's legs follow a target that moves (ASSIST_REPLAN_SHIFT). A
+rougher sighting from ANOTHER camera replaces an older, finer one only
+when it says the thing has moved: it puts it further off than the two
+errors together allow, or that camera has itself watched it move. A fixed
+camera's place may be half a metre out, so it can seldom show the first;
+but its own two sightings of a block are out by the same amount, and their
+difference is good to the tag's own error. So a corner camera that still
+sees a block where it was when the arm camera measured it leaves that
+measurement alone, and one that sees it carried off takes over. A thing
+out of sight keeps its last place for keep_s (300 s, ESTIMATED): the arm
+hides it from the cameras as it reaches for it.
+
+**A FIXED CAMERA'S THINGS STAY OFF /objects.** The planner takes a thing's
+place as it comes, so /objects carries only what a camera TF knows has
+placed (the arm camera), and those sightings alone decide what it says:
+it is as it was before the fixed cameras had places. /objects/vicinity
+carries every thing at its best-known place, however rough, in the same
+message: a thing seen only by a fixed camera is there and not on
+/objects, and one a fixed camera has watched carried off is at its new
+rough place there while /objects still has its old exact one. Nothing
+reads /objects/vicinity yet.
 
 **WHAT A THING IS.** One with a box (tags.yaml's box_mm, or a teacher's 3D
 model) is an `object`, which can be picked up, drawn as its model when it
@@ -45,6 +67,7 @@ import sys
 
 from ament_index_python.packages import get_package_share_directory
 from arm_interfaces.msg import SceneObject, SceneObjects, TagDetections
+from arm_vision import camera_place as cp
 from arm_vision import placement as place
 from arm_vision import tags
 from arm_vision.tag_detector import default_objects_dir
@@ -59,6 +82,7 @@ from std_msgs.msg import String
 import yaml
 
 OBJECTS_TOPIC = '/objects'
+VICINITY_TOPIC = '/objects/vicinity'
 POWER_TOPIC = '/station/arm/power'
 # arm_station/power/arm_sequence.py's ON and ON_PARKED, which a test there
 # holds these to: the states in which the station flies the real arm.
@@ -131,18 +155,45 @@ class Sighting:
     error_m: float
     at: float               # the node clock's seconds when it came
     stamp: object = None    # the picture's own stamp, for SceneObject.seen
+    via: str = 'tf'         # how the camera's place was known: tf, or a
+    #                         camera_place source (nominal)
+    tag_error_m: float = -1.0   # the tag's own share of error_m, without the
+    #                             camera's place; under 0: all of it
+
+    @property
+    def own_error_m(self) -> float:
+        return self.tag_error_m if self.tag_error_m >= 0 else self.error_m
 
 
-def sighting(spec, detection, camera, source, at, stamp=None):
-    """Return the Sighting one TagDetection (with a pose) gives, through `camera`."""
+def sighting(spec, detection, camera, source, at, stamp=None, fixed=None, box=None):
+    """
+    Return the Sighting one TagDetection (with a pose) gives, through `camera`.
+
+    `camera` is the camera's optical frame in base_link, (rotation,
+    position). `fixed` is its camera_place.Place when it is a fixed camera:
+    how far off that place may be is added to the tag's own error, and the
+    thing is kept inside `box`, the enclosure, when that is given.
+    """
     p = detection.pose.position
     q = detection.pose.orientation
     tag_pose = (place.rotation_from_quaternion(q.x, q.y, q.z, q.w),
                 np.array([p.x, p.y, p.z]))
     rotation, position = place.thing_pose(camera, tag_pose, spec.placement, spec.box_m)
     distance = math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z)
-    return Sighting(spec.tag_id, source, rotation, position,
-                    place.error_share(detection.side_px) * distance, at, stamp)
+    own = place.error_share(detection.side_px) * distance
+    error = own
+    if fixed is not None:
+        error += cp.reach_error(fixed, distance)
+        if box is not None:
+            # Standing on the floor at the lowest: its centre half its height up.
+            position = cp.inside(position, box, spec.box_m[2] / 2.0)
+    return Sighting(spec.tag_id, source, rotation, position, error, at, stamp,
+                    fixed.source if fixed is not None else 'tf', own)
+
+
+def _apart(a, b):
+    """Return how far apart two sightings put a thing, metres."""
+    return float(np.linalg.norm(np.asarray(a.position) - np.asarray(b.position)))
 
 
 class Tracker:
@@ -152,18 +203,48 @@ class Tracker:
         self.fresh_s = fresh_s
         self.keep_s = keep_s
         self.best = {}
+        self.last_seen = {}
+        # tag -> camera -> that camera's first sighting of the thing since
+        # the one held was taken: where the thing looks to it, held there.
+        self.views = {}
 
     def add(self, s) -> bool:
-        """Take `s` if it is better, or the one held is stale; True if taken."""
+        """
+        Take `s` if it is to replace the sighting held; True if taken.
+
+        As exact or more: always. Rougher, and the one held stale: from the
+        same camera, yes, as the camera or the thing may have moved; from
+        another camera, only when it says the thing has moved. That is when
+        it puts the thing further from the held place than both errors
+        together, or further from where this camera first saw it since the
+        held sighting than the two tags' own errors together (the camera's
+        place is out by the same amount in both). Either way the thing was
+        seen at s.at, which keeps it from being forgotten while any camera
+        still sees it.
+        """
         old = self.best.get(s.tag_id)
-        if old is None or s.at - old.at > self.fresh_s or s.error_m <= old.error_m:
+        self.last_seen[s.tag_id] = s.at
+        views = self.views.setdefault(s.tag_id, {})
+        take = old is None or s.error_m <= old.error_m
+        if not take and s.at - old.at > self.fresh_s:
+            was = views.get(s.source)
+            take = (s.source == old.source
+                    or _apart(s, old) > s.error_m + old.error_m
+                    or (was is not None
+                        and _apart(s, was) > s.own_error_m + was.own_error_m))
+        if take:
             self.best[s.tag_id] = s
-            return True
-        return False
+            self.views[s.tag_id] = {s.source: s}
+        else:
+            views.setdefault(s.source, s)
+        return take
 
     def current(self, now):
         """Return the sightings still kept at `now`, by tag number."""
-        self.best = {k: s for k, s in self.best.items() if now - s.at <= self.keep_s}
+        self.best = {k: s for k, s in self.best.items()
+                     if now - max(s.at, self.last_seen.get(k, s.at)) <= self.keep_s}
+        self.last_seen = {k: v for k, v in self.last_seen.items() if k in self.best}
+        self.views = {k: v for k, v in self.views.items() if k in self.best}
         return [self.best[k] for k in sorted(self.best)]
 
 
@@ -199,6 +280,37 @@ def real_cameras(cameras_file):
             and c.get('group', 'cameras') == 'cameras' and c.get('id')]
 
 
+def fixed_places(places_file, enclosure_file):
+    """
+    Return (the enclosure's box, camera id -> its nominal Place, what went wrong).
+
+    A slip in either file must not take the arm camera's things off /objects
+    with it: the node then carries on with no fixed cameras, and says why.
+    """
+    try:
+        return (cp.enclosure_box(enclosure_file),
+                cp.load_places(places_file, enclosure_file), '')
+    except cp.PlacesError as e:
+        return None, {}, str(e)
+
+
+def thing_line(s, now, acted):
+    """Return the report's words for one sighting; `acted`: it is on /objects too."""
+    via = '' if s.via == 'tf' else f' ({s.via} place)'
+    rough = '' if acted else f', {VICINITY_TOPIC} only'
+    return (f'{thing_name(s.tag_id)} from {s.source}{via} {now - s.at:.0f} s ago, '
+            f'+/-{s.error_m * 1000:.0f} mm at ({s.position[0]:.3f}, {s.position[1]:.3f}, '
+            f'{s.position[2]:.3f}){rough}')
+
+
+def place_line(here, box):
+    """Return the log's words for where a fixed camera is taken to be."""
+    p = here.position
+    return (f'a fixed camera, taken to be at {cp.corner_words(here, box)} '
+            f'({p[0]:.2f}, {p[1]:.2f}, {p[2]:.2f}), within {here.error_m * 1000:.0f} mm '
+            f'and {here.error_deg:g} deg: its things are placed roughly')
+
+
 def transform_parts(transform):
     """(rotation, position) of a geometry_msgs/Transform."""
     q, t = transform.rotation, transform.translation
@@ -224,6 +336,13 @@ class TagObjects(Node):
         self.tracker = Tracker(float(self.declare_parameter('fresh_s', 0.5).value),
                                float(self.declare_parameter('keep_s', 300.0).value))
         objects = self.declare_parameter('objects_dir', '').value or default_objects_dir()
+        places_file = self.declare_parameter('places_file', '').value or str(
+            pathlib.Path(get_package_share_directory('arm_vision'))
+            / 'config' / 'camera_places.yaml')
+        enclosure_file = self.declare_parameter('enclosure_file', '').value or str(
+            pathlib.Path(get_package_share_directory('arm_description'))
+            / 'config' / 'enclosure.yaml')
+        self.rough = Tracker(self.tracker.fresh_s, self.tracker.keep_s)
 
         self.base_catalog = tags.load_catalog(catalog)
         self.objects_dir = pathlib.Path(objects).expanduser()
@@ -232,10 +351,15 @@ class TagObjects(Node):
         self.said = set()
         self.power = ''
         self.load_objects()
+        self.box, self.places, problem = fixed_places(places_file, enclosure_file)
+        if problem:
+            self.get_logger().error(f'no fixed cameras: {problem}')
 
         self.tf = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf, self)
         self.pub = self.create_publisher(SceneObjects, OBJECTS_TOPIC, QoSProfile(depth=1))
+        self.vicinity_pub = self.create_publisher(SceneObjects, VICINITY_TOPIC,
+                                                  QoSProfile(depth=1))
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(String, POWER_TOPIC, self.on_power, latched)
@@ -252,6 +376,11 @@ class TagObjects(Node):
             + ('always' if self.always else f'while {POWER_TOPIC} is '
                + ' or '.join(REAL_ARM_STATES))
             + f'; {len(self.specs)} tags are on things')
+        for camera in self.cameras:
+            if camera in self.places:
+                self.get_logger().info(f'{camera}: {place_line(self.places[camera], self.box)}')
+        if any(c in self.places for c in self.cameras):
+            self.get_logger().info(f"a fixed camera's things go on {VICINITY_TOPIC} only")
 
     @property
     def active(self) -> bool:
@@ -274,12 +403,20 @@ class TagObjects(Node):
         placed = [d for d in msg.tags if d.has_pose and d.id in self.specs]
         if not placed:
             return
-        where = self.camera_pose(camera, msg.header)
-        if where is None:
-            return
         at = self.now_s()
+        here = self.places.get(camera)
+        if here is not None:
+            where = here.pose
+        else:
+            where = self.camera_pose(camera, msg.header)
+            if where is None:
+                return
         for d in placed:
-            self.tracker.add(sighting(self.specs[d.id], d, where, camera, at, msg.header.stamp))
+            s = sighting(self.specs[d.id], d, where, camera, at, msg.header.stamp, here,
+                         self.box)
+            self.rough.add(s)
+            if here is None:
+                self.tracker.add(s)
 
     def camera_pose(self, camera, header):
         """Return the camera's optical frame in self.frame at the picture's time, or None."""
@@ -311,9 +448,11 @@ class TagObjects(Node):
     def publish(self):
         if not self.active:
             return
-        current = self.tracker.current(self.now_s())
-        self.pub.publish(objects_msg(current, self.specs, self.frame,
-                                     self.get_clock().now().to_msg()))
+        now, stamp = self.now_s(), self.get_clock().now().to_msg()
+        self.pub.publish(objects_msg(self.tracker.current(now), self.specs, self.frame,
+                                     stamp))
+        self.vicinity_pub.publish(objects_msg(self.rough.current(now), self.specs,
+                                              self.frame, stamp))
 
     def load_objects(self):
         """Make the specs again, with the teachers' objects, if their files changed."""
@@ -333,13 +472,12 @@ class TagObjects(Node):
     def report(self):
         self.load_objects()
         now = self.now_s()
-        current = self.tracker.current(now)
+        acted = {s.tag_id for s in self.tracker.current(now)}
+        current = self.rough.current(now)
         if not current:
             return
-        self.get_logger().info('; '.join(
-            f'{thing_name(s.tag_id)} from {s.source} {now - s.at:.0f} s ago, '
-            f'+/-{s.error_m * 1000:.0f} mm at ({s.position[0]:.3f}, {s.position[1]:.3f}, '
-            f'{s.position[2]:.3f})' for s in current))
+        self.get_logger().info('; '.join(thing_line(s, now, s.tag_id in acted)
+                                         for s in current))
 
     def once(self, key, text):
         if key not in self.said:

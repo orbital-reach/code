@@ -4274,12 +4274,31 @@ interface); the stand-in for ROS needs so much of rclpy that it becomes a
 second ROS (then the GUI and teleop are split from ROS by hand instead);
 or the school's IT will only take a web page after all.
 
-### D-070 · A fixed camera finds its own place from anchor tags, and has a rough one without them
-*2026-11-12. Stub: claimed while it is built. `docs/fiducial-tags.md` s12.*
+### D-070 · A fixed camera has a rough place from where it hangs, and its things stay off /objects
+*2026-11-12. Built, on drawn pictures only. `docs/fiducial-tags.md` s13.*
 
 The corner cameras and the overhead one hang on loose mounts nobody has
-measured. Each is to work out where it is from printed anchor tags at
-measured spots on the floor, keep that place while the anchors are covered,
-and, when it has never read one, fall back on the place its name says
-(a ceiling corner, or the middle of the ceiling) with a wide error. A thing
-placed too roughly to act on is kept off `/objects`.
+measured, and may slide. The operator asked that each say roughly where
+it is from where it was put, a ceiling corner or the middle of the
+ceiling, "with a wide uncertainty".
+
+- **A nominal place per camera** in `arm_vision/config/camera_places.yaml`:
+  a corner of the ceiling or its middle, taken from `enclosure.yaml`, an
+  aim, and how far off each may be. Not in the robot's description, which
+  holds only what is measured.
+- **Its things go on `/objects/vicinity`, never on `/objects`.** The
+  planner acts on `/objects` as it comes, and a place half a metre out is
+  not one to drive to. `/objects` stays the arm camera's.
+- **Rough, then exact**: the arm camera's measurement wins; a fixed camera
+  replaces it only when it shows the thing moved, judged from its own two
+  sightings.
+- **A fisheye's calibration (`equidistant`) is used** by `tag_detector`.
+- **Anchor tags, which would have given each camera its exact place, are
+  paused** at the operator's word ("may or may not be soething i ge tto
+  later"); the work is set aside outside the repo (s12).
+
+**Would change if** the radar or the sound wants the rough places (then
+it reads `/objects/vicinity`); a camera's rough place proves to misplace
+things on the wrong side of the arm (then its entry is wrong, or it needs
+anchors after all); or the planner is to head for a rough place (then it
+reads the error, and `/objects` takes rough things too).

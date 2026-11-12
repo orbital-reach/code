@@ -1,0 +1,60 @@
+# Where each fixed camera hangs, as nearly as anyone knows without measuring
+# it: its NOMINAL place (D-070, arm_vision/camera_place.py,
+# docs/fiducial-tags.md s13).
+#
+# A fixed camera's mount is loose and unmeasured, so it is not in the robot's
+# description. tag_objects takes it to be where this file says, and puts a
+# thing it sees somewhere near where the thing is, no more: such a thing goes
+# on /objects/vicinity, never on /objects, which the arm acts on.
+#
+# The distances come from arm_description's enclosure.yaml, not from here: a
+# camera's `corner` says where across the enclosure it hangs, AT THE CEILING.
+#   corner: [x, y]   x: -1 the back wall, 0 the middle, 1 the front wall (+x)
+#                    y: -1 the right wall, 0 the middle, 1 the left wall (+y)
+#   aims_at_m        the spot the lens points at, base_link, metres
+#   picture_top      the direction that is up in its picture, base_link.
+#                    Left out: the ceiling, for a camera held level. One that
+#                    looks straight down needs it: the wall at the top of its
+#                    picture.
+#   error_m          how far off that position may be, each way
+#   error_deg        how far off the way it points may be
+#
+# EVERY NUMBER BELOW IS ASSUMED OR ESTIMATED (2026-11-12): no camera was
+# mounted when this was written. The operator: the corner cameras "as much in
+# the cornes as possible", the fisheye "as centered as possible", and the
+# distances wanted "really rough". Where the corner cameras aim, that they
+# hang the right way up, and that the front wall is at the top of the
+# overhead camera's picture (as it is in the simulation's) are guesses, to be
+# set right from the first pictures. A camera hung upside down, or an
+# overhead picture turned a quarter, puts things on the wrong side of the
+# arm, which no error figure here covers.
+
+version: 1
+
+cameras:
+  overhead:
+    corner: [0, 0]
+    aims_at_m: [0.0, 0.0, 0.0]
+    picture_top: [1.0, 0.0, 0.0]
+    error_m: 0.15
+    error_deg: 15.0
+  front_left:
+    corner: [1, 1]
+    aims_at_m: [0.0, 0.0, 0.2]
+    error_m: 0.10
+    error_deg: 20.0
+  front_right:
+    corner: [1, -1]
+    aims_at_m: [0.0, 0.0, 0.2]
+    error_m: 0.10
+    error_deg: 20.0
+  back_left:
+    corner: [-1, 1]
+    aims_at_m: [0.0, 0.0, 0.2]
+    error_m: 0.10
+    error_deg: 20.0
+  back_right:
+    corner: [-1, -1]
+    aims_at_m: [0.0, 0.0, 0.2]
+    error_m: 0.10
+    error_deg: 20.0

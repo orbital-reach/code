@@ -7,7 +7,8 @@ they say what the code does on clean pictures, not what a real camera will.
 """
 import math
 
-from conftest import CAMERA_K, facing, FAMILY, picture, PKG, tag_corners
+from conftest import (CAMERA_K, facing, FAMILY, FISHEYE_D, FISHEYE_K, fisheye_picture,
+                      picture, PKG, tag_corners)
 import cv2
 import numpy as np
 import pytest
@@ -200,6 +201,83 @@ def test_no_calibration_or_no_size_places_nothing(tags):
     assert not tags.calibrated([0.0] * 9)
     assert not tags.calibrated([])
     assert tags.calibrated(CAMERA_K)
+
+
+# --- a fisheye lens (D-070) -------------------------------------------------------
+
+def fisheye_corners(size_m, rvec, tvec):
+    """Return where cv2.fisheye's own projection puts a tag's corners, pixels."""
+    seen, _ = cv2.fisheye.projectPoints(
+        tag_corners(size_m).reshape(-1, 1, 3), np.float64(rvec), np.float64(tvec),
+        np.array(FISHEYE_K).reshape(3, 3), np.array(FISHEYE_D))
+    return seen.reshape(4, 2)
+
+
+def test_ideal_points_take_a_pinhole_lens_bend_out(tags):
+    spots = np.array([[0.1, 0.05, 1.0], [-0.3, 0.2, 1.0], [0.4, -0.3, 1.0]])
+    d = [-0.3, 0.1, 0.001, -0.002, 0.0]
+    pixels, _ = cv2.projectPoints(spots, np.zeros(3), np.zeros(3),
+                                  np.array(CAMERA_K).reshape(3, 3), np.array(d))
+    ideal = tags.ideal_points(pixels.reshape(-1, 2), CAMERA_K, d, 'plumb_bob')
+    # OpenCV undoes a pinhole bend by iteration: off by 1.6e-6 at the worst here.
+    assert ideal == pytest.approx(spots[:, :2], abs=1e-5)
+
+
+def test_ideal_points_take_a_fisheyes_bend_out_far_off_its_axis(tags):
+    # The last spot is 63 degrees off the axis, where a pinhole lens could
+    # not have seen it inside this picture at all.
+    spots = np.array([[0.1, 0.05, 1.0], [-0.5, 0.3, 1.0], [1.9, -0.6, 1.0]])
+    pixels, _ = cv2.fisheye.projectPoints(
+        spots.reshape(-1, 1, 3), np.zeros(3), np.zeros(3),
+        np.array(FISHEYE_K).reshape(3, 3), np.array(FISHEYE_D))
+    assert math.degrees(math.atan(math.hypot(1.9, 0.6))) == pytest.approx(63.3, abs=0.1)
+    ideal = tags.ideal_points(pixels.reshape(-1, 2), FISHEYE_K, FISHEYE_D, 'equidistant')
+    assert ideal == pytest.approx(spots[:, :2], abs=1e-5)
+
+
+def test_no_ideal_points_for_a_lens_it_does_not_know_or_a_spot_side_on_to_it(tags):
+    middle = np.array([[960.0, 540.0]])
+    assert tags.ideal_points(middle, FISHEYE_K, FISHEYE_D, 'equidistant') is not None
+    assert tags.ideal_points(middle, FISHEYE_K, FISHEYE_D, 'mei') is None
+    assert tags.ideal_points(middle, [0.0] * 9, FISHEYE_D, 'equidistant') is None
+    # 85 degrees off the axis of a fisheye that bends nothing: 1.48 rad from
+    # the middle. A picture without distortion has no place for it.
+    side_on = np.array([[960.0 + 611.0 * math.radians(85.0), 540.0]])
+    assert tags.ideal_points(side_on, FISHEYE_K, [], 'equidistant') is None
+
+
+@pytest.mark.parametrize('where', [(0.0, 0.0, 0.5), (0.25, 0.1, 0.5), (-0.5, -0.2, 0.6)])
+def test_a_tag_under_a_fisheye_is_placed_from_its_corners(tags, where):
+    rvec = facing(tilt_deg=20, spin_deg=35)
+    corners = fisheye_corners(0.06, rvec, where)
+    placed = tags.locate(corners, 0.06, FISHEYE_K, FISHEYE_D, 'equidistant')
+    assert placed.position == pytest.approx(where, abs=1e-4)
+    assert angle_between(placed.orientation, tags.quaternion(cv2.Rodrigues(rvec)[0])) < 0.1
+
+
+def test_the_same_corners_taken_for_a_pinhole_lens_put_the_tag_somewhere_else(tags):
+    """What the fisheye model is for: 34 degrees off the axis, 60 mm out without it."""
+    where = (0.3, 0.15, 0.5)
+    corners = fisheye_corners(0.06, facing(), where)
+    as_fisheye = tags.locate(corners, 0.06, FISHEYE_K, FISHEYE_D, 'equidistant')
+    as_pinhole = tags.locate(corners, 0.06, FISHEYE_K, [], 'plumb_bob')
+    assert np.linalg.norm(np.subtract(as_fisheye.position, where)) < 1e-4
+    assert np.linalg.norm(np.subtract(as_pinhole.position, where)) > 0.03
+
+
+def test_a_lens_it_does_not_know_places_nothing(tags):
+    corners = fisheye_corners(0.06, facing(), (0.0, 0.0, 0.5))
+    assert tags.locate(corners, 0.06, FISHEYE_K, FISHEYE_D, 'mei') is None
+
+
+@pytest.mark.parametrize('where', [(0.0, 0.0, 0.5), (0.2, 0.1, 0.5)])
+def test_a_tag_in_a_drawn_fisheye_picture_is_found_and_placed(tags, where):
+    img, true = fisheye_picture(tags, 7, 0.06, facing(spin_deg=20), where)
+    (seen,) = tags.Finder(FAMILY).find(img)
+    assert seen.id == 7
+    assert np.abs(seen.corners - true).max() < 1.0
+    placed = tags.locate(seen.corners, 0.06, FISHEYE_K, FISHEYE_D, 'equidistant')
+    assert placed.position == pytest.approx(where, abs=0.005)
 
 
 def test_quaternions_match_opencvs_rotations(tags):

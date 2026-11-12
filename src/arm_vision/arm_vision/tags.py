@@ -367,12 +367,59 @@ def calibrated(k):
     return len(k) == 9 and k[0] > 0 and k[4] > 0
 
 
-def locate(corners, size_m, k, d=()):
+# The distortion models a pose can be built on, as camera_info names them.
+# The first three are OpenCV's pinhole ones; `equidistant` is a fisheye's,
+# cv2.fisheye's four coefficients under camera_calibration's name for them
+# (D-070). Anything else needs its own undistortion first.
+PINHOLE_MODELS = ('', 'plumb_bob', 'rational_polynomial')
+FISHEYE_MODEL = 'equidistant'
+DISTORTION_MODELS = PINHOLE_MODELS + (FISHEYE_MODEL,)
+# A point further off the lens's axis than this has no place worth solving
+# on in a picture without distortion, where it runs away as the tangent
+# does: 5.7 is about 80 degrees. cv2.fisheye marks a point it cannot
+# undistort with -1000000, which this catches too.
+MAX_TAN = 5.7
+
+
+def ideal_points(points, k, d=(), model=''):
+    """
+    Return `points` (pixels) as a lens with no distortion and K = I would see them.
+
+    (N, 2): each point's x and y over its z in the camera's optical frame.
+    None when `model` is not one of DISTORTION_MODELS, `k` is not a
+    calibration, or a point is too far off the axis to have such a place.
+    """
+    if model not in DISTORTION_MODELS or not calibrated(k):
+        return None
+    camera = np.array(k, dtype=np.float64).reshape(3, 3)
+    pixels = np.asarray(points, dtype=np.float64).reshape(-1, 1, 2)
+    if model == FISHEYE_MODEL:
+        dist = np.zeros(4)
+        given = [float(v) for v in d][:4]
+        dist[:len(given)] = given
+        ideal = cv2.fisheye.undistortPoints(pixels, camera, dist)
+    else:
+        dist = np.array(d, dtype=np.float64) if len(d) else np.zeros(5)
+        ideal = cv2.undistortPoints(pixels, camera, dist)
+    ideal = ideal.reshape(-1, 2)
+    if not np.all(np.isfinite(ideal)) or np.max(np.abs(ideal)) > MAX_TAN:
+        return None
+    return ideal
+
+
+def locate(corners, size_m, k, d=(), model=''):
     """
     Return where a tag of edge `size_m` is, from its corners in a picture.
 
-    `k` is camera_info's K (9 numbers, row by row) and `d` its distortion,
-    plumb_bob or rational_polynomial. None when there is nothing to solve.
+    `k` is camera_info's K (9 numbers, row by row), `d` its distortion and
+    `model` that distortion's name, one of DISTORTION_MODELS. None when
+    there is nothing to solve.
+
+    A FISHEYE IS SOLVED AS THE PINHOLE IT WOULD BE (D-070). An `equidistant`
+    picture's corners are first moved to where a lens with the same K and
+    no distortion would put them, and the pose is solved there. So
+    reproj_px is in that picture's pixels, which are the real picture's at
+    its middle and stretched further out.
 
     THREE CANDIDATES, THE BEST KEPT: OpenCV's two IPPE_SQUARE poses and its
     iterative one, scored by their own corner error. Each covers a failure
@@ -402,12 +449,21 @@ def locate(corners, size_m, k, d=()):
     one; the flag says not to lean on its tilt. Its position and its turn
     in its own plane hold up better. 0.3 ms a tag.
     """
-    if not size_m > 0 or not calibrated(k):
+    if not size_m > 0 or not calibrated(k) or model not in DISTORTION_MODELS:
         return None
     camera = np.array(k, dtype=np.float64).reshape(3, 3)
-    dist = np.array(d, dtype=np.float64) if len(d) else np.zeros(5)
     points = tag_points(size_m)
-    image = np.asarray(corners, dtype=np.float64).reshape(4, 1, 2)
+    if model == FISHEYE_MODEL:
+        ideal = ideal_points(corners, k, d, model)
+        if ideal is None:
+            return None
+        image = (np.column_stack((ideal, np.ones(len(ideal)))) @ camera.T)[:, :2]
+        # A copy laid out whole: OpenCV does not take a slice's strides.
+        image = np.ascontiguousarray(image).reshape(4, 1, 2)
+        dist = np.zeros(5)
+    else:
+        image = np.asarray(corners, dtype=np.float64).reshape(4, 1, 2)
+        dist = np.array(d, dtype=np.float64) if len(d) else np.zeros(5)
     candidates = []
     try:
         count, rvecs, tvecs, _ = cv2.solvePnPGeneric(
