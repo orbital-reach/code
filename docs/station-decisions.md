@@ -388,6 +388,18 @@ makes it recoverable either way.
 not noticing UNDO. The fix then is a teacher gate on the `Options` menu, not a
 confirmation box.
 
+**Amended 2026-11-11: every message in the strip has an X, and the plain ones
+go by themselves.** The operator: "some times performing an action causes
+little notificaiton messages to popup in the gui. like 'the arm stops itself
+again when it hits something hard'. these tend to stay up poermanently.. can
+we add a duration to them, and an x so we can exit them when we want". The
+strip had grown from this decision's one UNDO into the answer line for every
+Options action (music, lighting, object sounds, the contact stop, the lander
+scores), and none of them ever went. Now a message with no UNDO goes after
+8 s (`NOTE_SHOW_MS`), held while the pointer rests on the strip, and every
+message closes at its X. **A delete's UNDO still never times out**, for the
+reason rejected above; it goes at X, UNDO, or the next message.
+
 ---
 
 ### D-015 · The station host is an x86 mini-desktop, not the Pi 4

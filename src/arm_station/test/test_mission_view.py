@@ -14,6 +14,7 @@ from PyQt5.QtCore import Qt
 
 from arm_station.missions import model, search
 from arm_station.missions.store import SEED_DIR, MissionStore
+from arm_station.ui import mission_view as mv
 from arm_station.ui.mission_view import (EMPTY_TEXT, HIDDEN_MARK, NO_MATCH_TEXT,
                                          NO_SIMULATION_TEXT, NO_STORE_TEXT,
                                          TAB_LABELS, MissionView,
@@ -404,6 +405,90 @@ def test_an_undo_blocked_by_a_new_mission_says_so_instead_of_crashing(library, q
     assert not view.undo_offered
     assert 'exists again' in view.undo_label.text()
     assert library.load('alpha').name == 'A replacement'
+
+
+# --- the message strip goes by itself, or at its X -------------------------
+
+def _wait(ms):
+    from PyQt5.QtTest import QTest
+    QTest.qWait(ms)
+
+
+def test_a_message_goes_by_itself(library, qapp, monkeypatch):
+    monkeypatch.setattr(mv, 'NOTE_SHOW_MS', 60)
+    view = MissionView(library)
+    view.clear_lander_scores()
+    assert not view.undo_strip.isHidden()
+    _wait(300)
+    assert view.undo_strip.isHidden()
+
+
+def test_an_undo_never_goes_by_itself(library, qapp, monkeypatch):
+    """D-014 rejected a timed undo: a young reader would lose it."""
+    monkeypatch.setattr(mv, 'NOTE_SHOW_MS', 60)
+    view = MissionView(library)
+    view.select_row(0)
+    view.delete_selected()
+    _wait(300)
+    assert view.undo_offered
+
+
+def test_an_undo_after_a_message_is_not_taken_by_its_clock(library, qapp, monkeypatch):
+    monkeypatch.setattr(mv, 'NOTE_SHOW_MS', 200)
+    view = MissionView(library)
+    view.clear_lander_scores()
+    view.select_row(0)
+    view.delete_selected()
+    _wait(400)
+    assert view.undo_offered
+
+
+def test_a_message_stays_long_enough_to_read():
+    assert mv.NOTE_SHOW_MS >= 5000
+
+
+def test_the_x_closes_a_message_at_once(library, qapp):
+    view = MissionView(library)
+    view.clear_lander_scores()
+    assert not view.close_note_button.isHidden()
+    view.close_note_button.click()
+    assert view.undo_strip.isHidden()
+    assert not view.note_timer.isActive()
+
+
+def test_the_x_closes_an_undo_too(library, qapp):
+    view = MissionView(library)
+    view.select_row(0)
+    view.delete_selected()
+    assert view.undo_offered and not view.close_note_button.isHidden()
+    view.close_note_button.click()
+    assert not view.undo_offered
+
+
+def test_a_new_message_gets_its_own_full_time(library, qapp, monkeypatch):
+    monkeypatch.setattr(mv, 'NOTE_SHOW_MS', 400)
+    view = MissionView(library)
+    view.clear_lander_scores()
+    _wait(250)
+    view.clear_lander_scores()
+    _wait(250)
+    assert not view.undo_strip.isHidden()
+    _wait(400)
+    assert view.undo_strip.isHidden()
+
+
+def test_the_pointer_on_the_strip_holds_it_up(library, qapp, monkeypatch):
+    monkeypatch.setattr(mv, 'NOTE_SHOW_MS', 60)
+    monkeypatch.setattr(mv, 'NOTE_HOVER_RECHECK_MS', 60)
+    view = MissionView(library)
+    hovered = [True]
+    view.undo_strip.underMouse = lambda: hovered[0]
+    view.clear_lander_scores()
+    _wait(300)
+    assert not view.undo_strip.isHidden()
+    hovered[0] = False
+    _wait(300)
+    assert view.undo_strip.isHidden()
 
 
 def test_changing_the_library_is_announced(library, qapp):

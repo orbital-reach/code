@@ -23,7 +23,7 @@ Two rules that are about seven-year-olds rather than about Qt:
 
 from pathlib import Path
 
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (QAbstractItemView, QActionGroup, QCheckBox,
                              QComboBox, QHBoxLayout, QLabel, QLineEdit,
                              QListWidget, QListWidgetItem, QMenu, QPushButton,
@@ -80,6 +80,17 @@ UNDO_TEXT = 'UNDO'
 DELETED_TEMPLATE = 'Deleted \u201c{name}\u201d.'
 DELETE_FAILED_TEMPLATE = 'Could not delete \u201c{name}\u201d.'
 UNDO_FAILED_TEXT = 'It could not be put back - a mission with that name exists again.'
+
+# The message strip under the list closes at its X, and a plain message
+# (one that says what just happened) also goes by itself after
+# NOTE_SHOW_MS. One with UNDO never times out: D-014 rejected a timed undo,
+# because a child reading at seven would lose it before finishing the
+# sentence; it stays until X, the UNDO itself, or the next message. The
+# pointer resting on the strip holds a message up while it is read.
+CLOSE_NOTE_TEXT = '✕'
+CLOSE_NOTE_TIP = 'Close this message'
+NOTE_SHOW_MS = 8000
+NOTE_HOVER_RECHECK_MS = 1500
 
 # The song for between missions (D-033).
 IDLE_MUSIC_TEXT = 'Music between missions'
@@ -293,15 +304,25 @@ class MissionView(QWidget):
         self.undo_button = QPushButton(UNDO_TEXT)
         self.undo_button.setObjectName('missionUndo')
         self.undo_button.clicked.connect(self.undo_delete)
+        self.close_note_button = QPushButton(CLOSE_NOTE_TEXT)
+        self.close_note_button.setObjectName('missionUndoClose')
+        self.close_note_button.setToolTip(CLOSE_NOTE_TIP)
+        self.close_note_button.setFocusPolicy(Qt.NoFocus)
+        self.close_note_button.clicked.connect(self._hide_undo)
 
         self.undo_strip = QWidget()
         self.undo_strip.setObjectName('missionUndoStrip')
         undo_layout = QHBoxLayout(self.undo_strip)
-        undo_layout.setContentsMargins(8, 4, 8, 4)
+        undo_layout.setContentsMargins(8, 4, 4, 4)
         undo_layout.setSpacing(8)
         undo_layout.addWidget(self.undo_label, 1)
         undo_layout.addWidget(self.undo_button)
+        undo_layout.addWidget(self.close_note_button)
         self.undo_strip.setVisible(False)
+
+        self.note_timer = QTimer(self)
+        self.note_timer.setSingleShot(True)
+        self.note_timer.timeout.connect(self._note_timed_out)
 
         self.status_label = QLabel()
         self.status_label.setObjectName('missionStatus')
@@ -490,9 +511,23 @@ class MissionView(QWidget):
         self.undo_label.setText(text)
         self.undo_button.setVisible(undoable is not None)
         self.undo_strip.setVisible(True)
+        # Each new message gets its own full time, so one that replaces
+        # another is never cut short by the old one's clock, and an UNDO
+        # that replaces a plain message is not taken by its clock either.
+        if undoable is None:
+            self.note_timer.start(NOTE_SHOW_MS)
+        else:
+            self.note_timer.stop()
 
     def _hide_undo(self) -> None:
+        self.note_timer.stop()
         self.undo_strip.setVisible(False)
+
+    def _note_timed_out(self) -> None:
+        if self.undo_strip.underMouse():
+            self.note_timer.start(NOTE_HOVER_RECHECK_MS)
+            return
+        self._hide_undo()
 
     @property
     def undo_offered(self) -> bool:

@@ -447,6 +447,18 @@ QPushButton#missionUndo {
 
 QPushButton#missionUndo:hover { background-color: $accent; color: $bg_deep; }
 
+QPushButton#missionUndoClose {
+    background-color: transparent;
+    color: $muted;
+    border: none;
+    border-radius: 3px;
+    padding: 3px 10px;
+    font-size: 16px;
+    font-weight: bold;
+}
+
+QPushButton#missionUndoClose:hover { background-color: $accent_dim; color: $text; }
+
 /* --- MISSION editor (P2) ----------------------------------------------- */
 
 QScrollArea#editorScroll { background-color: transparent; border: none; }
