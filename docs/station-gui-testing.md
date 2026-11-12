@@ -3758,6 +3758,56 @@ expected 8 in `mission_view.py` and there 7, four where the action is
 made and three in its handler: a plain miscount, `git diff --stat`
 empty.
 
+### Lessons from the Volume slider (2026-11-11)
+
+**`ament_pep257` reports on stderr: `2>/dev/null` makes every file read
+clean.** A before-and-after lint table for the slider's twelve files ran
+`ament_pep257 $f 2>/dev/null | grep -c ': D'` and printed no finding for
+any of them (`0 -> 0` for the nine changed, `new -> 0` for the three new),
+`bridge.py` included, which an unfiltered run minutes before had shown
+full of findings such as:
+
+```
+arm_station/ros/bridge.py:1 at module level: D213: Multi-line docstring summary should start at the second line
+```
+
+Counted again on `bridge.py`: stdout 0, stderr 65, both together 65.
+Nothing was written or said from that table. The recipe that gets it right,
+`2>&1`, is in "Lessons from greying SIMULATION on the real arm" above ("A
+lint baseline must strip each linter's own line format"), and was not
+read: the lint check was improvised without grepping `docs/` for
+`ament_pep257`, which finds it. CLAUDE.md's "Verifying with the wrong
+tool": a probe that cannot tell apart cases that must differ.
+
+**Measure the layout that ships, not the one that failed.** The slider
+first went under the Flashlight slider, and
+`test_at_the_stations_size_nothing_needs_scrolling_to` failed in all four
+modes. The probe that said one row would fit read the left zone as 862 px,
+in that stacked layout, whose vertical scroll bar was showing; as built,
+side by side with no scroll bar, it is 876. The row's needs were first
+written as sums, 637 and 777 px, with a 12 px gap assumed where the row
+uses `GROUP_GAP`, 10; `sliders_row.minimumSize()` measured 635 and 775.
+All three were in a code comment and `sound.md` s11 until a re-measure
+before the commit.
+
+**A reason given for not building was inferred.** The station was open
+with the real arm connected, so the slider was left unbuilt, and the user
+was told a copy-install build under a running station "can mix old and new
+code in its later imports". Not measured. Read afterwards: the sound
+node's lazy `from arm_station.sound.voice import SystemVoice` would get the
+module already in `sys.modules`, the old one, so as far as its imports
+go, a build changes nothing for that node until it restarts. A module the GUI imports for the first
+time after a build would be new code beside old; whether a running station
+does that, and whether it matters: not looked into. Asking before building
+under a running station stands without the reason; the reason needed
+"inferred".
+
+**A lesson's own summary word was wrong.** CLAUDE.md's entry for this
+session's three count gates was drafted as "`git diff --stat` empty each
+time". For the second it was not: the file held the session's earlier
+edit, and what showed nothing new written was `grep -c sliders_row`
+reading 0. Caught on re-reading before the commit.
+
 ## 5. What the Pi actually has
 
 ```
