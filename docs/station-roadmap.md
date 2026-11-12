@@ -3426,6 +3426,26 @@ one word, far off; at 0.25, 0.4 and 0.6 of the letter height, whole lines.
 - [ ] 0.4 of the letter height was chosen on a 642x281 px ARM VIEW, where
   the letters are a few pixels tall; not yet looked at full size
 
+## Station Lite, for school laptops · `IN PROGRESS` 2026-11-12 (D-069), designed, nothing built
+
+The station's own GUI and arm logic in one Windows process, all simulated,
+for laptops with 8 GB of RAM. The design, the measurements behind it and
+the lessons are in `docs/station-lite.md`; the code will be in `lite/`.
+
+- [ ] 1. The stand-ins, on the OptiPlex: `rclpy` and the messages, a numpy
+      PyKDL, the screen arm. Done when the station's GUI flies the arm
+      with no ROS on the path
+- [ ] 2. The drawn ARM VIEW and scenes. Done when Block Tower Training can
+      be finished
+- [ ] 3. The laptop layout, and hardware-only controls hidden
+- [ ] 4. Windows: sound, paths, packaging, a run in a small virtual machine
+- [ ] 5. The IT package, and a school laptop when one can be had
+
+**Evidence so far** (2026-11-12, OptiPlex, one core, offscreen): a 3D
+picture drawn with QPainter and no graphics card, 6,080 triangles in
+10.5 ms a frame and 12,160 in 21.3 ms (`lite/tools/draw_bench.py`,
+`docs/station-lite.md` s6). Nothing has run on Windows.
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

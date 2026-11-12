@@ -4234,3 +4234,42 @@ option; the node's log keeps each refusal instead.
 log names each refusal), or a teacher wants their own phrases without a
 build: then the phrases move to `~/.config/arm_station/`, edited from
 Options.
+
+### D-069 · Station Lite: the station's own code on school laptops, all simulated, with ROS swapped out
+*2026-11-12. Designed, nothing built. `docs/station-lite.md`.*
+
+The user was asked about scaling the station so more children can use it:
+one arm and one computer serve one group at a time. Asked for: "a
+lightweight version of what we already have that is all simulated that can
+run on windows", "purely local, not a website", that a school's IT
+department can approve, on a computer with 8 GB of RAM.
+
+- **The same program, not a second one.** Lite runs the station's GUI, its
+  teleop and its scene rules as they are, in one Windows process, on
+  stand-ins for what only the trailer's Linux machine has. A student who
+  has used Lite knows the station, and a fix here reaches both.
+- **The stand-ins**, each chosen so that nothing depends on a laptop
+  nobody has seen: plain-Python modules named as ROS's are (`rclpy`, the
+  messages), delivering inside the process; a numpy `PyKDL`; a screen arm
+  in place of `ros2_control`; one 3D view drawn with QPainter in place of
+  RViz and Gazebo's pictures, so no graphics card or driver is needed;
+  pygame's mixer for GStreamer; voice lines made ahead for Piper.
+- **All simulated.** The real arm, cameras, lidar, lights, tags and the
+  control panel are hidden in Lite, not greyed.
+- **It lives in `lite/`**, outside the ROS packages and never installed on
+  the station. The station's code changes only where a control must be
+  hidden or a path is Linux's alone.
+- **Requires 8 GB of RAM** (the user, 2026-11-12), and is still to be as
+  light as it can be.
+
+Rejected: a web page (the user: purely local); ROS 2's own Windows
+install (large, needs administrator rights, and talks on the network); a
+fresh small program (a second code base to keep in step, and different
+controls from the station's); keeping PyKDL and OpenGL (each may well work
+on Windows, but neither could be shown to without a laptop to try).
+
+**Would change if** the painter-drawn view is too slow or too plain on a
+real school laptop (then a view on the graphics card, behind the same
+interface); the stand-in for ROS needs so much of rclpy that it becomes a
+second ROS (then the GUI and teleop are split from ROS by hand instead);
+or the school's IT will only take a web page after all.
