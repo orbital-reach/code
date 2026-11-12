@@ -3808,6 +3808,61 @@ time". For the second it was not: the file held the session's earlier
 edit, and what showed nothing new written was `grep -c sliders_row`
 reading 0. Caught on re-reading before the commit.
 
+### Lessons from the message strip's X and timeout (2026-11-11, D-014 amended)
+
+**The decision log was searched after the code it ruled out.** Asked to
+give the mission list's messages "a duration ... and an x", this session
+wrote a timeout for every message, a delete's UNDO included (30 s,
+`UNDO_SHOW_MS`), tested it (`200 passed`), broke it on a copy, and ran the
+whole `arm_station` suite on it (`2788 passed`), all started before
+searching `docs/`. The first search, by the code's names (`undo_strip`,
+`missionUndo`, `_show_undo`, "undo strip"), found nothing about the strip.
+The second, by the word on the button, `UNDO`, found D-014, whose Rejected
+list holds "A timed undo that disappears after a few seconds": a child
+reading at seven would lose it before finishing the sentence. The UNDO now
+never times out, D-014 is amended rather than overturned, and the operator
+was told so and offered the timeout. No test held the rejection, so
+nothing had failed; `test_an_undo_never_goes_by_itself` holds it now.
+Before changing what a control does, grep `docs/` for the words on it as
+well as its code names: the decision log is written in the operator's
+words.
+
+**A negative control quoted after its code had changed.** The commit
+message said "with the timer start removed, the 4 timing tests failed".
+That was measured on the first version, whose fourth was the 30 s UNDO's
+test, gone by the commit. On the committed code, from `git archive HEAD`
+into a scratch folder: `3 failed, 7 passed`
+(`test_a_message_goes_by_itself`,
+`test_a_new_message_gets_its_own_full_time`,
+`test_the_pointer_on_the_strip_holds_it_up`). Found on reading the message
+back after the commit, and amended before any push (`ae4a1f9`). The
+`2789 passed` in the same message is from a run after the last code edit.
+
+**The commit gate's counts were wrong, and it held.** It expected 12 added
+lines in `station-decisions.md` and in `space.qss`, counted with
+`^+[^+]`, which skips a blank added line: 11 and 10. And it expected 5
+hunks in `mission_view.py`, where `-U0` splits a changed block at every
+unchanged line inside it: 9. It printed `NOT COMMITTED`; the diffs, read
+whole, held only this session's lines, and the next call committed with
+the counts corrected. Expect what the counter's own rule counts.
+
+**Hover is stubbed, not seen.** Offscreen Qt has no pointer, so
+`underMouse()` is false there. `test_the_pointer_on_the_strip_holds_it_up`
+replaces it on the strip's instance with a lambda, which
+`_note_timed_out`, Python, calls. The test sees the strip held up while
+the stub reads true and gone once it reads false, so the stub takes.
+Whether a real pointer holds it on the station's screen has not been seen.
+
+**Not built while a peer's files were in the tree.** At the commit, `git
+status` showed another session's uncommitted sound files in
+`src/arm_station` (`voice.py`, `object_player.py`, a new `volume.py`), and
+`arm_station` installs as a copy, so a build would have installed them
+half-done (CLAUDE.md, "Their build installs your uncommitted files"). No
+build was made. The peer committed `22d126e` afterwards. At 22:20 the
+installed `mission_view.py` still differed from `src/` and held no
+`note_timer`: the icon does not have this change until `colcon build
+--packages-select arm_station`.
+
 ## 5. What the Pi actually has
 
 ```
