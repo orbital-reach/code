@@ -8,7 +8,7 @@
   "modified": "2026-10-30T00:00:00+00:00",
   "briefing": {
     "image": "images/briefing.png",
-    "text": "Our space probe is flying right beside a comet! Two chunks of glowing comet ice are floating next to the probe. Catch them both and put them in the probe's freezer, so scientists can find out what comets are made of. This mission happens in the simulation, so watch the SIMULATION views while you fly."
+    "text": "Our space probe is flying right beside a comet! Two chunks of glowing comet ice are floating next to the probe. Catch them both and put them in the probe's freezer, so scientists can find out what comets are made of. This mission happens in the simulation, so watch the SIMULATION views while you work."
   },
   "steps": [
     {
@@ -19,7 +19,7 @@
     },
     {
       "images": [],
-      "text": "Open the gripper. Fly the gripper until it is right above one ice chunk."
+      "text": "Open the gripper. Move the gripper until it is right above one ice chunk."
     },
     {
       "images": [],
@@ -27,7 +27,7 @@
     },
     {
       "images": [],
-      "text": "Fly over the freezer and open the gripper. The ice drops in. If it falls into space, it floats back to where it was, so you can try again."
+      "text": "Move over the freezer and open the gripper. The ice drops in. If it falls into space, it floats back to where it was, so you can try again."
     },
     {
       "images": [],

@@ -86,9 +86,9 @@ modes:
       none:
         j1_x: head_yaw           # Tilt and turn
         j1_y: head_tilt
-        j2_x: head_turn          # Aim
+        j2_x: head_turn          # Global move
         j2_y: head_nod
-        j3_x: linear_y           # Move: left and right
+        j3_x: linear_y           # Local move: left and right
         j3_y: linear_z           #       up and down
     hold:
       forward: {linear_x: 1}
@@ -111,9 +111,9 @@ modes:
       big: halt                  # STOP, and again to go on: for now the Help button
       # The head knob (the plan's sw1). Sent when it moves, never re-sent:
       # a lock re-sent on every refusal loops (control-panel.md s5).
-      head_left: heading_lock_down        # Point down
-      head_middle: heading_lock_free      # Free aim
-      head_right: heading_lock_horizontal # Stay upright
+      head_left: heading_lock_down        # Downward
+      head_middle: heading_lock_free      # Free
+      head_right: heading_lock_horizontal # Horizontal
       # The mode knob (sw2): left One joint, middle here, right Assisted,
       # which does not exist yet and so does nothing.
       mode_left: mode JOINT_EDIT

@@ -107,7 +107,7 @@ QLabel#panelPlaceholder {
 
 /* ---- Panel header buttons ---------------------------------------------- */
 
-QPushButton#panelButton, QPushButton#panelHelpButton {
+QPushButton#panelButton {
     background-color: transparent;
     color: $muted;
     border: 1px solid $border;
@@ -120,7 +120,7 @@ QPushButton#panelButton, QPushButton#panelHelpButton {
     font-weight: bold;
 }
 
-QPushButton#panelButton:hover, QPushButton#panelHelpButton:hover {
+QPushButton#panelButton:hover {
     color: $accent;
     border-color: $accent_dim;
     background-color: $panel_light;
@@ -159,6 +159,15 @@ QLabel#logLatest {
     font-size: 12px;
 }
 
+/* In the MISSION LOG's title row, where its ? button was (2026-11-11). */
+QLabel#logHint {
+    color: $muted;
+    font-size: 12px;
+    font-style: italic;
+    background-color: transparent;
+    padding-right: 6px;
+}
+
 QListWidget#logHistory {
     background-color: $bg_deep;
     color: $muted;
@@ -170,6 +179,15 @@ QListWidget#logHistory {
 QListWidget#logHistory::item {
     padding: 3px 6px;
     border-bottom: 1px solid $panel;
+}
+
+QListWidget#logHistory::item:hover { color: $text; }
+
+/* The row the help box explains: drawn as the box is. */
+QListWidget#logHistory::item:selected {
+    color: $text;
+    background-color: $panel_light;
+    border-left: 3px solid $accent_dim;
 }
 
 /* --- MISSION panel (P2) ------------------------------------------------ */
@@ -816,6 +834,43 @@ QPushButton#cameraEnlarge, QPushButton#cameraFlip {
 }
 
 QPushButton#cameraEnlarge:hover, QPushButton#cameraFlip:hover { color: $accent; }
+
+/* A radar tile's RESET: a button, framed, not a word (2026-11-11). */
+QPushButton#radarReset {
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $accent_dim;
+    border-radius: 4px;
+    padding: 0 10px;
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1px;
+}
+
+QPushButton#radarReset:hover { color: $accent; border-color: $accent; }
+QPushButton#radarReset:pressed { background-color: $accent_dim; color: $text; }
+
+/* PATH's tab down the cameras window's right edge (views.py, 2026-11-11):
+   lit while PATH is open, as the CAMERAS / SIMULATION switch is. */
+QPushButton#pathTab {
+    background-color: $panel_light;
+    color: $text;
+    border: 1px solid $accent_dim;
+    border-right: none;
+    border-top-left-radius: 6px;
+    border-bottom-left-radius: 6px;
+    padding: 0;
+    font-size: 15px;
+    font-weight: bold;
+}
+
+QPushButton#pathTab:hover { color: $accent; border-color: $accent; }
+
+QPushButton#pathTab:checked {
+    background-color: $accent_dim;
+    color: $text;
+    border-color: $accent;
+}
 
 /* A scanned tag's card, a window of its own (D-052, ui/object_card.py). */
 QWidget#objectCard { background-color: $bg; }

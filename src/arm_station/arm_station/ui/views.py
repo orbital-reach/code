@@ -10,8 +10,8 @@ import math
 from PyQt5.QtCore import pyqtSignal, QSize, Qt
 from PyQt5.QtGui import QFontMetricsF
 from PyQt5.QtWidgets import (QActionGroup, QComboBox, QHBoxLayout, QLabel, QMenu,
-                             QMessageBox, QPushButton, QSplitter, QStyle,
-                             QStyleOptionComboBox, QVBoxLayout, QWidget)
+                             QMessageBox, QPushButton, QSizePolicy, QSplitter,
+                             QStyle, QStyleOptionComboBox, QVBoxLayout, QWidget)
 
 from arm_station.health import codes
 from arm_station.health.log_model import short_name
@@ -33,6 +33,41 @@ from arm_station.ui.waypoints_panel import WaypointsPanel
 # PATH's width beside the cameras: its buttons' words fit, and the grid keeps
 # the rest.
 WAYPOINTS_WIDTH = 330
+
+# PATH opens from a tab down the cameras window's right edge (the operator,
+# 2026-11-11: "the "path" button in the camera views really should be a
+# labeled arrow on the right side of the screen that when clicked expands
+# the path pane like the path button already does"). It was a PATH button
+# in the cameras' title row. Its letters stand one under another, so they
+# read without tipping your head, and its arrow points the way the pane
+# goes: out to the left to open, back to the right to shut.
+PATH_LETTERS = '\n'.join('PATH')
+PATH_TAB_OPEN_TEXT = '\u25c0\n\n' + PATH_LETTERS
+PATH_TAB_SHUT_TEXT = '\u25b6\n\n' + PATH_LETTERS
+PATH_TAB_OPEN_TIP = 'Show the path: waypoints for the arm to follow'
+PATH_TAB_SHUT_TIP = 'Hide the path'
+PATH_TAB_WIDTH = 34
+
+
+class PathTab(QPushButton):
+    """The tab on the cameras window's right edge that opens and shuts PATH.
+
+    Checked is open. As tall as the window, so it is the window's edge
+    rather than one more button to find.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(PATH_TAB_OPEN_TEXT, parent)
+        self.setObjectName('pathTab')
+        self.setCheckable(True)
+        self.setFixedWidth(PATH_TAB_WIDTH)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        self.toggled.connect(self._draw)
+        self._draw(False)
+
+    def _draw(self, open_: bool) -> None:
+        self.setText(PATH_TAB_SHUT_TEXT if open_ else PATH_TAB_OPEN_TEXT)
+        self.setToolTip(PATH_TAB_SHUT_TIP if open_ else PATH_TAB_OPEN_TIP)
 
 
 class ToolBox(QComboBox):
@@ -79,11 +114,12 @@ class CamerasView(QWidget):
         self.panel = CamerasPanel(
             cameras, grid_slots if grid_slots is not None else DEFAULT_GRID_SLOTS)
         # PATH (D-053): the assisted-mode waypoints, right of the cameras, where
-        # the things they name are seen. Hidden until PATH is pressed.
+        # the things they name are seen. Hidden until its tab is pressed.
         self.waypoints = WaypointsPanel()
         self.waypoints.setFixedWidth(WAYPOINTS_WIDTH)
         self.waypoints.setVisible(False)
-        self.panel.path_toggled.connect(self.waypoints.setVisible)
+        self.path_tab = PathTab()
+        self.path_tab.toggled.connect(self.waypoints.setVisible)
         # Right-click a thing to make it a waypoint (D-053, stage 3); the
         # things wear the list's numbers.
         self.panel.object_menu_requested.connect(self._on_object_menu)
@@ -95,11 +131,12 @@ class CamerasView(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.panel, 1)
+        layout.addWidget(self.path_tab)
         layout.addWidget(self.waypoints)
 
     def show_path(self, shown=True) -> None:
-        """Open (or shut) PATH, as its button does, and light the button."""
-        self.panel.path_button.setChecked(shown)
+        """Open (or shut) PATH, as its tab does, and turn the tab's arrow."""
+        self.path_tab.setChecked(shown)
 
     def mode_chosen(self, mode: str) -> None:
         """Follow a path, picked from the mode list or reported by the arm, opens PATH (2026-10-30)."""
@@ -286,12 +323,12 @@ REST_RESULTS = {
 # no PIN, like TURN ARM ON: since D-039 it is how every day reaches the arm.
 SCREEN_TO_TEXT = 'SWITCH TO SIMULATION'
 SCREEN_BACK_TEXT = 'SWITCH TO REAL ARM'
-SCREEN_TO_TOOLTIP = 'Fly the arm on the screen; the real arm stays on, where it is'
+SCREEN_TO_TOOLTIP = 'Control the arm on the screen; the real arm stays on, where it is'
 SCREEN_BACK_TOOLTIP = 'Connect the real arm again, where it is'
 SCREEN_TO_TITLE = 'Switch to simulation'
 SCREEN_BACK_TITLE = 'Switch to the real arm'
 SCREEN_TO_CONFIRM = ('Switch to the simulation?\n\n'
-                     'The controls fly the arm on the screen. The real arm '
+                     'The controls move the arm on the screen. The real arm '
                      'stays switched on where it is. It does NOT move to its '
                      'resting position first. If its power goes while it is not '
                      'resting - TURN ARM OFF, SHUT DOWN or a power cut - it goes '
@@ -300,7 +337,7 @@ SCREEN_TO_CONFIRM = ('Switch to the simulation?\n\n'
                      'ARM POSES.')
 SCREEN_BACK_CONFIRM = ('Switch to the real arm?\n\n'
                        'The station connects to it again, where it is now. It '
-                       'does not move by itself, and nothing you flew on the '
+                       'does not move by itself, and nothing you did on the '
                        'screen is repeated.')
 # Why SWITCH is greyed, under the ARM VIEW's title row and as its tooltip.
 # Until 2026-11-02 the button was hidden whenever it could not be pressed,
@@ -313,7 +350,7 @@ SCREEN_WAIT = {
     arm_sequence.UNKNOWN: 'Checking whether the real arm is on...',
     arm_sequence.CHECKING: 'Checking the real arm...',
     arm_sequence.STARTING: ('The real arm is switching on. This takes about '
-                            'two minutes. Until then you fly the arm on the '
+                            'two minutes. Until then you control the arm on the '
                             'screen.'),
     arm_sequence.CONNECTING: 'Connecting to the real arm...',
     arm_sequence.TO_SCREEN: 'Switching to the arm on the screen...',

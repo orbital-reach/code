@@ -8,7 +8,7 @@
   "modified": "2026-10-30T00:00:00+00:00",
   "briefing": {
     "image": "images/briefing.png",
-    "text": "Oh no, the planets are all mixed up! Four planets are sitting on space rocks: MERCURY, VENUS, EARTH and MARS. Put each one back on its own orbit, in order from the Sun: Mercury is closest, then Venus, then Earth, then Mars. This mission happens in the simulation, so watch the SIMULATION views while you fly."
+    "text": "Oh no, the planets are all mixed up! Four planets are sitting on space rocks: MERCURY, VENUS, EARTH and MARS. Put each one back on its own orbit, in order from the Sun: Mercury is closest, then Venus, then Earth, then Mars. This mission happens in the simulation, so watch the SIMULATION views while you work."
   },
   "steps": [
     {
@@ -23,11 +23,11 @@
     },
     {
       "images": [],
-      "text": "Open the gripper. Fly the gripper until it is right above Mercury. Lower the arm slowly. It stops by itself at the right height. Close the gripper to grab it, then lift it up."
+      "text": "Open the gripper. Move the gripper until it is right above Mercury. Lower the arm slowly. It stops by itself at the right height. Close the gripper to grab it, then lift it up."
     },
     {
       "images": [],
-      "text": "Fly over spot 1, nearest the Sun, and open the gripper. Mercury drops onto its orbit. If a planet falls, it goes back to its rock, so you can try again."
+      "text": "Move over spot 1, nearest the Sun, and open the gripper. Mercury drops onto its orbit. If a planet falls, it goes back to its rock, so you can try again."
     },
     {
       "images": [],

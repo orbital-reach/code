@@ -32,11 +32,11 @@ from arm_station.power import arm_sequence
 
 ON_TEXT = 'BLOCK CODE'
 OFF_TEXT = 'STOP BLOCK CODE'
-TOOLTIP_ON = ('Let a program made of blocks in TurboWarp fly the arm on the '
+TOOLTIP_ON = ('Let a program made of blocks in TurboWarp control the arm on the '
               'screen')
 TOOLTIP_OFF = 'Stop block programs moving the arm'
 TITLE = 'Block code'
-SAID_SCREEN_ONLY = ('Block code flies the arm on the screen only.\n\n'
+SAID_SCREEN_ONLY = ('Block code controls the arm on the screen only.\n\n'
                     'Press SWITCH TO SIMULATION first, then BLOCK CODE.')
 # While SWITCH TO SIMULATION, asked for by this button, is under way.
 WAITING_TEXT = 'STARTING BLOCK CODE'

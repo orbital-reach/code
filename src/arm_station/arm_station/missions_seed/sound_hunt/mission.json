@@ -8,7 +8,7 @@
   "modified": "2026-11-06T00:00:00+00:00",
   "briefing": {
     "image": null,
-    "text": "Three lost space machines are sending out signals: a satellite, a pulsar probe and a moon rover. This mission happens in the simulation. Listen! Once a camera spots a machine, you hear its sound, faint and crackly. Fly the arm close to a machine and its sound gets louder and clearer. Scan each one to find out what it is."
+    "text": "Three lost space machines are sending out signals: a satellite, a pulsar probe and a moon rover. This mission happens in the simulation. Listen! Once a camera spots a machine, you hear its sound, faint and crackly. Move the arm close to a machine and its sound gets louder and clearer. Scan each one to find out what it is."
   },
   "steps": [
     {
@@ -17,7 +17,7 @@
     },
     {
       "images": [],
-      "text": "Fly the arm toward one of the machines, and lower it slowly (E). The closer the arm gets, the louder and clearer that machine's sound. Which one is it?"
+      "text": "Move the arm toward one of the machines, and lower it slowly (E). The closer the arm gets, the louder and clearer that machine's sound. Which one is it?"
     },
     {
       "images": [],

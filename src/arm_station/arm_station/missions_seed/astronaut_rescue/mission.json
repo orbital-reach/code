@@ -8,7 +8,7 @@
   "modified": "2026-10-15T00:00:00+00:00",
   "briefing": {
     "image": "images/briefing.png",
-    "text": "Help! An astronaut on a space walk has drifted away from the ship. The robot arm is on the outside of the spaceship. Hold the astronaut gently and bring them back to the airlock hatch. This mission happens in the simulation, so watch the SIMULATION views while you fly."
+    "text": "Help! An astronaut on a space walk has drifted away from the ship. The robot arm is on the outside of the spaceship. Hold the astronaut gently and bring them back to the airlock hatch. This mission happens in the simulation, so watch the SIMULATION views while you work."
   },
   "steps": [
     {
@@ -19,7 +19,7 @@
     },
     {
       "images": [],
-      "text": "Open the gripper. Turn the arm and fly the gripper until it is right above the astronaut."
+      "text": "Open the gripper. Turn the arm and move the gripper until it is right above the astronaut."
     },
     {
       "images": [],
@@ -27,7 +27,7 @@
     },
     {
       "images": [],
-      "text": "Fly over the airlock hatch. Lower the astronaut onto it and open the gripper. If you let go out in space, the astronaut floats back to where they started, so you can try again."
+      "text": "Move over the airlock hatch. Lower the astronaut onto it and open the gripper. If you let go out in space, the astronaut floats back to where they started, so you can try again."
     },
     {
       "images": [],

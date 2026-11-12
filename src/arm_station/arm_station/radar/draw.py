@@ -76,7 +76,7 @@ BLIP_PX = 7
 UNKNOWN_TEXT = 'Unknown'
 NOTHING_TEXT = 'Nothing seen yet'
 MUTED_TEXT = 'SOUNDS MUTED'
-NO_FACING_TEXT = 'Fly the arm out to point it'
+NO_FACING_TEXT = 'Move the arm out to point it'
 
 # The finder: where its line sits, and how high a spike may reach.
 FINDER_BASELINE = HEIGHT - 70

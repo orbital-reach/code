@@ -352,6 +352,33 @@ def test_a_radar_tile_has_reset_and_it_asks_for_the_objects_reset(qapp):
     assert 'cameras_panel.radar_reset_requested.connect(bridge.request_objects_reset)' in app
 
 
+def test_radar_reset_is_drawn_as_a_button(qapp):
+    """The operator, 2026-11-11: RESET "needs to be more of a button than just
+    words". A frame in the theme's accent round it, on a face of its own."""
+    from PyQt5.QtWidgets import QApplication
+    from arm_station.cameras import registry as reg
+    from arm_station.ui.camera_view import CameraTile, RADAR_RESET_TEXT
+    from arm_station.ui.theme import PALETTE, load_stylesheet
+    tile = CameraTile(reg.Camera(id='radar', label='Radar', source=reg.SOURCE_RENDER))
+    tile.setStyleSheet(load_stylesheet())
+    tile.resize(480, 320)
+    tile.show()
+    for _ in range(3):
+        QApplication.processEvents()
+    button = tile.reset_button
+    try:
+        assert button.text() == RADAR_RESET_TEXT == 'RESET'
+        assert not button.isFlat()
+        image = button.grab().toImage()
+        middle = image.height() // 2
+        # Its left edge is the frame, and just inside is the button's face.
+        assert image.pixelColor(0, middle).name() == PALETTE['accent_dim']
+        assert image.pixelColor(3, middle).name() == PALETTE['panel_light']
+        assert button.width() > button.fontMetrics().horizontalAdvance('RESET') + 12
+    finally:
+        tile.close()
+
+
 def test_the_station_starts_it_where_installed_and_its_teardown_takes_it():
     run = (REPO / 'scripts' / 'run_station.sh').read_text()
     assert '/lib/arm_station/object_radar" ]; then' in run

@@ -291,5 +291,5 @@ def test_deleting_a_mission_needs_the_pin(qapp, missions, refused):
 
 def test_the_options_menu_offers_to_change_the_pin(qapp, missions):
     _, view = missions
-    assert view.pin_action.text() == 'Change the station PIN'
+    assert view.pin_action.text() == 'Change the station PIN...'
     assert view.pin_action in view.options_menu.actions()

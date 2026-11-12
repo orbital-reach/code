@@ -58,3 +58,61 @@ def stop_icon(size: int = ICON_SIZE, color: str = PALETTE['text']) -> QIcon:
     painter.drawRoundedRect(QRectF(7 * s, 7 * s, 14 * s, 14 * s), 2 * s, 2 * s)
     painter.end()
     return QIcon(pixmap)
+
+
+# The Options menu's two kinds of line (2026-11-11, the operator: "some
+# options are just check boxes and some take you to a new screen, but they
+# all just look like words until you click"). Drawn on a 16 px grid, the
+# size a menu draws its icons at, with 2 px lines on whole pixels: painted
+# at 20 px and scaled down to 16, the box's lines came out half-grey
+# (#8b94a3 for #e2e8f0, measured offscreen). The larger sizes are for a
+# screen that scales.
+MENU_ICON_SIZES = (16, 20, 24, 32)
+
+
+def _menu_icon(draw, states=((QIcon.Off, False),)) -> QIcon:
+    icon = QIcon()
+    for size in MENU_ICON_SIZES:
+        for state, on in states:
+            pixmap, painter = _canvas(size)
+            painter.scale(size / 16.0, size / 16.0)
+            draw(painter, on)
+            painter.end()
+            for mode in (QIcon.Normal, QIcon.Active, QIcon.Selected):
+                icon.addPixmap(pixmap, mode, state)
+    return icon
+
+
+def checkbox_icon(color: str = PALETTE['text'], tick: str = PALETTE['ok']) -> QIcon:
+    """A box, empty while off and ticked while on: "a switch you tick".
+
+    Both states are in the one icon (QIcon.Off and QIcon.On), and a menu
+    draws the one its checkable action is in.
+    """
+    def draw(painter, ticked):
+        painter.setPen(QPen(QColor(color), 2))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRoundedRect(QRectF(2, 2, 12, 12), 2, 2)
+        if ticked:
+            pen = QPen(QColor(tick), 2.2)
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            painter.setPen(pen)
+            mark = QPainterPath()
+            mark.moveTo(4.5, 8)
+            mark.lineTo(7, 10.5)
+            mark.lineTo(11.5, 5.5)
+            painter.drawPath(mark)
+    return _menu_icon(draw, ((QIcon.Off, False), (QIcon.On, True)))
+
+
+def window_icon(color: str = PALETTE['text']) -> QIcon:
+    """A small window with its title bar: "this opens a screen of its own"."""
+    def draw(painter, _on):
+        painter.setPen(QPen(QColor(color), 2))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRoundedRect(QRectF(2, 3, 12, 11), 1.5, 1.5)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(color))
+        painter.drawRect(QRectF(1, 2, 14, 4))
+    return _menu_icon(draw)

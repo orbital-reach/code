@@ -75,11 +75,11 @@ modes:
   HEAD:
     sticks:
       none:
-        left_x: head_turn        # Aim
+        left_x: head_turn        # Global move
         left_y: head_nod
         right_x: head_swing      # Swing
       lt:
-        left_x: linear_y         # Move
+        left_x: linear_y         # Local move
         left_y: linear_z
         right_y: linear_x        # Forward and back
       rt:
@@ -97,9 +97,9 @@ modes:
     press:
       # The three-way head switch (2026-10-15). A lock holds until another
       # is pressed, so X is the only way the gamepad lets go of one.
-      a: heading_lock_down       # Point down
-      y: heading_lock_horizontal # Stay upright
-      x: heading_lock_free       # Free aim
+      a: heading_lock_down       # Downward
+      y: heading_lock_horizontal # Horizontal
+      x: heading_lock_free       # Free
       b: halt                    # STOP, and again to go on
       back: go_home
       dpad_up: faster
@@ -120,7 +120,7 @@ modes:
   ASSIST:
     sticks:
       none:
-        left_x: linear_y         # Move
+        left_x: linear_y         # Local move
         left_y: linear_z
         right_y: assist_along    # Forward and back
     hold:

@@ -18,7 +18,7 @@
 CONTROLLERS_READY:
   title: "ALL SYSTEMS GO"
   detail: >-
-    The robot arm is awake and ready for your commands. Time to fly.
+    The robot arm is awake and ready for your commands. Time to start.
   manual_page: 1
 
 WAITING_FOR_CONTROLLERS:
@@ -208,15 +208,15 @@ CAMERA_POWER_FAILED:
 ARM_POWER_ON:
   title: "REAL ARM ON"
   detail: >-
-    The real robot arm is switched on and connected. What you fly on the
-    screen, it does.
+    The real robot arm is switched on and connected. What the controls do
+    on the screen, it does.
   manual_page: 4
 
 ARM_POWER_OFF:
   title: "REAL ARM OFF"
   detail: >-
-    The real robot arm is switched off. You are flying the arm on the
-    screen. A grown-up can press TURN ARM ON.
+    The real robot arm is switched off. You are controlling the arm on
+    the screen. A grown-up can press TURN ARM ON.
   manual_page: 4
 
 ARM_POWER_STARTING:
@@ -233,9 +233,9 @@ ARM_POWER_STOPPING:
   manual_page: 4
 
 ARM_ON_SCREEN:
-  title: "FLYING THE ARM ON THE SCREEN"
+  title: "CONTROLLING THE ARM ON SCREEN"
   detail: >-
-    The real arm is switched on, left where it was. What you fly now moves
+    The real arm is switched on, left where it was. The controls now move
     only the arm on the screen.
   manual_page: 4
 
@@ -243,7 +243,7 @@ ARM_SCREEN_FAILED:
   title: "COULD NOT SWITCH TO THE SCREEN"
   detail: >-
     The station could not switch to the arm on the screen. You are still
-    flying the real arm. Ask a grown-up.
+    controlling the real arm. Ask a grown-up.
   manual_page: 4
 
 ARM_POWER_FAILED:
@@ -256,7 +256,8 @@ ARM_POWER_FAILED:
 GAMEPAD_ON:
   title: "GAME CONTROLLER ON"
   detail: >-
-    The game controller is switched on. Its sticks and buttons fly the arm,
+    The game controller is switched on. Its sticks and buttons control the
+    arm,
     and the controls on the screen move with them. Press the Logitech button
     in its middle to switch it off.
   manual_page: 4
@@ -279,7 +280,8 @@ GAMEPAD_DISCONNECTED:
 PANEL_ON:
   title: "CONTROL PANEL ON"
   detail: >-
-    The control panel is switched on. Its sticks and buttons fly the arm, and
+    The control panel is switched on. Its sticks and buttons control the
+    arm, and
     the controls on the screen move with them. The switch that turned it on
     turns it off again.
   manual_page: 4
@@ -302,8 +304,8 @@ PANEL_DISCONNECTED:
 CODE_MODE_ON:
   title: "BLOCK CODE ON"
   detail: >-
-    Block code is switched on. A program made of blocks in TurboWarp can fly
-    the arm on the screen. Press STOP BLOCK CODE to switch it off.
+    Block code is switched on. A program made of blocks in TurboWarp can
+    control the arm on the screen. Press STOP BLOCK CODE to switch it off.
   manual_page: 4
 
 CODE_MODE_OFF:
@@ -380,5 +382,5 @@ MISSION_STEP:
 MISSION_COMPLETE:
   title: "MISSION ACCOMPLISHED"
   detail: >-
-    Every step is done. Great flying!
+    Every step is done. Great work!
   manual_page: 5

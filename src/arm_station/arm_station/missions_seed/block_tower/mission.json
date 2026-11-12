@@ -8,7 +8,7 @@
   "modified": "2026-10-15T00:00:00+00:00",
   "briefing": {
     "image": "images/briefing.png",
-    "text": "Training mission! This one happens in the simulation. Three blocks are waiting on grey stands: red, green and blue. Pick each one up with the gripper and build a tower of all three on the gold pad. The blocks are only in the simulation, so watch the SIMULATION views while you fly."
+    "text": "Training mission! This one happens in the simulation. Three blocks are waiting on grey stands: red, green and blue. Pick each one up with the gripper and build a tower of all three on the gold pad. The blocks are only in the simulation, so watch the SIMULATION views while you work."
   },
   "steps": [
     {
@@ -19,7 +19,7 @@
     },
     {
       "images": [],
-      "text": "Open the gripper (keyboard: R, or F to open it all the way). Fly the gripper until it is right above the RED block."
+      "text": "Open the gripper (keyboard: R, or F to open it all the way). Move the gripper until it is right above the RED block."
     },
     {
       "images": [],
@@ -31,7 +31,7 @@
     },
     {
       "images": [],
-      "text": "Fly over the gold pad and open the gripper (R or F). The block drops onto the pad. If a block falls off, it goes back to its stand, so you can try again."
+      "text": "Move over the gold pad and open the gripper (R or F). The block drops onto the pad. If a block falls off, it goes back to its stand, so you can try again."
     },
     {
       "images": [],

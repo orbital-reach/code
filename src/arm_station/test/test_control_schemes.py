@@ -80,16 +80,18 @@ def test_the_default_can_reach_every_mode_it_draws():
     """Every mode must have a way out, or it is a dead end.
 
     A mode in the mode list can be left through the list, as long as it
-    offers another mode. Point the head lost its Fly mode button with D-041,
-    and leaves by the list; One joint and the hidden Fly the hand still need
-    a button, because the list does not offer them as a way back.
+    offers another mode: the list asks the arm for a mode outright
+    (/arm_teleop/set_mode), whatever mode it is in. Point the head lost its
+    Fly mode button with D-041, and leaves by the list; One joint (Single
+    joint mode) lost its Done button on 2026-11-11 (the operator) and leaves
+    by the list too. The hidden Fly the hand still needs a button, because
+    the list does not offer it.
     """
     loaded = sch.load(sch.DEFAULT_SCHEME)
     # Assisted mode (D-053) leaves by Fly by hand, its assisted_toggle.
     switching = {'head_mode', 'joint_edit', 'assisted_toggle'}
     for mode in loaded.modes:
-        if mode in loaded.offered and len(loaded.offered) > 1 \
-                and mode != 'JOINT_EDIT':
+        if mode in loaded.offered and len(loaded.offered) > 1:
             continue
         used = {s for c in loaded.controls_for(mode) for s in c.semantics}
         assert used & switching, f'{mode} has no way back out'

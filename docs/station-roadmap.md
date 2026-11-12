@@ -3292,6 +3292,61 @@ in a scratch copy each caught.
 - [ ] Heard on the station, and on the panel's speakers once they run (`sound.md` s11, "By ear")
 - [ ] The panel's Pot 1 moving it (`control-panel.md` s3)
 
+## The operator's names and controls pass · `BUILT 2026-11-11`, not yet seen on the station
+
+The operator's list of 2026-11-11, all on the station's own screens:
+
+- **Mode list:** Manual mode (HEAD, was Point the head), Assisted mode
+  (ASSIST, was Follow a path), Single joint mode (JOINT_EDIT, was One
+  joint): `control_panel.py`'s `MODE_LABELS`. Most comments and docs from
+  before this date use the old names.
+- **No Done in Single joint mode.** The mode list leaves it, as it leaves
+  every mode in it (`/arm_teleop/set_mode` goes from JOINT_EDIT to any
+  mode). The gamepad's and keyboard's joint_edit button still toggle it.
+- **Sticks and the lock row:** Local move (was Move, in Manual and Assisted
+  mode) and Global move (was Aim); Head mode (was Keep the head) with
+  Horizontal, Downward and Free (were Stay upright, Point down and Free
+  aim). Those three words are `arm_teleop/config/joy_contract.yaml`'s
+  labels, which the station reads from the INSTALLED share, so `arm_teleop`
+  has to be built as well. The retired Fly the hand (D-041) keeps its Move.
+- **"Fly the arm"** became "control" or "move" in the GUI's own lines, the
+  log catalogue (`ARM_ON_SCREEN`'s title is CONTROLLING THE ARM ON SCREEN,
+  29 of the 32 characters), block code's two "flies the arm" lines, and the
+  twelve mission seeds (31 phrases; "Our space probe is flying" stays).
+  Seeds reach only a station that never had them (`store.ensure_seeded`):
+  this station's own copies, in `~/.local/share/arm_station/missions`,
+  still say "Fly", and were left alone because every one already differs
+  from its seed. Kept: teleop's log lines and `keyboard_teleop`'s printed
+  help (old lock names), block code's "point down / stay level / turn
+  freely", the Lunar Lander's flying.
+- **PATH** opens from a tab down the cameras window's right edge, "◀ PATH"
+  while shut and "▶ PATH" while open (`views.py`'s `PathTab`). The PATH
+  button in the cameras' title row is gone.
+- **RESET** on a radar tile is a framed button (`radarReset` in the theme).
+- **MISSION LOG:** no ? button. A click on the line at the top, on the
+  newest line, or on any history line shows what THAT message means; the
+  history line explained is lit, and a second click hides it. The title
+  row says "Click a message to see what it means". The box now shows all
+  its lines with the history open; it had one of two, before as well.
+- **Options:** a box on each line that switches something on or off, empty
+  or ticked as it is; a small window and "..." on each line that opens a
+  window; nothing on Delete and Clear the scores, which act at once.
+
+Evidence: `arm_station` 2850 passed (domain 93, localhost only), and
+`arm_teleop`'s contract, keyboard-contract and lint tests 67. Negative
+controls on a scratch copy, each caught: a history click explaining the
+top line (5 failed), `==` for `is` in telling two lines apart (1, once its
+test was fixed: `station-gui-testing.md` s4), RESET in its old style (1),
+a plain QLabel for the help box (1). The Options pixel test failed on the
+first, blurry tick box (same lessons). Rendered offscreen and looked at:
+the cameras window with PATH shut and open, CONTROLS in all three modes,
+the log with a line explained, the Options menu.
+
+- [x] Code and tests
+- [ ] Built into `install/`: `arm_station` and `arm_teleop` (the icon runs that)
+- [ ] Seen on the station's screen: the tab, RESET, the Options marks, a click on a log line
+- [ ] This station's own mission copies reworded, if the operator wants it
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

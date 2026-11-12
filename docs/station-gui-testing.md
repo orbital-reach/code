@@ -3863,6 +3863,43 @@ installed `mission_view.py` still differed from `src/` and held no
 `note_timer`: the icon does not have this change until `colcon build
 --packages-select arm_station`.
 
+### Lessons from the operator's names and controls pass (2026-11-11)
+
+**A test of two equal lines used the real clock, so its lines were never
+equal.** The MISSION LOG tells two history lines apart by identity (`is`):
+two lines with the same words in the same minute are two lines, and a click
+on the second must explain the second. The first test of it noted twice
+through `LogStrip`'s default clock, `time.time()`, so the two `LogEntry`s
+differed by microseconds and were unequal by `==` as well. A scratch copy
+comparing with `==` passed all 29 tests. On one clock reading
+(`clock=lambda: at`) the entries are equal, and the same copy failed 1. A
+test of identity needs objects that are equal: it now asserts
+`entry_at(0) == entry_at(1)` and `is not` before clicking.
+
+**A menu icon painted at 20 px and drawn at 16 comes out half-grey.** The
+station's menu draws icons at `PM_SmallIconSize`, 16 offscreen (measured
+with the theme applied). The first tick box, painted at 20 px with a
+1.6 px pen, was scaled down, and its lines came out two pixels wide in
+`#8b94a3` where the theme's text is `#e2e8f0`. The pixel test, which asks
+for more than 20 pixels within 40 of the text colour beside an unticked
+line, found 0. Painted on a 16 px grid with 2 px lines on whole pixels
+(and again at 20, 24 and 32 for a screen that scales), it passes. A
+checkable action given a `QIcon` with an On and an Off pixmap is drawn
+with the one its state picks: seen in a render, ticked beside the checked
+line and empty beside the other.
+
+**A wrapped QLabel under a stretched sibling gets one line.** With the
+MISSION LOG expanded the history list has the stretch, and the help box
+above it was 29 px high where `heightForWidth` asked 45 (700 px wide,
+measured at HEAD and on the new code alike); collapsed it got its 45. Why
+the layout gives it one line was not looked into. Setting its minimum
+height to `heightForWidth(width())` on each resize and each new text
+(`log_strip.FittingLabel`) gives it 45. The test's first version used the
+test catalogue's short text, which fits one line at 300 px
+(`heightForWidth` 24 against a line spacing of 23), and failed on the
+fixed code at its own precondition, "the words fit on one line". Give a
+layout test words that need the case, and assert that they do.
+
 ## 5. What the Pi actually has
 
 ```

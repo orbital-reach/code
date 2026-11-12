@@ -8,7 +8,7 @@
   "modified": "2026-10-15T00:00:00+00:00",
   "briefing": {
     "image": "images/briefing.png",
-    "text": "Our rover has found a special rock on Mars, with blue crystals inside! The robot arm on the rover must pick it up from the crater and put it in the sample box on the rover's deck, so scientists can study it. This mission happens in the simulation, so watch the SIMULATION views while you fly."
+    "text": "Our rover has found a special rock on Mars, with blue crystals inside! The robot arm on the rover must pick it up from the crater and put it in the sample box on the rover's deck, so scientists can study it. This mission happens in the simulation, so watch the SIMULATION views while you work."
   },
   "steps": [
     {
@@ -19,7 +19,7 @@
     },
     {
       "images": [],
-      "text": "Open the gripper. Fly the gripper until it is right above the rock."
+      "text": "Open the gripper. Move the gripper until it is right above the rock."
     },
     {
       "images": [],
@@ -27,7 +27,7 @@
     },
     {
       "images": [],
-      "text": "Fly over the sample box and open the gripper. The rock drops in. If it falls on the ground, it goes back to the crater, so you can try again."
+      "text": "Move over the sample box and open the gripper. The rock drops in. If it falls on the ground, it goes back to the crater, so you can try again."
     },
     {
       "images": [],

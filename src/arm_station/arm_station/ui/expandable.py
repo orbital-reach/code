@@ -67,8 +67,13 @@ class ExpandablePanel(QFrame):
         button = QPushButton(text)
         button.setObjectName(name)
         button.setFlat(True)
-        self._header.insertWidget(self._header.count() - 1, button)
+        self.add_header_widget(button)
         return button
+
+    def add_header_widget(self, widget: QWidget) -> QWidget:
+        """Add any widget left of the expand button, which stays rightmost."""
+        self._header.insertWidget(self._header.count() - 1, widget)
+        return widget
 
     def set_summary_widget(self, widget: QWidget) -> None:
         """Always visible, expanded or not."""

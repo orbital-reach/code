@@ -8,7 +8,7 @@
   "modified": "2026-10-30T00:00:00+00:00",
   "briefing": {
     "image": "images/briefing.png",
-    "text": "A new satellite is ready to look at faraway galaxies, but its TELESCOPE is still in our spaceship's cargo cradle. Lift the telescope out and fit it into the ring on top of the gold satellite. This mission happens in the simulation, so watch the SIMULATION views while you fly."
+    "text": "A new satellite is ready to look at faraway galaxies, but its TELESCOPE is still in our spaceship's cargo cradle. Lift the telescope out and fit it into the ring on top of the gold satellite. This mission happens in the simulation, so watch the SIMULATION views while you work."
   },
   "steps": [
     {
@@ -19,7 +19,7 @@
     },
     {
       "images": [],
-      "text": "Open the gripper. Fly the gripper until it is right above the telescope."
+      "text": "Open the gripper. Move the gripper until it is right above the telescope."
     },
     {
       "images": [],
@@ -27,7 +27,7 @@
     },
     {
       "images": [],
-      "text": "Fly over the satellite and open the gripper. The telescope drops into the ring on top. If it falls into space, it floats back to the cradle, so you can try again."
+      "text": "Move over the satellite and open the gripper. The telescope drops into the ring on top. If it falls into space, it floats back to the cradle, so you can try again."
     },
     {
       "images": [],

@@ -149,7 +149,7 @@ GROUP_TIPS = {
 }
 # SIMULATION's tip while it is greyed: the real arm is flown, and these
 # views show the arm on the screen. The ARM VIEW's button undoes it.
-SIMULATION_LOCKED_TIP = ('The real arm is being flown. '
+SIMULATION_LOCKED_TIP = ('The real arm is being controlled. '
                          'Press SWITCH TO SIMULATION in the ARM VIEW to see these views.')
 
 ENLARGE_GLYPH = '\u2922'      # diagonal arrows: grow
@@ -163,15 +163,18 @@ FLIP_BACK_TIP = 'Show this picture the usual way up'
 # The radar's tiles (radar/node.py's VIEWS for its RADAR picture) carry a
 # RESET (2026-11-10, the operator's ask): it forgets every object seen,
 # as opening a mission does. One still in a camera's view comes back at once.
+# Drawn as a button, a frame round its word, since 2026-11-11 (the operator:
+# it "needs to be more of a button than just words"); it was styled as the
+# flip and enlarge glyphs beside it are.
 RADAR_IDS = ('radar', 'sim_radar')
 RADAR_RESET_TEXT = 'RESET'
 RADAR_RESET_TIP = ('Forget every object the radar has seen, as a new mission does. '
                    'Anything a camera still sees comes straight back.')
 UPSIDE_DOWN = QTransform().rotate(180)
 
-# Assisted mode's waypoints, beside the grid (D-053).
-PATH_TEXT = 'PATH'
-PATH_TIP = 'Waypoints for the arm to follow'
+# Assisted mode's waypoints, beside the grid (D-053), open from a tab on
+# the window's right edge since 2026-11-11 (views.py's PathTab). They were a
+# PATH button in this panel's title row.
 
 # Printed tags (D-052). Yellow: seen, not yet scannable. Green: tap to scan.
 # The theme's warn and ok, painted rather than styled, as icons.py does.
@@ -283,8 +286,7 @@ class CameraTile(QFrame):
         self.reset_button = None
         if camera.id in RADAR_IDS:
             self.reset_button = QPushButton(RADAR_RESET_TEXT)
-            self.reset_button.setObjectName('cameraFlip')
-            self.reset_button.setFlat(True)
+            self.reset_button.setObjectName('radarReset')
             self.reset_button.setFixedHeight(22)
             self.reset_button.setToolTip(RADAR_RESET_TIP)
             self.reset_button.clicked.connect(self.radar_reset_requested)
@@ -665,9 +667,6 @@ class CamerasPanel(QWidget):
     group_changed = pyqtSignal(str)
     # A cameras.tags.Scan when a student scans a tag; its card opens (D-052).
     scan_made = pyqtSignal(object)
-    # PATH, the assisted-mode waypoints beside the grid, shown or hidden
-    # (D-053). The view holds the panel; this only has the button.
-    path_toggled = pyqtSignal(bool)
     # A tile's right-click on a thing (D-053): its CameraTile signal, passed on.
     object_menu_requested = pyqtSignal(str, str, str, object)
     # The LIDAR side's CLEAR SCAN (D-054). Only asks: the views going dark is
@@ -767,12 +766,6 @@ class CamerasPanel(QWidget):
         self.power_label = QLabel('')
         self.power_label.setObjectName('controlCaption')
 
-        self.path_button = QPushButton(PATH_TEXT)
-        self.path_button.setObjectName('cameraGroup')
-        self.path_button.setCheckable(True)
-        self.path_button.setToolTip(PATH_TIP)
-        self.path_button.toggled.connect(self.path_toggled)
-
         self.lidar_clear_button = QPushButton(LIDAR_CLEAR_TEXT)
         self.lidar_clear_button.setObjectName('lidarClear')
         self.lidar_clear_button.setToolTip(LIDAR_CLEAR_TIP)
@@ -786,7 +779,6 @@ class CamerasPanel(QWidget):
         header.addWidget(self.power_label)
         header.addStretch(1)
         header.addWidget(self.lidar_clear_button)
-        header.addWidget(self.path_button)
         header.addSpacing(12)
         for button in self.group_buttons.values():
             header.addWidget(button)

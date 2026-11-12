@@ -8,7 +8,7 @@
   "modified": "2026-10-30T00:00:00+00:00",
   "briefing": {
     "image": "images/briefing.png",
-    "text": "A cargo ship has just docked at the space station with supplies for the astronauts: FOOD, WATER and SCIENCE experiments. Unload all three crates from the cargo ship and stack them in the station's cargo hatch. This mission happens in the simulation, so watch the SIMULATION views while you fly."
+    "text": "A cargo ship has just docked at the space station with supplies for the astronauts: FOOD, WATER and SCIENCE experiments. Unload all three crates from the cargo ship and stack them in the station's cargo hatch. This mission happens in the simulation, so watch the SIMULATION views while you work."
   },
   "steps": [
     {
@@ -19,7 +19,7 @@
     },
     {
       "images": [],
-      "text": "Open the gripper. Fly the gripper until it is right above one of the crates. Green is food, blue is water and orange is science."
+      "text": "Open the gripper. Move the gripper until it is right above one of the crates. Green is food, blue is water and orange is science."
     },
     {
       "images": [],
@@ -27,7 +27,7 @@
     },
     {
       "images": [],
-      "text": "Fly over the cargo hatch and open the gripper. The crate drops in. If a crate floats away, it goes back to the cargo ship, so you can try again."
+      "text": "Move over the cargo hatch and open the gripper. The crate drops in. If a crate floats away, it goes back to the cargo ship, so you can try again."
     },
     {
       "images": [],

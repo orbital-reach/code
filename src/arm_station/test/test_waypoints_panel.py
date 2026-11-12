@@ -329,14 +329,52 @@ def test_the_bridge_sends_the_list_as_a_plan(qapp):
 
 # --- where it lives, and the controls --------------------------------------------
 
-def test_path_in_the_cameras_header_shows_and_hides_the_list(qapp):
+def test_the_path_tab_shows_and_hides_the_list(qapp):
     from arm_station.ui.views import CamerasView
     view = CamerasView()
     assert view.waypoints.isHidden()
-    view.panel.path_button.click()
-    assert not view.waypoints.isHidden() and view.panel.path_button.isChecked()
+    view.path_tab.click()
+    assert not view.waypoints.isHidden() and view.path_tab.isChecked()
     view.show_path(False)
     assert view.waypoints.isHidden()
+
+
+def test_the_path_tab_is_a_labelled_arrow_down_the_right_edge(qapp):
+    """The operator, 2026-11-11: "a labeled arrow on the right side of the screen"."""
+    from PyQt5.QtCore import QPoint
+    from arm_station.ui.theme import load_stylesheet
+    from arm_station.ui.views import (CamerasView, PATH_TAB_OPEN_TEXT,
+                                      PATH_TAB_SHUT_TEXT)
+    view = CamerasView()
+    view.setStyleSheet(load_stylesheet())
+    view.resize(1600, 900)
+    view.show()
+    for _ in range(3):
+        qapp.processEvents()
+    tab = view.path_tab
+    try:
+        # Shut: the tab is the window's right edge, as tall as the window,
+        # and its arrow points out, to the left.
+        corner = tab.mapTo(view, QPoint(0, 0))
+        assert corner.x() + tab.width() == view.width(), (corner.x(), tab.width())
+        assert (corner.y(), tab.height()) == (0, view.height())
+        assert tab.text() == PATH_TAB_OPEN_TEXT and tab.text().startswith('\u25c0')
+        assert tab.text().split('\n')[-4:] == ['P', 'A', 'T', 'H']
+        # Not in the cameras' title row any more.
+        from PyQt5.QtWidgets import QPushButton
+        assert 'PATH' not in [b.text() for b in view.panel.findChildren(QPushButton)]
+        # Open: PATH beside it on the right, the arrow pointing back.
+        tab.click()
+        for _ in range(3):
+            qapp.processEvents()
+        corner = tab.mapTo(view, QPoint(0, 0))
+        pane = view.waypoints.mapTo(view, QPoint(0, 0))
+        assert corner.x() + tab.width() == pane.x()
+        assert pane.x() + view.waypoints.width() == view.width()
+        assert tab.text() == PATH_TAB_SHUT_TEXT and tab.text().startswith('\u25b6')
+        assert tab.toolTip() == 'Hide the path'
+    finally:
+        view.close()
 
 
 def test_follow_a_path_opens_path_and_exit_shuts_it(qapp):
@@ -345,12 +383,12 @@ def test_follow_a_path_opens_path_and_exit_shuts_it(qapp):
     view.mode_chosen('HEAD')
     assert view.waypoints.isHidden()
     view.mode_chosen('ASSIST')
-    assert not view.waypoints.isHidden() and view.panel.path_button.isChecked()
+    assert not view.waypoints.isHidden() and view.path_tab.isChecked()
     view.waypoints.add('red_block')
     view.mode_chosen('HEAD')                           # another mode keeps it all
     assert not view.waypoints.isHidden() and len(view.waypoints.list) == 1
     view.waypoints.exit_button.click()
-    assert view.waypoints.isHidden() and not view.panel.path_button.isChecked()
+    assert view.waypoints.isHidden() and not view.path_tab.isChecked()
     assert len(view.waypoints.list) == 0
 
 
@@ -363,8 +401,9 @@ def test_the_scheme_has_an_assist_layout_offered_in_the_mode_list():
                       'assist_next'}
     # Point the head's own Move, and one Forward and back (docs/assisted-mode.md s17).
     (move,) = [c for c in s.modes['ASSIST'] if c.kind == scheme.KIND_JOYSTICK]
-    (head_move,) = [c for c in s.modes['HEAD'] if c.label == 'Move']
-    assert (move.label, move.semantics) == ('Move', head_move.semantics)
+    # Local move since 2026-11-11 (the operator), Move before.
+    (head_move,) = [c for c in s.modes['HEAD'] if c.label == 'Local move']
+    assert (move.label, move.semantics) == ('Local move', head_move.semantics)
     (along,) = [c for c in s.modes['ASSIST'] if c.semantics == ('assist_along',)]
     assert along.label == 'Forward and back'
     (going,) = [c for c in s.modes['ASSIST'] if c.kind == scheme.KIND_READOUT]

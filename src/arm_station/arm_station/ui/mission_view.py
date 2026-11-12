@@ -37,6 +37,7 @@ from arm_station.missions.model import (MAX_DIFFICULTY, MIN_DIFFICULTY,
                                         MissionError)
 from arm_station.sound import library, object_sounds
 from arm_station.ui import lighting_editor, pin_dialog
+from arm_station.ui.icons import checkbox_icon, window_icon
 from arm_station.ui.mission_editor import ask_for_music
 
 # In the order the dropdown lists them, which is search.SORTS' order so the
@@ -72,9 +73,14 @@ HIDDEN_MARK = '(hidden)'
 # never HOME, which is the arm's home pose on the controls.
 BACK_TEXT = 'BACK'
 OPTIONS_TEXT = 'Options'
-CHANGE_PIN_TEXT = 'Change the station PIN'
-NEW_TEXT = 'Make a new mission'
-EDIT_TEXT = 'Change this mission'
+# A line that opens a window ends in "...", and wears a small window; one
+# that switches something on or off wears a box, ticked while on; one that
+# does its thing at once wears nothing (2026-11-11, the operator: "some
+# options are just check boxes and some take you to a new screen, but they
+# all just look like words until you click").
+CHANGE_PIN_TEXT = 'Change the station PIN...'
+NEW_TEXT = 'Make a new mission...'
+EDIT_TEXT = 'Change this mission...'
 DELETE_TEXT = 'Delete this mission'
 UNDO_TEXT = 'UNDO'
 DELETED_TEMPLATE = 'Deleted \u201c{name}\u201d.'
@@ -283,6 +289,7 @@ class MissionView(QWidget):
         self.pin_action = self.options_menu.addAction(CHANGE_PIN_TEXT)
         self.pin_action.triggered.connect(lambda: pin_dialog.change(self))
         self.options_button.setMenu(self.options_menu)
+        self._mark_options()
 
         controls.addWidget(self.search_box, 1)
         controls.addWidget(self.sort_box)
@@ -567,6 +574,24 @@ class MissionView(QWidget):
     def _music_root(self):
         """The data folder whose music/ holds the songs: the store's own."""
         return self._store.root if self._store is not None else None
+
+    def _mark_options(self) -> None:
+        """A window on each line that opens one, a box on each that ticks.
+
+        The icon is shown whatever the desktop says about icons in menus
+        (setIconVisibleInMenu), as the menu is the only place it says so.
+        """
+        window, box = window_icon(), checkbox_icon()
+        for action in self.options_menu.actions():
+            if action.isSeparator() or action.menu() is not None:
+                continue
+            if action.isCheckable():
+                action.setIcon(box)
+            elif action.text().endswith('...'):
+                action.setIcon(window)
+            else:
+                continue
+            action.setIconVisibleInMenu(True)
 
     def fill_music_menu(self) -> None:
         """No music, then each song in the folder A to Z, the chosen one ticked."""

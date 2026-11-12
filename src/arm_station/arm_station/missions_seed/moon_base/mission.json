@@ -8,7 +8,7 @@
   "modified": "2026-10-30T00:00:00+00:00",
   "briefing": {
     "image": "images/briefing.png",
-    "text": "Astronauts are coming to live on the Moon, and they need a home! Three parts of a moon base have landed on cargo pallets: the BOTTOM ROOM, the MIDDLE ROOM and the GLASS DOME. Stack them on the building site, bottom room first, to build the base. This mission happens in the simulation, so watch the SIMULATION views while you fly."
+    "text": "Astronauts are coming to live on the Moon, and they need a home! Three parts of a moon base have landed on cargo pallets: the BOTTOM ROOM, the MIDDLE ROOM and the GLASS DOME. Stack them on the building site, bottom room first, to build the base. This mission happens in the simulation, so watch the SIMULATION views while you work."
   },
   "steps": [
     {
@@ -19,7 +19,7 @@
     },
     {
       "images": [],
-      "text": "Open the gripper. Fly the gripper until it is right above the BOTTOM ROOM: the white room with a door."
+      "text": "Open the gripper. Move the gripper until it is right above the BOTTOM ROOM: the white room with a door."
     },
     {
       "images": [],
@@ -27,7 +27,7 @@
     },
     {
       "images": [],
-      "text": "Fly over the building site and open the gripper. The room drops onto the site. If a part falls off, it goes back to its pallet, so you can try again."
+      "text": "Move over the building site and open the gripper. The room drops onto the site. If a part falls off, it goes back to its pallet, so you can try again."
     },
     {
       "images": [],

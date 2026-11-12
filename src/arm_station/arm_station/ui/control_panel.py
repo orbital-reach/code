@@ -68,14 +68,17 @@ NO_SCHEME_TEXT = 'The control panel could not be set up.'
 WAITING_TEXT = 'Waiting for the arm...'
 
 # Child-facing names for the arm's modes. The arm's own words are shouted
-# constants; these go under a seven-year-old's finger.
+# constants; these go under a seven-year-old's finger. Manual mode, Assisted
+# mode and Single joint mode since 2026-11-11 (the operator); they were Point
+# the head, Follow a path and One joint, the names most comments and docs
+# from before then use.
 MODE_LABELS = {
     'CARTESIAN': 'Fly the hand',
-    'HEAD': 'Point the head',
-    'JOINT_EDIT': 'One joint',
+    'HEAD': 'Manual mode',
+    'JOINT_EDIT': 'Single joint mode',
     'HOME': 'Going home',
     'PARK': 'Parking',
-    'ASSIST': 'Follow a path',
+    'ASSIST': 'Assisted mode',
     'SCAN': 'Scanning the room',
 }
 
@@ -108,17 +111,18 @@ ARM_OFF_REST_FIRST_SCREEN = ('To rest it first, press No, then SWITCH TO REAL '
 # stays there: nobody asked for it to move. Said until the arm reports a HOME
 # move, whichever input asked for it.
 ARM_AT_REST_TEXT = ('The arm is on, in its resting position. Press GO HOME '
-                    'in ARM POSES when you are ready to fly.')
+                    'in ARM POSES when you are ready to start.')
 ARM_POWER_STATUS = {
     # As the station opens, reading the arm's plug: 47 s on 2026-11-02
     # (arm_power's log, UNKNOWN to "plug reads ON"). Said nothing until then.
     arm_power.UNKNOWN: 'Checking whether the real arm is on...',
     arm_power.ON: '',
     arm_power.ON_PARKED: 'The arm is on. It is moving to its home position.',
-    arm_power.OFF: 'The real arm is off. You are flying the arm on the screen.',
+    arm_power.OFF: ('The real arm is off. You are controlling the arm on the '
+                    'screen.'),
     # Left where it was, not parked (D-045): it may be standing up.
-    arm_power.ON_SCREEN: ('The real arm is on, left where it was. You are flying '
-                          'the arm on the screen.'),
+    arm_power.ON_SCREEN: ('The real arm is on, left where it was. You are '
+                          'controlling the arm on the screen.'),
     arm_power.TO_SCREEN: 'Switching to the arm on the screen...',
     arm_power.CHECKING: 'Getting ready...',
     # Whether the servos hold between the halt and the cut is not measured
@@ -136,7 +140,7 @@ ARM_POWER_STATUS = {
     arm_power.FAILED_CONNECT: ('The arm is on, but the station could not connect '
                                'to it. Ask a grown-up.'),
     arm_power.FAILED_SCREEN: ('Could not switch to the arm on the screen. You are '
-                              'still flying the real arm.'),
+                              'still controlling the real arm.'),
     arm_power.CHANGING_TOOL: 'Changing what is on the arm...',
     arm_power.FAILED_TOOL: ('Could not start the arm with that tool. '
                             'Ask a grown-up.'),

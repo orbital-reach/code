@@ -160,7 +160,7 @@ FAILED_TOOL = 'FAILED_TOOL'
 
 SAID_READY = 'Ready.'
 SAID_NO_CODE_MODE = 'Switch on BLOCK CODE on the station.'
-SAID_REAL_ARM = ('Block code flies the arm on the screen only. '
+SAID_REAL_ARM = ('Block code controls the arm on the screen only. '
                  'Switch the station to the simulation first.')
 SAID_NO_TELEOP = "The arm's controls are not running on the station."
 SAID_GATE_CLOSED = 'Block code was switched off on the station.'

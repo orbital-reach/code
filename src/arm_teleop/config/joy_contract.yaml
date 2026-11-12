@@ -128,18 +128,21 @@ buttons:
   # Buttons 0-2 are one three-way switch on the station: whichever was
   # pressed last is in force, and the arm reports it on
   # /arm_teleop/heading_lock. A lock holds until another is chosen
-  # (2026-10-15); before, aiming the head let go of it.
+  # (2026-10-15); before, aiming the head let go of it. The station's row
+  # is Head mode, and these labels are its buttons' words: Horizontal,
+  # Downward and Free since 2026-11-11 (the operator; they were Stay
+  # upright, Point down and Free aim).
   - index: 0
     semantic: heading_lock_horizontal
-    label: Stay upright
+    label: Horizontal
 
   - index: 1
     semantic: heading_lock_down
-    label: Point down
+    label: Downward
 
   - index: 2
     semantic: heading_lock_free
-    label: Free aim
+    label: Free
 
   # Buttons 3-5 were reserved for assisted mode long before the station
   # existed (arm_teleop_README.md). 3 and 4 are its own since 2026-10-29

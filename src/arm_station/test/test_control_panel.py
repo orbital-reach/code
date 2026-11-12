@@ -237,17 +237,20 @@ def test_the_lock_buttons_are_where_the_arm_applies_them(scheme):
     assert not locks('CARTESIAN')
 
 
-def test_the_head_row_is_stay_upright_point_down_free_aim(panel):
+def test_the_head_mode_row_is_horizontal_downward_free(panel):
     """One three-way switch (user, 2026-10-15), and no second "Stay upright".
 
     The gravity lock's switch was also labelled Stay upright, only changed
     which way the Move controls went, and nothing lit it. The row's own
-    button now does what the name says.
+    button now does what the name says. Head mode, Horizontal, Downward and
+    Free since 2026-11-11 (the operator); Keep the head, Stay upright, Point
+    down and Free aim before.
     """
     panel.set_mode('HEAD')
     row = widgets_of(panel, sch.KIND_CHOICE)[0]
+    assert row.control.label == 'Head mode'
     assert [b.text() for b in row.buttons.values()] == [
-        'Stay upright', 'Point down', 'Free aim']
+        'Horizontal', 'Downward', 'Free']
     assert not [w for w in panel.widgets
                 if 'gravity_lock' in getattr(w.control, 'semantics', ())]
 
@@ -442,14 +445,37 @@ def test_assisted_mode_has_previous_and_next_for_reached_and_fly_by_hand(panel, 
     assert buttons[contract.button_index('assist_next')] == 1
 
 
-def test_follow_a_path_is_in_the_list_by_its_name(panel):
-    """The operator, 2026-10-30: assisted mode its own mode in the dropdown."""
+def test_assisted_mode_is_in_the_list_by_its_name(panel):
+    """The operator, 2026-10-30: assisted mode its own mode in the dropdown.
+    Follow a path until 2026-11-11."""
     asked = []
     panel.mode_requested.connect(asked.append)
     i = panel.mode_box.findData('ASSIST')
-    assert panel.mode_box.itemText(i) == 'Follow a path'
+    assert panel.mode_box.itemText(i) == 'Assisted mode'
     panel._on_mode_picked(i)
     assert asked == ['ASSIST']
+
+
+def test_the_modes_are_named_as_the_operator_asked(panel):
+    """2026-11-11: Manual mode, Assisted mode, Single joint mode, in that order."""
+    names = [panel.mode_box.itemText(i) for i in range(panel.mode_box.count())]
+    assert names == ['Manual mode', 'Assisted mode', 'Single joint mode']
+
+
+def test_single_joint_mode_has_no_done_button(panel):
+    """The operator, 2026-11-11: "get rid of the "done" button in one joint
+    control". The mode list leaves it, as it leaves every other mode."""
+    panel.set_mode('JOINT_EDIT')
+    texts = [getattr(w.control, 'label', None) for w in panel.widgets]
+    assert 'Done' not in texts, texts
+    assert not [w for w in panel.widgets
+                if 'joint_edit' in getattr(w.control, 'semantics', ())]
+    i = panel.mode_box.findData('HEAD')
+    assert i >= 0 and panel.mode_box.isEnabled()
+    asked = []
+    panel.mode_requested.connect(asked.append)
+    panel._on_mode_picked(i)
+    assert asked == ['HEAD']
 
 
 def test_point_the_head_has_no_fly_mode_button(panel):
@@ -513,7 +539,7 @@ def test_in_head_mode_the_move_stick_does_up_and_down(panel, contract):
     forward/back. Left/right stays on the stick (user request, 2026-09-30)."""
     panel.set_mode('HEAD')
     (move,) = [w for w in widgets_of(panel, sch.KIND_JOYSTICK)
-               if w.control.label == 'Move']
+               if w.control.label == 'Local move']
     up = _push(panel, move, 0.0, 1.0)
     assert up[contract.axis_index('linear_z', 'HEAD')] > 0
     assert up[contract.axis_index('linear_x', 'HEAD')] == 0
@@ -674,7 +700,8 @@ def test_at_the_stations_size_nothing_needs_scrolling_to(on_screen, qapp, mode):
 
 def test_stop_is_in_the_same_place_in_every_mode(on_screen, qapp):
     """The old grid had STOP first in Point the head and second in One joint,
-    after Done. Now the always-on buttons head the button column."""
+    after Done. Now the always-on buttons head the button column, and Done
+    is gone (2026-11-11)."""
     places = set()
     for mode in MODES:
         show_mode(on_screen, qapp, mode)
@@ -704,8 +731,8 @@ def test_a_stick_and_the_slider_after_it_share_a_box(on_screen, qapp):
         for box in boxes)
     # The gripper's OPEN and CLOSE share a box with no caption: their words
     # are on them (D-059). Its slider, captioned Open and close, was here.
-    assert groups == [[], ['Aim', 'Swing'], ['Forward and back', 'Move'],
-                      ['Spin', 'Tilt and turn']], groups
+    assert groups == [[], ['Forward and back', 'Local move'],
+                      ['Global move', 'Swing'], ['Spin', 'Tilt and turn']], groups
 
 
 def test_a_groups_captions_sit_on_one_line(on_screen, qapp):
