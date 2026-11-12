@@ -1444,3 +1444,31 @@ D-066, the downward ones once the stick was let go. The head's
 unrequested turn set the two firm downward pushes apart from every
 ordinary move; nothing detects from it yet. Untested: a push held after
 contact.
+
+### More pushes, and ordinary moves that tilt as much (2026-11-11, `~/imu_runs/run3`)
+
+The operator, 23:34:50-23:38:58 (22,880 IMU samples, calibration 3/3
+throughout): ordinary flying, then pushes down onto the book, some let go
+at contact and some held. "i messed up the regular drive down one as in i
+did push down instead": that phase was read as pushes, in a copy with its
+label changed.
+
+- **D-066**: the bridge logged one rest-check CONTACT (23:37:32, joint 2
+  4.5 deg short), which never reached `/arm/contact`: the topic was stuck
+  on HARD from 23:22:10 (`docs/mycobot-hardware.md` s14, "A HARD that
+  never cleared", fixed in `5850a44`).
+- **The pushes' unrequested turn** (`imu_turn_excess_check.py`): commanded
+  0.0-4.3 deg, measured 6.0-14.6, excess +6.0 to +11.5 for the top four of
+  each push phase.
+- **But two ordinary moves turned as much.** 23:35:43: commanded 0.2 deg,
+  measured 8.1, over a long move that took joint 2 through 25 deg and
+  joint 3 through 42, the gyro reading 0.1-4.1 deg/s throughout. 23:36:54:
+  commanded 18.0, measured 26.7, 13 s after teleop's `joint3 is at its
+  lower limit`. Inferred, not checked: the joints' servos lag by
+  different amounts, and the head tilts while big joint moves run.
+- **The IMU stream had a gap**: no samples from 23:35:42.75 to 43.25.
+
+**So far:** a firm push turns the head unasked, in the pushes read here,
+but so can an ordinary move with big joint motion; the 2x margin from
+three recordings is gone with the fourth. A detector would need the
+turn each move should give, servo lag and all; it is not built.
