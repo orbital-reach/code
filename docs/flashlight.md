@@ -1367,3 +1367,29 @@ integrated over 0.3 s, in the base frame).
 **So far:** a soft downward bump leaves nothing in the head's IMU that
 ordinary flying does not, with or without the commands beside it. A firm
 one is not tested.
+
+### Steadier while pushing? (2026-11-11)
+
+The user: "when the arm is moving, it jitters, but if it is pushing against
+something, im sure it is a lot more steady... that is a difference that can
+be detected right". `scripts/imu_steadiness_check.py RUN...`: 0.5 s windows,
+half-overlapping, in which `ee_mount` is commanded to move at 5 mm/s or
+more throughout (forward kinematics of the commands, averaged over 0.5 s);
+in each, the RMS of the acceleration and of the turn rate, each less its
+window's mean.
+
+- **`push moving`** (the head held by hand while flying) had `run1`'s
+  steadiest windows: acceleration shake down to 0.036 m/s^2 (p10 0.055),
+  turn 0.19 deg/s, where ordinary flying's steadiest were 0.095 and 0.38
+  (`drive`, 99 windows). The effect the user describes, in 14 windows.
+- **`bump down`** did not: its steadiest, 0.226 (p10 0.310), is shakier than
+  ordinary flying's; `drive down`'s was 0.308. Inferred, not checked: the
+  soft object gave way and the arm kept moving.
+- **A thin margin**: 0.036 against 0.095, from a handful of windows. And the
+  0.5 s average counts the end of a move as "commanded to move" when the arm
+  has stopped: `base1`'s four `rest` windows, min 0.023, median 0.062.
+- **Shake depends on speed and pose**: `base1`'s slow, folded moves shook
+  more (medians 0.84-0.94 m/s^2) than the operator's flying in `run1`
+  (`drive`, `drive fast`, `drive down`: 0.46-0.66).
+
+Next: a firm push, flown, with the recorder listening.
