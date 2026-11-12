@@ -500,6 +500,20 @@ QLineEdit#editorName, QPlainTextEdit#editorText, QComboBox#editorDifficulty {
 
 QLineEdit#editorName:focus, QPlainTextEdit#editorText:focus { border: 1px solid $accent; }
 
+/* The PIN dialog's boxes (pin_dialog.py). Without a border of their own, the
+   one the cursor is not in read as a line of text, and a second box went
+   unseen (2026-11-09). */
+QLineEdit#pinField {
+    background-color: $bg_deep;
+    color: $text;
+    border: 1px solid $border;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 15px;
+}
+
+QLineEdit#pinField:focus { border: 1px solid $accent; }
+
 QComboBox#editorDifficulty QAbstractItemView {
     background-color: $panel_light;
     color: $text;
