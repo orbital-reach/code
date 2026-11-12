@@ -17,8 +17,12 @@ A servo is over a level when its current or its gap - the board's goal
 minus where the servo is, in degrees - passes that level's limit for POLLS
 of its readings in a row. One reading never counts: the servos send
 single-reading glitches, temperatures up to +70 C and servo 2 currents of
-128-131. A level is let go, straight back to NONE, once every servo has
-been under CONTACT's limits for CLEAR_POLLS of its readings.
+128-131. A level is let go, straight back to NONE, once every servo still
+being read has been under CONTACT's limits for CLEAR_POLLS of its readings.
+A servo said to be unreadable is left out of that: its count cannot move,
+and on 2026-11-11 joint 2's, frozen at whatever it was when the joint went
+silent, held a HARD from 23:22:10 for the rest of that session, and the
+rest check's CONTACT at 23:37:32 never went out.
 
 Where the limits came from, and what they caught: docs/mycobot-hardware.md
 section 14. No ROS in here, so the recordings can be replayed through it
@@ -328,7 +332,8 @@ class ContactDetector:
             return Change(ms, reached, servo, why[reached], current,
                           gap)
         if self.level != NONE and all(
-                q >= self.clear_polls for q in self.quiet.values()):
+                q >= self.clear_polls for s, q in self.quiet.items()
+                if s not in self.unreadable):
             self.level = NONE
             return Change(ms, NONE, servo, '', current, gap)
         return None

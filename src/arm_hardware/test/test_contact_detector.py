@@ -149,6 +149,23 @@ def test_every_servo_must_be_quiet_to_clear(cd):
     assert det.level == cd.CONTACT
 
 
+def test_a_servo_gone_unreadable_does_not_hold_a_level(cd):
+    """
+    Joint 2 answers twice and goes silent; a HARD on joint 1 still clears.
+
+    On 2026-11-11 its frozen quiet count held a HARD for the rest of a
+    session, and the rest check's later CONTACT never went out.
+    """
+    det = cd.ContactDetector()
+    rounds = [status(1, current=1), status(3, current=1), status(6)]
+    _feed(det, status(2, current=3), status(2, current=3), *(rounds * 30))
+    assert 2 in det.unreadable
+    raised = _feed(det, *[status(1, current=30)] * 3, ms=5000.0)
+    assert [(c.level, c.servo) for c in raised] == [(cd.HARD, 1)]
+    cleared = _feed(det, *(rounds * cd.CLEAR_POLLS), ms=5200.0)
+    assert [c.level for c in cleared] == [cd.NONE]
+
+
 def test_the_gap_counts_against_the_boards_goal(cd):
     """Goal minus position, in the servo's counts: no zero or sign needed."""
     det = cd.ContactDetector()

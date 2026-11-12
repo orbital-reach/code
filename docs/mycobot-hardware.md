@@ -4310,3 +4310,33 @@ limits are still ESTIMATED.
 - **The quoted-heredoc trap, once more** (CLAUDE.md, the edit-script
   traps): a check typed as `'### Joint 1\\'s gap test off'` in a quoted
   heredoc was a `SyntaxError`, and nothing was written.
+
+### A HARD that never cleared (2026-11-11)
+
+Found reading `~/imu_runs/run3` (`docs/flashlight.md` s12): the bridge's log
+had a rest-check CONTACT at 23:37:32 (joint 2, 4.5 deg short) that the
+recorder never received. `/arm/contact`, read latched after the recording,
+still said HARD (joint 1, current 21) from the sideways push at 23:22:10. The log held
+no `contact over` after it, through the recording's 110 s `drive` phase. The bridge
+publishes the higher of its two watchers, so the rest check's CONTACT
+changed nothing on the topic.
+
+**Why:** the bus watcher lets a level go once every servo it has read has
+been quiet for `CLEAR_POLLS` readings, and a servo that stops answering
+never adds to its count. Joint 2 was unreadable from 22:42:25, a second
+after that bridge started. Replayed in a few lines, joint 2 answering twice
+and then silent, a HARD on joint 1 was still HARD after 50 quiet rounds of
+joints 1, 3 and 6, joint 2's count frozen at 2. That joint 2 answered at
+all before going silent, on the arm, is inferred: the log cannot say.
+
+**Fixed:** a servo said to be unreadable is left out of the check. It costs
+this: a push carried by a joint that then goes silent is let go when the
+others are quiet, but that joint was already unseen by the bus, and the
+rest check still reads it at rest.
+
+**Tests**, from `src/`, snap env stripped: `arm_hardware` 367 passed,
+1 skipped, with its linters, including the new
+`test_a_servo_gone_unreadable_does_not_hold_a_level`. Negative control:
+with the old condition put back into a copy of the module handed to the
+test, it fails. **Not done:** built into `install/`; the running station
+keeps its stuck HARD until it is restarted.
