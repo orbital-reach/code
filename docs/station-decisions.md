@@ -4173,3 +4173,10 @@ shake, and says whether pushes and bumps separate from ordinary flying. A
 detector, and its place beside D-066's watchers, waits for those numbers.
 Rejected: a detector with guessed thresholds now, on a sensor not yet on
 the arm (`flashlight.md` s12, "Collision detection").
+
+### D-068 · Block code says only the station's phrases, unless a grown-up lets it say typed words
+*2026-11-11. Stub: being built.*
+
+The user: "the message feature in the block code is great, but im worried
+about students typing something obscene...", then, of three options,
+"Both. Phrases by default, with filtered free typing unlocked by the PIN."
