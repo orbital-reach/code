@@ -3343,7 +3343,13 @@ the cameras window with PATH shut and open, CONTROLS in all three modes,
 the log with a line explained, the Options menu.
 
 - [x] Code and tests
-- [ ] Built into `install/`: `arm_station` and `arm_teleop` (the icon runs that)
+- [x] Built into `install/`: `arm_station` and `arm_teleop`, 22:43 (copy
+  mode, as found; afterwards `diff -rq` of `src/arm_station/arm_station`
+  against the installed package printed nothing, and the installed
+  `joy_contract.yaml` matched). The same build installed the Volume slider
+  (`22d126e`) and the message strip's X (`ae4a1f9`), committed and unbuilt
+  until then. A station already open runs the old code until it is closed
+  and opened again.
 - [ ] Seen on the station's screen: the tab, RESET, the Options marks, a click on a log line
 - [ ] This station's own mission copies reworded, if the operator wants it
 
