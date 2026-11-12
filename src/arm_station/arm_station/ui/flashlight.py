@@ -38,6 +38,11 @@ def level_text(level: float) -> str:
     return OFF_TEXT if level <= 0.0 else f'{round(level * 100)}%'
 
 
+# The lit part's colour: the light's own. The Volume slider (ui/volume.py)
+# is the same bar in its own colour.
+LIGHT_COLOUR = '#fde68a'
+
+
 class LevelSlider(QWidget):
     """A bar from dark (left) to full (right). Emits `moved(level)` in 0..1.
 
@@ -47,8 +52,9 @@ class LevelSlider(QWidget):
 
     moved = pyqtSignal(float)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, colour=LIGHT_COLOUR):
         super().__init__(parent)
+        self._colour = colour
         self.setObjectName('levelSlider')
         self.setMinimumWidth(TRACK_MIN_WIDTH)
         self.setFixedHeight(TRACK_HEIGHT)
@@ -89,7 +95,7 @@ class LevelSlider(QWidget):
         x = KNOB_HALF + self._level * (self.width() - 2 * KNOB_HALF)
         if self._level > 0.0:
             # The lit part, in the light's own colour, brighter as it fills.
-            glow = QColor('#fde68a')
+            glow = QColor(self._colour)
             glow.setAlphaF(0.35 + 0.65 * self._level)
             painter.setPen(Qt.NoPen)
             painter.setBrush(QBrush(glow))

@@ -394,11 +394,13 @@ class FakeObjects:
 
     def __init__(self):
         self.mixes = []
+        self.masters = []
         self.card_sounding = False
         self.closed = False
 
-    def apply(self, mix, sounds):
+    def apply(self, mix, sounds, master=1.0):
         self.mixes.append((mix, dict(sounds)))
+        self.masters.append(master)
         return []
 
     def poll(self):
@@ -425,7 +427,7 @@ def node(ros, store, tmp_path):
     arm = {'at': (0.2, 0.0, 0.5)}
     objects = FakeObjects()
     n = SoundNode(music=FakeMusic(), voice=FakeVoice(), root=store.root, objects=objects,
-                  cameras=['sim_overhead', 'wrist'], arm=lambda: arm['at'])
+                  cameras=['sim_overhead', 'wrist'], arm=lambda: arm['at'], level=1.0)
     n.test_arm, n.test_objects = arm, objects
     yield n
     n.stop()
@@ -524,7 +526,7 @@ def test_the_node_closes_its_player(ros, tmp_path):
     from arm_station.sound.node import SoundNode
     objects = FakeObjects()
     n = SoundNode(music=FakeMusic(), voice=FakeVoice(), root=tmp_path, objects=objects,
-                  cameras=[], arm=lambda: None)
+                  cameras=[], arm=lambda: None, level=1.0)
     n.stop()
     n.destroy_node()
     assert objects.closed

@@ -37,6 +37,7 @@ from arm_station.power import arm_sequence
 from arm_station.power.tool import read_tool
 from arm_station.sound import library as sound_library
 from arm_station.sound import object_sounds
+from arm_station.sound import volume as station_volume
 from arm_station.sound.director import SoundDirector
 from arm_station.ui.object_card import ObjectCard
 from arm_station.ui.objects_editor import ObjectsEditor
@@ -385,6 +386,13 @@ def main(argv=None) -> int:
             panel.flashlight.set_real_arm(flown)
         bridge.arm_power_changed.connect(arm_flown)
         bridge.flashlight_state_changed.connect(shell.note_flashlight)
+
+        # The station's Volume (2026-11-11): the slider starts where it was
+        # left, set before it is listened to so that is not saved back; each
+        # step goes to the sound node, and where it comes to rest is kept.
+        panel.volume.set_level(station_volume.read_level())
+        panel.volume.level_changed.connect(bridge.publish_volume)
+        panel.volume.level_kept.connect(station_volume.save_level)
         bridge.door_state_changed.connect(shell.note_door)
 
         # The gamepad drives the panel, never /joy itself (D-027). It is told
@@ -515,6 +523,8 @@ def main(argv=None) -> int:
         missions.attention_changed.connect(bridge.publish_attention)
 
         bridge.start()
+        # Before the first song, though the node read the same file as it started.
+        bridge.publish_volume(panel.volume.level)
         # The station's own list, empty, over any plan a teleop kept latched
         # from a GUI before this one (D-053).
         bridge.publish_assist_plan(shell.cameras_view.waypoints.list.items)

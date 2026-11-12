@@ -16,7 +16,8 @@
 > likewise:** drawn and tested offscreen 2026-11-06, pictures looked at as
 > PNGs, never seen on the station's screen. **The finished page's song
 > (2026-11-11)** is built and tested silently, as section 1 says; nobody
-> has heard it or seen its editor row on the station.
+> has heard it or seen its editor row on the station. **Section 11, the
+> Volume slider (2026-11-11),** likewise: tested silently, never heard.
 
 *Started 2026-10-13. The decision is D-033 in `station-decisions.md`; the
 topics are in `station-contracts.md` section 3.*
@@ -56,6 +57,9 @@ topics are in `station-contracts.md` section 3.*
 - **Sounds on tagged objects** (D-062): a teacher may give an object in
   OBJECTS AND TAGS a sound. Faint once a camera has seen its tag, louder
   near the arm, in full when it is scanned (section 9).
+- **A Volume slider in CONTROLS** (2026-11-11), beside the flashlight's:
+  everything above turned down together, nothing else on the machine;
+  remembered across restarts (section 11).
 - Songs: MP3, M4A, OGG, Opus, FLAC or WAV, up to 50 MB.
 
 ## 2. Where things live
@@ -77,6 +81,7 @@ topics are in `station-contracts.md` section 3.*
 | File checks, the music folder, the choice | `sound/library.py` |
 | The panel's speakers: the station's half | `panel/speaker.py`, `ros2 run arm_station panel_speaker`, log `/tmp/arm_station_panel_speaker.log` (section 8) |
 | The panel's speakers: the Pi's half | `scripts/panel_player.py`, piped to the Pi over SSH; its output in `/tmp/arm_station_panel_speaker_pi.log` |
+| The Volume slider and its level | `ui/volume.py`, `sound/volume.py`; kept in `~/.config/arm_station/volume` (section 11) |
 
 A teacher can also copy songs into the music folder with the file manager.
 The menu is refilled each time it opens, so no restart is needed. `~/.local`
@@ -126,7 +131,8 @@ wpctl status | sed -n '/Streams:/,/^$/p'
 
 1. Options, then Music between missions, then Add a song from a file...;
    pick an MP3. It should start at once. If it is too loud or quiet, use
-   the desktop's volume: the station has no volume control of its own.
+   the desktop's volume. The Volume slider in CONTROLS (section 11) only
+   turns the station down from there, so set the desktop with it at 100%.
    The music plays at half its recorded level on purpose, so that the voice
    is louder than it; set the desktop's volume with the music playing.
 2. Open a mission and press LISTEN on its briefing. The voice reads the
@@ -1021,3 +1027,112 @@ mono one does.
   test's line (the trap table's `| head` row, re-hit). Now `test_twin.py`
   takes `source: sim` as its views, the registry test the six lenses and the
   two drawings apart, and `heard_cameras` leaves out every `source: render`.
+
+## 11. The Volume slider (2026-11-11)
+
+> STATUS: built and tested silently 2026-11-11; nobody has heard it, and it
+> is not yet seen from the icon.
+
+The user: "can we add a slider in the controls gui that controls volume of
+the gui?" (D-033, amended the same day).
+
+### What the operator gets
+
+- **Volume, in CONTROLS, beside the Flashlight slider**, in light blue. It
+  stays where it is left, like the flashlight's, and is never on `/joy`.
+  It reads a percentage, or OFF at the far left.
+- **It turns down everything the station plays, and nothing else:** the
+  music (and its dip under the voice), LISTEN's voice, the objects' sounds
+  and their static. Piper's voice follows at once, mid-sentence;
+  espeak's from its next page.
+- **100% is the station as it sounded before the slider**, and where it
+  starts on a machine that has never moved it. It cannot go louder than
+  that: the desktop's own volume is the ceiling, and the slider leaves it
+  alone.
+- **It is remembered**, in `~/.config/arm_station/volume`, half a second
+  after it stops moving, and is where it was left at the next start.
+- **The panel's speakers (D-060) should follow it**: they play a copy of
+  this machine's output, and the slider's gain is applied before the sound
+  leaves the node. By construction; not listened to.
+
+### Where it lives
+
+| What | Where |
+|---|---|
+| The slider | `ui/volume.py` (`VolumeControl`), placed by `ui/control_panel.py` |
+| The level's rules: topic, curve, file | `sound/volume.py` |
+| What the node does with it | `sound/node.py`: `_on_volume`, `_level_music`, `_voice_share` |
+| The topic | `/station/sound/volume`, `std_msgs/Float32`, 0 to 1, latched, from the GUI |
+| The kept level | `~/.config/arm_station/volume`, one number, written by rename |
+| Tests | `test/test_volume.py` |
+
+**The slider's position is not its gain: the gain is the position cubed**,
+the curve of the desktop's own volume. Read on this OptiPlex 2026-11-11,
+nothing changed: `wpctl get-volume @DEFAULT_AUDIO_SINK@` said
+`Volume: 0.23 [MUTED]`, and `pw-dump` gave the same sink
+`channelVolumes [0.012425, 0.012425]`, which is 0.2316 cubed. So half way
+is -18 dB, a quarter -36 dB. A straight line would put half way at -6 dB
+and leave most of the slider loud. How each setting sounds: not listened
+to.
+
+The node logs `volume: 40% (gain 0.064)` as it starts and once the slider
+has been still for a second, in `/tmp/arm_station_sound.log`.
+
+### By ear (not done yet)
+
+1. Rebuild and restart the station, open a mission with a song, and press
+   LISTEN. Drag Volume left: the music and the voice both get quieter,
+   the voice still above the music.
+2. At OFF, nothing from the station; the desktop's own sounds still play.
+3. Close and reopen the station: the slider is where it was left.
+4. With the panel's speakers on (section 8), the same on them.
+
+**Found 2026-11-11: this machine's output was at 23% and MUTED** (the
+reading above; it was 0.79 and muted on 2026-11-05, section 8). With it
+muted the slider at 100% plays nothing here, while the panel's copy, taken
+before the mute, still plays.
+
+### Evidence, 2026-11-11
+
+```bash
+# snap env stripped, ROS isolated on domain 211, from src/arm_station
+python3 -m pytest -q test/   # 2834 passed
+```
+
+`test_volume.py` holds 45 of them. Seven breaks in a scratch copy of the
+package (the unbroken copy first, 45 passed, and again after), each caught:
+the music not under the volume (2 failed), the objects and the static not
+under it (1), the node not reading the kept level as it starts (1), the
+espeak fallback opened at full (1), a straight-line curve (8), the station
+setting the kept level after it connects the save (1), and every step of a
+drag kept rather than the last (2).
+
+A picture of CONTROLS at 1260x350 in the station's theme, rendered
+offscreen (`QWidget.grab`), showed the two sliders side by side under the
+sticks, no scroll bar. Not yet seen on the station's screen.
+
+### Not known
+
+- How loud each setting sounds, to anyone.
+- Whether the panel's speakers follow it (by construction they should).
+- espeak's loudness at each step: speech-dispatcher's -100 to 100 is
+  taken as a straight line, as the node already took it.
+
+### Lessons (2026-11-11)
+
+- **CONTROLS at the station's size has no spare row.** The slider first
+  went under the flashlight's, and `test_control_panel.py`'s
+  `test_at_the_stations_size_nothing_needs_scrolling_to` failed in all
+  four modes. Measured offscreen in the station's theme, as built: the
+  row of two needs 635 px, 775 with the flashlight's "on the screen only",
+  in a left zone 876 wide, so one row fits. (First written from a sum,
+  637 and 777, against 862, the left zone's width while the stacked
+  layout's scroll bar showed; re-measured before the commit.) Anything
+  else added under the sticks needs the same check.
+- **Three count gates fired, all on the expectation, and nothing was
+  written any time.** `self._master` counted 17 for 7, inside
+  `self._master_level` and `self._master_moved` (a name inside a longer
+  name, CLAUDE.md's rename section); counted with
+  `re.findall(r'self\._master(?!\w)', t)`, 7. `self.sliders_row`
+  expected 5 where the edit wrote 6, and `/station/sound/volume` 3 in the
+  contracts where the new text names it twice: plain miscounts.

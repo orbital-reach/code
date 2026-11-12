@@ -40,7 +40,8 @@ from arm_station.ros.starfield import STARFIELD_TOPIC, starfield_markers
 from arm_station.sound.node import (MUSIC_TOPIC, NO_CARD, OBJECT_CARD_TOPIC,
                                     OBJECTS_MUTED_TOPIC, OBJECTS_RESET_TOPIC, SAY_TOPIC,
                                     STATE_TOPIC as SOUND_STATE_TOPIC,
-                                    STOP_TOPIC as SOUND_STOP_TOPIC)
+                                    STOP_TOPIC as SOUND_STOP_TOPIC,
+                                    VOLUME_TOPIC as SOUND_VOLUME_TOPIC)
 
 DIAGNOSTIC_LEVELS = {0: codes.OK, 1: codes.WARN, 2: codes.ERROR, 3: codes.STALE}
 
@@ -369,6 +370,9 @@ class StationBridge(QObject):
         self._node.create_subscription(
             String, SOUND_STATE_TOPIC,
             lambda msg: self.sound_state_changed.emit(str(msg.data)), LATCHED)
+        # The CONTROLS panel's Volume slider (2026-11-11), LATCHED like the
+        # song: it is state, and a restarted sound node must find it.
+        self._volume_pub = self._node.create_publisher(Float32, SOUND_VOLUME_TOPIC, LATCHED)
         self._attention_pub = self._node.create_publisher(Bool, ATTENTION_TOPIC, LATCHED)
         # The objects' sounds (D-062): which card is open and whether Options
         # muted them are state, LATCHED; a mission opening or closing is a
@@ -710,6 +714,12 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._music_pub.publish(String(data=str(path)))
+
+    def publish_volume(self, level: float) -> None:
+        """The Volume slider's level, 0 silent to 1 the station's normal levels."""
+        if self._node is None:
+            return
+        self._volume_pub.publish(Float32(data=float(level)))
 
     def request_speech(self, text: str) -> None:
         """Ask the sound node to read `text` aloud. It answers on

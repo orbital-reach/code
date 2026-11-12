@@ -34,6 +34,14 @@ While a card's sound plays the music ducks, as under the voice.
 What it has heard goes out on /station/sound/heard (`arm_interfaces/
 HeardObjects`, five a second): every object seen, where, whether scanned,
 and how it sounds now, for the radar and the sound finder (D-064) to draw.
+
+**The station's volume (2026-11-11)** is the CONTROLS panel's Volume slider,
+on /station/sound/volume (latched): its gain multiplies every level here,
+the music's, the voice's and the objects', and nothing else changes with
+it. sound/volume.py says how a position becomes a gain. The node starts at
+the level kept in ~/.config/arm_station/volume, then follows the topic.
+What /station/sound/heard says an object sounds like is before the volume,
+so the radar draws the same at any setting.
 """
 
 import time
@@ -44,15 +52,15 @@ from rclpy.node import Node
 from rclpy.qos import (DurabilityPolicy, qos_profile_sensor_data, QoSProfile,
                        ReliabilityPolicy)
 from rclpy.time import Time
-from std_msgs.msg import Bool, Empty, Int32, String
+from std_msgs.msg import Bool, Empty, Float32, Int32, String
 
 from arm_interfaces.msg import SceneObjects, TagDetections
 from arm_station.missions.store import data_root
-from arm_station.sound import library, object_sounds, state
+from arm_station.sound import library, object_sounds, state, volume
 from arm_station.sound.voice import (DEFAULT_LANGUAGE, DEFAULT_LENGTH_SCALE,
                                     DEFAULT_PIPER_VOICE, DEFAULT_RATE,
                                     DEFAULT_SENTENCE_SILENCE_S, DEFAULT_VOLUME, ESPEAK,
-                                    piper_files, read_voice_choice)
+                                    piper_files, read_voice_choice, speechd_volume)
 
 # Softly, as twin_scene takes the newer messages: the GUI's bridge imports
 # this file's topics, and an arm_station built before arm_interfaces must
@@ -80,6 +88,8 @@ OBJECTS_MUTED_TOPIC = '/station/sound/objects_muted'
 OBJECTS_RESET_TOPIC = '/station/sound/objects_reset'
 OBJECTS_TOPIC = '/objects'
 HEARD_TOPIC = '/station/sound/heard'
+# The CONTROLS panel's Volume slider, latched (sound/volume.py).
+VOLUME_TOPIC = volume.TOPIC
 # Every other tick: five a second, enough for a radar's blips.
 HEARD_EVERY_TICKS = 2
 NO_CARD = -1
@@ -113,6 +123,10 @@ TICK_S = 0.1
 SPEECH_LIMIT_S = 10.0
 SPEECH_LIMIT_PER_CHAR_S = 0.15
 
+# A slider dragged sends dozens of levels a second: the log says the one it
+# was left at, once it has been still this long.
+VOLUME_LOG_AFTER_S = 1.0
+
 
 def heard_cameras(cameras) -> list:
     """The ids of the registry's `cameras` whose tags are heard: the lenses in HEARD_GROUPS."""
@@ -124,13 +138,17 @@ def heard_cameras(cameras) -> list:
 class SoundNode(Node):
 
     def __init__(self, music=None, voice=None, root=None, objects=None,
-                 cameras=None, arm=None):
+                 cameras=None, arm=None, level=None):
         """`music`, `voice` and `objects` replace the real players and voice;
         the tests' record instead of making a sound. `root` is the data
         folder; `cameras`, camera ids whose tags are heard (the camera list's
         when None); `arm`, a function giving the tool's (x, y, z) or None
-        (tf when None)."""
+        (tf when None); `level`, the Volume slider's level to start at (the
+        one kept in ~/.config/arm_station/volume when None)."""
         super().__init__('sound')
+        self._master_level = volume.clamp(volume.read_level() if level is None else level)
+        self._master = volume.gain(self._master_level)
+        self._master_moved = None       # when the slider last moved, for the log
         # Which voice: '' means ~/.config/arm_station/voice, else the default.
         self._voice_name = str(self.declare_parameter('voice', '').value)
         self._language = self.declare_parameter('speech_language', DEFAULT_LANGUAGE).value
@@ -150,13 +168,15 @@ class SoundNode(Node):
         self._music = music if music is not None else self._open_music()
         self._loudest = 0.0     # the loudest object sound playing, for the music's dip
         if self._music is not None:
-            self._music.set_volume(self._level)
+            self._music.set_volume(round(self._level * self._master, 4))
         self._voice = voice if voice is not None else self._open_voice()
         self._report(state.READY if self._voice is not None else state.NO_VOICE)
 
         self.create_subscription(String, MUSIC_TOPIC, self._on_music, LATCHED)
         self.create_subscription(String, SAY_TOPIC, self._on_say, REQUEST)
         self.create_subscription(Empty, STOP_TOPIC, self._on_stop, REQUEST)
+        self.create_subscription(Float32, VOLUME_TOPIC, self._on_volume, LATCHED)
+        self.get_logger().info(f'volume: {self._volume_text()}')
         self._start_objects(objects, cameras, arm)
         self.create_timer(TICK_S, self._tick)
 
@@ -287,7 +307,7 @@ class SoundNode(Node):
             self._heard_pub.publish(self._heard(mix, arm))
         if self._objects is None:
             return
-        problems = self._objects.apply(mix, self._sounds) + self._objects.poll()
+        problems = self._objects.apply(mix, self._sounds, self._master) + self._objects.poll()
         for problem in problems:
             if problem not in self._object_problems:
                 self._object_problems.add(problem)
@@ -330,6 +350,8 @@ class SoundNode(Node):
             # Under a near object's sound too, by how loud it plays (2026-11-10).
             wanted = round(object_sounds.music_under(
                 self._level, self._duck, self._loudest, self._rules.near), 3)
+        # The station's volume on top (sound/volume.py).
+        wanted = round(wanted * self._master, 4)
         if wanted != self._music.volume:
             self._music.set_volume(wanted)
 
@@ -356,7 +378,7 @@ class SoundNode(Node):
             from arm_station.sound.voice import PiperVoice
             voice = PiperVoice(*files, length_scale=self._length_scale,
                                sentence_silence_s=self._sentence_silence,
-                               volume=(self._volume + 100) / 200)
+                               volume=self._voice_share())
         except Exception as error:                    # noqa: BLE001 - espeak is the fallback
             self.get_logger().warning(f'voice {name} could not start ({error}); using espeak')
             return self._open_system_voice()
@@ -368,13 +390,34 @@ class SoundNode(Node):
     def _open_system_voice(self):
         try:
             from arm_station.sound.voice import SystemVoice
-            voice = SystemVoice(language=self._language, rate=self._rate, volume=self._volume)
+            voice = SystemVoice(language=self._language, rate=self._rate,
+                                volume=speechd_volume(self._voice_share()))
         except Exception as error:                    # noqa: BLE001 - any failure means no voice
             self.get_logger().warning(f'no voice: speech-dispatcher did not answer ({error})')
             return None
         self.get_logger().info(f'voice: speech-dispatcher, {self._language}, '
                                f'rate {self._rate}, volume {self._volume}')
         return voice
+
+    def _voice_share(self) -> float:
+        """The voice's level, 0 to 1: speech_volume, under the station's volume."""
+        return (self._volume + 100) / 200 * self._master
+
+    # --- the station's volume ------------------------------------------------
+
+    def _volume_text(self) -> str:
+        return f'{round(self._master_level * 100)}% (gain {self._master:.3f})'
+
+    def _on_volume(self, msg) -> None:
+        level = volume.clamp(msg.data)
+        if level == self._master_level:
+            return
+        self._master_level, self._master = level, volume.gain(level)
+        self._master_moved = time.monotonic()
+        if self._voice is not None:
+            self._voice.set_gain(self._voice_share())
+        self._level_music()
+        # The objects' sounds take it on the next tick, a tenth of a second.
 
     # --- requests ----------------------------------------------------------
 
@@ -415,6 +458,10 @@ class SoundNode(Node):
     # --- the clock -----------------------------------------------------------
 
     def _tick(self) -> None:
+        if (self._master_moved is not None
+                and time.monotonic() - self._master_moved > VOLUME_LOG_AFTER_S):
+            self._master_moved = None
+            self.get_logger().info(f'volume: {self._volume_text()}')
         if self._music is not None:
             for problem in self._music.poll():
                 self.get_logger().warning(f'music: {problem}')

@@ -55,6 +55,7 @@ from arm_station.power import arm_sequence as arm_power
 from arm_station.control.contract import JoyFrame
 from arm_station.ui import controls as ctl
 from arm_station.ui.flashlight import FlashlightControl
+from arm_station.ui.volume import VolumeControl
 from arm_station.ui import pin_dialog
 from arm_station.ui.expandable import UNLIMITED_HEIGHT
 
@@ -406,13 +407,25 @@ class ControlPanel(QFrame):
         # sticks centre (ui/flashlight.py), so no relayout touches it. A
         # mode with no sticks hides the sticks zone, not this column.
         self.flashlight = FlashlightControl()
+        # And the station's Volume (2026-11-11) beside it, held the same way
+        # and for the same reason, sent to the sound node (ui/volume.py).
+        # One row, not two: under the flashlight, the panel needed scrolling
+        # at the station's 1260x350. Side by side the row needs 635 px, 775
+        # with the flashlight's "on the screen only", in a left zone 876
+        # wide (measured offscreen in the station's theme, 2026-11-11).
+        self.volume = VolumeControl()
         self.left_zone = QWidget()
         self.left_zone.setObjectName('controlZone')
         left_layout = QVBoxLayout(self.left_zone)
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(GROUP_GAP)
         left_layout.addWidget(self.sticks_zone, 1)
-        left_layout.addWidget(self.flashlight, 0, Qt.AlignTop)
+        self.sliders_row = QHBoxLayout()
+        self.sliders_row.setContentsMargins(0, 0, 0, 0)
+        self.sliders_row.setSpacing(GROUP_GAP)
+        self.sliders_row.addWidget(self.flashlight, 1)
+        self.sliders_row.addWidget(self.volume, 1)
+        left_layout.addLayout(self.sliders_row, 0)
 
         # Side by side, the zones are one row as tall as the taller (the
         # buttons, usually), and the stick boxes stretch to it: the panel's
@@ -878,7 +891,7 @@ class ControlPanel(QFrame):
         narrows the room further, and going beside takes it away.
         """
         room = self.scroll.viewport().width() - 4    # the body's margins
-        # The sticks, or with none in this mode the flashlight alone.
+        # The sticks, or with none in this mode the two sliders alone.
         sticks = self.left_zone.minimumSizeHint().width() + ZONE_SPACING
         beside = room - sticks >= BUTTONS_WIDTH
         self.zones.setDirection(

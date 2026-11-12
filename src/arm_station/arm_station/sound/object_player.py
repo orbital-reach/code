@@ -188,8 +188,11 @@ class ObjectSoundPlayer:
     def static(self) -> StaticNoise:
         return self._static
 
-    def apply(self, mix, sounds: dict) -> list:
-        """Start, change and stop sounds to match `mix`. Returns what went wrong."""
+    def apply(self, mix, sounds: dict, master: float = 1.0) -> list:
+        """Start, change and stop sounds to match `mix`. Returns what went wrong.
+
+        `master` is the station's volume (sound/volume.py), on every level.
+        """
         problems = []
         wanted = {}
         for tag, level in mix.sounds.items():
@@ -212,12 +215,12 @@ class ObjectSoundPlayer:
                 except (RuntimeError, ValueError) as error:
                     problems.append(f'tag {key[0]}: {error}')
                     continue
-                voice.set(level.volume, level.cutoff_hz, level.pan)
+                voice.set(level.volume * master, level.cutoff_hz, level.pan)
                 voice.start()
                 self._voices[key] = voice
             else:
-                voice.set(level.volume, level.cutoff_hz, level.pan)
-        self._static.set(mix.static)
+                voice.set(level.volume * master, level.cutoff_hz, level.pan)
+        self._static.set(mix.static * master)
         return problems
 
     def poll(self) -> list:

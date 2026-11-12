@@ -463,6 +463,13 @@ quoted `<<'PYEOF'`, where Python reads `\\` as one backslash and the
 quote after it as the string's end: `SyntaxError`, and `git diff
 --stat` empty. Write Python in a quoted heredoc exactly as in a `.py`
 file, the tool session's rule above.
+Three more on 2026-11-11 (the Volume slider session), all stopped
+before writing (checked by an empty `git diff --stat`, or for the second
+by `grep -c sliders_row` reading 0): `self._master` counted
+17 for 7, inside `self._master_level` and `self._master_moved` (a name
+inside a longer name once more; `re.findall(r'self\._master(?!\w)', t)`
+gave 7); `self.sliders_row` 5 for 6, and `/station/sound/volume` 3 for 2
+in the contracts, plain miscounts (`sound.md` s11, Lessons).
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 

@@ -37,6 +37,17 @@ DEFAULT_LANGUAGE = 'en-us'
 # -100 to 100. speech-dispatcher's own default is the loudest, 100.
 DEFAULT_VOLUME = 100
 
+
+def speechd_volume(share: float) -> int:
+    """speech-dispatcher's -100 to 100 for `share` of full, 0 to 1.
+
+    The inverse of the node's (speech_volume + 100) / 200 for Piper, so the
+    node can hand both voices one number. Taken as a straight line, as the
+    node already took it; how loud espeak is at each step: not measured.
+    """
+    share = max(0.0, min(1.0, float(share)))
+    return int(round(share * 200 - 100))
+
 # --- Piper ---
 ESPEAK = 'espeak'
 # Public domain (LJ Speech), trained from scratch: no licence to register.
@@ -143,6 +154,17 @@ class SystemVoice:
     def poll(self) -> list[str]:
         return []
 
+    def set_gain(self, share: float) -> None:
+        """The station's volume moved (sound/volume.py): `share` of full, 0 to 1.
+
+        speech-dispatcher takes it for the next page, not the one being read.
+        """
+        self._volume = speechd_volume(share)
+        try:
+            self._client.set_volume(self._volume)
+        except (self._speechd.SSIPError, OSError):
+            pass        # the next say() connects afresh, at the new volume
+
     def stop(self) -> None:
         with self._lock:
             self._number += 1
@@ -235,6 +257,13 @@ class PiperVoice:
                 self._busy = False
                 self.dead = True
             raise RuntimeError(f'the Piper helper is gone ({error})')
+
+    def set_gain(self, share: float) -> None:
+        """The station's volume moved (sound/volume.py): `share` of full, 0 to 1.
+
+        The pipeline's own gain, so it takes at once, mid-sentence.
+        """
+        self._gain.set_property('volume', max(0.0, float(share)))
 
     def stop(self) -> None:
         with self._lock:

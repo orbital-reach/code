@@ -1762,6 +1762,31 @@ Rejected: playing it once (a short fanfare would suit it better) - the
 operator's choice; it would need the node to be told a second thing about
 the song, so a message rather than a path (invariant 2).
 
+**Amended 2026-11-11, later: one Volume slider over all of it.** The user:
+"can we add a slider in the controls gui that controls volume of the gui?"
+
+- **In CONTROLS, beside the flashlight's slider**, held where it is left
+  like that one, and never on `/joy`. 100% is the station as it sounded
+  before; at 0 it reads OFF.
+- **A gain on the station's own levels, never the machine's output.**
+  `/station/sound/volume` (`std_msgs/Float32`, latched) multiplies every
+  gain the node already keeps inside its pipelines: the music's (ducked or
+  not), the voice's, each object's sound and the static. The desktop's
+  volume is untouched, and stays the ceiling.
+- **The gain is the position cubed**, the desktop's own curve (`sound.md`
+  s11 has the reading it was checked against).
+- **Kept** in `~/.config/arm_station/volume` once the slider has been
+  still for half a second, and read by the node too as it starts, so a
+  song never begins at 100% while the latched level is on its way.
+
+Rejected: `wpctl set-volume @DEFAULT_AUDIO_SINK@` from the node, which
+`control-panel.md` s3 had planned for the panel's Pot 1. It would move the
+desktop's own volume, and every other program's sound with it; and whether
+the panel's speakers follow it is not known, where the copy they play is
+measured to be taken before the mute (`sound.md` s8). The pipeline gain
+reaches them by construction (not listened to). Overturned if the station
+must be louder than the desktop's setting allows.
+
 ### D-034 · A finished mission calls the teacher; Lunar Lander while the students wait
 *2026-10-13*
 

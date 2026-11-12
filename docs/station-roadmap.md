@@ -2719,7 +2719,7 @@ The station features it needs (each useful on its own):
 - [ ] The mission's start and stop on a typed topic (display 2): from the
   press of START MISSION to MISSION ACCOMPLISHED or back to the list
 - [ ] The gripper's speed in mm/s, worked out from TF (display 3)
-- [ ] The output volume, through the `sound` node
+- [ ] The output volume, through the `sound` node. Since 2026-11-11 that is the on-screen Volume slider, which Pot 1 moves (`control-panel.md` s3)
 - [ ] The door freezing the real arm, under its own name, not "enclosure";
   works even when the panel is ignored; DOOR SENSOR OFF behind the PIN for
   a broken sensor
@@ -3000,7 +3000,7 @@ The host's output muted, its copy still carried the station's music (RMS
 - [ ] Step 6: `ssh_user` and `[speaker]` in the OptiPlex's `panel.toml`, heard from the icon
 - [ ] The Pi 1 playing and reading the panel at once (`panel_sender.py`'s scans a second, with and without)
 - [ ] The two clocks measured, and no clicks heard
-- [ ] Whether the host's volume reaches the panel's speakers (decides the panel's Pot 1)
+- [ ] Whether the host's volume reaches the panel's speakers. It no longer decides the panel's Pot 1, which moves the station's own Volume slider (2026-11-11)
 
 ## The enclosure door · `BUILT 2026-11-06` (D-061), shown, not acted on
 
@@ -3277,6 +3277,20 @@ connecting MISSION ACCOMPLISHED to the sound (1).
 - [x] Model, store, editor row, director, station wiring, seeds at 7, tests
 - [ ] Built into `install/` (the icon runs that)
 - [ ] Heard on the station: a finish song taking over at MISSION ACCOMPLISHED, and the between-missions song back after
+
+## The Volume slider · `BUILT 2026-11-11` (D-033, amended), not yet heard
+
+A Volume slider in CONTROLS, beside the flashlight's, turns down
+everything the station plays (music, voice, objects' sounds) and nothing
+else; 100% is the station as before, and it is remembered across
+restarts. `docs/sound.md` s11 has where it lives, the listening check and
+the evidence: 2834 passed, `test_volume.py` 45 of them, and seven breaks
+in a scratch copy each caught.
+
+- [x] `sound/volume.py`, the node's gain on every level, the slider, the station's wiring, tests
+- [ ] Built into `install/` (the icon runs that)
+- [ ] Heard on the station, and on the panel's speakers once they run (`sound.md` s11, "By ear")
+- [ ] The panel's Pot 1 moving it (`control-panel.md` s3)
 
 ## Open questions, not blocking P0/P1
 
