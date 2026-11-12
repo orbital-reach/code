@@ -160,14 +160,15 @@ def test_contact_detection_is_on_by_default():
 
 
 def test_a_rest_contact_is_published_and_said_in_red(mod):
-    """Two reads 4 deg short on joint 2: CONTACT, why rest, no hold."""
+    """Two reads with joint 2 held 2 deg up: CONTACT, why rest, no hold."""
+    from arm_hardware.contact_detector import REST_SAG_DEG
     node, rec = _rest_bridge(mod)
-    node.check_rest(_off(2, -4.0))
+    node.check_rest(_off(2, 2.0))
     assert rec.msgs == []
-    node.check_rest(_off(2, -4.0))
+    node.check_rest(_off(2, 2.0))
     (msg,) = rec.msgs
     assert (msg.level, msg.joint, msg.why) == ('CONTACT', 'joint2', 'rest')
-    assert msg.gap == pytest.approx(math.radians(4.0))
+    assert msg.gap == pytest.approx(math.radians(2.0 - REST_SAG_DEG[2]))
     assert list(msg.hold_name) == []
     assert rec.lines[-1][0] == 'error' and 'rest check' in rec.lines[-1][1]
 

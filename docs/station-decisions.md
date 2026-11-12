@@ -4085,6 +4085,24 @@ firm push on joint 1 that its current does not show, which would call for
 a gap rule set from such a recording. `docs/mycobot-hardware.md` s14,
 "Joint 1's gap test off".
 
+**Amended 2026-11-11: the rest check measures from where each joint
+usually rests.** The user, after the stuck-HARD fix: "even when i run the
+arm into something and release controls, it still doesnt register
+collision". Joints 2, 3 and 4 rest about 1-2 deg below where they were
+sent under the arm's weight, so a press from below had to cancel that sag
+before the old 3 deg counted: 3 of 9 presses on a book were seen.
+
+- **Each joint's gap is taken from its usual rest offset** (the medians
+  of 97 untouched rests, `REST_SAG_DEG`); CONTACT over 2.0 deg, HARD
+  over 6.0 as before. Replayed: 9 of 9 presses; of the 97 rests, only
+  one that ran on into the head pressed by hand, and fired there.
+
+Rejected: a one-sided rule on joint 2 (above its command is a push): the
+offsets give the same for these poses and cover the other joints.
+Limit: measured only with the arm leaning forward. What would overturn
+it: false rest CONTACTs in another pose, which point at a gravity model.
+`docs/mycobot-hardware.md` s14, "Measured from where it usually rests".
+
 ### D-067 · A BNO055 motion sensor on the flashlight's ESP32, drawn in the ARM SHAKE view
 *2026-11-10. Built and tested against the fake board; the firmware compiles. Flashed 2026-11-10 and read on the bench; built into `install/` 2026-11-11. Not yet seen in the station or on the arm. `docs/flashlight.md` s12.*
 

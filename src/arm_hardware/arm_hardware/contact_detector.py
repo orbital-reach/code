@@ -112,14 +112,23 @@ MAX_POLL_GAP_MS = 500.0
 Change = collections.namedtuple(
     'Change', 'ms level servo why current gap_deg')
 
-# The rest check's limits, degrees from where the joint was sent, per joint
-# 1-6: (CONTACT, HARD). ESTIMATED 2026-11-10, to be set from the arm. What
-# they have to clear: with the stiction lead, a joint comes to rest within
-# 0.05-0.2 deg of its goal (joint 1, measured 2026-10-07, mycobot_bridge's
-# LEAD_DEG); joint 2 has been read 1.5 deg below where it was sent after a
-# drive, and joint 3 1 deg (docs/flashlight.md s11, Lessons, 2026-11-10).
-# HARD at twice CONTACT, as D-036's gaps are.
-REST_LIMITS = {joint: (3.0, 6.0) for joint in range(1, 7)}
+# Where each joint usually comes to rest against where it was sent, degrees,
+# read minus sent, joints 1-6: the median over 97 rests with nothing
+# touched, in four recordings on the real arm, 2026-11-11
+# (docs/mycobot-hardware.md s14, "Measured from where it usually rests").
+# Joints 2, 3 and 4 hang below their goals under the arm's weight (joint 2:
+# -1.02 to -2.43 deg in every one of the 97). A push from below lifts them
+# past it, so a gap measured from zero had to cancel the sag before it
+# counted: the nine rests pressed on a book read +0.91 to +4.53 deg on
+# joint 2, every one under the old limit of 3. Every rest measured had
+# joint 2 sent between -18 and -89 deg; a pose leaning the other way, where
+# gravity turns joint 2 the other way, is not measured.
+REST_SAG_DEG = {1: 0.29, 2: -1.85, 3: -1.04, 4: -1.80, 5: 0.61, 6: -0.15}
+# The rest check's limits, degrees from where the joint usually rests, per
+# joint 1-6: (CONTACT, HARD). CONTACT from the same rests: none of the 97 was
+# more than 1.49 deg off on any joint, and each of the nine presses at least
+# 2.76 on joint 2. HARD stays where D-066 put it, ESTIMATED.
+REST_LIMITS = {joint: (2.0, 6.0) for joint in range(1, 7)}
 # Rest reads in a row before a level counts, and to let it go: the bridge
 # reads at 15 Hz at rest, so two is 0.07 s. ESTIMATED: whether get_angles
 # sends single-reading glitches, as the bus does, is not known.
@@ -139,9 +148,10 @@ class RestCheck:
     close to where it was sent again.
     """
 
-    def __init__(self, limits=None, reads=REST_READS):
-        """Limits per joint, 1-6, as REST_LIMITS."""
+    def __init__(self, limits=None, reads=REST_READS, sag=None):
+        """Limits per joint, 1-6, as REST_LIMITS; usual rest offsets as REST_SAG_DEG."""
         self.limits = dict(REST_LIMITS if limits is None else limits)
+        self.sag = dict(REST_SAG_DEG if sag is None else sag)
         self.reads = reads
         self.level = NONE
         self.streak = {CONTACT: 0, HARD: 0}
@@ -171,7 +181,7 @@ class RestCheck:
         for joint, (read, goal) in enumerate(zip(measured, sent), start=1):
             if joint not in self.limits:
                 continue
-            gap = abs(read - goal)
+            gap = abs(read - goal - self.sag.get(joint, 0.0))
             if gap > worst[0]:
                 worst = (gap, joint)
             for i, level in enumerate((CONTACT, HARD)):

@@ -1401,7 +1401,7 @@ class MycobotBridge(Node):
             gap, joint = self.rest.take_largest()
             if joint is not None:
                 self.get_logger().info(
-                    'rest check: furthest from where it was sent, %s by '
+                    'rest check: furthest from where it usually rests, %s by '
                     '%.2f deg' % (self.joint_names[joint - 1], gap))
         self.reads = self.writes = 0
         self.last_report = now
@@ -1417,10 +1417,10 @@ class MycobotBridge(Node):
         self.set_contact('rest', change.level, change,
                          {i + 1: d for i, d in enumerate(degrees)})
         if change.level == NONE:
-            self.get_logger().info('the arm is where it was sent again '
+            self.get_logger().info('the arm rests where it usually does again '
                                    '(the rest check)')
             return
-        what = '%s %.1f deg from where it was sent' % (
+        what = '%s %.1f deg from where it usually rests' % (
             self.joint_names[change.servo - 1], change.gap_deg)
         if change.level == CONTACT:
             self.get_logger().error(

@@ -391,10 +391,31 @@ def _off(joint, by):
 
 
 def test_rest_within_its_limits_says_nothing(cd):
-    """2.9 deg off on joint 2, read after read: inside CONTACT's 3."""
+    """
+    The arm's usual sag at rest, read after read: nothing.
+
+    Joint 2 2.43 deg below where it was sent, the deepest of the 97 rests
+    with nothing touched on 2026-11-11, and joint 4 2.19, its deepest.
+    """
     rest = cd.RestCheck()
-    assert [rest.feed(i, _off(2, -2.9), SENT6) for i in range(10)] == \
-        [None] * 10
+    sagging = _off(2, -2.43)
+    sagging[3] -= 2.19
+    assert [rest.feed(i, sagging, SENT6) for i in range(10)] == [None] * 10
+
+
+def test_a_press_from_below_is_contact(cd):
+    """
+    Joint 2 held up 1.14 deg above where it was sent: CONTACT.
+
+    A press on a book, held, 2026-11-11 (run3, 23:38:35). Measured from
+    zero it was inside the old limit of 3 deg and went unseen; joint 2
+    usually rests 1.85 deg below where it was sent, so it is 2.99 off.
+    """
+    rest = cd.RestCheck()
+    rest.feed(0, _off(2, 1.14), SENT6)
+    c = rest.feed(1, _off(2, 1.14), SENT6)
+    assert (c.level, c.servo, c.why) == (cd.CONTACT, 2, 'rest')
+    assert c.gap_deg == pytest.approx(1.14 - cd.REST_SAG_DEG[2])
 
 
 def test_one_rest_read_over_decides_nothing(cd):
@@ -412,7 +433,7 @@ def test_rest_reads_over_make_contact_on_that_joint(cd):
     rest.feed(0, _off(3, -4.0), SENT6)
     c = rest.feed(1, _off(3, -4.0), SENT6)
     assert (c.level, c.servo, c.why, c.current) == (cd.CONTACT, 3, 'rest', 0)
-    assert c.gap_deg == pytest.approx(4.0)
+    assert c.gap_deg == pytest.approx(4.0 + cd.REST_SAG_DEG[3])
 
 
 def test_rest_hard_and_its_clearing(cd):
@@ -444,8 +465,8 @@ def test_a_command_lets_a_rest_contact_go_but_not_a_hard(cd):
 def test_rest_reports_its_largest_gap_and_forgets_it(cd):
     """What a live test reads back: the furthest, and which joint."""
     rest = cd.RestCheck()
-    rest.feed(0, _off(4, 1.5), SENT6)
-    rest.feed(1, _off(2, -2.5), SENT6)
+    rest.feed(0, _off(4, -1.5), SENT6)
+    rest.feed(1, _off(2, 1.0), SENT6)
     gap, joint = rest.take_largest()
-    assert joint == 2 and gap == pytest.approx(2.5)
+    assert joint == 2 and gap == pytest.approx(1.0 - cd.REST_SAG_DEG[2])
     assert rest.take_largest() == (0.0, None)

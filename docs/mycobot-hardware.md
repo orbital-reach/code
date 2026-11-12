@@ -4340,3 +4340,54 @@ rest check still reads it at rest.
 with the old condition put back into a copy of the module handed to the
 test, it fails. **Not done:** built into `install/`; the running station
 keeps its stuck HARD until it is restarted.
+
+### Measured from where it usually rests (2026-11-11)
+
+The user, with the stuck-HARD fix built: "the collision detection downward
+still doesnt work... when it hits the gorund, i can see joints getting
+forced to move to anglesthey were not commanded do", then "even when i run
+the arm into something and release controls, it still doesnt register
+collision".
+
+- **The log**, the session from 23:55:26: no CONTACT; the rest check's
+  furthest per 5 s, 2.11-2.28 deg, joint 2 each time; joint 2 unreadable
+  on the bus from 23:55:31.
+- **Why.** At rest joints 2, 3 and 4 hang below where they were sent,
+  under the arm's weight. Over 97 rests with nothing touched, in the four
+  IMU recordings (`~/imu_runs/run1`, `base1`, `run2`, `run3`,
+  `docs/flashlight.md` s12), read minus sent: joint 2 -1.02 to -2.43 deg
+  (median -1.85), joint 3 -0.19 to -1.58 (-1.04), joint 4 -1.23 to -2.19
+  (-1.80). Resting pressed on a book, joint 2 read +0.91 to +4.53 deg
+  above where it was sent, 9 rests: a press from below lifts the joint
+  through its sag first, and the old test, the size of read minus sent
+  over 3 deg, saw 3 of the 9.
+- **Changed** (`contact_detector.REST_SAG_DEG`): each joint's gap is
+  measured from where it usually rests, the medians of those 97 for all
+  six joints; CONTACT over 2.0 deg, HARD over 6.0 as before. On each
+  rest's first read, no ordinary rest was more than 1.49 deg off on any
+  joint, and every press at least 2.76 on joint 2.
+- **Replayed through `RestCheck`**, every read of every rest: the presses
+  9 of 9 (7 CONTACT, 2 HARD); the old rule 3. One more rest fired: it
+  began in `drive down` and ran 68 s into `push head`, where it fired on
+  joint 4 (2.05-2.84 deg) with the head pressed by hand: a contact. None
+  of the other 96. The first rest of each recording was left out: in three
+  of the four the recorder started at rest, so there was no sent pose.
+- **Tests**, from `src/`, snap env stripped: `arm_hardware` 368 passed,
+  1 skipped, with its linters; the new `test_a_press_from_below_is_contact`
+  (run3's held press at 23:38:35, +1.14 deg), and three tests rewritten to
+  the new measure. Negative control: zero offsets and the old 3 deg put
+  back into a copy of the module: the new test fails.
+- **Limits.** Every rest measured had joint 2 sent between -18 and -89 deg,
+  the arm leaning forward; leaning the other way, gravity turns joint 2
+  the other way, not measured (a gravity model from the description's
+  masses would cover it: the chain used here had none). The two hardest
+  presses (6.31 and 6.38 deg from the usual rest) are HARD now, and teleop
+  stops for them.
+
+**Lesson: a threshold from zero ignored a baseline the code's own comment
+named.** D-066's comment on `REST_LIMITS` said "joint 2 has been read 1.5
+deg below where it was sent after a drive", and the limit was still the
+size of the gap from zero. A push that lifts a joint against gravity has
+to cancel that first. And a summary taken from each rest's first read
+(1.49 deg at most) did not show what the replay of every read did; label
+an event by when it fired, not by when its stretch began.
