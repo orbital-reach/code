@@ -1,4 +1,5 @@
-"""How long does a 3D picture drawn with Qt's ordinary painter take? No OpenGL.
+"""
+Time a 3D picture drawn with Qt's ordinary painter. No OpenGL.
 
 Flat-shaded triangles: numpy turns and projects them, culls the back faces,
 sorts far to near, and QPainter fills each one into a QImage. Prints ms per
@@ -15,7 +16,7 @@ from PyQt5.QtWidgets import QApplication
 
 
 def sphere(rows, cols, radius, centre):
-    """A UV sphere's vertices and triangles."""
+    """Return a UV sphere's vertices and triangles."""
     v = []
     for i in range(rows + 1):
         th = math.pi * i / rows
@@ -38,14 +39,14 @@ def sphere(rows, cols, radius, centre):
 
 
 def scene(n_triangles):
-    """Spheres side by side until there are about n_triangles."""
+    """Put spheres side by side until there are about n_triangles."""
     verts, faces, base = [], [], 0
     rows, cols = 10, 16          # 320 triangles each
     k = max(1, round(n_triangles / (2 * rows * cols)))
     for s in range(k):
         ang = 2 * math.pi * s / k
-        v, f = sphere(rows, cols, 0.05, (0.2 * math.cos(ang), 0.2 * math.sin(ang),
-                                          0.05 + 0.25 * s / k))
+        centre = (0.2 * math.cos(ang), 0.2 * math.sin(ang), 0.05 + 0.25 * s / k)
+        v, f = sphere(rows, cols, 0.05, centre)
         verts.append(v)
         faces.append(f + base)
         base += len(v)

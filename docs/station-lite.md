@@ -1,10 +1,12 @@
 # Station Lite: the station on school laptops, all simulated
 
-> **STATUS: FORWARD-LOOKING INTENT, except section 6, which is EMPIRICAL
-> (2026-11-12, the OptiPlex).** Designed with the user on 2026-11-12
-> (D-069). Nothing here has run on Windows, and no school laptop has been
-> seen. Section 7 says what is built; when a step has been run, say so
-> there and in this banner, with the date and what was seen.
+> **STATUS: FORWARD-LOOKING INTENT, except sections 6 and 9, which are
+> EMPIRICAL (2026-11-12, the OptiPlex).** Designed with the user on
+> 2026-11-12 (D-069). **Built so far: the numpy PyKDL**, the first part of
+> step 1 (section 7), checked against the real PyKDL here. Nothing has run
+> on Windows, and no school laptop has been seen. Section 7 says what is
+> built; when a step has been run, say so there and in this banner, with
+> the date and what was seen.
 
 ## 1. What was asked
 
@@ -22,6 +24,9 @@ The user's rules, in the order they were given:
 - "lets assume/require that a computer that uses our software has an 8gb
   of ram (but we still want to make this program as lightweight as
   possible)"
+- "dont forget this new "lite" program should be indepent in its operation
+  from the original" (the same day, while the first code was being
+  written). How that is read: "Independent of the station", in section 2.
 
 No school laptop can be borrowed yet, so nothing below may depend on
 testing on one. A first plan, a web page, was turned down by the first
@@ -55,6 +60,32 @@ Why this and not a rewrite: a student who has used Lite then knows the
 station's controls, and a fix or a new mission on the station reaches Lite
 without being written twice. Section 6 has the counts that make it
 practical.
+
+### Independent of the station
+
+The user's rule, as this session read it (the user said no more than the
+sentence in section 1): Lite shares the station's source in this repo, and
+nothing else. Running, the two know nothing of each other.
+
+- **Lite needs nothing of the station's to run**: no ROS, no trailer, no
+  network. The packaged program carries its own copy of the station code
+  it uses, as that code was when that Lite was built.
+- **Lite cannot reach the real arm.** Its stand-in for ROS (not built
+  yet) is to open no socket, so that nothing Lite publishes leaves its
+  process and there is no `/joy` it could put on the station's graph. To
+  be shown by asking the machine (section 5), not by this sentence.
+- **Lite keeps its own files.** Its missions, settings and PIN go in a
+  folder of its own, never the station's `~/.local/share/arm_station` or
+  `~/.config/arm_station`, so that on a machine with both (the OptiPlex,
+  while Lite is developed) neither changes the other's. Not built yet:
+  step 1's launcher is where it is done.
+- **The station never loads Lite.** `lite/` is not a ROS package, is not
+  installed, and is on no path the station uses. `lite/standins` holds
+  modules named `rclpy` and `PyKDL` on purpose, which is why it must never
+  be on the station's path.
+
+If the rule meant more, that Lite should not share the station's source
+either, the picture above becomes a second program and D-069 changes.
 
 ## 3. What replaces what
 
@@ -178,8 +209,50 @@ depth, with no depth buffer, can draw two touching parts in the wrong
 order for a moment (a block between the jaws). A view on the graphics
 card can be added later as an option; nothing else would change.
 
-**Not measured:** the station GUI's own memory (it was not running), and
-the numpy arm maths' speed.
+**The numpy PyKDL beside the real one** (`lite/station_lite/kdl.py`;
+PyKDL 1.5.1). The same IK problems in both, of the size teleop asks for
+every tick: 300 goals about a hundredth of a radian away, on the adaptive
+gripper's chain, with teleop's weights (1 1 1 0.01 0.01 0.01) and its
+`ik_eps`, 1e-10.
+
+```bash
+env -i HOME="$HOME" PATH=/usr/bin:/bin taskset -c 0 python3 lite/tools/kdl_bench.py
+```
+
+| | Ours | PyKDL |
+|---|---|---|
+| One IK solve | 1.87 ms, and 1.80 ms in a second run | 0.131 ms, both runs |
+| Steps a solve | 18.1 | PyKDL does not say |
+| One forward kinematics | 20.0 and 19.5 us | 1.0 us |
+
+All 300 return codes were the same, and where both solved, the joint
+values were within 1.28e-12 rad. So ours gives PyKDL's answers and takes
+about 14 times as long (14.3 and 13.7). At teleop's 50 ticks a second,
+one solve a tick would be about 9% of one of this machine's cores, where
+PyKDL's is under 1%: arithmetic on the row above, not a measurement of
+teleop. **Not measured:** how many solves teleop makes a tick, and so
+what a held stick costs. That waits for teleop running on the stand-ins.
+
+The first version did each small matrix product with its own numpy call
+and took 6.3 ms a solve (a scratch script, one run, problems of the same
+kind). What brought it down is in `_Compiled`'s docstring: everything that
+does not depend on the joint values is multiplied out once a chain. What
+is left is about 100 us a step, in five parts of 17 to 22% each (cProfile,
+one run): the chain's frames, the Jacobian, the pose error, numpy's SVD,
+and the loop's own arithmetic.
+
+How it is checked: `lite/tests_against_real/test_kdl.py` runs each call
+in both libraries, 31 tests. Over that file's own problems: 1,200
+teleop-sized solves on the five tools' chains, every return code the same
+and joint values within 4.5e-12 rad; 800 solves from anywhere to anywhere,
+the same ones solved (584) and the same ones given up on, 4 of them with
+the other of the two giving-up codes (-100 and -101); 300 out of reach,
+given up on by both. Each of eleven ways of breaking a copy of the module
+(the blind spot taken out of `Norm`, the IK's first damping 1 for 10, one
+Jacobian row's sign, and eight more) failed at least one of those tests;
+the unbroken copy passed all 31, and Lite's own 5.
+
+**Not measured:** the station GUI's own memory (it was not running).
 
 ## 7. Steps, and what is built
 
@@ -187,7 +260,9 @@ Steps 1 to 3 need no Windows machine.
 
 1. **The stand-ins, on the OptiPlex.** `rclpy` and the messages, the numpy
    PyKDL, the screen arm. Done when the station's GUI flies the arm with
-   no ROS on the path. *Not started.*
+   no ROS on the path. *In progress. Built and checked, 2026-11-12: the
+   numpy PyKDL (section 6), and each tool's description as a plain URDF.
+   Not started: `rclpy` and the messages, the screen arm.*
 2. **The drawn ARM VIEW and scenes, on the OptiPlex.** Done when Block
    Tower Training can be finished. *Not started.*
 3. **The laptop layout,** and the hardware-only controls hidden. *Not
@@ -206,13 +281,73 @@ the station to the laptops.
 `package.xml`, and a `COLCON_IGNORE` so that `colcon build` never looks in
 it. The station's packages are imported from `src/`, not copied.
 
+- `lite/station_lite/` is Lite's own code. So far `kdl.py`, the numpy
+  PyKDL.
 - `lite/standins/` goes FIRST on Lite's `sys.path`, and never on the
   station's: its modules are named `rclpy`, `PyKDL` and so on, on purpose.
-- `lite/tools/` holds what is run by hand: `draw_bench.py` (section 6).
+  `PyKDL.py` there only re-exports `station_lite.kdl`.
+- `lite/data/urdf/` holds the arm's description for each tool, expanded
+  ahead by `lite/tools/expand_urdf.py`. That one is run with ROS sourced,
+  and with `--check` it writes nothing and says which files are out of
+  date.
+- `lite/tools/` holds what is run by hand: `draw_bench.py` and
+  `kdl_bench.py` (section 6), and `expand_urdf.py`.
+- `lite/tests/` is what a school laptop could run too.
+  `lite/tests_against_real/` compares a stand-in with the real library, so
+  it needs the station host. Both from a shell with no ROS in it:
+
+  ```bash
+  env -i HOME="$HOME" PATH=/usr/bin:/bin QT_QPA_PLATFORM=offscreen python3 -m pytest lite/tests
+  env -i HOME="$HOME" PATH=/usr/bin:/bin python3 -m pytest lite/tests_against_real
+  ```
 
 `.gitignore` ignores any folder named `build`, `bin` or `lib`, at any
 depth: do not name one so under `lite/`.
 
 ## 9. Lessons
 
-None yet.
+### 2026-11-12, the numpy PyKDL
+
+**PyKDL has habits nobody would guess, and teleop was tuned on them.**
+Found by running each call in both libraries, not by reading:
+
+- `Vector.Norm()` is 0 for a vector whose x is its largest part and under
+  1e-6: `Vector(9e-7, 0, 0).Norm()` is 0.0, where
+  `Vector(0, 9e-7, 0).Norm()` is 9e-07. `Normalize()` makes the first one
+  (1, 0, 0) and returns 0.
+- `==` on a Vector, Rotation, Frame or JntArray means within 1e-6, part by
+  part. Two vectors half a millionth apart are equal.
+- `Rotation.GetRot()` read a turn of 1e-7 rad as none (one of 9.9e-7 was
+  seen), and a turn 1e-7 short of half a turn as exactly half. Its test is
+  that the matrix's three off-diagonal differences are all under 1e-6.
+- `ChainFkSolverPos_recursive.JntToCart`, given a list of Frames, returns
+  0 and fills none of them.
+- A pickled Rotation came back 1.4e-17 off in one entry, and
+  `Frame()[3, 3]` is an IndexError.
+
+The stand-in has the first three, and `Frame()[3, 3]`'s error, on
+purpose, with a test for each. It refuses a list of Frames with a
+TypeError, where PyKDL fills none in silence, and its pickles are exact.
+
+**A comparison test hit CLAUDE.md's own PyKDL trap.** The first run of the
+far-goal IK test said our answer missed its goal by 0.31. Ours was right.
+The test kept each tool's real solver for a later check and let that
+tool's chain go when its loop moved on, and a PyKDL solver whose chain has
+been collected answers wrongly with no error (the trap table, "A PyKDL
+solver outlives the chain it was built on"). With the chain kept beside
+its solver, the same test passed. The numpy solver holds its own chain.
+
+**A number in a test's comment is a claim too.** Two comments in the new
+test file quoted an exploring script's numbers, "4e-11 rad at worst" and
+"4 in 1200 on one tool's chain", over a test that runs other problems.
+That test's own, measured: 4.5e-12 over 1,200, and 4 in 800 over five
+chains. Corrected before the commit.
+
+**Fewer numpy calls, not faster ones.** The first solver, a numpy call for
+each 3x3 product, took 6.3 ms a solve; the same arithmetic in far fewer
+calls takes 1.8 ms (section 6). `Vector` and `Rotation` are plain Python
+floats for the same reason, which was not measured on its own.
+
+**`xacro` writes this machine's path into its first comment.**
+`expand_urdf.py` leaves that comment out, and refuses a result that still
+holds the workspace's path, so the URDF files are the same wherever made.
