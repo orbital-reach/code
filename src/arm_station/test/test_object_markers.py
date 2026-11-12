@@ -92,3 +92,23 @@ def test_the_arm_view_draws_the_topic():
     (objects_display,) = [d for d in displays if d.get('Name') == 'Objects']
     assert objects_display['Topic']['Value'] == om.OBJECTS_MARKERS_TOPIC
     assert objects_display['Enabled'] is True
+
+
+def test_every_text_marker_gives_its_space_width():
+    """
+    Without scale.x, RViz draws each space as wide as a letter A 1 m tall.
+
+    On the station, "tag 501" showed as "tag" alone, far from its box, with
+    "501" off the view: the user's "random words floating around"
+    (2026-11-11).
+    """
+    from types import SimpleNamespace
+    scene = objects(an_object(), an_object('pad', 'place'))
+    plan = [SimpleNamespace(object='red_block', action='pick_up'),
+            SimpleNamespace(object='pad', action='put_down')]
+    markers = om.object_markers(scene).markers + om.waypoint_markers(scene, plan)
+    texts = [m for m in markers if m.type == Marker.TEXT_VIEW_FACING]
+    assert len(texts) == 4, len(texts)
+    for m in texts:
+        assert m.scale.x == pytest.approx(om.LABEL_SPACE)
+    assert 0.0 < om.LABEL_SPACE < om.LABEL_HEIGHT

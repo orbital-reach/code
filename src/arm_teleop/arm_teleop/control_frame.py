@@ -183,6 +183,11 @@ SHAFT_DIAMETER = 0.02            # m
 HEAD_DIAMETER = 0.045            # m
 LABEL_HEIGHT = 0.29              # m above the frame origin: clear of the up arrow
 LABEL_SIZE = 0.022               # m of text height
+# The label's space width, in scale.x. Left at 0, RViz keeps the one it set
+# when it first drew the marker, as wide as a letter A 1 m tall, and the
+# label's words land far apart and mostly off the view (2026-10-13, fixed
+# 2026-11-11; station-gui-testing.md s4). 0.4 of the height, chosen by eye.
+LABEL_SPACE = 0.4 * LABEL_SIZE   # m
 
 
 def heading(frame):
@@ -535,6 +540,7 @@ def frame_markers(frame_id, ns, label):
     text.frame_locked = True
     text.pose.position.z = LABEL_HEIGHT
     text.pose.orientation.w = 1.0
+    text.scale.x = LABEL_SPACE
     text.scale.z = LABEL_SIZE
     text.color.r = text.color.g = text.color.b = 0.95
     text.color.a = 0.95

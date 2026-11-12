@@ -1017,6 +1017,25 @@ words off screen. So a missing word in RViz text is not missing from the
 message: `ros2 topic echo` the marker before chasing it. Not investigated
 further, and not fixed.
 
+**Cause and fix, 2026-11-11: set `scale.x` on every text marker.** The user
+saw it as "random words floating around in the 3d view": in an `xwd` of the
+station's ARM VIEW, `tag 501` showed as `tag` alone, far left of its box,
+and `HEAD   gripper` as `gripper`, far right of the arm. In rviz 14.1.23's
+source (the installed version), `TextViewFacingMarker` builds its
+`MovableText` from the text alone, so at the default letter height of 1.0,
+and the constructor fixes the space width then: `getGlyphAspectRatio('A') *
+char_height_ * effective_char_height_factor`. `setCharacterHeight(scale.z)`
+leaves it alone. Only `scale.x`, when it is not 0, sets it
+(`setSpaceWidth`), and every label here left it at 0. A newline is not
+affected: its line advance uses the current height, plus a fixed 0.01 m.
+`object_markers.py` (labels and PATH's waypoint numbers), `control_frame.py`
+and `joint_edit_markers.py` now set `scale.x` to 0.4 of the letter height.
+That share was chosen by eye: a probe drew `tag 501 red block` at 0, 0.25,
+0.4 and 0.6 for 3 s in the operator's ARM VIEW (642x281 px). At 0 it showed
+`red` alone, off to the right; the other three drew whole lines. Any new
+text marker needs `scale.x` too. The 2026-10-13 note above sat a month
+unexplained, and two reads of RViz's source on GitHub answered it.
+
 ### A URDF cannot be passed as `-p` on the command line
 
 ```

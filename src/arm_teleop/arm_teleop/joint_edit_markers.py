@@ -336,6 +336,9 @@ class JointEditMarkers(Node):
         label.type = Marker.TEXT_VIEW_FACING
         label.text = self.joint_names[index]
         label.scale.z = LABEL_HEIGHT_SELECTED if selected else LABEL_HEIGHT
+        # Its space width (control_frame.LABEL_SPACE says why): joint names
+        # have no spaces today, and a label that gains one stays readable.
+        label.scale.x = 0.4 * label.scale.z
         label.pose.orientation.w = 1.0
         (label.color.r, label.color.g,
          label.color.b, label.color.a) = GREEN if selected else WHITE

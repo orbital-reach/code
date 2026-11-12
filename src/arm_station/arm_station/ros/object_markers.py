@@ -29,6 +29,11 @@ OBJECTS_TOPIC = '/objects'
 OBJECTS_MARKERS_TOPIC = '/station/objects/markers'
 QUIET_S = 2.0
 LABEL_HEIGHT = 0.018
+# A text marker's space width, in scale.x. Left at 0, RViz keeps the one it
+# set when it first drew the marker, as wide as a letter A 1 m tall, so a
+# label's words land far apart and mostly off the view (station-gui-testing.md
+# s4). 0.4 of the letter height was chosen by eye in the ARM VIEW, 2026-11-11.
+LABEL_SPACE = 0.4 * LABEL_HEIGHT
 LABEL_GAP = 0.02
 OBJECT_COLOUR = ColorRGBA(r=0.95, g=0.55, b=0.15, a=1.0)
 PLACE_COLOUR = ColorRGBA(r=0.55, g=0.6, b=0.7, a=0.6)
@@ -99,6 +104,7 @@ def object_markers(objects):
         label.pose.position.y = obj.pose.position.y
         label.pose.position.z = obj.pose.position.z + obj.size.z / 2.0 + LABEL_GAP
         label.pose.orientation.w = 1.0
+        label.scale.x = LABEL_SPACE
         label.scale.z = LABEL_HEIGHT
         label.color = LABEL_COLOUR
         out.markers.append(label)
@@ -148,6 +154,7 @@ def waypoint_markers(objects, waypoints):
         label.text = str(number)
         label.pose = Pose(position=Point(x=disc.pose.position.x, y=disc.pose.position.y,
                                          z=z + WAYPOINT_SIZE), orientation=disc.pose.orientation)
+        label.scale.x = LABEL_SPACE
         label.scale.z = LABEL_HEIGHT
         label.color = LABEL_COLOUR
         out += [disc, label]

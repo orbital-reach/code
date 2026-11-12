@@ -307,3 +307,8 @@ def test_the_triad_is_three_arrows_and_a_label_in_the_control_frame():
     assert forward.points[1].x == pytest.approx(cf.FORWARD_LENGTH)
     assert forward.points[1].y == 0.0 and forward.points[1].z == 0.0
     assert array.markers[-1].text == 'HEAD'
+    # Its space width: left at 0, RViz draws each space as wide as a letter
+    # A 1 m tall, and 'HEAD   gripper' showed as 'gripper', far off to one
+    # side (station-gui-testing.md s4, 2026-11-11).
+    assert array.markers[-1].scale.x == pytest.approx(cf.LABEL_SPACE)
+    assert 0.0 < cf.LABEL_SPACE < cf.LABEL_SIZE
