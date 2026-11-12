@@ -1317,3 +1317,53 @@ onto something soft and fixed; what was used was not recorded).
 Limits: one run; soft bumps, as the table asked; and phases are compared
 by their peaks, so a short bump competes with the ordinary motion around
 it in the same phase.
+
+### Commands predicting the IMU: a contact-free baseline (2026-11-11, `~/imu_runs/base1`)
+
+The user, not moving the sensor: "can we not do some sort of sensor fusion
+between encoder and imu accelerometer/gyro to detect collision? you have my
+permission to move the arm around". Approved as pasted text, the user
+watching; the station restarted twice before the go, and the run waited
+for its speed to read `fast` again.
+
+**The run** (22:44:50-22:48:57): a one-off script, kept out of the repo,
+published `/joy` as the on-screen controls do (axes only, every button 0,
+20 Hz) into the station's teleop, HEAD mode at FAST, the head pointing
+down: a check move up (the tool tip, from TF, rose 13.1 mm, so it went on),
+full stick up for 1.6 s (meant as 80 mm), then twice each HEAD move axis out and back at 0.25, 0.5
+and full stick, and head spin, tilt and yaw out and back at half and full;
+`imu_motion_record.py` listened. Tool tip 100.9 mm above `base_link` at the
+start, 108.3 at the end; no `/arm/contact` but its first latched NONE.
+Folded near its base, the arm made big joint moves for small tool moves
+(joint 3 by up to about 50 deg in one move), and the tool moved less than
+planned: its whole height range over the run was about 44 mm, and no
+sideways move went much past 25 mm of the 50 (both from the commanded
+joints). Teleop's
+joint speed caps at a folded pose very likely; not checked.
+
+**The model** (`scripts/imu_fusion_check.py BASE TEST`): each joint follows
+its command after a delay L through a first-order lag tau, fitted on the
+contact-free run by the gyro's residual; the sensor's rotation in
+`ee_mount` by Kabsch on angular velocities. Then, in the sensor's frame:
+gyro residual, acceleration residual (against the second derivative of
+`ee_mount`'s position), and a speed-change residual (their difference
+integrated over 0.3 s, in the base frame).
+
+- **Two fits, both at the edge of their grid.** L 0-0.4 s by tau
+  0.05-0.3 s: L 0, tau 0.3, median gyro residual 3.23 deg/s. Tau widened
+  to 0.8 s: L 0.4, tau 0.8, 2.28, and worse on the operator's flying
+  (`drive fast` gyro residual peak 29.0 deg/s against 16.6).
+- **`bump down` is below ordinary flying on every residual, in both
+  fits**: second fit, gyro peak 11.2 deg/s against `drive` 21.9; acceleration
+  0.31 against 0.69 m/s^2; speed change 94 against 207 mm/s (first fit:
+  11.5 against 14.4, 0.33 against 0.70, 99 against 209).
+- **The sideways `bump` is not robust**: the first fit's gyro peak, 19.4,
+  topped every ordinary phase (16.6 at most); the second's, 21.3, did not
+  (29.0). Its 99th percentiles are raised in both (first fit 17.1 deg/s
+  against 9.7-11.3).
+- **Not subtracted:** an acceleration offset. `still` reads 0.14 m/s^2 in
+  this run (0.08 in `run1`), 42 mm/s of speed change over 0.3 s.
+
+**So far:** a soft downward bump leaves nothing in the head's IMU that
+ordinary flying does not, with or without the commands beside it. A firm
+one is not tested.
