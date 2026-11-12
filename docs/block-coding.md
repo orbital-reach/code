@@ -12,7 +12,9 @@
 > real TurboWarp with no window (9.3, second round), and the stick picture
 > became RViz's own 3D models (third round). **Not yet seen by a person:
 > the 3D picture and the starter project** (9.4). Never run on the real
-> arm, which it refuses.
+> arm, which it refuses. **Section 9.7 (D-068, 2026-11-11), what the say
+> block may say:** tested in a headless TurboWarp against a stand-in
+> bridge; not yet built into `install/` or seen on the station.
 
 ## 1. What was asked
 
@@ -423,7 +425,8 @@ is done.
 | the last thing added | its name, for the blocks above |
 | start the scene over | the mission's scene as its file has it: nothing added, nothing changed |
 | **Station** | |
-| say [Hello!] out loud | the station's voice reads it (the one LISTEN uses), and the block waits until it has |
+| say [Hello! v] out loud | one of the station's phrases, from its menu; anything else is refused (D-068, 9.7). The station's voice reads it (the one LISTEN uses), and the block waits until it has |
+| say my own words [Hello!] out loud | shown only while a grown-up has ticked "Let block code say typed words" in the mission list's Options (PIN); typed words, refused if they hold a rude word (9.7) |
 | arm ready? | true while a program may drive |
 | arm message | the last thing the arm said: "Moved 5.0 cm.", "The arm can't go there.", ... |
 | tool [forward/left/up] cm | where the tool point is from the base, signed (right and down are negative) |
@@ -1160,6 +1163,15 @@ which nobody has reported.
   the prompts still queued and never returns. And the red box is not
   always the Deny's: check `vm.runtime.targets` is not empty before taking
   a load as good.
+- **And it still talks to port 8000.** The blocks' WebSocket address is a
+  constant, `const URL = 'ws://localhost:8000'` in `arm_blocks.js`, and
+  `serve_file` serves the file unchanged. So a TurboWarp that loaded the
+  blocks from 8010 opens its connection to whatever holds 8000: the
+  operator's station when it runs, whose bridge takes one program at a
+  time and drops the one it had. Read from the code on 2026-11-11, not
+  seen happen. D-068's test (9.7) served a copy with every
+  `localhost:8000` turned into 8011, from a stand-in that asserted none
+  was left, and the project's `extensionURLs` the same.
 - **`a && cmd &` again.** `cd <kit> && source env.sh && setsid python3
   ... &` backgrounded the whole list: the shell stayed in
   `src/arm_station`, so the next line's headless TurboWarp put its
@@ -1293,3 +1305,119 @@ address. **Would break if** a later TurboWarp drops the rule: the starter
 project would then ask to load the blocks, which is the first version's
 one click, not a failure. Nothing else on the station host uses port 8000
 (`ss -ltn`, 2026-10-28).
+
+### 9.7 What the say block may say (D-068, 2026-11-11)
+
+The user: "the message feature in the block code is great, but im worried
+about students typing something obscene...". The station's voice reads a
+say block's words to the whole room. Of three options the user chose
+"Both. Phrases by default, with filtered free typing unlocked by the PIN."
+
+**What a student sees, from the desktop icon:**
+
+- **say [Hello! v] out loud** has a menu of the station's 24 phrases
+  ("Hello!", "Mission complete!", "Three, two, one, liftoff!", the
+  starter project's two, ...). Anything else that reaches it, a join
+  block, a variable, or an older project's typed words, is refused: the
+  program stops and the picture says "The station says only the words in
+  the say block's list. Pick some from its menu." A phrase is matched
+  whatever its case and stops ("hello" is "Hello!").
+- **A grown-up lets them type**: mission list, Options, "Let block code
+  say typed words", then the PIN. The message strip says it lasts until
+  the station closes and that no filter catches everything. In TurboWarp
+  a new block, **say my own words [Hello!] out loud**, appears under
+  Mission, with no reload. Typed words that hold a word on the lists are
+  refused: the program stops with "The station won't say that. Try other
+  words." The refusal never repeats the words.
+- **Unticking it** (no PIN: it only makes the station safer) hides the
+  block again, and the station says phrases only.
+- **Every start of the station is phrases only.** The choice is not kept
+  (this session's reading of "by default", D-068).
+
+**Where things are:**
+
+- `resources/blocks/say_words.toml`: the phrases, and the lists the
+  typed words are checked against (`inside_words`, `whole_words`,
+  `phrases` for words in a row like "mike hunt", and `allowed`). The
+  bathroom words ("poop", "fart", "butt", ...) are a marked group a
+  grown-up can delete. A change needs `colcon build --packages-select
+  arm_station` and the station restarted.
+- `blocks/words.py`: the lists read, and the check. `block_bridge` is the
+  gate, not the extension: the blocks run inside TurboWarp, where a
+  student can put any text into any block. The GUI sends the switch
+  latched on `/station/code/typing` (`station-contracts.md`).
+- A refused say goes in `block_bridge`'s log with its words (`say refused
+  (typed, filtered): '...'`), so a false refusal can be found and the
+  lists mended.
+
+**How the check reads words: as the voice would say them**, since a list
+of spellings misses misspellings that sound the same ("phuck"). Case,
+accents and dots between letters go; numbers and signs inside a word read
+as letters ("sh1t", "a$$"); letters typed one at a time are joined ("f u c
+k"); "ph" is "f", "ck", "c" and "q" are "k", "x" is "ks". A root in
+`inside_words` is refused anywhere in a word, any letter held longer
+("fuuck"); a `whole_words` word only as the whole word, a letter typed
+three times or more standing for one or two ("asssss"), never twice, so
+"cook" is not "cock". A starred word ("f*ck") is refused if one or two
+letters in place of a star make a listed word, a root needing typed
+letters on both sides of the star, or if it is as many stars as letters
+("f***"). The module's docstring has the rest.
+
+**No list catches everything**: a rude word split by a space ("fu ck"),
+one in another language, or a new sound-alike gets through. That is why
+the phrases are the default.
+
+**Measured (EMPIRICAL, 2026-11-11, the OptiPlex):**
+
+- The station's own words: every sentence of the 13 seed missions, the
+  MISSION LOG's messages, the starter project's notes and the 24 phrases,
+  543 sentences: none refused, 72 ms for all of them.
+- A dictionary, `/usr/share/dict/american-english`, 74,744 words: 145
+  refused, 1.2 s. The everyday-looking ones among them: FCC (it reads as
+  "fck"), Cox, Dix, Dick, Hell, secs and niggardly. The British list,
+  74,181: 146. The first run refused 150: Fuchs, Fukuoka, Fukuyama,
+  fuchsias and shiitakes went into `allowed`, and "fk" came off
+  `whole_words` (FCC stayed, by "fck").
+- A headless TurboWarp 1.17.0 (the 9.5 recipe), the real starter project
+  and the real blocks, both pointed at port 8011, against a stand-in
+  bridge there with the real lists and check, no ROS. The starter's two
+  say blocks loaded as phrase menus (read from the VM), the one on screen
+  drawn as a dropdown (a screenshot), and the menu held the 24 phrases
+  from the status. "say my own words"
+  was not in the block list; the stand-in sent `typing` true and it was;
+  false, and it was not. Read back through "arm message": "Hello" said;
+  "I like rockets" refused as not a phrase, and the program stopped (the
+  extension sent `stop`); with typing on, said; "f u c k" refused as rude;
+  typing off again, typed words refused.
+- `test_block_words.py`, 114 tests; the whole `arm_station` suite, 2966
+  passed, on the code as committed. Broken in a scratch copy, the
+  unbroken copy run first (114 passed): the bridge's check taken out, 2
+  failed; the old star rule put back, 3 failed (below).
+
+**Lessons:**
+
+- **Run a word filter over a dictionary and the station's own text
+  before trusting it.** The first lists had four false refusals that only
+  re-reading found ("rapist" in "therapist", "wank" in "swanky", "fck" in
+  "selfcare", and "cock" in "cook" while any letter could be held
+  longer), and the dictionary found six more.
+- **A timing that is too fast for the code is a finding.** 40 starred
+  words checked in 1 ms, where each should have tried 702 fillings: the
+  first filling of "ro*ket" that matched had stopped it, at "ro" + "fu" +
+  "ket", which holds "fuk". Every starred word with a k after the star
+  was refused. A root through a star now needs typed letters on both
+  sides of it; 40 starred words take 159 ms, so `block_bridge` checks in
+  a thread, off the loop the 20 Hz tick runs on.
+- **TurboWarp's first page is its update checker.** DevTools' `/json`
+  lists `tw-update://./update.html` before the editor,
+  `tw-editor://./gui/gui.html`; a driver taking the first page reads a
+  page with no `vm`.
+- **`said` is an Arm block**: `vm.runtime._primitives['armblocks_said']`,
+  not `armmission_said`, though "say" is in Mission. The `<group>` is the
+  block's own group (9.5).
+
+**Not tried yet:** built into `install/`; seen on the station from the
+icon (the Options line, the message strip, the menu in a real TurboWarp
+window); the real `block_bridge` under ROS with the GUI's switch (its gate
+is tested without ROS, the topic wiring by reading the code); the voice
+saying a phrase through it.

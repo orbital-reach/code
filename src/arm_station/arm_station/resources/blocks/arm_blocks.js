@@ -64,6 +64,19 @@
   // state, from the bridge's status (D-057); null until heard.
   let flown = null;
   let magnetState = null;
+  // The say block's phrases, and whether a grown-up has let the station
+  // say typed words too, from the bridge's status (D-068). The bridge
+  // decides what is said; these only fill the menu and show the block.
+  let phrases = ['Hello!'];
+  let typing = false;
+
+  // Show or hide "say my own words" (hideFromPalette is read by getInfo).
+  function refreshMission() {
+    const manager = Scratch.vm.extensionManager;
+    if (manager && manager.refreshBlocks) {
+      Promise.resolve(manager.refreshBlocks('armmission')).catch(() => {});
+    }
+  }
 
   function connect() {
     if (socket !== null) return;
@@ -102,6 +115,13 @@
         message = reply.status.said;
         flown = reply.status.tool || null;
         magnetState = typeof reply.status.magnet === 'boolean' ? reply.status.magnet : null;
+        if (Array.isArray(reply.status.phrases) && reply.status.phrases.length) {
+          phrases = reply.status.phrases.map(String);
+        }
+        if (!!reply.status.typing !== typing) {
+          typing = !!reply.status.typing;
+          refreshMission();
+        }
         picture.request();
         return;
       }
@@ -1329,6 +1349,18 @@
             blockType: Scratch.BlockType.COMMAND,
             text: 'say [TEXT] out loud',
             arguments: {
+              TEXT: {type: Scratch.ArgumentType.STRING, menu: 'phrases',
+                     defaultValue: 'Hello!'},
+            },
+          },
+          {
+            // Only once a grown-up has let the station say typed words
+            // (D-068); the bridge filters them, and refuses them otherwise.
+            opcode: 'sayTyped',
+            blockType: Scratch.BlockType.COMMAND,
+            text: 'say my own words [TEXT] out loud',
+            hideFromPalette: !typing,
+            arguments: {
               TEXT: {type: Scratch.ArgumentType.STRING, defaultValue: 'Hello!'},
             },
           },
@@ -1427,8 +1459,17 @@
             acceptReporters: true,
             items: 'kindMenu',
           },
+          // The station's own phrases, from the bridge (D-068).
+          phrases: {
+            acceptReporters: true,
+            items: 'phraseMenu',
+          },
         },
       };
+    }
+
+    phraseMenu() {
+      return phrases.slice();
     }
 
     thingMenu() {
@@ -1623,6 +1664,10 @@
         .then((reply) => finish(util, reply));
     }
 
+    sayTyped(args, util) {
+      return this.say(args, util);
+    }
+
     isReady() {
       return ready;
     }
@@ -1717,7 +1762,7 @@
      items: ['background', 'skyColour', 'light', 'lightColour', 'flashlight',
              'Walls and grid', 'walls', 'invisibleWalls', 'grid', 'restartScene']},
     {id: 'armmission', name: 'Mission', colours: ['#c9518f', '#ad4079', '#8a2f5f'],
-     items: ['whenGoal', 'goalMet', 'towerHeight', 'resetScene', 'say']},
+     items: ['whenGoal', 'goalMet', 'towerHeight', 'resetScene', 'say', 'sayTyped']},
   ];
   const GROUP_IDS = GROUPS.map((g) => g.id);
 

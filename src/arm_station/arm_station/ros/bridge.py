@@ -30,6 +30,7 @@ from arm_station.cameras import things as thing_views
 from arm_station.cameras.scene import SIM_SCENE_TOPIC
 from arm_station.control import joints as arm_joints
 from arm_station import contact_stop
+from arm_station.blocks import words as block_words
 from arm_station import door
 from arm_station import flashlight
 from arm_station.health import codes
@@ -387,6 +388,10 @@ class StationBridge(QObject):
         # teleop, which must still find the grown-up's choice.
         self._contact_stop_pub = self._node.create_publisher(
             Bool, contact_stop.SET_TOPIC, LATCHED)
+        # Whether block code may say typed words (D-068). LATCHED, so a
+        # block_bridge that starts after the GUI still hears it.
+        self._code_typing_pub = self._node.create_publisher(
+            Bool, block_words.TYPING_TOPIC, LATCHED)
         # The flashlight (D-056). Both levels are LATCHED, for the lights'
         # reason: they are state, and a driver or twin started later must
         # find them. The slider's goes to the twin's spotlight; the real
@@ -755,6 +760,12 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._contact_stop_pub.publish(Bool(data=bool(on)))
+
+    def publish_code_typing(self, on: bool) -> None:
+        """Options' switch: block code may say typed words, or only its phrases."""
+        if self._node is None:
+            return
+        self._code_typing_pub.publish(Bool(data=bool(on)))
 
     def request_objects_reset(self) -> None:
         """A mission opened or closed: no object has been heard yet."""

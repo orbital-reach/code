@@ -57,7 +57,8 @@ The protocol, one JSON object per WebSocket text message:
     -> {"do": "stop"}
     <- {"id": 7, "ok": true, "said": "Moved 5.0 cm.", "moved_cm": 5.0}
     <- {"status": {"ready": false, "said": "Switch on BLOCK CODE on the station.",
-                   "tool": "flexible_gripper", "magnet": null}}
+                   "tool": "flexible_gripper", "magnet": null,
+                   "typing": false, "phrases": ["Hello!", ...]}}
     -> {"id": 10, "do": "to", "x": 3, "y": 0, "z": 4}     in grid squares
     -> {"id": 11, "do": "above", "thing": "red_block"}
     -> {"id": 12, "do": "down_until"}, {"do": "speed", "to": "slow"},
@@ -79,7 +80,13 @@ The protocol, one JSON object per WebSocket text message:
                     "links": {...}}}
 
 A status is sent on connecting, whenever the gate opens or closes, and
-whenever the tool flown or the magnet's state changes.
+whenever the tool flown, the magnet's state, or `typing` changes.
+
+**"say" says only the station's phrases** (D-068, blocks/words.py), the
+ones the status lists, unless a grown-up has let block code say typed
+words in Options (latched on words.TYPING_TOPIC; `typing` in the status).
+Then typed words are said only if the filter passes them. This node is the
+gate: the blocks run in TurboWarp, where a student can put any text in.
 """
 
 import asyncio
@@ -108,6 +115,7 @@ import websockets
 from arm_station.blocks import picture
 from arm_station.blocks import runner as br
 from arm_station.blocks import scene
+from arm_station.blocks import words
 from arm_station.blocks.launcher import EXTENSION
 
 TOPIC = '/station/code/joy'
@@ -263,6 +271,7 @@ class ArmState:
         self.scene = None           # scene.View, the last SceneState heard
         self.look = None            # the last SceneLook, as the text to send
         self.sound = None           # /station/sound/state
+        self.typing = False         # words.TYPING_TOPIC: typed words may be said (D-068)
         self.end_effector = None    # /station/arm/tool: the tool flown (D-057)
         self.fitted = None          # /station/arm/fitted_tool: the real arm's
         self.magnet = None          # /magnet/state; None until heard
@@ -373,6 +382,8 @@ class BlockBridge:
         self.box = picture.read_enclosure(node.declare_parameter(
             'enclosure_file', default_enclosure_file()).value)
         self.kinds_file = node.declare_parameter('things_file', default_things_file()).value
+        self.words = words.load(node.declare_parameter(
+            'words_file', str(words.DEFAULT_FILE)).value)
 
         node.create_subscription(String, '/arm_teleop/mode',
                                  self.state.on_mode, LATCHED)
@@ -404,6 +415,8 @@ class BlockBridge:
                                  self.state.setter('speed', str), LATCHED)
         node.create_subscription(String, SOUND_STATE_TOPIC,
                                  self.state.setter('sound', str), LATCHED)
+        node.create_subscription(Bool, words.TYPING_TOPIC,
+                                 self.state.setter('typing', bool), LATCHED)
         self.edit_client = None
         if SceneState is not None:
             node.create_subscription(SceneState, SCENE_STATE_TOPIC,
@@ -617,16 +630,19 @@ class BlockBridge:
     async def _status(self, ready, said, force=False) -> None:
         # With the tool flown and the magnet's state, for the "tool on the
         # arm" and "magnet on?" blocks (D-057).
+        # And whether typed words may be said, and the phrases (D-068).
         with self.state.lock:
             tool, magnet = self.state.end_effector, self.state.magnet
-        status = (ready, said, tool, magnet)
+            typing = self.state.typing
+        status = (ready, said, tool, magnet, typing)
         if status == self.last_status and not force:
             return
         if self.last_status is None or self.last_status[:2] != (ready, said) or force:
             self.log.info(f'program {"may" if ready else "may not"} drive: {said}')
         self.last_status = status
-        await self._send(self.client, {'status': {'ready': ready, 'said': said,
-                                                  'tool': tool, 'magnet': magnet}})
+        await self._send(self.client, {'status': {
+            'ready': ready, 'said': said, 'tool': tool, 'magnet': magnet,
+            'typing': typing, 'phrases': list(self.words.phrases)}})
 
     async def handle(self, client, path=None) -> None:
         old = self.client
@@ -856,7 +872,16 @@ class BlockBridge:
         if not text:
             return True, SAID_SAID
         with self.state.lock:
-            sound = self.state.sound
+            sound, typing = self.state.sound, self.state.typing
+        # Only the phrases, or typed words the filter passes (D-068). The
+        # words go in the node's log, never back to the program. In a
+        # thread: 40 starred words took 159 ms to check (2026-11-11), and
+        # the tick runs on this loop at 20 Hz.
+        may, why = await asyncio.to_thread(self.words.verdict, text, typing)
+        if not may:
+            self.log.info(f'say refused ({"typed, filtered" if typing else "not a phrase"}): '
+                          f'{text!r}')
+            return False, why
         if sound is None:
             return False, SAID_NO_SOUND
         if sound == 'NO_VOICE':

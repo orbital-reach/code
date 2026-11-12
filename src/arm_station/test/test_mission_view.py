@@ -529,7 +529,8 @@ def test_each_options_line_shows_what_kind_it_is(library, qapp):
         mv.NEW_TEXT: 'window', mv.EDIT_TEXT: 'window', mv.DELETE_TEXT: 'none',
         mv.IDLE_LIGHTING_TEXT: 'window', mv.CLEAR_SCORES_TEXT: 'none',
         mv.OBJECTS_TEXT: 'window', mv.OBJECT_SOUNDS_MUTE_TEXT: 'box',
-        mv.CONTACT_STOP_OFF_TEXT: 'box', mv.CHANGE_PIN_TEXT: 'window'}, marks
+        mv.CONTACT_STOP_OFF_TEXT: 'box', mv.CODE_TYPING_TEXT: 'box',
+        mv.CHANGE_PIN_TEXT: 'window'}, marks
     assert all(text.endswith('...') == (kind == 'window') for text, kind in marks.items())
 
 

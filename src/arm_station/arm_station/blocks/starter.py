@@ -40,7 +40,7 @@ GROUPS = {
                   'thingAt'),
     'armworld': ('background', 'skyColour', 'light', 'lightColour', 'flashlight',
                  'walls', 'invisibleWalls', 'grid', 'restartScene'),
-    'armmission': ('whenGoal', 'goalMet', 'towerHeight', 'resetScene', 'say'),
+    'armmission': ('whenGoal', 'goalMet', 'towerHeight', 'resetScene', 'say', 'sayTyped'),
 }
 GROUP_OF = {opcode: group for group, opcodes in GROUPS.items() for opcode in opcodes}
 
@@ -70,7 +70,7 @@ TOWER_NOTE = ('Block Tower Training: open that mission, and show the '
 
 # The programs: (the extension's opcode, its arguments). 'move' takes a
 # direction and grid squares, 'gripper' and 'point' a menu word, 'moveAbove'
-# a thing's name, 'say' words.
+# a thing's name, 'say' one of say_words.toml's phrases (D-068).
 # Every move of the first fits inside the walls from HOME: 'forward 5'
 # after 'up 5' did not, stopped at 4.7 cm (2026-10-28); and on 2026-10-29,
 # from the HOME then saved, only "down 1 square" of the six went its whole
@@ -166,7 +166,7 @@ def _step(blocks, me, opcode, args):
         block['inputs']['L'] = [1, [4, str(y)]]
         block['inputs']['Z'] = [1, [4, str(z)]]
     elif opcode == 'say':
-        block['inputs']['TEXT'] = [1, [10, args]]
+        menu('phrases', args, 'phrases', 'TEXT')
     return block
 
 

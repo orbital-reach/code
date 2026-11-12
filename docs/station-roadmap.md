@@ -3353,6 +3353,20 @@ the log with a line explained, the Options menu.
 - [ ] Seen on the station's screen: the tab, RESET, the Options marks, a click on a log line
 - [ ] This station's own mission copies reworded, if the operator wants it
 
+## What block code may say · `BUILT 2026-11-11` (D-068), not yet on the station
+
+The say block offers only the station's phrases; a grown-up can let it say
+typed words, through a filter, from Options with the PIN, until the
+station closes. `docs/block-coding.md` s9.7 has how it looks, the lists
+and the evidence: none of the station's 543 own sentences refused, 145 of
+74,744 dictionary words, and the menu and the hidden block seen working in
+a headless TurboWarp against a stand-in bridge.
+
+- [x] `blocks/words.py`, `say_words.toml`, the bridge's gate, the extension's menu and hidden block, the Options switch, tests
+- [ ] Built into `install/` (the icon runs that)
+- [ ] Seen on the station: the Options line, the menu in TurboWarp, "say my own words" appearing, a phrase heard
+- [ ] The lists mended from what the node's log refuses in use
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

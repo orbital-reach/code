@@ -1,0 +1,117 @@
+# What block code's "say ... out loud" may have the station say (D-068).
+#
+# The station's voice reads a say block's words to the whole room. So the
+# say block offers only these phrases, and block_bridge refuses anything
+# else, unless a grown-up has switched on "Let block code say typed words"
+# in the mission list's Options (behind the PIN). Typed words are then
+# checked against the lists below first. blocks/words.py reads this file;
+# a change needs `colcon build --packages-select arm_station`, and the
+# station restarted.
+
+# In the order the say block's menu lists them. The starter project's two
+# ("The tower is built!", "Find the yellow block with the flashlight!")
+# must stay: test_block_words checks they are here.
+phrases = [
+  "Hello!",
+  "Goodbye!",
+  "Thank you!",
+  "Here I go!",
+  "Watch this!",
+  "Got it!",
+  "Oops!",
+  "Uh oh.",
+  "Hooray!",
+  "Yes!",
+  "Look at that!",
+  "I found it!",
+  "I did it!",
+  "We did it!",
+  "Try again!",
+  "Let's go!",
+  "Beep boop!",
+  "Ready for launch!",
+  "Three, two, one, liftoff!",
+  "Houston, we have a problem.",
+  "Mission complete!",
+  "Great job, team!",
+  "The tower is built!",
+  "Find the yellow block with the flashlight!",
+]
+
+# Typed words the station will not say. Each is matched the way the voice
+# would say it, not as typed (blocks/words.py):
+#
+# - case, accents, and letters spelled out one at a time ("f u c k",
+#   "f.u.c.k") make no difference;
+# - numbers and signs inside a word are read as the letters they stand
+#   for ("sh1t", "a$$", "b!tch");
+# - letters that sound alike are the same ("ph" and "f"; "ck", "c", "q"
+#   and "k"; "x" and "ks");
+# - a letter typed three times or more may stand for one or two
+#   ("fuuuck", "asssss"); in inside_words, twice is enough ("fuuck");
+# - a starred-out word ("f*ck", "s**t", "a**") is refused if letters in
+#   place of a star would make one of these, with typed letters on both
+#   sides of the star ("ro*ket" is said), or if it is as many stars as
+#   letters.
+#
+# Write each entry in its everyday spelling, lower case.
+[blocked]
+
+# Refused anywhere inside a word, too ("bullshit", "motherfucker"). Only
+# roots no everyday word contains belong here; "allowed" below lets the
+# few that do through.
+inside_words = [
+  "fuck", "shit", "cunt", "bitch", "nigger", "nigga", "faggot",
+  "asshole", "arsehole", "cocksuck", "dickhead", "dumbass", "jackass",
+  "jizz", "porn", "dildo", "whore", "slut", "pedophile", "paedophile",
+  "goddam",
+]
+
+# Refused only as a whole word: these are inside everyday ones ("class"
+# for ass, "cockpit" for cock, "hello" for hell, "therapist" for rapist,
+# "swanky" for wank, "selfcare" for fck).
+whole_words = [
+  # swearing
+  "ass", "asses", "arse", "badass", "smartass", "fatass", "asshat",
+  "asswipe", "bastard", "bastards", "bollocks", "bugger", "crap",
+  "crappy", "damn", "damned", "dammit", "damnit", "hell", "piss",
+  "pissed", "pissing", "twat", "wtf", "stfu", "gtfo", "omfg", "fml",
+  "fck", "fcking", "fcker", "wank", "wanker", "wankers",
+  "wanking",
+  # bodies and sex
+  "dick", "dicks", "cock", "cocks", "penis", "penises", "vagina",
+  "vaginas", "pussy", "pussies", "boob", "boobs", "boobies", "tit",
+  "tits", "titty", "titties", "nipple", "nipples", "cum", "horny",
+  "sex", "sexy", "nude", "nudes", "prick", "pricks", "testicles",
+  "rape", "raped", "raping", "rapist", "rapists", "molest",
+  # names for people that hurt
+  "fag", "fags", "faggy", "retard", "retarded", "retards", "spaz",
+  "tranny", "dyke", "lesbo", "chink", "spic", "kike", "gook", "coon",
+  "wetback", "beaner", "towelhead", "raghead", "paki", "idiot",
+  "idiots", "moron", "morons", "stupid", "loser", "losers",
+  # hurting yourself
+  "kys",
+  # bathroom words: a grown-up who doesn't mind them can delete these
+  "poop", "poopy", "poops", "fart", "farts", "farted", "farting",
+  "butt", "butts", "butthole", "butthead", "turd", "turds", "pee",
+  "peepee", "wiener", "weiner", "booty",
+]
+
+# Refused as these words in a row: things that sound rude only when
+# they are said out loud ("Mike Hunt"), or that are rude only together.
+phrases = [
+  "f you", "f u", "f off", "eff you", "eff off", "screw you",
+  "suck my", "blow me", "balls deep", "kill yourself", "kill your self", "go die",
+  "son of a b", "mike hunt", "mike hawk", "mike oxlong", "hugh jass",
+  "hugh jorgan", "hugh g rection", "ben dover", "phil mccracken",
+  "ivana tinkle", "wayne kerr", "moe lester", "dixie normous",
+  "seymour butz", "amanda hugginkiss", "heywood jablowme",
+]
+
+# Everyday words with a root from inside_words in them, said as written.
+# Not "Cox", "Dix" or "secs": said out loud, they are the word.
+allowed = [
+  "fuchsia", "fuchsias", "shiitake", "shiitakes", "scunthorpe",
+  "snigger", "sniggers", "sniggered", "sniggering", "fukushima",
+  "fukuoka", "fukuyama", "fuchs",
+]

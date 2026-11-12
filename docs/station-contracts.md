@@ -129,6 +129,7 @@ the twin's views (`docs/assisted-mode.md` s8).
 | `/station/panel/joy` | `sensor_msgs/Joy` (9 axes, 24 buttons, named by `resources/gamepads/panel.yaml`) | sensor data (best-effort) | `panel_driver`, started by `run_station.sh` where `~/.config/arm_station/panel.toml` exists (D-047) |
 | `/station/code/joy` | `sensor_msgs/Joy` (4 axes, 11 buttons, named by `resources/gamepads/code.yaml`; button 10, the invisible walls block, since 2026-10-29) | sensor data (best-effort), 20 Hz | `block_bridge`, started by `run_station.sh` (D-050) |
 | `/station/code/enabled` | `std_msgs/Bool` (true = BLOCK CODE on) | transient-local, depth 1 | the GUI (D-050); `block_bridge` lets no program drive without it; `twin_scene` starts a scene with the numbered grid on and the walls not drawn while it is true (2026-10-30) |
+| `/station/code/typing` | `std_msgs/Bool` (true = block code may say typed words) | transient-local, depth 1 | the GUI's Options switch, behind the PIN (D-068); false at every GUI start, never kept. Without it `block_bridge` says only `say_words.toml`'s phrases; with it, typed words its filter passes |
 | `/station/lights/scene` | `arm_interfaces/LightScene` | transient-local, depth 1, **latched on purpose** | the GUI (D-030) |
 | `/station/lights/state` | `std_msgs/String` | transient-local, depth 1 | `lights` |
 | `/station/lights/power_request` | `std_msgs/Bool` (true = on) | reliable, depth 1, **volatile** | the GUI (SHUT DOWN) |

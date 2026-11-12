@@ -514,6 +514,8 @@ def main(argv=None) -> int:
         # Options' switch for the arm's stop on a hard hit (D-066, amended
         # 2026-11-11), sent latched for every teleop started after it.
         missions.select_view.contact_stop_changed.connect(bridge.publish_contact_stop)
+        # And for typed words in block code's say block (D-068).
+        missions.select_view.code_typing_changed.connect(bridge.publish_code_typing)
         missions.mission_started.connect(lambda _mission: bridge.request_objects_reset())
         missions.mission_closed.connect(bridge.request_objects_reset)
         # And a radar tile's RESET, the same request (2026-11-10).
@@ -532,6 +534,8 @@ def main(argv=None) -> int:
         sound.station_started()
         bridge.publish_objects_muted(object_sounds.read_muted())
         bridge.publish_contact_stop(contact_stop.read_stop_on())
+        # Never kept: every start says phrases only, over anything latched.
+        bridge.publish_code_typing(False)
         bridge.publish_attention(missions.wants_attention)
 
         # A Qt timer rather than a ROS one: it fires on the main thread, so

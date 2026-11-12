@@ -133,6 +133,12 @@ CONTACT_STOP_OFF_DONE_TEXT = ('The arm will not stop itself when it hits somethi
                               'Hits still show in red.')
 CONTACT_STOP_ON_DONE_TEXT = 'The arm stops itself again when it hits something hard.'
 CONTACT_STOP_FAILED_TEMPLATE = "The arm's stop could not be changed ({error})."
+# Block code's say block: the station's phrases only, or typed words too,
+# through a filter (D-068). Not kept: every start is phrases only.
+CODE_TYPING_TEXT = 'Let block code say typed words'
+CODE_TYPING_ON_TEXT = ('Block code can say typed words until the station closes. '
+                       'Rude words are refused, but no filter catches everything.')
+CODE_TYPING_OFF_TEXT = "Block code says only the say block's own phrases again."
 
 
 def song_title(path) -> str:
@@ -187,6 +193,8 @@ class MissionView(QWidget):
     objects_muted_changed = pyqtSignal(bool)
     # Options switched the arm's stop on a hard hit on or off: True is on.
     contact_stop_changed = pyqtSignal(bool)
+    # Options let block code say typed words, or only its phrases (D-068).
+    code_typing_changed = pyqtSignal(bool)
     # The lighting between missions: saved, or its window closed without
     # saving (so a TEST LIGHTS there is undone); and its TEST LIGHTS.
     idle_lighting_changed = pyqtSignal()
@@ -283,6 +291,9 @@ class MissionView(QWidget):
         self.contact_stop_off_action.setCheckable(True)
         self.contact_stop_off_action.setChecked(not contact_stop.read_stop_on())
         self.contact_stop_off_action.triggered.connect(self.set_contact_stop_off)
+        self.code_typing_action = self.options_menu.addAction(CODE_TYPING_TEXT)
+        self.code_typing_action.setCheckable(True)
+        self.code_typing_action.triggered.connect(self.set_code_typing)
         # The PIN that guards the grown-up actions above, and the station's
         # others (D-032). Changing it asks for it first.
         self.options_menu.addSeparator()
@@ -724,6 +735,21 @@ class MissionView(QWidget):
         self.contact_stop_off_action.setChecked(off)
         self._show_undo(None, CONTACT_STOP_OFF_DONE_TEXT if off else CONTACT_STOP_ON_DONE_TEXT)
         self.contact_stop_changed.emit(not off)
+
+    def set_code_typing(self, on: bool) -> None:
+        """
+        Let block code say typed words, or only its phrases (D-068).
+
+        Switching on asks for the PIN; back to phrases only does not, as
+        it only makes the station safer. Nothing is saved.
+        """
+        on = bool(on)
+        if on and not pin_dialog.require(self, 'let block code say typed words'):
+            self.code_typing_action.setChecked(False)     # the tick goes back
+            return
+        self.code_typing_action.setChecked(on)
+        self._show_undo(None, CODE_TYPING_ON_TEXT if on else CODE_TYPING_OFF_TEXT)
+        self.code_typing_changed.emit(on)
 
     def clear_lander_scores(self) -> None:
         if not pin_dialog.require(self, 'clear the Lunar Lander high scores'):

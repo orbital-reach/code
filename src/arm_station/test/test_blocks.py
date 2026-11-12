@@ -1371,6 +1371,10 @@ def test_the_starter_programs_use_only_blocks_the_extension_has():
                 assert value in menus[menu] and value in br.DIRECTIONS, value
             elif menu in ('colours', 'kinds'):
                 assert menu == 'kinds' or value in menus[menu], value
+            elif menu == 'phrases':
+                # Said only if it is one of the station's phrases (D-068).
+                from arm_station.blocks import words
+                assert value in words.load().phrases, value
             else:
                 assert menu == 'things', menu
                 # The tower program names Block Tower Training's own things.

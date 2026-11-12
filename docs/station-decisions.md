@@ -4175,8 +4175,44 @@ Rejected: a detector with guessed thresholds now, on a sensor not yet on
 the arm (`flashlight.md` s12, "Collision detection").
 
 ### D-068 · Block code says only the station's phrases, unless a grown-up lets it say typed words
-*2026-11-11. Stub: being built.*
+*2026-11-11. Built and tested offscreen, and in a headless TurboWarp against a stand-in bridge. Not yet built into `install/` or seen on the station. `docs/block-coding.md` s9.7.*
 
 The user: "the message feature in the block code is great, but im worried
-about students typing something obscene...", then, of three options,
+about students typing something obscene...". The say block's words are
+read out by the station's voice, to the whole room. Offered a filter and
+a teacher's off switch, ready-made phrases only, or both, the user chose
 "Both. Phrases by default, with filtered free typing unlocked by the PIN."
+
+- **The say block offers the station's phrases** (24, in
+  `resources/blocks/say_words.toml`), from a menu. Anything else is
+  refused, and the program stops with a sentence saying so.
+- **Typed words only after a grown-up allows them**: "Let block code say
+  typed words" in the mission list's Options, behind the PIN (D-032).
+  TurboWarp then shows a second block, "say my own words", and hides it
+  again when unticked. Unticking needs no PIN: it only makes the station
+  safer.
+- **Not kept.** Every station start is phrases only, as the GUI sends
+  false on `/station/code/typing` as it starts, so typing unlocked for one
+  lesson is not left unlocked for the next class. This is how this
+  session read "by default"; the user did not say. Keeping it, as the
+  arm's stop on a hard hit is kept (D-066, amended), is a small change.
+- **Typed words are checked as the voice would say them**, not as typed,
+  since the misspellings that get past a list of spellings ("phuck",
+  "sh1t", "f u c k") sound the same out loud. Refused if they hold a word
+  on the file's lists; the refusal never repeats the words, and the node's
+  log keeps them, for mending the lists.
+- **`block_bridge` is the gate**, not the extension. The blocks run inside
+  TurboWarp, where any text can be put into any block, and the bridge is
+  the only way to the voice. With no GUI it hears no switch, so phrases
+  only.
+
+Rejected: a filter alone (no list catches everything, and a missed word is
+heard by the whole room) and phrases alone, the two options not chosen;
+filtering in the extension (a student's project can hold any text). Not
+built: a MISSION LOG line for each refusal, offered with the filter-only
+option; the node's log keeps each refusal instead.
+
+**Would change if** the filter refuses everyday words in use (the node's
+log names each refusal), or a teacher wants their own phrases without a
+build: then the phrases move to `~/.config/arm_station/`, edited from
+Options.
