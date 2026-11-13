@@ -31,7 +31,7 @@ from arm_station.lander import game as rules
 from arm_station.lander.scores import Board, MAX_NAME, SHOWN, clean_name
 from arm_station.ui.theme import load_stylesheet
 
-WINDOW_TITLE = 'Lunar Lander'
+WINDOW_TITLE = 'Exploration Descent'
 WINDOW_SIZE = (1120, 700)
 
 FRAME_MS = 16
@@ -43,7 +43,7 @@ MAX_FRAME_S = 0.05
 OVER_HOLD_S = 4.0
 OVER_SKIP_S = 1.5
 
-TITLE_TEXT = 'LUNAR LANDER'
+TITLE_TEXT = 'EXPLORATION DESCENT'
 TAGLINE_TEXT = 'Fly down gently and land on a glowing pad. Grab the stars on the way!'
 SCORES_TITLE = 'HIGH SCORES'
 SCORE_HEADINGS = ('', 'NAME', 'SCORE', 'REACHED')

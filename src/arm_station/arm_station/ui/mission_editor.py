@@ -74,7 +74,7 @@ MUSIC_LABEL = 'Background music, played over and over while this mission is open
 COMPLETE_MUSIC_LABEL = ('Music for the finished page, played over and over from '
                         'MISSION ACCOMPLISHED until the students choose another '
                         'mission. With none, the background music carries on')
-LANDER_LABEL = ('Offer Lunar Lander on the finished page, for students '
+LANDER_LABEL = ('Offer Exploration Descent on the finished page, for students '
                 'waiting for the teacher')
 
 PICTURE_FILTER = 'Pictures (*.png *.jpg *.jpeg *.gif *.bmp)'

@@ -117,16 +117,16 @@ IDLE_LIGHTING_FAILED_TEMPLATE = 'The lighting between missions could not be save
 
 # Lunar Lander's high scores (D-034): children type names, and a grown-up
 # needs a way to wipe a board full of silly ones.
-CLEAR_SCORES_TEXT = 'Clear the Lunar Lander high scores'
+CLEAR_SCORES_TEXT = 'Clear the Exploration Descent high scores'
 # The teachers' window for things with printed tags on them (D-052).
 OBJECTS_TEXT = 'Objects and tags...'
-SCORES_CLEARED_TEXT = 'The Lunar Lander high scores were cleared.'
+SCORES_CLEARED_TEXT = 'The Exploration Descent high scores were cleared.'
 # The objects' sounds (D-062): on unless a grown-up mutes them here.
 OBJECT_SOUNDS_MUTE_TEXT = "Mute the objects' sounds"
 OBJECT_SOUNDS_MUTED_TEXT = "The objects' sounds are muted. Untick it in Options to hear them."
 OBJECT_SOUNDS_ON_TEXT = "The objects' sounds are on."
 OBJECT_SOUNDS_FAILED_TEMPLATE = "The objects' sounds could not be changed ({error})."
-SCORES_NOT_CLEARED_TEXT = 'The Lunar Lander high scores could not be cleared.'
+SCORES_NOT_CLEARED_TEXT = 'The Exploration Descent high scores could not be cleared.'
 # The arm's own stop on a hard hit (D-066, amended 2026-11-11): on unless a
 # grown-up ticks this, for if the detector stops the arm when nothing was
 # hit. The hits still show in red.
@@ -759,7 +759,7 @@ class MissionView(QWidget):
         self.code_typing_changed.emit(on)
 
     def clear_lander_scores(self) -> None:
-        if not pin_dialog.require(self, 'clear the Lunar Lander high scores'):
+        if not pin_dialog.require(self, 'clear the Exploration Descent high scores'):
             return
         try:
             self.lander_board().clear()

@@ -101,7 +101,7 @@ class LanderLauncher:
         try:
             self._process = self._spawn(lander_command(), lander_env())
         except OSError as error:
-            print(f'station: Lunar Lander would not start ({error})', file=sys.stderr)
+            print(f'station: Exploration Descent would not start ({error})', file=sys.stderr)
             self._process = None
             return FAILED
         self._started_at = self._clock()

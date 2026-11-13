@@ -180,7 +180,7 @@ def test_clearing_the_high_scores_asks_for_the_pin(store, qapp, monkeypatch):
     board = Board(root=store.root)
     board.record('Maya', 500)
     mv.MissionView(store).clear_scores_action.trigger()
-    assert asked == ['clear the Lunar Lander high scores']
+    assert asked == ['clear the Exploration Descent high scores']
     assert [s.name for s in board.top()] == ['Maya']
 
 

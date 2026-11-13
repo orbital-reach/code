@@ -55,7 +55,7 @@ def key(view, code, press=True):
 
 def test_it_opens_on_the_start_page_with_an_empty_board(window):
     assert not window.playing
-    assert window.windowTitle() == 'Lunar Lander'
+    assert window.windowTitle() == 'Exploration Descent'
     assert window.start_page.score_rows == []
     assert window.start_page.name_edit.placeholderText() == 'Space Cadet 1'
 

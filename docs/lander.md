@@ -10,6 +10,13 @@
 *Started 2026-10-13. Design and what was rejected: D-034 in
 `station-decisions.md`.*
 
+**Renamed on screen 2026-11-12: the game is now called "Exploration Descent"**
+(window title, start page, PLAY EXPLORATION DESCENT, the editor's tick box,
+Options' clear-scores line). The code, the `lander` package and the mission
+file's `lander_game` key keep the old name, as do the dated notes below.
+The longer button widens the finished page's floor from 553 to 632 px when
+it shows (measured offscreen, 2026-11-12).
+
 ## 1. What it is
 
 When a mission is finished, MISSION ACCOMPLISHED does two new things:
@@ -17,8 +24,8 @@ When a mission is finished, MISSION ACCOMPLISHED does two new things:
 - **It calls the teacher.** The station publishes `/station/attention` true,
   latched, until the page is left (`station-contracts.md` section 3). Nothing
   lights up yet: the light and the node that owns it are still to be chosen.
-- **It can offer PLAY LUNAR LANDER.** In the mission editor, tick "Offer
-  Lunar Lander on the finished page, for students waiting for the teacher".
+- **It can offer PLAY EXPLORATION DESCENT.** In the mission editor, tick "Offer
+  Exploration Descent on the finished page, for students waiting for the teacher".
   The button then shows on that mission's finished page, between LISTEN and
   CHOOSE ANOTHER MISSION. **If it never shows, that mission is not ticked**:
   every mission starts with it off, including every mission made before
@@ -35,7 +42,7 @@ START. A blank name makes the player "Space Cadet N", numbered in order; the
 box then keeps that name, so playing again is the same Space Cadet. A score
 is saved at GAME OVER, or when the window is closed with points on it.
 
-**Grown-ups:** Options > "Clear the Lunar Lander high scores" asks for the
+**Grown-ups:** Options > "Clear the Exploration Descent high scores" asks for the
 station PIN (D-032) and empties the board, which also starts the Space Cadets
 from 1 again. The old board is kept as `scores.cleared.json` beside the new
 one, in case it was a mistake.
@@ -123,7 +130,7 @@ not in them.
 **Not yet tried, each one a person's job at the station:**
 
 1. Tick a mission, fly it to the end from the desktop icon, press PLAY
-   LUNAR LANDER. Does the window open **in front of** the station? GNOME may
+   EXPLORATION DESCENT. Does the window open **in front of** the station? GNOME may
    open it behind, or only flash it in the dock. Untested.
 2. Click back on the station, then press the button again. Does the game
    come back to the front? `activateWindow()` from a process in the
