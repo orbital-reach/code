@@ -143,6 +143,27 @@ class MissionStore:
                 problems.append(Problem(folder.name, error.problems))
         return Library(tuple(missions), tuple(problems))
 
+    def premade(self) -> frozenset:
+        """
+        Name every mission that comes with the station, as (id, created).
+
+        Read from the seeds themselves, which a copied-out mission keeps both
+        of (`save` never changes `created`). What the mission list's custom
+        tab leaves out (`search.in_group`). Empty when the seeds cannot be
+        read: then every mission counts as a grown-up's.
+        """
+        found = set()
+        if not self.seed_dir.is_dir():
+            return frozenset()
+        for seed in self.seed_dir.iterdir():
+            try:
+                data = json.loads((seed / MISSION_FILE).read_text(encoding='utf-8'))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if isinstance(data, dict):
+                found.add((seed.name, data.get('created', '')))
+        return frozenset(found)
+
     def unique_id(self, name: str) -> str:
         """An id for a new mission called `name`, not yet taken in missions/."""
         base = model.slugify(name)

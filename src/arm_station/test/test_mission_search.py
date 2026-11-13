@@ -1,7 +1,8 @@
 """What the mission list shows, and in what order."""
 
 from arm_station.missions.model import Mission, Step
-from arm_station.missions.search import (GROUP_ALL, GROUP_SIMULATION, GROUPS,
+from arm_station.missions.search import (GROUP_ALL, GROUP_CUSTOM,
+                                         GROUP_SIMULATION, GROUPS,
                                          SORT_EASIEST, SORT_HARDEST, SORT_NAME,
                                          SORT_NEWEST, SORTS, in_group, matches,
                                          select)
@@ -104,3 +105,36 @@ def test_search_and_sort_work_inside_the_simulation_group():
     assert ids(select(WITH_SCENES, query='panel', group=GROUP_SIMULATION)) == []
     assert ids(select(WITH_SCENES, sort=SORT_HARDEST,
                       group=GROUP_SIMULATION)) == ['rocket', 'tower']
+
+
+# --- the custom tab: the missions a grown-up made (2026-11-12) -------------
+
+# FLIGHT, WALL, SAT and TOWER came with the station; ROCKET and SECRET did not.
+PREMADE = frozenset((m.id, m.created) for m in (FLIGHT, WALL, SAT, TOWER))
+
+
+def test_the_custom_group_is_every_mission_that_is_not_premade():
+    assert ids(select(WITH_SCENES, group=GROUP_CUSTOM, premade=PREMADE)) == ['rocket']
+    assert ids(select(WITH_SCENES, group=GROUP_CUSTOM, premade=PREMADE,
+                      include_hidden=True)) == ['rocket', 'moon', 'secret']
+
+
+def test_with_nothing_premade_every_mission_is_custom():
+    assert ids(select(WITH_SCENES, group=GROUP_CUSTOM)) == ids(select(WITH_SCENES))
+
+
+def test_a_teachers_mission_sharing_a_seeds_id_is_still_custom():
+    """A later seed may take a folder name a teacher's mission already had."""
+    theirs = mission('flight', 'First Flight', created='2026-11-12T09:30:00+00:00')
+    assert in_group(theirs, GROUP_CUSTOM, PREMADE)
+    assert not in_group(FLIGHT, GROUP_CUSTOM, PREMADE)
+
+
+def test_search_and_sort_work_inside_the_custom_group():
+    premade = frozenset((m.id, m.created) for m in (FLIGHT, TOWER))
+    assert ids(select(WITH_SCENES, group=GROUP_CUSTOM, premade=premade)) == \
+        ['rocket', 'sat', 'wall']
+    assert ids(select(WITH_SCENES, group=GROUP_CUSTOM, premade=premade,
+                      query='grab')) == ['sat']
+    assert ids(select(WITH_SCENES, group=GROUP_CUSTOM, premade=premade,
+                      sort=SORT_EASIEST)) == ['wall', 'rocket', 'sat']

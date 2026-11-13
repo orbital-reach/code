@@ -640,6 +640,44 @@ from there: two tabs, 9 missions on the Simulation one. **Not yet seen** on
 the station's monitor: the station running at the build (PID 104111, started
 21:39:57) predates it and shows the tabs from its next start.
 
+### Custom missions get a tab too · `BUILT 2026-11-12`
+
+User request: "just like we have a simulation missions tab, can we have a
+custom missions tab?" The list's tabs are now **All missions**, **Simulation
+missions** and **Custom missions**: the last holds every mission a grown-up
+made in Options, which is every mission that did not come with the station.
+
+- **What counts as pre-made** is `MissionStore.premade()`: the id and
+  `created` stamp of each seed in `missions_seed/`. Both, not the id alone,
+  so a teacher's mission in a folder a later seed also names is still
+  theirs. `save` keeps `created`, so a pre-made mission a teacher edited
+  stays off the tab; `test_every_shipped_seed_has_its_created_stamp` holds
+  the seeds to having one (all 13 do).
+- **A new mission saved from the Custom tab stays on it**, picked out,
+  where one saved from the Simulation tab still turns the list to All
+  missions. An empty Custom tab says "No custom missions yet. Ask a
+  grown-up to make one.": unlike a simulation mission, a grown-up can.
+- **The pane's narrowest width is unchanged** (panel 341 px, list page 323
+  px, measured offscreen with the station's theme, before and after), but
+  the three tabs ask 482 px. Below that the tab bar scrolls, with Qt's
+  small arrows (rendered at 341 px: "tion missions" cut at the left); at
+  520 px all three show whole. Shorter labels would fit, if the arrows
+  show on the trailer monitor.
+
+**Evidence (2026-11-12, the OptiPlex, offscreen):**
+
+```bash
+python3 -m pytest -q -p no:cacheprovider test/   # in src/arm_station
+#   -> 2984 passed   (the four mission files 147, was 136)
+```
+
+Negative controls on a copy of the package, its siblings symlinked beside
+it, the unbroken copy run first (147 passed): the custom rule always true,
+5 failed; the rule on the id alone, 1; the view not passing `premade` to
+the search, 2; the empty Custom tab saying the simulation tab's words, 1;
+the panel's save given a wrong `premade`, 1. **Not built into `install/`**,
+so the desktop icon does not show it yet.
+
 ## P3 — Control panel + mode control · `DONE 2026-09-20`
 
 - [x] `/arm_teleop/set_*` absolute-set topics on `cartesian_teleop`

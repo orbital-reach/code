@@ -425,10 +425,12 @@ class MissionPanel(QFrame):
         """Back to the list, with the saved mission picked out in it.
 
         A mission made in Options has no scene, so the simulation tab would
-        not list it: the list turns to All missions to show it.
+        not list it: the list turns to All missions to show it. The custom
+        tab lists it, and stays.
         """
         self.back_to_select()
-        if not search.in_group(mission, self.select_view.group):
+        if not search.in_group(mission, self.select_view.group,
+                               self.select_view.premade):
             self.select_view.set_group(search.GROUP_ALL)
         for row, shown in enumerate(self.select_view.missions_shown):
             if shown.id == mission.id:

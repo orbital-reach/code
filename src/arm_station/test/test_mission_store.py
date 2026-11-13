@@ -48,9 +48,9 @@ def draft(mission_id='demo', **overrides):
     return model.Mission(**fields)
 
 
-def write_seed(folder, mission_id, name='Seed'):
+def write_seed(folder, mission_id, name='Seed', created=''):
     (folder / mission_id).mkdir(parents=True)
-    data = model.to_dict(draft(mission_id, name=name))
+    data = model.to_dict(replace(draft(mission_id, name=name), created=created))
     (folder / mission_id / MISSION_FILE).write_text(json.dumps(data))
 
 
@@ -251,6 +251,45 @@ def test_seeding_never_overwrites_a_teachers_mission(tmp_path):
     store.save(draft('alpha', name='The teacher wrote this'), new=True)
     assert store.ensure_seeded() == []
     assert store.load('alpha').name == 'The teacher wrote this'
+
+
+def test_premade_names_each_seed_by_id_and_created(tmp_path):
+    seeds = tmp_path / 'seeds'
+    write_seed(seeds, 'alpha')
+    write_seed(seeds, 'bravo')
+    (seeds / 'broken').mkdir()
+    (seeds / 'broken' / MISSION_FILE).write_text('{not json')
+    store = MissionStore(tmp_path / 'data', seed_dir=seeds)
+    created = json.loads((seeds / 'alpha' / MISSION_FILE).read_text())['created']
+    assert store.premade() == {('alpha', created), ('bravo', created)}
+
+
+def test_an_edited_seed_stays_premade_and_a_new_mission_does_not(tmp_path):
+    seeds = tmp_path / 'seeds'
+    write_seed(seeds, 'alpha', created='2026-09-19T00:00:00+00:00')
+    store = MissionStore(tmp_path / 'data', seed_dir=seeds, clock=Clock())
+    store.ensure_seeded()
+    edited = store.save(replace(store.load('alpha'), name='Edited'))
+    made = store.save(draft('bravo'), new=True)
+    assert (edited.id, edited.created) in store.premade()
+    assert (made.id, made.created) not in store.premade()
+
+
+def test_every_shipped_seed_has_its_created_stamp(tmp_path):
+    """
+    Keep the seeds' `created`, which the custom tab tells them apart by.
+
+    Without one, `save` stamps it on the first edit, and the custom tab
+    (search.in_group) would then take an edited seed for a teacher's own.
+    """
+    for folder in SEED_DIR.iterdir():
+        if (folder / MISSION_FILE).is_file():
+            data = json.loads((folder / MISSION_FILE).read_text(encoding='utf-8'))
+            assert data.get('created'), folder.name
+
+
+def test_no_seed_folder_means_nothing_is_premade(tmp_path):
+    assert MissionStore(tmp_path / 'data', seed_dir=tmp_path / 'none').premade() == set()
 
 
 def test_seeds_are_copies_not_links(tmp_path):

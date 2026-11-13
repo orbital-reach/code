@@ -53,8 +53,10 @@ SORT_LABELS = {
 TAB_LABELS = {
     search.GROUP_ALL: 'All missions',
     search.GROUP_SIMULATION: 'Simulation missions',
+    search.GROUP_CUSTOM: 'Custom missions',
 }
 SIMULATION_TAB_TIP = 'Missions made for the simulation, each with its own scene.'
+CUSTOM_TAB_TIP = 'Missions a grown-up made in Options.'
 
 FILLED_STAR = '★'
 EMPTY_STAR = '☆'
@@ -64,6 +66,8 @@ NO_MATCH_TEXT = 'No missions match what you typed.'
 # The simulation tab with none at all: a grown-up cannot make one in
 # Options (the editor does not offer a scene), so not EMPTY_TEXT's words.
 NO_SIMULATION_TEXT = 'There are no simulation missions here.'
+# The custom tab with none at all: a grown-up can make one, unlike above.
+NO_CUSTOM_TEXT = 'No custom missions yet. Ask a grown-up to make one.'
 NO_STORE_TEXT = 'The mission folder could not be opened.'
 SEARCH_PLACEHOLDER = 'Search missions...'
 HIDDEN_LABEL = 'Hidden'
@@ -216,6 +220,7 @@ class MissionView(QWidget):
         self._can_test_lights = False
         self._missions = ()
         self._problems = ()
+        self.premade = frozenset()   # MissionStore.premade(), set by reload
         self._shown = []
         # True while refresh() is filling the list. Setting an item's check
         # state emits itemChanged exactly as a click does, and without this
@@ -226,8 +231,9 @@ class MissionView(QWidget):
         # through is a bigger idea than this panel needs.
         self._last_deleted = None
 
-        # All missions, or only the pre-made ones with a scene of their own
-        # (asked for 2026-11-05). Above the search row, not in it: that row
+        # All missions, only the pre-made ones with a scene of their own
+        # (asked for 2026-11-05), or only the ones a grown-up made (asked
+        # for 2026-11-12). Above the search row, not in it: that row
         # sets the pane's narrowest width. Search, sort and Hidden all work
         # inside whichever tab is showing.
         self.tab_bar = QTabBar()
@@ -239,6 +245,8 @@ class MissionView(QWidget):
             self.tab_bar.setTabData(index, key)
             if key == search.GROUP_SIMULATION:
                 self.tab_bar.setTabToolTip(index, SIMULATION_TAB_TIP)
+            elif key == search.GROUP_CUSTOM:
+                self.tab_bar.setTabToolTip(index, CUSTOM_TAB_TIP)
         self.tab_bar.currentChanged.connect(self.refresh)
 
         self.search_box = QLineEdit()
@@ -388,12 +396,14 @@ class MissionView(QWidget):
         """
         if self._store is None:
             self._missions, self._problems = (), ()
+            self.premade = frozenset()
         else:
             try:
                 library = self._store.load_all()
                 self._missions, self._problems = library.missions, library.problems
             except OSError:
                 self._missions, self._problems = (), ()
+            self.premade = self._store.premade()
         self.refresh()
 
     def refresh(self) -> None:
@@ -403,7 +413,8 @@ class MissionView(QWidget):
                                     query=self.search_box.text(),
                                     sort=self.sort_box.currentData(),
                                     include_hidden=self.hidden_box.isChecked(),
-                                    group=self.group)
+                                    group=self.group,
+                                    premade=self.premade)
 
         self._populating = True
         try:
@@ -448,8 +459,10 @@ class MissionView(QWidget):
         elif not self._shown:
             if not self._missions:
                 parts.append(EMPTY_TEXT)
-            elif not any(search.in_group(m, self.group) for m in self._missions):
-                parts.append(NO_SIMULATION_TEXT)    # only the simulation tab
+            elif not any(search.in_group(m, self.group, self.premade)
+                         for m in self._missions):
+                parts.append(NO_CUSTOM_TEXT if self.group == search.GROUP_CUSTOM
+                             else NO_SIMULATION_TEXT)
             else:
                 parts.append(NO_MATCH_TEXT)
         if self._problems:

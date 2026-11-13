@@ -15,20 +15,30 @@ SORTS = (SORT_NAME, SORT_EASIEST, SORT_HARDEST, SORT_NEWEST)
 
 GROUP_ALL = 'all'
 GROUP_SIMULATION = 'simulation'
+GROUP_CUSTOM = 'custom'
 
 # In the order the list's tabs show them. The first is the default.
-GROUPS = (GROUP_ALL, GROUP_SIMULATION)
+GROUPS = (GROUP_ALL, GROUP_SIMULATION, GROUP_CUSTOM)
 
 
-def in_group(mission, group: str) -> bool:
+def in_group(mission, group: str, premade=frozenset()) -> bool:
     """Whether `mission` belongs on `group`'s tab.
 
     The simulation tab holds the missions that bring their own scene into
     the SIMULATION views (D-038). Only pre-made missions have one: the
     editor keeps a mission's scene but does not offer it.
+
+    The custom tab holds the missions a grown-up made, which is every one
+    that is not pre-made. `premade` is `MissionStore.premade()`: the
+    (id, created) of each mission that came with the station. Both, not the
+    id alone, so a teacher's mission whose folder name a later seed also
+    uses is still theirs. A pre-made mission a teacher edited keeps its
+    `created`, and so stays pre-made.
     """
     if group == GROUP_SIMULATION:
         return bool(getattr(mission, 'sim_scene', None))
+    if group == GROUP_CUSTOM:
+        return (mission.id, mission.created) not in premade
     return True
 
 
@@ -57,14 +67,15 @@ def _name_key(mission):
 
 
 def select(missions, query: str = '', sort: str = SORT_NAME,
-           include_hidden: bool = False, group: str = GROUP_ALL) -> list:
+           include_hidden: bool = False, group: str = GROUP_ALL,
+           premade=frozenset()) -> list:
     """Filter and order missions for the list.
 
     Ties always fall back to name, then id, so the list never reshuffles
-    between two refreshes of the same data.
+    between two refreshes of the same data. `premade` is `in_group`'s.
     """
     shown = [m for m in missions
-             if (include_hidden or m.visible) and in_group(m, group)
+             if (include_hidden or m.visible) and in_group(m, group, premade)
              and matches(m, query)]
 
     if sort == SORT_EASIEST:

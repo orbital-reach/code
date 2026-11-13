@@ -15,8 +15,9 @@ from PyQt5.QtCore import Qt
 from arm_station.missions import model, search
 from arm_station.missions.store import SEED_DIR, MissionStore
 from arm_station.ui import mission_view as mv
-from arm_station.ui.mission_view import (EMPTY_TEXT, HIDDEN_MARK, NO_MATCH_TEXT,
-                                         NO_SIMULATION_TEXT, NO_STORE_TEXT,
+from arm_station.ui.mission_view import (EMPTY_TEXT, HIDDEN_MARK, NO_CUSTOM_TEXT,
+                                         NO_MATCH_TEXT, NO_SIMULATION_TEXT,
+                                         NO_STORE_TEXT,
                                          TAB_LABELS, MissionView,
                                          difficulty_stars, mission_line)
 
@@ -210,6 +211,34 @@ def test_the_simulation_tab_holds_every_seed_with_a_scene(tmp_path, qapp):
     assert {m.id for m in view.missions_shown} == with_scene
     view.set_group(search.GROUP_ALL)
     assert {m.id for m in view.missions_shown} == with_scene | without
+
+
+# --- the custom tab: the missions a grown-up made (2026-11-12) -------------
+
+def test_the_custom_tab_holds_no_seed_and_every_teachers_mission(tmp_path, qapp):
+    store = MissionStore(tmp_path / 'data', seed_dir=SEED_DIR)
+    store.ensure_seeded()
+    seeds = {m.id for m in store.load_all().missions}
+    first = sorted(seeds)[0]
+    store.save(replace(store.load(first), name='Edited by a teacher'))
+    store.save(draft('ours', name='Our Own Mission'), new=True)
+
+    view = MissionView(store)
+    view.set_group(search.GROUP_CUSTOM)
+    assert [m.id for m in view.missions_shown] == ['ours']
+    view.set_group(search.GROUP_ALL)
+    assert {m.id for m in view.missions_shown} == seeds | {'ours'}
+
+
+def test_an_empty_custom_tab_says_a_grown_up_can_make_one(tmp_path, qapp):
+    store = MissionStore(tmp_path / 'data', seed_dir=SEED_DIR)
+    store.ensure_seeded()
+    view = MissionView(store)
+    view.set_group(search.GROUP_CUSTOM)
+    assert view.missions_shown == []
+    assert view.status_label.text() == NO_CUSTOM_TEXT
+    view.set_group(search.GROUP_SIMULATION)
+    assert view.missions_shown, 'the seeds are on the simulation tab'
 
 
 # --- selection -------------------------------------------------------------

@@ -383,6 +383,19 @@ def test_a_new_mission_saved_from_the_simulation_tab_is_shown(panel):
     assert panel.select_view.selected_mission.id == 'brand_new'
 
 
+def test_a_new_mission_saved_from_the_custom_tab_stays_there(panel):
+    """A mission made in Options is a custom one, so the tab keeps showing."""
+    panel.show_missions()
+    panel.select_view.set_group(search.GROUP_CUSTOM)
+    panel.select_view.new_action.trigger()
+    panel.editor.name_edit.setText('Brand New')
+    panel.editor.step_rows[0].text_edit.setPlainText('do the thing')
+    assert panel.editor.save() is True
+
+    assert panel.select_view.group == search.GROUP_CUSTOM
+    assert panel.select_view.selected_mission.id == 'brand_new'
+
+
 def test_a_simulation_mission_saved_from_its_tab_stays_there(store, qapp):
     """The editor keeps a mission's scene, so it stays on the tab it was on."""
     store.save(replace(draft('tower', 'Block Tower Training'),
