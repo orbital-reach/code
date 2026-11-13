@@ -74,12 +74,20 @@ cameras:
   # pair for whichever enumerated last and the others are silently absent.
   # See docs/camera-pipeline.md section 6a.
   #
-  # overhead is an Arducam 8MP module, real since 2026-09-28.
+  # overhead: since 2026-11-13 the ELP USB fisheye (USB 32e4:9230, which
+  # names itself "HD USB Camera"), in place of the Arducam 8MP that was
+  # there from 2026-09-28. Its largest MJPEG mode is 1920x1080 and it has
+  # no 1600x1200, so it runs at its own size: on the Pi, 2026-11-13,
+  # gst-launch-1.0 with the launch's caps stopped "not-negotiated" at
+  # 1600x1200 and took 60 frames at 1920x1080. Not yet calibrated:
+  # overhead_1600x1200.yaml is the Arducam's and is not picked at this size.
   - id: overhead
     label: Overhead
     source: usb
     port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.1:1.0-video-index0'
     transport: compressed
+    image_width: 1920
+    image_height: 1080
     description: Looks straight down at the whole work area.
 
   # The four corners (2026-11-05): Innomaker U20CAM-1080p-S1 modules, wider
