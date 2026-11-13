@@ -9,13 +9,16 @@ lite/data/interfaces by lite/tools/sync_interfaces.py).
 
 WHAT A MESSAGE HERE DOES AS rclpy's DOES, because code was written on it:
 
-- A field is set through a check, as in rclpy: a float field refuses an int,
-  an int field a float, a string field anything but a str, and each raises
-  AssertionError as rclpy's does. So code that runs in Lite is code that
-  would have run on the station.
+- A field takes whatever it is given, unchecked, as on ROS 2 Jazzy: a
+  float field holds an int if handed one. rclpy checks only when
+  ROS_PYTHON_CHECK_FIELDS is 1, which the station never sets; with it set
+  these classes check too, and refuse what rclpy refuses, with its
+  AssertionError. (First written always checking, from what older ROS did;
+  the comparison with the real classes showed otherwise, 2026-11-13.)
 - A list given to a field of numbers becomes an `array.array` at once (and a
-  fixed-size one a numpy array), so `msg.axes = [0.1]` reads back
-  0.10000000149011612, as it does on the station.
+  fixed-size one a numpy array), checked or not, so `msg.axes = [0.1]` reads
+  back 0.10000000149011612, as it does on the station, and a list of the
+  wrong kind of number is refused by `array` itself.
 - A message handed to a subscriber is a copy, with every float32 rounded to
   what would have crossed the wire (`received()`).
 
@@ -27,6 +30,7 @@ import array
 from collections import UserList, UserString
 from collections.abc import Sequence, Set
 import math
+import os
 from pathlib import Path
 import re
 import struct
@@ -35,6 +39,9 @@ import numpy as np
 
 # Where the .msg files are: <root>/<package>/msg/<Name>.msg.
 DEFINITIONS = Path(__file__).resolve().parents[2] / 'data' / 'interfaces'
+
+# rclpy's own switch, read once as rclpy reads it. A test may set this.
+CHECK_FIELDS = os.environ.get('ROS_PYTHON_CHECK_FIELDS', '') == '1'
 
 # primitive: (array typecode or None, numpy dtype or None, IDL name)
 _NUMBERS = {
@@ -255,6 +262,16 @@ def _checker(field, lookup):
     return several if field.many else one
 
 
+def _taker(field):
+    """Return what a value goes through with checking off: a conversion at most."""
+    if field.many and field.base in _NUMBERS:
+        typecode, dtype, _idl = _NUMBERS[field.base]
+        if field.size is None:
+            return lambda value: array.array(typecode, value)
+        return lambda value: np.array(value, dtype=dtype)
+    return lambda value: value
+
+
 def _default(field, check, lookup):
     """Return a function giving a fresh default value for a field."""
     base = field.base
@@ -333,10 +350,16 @@ class Message:
     def __init__(self, **kwargs):
         for field, default in zip(self._FIELDS, self._DEFAULTS):
             if field.name in kwargs:
-                setattr(self, field.name, kwargs.pop(field.name))
+                value = kwargs.pop(field.name)
+                if field.many and field.size is None and field.base in _NUMBERS:
+                    # rclpy's constructor makes the array before the setter
+                    # sees it, so even checked, `axes=[1]` is taken here and
+                    # refused by `msg.axes = [1]`.
+                    value = array.array(_NUMBERS[field.base][0], value)
+                setattr(self, field.name, value)
             else:
                 object.__setattr__(self, '_' + field.name, default())
-        assert not kwargs, \
+        assert not (kwargs and CHECK_FIELDS), \
             'Invalid arguments passed to constructor: %s' % ', '.join(sorted(kwargs))
 
     @classmethod
@@ -397,7 +420,7 @@ def message_class(package: str, name: str):
     namespace.update(constants)
     checks = [_checker(field, message_class) for field in fields]
     for field, check in zip(fields, checks):
-        namespace[field.name] = _property('_' + field.name, check)
+        namespace[field.name] = _property('_' + field.name, check, _taker(field))
     cls = type(name, (Message,), namespace)
     # Registered before any nested type is looked up, which happens only when
     # a value is first made or checked: two messages may name each other.
@@ -408,13 +431,13 @@ def message_class(package: str, name: str):
     return cls
 
 
-def _property(slot, check):
-    """Return a field's property: read from its slot, written through its check."""
+def _property(slot, check, take):
+    """Return a field's property: read from its slot, written checked or just taken."""
     def getter(self):
         return getattr(self, slot)
 
     def setter(self, value):
-        object.__setattr__(self, slot, check(value))
+        object.__setattr__(self, slot, check(value) if CHECK_FIELDS else take(value))
     return property(getter, setter)
 
 

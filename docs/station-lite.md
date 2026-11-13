@@ -87,6 +87,27 @@ nothing else. Running, the two know nothing of each other.
 If the rule meant more, that Lite should not share the station's source
 either, the picture above becomes a second program and D-069 changes.
 
+### Lite runs on its own
+
+The user, 2026-11-12, while the first stand-in was being written: "this
+new 'lite' program should be indepent in its operation from the original".
+Read here as four rules (the reading is this session's; the user gave the
+sentence):
+
+- **Nothing of the station has to be installed or running** where Lite
+  runs: no ROS, no `~/arm_ws`, no station. The packaged program carries
+  its own copy of the station's code it uses, taken when it is built.
+- **Lite and the station never talk.** The stand-in for ROS delivers
+  inside one process and opens no socket, so a laptop running Lite beside
+  the trailer cannot reach the arm or be reached.
+- **Lite keeps its own files.** Not the station's `~/.config/arm_station`
+  or `~/.local/share/arm_station`: on a machine that has both, neither
+  reads or changes the other's missions or settings. Not built yet.
+- **Nothing in `lite/` is loaded by the station,** and no change is made
+  to the station for Lite's sake that changes what the station does.
+
+What stays shared is the source in this repo, so that a fix is made once.
+
 ## 3. What replaces what
 
 | On the station | In Lite | Why it is safe on Windows |
@@ -260,9 +281,12 @@ Steps 1 to 3 need no Windows machine.
 
 1. **The stand-ins, on the OptiPlex.** `rclpy` and the messages, the numpy
    PyKDL, the screen arm. Done when the station's GUI flies the arm with
-   no ROS on the path. *In progress. Built and checked, 2026-11-12: the
-   numpy PyKDL (section 6), and each tool's description as a plain URDF.
-   Not started: `rclpy` and the messages, the screen arm.*
+   no ROS on the path. *In progress. Built and checked: the numpy PyKDL
+   (section 6) and each tool's description as a plain URDF, 2026-11-12;
+   the message types, 2026-11-13 (60 of them, compared with ROS's own:
+   168 passed in `lite/tests_against_real`, which holds the PyKDL
+   comparison too). Not started: `rclpy` itself (nodes, topics, timers,
+   parameters, TF), the screen arm.*
 2. **The drawn ARM VIEW and scenes, on the OptiPlex.** Done when Block
    Tower Training can be finished. *Not started.*
 3. **The laptop layout,** and the hardware-only controls hidden. *Not
@@ -282,7 +306,14 @@ the station to the laptops.
 it. The station's packages are imported from `src/`, not copied.
 
 - `lite/station_lite/` is Lite's own code. So far `kdl.py`, the numpy
-  PyKDL.
+  PyKDL, and `ros/messages.py`, which builds the message classes from
+  `.msg` files as it is imported.
+- `lite/data/interfaces/` holds those `.msg` files: ours from
+  `src/arm_interfaces`, all of them, and the ROS ones the station's code
+  imports. `lite/tools/sync_interfaces.py` copies them in and writes the
+  small packages under `lite/standins` (`std_msgs`, `sensor_msgs`, ...)
+  that give the classes their ROS names; `--check` says what is out of
+  date. Run it after a message is added or changed.
 - `lite/standins/` goes FIRST on Lite's `sys.path`, and never on the
   station's: its modules are named `rclpy`, `PyKDL` and so on, on purpose.
   `PyKDL.py` there only re-exports `station_lite.kdl`.
@@ -294,7 +325,10 @@ it. The station's packages are imported from `src/`, not copied.
   `kdl_bench.py` (section 6), and `expand_urdf.py`.
 - `lite/tests/` is what a school laptop could run too.
   `lite/tests_against_real/` compares a stand-in with the real library, so
-  it needs the station host. Both from a shell with no ROS in it:
+  it needs the station host. There the stand-ins go LAST on the path, so
+  `PyKDL` is the real one and the message packages are ours; ROS's own
+  messages answer from a second process. Both from a shell with no ROS in
+  it:
 
   ```bash
   env -i HOME="$HOME" PATH=/usr/bin:/bin QT_QPA_PLATFORM=offscreen python3 -m pytest lite/tests
@@ -351,3 +385,33 @@ floats for the same reason, which was not measured on its own.
 **`xacro` writes this machine's path into its first comment.**
 `expand_urdf.py` leaves that comment out, and refuses a result that still
 holds the workspace's path, so the URDF files are the same wherever made.
+
+### 2026-11-13, the message types
+
+**rclpy on Jazzy checks nothing it is given, and the stand-in was first
+written to check everything.** From memory of older ROS, a float field
+refused an int. The comparison with the real classes said otherwise: 24
+tests failed in its first whole run, most of them a value ours refused
+and ROS took. `std_msgs.Float32(data=1)` is taken, and so is
+`String(data=5)`. The generated code checks only under
+`ROS_PYTHON_CHECK_FIELDS=1`, which nothing on the station sets (grep of
+`scripts/`, the launch files and `~/.config/arm_station`). The stand-in
+now follows that switch, and every question is asked both ways. What
+rclpy does refuse unchecked is what `array` refuses: `Joy(buttons=[1.0])`
+is a TypeError.
+
+**Checked, the constructor and the setter disagree, in rclpy itself.**
+`Joy(axes=[1])` is taken and `msg.axes = [1]` refused: the constructor
+makes the `array` before the setter's check sees the list. Copied, with a
+question for each.
+
+**Uncommitted work went out under someone else's commit.** The messages
+were half-written in the tree when `b023a27`, "corner camera location
+stuff", was committed whole, and carried them among its 102 files. Nothing was
+lost; the history says the wrong thing about who wrote what. CLAUDE.md's
+"commit your own doc edits promptly", for code as well.
+
+**A count expected of the wrong line.** A break-a-copy script expected
+`return lambda value: array.array(typecode, value)` once in
+`messages.py`; `_copier` holds it too. It stopped before running
+anything.

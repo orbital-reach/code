@@ -35,13 +35,15 @@ STANDINS = LITE / 'standins'
 SCANNED = ('src/arm_station', 'src/arm_teleop', 'src/arm_gazebo/scripts', 'lite')
 # Ours, whole: a message nobody imports yet is still part of the contract.
 WHOLE = ('arm_interfaces',)
-# Named by tf2_ros's stand-in, which the scan cannot see being used.
+# Named by tf2_ros's stand-in, which the scan cannot see being used; and
+# Float64, the one plain float64 the comparison with ROS asks about.
 ALWAYS = (('tf2_msgs', 'TFMessage'), ('builtin_interfaces', 'Time'),
-          ('builtin_interfaces', 'Duration'))
+          ('builtin_interfaces', 'Duration'), ('std_msgs', 'Float64'))
 
 _IMPORT = re.compile(r'^\s*from\s+(\w+)\.msg\s+import\s+(\([^)]*\)|[^\n]+)', re.M)
 
-SHIM = '''"""{package}'s messages for Station Lite, built from lite/data/interfaces. D-069.
+SHIM = '''"""
+{package}'s messages for Station Lite, built from lite/data/interfaces. D-069.
 
 Written by lite/tools/sync_interfaces.py; do not edit.
 """

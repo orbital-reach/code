@@ -8,6 +8,9 @@ how, and what a subscriber is handed. message_probes.py holds the questions;
 the real classes answer them in a second process under a sourced ROS, since
 the two sets of classes carry the same names and cannot share one.
 
+Everything is asked twice: as the station runs, where rclpy checks nothing
+it is given, and with ROS_PYTHON_CHECK_FIELDS=1, where it does.
+
 Needs ROS on disk, so it is skipped anywhere but the station host.
 """
 
@@ -26,8 +29,14 @@ ROS_SETUP = Path('/opt/ros/jazzy/setup.bash')
 OURS_SETUP = WORKSPACE / 'install' / 'setup.bash'
 
 
+@pytest.fixture(scope='module', params=['', '1'], ids=['unchecked', 'checked'])
+def checking(request):
+    """ROS_PYTHON_CHECK_FIELDS, for both sides: '' as the station runs, '1' checked."""
+    return request.param
+
+
 @pytest.fixture(scope='module')
-def real():
+def real(checking):
     """Return what the real classes answer, from a process with ROS sourced."""
     if not (ROS_SETUP.is_file() and OURS_SETUP.is_file()):
         pytest.skip('no ROS here to compare with')
@@ -35,32 +44,41 @@ def real():
     run = subprocess.run(
         ['bash', '-c', f'source {ROS_SETUP} && source {OURS_SETUP} && python3 {script}'],
         capture_output=True, text=True, timeout=120,
-        env={'HOME': os.environ.get('HOME', '/tmp'), 'PATH': '/usr/bin:/bin'})
+        env={'HOME': os.environ.get('HOME', '/tmp'), 'PATH': '/usr/bin:/bin',
+             'ROS_PYTHON_CHECK_FIELDS': checking})
     assert run.returncode == 0, run.stderr[-2000:]
     return json.loads(run.stdout)
 
 
 @pytest.fixture(scope='module')
-def ours():
+def ours(checking):
     packages = sorted({package for package, _name, _c in message_probes.catalog()})
     modules = {package: importlib.import_module(f'{package}.msg') for package in packages}
     for package, module in modules.items():
         assert 'lite/standins' in module.__file__, (
             f'{package}.msg is not the stand-in ({module.__file__}): run this '
             'from a shell with no ROS in it, under env -i')
-    # Through JSON and back, as the real answers went.
-    return json.loads(json.dumps(message_probes.answers(
-        modules, lambda message: message.received())))
+    was = messages.CHECK_FIELDS
+    messages.CHECK_FIELDS = checking == '1'
+    try:
+        # Through JSON and back, as the real answers went.
+        return json.loads(json.dumps(message_probes.answers(
+            modules, lambda message: message.received())))
+    finally:
+        messages.CHECK_FIELDS = was
 
 
-def test_there_is_something_to_compare(real, ours):
+def test_there_is_something_to_compare(real, ours, checking):
     assert len(real['catalog']) == len(ours['catalog']) == len(message_probes.catalog())
     assert len(real['catalog']) > 50
     assert len(real['probes']) == len(ours['probes']) == len(message_probes.PROBES)
     refused = [p for p, answer in real['probes'].items()
                if isinstance(answer, dict) and 'raises' in answer]
     # The questions really do include refusals, and answers that are not.
-    assert 15 < len(refused) < len(message_probes.PROBES) - 15, len(refused)
+    # Unchecked, rclpy refuses only what `array` and `__slots__` refuse
+    # (4, measured 2026-11-13); checked, most of the "refused" questions.
+    least = 15 if checking == '1' else 3
+    assert least < len(refused) < len(message_probes.PROBES) - 15, len(refused)
 
 
 @pytest.mark.parametrize('probe', message_probes.PROBES)

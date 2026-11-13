@@ -1,4 +1,5 @@
-"""visualization_msgs's messages for Station Lite, built from lite/data/interfaces. D-069.
+"""
+visualization_msgs's messages for Station Lite, built from lite/data/interfaces. D-069.
 
 Written by lite/tools/sync_interfaces.py; do not edit.
 """
