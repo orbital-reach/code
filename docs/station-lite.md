@@ -273,6 +273,46 @@ given up on by both. Each of eleven ways of breaking a copy of the module
 Jacobian row's sign, and eight more) failed at least one of those tests;
 the unbroken copy passed all 31, and Lite's own 5.
 
+**The station's own teleop on the stand-ins, against itself on ROS**
+(2026-11-13). `lite/tests_against_real/teleop_drive.py` puts
+`cartesian_teleop`, from `src/`, through one script of stick pushes, calling
+its own callbacks in a fixed order (a joint state, a `/joy`, one tick), once
+under a sourced ROS and once on the stand-ins, each in its own process.
+
+- **The commands agree.** Over a 920-tick form of the script (860
+  trajectories published in each world), the joint angles commanded
+  differed by 1.1e-12 rad at most with the adaptive gripper, 5.5e-13 with
+  the flexible one and 4.7e-13 with a bare flange. The test's limit is
+  1e-6.
+- **Held forward until the arm can reach no further**, it stops in the
+  same place in both, within the test's 1e-3 rad (not read more finely).
+  That run is asked for with `LITE_SLOW=1`: 52 s.
+
+**What a teleop tick costs** (the same script, each `_tick` timed, median of
+each 100 ticks; this machine, not pinned to a core, and both runs shared it
+with another job). The tick's budget is 20 ms, 50 a second.
+
+| Held forward, ticks | on ROS (PyKDL) | in Lite (numpy) | arm |
+|---|---|---|---|
+| 0-399 | 0.66-0.70 ms | 4.2-4.7 ms | moving freely |
+| 400-499 | 3.1 ms | 28 ms | moving, nearing the end of its reach |
+| 600-699 | 5.3 ms | 47 ms | moving |
+| 700-799 | 6.8 ms | 62 ms | moving |
+| 1000 on | 14.4 ms | 153-157 ms | stopped: it can reach no further |
+
+**So the numpy PyKDL is not fast enough as it is.** Moving freely Lite has
+room. Near the end of its reach a tick is over its budget while the arm is
+still moving, and since each tick moves the arm one fixed step, the arm
+would slow to a third of its speed or less there. The search that fails is
+the cost: about 100 us a step in numpy against a few in PyKDL, for
+hundreds of steps, several times a tick. **Open, the user's to choose**
+(section 7).
+
+And a finding about the station itself: stopped at the end of its reach,
+teleop on real ROS spends 14.4 ms of each 20 ms tick, on this machine.
+`/arm_teleop/blocked` stayed false throughout: that is the enclosure's
+word, and this is the arm's own reach.
+
 **Not measured:** the station GUI's own memory (it was not running).
 
 ## 7. Steps, and what is built
@@ -284,9 +324,26 @@ Steps 1 to 3 need no Windows machine.
    no ROS on the path. *In progress. Built and checked: the numpy PyKDL
    (section 6) and each tool's description as a plain URDF, 2026-11-12;
    the message types, 2026-11-13 (60 of them, compared with ROS's own:
-   168 passed in `lite/tests_against_real`, which holds the PyKDL
-   comparison too). Not started: `rclpy` itself (nodes, topics, timers,
-   parameters, TF), the screen arm.*
+   and the same day `rclpy` (nodes, topics, latching, timers, parameters,
+   the two TF broadcasters), the URDF reader and the package finder, on
+   which the station's own `cartesian_teleop` starts and flies with no ROS
+   (section 6). 183 passed and 1 skipped in `lite/tests_against_real`, 28
+   in `lite/tests`. Not started: the screen arm, the other teleop nodes,
+   a TF listener, the GUI's bridge. **Open: the arm maths' speed**, below.*
+
+   **The choice the measurements leave** (section 6, "What a teleop tick
+   costs"), not yet put to the user when this was written:
+
+   - *Use the real PyKDL on Windows after all*, from conda-forge, which
+     lists a win-64 build, with the numpy one kept as the checked fallback.
+     Same speed and same answers as the station. Not known: whether it
+     packages cleanly; that is step 4's to find out. Recommended.
+   - *Make the numpy one faster.* A step is 100 us now; perhaps half that
+     with work, which is still several times over the budget at the end of
+     the arm's reach. ESTIMATED, not tried.
+   - *Run teleop in a second process of Lite's own*, so that a slow tick
+     never freezes the window. It keeps the screen smooth and does not
+     make the arm faster.
 2. **The drawn ARM VIEW and scenes, on the OptiPlex.** Done when Block
    Tower Training can be finished. *Not started.*
 3. **The laptop layout,** and the hardware-only controls hidden. *Not
@@ -316,7 +373,16 @@ it. The station's packages are imported from `src/`, not copied.
   date. Run it after a message is added or changed.
 - `lite/standins/` goes FIRST on Lite's `sys.path`, and never on the
   station's: its modules are named `rclpy`, `PyKDL` and so on, on purpose.
-  `PyKDL.py` there only re-exports `station_lite.kdl`.
+  `PyKDL.py` there only re-exports `station_lite.kdl`. `rclpy/`,
+  `tf2_ros/`, `urdf_parser_py/` and `ament_index_python/` are the same:
+  names over `station_lite/ros/core.py`, `station_lite/urdf.py` and
+  `station_lite/paths.py`.
+- `station_lite/ros/core.py` is rclpy in one process: a published message
+  goes straight to the subscribers' queues, and a callback runs when its
+  node is spun. No socket. Its rules are tested against themselves only
+  (`lite/tests/test_ros_core.py`), not against rclpy.
+- `station_lite/paths.py` answers `get_package_share_directory` with
+  `src/<package>` here, or under `STATION_LITE_PACKAGES`.
 - `lite/data/urdf/` holds the arm's description for each tool, expanded
   ahead by `lite/tools/expand_urdf.py`. That one is run with ROS sourced,
   and with `--check` it writes nothing and says which files are out of
@@ -415,3 +481,33 @@ lost; the history says the wrong thing about who wrote what. CLAUDE.md's
 `return lambda value: array.array(typecode, value)` once in
 `messages.py`; `_copier` holds it too. It stopped before running
 anything.
+
+### 2026-11-13, rclpy, and teleop running on it
+
+**Compare the whole thing as well as the parts.** Each stand-in had its own
+comparison. Driving the station's teleop on all of them at once, against
+itself on ROS, found what none of those could: that a tick near the end of
+the arm's reach is several times over its budget. And it found what
+the parts' tests had missed on the way: teleop reads each link's
+`collisions`, which a grep for the attributes it uses had not listed
+(`self._links[name].collisions` has no `link.` in front of it). The
+stand-in failed at that line, with the attribute's name.
+
+**A comparison is blind where its tolerance is.** Four stand-ins were
+broken in a copy. The teleop comparison failed for three (the URDF
+reader's `rpy` dropped, the IK stopped at 5 steps, a parameter override
+ignored). The fourth, float64 lists kept as float32, passed all 9: the
+commands moved by less than the 1e-6 allowed. The message comparison
+catches that one (25 failed).
+
+**Three expectations of mine, wrong, in one test.** That the description
+files held about 100 joints (63: the other `<joint` lines are the
+controller's), that teleop's `blocked` goes true when the arm stops (it
+did not: see section 6), and that 500 ticks of "down" reaches the floor in
+HEAD mode (the arm was still moving). Each failed the test's own
+precondition, not the comparison. A precondition is a claim: measure it
+before writing it.
+
+**A long run printed nothing for ten minutes.** Its output was a pipe, so
+Python kept every line until the end, and the script took minutes a tool
+because of the slow ticks above. Stopped by its PIDs, read from `ps`.
