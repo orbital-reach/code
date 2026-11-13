@@ -896,9 +896,9 @@ turned, puts things on the wrong side of the arm, which no error figure
 covers. And each camera needs its calibration (section 12, step 3), or it
 reads tag numbers and places nothing.
 
-**Tests**: `test_camera_place.py` 13, eleven new in `test_tag_objects.py`
-and nine in `test_tags.py` (with their parametrized cases), two in
-`test_tag_detector.py`; `arm_vision` 152 passed, 1 skipped. 21 breaks of a
+**Tests**: `test_camera_place.py` 13; new or rewritten, 13 in
+`test_tag_objects.py`, 7 in `test_tags.py` (two of them parametrized) and
+2 in `test_tag_detector.py`; `arm_vision` 152 passed, 1 skipped. 21 breaks of a
 copy (with the sibling packages beside it, the unbroken copy run first, 151
 passed), each caught: a picture upside down, cameras on the floor, the aim
 adding no error, a fixed camera's thing on `/objects`, the old any-stale
