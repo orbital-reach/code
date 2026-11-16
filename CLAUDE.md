@@ -487,6 +487,10 @@ the check became a `startswith`. And the script that wrote these
 lessons, stopped before writing either file (`git diff --stat`
 empty): "the names pass" expected 3 times in CLAUDE.md and there 4,
 its wrong-tool sentence naming it twice. A plain miscount.
+Once more on 2026-11-16 (the two-monitors session), stopped before
+writing (`git diff --stat` showing only the tests appended earlier):
+`_settle(qapp, shell)` expected 2 in `test_shell.py` and there 3, its
+own `def` line. The `rough_line` trap word for word.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 

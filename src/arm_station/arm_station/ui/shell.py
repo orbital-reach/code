@@ -1,12 +1,17 @@
 """Window assembly.
 
-One set of views, two possible arrangements. A trailer with two monitors gets
-two windows; a trailer with one gets both views side by side in a single
-window. Because the views are plain widgets, that is a config flip rather than
-a second implementation.
+One set of views, two possible arrangements: two windows (the default), or
+both views side by side in one window (`layout = "single_window"` in
+station.toml). Because the views are plain widgets, that is a config flip
+rather than a second implementation.
+
+With two windows and a monitor for each, each opens maximized on its own
+monitor: the cameras on the leftmost, the operations window on the next
+(show_all). With one monitor they open at WINDOW_SIZE on it, as before.
 """
 
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import QEvent, Qt, QTimer
+from PyQt5.QtGui import QGuiApplication
 from PyQt5.QtWidgets import (QMainWindow, QMessageBox, QSplitter,
                              QStackedWidget, QWidget)
 
@@ -26,6 +31,10 @@ from arm_station.ui.views import CamerasView, OpsView
 
 # How often a running SHUT DOWN checks on a node that has gone quiet.
 SHUTDOWN_CHECK_MS = 1000
+
+# A window's size when it is not maximized: on one monitor, and after someone
+# un-maximizes one on two.
+WINDOW_SIZE = (1280, 800)
 
 # What SHUT DOWN's confirmation says, built from what it will switch off.
 SHUTDOWN_TITLE = 'Shut down'
@@ -139,6 +148,22 @@ DOOR_EVENTS = {
 }
 
 
+def screens_for(windows, screens):
+    """
+    Choose a monitor for each window, or None.
+
+    Left to right as the desktop arranges them (GNOME's Displays settings);
+    top first where they are stacked. None with one window (single_window
+    gets no monitor of its own), and with fewer monitors than windows. The
+    windows come in ShellController's order, cameras first, so the cameras
+    get the leftmost monitor.
+    """
+    if len(windows) < 2 or len(screens) < len(windows):
+        return None
+    ordered = sorted(screens, key=lambda s: (s.geometry().x(), s.geometry().y()))
+    return ordered[:len(windows)]
+
+
 class StationWindow(QMainWindow):
     """A window showing its splash until the stack reports ready.
 
@@ -158,9 +183,41 @@ class StationWindow(QMainWindow):
         self._stack.addWidget(content)
         self._stack.addWidget(self.shutdown_page)
         self.setCentralWidget(self._stack)
-        self.resize(1280, 800)
+        self.resize(*WINDOW_SIZE)
         self._ready = False
         self._shutting_down = False
+        # The window show_maximized_on waits on, until its first expose.
+        self._maximize_on_expose = None
+
+    def show_maximized_on(self, screen) -> None:
+        """
+        Open maximized on `screen`, a QScreen.
+
+        The desktop maximizes a window on the monitor it stands on, so it is
+        first moved there, its normal size centred on the monitor's free
+        area: un-maximized, it stays on that monitor.
+
+        The maximize waits for the window's first expose. GNOME's Mutter on
+        the station host left a window shown with showMaximized() at its
+        normal size, and maximized one asked 0.7 s after show() (2026-11-16,
+        two probe windows that took no focus, on DP-1 and DP-2;
+        docs/station-gui-testing.md s4, "Lessons from two monitors").
+        """
+        area = screen.availableGeometry()
+        self.move(area.x() + max(0, (area.width() - self.width()) // 2),
+                  area.y() + max(0, (area.height() - self.height()) // 2))
+        self.winId()
+        self._maximize_on_expose = self.windowHandle()
+        self._maximize_on_expose.installEventFilter(self)
+        self.show()
+
+    def eventFilter(self, watched, event) -> bool:
+        if (watched is self._maximize_on_expose
+                and event.type() == QEvent.Expose and watched.isExposed()):
+            watched.removeEventFilter(self)
+            self._maximize_on_expose = None
+            QTimer.singleShot(0, self.showMaximized)
+        return super().eventFilter(watched, event)
 
     def set_ready(self, ready: bool) -> None:
         self._ready = bool(ready)
@@ -337,9 +394,23 @@ class ShellController:
                        codes.OK if live else codes.WARN,
                        camera=label.upper())
 
-    def show_all(self) -> None:
-        for window in self.windows:
-            window.show()
+    def show_all(self, screens=None) -> None:
+        """
+        Show every window, each on a monitor of its own if there are enough.
+
+        Maximized there, the cameras' on the leftmost (screens_for);
+        otherwise as the desktop places them. `screens` is for tests; the
+        station's are QGuiApplication's, read once here, so a monitor
+        plugged in later moves nothing.
+        """
+        if screens is None:
+            screens = QGuiApplication.screens()
+        own = screens_for(self.windows, screens)
+        for i, window in enumerate(self.windows):
+            if own is None:
+                window.show()
+            else:
+                window.show_maximized_on(own[i])
 
     # --- SHUT DOWN (D-025) -----------------------------------------------------
 

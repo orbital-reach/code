@@ -3492,6 +3492,32 @@ picture drawn with QPainter and no graphics card, 6,080 triangles in
 10.5 ms a frame and 12,160 in 21.3 ms (`lite/tools/draw_bench.py`,
 `docs/station-lite.md` s6). Nothing has run on Windows.
 
+## One window on each monitor · `BUILT 2026-11-16`, not yet seen from the icon
+
+The user plugged in a second monitor, as the finished station will have,
+and asked for the cameras on one and the ARM VIEW and missions on the
+other. With two monitors (or more), the station now opens the cameras
+window maximized on the leftmost and the operations window maximized on
+the next, as GNOME's Displays settings arrange them. With one monitor
+nothing changes: both windows at 1280x800, where the desktop puts them.
+`layout = "single_window"` in `station.toml` is untouched. Monitors are
+read once, at the start: one plugged in later moves nothing.
+
+Evidence: `test_shell.py` 15 passed, 8 of them new, and a scratch copy
+failed them without the left-to-right sort (4), without the maximize (2)
+and with the maximize asked before the window is on screen (1). On the
+OptiPlex's two monitors, two probe windows through the same code each
+came up maximized on its own monitor (`station-gui-testing.md` s4,
+"Lessons from two monitors", which has why the maximize waits).
+
+- [x] `ui/shell.py`'s `screens_for` and `show_maximized_on`, and tests
+- [ ] Built into `install/` (the icon runs that)
+- [ ] Seen from the icon on the two monitors, the ARM VIEW's RViz filling
+  the maximized window
+- [ ] Which monitor the cameras go on, if the trailer's desk wants the
+  other way round: today it is swapped in GNOME's Displays settings, not
+  by the station
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

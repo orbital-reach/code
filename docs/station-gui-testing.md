@@ -4035,6 +4035,54 @@ read only with `sed` and `grep` in Bash, never with the Read tool, and
 CLAUDE.md calls that note, on a file you have not edited yet, someone
 else's edit; here it was not. Read the diff before deciding whose it is.
 
+### Lessons from two monitors (2026-11-16)
+
+The user plugged a second monitor into the OptiPlex: DP-1 at x 0 (primary)
+and DP-2 at x 1920, both 1920x1080 (`xrandr --listmonitors`). The station
+already opened two windows, but both landed on DP-1 at 1280x800, one over
+the other (`xwininfo`: client corners (116, 119) and (165, 168)). Now
+`ShellController.show_all` gives each a monitor of its own, left to right,
+and maximizes it there (`screens_for`, `StationWindow.show_maximized_on`).
+
+**Mutter did not maximize a window asked before it was on screen.** Two
+`StationWindow`s with a label inside, from a probe on the real display,
+read 4 s after showing, with `WA_ShowWithoutActivating` so that they took
+no focus from the station running on the same monitors:
+
+| How | Qt's `isMaximized()` | Frame (Qt) | `_NET_WM_STATE` |
+|---|---|---|---|
+| `move()` to the monitor, then `showMaximized()` | False, both | 1280x837 at (320, 140) and (2240, 140) | no MAXIMIZED |
+| `showMaximized()` alone | False, both | 1280x837 at (66, 32), both on DP-1 | no MAXIMIZED |
+| `move()`, `show()`, `showMaximized()` 0.7 s later | True, both | 1854x1048 at (66, 32); 1920x1080 at (1920, 0) | `MAXIMIZED_HORZ, MAXIMIZED_VERT` |
+| `show_maximized_on` as committed: maximize on the first expose | True, both | the same as the row above | `MAXIMIZED_HORZ, MAXIMIZED_VERT` |
+
+DP-1's 1854x1048 is the monitor less Ubuntu's dock and the top bar; DP-2
+has neither. `xwininfo`'s client corners sit 37 px (the title bar) below
+Qt's frames in every row. The expose was
+chosen over a timer because how long a window takes to map while the whole
+stack starts was not measured. **Not tested:** a window allowed focus. Every
+probe window was refused it, and whether that changes Mutter's answer to
+the early maximize is unknown. The expose path works either way, since a
+second maximize of a maximized window does nothing.
+
+**Offscreen Qt maximizes either way**, so the suite cannot see the trap
+above. `test_the_maximize_waits_until_the_window_is_on_screen` asserts the
+order instead: not maximized when `show_all` returns, maximized after
+events (two passes, in 20 of 20 offscreen trials). A copy calling
+`showMaximized()` at once failed it, 1 of 15. Offscreen,
+`normalGeometry()` keeps the place from before the maximize (x 322 and
+2242 for the fake monitors at 0 and 1920), which is how the tests tell
+the monitors apart.
+
+**The order Qt lists monitors in is not left to right.** Here it listed
+DP-1 first, which is also the left one, so a missing sort would have
+passed on this desk. The tests list the right monitor first. Without the
+sort, a copy failed 4 of 15; without the maximize, 2.
+
+**Not yet seen:** the station itself, from the icon, on two monitors. The
+probes were plain windows: no cameras, and no RViz adopted into the ARM
+VIEW, whose resize after the maximize is unchecked.
+
 ## 5. What the Pi actually has
 
 ```
