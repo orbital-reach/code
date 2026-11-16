@@ -3511,7 +3511,11 @@ came up maximized on its own monitor (`station-gui-testing.md` s4,
 "Lessons from two monitors", which has why the maximize waits).
 
 - [x] `ui/shell.py`'s `screens_for` and `show_maximized_on`, and tests
-- [ ] Built into `install/` (the icon runs that)
+- [x] Built into `install/` (`log/build_2026-11-16_15-12-53`, copy mode,
+  as found; `diff -rq` against `src/` then empty). The same build installed
+  the Custom missions tab (`94df8af`) and "Exploration Descent"
+  (`aa0f89e`), committed and not built until then. A station already open
+  runs the old code until it is closed and opened again
 - [ ] Seen from the icon on the two monitors, the ARM VIEW's RViz filling
   the maximized window
 - [ ] Which monitor the cameras go on, if the trailer's desk wants the
