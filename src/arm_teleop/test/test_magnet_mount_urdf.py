@@ -6,7 +6,7 @@ adafruit_3872.yaml, with its own tcp at the middle of its face. What the rest
 of the stack relies on, checked against the GENERATED URDF:
 
   - the tcp is at the magnet's face, so Cartesian jogging moves and turns
-    about what it holds, and it is oriented as link6, as the bare arm's is;
+    about what it holds, and it is turned on link6 as every other tool's is;
   - the body guard sees the magnet, so teleop cannot drive it into the table;
   - PARK's pose for this setup keeps it 10 mm off the table all the way
     down, and the reason given for borrowing the lidar's pose - the magnet's
@@ -95,11 +95,48 @@ def test_the_body_is_the_listed_size_with_its_back_on_the_flange(magnet):
     assert rpy == pytest.approx([0.0, 0.0, 0.0])
 
 
-def test_the_tcp_is_the_middle_of_the_face_oriented_as_link6(magnet):
+def test_the_tcp_is_the_middle_of_the_face_turned_as_a_grippers(magnet):
     xyz, rpy = _in_link6(magnet, 'tcp')
     face = MAGNET['flange_offset'] + MAGNET['mount_thickness'] + MAGNET['body'][2]
     assert xyz == pytest.approx([0.0, 0.0, face])
-    assert rpy == pytest.approx([0.0, 0.0, 0.0])
+    assert rpy == pytest.approx([0.0, 0.0, np.pi / 4])
+
+
+TOOLS = {'flexible_gripper': {'end_effector': 'flexible_gripper'},
+         'adaptive_gripper': {'end_effector': 'adaptive_gripper'},
+         'lidar': {'lidar_mount': 'rplidar_c1'},
+         'magnet': {'magnet_mount': 'adafruit_3872'},
+         'none': {}}
+
+
+@pytest.mark.parametrize('camera_mount', ['none', 'arducam_wrist'])
+@pytest.mark.parametrize('tool', sorted(TOOLS))
+def test_every_tool_turns_its_tcp_the_same(tool, camera_mount):
+    """
+    Every TOOL's tcp has the flexible gripper's turn on link6.
+
+    HEAD's stick and the ARM VIEW's green and blue arrows go along the tcp's
+    sides, so a tool turned differently moves the arm another way for the
+    same push. Until 2026-11-16 the lidar's, the magnet's and the bare
+    flange's sat 45 deg round from the grippers'. With the twin's bracket
+    (arducam_wrist) as well, which turns what sits on it.
+    """
+    def turn(**mapping):
+        robot = URDF.from_xml_string(_expand(camera_mount=camera_mount, **mapping))
+        joints = {j.child: j for j in robot.joints}
+        m = kdl.Rotation()
+        link = 'tcp'
+        while link != 'link6':
+            j = joints[link]
+            m = kdl.Rotation.RPY(*j.origin.rpy) * m
+            link = j.parent
+        return np.array([[m[i, k] for k in range(3)] for i in range(3)])
+
+    gripper = turn(end_effector='flexible_gripper')
+    # The case has to be one where 0 deg would fail: the gripper's turn is
+    # not link6's own.
+    assert not np.allclose(gripper, np.eye(3), atol=1e-6)
+    assert np.allclose(turn(**TOOLS[tool]), gripper, atol=1e-6)
 
 
 def test_the_body_guard_sees_the_magnet(magnet):

@@ -75,8 +75,10 @@ across the jaws, y through its thickness), turned half a turn on it
 boss. It was the boss face until 2026-10-20, when the gripper turned out
 to be fitted half a turn from how it was drawn; the operator chose for the
 stick to move the real arm as it did, so the tcp turned back. The adaptive
-gripper and the bare flange follow the same convention; neither is on the
-station.
+gripper has the same tcp turn on link6, and since 2026-11-16 so do the
+lidar, the magnet and the bare flange (arm.urdf.xacro's tool_tcp_yaw):
+before, theirs was link6's own, and their arrows sat 45 deg round from
+the grippers'.
 
 Superseded the same day: the first version rolled the pretend camera so
 its picture was upright at HOME. But the station's HOME points the head

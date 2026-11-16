@@ -11,8 +11,10 @@
 
        It brings its own tcp, at the middle of the magnet's face, the way a
        gripper brings one between its fingertips: turning the tool then
-       pivots about what it is holding. Oriented as link6, as the bare arm's
-       tcp is, so HEAD mode moves the same way it does without a tool.
+       pivots about what it is holding. Turned on link6 as every tool's tcp
+       is (tcp_yaw, arm.urdf.xacro's tool_tcp_yaw), so HEAD mode moves the
+       same way it does with a gripper. Oriented as link6 until 2026-11-16,
+       45 deg round from the grippers'.
 
        Not a gripper, so end_effector stays none: every launch file reads
        "end_effector is not none" as "a gripper to drive". arm.urdf.xacro
@@ -25,7 +27,7 @@
        bracket's half turn when the twin wears it (arm.urdf.xacro), 0 on
        link6 itself. Taken off again, so the magnet is oriented as link6 on
        either; until 2026-11-02 the twin's sat half a turn round. -->
-  <xacro:macro name="adafruit_3872" params="parent bracket_yaw:=0.0">
+  <xacro:macro name="adafruit_3872" params="parent bracket_yaw:=0.0 tcp_yaw:=0.0">
     <link name="magnet_body">
       <visual>
         <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -54,15 +56,16 @@
               rpy="0 0 ${-bracket_yaw if bracket_yaw else 0}"/>
     </joint>
 
-    <!-- The tool point: the middle of the face. A token inertial, because
-         sdformat drops a massless link. -->
+    <!-- The tool point: the middle of the face, turned tcp_yaw on the body
+         (arm.urdf.xacro's tool_tcp_yaw, so the stick goes as it does with a
+         gripper). A token inertial, because sdformat drops a massless link. -->
     <link name="tcp">
       <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
     </link>
     <joint name="tcp_joint" type="fixed">
       <parent link="magnet_body"/>
       <child link="tcp"/>
-      <origin xyz="0 0 ${mg['body'][2] / 2}" rpy="0 0 0"/>
+      <origin xyz="0 0 ${mg['body'][2] / 2}" rpy="0 0 ${tcp_yaw}"/>
     </joint>
   </xacro:macro>
 </robot>
