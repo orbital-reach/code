@@ -25,6 +25,15 @@ config/cameras/calibration has one at its size, as cameras.launch.py gives
 gscam on the Pi; otherwise K is zeros. Downstream cannot tell these cameras
 from the Pi's.
 
+At most max_publish_hz frames of each camera a second are published (15.0;
+0 publishes every frame). The gst caps still ask the camera for its full
+rate - which modes offer less was not checked - and the frames over the cap
+are dropped here, before DDS: the station draws at most 15 a second of one
+camera (arm_station's ros/bridge.py, CAMERA_DRAW_HZ, with the 2026-11-16
+measurement of what decoding every frame cost it) and its tag detectors
+look at 4 (run_station.sh), so the frames over the cap would cross DDS only
+to be dropped there.
+
 WHICH CAMERAS: every cameras.yaml entry with `source: usb` and `host:
 jetson`. Each gives its Jetson port path and its own size, which the
 registry insists on.
@@ -369,6 +378,32 @@ class Stream:
 
 # --- the node ---------------------------------------------------------------
 
+class PublishGate:
+    """
+    Passes at most max_hz frames a second; 0 or less passes every frame.
+
+    One gate per camera. Why: the module docstring, "At most
+    max_publish_hz". `passed` counts the frames let through, for _report.
+    """
+
+    def __init__(self, max_hz, monotonic=time.monotonic):
+        """Cap at max_hz a second, read on the `monotonic` clock."""
+        self.min_period_s = 1.0 / max_hz if max_hz > 0 else 0.0
+        self._monotonic = monotonic
+        self._last = None
+        self.passed = 0
+
+    def allow(self):
+        """Say whether this frame is published, and count it when it is."""
+        if self.min_period_s > 0.0:
+            now = self._monotonic()
+            if self._last is not None and now - self._last < self.min_period_s:
+                return False
+            self._last = now
+        self.passed += 1
+        return True
+
+
 class JetsonCameras(Node):
     """Relays every camera cameras.yaml puts on the Jetson."""
 
@@ -382,6 +417,8 @@ class JetsonCameras(Node):
         self.host = self.declare_parameter('host', os.environ.get('MYCOBOT_HOST', '')).value
         self.user = self.declare_parameter('user', 'er').value
         framerate = int(self.declare_parameter('framerate', 30).value)
+        self.max_publish_hz = float(
+            self.declare_parameter('max_publish_hz', 15.0).value)
         connect_timeout = int(self.declare_parameter('connect_timeout_s', 5).value)
         retry_s = float(self.declare_parameter('retry_s', 5.0).value)
         retry_max_s = float(self.declare_parameter('retry_max_s', 30.0).value)
@@ -403,6 +440,8 @@ class JetsonCameras(Node):
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                          history=HistoryPolicy.KEEP_LAST)
         self.counted = {}
+        self.gates = {}
+        self.published_counted = {}
         for camera in cameras:
             camera_id = camera['id']
             info, note = camera_info_for(camera_id, camera['width'], camera['height'],
@@ -414,7 +453,7 @@ class JetsonCameras(Node):
                                     framerate)
             stream = Stream(
                 camera_id, ssh_argv(self.user, self.host, remote, connect_timeout),
-                on_frame=self._publisher(info, image_pub, info_pub),
+                on_frame=self._publisher(camera_id, info, image_pub, info_pub),
                 say=lambda text, cid=camera_id: self.get_logger().info(f'{cid}: {text}'),
                 retry_s=retry_s, retry_max_s=retry_max_s)
             self.streams.append(stream)
@@ -428,8 +467,14 @@ class JetsonCameras(Node):
         if self.report_period_s > 0:
             self.create_timer(self.report_period_s, self._report)
 
-    def _publisher(self, info, image_pub, info_pub):
+    def _publisher(self, camera_id, info, image_pub, info_pub):
+        gate = PublishGate(self.max_publish_hz)
+        self.gates[camera_id] = gate
+        self.published_counted[camera_id] = 0
+
         def publish(jpeg):
+            if not gate.allow():
+                return
             stamp = self.get_clock().now().to_msg()
             msg = CompressedImage()
             msg.header.stamp = stamp
@@ -456,8 +501,14 @@ class JetsonCameras(Node):
         for stream in self.streams:
             fresh = stream.frames - self.counted[stream.camera_id]
             self.counted[stream.camera_id] = stream.frames
-            parts.append(f'{stream.camera_id} {fresh / self.report_period_s:.1f} fps'
-                         + (f' ({stream.dropped} dropped)' if stream.dropped else ''))
+            gate = self.gates[stream.camera_id]
+            sent = gate.passed - self.published_counted[stream.camera_id]
+            self.published_counted[stream.camera_id] = gate.passed
+            parts.append(
+                f'{stream.camera_id} '
+                f'{fresh / self.report_period_s:.1f} fps read, '
+                f'{sent / self.report_period_s:.1f} published'
+                + (f' ({stream.dropped} dropped)' if stream.dropped else ''))
         self.get_logger().info(', '.join(parts))
 
     def close(self):

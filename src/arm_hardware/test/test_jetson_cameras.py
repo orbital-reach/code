@@ -372,3 +372,59 @@ def test_stopping_ends_a_command_that_is_still_running():
     assert proc.poll() is not None
     assert not stream.thread.is_alive()
     assert time.monotonic() - started < 6.0
+
+
+# --- the publish gate (frames over max_publish_hz go before DDS) -------------
+
+class FakeClock:
+    """monotonic() reads a settable value."""
+
+    def __init__(self, now=50.0):
+        """Start at `now` seconds."""
+        self.now = now
+
+    def monotonic(self):
+        """Return the set time."""
+        return self.now
+
+
+def test_frames_over_the_cap_are_not_published():
+    """
+    Two frames in the same instant: the second goes.
+
+    The station and the tag detectors throttle anyway (module docstring),
+    so it would have crossed DDS to be dropped there.
+    """
+    clock = FakeClock()
+    gate = jc.PublishGate(15.0, monotonic=clock.monotonic)
+    assert gate.allow()
+    assert not gate.allow()
+    clock.now += (1.0 / 15.0) * 0.9
+    assert not gate.allow()
+    clock.now += (1.0 / 15.0) * 0.2
+    assert gate.allow()
+    assert gate.passed == 2
+
+
+def test_a_feed_under_the_cap_keeps_every_frame():
+    """A camera already slower than the cap loses nothing."""
+    clock = FakeClock()
+    gate = jc.PublishGate(15.0, monotonic=clock.monotonic)
+    for _ in range(5):
+        assert gate.allow()
+        clock.now += (1.0 / 15.0) * 1.5    # a 10 fps feed
+    assert gate.passed == 5
+
+
+def test_zero_passes_every_frame_whatever_the_clock_says():
+    """
+    The off value passes frames in the SAME instant.
+
+    An off a feed's spacing could never trip would test nothing, so 0 must
+    not read the clock's spacing at all.
+    """
+    clock = FakeClock()
+    gate = jc.PublishGate(0.0, monotonic=clock.monotonic)
+    for _ in range(4):
+        assert gate.allow()
+    assert gate.passed == 4
