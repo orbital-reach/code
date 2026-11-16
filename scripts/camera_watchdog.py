@@ -80,6 +80,8 @@ import yaml
 REGISTRY_PACKAGE = 'arm_description'
 REGISTRY_RELATIVE = os.path.join('config', 'cameras', 'cameras.yaml')
 SOURCE_USB = 'usb'
+# A usb camera is on the camera Pi unless its `host` says otherwise (D-071).
+HOST_PI = 'pi'
 
 # Long enough that a slow boot is not called a failure: the cameras take about
 # 3 s from launch to "Started stream." on this board, and a cold boot with two
@@ -129,7 +131,7 @@ def registry_path(share_dir=None):
 
 
 def usb_camera_ids(path=None):
-    """Return the id of every `source: usb` camera, in declaration order."""
+    """Return the id of every `source: usb` camera on the Pi, in declaration order."""
     path = path or registry_path()
     with open(path, encoding='utf-8') as handle:
         data = yaml.safe_load(handle) or {}
@@ -138,6 +140,11 @@ def usb_camera_ids(path=None):
     for entry in data.get('cameras') or ():
         entry = entry or {}
         if entry.get('source') != SOURCE_USB:
+            continue
+        # One on the arm's Jetson (D-071) is not launched on this board, so
+        # there is nothing here to watch: arm_hardware's jetson_cameras, on
+        # the station host, retries it on its own.
+        if entry.get('host', HOST_PI) != HOST_PI:
             continue
         camera_id = entry.get('id', '')
         # A usb camera with no port_path is skipped by cameras.launch.py and so

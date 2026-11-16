@@ -391,6 +391,20 @@ if [ -f "$FLASHLIGHT_TOML" ]; then
     > "${TMPDIR:-/tmp}/arm_station_flashlight.log" 2>&1 < /dev/null &
 fi
 
+# The cameras on the arm's Jetson (D-071): every cameras.yaml camera with
+# host: jetson (the overhead and the wrist since 2026-11-16), which the
+# camera Pi's USB has no room for. jetson_cameras runs gst-launch-1.0 there
+# over ssh, writing nothing on the Jetson, and publishes each camera's
+# topics as the Pi's are published. While the arm is off it retries
+# quietly; it exits at once if no camera is on the Jetson.
+# docs/camera-pipeline.md s7, "What fits".
+if [ "$ARM_CONFIGURED" = mycobot ] && [ -n "${MYCOBOT_HOST:-}" ]; then
+  echo "starting the relay for the cameras on the arm's Jetson..."
+  ros2 run arm_hardware jetson_cameras --ros-args \
+    -p host:="$MYCOBOT_HOST" \
+    > "${TMPDIR:-/tmp}/arm_station_jetson_cameras.log" 2>&1 < /dev/null &
+fi
+
 # Block code (D-050): block_bridge listens on localhost:8000 for TurboWarp's
 # arm blocks, serves the blocks file there for the starter project, and
 # publishes /station/code/joy, never /joy; the GUI's BLOCK

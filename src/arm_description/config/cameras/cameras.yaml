@@ -48,11 +48,22 @@ cameras:
   # against Gazebo (scripts/run_sim.sh) gets no picture in it; its
   # camera_info still arrives. Not tried. The station's screen arm uses
   # sim_wrist and is unaffected.
+  #
+  # ON THE ARM'S JETSON SINCE 2026-11-16 (D-071): the hub there (the strip
+  # with the flashlight's ESP32), its port 2, where the lidar was; this
+  # port_path is the Jetson's. The camera Pi has one USB 2.0 connection,
+  # which its four corners fill. arm_hardware's jetson_cameras relays it
+  # from the station host. Its own size, 1600x1200, is the size ros.env
+  # gave it on the Pi and the size of its calibration; a camera on the
+  # Jetson must give one. docs/camera-pipeline.md s7, "What fits".
   - id: wrist
     label: Wrist
     source: usb
-    port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.2:1.0-video-index0'
+    host: jetson
+    port_path: 'platform-70090000.xusb-usb-0:2.3.2:1.0-video-index0'
     transport: compressed
+    image_width: 1600
+    image_height: 1200
     # Migrated 2026-09-29: it publishes /cameras/wrist/* like every other
     # camera. It used to be /wrist_camera/*, which predated this file, and
     # while that lasted the station showed it as STANDBY however well the
@@ -64,10 +75,11 @@ cameras:
   #
   #     1 overhead   2 wrist   3-6 the four corners   7 the lidar
   #
-  # The port paths are the Pi's, not the station's: a by-path string names a
-  # bus topology, so the same camera has a different one on each machine,
-  # and these are only meaningful on the board that opens the device. Re-read
-  # them with `ls -l /dev/v4l/by-path/` on the Pi if a camera moves hub port.
+  # The port paths are the Pi's (or, with `host: jetson`, the arm's Jetson's),
+  # not the station's: a by-path string names a bus topology, so the same
+  # camera has a different one on each machine, and these are only
+  # meaningful on the board that opens the device. Re-read them with
+  # `ls -l /dev/v4l/by-path/` on that board if a camera moves hub port.
   #
   # by-id is NOT an alternative: every module here, Arducam and Innomaker
   # alike, reports SerialNumber SN0001, so /dev/v4l/by-id/ holds one entry
@@ -81,10 +93,15 @@ cameras:
   # gst-launch-1.0 with the launch's caps stopped "not-negotiated" at
   # 1600x1200 and took 60 frames at 1920x1080. Not yet calibrated:
   # overhead_1600x1200.yaml is the Arducam's and is not picked at this size.
+  # ON THE ARM'S JETSON SINCE 2026-11-16 (D-071), its strip's port 3, with
+  # the wrist: every one of its modes reserves the most USB bandwidth
+  # (alternate setting 6), so it cannot share the Pi's connection with the
+  # four corners. docs/camera-pipeline.md s7, "What fits".
   - id: overhead
     label: Overhead
     source: usb
-    port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.1:1.0-video-index0'
+    host: jetson
+    port_path: 'platform-70090000.xusb-usb-0:2.3.3:1.0-video-index0'
     transport: compressed
     image_width: 1920
     image_height: 1080
