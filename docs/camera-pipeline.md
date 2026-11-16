@@ -18,10 +18,12 @@
 > pass-through this document is built around, and supersedes it.** Section 5c
 > (recovery) remains untested, as does anything above two cameras.
 >
-> **2026-11-16: six at once were tried** (s7, "Six at once", EMPIRICAL): about
-> four stream at a time, never six, so the "above two cameras" lines here are
-> out of date. 5a's `quirks=128` note had it backwards for MJPEG (corrected
-> there, from the kernel's source).
+> **2026-11-16: six at once were tried** (s7, "Six at once", EMPIRICAL): on
+> one USB connection about four stream at a time, never six; on two (the
+> camera Pi and the arm's Jetson), with the corners at 1024x576, all six ran
+> (s7, "What fits"). The "above two cameras" lines here are out of date.
+> 5a's `quirks=128` note had it backwards for MJPEG (corrected there, from
+> the kernel's source).
 
 *Written 2026-09-22, from the design discussion that produced D-015 and D-016.*
 
@@ -529,8 +531,8 @@ about 30 s, and over the next ten minutes every one of the six dropped out at
 least once, 9 dropouts or failed starts between 03:18:00 and 03:20:09 alone.
 A 720p frame is 93 KB to 1080p's 148 KB (above), but these modules hold the
 same alternate setting 5 at both sizes (above), which would explain it
-(inferred, not measured). The corners stay at 720p for now: it is less to
-carry and to decode on the station.
+(inferred, not measured; the table below bears it out). Superseded the same
+day: the corners went to 1024x576, below.
 
 On the station's side the same day, with the four corners at 1080p and the
 wrist streaming (front_right going on and off): each camera is subscribed
@@ -542,7 +544,66 @@ was dropping about 40 datagrams a second (s9, 2026-11-16).
 behind the one USB 2.0 hub inside the Pi (s5a). Not decided: what to do about
 six. The measurement points at splitting them across two USB 2.0 controllers
 (a second capture machine, or a board with two); running four or five is the
-other way.
+other way. Decided the same day, below.
+
+### What fits: two connections, the corners at 1024x576 (2026-11-16, EMPIRICAL)
+
+**The reservation belongs to the mode.** The arm's Jetson has a USB 2.0
+connection of its own, and its controller, unlike the Pi's, refuses a stream
+that does not fit and names the setting it was asked for:
+
+```
+usb 1-2.3.3: Not enough bandwidth for altsetting 6
+```
+
+while GStreamer's `v4l2src` stops with `Failed to allocate required memory`
+(`Buffer pool activation failed`). With the wrist and the overhead streaming
+there, each mode of an idle corner camera was tried for a few frames, and
+`bAlternateSetting` was read from sysfs while a stream ran. All three models
+offer the same settings (`lsusb -v`): 3 is 1 x 800 bytes a microframe, 4 is
+2 x 800, 5 is 3 x 800, 6 is 3 x 1024.
+
+| Camera | Mode | Setting |
+|---|---|---|
+| Innomaker corner | 1920x1080, 1280x720, 800x600, 640x480 | 5 |
+| | 1280x960 | 4 |
+| | **1024x576** | **3** |
+| | 640x360 | 2 |
+| ELP overhead | 1920x1080, 1280x720 at 60, 1024x768, 1280x1024, 800x600 at 60 (640x480 at 120 did not start) | 6, every one |
+| Arducam wrist | 1600x1200, 1280x720 | 5 |
+| | 1920x1080 | 6 |
+| | 800x600, 640x480 | 3 |
+
+So **two cameras to a USB 2.0 connection at their usual modes**: the wrist
+with the overhead, or with a corner at 1280x720, streamed on the Jetson, and
+the third at setting 5 or 6 was refused either way. A corner at 1024x576
+beside the wrist and the overhead was accepted, and those two kept their
+frame rates (18.2 and 29.8 fps) while it ran. 1024x576 is 16:9, the whole
+view (above); on the Jetson it gave 150 frames in 6.3 s including the ssh
+login and start-up, 53 KB a frame.
+
+**The layout that runs all six** (`b46c5f4`; the Pi's service restarted on it
+at 03:58:21 on the Pi's clock): the four corners on the camera Pi at
+1024x576, setting 3 each, 3200 bytes together, and the wrist and the overhead
+on the Jetson's hub (its strip's ports 2 and 3), 5472 bytes. All four corners
+published within 12 s of the service starting, with no dropout and no kernel
+line about USB in the next 2.5 minutes. At the station, over 15 s, every
+camera's `camera_info` arrived with no gap over 0.07 s: the corners and the
+wrist at 18.2-18.3 a second, the overhead at 29.8.
+
+**The Jetson's two are a trial, not yet the station's.** No ROS runs there.
+A scratch relay on the OptiPlex ran `gst-launch-1.0 v4l2src ... ! image/jpeg
+! fdsink` over ssh with `GST_REGISTRY_UPDATE=no`, split the JPEGs, and
+published the cameras' own topics. The registry it found kept its old date,
+and one test's empty file in the Jetson's RAM disk (`/dev/shm`) was removed
+straight after. The Jetson was 81% idle with both cameras, the ssh sessions
+costing about a fifth of one core. The station does not start such a relay
+yet, and the Pi's service waits for the two cameras' old ports
+(`overhead: waiting for ...`).
+
+**Not measured:** why the corners and the wrist give 18 frames a second and
+not 30 (s6a's auto-exposure trap is the first suspect, untried), and how long
+the six stay up beyond those minutes.
 
 ## 8. Hub notes
 

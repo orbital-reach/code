@@ -109,7 +109,7 @@ ARM_CAMERA_HEIGHT=1200
 
 then `sudo systemctl restart arm-cameras`. The journal says `picture size from ros.env: 1600x1200` (since 2026-11-05 followed by `, for each camera without its own in cameras.yaml`). Unset, the launch default (640x480) applies; both must be whole numbers or neither is used. It applies to every camera that does not give its own `image_width` and `image_height` in `cameras.yaml`. The Arducams' MJPEG modes are listed in `camera-pipeline.md` s6a.
 
-**The four corner cameras give their own: 1280x720 since 2026-11-16, 1920x1080 before** (2026-11-05). They are Innomaker U20CAM-1080p-S1 modules, which have no 1600x1200 (asked for it, `gst-launch-1.0` with the launch's caps stops `not-negotiated`), and whose 4:3 modes cut the sides off; every 16:9 mode is the whole view. `camera-pipeline.md` s7 has the measurements, and, under "Six at once", why the six cameras do not all stream together on this Pi at either size.
+**The four corner cameras give their own: 1024x576 since 2026-11-16, 1920x1080 before** (2026-11-05; 1280x720 for part of 2026-11-16). They are Innomaker U20CAM-1080p-S1 modules, which have no 1600x1200 (asked for it, `gst-launch-1.0` with the launch's caps stops `not-negotiated`), and whose 4:3 modes cut the sides off; every 16:9 mode is the whole view. `camera-pipeline.md` s7 has the measurements, and, under "Six at once", why 1024x576: it is the one whole-view mode cheap enough on USB for four of them to share this Pi.
 
 ### The hub's ports (2026-11-05)
 
@@ -117,8 +117,8 @@ In the operator's numbering, 1 to 7:
 
 | Port | USB path | What |
 |---|---|---|
-| 1 | `1.1.1` | `overhead` (the ELP fisheye since 2026-11-13; an Arducam before) |
-| 2 | `1.1.2` | `wrist` (Arducam), moved from port 6 on 2026-11-05 |
+| 1 | `1.1.1` | `overhead` (the ELP fisheye since 2026-11-13; an Arducam before). Empty since 2026-11-16: the overhead is on the arm's Jetson hub (`camera-pipeline.md` s7) |
+| 2 | `1.1.2` | `wrist` (Arducam), moved from port 6 on 2026-11-05. Empty since 2026-11-16: the wrist is on the arm's Jetson hub too |
 | 3 | `1.1.3` | `front_left` (Innomaker) |
 | 4 | `1.1.4.1` | `front_right` (Innomaker) |
 | 5 | `1.1.4.2` | `back_left` (Innomaker) |
