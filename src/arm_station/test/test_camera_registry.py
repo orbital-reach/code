@@ -82,15 +82,17 @@ def test_no_two_cameras_share_a_hub_port(cameras):
 
 def test_the_corner_cameras_run_at_their_whole_view(cameras):
     """
-    The Innomaker corner cameras run at 1920x1080, their own size.
+    The Innomaker corner cameras run at 1280x720, their own size.
 
     They have no 1600x1200, which the Pi's ros.env gives every camera, and
     their 4:3 modes are crops of the middle 75% of the width: every 16:9 mode
     shows the whole view (measured 2026-11-05, docs/camera-pipeline.md s7).
+    1920x1080 until 2026-11-16, when the six cameras did not all stream at
+    once (s7).
     """
     for camera in cameras:
         if camera.id in ('front_left', 'front_right', 'back_left', 'back_right'):
-            assert (camera.image_width, camera.image_height) == (1920, 1080), camera.id
+            assert (camera.image_width, camera.image_height) == (1280, 720), camera.id
 
 
 def test_every_camera_has_words_a_child_can_read(cameras):
