@@ -3492,7 +3492,7 @@ picture drawn with QPainter and no graphics card, 6,080 triangles in
 10.5 ms a frame and 12,160 in 21.3 ms (`lite/tools/draw_bench.py`,
 `docs/station-lite.md` s6). Nothing has run on Windows.
 
-## One window on each monitor · `BUILT 2026-11-16`, not yet seen from the icon
+## One window on each monitor · `BUILT 2026-11-16`, opened from the icon
 
 The user plugged in a second monitor, as the finished station will have,
 and asked for the cameras on one and the ARM VIEW and missions on the
@@ -3516,8 +3516,16 @@ came up maximized on its own monitor (`station-gui-testing.md` s4,
   the Custom missions tab (`94df8af`) and "Exploration Descent"
   (`aa0f89e`), committed and not built until then. A station already open
   runs the old code until it is closed and opened again
-- [ ] Seen from the icon on the two monitors, the ARM VIEW's RViz filling
-  the maximized window
+- [x] Opened from the icon on the two monitors (2026-11-16 15:16): each
+  window maximized on its own (`xwininfo`); the user, "seemed to work
+  right". Something "cutoff on the new monitor" the user then fixed,
+  with nothing changed on the computer; what it was is not known
+  (`station-gui-testing.md` s4, "Lessons from two monitors")
+- [ ] The ARM VIEW's RViz filling the maximized window: that start was
+  looked at on WELCOME only
+- [ ] The small tiles under the cameras grid cut their names ("left
+  corner - STA" for "Back-left corner - STANDBY"), seen 2026-11-16 in the
+  maximized 1854 px window. Whether they did at 1280x800 was not checked
 - [ ] Which monitor the cameras go on, if the trailer's desk wants the
   other way round: today it is swapped in GNOME's Displays settings, not
   by the station

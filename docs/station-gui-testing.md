@@ -4083,6 +4083,54 @@ sort, a copy failed 4 of 15; without the maximize, 2.
 probes were plain windows: no cameras, and no RViz adopted into the ARM
 VIEW, whose resize after the maximize is unchecked.
 
+**From the icon, 15:16:38 the same day**, after the build: cameras
+maximized on DP-1 (client 1854x1011 at (66, 69)) and operations on DP-2
+(1920x1043 at (1920, 37)), both `MAXIMIZED_HORZ, MAXIMIZED_VERT`
+(`xwininfo`, `xprop`). The user: "seemed to work right". The operations
+window was on WELCOME, so RViz in a maximized ARM VIEW is still unseen.
+
+**"Part of the gui is cutoff on the new monitor", and nothing the
+computer reports was.** The user's words after that start. Checked in
+this order, and each said whole:
+
+- `xwininfo`: each window inside its own monitor, as above.
+- `xwd -id` of each window (32 bits per pixel, both): every edge drawn,
+  BLOCK CODE and SHUT DOWN top right, MISSION LOG at the bottom, the PATH
+  tab on the cameras window's right edge.
+- The monitors themselves: both Samsung S24E450, with 1920x1080 their
+  preferred mode and the one in use, so nothing is scaled between the
+  computer and the panel. `strings /sys/class/drm/card1-DP-1/edid` gives
+  the model and `head -1 /sys/class/drm/card1-DP-1/modes` the preferred
+  mode, with no tool to install.
+
+The one clipping in the captures was the small tiles under the cameras
+grid, which cut their names: "Back-left corner - STANDBY" drawn as "left
+corner - STA", "Back-right corner" as "ight corner", "Sound finder" as
+"nd finder". Asked whether that was it, the user answered "nevermind, i
+fixed it". At 15:23 the computer's side was as before: the same station
+process (PID 32129), the same window geometry, the same `xrandr`, no
+`~/.config/monitors.xml`. So what was cut off, and the fix, are not
+known: they lay outside anything X reports. When every window measures
+whole, the next suspect is what the monitor does with the picture, which
+only the person in front of it can see. Ask before changing code.
+
+**`xwd -root` cannot capture XWayland's screen.** It writes a 0-byte file
+and says:
+
+```
+X Error of failed request:  BadMatch (invalid parameter attributes)
+```
+
+(`X_GetImage`, opcode 73.) Rootless XWayland's root has no picture, as
+`grabWindow` found above. Capture each window with `xwd -id`; what the
+monitor shows cannot be captured from X at all.
+
+**A probe window refused focus asks for attention.** The probes'
+`WA_ShowWithoutActivating` kept the keyboard on the running station, and
+Mutter marked the left one `_NET_WM_STATE_DEMANDS_ATTENTION` in all
+four probe runs, and the right one too in one of them. What that showed
+on screen in the 4 s was not looked at.
+
 ## 5. What the Pi actually has
 
 ```
