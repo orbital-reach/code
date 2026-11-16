@@ -428,12 +428,17 @@ ros2 run arm_station block_bridge --ros-args \
 # /cameras/<id>/tags. A camera that is unplugged costs nothing: its detector
 # waits for pictures. Each logs a line every 5 s of what it saw, and how far
 # away, into its own file. Skipped where arm_vision is not built.
+# At most 4 pictures a second each (the node's own default is 10): at 10,
+# the six together read 15-40% of one core each on the OptiPlex while all
+# six cameras streamed (2026-11-16, while the operator saw the GUI lag).
+# Their throttle sits before the JPEG decode, so the saving is real.
 if ros2 pkg prefix arm_vision >/dev/null 2>&1; then
   TAG_CAMERAS=$(python3 -c 'from arm_station.cameras import registry as r
 print(" ".join(c.id for c in r.load() if c.group == r.GROUP_CAMERAS and c.source in (r.SOURCE_USB, r.SOURCE_NET)))' 2>/dev/null || true)
   for cam in $TAG_CAMERAS; do
     echo "starting the tag detector for $cam..."
     ros2 run arm_vision tag_detector --ros-args -p camera:="$cam" \
+      -p max_rate_hz:=4.0 \
       -r __node:="tag_detector_$cam" \
       > "${TMPDIR:-/tmp}/arm_station_tags_$cam.log" 2>&1 < /dev/null &
   done

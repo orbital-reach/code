@@ -743,6 +743,53 @@ station runs on it.** Only processes started afterwards use it. The camera
 Pi's profile and its 208 KB `rmem_max` are unchanged; it dropped nothing
 (`RcvbufErrors` and `SndbufErrors` 0).
 
+### The GUI lagging under six feeds: draw-rate caps (2026-11-16)
+
+The operator, with the station flying the screen arm, the twin up and both
+windows maximized on the two monitors:
+
+```
+the gui seems to have some lag
+```
+
+Measured on the running station (6-core OptiPlex, load average 5.9 rising
+to 13.0 within the minute looked at, the box ~75% busy):
+
+- the `station` process held ~101% of one core (top, 3 s delta). Inside it,
+  per-thread `/proc` samples over 3 s: the bridge's spin thread ~75% of a
+  core, the Qt main thread ~12%. The spin thread decodes every camera JPEG
+  (D-016 puts the decode on the station). That the busy spin thread starves
+  the Qt loop through the GIL is inferred, not measured.
+- the six tag detectors read 15-40% of a core each, ~1.2 cores together, at
+  their 10 pictures a second.
+- the screen arm's twin (gzserver and its four nodes, the camera bridge
+  with them) about 0.7 of a core. No relaunch loop: one gzserver, started
+  once (the 2026-11-02 lag's cause, `flashlight.md` s9, was checked first).
+- after the arm was switched off mid-look, `ps` still said 104% for the
+  `station` process - but `ps`'s %CPU is the LIFETIME average, and nearly
+  all of that life had the six feeds. What the corner feeds alone cost was
+  not measured; the station was closed before an instantaneous sample.
+
+Three caps went in the same day (nothing yet measured with them on):
+
+- `arm_station`'s `ros/bridge.py`: CAMERA_DRAW_HZ 15 - frames over it, per
+  camera, are dropped before the JPEG decode.
+- `arm_hardware`'s `jetson_cameras`: `max_publish_hz` 15 (0 publishes every
+  frame) - frames over it are dropped before DDS, and its report now says
+  `<id> N fps read, M published`. The gst caps still ask the camera for its
+  full rate; which modes offer less was not checked (the arm was off).
+- `scripts/run_station.sh`: the station's tag detectors get
+  `max_rate_hz` 4 (the node's own default stays 10; the throttle sits
+  before their decode).
+
+The frame sizes were left alone on purpose: the Arducam's 16:9 modes are
+crops (s6a), the ELP's 1280x720 is a 60 fps mode (s7), and a calibration is
+per size, so shrinking a feed risked more than it saved.
+
+**Still to see: the station's CPU, and the felt lag, with the caps in.**
+The arm was off by the end of the session, so the relay's cap has not seen
+a frame either.
+
 ## 10. The first end-to-end run — 2026-09-28 (EMPIRICAL)
 
 *Two Arducam 8MP modules on the powered hub on the camera Pi, published as ROS
