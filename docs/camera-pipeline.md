@@ -17,6 +17,11 @@
 > over the RAW transport (a scaffold); **section 11 does it over the MJPEG
 > pass-through this document is built around, and supersedes it.** Section 5c
 > (recovery) remains untested, as does anything above two cameras.
+>
+> **2026-11-16: six at once were tried** (s7, "Six at once", EMPIRICAL): about
+> four stream at a time, never six, so the "above two cameras" lines here are
+> out of date. 5a's `quirks=128` note had it backwards for MJPEG (corrected
+> there, from the kernel's source).
 
 *Written 2026-09-22, from the design discussion that produced D-015 and D-016.*
 
@@ -205,6 +210,15 @@ declared maximum. **YUYV's declared maximum IS its actual size**, so this does n
 for uncompressed capture. If two YUYV streams will not co-exist, that is a finding
 about raw capture rather than a bug to work around — and one more argument for
 section 2.
+
+**Corrected 2026-11-16: the reverse.** In `uvc_fixup_video_ctrl`
+(`drivers/media/usb/uvc/uvc_video.c`, read at the kernel's `v6.8` tag and on
+`master`; the camera Pi runs Ubuntu's `6.8.0-1068-raspi`, whose own patches
+were not read), the quirk's block runs only under
+`!(format->flags & UVC_FMT_FLAG_COMPRESSED)`, and it recomputes the payload
+size from width x height x bits per pixel: **uncompressed formats only**. For
+MJPEG, this pipeline's format, `quirks=128` changes nothing. The paragraph
+above and the next one are left as written, and neither fix has been tried.
 
 The standard fix tells the driver to compute realistic bandwidth for compressed
 formats:
@@ -455,7 +469,7 @@ needed anyway for the tags; with a lens this wide, whether OpenCV's usual
 five-coefficient model fits it is open.
 
 **What follows for the software** (built 2026-11-05): each corner camera runs
-at 1920x1080 from its own `image_width` and `image_height` in `cameras.yaml`,
+at 1920x1080 (1280x720 since 2026-11-16: "Six at once", below) from its own `image_width` and `image_height` in `cameras.yaml`,
 which beat the launch's one size (`cameras.launch.py`'s `camera_options`).
 Without that, the Pi's `ros.env` gives it 1600x1200, which it does not
 have (above). A size misspelled in both names is ignored rather than
@@ -467,7 +481,68 @@ At 2400 bytes each, two of these fit and a third does not, by that
 arithmetic alone (it leaves out protocol overhead, and the Arducams'
 reservation was never read). If they fail together with `No space left on
 device`, s5a's `quirks=128` is the first thing to try. Six cameras have never
-streamed at once here.
+streamed at once here. **Superseded 2026-11-16 by "Six at once", below**: they
+did not fail with `No space left on device`, and `quirks=128` does not apply to
+MJPEG (s5a's correction).
+
+### Six at once, 2026-11-16 (EMPIRICAL)
+
+All six plugged in for the first time: the ELP overhead on hub port 1 at
+1920x1080, the wrist Arducam at `ros.env`'s 1600x1200, and the four
+Innomakers at 1920x1080. **About four stream at a time, five at best, never
+six.** The others start a stream and get no frames, or lose them seconds
+later, and a waiting camera starts the moment others stop: the wrist at 02:38
+and the overhead at 02:57 (the Pi's clock, 3.5 days slow that day: it had no
+internet), each within seconds of four or five others going silent together.
+In the journal, one line per camera and try:
+
+```
+wrist: no camera_info after 45s - it has never published. Exiting so this camera alone is retried. Check the cable, and journalctl for the driver error.
+```
+
+```
+front_right: was publishing, silent for 8.0s. Exiting so this camera alone is retried.
+```
+
+**Not a cable, and not power, as far as was read.** No disconnect but the
+ones made by hand, `in0_lcrit_alarm` 0, the Pi's CPU 31-42% busy. The kernel
+was quiet through nearly every dropout. Besides six `rcu_preempt detected
+expedited stalls` lines (in pairs and singles, 02:38 to 03:12), its only
+complaints were one burst of 57 of these, all for slot 6, between 02:59:47
+and 03:01:02 (which camera slot 6 is was not found):
+
+```
+xhci_hcd 0000:01:00.0: WARN Event TRB for slot 6 ep 2 with no TDs queued?
+```
+
+and two `uvcvideo ...: Failed to resubmit video URB (-1).`, one of them at the
+service's restart. Every camera trying to stream held its alternate setting
+(`bAlternateSetting` 5, the overhead 6, read from sysfs while the wrist had
+not published for nine minutes), so **the Pi granted every reservation and
+then did not deliver them all**, where s5a expected `No space left on
+device`. sysfs's `ep_8*/wMaxPacketSize` reads `0320` and `0400` without the
+transactions-per-microframe bits, so the totals were not read.
+
+**The corners at 1280x720 did not make six fit** (`1ec0e64`, the Pi's service
+restarted on it): five came up together, three of them went silent within
+about 30 s, and over the next ten minutes every one of the six dropped out at
+least once, 9 dropouts or failed starts between 03:18:00 and 03:20:09 alone.
+A 720p frame is 93 KB to 1080p's 148 KB (above), but these modules hold the
+same alternate setting 5 at both sizes (above), which would explain it
+(inferred, not measured). The corners stay at 720p for now: it is less to
+carry and to decode on the station.
+
+On the station's side the same day, with the four corners at 1080p and the
+wrist streaming (front_right going on and off): each camera is subscribed
+twice on the OptiPlex (`station_gui` and `tag_detector_<id>`), and the Pi
+sent 216 Mbps. Later, with the corners at 720p, `station_gui`'s DDS socket
+was dropping about 40 datagrams a second (s9, 2026-11-16).
+
+**Moving cameras between the Pi's own ports would not help**: all of them sit
+behind the one USB 2.0 hub inside the Pi (s5a). Not decided: what to do about
+six. The measurement points at splitting them across two USB 2.0 controllers
+(a second capture machine, or a board with two); running four or five is the
+other way.
 
 ## 8. Hub notes
 
@@ -577,6 +652,24 @@ cable, before the whitelist or anything else gets a say.
   (`ssh-copy-id`, 2026-09-28). The Pi has three addresses (cable, Wi-Fi,
   Tailscale), and `known_hosts` stores each one separately, so a key accepted
   for one still gives "Host key verification failed" on another.
+
+**The OptiPlex's profile asks for 4 MB socket buffers (2026-11-16).** With the
+cameras streaming, `station_gui`'s DDS socket dropped about 40 datagrams a
+second, and two tag detectors' 1 or less (`/proc/net/udp`'s per-socket drops
+over 8 s); `RcvbufErrors`, system-wide, read 62/s and later 159/s. Every DDS
+socket had the kernel's default 208 KB (`ss -uampn`: `rb212992`): this
+profile set no size, and with `useBuiltinTransports` false there is no shared
+memory either, so every ROS message between two processes on the OptiPlex
+goes through these UDP sockets as well (about 25,000 datagrams a second in
+that day, nearly all of them local). `sendBufferSize` and `receiveBufferSize`
+of 4194304, the OptiPlex's `rmem_max` and `wmem_max`, were added to the
+`arm_lan` transport; the old file is `fastdds.xml.bak-2026-11-16` beside it.
+Checked first with a listen-only node on the station's domain: `rb8388608` on
+every DDS socket (the kernel doubles the request), 44-45 nodes discovered, and
+the overhead's frames arriving. **Not yet measured: the drops once the
+station runs on it.** Only processes started afterwards use it. The camera
+Pi's profile and its 208 KB `rmem_max` are unchanged; it dropped nothing
+(`RcvbufErrors` and `SndbufErrors` 0).
 
 ## 10. The first end-to-end run — 2026-09-28 (EMPIRICAL)
 
