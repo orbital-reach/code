@@ -93,6 +93,16 @@ CODE_ENABLED_TOPIC = '/station/code/enabled'
 # Camera feeds, same reasoning: the newest frame is the only one worth
 # having, and a retransmitted stale one costs a decode for nothing.
 CAMERA_QOS = qos_profile_sensor_data
+# Each camera's tile is drawn from at most this many of its frames a second;
+# the frames between are dropped BEFORE the JPEG decode. Measured 2026-11-16,
+# six cameras streaming into the station: decoding every frame held the
+# bridge's spin thread at ~75% of one core (3 s /proc sample; the Qt thread
+# had ~12%), while the operator saw the GUI lag - that the busy spin thread
+# starved the Qt loop through the GIL is inferred, not measured. The real
+# feeds ran 18-30 fps that day, so the frame after a dropped one is at most
+# about a 1/18 s older picture.
+CAMERA_DRAW_HZ = 15.0
+CAMERA_DRAW_PERIOD_S = 1.0 / CAMERA_DRAW_HZ
 
 # The lidar's point cloud, and the request that starts it over. arm_lidar's
 # cloud_builder owns both (docs/lidar.md section 10).
@@ -194,6 +204,7 @@ class StationBridge(QObject):
         # Cameras already complained about, so a feed we cannot draw says so
         # once instead of once per frame at 30 Hz.
         self._undrawable = set()
+        self._camera_last_drawn = {}
         # Assisted mode (D-053): the things last on /objects and PATH's plan,
         # for the ARM VIEW's markers. Here, not in start(): a plan may be sent
         # before the bridge is up.
@@ -549,7 +560,16 @@ class StationBridge(QObject):
         truncated or the cable is out. rclpy's own once=True is per call
         site, so with six cameras only the first would ever speak; this keeps
         its own set.
+
+        Frames over CAMERA_DRAW_HZ per camera are dropped here, before the
+        decode, which is what made this thread expensive (the constant's
+        comment has the measurement).
         """
+        now = time.monotonic()
+        last = self._camera_last_drawn.get(camera_id)
+        if last is not None and now - last < CAMERA_DRAW_PERIOD_S:
+            return
+        self._camera_last_drawn[camera_id] = now
         from arm_station.ui.camera_view import (frame_from_compressed,
                                                 frame_from_ros)
         image = (frame_from_compressed(msg) if compressed
