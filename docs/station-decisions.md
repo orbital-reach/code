@@ -4302,3 +4302,8 @@ it reads `/objects/vicinity`); a camera's rough place proves to misplace
 things on the wrong side of the arm (then its entry is wrong, or it needs
 anchors after all); or the planner is to head for a rough place (then it
 reads the error, and `/objects` takes rough things too).
+
+### D-071 · The overhead and wrist cameras on the arm's Jetson, relayed to the station
+*2026-11-16. Stub, claiming the number: being built. `docs/camera-pipeline.md` s7, "What fits".*
+
+The entry follows with the code.
