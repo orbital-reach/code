@@ -3530,6 +3530,30 @@ came up maximized on its own monitor (`station-gui-testing.md` s4,
   other way round: today it is swapped in GNOME's Displays settings, not
   by the station
 
+## Six cameras on two USB connections · `BUILT 2026-11-16` (D-071), run on the arm, not yet from the icon
+
+The six real cameras did not all fit on the camera Pi: each mode of each
+camera reserves a fixed share of a USB 2.0 connection (`camera-pipeline.md`
+s7, "What fits"). Now the four corners run on the Pi at 1024x576
+(`b46c5f4`), and the overhead and the wrist on the arm's Jetson's hub,
+relayed to the station by `arm_hardware`'s `jetson_cameras` (`94d0632`).
+
+- [x] The corners at 1024x576 on the Pi: all four published within 12 s of
+  the service's restart, none dropped in the 2.5 minutes after (its
+  journal); `test_camera_registry.py` holds the size
+- [x] The relay, started by hand the way `run_station.sh` starts it: both
+  cameras streaming 2 s later, all six at the station with no `camera_info`
+  gap over 0.07 s in 15 s (a listen-only probe); `test_jetson_cameras.py`,
+  `test_camera_launch.py`, `test_station_launcher.py`
+- [x] The Pi's service starts only the corners since `94d0632`
+  (`running 4 camera(s)` in its journal)
+- [ ] Started by the station itself: needs the station restarted, which it
+  was not through any of this
+- [ ] The corners and the wrist at 18 frames a second, not 30: three
+  cameras read have `exposure_dynamic_framerate` 1 (s6a's trap); nothing
+  changed, the operator to say first
+- [ ] Not yet seen: the relay with the arm switched off and on again
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

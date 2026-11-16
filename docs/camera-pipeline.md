@@ -591,19 +591,30 @@ line about USB in the next 2.5 minutes. At the station, over 15 s, every
 camera's `camera_info` arrived with no gap over 0.07 s: the corners and the
 wrist at 18.2-18.3 a second, the overhead at 29.8.
 
-**The Jetson's two are a trial, not yet the station's.** No ROS runs there.
-A scratch relay on the OptiPlex ran `gst-launch-1.0 v4l2src ... ! image/jpeg
-! fdsink` over ssh with `GST_REGISTRY_UPDATE=no`, split the JPEGs, and
-published the cameras' own topics. The registry it found kept its old date,
-and one test's empty file in the Jetson's RAM disk (`/dev/shm`) was removed
-straight after. The Jetson was 81% idle with both cameras, the ssh sessions
-costing about a fifth of one core. The station does not start such a relay
-yet, and the Pi's service waits for the two cameras' old ports
-(`overhead: waiting for ...`).
+**The Jetson's two were a trial at first.** No ROS runs there. A scratch
+relay on the OptiPlex ran `gst-launch-1.0 v4l2src ... ! image/jpeg ! fdsink`
+over ssh with `GST_REGISTRY_UPDATE=no`, split the JPEGs, and published the
+cameras' own topics. The registry it found kept its old date, and one test's
+empty file in the Jetson's RAM disk (`/dev/shm`) was removed straight after.
+The Jetson was 81% idle with both cameras, the ssh sessions costing about a
+fifth of one core.
+
+**The station's since `94d0632` (D-071).** `arm_hardware`'s `jetson_cameras`
+does what the trial did for every camera `cameras.yaml` marks `host: jetson`,
+and `run_station.sh` starts it where the real arm is configured. Started by
+hand the way that script starts it, both cameras were streaming 2 s later,
+and all six reached the station with no `camera_info` gap over 0.07 s in
+15 s. The Pi's service, restarted on the same commit, starts only the four
+corners (`running 4 camera(s)` in its journal). The relay's log is
+`${TMPDIR:-/tmp}/arm_station_jetson_cameras.log` on the station host.
 
 **Not measured:** why the corners and the wrist give 18 frames a second and
-not 30 (s6a's auto-exposure trap is the first suspect, untried), and how long
-the six stay up beyond those minutes.
+not 30. s6a's auto-exposure trap is the first suspect: front_left, the wrist
+and the overhead read `exposure_dynamic_framerate` 1 with auto exposure on
+(2026-11-16; the Jetson's `v4l2-ctl` calls it `exposure_auto_priority`; the
+other corners were not read), though the overhead gives 30 all the same.
+Nothing has been changed. Nor how long the six stay up beyond those minutes,
+or how the relay does when the arm is switched off and on again.
 
 ## 8. Hub notes
 

@@ -4304,6 +4304,37 @@ anchors after all); or the planner is to head for a rough place (then it
 reads the error, and `/objects` takes rough things too).
 
 ### D-071 · The overhead and wrist cameras on the arm's Jetson, relayed to the station
-*2026-11-16. Stub, claiming the number: being built. `docs/camera-pipeline.md` s7, "What fits".*
+*2026-11-16. Built and run on the arm (`94d0632`), not yet started by the station itself. `docs/camera-pipeline.md` s7, "What fits".*
 
-The entry follows with the code.
+Six cameras did not fit on the camera Pi. Each mode of each camera reserves
+a fixed share of a USB 2.0 connection whatever it sends, enough for about
+two cameras to a connection, and the Pi 4 has one for all its ports. The
+operator had the arm's Jetson hub to hand, and another Pi but no hub.
+
+- **The four corners stay on the Pi, at 1024x576** (`b46c5f4`): the one
+  whole-view mode that reserves a third as much (alternate setting 3).
+- **The overhead and the wrist go on the Jetson's hub**, marked
+  `host: jetson` in `cameras.yaml` with the Jetson's port paths. The
+  overhead reserves the most in every mode it has, so it could not stay.
+- **The station relays them; nothing is installed on the Jetson.**
+  `arm_hardware`'s `jetson_cameras` runs `gst-launch-1.0` there over ssh
+  (`GST_REGISTRY_UPDATE=no`, so it writes nothing) and publishes their
+  contract topics, stamped on arrival, as the Pi publishes the others.
+  `run_station.sh` starts it where the real arm is configured, and the
+  station's teardown reaps it. Built to retry quietly while the arm is
+  off; not yet seen so.
+- **The Pi skips a camera on the Jetson**: `cameras.launch.py` and
+  `camera_watchdog.py` take only `host: pi`, the default.
+
+Rejected: a second Pi for two corners (another capture computer to set up
+and keep, where the Jetson's hub was already there); the corners' 1280x960
+(setting 4, but a crop of the middle 75%); a lower mode for the overhead
+(none reserves less); `quirks=128` (uncompressed formats only,
+`camera-pipeline.md` s5a).
+
+**Would change if** a second USB connection appears on the Pi's side (a
+second capture computer with its own hub, or a board with two), so the
+overhead can come off the arm; the Jetson proves too busy to stream while
+it drives the servos (81% idle with both cameras and the arm's relay
+running, whether the arm moved then not noted); or a camera is needed at a
+mode that reserves more.
