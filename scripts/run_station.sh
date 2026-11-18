@@ -359,7 +359,12 @@ ros2 run joy game_controller_node --ros-args -r joy:=/station/gamepad/joy \
 # Only where this machine has a panel.toml. It waits for the Pi, and where
 # panel.toml has ssh_user it starts scripts/panel_sender.py there itself
 # when the panel does not answer (D-048); docs/control-panel.md s9.
-if [ -f "$PANEL_TOML" ]; then
+# Unless panel_keeper already has it (D-071, scripts/run_panel_keeper.sh):
+# the Pi takes one client, and two would take it from each other. Found by
+# its process name, never by a pattern (CLAUDE.md's trap table).
+if [ -f "$PANEL_TOML" ] && pgrep -x panel_keeper > /dev/null; then
+  echo "the control panel is panel_keeper's (it started with the desktop)"
+elif [ -f "$PANEL_TOML" ]; then
   echo "starting the control panel's driver..."
   ros2 run arm_station panel_driver --ros-args \
     -p sender_script:="$SCRIPT_DIR/panel_sender.py" \

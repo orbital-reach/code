@@ -1,0 +1,11 @@
+[Desktop Entry]
+# Started with the desktop session: the control panel's switches 1 and 2 on
+# the station computer (D-071). @WS_ROOT@ is filled in by
+# `scripts/run_panel_keeper.sh --install-autostart`, which copies this to
+# ~/.config/autostart/. Delete that copy to stop it starting.
+Type=Application
+Name=Arm Panel Keeper
+Comment=The control panel's switches: the screens, the station, and powering off
+Exec=@WS_ROOT@/scripts/run_panel_keeper.sh
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

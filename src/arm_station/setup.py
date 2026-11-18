@@ -60,6 +60,7 @@ setup(
             'object_radar = arm_station.radar.node:main',
             'shake_view = arm_station.shake.node:main',
             'panel_driver = arm_station.panel.node:main',
+            'panel_keeper = arm_station.panel.node:keeper_main',
             'panel_speaker = arm_station.panel.speaker:main',
             'block_bridge = arm_station.blocks.node:main',
             'lander = arm_station.lander.app:main',

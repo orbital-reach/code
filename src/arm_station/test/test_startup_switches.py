@@ -1077,3 +1077,160 @@ def test_the_driver_sends_the_lights_and_checks_the_gui_is_there():
     assert 'outgoing=outgoing' in source
     assert 'node.count_publishers(startup.LIGHTS_TOPIC) == 0' in source
     assert 'SignalHandlerOptions.NO' in source
+
+
+# --- panel_keeper: switches 1 and 2 on the station computer ---------------------------------------
+
+from arm_station.panel import keeper as kp   # noqa: E402
+from arm_station.panel import node as panel_node   # noqa: E402
+
+
+def on(*numbers, off=()):
+    return {**{n: True for n in numbers}, **{n: False for n in off}}
+
+
+def test_found_on_at_boot_the_screens_then_the_station():
+    k = kp.Keeper()
+    assert k.step(on(1, 2), station_running=False) == [kp.MONITORS_ON, kp.START_STATION]
+    assert k.step(on(1, 2), station_running=False) == []          # once
+
+
+def test_a_station_already_running_is_not_started_again():
+    assert kp.Keeper().step(on(1, 2), station_running=True) == [kp.MONITORS_ON]
+
+
+def test_switch_2_off_puts_the_screens_off_once_the_station_has_closed():
+    k = kp.Keeper()
+    k.step(on(1, 2), True)
+    assert k.step(on(1, off=(2,)), True) == []                     # SHUT DOWN under way
+    assert k.step(on(1, off=(2,)), False) == [kp.MONITORS_OFF]
+    assert k.step(on(1, off=(2,)), False) == []
+
+
+def test_switch_2_found_off_does_nothing():
+    assert kp.Keeper().step(on(1, off=(2,)), False) == []
+
+
+def test_a_station_closed_on_screen_is_not_started_again_by_itself():
+    k = kp.Keeper()
+    k.step(on(1, 2), True)
+    assert k.step(on(1, 2), False) == []
+    k.step(on(1, off=(2,)), False)
+    assert k.step(on(1, 2), False) == [kp.MONITORS_ON, kp.START_STATION]
+
+
+def test_switch_1_off_powers_off_once_the_station_has_closed():
+    k = kp.Keeper()
+    k.step(on(1, 2), True)
+    assert k.step(on(2, off=(1,)), True) == []
+    assert k.powering_off
+    assert k.step(on(2, off=(1,)), False) == [kp.POWER_OFF]
+    assert k.step(on(2, off=(1,)), False) == []
+
+
+def test_switch_1_on_again_in_time_powers_nothing_off():
+    k = kp.Keeper()
+    k.step(on(1, 2), True)
+    k.step(on(2, off=(1,)), True)
+    k.step(on(1, 2), True)
+    assert not k.powering_off
+    assert k.step(on(1, 2), False) == []
+
+
+def test_switch_1_first_seen_off_powers_nothing_off():
+    """The maintenance route: a computer started by its own button."""
+    k = kp.Keeper()
+    assert k.step(on(off=(1, 2)), False) == []
+    assert k.step(on(off=(1, 2)), False) == []
+
+
+def test_switch_2_turned_on_with_switch_1_off_starts_nothing():
+    assert kp.Keeper().step(on(2, off=(1,)), False) == []
+
+
+def test_the_keepers_commands_default_and_can_be_changed(tmp_path):
+    path = tmp_path / 'panel.toml'
+    path.write_text('host = "x"\n', encoding='utf-8')
+    assert panel_node.read_keeper(path)['power_off'] == ['systemctl', 'poweroff']
+    assert panel_node.read_keeper(path)['monitors_off'] == ['xset', 'dpms', 'force', 'off']
+    path.write_text('host = "x"\n[keeper]\nmonitors_off = "ddcutil setvcp D6 04"\n',
+                    encoding='utf-8')
+    assert panel_node.read_keeper(path)['monitors_off'] == ['ddcutil', 'setvcp', 'D6', '04']
+
+
+def fake_proc(root, pid, comm, state='S'):
+    (root / pid).mkdir()
+    (root / pid / 'comm').write_text(comm + '\n')
+    (root / pid / 'stat').write_text(f'{pid} ({comm}) {state} 1 {pid} {pid} 0 -1\n')
+
+
+def test_the_station_is_found_by_its_process_name(tmp_path):
+    fake_proc(tmp_path, '12', 'bash')
+    fake_proc(tmp_path, '34', 'run_station.sh')
+    assert panel_node.script_running(proc=tmp_path)
+    (tmp_path / '34' / 'comm').write_text('run_station.shx\n')
+    assert not panel_node.script_running(proc=tmp_path)
+
+
+def test_a_station_that_has_exited_unreaped_is_not_running(tmp_path):
+    """The first end-to-end run: panel_keeper's own child, closed and never
+    waited on, held the power-off back for ever."""
+    fake_proc(tmp_path, '34', 'run_station.sh', state='Z')
+    assert not panel_node.script_running(proc=tmp_path)
+    fake_proc(tmp_path, '35', 'run_station.sh', state='S')
+    assert panel_node.script_running(proc=tmp_path)
+
+
+def test_a_real_zombie_is_not_running(tmp_path):
+    import subprocess
+    import time
+    script = tmp_path / 'zmb_d071_probe'       # a name nothing else has
+    script.write_text('#!/bin/sh\nexit 0\n')
+    script.chmod(0o755)
+    child = subprocess.Popen([str(script)])
+    time.sleep(0.5)
+    comm = Path(f'/proc/{child.pid}/comm')
+    try:
+        assert comm.read_text().strip() == 'zmb_d071_probe'   # a zombie, its comm kept
+        assert not panel_node.script_running(name='zmb_d071_probe')
+    finally:
+        child.wait()
+
+
+def test_the_stations_close_does_not_sweep_the_keeper_away():
+    """kill_sim.sh sweeps by lib_sim_procs.sh's SIM_ALL_PY: panel_driver is
+    in it, and panel_keeper must not be, or closing the station would end
+    what powers the computer off."""
+    lib = (WS / 'scripts' / 'lib_sim_procs.sh').read_text(encoding='utf-8')
+    pattern = re.search(r"^SIM_ALL_PY='([^']+)'", lib, re.M).group(1)
+    lib_dir = '/home/u/arm_ws/install/arm_station/lib/arm_station/'
+    assert re.search(pattern, lib_dir + 'panel_driver')
+    assert not re.search(pattern, lib_dir + 'panel_keeper')
+
+
+def test_run_station_leaves_the_panel_to_a_running_keeper():
+    script = (WS / 'scripts' / 'run_station.sh').read_text(encoding='utf-8')
+    assert len(re.findall(r'pgrep -x panel_keeper', script)) == 1
+    assert 'panel_keeper' in (Path(__file__).resolve().parents[1] / 'setup.py').read_text()
+
+
+def test_the_keeper_starts_with_the_session_and_runs_the_installed_program():
+    launcher = WS / 'scripts' / 'run_panel_keeper.sh'
+    assert launcher.stat().st_mode & 0o111
+    text = launcher.read_text(encoding='utf-8')
+    assert 'lib/arm_station/panel_keeper' in text
+    assert not re.search(r'^\s*set\s+-[a-z]*u', text, re.M)   # the statement, not the warning
+    entry = (WS / 'scripts' / 'panel-keeper.desktop.in').read_text(encoding='utf-8')
+    assert 'Exec=@WS_ROOT@/scripts/run_panel_keeper.sh' in entry
+
+
+def test_the_pis_service_matches_the_light_map():
+    unit = (WS / 'scripts' / 'panel-sender.service').read_text(encoding='utf-8')
+    exec_line = re.search(r'^ExecStart=(.*)$', unit, re.M).group(1)
+    wiring = pw.load()[0]
+    assert f'--outputs {wiring.outputs}' in exec_line
+    assert f'--boot-light {wiring.lights["A"]}' in exec_line
+    assert '--wake-pin 3' in exec_line and '--halt' in exec_line
+    pipeline = (WS / 'docs' / 'camera-pipeline.md').read_text(encoding='utf-8')
+    mac = re.search(r'--wake-mac (\S+)', exec_line).group(1)
+    assert f'OptiPlex `{mac}`' in pipeline

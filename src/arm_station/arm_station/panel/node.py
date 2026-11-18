@@ -35,6 +35,11 @@ knob has been still for KNOB_STILL_S after turning it logs the count and the
 steps the Pi missed: whether the Pi reads the knob fast enough is measured
 there.
 
+**Run as `panel_keeper`** (D-071, `panel/keeper.py`) it is this and the
+station computer's half of switches 1 and 2 as well: the screens, starting
+the station, and powering off. scripts/run_panel_keeper.sh starts it with
+the desktop session; run_station.sh then leaves the panel to it.
+
 **It also lights the panel** (D-071), where panel.yaml maps its lights
 (`wiring: outputs:`): the GUI's lights from /station/panel/lights while
 the GUI publishes them, and its own otherwise (`panel/outputs.py`), as
@@ -44,7 +49,9 @@ thread of its own; the link stays on this one.
 
 import os
 from pathlib import Path
+import shlex
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -57,6 +64,7 @@ from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile, Rel
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import Joy
 
+from arm_station.panel import keeper as panel_keeper
 from arm_station.panel import link
 from arm_station.panel import outputs as panel_outputs
 from arm_station.panel import startup
@@ -70,6 +78,20 @@ KNOB_STILL_S = 1.0
 GUI_CHECK_S = 1.0
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                      reliability=ReliabilityPolicy.RELIABLE)
+
+# panel_keeper's commands (D-071), each a line in panel.toml's [keeper]
+# table to change. The screens by DPMS, which blanks them and leaves them
+# in standby: unmeasured on the OptiPlex's monitors. `ddcutil setvcp D6 04`
+# (and `01`) switches a monitor that takes DDC/CI off for real; a smart
+# plug's command would do too (control-panel.md s11).
+KEEPER_DEFAULTS = {
+    'monitors_on': 'xset dpms force on',
+    'monitors_off': 'xset dpms force off',
+    'power_off': 'systemctl poweroff',
+}
+# How often panel_keeper asks whether the station runs.
+STATION_CHECK_S = 1.0
+STATION_SCRIPT_NAME = 'run_station.sh'
 
 
 def panel_path() -> Path:
@@ -96,6 +118,42 @@ def read_settings(path: Path):
     return host.strip(), port, user.strip() if user is not None else None
 
 
+def read_keeper(path: Path) -> dict:
+    """panel.toml's [keeper] commands over KEEPER_DEFAULTS, each a list."""
+    try:
+        table = tomllib.loads(path.read_text(encoding='utf-8')).get('keeper') or {}
+    except (OSError, tomllib.TOMLDecodeError):
+        table = {}
+    out = {}
+    for key, default in KEEPER_DEFAULTS.items():
+        value = table.get(key, default)
+        out[key] = shlex.split(value) if isinstance(value, str) else shlex.split(default)
+    return out
+
+
+def script_running(name=STATION_SCRIPT_NAME, proc=Path('/proc')) -> bool:
+    """Whether a process of that name runs: by /proc/<pid>/comm, the
+    process's own name, never a pattern over command lines (CLAUDE.md:
+    a pattern matches its own shell).
+
+    A zombie does not count. One that has exited keeps its comm until its
+    parent waits on it: the station panel_keeper started, closed, kept
+    the computer from ever powering off in the first end-to-end run
+    (2026-11-18), until this looked at the state as well.
+    """
+    for comm in proc.glob('[0-9]*/comm'):
+        try:
+            if comm.read_text().strip() != name[:15]:
+                continue
+            stat = (comm.parent / 'stat').read_text()
+        except OSError:
+            continue
+        # "pid (comm) state ...": the comm may hold spaces and brackets.
+        if stat.rsplit(')', 1)[-1].split()[:1] != ['Z']:
+            return True
+    return False
+
+
 class LineCounter:
     """What arrived, for the log: lines, lines lost between seqs, bad lines."""
 
@@ -118,7 +176,12 @@ class LineCounter:
         return f'{self.lines} lines, {self.lost} lost, {self.bad} not understood'
 
 
-def main(args=None):
+def keeper_main(args=None):
+    """panel_keeper: panel_driver, and switches 1 and 2 (D-071)."""
+    return main(args, keeper=True)
+
+
+def main(args=None, keeper=False):
     path = panel_path()
     if not path.exists():
         print(f'panel_driver: no {path}, so no control panel on this machine',
@@ -141,7 +204,7 @@ def main(args=None):
     stopping = []
     signal.signal(signal.SIGINT, lambda signum, frame: stopping.append(signum))
     signal.signal(signal.SIGTERM, lambda signum, frame: stopping.append(signum))
-    node = Node('panel_driver')
+    node = Node('panel_keeper' if keeper else 'panel_driver')
     log = node.get_logger()
     publisher = node.create_publisher(Joy, TOPIC, qos_profile_sensor_data)
 
@@ -186,6 +249,44 @@ def main(args=None):
         spinner.start()
     gui_checked = {'at': 0.0}
 
+    # Switches 1 and 2 (D-071), as panel_keeper.
+    keeps = None
+    station = {'running': False, 'checked': None}
+    if keeper:
+        keeps = panel_keeper.Keeper()
+        commands = read_keeper(path)
+        station_script = node.declare_parameter('station_script', '').value
+        if station_script:
+            commands['start_station'] = [station_script]
+        else:
+            log.warning('station_script is not set: switch 2 will not start the station')
+        run_log = Path(os.environ.get('TMPDIR', '/tmp')) / 'arm_station_keeper_runs.log'
+        log.info(f'keeping switches 1 and 2: {commands}; what they start logs to {run_log}')
+
+        started = []
+
+        def run(action):
+            command = commands.get(action)
+            if not command:
+                return
+            log.info(f'{action}: {" ".join(command)}')
+            try:
+                with open(run_log, 'a', encoding='utf-8') as out:
+                    started.append(subprocess.Popen(
+                        command, stdout=out, stderr=subprocess.STDOUT,
+                        stdin=subprocess.DEVNULL, start_new_session=True))
+            except OSError as error:
+                log.error(f'{action} failed: {error}')
+
+        def station_running(now):
+            if station['checked'] is None or now - station['checked'] >= STATION_CHECK_S:
+                station['checked'] = now
+                # Reap what this started, so a closed station is not a zombie.
+                started[:] = [child for child in started if child.poll() is None]
+                station['running'] = (node.count_publishers(startup.LIGHTS_TOPIC) > 0
+                                      or script_running())
+            return station['running']
+
     def outgoing():
         if lights_out is None:
             return b''
@@ -224,6 +325,11 @@ def main(args=None):
         publisher.publish(msg)
         if lights_out is not None:
             lights_out.panel_buttons(joy[1])
+        if keeps is not None:
+            switches = {s.number: bool(joy[1][buttons_index[s.name]])
+                        for s in startup.SWITCHES if s.name in buttons_index}
+            for action in keeps.step(switches, station_running(now)):
+                run(action)
 
     def on_state(state):
         if state == link.CONNECTED:
