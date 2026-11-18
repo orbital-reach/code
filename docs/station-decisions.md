@@ -4302,3 +4302,6 @@ it reads `/objects/vicinity`); a camera's rough place proves to misplace
 things on the wrong side of the arm (then its entry is wrong, or it needs
 anchors after all); or the planner is to head for a rough place (then it
 reads the error, and `/objects` takes rough things too).
+
+### D-071 · Startup switches 1-6 and lights A-J: the station decides what each shows, the panel's Pi wakes the host, and CONTROLS has them on screen
+*2026-11-18. Claimed while being built; the full entry follows with the code.*
