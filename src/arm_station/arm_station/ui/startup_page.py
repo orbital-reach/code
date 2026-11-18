@@ -10,10 +10,12 @@ switch in CONTROLS is (controls.py). A click asks (`switch_flipped`,
 `screen_first_requested`); the page changes when `show()` says it did.
 `panel/startup.py` decides; this only draws it.
 
-- **Switches 3, 4 and 5** are the screen's own. While the control panel is
-  in charge they show its positions and cannot be moved.
-- **Switches 1, 2 and 6** are the panel's alone: shown, never moved here.
-  With no panel connected they say so.
+- **Switches 3, 4 and 5** are the screen's own, and they do what the
+  panel's do. While the control panel is in charge they show its positions
+  and cannot be moved.
+- **Switches 1, 2 and 6, and their lights F and J, are not here**: they
+  are the panel's alone (the user, 2026-11-18). The line under the
+  switches says what switch 6 means for who is in charge.
 - **The lights blink here as on the panel**, from one clock, at the rates
   in `startup.BLINK_PERIOD_S`. The panel's Pi blinks its own; these are
   drawn by this page's timer, only while it is shown.
@@ -37,7 +39,6 @@ OFF_TEXT = 'OFF'
 UNKNOWN_TEXT = '-'
 
 # Under a switch the screen cannot move.
-PANEL_ONLY_TEXT = 'On the control panel only.'
 SET_BY_PANEL_TEXT = 'Set by the control panel.'
 # Switch 5 while arm_power is busy or not yet heard: the screen's own SWITCH
 # and TURN ARM ON wait then too.
@@ -147,9 +148,8 @@ class StartupPage(QWidget):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(8)
-        half = (len(su.SWITCHES) + 1) // 2
-        for i, switch in enumerate(su.SWITCHES):
-            row, column = i % half, (i // half) * 5
+        for row, switch in enumerate(s for s in su.SWITCHES if s.on_screen):
+            column = 0
             number = QLabel(f'{switch.number}  {switch.label}')
             number.setObjectName('choiceCaption')
             button = QPushButton(UNKNOWN_TEXT)
@@ -171,7 +171,6 @@ class StartupPage(QWidget):
                 grid.addWidget(light, row, column + 2)
             grid.addWidget(note, row, column + 3)
         grid.setColumnStretch(3, 1)
-        grid.setColumnStretch(8, 1)
         switches_box = QFrame()
         switches_box.setObjectName('controlCluster')
         switches_layout = QVBoxLayout(switches_box)
@@ -206,24 +205,22 @@ class StartupPage(QWidget):
         """Draw it all: each switch as it counts, who is in charge, the lights."""
         self._positions = dict(effective)
         self._screen_first = bool(screen_first)
-        for switch in su.SWITCHES:
-            on = effective.get(switch.number)
-            button = self.switch_buttons[switch.number]
+        for number, button in self.switch_buttons.items():
+            switch = su.BY_NUMBER[number]
+            on = effective.get(number)
             button.setText(UNKNOWN_TEXT if on is None else ON_TEXT if on else OFF_TEXT)
             if button.property('on') != bool(on):
                 button.setProperty('on', bool(on))
                 button.style().unpolish(button)
                 button.style().polish(button)
-            if not switch.on_screen:
-                movable, note = False, PANEL_ONLY_TEXT
-            elif panel_in_charge:
+            if panel_in_charge:
                 movable, note = False, SET_BY_PANEL_TEXT
             elif switch.number == su.REAL_ARM and arm_busy:
                 movable, note = False, ARM_BUSY_TEXT
             else:
                 movable, note = True, ''
             button.setEnabled(movable)
-            self.notes[switch.number].setText(note)
+            self.notes[number].setText(note)
         for name, light in self.lights.items():
             light.set_pattern(lights.get(name, su.OFF))
         self.screen_first_box.setChecked(self._screen_first)

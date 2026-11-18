@@ -80,10 +80,11 @@ LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                      reliability=ReliabilityPolicy.RELIABLE)
 
 # panel_keeper's commands (D-071), each a line in panel.toml's [keeper]
-# table to change. The screens by DPMS, which blanks them and leaves them
-# in standby: unmeasured on the OptiPlex's monitors. `ddcutil setvcp D6 04`
-# (and `01`) switches a monitor that takes DDC/CI off for real; a smart
-# plug's command would do too (control-panel.md s11).
+# table to change. The screens by scripts/monitors.sh, which switches every
+# monitor off for real by DDC/CI (the user's choice, 2026-11-18), where the
+# `monitors_script` parameter names it, as run_panel_keeper.sh does;
+# otherwise by DPMS, which only blanks them. A smart plug's command would
+# do too (control-panel.md s11). None of them tried on the OptiPlex.
 KEEPER_DEFAULTS = {
     'monitors_on': 'xset dpms force on',
     'monitors_off': 'xset dpms force off',
@@ -118,14 +119,15 @@ def read_settings(path: Path):
     return host.strip(), port, user.strip() if user is not None else None
 
 
-def read_keeper(path: Path) -> dict:
-    """panel.toml's [keeper] commands over KEEPER_DEFAULTS, each a list."""
+def read_keeper(path: Path, defaults=None) -> dict:
+    """panel.toml's [keeper] commands over `defaults` (KEEPER_DEFAULTS),
+    each a list."""
     try:
         table = tomllib.loads(path.read_text(encoding='utf-8')).get('keeper') or {}
     except (OSError, tomllib.TOMLDecodeError):
         table = {}
     out = {}
-    for key, default in KEEPER_DEFAULTS.items():
+    for key, default in (defaults or KEEPER_DEFAULTS).items():
         value = table.get(key, default)
         out[key] = shlex.split(value) if isinstance(value, str) else shlex.split(default)
     return out
@@ -254,7 +256,12 @@ def main(args=None, keeper=False):
     station = {'running': False, 'checked': None}
     if keeper:
         keeps = panel_keeper.Keeper()
-        commands = read_keeper(path)
+        defaults = dict(KEEPER_DEFAULTS)
+        monitors_script = node.declare_parameter('monitors_script', '').value
+        if monitors_script:
+            defaults['monitors_on'] = f'{shlex.quote(monitors_script)} on'
+            defaults['monitors_off'] = f'{shlex.quote(monitors_script)} off'
+        commands = read_keeper(path, defaults)
         station_script = node.declare_parameter('station_script', '').value
         if station_script:
             commands['start_station'] = [station_script]

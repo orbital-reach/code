@@ -413,23 +413,17 @@ class StartupController:
 
     **Only a turn to off counts** for switches 1 and 2 (control-panel.md s8,
     question 6): a switch first seen off, or a panel that goes quiet, shuts
-    nothing down. **And only with `power_switches`**, which panel.toml's
-    `[startup]` table turns on (`read_power_switches`): SHUT DOWN switches
-    a standing real arm off where it is (D-043), a switch can show no
-    warning, and the panel wired today has a toggle where switch 2 is
-    assumed to be, which did nothing before D-071 (control-panel.md s11,
-    open question 1).
+    nothing down. With the real arm standing, on_power_off's caller asks
+    first (ui/startup_link.py): SHUT DOWN switches it off where it is.
     """
 
-    def __init__(self, buttons: dict, lit_buttons=(), knobs=(), always=(),
-                 power_switches=False):
+    def __init__(self, buttons: dict, lit_buttons=(), knobs=(), always=()):
         # name -> index in the panel's Joy buttons, for the six switches and
         # every held button whose light the station drives.
         self._index = dict(buttons)
         self._lit_buttons = tuple(lit_buttons)
         self._knobs = tuple(knobs)
         self._always = frozenset(always)
-        self.power_switches = bool(power_switches)
         self.switches = StartupSwitches()
         self.facts = Facts()
         self.follower = ArmFollower()
@@ -466,8 +460,6 @@ class StartupController:
                     self.facts.host_stopping = False
             elif on is False and self._was_on[number]:
                 self._was_on[number] = False
-                if not self.power_switches:
-                    continue
                 if number == POWER:
                     self.facts.host_stopping = True
                 self.on_power_off(number)
@@ -556,21 +548,6 @@ class StartupController:
 # contact_stop.py keeps its own. No file, or anything but `on`: the panel is
 # in charge when it can be.
 SCREEN_FIRST_FILE = 'screen_in_charge'
-
-
-def read_power_switches(config_home=None) -> bool:
-    """Whether switches 1 and 2 may shut the station down: panel.toml's
-    `[startup]` table, `power_switches = true`. Off with no file, no table,
-    or anything but true."""
-    import tomllib
-    base = config_home or os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
-    try:
-        data = tomllib.loads((Path(base) / 'arm_station' / 'panel.toml').read_text(
-            encoding='utf-8'))
-    except (OSError, ValueError):
-        return False
-    table = data.get('startup')
-    return isinstance(table, dict) and table.get('power_switches') is True
 
 
 def screen_first_file(config_home=None) -> Path:

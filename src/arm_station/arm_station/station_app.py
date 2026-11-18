@@ -495,7 +495,8 @@ def main(argv=None) -> int:
         startup_controller = open_controller(physical_layout)
         startup_controller.set_screen_first(panel_startup.read_screen_first())
         startup_link = StartupLink(startup_controller, shell, lighting=lighting,
-                                   publish_lights=bridge.publish_panel_lights)
+                                   publish_lights=bridge.publish_panel_lights,
+                                   at_rest=bridge.at_rest)
         startup_link.connect_bridge(bridge)
 
         # Sound (D-033): the Options song between missions, a mission's own

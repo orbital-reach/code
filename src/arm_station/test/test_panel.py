@@ -47,8 +47,8 @@ CHAIN = ['IR5', 'IR4', 'IR3', 'IR2', 'IR1']
 
 # control-panel.md s9, 2026-10-23: which chip pin each control is on.
 MEASURED_BUTTONS = {
-    # The five toggles, taken since D-071 (2026-11-18) to be startup switches
-    # 2-6: an assumption until switch 1 is wired and the checker is run again.
+    # The five toggles are startup switches 2-6 since D-071 (the user,
+    # 2026-11-18); measured as T1-T5, to measure again once switch 1 is wired.
     'switch_2': 'IR4.H', 'switch_3': 'IR4.D', 'switch_4': 'IR4.C',
     'switch_5': 'IR4.B', 'switch_6': 'IR4.A',
     'square_1': 'IR2.B', 'square_2': 'IR2.C', 'square_3': 'IR2.D', 'big': 'IR2.H',

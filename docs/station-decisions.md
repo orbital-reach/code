@@ -4335,29 +4335,52 @@ the key's wake pin.
   not retried every 30 s by itself.
 - **The screen's switches ask what the screen's buttons ask; the panel's
   ask nothing**, as T4 at start-up (the user, 2026-10-15).
-- **Switches 1 and 2 shut nothing down until `panel.toml` says
-  `power_switches = true`** (`[startup]`): the panel wired today has a
-  toggle where switch 2 is assumed to be, which did nothing before, and
-  SHUT DOWN switches a standing real arm off with no warning possible.
+- **Switch 1 or 2 turned off with the real arm standing puts up a box,
+  not SHUT DOWN** (the user, 2026-11-18): turn the switch back on and GO
+  TO REST POSE first, or SHUT DOWN ANYWAY behind the PIN. Not modal; the
+  switch back on takes it away; the arm coming to rest with the switch
+  still off goes on to SHUT DOWN. Resting is arm_power's own test (3 deg),
+  remembered while the screen arm is flown; not known counts as standing.
+  Switch 2 off is a full SHUT DOWN (the user). The first pass held both
+  switches off behind a `power_switches` setting instead (`a2ac93c`):
+  gone, as the box answers the same danger.
 - **The freeze works with switch 6 off**, a new `always:` list in the
   gamepad engine, as "any freeze button anywhere" (the user).
 - **No light flashes three times a second or more**: the fast blink is
   0.4 s a cycle, for the reason `Blink.msg` gives the room's strips.
-- **Startup switches is an item in CONTROLS' mode list, not a mode**: it
-  asks the arm nothing (the user: "not really a separate control mode,
-  but formatted like one").
+- **Startup switches is an item in CONTROLS' mode list, not officially a
+  mode**: it asks the arm nothing (the user: "not really a separate
+  control mode, but formatted like one"), and its switches do what the
+  panel's do. It has switches 3-5 and lights A-E, G-I only: 1, 2 and 6,
+  and F and J, are the panel's alone (the user, 2026-11-18).
+- **The panel's Pi on the OptiPlex's own port, the OptiPlex on the router
+  by a USB Ethernet adapter** (the user: one cable out of the control
+  station). Wake-on-LAN has to arrive on the built-in port, and this is
+  the demo laptop's direct cable already, with nothing changed on the Pi.
+  `eno1` gets `192.168.0.221/32` and one route, to the Pi's fallback
+  `192.168.0.73`, since the adapter is on the Archer's 192.168.0.x too.
+- **The monitors off by DDC/CI** (`scripts/monitors.sh`, VCP D6 04 and
+  01, every monitor `ddcutil` finds; the user's choice), DPMS where no
+  script is given.
 - **The host's half is `panel_keeper`**, `panel_driver` started with the
   desktop session under its own name: screens and the station on switch
   2, power off on switch 1, both after the station has closed, and never
   the station started again by itself. The Pi wakes the OptiPlex by
-  Wake-on-LAN through the Archer, and halts once its link has closed and
+  Wake-on-LAN down their cable, and halts once its link has closed and
   two pings have gone unanswered.
 
 **Rejected:**
-- *A second Ethernet port on the OptiPlex, by USB, for the panel* (the
-  user asked): the Pi already reaches the OptiPlex's own WoL-capable port
-  through the Archer, and a USB adapter can rarely wake a PC that is off
-  (general experience, not tried here).
+- *The Pi on the router*, this entry's first pass: a second cable out of
+  the control station, which the user does not want.
+- *The Pi on a USB adapter, the router on `eno1`*: a USB adapter can
+  rarely wake a PC that is off (general experience, not tried here).
+- *A USB link to the Pi itself* (the user asked): a Pi 1 B+'s USB sockets
+  sit behind its hub chip, so it can only be the host end.
+- *A subnet of its own for the panel's cable*: it would change the Pi's
+  fallback address, and the demo laptop's setup with it; one host route
+  on `eno1` does the same and changes nothing on the Pi.
+- *VCP D6 05, a hard power-off*: some monitors then come back only by
+  their own button, and switch 2 must be able to turn them on.
 - *The Pi shutting the OptiPlex down over SSH*: D-049's reason stands; it
   reads switch 1 in the panel's lines already.
 - *Re-asserting the switches continuously* (D-040's "the switch wins"):
@@ -4371,18 +4394,17 @@ the key's wake pin.
 - *`panel_driver` itself at login*: the station's close sweeps it away by
   name, and with it what powers the computer off.
 
-**Known gaps:** switch 1 or 2 off with the real arm standing switches it
-off where it is (D-043) with no warning possible (s11, open question 1);
-switch 2 off is SHUT DOWN only by carrying over the 2026-10-15 plan; the
-help light shows E until the user says; the displays, the volume and
-flashlight sliders, a light checker, and MISSION LOG lines for the
-switches are not built; the five toggles are assumed to be switches 2-6;
-Wake-on-LAN, DPMS, power-off permission and the autostart are untried on
-the OptiPlex; the Pi's unit is not installed.
+**Known gaps:** the help light shows E until the user says otherwise;
+the displays, the volume and flashlight sliders, a light checker, and
+MISSION LOG lines for the switches are not built; the five toggles are
+switches 2-6 by the user's word, not yet re-measured; the OptiPlex's
+cabling, Wake-on-LAN, `ddcutil` on its monitors, power-off permission and
+the autostart are untried; the Pi's unit is not installed; the box's
+rest test sees the real arm only while it is flown.
 
 **Evidence:** `control-panel.md` s11, "Evidence": the `arm_station` suite
-3114 passed (23 failures for want of `websockets` on this laptop, the
-same on HEAD); 14 negative controls each caught; `panel_driver`,
+3128 passed (23 failures for want of `websockets` on this laptop, the
+same on HEAD); 17 negative controls each caught; `panel_driver`,
 `panel_keeper` and the real `station_app` run end to end on private
 domains, the keeper with fake `systemctl` and `xset`, whose first run
 found and fixed a zombie that would have stopped the power-off for ever.
@@ -4390,5 +4412,6 @@ found and fixed a zombie that would have stopped the power-off for ever.
 **Would be overturned by:** a light the user finds wrong on the panel
 (then its rule in `startup.py`); Wake-on-LAN failing on this OptiPlex
 (then D-049's relay on its power button); the session not allowed to
-power off (then a polkit rule, or a system service); DPMS standby not
-dark enough (then `ddcutil` or a plug, by `panel.toml` alone).
+power off (then a polkit rule, or a system service); a monitor that
+ignores DDC/CI (then a plug, by `panel.toml` alone); the host route on
+`eno1` misbehaving beside the adapter (then a subnet of the panel's own).

@@ -54,4 +54,5 @@ source "$SCRIPT_DIR/station_env.sh"
 exec "$WS_ROOT/install/arm_station/lib/arm_station/panel_keeper" --ros-args \
   -p sender_script:="$SCRIPT_DIR/panel_sender.py" \
   -p station_script:="$SCRIPT_DIR/run_station.sh" \
+  -p monitors_script:="$SCRIPT_DIR/monitors.sh" \
   > "$LOG" 2>&1 < /dev/null

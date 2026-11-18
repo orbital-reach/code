@@ -213,6 +213,10 @@ class StationBridge(QObject):
         self._node = None
         self._executor = None
         self._panel_lights_pub = None
+        # The arm's joints and its rest pose, by name, for at_rest() (D-071).
+        # Written on ROS's thread, read on Qt's: each is replaced whole.
+        self._joints = {}
+        self._rest_pose = {}
         self._thread = None
         self._owns_context = False
 
@@ -437,8 +441,12 @@ class StationBridge(QObject):
         self._set_rest_pub = self._node.create_publisher(
             Empty, '/arm_teleop/set_park', QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
         self._node.create_subscription(
-            JointState, '/arm_teleop/park',
-            lambda msg: self.rest_pose_known.emit(len(msg.position) > 0), LATCHED)
+            JointState, '/arm_teleop/park', self._on_rest_pose, LATCHED)
+        # The joints, kept and never signalled: asked for by at_rest() when
+        # the control panel's switch 1 or 2 asks for SHUT DOWN (D-071).
+        self._node.create_subscription(
+            JointState, '/joint_states',
+            lambda msg: setattr(self, '_joints', dict(zip(msg.name, msg.position))), 1)
         self._node.create_subscription(
             String, '/arm_teleop/park_result',
             lambda msg: self.rest_result.emit(str(msg.data)),
@@ -794,6 +802,20 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._objects_reset_pub.publish(Empty())
+
+    def _on_rest_pose(self, msg) -> None:
+        self._rest_pose = dict(zip(msg.name, msg.position))
+        self.rest_pose_known.emit(len(msg.position) > 0)
+
+    def at_rest(self, tolerance_rad):
+        """Whether the arm flown is at the rest pose for its tool, every
+        joint within `tolerance_rad`, as arm_power judges it; None with no
+        rest pose or no joints to judge by."""
+        rest, joints = self._rest_pose, self._joints
+        if not rest or any(name not in joints for name in rest):
+            return None
+        return all(abs(joints[name] - value) <= tolerance_rad
+                   for name, value in rest.items())
 
     def publish_panel_lights(self, lights: dict) -> None:
         """The control panel's lights, by name, as panel/startup.py's words."""

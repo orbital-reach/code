@@ -2742,13 +2742,18 @@ demo laptop; nothing wired or run on the OptiPlex or the panel's Pi.
   (`8143ee4`)
 - [x] `panel_keeper`: the screens, the station and the power-off, with
   the session (`e2dfdf7`)
-- [x] Switches 1 and 2 shut nothing down until `panel.toml`'s `[startup]`
-  says `power_switches = true`
-- [ ] Open question 1 (s11): switch 1 or 2 off with the real arm standing;
-  then `power_switches = true` on the OptiPlex
+- [x] The user's answers (2026-11-18): switch 1 or 2 off with the real arm
+  standing puts up a box (back on and rest it, or SHUT DOWN ANYWAY);
+  switch 2 off a full SHUT DOWN; the page has switches 3-5 only; the
+  monitors by `ddcutil` (`scripts/monitors.sh`); the panel's Pi on the
+  OptiPlex's own port, the router by a USB adapter
+- [ ] The OptiPlex's cables and connections (s11, "The panel's cable"):
+  `panel-direct` on `eno1`, the adapter on the Archer with `.220` moved to
+  it; the cameras, the plugs and the DDS profile checked after
 - [ ] Wake-on-LAN on the OptiPlex: BIOS, `ethtool eno1` armed, tried after
   a shutdown and after a power cut
-- [ ] The monitors: DPMS, `ddcutil` or a plug, tried on the real ones
+- [ ] The monitors: `ddcutil detect`, `getvcp D6`, then `monitors.sh`, on
+  the real ones
 - [ ] `panel_keeper` installed with the session; power-off permission
   checked (`CanPowerOff`)
 - [ ] The Pi's unit installed (the teammate's OK); `sudo -n` for `pi`

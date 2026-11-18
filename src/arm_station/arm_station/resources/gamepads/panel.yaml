@@ -170,10 +170,10 @@ wiring:
 
   buttons:
     # The five toggles measured 2026-10-23, top of the left column first,
-    # taken to be startup switches 2-6, with switch 1 new on the Pi's wake
-    # pin. ASSUMED 2026-11-18, not measured: the bottom one was switch 5,
-    # the panel's on/off, and is switch 6 here, so it keeps its job. When
-    # switch 1 is wired, run scripts/panel_input_check.py and correct these.
+    # are startup switches 2-6, and switch 1 is new, on the Pi's wake pin
+    # (the user, 2026-11-18). The bottom one was switch 5, the panel's
+    # on/off, and is switch 6, so it keeps its job. When switch 1 is wired,
+    # run scripts/panel_input_check.py and correct these from what it logs.
     switch_1: WAKE       # the Pi's GPIO 3 (D-071); read with --wake-pin 3
     switch_2: IR4.H
     switch_3: IR4.D

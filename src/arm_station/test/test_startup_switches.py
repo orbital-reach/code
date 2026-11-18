@@ -274,8 +274,6 @@ class Ctl:
 
     def __init__(self, layout):
         self.c = open_controller(layout)
-        # As panel.toml's [startup] power_switches = true would.
-        self.c.power_switches = True
         self.buttons = layout.buttons
         self.calls = []
         self.c.on_feed = lambda on: self.calls.append(('feed', on))
@@ -319,29 +317,6 @@ def test_switch_2_turned_off_shuts_down_once(ctl):
     ctl.joy(*[n for n in ALL_ON if n != 'switch_2'])
     ctl.joy(*[n for n in ALL_ON if n != 'switch_2'])
     assert ctl.took('power_off') == [2]
-
-
-def test_without_power_switches_set_switches_1_and_2_shut_nothing_down(ctl):
-    """Until panel.toml says so (control-panel.md s11, open question 1)."""
-    ctl.c.power_switches = False
-    ctl.joy(*ALL_ON)
-    ctl.joy(*[n for n in ALL_ON if n not in ('switch_1', 'switch_2')])
-    assert ctl.took('power_off') == []
-    assert ctl.c.lights()['A'] == su.ON
-
-
-def test_power_switches_are_off_unless_panel_toml_says_true(tmp_path):
-    assert su.read_power_switches(tmp_path) is False
-    toml = tmp_path / 'arm_station' / 'panel.toml'
-    toml.parent.mkdir()
-    toml.write_text('host = "x"\n', encoding='utf-8')
-    assert su.read_power_switches(tmp_path) is False
-    toml.write_text('host = "x"\n[startup]\npower_switches = "yes"\n', encoding='utf-8')
-    assert su.read_power_switches(tmp_path) is False
-    toml.write_text('host = "x"\n[startup]\npower_switches = true\n', encoding='utf-8')
-    assert su.read_power_switches(tmp_path) is True
-    toml.write_text('host = "x"\n[startup\n', encoding='utf-8')     # unreadable
-    assert su.read_power_switches(tmp_path) is False
 
 
 def test_a_switch_first_seen_off_shuts_nothing_down(ctl):
@@ -621,12 +596,14 @@ def show(page, effective=None, live=False, in_charge=False, first=False, lights=
                     live, in_charge, first, lights or {}, arm_busy=busy)
 
 
-def test_only_the_screens_own_switches_can_be_moved(qapp):
+def test_only_the_screens_own_switches_are_on_the_page(qapp):
+    """1, 2 and 6, and their lights F and J, are the panel's alone (the
+    user, 2026-11-18)."""
     page = sp.StartupPage()
     show(page)
-    assert {n for n, b in page.switch_buttons.items() if b.isEnabled()} == {3, 4, 5}
-    assert page.switch_buttons[1].text() == sp.UNKNOWN_TEXT
-    assert page.notes[1].text() == sp.PANEL_ONLY_TEXT
+    assert set(page.switch_buttons) == {3, 4, 5}
+    assert all(b.isEnabled() for b in page.switch_buttons.values())
+    assert set(page.lights) == {'A', 'B', 'C', 'D', 'E', 'G', 'H', 'I'}
     assert page.charge_label.text() == sp.NO_PANEL_TEXT
 
 
@@ -682,7 +659,6 @@ def test_the_lights_blink_at_their_rates(qapp):
             seen[n].add(light.lit)
     assert seen['A'] == {True} and all(seen[n] == {True, False} for n in 'BCG')
     assert not page.lights['D'].lit
-    assert set(page.lights) == set(su.LIGHT_NAMES)
 
 
 # --- joined to the station --------------------------------------------------------------------------
@@ -704,8 +680,13 @@ class Station:
         self.lighting = LightingDirector(light_settings(), self.sent.append)
         self.lighting.station_started()
         self.ctl = open_controller(layout)
-        self.ctl.power_switches = True
-        self.link = StartupLink(self.ctl, self.shell, lighting=self.lighting)
+        # Where the real arm is, as the bridge's at_rest would say.
+        self.rest = None
+        # One clock for the panel's lines and the link's ticks.
+        self.now = 0.0
+        self.link = StartupLink(self.ctl, self.shell, lighting=self.lighting,
+                                at_rest=lambda tolerance_rad: self.rest,
+                                clock=lambda: self.now)
         self.link.save_screen_first = lambda on: su.save_screen_first(on, tmp_path)
         self.buttons = layout.buttons
         self.screen_asked, self.power_asked = [], []
@@ -717,7 +698,8 @@ class Station:
         row = [0] * (max(self.buttons.values()) + 1)
         for name in held:
             row[self.buttons[name]] = 1
-        self.ctl.panel_joy(row, 0.0)
+        self.now += 0.02
+        self.ctl.panel_joy(row, self.now)
 
     def arm(self, state):
         self.panel.set_arm_power(state)
@@ -852,8 +834,9 @@ def test_the_page_draws_the_stations_lights(station):
     station.ctl.set_fact('halted', True)
     station.ctl.set_fact('station_ready', True)
     lights = station.panel.startup_page.lights
-    assert lights['E'].pattern == su.ON and lights['F'].pattern == su.ON
+    assert lights['E'].pattern == su.ON
     assert lights['G'].pattern == su.BLINK        # no picture yet
+    assert station.ctl.lights()['F'] == su.ON     # on the panel, not the page
 
 
 def test_the_handover_box_is_a_question_with_no_as_its_default(station, monkeypatch):
@@ -1260,3 +1243,184 @@ def test_the_pis_service_matches_the_light_map():
     pipeline = (WS / 'docs' / 'camera-pipeline.md').read_text(encoding='utf-8')
     mac = re.search(r'--wake-mac (\S+)', exec_line).group(1)
     assert f'OptiPlex `{mac}`' in pipeline
+
+
+# --- switch 1 or 2 off with the real arm standing (the user, 2026-11-18) ------------------------
+
+from arm_station.ui import startup_link as sl   # noqa: E402
+
+OFF_2 = [n for n in ALL_ON if n != 'switch_2']
+
+
+def test_standing_puts_up_the_box_and_shuts_nothing_down(station):
+    station.arm(arm.ON)
+    station.rest = False
+    station.link.tick()
+    station.joy(*ALL_ON)
+    station.joy(*OFF_2)
+    box = station.link.standing_box
+    assert box is not None and box.isVisible() and not box.isModal()
+    assert 'turn switch 2 back on' in box.text() and 'GO TO REST POSE' in box.text()
+    assert station.closed == []
+
+
+def test_the_switch_turned_back_on_takes_the_box_away(station):
+    station.arm(arm.ON)
+    station.rest = False
+    station.link.tick()
+    station.joy(*ALL_ON)
+    station.joy(*OFF_2)
+    station.joy(*ALL_ON)
+    station.link.tick()
+    assert station.link.standing_box is None and station.closed == []
+
+
+def test_coming_to_rest_with_the_switch_off_goes_on_to_shut_down(station):
+    station.arm(arm.ON)
+    station.rest = False
+    station.link.tick()
+    station.joy(*ALL_ON)
+    station.joy(*OFF_2)
+    station.link.tick()
+    assert station.closed == []
+    station.rest = True
+    station.link.tick()
+    assert station.link.standing_box is None and station.closed == [True]
+
+
+def test_resting_shuts_down_at_once(station):
+    station.arm(arm.ON_PARKED)
+    station.rest = True
+    station.link.tick()
+    station.joy(*ALL_ON)
+    station.joy(*OFF_2)
+    assert station.link.standing_box is None and station.closed == [True]
+
+
+def test_shut_down_anyway_asks_the_pin(station, monkeypatch):
+    station.arm(arm.ON)
+    station.rest = False
+    station.link.tick()
+    station.joy(*ALL_ON)
+    station.joy(*OFF_2)
+    monkeypatch.setattr(pin_dialog, 'require', lambda parent, what: False)
+    assert not station.link.shut_down_anyway() and station.closed == []
+    asked = []
+    monkeypatch.setattr(pin_dialog, 'require', lambda parent, what: asked.append(what) or True)
+    assert station.link.shut_down_anyway()
+    assert asked == [sl.ANYWAY_PIN] and station.closed == [True]
+
+
+def test_a_real_arm_never_seen_from_the_screen_arm_counts_as_standing(station):
+    station.arm(arm.ON_SCREEN)
+    station.link.tick()
+    station.joy(*ALL_ON)
+    station.joy(*[n for n in ALL_ON if n != 'switch_1'])
+    assert 'SWITCH TO REAL ARM' in station.link.standing_box.text()
+    assert 'switch 1' in station.link.standing_box.text()
+    assert station.closed == []
+
+
+def test_a_real_arm_left_resting_for_the_screen_arm_is_still_resting(station):
+    station.arm(arm.ON)
+    station.rest = True
+    station.link.tick()
+    station.arm(arm.TO_SCREEN)
+    station.rest = False              # the screen arm's joints now: not the real one
+    station.link.tick()
+    station.arm(arm.ON_SCREEN)
+    station.link.tick()
+    station.joy(*ALL_ON)
+    station.joy(*OFF_2)
+    assert station.closed == [True]
+
+
+def test_no_real_arm_on_no_box(station):
+    station.arm(arm.OFF)
+    station.link.tick()
+    station.joy(*ALL_ON)
+    station.joy(*OFF_2)
+    assert station.link.standing_box is None and station.closed == [True]
+
+
+def test_resting_is_what_arm_power_counts_as_resting():
+    source = (Path(__file__).resolve().parents[1] / 'arm_station' / 'power'
+              / 'arm_power.py').read_text(encoding='utf-8')
+    default = re.search(r"declare_parameter\('park_tolerance_deg', ([0-9.]+)\)", source)
+    assert float(default.group(1)) == sl.REST_TOLERANCE_DEG
+
+
+def test_the_bridge_judges_rest_by_every_joint_of_the_rest_pose():
+    import math
+    from arm_station.ros.bridge import StationBridge
+    bridge = StationBridge(cameras=())
+    tol = math.radians(3)
+    assert bridge.at_rest(tol) is None                       # no rest pose yet
+    bridge._rest_pose = {'joint1': 0.0, 'joint2': 1.0}
+    assert bridge.at_rest(tol) is None                       # no joints yet
+    bridge._joints = {'joint1': 0.01, 'joint2': 1.02, 'joint3': 9.0}
+    assert bridge.at_rest(tol) is True
+    bridge._joints = {'joint1': 0.01, 'joint2': 1.2}
+    assert bridge.at_rest(tol) is False
+    bridge._joints = {'joint1': 0.01}
+    assert bridge.at_rest(tol) is None
+
+
+# --- the monitors, by ddcutil ---------------------------------------------------------------------
+
+def test_monitors_sh_switches_every_monitor_ddcutil_finds(tmp_path):
+    import subprocess
+    calls = tmp_path / 'calls'
+    fake = tmp_path / 'ddcutil'
+    fake.write_text(f"""#!/bin/sh
+echo "$*" >> {calls}
+if [ "$1" = detect ]; then
+  printf 'Display 1\\n   I2C bus:  /dev/i2c-4\\n\\nInvalid display\\n   I2C bus:  /dev/i2c-5\\n\\nDisplay 2\\n   I2C bus:  /dev/i2c-6\\n'
+fi
+""")
+    fake.chmod(0o755)
+    script = WS / 'scripts' / 'monitors.sh'
+    env = {'PATH': f'{tmp_path}:/usr/bin:/bin'}
+    assert subprocess.run([str(script), 'off'], env=env).returncode == 0
+    assert subprocess.run([str(script), 'on'], env=env).returncode == 0
+    assert calls.read_text().splitlines() == [
+        'detect --brief', '--display 1 setvcp D6 04', '--display 2 setvcp D6 04',
+        'detect --brief', '--display 1 setvcp D6 01', '--display 2 setvcp D6 01']
+    assert subprocess.run([str(script), 'sideways'], env=env,
+                          capture_output=True).returncode == 2
+
+
+def test_monitors_sh_with_no_monitor_says_so_and_fails(tmp_path):
+    import subprocess
+    fake = tmp_path / 'ddcutil'
+    fake.write_text('#!/bin/sh\nexit 1\n')
+    fake.chmod(0o755)
+    out = subprocess.run([str(WS / 'scripts' / 'monitors.sh'), 'off'],
+                         env={'PATH': f'{tmp_path}:/usr/bin:/bin'}, capture_output=True, text=True)
+    assert out.returncode == 1 and 'no monitor' in out.stderr
+
+
+def test_the_keeper_takes_the_monitors_script_unless_panel_toml_says_otherwise(tmp_path):
+    path = tmp_path / 'panel.toml'
+    path.write_text('host = "x"\n', encoding='utf-8')
+    defaults = dict(panel_node.KEEPER_DEFAULTS, monitors_off='/ws/scripts/monitors.sh off')
+    assert panel_node.read_keeper(path, defaults)['monitors_off'] == ['/ws/scripts/monitors.sh', 'off']
+    path.write_text('host = "x"\n[keeper]\nmonitors_off = "xset dpms force off"\n',
+                    encoding='utf-8')
+    assert panel_node.read_keeper(path, defaults)['monitors_off'] == ['xset', 'dpms', 'force', 'off']
+    launcher = (WS / 'scripts' / 'run_panel_keeper.sh').read_text(encoding='utf-8')
+    assert 'monitors_script:="$SCRIPT_DIR/monitors.sh"' in launcher
+
+
+def test_a_panel_gone_quiet_drops_the_waiting_shut_down(station):
+    """The safe side: nothing shuts down once the switch is no longer heard."""
+    station.arm(arm.ON)
+    station.rest = False
+    station.link.tick()
+    station.joy(*ALL_ON)
+    station.joy(*OFF_2)
+    station.now += su.PANEL_STALE_S + 0.1
+    station.link.tick()
+    station.rest = True
+    station.link.tick()
+    assert station.link.standing_box is None and station.closed == []

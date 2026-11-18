@@ -13,10 +13,24 @@ and warning (`OpsView.confirm_arm_switch`); putting the screen in charge
 asks the PIN, since it overrules the panel (the user, 2026-10-15); handing
 back asks a yes, listing what will change (control-panel.md s4). The
 panel's own switches ask nothing: a switch is a person asking.
+
+**Except with the real arm standing.** SHUT DOWN switches the arm off
+where it is (D-043), and it may fall. So switch 1 or 2 turned off with
+the real arm on and not known to be resting puts up a box instead (the
+user, 2026-11-18): turn the switch back on and rest the arm first, or
+SHUT DOWN ANYWAY, behind the PIN as SHUT DOWN is (D-032). The box does
+not hold up the station, so GO TO REST POSE can be pressed with it up;
+the switch turned back on takes it away; and the arm coming to rest with
+the switch still off goes on to SHUT DOWN, which is what the switch asked.
+"Not known to be resting" is the safe side: a real arm whose pose the
+station has not seen (on the screen arm since the station opened, or a
+rest pose teleop has not given) counts as standing.
 """
 
+import math
 import time
 
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QMessageBox
 
 from arm_station.panel import startup
@@ -28,6 +42,22 @@ HANDOVER_TITLE = 'Hand the switches back'
 HANDOVER_ASK = 'Hand switches 3-5 back to the control panel?'
 HANDOVER_CHANGES = 'Its switches then count, and these change:'
 SCREEN_FIRST_PIN = "put the screen in charge of the control panel's switches"
+
+# The real arm standing as switch 1 or 2 asks for SHUT DOWN.
+STANDING_TITLE = 'The arm is still standing'
+STANDING_TEXT = ('The real arm is still standing up. Shutting down now switches '
+                 'it off where it is, and it may fall and damage itself.')
+STANDING_REST = ('To rest it first: turn switch {n} back on, press GO TO REST POSE '
+                 'in ARM POSES, then turn switch {n} off again. Or press GO TO REST '
+                 'POSE now: the station shuts down once the arm is resting.')
+STANDING_REST_SCREEN = ('To rest it first: turn switch {n} back on, press SWITCH TO '
+                        'REAL ARM and then GO TO REST POSE in ARM POSES, then turn '
+                        'switch {n} off again.')
+ANYWAY_TEXT = 'SHUT DOWN ANYWAY'
+WAIT_TEXT = 'WAIT'
+ANYWAY_PIN = 'shut the station down with the arm standing'
+# What arm_power counts as resting: its park_tolerance_deg default.
+REST_TOLERANCE_DEG = 3.0
 
 
 def open_controller(layout):
@@ -49,15 +79,14 @@ def open_controller(layout):
             lit = tuple(n for n in wiring.lights if n in wiring.buttons)
             knobs = tuple(n for n in wiring.lights if n in wiring.knobs)
     return startup.StartupController(buttons, lit_buttons=lit, knobs=knobs,
-                                     always=always,
-                                     power_switches=startup.read_power_switches())
+                                     always=always)
 
 
 class StartupLink:
     """The controller, the page, and what each switch does, joined."""
 
     def __init__(self, controller, shell, lighting=None, publish_lights=None,
-                 clock=time.monotonic):
+                 at_rest=None, clock=time.monotonic):
         self.controller = controller
         self.shell = shell
         self.panel = shell.ops_view.control_panel
@@ -65,13 +94,22 @@ class StartupLink:
         self.cameras = shell.cameras_view.panel
         self._clock = clock
         self._publish = publish_lights or (lambda lights: None)
+        # (tolerance_rad) -> True, False, or None: the arm flown at its rest
+        # pose (the bridge's at_rest). The real arm's, while it is flown.
+        self._at_rest = at_rest or (lambda tolerance_rad: None)
+        # The real arm's last known: resting, standing, or None for not seen.
+        # Kept while the screen arm is flown: the real one stays where it was.
+        self.real_resting = None
+        # Switches turned off whose SHUT DOWN waits on the standing arm.
+        self.waiting = set()
+        self.standing_box = None
         # Kept across restarts (startup.read_screen_first); a test swaps it.
         self.save_screen_first = startup.save_screen_first
         controller.on_feed = self.cameras.set_feed_on
         controller.on_lights = (lighting.set_enabled if lighting is not None
                                 else (lambda on: None))
         controller.on_arm = self._arm
-        controller.on_power_off = lambda number: shell.shutdown_from_switch()
+        controller.on_power_off = self.power_off
         controller.on_changed = self.redraw
         self.page.switch_flipped.connect(self.screen_switch_flipped)
         self.page.screen_first_requested.connect(self.screen_first_requested)
@@ -91,10 +129,79 @@ class StartupLink:
         bridge.door_state_changed.connect(lambda state: c.set_fact('door', state))
 
     def tick(self) -> None:
-        """Often (the CONTROLS' send rate): the panel gone quiet, and whether
-        a real camera's picture is on screen."""
+        """Often (the CONTROLS' send rate): the panel gone quiet, whether a
+        real camera's picture is on screen, and where the real arm is."""
         self.controller.tick(self._clock())
         self.controller.set_fact('feed_shown', self.cameras.real_feed_shown())
+        self._watch_rest()
+
+    # --- the real arm standing, as switch 1 or 2 asks for SHUT DOWN ------------
+
+    def _watch_rest(self) -> None:
+        state = self.controller.facts.arm
+        if state in arm_sequence.CONNECTED:
+            self.real_resting = self._at_rest(math.radians(REST_TOLERANCE_DEG))
+        elif state not in arm_sequence.POWERED and state not in arm_sequence.BUSY:
+            # Off, or not known: whatever it was, it is not seen now.
+            self.real_resting = None
+        if self.waiting:
+            effective = self.controller.switches.effective()
+            self.waiting = {n for n in self.waiting if effective.get(n) is False}
+            if not self.waiting:
+                self._close_standing_box()
+            elif not self.arm_standing():
+                self._close_standing_box()
+                self.waiting = set()
+                self.shell.shutdown_from_switch()
+
+    def arm_standing(self) -> bool:
+        """The real arm on and not known to be resting."""
+        state = self.controller.facts.arm
+        if state is None or state == arm_sequence.OFF:
+            return False
+        return self.real_resting is not True
+
+    def power_off(self, number) -> None:
+        """Switch 1 or 2 turned off: SHUT DOWN, or the box first."""
+        if not self.arm_standing():
+            self.shell.shutdown_from_switch()
+            return
+        self.waiting.add(number)
+        self.show_standing(number)
+
+    def standing_text(self, number) -> str:
+        on_screen = self.controller.facts.arm == arm_sequence.ON_SCREEN
+        rest = STANDING_REST_SCREEN if on_screen else STANDING_REST
+        return '\n\n'.join([STANDING_TEXT, rest.format(n=number)])
+
+    def show_standing(self, number) -> None:
+        """The box, not modal: the station goes on, GO TO REST POSE included."""
+        self._close_standing_box()
+        box = QMessageBox(QMessageBox.Warning, STANDING_TITLE, self.standing_text(number),
+                          parent=self.shell.windows[-1] if self.shell.windows else None)
+        anyway = box.addButton(ANYWAY_TEXT, QMessageBox.DestructiveRole)
+        wait = box.addButton(WAIT_TEXT, QMessageBox.RejectRole)
+        box.setDefaultButton(wait)
+        box.setEscapeButton(wait)
+        box.setWindowModality(Qt.NonModal)
+        box.setAttribute(Qt.WA_DeleteOnClose)
+        anyway.clicked.connect(self.shut_down_anyway)
+        self.standing_box = box
+        box.show()
+
+    def shut_down_anyway(self) -> bool:
+        """SHUT DOWN with the arm standing: the PIN first. True if begun."""
+        parent = self.shell.windows[-1] if self.shell.windows else None
+        if not pin_dialog.require(parent, ANYWAY_PIN):
+            return False
+        self._close_standing_box()
+        self.waiting = set()
+        return self.shell.shutdown_from_switch()
+
+    def _close_standing_box(self) -> None:
+        box, self.standing_box = self.standing_box, None
+        if box is not None:
+            box.close()
 
     # --- what the switches do --------------------------------------------------
 
