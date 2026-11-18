@@ -49,7 +49,8 @@ def open_controller(layout):
             lit = tuple(n for n in wiring.lights if n in wiring.buttons)
             knobs = tuple(n for n in wiring.lights if n in wiring.knobs)
     return startup.StartupController(buttons, lit_buttons=lit, knobs=knobs,
-                                     always=always)
+                                     always=always,
+                                     power_switches=startup.read_power_switches())
 
 
 class StartupLink:

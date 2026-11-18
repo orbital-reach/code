@@ -274,6 +274,8 @@ class Ctl:
 
     def __init__(self, layout):
         self.c = open_controller(layout)
+        # As panel.toml's [startup] power_switches = true would.
+        self.c.power_switches = True
         self.buttons = layout.buttons
         self.calls = []
         self.c.on_feed = lambda on: self.calls.append(('feed', on))
@@ -317,6 +319,29 @@ def test_switch_2_turned_off_shuts_down_once(ctl):
     ctl.joy(*[n for n in ALL_ON if n != 'switch_2'])
     ctl.joy(*[n for n in ALL_ON if n != 'switch_2'])
     assert ctl.took('power_off') == [2]
+
+
+def test_without_power_switches_set_switches_1_and_2_shut_nothing_down(ctl):
+    """Until panel.toml says so (control-panel.md s11, open question 1)."""
+    ctl.c.power_switches = False
+    ctl.joy(*ALL_ON)
+    ctl.joy(*[n for n in ALL_ON if n not in ('switch_1', 'switch_2')])
+    assert ctl.took('power_off') == []
+    assert ctl.c.lights()['A'] == su.ON
+
+
+def test_power_switches_are_off_unless_panel_toml_says_true(tmp_path):
+    assert su.read_power_switches(tmp_path) is False
+    toml = tmp_path / 'arm_station' / 'panel.toml'
+    toml.parent.mkdir()
+    toml.write_text('host = "x"\n', encoding='utf-8')
+    assert su.read_power_switches(tmp_path) is False
+    toml.write_text('host = "x"\n[startup]\npower_switches = "yes"\n', encoding='utf-8')
+    assert su.read_power_switches(tmp_path) is False
+    toml.write_text('host = "x"\n[startup]\npower_switches = true\n', encoding='utf-8')
+    assert su.read_power_switches(tmp_path) is True
+    toml.write_text('host = "x"\n[startup\n', encoding='utf-8')     # unreadable
+    assert su.read_power_switches(tmp_path) is False
 
 
 def test_a_switch_first_seen_off_shuts_nothing_down(ctl):
@@ -679,6 +704,7 @@ class Station:
         self.lighting = LightingDirector(light_settings(), self.sent.append)
         self.lighting.station_started()
         self.ctl = open_controller(layout)
+        self.ctl.power_switches = True
         self.link = StartupLink(self.ctl, self.shell, lighting=self.lighting)
         self.link.save_screen_first = lambda on: su.save_screen_first(on, tmp_path)
         self.buttons = layout.buttons

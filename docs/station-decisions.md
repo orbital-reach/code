@@ -4335,6 +4335,10 @@ the key's wake pin.
   not retried every 30 s by itself.
 - **The screen's switches ask what the screen's buttons ask; the panel's
   ask nothing**, as T4 at start-up (the user, 2026-10-15).
+- **Switches 1 and 2 shut nothing down until `panel.toml` says
+  `power_switches = true`** (`[startup]`): the panel wired today has a
+  toggle where switch 2 is assumed to be, which did nothing before, and
+  SHUT DOWN switches a standing real arm off with no warning possible.
 - **The freeze works with switch 6 off**, a new `always:` list in the
   gamepad engine, as "any freeze button anywhere" (the user).
 - **No light flashes three times a second or more**: the fast blink is

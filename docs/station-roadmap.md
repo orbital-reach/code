@@ -2742,7 +2742,10 @@ demo laptop; nothing wired or run on the OptiPlex or the panel's Pi.
   (`8143ee4`)
 - [x] `panel_keeper`: the screens, the station and the power-off, with
   the session (`e2dfdf7`)
-- [ ] Open question 1 (s11): switch 1 or 2 off with the real arm standing
+- [x] Switches 1 and 2 shut nothing down until `panel.toml`'s `[startup]`
+  says `power_switches = true`
+- [ ] Open question 1 (s11): switch 1 or 2 off with the real arm standing;
+  then `power_switches = true` on the OptiPlex
 - [ ] Wake-on-LAN on the OptiPlex: BIOS, `ethtool eno1` armed, tried after
   a shutdown and after a power cut
 - [ ] The monitors: DPMS, `ddcutil` or a plug, tried on the real ones

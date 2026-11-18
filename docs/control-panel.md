@@ -1320,6 +1320,22 @@ warning (D-045). The panel's own switches ask nothing: a switch is a
 person asking (s3). **Switches 1 and 2 are power**: they act whatever
 switch 6 says, and only a turn to off counts (s8, question 6).
 
+**And they shut nothing down until `panel.toml` says so:**
+
+```toml
+[startup]
+power_switches = true
+```
+
+Off by default, for two reasons: SHUT DOWN switches a standing real arm
+off where it is, and a switch can show no warning (open question 1); and
+the panel wired today has a toggle where switch 2 is assumed to be (the
+top of the left column), which did nothing before D-071, so a pull of
+this code would otherwise make it a SHUT DOWN button with nobody told.
+Turn it on once switch 1 is wired and open question 1 is answered.
+Without it `panel_keeper` powers nothing off either: it waits for a
+station that never closes.
+
 **Not built: the panel's knobs as "master"** over the mode, the head lock
 and the speed (s2's "the switch wins"). They still act only when moved.
 The head lock's traps in s3 and s5 are why that is its own step.
@@ -1412,7 +1428,8 @@ halts after 15 minutes anyway and the OptiPlex stays on.
    2026-10-23, top first. Then the light outputs, one at a time, the user
    naming each (that checker is not yet written), and correct
    `wiring: outputs:`, which is s10's suggested order and nothing more.
-3. **On the OptiPlex**: the Wake-on-LAN checks above; build
+3. **On the OptiPlex**: `power_switches = true` in `panel.toml`'s
+   `[startup]` (above); the Wake-on-LAN checks above; build
    `arm_interfaces` and `arm_station` (a new message, `PanelLights`);
    `scripts/run_panel_keeper.sh --install-autostart`; and check this
    session may power off with no password:
