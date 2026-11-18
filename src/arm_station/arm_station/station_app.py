@@ -483,6 +483,20 @@ def main(argv=None) -> int:
             bridge.lights_state_changed.connect(shell.set_lights_power)
             shell.ask_lights_off = lambda: bridge.request_lights_power(False)
 
+        # The control panel's startup switches and its lights (D-071):
+        # panel/startup.py decides from the panel's switches, or the screen's
+        # on CONTROLS' Startup switches page, and ui/startup_link.py does what
+        # each asks with the station's own calls: CAMERA FEED OFF on the real
+        # cameras' tiles, the lighting dark, SWITCH and TURN ARM ON, and SHUT
+        # DOWN for switch 1 or 2 turned off. Where the screen is put in
+        # charge is kept across restarts.
+        from arm_station.panel import startup as panel_startup
+        from arm_station.ui.startup_link import open_controller, StartupLink
+        startup_controller = open_controller(physical_layout)
+        startup_controller.set_screen_first(panel_startup.read_screen_first())
+        startup_link = StartupLink(startup_controller, shell, lighting=lighting)
+        startup_link.connect_bridge(bridge)
+
         # Sound (D-033): the Options song between missions, a mission's own
         # while it is open, silence in one that has none, and its finish
         # song, where it has one, from MISSION ACCOMPLISHED until it closes.
@@ -537,12 +551,15 @@ def main(argv=None) -> int:
         # Never kept: every start says phrases only, over anything latched.
         bridge.publish_code_typing(False)
         bridge.publish_attention(missions.wants_attention)
+        # The switches where they start, panel or not (D-071).
+        startup_controller.start()
 
         # A Qt timer rather than a ROS one: it fires on the main thread, so
         # the panel's widget state is read from the thread that owns it. A
         # ROS timer would read Qt widgets from the executor thread.
         joy_timer = QTimer()
         joy_timer.timeout.connect(panel.tick)
+        joy_timer.timeout.connect(startup_link.tick)
         if gamepad is not None:
             joy_timer.timeout.connect(gamepad.tick)
         if physical_panel is not None:

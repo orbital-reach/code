@@ -11,11 +11,19 @@ mission with no lighting of its own shows the usual dim white, not the
 lighting between missions, as a mission with no song of its own is silent
 rather than playing the song between missions (D-033).
 
+**The control panel's switch 4 can put the room dark** (D-071, `set_enabled`):
+off, every strip is sent dark whatever is asked for, TEST LIGHTS included,
+and the lighting asked for is kept; on, it is shown again. The 2026-10-15
+plan's words: "on, the lights do what the mission or the default white
+says; off, dark whatever the mission says. A fun control, not a power
+switch": the strips' plug stays on.
+
 No Qt and no ROS: `publish` is handed in, a list of StripRequests per call,
 so test_lights_station.py can watch what would have been sent. A machine
 with no lights.toml (`settings` None) publishes nothing at all.
 """
 
+from arm_station.lights.plan import StripRequest
 from arm_station.lights.scene import requests_for
 
 
@@ -29,6 +37,10 @@ class LightingDirector:
         self._idle_lighting = idle_lighting
         self._mission_open = False
         self.shown = None   # the last requests published, for tests and the curious
+        self._enabled = True
+        # The lighting last asked for, shown again when switch 4 comes on.
+        self._asked = None
+        self._asked_any = False
 
     @property
     def available(self) -> bool:
@@ -59,8 +71,26 @@ class LightingDirector:
         """TEST LIGHTS, in the editor or in Options: show `lighting` now, saved or not."""
         self._show(lighting)
 
+    @property
+    def enabled(self) -> bool:
+        return self._enabled
+
+    def set_enabled(self, on: bool) -> None:
+        """Switch 4: the lighting asked for (True), or every strip dark."""
+        on = bool(on)
+        if on == self._enabled:
+            return
+        self._enabled = on
+        if self._asked_any:
+            self._show(self._asked)
+
     def _show(self, lighting) -> None:
         if self.settings is None:
             return
-        self.shown = requests_for(lighting, self.settings)
+        self._asked, self._asked_any = lighting, True
+        if self._enabled:
+            self.shown = requests_for(lighting, self.settings)
+        else:
+            self.shown = [StripRequest(s.id, self.settings.default_color, 0.0)
+                          for s in self.settings.strips]
         self._publish(self.shown)

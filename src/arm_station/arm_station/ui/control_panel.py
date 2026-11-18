@@ -43,6 +43,13 @@ buttons are a column on the right, at most two to a row, with the always-on
 ones (STOP first) at its top: STOP is in the same place on every screen,
 whatever the mode puts under it. When the window is too narrow for both
 side by side, the column goes under the sticks.
+
+**Startup switches is in the mode list and is not a mode** (D-071, the
+user's ask of 2026-11-18). Under a line at the list's end, it puts the
+control panel's startup switches and lights (`ui/startup_page.py`) where
+the controls were, and asks the arm nothing. Picking a mode brings the
+controls back. Meanwhile the sticks are let go, as a fold lets them go,
+and a gamepad or the panel goes on driving them unseen.
 """
 
 from PyQt5.QtCore import QEvent, Qt, pyqtSignal
@@ -55,6 +62,8 @@ from arm_station.power import arm_sequence as arm_power
 from arm_station.control.contract import JoyFrame
 from arm_station.ui import controls as ctl
 from arm_station.ui.flashlight import FlashlightControl
+from arm_station.ui import startup_page
+from arm_station.ui.startup_page import StartupPage
 from arm_station.ui.volume import VolumeControl
 from arm_station.ui import pin_dialog
 from arm_station.ui.expandable import UNLIMITED_HEIGHT
@@ -65,6 +74,8 @@ COLLAPSE_GLYPH = '\u25bc'      # down triangle: "fold this away"
 EXPAND_GLYPH = '\u25b2'
 COLLAPSED_HEIGHT = 44
 NO_SCHEME_TEXT = 'The control panel could not be set up.'
+# The mode list's last item, which is not a mode (D-071): its data.
+STARTUP_PAGE = 'STARTUP_SWITCHES'
 WAITING_TEXT = 'Waiting for the arm...'
 
 # Child-facing names for the arm's modes. The arm's own words are shouted
@@ -465,12 +476,23 @@ class ControlPanel(QFrame):
         # made narrower than it asks for, so it could not tell.
         self.scroll.viewport().installEventFilter(self)
 
+        # Startup switches (D-071), in the controls' place when picked.
+        self.startup_page = StartupPage()
+        self.startup_scroll = QScrollArea()
+        self.startup_scroll.setObjectName('controlScroll')
+        self.startup_scroll.setWidgetResizable(True)
+        self.startup_scroll.setWidget(self.startup_page)
+        self.startup_scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.startup_scroll.setVisible(False)
+        self._on_startup = False
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 4, 8, 8)
         layout.setSpacing(6)
         layout.addLayout(header)
         layout.addWidget(self.power_label)
         layout.addWidget(self.scroll, 1)
+        layout.addWidget(self.startup_scroll, 1)
         layout.addWidget(self.status_label)
 
         self._collapsed = False
@@ -496,11 +518,13 @@ class ControlPanel(QFrame):
         self._collapsed = collapsed
         if collapsed:
             self.release_all()
-        self.scroll.setVisible(not collapsed)
+        self.scroll.setVisible(not collapsed and not self._on_startup)
+        self.startup_scroll.setVisible(not collapsed and self._on_startup)
         self.mode_box.setVisible(not collapsed)
         self.power_label.setVisible(not collapsed and bool(self.power_label.text()))
         self.status_label.setVisible(
-            not collapsed and bool(self.status_label.text()) and not self.ready)
+            not collapsed and bool(self.status_label.text()) and not self.ready
+            and not self._on_startup)
         self.setMaximumHeight(COLLAPSED_HEIGHT if collapsed else UNLIMITED_HEIGHT)
         self.collapse_button.setText(
             EXPAND_GLYPH if collapsed else COLLAPSE_GLYPH)
@@ -527,6 +551,9 @@ class ControlPanel(QFrame):
         # its layout but is not in the list.
         for mode in (self._scheme.offered if self._scheme else ()):
             self.mode_box.addItem(MODE_LABELS.get(mode, mode), mode)
+        if self.mode_box.count():
+            self.mode_box.insertSeparator(self.mode_box.count())
+            self.mode_box.addItem(startup_page.PAGE_TITLE, STARTUP_PAGE)
         self.mode_box.blockSignals(False)
         self.mode_box.setEnabled(self.mode_box.count() > 0)
 
@@ -555,7 +582,7 @@ class ControlPanel(QFrame):
             self._draw_arm_power()
         self._render()
         index = self.mode_box.findData(mode)
-        if index >= 0:
+        if index >= 0 and not self._on_startup:
             self.mode_box.blockSignals(True)
             self.mode_box.setCurrentIndex(index)
             self.mode_box.blockSignals(False)
@@ -751,6 +778,13 @@ class ControlPanel(QFrame):
         mode = self.mode_box.itemData(index)
         if mode is None:
             return
+        if mode == STARTUP_PAGE:
+            self.show_startup(True)
+            return
+        # From Startup switches, the mode the arm is in only brings its
+        # controls back: asking for it again would ask the arm for nothing.
+        back_to_same = self._on_startup and mode == self._mode
+        self.show_startup(False)
         # Put the dropdown back where the arm is. It moves when the arm does,
         # not when the operator picks - see this module's docstring.
         current = self.mode_box.findData(self._mode)
@@ -759,7 +793,32 @@ class ControlPanel(QFrame):
             self.mode_box.setCurrentIndex(current)
             self.mode_box.blockSignals(False)
         self.release_all()
-        self.mode_requested.emit(mode)
+        if not back_to_same:
+            self.mode_requested.emit(mode)
+
+    # --- Startup switches (D-071) --------------------------------------------
+
+    @property
+    def showing_startup(self) -> bool:
+        return self._on_startup
+
+    def show_startup(self, on: bool) -> None:
+        """Startup switches in the controls' place, or the controls back."""
+        on = bool(on)
+        if on == self._on_startup:
+            return
+        self._on_startup = on
+        if on:
+            self.release_all()
+        self.scroll.setVisible(not on and not self._collapsed)
+        self.startup_scroll.setVisible(on and not self._collapsed)
+        self.status_label.setVisible(
+            not on and not self._collapsed and bool(self.status_label.text())
+            and (not self.ready or self._mode is None))
+        index = self.mode_box.findData(STARTUP_PAGE if on else self._mode)
+        self.mode_box.blockSignals(True)
+        self.mode_box.setCurrentIndex(index)
+        self.mode_box.blockSignals(False)
 
     def _on_axis_pair(self, widget, x: float, y: float) -> None:
         """Send a stick's position on /joy, in /joy's convention.
@@ -938,11 +997,11 @@ class ControlPanel(QFrame):
 
         if not self.ready:
             self.status_label.setText(NO_SCHEME_TEXT)
-            self.status_label.setVisible(True)
+            self.status_label.setVisible(not self._on_startup)
             return
         if self._mode is None:
             self.status_label.setText(WAITING_TEXT)
-            self.status_label.setVisible(True)
+            self.status_label.setVisible(not self._on_startup)
             return
 
         self.status_label.setVisible(False)

@@ -1,0 +1,562 @@
+"""The control panel's startup switches and status lights (D-071).
+
+No Qt and no ROS, like `control/gamepad.py`: this is the half that decides,
+and the half worth testing exhaustively. `ui/startup_page.py` draws it, and
+`station_app.py` hands it what the station reports and does what it asks.
+
+**The switches, the user's numbering (2026-11-18).** Six toggles, each with
+the light beside it but the first:
+
+    1  POWER         wired to the panel Pi's wake pin, GPIO 3, not to the
+                     chips. On: the Pi boots and wakes the station computer.
+                     Off: everything shuts down, the computer last.
+    2  SCREENS       the monitors and the station's GUI. Off: SHUT DOWN.
+    3  CAMERA FEED   the real cameras' pictures shown, or not.
+    4  LIGHTS        the room's lights as the station has them set, or dark.
+    5  REAL ARM      on: the real arm. Off: the arm on the screen.
+    6  PANEL         the panel's controls on or off.
+
+Switches 1 and 2 are power, and only the panel has them. 3, 4 and 5 the
+screen has too (the page in CONTROLS), and **who is in charge** says whose
+positions count: the panel's, while it is connected, its switch 6 is on and
+the screen has not been put in charge; the screen's otherwise. While the
+panel is in charge the screen's switches follow it, so handing over changes
+nothing until somebody moves a switch. Switch 6 is the panel's alone: on
+the screen it is shown, and the screen's own say is the checkbox beside it.
+
+**Each light, the user's words (2026-11-18), as `lights()` works them out:**
+
+    A  the station computer   blinks while it boots, steady once up; the
+                              panel's Pi shows it before the station can
+    B  the camera computer    off when off, slow while it boots, steady up
+    C  the arm's computer     off when off, slow while it connects, steady
+                              ready to drive, fast while the arm is pushing
+                              on something
+    D  the door               off shut; open, fast with the arm on and slow
+                              with it off
+    E  frozen                 on while the arm is frozen
+    F  beside switch 2        blinks until the station is ready, then steady
+    G  beside switch 3        blinks until a camera's picture is on screen
+    H  beside switch 4        blinks until the lights answer
+    I  beside switch 5        blinks until the real arm is ready to drive
+    J  beside switch 6        on while switch 6 is on
+
+F to I are off while their switch is. Lights named after a button or a
+knob are that control's own: a button's is lit while it is held and the
+station acts on it, so with switch 6 off only the freeze button lights;
+a knob's is lit while switch 6 is on (the user, 2026-11-18).
+
+**The panel's Pi does the blinking** (control-panel.md s6), so a busy
+station never makes a light stutter. These are the words it is told.
+"""
+
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+
+from arm_station.power import arm_sequence as arm
+from arm_station.power import sequence as cameras
+
+# --- the lights' patterns --------------------------------------------------------
+
+OFF = 'off'
+ON = 'on'
+SLOW = 'slow'
+BLINK = 'blink'
+FAST = 'fast'
+PATTERNS = (OFF, ON, SLOW, BLINK, FAST)
+
+# One on and one off, in seconds. ESTIMATED 2026-11-18, chosen, not tried
+# on the panel: slow is unhurried, fast is urgent, and the middle one is
+# between them. Every light blinks from one clock, so two that blink alike
+# blink together.
+BLINK_PERIOD_S = {SLOW: 2.0, BLINK: 0.8, FAST: 0.25}
+
+
+def lit(pattern: str, t: float) -> bool:
+    """Whether a light showing `pattern` is on at `t` seconds."""
+    if pattern == ON:
+        return True
+    period = BLINK_PERIOD_S.get(pattern)
+    if period is None:
+        return False
+    return (t % period) < period / 2
+
+
+# --- the switches ----------------------------------------------------------------
+
+POWER, SCREENS, CAMERA_FEED, LIGHTS, REAL_ARM, PANEL = 1, 2, 3, 4, 5, 6
+
+
+@dataclass(frozen=True)
+class Switch:
+    number: int
+    name: str          # its button in panel.yaml
+    label: str         # on the screen
+    light: str | None  # the light beside it
+    on_screen: bool    # the screen has one of its own
+
+
+SWITCHES = (
+    Switch(POWER, 'switch_1', 'POWER', None, False),
+    Switch(SCREENS, 'switch_2', 'SCREENS', 'F', False),
+    Switch(CAMERA_FEED, 'switch_3', 'CAMERA FEED', 'G', True),
+    Switch(LIGHTS, 'switch_4', 'LIGHTS', 'H', True),
+    Switch(REAL_ARM, 'switch_5', 'REAL ARM', 'I', True),
+    Switch(PANEL, 'switch_6', 'PANEL', 'J', False),
+)
+BY_NUMBER = {s.number: s for s in SWITCHES}
+SCREEN_SWITCHES = tuple(s.number for s in SWITCHES if s.on_screen)
+
+# Where the screen's own switches start: the station as it was before
+# there were switches. The feed shown, the lights on, and the arm on the
+# screen, which is where the station opens (D-039).
+SCREEN_START = {CAMERA_FEED: True, LIGHTS: True, REAL_ARM: False}
+
+STATUS_LIGHTS = ('A', 'B', 'C', 'D', 'E')
+SWITCH_LIGHTS = ('F', 'G', 'H', 'I', 'J')
+LIGHT_NAMES = STATUS_LIGHTS + SWITCH_LIGHTS
+
+# What the status lights stand for, on the screen.
+LIGHT_LABELS = {
+    'A': 'STATION COMPUTER',
+    'B': 'CAMERA COMPUTER',
+    'C': 'ARM',
+    'D': 'DOOR',
+    'E': 'FROZEN',
+}
+
+# The help light (the user, 2026-11-18): "another led that turns on when the
+# help button is pressed", not yet wired. The help button is the freeze, so
+# until the user says otherwise it shows what E shows.
+HELP_LIGHT = 'help'
+
+# /arm/contact's levels (arm_interfaces/ArmContact) that mean pushing.
+PUSHING = frozenset({'CONTACT', 'HARD'})
+
+# The arm's own computer is on: powered, or on its way on or off.
+ARM_ON = arm.POWERED | {arm.STARTING, arm.CONNECTING, arm.STOPPING,
+                        arm.TO_SCREEN, arm.CHANGING_TOOL}
+
+
+@dataclass
+class Facts:
+    """What the station reports, for the lights. None is not reported."""
+
+    host_stopping: bool = False      # switch 1 turned off: the computer is going
+    station_ready: bool = False      # /station/ready
+    camera_pi: str | None = None     # camera_pi_power's state
+    feed_shown: bool = False         # a real camera's picture is on screen
+    lights: str | None = None        # the lights node's state
+    arm: str | None = None           # arm_power's state
+    contact: str | None = None       # /arm/contact's level
+    halted: bool = False             # /arm_teleop/halted
+    door: str | None = None          # /station/door/state
+    # The switches as they count (effective), by number; None not known.
+    switches: dict = field(default_factory=dict)
+    panel_on: bool | None = None     # the panel's own switch 6
+
+
+def _camera_light(state) -> str:
+    if state == cameras.UP:
+        return ON
+    if state in (cameras.CHECKING, cameras.STOPPING, cameras.WAKING, cameras.BOOTING):
+        return SLOW
+    # Shut down refused: it is still running and answering.
+    if state == cameras.FAILED_SHUTDOWN:
+        return ON
+    return OFF
+
+
+def _arm_light(state, contact) -> str:
+    if state in arm.CONNECTED and contact in PUSHING:
+        return FAST
+    if state in arm.POWERED:
+        return ON
+    if state in arm.BUSY:
+        return SLOW
+    # Off, not known, or failed: a failure holds 30 s and then the plain
+    # state replaces it (arm_power's FAILURE_HOLD_S); the screen says why.
+    return OFF
+
+
+def _switch_light(on, ready) -> str:
+    if on is False:
+        return OFF
+    return ON if ready else BLINK
+
+
+def lights(facts: Facts) -> dict:
+    """Every status and switch light, A to J, and the help light."""
+    sw = facts.switches
+    door = OFF
+    if facts.door == 'OPEN':
+        door = FAST if facts.arm in ARM_ON else SLOW
+    frozen = ON if facts.halted else OFF
+    return {
+        'A': BLINK if facts.host_stopping else ON,
+        'B': _camera_light(facts.camera_pi),
+        'C': _arm_light(facts.arm, facts.contact),
+        'D': door,
+        'E': frozen,
+        # Switch 2 not known means no panel: the screen being up is the
+        # answer to whether the screens and the station are on.
+        'F': _switch_light(sw.get(SCREENS), facts.station_ready),
+        'G': _switch_light(bool(sw.get(CAMERA_FEED)), facts.feed_shown),
+        'H': _switch_light(bool(sw.get(LIGHTS)), facts.lights == 'ONLINE'),
+        'I': _switch_light(bool(sw.get(REAL_ARM)), facts.arm in arm.CONNECTED),
+        'J': ON if facts.panel_on else OFF,
+        HELP_LIGHT: frozen,
+    }
+
+
+def boot_lights(switches: dict, host_stopping: bool = False) -> dict:
+    """The lights before the station's GUI is up, or after it has gone.
+
+    What the panel's driver can say alone: the computer is up (it is
+    running), and which switches are on and waiting.
+    """
+    out = {name: OFF for name in LIGHT_NAMES}
+    out['A'] = BLINK if host_stopping else ON
+    for number, light in ((SCREENS, 'F'), (CAMERA_FEED, 'G'), (LIGHTS, 'H'),
+                          (REAL_ARM, 'I')):
+        out[light] = BLINK if switches.get(number) else OFF
+    out['J'] = ON if switches.get(PANEL) else OFF
+    out[HELP_LIGHT] = OFF
+    return out
+
+
+def control_lights(held, buttons, knobs, panel_on: bool, always=()) -> dict:
+    """The lit buttons' and knobs' lights.
+
+    A button's while it is held and the station acts on it: with switch 6
+    off only the `always` ones (the freeze). A knob's while switch 6 is on.
+    """
+    out = {}
+    for name in buttons:
+        acted_on = panel_on or name in always
+        out[name] = ON if name in held and acted_on else OFF
+    for name in knobs:
+        out[name] = ON if panel_on else OFF
+    return out
+
+
+# --- who is in charge, and where each switch is -----------------------------------
+
+class StartupSwitches:
+    """The panel's switches and the screen's, and which count.
+
+    `physical` is what the panel last said (None for a switch it has not,
+    or with no panel). `screen` is the screen's own 3, 4 and 5. `effective`
+    is the position each switch has for the station.
+    """
+
+    def __init__(self):
+        self.physical = {s.number: None for s in SWITCHES}
+        self.screen = dict(SCREEN_START)
+        self.panel_live = False
+        self.screen_first = False
+
+    @property
+    def panel_in_charge(self) -> bool:
+        return (self.panel_live and self.physical[PANEL] is True
+                and not self.screen_first)
+
+    def effective(self) -> dict:
+        """Number -> on, off, or None for a power switch no panel reports."""
+        out = {}
+        for s in SWITCHES:
+            if s.on_screen and not self.panel_in_charge:
+                out[s.number] = self.screen[s.number]
+            else:
+                out[s.number] = self.physical[s.number]
+        return out
+
+    def set_physical(self, positions: dict) -> None:
+        """The panel's positions, by number. While in charge, the screen's
+        switches follow them."""
+        for number, on in positions.items():
+            if number in self.physical:
+                self.physical[number] = None if on is None else bool(on)
+        self._follow()
+
+    def set_panel_live(self, live: bool) -> None:
+        self.panel_live = bool(live)
+        if not self.panel_live:
+            self.physical = {s.number: None for s in SWITCHES}
+        self._follow()
+
+    def set_screen_first(self, on: bool) -> None:
+        self.screen_first = bool(on)
+        self._follow()
+
+    def set_screen(self, number: int, on: bool) -> bool:
+        """The screen's switch moved. False if the screen has no such switch,
+        or the panel is in charge of it."""
+        if number not in SCREEN_SWITCHES or self.panel_in_charge:
+            return False
+        self.screen[number] = bool(on)
+        return True
+
+    def handover(self) -> dict:
+        """What would change if the panel took charge now: number -> its
+        position. For the confirmation before the screen hands back."""
+        if not (self.panel_live and self.physical[PANEL] is True):
+            return {}
+        return {n: self.physical[n] for n in SCREEN_SWITCHES
+                if self.physical[n] is not None and self.physical[n] != self.screen[n]}
+
+    def _follow(self) -> None:
+        if self.panel_in_charge:
+            for number in SCREEN_SWITCHES:
+                if self.physical[number] is not None:
+                    self.screen[number] = self.physical[number]
+
+
+# --- switch 5: the real arm or the one on the screen -------------------------------
+
+TURN_ON = 'turn_on'          # TURN ARM ON
+TO_REAL = 'to_real'          # SWITCH TO REAL ARM
+TO_SCREEN = 'to_screen'      # SWITCH TO SIMULATION
+
+
+def arm_action(want_real: bool, state):
+    """What to ask arm_power for, now, so the arm flown is the one wanted.
+
+    None when nothing needs asking. A state that is not settled (not
+    reported, being worked out, busy, or a failure still showing) is
+    never acted on: see ArmFollower.
+    """
+    if want_real:
+        if state == arm.OFF:
+            return TURN_ON
+        if state == arm.ON_SCREEN:
+            return TO_REAL
+        return None
+    if state in arm.CONNECTED:
+        return TO_SCREEN
+    return None
+
+
+def settled(state) -> bool:
+    return (state is not None and state != arm.UNKNOWN
+            and state not in arm.BUSY and state not in arm.FAILED)
+
+
+class ArmFollower:
+    """Switch 5, acted on once each time it moves.
+
+    A move while arm_power is busy waits for it to settle. Each move is
+    acted on at most once: a TURN ARM ON that fails is not tried again until
+    the switch moves again, so a dead arm cannot be switched on and off by
+    itself every 30 s. Nor is the switch put back over a choice made on the
+    ARM VIEW's own buttons: the switch and the arm then disagree, and light
+    I says so, until the switch is moved.
+    """
+
+    def __init__(self):
+        self._pending = None      # the position not yet acted on
+        self._state = None
+
+    @property
+    def pending(self):
+        return self._pending
+
+    def switch_moved(self, want_real: bool):
+        """The switch's position changed. The action to take now, or None."""
+        self._pending = bool(want_real)
+        return self._try()
+
+    def arm_reported(self, state):
+        """arm_power reported. The action a waiting move takes now, or None."""
+        self._state = state
+        return self._try()
+
+    def _try(self):
+        if self._pending is None or not settled(self._state):
+            return None
+        action = arm_action(self._pending, self._state)
+        self._pending = None
+        return action
+
+
+# --- the station's half: switches in, effects and lights out -----------------------
+
+# Seconds without a line from the panel before its switches count as unknown,
+# as the gamepad engine lets go of its controls (control/gamepad.py).
+PANEL_STALE_S = 0.5
+
+
+class StartupController:
+    """What the station does with its startup switches, and what its lights show.
+
+    Fed the panel's messages (`panel_joy`, by the layout's button indices)
+    and what the station reports (`facts`, `arm_reported`); the screen's
+    switches and its "the screen is in charge" box come in through
+    `set_screen_switch` and `set_screen_first`. It answers through the
+    callbacks, each called only on a change:
+
+        on_feed(on)       switch 3: the real cameras' pictures, or not
+        on_lights(on)     switch 4: the room's lights as set, or dark
+        on_arm(action)    switch 5: TURN_ON, TO_REAL or TO_SCREEN
+        on_power_off(n)   switch 1 or 2 turned off: SHUT DOWN
+        on_changed()      anything drawn changed
+
+    **Only a turn to off counts** for switches 1 and 2 (control-panel.md s8,
+    question 6): a switch first seen off, or a panel that goes quiet, shuts
+    nothing down.
+    """
+
+    def __init__(self, buttons: dict, lit_buttons=(), knobs=(), always=()):
+        # name -> index in the panel's Joy buttons, for the six switches and
+        # every held button whose light the station drives.
+        self._index = dict(buttons)
+        self._lit_buttons = tuple(lit_buttons)
+        self._knobs = tuple(knobs)
+        self._always = frozenset(always)
+        self.switches = StartupSwitches()
+        self.facts = Facts()
+        self.follower = ArmFollower()
+        self._applied = {}
+        self._was_on = {POWER: False, SCREENS: False}
+        self._held = frozenset()
+        self._last_seen = None
+        self.on_feed = lambda on: None
+        self.on_lights = lambda on: None
+        self.on_arm = lambda action: None
+        self.on_power_off = lambda number: None
+        self.on_changed = lambda: None
+
+    # --- the panel ------------------------------------------------------------
+
+    def panel_joy(self, buttons, now: float) -> None:
+        """One message from the panel, its Joy buttons."""
+        def down(name):
+            index = self._index.get(name)
+            return index is not None and index < len(buttons) and bool(buttons[index])
+
+        self._last_seen = now
+        positions = {s.number: down(s.name) for s in SWITCHES if s.name in self._index}
+        held = frozenset(name for name in self._lit_buttons if down(name))
+        held_changed, self._held = held != self._held, held
+        was_live = self.switches.panel_live
+        self.switches.panel_live = True
+        self.switches.set_physical(positions)
+        for number in (POWER, SCREENS):
+            on = positions.get(number)
+            if on:
+                self._was_on[number] = True
+                if number == POWER:
+                    self.facts.host_stopping = False
+            elif on is False and self._was_on[number]:
+                self._was_on[number] = False
+                if number == POWER:
+                    self.facts.host_stopping = True
+                self.on_power_off(number)
+        self._apply(changed=not was_live or held_changed)
+
+    def start(self) -> None:
+        """Apply where the switches start, panel or not: called once, when
+        everything is connected."""
+        self._apply(changed=True)
+
+    def tick(self, now: float) -> None:
+        """Called often: the panel's switches go unknown once it is quiet."""
+        if (self.switches.panel_live and self._last_seen is not None
+                and now - self._last_seen > PANEL_STALE_S):
+            self.switches.set_panel_live(False)
+            self._held = frozenset()
+            self._apply(changed=True)
+
+    # --- the screen -------------------------------------------------------------
+
+    def set_screen_switch(self, number: int, on: bool) -> bool:
+        """The screen's switch 3, 4 or 5. False if the panel is in charge."""
+        if not self.switches.set_screen(number, on):
+            return False
+        self._apply(changed=True)
+        return True
+
+    def set_screen_first(self, on: bool) -> None:
+        self.switches.set_screen_first(on)
+        self._apply(changed=True)
+
+    # --- what the station reports -------------------------------------------------
+
+    def set_fact(self, name: str, value) -> None:
+        if getattr(self.facts, name) == value:
+            return
+        setattr(self.facts, name, value)
+        self.on_changed()
+
+    def arm_reported(self, state) -> None:
+        self.facts.arm = state
+        action = self.follower.arm_reported(state)
+        if action is not None:
+            self.on_arm(action)
+        self.on_changed()
+
+    # --- out ------------------------------------------------------------------------
+
+    @property
+    def panel_on(self) -> bool:
+        """The panel connected, with its switch 6 on."""
+        return self.switches.panel_live and self.switches.physical[PANEL] is True
+
+    def lights(self) -> dict:
+        """Every light the station drives: A-J, help, and the controls' own."""
+        self.facts.panel_on = self.panel_on
+        out = lights(self.facts)
+        out.update(control_lights(self._held, self._lit_buttons, self._knobs,
+                                  self.panel_on, self._always))
+        return out
+
+    def _apply(self, changed: bool) -> None:
+        effective = self.switches.effective()
+        self.facts.switches = effective
+        for number, call in ((CAMERA_FEED, self.on_feed), (LIGHTS, self.on_lights)):
+            if effective[number] != self._applied.get(number):
+                call(bool(effective[number]))
+        # Switch 5 is acted on only when it moves, and its first position
+        # only if it asks for the real arm: the station opens on the arm on
+        # the screen (D-039), and a switch found on asks for the real one
+        # (the user, 2026-10-15).
+        arm_was = self._applied.get(REAL_ARM)
+        if effective[REAL_ARM] != arm_was and (arm_was is not None or effective[REAL_ARM]):
+            action = self.follower.switch_moved(bool(effective[REAL_ARM]))
+            if action is not None:
+                self.on_arm(action)
+        if effective != self._applied or changed:
+            self._applied = dict(effective)
+            self.on_changed()
+
+
+# --- the screen in charge, kept across restarts ------------------------------------
+
+# A stuck switch is still stuck after a restart (control-panel.md s4), so the
+# choice is kept in ~/.config/arm_station/screen_in_charge, `on` or `off`, as
+# contact_stop.py keeps its own. No file, or anything but `on`: the panel is
+# in charge when it can be.
+SCREEN_FIRST_FILE = 'screen_in_charge'
+
+
+def screen_first_file(config_home=None) -> Path:
+    base = config_home or os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
+    return Path(base) / 'arm_station' / SCREEN_FIRST_FILE
+
+
+def read_screen_first(config_home=None) -> bool:
+    try:
+        return screen_first_file(config_home).read_text(encoding='utf-8').split()[:1] == ['on']
+    except OSError:
+        return False
+
+
+def save_screen_first(on: bool, config_home=None) -> Path:
+    """Keep the choice, written by rename so a reader never sees it half written."""
+    path = screen_first_file(config_home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + '.tmp')
+    temp.write_text(('on' if on else 'off') + '\n', encoding='utf-8')
+    os.replace(temp, path)
+    return path

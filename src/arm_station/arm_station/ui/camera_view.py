@@ -68,6 +68,9 @@ from arm_station.ui.theme import PALETTE
 
 STANDBY_TEXT = 'STANDBY'
 WAITING_TEXT = 'WAITING'
+# A real camera while the camera feed switch is off (D-071, the control
+# panel's switch 3): the camera runs, its picture is not shown.
+FEED_OFF_TEXT = 'CAMERA FEED OFF'
 NO_CAMERAS_TEXT = 'No cameras are set up on this station.'
 # Shown on the SIMULATION side until its first view arrives. Starting the
 # twin takes about four and a half seconds on the OptiPlex, and six STANDBY
@@ -224,6 +227,8 @@ class CameraTile(QFrame):
         self.camera = camera
         self._image = None
         self._state = STANDBY_TEXT
+        # The camera feed switch off (D-071): no picture, whatever arrives.
+        self._feed_off = False
         self._flipped = False
         self._press_at = None
         # The detector's last view, which of its tags are ready, their names,
@@ -339,8 +344,27 @@ class CameraTile(QFrame):
 
     def set_frame(self, image) -> None:
         """A new picture arrived. Clears whatever overlay was up."""
+        if self._feed_off:
+            return
         self._image = image if image is not None and not image.isNull() else None
         self._state = '' if self._image is not None else STANDBY_TEXT
+        self._render()
+
+    @property
+    def feed_off(self) -> bool:
+        return self._feed_off
+
+    def set_feed_off(self, off: bool) -> None:
+        """The camera feed switch (D-071): off drops the picture and shows
+        FEED_OFF_TEXT until it is on again and the next picture comes."""
+        off = bool(off)
+        if off == self._feed_off:
+            return
+        self._feed_off = off
+        self._image = None
+        self._tags = None
+        self._things = None
+        self._state = FEED_OFF_TEXT if off else STANDBY_TEXT
         self._render()
 
     def set_standby(self) -> None:
@@ -351,7 +375,7 @@ class CameraTile(QFrame):
         reads as the arm having stopped there.
         """
         self._image = None
-        self._state = STANDBY_TEXT
+        self._state = FEED_OFF_TEXT if self._feed_off else STANDBY_TEXT
         self._tags = None
         self._things = None
         self._render()
@@ -428,6 +452,8 @@ class CameraTile(QFrame):
 
     def set_waiting(self) -> None:
         """Info is arriving, pictures are not. Keeps the last frame."""
+        if self._feed_off:
+            return
         self._state = WAITING_TEXT
         self._render()
 
@@ -1129,6 +1155,23 @@ class CamerasPanel(QWidget):
         tile = self._tiles.get(camera_id)
         if tile is not None:
             tile.set_frame(image)
+
+    def real_tiles(self) -> list:
+        """The real cameras' tiles: the CAMERAS side's, less drawings."""
+        return [tile for tile in self._tiles.values()
+                if tile.camera.group == GROUP_CAMERAS
+                and tile.camera.source != SOURCE_RENDER]
+
+    def set_feed_on(self, on: bool) -> None:
+        """The control panel's switch 3 (D-071): the real cameras' pictures
+        shown, or each tile saying CAMERA FEED OFF. The cameras keep running,
+        and the simulation's views and the drawings are not touched."""
+        for tile in self.real_tiles():
+            tile.set_feed_off(not on)
+
+    def real_feed_shown(self) -> bool:
+        """Whether any real camera's picture is in its tile (light G)."""
+        return any(tile.has_picture for tile in self.real_tiles())
 
     def apply_liveness(self, liveness) -> None:
         """Put every tile into the state its camera's info age implies."""

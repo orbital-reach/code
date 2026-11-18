@@ -25,9 +25,16 @@
 # Which control does which job follows the plan's ten buttons in
 # docs/control-panel.md s1 and s3, as the user placed them on 2026-10-24:
 # Forward and Backward on their own two new buttons, square 1 Switch joint
-# and square 2 Go to rest. A3/A1 also step the joint in One joint. T1-T4 are
-# not here: they are the station half's (the planned `panel` node), not the
-# arm's.
+# and square 2 Go to rest. A3/A1 also step the joint in One joint.
+#
+# The startup switches (D-071, the user's numbering of 2026-11-18): switch_1
+# POWER, switch_2 SCREENS, switch_3 CAMERA FEED, switch_4 LIGHTS, switch_5
+# REAL ARM, switch_6 PANEL. Only switch_6 does anything here (on_while); the
+# rest are the station's, in panel/startup.py, which reads them out of the
+# same message. The user's numbers for the lit buttons follow on: 7 open
+# (a4), 8 close (a2), 9 forward, 10 backward, 11 go home (square_3), 12 go
+# to rest (square_2), 13 switch joint (square_1), 14 help and freeze (big);
+# a1 and a3, swing right and left, are not lit.
 
 version: 1
 name: Control panel
@@ -44,11 +51,11 @@ axes:
   pot_3: 8
 
 buttons:
-  t1: 0
-  t2: 1
-  t3: 2
-  t4: 3
-  t5: 4
+  switch_2: 0
+  switch_3: 1
+  switch_4: 2
+  switch_5: 3
+  switch_6: 4
   head_left: 5
   head_middle: 6
   head_right: 7
@@ -70,12 +77,17 @@ buttons:
   knob_ccw: 23
   forward: 24
   backward: 25
+  switch_1: 26
 
 invert: []
 
-# T5, "panel input" (the plan's s3): the panel does nothing while it is off.
-# Not yet the plan's whole rule: there, Help still works with T5 off.
-on_while: t5
+# Switch 6, "panel input" (the plan's s3): the panel does nothing while it
+# is off, except freeze. The big button is help and freeze, and "freezes arm
+# if any freeze button anywhere is pushed" (the user, 2026-11-18): in every
+# mode, with switch 6 on or off (D-071). STOP, and again to go on.
+on_while: switch_6
+always:
+  big: halt
 
 modes:
   # Point the head: the plan's three sticks, Move, Aim, and Tilt and turn,
@@ -108,7 +120,6 @@ modes:
       # Go to rest: what GO TO REST POSE presses (D-035). Does nothing where
       # teleop has no rest pose for the tool.
       square_2: park
-      big: halt                  # STOP, and again to go on: for now the Help button
       # The head knob (the plan's sw1). Sent when it moves, never re-sent:
       # a lock re-sent on every refusal loops (control-panel.md s5).
       head_left: heading_lock_down        # Downward
@@ -138,7 +149,6 @@ modes:
       a1: next_joint
       square_3: go_home
       square_2: park
-      big: halt
       mode_middle: mode HEAD
       speed_1: speed_slow
       speed_2: speed_normal
@@ -148,11 +158,8 @@ modes:
   # on the screen and the gamepad.
   HOME:
     press:
-      big: halt
       square_3: go_home
-  PARK:
-    press:
-      big: halt
+  PARK: {}
 
 wiring:
   # The order the chips' bits come out: the one wired to the Pi's data pin
@@ -162,11 +169,17 @@ wiring:
   pressed: low
 
   buttons:
-    t1: IR4.H            # switch 1, top of the left column
-    t2: IR4.D
-    t3: IR4.C
-    t4: IR4.B
-    t5: IR4.A            # switch 5, bottom
+    # The five toggles measured 2026-10-23, top of the left column first,
+    # taken to be startup switches 2-6, with switch 1 new on the Pi's wake
+    # pin. ASSUMED 2026-11-18, not measured: the bottom one was switch 5,
+    # the panel's on/off, and is switch 6 here, so it keeps its job. When
+    # switch 1 is wired, run scripts/panel_input_check.py and correct these.
+    switch_1: WAKE       # the Pi's GPIO 3 (D-071); read with --wake-pin 3
+    switch_2: IR4.H
+    switch_3: IR4.D
+    switch_4: IR4.C
+    switch_5: IR4.B
+    switch_6: IR4.A
     square_1: IR2.B
     square_2: IR2.C
     square_3: IR2.D
@@ -207,3 +220,35 @@ wiring:
   # clockwise: a GUESS until someone turns it and says.
   encoders:
     knob: {a: IR2.G, b: IR2.F, steps_per_click: 2, clockwise: up}
+
+  # The lights (D-049, D-071): 74HC595s chained from the Pi's GPIO 17, OR1
+  # first, each driving a ULN2803. PLANNED 2026-11-18, nothing wired or
+  # measured: control-panel.md s10's suggested order, with the user's lights
+  # of 2026-11-18. A-E across the top, F-J beside switches 2-6, `help` the
+  # help light, and a light named after a button or a knob is that
+  # control's own. When the lights are wired, light each output in turn
+  # and correct this from what the user sees.
+  outputs:
+    chain: [OR1, OR2, OR3]
+    lights:
+      A: OR1.QA          # the station computer
+      B: OR1.QB          # the camera computer
+      C: OR1.QC          # the arm
+      D: OR1.QD          # the door
+      E: OR1.QE          # frozen
+      head: OR1.QF       # the left 3-way knob
+      mode: OR1.QG       # the right 3-way knob
+      help: OR1.QH       # the help light, not yet wired
+      F: OR2.QA          # beside switch 2
+      G: OR2.QB          # beside switch 3
+      H: OR2.QC          # beside switch 4
+      I: OR2.QD          # beside switch 5
+      J: OR2.QE          # beside switch 6
+      square_1: OR2.QF   # 13, switch joint
+      square_2: OR2.QG   # 12, go to rest
+      square_3: OR2.QH   # 11, go home
+      a4: OR3.QA         # 7, open
+      a2: OR3.QB         # 8, close
+      forward: OR3.QC    # 9
+      backward: OR3.QD   # 10
+      big: OR3.QE        # 14, help and freeze

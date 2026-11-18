@@ -16,7 +16,19 @@ rewired and inputs move when it does (docs/control-panel.md s9). The line
 three sliders in millivolts, `-` where a read failed. Once told where the
 knob is (`hello()`, sent on connecting), the line ends
 `enc=<count> encmiss=<n>`: the knob's running count of steps, counted on
-the Pi at its scan rate, and how many steps went by unseen.
+the Pi at its scan rate, and how many steps went by unseen. Run with its
+wake pin read (`--wake-pin 3`, D-071), it also says `wake=0` or `wake=1`
+after `adc`: switch 1, wired to the Pi's GPIO 3 rather than to the chips.
+
+**The lights go the other way**, from the station to the Pi (D-071): the
+map of which 74HC595 output drives which light is `wiring:`'s `outputs:`,
+here for the same reason the inputs' is, and `lights_line()` makes the line
+the Pi's sender reads, one character per output, OR1's QA first:
+
+    LIGHTS out=1s000110f0100000000000000
+
+`0` off, `1` on, `s` slow blink, `b` blink, `f` fast blink. The Pi does the
+blinking, so a busy station does not make a light stutter.
 
 **Out comes what a gamepad reader would publish**: axes and buttons at the
 indices `panel.yaml` names, so the GUI reads the panel with the same engine
@@ -37,6 +49,7 @@ import time
 import yaml
 
 from arm_station.control.gamepad import GAMEPAD_DIR
+from arm_station.panel import startup
 
 PANEL_LAYOUT = 'panel'
 
@@ -44,7 +57,22 @@ PANEL_LAYOUT = 'panel'
 CHIP_PINS = 'HGFEDCBA'
 PIN_RE = re.compile(r'^(IR\d+)\.([A-H])$')
 LINE_RE = re.compile(r'^RAW seq=(\d+) bits=([01]+) adc=(\S+)'
+                     r'(?: wake=([01]))?'
                      r'(?: enc=(-?\d+) encmiss=(\d+))?$')
+
+# Switch 1, on the Pi's own wake pin rather than a chip (D-071). Its place
+# in `wiring.buttons`, and the position that stands for it.
+WAKE_PIN = 'WAKE'
+WAKE = -1
+
+# A 74HC595's outputs, QA to QH. QA is the one the last bit shifted in
+# lands on, so QA is first in a chip's eight on the LIGHTS line.
+OUT_PIN_RE = re.compile(r'^(OR\d+)\.Q([A-H])$')
+OUT_LETTERS = 'ABCDEFGH'
+PATTERN_CHARS = {startup.OFF: '0', startup.ON: '1', startup.SLOW: 's',
+                 startup.BLINK: 'b', startup.FAST: 'f'}
+# Lights that are not a control's own: A-J and the help light.
+STATION_LIGHTS = startup.LIGHT_NAMES + (startup.HELP_LIGHT,)
 
 STICK_PINS = ('up', 'down', 'left', 'right')
 KNOB_PINS = ('left', 'right')
@@ -85,6 +113,7 @@ class Reading:
     adc_mv: tuple        # A0, A1, ...; None where the read failed
     enc: int | None = None         # the knob's running count of steps
     enc_missed: int | None = None  # steps that went by between two scans
+    wake: int | None = None        # the wake pin's level, where it is read
 
 
 @dataclass(frozen=True)
@@ -109,6 +138,8 @@ class Wiring:
     pots: dict = field(default_factory=dict)       # name -> ADC channel
     bands: dict = field(default_factory=dict)      # name -> (pot name, count)
     encoders: dict = field(default_factory=dict)   # name -> Knob
+    outputs: int = 0                               # how many light outputs
+    lights: dict = field(default_factory=dict)     # light name -> output
 
     def axis_names(self) -> set:
         return ({f'{s}_{xy}' for s in self.sticks for xy in 'xy'}
@@ -140,12 +171,27 @@ def parse_line(line: str):
             adc.append(int(field_))
         else:
             return None
-    enc, missed = match.group(4), match.group(5)
+    wake, enc, missed = match.group(4), match.group(5), match.group(6)
     return Reading(seq=int(match.group(1)),
                    bits=tuple(int(b) for b in match.group(2)),
                    adc_mv=tuple(adc),
                    enc=int(enc) if enc is not None else None,
-                   enc_missed=int(missed) if missed is not None else None)
+                   enc_missed=int(missed) if missed is not None else None,
+                   wake=int(wake) if wake is not None else None)
+
+
+def lights_line(wiring, patterns: dict) -> str:
+    """The LIGHTS line for the Pi: each output's pattern, OR1's QA first.
+
+    A light the map does not place is left out; an output no light is on
+    is off. An unknown pattern is off.
+    """
+    chars = ['0'] * wiring.outputs
+    for name, pattern in patterns.items():
+        position = wiring.lights.get(name)
+        if position is not None:
+            chars[position] = PATTERN_CHARS.get(pattern, '0')
+    return f'LIGHTS out={"".join(chars)}\n'
 
 
 # --- reading the map -----------------------------------------------------------
@@ -190,8 +236,16 @@ def from_dict(data) -> tuple:
         used[position] = where
         return position
 
-    buttons = {str(name): bit(pin, f'wiring.buttons.{name}')
-               for name, pin in (raw.get('buttons') or {}).items()}
+    buttons = {}
+    for name, pin in (raw.get('buttons') or {}).items():
+        if str(pin) == WAKE_PIN:
+            # The Pi's wake pin (D-071), not a chip's: one switch at most.
+            if WAKE in used:
+                problems.append(f'wiring.buttons.{name}: {WAKE_PIN} is also {used[WAKE]}')
+            used[WAKE] = f'wiring.buttons.{name}'
+            buttons[str(name)] = WAKE
+        else:
+            buttons[str(name)] = bit(pin, f'wiring.buttons.{name}')
 
     knobs = {}
     for name, pins in (raw.get('three_way') or {}).items():
@@ -248,9 +302,39 @@ def from_dict(data) -> tuple:
                                    b=bit(spec['b'], f'{where}.b'),
                                    steps_per_click=steps, sign=sign)
 
+    outputs, lights = 0, {}
+    raw_out = raw.get('outputs')
+    if raw_out is not None:
+        out_chain = raw_out.get('chain') if isinstance(raw_out, dict) else None
+        if not isinstance(out_chain, list) or not out_chain:
+            problems.append('wiring.outputs.chain: list the 74HC595s, the one on '
+                            'the Pi\'s data pin first')
+            out_chain = []
+        out_chain = [str(c) for c in out_chain]
+        if len(set(out_chain)) != len(out_chain):
+            problems.append('wiring.outputs.chain: a chip is listed twice')
+        outputs = 8 * len(out_chain)
+        known = set(STATION_LIGHTS) | set(buttons) | set(knobs)
+        taken = {}
+        raw_lights = raw_out.get('lights') if isinstance(raw_out, dict) else None
+        for name, pin in (raw_lights or {}).items():
+            where = f'wiring.outputs.lights.{name}'
+            match = OUT_PIN_RE.match(str(pin))
+            if match is None or match.group(1) not in out_chain:
+                problems.append(f'{where}: {pin!r} is not an output of a chip in the chain')
+                continue
+            if str(name) not in known:
+                problems.append(f'{where}: not a status light, a button or a knob')
+                continue
+            spot = out_chain.index(match.group(1)) * 8 + OUT_LETTERS.index(match.group(2))
+            if spot in taken:
+                problems.append(f'{where}: {pin} is also {taken[spot]}\'s')
+            taken[spot] = str(name)
+            lights[str(name)] = spot
+
     wiring = Wiring(inputs=8 * len(chain), pressed=pressed, buttons=buttons,
                     knobs=knobs, sticks=sticks, pots=pots, bands=bands,
-                    encoders=encoders)
+                    encoders=encoders, outputs=outputs, lights=lights)
 
     axes_index = data.get('axes') if isinstance(data.get('axes'), dict) else {}
     buttons_index = data.get('buttons') if isinstance(data.get('buttons'), dict) else {}
@@ -314,7 +398,13 @@ class PanelReader:
             return reading.bits[position] == w.pressed
 
         for name, position in w.buttons.items():
-            buttons[self._buttons[name]] = int(down(position))
+            if position == WAKE:
+                # A Pi not reading its wake pin is running, and a Pi runs
+                # only with switch 1 on (D-071): it halts when it goes off.
+                buttons[self._buttons[name]] = (
+                    1 if reading.wake is None else int(reading.wake == w.pressed))
+            else:
+                buttons[self._buttons[name]] = int(down(position))
 
         for name, (left, right) in w.knobs.items():
             at_left, at_right = down(left), down(right)

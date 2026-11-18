@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import QFrame, QLabel
 
 from arm_station.control import scheme as sch
 from arm_station.control.contract import JoyContract
+from arm_station.ui import control_panel as cp
 from arm_station.ui import controls as ctl
 from arm_station.ui.control_panel import ControlPanel
 from arm_station.ui.theme import load_stylesheet
@@ -409,14 +410,21 @@ def test_asking_for_a_mode_releases_the_sticks(panel):
     assert axes == [0.0] * 10
 
 
+def arm_items(panel):
+    """The list's modes: every item but the line and Startup switches
+    under it, which is not a mode (D-071, test_startup_switches.py)."""
+    return [i for i in range(panel.mode_box.count())
+            if panel.mode_box.itemData(i) not in (None, cp.STARTUP_PAGE)]
+
+
 def test_every_mode_the_scheme_offers_is_in_the_list(panel, scheme):
-    offered = [panel.mode_box.itemData(i) for i in range(panel.mode_box.count())]
+    offered = [panel.mode_box.itemData(i) for i in arm_items(panel)]
     assert offered == scheme.offered
 
 
 def test_fly_the_hand_is_not_in_the_list(panel):
     """Retired for now (D-041): its layout is kept, it is not offered."""
-    offered = [panel.mode_box.itemData(i) for i in range(panel.mode_box.count())]
+    offered = [panel.mode_box.itemData(i) for i in arm_items(panel)]
     assert offered == ['HEAD', 'ASSIST', 'JOINT_EDIT']
 
 
@@ -458,7 +466,7 @@ def test_assisted_mode_is_in_the_list_by_its_name(panel):
 
 def test_the_modes_are_named_as_the_operator_asked(panel):
     """2026-11-11: Manual mode, Assisted mode, Single joint mode, in that order."""
-    names = [panel.mode_box.itemText(i) for i in range(panel.mode_box.count())]
+    names = [panel.mode_box.itemText(i) for i in arm_items(panel)]
     assert names == ['Manual mode', 'Assisted mode', 'Single joint mode']
 
 

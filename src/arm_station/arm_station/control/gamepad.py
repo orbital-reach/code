@@ -41,6 +41,12 @@ panel's T5 (D-047). It is on exactly while that switch is on, so a panel
 heard again after going quiet comes back on by itself if T5 still says so;
 anything held then still waits to be let go first, as below.
 
+**A layout can name presses that work whether it is on or not, `always`:**
+the panel's freeze button (D-071, the user 2026-11-18: "freezes arm if any
+freeze button anywhere is pushed"), in every mode and with switch 6 off.
+Such a button does nothing else in any mode, and is never held off: a
+freeze waits for nobody.
+
 **A held input waits to be let go after the arm changes under it.** When the
 mode or the selected joint changes - asked for here or anywhere else - any
 stick or button already held stops counting until it has been released. A
@@ -144,6 +150,9 @@ class Layout:
     modes: dict          # arm mode -> ModeLayout
     on_off: str | None = None   # the button that switches the gamepad on/off
     on_while: str | None = None  # or a switch it is on while on (D-047)
+    # button name -> a contract button, pressed whether the gamepad is on or
+    # not, in every mode (D-071)
+    always: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -281,10 +290,30 @@ def from_dict(data, contract=None) -> Layout:
                     problems.append(f'{mode}: {switch} is the on/off button and '
                                     'cannot do anything else')
 
+    raw_always = data.get('always') or {}
+    always = {}
+    if not isinstance(raw_always, dict):
+        problems.append('always must be a mapping of buttons to presses')
+        raw_always = {}
+    for button, action in raw_always.items():
+        if button not in buttons:
+            problems.append(f'always: no button called {button!r}')
+            continue
+        if button in (on_off, on_while):
+            problems.append(f'always: {button} is the on/off button and '
+                            'cannot do anything else')
+            continue
+        for mode, ml in modes.items():
+            if button in ml.press or button in ml.hold:
+                problems.append(f'{mode}: {button} is in always: and cannot '
+                                'do anything else')
+        always[str(button)] = str(action)
+
     layout = Layout(name=name.strip(), axes=axes, buttons=buttons,
                     invert=invert, modes=modes,
                     on_off=str(on_off) if on_off is not None else None,
-                    on_while=str(on_while) if on_while is not None else None)
+                    on_while=str(on_while) if on_while is not None else None,
+                    always=always)
     if contract is not None:
         problems.extend(check_against(layout, contract))
     if problems:
@@ -316,6 +345,11 @@ def check_against(layout: Layout, contract) -> list:
                 problems.append(f'{mode}.press.{button}: {action!r} is not a button')
             elif contract.is_reserved(action):
                 problems.append(f'{mode}.press.{button}: {action!r} is reserved')
+    for button, action in layout.always.items():
+        if contract.button_index(action) is None:
+            problems.append(f'always.{button}: {action!r} is not a button')
+        elif contract.is_reserved(action):
+            problems.append(f'always.{button}: {action!r} is reserved')
     return problems
 
 
@@ -400,6 +434,9 @@ class GamepadMapper:
         down = {name for name in self.layout.buttons if self._button(name)}
         pressed = down - self._prev_buttons
         self._prev_buttons = down
+        # On or off, switched this message or not (D-071).
+        always = [self.layout.always[name] for name in sorted(pressed)
+                  if name in self.layout.always]
         if self.layout.on_while is not None:
             wanted = self.layout.on_while in down
             if wanted != self._on:
@@ -408,7 +445,7 @@ class GamepadMapper:
                 self._on = wanted
                 if wanted:
                     self._hold_off()
-                return Output(levels=self._zeros(),
+                return Output(levels=self._zeros(), presses=always,
                               event=SWITCHED_ON if wanted else SWITCHED_OFF)
         elif self.layout.on_off in pressed:
             # The switch, and nothing else this message: a button pressed
@@ -416,12 +453,12 @@ class GamepadMapper:
             self._on = not self._on
             if self._on:
                 self._hold_off()
-            return Output(levels=self._zeros(),
+            return Output(levels=self._zeros(), presses=always,
                           event=SWITCHED_ON if self._on else SWITCHED_OFF)
         if not self._on:
-            return Output(levels=self._zeros())
+            return Output(levels=self._zeros(), presses=always)
 
-        out = Output(levels=self._levels())
+        out = Output(levels=self._levels(), presses=list(always))
         for name in sorted(pressed):
             self._press(name, out)
         return out

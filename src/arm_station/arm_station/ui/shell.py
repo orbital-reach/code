@@ -376,6 +376,24 @@ class ShellController:
         self._draw_shutdown()
         return True
 
+    def shutdown_from_switch(self) -> bool:
+        """SHUT DOWN, asked by the control panel's switch 1 or 2 turning off
+        (D-071). False if one is already under way.
+
+        No PIN and no question: the switch is a person asking, as the
+        2026-10-15 plan has it for T1 (control-panel.md s3). Anything busy
+        is waited for, never forced: forcing is a grown-up's, on the page.
+        """
+        if not self.shutdown.can_start():
+            return False
+        if not self.shutdown.start(force=False):
+            return False
+        for window in self.windows:
+            window.set_shutting_down(True)
+        self._shutdown_timer.start(SHUTDOWN_CHECK_MS)
+        self._draw_shutdown()
+        return True
+
     def force_shutdown(self) -> bool:
         """FORCE SHUT DOWN on the page: the run under way, or the one that
         failed, made a forced one. PIN and a yes first. False if not."""

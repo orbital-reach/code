@@ -21,8 +21,8 @@ from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState, Joy
 from std_msgs.msg import Bool, Empty, Float32, Int32, String
 from visualization_msgs.msg import MarkerArray
 
-from arm_interfaces.msg import (AssistPlan, AssistState, AssistWaypoint, LightScene,
-                                ObjectsInView, SceneObjects, TagDetections)
+from arm_interfaces.msg import (ArmContact, AssistPlan, AssistState, AssistWaypoint,
+                                LightScene, ObjectsInView, SceneObjects, TagDetections)
 from arm_station.cameras import registry as camera_registry
 from arm_station.assist import waypoints as assist_plan
 from arm_station.cameras import tags as tag_views
@@ -173,6 +173,9 @@ class StationBridge(QObject):
     # The enclosure door, from the same driver: OPEN / CLOSED / UNKNOWN
     # (D-061). Nothing where it does not run.
     door_state_changed = pyqtSignal(str)
+    # The arm pushing on something, mycobot_bridge's /arm/contact level
+    # (D-036): NONE, CONTACT, HARD or OFF. For the panel's light C (D-071).
+    arm_contact_changed = pyqtSignal(str)
     # The rest pose (D-035): whether teleop has a park pose for what is
     # fitted, and what it answered SET REST POSE (cartesian_teleop's
     # PARK_RESULTS).
@@ -406,6 +409,9 @@ class StationBridge(QObject):
         self._node.create_subscription(
             String, door.STATE_TOPIC,
             lambda msg: self.door_state_changed.emit(str(msg.data)), LATCHED)
+        self._node.create_subscription(
+            ArmContact, '/arm/contact',
+            lambda msg: self.arm_contact_changed.emit(str(msg.level)), LATCHED)
         # The open mission's simulation scene (D-038). LATCHED, like the
         # song: it is state, and a twin started later has to find it.
         self._sim_scene_pub = self._node.create_publisher(String, SIM_SCENE_TOPIC, LATCHED)

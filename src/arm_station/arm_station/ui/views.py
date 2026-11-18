@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (QActionGroup, QComboBox, QHBoxLayout, QLabel, QMenu
 from arm_station.health import codes
 from arm_station.health.log_model import short_name
 from arm_station import lidar_mode
+from arm_station.panel import startup
 from arm_station.power import arm_sequence
 from arm_station.ui import pin_dialog
 from arm_station.ui.arm_view import ArmViewDrawer
@@ -825,6 +826,26 @@ class OpsView(QWidget):
         if not self.confirm_screen(to_screen):
             return False
         self.control_panel.switch_screen(to_screen)
+        return True
+
+    def confirm_arm_switch(self, want_real) -> bool:
+        """The screen's switch 5, on CONTROLS' Startup switches (D-071): the
+        questions the buttons it stands for ask, for what it will do now.
+
+        TURN ARM ON's question, SWITCH TO REAL ARM's, or SWITCH TO
+        SIMULATION's PIN and warning (D-045). True with nothing to ask: the
+        arm is already the one wanted, or this machine has no arm_power.
+        The panel's own switch asks nothing: the switch is a person asking.
+        """
+        state = self.control_panel.arm_power
+        action = startup.arm_action(want_real, state) if startup.settled(state) else None
+        if action == startup.TURN_ON:
+            return self.control_panel._confirm_arm_power(True)
+        if action == startup.TO_REAL:
+            return self.confirm_screen(False)
+        if action == startup.TO_SCREEN:
+            return (pin_dialog.require(self, 'switch to the simulation')
+                    and self.confirm_screen(True))
         return True
 
     def _confirm_screen(self, to_screen) -> bool:
