@@ -731,6 +731,52 @@ QPushButton#virtualSwitch[danger="true"][lit="true"] {
     border: 2px solid $danger;
 }
 
+/* CONTROLS' Startup switches (D-071). A switch is lit from what the station
+   says counts, never from the click, as every switch above. */
+QPushButton#startupSwitch {
+    background-color: $panel_light;
+    color: $muted;
+    border: 1px solid $border;
+    border-radius: 5px;
+    font-size: 14px;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+QPushButton#startupSwitch:hover { border: 1px solid $accent; }
+
+QPushButton#startupSwitch[on="true"] {
+    background-color: $accent_dim;
+    color: $text;
+    border: 1px solid $accent;
+}
+
+/* Set by the panel, or the panel's alone: still shows its position. */
+QPushButton#startupSwitch:disabled { background-color: $panel; }
+QPushButton#startupSwitch[on="true"]:disabled {
+    background-color: $panel;
+    color: $accent;
+    border: 1px solid $accent_dim;
+}
+
+/* The QCheckBox#missionHidden trap again: once styled, Qt draws no box. */
+QCheckBox#startupScreenFirst { color: $text; font-size: 13px; spacing: 6px; }
+
+QCheckBox#startupScreenFirst::indicator {
+    width: 16px;
+    height: 16px;
+    border: 1px solid $border;
+    border-radius: 3px;
+    background-color: $bg_deep;
+}
+
+QCheckBox#startupScreenFirst::indicator:checked {
+    border: 1px solid $accent;
+    background-color: $accent;
+}
+
+QCheckBox#startupScreenFirst::indicator:hover { border: 1px solid $accent; }
+
 /* --- Cameras window (P4) ----------------------------------------------- */
 
 QWidget#camerasPanel { background-color: $bg; }
