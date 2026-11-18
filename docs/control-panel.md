@@ -1,6 +1,8 @@
 # The physical control panel
 
-> **STATUS: MIXED.** Section 9 is EMPIRICAL: the panel as a teammate built
+> **STATUS: MIXED.** **Section 11 (2026-11-18, D-071) is the user's newest
+> layout and overtakes sections 1 and 3 where they differ**: built and
+> tested on the demo laptop, nothing on the panel. Section 9 is EMPIRICAL: the panel as a teammate built
 > it, a Raspberry Pi 1 on the cable network, every input on it measured
 > once on 2026-10-23, and how the station reads it (D-047), run in the GUI
 > on the screen arm the same day. Section 10 is FORWARD-LOOKING INTENT: a
@@ -29,6 +31,10 @@ its own.
 | Slide pots | 3 | Volume; arm speed (still three steps); the third is undecided (perhaps a dimmable light on the gripper) |
 | 7-segment displays | 3 | The time; the mission's running time (the last mission's when none is open); the gripper's speed |
 | Indicator lights | 5 | L1 station host; L2 cameras; L3 arm; L4 door open; L5 help |
+
+**Overtaken 2026-11-18 (section 11, D-071):** the key is now switch 1, a
+toggle on the same wake pin; T1-T5 are switches 2-6; L1-L5 are lights A-E,
+and switches 2-6 have lights F-J beside them.
 
 The user is not wiring it. Section 6 is what the station needs from it.
 (Overtaken 2026-10-24: the user wires additions now, the two new buttons
@@ -1235,3 +1241,231 @@ To buy, for the plan as it stands:
 
 On hand already: 74HC595N, 74HC165N, ULN2803, and 10 kOhm resistors,
 which serve as the 595s' enable pull-up and the MAX7219s' ISET resistors.
+
+## 11. Startup switches, status lights and lit buttons (D-071, 2026-11-18)
+
+**Status: the station's software is BUILT and tested on the demo laptop,
+none of it on the OptiPlex or the panel's Pi, and nothing here is wired.**
+What was run is under "Evidence", at the end. The layout below is the
+user's of 2026-11-18. **It overtakes sections 1 and 3 wherever they
+differ**: the key switch is now switch 1, a toggle on the same wake pin
+(s10, "The key switch"); T1-T5 are now switches 2-6; L1-L5 are now lights
+A-E. The decision and what was rejected: D-071.
+
+### What is on the panel (the user, 2026-11-18)
+
+**A master switch on the side** supplies the panel and its Pi, and has
+nothing to do with software. s10's rule stands: switch 1 off, wait for
+the panel to go dark, then the master switch.
+
+| Switch | The user's words | What the station does | Where |
+|---|---|---|---|
+| 1 POWER | Wired to the panel Pi's wake pin: on wakes the Pi, which wakes the OptiPlex; off shuts the OptiPlex down, confirms, then the Pi | The Pi sends Wake-on-LAN; off, the GUI runs SHUT DOWN, the OptiPlex powers off once the station has closed, and the Pi halts once the OptiPlex has gone | GPIO 3, not the chips: `wake=` on the RAW line. `panel_sender.py`, `panel_keeper` |
+| 2 SCREENS | Turns the monitors on, and once they are on launches the GUI | On: screens on, then `run_station.sh`. Off: SHUT DOWN, then the screens off (the 2026-10-15 plan's T1; the user said nothing of off on 2026-11-18) | `panel_keeper`; the GUI |
+| 3 CAMERA FEED | Toggles showing the camera feed in the GUI; the cameras start with the GUI anyway | Off: the real cameras' tiles say CAMERA FEED OFF. The cameras run on; the simulation's views are not touched | the GUI |
+| 4 LIGHTS | The lights to whatever the GUI has set; they start with the GUI anyway | Off: every strip sent dark, TEST LIGHTS too; on: what was asked for, again. The strips' plug stays on | the GUI's lighting director |
+| 5 REAL ARM | Off: the sim arm and the GUI's simulation view; on: the real arm and the camera view | On: TURN ARM ON from off, SWITCH TO REAL ARM from the screen arm; off: SWITCH TO SIMULATION. The cameras window follows the arm flown, as it already did. Acted on once per move, never retried by itself | the GUI |
+| 6 PANEL | Off: no input from the panel whatsoever, the GUI is master, and lit buttons do not light when pressed. On: the panel is master unless the GUI's master control box is checked. Freeze always works | Off: as T5 was (`on_while`), except the freeze. "Master" decides switches 3-5 | the GUI |
+
+| Light | Where | The user's words, as `panel/startup.py` works them out |
+|---|---|---|
+| A | top | The OptiPlex: blinks while it boots, steady once up and ready to launch the GUI. Before the station runs the Pi blinks it itself; blinks again once switch 1 is off |
+| B | top | The camera computer: off when off, slow blink while it boots, steady once up (`camera_pi_power`'s `UP`) |
+| C | top | The arm's computer: off when off, slow blink while connecting, steady ready to drive (the screen arm with the real one on counts, as L3 did), fast blink while the real arm reports `CONTACT` or `HARD` |
+| D | top | The door: off shut; open, fast with the real arm on and slow with it off. `UNKNOWN` is off |
+| E | top | On while the arm is frozen (`/arm_teleop/halted`) |
+| F | switch 2 | Off with the switch; blinks until the station is ready, then steady |
+| G | switch 3 | Off with the switch; blinks until a real camera's picture is in its tile, then steady |
+| H | switch 4 | Off with the switch; blinks until the lights' ESP32 answers (`ONLINE`), then steady |
+| I | switch 5 | Off with the switch; blinks until the real arm is connected, then steady |
+| J | switch 6 | On while the switch is on |
+| help | not wired | "Another led that turns on when the help button is pressed": until the user says otherwise, as E |
+
+**Lit buttons**, the user's numbering, by `panel.yaml`'s names: 7 open
+(`a4`), 8 close (`a2`), 9 forward, 10 backward, 11 go home (`square_3`),
+12 go to rest (`square_2`), 13 switch joint (`square_1`), 14 help and
+freeze (`big`). Each is lit while it is held and the station acts on it:
+with switch 6 off, only 14. Swing left and right (`a3`, `a1`) have no
+light; nor do the sticks or the turning knob. **The two 3-way knobs'
+lights** are on while switch 6 is on. Each light's own wires, as s10
+said: the station decides what they show.
+
+**Not built, the inventory only**: the three displays (the time; the
+mission's running time, or the last mission's, or zero after a fresh boot;
+the gripper's speed) and the three sliders (the flashlight's brightness,
+the volume, the arm's speed in steps; only the speed works today, as P2).
+
+**No light flashes three times a second or more.** The fast blink is
+0.4 s a cycle, the middle 1.0 s, the slow 2.0 s, the Pi blinking from one
+clock: these lights face children, and flashing at three a second and
+more can trigger seizures in some, as `Blink.msg` already says for the
+room's strips. `test_startup_switches.py` holds both ends to it.
+
+### Who is in charge: the panel or the screen
+
+The screen has switches 3, 4 and 5 of its own. **The panel's count while
+it is connected, its switch 6 is on, and THE SCREEN IS IN CHARGE is not
+checked**; the screen's count otherwise, so with no panel at all the
+station behaves as it did before (feed on, lights on, the screen arm).
+While the panel is in charge the screen's switches follow it, so a
+handover changes nothing until somebody moves one. Checking the box asks
+the PIN (the user, 2026-10-15: anything that overrules the panel);
+unchecking it lists what will change and asks yes. The choice is kept in
+`~/.config/arm_station/screen_in_charge`, since a stuck switch is still
+stuck after a restart (s4).
+
+The screen's switch 5 asks what the screen's own buttons ask: TURN ARM
+ON's question, SWITCH TO REAL ARM's, or SWITCH TO SIMULATION's PIN and
+warning (D-045). The panel's own switches ask nothing: a switch is a
+person asking (s3). **Switches 1 and 2 are power**: they act whatever
+switch 6 says, and only a turn to off counts (s8, question 6).
+
+**Not built: the panel's knobs as "master"** over the mode, the head lock
+and the speed (s2's "the switch wins"). They still act only when moved.
+The head lock's traps in s3 and s5 are why that is its own step.
+
+### On the screen: CONTROLS' Startup switches
+
+The last item of CONTROLS' mode list, under a line. It is not a mode: it
+asks the arm nothing, lets go of the on-screen sticks, and shows the six
+switches, lights A-J blinking as the panel's would, and the box. A gamepad
+or the panel goes on flying the arm meanwhile. Picking a mode brings the
+controls back. Seen offscreen at the station's 1260x350: it fits with no
+scrolling.
+
+### How the parts fit
+
+```
+switch 1 on  -> GPIO 3 low -> the Pi boots -> panel_sender (its service) -> Wake-on-LAN, every 10 s
+             -> the OptiPlex boots -> the desktop session -> panel_keeper connects: A steady
+switch 2 on  -> panel_keeper: xset dpms force on, then run_station.sh -> the GUI ready: F steady
+switch 2 off -> the GUI: SHUT DOWN -> the station closes -> panel_keeper: screens off
+switch 1 off -> the GUI: SHUT DOWN -> the station closes -> panel_keeper: systemctl poweroff
+             -> the Pi: its link closed and two pings unanswered -> halts; dark
+```
+
+- **On the Pi**, `scripts/panel_sender.py` with flags that are all off by
+  default, so the station's start over SSH (D-048) runs it as before:
+  `--wake-pin`, `--outputs`, `--boot-light`, `--wake-mac`, `--halt`, and
+  `--i2c-bus` for the ADC once it moves. Its docstring has each.
+  `scripts/panel-sender.service` starts it at the Pi's boot: **not
+  installed**, it needs the teammate's OK (D-048).
+- **On the OptiPlex**, `panel_keeper` (`panel/keeper.py`): `panel_driver`
+  under a name the station's close does not sweep away, started with the
+  desktop session by `scripts/run_panel_keeper.sh --install-autostart`.
+  It lights the panel before the GUI is up, and does switches 1 and 2.
+  It never starts the station again by itself. `run_station.sh` leaves the
+  panel to it. Without it, everything but switches 1 and 2 still works.
+- **In the GUI**, `panel/startup.py` decides and `ui/startup_link.py` does
+  it, and the lights go out on `/station/panel/lights`.
+
+### The user's three questions
+
+**Can the Pi wake the OptiPlex over Ethernet? Yes, and no second cable or
+USB dongle is needed.** The OptiPlex's own port, `eno1`, is an Intel
+e1000e with `power/wakeup` enabled (`remote-power.md` s3), and the Pi
+and the OptiPlex are both on the Archer, so a Wake-on-LAN broadcast from
+the Pi crosses the router's switch to it. A USB Ethernet adapter is the
+wrong tool for this: on most PCs one cannot wake a computer that is fully
+off (general experience, not tried here). Three things to do and check on
+the OptiPlex, none done yet:
+- BIOS: Wake on LAN on, and Dell's Deep Sleep Control off (it cuts the
+  port's standby power).
+- Linux must leave Wake-on-LAN armed at shutdown: `sudo ethtool eno1 |
+  grep Wake-on` should say `Wake-on: g`. If it says `d`:
+  `nmcli connection modify "Wired connection 1" 802-3-ethernet.wake-on-lan magic`.
+- The Archer must be on whenever the panel is: the packet crosses it.
+
+Then try it: shut the OptiPlex down, and from the Pi send one packet
+(`panel_sender.py`'s `send_wake`). Then cut the OptiPlex's power at the
+wall and try again: some PCs wake only after a clean shutdown.
+
+**Can switch 2 turn the monitors on and off? Yes, three ways**, set in
+`panel.toml`'s `[keeper]` table (`monitors_on` and `monitors_off`, each a
+command):
+- **DPMS (the default)**, `xset dpms force off` and `on`: no wiring,
+  works now, but the monitors only go to standby, and a mouse or a touch
+  wakes them.
+- **DDC/CI**, `ddcutil setvcp D6 04` and `01`: switches a monitor off for
+  real, if it takes DDC/CI (most do; check with `ddcutil detect` on the
+  OptiPlex, and `ddcutil` may need its `i2c` group).
+- **A smart plug** on the monitors, like the arm's and the cameras':
+  truly off, if the monitors come back on when their power does.
+
+None of the three has been tried on the OptiPlex's monitors.
+
+**Can the Pi confirm the OptiPlex is shutting down? Yes, without a login
+on it**: the Pi watches its connection from `panel_keeper` close and then
+pings the OptiPlex until two go unanswered, and halts. If the OptiPlex
+never goes (SHUT DOWN failed, and its page waits for a grown-up), the Pi
+halts after 15 minutes anyway and the OptiPlex stays on.
+
+### When the panel is ready
+
+1. **Wire switch 1 to GPIO 3 and GND, and move the ADC first** (s10, "The
+   key switch"): `dtparam=i2c_arm=off` and
+   `dtoverlay=i2c-gpio,bus=3,i2c_gpio_sda=20,i2c_gpio_scl=21` in the Pi's
+   `/boot/config.txt`; the ADC's board on GPIO 20 and 21 with its
+   pull-ups. Before that, never `--wake-pin 3`: GPIO 3 is the ADC's clock.
+2. **Run `scripts/panel_input_check.py`** (s9) and correct `panel.yaml`:
+   `switch_2`-`switch_6` are assumed to be the five toggles measured on
+   2026-10-23, top first. Then the light outputs, one at a time, the user
+   naming each (that checker is not yet written), and correct
+   `wiring: outputs:`, which is s10's suggested order and nothing more.
+3. **On the OptiPlex**: the Wake-on-LAN checks above; build
+   `arm_interfaces` and `arm_station` (a new message, `PanelLights`);
+   `scripts/run_panel_keeper.sh --install-autostart`; and check this
+   session may power off with no password:
+   `busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanPowerOff`
+   should answer `s "yes"`.
+4. **On the Pi, with the teammate's OK**: `panel_sender.py` to
+   `/home/pi/arm_panel/`, `scripts/panel-sender.service` to
+   `/etc/systemd/system/`, `sudo systemctl enable --now panel-sender`.
+   It halts the Pi when switch 1 is off, so check `sudo -n true` works for
+   `pi` first, and `touch ~/panel_stay_on` to keep it up while working
+   on it.
+5. **Try it in this order**, watching: switch 1 on (the Pi boots, A
+   blinks, the OptiPlex wakes, A steady); switch 2 on (screens, then the
+   station, F steady); 3, 4, 5 and 6 each way, with the screen arm first;
+   the freeze with switch 6 off; switch 2 off; switch 2 on; switch 1 off
+   (everything goes, the Pi last). **With the real arm resting**: see the
+   first open question.
+
+### Open questions
+
+1. **Switch 1 or 2 turned off with the real arm standing up.** SHUT DOWN
+   switches the arm off where it is (D-043), and on the screen it warns
+   first; a switch can show no warning, so the arm may fall. The 2026-10-15
+   plan left the same question open for the key. Park first, refuse, or
+   leave it as SHUT DOWN does?
+2. **Switch 2 off**: SHUT DOWN (arm, cameras and lights off, the GUI
+   closed), as the 2026-10-15 plan had T1; or only the GUI closed and the
+   screens off?
+3. **The help light**: on while frozen, as E, or a light of its own (the
+   teacher's call, D-034)?
+4. **Which toggle is switch 1**: the five wired today are taken to be 2-6.
+
+### Evidence (the demo laptop, 2026-11-18)
+
+Nothing ran on the OptiPlex, the panel's Pi, the arm or any light.
+- `test_startup_switches.py`, from `src/arm_station` on a private domain,
+  and the whole `arm_station` suite after the last commit: 3114 passed,
+  23 failed, 1 skipped; the 23 are `test_blocks.py` and
+  `test_block_words.py`, for want of a `websockets` module on this laptop,
+  and fail the same on a copy of HEAD.
+- **Negative controls**, on a copy with the sibling packages beside it,
+  its unbroken run first: 14 breaks, each failing 1-19 tests (the commit
+  messages list them).
+- **`panel_driver` end to end** against a fake Pi on a local socket: with
+  nothing publishing, A on, F blinking for switch 2, J on, two LIGHTS
+  lines a second; a node publishing lights, then gone, and the driver
+  following; exit 0 on SIGTERM.
+- **The real `station_app`**, offscreen on a private domain, published
+  its lights 3.6 s after starting: A on, F, G and H blinking, the rest
+  off, as nothing was running beside it.
+- **`panel_keeper` end to end**, with fake `systemctl` and `xset` first on
+  its PATH (checked before switch 1 went off) and a stand-in station of
+  6 s: screens on and the station started; switch 2 off, then screens off
+  once the station had closed; switch 1 off, `systemctl poweroff`. Its
+  first run found the station it had started left a zombie, holding the
+  power-off back for ever: fixed, and tested both ways.

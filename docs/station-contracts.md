@@ -126,7 +126,8 @@ the twin's views (`docs/assisted-mode.md` s8).
 | `/station/arm/fitted_tool` | `std_msgs/String` | transient-local, depth 1 | `arm_power` (D-057): the tool on the real arm, as the TOOL dropdown saved it; the dropdown shows this one |
 | `/station/arm/screen_tool_request` | `std_msgs/String` (`flexible_gripper`, `magnet`, `none`; `''` = the fitted one again) | reliable, depth 1, **volatile** | `block_bridge`'s "use the" block (D-057). `arm_power` restarts the screen arm's stack with it, saves nothing, and only while it is on the screen arm with `/station/code/enabled` true; BLOCK CODE going off puts the fitted tool back. Not a way to drive: the tool's own blocks still go through `/station/code/joy` and `/joy` |
 | `/station/gamepad/joy` | `sensor_msgs/Joy` (6 axes, 21 buttons on the F310) | sensor data (best-effort) | `game_controller_node`, started by `run_station.sh` |
-| `/station/panel/joy` | `sensor_msgs/Joy` (9 axes, 24 buttons, named by `resources/gamepads/panel.yaml`) | sensor data (best-effort) | `panel_driver`, started by `run_station.sh` where `~/.config/arm_station/panel.toml` exists (D-047) |
+| `/station/panel/joy` | `sensor_msgs/Joy` (9 axes, 27 buttons, named by `resources/gamepads/panel.yaml`; the startup switches `switch_1`-`switch_6` among them since D-071) | sensor data (best-effort) | `panel_driver`, started by `run_station.sh` where `~/.config/arm_station/panel.toml` exists (D-047); or `panel_keeper`, the same program started with the desktop session, which `run_station.sh` then leaves it to (D-071) |
+| `/station/panel/lights` | `arm_interfaces/PanelLights` (each light's name and `OFF`, `ON`, `SLOW`, `BLINK` or `FAST`) | transient-local, depth 1 | the GUI (D-071, `panel/startup.py`); `panel_driver` or `panel_keeper` sends it to the panel's Pi, and shows its own lights while nothing publishes it |
 | `/station/code/joy` | `sensor_msgs/Joy` (4 axes, 11 buttons, named by `resources/gamepads/code.yaml`; button 10, the invisible walls block, since 2026-10-29) | sensor data (best-effort), 20 Hz | `block_bridge`, started by `run_station.sh` (D-050) |
 | `/station/code/enabled` | `std_msgs/Bool` (true = BLOCK CODE on) | transient-local, depth 1 | the GUI (D-050); `block_bridge` lets no program drive without it; `twin_scene` starts a scene with the numbered grid on and the walls not drawn while it is true (2026-10-30) |
 | `/station/code/typing` | `std_msgs/Bool` (true = block code may say typed words) | transient-local, depth 1 | the GUI's Options switch, behind the PIN (D-068); false at every GUI start, never kept. Without it `block_bridge` says only `say_words.toml`'s phrases; with it, typed words its filter passes |
@@ -222,6 +223,19 @@ held at a time, so moving them is a press; the turning knob is two buttons,
 each held for a moment after a click. Only the GUI subscribes, and it treats
 the panel as a second gamepad layout. Not `/joy`, for D-027's reason. The
 link from the Pi is not ROS: `docs/control-panel.md` s9 has its lines.
+
+**The startup switches ride on it, and the lights go back the other way**
+(D-071, `control-panel.md` s11). The GUI reads switches 1-6 out of
+`/station/panel/joy` as well, and publishes every light's pattern on
+`/station/panel/lights`; the driver turns that into the line its Pi reads,
+`LIGHTS out=` and one character per 74HC595 output, OR1's QA first (`0`
+off, `1` on, `s` slow, `b` blink, `f` fast), on each change and twice a
+second, and the Pi does the blinking. Switch 1 is on the Pi's own wake pin,
+not a chip: with `--wake-pin` its RAW line carries `wake=0` (on) or
+`wake=1`, and a line without it reads as switch 1 on. **No pattern flashes
+three times a second or more** (`panel/startup.py`'s
+`MOST_FLASHES_PER_S`; the fastest is 0.4 s a cycle), for the reason
+`Blink.msg` gives the room's strips.
 
 **`/station/code/joy` is a Scratch program, the same way round again**
 (D-050). `block_bridge` takes TurboWarp's blocks over a WebSocket on
@@ -425,7 +439,9 @@ once and nothing more (D-036), and D-066 switched it back on on
 `docs/mycobot-hardware.md` section 14. Its `level` is
 `OFF` (no servo-bus stream, so not watching), `NONE`, `CONTACT` or `HARD`;
 `HARD` also carries `hold_name`/`hold_position`. Nothing publishes it on
-mock hardware or in Gazebo. The supervisor reports `CONTACT` as
+mock hardware or in Gazebo. The GUI hears it too, since D-071, for the
+panel's light C, which blinks fast while it says `CONTACT` or `HARD` on
+the real arm. The supervisor reports `CONTACT` as
 `ARM_TOUCHING` and `HARD` as `ARM_HIT_HARD`, both ERROR (red), above
 `ARM_STOPPED` and `ARM_AT_WALL`, and neither while `/arm_teleop/mode` is
 `PARK`. `cartesian_teleop` reads it too, volatile, and on `HARD` holds the
@@ -705,7 +721,8 @@ on the contents of config files rather than trusting them.
 | `test_arm_power.py` | turning the arm off parks it first and judges by ping; power is never cut while its computer answers, never without the arm seen parked, never on a live plug with a silent computer; power-on waits for the serial port, not SSH, then starts a whole new stack; the request topic is never latched |
 | `test_arm_power_button.py` | TURN ARM ON / OFF is drawn from `arm_power`'s report, asks before sending, and presses PARK or HOME only on a transition seen live, never on a first (latched) report; HOME only after the operator asked for ON, and an arm the icon switched on is said to be at rest until it goes home |
 | `test_gamepad.py` | the F310 layout names only semantics the contract has, in the modes that use them, and each axis it drives has an on-screen control there; every control does what the operator's layout of 2026-10-12 says, per mode and trigger layer; Fly the hand gets nothing; speed and joint steps come from what the arm reports; a held input waits to be let go after a mode or joint change; it starts off, the Logitech button switches it on and off and the MISSION LOG says so, and 0.5 s of silence lets go of everything and switches it off; and all of it reaches `/joy` only through the panel |
-| `test_panel.py` | the physical panel's wiring in `panel.yaml` is the one measured on 2026-10-23 (`control-panel.md` s9), pin for pin; every control comes out as its own index, sticks up and left positive; knobs, slider bands and the knob's clicks become held buttons; the layout does what s9's table says in each mode; T5 switches it on and off and the MISSION LOG says so; a layout naming both or neither switch is refused; the TCP link hands over whole lines, tells the Pi where the knob is on every connection, and says when it drops; and the line `panel_sender.py` writes is the one the station reads |
+| `test_panel.py` | the physical panel's wiring in `panel.yaml` is the one measured on 2026-10-23 (`control-panel.md` s9), pin for pin; every control comes out as its own index, sticks up and left positive; knobs, slider bands and the knob's clicks become held buttons; the layout does what s9's table says in each mode; switch 6 switches it on and off, and the big button freezes whatever switch 6 says and the MISSION LOG says so; a layout naming both or neither switch is refused; the TCP link hands over whole lines, tells the Pi where the knob is on every connection, and says when it drops; and the line `panel_sender.py` writes is the one the station reads |
+| `test_startup_switches.py` | the startup switches and lights in the user's words of 2026-11-18 (D-071): each light A-J from what the station reports, no blink at three flashes a second or more, and the Pi blinking at the station's rates; who is in charge of switches 3-5, the panel or the screen, and the screen following the panel while it is; only a turn to off counts for switches 1 and 2, and switch 5 is acted on once per move; Startup switches in the CONTROLS list asks the arm nothing; the screen's switches ask what the screen's own buttons ask and the panel's ask nothing; switch 3 blanks only the real cameras and switch 4 puts the strips dark; the LIGHTS line is the one the Pi reads; and `panel_keeper` starts the station, blanks the screens and powers off only on a move, after the station has closed, and is not swept away by the station's close |
 | `test_flashlight.py` | the GUI's copy of the flashlight's topics and words matches `flashlight_driver.py`'s source; the slider is in CONTROLS in every mode, holds its level through relayout, release, fold and hide, and sends nothing on `/joy`; the MISSION LOG says connected and not once per change (D-056) |
 | `test_door.py` | the GUI's copy of the door's topic and words matches `flashlight_driver.py`'s source; the MISSION LOG says open and shut once per change, nothing for UNKNOWN, and the door again after an UNKNOWN (D-061) |
 | `arm_hardware/test/test_flashlight_driver.py`, `test_flashlight_relay.py` | against a fake board on a pty: ONLINE only once it answers, OFFLINE said once; the level kept and sent again after a lost link or a restart; only the latest level sent; the relay refuses all but `LIGHT <0-255>`, `MAGNET ON/OFF/REVERSE`, `STATE` and `DOOR`, writes nothing, parses as Python 3.8, imports nothing of the package, and puts the light out however it ends; the door comes from the board's word, is asked for every second, and is UNKNOWN on a lost link or 3 s without it (D-061) |

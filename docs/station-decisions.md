@@ -4304,4 +4304,87 @@ anchors after all); or the planner is to head for a rough place (then it
 reads the error, and `/objects` takes rough things too).
 
 ### D-071 · Startup switches 1-6 and lights A-J: the station decides what each shows, the panel's Pi wakes the host, and CONTROLS has them on screen
-*2026-11-18. Claimed while being built; the full entry follows with the code.*
+*2026-11-18. Built and tested on the demo laptop; nothing wired, and
+nothing run on the OptiPlex or the panel's Pi. `docs/control-panel.md`
+s11 has the layout, the light rules, how it fits together and what to do
+when the panel is ready.*
+
+The user laid out the panel's startup switches and lights: six toggles
+(power, screens and GUI, camera feed, lights, real arm, panel input),
+lights A-E across the top and F-J beside switches 2-6, eight lit buttons
+and the knobs' lights; and asked for everything ready in software, with
+the switches on screen to try before the panel has them. It overtakes
+the key and T1-T5 of D-040 and D-049, keeping their wiring: switch 1 is
+the key's wake pin.
+
+**Decided:**
+- **The station decides every light** (`panel/startup.py`), from what its
+  nodes already report; the panel's Pi only blinks what it is told, on
+  `/station/panel/lights` and a `LIGHTS` line, one character per 595
+  output. Which output is which light lives in `panel.yaml`, as the inputs
+  do (D-047).
+- **Who is in charge of switches 3-5**: the panel's while it is connected
+  with its switch 6 on, unless the screen has been put in charge (PIN),
+  kept across restarts; the screen's otherwise, so with no panel the
+  station is as it was. The screen's switches follow the panel's while it
+  is in charge, so a handover changes nothing by itself. Switches 1 and 2
+  are power, act whatever switch 6 says, and only a turn to off counts.
+- **Each switch is a call the station already has**: CAMERA FEED OFF on
+  the real tiles, the lighting sent dark, SWITCH and TURN ARM ON, SHUT
+  DOWN. Switch 5 is acted on once per move, so a failed TURN ARM ON is
+  not retried every 30 s by itself.
+- **The screen's switches ask what the screen's buttons ask; the panel's
+  ask nothing**, as T4 at start-up (the user, 2026-10-15).
+- **The freeze works with switch 6 off**, a new `always:` list in the
+  gamepad engine, as "any freeze button anywhere" (the user).
+- **No light flashes three times a second or more**: the fast blink is
+  0.4 s a cycle, for the reason `Blink.msg` gives the room's strips.
+- **Startup switches is an item in CONTROLS' mode list, not a mode**: it
+  asks the arm nothing (the user: "not really a separate control mode,
+  but formatted like one").
+- **The host's half is `panel_keeper`**, `panel_driver` started with the
+  desktop session under its own name: screens and the station on switch
+  2, power off on switch 1, both after the station has closed, and never
+  the station started again by itself. The Pi wakes the OptiPlex by
+  Wake-on-LAN through the Archer, and halts once its link has closed and
+  two pings have gone unanswered.
+
+**Rejected:**
+- *A second Ethernet port on the OptiPlex, by USB, for the panel* (the
+  user asked): the Pi already reaches the OptiPlex's own WoL-capable port
+  through the Archer, and a USB adapter can rarely wake a PC that is off
+  (general experience, not tried here).
+- *The Pi shutting the OptiPlex down over SSH*: D-049's reason stands; it
+  reads switch 1 in the panel's lines already.
+- *Re-asserting the switches continuously* (D-040's "the switch wins"):
+  a TURN ARM ON that failed would be tried again and again, and a switch
+  would fight the ARM VIEW's own buttons. Light I shows when they disagree.
+- *The panel's knobs (mode, head lock, speed) as "master" now*: the head
+  lock's traps (control-panel.md s3, s5) make it a step of its own.
+- *The GUI computing the lights before it runs*: something on the host
+  has to light A and F before the GUI exists, so the driver has its own
+  boot lights.
+- *`panel_driver` itself at login*: the station's close sweeps it away by
+  name, and with it what powers the computer off.
+
+**Known gaps:** switch 1 or 2 off with the real arm standing switches it
+off where it is (D-043) with no warning possible (s11, open question 1);
+switch 2 off is SHUT DOWN only by carrying over the 2026-10-15 plan; the
+help light shows E until the user says; the displays, the volume and
+flashlight sliders, a light checker, and MISSION LOG lines for the
+switches are not built; the five toggles are assumed to be switches 2-6;
+Wake-on-LAN, DPMS, power-off permission and the autostart are untried on
+the OptiPlex; the Pi's unit is not installed.
+
+**Evidence:** `control-panel.md` s11, "Evidence": the `arm_station` suite
+3114 passed (23 failures for want of `websockets` on this laptop, the
+same on HEAD); 14 negative controls each caught; `panel_driver`,
+`panel_keeper` and the real `station_app` run end to end on private
+domains, the keeper with fake `systemctl` and `xset`, whose first run
+found and fixed a zombie that would have stopped the power-off for ever.
+
+**Would be overturned by:** a light the user finds wrong on the panel
+(then its rule in `startup.py`); Wake-on-LAN failing on this OptiPlex
+(then D-049's relay on its power button); the session not allowed to
+power off (then a polkit rule, or a system service); DPMS standby not
+dark enough (then `ddcutil` or a plug, by `panel.toml` alone).

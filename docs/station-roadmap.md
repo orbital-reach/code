@@ -2723,6 +2723,38 @@ draft interface for its builder and the open questions:
 lock holds" above). What that means for a switch that re-sends it is in
 `control-panel.md` s3, the head switch's row.
 
+**The startup switches and lights, 2026-11-18 (D-071, `control-panel.md`
+s11):** the user's newest layout, six switches, lights A-J, eight lit
+buttons, which overtakes the key and T1-T5 below. Built and tested on the
+demo laptop; nothing wired or run on the OptiPlex or the panel's Pi.
+- [x] Decision entry, stub committed first (D-071, `4fb33ba`)
+- [x] Lights A-J, the help light and the lit buttons' and knobs' lights
+  worked out by the station (`panel/startup.py`); no blink at three
+  flashes a second or more
+- [x] Who is in charge of switches 3-5, the panel or the screen, kept
+  across restarts; the freeze working with switch 6 off (`always:`)
+- [x] Startup switches in CONTROLS' mode list, the switches and lights
+  on screen (`ef3d25f`, `fa0c925`)
+- [x] Switch 3 CAMERA FEED OFF, switch 4 the room dark, switch 5 the real
+  arm or the screen arm, switches 1 and 2 SHUT DOWN
+- [x] `/station/panel/lights` and the LIGHTS line to the Pi; the Pi's
+  sender blinking them, reading switch 1, waking the OptiPlex and halting
+  (`8143ee4`)
+- [x] `panel_keeper`: the screens, the station and the power-off, with
+  the session (`e2dfdf7`)
+- [ ] Open question 1 (s11): switch 1 or 2 off with the real arm standing
+- [ ] Wake-on-LAN on the OptiPlex: BIOS, `ethtool eno1` armed, tried after
+  a shutdown and after a power cut
+- [ ] The monitors: DPMS, `ddcutil` or a plug, tried on the real ones
+- [ ] `panel_keeper` installed with the session; power-off permission
+  checked (`CanPowerOff`)
+- [ ] The Pi's unit installed (the teammate's OK); `sudo -n` for `pi`
+- [ ] Switch 1 on GPIO 3 after the ADC has moved; every switch re-checked
+- [ ] A light checker, and `wiring: outputs:` corrected from it
+- [ ] Each switch and light tried on the panel, s11's order
+- [ ] The displays; the volume and flashlight sliders; the knobs as
+  "master"; MISSION LOG lines for the switches
+
 A panel without a panel:
 - [ ] `arm_interfaces` `PanelState` and the outputs message (the arm half
   went without them: `sensor_msgs/Joy`, D-047; still wanted for the station
@@ -2730,7 +2762,8 @@ A panel without a panel:
 - [x] `panel_driver` over TCP, reading the Pi's raw lines rather than
   section 6's STATE lines (D-047, 2026-10-23); tested against a local
   server and run against the real panel
-- [ ] The SHOW lines: the station telling the panel its lights and displays
+- [ ] The SHOW lines: the station telling the panel its lights and displays.
+  **The lights done 2026-11-18 as LIGHTS lines (D-071)**; the displays not
 - [ ] A desk window of switches, sliders and sticks that stands in for the
   panel, so it can be tried before the hardware exists
 - [x] `resources/gamepads/panel.yaml` (D-047): the wiring and the GUI's
@@ -2750,8 +2783,9 @@ The station features it needs (each useful on its own):
 - [ ] Help: freeze, a latch the station reports, and the teacher light; a
   second press, by anyone, unfreezes and puts the lights out; works even
   when the panel is ignored
-- [ ] The lights enable (T3), obeyed by the `lights` node
-- [ ] The camera feed enable (T2), obeyed by the camera tiles
+- [x] The lights enable (T3), since D-071 switch 4: in the GUI's lighting
+  director, not the `lights` node
+- [x] The camera feed enable (T2), since D-071 switch 3, on the camera tiles
 - [ ] Camera feed liveness on a topic (for L2)
 - [ ] A SHUT DOWN request a node can send (for T1 off)
 - [ ] The mission's start and stop on a typed topic (display 2): from the
