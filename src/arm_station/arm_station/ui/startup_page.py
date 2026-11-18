@@ -58,8 +58,8 @@ SCREEN_IN_CHARGE_TEXT = ('The screen is in charge: the control panel\'s '
                          'switches 3-5 are ignored.')
 
 # How often the lights are redrawn while the page shows. Fast enough for the
-# fast blink's 0.125 s halves.
-REDRAW_MS = 60
+# fast blink's 0.2 s halves.
+REDRAW_MS = 50
 
 LIGHT_SIZE = 20
 SWITCH_WIDTH = 74

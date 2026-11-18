@@ -31,13 +31,15 @@ MAX_LINE = 4096
 
 
 def run(host, port, on_line, on_state, keep_going, sleep=time.sleep, hello=b'',
-        on_retry=None):
+        on_retry=None, outgoing=None):
     """Until keep_going() is false: connect, send `hello`, hand each line to
     on_line, and tell on_state each time the link changes between CONNECTED
     and OFFLINE. `hello` is what the Pi needs to hear on every connection:
     where the knob is (wiring.hello). `on_retry` is called after every
     attempt that failed or connection that ended, before the wait: where the
-    station starts the panel's program itself (D-048).
+    station starts the panel's program itself (D-048). `outgoing()`, asked
+    after every batch of lines, gives bytes to send the Pi or b'': its
+    lights (D-071, panel/outputs.py).
     """
     state = None
 
@@ -63,6 +65,10 @@ def run(host, port, on_line, on_state, keep_going, sleep=time.sleep, hello=b'',
                     *lines, pending = pending.split(b'\n')
                     for line in lines:
                         on_line(line.decode('ascii', 'replace'))
+                    if outgoing is not None:
+                        data = outgoing()
+                        if data:
+                            sock.sendall(data)
                     if len(pending) > MAX_LINE:
                         pending = b''
         except OSError:

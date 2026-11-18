@@ -849,3 +849,231 @@ def test_the_station_joins_it_before_ros_comes_up_and_starts_it_after():
     assert source.index('startup_link.connect_bridge(bridge)') < start < started[0].start()
     assert len(re.findall(r'^\s*joy_timer\.timeout\.connect\(startup_link\.tick\)$',
                           source, re.M)) == 1
+
+
+# --- the lights to the panel: never too fast, the same on both ends ---------------------------------
+
+SENDER = WS / 'scripts' / 'panel_sender.py'
+
+
+@pytest.fixture
+def sender(monkeypatch):
+    """scripts/panel_sender.py, imported with its hardware stubbed out, as
+    test_panel.py does."""
+    import importlib.util
+    import sys
+    import types
+    rpi = types.ModuleType('RPi')
+    rpi.GPIO = types.ModuleType('RPi.GPIO')
+    monkeypatch.setitem(sys.modules, 'RPi', rpi)
+    monkeypatch.setitem(sys.modules, 'RPi.GPIO', rpi.GPIO)
+    monkeypatch.setitem(sys.modules, 'smbus', types.ModuleType('smbus'))
+    spec = importlib.util.spec_from_file_location('panel_sender_d071', SENDER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_no_light_flashes_three_times_a_second_or_more():
+    """These lights face children: three flashes a second and more can
+    trigger seizures (WCAG), and the room's strips refuse under 0.5 s."""
+    for pattern, period in su.BLINK_PERIOD_S.items():
+        assert 1 / period < su.MOST_FLASHES_PER_S, pattern
+
+
+def test_the_pi_blinks_at_the_stations_rates(sender):
+    chars = {pw.PATTERN_CHARS[p]: s for p, s in su.BLINK_PERIOD_S.items()}
+    assert sender.BLINK_PERIOD_S == chars
+
+
+def test_the_pi_reads_exactly_the_line_the_station_writes(sender):
+    wiring = pw.load()[0]
+    line = pw.lights_line(wiring, {'A': su.ON, 'C': su.FAST, 'G': su.SLOW, 'big': su.BLINK})
+    pattern = sender.lights_from(line, wiring.outputs)
+    assert pattern == line.split('=')[1].strip()
+    assert sender.lights_from(line, wiring.outputs - 8) is None   # not this panel's
+    assert sender.lights_from('ENCODER a=25 b=26', wiring.outputs) is None
+
+
+def test_the_pi_blinks_every_light_from_one_clock(sender):
+    t = 0.1
+    assert sender.levels('01sbf', t) == [0, 1, 1, 1, 1]
+    assert sender.levels('01sbf', 0.3) == [0, 1, 1, 1, 0]          # fast's off half
+    assert sender.levels('01sbf', 1.7) == [0, 1, 0, 0, 1]          # slow and blink off
+
+
+def test_the_first_bit_clocked_in_is_the_last_chips_qh(sender):
+    bits = list(range(24))
+    assert sender.shift_order(bits)[0] == 23 and sender.shift_order(bits)[-1] == 0
+
+
+def test_with_no_station_the_pi_blinks_light_a_alone(sender):
+    wiring = pw.load()[0]
+    own = sender.own_pattern(wiring.outputs, wiring.lights['A'])
+    assert own[wiring.lights['A']] == 'b' and own.count('0') == wiring.outputs - 1
+    assert sender.own_pattern(8, None) == '0' * 8
+
+
+def test_a_wake_on_lan_packet_is_six_ffs_and_the_mac_sixteen_times(sender):
+    packet = sender.magic_packet('54:bf:64:7e:ef:88')
+    assert len(packet) == 102 and packet[:6] == b'\xff' * 6
+    assert packet[6:12] == bytes.fromhex('54bf647eef88') and packet[-6:] == packet[6:12]
+    with pytest.raises(ValueError):
+        sender.magic_packet('54:bf:64')
+
+
+def test_the_pis_wake_field_is_what_the_station_parses(sender):
+    line = sender.format_line(7, [1] * 40, [400, 400, 400], wake=0)
+    reading = pw.parse_line(line)
+    assert reading is not None and reading.wake == 0
+    assert pw.parse_line(sender.format_line(7, [1] * 40, [400, 400, 400])).wake is None
+
+
+def test_switch_1_counts_once_it_has_held(sender):
+    s = sender.Settled(1, 0.5)
+    assert s.update(0, 0.0) == 1 and s.update(0, 0.4) == 1
+    assert s.update(0, 0.6) == 0
+    assert s.update(1, 0.7) == 0 and s.update(0, 0.8) == 0     # a bounce
+
+
+def test_the_pi_halts_once_the_station_computer_has_gone(sender):
+    p = sender.PowerDown(grace_s=20, wait_s=900)
+    assert not p.step(0, True, True, 0)
+    assert not p.step(1, False, True, 0)            # off: SHUT DOWN under way
+    assert not p.step(60, False, False, 1)          # its link gone, one ping missed
+    assert p.step(65, False, False, sender.PINGS_GONE)
+
+
+def test_the_pi_found_off_with_nobody_connected_halts_after_its_grace(sender):
+    p = sender.PowerDown(grace_s=20, wait_s=900)
+    assert not p.step(0, False, False, 0) and not p.step(19, False, False, 0)
+    assert p.step(20, False, False, 0)
+
+
+def test_the_pi_waits_no_longer_than_its_limit_for_a_computer_that_stays(sender):
+    p = sender.PowerDown(grace_s=20, wait_s=900)
+    p.step(0, True, True, 0)
+    assert not p.step(10, False, True, 0) and not p.step(800, False, False, 0)
+    assert p.step(910, False, False, 0)
+
+
+def test_switch_1_back_on_cancels_the_halt(sender):
+    p = sender.PowerDown(grace_s=20, wait_s=900)
+    p.step(0, False, False, 0)
+    assert not p.step(10, True, False, 0)
+    assert not p.step(25, False, False, 0)           # the wait starts again
+    assert not p.step(44, False, False, 0)
+    assert p.step(45, False, False, 0)
+
+
+def test_halting_needs_switch_1(sender, monkeypatch):
+    import sys
+    monkeypatch.setattr(sys, 'argv', ['panel_sender', '--halt'])
+    with pytest.raises(SystemExit):
+        sender.main()
+
+
+# --- the driver: the GUI's lights, or its own -------------------------------------------------
+
+from arm_station.panel import link            # noqa: E402
+from arm_station.panel import outputs as po   # noqa: E402
+
+
+@pytest.fixture
+def out(layout):
+    wiring, _, buttons = pw.load()
+    return po.LightsOut(wiring, buttons), wiring, buttons
+
+
+def press(buttons, *names):
+    row = [0] * (max(buttons.values()) + 1)
+    for name in names:
+        row[buttons[name]] = 1
+    return row
+
+
+def chars(line, wiring):
+    return line.decode('ascii').split('=')[1].strip()
+
+
+def test_before_the_gui_the_driver_shows_a_on_and_waiting_switches_blinking(out):
+    lo, wiring, buttons = out
+    lo.panel_buttons(press(buttons, 'switch_1', 'switch_2', 'switch_4', 'switch_6'))
+    c = chars(lo.take(0.0), wiring)
+    at = wiring.lights
+    assert (c[at['A']], c[at['F']], c[at['G']], c[at['H']], c[at['J']]) == ('1', 'b', '0', 'b', '1')
+
+
+def test_the_guis_lights_win_while_it_publishes_and_not_after(out):
+    lo, wiring, buttons = out
+    lo.panel_buttons(press(buttons, 'switch_1', 'switch_2'))
+    lo.gui_lights({'A': su.ON, 'F': su.ON, 'E': su.ON})
+    c = chars(lo.take(0.0), wiring)
+    assert c[wiring.lights['F']] == '1' and c[wiring.lights['E']] == '1'
+    lo.gui_lights(None)
+    c = chars(lo.take(1.0), wiring)
+    assert c[wiring.lights['F']] == 'b' and c[wiring.lights['E']] == '0'
+
+
+def test_switch_1_turned_off_blinks_a_on_the_drivers_own(out):
+    lo, wiring, buttons = out
+    lo.panel_buttons(press(buttons, 'switch_1'))
+    lo.panel_buttons(press(buttons))
+    assert chars(lo.take(0.0), wiring)[wiring.lights['A']] == 'b'
+
+
+def test_a_line_goes_on_a_change_and_twice_a_second_otherwise(out):
+    lo, wiring, buttons = out
+    assert lo.take(0.0)
+    assert lo.take(0.1) == b'' and lo.take(0.4) == b''
+    assert lo.take(0.0 + po.RESEND_S)
+    lo.gui_lights({'E': su.ON})
+    assert lo.take(0.6)
+    lo.restart()
+    assert lo.take(0.61)
+
+
+def test_a_message_reads_back_as_the_guis_words():
+    assert po.from_message(['A', 'C', 'Z'], [1, 4, 99]) == {'A': su.ON, 'C': su.FAST, 'Z': su.OFF}
+
+
+def test_the_codes_are_the_messages_own():
+    from arm_interfaces.msg import PanelLights
+    for word, code in su.PATTERN_CODES.items():
+        assert getattr(PanelLights, word.upper()) == code
+
+
+def test_the_link_sends_what_outgoing_gives_it():
+    import socket
+    import threading
+    server = socket.socket()
+    server.bind(('127.0.0.1', 0))
+    server.listen(1)
+    heard = []
+
+    def run():
+        conn, _ = server.accept()
+        with conn:
+            conn.settimeout(2.0)
+            conn.sendall(b'RAW seq=1 bits=1 adc=-\n')
+            data = b''
+            while b'LIGHTS' not in data:
+                data += conn.recv(100)
+            heard.append(data)
+        server.close()
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    tries = []
+    link.run('127.0.0.1', server.getsockname()[1], lambda _: None, lambda _: None,
+             lambda: len(tries) < 1, sleep=tries.append,
+             outgoing=lambda: b'LIGHTS out=1\n')
+    thread.join(2.0)
+    assert heard == [b'LIGHTS out=1\n']
+
+
+def test_the_driver_sends_the_lights_and_checks_the_gui_is_there():
+    source = (Path(__file__).resolve().parents[1] / 'arm_station' / 'panel'
+              / 'node.py').read_text(encoding='utf-8')
+    assert 'outgoing=outgoing' in source
+    assert 'node.count_publishers(startup.LIGHTS_TOPIC) == 0' in source
+    assert 'SignalHandlerOptions.NO' in source

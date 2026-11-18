@@ -28,6 +28,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/HeardObjects.msg"
   "msg/Vibration.msg"
   "msg/ImuSamples.msg"
+  "msg/PanelLights.msg"
   "srv/SimEdit.srv"
   DEPENDENCIES builtin_interfaces geometry_msgs std_msgs
 )

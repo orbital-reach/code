@@ -39,11 +39,39 @@ panel_input_check.py and the teammate's scripts: run one at a time.
 Each input is debounced here, 20 ms, because the station reads only the 50
 lines a second and a bounce caught in one would be a second press. The
 knob's count is taken from the raw bits, before the debounce.
+
+**Startup switch 1, the lights, and the station computer's power (D-071).**
+Each is off unless asked for, so the station's own start over SSH (D-048,
+`--port` alone) runs it as before:
+
+- `--wake-pin 3`: switch 1 is on GPIO 3, the pin that wakes a halted Pi,
+  pulled up by the Pi itself, so on is LOW. Every line then carries
+  `wake=0` (on) or `wake=1`. GPIO 3 is the ADC's I2C clock until the ADC
+  moves to GPIO 20 and 21 (docs/control-panel.md s10): give `--i2c-bus`
+  the new bus then, and never `--wake-pin 3` before.
+- `--outputs 24`: the lights, on 74HC595s chained from GPIO 17 (data), 27
+  (clock) and 22 (latch), with their enable on GPIO 18; 8 outputs a chip.
+  The station sends `LIGHTS out=1s0b...`, one character per output, OR1's
+  QA first (`0` off, `1` on, `s` slow, `b` blink, `f` fast), and this
+  blinks them, so a busy station never makes one stutter. With no LIGHTS
+  line for STATION_QUIET_S, it shows its own: `--boot-light`'s output
+  blinking, the rest dark. Dark from power-on until then: the enable's
+  pull-up.
+- `--wake-mac 54:bf:...`: with switch 1 on and no station connected, a
+  Wake-on-LAN packet every WOL_EVERY_S, for WOL_FOR_S.
+- `--halt`: with switch 1 off, halt this Pi once the station computer has
+  gone: its connection closed and two pings unanswered, or HALT_WAIT_S
+  after the switch went off whatever it does. Found off with no station
+  ever connected (the master switch on, switch 1 off), after
+  HALT_GRACE_S. The station computer shuts itself down: it reads switch 1
+  in these lines. Never while `--stay-file` exists, for working on the Pi.
 """
 import argparse
+import os
 import re
 import signal
 import socket
+import subprocess
 import sys
 from time import monotonic, sleep
 
@@ -58,6 +86,23 @@ ADC_CHANNELS = 3
 DEBOUNCE_S = 0.02      # a changed input counts once it has held this long
 ADC_EVERY_S = 0.03     # one slider read this often, in turn; each holds the loop ~3 ms
 STATUS_EVERY_S = 10.0
+
+# The lights (D-071, docs/control-panel.md s10): 74HC595s, OR1 on the data pin.
+OUT_DATA, OUT_CLOCK, OUT_LATCH, OUT_ENABLE = 17, 27, 22, 18
+LIGHTS_RE = re.compile(r'^LIGHTS out=([01sbf]+)$')
+# One on and one off, in seconds: the station's panel/startup.py
+# BLINK_PERIOD_S, which the station's tests hold this to. Never faster than
+# 0.4 s: flashing at three a second and more can trigger seizures.
+BLINK_PERIOD_S = {'s': 2.0, 'b': 1.0, 'f': 0.4}
+STATION_QUIET_S = 2.0  # no LIGHTS line for this long: show our own
+WAKE_SETTLE_S = 0.5    # switch 1 counts once it has held this long
+WOL_EVERY_S = 10.0
+WOL_FOR_S = 600.0
+PING_EVERY_S = 5.0
+PINGS_GONE = 2         # this many unanswered in a row: the computer has gone
+HALT_GRACE_S = 20.0    # switch 1 found off and nobody ever connected
+HALT_WAIT_S = 900.0    # the longest wait for the station computer to go
+HALT_COMMAND = ['sudo', '-n', '/sbin/shutdown', '-h', 'now']
 
 
 def read_inputs():
@@ -86,10 +131,13 @@ def read_millivolts(bus, channel):
     return int(round(raw * 4096 / 32768))
 
 
-def format_line(seq, bits, adc_mv, encoder=None):
-    """The one line format; the station's panel/wiring.py parse_line reads it."""
+def format_line(seq, bits, adc_mv, encoder=None, wake=None):
+    """The one line format; the station's panel/wiring.py parse_line reads it.
+    `wake` is the wake pin's level, where it is read (D-071)."""
     adc = ','.join('-' if v is None else str(v) for v in adc_mv)
     line = f'RAW seq={seq} bits={"".join(str(b) for b in bits)} adc={adc}'
+    if wake is not None:
+        line += f' wake={wake}'
     if encoder is not None:
         line += f' enc={encoder.count} encmiss={encoder.missed}'
     return line + '\n'
@@ -150,6 +198,117 @@ class Debounced:
                 del self._since[i]
 
 
+def lights_from(command, outputs):
+    """The pattern of a `LIGHTS out=` line, or None: not one, or the wrong
+    number of outputs for this panel."""
+    match = LIGHTS_RE.match(command.strip())
+    if match is None or len(match.group(1)) != outputs:
+        return None
+    return match.group(1)
+
+
+def levels(pattern, t):
+    """Each output on (1) or off (0) at `t` seconds, every blink on one clock."""
+    out = []
+    for c in pattern:
+        period = BLINK_PERIOD_S.get(c)
+        if period is not None:
+            out.append(1 if (t % period) < period / 2 else 0)
+        else:
+            out.append(1 if c == '1' else 0)
+    return out
+
+
+def own_pattern(outputs, boot_light):
+    """What this shows with no station: the boot light blinking, the rest dark."""
+    chars = ['0'] * outputs
+    if boot_light is not None and 0 <= boot_light < outputs:
+        chars[boot_light] = 'b'
+    return ''.join(chars)
+
+
+def shift_order(bits):
+    """The order to clock `bits` (OR1's QA first) into the chain: the first
+    bit in ends at the far end, the last chip's QH."""
+    return list(reversed(bits))
+
+
+def write_outputs(bits):
+    for bit in shift_order(bits):
+        GPIO.output(OUT_DATA, bit)
+        GPIO.output(OUT_CLOCK, 1)
+        GPIO.output(OUT_CLOCK, 0)
+    GPIO.output(OUT_LATCH, 1)
+    GPIO.output(OUT_LATCH, 0)
+
+
+def magic_packet(mac):
+    """Wake-on-LAN: six 0xFF, then the MAC sixteen times."""
+    raw = bytes.fromhex(mac.replace(':', '').replace('-', ''))
+    if len(raw) != 6:
+        raise ValueError(f'not a MAC address: {mac!r}')
+    return b'\xff' * 6 + raw * 16
+
+
+def send_wake(mac):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        udp.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        udp.sendto(magic_packet(mac), ('255.255.255.255', 9))
+
+
+def answers_ping(host):
+    return subprocess.run(['ping', '-c', '1', '-W', '1', host],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+class Settled:
+    """A level that counts once it has held `hold_s`."""
+
+    def __init__(self, level, hold_s):
+        self.level = level
+        self._hold = hold_s
+        self._since = None
+
+    def update(self, level, now):
+        if level == self.level:
+            self._since = None
+        elif self._since is None:
+            self._since = now
+        elif now - self._since >= self._hold:
+            self.level, self._since = level, None
+        return self.level
+
+
+class PowerDown:
+    """When to halt this Pi, switch 1 being off (`--halt`).
+
+    `step()` says True once it is time: the station computer gone (no
+    client, and PINGS_GONE pings unanswered), or nobody connected at all
+    within HALT_GRACE_S, or HALT_WAIT_S after the switch went off.
+    """
+
+    def __init__(self, grace_s=HALT_GRACE_S, wait_s=HALT_WAIT_S):
+        self._grace = grace_s
+        self._wait = wait_s
+        self._off_since = None
+        self.seen_client = False
+
+    def step(self, now, switch_on, client, pings_failed):
+        if client:
+            self.seen_client = True
+        if switch_on:
+            self._off_since = None
+            return False
+        if self._off_since is None:
+            self._off_since = now
+        waited = now - self._off_since
+        if not self.seen_client:
+            return waited >= self._grace
+        if client:
+            return waited >= self._wait
+        return pings_failed >= PINGS_GONE or waited >= self._wait
+
+
 def stop(signum, frame):
     raise SystemExit(0)
 
@@ -158,7 +317,22 @@ def main():
     parser = argparse.ArgumentParser(description='Serve the control panel over TCP')
     parser.add_argument('--port', type=int, default=9200)
     parser.add_argument('--rate', type=float, default=50.0, help='lines a second')
+    parser.add_argument('--i2c-bus', type=int, default=1, help="the ADC's I2C bus")
+    parser.add_argument('--wake-pin', type=int, help='switch 1, on GPIO 3 (D-071)')
+    parser.add_argument('--outputs', type=int, default=0,
+                        help='light outputs: 8 per 74HC595 on GPIO 17, 27, 22, 18')
+    parser.add_argument('--boot-light', type=int,
+                        help='the output that blinks while no station is connected')
+    parser.add_argument('--wake-mac', help="Wake-on-LAN to the station computer's MAC")
+    parser.add_argument('--halt', action='store_true',
+                        help='halt this Pi once switch 1 is off and the station has gone')
+    parser.add_argument('--stay-file', default=os.path.expanduser('~/panel_stay_on'),
+                        help='while this file exists, never halt')
     args = parser.parse_args()
+    if args.halt and args.wake_pin is None:
+        parser.error('--halt needs --wake-pin: it halts on switch 1')
+    if args.wake_mac:
+        magic_packet(args.wake_mac)     # a bad MAC fails here, not at the switch
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGHUP, stop)
@@ -184,12 +358,21 @@ def main():
     GPIO.setup(LOAD, GPIO.OUT, initial=GPIO.HIGH)
     GPIO.setup(CLOCK, GPIO.OUT, initial=GPIO.LOW)
     GPIO.setup(DATA, GPIO.IN, pull_up_down=GPIO.PUD_OFF)
+    if args.wake_pin is not None:
+        # The Pi's own pull-up holds GPIO 3 high: none of ours.
+        GPIO.setup(args.wake_pin, GPIO.IN, pull_up_down=GPIO.PUD_OFF)
+    if args.outputs:
+        # Enable high (lights off) until a known pattern is latched.
+        GPIO.setup(OUT_ENABLE, GPIO.OUT, initial=GPIO.HIGH)
+        GPIO.setup(OUT_DATA, GPIO.OUT, initial=GPIO.LOW)
+        GPIO.setup(OUT_CLOCK, GPIO.OUT, initial=GPIO.LOW)
+        GPIO.setup(OUT_LATCH, GPIO.OUT, initial=GPIO.LOW)
 
     bus = None
     client = None
     try:
         try:
-            bus = smbus.SMBus(1)
+            bus = smbus.SMBus(args.i2c_bus)
         except OSError as error:
             print(f'no ADC ({error}): sliders will read -', flush=True)
 
@@ -208,6 +391,22 @@ def main():
         seq = scans = sent = 0
         adc_channel = 0
 
+        # Switch 1, the lights, and the power (D-071).
+        wake = None
+        if args.wake_pin is not None:
+            wake = Settled(GPIO.input(args.wake_pin), WAKE_SETTLE_S)
+            print(f'switch 1 on GPIO {args.wake_pin}: '
+                  f'{"on" if wake.level == 0 else "off"}', flush=True)
+        switch_on = wake is None or wake.level == 0
+        station_lights, lights_at = None, None
+        shown = None
+        wol_until = now + WOL_FOR_S if switch_on else 0.0
+        next_wol = now
+        power = PowerDown() if args.halt else None
+        host = None              # the last client's address
+        pings_failed, next_ping = 0, now
+        halting = False
+
         while True:
             raw = read_inputs()
             inputs.update(raw, monotonic())
@@ -224,6 +423,50 @@ def main():
                     adc[adc_channel] = None
                 adc_channel = (adc_channel + 1) % ADC_CHANNELS
 
+            if wake is not None:
+                was_on = switch_on
+                switch_on = wake.update(GPIO.input(args.wake_pin), now) == 0
+                if switch_on != was_on:
+                    print(f'switch 1 {"on" if switch_on else "off"}', flush=True)
+                    if switch_on:
+                        wol_until, next_wol = now + WOL_FOR_S, now
+
+            if args.wake_mac and switch_on and client is None and now < wol_until \
+                    and now >= next_wol:
+                next_wol = now + WOL_EVERY_S
+                try:
+                    send_wake(args.wake_mac)
+                    print(f'wake-on-LAN sent to {args.wake_mac}', flush=True)
+                except OSError as error:
+                    print(f'wake-on-LAN not sent: {error}', flush=True)
+
+            if args.outputs:
+                fresh = lights_at is not None and now - lights_at < STATION_QUIET_S
+                pattern = station_lights if fresh else own_pattern(args.outputs,
+                                                                   args.boot_light)
+                bits = levels(pattern, now)
+                if bits != shown:
+                    write_outputs(bits)
+                    if shown is None:
+                        GPIO.output(OUT_ENABLE, GPIO.LOW)
+                    shown = bits
+
+            if power is not None and not halting:
+                if not switch_on and client is None and host is not None \
+                        and now >= next_ping:
+                    next_ping = now + PING_EVERY_S
+                    pings_failed = 0 if answers_ping(host) else pings_failed + 1
+                elif switch_on or client is not None:
+                    pings_failed = 0
+                if power.step(now, switch_on, client is not None, pings_failed):
+                    if os.path.exists(args.stay_file):
+                        print(f'would halt, but {args.stay_file} exists', flush=True)
+                        power = None
+                    else:
+                        print('switch 1 is off and the station has gone: halting', flush=True)
+                        halting = True
+                        subprocess.run(HALT_COMMAND)
+
             if now >= next_send:
                 next_send = max(next_send + period, now)
                 try:
@@ -234,6 +477,7 @@ def main():
                     if client is not None:
                         client.close()
                     client = joined
+                    host = address[0]
                     client.setblocking(False)
                     client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                     # Each client says for itself where the knob is.
@@ -251,11 +495,16 @@ def main():
                     *lines, commands = commands.split(b'\n')
                     commands = commands[-1024:]
                     for command in lines:
-                        found = encoder_from(command.decode('ascii', 'replace'), raw)
+                        text = command.decode('ascii', 'replace')
+                        found = encoder_from(text, raw)
                         if found is not None:
                             encoder = found
                             print(f'knob on bits {found.a} and {found.b}', flush=True)
-                    line = format_line(seq, inputs.state, adc, encoder).encode('ascii')
+                        lit = lights_from(text, args.outputs) if args.outputs else None
+                        if lit is not None:
+                            station_lights, lights_at = lit, now
+                    level = None if wake is None else wake.level
+                    line = format_line(seq, inputs.state, adc, encoder, level).encode('ascii')
                     try:
                         whole = client.send(line) == len(line)
                     except OSError:
@@ -285,7 +534,15 @@ def main():
             client.close()
         if listener is not None:
             listener.close()
-        GPIO.cleanup((LOAD, DATA, CLOCK))
+        pins = [LOAD, DATA, CLOCK]
+        if args.outputs:
+            # Dark on the way out, and the enable let go to its pull-up.
+            write_outputs([0] * args.outputs)
+            GPIO.output(OUT_ENABLE, GPIO.HIGH)
+            pins += [OUT_DATA, OUT_CLOCK, OUT_LATCH, OUT_ENABLE]
+        if args.wake_pin is not None:
+            pins.append(args.wake_pin)
+        GPIO.cleanup(tuple(pins))
         if bus is not None:
             bus.close()
 

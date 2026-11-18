@@ -25,6 +25,13 @@ from arm_interfaces.msg import (ArmContact, AssistPlan, AssistState, AssistWaypo
                                 LightScene, ObjectsInView, SceneObjects, TagDetections)
 from arm_station.cameras import registry as camera_registry
 from arm_station.assist import waypoints as assist_plan
+from arm_station.panel import startup as panel_startup
+try:
+    from arm_interfaces.msg import PanelLights
+except ImportError:
+    # An arm_interfaces built before D-071 (2026-11-18): the panel's lights
+    # go dark, and the rest of the station runs. colcon build it.
+    PanelLights = None
 from arm_station.cameras import tags as tag_views
 from arm_station.cameras import things as thing_views
 from arm_station.cameras.scene import SIM_SCENE_TOPIC
@@ -205,6 +212,7 @@ class StationBridge(QObject):
         self._plan = ()
         self._node = None
         self._executor = None
+        self._panel_lights_pub = None
         self._thread = None
         self._owns_context = False
 
@@ -412,6 +420,14 @@ class StationBridge(QObject):
         self._node.create_subscription(
             ArmContact, '/arm/contact',
             lambda msg: self.arm_contact_changed.emit(str(msg.level)), LATCHED)
+        # The control panel's lights (D-071): latched, so a panel_driver
+        # started after the GUI still has them.
+        if PanelLights is not None:
+            self._panel_lights_pub = self._node.create_publisher(
+                PanelLights, panel_startup.LIGHTS_TOPIC, LATCHED)
+        else:
+            print('station: arm_interfaces has no PanelLights; build it, or the '
+                  'control panel\'s lights stay dark')
         # The open mission's simulation scene (D-038). LATCHED, like the
         # song: it is state, and a twin started later has to find it.
         self._sim_scene_pub = self._node.create_publisher(String, SIM_SCENE_TOPIC, LATCHED)
@@ -778,6 +794,16 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._objects_reset_pub.publish(Empty())
+
+    def publish_panel_lights(self, lights: dict) -> None:
+        """The control panel's lights, by name, as panel/startup.py's words."""
+        if self._node is None or self._panel_lights_pub is None:
+            return
+        names = sorted(lights)
+        msg = PanelLights()
+        msg.name = names
+        msg.pattern = [panel_startup.PATTERN_CODES.get(lights[n], 0) for n in names]
+        self._panel_lights_pub.publish(msg)
 
     def publish_attention(self, wanted: bool) -> None:
         """Whether a finished mission is calling the teacher (D-034)."""

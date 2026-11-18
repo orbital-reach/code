@@ -66,11 +66,20 @@ BLINK = 'blink'
 FAST = 'fast'
 PATTERNS = (OFF, ON, SLOW, BLINK, FAST)
 
-# One on and one off, in seconds. ESTIMATED 2026-11-18, chosen, not tried
-# on the panel: slow is unhurried, fast is urgent, and the middle one is
-# between them. Every light blinks from one clock, so two that blink alike
-# blink together.
-BLINK_PERIOD_S = {SLOW: 2.0, BLINK: 0.8, FAST: 0.25}
+# One on and one off, in seconds. Chosen 2026-11-18, not yet seen on the
+# panel. **Fast is no faster than 2.5 flashes a second**: these lights face
+# children, flashing at 3 a second and more can trigger seizures in some
+# (the usual guideline, WCAG's "three flashes"), and the room's strips
+# already refuse anything under 0.5 s a cycle (arm_interfaces/Blink.msg).
+# Every light blinks from one clock, so two that blink alike blink together.
+BLINK_PERIOD_S = {SLOW: 2.0, BLINK: 1.0, FAST: 0.4}
+# The fastest a light may flash, in flashes (cycles) a second.
+MOST_FLASHES_PER_S = 3.0
+
+# The lights on ROS (arm_interfaces/PanelLights, latched), and each
+# pattern's code in it. The GUI publishes; panel_driver sends them on.
+LIGHTS_TOPIC = '/station/panel/lights'
+PATTERN_CODES = {OFF: 0, ON: 1, SLOW: 2, BLINK: 3, FAST: 4}
 
 
 def lit(pattern: str, t: float) -> bool:

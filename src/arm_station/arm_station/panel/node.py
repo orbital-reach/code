@@ -34,28 +34,42 @@ On connecting it tells the Pi where the knob is (wiring.hello), and once the
 knob has been still for KNOB_STILL_S after turning it logs the count and the
 steps the Pi missed: whether the Pi reads the knob fast enough is measured
 there.
+
+**It also lights the panel** (D-071), where panel.yaml maps its lights
+(`wiring: outputs:`): the GUI's lights from /station/panel/lights while
+the GUI publishes them, and its own otherwise (`panel/outputs.py`), as
+LIGHTS lines down the same connection. That needs a ROS executor, on a
+thread of its own; the link stays on this one.
 """
 
 import os
 from pathlib import Path
 import signal
 import sys
+import threading
 import time
 import tomllib
 
 import rclpy
+from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import Joy
 
 from arm_station.panel import link
+from arm_station.panel import outputs as panel_outputs
+from arm_station.panel import startup
 from arm_station.panel import starter as panel_starter
 from arm_station.panel import wiring as panel_wiring
 
 TOPIC = '/station/panel/joy'
 DEFAULT_PORT = 9200
 KNOB_STILL_S = 1.0
+# How often to ask whether the GUI still publishes the lights.
+GUI_CHECK_S = 1.0
+LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                     reliability=ReliabilityPolicy.RELIABLE)
 
 
 def panel_path() -> Path:
@@ -144,6 +158,46 @@ def main(args=None):
                     'the panel program has to be started by hand')
     reader = panel_wiring.PanelReader(wiring, axes_index, buttons_index)
     counter = LineCounter()
+
+    # The panel's lights (D-071), where the wiring maps them.
+    lights_out = None
+    executor = spinner = None
+    if wiring.outputs:
+        lights_out = panel_outputs.LightsOut(wiring, buttons_index)
+        try:
+            from arm_interfaces.msg import PanelLights
+        except ImportError:
+            log.warning('arm_interfaces has no PanelLights (build it): the panel shows '
+                        'only its own lights')
+        else:
+            node.create_subscription(
+                PanelLights, startup.LIGHTS_TOPIC,
+                lambda msg: lights_out.gui_lights(
+                    panel_outputs.from_message(msg.name, msg.pattern)), LATCHED)
+        executor = SingleThreadedExecutor()
+        executor.add_node(node)
+
+        def spin():
+            try:
+                executor.spin()
+            except ExternalShutdownException:
+                pass
+        spinner = threading.Thread(target=spin, name='panel_lights', daemon=True)
+        spinner.start()
+    gui_checked = {'at': 0.0}
+
+    def outgoing():
+        if lights_out is None:
+            return b''
+        now = time.monotonic()
+        if now - gui_checked['at'] >= GUI_CHECK_S:
+            gui_checked['at'] = now
+            # The GUI has gone: its last lights stay latched in this
+            # subscription, and would show a station that is not there.
+            if lights_out.gui_running and node.count_publishers(startup.LIGHTS_TOPIC) == 0:
+                lights_out.gui_lights(None)
+                log.info('the GUI has stopped publishing the lights: the panel shows its own')
+        return lights_out.take(now)
     hello = panel_wiring.hello(wiring).encode('ascii')
     knob = {'seen': None, 'logged': None, 'changed_at': 0.0}
 
@@ -168,11 +222,15 @@ def main(args=None):
         msg.header.frame_id = 'control_panel'
         msg.axes, msg.buttons = joy
         publisher.publish(msg)
+        if lights_out is not None:
+            lights_out.panel_buttons(joy[1])
 
     def on_state(state):
         if state == link.CONNECTED:
             counter.restart()
             reader.restart()
+            if lights_out is not None:
+                lights_out.restart()
             knob.update(seen=None, logged=None)
             log.info(f'control panel at {host}:{port}: connected')
         else:
@@ -182,10 +240,14 @@ def main(args=None):
     try:
         link.run(host, port, on_line, on_state,
                  keep_going=lambda: not stopping and rclpy.ok(), hello=hello,
-                 on_retry=starter.poke if starter is not None else None)
+                 on_retry=starter.poke if starter is not None else None,
+                 outgoing=outgoing)
     finally:
         if starter is not None:
             starter.stop()
+        if executor is not None:
+            executor.shutdown(timeout_sec=1.0)
+            spinner.join(timeout=2.0)
         node.destroy_node()
         rclpy.try_shutdown()
     return 0
