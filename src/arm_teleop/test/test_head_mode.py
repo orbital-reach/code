@@ -600,7 +600,9 @@ def test_stay_upright_goes_straight_up_with_the_gripper_spun(arm):
     for _ in range(arrive(arm, 400)):
         if abs(arm.node.q_cmd[spin] - start_spin) > 1.2:
             break
-        arm.run(1, {AXIS_HEAD_SPIN: 1.0})
+        # Minus: joint6 starts near 0 and has only 45 deg the other way
+        # since its -135 .. +45 limit (2026-11-18).
+        arm.run(1, {AXIS_HEAD_SPIN: -1.0})
     else:
         raise AssertionError('the gripper did not spin')
 
@@ -636,7 +638,10 @@ def test_a_locked_head_stops_at_the_edge_of_reach_instead_of_tipping(
     arm.press(button)
     arm.settle()
     worst, still, last = 0.0, 0, arm.position()
-    for _ in range(arrive(arm, 600)):   # measured: 230 to 1260 raw ticks
+    # Measured: 230 to 1260 raw ticks. Since joint6's -135 .. +45 limit
+    # (2026-11-18) Downward run sideways takes longer: joint6 reaches its
+    # stop at +45, then the hand curves round to the edge (passes at 3000).
+    for _ in range(arrive(arm, 3000)):
         arm.run(1, {axis: sign})
         worst = max(worst, abs(arm.elevation_deg() - want))
         still = still + 1 if np.linalg.norm(arm.position() - last) < 1e-6 else 0

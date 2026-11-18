@@ -51,7 +51,9 @@ JOINT_LIMITS = {
     'joint3': (-2.61799,  2.61799),   # 150 deg, firmware
     'joint4': (-2.61799,  2.61799),   # 150 deg, firmware
     'joint5': (-2.70526,  2.79252),   # -155/+160 deg, firmware, asymmetric
-    'joint6': (-3.12414,  3.12414),   # 179 deg, spec (firmware allows 180)
+    # joint6: -45 +/- 90 deg since 2026-11-18, a soft limit for the wrist
+    # camera (mycobot_280_macro.xacro); the spec sheet's +/-179 was before.
+    'joint6': (-2.35619,  0.78539),
 }
 # ee_mount at the all-zero pose, from walking the kinematics.yaml chain by hand.
 ZERO_POSE_TOOL = np.array([0.1206, -0.0646, 0.4111])

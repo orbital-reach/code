@@ -83,14 +83,26 @@
          and logically the exact bug this table exists to prevent. It is
          2.79252. test_no_joint_limit_is_looser_than_the_firmware in
          arm_teleop/test/test_mycobot_kinematics.py asserts the invariant
-         independently of these numbers, and it caught this on the first run. -->
+         independently of these numbers, and it caught this on the first run.
+
+         JOINT6 IS NARROWER ON PURPOSE (2026-11-18): -135 .. +45 deg, which is
+         90 deg either side of -45. The user asked that the wrist never turn
+         more than about 90 deg either way from where the wrist camera sits
+         "straight" relative to the top of the arm. The real arm read
+         joint6 = -41.5 deg in that position (/joint_states, 2026-11-18);
+         -45 is the user's "45 degree offset", rounded. This is a SOFT limit
+         well inside the firmware's +/-180, so the firmware never sees it -
+         teleop, HOME, PARK, the IK and the twin all read it from here.
+         Saved rest poses with joint6 outside it are refused (lidar's +65.5
+         in ~/.config/arm_station/rest_poses.yaml was, on this date). To
+         move the centre, shift BOTH numbers by the same amount. -->
     <xacro:property name="lim_table"
       value="${dict(joint1=[-2.87979,  2.87979],
                     joint2=[-2.44346,  2.44346],
                     joint3=[-2.61799,  2.61799],
                     joint4=[-2.61799,  2.61799],
                     joint5=[-2.70526,  2.79252],
-                    joint6=[-3.12414,  3.12414])}"/>
+                    joint6=[-2.35619,  0.78539])}"/>
 
     <!-- MEASURED, every joint, at the one speed the bridge sends: speed 20
          of 100, timed on 2026-10-07 from the ready pose (joint2 -20, joint3

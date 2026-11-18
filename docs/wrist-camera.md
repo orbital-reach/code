@@ -275,6 +275,44 @@ Element[gz_frame_id] ... not defined in SDF`) and bought nothing.
 **The world is generated at build time.** Editing `arm_world.sdf.xacro` needs
 `colcon build --packages-select arm_gazebo`; launch and rviz edits do not.
 
+## 4b. Joint 6 is kept within 90 deg of the camera's straight (2026-11-18)
+
+The user asked that the wrist never turn the camera more than about 90 deg
+either way from where it sits "straight" relative to the top of the arm. The
+real arm read joint6 = -41.5 deg in that position; the user's guess was "a 45
+degree offset", so the centre is **-45 deg** and joint6's URDF limit is now
+**-135 .. +45 deg** (`lim_table` in `mycobot_280_macro.xacro`). It is a soft
+limit well inside the firmware's +/-180: teleop, HOME, PARK, the IK, the twin
+and Station Lite read it; the bridge and firmware never see it. To move the
+centre, shift both numbers by the same amount and rerun
+`lite/tools/expand_urdf.py`.
+
+What it changed, and what to know:
+
+- **The shipped lidar and magnet rest poses had joint6 at +151.8 deg.** Both
+  are now -28.2 deg (the same pose, tool turned half a turn about its axis);
+  the table-floor tests (`test_lidar_mount_urdf.py`, `test_magnet_mount_urdf.py`)
+  still pass. Not yet run on the arm.
+- **Saved poses were cleared.** `~/.config/arm_station/rest_poses.yaml` was
+  deleted at the user's request (lidar's saved rest pose was +65.5 deg, out of
+  range). Backup: `~/arm_ws_parked/rest_poses-2026-11-18.yaml`. Every tool uses
+  the shipped rest pose until SET REST POSE is pressed again.
+- **Downward head mode on a long sideways move:** joint6 counter-turns joint1
+  to hold the head's heading, reaches +45 and stops; the hand's path then
+  curves round to the edge of reach, head still locked (simulated).
+
+Lessons, so they are not re-derived:
+
+- **A configured rest pose outside the limits stops teleop starting**
+  (`RuntimeError ... outside its limits`, `cartesian_teleop.py` near the
+  park-pose check). A *saved* one (rest_poses.yaml) outside them is only
+  warned about and ignored. So narrowing any joint limit means checking every
+  `park_positions*` in `arm_hardware/config/mycobot_teleop.yaml` first.
+- **`arm_description` is symlink-installed, `arm_hardware`'s config is not.**
+  Editing the xacro is live for the next station start without a build;
+  editing `mycobot_teleop.yaml` needs `colcon build --packages-select
+  arm_hardware`. Half of a change can go live without the other half.
+
 ## 5. Mass: what the camera costs the arm
 
 The bracket and camera are about 35 g hanging off the wrist permanently. That
