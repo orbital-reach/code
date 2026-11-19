@@ -4461,3 +4461,12 @@ places only from `/objects`, which a fixed camera never feeds (D-070), so
 such a song played from the middle until the arm camera found it. This is
 D-070's "Would change if the radar or the sound wants the rough places".
 Full entry to follow with the change.
+
+### D-074 · A fixed camera learns its own place from tags the arm camera sees with it
+*2026-11-18. STUB: being built (`docs/corner-camera-direction-handoff.md`, part 3).*
+
+The operator, 2026-11-18: when the arm camera and a corner camera see the
+same tag together, the arm camera's exact place for it says where the
+corner camera is and how it is aimed; after a few such sightings it should
+be good to a few cm. No anchor tags (paused, D-070). Full entry to follow
+with the change.
