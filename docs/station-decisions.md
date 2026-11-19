@@ -4615,12 +4615,62 @@ or the wording); a learned place (D-074) good enough to go to (then the
 rough place a step's end after all, and its error read).
 
 ### D-076 · HOME goes up, across no lower than both ends, and down into HOME
-*2026-11-18. STUB: being built.*
+*2026-11-18. Built, and tested offscreen against the real arm's URDF; in `install/` from the station's next start (`arm_teleop` is an egg-link). Not yet run on the real arm, on the screen arm or in Gazebo.*
 
 The user: "when homing i want to minimize the risk of hitting objects and
 decor that might be in the enclosure", and, not knowing how tall they get:
 "i dont care what you have to do to home as long as it doesnt break".
-HOME will lift the tool straight up first, cross no lower than the lower of
-its two lifted ends, and come straight down into HOME; a start on PARK's
-line goes back along it, as TURN ARM ON's move does today. Full entry to
-follow with the change.
+
+Nothing tells teleop where the things in the enclosure stand or how tall
+they are, and HOME's old way, `plan_joint_path` round the walls, took the
+straight joint-space line whenever the walls allowed it, often dragging the
+tool across the floor while it was still down among them. Measured on the
+URDF (the adaptive gripper, 200 random starts inside the walls with the
+tool 3-8 cm up and 15-30 cm out): the tool moved more than 10 cm across
+while under 8 cm in 66 of them, and 17 went more than 1 cm lower than their
+start first. HOME's own pose has the tool 11.3 cm up and 22 cm out in
+front, the arm's lowest part away from the base at 10.0 cm: anything
+taller standing there is hit by HOME itself, whatever the way.
+
+- **Chosen: up, across, down** (`arm_teleop/home_route.py`). The tool
+  straight up from where it is, holding its orientation while the arm can
+  and tilting it at most 5 deg a 5 mm step where it cannot; a joint-space
+  plan between the top of that lift and the top of HOME's own column,
+  keeping every link and tool corner more than 7 cm from the base axis no
+  lower than the lower of the two (less 5 mm); then the column, straight
+  down into HOME. The column takes the tool from 11.3 to 36.8 cm up, and
+  that lowest part from 10.0 to 22.9 cm. The same 200 starts: 6 moved more
+  than 10 cm across while under 8 cm, 3 went more than 1 cm below their
+  start, none failed.
+- **Straight, as before, from on PARK's line** (within 0.1 rad of it):
+  TURN ARM ON wakes the arm at rest and the station presses HOME (D-024),
+  and from this rest pose the old way is PARK's line back up, the straight
+  line. The rest pose lies outside the guard, beside the table: no place
+  for a new motion. And from close by: a straight line that stays no lower than both
+  ends and moves the tool no more than 3 cm across.
+- **The old way when the crossing cannot be planned** in 1000 RRT
+  iterations: 2 of the 200, so HOME never fails where it used to succeed.
+- **Rejected:** a configured "nothing is taller than X" (nobody knows X);
+  the tags or a lidar scan as obstacles (they hold only what was tagged or
+  scanned, and go stale when things move); a higher HOME pose (it moves
+  PARK's unguarded line, which starts at HOME).
+
+**The cost is time.** On those 200 starts the median joint travel went
+from 2.54 to 5.30 rad, about twice as long at any speed; a small turn of
+joint 1 at Slow went from under 600 ticks (12 s) to 1916 (38 s,
+`test_set_topics.py`). Planning: a median 0.12 s of CPU; the worst went
+from 3.3 to 7.0 s, a start that falls back to the old way after its
+crossing gives up, with the planner on half of each tick.
+
+**Not protected:** anything taller than where the arm crosses (no higher
+than the start when the tool cannot rise); anything over the tool (it goes
+straight up into it); anything on HOME's spot; and the old way's starts.
+The contact stop (D-066) is still the last line.
+
+**Evidence:** `test_home_route.py`, 34 tests, against the real arm's HOME
+and rest pose from `arm_hardware`'s config, with starts found by search;
+14 negative controls on a copy, each caught; the arm_teleop suite: 998 passed, 1 skipped.
+
+**Would be overturned by:** on the real arm, the climb and descent found
+too slow, or the lift's tilt swinging what the jaws hold; a thing hit on
+the way; the slow fallback met often (then `CROSS_MAX_ITERS`).

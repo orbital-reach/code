@@ -439,11 +439,15 @@ To use it:
   back. Keys only reach the keyboard window, and clicking a name in RViz
   takes focus away from it. The window says **NOT FOCUSED** in red when
   that has happened; click back into it.
-- **`h`** sends the arm home from any mode. Press it again to cancel. If the
-  straight line home would put a link through a wall, the ceiling or the
-  floor, HOME plans a way round first (RRT-Connect in joint space, then
-  shortcut). Planning typically takes under a second, and the log says when
-  it is detouring.
+- **`h`** sends the arm home from any mode. Press it again to cancel. It
+  goes up first, so as not to drag the tool through whatever stands in the
+  enclosure: the tool straight up from where it is, then across with the
+  arm no lower than both ends, then straight down into HOME
+  (`home_route.py`, D-076). From the rest pose, or anywhere on PARK's
+  line, it goes straight back up that line; from close by, straight. Every
+  way stays inside the walls, the ceiling and the floor (RRT-Connect in
+  joint space where it must, then shortcut). Planning typically takes
+  well under a second, and the log says which way it is going.
 
 Going back to CARTESIAN re-aims the Cartesian target at wherever the edit
 left the arm. If it didn't, the target would still point at the pre-edit

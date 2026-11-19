@@ -3638,6 +3638,22 @@ screen arm every thing is on `/objects` already.
 - [ ] D-075 flown on the real arm: `assisted-mode.md` s18, "To try it on
   the real arm"
 
+## HOME goes up and over · `BUILT 2026-11-18` (D-076), not yet run on the arm
+
+The user, 2026-11-18: HOME should risk hitting nothing standing in the
+enclosure, whose heights nobody knows, "as long as it doesnt break". HOME
+now lifts the tool straight up first, crosses no lower than both ends and
+comes straight down into HOME; from the rest pose it still goes back along
+PARK's line. D-076 has the measurements, and the cost: HOME takes about
+twice as long.
+
+- [x] `home_route.py`, teleop's HOME, and their tests
+- [x] In `install/`: `arm_teleop` is an egg-link, so the station runs it
+  from its next start
+- [ ] Watched on the screen arm
+- [ ] Run on the real arm, watched: HOME from low down, from the tool held
+  out level, and TURN ARM ON from rest
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

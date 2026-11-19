@@ -611,7 +611,9 @@ def test_home_walks_at_the_levels_ceiling(arm):
     arm.set_speed(SPEED_SLOW)
     arm.set_mode(MODE_HOME)
     biggest = 0.0
-    for _ in range(600):
+    # 3000 ticks: HOME goes up, across and down since D-076 (home_route),
+    # 1916 ticks from here at Slow (measured 2026-11-18); under 600 before.
+    for _ in range(3000):
         if arm.node.mode != MODE_HOME:
             break
         biggest = max(biggest, max(arm.hold({}, 1)[0]))

@@ -59,8 +59,9 @@ FOUR MODES, ONE NODE
                  switch this mode off with `fly_the_hand` (D-041): retired
                  for now, kept so it can come back.
     JOINT_EDIT   one joint at a time, no IK. The way out of a tangle.
-    HOME         take the arm back to the pose it started in, planning a
-                 way round the enclosure when the straight line hits it.
+    HOME         take the arm back to the pose it started in: up first, across
+                 no lower than both ends, and straight down into HOME, round
+                 whatever stands in the enclosure (home_route, D-076).
                  /arm_teleop/set_home makes where the arm is now the home
                  pose (D-044): _set_home_here.
     PARK         the tool to rest first (jaws closed, magnet off, the
@@ -122,6 +123,7 @@ import time
 from arm_interfaces.msg import ArmContact, AssistPlan, AssistState, SceneObjects
 from arm_teleop import assist
 from arm_teleop import control_frame as cf
+from arm_teleop import home_route
 from control_msgs.msg import JointJog
 from geometry_msgs.msg import TransformStamped
 import numpy as np
@@ -906,15 +908,15 @@ def _steer(a, b, step):
     return np.array(b, dtype=float) if length <= step else a + d * (step / length)
 
 
-def plan_joint_path(start, goal, limits, valid, rng):
+def plan_joint_path(start, goal, limits, valid, rng, max_iters=None):
     """
     Waypoints from start to goal with every point on the way `valid`.
 
     A generator, so it can run a slice at a time between control ticks:
     it yields None while working and RETURNS the path - a list of joint
     vectors ending at goal, not including start - or None if it gave up
-    after PLAN_MAX_ITERS. Drive it with next() and read the result off
-    StopIteration.value.
+    after max_iters iterations (PLAN_MAX_ITERS if None). Drive it with
+    next() and read the result off StopIteration.value.
 
     Tries the straight line first, which is all most HOME requests need.
     Otherwise RRT-Connect (two trees, one from each end, grown toward
@@ -944,7 +946,7 @@ def plan_joint_path(start, goal, limits, valid, rng):
     parents = [[-1], [-1]]
     grow = 0
     path = None
-    for _ in range(PLAN_MAX_ITERS):
+    for _ in range(PLAN_MAX_ITERS if max_iters is None else max_iters):
         yield None
         a_nodes, a_par = trees[grow], parents[grow]
         b_nodes, b_par = trees[1 - grow], parents[1 - grow]
@@ -1849,10 +1851,17 @@ class CartesianTeleop(Node):
         self.base_mode = MODE_CARTESIAN
         self.selected = 0            # index into joint_names, for AXIS_JOINT_JOG
         self.jog_goal = {}           # joint index -> absolute target, rad
-        self.home_planner = None     # plan_joint_path generator, while planning
+        self.home_planner = None     # home_route.plan_home generator, while planning
         self.home_path = None        # waypoints still to reach, once planned
-        self.home_valid = None       # the predicate the path was planned with
+        self.home_valid = None       # the walls rule the path was planned with
         self.home_plan_ticks = 0
+        # HOME's lifts (home_route): the whole frame, and the position alone
+        # where the tool has to tilt. Attributes, not temporaries: PyKDL
+        # keeps a solver's chain by reference.
+        self.home_hold_ik_solver = kdl.ChainIkSolverPos_LMA(
+            self.chain, np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0]), ik_eps)
+        self.home_free_ik_solver = kdl.ChainIkSolverPos_LMA(
+            self.chain, np.array([1.0, 1.0, 1.0, 0.0, 0.0, 0.0]), ik_eps)
         self.park_descending = False  # PARK: HOME leg done, on the line in
         # PARK's first step (_rest_tool): the live ticks spent on it, whether
         # gripper_teleop has said the jaws are closed, and whether it is done.
@@ -3222,13 +3231,14 @@ class CartesianTeleop(Node):
 
     def _tick_home(self):
         """
-        Take the arm home along a path that stays inside the enclosure.
+        Take the arm home, up and over whatever stands in the enclosure.
 
-        Plans first (plan_joint_path, a slice per tick, publishing nothing
-        meanwhile), then walks the waypoints with step_toward at the URDF
-        velocity ceiling. Still the same tick-by-tick publish path as
-        joint edit rather than a trajectory handed to the controller, so it
-        stays interruptible on any tick: h again, SPACE, or TAB all stop it.
+        Plans first (home_route.plan_home, D-076, a slice per tick,
+        publishing nothing meanwhile), then walks the waypoints with
+        step_toward at the speed level's step (max_step). Still the same
+        tick-by-tick publish path as joint edit rather than a trajectory
+        handed to the controller, so it stays interruptible on any tick: h
+        again, SPACE, or TAB all stop it.
         """
         if self._step_home():
             self.get_logger().info('reached the home pose')
@@ -3255,8 +3265,9 @@ class CartesianTeleop(Node):
 
         q_new = step_toward(self.q_cmd, self.home_path[0], self.max_step)
         # Belt and braces: the path was checked every PLAN_RESOLUTION, and
-        # this is the check between those samples, against the same rule
-        # the plan was made with.
+        # this is the check between those samples, against the walls rule
+        # the plan was made with. The crossing's floor (home_route) chose
+        # the path; it is not a guard, and is not checked here.
         if not self.home_valid(q_new):
             _, why = self._body_ok(q_new, self.q_cmd)
             self.get_logger().warn(
@@ -3528,8 +3539,11 @@ class CartesianTeleop(Node):
         """
         Run the HOME planner for up to PLAN_BUDGET_S. True once it is done.
 
-        On success leaves the waypoints in home_path. On failure logs why
-        and hands control back to CARTESIAN.
+        home_route.plan_home (D-076): up, across no lower than both ends,
+        and down into HOME; straight back along PARK's line, or when close
+        by; the old way when the crossing cannot be planned. On success
+        leaves the waypoints in home_path. On failure logs why and hands
+        control back to the base mode.
         """
         if self.home_planner is None:
             if self.enforce_body_in_joint_edit:
@@ -3546,8 +3560,9 @@ class CartesianTeleop(Node):
                 def valid(q):
                     return True
             self.home_valid = valid
-            self.home_planner = plan_joint_path(
-                self.q_cmd, self.home_q, self.limits, valid, random.Random(0))
+            self.home_planner = home_route.plan_home(
+                self.q_cmd, self.home_q, self._fk, self._home_ik, valid,
+                self._home_clearance, self._home_plan, park_q=self.park_q or None)
             self.home_plan_ticks = 0
 
         deadline = time.monotonic() + PLAN_BUDGET_S
@@ -3560,11 +3575,11 @@ class CartesianTeleop(Node):
             self.home_plan_ticks += 1
             if self.home_plan_ticks == int(0.5 * TICK_RATE_HZ):
                 self.get_logger().info(
-                    'the straight line home would hit the enclosure - '
-                    'planning a way round (press h again to cancel)...')
+                    'planning the way home, up and over whatever stands in '
+                    'the enclosure (press h again to cancel)...')
             return False
         except StopIteration as done:
-            path = done.value
+            path, how, floor = done.value
         self.home_planner = None
 
         if path is None:
@@ -3578,11 +3593,44 @@ class CartesianTeleop(Node):
             self._set_mode(self.base_mode)
             return False
         self.home_path = [list(p) for p in path]
-        if len(path) > 1:
+        if how == home_route.ROUTE_OVER:
             self.get_logger().info(
-                f'going home by a detour of {len(path) - 1} intermediate '
-                'pose(s) - the straight line would hit the enclosure')
+                'going home: the tool straight up first, then across with '
+                f'the arm no lower than {floor * 100:.1f} cm, then straight '
+                'down into HOME')
+        elif how == home_route.ROUTE_DIRECT:
+            self.get_logger().warn(
+                'found no way home across high up from here, so going the '
+                'direct way, low down: watch for anything in its way')
         return True
+
+    def _home_ik(self, frame, seed, hold):
+        """
+        IK for one of HOME's lift samples (home_route), within the stops, or None.
+
+        hold: the whole frame, and None unless the solver converged.
+        Otherwise the position alone, whatever the solver says: home_route
+        checks how near it came and how far the tool turned.
+        """
+        solver = self.home_hold_ik_solver if hold else self.home_free_ik_solver
+        q_out = kdl.JntArray(self.n)
+        if solver.CartToJnt(self._to_jnt(seed), frame, q_out) < 0 and hold:
+            return None
+        q = [q_out[i] for i in range(self.n)]
+        if any(v < lo - LIMIT_CLAMP_TOL or v > hi + LIMIT_CLAMP_TOL
+               for v, (lo, hi) in zip(q, self.limits)):
+            return None
+        return [min(max(v, lo), hi) for v, (lo, hi) in zip(q, self.limits)]
+
+    def _home_clearance(self, q):
+        """How high the arm is at q, m (home_route.clearance): every link and tool corner."""
+        if not self.hull.names:
+            return math.inf
+        return home_route.clearance(self.hull.points(self.fk_solver, self._to_jnt(q)))
+
+    def _home_plan(self, a, b, valid, max_iters):
+        """Run plan_joint_path for home_route, seeded so a pose always plans the same way."""
+        return plan_joint_path(a, b, self.limits, valid, random.Random(0), max_iters)
 
     # ---- SCAN (D-054) -------------------------------------------------------
 
