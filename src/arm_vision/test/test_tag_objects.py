@@ -442,7 +442,7 @@ def last(pub):
 
 def test_the_shipped_fixed_cameras_load_and_a_broken_file_only_costs_them(to, tmp_path):
     box, places, problem = to.fixed_places(PLACES_YAML, ENCLOSURE_YAML)
-    assert problem == '' and len(places) == 5 and box[1][2] > 1.0
+    assert problem == '' and len(places) == 5 and box[1][2] == pytest.approx(0.787)
     broken = tmp_path / 'camera_places.yaml'
     broken.write_text('cameras: {overhead: {corner: [0, 7]}}')
     box, places, problem = to.fixed_places(broken, ENCLOSURE_YAML)
@@ -460,8 +460,8 @@ def test_a_fixed_cameras_tag_is_placed_roughly_and_kept_off_objects(to, tags):
     assert (o.pose.position.x, o.pose.position.y, o.pose.position.z) == pytest.approx(
         (0.10, -0.05, 0.015), abs=1e-6)
     assert o.source == 'front_left'
-    # From the front-left ceiling corner the tag is 1.2 m off: the place's
-    # 0.10 m and 20 degrees alone leave it half a metre out.
+    # From the front-left ceiling corner the tag is 0.92 m off: the place's
+    # 0.18 m and 20 degrees alone leave it half a metre out.
     assert 0.5 < o.error_m < 0.65
     # No TF was asked for, so nothing was said about a camera without a place.
     assert [t for level, t in node.get_logger().lines if level == 'warning'] == []
@@ -471,14 +471,16 @@ def test_the_overhead_cameras_tag_lands_under_it(to, tags):
     """Its picture's top is taken to be the front wall, as the file says."""
     node = fixed_node(to, tags)
     here = node.places['overhead']
-    # 0.2 m up the picture and 0.1 m to its right, 1 m from the lens.
-    msg = detections(frame='overhead_optical_frame', at=(0.1, -0.2, 1.0))
+    # 0.2 m up the picture and 0.1 m to its right, 0.6 m from the lens: above
+    # the floor, which is 0.787 m under it.
+    msg = detections(frame='overhead_optical_frame', at=(0.1, -0.2, 0.6))
     node.on_tags('overhead', msg)
     node.publish()
     o = last(node.vicinity_pub)['tag_501']
     assert (o.pose.position.x, o.pose.position.y) == pytest.approx((0.2, -0.1), abs=1e-6)
-    assert o.pose.position.z == pytest.approx(here.position[2] - 1.0 - 0.015, abs=1e-6)
-    assert o.error_m > 0.4
+    assert o.pose.position.z == pytest.approx(here.position[2] - 0.6 - 0.015, abs=1e-6)
+    # The place alone, 0.15 m and 15 deg swung out 0.64 m, is 0.32 m.
+    assert o.error_m > 0.32
 
 
 def test_a_rough_place_outside_the_walls_is_moved_inside_them(to, tags):
@@ -550,7 +552,7 @@ def test_the_report_says_which_things_are_only_roughly_placed(to, tags):
 def test_a_fixed_cameras_place_is_said_in_words(to):
     box, places, _ = to.fixed_places(PLACES_YAML, ENCLOSURE_YAML)
     line = to.place_line(places['back_left'], box)
-    assert 'the back-left ceiling corner' in line and '100 mm and 20 deg' in line
+    assert 'the back-left ceiling corner' in line and '180 mm and 20 deg' in line
     assert 'the middle of the ceiling' in to.place_line(places['overhead'], box)
 
 
