@@ -451,12 +451,20 @@ def placed(tag, xyz):
     return msg
 
 
+def scene(*things):
+    """A SceneObjects of (tag, (x, y, z)) each, as /objects or /objects/vicinity."""
+    from arm_interfaces.msg import SceneObjects
+    msg = SceneObjects()
+    msg.objects = [placed(tag, xyz).objects[0] for tag, xyz in things]
+    return msg
+
+
 def test_the_node_listens_where_the_station_and_the_cameras_speak(node):
     from arm_station.sound import node as sound_node
     topics = {s.topic_name for s in node.subscriptions}
     assert {'/cameras/sim_overhead/tags', '/cameras/wrist/tags', sound_node.OBJECTS_TOPIC,
-            sound_node.OBJECT_CARD_TOPIC, sound_node.OBJECTS_MUTED_TOPIC,
-            sound_node.OBJECTS_RESET_TOPIC} <= topics
+            sound_node.VICINITY_TOPIC, sound_node.OBJECT_CARD_TOPIC,
+            sound_node.OBJECTS_MUTED_TOPIC, sound_node.OBJECTS_RESET_TOPIC} <= topics
 
 
 def test_seen_heard_nearer_scanned_and_quiet_through_the_node(node):
@@ -478,6 +486,44 @@ def test_seen_heard_nearer_scanned_and_quiet_through_the_node(node):
     node._on_card(Int32(data=-1))
     node._tick_objects()
     assert objects.mixes[-1][0].sounds == {}
+
+
+def test_a_fixed_cameras_rough_place_pans_until_the_arm_camera_places_it(node):
+    """D-073: /objects first, and /objects/vicinity for what it has not placed."""
+    from arm_station.sound import node as sound_node
+    from std_msgs.msg import Empty
+    mixes = node.test_objects.mixes
+    node.test_arm['at'] = (0.15, 0.0, 0.2)                       # the arm faces +x
+    node._on_tags('sim_overhead', detections(7))
+    node._tick_objects()
+    assert mixes[-1][0].sounds[7].pan == 0.0                     # seen, nowhere: the middle
+    # Only a corner camera has it, roughly on the arm's left, 0.34 m from the
+    # tool: inside far_m, but a rough place says nothing of how near.
+    node._on_objects(scene())
+    node._on_vicinity(scene((7, (0.0, 0.25, 0.02))))
+    node._tick_objects()
+    level = mixes[-1][0].sounds[7]
+    assert level.pan == pytest.approx(-os_.PAN_WIDTH)
+    assert level.volume == pytest.approx(os_.FAINT_VOLUME) and level.clarity == 0.0
+    # The radar draws it there: what it shows is what is heard (D-064).
+    seven = node._heard(mixes[-1][0], node.test_arm['at']).objects[0]
+    assert seven.placed and seven.position.y == pytest.approx(0.25)
+    # The arm camera places it. /objects stands, whatever the vicinity says.
+    node._on_objects(scene((7, (0.05, 0.2, 0.02))))
+    node._on_vicinity(scene((7, (0.0, 0.25, 0.02))))
+    node._tick_objects()
+    assert node._positions[7] == pytest.approx((0.05, 0.2, 0.02))
+    assert mixes[-1][0].sounds[7].volume > os_.FAINT_VOLUME      # how near counts again
+    # Gone from /objects (unseen there for keep_s), and a corner camera has
+    # watched it carried to the arm's right: rough again, from there.
+    node._on_objects(scene())
+    node._on_vicinity(scene((7, (0.3, -0.2, 0.02))))
+    node._tick_objects()
+    level = mixes[-1][0].sounds[7]
+    assert level.pan > 0.0 and level.volume == pytest.approx(os_.FAINT_VOLUME)
+    node._on_reset(Empty())
+    assert node._positions == {} and node._rough == set()
+    assert sound_node.VICINITY_TOPIC == '/objects/vicinity'
 
 
 def test_the_music_dips_under_a_near_objects_sound_by_how_loud_it_is():
@@ -638,6 +684,27 @@ def test_the_rules_pan_the_heard_ones_and_centre_a_card():
     no_pan = os_.ObjectSoundRules(pan_width=0.0)
     no_pan.saw([7], 0.0)
     assert no_pan.mix(sounds(7), where, (0.15, 0.0, 0.2)).sounds[7].pan == 0.0
+
+
+def test_a_rough_place_pans_the_sound_and_never_makes_it_the_nearest():
+    """D-073: a fixed camera's place may be half a metre out (D-070)."""
+    rules = os_.ObjectSoundRules()
+    rules.saw([7, 8], 0.0)
+    tool = (0.1, 0.15, 0.1)
+    where = {7: (0.0, 0.2, 0.02), 8: (0.3, -0.1, 0.02)}
+    # The tool is nearer 7, and both are inside far_m.
+    assert math.dist(tool, where[7]) < math.dist(tool, where[8]) < os_.FAR_M
+    exact = rules.mix(sounds(7, 8), where, tool)
+    assert exact.sounds[7].volume > exact.sounds[8].volume == pytest.approx(os_.FAINT_VOLUME)
+    rough = rules.mix(sounds(7, 8), where, tool, rough={7})
+    assert rough.sounds[7].volume == pytest.approx(os_.FAINT_VOLUME)
+    assert rough.sounds[7].clarity == 0.0
+    assert rough.sounds[7].pan == pytest.approx(exact.sounds[7].pan)
+    assert rough.sounds[7].pan < 0.0                             # on the arm's left
+    assert rough.sounds[8].volume > os_.FAINT_VOLUME             # the nearest placed one
+    # With nothing placed near, the static stays as it is far off.
+    alone = rules.mix(sounds(7), where, tool, rough={7})
+    assert alone.static == pytest.approx(os_.STATIC_VOLUME)
 
 
 def test_what_was_heard_is_every_seen_thing_scanned_or_not():

@@ -34,6 +34,14 @@ sim_objects), the tag localiser on the real arm (arm_vision's
 tag_objects). An object a camera has seen but nothing has placed has no
 distance, and stays faint.
 
+**A fixed camera's rough place gives a direction, not a distance**
+(D-073). On the real arm a thing only a corner or the overhead camera has
+seen is not on /objects, only on /objects/vicinity, up to about half a
+metre out (D-070). Its sound pans by that place, so it starts from
+roughly the right side, but it stays faint: it is never the nearest, nor
+louder for the tool coming to a place that may be the wrong one. Once
+the arm camera places it, it is on /objects, and distance counts again.
+
 No ROS, no Qt and no GStreamer here: the sound node hands in what it heard
 and plays the `Mix` that comes back (sound/object_player.py), so the rules
 are tested on their own (test_object_sounds.py). The levels are gains on
@@ -258,13 +266,15 @@ class ObjectSoundRules:
 
     # --- what to play ------------------------------------------------------
 
-    def mix(self, sounds: dict, positions: dict, arm=None, speaking=False) -> Mix:
+    def mix(self, sounds: dict, positions: dict, arm=None, speaking=False, rough=()) -> Mix:
         """The Mix for now.
 
         `sounds`: tag -> ObjectSound, every object that has one.
         `positions`: tag -> (x, y, z), where each is, base_link.
         `arm`: the tcp's (x, y, z) in base_link, or None if not known.
         `speaking`: the voice is reading something.
+        `rough`: the tags whose place in `positions` is only a fixed
+        camera's (D-073): it pans their sound, and gives them no distance.
         """
         self.facing = heading(arm, self.facing)
         if self.muted:
@@ -279,7 +289,10 @@ class ObjectSoundRules:
                  if sound.near and tag in self.seen and tag not in self.silenced]
         if not heard:
             return Mix()
-        distances = {tag: _distance(arm, positions.get(tag)) for tag in heard}
+        # A rough place may be half a metre out (D-070): near enough for a
+        # direction, not to say the tool is beside the thing.
+        distances = {tag: None if tag in rough else _distance(arm, positions.get(tag))
+                     for tag in heard}
         placed = [tag for tag in heard if distances[tag] is not None]
         nearest = min(placed, key=lambda tag: (distances[tag], tag)) if placed else None
         near = closeness(distances.get(nearest), self.far_m, self.near_m)

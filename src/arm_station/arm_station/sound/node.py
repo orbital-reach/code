@@ -25,7 +25,10 @@ node reads with espeak from then on rather than going quiet.
 this hears every camera's tags (/cameras/<id>/tags), where each object is
 (/objects) and where the arm's tool is (tf, `tcp` in base_link), and plays
 what sound/object_sounds.py's rules say: faint once seen, the nearest
-louder and clearer, in full on its card. The GUI says which card is open
+louder and clearer, in full on its card. A thing /objects has not placed
+takes its place from /objects/vicinity, where a corner or the overhead
+camera has put it roughly (D-070): that pans its sound, but gives it no
+distance (D-073). /objects comes first. The GUI says which card is open
 (/station/sound/object_card, latched), whether Options has muted them
 (/station/sound/objects_muted, latched), and when a mission opens or
 closes (/station/sound/objects_reset), when nothing has been heard yet.
@@ -93,6 +96,9 @@ OBJECT_CARD_TOPIC = '/station/sound/object_card'
 OBJECTS_MUTED_TOPIC = '/station/sound/objects_muted'
 OBJECTS_RESET_TOPIC = '/station/sound/objects_reset'
 OBJECTS_TOPIC = '/objects'
+# Every thing at its best-known place, however rough: a fixed camera's
+# things are here and not on /objects (arm_vision's tag_objects, D-070).
+VICINITY_TOPIC = '/objects/vicinity'
 HEARD_TOPIC = '/station/sound/heard'
 # The CONTROLS panel's Volume slider, latched (sound/volume.py).
 VOLUME_TOPIC = volume.TOPIC
@@ -220,6 +226,8 @@ class SoundNode(Node):
         self._sounds = {}
         self._sounds_read = None
         self._positions = {}
+        self._on_objects_now = set()    # the tags on the last /objects
+        self._rough = set()             # the tags placed by /objects/vicinity alone
         self._object_problems = set()
         self._arm = arm if arm is not None else self._open_tf()
         if cameras is None:
@@ -229,6 +237,8 @@ class SoundNode(Node):
                 TagDetections, f'/cameras/{camera}/tags',
                 lambda msg, cid=camera: self._on_tags(cid, msg), qos_profile_sensor_data)
         self.create_subscription(SceneObjects, OBJECTS_TOPIC, self._on_objects,
+                                 QoSProfile(depth=1))
+        self.create_subscription(SceneObjects, VICINITY_TOPIC, self._on_vicinity,
                                  QoSProfile(depth=1))
         self.create_subscription(Int32, OBJECT_CARD_TOPIC, self._on_card, LATCHED)
         self.create_subscription(Bool, OBJECTS_MUTED_TOPIC, self._on_muted, LATCHED)
@@ -284,10 +294,22 @@ class SoundNode(Node):
             self.get_logger().info(f'object sounds: tag {tag} seen first by {camera}')
 
     def _on_objects(self, msg) -> None:
+        self._on_objects_now = set()
         for o in msg.objects:
             if o.tag_id >= 0:
+                tag, p = int(o.tag_id), o.pose.position
+                self._positions[tag] = (p.x, p.y, p.z)
+                self._on_objects_now.add(tag)
+                self._rough.discard(tag)
+
+    def _on_vicinity(self, msg) -> None:
+        """A rough place for what the last /objects did not have (D-073)."""
+        for o in msg.objects:
+            tag = int(o.tag_id)
+            if tag >= 0 and tag not in self._on_objects_now:
                 p = o.pose.position
-                self._positions[int(o.tag_id)] = (p.x, p.y, p.z)
+                self._positions[tag] = (p.x, p.y, p.z)
+                self._rough.add(tag)
 
     def _on_card(self, msg) -> None:
         tag = int(msg.data)
@@ -307,6 +329,8 @@ class SoundNode(Node):
     def _on_reset(self, _msg) -> None:
         self._rules.forget()
         self._positions.clear()
+        self._on_objects_now.clear()
+        self._rough.clear()
         self.get_logger().info('object sounds: a mission opened or closed; nothing heard yet')
 
     def _tick_objects(self) -> None:
@@ -316,7 +340,7 @@ class SoundNode(Node):
             self._sounds_read = now
         arm = self._arm()
         mix = self._rules.mix(self._sounds, self._positions, arm,
-                              speaking=self._state == state.SPEAKING)
+                              speaking=self._state == state.SPEAKING, rough=self._rough)
         self._loudest = max((level.volume for level in mix.sounds.values()), default=0.0)
         self._ticks += 1
         if self._heard_pub is not None and self._ticks % HEARD_EVERY_TICKS == 0:

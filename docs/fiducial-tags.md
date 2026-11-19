@@ -873,8 +873,12 @@ floor at the lowest.
 **Where it goes.** Not on `/objects`, which the assisted planner acts on:
 that topic is as it was, the arm camera's things only. A new topic,
 `/objects/vicinity` (the same `SceneObjects`), carries every thing at its
-best-known place, rough or exact. **Nothing reads it yet**: not the
-radar, not the sound node, not the ARM VIEW. Each 5 s the log
+best-known place, rough or exact. Nothing read it at first. **Since
+2026-11-18 the sound node does** (D-073): a thing `/objects` has not
+placed takes its rough place from here, which pans its sound and puts it
+on the radar and the sound finder (they draw what is heard), but never
+makes it louder for the tool coming near. The ARM VIEW and the planner
+do not read it. Each 5 s the log
 (`/tmp/arm_station_tag_objects.log`) says, per thing, which camera placed
 it, `(nominal place)` for a fixed camera, and `/objects/vicinity only`
 when it is not on `/objects`; at the start, one line per fixed camera:

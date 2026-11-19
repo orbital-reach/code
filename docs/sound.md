@@ -691,6 +691,11 @@ are just faint)". Simulation first.
 - **Left or right by where it is** (D-064): one on the arm's left plays
   more from the left speaker, one ahead or behind from both, as the arm
   faces over the table (section 10). A card's sound plays from both.
+- **Seen only by a corner or the overhead camera** (the real arm, D-073):
+  its sound pans by the rough place that camera gives it
+  (`/objects/vicinity`, up to about half a metre out), and stays faint,
+  never the nearest, until the arm camera places it. A rough place says
+  which side, not how near.
 
 ### How to try it on the screen arm
 

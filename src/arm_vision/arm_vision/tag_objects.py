@@ -50,8 +50,9 @@ it is as it was before the fixed cameras had places. /objects/vicinity
 carries every thing at its best-known place, however rough, in the same
 message: a thing seen only by a fixed camera is there and not on
 /objects, and one a fixed camera has watched carried off is at its new
-rough place there while /objects still has its old exact one. Nothing
-reads /objects/vicinity yet.
+rough place there while /objects still has its old exact one. The sound
+node reads /objects/vicinity for what /objects has not placed, to pan its
+sound (D-073); the planner does not.
 
 **WHAT A THING IS.** One with a box (tags.yaml's box_mm, or a teacher's 3D
 model) is an `object`, which can be picked up, drawn as its model when it

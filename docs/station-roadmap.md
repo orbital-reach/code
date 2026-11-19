@@ -2964,7 +2964,8 @@ holds a button to go along it. In the simulation first. `docs/assisted-mode.md`.
   built instead, D-070: each fixed camera has a rough place from where it
   hangs, its things on `/objects/vicinity` only, and the fisheye's
   calibration model (s13). Drawn pictures only; nothing reads
-  `/objects/vicinity` yet
+  `/objects/vicinity` yet. 2026-11-18: the sound node does (D-073), and
+  the corner-camera section below has what follows
 
 ## Block coding · `BUILT 2026-10-28` (D-050)
 
@@ -3608,6 +3609,24 @@ listening check and the evidence.
 - [x] The tick, its file, the node's mute, the station's wiring, tests (`e426948`)
 - [ ] Built into `install/` (the icon runs that)
 - [ ] Heard on the station, and on the panel's speakers once they run (`sound.md` s12, "By ear")
+
+## The corner cameras: songs from their side, places learned, go and look · `IN PROGRESS` 2026-11-18 (D-073, D-074)
+
+The operator, 2026-11-18 (`docs/corner-camera-direction-handoff.md`, in
+their order): a song started from the side a corner camera saw its thing
+on; each fixed camera's place learned from tags the arm camera sees with
+it; then assisted mode sending the arm to look at a thing only a fixed
+camera has seen, so the arm camera can place it. Real arm only: on the
+screen arm every thing is on `/objects` already.
+
+- [x] The ceiling at 0.787 m and the corners within 0.18 m (`b88b14f`), and
+  arm_vision's tests set to them (`9445c21`)
+- [x] Songs panned by a rough place, which never makes them louder (D-073):
+  offscreen-tested
+- [ ] D-073 built into `install/`, and heard on the real arm
+- [ ] A fixed camera's place learned from the arm camera (D-074): being built
+- [ ] Assisted mode's "go and look" at a rough place: not started; changes
+  D-070's rule that the planner reads only `/objects`, so it needs a decision first
 
 ## Open questions, not blocking P0/P1
 

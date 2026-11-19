@@ -296,7 +296,9 @@ with nothing in the station knowing. `test_sound.py` holds the node,
 
 **The same node plays the tagged objects' sounds** (D-062). It hears
 `/cameras/<id>/tags` from every camera (a tag seen once is heard), reads
-where each is from `/objects` by `tag_id`, and where the arm's tool is from
+where each is from `/objects` by `tag_id` (and, for a thing `/objects` has
+not placed, roughly from `/objects/vicinity`, which pans its sound but
+gives it no distance, D-073), and where the arm's tool is from
 tf (`tcp` in `base_link`); which objects have a sound it reads straight from
 their `object.json` files (section 6). The GUI says three things: which
 card a scan has open (latched, `-1` once it closes, sent again at every

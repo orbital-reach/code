@@ -4474,14 +4474,53 @@ ignores DDC/CI (then a plug, by `panel.toml` alone); the host route on
 `eno1` misbehaving beside the adapter (then a subnet of the panel's own).
 
 ### D-073 · A corner camera's rough place pans an object's song, and never makes it louder
-*2026-11-18. STUB: being built (`docs/corner-camera-direction-handoff.md`, part 1).*
+*2026-11-18. Built and tested offscreen; not yet heard on the real arm. `docs/sound.md` s9, `docs/corner-camera-direction-handoff.md` part 1.*
 
 The operator, 2026-11-18: when a corner camera sees an object's tag, its
 song should start from roughly the right direction. The sound node took
 places only from `/objects`, which a fixed camera never feeds (D-070), so
 such a song played from the middle until the arm camera found it. This is
 D-070's "Would change if the radar or the sound wants the rough places".
-Full entry to follow with the change.
+
+- **The sound node reads `/objects/vicinity` too.** A tag the last
+  `/objects` did not carry takes its place from the vicinity, marked
+  rough; one on `/objects` keeps its exact place whatever the vicinity
+  says. Whichever last placed a thing, its place is kept until a mission
+  opens or closes, as before.
+- **A rough place pans, and gives no distance.** On the floor the
+  camera's place alone may put it 0.36 to 0.67 m out (`fiducial-tags.md`
+  s13), which says roughly which side, not how near. The thing stays
+  faint, is never the nearest, and the static does not thin for it. Once
+  the arm camera places it, it is on `/objects` and distance counts again.
+- **The radar and the sound finder draw it at its rough place**, through
+  `/station/sound/heard` as it is: they draw what is heard (D-064).
+- On the screen arm nothing publishes `/objects/vicinity` (`sim_objects`
+  puts every thing on `/objects`), so nothing changes there.
+
+**Rejected:** the vicinity first, though it holds the best-known place:
+a corner camera that wrongly judges a thing moved (D-070's rule) would
+send an exact place up to half a metre off. The cost: a thing a corner
+camera watched carried off sounds from where the arm camera last saw it
+until `/objects` drops it (`keep_s`, 300 s). A rough place counting for
+loudness: an arm brought to the wrong spot would hear "nearly there". A
+`rough` field in `HeardObject`, so the radar draws a rough blip apart:
+an interface change nobody asked for.
+
+**Evidence:** `test_object_sounds.py`, two new tests: the rule (a rough
+place keeps its pan, loses its distance, and an exact one further off is
+then the nearest), and through the node (the middle, rough on the left,
+exact, rough on the right, reset). Three negative controls on a copy,
+each caught: the distance kept for a rough place (2 failed), the
+vicinity over `/objects` (1), a tag left rough after `/objects` placed it
+(1). From `src/` on a private domain: arm_station 3197 passed, 1
+skipped; arm_vision 152 passed, 1 skipped (part 3's unfinished
+`camera_place.py` in the tree, its own lint fixed).
+
+**Would be overturned by:** songs heard from the wrong side (then the
+camera's place is wrong: D-070's entry, or D-074's learned place); a
+thing carried off sounding from where it was for too long (then the
+vicinity first when a fixed camera says it moved); rough blips on the
+radar misleading the students (then the field above, and a ring drawn).
 
 ### D-074 · A fixed camera learns its own place from tags the arm camera sees with it
 *2026-11-18. STUB: being built (`docs/corner-camera-direction-handoff.md`, part 3).*
