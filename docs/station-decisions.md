@@ -4451,3 +4451,13 @@ found and fixed a zombie that would have stopped the power-off for ever.
 power off (then a polkit rule, or a system service); a monitor that
 ignores DDC/CI (then a plug, by `panel.toml` alone); the host route on
 `eno1` misbehaving beside the adapter (then a subnet of the panel's own).
+
+### D-073 · A corner camera's rough place pans an object's song, and never makes it louder
+*2026-11-18. STUB: being built (`docs/corner-camera-direction-handoff.md`, part 1).*
+
+The operator, 2026-11-18: when a corner camera sees an object's tag, its
+song should start from roughly the right direction. The sound node took
+places only from `/objects`, which a fixed camera never feeds (D-070), so
+such a song played from the middle until the arm camera found it. This is
+D-070's "Would change if the radar or the sound wants the rough places".
+Full entry to follow with the change.
