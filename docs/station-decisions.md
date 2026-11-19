@@ -4579,3 +4579,14 @@ there, an alert offers to fly by hand or to look around, again as often
 as asked. A rough place only aims the camera, never a grab. This changes
 D-070's "/objects stays the arm camera's" for the planner on purpose.
 Full entry to follow with the change.
+
+### D-076 · HOME goes up, across no lower than both ends, and down into HOME
+*2026-11-18. STUB: being built.*
+
+The user: "when homing i want to minimize the risk of hitting objects and
+decor that might be in the enclosure", and, not knowing how tall they get:
+"i dont care what you have to do to home as long as it doesnt break".
+HOME will lift the tool straight up first, cross no lower than the lower of
+its two lifted ends, and come straight down into HOME; a start on PARK's
+line goes back along it, as TURN ARM ON's move does today. Full entry to
+follow with the change.
