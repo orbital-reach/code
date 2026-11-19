@@ -862,6 +862,11 @@ place, with its error grown by the place's: `error_m + distance x
 tan(error_deg)`. With the file's 0.10 m and 20 degrees for a corner and
 0.15 m and 15 degrees for the overhead camera, a thing on the floor comes
 out 0.4 to 0.6 m off (`test_the_shipped_places_leave_a_thing_on_the_floor_about_half_a_metre_out`).
+**2026-11-18**: a corner's 0.18 m since then, under the 0.787 m ceiling
+(s11), computed with `reach_error`: a thing on the floor comes out 0.36 m
+off straight under the overhead camera and 0.41 m in a floor corner, and
+0.47 m straight under a corner camera and 0.67 m in the floor corner
+across from it. The test holds the nearest at 0.35 to 0.6 m.
 A rough place outside the walls is moved inside them, standing on the
 floor at the lowest.
 
@@ -873,8 +878,8 @@ radar, not the sound node, not the ARM VIEW. Each 5 s the log
 (`/tmp/arm_station_tag_objects.log`) says, per thing, which camera placed
 it, `(nominal place)` for a fixed camera, and `/objects/vicinity only`
 when it is not on `/objects`; at the start, one line per fixed camera:
-"taken to be at the back-left ceiling corner (...), within 100 mm and
-20 deg".
+"taken to be at the back-left ceiling corner (...), within 180 mm and
+20 deg" (100 mm until 2026-11-18).
 
 **Rough, then exact.** The arm camera's measurement wins when it sees the
 thing. After that a fixed camera's rougher sighting replaces it only
