@@ -4569,3 +4569,13 @@ lens calibration error that every spot shares); learning too slowly in a
 session (then keep it across restarts, with the moved rule as the guard);
 a bumped camera not caught, or a still one taken to have moved (then
 `GATE_SIGMAS` or `MOVED_AFTER`).
+
+### D-075 · Assisted mode goes to look for a thing only a fixed camera has seen
+*2026-11-18. STUB: being built (`docs/corner-camera-direction-handoff.md`, part 4).*
+
+The operator, 2026-11-18: a step to a thing only a corner camera has seen
+sends the arm to look for it with the arm camera first; if it is not
+there, an alert offers to fly by hand or to look around, again as often
+as asked. A rough place only aims the camera, never a grab. This changes
+D-070's "/objects stays the arm camera's" for the planner on purpose.
+Full entry to follow with the change.
