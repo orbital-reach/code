@@ -160,6 +160,11 @@ RESTORE_GLYPH = '\u21f2'
 FLIP_GLYPH = '\u21c5'
 FLIP_TIP = 'Flip this picture upside down'
 FLIP_BACK_TIP = 'Show this picture the usual way up'
+# Cameras whose tile opens already flipped (the operator, 2026-11-18): the
+# real wrist camera is mounted upside down, so its picture is wanted turned
+# over every time. The button still turns it back. Only the real one: the
+# twin's sim_wrist is drawn the right way up already.
+FLIPPED_AT_START = frozenset({'wrist'})
 # The radar's tiles (radar/node.py's VIEWS for its RADAR picture) carry a
 # RESET (2026-11-10, the operator's ask): it forgets every object seen,
 # as opening a mission does. One still in a camera's view comes back at once.
@@ -278,6 +283,9 @@ class CameraTile(QFrame):
         self.flip_button.setFixedSize(26, 22)
         self.flip_button.setToolTip(FLIP_TIP)
         self.flip_button.clicked.connect(lambda: self.set_flipped(not self._flipped))
+        if camera.id in FLIPPED_AT_START:
+            self._flipped = True
+            self.flip_button.setToolTip(FLIP_BACK_TIP)
 
         footer = QHBoxLayout()
         footer.setContentsMargins(0, 0, 0, 0)
@@ -316,7 +324,8 @@ class CameraTile(QFrame):
 
         The flag lives on the tile, so it survives a tile moving between the
         grid and the strip, and a swap. It does not survive a restart: the
-        station does not remember it anywhere.
+        station does not remember it anywhere, and each tile opens the way
+        FLIPPED_AT_START says.
         """
         self._flipped = bool(flipped)
         self.flip_button.setToolTip(FLIP_BACK_TIP if self._flipped else FLIP_TIP)

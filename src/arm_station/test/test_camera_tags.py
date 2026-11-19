@@ -179,6 +179,9 @@ def test_a_missing_catalog_costs_only_the_names(tmp_path):
 @pytest.fixture
 def tile(qapp):
     tile = CameraTile(reg.Camera(id='wrist', label='Wrist'))
+    # The wrist opens flipped (FLIPPED_AT_START); these tests place boxes
+    # by the picture's own pixels, so they start it the usual way up.
+    tile.set_flipped(False)
     tile._clock = Clock()
     # Wider than the picture, so it is centred with room each side and a
     # tap test that forgot that offset would miss.

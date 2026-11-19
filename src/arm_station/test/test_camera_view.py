@@ -308,6 +308,18 @@ def test_a_fresh_tile_is_not_flipped(qapp):
     assert CameraTile(camera('overhead')).flipped is False
 
 
+def test_the_wrist_camera_opens_flipped_and_flips_back(qapp):
+    tile = CameraTile(camera('wrist'))
+    assert tile.flipped is True
+    assert tile.flip_button.toolTip() == 'Show this picture the usual way up'
+    tile.flip_button.click()
+    assert tile.flipped is False
+
+
+def test_the_sim_wrist_camera_opens_the_usual_way_up(qapp):
+    assert CameraTile(camera('sim_wrist')).flipped is False
+
+
 def test_the_flip_button_turns_the_picture_over(qapp):
     tile = CameraTile(camera('overhead'))
     tile.set_frame(red_over_blue())
