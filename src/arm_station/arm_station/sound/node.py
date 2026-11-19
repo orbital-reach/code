@@ -42,6 +42,12 @@ it. sound/volume.py says how a position becomes a gain. The node starts at
 the level kept in ~/.config/arm_station/volume, then follows the topic.
 What /station/sound/heard says an object sounds like is before the volume,
 so the radar draws the same at any setting.
+
+**Options can mute the music (2026-11-18)**, every song and nothing else:
+/station/sound/music_muted (latched). The song keeps playing at no level,
+so unmuting brings it back where it has got to rather than from its start.
+The node starts muted or not as ~/.config/arm_station/music_mute says, as
+it starts at the kept volume, then follows the topic.
 """
 
 import time
@@ -90,6 +96,8 @@ OBJECTS_TOPIC = '/objects'
 HEARD_TOPIC = '/station/sound/heard'
 # The CONTROLS panel's Volume slider, latched (sound/volume.py).
 VOLUME_TOPIC = volume.TOPIC
+# Options' "Mute the background music", latched: true is muted.
+MUSIC_MUTED_TOPIC = '/station/sound/music_muted'
 # Every other tick: five a second, enough for a radar's blips.
 HEARD_EVERY_TICKS = 2
 NO_CARD = -1
@@ -138,14 +146,18 @@ def heard_cameras(cameras) -> list:
 class SoundNode(Node):
 
     def __init__(self, music=None, voice=None, root=None, objects=None,
-                 cameras=None, arm=None, level=None):
+                 cameras=None, arm=None, level=None, music_muted=None):
         """`music`, `voice` and `objects` replace the real players and voice;
         the tests' record instead of making a sound. `root` is the data
         folder; `cameras`, camera ids whose tags are heard (the camera list's
         when None); `arm`, a function giving the tool's (x, y, z) or None
         (tf when None); `level`, the Volume slider's level to start at (the
-        one kept in ~/.config/arm_station/volume when None)."""
+        one kept in ~/.config/arm_station/volume when None); `music_muted`,
+        whether the music starts muted (~/.config/arm_station/music_mute's
+        word when None)."""
         super().__init__('sound')
+        self._music_muted = (library.read_music_muted() if music_muted is None
+                             else bool(music_muted))
         self._master_level = volume.clamp(volume.read_level() if level is None else level)
         self._master = volume.gain(self._master_level)
         self._master_moved = None       # when the slider last moved, for the log
@@ -168,7 +180,8 @@ class SoundNode(Node):
         self._music = music if music is not None else self._open_music()
         self._loudest = 0.0     # the loudest object sound playing, for the music's dip
         if self._music is not None:
-            self._music.set_volume(round(self._level * self._master, 4))
+            self._music.set_volume(
+                0.0 if self._music_muted else round(self._level * self._master, 4))
         self._voice = voice if voice is not None else self._open_voice()
         self._report(state.READY if self._voice is not None else state.NO_VOICE)
 
@@ -176,7 +189,10 @@ class SoundNode(Node):
         self.create_subscription(String, SAY_TOPIC, self._on_say, REQUEST)
         self.create_subscription(Empty, STOP_TOPIC, self._on_stop, REQUEST)
         self.create_subscription(Float32, VOLUME_TOPIC, self._on_volume, LATCHED)
+        self.create_subscription(Bool, MUSIC_MUTED_TOPIC, self._on_music_muted, LATCHED)
         self.get_logger().info(f'volume: {self._volume_text()}')
+        if self._music_muted:
+            self.get_logger().info('music: muted in Options')
         self._start_objects(objects, cameras, arm)
         self.create_timer(TICK_S, self._tick)
 
@@ -350,8 +366,8 @@ class SoundNode(Node):
             # Under a near object's sound too, by how loud it plays (2026-11-10).
             wanted = round(object_sounds.music_under(
                 self._level, self._duck, self._loudest, self._rules.near), 3)
-        # The station's volume on top (sound/volume.py).
-        wanted = round(wanted * self._master, 4)
+        # The station's volume on top (sound/volume.py), and Options' mute.
+        wanted = 0.0 if self._music_muted else round(wanted * self._master, 4)
         if wanted != self._music.volume:
             self._music.set_volume(wanted)
 
@@ -418,6 +434,12 @@ class SoundNode(Node):
             self._voice.set_gain(self._voice_share())
         self._level_music()
         # The objects' sounds take it on the next tick, a tenth of a second.
+
+    def _on_music_muted(self, msg) -> None:
+        """Options muted the music, or let it play: the song carries on either way."""
+        self._music_muted = bool(msg.data)
+        self.get_logger().info('music: ' + ('muted in Options' if msg.data else 'unmuted'))
+        self._level_music()
 
     # --- requests ----------------------------------------------------------
 

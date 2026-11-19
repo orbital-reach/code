@@ -427,7 +427,8 @@ def node(ros, store, tmp_path):
     arm = {'at': (0.2, 0.0, 0.5)}
     objects = FakeObjects()
     n = SoundNode(music=FakeMusic(), voice=FakeVoice(), root=store.root, objects=objects,
-                  cameras=['sim_overhead', 'wrist'], arm=lambda: arm['at'], level=1.0)
+                  cameras=['sim_overhead', 'wrist'], arm=lambda: arm['at'], level=1.0,
+                  music_muted=False)
     n.test_arm, n.test_objects = arm, objects
     yield n
     n.stop()

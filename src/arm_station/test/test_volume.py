@@ -226,6 +226,7 @@ def made(ros, tmp_path):
 
     def build(level=1.0, **kwargs):
         kwargs.setdefault('voice', FakeVoice())
+        kwargs.setdefault('music_muted', False)        # never the real ~/.config's
         n = SoundNode(music=FakeMusic(), objects=FakeObjects(), root=tmp_path / 'data',
                       cameras=[], arm=lambda: None, level=level, **kwargs)
         built.append(n)

@@ -589,8 +589,10 @@ def ros():
 @pytest.fixture
 def node(ros, tmp_path):
     from arm_station.sound.node import SoundNode
-    # level: the station's normal levels, never the real ~/.config's volume.
-    n = SoundNode(music=FakeMusic(), voice=FakeVoice(), root=tmp_path / 'data', level=1.0)
+    # level and music_muted: the station's normal levels, never the real
+    # ~/.config's volume or music mute.
+    n = SoundNode(music=FakeMusic(), voice=FakeVoice(), root=tmp_path / 'data', level=1.0,
+                  music_muted=False)
     yield n
     n.stop()
     n.destroy_node()
@@ -603,7 +605,7 @@ def test_a_node_with_a_voice_is_ready(node):
 def test_a_node_without_a_voice_says_so(ros, tmp_path, monkeypatch):
     from arm_station.sound.node import SoundNode
     monkeypatch.setattr(SoundNode, '_open_voice', lambda self: None)
-    n = SoundNode(music=FakeMusic(), root=tmp_path, level=1.0)
+    n = SoundNode(music=FakeMusic(), root=tmp_path, level=1.0, music_muted=False)
     try:
         assert n._state == state.NO_VOICE
         n._on_say(String(data='hello'))

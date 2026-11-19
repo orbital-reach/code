@@ -125,6 +125,12 @@ CLEAR_SCORES_TEXT = 'Clear the Exploration Descent high scores'
 # The teachers' window for things with printed tags on them (D-052).
 OBJECTS_TEXT = 'Objects and tags...'
 SCORES_CLEARED_TEXT = 'The Exploration Descent high scores were cleared.'
+# The music (D-033, amended 2026-11-18): every song, in a mission and
+# between them, on unless a grown-up mutes it here.
+MUSIC_MUTE_TEXT = 'Mute the background music'
+MUSIC_MUTED_TEXT = 'The background music is muted. Untick it in Options to hear it.'
+MUSIC_ON_TEXT = 'The background music is on.'
+MUSIC_MUTE_FAILED_TEMPLATE = 'The background music could not be changed ({error}).'
 # The objects' sounds (D-062): on unless a grown-up mutes them here.
 OBJECT_SOUNDS_MUTE_TEXT = "Mute the objects' sounds"
 OBJECT_SOUNDS_MUTED_TEXT = "The objects' sounds are muted. Untick it in Options to hear them."
@@ -195,6 +201,8 @@ class MissionView(QWidget):
     edit_requested = pyqtSignal(object)
     # The song for between missions was changed in Options (D-033).
     idle_music_changed = pyqtSignal()
+    # Options muted every song, or let them play again (2026-11-18).
+    music_muted_changed = pyqtSignal(bool)
     # Options muted the objects' sounds, or let them play again (D-062).
     objects_muted_changed = pyqtSignal(bool)
     # Options switched the arm's stop on a hard hit on or off: True is on.
@@ -290,7 +298,12 @@ class MissionView(QWidget):
         self.clear_scores_action.triggered.connect(self.clear_lander_scores)
         self.objects_action = self.options_menu.addAction(OBJECTS_TEXT)
         self.objects_action.triggered.connect(self.request_objects)
-        # Off unless a grown-up ticks it (D-062), and the tick is kept.
+        # The music's mute and the objects': each off unless a grown-up
+        # ticks it (D-033 amended, D-062), and each tick is kept.
+        self.music_mute_action = self.options_menu.addAction(MUSIC_MUTE_TEXT)
+        self.music_mute_action.setCheckable(True)
+        self.music_mute_action.setChecked(library.read_music_muted())
+        self.music_mute_action.triggered.connect(self.set_music_muted)
         self.objects_mute_action = self.options_menu.addAction(OBJECT_SOUNDS_MUTE_TEXT)
         self.objects_mute_action.setCheckable(True)
         self.objects_mute_action.setChecked(object_sounds.read_muted())
@@ -723,6 +736,22 @@ class MissionView(QWidget):
     def lander_board(self):
         """The game's board, in the same data folder as the missions."""
         return LanderBoard(self._store.root if self._store is not None else None)
+
+    def set_music_muted(self, muted: bool) -> None:
+        """Mute every song, or let them play (D-033, amended 2026-11-18). Asks for the PIN."""
+        muted = bool(muted)
+        if not pin_dialog.require(self, 'change the background music'):
+            self.music_mute_action.setChecked(not muted)         # the tick goes back
+            return
+        try:
+            library.save_music_muted(muted)
+        except OSError as error:
+            self.music_mute_action.setChecked(not muted)
+            self._show_undo(None, MUSIC_MUTE_FAILED_TEMPLATE.format(error=error.strerror))
+            return
+        self.music_mute_action.setChecked(muted)
+        self._show_undo(None, MUSIC_MUTED_TEXT if muted else MUSIC_ON_TEXT)
+        self.music_muted_changed.emit(muted)
 
     def set_objects_muted(self, muted: bool) -> None:
         """Mute every object's sound, or let them play (D-062). Asks for the PIN."""

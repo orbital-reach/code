@@ -45,8 +45,9 @@ from arm_station.health.assessment import Finding
 from arm_station.lights.node import POWER_TOPIC, scene_from, SCENE_TOPIC, STATE_TOPIC
 from arm_station.ros import object_markers
 from arm_station.ros.starfield import STARFIELD_TOPIC, starfield_markers
-from arm_station.sound.node import (MUSIC_TOPIC, NO_CARD, OBJECT_CARD_TOPIC,
-                                    OBJECTS_MUTED_TOPIC, OBJECTS_RESET_TOPIC, SAY_TOPIC,
+from arm_station.sound.node import (MUSIC_MUTED_TOPIC, MUSIC_TOPIC, NO_CARD,
+                                    OBJECT_CARD_TOPIC, OBJECTS_MUTED_TOPIC,
+                                    OBJECTS_RESET_TOPIC, SAY_TOPIC,
                                     STATE_TOPIC as SOUND_STATE_TOPIC,
                                     STOP_TOPIC as SOUND_STOP_TOPIC,
                                     VOLUME_TOPIC as SOUND_VOLUME_TOPIC)
@@ -400,6 +401,8 @@ class StationBridge(QObject):
         # The CONTROLS panel's Volume slider (2026-11-11), LATCHED like the
         # song: it is state, and a restarted sound node must find it.
         self._volume_pub = self._node.create_publisher(Float32, SOUND_VOLUME_TOPIC, LATCHED)
+        # Options' mute for the music (2026-11-18), LATCHED for the same reason.
+        self._music_muted_pub = self._node.create_publisher(Bool, MUSIC_MUTED_TOPIC, LATCHED)
         self._attention_pub = self._node.create_publisher(Bool, ATTENTION_TOPIC, LATCHED)
         # The objects' sounds (D-062): which card is open and whether Options
         # muted them are state, LATCHED; a mission opening or closing is a
@@ -769,6 +772,12 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._music_pub.publish(String(data=str(path)))
+
+    def publish_music_muted(self, muted: bool) -> None:
+        """Options' switch: every song silent, or playing (D-033, amended 2026-11-18)."""
+        if self._node is None:
+            return
+        self._music_muted_pub.publish(Bool(data=bool(muted)))
 
     def publish_volume(self, level: float) -> None:
         """The Volume slider's level, 0 silent to 1 the station's normal levels."""

@@ -514,6 +514,8 @@ def main(argv=None) -> int:
         missions.mission_completed.connect(sound.mission_completed)
         missions.mission_closed.connect(sound.mission_closed)
         missions.select_view.idle_music_changed.connect(sound.idle_changed)
+        # Options' mute for every song (2026-11-18), latched like the song.
+        missions.select_view.music_muted_changed.connect(bridge.publish_music_muted)
         missions.speak_requested.connect(bridge.request_speech)
         missions.stop_speaking_requested.connect(bridge.request_speech_stop)
         bridge.sound_state_changed.connect(missions.set_sound_state)
@@ -548,6 +550,7 @@ def main(argv=None) -> int:
         bridge.publish_assist_plan(shell.cameras_view.waypoints.list.items)
         lighting.station_started()
         sound.station_started()
+        bridge.publish_music_muted(sound_library.read_music_muted())
         bridge.publish_objects_muted(object_sounds.read_muted())
         bridge.publish_contact_stop(contact_stop.read_stop_on())
         # Never kept: every start says phrases only, over anything latched.

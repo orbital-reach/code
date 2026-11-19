@@ -5,6 +5,7 @@ teacher's file in; the sound node uses `playable` to refuse anything else.
 
     ${ARM_STATION_DATA:-$HOME/.local/share/arm_station}/music/   songs for between missions
     ~/.config/arm_station/idle_music                             which one plays, by file name
+    ~/.config/arm_station/music_mute                             `muted`, or `on` (2026-11-18)
 
 **A song is checked by its first bytes as well as its name.** A renamed PDF
 or a phone's DRM file would be taken in happily on its name alone, and the
@@ -31,6 +32,11 @@ MAX_SONG_BYTES = 50 * 1024 * 1024
 FILE_FILTER = 'Music ({})'.format(' '.join(f'*{e}' for e in model.MUSIC_EXTENSIONS))
 
 IDLE_FILE = 'idle_music'
+# Options' "Mute the background music" (D-033, amended 2026-11-18): every
+# song, in a mission, on its finished page and between missions. The
+# objects' sounds and the voice have their own switches.
+MUTE_FILE = 'music_mute'
+MUTED = 'muted'
 
 
 class SongError(ValueError):
@@ -136,6 +142,30 @@ def save_idle_choice(name, config_home=None) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + '.tmp')
     temp.write_text((name or '') + '\n', encoding='utf-8')
+    os.replace(temp, path)
+    return path
+
+
+def mute_file(config_home=None) -> Path:
+    base = config_home or os.environ.get('XDG_CONFIG_HOME') \
+        or str(Path.home() / '.config')
+    return Path(base) / 'arm_station' / MUTE_FILE
+
+
+def read_music_muted(config_home=None) -> bool:
+    """Whether Options has muted the music. No file, or one that makes no sense: not muted."""
+    try:
+        return mute_file(config_home).read_text(encoding='utf-8').split()[:1] == [MUTED]
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def save_music_muted(muted: bool, config_home=None) -> Path:
+    """Keep the music's mute, written by rename so a reader never sees it half written."""
+    path = mute_file(config_home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + '.tmp')
+    temp.write_text((MUTED if muted else 'on') + '\n', encoding='utf-8')
     os.replace(temp, path)
     return path
 
