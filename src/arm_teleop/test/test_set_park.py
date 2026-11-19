@@ -33,7 +33,9 @@ import yaml
 HERE = [PARK[0] + 0.3] + PARK[1:]
 # Found by search 2026-10-13: at rest its lowest corner is 51 mm up, but the
 # straight line from HOME swings 37 mm below that and below 10 mm.
-TOO_LOW = [1.648, 1.51, 2.497, 0.897, -1.415, 3.084]
+# joint6 turned half a turn (3.084 - pi) on 2026-11-18, for its -135 .. +45
+# limit; the two asserts in the test below still hold it to the same job.
+TOO_LOW = [1.648, 1.51, 2.497, 0.897, -1.415, -0.0576]
 
 
 @pytest.fixture(scope='module')

@@ -3534,6 +3534,68 @@ picture drawn with QPainter and no graphics card, 6,080 triangles in
 10.5 ms a frame and 12,160 in 21.3 ms (`lite/tools/draw_bench.py`,
 `docs/station-lite.md` s6). Nothing has run on Windows.
 
+## One window on each monitor · `BUILT 2026-11-16`, opened from the icon
+
+The user plugged in a second monitor, as the finished station will have,
+and asked for the cameras on one and the ARM VIEW and missions on the
+other. With two monitors (or more), the station now opens the cameras
+window maximized on the leftmost and the operations window maximized on
+the next, as GNOME's Displays settings arrange them. With one monitor
+nothing changes: both windows at 1280x800, where the desktop puts them.
+`layout = "single_window"` in `station.toml` is untouched. Monitors are
+read once, at the start: one plugged in later moves nothing.
+
+Evidence: `test_shell.py` 15 passed, 8 of them new, and a scratch copy
+failed them without the left-to-right sort (4), without the maximize (2)
+and with the maximize asked before the window is on screen (1). On the
+OptiPlex's two monitors, two probe windows through the same code each
+came up maximized on its own monitor (`station-gui-testing.md` s4,
+"Lessons from two monitors", which has why the maximize waits).
+
+- [x] `ui/shell.py`'s `screens_for` and `show_maximized_on`, and tests
+- [x] Built into `install/` (`log/build_2026-11-16_15-12-53`, copy mode,
+  as found; `diff -rq` against `src/` then empty). The same build installed
+  the Custom missions tab (`94df8af`) and "Exploration Descent"
+  (`aa0f89e`), committed and not built until then. A station already open
+  runs the old code until it is closed and opened again
+- [x] Opened from the icon on the two monitors (2026-11-16 15:16): each
+  window maximized on its own (`xwininfo`); the user, "seemed to work
+  right". Something "cutoff on the new monitor" the user then fixed,
+  with nothing changed on the computer; what it was is not known
+  (`station-gui-testing.md` s4, "Lessons from two monitors")
+- [ ] The ARM VIEW's RViz filling the maximized window: that start was
+  looked at on WELCOME only
+- [ ] The small tiles under the cameras grid cut their names ("left
+  corner - STA" for "Back-left corner - STANDBY"), seen 2026-11-16 in the
+  maximized 1854 px window. Whether they did at 1280x800 was not checked
+- [ ] Which monitor the cameras go on, if the trailer's desk wants the
+  other way round: today it is swapped in GNOME's Displays settings, not
+  by the station
+
+## Six cameras on two USB connections · `BUILT 2026-11-16` (D-071), run on the arm, not yet from the icon
+
+The six real cameras did not all fit on the camera Pi: each mode of each
+camera reserves a fixed share of a USB 2.0 connection (`camera-pipeline.md`
+s7, "What fits"). Now the four corners run on the Pi at 1024x576
+(`b46c5f4`), and the overhead and the wrist on the arm's Jetson's hub,
+relayed to the station by `arm_hardware`'s `jetson_cameras` (`94d0632`).
+
+- [x] The corners at 1024x576 on the Pi: all four published within 12 s of
+  the service's restart, none dropped in the 2.5 minutes after (its
+  journal); `test_camera_registry.py` holds the size
+- [x] The relay, started by hand the way `run_station.sh` starts it: both
+  cameras streaming 2 s later, all six at the station with no `camera_info`
+  gap over 0.07 s in 15 s (a listen-only probe); `test_jetson_cameras.py`,
+  `test_camera_launch.py`, `test_station_launcher.py`
+- [x] The Pi's service starts only the corners since `94d0632`
+  (`running 4 camera(s)` in its journal)
+- [ ] Started by the station itself: needs the station restarted, which it
+  was not through any of this
+- [ ] The corners and the wrist at 18 frames a second, not 30: three
+  cameras read have `exposure_dynamic_framerate` 1 (s6a's trap); nothing
+  changed, the operator to say first
+- [ ] Not yet seen: the relay with the arm switched off and on again
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

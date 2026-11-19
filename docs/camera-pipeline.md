@@ -17,6 +17,13 @@
 > over the RAW transport (a scaffold); **section 11 does it over the MJPEG
 > pass-through this document is built around, and supersedes it.** Section 5c
 > (recovery) remains untested, as does anything above two cameras.
+>
+> **2026-11-16: six at once were tried** (s7, "Six at once", EMPIRICAL): on
+> one USB connection about four stream at a time, never six; on two (the
+> camera Pi and the arm's Jetson), with the corners at 1024x576, all six ran
+> (s7, "What fits"). The "above two cameras" lines here are out of date.
+> 5a's `quirks=128` note had it backwards for MJPEG (corrected there, from
+> the kernel's source).
 
 *Written 2026-09-22, from the design discussion that produced D-015 and D-016.*
 
@@ -205,6 +212,15 @@ declared maximum. **YUYV's declared maximum IS its actual size**, so this does n
 for uncompressed capture. If two YUYV streams will not co-exist, that is a finding
 about raw capture rather than a bug to work around — and one more argument for
 section 2.
+
+**Corrected 2026-11-16: the reverse.** In `uvc_fixup_video_ctrl`
+(`drivers/media/usb/uvc/uvc_video.c`, read at the kernel's `v6.8` tag and on
+`master`; the camera Pi runs Ubuntu's `6.8.0-1068-raspi`, whose own patches
+were not read), the quirk's block runs only under
+`!(format->flags & UVC_FMT_FLAG_COMPRESSED)`, and it recomputes the payload
+size from width x height x bits per pixel: **uncompressed formats only**. For
+MJPEG, this pipeline's format, `quirks=128` changes nothing. The paragraph
+above and the next one are left as written, and neither fix has been tried.
 
 The standard fix tells the driver to compute realistic bandwidth for compressed
 formats:
@@ -455,7 +471,7 @@ needed anyway for the tags; with a lens this wide, whether OpenCV's usual
 five-coefficient model fits it is open.
 
 **What follows for the software** (built 2026-11-05): each corner camera runs
-at 1920x1080 from its own `image_width` and `image_height` in `cameras.yaml`,
+at 1920x1080 (1280x720 since 2026-11-16: "Six at once", below) from its own `image_width` and `image_height` in `cameras.yaml`,
 which beat the launch's one size (`cameras.launch.py`'s `camera_options`).
 Without that, the Pi's `ros.env` gives it 1600x1200, which it does not
 have (above). A size misspelled in both names is ignored rather than
@@ -467,7 +483,138 @@ At 2400 bytes each, two of these fit and a third does not, by that
 arithmetic alone (it leaves out protocol overhead, and the Arducams'
 reservation was never read). If they fail together with `No space left on
 device`, s5a's `quirks=128` is the first thing to try. Six cameras have never
-streamed at once here.
+streamed at once here. **Superseded 2026-11-16 by "Six at once", below**: they
+did not fail with `No space left on device`, and `quirks=128` does not apply to
+MJPEG (s5a's correction).
+
+### Six at once, 2026-11-16 (EMPIRICAL)
+
+All six plugged in for the first time: the ELP overhead on hub port 1 at
+1920x1080, the wrist Arducam at `ros.env`'s 1600x1200, and the four
+Innomakers at 1920x1080. **About four stream at a time, five at best, never
+six.** The others start a stream and get no frames, or lose them seconds
+later, and a waiting camera starts the moment others stop: the wrist at 02:38
+and the overhead at 02:57 (the Pi's clock, 3.5 days slow that day: it had no
+internet), each within seconds of four or five others going silent together.
+In the journal, one line per camera and try:
+
+```
+wrist: no camera_info after 45s - it has never published. Exiting so this camera alone is retried. Check the cable, and journalctl for the driver error.
+```
+
+```
+front_right: was publishing, silent for 8.0s. Exiting so this camera alone is retried.
+```
+
+**Not a cable, and not power, as far as was read.** No disconnect but the
+ones made by hand, `in0_lcrit_alarm` 0, the Pi's CPU 31-42% busy. The kernel
+was quiet through nearly every dropout. Besides six `rcu_preempt detected
+expedited stalls` lines (in pairs and singles, 02:38 to 03:12), its only
+complaints were one burst of 57 of these, all for slot 6, between 02:59:47
+and 03:01:02 (which camera slot 6 is was not found):
+
+```
+xhci_hcd 0000:01:00.0: WARN Event TRB for slot 6 ep 2 with no TDs queued?
+```
+
+and two `uvcvideo ...: Failed to resubmit video URB (-1).`, one of them at the
+service's restart. Every camera trying to stream held its alternate setting
+(`bAlternateSetting` 5, the overhead 6, read from sysfs while the wrist had
+not published for nine minutes), so **the Pi granted every reservation and
+then did not deliver them all**, where s5a expected `No space left on
+device`. sysfs's `ep_8*/wMaxPacketSize` reads `0320` and `0400` without the
+transactions-per-microframe bits, so the totals were not read.
+
+**The corners at 1280x720 did not make six fit** (`1ec0e64`, the Pi's service
+restarted on it): five came up together, three of them went silent within
+about 30 s, and over the next ten minutes every one of the six dropped out at
+least once, 9 dropouts or failed starts between 03:18:00 and 03:20:09 alone.
+A 720p frame is 93 KB to 1080p's 148 KB (above), but these modules hold the
+same alternate setting 5 at both sizes (above), which would explain it
+(inferred, not measured; the table below bears it out). Superseded the same
+day: the corners went to 1024x576, below.
+
+On the station's side the same day, with the four corners at 1080p and the
+wrist streaming (front_right going on and off): each camera is subscribed
+twice on the OptiPlex (`station_gui` and `tag_detector_<id>`), and the Pi
+sent 216 Mbps. Later, with the corners at 720p, `station_gui`'s DDS socket
+was dropping about 40 datagrams a second (s9, 2026-11-16).
+
+**Moving cameras between the Pi's own ports would not help**: all of them sit
+behind the one USB 2.0 hub inside the Pi (s5a). Not decided: what to do about
+six. The measurement points at splitting them across two USB 2.0 controllers
+(a second capture machine, or a board with two); running four or five is the
+other way. Decided the same day, below.
+
+### What fits: two connections, the corners at 1024x576 (2026-11-16, EMPIRICAL)
+
+**The reservation belongs to the mode.** The arm's Jetson has a USB 2.0
+connection of its own, and its controller, unlike the Pi's, refuses a stream
+that does not fit and names the setting it was asked for:
+
+```
+usb 1-2.3.3: Not enough bandwidth for altsetting 6
+```
+
+while GStreamer's `v4l2src` stops with `Failed to allocate required memory`
+(`Buffer pool activation failed`). With the wrist and the overhead streaming
+there, each mode of an idle corner camera was tried for a few frames, and
+`bAlternateSetting` was read from sysfs while a stream ran. All three models
+offer the same settings (`lsusb -v`): 3 is 1 x 800 bytes a microframe, 4 is
+2 x 800, 5 is 3 x 800, 6 is 3 x 1024.
+
+| Camera | Mode | Setting |
+|---|---|---|
+| Innomaker corner | 1920x1080, 1280x720, 800x600, 640x480 | 5 |
+| | 1280x960 | 4 |
+| | **1024x576** | **3** |
+| | 640x360 | 2 |
+| ELP overhead | 1920x1080, 1280x720 at 60, 1024x768, 1280x1024, 800x600 at 60 (640x480 at 120 did not start) | 6, every one |
+| Arducam wrist | 1600x1200, 1280x720 | 5 |
+| | 1920x1080 | 6 |
+| | 800x600, 640x480 | 3 |
+
+So **two cameras to a USB 2.0 connection at their usual modes**: the wrist
+with the overhead, or with a corner at 1280x720, streamed on the Jetson, and
+the third at setting 5 or 6 was refused either way. A corner at 1024x576
+beside the wrist and the overhead was accepted, and those two kept their
+frame rates (18.2 and 29.8 fps) while it ran. 1024x576 is 16:9, the whole
+view (above); on the Jetson it gave 150 frames in 6.3 s including the ssh
+login and start-up, 53 KB a frame.
+
+**The layout that runs all six** (`b46c5f4`; the Pi's service restarted on it
+at 03:58:21 on the Pi's clock): the four corners on the camera Pi at
+1024x576, setting 3 each, 3200 bytes together, and the wrist and the overhead
+on the Jetson's hub (its strip's ports 2 and 3), 5472 bytes. All four corners
+published within 12 s of the service starting, with no dropout and no kernel
+line about USB in the next 2.5 minutes. At the station, over 15 s, every
+camera's `camera_info` arrived with no gap over 0.07 s: the corners and the
+wrist at 18.2-18.3 a second, the overhead at 29.8.
+
+**The Jetson's two were a trial at first.** No ROS runs there. A scratch
+relay on the OptiPlex ran `gst-launch-1.0 v4l2src ... ! image/jpeg ! fdsink`
+over ssh with `GST_REGISTRY_UPDATE=no`, split the JPEGs, and published the
+cameras' own topics. The registry it found kept its old date, and one test's
+empty file in the Jetson's RAM disk (`/dev/shm`) was removed straight after.
+The Jetson was 81% idle with both cameras, the ssh sessions costing about a
+fifth of one core.
+
+**The station's since `94d0632` (D-071).** `arm_hardware`'s `jetson_cameras`
+does what the trial did for every camera `cameras.yaml` marks `host: jetson`,
+and `run_station.sh` starts it where the real arm is configured. Started by
+hand the way that script starts it, both cameras were streaming 2 s later,
+and all six reached the station with no `camera_info` gap over 0.07 s in
+15 s. The Pi's service, restarted on the same commit, starts only the four
+corners (`running 4 camera(s)` in its journal). The relay's log is
+`${TMPDIR:-/tmp}/arm_station_jetson_cameras.log` on the station host.
+
+**Not measured:** why the corners and the wrist give 18 frames a second and
+not 30. s6a's auto-exposure trap is the first suspect: front_left, the wrist
+and the overhead read `exposure_dynamic_framerate` 1 with auto exposure on
+(2026-11-16; the Jetson's `v4l2-ctl` calls it `exposure_auto_priority`; the
+other corners were not read), though the overhead gives 30 all the same.
+Nothing has been changed. Nor how long the six stay up beyond those minutes,
+or how the relay does when the arm is switched off and on again.
 
 ## 8. Hub notes
 
@@ -577,6 +724,71 @@ cable, before the whitelist or anything else gets a say.
   (`ssh-copy-id`, 2026-09-28). The Pi has three addresses (cable, Wi-Fi,
   Tailscale), and `known_hosts` stores each one separately, so a key accepted
   for one still gives "Host key verification failed" on another.
+
+**The OptiPlex's profile asks for 4 MB socket buffers (2026-11-16).** With the
+cameras streaming, `station_gui`'s DDS socket dropped about 40 datagrams a
+second, and two tag detectors' 1 or less (`/proc/net/udp`'s per-socket drops
+over 8 s); `RcvbufErrors`, system-wide, read 62/s and later 159/s. Every DDS
+socket had the kernel's default 208 KB (`ss -uampn`: `rb212992`): this
+profile set no size, and with `useBuiltinTransports` false there is no shared
+memory either, so every ROS message between two processes on the OptiPlex
+goes through these UDP sockets as well (about 25,000 datagrams a second in
+that day, nearly all of them local). `sendBufferSize` and `receiveBufferSize`
+of 4194304, the OptiPlex's `rmem_max` and `wmem_max`, were added to the
+`arm_lan` transport; the old file is `fastdds.xml.bak-2026-11-16` beside it.
+Checked first with a listen-only node on the station's domain: `rb8388608` on
+every DDS socket (the kernel doubles the request), 44-45 nodes discovered, and
+the overhead's frames arriving. **Not yet measured: the drops once the
+station runs on it.** Only processes started afterwards use it. The camera
+Pi's profile and its 208 KB `rmem_max` are unchanged; it dropped nothing
+(`RcvbufErrors` and `SndbufErrors` 0).
+
+### The GUI lagging under six feeds: draw-rate caps (2026-11-16)
+
+The operator, with the station flying the screen arm, the twin up and both
+windows maximized on the two monitors:
+
+```
+the gui seems to have some lag
+```
+
+Measured on the running station (6-core OptiPlex, load average 5.9 rising
+to 13.0 within the minute looked at, the box ~75% busy):
+
+- the `station` process held ~101% of one core (top, 3 s delta). Inside it,
+  per-thread `/proc` samples over 3 s: the bridge's spin thread ~75% of a
+  core, the Qt main thread ~12%. The spin thread decodes every camera JPEG
+  (D-016 puts the decode on the station). That the busy spin thread starves
+  the Qt loop through the GIL is inferred, not measured.
+- the six tag detectors read 15-40% of a core each, ~1.2 cores together, at
+  their 10 pictures a second.
+- the screen arm's twin (gzserver and its four nodes, the camera bridge
+  with them) about 0.7 of a core. No relaunch loop: one gzserver, started
+  once (the 2026-11-02 lag's cause, `flashlight.md` s9, was checked first).
+- after the arm was switched off mid-look, `ps` still said 104% for the
+  `station` process - but `ps`'s %CPU is the LIFETIME average, and nearly
+  all of that life had the six feeds. What the corner feeds alone cost was
+  not measured; the station was closed before an instantaneous sample.
+
+Three caps went in the same day (nothing yet measured with them on):
+
+- `arm_station`'s `ros/bridge.py`: CAMERA_DRAW_HZ 15 - frames over it, per
+  camera, are dropped before the JPEG decode.
+- `arm_hardware`'s `jetson_cameras`: `max_publish_hz` 15 (0 publishes every
+  frame) - frames over it are dropped before DDS, and its report now says
+  `<id> N fps read, M published`. The gst caps still ask the camera for its
+  full rate; which modes offer less was not checked (the arm was off).
+- `scripts/run_station.sh`: the station's tag detectors get
+  `max_rate_hz` 4 (the node's own default stays 10; the throttle sits
+  before their decode).
+
+The frame sizes were left alone on purpose: the Arducam's 16:9 modes are
+crops (s6a), the ELP's 1280x720 is a 60 fps mode (s7), and a calibration is
+per size, so shrinking a feed risked more than it saved.
+
+**Still to see: the station's CPU, and the felt lag, with the caps in.**
+The arm was off by the end of the session, so the relay's cap has not seen
+a frame either.
 
 ## 10. The first end-to-end run — 2026-09-28 (EMPIRICAL)
 

@@ -543,6 +543,31 @@ def test_the_reaper_knows_the_flashlight_driver(tmp_path):
         node.wait()
 
 
+def test_the_reaper_knows_the_jetson_cameras(tmp_path):
+    """
+    run_station.sh starts it with `ros2 run` too (D-071), from arm_hardware.
+
+    Left running after the station closed, it would go on streaming two
+    cameras from the arm's Jetson to nobody.
+    """
+    node_path = (tmp_path / 'install' / 'arm_hardware' / 'lib' / 'arm_hardware'
+                 / 'jetson_cameras')
+    node_path.parent.mkdir(parents=True)
+    node_path.write_text('import time\ntime.sleep(60)\n')
+    node = subprocess.Popen(['python3', str(node_path)])
+    try:
+        assert node.pid in reaper_matches()
+    finally:
+        node.kill()
+        node.wait()
+
+
+def test_the_station_starts_the_jetson_cameras_with_the_arms_host():
+    text = LAUNCHER.read_text()
+    assert 'ros2 run arm_hardware jetson_cameras --ros-args' in text
+    assert '-p host:="$MYCOBOT_HOST"' in text
+
+
 def test_the_reaper_knows_the_tag_localiser(tmp_path):
     """run_station.sh starts it with `ros2 run` too (D-053)."""
     node_path = tmp_path / 'install' / 'arm_vision' / 'lib' / 'arm_vision' / 'tag_objects'

@@ -19,7 +19,9 @@
 # FRAMES.
 #   magnet_body - the magnet, a box, its back on the flange (or the bracket).
 #   tcp         - the middle of its face, where it holds things: the point
-#                 Cartesian jogging moves and turns about. Oriented as link6.
+#                 Cartesian jogging moves and turns about. Turned 45 deg on
+#                 link6, as every tool's tcp is (arm.urdf.xacro's
+#                 tool_tcp_yaw); oriented as link6 until 2026-11-16.
 adafruit_3872:
   # MEASURED, the number the grippers, the wrist camera and the lidar use:
   # link6's flange face is 1.7 mm out along link6 +z.

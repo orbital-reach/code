@@ -101,6 +101,10 @@ def test_the_usb_source_name_matches_the_registry():
     assert cams_launch.SOURCE_USB == reg.SOURCE_USB
 
 
+def test_the_camera_pis_host_name_matches_the_registry():
+    assert cams_launch.HOST_PI == reg.HOST_PI
+
+
 def test_the_registry_is_looked_for_in_the_same_place():
     assert cams_launch.REGISTRY_PACKAGE == reg.REGISTRY_PACKAGE
     assert pathlib.PurePath(cams_launch.REGISTRY_RELATIVE) == \
@@ -109,9 +113,28 @@ def test_the_registry_is_looked_for_in_the_same_place():
 
 # --- which cameras get started -----------------------------------------
 
-def test_exactly_the_usb_cameras_are_started(declared, spawned):
-    expected = [c.id for c in declared if c.source == reg.SOURCE_USB]
+def test_exactly_the_usb_cameras_on_the_pi_are_started(declared, spawned):
+    expected = [c.id for c in declared
+                if c.source == reg.SOURCE_USB and c.host == reg.HOST_PI]
     assert [c['id'] for c in spawned] == expected
+
+
+def test_no_camera_on_the_jetson_is_started_here(declared, spawned):
+    """arm_hardware's jetson_cameras relays those (D-071); this board cannot open them."""
+    on_jetson = {c.id for c in declared if c.host == reg.HOST_JETSON}
+    assert on_jetson, 'no camera on the Jetson in cameras.yaml - this proves nothing'
+    assert not on_jetson & {c['id'] for c in spawned}
+
+
+def test_a_usb_camera_with_host_jetson_is_skipped(tmp_path):
+    path = tmp_path / 'cameras.yaml'
+    path.write_text(
+        'cameras:\n'
+        '  - id: here\n    source: usb\n    port_path: a\n'
+        '  - id: there\n    source: usb\n    host: jetson\n    port_path: b\n'
+        '    image_width: 8\n    image_height: 6\n'
+        '  - id: here_too\n    source: usb\n    host: pi\n    port_path: c\n')
+    assert [c['id'] for c in cams_launch.usb_cameras(str(path))] == ['here', 'here_too']
 
 
 def test_no_sim_camera_is_started(declared, spawned):

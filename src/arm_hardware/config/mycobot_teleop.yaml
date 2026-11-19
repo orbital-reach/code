@@ -93,9 +93,14 @@ cartesian_teleop:
     # FK-searched to clear the table by >= 23.6 mm (docs/lidar.md s10):
     # [-0.04904375198104066, -1.39434353941827, -1.2822934014402338,
     #  0.4363323129985824, 2.6179938779914944, 2.705260340591211]
+    # 2026-11-18: joint6 turned half a turn, 151.78 -> -28.22 deg, to fit
+    # joint6's new -135 .. +45 limit (the wrist camera's +/-90, see
+    # mycobot_280_macro.xacro lim_table). Same wrist, tool turned round its
+    # own axis; the table floor test below decides whether it still clears.
+    # NOT YET RUN ON THE ARM.
     park_positions_lidar: [-0.03665191429188092, -1.4556045961632709,
                            -1.2838641977670289, 0.49078658566080546,
-                           2.707354735693604, 2.6490607386769933]
+                           2.707354735693604, -0.4925319149127998]
     # PARK with the electromagnet on the flange (the magnet setup,
     # magnet_mount adafruit_3872, D-037): the lidar's pose. The magnet's box
     # (20 x 20 x 15 mm, centred on the flange) lay inside the lidar's
@@ -108,9 +113,10 @@ cartesian_teleop:
     # it 18.2 mm into the table. test_magnet_mount_urdf.py holds the 10 mm
     # floor, and fails first if a bracket makes the magnet longer than the
     # lidar. NOT YET RUN ON THE ARM with the magnet fitted.
+    # joint6 -28.22 deg since 2026-11-18, as the lidar's above.
     park_positions_magnet: [-0.03665191429188092, -1.4556045961632709,
                             -1.2838641977670289, 0.49078658566080546,
-                            2.707354735693604, 2.6490607386769933]
+                            2.707354735693604, -0.4925319149127998]
 
 # The real flexible gripper's command speed, as a share of its URDF velocity
 # (flexible_gripper.yaml, 0.8 rad/s). MEASURED 2026-10-13: the real jaws cross

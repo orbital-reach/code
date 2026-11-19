@@ -483,3 +483,87 @@ def test_the_starfield_waits_for_an_rviz_started_later(qapp, ros_context):
 
     assert arrived, 'no starfield reached a late subscriber within 10 s'
     assert all(m.ns == 'starfield' and m.points for m in received[0].markers)
+
+
+class _Ticker:
+    """A stand-in for the time module: monotonic() reads a settable clock."""
+
+    def __init__(self, now=100.0):
+        self.now = now
+
+    def monotonic(self):
+        return self.now
+
+
+def _counting_decoder(monkeypatch):
+    """Patch the JPEG decode and return the list of calls it has taken."""
+    from arm_station.ui import camera_view
+
+    decodes = []
+    monkeypatch.setattr(camera_view, 'frame_from_compressed',
+                        lambda msg: (decodes.append(msg), object())[1])
+    return decodes
+
+
+def test_frames_over_the_draw_rate_go_undecoded(qapp, monkeypatch):
+    """
+    The 2026-11-16 lag: a frame over CAMERA_DRAW_HZ must cost nothing.
+
+    Six feeds decoded at their full rate held the bridge's spin thread at
+    ~75% of one core, and the operator saw the GUI lag. Over the rate, per
+    camera, a frame is not drawn, and not decoded either.
+    """
+    from arm_station.ros import bridge as bridge_mod
+
+    ticker = _Ticker()
+    monkeypatch.setattr(bridge_mod, 'time', ticker)
+    decodes = _counting_decoder(monkeypatch)
+    bridge = StationBridge(node_name='draw_rate_test')
+    received = []
+    bridge.camera_frame.connect(lambda cid, img: received.append(cid))
+
+    message = _jpeg_message()
+    bridge._on_camera_frame('overhead', message, True)
+    bridge._on_camera_frame('overhead', message, True)          # same instant
+    ticker.now += bridge_mod.CAMERA_DRAW_PERIOD_S * 0.9         # still inside
+    bridge._on_camera_frame('overhead', message, True)
+    assert received == ['overhead'], received
+    assert len(decodes) == 1, 'a dropped frame was still decoded'
+
+    ticker.now += bridge_mod.CAMERA_DRAW_PERIOD_S * 0.2         # past it now
+    bridge._on_camera_frame('overhead', message, True)
+    assert received == ['overhead', 'overhead'], received
+
+
+def test_each_camera_spends_its_own_draw_budget(qapp, monkeypatch):
+    """One camera's burst must not steal another's tile updates."""
+    from arm_station.ros import bridge as bridge_mod
+
+    monkeypatch.setattr(bridge_mod, 'time', _Ticker())
+    _counting_decoder(monkeypatch)
+    bridge = StationBridge(node_name='draw_budget_test')
+    received = []
+    bridge.camera_frame.connect(lambda cid, img: received.append(cid))
+
+    message = _jpeg_message()
+    bridge._on_camera_frame('overhead', message, True)
+    bridge._on_camera_frame('wrist', message, True)             # same instant
+    assert received == ['overhead', 'wrist'], received
+
+
+def test_a_feed_at_or_under_the_draw_rate_keeps_every_frame(qapp, monkeypatch):
+    """A camera already slower than CAMERA_DRAW_HZ loses nothing."""
+    from arm_station.ros import bridge as bridge_mod
+
+    ticker = _Ticker()
+    monkeypatch.setattr(bridge_mod, 'time', ticker)
+    _counting_decoder(monkeypatch)
+    bridge = StationBridge(node_name='slow_feed_test')
+    received = []
+    bridge.camera_frame.connect(lambda cid, img: received.append(cid))
+
+    message = _jpeg_message()
+    for _ in range(5):
+        bridge._on_camera_frame('overhead', message, True)
+        ticker.now += bridge_mod.CAMERA_DRAW_PERIOD_S * 1.5     # a 10 fps feed
+    assert received == ['overhead'] * 5, received

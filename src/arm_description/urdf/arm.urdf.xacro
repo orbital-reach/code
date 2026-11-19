@@ -282,7 +282,7 @@
        [0.00, 0.45], with 0.02 walls. Each camera sat 0.02 inside its wall - at
        +/-0.28 - so it was inside the box it watched rather than buried in the
        wall. The box is now the real one as the operator remembers it,
-       +/-0.381 and 1.067 high, and these were left where they were: inside
+       +/-0.381 and 0.787 high (1.067 from 2026-11-10 to 11-18), and these were left where they were: inside
        it, framed on the arm, not in its corners.
 
        AIM IS THE LINK'S OWN ORIENTATION. gz renders along +x with +z up, so
@@ -326,7 +326,7 @@
          0.42, 0.44, 0.55 and 0.65 on 2026-09-30, and the user asked for it
          raised). It looked through the old 0.45 ceiling, which worked only
          because the enclosure's walls are translucent (enclosure.yaml
-         visual_rgba, alpha 0.25); since 2026-11-10 the ceiling is 1.067 and
+         visual_rgba, alpha 0.25); since 2026-11-10 the ceiling is above it (0.787 since 2026-11-18) and
          this camera under it. test_sim_cameras.py holds both halves.
 
          A pitch of pi/2 turns the link's +x to -z, and leaves the image's top
@@ -384,16 +384,31 @@
     <xacro:flexible_gripper parent="${ee_parent}" yaw="${ee_yaw}"/>
   </xacro:if>
 
+  <!-- How far every tool's tcp is turned on link6 about the tool axis. HEAD's
+       stick and the ARM VIEW's green and blue arrows go along the tcp's -y
+       and its sides (control_frame.gripper_camera), so the turn decides
+       where "up" and "left" go. The grippers' tcp is fitted at their
+       mount_yaw plus their tcp_yaw, 225 + 180 deg = 45 deg on link6, which
+       is the stick the operator chose on the real arm (2026-10-20) and
+       called right on the adaptive gripper (2026-11-16). The lidar, the
+       magnet and the bare flange had theirs at 0 deg until 2026-11-16, so
+       their arrows sat 45 deg round from the grippers' (the user: "the blue
+       and green arrows for like the lidar and magnet seem to be offset").
+       test_magnet_mount_urdf.py, test_every_tool_turns_its_tcp_the_same,
+       holds them together. -->
+  <xacro:property name="tool_tcp_yaw" value="${pi / 4}"/>
+
   <xacro:if value="${ee == 'none' and magnet_m == 'none'}">
-    <!-- The bare arm's tool point is ee_mount itself. A magnet brings its
-         own, at its face, so this one is not built beside it. -->
+    <!-- The bare arm's tool point is ee_mount itself, turned tool_tcp_yaw. A
+         magnet brings its own, at its face, so this one is not built beside
+         it. -->
     <link name="tcp">
       <xacro:box_inertial mass="0.001" x="0.005" y="0.005" z="0.005"/>
     </link>
     <joint name="tcp_joint" type="fixed">
       <parent link="ee_mount"/>
       <child link="tcp"/>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <origin xyz="0 0 0" rpy="0 0 ${tool_tcp_yaw}"/>
     </joint>
   </xacro:if>
 
@@ -414,7 +429,8 @@
   <!-- The magnet setup (D-037): on the flange (or the camera bracket), never
        beside a gripper or a lidar. -->
   <xacro:if value="${magnet_m == 'adafruit_3872'}">
-    <xacro:adafruit_3872 parent="${ee_parent}" bracket_yaw="${bracket_yaw}"/>
+    <xacro:adafruit_3872 parent="${ee_parent}" bracket_yaw="${bracket_yaw}"
+                         tcp_yaw="${tool_tcp_yaw}"/>
   </xacro:if>
   <xacro:unless value="${magnet_m in ('adafruit_3872', 'none')}">
     <link name="${magnet_mount_must_be_adafruit_3872_or_none}"/>

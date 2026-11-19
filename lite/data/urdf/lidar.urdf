@@ -309,7 +309,7 @@
     <child link="link6"/>
     <origin rpy="-1.5708 0.0 0.0" xyz="0.0 0.0456 0.0"/>
     <axis xyz="0 0 1"/>
-    <limit effort="0.5" lower="-3.12414" upper="3.12414" velocity="0.5"/>
+    <limit effort="0.5" lower="-2.35619" upper="0.78539" velocity="0.5"/>
     <!-- Same reasoning as the test arm: without <dynamics> DART's joints
              are frictionless, the drop test rings for tens of seconds and the
              position servo twitches. A geared servo has real backdrive
@@ -388,8 +388,9 @@
     <child link="wrist_optical_frame"/>
     <origin rpy="-1.5707963267948966 0 -1.5707963267948966" xyz="0 0 0"/>
   </joint>
-  <!-- The bare arm's tool point is ee_mount itself. A magnet brings its
-         own, at its face, so this one is not built beside it. -->
+  <!-- The bare arm's tool point is ee_mount itself, turned tool_tcp_yaw. A
+         magnet brings its own, at its face, so this one is not built beside
+         it. -->
   <link name="tcp">
     <inertial>
       <mass value="0.001"/>
@@ -399,7 +400,7 @@
   <joint name="tcp_joint" type="fixed">
     <parent link="ee_mount"/>
     <child link="tcp"/>
-    <origin rpy="0 0 0" xyz="0 0 0"/>
+    <origin rpy="0 0 0.7853981633974483" xyz="0 0 0"/>
   </joint>
   <link name="lidar_body">
     <!-- Drawn as it looks (2026-11-02): the square base, and the round

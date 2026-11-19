@@ -48,11 +48,22 @@ cameras:
   # against Gazebo (scripts/run_sim.sh) gets no picture in it; its
   # camera_info still arrives. Not tried. The station's screen arm uses
   # sim_wrist and is unaffected.
+  #
+  # ON THE ARM'S JETSON SINCE 2026-11-16 (D-071): the hub there (the strip
+  # with the flashlight's ESP32), its port 2, where the lidar was; this
+  # port_path is the Jetson's. The camera Pi has one USB 2.0 connection,
+  # which its four corners fill. arm_hardware's jetson_cameras relays it
+  # from the station host. Its own size, 1600x1200, is the size ros.env
+  # gave it on the Pi and the size of its calibration; a camera on the
+  # Jetson must give one. docs/camera-pipeline.md s7, "What fits".
   - id: wrist
     label: Wrist
     source: usb
-    port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.2:1.0-video-index0'
+    host: jetson
+    port_path: 'platform-70090000.xusb-usb-0:2.3.2:1.0-video-index0'
     transport: compressed
+    image_width: 1600
+    image_height: 1200
     # Migrated 2026-09-29: it publishes /cameras/wrist/* like every other
     # camera. It used to be /wrist_camera/*, which predated this file, and
     # while that lasted the station showed it as STANDBY however well the
@@ -64,10 +75,11 @@ cameras:
   #
   #     1 overhead   2 wrist   3-6 the four corners   7 the lidar
   #
-  # The port paths are the Pi's, not the station's: a by-path string names a
-  # bus topology, so the same camera has a different one on each machine,
-  # and these are only meaningful on the board that opens the device. Re-read
-  # them with `ls -l /dev/v4l/by-path/` on the Pi if a camera moves hub port.
+  # The port paths are the Pi's (or, with `host: jetson`, the arm's Jetson's),
+  # not the station's: a by-path string names a bus topology, so the same
+  # camera has a different one on each machine, and these are only
+  # meaningful on the board that opens the device. Re-read them with
+  # `ls -l /dev/v4l/by-path/` on that board if a camera moves hub port.
   #
   # by-id is NOT an alternative: every module here, Arducam and Innomaker
   # alike, reports SerialNumber SN0001, so /dev/v4l/by-id/ holds one entry
@@ -81,10 +93,15 @@ cameras:
   # gst-launch-1.0 with the launch's caps stopped "not-negotiated" at
   # 1600x1200 and took 60 frames at 1920x1080. Not yet calibrated:
   # overhead_1600x1200.yaml is the Arducam's and is not picked at this size.
+  # ON THE ARM'S JETSON SINCE 2026-11-16 (D-071), its strip's port 3, with
+  # the wrist: every one of its modes reserves the most USB bandwidth
+  # (alternate setting 6), so it cannot share the Pi's connection with the
+  # four corners. docs/camera-pipeline.md s7, "What fits".
   - id: overhead
     label: Overhead
     source: usb
-    port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.1:1.0-video-index0'
+    host: jetson
+    port_path: 'platform-70090000.xusb-usb-0:2.3.3:1.0-video-index0'
     transport: compressed
     image_width: 1920
     image_height: 1080
@@ -98,24 +115,36 @@ cameras:
   #
   # PORTS ARE ASSUMED: only port 6's number is the operator's own (the
   # second chip's port 3, `1.1.4.3`). `1.1.3` was read with the first module
-  # plugged in, but not which port the operator calls it, and `1.1.4.1` and
-  # `1.1.4.2` (taken for 4 and 5) were never seen. docs/camera-pi-runbook.md
+  # plugged in, and `1.1.4.1` and `1.1.4.2` (taken for 4 and 5) with
+  # Innomakers in them on 2026-11-16, but not which port the operator calls
+  # any of the three. docs/camera-pi-runbook.md
   # s0, "The hub's ports". A camera in a port that is not its own shows
   # STANDBY, and the Pi's journal names the path it is waiting for.
   #
-  # THEIR OWN SIZE, 1920x1080, in place of the launch's one size for every
-  # camera: they have no 1600x1200, the size the Pi's ros.env gives the
+  # THEIR OWN SIZE, 1024x576 since 2026-11-16 (1920x1080 before, and
+  # 1280x720 for part of that day), in place of the launch's one size for
+  # every camera: they have no 1600x1200, the size the Pi's ros.env gives the
   # others (gst-launch-1.0 with gscam's caps stops "not-negotiated"; gscam
   # itself was not tried at it), and their 4:3 modes are CROPS, the middle
   # 75% of the width, the reverse of the Arducam. Every 16:9 mode shows the
   # whole view. Measured on the Pi 2026-11-05: docs/camera-pipeline.md s7.
+  #
+  # WHY 1024x576: IT IS THE ONE WHOLE-VIEW MODE THAT IS CHEAP ON USB. Each
+  # mode makes the module reserve a fixed share of every USB 2.0 microframe,
+  # whatever it actually sends: 1920x1080, 1280x720, 800x600 and 640x480
+  # take alternate setting 5 (2400 bytes), 1280x960 setting 4 (1600),
+  # 1024x576 setting 3 (800) and 640x360 setting 2 (256), read on the Pi
+  # 2026-11-05 and on the arm's Jetson 2026-11-16. One USB 2.0 connection
+  # allows about 6000 bytes of such reservations a microframe, so four
+  # corners at setting 5 did not stay up together on the Pi, and at 1024x576
+  # they reserve 3200. docs/camera-pipeline.md s7, "Six at once".
   #
   # A SIZE MISSPELLED IN BOTH NAMES IS IGNORED, NOT REFUSED. The registry
   # and cameras.launch.py both skip keys they do not know, so `width` and
   # `height`, or both names misspelled, leave the camera at the launch's
   # size. One of the two misspelled is refused by the registry and skipped
   # by the launch (both tried 2026-11-05). A test holds the four corners
-  # here to 1920x1080; it knows no other camera.
+  # here to 1024x576; it knows no other camera.
   #
   # Six cameras on purpose, against four grid slots. Two always live in the
   # thumbnail strip, which is what makes dragging one INTO the grid a thing a
@@ -127,8 +156,8 @@ cameras:
     source: usb
     port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.3:1.0-video-index0'
     transport: compressed
-    image_width: 1920
-    image_height: 1080
+    image_width: 1024
+    image_height: 576
     description: Watches the arm from the front-left corner.
 
   - id: front_right
@@ -136,8 +165,8 @@ cameras:
     source: usb
     port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.4.1:1.0-video-index0'
     transport: compressed
-    image_width: 1920
-    image_height: 1080
+    image_width: 1024
+    image_height: 576
     description: Watches the arm from the front-right corner.
 
   - id: back_left
@@ -145,8 +174,8 @@ cameras:
     source: usb
     port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.4.2:1.0-video-index0'
     transport: compressed
-    image_width: 1920
-    image_height: 1080
+    image_width: 1024
+    image_height: 576
     description: Watches the arm from the back-left corner.
 
   - id: back_right
@@ -154,8 +183,8 @@ cameras:
     source: usb
     port_path: 'platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.4.3:1.0-video-index0'
     transport: compressed
-    image_width: 1920
-    image_height: 1080
+    image_width: 1024
+    image_height: 576
     description: Watches the arm from the back-right corner.
 
   # ---- The radar and the sound finder (D-064) ----------------------------

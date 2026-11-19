@@ -16,7 +16,7 @@ WHY IT PARSES THE YAML INSTEAD OF IMPORTING arm_station.cameras.registry,
 which already has a tested parser: that import would make arm_bringup depend
 on arm_station, which exec_depends on python3-pyqt5 - installing Qt on the
 capture Pi so a launch file can read a YAML file. The fields used here
-(id, source, port_path, transport, and a camera's own image_width and
+(id, source, host, port_path, transport, and a camera's own image_width and
 image_height) are held against the registry's own view by
 test/test_camera_launch.py, in both directions, the way arm_teleop's
 test_joy_contract.py holds the joy contract. That test is what makes the
@@ -48,6 +48,7 @@ REGISTRY_PACKAGE = 'arm_description'
 REGISTRY_RELATIVE = os.path.join('config', 'cameras', 'cameras.yaml')
 PORT_PATH_PREFIX = '/dev/v4l/by-path/'
 SOURCE_USB = 'usb'
+HOST_PI = 'pi'
 TRANSPORT_RAW = 'raw'
 TRANSPORT_COMPRESSED = 'compressed'
 
@@ -85,7 +86,11 @@ def camera_info_url(camera, options, share_dir=None):
 
 def usb_cameras(path=None):
     """
-    Return every `source: usb` camera, in declaration order.
+    Return every `source: usb` camera on the camera Pi, in declaration order.
+
+    That is every one whose `host` is `pi`, the default; one on the arm's
+    Jetson (`host: jetson`, D-071) is skipped, since this board cannot open
+    it.
 
     Returns dicts with `id`, `device` and `transport`, and `image_width` and
     `image_height` for a camera that gives its own size. A camera with no
@@ -101,6 +106,11 @@ def usb_cameras(path=None):
     cameras = []
     for entry in data.get('cameras') or ():
         if (entry or {}).get('source') != SOURCE_USB:
+            continue
+        # Plugged into the arm's Jetson, not this board (D-071): arm_hardware's
+        # jetson_cameras relays it from the station host. Waiting here for a
+        # port path that names the Jetson's hub would wait forever.
+        if entry.get('host', HOST_PI) != HOST_PI:
             continue
         camera_id = entry.get('id', '')
         port_path = (entry.get('port_path') or '').strip()

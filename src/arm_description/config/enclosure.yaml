@@ -47,6 +47,9 @@ enclosure:
     frame: base_link
     # 2026-11-10: the real box as the operator remembers it, 2.5 ft by 2.5 ft
     # and 3.5 ft tall (0.762 x 0.762 x 1.067 m), centred on the arm's base.
+    # 2026-11-18: the operator: inside, the floor (where joint 1 sits, flush
+    # with it) to the ceiling the corner cameras hang from is about 2 ft 7 in,
+    # 0.787 m. The 3.5 ft was not the inside height.
     # NOT MEASURED: a groupmate is being asked, and the centring is assumed.
     # Until then it was +-0.30 x 0.45, chosen smaller than the arm's reach
     # (SIZING above) rather than taken from the real box. At this size the
@@ -54,7 +57,7 @@ enclosure:
     # (with a tool fitted, not checked). ee_bounds stop the tool point at
     # 0.361 m out with ee_margin 0.02, past the 0.357 m measured.
     interior_min: [-0.381, -0.381, 0.000]
-    interior_max: [ 0.381,  0.381, 1.067]
+    interior_max: [ 0.381,  0.381, 0.787]
 
     # 0.02 rather than something thinner: at a 1 ms physics step a fast-moving
     # link can tunnel through a very thin static box, and thin boxes also make
@@ -102,6 +105,6 @@ enclosure:
 cartesian_teleop:
   ros__parameters:
     ee_bounds_min: [-0.361, -0.361, 0.020]
-    ee_bounds_max: [ 0.361,  0.361, 1.047]
+    ee_bounds_max: [ 0.361,  0.361, 0.767]
     body_bounds_min: [-0.371, -0.371, 0.010]
-    body_bounds_max: [ 0.371,  0.371, 1.057]
+    body_bounds_max: [ 0.371,  0.371, 0.777]

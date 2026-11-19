@@ -309,7 +309,7 @@
     <child link="link6"/>
     <origin rpy="-1.5708 0.0 0.0" xyz="0.0 0.0456 0.0"/>
     <axis xyz="0 0 1"/>
-    <limit effort="0.5" lower="-3.12414" upper="3.12414" velocity="0.5"/>
+    <limit effort="0.5" lower="-2.35619" upper="0.78539" velocity="0.5"/>
     <!-- Same reasoning as the test arm: without <dynamics> DART's joints
              are frictionless, the drop test rings for tens of seconds and the
              position servo twitches. A geared servo has real backdrive

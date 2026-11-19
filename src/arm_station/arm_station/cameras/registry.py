@@ -92,6 +92,16 @@ STALE_AFTER_S = 1.5
 # stable across boots and Arducams share serial numbers.
 PORT_PATH_PREFIX = '/dev/v4l/by-path/'
 
+# Which machine a usb camera is plugged into (D-071). `pi` (the default) is
+# the camera Pi, whose arm-cameras service starts it through arm_bringup's
+# cameras.launch.py; `jetson` is the arm's Jetson, where no ROS runs, and
+# arm_hardware's jetson_cameras relays it from the station host. A
+# port_path is the by-path name on THAT machine. Where it is plugged in
+# changes nothing downstream: the topics are the contract's either way.
+HOST_PI = 'pi'
+HOST_JETSON = 'jetson'
+HOSTS = (HOST_PI, HOST_JETSON)
+
 
 class RegistryError(RuntimeError):
     """cameras.yaml is missing, unreadable, or says something impossible."""
@@ -113,6 +123,8 @@ class Camera:
     # draws whatever size arrives; it checks these, it does not use them.
     image_width: int = 0
     image_height: int = 0
+    # Which machine a usb camera is plugged into: HOST_PI or HOST_JETSON.
+    host: str = HOST_PI
 
     @property
     def namespace(self) -> str:
@@ -269,6 +281,21 @@ def from_dict(data) -> tuple:
             else:
                 size = (width, height)
 
+        # Which machine it is plugged into (D-071). Only a usb camera is
+        # plugged into anything, and one on the Jetson gives its own size:
+        # its relay has no launch arguments or ros.env to take one from.
+        host = raw.get('host', HOST_PI)
+        if host not in HOSTS:
+            problems.append(
+                f'{camera_id}: unknown host {host!r} - one of {", ".join(HOSTS)}')
+        elif host != HOST_PI and source != SOURCE_USB:
+            problems.append(
+                f'{camera_id}: only a usb camera takes a host, not a {source!r} one')
+        elif host == HOST_JETSON and size == (0, 0):
+            problems.append(
+                f'{camera_id}: a camera on the Jetson needs its own image_width '
+                'and image_height')
+
         cameras.append(Camera(
             id=camera_id,
             label=str(raw.get('label') or camera_id.replace('_', ' ').title()),
@@ -279,6 +306,7 @@ def from_dict(data) -> tuple:
             group=str(group),
             image_width=size[0],
             image_height=size[1],
+            host=str(host),
         ))
 
     if problems:

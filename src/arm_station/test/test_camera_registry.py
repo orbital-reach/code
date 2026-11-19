@@ -82,15 +82,19 @@ def test_no_two_cameras_share_a_hub_port(cameras):
 
 def test_the_corner_cameras_run_at_their_whole_view(cameras):
     """
-    The Innomaker corner cameras run at 1920x1080, their own size.
+    The Innomaker corner cameras run at 1024x576, their own size.
 
     They have no 1600x1200, which the Pi's ros.env gives every camera, and
     their 4:3 modes are crops of the middle 75% of the width: every 16:9 mode
     shows the whole view (measured 2026-11-05, docs/camera-pipeline.md s7).
+    1024x576 is the one whole-view mode that reserves little USB bandwidth
+    (alternate setting 3, against 5 at 1920x1080 and 1280x720, read
+    2026-11-16), chosen for four to share the Pi's one USB 2.0 connection
+    (s7, "Six at once").
     """
     for camera in cameras:
         if camera.id in ('front_left', 'front_right', 'back_left', 'back_right'):
-            assert (camera.image_width, camera.image_height) == (1920, 1080), camera.id
+            assert (camera.image_width, camera.image_height) == (1024, 576), camera.id
 
 
 def test_every_camera_has_words_a_child_can_read(cameras):
@@ -191,6 +195,52 @@ def test_a_size_on_a_camera_that_is_not_usb_is_refused():
             {'id': 'sim_x', 'source': 'sim', 'image_width': 640,
              'image_height': 480}]})
     assert 'only a usb camera' in str(caught.value)
+
+
+# --- which machine a usb camera is plugged into (D-071) --------------------
+
+def test_a_usb_camera_is_on_the_camera_pi_unless_it_says_otherwise():
+    camera, = reg.from_dict({'cameras': [usb_with()]})
+    assert camera.host == reg.HOST_PI
+
+
+def test_a_usb_camera_may_be_on_the_jetson_with_its_own_size():
+    camera, = reg.from_dict({'cameras': [
+        usb_with(host='jetson', image_width=1600, image_height=1200)]})
+    assert camera.host == reg.HOST_JETSON
+    assert (camera.image_width, camera.image_height) == (1600, 1200)
+
+
+def test_a_camera_on_the_jetson_without_its_own_size_is_refused():
+    """Its relay has no launch arguments and no ros.env to take a size from."""
+    with pytest.raises(reg.RegistryError) as caught:
+        reg.from_dict({'cameras': [usb_with(host='jetson')]})
+    assert 'needs its own image_width and image_height' in str(caught.value)
+
+
+def test_an_unknown_host_is_refused():
+    with pytest.raises(reg.RegistryError) as caught:
+        reg.from_dict({'cameras': [
+            usb_with(host='jetsn', image_width=8, image_height=6)]})
+    assert "unknown host 'jetsn'" in str(caught.value)
+
+
+def test_a_host_on_a_camera_that_is_not_usb_is_refused():
+    with pytest.raises(reg.RegistryError) as caught:
+        reg.from_dict({'cameras': [{'id': 'sim_x', 'source': 'sim', 'host': 'jetson'}]})
+    assert 'only a usb camera takes a host' in str(caught.value)
+
+
+def test_the_overhead_and_wrist_cameras_are_on_the_jetson(cameras):
+    """Where the hardware is since 2026-11-16 (docs/camera-pipeline.md s7)."""
+    by_id = {c.id: c for c in cameras}
+    for camera_id, size in (('wrist', (1600, 1200)), ('overhead', (1920, 1080))):
+        camera = by_id[camera_id]
+        assert camera.host == reg.HOST_JETSON, camera_id
+        assert (camera.image_width, camera.image_height) == size, camera_id
+        assert camera.port_path.startswith('platform-70090000.xusb-'), camera.port_path
+    for camera_id in ('front_left', 'front_right', 'back_left', 'back_right'):
+        assert by_id[camera_id].host == reg.HOST_PI, camera_id
 
 
 # --- malformed registries --------------------------------------------------

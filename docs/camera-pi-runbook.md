@@ -109,7 +109,7 @@ ARM_CAMERA_HEIGHT=1200
 
 then `sudo systemctl restart arm-cameras`. The journal says `picture size from ros.env: 1600x1200` (since 2026-11-05 followed by `, for each camera without its own in cameras.yaml`). Unset, the launch default (640x480) applies; both must be whole numbers or neither is used. It applies to every camera that does not give its own `image_width` and `image_height` in `cameras.yaml`. The Arducams' MJPEG modes are listed in `camera-pipeline.md` s6a.
 
-**The four corner cameras give their own: 1920x1080** (2026-11-05). They are Innomaker U20CAM-1080p-S1 modules, which have no 1600x1200 (asked for it, `gst-launch-1.0` with the launch's caps stops `not-negotiated`), and whose 4:3 modes cut the sides off; every 16:9 mode is the whole view. `camera-pipeline.md` s7 has the measurements.
+**The four corner cameras give their own: 1024x576 since 2026-11-16, 1920x1080 before** (2026-11-05; 1280x720 for part of 2026-11-16). They are Innomaker U20CAM-1080p-S1 modules, which have no 1600x1200 (asked for it, `gst-launch-1.0` with the launch's caps stops `not-negotiated`), and whose 4:3 modes cut the sides off; every 16:9 mode is the whole view. `camera-pipeline.md` s7 has the measurements, and, under "Six at once", why 1024x576: it is the one whole-view mode cheap enough on USB for four of them to share this Pi.
 
 ### The hub's ports (2026-11-05)
 
@@ -117,15 +117,15 @@ In the operator's numbering, 1 to 7:
 
 | Port | USB path | What |
 |---|---|---|
-| 1 | `1.1.1` | `overhead` (Arducam) |
-| 2 | `1.1.2` | `wrist` (Arducam), moved from port 6 on 2026-11-05 |
+| 1 | `1.1.1` | `overhead` (the ELP fisheye since 2026-11-13; an Arducam before). Empty since 2026-11-16: the overhead is on the arm's Jetson hub (`camera-pipeline.md` s7) |
+| 2 | `1.1.2` | `wrist` (Arducam), moved from port 6 on 2026-11-05. Empty since 2026-11-16: the wrist is on the arm's Jetson hub too |
 | 3 | `1.1.3` | `front_left` (Innomaker) |
 | 4 | `1.1.4.1` | `front_right` (Innomaker) |
 | 5 | `1.1.4.2` | `back_left` (Innomaker) |
 | 6 | `1.1.4.3` | `back_right` (Innomaker) |
 | 7 | `1.1.4.4` | the lidar (`docs/lidar.md`), not a camera |
 
-**Only port 6's number is the operator's own** ("port 6, second from bottom", the wrist's, 2026-10-29). The paths `1.1.1`, `1.1.2` (2026-09-28), `1.1.4.4` (2026-10-12) and `1.1.3` (the first Innomaker, 2026-11-05) were read on the Pi, but which number each is was not asked; `1.1.4.1` and `1.1.4.2` were never seen. The table is the order that fits: ports 1 to 3 on the hub's first chip, whose port 4 links to the second chip, which has 4 to 7. **ASSUMED until checked**: with the cameras in, `ls /dev/v4l/by-path/ | grep index0` on the Pi should list all six camera paths above. A camera in a port that is not its own leaves its tile on STANDBY, and the journal names the path it is waiting for (`front_right: waiting for ...`). Front is +x, the same front as the SIMULATION corner views.
+**Only port 6's number is the operator's own** ("port 6, second from bottom", the wrist's, 2026-10-29). The paths `1.1.1`, `1.1.2` (2026-09-28), `1.1.4.4` (2026-10-12) and `1.1.3` (the first Innomaker, 2026-11-05) were read on the Pi, but which number each is was not asked; `1.1.4.1` and `1.1.4.2` were first seen 2026-11-16, with Innomakers in them, and that day all six camera paths were on the bus at once (read in sysfs). The table is the order that fits: ports 1 to 3 on the hub's first chip, whose port 4 links to the second chip, which has 4 to 7. **ASSUMED until checked**: with the cameras in, `ls /dev/v4l/by-path/ | grep index0` on the Pi should list all six camera paths above. A camera in a port that is not its own leaves its tile on STANDBY, and the journal names the path it is waiting for (`front_right: waiting for ...`). Front is +x, the same front as the SIMULATION corner views. **Since 2026-11-16 (D-071) this service starts only the four corners** (`running 4 camera(s)`): the overhead and the wrist are on the arm's Jetson, relayed by the station (`camera-pipeline.md` s7, "What fits").
 
 ### Triage, cheapest first
 
@@ -520,6 +520,36 @@ camera service ran without them (15:33, below).
 The command that found this chained the build and the restart with `&&`, as
 section 0's line does, so the failed build also skipped the restart. Keep
 the restart its own command.
+
+**With no internet on the Pi, give it the commits as a git bundle
+(2026-11-16).** `git fetch` there failed (git prints this over two lines;
+joined here so a grep finds it):
+
+```
+Please make sure you have the correct access rights and the repository exists.
+```
+
+and the cause was no internet, not a key (`ssh -T git@github.gatech.edu`,
+from the Pi), which is also why its clock was 3.5 days slow that day:
+
+```
+ssh: Could not resolve hostname github.gatech.edu: Temporary failure in name resolution
+```
+
+Nothing is copied into the checkout by hand: the OptiPlex bundles the
+commits the Pi lacks, and the Pi fast-forwards to them, so its hashes are the
+ones GitHub gets when they are pushed. Push them unchanged, or the Pi holds
+commits nobody else has:
+
+```bash
+git bundle create /tmp/pi.bundle <the Pi's HEAD>..main     # on the OptiPlex
+scp /tmp/pi.bundle orbitalreach@192.168.0.246:/tmp/pi.bundle
+ssh orbitalreach@192.168.0.246 'cd ~/arm_ws && test -z "$(git status --short)" && git bundle verify -q /tmp/pi.bundle && git fetch -q /tmp/pi.bundle main && git merge --ff-only FETCH_HEAD; rm -f /tmp/pi.bundle'
+```
+
+Done twice that day (`80949f2` to `3eb68db`, then `1ec0e64`). The Pi's
+`git status` then says it is ahead of an `origin/main` it cannot refresh,
+which is expected.
 
 **The restart needs no password either.** Only `shutdown -h now` is
 password-free for sudo here, but the unit runs as `orbitalreach` with

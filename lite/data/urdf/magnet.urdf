@@ -309,7 +309,7 @@
     <child link="link6"/>
     <origin rpy="-1.5708 0.0 0.0" xyz="0.0 0.0456 0.0"/>
     <axis xyz="0 0 1"/>
-    <limit effort="0.5" lower="-3.12414" upper="3.12414" velocity="0.5"/>
+    <limit effort="0.5" lower="-2.35619" upper="0.78539" velocity="0.5"/>
     <!-- Same reasoning as the test arm: without <dynamics> DART's joints
              are frictionless, the drop test rings for tens of seconds and the
              position servo twitches. A geared servo has real backdrive
@@ -416,8 +416,9 @@
     <child link="magnet_body"/>
     <origin rpy="0 0 0" xyz="0 0 0.0092"/>
   </joint>
-  <!-- The tool point: the middle of the face. A token inertial, because
-         sdformat drops a massless link. -->
+  <!-- The tool point: the middle of the face, turned tcp_yaw on the body
+         (arm.urdf.xacro's tool_tcp_yaw, so the stick goes as it does with a
+         gripper). A token inertial, because sdformat drops a massless link. -->
   <link name="tcp">
     <inertial>
       <mass value="0.001"/>
@@ -427,7 +428,7 @@
   <joint name="tcp_joint" type="fixed">
     <parent link="magnet_body"/>
     <child link="tcp"/>
-    <origin rpy="0 0 0" xyz="0 0 0.0075"/>
+    <origin rpy="0 0 0.7853981633974483" xyz="0 0 0.0075"/>
   </joint>
   <ros2_control name="ArmSystem" type="system">
     <hardware>

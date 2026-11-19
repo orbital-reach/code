@@ -37,6 +37,7 @@ setup(
             'rplidar_c1 = arm_hardware.rplidar_c1:main',
             'magnet_driver = arm_hardware.magnet_driver:main',
             'flashlight_driver = arm_hardware.flashlight_driver:main',
+            'jetson_cameras = arm_hardware.jetson_cameras:main',
         ],
     },
 )
