@@ -282,7 +282,7 @@
        [0.00, 0.45], with 0.02 walls. Each camera sat 0.02 inside its wall - at
        +/-0.28 - so it was inside the box it watched rather than buried in the
        wall. The box is now the real one as the operator remembers it,
-       +/-0.381 and 1.067 high, and these were left where they were: inside
+       +/-0.381 and 0.787 high (1.067 from 2026-11-10 to 11-18), and these were left where they were: inside
        it, framed on the arm, not in its corners.
 
        AIM IS THE LINK'S OWN ORIENTATION. gz renders along +x with +z up, so
@@ -326,7 +326,7 @@
          0.42, 0.44, 0.55 and 0.65 on 2026-09-30, and the user asked for it
          raised). It looked through the old 0.45 ceiling, which worked only
          because the enclosure's walls are translucent (enclosure.yaml
-         visual_rgba, alpha 0.25); since 2026-11-10 the ceiling is 1.067 and
+         visual_rgba, alpha 0.25); since 2026-11-10 the ceiling is above it (0.787 since 2026-11-18) and
          this camera under it. test_sim_cameras.py holds both halves.
 
          A pitch of pi/2 turns the link's +x to -z, and leaves the image's top

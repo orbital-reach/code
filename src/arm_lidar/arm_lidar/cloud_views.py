@@ -67,8 +67,8 @@ FONT = cv2.FONT_HERSHEY_SIMPLEX
 EMPTY_TEXT = 'Nothing scanned yet'
 
 # Heights the colours run over, in base_link: the table to the enclosure's
-# ceiling as it was (enclosure.yaml, interior z 0 to 0.45; 1.067 since
-# 2026-11-10, left here, near the top of the arm's reach). Below is the
+# ceiling as it was (enclosure.yaml, interior z 0 to 0.45; 0.787 since
+# 2026-11-18, left here, near the top of the arm's reach). Below is the
 # first colour, above the last.
 COLOUR_LOW_M = 0.0
 COLOUR_HIGH_M = 0.45

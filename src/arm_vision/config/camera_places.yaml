@@ -28,6 +28,10 @@
 # set right from the first pictures. A camera hung upside down, or an
 # overhead picture turned a quarter, puts things on the wrong side of the
 # arm, which no error figure here covers.
+#
+# 2026-11-18: the operator: a corner camera may hang anywhere within 7 in
+# (0.18 m) of its corner, so error_m 0.18 for the four corners (was 0.10);
+# the ceiling they hang from is 0.787 m up (enclosure.yaml).
 
 version: 1
 
@@ -41,20 +45,20 @@ cameras:
   front_left:
     corner: [1, 1]
     aims_at_m: [0.0, 0.0, 0.2]
-    error_m: 0.10
+    error_m: 0.18
     error_deg: 20.0
   front_right:
     corner: [1, -1]
     aims_at_m: [0.0, 0.0, 0.2]
-    error_m: 0.10
+    error_m: 0.18
     error_deg: 20.0
   back_left:
     corner: [-1, 1]
     aims_at_m: [0.0, 0.0, 0.2]
-    error_m: 0.10
+    error_m: 0.18
     error_deg: 20.0
   back_right:
     corner: [-1, -1]
     aims_at_m: [0.0, 0.0, 0.2]
-    error_m: 0.10
+    error_m: 0.18
     error_deg: 20.0

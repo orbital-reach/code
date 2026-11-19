@@ -1527,7 +1527,7 @@ def _tinted(thing, rgba):
 EDIT_REACH = 0.275          # 5.5 grid squares
 BASE_CLEAR = 0.08
 # m. How high a thing may be put: 8 squares, under the walls' 45 cm as
-# they were (1.067 m since 2026-11-10).
+# they were (0.787 m since 2026-11-18).
 EDIT_HEIGHT = 0.40
 # Things block code may have added at once.
 MAX_ADDED = 20

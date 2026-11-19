@@ -460,7 +460,7 @@ def test_the_overhead_view_is_high_enough_and_sees_through_any_ceiling(sim_robot
     0.45 m ceiling, and an opaque ceiling would turn this view into a blue
     slab with no error anywhere, so while the camera is above the ceiling
     the alpha is part of what is asserted. Since 2026-11-10 the ceiling is
-    1.067 m (enclosure.yaml) and the camera under it.
+    higher (0.787 m since 2026-11-18, enclosure.yaml) and the camera under it.
     """
     enclosure = yaml.safe_load(ENCLOSURE.read_text(
         encoding='utf-8'))['enclosure']['ros__parameters']

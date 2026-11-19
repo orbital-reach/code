@@ -787,6 +787,16 @@ room: a tag was read in 55% of pictures at 27 px, 77% at 34 px, 86% at
 by the same arithmetic the fisheye puts that floor's width on 419 to 481 of
 its picture's 1920 px, a fifth to a quarter.
 
+**2026-11-18: the ceiling is 0.787 m, not 1.067 m** (the operator: about
+2 ft 7 in inside, floor to the ceiling the cameras hang from;
+`enclosure.yaml` follows). Every camera above is nearer the floor, so every
+tag is bigger in its picture than the table says, by the ratio of the
+distances: the Arducam 1.68 px per mm straight below (1.36 times), the
+fisheye 0.77-0.89, and a corner Innomaker 0.953 m from the floor's middle
+0.54-0.80 (1.25 times). The table is left as worked on 2026-11-12. The
+corner cameras' position allowance is 0.18 m since the same day (within
+7 in of the corner, the operator), where s13 says 0.10.
+
 **When the cameras arrive, in this order:**
 
 1. Label each camera with its id: a calibration belongs to the lens, not to
