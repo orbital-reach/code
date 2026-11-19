@@ -39,7 +39,7 @@ def run(host, port, on_line, on_state, keep_going, sleep=time.sleep, hello=b'',
     attempt that failed or connection that ended, before the wait: where the
     station starts the panel's program itself (D-048). `outgoing()`, asked
     after every batch of lines, gives bytes to send the Pi or b'': its
-    lights (D-071, panel/outputs.py).
+    lights (D-072, panel/outputs.py).
     """
     state = None
 

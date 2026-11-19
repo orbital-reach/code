@@ -1,6 +1,6 @@
 # The physical control panel
 
-> **STATUS: MIXED.** **Section 11 (2026-11-18, D-071) is the user's newest
+> **STATUS: MIXED.** **Section 11 (2026-11-18, D-072) is the user's newest
 > layout and overtakes sections 1 and 3 where they differ**: built and
 > tested on the demo laptop, nothing on the panel. Section 9 is EMPIRICAL: the panel as a teammate built
 > it, a Raspberry Pi 1 on the cable network, every input on it measured
@@ -32,7 +32,7 @@ its own.
 | 7-segment displays | 3 | The time; the mission's running time (the last mission's when none is open); the gripper's speed |
 | Indicator lights | 5 | L1 station host; L2 cameras; L3 arm; L4 door open; L5 help |
 
-**Overtaken 2026-11-18 (section 11, D-071):** the key is now switch 1, a
+**Overtaken 2026-11-18 (section 11, D-072):** the key is now switch 1, a
 toggle on the same wake pin; T1-T5 are switches 2-6; L1-L5 are lights A-E,
 and switches 2-6 have lights F-J beside them.
 
@@ -1242,7 +1242,7 @@ To buy, for the plan as it stands:
 On hand already: 74HC595N, 74HC165N, ULN2803, and 10 kOhm resistors,
 which serve as the 595s' enable pull-up and the MAX7219s' ISET resistors.
 
-## 11. Startup switches, status lights and lit buttons (D-071, 2026-11-18)
+## 11. Startup switches, status lights and lit buttons (D-072, 2026-11-18)
 
 **Status: the station's software is BUILT and tested on the demo laptop,
 none of it on the OptiPlex or the panel's Pi, and nothing here is wired.**
@@ -1250,7 +1250,7 @@ What was run is under "Evidence", at the end. The layout below is the
 user's of 2026-11-18. **It overtakes sections 1 and 3 wherever they
 differ**: the key switch is now switch 1, a toggle on the same wake pin
 (s10, "The key switch"); T1-T5 are now switches 2-6; L1-L5 are now lights
-A-E. The decision and what was rejected: D-071.
+A-E. The decision and what was rejected: D-072.
 
 ### What is on the panel (the user, 2026-11-18)
 

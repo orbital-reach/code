@@ -11,7 +11,7 @@ mission with no lighting of its own shows the usual dim white, not the
 lighting between missions, as a mission with no song of its own is silent
 rather than playing the song between missions (D-033).
 
-**The control panel's switch 4 can put the room dark** (D-071, `set_enabled`):
+**The control panel's switch 4 can put the room dark** (D-072, `set_enabled`):
 off, every strip is sent dark whatever is asked for, TEST LIGHTS included,
 and the lighting asked for is kept; on, it is shown again. The 2026-10-15
 plan's words: "on, the lights do what the mission or the default white

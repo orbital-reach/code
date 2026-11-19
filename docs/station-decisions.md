@@ -4303,7 +4303,7 @@ things on the wrong side of the arm (then its entry is wrong, or it needs
 anchors after all); or the planner is to head for a rough place (then it
 reads the error, and `/objects` takes rough things too).
 
-### D-071 · Startup switches 1-6 and lights A-J: the station decides what each shows, the panel's Pi wakes the host, and CONTROLS has them on screen
+### D-072 · Startup switches 1-6 and lights A-J: the station decides what each shows, the panel's Pi wakes the host, and CONTROLS has them on screen
 *2026-11-18. Built and tested on the demo laptop; nothing wired, and
 nothing run on the OptiPlex or the panel's Pi. `docs/control-panel.md`
 s11 has the layout, the light rules, how it fits together and what to do

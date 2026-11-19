@@ -412,7 +412,7 @@ def test_asking_for_a_mode_releases_the_sticks(panel):
 
 def arm_items(panel):
     """The list's modes: every item but the line and Startup switches
-    under it, which is not a mode (D-071, test_startup_switches.py)."""
+    under it, which is not a mode (D-072, test_startup_switches.py)."""
     return [i for i in range(panel.mode_box.count())
             if panel.mode_box.itemData(i) not in (None, cp.STARTUP_PAGE)]
 

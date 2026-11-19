@@ -731,7 +731,7 @@ QPushButton#virtualSwitch[danger="true"][lit="true"] {
     border: 2px solid $danger;
 }
 
-/* CONTROLS' Startup switches (D-071). A switch is lit from what the station
+/* CONTROLS' Startup switches (D-072). A switch is lit from what the station
    says counts, never from the click, as every switch above. */
 QPushButton#startupSwitch {
     background-color: $panel_light;

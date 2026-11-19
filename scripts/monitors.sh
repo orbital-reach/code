@@ -1,5 +1,5 @@
 #!/bin/bash
-# The station's monitors on or off by DDC/CI (D-071): panel_keeper runs it
+# The station's monitors on or off by DDC/CI (D-072): panel_keeper runs it
 # for the control panel's switch 2 (scripts/run_panel_keeper.sh passes it).
 #
 #   scripts/monitors.sh on|off

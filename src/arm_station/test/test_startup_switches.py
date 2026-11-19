@@ -1,4 +1,4 @@
-"""The control panel's startup switches and status lights (D-071).
+"""The control panel's startup switches and status lights (D-072).
 
 The user's words of 2026-11-18 are the specification: six switches, lights
 A to J beside and above them, the lit buttons 7 to 14 and the knobs' lights,
@@ -877,7 +877,7 @@ def sender(monkeypatch):
     monkeypatch.setitem(sys.modules, 'RPi', rpi)
     monkeypatch.setitem(sys.modules, 'RPi.GPIO', rpi.GPIO)
     monkeypatch.setitem(sys.modules, 'smbus', types.ModuleType('smbus'))
-    spec = importlib.util.spec_from_file_location('panel_sender_d071', SENDER)
+    spec = importlib.util.spec_from_file_location('panel_sender_d072', SENDER)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -1193,15 +1193,15 @@ def test_a_station_that_has_exited_unreaped_is_not_running(tmp_path):
 def test_a_real_zombie_is_not_running(tmp_path):
     import subprocess
     import time
-    script = tmp_path / 'zmb_d071_probe'       # a name nothing else has
+    script = tmp_path / 'zmb_d072_probe'       # a name nothing else has
     script.write_text('#!/bin/sh\nexit 0\n')
     script.chmod(0o755)
     child = subprocess.Popen([str(script)])
     time.sleep(0.5)
     comm = Path(f'/proc/{child.pid}/comm')
     try:
-        assert comm.read_text().strip() == 'zmb_d071_probe'   # a zombie, its comm kept
-        assert not panel_node.script_running(name='zmb_d071_probe')
+        assert comm.read_text().strip() == 'zmb_d072_probe'   # a zombie, its comm kept
+        assert not panel_node.script_running(name='zmb_d072_probe')
     finally:
         child.wait()
 

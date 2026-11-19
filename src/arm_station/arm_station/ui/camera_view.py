@@ -68,7 +68,7 @@ from arm_station.ui.theme import PALETTE
 
 STANDBY_TEXT = 'STANDBY'
 WAITING_TEXT = 'WAITING'
-# A real camera while the camera feed switch is off (D-071, the control
+# A real camera while the camera feed switch is off (D-072, the control
 # panel's switch 3): the camera runs, its picture is not shown.
 FEED_OFF_TEXT = 'CAMERA FEED OFF'
 NO_CAMERAS_TEXT = 'No cameras are set up on this station.'
@@ -227,7 +227,7 @@ class CameraTile(QFrame):
         self.camera = camera
         self._image = None
         self._state = STANDBY_TEXT
-        # The camera feed switch off (D-071): no picture, whatever arrives.
+        # The camera feed switch off (D-072): no picture, whatever arrives.
         self._feed_off = False
         self._flipped = False
         self._press_at = None
@@ -355,7 +355,7 @@ class CameraTile(QFrame):
         return self._feed_off
 
     def set_feed_off(self, off: bool) -> None:
-        """The camera feed switch (D-071): off drops the picture and shows
+        """The camera feed switch (D-072): off drops the picture and shows
         FEED_OFF_TEXT until it is on again and the next picture comes."""
         off = bool(off)
         if off == self._feed_off:
@@ -1163,7 +1163,7 @@ class CamerasPanel(QWidget):
                 and tile.camera.source != SOURCE_RENDER]
 
     def set_feed_on(self, on: bool) -> None:
-        """The control panel's switch 3 (D-071): the real cameras' pictures
+        """The control panel's switch 3 (D-072): the real cameras' pictures
         shown, or each tile saying CAMERA FEED OFF. The cameras keep running,
         and the simulation's views and the drawings are not touched."""
         for tile in self.real_tiles():

@@ -42,7 +42,7 @@ heard again after going quiet comes back on by itself if T5 still says so;
 anything held then still waits to be let go first, as below.
 
 **A layout can name presses that work whether it is on or not, `always`:**
-the panel's freeze button (D-071, the user 2026-11-18: "freezes arm if any
+the panel's freeze button (D-072, the user 2026-11-18: "freezes arm if any
 freeze button anywhere is pushed"), in every mode and with switch 6 off.
 Such a button does nothing else in any mode, and is never held off: a
 freeze waits for nobody.
@@ -151,7 +151,7 @@ class Layout:
     on_off: str | None = None   # the button that switches the gamepad on/off
     on_while: str | None = None  # or a switch it is on while on (D-047)
     # button name -> a contract button, pressed whether the gamepad is on or
-    # not, in every mode (D-071)
+    # not, in every mode (D-072)
     always: dict = field(default_factory=dict)
 
 
@@ -434,7 +434,7 @@ class GamepadMapper:
         down = {name for name in self.layout.buttons if self._button(name)}
         pressed = down - self._prev_buttons
         self._prev_buttons = down
-        # On or off, switched this message or not (D-071).
+        # On or off, switched this message or not (D-072).
         always = [self.layout.always[name] for name in sorted(pressed)
                   if name in self.layout.always]
         if self.layout.on_while is not None:

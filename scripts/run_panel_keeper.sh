@@ -1,5 +1,5 @@
 #!/bin/bash
-# The station computer's half of the control panel's switches 1 and 2 (D-071):
+# The station computer's half of the control panel's switches 1 and 2 (D-072):
 # panel_keeper, which is panel_driver plus the screens, starting the station,
 # and powering this computer off. arm_station's panel/keeper.py says what it
 # does; docs/control-panel.md section 11 how it fits together.

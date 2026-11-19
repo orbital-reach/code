@@ -44,7 +44,7 @@ ones (STOP first) at its top: STOP is in the same place on every screen,
 whatever the mode puts under it. When the window is too narrow for both
 side by side, the column goes under the sticks.
 
-**Startup switches is in the mode list and is not a mode** (D-071, the
+**Startup switches is in the mode list and is not a mode** (D-072, the
 user's ask of 2026-11-18). Under a line at the list's end, it puts the
 control panel's startup switches and lights (`ui/startup_page.py`) where
 the controls were, and asks the arm nothing. Picking a mode brings the
@@ -74,7 +74,7 @@ COLLAPSE_GLYPH = '\u25bc'      # down triangle: "fold this away"
 EXPAND_GLYPH = '\u25b2'
 COLLAPSED_HEIGHT = 44
 NO_SCHEME_TEXT = 'The control panel could not be set up.'
-# The mode list's last item, which is not a mode (D-071): its data.
+# The mode list's last item, which is not a mode (D-072): its data.
 STARTUP_PAGE = 'STARTUP_SWITCHES'
 WAITING_TEXT = 'Waiting for the arm...'
 
@@ -476,7 +476,7 @@ class ControlPanel(QFrame):
         # made narrower than it asks for, so it could not tell.
         self.scroll.viewport().installEventFilter(self)
 
-        # Startup switches (D-071), in the controls' place when picked.
+        # Startup switches (D-072), in the controls' place when picked.
         self.startup_page = StartupPage()
         self.startup_scroll = QScrollArea()
         self.startup_scroll.setObjectName('controlScroll')
@@ -796,7 +796,7 @@ class ControlPanel(QFrame):
         if not back_to_same:
             self.mode_requested.emit(mode)
 
-    # --- Startup switches (D-071) --------------------------------------------
+    # --- Startup switches (D-072) --------------------------------------------
 
     @property
     def showing_startup(self) -> bool:

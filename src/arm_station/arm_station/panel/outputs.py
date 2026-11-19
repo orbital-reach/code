@@ -1,4 +1,4 @@
-"""What panel_driver sends the panel's Pi for its lights (D-071).
+"""What panel_driver sends the panel's Pi for its lights (D-072).
 
 No rclpy and no sockets, like `wiring.py`: `panel/node.py` feeds this what
 the GUI publishes and what the panel reads, and sends what `take()` gives

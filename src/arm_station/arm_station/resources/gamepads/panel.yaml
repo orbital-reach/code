@@ -27,7 +27,7 @@
 # Forward and Backward on their own two new buttons, square 1 Switch joint
 # and square 2 Go to rest. A3/A1 also step the joint in One joint.
 #
-# The startup switches (D-071, the user's numbering of 2026-11-18): switch_1
+# The startup switches (D-072, the user's numbering of 2026-11-18): switch_1
 # POWER, switch_2 SCREENS, switch_3 CAMERA FEED, switch_4 LIGHTS, switch_5
 # REAL ARM, switch_6 PANEL. Only switch_6 does anything here (on_while); the
 # rest are the station's, in panel/startup.py, which reads them out of the
@@ -84,7 +84,7 @@ invert: []
 # Switch 6, "panel input" (the plan's s3): the panel does nothing while it
 # is off, except freeze. The big button is help and freeze, and "freezes arm
 # if any freeze button anywhere is pushed" (the user, 2026-11-18): in every
-# mode, with switch 6 on or off (D-071). STOP, and again to go on.
+# mode, with switch 6 on or off (D-072). STOP, and again to go on.
 on_while: switch_6
 always:
   big: halt
@@ -174,7 +174,7 @@ wiring:
     # (the user, 2026-11-18). The bottom one was switch 5, the panel's
     # on/off, and is switch 6, so it keeps its job. When switch 1 is wired,
     # run scripts/panel_input_check.py and correct these from what it logs.
-    switch_1: WAKE       # the Pi's GPIO 3 (D-071); read with --wake-pin 3
+    switch_1: WAKE       # the Pi's GPIO 3 (D-072); read with --wake-pin 3
     switch_2: IR4.H
     switch_3: IR4.D
     switch_4: IR4.C
@@ -221,7 +221,7 @@ wiring:
   encoders:
     knob: {a: IR2.G, b: IR2.F, steps_per_click: 2, clockwise: up}
 
-  # The lights (D-049, D-071): 74HC595s chained from the Pi's GPIO 17, OR1
+  # The lights (D-049, D-072): 74HC595s chained from the Pi's GPIO 17, OR1
   # first, each driving a ULN2803. PLANNED 2026-11-18, nothing wired or
   # measured: control-panel.md s10's suggested order, with the user's lights
   # of 2026-11-18. A-E across the top, F-J beside switches 2-6, `help` the

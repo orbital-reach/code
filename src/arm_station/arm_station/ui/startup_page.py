@@ -1,4 +1,4 @@
-"""STARTUP SWITCHES: the control panel's startup switches and lights, on screen (D-071).
+"""STARTUP SWITCHES: the control panel's startup switches and lights, on screen (D-072).
 
 Picked from the CONTROLS panel's mode list, under a line, as a mode is,
 though it is not one: the arm is not asked anything, and the sticks keep

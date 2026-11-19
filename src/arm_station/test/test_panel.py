@@ -47,7 +47,7 @@ CHAIN = ['IR5', 'IR4', 'IR3', 'IR2', 'IR1']
 
 # control-panel.md s9, 2026-10-23: which chip pin each control is on.
 MEASURED_BUTTONS = {
-    # The five toggles are startup switches 2-6 since D-071 (the user,
+    # The five toggles are startup switches 2-6 since D-072 (the user,
     # 2026-11-18); measured as T1-T5, to measure again once switch 1 is wired.
     'switch_2': 'IR4.H', 'switch_3': 'IR4.D', 'switch_4': 'IR4.C',
     'switch_5': 'IR4.B', 'switch_6': 'IR4.A',
@@ -126,7 +126,7 @@ def held(wired, axes, buttons):
 # Knobs in the middle, and the speed slider at its measured rest (400 mV),
 # which is its first band. And switch 1: `line()` sends no wake= field, as a
 # sender not reading the wake pin does, and a running Pi is one whose switch
-# 1 is on (D-071).
+# 1 is on (D-072).
 AT_REST = {'head_middle', 'mode_middle', 'speed_1', 'switch_1'}
 
 
@@ -479,7 +479,7 @@ def test_the_speed_slider_asks_for_each_speed_as_it_moves(mapper, reader):
 
 
 def test_switch_6_off_and_nothing_but_freeze_does_anything(mapper, reader):
-    """The big button freezes whatever switch 6 says (D-071): "freezes arm
+    """The big button freezes whatever switch 6 says (D-072): "freezes arm
     if any freeze button anywhere is pushed" (the user, 2026-11-18)."""
     every = [*MEASURED_BUTTONS.values(), *MEASURED_KNOBS['head'][:1]]
     every = [p for p in every if p != SWITCH_6]

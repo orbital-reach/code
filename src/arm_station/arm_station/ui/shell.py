@@ -378,7 +378,7 @@ class ShellController:
 
     def shutdown_from_switch(self) -> bool:
         """SHUT DOWN, asked by the control panel's switch 1 or 2 turning off
-        (D-071). False if one is already under way.
+        (D-072). False if one is already under way.
 
         No PIN and no question: the switch is a person asking, as the
         2026-10-15 plan has it for T1 (control-panel.md s3). Anything busy

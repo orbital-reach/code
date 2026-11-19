@@ -1,6 +1,6 @@
 [Desktop Entry]
 # Started with the desktop session: the control panel's switches 1 and 2 on
-# the station computer (D-071). @WS_ROOT@ is filled in by
+# the station computer (D-072). @WS_ROOT@ is filled in by
 # `scripts/run_panel_keeper.sh --install-autostart`, which copies this to
 # ~/.config/autostart/. Delete that copy to stop it starting.
 Type=Application

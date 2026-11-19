@@ -1,4 +1,4 @@
-"""The station computer's half of startup switches 1 and 2 (D-071): panel_keeper.
+"""The station computer's half of startup switches 1 and 2 (D-072): panel_keeper.
 
     ros2 run arm_station panel_keeper      # scripts/run_panel_keeper.sh starts it
 

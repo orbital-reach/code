@@ -829,7 +829,7 @@ class OpsView(QWidget):
         return True
 
     def confirm_arm_switch(self, want_real) -> bool:
-        """The screen's switch 5, on CONTROLS' Startup switches (D-071): the
+        """The screen's switch 5, on CONTROLS' Startup switches (D-072): the
         questions the buttons it stands for ask, for what it will do now.
 
         TURN ARM ON's question, SWITCH TO REAL ARM's, or SWITCH TO

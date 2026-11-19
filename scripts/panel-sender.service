@@ -1,4 +1,4 @@
-# The control panel's sender at the panel Pi's own boot (D-071), so that
+# The control panel's sender at the panel Pi's own boot (D-072), so that
 # switch 1 can wake this Pi, and this Pi the station computer. NOT
 # INSTALLED: it puts something of ours on the teammate's Pi (D-048 waits for
 # their OK). docs/control-panel.md section 11 has how, and what to check

@@ -1,4 +1,4 @@
-# What the control panel's lights show (D-071). The station's GUI works
+# What the control panel's lights show (D-072). The station's GUI works
 # them out (arm_station's panel/startup.py) and publishes them on
 # /station/panel/lights, latched; panel_driver sends them to the panel's
 # Pi, which does the blinking, so a busy station never makes one stutter.

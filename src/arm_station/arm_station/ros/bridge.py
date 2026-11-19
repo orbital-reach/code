@@ -29,7 +29,7 @@ from arm_station.panel import startup as panel_startup
 try:
     from arm_interfaces.msg import PanelLights
 except ImportError:
-    # An arm_interfaces built before D-071 (2026-11-18): the panel's lights
+    # An arm_interfaces built before D-072 (2026-11-18): the panel's lights
     # go dark, and the rest of the station runs. colcon build it.
     PanelLights = None
 from arm_station.cameras import tags as tag_views
@@ -181,7 +181,7 @@ class StationBridge(QObject):
     # (D-061). Nothing where it does not run.
     door_state_changed = pyqtSignal(str)
     # The arm pushing on something, mycobot_bridge's /arm/contact level
-    # (D-036): NONE, CONTACT, HARD or OFF. For the panel's light C (D-071).
+    # (D-036): NONE, CONTACT, HARD or OFF. For the panel's light C (D-072).
     arm_contact_changed = pyqtSignal(str)
     # The rest pose (D-035): whether teleop has a park pose for what is
     # fitted, and what it answered SET REST POSE (cartesian_teleop's
@@ -213,7 +213,7 @@ class StationBridge(QObject):
         self._node = None
         self._executor = None
         self._panel_lights_pub = None
-        # The arm's joints and its rest pose, by name, for at_rest() (D-071).
+        # The arm's joints and its rest pose, by name, for at_rest() (D-072).
         # Written on ROS's thread, read on Qt's: each is replaced whole.
         self._joints = {}
         self._rest_pose = {}
@@ -424,7 +424,7 @@ class StationBridge(QObject):
         self._node.create_subscription(
             ArmContact, '/arm/contact',
             lambda msg: self.arm_contact_changed.emit(str(msg.level)), LATCHED)
-        # The control panel's lights (D-071): latched, so a panel_driver
+        # The control panel's lights (D-072): latched, so a panel_driver
         # started after the GUI still has them.
         if PanelLights is not None:
             self._panel_lights_pub = self._node.create_publisher(
@@ -443,7 +443,7 @@ class StationBridge(QObject):
         self._node.create_subscription(
             JointState, '/arm_teleop/park', self._on_rest_pose, LATCHED)
         # The joints, kept and never signalled: asked for by at_rest() when
-        # the control panel's switch 1 or 2 asks for SHUT DOWN (D-071).
+        # the control panel's switch 1 or 2 asks for SHUT DOWN (D-072).
         self._node.create_subscription(
             JointState, '/joint_states',
             lambda msg: setattr(self, '_joints', dict(zip(msg.name, msg.position))), 1)

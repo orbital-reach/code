@@ -483,7 +483,7 @@ def main(argv=None) -> int:
             bridge.lights_state_changed.connect(shell.set_lights_power)
             shell.ask_lights_off = lambda: bridge.request_lights_power(False)
 
-        # The control panel's startup switches and its lights (D-071):
+        # The control panel's startup switches and its lights (D-072):
         # panel/startup.py decides from the panel's switches, or the screen's
         # on CONTROLS' Startup switches page, and ui/startup_link.py does what
         # each asks with the station's own calls: CAMERA FEED OFF on the real
@@ -553,7 +553,7 @@ def main(argv=None) -> int:
         # Never kept: every start says phrases only, over anything latched.
         bridge.publish_code_typing(False)
         bridge.publish_attention(missions.wants_attention)
-        # The switches where they start, panel or not (D-071).
+        # The switches where they start, panel or not (D-072).
         startup_controller.start()
 
         # A Qt timer rather than a ROS one: it fires on the main thread, so

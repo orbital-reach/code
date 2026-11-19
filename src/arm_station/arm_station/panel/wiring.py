@@ -17,10 +17,10 @@ three sliders in millivolts, `-` where a read failed. Once told where the
 knob is (`hello()`, sent on connecting), the line ends
 `enc=<count> encmiss=<n>`: the knob's running count of steps, counted on
 the Pi at its scan rate, and how many steps went by unseen. Run with its
-wake pin read (`--wake-pin 3`, D-071), it also says `wake=0` or `wake=1`
+wake pin read (`--wake-pin 3`, D-072), it also says `wake=0` or `wake=1`
 after `adc`: switch 1, wired to the Pi's GPIO 3 rather than to the chips.
 
-**The lights go the other way**, from the station to the Pi (D-071): the
+**The lights go the other way**, from the station to the Pi (D-072): the
 map of which 74HC595 output drives which light is `wiring:`'s `outputs:`,
 here for the same reason the inputs' is, and `lights_line()` makes the line
 the Pi's sender reads, one character per output, OR1's QA first:
@@ -60,7 +60,7 @@ LINE_RE = re.compile(r'^RAW seq=(\d+) bits=([01]+) adc=(\S+)'
                      r'(?: wake=([01]))?'
                      r'(?: enc=(-?\d+) encmiss=(\d+))?$')
 
-# Switch 1, on the Pi's own wake pin rather than a chip (D-071). Its place
+# Switch 1, on the Pi's own wake pin rather than a chip (D-072). Its place
 # in `wiring.buttons`, and the position that stands for it.
 WAKE_PIN = 'WAKE'
 WAKE = -1
@@ -239,7 +239,7 @@ def from_dict(data) -> tuple:
     buttons = {}
     for name, pin in (raw.get('buttons') or {}).items():
         if str(pin) == WAKE_PIN:
-            # The Pi's wake pin (D-071), not a chip's: one switch at most.
+            # The Pi's wake pin (D-072), not a chip's: one switch at most.
             if WAKE in used:
                 problems.append(f'wiring.buttons.{name}: {WAKE_PIN} is also {used[WAKE]}')
             used[WAKE] = f'wiring.buttons.{name}'
@@ -400,7 +400,7 @@ class PanelReader:
         for name, position in w.buttons.items():
             if position == WAKE:
                 # A Pi not reading its wake pin is running, and a Pi runs
-                # only with switch 1 on (D-071): it halts when it goes off.
+                # only with switch 1 on (D-072): it halts when it goes off.
                 buttons[self._buttons[name]] = (
                     1 if reading.wake is None else int(reading.wake == w.pressed))
             else:

@@ -2723,11 +2723,11 @@ draft interface for its builder and the open questions:
 lock holds" above). What that means for a switch that re-sends it is in
 `control-panel.md` s3, the head switch's row.
 
-**The startup switches and lights, 2026-11-18 (D-071, `control-panel.md`
+**The startup switches and lights, 2026-11-18 (D-072, `control-panel.md`
 s11):** the user's newest layout, six switches, lights A-J, eight lit
 buttons, which overtakes the key and T1-T5 below. Built and tested on the
 demo laptop; nothing wired or run on the OptiPlex or the panel's Pi.
-- [x] Decision entry, stub committed first (D-071, `4fb33ba`)
+- [x] Decision entry, stub committed first (D-072, `4fb33ba`)
 - [x] Lights A-J, the help light and the lit buttons' and knobs' lights
   worked out by the station (`panel/startup.py`); no blink at three
   flashes a second or more
@@ -2771,7 +2771,7 @@ A panel without a panel:
   section 6's STATE lines (D-047, 2026-10-23); tested against a local
   server and run against the real panel
 - [ ] The SHOW lines: the station telling the panel its lights and displays.
-  **The lights done 2026-11-18 as LIGHTS lines (D-071)**; the displays not
+  **The lights done 2026-11-18 as LIGHTS lines (D-072)**; the displays not
 - [ ] A desk window of switches, sliders and sticks that stands in for the
   panel, so it can be tried before the hardware exists
 - [x] `resources/gamepads/panel.yaml` (D-047): the wiring and the GUI's
@@ -2791,9 +2791,9 @@ The station features it needs (each useful on its own):
 - [ ] Help: freeze, a latch the station reports, and the teacher light; a
   second press, by anyone, unfreezes and puts the lights out; works even
   when the panel is ignored
-- [x] The lights enable (T3), since D-071 switch 4: in the GUI's lighting
+- [x] The lights enable (T3), since D-072 switch 4: in the GUI's lighting
   director, not the `lights` node
-- [x] The camera feed enable (T2), since D-071 switch 3, on the camera tiles
+- [x] The camera feed enable (T2), since D-072 switch 3, on the camera tiles
 - [ ] Camera feed liveness on a topic (for L2)
 - [ ] A SHUT DOWN request a node can send (for T1 off)
 - [ ] The mission's start and stop on a typed topic (display 2): from the

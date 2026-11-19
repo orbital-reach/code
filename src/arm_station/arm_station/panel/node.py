@@ -35,12 +35,12 @@ knob has been still for KNOB_STILL_S after turning it logs the count and the
 steps the Pi missed: whether the Pi reads the knob fast enough is measured
 there.
 
-**Run as `panel_keeper`** (D-071, `panel/keeper.py`) it is this and the
+**Run as `panel_keeper`** (D-072, `panel/keeper.py`) it is this and the
 station computer's half of switches 1 and 2 as well: the screens, starting
 the station, and powering off. scripts/run_panel_keeper.sh starts it with
 the desktop session; run_station.sh then leaves the panel to it.
 
-**It also lights the panel** (D-071), where panel.yaml maps its lights
+**It also lights the panel** (D-072), where panel.yaml maps its lights
 (`wiring: outputs:`): the GUI's lights from /station/panel/lights while
 the GUI publishes them, and its own otherwise (`panel/outputs.py`), as
 LIGHTS lines down the same connection. That needs a ROS executor, on a
@@ -79,7 +79,7 @@ GUI_CHECK_S = 1.0
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                      reliability=ReliabilityPolicy.RELIABLE)
 
-# panel_keeper's commands (D-071), each a line in panel.toml's [keeper]
+# panel_keeper's commands (D-072), each a line in panel.toml's [keeper]
 # table to change. The screens by scripts/monitors.sh, which switches every
 # monitor off for real by DDC/CI (the user's choice, 2026-11-18), where the
 # `monitors_script` parameter names it, as run_panel_keeper.sh does;
@@ -179,7 +179,7 @@ class LineCounter:
 
 
 def keeper_main(args=None):
-    """panel_keeper: panel_driver, and switches 1 and 2 (D-071)."""
+    """panel_keeper: panel_driver, and switches 1 and 2 (D-072)."""
     return main(args, keeper=True)
 
 
@@ -224,7 +224,7 @@ def main(args=None, keeper=False):
     reader = panel_wiring.PanelReader(wiring, axes_index, buttons_index)
     counter = LineCounter()
 
-    # The panel's lights (D-071), where the wiring maps them.
+    # The panel's lights (D-072), where the wiring maps them.
     lights_out = None
     executor = spinner = None
     if wiring.outputs:
@@ -251,7 +251,7 @@ def main(args=None, keeper=False):
         spinner.start()
     gui_checked = {'at': 0.0}
 
-    # Switches 1 and 2 (D-071), as panel_keeper.
+    # Switches 1 and 2 (D-072), as panel_keeper.
     keeps = None
     station = {'running': False, 'checked': None}
     if keeper:

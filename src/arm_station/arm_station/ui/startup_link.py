@@ -1,4 +1,4 @@
-"""The startup switches wired into the station (D-071).
+"""The startup switches wired into the station (D-072).
 
 `panel/startup.py`'s controller decides; this hands it what the station
 reports, does what it asks with the station's own calls, and draws CONTROLS'

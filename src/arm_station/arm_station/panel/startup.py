@@ -1,4 +1,4 @@
-"""The control panel's startup switches and status lights (D-071).
+"""The control panel's startup switches and status lights (D-072).
 
 No Qt and no ROS, like `control/gamepad.py`: this is the half that decides,
 and the half worth testing exhaustively. `ui/startup_page.py` draws it, and

@@ -40,7 +40,7 @@ Each input is debounced here, 20 ms, because the station reads only the 50
 lines a second and a bounce caught in one would be a second press. The
 knob's count is taken from the raw bits, before the debounce.
 
-**Startup switch 1, the lights, and the station computer's power (D-071).**
+**Startup switch 1, the lights, and the station computer's power (D-072).**
 Each is off unless asked for, so the station's own start over SSH (D-048,
 `--port` alone) runs it as before:
 
@@ -87,7 +87,7 @@ DEBOUNCE_S = 0.02      # a changed input counts once it has held this long
 ADC_EVERY_S = 0.03     # one slider read this often, in turn; each holds the loop ~3 ms
 STATUS_EVERY_S = 10.0
 
-# The lights (D-071, docs/control-panel.md s10): 74HC595s, OR1 on the data pin.
+# The lights (D-072, docs/control-panel.md s10): 74HC595s, OR1 on the data pin.
 OUT_DATA, OUT_CLOCK, OUT_LATCH, OUT_ENABLE = 17, 27, 22, 18
 LIGHTS_RE = re.compile(r'^LIGHTS out=([01sbf]+)$')
 # One on and one off, in seconds: the station's panel/startup.py
@@ -133,7 +133,7 @@ def read_millivolts(bus, channel):
 
 def format_line(seq, bits, adc_mv, encoder=None, wake=None):
     """The one line format; the station's panel/wiring.py parse_line reads it.
-    `wake` is the wake pin's level, where it is read (D-071)."""
+    `wake` is the wake pin's level, where it is read (D-072)."""
     adc = ','.join('-' if v is None else str(v) for v in adc_mv)
     line = f'RAW seq={seq} bits={"".join(str(b) for b in bits)} adc={adc}'
     if wake is not None:
@@ -318,7 +318,7 @@ def main():
     parser.add_argument('--port', type=int, default=9200)
     parser.add_argument('--rate', type=float, default=50.0, help='lines a second')
     parser.add_argument('--i2c-bus', type=int, default=1, help="the ADC's I2C bus")
-    parser.add_argument('--wake-pin', type=int, help='switch 1, on GPIO 3 (D-071)')
+    parser.add_argument('--wake-pin', type=int, help='switch 1, on GPIO 3 (D-072)')
     parser.add_argument('--outputs', type=int, default=0,
                         help='light outputs: 8 per 74HC595 on GPIO 17, 27, 22, 18')
     parser.add_argument('--boot-light', type=int,
@@ -391,7 +391,7 @@ def main():
         seq = scans = sent = 0
         adc_channel = 0
 
-        # Switch 1, the lights, and the power (D-071).
+        # Switch 1, the lights, and the power (D-072).
         wake = None
         if args.wake_pin is not None:
             wake = Settled(GPIO.input(args.wake_pin), WAKE_SETTLE_S)
