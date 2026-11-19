@@ -939,3 +939,102 @@ front_right swapped, the overhead picture turned, and ten more.
 - A rough sighting judged by its whole error can never say a thing moved:
   half a metre covers anywhere the arm reaches. The first rule kept a
   carried-off block at its old place for good; its test caught it.
+
+## 14. A fixed camera learns its place from the arm camera (D-074), 2026-11-18
+
+> Built and tested offscreen, on synthetic sightings only. No real
+> camera's picture has been through it.
+
+The operator, 2026-11-18 (`docs/corner-camera-direction-handoff.md`, part
+3): when the arm camera and a corner camera see the same tag together, the
+arm camera's exact place for it says where the corner camera is and how it
+is aimed, and after a few such sightings it should be good to a few cm. No
+anchor tags (s12, paused).
+
+**How.** `tag_objects` keeps where the arm camera last saw each tag's
+centre in base_link, and the time before. A fixed camera's sighting of a
+tag the arm camera saw at most `PAIR_S` (0.5 s) before, and that stayed
+within `STILL_M` (10 mm) across the arm camera's last two sightings (at
+most `STILL_S`, 1 s, apart), makes a SPOT: the tag's centre in the fixed
+camera's optical frame, and in base_link. Only while the real arm is flown
+(ON or ON_PARKED): on the screen arm the arm camera's TF is the screen
+arm's. `camera_place.PlaceLearner` fits the camera's pose to its spots
+(Gauss-Newton), starting from the nominal place and pulled towards it by
+the nominal errors, read as two standard deviations. It uses positions only:
+from across the enclosure a tag's orientation is far worse than its
+position. A spot's error along its line of sight comes from the tag's size
+(`placement.error_share`, its worst taken as two standard deviations). Across
+the line it is a quarter of that (`ACROSS_SHARE`, ESTIMATED), and the arm
+camera's own error is added (its share, plus 5 mm for its joints and TF,
+`ARM_PLACE_SD_M`, ESTIMATED).
+
+- **Spots within 30 mm of each other are one place.** A still tag seen
+  again has the same error, so it must not count as many. The newer
+  replaces the older, at most every 5 s; at most 20 are held.
+- **A spot more than 4 standard deviations off what was learned is
+  turned away.** Three in a row, each at a place of its own, and the
+  camera is taken to have moved: it learns again from those three,
+  starting from the nominal place. A spot that fits ends the run.
+- **How far off a learned place may be is worked out at the point seen**
+  (`place_error`, the fit's covariance carried there), never under 2 cm
+  (`MIN_ERROR_M`, ESTIMATED). Near its spots a learned place is far finer
+  than its `error_m` and `error_deg` added would say: in one test the place
+  is 0.3 mm off, the carried figure 2 cm, the added one 6.9 cm.
+- Its things are still only on `/objects/vicinity` (D-070), with the
+  smaller error.
+- **Nothing is written**: each start of `tag_objects` learns afresh from
+  the nominal place. `learn_places: false` turns learning off.
+
+**Measured, on synthetic sightings** (2026-11-18, a scratch probe, 300
+trials a row). Each trial hangs the camera within its stated errors of its
+nominal place, spreads the spots over the floor, and adds noise the way
+the fit assumes it. "Off" is how far the place puts a fresh tag on the
+floor, "said" what `place_error` claims (`reach_error` with no spots), and
+"covers" counts the trials whose claim was at least the error:
+
+| Camera | Spots | Off, median | Off, 95th | Said, median | Covers |
+|---|---|---|---|---|---|
+| front_left | 0 | 22.6 cm | 37.7 cm | 53.5 cm | 300 |
+| front_left | 1 | 3.9 cm | 9.5 cm | 10.1 cm | 297 |
+| front_left | 3 | 1.3 cm | 3.8 cm | 2.7 cm | 281 |
+| front_left | 6 | 0.8 cm | 2.2 cm | 2.0 cm | 287 |
+| front_left | 12 | 0.5 cm | 1.3 cm | 2.0 cm | 299 |
+| overhead | 0 | 15.8 cm | 28.0 cm | 37.0 cm | 300 |
+| overhead | 1 | 3.3 cm | 8.0 cm | 8.0 cm | 294 |
+| overhead | 3 | 1.2 cm | 3.2 cm | 2.7 cm | 290 |
+| overhead | 6 | 0.7 cm | 2.0 cm | 2.0 cm | 292 |
+| overhead | 12 | 0.5 cm | 1.2 cm | 2.0 cm | 298 |
+
+**These numbers check the fit against its own noise model, not against a
+camera.** `ERROR_SHARE` is from synthetic pictures (s4), `ACROSS_SHARE`
+and the arm's 5 mm are guesses. And an error every spot shares, such as a
+lens calibration's scale in depth, is not in the model: no number of spots
+averages it away. One fit with 20 spots took 7.6 ms on this machine (an
+i5-8265U, the mean of 50), and a fit runs only for a new spot, a
+refresh or a move.
+
+**In the log** (`/tmp/arm_station_tag_objects.log`), one line each time a
+camera holds a new spot. This one is from the node test, where front_left
+hangs 0.15 m and 10 degrees off its nominal place:
+
+```
+front_left: learned from 4 spots shared with the arm camera, at (0.285, 0.306, 0.733): a thing at the floor's middle within 22 mm by its place (nominal: 527 mm)
+```
+
+A warning when a camera is taken to have moved
+(`... spots shared with the arm camera in a row disagreed with its learned place: taken to have moved`),
+and the 5 s report marks such things `(learned place)`.
+
+**To check it on the real arm** (not done): set a tagged cube where the
+arm camera and a corner camera both see it, hold the arm still for a
+second, and do the same at three or four places across the floor,
+reading the log each time. Then set a tag where only that corner camera
+sees it, and measure how far its `/objects/vicinity` place is from where
+it is, against the error it gives.
+
+**Tests**: `test_camera_place.py` 7 new, `test_tag_objects.py` 2 new;
+`arm_vision` 161 passed, 1 skipped. Seven breaks of a copy (the sibling
+packages beside it, the unbroken copy run first: 52 passed), each caught:
+the still check gone, learning on the screen arm, `reach_error` for a
+learned place, no same-place merging, no gate, every repeat of a turned-
+away spot counted, and `place_error` ignoring the covariance.

@@ -3623,8 +3623,14 @@ screen arm every thing is on `/objects` already.
   arm_vision's tests set to them (`9445c21`)
 - [x] Songs panned by a rough place, which never makes them louder (D-073):
   offscreen-tested
-- [ ] D-073 built into `install/`, and heard on the real arm
-- [ ] A fixed camera's place learned from the arm camera (D-074): being built
+- [x] D-073 in `install/`: `arm_station` is symlink-installed (an egg-link),
+  so the icon runs `src/`'s code from its next start
+- [ ] D-073 heard on the real arm
+- [x] A fixed camera's place learned from the arm camera (D-074): tested
+  offscreen on synthetic sightings, and in `install/` the same way
+  (`arm_vision` is an egg-link too)
+- [ ] D-074 on the real cameras: `fiducial-tags.md` s14, "To check it on
+  the real arm"
 - [ ] Assisted mode's "go and look" at a rough place: not started; changes
   D-070's rule that the planner reads only `/objects`, so it needs a decision first
 

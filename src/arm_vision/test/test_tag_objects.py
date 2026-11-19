@@ -281,6 +281,7 @@ def bare_node(to, tags, frames, power='', always=False, only_latest=False):
     node.rough = to.Tracker()
     node.cameras = ['wrist']
     node.box, node.places = None, {}
+    node.learn, node.learners, node.arm_tags = True, {}, {}
     node.tf = FakeTF(frames, only_latest)
     node.pub, node.vicinity_pub = FakePub(), FakePub()
     logger, clock = FakeLogger(), FakeClock()
@@ -561,3 +562,75 @@ def test_on_the_screen_arm_the_vicinity_is_quiet_too(to, tags):
     node.on_tags('front_left', seen_from(node, 'front_left', (0.1, 0.0, 0.03)))
     node.publish()
     assert node.pub.sent == [] and node.vicinity_pub.sent == []
+
+
+# --- a fixed camera learns its place (D-074) ---------------------------------
+
+def hung_off(to, nominal):
+    """front_left's true place in these tests: 0.15 m and 10 degrees off its nominal one."""
+    axis = np.array([0.3, -0.5, 0.8]) / np.linalg.norm([0.3, -0.5, 0.8])
+    return (to.cp._exp(axis * math.radians(10.0)) @ nominal.rotation,
+            nominal.position + np.array([-0.12, -0.08, -0.05]))
+
+
+def both_see(node, true, b, moving=False):
+    """Show tag 501 at `b` to the arm camera twice, 0.1 s apart, then to front_left."""
+    clock, (wrist_r, wrist_t) = node.get_clock(), LOOKING_DOWN
+    b = np.asarray(b, dtype=float)
+    for i in range(2):
+        clock.t += 0.1
+        here = b + (np.array([0.0, 0.02, 0.0]) * i if moving else 0.0)
+        node.on_tags('wrist', detections(at=tuple(wrist_r.T @ (here - wrist_t))))
+    clock.t += 0.1
+    node.on_tags('front_left', detections(frame='front_left_optical_frame', side_px=40.0,
+                                          at=tuple(true[0].T @ (b - true[1]))))
+
+
+SPREAD = ((0.25, 0.10, 0.03), (0.10, -0.15, 0.03), (0.30, -0.10, 0.03), (0.12, 0.15, 0.03))
+
+
+def test_a_fixed_camera_learns_its_place_from_tags_the_arm_camera_sees_with_it(to, tags):
+    """The operator, 2026-11-18: no anchors; the arm camera's tags teach the corners."""
+    node = fixed_node(to, tags)
+    nominal = node.places['front_left']
+    true = hung_off(to, nominal)
+    # Carried while the arm camera looked (2 cm between its two sightings): nothing learned.
+    both_see(node, true, SPREAD[0], moving=True)
+    assert node.fixed_place('front_left') is nominal
+    for b in SPREAD:
+        both_see(node, true, b)
+        node.get_clock().t += 6.0
+    here = node.fixed_place('front_left')
+    assert here.source == to.cp.LEARNED and len(node.learners['front_left'].spots) == 4
+    lines = [t for level, t in node.get_logger().lines if level == 'info']
+    assert any(t.startswith('front_left: learned from 4 spots shared with the arm camera')
+               for t in lines), lines
+    # Past keep_s the arm camera's sighting is gone: what front_left alone says now.
+    node.get_clock().t += 400.0
+    b = np.array([0.2, 0.0, 0.03])
+    node.on_tags('front_left', detections(frame='front_left_optical_frame', side_px=40.0,
+                                          at=tuple(true[0].T @ (b - true[1]))))
+    node.publish()
+    assert node.pub.sent[-1].objects == []                # still never on /objects
+    o = last(node.vicinity_pub)['tag_501']
+    assert o.source == 'front_left'
+    assert (o.pose.position.x, o.pose.position.y, o.pose.position.z) == pytest.approx(
+        (0.2, 0.0, 0.015), abs=0.01)
+    nominal_error = to.cp.reach_error(nominal, float(np.linalg.norm(true[1] - b)))
+    assert o.error_m < nominal_error / 4
+    node.report()
+    assert '(learned place)' in [t for level, t in node.get_logger().lines if level == 'info'][-1]
+
+
+def test_on_the_screen_arm_a_fixed_camera_learns_nothing(to, tags):
+    """The arm camera's TF is then the screen arm's: it would teach the real camera wrong."""
+    node = fixed_node(to, tags, power='ON_SCREEN')
+    nominal = node.places['front_left']
+    true = hung_off(to, nominal)
+    for b in SPREAD:
+        both_see(node, true, b)
+    assert node.fixed_place('front_left') is nominal
+    node.learn, node.power = False, 'ON'
+    for b in SPREAD:
+        both_see(node, true, b)
+    assert node.fixed_place('front_left') is nominal      # learn_places false

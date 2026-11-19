@@ -4523,10 +4523,49 @@ vicinity first when a fixed camera says it moved); rough blips on the
 radar misleading the students (then the field above, and a ring drawn).
 
 ### D-074 · A fixed camera learns its own place from tags the arm camera sees with it
-*2026-11-18. STUB: being built (`docs/corner-camera-direction-handoff.md`, part 3).*
+*2026-11-18. Built and tested offscreen, on synthetic sightings only. `docs/fiducial-tags.md` s14, `docs/corner-camera-direction-handoff.md` part 3.*
 
 The operator, 2026-11-18: when the arm camera and a corner camera see the
 same tag together, the arm camera's exact place for it says where the
 corner camera is and how it is aimed; after a few such sightings it should
-be good to a few cm. No anchor tags (paused, D-070). Full entry to follow
-with the change.
+be good to a few cm. No anchor tags (paused, D-070).
+
+- **A shared, still tag is a spot**: its centre in the fixed camera's
+  frame, and in base_link from the arm camera, seen within 0.5 s of each
+  other, the arm camera's last two sightings within 10 mm. Only while
+  the real arm is flown.
+- **The place is a fit of the camera's pose to its spots**, positions
+  only, from the nominal place and pulled towards it (its errors read as
+  two standard deviations). Each spot is weighted by its error, along its
+  line of sight and across it.
+- **Spots within 30 mm are one**, a spot far off the fit is turned away,
+  and three such in a row at places of their own say the camera moved: it
+  learns again from them.
+- **How far off a thing seen through it may be is carried to that thing**
+  from the fit's covariance, never under 2 cm.
+- Its things stay on `/objects/vicinity` only (D-070). Nothing is
+  written: each start learns afresh.
+
+**Rejected:** the place from one shared sighting's whole tag pose (the
+arm camera's tag pose times the inverse of the corner camera's): it needs
+the tag's orientation, the worst thing a camera 0.9 m off measures. A
+learned place kept across restarts: a mount bumped overnight would start
+wrong and say it was right, and a few shared sightings learn it again.
+`reach_error` for a learned place: near its spots it says far more
+than the error (6.9 cm against the carried 2 cm, in a test where the
+place is 0.3 mm off).
+Anchor tags: paused at the operator's word (D-070).
+
+**Evidence:** on synthetic sightings, against the fit's own noise model
+(`fiducial-tags.md` s14): front_left 22.6 cm off at the median with no
+spots, 1.3 with 3 spread spots, 0.8 with 6, its claim covering 281 to 299
+of 300 trials from 3 spots on. `test_camera_place.py` 7 new,
+`test_tag_objects.py` 2 new; seven negative controls on a copy, each
+caught; arm_vision 161 passed, 1 skipped.
+
+**Would be overturned by:** on the real arm, a learned camera placing
+tags further off than it says (then `ACROSS_SHARE`, the arm's 5 mm, or a
+lens calibration error that every spot shares); learning too slowly in a
+session (then keep it across restarts, with the moved rule as the guard);
+a bumped camera not caught, or a still one taken to have moved (then
+`GATE_SIGMAS` or `MOVED_AFTER`).

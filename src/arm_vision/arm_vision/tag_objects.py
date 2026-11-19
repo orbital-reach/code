@@ -26,6 +26,13 @@ ceiling, with a wide error, and a thing it places is put inside the
 enclosure's walls. Any other camera TF does not know is logged once and
 its tags are not placed.
 
+**A FIXED CAMERA LEARNS ITS PLACE** (D-074, camera_place.PlaceLearner):
+while the real arm is flown, a tag a fixed camera sees that the arm camera
+saw within PAIR_S, still, is a spot shared by the two, and each new spot
+fits that camera's place again, finer the more spots and the wider apart.
+Its things are still rough, and still only on /objects/vicinity, but less
+rough. Nothing is written: each start learns afresh from the nominal place.
+
 **THE BEST RECENT SIGHTING WINS, AND THE LAST ONE IS KEPT.** A new sighting
 replaces the one held if it is as exact or more (`error_m`), or, from the
 same camera, if the one held is older than fresh_s (0.5 s): close up, the
@@ -93,6 +100,16 @@ REAL_SOURCES = ('usb', 'net')
 # two white cells round it that make_tag_sheet prints.
 MARGIN_SHARE = 12.0 / 8.0
 FLAT_M = 0.002
+# A fixed camera learns from a tag the arm camera saw at most PAIR_S
+# before, and only one that kept still across the arm camera's last two
+# sightings of it, STILL_S apart at most: a thing carried, or a camera
+# swung past it, would teach it a wrong place (D-074).
+PAIR_S = 0.5
+STILL_S = 1.0
+STILL_M = 0.01
+# How far off the arm camera's own place may be, its joints and TF: one
+# standard deviation. ESTIMATED.
+ARM_PLACE_SD_M = 0.005
 
 
 @dataclass(frozen=True)
@@ -184,7 +201,7 @@ def sighting(spec, detection, camera, source, at, stamp=None, fixed=None, box=No
     own = place.error_share(detection.side_px) * distance
     error = own
     if fixed is not None:
-        error += cp.reach_error(fixed, distance)
+        error += cp.place_error(fixed, (p.x, p.y, p.z))
         if box is not None:
             # Standing on the floor at the lowest: its centre half its height up.
             position = cp.inside(position, box, spec.box_m[2] / 2.0)
@@ -312,6 +329,23 @@ def place_line(here, box):
             f'and {here.error_deg:g} deg: its things are placed roughly')
 
 
+def learned_line(learner, box):
+    """Return the log's words for a fixed camera's learned place."""
+    here = learner.place
+    n = len(learner.spots)
+    words = (f'learned from {n} spot{"" if n == 1 else "s"} shared with the arm camera, '
+             f'at ({here.position[0]:.3f}, {here.position[1]:.3f}, {here.position[2]:.3f})')
+    if box is not None:
+        middle = np.array([(box[0][0] + box[1][0]) / 2.0, (box[0][1] + box[1][1]) / 2.0,
+                           box[0][2]])
+        now = cp.place_error(here, here.rotation.T @ (middle - here.position))
+        was = cp.place_error(learner.nominal,
+                             learner.nominal.rotation.T @ (middle - learner.nominal.position))
+        words += (f": a thing at the floor's middle within {now * 1000:.0f} mm by its place "
+                  f'(nominal: {was * 1000:.0f} mm)')
+    return words
+
+
 def transform_parts(transform):
     """(rotation, position) of a geometry_msgs/Transform."""
     q, t = transform.rotation, transform.translation
@@ -353,6 +387,9 @@ class TagObjects(Node):
         self.power = ''
         self.load_objects()
         self.box, self.places, problem = fixed_places(places_file, enclosure_file)
+        self.learn = bool(self.declare_parameter('learn_places', True).value)
+        self.learners = {}
+        self.arm_tags = {}
         if problem:
             self.get_logger().error(f'no fixed cameras: {problem}')
 
@@ -405,7 +442,7 @@ class TagObjects(Node):
         if not placed:
             return
         at = self.now_s()
-        here = self.places.get(camera)
+        here = self.fixed_place(camera)
         if here is not None:
             where = here.pose
         else:
@@ -418,6 +455,58 @@ class TagObjects(Node):
             self.rough.add(s)
             if here is None:
                 self.tracker.add(s)
+                self.arm_saw(d, where, at, s)
+            elif self.learn and self.active:
+                self.share(camera, d, at)
+
+    def learner(self, camera):
+        """Return fixed `camera`'s PlaceLearner, or None; a new one for a new nominal place."""
+        nominal = self.places.get(camera)
+        if nominal is None:
+            return None
+        learner = self.learners.get(camera)
+        if learner is None or learner.nominal is not nominal:
+            learner = self.learners[camera] = cp.PlaceLearner(nominal)
+        return learner
+
+    def fixed_place(self, camera):
+        """Return where fixed `camera` is taken to be now, learned or nominal, else None."""
+        learner = self.learner(camera)
+        return None if learner is None else learner.place
+
+    def arm_saw(self, d, where, at, s):
+        """Keep where the arm camera saw a tag's centre, and the time before, for share()."""
+        p = d.pose.position
+        centre = where[0] @ np.array([p.x, p.y, p.z]) + where[1]
+        sd = math.hypot(s.own_error_m / cp.BOUND_SIGMAS, ARM_PLACE_SD_M)
+        was = self.arm_tags.get(d.id)
+        self.arm_tags[d.id] = (at, centre, sd, None if was is None else was[:2])
+
+    def share(self, camera, d, at):
+        """Teach fixed `camera` its place from tag `d`, if the arm camera has it still, now."""
+        arm = self.arm_tags.get(d.id)
+        if arm is None or at - arm[0] > PAIR_S or arm[3] is None:
+            return
+        seen_at, centre, sd, before = arm
+        if seen_at - before[0] > STILL_S or float(np.linalg.norm(centre - before[1])) > STILL_M:
+            return
+        p = d.pose.position
+        in_camera = np.array([p.x, p.y, p.z])
+        along = place.error_share(d.side_px) * float(np.linalg.norm(in_camera)) / cp.BOUND_SIGMAS
+        learner = self.learner(camera)
+        held = len(learner.spots)
+        result = learner.add(cp.Spot(in_camera, centre, along, sd, at))
+        if result == 'moved':
+            self.get_logger().warning(
+                f'{camera}: {cp.MOVED_AFTER} spots shared with the arm camera in a row '
+                f'disagreed with its learned place: taken to have moved, and learned '
+                f'again from those. {learned_line(learner, self.box)}')
+        elif result == 'taken' and len(learner.spots) != held:
+            self.get_logger().info(f'{camera}: {learned_line(learner, self.box)}')
+        elif result == 'turned away' and len(learner.turned_away) == 1:
+            self.get_logger().info(
+                f'{camera}: tag {d.id}, seen with the arm camera, is too far off its '
+                f'learned place: turned away')
 
     def camera_pose(self, camera, header):
         """Return the camera's optical frame in self.frame at the picture's time, or None."""

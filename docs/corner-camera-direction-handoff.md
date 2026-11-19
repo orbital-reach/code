@@ -31,6 +31,19 @@ What the operator gave:
   dated note: tags are about 1.25 to 1.36 times bigger in the picture at
   this height.
 
+## Done since, by the next session (2026-11-18)
+
+- Step 1: the tests run. arm_gazebo 307 and arm_teleop 955 passed as
+  they were; arm_vision's four failures were all expectations written
+  for the old ceiling, fixed in `9445c21` (the figures kept, as asked).
+  Nothing needed building: the 20:19 build had every package, and
+  arm_description, arm_gazebo, arm_vision and arm_station are
+  symlink-installed.
+- Step 2, the song's direction: D-073, `73a2cf6`.
+- Step 3, a fixed camera's place learned from the arm camera: D-074,
+  committed with this note. Synthetic sightings only.
+- Step 4, "go look": not started.
+
 ## Next
 
 1. **Run the tests.** Unset the VS Code snap variables first, then run

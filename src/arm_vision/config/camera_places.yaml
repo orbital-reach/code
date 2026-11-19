@@ -32,6 +32,11 @@
 # 2026-11-18: the operator: a corner camera may hang anywhere within 7 in
 # (0.18 m) of its corner, so error_m 0.18 for the four corners (was 0.10);
 # the ceiling they hang from is 0.787 m up (enclosure.yaml).
+#
+# 2026-11-18, later: tag_objects starts each camera here, and learns a
+# better place from tags the arm camera sees with it (D-074,
+# docs/fiducial-tags.md s14). This file's numbers are its starting guess
+# and how far it lets one spot pull that guess.
 
 version: 1
 
