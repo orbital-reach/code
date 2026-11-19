@@ -18,6 +18,7 @@
 > (2026-11-11)** is built and tested silently, as section 1 says; nobody
 > has heard it or seen its editor row on the station. **Section 11, the
 > Volume slider (2026-11-11),** likewise: tested silently, never heard.
+> **Section 12, muting the music (2026-11-18),** the same.
 
 *Started 2026-10-13. The decision is D-033 in `station-decisions.md`; the
 topics are in `station-contracts.md` section 3.*
@@ -60,6 +61,9 @@ topics are in `station-contracts.md` section 3.*
 - **A Volume slider in CONTROLS** (2026-11-11), beside the flashlight's:
   everything above turned down together, nothing else on the machine;
   remembered across restarts (section 11).
+- **Options can mute the music alone** (2026-11-18): "Mute the background
+  music", beside the objects' mute, behind the PIN. Every song goes quiet;
+  the voice and the objects' sounds do not (section 12).
 - Songs: MP3, M4A, OGG, Opus, FLAC or WAV, up to 50 MB.
 
 ## 2. Where things live
@@ -82,6 +86,7 @@ topics are in `station-contracts.md` section 3.*
 | The panel's speakers: the station's half | `panel/speaker.py`, `ros2 run arm_station panel_speaker`, log `/tmp/arm_station_panel_speaker.log` (section 8) |
 | The panel's speakers: the Pi's half | `scripts/panel_player.py`, piped to the Pi over SSH; its output in `/tmp/arm_station_panel_speaker_pi.log` |
 | The Volume slider and its level | `ui/volume.py`, `sound/volume.py`; kept in `~/.config/arm_station/volume` (section 11) |
+| Whether the music is muted | `~/.config/arm_station/music_mute`, `muted` or `on`; no file is on (section 12) |
 
 A teacher can also copy songs into the music folder with the file manager.
 The menu is refilled each time it opens, so no restart is needed. `~/.local`
@@ -1136,3 +1141,91 @@ sticks, no scroll bar. Not yet seen on the station's screen.
   `re.findall(r'self\._master(?!\w)', t)`, 7. `self.sliders_row`
   expected 5 where the edit wrote 6, and `/station/sound/volume` 3 in the
   contracts where the new text names it twice: plain miscounts.
+
+## 12. Muting the music (2026-11-18)
+
+> STATUS: built and tested silently 2026-11-18; nobody has heard it, and it
+> is not yet seen from the icon.
+
+The user: "like we have a toggle in the gui that lets us mute just object sounds, can we also have a toggle that mutes just background music?" (D-033, amended the same day).
+
+### What the operator gets
+
+- **Options, "Mute the background music"**, the line above "Mute the
+  objects' sounds" and a switch like it: off until a grown-up ticks it,
+  behind the PIN, and remembered across restarts.
+- **Every song goes quiet**: a mission's, its finished page's and the one
+  between missions. LISTEN's voice and the objects' sounds play as before,
+  and the Volume slider still turns them down. Options' "Music between
+  missions: No music" is still there for quiet between missions only.
+- **The song keeps going underneath.** Unticking brings it back where it
+  has got to, not from its start.
+- **The panel's speakers (section 8) should go quiet too**: they play a
+  copy of this machine's output. By construction; not listened to.
+
+### Where it lives
+
+| What | Where |
+|---|---|
+| The tick | `ui/mission_view.py` (`music_mute_action`, `set_music_muted`) |
+| The kept tick | `~/.config/arm_station/music_mute`, `muted` or `on`, written by rename; no file, or one that makes no sense, is on. `sound/library.py` (`read_music_muted`, `save_music_muted`) |
+| The topic | `/station/sound/music_muted`, `std_msgs/Bool`, true is muted, latched, from the GUI at its start and on each change |
+| What the node does with it | `sound/node.py`: `_on_music_muted`, `_level_music` (the music's level 0 while muted, whatever the voice or the slider ask); it reads the kept tick as it starts, as it does the volume |
+| Tests | `test/test_music_mute.py` |
+
+The node logs `music: muted in Options` or `music: unmuted`, in
+`/tmp/arm_station_sound.log`.
+
+### By ear (not done yet)
+
+1. Rebuild `arm_station` and restart the station. Open a mission with a
+   song.
+2. Options, tick "Mute the background music", and give the PIN: the song
+   goes quiet. Press LISTEN: the voice reads.
+3. Untick it: the song comes back part way through, not from its start.
+4. Tick it, close the station and open it again: no song is heard, from
+   the first second, and the tick is still there.
+
+### Evidence, 2026-11-18
+
+```bash
+# snap env stripped, ROS isolated on domain 213, from src/arm_station
+python3 -m pytest -q test/   # 3195 passed, 1 skipped
+```
+
+`test_music_mute.py` held 23 of them. That run had a peer's uncommitted
+`object_sounds.py` in the tree, and came before a line split in
+`test_mission_view.py` and two docstring rewords in `test_music_mute.py`
+for the linters; those two files were run again after, 76 passed. Six
+breaks in a scratch copy of the package, the sibling packages linked
+beside it (the unbroken copy first, 202 passed, and again after), each
+caught: the node ignoring the mute (5 failed), starting unmuted whatever
+the file says (1), stopping the song when muted (1), Options not showing
+the kept tick (1), the station not sending it at its start (1), and the
+bridge's publisher not latched (1). Committed as `e426948`.
+
+### Not known
+
+- How it sounds: nobody has heard it.
+- Whether a song playing at no level costs the station host anything worth
+  having back: it is decoded all the same. Not measured.
+
+### Lessons (2026-11-18)
+
+- **Two count gates fired, both on the expectation, and nothing was
+  written either time.** `self._music_muted` expected 6 in `node.py` and
+  there 5; and this section's own edit expected the mute file's path 3
+  times in this doc, where it names it twice (the s1 bullet does not).
+  Plain miscounts; `git diff --stat` came back without these files both
+  times.
+- **An Edit whose old text ended part way along a line joined two
+  lines.** The old text stopped at `mv.CONTACT_STOP_OFF_TEXT: 'switch',`,
+  and the rest of that line, `mv.CODE_TYPING_TEXT: 'switch',`, ran on
+  after the new text to 112 characters. The tests passed throughout;
+  `ament_flake8` counted against HEAD's copy (one E501 more) found it. End
+  an old text at a line's end.
+- **Four SoundNodes in the older tests would have read the real
+  `~/.config`'s tick.** On a station whose music is muted, their
+  music-level assertions would then read 0 (reasoned from the code, not
+  run). They pass `music_muted=False` beside their level, as they pass a
+  level so as never to read the real volume.

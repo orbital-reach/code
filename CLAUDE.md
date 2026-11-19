@@ -491,6 +491,11 @@ Once more on 2026-11-16 (the two-monitors session), stopped before
 writing (`git diff --stat` showing only the tests appended earlier):
 `_settle(qapp, shell)` expected 2 in `test_shell.py` and there 3, its
 own `def` line. The `rough_line` trap word for word.
+Twice on 2026-11-18 (the music mute session), both stopped before
+writing (`git diff --stat` without the files each time):
+`self._music_muted` expected 6 in `sound/node.py` and there 5, and
+the mute file's path expected 3 times in `sound.md`'s new text and
+there 2. Plain miscounts.
 
 ### A `--flag` inside an XML comment breaks the file, and xacro will not tell you
 

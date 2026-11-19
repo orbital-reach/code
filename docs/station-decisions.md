@@ -1787,6 +1787,27 @@ measured to be taken before the mute (`sound.md` s8). The pipeline gain
 reaches them by construction (not listened to). Overturned if the station
 must be louder than the desktop's setting allows.
 
+**Amended 2026-11-18: a mute for the music alone.** The user: "like we have a toggle in the gui that lets us mute just object sounds, can we also have a toggle that mutes just background music?"
+
+- **In Options, beside the objects' mute (D-062) and like it**: a tick,
+  off until ticked, behind the PIN, kept in
+  `~/.config/arm_station/music_mute`.
+- **It mutes every song**: a mission's, its finished page's and the one
+  between missions, "background music" read as all the music the station
+  plays. The voice and the objects' sounds are left as they are, for the
+  user's "just".
+- **`/station/sound/music_muted` (`std_msgs/Bool`, latched)**, sent at the
+  GUI's start and on each change. The node also reads the kept tick as it
+  starts, as it reads the volume, so a song is not heard before the
+  latched tick arrives.
+- **The song plays on at no level**, so unticking brings it back where it
+  has got to.
+
+Rejected: the GUI's director publishing `''` while muted. No new topic,
+but every untick would start the song over, and the director would have
+to know the mute as well as the mission. Overturned if a song decoded at
+no level is found to cost the station host something it needs.
+
 ### D-034 · A finished mission calls the teacher; Lunar Lander while the students wait
 *2026-10-13*
 

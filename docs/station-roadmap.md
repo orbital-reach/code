@@ -3596,6 +3596,19 @@ relayed to the station by `arm_hardware`'s `jetson_cameras` (`94d0632`).
   changed, the operator to say first
 - [ ] Not yet seen: the relay with the arm switched off and on again
 
+## Muting the music · `BUILT 2026-11-18` (D-033, amended), not yet heard
+
+"Mute the background music" in Options, the line above the objects' mute
+and a switch like it, behind the PIN: every song quiet, in a mission and
+between them, while the voice and the objects' sounds play on. Remembered
+across restarts; the song keeps going underneath, so unticking picks it
+up where it has got to. `docs/sound.md` s12 has where it lives, the
+listening check and the evidence.
+
+- [x] The tick, its file, the node's mute, the station's wiring, tests (`e426948`)
+- [ ] Built into `install/` (the icon runs that)
+- [ ] Heard on the station, and on the panel's speakers once they run (`sound.md` s12, "By ear")
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN
