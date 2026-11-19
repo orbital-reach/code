@@ -877,8 +877,9 @@ best-known place, rough or exact. Nothing read it at first. **Since
 2026-11-18 the sound node does** (D-073): a thing `/objects` has not
 placed takes its rough place from here, which pans its sound and puts it
 on the radar and the sound finder (they draw what is heard), but never
-makes it louder for the tool coming near. The ARM VIEW and the planner
-do not read it. Each 5 s the log
+makes it louder for the tool coming near. The ARM VIEW does not read
+it, and assisted mode only to look for a thing with the arm camera,
+never to go to it (D-075, `assisted-mode.md` s18). Each 5 s the log
 (`/tmp/arm_station_tag_objects.log`) says, per thing, which camera placed
 it, `(nominal place)` for a fixed camera, and `/objects/vicinity only`
 when it is not on `/objects`; at the start, one line per fixed camera:

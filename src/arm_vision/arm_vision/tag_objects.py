@@ -2,7 +2,7 @@
 """
 Put the things whose printed tags the cameras see on /objects (D-053).
 
-docs/assisted-mode.md s10. The assisted planner reads only /objects
+docs/assisted-mode.md s10. The assisted planner goes only to /objects
 (arm_interfaces/SceneObjects, in base_link), and does not know who fills
 it: the twin's truth on the screen arm (arm_gazebo's sim_objects.py), this
 on the real arm. Each camera's tag_detector says where a tag is in that
@@ -59,7 +59,8 @@ message: a thing seen only by a fixed camera is there and not on
 /objects, and one a fixed camera has watched carried off is at its new
 rough place there while /objects still has its old exact one. The sound
 node reads /objects/vicinity for what /objects has not placed, to pan its
-sound (D-073); the planner does not.
+sound (D-073), and assisted mode to look for such a thing with the arm
+camera, never to go to it (D-075).
 
 **WHAT A THING IS.** One with a box (tags.yaml's box_mm, or a teacher's 3D
 model) is an `object`, which can be picked up, drawn as its model when it

@@ -4571,14 +4571,48 @@ a bumped camera not caught, or a still one taken to have moved (then
 `GATE_SIGMAS` or `MOVED_AFTER`).
 
 ### D-075 · Assisted mode goes to look for a thing only a fixed camera has seen
-*2026-11-18. STUB: being built (`docs/corner-camera-direction-handoff.md`, part 4).*
+*2026-11-18. Built and tested offscreen; not flown. `docs/assisted-mode.md` s18, `docs/corner-camera-direction-handoff.md` part 4.*
 
 The operator, 2026-11-18: a step to a thing only a corner camera has seen
 sends the arm to look for it with the arm camera first; if it is not
 there, an alert offers to fly by hand or to look around, again as often
 as asked. A rough place only aims the camera, never a grab. This changes
 D-070's "/objects stays the arm camera's" for the planner on purpose.
-Full entry to follow with the change.
+
+- **Teleop reads `/objects/vicinity`, to look, never to go.** A step whose
+  thing is only there gets LOOK legs: to above a spot, pointing down, from
+  as high as the arm can (tilted past reach, as a GO TO), while the stick
+  is held. The first spot is the rough place. The arm waits 1.5 s at each
+  for the arm camera to place the thing; once it is on `/objects`, the
+  step's own leg is planned from there.
+- **Not found: teleop's phase `not_found`**, and PATH shows LOOK AROUND
+  and FLY IT YOURSELF. LOOK AROUND is a new `/joy` button, 23
+  (`assist_look`): the next ring of spots, 0.10 m further out each round,
+  then the alert again, until no ring is left inside the walls. FLY IT
+  YOURSELF is the assisted toggle.
+- A step to a thing only roughly placed is not unreachable, and a spot
+  the arm cannot look from is passed over.
+
+**Rejected:** looking around unasked (the operator chose to be asked); a
+topic of PATH's own for LOOK AROUND (contracts s1: `/joy` only); the
+rough place as a step's end (half a metre out, D-070, or a few cm once
+learned, D-074, on synthetic sightings: either way no place to grab); spots that follow the
+rough place while looking.
+
+**Evidence:** `test_assist.py` 8 new and `test_waypoints_panel.py` 1 new;
+eleven negative controls on copies, each caught. Measured on the live
+teleop (`assisted-mode.md` s18): a look with the tcp 0.12 m up, over a
+rough place 0.234 m out, where a GO TO hovers at 0.09 m; ring 1 looked from above or,
+past reach, tilted 15-30 degrees from up to 3 cm nearer the base. From
+`src/` on a private domain: arm_teleop 962 passed, 1 skipped, and its two linters failed only on a peer's uncommitted `home_route.py`; arm_station
+3198 passed, 1 skipped.
+
+**Would be overturned by:** on the real arm, a thing near its rough place
+not found from the first spot (then the height, `LOOK_CLEAR`, or the
+wait, `ASSIST_LOOK_WAIT_S`); a ring missing things between its spots
+(then `LOOK_RING_M`); students lost between the two buttons (then one,
+or the wording); a learned place (D-074) good enough to go to (then the
+rough place a step's end after all, and its error read).
 
 ### D-076 · HOME goes up, across no lower than both ends, and down into HOME
 *2026-11-18. STUB: being built.*

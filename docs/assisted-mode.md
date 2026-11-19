@@ -63,6 +63,8 @@ be (0 for the sim's truth). The message files say each field exactly.
 
 **The planner reads only this**, so it cannot tell the simulation from the
 real arm, and the move from one to the other changes the feeder alone.
+(Since D-075 it reads `/objects/vicinity` too, only to look for a thing
+with the arm camera, never to go to it: s18.)
 
 | Feeder | When | Status |
 |---|---|---|
@@ -1088,3 +1090,93 @@ the tree (mission songs, the contact-stop switch), before they committed.
   fired on a test name the edit keeps. Both stopped before writing.
 - More, on the test harness and on staging a shared file's hunks:
   `station-gui-testing.md` s4, 2026-11-11.
+
+## 18. Looking for a thing only a fixed camera has seen (D-075, 2026-11-18)
+
+> Built and tested offscreen, against a live teleop with a perfect plant.
+> Not flown: on the screen arm every thing is on `/objects`, so this never
+> comes up there, and it has not been run on the real arm.
+
+The operator, 2026-11-18 (`corner-camera-direction-handoff.md`, part 4,
+and their answers to it): send the arm to where a corner camera saw a
+thing, so the arm camera can see it and place it exactly; "if not
+nearby, give an alert and give student option to click to go to manual
+mode or give option to look around ... if next look around doesnt work,
+repeat". A student could already right-click a tag a corner camera's
+tile has outlined into "Go to ..." (s8). Until now teleop refused that
+step ("tag_501 is not where anything can see it"), because only the arm
+camera's things are on `/objects` (D-070).
+
+1. **The arm goes to look.** Teleop reads `/objects/vicinity` too. A step
+   whose thing is only there gets LOOK legs (`assist.LOOK`). Each goes to
+   above a spot, pointing straight down, from as high as the arm can
+   (`LOOK_CLEAR`, 0.12 m over the thing's top at best). Past where it can
+   point straight down, it looks at the spot tilted, from nearer the base,
+   as a GO TO does. It moves only while the stick is held forward, like
+   every leg. The first spot is the rough place.
+2. **It waits there** `ASSIST_LOOK_WAIT_S` (1.5 s, ESTIMATED) for the arm
+   camera to put the thing on `/objects`. If it does, the step's own leg is
+   planned from where the arm is, and the step goes on as any GO TO.
+3. **If not, an alert.** Teleop's phase is `not_found`, and its words are
+   `tag_501 was not where the arm looked: LOOK AROUND, or FLY IT YOURSELF`.
+   PATH shows those two buttons under them. FLY IT YOURSELF is
+   `assisted_toggle`: the arm is the student's, and going on in Follow a
+   path looks again from the rough place. LOOK AROUND is `/joy` button 23,
+   `assist_look`: the next ring of spots, each round `LOOK_RING_M` (0.10 m)
+   further out. A round has 6, 12, 18 ... spots, going round from the side
+   towards the base, with those past the walls left out. The arm visits
+   them one after another while the stick is held, waiting at each, and
+   then the alert comes again. With no ring left inside the walls it says
+   `... was not found anywhere the arm looked: FLY IT YOURSELF`.
+4. **A rough place only aims the camera.** It is never where a step's leg
+   ends, and a step to a thing only roughly placed is not marked
+   unreachable. A spot the arm cannot look from is passed over.
+
+**Measured on the live teleop** (2026-11-18, a probe on the test harness,
+the rough place at (0.22, -0.08) m, 0.234 m from the base): the arm
+looked from straight above it, the tcp 0.12 m up, where a GO TO's hover
+is 0.09 m, and 0.095 m with a LOOK's height taken as a GO TO's (a
+negative control). LOOK AROUND's first ring was six spots 0.10 m out.
+Three were looked at from straight above at 0.145-0.15 m. The three
+past pointing straight down (0.30-0.33 m from the base) were looked at
+tilted 15-30 degrees, from 1.5-3 cm nearer the base. The arm camera
+sees about 0.1 m each way on the floor from there (its 62 degrees
+across, from the description, ESTIMATED), which is what `LOOK_RING_M`
+is set from. Whether a real tag is found from these spots is not
+measured.
+
+**Rejected:** the arm looking around by itself once the thing was not at
+the rough place (the operator chose to be asked); a topic of PATH's own
+for LOOK AROUND (contracts s1: PATH's buttons are `/joy` buttons); the
+spots following the rough place while looking (they are fixed when the
+looking begins, and a fixed camera's place jitters).
+
+| What | Where |
+|---|---|
+| The LOOK leg, the spots, the rounds | `assist.py`: `LOOK`, `LOOK_CLEAR`, `LOOK_RING_M`, `look_spots`, `rings_left`, `Look`, `PHASE_LOOKING`, `PHASE_NOT_FOUND` |
+| Teleop's side | `cartesian_teleop.py`: `_on_vicinity`, `_start_look`, `_plan_look`, `_look_not_found`, `_assist_look_around`, `ASSIST_LOOK_WAIT_S`, `BUTTON_ASSIST_LOOK` |
+| The button | `joy_contract.yaml`: 23, `assist_look` |
+| The alert | `ui/waypoints_panel.py`: `LOOK AROUND`, `FLY IT YOURSELF`, shown at `not_found` |
+
+**To try it on the real arm** (it moves the arm: the operator's go-ahead,
+and someone watching it, first). Set a tagged block where a corner
+camera sees it and the arm camera does not. Right-click it in that
+camera's tile and choose Go to ..., then hold forward: the arm goes to
+look, and PATH says `looking for tag_N`. With the block within about
+0.1 m of its rough place it should be found (not measured), and the
+arm goes on to it.
+To see the alert, move the block well away first.
+
+**Tests**: `test_assist.py` 8 new (the spots, the step not unreachable,
+the look from above, found, not found and LOOK AROUND, FLY IT YOURSELF,
+a spot passed over, LOOK AROUND unasked); `test_waypoints_panel.py` 1
+new; `test_joy_contract.py`'s map, and `test_joy_frame.py`'s and
+`test_control_panel.py`'s button counts (24), set to the new button.
+Eleven negative controls on copies (arm_teleop's unbroken copy 109
+passed, arm_station's 35), each caught: no look at all, the arm camera's
+find ignored, no next spot after the wait, the step marked unreachable,
+a look confirmed as the step, the button not wired, the look kept after
+FLY IT YOURSELF, an unlookable spot refusing the step, LOOK AROUND
+unasked, a LOOK as high as a GO TO, and the alert's buttons never shown.
+From `src/` on a private domain: arm_teleop 962 passed, 1 skipped, and its two linters failed only on a peer's uncommitted `home_route.py`; arm_station
+3198 passed, 1 skipped.

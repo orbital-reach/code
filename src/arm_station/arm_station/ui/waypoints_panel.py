@@ -26,6 +26,14 @@ never from the click. There is no FLY BY HAND (the operator, 2026-10-30:
 "not necessary in the path pane"): the controls' mode list leaves Follow
 a path as it enters it, and keeps the steps.
 
+**LOOK AROUND and FLY IT YOURSELF come up only when a thing was not
+found** (D-075, the operator, 2026-11-18). A step to a thing only a fixed
+camera has seen sends the arm to look for it with the arm camera first;
+when it was not where the arm looked, teleop's phase is `not_found`, and
+these two sit under its words: LOOK AROUND (assist_look) looks again a
+ring further out, as often as asked, and FLY IT YOURSELF is
+assisted_toggle, which gives the arm back.
+
 **It says where the arm is going** (target_changed, target_text): "Step 3
 of 6: Green block", for the controls' Going to beside the sliders.
 
@@ -82,6 +90,13 @@ FOLLOW_MODE = 'ASSIST'
 TOGGLE = 'assisted_toggle'
 PREVIOUS = 'assist_prev'
 NEXT = 'assist_next'
+LOOK = 'assist_look'
+
+# When a thing only a fixed camera has seen was not where the arm looked
+# (teleop's phase, D-075): what the student may do then.
+NOT_FOUND = 'not_found'
+LOOK_AROUND_TEXT = 'LOOK AROUND'
+FLY_TEXT = 'FLY IT YOURSELF'
 
 # Beside each row, by teleop's word for it: the caption that moves to the
 # step gone to next, and the marks of the rest.
@@ -156,6 +171,11 @@ class WaypointsPanel(QFrame):
         self.progress.setFixedHeight(8)
 
         self.toggle_button = self._button(FOLLOW_TEXT, 'waypointsGo', TOGGLE)
+        self.look_button = self._button(LOOK_AROUND_TEXT, 'waypointsGo', LOOK)
+        self.fly_button = self._button(FLY_TEXT, 'waypointsStep', TOGGLE)
+        asked_row = QHBoxLayout()
+        asked_row.addWidget(self.look_button)
+        asked_row.addWidget(self.fly_button)
         self.previous_button = self._button(PREVIOUS_TEXT, 'waypointsStep', PREVIOUS)
         self.next_button = self._button(NEXT_TEXT, 'waypointsStep', NEXT)
         go_row = QHBoxLayout()
@@ -205,6 +225,7 @@ class WaypointsPanel(QFrame):
         layout.addLayout(title_row)
         layout.addWidget(self.status_label)
         layout.addWidget(self.progress)
+        layout.addLayout(asked_row)
         layout.addLayout(go_row)
         layout.addLayout(step_row)
         layout.addWidget(steps_caption)
@@ -407,6 +428,9 @@ class WaypointsPanel(QFrame):
     def _draw_buttons(self) -> None:
         have = bool(self.list.items)
         self.toggle_button.setVisible(not self._state.active)
+        asked = have and self._state.active and self._state.phase == NOT_FOUND
+        self.look_button.setVisible(asked)
+        self.fly_button.setVisible(asked)
         self.toggle_button.setEnabled(have)
         self.previous_button.setEnabled(len(self.list) > 1)
         self.next_button.setEnabled(len(self.list) > 1)

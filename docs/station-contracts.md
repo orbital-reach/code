@@ -93,8 +93,11 @@ REST POSE does.
 Assisted mode's `/joy` indices (D-053, `docs/assisted-mode.md` s6): **button
 3** = manual/assisted (into ASSIST, or pause it), **button 4** = the waypoint
 is reached, **buttons 20 and 21** = the previous / next waypoint, **axis 0**
-in ASSIST = along the leg. 3 and 4 were reserved for this long before the
-station and are claimed since 2026-10-29; **button 5** = grasp stays reserved.
+in ASSIST = along the leg, and **button 23** = LOOK AROUND, for a thing only
+a fixed camera has seen and not found where the arm looked (D-075). 3 and 4
+were reserved for this long before the station and are claimed since
+2026-10-29; **button 5** = grasp stays reserved. Since D-075 `AssistState`'s
+phase can also be `looking` and `not_found` (`docs/assisted-mode.md` s18).
 The plan and its state are `/arm_teleop/assist/plan` and
 `/arm_teleop/assist/state` (`arm_interfaces/AssistPlan`, `AssistState`, both
 latched), and the gripper's open/close from it `/arm_teleop/gripper_command`.
@@ -371,7 +374,8 @@ the cameras' printed tags on the real arm. **One at a time, by
 `/station/arm/power`**: while it reads ON or ON_PARKED only `tag_objects`
 publishes, otherwise only `sim_objects` (with no `arm_power` at all, as
 under `run_sim.sh`, `sim_objects`). An empty list is nothing known; a quiet
-topic is no feeder. The assisted planner reads only this. The station's bridge draws it on
+topic is no feeder. The assisted planner goes only to what this says; a step to a thing only on
+`/objects/vicinity` sends the arm to look for it with the arm camera first, never to it (D-075). The station's bridge draws it on
 `/station/objects/markers` for the ARM VIEW. `docs/assisted-mode.md`.
 
 ## 4. New contracts the station consumes

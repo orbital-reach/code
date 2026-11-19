@@ -112,6 +112,7 @@ CARTESIAN without re-seeding snaps the arm back to whatever it was aiming
 at before the edit, undoing the untangle.
 """
 from collections import deque
+import dataclasses
 import math
 import os
 from pathlib import Path
@@ -496,6 +497,10 @@ BUTTON_ASSIST_PREV = 20    # the previous waypoint becomes the target
 BUTTON_ASSIST_NEXT = 21    # the next waypoint becomes the target
 # The lidar's automatic scan (D-054): into SCAN, or out of it. Appended.
 BUTTON_LIDAR_SCAN = 22
+# Assisted mode's LOOK AROUND (D-075): a thing only a fixed camera has seen
+# was not where the arm looked for it; look again, a ring further out.
+# Appended.
+BUTTON_ASSIST_LOOK = 23
 
 # THE SCAN'S POSE, for the myCobot 280 (D-054), checked by forward kinematics
 # and teleop's own body guard on 2026-10-31. With joints 2-4 summing to zero
@@ -573,6 +578,11 @@ ASSIST_STILL = 1e-7
 ASSIST_REPLAN_SHIFT = 0.005
 ASSIST_REPLAN_EVERY_S = 0.5
 ASSIST_CLOSE_ENOUGH = 0.03
+# At each spot it looks from (D-075) the arm waits this long for the arm
+# camera to put the thing on /objects, before going on to the next spot:
+# tag_objects sends five times a second, and a tag can be missed in a
+# picture or two. ESTIMATED.
+ASSIST_LOOK_WAIT_S = 1.5
 
 # Per-tick joint step ceiling, rad. DERIVED per joint from the URDF's own
 # <limit velocity=...> (step = velocity / TICK_RATE_HZ), not hardcoded.
@@ -1870,6 +1880,11 @@ class CartesianTeleop(Node):
         self.assist_message = 'no waypoints yet'
         self.assist_paused = False
         self.things = {}
+        # What only a fixed camera has placed, from /objects/vicinity (D-075):
+        # a step to such a thing looks for it first (assist.Look), and this
+        # is never planned to otherwise.
+        self.rough_things = {}
+        self.assist_look = None
         self._assist_published = None
         self._assist_replanned = None      # monotonic time of the last follow
         # Where the last leg's planning began: forward re-plans a leg the
@@ -2035,6 +2050,7 @@ class CartesianTeleop(Node):
         self.create_subscription(AssistPlan, '/arm_teleop/assist/plan',
                                  self._on_assist_plan, latched)
         self.create_subscription(SceneObjects, '/objects', self._on_objects, 1)
+        self.create_subscription(SceneObjects, '/objects/vicinity', self._on_vicinity, 1)
         self.assist_state_pub = self.create_publisher(
             AssistState, '/arm_teleop/assist/state', latched)
         self.gripper_command_pub = self.create_publisher(
@@ -2157,6 +2173,8 @@ class CartesianTeleop(Node):
             self._assist_step(-1)
         if self._pressed(msg, BUTTON_ASSIST_NEXT):
             self._assist_step(+1)
+        if self._pressed(msg, BUTTON_ASSIST_LOOK):
+            self._assist_look_around()
         if self._pressed(msg, BUTTON_LIDAR_SCAN):
             # HOME's shape: a second press stops it.
             if self.mode == MODE_SCAN:
@@ -2397,6 +2415,8 @@ class CartesianTeleop(Node):
             self._start_assist_leg()
         elif previous == MODE_ASSIST:
             self.assist_leg = self.assist_planning = None
+            # Looking for a thing begins again at its rough place (D-075).
+            self.assist_look = None
             self.assist_paused = bool(self.assist.plan) and not self.assist.done
             self._assist_set(assist.PHASE_IDLE,
                              'paused: the arm is yours. Press assisted to go on')
@@ -3788,17 +3808,35 @@ class CartesianTeleop(Node):
     def _on_objects(self, msg):
         names = set(self.things)
         self.things = assist.things_from_msg(msg)
+        look = self.assist_look
+        found = look is not None and look.object in self.things
+        if found:
+            # The arm camera has placed it (D-075): its own leg, from here.
+            self.assist_look = None
+            self.get_logger().info(f'assisted mode: found {look.object}; going to it')
         if set(self.things) != names and self.assist.plan:
             # Something came into view or went: say again what can be reached.
             self._check_assist_plan()
             self._publish_assist_state()
+        if found and self.mode == MODE_ASSIST:
+            self._start_assist_leg()
+            return
         self._follow_target()
+
+    def _on_vicinity(self, msg):
+        """Take what a fixed camera has placed, roughly (D-075): looked for, never gone to."""
+        names = set(self.rough_things)
+        self.rough_things = assist.things_from_msg(msg)
+        if set(self.rough_things) != names and self.assist.plan:
+            self._check_assist_plan()
+            self._publish_assist_state()
 
     def _follow_target(self):
         """Plan the leg again if its target has moved, unless the arm is close to its stop."""
         w = self.assist.current
         if (self.mode != MODE_ASSIST or self.assist_planning is not None
-                or self.assist_leg is None or w is None or self.assist_leg.approached):
+                or self.assist_leg is None or w is None or self.assist_leg.approached
+                or self.assist_look is not None):
             return
         moved = assist.moved_since_planned(self.assist_leg, self.things.get(w.object))
         if moved <= ASSIST_REPLAN_SHIFT:
@@ -3858,6 +3896,8 @@ class CartesianTeleop(Node):
         for w in self.assist.plan:
             if w.id in self.assist.reached:
                 continue
+            if w.object not in self.things and w.object in self.rough_things:
+                continue            # it can be looked for (D-075)
             why = self.assist_planner.reachable(seeds, w, self.things, self._held_thing(),
                                                 self._assist_grip())
             if why:
@@ -3891,16 +3931,95 @@ class CartesianTeleop(Node):
             self.assist.confirm()
             w = self.assist.current
         if w is None:
+            self.assist_look = None
             if self.assist.done:
                 self._assist_set(assist.PHASE_DONE, 'every waypoint is reached')
             else:
                 self._assist_set(assist.PHASE_IDLE, 'no waypoints yet')
             return
+        if w.object not in self.things and w.object in self.rough_things:
+            self._start_look(w)
+            return
+        self.assist_look = None
         self.assist_planner.ceiling = self.ee_max[2] if self.enclosure_on else None
         self.assist_planner.floor = self.ee_min[2] if self.enclosure_on else None
         self.assist_planning = self.assist_planner.plan(
             list(self.q_cmd), w, self.things, self._held_thing(), self._assist_grip())
         self._assist_set(assist.PHASE_PLANNING, f'working out the way to {w.object}')
+
+    # --- looking for a thing only a fixed camera has seen (D-075) ---------------
+
+    def _start_look(self, w):
+        """Look for `w`'s thing first: a fixed camera has placed it, but only roughly."""
+        look = self.assist_look
+        if look is None or look.waypoint_id != w.id or look.object != w.object:
+            rough = self.rough_things[w.object]
+            look = self.assist_look = assist.Look(w.id, w.object, (rough.x, rough.y))
+            look.spots = assist.look_spots(look.centre, 0, self.ee_min, self.ee_max)
+            self.get_logger().info(f'assisted mode: {w.object} is only roughly placed, by a '
+                                   'fixed camera; looking for it with the arm camera first')
+        self._plan_look()
+
+    def _plan_look(self):
+        """Plan the leg to the spot the look is at now, from where the arm is."""
+        look, w = self.assist_look, self.assist.current
+        rough = self.rough_things.get(look.object)
+        if rough is None:
+            # No camera has it any more: say so, as for any thing not seen.
+            self.assist_look = None
+            self._start_assist_leg()
+            return
+        if look.spot is None:
+            self._look_not_found()
+            return
+        x, y = look.spot
+        things = dict(self.things)
+        things[look.object] = dataclasses.replace(rough, x=x, y=y)
+        self.assist_leg = None
+        self.assist_wait_release = False
+        self._assist_planned_from = None if self.q_cmd is None else list(self.q_cmd)
+        look.arrived_at = None
+        self.assist_planner.ceiling = self.ee_max[2] if self.enclosure_on else None
+        self.assist_planner.floor = self.ee_min[2] if self.enclosure_on else None
+        self.assist_planning = self.assist_planner.plan(
+            list(self.q_cmd), assist.Waypoint(w.id, look.object, assist.LOOK), things,
+            self._held_thing(), self._assist_grip())
+        self._assist_set(assist.PHASE_PLANNING, f'working out where to look for {look.object}')
+
+    def _look_not_found(self):
+        """Every spot of this round looked at, and the thing not seen: ask what next."""
+        look = self.assist_look
+        self.get_logger().info(f'assisted mode: {look.object} not seen from the '
+                               f'{len(look.spots)} spot(s) of round {look.ring}')
+        if assist.rings_left(look.centre, look.ring, self.ee_min, self.ee_max):
+            self._assist_set(assist.PHASE_NOT_FOUND,
+                             f'{look.object} was not where the arm looked: LOOK AROUND, '
+                             'or FLY IT YOURSELF')
+        else:
+            self._assist_set(assist.PHASE_NOT_FOUND,
+                             f'{look.object} was not found anywhere the arm looked: FLY IT '
+                             'YOURSELF')
+
+    def _assist_look_around(self):
+        """Button 23, LOOK AROUND: the next ring of spots round where the thing was seen."""
+        look = self.assist_look
+        if (self.mode != MODE_ASSIST or look is None
+                or self.assist_phase != assist.PHASE_NOT_FOUND):
+            self.get_logger().info('assisted mode: nothing to look around for')
+            return
+        while True:
+            if not assist.rings_left(look.centre, look.ring, self.ee_min, self.ee_max):
+                self._look_not_found()
+                return
+            look.ring += 1
+            look.spots = assist.look_spots(look.centre, look.ring, self.ee_min, self.ee_max)
+            if look.spots:
+                break
+        look.index = 0
+        self.get_logger().info(f'assisted mode: looking around for {look.object}, '
+                               f'{len(look.spots)} spot(s) '
+                               f'{look.ring * assist.LOOK_RING_M * 100:.0f} cm out')
+        self._plan_look()
 
     def _advance_assist_plan(self):
         """Run the leg planner for up to PLAN_BUDGET_S, as HOME's runs."""
@@ -3913,6 +4032,18 @@ class CartesianTeleop(Node):
             leg, why = done.value
         self.assist_planning = None
         w = self.assist.current
+        look = self.assist_look
+        if look is not None:
+            # A spot the arm cannot look from is passed over, never a refusal.
+            if leg is None:
+                self.get_logger().info(f'assisted mode: cannot look for {look.object} from '
+                                       f'spot {look.index + 1}: {why}')
+                look.index += 1
+                self._plan_look()
+                return
+            self.assist_leg = leg
+            self._assist_set(assist.PHASE_LOOKING, f'push forward to look for {w.object}')
+            return
         if leg is None:
             self.assist.unreachable[w.id] = why
             self.get_logger().warn(f'assisted mode: no way to {w.object}: {why}')
@@ -3938,6 +4069,14 @@ class CartesianTeleop(Node):
         """
         if self.assist_planning is not None:
             self._advance_assist_plan()
+            return
+        look = self.assist_look
+        if (look is not None and look.arrived_at is not None
+                and time.monotonic() - look.arrived_at >= ASSIST_LOOK_WAIT_S):
+            # Not seen from this spot: on to the next, or ask.
+            look.arrived_at = None
+            look.index += 1
+            self._plan_look()
             return
         a = max(-1.0, min(1.0, axes[AXIS_ASSIST]))
         if abs(a) < ASSIST_DEADZONE:
@@ -3978,7 +4117,15 @@ class CartesianTeleop(Node):
         if leg.arrived:
             # Arriving stops it: going on along the tool wants a fresh push.
             self.assist_wait_release = a > 0
-            self._assist_set(assist.PHASE_ARRIVED, self._arrived_message(w))
+            if look is not None:
+                look.arrived_at = time.monotonic()
+                self._assist_set(assist.PHASE_LOOKING, f'looking for {w.object}')
+            else:
+                self._assist_set(assist.PHASE_ARRIVED, self._arrived_message(w))
+        elif look is not None:
+            self._assist_set(assist.PHASE_LOOKING,
+                             f'on the way to look for {w.object}' if a > 0
+                             else f'backing away from where {w.object} may be')
         else:
             self._assist_set(assist.PHASE_TRAVELLING,
                              f'on the way to {w.object}' if a > 0
@@ -4034,6 +4181,12 @@ class CartesianTeleop(Node):
         self._set_blocked(walled)
         self._accept(q)
         w = self.assist.current
+        if self.assist_look is not None:
+            # Looking (D-075): the phase stays the look's; off the leg, say so.
+            if not (leg is not None and leg.arrived) and w is not None:
+                self._assist_set(assist.PHASE_LOOKING, 'moved by hand: push forward to look '
+                                 f'for {w.object} from here')
+            return
         if leg is not None and leg.arrived:
             leg.approached = True
             self._assist_set(assist.PHASE_ARRIVED, self._arrived_message(w))
@@ -4073,6 +4226,10 @@ class CartesianTeleop(Node):
         if self.mode != MODE_ASSIST or self.assist_leg is None or not self.assist_leg.arrived:
             self.get_logger().info('assisted mode: nothing to confirm until a waypoint is reached')
             return
+        if self.assist_look is not None:
+            self.get_logger().info(f'assisted mode: still looking for '
+                                   f'{self.assist_look.object}: nothing to confirm yet')
+            return
         w = self.assist.current
         thing = self.things.get(w.object)
         if w.action == assist.PICK_UP and thing is not None:
@@ -4097,7 +4254,8 @@ class CartesianTeleop(Node):
         w = self.assist.current
         leg = self.assist_leg
         if (delta > 0 and self.mode == MODE_ASSIST and w is not None
-                and w.action == assist.MOVE_TO and leg is not None and leg.arrived):
+                and w.action == assist.MOVE_TO and leg is not None and leg.arrived
+                and self.assist_look is None):
             self._assist_confirm()
             return
         if not self.assist.step(delta):

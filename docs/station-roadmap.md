@@ -3631,8 +3631,12 @@ screen arm every thing is on `/objects` already.
   (`arm_vision` is an egg-link too)
 - [ ] D-074 on the real cameras: `fiducial-tags.md` s14, "To check it on
   the real arm"
-- [ ] Assisted mode's "go and look" at a rough place: not started; changes
-  D-070's rule that the planner reads only `/objects`, so it needs a decision first
+- [x] Assisted mode goes to look for a thing only a fixed camera has seen,
+  with LOOK AROUND or FLY IT YOURSELF when it is not there (D-075):
+  offscreen-tested, and in `install/` (`arm_teleop` and `arm_station` are
+  egg-links), from the station's next start
+- [ ] D-075 flown on the real arm: `assisted-mode.md` s18, "To try it on
+  the real arm"
 
 ## Open questions, not blocking P0/P1
 

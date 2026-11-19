@@ -55,6 +55,7 @@ where the basis swivels with the tool:
 | 20    | assist_prev (assisted mode's previous waypoint, D-053) | - |
 | 21    | assist_next (assisted mode's next waypoint, D-053) | - |
 | 22    | lidar_scan (the lidar's automatic scan, `SCAN`; press again to stop. Only with the lidar fitted, D-054) | - |
+| 23    | assist_look (assisted mode's LOOK AROUND, for a thing only a fixed camera has seen, D-075) | - |
 
 Halt latches: press once to stop, again to resume. It stops **every** mode,
 HOME included. It is not a hold-to-run deadman - that is the safer pattern

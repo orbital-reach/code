@@ -32,7 +32,7 @@ version: 1
 # working and simply never asks for the ones it lacks. See _on_joy's padding
 # and _pressed's out-of-range default.
 num_axes: 10
-num_buttons: 23
+num_buttons: 24
 
 # --- axes ------------------------------------------------------------------
 # `modes` maps a mode name to the semantic that index carries in that mode.
@@ -250,3 +250,11 @@ buttons:
   - index: 22
     semantic: lidar_scan
     label: Scan the room
+
+  # Assisted mode (D-075): a thing only a fixed camera has seen was not
+  # where the arm looked for it; look again, a ring further out. No scheme
+  # draws it: PATH's LOOK AROUND presses it, beside FLY IT YOURSELF, which
+  # is assisted_toggle.
+  - index: 23
+    semantic: assist_look
+    label: Look around

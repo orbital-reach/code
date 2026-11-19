@@ -77,6 +77,7 @@ BUTTON_OWNERS = {
     'assist_prev': ct.BUTTON_ASSIST_PREV,
     'assist_next': ct.BUTTON_ASSIST_NEXT,
     'lidar_scan': ct.BUTTON_LIDAR_SCAN,
+    'assist_look': ct.BUTTON_ASSIST_LOOK,
 }
 
 # Reserved for assisted mode long before the station existed. 3 and 4 are its

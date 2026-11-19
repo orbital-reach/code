@@ -59,6 +59,17 @@ picked up by hand, in a driving mode, is carried, not flown round as an
 obstacle the next leg starts inside. How far above its centre the jaws
 hold it is then measured from where it is.
 
+**A thing only a fixed camera has seen is looked for first** (D-075,
+2026-11-18). /objects/vicinity puts it only roughly, up to half a metre
+out (D-070), which is no place to grab at. So its step's first legs are
+LOOKs: to above a spot, pointing straight down (or tilted, as a MOVE TO
+past reach), from as high as the arm can, and no further: the arm
+camera looks along the tool. The first spot is the rough place; each
+round of looking around after is a ring LOOK_RING_M further out
+(look_spots). Once the arm camera puts the thing on /objects, its step's
+own leg is planned from wherever the arm is. A rough place aims the
+camera, nothing else.
+
 Every pose on a leg is checked with HOME's rule, anchored where the leg
 starts: no link further outside the enclosure than it already was.
 
@@ -75,6 +86,8 @@ import PyKDL as kdl
 
 MOVE_TO, PICK_UP, PUT_DOWN = 'move_to', 'pick_up', 'put_down'
 ACTIONS = (MOVE_TO, PICK_UP, PUT_DOWN)
+# Never a station's step: the legs teleop plans to look for a thing first.
+LOOK = 'look'
 
 HOVER_CLEAR = 0.06       # m, tcp above the thing's top at the hover
 TRAVEL_CLEAR = 0.03      # m, the carried thing's bottom (or the tcp) above the tallest top
@@ -113,6 +126,14 @@ TILTS = tuple(math.radians(a) for a in (15.0, 30.0, 45.0, 60.0))
 STANDOFFS = (HOVER_CLEAR, 1.5 * HOVER_CLEAR, 2.0 * HOVER_CLEAR)
 # The tcp inside an object's box, grown by this, is holding it (holding()).
 HELD_MARGIN = 0.005
+# A LOOK's tcp above the rough thing's top, at best: the higher, the more
+# the arm camera sees (the arm reaches about 0.14 m pointing down at 0.2 m
+# out, so it is lower in practice). And how far apart the rings of look
+# spots are, m: pointing down from there the arm camera, 39 mm off the
+# tool's axis and 62 degrees across (the description), sees about 0.1 m
+# each way on the floor. Both ESTIMATED.
+LOOK_CLEAR = 0.12
+LOOK_RING_M = 0.10
 
 PHASE_IDLE = 'idle'
 PHASE_PLANNING = 'planning'
@@ -120,6 +141,11 @@ PHASE_TRAVELLING = 'travelling'
 PHASE_ARRIVED = 'arrived'
 PHASE_BLOCKED = 'blocked'
 PHASE_DONE = 'done'
+# A thing only roughly placed (D-075): on the way to look, or looking;
+# then not found where it was looked for, waiting for LOOK AROUND or FLY IT
+# YOURSELF.
+PHASE_LOOKING = 'looking'
+PHASE_NOT_FOUND = 'not_found'
 
 STATUS_PENDING = 'pending'
 STATUS_CURRENT = 'current'
@@ -199,6 +225,54 @@ class Waypoint:
     action: str
 
 
+def look_spots(centre, ring, low=None, high=None, step=LOOK_RING_M):
+    """
+    Return the (x, y) spots of one round of looking for a thing roughly at `centre`.
+
+    Round 0 is `centre` itself, moved inside `low` and `high` (the tcp's
+    bounds) if it is past them: a thing by a wall is looked at from as near
+    as the tool may go. Round k is 6k spots on a circle k `step`s out, from
+    the side towards the arm's base round, those past the bounds left out.
+    """
+    x, y = float(centre[0]), float(centre[1])
+    if ring <= 0:
+        if low is not None and high is not None:
+            x, y = min(max(x, low[0]), high[0]), min(max(y, low[1]), high[1])
+        return [(x, y)]
+    start = math.atan2(-y, -x)
+    n = 6 * ring
+    spots = [(x + ring * step * math.cos(start + 2.0 * math.pi * k / n),
+              y + ring * step * math.sin(start + 2.0 * math.pi * k / n)) for k in range(n)]
+    if low is not None and high is not None:
+        spots = [(a, b) for a, b in spots
+                 if low[0] <= a <= high[0] and low[1] <= b <= high[1]]
+    return spots
+
+
+def rings_left(centre, ring, low, high, step=LOOK_RING_M):
+    """Whether any round after `ring` has a spot inside the walls."""
+    far = max(math.hypot(a - centre[0], b - centre[1])
+              for a in (low[0], high[0]) for b in (low[1], high[1]))
+    return (ring + 1) * step <= far
+
+
+@dataclass
+class Look:
+    """Looking for a step's thing that only a fixed camera has seen (D-075)."""
+
+    waypoint_id: int
+    object: str  # noqa: A003 - the waypoint's name for it
+    centre: tuple          # (x, y) the rough place when the looking began
+    ring: int = 0
+    spots: list = field(default_factory=list)
+    index: int = 0         # the spot looked at, or being gone to, now
+    arrived_at: float = None   # monotonic, when the arm got to that spot
+
+    @property
+    def spot(self):
+        return self.spots[self.index] if self.index < len(self.spots) else None
+
+
 def wrap(angle):
     return math.atan2(math.sin(angle), math.cos(angle))
 
@@ -263,6 +337,8 @@ def hanging(held, grip=0.0):
 def descent_heights(target, action, held, grip=0.0):
     """(best hover z, lowest hover z, final z or None) for the tcp over `target`."""
     below = hanging(held, grip)
+    if action == LOOK:
+        return target.top + below + LOOK_CLEAR, target.top + below + 2 * MIN_CLEAR, None
     if action == 'put_down':
         return (target.top + below + HOVER_CLEAR, target.top + below + MIN_CLEAR,
                 target.top + PUT_GAP + below)
@@ -490,7 +566,7 @@ class LegPlanner:
         target = things.get(waypoint.object)
         if target is None:
             return None, f'{waypoint.object} is not where anything can see it'
-        if waypoint.action not in ACTIONS:
+        if waypoint.action not in ACTIONS + (LOOK,):
             return None, f'"{waypoint.action}" is not something the arm can do'
         if waypoint.action == 'put_down' and held is None:
             return None, 'there is nothing in the jaws to put down'
@@ -527,12 +603,13 @@ class LegPlanner:
                 z_travel, theta = z, found
                 break
         if q_over is None:
-            if waypoint.action == MOVE_TO:
+            if waypoint.action in (MOVE_TO, LOOK):
                 return (yield from self._plan_tilted(q0, waypoint, target, others, held, grip,
                                                      thetas, valid, start))
             return None, f'the arm cannot point straight down above {waypoint.object}'
         rot = down_rotation(theta)
-        hover_z = min(best_hover, z_travel)
+        # A LOOK stops where it got to: no lower than it has to be.
+        hover_z = z_travel if waypoint.action == LOOK else min(best_hover, z_travel)
         up = kdl.Vector(start.p[0], start.p[1], z_travel)
         over = kdl.Vector(target.x, target.y, z_travel)
         hover = kdl.Vector(target.x, target.y, hover_z)

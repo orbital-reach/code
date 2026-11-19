@@ -153,6 +153,26 @@ def test_the_buttons_are_joy_presses_drawn_from_teleop(panel):
     assert panel.toggle_button.isHidden() and not hasattr(panel, 'reached_button')
 
 
+def test_look_around_and_fly_it_yourself_come_up_only_when_a_thing_was_not_found(panel):
+    """D-075, the operator 2026-11-18: an alert, LOOK AROUND or FLY IT YOURSELF."""
+    panel.add('red_block', wp.MOVE_TO)
+    panel.show()
+    for phase in ('looking', 'travelling', 'arrived'):
+        panel.set_state(wp.PlanState(active=True, phase=phase))
+        assert panel.look_button.isHidden() and panel.fly_button.isHidden(), phase
+    said = 'red_block was not where the arm looked: LOOK AROUND, or FLY IT YOURSELF'
+    panel.set_state(wp.PlanState(active=True, phase=wpp.NOT_FOUND, message=said))
+    assert not panel.look_button.isHidden() and not panel.fly_button.isHidden()
+    assert panel.status_label.text() == said
+    assert (panel.look_button.text(), panel.fly_button.text()) == ('LOOK AROUND', 'FLY IT YOURSELF')
+    panel.look_button.click()
+    panel.fly_button.click()
+    assert panel.presses == ['assist_look', 'assisted_toggle']
+    # Given the arm back, the alert goes.
+    panel.set_state(wp.PlanState(active=False, paused=True, phase='idle'))
+    assert panel.look_button.isHidden() and panel.fly_button.isHidden()
+
+
 def test_it_says_which_step_the_arm_is_going_to(panel):
     said = []
     panel.target_changed.connect(said.append)

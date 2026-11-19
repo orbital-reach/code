@@ -42,7 +42,8 @@ What the operator gave:
 - Step 2, the song's direction: D-073, `73a2cf6`.
 - Step 3, a fixed camera's place learned from the arm camera: D-074,
   committed with this note. Synthetic sightings only.
-- Step 4, "go look": not started.
+- Step 4, "go look", as the operator answered it the same evening: D-075
+  (`assisted-mode.md` s18). Offscreen only; not flown.
 
 ## Next
 

@@ -15,9 +15,10 @@ from ament_index_python.packages import get_package_share_directory
 from arm_interfaces.msg import AssistPlan, AssistWaypoint, SceneObject, SceneObjects
 from arm_teleop import assist
 from arm_teleop.cartesian_teleop import (
-    ASSIST_CLOSE_ENOUGH, AXIS_ASSIST, AXIS_ASSIST_SIDE, AXIS_ASSIST_UP, BODY_SKIN,
-    BUTTON_ASSIST_CONFIRM, BUTTON_ASSIST_NEXT, BUTTON_ASSIST_PREV,
-    BUTTON_ASSIST_TOGGLE, CartesianTeleop, MODE_ASSIST, MODE_HEAD, NUM_AXES,
+    ASSIST_CLOSE_ENOUGH, ASSIST_LOOK_WAIT_S, AXIS_ASSIST, AXIS_ASSIST_SIDE, AXIS_ASSIST_UP,
+    BODY_SKIN, BUTTON_ASSIST_CONFIRM, BUTTON_ASSIST_LOOK, BUTTON_ASSIST_NEXT,
+    BUTTON_ASSIST_PREV, BUTTON_ASSIST_TOGGLE, CartesianTeleop, MODE_ASSIST, MODE_HEAD,
+    NUM_AXES,
 )
 import numpy as np
 import pytest
@@ -29,7 +30,10 @@ import xacro
 import yaml
 
 SHARE = pathlib.Path(get_package_share_directory('arm_description'))
-NUM_BUTTONS = 22
+# Every button the /joy contract has: 22 was written before the lidar's
+# scan (22) and LOOK AROUND (23) were appended.
+NUM_BUTTONS = yaml.safe_load((pathlib.Path(get_package_share_directory('arm_teleop'))
+                              / 'config' / 'joy_contract.yaml').read_text())['num_buttons']
 # The screen arm's start pose (initial_positions.yaml).
 START = [yaml.safe_load((SHARE / 'config' / 'mycobot_280' / 'initial_positions.yaml')
                         .read_text())['initial_positions'][f'joint{i}'] for i in range(1, 7)]
@@ -885,3 +889,139 @@ def test_next_at_a_step_reached_marks_it_done(arm):
     arm.until(lambda: arm.node.assist_planning is None)
     assert list(arm.state.status) == [assist.STATUS_REACHED, assist.STATUS_CURRENT]
     assert arm.node.assist_leg.waypoint_id == 2 and arm.grips == []
+
+
+# --- looking for a thing only a fixed camera has seen (D-075) ------------------
+
+LOST = ('lost_block', 'object', 'box', (0.22, -0.08, 0.015), (0.03, 0.03, 0.03))
+
+
+def roughly(arm, *things):
+    """/objects/vicinity: the scene, and `things`, which only a fixed camera has placed."""
+    arm.node._on_vicinity(scene(SCENE + list(things)))
+
+
+def look_done(arm):
+    """Pass the wait at the spot the arm is looking from, as if ASSIST_LOOK_WAIT_S went by."""
+    arm.node.assist_look.arrived_at -= ASSIST_LOOK_WAIT_S
+    arm.run(1)
+
+
+def test_the_spots_start_at_the_rough_place_and_ring_out_inside_the_walls():
+    low, high = (-0.361, -0.361), (0.361, 0.361)
+    assert assist.look_spots((0.2, 0.1), 0, low, high) == [(0.2, 0.1)]
+    assert assist.look_spots((0.375, 0.1), 0, low, high) == [(0.361, 0.1)]   # by a wall
+    ring = assist.look_spots((0.0, 0.2), 1)
+    assert len(ring) == 6 and len(assist.look_spots((0.0, 0.2), 2)) == 12
+    for x, y in ring:
+        assert math.hypot(x, y - 0.2) == pytest.approx(assist.LOOK_RING_M)
+    assert ring[0] == pytest.approx((0.0, 0.1))         # first, the side towards the base
+    near_wall = assist.look_spots((0.3, 0.0), 1, low, high)
+    assert len(near_wall) == 5 and all(x <= 0.361 for x, _ in near_wall)
+    assert assist.rings_left((0.0, 0.0), 4, low, high)
+    assert not assist.rings_left((0.0, 0.0), 5, low, high)
+
+
+def test_a_roughly_placed_step_is_not_marked_unreachable(arm):
+    arm.node._on_assist_plan(plan(('lost_block', 'move_to')))
+    assert list(arm.state.status) == [assist.STATUS_UNREACHABLE]      # nothing has seen it
+    roughly(arm, LOST)
+    assert list(arm.state.status) == [assist.STATUS_CURRENT]          # a fixed camera has
+
+
+def test_a_step_to_a_roughly_placed_thing_looks_from_above_it_first(arm):
+    """The operator, 2026-11-18: the arm camera goes to look; a rough place is never gone to."""
+    roughly(arm, LOST)
+    go(arm, ('lost_block', 'move_to'))
+    assert arm.state.phase == assist.PHASE_LOOKING
+    assert list(arm.state.status) == [assist.STATUS_CURRENT]
+    travel(arm)
+    tcp = arm.tcp()
+    assert (tcp.p[0], tcp.p[1]) == pytest.approx((0.22, -0.08), abs=0.002)
+    # From as high as it can point straight down there, well above a GO TO's
+    # hover (0.09 m; measured 2026-11-18, 0.12 m, and 0.095 m with a look's
+    # height taken as a GO TO's).
+    assert tcp.p[2] > 0.03 + assist.HOVER_CLEAR + 0.02 and pointing_down(tcp)
+    assert arm.state.phase == assist.PHASE_LOOKING
+    assert arm.state.message == 'looking for lost_block'
+    # Nothing to confirm, and NEXT does not take a look for the step.
+    arm.press(BUTTON_ASSIST_CONFIRM)
+    arm.press(BUTTON_ASSIST_NEXT)
+    assert arm.node.assist.reached == set() and arm.grips == []
+
+
+def test_found_by_the_arm_camera_it_goes_to_it_from_there(arm):
+    roughly(arm, LOST)
+    go(arm, ('lost_block', 'move_to'))
+    travel(arm)
+    # The arm camera places it, 2 cm from where the fixed camera had it.
+    found = ('lost_block', 'object', 'box', (0.24, -0.07, 0.015), (0.03, 0.03, 0.03))
+    arm.node._on_objects(scene(SCENE + [found]))
+    assert arm.node.assist_look is None
+    arm.until(lambda: arm.node.assist_planning is None)
+    assert arm.state.phase == assist.PHASE_TRAVELLING, arm.state.message
+    travel(arm)
+    tcp = arm.tcp()
+    assert (tcp.p[0], tcp.p[1]) == pytest.approx((0.24, -0.07), abs=0.002)
+    assert tcp.p[2] == pytest.approx(0.03 + assist.HOVER_CLEAR, abs=0.002)
+    assert arm.state.phase == assist.PHASE_ARRIVED
+
+
+def test_not_seen_it_waits_asks_and_look_around_goes_a_ring_further_out(arm):
+    """The operator, 2026-11-18: LOOK AROUND or FLY IT YOURSELF, and again if need be."""
+    roughly(arm, LOST)
+    go(arm, ('lost_block', 'move_to'))
+    travel(arm)
+    before = len(arm.sent)
+    look_done(arm)
+    assert arm.state.phase == assist.PHASE_NOT_FOUND
+    assert 'LOOK AROUND' in arm.state.message and 'FLY IT YOURSELF' in arm.state.message
+    arm.run(50, along=1.0)
+    assert len(arm.sent) == before                   # it stays for the answer
+    arm.press(BUTTON_ASSIST_LOOK)
+    look = arm.node.assist_look
+    assert look.ring == 1 and len(look.spots) == 6
+    looked = []
+    for _ in range(len(look.spots) + 1):
+        arm.until(lambda: arm.node.assist_planning is None)
+        if arm.state.phase == assist.PHASE_NOT_FOUND:
+            break
+        travel(arm)
+        tcp = arm.tcp()
+        looked.append(math.hypot(tcp.p[0] - look.spot[0], tcp.p[1] - look.spot[1]))
+        look_done(arm)
+    # Each spot of the ring, over it or, past pointing straight down, looking
+    # at it from nearer the base (measured 2026-11-18: 3 cm at the furthest).
+    assert len(looked) == 6 and max(looked) < 0.05, looked
+    assert arm.state.phase == assist.PHASE_NOT_FOUND
+    arm.press(BUTTON_ASSIST_LOOK)
+    assert arm.node.assist_look.ring == 2
+
+
+def test_fly_it_yourself_gives_the_arm_back_and_going_on_looks_again(arm):
+    roughly(arm, LOST)
+    go(arm, ('lost_block', 'move_to'))
+    travel(arm)
+    look_done(arm)
+    arm.press(BUTTON_ASSIST_TOGGLE)                  # FLY IT YOURSELF
+    assert arm.node.mode == MODE_HEAD and arm.node.assist_look is None and arm.state.paused
+    arm.press(BUTTON_ASSIST_TOGGLE)
+    arm.until(lambda: arm.node.assist_planning is None)
+    assert arm.node.assist_look.ring == 0 and arm.state.phase == assist.PHASE_LOOKING
+
+
+def test_a_spot_the_arm_cannot_look_from_is_passed_over(arm):
+    """In the far corner, 0.5 m out: no look from there, and no refusal of the step."""
+    roughly(arm, ('far_block', 'object', 'box', (0.355, 0.355, 0.015), (0.03, 0.03, 0.03)))
+    go(arm, ('far_block', 'move_to'))
+    before = len(arm.sent)
+    arm.until(lambda: arm.node.assist_planning is None)
+    assert arm.state.phase == assist.PHASE_NOT_FOUND and len(arm.sent) == before
+    assert list(arm.state.status) == [assist.STATUS_CURRENT]
+
+
+def test_look_around_does_nothing_unless_it_was_asked(arm):
+    roughly(arm, LOST)
+    go(arm, ('lost_block', 'move_to'))
+    arm.press(BUTTON_ASSIST_LOOK)
+    assert arm.node.assist_look.ring == 0 and arm.state.phase == assist.PHASE_LOOKING
