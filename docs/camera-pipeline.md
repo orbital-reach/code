@@ -845,6 +845,13 @@ second, would add about 8% of a core of the bridge's decode, and some more
 to the tag detectors (ESTIMATED from the per-frame times above: 2.5 ms
 scaled by the pixels, 1.56 times).
 
+**With the schedule (`41d33bd`), built and the station reopened, 16:40:**
+the relay's report read `wrist 18.2 fps read, 15.0 published, overhead
+29.8 fps read, 15.0 published`; the `station` process 115% of one core
+over 10 s (87% before), its spin thread 76% (61%), the Qt thread 14% (11%);
+the box 60% busy (`vmstat`, 40% idle). The operator: "lot of choppiness is
+gone. still slight delay, but not terrible". The delay is still unmeasured.
+
 ## 10. The first end-to-end run — 2026-09-28 (EMPIRICAL)
 
 *Two Arducam 8MP modules on the powered hub on the camera Pi, published as ROS
