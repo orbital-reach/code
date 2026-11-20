@@ -630,11 +630,11 @@ def main(argv=None) -> int:
         # The twin carries the tool on the real arm, so its jaws open and
         # close as the arm's do: the saved choice until arm_power says (D-038).
         twin.tool = read_tool()
-        bridge.tool_changed.connect(sim_views.set_tool)
+        bridge.connect_latched('tool_changed', sim_views.set_tool)
         # The screen arm's lidar is the twin's simulated one (D-054), so with
         # the lidar fitted and the screen arm flown the twin runs whatever the
         # window shows; sim_views.tick starts it.
-        bridge.arm_power_changed.connect(sim_views.arm_power_changed)
+        bridge.connect_latched('arm_power_changed', sim_views.arm_power_changed)
         # The LIDAR side (D-054): what the lidar has measured, drawn by
         # arm_lidar. Subscribed only while shown, as SIMULATION is, and with
         # its own CLEAR SCAN, the ARM VIEW's twin.
@@ -662,7 +662,7 @@ def main(argv=None) -> int:
             block_code.show_simulation = show_group(camera_registry.GROUP_SIMULATION)
         # The restart button asks; camera_pi_power answers with a state, and
         # the button is drawn from that answer alone.
-        bridge.camera_pi_power_changed.connect(shell.set_camera_pi_power)
+        bridge.connect_latched('camera_pi_power_changed', shell.set_camera_pi_power)
         shell.cameras_view.panel.restart_requested.connect(
             bridge.request_camera_pi_restart)
         # SHUT DOWN's request for the cameras (D-025); the arm's goes through
@@ -674,7 +674,7 @@ def main(argv=None) -> int:
         shell.ask_cameras_force_off = bridge.request_camera_pi_force_off
         # TURN ARM ON / OFF the same way: the panel asks, arm_power answers,
         # and the button is drawn from the answer (D-024).
-        bridge.arm_power_changed.connect(shell.set_arm_power)
+        bridge.connect_latched('arm_power_changed', shell.set_arm_power)
         shell.ops_view.control_panel.arm_power_requested.connect(
             bridge.request_arm_power)
         # SWITCH TO SIMULATION / SWITCH TO REAL ARM, the same way (D-028). The
@@ -689,9 +689,10 @@ def main(argv=None) -> int:
         # drawn from its answer, and waits while arm_power is busy. It shows
         # what the real arm has; the scan controls follow the tool flown,
         # which block code may change on the screen arm (D-057).
-        bridge.tool_changed.connect(shell.ops_view.set_tool)
-        bridge.fitted_tool_changed.connect(shell.ops_view.set_fitted_tool)
-        bridge.arm_power_changed.connect(
+        bridge.connect_latched('tool_changed', shell.ops_view.set_tool)
+        bridge.connect_latched('fitted_tool_changed', shell.ops_view.set_fitted_tool)
+        bridge.connect_latched(
+            'arm_power_changed',
             lambda state: shell.ops_view.set_tool_busy(state in arm_sequence.BUSY))
         shell.ops_view.tool_requested.connect(bridge.request_tool)
         # The rest pose for the tool fitted (D-035). SET asks teleop, which
@@ -699,9 +700,10 @@ def main(argv=None) -> int:
         # /joy through the panel like every other press. SET live only while
         # the real arm is connected; GO on either arm, once teleop has a pose
         # to go to (the screen arm has the real arm's, 2026-11-02).
-        bridge.arm_power_changed.connect(
+        bridge.connect_latched(
+            'arm_power_changed',
             lambda state: shell.ops_view.set_arm_connected(state in arm_sequence.CONNECTED))
-        bridge.rest_pose_known.connect(shell.ops_view.set_rest_pose_known)
+        bridge.connect_latched('rest_pose_known', shell.ops_view.set_rest_pose_known)
         bridge.rest_result.connect(shell.ops_view.show_rest_result)
         shell.ops_view.rest_set_requested.connect(bridge.request_set_rest)
         shell.ops_view.rest_go_requested.connect(

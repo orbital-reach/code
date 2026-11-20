@@ -2860,6 +2860,24 @@ station's own `ARM_DDS_PROFILE` was not measured, and why the arrivals grew
 run on run was not looked into. What the operator saw has plainer causes:
 `mycobot-hardware.md` s13, "What the station shows while it opens".
 
+**Closed off, 2026-11-20, unmeasured as that day's cause.** The station
+opened at 17:29:39 with `arm_power` already saying ON_SCREEN (17:29:24) and
+tool `magnet`, both latched; `ros2 topic info -v` listed `station_gui`
+subscribed to each, TRANSIENT_LOCAL and RELIABLE. An `xwd` of the
+Operations window minutes later showed the ARM VIEW title row with ARM
+POSES alone: no SWITCH TO REAL ARM, no TOOL, the two drawn by slots
+connected after `bridge.start()`. Since 2026-10-31 the work between
+`start()` and those connections had grown (`startup_controller.start()`,
+D-072, among it); how long it now takes was not measured, because doing so
+meant a second station GUI beside the operator's. So the bridge now keeps
+the last value of each latched state signal (`KEPT_SIGNALS`), and
+`bridge.connect_latched(name, slot)` connects, then hands the slot that
+value. Every kept signal connected after `start()` goes through it, and
+`test_latched_slots.py` holds the order (on HEAD's `station_app.py` its
+source check lists all five kept signals connected plainly after
+`start()`). Events (`rest_result`, `home_result`) are not kept: handing one
+over twice would show its dialog twice.
+
 **How to time a station's start without a stack.** Subclass `StationBridge`
 and, in `start()`, connect recorders with `Qt.DirectConnection`: they run in
 the executor's thread at the emit itself, where a normal connection would

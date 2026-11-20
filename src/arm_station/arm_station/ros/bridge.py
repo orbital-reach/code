@@ -149,6 +149,13 @@ SCAN_PROGRESS_TOPIC = '/arm_teleop/scan/progress'
 ATTENTION_TOPIC = '/station/attention'
 
 
+# Latched state signals the bridge keeps the last value of, for
+# StationBridge.connect_latched. State only: a report that is an event (a
+# rest_result, a home_result) must never be handed over twice.
+KEPT_SIGNALS = ('arm_power_changed', 'tool_changed', 'fitted_tool_changed',
+                'camera_pi_power_changed', 'rest_pose_known')
+
+
 class StationBridge(QObject):
 
     ready_changed = pyqtSignal(bool)
@@ -254,6 +261,33 @@ class StationBridge(QObject):
         self._rest_pose = {}
         self._thread = None
         self._owns_context = False
+        # The last value each latched state signal carried (KEPT_SIGNALS),
+        # for connect_latched. Written on ROS's thread, read on Qt's.
+        self._latest = {}
+
+    def _keep(self, name, value) -> None:
+        """Note `value` as the latest of signal `name`, then emit it."""
+        self._latest[name] = value
+        getattr(self, name).emit(value)
+
+    def connect_latched(self, name, slot) -> None:
+        """Connect `slot` to latched state signal `name`, and hand it the value already heard.
+
+        A latched message can arrive the moment start() subscribes, and an
+        emit reaches only the slots connected at that moment
+        (station-gui-testing.md s4, 2026-10-31). station_app connects
+        several slots after start(), and on 2026-11-20 the station opened
+        with arm_power saying ON_SCREEN and neither SWITCH TO REAL ARM nor
+        TOOL showing, the two drawn by slots connected there. Connected
+        first and handed the value after, a slot misses nothing; a value
+        landing in between may reach it twice, which a state setter takes
+        as one.
+        """
+        if name not in KEPT_SIGNALS:
+            raise ValueError(f'{name} is not a kept latched signal: {KEPT_SIGNALS}')
+        getattr(self, name).connect(slot)
+        if name in self._latest:
+            slot(self._latest[name])
 
     def start(self) -> None:
         if not rclpy.ok():
@@ -305,20 +339,20 @@ class StationBridge(QObject):
         # Pi's state straight away rather than showing an unpressable button.
         self._node.create_subscription(
             String, '/station/camera_pi/power',
-            lambda msg: self.camera_pi_power_changed.emit(str(msg.data)), LATCHED)
+            lambda msg: self._keep('camera_pi_power_changed', str(msg.data)), LATCHED)
         # Latched for the same reason. The panel never ACTS on a first,
         # latched report - see ControlPanel.set_arm_power.
         self._node.create_subscription(
             String, '/station/arm/power',
-            lambda msg: self.arm_power_changed.emit(str(msg.data)), LATCHED)
+            lambda msg: self._keep('arm_power_changed', str(msg.data)), LATCHED)
         # What is on the flange, latched by arm_power (D-031), and what the
         # real arm has when the screen arm has something else (D-057).
         self._node.create_subscription(
             String, '/station/arm/tool',
-            lambda msg: self.tool_changed.emit(str(msg.data)), LATCHED)
+            lambda msg: self._keep('tool_changed', str(msg.data)), LATCHED)
         self._node.create_subscription(
             String, '/station/arm/fitted_tool',
-            lambda msg: self.fitted_tool_changed.emit(str(msg.data)), LATCHED)
+            lambda msg: self._keep('fitted_tool_changed', str(msg.data)), LATCHED)
         # Both latched by their nodes, the arm flown's (D-059).
         self._node.create_subscription(
             Bool, '/magnet/state',
@@ -858,7 +892,7 @@ class StationBridge(QObject):
 
     def _on_rest_pose(self, msg) -> None:
         self._rest_pose = dict(zip(msg.name, msg.position))
-        self.rest_pose_known.emit(len(msg.position) > 0)
+        self._keep('rest_pose_known', len(msg.position) > 0)
 
     def at_rest(self, tolerance_rad):
         """Whether the arm flown is at the rest pose for its tool, every
