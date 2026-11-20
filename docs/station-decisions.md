@@ -609,6 +609,14 @@ camera whether its tile is a full pane or a 112-pixel thumbnail, and `THUMBNAIL_
 throttles *painting*, not decoding. That seam has deliberately not been built, because
 nothing has measured a need for it.
 
+**Superseded in part, 2026-11-19.** One thing above is no longer true, and one
+never was. Since 2026-11-16 (`11a6d76`) the bridge drops each camera's frames
+over `CAMERA_DRAW_HZ` (15) before the decode, so it no longer decodes every frame.
+And `THUMBNAIL_HZ` has never throttled anything: it came with `camera_view.py`
+on 2026-09-20 as a constant and a docstring line, and no code has ever read it
+(`git log -S THUMBNAIL_HZ -- src`). A thumbnail is drawn as often as a full pane.
+Found while making six cameras the grid's default.
+
 ---
 
 ### D-018 · The arm view is the real RViz again, started by the station

@@ -31,10 +31,11 @@ is flown** (`set_simulation_locked`, the operator, 2026-11-10): those views
 show the arm on the screen, and a mission with a scene opened by mistake had
 turned the window to them.
 
-**Thumbnails are deliberately slow.** They repaint at `THUMBNAIL_HZ`, not at
-whatever rate frames arrive. Four live feeds scaled and blitted every frame is
-the most expensive thing this station does, and the strip is peripheral vision -
-nobody is judging a grasp from a 112-pixel thumbnail.
+**A thumbnail is drawn as often as a big tile.** This said thumbnails
+repaint at `THUMBNAIL_HZ`, and nothing has ever applied it: it came with
+this file on 2026-09-20 as the constant and this paragraph alone (found
+2026-11-19). The one limit on how often a tile is drawn is the bridge's
+`CAMERA_DRAW_HZ`, the same for every camera, big or small (`ros/bridge.py`).
 
 **Printed tags are outlined on the tiles (D-052)**: yellow while a tag is too
 small or moving, green once it can be scanned (`cameras/tags.py` has the
@@ -112,7 +113,7 @@ GRID_COLUMNS = GRID_LAYOUTS[DEFAULT_GRID_SLOTS]
 UNLIMITED = 16777215
 
 THUMBNAIL_SIZE = QSize(160, 90)
-# Peripheral vision, not a viewfinder. See the module docstring.
+# Never applied: see the module docstring.
 THUMBNAIL_HZ = 2
 
 # What a dragged tile carries. A private type rather than text/plain so a

@@ -1579,6 +1579,12 @@ was untestable by hand. Two cameras always living in the strip is what makes the
 interaction available. Sizing the registry so a feature is reachable is part of
 building the feature.
 
+**Since 2026-11-19 the grid opens six-up** ("Six cameras at once when the
+station opens", below). CAMERAS keeps three in its strip and SIMULATION two,
+but LIDAR's six views all fit, so on that side a tap-up is out of reach until
+CAMERAS AT ONCE is set to 4 or 2. Dragging one big tile onto another still
+swaps them.
+
 (All six are declared but none publish yet, so they show STANDBY until P4's
 simulator half lands. That is the overlay doing its job.)
 
@@ -3663,13 +3669,20 @@ wrist, overhead and the four corners first, so those six fill the grid and
 radar, sound finder and shake start in the strip. SIMULATION's first six are
 its six cameras too, and LIDAR has six views in all.
 
-Measured offscreen at 1920x1080 with the real `cameras.yaml`: the grid held
-those six, 612 px wide each and 420-421 px tall, and the strip the three
-drawings. `THUMBNAIL_HZ` is defined in `camera_view.py` and applied nowhere:
-the one limit is the bridge's `CAMERA_DRAW_HZ` (15), the same for every
-camera, big tile or thumbnail. So moving two more into the grid changes the
-size they are drawn at, not how often (read in the code, not measured on
-the station).
+Measured offscreen with the real `cameras.yaml`, at the cameras window's
+client size on the station's left monitor, 1854x1011 (`station-gui-testing.md`
+s4, "Lessons from two monitors"): the six tiles 590x386 px, and the strip
+holding the three drawings. At 1920x1080, 612 px by 420-421. LIDAR has six
+views, so at six slots it has no strip: its tiles are 590x448-449, and a tap
+can bring nothing up there until CAMERAS AT ONCE is 4 or 2 (dragging one big
+tile onto another still swaps). SIMULATION keeps two in its strip,
+`sim_radar` and `sim_sound_finder`.
+
+`THUMBNAIL_HZ` is defined in `camera_view.py` and applied nowhere, and never
+has been (D-017's 2026-11-19 note): the one limit is the bridge's
+`CAMERA_DRAW_HZ` (15), the same for every camera, big tile or thumbnail. So
+moving two more into the grid changes the size they are drawn at, not how
+often (read in the code, not measured on the station).
 
 - [x] `DEFAULT_GRID_SLOTS = 6`, and tests (the strip tests ask for four slots)
 - [x] Live for the icon: `arm_station` is an egg-link to `src/`

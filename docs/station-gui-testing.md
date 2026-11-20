@@ -4131,6 +4131,54 @@ Mutter marked the left one `_NET_WM_STATE_DEMANDS_ATTENTION` in all
 four probe runs, and the right one too in one of them. What that showed
 on screen in the 4 s was not looked at.
 
+### Lessons from six cameras at once (2026-11-19)
+
+The user asked for the cameras window to open showing six, with the six
+cameras big. `DEFAULT_GRID_SLOTS` went from 4 to 6 (`ba0a0e6`); the
+roadmap's "Six cameras at once when the station opens" has what changed on
+screen.
+
+**A new default turns a test that sets it into a no-op, and the test still
+passes.** At four slots, `test_showing_more_pulls_them_back` set six and
+found the strip empty; at six the set does nothing and the strip was empty
+already. The same went for the dropdown test, a picture kept across a count
+change, an enlarge kept across one, and the `six_at_once` case of the
+same-size layout test. A fixture sized against the old default goes the
+same way: with five cameras, `test_tapping_a_thumbnail_promotes_it` and
+`test_a_press_and_release_without_moving_is_a_click` assert `'cam_4' in
+panel.grid_ids()` after the tap, and at six slots that is true before it.
+None of these failed; 9 others did, and those were the easy part. When a
+default changes, grep the tests for the new value set explicitly, and for
+fixtures counted against the old one. Here the strip tests ask for four
+slots (`CamerasPanel(cams, grid_slots=4)`), and the count tests start from
+another count.
+
+**`THUMBNAIL_HZ` throttles nothing, and that was taken for no throttle at
+all.** The module docstring said thumbnails repaint at `THUMBNAIL_HZ`, and
+D-017 that it "throttles *painting*". No code has ever read it:
+`git log -S THUMBNAIL_HZ -- src` gives one commit, the file's first. From a
+grep that found it unused, the user was told every feed was "decoded at full
+rate whether its tile is big or small", and the roadmap's draft had each one
+"scaled at its full rate". Reading
+`ros/bridge.py`'s `_on_camera_frame` before the commit showed
+`CAMERA_DRAW_HZ` (15, since `11a6d76`) dropping each camera's frames before
+the decode; the roadmap went in right, and the turn's last message to the
+user said 15 a second. An unused throttle is not the absence of one: follow
+a frame from its subscription to its paint before saying how often it is
+drawn.
+
+**Measure at the window the user has.** The first probe sized the cameras
+view 1920x1080. The station's cameras window is 1854x1011 inside (the left
+monitor less Ubuntu's dock, its top bar and the window's title bar,
+"Lessons from two monitors" above),
+and it holds nothing but the cameras view (`StationWindow`'s stack). There
+the six tiles are 590x386 px, against 612 by 420-421 at 1920x1080. The
+probe: `sys.path.insert(0, '<ws>/src/arm_station')` and an assert on
+`arm_station.__file__`, then `CamerasView(registry.load('<ws>/src/arm_description'))`
+with `load_stylesheet()`, `resize(1854, 1011)`, a frame into every tile,
+three `processEvents()` passes, and `grab()`. For the LIDAR side,
+`set_lidar_available(True)` before `set_group('lidar')`.
+
 ## 5. What the Pi actually has
 
 ```
