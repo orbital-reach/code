@@ -4684,13 +4684,37 @@ too slow, or the lift's tilt swinging what the jaws hold; a thing hit on
 the way; the slow fallback met often (then `CROSS_MAX_ITERS`).
 
 ### D-077 · A second camera Pi, `pi3`: each camera Pi starts only the cameras whose `host` is its own
-*2026-11-19. STUB: being built.*
+*2026-11-19. Built and tested offscreen (`8171970`); the board is set up and health-checked (`camera-pi-runbook.md` s8). No camera on it yet, and not yet in the trailer.*
 
 The user, with a second Raspberry Pi 4B (`orbitalreach-pi3`) on hand: "in
 an attempt to reduce lag from cameras, i have acquired another rasp pi 4b
-... help me configure the pi to maybe move a camera or two onto". A usb
-camera's `host` in `cameras.yaml` will take `pi3` beside `pi` and `jetson`,
-and each camera Pi's `ros.env` will name its own (`ARM_CAMERA_HOST`, `pi`
-when unset), so `cameras.launch.py` starts only the cameras plugged into
-that board. Which cameras move is not decided. Full entry to follow with
-the change.
+... help me configure the pi to maybe move a camera or two onto". A Pi 4
+has one USB 2.0 connection for every camera on it, and the first Pi's is
+full with the four corners at 1024x576 (`camera-pipeline.md` s7, "What
+fits").
+
+- **Chosen: a third `host`, `pi3`, after the board's own name**, and each
+  camera Pi names its host in its own `ros.env`, `ARM_CAMERA_HOST`. Unset
+  is `pi`, so the first Pi needs no change. `cameras.launch.py`'s
+  `usb_cameras()` and `camera_watchdog.py`'s `usb_camera_ids()` keep only
+  the cameras with this board's host (`test_camera_service.py` holds the
+  two lists together for each host), and `run_cameras.sh` says in the
+  journal which host it is. The station's registry takes `pi3` and, unlike
+  `jetson`, asks it for no size of its own: its service takes ros.env's
+  size, as the first Pi's does.
+- **Not the hostname.** `ros.env` is where every other per-machine
+  setting lives, and `station_env.sh` already exports it to the service;
+  reading `hostname` in the launch would let a rename or a reflash move
+  cameras with no line in any file.
+- **Not `pi2`.** The board's own name, in its prompt and on the home
+  router's DNS, says 3.
+
+Not decided: which cameras move. Not built: the station's health
+supervisor, the Power Switches and RESTART CAMERAS name only the first Pi
+(`192.168.0.246`), and no smart plug powers the second.
+
+Whether it lessens the lag the user sees is not measured. The lag measured
+on 2026-11-16 was on the station (`camera-pipeline.md` s9, "The GUI
+lagging under six feeds"), and moving cameras to a second Pi gives the
+station no fewer pictures to decode; it gives cameras room on USB, which
+is where s7's "Six at once" points for its dropouts.

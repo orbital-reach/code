@@ -8,6 +8,9 @@
 > camera on the Pi's own monitor, for field-of-view checks): its `--check` ran
 > on the Pi 2026-10-22 with no monitor attached; the picture itself has not yet
 > been seen on a monitor.**
+> **Section 8 is the second camera Pi, `orbitalreach-pi3` (2026-11-19 and
+> 20): set up and health-checked from the demo laptop, EMPIRICAL. No camera
+> on it yet.**
 
 *Written 2026-09-29, as a handover.*
 
@@ -790,3 +793,148 @@ Piped in over SSH (`python3 - --check < scripts/camera_peek.py`), with
   these cameras. Press `r`, save one of each, and write the answer here.
 - The Pi's framebuffer layout, and what the picture costs there: `--check`
   prints both, with a monitor in and a camera free.
+
+## 8. The second camera Pi, `orbitalreach-pi3` (2026-11-19)
+
+> EMPIRICAL where dated. Set up from the demo laptop over the home Wi-Fi,
+> not yet in the trailer, and no camera on it yet.
+
+Bought by the user "in an attempt to reduce lag from cameras": a second USB
+2.0 connection for cameras, since the first Pi's one is full with the four
+corners at 1024x576 (`camera-pipeline.md` s7, "What fits"). D-077 lets it
+run its own cameras: a camera whose `host` in `cameras.yaml` is `pi3` is
+started there and nowhere else.
+
+| | |
+|---|---|
+| Board | Raspberry Pi 4 Model B Rev 1.4, 8 GB |
+| OS | Ubuntu **Desktop** 24.04.5 (kernel `6.8.0-1064-raspi` before its first upgrade) |
+| Card | SanDisk 32 GB (`SK32G`, made 12/2023), 21 GB free before ROS |
+| Name, login | `orbitalreach-pi3`, user **`orbital-reach`**, with a hyphen (the first Pi's is `orbitalreach`) |
+| Address | home Wi-Fi only, `192.168.1.206` by DHCP (Wi-Fi MAC `dc:a6:32:cd:ab:d7`). No wired address, reservation or DDS profile yet |
+| `ros.env` | `ROS_DOMAIN_ID=16` and `ARM_CAMERA_HOST=pi3` |
+
+### Health check, 2026-11-19
+
+Read over SSH from the laptop, with the desktop running and nothing in USB:
+
+| Check | Result |
+|---|---|
+| Power | no undervoltage line in the kernel log of any of the 3 boots the journal kept; `in0_lcrit_alarm` 0 throughout the load test; `vcgencmd get_throttled` afterwards `0xe0000`, bit 16 (undervoltage since boot) clear |
+| Heat | 62-64 C idle. All four cores loaded (`sha256sum /dev/zero` each, 180 s): 77.9 C at 10 s, 85.2 C at 80 s, then 83-85 C to the end; 74.0 C 30 s after. `get_throttled` `0xe0000`: the soft temperature limit was hit and the clock was capped and throttled since boot, nothing at the time it was read. `scaling_cur_freq` said 1800 MHz throughout, which is what was asked for, not what ran. **No heatsink or fan is known to be on it** |
+| Card | 32.6 MB/s written, 43.2 MB/s read (256 MB, `oflag=direct`/`iflag=direct`); 39 small synced writes a second. No `mmc0` or `EXT4-fs` error in any kept boot |
+| Firmware | bootloader EEPROM 2026-01-09, `up to date` |
+| Wi-Fi | signal 100, 130 Mbit/s, channel 8 |
+| Journal | the boot before had ended uncleanly (`system.journal corrupted or uncleanly shut down`): very likely unplugged while running (inferred) |
+
+The first Pi ran 31-42% busy with six cameras plugged in and about four of
+them streaming (`camera-pipeline.md` s7, "Six at once"), so
+the load test is far above a camera Pi's work; but it idles at 64 C with the
+desktop on, and a trailer gets warm. A heatsink case with a fan is the one
+change the check asks for.
+
+### Setting it up, and what got in the way
+
+1. **SSH.** Ubuntu Desktop installs no server: port 22 answered
+   `Connection refused`. At the Pi's screen: `sudo apt install -y
+   openssh-server` and `sudo systemctl enable --now ssh`; then, from the
+   laptop, in the user's own terminal so the password went nowhere else,
+   `ssh-copy-id orbital-reach@192.168.1.206`.
+2. **sudo, for the setup only:** `/etc/sudoers.d/90-setup`,
+   `orbital-reach ALL=(ALL) NOPASSWD: ALL`, installed by the user after
+   `visudo -cf`. To be removed when the setup is done.
+3. **The first upgrade waited 15 minutes and did nothing.** Ubuntu's
+   `unattended-upgrade` had started at 23:44 (its own log) and was still
+   running at 00:31, installing in minimal steps, and an `apt-get` with
+   `DPkg::Lock::Timeout=900` gave up:
+
+   ```
+   E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?
+   ```
+
+   `unattended-upgrade`'s own source (`signal_handler`, line 650 there)
+   only sets a flag on SIGTERM and stops after the current step, so a
+   `sudo kill -TERM` to its PID (read from `/proc/<pid>/cmdline` first)
+   ended it 50 s later, `dpkg --audit` clean, and one `apt-get
+   full-upgrade` did the rest: 120 packages. Run the upgrade as a
+   `systemd-run` unit, so a dropped SSH session cannot stop dpkg halfway.
+4. **`vcgencmd` needs the `video` group**, like the cameras:
+
+   ```
+   Can't open device file: /dev/vcio
+   ```
+
+   `/dev/vcio` is `root:video 0660`. `sudo usermod -aG video orbital-reach`
+   (section 5's first trap, the same group), or `sudo vcgencmd`.
+5. **The rest of section 0's board setup:** `video` group,
+   `systemctl set-default multi-user.target` (no desktop from the next
+   boot; `sudo systemctl set-default graphical.target` brings it back),
+   `ros.env` as above, and `~/.bashrc` sourcing ROS, the overlay and
+   `station_env.sh`, each only if present.
+6. **The repo from a git bundle** of the laptop's `main` (`8171970`),
+   cloned and its `origin` set to the GT GitHub, as section 5's bundle
+   recipe does for the first Pi. The Pi has internet, but no GitHub key.
+7. **The reboot** after the upgrade (new kernel `6.8.0-1068-raspi`): ping
+   gone 2 s after `systemctl reboot`, SSH back 116 s after it, no desktop,
+   `vcgencmd` working without sudo, `throttled=0x0`.
+8. **`scripts/bootstrap.sh`**, run as a `systemd-run` unit as
+   `orbital-reach`, with `apt-daily.timer` and `apt-daily-upgrade.timer`
+   stopped first so `unattended-upgrade` could not take the lock again (a
+   stop, not a disable: they were back after the next boot). From
+   00:40:46 to 01:04:28: 421 packages for ROS itself, about 400 more in
+   later batches, and the build, `Summary: 10 packages finished [3min
+   39s]`, `EXIT=0`. `compressed_image_transport` is not installed, as on
+   the first Pi (`camera-pipeline.md` s4: gscam publishes the JPEGs
+   itself).
+9. **The first Pi's sudo rule**, `/etc/sudoers.d/arm-camera-power`, for
+   `orbital-reach`: `shutdown -h now` without a password and nothing
+   else (`remote-power.md` s14). `/etc/sudoers.d/90-setup` is still there,
+   for installing the camera service; remove it with `sudo rm
+   /etc/sudoers.d/90-setup` once that is done.
+
+### What it checked out as, 2026-11-20
+
+- `env -i HOME="$HOME" PATH=/usr/bin:/bin scripts/run_cameras.sh --check`,
+  as systemd runs it: `ROS_DOMAIN_ID=16 profile=none`, `this board is
+  host pi3 in cameras.yaml`, `no usb cameras with host pi3 in
+  cameras.yaml; nothing to start`, exit 0. With no DDS profile it warns
+  that ROS will use every interface, Wi-Fi included, which on the home
+  Wi-Fi is the only one.
+- `gscam`, `image_transport`, `camera_info_manager` and the two
+  workspace packages found; GStreamer 1.24.2 with `v4l2src`, `jpegparse`
+  and `jpegdec`.
+- **ROS crosses to the laptop:** `ros2 topic pub -r 5` on the Pi, domain
+  16, and a waiting rclpy listener on the laptop: 75 messages at 5.1 a
+  second, the first 3.4 s after the listener started, over the home
+  Wi-Fi.
+
+### An unexplained restart, 2026-11-20 08:10-08:13
+
+The Pi was found up 1 minute at 08:15, with nothing of the setup's
+running since the build ended at 01:04. The boot before had no shutdown
+in it: its journal stops at
+08:10:12 on a routine `sysstat-collect`, and `last -x` has no `shutdown`
+line for it. No undervoltage line in that boot's kernel log, and
+`throttled=0x0` on the new one. A power cut and a hard crash look the
+same from here; the user was asked whether it was unplugged. Unanswered
+when this was written.
+
+### Not yet done
+
+- **No camera on it.** `cameras.yaml` has no `host: pi3` camera, so the
+  `arm-cameras` service is not installed: with nothing to start,
+  `run_cameras.sh` exits 0 and its unit's `Restart=always` and
+  `RestartSec=5` would start it again every 5 s (read in the unit, not
+  run). Plug one in, read its by-path name and its modes, look at a
+  picture (section 4), then mark it `host: pi3` and run
+  `scripts/run_cameras.sh --install-service`. The first Pi then needs a
+  `systemctl restart arm-cameras` to let it go.
+- **The trailer's network:** a cable to the Archer, a DHCP reservation,
+  and a `fastdds.xml` naming its wired address, as `camera-pipeline.md`
+  s9 did for the first Pi; until then its pictures would cross Wi-Fi.
+- **The station knows only the first Pi:** the health supervisor, the
+  Power Switches and RESTART CAMERAS (`camera_pi_power`) all name
+  `192.168.0.246`. No smart plug powers this one.
+- **A heatsink and fan**, and whether `unattended-upgrade` should run on
+  an exhibit Pi at all: on 2026-11-19 it was still installing 47 minutes
+  after it started, holding the dpkg lock.
