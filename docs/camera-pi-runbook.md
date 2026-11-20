@@ -908,16 +908,17 @@ change the check asks for.
   second, the first 3.4 s after the listener started, over the home
   Wi-Fi.
 
-### An unexplained restart, 2026-11-20 08:10-08:13
+### A restart that was an unplug, 2026-11-20 08:10-08:13
 
 The Pi was found up 1 minute at 08:15, with nothing of the setup's
 running since the build ended at 01:04. The boot before had no shutdown
-in it: its journal stops at
-08:10:12 on a routine `sysstat-collect`, and `last -x` has no `shutdown`
-line for it. No undervoltage line in that boot's kernel log, and
-`throttled=0x0` on the new one. A power cut and a hard crash look the
-same from here; the user was asked whether it was unplugged. Unanswered
-when this was written.
+in it: its journal stops at 08:10:12 on a routine `sysstat-collect`, and
+`last -x` has no `shutdown` line for it. No undervoltage line in that
+boot's kernel log, and `throttled=0x0` on the new one. A power cut and a
+hard crash look the same from here, so the user was asked: "yeah, i
+unpluggged". Not a crash. **Halt it before pulling the plug:** `sudo
+shutdown -h now` needs no password here (step 9), then wait for the
+green light to stop flashing.
 
 ### Not yet done
 
