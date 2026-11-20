@@ -567,3 +567,46 @@ def test_a_feed_at_or_under_the_draw_rate_keeps_every_frame(qapp, monkeypatch):
         bridge._on_camera_frame('overhead', message, True)
         ticker.now += bridge_mod.CAMERA_DRAW_PERIOD_S * 1.5     # a 10 fps feed
     assert received == ['overhead'] * 5, received
+
+
+def test_a_feed_a_little_over_the_draw_rate_is_drawn_at_the_rate(
+        qapp, monkeypatch):
+    """
+    The corners' 18.2 fps, under a 15 Hz cap, is drawn about 15 a second.
+
+    The gap rule drew it at every other frame, 9.1 a second (measured
+    2026-11-20, the comment over CAMERA_DRAW_HZ): the frame after a drawn
+    one came 55 ms later, inside the 67 ms gap.
+    """
+    from arm_station.ros import bridge as bridge_mod
+
+    ticker = _Ticker()
+    monkeypatch.setattr(bridge_mod, 'time', ticker)
+    _counting_decoder(monkeypatch)
+    bridge = StationBridge(node_name='near_rate_feed_test')
+    received = []
+    bridge.camera_frame.connect(lambda cid, img: received.append(cid))
+
+    message = _jpeg_message()
+    seconds, fps = 4.0, 18.2
+    for _ in range(int(seconds * fps)):
+        bridge._on_camera_frame('front_left', message, True)
+        ticker.now += 1.0 / fps
+    drawn_hz = len(received) / seconds
+    # The precondition: a gap rule would give half the feed here.
+    assert fps / 2 < 0.7 * bridge_mod.CAMERA_DRAW_HZ, fps
+    assert 0.95 * bridge_mod.CAMERA_DRAW_HZ <= drawn_hz \
+        <= bridge_mod.CAMERA_DRAW_HZ + 0.5, drawn_hz
+
+
+def test_a_feed_that_stalled_is_not_made_up_with_a_burst():
+    """After a gap, the next two frames are a whole period apart again."""
+    from arm_station.ros.bridge import CAMERA_DRAW_PERIOD_S as period
+    from arm_station.ros.bridge import next_due
+
+    due = next_due(None, 0.0, period)
+    assert due == period
+    due = next_due(due, due + 0.001, period)                    # on time
+    assert due == 2 * period
+    due = next_due(due, 10.0, period)                           # 10 s gap
+    assert due == 10.0 + period, due

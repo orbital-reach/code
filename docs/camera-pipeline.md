@@ -793,7 +793,57 @@ per size, so shrinking a feed risked more than it saved.
 
 **Still to see: the station's CPU, and the felt lag, with the caps in.**
 The arm was off by the end of the session, so the relay's cap has not seen
-a frame either.
+a frame either. *Seen 2026-11-20, below.*
+
+### The station with the caps in, 2026-11-20 (EMPIRICAL)
+
+The operator, of the six feeds: "maybe a little choppy, and maybe some
+delay". Read at 16:14-16:20 from the running station (up 4 minutes, all six
+cameras and six tag detectors live), with scratch subscribers that changed
+nothing:
+
+- **The box was about 57% busy** (`vmstat`: 40 and 44% idle), load average
+  5.7-6.0 on 6 cores. The `station` process held 87% of one core over 10 s
+  (`/proc` deltas): one thread 61%, the Qt main thread 11%. The six tag
+  detectors 60% together, `cartesian_teleop` 22%, `block_bridge` 17%.
+- **The feeds:** the corners 18.2-18.3 fps at 1024x576, 72-74 KB a frame;
+  the overhead 11.4 at 1920x1080, 235 KB; the wrist 9.1 at 1600x1200, 200
+  KB (both under the Jetson relay's cap).
+- **What the busy thread's work costs**, copied into a scratch subscriber
+  one group at a time (12 s each): the six camera topics received and
+  dropped, 7% of a core; with the bridge's 15 Hz cap and
+  `QImage.loadFromData`, 32.5% (56 decodes a second); `/joint_states` at
+  100 a second, 6.4%; the six `camera_info` topics, 6.7%; the ARM SHAKE
+  tile's raw `/cameras/shake/image_raw` (480x360 `rgb8`, 10 a second),
+  1.9%. About 47% of the 61%: busy, not saturated.
+- **Decoding at tile size saves little.** `QImageReader.setScaledSize` on
+  30 saved frames of each camera: front_left 2.5 ms full, 1.7 at half size,
+  1.4 at a quarter; overhead 8.4, 5.8, 4.8; wrist 7.0, 4.6, 3.7. 30-45% of
+  the decode, about 8-10% of a core at these rates. The user had been told
+  it would very likely save more than a second camera Pi would cost: an
+  estimate, and the measurement says not worth doing for the lag.
+- **The cap drew the corners at every other frame.** Both caps (this
+  bridge's `CAMERA_DRAW_HZ` and `jetson_cameras`' `max_publish_hz`) let a
+  frame through when a whole period had passed since the last one let
+  through, and an 18.2 fps feed's next frame comes 55 ms later, inside the
+  67 ms period. 15 s of the corners' real arrival times replayed through
+  both rules: 9.1-9.2 a second with the old one, 14.9-15.1 with a schedule
+  (`next_due` in `ros/bridge.py`, and `PublishGate`). The relay's own
+  report had said it all along: `wrist 18.2 fps read, 9.1 published,
+  overhead 29.8 fps read, 11.4 published`. Fixed to the schedule in both;
+  at 15 drawn a second, the decode costs more than the 32.5% above
+  (ESTIMATED, not measured with the fix).
+- **The delay cannot be read from the stamps.** The camera Pi's clock was
+  633,018 s (7.3 days) behind the OptiPlex's (`date` over ssh), and the
+  corners' stamps were not its wall clock either: two pairs of corners on
+  the same Pi read 21 s apart. The Jetson's two are stamped on the
+  OptiPlex as they arrive. A delay needs a picture of a clock.
+
+So a second camera Pi does not touch the station's load, which has
+headroom: two corners moved and all four at 1280x720, drawn at 15 a
+second, would add about 8% of a core of the bridge's decode, and some more
+to the tag detectors (ESTIMATED from the per-frame times above: 2.5 ms
+scaled by the pixels, 1.56 times).
 
 ## 10. The first end-to-end run — 2026-09-28 (EMPIRICAL)
 

@@ -416,6 +416,35 @@ def test_a_feed_under_the_cap_keeps_every_frame():
     assert gate.passed == 5
 
 
+def test_a_feed_a_little_over_the_cap_is_published_at_the_cap():
+    """
+    The wrist's 18.2 fps under the 15 Hz cap: about 15 a second, not 9.
+
+    The gap rule published it at 9.1 and the overhead's 29.8 at 11.4
+    (this relay's own report, 2026-11-20).
+    """
+    for fps in (18.2, 29.8):
+        clock = FakeClock()
+        gate = jc.PublishGate(15.0, monotonic=clock.monotonic)
+        seconds = 4.0
+        for _ in range(int(seconds * fps)):
+            gate.allow()
+            clock.now += 1.0 / fps
+        rate = gate.passed / seconds
+        assert 14.25 <= rate <= 15.5, (fps, rate)
+
+
+def test_after_a_stall_the_cap_is_not_made_up_with_a_burst():
+    """A frame after a long gap, and one right behind it: only the first."""
+    clock = FakeClock()
+    gate = jc.PublishGate(15.0, monotonic=clock.monotonic)
+    assert gate.allow()
+    clock.now += 10.0
+    assert gate.allow()
+    clock.now += 0.01
+    assert not gate.allow()
+
+
 def test_zero_passes_every_frame_whatever_the_clock_says():
     """
     The off value passes frames in the SAME instant.

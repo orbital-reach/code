@@ -390,16 +390,27 @@ class PublishGate:
         """Cap at max_hz a second, read on the `monotonic` clock."""
         self.min_period_s = 1.0 / max_hz if max_hz > 0 else 0.0
         self._monotonic = monotonic
-        self._last = None
+        self._due = None
         self.passed = 0
 
     def allow(self):
-        """Say whether this frame is published, and count it when it is."""
+        """
+        Say whether this frame is published, and count it when it is.
+
+        A schedule, not a gap since the last frame let through: measured
+        2026-11-20, the gap rule published the wrist's 18.2 fps at 9.1 and
+        the overhead's 29.8 at 11.4. On schedule, the next frame is due one
+        period after this one was; a whole period behind, from now.
+        """
         if self.min_period_s > 0.0:
             now = self._monotonic()
-            if self._last is not None and now - self._last < self.min_period_s:
+            due, period = self._due, self.min_period_s
+            if due is not None and now < due:
                 return False
-            self._last = now
+            if due is None or now - due >= period:
+                self._due = now + period
+            else:
+                self._due = due + period
         self.passed += 1
         return True
 

@@ -109,8 +109,30 @@ CAMERA_QOS = qos_profile_sensor_data
 # starved the Qt loop through the GIL is inferred, not measured. The real
 # feeds ran 18-30 fps that day, so the frame after a dropped one is at most
 # about a 1/18 s older picture.
+#
+# The cap keeps a schedule, not a gap since the last frame drawn. The gap
+# rule let an 18 fps feed through at every other frame: the frame after a
+# drawn one came 55 ms later, inside the 67 ms gap. Measured 2026-11-20 by
+# replaying 15 s of the four corners' real arrival times (18.2-18.3 a
+# second) through both rules: 9.1-9.2 drawn a second with the gap rule,
+# 14.9-15.1 with this one.
 CAMERA_DRAW_HZ = 15.0
 CAMERA_DRAW_PERIOD_S = 1.0 / CAMERA_DRAW_HZ
+
+
+def next_due(due, now, period):
+    """
+    When the frame after one let through `now` may be let through.
+
+    On schedule (this frame came less than a period after it was due), the
+    next is due one period after this one was, so an 18 fps feed under a 15
+    Hz cap keeps 15 a second. A feed that fell a whole period behind starts
+    a new schedule from now, so a gap is not made up with a burst.
+    """
+    if due is None or now - due >= period:
+        return now + period
+    return due + period
+
 
 # The lidar's point cloud, and the request that starts it over. arm_lidar's
 # cloud_builder owns both (docs/lidar.md section 10).
@@ -215,7 +237,8 @@ class StationBridge(QObject):
         # Cameras already complained about, so a feed we cannot draw says so
         # once instead of once per frame at 30 Hz.
         self._undrawable = set()
-        self._camera_last_drawn = {}
+        # When each camera's next frame may be drawn (CAMERA_DRAW_HZ).
+        self._camera_next_draw = {}
         # Assisted mode (D-053): the things last on /objects and PATH's plan,
         # for the ARM VIEW's markers. Here, not in start(): a plan may be sent
         # before the bridge is up.
@@ -599,10 +622,11 @@ class StationBridge(QObject):
         comment has the measurement).
         """
         now = time.monotonic()
-        last = self._camera_last_drawn.get(camera_id)
-        if last is not None and now - last < CAMERA_DRAW_PERIOD_S:
+        due = self._camera_next_draw.get(camera_id)
+        if due is not None and now < due:
             return
-        self._camera_last_drawn[camera_id] = now
+        self._camera_next_draw[camera_id] = next_due(due, now,
+                                                     CAMERA_DRAW_PERIOD_S)
         from arm_station.ui.camera_view import (frame_from_compressed,
                                                 frame_from_ros)
         image = (frame_from_compressed(msg) if compressed
