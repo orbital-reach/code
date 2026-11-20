@@ -14,7 +14,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QImage
 
 from arm_station.cameras import registry as reg
-from arm_station.ui.camera_view import (GRID_SLOTS, STANDBY_TEXT,
+from arm_station.ui.camera_view import (DEFAULT_GRID_SLOTS, STANDBY_TEXT,
                                         STARTING_SIMULATION_TEXT, WAITING_TEXT,
                                         WAITING_LIDAR_TEXT,
                                         CamerasPanel, CameraTile)
@@ -44,9 +44,14 @@ class Clock:
 
 @pytest.fixture
 def five(qapp):
-    """Five cameras: four fill the grid, one lands in the strip."""
+    """
+    Five cameras: four fill the grid, one lands in the strip.
+
+    Four slots, asked for: at the default six all five would be in the grid
+    and the strip these tests are about would be empty.
+    """
     cams = [camera(f'cam_{n}') for n in range(5)]
-    return CamerasPanel(cams), cams
+    return CamerasPanel(cams, grid_slots=4), cams
 
 
 # --- one tile --------------------------------------------------------------
@@ -161,7 +166,7 @@ def test_promoting_brings_a_thumbnail_into_the_grid(five):
     panel, _ = five
     assert panel.promote('cam_4') is True
     assert 'cam_4' in panel.grid_ids()
-    assert len(panel.grid_ids()) == GRID_SLOTS
+    assert len(panel.grid_ids()) == 4
 
 
 def test_promoting_what_is_already_first_does_nothing(five):
@@ -473,10 +478,14 @@ def six(qapp):
     return CamerasPanel(cams), cams
 
 
-def test_four_at_once_by_default(six):
+def test_six_at_once_by_default(six):
+    """The operator, 2026-11-19: every real camera big when the station opens."""
     panel, _ = six
-    assert panel.grid_slots == 4
-    assert len(panel.grid_ids()) == 4
+    assert DEFAULT_GRID_SLOTS == 6
+    assert panel.grid_slots == 6
+    assert len(panel.grid_ids()) == 6
+    assert panel.strip_ids() == []
+    assert panel.count_box.currentData() == 6
 
 
 @pytest.mark.parametrize('slots', [2, 4, 6])
@@ -496,6 +505,7 @@ def test_showing_fewer_pushes_the_rest_to_the_strip(six):
 
 def test_showing_more_pulls_them_back(six):
     panel, _ = six
+    panel.set_grid_slots(2)
     panel.set_grid_slots(6)
     assert panel.strip_ids() == []
 
@@ -512,10 +522,10 @@ def test_changing_the_count_does_not_reorder_anything(six):
 
 def test_the_dropdown_changes_the_count(six):
     panel, _ = six
-    index = panel.count_box.findData(6)
+    index = panel.count_box.findData(2)
     panel.count_box.setCurrentIndex(index)
     panel.set_grid_slots(panel.count_box.itemData(index))
-    assert panel.grid_slots == 6
+    assert panel.grid_slots == 2
 
 
 def test_the_dropdown_follows_a_programmatic_change(six):
@@ -534,16 +544,17 @@ def test_every_offered_count_is_a_layout_that_exists(six):
 def test_an_unknown_count_is_refused(six):
     panel, _ = six
     assert panel.set_grid_slots(5) is False
-    assert panel.grid_slots == 4
+    assert panel.grid_slots == DEFAULT_GRID_SLOTS
 
 
 def test_setting_the_count_it_already_has_does_nothing(six):
     panel, _ = six
-    assert panel.set_grid_slots(4) is False
+    assert panel.set_grid_slots(DEFAULT_GRID_SLOTS) is False
 
 
 def test_tiles_keep_their_pictures_across_a_count_change(six):
     panel, _ = six
+    panel.set_grid_slots(2)
     panel.set_frame('cam_5', picture())
     panel.set_grid_slots(6)
     assert panel.tile('cam_5').has_picture
@@ -559,10 +570,10 @@ def test_swapping_still_works_at_any_count(six):
 def test_enlarging_survives_a_count_change(six):
     panel, _ = six
     panel.set_enlarged('cam_3')
-    panel.set_grid_slots(6)
+    panel.set_grid_slots(4)
     assert panel.grid_ids() == ['cam_3'], 'the enlarged camera was lost'
     panel.set_enlarged(None)
-    assert len(panel.grid_ids()) == 6
+    assert len(panel.grid_ids()) == 4
 
 
 # --- every tile in the main area the same size ---------------------------
@@ -611,10 +622,10 @@ def enlarge_and_restore(panel, qapp):
     panel.set_enlarged(None)
 
 
-def two_then_four(panel, qapp):
+def two_then_six(panel, qapp):
     panel.set_grid_slots(2)
     feed(panel, qapp)
-    panel.set_grid_slots(4)
+    panel.set_grid_slots(6)
 
 
 def grow_then_shrink(panel, qapp):
@@ -623,13 +634,13 @@ def grow_then_shrink(panel, qapp):
     panel.resize(1300, 800)
 
 
-def six_at_once(panel, qapp):
-    panel.set_grid_slots(6)
+def four_at_once(panel, qapp):
+    panel.set_grid_slots(4)
 
 
 @pytest.mark.parametrize('action', [nothing, enlarge_and_restore,
-                                    two_then_four, grow_then_shrink,
-                                    six_at_once])
+                                    two_then_six, grow_then_shrink,
+                                    four_at_once])
 def test_every_tile_in_the_main_area_is_the_same_size(shown, qapp, action):
     """Each tile used to keep asking for the size its last picture was drawn
     at, so one that had been big stayed big and squeezed the rest. Within a
@@ -648,7 +659,9 @@ def test_every_tile_in_the_main_area_is_the_same_size(shown, qapp, action):
 def test_tapping_a_thumbnail_up_leaves_the_main_area_its_size(shown, qapp):
     """The strip used to grow when a camera that had been big moved into it,
     and the grid shrank by as much."""
+    shown.set_grid_slots(4)
     feed(shown, qapp)
+    assert 'cam_4' in shown.strip_ids()
     before = shown.grid_frame.height()
     shown.promote('cam_4')
     feed(shown, qapp)

@@ -270,7 +270,9 @@ def test_tapping_a_green_box_says_which_tag_and_elsewhere_is_a_plain_click(tile)
 def panel(qapp):
     cams = [reg.Camera(id=f'cam_{n}', label=f'Cam {n}') for n in range(4)]
     cams.append(reg.Camera(id='wrist', label='Wrist'))
-    panel = CamerasPanel(cams, tag_names={501: 'test cube'})
+    # Four slots, asked for, so the wrist is a thumbnail: at the default six
+    # it would be in the grid with the rest.
+    panel = CamerasPanel(cams, grid_slots=4, tag_names={501: 'test cube'})
     panel._clock = Clock()
     return panel
 

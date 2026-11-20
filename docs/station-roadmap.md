@@ -3654,6 +3654,27 @@ twice as long.
 - [ ] Run on the real arm, watched: HOME from low down, from the tool held
   out level, and TURN ARM ON from rest
 
+## Six cameras at once when the station opens · `BUILT 2026-11-19`, not yet seen on the station
+
+The operator, 2026-11-19: the cameras window should open showing six, with
+the six cameras as the big pictures. CAMERAS AT ONCE now starts at 6 (it was
+4; 2 and 4 are still offered). The order is untouched: `cameras.yaml` lists
+wrist, overhead and the four corners first, so those six fill the grid and
+radar, sound finder and shake start in the strip. SIMULATION's first six are
+its six cameras too, and LIDAR has six views in all.
+
+Measured offscreen at 1920x1080 with the real `cameras.yaml`: the grid held
+those six, 612 px wide each and 420-421 px tall, and the strip the three
+drawings. `THUMBNAIL_HZ` is defined in `camera_view.py` and applied nowhere:
+the one limit is the bridge's `CAMERA_DRAW_HZ` (15), the same for every
+camera, big tile or thumbnail. So moving two more into the grid changes the
+size they are drawn at, not how often (read in the code, not measured on
+the station).
+
+- [x] `DEFAULT_GRID_SLOTS = 6`, and tests (the strip tests ask for four slots)
+- [x] Live for the icon: `arm_station` is an egg-link to `src/`
+- [ ] Seen on the station's cameras monitor
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

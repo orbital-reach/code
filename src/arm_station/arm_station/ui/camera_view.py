@@ -85,17 +85,23 @@ LIDAR_CLEAR_TEXT = 'CLEAR SCAN'
 LIDAR_CLEAR_TIP = 'Forget the lidar\'s points and start a new scan'
 COUNT_LABEL = 'CAMERAS AT ONCE'
 
-# How many tiles the main grid holds, and how they are arranged. Four is the
-# default because it is what fits legibly on the cameras monitor, but which
-# number is right depends on what is being done: two while watching a grasp
-# closely, six while looking for where something has got to. The rest live in
-# the thumbnail strip either way.
+# How many tiles the main grid holds, and how they are arranged. Which number
+# is right depends on what is being done: two while watching a grasp closely,
+# six while looking for where something has got to. The rest live in the
+# thumbnail strip either way.
+#
+# Six is the default since 2026-11-19 (the operator's ask): the station opens
+# with every real camera big at once. It was four. The cameras group lists the
+# six lenses first (wrist, overhead, the four corners, in cameras.yaml), so
+# six slots hold exactly them and the drawn pictures (radar, sound finder,
+# shake) start in the strip. SIMULATION lists its six camera views first the
+# same way, and LIDAR has six views in all.
 #
 # Columns chosen so each layout stays roughly landscape, matching the shape
 # of a camera frame - six in two columns would be three tall thin cells.
 GRID_LAYOUTS = {2: 2, 4: 2, 6: 3}
 GRID_CHOICES = tuple(sorted(GRID_LAYOUTS))
-DEFAULT_GRID_SLOTS = 4
+DEFAULT_GRID_SLOTS = 6
 
 # Kept as module constants because other modules and tests refer to them.
 GRID_SLOTS = DEFAULT_GRID_SLOTS
@@ -683,7 +689,7 @@ class CameraTile(QFrame):
 
 
 class CamerasPanel(QWidget):
-    """Every camera: four in the grid, the rest in the strip below."""
+    """Every camera: six in the grid (or two or four), the rest in the strip below."""
 
     layout_changed = pyqtSignal()
     # Asks camera_pi_power to restart the camera Pi. Only asks - see
@@ -736,7 +742,7 @@ class CamerasPanel(QWidget):
         self._simulation_locked = False
         self._lidar_available = False
 
-        # Which camera is filling the grid on its own, or None for four-up.
+        # Which camera is filling the grid on its own, or None for the grid.
         self._enlarged = None
 
         for camera in cameras:
@@ -975,7 +981,7 @@ class CamerasPanel(QWidget):
             return False
         self._group = group
         # Enlarging is a view of one camera, and that camera just left the
-        # screen. Coming back shows the side as it was arranged, four-up.
+        # screen. Coming back shows the side as it was arranged, in the grid.
         self._enlarged = None
         self._check_group_button()
         self._show_switch()
@@ -1136,11 +1142,11 @@ class CamerasPanel(QWidget):
 
     @property
     def enlarged(self):
-        """The camera filling the grid alone, or None when showing four-up."""
+        """The camera filling the grid alone, or None when showing the grid."""
         return self._enlarged
 
     def set_enlarged(self, camera_id) -> bool:
-        """Show one camera big, or pass None to go back to four-up.
+        """Show one camera big, or pass None to go back to the grid.
 
         The tile does not move in `_order`: enlarging is a view state, not a
         rearrangement, so restoring puts everything back exactly where it was
@@ -1226,7 +1232,7 @@ class CamerasPanel(QWidget):
 
         if self._enlarged is not None:
             # One camera, the whole grid. Everything else goes to the strip,
-            # including the three it was sharing the grid with - so nothing
+            # including the ones it was sharing the grid with - so nothing
             # disappears, it just gets small.
             big = self._tiles[self._enlarged]
             big.setMinimumSize(QSize(320, 200))
