@@ -31,7 +31,24 @@ controller_manager:
     # Shared by Gazebo, mock and the real arm deliberately: a guard that is
     # only on for hardware is a guard whose behaviour nobody has seen before
     # the day it matters.
-    enforce_command_limits: true
+    #
+    # OFF since 2026-11-20. Its check (joint_limits_helpers.cpp,
+    # verify_actual_position_within_limits, ros2_control 4.48) THROWS when a
+    # joint's MEASURED position is outside the URDF's limits, and the
+    # controller_manager then deactivates arm_trajectory_controller. So an
+    # arm resting outside them could never be connected: on 2026-11-20 the
+    # real arm sat with joint6 at -144 deg, under c1e7d58's -135 limit,
+    # and SWITCH TO REAL ARM held the splash until FAILED_CONNECT
+    # (docs/mycobot-hardware.md s9). There is no setting that keeps the
+    # clamp and drops the throw.
+    #
+    # What guards the joints now: cartesian_teleop's limits, which let a
+    # joint out of range come back but go no further (limits_holding), and,
+    # on the real arm, mycobot_bridge's clamp to 5 deg inside the firmware's
+    # own stops. Lost: a URDF-limit layer beneath teleop where the URDF is
+    # tighter than the bridge's clamp, which is joint6 alone (-135 .. +45
+    # against -175 .. +175); on joints 1-5 the bridge's is the tighter.
+    enforce_command_limits: false
 
     arm_trajectory_controller:
       type: joint_trajectory_controller/JointTrajectoryController

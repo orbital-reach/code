@@ -383,8 +383,8 @@ def test_a_command_past_the_firmware_limit_is_clamped(mod):
 
     The URDF was looser than the firmware on four of six joints until
     2026-09-30, and the firmware is the thing that actually stops the joint.
-    This sits beneath enforce_command_limits as a second layer, not instead
-    of it.
+    Since 2026-11-20, with enforce_command_limits off, this is the one
+    joint-space layer beneath teleop on the real arm.
     """
     node = _bare(mod)
     node.on_command(_msg(['joint2'], [math.radians(999.0)]))

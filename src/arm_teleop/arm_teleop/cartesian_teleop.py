@@ -865,6 +865,30 @@ def clamp_joint_step(q, deltas, limits, max_step):
     return out
 
 
+def limits_holding(limits, q):
+    """
+    Return the joint limits, each widened just far enough to hold q.
+
+    For an arm that starts outside its URDF limits, as the real arm did on
+    2026-11-20 at rest with joint6 at -144 deg after c1e7d58 narrowed joint6
+    to -135 .. +45 deg. Without this, clamp_joint_step pulled the joint to
+    its limit on the first JOINT_EDIT or HOME tick, a jump nobody asked
+    for, and every IK solve was refused as "at its limit".
+
+    Widened to q and no further, so a joint out of range may stay where it
+    is or move back inside, never further out. Fed the last commanded q
+    each tick, the widening shrinks as the joint comes back, and is gone
+    once it is inside. clamp_not_further_out is the same rule for the
+    enclosure box.
+
+    Not for a saved pose (_park_unusable): that is somewhere the arm is
+    sent, so it takes base_limits.
+    """
+    if not q or len(q) != len(limits):
+        return list(limits)
+    return [(min(lo, v), max(hi, v)) for (lo, hi), v in zip(limits, q)]
+
+
 def step_toward(q, target, max_step):
     """
     One tick along the STRAIGHT joint-space line from q to target.
@@ -1641,9 +1665,11 @@ class CartesianTeleop(Node):
         (self.chain, self.joint_names, urdf_limits,
          velocities) = build_chain(robot, base, tip)
         # Never command a joint onto its URDF stop - see JOINT_LIMIT_MARGIN.
-        # Narrowed once, here, so every mode inherits it.
-        self.limits = [(lo + JOINT_LIMIT_MARGIN, hi - JOINT_LIMIT_MARGIN)
-                       for lo, hi in urdf_limits]
+        # Narrowed once, here, so every mode inherits it. Every mode reads
+        # them through self.limits, which also lets a joint that starts
+        # outside them come back but go no further (limits_holding).
+        self.base_limits = [(lo + JOINT_LIMIT_MARGIN, hi - JOINT_LIMIT_MARGIN)
+                            for lo, hi in urdf_limits]
         self.n = self.chain.getNrOfJoints()
         # The whole per-joint ceiling, which is FAST's. Every mode steps by
         # self.max_step instead, this times the speed level's share, set by
@@ -1708,7 +1734,7 @@ class CartesianTeleop(Node):
             # are all that bound it. Both ends inside them keeps the whole
             # straight line inside them.
             for name, v, (lo, hi) in zip(self.joint_names, self.park_q,
-                                         self.limits):
+                                         self.base_limits):
                 if not lo <= v <= hi:
                     raise RuntimeError(
                         f'{self.park_param} puts {name} at {v:.4f} rad, outside '
@@ -1915,7 +1941,7 @@ class CartesianTeleop(Node):
             joint_plan=lambda a, b, valid: plan_joint_path(
                 a, b, self.limits, valid, random.Random(0)),
             ceiling=None, skin=BODY_SKIN, tolerance=BODY_TOLERANCE,
-            limits=self.limits, seeds=[q for q in (self.home_q,) if q])
+            limits=self.base_limits, seeds=[q for q in (self.home_q,) if q])
 
         self.traj_pub = self.create_publisher(
             JointTrajectory, '/arm_trajectory_controller/joint_trajectory', 10)
@@ -2958,6 +2984,11 @@ class CartesianTeleop(Node):
             bits.append('ENCLOSURE OFF')
         return '   '.join(bits)
 
+    @property
+    def limits(self):
+        """base_limits, widened to hold the last commanded q (limits_holding)."""
+        return limits_holding(self.base_limits, getattr(self, 'q_cmd', None))
+
     def _on_joint_states(self, msg):
         """Record measured state, and seed the target pose from the first one."""
         try:
@@ -2981,6 +3012,12 @@ class CartesianTeleop(Node):
                 f'{[round(v, 3) for v in self.home_q]} (set home_positions '
                 'to override). This comes from the URDF initial_value, '
                 "i.e. from this model's own initial_positions.yaml.")
+        for name, v, (lo, hi) in zip(self.joint_names, q, self.base_limits):
+            if not lo <= v <= hi:
+                self.get_logger().warn(
+                    f'{name} starts at {math.degrees(v):.1f} deg, outside its '
+                    f'limits [{math.degrees(lo):.1f}, {math.degrees(hi):.1f}]: '
+                    'it may move back inside them, not further out')
         p = self.target.p
         self.get_logger().info(
             f'seeded from /joint_states: EE at '
@@ -3284,7 +3321,9 @@ class CartesianTeleop(Node):
         """Why `q` cannot be the park pose, or None if it can."""
         if len(q) != self.n:
             return f'it has {len(q)} joints, not {self.n}'
-        for name, v, (lo, hi) in zip(self.joint_names, q, self.limits):
+        # The strict limits: a saved pose is a place the arm is SENT, and
+        # limits_holding only spares a joint that already is out there.
+        for name, v, (lo, hi) in zip(self.joint_names, q, self.base_limits):
             if not lo <= v <= hi:
                 return f'{name} is at {v:.4f} rad, outside [{lo:.4f}, {hi:.4f}]'
         return None

@@ -2615,6 +2615,55 @@ axis, and no rotation between the base and joint 1 in `kinematics.yaml`), so
 taking it down from 169.9 deg is clockwise seen from above. From the URDF;
 not checked on the arm.
 
+### Again with joint 6, and the fix (2026-11-20)
+
+*EMPIRICAL for the failure, from the station's logs; the fix is tested
+offline only, not yet run on the arm. Built into install at 17:26
+(`log/build_2026-11-20_17-26-37`, `arm_teleop`; `arm_bringup` is
+symlink-installed, so the yaml was live from the moment it was saved).* The operator
+pressed SWITCH TO REAL ARM at 17:10:26 (arm_power's log), and the station
+stayed on its loading screen. The bridge seeded from the arm at
+`71.98 86.30 -11.77 114.60 -148.71 -144.05`: joint 6 at -144.05 deg, 9 deg
+under the -135 deg limit `c1e7d58` gave it on 2026-11-18. At 17:10:41.671:
+
+```
+[ros2_control_node-2] [ERROR] [1795212641.671301580] [joint_limiter_interface]: Joint position is out of bounds for the joint : 'joint6' actual position: -2.514146787497832 limits: [-2.35619, 0.78539]. This could be due to a hardware failure (or) the physical limits of the joint being larger than the ones defined in the URDF. Please recheck the URDF and the hardware to verify the joint limits.
+```
+
+The controller was deactivated, the spawner again said `Configured and
+activated` 1.4 ms later, `/station/diagnostics` read
+`CONTROLLER_NOT_ACTIVE` with `arm_trajectory_controller=inactive`, the
+supervisor held the splash, and arm_power said `FAILED_CONNECT` at
+17:12:01. How joint 6 got to -144 is not known; before `c1e7d58` its limit
+was +/-179 deg, so a rest there broke nothing.
+
+**Why it throws.** ros2_control 4.48's `enforce_command_limits`
+(`joint_limits_helpers.cpp`, `verify_actual_position_within_limits`, read at
+the 4.48.0 tag) raises whenever a joint's MEASURED position is outside the
+URDF's limits, whatever the command. The controller_manager then
+deactivates the controller. No setting keeps its clamp without the throw.
+
+**The fix (the operator's rule: a joint out of range may not go further
+out).** `enforce_command_limits` is false in `ros2_controllers.yaml`, for
+Gazebo, mock and the real arm alike. `cartesian_teleop`'s `self.limits` is
+now `limits_holding(base_limits, q_cmd)`: each limit widened just to the
+commanded position, so a joint out of range stays put or comes back in at
+its usual speed, and the widening closes behind it. Before, the plain
+limits refused every IK solve there ("at its lower limit"), and
+`clamp_joint_step` pulled the joint to its limit in one tick on any JOINT
+EDIT step, of any joint. Saved poses (`_park_unusable`, PARK's pose at start)
+still take the strict `base_limits`. Teleop also logs a warning naming the
+joint when it seeds outside. `test_out_of_limits.py`: 14 pass; with the old
+`self.limits` patched back in, 5 of them fail.
+
+**What is lost.** A URDF-limit layer beneath teleop. On the real arm,
+`mycobot_bridge`'s clamp to 5 deg inside the firmware's own stops is still
+there, and on joints 1-5 it is the tighter of the two (its log: `-163..163
+-135..135 -145..145 -145..145 -150..155`, against the URDF's 165, 140, 150,
+150, -155..160). On joint 6 the URDF's -135 .. +45 is inside the bridge's
+-175 .. +175, so there nothing beneath teleop keeps to it. In Gazebo and
+mock, teleop is the only joint-space guard.
+
 ## 10. What Elephant's own control code does, read 2026-10-01
 
 *EMPIRICAL - read from the vendor's code on the arm, not inferred.*

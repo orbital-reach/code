@@ -57,7 +57,9 @@
        default="$(find-pkg-share arm_bringup)/config/ros2_controllers.yaml"
        description="The same single source of truth Gazebo and mock load, so
                     the controllers here are the controllers tested there.
-                    enforce_command_limits is true in it as of 2026-10-01."/>
+                    enforce_command_limits was true in it from 2026-10-01
+                    and is false since 2026-11-20 (the comment there says
+                    why)."/>
 
   <!-- The plugin's own defaults are /robot_joint_commands and
        /robot_joint_states. Namespaced here so that a stray publisher on a
