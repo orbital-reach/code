@@ -234,9 +234,18 @@ class LidarRemote(Node):
         if not rclpy.ok():
             print('[lidar_remote] %s' % text, file=sys.stderr, flush=True)
             return
+        # One call per level, each on its own line: rclpy lets a call site
+        # log at one severity only, and raises ValueError on another. With
+        # one shared line, a warning first (the lidar not plugged in yet)
+        # made the relay's READY, an info, raise in the link's thread, and
+        # the driver never started (2026-11-20, docs/lidar.md s19).
         logger = self.get_logger()
-        {'info': logger.info, 'warn': logger.warning,
-         'error': logger.error}[level](text)
+        if level == 'info':
+            logger.info(text)
+        elif level == 'warn':
+            logger.warning(text)
+        else:
+            logger.error(text)
 
 
 def main(args=None):

@@ -187,3 +187,21 @@ def test_lidar_remote_runs_for_jetson_and_pi_and_is_told_which():
 
 def test_where_names_the_two_places(lr):
     assert lr.WHERE == ('jetson', 'pi')
+
+
+def test_every_level_can_be_logged_in_any_order(lr, monkeypatch):
+    # rclpy lets one call site log at one severity only. With one line for
+    # all levels, the link's warning that no lidar was plugged in made the
+    # relay's READY (an info) raise in its thread, and the driver never
+    # started (2026-11-20, docs/lidar.md s19). Warn first, as that day.
+    import rclpy.logging
+
+    class Holder:
+        logger = rclpy.logging.get_logger('test_lidar_remote_levels')
+
+        def get_logger(self):
+            return self.logger
+
+    monkeypatch.setattr(lr.rclpy, 'ok', lambda: True)
+    for level in ('warn', 'info', 'error', 'info', 'warn'):
+        lr.LidarRemote.log(Holder(), level, 'a %s line' % level)

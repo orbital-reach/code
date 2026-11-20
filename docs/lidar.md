@@ -1419,3 +1419,49 @@ test.
 - The strip's brick, and what the lidar and the ESP32 draw from it.
 - Another socket on the strip: only port 2 tried.
 - Why 508 samples a revolution here and about 444 on the Pi.
+
+## 19. No scan when the lidar came up after the station (2026-11-20)
+
+EMPIRICAL. The station was open on the real arm with Lidar as the TOOL,
+and the ARM VIEW drew no scan. `/lidar/scan` had no publisher, and there
+was no `rplidar_c1` node. `lidar_remote`'s log held one line after its
+start:
+
+```
+[WARN] [1795215806.207305709] [lidar_remote]: jetson: LIDAR RELAY ERROR no lidar found (/dev/serial/by-id/usb-Silicon_Labs_CP2102N_*) - is it plugged in?
+```
+
+By the Jetson's uptime its kernel saw the CP2102N about 43 s after that
+line, at `1-2.3.4.4` this time, not `1-2.3.2` (s18). Whether someone
+plugged it in then is not known. The link's next retry started a relay
+2 s later. That relay opened the port and sat in its pass-bytes loop,
+so it had printed READY. But nothing logged READY, and the driver never
+started.
+
+**Cause: rclpy lets one call site log at only one severity.**
+`LidarRemote.log` sent every level through one line, `{'info': ...,
+'warn': ...}[level](text)`. Its first call was the warning above. The
+next, READY at info, raised this in the link's stderr thread:
+
+```
+ValueError: Logger severity cannot be changed between calls.
+```
+
+(`rclpy/impl/rcutils_logger.py:313`). That thread died before
+`ready.set()`. The ssh process still held the thread's pipe open, and the
+thread was gone from `/proc/<pid>/task`. Reproduced in a scratch node:
+the same line at warn and then info raises. If the lidar answers first,
+READY is the first line and is logged at info. Then any later warning,
+such as `lost the lidar relay`, raises the same way. Inferred, not
+checked: that is why the first run in s18 did not show it.
+
+**Fixed:** one logger call per level, each on its own line.
+`test_every_level_can_be_logged_in_any_order` logs warn, info, error,
+info and warn. It fails with that ValueError on a copy holding the old
+`lidar_remote.py`, siblings symlinked, and passes on the unbroken copy.
+`arm_lidar`'s suite: 126 passed, 1 skipped.
+
+- **Lesson:** never route several log levels through one rclpy logger
+  call. `getattr(logger, level)(text)` on one line breaks the same way.
+  Only `lidar_remote.py` did it (`grep -rnE '\}\[level\]\('` over
+  `src/`; a grep for `getattr(...log` found none).
