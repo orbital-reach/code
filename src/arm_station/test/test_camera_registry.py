@@ -218,6 +218,19 @@ def test_a_camera_on_the_jetson_without_its_own_size_is_refused():
     assert 'needs its own image_width and image_height' in str(caught.value)
 
 
+def test_a_usb_camera_may_be_on_the_second_camera_pi_without_its_own_size():
+    """D-077: its service takes ros.env's size, as the first Pi's does."""
+    camera, = reg.from_dict({'cameras': [usb_with(host='pi3')]})
+    assert camera.host == reg.HOST_PI3
+    assert (camera.image_width, camera.image_height) == (0, 0)
+
+
+def test_a_sim_camera_cannot_be_on_the_second_camera_pi():
+    with pytest.raises(reg.RegistryError) as caught:
+        reg.from_dict({'cameras': [{'id': 'sim_x', 'source': 'sim', 'host': 'pi3'}]})
+    assert 'only a usb camera takes a host' in str(caught.value)
+
+
 def test_an_unknown_host_is_refused():
     with pytest.raises(reg.RegistryError) as caught:
         reg.from_dict({'cameras': [

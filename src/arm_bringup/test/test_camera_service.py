@@ -64,7 +64,38 @@ def launch():
     return _compile(LAUNCH, 'cameras_launch')
 
 
+@pytest.fixture(autouse=True, scope='module')
+def _the_first_camera_pi():
+    """Run as the first camera Pi, whatever this shell's ros.env says (D-077)."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delenv('ARM_CAMERA_HOST', raising=False)
+        yield
+
+
 # --- the two parsers agree --------------------------------------------------
+
+def test_the_watchdog_and_the_launch_file_read_the_same_host_setting(watchdog, launch):
+    assert watchdog.HOST_ENV == launch.HOST_ENV == 'ARM_CAMERA_HOST'
+    assert watchdog.HOST_PI == launch.HOST_PI
+
+
+@pytest.mark.parametrize('host, expected', [
+    (None, ['first']), ('pi', ['first']), ('pi3', ['second'])])
+def test_watchdog_and_launch_file_agree_on_each_camera_pi(
+        watchdog, launch, tmp_path, monkeypatch, host, expected):
+    """D-077: on the second Pi too, nothing is watched that is not started."""
+    path = tmp_path / 'cameras.yaml'
+    path.write_text(
+        'cameras:\n'
+        '  - id: first\n    source: usb\n    port_path: a\n'
+        '  - id: second\n    source: usb\n    host: pi3\n    port_path: b\n'
+        '  - id: arm\n    source: usb\n    host: jetson\n    port_path: c\n')
+    if host is not None:
+        monkeypatch.setenv(launch.HOST_ENV, host)
+    started = [camera['id'] for camera in launch.usb_cameras(str(path))]
+    assert started == expected
+    assert watchdog.usb_camera_ids(str(path)) == started
+
 
 def test_watchdog_watches_exactly_what_the_launch_file_starts(watchdog, launch):
     """The whole point of the two-way check: no camera in one list only."""

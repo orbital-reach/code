@@ -75,7 +75,9 @@ cameras:
   #
   #     1 overhead   2 wrist   3-6 the four corners   7 the lidar
   #
-  # The port paths are the Pi's (or, with `host: jetson`, the arm's Jetson's),
+  # The port paths are the Pi's (or, with `host: jetson`, the arm's Jetson's,
+  # and with `host: pi3`, the second camera Pi's, D-077: that board's ros.env
+  # says ARM_CAMERA_HOST=pi3, and its service starts only those cameras),
   # not the station's: a by-path string names a bus topology, so the same
   # camera has a different one on each machine, and these are only
   # meaningful on the board that opens the device. Re-read them with

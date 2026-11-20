@@ -307,6 +307,9 @@ set +u
 set -u
 
 say "ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-unset} profile=${FASTRTPS_DEFAULT_PROFILES_FILE:-none}"
+# Which cameras are this board's: those whose `host` in cameras.yaml is its
+# ARM_CAMERA_HOST, from ros.env (D-077). Unset is the first camera Pi's `pi`.
+say "this board is host ${ARM_CAMERA_HOST:-pi} in cameras.yaml"
 
 # The picture size, from this machine's ros.env, so trying another is an edit
 # there and a restart rather than a code change. Unset, the launch default
@@ -328,7 +331,7 @@ fi
 
 CAMERAS="$(camera_list)" || die 'could not read the camera list from cameras.launch.py'
 if [ -z "$CAMERAS" ]; then
-  say 'no usb cameras declared in cameras.yaml; nothing to start'
+  say "no usb cameras with host ${ARM_CAMERA_HOST:-pi} in cameras.yaml; nothing to start"
   exit 0
 fi
 

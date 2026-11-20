@@ -52,6 +52,17 @@ HOST_PI = 'pi'
 TRANSPORT_RAW = 'raw'
 TRANSPORT_COMPRESSED = 'compressed'
 
+# Which `host` in cameras.yaml this board is (D-077): the camera Pi's
+# ros.env names it, and station_env.sh exports it before this file is read.
+# Unset or empty is the first camera Pi, `pi`. camera_watchdog.py reads the
+# same variable, and test_camera_service.py holds the two together.
+HOST_ENV = 'ARM_CAMERA_HOST'
+
+
+def this_host():
+    """Return this board's `host` in cameras.yaml: ARM_CAMERA_HOST, or `pi`."""
+    return (os.environ.get(HOST_ENV) or '').strip() or HOST_PI
+
 
 def registry_path(share_dir=None):
     """Where cameras.yaml lives, in arm_description's share directory."""
@@ -84,13 +95,14 @@ def camera_info_url(camera, options, share_dir=None):
     return f'file://{path}' if os.path.isfile(path) else ''
 
 
-def usb_cameras(path=None):
+def usb_cameras(path=None, host=None):
     """
-    Return every `source: usb` camera on the camera Pi, in declaration order.
+    Return every `source: usb` camera on this camera Pi, in declaration order.
 
-    That is every one whose `host` is `pi`, the default; one on the arm's
-    Jetson (`host: jetson`, D-071) is skipped, since this board cannot open
-    it.
+    That is every one whose `host` is this board's, `host` if given, else
+    this_host(): `pi`, the default, on the first camera Pi, `pi3` on the
+    second (D-077). One on the other Pi, or on the arm's Jetson (`host:
+    jetson`, D-071), is skipped, since this board cannot open it.
 
     Returns dicts with `id`, `device` and `transport`, and `image_width` and
     `image_height` for a camera that gives its own size. A camera with no
@@ -100,6 +112,7 @@ def usb_cameras(path=None):
     validation.
     """
     path = path or registry_path()
+    host = host or this_host()
     with open(path, encoding='utf-8') as handle:
         data = yaml.safe_load(handle) or {}
 
@@ -107,10 +120,12 @@ def usb_cameras(path=None):
     for entry in data.get('cameras') or ():
         if (entry or {}).get('source') != SOURCE_USB:
             continue
-        # Plugged into the arm's Jetson, not this board (D-071): arm_hardware's
-        # jetson_cameras relays it from the station host. Waiting here for a
-        # port path that names the Jetson's hub would wait forever.
-        if entry.get('host', HOST_PI) != HOST_PI:
+        # Plugged into another machine, not this board: the arm's Jetson
+        # (D-071), whose cameras arm_hardware's jetson_cameras relays from
+        # the station host, or the other camera Pi (D-077), whose own
+        # service starts them. Waiting here for a port path that names
+        # another machine's hub would wait forever.
+        if entry.get('host', HOST_PI) != host:
             continue
         camera_id = entry.get('id', '')
         port_path = (entry.get('port_path') or '').strip()

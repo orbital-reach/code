@@ -78,6 +78,14 @@ def compressed(camera_id='a'):
     return {'id': camera_id, 'device': '/d', 'transport': 'compressed'}
 
 
+@pytest.fixture(autouse=True, scope='module')
+def _the_first_camera_pi():
+    """Run as the first camera Pi, whatever this shell's ros.env says (D-077)."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delenv(cams_launch.HOST_ENV, raising=False)
+        yield
+
+
 @pytest.fixture(scope='module')
 def declared():
     """Every camera in the shipped registry, through arm_station's parser."""
@@ -135,6 +143,50 @@ def test_a_usb_camera_with_host_jetson_is_skipped(tmp_path):
         '    image_width: 8\n    image_height: 6\n'
         '  - id: here_too\n    source: usb\n    host: pi\n    port_path: c\n')
     assert [c['id'] for c in cams_launch.usb_cameras(str(path))] == ['here', 'here_too']
+
+
+# --- two camera Pis (D-077) --------------------------------------------
+
+TWO_PIS = (
+    'cameras:\n'
+    '  - id: first\n    source: usb\n    port_path: a\n'
+    '  - id: second\n    source: usb\n    host: pi3\n    port_path: b\n'
+    '  - id: arm\n    source: usb\n    host: jetson\n    port_path: c\n'
+    '    image_width: 8\n    image_height: 6\n'
+    '  - id: first_too\n    source: usb\n    host: pi\n    port_path: d\n')
+
+
+def ids_on(path, **kwargs):
+    return [c['id'] for c in cams_launch.usb_cameras(str(path), **kwargs)]
+
+
+def test_each_camera_pi_starts_only_its_own_cameras(tmp_path, monkeypatch):
+    """The second Pi names itself in its ros.env; the first need not."""
+    path = tmp_path / 'cameras.yaml'
+    path.write_text(TWO_PIS)
+    assert ids_on(path) == ['first', 'first_too']
+    monkeypatch.setenv(cams_launch.HOST_ENV, 'pi3')
+    assert ids_on(path) == ['second']
+    monkeypatch.setenv(cams_launch.HOST_ENV, 'pi')
+    assert ids_on(path) == ['first', 'first_too']
+
+
+def test_a_host_given_outright_wins_over_the_environment(tmp_path, monkeypatch):
+    path = tmp_path / 'cameras.yaml'
+    path.write_text(TWO_PIS)
+    monkeypatch.setenv(cams_launch.HOST_ENV, 'pi3')
+    assert ids_on(path, host='pi') == ['first', 'first_too']
+
+
+@pytest.mark.parametrize('value', ['', '   '])
+def test_an_empty_host_setting_is_the_first_camera_pi(monkeypatch, value):
+    monkeypatch.setenv(cams_launch.HOST_ENV, value)
+    assert cams_launch.this_host() == reg.HOST_PI
+
+
+def test_the_host_setting_is_read_without_its_spaces(monkeypatch):
+    monkeypatch.setenv(cams_launch.HOST_ENV, ' pi3 \n')
+    assert cams_launch.this_host() == reg.HOST_PI3
 
 
 def test_no_sim_camera_is_started(declared, spawned):

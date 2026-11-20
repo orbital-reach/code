@@ -95,12 +95,17 @@ PORT_PATH_PREFIX = '/dev/v4l/by-path/'
 # Which machine a usb camera is plugged into (D-071). `pi` (the default) is
 # the camera Pi, whose arm-cameras service starts it through arm_bringup's
 # cameras.launch.py; `jetson` is the arm's Jetson, where no ROS runs, and
-# arm_hardware's jetson_cameras relays it from the station host. A
-# port_path is the by-path name on THAT machine. Where it is plugged in
-# changes nothing downstream: the topics are the contract's either way.
+# arm_hardware's jetson_cameras relays it from the station host. `pi3` is
+# the second camera Pi, `orbitalreach-pi3` (D-077), run the same way as the
+# first: each camera Pi's ros.env names its own host as ARM_CAMERA_HOST
+# (`pi` when unset), and its service starts only the cameras with that
+# host. A port_path is the by-path name on THAT machine. Where it is
+# plugged in changes nothing downstream: the topics are the contract's
+# either way.
 HOST_PI = 'pi'
+HOST_PI3 = 'pi3'
 HOST_JETSON = 'jetson'
-HOSTS = (HOST_PI, HOST_JETSON)
+HOSTS = (HOST_PI, HOST_PI3, HOST_JETSON)
 
 
 class RegistryError(RuntimeError):
@@ -123,7 +128,8 @@ class Camera:
     # draws whatever size arrives; it checks these, it does not use them.
     image_width: int = 0
     image_height: int = 0
-    # Which machine a usb camera is plugged into: HOST_PI or HOST_JETSON.
+    # Which machine a usb camera is plugged into: HOST_PI, HOST_PI3 or
+    # HOST_JETSON.
     host: str = HOST_PI
 
     @property

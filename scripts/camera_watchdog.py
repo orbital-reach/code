@@ -74,14 +74,23 @@ import yaml
 
 # cameras.yaml is the single source of truth for the camera list; this reads
 # it rather than being told. The parse is deliberately the same shape as
-# cameras.launch.py's usb_cameras(), and test_camera_watchdog.py holds the two
+# cameras.launch.py's usb_cameras(), and test_camera_service.py holds the two
 # against each other so they cannot drift - the same two-way check
 # test_camera_launch.py already makes against the station's registry.
 REGISTRY_PACKAGE = 'arm_description'
 REGISTRY_RELATIVE = os.path.join('config', 'cameras', 'cameras.yaml')
 SOURCE_USB = 'usb'
-# A usb camera is on the camera Pi unless its `host` says otherwise (D-071).
+# A usb camera is on the first camera Pi unless its `host` says otherwise
+# (D-071). This board's own host comes from ARM_CAMERA_HOST, as in
+# cameras.launch.py (D-077): `pi` when unset, `pi3` on the second Pi.
 HOST_PI = 'pi'
+HOST_ENV = 'ARM_CAMERA_HOST'
+
+
+def this_host():
+    """Return this board's `host` in cameras.yaml: ARM_CAMERA_HOST, or `pi`."""
+    return (os.environ.get(HOST_ENV) or '').strip() or HOST_PI
+
 
 # Long enough that a slow boot is not called a failure: the cameras take about
 # 3 s from launch to "Started stream." on this board, and a cold boot with two
@@ -130,9 +139,10 @@ def registry_path(share_dir=None):
     return os.path.join(share_dir, REGISTRY_RELATIVE)
 
 
-def usb_camera_ids(path=None):
-    """Return the id of every `source: usb` camera on the Pi, in declaration order."""
+def usb_camera_ids(path=None, host=None):
+    """Return the id of every `source: usb` camera on this Pi, in declaration order."""
     path = path or registry_path()
+    host = host or this_host()
     with open(path, encoding='utf-8') as handle:
         data = yaml.safe_load(handle) or {}
 
@@ -141,10 +151,11 @@ def usb_camera_ids(path=None):
         entry = entry or {}
         if entry.get('source') != SOURCE_USB:
             continue
-        # One on the arm's Jetson (D-071) is not launched on this board, so
-        # there is nothing here to watch: arm_hardware's jetson_cameras, on
-        # the station host, retries it on its own.
-        if entry.get('host', HOST_PI) != HOST_PI:
+        # One on the arm's Jetson (D-071), or on the other camera Pi
+        # (D-077), is not launched on this board, so there is nothing here
+        # to watch: arm_hardware's jetson_cameras, on the station host, and
+        # the other Pi's own service retry those.
+        if entry.get('host', HOST_PI) != host:
             continue
         camera_id = entry.get('id', '')
         # A usb camera with no port_path is skipped by cameras.launch.py and so
