@@ -3688,6 +3688,58 @@ often (read in the code, not measured on the station).
 - [x] Live for the icon: `arm_station` is an egg-link to `src/`
 - [ ] Seen on the station's cameras monitor
 
+## A second camera Pi, `orbitalreach-pi3` · `IN PROGRESS` 2026-11-19 (D-077), set up, no camera on it yet
+
+The user bought a second Raspberry Pi 4B "in an attempt to reduce lag from
+cameras": a second USB 2.0 connection, since the first Pi's is full with
+the four corners at 1024x576. D-077: a camera whose `host` in
+`cameras.yaml` is `pi3` is started on that board and nowhere else, the
+board naming itself with `ARM_CAMERA_HOST=pi3` in its `ros.env`. Set up
+from the demo laptop over the home Wi-Fi; everything about the board is
+in `camera-pi-runbook.md` s8.
+
+**Picking this up on another machine:**
+
+- The commits are on the demo laptop only until the user pushes:
+  `34fcfac`, `8171970`, `372928e`, `b2b6fde`, and these lines. Pull first.
+- The board: `orbitalreach-pi3`, user **`orbital-reach`** (with a
+  hyphen), `192.168.1.206` on the home Wi-Fi by DHCP. Only the demo
+  laptop's key is in its `authorized_keys`: from a new machine the user
+  runs `ssh-copy-id orbital-reach@<address>` in their own terminal.
+- Its checkout is at `372928e`; it has internet but no GitHub key, so
+  give it commits as a bundle (`camera-pi-runbook.md` s5).
+- `/etc/sudoers.d/90-setup` still gives it passwordless sudo, kept for
+  installing the camera service; remove it after that.
+
+- [x] D-077's code: `cameras.launch.py` and `camera_watchdog.py` keep only
+  this board's cameras, the registry takes `pi3` (`8171970`);
+  `arm_bringup`'s tests 89 passed and `test_camera_registry.py` 66, and on
+  a scratch copy the old filters failed 2 and 1 of the new tests
+- [x] Health check (`camera-pi-runbook.md` s8): no undervoltage; the soft
+  temperature limit hit under four cores' load, 85.2 C,
+  `throttled=0xe0000`
+- [x] Ubuntu upgraded, ROS 2 Jazzy and the workspace built by
+  `bootstrap.sh` (`Summary: 10 packages finished`, `EXIT=0`), no desktop,
+  `video` group, `ros.env` with domain 16
+- [x] `run_cameras.sh --check` under `env -i`: `this board is host pi3`,
+  nothing to start; a topic from the Pi received on the laptop on domain
+  16, 75 messages at 5.1 a second
+- [ ] A camera plugged in: its by-path name read, its modes, a picture
+  looked at (`camera-pi-runbook.md` s4)
+- [ ] Which cameras move: the user's to say. Suggested: the corners two
+  and two, at 1024x576 as now
+- [ ] Those cameras marked `host: pi3` with this board's `port_path`,
+  `scripts/run_cameras.sh --install-service` here, and
+  `sudo systemctl restart arm-cameras` on the first Pi
+- [ ] In the trailer: a cable to the Archer, a DHCP reservation, a
+  `fastdds.xml` naming its wired address (`camera-pipeline.md` s9)
+- [ ] The station's health supervisor, Power Switches and RESTART CAMERAS
+  know only the first Pi; no smart plug powers this one
+- [ ] A heatsink and fan
+- [ ] Whether the lag the user sees is less: the lag measured on
+  2026-11-16 was on the station (`camera-pipeline.md` s9), which a second
+  Pi does not change
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN
