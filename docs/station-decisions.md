@@ -4682,3 +4682,15 @@ and rest pose from `arm_hardware`'s config, with starts found by search;
 **Would be overturned by:** on the real arm, the climb and descent found
 too slow, or the lift's tilt swinging what the jaws hold; a thing hit on
 the way; the slow fallback met often (then `CROSS_MAX_ITERS`).
+
+### D-077 · A second camera Pi, `pi3`: each camera Pi starts only the cameras whose `host` is its own
+*2026-11-19. STUB: being built.*
+
+The user, with a second Raspberry Pi 4B (`orbitalreach-pi3`) on hand: "in
+an attempt to reduce lag from cameras, i have acquired another rasp pi 4b
+... help me configure the pi to maybe move a camera or two onto". A usb
+camera's `host` in `cameras.yaml` will take `pi3` beside `pi` and `jetson`,
+and each camera Pi's `ros.env` will name its own (`ARM_CAMERA_HOST`, `pi`
+when unset), so `cameras.launch.py` starts only the cameras plugged into
+that board. Which cameras move is not decided. Full entry to follow with
+the change.
