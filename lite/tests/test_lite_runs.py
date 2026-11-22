@@ -32,8 +32,10 @@ def flown(tmp_path_factory):
     lite_home.mkdir()
     env = {'HOME': str(home), 'PATH': '/usr/bin:/bin', 'QT_QPA_PLATFORM': 'offscreen',
            'STATION_LITE_HOME': str(lite_home)}
+    # stdin from nowhere: a shell's own stdin can be a socket (lite_drive's
+    # sockets()), and it would be counted as Lite's.
     done = subprocess.run([sys.executable, str(DRIVE), '3'], capture_output=True,
-                          text=True, timeout=180, env=env)
+                          stdin=subprocess.DEVNULL, text=True, timeout=180, env=env)
     lines = [ln for ln in done.stdout.splitlines() if ln.startswith('LITE_DRIVE ')]
     assert done.returncode == 0 and lines, (done.returncode, done.stderr[-3000:])
     files = sorted(str(p.relative_to(home)) for p in home.rglob('*') if p.is_file())

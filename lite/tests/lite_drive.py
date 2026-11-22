@@ -16,7 +16,8 @@ the window's event loop and nothing else changed:
 - the screen arm's joints before and after, read off the robot side.
 
 And, asked of the machine while the stick is held (Linux's /proc): every
-socket the process has open and which kind, and every child process. After
+socket the process has open and which kind, and every child process; and
+as it ends, its resident memory and the most it held (VmRSS, VmHWM). After
 it closes, the folders it may write in are listed by the test.
 
 How late the window's own timers ran while teleop flew is measured too: a
@@ -75,8 +76,13 @@ def keep_shell():
 
 
 def sockets():
-    """Each open socket's kind: tcp, udp, raw or unix (with its path, if named)."""
-    inodes = {}
+    """Each open socket, as 'fd N: kind': tcp, udp, raw or unix (with its path, if named).
+
+    The fd says where it came from: 0 to 2 are what the process was started
+    with. Run from a Claude Code shell, stdin can be a unix socket into the
+    session (2026-11-21, docs/station-lite.md s9), which is not Lite's.
+    """
+    inodes, fds = {}, {}
     for fd in os.listdir('/proc/self/fd'):
         try:
             target = os.readlink(f'/proc/self/fd/{fd}')
@@ -84,6 +90,7 @@ def sockets():
             continue
         if target.startswith('socket:['):
             inodes[target[8:-1]] = None
+            fds[target[8:-1]] = fd
     for kind in ('tcp', 'tcp6', 'udp', 'udp6', 'raw', 'raw6'):
         try:
             lines = Path(f'/proc/net/{kind}').read_text().splitlines()[1:]
@@ -97,7 +104,7 @@ def sockets():
         parts = line.split()
         if parts[6] in inodes:
             inodes[parts[6]] = 'unix ' + (parts[7] if len(parts) > 7 else '(unnamed)')
-    return sorted(str(v) for v in inodes.values())
+    return sorted(f'fd {fds[inode]}: {kind}' for inode, kind in inodes.items())
 
 
 def children():
@@ -168,6 +175,10 @@ def probe(qt_app):
                 state['until'] = now + 0.5
         elif state['phase'] == 'settling' and now >= state['until']:
             report['after'] = joints()
+            report['memory_kb'] = {
+                line.split(':')[0]: int(line.split()[1])
+                for line in Path('/proc/self/status').read_text().splitlines()
+                if line.startswith(('VmHWM', 'VmRSS'))}
             report['gui_gap_ms'] = {}
             for which, gaps in state['gaps'].items():
                 gaps = sorted(gaps)
