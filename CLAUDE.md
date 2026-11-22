@@ -785,7 +785,12 @@ removed. No messages to peers. `git checkout -b` in `~/arm_ws` would move
 every session onto your branch. The rules below still hold wherever
 `~/arm_ws` itself is touched: the merge, a peer's unstaged edits there,
 and the shared index. The desktop icon runs `~/arm_ws`, so a change is
-live only once merged. Testing from a worktree: `station-gui-testing.md`
+live only once merged. **Resolve a conflict against `MERGE_HEAD`, not
+`main`**: main can move while you merge. On 2026-11-22 it moved at
+09:05:55 and again at 09:09:18, during a merge of the first, and a
+resolver that read `git show main:CLAUDE.md` met a third session's lines
+that the merge in progress did not hold. An assert stopped it before
+writing; the merge was aborted and redone on the new main. Testing from a worktree: `station-gui-testing.md`
 s4, "From a worktree, only the package you `cd` into is the worktree's".
 
 **Two sessions can share one checkout, and neither is told.** On 2026-09-30 a
