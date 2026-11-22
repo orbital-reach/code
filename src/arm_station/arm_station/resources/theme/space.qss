@@ -154,9 +154,15 @@ QLabel#logHelp {
     padding: 6px 8px;
 }
 
+/* The newest line, under the line at the top: white and a size up from the
+   history's grey, so what just happened stands out from what went before
+   (the operator, 2026-11-21: "the most recent messge in log should be
+   slightly mroe distinguished from the log history"). The history's newest
+   row is lit the same way, from ui/log_strip.py: no selector here can pick
+   one row of a list. */
 QLabel#logLatest {
-    color: $muted;
-    font-size: 12px;
+    color: $text;
+    font-size: 14px;
 }
 
 /* In the MISSION LOG's title row, where its ? button was (2026-11-11). */

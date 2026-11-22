@@ -24,11 +24,13 @@ be the one part of this widget a headless test could not drive.
 """
 
 from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtGui import QBrush, QColor
 from PyQt5.QtWidgets import QLabel, QListWidget, QVBoxLayout, QWidget
 
 from arm_station.health import codes
 from arm_station.health.log_model import LogModel, clock_text
 from arm_station.ui.expandable import ExpandablePanel
+from arm_station.ui.theme import PALETTE
 
 IDLE_TEXT = 'Waiting for the arm...'
 
@@ -43,6 +45,13 @@ CURRENT = object()
 
 # Where a history row keeps its LogEntry.
 ENTRY_ROLE = Qt.UserRole
+
+# The history's newest row is drawn in this, the rest in the list's grey,
+# so what just happened stands out from what went before (2026-11-21; the
+# newest line under the line at the top is lit the same way, in space.qss).
+# The row carries its own colour because a stylesheet selector cannot pick
+# one row of a QListWidget; it is the palette's, so the theme still owns it.
+NEWEST_COLOUR = PALETTE['text']
 
 
 class ClickableLabel(QLabel):
@@ -184,8 +193,16 @@ class LogStrip(ExpandablePanel):
             self.history.item(0).setData(ENTRY_ROLE, entry)
         while self.history.count() > len(self.model.entries):
             self.history.takeItem(self.history.count() - 1)
+        self._light_newest()
         if self.model.entries:
             self.latest_label.setText(self.line_for(self.model.entries[-1]))
+
+    def _light_newest(self) -> None:
+        """Draw row 0 in NEWEST_COLOUR, and every older row in the list's own."""
+        newest = QBrush(QColor(NEWEST_COLOUR))
+        for row in range(self.history.count()):
+            self.history.item(row).setData(
+                Qt.ForegroundRole, newest if row == 0 else None)
 
     def entry_at(self, row: int):
         """The LogEntry history row `row` shows (0 is the newest)."""

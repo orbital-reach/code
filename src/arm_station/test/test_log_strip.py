@@ -14,7 +14,9 @@ from PyQt5.QtWidgets import QPushButton
 
 from arm_station.health import codes
 from arm_station.health.assessment import Finding
-from arm_station.ui.log_strip import CURRENT, HINT_TEXT, IDLE_TEXT, LogStrip
+from arm_station.ui.log_strip import (CURRENT, HINT_TEXT, IDLE_TEXT, LogStrip,
+                                      NEWEST_COLOUR)
+from arm_station.ui.theme import load_stylesheet
 
 CATALOG = {
     'CONTROLLERS_READY': {'title': 'ALL SYSTEMS GO', 'detail': 'Ready to fly.', 'manual_page': 1},
@@ -332,5 +334,80 @@ def test_an_explanation_shows_all_its_lines_with_the_history_open(qapp):
         need = label.heightForWidth(label.width())
         assert need > label.fontMetrics().lineSpacing() * 1.5, 'the words fit on one line'
         assert label.height() >= need, (label.height(), need)
+    finally:
+        strip.hide()
+
+
+# --- the newest line stands out (2026-11-21) -----------------------------
+
+def lit_rows(strip):
+    """Which history rows carry a colour of their own, newest first."""
+    return [strip.history.item(row).data(Qt.ForegroundRole) is not None
+            for row in range(strip.history.count())]
+
+
+def test_only_the_newest_history_row_is_lit(strip):
+    for code in ('CONTROLLERS_READY', 'ARM_READY', 'CONTROLS_READY'):
+        strip.note(codes.SUBSYSTEM_ARM, code)
+        lit = lit_rows(strip)
+        assert lit == [True] + [False] * (len(lit) - 1), lit
+    assert len(lit) == 3, lit
+    assert strip.history.item(0).foreground().color().name() == NEWEST_COLOUR
+
+
+def test_the_newest_row_stays_lit_when_old_rows_are_dropped(qapp):
+    from arm_station.health.log_model import MAX_ENTRIES
+    strip = LogStrip(catalog=CATALOG)
+    for _ in range(MAX_ENTRIES + 3):
+        strip.note(codes.SUBSYSTEM_ARM, 'ARM_READY')
+    lit = lit_rows(strip)
+    assert len(lit) == MAX_ENTRIES, len(lit)
+    assert lit == [True] + [False] * (MAX_ENTRIES - 1), lit
+
+
+def brightest(image, rect) -> int:
+    """Return the brightest pixel inside `rect`, as red + green + blue."""
+    best = 0
+    for y in range(rect.top(), rect.bottom() + 1):
+        for x in range(rect.left(), rect.right() + 1):
+            colour = image.pixelColor(x, y)
+            best = max(best, colour.red() + colour.green() + colour.blue())
+    return best
+
+
+def test_the_newest_lines_draw_brighter_than_the_history(qapp):
+    """
+    Draw the newest line and the newest row brighter than the older rows.
+
+    Drawn with the real theme: the line under the line at the top, and the
+    history's newest row. The theme is set on the strip, not the app, so no
+    other test inherits it.
+    """
+    strip = LogStrip(catalog=CATALOG)
+    strip.setStyleSheet(load_stylesheet())
+    for code in ('CONTROLLERS_READY', 'ARM_READY', 'CONTROLS_READY'):
+        strip.note(codes.SUBSYSTEM_ARM, code)
+    strip.set_expanded(True)
+    strip.resize(700, 400)
+    strip.show()
+    try:
+        for _ in range(3):
+            qapp.processEvents()
+        image = strip.grab().toImage()
+        viewport = strip.history.viewport()
+        corner = viewport.mapTo(strip, viewport.rect().topLeft())
+
+        def row(r):
+            rect = strip.history.visualItemRect(strip.history.item(r))
+            return brightest(image, rect.translated(corner))
+
+        latest = strip.latest_label
+        latest_rect = latest.rect().translated(latest.mapTo(strip, latest.rect().topLeft()))
+        older = [row(1), row(2)]
+        background = brightest(image, viewport.rect().translated(corner).adjusted(
+            0, viewport.height() - 20, 0, 0))
+        assert min(older) > background + 100, ('no text in the older rows', older, background)
+        assert row(0) > max(older), (row(0), older)
+        assert brightest(image, latest_rect) > max(older), (brightest(image, latest_rect), older)
     finally:
         strip.hide()
