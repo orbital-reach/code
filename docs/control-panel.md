@@ -5,9 +5,11 @@
 > tested on the demo laptop, nothing on the panel. **Section 12 (2026-11-21)
 > is EMPIRICAL: the panel as rewired, measured from the demo laptop. Its
 > map overtakes section 9's, and `panel.yaml` does not match it yet.**
-> **Section 13 (2026-11-21, D-079) is BUILT and tested offscreen: switch 6
-> is SCREEN MODE, overtaking section 11's switch 6. Never run with the
-> panel, and never tried by a child.**
+> **Section 13 (D-079, built 2026-11-22) is BUILT, tested offscreen, and
+> in `main`, so live at the station's next start: switch 6 is SCREEN MODE,
+> overtaking section 11's switch 6. Never run with the panel, and never
+> tried by a child. With `panel.yaml`'s October wiring, SCREEN MODE
+> follows the SCREENS switch (s13, "Not done").**
 > Section 9 is EMPIRICAL: the panel as a teammate built
 > it, a Raspberry Pi 1 on the cable network, every input on it measured
 > once on 2026-10-23, and how the station reads it (D-047), run in the GUI
@@ -1722,12 +1724,14 @@ Each starts with what the Pi saw, for a later search by symptom.
   change within 20 ms of each other, which tells a board-wide glitch from a
   press. The scripts were scratch files, not in the repo.
 
-## 13. SCREEN MODE: switch 6 drives the screen (D-079, BUILT 2026-11-21)
+## 13. SCREEN MODE: switch 6 drives the screen (D-079, BUILT 2026-11-22)
 
-**Status: built and tested offscreen, on the `screen-mode` branch; run
-once, offscreen, against a probe standing in for the panel and teleop.
-Never run with the panel, and never tried by a child: every time and
-speed below is ESTIMATED.** It overtakes s11's switch 6.
+**Status: built and tested offscreen, and merged into `main` on
+2026-11-22 (`6e7d171`): live at the station's next start, with no build
+(`arm_station` is an egg-link to `src/`, Lessons). Run once, offscreen,
+against a probe standing in for the panel and teleop. Never run with the
+panel, and never tried by a child: every time and speed below is
+ESTIMATED.** It overtakes s11's switch 6.
 
 The user, 2026-11-21: things on the screen are "selectable in teh gui only
 via mouse"; "the joysticks move the cursor around, and like open gripper
@@ -1853,14 +1857,16 @@ the game takes over (the one that pressed PLAY) is not a press of START.
 With SCREEN MODE off, the panel flies the arm and the game has only its
 keys, mouse and fingers: D-034's reason for keeping the gamepad out.
 
-### Evidence (2026-11-21, the OptiPlex, the branch's worktree)
+### Evidence (2026-11-22, the OptiPlex, the branch's worktree)
 
 - Tests: `test_screen_nav.py` 33, `test_screen_pointer.py` 22,
   `test_screen_mode.py` 14, `test_panel.py` 112, `test_startup_switches.py`
   171. The whole `arm_station` suite from the worktree: 3311 passed and 19
   failed, all 19 in `test_station_launcher.py`, `install is missing - run
   'colcon build' first` (the worktree was never built); that file run in
-  the main checkout with the snap variables stripped: 92 passed.
+  the main checkout with the snap variables stripped: 92 passed. After
+  `main` was merged into the branch (one conflict, `student_logs.yaml`),
+  the suite again: 3339 passed, the same 19 failed.
 - The station GUI from the branch, offscreen, on domain 97, its Gazebo
   twin switched off, with a probe in place of the panel and teleop, the
   two started together: the probe saw the station subscribe to
@@ -1874,7 +1880,17 @@ keys, mouse and fingers: D-034's reason for keeping the gamepad out.
 ### Not done, and not known
 
 - Never run with the panel, or with teleop answering.
-- **Correct `panel.yaml`'s `wiring:` first** (s12).
+- **Correct `panel.yaml`'s `wiring:` first** (s12). Until then, worked
+  out from its `wiring:` against s12's table, not run: switch 6 is read
+  from IR4.A, which is SCREENS, so SCREEN MODE follows the SCREENS
+  switch. The pointer moves with the head knob (IR5.E, IR5.F), the mode
+  knob's right (IR5.G) and the REAL ARM switch (IR3.A); the ring with
+  Swing left (IR4.F), the mode knob's left (IR4.G) and IR4.E, which s12
+  says to leave unused; Go home (IR5.H) scrolls. A knob off its middle,
+  or REAL ARM on, holds one of them moving. OPEN is Go to rest (IR3.D)
+  and CLOSE is Help (IR3.B). The freeze, `big`, is read from IR2.H, which
+  is Close gripper: Help does not freeze. Flying, out of SCREEN MODE, Help
+  closes the jaws and Close gripper freezes.
 - Every time and speed is ESTIMATED: watch children use it, and change
   them in `control/screen_nav.py`.
 - The banner sits over the middle of the MISSION LOG's bottom line in the
@@ -1882,7 +1898,7 @@ keys, mouse and fingers: D-034's reason for keeping the gamepad out.
 - Not seen under X11 with RViz in the ARM VIEW, or across the trailer's
   two monitors.
 
-### Lessons (2026-11-21)
+### Lessons (2026-11-22)
 
 Each starts with what was seen, for a later search by symptom.
 
@@ -1902,3 +1918,24 @@ Each starts with what was seen, for a later search by symptom.
 - **A ring restarted the moment its button vanished landed by chance** (a
   test that failed 5 of 6 combined runs): the press that hid it knew what
   the new page brought. Leave it to the page check.
+- **Merged was live, and what it turned on was worked out after.** The
+  fast-forward of `main` to `6e7d171` put SCREEN MODE into the desktop
+  icon's next start with no build: every Python package here but
+  `arm_interfaces` is an egg-link to `src/`
+  (`install/arm_station/lib/python3.12/site-packages` holds
+  `arm-station.egg-link`, written 2026-11-18 20:19 by a whole-workspace
+  build with `symlink_install=True`). s12's table had been read early in
+  the session; only after the merge was switch 6's pin in `panel.yaml`
+  looked up in it, and found to be SCREENS ("Not done", above). Before
+  merging into `main`, read what the change does on the station as it
+  stands, wiring and all.
+- **A stale map's effect told from one row.** Said to the user after the
+  merge: a connected panel "would sit in SCREEN MODE with the arm frozen
+  and the sticks driving the pointer". Switch 6's row had been read; the
+  sticks' rows had not, and they put the pointer on the knobs and the
+  REAL ARM switch (above). Read every row the change uses.
+- **Evidence dated the day the session began.** This section first gave
+  its build, evidence and lessons as 2026-11-21 (`901aa4b`). The session
+  began before midnight, and every run in it was on 2026-11-22, by the
+  transcript's and the commits' clocks. Date a finding by the clock that
+  took it.

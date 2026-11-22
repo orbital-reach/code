@@ -4272,6 +4272,41 @@ module and prints its `__file__`. Before the merge, `git merge-tree
 working tree (exit 0, no conflicts listed); `main` had moved one commit,
 which touched none of the branch's files.
 
+### Lessons from SCREEN MODE (2026-11-22, D-079)
+
+The panel drives the station's own widgets in SCREEN MODE
+(`control-panel.md` s13). The Qt traps in making events for them (a wheel
+event that does not propagate, an empty `visibleRegion()`, a QMessageBox's
+ESC) are in s13's Lessons, by symptom.
+
+**`arm_station` is an egg-link now, not the copy this file describes.**
+The whole-workspace builds of 2026-11-09 and 2026-11-18
+(`log/build_*/logger_all.log`: `symlink_install=True`, no package
+selected) left every Python package here an egg-link to `src/`:
+`arm_hardware`, `arm_lidar`, `arm_station`, `arm_teleop` and `arm_vision`.
+`arm_interfaces`, whose Python is generated messages, is a copy.
+So "built without `--symlink-install`" (the simulation views' lesson) and
+"`arm_station` is a copy" (the lidar's scanning modes) are overtaken, and
+a merge into `main` is in the icon at its next start, with no build.
+`ls install/<pkg>/lib/python3*/site-packages/` says which, as "Rebuild in
+the mode you found it in" has it.
+
+**A new test anchored inside an old one splits it.** Three times in one
+session. Twice new tests went into `test_screen_pointer.py` after a line
+in the middle of a test: the first time that test's tail joined the last
+new one, which failed `NameError: name 'missions' is not defined`; the
+second, printing the edited region showed a new `def` straight under an
+`assert`. Once a rewrite of a loop in `test_startup_switches.py` replaced
+its head and kept its last two lines, one asserting the old switch 6;
+printing the region showed them. Anchor an insert at a test's boundary
+(the next `def`), and replace a whole test, `def` to `def`.
+
+**Exit 127, and a log of dots.** `test_station_launcher.py` in the main
+checkout, from VS Code's shell, into a log: exit 127, 31 bytes, all dots,
+no summary line. The first try piped it through `| tail -2`, which printed
+the dots and hid the 127. The snap trap above (`127` in this file finds
+it); with the `env -u` list, 92 passed.
+
 ## 5. What the Pi actually has
 
 ```

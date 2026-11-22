@@ -4768,9 +4768,11 @@ the entries and pass the argument, s20); the counts meaning little in
 use; stacks being stopped by SIGKILL as a rule.
 
 ### D-079 · Panel switch 6 is SCREEN MODE: the arm freezes and the panel drives the screen
-*2026-11-21. Built and tested offscreen on the `screen-mode` branch, and
-run once offscreen against a probe; never with the panel, never by a
-child. `docs/control-panel.md` s13 has how it behaves and the evidence.*
+*2026-11-21. Built and tested offscreen, merged into `main` on 2026-11-22
+(`6e7d171`), and run once offscreen against a probe; never with the panel,
+never by a child. Live at the station's next start, while `panel.yaml`'s
+wiring is still October's. `docs/control-panel.md` s13 has how it behaves,
+the evidence, and what that wiring does to it.*
 
 The user: things on screen are "selectable in teh gui only via mouse";
 "i still want joystick controlled mouse... maybe one of the joysticks is a
