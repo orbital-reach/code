@@ -134,7 +134,8 @@ AT_REST = {'head_middle', 'mode_middle', 'speed_1', 'switch_1'}
 
 def test_the_layout_loads_against_the_contract(layout):
     assert layout.name == 'Control panel'
-    assert layout.on_while == 'switch_6' and layout.on_off is None
+    assert layout.on_while == gp.HEARD and layout.on_off is None
+    assert layout.screen_while == 'switch_6'
     assert layout.always == {'big': 'halt'}
 
 
@@ -344,11 +345,8 @@ def feed(mapper, reader, *pressed, now=0.0, **kw):
     return mapper.feed(*joy(reader, *pressed, now=now, **kw), now)
 
 
-SWITCH_6 = MEASURED_BUTTONS['switch_6']
-
-
 def on(mapper, reader):
-    out = feed(mapper, reader, SWITCH_6)
+    out = feed(mapper, reader)
     assert out.event == gp.SWITCHED_ON
     return out
 
@@ -357,29 +355,39 @@ def driven(out):
     return {s: v for s, v in out.levels.items() if v}
 
 
-def test_it_starts_off_and_switch_6_switches_it_on_and_off(mapper, reader):
-    assert feed(mapper, reader).event is None and not mapper.on
+def test_it_comes_on_when_first_heard_and_the_station_can_ignore_it(mapper, reader):
+    """Switch 6 is SCREEN MODE since D-079: the panel counts whenever it is
+    heard, and THE SCREEN IS IN CHARGE is its off (set_ignored)."""
+    assert not mapper.on
     up = MEASURED_STICKS['j3'][0]
-    assert driven(feed(mapper, reader, up)) == {}
     on(mapper, reader)
-    assert driven(feed(mapper, reader, SWITCH_6, up)) == {'linear_z': 1.0}
-    out = feed(mapper, reader, up)
-    assert out.event == gp.SWITCHED_OFF and driven(out) == {}
+    assert driven(feed(mapper, reader, up)) == {'linear_z': 1.0}
+    mapper.set_ignored(True)
+    out = mapper.refeed()
+    assert out.event == gp.SWITCHED_OFF and driven(out) == {} and not mapper.on
+    assert driven(feed(mapper, reader, up)) == {}
+    mapper.set_ignored(False)
+    assert feed(mapper, reader, up).event == gp.SWITCHED_ON
+    # Held through the change: it waits to be let go.
+    assert driven(feed(mapper, reader, up)) == {}
+    feed(mapper, reader)
+    assert driven(feed(mapper, reader, up)) == {'linear_z': 1.0}
 
 
-def test_a_stick_held_when_switch_6_goes_on_waits_to_be_let_go(mapper, reader):
+def test_a_stick_held_when_the_panel_is_first_heard_waits_to_be_let_go(mapper, reader):
     up = MEASURED_STICKS['j3'][0]
-    feed(mapper, reader, SWITCH_6, up)
-    assert driven(feed(mapper, reader, SWITCH_6, up)) == {}
-    feed(mapper, reader, SWITCH_6)
-    assert driven(feed(mapper, reader, SWITCH_6, up)) == {'linear_z': 1.0}
+    feed(mapper, reader, up)
+    assert driven(feed(mapper, reader, up)) == {}
+    feed(mapper, reader)
+    assert driven(feed(mapper, reader, up)) == {'linear_z': 1.0}
 
 
-def test_heard_again_with_switch_6_still_on_it_comes_back_on(mapper, reader):
+def test_heard_again_it_comes_back_on(mapper, reader):
     on(mapper, reader)
     out = mapper.tick(gp.STALE_AFTER_S + 0.1)
     assert out.event == gp.LOST and not mapper.on
-    assert feed(mapper, reader, SWITCH_6, now=5.0).event == gp.SWITCHED_ON
+    assert mapper.refeed() is None
+    assert feed(mapper, reader, now=5.0).event == gp.SWITCHED_ON
 
 
 def test_a_layout_names_one_switch_not_both(contract):
@@ -392,10 +400,10 @@ def test_a_layout_names_one_switch_not_both(contract):
         gp.from_dict(data, contract)
 
 
-def test_the_on_while_switch_cannot_also_be_a_control(contract):
+def test_the_screen_mode_switch_cannot_also_be_a_control(contract):
     data = yaml.safe_load((gp.GAMEPAD_DIR / 'panel.yaml').read_text(encoding='utf-8'))
     data['modes']['HEAD']['press']['switch_6'] = 'halt'
-    with pytest.raises(gp.GamepadError, match='cannot do anything else'):
+    with pytest.raises(gp.GamepadError, match='SCREEN MODE switch and cannot do'):
         gp.from_dict(data, contract)
 
 
@@ -419,7 +427,7 @@ def test_point_the_head_sticks(mapper, reader, stick, pin_index, semantic, value
     Move on J3 and Tilt and turn on J1 since the user swapped them."""
     on(mapper, reader)
     pin = MEASURED_STICKS[stick][pin_index]
-    assert driven(feed(mapper, reader, SWITCH_6, pin)) == {semantic: value}
+    assert driven(feed(mapper, reader, pin)) == {semantic: value}
 
 
 @pytest.mark.parametrize('button, semantic, value', [
@@ -430,7 +438,7 @@ def test_point_the_head_sticks(mapper, reader, stick, pin_index, semantic, value
 ])
 def test_point_the_head_held_buttons(mapper, reader, button, semantic, value):
     on(mapper, reader)
-    assert driven(feed(mapper, reader, SWITCH_6, MEASURED_BUTTONS[button])) == {semantic: value}
+    assert driven(feed(mapper, reader, MEASURED_BUTTONS[button])) == {semantic: value}
 
 
 @pytest.mark.parametrize('pins, presses', [
@@ -441,48 +449,50 @@ def test_point_the_head_held_buttons(mapper, reader, button, semantic, value):
 ])
 def test_point_the_head_presses(mapper, reader, pins, presses):
     on(mapper, reader)
-    out = feed(mapper, reader, SWITCH_6, *(MEASURED_BUTTONS[p] for p in pins))
+    out = feed(mapper, reader, *(MEASURED_BUTTONS[p] for p in pins))
     assert out.presses == presses
 
 
 def test_the_knob_spins_the_gripper_a_moment_per_click(mapper, reader):
     on(mapper, reader)
-    feed(mapper, reader, SWITCH_6, enc=0, now=1.0)
-    assert driven(feed(mapper, reader, SWITCH_6, enc=2, now=1.1)) == {'head_spin': -1.0}
-    assert driven(feed(mapper, reader, SWITCH_6, enc=2, now=1.1 + pw.KNOB_HOLD_S + 0.01)) == {}
-    assert driven(feed(mapper, reader, SWITCH_6, enc=0, now=2.0)) == {'head_spin': 1.0}
+    feed(mapper, reader, enc=0, now=1.0)
+    assert driven(feed(mapper, reader, enc=2, now=1.1)) == {'head_spin': -1.0}
+    assert driven(feed(mapper, reader, enc=2, now=1.1 + pw.KNOB_HOLD_S + 0.01)) == {}
+    assert driven(feed(mapper, reader, enc=0, now=2.0)) == {'head_spin': 1.0}
 
 
 def test_the_head_knob_sends_a_lock_when_it_moves_and_only_then(mapper, reader):
     left, right = MEASURED_KNOBS['head']
     on(mapper, reader)
-    assert feed(mapper, reader, SWITCH_6, left).presses == ['heading_lock_down']
-    assert feed(mapper, reader, SWITCH_6, left).presses == []          # held: not again
-    assert feed(mapper, reader, SWITCH_6).presses == ['heading_lock_free']
-    assert feed(mapper, reader, SWITCH_6, right).presses == ['heading_lock_horizontal']
+    assert feed(mapper, reader, left).presses == ['heading_lock_down']
+    assert feed(mapper, reader, left).presses == []          # held: not again
+    assert feed(mapper, reader).presses == ['heading_lock_free']
+    assert feed(mapper, reader, right).presses == ['heading_lock_horizontal']
 
 
 def test_the_mode_knob_turned_left_is_one_joint(mapper, reader):
     on(mapper, reader)
-    assert feed(mapper, reader, SWITCH_6, MEASURED_KNOBS['mode'][0]).mode == 'JOINT_EDIT'
+    assert feed(mapper, reader, MEASURED_KNOBS['mode'][0]).mode == 'JOINT_EDIT'
     # Right is Assisted, which does not exist: nothing.
-    out = feed(mapper, reader, SWITCH_6, MEASURED_KNOBS['mode'][1])
+    out = feed(mapper, reader, MEASURED_KNOBS['mode'][1])
     assert out.mode is None and out.presses == []
 
 
 def test_the_speed_slider_asks_for_each_speed_as_it_moves(mapper, reader):
     on(mapper, reader)
-    feed(mapper, reader, SWITCH_6, adc=(0, 400, 0))
-    assert feed(mapper, reader, SWITCH_6, adc=(0, 1650, 0)).presses == ['speed_normal']
-    assert feed(mapper, reader, SWITCH_6, adc=(0, 3300, 0)).presses == ['speed_fast']
-    assert feed(mapper, reader, SWITCH_6, adc=(0, 400, 0)).presses == ['speed_slow']
+    feed(mapper, reader, adc=(0, 400, 0))
+    assert feed(mapper, reader, adc=(0, 1650, 0)).presses == ['speed_normal']
+    assert feed(mapper, reader, adc=(0, 3300, 0)).presses == ['speed_fast']
+    assert feed(mapper, reader, adc=(0, 400, 0)).presses == ['speed_slow']
 
 
-def test_switch_6_off_and_nothing_but_freeze_does_anything(mapper, reader):
-    """The big button freezes whatever switch 6 says (D-072): "freezes arm
-    if any freeze button anywhere is pushed" (the user, 2026-11-18)."""
+def test_ignored_and_nothing_but_freeze_does_anything(mapper, reader):
+    """The big button freezes whatever the station says of the panel (D-072,
+    D-079): "freezes arm if any freeze button anywhere is pushed" (the user,
+    2026-11-18). Switch 6 is left out: it is SCREEN MODE, tested below."""
+    mapper.set_ignored(True)
     every = [*MEASURED_BUTTONS.values(), *MEASURED_KNOBS['head'][:1]]
-    every = [p for p in every if p != SWITCH_6]
+    every = [p for p in every if p != MEASURED_BUTTONS['switch_6']]
     out = feed(mapper, reader, *every, MEASURED_STICKS['j3'][0])
     assert driven(out) == {} and out.presses == ['halt'] and out.mode is None
     without_big = [p for p in every if p != MEASURED_BUTTONS['big']]
@@ -504,43 +514,143 @@ def test_in_one_joint_every_stick_moves_the_joint(one_joint, reader, stick):
     """All three feed one axis (the plan's s3): the one pushed wins, so a
     stick at rest does not cancel it, whichever order they are read in."""
     up, down, left, _ = MEASURED_STICKS[stick]
-    assert driven(feed(one_joint, reader, SWITCH_6, up)) == {'joint_jog': 1.0}
-    feed(one_joint, reader, SWITCH_6)
-    assert driven(feed(one_joint, reader, SWITCH_6, down)) == {'joint_jog': -1.0}
-    feed(one_joint, reader, SWITCH_6)
-    assert driven(feed(one_joint, reader, SWITCH_6, left)) == {}
+    assert driven(feed(one_joint, reader, up)) == {'joint_jog': 1.0}
+    feed(one_joint, reader)
+    assert driven(feed(one_joint, reader, down)) == {'joint_jog': -1.0}
+    feed(one_joint, reader)
+    assert driven(feed(one_joint, reader, left)) == {}
 
 
 def test_in_one_joint_square_1_switches_joint_and_square_2_goes_to_rest(one_joint, reader):
-    assert feed(one_joint, reader, SWITCH_6, MEASURED_BUTTONS['square_1']).joint == 'joint3'
-    feed(one_joint, reader, SWITCH_6)
-    assert feed(one_joint, reader, SWITCH_6, MEASURED_BUTTONS['square_2']).presses == ['park']
+    assert feed(one_joint, reader, MEASURED_BUTTONS['square_1']).joint == 'joint3'
+    feed(one_joint, reader)
+    assert feed(one_joint, reader, MEASURED_BUTTONS['square_2']).presses == ['park']
 
 
 def test_in_one_joint_a3_and_a1_pick_the_joint_and_a4_opens(one_joint, reader):
-    assert feed(one_joint, reader, SWITCH_6, MEASURED_BUTTONS['a1']).joint == 'joint3'
-    feed(one_joint, reader, SWITCH_6)
-    assert feed(one_joint, reader, SWITCH_6, MEASURED_BUTTONS['a3']).joint == 'joint1'
-    feed(one_joint, reader, SWITCH_6)
-    assert driven(feed(one_joint, reader, SWITCH_6, MEASURED_BUTTONS['a4'])) == {'gripper': 1.0}
+    assert feed(one_joint, reader, MEASURED_BUTTONS['a1']).joint == 'joint3'
+    feed(one_joint, reader)
+    assert feed(one_joint, reader, MEASURED_BUTTONS['a3']).joint == 'joint1'
+    feed(one_joint, reader)
+    assert driven(feed(one_joint, reader, MEASURED_BUTTONS['a4'])) == {'gripper': 1.0}
 
 
 def test_in_one_joint_the_mode_knob_middle_goes_back(one_joint, reader):
-    feed(one_joint, reader, SWITCH_6, MEASURED_KNOBS['mode'][0])
-    assert feed(one_joint, reader, SWITCH_6).mode == 'HEAD'
+    feed(one_joint, reader, MEASURED_KNOBS['mode'][0])
+    assert feed(one_joint, reader).mode == 'HEAD'
 
 
 def test_in_one_joint_the_head_knob_does_nothing(one_joint, reader):
-    out = feed(one_joint, reader, SWITCH_6, MEASURED_KNOBS['head'][0])
+    out = feed(one_joint, reader, MEASURED_KNOBS['head'][0])
     assert out.presses == [] and out.mode is None
 
 
 def test_going_home_big_stops_and_square_3_cancels(mapper, reader):
     mapper.set_mode('HOME')
     on(mapper, reader)
-    assert feed(mapper, reader, SWITCH_6, MEASURED_BUTTONS['big']).presses == ['halt']
-    feed(mapper, reader, SWITCH_6)
-    assert feed(mapper, reader, SWITCH_6, MEASURED_BUTTONS['square_3']).presses == ['go_home']
+    assert feed(mapper, reader, MEASURED_BUTTONS['big']).presses == ['halt']
+    feed(mapper, reader)
+    assert feed(mapper, reader, MEASURED_BUTTONS['square_3']).presses == ['go_home']
+
+
+# --- SCREEN MODE: switch 6 (D-079) -------------------------------------------------
+
+SCREEN = MEASURED_BUTTONS['switch_6']
+
+
+def screen_on(mapper, reader, *held):
+    on(mapper, reader)
+    out = feed(mapper, reader, SCREEN, *held)
+    assert out.screen_event == gp.SWITCHED_ON and mapper.screen_on
+    return out
+
+
+def test_screen_mode_lets_go_of_the_arm_and_drives_nothing_on_it(mapper, reader):
+    on(mapper, reader)
+    up = MEASURED_STICKS['j3'][0]
+    assert driven(feed(mapper, reader, up)) == {'linear_z': 1.0}
+    feed(mapper, reader)
+    out = feed(mapper, reader, SCREEN)
+    assert out.screen_event == gp.SWITCHED_ON and out.event is None
+    assert driven(out) == {} and out.screen == gp.ScreenState()
+    big = MEASURED_BUTTONS['big']
+    every = [p for p in MEASURED_BUTTONS.values() if p not in (SCREEN, big)]
+    out = feed(mapper, reader, SCREEN, *every, up, MEASURED_KNOBS['mode'][0])
+    assert driven(out) == {} and out.presses == [] and out.mode is None and out.joint is None
+
+
+@pytest.mark.parametrize('stick, role', [('j3', 'pointer'), ('j1', 'jump'), ('j2', 'scroll')])
+def test_in_screen_mode_each_stick_has_its_job_with_right_and_up_positive(
+        mapper, reader, stick, role):
+    up, down, left, right = MEASURED_STICKS[stick]
+    screen_on(mapper, reader)
+    for pin, want in ((up, (0.0, 1.0)), (down, (0.0, -1.0)),
+                      (left, (-1.0, 0.0)), (right, (1.0, 0.0))):
+        state = feed(mapper, reader, SCREEN, pin).screen
+        assert getattr(state, role) == want, (pin, state)
+        others = {'pointer', 'jump', 'scroll'} - {role}
+        assert all(getattr(state, o) == (0.0, 0.0) for o in others)
+
+
+def test_open_presses_while_held_and_close_goes_back_once_a_press(mapper, reader):
+    screen_on(mapper, reader)
+    a4, a2 = MEASURED_BUTTONS['a4'], MEASURED_BUTTONS['a2']
+    assert feed(mapper, reader, SCREEN, a4).screen.click
+    assert feed(mapper, reader, SCREEN, a4).screen.click
+    assert not feed(mapper, reader, SCREEN).screen.click
+    assert feed(mapper, reader, SCREEN, a2).screen.back
+    assert not feed(mapper, reader, SCREEN, a2).screen.back      # held: once
+    feed(mapper, reader, SCREEN)
+    assert feed(mapper, reader, SCREEN, a2).screen.back
+
+
+def test_in_screen_mode_the_freeze_button_is_kept_out_of_the_arms_presses(mapper, reader):
+    """Help toggles; the station decides what it means while SCREEN MODE
+    holds the arm frozen (control/screen_nav.py, ScreenFreeze)."""
+    screen_on(mapper, reader)
+    out = feed(mapper, reader, SCREEN, MEASURED_BUTTONS['big'])
+    assert out.presses == [] and out.screen_always == ['halt']
+
+
+def test_a_stick_held_as_screen_mode_goes_on_or_off_waits_to_be_let_go(mapper, reader):
+    up = MEASURED_STICKS['j3'][0]
+    screen_on(mapper, reader, up)
+    assert feed(mapper, reader, SCREEN, up).screen.pointer == (0.0, 0.0)
+    feed(mapper, reader, SCREEN)
+    assert feed(mapper, reader, SCREEN, up).screen.pointer == (0.0, 1.0)
+    out = feed(mapper, reader, up)
+    assert out.screen_event == gp.SWITCHED_OFF and out.screen is None
+    assert driven(feed(mapper, reader, up)) == {}
+    feed(mapper, reader)
+    assert driven(feed(mapper, reader, up)) == {'linear_z': 1.0}
+
+
+def test_screen_mode_ends_when_the_panel_goes_quiet_or_is_ignored(mapper, reader):
+    screen_on(mapper, reader)
+    out = mapper.tick(gp.STALE_AFTER_S + 0.1)
+    assert out.screen_event == gp.LOST and out.event == gp.LOST
+    assert not mapper.screen_on
+    out = feed(mapper, reader, SCREEN, now=5.0)
+    assert out.event == gp.SWITCHED_ON and out.screen_event == gp.SWITCHED_ON
+    mapper.set_ignored(True)
+    out = mapper.refeed()
+    assert out.event == gp.SWITCHED_OFF and out.screen_event == gp.SWITCHED_OFF
+    assert out.screen is None and not mapper.screen_on
+
+
+@pytest.mark.parametrize('change, problem', [
+    (lambda d: d.pop('screen'), 'name both or neither'),
+    (lambda d: d['screen'].update(click='big'), 'already does something else'),
+    (lambda d: d['screen'].update(back='a4'), 'one button has two jobs'),
+    (lambda d: d['screen'].update(jump='j3'), 'one stick has two jobs'),
+    (lambda d: d['screen'].update(scroll='j9'), "no stick called 'j9'"),
+    (lambda d: d.update(screen_while='big'), 'already does something else'),
+])
+def test_a_screen_section_that_cannot_work_is_refused(contract, change, problem):
+    data = yaml.safe_load((gp.GAMEPAD_DIR / 'panel.yaml').read_text(encoding='utf-8'))
+    change(data)
+    with pytest.raises(gp.GamepadError, match=problem):
+        gp.from_dict(data, contract)
 
 
 # --- through the on-screen panel, and the MISSION LOG -------------------------------
@@ -566,12 +676,12 @@ def test_it_moves_the_on_screen_controls_and_the_log_says_so(shell, contract, la
     clock = Clock()
     physical = GamepadInput(panel, layout, clock=clock, on_event=shell.note_panel)
     physical.set_mode('HEAD')
-    physical.on_joy(*joy(reader, SWITCH_6))
-    physical.on_joy(*joy(reader, SWITCH_6, MEASURED_STICKS['j2'][2]))
+    physical.on_joy(*joy(reader))
+    physical.on_joy(*joy(reader, MEASURED_STICKS['j2'][2]))
     panel.tick()
     assert sent[-1][contract.axis_index('head_turn', 'HEAD')] == 1.0
-    physical.on_joy(*joy(reader))
-    physical.on_joy(*joy(reader, SWITCH_6))
+    physical.set_ignored(True)
+    physical.set_ignored(False)
     clock.now += gp.STALE_AFTER_S + 0.1
     physical.tick()
     assert log_titles(shell)[-4:] == ['CONTROL PANEL ON', 'CONTROL PANEL OFF',
@@ -859,7 +969,7 @@ def sender(monkeypatch):
 
 def test_the_senders_line_is_what_the_station_parses(sender, reader):
     bits = [1] * 40
-    bits[position(SWITCH_6)] = 0
+    bits[position(MEASURED_BUTTONS['switch_6'])] = 0
     text = sender.format_line(65535, bits, [400, None, 3300])
     reading = pw.parse_line(text)
     assert reading == pw.Reading(seq=65535, bits=tuple(bits), adc_mv=(400, None, 3300))

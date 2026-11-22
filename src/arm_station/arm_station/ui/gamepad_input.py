@@ -4,6 +4,10 @@
 answer, and only what CHANGED. Re-applying every level on every message
 would pin an on-screen stick that a finger is holding while the gamepad sits
 untouched, so a control the gamepad has not moved is left to whoever has.
+
+In SCREEN MODE (D-079) the arm's controls are let go of, and what the
+layout's `screen:` controls say goes to `on_screen` instead: the station's
+pointer, its freeze, and the game.
 """
 
 import time
@@ -14,13 +18,18 @@ from arm_station.control.gamepad import GamepadMapper
 class GamepadInput:
     """A gamepad, driving one panel through its public calls."""
 
-    def __init__(self, panel, layout, clock=time.monotonic, on_event=None):
+    def __init__(self, panel, layout, clock=time.monotonic, on_event=None,
+                 on_screen=None):
         self.panel = panel
         self.mapper = GamepadMapper(layout)
         self._clock = clock
         # Called with the mapper's SWITCHED_ON, SWITCHED_OFF or LOST. The
         # station writes them into the MISSION LOG.
         self._on_event = on_event
+        # Called with (Output.screen, Output.screen_event,
+        # Output.screen_always) whenever SCREEN MODE is on or has just
+        # changed (D-079).
+        self._on_screen = on_screen
         # semantic -> the value this gamepad last put on it. Missing is zero.
         self._applied = {}
 
@@ -40,6 +49,13 @@ class GamepadInput:
 
     def set_selected_joint(self, name) -> None:
         self.mapper.set_selected_joint(name)
+
+    def set_ignored(self, ignored: bool) -> None:
+        """THE SCREEN IS IN CHARGE (D-079): ignore all but the freeze, now."""
+        self.mapper.set_ignored(ignored)
+        out = self.mapper.refeed()
+        if out is not None:
+            self._apply(out)
 
     # --- the gamepad --------------------------------------------------------
 
@@ -70,3 +86,7 @@ class GamepadInput:
             self._applied = {}
         if out.event is not None and self._on_event is not None:
             self._on_event(out.event)
+        screen = (out.screen is not None or out.screen_event is not None
+                  or out.screen_always)
+        if screen and self._on_screen is not None:
+            self._on_screen(out.screen, out.screen_event, list(out.screen_always))

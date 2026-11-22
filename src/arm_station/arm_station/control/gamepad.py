@@ -39,7 +39,20 @@ does nothing until a person presses the button again. Each change is an
 **A layout can name a switch instead, `on_while`:** the physical control
 panel's T5 (D-047). It is on exactly while that switch is on, so a panel
 heard again after going quiet comes back on by itself if T5 still says so;
-anything held then still waits to be let go first, as below.
+anything held then still waits to be let go first, as below. **Or
+`on_while: heard`**: on whenever its reader is heard, the control panel's
+since D-079 made its switch 6 SCREEN MODE. The station can still switch
+any layout off, `set_ignored`: THE SCREEN IS IN CHARGE, behind the PIN.
+
+**A layout can name a SCREEN MODE switch, `screen_while` (D-079).** While
+it is on, nothing in the layout drives the arm: every axis goes to zero,
+and its `screen:` section says which stick moves the pointer, which jumps
+between boxes, which scrolls, and which buttons click and go back.
+`Output.screen` carries their positions; `ui/screen_pointer.py` moves
+things on the screen with them, and the arm's freeze is the station's
+(`control/screen_nav.py`). An `always` press in SCREEN MODE comes in
+`Output.screen_always`, not `presses`: the freeze button toggles, and
+would otherwise undo the freeze SCREEN MODE holds.
 
 **A layout can name presses that work whether it is on or not, `always`:**
 the panel's freeze button (D-072, the user 2026-11-18: "freezes arm if any
@@ -109,6 +122,13 @@ SWITCHED_ON = 'on'
 SWITCHED_OFF = 'off'
 LOST = 'lost'          # it was on, and its reader went quiet
 
+# `on_while` this word, not a switch: on whenever the reader is heard.
+HEARD = 'heard'
+
+# What a layout's `screen:` section names (D-079).
+SCREEN_STICKS = ('pointer', 'jump', 'scroll')
+SCREEN_BUTTONS = ('click', 'back')
+
 # Modes that are not in the contract's axis table, because nothing can be
 # steered in them, but that the arm reports and a layout may give buttons.
 BUTTON_ONLY_MODES = ('HOME', 'PARK', 'SCAN')
@@ -140,6 +160,34 @@ class ModeLayout:
 
 
 @dataclass(frozen=True)
+class ScreenLayout:
+    """What a layout does in SCREEN MODE (D-079). Sticks by name, each S
+    the axes S_x and S_y; buttons by name."""
+
+    pointer: str
+    jump: str
+    scroll: str
+    click: str
+    back: str
+
+
+@dataclass(frozen=True)
+class ScreenState:
+    """A layout's SCREEN MODE controls after one message.
+
+    Each stick is (x, y), +x to the RIGHT and +y UP: the screen's way, not
+    the /joy contract's, whose +x is left. On the panel each is -1, 0 or
+    +1. `click` is held; `back` was pressed in this message.
+    """
+
+    pointer: tuple = (0.0, 0.0)
+    jump: tuple = (0.0, 0.0)
+    scroll: tuple = (0.0, 0.0)
+    click: bool = False
+    back: bool = False
+
+
+@dataclass(frozen=True)
 class Layout:
     """A whole gamepad: where its controls are, and what they do per mode."""
 
@@ -153,6 +201,9 @@ class Layout:
     # button name -> a contract button, pressed whether the gamepad is on or
     # not, in every mode (D-072)
     always: dict = field(default_factory=dict)
+    # The SCREEN MODE switch, and what the layout does while it is on (D-079)
+    screen_while: str | None = None
+    screen: ScreenLayout | None = None
 
 
 @dataclass
@@ -170,6 +221,12 @@ class Output:
     joint: str | None = None
     # SWITCHED_ON, SWITCHED_OFF or LOST, when that just happened.
     event: str | None = None
+    # While SCREEN MODE is on (D-079): its controls. None outside it.
+    screen: ScreenState | None = None
+    # SWITCHED_ON, SWITCHED_OFF or LOST, for SCREEN MODE.
+    screen_event: str | None = None
+    # `always` presses made in SCREEN MODE, kept out of `presses`.
+    screen_always: list = field(default_factory=list)
 
 
 # --- reading a layout ------------------------------------------------------
@@ -238,6 +295,44 @@ def _mode(mode, raw, axes, buttons, problems) -> ModeLayout:
     return ModeLayout(sticks=sticks, hold=hold, press=press)
 
 
+def _screen(raw, axes, buttons, taken, problems) -> ScreenLayout | None:
+    if not isinstance(raw, dict):
+        problems.append('screen must be a mapping')
+        return None
+    unknown = sorted(str(k) for k in set(raw) - set(SCREEN_STICKS) - set(SCREEN_BUTTONS))
+    if unknown:
+        problems.append(f'screen: unknown {", ".join(unknown)}')
+    got = {}
+    for role in SCREEN_STICKS:
+        stick = raw.get(role)
+        if stick is None:
+            problems.append(f'screen.{role}: name a stick')
+            continue
+        stick = str(stick)
+        if f'{stick}_x' not in axes or f'{stick}_y' not in axes:
+            problems.append(f'screen.{role}: no stick called {stick!r} '
+                            f'(axes {stick}_x and {stick}_y)')
+        got[role] = stick
+    for role in SCREEN_BUTTONS:
+        button = raw.get(role)
+        if button is None:
+            problems.append(f'screen.{role}: name a button')
+            continue
+        button = str(button)
+        if button not in buttons:
+            problems.append(f'screen.{role}: no button called {button!r}')
+        elif button in taken:
+            problems.append(f'screen.{role}: {button} already does something else')
+        got[role] = button
+    for kind, roles in (('stick', SCREEN_STICKS), ('button', SCREEN_BUTTONS)):
+        names = [got[role] for role in roles if role in got]
+        if len(set(names)) != len(names):
+            problems.append(f'screen: one {kind} has two jobs')
+    if len(got) != len(SCREEN_STICKS) + len(SCREEN_BUTTONS):
+        return None
+    return ScreenLayout(**got)
+
+
 def from_dict(data, contract=None) -> Layout:
     """Parse one layout. Raises GamepadError listing every problem.
 
@@ -282,7 +377,11 @@ def from_dict(data, contract=None) -> Layout:
         problems.append('on_off and on_while: name one, not both')
     else:
         key, switch = ('on_off', on_off) if on_off is not None else ('on_while', on_while)
-        if switch not in buttons:
+        if key == 'on_while' and switch == HEARD:
+            if HEARD in buttons:
+                problems.append(f'on_while: {HEARD!r} means "while heard", and '
+                                'a button has that name')
+        elif switch not in buttons:
             problems.append(f'{key}: no button called {switch!r}')
         else:
             for mode, ml in modes.items():
@@ -309,11 +408,29 @@ def from_dict(data, contract=None) -> Layout:
                                 'do anything else')
         always[str(button)] = str(action)
 
+    screen_while = data.get('screen_while')
+    raw_screen = data.get('screen')
+    screen = None
+    if (screen_while is None) != (raw_screen is None):
+        problems.append('screen_while and screen: name both or neither')
+    elif screen_while is not None:
+        screen_while = str(screen_while)
+        if screen_while not in buttons:
+            problems.append(f'screen_while: no button called {screen_while!r}')
+        elif screen_while in (on_off, on_while) or screen_while in always:
+            problems.append(f'screen_while: {screen_while} already does something else')
+        for mode, ml in modes.items():
+            if screen_while in ml.press or screen_while in ml.hold:
+                problems.append(f'{mode}: {screen_while} is the SCREEN MODE switch '
+                                'and cannot do anything else')
+        screen = _screen(raw_screen, axes, buttons,
+                         {on_off, on_while, screen_while, *always}, problems)
+
     layout = Layout(name=name.strip(), axes=axes, buttons=buttons,
                     invert=invert, modes=modes,
                     on_off=str(on_off) if on_off is not None else None,
                     on_while=str(on_while) if on_while is not None else None,
-                    always=always)
+                    always=always, screen_while=screen_while, screen=screen)
     if contract is not None:
         problems.extend(check_against(layout, contract))
     if problems:
@@ -386,7 +503,12 @@ class GamepadMapper:
         self._stale = True
         self._axes = []
         self._buttons = []
+        # What the layout's own on/off asks for, and whether it is on: the
+        # same unless the station is ignoring it.
+        self._wanted = False
         self._on = False
+        self._ignored = False
+        self._screen = False
 
     # --- what the arm reports ---------------------------------------------
 
@@ -417,6 +539,22 @@ class GamepadMapper:
         return self._on
 
     @property
+    def screen_on(self) -> bool:
+        """Whether SCREEN MODE is on (D-079): on, and its switch on."""
+        return self._screen
+
+    def set_ignored(self, ignored: bool) -> None:
+        """Ignore the layout, except its `always` presses: THE SCREEN IS IN
+        CHARGE (D-079). Acts on the next message; `refeed` for at once."""
+        self._ignored = bool(ignored)
+
+    def refeed(self):
+        """The last message again, or None while the reader is quiet."""
+        if self._stale or self._last_seen is None:
+            return None
+        return self.feed(self._axes, self._buttons, self._last_seen)
+
+    @property
     def mode_layout(self) -> ModeLayout:
         """What the gamepad does in the arm's current mode. Empty if unmapped."""
         return self.layout.modes.get(self._mode) or ModeLayout()
@@ -438,25 +576,35 @@ class GamepadMapper:
         always = [self.layout.always[name] for name in sorted(pressed)
                   if name in self.layout.always]
         if self.layout.on_while is not None:
-            wanted = self.layout.on_while in down
-            if wanted != self._on:
-                # As the button below: the switch and nothing else this
-                # message, and whatever is held waits to be let go.
-                self._on = wanted
-                if wanted:
-                    self._hold_off()
-                return Output(levels=self._zeros(), presses=always,
-                              event=SWITCHED_ON if wanted else SWITCHED_OFF)
+            self._wanted = (self.layout.on_while == HEARD
+                            or self.layout.on_while in down)
         elif self.layout.on_off in pressed:
-            # The switch, and nothing else this message: a button pressed
-            # with it is held off, below, until it has been let go.
-            self._on = not self._on
-            if self._on:
+            self._wanted = not self._wanted
+        on = self._wanted and not self._ignored
+        screen = (on and self.layout.screen_while is not None
+                  and self.layout.screen_while in down)
+        if on != self._on or screen != self._screen:
+            # The switch, and nothing else this message: whatever is held
+            # waits to be let go, below, on the arm or on the screen.
+            out = Output(levels=self._zeros())
+            if on != self._on:
+                out.event = SWITCHED_ON if on else SWITCHED_OFF
+            if screen != self._screen:
+                out.screen_event = SWITCHED_ON if screen else SWITCHED_OFF
+            self._on, self._screen = on, screen
+            if on:
                 self._hold_off()
-            return Output(levels=self._zeros(), presses=always,
-                          event=SWITCHED_ON if self._on else SWITCHED_OFF)
+            if screen:
+                out.screen, out.screen_always = ScreenState(), always
+            else:
+                out.presses = always
+            return out
         if not self._on:
             return Output(levels=self._zeros(), presses=always)
+        if self._screen:
+            # Nothing drives the arm: every axis at zero lets go of it.
+            return Output(levels=self._zeros(), screen=self._screen_state(pressed),
+                          screen_always=always)
 
         out = Output(levels=self._levels(), presses=list(always))
         for name in sorted(pressed):
@@ -473,7 +621,11 @@ class GamepadMapper:
         self._axes, self._buttons = [], []
         self._prev_buttons = set()
         was_on, self._on = self._on, False
-        return Output(levels=self._zeros(), event=LOST if was_on else None)
+        was_screen, self._screen = self._screen, False
+        # A toggled gamepad heard again stays off until it is switched on.
+        self._wanted = False
+        return Output(levels=self._zeros(), event=LOST if was_on else None,
+                      screen_event=LOST if was_screen else None)
 
     # --- inside -----------------------------------------------------------
 
@@ -498,6 +650,21 @@ class GamepadMapper:
         """Ignore every input held right now until it has been let go."""
         self._held_off = {name for name in [*self.layout.axes, *self.layout.buttons]
                           if name not in TRIGGER_INPUTS and not self._at_rest(name)}
+
+    def _screen_state(self, pressed) -> ScreenState:
+        sl = self.layout.screen
+
+        def axis(name, sign):
+            return 0.0 if name in self._held_off else 0.0 + sign * self._axis(name)
+
+        def stick(name):
+            # The contract's +x is left; the screen's is right.
+            return (axis(f'{name}_x', -1.0), axis(f'{name}_y', 1.0))
+
+        return ScreenState(
+            pointer=stick(sl.pointer), jump=stick(sl.jump), scroll=stick(sl.scroll),
+            click=self._button(sl.click) and sl.click not in self._held_off,
+            back=sl.back in pressed and sl.back not in self._held_off)
 
     def _layer(self, ml) -> dict:
         lt = abs(self._axis(LEFT_TRIGGER)) > TRIGGER_HELD

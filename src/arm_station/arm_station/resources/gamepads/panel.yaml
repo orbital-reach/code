@@ -29,9 +29,9 @@
 #
 # The startup switches (D-072, the user's numbering of 2026-11-18): switch_1
 # POWER, switch_2 SCREENS, switch_3 CAMERA FEED, switch_4 LIGHTS, switch_5
-# REAL ARM, switch_6 PANEL. Only switch_6 does anything here (on_while); the
-# rest are the station's, in panel/startup.py, which reads them out of the
-# same message. The user's numbers for the lit buttons follow on: 7 open
+# REAL ARM, switch_6 SCREEN MODE (D-079; it was PANEL, the panel's on and
+# off). Only switch_6 does anything here (screen_while); the rest are the
+# station's, in panel/startup.py, which reads them out of the same message. The user's numbers for the lit buttons follow on: 7 open
 # (a4), 8 close (a2), 9 forward, 10 backward, 11 go home (square_3), 12 go
 # to rest (square_2), 13 switch joint (square_1), 14 help and freeze (big);
 # a1 and a3, swing right and left, are not lit.
@@ -81,13 +81,27 @@ buttons:
 
 invert: []
 
-# Switch 6, "panel input" (the plan's s3): the panel does nothing while it
-# is off, except freeze. The big button is help and freeze, and "freezes arm
-# if any freeze button anywhere is pushed" (the user, 2026-11-18): in every
-# mode, with switch 6 on or off (D-072). STOP, and again to go on.
-on_while: switch_6
+# The panel counts whenever it is heard (D-079). Its old off, switch 6, is
+# now THE SCREEN IS IN CHARGE, behind the PIN: checked, the station ignores
+# the panel's sticks and buttons, the freeze excepted. The big button is help
+# and freeze, and "freezes arm if any freeze button anywhere is pushed" (the
+# user, 2026-11-18): in every mode, ignored or not (D-072). STOP, and again
+# to go on.
+on_while: heard
 always:
   big: halt
+
+# Switch 6, SCREEN MODE (D-079, the user 2026-11-21): on, the arm is frozen
+# and the panel drives the screen instead; off, it flies the arm again.
+# Exploration Descent, while its window is open, takes the panel's sticks
+# and these two buttons too (docs/control-panel.md s13).
+screen_while: switch_6
+screen:
+  pointer: j3              # far right: the mouse pointer
+  jump: j1                 # far left: jump from box to box
+  scroll: j2               # middle: scroll
+  click: a4                # Open gripper: press; held, drags
+  back: a2                 # Close gripper: back, or shut a box
 
 modes:
   # Point the head: the plan's three sticks, Move, Aim, and Tilt and turn,
