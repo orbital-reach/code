@@ -23,7 +23,9 @@ registry's `group`. The simulation views exist only inside Gazebo, so that
 side is only there where one can run (`set_simulation_available`) - the
 station starts its own when nothing else is (`cameras/twin.py`). LIDAR, what
 the lidar has measured (D-054), is only there while the lidar's nodes run
-(`set_lidar_available`), and carries its own CLEAR SCAN. Each side
+(`set_lidar_available`), and carries its own CLEAR SCAN while one of its
+tiles draws the lidar's cloud (none since D-078: the slice alone is live,
+and clearing would change nothing on it). Each side
 keeps its own arrangement - flipping over and back puts every
 tile where it was. Dragging never crosses the switch: a swap is between two
 cameras on the side being shown. **SIMULATION is greyed while the real arm
@@ -81,10 +83,15 @@ STARTING_SIMULATION_TEXT = 'Starting the simulation...'
 # stack, and the slice draws only once the first scan is in.
 WAITING_LIDAR_TEXT = 'Waiting for the lidar...'
 # The LIDAR side's own CLEAR SCAN, the ARM VIEW's twin: both ask on
-# /station/lidar/clear, and the cloud empties. Since D-078 the cloud shows
-# only in the ARM VIEW; this side's slice is live, and clearing leaves it.
+# /station/lidar/clear, and the cloud empties. Shown only while a tile on
+# that side draws the cloud. The slice view (LIDAR_LIVE_IDS) draws the
+# lidar's last few turns and never the cloud, and since D-078 it is the
+# side's only tile, so the button is hidden: pressed, it changed nothing in
+# this window (the user, 2026-11-22: "sure", to hiding it). Uncommenting
+# the cloud views in cameras.yaml brings it back with them.
 LIDAR_CLEAR_TEXT = 'CLEAR SCAN'
 LIDAR_CLEAR_TIP = 'Forget the lidar\'s points and start a new scan'
+LIDAR_LIVE_IDS = ('lidar',)
 COUNT_LABEL = 'CAMERAS AT ONCE'
 
 # How many tiles the main grid holds, and how they are arranged. Which number
@@ -1006,7 +1013,13 @@ class CamerasPanel(QWidget):
         simulation.setEnabled(not self._simulation_locked)
         simulation.setToolTip(SIMULATION_LOCKED_TIP if self._simulation_locked
                               else GROUP_TIPS[GROUP_SIMULATION])
-        self.lidar_clear_button.setVisible(self._group == GROUP_LIDAR)
+        self.lidar_clear_button.setVisible(
+            self._group == GROUP_LIDAR and self._lidar_side_draws_cloud())
+
+    def _lidar_side_draws_cloud(self) -> bool:
+        """True if a LIDAR tile draws the cloud, which CLEAR SCAN empties."""
+        return any(camera_id not in LIDAR_LIVE_IDS
+                   for camera_id in self._orders.get(GROUP_LIDAR, ()))
 
     @property
     def grid_slots(self) -> int:
