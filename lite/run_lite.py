@@ -21,6 +21,9 @@ STATION_CODE = ('arm_station', 'arm_teleop', 'arm_vision')
 
 def set_path() -> None:
     first = [LITE / 'standins', LITE] + [SOURCE / package for package in STATION_CODE]
+    # sim_scenes.py, the twin's scene rules and kinematics, which is no
+    # package's module: arm_gazebo installs it as a script.
+    first.append(SOURCE / 'arm_gazebo' / 'scripts')
     sys.path[:0] = [str(folder) for folder in first]
 
 

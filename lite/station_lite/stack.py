@@ -32,7 +32,7 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.parameter import Parameter
 
 from station_lite import params
-from station_lite.paths import get_package_share_directory
+from station_lite.paths import get_package_share_directory, packages_root
 
 LITE = Path(__file__).resolve().parents[1]
 URDF_DIR = LITE / 'data' / 'urdf'
@@ -66,6 +66,17 @@ def description(tool: str) -> str:
     """The tool's description, expanded ahead (lite/tools/expand_urdf.py)."""
     _check(tool)
     return (URDF_DIR / f'{tool}.urdf').read_text(encoding='utf-8')
+
+
+def twin_description(tool: str) -> str:
+    """The twin's description for the tool: its SIMULATION views' arm (expand_urdf.py)."""
+    _check(tool)
+    return (URDF_DIR / f'twin_{tool}.urdf').read_text(encoding='utf-8')
+
+
+def scene_dir():
+    """arm_gazebo's scenes. Read by path: the package finder never finds arm_gazebo (paths.py)."""
+    return packages_root() / 'arm_gazebo' / 'config' / 'sim_scenes'
 
 
 def _share(package, *parts):
@@ -134,7 +145,7 @@ def _overrides(values: dict) -> list:
 
 
 class Stack:
-    """The screen arm, teleop and the supervisor, spun on a thread of their own."""
+    """The screen arm, teleop, the supervisor and the twin, spun on a thread of their own."""
 
     def __init__(self, tool: str, config_home):
         from arm_teleop.cartesian_teleop import CartesianTeleop
@@ -154,6 +165,35 @@ class Stack:
             self.nodes.append(self.gripper)
         self.supervisor = LiteSupervisor(self.arm.controller_states)
         self.nodes.append(self.supervisor)
+        # The twin: the open mission's scene, and the SIMULATION views drawn.
+        from station_lite.scene_player import ScenePlayer
+        from station_lite.sim_cameras import SimCameras
+        self.scene = ScenePlayer(twin_description(tool), park_tool(tool), scene_dir())
+        self.sim_cameras = SimCameras(self.scene, twin_description(tool),
+                                      _share('arm_description', 'config', 'enclosure.yaml'))
+        # And what twin.launch.xml runs beside twin_scene, unchanged: the
+        # scene's things on /objects (sim_objects), for assisted mode and the
+        # ARM VIEW's objects, and each view's outlines (sim_view_objects).
+        from sim_objects import SimObjects
+        from sim_view_objects import SimViewObjects
+        from station_lite.ros import core as ros_core
+        self.sim_objects = SimObjects()
+        ros_core.set_parameters('sim_view_objects', {'robot_description': twin_description(tool)})
+        self.sim_view_objects = SimViewObjects()
+        self.nodes += [self.scene, self.sim_cameras, self.sim_objects, self.sim_view_objects]
+        # The ARM VIEW's source (arm_view.py), and the enclosure's markers it
+        # draws: robot.launch.xml's `enclosure` node, with enclosure.yaml's
+        # section for it, as `<param from=...>` gives it.
+        from arm_teleop.enclosure_markers import EnclosureMarkers
+        from station_lite.arm_view import ViewConfig, ViewSource
+        enclosure_file = _share('arm_description', 'config', 'enclosure.yaml')
+        # It takes no parameter_overrides: given by node name, as a launch does.
+        from station_lite.ros import core
+        core.set_parameters('enclosure', params.read_file(enclosure_file, 'enclosure'))
+        self.enclosure = EnclosureMarkers()
+        self.view_source = ViewSource(ViewConfig(_share('arm_description', 'rviz',
+                                                        'station_arm.rviz')))
+        self.nodes += [self.enclosure, self.view_source]
         self._executor = SingleThreadedExecutor()
         for node in self.nodes:
             self._executor.add_node(node)

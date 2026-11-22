@@ -20,6 +20,12 @@ socket the process has open and which kind, and every child process; and
 as it ends, its resident memory and the most it held (VmRSS, VmHWM). After
 it closes, the folders it may write in are listed by the test.
 
+Two settings, from the environment: LITE_MISSION opens that mission once
+the splash lifts, as a tap on it in the mission list does (`start_mission`),
+and LITE_GRAB names a folder to save both windows into as they end
+(`QWidget.grab`). With a mission that has a scene, the report says what
+Lite's twin drew.
+
 How late the window's own timers ran while teleop flew is measured too: a
 20 ms timer's gaps, the GUI thread's share of the one process, apart while
 teleop is free and while it is held at a wall (`blocked`), where its ticks
@@ -46,6 +52,8 @@ from station_lite import stack as lite_stack  # noqa: E402
 
 PUSH_S = float(sys.argv[1]) if len(sys.argv) > 1 else 3.0
 CONTROL = sys.argv[2] if len(sys.argv) > 2 else None
+MISSION = os.environ.get('LITE_MISSION')
+GRAB = os.environ.get('LITE_GRAB')
 GIVE_UP_S = 60.0
 report = {'events': []}
 kept = {}
@@ -145,17 +153,16 @@ def probe(qt_app):
         if state['phase'] == 'waiting':
             if ready() and panel is not None and panel.mode and panel.widgets:
                 note(f'ready, mode {panel.mode}')
+                if MISSION:
+                    from arm_station.missions.store import data_root, MissionStore
+                    mission = MissionStore(data_root()).load(MISSION)
+                    kept['shell'].ops_view.mission_panel.start_mission(mission)
+                    note(f'opened {MISSION}')
                 report['before'] = joints()
-                if CONTROL is None:
-                    pushed = [w for w in panel.widgets
-                              if w.control.kind == sch.KIND_JOYSTICK][0]
-                else:
-                    pushed = [w for w in panel.widgets if w.control.label == CONTROL][0]
+                pushed = control(panel)
                 report['pushed'] = [pushed.control.label, list(pushed.control.semantics)]
-                stick = pushed.control.kind == sch.KIND_JOYSTICK
-                state['let_go'] = ((lambda: pushed.set_value(0.0, 0.0)) if stick
-                                   else (lambda: pushed.set_value(0.0)))
-                pushed.set_value(0.0, 1.0) if stick else pushed.set_value(1.0)
+                state['label'] = pushed.control.label
+                hold(pushed, 1.0)
                 state['phase'] = 'pushing'
                 state['until'] = now + PUSH_S
                 state['mid'] = now + PUSH_S / 2
@@ -164,17 +171,34 @@ def probe(qt_app):
                 qt_app.quit()
                 return
         elif state['phase'] == 'pushing':
+            # Found again each time: a change of mode builds the panel anew.
+            now_widget = control(panel, state['label'])
+            if now_widget is not None:
+                hold(now_widget, 1.0)
             if 'sockets' not in report and now >= state['mid']:
                 report['sockets'] = sockets()
                 report['children'] = children()
                 report['heard_joy'] = kept['stack'].supervisor._last_joy is not None
             if now >= state['until']:
-                state['let_go']()
+                if now_widget is not None:
+                    hold(now_widget, 0.0)
+                report['mode_at_end'] = panel.mode
                 note('let go')
                 state['phase'] = 'settling'
                 state['until'] = now + 0.5
         elif state['phase'] == 'settling' and now >= state['until']:
             report['after'] = joints()
+            stack = kept['stack']
+            world = stack.scene.world
+            report['twin'] = {
+                'scene': world.scene.name if world is not None else None,
+                'running': stack.sim_cameras.running,
+                'watched': stack.sim_cameras.watched(),
+                'pictures': stack.sim_cameras.drawn,
+                'drawing_s': round(stack.sim_cameras.draw_s, 3)}
+            if GRAB:
+                for i, window in enumerate(kept['shell'].windows):
+                    window.grab().save(f'{GRAB}/window_{i}.png')
             report['memory_kb'] = {
                 line.split(':')[0]: int(line.split()[1])
                 for line in Path('/proc/self/status').read_text().splitlines()
@@ -191,6 +215,19 @@ def probe(qt_app):
             qt_app.quit()
             return
         QTimer.singleShot(50, step)
+
+    def control(panel, label=None):
+        if label is None and CONTROL is None:
+            found = [w for w in panel.widgets if w.control.kind == sch.KIND_JOYSTICK]
+        else:
+            found = [w for w in panel.widgets if w.control.label == (label or CONTROL)]
+        return found[0] if found else None
+
+    def hold(widget, value):
+        if widget.control.kind == sch.KIND_JOYSTICK:
+            widget.set_value(0.0, value)
+        else:
+            widget.set_value(value)
 
     QTimer.singleShot(0, step)
 

@@ -43,6 +43,21 @@ def choose_tool(config_home) -> str:
     return tool
 
 
+def stand_in_for_gazebo_and_rviz(station_app, stack) -> None:
+    """Hand the station's GUI Lite's drawn ARM VIEW and twin, in RViz's and Gazebo's places.
+
+    The station's code is unchanged: these are the names it looks up as it
+    builds the window (ui/views.py builds `EmbeddedRvizView()`, station_app
+    `SimTwin()` and asks `twin_available()`), each given Lite's own.
+    """
+    from arm_station.ui import views
+    from station_lite import arm_view
+    from station_lite import twin as lite_twin
+    views.EmbeddedRvizView = lambda: arm_view.DrawnArmView(stack.view_source)
+    station_app.SimTwin = lambda: lite_twin.LiteTwin(stack.sim_cameras)
+    station_app.twin_available = lite_twin.available
+
+
 def main(argv=None) -> int:
     home = lite_home.lite_home()
     os.environ.update(lite_home.station_environment(home))
@@ -54,6 +69,7 @@ def main(argv=None) -> int:
     config_home = os.environ['XDG_CONFIG_HOME']
     rclpy.init()
     stack = lite_stack.Stack(choose_tool(config_home), config_home)
+    stand_in_for_gazebo_and_rviz(station_app, stack)
     stack.start()
     try:
         return station_app.main(list(sys.argv[1:] if argv is None else argv))
