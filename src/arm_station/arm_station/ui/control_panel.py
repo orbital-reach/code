@@ -33,7 +33,12 @@ past the panel's 299 px, measured offscreen at the station's 1260 x 350
 (2026-11-05), and a scroll bar came on. Their words follow the tool on the arm
 (`set_tool`, from /station/arm/tool): Open and Close for the gripper,
 Magnet off and Magnet on, Pause scan and Record scan; and CLOSE is lit from
-the state its tool names (`set_state`: magnet_on, lidar_recording).
+the state its tool names (`set_state`: magnet_on, lidar_recording). With a
+gripper fitted, OPEN or CLOSE is lit while gripper_teleop moves the jaws
+that way, whatever moved them: these buttons, a gamepad, the physical
+panel, assisted mode or PARK (`set_gripper`, from /arm_teleop/gripper_state;
+the user, 2026-11-21, for jaws already round something, where closing more
+shows little or nothing).
 
 **Laid out like a game controller** (2026-10-20, the operator found the old
 one "like all the buttons were just dumped in the panel"). The sticks and
@@ -175,6 +180,15 @@ SPEED_SEMANTICS = {
     'normal': 'speed_normal',
     'fast': 'speed_fast',
     'fastest': 'speed_fastest',
+}
+
+# What gripper_teleop says it is doing (/arm_teleop/gripper_state), against
+# the state each word lights: OPEN's and CLOSE's while a gripper is fitted
+# (default.yaml's tool_lit_by). Keys are gripper_teleop's GRIPPER_* words;
+# test_control_panel.py holds them against it.
+GRIPPER_LIT = {
+    'OPENING': 'gripper_opening',
+    'CLOSING': 'gripper_closing',
 }
 
 # Every family of choice buttons the arm reports on. Each choice row is lit
@@ -644,6 +658,11 @@ class ControlPanel(QFrame):
         """The arm reported its speed. Unknown words light nothing."""
         self._choose(SPEED_SEMANTICS.values(), SPEED_SEMANTICS.get(level))
 
+    def set_gripper(self, state) -> None:
+        """gripper_teleop said what it is doing. Unknown words light nothing."""
+        for word, semantic in GRIPPER_LIT.items():
+            self.set_state(semantic, state == word)
+
     def set_joint_palette(self, palette) -> None:
         """Colors for the joint buttons, from `joints.load_palette`."""
         self._joint_palette = list(palette) if palette else None
@@ -683,6 +702,11 @@ class ControlPanel(QFrame):
         """
         previous, self._arm_power = self._arm_power, state
         live = previous is not None
+        if state in arm_power.BUSY:
+            # Every stack swap is under a BUSY report, and stops the
+            # gripper_teleop that was lighting OPEN or CLOSE wherever it was.
+            # The next one says IDLE as it starts; this covers the gap.
+            self.set_gripper(None)
         if state == arm_power.ON_PARKED:
             asked = (live and previous == arm_power.CONNECTING
                      and self._arm_power_wanted is True

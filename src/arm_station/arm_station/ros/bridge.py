@@ -206,6 +206,9 @@ class StationBridge(QObject):
     # lidar's cloud is recording: what lights CLOSE for each (D-059).
     magnet_changed = pyqtSignal(bool)
     lidar_recording_changed = pyqtSignal(bool)
+    # What gripper_teleop is doing to the jaws, OPENING, CLOSING or IDLE
+    # (/arm_teleop/gripper_state): what lights OPEN and CLOSE for a gripper.
+    gripper_state_changed = pyqtSignal(str)
     # (axes, buttons) from the gamepad's reader (D-027). Raw: what each
     # index means is the gamepad layout's business, not the bridge's.
     gamepad_received = pyqtSignal(list, list)
@@ -363,6 +366,11 @@ class StationBridge(QObject):
         self._node.create_subscription(
             Bool, '/lidar/cloud/recording',
             lambda msg: self.lidar_recording_changed.emit(bool(msg.data)),
+            LATCHED)
+        # Latched by gripper_teleop, which says IDLE as it starts.
+        self._node.create_subscription(
+            String, '/arm_teleop/gripper_state',
+            lambda msg: self.gripper_state_changed.emit(str(msg.data)),
             LATCHED)
 
         # The gamepad, as game_controller_node reads it - on its own topic,

@@ -888,6 +888,75 @@ def test_close_is_lit_by_its_tools_own_state(panel):
     assert closed.lit
 
 
+# The tools gripper_teleop runs with, so the ones whose OPEN and CLOSE it lights.
+GRIPPER_TOOLS = ('flexible_gripper', 'adaptive_gripper')
+
+
+def test_with_a_gripper_open_and_close_are_lit_while_its_jaws_are_moved(panel):
+    """From gripper_teleop's word, whatever moved them; never from a press."""
+    opened, closed = holds_of(panel)
+    for tool in GRIPPER_TOOLS:
+        panel.set_tool(tool)
+        closed.pressed.emit()
+        assert not closed.lit, 'lit by the press'
+        closed.released.emit()
+        panel.set_gripper('CLOSING')
+        assert closed.lit and not opened.lit, tool
+        panel.set_gripper('OPENING')
+        assert opened.lit and not closed.lit, tool
+        panel.set_gripper('IDLE')
+        assert not opened.lit and not closed.lit, tool
+        panel.set_gripper('CLOSING')
+        panel.set_gripper('SQUEEZING')
+        assert not opened.lit and not closed.lit, 'an unknown word lit something'
+    # The light follows a relayout, as the magnet's does.
+    panel.set_gripper('CLOSING')
+    panel.set_mode('HEAD')
+    assert [w.lit for w in holds_of(panel)] == [False, True]
+
+
+def test_the_gripper_lights_no_other_tools_buttons(panel):
+    panel.set_gripper('CLOSING')
+    for tool in TOOLS:
+        panel.set_tool(tool)
+        lit = [w.lit for w in holds_of(panel)]
+        assert lit == ([False, True] if tool in GRIPPER_TOOLS
+                       else [False, False]), (tool, lit)
+
+
+def test_the_gripper_words_are_gripper_teleops_and_the_tools_are_tools(scheme):
+    """GRIPPER_LIT against gripper_teleop, and the scheme's tool words against tool.py."""
+    from arm_teleop import gripper_teleop as gt
+    from arm_station.power import tool
+    assert set(cp.GRIPPER_LIT) == {gt.GRIPPER_OPENING, gt.GRIPPER_CLOSING}
+    assert set(gt.GRIPPER_STATES) - set(cp.GRIPPER_LIT) == {gt.GRIPPER_IDLE}
+    assert set(GRIPPER_TOOLS) <= set(tool.TOOLS)
+    lit_by = {}
+    for control in scheme.modes['CARTESIAN']:
+        if control.kind == sch.KIND_HOLD:
+            lit_by[control.value] = {
+                t: control.lit_for(t) for t in GRIPPER_TOOLS}
+    assert lit_by == {
+        1.0: dict.fromkeys(GRIPPER_TOOLS, cp.GRIPPER_LIT[gt.GRIPPER_OPENING]),
+        -1.0: dict.fromkeys(GRIPPER_TOOLS, cp.GRIPPER_LIT[gt.GRIPPER_CLOSING]),
+    }
+
+
+def test_a_stack_swap_puts_the_gripper_lights_out(panel):
+    """The gripper_teleop that lit them is stopped wherever it was."""
+    from arm_station.power import arm_sequence as ap
+    panel.set_tool('flexible_gripper')
+    _, closed = holds_of(panel)
+    panel.set_arm_power(ap.OFF)
+    panel.set_gripper('CLOSING')
+    panel.set_arm_power(ap.ON_SCREEN)
+    assert closed.lit, 'a report that swaps nothing put it out'
+    for state in sorted(ap.BUSY):
+        panel.set_gripper('CLOSING')
+        panel.set_arm_power(state)
+        assert not closed.lit, state
+
+
 def test_every_word_fits_its_button_lit_or_not(on_screen, qapp):
     """Lit is bold; "Record scan" lit measured 118 px of HOLD_WIDTH's 124."""
     from arm_station.ui.control_panel import HOLD_WIDTH
@@ -897,7 +966,31 @@ def test_every_word_fits_its_button_lit_or_not(on_screen, qapp):
         for lit in (False, True):
             on_screen.set_state('magnet_on', lit)
             on_screen.set_state('lidar_recording', lit)
+            on_screen.set_state('gripper_opening', lit)
+            on_screen.set_state('gripper_closing', lit)
             settle(qapp)
             for widget in holds_of(on_screen):
                 assert widget.sizeHint().width() <= HOLD_WIDTH, (
                     tool, lit, widget.text(), widget.sizeHint().width())
+
+
+def test_held_close_is_filled_while_closing_and_not_after(on_screen, qapp):
+    """
+    The user's case, held on the screen: the fill is the lit look alone.
+
+    A held button used to be filled the same as a lit one, so CLOSE held
+    looked the same whether the jaws were still being closed or had gone
+    as far as they would (#0e7490 both, rendered 2026-11-21).
+    """
+    on_screen.set_tool('flexible_gripper')
+    _, closed = holds_of(on_screen)
+    closed.setDown(True)
+    fills = {}
+    for word in ('CLOSING', 'IDLE'):
+        on_screen.set_gripper(word)
+        settle(qapp)
+        assert closed.isDown() and closed.lit == (word == 'CLOSING')
+        image = closed.grab().toImage()
+        fills[word] = image.pixelColor(10, image.height() // 2).name()
+    closed.setDown(False)
+    assert fills['CLOSING'] != fills['IDLE'], fills

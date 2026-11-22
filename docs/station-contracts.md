@@ -403,6 +403,7 @@ Held up by `arm_teleop/test/test_set_topics.py`.
 | `/arm_teleop/park_result` | `std_msgs/String` | **published by** `cartesian_teleop`, volatile: what a `set_park` came to, one word from `PARK_RESULTS` (`SET`, `NO_STORE`, `MOVING`, `NO_POSITION`, `NO_HOME`, `OUTSIDE_LIMITS`, `PATH_TOO_LOW`, `NOT_SAVED`). `arm_power` re-reads its park pose on `SET` |
 | `/arm_teleop/set_home` | `std_msgs/Empty` | SET HOME (D-044): a **request**, volatile, never latched, as `set_park` is. Make where the arm is now HOME's pose for what is fitted; answered on `/arm_teleop/home_result` |
 | `/arm_teleop/home_result` | `std_msgs/String` | **published by** `cartesian_teleop`, volatile: what a `set_home` came to, one word from `HOME_RESULTS` (`SET`, `NO_STORE`, `MOVING`, `NO_POSITION`, `OUTSIDE_LIMITS`, `OUTSIDE_WALLS`, `PATH_TOO_LOW`, `NOT_SAVED`). Nothing else listens: `arm_power` never uses HOME |
+| `/arm_teleop/gripper_state` | `std_msgs/String` | **published by** `gripper_teleop`, transient-local: what it is doing to the jaws' command, one word from `GRIPPER_STATES` (`OPENING`, `CLOSING`, `IDLE`), sent when it changes, and `IDLE` as it starts. The command, not the jaws: CLOSE held on jaws already round something says `CLOSING` until the command reaches closed, then `IDLE`. The station lights OPEN or CLOSE from it while a gripper is fitted, and puts both out while `/station/arm/power` is BUSY (2026-11-21) |
 
 **ARM POSES** (D-044) is one menu in the ARM VIEW, shown while
 `/station/arm/power` is `ON` or `ON_PARKED`: GO HOME, GO TO REST POSE, then

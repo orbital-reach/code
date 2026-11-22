@@ -13,7 +13,9 @@ from ament_index_python.packages import get_package_share_directory
 from arm_teleop.cartesian_teleop import (JOINT_LIMIT_MARGIN, JOINT_SPEED_HEADROOM,
                                          TICK_RATE_HZ)
 from arm_teleop.gripper_teleop import (AXIS_GRIPPER, BUTTON_GRIPPER_TOGGLE,
-                                       gripper_joint_limits, GripperTeleop)
+                                       GRIPPER_CLOSING, GRIPPER_IDLE,
+                                       gripper_joint_limits, GRIPPER_OPENING,
+                                       GRIPPER_STATE_TOPIC, GripperTeleop)
 import pytest
 import rclpy
 from rclpy.duration import Duration
@@ -455,3 +457,149 @@ def test_the_operators_own_controls_cancel_the_answer(gripper):
     _rest(gripper)
     gripper.run(_settle_ticks() + 1)
     assert len(answers) == 1
+
+
+# --- what it says it is doing (GRIPPER_STATE_TOPIC, 2026-11-21) ------------
+
+def _states(gripper):
+    """Every word the node publishes from now on."""
+    words = []
+    gripper.node.state_pub.publish = lambda msg: words.append(msg.data)
+    return words
+
+
+def _squeeze(gripper, at, ticks):
+    """Hold CLOSE for `ticks` ticks with the jaws read at `at` throughout."""
+    for _ in range(ticks):
+        gripper.joy(axis=-1.0)
+        gripper.feedback(at)
+        gripper.node._tick()
+
+
+def test_it_starts_idle_on_a_latched_topic(gripper):
+    """IDLE at once, so a restarted node puts out the old one's light."""
+    from rclpy.qos import DurabilityPolicy
+    pub = gripper.node.state_pub
+    assert gripper.node.state == GRIPPER_IDLE
+    assert pub.topic_name == GRIPPER_STATE_TOPIC
+    assert pub.qos_profile.durability == DurabilityPolicy.TRANSIENT_LOCAL
+    assert pub.qos_profile.depth == 1
+
+
+def test_a_toggle_says_closing_all_the_way_then_idle(gripper):
+    """One word per change: no flicker over a whole stroke."""
+    words = _states(gripper)
+    gripper.press()
+    assert len(gripper.settle()) > 5         # a stroke of many ticks
+    assert words == [GRIPPER_CLOSING]
+    gripper.run(1)
+    assert words == [GRIPPER_CLOSING, GRIPPER_IDLE]
+    gripper.press()
+    gripper.settle()
+    gripper.run(1)
+    assert words[2:] == [GRIPPER_OPENING, GRIPPER_IDLE]
+
+
+def test_jaws_stopped_on_something_say_closing_while_the_hold_squeezes(gripper):
+    """
+    The user's case: jaws round a block do not move, and the command does.
+
+    CLOSING for as long as the command travels, though every reading puts
+    the jaws where they stopped; IDLE once it is at closed, and holding on
+    there sends nothing more.
+    """
+    node = gripper.node
+    block = (node.closed + node.open) / 2.0
+    gripper.feedback(block)
+    words = _states(gripper)
+    for ticks in range(1, 500):
+        _squeeze(gripper, block, 1)
+        if node.g_cmd == node.closed:
+            break
+    else:
+        raise AssertionError('the command never reached closed')
+    assert ticks > 5, ticks
+    assert node.g_meas == block
+    assert words == [GRIPPER_CLOSING]
+    count = len(gripper.sent)
+    _squeeze(gripper, block, 20)
+    assert words == [GRIPPER_CLOSING, GRIPPER_IDLE]
+    assert len(gripper.sent) == count, 'held on at closed, it sent more'
+
+
+def test_whatever_moves_them_says_so(gripper):
+    """Assisted mode's open and close and PARK's close, as the toggle."""
+    from arm_teleop.assist import GRIP_CLOSE, GRIP_OPEN
+    words = _states(gripper)
+    _command(gripper, GRIP_CLOSE)
+    gripper.settle()
+    gripper.run(1)
+    _command(gripper, GRIP_OPEN)
+    gripper.settle()
+    gripper.run(1)
+    _rest(gripper)
+    gripper.settle()
+    gripper.run(1)
+    assert words == [GRIPPER_CLOSING, GRIPPER_IDLE, GRIPPER_OPENING,
+                     GRIPPER_IDLE, GRIPPER_CLOSING, GRIPPER_IDLE]
+
+
+def test_a_hold_says_which_way_and_letting_go_says_idle(gripper):
+    words = _states(gripper)
+    gripper.run(5, axis=-0.5)
+    gripper.run(5, axis=0.5)
+    gripper.run(1)
+    assert words == [GRIPPER_CLOSING, GRIPPER_OPENING, GRIPPER_IDLE]
+
+
+def test_a_halt_mid_stroke_says_idle_on_the_next_tick(gripper):
+    words = _states(gripper)
+    gripper.press()
+    gripper.run(5)
+    gripper.node._on_halted(Bool(data=True))
+    gripper.run(1)
+    assert words == [GRIPPER_CLOSING, GRIPPER_IDLE]
+
+
+def test_stale_joint_states_say_idle(gripper):
+    """Nothing is sent then, so nothing is moving the jaws."""
+    words = _states(gripper)
+    gripper.press()
+    gripper.run(5)
+    _age(gripper.node, 'last_js_time', 1.0)
+    gripper.node._tick()
+    assert words == [GRIPPER_CLOSING, GRIPPER_IDLE]
+
+
+def test_opening_from_jaws_read_past_closed_says_opening(gripper):
+    """By the direction: from below closed, opening goes TOWARD closed first."""
+    node = gripper.node
+    past = node.closed - 0.05
+    assert node.max_step < 0.05, node.max_step     # the first tick stays below
+    gripper.feedback(past)
+    gripper.press()
+    words = _states(gripper)
+    gripper.run(1)
+    assert node.goal == node.open
+    assert past < node.g_cmd < node.closed, node.g_cmd
+    assert words == [GRIPPER_OPENING]
+
+
+def test_a_hold_from_a_stale_command_says_the_holds_way_at_once(gripper):
+    """
+    The hold starts from where the jaws ARE (_reseed), not from the command.
+
+    With the command left at open and the jaws read halfway, holding OPEN
+    opens from halfway: its first word is OPENING, though the command is
+    lower than it was.
+    """
+    node = gripper.node
+    halfway = (node.closed + node.open) / 2.0
+    assert node.g_cmd > halfway + node.max_step, node.g_cmd
+    gripper.feedback(halfway)
+    words = _states(gripper)
+    gripper.joy(axis=1.0)
+    gripper.feedback(halfway)
+    node._tick()
+    assert node.g_cmd == pytest.approx(halfway + node.max_step)
+    assert words == [GRIPPER_OPENING]
