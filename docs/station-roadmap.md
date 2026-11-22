@@ -3549,8 +3549,8 @@ the lessons are in `docs/station-lite.md`; the code is in `lite/`, and
 - [x] 1. The stand-ins, on the OptiPlex: `rclpy` and the messages, a numpy
       PyKDL, the screen arm. Done when the station's GUI flies the arm
       with no ROS on the path. Done 2026-11-21, on this Linux machine
-- [ ] 2. The drawn ARM VIEW and scenes. Done when Block Tower Training can
-      be finished
+- [x] 2. The drawn ARM VIEW and scenes. Done when Block Tower Training can
+      be finished. Done 2026-11-22, through the GUI in assisted mode
 - [ ] 3. The laptop layout, and hardware-only controls hidden
 - [ ] 4. Windows: sound, paths, packaging, a run in a small virtual machine
 - [ ] 5. The IT package, and a school laptop when one can be had
@@ -3571,6 +3571,17 @@ and read by the real rcl (`test_launch_params.py`). 94 passed in
 Flying freely, a teleop tick costs about 5 ms of its 20 in Lite; held
 against a wall, 94-125 ms (16.6-22.6 ms on ROS), and the window still
 keeps time. Open, the user's: which PyKDL Lite ships (s7).
+
+**Step 2's evidence** (2026-11-22, `docs/station-lite.md` s6 and s7): the
+SIMULATION views and the ARM VIEW drawn with QPainter, handed to the
+station's GUI in Gazebo's and RViz's places with its code unchanged; the
+scene played by `sim_scenes.py`'s rules, with arm_gazebo's `sim_objects.py`
+and `sim_view_objects.py` running unchanged. `lite/tests/test_tower_runs.py`
+finishes Block Tower Training through the GUI in assisted mode: 1 passed in
+99.9 s. Lite used three quarters of one core over a 100 s run. Open: the
+window's timers run late with a mission open; a mission's first leg is
+planned before its things are on /objects (also expected on the station,
+not looked at there).
 
 ## One window on each monitor · `BUILT 2026-11-16`, opened from the icon
 

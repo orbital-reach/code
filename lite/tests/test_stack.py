@@ -5,6 +5,8 @@ The parameters themselves are held against the real launch file and the real
 rcl in lite/tests_against_real/test_launch_params.py; here, the rules.
 """
 
+from pathlib import Path
+
 import pytest
 
 from station_lite import paths, stack
@@ -77,3 +79,27 @@ def test_lites_home_is_its_own():
     env = home.station_environment(home.Path('/h'))
     assert set(env) == {'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'ARM_STATION_DATA'}
     assert all(v.startswith('/h') for v in env.values())
+
+
+# Names rclpy's Node keeps for itself (and Lite's stand-in for it). A node
+# that sets one breaks the Node under it: on 2026-11-22 sim_cameras.py set
+# `self._clock`, and every tick failed at get_clock() (station-lite.md s9).
+NODE_OWN = ('_clock', '_logger', '_parameters', '_timers', '_publishers', '_subscriptions',
+            '_name', '_alive', '_overrides', '_on_set', '_context', '_executor', '_guards',
+            '_clients', '_services', '_waitables', '_parameter_overrides', '_descriptors',
+            '_node', '_handle')
+
+
+def test_no_lite_node_takes_a_name_its_node_keeps():
+    import re
+    from station_lite import ros
+    lite = Path(ros.__file__).resolve().parents[1]
+    clash = []
+    for path in sorted(lite.glob('*.py')):
+        text = path.read_text()
+        if 'Node)' not in text:
+            continue
+        for name in re.findall(r'self\.(_[a-z_]+) = ', text):
+            if name in NODE_OWN:
+                clash.append(f'{path.name}: self.{name}')
+    assert not clash, clash

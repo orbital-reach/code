@@ -1,10 +1,13 @@
 # Station Lite: the station on school laptops, all simulated
 
 > **STATUS: FORWARD-LOOKING INTENT, except sections 6 and 9, which are
-> EMPIRICAL (2026-11-12 to 2026-11-21, the OptiPlex).** Designed with the
+> EMPIRICAL (2026-11-12 to 2026-11-22, the OptiPlex).** Designed with the
 > user on 2026-11-12 (D-069). **Step 1 is done (2026-11-21):** `python3
 > lite/run_lite.py` runs the station's own GUI, flying the screen arm, with
-> no ROS on the path, on this Linux machine. Nothing has run on Windows,
+> no ROS on the path, on this Linux machine. **Step 2 is done
+> (2026-11-22):** the SIMULATION views and the ARM VIEW are drawn without
+> a graphics card, and Block Tower Training was finished through the GUI.
+> Nothing has run on Windows,
 > and no school laptop has been seen. Section 7 says what is built; when a
 > step has been run, say so there and in this banner, with the date and
 > what was seen.
@@ -357,6 +360,33 @@ gripper, and no drawn ARM VIEW yet).
 **Not measured:** the station GUI's own memory as the station runs it,
 with RViz.
 
+**Step 2: the twin and the ARM VIEW drawn** (2026-11-22, the OptiPlex, load
+average under 1 unless said):
+
+- **The meshes**, reduced by `lite/tools/reduce_meshes.py`: 17 files, from
+  about 97,000 triangles for the arm alone to 4,135 in all, 92 KB. The
+  adaptive gripper's arm is about 3,200 of them.
+- **A simulated camera's picture** (320x240, Block Tower Training's scene,
+  5,263 triangles in it, 27 items): 21.2 ms with a new QPolygonF, three
+  QPointFs and a QColor for each triangle, 10.4 ms with one triangle
+  reused through numpy, colours cached, and see-through faces culled (ten
+  pictures each, one run). On their own, the two loops cost 4.62 and 1.84
+  us a triangle (2,500 small random triangles).
+- **Block Tower Training through the GUI** (`lite/tests/tower_drive.py`,
+  offscreen): goal met in each of three runs. In the second, timed: 77.2 s
+  of CPU over 100.3 s, three quarters of one core for all of Lite, of
+  which drawing the twin's 1,706 pictures took 28.8 s, 16.9 ms each,
+  slower than alone while it shared the process. Each of the six steps
+  took 13.1-19.0 s. The third run was the test's: 1 passed in 99.9 s.
+- **The window's own timers with the mission open** (lite_drive.py, 12 s,
+  one run; its scene up and the six SIMULATION tiles watched, but the arm
+  did not move, so the twin drew 8 pictures and re-sent the rest; the
+  ARM VIEW, behind its closed drawer, does not redraw): gaps of median
+  20.4 ms, 95th percentile 46.6, worst 72.1, against 20.1, 20.9 and 46.6
+  with no scene (s6 above). Why later was not looked into.
+- **Memory**, as a run with the mission open ended: 128,492 kB resident at
+  most (VmHWM, one run).
+
 ## 7. Steps, and what is built
 
 Steps 1 to 3 need no Windows machine.
@@ -393,7 +423,30 @@ Steps 1 to 3 need no Windows machine.
    - *Run teleop in a second process*: measured not needed for the window's
      sake (s6, "The window while teleop is slow").
 2. **The drawn ARM VIEW and scenes, on the OptiPlex.** Done when Block
-   Tower Training can be finished. *Not started.*
+   Tower Training can be finished. *Done, 2026-11-22: finished through the
+   GUI in assisted mode, the tower red, green, blue on the pad and the goal
+   met (`lite/tests/test_tower_runs.py`, LITE_SLOW=1; s6). Built:*
+
+   - *The twin's own descriptions, per tool (`expand_urdf.py`, through
+     arm_gazebo's `twin_description.py`), and the meshes reduced
+     (`reduce_meshes.py`).*
+   - *`view3d.py`, the painter-drawn 3D; `robot_view.py`, the arm from a
+     description and joints; `scene_view.py`, the twin's world.*
+   - *`scene_player.py`, twin_scene.py's job: the scene played by
+     `sim_scenes.py`'s rules, its state sent by twin_scene's own
+     `_send_state`; arm_gazebo's `sim_objects.py` and `sim_view_objects.py`
+     run unchanged on it, so `/objects` (assisted mode, the ARM VIEW's
+     objects) and each view's outlines are there.*
+   - *`sim_cameras.py`, the SIMULATION views on `/cameras/sim_*`: only the
+     watched ones, at most two a tick, a still one re-sent every 0.5 s.*
+   - *`arm_view.py`, the ARM VIEW as station_arm.rviz says: its Orbit view,
+     the RobotModel, every enabled MarkerArray topic with its own QoS.*
+   - *`twin.py`; and the station's own `enclosure_markers` in the stack.*
+
+   *Not drawn yet: line markers (the joint highlight in JOINT_EDIT) and
+   mesh markers; the flashlight; block code's edits to the scene. Open: the
+   window's timers run late with a mission open (s6); the first leg of a
+   mission is planned before its things are on /objects (s9).*
 3. **The laptop layout,** and the hardware-only controls hidden. *Not
    started.*
 4. **Windows.** Sound, file paths, packaging, and a run in a small Windows
@@ -464,6 +517,19 @@ it. The station's packages are imported from `src/`, not copied.
   env -i HOME="$HOME" PATH=/usr/bin:/bin QT_QPA_PLATFORM=offscreen python3 -m pytest lite/tests
   env -i HOME="$HOME" PATH=/usr/bin:/bin python3 -m pytest lite/tests_against_real
   ```
+
+- `lite/data/meshes/` holds the reduced meshes (`lite/tools/reduce_meshes.py`,
+  `--check` like expand_urdf), and `lite/data/urdf/twin_<tool>.urdf` the
+  twin's descriptions.
+- The twin and the ARM VIEW: `station_lite/view3d.py` (drawing),
+  `robot_view.py`, `scene_view.py`, `scene_player.py`, `sim_cameras.py`,
+  `arm_view.py` and `twin.py`. `app.stand_in_for_gazebo_and_rviz` hands the
+  station's GUI the last two in the places it looks them up: no change to
+  the station's code. `run_lite.py` puts `src/arm_gazebo/scripts` on the
+  path, for `sim_scenes.py`, `twin_scene.py`, `sim_objects.py` and
+  `sim_view_objects.py`; the package finder still never finds arm_gazebo.
+- `lite/tests/tower_drive.py` finishes Block Tower Training through the
+  GUI; `lite/tests/tower.py` builds the tower through the scene alone.
 
 `.gitignore` ignores any folder named `build`, `bin` or `lib`, at any
 depth: do not name one so under `lite/`.
@@ -652,3 +718,65 @@ name. Probes go in a scratch file.
 writes each node's `<param>`s to `/tmp/launch_params_*`, and they stay: 38
 after three runs. `launch_params_dump.py` deletes the ones it made, and its
 test checks that none it made are left.
+
+### 2026-11-22, the twin and the ARM VIEW drawn
+
+**Collada's up axis, asked of the files.** Six of the arm's seven meshes
+say Y_UP. Whether RViz turns them was not remembered with confidence, so
+the files were asked instead: read as written, each link's bounding box
+fits its collision shape (link1 87 mm tall against a collision box of 88);
+read as Y-up, none does. The first picture, joined end to end, agreed.
+
+**My box was wound inward**, all 108 triangles, and back-face culling would
+have drawn every box from inside. A check of each shape's normals against
+its centre, run before anything drew one, said so; it is a test now.
+
+**A node's private name was rclpy's.** The cameras node kept its timing
+function as `self._clock`, which is where rclpy's Node keeps its clock, and
+every tick failed at `get_clock()`: the report said 0 pictures. A test now
+looks through Lite's own nodes for any `self._<name> =` of rclpy's Node's
+or the stand-in's (test_stack.py).
+
+**The station's tiles have a contract.** Sending only `camera_info` while a
+view was still, to save drawing, made every tile say WAITING: the station
+calls pictures that stop while info comes "a rendering problem"
+(cameras/registry.py, `is_stalled`, 1.5 s). The last picture is sent again
+instead, every 0.5 s, which costs no drawing. Found by looking at the
+window, grabbed.
+
+**Assisted mode only goes over a waypoint.** The first GUI run arrived at
+all six and picked nothing up: the station offers GO TO, which hovers, and
+"the child picks up and puts down by hand" (docs/assisted-mode.md s11).
+Found in that doc after the run, not before it.
+
+**The plan comes before the things, and stays unplanned.** Opening the
+mission sends its plan; teleop plans the first leg at once, before the
+scene is up, finds `red_block` nowhere and says so. When the things arrive
+on /objects it says again what can be reached, but plans the leg only on
+NEXT, PREVIOUS or a move: a push forward with the arm unmoved does nothing
+(cartesian_teleop `_tick_assist`, `_moved_since_planned`). In Lite the
+scene is up 58 ms later. On the station the twin's Gazebo has to start
+first, so the same order is expected there, but it has not been looked at
+on the station, and teleop is not changed for it. tower_drive.py presses
+Next and then Previous, as a child shown "cannot get to red_block" would.
+
+**A drive kept pushing a widget no longer on the screen.** The first
+mission run chose its slider in HEAD mode; opening the mission switched to
+ASSIST and the panel was built anew, and the old slider's pushes went
+nowhere. The drive now finds its control by label at every step.
+
+**Python's objects, not Qt's painting, were the cost.** cProfile: of 25 ms
+a picture, `drawConvexPolygon` itself was 2.6 ms; building a QPolygonF,
+three QPointFs and a QColor for each triangle was most of the rest. One
+triangle reused through numpy, and colours cached, halved it (s6).
+
+**Two expectations of mine in tests, wrong.** That a FLOOR-layer box nearer
+the camera would show over a farther box: the layer is drawn first by
+definition, whatever its depth. And that sim_objects, made after the
+scene's state was sent, would hear it at the next tick with the clock
+standing still: twin_scene sends it again only when it changes or each
+second.
+
+**A count in a commit message, said of two runs, came from one.** "Two runs
+before it: 77.2 s of CPU" (only the second was timed). Amended before any
+push.
