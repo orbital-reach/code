@@ -635,6 +635,18 @@ QLabel#editorProblems {
 QScrollArea#controlScroll { background-color: transparent; border: none; }
 QScrollArea#controlScroll > QWidget > QWidget { background-color: transparent; }
 
+/* Beside STOP while the arm goes home or to rest by itself
+   (control_panel.AUTO_MOVE_WARNING). Amber: red is STOP's. */
+QLabel#autoMoveWarning {
+    color: $warn;
+    font-size: 16px;
+    font-weight: bold;
+    background-color: $panel_light;
+    border-left: 3px solid $warn;
+    border-radius: 3px;
+    padding: 8px 10px;
+}
+
 QLabel#controlCaption {
     color: $muted;
     font-size: 12px;

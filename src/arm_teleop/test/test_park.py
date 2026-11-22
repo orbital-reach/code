@@ -16,8 +16,9 @@ import pathlib
 
 from ament_index_python.packages import get_package_share_directory
 from arm_teleop.cartesian_teleop import (
-    BUTTON_HALT, BUTTON_JOINT_EDIT, BUTTON_PARK, CartesianTeleop, MODE_CARTESIAN,
-    MODE_JOINT_EDIT, MODE_PARK, NUM_AXES, SPEED_SHARES, SPEED_SLOW,
+    BUTTON_GO_HOME, BUTTON_HALT, BUTTON_JOINT_EDIT, BUTTON_PARK, CartesianTeleop,
+    MODE_CARTESIAN, MODE_HOME, MODE_JOINT_EDIT, MODE_PARK, NUM_AXES, SPEED_SHARES,
+    SPEED_SLOW,
 )
 import numpy as np
 import pytest
@@ -209,6 +210,25 @@ def test_halt_holds_park_where_it_is(arm):
     arm.run(30)
     assert len(arm.sent) == count
     assert arm.node.mode == MODE_PARK
+
+
+def test_halt_holds_home_where_it_is(arm):
+    """
+    The station's warning while the arm goes home says to press STOP.
+
+    (arm_station's control_panel.AUTO_MOVE_WARNING, 2026-11-21.) The PARK
+    test above holds it for PARK.
+    """
+    arm.press(BUTTON_GO_HOME)
+    arm.run(30)
+    assert arm.node.mode == MODE_HOME
+    assert arm.sent, 'HOME never started moving, so there was nothing to stop'
+    assert arm.node.q_cmd != pytest.approx(HOME), 'HOME was over before the halt'
+    arm.press(BUTTON_HALT)
+    count = len(arm.sent)
+    arm.run(30)
+    assert len(arm.sent) == count
+    assert arm.node.mode == MODE_HOME
 
 
 def test_joint_edit_ends_park(arm):
