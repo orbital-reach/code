@@ -122,7 +122,7 @@ the twin's views (`docs/assisted-mode.md` s8).
 | `/station/arm/screen_request` | `std_msgs/Bool` (true = fly the arm on the screen, false = the real arm) | reliable, depth 1, **volatile** | the GUI (D-028) |
 | `/station/arm/force_off` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (FORCE SHUT DOWN, D-051) |
 | `/station/arm/power` | `std_msgs/String` | transient-local, depth 1 | `arm_power` |
-| `/station/lidar/clear` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (CLEAR SCAN, in the ARM VIEW and, since D-054, on the cameras window's LIDAR side); `arm_lidar`'s `cloud_builder` answers by emptying `/lidar/cloud` |
+| `/station/lidar/clear` | `std_msgs/Empty` | reliable, depth 1, **volatile** | the GUI (CLEAR SCAN, in the ARM VIEW and, since D-054, on the cameras window's LIDAR side while a tile there draws the cloud, none since D-078); `arm_lidar`'s `cloud_builder` answers by emptying `/lidar/cloud` |
 | `/station/lidar/keep_sweeps` | `std_msgs/Int32` (how many sweeps the lidar's cloud remembers, 0 = every one) | **transient-local**, depth 1 | the GUI (SCAN OPTIONS, D-078); `arm_lidar`'s `cloud_builder` keeps only what its last n kept sweeps saw |
 | ~~`/station/lidar/step_mode`~~ | ~~`std_msgs/Bool`~~ | | **Retired 2026-10-31 (D-054).** Was the Step & scan box (D-031). Every scanning mode now keeps still scans only, so the GUI no longer publishes it and `cloud_builder` no longer listens |
 | `/station/arm/tool_request` | `std_msgs/String` (`flexible_gripper`, `lidar` or `none`) | reliable, depth 1, **volatile** | the GUI's TOOL dropdown (D-031); `arm_power` answers |

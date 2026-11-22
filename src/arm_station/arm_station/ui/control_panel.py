@@ -123,6 +123,20 @@ ARM_OFF_REST_FIRST_SCREEN = ('To rest it first, press No, then SWITCH TO REAL '
 # move, whichever input asked for it.
 ARM_AT_REST_TEXT = ('The arm is on, in its resting position. Press GO HOME '
                     'in ARM POSES when you are ready to start.')
+# Said beside STOP for as long as the arm moves by itself: going home,
+# or to its rest pose, which goes home first (the user, 2026-11-21: warn
+# students "when they are homing to be careful ... make sure it is not gonna
+# hit something as it automatically moves", and GO TO REST POSE the same,
+# with no PIN). Drawn from the mode the arm reports, not from a press: the
+# physical panel's Go home and the gamepad's Back reach teleop on /joy and
+# the station never sees them, and TURN ARM ON and block code send it home
+# too. On either arm. STOP does stop both moves: teleop's tick returns while
+# halted, before HOME's and PARK's. SCAN also moves by itself, and was not
+# asked for.
+AUTO_MOVE_MODES = ('HOME', 'PARK')
+AUTO_MOVE_WARNING = ('Careful! The arm is moving by itself.\n'
+                     'Watch it, and make sure it will not hit anything. '
+                     'If it might, press STOP.')
 ARM_POWER_STATUS = {
     # As the station opens, reading the arm's plug: 47 s on 2026-11-02
     # (arm_power's log, UNKNOWN to "plug reads ON"). Said nothing until then.
@@ -385,6 +399,11 @@ class ControlPanel(QFrame):
         self.power_label.setObjectName('controlCaption')
         self.power_label.setWordWrap(True)
         self.power_label.setVisible(False)
+        # AUTO_MOVE_WARNING, while the arm goes home or to rest.
+        self.auto_move_label = QLabel(AUTO_MOVE_WARNING)
+        self.auto_move_label.setObjectName('autoMoveWarning')
+        self.auto_move_label.setWordWrap(True)
+        self.auto_move_label.setVisible(False)
 
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
@@ -434,6 +453,11 @@ class ControlPanel(QFrame):
         left_layout = QVBoxLayout(self.left_zone)
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(GROUP_GAP)
+        # Where the sticks are, in the two modes that have none, so it sits
+        # beside STOP: above the controls it pushed STOP 39 px down while
+        # the arm went home (offscreen at 1260x350, 2026-11-21), and STOP
+        # keeps its place in every mode (default.yaml's always).
+        left_layout.addWidget(self.auto_move_label, 0)
         left_layout.addWidget(self.sticks_zone, 1)
         self.sliders_row = QHBoxLayout()
         self.sliders_row.setContentsMargins(0, 0, 0, 0)
@@ -580,6 +604,7 @@ class ControlPanel(QFrame):
         if mode == 'HOME' and self._at_rest:
             self._at_rest = False
             self._draw_arm_power()
+        self._draw_auto_move()
         self._render()
         index = self.mode_box.findData(mode)
         if index >= 0 and not self._on_startup:
@@ -714,6 +739,14 @@ class ControlPanel(QFrame):
             text = ARM_AT_REST_TEXT
         self.power_label.setText(text)
         self.power_label.setVisible(bool(text) and not self._collapsed)
+
+    def _draw_auto_move(self) -> None:
+        """AUTO_MOVE_WARNING while the arm moves by itself.
+
+        It is in the controls' scroll area, so folded, or with the Startup
+        switches in the controls' place, it is hidden with them, as STOP is.
+        """
+        self.auto_move_label.setVisible(self._mode in AUTO_MOVE_MODES)
 
     def can_switch_arm(self) -> bool:
         return (self._arm_power is not None and self._arm_power != arm_power.UNKNOWN
