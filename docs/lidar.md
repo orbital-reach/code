@@ -1658,6 +1658,18 @@ shell's DDS profile.
   miscount (`self.keep_sweeps_actions`, 4 for 5). One forbade "six
   STANDBY" as a phrase, where the SIMULATION side keeps two of its own.
   Copy a quoted line from the file, and forbid the exact line replaced.
+- **What the ARM VIEW draws, its sender must take away.** RViz drew the
+  last cloud it was sent after `cloud_builder` had gone, and once the
+  stack had changed, nothing on the screen could clear it. The beams were
+  safe only because their markers have a lifetime (s13). A new node that
+  draws there sends its empty picture as it stops, or gives its markers a
+  lifetime.
+- The session's other lessons, which are not the lidar's own
+  (`python3 -I`, D403, a passing test's hidden output, a capture that
+  could not tell the cloud from the slice, an edit chained to its
+  commit), are in
+  `station-gui-testing.md` s4, "Lessons from the lidar's slice, its
+  forgetting and its leaving".
 
 ### Unknown, 2026-11-21 (s20)
 

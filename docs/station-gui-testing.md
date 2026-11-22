@@ -4272,6 +4272,91 @@ module and prints its `__file__`. Before the merge, `git merge-tree
 working tree (exit 0, no conflicts listed); `main` had moved one commit,
 which touched none of the branch's files.
 
+### Lessons from the lidar's slice, its forgetting and its leaving (2026-11-21, D-078)
+
+The user asked for three things: the LIDAR side's corner and overhead views
+gone (the code kept), a SCAN OPTIONS choice that keeps only the last
+sweeps, and no lidar cloud left in the ARM VIEW after a TOOL change. Built
+in `78ecfa3`, `bf92178` and `349980a`; `lidar.md` s20 has the evidence and
+the lidar's own lessons.
+
+**RViz keeps drawing what it was sent last, after its sender has gone.**
+`station_arm.rviz`'s lidar cloud is a PointCloud2 display with Decay Time
+0. A scratch RViz on that config still drew the old `cloud_builder`'s ring
+3 s after the node had been stopped, and the user saw the same after a TOOL
+change, with no CLEAR SCAN left to press: the stack that could have cleared
+it was gone. The beams went because their markers have a lifetime
+(`beam_lifetime_s`, `lidar.md` s13); the cloud and the live slice had none.
+So a node that draws in the ARM VIEW has to take its drawing away as it
+stops: `cloud_builder` now sends an empty cloud, an empty slice and the
+beams' delete, and waits for RViz to acknowledge them. rclpy's default
+signal handlers left it no chance: they shut the context down, and the node
+exited 0, with no traceback and nothing sent (CLAUDE.md's rclpy row has
+the two earlier cases, both with a traceback). The ARM VIEW's other
+displays were not checked for the same thing.
+
+**`python3 -I` drops ROS.** An offscreen render script, run with `-I` after
+sourcing ROS, stopped at `slice_view.py`'s `import rclpy`:
+
+```
+ModuleNotFoundError: No module named 'rclpy'
+```
+
+`-I` ignores every `PYTHON*` variable, and `PYTHONPATH` is where
+`setup.bash` puts rclpy and the workspace's packages. After sourcing ROS,
+`python3 -c 'import rclpy'` works, and `python3 -I` and `python3 -E` both
+fail the same way (2026-11-22). The script's own `sys.path.insert`s of
+`src/arm_station` and `src/arm_lidar` still worked. `-I` is for running
+Python over files from outside; run your own scripts without it.
+
+**pep257's D403 refuses a docstring that begins with a lowercase name.**
+`test_cloud_builder_stop.py`'s fixture docstring began "rclpy on the test's
+own domain", and `arm_lidar`'s `test_flake8.py` and `test_pep257.py` both
+failed it:
+
+```
+test/test_cloud_builder_stop.py:31 in public function `ros`: D403: First word of the first line should be properly capitalized ('Rclpy', not 'rclpy')
+```
+
+It now begins with a verb, "Start rclpy ...". `arm_lidar` lints its tests,
+as `arm_teleop` does and `arm_station` does not (the section above).
+
+**A passing test shows nobody what it printed.** For the stop test's
+negative control, both copies' `main()` were made to print `LOADED <path>`,
+and the first draft of `lidar.md` s20 said the unbroken run and the broken
+one had each printed which file they loaded. The node's output goes into
+the test's `communicate()`, which the test shows only in a failing assert's
+message: the two failures named the copy's `cloud_builder.py`, and the
+unbroken run said `2 passed` and nothing else. Caught on re-reading the
+draft before the commit. To show which file a passing run loaded, assert it
+in a test of its own, as the in-process controls' `test_zz_where` did, run
+with `-s`.
+
+**One picture cannot tell apart two things drawn in one place.** In the
+scratch RViz, the pixels whose channels spread more than 120 apart were
+counted while the lidar scanned, 16,142, and the draft called them "the
+cloud, the green live slice and the red beams". With the lidar held still
+(the rig's `lidar_link` was a fixed transform, no arm), the cloud lies
+under the slice at the same places, so the count cannot say the cloud was
+drawn at all. It now says "the green live slice, drawn over the
+cloud's same points, and the red beams". Caught on re-reading before the
+commit. What the capture does show is the point of it: the 3D view black
+after the stop.
+
+**An edit and its commit in one call, in a worktree of its own.**
+`bf92178` was committed in the same Bash call as the edit script before
+it, on the line after the heredoc, so the commit did not wait on the
+script's exit at all. The call before had written the rest of that commit
+to the same file, so had the script's assert fired, the commit would have
+shipped the sentence the script was correcting, the one above. It did not
+fire (`git show bf92178` holds the new sentence). A branch of your own
+changes nothing about CLAUDE.md's rule: the commit message is still the
+only record of what was meant.
+
+Three edit scripts stopped before writing during the work, and the script
+that wrote these lessons three times more, every one the expectation's
+fault (CLAUDE.md, "When a count assertion fires").
+
 ## 5. What the Pi actually has
 
 ```
