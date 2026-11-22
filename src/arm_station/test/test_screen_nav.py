@@ -95,6 +95,15 @@ def test_from_the_pointer_a_jump_goes_to_the_box_that_way_from_it():
     assert sn.jump(boxes, None, (0, 0), point=(0, 0)) is None
 
 
+def test_with_a_pointer_the_ring_starts_on_the_box_nearest_it_not_the_biggest():
+    """A window-tall edge tab is the biggest box, and never the one meant."""
+    edge_tab = B(1880, 0, 40, 1080)
+    boxes = [edge_tab, B(700, 500, 200, 60), B(100, 100, 200, 60)]
+    assert sn.first_box(boxes, near=(800, 400)) == 1
+    assert sn.first_box(boxes, near=(150, 130)) == 2         # inside it
+    assert sn.first_box(boxes, preferred=[0], near=(800, 400)) == 0
+
+
 def test_the_ring_starts_on_the_pages_main_box_else_the_biggest():
     boxes = [B(0, 0, 50, 30), B(100, 0, 300, 80), B(0, 100, 300, 80)]
     assert sn.first_box(boxes) == 1                  # biggest, top first

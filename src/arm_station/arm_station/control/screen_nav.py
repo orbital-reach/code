@@ -193,14 +193,30 @@ def jump(boxes, current, direction, point=(0.0, 0.0)):
     return _straight(boxes, src, current, (dx, dy))
 
 
-def first_box(boxes, preferred=()):
+def _distance(box: Box, x: float, y: float) -> float:
+    """From a point to the nearest edge of a box; 0 inside it."""
+    dx = max(box.left - x, 0.0, x - box.right)
+    dy = max(box.top - y, 0.0, y - box.bottom)
+    return math.hypot(dx, dy)
+
+
+def first_box(boxes, preferred=(), near=None):
     """Where the ring starts on a page: a box the page marks as its main
-    one, else the biggest, top-left first among equals. None for no boxes."""
+    one; else the box nearest `near` (the pointer: where the child was
+    looking, as the page changed); else the biggest. Top-left first among
+    equals. None for no boxes.
+
+    Not the biggest when there is a pointer: the cameras window's PATH tab
+    is as tall as the window, and the ring started there, on its edge, in
+    the first try of this on the station's own pages."""
     if not boxes:
         return None
     for i in preferred:
         if 0 <= i < len(boxes):
             return i
+    if near is not None:
+        return min(range(len(boxes)),
+                   key=lambda i: (_distance(boxes[i], *near), boxes[i].top, boxes[i].left))
     return min(range(len(boxes)),
                key=lambda i: (-boxes[i].width * boxes[i].height,
                               boxes[i].top, boxes[i].left))
