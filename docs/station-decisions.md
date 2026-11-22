@@ -4727,3 +4727,15 @@ code in case we want to read later). i still want to keep that view that
 shows the lidar slice"; and "an option that when on causes the lidar to
 "forget" scans as it records them, so you only see the most recent X
 sweeps". `docs/lidar.md` s20.
+
+### D-079 · Panel switch 6 is SCREEN MODE: the arm freezes and the panel drives the screen
+*2026-11-21. Stub: claimed before the work is written up.*
+
+The user: "lets change the functionality of the bottom toggle switch, which
+initially froze panel input. lets make it instead toggle screen mode (and
+when screen mode is on, maybe the arm is frozen?)"; one stick a mouse,
+another jumping "between highlightable boxes", "actually intuivite to use
+for kids"; the panel's inputs able to "cnotrol lunar lander as well"; and,
+for the panel's old off, THE SCREEN IS IN CHARGE (behind the PIN) now
+ignores the panel's sticks and buttons too, the freeze excepted.
+`docs/control-panel.md` s13.
