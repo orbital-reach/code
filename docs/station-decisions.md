@@ -4734,7 +4734,9 @@ cleared". `docs/lidar.md` s20.
   Their five entries stay in `cameras.yaml`, commented out, and
   `lidar_views.launch.xml` starts `cloud_views` only with
   `cloud_views:=true`, which the station never passes. The LIDAR side
-  holds the slice view alone and keeps its CLEAR SCAN. **Superseded:**
+  holds the slice view alone. Its CLEAR SCAN shows only while a tile
+  there draws the cloud, so it is hidden too (2026-11-22, the user:
+  "sure"); Clear scan stays in the ARM VIEW's SCAN OPTIONS. **Superseded:**
   the five cloud views of D-054's "A LIDAR side in the cameras window";
   the side itself and the slice stay. Rejected: deleting them (the user
   wants them for later); leaving the node running with no tiles (it

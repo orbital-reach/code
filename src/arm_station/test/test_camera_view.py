@@ -1035,6 +1035,32 @@ def test_clear_scan_is_on_the_lidar_side_only_and_only_asks(three):
     assert not panel.lidar_clear_button.isVisibleTo(panel)
 
 
+def test_clear_scan_stays_hidden_beside_the_slice_alone(qapp):
+    """The slice never draws the cloud, so CLEAR SCAN would change nothing there.
+
+    D-078 left the LIDAR side the slice alone, and the user agreed to hide
+    the button (2026-11-22). A tile drawing the cloud beside it brings it back.
+    """
+    real = [camera('cam_0')]
+    alone = CamerasPanel(real + [lidar_camera('lidar')])
+    alone.set_lidar_available(True)
+    assert alone.set_group(reg.GROUP_LIDAR)
+    assert not alone.lidar_clear_button.isVisibleTo(alone)
+    both = CamerasPanel(real + [lidar_camera('lidar'), lidar_camera('lidar_overhead')])
+    both.set_lidar_available(True)
+    assert both.set_group(reg.GROUP_LIDAR)
+    assert both.lidar_clear_button.isVisibleTo(both)
+
+
+def test_the_shipped_lidar_side_has_no_clear_scan(qapp):
+    cameras = reg.load()
+    assert [c.id for c in cameras if c.group == reg.GROUP_LIDAR] == ['lidar']
+    panel = CamerasPanel(cameras)
+    panel.set_lidar_available(True)
+    assert panel.set_group(reg.GROUP_LIDAR)
+    assert not panel.lidar_clear_button.isVisibleTo(panel)
+
+
 def test_the_lidar_side_says_it_is_waiting(three):
     panel, real, sims, lidar = three
     liveness = reg.Liveness(real + sims + lidar, clock=Clock())
