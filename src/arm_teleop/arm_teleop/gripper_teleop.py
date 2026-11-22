@@ -35,10 +35,11 @@ the jaws, on purpose: with the jaws already round something, holding CLOSE
 moves the command on toward closed with little or nothing to see (the user,
 2026-11-21: "they are just squeezing it tighter"), and that is the case the
 light is for. Once the command is at closed, holding on sends nothing more,
-and it says IDLE. The real flexible gripper's jaws trail every command by
-0.13-0.27 s (MEASURED 2026-10-13, docs/gripper-handoff.md, "The jaws, read
-while they move"), so CLOSING ends about that much before they stop; the
-adaptive gripper's are not measured.
+and it says IDLE. The real flexible gripper's jaws start 0.13-0.2 s after
+each command and run ~0.27 s behind the station's stream (MEASURED
+2026-10-13, docs/gripper-handoff.md, "The jaws, read while they move"), so
+CLOSING should end about 0.27 s before they stop: inferred, as the two were
+never timed together. The adaptive gripper's are not measured.
 
 Why not button 5, "grasp": that stays reserved for the assisted-mode
 sequencer's grasp STEP, which will want to decide for itself when to close.

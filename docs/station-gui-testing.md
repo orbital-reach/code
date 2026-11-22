@@ -1339,6 +1339,17 @@ for a string only in `install/` found 0 files against GNU grep's 2. Scripts run
 as their own process get GNU grep and are not affected; this is the assistant's
 interactive shell only. `type grep` shows which one you have.
 
+**And under `-q`, its `-v` exits 1 whenever any line matches** (measured
+2026-11-22, ugrep 7.8.4), so a gate on its exit status never stops:
+
+```
+printf 'lite/x\nsrc/y\n' | grep -qv '^lite/'; echo $?   # prints 1; GNU grep prints 0
+```
+
+`-v` with its output sent to `/dev/null` does the same; into a file it is
+right. A gate on grep's exit status uses `command grep`. What it let
+through, and the table: "Lessons from the gripper's busy lights" below.
+
 ### Lessons from SHUT DOWN and the icon's power-on (2026-10-12)
 
 **Run the unbroken copy first, and name what caught each mutation.** The
@@ -4271,6 +4282,137 @@ module and prints its `__file__`. Before the merge, `git merge-tree
 --write-tree --name-only main <branch>` tried it without touching any
 working tree (exit 0, no conflicts listed); `main` had moved one commit,
 which touched none of the branch's files.
+
+### Lessons from the gripper's busy lights (2026-11-21)
+
+The user asked for a sign that the end effector is "doing something",
+"especially if the claws are already around an object and they are just
+squeezing it tighter". `gripper_teleop` now says OPENING, CLOSING or IDLE
+on `/arm_teleop/gripper_state`, and CONTROLS lights OPEN or CLOSE from it
+(`1579efa`, merged into `main` as `7ad9104` on 2026-11-22; the topic's row
+is in `station-contracts.md`). It is the jaws' command, not the jaws. Not
+yet run on the real arm or a live station.
+
+**Judge a step by the step, not by the command before and after the
+tick.** The first draft compared `g_cmd` before and after `_drive()`. A
+hold starts from where the jaws are read (`_reseed`), so with the command
+left at open and the jaws read halfway, the first tick of a held OPEN put
+the command at halfway plus one step: lower than before the tick, and the
+word was CLOSING. `test_a_hold_from_a_stale_command_says_the_holds_way_at_once`,
+written for that case, failed on both grippers:
+
+```
+E       AssertionError: assert ['CLOSING'] == ['OPENING']
+```
+
+`_drive` now returns the word itself, from `_motion(self.g_cmd, new)`,
+taken after any reseed and before the step is applied.
+
+**A held button filled like a lit one would have hidden the light in the
+user's own case.** `space.qss` gave a pressed hold button the lit fill,
+`$accent_dim`. Rendered offscreen with CLOSE held (`setDown(True)`), the
+button's pixel at (10, half its height) was `#0e7490` both CLOSING and
+IDLE: CLOSE held on jaws round something, the case asked for, looked the
+same squeezing or not. None of the new lighting tests held a button down,
+and all of them passed; a render of the held state found it. A held hold
+button is now outlined in `$accent`, and
+`test_held_close_is_filled_while_closing_and_not_after` fails on the old
+theme with `{'CLOSING': '#0e7490', 'IDLE': '#0e7490'}`. The magnet's and
+the lidar's buttons share the rule. Render the state the person is in
+while they look: here, their finger is still on the button.
+
+**A gate stops its own script, not the line after it.** To test HEAD plus
+this session's hunks in a scratch copy, a script split the working tree's
+diff into hunks, kept those holding a gripper word, left out those holding
+the auto-move session's words, and asserted that every hunk held one or
+the other. A one-line `gripper_teleop.py` hunk held neither: every hunk
+outside `control_panel.py` and `space.qss` was this session's, and the
+rule was needed only in those two. The assert fired before `mine.patch`
+was written, as it should, and the next try sorted only the two shared
+files (23 hunks kept, 6 left out). But the `git apply` on the line after
+the script ran anyway, and stopped only at `can't open patch`; a patch
+left from an earlier try would have been applied. CLAUDE.md's "An
+assertion is only a gate if something stops when it fires", with an apply
+in place of the commit. Delete the output before the script runs, or apply
+it in the next call.
+
+**A merge and a fast-forward in one call put untested code on `main`.**
+The fast-forward was refused twice as peers merged into `main`. After the
+first (`8d1c03a`), `main` was merged into the branch and both suites run
+again. After the second (`fcd2191`, Station Lite: `lite/` and three docs),
+one call merged `main` into the branch and fast-forwarded `main`, behind
+this guard:
+
+```
+git diff --name-only 8d1c03a $M | grep -qv '^lite/\|^docs/station-decisions.md$\|^docs/station-lite.md$\|^docs/station-roadmap.md$' && echo "MAIN MOVED BEYOND THE CHECKED LITE MERGE - STOP" || { git merge --no-edit $M ...; git merge --ff-only gripper-busy-light; }
+```
+
+At 05:01:44 on 2026-11-22 a peer fast-forwarded `main` to `dea08c9` (the
+help box's manual links: three `arm_station` files, three tests and the
+contracts doc). At 05:01:47 the call merged it and fast-forwarded `main`
+to `7ad9104` over it, with no test run on the pair. The call's own output
+showed it (`main`'s log); tested at once, `arm_station` 3243 passed, the
+only failures the 19 launcher tests of a worktree with no build, and the
+gripper, PARK and set-topic tests 172 passed. `arm_teleop`'s files were
+the same as at `34ca535`, where the whole suite had run (1031 passed, 1
+skipped).
+
+The guard could not stop: in the assistant's shell `grep` is ugrep ("`grep`
+is ugrep" above), and under `-q` ugrep's `-v` exits 1 whenever any line
+matches, as if nothing were selected. Measured 2026-11-22, ugrep 7.8.4
+against GNU grep 3.11 (`command grep`), pattern `^lite/`:
+
+| input lines | ugrep `-qv` | ugrep `-v >/dev/null` | ugrep `-v >file` | GNU `-qv` |
+|---|---|---|---|---|
+| `lite/x`, `src/y` | 1 | 1 | 0 | 0 |
+| `src/y`, `lite/x` | 1 | 1 | 0 | 0 |
+| `src/y` | 0 | 0 | 0 | 0 |
+| `lite/x` | 1 | 1 | 1 | 1 |
+
+Run on `dea08c9` afterwards, the guard printed `GUARD WOULD PASS`. Two
+rules. Never merge and fast-forward in one call: merge, test the merged
+commit, then fast-forward only while `git rev-parse main` still names the
+commit merged in (an equality, which needs no grep). And any gate on
+grep's exit status uses `command grep`, and is tried once on a case that
+must trip it before it guards anything.
+
+**A run that dies reads as one that hangs.** The new worktree's baseline
+of `test_station_launcher.py`, run alone and without the snap variables
+stripped, left a log holding only `..........FFFF..FFF............`, with
+no summary and no FAILED line. So its list of failures was empty, and the
+diff against the scratch copy's 19 printed all 19 as new; that was caught
+on reading, as a comparison that proved nothing. Then the run was taken
+for a stall and re-run with `-v` "so the log names the test it stalls on",
+and that run printed `exit 127` after
+`test_gdk_pixbuf_can_actually_draw_the_icon`: the snap trap at the top of
+this section, which says "exit 127 and no traceback". With the variables
+stripped, the clean worktree failed the same 19 as the scratch copy. The
+whole `arm_station` suite had passed that test twice the same night, in
+`~/arm_ws` and in the scratch copy, from calls with no `env -u` in them.
+Re-checked on 2026-11-22, the test alone, and the test after one
+`test_control_panel.py` test, both exit 127. Why the whole suite gets past
+it was not looked into, so a whole suite passing it says nothing about a
+smaller run. Read the exit status before calling a run a hang, and check
+that a baseline has its summary line before comparing anything with it.
+
+**The shared tree's 31 failures were a peer's.** The whole `arm_station`
+suite in `~/arm_ws` failed 31, 30 in `test_panel.py` and 1 in
+`test_startup_switches.py`, files this change did not touch, while the
+SCREEN MODE (D-079) session had uncommitted edits in the tree. HEAD plus
+this session's 23 hunks, in a scratch copy, failed only the 19 launcher
+tests (3221 passed). CLAUDE.md's "Your test run includes their
+half-finished files"; the scratch copy is what settled it.
+
+**A range joined from two measurements.** `gripper_teleop.py`'s docstring
+said the real gripper's jaws "trail every command by 0.13-0.27 s", so that
+CLOSING "ends about that much before they stop", and the user was told the
+same. `gripper-handoff.md`'s "The jaws, read while they move" holds two
+numbers for two things: no motion for 0.13-0.2 s after each command, and
+the jaws ~0.27 s behind the station's stream. The second is the one for
+when the light goes out against when the jaws stop, and even that is
+inferred: the two were never timed together. The docstring now says so.
+Found writing these lessons (CLAUDE.md, "An expectation written where a
+finding belongs").
 
 ## 5. What the Pi actually has
 
