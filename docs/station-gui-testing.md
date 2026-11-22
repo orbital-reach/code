@@ -1339,6 +1339,17 @@ for a string only in `install/` found 0 files against GNU grep's 2. Scripts run
 as their own process get GNU grep and are not affected; this is the assistant's
 interactive shell only. `type grep` shows which one you have.
 
+**And under `-q`, its `-v` exits 1 whenever any line matches** (measured
+2026-11-22, ugrep 7.8.4), so a gate on its exit status never stops:
+
+```
+printf 'lite/x\nsrc/y\n' | grep -qv '^lite/'; echo $?   # prints 1; GNU grep prints 0
+```
+
+`-v` with its output sent to `/dev/null` does the same; into a file it is
+right. A gate on grep's exit status uses `command grep`. What it let
+through, and the table: "Lessons from the gripper's busy lights" below.
+
 ### Lessons from SHUT DOWN and the icon's power-on (2026-10-12)
 
 **Run the unbroken copy first, and name what caught each mutation.** The
@@ -4196,6 +4207,334 @@ probe: `sys.path.insert(0, '<ws>/src/arm_station')` and an assert on
 with `load_stylesheet()`, `resize(1854, 1011)`, a frame into every tile,
 three `processEvents()` passes, and `grab()`. For the LIDAR side,
 `set_lidar_available(True)` before `set_group('lidar')`.
+
+### Lessons from the warning while the arm moves by itself (2026-11-21)
+
+The user asked for a warning to students while the arm goes home, the same
+for the rest pose, with no PIN. `control_panel.AUTO_MOVE_WARNING`, an amber
+box beside STOP for as long as teleop reports HOME or PARK (`15fe026`,
+merged as `8d1c03a`).
+
+**Above the controls, it moved STOP, and the test for STOP's place could
+not see it.** The first place was a line under the CONTROLS title, over the
+power line. Offscreen at the station's 1260x350, STOP's top-left went from
+(899, 44) to (899, 83) in HOME and PARK: 39 px down, while the arm moves by
+itself, which is when STOP is wanted. `test_stop_is_in_the_same_place_in_every_mode`
+cannot see it: its `MODES` are CARTESIAN, HEAD, JOINT_EDIT and ASSIST, so
+"every mode" leaves out HOME, PARK and SCAN. With the warning put back
+above the controls (patched in memory), `test_control_panel.py` passed all
+90. HOME, PARK and SCAN draw no sticks (the sticks zone hidden, measured),
+so the left zone above Flashlight and Volume is empty there and level with
+STOP. The warning went there, and STOP stayed at (899, 44) in all six
+modes. `test_auto_move_warning.py` holds STOP's place in HOME and PARK; the
+old test's list is unchanged. A test named "every" is a claim about a list:
+read the list.
+
+**A test that could not fail, found by breaking the code for it.**
+`test_all_of_it_shows` (the label's `heightForWidth` within its height)
+passed with the warning's font at 60 px, the break meant for it. A
+word-wrapped QLabel in a layout gets the height its text needs, so what
+failed was STOP's place and the box's top beside it. A height cap of 30 px
+failed it. It stays, with the cap in its docstring as what it guards. Every
+one of the file's 12 test functions failed under at least one break, each
+patched in memory after collection, with a print that the patched module
+was the tests' own (the commit message has the counts).
+
+**Said to the user: the warning "goes away when the arm finishes or is
+stopped".** Not when stopped. Teleop's `_tick` returns while halted, before
+`_tick_home`, and the mode stays HOME, which the session's own new
+`test_halt_holds_home_where_it_is` asserts (`arm.node.mode == MODE_HOME`
+after the halt). So the warning stays while STOP is lit, and rightly: by
+the code, STOP's second press lets the tick reach `_tick_home` again, and
+the arm carries on by itself. It goes when the arm arrives, or when GO HOME
+is pressed again (teleop goes back to its base mode). Found while writing
+these lessons, and corrected to the user then. A behaviour described from
+the design is a claim, and here the test that disproved it was the
+session's own.
+
+**A comment left behind by a move.** The constants' comment began "Said
+under the title", written for the first place, and still said so after the
+move beside STOP. `_draw_auto_move`'s docstring had been rewritten with the
+move; the comment 300 lines above it had not. Caught on re-reading the
+diff before the commit. When a widget moves, grep for every comment that
+says where it is.
+
+**`arm_teleop` lints and `arm_station` does not.** `test_park.py`'s new
+docstring had its summary on the `"""` line, as `arm_station`'s files do
+(`control_panel.py` had 30 pep257 findings at HEAD before the change), and
+`arm_teleop`'s `test_pep257.py` failed it (D213) before the commit.
+
+**From a worktree, only the package you `cd` into is the worktree's.**
+Moved mid-task to a branch in `~/arm_ws_branches/` (the user, 2026-11-22),
+the tests were run there. `python3 -m pytest` from the worktree's
+`src/arm_station` imported `arm_station` from the worktree (`-m` puts the
+current folder first on `sys.path`) and `arm_teleop` from
+`~/arm_ws/build/arm_teleop/arm_teleop`, a link to `~/arm_ws/src`. So a
+test that imports a sibling package reads the main checkout's copy. Put
+every package the branch changes first, and print where each loaded:
+
+```bash
+export PYTHONPATH=<worktree>/src/arm_station:<worktree>/src/arm_teleop:$PYTHONPATH
+```
+
+with a pytest plugin (`-p`) whose `pytest_collection_finish` imports each
+module and prints its `__file__`. Before the merge, `git merge-tree
+--write-tree --name-only main <branch>` tried it without touching any
+working tree (exit 0, no conflicts listed); `main` had moved one commit,
+which touched none of the branch's files.
+
+### Lessons from the lidar's slice, its forgetting and its leaving (2026-11-21, D-078)
+
+The user asked for three things: the LIDAR side's corner and overhead views
+gone (the code kept), a SCAN OPTIONS choice that keeps only the last
+sweeps, and no lidar cloud left in the ARM VIEW after a TOOL change. Built
+in `78ecfa3`, `bf92178` and `349980a`; `lidar.md` s20 has the evidence and
+the lidar's own lessons.
+
+**RViz keeps drawing what it was sent last, after its sender has gone.**
+`station_arm.rviz`'s lidar cloud is a PointCloud2 display with Decay Time
+0. A scratch RViz on that config still drew the old `cloud_builder`'s ring
+3 s after the node had been stopped, and the user saw the same after a TOOL
+change, with no CLEAR SCAN left to press: the stack that could have cleared
+it was gone. The beams went because their markers have a lifetime
+(`beam_lifetime_s`, `lidar.md` s13); the cloud and the live slice had none.
+So a node that draws in the ARM VIEW has to take its drawing away as it
+stops: `cloud_builder` now sends an empty cloud, an empty slice and the
+beams' delete, and waits for RViz to acknowledge them. rclpy's default
+signal handlers left it no chance: they shut the context down, and the node
+exited 0, with no traceback and nothing sent (CLAUDE.md's rclpy row has
+the two earlier cases, both with a traceback). The ARM VIEW's other
+displays were not checked for the same thing.
+
+**`python3 -I` drops ROS.** An offscreen render script, run with `-I` after
+sourcing ROS, stopped at `slice_view.py`'s `import rclpy`:
+
+```
+ModuleNotFoundError: No module named 'rclpy'
+```
+
+`-I` ignores every `PYTHON*` variable, and `PYTHONPATH` is where
+`setup.bash` puts rclpy and the workspace's packages. After sourcing ROS,
+`python3 -c 'import rclpy'` works, and `python3 -I` and `python3 -E` both
+fail the same way (2026-11-22). The script's own `sys.path.insert`s of
+`src/arm_station` and `src/arm_lidar` still worked. `-I` is for running
+Python over files from outside; run your own scripts without it.
+
+**pep257's D403 refuses a docstring that begins with a lowercase name.**
+`test_cloud_builder_stop.py`'s fixture docstring began "rclpy on the test's
+own domain", and `arm_lidar`'s `test_flake8.py` and `test_pep257.py` both
+failed it:
+
+```
+test/test_cloud_builder_stop.py:31 in public function `ros`: D403: First word of the first line should be properly capitalized ('Rclpy', not 'rclpy')
+```
+
+It now begins with a verb, "Start rclpy ...". `arm_lidar` lints its tests,
+as `arm_teleop` does and `arm_station` does not (the section above).
+
+**A passing test shows nobody what it printed.** For the stop test's
+negative control, both copies' `main()` were made to print `LOADED <path>`,
+and the first draft of `lidar.md` s20 said the unbroken run and the broken
+one had each printed which file they loaded. The node's output goes into
+the test's `communicate()`, which the test shows only in a failing assert's
+message: the two failures named the copy's `cloud_builder.py`, and the
+unbroken run said `2 passed` and nothing else. Caught on re-reading the
+draft before the commit. To show which file a passing run loaded, assert it
+in a test of its own, as the in-process controls' `test_zz_where` did, run
+with `-s`.
+
+**One picture cannot tell apart two things drawn in one place.** In the
+scratch RViz, the pixels whose channels spread more than 120 apart were
+counted while the lidar scanned, 16,142, and the draft called them "the
+cloud, the green live slice and the red beams". With the lidar held still
+(the rig's `lidar_link` was a fixed transform, no arm), the cloud lies
+under the slice at the same places, so the count cannot say the cloud was
+drawn at all. It now says "the green live slice, drawn over the
+cloud's same points, and the red beams". Caught on re-reading before the
+commit. What the capture does show is the point of it: the 3D view black
+after the stop.
+
+**An edit and its commit in one call, in a worktree of its own.**
+`bf92178` was committed in the same Bash call as the edit script before
+it, on the line after the heredoc, so the commit did not wait on the
+script's exit at all. The call before had written the rest of that commit
+to the same file, so had the script's assert fired, the commit would have
+shipped the sentence the script was correcting, the one above. It did not
+fire (`git show bf92178` holds the new sentence). A branch of your own
+changes nothing about CLAUDE.md's rule: the commit message is still the
+only record of what was meant.
+
+Three edit scripts stopped before writing during the work, and the script
+that wrote these lessons three times more, every one the expectation's
+fault (CLAUDE.md, "When a count assertion fires").
+
+### Lessons from the gripper's busy lights (2026-11-21 and 22)
+
+The user asked for a sign that the end effector is "doing something",
+"especially if the claws are already around an object and they are just
+squeezing it tighter". `gripper_teleop` now says OPENING, CLOSING or IDLE
+on `/arm_teleop/gripper_state`, and CONTROLS lights OPEN or CLOSE from it
+(`1579efa`, merged into `main` as `7ad9104` on 2026-11-22; the topic's row
+is in `station-contracts.md`). It is the jaws' command, not the jaws. Not
+yet run on the real arm or a live station.
+
+**Judge a step by the step, not by the command before and after the
+tick.** The first draft compared `g_cmd` before and after `_drive()`. A
+hold starts from where the jaws are read (`_reseed`), so with the command
+left at open and the jaws read halfway, the first tick of a held OPEN put
+the command at halfway plus one step: lower than before the tick, and the
+word was CLOSING. `test_a_hold_from_a_stale_command_says_the_holds_way_at_once`,
+written for that case, failed on both grippers:
+
+```
+E       AssertionError: assert ['CLOSING'] == ['OPENING']
+```
+
+`_drive` now returns the word itself, from `_motion(self.g_cmd, new)`,
+taken after any reseed and before the step is applied.
+
+**A held button filled like a lit one would have hidden the light in the
+user's own case.** `space.qss` gave a pressed hold button the lit fill,
+`$accent_dim`. Rendered offscreen with CLOSE held (`setDown(True)`), the
+button's pixel at (10, half its height) was `#0e7490` both CLOSING and
+IDLE: CLOSE held on jaws round something, the case asked for, looked the
+same squeezing or not. None of the new lighting tests held a button down,
+and all of them passed; a render of the held state found it. A held hold
+button is now outlined in `$accent`, and
+`test_held_close_is_filled_while_closing_and_not_after` fails on the old
+theme with `{'CLOSING': '#0e7490', 'IDLE': '#0e7490'}`. The magnet's and
+the lidar's buttons share the rule. Render the state the person is in
+while they look: here, their finger is still on the button.
+
+**A gate stops its own script, not the line after it.** To test HEAD plus
+this session's hunks in a scratch copy, a script split the working tree's
+diff into hunks, kept those holding a gripper word, left out those holding
+the auto-move session's words, and asserted that every hunk held one or
+the other. A one-line `gripper_teleop.py` hunk held neither: every hunk
+outside `control_panel.py` and `space.qss` was this session's, and the
+rule was needed only in those two. The assert fired before `mine.patch`
+was written, as it should, and the next try sorted only the two shared
+files (23 hunks kept, 6 left out). But the `git apply` on the line after
+the script ran anyway, and stopped only at `can't open patch`; a patch
+left from an earlier try would have been applied. CLAUDE.md's "An
+assertion is only a gate if something stops when it fires", with an apply
+in place of the commit. Delete the output before the script runs, or apply
+it in the next call.
+
+**A merge and a fast-forward in one call put untested code on `main`.**
+The fast-forward was refused twice as peers merged into `main`. After the
+first (`8d1c03a`), `main` was merged into the branch and both suites run
+again. After the second (`fcd2191`, Station Lite: `lite/` and three docs),
+one call merged `main` into the branch and fast-forwarded `main`, behind
+this guard:
+
+```
+git diff --name-only 8d1c03a $M | grep -qv '^lite/\|^docs/station-decisions.md$\|^docs/station-lite.md$\|^docs/station-roadmap.md$' && echo "MAIN MOVED BEYOND THE CHECKED LITE MERGE - STOP" || { git merge --no-edit $M ...; git merge --ff-only gripper-busy-light; }
+```
+
+At 05:01:44 on 2026-11-22 a peer fast-forwarded `main` to `dea08c9` (the
+help box's manual links: three `arm_station` files, three tests and the
+contracts doc). At 05:01:47 the call merged it and fast-forwarded `main`
+to `7ad9104` over it, with no test run on the pair. The call's own output
+showed it (`main`'s log); tested at once, `arm_station` 3243 passed, the
+only failures the 19 launcher tests of a worktree with no build, and the
+gripper, PARK and set-topic tests 172 passed. `arm_teleop`'s files were
+the same as at `34ca535`, where the whole suite had run (1031 passed, 1
+skipped).
+
+The guard could not stop: in the assistant's shell `grep` is ugrep ("`grep`
+is ugrep" above), and under `-q` ugrep's `-v` exits 1 whenever any line
+matches, as if nothing were selected. Measured 2026-11-22, ugrep 7.8.4
+against GNU grep 3.11 (`command grep`), pattern `^lite/`:
+
+| input lines | ugrep `-qv` | ugrep `-v >/dev/null` | ugrep `-v >file` | GNU `-qv` |
+|---|---|---|---|---|
+| `lite/x`, `src/y` | 1 | 1 | 0 | 0 |
+| `src/y`, `lite/x` | 1 | 1 | 0 | 0 |
+| `src/y` | 0 | 0 | 0 | 0 |
+| `lite/x` | 1 | 1 | 1 | 1 |
+
+Run on `dea08c9` afterwards, the guard printed `GUARD WOULD PASS`. Two
+rules. Never merge and fast-forward in one call: merge, test the merged
+commit, then fast-forward only while `git rev-parse main` still names the
+commit merged in (an equality, which needs no grep). And any gate on
+grep's exit status uses `command grep`, and is tried once on a case that
+must trip it before it guards anything.
+
+**A run that dies reads as one that hangs.** The new worktree's baseline
+of `test_station_launcher.py`, run alone and without the snap variables
+stripped, left a log holding only `..........FFFF..FFF............`, with
+no summary and no FAILED line. So its list of failures was empty, and the
+diff against the scratch copy's 19 printed all 19 as new; that was caught
+on reading, as a comparison that proved nothing. Then the run was taken
+for a stall and re-run with `-v` "so the log names the test it stalls on",
+and that run printed `exit 127` after
+`test_gdk_pixbuf_can_actually_draw_the_icon`: the snap trap at the top of
+this section, which says "exit 127 and no traceback". With the variables
+stripped, the clean worktree failed the same 19 as the scratch copy. The
+whole `arm_station` suite had passed that test twice the same night, in
+`~/arm_ws` and in the scratch copy, from calls with no `env -u` in them.
+Re-checked on 2026-11-22, the test alone, and the test after one
+`test_control_panel.py` test, both exit 127. Why the whole suite gets past
+it was not looked into, so a whole suite passing it says nothing about a
+smaller run. Read the exit status before calling a run a hang, and check
+that a baseline has its summary line before comparing anything with it.
+The SCREEN MODE session met the same log of dots on 2026-11-22, its 127
+hidden behind a `| tail -2` (the next section).
+
+**The shared tree's 31 failures were a peer's.** The whole `arm_station`
+suite in `~/arm_ws` failed 31, 30 in `test_panel.py` and 1 in
+`test_startup_switches.py`, files this change did not touch, while the
+SCREEN MODE (D-079) session had uncommitted edits in the tree. HEAD plus
+this session's 23 hunks, in a scratch copy, failed only the 19 launcher
+tests (3221 passed). CLAUDE.md's "Your test run includes their
+half-finished files"; the scratch copy is what settled it.
+
+**A range joined from two measurements.** `gripper_teleop.py`'s docstring
+said the real gripper's jaws "trail every command by 0.13-0.27 s", so that
+CLOSING "ends about that much before they stop", and the user was told the
+same. `gripper-handoff.md`'s "The jaws, read while they move" holds two
+numbers for two things: no motion for 0.13-0.2 s after each command, and
+the jaws ~0.27 s behind the station's stream. The second is the one for
+when the light goes out against when the jaws stop, and even that is
+inferred: the two were never timed together. The docstring now says so.
+Found writing these lessons (CLAUDE.md, "An expectation written where a
+finding belongs").
+
+### Lessons from SCREEN MODE (2026-11-22, D-079)
+
+The panel drives the station's own widgets in SCREEN MODE
+(`control-panel.md` s13). The Qt traps in making events for them (a wheel
+event that does not propagate, an empty `visibleRegion()`, a QMessageBox's
+ESC) are in s13's Lessons, by symptom.
+
+**`arm_station` is an egg-link now, not the copy this file describes.**
+The whole-workspace builds of 2026-11-09 and 2026-11-18
+(`log/build_*/logger_all.log`: `symlink_install=True`, no package
+selected) left every Python package here an egg-link to `src/`:
+`arm_hardware`, `arm_lidar`, `arm_station`, `arm_teleop` and `arm_vision`.
+`arm_interfaces`, whose Python is generated messages, is a copy.
+So "built without `--symlink-install`" (the simulation views' lesson) and
+"`arm_station` is a copy" (the lidar's scanning modes) are overtaken, and
+a merge into `main` is in the icon at its next start, with no build.
+`ls install/<pkg>/lib/python3*/site-packages/` says which, as "Rebuild in
+the mode you found it in" has it.
+
+**A new test anchored inside an old one splits it.** Three times in one
+session. Twice new tests went into `test_screen_pointer.py` after a line
+in the middle of a test: the first time that test's tail joined the last
+new one, which failed `NameError: name 'missions' is not defined`; the
+second, printing the edited region showed a new `def` straight under an
+`assert`. Once a rewrite of a loop in `test_startup_switches.py` replaced
+its head and kept its last two lines, one asserting the old switch 6;
+printing the region showed them. Anchor an insert at a test's boundary
+(the next `def`), and replace a whole test, `def` to `def`.
+
+**Exit 127, and a log of dots.** `test_station_launcher.py` in the main
+checkout, from VS Code's shell, into a log: exit 127, 31 bytes, all dots,
+no summary line. The first try piped it through `| tail -2`, which printed
+the dots and hid the 127. The snap trap above (`127` in this file finds
+it); with the `env -u` list, 92 passed.
 
 ## 5. What the Pi actually has
 

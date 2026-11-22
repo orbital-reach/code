@@ -2771,7 +2771,8 @@ demo laptop; nothing wired or run on the OptiPlex or the panel's Pi.
 
 **SCREEN MODE, 2026-11-21 (D-079, `control-panel.md` s13):** switch 6
 drives the screen with the arm frozen, and plays Exploration Descent.
-Built on the `screen-mode` branch; never run with the panel.
+Built on the `screen-mode` branch and merged into `main` 2026-11-22
+(`6e7d171`), so live at the station's next start; never run with the panel.
 - [x] Decision entry, stub committed first (D-079, `f9042fd`)
 - [x] The engine: `on_while: heard`, `screen_while`, the `screen:`
   section; THE SCREEN IS IN CHARGE as the panel's off (`set_ignored`)
@@ -2782,7 +2783,9 @@ Built on the `screen-mode` branch; never run with the panel.
 - [x] Exploration Descent from the panel, through the game's stdin
 - [x] The station from the branch, offscreen, against a probe: frozen on
   switch 6 on, let go on off
-- [ ] `panel.yaml`'s `wiring:` corrected to s12's map, before trying it
+- [ ] `panel.yaml`'s `wiring:` corrected to s12's map, before the panel is
+  plugged in: until then SCREEN MODE follows the SCREENS switch
+  (`control-panel.md` s13, "Not done")
 - [ ] On the panel, with children: the times and speeds, the ring's size,
   the banner's place
 - [ ] Under X11 with RViz in the ARM VIEW, and across the two monitors
