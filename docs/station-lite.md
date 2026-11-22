@@ -1,12 +1,13 @@
 # Station Lite: the station on school laptops, all simulated
 
 > **STATUS: FORWARD-LOOKING INTENT, except sections 6 and 9, which are
-> EMPIRICAL (2026-11-12, the OptiPlex).** Designed with the user on
-> 2026-11-12 (D-069). **Built so far: the numpy PyKDL**, the first part of
-> step 1 (section 7), checked against the real PyKDL here. Nothing has run
-> on Windows, and no school laptop has been seen. Section 7 says what is
-> built; when a step has been run, say so there and in this banner, with
-> the date and what was seen.
+> EMPIRICAL (2026-11-12 to 2026-11-21, the OptiPlex).** Designed with the
+> user on 2026-11-12 (D-069). **Step 1 is done (2026-11-21):** `python3
+> lite/run_lite.py` runs the station's own GUI, flying the screen arm, with
+> no ROS on the path, on this Linux machine. Nothing has run on Windows,
+> and no school laptop has been seen. Section 7 says what is built; when a
+> step has been run, say so there and in this banner, with the date and
+> what was seen.
 
 ## 1. What was asked
 
@@ -70,15 +71,17 @@ nothing else. Running, the two know nothing of each other.
 - **Lite needs nothing of the station's to run**: no ROS, no trailer, no
   network. The packaged program carries its own copy of the station code
   it uses, as that code was when that Lite was built.
-- **Lite cannot reach the real arm.** Its stand-in for ROS (not built
-  yet) is to open no socket, so that nothing Lite publishes leaves its
-  process and there is no `/joy` it could put on the station's graph. To
-  be shown by asking the machine (section 5), not by this sentence.
+- **Lite cannot reach the real arm.** Its stand-in for ROS opens no
+  socket, so that nothing Lite publishes leaves its process and there is
+  no `/joy` it could put on the station's graph. Asked of the machine on
+  Linux (2026-11-21, s6, "Lite whole"): no socket of any kind and no child
+  process while the arm flew. Still to be asked on Windows (s5).
 - **Lite keeps its own files.** Its missions, settings and PIN go in a
   folder of its own, never the station's `~/.local/share/arm_station` or
   `~/.config/arm_station`, so that on a machine with both (the OptiPlex,
-  while Lite is developed) neither changes the other's. Not built yet:
-  step 1's launcher is where it is done.
+  while Lite is developed) neither changes the other's. Built
+  (2026-11-21, `station_lite/home.py`): `%LOCALAPPDATA%\StationLite` on
+  Windows, `~/.local/share/station_lite` elsewhere.
 - **The station never loads Lite.** `lite/` is not a ROS package, is not
   installed, and is on no path the station uses. `lite/standins` holds
   modules named `rclpy` and `PyKDL` on purpose, which is why it must never
@@ -102,7 +105,8 @@ sentence):
   the trailer cannot reach the arm or be reached.
 - **Lite keeps its own files.** Not the station's `~/.config/arm_station`
   or `~/.local/share/arm_station`: on a machine that has both, neither
-  reads or changes the other's missions or settings. Not built yet.
+  reads or changes the other's missions or settings. Built 2026-11-21;
+  the bullet above has where.
 - **Nothing in `lite/` is loaded by the station,** and no change is made
   to the station for Lite's sake that changes what the station does.
 
@@ -274,7 +278,8 @@ Jacobian row's sign, and eight more) failed at least one of those tests;
 the unbroken copy passed all 31, and Lite's own 5.
 
 **The station's own teleop on the stand-ins, against itself on ROS**
-(2026-11-13). `lite/tests_against_real/teleop_drive.py` puts
+(2026-11-13; with no walls, it turned out: see "What a teleop tick costs"
+below, which has the runs redone with them). `lite/tests_against_real/teleop_drive.py` puts
 `cartesian_teleop`, from `src/`, through one script of stick pushes, calling
 its own callbacks in a fixed order (a joint state, a `/joy`, one tick), once
 under a sourced ROS and once on the stand-ins, each in its own process.
@@ -288,32 +293,69 @@ under a sourced ROS and once on the stand-ins, each in its own process.
   same place in both, within the test's 1e-3 rad (not read more finely).
   That run is asked for with `LITE_SLOW=1`: 52 s.
 
-**What a teleop tick costs** (the same script, each `_tick` timed, median of
-each 100 ticks; this machine, not pinned to a core, and both runs shared it
-with another job). The tick's budget is 20 ms, 50 a second.
+**What a teleop tick costs, in the station's configuration** (2026-11-21:
+the same script, flown with the station screen arm's parameters and start
+pose, each `_tick` timed, the median of each 100 ticks; each world pinned
+to one core, `taskset -c 7`, while other sessions' test suites ran, load
+average 2.7 to 3.8 on 8 cores). The tick's budget is 20 ms, 50 a second.
+Held forward, three tools:
 
-| Held forward, ticks | on ROS (PyKDL) | in Lite (numpy) | arm |
-|---|---|---|---|
-| 0-399 | 0.66-0.70 ms | 4.2-4.7 ms | moving freely |
-| 400-499 | 3.1 ms | 28 ms | moving, nearing the end of its reach |
-| 600-699 | 5.3 ms | 47 ms | moving |
-| 700-799 | 6.8 ms | 62 ms | moving |
-| 1000 on | 14.4 ms | 153-157 ms | stopped: it can reach no further |
+| Medians of 100 ticks | on ROS (PyKDL) | in Lite (numpy) |
+|---|---|---|
+| Moving freely (ticks 0-399) | 0.76-1.27 ms | 4.49-5.77 ms |
+| Held against the enclosure, nothing moving | 16.6-22.6 ms | 94-125 ms |
+| Pulled back off it (the last 60 ticks) | 0.84-1.07 ms | 5.19-9.80 ms |
 
-**So the numpy PyKDL is not fast enough as it is.** Moving freely Lite has
-room. Near the end of its reach a tick is over its budget while the arm is
-still moving, and since each tick moves the arm one fixed step, the arm
-would slow to a third of its speed or less there. The search that fails is
-the cost: about 100 us a step in numpy against a few in PyKDL, for
-hundreds of steps, several times a tick. **Open, the user's to choose**
-(section 7).
+It met the enclosure at tick 494 (adaptive gripper), 440 (flexible) and
+616 (bare flange); teleop's `blocked` was true for 624, 678 and 502 of the
+1,160 ticks, the same in both worlds. The largest step in every 100 ticks
+before then was the full 0.0043 rad; whether the steps shrank just before
+it stopped was not looked at. The commands in
+the two worlds differed by 1.0e-14, 8.0e-15 and 1.5e-14 rad at most; and by
+9.5e-15 over the short script (adaptive gripper, 620 ticks, none blocked,
+0.78-0.88 ms a tick on ROS and 4.72-5.16 ms in Lite).
 
-And a finding about the station itself: stopped at the end of its reach,
-teleop on real ROS spends 14.4 ms of each 20 ms tick, on this machine.
-`/arm_teleop/blocked` stayed false throughout: that is the enclosure's
-word, and this is the arm's own reach.
+**So flying freely, the numpy PyKDL fits: about 5 ms of 20.** A tick is
+over budget only while the stick holds the arm against a wall, where
+nothing moves, and where the station itself is at or over its budget on
+this machine.
 
-**Not measured:** the station GUI's own memory (it was not running).
+**Superseded:** the 2026-11-13 table that stood here (0.66-14.4 ms on ROS,
+4.2-157 ms in Lite, a tick over budget "near the end of its reach", "the
+arm would slow to a third of its speed or less there") was measured with
+teleop flying on its defaults: walls at +/-10 m, no floor, from the generic
+arm's start pose. `teleop_drive.py` had handed it the enclosure markers'
+section of enclosure.yaml (s9, 2026-11-21). No one flies that arm. The
+"commands agree" figures above it were taken the same way; with the walls,
+1.5e-14 rad or closer in each run measured (above).
+
+And a finding about the station itself: held against a wall, teleop on real
+ROS spends 16.6-22.6 ms of each 20 ms tick, on this OptiPlex, on one core,
+under the load above. Not measured on the station as it runs.
+
+**The window while teleop is slow** (2026-11-21, `lite/tests/lite_drive.py
+25 "Forward and back"`: Lite whole, offscreen, the CONTROLS slider held at
+full for 25 s, about 15 of them with teleop `blocked`; not pinned, load
+2.4). A 20 ms timer in the GUI's own thread ran on time: gaps of median
+20.1 ms, 95th percentile 20.8 and worst 24.1 while teleop was held at the
+wall (765 gaps), and 20.1, 20.9 and 46.6 while it flew free (485). So a
+100 ms teleop tick does not freeze the window, in one process. What it
+costs is teleop's own rate at a wall, about 10 ticks a second, and a core.
+
+**Lite whole** (2026-11-21, `lite/tests/test_lite_runs.py` and
+`lite_drive.py`): from `main()`, the windows were up in 0.65-0.71 s and the
+splash had lifted by 0.66-0.73 s (three runs; the probe looks every 50 ms).
+The on-screen controls moved the arm. While it flew, /proc listed no socket
+of any kind and no child process. Afterwards the empty HOME it was given
+held nothing, and Lite's own folder held what the station copies out on a
+first start, its missions and objects. Qt said it would use
+`/tmp/runtime-<user>`, as it does with `XDG_RUNTIME_DIR` unset; whether it
+wrote there was not looked at. Its memory, as a 10 s push ended: 110,600 kB
+resident, the most it held (VmHWM, one run, offscreen, the adaptive
+gripper, and no drawn ARM VIEW yet).
+
+**Not measured:** the station GUI's own memory as the station runs it,
+with RViz.
 
 ## 7. Steps, and what is built
 
@@ -321,29 +363,35 @@ Steps 1 to 3 need no Windows machine.
 
 1. **The stand-ins, on the OptiPlex.** `rclpy` and the messages, the numpy
    PyKDL, the screen arm. Done when the station's GUI flies the arm with
-   no ROS on the path. *In progress. Built and checked: the numpy PyKDL
-   (section 6) and each tool's description as a plain URDF, 2026-11-12;
-   the message types, 2026-11-13 (60 of them, compared with ROS's own:
-   and the same day `rclpy` (nodes, topics, latching, timers, parameters,
-   the two TF broadcasters), the URDF reader and the package finder, on
-   which the station's own `cartesian_teleop` starts and flies with no ROS
-   (section 6). 183 passed and 1 skipped in `lite/tests_against_real`, 28
-   in `lite/tests`. Not started: the screen arm, the other teleop nodes,
-   a TF listener, the GUI's bridge. **Open: the arm maths' speed**, below.*
+   no ROS on the path. *Done, 2026-11-21: `python3 lite/run_lite.py`, and
+   the on-screen controls fly the screen arm (`lite/tests/test_lite_runs.py`;
+   s6, "Lite whole"). Built: the numpy PyKDL and each tool's URDF
+   (2026-11-12); the message types, rclpy and the URDF reader (2026-11-13);
+   the screen arm, the supervisor, the stack with robot.launch.xml's
+   parameters (held against the launch file and the real rcl), Lite's own
+   folder and the launcher (2026-11-21). 94 passed in `lite/tests`, 197
+   passed and 2 skipped in `lite/tests_against_real`. Not built: a TF
+   listener (only nodes Lite leaves out use one), the lidar and the magnet
+   as tools. Not compared with the real thing: the screen arm against the
+   real mock stack (screen_arm.py says what is unknown), which needs a
+   private ros2_control stack on the station host and so the user's yes.*
 
-   **The choice the measurements leave** (section 6, "What a teleop tick
-   costs"), not yet put to the user when this was written:
+   **The arm maths' speed, re-measured** (s6, "What a teleop tick costs").
+   The 2026-11-13 table that made this a question had no walls in it. With
+   the station's, Lite's tick is about 5 ms of 20 flying freely and 94-125
+   ms only while held against a wall, and the window keeps time then. Not
+   yet put to the user, whose choice it is:
 
-   - *Use the real PyKDL on Windows after all*, from conda-forge, which
-     lists a win-64 build, with the numpy one kept as the checked fallback.
-     Same speed and same answers as the station. Not known: whether it
-     packages cleanly; that is step 4's to find out. Recommended.
-   - *Make the numpy one faster.* A step is 100 us now; perhaps half that
-     with work, which is still several times over the budget at the end of
-     the arm's reach. ESTIMATED, not tried.
-   - *Run teleop in a second process of Lite's own*, so that a slow tick
-     never freezes the window. It keeps the screen smooth and does not
-     make the arm faster.
+   - *Keep the numpy PyKDL*, and measure again in step 4 on a machine
+     slowed to a school laptop's guess (a laptop's core is slower than the
+     OptiPlex's by a factor nobody has measured). Nothing to package.
+     Recommended now, on the new numbers.
+   - *Use the real PyKDL on Windows*, from conda-forge, which lists a win-64
+     build: the station's speed and answers. Whether it packages cleanly is
+     unknown. Recommended on 2026-11-13, on the table now superseded.
+   - *Make the numpy one faster*: perhaps half, ESTIMATED, not tried.
+   - *Run teleop in a second process*: measured not needed for the window's
+     sake (s6, "The window while teleop is slow").
 2. **The drawn ARM VIEW and scenes, on the OptiPlex.** Done when Block
    Tower Training can be finished. *Not started.*
 3. **The laptop layout,** and the hardware-only controls hidden. *Not
@@ -362,9 +410,19 @@ the station to the laptops.
 `package.xml`, and a `COLCON_IGNORE` so that `colcon build` never looks in
 it. The station's packages are imported from `src/`, not copied.
 
-- `lite/station_lite/` is Lite's own code. So far `kdl.py`, the numpy
-  PyKDL, and `ros/messages.py`, which builds the message classes from
-  `.msg` files as it is imported.
+- `lite/run_lite.py` starts Lite. It puts `lite/standins` first on the
+  path, then `lite/`, then the station's own packages from `src/`
+  (`arm_station`, `arm_teleop`, `arm_vision`), and calls
+  `station_lite.app.main()`: Lite's folder set (`home.py`), a refusal to
+  start on a real rclpy or PyKDL, the robot side started (`stack.py`), and
+  the station's own `station_app.main()`, whose bridge joins Lite's rclpy.
+- `lite/station_lite/` is Lite's own code: `kdl.py`, the numpy PyKDL;
+  `ros/messages.py`, which builds the message classes from `.msg` files as
+  it is imported; `stack.py`, what robot.launch.xml starts for the screen
+  arm, with its parameters; `screen_arm.py`, in place of ros2_control's
+  mock arm, its controllers and robot_state_publisher; `supervisor.py`,
+  the station's readiness rules on what Lite gathers; `params.py`, a ROS
+  params file read as rcl types it; `home.py`, Lite's own folder.
 - `lite/data/interfaces/` holds those `.msg` files: ours from
   `src/arm_interfaces`, all of them, and the ROS ones the station's code
   imports. `lite/tools/sync_interfaces.py` copies them in and writes the
@@ -382,7 +440,9 @@ it. The station's packages are imported from `src/`, not copied.
   node is spun. No socket. Its rules are tested against themselves only
   (`lite/tests/test_ros_core.py`), not against rclpy.
 - `station_lite/paths.py` answers `get_package_share_directory` with
-  `src/<package>` here, or under `STATION_LITE_PACKAGES`.
+  `src/<package>` here, or under `STATION_LITE_PACKAGES`, and only for the
+  packages Lite carries (`CARRIED`). Not `arm_gazebo`: where its
+  `twin.launch.xml` is found, the GUI starts a Gazebo twin.
 - `lite/data/urdf/` holds the arm's description for each tool, expanded
   ahead by `lite/tools/expand_urdf.py`. That one is run with ROS sourced,
   and with `--check` it writes nothing and says which files are out of
@@ -390,6 +450,10 @@ it. The station's packages are imported from `src/`, not copied.
 - `lite/tools/` holds what is run by hand: `draw_bench.py` and
   `kdl_bench.py` (section 6), and `expand_urdf.py`.
 - `lite/tests/` is what a school laptop could run too.
+  `lite/tests/lite_drive.py` runs Lite whole and reports what it saw, as
+  JSON; `lite/tests/test_lite_runs.py` is step 1's test.
+  `lite/tests_against_real/launch_params_dump.py` evaluates
+  robot.launch.xml with launch's own parser, for `test_launch_params.py`.
   `lite/tests_against_real/` compares a stand-in with the real library, so
   it needs the station host. There the stand-ins go LAST on the path, so
   `PyKDL` is the real one and the message packages are ours; ROS's own
@@ -511,3 +575,80 @@ before writing it.
 **A long run printed nothing for ten minutes.** Its output was a pipe, so
 Python kept every line until the end, and the script took minutes a tool
 because of the slow ticks above. Stopped by its PIDs, read from `ps`.
+
+### 2026-11-21, the screen arm, the GUI, and walls that were not there
+
+**The tick-cost table described an arm nobody flies.** `teleop_drive.py`
+gave teleop `enclosure.yaml`'s `enclosure:` section. A params file applies
+to the node its section names, and that one is the markers node's, so
+teleop flew on its own defaults: walls at +/-10 m, no floor, from the
+generic arm's start pose. Found while reading what robot.launch.xml passes,
+to write Lite's stack. With the walls, "slows to a third near the end of
+its reach" was not there: the arm meets the enclosure first. It is
+CLAUDE.md's "A check in a configuration the user does not run" once more,
+and it explains the 2026-11-13 lesson's surprise that 500 ticks of "down"
+never met the floor: there was none. teleop_drive now takes its parameters
+from Lite's stack, which is held against the launch file.
+
+**`1e-10` is a double to rcl and a string to Python.** robot.launch.xml
+has `<param name="ik_eps" value="1e-10"/>`. Launch's XML reader makes it
+the string `'1e-10'` (PyYAML's float wants a dot), writes it unquoted into
+the node's params file, and rcl's C parser reads it back a double. So a
+params file read in Python is typed Python's way unless told otherwise:
+`params.py` follows rcl's order, and the test hands the launch's own files
+to the real rcl. Real rclpy refuses an override of the wrong type, as the
+stand-in does: asked of it, six mistyped overrides were refused, and a
+parameter declared by type alone took its override.
+
+**A station node can reach the network by default.** The station
+supervisor's `camera_pi_host` defaults to 192.168.0.246, which it pings.
+Run in Lite, it would ping a trailer address from a school laptop. Read
+what a node reaches before running it in Lite, and ask the machine.
+
+**The package finder found the simulator.** It answered `src/<package>`
+for any folder there, so `arm_gazebo`'s `twin.launch.xml` was found, and
+the GUI would have offered SIMULATION and run `ros2 launch` for a Gazebo
+twin, onto the shell's ROS graph wherever one is sourced. It finds only
+what Lite carries now.
+
+**The machine said "socket", and it was the shell's.** Two of five runs of
+the drive reported one unnamed unix socket open while the arm flew. It was
+fd 0: stdin, inherited from the shell that started the run, which in a
+Claude Code session can be a unix socket into the session itself (`ss
+-xapn` named the far end, `claude`). Found by sampling every 100 ms from
+inside and asking `ss` for the peer; `strace` of a run had shown no socket
+made, because that run's stdin was /dev/null. The test now starts Lite
+with stdin from /dev/null, and the drive says which fd each socket is on.
+A finding from the machine still needs its source.
+
+**Two expectations of mine, wrong, in tests.** That quiet joints withdraw
+ready: the station's `is_ready` is the controllers alone, by design, and
+quiet joints are a finding (`ARM_FEEDBACK_LOST`). And the screen arm's
+lag, worked out in my head with a halfway sample in it: with a 20 ms point
+and 10 ms updates there is none. Worked through by hand, the test now says
+each update's value.
+
+**Two breaks that proved nothing.** Dropping a mimic joint's offset passed
+every test: every mimic offset in the station's descriptions is 0, so the
+test's numbers could not tell. One with an offset of 0.25 catches it. And
+taking out Lite's folder redirect made Lite crash (a KeyError) before it
+wrote anything: six errors, which are not a catch. Sending the missions
+into HOME instead failed the folder test, as it should.
+
+**Forbid exact names, not words, once more.** An edit's check, `'HOME' not
+in t` for a removed constant, fired on the new docstring's "HOME and
+PARK". It stopped before writing.
+
+**A count from memory in a commit message.** "14 breaks of a copy each
+failed a test", where the outputs showed 13. Caught re-reading it after
+the commit; amended before any push.
+
+**A heredoc whose quoting broke wrote three files.** A probe nested `'`
+inside `bash -c '...'`; Python's `'->'` became a shell redirect, and three
+empty files with code for names appeared at the repo's root. Removed by
+name. Probes go in a scratch file.
+
+**Working out a launch file's nodes writes files.** `_perform_substitutions`
+writes each node's `<param>`s to `/tmp/launch_params_*`, and they stay: 38
+after three runs. `launch_params_dump.py` deletes the ones it made, and its
+test checks that none it made are left.

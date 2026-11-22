@@ -30,8 +30,8 @@
 > Section 20 (2026-11-21, D-078): the LIDAR side's corner and overhead
 > views off (kept in code), a choice to remember only the last 10, 50 or
 > 200 sweeps, and an empty cloud sent as the lidar's nodes stop. Tested in
-> unit tests, offscreen and with the node run as a process; **not yet seen
-> from the icon.**
+> unit tests, offscreen, with the node run as a process, and in a scratch
+> RViz; **not yet seen from the icon.**
 
 A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
 around a single flat circle, ten times a second. It is here to try an idea
@@ -435,7 +435,8 @@ stdin, so a watch on the link's stdin saw it close at once; and that watch's
 3. With Automatic ticked, **SCAN THE ROOM** appears beside SCAN OPTIONS ▾. While
    the arm scans it reads **STOP SCAN n%**, and pressing it stops the arm.
 4. In the cameras window, **LIDAR** appears beside CAMERAS and SIMULATION
-   once the lidar's nodes run; that side has its own **CLEAR SCAN**.
+   once the lidar's nodes run. Its own **CLEAR SCAN** shows only while a
+   tile there draws the cloud: none since D-078 (s20).
 
 On the arm on the screen the scans come from the simulated lidar, on the
 real arm from the real one. Nothing else to set.
@@ -1505,10 +1506,21 @@ reads the entries back out of the comments, so they stay whole, and
 `test_the_views_are_not_started_unless_asked` holds the launch.
 
 Rendered offscreen at 1280x800 from the tree's `cameras.yaml`, with a
-drawn slice, the LIDAR side holds one tile, 1246x727, and no strip. Its
-CLEAR SCAN stays. It empties the cloud, which is now drawn only in the
-ARM VIEW, so nothing on this side changes when it is pressed. The LIDAR
-button's tooltip now says "What the lidar sees around it right now".
+drawn slice, the LIDAR side holds one tile, 1246x727, and no strip. The
+LIDAR button's tooltip now says "What the lidar sees around it right now".
+
+**The LIDAR side's CLEAR SCAN is hidden (2026-11-22).** It empties the
+cloud, now drawn only in the ARM VIEW, so pressing it changed nothing in
+the cameras window: the slice view draws the lidar's last five turns,
+never the cloud. Asked whether to hide it, the user said "sure". It shows
+only while a tile on that side is not in `camera_view.py`'s
+`LIDAR_LIVE_IDS` (the slice, `lidar`), so it comes back with the cloud
+views if they are uncommented. Clear scan stays in SCAN OPTIONS, in the
+ARM VIEW. `test_clear_scan_stays_hidden_beside_the_slice_alone` and
+`test_the_shipped_lidar_side_has_no_clear_scan` hold it; on a copy with
+the old rule (shown on every LIDAR side), both fail and the unbroken
+copy, run first, passes. Rendered offscreen as before: the header holds
+RESTART CAMERAS, the switch and CAMERAS AT ONCE, no CLEAR SCAN.
 
 What it saves, from s12's measurements, not re-measured: `cloud_views`
 used 33-56% of a core with all six tiles watched, and it sent
@@ -1560,8 +1572,8 @@ The user: "when switching to another end effector after using the lidar,
 the most recent lidar scan stays onteh 3d sim view and cant be cleared
 because the end effector has been switched already..."
 
-**Cause.** Read from the code and shown by the test below; not seen on
-the station. RViz shows the last `/lidar/cloud` and `/lidar/live` it was
+**Cause.** Read from the code, and shown by the test and the scratch RViz
+below; not seen on the station. RViz shows the last `/lidar/cloud` and `/lidar/live` it was
 sent for as long as it runs (`station_arm.rviz`, Decay Time 0), and only
 `cloud_builder` sends them. A TOOL change stops the old stack with
 SIGTERM to its process group (`run_robot.sh`'s `cleanup`, about 5 s
@@ -1590,6 +1602,23 @@ run first (2 passed). Both cases fail, `assert [] == [0]`, and each
 failure's output names the copy's `cloud_builder.py` as the one loaded:
 the old node exits 0 without sending anything, which is the user's
 report.
+
+**Seen in RViz, 2026-11-22.** A scratch `rviz2` on `station_arm.rviz`,
+the station's own config, ran on private domain 212, localhost only,
+started under `env -i`. A stand-in node put `lidar_link` 0.18 m above
+`base_link` and sent a ring scan for 12 s, and `cloud_builder` ran from
+`src/` with `recording:=true`. RViz's own window (`("rviz2" "rviz2")`,
+1200x846, 32 bits per pixel) was captured with `xwd`, and the pixels
+whose channels spread more than 120 apart were counted. While scanning
+there were 16,142: the green live slice, drawn over the cloud's same
+points, and the red beams.
+Three seconds after SIGTERM there were 434, and the 3D view was black;
+by eye, the rest are the toolbar's icons. The same rig with the
+`cloud_builder` from before the fix (`78ecfa3~1`) gave 16,142 while
+scanning and 18,690 after SIGTERM: the ring still drawn and the beams
+gone, which is the user's report. CLEAR SCAN rests on the same RViz
+behaviour, an empty cloud replacing the one drawn, which until then only
+the node's own log had shown ("cleared 1278 points", s10).
 
 **Not covered:** a builder that is SIGKILLed, or dies, still leaves its
 last cloud. So would a stack the station stops some other way than
