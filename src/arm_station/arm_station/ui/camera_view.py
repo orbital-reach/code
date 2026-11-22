@@ -77,11 +77,12 @@ NO_CAMERAS_TEXT = 'No cameras are set up on this station.'
 # twin takes about four and a half seconds on the OptiPlex, and six STANDBY
 # tiles with no explanation read as broken.
 STARTING_SIMULATION_TEXT = 'Starting the simulation...'
-# The LIDAR side until its views arrive: the lidar's nodes start with the
-# stack, and the views draw only once the cloud builder is up.
+# The LIDAR side until its view arrives: the lidar's nodes start with the
+# stack, and the slice draws only once the first scan is in.
 WAITING_LIDAR_TEXT = 'Waiting for the lidar...'
 # The LIDAR side's own CLEAR SCAN, the ARM VIEW's twin: both ask on
-# /station/lidar/clear, and every view goes dark again.
+# /station/lidar/clear, and the cloud empties. Since D-078 the cloud shows
+# only in the ARM VIEW; this side's slice is live, and clearing leaves it.
 LIDAR_CLEAR_TEXT = 'CLEAR SCAN'
 LIDAR_CLEAR_TIP = 'Forget the lidar\'s points and start a new scan'
 COUNT_LABEL = 'CAMERAS AT ONCE'
@@ -96,7 +97,7 @@ COUNT_LABEL = 'CAMERAS AT ONCE'
 # six lenses first (wrist, overhead, the four corners, in cameras.yaml), so
 # six slots hold exactly them and the drawn pictures (radar, sound finder,
 # shake) start in the strip. SIMULATION lists its six camera views first the
-# same way, and LIDAR has six views in all.
+# same way. LIDAR has the slice alone since D-078 (it had six).
 #
 # Columns chosen so each layout stays roughly landscape, matching the shape
 # of a camera frame - six in two columns would be three tall thin cells.
@@ -155,7 +156,7 @@ GROUP_TEXT = {GROUP_CAMERAS: 'CAMERAS', GROUP_SIMULATION: 'SIMULATION',
 GROUP_TIPS = {
     GROUP_CAMERAS: 'The cameras watching the arm',
     GROUP_SIMULATION: 'Views from inside the simulation',
-    GROUP_LIDAR: 'What the lidar has scanned, from the same places',
+    GROUP_LIDAR: 'What the lidar sees around it right now',
 }
 # SIMULATION's tip while it is greyed: the real arm is flown, and these
 # views show the arm on the screen. The ARM VIEW's button undoes it.
@@ -711,8 +712,8 @@ class CamerasPanel(QWidget):
     scan_made = pyqtSignal(object)
     # A tile's right-click on a thing (D-053): its CameraTile signal, passed on.
     object_menu_requested = pyqtSignal(str, str, str, object)
-    # The LIDAR side's CLEAR SCAN (D-054). Only asks: the views going dark is
-    # the answer.
+    # The LIDAR side's CLEAR SCAN (D-054). Only asks: the cloud emptying in
+    # the ARM VIEW is the answer.
     lidar_clear_requested = pyqtSignal()
     # A radar tile's RESET: every object seen forgotten (RADAR_IDS).
     radar_reset_requested = pyqtSignal()
@@ -955,7 +956,7 @@ class CamerasPanel(QWidget):
 
         That is while its cloud builder runs - with the lidar tool fitted,
         on the real arm or the screen arm. Anywhere else the side would be
-        six STANDBY tiles. Losing it while shown puts the cameras back.
+        a STANDBY tile. Losing it while shown puts the cameras back.
         """
         self._lidar_available = bool(available)
         if not self._lidar_available and self._group == GROUP_LIDAR:

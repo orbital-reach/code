@@ -25,6 +25,12 @@ semi or auto, remembered between restarts. Before D-054 it was the Step &
 scan box's on or off in lidar_step_mode; that file is still read when the
 new one is missing, on as semi and off as manual, so nobody's setting is
 lost.
+
+**How many sweeps the cloud remembers** (D-078) is the same menu's second
+choice: every sweep, as before, or only the last 10, 50 or 200, where a
+sweep is one turn of the lidar that the cloud builder kept. It goes to the
+builder latched, on /station/lidar/keep_sweeps, and is one number in
+~/.config/arm_station/lidar_keep_sweeps, 0 for every sweep.
 """
 
 import os
@@ -118,4 +124,45 @@ def save_scan_mode(mode, config_home=None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + '.tmp')
     tmp.write_text(mode + '\n', encoding='utf-8')
+    os.replace(tmp, path)
+
+
+# How many sweeps the cloud remembers (D-078). A sweep is one scan, a turn
+# of the lidar at 10 Hz, and only the ones the cloud builder keeps count:
+# taken still, recording. The counts are ESTIMATED, chosen and not tuned,
+# from the hold times: Semi-auto's 1.0 s pause less the builder's 0.5 s
+# still_s keeps about 5 sweeps a stop (worked out, not measured), so 10 is
+# the last stop or two, 50 the last ten or so, 200 most of a SCAN THE
+# ROOM's 61 stops.
+KEEP_EVERY_SWEEP = 0
+KEEP_SWEEPS = (KEEP_EVERY_SWEEP, 10, 50, 200)
+DEFAULT_KEEP_SWEEPS = KEEP_EVERY_SWEEP
+
+
+def keep_sweeps_file(config_home=None) -> Path:
+    """Return where the number of sweeps kept is kept."""
+    return _config(config_home) / 'lidar_keep_sweeps'
+
+
+def read_keep_sweeps(config_home=None) -> int:
+    """Return the saved count, or every sweep for no file or a strange one."""
+    try:
+        word = keep_sweeps_file(config_home).read_text(encoding='utf-8').strip()
+    except OSError:
+        return DEFAULT_KEEP_SWEEPS
+    try:
+        sweeps = int(word)
+    except ValueError:
+        return DEFAULT_KEEP_SWEEPS
+    return sweeps if sweeps in KEEP_SWEEPS else DEFAULT_KEEP_SWEEPS
+
+
+def save_keep_sweeps(sweeps, config_home=None) -> None:
+    """Save the count, all at once. One not offered is refused."""
+    if sweeps not in KEEP_SWEEPS or isinstance(sweeps, bool):
+        raise ValueError(f'not a sweep count offered: {sweeps!r}')
+    path = keep_sweeps_file(config_home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + '.tmp')
+    tmp.write_text(f'{int(sweeps)}\n', encoding='utf-8')
     os.replace(tmp, path)

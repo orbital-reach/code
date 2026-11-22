@@ -172,13 +172,55 @@ def test_a_view_the_description_lacks_is_an_error_not_a_dark_tile(cv, urdf):
         cv.views_from_urdf(urdf, ['nowhere'])
 
 
-def test_the_registry_lidar_side_is_these_views_and_the_slice(views):
+def test_the_registry_lidar_side_is_the_slice_alone(views):
+    """D-078: the user had these views taken off the cameras window."""
     cameras = yaml.safe_load(REGISTRY.read_text(encoding='utf-8'))['cameras']
     lidar = {c['id'] for c in cameras if c.get('group') == 'lidar'}
-    assert lidar == set(views) | {'lidar'}
-    for c in cameras:
-        if c.get('group') == 'lidar':
-            assert c['source'] == 'render', c['id']
+    assert lidar == {'lidar'}
+    assert not set(views) & {c['id'] for c in cameras}
+
+
+def commented_out_entries(text):
+    """
+    Return the camera entries in `text` that are commented out.
+
+    An entry is a `  # - id:` line and the `  #   key: value` lines under
+    it, read back as YAML with the comment marks taken off.
+    """
+    entries, current = [], None
+    for line in text.splitlines():
+        if line.startswith('  # - id: '):
+            current = [line[4:]]
+            entries.append(current)
+        elif current is not None and line.startswith('  #   '):
+            current.append(line[4:])
+        else:
+            current = None
+    return [yaml.safe_load('\n'.join(lines))[0] for lines in entries]
+
+
+def test_the_views_wait_in_the_registry_commented_out(views):
+    """
+    Kept for later (D-078): uncommenting them is all the registry needs.
+
+    Each view this draws is in cameras.yaml as an entry commented out,
+    whole, so the LIDAR side gets them back as it had them (D-054).
+    """
+    kept = commented_out_entries(REGISTRY.read_text(encoding='utf-8'))
+    assert {c['id'] for c in kept} == set(views)
+    for c in kept:
+        assert c['source'] == 'render' and c['group'] == 'lidar', c
+        assert c['label'] and c['description'], c
+
+
+def test_the_views_are_not_started_unless_asked():
+    """D-078: lidar_views starts cloud_views only with cloud_views:=true."""
+    import xml.etree.ElementTree as ET
+    root = ET.parse(PKG / 'launch' / 'lidar_views.launch.xml').getroot()
+    (arg,) = [a for a in root.iter('arg') if a.get('name') == 'cloud_views']
+    assert arg.get('default') == 'false'
+    (node,) = [n for n in root.iter('node') if n.get('exec') == 'cloud_views']
+    assert node.get('if') == '$(var cloud_views)'
 
 
 def test_points_round_trip_through_a_pointcloud2(cv):

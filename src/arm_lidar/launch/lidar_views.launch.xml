@@ -26,6 +26,8 @@
        description="How far from the lidar the slice view reaches, in metres."/>
   <arg name="mount" default="none"
        description="Where the lidar is on the arm: a name in config/mounts.yaml, or none."/>
+  <arg name="cloud_views" default="false"
+       description="Draw the built cloud from the corners and from above for the cameras window (D-054). Off since D-078: true only with their entries back in cameras.yaml."/>
   <arg name="driver" default="none"
        description="Where the scans come from: jetson (the lidar on the arm's Jetson; lidar_remote runs the driver here and its port over SSH, docs/lidar.md s18), pi (lidar_remote runs the driver on the camera Pi over SSH), sim (the twin's simulated lidar, /lidar/sim/scan, D-054) or none (whatever publishes /lidar/scan)."/>
 
@@ -51,11 +53,15 @@
     <remap from="/lidar/scan" to="$(var scan_topic)"/>
   </node>
 
-  <!-- The cameras window's LIDAR side (D-054): the built cloud from each
-       top corner and from above, the SIMULATION views' places and lenses,
-       dark until scans fill them. Draws only views being watched. -->
+  <!-- The built cloud from each top corner and from above, the SIMULATION
+       views' places and lenses, dark until scans fill them (D-054). Draws
+       only views being watched. NOT STARTED unless asked, since D-078
+       (2026-11-21): the user had their five tiles taken off the cameras
+       window's LIDAR side, which now holds the slice view alone, and kept
+       the code for later. cameras.yaml keeps their entries commented out;
+       both go back together (docs/lidar.md s20). -->
   <node pkg="arm_lidar" exec="cloud_views" name="lidar_cloud_views"
-        output="screen"/>
+        output="screen" if="$(var cloud_views)"/>
 
   <!-- The real lidar's driver, run from here for as long as this launch
        runs: closing it stops the lidar (lidar_remote.py). With driver

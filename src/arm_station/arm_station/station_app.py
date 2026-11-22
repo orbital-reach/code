@@ -26,7 +26,8 @@ from arm_station.control import joints as arm_joints
 from arm_station.control import scheme as control_scheme
 from arm_station.control.contract import ContractError, JoyContract
 from arm_station.lander.launcher import LanderLauncher
-from arm_station.lidar_mode import read_scan_mode, save_scan_mode, StepGate
+from arm_station.lidar_mode import (read_keep_sweeps, read_scan_mode, save_keep_sweeps,
+                                    save_scan_mode, StepGate)
 from arm_station.lights import idle as idle_lights
 from arm_station.lights.director import LightingDirector
 from arm_station.lights.settings import load_settings as load_light_settings
@@ -722,6 +723,13 @@ def main(argv=None) -> int:
         # every press, and the button follows teleop's SCAN and its progress.
         shell.ops_view.set_scan_mode(read_scan_mode())
         shell.ops_view.scan_mode_changed.connect(save_scan_mode)
+        # How many sweeps the cloud remembers (D-078), in the same menu and
+        # remembered the same way. Sent latched, here after bridge.start(),
+        # so the cloud_builder each TOOL change starts hears it.
+        shell.ops_view.set_keep_sweeps(read_keep_sweeps())
+        shell.ops_view.keep_sweeps_changed.connect(save_keep_sweeps)
+        shell.ops_view.keep_sweeps_changed.connect(bridge.publish_lidar_keep_sweeps)
+        bridge.publish_lidar_keep_sweeps(shell.ops_view.keep_sweeps())
         shell.ops_view.scan_room_requested.connect(
             lambda: shell.ops_view.control_panel.press('lidar_scan'))
         scan_state = {'mode': None, 'progress': 0.0}

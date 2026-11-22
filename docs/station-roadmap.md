@@ -3740,6 +3740,17 @@ in `camera-pi-runbook.md` s8.
   2026-11-16 was on the station (`camera-pipeline.md` s9), which a second
   Pi does not change
 
+## The LIDAR side's slice alone, a cloud that forgets, a cloud that leaves with its tool · `BUILT 2026-11-21` (D-078), not yet seen from the icon
+
+The corner and overhead LIDAR views are off, and kept in code. SCAN
+OPTIONS can make the cloud remember only its last 10, 50 or 200 sweeps.
+And changing TOOL away from the lidar no longer leaves its last cloud in
+the ARM VIEW. `docs/lidar.md` s20 has the evidence.
+
+- [x] The views off, the ticks, the forgetting, the empty cloud on stop, and tests (2026-11-21)
+- [ ] Seen from the icon: the LIDAR side, the ticks, and a TOOL change away from the lidar
+- [ ] Whether 10, 50 and 200 are useful counts on the arm
+
 ## Open questions, not blocking P0/P1
 
 - ~~**Shutdown button behaviour.**~~ **Decided 2026-10-12, D-025:** SHUT DOWN

@@ -295,6 +295,105 @@ def test_clear_starts_over(cb):
     assert len(v.array()) == 0 and not v.full
 
 
+# --- remembering only the last sweeps (D-078) --------------------------------------
+
+def at(*xs):
+    """Return one point per x, each in its own voxel, on the x axis."""
+    return np.array([[x, 0.0, 0.0] for x in xs])
+
+
+def held(v):
+    """Return the x of every point held, sorted."""
+    return sorted(round(float(x), 3) for x in v.array()[:, 0])
+
+
+def test_every_sweep_is_kept_unless_told(cb):
+    v = cb.VoxelCloud(0.01, 1000)
+    for k in range(300):
+        v.add(at(0.05 * k))
+    assert v.keep_sweeps == 0 and len(v.array()) == 300
+
+
+def test_only_what_the_last_sweeps_saw_is_kept(cb):
+    v = cb.VoxelCloud(0.01, 1000, keep_sweeps=3)
+    for k in range(5):
+        v.add(at(0.1 * k))
+    assert held(v) == [0.2, 0.3, 0.4]
+
+
+def test_a_voxel_seen_again_stays_and_one_not_seen_goes(cb):
+    """Holding still keeps a wall; the place left behind goes."""
+    v = cb.VoxelCloud(0.01, 1000, keep_sweeps=2)
+    v.add(at(0.1, 0.5))
+    v.add(at(0.1))
+    assert held(v) == [0.1, 0.5]
+    v.add(at(0.1))
+    assert held(v) == [0.1]
+    # Its first point is the one kept, as without forgetting.
+    v.add(at(0.104))
+    assert held(v) == [0.1]
+
+
+def test_a_sweep_that_saw_nothing_still_counts(cb):
+    v = cb.VoxelCloud(0.01, 1000, keep_sweeps=1)
+    v.add(at(0.1))
+    v.add(np.zeros((0, 3)))
+    assert len(v.array()) == 0
+
+
+def test_turning_it_on_forgets_at_once_and_says_how_much(cb):
+    v = cb.VoxelCloud(0.01, 1000)
+    for k in range(10):
+        v.add(at(0.1 * k))
+    v.array()
+    assert not v.dirty
+    assert v.set_keep_sweeps(3) == 7
+    assert v.dirty and held(v) == [0.7, 0.8, 0.9]
+    # ...and goes on forgetting from there.
+    v.add(at(2.0))
+    assert held(v) == [0.8, 0.9, 2.0]
+
+
+def test_turning_it_off_keeps_what_is_there_and_forgets_no_more(cb):
+    v = cb.VoxelCloud(0.01, 1000, keep_sweeps=2)
+    for k in range(4):
+        v.add(at(0.1 * k))
+    assert v.set_keep_sweeps(0) == 0
+    for k in range(4, 8):
+        v.add(at(0.1 * k))
+    assert held(v) == [0.2, 0.3, 0.4, 0.5, 0.6, 0.7]
+
+
+def test_forgetting_makes_room_under_the_limit(cb):
+    v = cb.VoxelCloud(0.01, 2, keep_sweeps=2)
+    for k in range(6):
+        v.add(at(0.1 * k))
+    assert held(v) == [0.4, 0.5]
+
+
+def test_clear_starts_the_sweeps_over_and_keeps_the_choice(cb):
+    v = cb.VoxelCloud(0.01, 1000, keep_sweeps=2)
+    for k in range(5):
+        v.add(at(0.1 * k))
+    v.clear()
+    assert v.sweeps == 0 and len(v.array()) == 0 and v.keep_sweeps == 2
+    v.add(at(1.0))
+    v.add(at(1.1))
+    assert held(v) == [1.0, 1.1]
+
+
+def test_the_bookkeeping_follows_the_points(cb):
+    """Every voxel is noted under the one sweep that last saw it."""
+    v = cb.VoxelCloud(0.01, 1000, keep_sweeps=4)
+    rng = np.random.default_rng(78)
+    for _ in range(40):
+        v.add(rng.uniform(0.0, 0.08, (30, 3)))
+        noted = [k for keys in v.by_sweep.values() for k in keys]
+        assert sorted(noted) == sorted(v.voxels) == sorted(v.seen)
+        assert all(v.seen[k] == s for s, keys in v.by_sweep.items() for k in keys)
+        assert all(v.sweeps - 4 < s <= v.sweeps for s in v.by_sweep)
+
+
 def test_negative_coordinates_get_their_own_voxels(cb):
     # floor, not truncation: -0.004 and +0.004 are different centimetres.
     v = cb.VoxelCloud(0.01, 10)
@@ -328,6 +427,11 @@ class FakePub:
     def publish(self, msg):
         """Record the message."""
         self.sent.append(msg)
+
+    def wait_for_all_acked(self, timeout):
+        """Say every subscriber has it, and note how long it was given."""
+        self.waited = timeout.nanoseconds / 1e9
+        return True
 
 
 class FakeBuffer:
@@ -542,12 +646,102 @@ def test_the_station_has_no_say_in_what_is_kept(cb):
     Keep still scans whatever the station says (D-054).
 
     Every scanning mode keeps still scans only, so nothing the station sends
-    can turn the rule off: D-031's topic for it is gone.
+    can turn the rule off: D-031's topic for it is gone. D-078's
+    keep_sweeps says how long kept scans stay, never which are kept.
     """
     import inspect
     source = inspect.getsource(cb.CloudBuilder)
     assert '/station/lidar/step_mode' not in source
     assert not hasattr(cb.CloudBuilder, 'on_step_mode')
+
+
+def test_the_stations_choice_counts_only_the_sweeps_kept(cb):
+    """D-078: a paused scan or one taken moving forgets nothing."""
+    from std_msgs.msg import Bool, Int32
+    node = bare_node(cb, FakeBuffer((0.0, 0.0, 0.0)))
+    node.on_keep_sweeps(Int32(data=2))
+    node.on_scan(scan((0, 1.0)))
+    node.on_record(Bool(data=False))
+    node.on_scan(scan((90, 1.0)))
+    node.on_record(Bool(data=True))
+    node.still = types.SimpleNamespace(is_still=lambda now: False,
+                                       is_fresh=lambda now: True, fresh_s=1.0)
+    node.on_scan(scan((90, 1.0)))
+    node.still.is_still = lambda now: True
+    node.on_scan(scan((180, 1.0)))
+    assert len(node.cloud.array()) == 2       # the first and this one
+    node.on_scan(scan((270, 1.0)))
+    assert np.allclose(sorted(map(tuple, node.cloud.array())),
+                       [(-1.0, 0.0, 0.0), (0.0, -1.0, 0.0)], atol=1e-6)
+
+
+def test_the_stations_choice_takes_hold_at_once_and_zero_keeps_all(cb):
+    from std_msgs.msg import Int32
+    node = bare_node(cb, FakeBuffer((0.0, 0.0, 0.0)))
+    for angle in (0, 90, 180):
+        node.on_scan(scan((angle, 1.0)))
+    node.on_keep_sweeps(Int32(data=1))
+    assert node.cloud.keep_sweeps == 1 and len(node.cloud.array()) == 1
+    node.on_keep_sweeps(Int32(data=-5))       # nonsense is every sweep
+    assert node.cloud.keep_sweeps == 0
+    node.on_scan(scan((0, 1.0)))
+    assert len(node.cloud.array()) == 2
+
+
+def test_it_hears_the_stations_choice_latched(cb, monkeypatch):
+    """
+    A builder started after the station still learns the choice (D-078).
+
+    The station's SCAN OPTIONS choice is latched, and each TOOL change
+    starts a new builder. The node's own __init__, rclpy's Node stubbed.
+    """
+    import tf2_ros.transform_listener
+    from rclpy.qos import DurabilityPolicy
+    subs = {}
+
+    def create_subscription(self, kind, topic, callback, qos):
+        subs[topic] = (kind, callback, qos)
+
+    monkeypatch.setattr(cb.Node, '__init__', lambda self, name: None)
+    for name, fn in (
+            ('declare_parameter',
+             lambda self, name, value: types.SimpleNamespace(value=value)),
+            ('create_publisher', lambda self, *a, **k: FakePub()),
+            ('create_subscription', create_subscription),
+            ('create_service', lambda self, *a, **k: None),
+            ('create_timer', lambda self, *a, **k: None),
+            ('get_clock', lambda self: types.SimpleNamespace(
+                now=lambda: types.SimpleNamespace(to_msg=_stamp)))):
+        monkeypatch.setattr(cb.CloudBuilder, name, fn)
+    monkeypatch.setattr(tf2_ros.transform_listener, 'TransformListener',
+                        lambda buffer, node: None)
+    node = cb.CloudBuilder()
+    assert node.cloud.keep_sweeps == 0
+    kind, callback, qos = subs[cb.KEEP_SWEEPS_TOPIC]
+    assert cb.KEEP_SWEEPS_TOPIC == '/station/lidar/keep_sweeps'
+    assert kind.__name__ == 'Int32' and callback == node.on_keep_sweeps
+    assert qos.durability == DurabilityPolicy.TRANSIENT_LOCAL
+
+
+def test_stopping_sends_the_arm_view_nothing_to_show(cb):
+    """
+    A TOOL change away from the lidar leaves no cloud in RViz (2026-11-21).
+
+    What a new builder starts with: an empty cloud and slice, and the
+    beams deleted, then a wait for RViz to have them, inside the 5 s the
+    stack's stop gives. The signal path is test_cloud_builder_stop.py.
+    """
+    from visualization_msgs.msg import Marker
+    node = bare_node(cb, FakeBuffer((0.0, 0.0, 0.0)))
+    node.on_scan(scan((0, 1.0)))
+    node.publish_cloud()
+    assert node.cloud_pub.sent[-1].width == 1
+    assert node.leave_nothing_behind() is True
+    assert node.cloud_pub.sent[-1].width == 0
+    assert node.live_pub.sent[-1].width == 0
+    assert {m.action for m in node.beams_pub.sent[-1].markers} == {Marker.DELETE}
+    waited = [pub.waited for pub in (node.cloud_pub, node.live_pub, node.beams_pub)]
+    assert 0.0 < max(waited) <= cb.LEAVE_WAIT_S < 5.0
 
 
 def test_the_cloud_is_republished_only_when_it_changed(cb):

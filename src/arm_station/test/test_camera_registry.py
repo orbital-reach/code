@@ -439,7 +439,7 @@ def test_a_render_camera_needs_no_port_and_gets_the_same_topics():
 
 def test_the_lidar_view_is_on_the_lidars_own_side(cameras):
     """arm_lidar's slice_view publishes raw rgb8 on /cameras/lidar/*; since
-    D-054 on the LIDAR side, with the cloud's views."""
+    D-054 on the LIDAR side, alone there since D-078."""
     (lidar,) = [c for c in cameras if c.id == 'lidar']
     assert lidar.source == reg.SOURCE_RENDER
     assert lidar.transport == reg.TRANSPORT_RAW
@@ -447,8 +447,10 @@ def test_the_lidar_view_is_on_the_lidars_own_side(cameras):
 
 
 def test_the_lidar_side_is_drawings_only(cameras):
+    # The slice alone since D-078: the cloud's five views are kept in
+    # cameras.yaml commented out (arm_lidar's test_cloud_views.py).
     lidar = [c for c in cameras if c.group == reg.GROUP_LIDAR]
-    assert len(lidar) == 6, [c.id for c in lidar]
+    assert [c.id for c in lidar] == ['lidar']
     assert {c.source for c in lidar} == {reg.SOURCE_RENDER}
 
 

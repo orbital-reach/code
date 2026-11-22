@@ -27,6 +27,11 @@
 > flashlight's ESP32, read through a relay piped over ssh. Measured with
 > scratch scripts and the installed `lidar_remote`; **not yet run from the
 > icon.**
+> Section 20 (2026-11-21, D-078): the LIDAR side's corner and overhead
+> views off (kept in code), a choice to remember only the last 10, 50 or
+> 200 sweeps, and an empty cloud sent as the lidar's nodes stop. Tested in
+> unit tests, offscreen and with the node run as a process; **not yet seen
+> from the icon.**
 
 A Slamtec RPLIDAR C1: a 2D lidar that spins one laser and measures distance
 around a single flat circle, ten times a second. It is here to try an idea
@@ -594,6 +599,9 @@ partition) with the lidar, its arm held at HOME by a stand-in
 Frame id `arm/lidar_link/lidar`, Gazebo's own; nothing here reads it.
 
 ### The LIDAR views
+
+**Off since D-078 (2026-11-21, s20)**, kept in code: the LIDAR side holds
+the slice view alone. What follows is how they work when on.
 
 `arm_lidar`'s `cloud_views`: one picture per SIMULATION corner view and the
 top-down, `lidar_front_left` ... `lidar_overhead`, `source: render`, group
@@ -1465,3 +1473,166 @@ info and warn. It fails with that ValueError on a copy holding the old
   call. `getattr(logger, level)(text)` on one line breaks the same way.
   Only `lidar_remote.py` did it (`grep -rnE '\}\[level\]\('` over
   `src/`; a grep for `getattr(...log` found none).
+
+## 20. The slice alone, a cloud that forgets, and a cloud that leaves with its tool (2026-11-21, D-078)
+
+Built and tested on 2026-11-21, in unit tests, in offscreen renders, and
+with the real `cloud_builder` run as a process on a private domain. **Not
+yet seen from the icon.** `arm_lidar` and `arm_station` are both linked
+into `install/` from `src/` (`build/arm_lidar/arm_lidar` and
+`build/arm_station/arm_station` are symlinks there), and nothing here
+adds an entry point. So the next start from the icon runs it, with no
+build.
+
+### The corner and overhead views, off and kept
+
+The user: "can we get rid of those specific views from the gui (but keep
+in code in case we want to read later). i still want to keep that view
+that shows the lidar slice tho in that like radar ping kinda format".
+
+- `cameras.yaml`: the five `lidar_*` entries are commented out where
+  they were, whole, under a note on how to bring them back. The
+  registry's LIDAR group is now `lidar` alone: the slice view (s9).
+- `lidar_views.launch.xml`: `cloud_views` starts only with
+  `cloud_views:=true` (default false). `robot.launch.xml`'s include
+  passes only `driver`, so the station never starts it.
+- `cloud_views.py` and `test_cloud_views.py` are kept and still run.
+
+**To bring them back:** uncomment the five entries, and add
+`<arg name="cloud_views" value="true"/>` to `robot.launch.xml`'s include
+of `lidar_views.launch.xml`. `test_the_views_wait_in_the_registry_commented_out`
+reads the entries back out of the comments, so they stay whole, and
+`test_the_views_are_not_started_unless_asked` holds the launch.
+
+Rendered offscreen at 1280x800 from the tree's `cameras.yaml`, with a
+drawn slice, the LIDAR side holds one tile, 1246x727, and no strip. Its
+CLEAR SCAN stays. It empties the cloud, which is now drawn only in the
+ARM VIEW, so nothing on this side changes when it is pressed. The LIDAR
+button's tooltip now says "What the lidar sees around it right now".
+
+What it saves, from s12's measurements, not re-measured: `cloud_views`
+used 33-56% of a core with all six tiles watched, and it sent
+`camera_info` twice a second for each of five views whenever the cloud
+builder ran.
+
+### Remember only the last n sweeps
+
+The user: "for the gui for the lidar, can we add an option that when on
+causes the lidar to "forget" scans as it records them, so you only see
+the most recent X sweeps?"
+
+**In SCAN OPTIONS ▾**, under the three scan modes and over Clear scan,
+are four more ticks, one on at a time: Remember every sweep (as before,
+and the default), and Remember only the last 10, 50 or 200 sweeps. They
+are live whenever the menu shows, the lidar fitted or not. The choice is
+kept in `~/.config/arm_station/lidar_keep_sweeps` (one number, 0 for
+every sweep), as the scan mode is in `lidar_scan_mode`. It goes to
+`cloud_builder` on `/station/lidar/keep_sweeps` (`std_msgs/Int32`),
+latched, so the builder each TOOL change starts hears it.
+
+**A sweep** is one scan, one turn of the lidar (ten a second), counted
+only when the cloud keeps it: recording, the arm still, a fresh pose
+(s12). A paused scan, or one taken moving, forgets nothing. Each voxel
+notes the last sweep that saw it, and its point goes once none of the
+last n sweeps has seen it again. So holding still keeps a wall, and a
+place left behind goes n sweeps after the lidar stops seeing it.
+Turning the choice on forgets at once what no recent sweep saw; turning
+it off forgets nothing more.
+
+**The counts are ESTIMATED**: chosen, not tuned. In Semi-auto, the 1.0 s
+hold less `still_s` (0.5 s) keeps about 5 sweeps a stop. That is worked
+out from the settings, not measured. So 10 is the last stop or two, 50
+the last ten or so, and 200 most of SCAN THE ROOM's 61 stops. With 200
+ticked, SCAN THE ROOM keeps only its last 200 or so sweeps, not the whole
+room (worked out, not seen). The radar tile is unchanged: it always
+shows the last five scans (s9).
+
+**Cost, measured on this machine (an i5-8265U), 2026-11-21.** The run
+was 600 synthetic sweeps of 360 points, a new place every 5 sweeps, with
+the first 100 left out. Median `add()` time was 0.565 ms keeping every
+sweep, and 0.548, 0.611 and 0.643 ms keeping 10, 50 and 200. The slowest
+were 13.4 ms keeping every sweep and 1.0-2.3 ms otherwise. Turning on 10
+over a 42,898-point cloud took 36 ms, once, and forgot 42,188 points.
+
+### The cloud leaves with its tool
+
+The user: "when switching to another end effector after using the lidar,
+the most recent lidar scan stays onteh 3d sim view and cant be cleared
+because the end effector has been switched already..."
+
+**Cause.** Read from the code and shown by the test below; not seen on
+the station. RViz shows the last `/lidar/cloud` and `/lidar/live` it was
+sent for as long as it runs (`station_arm.rviz`, Decay Time 0), and only
+`cloud_builder` sends them. A TOOL change stops the old stack with
+SIGTERM to its process group (`run_robot.sh`'s `cleanup`, about 5 s
+before SIGKILL). `cloud_builder` ran with rclpy's own signal handlers,
+which shut its context down; it exited 0 having sent nothing. The new
+stack has no `cloud_builder` to send an empty cloud. SCAN OPTIONS, with
+its Clear scan, goes away with the tool.
+
+**Fixed.** `cloud_builder` now takes SIGINT and SIGTERM as a flag, as
+`cloud_views` does. As it stops it sends an empty cloud, an empty live
+slice and the beams' delete. Then it waits up to `LEAVE_WAIT_S` (1.5 s,
+for all three together) for every reliable subscriber to acknowledge
+them; RViz's three lidar displays are. It logs `stopping: sent the ARM VIEW an empty
+cloud` and exits. A new builder starts with an empty cloud too, so any
+stop of the stack (TURN ARM OFF, a switch of arm) leaves the view as a
+new start would.
+
+**Test.** `test_cloud_builder_stop.py` runs the real node as its own
+process on domain 211, localhost only, without the shell's DDS profile.
+It gives the node one scan to keep, then sends SIGTERM (and, in a second
+case, SIGINT). Subscribers with `station_arm.rviz`'s QoS for LidarCloud
+and LidarLive must each get exactly one empty message after the signal,
+and the node must exit 0 with no traceback. Both cases pass. **Negative
+control**: a copy of `arm_lidar` with HEAD's `main()`, the unbroken copy
+run first (2 passed). Both cases fail, `assert [] == [0]`, and each
+failure's output names the copy's `cloud_builder.py` as the one loaded:
+the old node exits 0 without sending anything, which is the user's
+report.
+
+**Not covered:** a builder that is SIGKILLed, or dies, still leaves its
+last cloud. So would a stack the station stops some other way than
+SIGTERM or SIGINT; none was looked for.
+
+### Tests and negative controls (s20)
+
+Run from `src/` on private domain 97, localhost only, without the
+shell's DDS profile.
+
+- `arm_lidar`: 143 passed, 1 skipped, lint included.
+- `arm_station`, the whole suite: 3240 passed, 1 skipped, with the new
+  `test_lidar_keep.py` (22) in it. Other sessions' uncommitted files were
+  in the tree during that run.
+- The other packages' tests that read `cameras.yaml`: 268 passed, none failed, in 8 files of `arm_bringup`, `arm_gazebo`, `arm_hardware` and `arm_vision`.
+- Negative controls on a copy of `arm_lidar` in a scratch folder, its
+  unbroken copy run first (64 passed, loaded from the copy). No
+  forgetting: 8 failed. Forgetting after the add: 1
+  (`test_forgetting_makes_room_under_the_limit`). No refresh of a voxel
+  seen again: 2. The keep subscription not latched: 1. A paused scan
+  counted as a sweep: 1. On a copy of `arm_station`, siblings symlinked
+  and the unbroken copy run first (23 passed): the bridge's publisher not
+  latched, 1 (`test_the_count_is_latched_for_a_cloud_builder_that_starts_later`).
+
+### Lessons (s20)
+
+- **The first version forgot after it added**, so a full cloud refused
+  a new sweep's points while forgetting was about to free room.
+  `test_forgetting_makes_room_under_the_limit` caught it on its first
+  run. The order is now: refresh what this sweep saw again, forget, add.
+- **A test that could not tell two cases apart was taken out.** It
+  checked that the three acknowledgement waits share one deadline, by
+  comparing waits from fakes that return at once. A deadline per
+  publisher passes that as well.
+- Three edit scripts stopped before writing. One had a comment line
+  retyped from memory ("how far" for "how far it is"). One had a plain
+  miscount (`self.keep_sweeps_actions`, 4 for 5). One forbade "six
+  STANDBY" as a phrase, where the SIMULATION side keeps two of its own.
+  Copy a quoted line from the file, and forbid the exact line replaced.
+
+### Unknown, 2026-11-21 (s20)
+
+- Anything seen from the icon: the LIDAR side, the ticks, the forgetting
+  in the ARM VIEW, and a TOOL change away from the lidar leaving it
+  empty.
+- Whether 10, 50 and 200 are useful counts on the arm.

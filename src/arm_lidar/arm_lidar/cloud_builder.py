@@ -49,6 +49,25 @@ logs and not measured: the twin's arm appears straight up and swings to
 the screen arm's pose while the screen arm sits still, and every scan of
 the swing was kept at the screen arm's pose (docs/lidar.md s12).
 
+ONLY THE LAST SWEEPS, IF ASKED (D-078). The user: "an option that when on
+causes the lidar to "forget" scans as it records them, so you only see the
+most recent X sweeps". /station/lidar/keep_sweeps (Int32, latched, from the
+station's SCAN OPTIONS) says how many: 0 keeps everything, as before, and
+n keeps only what the last n sweeps kept saw. A sweep is one scan, one turn
+of the lidar, counted only when it is kept (recording, still, a fresh pose),
+so a pause or a move forgets nothing. A point stays while any of the last n
+sweeps sees its voxel again: holding still keeps a wall, and moving on lets
+the old place go n sweeps later.
+
+NOTHING LEFT BEHIND (2026-11-21). RViz shows the last cloud and live slice
+it was sent for as long as it runs, and nothing but this node sends them.
+The user: "when switching to another end effector after using the lidar,
+the most recent lidar scan stays on the 3d sim view and cant be cleared".
+So on SIGINT or SIGTERM (the stack's stop, run_robot.sh) this sends an
+empty cloud, an empty live slice and the beams' delete, and waits up to
+LEAVE_WAIT_S for its subscribers to have them before it goes. A builder
+that is SIGKILLed, or dies, still leaves its last ones.
+
 /lidar/live is placed with the latest pose even while the arm moves, so it
 lags a fast move. It is for seeing where the lidar is looking, not for
 keeping.
@@ -64,6 +83,8 @@ refuse, for a stale pose or no mount, draws none, and they vanish
 beam_lifetime_s after the last send, so a lidar that stops leaves nothing
 behind.
 """
+from collections import OrderedDict
+import signal
 import sys
 import time
 
@@ -73,14 +94,23 @@ from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
+from rclpy.signals import SignalHandlerOptions
 from rclpy.time import Time
 from sensor_msgs.msg import JointState, LaserScan, PointCloud2, PointField
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, Int32
 
 # Record or pause (D-059): lidar_teleop's, which test_lidar_teleop.py holds
 # to these.
 RECORD_TOPIC = '/lidar/cloud/record'
 RECORDING_TOPIC = '/lidar/cloud/recording'
+# How many sweeps the cloud remembers, 0 for all (D-078): the station's,
+# latched, so a builder started after the station still hears it. Its
+# bridge has the same string (arm_station's test_lidar_keep.py).
+KEEP_SWEEPS_TOPIC = '/station/lidar/keep_sweeps'
+
+# How long a stopping builder waits for its subscribers to have the empty
+# cloud. run_robot.sh gives the stack about 5 s from SIGTERM to SIGKILL.
+LEAVE_WAIT_S = 1.5
 
 # The beams' look. Red, the colour everyone draws a laser, though the C1's
 # own is infrared and invisible. The fan is faint so the cloud and the arm
@@ -251,17 +281,29 @@ class Stillness:
 
 
 class VoxelCloud:
-    """Points kept one per voxel, up to a limit."""
+    """
+    Points kept one per voxel, up to a limit; all of them, or the last sweeps'.
 
-    def __init__(self, voxel_m, max_points):
-        """Start empty."""
+    Each add() is one sweep. Every voxel notes the last sweep that saw it,
+    and `by_sweep` holds the voxels each sweep was the last to see, oldest
+    first, so forgetting a sweep is dropping its entry, never a search of
+    the whole cloud (which can hold 200,000).
+    """
+
+    def __init__(self, voxel_m, max_points, keep_sweeps=0):
+        """Start empty, keeping every sweep unless told."""
         self.voxel_m = voxel_m
         self.max_points = max_points
+        self.keep_sweeps = 0
         self.clear()
+        self.set_keep_sweeps(keep_sweeps)
 
     def clear(self):
-        """Forget every point."""
+        """Forget every point, and start counting sweeps again."""
         self.voxels = {}
+        self.seen = {}
+        self.by_sweep = OrderedDict()
+        self.sweeps = 0
         self._array = np.zeros((0, 3), np.float32)
         self.dirty = True
 
@@ -271,20 +313,76 @@ class VoxelCloud:
         return len(self.voxels) >= self.max_points
 
     def add(self, points):
-        """Keep each point whose voxel is empty; return how many were kept."""
-        if len(points) == 0:
-            return 0
-        keys = np.floor(np.asarray(points) / self.voxel_m).astype(np.int64)
+        """
+        Add one sweep: keep each point whose voxel is empty.
+
+        In this order: a voxel already held keeps its point and is noted as
+        seen by this sweep; then, if only the last keep_sweeps are kept,
+        whatever none of them saw is forgotten; then the new voxels go in,
+        so a full cloud has the room forgetting made. Return how many
+        points were new.
+        """
+        self.sweeps += 1
+        sweep = self.sweeps
+        latest = self.by_sweep.setdefault(sweep, set())
+        new = []
+        if len(points):
+            keys = np.floor(np.asarray(points) / self.voxel_m).astype(np.int64)
+            for key, point in zip(map(tuple, keys), points):
+                last = self.seen.get(key)
+                if last is None:
+                    new.append((key, point))
+                elif last != sweep:
+                    older = self.by_sweep[last]
+                    older.discard(key)
+                    if not older:
+                        del self.by_sweep[last]
+                    self.seen[key] = sweep
+                    latest.add(key)
+        if self.keep_sweeps:
+            self._forget_up_to(sweep - self.keep_sweeps)
         kept = 0
-        for key, point in zip(map(tuple, keys), points):
+        for key, point in new:
+            if key in self.voxels:      # two of this sweep's points in one
+                continue
             if self.full:
                 break
-            if key not in self.voxels:
-                self.voxels[key] = point
-                kept += 1
+            self.voxels[key] = point
+            self.seen[key] = sweep
+            latest.add(key)
+            kept += 1
+        if not latest:
+            del self.by_sweep[sweep]
         if kept:
             self.dirty = True
         return kept
+
+    def set_keep_sweeps(self, sweeps):
+        """
+        Keep only what the last `sweeps` saw, or everything for 0.
+
+        Takes effect at once: what no recent sweep saw goes now. Return how
+        many points were forgotten.
+        """
+        self.keep_sweeps = max(0, int(sweeps))
+        if not self.keep_sweeps:
+            return 0
+        return self._forget_up_to(self.sweeps - self.keep_sweeps)
+
+    def _forget_up_to(self, sweep):
+        """Drop every voxel last seen by `sweep` or earlier; return how many."""
+        gone = 0
+        while self.by_sweep:
+            oldest = next(iter(self.by_sweep))
+            if oldest > sweep:
+                break
+            for key in self.by_sweep.pop(oldest):
+                del self.voxels[key]
+                del self.seen[key]
+                gone += 1
+        if gone:
+            self.dirty = True
+        return gone
 
     def array(self):
         """Return every kept point as an Nx3 float32 array."""
@@ -356,6 +454,11 @@ class CloudBuilder(Node):
                                                    latched)
         self.create_subscription(Bool, RECORD_TOPIC, self.on_record, 10)
         self.recording_pub.publish(Bool(data=self.recording))
+        # How many sweeps to keep (D-078): `keep_sweeps` until the station
+        # says, and the station's latched choice from then on.
+        self.cloud.set_keep_sweeps(int(p('keep_sweeps', 0).value))
+        self.create_subscription(Int32, KEEP_SWEEPS_TOPIC,
+                                 self.on_keep_sweeps, latched)
         # The station's CLEAR SCAN: a request on a topic, as every station
         # button asks (station-contracts.md section 3), never latched.
         from std_msgs.msg import Empty
@@ -444,6 +547,39 @@ class CloudBuilder(Node):
                 'recording' if recording else 'paused: nothing is added'))
         self.recording_pub.publish(Bool(data=self.recording))
 
+    def leave_nothing_behind(self, wait_s=LEAVE_WAIT_S):
+        """
+        Empty what the ARM VIEW shows of this node, as it stops.
+
+        An empty cloud and live slice, and the beams deleted: what a new
+        builder starts with, so a TOOL change away from the lidar leaves
+        the view as a new start would. Then wait up to `wait_s` in all for
+        every reliable subscriber (RViz's three are) to have them. Return
+        True if they did.
+        """
+        stamp = self.get_clock().now().to_msg()
+        nothing = np.zeros((0, 3))
+        self.cloud_pub.publish(xyz_cloud(nothing, self.fixed_frame, stamp))
+        self.live_pub.publish(xyz_cloud(nothing, self.fixed_frame, stamp))
+        self.beams_pub.publish(beam_markers(nothing, nothing, self.lidar_frame,
+                                            self.beam_lifetime_s))
+        deadline = time.monotonic() + wait_s
+        acked = True
+        for pub in (self.cloud_pub, self.live_pub, self.beams_pub):
+            left = max(0.0, deadline - time.monotonic())
+            acked = pub.wait_for_all_acked(Duration(seconds=left)) and acked
+        return acked
+
+    def on_keep_sweeps(self, msg):
+        """Keep only the last msg.data sweeps, or every one for 0 (D-078)."""
+        sweeps = max(0, int(msg.data))
+        if sweeps == self.cloud.keep_sweeps:
+            return
+        gone = self.cloud.set_keep_sweeps(sweeps)
+        self.get_logger().info(
+            'cloud: keeping the last %d sweeps (%d points forgotten)'
+            % (sweeps, gone) if sweeps else 'cloud: keeping every sweep')
+
     def on_clear(self, request, response):
         """Start the cloud over."""
         held = len(self.cloud.voxels)
@@ -457,17 +593,32 @@ class CloudBuilder(Node):
 
 
 def main(args=None):
-    """Spin until shut down."""
-    rclpy.init(args=args if args is not None else sys.argv)
+    """
+    Spin until SIGINT or SIGTERM, then empty the ARM VIEW and stop.
+
+    A signal only sets a flag: rclpy's own handlers shut the context down
+    before anything could be sent (CLAUDE.md's traps table: panel_driver,
+    tag_detector), and the empty cloud is the point of stopping cleanly.
+    """
+    rclpy.init(args=args if args is not None else sys.argv,
+               signal_handler_options=SignalHandlerOptions.NO)
+    stopping = []
+    signal.signal(signal.SIGINT, lambda *_: stopping.append(1))
+    signal.signal(signal.SIGTERM, lambda *_: stopping.append(1))
     node = CloudBuilder()
     try:
-        rclpy.spin(node)
-    except (KeyboardInterrupt, ExternalShutdownException):
+        while not stopping and rclpy.ok():
+            rclpy.spin_once(node, timeout_sec=0.1)
+        if rclpy.ok():
+            acked = node.leave_nothing_behind()
+            node.get_logger().info(
+                'stopping: sent the ARM VIEW an empty cloud%s'
+                % ('' if acked else ', not acknowledged in %.1f s' % LEAVE_WAIT_S))
+    except ExternalShutdownException:
         pass
     finally:
         node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':

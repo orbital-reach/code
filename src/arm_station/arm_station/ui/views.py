@@ -394,6 +394,14 @@ SCAN_ROOM_TOOLTIP = ('The arm stands up and turns its wrist round, stopping '
                      'to scan as it goes. Keep hands clear of it.')
 # While teleop's SCAN runs: the same button stops it, and says how far it is.
 SCAN_STOP_TEXT = 'STOP SCAN  {percent}%'
+# How many sweeps the cloud remembers (D-078), under the scan modes: the
+# user's "only see the most recent X sweeps". The counts are lidar_mode's.
+KEEP_EVERY_TEXT = 'Remember every sweep'
+KEEP_EVERY_TOOLTIP = 'Every point the lidar scans stays until Clear scan.'
+KEEP_LAST_TEXT = 'Remember only the last {n} sweeps'
+KEEP_LAST_TOOLTIP = ('The lidar forgets as it goes, so its points show what '
+                     'its last {n} sweeps saw. A sweep is one turn of the '
+                     'lidar, a tenth of a second, while the arm is still.')
 
 
 class OpsView(QWidget):
@@ -407,6 +415,9 @@ class OpsView(QWidget):
     # Manual, Semi-auto or Automatic scanning (lidar_mode.SCAN_MODES): the
     # operator's choice, saved by station_app (D-054).
     scan_mode_changed = pyqtSignal(str)
+    # How many sweeps the cloud remembers, 0 for all (lidar_mode.KEEP_SWEEPS):
+    # the operator's choice, saved and sent latched by station_app (D-078).
+    keep_sweeps_changed = pyqtSignal(int)
     # SCAN THE ROOM, or STOP SCAN while one runs. Only asks: it is a press of
     # /joy's lidar_scan, and the button follows teleop's mode.
     scan_room_requested = pyqtSignal()
@@ -445,10 +456,13 @@ class OpsView(QWidget):
         for name, tool in TOOL_CHOICES:
             self.tool_box.addItem(name, tool)
         self.tool_box.activated.connect(self._on_tool_picked)
-        # SCAN OPTIONS (D-054): how it scans, three ticks of which one is on, and
-        # Clear scan under a line. Shown with the lidar fitted, or while
-        # anything builds a cloud (a lidar run by hand); the modes only with
-        # the lidar fitted, Clear scan only while there is a cloud.
+        # SCAN OPTIONS (D-054): how it scans, three ticks of which one is on;
+        # under a line, how many sweeps the cloud remembers (D-078), four
+        # more; and Clear scan under another. Shown with the lidar fitted, or
+        # while anything builds a cloud (a lidar run by hand); the modes only
+        # with the lidar fitted, Clear scan only while there is a cloud. The
+        # sweeps whenever the menu shows: they are the cloud's, and a
+        # builder that starts later hears the choice.
         self._lidar_available = False
         self.lidar_button = QPushButton(f'{LIDAR_MENU_TEXT} \u25be')
         self.lidar_button.setObjectName('lidarMenu')
@@ -467,6 +481,22 @@ class OpsView(QWidget):
                 lambda _=False, m=mode: self._on_scan_mode_picked(m))
             self.scan_mode_actions[mode] = action
         self.scan_mode_actions[lidar_mode.DEFAULT_SCAN_MODE].setChecked(True)
+        self.lidar_menu.addSeparator()
+        self._keep_sweeps_group = QActionGroup(self.lidar_menu)
+        self._keep_sweeps_group.setExclusive(True)
+        self.keep_sweeps_actions = {}
+        for sweeps in lidar_mode.KEEP_SWEEPS:
+            every = sweeps == lidar_mode.KEEP_EVERY_SWEEP
+            action = self.lidar_menu.addAction(
+                KEEP_EVERY_TEXT if every else KEEP_LAST_TEXT.format(n=sweeps))
+            action.setCheckable(True)
+            action.setToolTip(
+                KEEP_EVERY_TOOLTIP if every else KEEP_LAST_TOOLTIP.format(n=sweeps))
+            action.setActionGroup(self._keep_sweeps_group)
+            action.triggered.connect(
+                lambda _=False, n=sweeps: self.keep_sweeps_changed.emit(n))
+            self.keep_sweeps_actions[sweeps] = action
+        self.keep_sweeps_actions[lidar_mode.DEFAULT_KEEP_SWEEPS].setChecked(True)
         self.lidar_menu.addSeparator()
         self.lidar_clear_action = self.lidar_menu.addAction(LIDAR_CLEAR_TEXT)
         self.lidar_clear_action.setToolTip(LIDAR_CLEAR_TOOLTIP)
@@ -650,6 +680,19 @@ class OpsView(QWidget):
         # A scan already running stays stoppable whatever mode is picked.
         self.scan_room_button.setVisible(
             lidar and (self.scan_mode() == lidar_mode.SCAN_AUTO or self._scanning))
+
+    def keep_sweeps(self) -> int:
+        """Return how many sweeps the cloud is to remember, 0 for all (D-078)."""
+        for sweeps, action in self.keep_sweeps_actions.items():
+            if action.isChecked():
+                return sweeps
+        return lidar_mode.DEFAULT_KEEP_SWEEPS
+
+    def set_keep_sweeps(self, sweeps: int) -> None:
+        """Show the saved count, without announcing it as a change."""
+        action = self.keep_sweeps_actions.get(sweeps)
+        if action is not None:
+            action.setChecked(True)          # setChecked does not trigger
 
     def _on_scan_mode_picked(self, mode: str) -> None:
         self._show_scan_controls()

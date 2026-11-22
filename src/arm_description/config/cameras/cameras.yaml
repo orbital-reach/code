@@ -308,36 +308,44 @@ cameras:
     group: lidar
     description: What the lidar sees around itself right now, from above.
 
+  # OFF SINCE D-078 (2026-11-21), kept for later. The user: "can we get rid
+  # of those specific views from the gui (but keep in code in case we want
+  # to read later)". These five are what put cloud_views' pictures on the
+  # LIDAR side; the slice above stays. To bring them back, uncomment the
+  # five entries below and start cloud_views (lidar_views.launch.xml's
+  # cloud_views argument, false unless given; docs/lidar.md s20).
+  # test_cloud_views.py reads them back from these comments.
+  #
   # The built cloud from where each SIMULATION view looks, with the same lens:
   # cloud_views reads their places from the description, so a LIDAR tile and
   # its SIMULATION twin show the same thing from the same spot, the scene in
   # one and what the scan made of it in the other. Dark until scanned.
-  - id: lidar_front_left
-    label: Front-left corner
-    source: render
-    group: lidar
-    description: The lidar's points, from high in the front-left corner.
-
-  - id: lidar_front_right
-    label: Front-right corner
-    source: render
-    group: lidar
-    description: The lidar's points, from high in the front-right corner.
-
-  - id: lidar_back_left
-    label: Back-left corner
-    source: render
-    group: lidar
-    description: The lidar's points, from high in the back-left corner.
-
-  - id: lidar_back_right
-    label: Back-right corner
-    source: render
-    group: lidar
-    description: The lidar's points, from high in the back-right corner.
-
-  - id: lidar_overhead
-    label: Top down
-    source: render
-    group: lidar
-    description: The lidar's points, from straight above the arm.
+  # - id: lidar_front_left
+  #   label: Front-left corner
+  #   source: render
+  #   group: lidar
+  #   description: The lidar's points, from high in the front-left corner.
+  #
+  # - id: lidar_front_right
+  #   label: Front-right corner
+  #   source: render
+  #   group: lidar
+  #   description: The lidar's points, from high in the front-right corner.
+  #
+  # - id: lidar_back_left
+  #   label: Back-left corner
+  #   source: render
+  #   group: lidar
+  #   description: The lidar's points, from high in the back-left corner.
+  #
+  # - id: lidar_back_right
+  #   label: Back-right corner
+  #   source: render
+  #   group: lidar
+  #   description: The lidar's points, from high in the back-right corner.
+  #
+  # - id: lidar_overhead
+  #   label: Top down
+  #   source: render
+  #   group: lidar
+  #   description: The lidar's points, from straight above the arm.

@@ -2,6 +2,13 @@
 """
 The lidar's point cloud, seen from where the simulation views look (D-054).
 
+OFF SINCE D-078 (2026-11-21), KEPT FOR LATER. The user had these tiles
+taken off the cameras window ("but keep in code in case we want to read
+later"): lidar_views.launch.xml starts this node only with cloud_views:=true,
+and cameras.yaml keeps the five entries commented out. Both go back
+together, or the tiles read STANDBY (docs/lidar.md s20). What follows is
+how it works when it runs.
+
 Dark until scans fill it. The cameras window's LIDAR side has one tile per view here, each the same
 place and the same lens as a SIMULATION view (the four top corners and the
 top-down), but showing nothing but what the lidar has measured: the built

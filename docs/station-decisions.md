@@ -4719,14 +4719,51 @@ lagging under six feeds"), and moving cameras to a second Pi gives the
 station no fewer pictures to decode; it gives cameras room on USB, which
 is where s7's "Six at once" points for its dropouts.
 
-### D-078 · The LIDAR side keeps only the slice; the cloud can remember only its last sweeps
-*2026-11-21. Stub: claimed before the work is written up.*
+### D-078 · The LIDAR side keeps only the slice; the cloud can remember only its last sweeps, and leaves with its tool
+*2026-11-21. Built and tested offscreen, in unit tests and with the node run as a process; not yet seen from the icon.*
 
 The user: "can we get rid of those specific views from the gui (but keep in
 code in case we want to read later). i still want to keep that view that
-shows the lidar slice"; and "an option that when on causes the lidar to
+shows the lidar slice"; "an option that when on causes the lidar to
 "forget" scans as it records them, so you only see the most recent X
-sweeps". `docs/lidar.md` s20.
+sweeps"; and "when switching to another end effector after using the
+lidar, the most recent lidar scan stays onteh 3d sim view and cant be
+cleared". `docs/lidar.md` s20.
+
+- **The corner and overhead LIDAR views are off, and kept in code.**
+  Their five entries stay in `cameras.yaml`, commented out, and
+  `lidar_views.launch.xml` starts `cloud_views` only with
+  `cloud_views:=true`, which the station never passes. The LIDAR side
+  holds the slice view alone and keeps its CLEAR SCAN. **Superseded:**
+  the five cloud views of D-054's "A LIDAR side in the cameras window";
+  the side itself and the slice stay. Rejected: deleting them (the user
+  wants them for later); leaving the node running with no tiles (it
+  sends `camera_info` for five views twice a second); moving the slice
+  back to CAMERAS and dropping the LIDAR side (the user asked to keep the
+  view, not to move it).
+- **The cloud can remember only its last n sweeps**: 10, 50 or 200, or
+  every sweep as before. They are four ticks in SCAN OPTIONS, remembered
+  in `~/.config/arm_station/lidar_keep_sweeps` and sent latched on
+  `/station/lidar/keep_sweeps` (`std_msgs/Int32`, 0 = every sweep). A
+  sweep is one kept scan, and a point stays while any of the last n
+  sweeps sees its voxel again. The counts are ESTIMATED. Rejected:
+  forgetting by time (the user asked in sweeps, and a pause would then
+  forget); counting stops rather than sweeps (the cloud builder does not
+  know a stop, and the user's word was sweeps; worth revisiting if the
+  counts mean little on the arm); a free number (the menu offers
+  choices, and a count in the file that is not offered reads as every
+  sweep).
+- **A stopping `cloud_builder` empties the ARM VIEW.** On SIGINT or
+  SIGTERM it sends an empty cloud and slice, deletes its beams, and waits
+  up to 1.5 s for them to be acknowledged. Rejected: the station sending
+  an empty cloud itself (a second writer on `/lidar/cloud`, whose
+  publisher would count as the cloud running, offering Clear scan and
+  the LIDAR side); `arm_power` sending one after the swap (the same
+  second writer, from a node that does not own the topic).
+
+**Would be overturned by:** the user wanting the views back (uncomment
+the entries and pass the argument, s20); the counts meaning little in
+use; stacks being stopped by SIGKILL as a rule.
 
 ### D-079 · Panel switch 6 is SCREEN MODE: the arm freezes and the panel drives the screen
 *2026-11-21. Stub: claimed before the work is written up.*

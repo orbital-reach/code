@@ -138,6 +138,9 @@ def next_due(due, now, period):
 # cloud_builder owns both (docs/lidar.md section 10).
 LIDAR_CLOUD_TOPIC = '/lidar/cloud'
 LIDAR_CLEAR_TOPIC = '/station/lidar/clear'
+# How many sweeps the cloud remembers, 0 for all (D-078). LATCHED: it is
+# state, and the cloud_builder each TOOL change starts must find it.
+LIDAR_KEEP_SWEEPS_TOPIC = '/station/lidar/keep_sweeps'
 # How far the lidar's automatic scan has got, 0 to 1 (D-054): teleop's,
 # latched, for the STOP SCAN button. D-031's /station/lidar/step_mode is gone:
 # every scanning mode keeps still scans only, so the GUI has nothing to say.
@@ -425,6 +428,8 @@ class StationBridge(QObject):
         self._lidar_clear_pub = self._node.create_publisher(
             Empty, LIDAR_CLEAR_TOPIC,
             QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE))
+        self._lidar_keep_sweeps_pub = self._node.create_publisher(
+            Int32, LIDAR_KEEP_SWEEPS_TOPIC, LATCHED)
         self._set_mode_pub = self._node.create_publisher(
             String, '/arm_teleop/set_mode', 10)
         # A REQUEST: cartesian_teleop owns the selection and answers on
@@ -963,6 +968,12 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._lidar_clear_pub.publish(Empty())
+
+    def publish_lidar_keep_sweeps(self, sweeps: int) -> None:
+        """How many sweeps the lidar's cloud remembers, 0 for all (D-078)."""
+        if self._node is None:
+            return
+        self._lidar_keep_sweeps_pub.publish(Int32(data=int(sweeps)))
 
     # --- what kind of graph this is ------------------------------------------
 
