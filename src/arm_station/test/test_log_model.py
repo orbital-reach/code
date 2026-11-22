@@ -11,11 +11,11 @@ from arm_station.health.assessment import Finding
 from arm_station.health.log_model import LogModel
 
 CATALOG = {
-    'CONTROLLERS_READY': {'title': 'ALL SYSTEMS GO', 'detail': 'Ready.', 'manual_page': 1},
+    'CONTROLLERS_READY': {'title': 'ALL SYSTEMS GO', 'detail': 'Ready.', 'manual': 'What the MISSION LOG says'},
     'ARM_NOT_RESPONDING': {'title': 'THE ARM IS NOT RESPONDING',
-                           'detail': 'Ask a grown-up.', 'manual_page': 3},
-    'ARM_READY': {'title': 'ARM ONLINE', 'detail': 'Good.', 'manual_page': 1},
-    'CONTROLS_READY': {'title': 'CONTROLS CONNECTED', 'detail': 'Good.', 'manual_page': 1},
+                           'detail': 'Ask a grown-up.', 'manual': 'Restart the station'},
+    'ARM_READY': {'title': 'ARM ONLINE', 'detail': 'Good.', 'manual': 'What the MISSION LOG says'},
+    'CONTROLS_READY': {'title': 'CONTROLS CONNECTED', 'detail': 'Good.', 'manual': 'What the MISSION LOG says'},
 }
 
 
@@ -92,7 +92,7 @@ def test_words_come_from_the_catalog():
     entry = model().update(ARM_DEAD)[1]
     assert entry.title == 'THE ARM IS NOT RESPONDING'
     assert entry.detail == 'Ask a grown-up.'
-    assert entry.manual_page == 3
+    assert entry.manual == 'Restart the station'
 
 
 def test_an_unknown_code_falls_back_to_the_code_itself():

@@ -90,7 +90,7 @@ class LogEntry:
     level: str
     title: str
     detail: str
-    manual_page: int | None
+    manual: str | None           # a page title in the teachers' manual
     # time.time() when it was logged. 0 for an entry built outside a model.
     at: float = 0.0
 
@@ -176,7 +176,7 @@ class LogModel:
             level=level,
             title=title,
             detail=text.get('detail') or '',
-            manual_page=text.get('manual_page'),
+            manual=text.get('manual'),
             at=at,
         )
 
