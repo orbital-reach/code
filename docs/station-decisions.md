@@ -4265,7 +4265,7 @@ build: then the phrases move to `~/.config/arm_station/`, edited from
 Options.
 
 ### D-069 · Station Lite: the station's own code on school laptops, all simulated, with ROS swapped out
-*2026-11-12. Designed, nothing built. `docs/station-lite.md`.*
+*2026-11-12. Designed; step 1 built 2026-11-21, the station's GUI flying the screen arm with no ROS (`docs/station-lite.md` s7).*
 
 The user was asked about scaling the station so more children can use it:
 one arm and one computer serve one group at a time. Asked for: "a

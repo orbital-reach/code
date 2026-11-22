@@ -13,7 +13,21 @@ from arm_station.health import codes
 
 CATALOG = codes.load_catalog()
 
-REQUIRED_KEYS = ('title', 'detail', 'manual_page')
+REQUIRED_KEYS = ('title', 'detail', 'manual')
+
+# The teachers' manual pages a help box may name, by their titles in the
+# manual's menu (~/arm_manual, zensical.toml's nav, 2026-11-22). A title
+# that is not a page there sends a teacher looking for nothing: rename a
+# page in the manual, and rename it here and in student_logs.yaml too.
+MANUAL_PAGES = (
+    'What the MISSION LOG says',
+    'The arm stopped',
+    'The arm is floppy',
+    'The arm will not switch on',
+    'A camera shows no picture',
+    'Restart the station',
+    'The real arm and the arm on the screen',
+)
 
 # The MISSION LOG strip is one line at the bottom of the Ops window. A title
 # longer than this wraps or clips, and the child reads half a sentence.
@@ -46,10 +60,9 @@ def test_titles_fit_the_log_strip(code):
 
 
 @pytest.mark.parametrize('code', sorted(CATALOG))
-def test_manual_pages_are_numbers(code):
-    page = CATALOG[code]['manual_page']
-    assert isinstance(page, int), f'{code} manual_page is not a number: {page!r}'
-    assert page > 0
+def test_manual_pages_are_pages_the_manual_has(code):
+    page = CATALOG[code]['manual']
+    assert page in MANUAL_PAGES, f'{code} names a manual page that is not there: {page!r}'
 
 
 def test_the_demo_message_says_exactly_what_the_roadmap_promises():

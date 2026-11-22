@@ -8,15 +8,32 @@ which passes only because the real thing was importable cannot pass:
 
 `lite/standins` goes FIRST: its modules carry the names of what they stand in
 for (`rclpy`, `PyKDL`), and on the station host a compiled PyKDL sits in
-dist-packages too.
+dist-packages too. The order is run_lite.py's.
 """
 
 from pathlib import Path
 import sys
 
+import pytest
+
 LITE = Path(__file__).resolve().parents[1]
 WORKSPACE = LITE.parent
 
-for folder in (WORKSPACE / 'src' / 'arm_station', WORKSPACE / 'src' / 'arm_teleop',
-               LITE, LITE / 'standins'):
-    sys.path.insert(0, str(folder))
+sys.path.insert(0, str(LITE))
+import run_lite  # noqa: E402,I100
+
+run_lite.set_path()
+
+
+@pytest.fixture
+def ros():
+    """A fresh graph with rclpy up; the log lines, as (level, node, text)."""
+    from station_lite.ros import core
+    import rclpy
+    core.reset()
+    lines = []
+    core.log_sink = lambda level, name, text: lines.append((level, name, text))
+    rclpy.init()
+    yield lines
+    core.log_sink = None
+    core.reset()

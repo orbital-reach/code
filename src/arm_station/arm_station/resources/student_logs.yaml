@@ -8,10 +8,14 @@
 # Keys per entry:
 #   title        the line in the MISSION LOG strip. Short, shouted, no jargon.
 #   detail       what the help button shows. Says what to DO, not what broke.
-#   manual_page  the page in the printed mission manual that covers this.
+#   manual       the title of the teachers' manual page that covers this, as
+#                its menu shows it. The help box ends "(Manual: <title>)".
 #
-# manual_page numbers are PROVISIONAL - the printed manual does not exist yet.
-# They are here so the seam is real from the start rather than retrofitted.
+# The manual is a website (the Manual icon on the station's desktop, and the
+# binder in the trailer), so a page is named by its title, never a number.
+# Every message is in "What the MISSION LOG says"; a message whose row there
+# sends teachers to one page names that page instead. test_student_logs.py
+# holds the titles it may name.
 # test_student_logs.py checks these keys exist for every code, so a code can
 # never ship without words behind it.
 
@@ -19,48 +23,48 @@ CONTROLLERS_READY:
   title: "ALL SYSTEMS GO"
   detail: >-
     The robot arm is awake and ready for your commands. Time to start.
-  manual_page: 1
+  manual: "What the MISSION LOG says"
 
 WAITING_FOR_CONTROLLERS:
   title: "WAKING UP THE ARM"
   detail: >-
     The arm is still starting up. This takes a few seconds. Sit tight and
     watch for ALL SYSTEMS GO.
-  manual_page: 2
+  manual: "What the MISSION LOG says"
 
 CONTROLLER_NOT_ACTIVE:
   title: "THE ARM DID NOT WAKE UP"
   detail: >-
     Part of the arm did not start properly. Ask a grown-up to restart the
     station for you.
-  manual_page: 2
+  manual: "Restart the station"
 
 ARM_READY:
   title: "ARM ONLINE"
   detail: >-
     The arm is listening and reporting where it is. Everything looks good.
-  manual_page: 1
+  manual: "What the MISSION LOG says"
 
 ARM_NOT_RESPONDING:
   title: "THE ARM IS NOT RESPONDING"
   detail: >-
     The arm has stopped listening to your controls. It is not your fault and
     nothing is broken. Ask a grown-up to restart the station.
-  manual_page: 3
+  manual: "Restart the station"
 
 ARM_FEEDBACK_LOST:
   title: "LOST TRACK OF THE ARM"
   detail: >-
     The station cannot tell where the arm is right now, so it will not move
     it. Ask a grown-up to check the arm's cable.
-  manual_page: 3
+  manual: "What the MISSION LOG says"
 
 ARM_STOPPED:
   title: "EMERGENCY STOP IS ON"
   detail: >-
     Someone pressed the stop button, so the arm is holding still on purpose.
     Press the stop button again to let it move.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 ARM_TOUCHING:
   title: "THE ARM IS PUSHING ON SOMETHING"
@@ -68,7 +72,7 @@ ARM_TOUCHING:
     The arm can feel something in its way. If you meant to touch it, like
     when picking something up, carry on gently. If not, stop and steer the
     arm back the way it came.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 ARM_HIT_HARD:
   title: "ARM HIT SOMETHING AND STOPPED"
@@ -76,14 +80,14 @@ ARM_HIT_HARD:
     The arm pushed hard against something, so it stopped itself to keep
     everything safe. Press the stop button to let it move again, then
     steer it gently away from what it hit.
-  manual_page: 4
+  manual: "The arm stopped"
 
 ARM_PUSHING_HARD:
   title: "ARM IS PUSHING HARD ON SOMETHING"
   detail: >-
     The arm pushed hard against something. Let go of the controls, then
     steer it gently back the way it came.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 ARM_AT_WALL:
   title: "ARM AT THE INVISIBLE WALL"
@@ -91,20 +95,20 @@ ARM_AT_WALL:
     The arm is as far as it is allowed to go that way. An invisible box
     keeps it from bumping into anything. Steer it back the other way and it
     will move again.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 CONTROLS_READY:
   title: "CONTROLS CONNECTED"
   detail: >-
     Your joystick and buttons are talking to the arm.
-  manual_page: 1
+  manual: "What the MISSION LOG says"
 
 CONTROLS_DISCONNECTED:
   title: "CONTROLS UNPLUGGED"
   detail: >-
     The station cannot find your controls. Check that the control panel cable
     is plugged in all the way.
-  manual_page: 5
+  manual: "Restart the station"
 
 # --- Devices on the network (D-046) ---
 # The station pings each device every few seconds. Silence can mean switched
@@ -115,7 +119,7 @@ ARM_NETWORK_UP:
   title: "ARM CONNECTED"
   detail: >-
     The station can reach the arm over the network.
-  manual_page: 3
+  manual: "What the MISSION LOG says"
 
 ARM_NETWORK_DOWN:
   title: "NO CONTACT WITH THE ARM"
@@ -123,13 +127,13 @@ ARM_NETWORK_DOWN:
     The station cannot reach the arm over the network. The arm may be switched
     off, or its cable may be unplugged. Ask a grown-up to check the arm's power
     and cable. The station will reconnect by itself once the arm answers.
-  manual_page: 3
+  manual: "What the MISSION LOG says"
 
 CAMERA_NETWORK_UP:
   title: "CAMERA COMPUTER CONNECTED"
   detail: >-
     The station can reach the computer that runs the cameras.
-  manual_page: 5
+  manual: "What the MISSION LOG says"
 
 CAMERA_NETWORK_DOWN:
   title: "NO CONTACT: CAMERA COMPUTER"
@@ -137,20 +141,20 @@ CAMERA_NETWORK_DOWN:
     The station cannot reach the computer that runs the cameras. It may be
     switched off, or its cable may be unplugged. RESTART CAMERAS can switch it
     back on. Ask a grown-up if it stays quiet.
-  manual_page: 5
+  manual: "A camera shows no picture"
 
 LIGHTS_NETWORK_UP:
   title: "LIGHTS CONNECTED"
   detail: >-
     The station can reach the room's lights over the network.
-  manual_page: 5
+  manual: "What the MISSION LOG says"
 
 LIGHTS_NETWORK_DOWN:
   title: "NO CONTACT WITH THE LIGHTS"
   detail: >-
     The station cannot reach the room's lights. Their power or network cable
     may be unplugged. The lights come back by themselves once they answer.
-  manual_page: 5
+  manual: "What the MISSION LOG says"
 
 # --- Station events --------------------------------------------------------
 # Logged by the station itself when it sees something happen (health/codes.py,
@@ -161,97 +165,97 @@ CAMERA_ON:
   title: "{camera} CAMERA ON"
   detail: >-
     This camera is sending pictures. Look for it in the cameras window.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 CAMERA_OFF:
   title: "{camera} CAMERA OFF"
   detail: >-
     This camera stopped sending pictures. It often comes back by itself. If
     it does not, ask a grown-up.
-  manual_page: 4
+  manual: "A camera shows no picture"
 
 CAMERA_COMPUTER_ON:
   title: "CAMERA COMPUTER ON"
   detail: >-
     The little computer that runs the cameras is awake. The pictures should
     appear in a moment.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 CAMERA_COMPUTER_OFF:
   title: "CAMERA COMPUTER OFF"
   detail: >-
     The little computer that runs the cameras is turned off, so there are no
     pictures. A grown-up can press TURN CAMERAS ON.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 CAMERA_COMPUTER_RESTARTING:
   title: "RESTARTING THE CAMERAS"
   detail: >-
     The cameras are being switched off and on again. They will be dark for
     about two minutes, then come back by themselves.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 CAMERA_COMPUTER_STARTING:
   title: "CAMERAS STARTING UP"
   detail: >-
     The camera computer is waking up. The pictures come back in about a
     minute.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 CAMERA_POWER_FAILED:
   title: "CAMERA POWER DID NOT WORK"
   detail: >-
     The camera computer could not be switched on, off or restarted. Ask a
     grown-up to check it.
-  manual_page: 4
+  manual: "A camera shows no picture"
 
 ARM_POWER_ON:
   title: "REAL ARM ON"
   detail: >-
     The real robot arm is switched on and connected. What the controls do
     on the screen, it does.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 ARM_POWER_OFF:
   title: "REAL ARM OFF"
   detail: >-
     The real robot arm is switched off. You are controlling the arm on
     the screen. A grown-up can press TURN ARM ON.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 ARM_POWER_STARTING:
   title: "REAL ARM STARTING UP"
   detail: >-
     The real arm is switching on. It takes about two minutes, then it moves
     to its home position by itself. Keep hands away from it.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 ARM_POWER_STOPPING:
   title: "REAL ARM SWITCHING OFF"
   detail: >-
     The real arm is switching off where it is. Keep hands away from it.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 ARM_ON_SCREEN:
   title: "CONTROLLING THE ARM ON SCREEN"
   detail: >-
     The real arm is switched on, left where it was. The controls now move
     only the arm on the screen.
-  manual_page: 4
+  manual: "The real arm and the arm on the screen"
 
 ARM_SCREEN_FAILED:
   title: "COULD NOT SWITCH TO THE SCREEN"
   detail: >-
     The station could not switch to the arm on the screen. You are still
     controlling the real arm. Ask a grown-up.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 ARM_POWER_FAILED:
   title: "ARM POWER DID NOT WORK"
   detail: >-
     The real arm could not be switched on or off. Ask a grown-up to check
     it.
-  manual_page: 4
+  manual: "The arm will not switch on"
 
 GAMEPAD_ON:
   title: "GAME CONTROLLER ON"
@@ -260,14 +264,14 @@ GAMEPAD_ON:
     arm,
     and the controls on the screen move with them. Press the Logitech button
     in its middle to switch it off.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 GAMEPAD_OFF:
   title: "GAME CONTROLLER OFF"
   detail: >-
     The game controller is switched off and does nothing. Press the Logitech
     button in its middle to switch it on.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 GAMEPAD_DISCONNECTED:
   title: "GAME CONTROLLER DISCONNECTED"
@@ -275,7 +279,7 @@ GAMEPAD_DISCONNECTED:
     The station stopped hearing the game controller, so it is switched off.
     Check its cable. Once it is plugged in, press the Logitech button to
     switch it on again.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 PANEL_ON:
   title: "CONTROL PANEL ON"
@@ -284,14 +288,14 @@ PANEL_ON:
     arm, and
     the controls on the screen move with them. The switch that turned it on
     turns it off again.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 PANEL_OFF:
   title: "CONTROL PANEL OFF"
   detail: >-
     The control panel is switched off, so its sticks and buttons do nothing.
     The controls on the screen still work.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 PANEL_DISCONNECTED:
   title: "CONTROL PANEL DISCONNECTED"
@@ -299,21 +303,21 @@ PANEL_DISCONNECTED:
     The station stopped hearing the control panel, so its sticks and buttons
     do nothing. Ask a grown-up to check that the panel is switched on and its
     cable is plugged in.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 CODE_MODE_ON:
   title: "BLOCK CODE ON"
   detail: >-
     Block code is switched on. A program made of blocks in TurboWarp can
     control the arm on the screen. Press STOP BLOCK CODE to switch it off.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 CODE_MODE_OFF:
   title: "BLOCK CODE OFF"
   detail: >-
     Block code is switched off, so programs cannot move the arm. The controls
     on the screen still work.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 CODE_ON:
   title: "PROGRAM CONNECTED"
@@ -321,21 +325,21 @@ CODE_ON:
     A block program is connected and can move the arm. Its moves show on the
     controls on the screen. Press the red stop sign in TurboWarp, or STOP, to
     stop it.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 CODE_OFF:
   title: "PROGRAM NOT DRIVING"
   detail: >-
     The block program is not moving the arm: TurboWarp was closed, or block
     code was switched off. The controls on the screen still work.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 CODE_DISCONNECTED:
   title: "BLOCK CODE DISCONNECTED"
   detail: >-
     The station stopped hearing the part that runs block programs, so they
     cannot move the arm. Ask a grown-up to restart the station.
-  manual_page: 4
+  manual: "Restart the station"
 
 FLASHLIGHT_CONNECTED:
   title: "FLASHLIGHT CONNECTED"
@@ -343,7 +347,7 @@ FLASHLIGHT_CONNECTED:
     The flashlight on the arm is answering. Slide Flashlight in the controls
     to make it brighter or dimmer, or all the way to the left to switch it
     off.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 FLASHLIGHT_DISCONNECTED:
   title: "NO CONTACT WITH THE FLASHLIGHT"
@@ -352,35 +356,35 @@ FLASHLIGHT_DISCONNECTED:
     slider does not light it. Ask a grown-up to check its cable; if it is
     plugged into the arm, the arm has to be switched on. It comes back by
     itself once it answers.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 DOOR_OPEN:
   title: "THE DOOR IS OPEN"
   detail: >-
     The door to the robot arm is open. Keep your hands out of the way while
     the arm moves, and ask a grown-up to close it.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 DOOR_CLOSED:
   title: "THE DOOR IS SHUT"
   detail: >-
     The door to the robot arm is shut.
-  manual_page: 4
+  manual: "What the MISSION LOG says"
 
 MISSION_STARTED:
   title: "MISSION: {mission}"
   detail: >-
     A new mission has begun. Read the briefing, then press NEXT.
-  manual_page: 5
+  manual: "What the MISSION LOG says"
 
 MISSION_STEP:
   title: "STEP {step} OF {steps}"
   detail: >-
     You are on this step of the mission. Press NEXT when it is done.
-  manual_page: 5
+  manual: "What the MISSION LOG says"
 
 MISSION_COMPLETE:
   title: "MISSION ACCOMPLISHED"
   detail: >-
     Every step is done. Great work!
-  manual_page: 5
+  manual: "What the MISSION LOG says"

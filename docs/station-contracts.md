@@ -365,7 +365,9 @@ draws the same parts, so TurboWarp shows what the SIMULATION views show.
 
 The code in `message` is the seam. Kid-facing text is **never** transmitted — it is
 looked up locally from `resources/student_logs.yaml`, so wording can change without
-touching a node, and the printed mission manual stays in sync via `manual_page`.
+touching a node, and the teachers' manual stays in sync via `manual`: the title of
+the manual page that covers it (a page number until 2026-11-22, when the manual
+turned out to be a website with no page numbers).
 
 **`/objects`, `arm_interfaces/SceneObjects` (D-053).** Every object the arm
 may pick up or put something on, in base_link, the whole list in each

@@ -1,0 +1,172 @@
+"""
+The robot side of Station Lite: what robot.launch.xml starts for the screen arm. D-069.
+
+On the station, `scripts/arm_stack.sh` runs `arm_bringup/launch/robot.launch.xml`
+on mock hardware, with the tool's description args, `real_arm_poses:=true`
+(GO HOME and GO TO REST POSE go where the real arm's would) and the real arm's
+rest poses read only. Lite makes the same nodes in its own process, from the
+station's own node classes and settings files, with the same parameters:
+
+    screen arm      in place of robot_state_publisher, controller_manager and
+                    its controllers (screen_arm.py)
+    cartesian_teleop    arm_teleop's, unchanged
+    gripper_teleop      arm_teleop's, unchanged; only for a tool with jaws
+    supervisor      in place of the station's (supervisor.py)
+
+Each parameter is what the launch file gives, typed as rcl types it:
+lite/tests_against_real/test_launch_params.py evaluates robot.launch.xml
+itself, hands its params files to the real rcl, and holds the result against
+`teleop_parameters()` and `gripper_parameters()`, name for name and type for
+type.
+
+LEFT OUT, from what the launch file starts for the screen arm: RViz and the
+markers made for it (`enclosure_markers`, `joint_edit_markers`,
+`joint_highlight`), `keyboard_teleop` (arm_stack.sh passes keyboard:=false),
+the camera, and, for now, the lidar and the magnet as tools.
+"""
+
+import threading
+from pathlib import Path
+
+from rclpy.executors import SingleThreadedExecutor
+from rclpy.parameter import Parameter
+
+from station_lite import params
+from station_lite.paths import get_package_share_directory
+
+LITE = Path(__file__).resolve().parents[1]
+URDF_DIR = LITE / 'data' / 'urdf'
+
+# scripts/arm_stack.sh's tool_args: the description args each tool flies with.
+TOOL_ARGS = {
+    'none': {'end_effector': 'none', 'camera_mount': 'none'},
+    'flexible_gripper': {'end_effector': 'flexible_gripper', 'camera_mount': 'none'},
+    'adaptive_gripper': {'end_effector': 'adaptive_gripper', 'camera_mount': 'none'},
+}
+# The tools the station has that Lite does not fly yet.
+NOT_YET = {'lidar': 'the lidar is left out of Lite (docs/station-lite.md s3)',
+           'magnet': 'the magnet is not in Lite yet'}
+DEFAULT_TOOL = 'adaptive_gripper'
+# arm_stack.sh's ARM_WRIST_CAMERA default; teleop then steers by no camera.
+WRIST_CAMERA = 'arducam_flange'
+
+
+class StackError(ValueError):
+    """A tool or setting Lite cannot fly with."""
+
+
+def _check(tool):
+    if tool in NOT_YET:
+        raise StackError(f'{tool}: {NOT_YET[tool]}')
+    if tool not in TOOL_ARGS:
+        raise StackError(f'{tool!r} is not a tool the station knows')
+
+
+def description(tool: str) -> str:
+    """The tool's description, expanded ahead (lite/tools/expand_urdf.py)."""
+    _check(tool)
+    return (URDF_DIR / f'{tool}.urdf').read_text(encoding='utf-8')
+
+
+def _share(package, *parts):
+    return str(Path(get_package_share_directory(package), *parts))
+
+
+def park_tool(tool: str) -> str:
+    """robot.launch.xml's park_tool: which PARK pose teleop uses."""
+    _check(tool)
+    return TOOL_ARGS[tool]['end_effector']
+
+
+def rest_store(config_home) -> str:
+    """Where the screen arm reads the rest poses: arm_stack.sh's park_store."""
+    return str(Path(config_home) / 'arm_station' / 'rest_poses.yaml')
+
+
+def teleop_parameters(tool: str, config_home) -> dict:
+    """cartesian_teleop's parameters, as robot.launch.xml gives them on the screen arm."""
+    out = {}
+    out.update(params.read_file(_share('arm_description', 'config', 'enclosure.yaml'),
+                                'cartesian_teleop'))
+    out.update(params.read_file(_share('arm_hardware', 'config', 'mycobot_teleop.yaml'),
+                                'cartesian_teleop'))
+    out.update({
+        'robot_description': description(tool),
+        'closed_loop': False,
+        'orientation_weight': 0.01,
+        'ik_eps': 1e-10,
+        'default_mode': 'HEAD',
+        'fly_the_hand': False,
+        'tip_link': 'tcp',
+        'enforce_enclosure': True,
+        # '' with the wrist camera fitted: teleop steers HEAD by no camera.
+        'camera_frame': '' if WRIST_CAMERA != 'none' else 'wrist_optical_frame',
+        'end_effector': park_tool(tool),
+        'park_store': rest_store(config_home),
+        'park_store_read_only': True,
+    })
+    return out
+
+
+def has_jaws(tool: str) -> bool:
+    """robot.launch.xml's `unless end_effector none`: gripper_teleop and its controller."""
+    return park_tool(tool) != 'none'
+
+
+def gripper_parameters(tool: str) -> dict:
+    """gripper_teleop's parameters, as robot.launch.xml gives them."""
+    out = params.read_file(_share('arm_hardware', 'config', 'mycobot_teleop.yaml'),
+                           'gripper_teleop')
+    out['robot_description'] = description(tool)
+    return out
+
+
+def controllers(tool: str) -> list:
+    """The controllers control.launch.xml spawns for this tool."""
+    out = ['joint_state_broadcaster', 'arm_trajectory_controller']
+    if has_jaws(tool):
+        out.append('gripper_controller')
+    return out
+
+
+def _overrides(values: dict) -> list:
+    return [Parameter(name, value=value) for name, value in values.items()]
+
+
+class Stack:
+    """The screen arm, teleop and the supervisor, spun on a thread of their own."""
+
+    def __init__(self, tool: str, config_home):
+        from arm_teleop.cartesian_teleop import CartesianTeleop
+        from station_lite.screen_arm import ScreenArm
+        from station_lite.supervisor import LiteSupervisor
+
+        self.tool = tool
+        self.arm = ScreenArm(description(tool),
+                             _share('arm_bringup', 'config', 'ros2_controllers.yaml'),
+                             controllers(tool))
+        self.teleop = CartesianTeleop(
+            parameter_overrides=_overrides(teleop_parameters(tool, config_home)))
+        self.nodes = [self.arm, self.teleop]
+        if has_jaws(tool):
+            from arm_teleop.gripper_teleop import GripperTeleop
+            self.gripper = GripperTeleop(parameter_overrides=_overrides(gripper_parameters(tool)))
+            self.nodes.append(self.gripper)
+        self.supervisor = LiteSupervisor(self.arm.controller_states)
+        self.nodes.append(self.supervisor)
+        self._executor = SingleThreadedExecutor()
+        for node in self.nodes:
+            self._executor.add_node(node)
+        self._thread = None
+
+    def start(self):
+        self._thread = threading.Thread(target=self._executor.spin, name='lite-stack',
+                                        daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout=5.0):
+        self._executor.shutdown()
+        if self._thread is not None:
+            self._thread.join(timeout)
+        for node in self.nodes:
+            node.destroy_node()
