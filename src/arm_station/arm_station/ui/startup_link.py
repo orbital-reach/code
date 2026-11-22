@@ -39,9 +39,9 @@ from arm_station.power import arm_sequence
 from arm_station.ui import pin_dialog
 
 HANDOVER_TITLE = 'Hand the switches back'
-HANDOVER_ASK = 'Hand switches 3-5 back to the control panel?'
+HANDOVER_ASK = 'Hand control back to the control panel?'
 HANDOVER_CHANGES = 'Its switches then count, and these change:'
-SCREEN_FIRST_PIN = "put the screen in charge of the control panel's switches"
+SCREEN_FIRST_PIN = 'put the screen in charge of the control panel'
 
 # The real arm standing as switch 1 or 2 asks for SHUT DOWN.
 STANDING_TITLE = 'The arm is still standing'
@@ -69,6 +69,8 @@ def open_controller(layout):
     """
     buttons = dict(layout.buttons) if layout is not None else {}
     always = tuple(layout.always) if layout is not None else ()
+    screen = getattr(layout, 'screen', None)
+    screen_buttons = (screen.click, screen.back) if screen is not None else ()
     lit, knobs = (), ()
     if layout is not None:
         try:
@@ -79,7 +81,7 @@ def open_controller(layout):
             lit = tuple(n for n in wiring.lights if n in wiring.buttons)
             knobs = tuple(n for n in wiring.lights if n in wiring.knobs)
     return startup.StartupController(buttons, lit_buttons=lit, knobs=knobs,
-                                     always=always)
+                                     always=always, screen_buttons=screen_buttons)
 
 
 class StartupLink:
@@ -105,6 +107,9 @@ class StartupLink:
         self.standing_box = None
         # Kept across restarts (startup.read_screen_first); a test swaps it.
         self.save_screen_first = startup.save_screen_first
+        # Told whenever the screen is put in charge or hands back: since
+        # D-079 that is the panel's off, for its sticks and buttons too.
+        self.on_screen_first = lambda on: None
         controller.on_feed = self.cameras.set_feed_on
         controller.on_lights = (lighting.set_enabled if lighting is not None
                                 else (lambda on: None))
@@ -236,6 +241,7 @@ class StartupLink:
                 return False
         self.controller.set_screen_first(on)
         self.save_screen_first(on)
+        self.on_screen_first(on)
         return True
 
     @staticmethod

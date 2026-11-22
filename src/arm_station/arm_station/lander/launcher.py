@@ -68,11 +68,24 @@ def lander_env(environ=None) -> dict:
 def spawn_lander(command, env):
     log = open(LOG_PATH, 'ab')
     try:
-        return subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
-                                stdout=log, stderr=subprocess.STDOUT,
-                                preexec_fn=die_with_parent)
+        # stdin is the control panel's way in (D-079): panel_line() lines.
+        process = subprocess.Popen(command, env=env, stdin=subprocess.PIPE,
+                                   stdout=log, stderr=subprocess.STDOUT,
+                                   preexec_fn=die_with_parent)
     finally:
         log.close()
+    # Never wait on a game that is not reading: a line it misses is replaced
+    # by the next, 50 a second.
+    os.set_blocking(process.stdin.fileno(), False)
+    return process
+
+
+def panel_line(lean: int, rocket: bool, press: bool, back: bool) -> str:
+    """One line of the control panel for the game (D-079): lean -1, 0 or 1;
+    the rocket held; press (START, or skip) and back (CLOSE GAME) pressed
+    this line. `app.PanelInput` reads it."""
+    return (f'PANEL lean={int(lean)} rocket={int(bool(rocket))} '
+            f'press={int(bool(press))} back={int(bool(back))}\n')
 
 
 class LanderLauncher:
@@ -106,6 +119,21 @@ class LanderLauncher:
             return FAILED
         self._started_at = self._clock()
         return STARTED
+
+    def send_panel(self, lean: int, rocket: bool, press: bool = False,
+                   back: bool = False) -> bool:
+        """The control panel's sticks and buttons, to the open game (D-079).
+        False if there is none, or it is not reading."""
+        if not self.running:
+            return False
+        stdin = getattr(self._process, 'stdin', None)
+        if stdin is None:
+            return False
+        try:
+            os.write(stdin.fileno(), panel_line(lean, rocket, press, back).encode('ascii'))
+        except (BlockingIOError, BrokenPipeError, OSError, ValueError):
+            return False
+        return True
 
     def close(self) -> None:
         """Close the game, if it is open. It saves a game in progress first.

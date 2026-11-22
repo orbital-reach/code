@@ -16,11 +16,13 @@ station's. The game itself is painted, so its colours are here.
 """
 
 import math
+import os
 import random
 import signal
 import sys
 
-from PyQt5.QtCore import QElapsedTimer, QEvent, QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import (QElapsedTimer, QEvent, QObject, QPointF, QRectF, QSocketNotifier, Qt,
+                          QTimer, pyqtSignal)
 from PyQt5.QtGui import (QColor, QFont, QLinearGradient, QPainter, QPainterPath,
                          QPen, QPixmap, QPolygonF, QRadialGradient)
 from PyQt5.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout,
@@ -252,6 +254,8 @@ class GameView(QWidget):
         self._keys = set()
         self._mouse_buttons = set()
         self._touch_buttons = set()
+        # The control panel's, from the station in SCREEN MODE (D-079).
+        self._panel_buttons = set()
         self._particles = []
         self._floaters = []          # [x, y, text, age, colour]
         self._flashes = []           # [x, y, age]
@@ -274,6 +278,7 @@ class GameView(QWidget):
         self._keys.clear()
         self._mouse_buttons.clear()
         self._touch_buttons.clear()
+        self._panel_buttons.clear()
         self._particles.clear()
         self._floaters.clear()
         self._flashes.clear()
@@ -298,7 +303,7 @@ class GameView(QWidget):
 
     def controls(self) -> tuple:
         """(thrust, tilt) from every key and button held right now."""
-        held = self._mouse_buttons | self._touch_buttons
+        held = self._mouse_buttons | self._touch_buttons | self._panel_buttons
         left = bool(self._keys & LEFT_KEYS) or LEFT_BUTTON in held
         right = bool(self._keys & RIGHT_KEYS) or RIGHT_BUTTON in held
         thrust = bool(self._keys & THRUST_KEYS) or THRUST_BUTTON in held
@@ -333,6 +338,21 @@ class GameView(QWidget):
     def _maybe_skip(self) -> None:
         if self.game is not None and self.game.over and self.game.state_time >= OVER_SKIP_S:
             self._finish()
+
+    def set_panel(self, lean: int, rocket: bool, press: bool = False) -> None:
+        """The control panel's lean and rocket, held, from the station (D-079).
+        Its focus does not matter: unlike a key, the next line says again.
+        A press skips GAME OVER, as a key does."""
+        held = set()
+        if lean < 0:
+            held.add(LEFT_BUTTON)
+        elif lean > 0:
+            held.add(RIGHT_BUTTON)
+        if rocket:
+            held.add(THRUST_BUTTON)
+        self._panel_buttons = held
+        if press:
+            self._maybe_skip()
 
     # --- effects -----------------------------------------------------------
 
@@ -763,7 +783,7 @@ class GameView(QWidget):
                        f'down {max(0, round(lander.vy))}   side {abs(round(lander.vx))}')
 
     def _draw_buttons(self, p) -> None:
-        held = self._mouse_buttons | self._touch_buttons
+        held = self._mouse_buttons | self._touch_buttons | self._panel_buttons
         thrust, tilt = self.controls()
         lit = {LEFT_BUTTON: tilt < 0, RIGHT_BUTTON: tilt > 0, THRUST_BUTTON: thrust}
         for name, (x, y, radius) in BUTTONS.items():
@@ -1032,6 +1052,30 @@ class LanderWindow(QWidget):
         self.stack.setCurrentWidget(self.start_page)
         self.start_page.start_button.setFocus()
 
+    def panel_line(self, line: str) -> bool:
+        """One line from the station: the control panel in SCREEN MODE
+        (D-079, launcher.panel_line). In a game it leans and fires; on the
+        start page OPEN is START and CLOSE is CLOSE GAME. False if it is not
+        such a line."""
+        words = line.split()
+        if not words or words[0] != 'PANEL':
+            return False
+        try:
+            values = dict(word.split('=', 1) for word in words[1:])
+            lean, rocket = int(values['lean']), values['rocket'] == '1'
+            press, back = values['press'] == '1', values['back'] == '1'
+        except (KeyError, ValueError):
+            return False
+        if self.playing:
+            self.view.set_panel(lean, rocket, press)
+        else:
+            self.view.set_panel(0, False)
+            if press:
+                self.start_page.start_button.click()
+            elif back:
+                self.start_page.close_button.click()
+        return True
+
     def closeEvent(self, event) -> None:
         """Closing mid-game still saves a score worth having."""
         if self.view.in_progress and self.view.game.score > 0:
@@ -1062,11 +1106,49 @@ class LanderWindow(QWidget):
         self.show()
 
 
+class PanelInput(QObject):
+    """The station's lines on stdin, to `LanderWindow.panel_line` (D-079).
+
+    Read as they come, by Qt's loop, never blocking it. Run by hand, from a
+    terminal, there is nothing to read and it does nothing. The station
+    gone, the pipe ends, and so does this.
+    """
+
+    def __init__(self, window, fd=0):
+        super().__init__(window)
+        self.window = window
+        self.fd = fd
+        self._buffer = b''
+        self.notifier = None
+        if os.isatty(fd):
+            return
+        os.set_blocking(fd, False)
+        self.notifier = QSocketNotifier(fd, QSocketNotifier.Read, self)
+        self.notifier.activated.connect(self.read)
+
+    def read(self, *_) -> None:
+        try:
+            chunk = os.read(self.fd, 4096)
+        except BlockingIOError:
+            return
+        except OSError:
+            chunk = b''
+        if not chunk:
+            self.notifier.setEnabled(False)
+            return
+        lines = (self._buffer + chunk).split(b'\n')
+        self._buffer = lines.pop()[-1024:]
+        for raw in lines:
+            self.window.panel_line(raw.decode('ascii', 'replace'))
+
+
 def main(argv=None) -> int:
     app = QApplication.instance() or QApplication([sys.argv[0]])
     app.setApplicationName(WINDOW_TITLE)
     app.setStyleSheet(load_stylesheet())
     window = LanderWindow()
+    # The control panel, from the station, in SCREEN MODE (D-079).
+    window.panel_input = PanelInput(window)
     # The station closes the game with SIGTERM when its finished page is left
     # (and PR_SET_PDEATHSIG sends one if the station dies). Closing the
     # window, not quitting, is what saves a game in progress.

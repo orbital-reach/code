@@ -126,11 +126,15 @@ ARM_SCREEN_FAILED = 'ARM_SCREEN_FAILED'
 GAMEPAD_ON = 'GAMEPAD_ON'
 GAMEPAD_OFF = 'GAMEPAD_OFF'
 GAMEPAD_DISCONNECTED = 'GAMEPAD_DISCONNECTED'
-# The physical control panel switched on or off with its T5 switch, or gone
-# quiet while it was on (D-047).
+# The physical control panel heard and in charge, or ignored (THE SCREEN IS
+# IN CHARGE, D-079; until then its switch 6), or gone quiet while it was on
+# (D-047).
 PANEL_ON = 'PANEL_ON'
 PANEL_OFF = 'PANEL_OFF'
 PANEL_DISCONNECTED = 'PANEL_DISCONNECTED'
+# The panel's switch 6, SCREEN MODE, on or off (D-079).
+SCREEN_MODE_ON = 'SCREEN_MODE_ON'
+SCREEN_MODE_OFF = 'SCREEN_MODE_OFF'
 # BLOCK CODE (D-050): switched on or off in the GUI, a program allowed to
 # drive or not, and block_bridge gone quiet while one was.
 CODE_MODE_ON = 'CODE_MODE_ON'
@@ -171,6 +175,8 @@ EVENT_CODES = (
     PANEL_ON,
     PANEL_OFF,
     PANEL_DISCONNECTED,
+    SCREEN_MODE_ON,
+    SCREEN_MODE_OFF,
     CODE_MODE_ON,
     CODE_MODE_OFF,
     CODE_ON,

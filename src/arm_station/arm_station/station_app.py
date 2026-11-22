@@ -412,14 +412,26 @@ def main(argv=None) -> int:
             bridge.gamepad_received.connect(gamepad.on_joy)
 
         # The physical control panel (D-047): a second layout, fed by
-        # panel_driver on its own topic, and on while its T5 switch is.
+        # panel_driver on its own topic, on whenever it is heard and the
+        # screen has not been put in charge (D-079, below).
         # D-040: one input device is ON at a time, so no mux yet.
+        # Its switch 6 is SCREEN MODE (D-079): the arm frozen, and the panel
+        # moving the pointer and ring over the station's windows, or playing
+        # the game while it is open. CONTROLS is never jumped to: its arm
+        # controls do nothing while the arm is frozen.
         physical_panel = None
         physical_layout = open_gamepad_layout(contract, 'panel', 'control panel')
         if physical_layout is not None:
             from arm_station.ui.gamepad_input import GamepadInput
+            from arm_station.ui.screen_mode import ScreenMode
+            from arm_station.ui.screen_pointer import ScreenPointer
+            screen_mode = ScreenMode(ScreenPointer(shell.windows, skip_inside=[panel]),
+                                     bridge.request_halted, lander=lander,
+                                     note=shell.note_screen_mode)
+            bridge.halted_changed.connect(screen_mode.halted_changed)
             physical_panel = GamepadInput(panel, physical_layout,
-                                          on_event=shell.note_panel)
+                                          on_event=shell.note_panel,
+                                          on_screen=screen_mode.on_screen)
             bridge.mode_changed.connect(physical_panel.set_mode)
             bridge.speed_changed.connect(physical_panel.set_speed)
             bridge.joints_changed.connect(physical_panel.set_joints)
@@ -499,6 +511,11 @@ def main(argv=None) -> int:
                                    publish_lights=bridge.publish_panel_lights,
                                    at_rest=bridge.at_rest)
         startup_link.connect_bridge(bridge)
+        if physical_panel is not None:
+            # THE SCREEN IS IN CHARGE is the panel's off since D-079: its
+            # sticks, buttons and SCREEN MODE ignored, its freeze never.
+            physical_panel.set_ignored(startup_controller.switches.screen_first)
+            startup_link.on_screen_first = physical_panel.set_ignored
 
         # Sound (D-033): the Options song between missions, a mission's own
         # while it is open, silence in one that has none, and its finish

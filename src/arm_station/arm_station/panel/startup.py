@@ -14,15 +14,18 @@ the light beside it but the first:
     3  CAMERA FEED   the real cameras' pictures shown, or not.
     4  LIGHTS        the room's lights as the station has them set, or dark.
     5  REAL ARM      on: the real arm. Off: the arm on the screen.
-    6  PANEL         the panel's controls on or off.
+    6  SCREEN MODE   on: the arm frozen, and the panel drives the screen
+                     (D-079, 2026-11-21; it was PANEL, the panel's on/off).
 
 Switches 1 and 2 are power, and only the panel has them. 3, 4 and 5 the
 screen has too (the page in CONTROLS), and **who is in charge** says whose
-positions count: the panel's, while it is connected, its switch 6 is on and
-the screen has not been put in charge; the screen's otherwise. While the
-panel is in charge the screen's switches follow it, so handing over changes
-nothing until somebody moves a switch. Switch 6 is the panel's alone: on
-the screen it is shown, and the screen's own say is the checkbox beside it.
+positions count: the panel's, while it is connected and the screen has not
+been put in charge (THE SCREEN IS IN CHARGE, behind the PIN); the screen's
+otherwise. Since D-079 that box is the panel's off as well: checked, its
+sticks, buttons and SCREEN MODE are ignored too, its freeze never. While
+the panel is in charge the screen's switches follow it, so handing over
+changes nothing until somebody moves a switch. Switch 6 is the panel's
+alone.
 
 **Each light, the user's words (2026-11-18), as `lights()` works them out:**
 
@@ -39,12 +42,14 @@ the screen it is shown, and the screen's own say is the checkbox beside it.
     G  beside switch 3        blinks until a camera's picture is on screen
     H  beside switch 4        blinks until the lights answer
     I  beside switch 5        blinks until the real arm is ready to drive
-    J  beside switch 6        on while switch 6 is on
+    J  beside switch 6        on while SCREEN MODE is on
 
 F to I are off while their switch is. Lights named after a button or a
 knob are that control's own: a button's is lit while it is held and the
-station acts on it, so with switch 6 off only the freeze button lights;
-a knob's is lit while switch 6 is on (the user, 2026-11-18).
+station acts on it, so with the panel ignored only the freeze button
+lights, and in SCREEN MODE only freeze, press and back (Open and Close
+gripper); a knob's is lit while the panel flies the arm (the user,
+2026-11-18: while switch 6, then the panel's on, was on).
 
 **The panel's Pi does the blinking** (control-panel.md s6), so a busy
 station never makes a light stutter. These are the words it is told.
@@ -94,7 +99,7 @@ def lit(pattern: str, t: float) -> bool:
 
 # --- the switches ----------------------------------------------------------------
 
-POWER, SCREENS, CAMERA_FEED, LIGHTS, REAL_ARM, PANEL = 1, 2, 3, 4, 5, 6
+POWER, SCREENS, CAMERA_FEED, LIGHTS, REAL_ARM, SCREEN_MODE = 1, 2, 3, 4, 5, 6
 
 
 @dataclass(frozen=True)
@@ -112,7 +117,7 @@ SWITCHES = (
     Switch(CAMERA_FEED, 'switch_3', 'CAMERA FEED', 'G', True),
     Switch(LIGHTS, 'switch_4', 'LIGHTS', 'H', True),
     Switch(REAL_ARM, 'switch_5', 'REAL ARM', 'I', True),
-    Switch(PANEL, 'switch_6', 'PANEL', 'J', False),
+    Switch(SCREEN_MODE, 'switch_6', 'SCREEN MODE', 'J', False),
 )
 BY_NUMBER = {s.number: s for s in SWITCHES}
 SCREEN_SWITCHES = tuple(s.number for s in SWITCHES if s.on_screen)
@@ -163,7 +168,7 @@ class Facts:
     door: str | None = None          # /station/door/state
     # The switches as they count (effective), by number; None not known.
     switches: dict = field(default_factory=dict)
-    panel_on: bool | None = None     # the panel's own switch 6
+    screen_mode: bool | None = None  # SCREEN MODE on: switch 6, counted (D-079)
 
 
 def _camera_light(state) -> str:
@@ -214,7 +219,7 @@ def lights(facts: Facts) -> dict:
         'G': _switch_light(bool(sw.get(CAMERA_FEED)), facts.feed_shown),
         'H': _switch_light(bool(sw.get(LIGHTS)), facts.lights == 'ONLINE'),
         'I': _switch_light(bool(sw.get(REAL_ARM)), facts.arm in arm.CONNECTED),
-        'J': ON if facts.panel_on else OFF,
+        'J': ON if facts.screen_mode else OFF,
         HELP_LIGHT: frozen,
     }
 
@@ -230,23 +235,27 @@ def boot_lights(switches: dict, host_stopping: bool = False) -> dict:
     for number, light in ((SCREENS, 'F'), (CAMERA_FEED, 'G'), (LIGHTS, 'H'),
                           (REAL_ARM, 'I')):
         out[light] = BLINK if switches.get(number) else OFF
-    out['J'] = ON if switches.get(PANEL) else OFF
+    out['J'] = ON if switches.get(SCREEN_MODE) else OFF
     out[HELP_LIGHT] = OFF
     return out
 
 
-def control_lights(held, buttons, knobs, panel_on: bool, always=()) -> dict:
+def control_lights(held, buttons, knobs, panel_on: bool, always=(),
+                   screen_mode: bool = False, screen_buttons=()) -> dict:
     """The lit buttons' and knobs' lights.
 
-    A button's while it is held and the station acts on it: with switch 6
-    off only the `always` ones (the freeze). A knob's while switch 6 is on.
+    A button's while it is held and the station acts on it: with the panel
+    ignored only the `always` ones (the freeze); in SCREEN MODE those and
+    `screen_buttons`, press and back (D-079). A knob's while the panel
+    flies the arm: counted, and not in SCREEN MODE.
     """
     out = {}
     for name in buttons:
-        acted_on = panel_on or name in always
+        acted_on = name in always or (
+            panel_on and (not screen_mode or name in screen_buttons))
         out[name] = ON if name in held and acted_on else OFF
     for name in knobs:
-        out[name] = ON if panel_on else OFF
+        out[name] = ON if panel_on and not screen_mode else OFF
     return out
 
 
@@ -268,8 +277,7 @@ class StartupSwitches:
 
     @property
     def panel_in_charge(self) -> bool:
-        return (self.panel_live and self.physical[PANEL] is True
-                and not self.screen_first)
+        return self.panel_live and not self.screen_first
 
     def effective(self) -> dict:
         """Number -> on, off, or None for a power switch no panel reports."""
@@ -309,11 +317,15 @@ class StartupSwitches:
 
     def handover(self) -> dict:
         """What would change if the panel took charge now: number -> its
-        position. For the confirmation before the screen hands back."""
-        if not (self.panel_live and self.physical[PANEL] is True):
+        position. For the confirmation before the screen hands back. SCREEN
+        MODE is in it when the panel's is on: the arm freezes (D-079)."""
+        if not self.panel_live:
             return {}
-        return {n: self.physical[n] for n in SCREEN_SWITCHES
-                if self.physical[n] is not None and self.physical[n] != self.screen[n]}
+        changes = {n: self.physical[n] for n in SCREEN_SWITCHES
+                   if self.physical[n] is not None and self.physical[n] != self.screen[n]}
+        if self.physical[SCREEN_MODE] is True:
+            changes[SCREEN_MODE] = True
+        return changes
 
     def _follow(self) -> None:
         if self.panel_in_charge:
@@ -417,13 +429,16 @@ class StartupController:
     first (ui/startup_link.py): SHUT DOWN switches it off where it is.
     """
 
-    def __init__(self, buttons: dict, lit_buttons=(), knobs=(), always=()):
+    def __init__(self, buttons: dict, lit_buttons=(), knobs=(), always=(),
+                 screen_buttons=()):
         # name -> index in the panel's Joy buttons, for the six switches and
         # every held button whose light the station drives.
         self._index = dict(buttons)
         self._lit_buttons = tuple(lit_buttons)
         self._knobs = tuple(knobs)
         self._always = frozenset(always)
+        # What the panel's buttons do in SCREEN MODE, press and back (D-079).
+        self._screen_buttons = frozenset(screen_buttons)
         self.switches = StartupSwitches()
         self.facts = Facts()
         self.follower = ArmFollower()
@@ -510,15 +525,22 @@ class StartupController:
 
     @property
     def panel_on(self) -> bool:
-        """The panel connected, with its switch 6 on."""
-        return self.switches.panel_live and self.switches.physical[PANEL] is True
+        """The panel connected and counted: the screen not put in charge."""
+        return self.switches.panel_in_charge
+
+    @property
+    def screen_mode(self) -> bool:
+        """SCREEN MODE: the panel counted, with its switch 6 on (D-079)."""
+        return self.panel_on and self.switches.physical[SCREEN_MODE] is True
 
     def lights(self) -> dict:
         """Every light the station drives: A-J, help, and the controls' own."""
-        self.facts.panel_on = self.panel_on
+        self.facts.screen_mode = self.screen_mode
         out = lights(self.facts)
         out.update(control_lights(self._held, self._lit_buttons, self._knobs,
-                                  self.panel_on, self._always))
+                                  self.panel_on, self._always,
+                                  screen_mode=self.screen_mode,
+                                  screen_buttons=self._screen_buttons))
         return out
 
     def _apply(self, changed: bool) -> None:

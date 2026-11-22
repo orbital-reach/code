@@ -280,17 +280,33 @@ GAMEPAD_DISCONNECTED:
 PANEL_ON:
   title: "CONTROL PANEL ON"
   detail: >-
-    The control panel is switched on. Its sticks and buttons control the
-    arm, and
-    the controls on the screen move with them. The switch that turned it on
-    turns it off again.
+    The control panel is connected. Its sticks and buttons control the arm,
+    and the controls on the screen move with them.
   manual_page: 4
 
 PANEL_OFF:
   title: "CONTROL PANEL OFF"
   detail: >-
-    The control panel is switched off, so its sticks and buttons do nothing.
-    The controls on the screen still work.
+    A grown-up has put the screen in charge, so the control panel's sticks,
+    buttons and switches do nothing. Its freeze button still freezes the
+    arm, and the controls on the screen still work.
+  manual_page: 4
+
+SCREEN_MODE_ON:
+  title: "SCREEN MODE ON"
+  detail: >-
+    The arm is frozen, and the control panel drives the screen. The far
+    right stick moves the pointer, the far left stick jumps from button to
+    button, and the middle stick scrolls. OPEN presses what the yellow ring
+    is on, and CLOSE goes back. Turn the SCREEN MODE switch off to fly the
+    arm again.
+  manual_page: 4
+
+SCREEN_MODE_OFF:
+  title: "SCREEN MODE OFF"
+  detail: >-
+    The control panel flies the arm again. A stick still held when the
+    switch went off does nothing until it is let go.
   manual_page: 4
 
 PANEL_DISCONNECTED:

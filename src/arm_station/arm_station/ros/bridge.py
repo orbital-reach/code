@@ -432,6 +432,11 @@ class StationBridge(QObject):
             Int32, LIDAR_KEEP_SWEEPS_TOPIC, LATCHED)
         self._set_mode_pub = self._node.create_publisher(
             String, '/arm_teleop/set_mode', 10)
+        # SCREEN MODE's freeze (D-079): absolute, where /joy's STOP toggles.
+        # Reliable and queued, as teleop subscribes: "halt on" is not a
+        # sample to drop. Teleop answers on /arm_teleop/halted.
+        self._set_halted_pub = self._node.create_publisher(
+            Bool, '/arm_teleop/set_halted', 10)
         # A REQUEST: cartesian_teleop owns the selection and answers on
         # /arm_teleop/selected_joint. The same topic joint_edit_markers'
         # RViz column asks on.
@@ -762,6 +767,12 @@ class StationBridge(QObject):
         if self._node is None:
             return
         self._set_mode_pub.publish(String(data=str(mode)))
+
+    def request_halted(self, halted: bool) -> None:
+        """Freeze the arm, or let it go (D-079). It answers on halted, or not."""
+        if self._node is None:
+            return
+        self._set_halted_pub.publish(Bool(data=bool(halted)))
 
     def request_joint(self, name: str) -> None:
         """Ask the arm to select a joint. It answers on selected_joint, or not."""

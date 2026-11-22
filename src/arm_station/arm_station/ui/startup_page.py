@@ -14,8 +14,9 @@ switch in CONTROLS is (controls.py). A click asks (`switch_flipped`,
   panel's do. While the control panel is in charge they show its positions
   and cannot be moved.
 - **Switches 1, 2 and 6, and their lights F and J, are not here**: they
-  are the panel's alone (the user, 2026-11-18). The line under the
-  switches says what switch 6 means for who is in charge.
+  are the panel's alone (the user, 2026-11-18). Switch 6 is SCREEN MODE
+  since D-079; the line under the switches says who is in charge, and the
+  box is the panel's off.
 - **The lights blink here as on the panel**, from one clock, at the rates
   in `startup.BLINK_PERIOD_S`. The panel's Pi blinks its own; these are
   drawn by this page's timer, only while it is shown.
@@ -44,19 +45,17 @@ SET_BY_PANEL_TEXT = 'Set by the control panel.'
 # and TURN ARM ON wait then too.
 ARM_BUSY_TEXT = 'Wait for the arm to finish...'
 
-SCREEN_FIRST_TEXT = 'THE SCREEN IS IN CHARGE OF SWITCHES 3-5'
-SCREEN_FIRST_TIP = ('Checked, the screen\'s switches count and the control '
-                    'panel\'s are ignored. Its controls still fly the arm, '
-                    'and its freeze button still freezes it.')
+SCREEN_FIRST_TEXT = 'THE SCREEN IS IN CHARGE'
+SCREEN_FIRST_TIP = ('Checked, the control panel is ignored: its switches 3-5, '
+                    'its sticks and buttons, and SCREEN MODE. Its freeze '
+                    'button still freezes the arm.')
 
 # Who is in charge, in one line under the switches.
 NO_PANEL_TEXT = ('No control panel is connected, so these switches are the '
                  'screen\'s.')
-PANEL_OFF_TEXT = ('The control panel\'s switch 6 is off, so these switches '
-                  'are the screen\'s.')
 PANEL_IN_CHARGE_TEXT = 'The control panel is in charge of switches 3-5.'
-SCREEN_IN_CHARGE_TEXT = ('The screen is in charge: the control panel\'s '
-                         'switches 3-5 are ignored.')
+SCREEN_IN_CHARGE_TEXT = ('The screen is in charge: the control panel is '
+                         'ignored, except its freeze button.')
 
 # How often the lights are redrawn while the page shows. Fast enough for the
 # fast blink's 0.2 s halves.
@@ -228,8 +227,6 @@ class StartupPage(QWidget):
             text = SCREEN_IN_CHARGE_TEXT
         elif panel_in_charge:
             text = PANEL_IN_CHARGE_TEXT
-        elif panel_live:
-            text = PANEL_OFF_TEXT
         else:
             text = NO_PANEL_TEXT
         self.charge_label.setText(text)

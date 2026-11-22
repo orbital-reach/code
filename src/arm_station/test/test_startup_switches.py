@@ -142,14 +142,15 @@ def test_f_with_no_panel_is_the_screen_being_up():
     assert su.lights(facts(station_ready=True))['F'] == su.ON
 
 
-def test_j_follows_switch_6():
-    assert su.lights(facts(panel_on=True))['J'] == su.ON
-    assert su.lights(facts(panel_on=False))['J'] == su.OFF
+def test_j_is_on_while_screen_mode_is():
+    """Switch 6 is SCREEN MODE since D-079; J is beside it."""
+    assert su.lights(facts(screen_mode=True))['J'] == su.ON
+    assert su.lights(facts(screen_mode=False))['J'] == su.OFF
 
 
 def test_before_the_station_only_the_switches_waiting_show():
     out = su.boot_lights({su.SCREENS: True, su.CAMERA_FEED: True, su.LIGHTS: False,
-                          su.REAL_ARM: True, su.PANEL: True})
+                          su.REAL_ARM: True, su.SCREEN_MODE: True})
     assert out == {'A': su.ON, 'B': su.OFF, 'C': su.OFF, 'D': su.OFF, 'E': su.OFF,
                    'F': su.BLINK, 'G': su.BLINK, 'H': su.OFF, 'I': su.BLINK, 'J': su.ON,
                    su.HELP_LIGHT: su.OFF}
@@ -170,10 +171,22 @@ def test_freeze_lights_with_the_panel_off_because_it_still_works():
     assert lit == {'big': su.ON, 'a4': su.OFF}
 
 
-def test_the_knobs_lights_are_on_while_the_panel_is():
-    """"on always unless control input is not toggled" (the user, 2026-11-18)."""
-    assert su.control_lights(set(), [], ['head', 'mode'], True) == {'head': su.ON, 'mode': su.ON}
-    assert su.control_lights(set(), [], ['head', 'mode'], False) == {'head': su.OFF, 'mode': su.OFF}
+def test_the_knobs_lights_are_on_while_the_panel_flies_the_arm():
+    """"on always unless control input is not toggled" (the user, 2026-11-18):
+    and in SCREEN MODE the knobs do nothing (D-079)."""
+    knobs = ['head', 'mode']
+    assert su.control_lights(set(), [], knobs, True) == {'head': su.ON, 'mode': su.ON}
+    assert su.control_lights(set(), [], knobs, False) == {'head': su.OFF, 'mode': su.OFF}
+    assert su.control_lights(set(), [], knobs, True, screen_mode=True) == {
+        'head': su.OFF, 'mode': su.OFF}
+
+
+def test_in_screen_mode_only_press_back_and_freeze_light():
+    held = {'a4', 'a2', 'big', 'square_3'}
+    buttons = ['a4', 'a2', 'big', 'square_3']
+    lit = su.control_lights(held, buttons, [], True, always=('big',), screen_mode=True,
+                            screen_buttons=('a4', 'a2'))
+    assert lit == {'a4': su.ON, 'a2': su.ON, 'big': su.ON, 'square_3': su.OFF}
 
 
 # --- who is in charge --------------------------------------------------------------------
@@ -189,28 +202,39 @@ def panel(s, **positions):
     s.set_physical({int(k[1:]): v for k, v in positions.items()})
 
 
-def test_the_panel_is_in_charge_with_its_switch_6_on():
-    s = su.StartupSwitches()
-    panel(s, s1=True, s2=True, s3=False, s4=False, s5=True, s6=True)
-    assert s.panel_in_charge
-    assert s.effective() == {1: True, 2: True, 3: False, 4: False, 5: True, 6: True}
+def test_the_panel_is_in_charge_whenever_it_is_connected():
+    """Switch 6 is SCREEN MODE since D-079, not the panel's on: either way
+    the panel's switches count."""
+    for six in (True, False):
+        s = su.StartupSwitches()
+        panel(s, s1=True, s2=True, s3=False, s4=False, s5=True, s6=six)
+        assert s.panel_in_charge
+        assert s.effective() == {1: True, 2: True, 3: False, 4: False, 5: True, 6: six}
 
 
-def test_with_switch_6_off_the_screen_is_in_charge_from_where_the_panel_was():
+def test_the_screen_put_in_charge_starts_from_where_the_panel_was():
     s = su.StartupSwitches()
-    panel(s, s3=False, s4=True, s5=True, s6=True)
-    panel(s, s3=False, s4=True, s5=True, s6=False)
+    panel(s, s3=False, s4=True, s5=True)
+    s.set_screen_first(True)
     assert not s.panel_in_charge
     # The screen's switches followed the panel's, so nothing changed.
     assert {n: s.effective()[n] for n in (3, 4, 5)} == {3: False, 4: True, 5: True}
     # And now the panel's are ignored.
-    panel(s, s3=True, s4=False, s5=False, s6=False)
+    panel(s, s3=True, s4=False, s5=False)
     assert {n: s.effective()[n] for n in (3, 4, 5)} == {3: False, 4: True, 5: True}
+
+
+def test_handing_back_with_screen_mode_on_says_so():
+    """The arm freezes when the panel's SCREEN MODE takes over again."""
+    s = su.StartupSwitches()
+    panel(s, s3=True, s4=True, s5=False, s6=True)
+    s.set_screen_first(True)
+    assert s.handover() == {su.SCREEN_MODE: True}
 
 
 def test_the_screen_put_in_charge_overrules_the_panel():
     s = su.StartupSwitches()
-    panel(s, s3=True, s4=True, s5=False, s6=True)
+    panel(s, s3=True, s4=True, s5=False)
     s.set_screen_first(True)
     assert not s.panel_in_charge
     assert s.set_screen(su.REAL_ARM, True)
@@ -366,21 +390,33 @@ def test_switch_3_and_4_off_say_so_once(ctl):
     assert ctl.took('feed') == [True, False] and ctl.took('lights') == [True, False]
 
 
-def test_with_switch_6_off_the_panels_switches_3_to_5_do_nothing(ctl):
+def test_with_the_screen_in_charge_the_panels_switches_3_to_5_do_nothing(ctl):
     ctl.c.start()
+    ctl.c.set_screen_first(True)
     ctl.joy('switch_1', 'switch_2', 'switch_3', 'switch_4')
     ctl.joy('switch_1', 'switch_2')
     assert ctl.took('feed') == [True] and ctl.took('lights') == [True]
 
 
-def test_held_buttons_light_and_with_the_panel_off_only_freeze(ctl):
-    ctl.joy('switch_1', 'switch_6', 'a4', 'big', 'a1')
+def test_held_buttons_light_in_screen_mode_only_press_back_and_freeze(ctl):
+    ctl.joy('switch_1', 'a4', 'big', 'a1', 'square_3')
     lights = ctl.c.lights()
-    assert lights['a4'] == su.ON and lights['big'] == su.ON
+    assert lights['a4'] == su.ON and lights['big'] == su.ON and lights['square_3'] == su.ON
+    assert lights['head'] == su.ON and lights['J'] == su.OFF
     assert 'a1' not in lights
-    ctl.joy('switch_1', 'a4', 'big')
+    ctl.joy('switch_1', 'switch_6', 'a4', 'a2', 'big', 'square_3')
+    lights = ctl.c.lights()
+    assert (lights['a4'], lights['a2'], lights['big']) == (su.ON, su.ON, su.ON)
+    assert lights['square_3'] == su.OFF and lights['J'] == su.ON
+    assert lights['head'] == su.OFF and lights['mode'] == su.OFF
+
+
+def test_with_the_screen_in_charge_only_freeze_lights(ctl):
+    ctl.c.set_screen_first(True)
+    ctl.joy('switch_1', 'switch_6', 'a4', 'big')
     lights = ctl.c.lights()
     assert lights['a4'] == su.OFF and lights['big'] == su.ON
+    assert lights['J'] == su.OFF                  # SCREEN MODE ignored too
     assert lights['head'] == su.OFF and lights['mode'] == su.OFF
 
 
@@ -426,12 +462,18 @@ def test_freeze_is_pressed_off_on_and_in_every_mode(layout):
 
     for mode in ('HEAD', 'JOINT_EDIT', 'HOME', 'PARK'):
         mapper.set_mode(mode)
+        mapper.set_ignored(True)
         feed()
-        assert feed(big).presses == ['halt'], mode          # off
+        assert feed(big).presses == ['halt'], mode          # ignored
         feed()
-        feed(sw6)                                            # on
-        assert feed(sw6, big).presses == ['halt'], mode
-        feed()                                               # off again
+        mapper.set_ignored(False)
+        feed()
+        assert feed(big).presses == ['halt'], mode          # flying the arm
+        feed()
+        feed(sw6)                                            # SCREEN MODE: the
+        out = feed(sw6, big)                                 # station decides
+        assert out.presses == [] and out.screen_always == ['halt'], mode
+        feed()
 
 
 def test_the_f310_has_no_always_presses(contract):

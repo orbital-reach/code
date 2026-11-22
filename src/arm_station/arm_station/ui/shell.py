@@ -345,10 +345,15 @@ class ShellController:
             self._log.note(codes.SUBSYSTEM_GAMEPAD, *line)
 
     def note_panel(self, event: str) -> None:
-        """The physical control panel switched on or off with T5, or went quiet."""
+        """The control panel heard, ignored (THE SCREEN IS IN CHARGE), or quiet."""
         line = PANEL_EVENTS.get(event)
         if line is not None:
             self._log.note(codes.SUBSYSTEM_PANEL, *line)
+
+    def note_screen_mode(self, on: bool) -> None:
+        """The control panel's SCREEN MODE switched on or off (D-079)."""
+        self._log.note(codes.SUBSYSTEM_PANEL,
+                       codes.SCREEN_MODE_ON if on else codes.SCREEN_MODE_OFF, codes.OK)
 
     def note_code(self, event: str) -> None:
         """A block program began or stopped driving, or block_bridge went quiet."""
