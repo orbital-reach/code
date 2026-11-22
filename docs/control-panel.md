@@ -1545,8 +1545,10 @@ Nothing ran on the OptiPlex, the panel's Pi, the arm or any light.
 ## 12. The rewired panel (EMPIRICAL, 2026-11-21)
 
 Since section 9 the teammate rewired the panel and added its output side
-(lights and displays), and drew it in *Capstone Control Board (1) 1.pdf*
-(on the demo laptop, `~/Downloads`, outside the repo). On 2026-11-21 the
+(lights and displays), and drew it in *Capstone Control Board*: a copy as
+the user received it on 2026-11-21 is
+`docs/control-panel/capstone-control-board-2026-11-21.pdf` (pinouts on its
+page 2, the power wiring on page 6). On 2026-11-21 the
 user brought it up from the demo laptop on a direct cable, at the panel and
 the soldering iron, while a session read it: `panel_input_check.py` (a
 scratch copy reading the ADC on bus 3, below) and short read-only probes
