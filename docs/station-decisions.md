@@ -4718,3 +4718,12 @@ on 2026-11-16 was on the station (`camera-pipeline.md` s9, "The GUI
 lagging under six feeds"), and moving cameras to a second Pi gives the
 station no fewer pictures to decode; it gives cameras room on USB, which
 is where s7's "Six at once" points for its dropouts.
+
+### D-078 · The LIDAR side keeps only the slice; the cloud can remember only its last sweeps
+*2026-11-21. Stub: claimed before the work is written up.*
+
+The user: "can we get rid of those specific views from the gui (but keep in
+code in case we want to read later). i still want to keep that view that
+shows the lidar slice"; and "an option that when on causes the lidar to
+"forget" scans as it records them, so you only see the most recent X
+sweeps". `docs/lidar.md` s20.
